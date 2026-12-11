@@ -13,10 +13,10 @@
       property="og:image"
       content="https://nearbycoder.github.io/oil/current.webp"
     />
-    <link rel="icon" href="./icon.svg?v=a67149ac22ca" />
-    <link rel="stylesheet" href="./style.css?v=a67149ac22ca" />
-    <link rel="preload" href="./current.webp?v=a67149ac22ca" as="image" />
-    <script type="module" src="./app.mjs?v=a67149ac22ca"></script>
+    <link rel="icon" href="./icon.svg?v=a7fdbfe8cbcb" />
+    <link rel="stylesheet" href="./style.css?v=a7fdbfe8cbcb" />
+    <link rel="preload" href="./current.webp?v=a7fdbfe8cbcb" as="image" />
+    <script type="module" src="./app.mjs?v=a7fdbfe8cbcb"></script>
   </head>
   <body>
     <svg
@@ -54,7 +54,7 @@
     <header>
       <nav class="wrap">
         <a class="brand" href="#" aria-label="Oil home"
-          ><img src="./logo.svg?v=a67149ac22ca" width="91" height="40" alt="Oil"
+          ><img src="./logo.svg?v=a7fdbfe8cbcb" width="91" height="40" alt="Oil"
         /></a>
         <a href="#playground">Playground</a><a href="#benchmarks">Benchmarks</a
         ><a
@@ -179,7 +179,7 @@ fn demo() -&gt; u64 {
             id="tool-source"
             href="https://github.com/nearbycoder/oil/tree/main/tools"
             >Tool source</a
-          ><a href="./commands.json?v=a67149ac22ca" id="raw" download>Raw samples</a
+          ><a href="./commands.json?v=a7fdbfe8cbcb" id="raw" download>Raw samples</a
           ><a href="#compiler">Compiler speed</a>
         </div>
         <div class="runs" role="group" aria-label="Benchmark suite">
@@ -225,7 +225,7 @@ fn demo() -&gt; u64 {
       <section class="wrap block" id="compatibility">
         <div class="heading">
           <h2>Command compatibility</h2>
-          <a class="link" href="./conformance.json?v=a67149ac22ca"
+          <a class="link" href="./conformance.json?v=a7fdbfe8cbcb"
             >Test results <svg><use href="#out" /></svg
           ></a>
         </div>
@@ -244,14 +244,14 @@ fn demo() -&gt; u64 {
       <section class="wrap block" id="compiler">
         <div class="heading">
           <h2>Compiler speed</h2>
-          <a class="link" id="samples-link" href="./compiler.json?v=a67149ac22ca"
+          <a class="link" id="samples-link" href="./compiler.json?v=a7fdbfe8cbcb"
             >Raw samples <svg><use href="#out" /></svg
           ></a>
         </div>
         <p>
-          Oil checks 1,000 functions in a new process or rechecks one edit in a
-          running compiler. The two builds compile the same flight example,
-          including linking.
+          The reference compiler checks 1,000 functions in a new process or
+          rechecks one edit in a running compiler. The two builds compile the
+          same flight example, including linking.
         </p>
         <div class="runs" role="group" aria-label="Compiler measurements">
           <button id="speed" aria-pressed="true">Current</button
@@ -267,26 +267,49 @@ fn demo() -&gt; u64 {
       <section id="start" class="wrap block">
         <h2>Get started</h2>
         <p>
-          Build the compiler with stable Rust. Native builds use Clang on Linux.
-          WebAssembly also requires wasm-ld.
+          Build the self-hosted compiler from Oil source and check that it
+          reproduces itself. The Linux seeds need no other compiler or
+          libraries.
         </p>
+        <div class="runs" role="group" aria-label="Installation">
+          <button id="x64" aria-pressed="true">Linux x64</button>
+          <button id="arm64" aria-pressed="false">Linux ARM64</button>
+          <button id="reference" aria-pressed="false">Reference</button>
+        </div>
         <div class="shell">
           <button id="copy-commands" aria-label="Copy installation commands">
             <svg><use href="#copy" /></svg>
           </button>
           <pre id="commands">
 git clone https://github.com/nearbycoder/oil.git
-cd oil
-cargo build --release --locked
-./target/release/oil run examples/flight.oil
-./target/release/oil check examples/server.oil --json</pre>
+cd oil/bootstrap
+sha256sum -c SHA256SUMS
+./seeds/oil-linux-x64 build oil.oil -o ./oil
+./oil build oil.oil -o ./second
+cmp ./oil ./second
+./second build effects.oil -o ./effects
+./effects</pre>
         </div>
+        <p class="fine">
+          Review the
+          <a
+            class="link"
+            href="https://github.com/nearbycoder/oil/tree/main/bootstrap"
+            >seed provenance</a
+          >
+          before running a binary. The self-hosted subset supports deferred
+          effects and the
+          <a class="link" href="https://github.com/nearbycoder/crude"
+            >Crude UI framework</a
+          >. Use the Rust and Clang reference toolchain for WebAssembly, the
+          playground and general CLI programs.
+        </p>
         <div class="resources">
           <a
             href="https://github.com/nearbycoder/oil/blob/main/docs/language.md"
             >Language reference <svg><use href="#out" /></svg
           ></a>
-          <a href="./llms.txt?v=a67149ac22ca"
+          <a href="./llms.txt?v=a7fdbfe8cbcb"
             >Agent guide <svg><use href="#out" /></svg
           ></a>
           <a href="https://github.com/nearbycoder/oil/tree/main/examples"
@@ -301,7 +324,7 @@ cargo build --release --locked
     </main>
     <footer class="wrap">
       <a class="brand" href="#"
-        ><img src="./logo.svg?v=a67149ac22ca" alt="Oil" width="74" height="32" /></a
+        ><img src="./logo.svg?v=a7fdbfe8cbcb" alt="Oil" width="74" height="32" /></a
       ><a href="https://github.com/nearbycoder/oil/blob/main/LICENSE"
         >MIT license</a
       ><a href="https://github.com/nearbycoder/oil"

@@ -126,7 +126,7 @@ a:hover {
   background:
     linear-gradient(to top, var(--bg), transparent 14%),
     linear-gradient(90deg, #080808aa, transparent 70%),
-    url(./current.webp?v=a67149ac22ca) center center/cover no-repeat;
+    url(./current.webp?v=a7fdbfe8cbcb) center center/cover no-repeat;
   min-height: clamp(580px, 46vw, 790px);
   display: flex;
   align-items: center;
@@ -543,7 +543,7 @@ footer {
         transparent 86%,
         var(--bg)
       ),
-      url(./current.webp?v=a67149ac22ca) 92% center/cover;
+      url(./current.webp?v=a7fdbfe8cbcb) 92% center/cover;
     margin-top: 12px;
     height: clamp(222px, 61vw, 315px);
   }
@@ -1215,4 +1215,11 @@ footer {
   .picker > button .choice-icon {
     display: none;
   }
+}
+#start .runs {
+  margin: 24px 0 0;
+}
+#start .fine .link {
+  display: inline;
+  margin: 0;
 }

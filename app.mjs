@@ -1,5 +1,5 @@
-import { picker } from "./picker.mjs?v=a67149ac22ca";
-import { samples } from "./samples.mjs?v=a67149ac22ca";
+import { picker } from "./picker.mjs?v=a7fdbfe8cbcb";
+import { samples } from "./samples.mjs?v=a7fdbfe8cbcb";
 const $ = (id) => document.getElementById(id);
 const editor = $("source");
 const example = picker(
@@ -7,7 +7,7 @@ const example = picker(
   samples.map(([label]) => label),
   load,
 );
-import { gutter, highlight, checked, measurement } from "./view.mjs?v=a67149ac22ca";
+import { gutter, highlight, checked, measurement } from "./view.mjs?v=a7fdbfe8cbcb";
 function color() {
   document.querySelector(".gutter").textContent = gutter(editor.value);
   $("color").innerHTML = highlight(editor.value);
@@ -55,7 +55,7 @@ function resetWorker() {
 function run(action = "eval", initial = false) {
   clearTimeout(timer);
   if (timer) resetWorker();
-  if (!worker) worker = new Worker("./worker.mjs?v=a67149ac22ca", { type: "module" });
+  if (!worker) worker = new Worker("./worker.mjs?v=a7fdbfe8cbcb", { type: "module" });
   if (!initial) $("status").textContent = "Checking…";
   const fail = (message) => {
     resetWorker();
@@ -155,14 +155,14 @@ if (editor.defaultValue === samples[0][2]) {
   editor.value = editor.defaultValue;
   run("eval", true);
 } else load();
-import { metrics, laboratory } from "./charts.mjs?v=a67149ac22ca";
+import { metrics, laboratory } from "./charts.mjs?v=a7fdbfe8cbcb";
 
 async function benchmarks() {
   const files = [
-    "./commands.json?v=a67149ac22ca",
-    "./results.json?v=a67149ac22ca",
-    "./previous-tools.json?v=a67149ac22ca",
-    "./initial-tools.json?v=a67149ac22ca",
+    "./commands.json?v=a7fdbfe8cbcb",
+    "./results.json?v=a7fdbfe8cbcb",
+    "./previous-tools.json?v=a7fdbfe8cbcb",
+    "./initial-tools.json?v=a7fdbfe8cbcb",
   ];
   const studies = await Promise.all(files.map(loadData));
   let { results, environment } = studies[0];
@@ -224,7 +224,7 @@ benchmarks().catch(
     ($("measure").textContent =
       "Showing the most recent saved wall times. Interactive data unavailable."),
 );
-import { compiler } from "./charts.mjs?v=a67149ac22ca";
+import { compiler } from "./charts.mjs?v=a7fdbfe8cbcb";
 async function loadData(url) {
   const response = await fetch(url);
   if (!response.ok) throw new Error("Cannot load " + url);
@@ -239,9 +239,9 @@ function switchRun(ids, select) {
   });
 }
 const sources = [
-  "./compiler.json?v=a67149ac22ca",
-  "./previous-compiler.json?v=a67149ac22ca",
-  "./initial-compiler.json?v=a67149ac22ca",
+  "./compiler.json?v=a7fdbfe8cbcb",
+  "./previous-compiler.json?v=a7fdbfe8cbcb",
+  "./initial-compiler.json?v=a7fdbfe8cbcb",
 ];
 Promise.all(sources.map(loadData))
   .then((data) => {
@@ -253,3 +253,18 @@ Promise.all(sources.map(loadData))
   .catch(() => {
     $("samples-link").textContent = "View samples";
   });
+
+const x64 = $("commands").textContent;
+const arm64 = x64
+  .replace("oil-linux-x64", "oil-linux-arm64")
+  .replace(/^(.+ build .+)$/gm, "$1 --target linux-arm64");
+const reference = [
+  "git clone https://github.com/nearbycoder/oil.git",
+  "cd oil",
+  "cargo build --release --locked",
+  "./target/release/oil run examples/flight.oil",
+  "./target/release/oil check examples/server.oil --json",
+].join("\n");
+switchRun(["x64", "arm64", "reference"], (i) => {
+  $("commands").textContent = [x64, arm64, reference][i];
+});
