@@ -4,12 +4,16 @@
 #define OIL_JQ_QUERY_H
 #include <jq.h>
 #include <limits.h>
+#include "projection.h"
 
 static struct {
     jq_state *vm;
     jq_util_input_state *input;
     jv named, positional, libraries;
     char *script;
+    char *projection, *filename;
+    o_bytes keys[OQ_MAX_DEPTH + 1];
+    size_t line;
     o_bool ready;
     int supplied, last, error;
     int parsing, printing, indent, color;
@@ -220,14 +224,21 @@ static o_num o_jq_init(o_bytes filter) {
                         jv_copy(oq.named));
     jv vars = jv_object_set(jv_copy(oq.named), jv_string("ARGS"), args);
     int compiled = jq_compile_args(oq.vm, source, vars);
-    free(source);
-    if (!compiled)
+    if (!compiled) {
+        free(source);
         return oq.error = 3;
+    }
     oq.input = jq_util_input_init(NULL, NULL);
     jq_util_input_set_parser(oq.input, oq.raw_input ? NULL : jv_parser_new(oq.parsing), oq.slurp);
     oq.printing |= oq.indent_set ? oq.indent : JV_PRINT_INDENT_FLAGS(2);
     if (oq.color > 0 || (!oq.color && isatty(STDOUT_FILENO) && !getenv("NO_COLOR")))
         oq.printing |= JV_PRINT_COLOR;
+    if (oq.raw_output && !oq.raw_input && !oq.null_input && !oq.slurp && !oq.parsing &&
+        !oq.unbuffered && !(oq.printing & (JV_PRINT_ASCII | JV_PRINT_COLOR)) &&
+        oq_projection(source, oq.keys))
+        oq.projection = source;
+    else
+        free(source);
     jq_set_debug_cb(oq.vm, oq_debug, NULL);
     jq_set_stderr_cb(oq.vm, oq_stderr, NULL);
     jq_set_input_cb(oq.vm, jq_util_input_next_input_cb, oq.input);
@@ -241,8 +252,23 @@ static o_num o_jq_input(o_bytes path) {
     if (!filename)
         return oq_error(2, "invalid input filename");
     jq_util_input_add_input(oq.input, filename);
-    free(filename);
+    // Keep libjq in charge of multiple files, including joins across file boundaries.
+    if (oq.projection && !oq.supplied)
+        oq.filename = filename;
+    else {
+        free(filename);
+        free(oq.filename);
+        oq.filename = NULL;
+    }
     oq.supplied = 1;
+    return 0;
+}
+
+static int oq_end_output(void) {
+    if (oq.nul || !oq.join)
+        putchar_unlocked(oq.nul ? '\0' : '\n');
+    if ((oq.unbuffered && fflush(stdout)) || ferror_unlocked(stdout))
+        return oq_error(2, "write failed");
     return 0;
 }
 
@@ -257,7 +283,12 @@ static int oq_run(jv doc) {
             }
             if (jv_invalid_has_msg(jv_copy(value))) {
                 jv message = jv_invalid_get_msg(value);
-                jv at = jq_util_input_get_position(oq.vm);
+                jv at;
+                if (oq.filename) {
+                    const char *name = strcmp(oq.filename, "-") ? oq.filename : "<stdin>";
+                    at = jv_string_fmt("%s:%zu", name, oq.line);
+                } else
+                    at = jq_util_input_get_position(oq.vm);
                 fprintf(stderr, "ojq: error (at %s)%s: ",
                         jv_get_kind(at) == JV_KIND_STRING ? jv_string_value(at) : "<unknown>",
                         jv_get_kind(message) == JV_KIND_STRING ? "" : " (not a string)");
@@ -285,20 +316,49 @@ static int oq_run(jv doc) {
                 fputs("ojq: embedded NUL in --raw-output0 result\n", stderr);
                 return 5;
             } else {
-                fwrite(jv_string_value(value), 1, n, stdout);
+                fwrite_unlocked(jv_string_value(value), 1, n, stdout);
                 jv_free(value);
             }
         } else {
             if (oq.parsing & JV_PARSE_SEQ)
-                putchar(0x1e);
+                putchar_unlocked(0x1e);
             jv_dumpf(value, stdout, oq.printing);
         }
-        if (oq.nul || !oq.join)
-            putchar(oq.nul ? '\0' : '\n');
-        if ((oq.unbuffered && fflush(stdout)) || ferror(stdout))
-            return oq_error(2, "write failed");
+        if (oq_end_output())
+            return oq.error;
     }
 }
+
+static int oq_parse_error(jv doc) {
+    jv message = jv_invalid_get_msg(doc);
+    fprintf(stderr, "ojq: parse error: %s\n", jv_string_value(message));
+    jv_free(message);
+    return 5;
+}
+
+static int oq_inputs(void) {
+    int status = 0;
+    while (!jq_util_input_errors(oq.input)) {
+        jv doc = oq.null_input ? jv_null() : jq_util_input_next_input(oq.input);
+        if (!jv_is_valid(doc)) {
+            if (jv_invalid_has_msg(jv_copy(doc))) {
+                int error = oq_parse_error(doc);
+                if (oq.parsing & JV_PARSE_SEQ)
+                    continue;
+                status = error;
+            } else {
+                jv_free(doc);
+            }
+            break;
+        }
+        status = oq_run(doc);
+        if (oq.null_input || oq.error || jq_halted(oq.vm))
+            break;
+    }
+    return jq_util_input_errors(oq.input) ? 2 : status;
+}
+
+#include "stream.h"
 
 static o_num o_jq_finish(void) {
     int status = oq.error;
@@ -307,27 +367,7 @@ static o_num o_jq_finish(void) {
     if (!status && !oq.supplied)
         status = o_jq_input(O_BYTES("-"));
     if (!status) {
-        while (!jq_util_input_errors(oq.input)) {
-            jv doc = oq.null_input ? jv_null() : jq_util_input_next_input(oq.input);
-            if (!jv_is_valid(doc)) {
-                if (jv_invalid_has_msg(jv_copy(doc))) {
-                    jv message = jv_invalid_get_msg(doc);
-                    fprintf(stderr, "ojq: parse error: %s\n", jv_string_value(message));
-                    jv_free(message);
-                    if (oq.parsing & JV_PARSE_SEQ)
-                        continue;
-                    status = 5;
-                } else {
-                    jv_free(doc);
-                }
-                break;
-            }
-            status = oq_run(doc);
-            if (oq.null_input || oq.error || jq_halted(oq.vm))
-                break;
-        }
-        if (jq_util_input_errors(oq.input))
-            status = 2;
+        status = oq.filename ? oq_stream() : oq_inputs();
         if (status == 0 && oq.exit_status && !jq_halted(oq.vm))
             status = oq.last;
     }
@@ -343,6 +383,8 @@ static o_num o_jq_finish(void) {
         jv_free(oq.libraries);
     }
     free(oq.script);
+    free(oq.projection);
+    free(oq.filename);
     memset(&oq, 0, sizeof oq);
     return status;
 }

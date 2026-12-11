@@ -89,6 +89,16 @@ def main():
         compare(".", '[1,2,{"a":true}]', ["stream", "compact-output"])
         compare(".", "[false,nope]", ["stream-errors"])
         compare(".", '"a\\u0000b"', ["raw-output0"])
+        # The native driver is also used for sanitizer runs. Exercise the
+        # projection scanner and its transitions to and from libjq here.
+        raw = ["raw-output", "exit-status"]
+        rows = '{"k":{"v":"α\\tβ"},"other":[1.2e3,null]}\n{"k":{"v":false}}\n'
+        compare(".k.v", rows, raw)
+        compare('.["k"].v', rows + '{"k":null}\n{"k":42}\n' + rows, raw, check_stderr=True)
+        compare(".k.v", rows + '{"k":{"v":"\\u2603","v":"\\n"}}\n{"k":', raw, check_stderr=True)
+        compare(".k", '{"k":"' + "x" * 200000 + '"}\n' + rows, raw)
+        (path / "rows").write_text(rows + "[]\n")
+        compare(".k.v", flags=raw, files=("rows",), check_stderr=True)
         for option in [
             "raw-output",
             "raw-output0",

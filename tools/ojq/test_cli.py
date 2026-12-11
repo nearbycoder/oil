@@ -1,5 +1,6 @@
 """Compare the Oil CLI with jq, using a supplied executable or a fresh build."""
 
+import json
 import subprocess
 import sys
 import tempfile
@@ -27,6 +28,99 @@ def build(binary):
     return binary
 
 
+def projections(compare, root):
+    # Compare complete stdout, status and (where requested) diagnostic positions.
+    data = (
+        b' {"_x2":{"y":{"z":"first"}},"z":"outer","other":[1,{"z":"inner"}]}\r\n'
+        b'{"_x2": { "y" : {"z":"second","z":"last"} }}\n'
+        b'{"_x2":{"y":{"z":2}},"_x2":{"y":{}}}\n'
+        b'{"_x2":{"y":null}}\n{"_x2":null}\n{}\n'
+        b'{"_x2":{"y":{"z":"present"}},"\\u005fx2":{"y":{"z":"escaped"}}}\n'
+    )
+    compare(["-re", "._x2.y.z"], data)
+    compare(["--raw-output", '.["_x2"]."y"["z"]'], data)
+    compare(["-r", ".missing.key"], data)
+    compare(["-r", '.["a.b"][""]["build-id"]'], b'{"a.b":{"":{"build-id":"v1"}}}\n')
+    for key in ("", "a b", "123", 'a"\\b', "line\nbreak", "nul\0key", "é大阪⚡", "🚲"):
+        record = {key: {"x": "café 北京 🙂"}, "extra": [{"x": False}, None]}
+        encoded = (json.dumps(record) + "\n" + json.dumps(record, ensure_ascii=False) + "\n").encode()
+        compare(["-re", ".[" + json.dumps(key) + "].x"], encoded)
+    compare(["-r", r'."\u0061"'], b'{"a":"one","\\u0061":"two"}\n{"a":"three"}\n')
+    compare(["-r", r'.["\(1+1)"]'], b'{"2":"computed"}\n')
+    compare(["-r", '.a // "none"'], b'{"a":false}\n{}\n')
+    compare(["-r", ".a?"], b'[]\n{"a":true}\n')
+
+    prefix = b'{"a":"first"}\n'
+    suffix = b'{"a":"last"}\n'
+    escaped = br'{"a":"\"\\\/\b\f\n\r\t\u0000\u03bb\ud83d\ude00"}' + b"\n"
+    compare(["-r", ".a"], prefix + escaped + suffix)
+    compare(["-r", ".a"], escaped.replace(br"\u0000", b"") * 3)
+    compare(["-r", ".a"], b'{"a":"a\\tb","b":"\\n","a":"\\u2603"}\n{"a":"\\n","a":"last"}\n')
+    compare(["-r", ".a"], b'{"a":"\\n","other":"\\q"}\n', check_stderr=True)
+    compare(["-r", ".a"], b'{"a":"\xff\xed\xa0\x80"}\n{"a":"\xc0\x80"}\n')
+    compare(["-r", ".a"], b'\xef\xbb\xbf{"a":1}\n' + suffix)
+    numbers = b"0 -0 -35 999999999999999 123456789012345678901234567890 0.0100 -2.5e+12 1e999 01 NaN"
+    compare(["-re", ".a"], b"".join(b'{"a":' + n + b'}\n' for n in numbers.split()))
+    compare(["-re", ".a"], b"".join(b'{"a":"ok","v":' + n + b'}\n' for n in numbers.split()))
+    for tail in (
+        b"", b" \n", b"{}\n", b'{"a":false}\n', b'{"a":null}\n', b'{"a":0}\n',
+        b'{"a":""}\n', b'{"a":"false"}\n', b'{"a":"null"}\n',
+    ):
+        compare(["-re", ".a"], tail)
+        compare(["-re", ".a"], prefix + tail)
+
+    for middle in (
+        b'{"a":[1,false,{"k":2}]}\n{"a":{"z":0,"b":[null]}}\n',
+        b' \n\t{\n  "a":\n    "multi"\n}\n\r\n',
+        b'{"a":1}{"a":2}\t{"a":3} {\n "a":4}\n',
+        b'{"a":1}\n{"a":"open", "more":[\n{"a":"nested"}\n]}\n',
+        b'null\ntrue\n42\n[]\n"text"\n',
+        b'{"a":"x"}\n' * 5000 + b'[]\n',
+        b'false ' + b' ' * 5000 + b'{} []\n',
+    ):
+        compare(["-re", ".a"], prefix + middle + suffix.rstrip(), check_stderr=True)
+    compare(["-re", ".a.b"], b'{"a":7,"a":{"b":1}}\n{"a":[]}\n{"a":false}\n', check_stderr=True)
+    compare(["-re", ".a"], prefix + b'false', check_stderr=True)
+    # A valid projected field must not hide invalid syntax elsewhere in the object.
+    for bad in (
+        b'not JSON\n', b'{"a":2} trailing\n', b'{"a":1,}\n', b'{"a":1,"b":[0,]}\n',
+        b'{"a":"wrong","b":tru}\n', b'{"a":1,"b":1e}\n', b'{"a":1,"b":0.3e+}\n',
+        b'{"a":1,"b":-.}\n', b'{"a":1,"b":"\\q"}\n',
+        b'{"a":1,"b":"\\ud800"}\n', b'{"a":"tab\there"}\n', b'{"a":"nul\0here"}\n',
+        b'{"a":"unterminated', b'{"a":1', b'\xef\xbb\xbf{"a":2}\n',
+    ):
+        compare(["-r", ".a"], prefix + bad + suffix, check_stderr=True)
+    compare(["-r", ".a"], prefix * 5000 + b'{"a":', check_stderr=True)
+
+    mixed = prefix + '{"a":"λ"}\n{"a":{"z":[2,3],"a":0}}\n'.encode() + suffix
+    for flags in (
+        ["-rcS"], ["-rC"], ["-ra"], ["-r", "--tab"], ["-r", "--unbuffered"],
+        ["-j"], ["--raw-output0"], ["-rs"], ["-rn"], ["-rR"], ["-r", "--stream"],
+    ):
+        compare([*flags, ".a"], mixed)
+    compare(["--raw-output0", ".a"], prefix + escaped)
+    compare(["-r", "--seq", ".a"], b'\x1e{"a":1}\n\x1e{"a":"two"}\n')
+    compare([".a", "-", "--raw-output"], mixed)
+    (root / "left").write_bytes(prefix)
+    (root / "right").write_bytes(suffix)
+    (root / "read.jq").write_text(".a")
+    compare(["-rf", "read.jq", "left"])
+    compare(["-re", ".a", "left", "-", "right"], mixed)
+    compare(["-re", ".a", "absent"])
+    compare(["-r", ".a", "left", "absent", "right"])
+
+    # Exercise both a pipe and reads from a regular file. Vary alignment,
+    # including an escape split across reads and a long final record without LF.
+    for n in (4095, 65536, 131065, 300000):
+        long_data = b'{"a":"' + b"x" * n + b'\\u0062"}\n' + prefix + b'{"a":"' + b"y" * n + b'"}'
+        (root / "long").write_bytes(long_data)
+        compare(["-re", ".a", "long"])
+        compare(["-re", ".a"], long_data)
+    for depth in (10, 64, 80):
+        compare(["-r", ".k" * depth], b'{"k":' * depth + b'"deep"' + b'}' * depth + b'\n')
+    compare(["-r", ".a"], b'{"a":2,"x":' + b'[' * 100 + b'0' + b']' * 100 + b'}\n')
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -38,7 +132,7 @@ def main():
                 [binary, *args], input=data, cwd=root, capture_output=True, timeout=5
             )
 
-        def compare(args, data=b""):
+        def compare(args, data=b"", *, check_stderr=False):
             nonlocal count
             reference = run("jq", args, data)
             actual = run(ojq, args, data)
@@ -47,8 +141,13 @@ def main():
                 actual,
                 reference,
             )
+            if check_stderr:
+                assert actual.stderr.replace(b"ojq:", b"jq:") == reference.stderr, (
+                    args, actual.stderr, reference.stderr
+                )
             count += 1
 
+        projections(compare, root)
         (root / "a.json").write_bytes(b"1\n2\n")
         (root / "b.json").write_bytes(b"3\n")
         compare([], b'{"key": [true, null]}')
