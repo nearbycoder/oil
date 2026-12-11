@@ -1,0 +1,4 @@
+// Reserve the lock until the designated worker accepts or cancels.
+fn free(owner: u64, grant: u64) -> bool {
+    owner == 0 && grant == 0
+}

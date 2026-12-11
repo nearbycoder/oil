@@ -1,0 +1,8 @@
+5 1
+# Third worker cannot steal a pending grant or acknowledge it.
+2 00000 01000 00010 02000 02020
+20 00000 01000 00010 02000 01020
+# Cancel before release, cancel a grant, and recycle it for a third worker.
+10 00000 01000 01030
+0 00000 01000 00010 01030
+30 00000 01000 00010 01030 02000

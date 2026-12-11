@@ -121,3 +121,11 @@ that task and 2 starts a new race after both workers have settled. The
 first success wins. The [replay](race/failure.json) completes one worker
 and cancels the other at the same tick. The order of events in the token
 determines the winner, even when the clock does not move.
+
+## Worker handoff
+
+Three clients share a lock with one waiting slot in
+[handoff](handoff/model.oil). Actions 0–3 request, release, accept and
+cancel. The invariant rules out a grant in flight and an active owner at
+the same time. A released lock stays reserved until the designated worker
+accepts or cancels its grant. Extra requests are ignored while reserved.

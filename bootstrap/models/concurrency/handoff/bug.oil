@@ -1,0 +1,4 @@
+// A vacant owner field looks free while a grant is in flight.
+fn free(owner: u64, grant: u64) -> bool {
+    owner == 0
+}
