@@ -1,0 +1,68 @@
+// Progress and output values both use the standard coordinate encoding.
+fn fixed_progress(t: u64) -> bool {
+    t >= fixed_zero() && t <= fixed_one()
+}
+
+export fn fixed_ease_in(t: u64) -> result {
+    if !fixed_valid(t) { err(1) } else {
+        if !fixed_progress(t) { err(5) } else { fixed_mul(t, t) }
+    }
+}
+
+export fn fixed_ease_out(t: u64) -> result {
+    if !fixed_valid(t) { err(1) } else {
+        if !fixed_progress(t) {
+            err(5)
+        } else {
+            let x = fixed_distance(t);
+            let ticks = wrap_mul(x, wrap_sub(2000000, x));
+            fixed_from_ticks(false, wrap_add(ticks, 500000) / 1000000)
+        }
+    }
+}
+
+export fn fixed_ease_in_out(t: u64) -> result {
+    if !fixed_valid(t) { err(1) } else {
+        if !fixed_progress(t) {
+            err(5)
+        } else {
+            let x = fixed_distance(t);
+            let u = if x <= 500000 { x } else { wrap_sub(1000000, x) };
+            let rise = wrap_mul(wrap_mul(2, u), u);
+            let ticks = if x <= 500000 { rise } else { wrap_sub(1000000000000, rise) };
+            fixed_from_ticks(false, wrap_add(ticks, 500000) / 1000000)
+        }
+    }
+}
+
+export fn fixed_smoothstep(t: u64) -> result {
+    if !fixed_valid(t) { err(1) } else {
+        if !fixed_progress(t) {
+            err(5)
+        } else {
+            let x = fixed_distance(t);
+            let numerator = wrap_mul(wrap_mul(x, x), wrap_sub(3000000, wrap_mul(2, x)));
+            fixed_from_ticks(false, wrap_add(numerator, 500000000000) / 1000000000000)
+        }
+    }
+}
+
+// Evaluate t^3 * (10 - 15t + 6t^2). Split the cubic factor in base 10^6
+// before multiplying by the square. Propagating carries from the lowest
+// limb preserves every digit that can affect the final rounding.
+export fn fixed_smootherstep(t: u64) -> result {
+    if !fixed_valid(t) { err(1) } else {
+        if !fixed_progress(t) {
+            err(5)
+        } else {
+            let x = fixed_distance(t);
+            let square = wrap_mul(x, x);
+            let quadratic = wrap_sub(wrap_add(10000000000000, wrap_mul(6, square)), wrap_mul(15000000, x));
+            let cubic = wrap_mul(x, quadratic);
+            let low = wrap_mul(cubic % 1000000, square);
+            let mid = wrap_add(wrap_mul((cubic / 1000000) % 1000000, square), low / 1000000);
+            let high = wrap_add(wrap_mul(cubic / 1000000000000, square), mid / 1000000);
+            fixed_from_ticks(false, wrap_add(high, 500000000000) / 1000000000000)
+        }
+    }
+}

@@ -31,5 +31,12 @@ fn main() -> unit needs { args, stdout } {
             probe_emit(fixed_circle_hit(a, b, c, d, e));
             probe_emit(fixed_box_hit(a, b, c, d, e, f))
         };
+        if equal(group, "easing") {
+            probe_emit(fixed_ease_in(a));
+            probe_emit(fixed_ease_out(a));
+            probe_emit(fixed_ease_in_out(a));
+            probe_emit(fixed_smoothstep(a));
+            probe_emit(fixed_smootherstep(a))
+        };
     }
 }

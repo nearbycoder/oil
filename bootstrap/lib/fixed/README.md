@@ -155,3 +155,15 @@ These queries return `ok(1)` for a hit or `ok(0)` for a miss.
 * `fixed_box_hit(x, y, left, top, right, bottom)` includes left and top
   edges and excludes right and bottom edges. Empty boxes miss every
   point. Inverted bounds return error 4.
+
+## Motion curves
+
+Compile [motion.oil](motion.oil) after `fixed.oil`. Progress functions
+accept an encoded value in [0, 1], return an encoded fraction and report
+error 5 for out-of-range progress.
+
+* `fixed_ease_in(t)`, `fixed_ease_out(t)` and `fixed_ease_in_out(t)`
+  provide quadratic acceleration, deceleration and a symmetric transition.
+* `fixed_smoothstep(t)` uses the cubic with zero endpoint velocities.
+  `fixed_smootherstep(t)` uses the quintic with zero endpoint velocities
+  and accelerations. Both evaluate the polynomial with one final rounding.

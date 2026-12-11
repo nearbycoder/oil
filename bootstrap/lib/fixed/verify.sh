@@ -24,7 +24,7 @@ verify_program() {
     done
 }
 verify_program arithmetic fixed.oil tests/common.oil tests/probe.oil
-verify_program geometry fixed.oil geometry.oil tests/common.oil tests/geometry.oil
+verify_program geometry fixed.oil geometry.oil motion.oil tests/common.oil tests/geometry.oil
 verify_program decimal fixed.oil decimal.oil tests/decimal.oil
 verify_program slider fixed.oil decimal.oil example.oil
 cat >"$d/expected" <<'OUTPUT'

@@ -149,11 +149,29 @@ def hits():
         }
 
 
+def easing():
+    rng = Random(35263)
+    values = EDGE + [Z-1, Z+S+1, Z+S//2-1, Z+S//2+1, Z+S//2]
+    values.extend(Z + i for i in range(0, S+1, 1000))
+    values.extend(Z + rng.randint(0, S) for _ in range(512))
+    for a in values:
+        t = Fraction(a-Z, S)
+        err = "e1" if not valid(a) else "e5" if not 0 <= t <= 1 else None
+        yield (a,), {
+            "in": err or encoded(t**2),
+            "out": err or encoded(1-(1-t)**2),
+            "in out": err or encoded(2*t**2 if t <= Fraction(1, 2) else 1-2*(1-t)**2),
+            "cubic": err or encoded(3*t**2 - 2*t**3),
+            "quintic": err or encoded(6*t**5 - 15*t**4 + 10*t**3),
+        }
+
+
 if __name__ == "__main__":
     groups = {"root": roots}
     groups["lengths"] = lengths
     groups["products"] = products
     groups["directions"] = directions
     groups["hits"] = hits
+    groups["easing"] = easing
     count = sum(verify(sys.argv[1:], name, list(cases())) for name, cases in groups.items())
     print(f"{count} geometry and motion comparisons passed for {Path(sys.argv[-1]).name}")
