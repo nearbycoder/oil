@@ -148,6 +148,17 @@ def grapheme_cases(folder):
     return [([path], b"", b"", 0, b"")]
 
 
+def transform_cases(folder):
+    samples = ["", "Fuß FUSS ẞ ß İ I ı ﬃ ς Σ", "雪\0ǅK👩🏽‍💻",
+               "a" * 4095 + "İ" * 4000, "".join(chr(i) for i in range(0x380))]
+    result = []
+    for index, text in enumerate(samples):
+        path = folder / f"fold-{index}.bin"
+        path.write_bytes(text.encode())
+        result.append(([path], text.casefold().encode(), b"", 0, b""))
+    return result
+
+
 def main():
     with tempfile.TemporaryDirectory() as directory:
         folder = Path(directory)
@@ -177,6 +188,7 @@ def main():
         full = (HERE / "unicode/full.sha256").read_text().strip()
         folding = ["codec", "unicode/fold_data", "unicode/full_data", "casefold"]
         check_program(folder, "full", folding, [([], full, b"", 0, b"")])
+        check_program(folder, "transform", folding + ["validate", "transform"], transform_cases(folder))
         digest = (HERE / "unicode/grapheme.sha256").read_text().strip()
         check_program(folder, "properties", ["unicode/grapheme_data"], [([], digest, b"", 0, b"")])
 

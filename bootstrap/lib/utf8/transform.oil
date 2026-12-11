@@ -1,0 +1,71 @@
+// Calculate the output byte offset after one expansion, optionally
+// writing its bytes to the caller's already checked destination.
+fn utf8_fold_one(c: u64, position: u64, out: u64, capacity: u64, emit: bool) -> result needs { native } {
+    let n = utf8_fold_count(c);
+    if !utf8_span(out, capacity) || position > 50331648 { err(1) } else {
+        fold j in range(n) with state = ok(position & 67108863) {
+            match state {
+                ok(pos) {
+                    match utf8_fold_at(c, j) {
+                        ok(folded) {
+                            let end = wrap_add(pos, utf8_width(folded));
+                            if !emit { ok(end & 67108863) } else {
+                                if end > capacity { err(1) } else {
+                                    let room = wrap_sub(capacity, pos);
+                                    match utf8_encode(wrap_add(out, pos), room, folded) {
+                                        ok(used) { ok(end & 67108863) }
+                                        err(e) { err(e) }
+                                    }
+                                }
+                            }
+                        }
+                        err(e) { err(e) }
+                    }
+                }
+                err(code) { state }
+            }
+        }
+    }
+}
+
+// Count or emit the same sequence. Even if every input byte expanded
+// into three four-byte scalars the output would fit 26 bits.
+fn utf8_transform_fold(base: u64, size: u64, out: u64, capacity: u64, emit: bool) -> result needs { native } {
+    if !utf8_span(base, size) { err(1) } else {
+        fold i in range(size) with state = ok(0) {
+            match state {
+                ok(written) {
+                    if utf8_continuation(cell(wrap_add(base, i))) { state } else {
+                        match utf8_decode(base, size, i) {
+                            ok(c) { utf8_fold_one(c, written, out, capacity, emit) }
+                            err(code) { err(2) }
+                        }
+                    }
+                }
+                err(code) { state }
+            }
+        }
+    }
+}
+
+fn utf8_fold_size(base: u64, size: u64) -> result needs { native } {
+    if !utf8_span(base, size) { err(1) } else {
+        match utf8_validate(base, size) {
+            ok(count) { utf8_transform_fold(base, size, 0, 0, false) }
+            err(at) { err(2) }
+        }
+    }
+}
+
+fn utf8_fold_into(base: u64, size: u64, out: u64, capacity: u64) -> result needs { native } {
+    let overlap = size != 0 && base < wrap_add(out, capacity) && out < wrap_add(base, size);
+    if !utf8_span(out, capacity) || overlap { err(1) } else {
+        match utf8_fold_size(base, size) {
+            ok(total) {
+                if total > capacity { err(1) }
+                else { utf8_transform_fold(base, size, out, capacity, true) }
+            }
+            err(code) { err(code) }
+        }
+    }
+}

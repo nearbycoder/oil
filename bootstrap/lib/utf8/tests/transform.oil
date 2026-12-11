@@ -1,0 +1,42 @@
+fn get(actual: result) -> u64 needs { native } {
+    match actual {
+        ok(n) { n }
+        err(e) { fault("unexpected error", e) }
+    }
+}
+
+fn reject(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(n) { let ignored = fault("unexpected success", n); }
+        err(code) {
+            if code != expected { let ignored = fault("unexpected error code", code); }
+        }
+    }
+}
+
+fn main() -> unit needs { native, fs, args, stdout } {
+    let a = put_cell(0, 65);
+    let b = put_cell(1, 192);
+    let guard = put_cell(10, 12345);
+    reject(utf8_fold_into(0, 2, 10, 12), 2);
+    reject(utf8_fold_into(0, 1, 10, 0), 1);
+    reject(utf8_fold_into(0, 1, 0, 1), 1);
+    reject(utf8_fold_into(0, 1, 4194304, 1), 1);
+    reject(utf8_fold_size(4194304, 1), 1);
+    if cell(0) != 65 || cell(10) != 12345 { let ignored = fault("failed fold modified input", 0); };
+    let n = get(file_read(arg(0), 0, 1048576));
+    let needed = get(utf8_fold_size(0, n));
+    let mark = put_cell(1048576, 123456);
+    if needed != 0 {
+        reject(utf8_fold_into(0, n, 1048576, wrap_sub(needed, 1)), 1);
+        if cell(1048576) != 123456 { let ignored = fault("partial fold", 0); }
+    };
+    let bytes = get(utf8_fold_into(0, n, 1048576, needed));
+    if bytes != needed { let ignored = fault("wrong length", bytes); };
+    for page in range(wrap_add(bytes, 4095) / 4096) {
+        let offset = wrap_mul(page, 4096);
+        let left = wrap_sub(bytes, offset);
+        let count = if left < 4096 { left } else { 4096 };
+        let sent = write_cells(wrap_add(1048576, offset), count);
+    }
+}
