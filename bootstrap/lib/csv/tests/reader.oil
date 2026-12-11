@@ -1,0 +1,60 @@
+fn fill(text: bytes) -> u64 needs { native } {
+    for i in range(len(text)) {
+        let saved = packed_set(i, byte_or(text, i, 0));
+    };
+    len(text)
+}
+
+fn field(reader: u64, column: u64, text: bytes) -> unit needs { native } {
+    let start = value(csv_start(reader, column));
+    expect(value(csv_length(reader, column)), len(text));
+    for i in range(len(text)) {
+        expect(packed_get(wrap_add(start, i)), byte_or(text, i, 256))
+    }
+}
+
+fn main() -> unit needs { native } {
+    let r = 64;
+    let configured = value(csv_init(r, 44, 4, 3));
+    reject(csv_start(r, 0), 2);
+    let n = fill(",a,,bc\n\nz,");
+    expect(n, 10);
+    expect(value(csv_feed(r, 0, 3, false)), 3);
+    require_true(!csv_ready(r));
+    expect(value(csv_feed(r, 3, 7, true)), 4);
+    require_true(csv_ready(r));
+    expect(csv_fields(r), 4);
+    field(r, 0, "");
+    field(r, 1, "a");
+    field(r, 2, "");
+    field(r, 3, "bc");
+    reject(csv_feed(r, 512, 1, false), 1);
+    reject(csv_feed(r, 33554432, 1, false), 1);
+    reject(csv_length(r, 4), 2);
+    field(r, 3, "bc");
+    expect(value(csv_feed(r, 7, 3, true)), 1);
+    require_true(csv_ready(r));
+    expect(csv_fields(r), 0);
+    expect(value(csv_feed(r, 8, 2, true)), 2);
+    require_true(csv_ready(r));
+    expect(csv_fields(r), 2);
+    field(r, 0, "z");
+    field(r, 1, "");
+    expect(value(csv_feed(r, 0, 0, true)), 0);
+    require_true(csv_finished(r));
+    reject(csv_feed(r, 0, 1, true), 2);
+    let empty = value(csv_init(r, 44, 1, 0));
+    expect(value(csv_feed(r, 0, 0, true)), 0);
+    require_true(csv_finished(r));
+    let tight = value(csv_init(r, 44, 1, 0));
+    reject(csv_feed(r, 0, 1, false), 3);
+    reject(csv_feed(r, 1, 1, true), 3);
+    let tiny = value(csv_init(r, 44, 3, 0));
+    reject(csv_feed(r, 1, 1, false), 4);
+    let tsv = value(csv_init(r, 9, 4, 4));
+    let n2 = fill("x\t\t,y\n");
+    expect(value(csv_feed(r, 0, n2, false)), n2);
+    field(r, 0, "x");
+    field(r, 1, "");
+    field(r, 2, ",y")
+}

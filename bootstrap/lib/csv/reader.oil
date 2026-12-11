@@ -1,0 +1,140 @@
+// Reader header after configuration.
+// 5 complete fields, 6 decoded bytes, 7 field mode, 8 pending CR,
+// 9 status (0 reading, 1 complete row, 2 EOF, 3 failed), 10 source
+// offset, 11 delivered rows, 12 error, 13 row offset, 14 page cursor.
+fn csv_ready(reader: u64) -> bool needs { native } {
+    csv_valid(reader) && csv_get(reader, 9) == 1
+}
+
+fn csv_finished(reader: u64) -> bool needs { native } {
+    csv_valid(reader) && csv_get(reader, 9) == 2
+}
+
+fn csv_fields(reader: u64) -> u64 needs { native } {
+    if csv_ready(reader) { csv_get(reader, 5) } else { 0 }
+}
+
+fn csv_end(reader: u64, column: u64) -> u64 needs { native } {
+    csv_get(reader, wrap_add(16, column))
+}
+
+fn csv_begin(reader: u64, column: u64) -> u64 needs { native } {
+    if column == 0 { 0 } else { csv_end(reader, wrap_sub(column, 1)) }
+}
+
+fn csv_start(reader: u64, column: u64) -> result needs { native } {
+    if column >= csv_fields(reader) { err(2) } else {
+        ok(wrap_add(csv_get(reader, 4), csv_begin(reader, column)) & 67108863)
+    }
+}
+
+fn csv_length(reader: u64, column: u64) -> result needs { native } {
+    if column >= csv_fields(reader) { err(2) } else {
+        ok(wrap_sub(csv_end(reader, column), csv_begin(reader, column)) & 67108863)
+    }
+}
+
+fn csv_fail(reader: u64, code: u64) -> unit needs { native } {
+    csv_put(reader, 9, 3);
+    csv_put(reader, 12, code)
+}
+
+fn csv_save_field(reader: u64) -> unit needs { native } {
+    let count = csv_get(reader, 5);
+    csv_put(reader, wrap_add(16, count), csv_get(reader, 6));
+    csv_put(reader, 5, wrap_add(count, 1));
+    csv_put(reader, 7, 0)
+}
+
+fn csv_next_field(reader: u64) -> unit needs { native } {
+    // A separator commits the current field and requires space for one more.
+    if wrap_add(csv_get(reader, 5), 1) >= csv_get(reader, 2) {
+        csv_fail(reader, 3)
+    } else {
+        csv_save_field(reader)
+    }
+}
+
+fn csv_end_row(reader: u64) -> unit needs { native } {
+    // A blank line has zero fields. A trailing separator adds an empty field.
+    if csv_get(reader, 5) > 0 || csv_get(reader, 7) != 0 {
+        csv_save_field(reader)
+    };
+    csv_put(reader, 11, sat_add(csv_get(reader, 11), 1));
+    csv_put(reader, 9, 1)
+}
+
+fn csv_append(reader: u64, byte: u64) -> unit needs { native } {
+    let used = csv_get(reader, 6);
+    if used == csv_get(reader, 3) {
+        csv_fail(reader, 4)
+    } else {
+        let saved = packed_set(wrap_add(csv_get(reader, 4), used), byte);
+        csv_put(reader, 6, wrap_add(used, 1))
+    }
+}
+
+fn csv_byte(reader: u64, byte: u64) -> unit needs { native } {
+    if byte == csv_get(reader, 1) {
+        csv_next_field(reader)
+    } else {
+        if byte == 10 {
+            csv_end_row(reader)
+        } else {
+            if byte == 34 || byte == 13 {
+                csv_fail(reader, 5)
+            } else {
+                csv_put(reader, 7, 1);
+                csv_append(reader, byte)
+            }
+        }
+    }
+}
+
+fn csv_resume(reader: u64) -> unit needs { native } {
+    if csv_get(reader, 9) == 1 {
+        csv_put(reader, 5, 0);
+        csv_put(reader, 6, 0);
+        csv_put(reader, 7, 0);
+        csv_put(reader, 9, 0);
+        csv_put(reader, 13, csv_get(reader, 10))
+    };
+    csv_put(reader, 14, 0)
+}
+
+fn csv_eof(reader: u64) -> unit needs { native } {
+    if csv_get(reader, 5) > 0 || csv_get(reader, 7) != 0 {
+        csv_end_row(reader)
+    } else {
+        csv_put(reader, 9, 2)
+    }
+}
+
+// Stops at a row boundary or the end of this span. Keep the suffix
+// and submit it again after consuming a complete row. A final empty
+// span flushes an unterminated row without inventing an extra one.
+fn csv_feed(reader: u64, start: u64, size: u64, final: bool) -> result needs { native } {
+    if !csv_valid(reader) || !csv_separate(reader, start, size) {
+        err(1)
+    } else {
+        if csv_get(reader, 9) == 2 {
+            if size == 0 { ok(0) } else { err(2) }
+        } else {
+            csv_resume(reader);
+            while csv_get(reader, 9) == 0 && csv_get(reader, 14) < size {
+                let i = csv_get(reader, 14);
+                csv_byte(reader, packed_get(wrap_add(start, i)));
+                if csv_get(reader, 9) != 3 {
+                    csv_put(reader, 14, wrap_add(i, 1));
+                    csv_put(reader, 10, sat_add(csv_get(reader, 10), 1))
+                }
+            };
+            if final && csv_get(reader, 9) == 0 { csv_eof(reader) };
+            if csv_get(reader, 9) == 3 {
+                err(csv_get(reader, 12) & 255)
+            } else {
+                ok(csv_get(reader, 14) & 67108863)
+            }
+        }
+    }
+}
