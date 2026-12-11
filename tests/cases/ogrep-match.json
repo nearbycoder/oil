@@ -88,5 +88,95 @@
     "args": ["--engine=auto", "^(\\w+):\\1$"],
     "stdin": "one:one\none:two\n2:2\nx:xx\n",
     "status": 0
+  },
+  {
+    "name": "unicode dot matches a single code point",
+    "args": ["^.$"],
+    "stdin": "a\né\n油\n🙂\ne\u0301\nab\n\n",
+    "status": 0
+  },
+  {
+    "name": "unicode disabled dot matches a single byte",
+    "args": ["--no-unicode", "^.$"],
+    "stdin": "a\né\n油\n🙂\ne\u0301\nab\n\n",
+    "status": 0
+  },
+  {
+    "name": "unicode Greek script excludes mixed words",
+    "args": ["^\\p{Greek}+$"],
+    "stdin": "Αθήνα\nΑθήνα2\nλx\nМосква\nΩ\n",
+    "status": 0
+  },
+  {
+    "name": "unicode decimal digits span scripts",
+    "args": ["^\\d{2}$"],
+    "stdin": "42\n٣٤\n９７\n1२\n²³\nⅧ\n",
+    "status": 0
+  },
+  {
+    "name": "unicode flag restores word characters after byte mode",
+    "args": ["--no-unicode", "--unicode", "^\\w+$"],
+    "stdin": "oil_2\ncafé\ncafe\u0301\n油\n🙂\na-b\n",
+    "status": 0
+  },
+  {
+    "name": "word punctuation and later standalone occurrence",
+    "args": ["-w", "log"],
+    "stdin": "log2\n_log\nlog.txt\ncatalog\ncatalog log\nlog_in\n(log)\n",
+    "status": 0
+  },
+  {
+    "name": "word unicode letters and combining marks block boundaries",
+    "args": ["--word-regexp", "cat"],
+    "stdin": "cat\n猫cat\ncaté\nécat猫\n猫 cat!\ncat\u0301\ncat2\ncat_\n",
+    "status": 0
+  },
+  {
+    "name": "word byte mode allows adjacent non-ASCII letters",
+    "args": ["--no-unicode", "-w", "cat"],
+    "stdin": "cat\n猫cat\ncaté\nécat猫\n猫 cat!\ncat\u0301\ncat2\ncat_\n",
+    "status": 0
+  },
+  {
+    "name": "word fixed pattern ends in punctuation",
+    "args": ["-F", "-w", "C++"],
+    "stdin": "C++\n(C++)\nC++17\nXC++\nC++!\nC+\n",
+    "status": 0
+  },
+  {
+    "name": "word after line mode accepts surrounding punctuation",
+    "args": ["-x", "-w", "oil"],
+    "stdin": "oil\n(oil)\noil field\nboil\n",
+    "status": 0
+  },
+  {
+    "name": "word before line mode rejects partial lines",
+    "args": ["-w", "-x", "oil"],
+    "stdin": "oil\n(oil)\noil field\nboil\n",
+    "status": 0
+  },
+  {
+    "name": "case insensitive Greek sigma includes final forms",
+    "args": ["-i", "-x", "ος"],
+    "stdin": "ΟΣ\nοσ\nος\nΟς\nόσ\n",
+    "status": 0
+  },
+  {
+    "name": "case insensitive fixed string uses simple sharp s folding",
+    "args": ["-F", "--ignore-case", "straße"],
+    "stdin": "Straße\nSTRAẞE\nSTRASSE\nstrasse\n",
+    "status": 0
+  },
+  {
+    "name": "case sensitive overrides ignore case",
+    "args": ["-i", "--case-sensitive", "Oil"],
+    "stdin": "OIL\noil\nOlive\n",
+    "status": 1
+  },
+  {
+    "name": "case insensitive overrides sensitive for Kelvin sign",
+    "args": ["-s", "-i", "^k$"],
+    "stdin": "k\nK\nK\nκ\n",
+    "status": 0
   }
 ]
