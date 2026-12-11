@@ -112,3 +112,34 @@ export function laboratory(results, metric, spread) {
     })
     .join("");
 }
+export function compiler(data) {
+  return [
+    [
+      ["fresh_process_check", "Fresh check"],
+      ["edit_round_trip", "One edit"],
+    ],
+    [
+      ["native_flight", "Linux build"],
+      ["wasm_flight", "Wasm build"],
+    ],
+  ]
+    .map((pair) => {
+      const scale = Math.max(...pair.flatMap(([id]) => data[id].wall_ms));
+      return pair
+        .map(([id, title]) => {
+          const { median_ms: value, wall_ms: samples, bytes } = data[id];
+          const note =
+            samples.length +
+            " runs" +
+            (bytes ? " · " + number(bytes) + " B output" : "");
+          return graph(
+            title,
+            [{ role: "oil", name: "Oil", value, samples }],
+            "ms",
+            { spread: true, note, scale },
+          );
+        })
+        .join("");
+    })
+    .join("");
+}

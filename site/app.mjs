@@ -219,3 +219,10 @@ benchmarks().catch(
     ($("chart").textContent =
       "Measurement data unavailable. See the lab report below."),
 );
+import { compiler } from "./charts.mjs";
+fetch("./compiler.json")
+  .then((r) => r.json())
+  .then((data) => {
+    $("latency").innerHTML = compiler(data);
+  })
+  .catch(() => ($("latency").textContent = "Compiler timings unavailable."));

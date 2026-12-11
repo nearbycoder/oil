@@ -14,3 +14,8 @@ for (const m of metrics.keys()) {
     m === 3 ? 0 : 3 * tasks * environment.runs,
   );
 }
+import { compiler } from "../site/charts.mjs";
+const timings = compiler(read("bench/results/compiler.json"));
+assert.equal(timings.split('class="line spread"').length - 1, 4);
+assert.equal(timings.split("<b style=").length - 1, 104);
+assert.doesNotMatch(timings, /undefined|NaN|Infinity/);

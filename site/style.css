@@ -781,3 +781,22 @@ footer {
     font-size: 13px;
   }
 }
+.jump {
+  display: flex;
+  gap: 24px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 24px;
+  color: var(--gold);
+  font-size: 14px;
+}
+.jump a:hover {
+  text-decoration: underline;
+}
+#latency {
+  margin-top: 26px;
+}
+.heading .link {
+  margin: 0;
+  font-size: 14px;
+}
