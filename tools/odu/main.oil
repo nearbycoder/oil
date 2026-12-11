@@ -1,0 +1,82 @@
+// The host queues paths and applies the final options to every root at finish.
+record Scan(literal: bool, skip_next: bool, failed: bool);
+extern fn du_option(name: bytes, value: bytes) -> u64 needs { native };
+extern fn du_input(path: bytes) -> u64 needs { native };
+extern fn du_finish() -> u64 needs { native };
+fn option(name: bytes, value: bytes, skip_next: bool) -> Scan needs { native } {
+    Scan(false, skip_next, du_option(name, value) != 0)
+}
+
+fn requires_value(name: bytes) -> bool {
+    equal(name, "block-size") || equal(name, "max-depth") || equal(name, "threshold") || equal(name, "exclude") || equal(name, "exclude-from") || equal(name, "files0-from") || equal(name, "time-style")
+}
+
+// An empty option name is invalid. Route syntax errors through the host so
+// they go to stderr and finish can release pending paths without walking.
+fn invalid() -> Scan needs { native } {
+    option("", "", false)
+}
+
+fn next_value(name: bytes, next: u64) -> Scan needs { args, native } {
+    if next < argc() {
+        option(name, arg(next), true)
+    } else {
+        invalid()
+    }
+}
+
+fn long_option(text: bytes, next: u64) -> Scan needs { args, native } {
+    let name = field(text, "=", 0);
+    let required = requires_value(name);
+    if len(name) < len(text) {
+        // Split only once. An empty --exclude= differs from a missing pattern.
+        let value = skip(text, sat_add(len(name), 1));
+        if required || (equal(name, "time") && len(value) != 0) {
+            option(name, value, false)
+        } else {
+            invalid()
+        }
+    } else {
+        if required {
+            next_value(name, next)
+        } else {
+            option(name, "", false)
+        }
+    }
+}
+
+fn argument(text: bytes, next: u64, literal: bool) -> Scan needs { args, native } {
+    if literal || !starts_with(text, "-") || equal(text, "-") {
+        Scan(literal, false, du_input(text) != 0)
+    } else {
+        if equal(text, "--") {
+            Scan(true, false, false)
+        } else {
+            if starts_with(text, "--") {
+                long_option(skip(text, 2), next)
+            } else {
+                invalid()
+            }
+        }
+    }
+}
+
+fn main() -> u64[0..=1] needs { args, native, fs, stdout, stdin } {
+    let parsed = fold i in range(argc()) with state = Scan(false, false, false) {
+        if state.failed {
+            state
+        } else {
+            if state.skip_next {
+                Scan(false, false, false)
+            } else {
+                argument(arg(i), sat_add(i, 1), state.literal)
+            }
+        }
+    };
+    let status = du_finish();
+    if parsed.failed || status != 0 {
+        1
+    } else {
+        0
+    }
+}
