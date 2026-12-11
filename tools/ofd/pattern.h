@@ -111,21 +111,61 @@ static char *ofd_flags(const char **pos, char *out, o_bool *unicode) {
     return out;
 }
 
-// PCRE2 recognizes most script names directly, but requires the short
-// Unicode general-category codes for the long spellings below.
+// General-category names permit either separator and loose spelling.
+// PCRE2 needs a short category code, including for qualified properties.
 static const char *ofd_category(const char *s, size_t n) {
     static const struct { const char *name, *code; } names[] = {
-        {"Letter", "L"}, {"Lowercase_Letter", "Ll"}, {"Uppercase_Letter", "Lu"},
-        {"Titlecase_Letter", "Lt"}, {"Modifier_Letter", "Lm"}, {"Other_Letter", "Lo"},
-        {"Number", "N"}, {"Digit", "Nd"}, {"Decimal_Number", "Nd"}, {"Letter_Number", "Nl"},
-        {"Other_Number", "No"}, {"Punctuation", "P"}, {"Symbol", "S"},
-        {"Separator", "Z"}, {"Mark", "M"}, {"Control", "Cc"}, {"Other", "C"},
-        {"Space_Separator", "Zs"}, {"Nonspacing_Mark", "Mn"}, {"Currency_Symbol", "Sc"},
+        {"letter", "L"}, {"casedletter", "LC"}, {"lowercaseletter", "Ll"},
+        {"uppercaseletter", "Lu"}, {"titlecaseletter", "Lt"}, {"modifierletter", "Lm"},
+        {"otherletter", "Lo"}, {"number", "N"}, {"digit", "Nd"}, {"decimalnumber", "Nd"},
+        {"letternumber", "Nl"}, {"othernumber", "No"}, {"punctuation", "P"},
+        {"connectorpunctuation", "Pc"}, {"dashpunctuation", "Pd"}, {"openpunctuation", "Ps"},
+        {"closepunctuation", "Pe"}, {"initialpunctuation", "Pi"}, {"finalpunctuation", "Pf"},
+        {"otherpunctuation", "Po"}, {"symbol", "S"}, {"mathsymbol", "Sm"},
+        {"currencysymbol", "Sc"}, {"modifiersymbol", "Sk"}, {"othersymbol", "So"},
+        {"separator", "Z"}, {"spaceseparator", "Zs"}, {"lineseparator", "Zl"},
+        {"paragraphseparator", "Zp"}, {"mark", "M"}, {"nonspacingmark", "Mn"},
+        {"spacingmark", "Mc"}, {"enclosingmark", "Me"}, {"other", "C"},
+        {"control", "Cc"}, {"format", "Cf"}, {"surrogate", "Cs"}, {"privateuse", "Co"},
+        {"unassigned", "Cn"},
     };
-    for (size_t i = 0; i < sizeof names / sizeof *names; ++i)
-        if (strlen(names[i].name) == n && !strncasecmp(s, names[i].name, n))
+    char normalized[64];
+    size_t used = 0;
+    for (size_t i = 0; i < n; i++) {
+        char c = s[i];
+        if (c == '_' || c == '-' || c == ' ')
+            continue;
+        if (used == sizeof normalized - 1)
+            return NULL;
+        normalized[used++] = c == ':' ? '=' : c >= 'A' && c <= 'Z' ? c + 32 : c;
+    }
+    normalized[used] = 0;
+    const char *key = normalized;
+    if (!strncmp(key, "generalcategory=", 16))
+        key += 16;
+    else if (!strncmp(key, "gc=", 3))
+        key += 3;
+    for (size_t i = 0; i < sizeof names / sizeof *names; i++)
+        if (!strcmp(key, names[i].name) || !strcasecmp(key, names[i].code))
             return names[i].code;
     return NULL;
+}
+
+// A bare script property in fd means Script. PCRE2 uses Script_Extensions
+// by default, which includes marks shared across otherwise distinct scripts.
+static o_bool ofd_is_script(const char *s, size_t n) {
+    if (!n || n > 64)
+        return 0;
+    for (size_t i = 0; i < n; i++)
+        if ((s[i] < 'A' || s[i] > 'Z') && (s[i] < 'a' || s[i] > 'z') && s[i] != '_')
+            return 0;
+    char test[80];
+    snprintf(test, sizeof test, "\\p{sc=%.*s}", (int)n, s);
+    pcre2_code *code = ofd_compile(test, PCRE2_UTF, 0);
+    if (!code)
+        return 0;
+    pcre2_code_free(code);
+    return 1;
 }
 
 // Translating POSIX classes to explicit ranges preserves Unicode folding
@@ -189,13 +229,13 @@ static char *ofd_assertion(const char **pos, char *out, o_bool unicode) {
 
 static pcre2_code *ofd_compile_regex(const char *s, uint32_t flags) {
     size_t n = strlen(s);
-    // Only word assertions require three complete class expansions.
+    // Reserve for word assertions and the longest expanded property.
     const size_t extra = 3 * sizeof(OFD_WORD_SET) + 32;
     if (n > (PTRDIFF_MAX - 16) / (12 + extra))
         o_fail("pattern too long");
     size_t capacity = n * 12 + 16;
     for (const char *p = s; *p; p++)
-        if (*p == '\\' && p[1] && strchr("wWbB<>", p[1]))
+        if (*p == '\\' && p[1] && strchr("wWbB<>pP", p[1]))
             capacity += extra;
     char *expr = o_resize(NULL, capacity);
     char *out = expr;
@@ -256,22 +296,33 @@ static pcre2_code *ofd_compile_regex(const char *s, uint32_t flags) {
                     const char *end = strchr(p + 2, '}');
                     if (!end)
                         goto invalid;
-                    const char *code = ofd_category(p + 2, end - p - 2);
-                    // In caseless matching PCRE2 folds Lu and Ll, but it
-                    // leaves binary Uppercase and Lowercase properties alone.
-                    if ((flags & PCRE2_CASELESS) && end - p == 11 &&
-                        (!strncasecmp(p + 2, "Uppercase", 9) ||
-                         !strncasecmp(p + 2, "Lowercase", 9))) {
-                        out += sprintf(out, "[%s\\p{%.*s}\\p{Lu}]", escape == 'P' ? "^" : "",
-                                       9, p + 2);
-                        p = end + 1;
-                        continue;
-                    }
-                    if (code) {
+                    size_t length = end - p - 2;
+                    const char *code = ofd_category(p + 2, length);
+                    const char *negate = escape == 'P' ? "^" : "";
+                    // PCRE2 treats caseless Lt as all cased letters. Use
+                    // the Unicode titlecase ranges to fold just their pairs.
+                    if (code && !strcmp(code, "Lt"))
+                        out += sprintf(out, "[%s\\x{1c5}\\x{1c8}\\x{1cb}\\x{1f2}"
+                                      "\\x{1f88}-\\x{1f8f}\\x{1f98}-\\x{1f9f}\\x{1fa8}-\\x{1faf}"
+                                      "\\x{1fbc}\\x{1fcc}\\x{1ffc}]", negate);
+                    else if (code)
                         out += sprintf(out, "\\%c{%s}", escape, code);
-                        p = end + 1;
-                        continue;
+                    else if (length == 5 && !strncasecmp(p + 2, "ASCII", 5))
+                        out += sprintf(out, "[%s\\x00-\\x7f]", negate);
+                    else if ((flags & PCRE2_CASELESS) && length == 9 &&
+                             (!strncasecmp(p + 2, "Uppercase", 9) ||
+                              !strncasecmp(p + 2, "Lowercase", 9)))
+                        out += sprintf(out, "[%s\\p{Uppercase}\\p{Lowercase}\\p{LC}]", negate);
+                    else if (ofd_is_script(p + 2, length))
+                        out += sprintf(out, "\\%c{sc=%.*s}", escape, (int)length, p + 2);
+                    else {
+                        size_t bytes = end - p + 1;
+                        *out++ = '\\';
+                        memcpy(out, p, bytes);
+                        out += bytes;
                     }
+                    p = end + 1;
+                    continue;
                 }
             }
             *out++ = c;

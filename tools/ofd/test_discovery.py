@@ -201,6 +201,20 @@ def verify():
         ):
             for flags in (["case-sensitive"], ["ignore-case"]):
                 check(flags, pattern, cwd=words)
+        for name in ("δ", "Δ", "ſ", "Ⅻ", "Ǆ", "ǅ", "ǆ", "\u093e", "\u20dd", "\u2028", "€", "«", "»"):
+            (words / name).touch()
+        for prop in (
+            "Greek", "Script=Greek", "sc=Greek", "scx=Greek", "Script_Extensions=Greek",
+            "Latin", "Han", "gc=Lu", "gc:Lu", "General_Category=Uppercase_Letter",
+            "Uppercase_Letter", "LowercaseLetter", "Titlecase_Letter", "Cased_Letter",
+            "Connector_Punctuation", "Initial_Punctuation", "Final_Punctuation",
+            "Spacing_Mark", "Nonspacing_Mark", "Enclosing_Mark", "Letter_Number",
+            "Line_Separator", "Currency_Symbol", "Format", "Other", "XID_Start",
+            "ASCII", "Uppercase", "Lowercase",
+        ):
+            for flags in (["case-sensitive"], ["ignore-case"]):
+                for escape in ("p", "P"):
+                    check(flags, "^\\" + escape + "{" + prop + "}$", cwd=words)
         for pattern in ("[A-Z]*", "[!A-Z]*", "[^A-Z]*", "[!A-C]*", "[!A]*", r"\A*"):
             check(["glob"], pattern, cwd=dialect)
         for name in ("a\nb", "a\rb", "a\r\nb", "b\ra", "b\na", "axb", "\n"):
