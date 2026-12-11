@@ -117,7 +117,7 @@ static struct {
     aw_var *buckets[1021];
     int skipping, done, exit_status;
     int parsing, loop_depth, jump;
-    int phase, has_beginfile, stdin_used;
+    int phase, has_beginfile, stdin_used, csv;
     aw_var *vars, *fs, *ofs, *ors, *rs, *rt, *nr, *fnr, *nf, *filename;
     aw_var *convfmt, *ofmt, *subsep;
     aw_var *argc, *argv, *argind;
@@ -308,7 +308,7 @@ static void aw_set(aw_var *v, aw_value value) {
     aw_scalar(v);
     if (v == aw.nf && aw.unsplit)
         aw_scan_fields(SIZE_MAX);
-    if (v == aw.rs)
+    if (v == aw.rs && aw.ready && !aw.csv)
         aw_record_separator(aw_text(value));
     if (value.text) {
         value.text = strdup(value.text);
@@ -1027,6 +1027,42 @@ static void aw_part(aw_var *array, size_t index, const char *s, size_t len) {
         aw_fail("out of memory");
     item->value = aw_input(text);
 }
+// The CSV reader preserves quotes for $0. Only fields starting with a
+// quote are decoded, and only a closing quote before a comma or EOF ends
+// such a field. The same rules apply to two-argument split().
+static size_t aw_csv_split(const char *s, aw_var *parts) {
+    if (!*s)
+        return 0;
+    size_t count = 0;
+    char *scratch = NULL;
+    for (;;) {
+        if (*s == '"') {
+            if (!scratch)
+                scratch = aw_alloc(&aw.temp, strlen(s));
+            char *out = scratch;
+            s++;
+            while (*s) {
+                if (*s == '"') {
+                    if (!s[1] || s[1] == ',') {
+                        s++;
+                        break;
+                    }
+                    if (s[1] == '"')
+                        s++;
+                }
+                *out++ = *s++;
+            }
+            aw_part(parts, ++count, scratch, out - scratch);
+        } else {
+            size_t len = strcspn(s, ",");
+            aw_part(parts, ++count, s, len);
+            s += len;
+        }
+        if (!*s)
+            return count;
+        s++;
+    }
+}
 // The record and split() share separator rules. A regex literal stays a
 // regex even when its spelling would be special as a string (e.g. / /).
 static size_t aw_split(const char *s, const char *sep, regex_t *rx, aw_var *parts, aw_var *seps) {
@@ -1099,6 +1135,10 @@ static size_t aw_split(const char *s, const char *sep, regex_t *rx, aw_var *part
 static void aw_set_record(aw_value record) {
     aw.count = 0;
     aw_field(record);
+    if (aw.csv) {
+        aw_set(aw.nf, aw_num(aw_csv_split(record.text, NULL)));
+        return;
+    }
     const char *fs = aw_text(aw.fs->value);
     if (*record.text && *fs && !fs[1] && *aw_text(aw.rs->value)) {
         aw.separator = *fs;
@@ -1213,6 +1253,8 @@ static aw_value aw_split_array(aw_node *n) {
     aw_clear_array(parts);
     if (seps)
         aw_clear_array(seps);
+    if (aw.csv && !n->c)
+        return aw_num(aw_csv_split(s, parts));
     return aw_num(aw_split(s, sep, rx, parts, seps));
 }
 typedef struct {
@@ -1854,7 +1896,9 @@ static o_num o_awk_option(o_bytes name, o_bytes value) {
         return 2;
     aw_defaults();
     char *opt = aw_arg(name), *s = aw_arg(value);
-    if (!strcmp(opt, "F"))
+    if (!strcmp(opt, "k"))
+        aw.csv = 1;
+    else if (!strcmp(opt, "F"))
         aw_set(aw.fs, aw_str(aw_unescape(s, 0)));
     else if (!strcmp(opt, "v")) {
         if (!aw_assignment(s))
@@ -1898,6 +1942,12 @@ static o_num o_awk_init(o_bytes program) {
     if (setjmp(aw.abort))
         return aw.error;
     aw_defaults();
+    aw_var *info = aw_lookup("PROCINFO");
+    aw_set(aw_item(info, "FS", 1), aw_str("FS"));
+    if (aw.csv)
+        aw_set(aw_item(info, "CSV", 1), aw_num(1));
+    else
+        aw_record_separator(aw_text(aw.rs->value));
     aw_set(aw_operand(0, 1), aw_str("oawk"));
     aw_set(aw.argc, aw_num(aw.argv->size));
     aw_append(aw_arg(program), program.n);
@@ -1997,7 +2047,49 @@ static void aw_terminator(const char *rs) {
     if (rt.kind != AW_STRING || *rt.text != *rs || rt.text[1])
         aw_set(aw.rt, aw_str(rs));
 }
+static void aw_line_put(size_t n, int c) {
+    if (n >= aw.line_cap) {
+        if (n > PTRDIFF_MAX / 2)
+            aw_fail("record too large");
+        aw.line_cap = n ? n * 2 : AW_BLOCK_SIZE;
+        aw.line = aw_resize(aw.line, aw.line_cap);
+    }
+    aw.line[n] = (char)c;
+}
+// An odd number of quotes keeps the record open across physical lines.
+// Doubled quotes toggle twice. Read up to the terminator without waiting
+// for the next record on a live pipe.
+static char *aw_csv_record(void) {
+    size_t len = 0;
+    int quoted = 0;
+    for (;;) {
+        int c = getc_unlocked(aw.file);
+        if (c == '\n' || c == EOF) {
+            if (c == EOF && !len)
+                return NULL;
+            if (len && aw.line[len - 1] == '\r')
+                len--;
+            if (c == EOF || !quoted) {
+                if (c == EOF) {
+                    aw_set(aw.rt, (aw_value){0});
+                    if (!len)
+                        return NULL;
+                } else
+                    aw_terminator("\n");
+                aw_line_put(len, 0);
+                return aw.line;
+            }
+        }
+        if (!c)
+            aw_fail("binary record unsupported");
+        if (c == '"')
+            quoted = !quoted;
+        aw_line_put(len++, c);
+    }
+}
 static char *aw_read_record(aw_reader *reader) {
+    if (aw.csv)
+        return aw_csv_record();
     const char *rs = aw_text(aw.rs->value);
     int literal = *rs && !rs[1];
     if (!reader->next) {

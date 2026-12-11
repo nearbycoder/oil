@@ -9,6 +9,12 @@ static o_bytes arg(const char *a) { return (o_bytes){(const unsigned char *)a, s
 int main(int argc, char **argv) {
     int i = 1, from_file = 0;
     while (i + 1 < argc && argv[i][0] == '-' && argv[i][1]) {
+        if (!strcmp(argv[i], "--csv") || !strcmp(argv[i], "-k")) {
+            if (o_awk_option(O_BYTES("k"), O_BYTES("")))
+                return o_awk_finish();
+            i++;
+            continue;
+        }
         from_file |= !strcmp(argv[i], "-f");
         if (o_awk_option(arg(argv[i] + 1), arg(argv[i + 1])))
             return o_awk_finish();

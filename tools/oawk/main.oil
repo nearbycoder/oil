@@ -14,6 +14,7 @@ fn help() -> u64 needs { stdout } {
     print("  -F, --field-separator SEP   Set the input field separator");
     print("  -v, --assign name=value     Assign a variable before BEGIN");
     print("  -f, --file script           Read program text from a file (repeatable)");
+    print("  -k, --csv                   Read comma-separated records with quoted fields");
     print("  -h, --help                  Show this help");
     print("Use - for stdin. With no input files, oawk reads stdin.");
     0
@@ -45,24 +46,28 @@ fn option(opts: Options, word: bytes) -> Options needs { args, fs, stdin, native
     let name = option_name(flag);
     let separate = len(word) == len(flag);
     let next = sat_add(opts.next, 1);
-    if len(name) == 0 || (separate && next >= argc()) {
-        Options(next, opts.from_file, 2)
+    if equal(word, "-k") || equal(word, "--csv") {
+        Options(next, opts.from_file, awk_option("k", ""))
     } else {
-        let value = if separate {
-            arg(next)
+        if len(name) == 0 || (separate && next >= argc()) {
+            Options(next, opts.from_file, 2)
         } else {
-            if long {
-                skip(word, sat_add(len(flag), 1))
+            let value = if separate {
+                arg(next)
             } else {
-                skip(word, 2)
-            }
-        };
-        let after = if separate {
-            sat_add(next, 1)
-        } else {
-            next
-        };
-        Options(after, opts.from_file || equal(name, "f"), awk_option(name, value))
+                if long {
+                    skip(word, sat_add(len(flag), 1))
+                } else {
+                    skip(word, 2)
+                }
+            };
+            let after = if separate {
+                sat_add(next, 1)
+            } else {
+                next
+            };
+            Options(after, opts.from_file || equal(name, "f"), awk_option(name, value))
+        }
     }
 }
 

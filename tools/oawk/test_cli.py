@@ -66,20 +66,41 @@ class CommandLine(unittest.TestCase):
                 )
 
     def test_pipe_can_exit_before_eof(self):
+        self.check_live_pipe(
+            ["-F,", "{s+=$2; exit} END {print s,$1,$2,$0}"],
+            b"key,0008\n", b"8 key 0008 key,0008\n",
+        )
+        self.check_live_pipe(
+            ["--csv", "{print NR,NF,$1,$2; exit}"],
+            b'"one\r\ntwo","3,4"\r\n', b"1 2 one\ntwo 3,4\n",
+        )
+
+    def check_live_pipe(self, args, data, expected):
         with subprocess.Popen(
-            [OAWK, "-F,", "{s+=$2; exit} END {print s,$1,$2,$0}"],
+            [OAWK, *args],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             cwd=self.cwd,
         ) as proc:
             try:
-                proc.stdin.write(b"key,0008\n")
+                proc.stdin.write(data)
                 proc.stdin.flush()
                 self.assertEqual(proc.wait(timeout=5), 0)
-                self.assertEqual(proc.stdout.read(), b"8 key 0008 key,0008\n")
+                self.assertEqual(proc.stdout.read(), expected)
             finally:
                 if proc.poll() is None:
                     proc.kill()
+
+    def test_csv_options(self):
+        (self.cwd / "data").write_bytes(b'"two,three","x""y"\r\n')
+        (self.cwd / "script").write_text("{print ARGIND,FNR,NF,$1,$2}")
+        for option in ("-k", "--csv"):
+            self.check(
+                ["-f", "script", option, "-vOFS=|", "data", "-"],
+                '1|1|2|two,three|x"y\n2|1|2|one\ntwo|3\n', data='"one\ntwo",3\n',
+            )
+            self.check([option, "{print NR;exit}"], "1\n", data="x,y\na,\0b\n")
+            self.check([option, "{print NR}"], "1\n", status=2, data="x,y\na,\0b\n")
 
     def test_numeric_updates_preserve_interpreter_rounding(self):
         # NaN spelling is platform-specific. The sign and the rounding of a

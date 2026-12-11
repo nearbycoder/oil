@@ -1,5 +1,7 @@
 """Exercise the oawk interpreter directly with GNU awk as the output oracle."""
 
+import csv
+import io
 import os
 import random
 import subprocess
@@ -103,6 +105,46 @@ CASES = [
     (["BEGIN {delete ARGV} {print ARGIND,FILENAME,$0}", "ignored"], "stdin\n"),
     (['BEGIN {ARGV[ARGC++]="-"} {print ARGC,ARGIND,FILENAME,$0}'], "stdin\n"),
 ]
+
+# CSV parsing keeps a quoted $0, decodes each field and treats multiline
+# fields as a single record, even when the CSV ends with an open quote.
+def csv_cases():
+    inspect = ('{print NR,NF,length(RT),"["$0"]"; for(i=1;i<=NF;i++) print i,"["$i"]"} '
+               'END {print NR,NF,length(RT)}')
+    for data in [
+        "", "\n\n", "\r\n", ",", ",,\n", '"",\n', ',"",a,\r\n',
+        '"a,b",c,"quote ""quoted""",\n', '"a,b","c\r\nd",e\r\nz\r',
+        'word"one,two",q\n', ' "a,b",b\n', '"a,b" ,b\n',
+        '"a" "x",b\n', '"a""b", c\n', '"a\rb",x\n', 'a\r\r\n',
+        'a,"unterminated\nnext,line\n', 'a,"x\r\nend\r\n', '"', '"\n',
+        'a,"b"""', 'a,"b""', 'one\n\r',
+    ]:
+        yield ["--csv", inspect], data
+    for quote in [csv.QUOTE_ALL, csv.QUOTE_MINIMAL]:
+        rng = random.Random(230)
+        cells = ["", " ", "a", "7", "000", "b,bb", "8.20", "\r", "\n", "a\nb",
+                 "\n\n", "\r\n", '""', 'x"y', '"', "abc\r\ndef", "a\rb", " xx ", "é"]
+        stream = io.StringIO(newline="")
+        csv.writer(stream, quoting=quote).writerows(
+            rng.choices(cells, k=rng.randrange(10)) for _ in range(300)
+        )
+        yield ["-k", inspect], stream.getvalue()
+    data = '"001",w\r\n"abc,def","ghi\njkl",9\n'
+    for options in [["--csv"], ["-F", ":", "-k"], ["-k", "-F", ":"],
+                    ["-v", "RS=[[", "--csv"], ["--csv", "-k"]]:
+        yield [*options, 'BEGIN{print FS,length(RS),("CSV" in PROCINFO),PROCINFO["CSV"],'
+               'PROCINFO["FS"]} {print NF,$1,$2,$3; n=split($0,a); k=split($0,b,",");'
+               'print n,a[1],a[2],a[3]; print k,b[1],b[2],b[3]}'], data
+    yield ["-k", '{print ($1==1),($1=="1");$1=$1;print NF,$0;$0=$0;print NF,$0}'], data
+    yield ["--csv", 'BEGIN{FS=":";RS="--"}{print NR,length(RS),FS,NF,$1,$2}'], data
+    yield ["-k", '{total+=$3} END{print NR,NF,total,$1,$2,$3}'], (
+        'a,"b,b","007"\r\n"abc,def","ghi\njkl",9\n' * 2000
+    )
+    for width in [4094, 65534, 65535, 65536, 65537, 150000]:
+        yield ["-k", '{print NR,NF,length($1),length($0),$2,length(RT)}'], (
+            '"' + "a" * width + '""b\r\nc",tail\r\nz,1'
+        )
+
 
 # Exercise numeric and string reads of the same inputs, including the field
 # immediately before a separator that could itself continue a number.
@@ -332,7 +374,7 @@ def check():
         ]
         # Test both redirected streams and real files. The latter exercise
         # the block reader, including separator changes with pending bytes.
-        records = FIELD_CASES + list(update_cases())
+        records = FIELD_CASES + list(update_cases()) + list(csv_cases())
         for index, (args, data) in enumerate(records):
             path = Path(tmp) / f"fields-{index}"
             path.write_text(data)
