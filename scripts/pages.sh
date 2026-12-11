@@ -15,6 +15,7 @@ cp bench/results/compiler.json "$dir/"
 cp bench/results/linux-x86_64.json "$dir/results.json"
 touch "$dir/.nojekyll"
 git rev-parse HEAD > "$dir/version.txt"
+node scripts/site.mjs "$dir"
 echo "Built $dir"
 if [[ ${1:-} == --publish ]]; then
     git fetch origin

@@ -1,19 +1,61 @@
-import {graph} from "./charts.mjs";
-const units = {ms:"ms", s:"s", x:"×", mb:"MB", mib:"MiB", kib:"KiB", "mb/s":"MB/s"};
+import { graph } from "./charts.mjs";
+const units = {
+  ms: "ms",
+  s: "s",
+  x: "×",
+  mb: "MB",
+  mib: "MiB",
+  kib: "KiB",
+  "mb/s": "MB/s",
+};
 const labels = {
-  rg:"ripgrep", pcre:"PCRE2", rivals:"More tools", replay:"Agent replay", rss:"Peak RSS", build:"Build time", time:"Wall time", cpu:"CPU", serial:"Single thread", linux:"Linux", mac:"macOS", jq:"jq", ndjson:"Throughput", memory:"Peak RSS", binary:"Size & memory", text:"Text", csv:"CSV", hard:"Compute"
+  rg: "ripgrep",
+  pcre: "PCRE2",
+  rivals: "More tools",
+  replay: "Agent replay",
+  rss: "Peak RSS",
+  build: "Build time",
+  time: "Wall time",
+  cpu: "CPU",
+  serial: "Single thread",
+  linux: "Linux",
+  mac: "macOS",
+  jq: "jq",
+  ndjson: "Throughput",
+  memory: "Peak RSS",
+  binary: "Size & memory",
+  text: "Text",
+  csv: "CSV",
+  hard: "Compute",
 };
 export function archive(rows) {
   const groups = new Map();
   for (const row of rows) {
-    const {tool, tab, context}=row;
-    if(!groups.has(tool))groups.set(tool,new Map());
-    const family=groups.get(tool);
-    if(!family.has(tab))family.set(tab,{name:labels[tab],context,charts:[]});
-    family.get(tab).charts.push(graph(row.workload,[
-      {name:tab==="build"?"blood":tool,role:"blood",value:row.blood},
-      {name:row.peer,role:"native",value:row.baseline},
-    ],units[row.unit],{note:row.better==="higher"?"↑ Higher is better":"↓ Lower is better"}));
+    const { tool, tab, context } = row;
+    if (!groups.has(tool)) groups.set(tool, new Map());
+    const family = groups.get(tool);
+    if (!family.has(tab))
+      family.set(tab, { name: labels[tab], context, charts: [] });
+    family.get(tab).charts.push(
+      graph(
+        row.workload,
+        [
+          {
+            name: tab === "build" ? "blood" : tool,
+            role: "blood",
+            value: row.blood,
+          },
+          { name: row.peer, role: "native", value: row.baseline },
+        ],
+        units[row.unit],
+        {
+          note:
+            row.better === "higher"
+              ? "↑ Higher is better"
+              : "↓ Lower is better",
+        },
+      ),
+    );
   }
   return groups;
 }
