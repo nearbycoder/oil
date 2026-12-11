@@ -65,7 +65,7 @@ KERNEL32. Programs that access arguments additionally use GetCommandLineW,
 [CommandLineToArgvW](https://learn.microsoft.com/en-us/windows/win32/api/shellapi/nf-shellapi-commandlinetoargvw)
 from SHELL32, [WideCharToMultiByte](https://learn.microsoft.com/en-us/windows/win32/api/stringapiset/nf-stringapiset-widechartomultibyte)
 for UTF-8 conversion and LocalFree. They reserve 128 KiB of zero-filled
-memory in the writable section for one converted argument at a time.
+memory in the writable section for stable UTF-8 copies of all arguments.
 Command-line quoting follows Windows conventions.
 
 Run `bootstrap/targets/windows/verify.sh` with Python 3 and Linux Oil.

@@ -183,6 +183,8 @@ def run(folder, host):
         output = f"count={len(args)}\nfirst={first}\nsecond={second}\n".encode()
         good.append(((HERE / "args.oil").read_bytes(), args, output, len(args)))
     good += [
+        (b'fn main()->unit needs{args,stdout}{print(arg(1));print(arg(0));print(arg(1))}',
+         ["alpha", "🏁"], "🏁\nalpha\n🏁\n".encode(), 0),
         (b'fn main()->unit needs{args,stdout}{write(arg(18446744073709551615));'
          b'write(arg(32767));print(arg(1));write(arg(0));print(argc())}',
          ["a", "b"], b"b\na2\n", 0),

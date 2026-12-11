@@ -62,7 +62,7 @@ fn send() -> unit needs { native } {
 
 // Stack offsets 0..63 are reserved for calls with up to eight arguments.
 // Keep the original Windows argc at 72, argv at 80 and decimal scratch
-// space at 88..103. Oil indexes arguments after the program name.
+// space beginning at 88. Oil indexes arguments after the program name.
 fn arguments() -> unit needs { native } {
     win_call(3);
     code("4889c1488d542448");
@@ -71,7 +71,32 @@ fn arguments() -> unit needs { native } {
     let good = branch("0f85");
     exit_code(2);
     resolve(good);
-    code("4889442450")
+    code("4889442450");
+    // Replace each argv entry (except the program name) with a stable
+    // pointer into the UTF-8 arena. argv remains one LocalFree allocation.
+    let scratch = add(rva(2), 1024);
+    code("c744245801000000488d05"); relative(scratch);
+    code("4889442460");
+    let loop = pc();
+    code("8b4424583b442448");
+    let done = branch("0f83");
+    code("488b4c24504c8b04c1488b542460488914c14889542420");
+    code("488d05"); relative(add(scratch, 131072));
+    code("4829d04889442428");
+    // A zero-length buffer would query the required size without writing.
+    code("4885c0");
+    let available = branch("0f85");
+    exit_code(2);
+    resolve(available);
+    code("48c74424300000000048c744243800000000");
+    code("b9e9fd000031d241b9ffffffff");
+    win_call(4);
+    code("85c0");
+    let converted = branch("0f85");
+    exit_code(2);
+    resolve(converted);
+    code("4801442460ff442458e9"); relative(loop);
+    resolve(done)
 }
 
 fn write_count() -> unit needs { native } {
@@ -84,33 +109,28 @@ fn write_count() -> unit needs { native } {
     send()
 }
 
-fn write_arg(index: u64) -> unit needs { native } {
-    // A Windows command line fits in 32767 UTF-16 units. Larger indices
-    // always denote the empty string and need no pointer arithmetic.
-    if index < 32767 {
-        let slot = add(index, 1);
-        code("817c2448"); word(slot);
-        let missing = branch("0f86");
-        code("488b4424504c8b80"); word(mul(slot, 8));
-        // WideCharToMultiByte(CP_UTF8, 0, argv[slot], -1, scratch,
-        // 131072, NULL, NULL). The returned size includes the NUL.
-        let scratch = add(rva(2), 1024);
-        code("b9e9fd000031d241b9ffffffff");
-        code("488d05"); relative(scratch);
-        code("488944242048c744242800000200");
-        code("48c74424300000000048c744243800000000");
-        win_call(4);
-        code("85c0");
-        let good = branch("0f85");
-        exit_code(2);
-        resolve(good);
-        code("ffc8");
-        let empty = branch("0f84");
-        code("4189c0488d15"); relative(scratch);
-        send();
-        resolve(empty);
-        resolve(missing)
-    }
+// RAX is an unsigned index. Check before incrementing or scaling it.
+fn read_arg() -> unit needs { native } {
+    code("8b4c2448ffc94839c8");
+    let missing = branch("0f83");
+    code("488b4c2450488b44c108");
+    let done = branch("e9");
+    resolve(missing);
+    code("488d05"); relative(add(rva(1), 1));
+    resolve(done)
+}
+
+fn write_string() -> unit needs { native } {
+    code("4889c24531c0");
+    let loop = pc();
+    code("42803c0200");
+    let end = branch("0f84");
+    code("49ffc0e9"); relative(loop);
+    resolve(end);
+    code("4585c0");
+    let empty = branch("0f84");
+    send();
+    resolve(empty)
 }
 
 fn program() -> unit needs { native } {
@@ -128,7 +148,13 @@ fn program() -> unit needs { native } {
             code("41b8"); word(cell(add(d, 2)));
             send()
         } else {
-            if cell(d) == 2 { write_count() } else { write_arg(value) }
+            if cell(d) == 2 {
+                write_count()
+            } else {
+                code("48b8"); quad(value);
+                read_arg();
+                write_string()
+            }
         }
     };
     if uses_args() {

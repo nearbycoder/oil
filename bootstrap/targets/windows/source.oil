@@ -207,6 +207,7 @@ fn parse() -> unit needs { native } {
         }
     };
     literal(10);
+    literal(0);
     need("fn");
     need("main");
     need("(");
