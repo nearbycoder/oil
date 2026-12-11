@@ -1,51 +1,170 @@
-"""Compare complete general CLI runs. Emit current misses and submit new regressions to CI."""
+"""Compare complete general CLI runs and report wall-time gaps and regressions."""
 
 import argparse
 import json
+import math
 import statistics
 from pathlib import Path
 
+if __package__:
+    from .run import CASES
+else:
+    from run import CASES
+
 BASE = Path(__file__).parent / "results" / "commands.json"
+COLUMNS = ["wall_ms", "cpu_ms", "peak_rss_KiB"]
+REFERENCES = sorted({name for case in CASES.values() for name in case[:2]})
 
 
-def wall(tool):
-    samples = [sample[0] for sample in tool["samples"]]
-    if not samples or min(samples) <= 0 or statistics.median(samples) != tool["median"][0]:
-        raise ValueError("Invalid wall measurements")
-    return tool["median"][0]
+def finite_number(value):
+    # JSON booleans compare equal to 0 and 1 in Python.
+    try:
+        return type(value) in (int, float) and math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def check_measurements(values, label):
+    if not isinstance(values, list) or len(values) != len(COLUMNS):
+        raise ValueError(f"{label}: expected {len(COLUMNS)} measurements")
+    for column, value in zip(COLUMNS, values):
+        if not finite_number(value) or value < 0 or (column == "wall_ms" and value == 0):
+            raise ValueError(f"{label}: invalid {column} measurement {value!r}")
+
+
+def check_tool(tool, runs, label):
+    if not isinstance(tool, dict):
+        raise ValueError(f"{label}: expected tool results")
+    command = tool.get("command")
+    if (
+        not isinstance(command, list)
+        or not command
+        or not all(isinstance(s, str) for s in command)
+    ):
+        raise ValueError(f"{label}: invalid command")
+    samples = tool.get("samples")
+    if not isinstance(samples, list) or len(samples) != runs:
+        raise ValueError(f"{label}: expected {runs} samples")
+    for index, sample in enumerate(samples, 1):
+        check_measurements(sample, f"{label} sample {index}")
+    median = tool.get("median")
+    check_measurements(median, f"{label} median")
+    for column, recorded, values in zip(COLUMNS, median, zip(*samples)):
+        expected = statistics.median(values)
+        if recorded != expected:
+            raise ValueError(
+                f"{label}: invalid {column} median {recorded}, expected {expected}"
+            )
+
+
+def check_environment(study, label):
+    if not isinstance(study, dict) or not isinstance(study.get("environment"), dict):
+        raise ValueError(f"{label}: missing environment")
+    meta = study["environment"]
+    if meta.get("suite") != "commands":
+        raise ValueError(f"{label}: expected the commands suite")
+    if meta.get("columns") != COLUMNS:
+        raise ValueError(
+            f"{label}: expected measurement columns {COLUMNS}, got {meta.get('columns')!r}"
+        )
+    for key in ("cpu", "platform"):
+        if not isinstance(meta.get(key), str) or not meta[key].strip():
+            raise ValueError(f"{label}: invalid {key}")
+    for key, minimum in (("core", 0), ("runs", 1), ("warmups", 0)):
+        if type(meta.get(key)) is not int or meta[key] < minimum:
+            raise ValueError(f"{label}: invalid {key}")
+    versions = meta.get("versions")
+    if not isinstance(versions, dict):
+        raise ValueError(f"{label}: missing tool versions")
+    for name in REFERENCES:
+        if not isinstance(versions.get(name), str) or not versions[name].strip():
+            raise ValueError(f"{label}: missing version for {name}")
+    return meta
+
+
+def check_results(study, label):
+    results = study.get("results")
+    if not isinstance(results, dict):
+        raise ValueError(f"{label}: missing results")
+    missing = CASES.keys() - results.keys()
+    if missing:
+        raise ValueError(f"{label}: missing tasks: {', '.join(sorted(missing))}")
+    extra = results.keys() - CASES.keys()
+    if extra:
+        raise ValueError(f"{label}: unexpected tasks: {', '.join(sorted(extra))}")
+
+    for task, (native, blood, *_) in CASES.items():
+        row = results[task]
+        digest = row.get("sha256") if isinstance(row, dict) else None
+        if not isinstance(digest, str) or not digest:
+            raise ValueError(f"{label} {task}: missing output sha256")
+        tools = row.get("tools")
+        if not isinstance(tools, dict) or tools.keys() != {"oil", native, blood}:
+            raise ValueError(f"{label} {task}: expected participants oil, {native}, {blood}")
+        for name, tool in tools.items():
+            check_tool(tool, study["environment"]["runs"], f"{label} {task}/{name}")
 
 
 def analyze(current, previous, margin):
-    meta = current["environment"]
-    for key in ("cpu", "core", "suite", "runs", "warmups"):
-        if meta[key] != previous["environment"][key]:
-            raise ValueError(f"Incompatible {key}")
-    if meta["suite"] != "commands" or current["results"].keys() != previous["results"].keys():
-        raise ValueError("Use complete general-command studies")
+    if not finite_number(margin) or margin < 0:
+        raise ValueError("margin must be finite and nonnegative")
+    meta = check_environment(current, "candidate")
+    before = check_environment(previous, "baseline")
+    for key in ("cpu", "core", "platform", "runs", "warmups"):
+        if meta[key] != before[key]:
+            raise ValueError(f"Incompatible {key}: {meta[key]!r} vs baseline {before[key]!r}")
+    for name in REFERENCES:
+        version, prior_version = meta["versions"][name], before["versions"][name]
+        if version != prior_version:
+            raise ValueError(
+                f"Incompatible {name} version: {version!r} vs baseline {prior_version!r}"
+            )
+
+    check_results(current, "candidate")
+    check_results(previous, "baseline")
     for task, row in current["results"].items():
         old = previous["results"][task]
-        tools = row["tools"]
-        (peer,) = [k for k in tools if k.startswith("b")]
-        if row["sha256"] != old["sha256"] or tools.keys() != old["tools"].keys():
-            raise ValueError(f"Different output or participants for {task}")
-        for k, tool in tools.items():
-            if (
-                tool["command"] != old["tools"][k]["command"]
-                or len(tool["samples"]) != meta["runs"]
-            ):
-                raise ValueError(f"Different command or sample count for {task}")
-        oil, blood = wall(tools["oil"]), wall(tools[peer])
-        prior = wall(old["tools"]["oil"])
-        was_ahead = prior < wall(old["tools"][peer])
+        tools, prior_tools = row["tools"], old["tools"]
+        if row["sha256"] != old["sha256"]:
+            raise ValueError(f"Different output for {task}")
+        for name, tool in tools.items():
+            if tool["command"] != prior_tools[name]["command"]:
+                raise ValueError(f"Different command for {task}/{name}")
+        peer = CASES[task][1]
+        oil, blood = tools["oil"]["median"][0], tools[peer]["median"][0]
+        prior = prior_tools["oil"]["median"][0]
+        was_ahead = prior < prior_tools[peer]["median"][0]
+        change = 100 * (oil / prior - 1)
+        if not math.isfinite(change):
+            raise ValueError(f"{task}: nonfinite Oil wall time change")
         yield dict(
             task=task,
             oil_ms=oil,
             blood_ms=blood,
             gap_ms=round(oil - blood, 6),
             ahead=oil < blood,
-            change_pct=round(100 * (oil / prior - 1), 2),
+            change_pct=round(change, 2),
             regression=oil > prior * (1 + margin / 100) or (was_ahead and oil >= blood),
         )
+
+
+def markdown(rows):
+    lines = [
+        "Median wall times. Positive gaps mean Oil was slower than Blood.",
+        "",
+        "| Task | Oil (ms) | Blood (ms) | Gap (ms) | Oil vs baseline | Winner | Regression |",
+        "|---|---:|---:|---:|---:|---|---|",
+    ]
+    for row in rows:
+        winner = "Oil" if row["ahead"] else "Blood"
+        if row["oil_ms"] == row["blood_ms"]:
+            winner = "Tie"
+        lines.append(
+            f"| {row['task']} | {row['oil_ms']:.4f} | {row['blood_ms']:.4f} "
+            f"| {row['gap_ms']:+.4f} | {row['change_pct']:+.2f}% | {winner} "
+            f"| {'yes' if row['regression'] else 'no'} |"
+        )
+    return "\n".join(lines)
 
 
 if __name__ == "__main__":
@@ -55,14 +174,26 @@ if __name__ == "__main__":
     parser.add_argument(
         "--margin", type=float, default=5, help="Oil wall time noise allowance in percent"
     )
-    parser.add_argument("--require-wins", action="store_true")
-    args = parser.parse_args()
-    rows = list(
-        analyze(
-            json.loads(args.run.read_text()), json.loads(args.baseline.read_text()), args.margin
-        )
+    parser.add_argument(
+        "--require-wins", action="store_true", help="fail unless Oil beats Blood on every task"
     )
-    print(json.dumps(sorted(rows, key=lambda r: -r["gap_ms"]), indent=2))
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument("--format", choices=("json", "markdown"), default="json")
+    output.add_argument(
+        "--markdown",
+        action="store_const",
+        dest="format",
+        const="markdown",
+        help="shorthand for --format markdown",
+    )
+    args = parser.parse_args()
+    try:
+        candidate = json.loads(args.run.read_text())
+        baseline = json.loads(args.baseline.read_text())
+        rows = sorted(analyze(candidate, baseline, args.margin), key=lambda r: -r["gap_ms"])
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+    print(markdown(rows) if args.format == "markdown" else json.dumps(rows, indent=2))
     raise SystemExit(
         int(any(r["regression"] or (args.require_wins and not r["ahead"]) for r in rows))
     )
