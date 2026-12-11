@@ -117,4 +117,18 @@ for i in range(65537):
 collision = f"fn {key}()->unit{{}} fn {seen[h]}()->unit{{}}".encode()
 assert query(collision, "--name", seen[h])["declarations"][0]["id"] == 1
 query(collision + f"fn {key}()->unit{{}}".encode(), error="duplicate_declaration")
+calls = b"""fn cost(n:u64)->u64{n}
+fn repeat(n:u64)->u64{ cost(cost(n)) }
+fn main()->unit needs{stdout}{ print("cost(1)"); // cost()
+    if (true) { print(repeat(2)) }
+}"""
+doc = query(calls, "--calls")
+cost, repeat, main = doc["declarations"]
+assert cost["calls"] == []
+assert [c["target"] for c in repeat["calls"]] == [0, 0]
+assert [c["location"]["byte"] for c in repeat["calls"]] == [calls.index(b"cost(cost"), calls.index(b"cost(n))")]
+assert [c["name"] for c in main["calls"]] == ["repeat"]
+assert query(calls, "--calls", "--name", "repeat")["declarations"] == [repeat]
+smoke = query(b"", "--calls", "smoke.oil")
+assert smoke["declarations"][1]["calls"][0]["name"] == "cost"
 print(f"Verified oindex on {command[-1]}")

@@ -1,0 +1,22 @@
+// One optional link per source token, using cells 3500000..4024287.
+// The high part records the syntax, the low part holds a declaration address.
+fn link(i: u64) -> u64 { wrap_add(3500000, i) }
+fn target(i: u64) -> u64 needs { native } { cell(link(i)) & 4194303 }
+fn role(i: u64) -> u64 needs { native } { cell(link(i)) / 4194304 }
+fn body_start(d: u64) -> u64 needs { native } { wrap_add(get(d, 2), 1) }
+fn body_length(d: u64) -> u64 needs { native } { wrap_sub(get(d, 3), body_start(d)) }
+fn call_syntax(i: u64) -> bool needs { native } {
+    first(wrap_add(i, 1)) == 40 && !is_name(i, "if") && !is_name(i, "while") && !is_name(i, "match") &&
+        !is_name(i, "range") && !is_name(i, "ok") && !is_name(i, "err")
+}
+fn references() -> unit needs { native } {
+    for n in range(cell(8)) {
+        let d = decl(n);
+        for j in range(body_length(d)) {
+            let i = wrap_add(body_start(d), j);
+            if alpha(first(i)) && call_syntax(i) {
+                set(link(i), wrap_add(4194304, resolve(i)))
+            }
+        }
+    }
+}

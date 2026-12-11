@@ -1,23 +1,25 @@
 // A single selector keeps query results stable and argument errors explicit.
 fn usage() -> unit needs { native, stdout } {
-    print("{\"schema\":\"oil.index.v1\",\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"oindex [--name NAME | --prefix TEXT | --effect CAP] [--] [FILE ...]\"}}");
+    print("{\"schema\":\"oil.index.v1\",\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"oindex [--calls] [--name NAME | --prefix TEXT | --effect CAP] [--] [FILE ...]\"}}");
     process_exit(2)
 }
 fn options() -> unit needs { args, native, stdout } {
-    let flag = arg(0);
+    if equal(arg(0), "--calls") { set(19, 1); inc(6) };
+    let flag = arg(cell(6));
     if equal(flag, "--name") { set(10, 1) };
     if equal(flag, "--prefix") { set(10, 2) };
     if equal(flag, "--effect") { set(10, 3) };
     if cell(10) != 0 {
-        let n = len(arg(1));
-        if n == 0 || n > 256 || !alpha(byte_or(arg(1), 0, 0)) { usage() };
+        let text = arg(wrap_add(cell(6), 1));
+        let n = len(text);
+        if n == 0 || n > 256 || !alpha(byte_or(text, 0, 0)) { usage() };
         for i in range(n) {
-            let c = byte_or(arg(1), i, 0);
+            let c = byte_or(text, i, 0);
             if !alpha(c) && !digit(c) { usage() };
             set(wrap_add(128, i), c)
         };
         set(17, n);
-        set(6, 2)
+        set(6, wrap_add(cell(6), 2))
     };
     if equal(arg(cell(6)), "--") {
         inc(6)

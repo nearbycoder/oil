@@ -28,6 +28,25 @@ fn location(i: u64) -> unit needs { native, stdout } {
     write("}")
 }
 fn symbol_id(d: u64) -> u64 { wrap_sub(d, 3000000) / 16 }
+fn calls(d: u64) -> unit needs { native, stdout } {
+    write(",\"calls\":[");
+    let count = fold j in range(body_length(d)) with n = 0 {
+        let i = wrap_add(body_start(d), j);
+        let to = target(i);
+        if to != 0 {
+            comma(n);
+            write("{\"name\":");
+            name(i);
+            write(",\"target\":");
+            write(symbol_id(to));
+            write(",\"kind\":\"call\"");
+            location(i);
+            write("}");
+            wrap_add(n, 1)
+        } else { n }
+    };
+    write("]")
+}
 fn signature(d: u64) -> unit needs { native, stdout } {
     write("{\"kind\":\"function\",\"name\":");
     name(cell(d));
@@ -60,7 +79,9 @@ fn signature(d: u64) -> unit needs { native, stdout } {
         comma(j);
         name(wrap_add(get(d, 6), wrap_mul(j, 2)))
     };
-    write("]}")
+    write("]");
+    if cell(19) != 0 { calls(d) };
+    write("}")
 }
 
 fn files() -> unit needs { native, args, stdout } {
