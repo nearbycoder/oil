@@ -583,20 +583,27 @@ static void ofd_prepare_extensions(uint32_t utf) {
 }
 
 static o_bool ofd_extension_matches(const char *name, size_t n) {
-    o_bool ascii = ofd_ascii(name);
     for (size_t i = 0; i < ofd.extensions.n; i++) {
         const ofd_extension *filter = &ofd.extension_filters[i];
-        // Unicode folding can change byte length even for an ASCII filter
-        // (e.g. long s). Leave those names and invalid UTF-8 to PCRE2.
-        if (!ascii || !filter->ascii) {
-            if (ofd_matches(filter->regex, name))
-                return 1;
-            continue;
-        }
         size_t m = filter->length;
-        // The regex's leading dot requires one non-newline character.
-        if (n >= m + 2 && name[n - m - 1] == '.' && name[n - m - 2] != '\n' &&
-            !strcasecmp(name + n - m, ofd.extensions.items[i]))
+        if (filter->ascii) {
+            // Unicode case folding may expand an ASCII suffix in bytes
+            // (long s, Kelvin sign), but cannot make it shorter. Only
+            // inspect the suffix and the character before its literal dot.
+            if (n < m + 2)
+                continue;
+            const char *suffix = name + n - m;
+            if (suffix[-1] == '.' && !strcasecmp(suffix, ofd.extensions.items[i])) {
+                if ((unsigned char)suffix[-2] < 128) {
+                    if (suffix[-2] != '\n')
+                        return 1;
+                    continue;
+                }
+            } else if (ofd_ascii(suffix))
+                continue;
+        }
+        // Leave Unicode and malformed sequences around the dot to PCRE2.
+        if (ofd_matches(filter->regex, name))
             return 1;
     }
     return 0;
@@ -622,6 +629,19 @@ static void ofd_prepare(void) {
                       ofd.sized || (ofd.types & OFD_EMPTY);
     if (ofd.exact && !ofd.pattern)
         ofd_push(&ofd.patterns, ofd_join("", ""));
+    if (!ofd.exact) {
+        // A positional empty pattern permits explicit roots. Drop match-all
+        // clauses once instead of walking them for each directory entry.
+        size_t kept = 0;
+        for (size_t i = 0; i < ofd.patterns.n; i++) {
+            char *s = ofd.patterns.items[i];
+            if (*s)
+                ofd.patterns.items[kept++] = s;
+            else
+                free(s);
+        }
+        ofd.patterns.n = kept;
+    }
     ofd.match = pcre2_match_data_create(1, NULL);
     if (!ofd.match)
         o_fail("could not allocate match data");
@@ -649,9 +669,6 @@ static void ofd_prepare(void) {
         o_fail("could not allocate patterns");
     for (size_t i = 0; !ofd.status && i < ofd.patterns.n; i++) {
         const char *s = ofd.patterns.items[i];
-        // An explicit root commonly comes with an empty match-all pattern.
-        if (!*s && !ofd.exact)
-            continue;
         if (ofd.glob)
             ofd.regex[i] = ofd_glob(s, flags, 1);
         else if (ofd.fixed || ofd.exact)
@@ -721,14 +738,8 @@ static o_bool ofd_metadata(const char *path, unsigned type, const struct stat *s
     return 1;
 }
 
-static o_bool ofd_selected(const char *name, const char *path, unsigned type,
-                          const struct stat *st) {
-    if (ofd.types && !(type & ofd.types))
-        return 0;
-    const char *s = ofd.full_path ? path : name;
+static o_bool ofd_matches_patterns(const char *s) {
     for (size_t i = 0; i < ofd.patterns.n; i++) {
-        if (!ofd.regex[i])
-            continue;
         if (!ofd_matches(ofd.regex[i], s))
             return 0;
         if (ofd.exact) {
@@ -737,6 +748,15 @@ static o_bool ofd_selected(const char *name, const char *path, unsigned type,
                 return 0;
         }
     }
+    return 1;
+}
+
+static o_bool ofd_selected(const char *name, const char *path, unsigned type,
+                          const struct stat *st) {
+    if (ofd.types && !(type & ofd.types))
+        return 0;
+    if (ofd.patterns.n && !ofd_matches_patterns(ofd.full_path ? path : name))
+        return 0;
     if ((ofd.types & OFD_EXEC) && access(path, X_OK))
         return 0;
     return !ofd.stat_filter || ofd_metadata(path, type, st);
@@ -943,7 +963,8 @@ static void ofd_flush_bytes(void) {
 
 #include "details.h"
 
-static void ofd_record(const ofd_scan *scan, size_t length, o_bool directory) {
+static void ofd_record(const ofd_scan *scan, size_t start_name, const char *name, size_t bytes,
+                       o_bool directory) {
     ofd.found++;
     if (ofd.quiet)
         return;
@@ -963,7 +984,9 @@ static void ofd_record(const ofd_scan *scan, size_t length, o_bool directory) {
     // Store display names consecutively. After the switch the same storage
     // holds complete plain records for bulk writes, or one formatted path.
     const char *suffix = scan->path.data + scan->relative;
+    size_t length = start_name + bytes;
     size_t n = length - scan->relative;
+    size_t parent = start_name - scan->relative;
     o_bool physical = ofd.hyperlink == OFD_ALWAYS || ofd.palette;
     o_bool plain = ofd.streaming && !ofd.format && !ofd.separator && !physical;
     size_t start = ofd.used;
@@ -973,13 +996,15 @@ static void ofd_record(const ofd_scan *scan, size_t length, o_bool directory) {
     ofd_reserve(&ofd.output, start, scan->prefix + n + 4);
     char *path = ofd.output.data + start;
     char *p = path;
-    if (plain && ofd.implicit && !scan->prefix && suffix[0] == '-') {
+    if (plain && ofd.implicit && !scan->prefix && (parent ? suffix[0] : name[0]) == '-') {
         *p++ = '.';
         *p++ = '/';
     }
     memcpy(p, scan->display, scan->prefix);
     p += scan->prefix;
-    memcpy(p, suffix, n);
+    if (parent)
+        memcpy(p, suffix, parent);
+    memcpy(p + parent, name, bytes);
     p += n;
     if (plain) {
         if (directory)
@@ -1277,7 +1302,7 @@ static o_bool ofd_dangling(ofd_scan *scan, int fd, struct dirent64 *entry, size_
         size_t start = length + (scan->path.data[length - 1] != '/');
         const char *path = ofd_child_path(scan, start, name, n);
         if (ofd_selected(name, path, OFD_LINK, &st))
-            ofd_record(scan, start + n, 0);
+            ofd_record(scan, start, name, n, 0);
         scan->path.data[length] = 0;
     }
     return 1;
@@ -1304,7 +1329,7 @@ static void ofd_read_directory(ofd_scan *scan, int fd, size_t offset, size_t len
             struct dirent64 *entry = (void *)(scan->names.data + pos);
             offset += entry->d_reclen;
             const char *s = entry->d_name;
-            if (!strcmp(s, ".") || !strcmp(s, ".."))
+            if (s[0] == '.' && (!s[1] || (s[1] == '.' && !s[2])))
                 continue;
             if (follow && (entry->d_type == DT_LNK || entry->d_type == DT_UNKNOWN) &&
                 ofd_dangling(scan, fd, entry, length)) {
@@ -1348,6 +1373,13 @@ static void ofd_walk(ofd_scan *scan, size_t length, size_t offset, o_num depth,
     ofd_local_rules(directory, &repo, 0);
     ofd_read_directory(scan, fd, offset, length);
     close(fd);
+    // A known leaf can be selected and printed by name alone in the
+    // absence of path rules, metadata filters and decorated output.
+    o_bool names_only = !ofd.nrules && !ofd.full_path && !ofd.stat_filter &&
+                        !(ofd.types & OFD_EXEC) && !ofd.details && !ofd.palette &&
+                        ofd.hyperlink != OFD_ALWAYS;
+    unsigned accepted = depth + 1 < ofd.min_depth ? 0 : ofd.types ? ofd.types : ~0u;
+    scan->path.data[start - 1] = '/';
     while (scan->count > bottom && !ofd_done()) {
         size_t pos = scan->entries[--scan->count];
         const struct dirent64 *entry = (const void *)(scan->names.data + pos);
@@ -1359,8 +1391,16 @@ static void ofd_walk(ofd_scan *scan, size_t length, size_t offset, o_num depth,
         // Reject known leaves before assembling their paths. A directory
         // that fails the extension filter can still have matching children.
         o_bool ext = !ofd.extensions.n || ofd_extension_matches(name, n);
-        if (!ext && !inspect && type != OFD_DIR)
-            continue;
+        if (!inspect && type != OFD_DIR) {
+            if (!ext)
+                continue;
+            if (names_only) {
+                if ((accepted & type) && (ofd.hidden || name[0] != '.') &&
+                    (!ofd.patterns.n || ofd_matches_patterns(name)))
+                    ofd_record(scan, start, name, n, 0);
+                continue;
+            }
+        }
         const char *path = ofd_child_path(scan, start, name, n);
         struct stat st;
         const struct stat *metadata = NULL;
@@ -1379,7 +1419,7 @@ static void ofd_walk(ofd_scan *scan, size_t length, size_t offset, o_num depth,
             continue;
         o_bool match = ext && depth + 1 >= ofd.min_depth && ofd_selected(name, path, type, metadata);
         if (match)
-            ofd_record(scan, start + n, child);
+            ofd_record(scan, start, name, n, child);
         if (child && !(ofd.prune && match) && (!ofd.same_fs || metadata->st_dev == here.device) &&
             !ofd_done())
             ofd_walk(scan, start + n, pos, depth + 1, &here, metadata, repo);

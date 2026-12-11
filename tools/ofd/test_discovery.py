@@ -566,6 +566,22 @@ def verify():
         check([*rust, "type=x"], "", ".", cwd=flat, lookups=(0, 96))
         check([*rust, "size=+1b"], "^part00", ".", cwd=flat, lookups=(6, 96))
 
+        # Match the suffix without requiring the entire name to be ASCII.
+        # Invalid bytes immediately preceding the dot and Unicode folds
+        # that expand a multi-part suffix must still go through the regex.
+        suffixes = Path(tmp) / "suffixes"
+        suffixes.mkdir()
+        for prefix in ("", "x", ".", "\n", "x\n", "é", "文", "δ",
+                       os.fsdecode(b"\xff"), os.fsdecode(b"\xffx"), os.fsdecode(b"x\xfe")):
+            for ext in ("s", "ſ", "rs", "rſ", "RS", "k", "K", "k.s", "K.s", "k.ſ", "K.ſ", "a.K.ſ"):
+                (suffixes / f"{prefix}.{ext}").touch()
+        for ext in ("", ".rs", "rſ", "k", "s", "ſ", "k.s", "a.k.s", "k.ſ", "K.ſ"):
+            for extra in ([], ["absolute-path"], ["format={.}"], ["and=x"]):
+                check([*files, "print0", "extension=" + ext, *extra], "", ".", cwd=suffixes)
+        for extra in (["and="], ["and=", "and=part[1234]", "and="], ["and=", "exact"],
+                      ["and=part", "fixed-strings"], ["min-depth=2"], ["min-depth=0"]):
+            check([*files, *extra], "", ".", cwd=flat, lookups=(0, 96))
+
         # Force path and pending-name storage to grow beneath siblings.
         # A followed cycle must stop at the ancestor, but both aliases count.
         tree = Path(tmp) / "nested"
