@@ -65,6 +65,12 @@ fn directory(address: u64, size: u64) -> unit needs { native } {
     word(address); word(size)
 }
 
+fn reader_slot() -> u64 needs { native } { if uses_args() { 6 } else { 3 } }
+
+fn shell_slot() -> u64 needs { native } {
+    add(reader_slot(), if uses_stdin() { 3 } else { 1 })
+}
+
 fn headers() -> unit needs { native } {
     seek(0);
     text("MZ");
@@ -92,7 +98,7 @@ fn headers() -> unit needs { native } {
     seek(add(dirs, 8)); directory(rva(2), if uses_args() { 60 } else { 40 });
     seek(add(dirs, 24)); directory(rva(3), 24);
     seek(add(dirs, 40)); directory(rva(4), 12);
-    seek(add(dirs, 96)); directory(add(rva(2), 64), if uses_args() { 72 } else { 32 });
+    seek(add(dirs, 96)); directory(add(rva(2), 64), mul(add(shell_slot(), if uses_args() { 2 } else { 0 }), 8));
     seek(add(dirs, 128));
     section(0, ".text", 1610612768);
     section(1, ".rdata", 1073741888);
@@ -121,16 +127,21 @@ fn imports() -> unit needs { native } {
     import_name(0, "GetStdHandle");
     import_name(1, "WriteFile");
     import_name(2, "ExitProcess");
+    if uses_stdin() {
+        import_name(reader_slot(), "ReadFile");
+        import_name(add(reader_slot(), 1), "GetLastError")
+    };
     if uses_args() {
         import_name(3, "GetCommandLineW");
         import_name(4, "WideCharToMultiByte");
         import_name(5, "LocalFree");
-        // Slot 6 terminates KERNEL32's table. Slot 7 starts SHELL32.
+        // SHELL32 follows the null thunk at the end of KERNEL32.
+        let delta = mul(shell_slot(), 8);
         seek(add(raw(2), 20));
-        word(add(rva(2), 216)); word(0); word(0);
-        word(add(rva(2), 272)); word(add(rva(2), 120));
+        word(add(rva(2), add(160, delta))); word(0); word(0);
+        word(add(rva(2), 272)); word(add(rva(2), add(64, delta)));
         seek(add(raw(2), 272)); text("SHELL32.dll");
-        import_name(7, "CommandLineToArgvW")
+        import_name(shell_slot(), "CommandLineToArgvW")
     }
 }
 

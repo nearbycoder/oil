@@ -147,13 +147,26 @@ fn primary() -> unit needs { native } {
     }
 }
 
-fn operand() -> unit needs { native } {
+fn output_or_primary() -> unit needs { native } {
     if eat("emit_byte") {
         require((cell(2) & 3) == 3, "emit_byte requires native and stdout");
         need("(");
         push(39, 0)
     } else {
         if eat("!") { push(36, 10) } else { primary() }
+    }
+}
+
+fn operand() -> unit needs { native } {
+    if eat("read_byte") {
+        require((cell(2) & 10) == 10, "read_byte requires native and stdin");
+        need("("); need(")");
+        set(26, 1);
+        set(20, 1);
+        unknown();
+        enqueue(40, 0, 0)
+    } else {
+        output_or_primary()
     }
 }
 

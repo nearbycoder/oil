@@ -66,7 +66,7 @@ fn send() -> unit needs { native } {
 fn arguments() -> unit needs { native } {
     win_call(3);
     code("4889c1488d542448");
-    win_call(7);
+    win_call(shell_slot());
     code("4885c0");
     let good = branch("0f85");
     exit_code(2);
@@ -174,6 +174,32 @@ fn comparison(op: u64, slot: u64) -> unit needs { native } {
     code("c00fb6c0")
 }
 
+fn input_byte() -> unit needs { native } {
+    // ReadFile(stdin, &byte, 1, &received, NULL). A closed pipe and an
+    // end-of-file status both have Oil's EOF value, distinct from 0xff.
+    code("488b4c2470488d54245841b8010000004c8d4c245c");
+    code("48c744242000000000");
+    win_call(reader_slot());
+    code("85c0");
+    let success = branch("0f85");
+    win_call(add(reader_slot(), 1));
+    code("83f86d");
+    let closed = branch("0f84");
+    code("83f826");
+    let ended = branch("0f84");
+    exit_code(2);
+    resolve(success);
+    code("837c245c00");
+    let empty = branch("0f84");
+    code("0fb6442458");
+    let done = branch("e9");
+    resolve(empty);
+    resolve(closed);
+    resolve(ended);
+    code("b800010000");
+    resolve(done)
+}
+
 fn lower(i: u64) -> unit needs { native } {
     let d = descriptor(i);
     let op = cell(d);
@@ -206,7 +232,8 @@ fn lower(i: u64) -> unit needs { native } {
         code("88442458488d54245841b801000000");
         send();
         code("31c0")
-    }
+    };
+    if op == 40 { input_byte() }
 }
 
 fn program() -> unit needs { native } {
@@ -215,6 +242,10 @@ fn program() -> unit needs { native } {
     // GetStdHandle(STD_OUTPUT_HANDLE), retained above the caller home area.
     code("b9f5ffffff"); win_call(0);
     code("4889442440");
+    if uses_stdin() {
+        code("b9f6ffffff"); win_call(0);
+        code("4889442470")
+    };
     if uses_args() { arguments() };
     for i in range(cell(3)) {
         set(add(400000, i), pc());

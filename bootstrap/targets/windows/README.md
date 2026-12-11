@@ -46,6 +46,9 @@ support `==`, `!=`, prefix `!` and short-circuit `&&` and `||`. Use a boolean `i
 block. Locals belong to the block that declares them. Up to 64 blocks
 can nest, and a `process_exit` can terminate a branch.
 
+The `read_byte()` expression requires `native` and `stdin`. It reads a
+single byte from standard input with ReadFile, returning 256 on EOF or
+closed input pipe. An I/O error exits with status 2.
 The `emit_byte(n)` expression writes the low byte, including zero, and
 returns 0. It requires both `native` and `stdout`.
 
@@ -79,7 +82,7 @@ raw bytes, including when redirected. Terminal display depends on the
 console encoding.
 
 Plain images import only GetStdHandle, WriteFile and ExitProcess from
-KERNEL32. Programs that access arguments additionally use GetCommandLineW,
+KERNEL32. Input programs also use ReadFile and GetLastError. Programs that access arguments additionally use GetCommandLineW,
 [CommandLineToArgvW](https://learn.microsoft.com/en-us/windows/win32/api/shellapi/nf-shellapi-commandlinetoargvw)
 from SHELL32, [WideCharToMultiByte](https://learn.microsoft.com/en-us/windows/win32/api/stringapiset/nf-stringapiset-widechartomultibyte)
 for UTF-8 conversion and LocalFree. They reserve 128 KiB of zero-filled

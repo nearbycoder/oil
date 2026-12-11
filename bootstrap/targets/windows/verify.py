@@ -12,7 +12,7 @@ if not __debug__:
     raise SystemExit("Enable Python assertions when running the PE verifier")
 
 
-def check_pe(blob, uses_args):
+def check_pe(blob, uses_args, uses_stdin=False):
     def unpack(code, offset):
         return struct.unpack_from("<" + code, blob, offset)
 
@@ -68,6 +68,8 @@ def check_pe(blob, uses_args):
     if uses_args:
         dlls["KERNEL32.dll"] += ["GetCommandLineW", "WideCharToMultiByte", "LocalFree"]
         dlls["SHELL32.dll"] = ["CommandLineToArgvW"]
+    if uses_stdin:
+        dlls["KERNEL32.dll"] += ["ReadFile", "GetLastError"]
     assert entry(1) == (imports, (len(dlls) + 1) * 20)
     expected_iat = imports + 64
     for j, (name, symbols) in enumerate(dlls.items()):
@@ -194,6 +196,12 @@ def run(folder, host):
             b'if n==1{write("d")};if n!=1{write("e")};if !(full<n) == true{write("f")}}',
             ["x"] * size, [b"nonebcef", b"xabcdf", b"xaef", b"xaef", b"xaef"][size], 0))
     good += [
+        (b'fn main()->unit needs{native,stdin,stdout}{print(read_byte());print(read_byte());'
+         b'print(read_byte());print(read_byte());print(read_byte())}',
+         [], b"0\n255\n66\n256\n256\n", 0, b"\x00\xffB"),
+        (b'fn main()->unit needs{native,stdin,stdout,args}{if argc()>0 || read_byte()==0{'
+         b'write(arg(0))};if false && read_byte()>0{print(0)};print(read_byte());print(read_byte())}',
+         ["A"], b"A67\n256\n", 0, b"C"),
         (b'fn main()->unit needs{stdout,native}{let a=emit_byte(0);let b=emit_byte(511);'
          b'let c=emit_byte(321);print(a);print(b);print(c)}',
          [], b"\x00\xffA0\n0\n0\n", 0),
@@ -222,6 +230,9 @@ def run(folder, host):
          ["item"] * 257, b"", 1),
     ]
     bad = [
+        b'fn main()->unit needs{stdin}{let n=read_byte();}',
+        b'fn main()->unit needs{native}{let n=read_byte();}',
+        b'fn main()->unit needs{stdin,native}{let n=read_byte(2);}',
         b'fn main()->unit needs{stdout}{let v=emit_byte(1);}',
         b'fn main()->unit needs{native}{let v=emit_byte(1);}',
         b'fn main()->unit needs{native,stdout}{let v=emit_byte(true);}',
@@ -290,11 +301,12 @@ def run(folder, host):
 
     seed = HERE.parents[1] / "seeds" / ("oil-linux-" + host)
     damaged = {}
-    for index, (program, args, output, status) in enumerate(good):
+    for index, (program, args, output, status, *streams) in enumerate(good):
+        data = streams[0] if streams else b""
         source.write_bytes(program)
         native = folder / f"linux-{index}"
         subprocess.run([seed, "build", source, "-o", native], check=True, timeout=15)
-        actual = subprocess.run([native, *args], capture_output=True, timeout=15)
+        actual = subprocess.run([native, *args], input=data, capture_output=True, timeout=15)
         assert (actual.returncode, actual.stdout) == (status, output), (index, actual)
         images = []
         for command in runners.values():
@@ -302,7 +314,7 @@ def run(folder, host):
             assert not compile_image(command, 0)
             images.append(artifact.read_bytes())
             uses_args = b"arg(" in program or b"argc(" in program
-            check_pe(images[-1], uses_args)
+            check_pe(images[-1], uses_args, b"read_byte(" in program)
             if uses_args not in damaged:
                 damaged[uses_args] = reject_damaged(images[-1], uses_args)
             assert images[-1] == images[0]
@@ -314,7 +326,7 @@ def run(folder, host):
             subprocess.run(["llvm-readobj", "--coff-imports", "--unwind", artifact],
                            check=True, stdout=subprocess.DEVNULL, timeout=10)
         if wine:
-            result = subprocess.run([wine, artifact, *args], env=env,
+            result = subprocess.run([wine, artifact, *args], env=env, input=data,
                                     capture_output=True, timeout=60)
             assert (result.returncode, result.stdout) == (status, output), (index, result)
         artifact.unlink()
