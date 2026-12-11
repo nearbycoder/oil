@@ -97,16 +97,64 @@ export function graph(
     (spread ? " spread" : "") +
     '"><strong>' +
     escape(title) +
+    gap(entries) +
     (note ? "<small>" + escape(note) + "</small>" : "") +
     "</strong><div>" +
     bars +
     "</div></div>"
   );
 }
-export function laboratory(results, metric, spread, commands = false) {
+const glyphs = {
+  ogrep: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6",
+  ofd: "M2 6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6Zm0 4h20",
+  odu: "M10 3a9 9 0 1 0 11 11H10V3Zm4 0v7h7a9 9 0 0 0-7-7Z",
+  ojq: "M9 3H7a2 2 0 0 0-2 2v5l-3 2 3 2v5a2 2 0 0 0 2 2h2M15 3h2a2 2 0 0 1 2 2v5l3 2-3 2v5a2 2 0 0 1-2 2h-2",
+  oawk: "M19 7V4H5l8 8-8 8h14v-3",
+};
+export function gap(entries) {
+  const oil = entries.find((e) => e.role === "oil"),
+    blood = entries.find((e) => e.role === "blood");
+  if (!oil || !blood) return "";
+  const icon = glyphs[oil.name];
+  if (!icon) return "";
+  const lead = oil.value < blood.value;
+  const ratio = oil.value / blood.value;
+  const text =
+    oil.value === blood.value
+      ? "Tied with Blood"
+      : blood.value === 0
+        ? "Above Blood"
+        : ratio >= 2
+          ? number(ratio.toFixed(2)) + "× Blood"
+          : number(
+              Math.abs(1 - ratio) * 100 >= 0.1
+                ? (Math.abs(1 - ratio) * 100).toFixed(1)
+                : Math.abs(1 - ratio) * 100,
+            ) +
+            "% " +
+            (lead ? "below" : "above") +
+            " Blood";
+  return (
+    '<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="' +
+    icon +
+    '"/></svg><small class="comparison ' +
+    (lead ? "ahead" : "behind") +
+    '">Oil · ' +
+    text +
+    "</small>"
+  );
+}
+export function laboratory(
+  results,
+  metric,
+  spread,
+  commands = false,
+  filter = "all",
+) {
   const divisor = metric >= 2 ? 1024 : 1;
   const unit = ["ms", "ms", "MiB", "KiB"][metric];
   return Object.entries(results)
+    .filter(([key]) => filter === "all" || program[key] === filter)
     .map(([key, { tools }]) => {
       if (!tools.oil || !program[key])
         throw new Error("Missing Oil program for " + key);

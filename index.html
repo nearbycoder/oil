@@ -13,10 +13,10 @@
       property="og:image"
       content="https://nearbycoder.github.io/oil/current.webp"
     />
-    <link rel="icon" href="./icon.svg?v=eee5fa0abef3" />
-    <link rel="stylesheet" href="./style.css?v=eee5fa0abef3" />
-    <link rel="preload" href="./current.webp?v=eee5fa0abef3" as="image" />
-    <script type="module" src="./app.mjs?v=eee5fa0abef3"></script>
+    <link rel="icon" href="./icon.svg?v=59a445785a6e" />
+    <link rel="stylesheet" href="./style.css?v=59a445785a6e" />
+    <link rel="preload" href="./current.webp?v=59a445785a6e" as="image" />
+    <script type="module" src="./app.mjs?v=59a445785a6e"></script>
   </head>
   <body>
     <svg
@@ -54,7 +54,7 @@
     <header>
       <nav class="wrap">
         <a class="brand" href="#" aria-label="Oil home"
-          ><img src="./logo.svg?v=eee5fa0abef3" width="91" height="40" alt="Oil"
+          ><img src="./logo.svg?v=59a445785a6e" width="91" height="40" alt="Oil"
         /></a>
         <a href="#playground">Playground</a><a href="#benchmarks">Benchmarks</a
         ><a
@@ -179,7 +179,7 @@ fn demo() -&gt; u64 {
             id="tool-source"
             href="https://github.com/nearbycoder/oil/tree/main/tools"
             >Tool source</a
-          ><a href="./commands.json?v=eee5fa0abef3" id="raw" download>Raw samples</a
+          ><a href="./commands.json?v=59a445785a6e" id="raw" download>Raw samples</a
           ><a href="#compiler">Compiler speed</a>
         </div>
         <div class="runs" role="group" aria-label="Benchmark suite">
@@ -192,6 +192,14 @@ fn demo() -&gt; u64 {
           Oil and the native tools received the same arguments. Blood ran on the
           same inputs. Every output was checked before timing.
         </p>
+        <div class="families" role="group" aria-label="Filter by Oil program">
+          <button aria-pressed="true" data-tool="all">All tools</button>
+          <button aria-pressed="false" data-tool="ogrep">ogrep</button>
+          <button aria-pressed="false" data-tool="ofd">ofd</button>
+          <button aria-pressed="false" data-tool="odu">odu</button>
+          <button aria-pressed="false" data-tool="ojq">ojq</button>
+          <button aria-pressed="false" data-tool="oawk">oawk</button>
+        </div>
         <div class="legend">
           <b>oil</b><b>blood</b><b>native tools</b>
           <div class="views">
@@ -203,7 +211,7 @@ fn demo() -&gt; u64 {
           Arguments are shown in lab order with escaped whitespace. The harness
           redirects standard input and runs each command in the same directory.
         </p>
-        <div id="chart" aria-live="polite"><div class="line"><strong>Sparse search</strong><div><div class="bar oil"><span>ogrep</span><div><i style="width:77.09814655044178%"></i></div><span>2.5915 ms</span></div><div class="bar blood"><span>bgrep</span><div><i style="width:84.67557195132835%"></i></div><span>2.8462 ms</span></div><div class="bar native"><span>rg</span><div><i style="width:100%"></i></div><span>3.3613 ms</span></div></div></div><div class="line"><strong>Dense search</strong><div><div class="bar oil"><span>ogrep</span><div><i style="width:64.04533381625015%"></i></div><span>4.2439 ms</span></div><div class="bar blood"><span>bgrep</span><div><i style="width:76.15749124713267%"></i></div><span>5.0465 ms</span></div><div class="bar native"><span>rg</span><div><i style="width:100%"></i></div><span>6.6264 ms</span></div></div></div><div class="line"><strong>Numbered lines</strong><div><div class="bar oil"><span>ogrep</span><div><i style="width:53.977417302798976%"></i></div><span>3.3941 ms</span></div><div class="bar blood"><span>bgrep</span><div><i style="width:51.887722646310436%"></i></div><span>3.2627 ms</span></div><div class="bar native"><span>rg</span><div><i style="width:100%"></i></div><span>6.288 ms</span></div></div></div><div class="line"><strong>List all files</strong><div><div class="bar oil"><span>ofd</span><div><i style="width:100%"></i></div><span>16.403 ms</span></div><div class="bar blood"><span>bfd</span><div><i style="width:11.764992775667718%"></i></div><span>1.9298 ms</span></div><div class="bar native"><span>fd</span><div><i style="width:39.63506453127191%"></i></div><span>6.5013 ms</span></div></div></div><div class="line"><strong>List .rs files</strong><div><div class="bar oil"><span>ofd</span><div><i style="width:100%"></i></div><span>16.652 ms</span></div><div class="bar blood"><span>bfd</span><div><i style="width:11.349919829931359%"></i></div><span>1.89 ms</span></div><div class="bar native"><span>fd</span><div><i style="width:39.63103752679842%"></i></div><span>6.5994 ms</span></div></div></div><div class="line"><strong>Disk usage</strong><div><div class="bar oil"><span>odu</span><div><i style="width:83.7269173314687%"></i></div><span>7.9029 ms</span></div><div class="bar blood"><span>bdu</span><div><i style="width:100%"></i></div><span>9.4389 ms</span></div><div class="bar native"><span>du</span><div><i style="width:88.27935458580978%"></i></div><span>8.3326 ms</span></div></div></div><div class="line"><strong>Apparent bytes</strong><div><div class="bar oil"><span>odu</span><div><i style="width:91.40950046079652%"></i></div><span>10.216 ms</span></div><div class="bar blood"><span>bdu</span><div><i style="width:100%"></i></div><span>11.176 ms</span></div><div class="bar native"><span>du</span><div><i style="width:98.09686568900261%"></i></div><span>10.964 ms</span></div></div></div><div class="line"><strong>JSON paths</strong><div><div class="bar oil"><span>ojq</span><div><i style="width:100%"></i></div><span>156.06 ms</span></div><div class="bar blood"><span>bjq</span><div><i style="width:8.607863906398483%"></i></div><span>13.433 ms</span></div><div class="bar native"><span>jq</span><div><i style="width:98.911681798929%"></i></div><span>154.36 ms</span></div></div></div><div class="line"><strong>JSON names</strong><div><div class="bar oil"><span>ojq</span><div><i style="width:100%"></i></div><span>162.75 ms</span></div><div class="bar blood"><span>bjq</span><div><i style="width:8.225947669649686%"></i></div><span>13.388 ms</span></div><div class="bar native"><span>jq</span><div><i style="width:99.23793197730322%"></i></div><span>161.51 ms</span></div></div></div><div class="line"><strong>Sum TSV column</strong><div><div class="bar oil"><span>oawk</span><div><i style="width:100%"></i></div><span>30.287 ms</span></div><div class="bar blood"><span>bawk</span><div><i style="width:10.640609110239446%"></i></div><span>3.2227 ms</span></div><div class="bar native"><span>gawk</span><div><i style="width:56.89046053066022%"></i></div><span>17.23 ms</span></div></div></div><div class="line"><strong>Sum CSV column</strong><div><div class="bar oil"><span>oawk</span><div><i style="width:100%"></i></div><span>127.56 ms</span></div><div class="bar blood"><span>bawk</span><div><i style="width:14.328180131337273%"></i></div><span>18.278 ms</span></div><div class="bar native"><span>gawk</span><div><i style="width:62.23328240492863%"></i></div><span>79.388 ms</span></div></div></div></div>
+        <div id="chart" aria-live="polite"><div class="line"><strong>Sparse search<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6"/></svg><small class="comparison ahead">Oil · 8.9% below Blood</small></strong><div><div class="bar oil"><span>ogrep</span><div><i style="width:77.09814655044178%"></i></div><span>2.5915 ms</span></div><div class="bar blood"><span>bgrep</span><div><i style="width:84.67557195132835%"></i></div><span>2.8462 ms</span></div><div class="bar native"><span>rg</span><div><i style="width:100%"></i></div><span>3.3613 ms</span></div></div></div><div class="line"><strong>Dense search<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6"/></svg><small class="comparison ahead">Oil · 15.9% below Blood</small></strong><div><div class="bar oil"><span>ogrep</span><div><i style="width:64.04533381625015%"></i></div><span>4.2439 ms</span></div><div class="bar blood"><span>bgrep</span><div><i style="width:76.15749124713267%"></i></div><span>5.0465 ms</span></div><div class="bar native"><span>rg</span><div><i style="width:100%"></i></div><span>6.6264 ms</span></div></div></div><div class="line"><strong>Numbered lines<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6"/></svg><small class="comparison behind">Oil · 4% above Blood</small></strong><div><div class="bar oil"><span>ogrep</span><div><i style="width:53.977417302798976%"></i></div><span>3.3941 ms</span></div><div class="bar blood"><span>bgrep</span><div><i style="width:51.887722646310436%"></i></div><span>3.2627 ms</span></div><div class="bar native"><span>rg</span><div><i style="width:100%"></i></div><span>6.288 ms</span></div></div></div><div class="line"><strong>List all files<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6Zm0 4h20"/></svg><small class="comparison behind">Oil · 8.5× Blood</small></strong><div><div class="bar oil"><span>ofd</span><div><i style="width:100%"></i></div><span>16.403 ms</span></div><div class="bar blood"><span>bfd</span><div><i style="width:11.764992775667718%"></i></div><span>1.9298 ms</span></div><div class="bar native"><span>fd</span><div><i style="width:39.63506453127191%"></i></div><span>6.5013 ms</span></div></div></div><div class="line"><strong>List .rs files<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6Zm0 4h20"/></svg><small class="comparison behind">Oil · 8.81× Blood</small></strong><div><div class="bar oil"><span>ofd</span><div><i style="width:100%"></i></div><span>16.652 ms</span></div><div class="bar blood"><span>bfd</span><div><i style="width:11.349919829931359%"></i></div><span>1.89 ms</span></div><div class="bar native"><span>fd</span><div><i style="width:39.63103752679842%"></i></div><span>6.5994 ms</span></div></div></div><div class="line"><strong>Disk usage<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 3a9 9 0 1 0 11 11H10V3Zm4 0v7h7a9 9 0 0 0-7-7Z"/></svg><small class="comparison ahead">Oil · 16.3% below Blood</small></strong><div><div class="bar oil"><span>odu</span><div><i style="width:83.7269173314687%"></i></div><span>7.9029 ms</span></div><div class="bar blood"><span>bdu</span><div><i style="width:100%"></i></div><span>9.4389 ms</span></div><div class="bar native"><span>du</span><div><i style="width:88.27935458580978%"></i></div><span>8.3326 ms</span></div></div></div><div class="line"><strong>Apparent bytes<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 3a9 9 0 1 0 11 11H10V3Zm4 0v7h7a9 9 0 0 0-7-7Z"/></svg><small class="comparison ahead">Oil · 8.6% below Blood</small></strong><div><div class="bar oil"><span>odu</span><div><i style="width:91.40950046079652%"></i></div><span>10.216 ms</span></div><div class="bar blood"><span>bdu</span><div><i style="width:100%"></i></div><span>11.176 ms</span></div><div class="bar native"><span>du</span><div><i style="width:98.09686568900261%"></i></div><span>10.964 ms</span></div></div></div><div class="line"><strong>JSON paths<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 3H7a2 2 0 0 0-2 2v5l-3 2 3 2v5a2 2 0 0 0 2 2h2M15 3h2a2 2 0 0 1 2 2v5l3 2-3 2v5a2 2 0 0 1-2 2h-2"/></svg><small class="comparison behind">Oil · 11.62× Blood</small></strong><div><div class="bar oil"><span>ojq</span><div><i style="width:100%"></i></div><span>156.06 ms</span></div><div class="bar blood"><span>bjq</span><div><i style="width:8.607863906398483%"></i></div><span>13.433 ms</span></div><div class="bar native"><span>jq</span><div><i style="width:98.911681798929%"></i></div><span>154.36 ms</span></div></div></div><div class="line"><strong>JSON names<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 3H7a2 2 0 0 0-2 2v5l-3 2 3 2v5a2 2 0 0 0 2 2h2M15 3h2a2 2 0 0 1 2 2v5l3 2-3 2v5a2 2 0 0 1-2 2h-2"/></svg><small class="comparison behind">Oil · 12.16× Blood</small></strong><div><div class="bar oil"><span>ojq</span><div><i style="width:100%"></i></div><span>162.75 ms</span></div><div class="bar blood"><span>bjq</span><div><i style="width:8.225947669649686%"></i></div><span>13.388 ms</span></div><div class="bar native"><span>jq</span><div><i style="width:99.23793197730322%"></i></div><span>161.51 ms</span></div></div></div><div class="line"><strong>Sum TSV column<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M19 7V4H5l8 8-8 8h14v-3"/></svg><small class="comparison behind">Oil · 9.4× Blood</small></strong><div><div class="bar oil"><span>oawk</span><div><i style="width:100%"></i></div><span>30.287 ms</span></div><div class="bar blood"><span>bawk</span><div><i style="width:10.640609110239446%"></i></div><span>3.2227 ms</span></div><div class="bar native"><span>gawk</span><div><i style="width:56.89046053066022%"></i></div><span>17.23 ms</span></div></div></div><div class="line"><strong>Sum CSV column<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M19 7V4H5l8 8-8 8h14v-3"/></svg><small class="comparison behind">Oil · 6.98× Blood</small></strong><div><div class="bar oil"><span>oawk</span><div><i style="width:100%"></i></div><span>127.56 ms</span></div><div class="bar blood"><span>bawk</span><div><i style="width:14.328180131337273%"></i></div><span>18.278 ms</span></div><div class="bar native"><span>gawk</span><div><i style="width:62.23328240492863%"></i></div><span>79.388 ms</span></div></div></div></div>
         <p class="fine">
           <span id="measure">Median of 31 runs on one Linux CPU. Oil frontends use C engines, including PCRE2 and libjq.</span> Lower is better. Each task has its own
           scale. These cases cover a subset of each tool’s behavior.
@@ -217,7 +225,7 @@ fn demo() -&gt; u64 {
       <section class="wrap block" id="compatibility">
         <div class="heading">
           <h2>Command compatibility</h2>
-          <a class="link" href="./conformance.json?v=eee5fa0abef3"
+          <a class="link" href="./conformance.json?v=59a445785a6e"
             >Test results <svg><use href="#out" /></svg
           ></a>
         </div>
@@ -236,7 +244,7 @@ fn demo() -&gt; u64 {
       <section class="wrap block" id="compiler">
         <div class="heading">
           <h2>Compiler speed</h2>
-          <a class="link" id="samples-link" href="./compiler.json?v=eee5fa0abef3"
+          <a class="link" id="samples-link" href="./compiler.json?v=59a445785a6e"
             >Raw samples <svg><use href="#out" /></svg
           ></a>
         </div>
@@ -278,7 +286,7 @@ cargo build --release --locked
             href="https://github.com/nearbycoder/oil/blob/main/docs/language.md"
             >Language reference <svg><use href="#out" /></svg
           ></a>
-          <a href="./llms.txt?v=eee5fa0abef3"
+          <a href="./llms.txt?v=59a445785a6e"
             >Agent guide <svg><use href="#out" /></svg
           ></a>
           <a href="https://github.com/nearbycoder/oil/tree/main/examples"
@@ -293,7 +301,7 @@ cargo build --release --locked
     </main>
     <footer class="wrap">
       <a class="brand" href="#"
-        ><img src="./logo.svg?v=eee5fa0abef3" alt="Oil" width="74" height="32" /></a
+        ><img src="./logo.svg?v=59a445785a6e" alt="Oil" width="74" height="32" /></a
       ><a href="https://github.com/nearbycoder/oil/blob/main/LICENSE"
         >MIT license</a
       ><a href="https://github.com/nearbycoder/oil"

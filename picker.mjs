@@ -1,4 +1,4 @@
-import { escapeHTML } from "./view.mjs?v=eee5fa0abef3";
+import { escapeHTML } from "./view.mjs?v=59a445785a6e";
 export function pickerTrigger(label) {
   return (
     '<button type="button" disabled><span>' +

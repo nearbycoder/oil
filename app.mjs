@@ -1,5 +1,5 @@
-import { picker } from "./picker.mjs?v=eee5fa0abef3";
-import { samples } from "./samples.mjs?v=eee5fa0abef3";
+import { picker } from "./picker.mjs?v=59a445785a6e";
+import { samples } from "./samples.mjs?v=59a445785a6e";
 const $ = (id) => document.getElementById(id);
 const editor = $("source");
 const example = picker(
@@ -7,7 +7,7 @@ const example = picker(
   samples.map(([label]) => label),
   load,
 );
-import { gutter, highlight, checked, measurement } from "./view.mjs?v=eee5fa0abef3";
+import { gutter, highlight, checked, measurement } from "./view.mjs?v=59a445785a6e";
 function color() {
   document.querySelector(".gutter").textContent = gutter(editor.value);
   $("color").innerHTML = highlight(editor.value);
@@ -55,7 +55,7 @@ function resetWorker() {
 function run(action = "eval", initial = false) {
   clearTimeout(timer);
   if (timer) resetWorker();
-  if (!worker) worker = new Worker("./worker.mjs?v=eee5fa0abef3", { type: "module" });
+  if (!worker) worker = new Worker("./worker.mjs?v=59a445785a6e", { type: "module" });
   if (!initial) $("status").textContent = "Checking…";
   const fail = (message) => {
     resetWorker();
@@ -155,14 +155,14 @@ if (editor.defaultValue === samples[0][2]) {
   editor.value = editor.defaultValue;
   run("eval", true);
 } else load();
-import { metrics, laboratory } from "./charts.mjs?v=eee5fa0abef3";
+import { metrics, laboratory } from "./charts.mjs?v=59a445785a6e";
 
 async function benchmarks() {
   const files = [
-    "./commands.json?v=eee5fa0abef3",
-    "./results.json?v=eee5fa0abef3",
-    "./previous-tools.json?v=eee5fa0abef3",
-    "./initial-tools.json?v=eee5fa0abef3",
+    "./commands.json?v=59a445785a6e",
+    "./results.json?v=59a445785a6e",
+    "./previous-tools.json?v=59a445785a6e",
+    "./initial-tools.json?v=59a445785a6e",
   ];
   const studies = await Promise.all(files.map(loadData));
   let { results, environment } = studies[0];
@@ -180,10 +180,25 @@ async function benchmarks() {
     ][index];
     chart();
   });
+  let filter = "all";
+  const filters = document.querySelectorAll("[data-tool]");
+  for (const button of filters)
+    button.onclick = () => {
+      filter = button.dataset.tool;
+      for (const option of filters)
+        option.setAttribute("aria-pressed", button === option);
+      chart();
+    };
   let spread = false,
     commands = false;
   function chart() {
-    $("chart").innerHTML = laboratory(results, metric(), spread, commands);
+    $("chart").innerHTML = laboratory(
+      results,
+      metric(),
+      spread,
+      commands,
+      filter,
+    );
     $("spread").hidden = metric() === 3;
     $("measure").textContent =
       metric() === 3
@@ -209,7 +224,7 @@ benchmarks().catch(
     ($("measure").textContent =
       "Showing the most recent saved wall times. Interactive data unavailable."),
 );
-import { compiler } from "./charts.mjs?v=eee5fa0abef3";
+import { compiler } from "./charts.mjs?v=59a445785a6e";
 async function loadData(url) {
   const response = await fetch(url);
   if (!response.ok) throw new Error("Cannot load " + url);
@@ -224,9 +239,9 @@ function switchRun(ids, select) {
   });
 }
 const sources = [
-  "./compiler.json?v=eee5fa0abef3",
-  "./previous-compiler.json?v=eee5fa0abef3",
-  "./initial-compiler.json?v=eee5fa0abef3",
+  "./compiler.json?v=59a445785a6e",
+  "./previous-compiler.json?v=59a445785a6e",
+  "./initial-compiler.json?v=59a445785a6e",
 ];
 Promise.all(sources.map(loadData))
   .then((data) => {
