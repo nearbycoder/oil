@@ -81,3 +81,5 @@ A native main() returns unit (status 0) or a declared subrange of u64[0..=255] f
 Use with data = read(path, limit) { ok(len(data)) } for native regular files. This needs fs, binds a scoped byte view and requires a result body. Errors 5, 6 and 7 mean I/O, size limit and allocation failure.
 Write pure fn test_name() -> bool functions. Run oil test FILE --json for oil.test.v1 reports. A false result, invalid test signature, empty suite or diagnostic exits 1. Use oil fmt FILE --check to check formatting without writing files.
 Use for line, number in lines() { print(number) } to bind a one-based line number. A fold over lines accepts the same second binding. It saturates at the u64 maximum. directory(entry) checks the entry kind and file_size(entry) reads its apparent size in bytes.
+
+An extern fn ends with a semicolon and requires native. It accepts and returns unrestricted u64, bool or bytes. Use only with explicit trusted --host headers on native builds. Native code may violate safety, lifetime and effect guarantees.

@@ -1,0 +1,65 @@
+{
+  "oawk-state": {
+    "cases_sha256": "b4faade8203ac650134f0c0dc12fe75f370430a87afb9e5460745762b2bdbc1b",
+    "reference": "gawk",
+    "total": 36,
+    "passed": 36,
+    "failures": {}
+  },
+  "oawk-text": {
+    "cases_sha256": "56c4bc0e8262ecd5800faea6213c6c7f42b521b19ee085e5870c6837231c0e2d",
+    "reference": "gawk",
+    "total": 30,
+    "passed": 30,
+    "failures": {}
+  },
+  "odu-sizes": {
+    "cases_sha256": "3a4547817004d87f4044ccdbff852096ed8ba2338904d5b00dabd6579d1d7996",
+    "reference": "du",
+    "total": 30,
+    "passed": 30,
+    "failures": {}
+  },
+  "ofd-paths": {
+    "cases_sha256": "070b89d394c0edb899585822c7e48d2e7aa988c65feb6703b94e0efa4e7b2ab5",
+    "reference": "fd",
+    "total": 30,
+    "passed": 30,
+    "failures": {}
+  },
+  "ogrep-files": {
+    "cases_sha256": "f85e468e54d84884b0bfc598bb4df22acf3074e3bbe5c21ecab4cdcfbc27523c",
+    "reference": "rg",
+    "total": 30,
+    "passed": 30,
+    "failures": {}
+  },
+  "ogrep-match": {
+    "cases_sha256": "93505c699a263dc6b06157dd2220ca4f81ec4e1f88ee50c54d53180f73af54e0",
+    "reference": "rg",
+    "total": 45,
+    "passed": 45,
+    "failures": {}
+  },
+  "ogrep-output": {
+    "cases_sha256": "d10013d4f3bf64f785df0e6e28b421d99178156ba750cc76ad2ba1c4aa5e5cd4",
+    "reference": "rg",
+    "total": 36,
+    "passed": 36,
+    "failures": {}
+  },
+  "ojq-filters": {
+    "cases_sha256": "0f91798a5ecc8b58d005f963558bcfd7a000acc7019e6cd0020482f96277c83e",
+    "reference": "jq",
+    "total": 36,
+    "passed": 36,
+    "failures": {}
+  },
+  "ojq-options": {
+    "cases_sha256": "d73766ce9715eb4e2b7bd2a9718b13e0db655d132301f38cd85e0976da5bec3e",
+    "reference": "jq",
+    "total": 32,
+    "passed": 32,
+    "failures": {}
+  }
+}

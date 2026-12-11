@@ -8,15 +8,15 @@
       name="description"
       content="Try Oil in your browser. Check integer ranges, byte access and effects, inspect machine-readable diagnostics and compare eleven measured workloads."
     />
-    <meta name="theme-color" content="#0b0d19" />
+    <meta name="theme-color" content="#090909" />
     <meta
       property="og:image"
-      content="https://nearbycoder.github.io/oil/dusk.png"
+      content="https://nearbycoder.github.io/oil/current.webp"
     />
-    <link rel="icon" href="./icon.svg?v=3d549b91c468" />
-    <link rel="stylesheet" href="./style.css?v=3d549b91c468" />
-    <link rel="preload" href="./dusk.png?v=3d549b91c468" as="image" />
-    <script type="module" src="./app.mjs?v=3d549b91c468"></script>
+    <link rel="icon" href="./icon.svg?v=eee5fa0abef3" />
+    <link rel="stylesheet" href="./style.css?v=eee5fa0abef3" />
+    <link rel="preload" href="./current.webp?v=eee5fa0abef3" as="image" />
+    <script type="module" src="./app.mjs?v=eee5fa0abef3"></script>
   </head>
   <body>
     <svg
@@ -54,7 +54,7 @@
     <header>
       <nav class="wrap">
         <a class="brand" href="#" aria-label="Oil home"
-          ><img src="./logo.svg?v=3d549b91c468" width="91" height="40" alt="Oil"
+          ><img src="./logo.svg?v=eee5fa0abef3" width="91" height="40" alt="Oil"
         /></a>
         <a href="#playground">Playground</a><a href="#benchmarks">Benchmarks</a
         ><a
@@ -175,19 +175,22 @@ fn demo() -&gt; u64 {
           <div class="picker" id="metric" data-label="Metric"><button type="button" disabled><span>Wall time (ms)</span><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m5 8 5 5 5-5"/></svg></button></div>
         </div>
         <div class="jump">
-          <a href="https://github.com/nearbycoder/oil/tree/main/bench/programs"
+          <a
+            id="tool-source"
+            href="https://github.com/nearbycoder/oil/tree/main/tools"
             >Tool source</a
-          ><a href="./results.json?v=3d549b91c468" id="raw" download>Raw samples</a
+          ><a href="./commands.json?v=eee5fa0abef3" id="raw" download>Raw samples</a
           ><a href="#compiler">Compiler speed</a>
         </div>
         <div class="runs" role="group" aria-label="Benchmark suite">
-          <button id="current" aria-pressed="true">Current · 11</button
+          <button id="general" aria-pressed="true">General CLI</button
+          ><button id="current" aria-pressed="false">Focused · 11</button
           ><button id="previous" aria-pressed="false">Previous · 11</button>
           <button id="baseline" aria-pressed="false">First build · 6</button>
         </div>
         <p id="scope">
-          Five Oil commands, Blood and the native tools ran on identical inputs.
-          Each output was checked before timing.
+          Oil and the native tools received the same arguments. Blood ran on the
+          same inputs. Every output was checked before timing.
         </p>
         <div class="legend">
           <b>oil</b><b>blood</b><b>native tools</b>
@@ -200,9 +203,9 @@ fn demo() -&gt; u64 {
           Arguments are shown in lab order with escaped whitespace. The harness
           redirects standard input and runs each command in the same directory.
         </p>
-        <div id="chart" aria-live="polite"><div class="line"><strong>Sparse search</strong><div><div class="bar oil"><span>ogrep</span><div><i style="width:65.24033182871783%"></i></div><span>2.1391 ms</span></div><div class="bar blood"><span>bgrep</span><div><i style="width:84.08869098450653%"></i></div><span>2.7571 ms</span></div><div class="bar native"><span>rg</span><div><i style="width:100%"></i></div><span>3.2788 ms</span></div></div></div><div class="line"><strong>Dense search</strong><div><div class="bar oil"><span>ogrep</span><div><i style="width:61.05181447700369%"></i></div><span>4.0898 ms</span></div><div class="bar blood"><span>bgrep</span><div><i style="width:75.68854588066696%"></i></div><span>5.0703 ms</span></div><div class="bar native"><span>rg</span><div><i style="width:100%"></i></div><span>6.6989 ms</span></div></div></div><div class="line"><strong>Numbered lines</strong><div><div class="bar oil"><span>ogrep</span><div><i style="width:45.833927694038955%"></i></div><span>2.8918 ms</span></div><div class="bar blood"><span>bgrep</span><div><i style="width:52.2704578954876%"></i></div><span>3.2979 ms</span></div><div class="bar native"><span>rg</span><div><i style="width:100%"></i></div><span>6.3093 ms</span></div></div></div><div class="line"><strong>List all files</strong><div><div class="bar oil"><span>ofd</span><div><i style="width:23.778840537383182%"></i></div><span>1.3027 ms</span></div><div class="bar blood"><span>bfd</span><div><i style="width:30.623904789719628%"></i></div><span>1.6777 ms</span></div><div class="bar native"><span>fd</span><div><i style="width:99.99999999999999%"></i></div><span>5.4784 ms</span></div></div></div><div class="line"><strong>List .rs files</strong><div><div class="bar oil"><span>ofd</span><div><i style="width:22.44056938220951%"></i></div><span>1.247 ms</span></div><div class="bar blood"><span>bfd</span><div><i style="width:27.98142849430438%"></i></div><span>1.5549 ms</span></div><div class="bar native"><span>fd</span><div><i style="width:100%"></i></div><span>5.5569 ms</span></div></div></div><div class="line"><strong>Disk usage</strong><div><div class="bar oil"><span>odu</span><div><i style="width:89.32986395599052%"></i></div><span>9.9216 ms</span></div><div class="bar blood"><span>bdu</span><div><i style="width:100%"></i></div><span>11.107 ms</span></div><div class="bar native"><span>du</span><div><i style="width:97.97329539827312%"></i></div><span>10.882 ms</span></div></div></div><div class="line"><strong>Apparent bytes</strong><div><div class="bar oil"><span>odu</span><div><i style="width:84.48644459018627%"></i></div><span>9.9193 ms</span></div><div class="bar blood"><span>bdu</span><div><i style="width:99.99999999999999%"></i></div><span>11.741 ms</span></div><div class="bar native"><span>du</span><div><i style="width:88.98702803069664%"></i></div><span>10.448 ms</span></div></div></div><div class="line"><strong>JSON paths</strong><div><div class="bar oil"><span>ojq</span><div><i style="width:7.333961436204538%"></i></div><span>11.365 ms</span></div><div class="bar blood"><span>bjq</span><div><i style="width:8.548437056348572%"></i></div><span>13.247 ms</span></div><div class="bar native"><span>jq</span><div><i style="width:100%"></i></div><span>154.96 ms</span></div></div></div><div class="line"><strong>JSON names</strong><div><div class="bar oil"><span>ojq</span><div><i style="width:7.090247718963441%"></i></div><span>11.473 ms</span></div><div class="bar blood"><span>bjq</span><div><i style="width:8.315308344725127%"></i></div><span>13.455 ms</span></div><div class="bar native"><span>jq</span><div><i style="width:100%"></i></div><span>161.81 ms</span></div></div></div><div class="line"><strong>Sum TSV column</strong><div><div class="bar oil"><span>oawk</span><div><i style="width:12.598747492939296%"></i></div><span>2.1546 ms</span></div><div class="bar blood"><span>bawk</span><div><i style="width:18.665980575030552%"></i></div><span>3.1922 ms</span></div><div class="bar native"><span>gawk</span><div><i style="width:100%"></i></div><span>17.102 ms</span></div></div></div><div class="line"><strong>Sum CSV column</strong><div><div class="bar oil"><span>oawk</span><div><i style="width:21.00053776724852%"></i></div><span>17.339 ms</span></div><div class="bar blood"><span>bawk</span><div><i style="width:22.84239059343343%"></i></div><span>18.86 ms</span></div><div class="bar native"><span>gawk</span><div><i style="width:99.99999999999999%"></i></div><span>82.564 ms</span></div></div></div></div>
+        <div id="chart" aria-live="polite"><div class="line"><strong>Sparse search</strong><div><div class="bar oil"><span>ogrep</span><div><i style="width:77.09814655044178%"></i></div><span>2.5915 ms</span></div><div class="bar blood"><span>bgrep</span><div><i style="width:84.67557195132835%"></i></div><span>2.8462 ms</span></div><div class="bar native"><span>rg</span><div><i style="width:100%"></i></div><span>3.3613 ms</span></div></div></div><div class="line"><strong>Dense search</strong><div><div class="bar oil"><span>ogrep</span><div><i style="width:64.04533381625015%"></i></div><span>4.2439 ms</span></div><div class="bar blood"><span>bgrep</span><div><i style="width:76.15749124713267%"></i></div><span>5.0465 ms</span></div><div class="bar native"><span>rg</span><div><i style="width:100%"></i></div><span>6.6264 ms</span></div></div></div><div class="line"><strong>Numbered lines</strong><div><div class="bar oil"><span>ogrep</span><div><i style="width:53.977417302798976%"></i></div><span>3.3941 ms</span></div><div class="bar blood"><span>bgrep</span><div><i style="width:51.887722646310436%"></i></div><span>3.2627 ms</span></div><div class="bar native"><span>rg</span><div><i style="width:100%"></i></div><span>6.288 ms</span></div></div></div><div class="line"><strong>List all files</strong><div><div class="bar oil"><span>ofd</span><div><i style="width:100%"></i></div><span>16.403 ms</span></div><div class="bar blood"><span>bfd</span><div><i style="width:11.764992775667718%"></i></div><span>1.9298 ms</span></div><div class="bar native"><span>fd</span><div><i style="width:39.63506453127191%"></i></div><span>6.5013 ms</span></div></div></div><div class="line"><strong>List .rs files</strong><div><div class="bar oil"><span>ofd</span><div><i style="width:100%"></i></div><span>16.652 ms</span></div><div class="bar blood"><span>bfd</span><div><i style="width:11.349919829931359%"></i></div><span>1.89 ms</span></div><div class="bar native"><span>fd</span><div><i style="width:39.63103752679842%"></i></div><span>6.5994 ms</span></div></div></div><div class="line"><strong>Disk usage</strong><div><div class="bar oil"><span>odu</span><div><i style="width:83.7269173314687%"></i></div><span>7.9029 ms</span></div><div class="bar blood"><span>bdu</span><div><i style="width:100%"></i></div><span>9.4389 ms</span></div><div class="bar native"><span>du</span><div><i style="width:88.27935458580978%"></i></div><span>8.3326 ms</span></div></div></div><div class="line"><strong>Apparent bytes</strong><div><div class="bar oil"><span>odu</span><div><i style="width:91.40950046079652%"></i></div><span>10.216 ms</span></div><div class="bar blood"><span>bdu</span><div><i style="width:100%"></i></div><span>11.176 ms</span></div><div class="bar native"><span>du</span><div><i style="width:98.09686568900261%"></i></div><span>10.964 ms</span></div></div></div><div class="line"><strong>JSON paths</strong><div><div class="bar oil"><span>ojq</span><div><i style="width:100%"></i></div><span>156.06 ms</span></div><div class="bar blood"><span>bjq</span><div><i style="width:8.607863906398483%"></i></div><span>13.433 ms</span></div><div class="bar native"><span>jq</span><div><i style="width:98.911681798929%"></i></div><span>154.36 ms</span></div></div></div><div class="line"><strong>JSON names</strong><div><div class="bar oil"><span>ojq</span><div><i style="width:100%"></i></div><span>162.75 ms</span></div><div class="bar blood"><span>bjq</span><div><i style="width:8.225947669649686%"></i></div><span>13.388 ms</span></div><div class="bar native"><span>jq</span><div><i style="width:99.23793197730322%"></i></div><span>161.51 ms</span></div></div></div><div class="line"><strong>Sum TSV column</strong><div><div class="bar oil"><span>oawk</span><div><i style="width:100%"></i></div><span>30.287 ms</span></div><div class="bar blood"><span>bawk</span><div><i style="width:10.640609110239446%"></i></div><span>3.2227 ms</span></div><div class="bar native"><span>gawk</span><div><i style="width:56.89046053066022%"></i></div><span>17.23 ms</span></div></div></div><div class="line"><strong>Sum CSV column</strong><div><div class="bar oil"><span>oawk</span><div><i style="width:100%"></i></div><span>127.56 ms</span></div><div class="bar blood"><span>bawk</span><div><i style="width:14.328180131337273%"></i></div><span>18.278 ms</span></div><div class="bar native"><span>gawk</span><div><i style="width:62.23328240492863%"></i></div><span>79.388 ms</span></div></div></div></div>
         <p class="fine">
-          <span id="measure">Median of 31 runs on one Linux CPU. JSON projection uses yyjson.</span> Lower is better. Each task has its own
+          <span id="measure">Median of 31 runs on one Linux CPU. Oil frontends use C engines, including PCRE2 and libjq.</span> Lower is better. Each task has its own
           scale. These cases cover a subset of each tool’s behavior.
         </p>
         <a
@@ -211,10 +214,29 @@ fn demo() -&gt; u64 {
           >Method, raw data and limitations <svg><use href="#out" /></svg
         ></a>
       </section>
+      <section class="wrap block" id="compatibility">
+        <div class="heading">
+          <h2>Command compatibility</h2>
+          <a class="link" href="./conformance.json?v=eee5fa0abef3"
+            >Test results <svg><use href="#out" /></svg
+          ></a>
+        </div>
+        <p>
+          Oil and each native command ran the same test cases. A match means
+          both stdout and exit status agreed. The suite covers selected
+          behaviors.
+        </p>
+        <div id="checks"><div><strong>oawk</strong> vs gawk<span>66 / 66</span><meter aria-label="oawk matches" value="66" max="66"></meter></div><div><strong>odu</strong> vs du<span>30 / 30</span><meter aria-label="odu matches" value="30" max="30"></meter></div><div><strong>ofd</strong> vs fd<span>30 / 30</span><meter aria-label="ofd matches" value="30" max="30"></meter></div><div><strong>ogrep</strong> vs rg<span>111 / 111</span><meter aria-label="ogrep matches" value="111" max="111"></meter></div><div><strong>ojq</strong> vs jq<span>68 / 68</span><meter aria-label="ojq matches" value="68" max="68"></meter></div></div>
+        <a
+          class="link"
+          href="https://github.com/nearbycoder/oil/tree/main/tests/cases"
+          >Explore the fixtures <svg><use href="#out" /></svg
+        ></a>
+      </section>
       <section class="wrap block" id="compiler">
         <div class="heading">
           <h2>Compiler speed</h2>
-          <a class="link" id="samples-link" href="./compiler.json?v=3d549b91c468"
+          <a class="link" id="samples-link" href="./compiler.json?v=eee5fa0abef3"
             >Raw samples <svg><use href="#out" /></svg
           ></a>
         </div>
@@ -256,7 +278,7 @@ cargo build --release --locked
             href="https://github.com/nearbycoder/oil/blob/main/docs/language.md"
             >Language reference <svg><use href="#out" /></svg
           ></a>
-          <a href="./llms.txt?v=3d549b91c468"
+          <a href="./llms.txt?v=eee5fa0abef3"
             >Agent guide <svg><use href="#out" /></svg
           ></a>
           <a href="https://github.com/nearbycoder/oil/tree/main/examples"
@@ -271,7 +293,7 @@ cargo build --release --locked
     </main>
     <footer class="wrap">
       <a class="brand" href="#"
-        ><img src="./logo.svg?v=3d549b91c468" alt="Oil" width="74" height="32" /></a
+        ><img src="./logo.svg?v=eee5fa0abef3" alt="Oil" width="74" height="32" /></a
       ><a href="https://github.com/nearbycoder/oil/blob/main/LICENSE"
         >MIT license</a
       ><a href="https://github.com/nearbycoder/oil"

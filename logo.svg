@@ -1,11 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 194 84" fill="none" role="img" aria-labelledby="title">
-  <title id="title">Oil</title>
-  <path d="M42 12 22 40a24 24 0 1 0 40 0Z" fill="#f7c754"/>
-  <path d="M22 40a24 24 0 1 0 40 0c-7-9-13-6-20 0s-13 9-20 0" fill="#46c9ac"/>
-  <circle cx="42" cy="52" r="11" fill="#101b1f"/>
-  <g stroke="#f5f6ef" stroke-width="10">
-    <circle cx="105" cy="45" r="19.5"/>
-    <path d="M143 30v39m19-55v43q0 8 8 8h5"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 194 84" role="img" aria-label="Oil">
+  <defs>
+    <linearGradient id="amber" x1="0" y1="0" x2=".7" y2="1">
+      <stop stop-color="#fff2bb"/><stop offset=".52" stop-color="#ffca57"/><stop offset="1" stop-color="#ed8015"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#amber)" fill-rule="evenodd" d="M52 5C49 17 71 33 71 49a29 29 0 0 1-58 0C13 32 29 20 52 5Zm-8 30c-8 3-16 9-16 17a13 13 0 0 0 26 0c0-6-7-11-10-17Z"/>
+  <path fill="#100f0d" d="M6 53C5 30 33 26 46 24 27 32 21 38 19 48Z"/>
+  <g fill="#fffaf1">
+    <path fill-rule="evenodd" d="M112 14a29 29 0 1 0 0 58 29 29 0 1 0 0-58Zm0 12a16 17 0 1 1 0 34 16 17 0 1 1 0-34Z"/>
+    <circle cx="153" cy="19" r="7"/>
+    <path d="M146.5 31h13v40h-13zM168 13h13v58h-13z"/>
   </g>
-  <circle cx="143" cy="18" r="5.5" fill="#f5f6ef"/>
 </svg>
