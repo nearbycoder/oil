@@ -74,6 +74,18 @@ test "$("$d/bounds")" = "$bounds"
 guarded=$'aligned\n7\n0\n18446744073709551615\n1\n9\n10\n0'
 "$first" build divisors.oil -o "$d/divisors" --target "$host"
 test "$("$d/divisors")" = "$guarded"
+loops=$'1\n2000000\n2000002\n0\n1\n2\n2'
+"$first" build while.oil -o "$d/while" --target "$host"
+test "$(ulimit -s 128; timeout 10 "$d/while")" = "$loops"
+printf 'fn f(d:u64)->unit { while d>0 { let x=1/d; } } fn main()->unit { f(0) }' >"$d/proof.oil"
+"$first" check "$d/proof.oil"
+reject 'fn main()->unit { while 1 {} }' 'expected bool'
+reject 'fn main()->unit { while false { 5 } }' 'while requires unit'
+reject 'fn main()->unit { while cell(0)>0 {} }' 'missing effect'
+reject 'fn main()->unit { while false { print(1) } }' 'missing effect'
+reject 'fn f()->u64 { while false { let i=0; }; i }' 'unknown binding'
+reject 'fn f(d:u64)->u64 { while d>0 { let x=1/d; }; 1/d }' 'division'
+reject 'fn f(d:u64)->unit { while d==0 { let x=1/d; } }' 'division'
 reject 'fn f(d:u64)->u64 { 1%0 }' 'division'
 reject 'fn f(d:u64)->u64 { if d>0 {1} else {1/d} }' 'division'
 reject 'fn f(d:u64)->u64 { if d==0 {1%d} else {0} }' 'division'
@@ -107,6 +119,10 @@ rc=0
 test "$rc" = 2 && test ! -s "$d/bytes" || exit 1
 models/verify.sh "$d/third" "$host"
 if [[ -n ${QEMU_AARCH64:-} ]]; then
+    "$QEMU_AARCH64" "$d/linux-arm64" build while.oil -o "$d/while-arm"
+    "$first" build while.oil -o "$d/while-cross" --target linux-arm64
+    cmp "$d/while-cross" "$d/while-arm"
+    test "$(timeout 15 "$QEMU_AARCH64" -s 131072 "$d/while-arm")" = "$loops"
     "$QEMU_AARCH64" "$d/linux-arm64" build divisors.oil -o "$d/divisors-arm"
     test "$("$QEMU_AARCH64" "$d/divisors-arm")" = "$guarded"
     "$QEMU_AARCH64" "$d/linux-arm64" build divisors.oil -o "$d/divisors-back" --target "$host"

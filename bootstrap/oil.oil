@@ -1293,7 +1293,15 @@ fn prefix() -> unit needs { native } {
             state(5);
             expr(1)
         } else {
-            if eat("if") {
+            if at_word("if") || at_word("while") {
+                // Expressions start after the executable header. A nonzero
+                // slot 14 marks the first instruction of a while condition.
+                save(14, if eat("while") {
+                    pc()
+                } else {
+                    need("if");
+                    0
+                });
                 save(12, cursor());
                 state(7);
                 expr(1)
@@ -1393,20 +1401,28 @@ fn conditional(s: u64) -> unit needs { native } {
             put(f(12), 3, 0)
         };
         if s == 8 {
-            if eat("else") {
-                if f(13) == 9 {
-                    put(f(12), 3, 1)
-                };
-                save(3, cell(9));
-                save_bounds();
-                save(4, branch(false));
+            if f(14) != 0 {
+                must(cell(9) == 4, "while requires unit");
+                jump(f(14), false);
                 resolve(f(2));
-                state(9);
-                block()
-            } else {
-                must(cell(9) == 4, "missing else");
-                resolve(f(2));
+                result_type(4);
                 state(2)
+            } else {
+                if eat("else") {
+                    if f(13) == 9 {
+                        put(f(12), 3, 1)
+                    };
+                    save(3, cell(9));
+                    save_bounds();
+                    save(4, branch(false));
+                    resolve(f(2));
+                    state(9);
+                    block()
+                } else {
+                    must(cell(9) == 4, "missing else");
+                    resolve(f(2));
+                    state(2)
+                }
             }
         } else {
             must(cell(9) == f(3), "branches have different types");
@@ -1612,7 +1628,7 @@ fn sim_callback(key: bytes, args: u64, ret: u64) -> u64 needs { native } {
     let d = find_fn(t);
     let where = sub(pos(t), 10000);
     require(d != 0, "unknown model callback", where);
-    require(!is_at(t, "true") && !is_at(t, "false") && !is_at(t, "if") && !is_at(t, "for") && !is_at(t, "fold"), "reserved model callback name", where);
+    require(!is_at(t, "true") && !is_at(t, "false") && !is_at(t, "if") && !is_at(t, "while") && !is_at(t, "for") && !is_at(t, "fold"), "reserved model callback name", where);
     require(getn(d, 2) == args && getn(d, 3) == ret, "wrong model callback signature", where);
     require(getn(d, 4) == 0, "model callback must be pure", where);
     need(";");

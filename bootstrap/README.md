@@ -70,12 +70,18 @@ The self-build requires only a seed, Oil source and a Linux kernel.
 ## Implementation boundaries
 
 * Supports earlier function declarations, immutable bindings, u64, bool,
-  NUL-free byte strings, if/else, range loops, folds, capabilities and a
+  NUL-free byte strings, if/else, while and range loops, folds, capabilities and a
   parameterless unit main. Calls are checked for arity, types and effects.
   [Integer bounds](bounds.oil) propagate through immutable locals, both
   arms of `if` and `match`, and the exclusive limit of a range. A fold's
   changing accumulator has no implied bound from its initial value. Use
   explicit wrap or saturating operations where range proofs are unavailable.
+* [While loops](while.oil) re-evaluate a boolean before each iteration.
+  `while cell(0) == 0 { handle_event() };` continues until the handler
+  changes the flag. The condition and body both require their declared
+  effects. The body must return unit and can run zero times. Like a range
+  loop, use a semicolon if another statement follows. Each iteration jumps
+  back without growing the stack. Termination is up to the program.
 * [Guarded division](divisors.oil) works with a direct unsigned comparison
   such as `if step != 0 { value / step } else { 0 }`. The same proof
   applies to `%`, to `step > 0`, and to the else arm of `step == 0` or
