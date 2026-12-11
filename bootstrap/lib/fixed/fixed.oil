@@ -1,0 +1,128 @@
+// A coordinate is 10^12 plus its signed count of millionths. This is
+// Crude's spring position encoding. Unsigned comparisons preserve order.
+export fn fixed_scale() -> u64 { 1000000 }
+export fn fixed_zero() -> u64 { 1000000000000 }
+export fn fixed_one() -> u64 { 1000001000000 }
+export fn fixed_valid(x: u64) -> bool { x <= 2000000000000 }
+
+// Magnitudes are unsigned millionths. Both signs of zero map to one code.
+export fn fixed_from_ticks(negative: bool, ticks: u64) -> result {
+    if ticks > fixed_zero() {
+        err(2)
+    } else {
+        if negative {
+            ok(wrap_sub(fixed_zero(), ticks) & 9223372036854775807)
+        } else {
+            ok(wrap_add(fixed_zero(), ticks) & 9223372036854775807)
+        }
+    }
+}
+
+export fn fixed_from_int(negative: bool, whole: u64) -> result {
+    if whole > 1000000 {
+        err(2)
+    } else {
+        fixed_from_ticks(negative, wrap_mul(whole, fixed_scale()))
+    }
+}
+
+fn fixed_distance(x: u64) -> u64 {
+    if x < fixed_zero() { wrap_sub(fixed_zero(), x) } else { wrap_sub(x, fixed_zero()) }
+}
+
+export fn fixed_magnitude(x: u64) -> result {
+    if !fixed_valid(x) { err(1) } else { ok(fixed_distance(x) & 9223372036854775807) }
+}
+
+export fn fixed_neg(x: u64) -> result {
+    if !fixed_valid(x) { err(1) } else { ok(wrap_sub(2000000000000, x) & 9223372036854775807) }
+}
+
+export fn fixed_abs(x: u64) -> result {
+    if !fixed_valid(x) { err(1) } else { fixed_from_ticks(false, fixed_distance(x)) }
+}
+
+// Inputs fit in 0..2*zero. Their sum fits in 0..4*zero, and
+// subtracting one bias leaves a representable result iff sum is in
+// [zero,3*zero]. Subtraction uses the reflected second operand.
+fn fixed_rebase(sum: u64) -> result {
+    if sum < fixed_zero() || sum > 3000000000000 {
+        err(2)
+    } else {
+        ok(wrap_sub(sum, fixed_zero()) & 9223372036854775807)
+    }
+}
+
+export fn fixed_add(a: u64, b: u64) -> result {
+    if !fixed_valid(a) || !fixed_valid(b) { err(1) } else { fixed_rebase(wrap_add(a, b)) }
+}
+
+export fn fixed_sub(a: u64, b: u64) -> result {
+    if !fixed_valid(a) || !fixed_valid(b) {
+        err(1)
+    } else {
+        fixed_rebase(wrap_add(a, wrap_sub(2000000000000, b)))
+    }
+}
+
+// All rounded magnitudes use nearest, breaking ties away from zero.
+// Split before multiplication. Each partial product fits in 10^18,
+// including cases where the full unscaled product exceeds 64 bits.
+export fn fixed_mul(a: u64, b: u64) -> result {
+    if !fixed_valid(a) || !fixed_valid(b) {
+        err(1)
+    } else {
+        let x = fixed_distance(a);
+        let y = fixed_distance(b);
+        let high = wrap_mul(x / 1000000, y);
+        let low = wrap_mul(x % 1000000, y);
+        let ticks = wrap_add(high, wrap_add(low, 500000) / 1000000);
+        fixed_from_ticks((a < fixed_zero()) != (b < fixed_zero()), ticks)
+    }
+}
+
+export fn fixed_div(a: u64, b: u64) -> result {
+    if !fixed_valid(a) || !fixed_valid(b) {
+        err(1)
+    } else {
+        let divisor = fixed_distance(b);
+        if divisor == 0 {
+            err(3)
+        } else {
+            let scaled = wrap_mul(fixed_distance(a), fixed_scale());
+            let ticks = wrap_add(scaled, divisor / 2) / divisor;
+            fixed_from_ticks((a < fixed_zero()) != (b < fixed_zero()), ticks)
+        }
+    }
+}
+
+// All rounding operations return another encoded coordinate.
+export fn fixed_round(x: u64) -> result {
+    if !fixed_valid(x) {
+        err(1)
+    } else {
+        fixed_from_int(x < fixed_zero(), wrap_add(fixed_distance(x), 500000) / 1000000)
+    }
+}
+
+export fn fixed_trunc(x: u64) -> result {
+    if !fixed_valid(x) {
+        err(1)
+    } else {
+        fixed_from_int(x < fixed_zero(), fixed_distance(x) / 1000000)
+    }
+}
+
+// The bias is itself an integer number of pixels.
+export fn fixed_floor(x: u64) -> result {
+    if !fixed_valid(x) { err(1) } else { ok(wrap_sub(x, x % 1000000) & 9223372036854775807) }
+}
+
+export fn fixed_ceil(x: u64) -> result {
+    if !fixed_valid(x) {
+        err(1)
+    } else {
+        let next = wrap_add(x, 999999);
+        ok(wrap_sub(next, next % 1000000) & 9223372036854775807)
+    }
+}
