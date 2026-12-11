@@ -34,3 +34,39 @@ fn test_heap() -> unit needs { native } {
     expect(heap_pop(h), 7);
     expect(heap_pop(h), 0)
 }
+
+fn test_heap_build() -> unit needs { native } {
+    let arena = value(coll_arena(4096, 1036));
+    let priorities = value(stack_new(arena, 257));
+    let values = value(stack_new(arena, 257));
+    let h = value(heap_new(arena, 255));
+    expect(heap_build(h, priorities, values), 0);
+    failure(heap_replace(h, 0, 0), 4);
+    failure(heap_build(h, h, values), 2);
+    for i in range(257) {
+        expect(stack_push(priorities, 256 - i), i + 1);
+        expect(stack_push(values, i), i + 1)
+    };
+    expect(heap_push(h, 5, 6), 1);
+    failure(heap_build(h, priorities, values), 3);
+    expect(stack_truncate(priorities, 255), 255);
+    failure(heap_build(h, priorities, values), 1);
+    expect(heap_peek(h), 6);
+    expect(stack_truncate(values, 255), 255);
+    expect(heap_build(h, priorities, values), 255);
+    failure(heap_replace(h, 18446744073709551615, 0), 5);
+    for i in range(255) {
+        expect(heap_priority(h), i + 2);
+        expect(heap_replace(h, i + 257, i), 254 - i);
+        expect(coll_len(h), 255)
+    };
+    for i in range(255) {
+        expect(heap_priority(h), i + 257);
+        expect(heap_pop(h), i)
+    };
+    expect(stack_top(priorities), 2);
+    expect(stack_top(values), 254);
+    expect(heap_build(h, values, values), 255);
+    expect(heap_replace(h, 0, 0), 0);
+    expect(heap_pop(h), 0)
+}

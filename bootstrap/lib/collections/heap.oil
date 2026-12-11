@@ -112,3 +112,47 @@ fn heap_pop(h: u64) -> result needs { native } {
         err(code) { err(code) }
     }
 }
+
+// Replace the entire heap from equally sized priority and value stacks.
+// Validate both inputs before writing. Bottom-up heap construction is linear.
+fn heap_build(h: u64, priorities: u64, values: u64) -> result needs { native } {
+    if !coll_is(h, 4) || !coll_is(priorities, 2) || !coll_is(values, 2) {
+        err(2)
+    } else {
+        let n = coll_count(priorities);
+        if n != coll_count(values) {
+            err(1)
+        } else {
+            if n > coll_limit(h) {
+                err(3)
+            } else {
+                for i in range(n) {
+                    let offset = wrap_add(i, 3);
+                    heap_pair(h, i, coll_read(priorities, offset), coll_read(values, offset))
+                };
+                let length = coll_resize(h, n);
+                let parents = n / 2;
+                for i in range(parents) {
+                    heap_repair(h, wrap_sub(wrap_sub(parents, 1), i), false)
+                };
+                length
+            }
+        }
+    }
+}
+
+// Keep a fixed-size priority queue without a separate pop and push.
+fn heap_replace(h: u64, priority: u64, value: u64) -> result needs { native } {
+    match heap_peek(h) {
+        ok(old) {
+            if (priority | value) > 9223372036854775807 {
+                err(5)
+            } else {
+                heap_pair(h, 0, priority, value);
+                heap_repair(h, 0, false);
+                ok(old)
+            }
+        }
+        err(code) { err(code) }
+    }
+}
