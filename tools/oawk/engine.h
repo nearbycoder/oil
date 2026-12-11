@@ -70,6 +70,8 @@ enum {
     AW_EXIT,
     AW_CONCAT,
     AW_ARRAY,
+    AW_IN,
+    AW_DELETE,
     AW_FORIN,
     AW_LOOP,
     AW_DO,
@@ -85,6 +87,7 @@ static struct {
     int skipping, done, exit_status;
     int parsing, loop_depth, jump;
     aw_var *vars, *fs, *ofs, *ors, *nr, *fnr, *nf, *filename;
+    aw_var *argc, *argv, *argind;
     const char *cursor, *word;
     int token, depth, error, ready, reads;
     jmp_buf abort;
@@ -231,6 +234,10 @@ static void aw_defaults(void) {
     aw.fnr = aw_lookup("FNR");
     aw.nf = aw_lookup("NF");
     aw.filename = aw_lookup("FILENAME");
+    aw.argc = aw_lookup("ARGC");
+    aw.argv = aw_lookup("ARGV");
+    aw.argind = aw_lookup("ARGIND");
+    aw_set(aw.argind, aw_num(0));
     aw_set(aw.nr, aw_num(0));
     aw_set(aw.fnr, aw_num(0));
     aw_set(aw.nf, aw_num(0));
@@ -502,7 +509,8 @@ static aw_node *aw_expr(int min) {
     }
     size_t length = 0;
     for (;;) {
-        int prec = aw_keyword("else") || aw_keyword("in") ? 0 : aw_precedence(aw.token);
+        int membership = aw_keyword("in");
+        int prec = membership ? 5 : aw_keyword("else") ? 0 : aw_precedence(aw.token);
         if (prec < min)
             break;
         if (++length > 128)
@@ -511,7 +519,14 @@ static aw_node *aw_expr(int min) {
         if (prec != 7)
             aw_next();
         parent->a = n;
-        if (prec == 2) {
+        if (membership) {
+            if (aw.token != AW_WORD)
+                aw_fail("expected array after in");
+            parent->op = AW_IN;
+            parent->b = aw_new(AW_WORD);
+            parent->b->var = aw_lookup(aw.word);
+            aw_next();
+        } else if (prec == 2) {
             parent->b = aw_expr(1);
             aw_need(':');
             parent->c = aw_expr(1);
@@ -571,17 +586,12 @@ static aw_node *aw_stmt(void) {
         } else {
             if (aw.token != ';')
                 stmt->a = aw_expr(1);
-            if (aw_keyword("in")) {
-                if (!stmt->a || stmt->a->op != AW_WORD)
+            if (stmt->a && stmt->a->op == AW_IN) {
+                if (stmt->a->a->op != AW_WORD)
                     aw_fail("expected key");
                 stmt->op = AW_FORIN;
-                stmt->var = stmt->a->var;
-                aw_next();
-                if (aw.token != AW_WORD)
-                    aw_fail("expected array");
-                stmt->a = aw_new(AW_WORD);
-                stmt->a->var = aw_lookup(aw.word);
-                aw_next();
+                stmt->var = stmt->a->a->var;
+                stmt->a = stmt->a->b;
             } else {
                 aw_need(';');
                 aw_newlines();
@@ -619,6 +629,12 @@ static aw_node *aw_stmt(void) {
             aw.word = "";
             aw.cursor = save;
         }
+    } else if (aw_keyword("delete")) {
+        aw_next();
+        stmt = aw_new(AW_DELETE);
+        stmt->a = aw_expr(1);
+        if (stmt->a->op != AW_ARRAY && stmt->a->op != AW_WORD)
+            aw_fail("expected array after delete");
     } else if (aw_keyword("next")) {
         aw_next();
         stmt = aw_new(AW_NEXT);
@@ -728,29 +744,51 @@ static aw_value aw_eval(aw_node *n) {
     aw.depth--;
     return result;
 }
-// One hash table per execution, with a separate iteration chain per array.
+// Only ordinary subscripting creates elements. Testing membership, deleting
+// a key and advancing through a sparse ARGV must leave absent keys absent.
+static aw_var **aw_bucket(const char *key) {
+    unsigned h = 2166136261u;
+    for (const unsigned char *p = (const unsigned char *)key; *p; p++)
+        h = (h ^ *p) * 16777619u;
+    return &aw.buckets[h % 1021];
+}
+static aw_var *aw_item(aw_var *array, const char *key, int create) {
+    aw_var **bucket = aw_bucket(key);
+    for (aw_var *var = *bucket; var; var = var->bucket)
+        if (var->owner == array && !strcmp(key, var->name))
+            return var;
+    if (!create)
+        return NULL;
+    aw_var *item = aw_alloc(&aw.code, sizeof(*item));
+    *item = (aw_var){.name = aw_copy(&aw.code, key, strlen(key)),
+                     .owner = array,
+                     .sibling = array->items,
+                     .bucket = *bucket};
+    array->items = item;
+    array->size++;
+    *bucket = item;
+    return item;
+}
 static aw_var *aw_slot(aw_node *n) {
     if (n->op == AW_WORD)
         return n->var;
     if (n->op != AW_ARRAY)
         aw_fail("expected a variable");
-    const char *key = aw_text(aw_eval(n->a));
-    unsigned h = 2166136261u;
-    for (const unsigned char *p = (const unsigned char *)key; *p; p++)
-        h = (h ^ *p) * 16777619u;
-    aw_var **bucket = &aw.buckets[h % 1021];
-    for (aw_var *var = *bucket; var; var = var->bucket)
-        if (var->owner == n->var && !strcmp(key, var->name))
-            return var;
-    aw_var *item = aw_alloc(&aw.code, sizeof(*item));
-    *item = (aw_var){.name = aw_copy(&aw.code, key, strlen(key)),
-                     .owner = n->var,
-                     .sibling = n->var->items,
-                     .bucket = *bucket};
-    n->var->items = item;
-    n->var->size++;
-    *bucket = item;
-    return item;
+    return aw_item(n->var, aw_text(aw_eval(n->a)), 1);
+}
+static void aw_remove(aw_var *item) {
+    if (!item)
+        return;
+    aw_var **bucket = aw_bucket(item->name), **sibling = &item->owner->items;
+    while (*bucket != item)
+        bucket = &(*bucket)->bucket;
+    while (*sibling != item)
+        sibling = &(*sibling)->sibling;
+    *bucket = item->bucket;
+    *sibling = item->sibling;
+    item->owner->size--;
+    item->owner = NULL;
+    free((void *)item->value.text);
 }
 static aw_value aw_call(aw_node *n) {
     const char *fn = n->word;
@@ -804,6 +842,8 @@ static aw_value aw_call(aw_node *n) {
 }
 static aw_value aw_eval_body(aw_node *n) {
     switch (n->op) {
+    case AW_IN:
+        return aw_num(aw_item(n->b->var, aw_text(aw_eval(n->a)), 0) != NULL);
     case AW_REGEX:
         return aw_num(!regexec(n->pattern, aw_record(), 0, NULL, 0));
     case '~':
@@ -993,6 +1033,15 @@ static int aw_advance(void) {
 static void aw_exec(aw_node *n) {
     if (!n || aw.skipping || aw.jump)
         return;
+    if (n->op == AW_DELETE) {
+        aw_var *array = n->a->var;
+        if (n->a->op == AW_ARRAY)
+            aw_remove(aw_item(array, aw_text(aw_eval(n->a->a)), 0));
+        else
+            while (array->items)
+                aw_remove(array->items);
+        return;
+    }
     if (n->op == AW_BREAK || n->op == AW_CONTINUE) {
         aw.jump = n->op;
         return;
@@ -1006,6 +1055,8 @@ static void aw_exec(aw_node *n) {
         size_t left = mark ? mark->left : 0;
         if (n->op == AW_FORIN) {
             for (aw_var *entry = n->a->var->items; entry && !aw.skipping; entry = entry->sibling) {
+                if (!entry->owner)
+                    continue;
                 aw_set(n->var, aw_input(entry->name));
                 aw_exec(n->body);
                 if (!aw_advance())
@@ -1120,12 +1171,28 @@ static o_num o_awk_option(o_bytes name, o_bytes value) {
         aw_fail("unknown option");
     return 0;
 }
+static aw_var *aw_operand(size_t index, int create) {
+    char key[32];
+    snprintf(key, sizeof key, "%zu", index);
+    return aw_item(aw.argv, key, create);
+}
+static o_num o_awk_operand(o_bytes value) {
+    if (aw.ready || aw.error)
+        return 2;
+    if (setjmp(aw.abort))
+        return 2;
+    aw_defaults();
+    aw_set(aw_operand(aw.argv->size + 1, 1), aw_input(aw_arg(value)));
+    return 0;
+}
 static o_num o_awk_init(o_bytes program) {
     if (aw.ready || aw.error)
         return 2;
     if (setjmp(aw.abort))
         return aw.error;
     aw_defaults();
+    aw_set(aw_operand(0, 1), aw_str("oawk"));
+    aw_set(aw.argc, aw_num(aw.argv->size));
     aw_append(aw_arg(program), program.n);
     aw.cursor = aw.program;
     aw.parsing = 1;
@@ -1135,16 +1202,7 @@ static o_num o_awk_init(o_bytes program) {
     aw_run(AW_BEGIN);
     return 0;
 }
-static o_num o_awk_input(o_bytes path) {
-    if (!aw.ready || aw.error)
-        return 2;
-    if (setjmp(aw.abort))
-        return 2;
-    if (aw.done || !aw.reads)
-        return 0;
-    char *s = aw_arg(path);
-    if (aw_assignment(s))
-        return 0;
+static void aw_read_file(const char *s) {
     aw.file = !strcmp(s, "-") ? stdin : fopen(s, "r");
     if (!aw.file)
         aw_fail("could not open input");
@@ -1169,6 +1227,33 @@ static o_num o_awk_input(o_bytes path) {
     if (aw.file != stdin)
         fclose(aw.file);
     aw.file = NULL;
+}
+static o_num o_awk_inputs(void) {
+    if (!aw.ready || aw.error)
+        return 2;
+    if (setjmp(aw.abort))
+        return 2;
+    if (aw.done || !aw.reads)
+        return 0;
+    int has_file = 0;
+    for (size_t i = 1; !aw.done && i < aw_double(aw.argc->value); i++) {
+        aw_var *entry = aw_operand(i, 0);
+        if (!entry)
+            continue;
+        const char *arg = aw_text(entry->value);
+        if (!*arg)
+            continue;
+        aw_set(aw.argind, aw_num(i));
+        // Assignment parsing splits name=value in place. Preserve ARGV and
+        // keep names alive even if a later action deletes the argument.
+        char *s = aw_copy(&aw.code, arg, strlen(arg));
+        if (!aw_assignment(s)) {
+            has_file = 1;
+            aw_read_file(s);
+        }
+    }
+    if (!has_file && !aw.done)
+        aw_read_file("-");
     return 0;
 }
 static o_num o_awk_finish(void) {

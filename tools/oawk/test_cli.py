@@ -1,4 +1,4 @@
-"""Run with python3 tools/oawk/test_cli.py after building out/oawk."""
+"""Run with python3 tools/oawk/test_cli.py after scripts/tools.sh oawk."""
 
 import os
 import subprocess
@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-OAWK = Path(__file__).resolve().parents[2] / "out" / "oawk"
+OAWK = Path(__file__).resolve().parents[2] / "out" / "bin" / "oawk"
 
 
 class CommandLine(unittest.TestCase):
@@ -63,6 +63,29 @@ class CommandLine(unittest.TestCase):
             ["{print x,$1} END {print x}", "x=1", "rows", "x=2", "rows", "x=3"],
             "1 data\n2 data\n3\n",
             data="skip\n",
+        )
+
+    def test_argv(self):
+        (self.cwd / "rows").write_text("data\n")
+        self.check(
+            [
+                "-vtag=initial",
+                "BEGIN {print ARGC,ARGV[0],ARGV[1],ARGIND; delete ARGV[2]} "
+                "{print ARGIND,ARGV[ARGIND],tag,$0; ARGV[4]=FILENAME} "
+                "END {print ARGIND,tag,(2 in ARGV),length(ARGV)}",
+                "tag=first", "ignored", "rows", "missing", "tag=last",
+            ],
+            "6 oawk tag=first 0\n3 rows first data\n4 rows first data\n5 last 0 5\n",
+        )
+        self.check(
+            ['BEGIN {ARGV[ARGC++]="rows"} {print ARGIND,FILENAME,$0}'],
+            "1 rows data\n",
+            data="ignored\n",
+        )
+        self.check(
+            ['BEGIN {ARGV[1]=""; ARGC=3} {print ARGIND,FILENAME,$0}', "rows", "x=1", "bad"],
+            "2 - stdin\n",
+            data="stdin\n",
         )
 
     def test_equals_in_filenames(self):
@@ -152,7 +175,7 @@ class CommandLine(unittest.TestCase):
             self.check(args, status=2, data="skip\n")
 
     def test_errors(self):
-        self.check(["{"], status=2)
+        self.check(["{"], status=1)
         self.check(["BEGIN {print 1/0} {print}"], data="skip\n", status=2)
         (self.cwd / "rows").write_text("first\n")
         self.check(
