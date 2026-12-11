@@ -19,6 +19,10 @@ fn darwin_entry() -> unit needs { native, args, stdout } {
 
 fn darwin_runtime() -> unit needs { native, args, stdout } {
     darwin_entry();
+    // These pure AArch64 byte primitives share the Linux calling convention.
+    builtin("len", 3, 1, 0, "", "020080d2036862386300003442040091fdffff17e00302aa");
+    builtin("equal", 33, 2, 0, "", "02144038231440385f00036b8100005482ffff35200080d202000014000080d2");
+    builtin("byte_or", 311, 1, 0, "", "0314403883000034810000b4210400d1fcffff17e30302aae00303aa");
     builtin("is_arm64", 0, 1, 0, "", "200080d2");
     inline_builtin("wrap_add", 11, 1, 0);
     inline_builtin("wrap_sub", 11, 1, 0);

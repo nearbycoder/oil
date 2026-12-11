@@ -44,6 +44,13 @@ def verify(tmp, arch, runner):
          b"fn main()->unit needs{native}{for i in range(20){if i==11{exit(i)}}}", 11),
         (b"fn main()->unit needs{native}{let r=err(19);"
          b"match r{ok(v){process_exit(v)}err(e){process_exit(e)}}}", 19),
+        (b'fn main()->unit needs{native}{let v:bytes="a\\tb\\nc";'
+         b'process_exit(byte_or(v,3,0))}', 10),
+        (b'fn main()->unit needs{native}{let a="";let b="x";let c="abc";'
+         b'process_exit(if equal(c,"abc") && !equal(b,a) {len(c)} else {0})}', 3),
+        (b'fn main()->unit needs{native}{process_exit(byte_or("",18446744073709551615,71))}', 71),
+        (b'fn main()->unit needs{native}{let x="' + b'a'*70001 +
+         b'"; process_exit(len(x))}', 70001 & 255),
     ]
     for i, (source, expected) in enumerate(cases):
         src = tmp / "shared.oil"
@@ -55,7 +62,17 @@ def verify(tmp, arch, runner):
         expect((oracle.returncode, oracle.stdout, oracle.stderr), (expected, b"", b""))
         subprocess.run([*command, src, "-o", apple], check=True, timeout=10)
         image = apple.read_bytes()
-        verify_image(image)
+        start, pool = verify_image(image)
+        # Each ADR x0 must point inside the separate NUL-terminated pool.
+        if pool:
+            expect(pool[-1], 0)
+            references = []
+            for site in range(768, start, 4):
+                word, = struct.unpack_from("<I", image, site)
+                if (word & 0x9F00001F) == 0x10000000:
+                    delta = ((word >> 29) & 3) | (((word >> 5) & 0x7FFFF) << 2)
+                    references.append(site + delta - start)
+            expect(references, [0] + [j + 1 for j, c in enumerate(pool[:-1]) if c == 0])
         other = tmp / f"target-{'x64' if arch == 'arm64' else 'arm64'}-{i}"
         if other.exists():
             expect(image, other.read_bytes())
@@ -63,6 +80,9 @@ def verify(tmp, arch, runner):
             actual = execute(tmp, runner, image)
             expect((actual.returncode, actual.stdout, actual.stderr), (expected, b"", b""))
     for source in [
+        b'fn main()->unit{let bad=len(5);}',
+        b'fn main()->unit{let bad="\\z";}',
+        b'fn main()->unit{let bad="unterminated;}',
         b"fn main()->unit{let i:u64=true;}",
         b"fn main()->unit{process_exit(1)}",
         b"fn main()->unit{let x=9/0;}",
