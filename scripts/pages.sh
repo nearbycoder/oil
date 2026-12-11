@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+cargo build --locked --release --lib --target wasm32-unknown-unknown
+node tests/playground.mjs
+mkdir -p out
+dir=$(mktemp -d "$PWD/out/pages.XXXXXX")
+cp site/* "$dir/"
+cp target/wasm32-unknown-unknown/release/oil_lang.wasm "$dir/oil.wasm"
+cp llms.txt assets/icon.svg "$dir/"
+sed '/<rect /d' assets/wordmark.svg > "$dir/logo.svg"
+cp bench/results/linux-x86_64.json "$dir/results.json"
+touch "$dir/.nojekyll"
+git rev-parse HEAD > "$dir/version.txt"
+echo "Built $dir"
+if [[ ${1:-} == --publish ]]; then
+    git fetch origin
+    tree=$(GIT_INDEX_FILE="$dir.index" git --git-dir="$PWD/.git" --work-tree="$dir" add -Af &&
+           GIT_INDEX_FILE="$dir.index" GIT_WORK_TREE="$dir" git write-tree)
+    git ls-tree --name-only "$tree" | grep -qx index.html
+    parents=()
+    if git rev-parse --verify --quiet refs/remotes/origin/gh-pages >/dev/null; then
+        parents=(-p refs/remotes/origin/gh-pages)
+    fi
+    commit=$(git commit-tree "$tree" "${parents[@]}" -m "Publish Oil $(git rev-parse --short HEAD)")
+    git push origin "$commit:refs/heads/gh-pages"
+fi

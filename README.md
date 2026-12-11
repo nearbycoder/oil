@@ -4,7 +4,7 @@
 
 An experimental systems language for small, checked programs. Oil gives coding agents a machine-readable contract, a fast edit loop and a way to run pure functions without a build. The same source can produce a native Linux executable and a WebAssembly module.
 
-[Language reference](docs/language.md) · [Agent guide](llms.txt) · [Benchmark lab](bench/README.md) · [Research and roadmap](docs/research.md)
+[Live playground](https://nearbycoder.github.io/oil/) · [Language reference](docs/language.md) · [Agent guide](llms.txt) · [Benchmark lab](bench/README.md) · [Research and roadmap](docs/research.md)
 
 ```oil
 export fn average(total: u64, requests: u64) -> u64 {
@@ -77,3 +77,7 @@ The next major language work is typed failure handling, records, owned buffers a
 ## License
 
 Oil is available under the [MIT license](LICENSE).
+
+## GitHub Pages
+
+Install the browser build target with `rustup target add wasm32-unknown-unknown`. Run `scripts/pages.sh` to build the site under `out/`. Maintainers can add `--publish` to update the dedicated `gh-pages` branch. The playground runs Oil’s Rust checker and pure evaluator in a local worker. Native tools require the CLI.
