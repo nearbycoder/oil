@@ -158,35 +158,65 @@ if (editor.defaultValue === samples[0][2]) {
 import { metrics, laboratory, chartCsv } from "./charts.mjs";
 
 async function benchmarks() {
-  const files = [
-    "./commands.json",
-    "./previous-commands.json",
-    "./results.json",
-    "./previous-tools.json",
-    "./initial-tools.json",
+  const suites = [
+    {
+      id: "general",
+      file: "./commands.json",
+      source: "main/tools",
+      scope: "Oil and the native tools received the same arguments. Blood ran on the same inputs. Every output was checked before timing.",
+    },
+    {
+      id: "run2",
+      file: "./previous-run2.json",
+      source: "main/tools",
+      scope: "Run 2 of 3 with the same binaries and inputs. GNU du led on allocated disk space. Check All runs for the spread.",
+    },
+    {
+      id: "run1",
+      file: "./previous-run1.json",
+      source: "main/tools",
+      scope: "Run 1 of 3 after the ofd and oawk changes. We repeated all eleven comparisons to check variability in disk usage.",
+    },
+    {
+      id: "prior-cli",
+      file: "./previous-cli.json",
+      source: "e6f9d87b510134cdc42cda6c3a374f5405d7f860/tools",
+      scope: "The same commands and inputs before ofd began streaming large searches and oawk began processing rows in blocks.",
+    },
+    {
+      id: "first-cli",
+      file: "./previous-commands.json",
+      source: "04c2886b801c80b3d5663218f284dad97fe6b955/tools",
+      scope: "The first general CLI study used the same commands and inputs, before the changes to the five tools.",
+    },
+    {
+      id: "current",
+      file: "./results.json",
+      source: "main/bench/programs",
+      scope: "Focused Oil programs implement only the measured tasks. Other commands run their regular frontends.",
+    },
+    {
+      id: "previous",
+      file: "./previous-tools.json",
+      source: "main/bench/programs",
+      scope: "The same eleven tasks before the numbered search optimization. Each suite is a separate run on the same machine.",
+    },
+    {
+      id: "baseline",
+      file: "./initial-tools.json",
+      source: "main/bench/programs",
+      scope: "The first Oil programs used fixed queries. Each ran on the same input as Blood and the native tools.",
+    },
   ];
-  const studies = await Promise.all(files.map(loadData));
+  const studies = await Promise.all(suites.map(({ file }) => loadData(file)));
   let { results, environment } = studies[0];
-  const suites = ["general", "first-cli", "current", "previous", "baseline"];
   let suite = suites[0];
-  switchRun(suites, (index) => {
+  switchRun(suites.map(({ id }) => id), (index) => {
     suite = suites[index];
     ({ results, environment } = studies[index]);
-    $("raw").href = files[index];
-    $("tool-source").href =
-      "https://github.com/nearbycoder/oil/tree/" +
-      (index === 0
-        ? "main/tools"
-        : index === 1
-          ? "04c2886b801c80b3d5663218f284dad97fe6b955/tools"
-          : "main/bench/programs");
-    $("scope").textContent = [
-      "Oil and the native tools received the same arguments. Blood ran on the same inputs. Every output was checked before timing.",
-      "The first general CLI study used the same commands and inputs, before the latest changes to the five tools.",
-      "Focused Oil programs implement only the measured tasks. Other commands run their regular frontends.",
-      "The same eleven tasks before the numbered search optimization. Each suite is a separate run on the same machine.",
-      "The first Oil programs used fixed queries. Each ran on the same input as Blood and the native tools.",
-    ][index];
+    $("raw").href = suite.file;
+    $("tool-source").href = "https://github.com/nearbycoder/oil/tree/" + suite.source;
+    $("scope").textContent = suite.scope;
     chart();
   });
   let filter = "all";
@@ -230,7 +260,7 @@ async function benchmarks() {
   $("csv").onclick = () => {
     const csv = chartCsv(results, metric(), filter, losses, spread);
     const download = document.createElement("a");
-    download.download = "oil-" + suite + "-" + filter + ".csv";
+    download.download = "oil-" + suite.id + "-" + filter + ".csv";
     download.href = URL.createObjectURL(
       new Blob([csv], { type: "text/csv;charset=utf-8" }),
     );

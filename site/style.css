@@ -826,6 +826,12 @@ footer {
   border-radius: 10px;
   border: 1px solid var(--edge);
 }
+@media (min-width: 761px) and (max-width: 1000px) {
+  #benchmarks .runs {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
 #compiler .runs {
   margin: 18px 0 0;
 }
@@ -970,9 +976,6 @@ footer {
   #benchmarks .runs {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
-  }
-  #benchmarks #general {
-    grid-column: 1 / -1;
   }
 }
 

@@ -93,11 +93,22 @@ assert.equal(filtered.split('class="bar oil"').length - 1, 2);
 assert.match(filtered, /Oil · .*Blood/);
 assert.doesNotMatch(filtered, /ogrep/);
 import { chartCsv } from "../site/charts.mjs";
-const priorCli = read("bench/results/previous-commands.json");
-for (const [key, row] of Object.entries(cli.results)) {
-  assert.equal(row.sha256, priorCli.results[key].sha256);
-  for (const [id, tool] of Object.entries(row.tools)) {
-    assert.deepEqual(tool.command, priorCli.results[key].tools[id].command);
+for (const name of [
+  "previous-run2",
+  "previous-run1",
+  "previous-cli",
+  "previous-commands",
+]) {
+  const priorCli = read("bench/results/" + name + ".json");
+  for (const [key, row] of Object.entries(cli.results)) {
+    assert.equal(row.sha256, priorCli.results[key].sha256);
+    for (const [id, tool] of Object.entries(row.tools)) {
+      const prior = priorCli.results[key].tools[id];
+      assert.deepEqual(tool.command, prior.command);
+      if (name.startsWith("previous-run")) {
+        assert.equal(tool.executable_sha256, prior.executable_sha256);
+      }
+    }
   }
 }
 // Derive winners from controlled inputs. The published studies are allowed to change.
