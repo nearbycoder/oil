@@ -1,0 +1,139 @@
+[
+  {
+    "name": "skip empty path components when testing wildcard exclusions",
+    "args": ["-abc", "--exclude=/*", "tree//sub"],
+    "files": {"tree/sub/a": "x"},
+    "status": 0
+  },
+  {
+    "name": "match a literal leading slash at a doubled path separator",
+    "args": ["-abc", "--exclude=/sub", "tree//sub", "other/sub"],
+    "files": {"tree/sub/a": "x", "other/sub/b": "q"},
+    "status": 0
+  },
+  {
+    "name": "retain a trailing backslash in a literal exclusion",
+    "args": ["-abc", "--exclude=key\\", "tree"],
+    "files": {"tree/key\\": "xx", "tree/key": "z"},
+    "status": 0
+  },
+  {
+    "name": "an escaped wildcard stays literal before a final backslash in a pattern file",
+    "args": ["-ab0", "-X-", "tree"],
+    "files": {"tree/*\\": "omit", "tree/*": "keep", "tree/a\\": "keep"},
+    "stdin": "\\*\\",
+    "status": 0
+  },
+  {
+    "name": "a wildcard with a dangling escape does not become a literal suffix",
+    "args": ["--inodes", "-ac", "--exclude=*\\", "tree"],
+    "files": {"tree/abc\\": "x", "tree/*\\": "y"},
+    "status": 0
+  },
+  {
+    "name": "glob through more than one subdirectory to a final path component",
+    "args": ["-acb", "--exclude=pkg/*/generated/*.c", "pkg"],
+    "files": {
+      "pkg/a/b/generated/z.c": "out",
+      "pkg/a/generated/src/b.c": "out",
+      "pkg/a/generated/b.h": "kept",
+      "pkg/generated/to.c": "kept"
+    },
+    "status": 0
+  },
+  {
+    "name": "negated bracket classes can match hidden files",
+    "args": ["-abc", "--exclude=.[!0-9]*", "src"],
+    "files": {"src/.cache/k": "omit", "src/.9": "keep", "src/.saved": "omit", "src/main": "keep"},
+    "status": 0
+  },
+  {
+    "name": "match a literal question mark and a bracket wildcard in separate exclusions",
+    "args": ["-bca", "--exclude=what\\?", "--exclude=part[[:digit:]]", "tree"],
+    "files": {"tree/what?": "drop", "tree/whatA": "keep", "tree/part1": "drop", "tree/part12": "keep"},
+    "status": 0
+  },
+  {
+    "name": "preserve leading blanks while trimming trailing whitespace in a pattern file",
+    "args": ["-abc", "--exclude-from=skip", "tree"],
+    "files": {
+      "skip": " logs \t\r\n\n#backup\n",
+      "tree/ logs": "omit",
+      "tree/logs": "keep",
+      "tree/#backup": "omit"
+    },
+    "status": 0
+  },
+  {
+    "name": "exclude a missing operand before stat while retaining a different lookup error",
+    "args": ["-bc", "--exclude=build-*", "build-1", "before", "missing", "after"],
+    "files": {"before": "abc", "after": "y"},
+    "status": 1
+  },
+  {
+    "name": "exclude a nonexistent operand without making the whole traversal fail",
+    "args": ["-bc", "--exclude=build-*", "build-1", "real"],
+    "files": {"real": "x"},
+    "status": 0
+  },
+  {
+    "name": "NUL input from stdin rejects a lone dash and continues with option-like names",
+    "args": ["-bc0", "--files0-from=-"],
+    "files": {"-": "hidden", "--": "bar", "-s": "foo"},
+    "stdin": "-\u0000--\u0000-s\u0000",
+    "status": 1
+  },
+  {
+    "name": "a dash read from a named operand list is a literal filename",
+    "args": ["-bc", "--files0-from", "roots"],
+    "files": {"roots": "-\u0000picture\u0000", "-": "x", "picture": "xx"},
+    "status": 0
+  },
+  {
+    "name": "empty operand records set failure without skipping valid neighbors",
+    "args": ["-b0c", "--files0-from=-"],
+    "files": {"head": "h", "tail": "tt"},
+    "stdin": "\u0000head\u0000\u0000tail\u0000",
+    "status": 1
+  },
+  {
+    "name": "no names from stdin yield only a zero total instead of walking the current directory",
+    "args": ["--inodes", "-ac", "--files0-from=-"],
+    "files": {"ignored/data": "payload"},
+    "stdin": "",
+    "status": 0
+  },
+  {
+    "name": "only the final files0-from option supplies roots",
+    "args": ["-bc", "--files0-from=missing", "--files0-from=names"],
+    "files": {"names": "a\u0000b\u0000", "a": "one", "b": "two"},
+    "status": 0
+  },
+  {
+    "name": "stdin exclusions remain separate from a named NUL-delimited list",
+    "args": ["-X-", "--files0-from=names", "-abc"],
+    "files": {"names": "tree\u0000note\u0000", "tree/toss": "abc", "tree/keep": "x", "note": "0"},
+    "stdin": "toss\nnote",
+    "status": 0
+  },
+  {
+    "name": "reject mixed file operands and NUL-list input before printing any totals",
+    "args": ["one", "--files0-from=-", "-bc"],
+    "files": {"one": "x", "two": "xx"},
+    "stdin": "two\u0000",
+    "status": 1
+  },
+  {
+    "name": "read duplicate names with embedded newlines and tabs as whole NUL records",
+    "args": ["--files0-from=-", "-blc0"],
+    "files": {"tab\tline\nnext": "a", " two ": "b"},
+    "stdin": "tab\tline\nnext\u0000 two \u0000tab\tline\nnext",
+    "status": 0
+  },
+  {
+    "name": "a directory in place of the NUL list causes a read error",
+    "args": ["--files0-from=names", "-bc"],
+    "files": {"names/item": "record"},
+    "status": 1
+  }
+]
