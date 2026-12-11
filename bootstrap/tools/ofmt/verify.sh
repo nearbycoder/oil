@@ -46,6 +46,7 @@ for cpu in "$host" "$other"; do
     test "$("${runner[@]}" "$d/demo-$cpu" test)" = $'42\nOil'
     echo "Verified ofmt streams, tokenization, layout, idempotence and behavior on linux-$cpu"
 done
+python3 "$src/tests/corpus.py" "$d/$host" "$emulator" "$d/$other"
 # Reformat the compiler and formatter only in this temporary directory.
 formatted=()
 for path in "${sources[@]}"; do

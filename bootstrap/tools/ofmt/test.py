@@ -60,6 +60,8 @@ def formatting():
         canonical(prefix + b"f(1) ", prefix + b"f(1)\n")
         canonical(prefix + b"f(1 )", prefix + b"f(1)\n")
 
+    for char in [b"@", b"\\", b"\x01", b"\xff", b"[", b"$"]:
+        check(b"fn ok()->unit{}\n" + char, status=2, stderr=b"ofmt unexpected character at byte 16\n")
     canonical(b" \r\n   ", b"")
     canonical(b"fn a( )->unit { } fn b()->unit needs{ stdout }{print(1);print(2)}",
               b"fn a() -> unit {}\n\nfn b() -> unit needs { stdout } {\n    print(1);\n    print(2)\n}\n")
