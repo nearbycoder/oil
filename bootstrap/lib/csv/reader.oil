@@ -84,7 +84,8 @@ fn csv_byte(reader: u64, byte: u64) -> unit needs { native } {
         if byte == csv_get(reader, 1) {
             csv_next_field(reader)
         } else {
-            if byte == 10 {
+            if byte == 10 || byte == 13 {
+                if byte == 13 { csv_put(reader, 8, 1) };
                 csv_end_row(reader)
             } else {
                 if byte == 34 {
@@ -93,7 +94,7 @@ fn csv_byte(reader: u64, byte: u64) -> unit needs { native } {
                         if mode == 3 { csv_append(reader, 34) }
                     }
                 } else {
-                    if mode == 3 || byte == 13 {
+                    if mode == 3 {
                         csv_fail(reader, 6)
                     } else {
                         csv_put(reader, 7, 1);
@@ -137,6 +138,17 @@ fn csv_feed(reader: u64, start: u64, size: u64, final: bool) -> result needs { n
             if size == 0 { ok(0) } else { err(2) }
         } else {
             csv_resume(reader);
+            // Deliver a CR-terminated row immediately, even when a live
+            // producer has not yet sent the next byte. Consume a possible
+            // LF exactly once at the start of the next nonempty span.
+            if csv_get(reader, 8) == 1 && size > 0 {
+                csv_put(reader, 8, 0);
+                if packed_get(start) == 10 {
+                    csv_put(reader, 14, 1);
+                    csv_put(reader, 10, sat_add(csv_get(reader, 10), 1));
+                    csv_put(reader, 13, csv_get(reader, 10))
+                }
+            };
             while csv_get(reader, 9) == 0 && csv_get(reader, 14) < size {
                 let i = csv_get(reader, 14);
                 csv_byte(reader, packed_get(wrap_add(start, i)));

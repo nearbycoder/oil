@@ -79,5 +79,25 @@ fn main() -> unit needs { native } {
     let error2 = value(csv_init(r, 44, 2, 8));
     reject(csv_feed(r, 0, fill("\"a\" x"), true), 6);
     let error3 = value(csv_init(r, 44, 2, 8));
-    reject(csv_feed(r, 0, fill("\"a\"\""), true), 7)
+    reject(csv_feed(r, 0, fill("\"a\"\""), true), 7);
+    let mixed = value(csv_init(r, 44, 4, 5));
+    let size = fill("a\r\n\r\r\nb\rc\n\"\r\"\r\n");
+    expect(value(csv_feed(r, 0, size, false)), 2);
+    field(r, 0, "a");
+    expect(value(csv_feed(r, 0, 0, false)), 0);
+    require_true(!csv_ready(r));
+    expect(value(csv_feed(r, 2, 1, false)), 1);
+    require_true(!csv_ready(r));
+    expect(value(csv_feed(r, 3, 3, false)), 1);
+    require_true(csv_ready(r) && csv_fields(r) == 0);
+    expect(value(csv_feed(r, 4, 2, false)), 1);
+    require_true(csv_ready(r) && csv_fields(r) == 0);
+    expect(value(csv_feed(r, 5, 4, false)), 3);
+    field(r, 0, "b");
+    expect(value(csv_feed(r, 8, 4, false)), 2);
+    field(r, 0, "c");
+    expect(value(csv_feed(r, 10, 5, true)), 4);
+    field(r, 0, "\r");
+    expect(value(csv_feed(r, 14, 1, true)), 1);
+    require_true(csv_finished(r))
 }
