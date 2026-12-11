@@ -5,6 +5,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from differential import cases
+
 ROOT = Path(__file__).resolve().parents[1]
 SEEDS = ROOT.parents[1] / "seeds"
 LIBRARIES = ("core", "reader", "writer", "rows", "stream", "sink")
@@ -69,7 +71,8 @@ def main():
             run(cmd, output=b'",",x\r\n' * 2)
             with open("/dev/full", "wb") as full:
                 subprocess.run([*cmd, "bad"], stdout=full, check=True, timeout=10)
-        for cmd in build(folder, "examples/convert.oil", *LIBRARIES).values():
+        converters = build(folder, "examples/convert.oil", *LIBRARIES)
+        for cmd in converters.values():
             run(cmd)
             run(cmd, ["csv", "tsv"], b'name,qty\r\n"green,blue",1\r\n',
                 b"name\tqty\ngreen,blue\t1\n")
@@ -80,7 +83,12 @@ def main():
                 stderr=b"CSV unclosed quoted field at byte 6\n")
             run(cmd, ["bad"], status=2, stderr=b"CSV invalid delimiter at argument 1\n")
             run(cmd, ["csv", "csv", "bad"], status=2, stderr=b"CSV invalid option at argument 3\n")
-        print("CSV checks passed on", ", ".join(RUNNERS))
+        rows = 0
+        for args, data, expected, n in cases():
+            rows += n
+            for cmd in converters.values():
+                run(cmd, args, data, expected)
+        print(f"CSV checks and {rows} row conversions per target passed on", ", ".join(RUNNERS))
 
 
 if __name__ == "__main__":
