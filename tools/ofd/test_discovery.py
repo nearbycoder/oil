@@ -144,6 +144,78 @@ def verify():
         check([], "", "dir-link")
         check(["absolute-path"], "", "dir-link")
         check(["full-path"], "/dir-link/", "dir-link")
+
+        for pattern in (
+            "lib/", "/lib", "**/sub/**", "lib/*", "lib/**/foo.rs", "lib/**", "*.txt",
+            "{lib,other}", "*/b.txt", ".*", "[", "!abc",
+        ):
+            check(["exclude=" + pattern, "hidden"])
+        check(["exclude=lib", "exclude=*.txt", "ignore-case"])
+        check(["exclude=lib/sub", "absolute-path"])
+        check(["exclude=/sub"], "", "lib")
+        check(["exclude=lib/sub"], "", "lib")
+        check(["exclude=lib/sub"], "", "other", "lib")
+        check(["exclude=/sub"], "", "other", "lib")
+        check(["ignore-contain=foo.rs"])
+        check(["ignore-contain=A.txt", "ignore-contain=a b"])
+        check(["ignore-contain=abc"])
+        check(["ignore-contain=sub", "no-ignore"])
+
+        for name in ("#hash", "!wow", "trailing ", "nested.tmp", "lib/nested.tmp"):
+            (root / name).touch()
+        (root / ".gitignore").write_text("*.txt\nother/\n!abc.txt\n")
+        (root / "lib/.gitignore").write_text("*.rs\n!A.txt\n")
+        check()
+        check(["no-require-git"])
+        check(["no-require-git", "require-git"])
+        (root / ".git/info").mkdir(parents=True)
+        (root / ".git/info/exclude").write_text("*.gz\nabc.txt\n")
+        check()
+        check(["no-ignore-vcs"])
+        check(["no-ignore-vcs", "ignore-vcs"])
+        check(["base-directory=lib", "no-ignore-parent"])
+        check(["no-ignore-parent"], "", "lib")
+        (root / ".ignore").write_bytes(
+            b"# comment\r\n\\#hash\r\n\\!wow\ntrailing\\ \n/nested.tmp\n!other/\n"
+            b"abc*\n!abc[[]5]\n!.env\n!.hidden/\n!lib/b.txt\n"
+        )
+        (root / ".fdignore").write_text(
+            "!abc\n!lib/sub/foo.rs\nabc.TXT\n!lib/nested.tmp\nlib/subdir.TXT/\n"
+        )
+        (root / "lib/.ignore").write_text("*.tmp\n/sub/*\n!b.txt\n")
+        (root / "lib/.fdignore").write_text("A.txt\n!subdir.TXT/\n")
+        # Only run our engine here. fd 10.5 waits for a FIFO writer.
+        fifo = root / "empty/.ignore"
+        os.mkfifo(fifo)
+        probe = subprocess.run([binary, "quiet", "--", "absent"], cwd=fifo.parent, env=env,
+                               timeout=5, capture_output=True, check=False)
+        assert probe.returncode == 1 and not probe.stdout, probe
+        fifo.unlink()
+        (root / "custom").write_text("!abc.TXT\n/large\nlib/sub\n!é.md\n")
+        for options in (
+            [], ["no-ignore"], ["hidden"], ["unrestricted"], ["unrestricted", "ignore"],
+            ["unrestricted", "no-hidden"], ["no-ignore", "ignore"], ["no-ignore-vcs"],
+            ["no-ignore", "hidden"], ["exclude=abc"], ["no-ignore", "exclude=*.txt"],
+            ["ignore-file=custom"], ["no-ignore", "ignore-file=custom"],
+            ["ignore-file=missing"], ["no-ignore-parent"], ["follow"],
+        ):
+            check(options)
+        for options in ([], ["no-ignore-parent"], ["no-ignore-parent", "ignore-parent"]):
+            check(options, "", "lib/")
+            check(options, cwd=root / "lib")
+            check([*options, "base-directory=lib"])
+        check(["ignore-file=custom", "no-ignore"], "", "lib")
+        (root / "lib/.git").mkdir()
+        check()
+        check(["base-directory=lib"])
+        (Path(tmp) / "fd").mkdir()
+        (Path(tmp) / "git").mkdir()
+        (Path(tmp) / "fd/ignore").write_text("large\n!abc.TXT\né.md\n")
+        (Path(tmp) / "git/ignore").write_text("kilobyte\n!abc.txt\n")
+        check()
+        check(["no-ignore-vcs"])
+        check(["no-ignore"])
+        check(["ignore-file=custom"])
         print(f"{count} fd parity checks passed")
 
 
