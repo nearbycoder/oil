@@ -1,0 +1,55 @@
+fn codec_expect(r: result, code: u64) -> unit needs { native } {
+    match r {
+        ok(n) { let ignored = fault("unexpected success", n); }
+        err(number) {
+            if code != number { let ignored = fault("unexpected error", number); }
+        }
+    }
+}
+
+fn codec_assert(condition: bool) -> unit needs { native } {
+    if !condition { let ignored = fault("invalid formatted range", 0); }
+}
+
+fn codec_bounds() -> unit needs { native } {
+    let marker = put_cell(4194303, 987);
+    let guard = put_cell(4194289, 321);
+    let first = put_cell(4194290, 432);
+    codec_expect(fixed_format(1, 4194290, 13), 8);
+    codec_expect(fixed_format(1, 4194290, 15), 8);
+    codec_expect(fixed_format(1, 4194304, 0), 8);
+    codec_expect(fixed_format(1, 4194305, 0), 8);
+    codec_expect(fixed_format(1, 18446744073709551615, 14), 8);
+    codec_expect(fixed_format(1, 4194290, 18446744073709551615), 8);
+    codec_expect(fixed_format(2000000000001, 4194290, 14), 1);
+    codec_assert(cell(4194303) == 987 && cell(4194290) == 432 && cell(4194289) == 321);
+    match fixed_format(1, 4194290, 14) {
+        ok(n) {
+            codec_assert(n == 14 && cell(4194289) == 321);
+            codec_assert(equal(bytes_from_cells(4194290, n), "-999999.999999"))
+        }
+        err(code) { let ignored = fault("format exact fit", code); }
+    }
+}
+
+fn main() -> unit needs { args, native, stdout } {
+    codec_bounds();
+    for i in range(argc()) {
+        match fixed_parse(arg(i)) {
+            ok(x) {
+                let marker = put_cell(14, 12345);
+                match fixed_format(x, 0, 14) {
+                    ok(n) {
+                        codec_assert(n > 0 && n <= 14 && cell(14) == 12345);
+                        write(x);
+                        write(" ");
+                        let sent = write_cells(0, n);
+                        print("")
+                    }
+                    err(code) { let ignored = fault("unexpected formatter error", code); }
+                }
+            }
+            err(code) { write("e"); print(code) }
+        }
+    }
+}

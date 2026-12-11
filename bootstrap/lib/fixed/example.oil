@@ -1,0 +1,31 @@
+// This example owns cells 0..13 for printing coordinates.
+fn example_value(r: result) -> u64 needs { native } {
+    match r {
+        ok(n) { n }
+        err(code) { let ignored = fault("coordinate error", code); 0 }
+    }
+}
+
+fn example_print(value: u64) -> unit needs { native, stdout } {
+    let length = example_value(fixed_format(value, 0, 14));
+    let sent = write_cells(0, length);
+    print("")
+}
+
+fn main() -> unit needs { native, stdout } {
+    let lo = example_value(fixed_parse("-12.25"));
+    let hi = example_value(fixed_parse("23.75"));
+    let step = example_value(fixed_parse("0.125"));
+    let pointer = example_value(fixed_lerp_ratio(lo, hi, 15, 100));
+    let target = example_value(fixed_snap(pointer, lo, hi, step));
+    write("pointer ");
+    example_print(pointer);
+    write("target ");
+    example_print(target);
+    for frame in range(5) {
+        write("frame ");
+        write(frame);
+        write(" ");
+        example_print(example_value(fixed_lerp_ratio(lo, target, frame, 4)))
+    }
+}

@@ -4,6 +4,22 @@ Compile [fixed.oil](fixed.oil) before the caller with the
 [Linux bootstrap seed](../../README.md). The arithmetic is pure Oil and
 uses no globals, workspace cells or heap. It has no native dependencies.
 
+## Run the slider
+
+Build [the example](example.oil) from the repository root on Linux x64.
+On ARM64 substitute `oil-linux-arm64` for `oil-linux-x64`.
+
+```sh
+cd bootstrap/lib/fixed
+d=$(mktemp -d)
+../../seeds/oil-linux-x64 build fixed.oil decimal.oil example.oil -o "$d/slider"
+"$d/slider"
+```
+
+The pointer lands 15% of the way from −12.25 to 23.75, at −6.85.
+The example snaps to −6.875 in steps of 0.125 and animates from the
+lower bound to that target in four equal intervals.
+
 ## Representation
 
 A coordinate is a `u64` with a bias of 1,000,000,000,000 and a scale of
@@ -70,10 +86,35 @@ fraction. The fallback compares two-word products at up to 41 thresholds.
 This covers the whole coordinate range and the full unsigned timestamp
 range, including reversed timelines and exact half ticks below zero.
 
+## Exact decimal text
+
+For decimal input and output compile [decimal.oil](decimal.oil) after
+`fixed.oil`.
+
+* `fixed_parse(text: bytes) -> result` accepts an optional ASCII sign,
+  one or more whole digits, and an optional period followed by one to
+  six digits. It accepts leading zeros. It rejects malformed input or
+  more than 32 bytes with error 6 and excess fractional digits with
+  error 7. Even a seventh zero is rejected. A syntactically valid value
+  outside the coordinate range returns error 2.
+* `fixed_format(x: u64, start: u64, capacity: u64) -> result needs { native }`
+  writes one ASCII byte per cell. The result gives the number of bytes
+  written, with no terminator and no redundant sign or trailing fractional
+  zeros. Reserve 14 cells for the longest spelling, `-999999.999999`.
+  The full capacity must lie within the 4,194,304-cell workspace. An
+  invalid encoding returns error 1. An invalid or insufficient span
+  returns error 8. Neither failure modifies the destination.
+
+For output pass the returned count to `write_cells(start, count)`. For
+a stable copy use `bytes_from_cells(start, count)` after checking
+`count < bytes_remaining()`. Only formatting uses caller-owned cells.
+
 ## Verification
 
 Run `bootstrap/lib/fixed/verify.sh` from the repository root. Python 3
 provides an independent oracle using exact rational numbers, boundary
-cross-products and deterministic random values. Both Linux targets are
+cross-products and deterministic random values. Decimal tests also check
+canonical round trips, exact fits at the workspace boundary and failed
+writes against unchanged sentinel cells. Both Linux targets are
 compiled. Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to run the
 second seed and check byte-identical executables for each target.

@@ -24,9 +24,28 @@ verify_program() {
     done
 }
 verify_program arithmetic fixed.oil tests/probe.oil
-python3 tests/oracle.py "$d/arithmetic-$host"
+verify_program decimal fixed.oil decimal.oil tests/decimal.oil
+verify_program slider fixed.oil decimal.oil example.oil
+cat >"$d/expected" <<'OUTPUT'
+pointer -6.85
+target -6.875
+frame 0 -12.25
+frame 1 -10.90625
+frame 2 -9.5625
+frame 3 -8.21875
+frame 4 -6.875
+OUTPUT
+run_programs() {
+    local target=$1
+    shift
+    python3 tests/oracle.py "$@" "$d/arithmetic-$target"
+    python3 tests/decimal_oracle.py "$@" "$d/decimal-$target"
+    "$@" "$d/slider-$target" >"$d/example-output"
+    cmp "$d/expected" "$d/example-output"
+}
+run_programs "$host"
 if [[ -n $emulator ]]; then
-    python3 tests/oracle.py "$emulator" "$d/arithmetic-$guest"
+    run_programs "$guest" "$emulator"
 else
     echo "Compiled $guest. Set the guest QEMU path for cross-seed and execution checks."
 fi
