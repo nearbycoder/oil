@@ -1,0 +1,141 @@
+"""Compare freestanding literal search with ripgrep on bytes and exit status."""
+
+import os
+import random
+import shlex
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+
+def cases(modern):
+    text = b"aaa aaaa\n x\n\naa\nnaaaa"
+    for flags in (
+        "", "-F", "-bc", "-nb", "-bno", "--column", "--column -N",
+        "--column -N -n", "--column --no-column", "--column -nbo", "-c",
+        "--count-matches", "-oc", "-c --count-matches", "--count-matches -c",
+        "-c -m1", "-m 2 --count-matches", "--max-count=2 -on", "--max-count +1",
+        "-nm=2", "-m0", "-cm0 --include-zero", "--quiet", "-cq", "-v", "-nv",
+        "-vo", "-v --column", "-vom1 --column", "-v --count-matches",
+        "-l", "-l0", "-H0c", "-nH0", "--with-filename --no-filename",
+        "--files-without-match", "-l -c", "-c -l", "-q --files-without-match",
+        "--passthru -n", "--passthru -m1 -n", "--passthru -v -o --column",
+        "-w", "-x", "-xw", "-wx", "--line-regexp -n",
+    ):
+        yield [*shlex.split(flags), "aa"], text
+
+    for data in (b"", b"\n", b"ok\n", b"ok"):
+        for flags in ("", "-q", "-v", "-l", "--files-without-match", "-c",
+                      "-c --include-zero", "--count-matches --include-zero"):
+            yield [*flags.split(), "missing"], data
+
+    for data in (b"abc\nhi\n\n\r\nx \n", b"ababa", b"x ", "café\n".encode()):
+        for flags in ("", "-x", "-w --no-unicode", "-co", "-o --column -nb", "--count-matches"):
+            yield [*flags.split(), ""], data
+
+    literal = b"+a.b[]* -foO\nFOO aa foo_ab\nfoo\r\nfoo \n\tfoo\n"
+    for args in (
+        ["-F", "+a.b[]*"], ["-e", "-foO"], ["--", "-foO"], ["--regexp=-foO"],
+        ["-iefoo"], ["-e=foo"], ["--regexp", "FOO"], ["-i", "foo", "-s"],
+        ["--ignore-case", "-w", "foo"], ["-S", "FoO"], ["-S", "foo"],
+        ["-Foxi", "foo"], ["-oni", "--column", "-b", "foo"], ["-i", "foo", "-"],
+        ["--trim", "-in", "--column", "foo"], ["-i", "--case-sensitive", "foo"],
+    ):
+        yield args, literal
+
+    for data in (b"\r\n\0a\rab\nabc\n\n\n", b"ab\n\0zzab\naab\rab",
+                 b"\0\nabc\0ab\n\0aaaa\n", b"ab\0ab\0ab", b"\xef\xbb\xbfab\n"):
+        for flags in ("", "-v", "-a", "-H0", "-c", "-v -c", "-l", "-m1", "--passthru",
+                      "--count-matches", "--null-data -n", "--null-data -o -b --column"):
+            yield [*flags.split(), "ab"], data
+
+    for flags in ("--crlf -x", "--crlf --trim", "--crlf -o", "--crlf -cv",
+                  "--crlf -x --column", "--crlf -n"):
+        yield [*flags.split(), "ab"], b"ab\r\nzzab\naab\rab"
+    yield ["--null-data", "-n", "-o", "a\nb"], b"a\nb\0abc\0zza\nb"
+    yield ["-a", "-o", "-nb", "é"], "🌈café café\n".encode()
+    yield ["--no-unicode", "-iw", "a"], "éAé\n".encode()
+
+    for args in ([], ["-e"], ["-m"], ["-m", "x", "ab"], ["-m-1", "ab"],
+                 ["--max-count=18446744073709551616", "ab"], ["--bad-flag", "ab"],
+                 ["--crlf", "\r"], ["\n"], ["ab", "absent-file"]):
+        yield args, text
+
+    # Include overlap fallback, cross-page matches and a compaction across
+    # the end of the reserved workspace. All offsets are relative to input.
+    yield ["-no", "--column", "aab"], b"aaaaaab aaab\n" * 16
+    yield ["-nwo", "--column", "a-a"], b"xa-a-a a-a-a\na-a\n"
+    for pos in (1, 2, 3, 4094, 4095, 4096, 4097, 4098, 4099, 8190, 8192, 8194):
+        data = b"x" * pos + b"needle\nneedle\npartial need"
+        yield ["-nbo", "--column", "needle"], data
+    yield ["-n", "needle"], b"A" * 32768 + b"needle" + b"x" * 8192
+    yield ["-c", "a" * 8191 + "b"], b"a" * 40000 + b"b\n"
+    yield ["-bon", "--column", "needle"], b"x\n" * 100000 + b"a" * 3999994 + b"needle"
+
+    for name in ("records.txt", "space here.txt"):
+        for flags in ("-F", "-nH", "-H0c", "-Hnbo", "-l0", "-v", "-i --column"):
+            yield [*flags.split(), "aa", name], b"stdin is different\n"
+
+    # Seeded combinations exercise clashing options without checking in
+    # a list of opaque snapshots or assuming an ordering for diagnostics.
+    randomizer = random.Random(123)
+    pool = ("-n", "-o", "-c", "-b", "-H", "-0", "-l", "--files-without-match",
+            "-v", "--column", "-N", "--count-matches", "-m 1", "--max-count=3",
+            "-q", "-w", "-x", "-S", "-i", "--include-zero", "--trim", "--passthru",
+            "--crlf", "--null-data", "-a", "", "", "", "", "")
+    for _ in range(int(os.getenv("OGREP_MIXED", "128"))):
+        data = randomizer.choice((
+            b"  aaaa ab A\n\tx..\taa\t\n\n  \naB.\r\n\r\nabab",
+            b"\x00\nabc\x00ab\n\x00aaaa\n", b"\r\n\x00a\rab\nabc\n\n\n",
+            b"", b" a b .ab.\r\nab\r", b"\nabc\r\n\n\r\n\n",
+        ))
+        pattern = randomizer.choice(("ab", "a", "aa", "ab", "aab", "aB", ".", "", "", "_", "x", " "))
+        flags = " ".join(randomizer.choices(pool, k=randomizer.randrange(1, 8)))
+        # Older rg anchors --null-data at embedded LF as well, and its
+        # inverted passthru keeps printing selected prefixes past -m.
+        # Test those semantics against the targeted rg 16 release only.
+        args = flags.split()
+        if not modern:
+            if "-x" in args and "--null-data" in args:
+                args = [item for item in args if item != "--null-data"]
+            if "-v" in args and "--passthru" in args:
+                args = [item for item in args if item != "--passthru"]
+        yield [*args, "-e", pattern], data
+
+
+def invoke(command, args, data):
+    result = subprocess.run([*command, *args], input=data, capture_output=True, timeout=30)
+    return result.returncode, result.stdout, result.stderr
+
+
+def verify(command):
+    reference = [os.getenv("RG", "rg"), "--no-config", "-F"]
+    version = subprocess.check_output([reference[0], "--version"]).split()[1].decode()
+    modern = int(version.split(".")[0]) >= 16
+    for i, (args, data) in enumerate(cases(modern), 1):
+        expected = invoke(reference, args, data)
+        actual = invoke(command, args, data)
+        if actual[:2] != expected[:2] or (actual[0] == 2 and not actual[2]):
+            raise AssertionError((i, args, data[:100], expected[0], expected[1][:100],
+                                  actual[0], actual[1][:100], actual[2][:200]))
+
+    for args, data, error in (
+        (["a" * 8193], b"", b"literal exceeds"),
+        (["-e", "a", "-e", "b"], b"a\n", b"expected one literal"),
+        (["a", "records.txt", "records.txt"], b"", b"expected at most one path"),
+        (["q"], b"q" * 4000001, b"record exceeds"),
+    ):
+        status, out, err = invoke(command, args, data)
+        if status != 2 or out or error not in err:
+            raise AssertionError((args[:1], status, out[:100], err[:100]))
+    print(f"ogrep {Path(command[-1]).name}: {i} rg {version} comparisons and 4 limit checks passed")
+
+
+if __name__ == "__main__":
+    os.environ["LC_ALL"] = "C"
+    with tempfile.TemporaryDirectory() as directory:
+        os.chdir(directory)
+        for file in ("records.txt", "space here.txt"):
+            Path(file).write_bytes(b"aaa aaaa\nx\nAa\naa\nnaaaa")
+        verify(sys.argv[1:])

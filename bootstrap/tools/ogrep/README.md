@@ -1,0 +1,72 @@
+# Freestanding ogrep
+
+Search an input stream or one file for a literal byte string. The Linux
+x64 and ARM64 seeds build this version directly from Oil. It runs without
+a C host, an external search executable or a shared library.
+
+From this directory, on Linux x64, run
+
+```sh
+../../seeds/oil-linux-x64 build options.oil search.oil main.oil -o ./ogrep
+printf 'one\nOil and oil\n' | ./ogrep -Fino --column oil
+./ogrep -Fc 'fn ' search.oil
+./ogrep --help
+```
+
+Use `oil-linux-arm64` on Linux ARM64. Output paths must be new. For a
+cross-build, add `--target linux-arm64` or `--target linux-x64` after
+the output path.
+
+## Interface
+
+`ogrep [OPTIONS] [--] LITERAL [FILE|-]` uses fixed strings by default.
+Supply the pattern positionally or with `-e`. Combine short options or
+use the corresponding long names, e.g. `-m2` or `--max-count=2`.
+The default input is stdin. Matching lines preserve their original bytes,
+including the spelling used by a case-insensitive match. The exit status
+is 0 for selection, 1 for no selection, and 2 for invalid options,
+unsupported inputs, limit violations or I/O errors.
+
+| Controls | Effect |
+| --- | --- |
+| `-F`, `-e PATTERN`, `--` | Literal selection, explicit pattern, end options |
+| `-i`, `-s`, `-S` | ASCII insensitive, sensitive, or smart case |
+| `-w`, `-x`, `-v` | ASCII word, whole record, or inverted selection |
+| `-n`, `-N`, `-b`, `--column` | Show or hide line numbers, byte offsets and byte columns |
+| `-o`, `--trim`, `--passthru` | Non-overlapping hits, trim leading whitespace, or include nonmatching records |
+| `-m N`, `-q` | Stop after N selected records or report only a status |
+| `-c`, `--count-matches`, `--include-zero` | Count records or hits, optionally displaying zero |
+| `-H`, `-I`, `-0`, `-l`, `--files-without-match` | Label, hide label, separate with NUL, list matching or nonmatching input |
+| `-a`, `--crlf`, `--null-data` | Treat binary input as text, recognize CRLF, or use NUL-delimited records |
+
+The matcher builds a Knuth–Morris–Pratt failure table once. Reads fill
+up to 4,096 cells at a time. An unfinished record remains in the input
+window, even when its matching bytes span several reads. At the end of
+the window the reader moves just that suffix to the beginning. Empty
+patterns, short reads, UTF-8 BOMs, final records without a newline and
+binary offsets have separate test cases.
+
+Limits are one literal of at most 8,192 bytes and records of at most
+4,000,000 bytes each, excluding the LF or NUL terminator. Earlier output
+may already have been written when a later record exceeds the bound.
+There is no overall file-size limit. Option and literal setup uses the
+seed's byte access by index and can be expensive on long arguments.
+Word and case rules are ASCII. There is no transcoding, regex engine,
+directory traversal or multi-file search. The timing of binary notices
+can differ from ripgrep when blocks split differently. Use `-a` for
+byte-preserving output or `--null-data` to split at NUL.
+
+## Verification
+
+Run `./verify.sh` with Bash, Python 3 and ripgrep installed. Both targets
+are built and checked as ELF files. On Linux x64 set `QEMU_AARCH64` to
+a user-mode emulator to run the ARM64 compiler and executable, and compare
+both compilers' builds byte for byte. On ARM64 use `QEMU_X86_64`.
+
+The test compares exact stdout and statuses with `rg --no-config -F`.
+Diagnostic wording differs. Set `RG` to select a reference binary and
+`OGREP_MIXED=2500` to extend the seeded combinations. The target is
+ripgrep 16. For older releases the mixed cases avoid changed behavior
+for NUL-delimited line anchors and inverted passthru at the match limit.
+This implementation is separate from the [hosted CLI](../../../tools/ogrep)
+measured in the published benchmarks.

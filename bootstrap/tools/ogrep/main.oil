@@ -1,0 +1,128 @@
+// Keep complete records in place, moving only an unfinished suffix when
+// the reader reaches the end of its four-million-byte workspace window.
+// Slots 42 and 43 are the first byte of the record and the read cursor.
+fn read_block(path: bytes, n: u64) -> unit needs { native, stdout } {
+    let base = cell(43);
+    let separator = if cell(13) == 2 { 0 } else { 10 };
+    let binary = cell(14) == 0 && separator != 0;
+    // Index complete records and detect a binary block before printing it.
+    let lines = fold i in range(n) with count = 0 {
+        let at = wrap_add(base, i);
+        let c = cell(at);
+        if c == separator || (binary && c == 0) {
+            if binary && c == 0 && cell(38) == 0 {
+                let offset = wrap_add(cell(33), wrap_sub(at, cell(42)));
+                set(38, wrap_add(offset, 1))
+            };
+            set(wrap_add(17000, count), at);
+            wrap_add(count, 1)
+        } else {
+            count
+        }
+    };
+    let next = fold i in range(lines) with start = cell(42) {
+        if cell(39) == 0 {
+            let at = cell(wrap_add(17000, i));
+            let size = wrap_sub(at, start);
+            check(size <= 4000000, "ogrep: record exceeds 4000000 bytes at offset", cell(33));
+            record(path, start, size, true);
+            wrap_add(at, 1)
+        } else {
+            start
+        }
+    };
+    let end = wrap_add(base, n);
+    if cell(39) == 0 {
+        let pending = wrap_sub(end, next);
+        check(pending <= 4000000, "ogrep: record exceeds 4000000 bytes at offset", cell(33));
+        if end > 4190208 {
+            for i in range(pending) {
+                set(wrap_add(65536, i), cell(wrap_add(next, i)))
+            };
+            set(42, 65536);
+            set(43, wrap_add(65536, pending))
+        } else {
+            set(42, next);
+            set(43, end)
+        }
+    }
+}
+
+fn scan(path: bytes) -> unit needs { native, stdin, stdout } {
+    set(42, 65536);
+    set(43, 65536);
+    while cell(39) == 0 {
+        // Sniff at most three bytes before reading full blocks. A UTF-8
+        // mark is omitted from both the first line and reported offsets.
+        let first = cell(43) == 65536 && cell(32) == 0;
+        match read_cells(cell(43), if first { 3 } else { 4096 }) {
+            ok(n) {
+                if n == 0 {
+                    if cell(43) > cell(42) {
+                        record(path, cell(42), wrap_sub(cell(43), cell(42)), false)
+                    };
+                    set(39, 1)
+                } else {
+                    if first && n == 3 && cell(65536) == 239 && cell(65537) == 187 && cell(65538) == 191 {
+                        set(42, 65539);
+                        set(43, 65539)
+                    } else {
+                        read_block(path, n)
+                    }
+                }
+            }
+            err(code) {
+                if code != 4 {
+                    let stopped = fault("ogrep: read failed with errno", code);
+                }
+            }
+        }
+    }
+}
+
+fn finish(path: bytes) -> unit needs { native, stdout } {
+    let mode = cell(0);
+    let success = (cell(34) != 0) != (mode == 4);
+    if cell(9) == 0 {
+        if mode == 0 && success && cell(38) != 0 {
+            if cell(11) == 1 { write(path); write(": ") };
+            write("binary file matches (found \"\\0\" byte around offset ");
+            write(wrap_sub(cell(38), 1));
+            print(")")
+        };
+        if (mode == 1 || mode == 2) && (success || cell(7) == 1) {
+            label(path, ":");
+            write(if mode == 2 || cell(6) == 1 { cell(35) } else { cell(34) });
+            ending()
+        };
+        if mode >= 3 && success {
+            write(path);
+            if cell(12) == 1 { nul() } else { ending() }
+        }
+    };
+    if !success { process_exit(1) }
+}
+
+fn main() -> unit needs { native, fs, args, stdin, stdout } {
+    options();
+    if cell(25) == 1 {
+        usage()
+    } else {
+        prepare(arg(wrap_sub(cell(17), 1)), cell(21));
+        if cell(8) == 0 { process_exit(1) };
+        let path = if cell(18) == 0 { "-" } else { arg(wrap_sub(cell(18), 1)) };
+        let label_text = if equal(path, "-") {
+            "<stdin>"
+        } else {
+            match redirect_input(path) {
+                ok(opened) { path }
+                err(code) {
+                    let stopped = fault("ogrep: open failed with errno", code);
+                    path
+                }
+            }
+        };
+        scan(label_text);
+        finish(label_text)
+    }
+}

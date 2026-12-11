@@ -1,0 +1,223 @@
+// Workspace: configuration at 0..25, current record and counters at 32..43,
+// literal bytes at 256..8447, KMP failure lengths at 8448..16639.
+// The reader uses 17000..21095 for record ends and 65536..4194303 for input.
+//
+// 32 line number, 33 absolute line offset, 34 selected lines, 35 match total,
+// 36 matches on this line, 37 first position, 38 first binary offset + 1,
+// 39 stopped, 40 fallback cursor, 41 leading space cursor, 42..43 read window,
+// 44 match at EOF without an output span.
+fn upper(c: u64) -> bool {
+    c >= 65 && c <= 90
+}
+
+fn lower(c: u64) -> u64 {
+    if upper(c) { wrap_add(c, 32) } else { c }
+}
+
+fn word_char(c: u64) -> bool {
+    upper(c) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 95
+}
+
+// Fall back along proper prefixes. A mismatch can preserve some, all but
+// one, or none of the bytes already matched. The loop always shrinks.
+fn fallback(matched: u64, c: u64) -> u64 needs { native } {
+    set(40, matched);
+    while cell(40) != 0 && cell(wrap_add(256, cell(40))) != c {
+        set(40, cell(wrap_add(8447, cell(40))))
+    };
+    if cell(wrap_add(256, cell(40))) == c { wrap_add(cell(40), 1) } else { 0 }
+}
+
+fn prepare(s: bytes, skip: u64) -> unit needs { native } {
+    let n = wrap_sub(len(s), skip);
+    check(n <= 8192, "ogrep: literal exceeds 8192 bytes, received", n);
+    set(16, n);
+    let smart = fold i in range(n) with insensitive = true {
+        let c = byte_or(s, wrap_add(skip, i), 0);
+        check((c != 10 || cell(13) == 2) && (c != 13 || cell(13) != 1), "ogrep: record separator in literal at byte", i);
+        set(wrap_add(256, i), c);
+        insensitive && !upper(c)
+    };
+    if cell(1) == 1 || (cell(1) == 2 && smart) {
+        set(15, 1);
+        for i in range(n) {
+            let pos = wrap_add(256, i);
+            set(pos, lower(cell(pos)))
+        }
+    };
+    for i in range(sat_sub(n, 1)) {
+        let previous = cell(wrap_add(8448, i));
+        let c = cell(wrap_add(257, i));
+        set(wrap_add(8449, i), fallback(previous, c))
+    }
+}
+
+fn bounded(start: u64, size: u64, pos: u64, n: u64) -> bool needs { native } {
+    let end = wrap_add(pos, n);
+    if cell(10) == 1 {
+        (pos == 0 || !word_char(cell(wrap_sub(wrap_add(start, pos), 1)))) &&
+        (end == size || !word_char(cell(wrap_add(start, end))))
+    } else {
+        let crlf = cell(13) == 1;
+        cell(10) == 0 || ((pos == 0 || (crlf && cell(wrap_sub(wrap_add(start, pos), 1)) == 13)) &&
+            (end == size || (crlf && cell(wrap_add(start, end)) == 13)))
+    }
+}
+
+fn send(start: u64, count: u64) -> unit needs { native, stdout } {
+    for i in range(wrap_add(count, 4095) / 4096) {
+        let at = wrap_mul(i, 4096);
+        let remaining = wrap_sub(count, at);
+        let sent = write_cells(wrap_add(start, at), if remaining > 4096 { 4096 } else { remaining });
+    }
+}
+
+fn nul() -> unit needs { native, stdout } {
+    let sent = emit_byte(0);
+}
+
+fn ending() -> unit needs { native, stdout } {
+    if cell(13) == 2 {
+        nul()
+    } else {
+        if cell(13) == 1 { write("\r\n") } else { write("\n") }
+    }
+}
+
+fn label(path: bytes, sep: bytes) -> unit needs { native, stdout } {
+    if cell(11) == 1 {
+        write(path);
+        if cell(12) == 1 { nul() } else { write(sep) }
+    }
+}
+
+fn prefix(path: bytes, selected: bool, hit: bool, col: u64, offset: u64) -> unit needs { native, stdout } {
+    let sep = if selected { ":" } else { "-" };
+    label(path, sep);
+    if cell(3) == 1 || (cell(3) == 0 && cell(5) == 1) {
+        write(cell(32));
+        write(sep)
+    };
+    if hit && cell(5) == 1 {
+        write(wrap_add(col, 1));
+        write(sep)
+    };
+    if cell(4) == 1 {
+        write(wrap_add(cell(33), offset));
+        write(sep)
+    }
+}
+
+fn whitespace(c: u64) -> bool needs { native } {
+    c == 32 || c == 9 || c == 10 || c == 11 || c == 12 || (c == 13 && cell(13) != 1)
+}
+
+fn output(start: u64, count: u64, terminated: bool) -> unit needs { native, stdout } {
+    let end = wrap_add(start, count);
+    let first = if cell(23) == 1 {
+        set(41, start);
+        while cell(41) < end && whitespace(cell(cell(41))) {
+            set(41, wrap_add(cell(41), 1))
+        };
+        cell(41)
+    } else {
+        start
+    };
+    let n = wrap_sub(end, first);
+    if terminated {
+        send(first, wrap_add(n, 1))
+    } else {
+        send(first, n);
+        ending()
+    }
+}
+
+fn show_lines() -> bool needs { native } {
+    cell(0) == 0 && cell(9) == 0 && cell(38) == 0
+}
+
+fn passthru() -> bool needs { native } {
+    cell(22) == 1 && cell(0) == 0 && cell(9) == 0
+}
+
+fn hit(path: bytes, start: u64, pos: u64) -> unit needs { native, stdout } {
+    if cell(36) == 0 { set(37, pos) };
+    set(36, wrap_add(cell(36), 1));
+    if cell(6) == 1 && show_lines() && (cell(2) == 0 || passthru()) {
+        prefix(path, cell(2) == 0 && cell(34) < cell(8), true, pos, pos);
+        output(wrap_add(start, pos), cell(16), false)
+    }
+}
+
+fn find_matches(path: bytes, start: u64, size: u64, terminated: bool) -> unit needs { native, stdout } {
+    let n = cell(16);
+    let every = (cell(6) == 1 || cell(0) == 2) && (cell(2) == 0 || passthru());
+    let insensitive = cell(15) == 1;
+    if n == 0 {
+        // Empty literals match between bytes, including both ends.
+        for i in range(wrap_add(size, 1)) {
+            if (every || cell(36) == 0) && bounded(start, size, i, n) {
+                if terminated || i < size {
+                    hit(path, start, i)
+                } else {
+                    // At EOF the record can be selected without an output span.
+                    set(44, 1)
+                }
+            }
+        }
+    } else {
+        if n <= size && (cell(10) != 2 || n == size || cell(13) == 1) {
+            let final = fold i in range(size) with matched = 0 {
+                if matched == n {
+                    // First-hit mode never needs to inspect the suffix.
+                    matched
+                } else {
+                    let raw = cell(wrap_add(start, i));
+                    let c = if insensitive { lower(raw) } else { raw };
+                    let next = if cell(wrap_add(256, matched)) == c {
+                        wrap_add(matched, 1)
+                    } else {
+                        if matched == 0 { 0 } else { fallback(matched, c) }
+                    };
+                    if next == n {
+                        let pos = wrap_sub(wrap_add(i, 1), n);
+                        if cell(10) == 0 || bounded(start, size, pos, n) {
+                            hit(path, start, pos);
+                            if every { 0 } else { n }
+                        } else {
+                            // A rejected word boundary is not a consumed match.
+                            cell(wrap_add(8447, n))
+                        }
+                    } else {
+                        next
+                    }
+                }
+            };
+        }
+    }
+}
+
+fn record(path: bytes, start: u64, size: u64, terminated: bool) -> unit needs { native, stdout } {
+    set(32, wrap_add(cell(32), 1));
+    set(36, 0);
+    set(44, 0);
+    let cr = terminated && cell(13) == 1 && size > 0 && cell(wrap_sub(wrap_add(start, size), 1)) == 13;
+    find_matches(path, start, if cr { wrap_sub(size, 1) } else { size }, terminated);
+    let matching = cell(36) != 0;
+    let selected = ((matching || cell(44) == 1) != (cell(2) == 1)) && cell(34) < cell(8);
+    if selected {
+        set(34, wrap_add(cell(34), 1));
+        set(35, wrap_add(cell(35), if matching { cell(36) } else { 1 }));
+        if cell(9) == 1 || cell(0) >= 3 || (cell(34) >= cell(8) && !passthru()) {
+            set(39, 1)
+        }
+    };
+    if (selected || passthru()) && show_lines() && (cell(6) == 0 || !matching) {
+        prefix(path, selected, matching, cell(37), 0);
+        output(start, size, terminated)
+    };
+    if cell(38) != 0 && (cell(34) != 0 || passthru()) && cell(0) == 0 {
+        set(39, 1)
+    };
+    set(33, wrap_add(cell(33), wrap_add(size, 1)))
+}
