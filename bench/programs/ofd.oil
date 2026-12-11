@@ -1,7 +1,17 @@
-fn main() -> unit needs { fs, stdout } {
-    for file in walk() {
-        if regular(file) && ends_with(path(file), ".rs") {
-            print(path(file))
-        }
+fn main() -> u64[0..=2] needs { args, fs, stdout } {
+    if argc() > 1 {
+        2
+    } else {
+        let suffix = if argc() == 0 {
+            ".rs"
+        } else {
+            arg(0)
+        };
+        for file in walk() {
+            if regular(file) && ends_with(path(file), suffix) {
+                print(path(file))
+            }
+        };
+        0
     }
 }

@@ -1,7 +1,22 @@
-fn main() -> unit needs { stdin, stdout } {
-    let total = fold row in lines() with sum = 0 {
-        let field3 = field(row, ",", 2);
-        sat_add(sum, decimal_or(field3, 0))
+fn main() -> u64[0..=2] needs { args, stdin, stdout } {
+    let separator = if argc() == 0 {
+        ","
+    } else {
+        arg(0)
     };
-    print(total)
+    let column = if argc() == 0 {
+        3
+    } else {
+        decimal_or(arg(1), 0)
+    };
+    if argc() > 2 || len(separator) == 0 || column == 0 {
+        2
+    } else {
+        let total = fold row in lines() with sum = 0 {
+            let value = field(row, separator, column - 1);
+            sat_add(sum, decimal_or(value, 0))
+        };
+        print(total);
+        0
+    }
 }

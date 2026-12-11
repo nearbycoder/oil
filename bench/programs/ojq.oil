@@ -1,6 +1,27 @@
-fn main() -> unit needs { stdin, stdout } {
-    for record in json_lines() {
-        let user = get(record, "user");
-        print(string_or(get(user, "name"), "null"))
+fn main() -> u64[0..=2] needs { args, stdin, stdout } {
+    if argc() > 2 {
+        2
+    } else {
+        let first = if argc() == 0 {
+            "user"
+        } else {
+            arg(0)
+        };
+        let second = if argc() == 0 {
+            "name"
+        } else {
+            arg(1)
+        };
+        let nested = argc() != 1;
+        for record in json_lines() {
+            let value = get(record, first);
+            let chosen = if nested {
+                get(value, second)
+            } else {
+                value
+            };
+            print(string_or(chosen, "null"))
+        };
+        0
     }
 }
