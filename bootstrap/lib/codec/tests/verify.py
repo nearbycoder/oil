@@ -51,9 +51,10 @@ def main():
         vectors.hex_vectors(v)
         vectors.base64_encode_vectors(v)
         vectors.base64_decode_vectors(v)
+        vectors.base32_encode_vectors(v)
         dispatch, cases = v.build(folder)
-        verify(folder, f"{v.count:,} codec cases", ["common.oil", "hex.oil", "base64.oil", dispatch,
-                                                    "tests/transform.oil"], cases)
+        libs = ["common.oil", "hex.oil", "base64.oil", "base32.oil"]
+        verify(folder, f"{v.count:,} codec cases", [*libs, dispatch, "tests/transform.oil"], cases)
 
 
 if __name__ == "__main__":

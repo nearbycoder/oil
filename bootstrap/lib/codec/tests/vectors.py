@@ -99,3 +99,12 @@ def base64_decode_vectors(v):
             else:
                 v.case(decode, b"QQ==", 4)
                 v.case(decode, b"AAA=", 4)
+
+
+def base32_encode_vectors(v):
+    import base64
+    for mode, encode in (("true", base64.b32hexencode), ("false", base64.b32encode)):
+        for raw in samples():
+            text = encode(raw)
+            v.valid(f"codec_base32_encode(s,n,d,c,{mode},true)", raw, text)
+            v.valid(f"codec_base32_encode(s,n,d,c,{mode},false)", raw, text.rstrip(b"="))

@@ -1,0 +1,61 @@
+// RFC 4648 sections 6 and 7, standard and extended hexadecimal alphabets.
+fn codec_base32_width(n: u64) -> u64 {
+    wrap_add(wrap_mul(n, 8), 4) / 5
+}
+
+export fn codec_base32_encoded_size(n: u64, pad: bool) -> result {
+    if n > 33554432 { err(1) } else {
+        let tail = n % 5;
+        let extra = if pad && tail != 0 { 8 } else { codec_base32_width(tail) };
+        ok(wrap_add(wrap_mul(n / 5, 8), extra) & 67108863)
+    }
+}
+
+fn codec_base32_char(x: u64, hex: bool) -> u64 {
+    if hex {
+        if x < 10 { wrap_add(x, 48) } else { wrap_add(x, 55) }
+    } else {
+        if x < 26 { wrap_add(x, 65) } else { wrap_add(x, 24) }
+    }
+}
+
+// A quantum occupies 40 bits. Zero-fill inside the word without touching
+// bytes after the source and extract the high five bits on each step.
+fn codec_base32_block(src: u64, dst: u64, n: u64, hex: bool, pad: bool) -> unit needs { native } {
+    let word = fold i in range(5) with bits = 0 {
+        let byte = if i < n { packed_get(wrap_add(src, i)) } else { 0 };
+        wrap_mul(bits, 256) | byte
+    };
+    let width = codec_base32_width(n);
+    let exhausted = fold i in range(width) with bits = word {
+        let digit = codec_base32_char((bits / 34359738368) & 31, hex);
+        let placed = packed_set(wrap_add(dst, i), digit);
+        wrap_mul(bits, 32)
+    };
+    if pad {
+        for i in range(wrap_sub(8, width)) {
+            let placed = packed_set(wrap_add(dst, wrap_add(width, i)), 61);
+        }
+    }
+}
+
+fn codec_base32_encode(src: u64, n: u64, dst: u64, cap: u64, hex: bool, pad: bool) -> result needs { native } {
+    let status = codec_buffers(src, n, dst, cap);
+    if status != 0 { err(status & 7) } else {
+        match codec_base32_encoded_size(n, pad) {
+            ok(size) {
+                if size > cap { err(2) } else {
+                    let blocks = n / 5;
+                    for i in range(blocks) {
+                        codec_base32_block(wrap_add(src, wrap_mul(i, 5)), wrap_add(dst, wrap_mul(i, 8)), 5, hex, false)
+                    };
+                    if n % 5 != 0 {
+                        codec_base32_block(wrap_add(src, wrap_mul(blocks, 5)), wrap_add(dst, wrap_mul(blocks, 8)), n % 5, hex, pad)
+                    };
+                    ok(size)
+                }
+            }
+            err(code) { err(code) }
+        }
+    }
+}

@@ -45,3 +45,10 @@ returning its decoded size. `codec_base64_decode(src, n, dst, cap, url, pad)`
 also validates before writing. Both reject whitespace, mixed alphabets,
 misplaced padding and nonzero unused bits. Padded mode requires `=` for
 short final groups. Raw mode rejects all padding.
+
+## Base32
+
+[base32.oil](base32.oil) provides `codec_base32_encode(src, n, dst, cap, hex, pad)`.
+Set `hex` to `true` for Base32hex (`0–9 A–V`) or `false` for standard
+Base32 (`A–Z 2–7`). The `pad` flag controls trailing equals signs.
+Use the pure `codec_base32_encoded_size(n, pad)` to plan the output size.
