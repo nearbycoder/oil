@@ -49,6 +49,27 @@ to −1 and 0.5 to 1. To avoid a potentially 24-digit intermediate,
 multiplication splits one operand into whole and fractional pixels,
 then rounds only once. All partial products are bounded by 10¹⁸.
 
+## Sliders and animation
+
+All five calls return a checked, encoded coordinate. Error 4 indicates
+an invalid interval or step. Error 5 indicates progress outside the
+permitted window.
+
+| Call | Behavior |
+| --- | --- |
+| `fixed_clamp(x, lo, hi)` | Clip to the closed interval. Reject reversed endpoints. |
+| `fixed_snap(x, lo, hi, step)` | Clip and select the closest stop starting at `lo`. Ties go to the higher stop. The encoded step must be positive and divide the span exactly. |
+| `fixed_normalize(x, lo, hi)` | Clip and map to the encoded interval [0, 1]. Require `lo < hi`. |
+| `fixed_lerp(a, b, t)` | Interpolate in either direction with an encoded fraction `t` from zero to one. |
+| `fixed_lerp_ratio(a, b, elapsed, duration)` | Interpolate from raw unsigned counts in matching units. Require `elapsed <= duration`. Zero duration returns error 3. |
+
+For a timeline use `fixed_lerp_ratio` directly, with timestamps or frame
+numbers. It rounds the final position once. Even when the span multiplied
+by elapsed time exceeds a 64-bit word, it keeps the full precision of the
+fraction. The fallback compares two-word products at up to 41 thresholds.
+This covers the whole coordinate range and the full unsigned timestamp
+range, including reversed timelines and exact half ticks below zero.
+
 ## Verification
 
 Run `bootstrap/lib/fixed/verify.sh` from the repository root. Python 3

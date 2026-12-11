@@ -27,6 +27,26 @@ def expected(a, b, t, h):
     x, y = Fraction(a - BIAS, SCALE), Fraction(b - BIAS, SCALE)
     valid_a = a <= 2 * BIAS
     valid_both = valid_a and b <= 2 * BIAS
+    slider = dict.fromkeys(("clamp", "snap", "lerp", "ratio", "normalize"), "e1")
+    if valid_both:
+        if not h:
+            slider["ratio"] = "e3"
+        elif t > h:
+            slider["ratio"] = "e5"
+        else:
+            slider["ratio"] = encoded(x + (y - x) * Fraction(t, h))
+        if t <= 2 * BIAS:
+            alpha = Fraction(t - BIAS, SCALE)
+            slider["lerp"] = encoded(x + (y - x) * alpha) if 0 <= alpha <= 1 else "e5"
+            clipped = max(a, min(b, t))
+            slider["clamp"] = clipped if a <= b else "e4"
+            slider["normalize"] = encoded(Fraction(clipped - a, b - a)) if a < b else "e4"
+            if h <= 2 * BIAS:
+                step = h - BIAS
+                if step <= 0 or a > b or (b - a) % step:
+                    slider["snap"] = "e4"
+                else:
+                    slider["snap"] = a + step * nearest(Fraction(clipped - a, step))
     return {
         "positive ticks": encoded(Fraction(a, SCALE)),
         "negative ticks": encoded(Fraction(-a, SCALE)),
@@ -43,6 +63,7 @@ def expected(a, b, t, h):
         "trunc": encoded(trunc(x)) if valid_a else "e1",
         "floor": encoded(floor(x)) if valid_a else "e1",
         "ceil": encoded(ceil(x)) if valid_a else "e1",
+        **slider,
     }
 
 
@@ -54,7 +75,20 @@ def cases():
         edge.update((BIAS - delta, BIAS + delta))
     for a, b in product(sorted(edge), repeat=2):
         yield a, b, BIAS + 500000, BIAS + SCALE
+    for x in (0, BIAS - 1000001, BIAS - 1000000, BIAS - 750000, BIAS - 1,
+              BIAS, BIAS + 1, BIAS + SCALE, BIAS + SCALE + 1, 2 * BIAS, MAX_U64):
+        for step in (-1, 0, 1, 2, 5, 7, SCALE // 2, 2 * SCALE, BIAS, BIAS + 1):
+            yield BIAS - SCALE, BIAS + SCALE, x, BIAS + step
+    for a, b in ((0, 2*BIAS), (1, 2*BIAS), (0, 2*BIAS - 1),
+                 (BIAS-1, BIAS), (BIAS, BIAS + 1), (0, BIAS), (0, 0)):
+        for d in (0, 1, 2, 3, 9223372, 9223373, 2**32, 2**63, MAX_U64 - 1, MAX_U64):
+            for n in (0, d // 2, d // 2 + 1, d, min(d + 1, MAX_U64)):
+                yield a, b, n, d
+                yield b, a, n, d
     rng = Random(48953)
+    for _ in range(1024):
+        d = rng.randint(1, MAX_U64)
+        yield rng.randint(0, 2*BIAS), rng.randint(0, 2*BIAS), rng.randint(0, d), d
     for bound in (2 * SCALE, 1000 * SCALE, BIAS):
         for _ in range(512):
             yield (BIAS + rng.randint(-bound, bound), BIAS + rng.randint(-bound, bound),

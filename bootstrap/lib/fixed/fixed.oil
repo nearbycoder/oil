@@ -126,3 +126,130 @@ export fn fixed_ceil(x: u64) -> result {
         ok(wrap_sub(next, next % 1000000) & 9223372036854775807)
     }
 }
+
+fn fixed_clip(x: u64, lo: u64, hi: u64) -> u64 {
+    if x < lo { lo } else { if x > hi { hi } else { x } }
+}
+
+export fn fixed_clamp(x: u64, lo: u64, hi: u64) -> result {
+    if !fixed_valid(x) || !fixed_valid(lo) || !fixed_valid(hi) {
+        err(1)
+    } else {
+        if lo > hi { err(4) } else { ok(fixed_clip(x, lo, hi) & 9223372036854775807) }
+    }
+}
+
+// A slider's grid is anchored at lo. Both ends must be reachable, and
+// an exact tie goes to the higher stop, even below the zero position.
+export fn fixed_snap(x: u64, lo: u64, hi: u64, step: u64) -> result {
+    if !fixed_valid(x) || !fixed_valid(lo) || !fixed_valid(hi) || !fixed_valid(step) {
+        err(1)
+    } else {
+        let spacing = wrap_sub(step, fixed_zero());
+        if spacing == 0 {
+            err(4)
+        } else {
+            if step < fixed_zero() || lo > hi || wrap_sub(hi, lo) % spacing != 0 {
+                err(4)
+            } else {
+                let delta = wrap_sub(fixed_clip(x, lo, hi), lo);
+                let index = wrap_add(delta, spacing / 2) / spacing;
+                ok(wrap_add(lo, wrap_mul(index, spacing)) & 9223372036854775807)
+            }
+        }
+    }
+}
+
+// Upper half of a 64 x 64 product. Each cross product has room for
+// one 32-bit carry. This path only runs for very large time ratios.
+fn fixed_high(a: u64, b: u64) -> u64 {
+    let ah = a / 4294967296;
+    let al = a & 4294967295;
+    let bh = b / 4294967296;
+    let bl = b & 4294967295;
+    let cross = wrap_add(wrap_mul(ah, bl), wrap_mul(al, bl) / 4294967296);
+    let rest = wrap_add(wrap_mul(al, bh), cross & 4294967295);
+    wrap_add(wrap_mul(ah, bh), wrap_add(cross / 4294967296, rest / 4294967296))
+}
+
+// Recover the nearest integer offset in at most 41 comparisons since
+// span <= 2*10^12 < 2^41. A candidate k is reachable when
+// 2*span*elapsed exceeds (2*k-1)*duration. At an exact tie, choose
+// the candidate only if its absolute coordinate is above zero.
+fn fixed_wide_offset(lo: u64, span: u64, elapsed: u64, duration: u64) -> u64 {
+    let twice = wrap_mul(2, span);
+    let high = fixed_high(twice, elapsed);
+    let low = wrap_mul(twice, elapsed);
+    fold i in range(41) with offset = 0 {
+        let bit = fold j in range(wrap_sub(40, i)) with power = 1 { wrap_mul(power, 2) };
+        let candidate = wrap_add(offset, bit);
+        let threshold = wrap_sub(wrap_mul(2, candidate), 1);
+        let top = fixed_high(threshold, duration);
+        let bottom = wrap_mul(threshold, duration);
+        let up = low > bottom || (low == bottom && wrap_add(lo, candidate) > fixed_zero());
+        if high > top || (high == top && up) { candidate } else { offset }
+    }
+}
+
+// Keep interpolation monotone in the lower-to-upper direction. Only
+// the final position rounds, so reversing a timeline preserves ties.
+export fn fixed_lerp_ratio(a: u64, b: u64, elapsed: u64, duration: u64) -> result {
+    if !fixed_valid(a) || !fixed_valid(b) {
+        err(1)
+    } else {
+        if duration == 0 {
+            err(3)
+        } else {
+            if elapsed > duration {
+                err(5)
+            } else {
+                let lo = if a < b { a } else { b };
+                let span = if a < b { wrap_sub(b, a) } else { wrap_sub(a, b) };
+                let t = if a < b { elapsed } else { wrap_sub(duration, elapsed) };
+                let offset = if span == 0 {
+                    0
+                } else {
+                    if t > 18446744073709551615 / span {
+                        fixed_wide_offset(lo, span, t, duration)
+                    } else {
+                        let product = wrap_mul(span, t);
+                        let q = product / duration;
+                        let remainder = product % duration;
+                        let gap = wrap_sub(duration, remainder);
+                        if remainder > gap || (remainder == gap && wrap_add(lo, q) >= fixed_zero()) {
+                            wrap_add(q, 1)
+                        } else {
+                            q
+                        }
+                    }
+                };
+                ok(wrap_add(lo, offset) & 9223372036854775807)
+            }
+        }
+    }
+}
+
+export fn fixed_lerp(a: u64, b: u64, t: u64) -> result {
+    if !fixed_valid(a) || !fixed_valid(b) || !fixed_valid(t) {
+        err(1)
+    } else {
+        if t < fixed_zero() || t > fixed_one() {
+            err(5)
+        } else {
+            fixed_lerp_ratio(a, b, wrap_sub(t, fixed_zero()), fixed_scale())
+        }
+    }
+}
+
+export fn fixed_normalize(x: u64, lo: u64, hi: u64) -> result {
+    if !fixed_valid(x) || !fixed_valid(lo) || !fixed_valid(hi) {
+        err(1)
+    } else {
+        if lo >= hi {
+            err(4)
+        } else {
+            let delta = wrap_sub(fixed_clip(x, lo, hi), lo);
+            fixed_lerp_ratio(fixed_zero(), fixed_one(), delta, wrap_sub(hi, lo))
+        }
+    }
+}

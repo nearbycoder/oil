@@ -33,6 +33,11 @@ fn main() -> unit needs { args, stdout } {
         probe_emit(fixed_round(a));
         probe_emit(fixed_trunc(a));
         probe_emit(fixed_floor(a));
-        probe_emit(fixed_ceil(a))
+        probe_emit(fixed_ceil(a));
+        probe_emit(fixed_clamp(t, a, b));
+        probe_emit(fixed_snap(t, a, b, h));
+        probe_emit(fixed_lerp(a, b, t));
+        probe_emit(fixed_lerp_ratio(a, b, t, h));
+        probe_emit(fixed_normalize(t, a, b))
     }
 }
