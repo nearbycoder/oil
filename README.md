@@ -22,7 +22,28 @@ fn main() -> unit needs { stdout } {
 
 Removing the guard makes the compiler report `E041` at the division. The zero-request case is an explicit policy choice. Both branches are checked.
 
-## Try Oil
+## Compile Oil with Oil
+
+The [self-hosted compiler](bootstrap/) builds itself on Linux x64 and
+ARM64. It contains the parser, type checker, code generators and ELF
+writer in Oil. Check the [seed provenance](bootstrap/README.md#verification-and-provenance)
+before running binaries. From this checkout on Linux x64, try the following.
+
+```sh
+./bootstrap/seeds/oil-linux-x64 build bootstrap/oil.oil -o ./oil
+./oil build bootstrap/oil.oil -o ./second
+cmp ./oil ./second
+./second build bootstrap/effects.oil -o ./effects
+./effects
+```
+
+The effect example describes actions, supplies a service and handles
+successes and errors. [Crude](https://github.com/nearbycoder/crude)
+uses the same primitives to drive a headless UI and write PNGs. These
+builds only require a seed and the Linux kernel. The self-hosting subset
+and the full reference toolchain currently support different features.
+
+## Try the reference compiler
 
 Use a recent stable Rust toolchain with Cargo. Checking, formatting and pure evaluation need only the compiler. Native builds use Clang and Linux glibc headers. Wasm builds require Clang's wasm32 target and wasm-ld. The full tests also use Node.js 20+ and yyjson development files. Only JSON programs link yyjson.
 
@@ -75,9 +96,9 @@ A useful first agent task is to add a pure function that caps an incoming value,
 
 ## Evidence and limits
 
-The [interactive benchmark graphs](https://nearbycoder.github.io/oil/#benchmarks) compare all five Oil commands with Blood and native tools across eleven Linux workloads. Switch between wall time, CPU, peak RSS and executable size, or inspect every timed sample. On one machine, Oil recorded the lowest median wall time on these 11 workloads. Numbered search improved from 6.98 ms to 2.89 ms after the first CLI version lost to both bgrep and rg. Earlier runs remain available. The [lab report](bench/README.md) includes the input restrictions, output checks, individual samples and the cost of using external libraries. These figures do not establish full tool parity or a general language speed advantage.
+The [interactive benchmark graphs](https://nearbycoder.github.io/oil/#benchmarks) compare all five Oil commands with Blood and native tools across eleven Linux workloads. Switch between wall time, CPU, peak RSS and executable size, or inspect every timed sample. The [general commands](tools/) beat Blood on 4 of 11 median wall times and the native tools on 5 of 11. They match stdout and exit status on [305 selected cases](bench/results/conformance.json). The older focused programs were fastest on all 11 timed inputs. They implement a narrower set of operations. [Track remaining performance gaps](bench/README.md#track-performance-during-changes) before accepting a new comparison. The [lab report](bench/README.md) includes the input restrictions, output checks, individual samples and the cost of using external libraries. These figures do not establish full tool parity or a general language speed advantage.
 
-This is an experimental compiler with sibling file imports. The Rust frontend checks integer ranges, branches, calls, effects and byte access. A Rust interpreter runs pure functions. Clang compiles generated GNU C for native or freestanding Wasm. The native runtime handles I/O and traversal. The [safety boundary](docs/language.md#safety-boundary) includes that runtime and the toolchain. Bad input, I/O failures, resource exhaustion and logic mistakes remain possible.
+The reference compiler supports sibling file imports. The Rust frontend checks integer ranges, branches, calls, effects and byte access. A Rust interpreter runs pure functions. Clang compiles generated GNU C for native or freestanding Wasm. The native runtime handles I/O and traversal. The [safety boundary](docs/language.md#safety-boundary) includes that runtime and the toolchain. Bad input, I/O failures, resource exhaustion and logic mistakes remain possible.
 
 Oil supports numeric results, records and scoped file reads. General owned collections and typed error variants remain open work. Networking, rendering and browser APIs currently belong to the host.
 
