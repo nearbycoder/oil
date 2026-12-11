@@ -157,4 +157,23 @@ assert [(c["name"], c["kind"]) for c in counter["calls"]] == [
 ]
 query(b"model Counter{step foo}", error="expected_semicolon")
 query(b"model X{}fn y()->unit{}", error="model_must_be_last")
+repeat, = query(calls, "--refs", "cost")["declarations"]
+assert len(repeat["calls"]) == 2 and repeat["name"] == "repeat"
+main, = query(calls, "--refs", "print")["declarations"]
+assert len(main["calls"]) == 2 and all(c["target"] is None for c in main["calls"])
+assert query(calls, "--refs", "if")["matched"] == 0
+assert query(calls, "--refs", "bogus")["matched"] == 0
+assert len(query(calls, "--external", "--name", "main")["declarations"][0]["calls"]) == 3
+linked = query(b"", "--refs", "deliver", "effects.oil")
+assert linked["declarations"][0]["calls"][0]["kind"] == "and_then"
+linked = query(b"", "--refs", "update", "models/counter.oil")
+assert linked["declarations"][0]["calls"][0]["target"] is None
+# Resolved compiler calls all point back to the right indexed function.
+compiler_links = query(compiler, "--calls")["declarations"]
+for function in compiler_links:
+    for call in function["calls"]:
+        assert compiler_links[call["target"]]["name"] == call["name"]
+        assert call["target"] < function["id"]
+        loc = call["location"]
+        assert compiler[loc["byte"]:loc["endByte"]] == call["name"].encode()
 print(f"Verified oindex on {command[-1]}")

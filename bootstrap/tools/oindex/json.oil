@@ -33,12 +33,12 @@ fn calls(d: u64) -> unit needs { native, stdout } {
     let count = fold j in range(body_length(d)) with n = 0 {
         let i = wrap_add(body_start(d), j);
         let to = target(i);
-        if to != 0 {
+        if visible_call(i) {
             comma(n);
             write("{\"name\":");
             name(i);
             write(",\"target\":");
-            write(symbol_id(to));
+            if to == 0 { write("null") } else { write(symbol_id(to)) };
             write(",\"kind\":\"");
             if role(i) == 1 { write("call") };
             if role(i) == 2 { write("defer") };

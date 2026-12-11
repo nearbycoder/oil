@@ -1,14 +1,16 @@
 // A single selector keeps query results stable and argument errors explicit.
 fn usage() -> unit needs { native, stdout } {
-    print("{\"schema\":\"oil.index.v1\",\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"oindex [--calls] [--name NAME | --prefix TEXT | --effect CAP] [--] [FILE ...]\"}}");
+    print("{\"schema\":\"oil.index.v1\",\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"oindex [--calls | --external] [--name NAME | --prefix TEXT | --effect CAP | --refs NAME] [--] [FILE ...]\"}}");
     process_exit(2)
 }
 fn options() -> unit needs { args, native, stdout } {
     if equal(arg(0), "--calls") { set(19, 1); inc(6) };
+    if equal(arg(0), "--external") { set(19, 2); inc(6) };
     let flag = arg(cell(6));
     if equal(flag, "--name") { set(10, 1) };
     if equal(flag, "--prefix") { set(10, 2) };
     if equal(flag, "--effect") { set(10, 3) };
+    if equal(flag, "--refs") { set(10, 4); set(19, 2) };
     if cell(10) != 0 {
         let text = arg(wrap_add(cell(6), 1));
         let n = len(text);
@@ -33,12 +35,21 @@ fn matches(t: u64, prefix: bool) -> bool needs { native } {
         yes && get(128, i) == src(wrap_add(start(t), i))
     }
 }
+fn visible_call(i: u64) -> bool needs { native } {
+    role(i) > 0 && (target(i) != 0 || cell(19) == 2) && (cell(10) != 4 || matches(i, false))
+}
 fn selected(d: u64) -> bool needs { native } {
-    if cell(10) == 3 {
-        fold i in range(get(d, 7)) with found = false {
-            found || matches(wrap_add(get(d, 6), wrap_mul(i, 2)), false)
+    if cell(10) == 4 {
+        fold j in range(body_length(d)) with found = false {
+            found || visible_call(wrap_add(body_start(d), j))
         }
     } else {
-        cell(10) == 0 || matches(cell(d), cell(10) == 2)
+        if cell(10) == 3 {
+            fold i in range(get(d, 7)) with found = false {
+                found || matches(wrap_add(get(d, 6), wrap_mul(i, 2)), false)
+            }
+        } else {
+            cell(10) == 0 || matches(cell(d), cell(10) == 2)
+        }
     }
 }
