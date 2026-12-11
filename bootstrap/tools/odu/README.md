@@ -31,8 +31,9 @@ This is a bounded subset of the [host-backed command](../../../tools/odu).
 The path limit is 4,095 bytes. Every child pathname uses its length plus
 one byte of the process's 8 MiB immutable string arena. At most 65,472
 operands and one million remembered inode pairs fit. The listing buffers
-for all active directories and seven-cell stack frames share 1,124,296
-cells, or 4,124,304 with `-l`. No descriptors stay open between calls.
+for all active directories and seven-cell stack frames share 1,120,200
+cells, or 4,120,208 with `-l`. No directory descriptors stay open
+between calls.
 Use stable trees because names can change between metadata reads and
 opening a directory. The command reports exhaustion, without spilling to
 disk. Display units default to 1,024 bytes and do not read the environment.
@@ -42,6 +43,15 @@ human-readable values. Thresholds apply to raw sizes before display
 rounding. For example, `-bkt-1KB` includes apparent sizes through 1,000
 bytes and prints rounded KiB. Depth and threshold filters affect output
 rows while totals still include the measured descendants.
+
+`--files0-from=FILE` reads NUL-separated names, including an unterminated
+final name. `--exclude=PATTERN` and `-X FILE` skip matching path components
+before charging an inode. Exclusion files contain one pattern per line.
+Pass `-` for stdin. Both input lists and exclusion patterns share the
+listing workspace. Patterns support literal bytes, `*`, `?`, backslash
+escaping and simple bracket sets and ranges. Named character classes,
+locale-specific matching, timestamps and abbreviated long flags remain
+outside the supported subset.
 
 ## Streaming metadata
 
@@ -112,8 +122,9 @@ and GNU du to check shuffled records, wide totals, input failures, hard
 links, a symlink and a sparse file larger than 5 GiB.
 The [walker tests](check_walk.py) also compare output bytes and exit status
 on real directories with nested symlink cycles, FIFOs, non-UTF-8 names,
-hard links, failure paths and 128 levels of nesting. Diagnostic wording
-differs from GNU du.
+hard links, failure paths and 128 levels of nesting. They include all
+[30 general disk usage cases](../../../tests/cases/odu-sizes.json).
+Diagnostic wording differs from GNU du.
 On x64, set
 `QEMU_AARCH64` to an absolute path to run ARM64 and check both compilers'
 output byte for byte. On ARM64 the corresponding variable is

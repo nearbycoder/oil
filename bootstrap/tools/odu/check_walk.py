@@ -1,9 +1,12 @@
 """Compare the standalone Oil filesystem walker against GNU du in isolated trees."""
+import json
 import os
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[3]
 
 
 def compare(root, *args, stdin=b""):
@@ -84,6 +87,41 @@ def scales(root):
         compare(root, "-s", "-d", depth, "data")
 
 
+def lists(root):
+    (root / "literal?").touch()
+    (root / "literal*").touch()
+    (root / "part9.log").touch()
+    (root / "partx.log").touch()
+    (root / "ignore").write_bytes(b"sub  \n\n*.log\r\nsibling")
+    for pattern in ("*.log", "part?.log", "part[0-9].log", "part[!0-9].log",
+                    "part[^x].log", "literal\\?", "literal\\*", "data/*/alias",
+                    "*/sub", "d*/*/nest*", "sub/loop", "shared", "no-match"):
+        compare(root, "-bac", "--exclude=" + pattern, ".")
+    compare(root, "-ab", "-Xignore", "--exclude", "literal*", ".")
+    compare(root, "-ab", "--exclude-from=-", ".", stdin=b"sub\r\n\n*.log")
+    compare(root, "-bc", "--exclude-from", "missing", ".")
+    compare(root, "-bc", "--files0-from=missing")
+    compare(root, "-bc", "--files0-from=-", "data")
+    for data in (b"", b"entry\0-\0sibling", b"data\0\0entry", b"data\0entry\0data\0",
+                 b"missing\0sibling", b"sibling\0" * 513 + b"entry"):
+        (root / "list").write_bytes(data)
+        compare(root, "-bc", "--files0-from", "list")
+        compare(root, "-ab", "--exclude=loop", "--files0-from=-", stdin=data)
+
+
+def lab_cases():
+    sys.path.insert(0, str(REPO / "bench"))
+    from fixtures import prepare
+
+    cases = json.loads((REPO / "tests/cases/odu-sizes.json").read_text())
+    for spec in cases:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            prepare(root, spec)
+            compare(root, *spec["args"], stdin=spec.get("stdin", "").encode())
+    print(f"Verified all {len(cases)} odu-sizes scenarios")
+
+
 def deep(root):
     path = root / "deep"
     path.mkdir()
@@ -100,6 +138,8 @@ def deep(root):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         paths(Path(tmp))
+        lists(Path(tmp))
         deep(Path(tmp))
         scales(Path(tmp))
+    lab_cases()
     print("Verified GNU du traversal, links, depth, byte paths and errors")

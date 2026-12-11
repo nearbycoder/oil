@@ -6,7 +6,9 @@
 //   32..47   file_info result
 //   48..63   option parser scratch
 //   64..65535 operand indexes, 65536..69999 current path and spare bytes
-//   70000..1194295 pending directories, 1194296..4194303 inode table.
+//   70000..74095 --files0-from path, 74096..1194295 length-prefixed
+//   exclusions followed by optional input names, then pending directories.
+//   1194296..4194303 inode table.
 // With -l no global set is needed and directories can use the full tail.
 fn du_warn(text: bytes) -> unit needs { native, stderr } {
     let prefix = write_error("odu: ");
@@ -44,6 +46,9 @@ fn du_help() -> unit needs { native, stdout } {
     print("  -S, --separate-dirs      exclude subdirectory totals");
     print("  -c, --total              append a grand total");
     print("  -0, --null               end records with NUL");
+    print("      --files0-from=FILE   read NUL-separated operands, - for stdin");
+    print("      --exclude=PATTERN    skip matching files and prune directories");
+    print("  -X, --exclude-from=FILE  read exclusion patterns, one per line");
     print("      --inodes             count inodes instead of bytes");
     process_exit(0)
 }
@@ -174,17 +179,123 @@ fn du_alias(text: bytes, spelling: bytes, key: u64) -> unit needs { native } {
     if equal(text, spelling) { odu_store(49, key) }
 }
 
-fn du_value(key: u64, text: bytes) -> unit needs { native, stderr } {
-    if key == 66 && (equal(text, "human-readable") || equal(text, "si")) {
-        du_switch(if equal(text, "si") { 257 } else { 104 }, text)
+// Buffer option files in the workspace below the directory frames.
+// The input region is disjoint from the file-info and path buffers.
+fn du_load(path: bytes, start: u64, capacity: u64) -> result needs { native, fs, stdin } {
+    if !equal(path, "-") {
+        file_read(path, start, capacity)
     } else {
-        du_numeric(key, text)
+        odu_store(29, 0);
+        odu_store(30, 0);
+        while cell(30) == 0 {
+            let used = cell(29);
+            let remaining = wrap_sub(capacity, used);
+            let target = if remaining == 0 { 65536 } else { wrap_add(start, used) };
+            let size = if remaining == 0 { 1 } else { if remaining < 4096 { remaining } else { 4096 } };
+            match read_cells(target, size) {
+                ok(n) {
+                    if n == 0 {
+                        odu_store(30, 1)
+                    } else {
+                        if remaining == 0 { odu_store(30, 28) } else { odu_store(29, wrap_add(used, n)) }
+                    }
+                }
+                err(code) { odu_store(30, wrap_add(code, 1)) }
+            }
+        };
+        if cell(30) == 1 { ok(cell(29) & 4194303) } else { err(wrap_sub(cell(30), 1) & 65535) }
     }
 }
 
-fn du_attached(key: u64, text: bytes, first: u64) -> unit needs { native, stderr } {
+fn du_exclusion(text: bytes) -> unit needs { native, stderr } {
+    let n = len(text);
+    let first = cell(26);
+    let next = wrap_add(wrap_add(first, n), 1);
+    if n > 4095 || next > 1194296 {
+        du_warn("exclusion workspace exhausted")
+    } else {
+        if n != 0 {
+            odu_store(first, n);
+            for i in range(n) {
+                odu_store(wrap_add(wrap_add(first, 1), i), byte_or(text, i, 0))
+            };
+            odu_store(26, next)
+        }
+    }
+}
+
+fn du_space(c: u64) -> bool {
+    c == 32 || (c >= 9 && c <= 13)
+}
+
+fn du_pattern_line(start: u64, end: u64) -> unit needs { native, stderr } {
+    odu_store(51, end);
+    while cell(51) > start && du_space(cell(wrap_sub(cell(51), 1))) {
+        odu_store(51, wrap_sub(cell(51), 1))
+    };
+    let n = wrap_sub(cell(51), start);
+    if n > 4095 {
+        du_warn("exclusion exceeds 4095 bytes")
+    } else {
+        if n != 0 {
+            let slot = cell(26);
+            odu_store(slot, n);
+            // Compaction always moves towards lower indexes or in place.
+            for i in range(n) {
+                odu_store(wrap_add(wrap_add(slot, 1), i), cell(wrap_add(start, i)))
+            };
+            odu_store(26, wrap_add(wrap_add(slot, n), 1))
+        }
+    }
+}
+
+fn du_exclusions(path: bytes) -> unit needs { native, fs, stdin, stderr } {
+    let start = wrap_add(cell(26), 1);
+    if start > 1194296 {
+        du_warn("exclusion workspace exhausted")
+    } else {
+        match du_load(path, start, wrap_sub(1194296, start)) {
+            ok(n) {
+                odu_store(52, start);
+                for i in range(wrap_add(n, 1)) {
+                    let cursor = wrap_add(start, i);
+                    if i == n || cell(cursor) == 10 {
+                        du_pattern_line(cell(52), cursor);
+                        odu_store(52, wrap_add(cursor, 1))
+                    }
+                }
+            }
+            err(code) { du_problem("cannot load exclusions from ", path) }
+        }
+    }
+}
+
+fn du_list_path(text: bytes) -> unit needs { native, stderr } {
+    let size = len(text);
+    if size == 0 || size > 4095 {
+        du_warn("invalid --files0-from path")
+    } else {
+        odu_store(27, size);
+        for i in range(size) { odu_store(wrap_add(70000, i), byte_or(text, i, 0)) }
+    }
+}
+
+fn du_value(key: u64, text: bytes) -> unit needs { native, fs, stdin, stderr } {
+    if key == 258 { du_exclusion(text) };
+    if key == 88 { du_exclusions(text) };
+    if key == 259 { du_list_path(text) };
+    if key == 66 || key == 100 || key == 116 {
+        if key == 66 && (equal(text, "human-readable") || equal(text, "si")) {
+            du_switch(if equal(text, "si") { 257 } else { 104 }, text)
+        } else {
+            du_numeric(key, text)
+        }
+    }
+}
+
+fn du_attached(key: u64, text: bytes, first: u64) -> unit needs { native, fs, stdin, stderr } {
     let size = wrap_sub(len(text), first);
-    if size == 0 || size > 4095 || size >= bytes_remaining() {
+    if (size == 0 && key != 258) || size > 4095 || size >= bytes_remaining() {
         du_warn("invalid option argument")
     } else {
         for i in range(size) {
@@ -194,7 +305,7 @@ fn du_attached(key: u64, text: bytes, first: u64) -> unit needs { native, stderr
     }
 }
 
-fn du_named_value(text: bytes, name: bytes, key: u64) -> unit needs { native, stderr } {
+fn du_named_value(text: bytes, name: bytes, key: u64) -> unit needs { native, fs, stdin, stderr } {
     let n = len(name);
     if equal(text, name) {
         odu_store(18, key);
@@ -212,7 +323,7 @@ fn du_named_value(text: bytes, name: bytes, key: u64) -> unit needs { native, st
     }
 }
 
-fn du_long(text: bytes) -> unit needs { native, stdout, stderr } {
+fn du_long(text: bytes) -> unit needs { native, fs, stdin, stdout, stderr } {
     if equal(text, "--help") { du_help() };
     if equal(text, "--version") {
         print("odu (freestanding Oil) 0.1");
@@ -222,6 +333,9 @@ fn du_long(text: bytes) -> unit needs { native, stdout, stderr } {
     du_named_value(text, "--block-size", 66);
     du_named_value(text, "--max-depth", 100);
     du_named_value(text, "--threshold", 116);
+    du_named_value(text, "--exclude", 258);
+    du_named_value(text, "--exclude-from", 88);
+    du_named_value(text, "--files0-from", 259);
     if cell(48) == 0 {
         odu_store(49, 0);
         du_alias(text, "--all", 97);
@@ -243,13 +357,13 @@ fn du_long(text: bytes) -> unit needs { native, stdout, stderr } {
     }
 }
 
-fn du_cluster(text: bytes) -> unit needs { native, stderr } {
+fn du_cluster(text: bytes) -> unit needs { native, fs, stdin, stderr } {
     let n = len(text);
     odu_store(48, 0);
     for i in range(n) {
         if i != 0 && cell(20) == 0 && cell(48) == 0 {
             let key = byte_or(text, i, 0);
-            if key == 66 || key == 100 || key == 116 {
+            if key == 66 || key == 100 || key == 116 || key == 88 {
                 let next = wrap_add(i, 1);
                 if next == n {
                     odu_store(18, key)
@@ -264,7 +378,7 @@ fn du_cluster(text: bytes) -> unit needs { native, stderr } {
     }
 }
 
-fn du_argument(text: bytes, i: u64) -> unit needs { native, stdout, stderr } {
+fn du_argument(text: bytes, i: u64) -> unit needs { native, fs, stdin, stdout, stderr } {
     if cell(18) != 0 {
         du_value(cell(18), text);
         odu_store(18, 0)
@@ -290,13 +404,16 @@ fn du_argument(text: bytes, i: u64) -> unit needs { native, stdout, stderr } {
     }
 }
 
-fn du_options() -> unit needs { native, stdout, stderr, args } {
+fn du_options() -> unit needs { native, fs, stdin, stdout, stderr, args } {
     du_unit(1024);
     odu_store(11, 18446744073709551615);
+    odu_store(26, 74096);
     for i in range(argc()) {
         if cell(20) == 0 { du_argument(arg(i), i) }
     };
     if cell(18) != 0 { du_warn("missing option argument") };
+    if cell(27) != 0 && cell(19) != 0 { du_warn("file operands conflict with --files0-from") };
+    odu_store(28, cell(26));
     if cell(3) != 0 {
         if cell(2) != 0 { du_warn("cannot both summarize and show all entries") };
         if cell(12) != 0 && cell(11) != 0 { du_warn("summarizing conflicts with --max-depth") };
@@ -413,7 +530,7 @@ fn du_accept(directory: bool, amount: u64) -> bool needs { native, stderr } {
     if cell(10) != 0 && cell(22) != 0 && du_get(cell(22), 5) != device {
         false
     } else {
-        let remember = cell(4) == 0 && (cell(19) > 1 || cell(5) == 2 || (!directory && cell(37) > 1));
+        let remember = cell(4) == 0 && (cell(19) > 1 || cell(27) != 0 || cell(5) == 2 || (!directory && cell(37) > 1));
         if remember {
             match odu_record(1194296, device, inode, amount) {
                 ok(added) { added != 0 }
@@ -442,7 +559,7 @@ fn du_finish(amount: u64, path_len: u64, directory: bool) -> unit needs { native
 
 fn du_push(path: bytes, path_len: u64, amount: u64) -> unit needs { native, fs, stdout, stderr } {
     let parent = cell(22);
-    let frame = if parent == 0 { 70000 } else { du_get(parent, 2) };
+    let frame = if parent == 0 { cell(28) } else { du_get(parent, 2) };
     let start = wrap_add(frame, 7);
     let limit = if cell(4) == 0 { 1194296 } else { 4194304 };
     if start > limit {
@@ -467,6 +584,96 @@ fn du_push(path: bytes, path_len: u64, amount: u64) -> unit needs { native, fs, 
             }
         }
     }
+}
+
+// Match a shell pattern against each suffix starting at a component
+// boundary. A star may span slashes. Remember only its last retry point.
+fn du_class(first: u64, end: u64, c: u64) -> u64 needs { native } {
+    let negate = first < end && (cell(first) == 33 || cell(first) == 94);
+    let begin = if negate { wrap_add(first, 1) } else { first };
+    odu_store(51, begin);
+    odu_store(52, 0);
+    while cell(51) < end && (cell(51) == begin || cell(cell(51)) != 93) {
+        let cursor = cell(51);
+        let lo = cell(cursor);
+        let last = wrap_add(cursor, 2);
+        if last < end && cell(wrap_add(cursor, 1)) == 45 && cell(last) != 93 {
+            if c >= lo && c <= cell(last) { odu_store(52, 1) };
+            odu_store(51, wrap_add(last, 1))
+        } else {
+            if lo == c { odu_store(52, 1) };
+            odu_store(51, wrap_add(cursor, 1))
+        }
+    };
+    if cell(51) == end {
+        if c == 91 { first } else { 0 }
+    } else {
+        if (cell(52) != 0) == negate { 0 } else { wrap_add(cell(51), 1) }
+    }
+}
+
+fn du_one(p: u64, end: u64, c: u64) -> u64 needs { native } {
+    if p >= end {
+        0
+    } else {
+        let k = cell(p);
+        let next = wrap_add(p, 1);
+        if k == 91 {
+            du_class(next, end, c)
+        } else {
+            if k == 92 {
+                if next < end && cell(next) == c { wrap_add(next, 1) } else { 0 }
+            } else {
+                if k == 63 || k == c { next } else { 0 }
+            }
+        }
+    }
+}
+
+fn du_glob(first: u64, end: u64, text: u64, limit: u64) -> bool needs { native } {
+    odu_store(53, first);
+    odu_store(54, text);
+    odu_store(55, 0);
+    while cell(54) < limit && cell(53) != 0 {
+        let p = cell(53);
+        let t = cell(54);
+        if p < end && cell(p) == 42 {
+            odu_store(53, wrap_add(p, 1));
+            odu_store(55, wrap_add(p, 1));
+            odu_store(56, t)
+        } else {
+            let next = du_one(p, end, cell(t));
+            if next == 0 && cell(55) != 0 {
+                odu_store(56, wrap_add(cell(56), 1));
+                odu_store(53, cell(55));
+                odu_store(54, cell(56))
+            } else {
+                odu_store(53, next);
+                odu_store(54, wrap_add(t, 1))
+            }
+        }
+    };
+    while cell(53) != 0 && cell(53) < end && cell(cell(53)) == 42 {
+        odu_store(53, wrap_add(cell(53), 1))
+    };
+    cell(53) == end
+}
+
+fn du_excluded(path_len: u64) -> bool needs { native } {
+    let limit = wrap_add(65536, path_len);
+    odu_store(57, 74096);
+    odu_store(58, 0);
+    while cell(57) < cell(26) && cell(58) == 0 {
+        let first = wrap_add(cell(57), 1);
+        let end = wrap_add(first, cell(cell(57)));
+        let matched = fold i in range(path_len) with found = false {
+            let t = wrap_add(65536, i);
+            found || ((i == 0 || cell(wrap_sub(t, 1)) == 47) && du_glob(first, end, t, limit))
+        };
+        if matched { odu_store(58, 1) };
+        odu_store(57, end)
+    };
+    cell(58) != 0
 }
 
 fn du_visit(path: bytes, path_len: u64) -> unit needs { native, fs, stdout, stderr } {
@@ -521,7 +728,9 @@ fn du_child(frame: u64, p: u64, length: u64) -> unit needs { native, fs, stdout,
             du_warn("path snapshot space exhausted");
             process_exit(1)
         };
-        du_visit(bytes_from_cells(65536, size), size)
+        if cell(26) == 74096 || !du_excluded(size) {
+            du_visit(bytes_from_cells(65536, size), size)
+        }
     }
 }
 
@@ -538,7 +747,7 @@ fn du_walk(root: bytes) -> unit needs { native, fs, stdout, stderr } {
         for i in range(length) {
             odu_store(wrap_add(65536, i), byte_or(root, i, 0))
         };
-        du_visit(root, length);
+        if cell(26) == 74096 || !du_excluded(length) { du_visit(root, length) };
         while cell(22) != 0 {
             let frame = cell(22);
             let next = du_get(frame, 1);
@@ -554,16 +763,63 @@ fn du_walk(root: bytes) -> unit needs { native, fs, stdout, stderr } {
     }
 }
 
-fn main() -> unit needs { native, fs, args, stdout, stderr } {
+fn du_list_name(first: u64, end: u64, from_stdin: bool) -> unit needs { native, fs, stdout, stderr } {
+    let n = wrap_sub(end, first);
+    if n == 0 || n > 4095 || (from_stdin && n == 1 && cell(first) == 45) {
+        du_warn("invalid name in --files0-from")
+    } else {
+        if n >= bytes_remaining() {
+            du_warn("path snapshot space exhausted");
+            process_exit(1)
+        };
+        du_walk(bytes_from_cells(first, n))
+    }
+}
+
+fn du_list() -> unit needs { native, fs, stdin, stdout, stderr } {
+    if cell(27) >= bytes_remaining() {
+        du_warn("path snapshot space exhausted");
+        process_exit(1)
+    };
+    let path = bytes_from_cells(70000, cell(27));
+    let start = cell(26);
+    let limit = if cell(4) == 0 { 1194296 } else { 4194304 };
+    match du_load(path, start, wrap_sub(limit, start)) {
+        ok(n) {
+            let end = wrap_add(start, n);
+            let from_stdin = equal(path, "-");
+            odu_store(28, end);
+            odu_store(31, start);
+            for i in range(n) {
+                let p = wrap_add(start, i);
+                if cell(p) == 0 {
+                    du_list_name(cell(31), p, from_stdin);
+                    odu_store(31, wrap_add(p, 1))
+                }
+            };
+            if cell(31) < end { du_list_name(cell(31), end, from_stdin) }
+        }
+        err(code) {
+            du_problem("cannot load file list ", path);
+            process_exit(1)
+        }
+    }
+}
+
+fn main() -> unit needs { native, fs, args, stdout, stderr, stdin } {
     du_options();
     // A new process has a zeroed workspace. Claim its untouched tail
     // without touching 24 MB for a command with no hard links.
     if cell(4) == 0 { odu_store(1194296, 1000000) };
-    if cell(19) == 0 {
-        du_walk(".")
+    if cell(27) != 0 {
+        du_list()
     } else {
-        for i in range(cell(19)) {
-            du_walk(arg(cell(wrap_add(64, i))))
+        if cell(19) == 0 {
+            du_walk(".")
+        } else {
+            for i in range(cell(19)) {
+                du_walk(arg(cell(wrap_add(64, i))))
+            }
         }
     };
     if cell(7) != 0 { du_print(cell(21), 0) };
