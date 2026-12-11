@@ -1,0 +1,25 @@
+fn checksum_result(value: result, dst: u64, cap: u64) -> result needs { native } {
+    if cap < 4 { err(2) } else {
+        match value {
+            ok(number) {
+                let rest = fold i in range(4) with bits = number {
+                    let stored = packed_set(wrap_add(dst, i), bits & 255);
+                    bits / 256
+                };
+                ok(4)
+            }
+            err(code) { err(code) }
+        }
+    }
+}
+
+fn adler_test(src: u64, n: u64, dst: u64, cap: u64, split: bool) -> result needs { native } {
+    let width = if split { n / 2 } else { 0 };
+    match codec_adler32(src, width, 1) {
+        ok(first) {
+            let rest = codec_adler32(wrap_add(src, width), wrap_sub(n, width), first);
+            checksum_result(rest, dst, cap)
+        }
+        err(code) { err(code) }
+    }
+}

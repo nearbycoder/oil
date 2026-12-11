@@ -200,3 +200,21 @@ def zigzag_vectors(v):
         zigzag = (2 * abs(signed) - (signed < 0)).to_bytes(8, "little")
         v.valid("zigzag_test(s,n,d,c,false)", raw, zigzag)
         v.valid("zigzag_test(s,n,d,c,true)", zigzag, raw)
+
+
+def checksum_samples():
+    yield from samples()
+    for n in (4095, 4096, 4097, 8192, 65535):
+        yield b"\xff" * n
+    yield b"123456789"
+
+
+def adler_vectors(v):
+    import zlib
+    for raw in checksum_samples():
+        digest = zlib.adler32(raw).to_bytes(4, "little")
+        v.case("adler_test(s,n,d,c,false)", raw, digest)
+        v.case("adler_test(s,n,d,c,true)", raw, digest)
+    for seed in (65521, 65521 << 16, 1 << 32):
+        v.case(f"codec_adler32(s,n,{seed})", b"", 4)
+    v.case("codec_adler32(33554432,1,1)", b"", 1)

@@ -1,0 +1,26 @@
+// Adler-32 over packed bytes. Keep each sum in its own 32-bit half and
+// reduce every 4096 bytes. In a full block the upper sum is at most
+// 65520 * 4097 + 255 * 4096 * 4097 / 2, safely below 2^32.
+fn codec_adler_block(src: u64, n: u64, previous: u64) -> u64 needs { native } {
+    let start = (previous & 65535) | wrap_mul(previous / 65536, 4294967296);
+    let sums = fold i in range(n) with state = start {
+        let next = wrap_add(state, packed_get(wrap_add(src, i)));
+        wrap_add(next, wrap_mul(next, 4294967296))
+    };
+    let a = (sums & 4294967295) % 65521;
+    let b = (sums / 4294967296) % 65521;
+    a | (b * 65536)
+}
+
+fn codec_adler32(src: u64, n: u64, previous: u64) -> result needs { native } {
+    if !codec_span(src, n) { err(1) } else {
+        if (previous & 65535) >= 65521 || previous / 65536 >= 65521 { err(4) } else {
+            let blocks = n / 4096;
+            let prefix = fold i in range(blocks) with checksum = previous {
+                codec_adler_block(wrap_add(src, wrap_mul(i, 4096)), 4096, checksum)
+            };
+            let tail = wrap_add(src, wrap_mul(blocks, 4096));
+            ok(codec_adler_block(tail, n % 4096, prefix) & 4294967295)
+        }
+    }
+}

@@ -56,8 +56,10 @@ def main():
         vectors.percent_vectors(v)
         vectors.varint_vectors(v)
         vectors.zigzag_vectors(v)
+        vectors.adler_vectors(v)
         dispatch, cases = v.build(folder)
-        libs = ["common.oil", "hex.oil", "base64.oil", "base32.oil", "percent.oil", "varint.oil", "tests/integers.oil"]
+        libs = ["common.oil", "hex.oil", "base64.oil", "base32.oil", "percent.oil", "varint.oil",
+                "checksum.oil", "tests/integers.oil", "tests/checksums.oil"]
         verify(folder, f"{v.count:,} codec cases", [*libs, dispatch, "tests/transform.oil"], cases)
 
 

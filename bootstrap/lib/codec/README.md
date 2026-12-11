@@ -87,3 +87,9 @@ To store signed values, call `codec_zigzag(value)` before writing and
 `codec_unzigzag(packed_word(dst))` after a successful read. Both are
 pure. The signed input and output are 64-bit two's-complement bit patterns
 in a `u64`, including the minimum signed integer.
+
+## Checksums
+
+[checksum.oil](checksum.oil) provides `codec_adler32(src, n, previous)`.
+Start with `previous = 1`. Each successful call returns `ok(checksum)`,
+which can seed the next block. Both 16-bit sums must be below 65,521.
