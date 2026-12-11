@@ -126,7 +126,7 @@ a:hover {
   background:
     linear-gradient(to top, var(--bg), transparent 14%),
     linear-gradient(90deg, #080808aa, transparent 70%),
-    url(./current.webp?v=59a445785a6e) center center/cover no-repeat;
+    url(./current.webp?v=a67149ac22ca) center center/cover no-repeat;
   min-height: clamp(580px, 46vw, 790px);
   display: flex;
   align-items: center;
@@ -543,7 +543,7 @@ footer {
         transparent 86%,
         var(--bg)
       ),
-      url(./current.webp?v=59a445785a6e) 92% center/cover;
+      url(./current.webp?v=a67149ac22ca) 92% center/cover;
     margin-top: 12px;
     height: clamp(222px, 61vw, 315px);
   }
@@ -676,10 +676,10 @@ footer {
   flex: none;
   width: 17px;
   height: 17px;
-  color: #b3bdd5;
+  color: var(--gold);
   transition: transform 0.15s;
 }
-.picker [aria-expanded="true"] svg {
+.picker [aria-expanded="true"] .chevron svg {
   transform: rotate(180deg);
   color: var(--gold);
 }
@@ -687,14 +687,16 @@ footer {
   position: absolute;
   inset: calc(100% + 7px) auto auto 0;
   width: max(100%, 216px);
-  max-height: min(248px, 50vh);
+  max-height: min(282px, 50svh);
+  scrollbar-color: #89683b transparent;
+  scrollbar-width: thin;
   overflow: auto;
   overscroll-behavior: contain;
-  background: #1a2032;
+  background: linear-gradient(150deg, #26231f, #161514 50%);
   box-shadow:
     0 12px 35px #0008,
     0 2px 5px #0004;
-  border: 1px solid #39415a;
+  border: 1px solid #645139;
   border-radius: 11px;
   padding: 5px;
 }
@@ -705,18 +707,19 @@ footer {
 .options [role="option"] {
   height: 43px;
   border-radius: 6px;
-  color: #d6dceb;
+  color: #e1dcd4;
   cursor: pointer;
   user-select: none;
 }
 .options [role="option"].active {
-  background: #2b3248;
+  background: linear-gradient(105deg, #58401d, #33281b);
+  box-shadow: inset 0 0 0 1px #f4c47640;
 }
 .options [aria-selected="true"],
 .options [aria-selected="true"] svg {
   color: var(--gold);
 }
-.options [aria-selected="false"] svg {
+.options [aria-selected="false"] .checkmark {
   visibility: hidden;
 }
 @media (max-width: 760px) {
@@ -1088,8 +1091,6 @@ footer {
   border-radius: 50%;
 }
 .runs,
-.options,
-.picker > button,
 .legend button {
   background: linear-gradient(165deg, #212122, #151516);
   border-color: #3a3938;
@@ -1099,9 +1100,7 @@ footer {
   background: linear-gradient(#42331d, #312514);
   box-shadow: inset 0 0 0 1px #806031;
 }
-.options .active {
-  background: #362c1a;
-}
+
 .picker > button:is(:hover, [aria-expanded="true"]) {
   border-color: var(--gold);
 }
@@ -1160,5 +1159,60 @@ footer {
   }
   .legend {
     gap: 12px;
+  }
+}
+.picker > button,
+.options [role="option"] {
+  justify-content: flex-start;
+  gap: 10px;
+  padding-inline: 12px;
+  letter-spacing: -0.012em;
+}
+.picker > button {
+  color: #fff2d9;
+  background: linear-gradient(168deg, #2b2722, #181614);
+  border: 1px solid #634e32;
+  box-shadow:
+    inset 0 1px #ffe4ac16,
+    0 2px 5px #0004;
+  border-radius: 10px;
+}
+.picker > button[aria-expanded="true"] {
+  background: linear-gradient(160deg, #392d1f, #1a1815);
+  box-shadow: 0 0 0 3px #ffb63318;
+}
+.picker .chevron {
+  margin-left: auto;
+  padding-left: 9px;
+  display: grid;
+  flex-shrink: 0;
+  border-left: 1px solid #e0ab5638;
+}
+.options .checkmark {
+  margin-left: auto;
+}
+.options [aria-selected="false"] .choice-icon {
+  color: #bfa989;
+}
+.options [role="option"].active .choice-icon {
+  color: #ffcf73;
+}
+.options [role="option"][aria-selected="true"] {
+  font-weight: 600;
+}
+@media (max-width: 760px) {
+  .toolbar .picker > button,
+  #metric > button {
+    padding-inline: 8px;
+    gap: 6px;
+  }
+  .toolbar .picker {
+    height: 40px;
+    padding: 0;
+  }
+}
+@media (max-width: 440px) {
+  .picker > button .choice-icon {
+    display: none;
   }
 }

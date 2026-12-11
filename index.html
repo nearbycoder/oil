@@ -13,10 +13,10 @@
       property="og:image"
       content="https://nearbycoder.github.io/oil/current.webp"
     />
-    <link rel="icon" href="./icon.svg?v=59a445785a6e" />
-    <link rel="stylesheet" href="./style.css?v=59a445785a6e" />
-    <link rel="preload" href="./current.webp?v=59a445785a6e" as="image" />
-    <script type="module" src="./app.mjs?v=59a445785a6e"></script>
+    <link rel="icon" href="./icon.svg?v=a67149ac22ca" />
+    <link rel="stylesheet" href="./style.css?v=a67149ac22ca" />
+    <link rel="preload" href="./current.webp?v=a67149ac22ca" as="image" />
+    <script type="module" src="./app.mjs?v=a67149ac22ca"></script>
   </head>
   <body>
     <svg
@@ -54,7 +54,7 @@
     <header>
       <nav class="wrap">
         <a class="brand" href="#" aria-label="Oil home"
-          ><img src="./logo.svg?v=59a445785a6e" width="91" height="40" alt="Oil"
+          ><img src="./logo.svg?v=a67149ac22ca" width="91" height="40" alt="Oil"
         /></a>
         <a href="#playground">Playground</a><a href="#benchmarks">Benchmarks</a
         ><a
@@ -98,7 +98,7 @@
         </div>
         <div class="studio">
           <div class="toolbar">
-            <div class="picker" id="example" data-label="Example"><button type="button" disabled><span>Safe division</span><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m5 8 5 5 5-5"/></svg></button></div>
+            <div class="picker" id="example" data-label="Example"><button type="button" disabled><svg class="choice-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14M11 6h2v1h-2zM11 17h2v1h-2z"/></svg><span>Safe division</span><span class="chevron"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m5 8 5 5 5-5"/></svg></span></button></div>
             <button id="reset" title="Reset example" aria-label="Reset example">
               <svg><use href="#undo" /></svg>
             </button>
@@ -172,14 +172,14 @@ fn demo() -&gt; u64 {
       <section class="wrap block" id="benchmarks">
         <div class="heading">
           <h2>Benchmarks</h2>
-          <div class="picker" id="metric" data-label="Metric"><button type="button" disabled><span>Wall time (ms)</span><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m5 8 5 5 5-5"/></svg></button></div>
+          <div class="picker" id="metric" data-label="Metric"><button type="button" disabled><svg class="choice-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9-5v5l4 2"/></svg><span>Wall time (ms)</span><span class="chevron"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m5 8 5 5 5-5"/></svg></span></button></div>
         </div>
         <div class="jump">
           <a
             id="tool-source"
             href="https://github.com/nearbycoder/oil/tree/main/tools"
             >Tool source</a
-          ><a href="./commands.json?v=59a445785a6e" id="raw" download>Raw samples</a
+          ><a href="./commands.json?v=a67149ac22ca" id="raw" download>Raw samples</a
           ><a href="#compiler">Compiler speed</a>
         </div>
         <div class="runs" role="group" aria-label="Benchmark suite">
@@ -225,7 +225,7 @@ fn demo() -&gt; u64 {
       <section class="wrap block" id="compatibility">
         <div class="heading">
           <h2>Command compatibility</h2>
-          <a class="link" href="./conformance.json?v=59a445785a6e"
+          <a class="link" href="./conformance.json?v=a67149ac22ca"
             >Test results <svg><use href="#out" /></svg
           ></a>
         </div>
@@ -244,7 +244,7 @@ fn demo() -&gt; u64 {
       <section class="wrap block" id="compiler">
         <div class="heading">
           <h2>Compiler speed</h2>
-          <a class="link" id="samples-link" href="./compiler.json?v=59a445785a6e"
+          <a class="link" id="samples-link" href="./compiler.json?v=a67149ac22ca"
             >Raw samples <svg><use href="#out" /></svg
           ></a>
         </div>
@@ -286,7 +286,7 @@ cargo build --release --locked
             href="https://github.com/nearbycoder/oil/blob/main/docs/language.md"
             >Language reference <svg><use href="#out" /></svg
           ></a>
-          <a href="./llms.txt?v=59a445785a6e"
+          <a href="./llms.txt?v=a67149ac22ca"
             >Agent guide <svg><use href="#out" /></svg
           ></a>
           <a href="https://github.com/nearbycoder/oil/tree/main/examples"
@@ -301,7 +301,7 @@ cargo build --release --locked
     </main>
     <footer class="wrap">
       <a class="brand" href="#"
-        ><img src="./logo.svg?v=59a445785a6e" alt="Oil" width="74" height="32" /></a
+        ><img src="./logo.svg?v=a67149ac22ca" alt="Oil" width="74" height="32" /></a
       ><a href="https://github.com/nearbycoder/oil/blob/main/LICENSE"
         >MIT license</a
       ><a href="https://github.com/nearbycoder/oil"
