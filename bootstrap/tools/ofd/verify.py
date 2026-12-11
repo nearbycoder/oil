@@ -122,6 +122,23 @@ def matching():
     ])
 
 
+def unicode_names():
+    for name in ["Δλ.rs", "ΛΣ.rs", "src/λx.rs", "λλλ.rs", "测试.rs", "café.txt", "CafÉ.TXT",
+                 "mod.rs", "mod.RS", "MOD.rs", "module.rſ", "module.rS", "foo.K", "foo.K",
+                 "app-Élan", "abc-δ", "δ-app", "é-doc", "usr_01-例", "É", "é", "Ω", "中",
+                 "٣", "🙂", "ab", "ſ", "K", "ß", "a\udcfe", "\udcfe", "\udcfeab"]:
+        write(name)
+    compare([
+        ["-s", r"^\p{Greek}{2}\.rs$"], ["-i", r"^CAFÉ\.txt$"], ["-s", "^mod", "-e", ".RS"],
+        ["-s", r"^(?-u:\w+)-\p{L}+$"], ["-s", r"^\p{Letter}$"], [r"^\pL$"],
+        [r"^\P{L}$"], [r"^\p{Nd}$"], [r"^\d$"], [r"^\D$"], [r"^\w$"], [r"^\W$"],
+        [r"^\s$"], [r"^\S$"], ["^.$"], ["^..$"], ["."], ["é"], ["É"], ["^k$"],
+        ["^S$"], ["^s$"], ["-F", "é"], ["-g", "?"], ["-g", "??"], ["-g", "é"],
+        ["-e", "k"], ["-e", "K"], ["-e", "rſ"], ["-e", "rs"],
+        [r"^\p{BadProperty}$"], [r"\p{Greek"], [r"\p{}"],
+    ])
+
+
 def formatting():
     for name in ["app/deep/x.tar.gz", "app/new\nline", "app/.env.local", "-dir/item",
                  "app/..item", "..item", "trailing.", "no-extension", ".env", "...item",
@@ -272,7 +289,7 @@ def benchmark():
 
 
 if __name__ == "__main__":
-    for check in [regular, matching, formatting, path_modes, roots, sizes, ignores, ordering, benchmark]:
+    for check in [regular, matching, unicode_names, formatting, path_modes, roots, sizes, ignores, ordering, benchmark]:
         with TemporaryDirectory() as temp:
             origin = Path.cwd()
             try:

@@ -77,7 +77,9 @@ fn extension(text: bytes) -> unit needs { native } {
     let base = wrap_add(2048, wrap_mul(cell(3), 256));
     set(base, size);
     for i in range(size) {
-        set(wrap_add(base, wrap_add(i, 1)), lower(byte_or(text, wrap_add(skip, i), 0)))
+        let c = byte_or(text, wrap_add(skip, i), 0);
+        if c >= 128 { set(164, 1) };
+        set(wrap_add(base, wrap_add(i, 1)), lower(c))
     };
     inc(3)
 }

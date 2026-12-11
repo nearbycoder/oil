@@ -113,6 +113,110 @@ fn counted() -> unit needs { native } {
     repeat_term(minimum, maximum, many)
 }
 
+// Regex and literal searches consume Unicode scalars. A malformed input
+// byte cannot satisfy a consuming state, but a later valid byte can start
+// another match. fd's glob matcher instead works on individual bytes.
+fn scalar_at(start: u64, n: u64, i: u64) -> u64 needs { native } {
+    match utf8_decode(start, n, i) {
+        ok(c) { c }
+        err(code) { 1114112 }
+    }
+}
+
+fn scalar_copy(dest: u64, source: u64, n: u64, strict: bool) -> u64 needs { native } {
+    set(160, 0);
+    set(161, 0);
+    while cell(160) < n {
+        let i = cell(160);
+        let c = scalar_at(source, n, i);
+        if strict { syntax(c <= 1114111) };
+        set(wrap_add(dest, cell(161)), c);
+        inc(161);
+        set(160, wrap_add(i, if c > 1114111 { 1 } else { utf8_width(c) }))
+    };
+    cell(161)
+}
+
+fn pattern_copy(dest: u64, source: u64, n: u64) -> u64 needs { native } {
+    if cell(8) == 3 {
+        if dest != source { copy(dest, source, n) };
+        n
+    } else { scalar_copy(dest, source, n, true) }
+}
+
+fn fold_scalar(c: u64) -> u64 needs { native } {
+    if c < 128 || cell(8) == 3 { lower(c) } else { utf8_simple_fold(c) }
+}
+
+fn property_kind(name: bytes) -> u64 {
+    if equal(name, "L") || equal(name, "Letter") { 1 } else {
+        if equal(name, "Greek") || equal(name, "Script=Greek") || equal(name, "sc=Greek") { 2 } else {
+            if equal(name, "Nd") || equal(name, "Decimal_Number") { 3 } else {
+                if equal(name, "White_Space") { 4 } else {
+                    if equal(name, "Uppercase") { 5 } else {
+                        if equal(name, "Lowercase") { 6 } else {
+                            if equal(name, "Alphabetic") { 7 } else { 0 }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn property_op(negated: bool) -> unit needs { native } {
+    let limit = cell(105);
+    let first = wrap_add(cell(104), 1);
+    syntax(first < limit);
+    let brace = cell(first) == 123;
+    let start = if brace { wrap_add(first, 1) } else { first };
+    set(106, start);
+    if brace {
+        while cell(106) < limit && cell(cell(106)) != 125 { inc(106) };
+        syntax(cell(106) < limit)
+    } else { inc(106) };
+    let length = wrap_sub(cell(106), start);
+    let ascii = fold i in range(length) with valid = true {
+        valid && cell(wrap_add(start, i)) < 128
+    };
+    syntax(ascii && length > 0 && length <= 32);
+    let kind = property_kind(bytes_from_cells(start, length));
+    syntax(kind != 0);
+    set(104, if brace { cell(106) } else { start });
+    append_op(if negated { 17 } else { 16 }, kind)
+}
+
+fn property_hit(kind: u64, c: u64) -> bool {
+    if kind == 1 { utf8_is_letter(c) } else {
+        if kind == 2 { utf8_is_greek(c) } else {
+            if kind == 3 { utf8_is_decimal(c) } else {
+                if kind == 4 { utf8_is_whitespace(c) } else {
+                    if kind == 5 { utf8_is_uppercase(c) } else {
+                        if kind == 6 { utf8_is_lowercase(c) } else { utf8_is_alphabetic(c) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn shorthand(kind: u64, c: u64, ascii: bool) -> bool {
+    let positive = lower(kind);
+    let hit = if ascii {
+        let digit = c >= 48 && c <= 57;
+        if positive == 100 { digit } else {
+            if positive == 119 {
+                digit || (lower(c) >= 97 && lower(c) <= 122) || c == 95
+            } else { (c >= 9 && c <= 13) || c == 32 }
+        }
+    } else {
+        if positive == 100 { utf8_is_decimal(c) } else {
+            if positive == 119 { utf8_is_word(c) } else { utf8_is_whitespace(c) }
+        }
+    };
+    hit == (positive == kind)
+}
+
 // Character classes refer to the checked, immutable pattern cells.
 fn class_end(first: u64, limit: u64, glob: bool) -> u64 needs { native } {
     let invert = first < limit && (cell(first) == 94 || (glob && cell(first) == 33));
@@ -141,14 +245,14 @@ fn class_test(first: u64, byte: u64, sensitive: bool) -> bool needs { native } {
         let p = cell(113);
         if cell(p) == 92 {
             let escaped = cell(wrap_add(p, 1));
-            if byte == escaped || (!sensitive && lower(byte) == lower(escaped)) { set(114, 1) };
+            if byte == escaped || (!sensitive && fold_scalar(byte) == fold_scalar(escaped)) { set(114, 1) };
             set(113, wrap_add(p, 2))
         } else {
             let range_pair = cell(wrap_add(p, 1)) == 45 && cell(wrap_add(p, 2)) != 93;
             let hi = if range_pair { cell(wrap_add(p, 2)) } else { cell(p) };
             let lo = cell(p);
-            let folded = lower(byte);
-            if (lo <= byte && byte <= hi) || (!sensitive && lower(lo) <= folded && folded <= lower(hi)) { set(114, 1) };
+            let folded = fold_scalar(byte);
+            if (lo <= byte && byte <= hi) || (!sensitive && fold_scalar(lo) <= folded && folded <= fold_scalar(hi)) { set(114, 1) };
             set(113, wrap_add(p, if range_pair { 3 } else { 1 }))
         }
     };
@@ -156,13 +260,14 @@ fn class_test(first: u64, byte: u64, sensitive: bool) -> bool needs { native } {
 }
 
 fn literal_op(c: u64, sensitive: bool) -> unit needs { native } {
-    append_op(if sensitive { 11 } else { 12 }, if sensitive { c } else { lower(c) })
+    append_op(if sensitive { 11 } else { 12 }, if sensitive { c } else { fold_scalar(c) })
 }
 
 fn escaped_op(c: u64, sensitive: bool, glob: bool) -> unit needs { native } {
     let base = lower(c);
     if !glob && (base == 100 || base == 119 || base == 115) {
-        append_op(15, c)
+        let ascii = cell(wrap_add(cell(103), 4)) >= 2;
+        append_op(if ascii { 18 } else { 15 }, c)
     } else {
         if !glob && (c == 110 || c == 114 || c == 116) {
             literal_op(if c == 110 { 10 } else { if c == 114 { 13 } else { 9 } }, true)
@@ -199,7 +304,7 @@ fn glob_star() -> unit needs { native } {
 }
 
 fn compile_atom(c: u64, regex: bool, glob: bool) -> unit needs { native } {
-    let sensitive = cell(wrap_add(cell(103), 4)) != 0;
+    let sensitive = (cell(wrap_add(cell(103), 4)) & 1) != 0;
     begin_term();
     if (regex || glob) && c == 91 {
         let first = cell(104);
@@ -208,7 +313,10 @@ fn compile_atom(c: u64, regex: bool, glob: bool) -> unit needs { native } {
     } else {
         if (regex || glob) && c == 92 {
             syntax(cell(104) < cell(105));
-            escaped_op(cell(cell(104)), sensitive, glob);
+            let escaped = cell(cell(104));
+            if regex && (escaped == 112 || escaped == 80) {
+                property_op(escaped == 80)
+            } else { escaped_op(escaped, sensitive, glob) };
             inc(104)
         } else {
             if glob && c == 63 { append_op(9, 0) } else {
@@ -226,9 +334,11 @@ fn scoped_group() -> unit needs { native } {
     let current = cell(wrap_add(cell(103), 4));
     if p < limit && cell(p) == 63 {
         let option = cell(wrap_add(p, 1));
-        let colon = wrap_add(p, if option == 58 { 1 } else { 2 });
-        syntax(colon < limit && cell(colon) == 58 && (option == 58 || option == 105));
-        group_start(if option == 105 { 0 } else { current });
+        let ascii = option == 45 && cell(wrap_add(p, 2)) == 117;
+        let colon = wrap_add(p, if option == 58 { 1 } else { if ascii { 3 } else { 2 } });
+        syntax(colon < limit && cell(colon) == 58 && (option == 58 || option == 105 || ascii));
+        let mode = if ascii { current | 2 } else { if option == 105 { current & 2 } else { current } };
+        group_start(mode);
         set(104, wrap_add(colon, 1))
     } else { group_start(current) }
 }
@@ -282,7 +392,7 @@ fn smart_case(start: u64, n: u64) -> unit needs { native } {
             set(104, class_end(first, end, true));
             if uppercase_class(first) { set(23, 1) }
         } else {
-            if c >= 65 && c <= 90 { set(23, 1) };
+            if (c >= 65 && c <= 90) || (cell(8) != 3 && c >= 128 && utf8_is_uppercase(c)) { set(23, 1) };
             if c == 92 && cell(8) == 3 && cell(104) < end {
                 let escaped = cell(cell(104));
                 if escaped >= 65 && escaped <= 90 { set(23, 1) };
@@ -335,12 +445,23 @@ fn compile_pattern(start: u64, n: u64) -> unit needs { native } {
 }
 
 fn pattern(text: bytes) -> unit needs { native } {
-    let n = len(text);
+    let raw = len(text);
     let extra = cell(99);
-    require(wrap_add(n, extra) <= 4096, "ofd: combined pattern too long", n);
-    load(24000, text, 0, n);
-    copy(wrap_add(24000, n), 93000, extra);
-    let end = wrap_add(24000, wrap_add(n, extra));
+    require(wrap_add(raw, extra) <= 4096, "ofd: combined pattern too long", raw);
+    load(24000, text, 0, raw);
+    let n = pattern_copy(24000, 24000, raw);
+    set(162, 93000);
+    set(163, wrap_add(24000, n));
+    while cell(162) < wrap_add(93000, extra) {
+        let origin = wrap_add(cell(162), 1);
+        let size = cell(cell(162));
+        let start = wrap_add(cell(163), 1);
+        let length = pattern_copy(start, origin, size);
+        set(cell(163), length);
+        set(162, wrap_add(origin, size));
+        set(163, wrap_add(start, length))
+    };
+    let end = cell(163);
     if cell(9) != 0 { set(23, if cell(9) == 1 { 1 } else { 0 }) } else {
         smart_case(24000, n);
         set(116, wrap_add(24000, n));
@@ -363,17 +484,13 @@ fn pattern(text: bytes) -> unit needs { native } {
 
 fn consumes(op: u64, val: u64, c: u64) -> bool needs { native } {
     if op == 11 { val == c } else {
-        if op == 12 { val == lower(c) } else {
+        if op == 12 { val == fold_scalar(c) } else {
             if op == 13 || op == 14 { class_test(val, c, op == 13) } else {
-                if op == 15 {
-                    let kind = lower(val);
-                    let digit = c >= 48 && c <= 57;
-                    let word = digit || (lower(c) >= 97 && lower(c) <= 122) || c == 95;
-                    let hit = if kind == 100 { digit } else {
-                        if kind == 119 { word } else { (c >= 9 && c <= 13) || c == 32 }
-                    };
-                    hit == (kind == val)
-                } else { op == 8 || (op == 9 && c != 47) || (op == 10 && c != 10) }
+                if op == 15 || op == 18 { shorthand(val, c, op == 18) } else {
+                    if op == 16 || op == 17 { property_hit(val, c) == (op == 16) } else {
+                        op == 8 || (op == 9 && c != 47) || (op == 10 && c != 10)
+                    }
+                }
             }
         }
     }
@@ -399,7 +516,9 @@ fn execute(start: u64, n: u64, entry_pc: u64) -> bool needs { native } {
     set(115, 0);
     while cell(115) <= n && cell(112) == 0 {
         let i = cell(115);
-        let c = if i < n { cell(wrap_add(start, i)) } else { 0 };
+        let raw = if i < n { cell(wrap_add(start, i)) } else { 0 };
+        let decode = raw >= 128 && cell(8) != 3;
+        let c = if decode { scalar_at(start, n, i) } else { raw };
         let queue = cell(38);
         let other = if queue == 1462000 { 1471000 } else { 1462000 };
         inc(109);
@@ -418,7 +537,7 @@ fn execute(start: u64, n: u64, entry_pc: u64) -> bool needs { native } {
             if op == 1 || op == 2 { activate(val) };
             if op == 2 || op == 6 || (op == 3 && i == 0) || (op == 4 && i == n) { activate(next) };
             if op == 5 { set(112, 1) };
-            if op >= 8 && i < n && consumes(op, val, c) {
+            if op >= 8 && i < n && c <= 1114111 && consumes(op, val, c) {
                 set(wrap_add(other, cell(110)), next);
                 inc(110)
             };
@@ -426,7 +545,7 @@ fn execute(start: u64, n: u64, entry_pc: u64) -> bool needs { native } {
         };
         set(38, other);
         set(108, cell(110));
-        inc(115)
+        set(115, wrap_add(i, if decode && c <= 1114111 { utf8_width(c) } else { 1 }))
     };
     cell(112) != 0
 }
@@ -439,13 +558,38 @@ fn matches(start: u64, n: u64) -> bool needs { native } {
     }
 }
 
-fn suffix(start: u64, n: u64, ext: u64) -> bool needs { native } {
+fn fast_suffix(start: u64, n: u64, ext: u64) -> bool needs { native } {
     let length = cell(ext);
     let dot = wrap_sub(wrap_sub(n, length), 1);
     if n <= wrap_add(length, 1) || cell(wrap_add(start, dot)) != 46 { false } else {
         let pos = wrap_add(wrap_add(start, dot), 1);
         fold i in range(length) with ok_suffix = true {
             ok_suffix && lower(cell(wrap_add(pos, i))) == cell(wrap_add(wrap_add(ext, 1), i))
+        }
+    }
+}
+
+fn suffix(start: u64, n: u64, ext: u64) -> bool needs { native } {
+    let length = cell(ext);
+    let last = cell(wrap_sub(wrap_add(start, n), 1));
+    let tail = cell(wrap_add(ext, length));
+    if length > 0 && tail < 128 && last < 128 && lower(last) != tail { false } else {
+        if fast_suffix(start, n, ext) { true } else {
+            let high = fold i in range(n) with seen = false { seen || cell(wrap_add(start, i)) >= 128 };
+            if !high && cell(164) == 0 { false } else {
+                // Up to 255 extension scalars, dot and one preceding scalar.
+                let keep = if n > 1028 { 1028 } else { n };
+                let origin = wrap_add(start, wrap_sub(n, keep));
+                let m = scalar_copy(1416000, origin, keep, false);
+                let k = scalar_copy(92600, wrap_add(ext, 1), length, false);
+                let dot = wrap_sub(wrap_sub(m, k), 1);
+                if m <= wrap_add(k, 1) || cell(wrap_add(1416000, dot)) != 46 { false } else {
+                    let base = wrap_add(1416001, dot);
+                    fold i in range(k) with selected = true {
+                        selected && utf8_simple_fold(cell(wrap_add(base, i))) == utf8_simple_fold(cell(wrap_add(92600, i)))
+                    }
+                }
+            }
         }
     }
 }

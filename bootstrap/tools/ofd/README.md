@@ -11,6 +11,8 @@ Build from the repository root on Linux x64. Replace `oil-linux-x64` with
 
 ```sh
 bootstrap/seeds/oil-linux-x64 build \
+  bootstrap/lib/utf8/codec.oil bootstrap/lib/utf8/unicode/fold_data.oil \
+  bootstrap/lib/utf8/unicode/classify.oil \
   bootstrap/tools/ofd/options.oil bootstrap/tools/ofd/filter.oil \
   bootstrap/tools/ofd/walk.oil bootstrap/tools/ofd/main.oil -o ./ofd
 ./ofd -j 1 -H -I -t f '' .
@@ -34,7 +36,7 @@ has a broader set of options. Timings for that command do not apply here.
   globs like `-pg '**/src/**/{lib,main}.rs'` can cross directory boundaries.
 - `-t` selects files, directories, symlinks, sockets, FIFOs, block or character
   devices. `-te` selects empty files or directories and `-tx` selects executable
-  files. Repeat `-e` to include multiple ASCII case-insensitive extensions.
+  files. Repeat `-e` to include multiple case-insensitive extensions.
 - Repeated `-S` bounds intersect. For example, `-S+1k -S-1KiB` includes
   1,000 through 1,024 bytes. Supported units run from bytes to terabytes
   or tebibytes. Overflowing sizes are rejected.
@@ -49,13 +51,18 @@ has a broader set of options. Timings for that command do not apply here.
   files. `--no-ignore-vcs`, `--no-require-git` and `--no-ignore-parent` adjust
   which rules load. Relative roots inherit rules back to the working
   directory. Global ignore files and linked Git worktrees are unsupported.
-- Patterns use byte-oriented ASCII smart case with `-i` and `-s` overrides.
+- Patterns use Unicode smart case with `-i` and `-s` overrides.
   `-F` selects literal substring matching, `--exact` matches the full basename,
   and `-g` supports `?`, `*`, character ranges and brace alternatives. Add
   required patterns with `--and`. Regex searches support anchors, groups,
   alternation, classes, escapes such as `\d`, and counted or unbounded
   repetitions. A Thompson state machine visits each instruction at most
-  once per input position. This is a subset of fd's regex syntax.
+  once per input position. Regex and fixed-string matching use Unicode
+  scalars. Globs use bytes and ASCII folding. Unicode properties include
+  `\p{L}`, `\p{Greek}`, `\p{Nd}`, and their negations. This is a subset
+  of fd's regex syntax. See the shared
+  [Unicode tables](../../lib/utf8/unicode) and their
+  [license](../../lib/utf8/unicode/LICENSE.txt).
 - `-0` gives NUL-delimited output. `--path-separator` selects a custom field
   separator. `--format` accepts `{}` for the path, `{/}` for the basename,
   `{//}` for the parent and `{.}` or `{/.}` for path or basename without
