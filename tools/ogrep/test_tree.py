@@ -170,6 +170,26 @@ def literal_rules(check, root):
     check([*options, "ignore-file-case-insensitive"], ".", cwd=root, exact=True)
 
 
+def grouped_rules(check, root):
+    # Names ending in 'a' and '!' collide in the last-byte prefilter.
+    # Groups can span ignore scopes, with regular globs between them.
+    for folder in [root, root / "child", root / "sibling"]:
+        folder.mkdir()
+        for name in ["meta", "met!", "test.rs", "test.py", "a.c", "README", "readme", "val"]:
+            (folder / name).touch()
+    options = ["files", "sort=path"]
+    for count in [1, 15, 16, 17, 32, 49]:
+        unmatched = [f"file{i}.x" for i in range(count)]
+        rules = ["met!", "*.rs", "[av]*", *unmatched, "test.??", "!*.rs", "README*"]
+        (root / ".ignore").write_text("\n".join(rules) + "\n")
+        child = ["!met!", "meta", "!val", *unmatched, "test.rs"]
+        (root / "child/.ignore").write_text("\n".join(child) + "\n")
+        check(options, ".", cwd=root, exact=True)
+        check([*options, "ignore-file-case-insensitive"], ".", cwd=root, exact=True)
+        globs = ["*", "!*.rs", *unmatched, "test.?s", "!met!", "!R*"]
+        check([*options, *["glob=" + s for s in globs]], ".", cwd=root, exact=True)
+
+
 def displays(check, root):
     (root / "dir/x").mkdir(parents=True)
     for name in ["dir/x/y", "dir/a", "dir/b", "a", "-"]:
@@ -467,6 +487,7 @@ def verify():
         repositories(check, Path(tmp) / "repository")
         glob_rules(check, Path(tmp) / "globs")
         literal_rules(check, Path(tmp) / "literals")
+        grouped_rules(check, Path(tmp) / "grouped")
         displays(check, Path(tmp) / "display")
         device_boundaries(check, Path(tmp) / "device")
         custom_types(check, Path(tmp) / "types")

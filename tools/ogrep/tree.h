@@ -19,12 +19,18 @@ static o_num o_tree_pcre2_version(void) {
 }
 
 typedef struct ot_rule {
-    struct ot_rule *next;
+    struct ot_rule *next, *skip;
     pcre2_code *code;
     size_t base, length;
+    uint64_t endings;
+    unsigned char group, first;
     o_bool exclude, relative, directory, suffix;
     char literal[];
 } ot_rule;
+
+static uint64_t ot_ending(char c) {
+    return UINT64_C(1) << ((unsigned char)c & 63);
+}
 
 // Convert only glob syntax. Never interpret a path component as a regex.
 typedef enum { OT_GLOB, OT_IGNORE, OT_TYPE } ot_syntax;
@@ -175,9 +181,22 @@ static o_num ot_add(ot_rule **rules, const char *s, size_t n, size_t base, ot_sy
         pcre2_code_free(code);
         return og_error("allocation failed");
     }
-    *rule = (ot_rule){*rules, code, base, length, exclude, relative, dir, suffix};
-    if (length)
+    *rule = (ot_rule){.next = *rules, .code = code, .base = base, .length = length,
+                      .exclude = exclude, .relative = relative, .directory = dir, .suffix = suffix};
+    if (length) {
         memcpy(rule->literal, s + suffix, length);
+        // Skip blocks of impossible suffixes without changing last-rule
+        // precedence. Collisions only make us check extra literal bytes.
+        rule->endings = ot_ending(s[n - 1]);
+        rule->group = 1;
+        rule->skip = *rules;
+        if (*rules && (*rules)->group && (*rules)->group < 16) {
+            rule->endings |= (*rules)->endings;
+            rule->group += (*rules)->group;
+            rule->skip = (*rules)->skip;
+        }
+    } else if (code && !relative && !fold && n && !strchr("*?[{}\\", s[0]))
+        rule->first = (unsigned char)s[0];
     *rules = rule;
     return 0;
 }
@@ -304,7 +323,13 @@ static int ot_select(ot_rule *rules, const FTSENT *e) {
         path += 2;
     if (ot.cwd && !strncmp(path, ot.cwd, ot.cwd_len) && path[ot.cwd_len] == '/')
         path += ot.cwd_len + 1;
-    for (ot_rule *r = rules; r; r = r->next) {
+    uint64_t ending = e->fts_namelen ? ot_ending(e->fts_name[e->fts_namelen - 1]) : 0;
+    for (ot_rule *r = rules, *next; r; r = next) {
+        if (r->group && !(ending & r->endings)) {
+            next = r->skip;
+            continue;
+        }
+        next = r->next;
         if (r->directory && e->fts_info != FTS_D)
             continue;
         if (!r->code) {
@@ -314,6 +339,8 @@ static int ot_select(ot_rule *rules, const FTSENT *e) {
                 return r->exclude ? -1 : 1;
             continue;
         }
+        if (r->first && r->first != (unsigned char)e->fts_name[0])
+            continue;
         if (!ot_match_ready())
             return -1;
         const char *text = r->relative ? path : e->fts_name;
