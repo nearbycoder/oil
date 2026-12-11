@@ -1,0 +1,31 @@
+// Show scalar index, byte position and decimal scalar for a short UI label.
+fn main() -> unit needs { args, native, stdout } {
+    let text = arg(0);
+    let size = len(text);
+    if size > 4096 { let ignored = fault("label exceeds 4096 bytes", size); };
+    for i in range(size) {
+        let stored = put_cell(i, byte_or(text, i, 0));
+    };
+    match utf8_validate(0, size) {
+        ok(count) {
+            let end = fold i in range(count) with pos = 0 {
+                match utf8_decode(0, size, pos) {
+                    ok(code) {
+                        write(i);
+                        write(" ");
+                        write(pos);
+                        write(" ");
+                        print(code);
+                        wrap_add(pos, utf8_width(code))
+                    }
+                    err(problem) { fault("invalid cursor at byte", pos) }
+                }
+            };
+            write(count);
+            write(" ");
+            write(end);
+            print(" end")
+        }
+        err(at) { let ignored = fault("invalid UTF-8 at byte", at); }
+    }
+}

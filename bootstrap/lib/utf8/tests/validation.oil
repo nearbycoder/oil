@@ -18,6 +18,7 @@ fn check_offset(r: result, expected: u64) -> unit needs { native } {
 
 fn main() -> unit needs { native, args, fs, stdout } {
     check_offset(utf8_validate(4194304, 1), 4194305);
+    check_offset(utf8_complete_prefix(0, 18446744073709551615), 4194305);
     check_offset(utf8_validate(4194305, 0), 4194305);
     check_offset(utf8_validate(18446744073709551615, 0), 4194305);
     check_offset(utf8_validate(0, 18446744073709551615), 4194305);
@@ -52,7 +53,9 @@ fn main() -> unit needs { native, args, fs, stdout } {
             }
         };
         let out = put_cell(wrap_add(2, cell(1)), answer);
-        let buffered = wrap_add(cell(1), 1);
+        let prefix = record_result(utf8_complete_prefix(data, n));
+        let prefix_out = put_cell(wrap_add(3, cell(1)), prefix);
+        let buffered = wrap_add(cell(1), 2);
         if buffered == 4096 {
             let written = write_cells(2, 4096);
             let reset = put_cell(1, 0);

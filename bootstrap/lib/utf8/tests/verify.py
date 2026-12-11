@@ -10,9 +10,9 @@ HERE = Path(__file__).resolve().parent.parent
 SEEDS = HERE.parents[1] / "seeds"
 
 
-def check_program(folder, name, libraries, executions):
+def check_program(folder, name, libraries, executions, source_dir="tests"):
     sources = [HERE / f"{lib}.oil" for lib in libraries]
-    sources.append(HERE / "tests" / f"{name}.oil")
+    sources.append(HERE / source_dir / f"{name}.oil")
     host = {"x86_64": "x64", "aarch64": "arm64"}[platform.machine()]
     runners = {host: []}
     for target, var in (("x64", "QEMU_X86_64"), ("arm64", "QEMU_AARCH64")):
@@ -28,9 +28,10 @@ def check_program(folder, name, libraries, executions):
             image = out.read_bytes()
             assert images.setdefault(target, image) == image, (machine, target, name)
             if machine == target:
-                for args, expected in executions:
-                    got = subprocess.run([*runner, out, *args], capture_output=True, timeout=90)
-                    assert got.returncode == 0 and not got.stderr, (machine, name, got.stderr)
+                for args, expected, stdin, status, stderr in executions:
+                    got = subprocess.run([*runner, out, *args], input=stdin, capture_output=True, timeout=90)
+                    if (got.returncode, got.stderr) != (status, stderr):
+                        raise AssertionError((machine, name, got.returncode, got.stderr, status, stderr))
                     if got.stdout != expected:
                         mismatch = next((i for i, pair in enumerate(zip(got.stdout, expected))
                                          if pair[0] != pair[1]), min(len(expected), len(got.stdout)))
@@ -80,8 +81,11 @@ def validation_fixture(folder):
         records.extend(raw)
         try:
             answers.append(len(raw.decode("utf-8", "strict")))
+            answers.append(len(raw))
         except UnicodeDecodeError as error:
             answers.append(128 + error.start)
+            partial = error.reason == "unexpected end of data"
+            answers.append(error.start if partial else 128 + error.start)
     assert len(records) < 4190206
     path = folder / "validation.bin"
     path.write_bytes(records)
@@ -110,18 +114,40 @@ def position_fixture(folder):
     return path, sum(1 + len(text.encode()) for text in samples)
 
 
+def stream_cases():
+    cases = []
+    for prefix in (0, 1, 4093, 4094, 4095, 4096, 8191):
+        for suffix in ("", "é", "雪", "🙂", "\x00🙂🚲"):
+            text = "x" * prefix + suffix
+            cases.append(([], f"{len(text)}\n".encode(), text.encode(), 0, b""))
+        for suffix in (b"\xc0", b"\xe0\x80", b"\xed\xa0", b"\xf0\x90\x80", b"\xf4\x8f\xbf?"):
+            text = b"x" * prefix + suffix
+            cases.append(([], b"", text, 2, f"invalid UTF-8 at byte {prefix}\n".encode()))
+    text = "a\0雪🙂" * 530000  # Larger than the cell workspace.
+    cases.append(([], f"{len(text)}\n".encode(), text.encode(), 0, b""))
+    return cases
+
+
 def main():
     with tempfile.TemporaryDirectory() as directory:
         folder = Path(directory)
         scalars = "".join(chr(c) for c in range(0x110000) if not 0xd800 <= c <= 0xdfff)
-        check_program(folder, "codec", ["codec"], [([], scalars.encode())])
+        check_program(folder, "codec", ["codec"], [([], scalars.encode(), b"", 0, b"")])
         print(f"Compared all {len(scalars):,} scalar encodings and round trips")
         args, answers = validation_fixture(folder)
-        check_program(folder, "validation", ["codec", "validate"], [(args, answers)])
-        print(f"Checked scalar counts and first errors in {len(answers):,} spans")
+        check_program(folder, "validation", ["codec", "validate"], [(args, answers, b"", 0, b"")])
+        print(f"Checked scalar counts and first errors in {len(answers) // 2:,} spans")
         path, positions = position_fixture(folder)
-        check_program(folder, "index", ["codec", "validate", "index"], [([path], b"")])
+        check_program(folder, "index", ["codec", "validate", "index"], [([path], b"", b"", 0, b"")])
         print(f"Checked conversion and navigation at {positions:,} byte positions")
+        check_program(folder, "count", ["codec", "validate"], stream_cases(), "examples")
+        cursors = [
+            (["Aé雪🙂"], b"0 0 65\n1 1 233\n2 3 38634\n3 6 128578\n4 10 end\n", b"", 0, b""),
+            ([""], b"0 0 end\n", b"", 0, b""),
+            ([b"hi\xed\xa0"], b"", b"", 2, b"invalid UTF-8 at byte 2\n"),
+            (["x" * 4097], b"", b"", 2, b"label exceeds 4096 bytes 4097\n"),
+        ]
+        check_program(folder, "cursor", ["codec", "validate"], cursors, "examples")
 
 
 if __name__ == "__main__":

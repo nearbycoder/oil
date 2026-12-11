@@ -62,6 +62,9 @@ fn main() -> unit needs { native, stdout } {
             } else { used };
             expect(utf8_encode(start, width, scalar), width);
             expect(utf8_decode(start, width, 0), scalar);
+            for i in range(width) {
+                expect(utf8_encoded_byte(scalar, i), cell(wrap_add(start, i)))
+            };
             wrap_add(start, width)
         }
     };

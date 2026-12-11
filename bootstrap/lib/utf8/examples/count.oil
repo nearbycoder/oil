@@ -1,0 +1,42 @@
+// Count Unicode scalars on stdin, including NULs. Cells 0..3 store the
+// consumed byte count, scalar count, tail size and EOF flag. Cells
+// 4..4102 hold up to three pending bytes followed by a 4096-byte read.
+fn process_page(size: u64) -> unit needs { native } {
+    if cell(0) > wrap_sub(18446744073709551615, size) {
+        let ignored = fault("input offset overflow", cell(0));
+    };
+    match utf8_complete_prefix(4, size) {
+        ok(consumed) {
+            let total = fold i in range(consumed) with count = cell(1) {
+                if utf8_continuation(cell(wrap_add(4, i))) { count }
+                else { wrap_add(count, 1) }
+            };
+            let tail = wrap_sub(size, consumed);
+            for i in range(tail) {
+                let dest = wrap_add(4, i);
+                let saved = put_cell(dest, cell(wrap_add(dest, consumed)));
+            };
+            let advance = put_cell(0, wrap_add(cell(0), consumed));
+            let counted = put_cell(1, total);
+            let pending = put_cell(2, tail);
+        }
+        err(at) { let ignored = fault("invalid UTF-8 at byte", wrap_add(cell(0), at)); }
+    }
+}
+
+fn main() -> unit needs { native, stdin, stdout } {
+    while cell(3) == 0 {
+        match read_cells(wrap_add(4, cell(2)), 4096) {
+            ok(n) {
+                if n == 0 {
+                    if cell(2) != 0 { let ignored = fault("invalid UTF-8 at byte", cell(0)); };
+                    let eof = put_cell(3, 1);
+                } else {
+                    process_page(wrap_add(cell(2), n))
+                }
+            }
+            err(code) { let ignored = fault("stdin error", code); }
+        }
+    };
+    print(cell(1))
+}
