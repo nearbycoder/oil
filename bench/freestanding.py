@@ -32,7 +32,7 @@ SOURCES = {
         "tools/ofd/walk.oil",
         "tools/ofd/main.oil",
     ],
-    "odu": ["tools/odu/inodes.oil", "tools/odu/walk.oil"],
+    "odu": ["lib/time/calendar.oil", "tools/odu/inodes.oil", "tools/odu/walk.oil"],
     "ojq": [
         "lib/ascii.oil",
         "tools/ojq/scan.oil",
