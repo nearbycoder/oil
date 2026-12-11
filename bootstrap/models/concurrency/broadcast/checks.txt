@@ -1,0 +1,9 @@
+6 1
+# Empty read and skip, both full, only one reader caught up.
+0 00010 01020
+222 00000 00000 00000
+202 00000 00000 00010 00010 00000
+# Space available once both have advanced. A skip affects only one reader.
+322 00000 00000 01010 00010 00000
+220 00000 00000 01020
+311 00000 00000 01020 00020 01000

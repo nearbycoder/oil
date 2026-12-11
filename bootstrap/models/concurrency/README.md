@@ -174,3 +174,12 @@ a three-tick cooldown. At the cutoff the first requester may probe.
 Elapsed time alone must never admit another request while that probe is
 in flight. Only the owner can report the result. The model has no probe
 timeout, so an absent response blocks future calls.
+
+## Broadcast retention
+
+[Broadcast](broadcast/model.oil) tracks a two-message retention window
+and two subscriber cursors. Action 0 publishes globally, 1 reads one
+message for the actor and 2 skips to the current tail for that actor.
+The reference uses independent backlog sizes. It blocks publication when
+either reader still needs both slots. This check models retention and
+backpressure, leaving payload ordering to the mailbox example.

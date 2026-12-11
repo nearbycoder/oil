@@ -1,0 +1,4 @@
+// Reclaiming a slot after the fastest reader passes it can lose data.
+fn retained(first: u64, second: u64) -> u64 {
+    if first > second { first } else { second }
+}

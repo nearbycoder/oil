@@ -1,0 +1,55 @@
+// One publisher, two subscribers, two retained messages. The actor
+// chooses the subscriber for read and skip events. Publishing is global.
+fn advance(state: u64, action: u64, actor: u64, now: u64) -> u64 {
+    let tail = state / 1000000;
+    let first = (state / 1000) % 1000;
+    let second = state % 1000;
+    if action == 0 {
+        let oldest = retained(first, second);
+        if sat_sub(tail, oldest) < 2 { wrap_add(state, 1000000) } else { state }
+    } else {
+        let cursor = if actor == 0 { first } else { second };
+        let next = if action == 2 { tail } else {
+            if cursor < tail { wrap_add(cursor, 1) } else { cursor }
+        };
+        let stride = if actor == 0 { 1000 } else { 1 };
+        wrap_add(state, wrap_mul(sat_sub(next, cursor), stride))
+    }
+}
+
+// Reference keeps two independent backlog sizes and the publish count.
+fn visible(state: u64) -> u64 {
+    let tail = state / 1000000;
+    let a = sat_sub(tail, (state / 1000) % 1000);
+    let b = sat_sub(tail, state % 1000);
+    wrap_add(wrap_mul(tail, 100), wrap_add(wrap_mul(a, 10), b))
+}
+
+fn expected(state: u64, action: u64, actor: u64, now: u64) -> u64 {
+    let a = (state / 10) % 10;
+    let b = state % 10;
+    if action == 0 {
+        if a < 2 && b < 2 { wrap_add(state, 111) } else { state }
+    } else {
+        let depth = if actor == 0 { a } else { b };
+        let drop = if action == 2 { depth } else { if depth == 0 { 0 } else { 1 } };
+        if actor == 0 { sat_sub(state, wrap_mul(drop, 10)) } else { sat_sub(state, drop) }
+    }
+}
+
+fn valid(state: u64) -> bool {
+    let tail = state / 1000000;
+    let a = (state / 1000) % 1000;
+    let b = state % 1000;
+    tail <= 256 && a <= tail && b <= tail && tail <= a + 2 && tail <= b + 2
+}
+
+model SlowReader {
+    initial 0;
+    actions 3;
+    actors 2;
+    step advance;
+    reference expected;
+    observe visible;
+    invariant valid;
+}

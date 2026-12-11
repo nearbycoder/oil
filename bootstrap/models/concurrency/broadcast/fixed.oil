@@ -1,0 +1,4 @@
+// Every subscriber must pass a sequence number before it can be reused.
+fn retained(first: u64, second: u64) -> u64 {
+    if first < second { first } else { second }
+}
