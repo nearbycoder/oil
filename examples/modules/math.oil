@@ -1,0 +1,7 @@
+fn clamp(value: u64, limit: u64) -> u64 {
+    if value > limit {
+        limit
+    } else {
+        value
+    }
+}

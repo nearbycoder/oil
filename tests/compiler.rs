@@ -505,3 +505,35 @@ fn fold_carries_multiple_fields_without_aliases() {
         "E020",
     );
 }
+
+#[test]
+fn modules_report_the_original_file_and_protect_sources() {
+    let root = tempdir().unwrap();
+    let entry = root.path().join("main.oil");
+    let dep = root.path().join("limit.oil");
+    let file = entry.to_str().unwrap();
+    fs::write(
+        &entry,
+        "use limit; fn main()->unit needs{stdout}{print(cap(8))}",
+    )
+    .unwrap();
+    fs::write(&dep, "// library\nfn cap(n:u64)->u64{n+1}").unwrap();
+    let result = oil(&["check", file, "--json"], "");
+    let r: Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(r["diagnostics"][0]["file"], dep.to_str().unwrap());
+    assert_eq!(r["diagnostics"][0]["line"], 2);
+    fs::write(&dep, "fn cap(n:u64)->u64{n%3}").unwrap();
+    assert_eq!(success(oil(&["run", file], "")), "2\n");
+    assert!(
+        !oil(&["build", file, "-o", dep.to_str().unwrap()], "")
+            .status
+            .success()
+    );
+    assert!(success(oil(&["fmt", file], "")).starts_with("use limit;"));
+    fs::write(&dep, "use main;").unwrap();
+    assert!(!oil(&["check", file], "").status.success());
+    assert_eq!(
+        success(oil(&["run", "examples/modules/main.oil"], "")),
+        "100\n"
+    );
+}

@@ -1,0 +1,4 @@
+use math;
+fn main() -> unit needs { stdout } {
+    print(clamp(157, 100))
+}

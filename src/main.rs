@@ -1,4 +1,6 @@
+mod project;
 use oil_lang::{check, describe, diagnostic, emit, eval, format, report, syntax};
+use project::Project;
 use serde_json::{Value, json};
 use std::{
     env, fs,
@@ -94,10 +96,11 @@ fn build(fs: &Module, wasm: bool, dest: &Path) -> Result<()> {
     fs::rename(file, dest).map_err(host)
 }
 
-fn command(cmd: &str, src: &str, path: &str, args: &[String]) -> Result<u8> {
+fn command(cmd: &str, project: &Project, args: &[String]) -> Result<u8> {
+    let src = &project.source;
     let fs = syntax::parse(src)?;
     if cmd == "fmt" && args.is_empty() {
-        print!("{}", format::module(src)?);
+        print!("{}", format::module(project.entry())?);
         return Ok(0);
     }
     check::check(&fs, &mut check::Cache::new())?;
@@ -129,10 +132,7 @@ fn command(cmd: &str, src: &str, path: &str, args: &[String]) -> Result<u8> {
             }
             let output =
                 output.ok_or_else(|| Error::new(0, "E000", "set the output path with -o FILE"))?;
-            if path != "-"
-                && let Ok(dest) = output.canonicalize()
-                && Some(dest) == Path::new(path).canonicalize().ok()
-            {
+            if project.contains(&output) {
                 return Err(Error::new(
                     0,
                     "E000",
@@ -178,9 +178,28 @@ fn cli() -> io::Result<u8> {
     } else {
         fs::read_to_string(path)
     };
+    let input = input.and_then(|s| Project::load(path, s));
     if machine {
         let mut result = match input {
-            Ok(src) => report(&src, &mut check::Cache::new(), false),
+            Ok(project) => {
+                let mut report = report(&project.source, &mut check::Cache::new(), false);
+                for section in ["definitions", "diagnostics"] {
+                    if let Some(list) = report.get_mut(section).and_then(Value::as_array_mut) {
+                        for item in list {
+                            let (path, text, at) =
+                                project.locate(item["byte"].as_u64().unwrap_or_default() as usize);
+                            item["file"] = json!(path);
+                            item["byte"] = json!(at);
+                            if section == "diagnostics" {
+                                let d = diagnostic(text, &Error::new(at, "", ""));
+                                item["line"] = d["line"].clone();
+                                item["column"] = d["column"].clone();
+                            }
+                        }
+                    }
+                }
+                report
+            }
             Err(e) => {
                 json!({"schema":"oil.check.v1","ok":false,"diagnostics":[diagnostic("",&host(e))]})
             }
@@ -189,11 +208,14 @@ fn cli() -> io::Result<u8> {
         println!("{result}");
         return Ok(if result["ok"] == true { 0 } else { 1 });
     }
-    let src = input?;
-    match command(cmd, &src, path, opts) {
+    let project = input?;
+    match command(cmd, &project, opts) {
         Ok(code) => Ok(code),
-        Err(err) => {
-            let d = diagnostic(&src, &err);
+        Err(mut err) => {
+            let (path, src, at) = project.locate(err.at);
+            err.at = at;
+            let path = path.display();
+            let d = diagnostic(src, &err);
             eprintln!(
                 "{path}:{}:{}  {}  {}",
                 d["line"], d["column"], err.code, err.message
