@@ -139,3 +139,24 @@ def base32_decode_vectors(v):
                     v.case(decode, b"A" * n, 7)
             else:
                 v.case(decode, b"AA======", 4)
+
+
+def percent_vectors(v):
+    from urllib.parse import quote_from_bytes
+    for form in ("true", "false"):
+        encode = f"codec_percent_encode(s,n,d,c,{form})"
+        decode = f"codec_percent_decode(s,n,d,c,{form})"
+        for raw in [*samples(), b"a b+%/&=*!~", "🌙".encode()]:
+            text = quote_from_bytes(raw, safe="*" if form == "true" else "")
+            if form == "true":
+                text = text.replace("%20", "+").replace("~", "%7E")
+            v.valid(encode, raw, text.encode())
+            v.valid(decode, text.encode(), raw)
+        v.valid(decode, b"%2b+%20", b"+  " if form == "true" else b"++ ")
+        v.valid(decode, b"%2520", b"%20")
+        for i in range(256):
+            if i not in b"0123456789ABCDEFabcdef":
+                v.case(decode, b"%20%" + bytes([i]) + b"0", 4)
+                v.case(decode, b"%200%0" + bytes([i]), 4)
+        for bad in (b"%", b"%A", b"ok%00%x"):
+            v.case(decode, bad, 7)

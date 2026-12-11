@@ -1,0 +1,86 @@
+// Combine common.oil and hex.oil before this file. Transform one URI
+// component or one form field at a time. No text encoding is assumed.
+fn codec_unescaped(c: u64, form: bool) -> bool {
+    let lower = c | 32;
+    (lower >= 97 && lower <= 122) || (c >= 48 && c <= 57) ||
+        c == 45 || c == 46 || c == 95 || (if form { c == 42 || c == 32 } else { c == 126 })
+}
+
+fn codec_percent_encoded_size(src: u64, n: u64, form: bool) -> result needs { native } {
+    if !codec_span(src, n) { err(1) } else {
+        let size = fold i in range(n) with total = n {
+            if codec_unescaped(packed_get(wrap_add(src, i)), form) { total }
+            else { wrap_add(total, 2) }
+        };
+        ok(size & 134217727)
+    }
+}
+
+fn codec_percent_encode(src: u64, n: u64, dst: u64, cap: u64, form: bool) -> result needs { native } {
+    let status = codec_buffers(src, n, dst, cap);
+    if status != 0 { err(status & 7) } else {
+        // Skip the size pass when the worst case already fits.
+        let fits = if cap >= wrap_mul(n, 3) { true } else {
+            match codec_percent_encoded_size(src, n, form) {
+                ok(size) { size <= cap }
+                err(code) { false }
+            }
+        };
+        if !fits { err(2) } else {
+            let end = fold i in range(n) with pos = dst {
+                let c = packed_get(wrap_add(src, i));
+                if codec_unescaped(c, form) {
+                    let raw = packed_set(pos, if c == 32 { 43 } else { c });
+                    wrap_add(pos, 1)
+                } else {
+                    let escape = packed_set(pos, 37);
+                    codec_hex_put(wrap_add(pos, 1), c, true);
+                    wrap_add(pos, 3)
+                }
+            };
+            ok(wrap_sub(end, dst) & 67108863)
+        }
+    }
+}
+
+// Every escape consumes exactly two extra bytes and must contain two
+// hexadecimal digits. A valid pair cannot contain another escape marker.
+fn codec_percent_decoded_size(src: u64, n: u64) -> result needs { native } {
+    if !codec_span(src, n) { err(1) } else {
+        fold i in range(n) with state = ok(n & 67108863) {
+            match state {
+                ok(count) {
+                    let pos = wrap_add(src, i);
+                    if packed_get(pos) != 37 { state } else {
+                        if wrap_sub(n, i) < 3 { err(7) } else {
+                            if codec_hex_pair(wrap_add(pos, 1)) > 255 { err(4) }
+                            else { ok(wrap_sub(count, 2) & 67108863) }
+                        }
+                    }
+                }
+                err(code) { state }
+            }
+        }
+    }
+}
+
+fn codec_percent_decode(src: u64, n: u64, dst: u64, cap: u64, form: bool) -> result needs { native } {
+    let status = codec_buffers(src, n, dst, cap);
+    if status != 0 { err(status & 7) } else {
+        match codec_percent_decoded_size(src, n) {
+            ok(size) {
+                if size > cap { err(2) } else {
+                    let end = fold i in range(size) with pos = src {
+                        let c = packed_get(pos);
+                        let byte = if c == 37 { codec_hex_pair(wrap_add(pos, 1)) }
+                            else { if form && c == 43 { 32 } else { c } };
+                        let placed = packed_set(wrap_add(dst, i), byte);
+                        wrap_add(pos, if c == 37 { 3 } else { 1 })
+                    };
+                    ok(size)
+                }
+            }
+            err(code) { err(code) }
+        }
+    }
+}

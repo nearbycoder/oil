@@ -58,3 +58,16 @@ uppercase alphabet and checks tail widths and unused bits.
 `codec_base32_decode(src, n, dst, cap, hex, pad)` follows the same strict
 padding policy as the Base64 decoder. Neither alphabet substitutes lookalike
 digits for letters.
+
+## URI components and form fields
+
+Compile [hex.oil](hex.oil) before [percent.oil](percent.oil).
+`codec_percent_encode(src, n, dst, cap, form)` escapes all bytes except
+ASCII alphanumerics and `-._~`. In form mode `*` replaces `~` in the
+safe set, spaces become `+`, and a literal `+` becomes `%2B`.
+`codec_percent_decode(src, n, dst, cap, form)` decodes each escape once.
+It rejects malformed escapes and treats `+` as space only in form mode.
+Other bytes pass through unchanged. Split query fields before decoding
+and handle character encoding separately. Plan with
+`codec_percent_encoded_size(src, n, form)` and
+`codec_percent_decoded_size(src, n)`.
