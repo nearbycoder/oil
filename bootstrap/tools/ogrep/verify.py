@@ -69,6 +69,17 @@ def cases(modern):
     for pos in (1, 2, 3, 4094, 4095, 4096, 4097, 4098, 4099, 8190, 8192, 8194):
         data = b"x" * pos + b"needle\nneedle\npartial need"
         yield ["-nbo", "--column", "needle"], data
+        yield ["-c", "needle"], data
+        yield ["-vc", "needle"], data
+    # The counting path only retains the prefix, even for a record
+    # larger than the output window. The second row below is unterminated.
+    yield ["-c", "needle"], b"xx\n" + b"q" * 4100000 + b"needle"
+    yield ["-c", "aaab"], b"a" * 4120 + b"b\n" + b"a" * 8190 + b"b"
+    yield ["-c", "needle"], b"nee\ndle"
+    yield ["-lc", "needle"], b"\xef\xbb\xbfneedleneedle"
+    yield ["-q", "needle"], b"n" * 4097 + b"eedle"
+    yield ["-c", "needle"], b"\xef"
+    yield ["-vc", "needle"], b"\xef\xbb"
     yield ["-n", "needle"], b"A" * 32768 + b"needle" + b"x" * 8192
     yield ["-c", "a" * 8191 + "b"], b"a" * 40000 + b"b\n"
     yield ["-bon", "--column", "needle"], b"x\n" * 100000 + b"a" * 3999994 + b"needle"
@@ -109,6 +120,29 @@ def invoke(command, args, data):
     return result.returncode, result.stdout, result.stderr
 
 
+def live(command):
+    # The upstream writer stays open. A command with a satisfied limit
+    # must finish without a further read or an EOF from the producer.
+    for args, expected in [
+        (["-c", "-m1", "abcd"], b"1\n"),
+        (["-q", "abcd"], b""),
+        (["-l", "abcd"], b"<stdin>\n"),
+        (["-m1", "-n", "abcd"], b"1:abcd\n"),
+    ]:
+        with subprocess.Popen([*command, *args], stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+            try:
+                proc.stdin.write(b"abcd\n")
+                proc.stdin.flush()
+                status = proc.wait(timeout=5)
+                output = proc.stdout.read()
+                if status or output != expected:
+                    raise AssertionError((args, status, output, proc.stderr.read()))
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+
+
 def verify(command):
     reference = [os.getenv("RG", "rg"), "--no-config", "-F"]
     version = subprocess.check_output([reference[0], "--version"]).split()[1].decode()
@@ -129,7 +163,8 @@ def verify(command):
         status, out, err = invoke(command, args, data)
         if status != 2 or out or error not in err:
             raise AssertionError((args[:1], status, out[:100], err[:100]))
-    print(f"ogrep {Path(command[-1]).name}: {i} rg {version} comparisons and 4 limit checks passed")
+    live(command)
+    print(f"ogrep {Path(command[-1]).name}: {i} rg {version} comparisons, 4 limit and 4 live pipe checks passed")
 
 
 if __name__ == "__main__":

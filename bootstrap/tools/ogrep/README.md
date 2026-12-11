@@ -46,8 +46,14 @@ the window the reader moves just that suffix to the beginning. Empty
 patterns, short reads, UTF-8 BOMs, final records without a newline and
 binary offsets have separate test cases.
 
-Limits are one literal of at most 8,192 bytes and records of at most
-4,000,000 bytes each, excluding the LF or NUL terminator. Earlier output
+For plain line counting, quiet mode and listing, the matcher carries only a
+prefix length across reads. These modes support unbounded record lengths
+when the literal is nonempty, case-sensitive and unanchored. For example,
+`-Fc needle` and `-Fvc needle` never need to save a full record. The `-o`
+and `--count-matches` count modes use the general reader.
+
+The literal limit is 8,192 bytes. The general reader supports records of at
+most 4,000,000 bytes, excluding the LF or NUL terminator. Earlier output
 may already have been written when a later record exceeds the bound.
 There is no overall file-size limit. Option and literal setup uses the
 seed's byte access by index and can be expensive on long arguments.
