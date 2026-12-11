@@ -22,6 +22,17 @@ CASES = [
     (["{print $(NF-1), $1%3, $1+0}"], "13 hi bye\n2.5 foo bar\n"),
     (["-v", "x=4", "BEGIN { print x+3 } END {print NR}"], "\n\n"),
     (["BEGIN {print 1/0}"], ""),
+    (["/foo/"], "foo\nbar\nfood\n"),
+    (['$1 ~ /^[A-Z]/ && $2 > 3 {print $1 ":" $2}'], "Amy 20\nBob 2\njoe 22\n"),
+    (
+        ['NR==1 {next} $1!="bad" {print NR, ($2 > 2) ? "large" : "small"}'],
+        "header\nok 1\nbad 3\nok 8\n",
+    ),
+    (["/start/,/end/"], "no\nstart\nmiddle\nend\nnone\nstart\n"),
+    (["{ if (NF==1) print $1; else {print $2} }"], "one\na b\n"),
+    (['$1 !~ "z" && $1 > "a" { n++ } END {print n}'], "a\nb\nz\n"),
+    (["NR==2 {exit 7} END {print NR}"], "a\nb\nc\n"),
+    (["!/^#/ && NF"], "# red\ncode\n\n"),
 ]
 
 
