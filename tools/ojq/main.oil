@@ -1,4 +1,5 @@
-record Scan(filter: u64, literal: bool, status: u64);
+// Filter and positional are argv indices, with argc() meaning unset.
+record Scan(filter: u64, positional: u64, next: u64, literal: bool, status: u64);
 extern fn jq_option(name: bytes, key: bytes, value: bytes) -> u64 needs { native };
 extern fn jq_init(filter: bytes) -> u64 needs { native };
 extern fn jq_input(path: bytes) -> u64 needs { native };
@@ -30,52 +31,119 @@ fn flag(name: bytes) -> u64 needs { native } {
     }
 }
 
-fn flags(word: bytes) -> u64 needs { native } {
-    if starts_with(word, "--") {
-        flag(skip(word, 2))
+fn arity(name: bytes) -> u64[0..=2] {
+    if equal(name, "arg") || equal(name, "argjson") || equal(name, "slurpfile") || equal(name, "rawfile") {
+        2
     } else {
-        fold c in bytes(skip(word, 1)) with code = 0 {
-            if code == 0 {
-                flag(short_name(c))
+        if equal(name, "indent") {
+            1
+        } else {
+            0
+        }
+    }
+}
+
+// jq accepts an optional sign and leading zeroes. The host expects
+// unsigned decimal digits or the literal -1 for tab indentation.
+fn indentation(value: bytes) -> bytes {
+    let digits = skip(value, 1);
+    let magnitude = decimal_or(digits, 8);
+    if starts_with(value, "+") && magnitude <= 7 {
+        digits
+    } else {
+        if starts_with(value, "-") && magnitude <= 1 {
+            if magnitude == 0 {
+                "0"
             } else {
-                code
+                "-1"
             }
+        } else {
+            value
+        }
+    }
+}
+
+fn apply(name: bytes, first: u64, count: u64) -> u64 needs { native, args, fs } {
+    if count == 2 {
+        jq_option(name, arg(first), arg(sat_add(first, 1)))
+    } else {
+        if count == 1 {
+            jq_option(name, "", indentation(arg(first)))
+        } else {
+            flag(name)
+        }
+    }
+}
+
+fn long_option(state: Scan, i: u64, name: bytes, queue: bool) -> Scan needs { native, args, fs } {
+    let first = sat_add(i, 1);
+    if equal(name, "args") || equal(name, "jsonargs") {
+        Scan(state.filter, i, first, false, 0)
+    } else {
+        let count = arity(name);
+        let next = sat_add(first, count);
+        let code = if next > argc() {
+            2
+        } else {
+            if queue {
+                0
+            } else {
+                apply(name, first, count)
+            }
+        };
+        Scan(state.filter, state.positional, next, false, code)
+    }
+}
+
+fn option(state: Scan, i: u64, word: bytes, queue: bool) -> Scan needs { native, args, fs } {
+    if equal(word, "--") {
+        Scan(state.filter, state.positional, state.next, true, 0)
+    } else {
+        if starts_with(word, "--") {
+            long_option(state, i, skip(word, 2), queue)
+        } else {
+            let status = fold c in bytes(skip(word, 1)) with code = 0 {
+                if queue || code != 0 {
+                    code
+                } else {
+                    flag(short_name(c))
+                }
+            };
+            Scan(state.filter, state.positional, state.next, false, status)
         }
     }
 }
 
 fn operand(state: Scan, i: u64, queue: bool) -> Scan needs { native, args } {
     if state.filter == argc() {
-        Scan(i, state.literal, 0)
+        Scan(i, state.positional, state.next, state.literal, 0)
     } else {
-        if queue {
-            Scan(state.filter, state.literal, jq_input(arg(i)))
-        } else {
+        let file = state.positional == argc();
+        if queue != file {
             state
+        } else {
+            let code = if file {
+                jq_input(arg(i))
+            } else {
+                jq_option(skip(arg(state.positional), 2), "", arg(i))
+            };
+            Scan(state.filter, state.positional, state.next, state.literal, code)
         }
     }
 }
 
 // Options can follow the filter and even the files. Walk argv twice so
 // all options precede compilation, then queue only the input operands.
-fn scan(queue: bool) -> Scan needs { native, args } {
-    fold i in range(argc()) with state = Scan(argc(), false, 0) {
-        if state.status != 0 {
+fn scan(queue: bool) -> Scan needs { native, args, fs } {
+    fold i in range(argc()) with state = Scan(argc(), argc(), 0, false, 0) {
+        if state.status != 0 || i < state.next {
             state
         } else {
             let word = arg(i);
             if state.literal || !is_option(word) {
                 operand(state, i, queue)
             } else {
-                if equal(word, "--") {
-                    Scan(state.filter, true, 0)
-                } else {
-                    if queue {
-                        state
-                    } else {
-                        Scan(state.filter, false, flags(word))
-                    }
-                }
+                option(state, i, word, queue)
             }
         }
     }
@@ -110,10 +178,16 @@ fn finish(status: u64) -> u64[0..=255] needs { native, fs, stdin, stdout } {
 }
 
 fn main() -> u64[0..=255] needs { native, args, fs, stdin, stdout } {
-    let status = prepare(scan(false));
-    if status == 0 {
-        finish(scan(true).status)
+    let options = scan(false);
+    // A missing option operand is a usage error before compilation.
+    if options.next > argc() {
+        2
     } else {
-        finish(status)
+        let status = prepare(options);
+        if status == 0 {
+            finish(scan(true).status)
+        } else {
+            finish(status)
+        }
     }
 }

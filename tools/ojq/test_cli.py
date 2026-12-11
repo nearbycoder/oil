@@ -101,6 +101,25 @@ def main():
         compare(["--unknown", "."])
         compare(["-nXr", "1"])
         compare([".", "-x"], b"true")
+
+        compare(["-nc", "--arg", "s", "hello", "--argjson", "j", '{"k":2}', "[$s,$j,$ARGS]"])
+        compare(["-n", "--arg", "x", "", "$x", "--arg", "x", "second"])
+        compare(["-n", "$ARGS", "--arg", "a", "--", "--arg", "b", "-n"])
+        compare(["[$v, .]", "a.json", "--argjson", "v", "false", "b.json", "-c"])
+        compare(["-n", "--slurpfile", "a", "a.json", "--rawfile", "b", "b.json", "[$a,$b]"])
+        compare(["-n", "--args", "$ARGS", "", "two words", "-1", "--", "-n", "--"])
+        compare(["-n", "$ARGS", "--jsonargs", "true", "-2", '[1, "x"]'])
+        compare(["-n", "--args", "$ARGS", "1", "--jsonargs", "2", "--args", "3"])
+        compare(["[$ARGS, .]", "a.json", "--args", "value", "--arg", "x", "-", "-c"])
+        compare(["-n", "--jsonargs", "$ARGS", "not-json"])
+        compare(["-n", "--argjson", "v", "{", "$v"])
+        compare(["-n", "--rawfile", "v", "missing", "$v"])
+        for option in ("arg", "argjson", "rawfile", "slurpfile"):
+            compare(["--" + option])
+            compare([".", "--" + option, "x"], b"1")
+        compare(["--indent"])
+        for indent in ("-1", "-01", "-0", "0", "+4", "4", "7", "8", "-2", "x", "+-1"):
+            compare([".", "--indent", indent], b'{"a":[1,2]}')
         print(f"ojq CLI passed {count} jq comparisons")
 
 
