@@ -133,5 +133,5 @@ the measurements and remaining gaps for the general commands.
 - [x] 96. Offer a CSV export of the displayed measurements with units, query names and sample counts.
 - [x] 97. Expose a link to the prior general-command measurements next to the current study.
 - [ ] 98. Measure layout shift on reload at desktop and mobile sizes with delayed fonts and data.
-- [ ] 99. Build a keyboard-navigable list in [Crude](https://github.com/nearbycoder/crude) and replay focus transitions in its own repository.
-- [ ] 100. Render a Crude example on both Linux targets and compare the resulting pixel buffers byte for byte.
+- [x] 99. Build a keyboard-navigable list in [Crude](https://github.com/nearbycoder/crude/blob/main/examples/list.oil) and replay focus transitions in its own repository.
+- [x] 100. [Render a Crude example](https://github.com/nearbycoder/crude/blob/main/tests/verify.sh) on both Linux targets and compare the resulting pixel buffers byte for byte.
