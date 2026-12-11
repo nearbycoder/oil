@@ -93,3 +93,8 @@ in a `u64`, including the minimum signed integer.
 [checksum.oil](checksum.oil) provides `codec_adler32(src, n, previous)`.
 Start with `previous = 1`. Each successful call returns `ok(checksum)`,
 which can seed the next block. Both 16-bit sums must be below 65,521.
+
+`codec_crc32(src, n, previous)` implements the IEEE CRC used by PNG and
+gzip. `codec_crc32c(src, n, previous)` uses the Castagnoli polynomial.
+Both start with `previous = 0` and accept any prior unsigned 32-bit
+checksum. The table-free implementations reserve no workspace.

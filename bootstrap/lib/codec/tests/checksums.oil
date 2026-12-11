@@ -23,3 +23,18 @@ fn adler_test(src: u64, n: u64, dst: u64, cap: u64, split: bool) -> result needs
         err(code) { err(code) }
     }
 }
+
+fn crc_update(src: u64, n: u64, previous: u64, castagnoli: bool) -> result needs { native } {
+    if castagnoli { codec_crc32c(src, n, previous) } else { codec_crc32(src, n, previous) }
+}
+
+fn crc_test(src: u64, n: u64, dst: u64, cap: u64, split: bool, castagnoli: bool) -> result needs { native } {
+    let width = if split { n / 2 } else { 0 };
+    match crc_update(src, width, 0, castagnoli) {
+        ok(first) {
+            let rest = crc_update(wrap_add(src, width), wrap_sub(n, width), first, castagnoli);
+            checksum_result(rest, dst, cap)
+        }
+        err(code) { err(code) }
+    }
+}

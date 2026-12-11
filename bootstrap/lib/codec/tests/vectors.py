@@ -218,3 +218,26 @@ def adler_vectors(v):
     for seed in (65521, 65521 << 16, 1 << 32):
         v.case(f"codec_adler32(s,n,{seed})", b"", 4)
     v.case("codec_adler32(33554432,1,1)", b"", 1)
+
+
+def crc32c(raw):
+    # MSB-first division with bit-reversed input and output.
+    crc = 0xFFFFFFFF
+    for byte in raw:
+        crc ^= int(f"{byte:08b}"[::-1], 2) << 24
+        for _ in range(8):
+            crc = ((crc << 1) ^ (0x1EDC6F41 if crc & 0x80000000 else 0)) & 0xFFFFFFFF
+    return int(f"{crc ^ 0xFFFFFFFF:032b}"[::-1], 2)
+
+
+def crc_vectors(v):
+    import zlib
+    assert crc32c(b"123456789") == 0xE3069283
+    for raw in checksum_samples():
+        for mode, reference in (("false", zlib.crc32), ("true", crc32c)):
+            digest = reference(raw).to_bytes(4, "little")
+            for split in ("false", "true"):
+                v.case(f"crc_test(s,n,d,c,{split},{mode})", raw, digest)
+    for name in ("codec_crc32", "codec_crc32c"):
+        v.case(f"{name}(s,n,4294967296)", b"", 4)
+        v.case(f"{name}(33554432,1,0)", b"", 1)

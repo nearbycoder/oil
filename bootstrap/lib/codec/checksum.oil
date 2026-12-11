@@ -24,3 +24,30 @@ fn codec_adler32(src: u64, n: u64, previous: u64) -> result needs { native } {
         }
     }
 }
+
+// Reflected byte-at-a-time CRC. A final XOR at each boundary lets callers
+// pass the previous published checksum directly into the next call.
+fn codec_crc_step(value: u64, polynomial: u64) -> u64 {
+    fold bit in range(8) with state = value {
+        (state / 2) ^ (wrap_sub(0, state & 1) & polynomial)
+    }
+}
+
+fn codec_crc_reflected(src: u64, n: u64, previous: u64, polynomial: u64) -> result needs { native } {
+    if !codec_span(src, n) { err(1) } else {
+        if previous > 4294967295 { err(4) } else {
+            let crc = fold i in range(n) with state = previous ^ 4294967295 {
+                codec_crc_step(state ^ packed_get(wrap_add(src, i)), polynomial)
+            };
+            ok((crc ^ 4294967295) & 4294967295)
+        }
+    }
+}
+
+fn codec_crc32(src: u64, n: u64, previous: u64) -> result needs { native } {
+    codec_crc_reflected(src, n, previous, 3988292384)
+}
+
+fn codec_crc32c(src: u64, n: u64, previous: u64) -> result needs { native } {
+    codec_crc_reflected(src, n, previous, 2197175160)
+}
