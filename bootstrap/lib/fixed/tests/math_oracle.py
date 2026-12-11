@@ -222,6 +222,47 @@ def paths():
         yield (a, b, c, d, t), {"quadratic": q, "cubic": cubic}
 
 
+def timing():
+    rng = Random(2915)
+    samples = [(Z+rng.randrange(S+1), Z+rng.randrange(S+1), Z+rng.randint(-2*S, 3*S),
+                Z+rng.randrange(S+1), Z+rng.randint(-2*S, 3*S)) for _ in range(256)]
+    controls = [(0, 0), (0, S), (S, 0), (S, S), (S//4, S//4),
+                (420000, 580000), (-1, S), (S, S+1)]
+    for x1, x2 in controls:
+        for t in (-1, 0, 1, 2, 500, S//2-1, S//2, S//2+1, S-1, S, S+1):
+            samples.append((Z+t, Z+x1, Z-S, Z+x2, Z+2*S))
+    for x in EDGE:
+        samples.extend(((Z, x, Z, Z, Z), (Z, Z, x, Z, Z), (x, Z, Z, Z, Z)))
+    for a, b, c, d, e in samples:
+        parameter = value = "e1"
+        if valid(a, b, d):
+            if not (Z <= b <= Z+S and Z <= d <= Z+S):
+                parameter = "e4"
+            elif not Z <= a <= Z+S:
+                parameter = "e5"
+            else:
+                # Rational bisection in [0, 1]. The polynomial is monotone
+                # even with reversed abscissae such as x1=1 and x2=0.
+                lo, hi = Fraction(0), Fraction(1)
+                for _ in range(90):
+                    v = (lo+hi)/2
+                    u = 1-v
+                    x = 3*u*u*v*(b-Z) + 3*u*v*v*(d-Z) + v**3*S
+                    if x <= a-Z:
+                        lo = v
+                    else:
+                        hi = v
+                parameter = Z+nearest(lo*S)
+            if valid(c, e):
+                if isinstance(parameter, str):
+                    value = parameter
+                else:
+                    v = Fraction(parameter-Z, S)
+                    u = 1-v
+                    value = Z+nearest(3*u*u*v*(c-Z)+3*u*v*v*(e-Z)+v**3*S)
+        yield (a, b, c, d, e), {"inverse": parameter, "ease": value}
+
+
 if __name__ == "__main__":
     groups = {"root": roots}
     groups["lengths"] = lengths
@@ -231,5 +272,6 @@ if __name__ == "__main__":
     groups["easing"] = easing
     groups["cycles"] = cycles
     groups["paths"] = paths
+    groups["timing"] = timing
     count = sum(verify(sys.argv[1:], name, list(cases())) for name, cases in groups.items())
     print(f"{count} geometry and motion comparisons passed for {Path(sys.argv[-1]).name}")

@@ -188,3 +188,10 @@ one axis of a quadratic or cubic Bézier path. Pass control coordinates
 in order, including start and end. Use the same encoded progress `t`
 for each axis. Integer Bernstein weights preserve sub-tick contributions
 until the final rounding, including on curves crossing the origin.
+
+`fixed_bezier_parameter(time, x1, x2)` inverts a cubic timing curve from
+(0, 0) to (1, 1). Both x controls must lie in [0, 1] or the call returns
+error 4. It resolves the nearest millionth of the parameter using 20
+exact comparisons. `fixed_bezier_ease(time, x1, y1, x2, y2)` then evaluates
+y at that parameter. Y controls may overshoot. Very large y controls
+can amplify the half-tick parameter rounding error.
