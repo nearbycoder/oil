@@ -390,7 +390,7 @@ static o_num og_validate(const og_pattern *p) {
 // can still stream. In particular a piped -m1 need not wait for EOF.
 // Be conservative about classes, inline flags, anchors and PCRE extensions.
 static o_bool og_needs_subject(void) {
-    if (og.pcre || og.full)
+    if (og.pcre || og.full || og.crlf)
         return 1;
     for (size_t i = 0; i < og.length; i++) {
         const og_pattern *p = &og.patterns[i];
@@ -417,8 +417,7 @@ static o_num o_search_init(void) {
         return og_error("missing pattern or invalid search state");
     if (og.multiline && !og_needs_subject())
         og.multiline = 0;
-    if (og.multiline && (og.mode == OG_JSON || og.invert || og.replacement || og.before ||
-                         og.after || og.passthru || og.null_data || og.stop))
+    if (og.multiline && (og.mode == OG_JSON || og.replacement))
         return og_error("unsupported multiline output combination");
     if (og.column && !og.hide_number)
         og.number = 1;
@@ -463,8 +462,11 @@ static o_num o_search_init(void) {
             left = og.multiline ? "^(?:" : "\\A(?:";
             right = og.multiline ? ")$" : ")\\z";
         }
-        size_t length = strlen(left);
-        memcpy(regex, left, length);
+        const char *newline = og.multiline && og.crlf ? "(*ANYCRLF)" : "";
+        size_t length = strlen(newline);
+        memcpy(regex, newline, length);
+        memcpy(regex + length, left, strlen(left));
+        length += strlen(left);
         for (size_t j = 0; j < p->size; j++) {
             unsigned char c = p->text[j];
             if (og.fixed && c && strchr("^$\\.*+?()[]{}|", c))
@@ -943,15 +945,19 @@ typedef struct {
 } og_context;
 
 static void og_context_line(o_bytes path, og_row row) {
+    o_bytes line = row.text;
+    if (og.crlf && row.terminated && line.n && line.p[line.n - 1] == '\r')
+        line.n--;
+    // Inverted searches can have matching subspans in context rows.
+    if (og.multiline && row.terminated)
+        line.n = row.text.n + 1;
+    og_pattern *match = og.invert && (og.mode == OG_JSON || og.column) ? og_find(line, 0) : NULL;
     if (og.mode == OG_JSON) {
-        o_bytes line = row.text;
-        if (og.crlf && row.terminated && line.n && line.p[line.n - 1] == '\r')
-            line.n--;
-        // Inverted searches can have matching subspans in context rows.
-        og_json_row(path, row, line, og.invert ? og_find(line, 0) : NULL, 1);
+        og_json_row(path, row, line, match, 1);
         return;
     }
-    og_prefix(path, row.number, row.offset, 0, '-');
+    o_num column = match ? pcre2_get_ovector_pointer(match->match)[0] + 1 : 0;
+    og_prefix(path, row.number, row.offset, column, '-');
     og_display(row.text, row.terminated, 1, NULL, row.text);
     og_end(row.terminated);
 }
@@ -962,7 +968,8 @@ static void og_pop(og_context *ctx) {
     if (!ctx->head)
         ctx->tail = NULL;
     ctx->length--;
-    free((void *)node->row.text.p);
+    if (!og.multiline)
+        free((void *)node->row.text.p);
     free(node);
 }
 
@@ -980,12 +987,16 @@ static void og_before(og_context *ctx, o_bytes path, og_row row) {
             og_error("context allocation failed");
             return;
         }
-        // A JSON context event includes the original line terminator.
-        row.text.p = (unsigned char *)og_copy((o_bytes){row.text.p, row.text.n + row.terminated});
-        if (!row.text.p) {
-            free(node);
-            og_error("context allocation failed");
-            return;
+        // Streaming reuses its input buffer. A multiline row is already
+        // backed by the resident subject until the context queue drains.
+        if (!og.multiline) {
+            o_bytes original = {row.text.p, row.text.n + row.terminated};
+            row.text.p = (unsigned char *)og_copy(original);
+            if (!row.text.p) {
+                free(node);
+                og_error("context allocation failed");
+                return;
+            }
         }
         *node = (og_pending){.row = row};
         if (ctx->tail)
@@ -1024,6 +1035,175 @@ static void og_begin_output(o_bytes path) {
     og.printed = 1;
 }
 
+// A match covers the records containing its bytes. If it ends immediately
+// after a delimiter, the following record is not part of that match.
+static size_t og_until(o_bytes text, size_t at) {
+    const unsigned char *p = memchr(text.p + at, og_delimiter(), text.n - at);
+    return p ? (size_t)(p - text.p) + 1 : text.n;
+}
+
+static og_row og_record(o_bytes text, size_t at, o_num number) {
+    size_t end = og_until(text, at);
+    o_bool terminated = text.p[end - 1] == og_delimiter();
+    return (og_row){{text.p + at, end - at - terminated}, number, at, terminated};
+}
+
+static size_t og_after(og_row row) {
+    return row.offset + row.text.n + row.terminated;
+}
+
+static void og_multiline_line(o_bytes path, og_row row, size_t column) {
+    og_prefix(path, row.number, row.offset, column, ':');
+    og_display(row.text, row.terminated, 0, NULL, row.text);
+    // Column-aware multiline rendering reconstructs each line break.
+    og_end(row.terminated && (!og.column || o_ends_with(row.text, O_BYTES("\r"))));
+}
+
+// Each -o fragment uses the offset of the match, including continuations
+// on later records. --vimgrep instead prints the first record of each hit.
+static void og_fragment(o_bytes path, o_bytes text, og_row *row, size_t group, size_t from,
+                        size_t to) {
+    if (from == to)
+        return;
+    while (og_after(*row) <= from)
+        *row = og_record(text, og_after(*row), row->number + 1);
+    if (!og.only) {
+        og_multiline_line(path, *row, from - row->offset + 1);
+        return;
+    }
+    for (;;) {
+        size_t end = row->offset + row->text.n;
+        if (og.crlf && row->terminated && row->text.n && text.p[end - 1] == '\r')
+            end--;
+        size_t lo = from > row->offset ? from : row->offset;
+        size_t hi = to < end ? to : end;
+        if (hi > lo) {
+            og_prefix(path, row->number, from, from - group + 1, ':');
+            og_display((o_bytes){text.p + lo, hi - lo}, 0, 0, NULL, text);
+            og_end(0);
+        }
+        if (og_after(*row) >= to)
+            break;
+        *row = og_record(text, og_after(*row), row->number + 1);
+    }
+}
+
+// Walk records and match spans together. A run can cover several records,
+// and another match can begin in its last record. Emit each covered record
+// once, counting occurrences independently of printed rows and context.
+static void og_multiline_rows(o_bytes text, o_bytes path, o_num *selected, o_num *count) {
+    og_context ctx = {0};
+    size_t start = 0, group = 0, previous = 0, column = 0;
+    o_num number = 1, skipped = 0;
+    o_bool display = og.mode == OG_LINES && !og.quiet, started = 0;
+    og_pattern *match = og_find(text, 0);
+    while (!og.failed && start < text.n) {
+        o_bool limited = !og.invert && *count >= og.max;
+        if ((limited || (!match && !og.invert)) && !ctx.remaining && !(display && og.passthru))
+            break;
+        og_row row = og_record(text, start, number);
+        size_t end = og_after(row);
+        // Beyond the limit rg examines trailing context one row at a
+        // time. A new spanning match cannot extend the context window.
+        if (limited) {
+            og_pattern *extra = og.passthru ? NULL : og_find(row.text, 0);
+            if (extra) {
+                og_render(path, row, row.text, extra);
+                ctx.remaining--;
+                ++*selected;
+            } else
+                og_before(&ctx, path, row);
+            number++;
+            start = end;
+            continue;
+        }
+        size_t *span = match ? pcre2_get_ovector_pointer(match->match) : NULL;
+        o_bool found = span && span[0] < end;
+        o_bool keep = found != og.invert;
+        if (display && !started && (keep || og.passthru)) {
+            og_begin_output(path);
+            started = 1;
+        }
+        if (!keep) {
+            // Inverting a spanning match skips all covered records. Resume
+            // the matcher at the first complete record outside this range.
+            if (found && span[1] > end)
+                end = og_until(text, span[1] - 1);
+            do {
+                if (display)
+                    og_before(&ctx, path, row);
+                start = og_after(row);
+                number++;
+                if (start < end)
+                    row = og_record(text, start, number);
+            } while (!og.failed && start < end);
+            if (found)
+                match = ++skipped >= og.max ? NULL : og_find(text, start);
+            continue;
+        }
+        if (og.quiet || og.mode == OG_FILES || og.mode == OG_WITHOUT) {
+            ++*selected;
+            break;
+        }
+        if (display) {
+            // Printing inverted context can reuse PCRE's capture storage.
+            o_bool refresh = ctx.head && og.invert && og.column && match;
+            og_flush_before(&ctx, path, row);
+            if (refresh)
+                match = og_find(text, end);
+        }
+        if (!found) {
+            ++*selected;
+            ++*count;
+            if (display)
+                og_render(path, row, row.text, NULL);
+            start = end;
+            number++;
+            continue;
+        }
+        if (!previous || previous != start) {
+            group = start;
+            column = span[0] - start + 1;
+        }
+        og_row fragment = row;
+        do {
+            if (span[1] < span[0] || span[1] > text.n) {
+                og_error("invalid pattern span");
+                break;
+            }
+            if (span[1] > end) {
+                if (*count >= og.max) {
+                    // Counts include every occurrence beginning on the
+                    // last selected record, even if the next line is cut.
+                    ++*count;
+                    break;
+                }
+                end = og_until(text, span[1] - 1);
+            }
+            if (display && (og.only || og.vimgrep))
+                og_fragment(path, text, &fragment, group, span[0], span[1]);
+            ++*count;
+            match = og_next(text, match);
+            span = match ? pcre2_get_ovector_pointer(match->match) : NULL;
+        } while (span && span[0] < end);
+        previous = end;
+        do {
+            if (display && !og.only && !og.vimgrep)
+                og_multiline_line(path, row, column);
+            ctx.last = number;
+            ++*selected;
+            start = og_after(row);
+            number++;
+            if (start < end)
+                row = og_record(text, start, number);
+        } while (start < end);
+        if (span && span[0] < end)
+            match = og_find(text, end);
+    }
+    while (ctx.head)
+        og_pop(&ctx);
+}
+
 // Unbounded multiline expressions can span the whole input. Buffer only when
 // -U is requested, then walk records and match offsets together in one pass.
 static void og_multiline(FILE *f, o_bytes path, o_num *selected, o_num *count) {
@@ -1049,60 +1229,7 @@ static void og_multiline(FILE *f, o_bytes path, o_num *selected, o_num *count) {
             goto done;
         }
     }
-    o_bytes text = {data, n};
-    size_t start = 0, end = 0, row = 1, last = 0, group_start = 0, group_col = 0;
-    o_bool display = og.mode == OG_LINES && !og.quiet;
-    for (og_pattern *match = og_find(text, 0); match; match = og_next(text, match)) {
-        size_t *ov = pcre2_get_ovector_pointer(match->match);
-        if (ov[0] >= n)
-            break;
-        if (ov[1] < ov[0] || ov[1] > n) {
-            og_error("invalid pattern span");
-            break;
-        }
-        while (end <= ov[0]) {
-            if (end)
-                ++row;
-            start = end;
-            unsigned char *lf = memchr(data + start, '\n', n - start);
-            end = lf ? (size_t)(lf - data) + 1 : n;
-        }
-        if (row != last) {
-            if (*selected >= og.max)
-                break;
-            if (!*selected && display)
-                og_begin_output(path);
-            ++*selected;
-            if (og.quiet || og.mode == OG_FILES || og.mode == OG_WITHOUT)
-                break;
-            if (og.mode == OG_COUNT)
-                ++*count;
-        }
-        if (og.mode == OG_OCCURRENCES)
-            ++*count;
-        if (!last || row > last + 1) {
-            group_start = start;
-            group_col = ov[0] - start + 1;
-        }
-        for (;;) {
-            o_bool lf = data[end - 1] == '\n';
-            size_t lo = og.only && ov[0] > start ? ov[0] : start;
-            size_t hi = og.only && ov[1] < end - lf ? ov[1] : end - lf;
-            if (display && (og.only ? hi > lo : row != last)) {
-                og_prefix(path, row, og.only ? ov[0] : start,
-                          og.only ? ov[0] - group_start + 1 : group_col, ':');
-                og_display((o_bytes){data + lo, hi - lo}, lf, 0, NULL, text);
-                og_end(lf);
-            }
-            last = row;
-            if (end >= ov[1])
-                break;
-            ++row;
-            start = end;
-            unsigned char *nl = memchr(data + start, '\n', n - start);
-            end = nl ? (size_t)(nl - data) + 1 : n;
-        }
-    }
+    og_multiline_rows((o_bytes){data, n}, path, selected, count);
 done:
     free(data);
 }

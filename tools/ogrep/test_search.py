@@ -130,6 +130,40 @@ for flags in [
 cases.append((["regexp=one.*end", "multiline", "multiline-dotall"], b"one\ntwo\nend"))
 cases.append(([r"regexp=a\nb", "multiline", "line-number"], b"a\nba\nb\n"))
 cases.append(([r"regexp=foo", "multiline"], b""))
+spanning = [
+    # Adjacent hits and a gap large enough for a context separator.
+    (r"a\nb", b"start\na\nb\n  a\nb\nx\ny\nz\na\nb\nend"),
+    # Two matches share one physical record.
+    (r"a\nb", b"x\na\nba\nb\ny\nz\na\nb\n"),
+    # A capture containing a terminator, plus multiple hits on one line.
+    (r"(a\nb)|xx", b"before\na\nb\nxx xx\n\n\n\na\nb\n"),
+    (r"\n", b"a\nb\nc\nx\ny\nz"),
+    (r"\s+", b"aaa  a\n    b\n\na\nb\n"),
+    (r"^$", b"\nb\n\nxx\n\n"),
+]
+for pattern, data in spanning:
+    for flags in [
+        ["before-context=1", "after-context=2", "column", "byte-offset"],
+        ["context=1", "context-separator=...", "field-context-separator=|"],
+        ["only-matching", "context=1", "byte-offset", "column"],
+        ["vimgrep"],
+        ["invert-match", "context=1", "column"],
+        ["invert-match", "max-count=1"],
+        ["max-count=1", "context=2"],
+        ["max-count=1", "passthru"],
+        ["max-count=2", "count"],
+        ["count-matches"],
+    ]:
+        cases.append((["regexp=" + pattern, "multiline", "line-number", *flags], data))
+for extra in [[], ["column"], ["only-matching"], ["invert-match", "column"]]:
+    cases.append(
+        ([r"regexp=a\r?\nb", "multiline", "crlf", "line-number", "context=1", *extra],
+         b"x\na\nb\ny\na\r\nb\r\nz\n")
+    )
+    cases.append(
+        ([r"regexp=a\nb", "multiline", "null-data", "line-number", "context=1", *extra],
+         b"x\0a\nb\0a\nb\nq\0r\0z\0a\nb")
+    )
 for flags in [
     ["multiline", "stop-on-nonmatch"],
     ["stop-on-nonmatch", "multiline"],
