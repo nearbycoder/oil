@@ -197,3 +197,66 @@ fn map_take(h: u64, key: u64) -> result needs { native } { map_entry(h, key, tru
 fn map_clear(h: u64) -> result needs { native } {
     if !coll_is(h, 6) { err(2) } else { table_reset(h); ok(0) }
 }
+
+// Increment from zero on first use. Failed increments never replace the
+// previous value. Both the increment and the sum must fit the payload.
+fn map_add(h: u64, key: u64, amount: u64) -> result needs { native } {
+    match table_seek(h, key, 6) {
+        ok(slot) {
+            let current = if table_present(h, slot) {
+                coll_read(h, wrap_add(table_offset(h, slot), 1))
+            } else { 0 };
+            let sum = sat_add(current, amount);
+            match table_store(h, slot, key, sum) {
+                ok(inserted) { ok(sum & 9223372036854775807) }
+                err(code) { err(code) }
+            }
+        }
+        err(code) { err(code) }
+    }
+}
+
+// Read-only traversal in slot order for either a set or a map. The next
+// cursor at or after start equals capacity when there are no more keys.
+fn table_valid(h: u64) -> bool needs { native } {
+    (coll_kind(h) == 5 || coll_kind(h) == 6) && coll_valid(h)
+}
+
+fn table_next(h: u64, start: u64) -> result needs { native } {
+    if !table_valid(h) {
+        err(2)
+    } else {
+        let capacity = coll_limit(h);
+        if start > capacity {
+            err(4)
+        } else {
+            coll_write(h, 2, start);
+            while coll_read(h, 2) < capacity && table_key(h, coll_read(h, 2)) == table_empty() {
+                coll_write(h, 2, wrap_add(coll_read(h, 2), 1))
+            };
+            let slot = coll_read(h, 2);
+            coll_write(h, 2, 0);
+            ok(slot & 4194303)
+        }
+    }
+}
+
+fn table_key_at(h: u64, slot: u64) -> result needs { native } {
+    if !table_valid(h) {
+        err(2)
+    } else {
+        if table_present(h, slot) { ok(table_key(h, slot) & 9223372036854775807) } else { err(4) }
+    }
+}
+
+fn map_value_at(h: u64, slot: u64) -> result needs { native } {
+    if !coll_is(h, 6) {
+        err(2)
+    } else {
+        if table_present(h, slot) {
+            ok(coll_read(h, wrap_add(table_offset(h, slot), 1)) & 9223372036854775807)
+        } else {
+            err(4)
+        }
+    }
+}
