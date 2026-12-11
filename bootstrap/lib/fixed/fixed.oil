@@ -264,3 +264,7 @@ export fn fixed_normalize(x: u64, lo: u64, hi: u64) -> result {
         }
     }
 }
+
+fn fixed_gap(a: u64, b: u64) -> u64 {
+    if a < b { wrap_sub(b, a) } else { wrap_sub(a, b) }
+}

@@ -301,6 +301,28 @@ def waves():
         }
 
 
+def headings():
+    def angle(x, y):
+        if not x and not y:
+            return "e3"
+        ticks = round(math.atan2(y, x) * S/math.tau)
+        tolerance = 0 if not x or not y or abs(x) == abs(y) else 1
+        return Near(Z+ticks, tolerance)
+    vectors = list(vector_inputs())
+    # Probe on both sides of angular rounding boundaries.
+    for k in (1, 1200, 50000, 125000, 249999, 250000):
+        half_angle = (k-.5)*math.tau/S
+        for delta in (-2, -1, 0, 1, 2):
+            x = round((Z-3)*math.cos(half_angle))
+            y = round((Z-3)*math.sin(half_angle)) + delta
+            vectors.append((Z+x, Z+y, Z, Z))
+    for a, b, c, d in vectors:
+        yield (a, b, c, d), {
+            "atan2": angle(a-Z, b-Z) if valid(a, b) else "e1",
+            "heading": angle(c-a, d-b) if valid(a, b, c, d) else "e1",
+        }
+
+
 if __name__ == "__main__":
     groups = {"root": roots}
     groups["lengths"] = lengths
@@ -313,5 +335,6 @@ if __name__ == "__main__":
     groups["timing"] = timing
     groups["turns"] = turns
     groups["waves"] = waves
+    groups["headings"] = headings
     count = sum(verify(sys.argv[1:], name, list(cases())) for name, cases in groups.items())
     print(f"{count} geometry and motion comparisons passed for {Path(sys.argv[-1]).name}")

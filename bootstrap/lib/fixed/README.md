@@ -216,3 +216,7 @@ turns. One tick is 0.00036 degrees.
   output error. Cardinal angles have exact values.
   The verifier compares all 250,001 first-quadrant samples with rounded
   host sine values and checks monotonicity.
+* `fixed_atan2(y, x)` and `fixed_heading(ax, ay, bx, by)` return a signed
+  angle in [−0.5, 0.5] turns, with +0.5 on the negative x axis. They
+  reject a zero vector with error 3. The comparison uses 18 bisection
+  steps on half-tick angles. Allow one tick of angular error.

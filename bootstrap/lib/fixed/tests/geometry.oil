@@ -64,5 +64,9 @@ fn main() -> unit needs { args, stdout } {
             probe_emit(fixed_sin(a));
             probe_emit(fixed_cos(a))
         };
+        if equal(group, "headings") {
+            probe_emit(fixed_atan2(b, a));
+            probe_emit(fixed_heading(a, b, c, d))
+        };
     }
 }

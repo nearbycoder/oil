@@ -63,10 +63,6 @@ fn fixed_length_ticks(x: u64, y: u64) -> u64 {
     }
 }
 
-fn fixed_gap(a: u64, b: u64) -> u64 {
-    if a < b { wrap_sub(b, a) } else { wrap_sub(a, b) }
-}
-
 export fn fixed_hypot(x: u64, y: u64) -> result {
     if !fixed_valid(x) || !fixed_valid(y) {
         err(1)
