@@ -529,9 +529,57 @@ fn du_round(amount: u64, unit: u64) -> u64 {
     }
 }
 
-fn du_human(amount: u64, base: u64) -> unit needs { native, stdout } {
+// Batch complete output rows through packed workspace bytes. Report a
+// partial write once and terminate before generating any more records.
+fn du_flush() -> unit needs { native, stdout, stderr } {
+    if cell(63) != 0 {
+        match packed_write(65536, cell(63)) {
+            ok(done) { odu_store(63, 0) }
+            err(code) {
+                du_warn("cannot write output");
+                process_exit(1)
+            }
+        }
+    }
+}
+
+fn du_byte(value: u64) -> unit needs { native, stdout, stderr } {
+    if cell(63) == 65536 { du_flush() };
+    let sent = packed_set(wrap_add(65536, cell(63)), value);
+    let advanced = put_cell(63, wrap_add(cell(63), 1));
+}
+
+fn du_text(text: bytes) -> unit needs { native, stdout, stderr } {
+    for i in range(len(text)) { du_byte(byte_or(text, i, 0)) }
+}
+
+// Reverse the digits in 20 scratch cells. Width is a minimum and never
+// truncates a larger value, including a full 64-bit unsigned number.
+fn du_digits(value: u64, width: u64, pad: u64) -> unit needs { native, stdout, stderr } {
+    let start = put_cell(70, value);
+    let empty = put_cell(71, 72);
+    while cell(70) >= 10 {
+        let n = cell(70);
+        let saved = put_cell(cell(71), 48 + n % 10);
+        let advance = put_cell(71, wrap_add(cell(71), 1));
+        let shorter = put_cell(70, n / 10);
+    };
+    let end = cell(71);
+    let length = wrap_sub(end, 71);
+    if width > length {
+        for i in range(wrap_sub(width, length)) { du_byte(pad) }
+    };
+    du_byte(wrap_add(48, cell(70)));
+    for i in range(wrap_sub(end, 72)) { du_byte(cell(wrap_sub(wrap_sub(end, 1), i))) }
+}
+
+fn du_number(value: u64) -> unit needs { native, stdout, stderr } {
+    du_digits(value, 0, 48)
+}
+
+fn du_human(amount: u64, base: u64) -> unit needs { native, stdout, stderr } {
     if amount < base {
-        write(amount)
+        du_number(amount)
     } else {
         odu_store(50, 0);
         let unit = fold i in range(6) with size = 1 {
@@ -546,49 +594,56 @@ fn du_human(amount: u64, base: u64) -> unit needs { native, stdout } {
         let rounded = du_round(amount, unit);
         if rounded == base {
             odu_store(50, wrap_add(cell(50), 1));
-            write("1.0")
+            du_text("1.0")
         } else {
             if rounded <= 10 {
                 if unit != 0 {
                     let tenths = wrap_add(wrap_mul(amount / unit, 10), du_round(wrap_mul(amount % unit, 10), unit));
-                    write(tenths / 10);
-                    if tenths < 100 { write("."); write(tenths % 10) }
+                    du_number(tenths / 10);
+                    if tenths < 100 { du_text("."); du_number(tenths % 10) }
                 }
             } else {
-                write(rounded)
+                du_number(rounded)
             }
         };
         let suffix = if base == 1000 && cell(50) == 1 { 107 } else { byte_or(" KMGTPE", cell(50), 0) };
-        let sent = emit_byte(suffix);
+        du_byte(suffix);
     }
 }
 
-fn du_scaled(amount: u64) -> unit needs { native, stdout } {
+fn du_scaled(amount: u64) -> unit needs { native, stdout, stderr } {
     if cell(16) != 0 {
         du_human(amount, cell(16))
     } else {
-        write(du_round(amount, cell(1)));
+        du_number(du_round(amount, cell(1)));
         let suffix = cell(15);
         if suffix != 0 {
-            let sent = emit_byte(suffix & 255);
-            if suffix >= 512 { write("iB") } else { if suffix >= 256 { write("B") } }
+            du_byte(suffix & 255);
+            if suffix >= 512 { du_text("iB") } else { if suffix >= 256 { du_text("B") } }
         }
     }
 }
 
-fn du_print(amount: u64, path_len: u64) -> unit needs { native, stdout } {
+fn du_print(amount: u64, path_len: u64) -> unit needs { native, stdout, stderr } {
     if amount == 18446744073709551615 {
-        write("Infinity")
+        du_text("Infinity")
     } else {
         du_scaled(amount)
     };
-    write("\t");
+    du_text("\t");
     if path_len == 0 {
-        write("total")
+        du_text("total")
     } else {
-        let sent = write_cells(65536, path_len);
+        // Paths use one low byte per cell. Reserve one contiguous span
+        // before the copy to avoid checking the output limit per byte.
+        if wrap_add(cell(63), path_len) > 65536 { du_flush() };
+        let dest = wrap_add(65536, cell(63));
+        for i in range(path_len) {
+            let sent = packed_set(wrap_add(dest, i), cell(wrap_add(65536, i)));
+        };
+        odu_store(63, wrap_add(cell(63), path_len))
     };
-    let end = emit_byte(if cell(8) == 0 { 10 } else { 0 });
+    du_byte(if cell(8) == 0 { 10 } else { 0 });
 }
 
 fn du_size(kind: u64) -> u64 needs { native } {
@@ -619,7 +674,7 @@ fn du_active(device: u64, inode: u64) -> bool needs { native } {
     cell(25) != 0
 }
 
-fn du_accept(directory: bool, amount: u64) -> bool needs { native, stderr } {
+fn du_accept(directory: bool, amount: u64) -> bool needs { native, stderr, stdout } {
     let device = cell(35);
     let inode = cell(36);
     if cell(10) != 0 && cell(22) != 0 && du_get(cell(22), 5) != device {
@@ -630,6 +685,7 @@ fn du_accept(directory: bool, amount: u64) -> bool needs { native, stderr } {
             match odu_record(1194296, device, inode, amount) {
                 ok(added) { added != 0 }
                 err(code) {
+                    du_flush();
                     du_warn("inode table is full");
                     process_exit(1);
                     false
@@ -641,7 +697,7 @@ fn du_accept(directory: bool, amount: u64) -> bool needs { native, stderr } {
     }
 }
 
-fn du_finish(amount: u64, path_len: u64, directory: bool) -> unit needs { native, stdout } {
+fn du_finish(amount: u64, path_len: u64, directory: bool) -> unit needs { native, stdout, stderr } {
     let parent = cell(22);
     let show = if cell(14) == 0 { amount >= cell(13) } else { amount <= cell(13) };
     if show && (parent == 0 || directory || cell(2) != 0) && cell(23) <= cell(11) {
@@ -899,6 +955,7 @@ fn du_child(frame: u64, p: u64, length: u64) -> unit needs { native, fs, stdout,
         du_warn("path exceeds 4095 bytes")
     } else {
         if size >= bytes_remaining() {
+            du_flush();
             du_warn("path snapshot space exhausted");
             process_exit(1)
         };
@@ -947,6 +1004,7 @@ fn du_list_name(from_stdin: bool) -> unit needs { native, fs, stdout, stderr } {
         du_warn("invalid name in --files0-from")
     } else {
         if n >= bytes_remaining() {
+            du_flush();
             du_warn("path snapshot space exhausted");
             process_exit(1)
         };
@@ -1039,5 +1097,6 @@ fn main() -> unit needs { native, fs, args, stdout, stderr, stdin, env } {
         }
     };
     if cell(7) != 0 { du_print(cell(21), 0) };
+    du_flush();
     if cell(20) != 0 { process_exit(1) }
 }

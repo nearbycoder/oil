@@ -185,6 +185,19 @@ def lab_cases():
     print(f"Verified all {len(cases)} odu-sizes scenarios")
 
 
+def output(root):
+    # Each row consumes 16 bytes. Hit the final byte of the buffer,
+    # then cross it in the middle of a path and a formatted value.
+    name = "x" * 13
+    (root / name).write_bytes(b"x")
+    for count, extra in [(4096, b""), (4097, b"e\0"), (8650, b"sibling\0")]:
+        compare(root, "-b0l", "--files0-from=-", stdin=extra + (name.encode() + b"\0") * count)
+    with open("/dev/full", "wb") as full:
+        failed = subprocess.run([*sys.argv[1:], "-b", name], cwd=root, stdout=full,
+                                stderr=subprocess.PIPE, timeout=20)
+        assert failed.returncode == 1 and b"cannot write" in failed.stderr, failed
+
+
 def limits(root):
     names = root / "names"
     names.mkdir()
@@ -240,5 +253,6 @@ if __name__ == "__main__":
         deep(Path(tmp))
         scales(Path(tmp))
         limits(Path(tmp))
+        output(Path(tmp))
     lab_cases()
     print(f"Verified {CHECKS} comparisons with GNU du")

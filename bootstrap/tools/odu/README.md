@@ -26,6 +26,8 @@ share one table. Active ancestors stop symbolic-link cycles even with
 `-l`. The walker visits siblings in directory order, measures directory
 metadata once and prints each directory after its children. It keeps
 walking after errors such as missing operands and exits with status 1.
+Rows use a 64 KiB packed output buffer. A failed flush stops the walk
+and reports an output error with status 1.
 
 This is a bounded subset of the [host-backed command](../../../tools/odu).
 The path limit is 4,095 bytes. Every child pathname uses its length plus
