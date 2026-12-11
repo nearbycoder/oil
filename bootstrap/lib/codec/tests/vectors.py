@@ -236,8 +236,13 @@ def crc_vectors(v):
     for raw in checksum_samples():
         for mode, reference in (("false", zlib.crc32), ("true", crc32c)):
             digest = reference(raw).to_bytes(4, "little")
+            v.case(f"table_test(s,n,d,c,{mode})", raw, digest)
             for split in ("false", "true"):
                 v.case(f"crc_test(s,n,d,c,{split},{mode})", raw, digest)
     for name in ("codec_crc32", "codec_crc32c"):
         v.case(f"{name}(s,n,4294967296)", b"", 4)
         v.case(f"{name}(33554432,1,0)", b"", 1)
+        v.case(f"{name}_fast(s,n,0,33552392)", b"", 1)
+        v.case(f"{name}_fast(s,n,0,33552383)", b"", 1)
+        v.case(f"{name}_fast(256,256,0,256)", b"", 3)
+        v.case(f"{name}_fast(s,n,4294967296,33552384)", b"", 4)

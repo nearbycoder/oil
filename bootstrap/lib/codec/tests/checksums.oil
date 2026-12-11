@@ -38,3 +38,13 @@ fn crc_test(src: u64, n: u64, dst: u64, cap: u64, split: bool, castagnoli: bool)
         err(code) { err(code) }
     }
 }
+
+fn table_test(src: u64, n: u64, dst: u64, cap: u64, castagnoli: bool) -> result needs { native } {
+    let work = 26000000;
+    let before = packed_set(25999999, 91);
+    let after = packed_set(26002048, 92);
+    let crc = if castagnoli { codec_crc32c_fast(src, n, 0, work) }
+        else { codec_crc32_fast(src, n, 0, work) };
+    if packed_get(25999999) != before || packed_get(26002048) != after { err(98) }
+    else { checksum_result(crc, dst, cap) }
+}

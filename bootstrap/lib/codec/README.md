@@ -98,3 +98,15 @@ which can seed the next block. Both 16-bit sums must be below 65,521.
 gzip. `codec_crc32c(src, n, previous)` uses the Castagnoli polynomial.
 Both start with `previous = 0` and accept any prior unsigned 32-bit
 checksum. The table-free implementations reserve no workspace.
+
+For larger blocks, `codec_crc32_fast(src, n, previous, work)` and
+`codec_crc32c_fast(src, n, previous, work)` accept an additional
+**byte offset** to 2,048 writable scratch bytes. This offset must be
+a multiple of eight. An invalid or misaligned span returns `err(1)`.
+The scratch range must be disjoint from input. Each call generates its
+own table for blocks of at least 256 bytes.
+
+Run `python3 -B tests/time_crc.py` for a local comparison on the current
+machine. It checks every output against an independent checksum, discards
+a warm-up and times 21 shuffled rounds including startup, regular file
+input and table generation.

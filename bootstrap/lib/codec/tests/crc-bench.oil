@@ -1,0 +1,17 @@
+// One 1 MiB regular file on stdin. Timings include setup and I/O.
+fn checked(value: result) -> u64 needs { native } {
+    match value {
+        ok(n) { n }
+        err(code) { let ignored = fault("CRC benchmark", code); 0 }
+    }
+}
+
+fn main() -> unit needs { native, args, stdin, stdout } {
+    let n = checked(packed_read(0, 1048576));
+    if n != 1048576 { let ignored = fault("short read", n); };
+    if equal(arg(0), "table") {
+        print(checked(codec_crc32_fast(0, n, 0, 1048576)))
+    } else {
+        print(checked(codec_crc32(0, n, 0)))
+    }
+}
