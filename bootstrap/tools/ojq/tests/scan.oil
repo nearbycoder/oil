@@ -1,0 +1,19 @@
+// Length-prefixed probes distinguish a decoded newline or NUL from framing.
+fn main() -> unit needs { native, stdin, stdout } {
+    j_set(4, 49152);
+    j_input(true, 0);
+    j_spaces();
+    while j_peek() < 256 {
+        let token = j_string();
+        let count = cell(token);
+        write(count);
+        write(":");
+        for block in range(wrap_add(count, 4095) / 4096) {
+            let start = wrap_mul(block, 4096);
+            let left = wrap_sub(count, start);
+            let ignored = write_cells(wrap_add(token, wrap_add(1, start)), if left > 4096 { 4096 } else { left });
+        };
+        print("");
+        j_spaces()
+    }
+}
