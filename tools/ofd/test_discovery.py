@@ -179,6 +179,13 @@ def verify():
             r"(?P<word>a)(?P=word)", r"(?<=a)b", r"(?!abc)", r"(?<!foo)bar",
         ):
             check([], pattern, cwd=dialect)
+        for name in ("s", "S", "ſ", "K", "k", "K", "_", "!", "0", " ", "\t"):
+            (dialect / name).touch()
+        for cls in ("alnum", "alpha", "ascii", "blank", "cntrl", "digit", "graph",
+                    "lower", "print", "punct", "space", "upper", "word", "xdigit"):
+            for flags in (["case-sensitive"], ["ignore-case"]):
+                check(flags, f"^[[:{cls}:]]$", cwd=dialect)
+                check(flags, f"^[[:^{cls}:]]$", cwd=dialect)
         for pattern in ("[A-Z]*", "[!A-Z]*", "[^A-Z]*", "[!A-C]*", "[!A]*", r"\A*"):
             check(["glob"], pattern, cwd=dialect)
         for name in ("a\nb", "a\rb", "a\r\nb", "b\ra", "b\na", "axb", "\n"):

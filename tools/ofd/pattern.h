@@ -77,14 +77,20 @@ static char *ofd_flags(const char **pos, char *out) {
     for (unsigned i = 0; i < 5; i++)
         if (set & (1u << i))
             *out++ = keys[i];
-    if (clear & 64)
+    enum { COMMON = (1u << 5) - 1, UNICODE = 1u << 6 };
+#ifdef PCRE2_EXTRA_ASCII_BSW
+    if (clear & UNICODE)
         *out++ = 'a';
-    if ((clear & 31) || (set & 64)) {
+    o_bool enable_unicode = set & UNICODE;
+#else
+    o_bool enable_unicode = 0;
+#endif
+    if ((clear & COMMON) || enable_unicode) {
         *out++ = '-';
         for (unsigned i = 0; i < 5; i++)
             if (clear & (1u << i))
                 *out++ = keys[i];
-        if (set & 64)
+        if (enable_unicode)
             out = stpcpy(out, "aDaSaW");
     }
     // R is a line-ending option in Rust. Never forward (?R), which
@@ -111,6 +117,27 @@ static const char *ofd_category(const char *s, size_t n) {
     return NULL;
 }
 
+// Translating POSIX classes to explicit ranges preserves Unicode folding
+// of ASCII endpoints, including long s and the Kelvin sign under -i.
+static const char *ofd_posix_ranges(const char **pos) {
+    static const struct { const char *token, *ranges; } classes[] = {
+        {"alnum:]", "0-9A-Za-z"}, {"alpha:]", "A-Za-z"}, {"ascii:]", "\\x00-\\x7f"},
+        {"blank:]", "\\x09\\x20"}, {"cntrl:]", "\\x00-\\x1f\\x7f"}, {"digit:]", "0-9"},
+        {"graph:]", "\\x21-\\x7e"}, {"lower:]", "a-z"}, {"print:]", "\\x20-\\x7e"},
+        {"punct:]", "\\x21-\\x2f\\x3a-\\x40\\x5b-\\x60\\x7b-\\x7e"},
+        {"space:]", "\\x09-\\x0d\\x20"}, {"upper:]", "A-Z"},
+        {"word:]", "0-9A-Z_a-z"}, {"xdigit:]", "0-9A-Fa-f"},
+    };
+    for (size_t i = 0; i < sizeof classes / sizeof *classes; i++) {
+        size_t n = strlen(classes[i].token);
+        if (!strncmp(*pos, classes[i].token, n)) {
+            *pos += n;
+            return classes[i].ranges;
+        }
+    }
+    return NULL;
+}
+
 static pcre2_code *ofd_compile_regex(const char *s, uint32_t flags) {
     size_t n = strlen(s);
     if (n > (PTRDIFF_MAX - 16) / 12)
@@ -119,7 +146,6 @@ static pcre2_code *ofd_compile_regex(const char *s, uint32_t flags) {
     char *out = expr;
     if (!strncmp(s, "(?", 2) && s[2 + strspn(s + 2, "imsUxu")] == 'R')
         out = stpcpy(out, "(*ANYCRLF)");
-    out = stpcpy(out, "(?aP)"); // POSIX classes are always ASCII.
     unsigned level = 0;
     // A whole-pattern opt-out can match arbitrary filename bytes. A
     // scoped opt-out in a Unicode pattern still uses ASCII character types.
@@ -199,6 +225,23 @@ static pcre2_code *ofd_compile_regex(const char *s, uint32_t flags) {
             *out++ = c;
             *out++ = *p++;
         } else if (c == '[') {
+            if (level && *p == ':') {
+                o_bool negative = p[1] == '^';
+                const char *end = p + 1 + negative;
+                const char *ranges = ofd_posix_ranges(&end);
+                if (ranges) {
+#ifdef PCRE2_ALT_EXTENDED_CLASS
+                    out += sprintf(out, "[%s%s]", negative ? "^" : "", ranges);
+#else
+                    // Older PCRE2 cannot express a nested inverted set.
+                    if (negative)
+                        goto invalid;
+                    out = stpcpy(out, ranges);
+#endif
+                    p = end;
+                    continue;
+                }
+            }
             level++;
             *out++ = c;
         } else if (c == ']' && level) {
@@ -216,7 +259,10 @@ static pcre2_code *ofd_compile_regex(const char *s, uint32_t flags) {
     }
     *out = 0;
     // A filename is one subject even when it contains line breaks.
-    flags |= PCRE2_ALT_EXTENDED_CLASS | PCRE2_DOLLAR_ENDONLY | PCRE2_DOTALL;
+    flags |= PCRE2_DOLLAR_ENDONLY | PCRE2_DOTALL;
+#ifdef PCRE2_ALT_EXTENDED_CLASS
+    flags |= PCRE2_ALT_EXTENDED_CLASS;
+#endif
     if (!bytes)
         flags |= PCRE2_UTF | PCRE2_MATCH_INVALID_UTF | PCRE2_UCP;
     pcre2_code *code = ofd_compile(expr, flags, 1);
