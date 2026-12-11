@@ -110,6 +110,12 @@ for pattern in [
     for mode in [[], ["no-unicode"], ["pcre2"]]:
         cases.append((["regexp=" + pattern, "smart-case", "only-matching", *mode], data))
 
+for name in "alnum alpha ascii blank cntrl digit graph lower print punct space upper word xdigit".split():
+    data = "aA1᠖KſßΣςǅéÉåµÁ٩א⅓𐐀ﬀİı\n".encode() + bytes(range(1, 128)) + b"\n"
+    for expr in [f"[[:{name}:]]+", f"[[:^{name}:]]+"]:
+        for flags in [["smart-case"], ["ignore-case"]]:
+            cases.append((["regexp=" + expr, "only-matching", *flags], data))
+
 for pattern in [
     r"r\x0As", r"r\x{a}s", r"a\x00b", r"a\x{0}b", r"[\x00]", r"[\n]",
     r"\r", r"[\nX]", r"[^\n]", r"\0", r"\R", r"x(*SKIP)(*FAIL)|y", r"(?>x)y",

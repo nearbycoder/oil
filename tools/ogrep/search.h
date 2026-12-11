@@ -666,6 +666,42 @@ static void og_boundary(FILE *out, unsigned char esc, o_bytes kind) {
         fprintf(out, "(?(?<=%s)(?=%s)|(?!%s))", word, word, word);
 }
 
+// POSIX classes in Rust regex denote ASCII ranges even in Unicode mode.
+// Spelling the members explicitly also lets Unicode simple case folding
+// apply to the ASCII letters exactly as it does in a user-written range.
+static size_t og_posix(FILE *out, const og_pattern *p, size_t at) {
+    static const struct {
+        const char *label, *ranges;
+    } classes[] = {
+        {"alnum", "0-9A-Za-z"}, {"alpha", "A-Za-z"}, {"ascii", "\\x00-\\x7f"},
+        {"blank", "\\x09\\x20"}, {"cntrl", "\\x00-\\x1f\\x7f"}, {"digit", "0-9"},
+        {"graph", "\\x21-\\x7e"}, {"lower", "a-z"}, {"print", "\\x20-\\x7e"},
+        {"punct", "\\x21-\\x2f\\x3a-\\x40\\x5b-\\x60\\x7b-\\x7e"},
+        {"space", "\\x09-\\x0d\\x20"}, {"upper", "A-Z"},
+        {"word", "0-9A-Z_a-z"}, {"xdigit", "0-9A-Fa-f"},
+    };
+    if (at + 2 >= p->size || p->text[at + 1] != ':')
+        return 0;
+    o_bool negated = p->text[at + 2] == '^';
+#ifndef PCRE2_ALT_EXTENDED_CLASS
+    if (negated)
+        return 0;
+#endif
+    size_t start = at + 2 + negated;
+    for (size_t i = 0; i < sizeof classes / sizeof *classes; ++i) {
+        size_t n = strlen(classes[i].label), end = start + n;
+        if (end + 1 < p->size && p->text[end] == ':' && p->text[end + 1] == ']' &&
+            !memcmp(p->text + start, classes[i].label, n)) {
+            if (negated)
+                fprintf(out, "[^%s]", classes[i].ranges);
+            else
+                fputs(classes[i].ranges, out);
+            return end + 2;
+        }
+    }
+    return 0;
+}
+
 // Keep the default syntax distinct from the PCRE2/auto extensions. Internal
 // word assertions are added by the caller, outside the user expression.
 static o_num og_pattern_text(const og_pattern *p, FILE *out) {
@@ -753,9 +789,16 @@ static o_num og_pattern_text(const og_pattern *p, FILE *out) {
             fwrite_unlocked(p->text + start, 1, i + 1 - start, out);
             putc_unlocked(')', out);
             continue;
-        } else if (c == '[')
+        } else if (c == '[') {
+            if (bracket != SIZE_MAX && !og.pcre) {
+                size_t end = og_posix(out, p, i);
+                if (end) {
+                    i = end - 1;
+                    continue;
+                }
+            }
             bracket = i;
-        else if (c == ']')
+        } else if (c == ']')
             bracket = SIZE_MAX;
         else if (bracket == SIZE_MAX && strict && c == '(' && i + 2 < p->size) {
             if (p->text[i + 1] == '*')
