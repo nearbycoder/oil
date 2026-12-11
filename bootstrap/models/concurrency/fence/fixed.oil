@@ -1,0 +1,4 @@
+// Every change of ownership invalidates previously issued tickets.
+fn authorized(ticket: u64, epoch: u64) -> bool {
+    ticket == epoch
+}

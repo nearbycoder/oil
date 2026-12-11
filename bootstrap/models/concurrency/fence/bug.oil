@@ -1,0 +1,4 @@
+// Seeing the owner again does not prove that ownership was uninterrupted.
+fn authorized(ticket: u64, epoch: u64) -> bool {
+    ticket % 2 == epoch % 2
+}

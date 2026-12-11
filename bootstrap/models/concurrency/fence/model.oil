@@ -1,0 +1,73 @@
+// Ownership alternates between two workers. One prepared write can stay
+// in transit across any number of handoffs. Tickets store epoch plus one.
+fn pack(epoch: u64, ticket: u64, writes: u64) -> u64 {
+    wrap_add(wrap_mul(epoch, 1000000), wrap_add(wrap_mul(ticket, 1000), writes))
+}
+
+fn advance(state: u64, action: u64, actor: u64, now: u64) -> u64 {
+    let epoch = state / 1000000;
+    let ticket = (state / 1000) % 1000;
+    let writes = state % 1000;
+    if action == 0 && epoch % 2 == actor {
+        pack(epoch, wrap_add(epoch, 1), writes)
+    } else {
+        if action == 1 && epoch % 2 == actor {
+            pack(wrap_add(epoch, 1), ticket, writes)
+        } else {
+            if action == 2 && ticket != 0 && wrap_sub(ticket, 1) % 2 == actor {
+                let accept = authorized(wrap_sub(ticket, 1), epoch);
+                pack(epoch, 0, if accept { writes + 1 } else { writes })
+            } else { state }
+        }
+    }
+}
+
+// Present the write count, current worker and ticket phase. Phases 1
+// and 2 are fresh tickets. Phases 3 and 4 are permanently stale.
+fn visible(state: u64) -> u64 {
+    let epoch = state / 1000000;
+    let ticket = (state / 1000) % 1000;
+    let phase = if ticket == 0 { 0 } else {
+        let holder = wrap_sub(ticket, 1) % 2;
+        if ticket == wrap_add(epoch, 1) { holder + 1 } else { holder + 3 }
+    };
+    (state % 1000) * 100 + (epoch % 2) * 10 + phase
+}
+
+// Reference revokes the ticket explicitly at the first ownership change.
+fn expected(state: u64, action: u64, actor: u64, now: u64) -> u64 {
+    let phase = state % 10;
+    let current = (state / 10) % 10;
+    let base = wrap_sub(state, state % 100);
+    if action == 2 {
+        if phase == 0 || wrap_sub(phase, 1) % 2 != actor { state } else {
+            let cleared = wrap_sub(state, phase);
+            if phase < 3 { wrap_add(cleared, 100) } else { cleared }
+        }
+    } else {
+        if actor != current { state } else {
+            if action == 0 {
+                wrap_add(wrap_sub(state, phase), wrap_add(actor, 1))
+            } else {
+                let revoked = if phase == 1 || phase == 2 { phase + 2 } else { phase };
+                wrap_add(base, if current == 0 { 10 + revoked } else { revoked })
+            }
+        }
+    }
+}
+
+fn valid(state: u64) -> bool {
+    let epoch = state / 1000000;
+    let ticket = (state / 1000) % 1000;
+    epoch <= 256 && ticket <= wrap_add(epoch, 1) && state % 1000 <= 128
+}
+
+model OwnerEpoch {
+    initial 0;
+    actions 3;
+    actors 2;
+    step advance;
+    reference expected;
+    observe visible;
+    invariant valid;
+}

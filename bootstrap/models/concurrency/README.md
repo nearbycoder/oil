@@ -69,3 +69,12 @@ to sleep and 2 posts. The [failure](wakeup/failure.json) leaves a waiter
 asleep with a posted permit. The [repair](wakeup/fixed.oil) checks again
 when parking. A single waiter suffices because the post itself represents
 the other side of the race. Multiple unconsumed posts coalesce.
+
+## Ownership epochs
+
+Two workers take turns owning one resource. Actions 0, 1 and 2 prepare
+a write, hand over ownership and try to commit. In the [trace](fence/failure.json)
+the original worker owns the resource again by commit time. The
+[fix](fence/fixed.oil) checks the ticket against the complete ownership
+epoch. The reference revokes outstanding writes on each transfer. A new
+prepare replaces the single outstanding ticket.
