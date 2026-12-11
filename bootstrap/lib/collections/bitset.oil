@@ -140,3 +140,41 @@ fn bitset_subtract(left: u64, right: u64) -> result needs { native } {
 fn bitset_xor(left: u64, right: u64) -> result needs { native } {
     bitset_combine(left, right, 4)
 }
+
+// Insert or remove the half-open interval [start, stop). Mask the two
+// boundary words so neighbors and any padding bits stay untouched.
+fn bitset_range(h: u64, start: u64, stop: u64, insert: bool) -> result needs { native } {
+    if !coll_is(h, 7) {
+        err(2)
+    } else {
+        if start > stop || stop > coll_limit(h) {
+            err(4)
+        } else {
+            let first = start / 64;
+            let end = wrap_add(stop, 63) / 64;
+            let count = if start == stop { 0 } else { wrap_sub(end, first) };
+            let all = 18446744073709551615;
+            let size = fold i in range(count) with total = coll_count(h) {
+                let pos = wrap_add(3, wrap_add(first, i));
+                let old = coll_read(h, pos);
+                let lo = if i == 0 { wrap_sub(0, bitset_bit(start)) } else { all };
+                let hi = if wrap_add(i, 1) == count && stop % 64 != 0 {
+                    wrap_sub(bitset_bit(stop), 1)
+                } else { all };
+                let mask = lo & hi;
+                let word = if insert { old | mask } else { old & (mask ^ all) };
+                coll_write(h, pos, word);
+                wrap_add(wrap_sub(total, count_ones(old)), count_ones(word))
+            };
+            coll_resize(h, size)
+        }
+    }
+}
+
+fn bitset_insert_range(h: u64, start: u64, stop: u64) -> result needs { native } {
+    bitset_range(h, start, stop, true)
+}
+
+fn bitset_remove_range(h: u64, start: u64, stop: u64) -> result needs { native } {
+    bitset_range(h, start, stop, false)
+}

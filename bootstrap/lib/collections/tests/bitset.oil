@@ -71,3 +71,30 @@ fn test_set_algebra() -> unit needs { native } {
     expect(bitset_subtract(even, even), 0);
     expect(bitset_xor(triple, triple), 0)
 }
+
+fn test_ranges() -> unit needs { native } {
+    let arena = value(coll_arena(0, 9));
+    let h = value(bitset_new(arena, 131));
+    for start in range(132) {
+        for d in range(132 - start) {
+            let stop = start + d;
+            expect(bitset_insert_range(h, start, stop), d);
+            expect(bitset_insert_range(h, start, stop), d);
+            if d > 0 {
+                expect(bitset_next(h, 0), start);
+                expect(bitset_has(h, wrap_sub(stop, 1)), 1)
+            };
+            expect(bitset_next(h, stop), 131);
+            expect(bitset_remove_range(h, start, stop), 0)
+        }
+    };
+    expect(bitset_insert_range(h, 0, 131), 131);
+    failure(bitset_remove_range(h, 131, 130), 4);
+    failure(bitset_insert_range(h, 0, 18446744073709551615), 4);
+    expect(bitset_remove_range(h, 1, 130), 2);
+    expect(bitset_has(h, 0), 1);
+    expect(bitset_next(h, 1), 130);
+    expect(bitset_insert_range(h, 63, 128), 67);
+    expect(bitset_remove_range(h, 64, 128), 3);
+    expect(bitset_has(h, 63), 1)
+}
