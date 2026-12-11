@@ -106,6 +106,9 @@ def main():
         raw = ["raw-output", "exit-status"]
         rows = '{"k":{"v":"α\\tβ"},"other":[1.2e3,null]}\n{"k":{"v":false}}\n'
         compare(".k.v", rows, raw)
+        for mode in ([], ["compact-output"], ["tab", "sort-keys"], ["raw-output"]):
+            compare(" .k.v\n", rows + '{"k":{"v":"\x7f"}}\n{"k":{"v":"\\u0000"}}\n'
+                    + '{"k":{"v":["a",1]}}\n' + rows, mode, check_stderr=True)
         # A decoded key can select a later duplicate, replace an entire
         # parent, or contain NULs. Invalid escapes must still reach libjq.
         for row in (

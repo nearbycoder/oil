@@ -237,7 +237,7 @@ static o_num o_jq_init(o_bytes filter) {
     const char *no_color = getenv("NO_COLOR");
     if (oq.color > 0 || (!oq.color && isatty(STDOUT_FILENO) && !(no_color && *no_color)))
         oq.printing |= JV_PRINT_COLOR;
-    if (oq.raw_output && !oq.raw_input && !oq.null_input && !oq.slurp && !oq.parsing &&
+    if (!oq.raw_input && !oq.null_input && !oq.slurp && !oq.parsing &&
         !oq.unbuffered && !(oq.printing & (JV_PRINT_ASCII | JV_PRINT_COLOR)) &&
         oq_projection(source, oq.keys))
         oq.projection = source;

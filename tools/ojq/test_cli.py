@@ -54,6 +54,18 @@ def projections(compare, root):
     suffix = b'{"a":"last"}\n'
     escaped = br'{"a":"\"\\\/\b\f\n\r\t\u0000\u03bb\ud83d\ude00"}' + b"\n"
     compare(["-r", ".a"], prefix + escaped + suffix)
+    # JSON output can borrow a validated plain string with its quotes.
+    # Backslashes, DEL, NUL and control characters need jq's canonical spelling.
+    quoted = (
+        prefix + escaped + b'{"a":"\x7f"}\n{"a":"\\/\\u007f"}\n{"a":""}\n'
+        + '{"a":"λ 🐦\u2028"}\n'.encode() + b'{"a":-0.250}\n{"a":false}\n'
+        + b'{"a":{"z":1,"a":[1,2]}}\n[]\n' + suffix
+    )
+    for flags in ([], ["-ce"], ["-S"], ["--tab"], ["--indent", "0"], ["-r"], ["-j"],
+                  ["--raw-output0"]):
+        compare([*flags, " \t .a\r\n "], quoted, check_stderr=True)
+    (root / "lines.jq").write_text('  .[" a "]\n')
+    compare(["-cf", "lines.jq"], b'{" a ":"ok"}\n{"a":1}\n')
     compare(["-r", ".a"], escaped.replace(br"\u0000", b"") * 3)
     compare(["-r", ".a"], b'{"a":"a\\tb","b":"\\n","a":"\\u2603"}\n{"a":"\\n","a":"last"}\n')
     compare(["-r", ".a"], b'{"a":"\\n","other":"\\q"}\n', check_stderr=True)

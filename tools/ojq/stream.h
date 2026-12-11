@@ -74,7 +74,7 @@ static int oq_stream(void) {
     enum { BLOCK = 128 * 1024, JQ_CHUNK = 4096 - 4 - 1 };
     unsigned char *buf = o_resize(NULL, BLOCK + OQ_PADDING);
     oq_reader r = {0};
-    oq_match match = {.decoded = jv_invalid()};
+    oq_match match = {.decoded = jv_invalid(), .raw = oq.raw_output, .nul = oq.nul};
     size_t carry = 0;
     for (;;) {
         ssize_t n = read(fd, buf + carry, BLOCK - carry);

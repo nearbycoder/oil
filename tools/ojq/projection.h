@@ -26,6 +26,12 @@ static const unsigned char *oq_close_quote(const unsigned char *p) {
 // Recognize .identifier, ."literal" and ["literal"] steps only. Decode
 // quoted keys in place with libjq. Interpolation isn't a JSON string.
 static o_bool oq_projection(char *source, o_bytes *keys) {
+    // A filter loaded with -f will usually end with a newline. Keep all
+    // whitespace inside quoted keys intact.
+    source += strspn(source, " \t\r\n");
+    char *end = source + strlen(source);
+    while (end != source && strchr(" \t\r\n", end[-1]))
+        *--end = 0;
     char *p = source;
     if (*p != '.')
         return 0;
@@ -125,6 +131,7 @@ static const oq_result oq_missing = {O_BYTES("null"), 1};
 typedef struct {
     oq_result value;
     jv decoded;
+    o_bool raw, nul;
 } oq_match;
 
 // Decode one escaped token, including embedded NULs. A key is short-lived,
@@ -268,13 +275,20 @@ static const unsigned char *oq_container(const unsigned char *p, const o_bytes *
                     if (!p)
                         return NULL;
                     if (next) {
-                        oq_retain(match, text);
-                        if (memchr(match->value.text.p, 0, match->value.text.n))
+                        oq_retain(match, match->raw ? text : jv_dump_string(text, 0));
+                        if (match->nul && memchr(match->value.text.p, 0, match->value.text.n))
                             return NULL; // Let the regular writer apply --raw-output0.
                     } else
                         jv_free(text);
-                } else if (next)
-                    match->value = (oq_result){{start, p - start}, 0};
+                } else if (next) {
+                    // Plain, validated UTF-8 needs no re-encoding. DEL is
+                    // valid input but jq escapes it when writing JSON.
+                    size_t n = p - start;
+                    if (!match->raw && memchr(start, 0x7f, n))
+                        return NULL;
+                    match->value = (oq_result){match->raw ? (o_bytes){start, n}
+                                                         : (o_bytes){start - 1, n + 2}, 0};
+                }
                 ++p;
             } else if (*p == 't' && !memcmp(p, "true", 4)) {
                 p += 4;
