@@ -1,0 +1,87 @@
+// Pull interface for stdin. The stream occupies eight cells followed by
+// one packed input page. Its owner also keeps a separate reader alive.
+// 0 signature, 1 reader, 2 capacity, 3 cursor, 4 page size, 5 outcome
+// (reading/ready/end/fail), 6 error, 7 observed EOF.
+export fn csv_stream_space(capacity: u64) -> result {
+    if capacity == 0 || capacity > 33554368 { err(1) } else {
+        ok(wrap_add(8, wrap_add(capacity, 7) / 8) & 8388607)
+    }
+}
+
+fn csv_stream_valid(stream: u64, reader: u64, capacity: u64) -> bool needs { native } {
+    match csv_stream_space(capacity) {
+        ok(n) {
+            stream <= wrap_sub(4194304, n) && csv_valid(reader) &&
+                csv_separate(reader, wrap_mul(stream, 8), wrap_mul(n, 8))
+        }
+        err(code) { false }
+    }
+}
+
+fn csv_attach(stream: u64, reader: u64, capacity: u64) -> result needs { native } {
+    if !csv_stream_valid(stream, reader, capacity) { err(1) } else {
+        if csv_get(reader, 9) != 0 || csv_get(reader, 10) != 0 { err(2) } else {
+            csv_put(stream, 0, 1129535026);
+            csv_put(stream, 1, reader);
+            csv_put(stream, 2, capacity);
+            for i in range(5) { csv_put(stream, 3 + i, 0) };
+            csv_stream_space(capacity)
+        }
+    }
+}
+
+fn csv_refill(stream: u64, page: u64) -> unit needs { native, stdin } {
+    match packed_read(page, csv_get(stream, 2)) {
+        ok(size) {
+            csv_put(stream, 3, 0);
+            csv_put(stream, 4, size);
+            if size == 0 { csv_put(stream, 7, 1) }
+        }
+        err(number) {
+            csv_put(stream, 5, 3);
+            csv_put(stream, 6, wrap_add(256, number))
+        }
+    }
+}
+
+fn csv_pull(stream: u64, reader: u64, page: u64) -> unit needs { native } {
+    let cursor = csv_get(stream, 3);
+    let count = wrap_sub(csv_get(stream, 4), cursor);
+    match csv_feed(reader, wrap_add(page, cursor), count, csv_get(stream, 7) != 0) {
+        ok(n) {
+            csv_put(stream, 3, wrap_add(cursor, n));
+            csv_put(stream, 5, csv_get(reader, 9))
+        }
+        err(code) {
+            csv_put(stream, 5, 3);
+            csv_put(stream, 6, code)
+        }
+    }
+}
+
+// A successful next call reports one complete row or zero at EOF.
+// EOF and errors are sticky. An I/O failure is 256 + Linux errno.
+fn csv_next(stream: u64) -> result needs { native, stdin } {
+    if stream > 4194295 || cell(stream) != 1129535026 ||
+        !csv_stream_valid(stream, csv_get(stream, 1), csv_get(stream, 2)) {
+        err(1)
+    } else {
+        let reader = csv_get(stream, 1);
+        let page = wrap_mul(wrap_add(stream, 8), 8);
+        if csv_get(stream, 5) == 1 {
+            csv_resume(reader);
+            csv_put(stream, 5, 0)
+        };
+        while csv_get(stream, 5) == 0 {
+            if csv_get(stream, 3) == csv_get(stream, 4) && csv_get(stream, 7) == 0 {
+                csv_refill(stream, page)
+            };
+            if csv_get(stream, 5) == 0 { csv_pull(stream, reader, page) }
+        };
+        if csv_get(stream, 5) == 3 {
+            err(csv_get(stream, 6) & 65535)
+        } else {
+            if csv_get(stream, 5) == 1 { ok(1) } else { ok(0) }
+        }
+    }
+}

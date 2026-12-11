@@ -1,0 +1,43 @@
+fn main() -> unit needs { native, stdin, args } {
+    let reader = 64;
+    let stream = 4194295;
+    let n = value(csv_init(reader, 44, 3, 16));
+    let big = 18446744073709551615;
+    reject(csv_next(big), 1);
+    reject(csv_next(0), 1);
+    reject(csv_attach(64, reader, 8), 1);
+    reject(csv_attach(55, reader, 9), 1);
+    reject(csv_attach(stream, reader, 9), 1);
+    reject(csv_attach(stream, reader, 0), 1);
+    reject(csv_attach(stream, reader, big), 1);
+    reject(csv_attach(big, reader, 1), 1);
+    let page = wrap_sub(byte_or(arg(0), 0, 49), 48);
+    expect(value(csv_attach(stream, reader, page)), 9);
+    if equal(arg(1), "io") {
+        reject(csv_next(stream), 277);
+        reject(csv_next(stream), 277);
+        require_true(!csv_ready(reader));
+        process_exit(0)
+    };
+    if equal(arg(1), "bad") {
+        reject(csv_next(stream), 7);
+        reject(csv_next(stream), 7);
+        expect(csv_offset(reader), 3)
+    } else {
+        expect(value(csv_next(stream)), 1);
+        expect(csv_fields(reader), 3);
+        expect(value(csv_length(reader, 0)), 4);
+        expect(packed_get(value(csv_start(reader, 1))), 0);
+        expect(value(csv_length(reader, 2)), 0);
+        reject(csv_attach(0, reader, 16), 2);
+        expect(value(csv_next(stream)), 1);
+        expect(csv_fields(reader), 0);
+        expect(value(csv_next(stream)), 1);
+        expect(csv_fields(reader), 1);
+        expect(value(csv_length(reader, 0)), 1);
+        expect(value(csv_next(stream)), 0);
+        require_true(csv_finished(reader));
+        expect(value(csv_next(stream)), 0);
+        expect(csv_rows(reader), 3)
+    }
+}

@@ -54,6 +54,15 @@ def main():
             run(cmd)
         for cmd in build(folder, "tests/rows.oil", "core", "reader", "writer", "rows", "tests/assertions").values():
             run(cmd)
+        for cmd in build(folder, "tests/stream.oil", "core", "reader", "stream", "tests/assertions").values():
+            fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                subprocess.run([*cmd, "1", "io"], stdin=fd, check=True, timeout=5)
+            finally:
+                os.close(fd)
+            for cap in range(1, 9):
+                run(cmd, [str(cap)], b'"a""b\n",\0,\r\n\nx')
+                run(cmd, [str(cap), "bad"], b'"xy')
         print("CSV checks passed on", ", ".join(RUNNERS))
 
 
