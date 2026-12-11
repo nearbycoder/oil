@@ -182,12 +182,7 @@ fn emit_rows(path: bytes, at: u64, ends: u64, hits: u64, wanted: u64, line: u64,
 // Count its delimiters and keep the start of the final, unfinished row.
 fn skip_rows(base: u64, end: u64, sep: u64) -> unit needs { native } {
     let size = wrap_sub(end, base);
-    let rows = fold i in range(wrap_add(size, 63) / 64) with n = 0 {
-        let at = wrap_add(base, wrap_mul(i, 64));
-        let rest = wrap_sub(end, at);
-        let mask = packed_mask(at, if rest < 64 { rest } else { 64 }, sep);
-        wrap_add(n, count_ones(mask))
-    };
+    let rows = packed_count(base, size, sep);
     if rows != 0 {
         set(32, wrap_add(cell(32), rows));
         set(74, end);
