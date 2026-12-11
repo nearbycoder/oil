@@ -59,3 +59,78 @@ fn codec_base32_encode(src: u64, n: u64, dst: u64, cap: u64, hex: bool, pad: boo
         }
     }
 }
+
+fn codec_base32_value(c: u64, hex: bool) -> u64 {
+    if hex {
+        if c >= 48 && c <= 57 { wrap_sub(c, 48) }
+        else { if c >= 65 && c <= 86 { wrap_sub(c, 55) } else { 32 } }
+    } else {
+        if c >= 65 && c <= 90 { wrap_sub(c, 65) }
+        else { if c >= 50 && c <= 55 { wrap_sub(c, 24) } else { 32 } }
+    }
+}
+
+fn codec_base32_decoded_size(src: u64, n: u64, hex: bool, pad: bool) -> result needs { native } {
+    if !codec_span(src, n) { err(1) } else {
+        if pad && n % 8 != 0 { err(7) } else {
+            let end = wrap_add(src, n);
+            let padding = if pad && n != 0 {
+                fold i in range(6) with p = 0 {
+                    if i == p && packed_get(wrap_sub(end, i + 1)) == 61 { i + 1 } else { p }
+                }
+            } else { 0 };
+            let count = wrap_sub(n, padding);
+            let width = count % 8;
+            if width == 1 || width == 3 || width == 6 {
+                if pad { err(4) } else { err(7) }
+            } else {
+                let valid = fold i in range(count) with clean = true {
+                    clean && codec_base32_value(packed_get(wrap_add(src, i)), hex) < 32
+                };
+                if !valid { err(4) } else {
+                    // The final symbol carries 2, 4, 1 or 3 unused low bits.
+                    let mask = if width == 2 { 3 } else { if width == 4 { 15 } else {
+                        if width == 5 { 1 } else { if width == 7 { 7 } else { 0 } }
+                    } };
+                    let last = wrap_sub(wrap_add(src, count), 1);
+                    if mask != 0 && (codec_base32_value(packed_get(last), hex) & mask) != 0 {
+                        err(5)
+                    } else { ok((wrap_mul(count, 5) / 8) & 33554431) }
+                }
+            }
+        }
+    }
+}
+
+fn codec_base32_unpack(src: u64, dst: u64, n: u64, hex: bool) -> unit needs { native } {
+    let width = codec_base32_width(n);
+    let word = fold i in range(8) with bits = 0 {
+        let digit = if i < width { codec_base32_value(packed_get(wrap_add(src, i)), hex) } else { 0 };
+        wrap_mul(bits, 32) | digit
+    };
+    let exhausted = fold i in range(n) with bits = word {
+        let placed = packed_set(wrap_add(dst, i), (bits / 4294967296) & 255);
+        wrap_mul(bits, 256)
+    };
+}
+
+fn codec_base32_decode(src: u64, n: u64, dst: u64, cap: u64, hex: bool, pad: bool) -> result needs { native } {
+    let status = codec_buffers(src, n, dst, cap);
+    if status != 0 { err(status & 7) } else {
+        match codec_base32_decoded_size(src, n, hex, pad) {
+            ok(size) {
+                if size > cap { err(2) } else {
+                    let blocks = size / 5;
+                    for i in range(blocks) {
+                        codec_base32_unpack(wrap_add(src, wrap_mul(i, 8)), wrap_add(dst, wrap_mul(i, 5)), 5, hex)
+                    };
+                    if size % 5 != 0 {
+                        codec_base32_unpack(wrap_add(src, wrap_mul(blocks, 8)), wrap_add(dst, wrap_mul(blocks, 5)), size % 5, hex)
+                    };
+                    ok(size)
+                }
+            }
+            err(code) { err(code) }
+        }
+    }
+}

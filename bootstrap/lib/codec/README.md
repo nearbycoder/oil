@@ -52,3 +52,9 @@ short final groups. Raw mode rejects all padding.
 Set `hex` to `true` for Base32hex (`0–9 A–V`) or `false` for standard
 Base32 (`A–Z 2–7`). The `pad` flag controls trailing equals signs.
 Use the pure `codec_base32_encoded_size(n, pad)` to plan the output size.
+
+`codec_base32_decoded_size(src, n, hex, pad)` validates the selected
+uppercase alphabet and checks tail widths and unused bits.
+`codec_base32_decode(src, n, dst, cap, hex, pad)` follows the same strict
+padding policy as the Base64 decoder. Neither alphabet substitutes lookalike
+digits for letters.

@@ -108,3 +108,34 @@ def base32_encode_vectors(v):
             text = encode(raw)
             v.valid(f"codec_base32_encode(s,n,d,c,{mode},true)", raw, text)
             v.valid(f"codec_base32_encode(s,n,d,c,{mode},false)", raw, text.rstrip(b"="))
+
+
+def base32_decode_vectors(v):
+    import base64
+    for mode, encode in (("true", base64.b32hexencode), ("false", base64.b32encode)):
+        alphabet = (b"0123456789ABCDEFGHIJKLMNOPQRSTUV" if mode == "true"
+                    else b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567")
+        for pad in ("true", "false"):
+            decode = f"codec_base32_decode(s,n,d,c,{mode},{pad})"
+            for raw in samples():
+                text = encode(raw)
+                v.valid(decode, text if pad == "true" else text.rstrip(b"="), raw)
+            for i in range(256):
+                if i not in alphabet:
+                    v.case(decode, b"AAAAAA" + bytes([i]) + b"A", 4)
+            for size, mask in ((2, 3), (4, 15), (5, 1), (7, 7)):
+                for i, x in enumerate(alphabet):
+                    if i & mask:
+                        text = alphabet[:1] * (size - 1) + bytes([x])
+                        v.case(decode, text.ljust(8, b"=") if pad == "true" else text, 5)
+            for length in (1, 3, 6):
+                v.case(decode, b"A" * length, 7)
+                if pad == "true":
+                    v.case(decode, (b"A" * length).ljust(8, b"="), 4)
+            for bad in (b"========", b"A=AAAAAA", b"AA======AAAAAAAA"):
+                v.case(decode, bad, 4)
+            if pad == "true":
+                for n in (2, 4, 5, 7):
+                    v.case(decode, b"A" * n, 7)
+            else:
+                v.case(decode, b"AA======", 4)
