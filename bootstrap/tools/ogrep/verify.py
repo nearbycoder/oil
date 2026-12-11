@@ -69,8 +69,15 @@ def cases(modern):
     for pos in (1, 2, 3, 4094, 4095, 4096, 4097, 4098, 4099, 8190, 8192, 8194):
         data = b"x" * pos + b"needle\nneedle\npartial need"
         yield ["-nbo", "--column", "needle"], data
+        yield ["-n", "needle"], data
+        yield ["-vnb", "needle"], data
         yield ["-c", "needle"], data
         yield ["-vc", "needle"], data
+    # Fill all 4096 entries in the delimiter index, then verify the next
+    # line's number and absolute offset. The partial final line has a hit.
+    yield ["-nb", "needle"], b"\n" * 8195 + b"needle"
+    yield ["-nb", "needle"], b"\xef\xbb\xbf" + b"x" * 4093 + b"needle\n"
+    yield ["-n", "q"], b"x" * 200000 + b"\n" + b"z" * 3999999 + b"\nq"
     # The counting path only retains the prefix, even for a record
     # larger than the output window. The second row below is unterminated.
     yield ["-c", "needle"], b"xx\n" + b"q" * 4100000 + b"needle"

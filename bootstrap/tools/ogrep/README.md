@@ -42,7 +42,9 @@ unsupported inputs, limit violations or I/O errors.
 The matcher builds a Knuth–Morris–Pratt failure table once. Reads fill
 up to 4,096 cells at a time. An unfinished record remains in the input
 window, even when its matching bytes span several reads. At the end of
-the window the reader moves just that suffix to the beginning. Empty
+the window the reader moves just that suffix to the beginning. Simple
+line output, including numbered records, stores a hit flag alongside each line
+ending as it reads, so the printer skips a second search. Empty
 patterns, short reads, UTF-8 BOMs, final records without a newline and
 binary offsets have separate test cases.
 

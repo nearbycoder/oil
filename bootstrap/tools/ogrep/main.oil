@@ -1,31 +1,68 @@
+// An indexed record has one of three states. Zero defers to the general
+// matcher, one is a miss, and two is a hit. The 22-bit address below it
+// fits every valid input position in the four-million-cell workspace.
+fn match_tag(matched: u64, length: u64) -> u64 {
+    if length == 0 { 0 } else { if matched == length { 2 } else { 1 } }
+}
+
+// The prefix length in slot 46 carries across reads. A full prefix remains
+// a hit until the next record separator. Slot 47 records a partial line,
+// slot 48 holds the latest read size and slot 49 counts indexed records.
+// Count-only scans never store a complete line. Other scans collect offsets
+// before printing so a binary block can suppress its text output.
+fn index_block(base: u64, size: u64, length: u64, separator: u64, binary: bool, invert: bool, counting: bool) -> unit needs { native } {
+    set(49, 0);
+    let first = if length == 0 { 256 } else { cell(256) };
+    let state = fold i in range(size) with matched = cell(46) {
+        let at = wrap_add(base, i);
+        let c = cell(at);
+        if c == separator || (c == 0 && binary) {
+            if counting {
+                if ((matched == length) != invert) && cell(34) < cell(8) {
+                    set(34, wrap_add(cell(34), 1))
+                }
+            } else {
+                if binary && c == 0 && cell(38) == 0 {
+                    let offset = wrap_add(cell(33), wrap_sub(at, cell(42)));
+                    set(38, wrap_add(offset, 1))
+                };
+                let tag = match_tag(matched, length);
+                set(wrap_add(17000, cell(49)), at | wrap_mul(tag, 4194304));
+                set(49, wrap_add(cell(49), 1))
+            };
+            0
+        } else {
+            if matched == 0 {
+                if c == first { 1 } else { 0 }
+            } else {
+                if matched == length {
+                    matched
+                } else {
+                    if cell(wrap_add(256, matched)) == c { wrap_add(matched, 1) } else { fallback(matched, c) }
+                }
+            }
+        }
+    };
+    let last = cell(wrap_sub(wrap_add(base, size), 1));
+    set(46, state);
+    set(47, if last == separator || (binary && last == 0) { 0 } else { 1 })
+}
+
 // Keep complete records in place, moving only an unfinished suffix when
 // the reader reaches the end of its four-million-byte workspace window.
 // Slots 42 and 43 are the first byte of the record and the read cursor.
-fn read_block(path: bytes, n: u64) -> unit needs { native, stdout } {
+fn read_block(path: bytes, n: u64, length: u64) -> unit needs { native, stdout } {
     let base = cell(43);
     let separator = if cell(13) == 2 { 0 } else { 10 };
     let binary = cell(14) == 0 && separator != 0;
-    // Index complete records and detect a binary block before printing it.
-    let lines = fold i in range(n) with count = 0 {
-        let at = wrap_add(base, i);
-        let c = cell(at);
-        if c == separator || (binary && c == 0) {
-            if binary && c == 0 && cell(38) == 0 {
-                let offset = wrap_add(cell(33), wrap_sub(at, cell(42)));
-                set(38, wrap_add(offset, 1))
-            };
-            set(wrap_add(17000, count), at);
-            wrap_add(count, 1)
-        } else {
-            count
-        }
-    };
-    let next = fold i in range(lines) with start = cell(42) {
+    index_block(base, n, length, separator, binary, false, false);
+    let next = fold i in range(cell(49)) with start = cell(42) {
         if cell(39) == 0 {
-            let at = cell(wrap_add(17000, i));
+            let entry = cell(wrap_add(17000, i));
+            let at = entry & 4194303;
             let size = wrap_sub(at, start);
             check(size <= 4000000, "ogrep: record exceeds 4000000 bytes at offset", cell(33));
-            record(path, start, size, true);
+            record(path, start, size, true, entry / 4194304);
             wrap_add(at, 1)
         } else {
             start
@@ -86,35 +123,6 @@ fn initial_read() -> u64 needs { native, stdin } {
     }
 }
 
-// For a line count we only need the KMP prefix length. The full length
-// doubles as an absorbing "matched" state until the next record separator.
-// Slot 46 preserves this state across reads. Slot 47 records a partial line.
-fn count_block(size: u64, length: u64, separator: u64, binary: bool, invert: bool) -> unit needs { native } {
-    let first = cell(256);
-    let state = fold i in range(size) with matched = cell(46) {
-        let c = cell(wrap_add(65536, i));
-        if c == separator || (binary && c == 0) {
-            if ((matched == length) != invert) && cell(34) < cell(8) {
-                set(34, wrap_add(cell(34), 1))
-            };
-            0
-        } else {
-            if matched == 0 {
-                if c == first { 1 } else { 0 }
-            } else {
-                if matched == length {
-                    matched
-                } else {
-                    if cell(wrap_add(256, matched)) == c { wrap_add(matched, 1) } else { fallback(matched, c) }
-                }
-            }
-        }
-    };
-    let last = cell(wrap_add(65535, size));
-    set(46, state);
-    set(47, if last == separator || (binary && last == 0) { 0 } else { 1 })
-}
-
 fn count_lines() -> unit needs { native, stdin } {
     let length = cell(16);
     let separator = if cell(13) == 2 { 0 } else { 10 };
@@ -123,7 +131,7 @@ fn count_lines() -> unit needs { native, stdin } {
     if cell(9) == 1 || cell(0) >= 3 { set(8, 1) };
     set(48, initial_read());
     while cell(48) != 0 && cell(34) < cell(8) {
-        count_block(cell(48), length, separator, binary, invert);
+        index_block(65536, cell(48), length, separator, binary, invert, true);
         if cell(34) < cell(8) {
             set(48, receive(65536, 4096))
         }
@@ -135,18 +143,20 @@ fn count_lines() -> unit needs { native, stdin } {
 
 fn scan(path: bytes) -> unit needs { native, stdin, stdout } {
     let count_only = (cell(0) == 1 && cell(6) == 0) || cell(0) >= 3 || cell(9) == 1;
-    if count_only && cell(16) > 0 && cell(10) == 0 && cell(15) == 0 {
+    let simple = cell(16) > 0 && cell(10) == 0 && cell(15) == 0;
+    if count_only && simple {
         count_lines()
     } else {
+        let length = if simple && cell(0) == 0 && cell(5) == 0 && cell(6) == 0 { cell(16) } else { 0 };
         set(42, 65536);
         set(43, 65536);
         set(48, initial_read());
         while cell(48) != 0 && cell(39) == 0 {
-            read_block(path, cell(48));
+            read_block(path, cell(48), length);
             if cell(39) == 0 { set(48, receive(cell(43), 4096)) }
         };
         if cell(39) == 0 && cell(43) > cell(42) {
-            record(path, cell(42), wrap_sub(cell(43), cell(42)), false)
+            record(path, cell(42), wrap_sub(cell(43), cell(42)), false, match_tag(cell(46), length))
         }
     }
 }
