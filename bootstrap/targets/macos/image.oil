@@ -1,0 +1,213 @@
+// Shared container writer. Cell 64 holds the file position, and the caller
+// places instructions then constant data at image offset 768 (cell 200768).
+fn layout_check(condition: bool, message: bytes) -> unit needs { native } {
+    if !condition { let failed = fault(message, cell(64)); }
+}
+fn mach_pos() -> u64 needs { native } { cell(64) }
+
+fn advance(size: u64) -> unit needs { native } {
+    let saved = put_cell(64, wrap_add(mach_pos(), size));
+}
+
+fn octet(x: u64) -> unit needs { native } {
+    let saved = put_cell(wrap_add(200000, mach_pos()), x & 255);
+    advance(1)
+}
+
+fn mach_word(x: u64) -> unit needs { native } {
+    octet(x);
+    octet(x / 256);
+    octet(x / 65536);
+    octet(x / 16777216)
+}
+
+fn mach_quad(x: u64) -> unit needs { native } {
+    mach_word(x);
+    mach_word(x / 4294967296)
+}
+
+fn field(name: bytes, width: u64) -> unit needs { native } {
+    layout_check(len(name) <= width, "short field");
+    for i in range(width) { octet(byte_or(name, i, 0)) }
+}
+
+fn segment(name: bytes, vm: u64, size: u64, off: u64, bytes_in_file: u64, prot: u64, sections: u64) -> unit needs { native } {
+    mach_word(25); // LC_SEGMENT_64
+    mach_word(wrap_add(72, wrap_mul(sections, 80)));
+    field(name, 16);
+    mach_quad(vm);
+    mach_quad(size);
+    mach_quad(off);
+    mach_quad(bytes_in_file);
+    mach_word(prot);
+    mach_word(prot);
+    mach_word(sections);
+    mach_word(0)
+}
+
+fn section(name: bytes, off: u64, size: u64, align: u64, flags: u64) -> unit needs { native } {
+    field(name, 16);
+    field("__TEXT", 16);
+    mach_quad(wrap_add(4294967296, off));
+    mach_quad(size);
+    mach_word(off);
+    mach_word(align);
+    advance(8); // No relocations.
+    mach_word(flags);
+    advance(12)
+}
+
+fn mach_header(text: u64, signature: u64, code_size: u64, constants: u64) -> unit needs { native } {
+    mach_word(4277009103); // MH_MAGIC_64
+    mach_word(16777228); // CPU_TYPE_ARM64
+    mach_word(0);
+    mach_word(2); // MH_EXECUTE
+    mach_word(11);
+    mach_word(680);
+    mach_word(2097285); // NOUNDEFS | DYLDLINK | TWOLEVEL | PIE
+    mach_word(0);
+    segment("__PAGEZERO", 0, 4294967296, 0, 0, 0, 0);
+    segment("__TEXT", 4294967296, text, 0, text, 5, 2);
+    section("__text", 768, code_size, 2, 2147484672);
+    section("__const", wrap_add(768, code_size), constants, 0, 0);
+    let link_size = wrap_add(112, signature);
+    segment("__LINKEDIT", wrap_add(4294967296, text), link_size, text, link_size, 1, 0);
+    mach_word(2147483682); // LC_DYLD_INFO_ONLY
+    mach_word(48);
+    advance(32); // No rebasing or imports.
+    mach_word(text);
+    mach_word(48);
+    mach_word(2); // LC_SYMTAB
+    mach_word(24);
+    mach_word(wrap_add(text, 48));
+    mach_word(2);
+    mach_word(wrap_add(text, 80));
+    mach_word(32);
+    mach_word(11); // LC_DYSYMTAB
+    mach_word(80);
+    advance(12);
+    mach_word(2);
+    mach_word(2);
+    advance(52);
+    mach_word(14); // LC_LOAD_DYLINKER
+    mach_word(32);
+    mach_word(12);
+    field("/usr/lib/dyld", 20);
+    mach_word(50); // LC_BUILD_VERSION, macOS 11.0
+    mach_word(24);
+    mach_word(1);
+    mach_word(720896);
+    mach_word(720896);
+    mach_word(0);
+    mach_word(2147483688); // LC_MAIN
+    mach_word(24);
+    mach_quad(768);
+    mach_quad(0);
+    mach_word(12); // LC_LOAD_DYLIB, the standard macOS process startup runtime.
+    mach_word(56);
+    mach_word(24);
+    mach_word(0);
+    mach_word(65536);
+    mach_word(65536);
+    field("/usr/lib/libSystem.B.dylib", 32);
+    mach_word(29); // LC_CODE_SIGNATURE
+    mach_word(16);
+    mach_word(wrap_add(text, 112));
+    mach_word(signature);
+    layout_check(mach_pos() == 712, "invalid header length");
+    advance(56)
+}
+
+fn exports() -> unit needs { native } {
+    // Export trie. The shared '_' edge leads to 'main' and
+    // '_mh_execute_header'. Terminal addresses are unsigned LEB128.
+    let base = mach_pos();
+    octet(0); octet(1); field("_", 2); octet(5);
+    octet(0); octet(2);
+    field("main", 5); octet(33);
+    field("_mh_execute_header", 19); octet(38);
+    octet(3); octet(0); octet(128); octet(6); octet(0);
+    octet(2); octet(0); octet(0); octet(0);
+    advance(6);
+    // Two public nlist_64 entries and their string table.
+    mach_word(2); mach_word(271); mach_quad(4294968064);
+    mach_word(8); mach_word(1048847); mach_quad(4294967296);
+    octet(32); octet(0);
+    field("_main", 6);
+    field("__mh_execute_header", 24);
+    layout_check(mach_pos() == wrap_add(base, 112), "invalid export layout")
+}
+
+// Apple's signature blobs use big-endian fields, including on ARM64.
+fn big_word(x: u64) -> unit needs { native } {
+    octet(x / 16777216);
+    octet(x / 65536);
+    octet(x / 256);
+    octet(x)
+}
+
+fn big_quad(x: u64) -> unit needs { native } {
+    big_word(x / 4294967296);
+    big_word(x)
+}
+
+fn sign(text: u64, size: u64, pages: u64) -> unit needs { native } {
+    let limit = mach_pos();
+    big_word(4208856256); // CSMAGIC_EMBEDDED_SIGNATURE
+    big_word(size);
+    big_word(1); // One primary CodeDirectory in the SuperBlob.
+    big_word(0);
+    big_word(24);
+    big_word(0);
+    big_word(4208856066); // CSMAGIC_CODEDIRECTORY
+    big_word(wrap_sub(size, 24));
+    big_word(132096); // Version 0x20400, including executable segment fields.
+    big_word(131074); // CS_ADHOC | CS_LINKER_SIGNED
+    big_word(104); // Hash offset.
+    big_word(88); // Identifier offset.
+    big_word(0);
+    big_word(pages);
+    big_word(limit);
+    big_word(537001996); // 32-byte SHA-256 slots, log2(page size) = 12.
+    for i in range(24) { octet(0) };
+    big_quad(0);
+    big_quad(text);
+    big_quad(1); // CS_EXECSEG_MAIN_BINARY
+    field("oil.macos.arm64", 16);
+    for i in range(pages) {
+        let start = wrap_mul(i, 4096);
+        let left = wrap_sub(limit, start);
+        let count = if left > 4096 { 4096 } else { left };
+        sha256(wrap_add(200000, start), count, wrap_add(200000, mach_pos()));
+        advance(32)
+    };
+    layout_check(mach_pos() == wrap_add(limit, size), "invalid signature length")
+}
+
+fn image(code_size: u64, constants: u64) -> unit needs { native } {
+    layout_check(code_size != 0 && code_size % 4 == 0 && code_size <= 1048576 && constants <= 1048576, "invalid image size");
+    let end = wrap_add(wrap_add(768, code_size), constants);
+    let text = wrap_mul(wrap_add(end, 16383) / 16384, 16384);
+    let pages = wrap_add(text / 4096, 1);
+    let signature = wrap_add(128, wrap_mul(pages, 32));
+    // The writer may reuse source storage after code generation. Clear all
+    // reserved fields and padding before hashing, even after long inputs.
+    for i in range(768) { let cleared = put_cell(200000 + i, 0); };
+    for j in range(wrap_sub(wrap_add(text, 112), end)) {
+        let cleared = put_cell(wrap_add(200000, wrap_add(end, j)), 0);
+    };
+    let start = put_cell(64, 0);
+    mach_header(text, signature, code_size, constants);
+    let saved = put_cell(64, text);
+    exports();
+    sign(text, signature, pages)
+}
+
+fn save_image(path: bytes) -> unit needs { native, fs, stdout } {
+    let created = redirect(path, 1);
+    for batch in range(wrap_add(mach_pos(), 4095) / 4096) {
+        let offset = wrap_mul(batch, 4096);
+        let left = wrap_sub(mach_pos(), offset);
+        let sent = write_cells(wrap_add(200000, offset), if left > 4096 { 4096 } else { left });
+    }
+}

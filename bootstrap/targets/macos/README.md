@@ -12,7 +12,7 @@ From the repository root on Linux x64, choose new output names.
 
 ```sh
 cd bootstrap/targets/macos
-../../seeds/oil-linux-x64 build sha256.oil reader.oil macho.oil -o ./macos
+../../seeds/oil-linux-x64 build sha256.oil image.oil reader.oil macho.oil -o ./macos
 ./macos hello.oil -o ./hello
 ```
 
@@ -48,7 +48,7 @@ reports a Linux error number instead.
 
 ## Executable format
 
-[The writer](macho.oil) emits an ARM64 position-independent executable
+[The writer](image.oil) emits an ARM64 position-independent executable
 with a macOS 11 minimum version, 16 KiB text alignment, a guard region,
 read-execute text and read-only link-edit data. The entry point uses
 Darwin's ARM64 write trap, handles short writes and retries interrupted
