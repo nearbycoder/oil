@@ -5,26 +5,29 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Oil · local measurements</title>
 <style>
+:root {
+  color-scheme:dark; --gold:#ffc668; --mint:#6de1c5; --lilac:#bbabff;
+  --sub:#b8b6b3; --dim:#9d9b9b; --line:#ffffff15; --mono:ui-monospace,monospace;
+  --pad:clamp(12px,3vw,30px);
+}
 *{box-sizing:border-box}
-body{margin:0 auto;padding:18px;max-width:920px;background:#0a0d17;color:#f7f7fc;font:14px/1.5 system-ui,sans-serif}
+body{margin:0 auto;padding:24px 14px;max-width:1100px;background:#09090a;color:#fbf9f3;font:14px/1.6 system-ui,sans-serif}
 header,nav{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 header{justify-content:space-between}
-button{border:1px solid #414962;background:none;color:inherit;padding:7px 11px;border-radius:7px;font:inherit;cursor:pointer}
-button[aria-pressed=true]{color:#ffca63;border-color:currentColor}
-.line{border-top:1px solid #292e40;display:grid;grid-template-columns:145px 1fr;align-items:center;padding:16px 0}
-.bar{display:grid;grid-template-columns:60px 1fr 106px;align-items:center;gap:12px;font:13px/2 monospace}
-.bar span:last-child{text-align:right}
-.bar div{background:#1a1e2d}
-.bar i{display:block;background:#ffca63;height:9px;border-radius:2px}
-.blood i{background:#a392ff}.native i{background:#5ad8b3}
-p,footer{color:#a9b2c7}
-@media(max-width:550px){.line{grid-template-columns:1fr}.bar{gap:4px;grid-template-columns:50px 1fr 96px;font-size:12px}}
+header strong{font-size:20px;letter-spacing:-.04em}
+button{border:1px solid #393530;background:#191818;color:inherit;padding:8px 12px;border-radius:9px;font:inherit;cursor:pointer}
+button[aria-pressed=true]{color:var(--gold);border-color:#846135;background:#342919}
+main{background-color:#111113;border:1px solid var(--line);border-radius:18px;overflow:hidden}
+svg{fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+p,footer{color:var(--sub);margin:20px 0}
+/*GRAPH_STYLES*/
 </style>
 </head>
 <body>
-<header><strong>oil / benchmark lab</strong><nav aria-label="Metric"></nav></header>
+<!-- graph art -->
+<header><strong>Oil · Benchmark lab</strong><nav aria-label="Metric"></nav></header>
 <p></p>
-<main aria-live="polite"></main>
+<main id="chart" aria-live="polite"></main>
 <footer>Each task has a separate scale. Lower is better. Outputs were checked before timing. All five Oil programs implement a subset of the other tools’ features. Executable sizes exclude shared libraries.</footer>
 <script>
 /*LIBRARY*/

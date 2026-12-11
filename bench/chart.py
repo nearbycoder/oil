@@ -13,5 +13,7 @@ script = (
     .replace("export const ", "const ")
 )
 page = (here / "chart.template.html").read_text().rstrip()
+page = page.replace("/*GRAPH_STYLES*/", (here.parent / "site/graphs.css").read_text())
+page = page.replace("<!-- graph art -->", (here.parent / "site/stream.svg").read_text())
 payload = json.dumps(source, separators=(",", ":")).replace("<", "\\u003c")
 print(page.replace("/*LIBRARY*/", script).replace("/*DATA*/", payload))

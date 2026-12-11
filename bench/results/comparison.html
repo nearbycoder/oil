@@ -5,26 +5,334 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Oil · local measurements</title>
 <style>
+:root {
+  color-scheme:dark; --gold:#ffc668; --mint:#6de1c5; --lilac:#bbabff;
+  --sub:#b8b6b3; --dim:#9d9b9b; --line:#ffffff15; --mono:ui-monospace,monospace;
+  --pad:clamp(12px,3vw,30px);
+}
 *{box-sizing:border-box}
-body{margin:0 auto;padding:18px;max-width:920px;background:#0a0d17;color:#f7f7fc;font:14px/1.5 system-ui,sans-serif}
+body{margin:0 auto;padding:24px 14px;max-width:1100px;background:#09090a;color:#fbf9f3;font:14px/1.6 system-ui,sans-serif}
 header,nav{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 header{justify-content:space-between}
-button{border:1px solid #414962;background:none;color:inherit;padding:7px 11px;border-radius:7px;font:inherit;cursor:pointer}
-button[aria-pressed=true]{color:#ffca63;border-color:currentColor}
-.line{border-top:1px solid #292e40;display:grid;grid-template-columns:145px 1fr;align-items:center;padding:16px 0}
-.bar{display:grid;grid-template-columns:60px 1fr 106px;align-items:center;gap:12px;font:13px/2 monospace}
-.bar span:last-child{text-align:right}
-.bar div{background:#1a1e2d}
-.bar i{display:block;background:#ffca63;height:9px;border-radius:2px}
-.blood i{background:#a392ff}.native i{background:#5ad8b3}
-p,footer{color:#a9b2c7}
-@media(max-width:550px){.line{grid-template-columns:1fr}.bar{gap:4px;grid-template-columns:50px 1fr 96px;font-size:12px}}
+header strong{font-size:20px;letter-spacing:-.04em}
+button{border:1px solid #393530;background:#191818;color:inherit;padding:8px 12px;border-radius:9px;font:inherit;cursor:pointer}
+button[aria-pressed=true]{color:var(--gold);border-color:#846135;background:#342919}
+main{background-color:#111113;border:1px solid var(--line);border-radius:18px;overflow:hidden}
+svg{fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+p,footer{color:var(--sub);margin:20px 0}
+/* Shared by GitHub Pages and the self-contained benchmark report. */
+.oil {
+  --ink: var(--gold);
+  --dark: #ba6004;
+  --mid: #ffa825;
+  --bright: #ffdf8e;
+}
+.blood {
+  --ink: var(--lilac);
+  --dark: #6241a1;
+  --mid: #9873ee;
+  --bright: #cec2ff;
+}
+.native {
+  --ink: var(--mint);
+  --dark: #077969;
+  --mid: #2dc5a6;
+  --bright: #a3f7d8;
+}
+#chart {
+  background: linear-gradient(105deg, #19171455, transparent 50%);
+}
+.line {
+  display: grid;
+  grid-template-columns: minmax(203px, 23%) minmax(0, 1fr);
+  gap: clamp(19px, 2vw, 32px);
+  align-items: center;
+  padding: 24px var(--pad);
+}
+.line + .line,
+.invocations + .line {
+  border-top: 1px solid var(--line);
+}
+.line:hover {
+  background: #ffc96703;
+}
+.line > strong {
+  position: relative;
+  display: block;
+  padding-left: 44px;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.35;
+}
+.workload {
+  position: absolute;
+  left: 0;
+  top: -5px;
+  width: 34px;
+  height: 34px;
+  padding: 6px;
+  border-radius: 10px;
+  background: linear-gradient(150deg, #362b1c, #1f1c19);
+  border: 1px solid #ffcc7526;
+  color: var(--gold);
+  stroke-width: 1.65;
+}
+.comparison {
+  display: block;
+  font:
+    400 12px/1.5 "DM Sans",
+    sans-serif;
+  color: var(--sub);
+  letter-spacing: 0;
+  margin-top: 7px;
+}
+.comparison.ahead {
+  color: var(--mint);
+}
+.comparison.behind {
+  color: #ffac94;
+}
+.bar {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr) 106px;
+  gap: 15px;
+  align-items: center;
+  color: #e5e1dc;
+  font: 400 13px/1.4 var(--mono);
+  min-height: 32px;
+}
+.bar > span:first-child {
+  color: var(--ink);
+  font-weight: 500;
+}
+.bar > span:last-child {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.bar.oil > span:last-child {
+  color: #ffda95;
+  font-weight: 600;
+}
+.bar > div {
+  position: relative;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      transparent 0 calc(25% - 1px),
+      #ffffff12 calc(25% - 1px) 25%
+    ),
+    #212123;
+  box-shadow: inset 0 1px 3px #0006;
+  border-radius: 9px;
+  height: 13px;
+}
+.bar i {
+  display: block;
+  position: relative;
+  border-radius: inherit;
+  height: 100%;
+  overflow: hidden;
+  background:
+    linear-gradient(
+      to bottom,
+      #ffffff23,
+      transparent 25%,
+      transparent 68%,
+      #130c133d
+    ),
+    linear-gradient(
+      103deg,
+      var(--dark),
+      var(--mid) 48%,
+      var(--bright) 95%,
+      var(--mid)
+    );
+  box-shadow:
+    inset 0 1px #ffffff36,
+    inset 0 -1px #fdf4b024,
+    0 0 12px color-mix(in srgb, var(--ink) 8%, transparent);
+}
+.bar i svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  stroke: none;
+}
+.bar i:after {
+  content: "";
+  position: absolute;
+  inset: 2px 2px 2px auto;
+  width: 7px;
+  border-right: 2px solid #fffeedbd;
+  border-radius: 50%;
+}
+.bar:hover i {
+  filter: brightness(1.16);
+}
+.spread .bar {
+  min-height: 52px;
+  grid-template-columns: 58px minmax(0, 1fr) 156px;
+}
+.bar b {
+  position: absolute;
+  top: calc(50% + var(--lane) * 4px);
+  height: 6px;
+  width: 6px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: #fcfaf6;
+  border: 1px solid #100e0eaa;
+}
+.bar b:hover {
+  z-index: 2;
+  scale: 1.65;
+}
+.range {
+  display: block;
+  font-size: 11px;
+  color: var(--dim);
+  margin-top: 4px;
+  font-weight: 400;
+}
+.empty-chart {
+  padding: 32px var(--pad);
+  color: var(--sub);
+}
+.invocations {
+  margin: 0 var(--pad) 24px;
+  padding: 16px 20px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: auto;
+  background: #09090a;
+  color: #ddd8ce;
+  font: 13px/1.85 var(--mono);
+}
+@media (max-width: 1100px) {
+  .line {
+    grid-template-columns: 200px minmax(0, 1fr);
+  }
+  .line > strong {
+    padding-left: 38px;
+    font-size: 16px;
+  }
+  .workload {
+    width: 29px;
+    height: 29px;
+    padding: 5px;
+    top: -3px;
+  }
+  .bar {
+    grid-template-columns: 50px minmax(0, 1fr) 100px;
+    gap: 10px;
+  }
+}
+@media (max-width: 910px) {
+  .spread .bar {
+    grid-template-columns: 48px minmax(0, 1fr) 132px;
+  }
+  .range {
+    font-size: 10px;
+  }
+}
+@media (max-width: 760px) {
+  .line {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 15px;
+    padding-block: 22px;
+  }
+  .line > strong {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 0 0 38px;
+    gap: 5px 10px;
+    flex-wrap: wrap;
+    min-height: 29px;
+  }
+  .workload {
+    top: 0;
+  }
+  .comparison {
+    margin: 0;
+  }
+  .bar,
+  .spread .bar {
+    grid-template-columns: 46px minmax(0, 1fr) 95px;
+    gap: 10px;
+    font-size: 12px;
+  }
+  .bar > div {
+    height: 11px;
+  }
+  .spread .bar {
+    position: relative;
+    padding-bottom: 15px;
+  }
+  .range {
+    position: absolute;
+    bottom: 2px;
+    right: 0;
+  }
+}
+@media (max-width: 550px) {
+  .line > strong {
+    padding-left: 33px;
+    font-size: 15px;
+    gap: 6px;
+  }
+  .comparison {
+    font-size: 11px;
+  }
+  .bar > span:last-child {
+    font-size: 11.5px;
+  }
+  .bar,
+  .spread .bar {
+    gap: 6px;
+    grid-template-columns: 42px minmax(0, 1fr) 91px;
+    font-size: 12px;
+  }
+}
+@media (max-width: 360px) {
+  .comparison {
+    font-size: 10px;
+  }
+}
+
 </style>
 </head>
 <body>
-<header><strong>oil / benchmark lab</strong><nav aria-label="Metric"></nav></header>
+<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="position:absolute;width:0;height:0">
+      <symbol id="stream" viewBox="0 0 480 16" preserveAspectRatio="none">
+        <path
+          fill="white"
+          opacity=".32"
+          d="M0 0H480V3C360 14 314 -3 222 5S95 14 0 5Z"
+        />
+        <path
+          fill="white"
+          opacity=".45"
+          d="M0 4Q55 -1 123 4T280 4Q354 1 418 7Q366 3 282 6T123 6Q55 0 0 4Z"
+        />
+        <path
+          fill="black"
+          opacity=".17"
+          d="M0 12C117 5 157 19 270 10S387 11 480 9V16H0Z"
+        />
+        <path
+          fill="white"
+          opacity=".33"
+          d="M0 14Q43 9 110 12T241 12Q162 18 111 14T0 14Z"
+        />
+      </symbol>
+</svg>
+
+<header><strong>Oil · Benchmark lab</strong><nav aria-label="Metric"></nav></header>
 <p></p>
-<main aria-live="polite"></main>
+<main id="chart" aria-live="polite"></main>
 <footer>Each task has a separate scale. Lower is better. Outputs were checked before timing. All five Oil programs implement a subset of the other tools’ features. Executable sizes exclude shared libraries.</footer>
 <script>
 const program = {
@@ -90,16 +398,11 @@ function graph(
           .map(number)
           .join(" – ");
         detail = '<small class="range">' + range + " " + unit + "</small>";
+        // Stagger coincident points perpendicular to the measurement axis.
         marks = samples
           .map(
-            (n) =>
-              '<b style="left:' +
-              x(n) +
-              '%" title="' +
-              number(n) +
-              " " +
-              unit +
-              '"></b>',
+            (n, i) =>
+              `<b style="left:${x(n)}%;--lane:${(i % 3) - 1}" title="Run ${i + 1} · ${number(n)} ${unit}"></b>`,
           )
           .join("");
       }
@@ -110,7 +413,7 @@ function graph(
         escape(name) +
         '</span><div><i style="width:' +
         x(value) +
-        '%"></i>' +
+        '%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i>' +
         marks +
         "</div><span>" +
         number(value) +
@@ -285,6 +588,41 @@ function chartCsv(results, metric, filter, losses, spread) {
   );
 }
 
+// Chronological measurements. Both graphs in a pair start at zero and
+// share a ceiling, so differences in height represent differences in time.
+function trace(id, title, record, scale) {
+  const { wall_ms: samples, median_ms: median, bytes } = record;
+  const y = (ms) => 100 - (scale ? (ms / scale) * 92 : 0);
+  const points = samples.map((ms, i) => [
+    (400 * i) / Math.max(1, samples.length - 1),
+    y(ms),
+  ]);
+  const d =
+    "M" + points.map(([x, y]) => x.toFixed(3) + "," + y.toFixed(3)).join(" L");
+  const note = bytes ? " · " + number(bytes) + " B output" : "";
+  const start = samples.length - 1;
+  const label = (i) => "Run " + (i + 1) + " · " + number(samples[i]) + " ms";
+  return `<figure class="trace panel">
+    <figcaption><strong>${title}</strong><small>${samples.length} runs${note}</small></figcaption>
+    <div class="trace-value">${number(median)} <small>ms</small></div>
+    <div class="plot" tabindex="0" role="slider" aria-label="${title} run" aria-valuemin="1"
+      aria-valuemax="${samples.length}" aria-valuenow="${samples.length}" aria-valuetext="${label(start)}">
+      <svg aria-hidden="true" viewBox="0 0 400 100" preserveAspectRatio="none">
+        <defs><linearGradient id="${id}-fade" x1="0" y1="0" x2="0" y2="1">
+          <stop stop-color="currentColor" stop-opacity=".46"/>
+          <stop offset="1" stop-color="currentColor" stop-opacity=".015"/>
+        </linearGradient></defs>
+        <path d="${d} V100 H0 Z" fill="url(#${id}-fade)"/>
+        <path class="median" d="M0 ${y(median)}h400"/>
+        <path class="samples" d="${d}"/>
+      </svg>
+      ${points.map(([x, y], i) => `<i style="left:${x / 4}%;top:${y}%" data-ms="${number(samples[i])}"></i>`).join("")}
+      <span class="probe" aria-hidden="true">${label(start)}</span>
+    </div>
+    <div class="extent"><span>Min ${number(Math.min(...samples))} ms</span><span>Max ${number(Math.max(...samples))} ms</span></div>
+  </figure>`;
+}
+
 function compiler(data) {
   return [
     [
@@ -299,21 +637,85 @@ function compiler(data) {
     .map((pair) => {
       const scale = Math.max(...pair.flatMap(([id]) => data[id].wall_ms));
       return pair
-        .map(([id, title]) => {
-          const { median_ms: value, wall_ms: samples, bytes } = data[id];
-          const note =
-            samples.length +
-            " runs" +
-            (bytes ? " · " + number(bytes) + " B output" : "");
-          return graph(
-            title,
-            [{ role: "oil", name: "oil", value, samples }],
-            "ms",
-            { spread: true, note, scale },
-          );
-        })
+        .map(([id, title]) => trace(id, title, data[id], scale))
         .join("");
     })
+    .join("");
+}
+
+// Each segment spans a tool's share of the test set. Its bright part
+// indicates passing cases. Leave a narrow gap between adjacent arcs.
+function compatibility(rows) {
+  const counts = new Map();
+  for (const [name, row] of Object.entries(rows)) {
+    const tool = name.split("-")[0];
+    const item = counts.get(tool) ?? {
+      peer: row.reference,
+      total: 0,
+      passed: 0,
+    };
+    item.total += row.total;
+    item.passed += row.passed;
+    counts.set(tool, item);
+  }
+  const items = [...counts].sort((a, b) => b[1].total - a[1].total);
+  const sum = (key) => items.reduce((n, [, item]) => n + item[key], 0);
+  const total = sum("total"),
+    passed = sum("passed");
+  let offset = 0;
+  const arcs = items
+    .map(([, item], i) => {
+      const length = total
+        ? ((100 - items.length * 1.5) * item.total) / total
+        : 0;
+      const fill = item.total ? (length * item.passed) / item.total : 0;
+      const segment = (len, color) =>
+        `<circle cx="110" cy="110" r="92" pathLength="100" stroke="${color}" stroke-dasharray="${len} 100" stroke-dashoffset="-${offset}"/>`;
+      offset += 0.75;
+      const mark = segment(length, "#302e2a") + segment(fill, `var(--arc${i})`);
+      offset += length + 0.75;
+      return mark;
+    })
+    .join("");
+  const list = items
+    .map(
+      ([tool, { peer, passed, total }], i) =>
+        `<li style="--swatch:var(--arc${i})"><span><strong>${escape(tool)}</strong> vs ${escape(peer)}</span><span>${passed} <em>/ ${total}</em></span></li>`,
+    )
+    .join("");
+  const dial = `<div class="dial"><svg aria-hidden="true" viewBox="0 0 220 220">
+    <circle cx="110" cy="110" r="106" pathLength="240" class="ticks" stroke-dasharray="1 2"/>
+    ${arcs}
+    </svg><div><strong>${passed}</strong><small>of ${total} matched</small></div></div>`;
+  return { passed, total, html: dial + "<ul>" + list + "</ul>" };
+}
+
+function highlights(results, checks, timings) {
+  const rows = measurements(results, 0, "all", false);
+  const wins = rows.filter(({ entries }) =>
+    entries.some((e) => e.role === "blood" && entries[0].value < e.value),
+  ).length;
+  return [
+    ["benchmarks", "dots", wins, "/ " + rows.length, "Lower median than Blood"],
+    [
+      "compatibility",
+      "verified",
+      checks.passed,
+      "/ " + checks.total,
+      "Native test cases matched",
+    ],
+    [
+      "compiler",
+      "pulse",
+      timings.edit_round_trip.median_ms.toFixed(2),
+      "ms",
+      "Median edit check",
+    ],
+  ]
+    .map(
+      ([id, icon, value, unit, label]) =>
+        `<a href="#${id}"><svg class="stat-icon" aria-hidden="true"><use href="#${icon}"/></svg><span><strong>${value} <small>${unit}</small></strong>${label}</span><svg class="stat-link" aria-hidden="true"><use href="#arrow"/></svg></a>`,
+    )
     .join("");
 }
 

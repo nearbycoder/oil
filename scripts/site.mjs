@@ -36,6 +36,7 @@ const checks = JSON.parse(read("conformance.json"));
 const summary = compatibility(checks);
 const timings = JSON.parse(read("compiler.json"));
 const slots = [
+  ["<!-- graph art -->", read("stream.svg")],
   ["<!-- measurements -->", highlights(study.results, summary, timings)],
   ['id="checks">', summary.html],
   ['id="suite" data-label="Benchmark suite">', pickerTrigger(suites[0].label)],
@@ -89,6 +90,7 @@ for (const name of files.filter((f) => /\.(html|mjs|css)$/.test(f))) {
 }
 for (const [from, to] of [
   ["index.html", "style.css"],
+  ["index.html", "graphs.css"],
   ["index.html", "app.mjs"],
   ["app.mjs", "charts.mjs"],
   ["app.mjs", "studies.mjs"],
