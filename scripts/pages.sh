@@ -3,6 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 cargo build --locked --release --lib --target wasm32-unknown-unknown
 node tests/playground.mjs
+node tests/charts.mjs
 mkdir -p out
 dir=$(mktemp -d "$PWD/out/pages.XXXXXX")
 cp site/* "$dir/"

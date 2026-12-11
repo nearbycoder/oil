@@ -1,0 +1,114 @@
+const labels = {
+  count: "Sparse search",
+  dense: "Dense search",
+  find: "List .rs files",
+  usage: "Disk usage",
+  names: "JSON names",
+  sum: "Column sum",
+};
+export const metrics = [
+  "Wall time (ms)",
+  "CPU time (ms)",
+  "Peak RSS (MiB)",
+  "File size (KiB)",
+];
+const escape = (s) =>
+  String(s)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+const number = (n) =>
+  n.toLocaleString("en-US", { maximumSignificantDigits: 5 });
+export function graph(
+  title,
+  entries,
+  unit,
+  { spread = false, note = "", scale } = {},
+) {
+  const max =
+    scale ??
+    Math.max(
+      ...entries.flatMap((e) => (spread && e.samples ? e.samples : [e.value])),
+    );
+  const x = (n) => (max ? (100 * n) / max : 0);
+  const bars = entries
+    .map(({ name, role, value, samples }) => {
+      let marks = "",
+        detail = "";
+      if (spread && samples) {
+        const range = [Math.min(...samples), Math.max(...samples)]
+          .map(number)
+          .join(" – ");
+        detail = '<small class="range">' + range + " " + unit + "</small>";
+        marks = samples
+          .map(
+            (n) =>
+              '<b style="left:' +
+              x(n) +
+              '%" title="' +
+              number(n) +
+              " " +
+              unit +
+              '"></b>',
+          )
+          .join("");
+      }
+      return (
+        '<div class="bar ' +
+        role +
+        '"><span>' +
+        escape(name) +
+        '</span><div><i style="width:' +
+        x(value) +
+        '%"></i>' +
+        marks +
+        "</div><span>" +
+        number(value) +
+        " " +
+        unit +
+        detail +
+        "</span></div>"
+      );
+    })
+    .join("");
+  return (
+    '<div class="line' +
+    (spread ? " spread" : "") +
+    '"><strong>' +
+    escape(title) +
+    (note ? "<small>" + escape(note) + "</small>" : "") +
+    "</strong><div>" +
+    bars +
+    "</div></div>"
+  );
+}
+export function laboratory(results, metric, spread) {
+  const divisor = metric >= 2 ? 1024 : 1;
+  const unit = ["ms", "ms", "MiB", "KiB"][metric];
+  return Object.entries(results)
+    .map(([key, { tools }]) => {
+      const peers = Object.keys(tools).filter((k) => k !== "oil");
+      const names = [
+        "oil",
+        peers.find((t) => t.startsWith("b")),
+        peers.find((t) => !t.startsWith("b")),
+      ];
+      const entries = names.map((t, i) => {
+        const data = tools[t];
+        return {
+          name: t === "oil" ? "Oil" : t === "awk" ? "gawk" : t,
+          role: ["oil", "blood", "native"][i],
+          value:
+            (metric === 3 ? data.executable_bytes : data.median[metric]) /
+            divisor,
+          samples:
+            metric === 3 ? null : data.samples.map((s) => s[metric] / divisor),
+        };
+      });
+      return graph(labels[key] ?? key, entries, unit, {
+        spread: spread && metric !== 3,
+      });
+    })
+    .join("");
+}

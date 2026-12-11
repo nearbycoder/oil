@@ -148,12 +148,14 @@
           Compare fixed Oil programs, Blood and the original native tools on the
           same inputs. Every output was checked before timing.
         </p>
-        <div class="legend"><b>Oil</b><b>Blood</b><b>Native tools</b></div>
+        <div class="legend">
+          <b>Oil</b><b>Blood</b><b>Native tools</b
+          ><button id="spread" aria-pressed="false">All runs</button>
+        </div>
         <div id="chart" aria-live="polite"></div>
         <p class="fine">
-          Median of 31 runs on one Linux CPU. Lower is better. Each task has its
-          own scale. The JSON program uses yyjson. These cases cover a subset of
-          each tool’s behavior.
+          <span id="measure"></span> Lower is better. Each task has its own
+          scale. These cases cover a subset of each tool’s behavior.
         </p>
         <a
           class="link"
