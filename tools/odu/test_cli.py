@@ -33,6 +33,8 @@ static o_num o_du_input(o_bytes path) {
     return o_equal(path, O_BYTES("rejected"));
 }
 
+static o_bool o_du_posix(void) { return getenv("POSIXLY_CORRECT") != NULL; }
+
 static o_num o_du_finish(void) {
     o_write(O_BYTES("finish\0"));
     return getenv("FAIL_FINISH") != NULL;
@@ -104,6 +106,13 @@ def compare(binary, work):
     check("-abSc", "--time-style=+%s=%N\n%_3q", "--time", "tree", TIME_STYLE="invalid")
     check("--time", "--time-style=invalid", "-clD", "tree/link", "--time-style=full-iso",
           "tree/sub", TZ="NPT-5:45")
+    check("-Abckt1K", "tree/sub/data", "tree/a=b", DU_BLOCK_SIZE="si")
+    check("-Act-1KB", "-B", "3", "tree", BLOCK_SIZE="1", POSIXLY_CORRECT="1")
+    check("-Ac", "--threshold=-1KiB", "tree", DU_BLOCK_SIZE="512B", BLOCK_SIZE="1")
+    check("-A", "tree/sub/data", "-h", POSIXLY_CORRECT="")
+    check("-b", "-", "-h", POSIXLY_CORRECT="1")
+    check("-A", "-t", "1K", "tree", "-B1", "tree/sub/data", POSIXLY_CORRECT="0")
+    check("--time", "tree", "--time-style=iso", POSIXLY_CORRECT="", TIME_STYLE="+%s")
     print(f"{checked} odu CLI comparisons with GNU du passed")
 
 

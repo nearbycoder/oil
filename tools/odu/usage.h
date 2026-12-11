@@ -103,6 +103,8 @@ static void od_free_strings(od_strings *list) {
 
 static o_num o_du_input(o_bytes path) { return od.failed || od_append(&od.paths, path); }
 
+static o_bool o_du_posix(void) { return getenv("POSIXLY_CORRECT") != NULL; }
+
 static o_num od_replace(char **dest, o_bytes value) {
     free(*dest);
     *dest = od_copy(value);
@@ -184,15 +186,18 @@ static const char od_prefixes[] = " KMGTPEZYRQ";
 
 // A bare unit such as MiB labels the output. A numeric multiplier, even 1,
 // requests just the rounded count. Thresholds accept signed magnitudes.
+// A failed block-size parse still leaves the scaled numeric prefix in unit
+// for environment defaults. Explicit options require a complete parse.
 static o_bool od_size(const char *s, od_format *out, o_bool *upper_limit) {
+    *out = (od_format){0};
     if (!upper_limit && *s == '\'')
         ++s; // Grouping has no effect in the C locale.
     if (!*s)
         return 0;
-    *out = (od_format){.unit = 1};
     if (!upper_limit) {
         size_t len = strlen(s);
         if (!strncmp("human-readable", s, len) || !strncmp("si", s, len)) {
+            out->unit = 1;
             out->human_base = *s == 's' ? 1000 : 1024;
             return 1;
         }
@@ -216,25 +221,32 @@ static o_bool od_size(const char *s, od_format *out, o_bool *upper_limit) {
             return 0;
     }
     if (*end) {
-        if (!strchr(upper_limit ? "kKmMGTPEZYRQ" : "kKmMgGtTPEZY", *end))
+        if (!strchr(upper_limit ? "kKmMGTPEZYRQ" : "kKmMgGtTpPeEzZyY", *end))
+            return 0;
+        if (end == s)
+            out->unit = 1;
+        // GNU recognizes these as bare units but rejects their lowercase
+        // scale, leaving the implicit multiplier for environment defaults.
+        if (strchr("pezy", *end))
             return 0;
         char prefix = toupper((unsigned char)*end);
         size_t power = strchr(od_prefixes, prefix) - od_prefixes;
         const char *suffix = end + 1;
-        o_bool decimal = !strcmp(suffix, "B") || !strcmp(suffix, "D");
-        if (!decimal && *suffix && strcmp(suffix, "iB"))
+        o_bool decimal = *suffix == 'B' || *suffix == 'D';
+        for (size_t i = 0; i < power; ++i) {
+            o_result n = o_checked_mul(out->unit, decimal ? 1000 : 1024);
+            if (!n.ok) {
+                out->unit = ~0ULL;
+                return 0;
+            }
+            out->unit = n.value;
+        }
+        if (decimal ? suffix[1] != 0 : *suffix && strcmp(suffix, "iB"))
             return 0;
         if (end == s) {
-            out->unit = 1;
             out->suffix[0] = prefix == 'K' && *suffix == 'B' ? 'k' : prefix;
             if (*suffix != 'D')
                 strcpy(out->suffix + 1, suffix);
-        }
-        for (size_t i = 0; i < power; ++i) {
-            o_result n = o_checked_mul(out->unit, decimal ? 1000 : 1024);
-            if (!n.ok)
-                return 0;
-            out->unit = n.value;
         }
     }
     return upper_limit ? out->unit <= (o_num)LLONG_MAX + *upper_limit : out->unit != 0;
@@ -264,8 +276,10 @@ static void od_units(void) {
             value = getenv("BLOCK_SIZE");
         if (!value)
             value = getenv("BLOCKSIZE");
-        if (!value || !od_size(value, &od.format, NULL))
-            od.format = (od_format){.unit = getenv("POSIXLY_CORRECT") ? 512 : 1024};
+        if (value)
+            od_size(value, &od.format, NULL);
+        if (!od.format.unit)
+            od.format.unit = o_du_posix() ? 512 : 1024;
     }
     if (od.inodes) {
         od.format.unit = 1;

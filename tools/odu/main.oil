@@ -3,6 +3,7 @@ record Scan(literal: bool, skip_next: bool, failed: bool, displayed: bool);
 record Choice(offset: u64, exact: bool, ambiguous: bool);
 extern fn du_option(name: bytes, value: bytes) -> u64 needs { native };
 extern fn du_input(path: bytes) -> u64 needs { native };
+extern fn du_posix() -> bool needs { native };
 extern fn du_finish() -> u64 needs { native };
 fn initial() -> Scan {
     Scan(false, false, false, false)
@@ -167,7 +168,9 @@ fn long_argument(text: bytes, next: u64) -> Scan needs { args, native, stdout } 
 
 fn argument(text: bytes, next: u64, literal: bool) -> Scan needs { args, native, stdout } {
     if literal || !starts_with(text, "-") || equal(text, "-") {
-        Scan(literal, false, du_input(text) != 0, false)
+        // With POSIXLY_CORRECT, the first operand ends option processing.
+        let stop = literal || (next < argc() && du_posix());
+        Scan(stop, false, du_input(text) != 0, false)
     } else {
         if equal(text, "--") {
             Scan(true, false, false, false)

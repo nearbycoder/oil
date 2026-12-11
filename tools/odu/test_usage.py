@@ -95,6 +95,41 @@ def check_time_tree(work, check):
         check([*timed, "separate-dirs"], paths)
 
 
+def check_scaling(check):
+    # Thresholds compare raw usage. Values that display identically can
+    # straddle a cutoff, and the grand total includes filtered-out entries.
+    for cutoff, unit, paths in (
+        ("1KB", "KiB", [999, 1000, 1001]),
+        ("1KiB", "1KB", [1023, 1024, 1025]),
+        ("1126", "human-readable", [1025, 1126, 1127]),
+        ("9901", "si", [9900, 9901, 9999, 10000, 10001]),
+        ("10K", "human-readable", [10137, 10138, 10239, 10240, 10241]),
+        ("999001", "si", [999000, 999001, 999999, 1000000, 1000001]),
+        ("1047553", "human-readable", [1047552, 1047553, 1048575, 1048576, 1048577]),
+    ):
+        roots = ["sizes/" + str(n) for n in paths]
+        for threshold in (cutoff, "-" + cutoff):
+            options = ["apparent-size", "threshold=" + threshold, "total"]
+            check(options, roots, DU_BLOCK_SIZE=unit, BLOCK_SIZE="3", BLOCKSIZE="1")
+            check(["bytes", "threshold=-1", *options, "block-size=" + unit], roots,
+                  DU_BLOCK_SIZE="7", POSIXLY_CORRECT="")
+    for options in (["block-size=3000", "threshold=-4096"], ["threshold=4096", "si"],
+                    ["block-size=7", "apparent-size", "threshold=1025", "separate-dirs"],
+                    ["threshold=-1KiB", "human-readable", "bytes", "block-size=1K"],
+                    ["inodes", "block-size=KiB", "threshold=-2"],
+                    ["threshold=3", "bytes", "inodes", "si", "separate-dirs"]):
+        check([*options, "all", "total"], ["tree", "tree/file"], DU_BLOCK_SIZE="MB")
+    for size in ("", "bad", "0", "0KiB", "-3", "512B", "3.5K", "2KBjunk", "Ki", "MBx", "pB",
+                 "1Z", "18446744073709551616"):
+        check(["apparent-size", "threshold=1000", "all", "total"], ["sizes"],
+              DU_BLOCK_SIZE=size, BLOCK_SIZE="1", BLOCKSIZE="3", POSIXLY_CORRECT="1")
+        check(["block-size=" + size, "total"], ["sizes"], DU_BLOCK_SIZE="1")
+    for variables in (dict(BLOCK_SIZE="512B", BLOCKSIZE="KiB"), dict(BLOCKSIZE="3.5K"),
+                      dict(BLOCK_SIZE="", BLOCKSIZE="1"), dict(BLOCKSIZE="si")):
+        check(["apparent-size", "threshold=-1KiB", "all", "total"], ["sizes"], **variables)
+        check(["apparent-size", "block-size=3", "all", "total"], ["sizes"], **variables)
+
+
 def verify():
     OUT.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=OUT) as tmp:
@@ -204,8 +239,9 @@ def verify():
         sizes = work / "sizes"
         sizes.mkdir()
         for size in (0, 1, 511, 512, 999, 1000, 1001, 1023, 1024, 1025, 1126, 1127, 1536,
-                     9900, 9901, 10137, 10138, 10240, 10241, 999000, 999001, 1047552,
-                     1047553, 1048576, 1048577, 1073741823, 1073741825):
+                     9900, 9901, 9999, 10000, 10001, 10137, 10138, 10239, 10240, 10241,
+                     999000, 999001, 999999, 1000000, 1000001, 1047552, 1047553, 1048575,
+                     1048576, 1048577, 1073741823, 1073741825):
             with (sizes / str(size)).open("wb") as file:
                 file.truncate(size)
         for spec in ("1", "3", "512", "1024", "1K", "1k", "K", "KB", "KiB", "MiB", "MB",
@@ -235,6 +271,7 @@ def verify():
                           dict(DU_BLOCK_SIZE="KiB", BLOCK_SIZE="7", POSIXLY_CORRECT="1")):
             check(["apparent-size", "all"], ["sizes"], **variables)
             check(["bytes", "all"], ["sizes"], **variables)
+        check_scaling(check)
 
         for pattern in ("", "*", ".*", "tree", "child", "child/", "*/nested", "nested/hole",
                         "tree/*/hole", "tree/*/*", "child/*", "?ile", "[fl]*", "line*break"):
