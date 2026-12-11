@@ -213,8 +213,87 @@ def test_output():
     print(f"{ARCH}: jq compact output matches 3000 numbers, 1500 documents and edge cases")
 
 
+def compare(data, *args):
+    ref = native(data, *args)
+    assert not ref.stderr, (data[:100], args, ref.stderr)
+    command = [*RUNNER, OUT / f"ojq-{ARCH}", *args]
+    run = subprocess.run(command, input=data, capture_output=True, timeout=30, env=ENV)
+    assert not run.stderr and run.returncode == ref.returncode, (args, run.returncode, ref.returncode, run.stderr)
+    assert run.stdout == ref.stdout, (args, data[:80], run.stdout[:120], ref.stdout[:120])
+
+
+def test_cli():
+    data = b"\n".join(documents())
+    for options in (
+        ["-rc", "."], ["-r", "."], ["-j", "."], ["-c", ".[]?"],
+        ["-c", ".[]?[]?"], ["-c", ".[-1]?"], ["-c", '.["a.b"]?'],
+        ["-c", r'.["x\u0000y"]?'], ["-c", ".a?"], ["-e", "-c", "."],
+    ):
+        compare(data, *options)
+    records = b"\n".join([
+        br'{"user":{"name":"reader"},"path":"/docs","x":false}',
+        br'{"user":{"name":"\u00e4\uD83D\uDE03"},"p\u0061th":"esc\nape","x":null}',
+        br'{"user":{"name":"a\u0000b"},"path":"\u0000","x":0}',
+        br'{"user":{"name":"b"},"user":{"name":"c"}}',
+        br'{"user":{"name":"d"},"user":{"other":"replacement"}}',
+        br'{"user":null,"path":true,"x":[{"a":[2, [1, {}]]}]}',
+        br'{}',
+    ])
+    for path in (".user.name", ".path", ".user", ".x", '.["user"]["name"]', '."path"', ".missing.inner"):
+        compare(records, "-r", path)
+    weird = {"": {"a.b": [{"x\x00y": [0, "end"]}]}, "🌱": "plant", "☺": "\n", 'x"y': 123}
+    for path in (r'.[""]["a.b"][0]["x\u0000y"][-1]', r'.["\ud83c\udf31"]', '.["☺"]', r'.["x\"y"]'):
+        compare(json.dumps(weird).encode(), "--raw-output", path)
+    for path in (".[]", ".[0]", ".[1]", ".[-0]", ".[-1]", ".[-3]", ".[-4]", ".[999999999]"):
+        compare(b'[0,1,"two"] []', "-r", path)
+    compare(b'{"ok":false,"ok":true,"after":2,"first":0}', "-c", ".[]")
+    compare(b'[{"x":[1,2]},{"x":[3]},{"x":[]},{"x":[4,5]}]', "-rc", ".[].x[]")
+    compare(b'{"ok":[],"nested":{"data":[1,2]}}', "--compact-output", ".")
+    compare(b'{"key":"\xc3\xa9"}', "--monochrome-output", "--", ".key")
+    compare(b'[] [1] [null] [false]', "-re", ".[0]")
+    compare(b'[]', "-e", ".[]")
+    compare(b'', "-e", ".")
+    compare(b'"a" "b" 42', "--join-output", ".")
+    compare(b'"a" "b" 42', "--raw-output0", ".")
+    compare(b'"a" "b" 42', "--raw-output0", "-j", ".")
+    compare(b'"foo" "bar" null', "-c")
+    compare(b"[" * 256 + b"1" + b"]" * 256, "-c", "." + "[0]" * 256)
+    for length in (4095, 4096, 4097, 16385):
+        compare(b'"' + b"a" * length + b'"', "-r", ".")
+    for path in ("nested file.json", "second.json"):
+        (OUT / path).write_bytes(records)
+    compare(records, "-r", ".user.name", "-", str(OUT / "nested file.json"), str(OUT / "second.json"))
+    print(f"{ARCH}: raw/compact projections, keys, iteration, files and exit statuses match jq")
+
+
+def test_cli_errors():
+    errors = [
+        (b"null", ["name"], "J406 expected dot at byte 0"),
+        (b"null", ["." + "a" * 4096], "J405 filter exceeds 4096 bytes at byte 0"),
+        (b"null", ["." + "[0]" * 257], "J404 too many selectors at byte 769"),
+        (b"null", [".bad."], "J401 expected field name at byte 5"),
+        (b"null", [".[-]"], "J402 expected array index at byte 3"),
+        (b"null", [".[0"], "J403 expected closing bracket at byte 3"),
+        (b"null", [".x|.y"], "J407 expected dot or bracket at byte 2"),
+        (b"1", [".x"], "J408 incompatible value for filter at byte 1"),
+        (b"[]", [".x"], "J408 incompatible value for filter at byte 1"),
+        (br'"\u0000"', ["--raw-output0", "."], "J501 raw output contains NUL at byte 8"),
+        (b"null", ["--unknown"], "J601 unknown long option at byte 0"),
+        (b"null", ["-z"], "J602 unknown short option at byte 0"),
+        (b"", [".", str(OUT / "absent")], "J604 open failed, errno 2"),
+        (b'{"x":"ok","y":01}', ["-r", ".x"], "J204 leading zero at byte 15"),
+    ]
+    for data, args, error in errors:
+        assert not execute("ojq", data, *args, error=error)
+    partial = b'{"x":"first"} {"x":"never",}'
+    assert execute("ojq", partial, "-r", ".x", error="J100 expected string at byte 27") == b"first\n"
+    print(f"{ARCH}: {len(errors) + 1} CLI errors checked with exact offsets and no partial values")
+
+
 if __name__ == "__main__":
     test_strings()
     test_numbers()
     test_reader()
     test_output()
+    test_cli()
+    test_cli_errors()

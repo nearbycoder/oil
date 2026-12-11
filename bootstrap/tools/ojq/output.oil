@@ -209,7 +209,7 @@ fn j_output(node: u64) -> unit needs { native, stdout } {
     } else {
         j_json(node)
     };
-    if (flags & 4) == 0 {
+    if (flags & 4) == 0 || (flags & 8) != 0 {
         j_emit(if (flags & 8) != 0 { 0 } else { 10 })
     };
     j_set(14, if cell(node) <= 1 { 1 } else { 0 })

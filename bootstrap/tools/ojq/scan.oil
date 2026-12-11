@@ -1,6 +1,6 @@
 // Workspace for the freestanding JSON reader (one byte per data cell).
 // 0..31 cursors and singletons, 32..4127 input, 4128..8223 output,
-// 8224..8991 selectors, 8992..9503 container frames, 9504..10015 query frames,
+// 8224..8991 selectors, 8992..9503 container frames, 9504..10017 query frames,
 // 16384..49151 object lookup buckets, 49152..4194303 per-document storage.
 // A compiled filter lives at the start of storage across document resets.
 fn j_set(p: u64, value: u64) -> unit needs { native } {

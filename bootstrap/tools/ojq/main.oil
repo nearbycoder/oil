@@ -1,0 +1,82 @@
+fn j_help() -> unit needs { stdout } {
+    print("usage: ojq [-rcjeM] [--raw-output0] [FILTER [FILE...]]");
+    print("  Read JSON values from files or stdin. The default filter is .");
+    print("  Paths support .name, .[\"field name\"], [0], [-1], [] and optional ?.");
+    print("  -r raw strings, -c compact JSON, -j join raw outputs, -e exit status")
+}
+
+fn j_flags(bits: u64) -> unit needs { native } {
+    j_set(8, cell(8) | bits)
+}
+
+fn j_options(option: bytes) -> unit needs { native, stdout } {
+    if equal(option, "--help") || equal(option, "-h") {
+        j_help();
+        process_exit(0)
+    };
+    if equal(option, "--raw-output") { j_flags(1) };
+    if equal(option, "--compact-output") { j_flags(2) };
+    if equal(option, "--join-output") { j_flags(5) };
+    if equal(option, "--raw-output0") { j_flags(9) };
+    if equal(option, "--exit-status") { j_flags(16) };
+    if byte_or(option, 1, 0) == 45 {
+        j_require(equal(option, "--raw-output") || equal(option, "--compact-output")
+            || equal(option, "--join-output") || equal(option, "--raw-output0")
+            || equal(option, "--exit-status") || equal(option, "--monochrome-output"),
+            "J601 unknown long option at byte")
+    } else {
+        for i in range(wrap_sub(len(option), 1)) {
+            let c = byte_or(option, wrap_add(i, 1), 0);
+            j_require(c == 114 || c == 99 || c == 106 || c == 101 || c == 77,
+                "J602 unknown short option at byte");
+            if c == 114 { j_flags(1) };
+            if c == 99 { j_flags(2) };
+            if c == 106 { j_flags(5) };
+            if c == 101 { j_flags(16) }
+        }
+    }
+}
+
+fn j_process() -> unit needs { native, stdin, stdout } {
+    j_input(true, 0);
+    j_spaces();
+    while j_peek() != 256 {
+        let root = j_read(cell(9));
+        j_query(root);
+        j_spaces()
+    }
+}
+
+fn main() -> unit needs { args, fs, native, stdin, stdout } {
+    j_init();
+    j_set(14, 4);
+    let count = argc();
+    while cell(15) < count && byte_or(arg(cell(15)), 0, 0) == 45 && !equal(arg(cell(15)), "--") {
+        j_options(arg(cell(15)));
+        j_inc(15)
+    };
+    if equal(arg(cell(15)), "--") { j_inc(15) };
+    if cell(15) < count {
+        j_filter(arg(cell(15)));
+        j_inc(15)
+    } else {
+        j_filter(".")
+    };
+    if cell(15) == count {
+        j_process()
+    } else {
+        for i in range(wrap_sub(count, cell(15))) {
+            let path = arg(wrap_add(i, cell(15)));
+            if equal(path, "-") {
+                j_require(i == 0, "J603 stdin must be the first input at byte")
+            } else {
+                match redirect_input(path) {
+                    ok(unused) {}
+                    err(code) { let failed = fault("J604 open failed, errno", code); }
+                }
+            };
+            j_process()
+        }
+    };
+    if (cell(8) & 16) != 0 { process_exit(cell(14)) }
+}

@@ -1,0 +1,176 @@
+// Compile the path once. A selector stores its kind, payload and location.
+// Kinds 1..4 are object key, index, reverse index and iteration. Bit 3
+// suppresses incompatible input types for an optional selector.
+fn j_selector(index: u64) -> u64 {
+    wrap_add(8224, wrap_mul(3, index))
+}
+
+fn j_bare() -> u64 needs { native, stdin } {
+    j_require(ascii_is_alpha(j_peek()) || j_peek() == 95, "J401 expected field name at byte");
+    let text = j_alloc(1);
+    while ascii_is_alnum(j_peek()) || j_peek() == 95 {
+        j_append(j_peek());
+        j_inc(0)
+    };
+    j_end_text(text)
+}
+
+fn j_index() -> u64 needs { native, stdin } {
+    j_require(ascii_is_digit(j_peek()), "J402 expected array index at byte");
+    j_set(12, 0);
+    while ascii_is_digit(j_peek()) {
+        // Larger indices cannot address any array in the workspace.
+        if cell(12) < 4194304 {
+            j_set(12, wrap_add(wrap_mul(cell(12), 10), wrap_sub(j_peek(), 48)))
+        };
+        j_inc(0)
+    };
+    cell(12)
+}
+
+fn j_bracket(segment: u64) -> unit needs { native, stdin } {
+    j_spaces();
+    if j_peek() == 93 {
+        j_set(segment, 4)
+    } else {
+        if j_peek() == 34 {
+            j_set(segment, 1);
+            j_put(segment, 1, j_string())
+        } else {
+            let negative = j_eat(45);
+            let index = j_index();
+            j_set(segment, if negative && index > 0 { 3 } else { 2 });
+            j_put(segment, 1, index)
+        }
+    };
+    j_spaces();
+    j_require(j_eat(93), "J403 expected closing bracket at byte")
+}
+
+fn j_step() -> unit needs { native, stdin } {
+    j_require(cell(7) < 256, "J404 too many selectors at byte");
+    let segment = j_selector(cell(7));
+    j_put(segment, 2, j_offset());
+    if j_eat(91) {
+        j_bracket(segment)
+    } else {
+        j_set(segment, 1);
+        j_put(segment, 1, if j_peek() == 34 { j_string() } else { j_bare() })
+    };
+    j_spaces();
+    if j_eat(63) {
+        j_set(segment, cell(segment) | 8);
+        j_spaces()
+    };
+    j_inc(7)
+}
+
+fn j_filter(path: bytes) -> unit needs { native, stdin } {
+    let size = len(path);
+    j_require(size <= 4096, "J405 filter exceeds 4096 bytes at byte");
+    for i in range(size) {
+        j_put(32, i, byte_or(path, i, 0))
+    };
+    j_input(false, size);
+    j_spaces();
+    j_require(j_eat(46), "J406 expected dot at byte");
+    j_spaces();
+    if j_peek() != 256 {
+        j_step();
+        while j_peek() != 256 {
+            if j_peek() != 91 {
+                j_require(j_eat(46), "J407 expected dot or bracket at byte");
+                j_spaces()
+            };
+            j_step()
+        }
+    };
+    j_set(9, cell(4))
+}
+
+fn j_field(node: u64, selector: u64) -> u64 needs { native } {
+    if cell(node) == 0 {
+        24
+    } else {
+        let kind = cell(selector) & 7;
+        let value = j_get(selector, 1);
+        let entry = if kind == 1 {
+            j_find(node, value, j_bucket(node, value))
+        } else {
+            let size = j_get(node, 3);
+            let index = if kind == 3 { wrap_sub(size, value) } else { value };
+            if index >= size {
+                0
+            } else {
+                fold i in range(index) with current = j_get(node, 1) {
+                    cell(current)
+                }
+            }
+        };
+        if entry == 0 { 24 } else { j_get(entry, 1) }
+    }
+}
+
+fn j_accepts(tag: u64, kind: u64) -> bool {
+    if kind == 4 {
+        tag >= 5
+    } else {
+        tag == 0 || (tag == 6 && kind == 1) || (tag == 5 && kind != 1)
+    }
+}
+
+fn j_query_push(node: u64) -> unit needs { native } {
+    // At most 256 selectors plus a terminal frame for output.
+    let frame = wrap_add(9504, wrap_mul(2, cell(13)));
+    j_set(frame, node);
+    j_put(frame, 1, 1);
+    j_inc(13)
+}
+
+fn j_query_pop() -> unit needs { native } {
+    j_set(13, wrap_sub(cell(13), 1))
+}
+
+// A pending iterator stores its next entry. One means not started and
+// zero means finished. The query stack is independent of the printer.
+fn j_query(root: u64) -> unit needs { native, stdout } {
+    j_query_push(root);
+    while cell(13) > 0 {
+        let depth = wrap_sub(cell(13), 1);
+        let frame = wrap_add(9504, wrap_mul(2, depth));
+        let node = cell(frame);
+        let pending = j_get(frame, 1);
+        if depth == cell(7) {
+            j_output(node);
+            j_query_pop()
+        } else {
+            if pending == 0 {
+                j_query_pop()
+            } else {
+                let selector = j_selector(depth);
+                let kind = cell(selector) & 7;
+                if !j_accepts(cell(node), kind) {
+                    if (cell(selector) & 8) == 0 {
+                        j_flush();
+                        let failed = fault("J408 incompatible value for filter at byte", j_get(selector, 2));
+                    };
+                    j_query_pop()
+                } else {
+                    if kind == 4 {
+                        let entry = if pending == 1 { j_get(node, 1) } else { pending };
+                        if entry == 0 {
+                            j_query_pop()
+                        } else {
+                            j_put(frame, 1, cell(entry));
+                            j_query_push(j_get(entry, 1))
+                        }
+                    } else {
+                        j_put(frame, 1, 0);
+                        j_query_push(j_field(node, selector))
+                    }
+                }
+            }
+        }
+    };
+    j_flush()
+}
