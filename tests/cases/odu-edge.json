@@ -276,5 +276,145 @@
     "args": ["-abc", "", "good"],
     "files": {"good": "data", "unrelated": "skipped"},
     "status": 1
+  },
+  {
+    "name": "compare bytes to a four-GiB threshold even when block rounding hides the difference",
+    "args": ["-Abc", "-B1GiB", "-t4G", "smaller", "equal", "larger"],
+    "files": {},
+    "sparse": {"smaller": 4294967295, "equal": 4294967296, "larger": 4294967297},
+    "status": 0
+  },
+  {
+    "name": "use the full apparent length to scale a sparse tebibyte without 32-bit truncation",
+    "args": ["-bhc", "below", "whole", "next"],
+    "files": {},
+    "sparse": {"below": 1099511627775, "whole": 1099511627776, "next": 1099511627777},
+    "status": 0
+  },
+  {
+    "name": "round apparent sizes once when a hard-linked sparse payload is listed twice",
+    "args": ["-blc", "-B1MB", "first", "second"],
+    "files": {},
+    "sparse": {"first": 1100001},
+    "hardlinks": {"second": "first"},
+    "status": 0
+  },
+  {
+    "name": "an allocation threshold ignores a large unwritten hole even with one-byte output units",
+    "args": ["-B1", "--threshold=4G", "-c", "hole", "written"],
+    "files": {"written": "actual bytes"},
+    "sparse": {"hole": 4294967300},
+    "status": 0
+  },
+  {
+    "name": "charge a physical symlink by the UTF-8 byte length of its target text",
+    "args": ["-bc", "pointer", "link", "油"],
+    "files": {"油": "target"},
+    "symlinks": {"pointer": "./油", "link": "missing/油"},
+    "status": 0
+  },
+  {
+    "name": "a bare decimal suffix supplies its label even on zero output",
+    "args": ["--apparent-size", "-c", "-BKB", "zero", "k", "rest"],
+    "files": {},
+    "sparse": {"zero": 0, "k": 1000, "rest": 1001},
+    "status": 0
+  },
+  {
+    "name": "a bare binary suffix changes the label without changing apparent size selection",
+    "args": ["-b", "--block-size=KiB", "-c", "left", "right"],
+    "files": {},
+    "sparse": {"left": 512, "right": 512},
+    "status": 0
+  },
+  {
+    "name": "GNU decimal D suffix accepts a numeric multiplier and rounds the final total once",
+    "args": ["-bc", "-B2KD", "a", "b", "c"],
+    "files": {},
+    "sparse": {"a": 1999, "b": 2000, "c": 2001},
+    "status": 0
+  },
+  {
+    "name": "hexadecimal output units accept their suffix after the explicit multiplier",
+    "args": ["-bc", "--block-size=0x10K", "a", "b"],
+    "files": {},
+    "sparse": {"a": 16384, "b": 16385},
+    "status": 0
+  },
+  {
+    "name": "an octal threshold is evaluated before converting to decimal output blocks",
+    "args": ["-bc", "--threshold=010", "-B10", "seven", "eight", "nine"],
+    "files": {},
+    "sparse": {"seven": 7, "eight": 8, "nine": 9},
+    "status": 0
+  },
+  {
+    "name": "a grouping marker on the block size leaves C-locale digits unchanged",
+    "args": ["-bc", "-B'7", "file", "tail"],
+    "files": {"tail": "x"},
+    "sparse": {"file": 8641975},
+    "status": 0
+  },
+  {
+    "name": "binary human sizes switch from one decimal place to integer output at ten",
+    "args": ["-bh", "decimal", "rounded", "ten", "above"],
+    "files": {},
+    "sparse": {"decimal": 10137, "rounded": 10138, "ten": 10240, "above": 10241},
+    "status": 0
+  },
+  {
+    "name": "the final SI option replaces binary rounding at a gigabyte carry",
+    "args": ["-bh", "--si", "below", "carry", "next"],
+    "files": {},
+    "sparse": {"below": 999000000, "carry": 999000001, "next": 1000000001},
+    "status": 0
+  },
+  {
+    "name": "a numeric block size after SI turns scaling off but keeps apparent accounting",
+    "args": ["--bytes", "--si", "-cB3", "p", "q"],
+    "files": {},
+    "sparse": {"p": 1000, "q": 1001},
+    "status": 0
+  },
+  {
+    "name": "a second negative threshold replaces the earlier positive minimum",
+    "args": ["-bc", "-t1000", "--threshold=-2", "tiny", "pair", "more"],
+    "files": {"tiny": "1", "pair": "12", "more": "123"},
+    "status": 0
+  },
+  {
+    "name": "a bare threshold suffix supplies an implicit multiplier of one",
+    "args": ["-bctK", "a", "b", "c"],
+    "files": {},
+    "sparse": {"a": 1023, "b": 1024, "c": 1025},
+    "status": 0
+  },
+  {
+    "name": "a signed minimum threshold includes every small input without negation overflow",
+    "args": ["-bc", "--threshold=-9223372036854775808", "a", "b"],
+    "files": {"a": "one", "b": "two"},
+    "status": 0
+  },
+  {
+    "name": "the maximum unsigned block size still rounds a nonzero total up to one",
+    "args": ["-bc", "-B18446744073709551615", "tiny", "empty", "large"],
+    "files": {"tiny": "t", "empty": ""},
+    "sparse": {"large": 4294967297},
+    "status": 0
+  },
+  {
+    "name": "inode accounting overrides apparent size and a multiplier on an IEC block size",
+    "args": ["-bca", "--inodes", "--block-size=2MiB", "tree"],
+    "files": {"tree/a": "x"},
+    "dirs": ["tree/sub"],
+    "sparse": {"tree/b": 1048577},
+    "status": 0
+  },
+  {
+    "name": "the threshold on inode mode applies to node counts instead of bytes",
+    "args": ["--inodes", "-act3", "base"],
+    "files": {"base/sub/a": "a", "base/sub/b": "bb", "base/large": "123456789"},
+    "dirs": ["base/empty"],
+    "status": 0
   }
 ]
