@@ -207,6 +207,36 @@ fn du_load(path: bytes, start: u64, capacity: u64) -> result needs { native, fs,
     }
 }
 
+// Compile literal patterns once. The low half of each header preserves
+// the physical span, the high half stores a nonzero unescaped length.
+// A trailing backslash escapes nothing when the whole pattern is literal.
+fn du_compile_pattern(slot: u64, size: u64) -> unit needs { native } {
+    let first = wrap_add(slot, 1);
+    let state = fold i in range(size) with mode = 0 {
+        let c = cell(wrap_add(first, i));
+        if mode == 2 || (mode == 0 && (c == 42 || c == 63 || c == 91)) {
+            2
+        } else {
+            if mode == 0 && c == 92 { 1 } else { 0 }
+        }
+    };
+    if state != 2 {
+        odu_store(51, 0);
+        let length = fold i in range(size) with n = 0 {
+            let c = cell(wrap_add(first, i));
+            if cell(51) == 0 && c == 92 && wrap_add(i, 1) < size {
+                odu_store(51, 1);
+                n
+            } else {
+                odu_store(51, 0);
+                odu_store(wrap_add(first, n), c);
+                wrap_add(n, 1)
+            }
+        };
+        odu_store(slot, size | wrap_mul(length, 65536))
+    }
+}
+
 fn du_exclusion(text: bytes) -> unit needs { native, stderr } {
     let n = len(text);
     let first = cell(26);
@@ -219,6 +249,7 @@ fn du_exclusion(text: bytes) -> unit needs { native, stderr } {
             for i in range(n) {
                 odu_store(wrap_add(wrap_add(first, 1), i), byte_or(text, i, 0))
             };
+            du_compile_pattern(first, n);
             odu_store(26, next)
         }
     }
@@ -244,6 +275,7 @@ fn du_pattern_line(start: u64, end: u64) -> unit needs { native, stderr } {
             for i in range(n) {
                 odu_store(wrap_add(wrap_add(slot, 1), i), cell(wrap_add(start, i)))
             };
+            du_compile_pattern(slot, n);
             odu_store(26, wrap_add(wrap_add(slot, n), 1))
         }
     }
@@ -586,6 +618,53 @@ fn du_push(path: bytes, path_len: u64, amount: u64) -> unit needs { native, fs, 
     }
 }
 
+fn du_class_name(p: u64, end: u64, name: bytes) -> bool needs { native } {
+    let n = len(name);
+    let closing = wrap_add(p, n);
+    if wrap_add(closing, 1) < end && cell(closing) == 58 && cell(wrap_add(closing, 1)) == 93 {
+        fold i in range(n) with same = true {
+            same && cell(wrap_add(p, i)) == byte_or(name, i, 0)
+        }
+    } else { false }
+}
+
+fn du_check_class(p: u64, end: u64, label: bytes, accepted: bool) -> unit needs { native } {
+    if cell(60) == 0 && du_class_name(p, end, label) {
+        if accepted { odu_store(52, 1) };
+        odu_store(60, wrap_add(len(label), 4))
+    }
+}
+
+// Consume a complete POSIX class name, using the C locale byte ranges.
+// A zero length falls back to an ordinary '[' in the outer expression.
+fn du_named_class(p: u64, end: u64, c: u64) -> u64 needs { native } {
+    let lower = c >= 97 && c <= 122;
+    let upper = c >= 65 && c <= 90;
+    let digit = c >= 48 && c <= 57;
+    let alpha = lower || upper;
+    let graph = c >= 33 && c <= 126;
+    let name = wrap_add(p, 2);
+    odu_store(60, 0);
+    du_check_class(name, end, "alpha", alpha);
+    du_check_class(name, end, "alnum", digit || alpha);
+    du_check_class(name, end, "digit", digit);
+    du_check_class(name, end, "lower", lower);
+    du_check_class(name, end, "upper", upper);
+    du_check_class(name, end, "blank", c == 32 || c == 9);
+    du_check_class(name, end, "cntrl", c < 32 || c == 127);
+    du_check_class(name, end, "graph", graph);
+    du_check_class(name, end, "print", graph || c == 32);
+    du_check_class(name, end, "punct", graph && !alpha && !digit);
+    du_check_class(name, end, "space", du_space(c));
+    du_check_class(name, end, "xdigit", du_digit(c) < 16);
+    cell(60)
+}
+
+fn du_class_literal(pos: u64, end: u64) -> u64 needs { native } {
+    let next = wrap_add(pos, 1);
+    if cell(pos) == 92 && next < end { next } else { pos }
+}
+
 // Match a shell pattern against each suffix starting at a component
 // boundary. A star may span slashes. Remember only its last retry point.
 fn du_class(first: u64, end: u64, c: u64) -> u64 needs { native } {
@@ -595,14 +674,22 @@ fn du_class(first: u64, end: u64, c: u64) -> u64 needs { native } {
     odu_store(52, 0);
     while cell(51) < end && (cell(51) == begin || cell(cell(51)) != 93) {
         let cursor = cell(51);
-        let lo = cell(cursor);
-        let last = wrap_add(cursor, 2);
-        if last < end && cell(wrap_add(cursor, 1)) == 45 && cell(last) != 93 {
-            if c >= lo && c <= cell(last) { odu_store(52, 1) };
-            odu_store(51, wrap_add(last, 1))
+        let named = if cell(cursor) == 91 && wrap_add(cursor, 1) < end && cell(wrap_add(cursor, 1)) == 58 {
+            du_named_class(cursor, end, c)
+        } else { 0 };
+        if named != 0 {
+            odu_store(51, wrap_add(cursor, named))
         } else {
-            if lo == c { odu_store(52, 1) };
-            odu_store(51, wrap_add(cursor, 1))
+            let lo = du_class_literal(cursor, end);
+            let last = wrap_add(lo, 2);
+            if last < end && cell(wrap_add(lo, 1)) == 45 && cell(last) != 93 {
+                let hi = du_class_literal(last, end);
+                if c >= cell(lo) && c <= cell(hi) { odu_store(52, 1) };
+                odu_store(51, wrap_add(hi, 1))
+            } else {
+                if cell(lo) == c { odu_store(52, 1) };
+                odu_store(51, wrap_add(lo, 1))
+            }
         }
     };
     if cell(51) == end {
@@ -665,10 +752,22 @@ fn du_excluded(path_len: u64) -> bool needs { native } {
     odu_store(58, 0);
     while cell(57) < cell(26) && cell(58) == 0 {
         let first = wrap_add(cell(57), 1);
-        let end = wrap_add(first, cell(cell(57)));
-        let matched = fold i in range(path_len) with found = false {
-            let t = wrap_add(65536, i);
-            found || ((i == 0 || cell(wrap_sub(t, 1)) == 47) && du_glob(first, end, t, limit))
+        let header = cell(cell(57));
+        let end = wrap_add(first, header & 65535);
+        let literal = header / 65536;
+        let matched = if literal != 0 {
+            let suffix = wrap_sub(limit, literal);
+            if literal <= path_len && (literal == path_len || cell(wrap_sub(suffix, 1)) == 47) {
+                fold i in range(literal) with same = true {
+                    same && cell(wrap_add(first, i)) == cell(wrap_add(suffix, i))
+                }
+            } else { false }
+        } else {
+            fold i in range(path_len) with found = false {
+                let t = wrap_add(65536, i);
+                let boundary = i == 0 || (cell(wrap_sub(t, 1)) == 47 && cell(t) != 47);
+                found || (boundary && du_glob(first, end, t, limit))
+            }
         };
         if matched { odu_store(58, 1) };
         odu_store(57, end)

@@ -97,6 +97,17 @@ def lists(root):
                     "part[^x].log", "literal\\?", "literal\\*", "data/*/alias",
                     "*/sub", "d*/*/nest*", "sub/loop", "shared", "no-match"):
         compare(root, "-bac", "--exclude=" + pattern, ".")
+    samples = ["part" + char for char in "9xFZ+ ]-\t\x01\x7f\udcff"]
+    for name in [*samples, "key\\", "*\\"]:
+        (root / name).touch()
+    for name in "alpha alnum digit lower upper blank cntrl graph print punct space xdigit".split():
+        compare(root, "-bc", f"--exclude=part[[:{name}:]]", *samples)
+        compare(root, "-bc", f"--exclude=part[![:{name}:]F]", *samples)
+    for pattern in [r"part[\]]", r"part[\-]", "part[!]-]", "part[[:digit:]A-Z]"]:
+        compare(root, "-bc", "--exclude=" + pattern, *samples)
+    for pattern in ["key\\", "\\*\\", "*\\", "/*", "/sub"]:
+        compare(root, "-abc", "--exclude=" + pattern, "data//sub", "key\\", "*\\")
+    compare(root, "-bc", "-X-", "key\\", "*\\", stdin=b"key\\\n\\*\\\n")
     compare(root, "-ab", "-Xignore", "--exclude", "literal*", ".")
     compare(root, "-ab", "--exclude-from=-", ".", stdin=b"sub\r\n\n*.log")
     compare(root, "-bc", "--exclude-from", "missing", ".")

@@ -49,7 +49,7 @@ final name. `--exclude=PATTERN` and `-X FILE` skip matching path components
 before charging an inode. Exclusion files contain one pattern per line.
 Pass `-` for stdin. Both input lists and exclusion patterns share the
 listing workspace. Patterns support literal bytes, `*`, `?`, backslash
-escaping and simple bracket sets and ranges. Named character classes,
+escaping, bracket sets, ranges and POSIX classes in the C locale. Other
 locale-specific matching, timestamps and abbreviated long flags remain
 outside the supported subset.
 
