@@ -172,6 +172,17 @@ fn fixed_high(a: u64, b: u64) -> u64 {
     wrap_add(wrap_mul(ah, bh), wrap_add(cross / 4294967296, rest / 4294967296))
 }
 
+// Select a bit in constant work for the bounded searches below.
+// Callers use exponents in 0..41.
+fn fixed_bit(i: u64) -> u64 {
+    let low = if (i & 1) == 0 { 1 } else { 2 };
+    let two = if (i & 2) == 0 { low } else { wrap_mul(low, 4) };
+    let four = if (i & 4) == 0 { two } else { wrap_mul(two, 16) };
+    let eight = if (i & 8) == 0 { four } else { wrap_mul(four, 256) };
+    let upper = if (i & 16) == 0 { eight } else { wrap_mul(eight, 65536) };
+    if (i & 32) == 0 { upper } else { wrap_mul(upper, 4294967296) }
+}
+
 // Recover the nearest integer offset in at most 41 comparisons since
 // span <= 2*10^12 < 2^41. A candidate k is reachable when
 // 2*span*elapsed exceeds (2*k-1)*duration. At an exact tie, choose
@@ -181,7 +192,7 @@ fn fixed_wide_offset(lo: u64, span: u64, elapsed: u64, duration: u64) -> u64 {
     let high = fixed_high(twice, elapsed);
     let low = wrap_mul(twice, elapsed);
     fold i in range(41) with offset = 0 {
-        let bit = fold j in range(wrap_sub(40, i)) with power = 1 { wrap_mul(power, 2) };
+        let bit = fixed_bit(wrap_sub(40, i));
         let candidate = wrap_add(offset, bit);
         let threshold = wrap_sub(wrap_mul(2, candidate), 1);
         let top = fixed_high(threshold, duration);

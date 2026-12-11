@@ -118,3 +118,12 @@ canonical round trips, exact fits at the workspace boundary and failed
 writes against unchanged sentinel cells. Both Linux targets are
 compiled. Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to run the
 second seed and check byte-identical executables for each target.
+
+## Geometry
+
+Compile [geometry.oil](geometry.oil) after `fixed.oil`. The routines below
+use the same coordinate representation and return `result`. They require
+the bootstrap seed with `leading_zeros` support.
+
+* `fixed_sqrt(x)` gives the nearest millionth of the square root. Error 9
+  means a negative radicand. The largest accepted input gives 1,000.

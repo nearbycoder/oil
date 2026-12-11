@@ -1,0 +1,15 @@
+fn main() -> unit needs { args, stdout } {
+    let group = arg(0);
+    for i in range(wrap_sub(argc(), 1) / 6) {
+        let index = wrap_add(wrap_mul(i, 6), 1);
+        let a = probe_number(arg(index));
+        let b = probe_number(arg(wrap_add(index, 1)));
+        let c = probe_number(arg(wrap_add(index, 2)));
+        let d = probe_number(arg(wrap_add(index, 3)));
+        let e = probe_number(arg(wrap_add(index, 4)));
+        let f = probe_number(arg(wrap_add(index, 5)));
+        if equal(group, "root") {
+            probe_emit(fixed_sqrt(a))
+        }
+    }
+}

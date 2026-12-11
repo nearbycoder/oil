@@ -23,7 +23,8 @@ verify_program() {
         fi
     done
 }
-verify_program arithmetic fixed.oil tests/probe.oil
+verify_program arithmetic fixed.oil tests/common.oil tests/probe.oil
+verify_program geometry fixed.oil geometry.oil tests/common.oil tests/geometry.oil
 verify_program decimal fixed.oil decimal.oil tests/decimal.oil
 verify_program slider fixed.oil decimal.oil example.oil
 cat >"$d/expected" <<'OUTPUT'
@@ -39,6 +40,7 @@ run_programs() {
     local target=$1
     shift
     python3 tests/oracle.py "$@" "$d/arithmetic-$target"
+    python3 -B tests/math_oracle.py "$@" "$d/geometry-$target"
     python3 tests/decimal_oracle.py "$@" "$d/decimal-$target"
     "$@" "$d/slider-$target" >"$d/example-output"
     cmp "$d/expected" "$d/example-output"
