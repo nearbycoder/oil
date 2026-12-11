@@ -99,16 +99,21 @@ def verify(tmp, arch, runner):
          0, (), b"0 18446744073709551615\n"),
         (b'fn main()->unit needs{stdout}{for i in range(101){print(i)}}',
          0, (), b"".join(f"{i}\n".encode() for i in range(101))),
+        (Path("mirror.oil").read_bytes(), 0, (), bytes(range(256)), bytes(range(256))),
+        (Path("mirror.oil").read_bytes(), 0, (), b"", b""),
+        (b'fn main()->unit needs{native,stdin,stdout}{print(read_byte());print(read_byte())}',
+         0, (), b"0\n256\n", b"\0"),
     ]
     for i, (source, expected, *options) in enumerate(cases):
         args = options[0] if options else ()
         stdout = options[1] if len(options) > 1 else b""
+        data = options[2] if len(options) > 2 else b""
         src = tmp / "shared.oil"
         src.write_bytes(source)
         native = tmp / f"reference-{arch}-{i}"
         apple = tmp / f"target-{arch}-{i}"
         subprocess.run([*seed, "build", src, "-o", native], check=True, timeout=10)
-        oracle = subprocess.run([*runner, native, *args], capture_output=True, timeout=10)
+        oracle = subprocess.run([*runner, native, *args], input=data, capture_output=True, timeout=10)
         expect((oracle.returncode, oracle.stdout, oracle.stderr), (expected, stdout, b""))
         subprocess.run([*command, src, "-o", apple], check=True, timeout=10)
         image = apple.read_bytes()
@@ -127,16 +132,20 @@ def verify(tmp, arch, runner):
         if other.exists():
             expect(image, other.read_bytes())
         if arch == "arm64":
-            actual = execute(tmp, runner, image, args)
+            actual = execute(tmp, runner, image, args, data)
             expect((actual.returncode, actual.stdout, actual.stderr), (expected, stdout, b""))
             if stdout:
-                retried = execute(tmp, runner, image, args, mode="retry")
+                retried = execute(tmp, runner, image, args, data, mode="retry")
                 expect((retried.returncode, retried.stdout), (expected, stdout))
                 for mode in ("zero", "error"):
-                    failed = execute(tmp, runner, image, args, mode=mode)
+                    if mode == "zero" and data:
+                        continue  # zero bytes read signals EOF
+                    failed = execute(tmp, runner, image, args, data, mode=mode)
                     expect((failed.returncode, failed.stdout), (2, b""))
     for source in [
         b'fn main()->unit{write("no")}',
+        b'fn main()->unit needs{stdin}{let b=read_byte();}',
+        b'fn main()->unit needs{native}{let b=read_byte();}',
         b'fn main()->unit needs{stdout}{print(true)}',
         b'fn main()->unit needs{stdout}{let x=emit_byte(0);}',
         b'fn main()->unit{let bad=arg(1);}',

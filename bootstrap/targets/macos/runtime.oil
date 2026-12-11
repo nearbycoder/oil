@@ -51,9 +51,20 @@ fn darwin_number(name: bytes, newline: bool) -> unit needs { native, args, stdou
     jump(cell(53), false)
 }
 
+fn darwin_read_byte() -> unit needs { native, args, stdout } {
+    let arity = builtin_type("read_byte", 0, 1, 3, pc());
+    // Reserve a stack byte and issue read(0, sp, 1). On EINTR reload
+    // all argument registers. Zero bytes read returns the EOF sentinel.
+    code("ff4300d1e1030091000080d2220080d2700080d2011000d4");
+    code("e2000054600000b4e003403902000014002080d2");
+    code("ff430091c0035fd61f10007160feff54");
+    jump(cell(44), false)
+}
+
 fn darwin_runtime() -> unit needs { native, args, stdout } {
     darwin_entry();
     darwin_write();
+    darwin_read_byte();
     darwin_number("write1", false);
     darwin_number("print1", true);
     darwin_string("write3", false);
