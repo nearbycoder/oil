@@ -14,6 +14,7 @@ typedef struct {
     pcre2_code *code;
     pcre2_match_data *match;
     unsigned captures;
+    size_t capture_base;
 } og_pattern;
 
 typedef enum { OG_LINES, OG_COUNT, OG_OCCURRENCES, OG_FILES, OG_WITHOUT, OG_JSON } og_mode;
@@ -412,6 +413,33 @@ static o_bool og_needs_subject(void) {
     return 0;
 }
 
+// Repeated -e and -f patterns are alternatives of a single expression
+// in rg. Keep the compiled patterns separate (including large lists),
+// but number captures consecutively and reject duplicate group names.
+static o_num og_index_captures(size_t index, size_t *total) {
+    og_pattern *p = &og.patterns[index];
+    uint32_t count, names, width;
+    PCRE2_SPTR table;
+    pcre2_pattern_info(p->code, PCRE2_INFO_CAPTURECOUNT, &count);
+    if (count > SIZE_MAX - *total)
+        return og_error("too many capture groups");
+    p->capture_base = *total;
+    *total += count;
+    pcre2_pattern_info(p->code, PCRE2_INFO_NAMECOUNT, &names);
+    if (!names || !index)
+        return 0;
+    pcre2_pattern_info(p->code, PCRE2_INFO_NAMETABLE, &table);
+    pcre2_pattern_info(p->code, PCRE2_INFO_NAMEENTRYSIZE, &width);
+    for (size_t i = 0; i < names; i++) {
+        // Two bytes of group number precede each NUL-terminated name.
+        PCRE2_SPTR name = table + i * width + 2;
+        for (size_t j = 0; j < index; j++)
+            if (pcre2_substring_number_from_name(og.patterns[j].code, name) >= 0)
+                return og_error("duplicate capture group name");
+    }
+    return 0;
+}
+
 static o_num o_search_init(void) {
     if (og.failed || og.initialized || !og.pattern_given)
         return og_error("missing pattern or invalid search state");
@@ -441,6 +469,7 @@ static o_num o_search_init(void) {
         flags |= PCRE2_DOLLAR_ENDONLY;
     if (insensitive)
         flags |= PCRE2_CASELESS;
+    size_t groups = 0;
     for (size_t i = 0; i < og.length; i++) {
         og_pattern *p = &og.patterns[i];
         if (og_validate(p))
@@ -481,6 +510,8 @@ static o_num o_search_init(void) {
             pcre2_get_error_message(err, msg, sizeof msg);
             return og_error((char *)msg);
         }
+        if (og.length > 1 && og_index_captures(i, &groups))
+            return 2;
         // The interpreter remains available when executable memory is disabled.
         (void)pcre2_jit_compile(p->code, PCRE2_JIT_COMPLETE);
         p->match = pcre2_match_data_create_from_pattern(p->code, NULL);
@@ -613,6 +644,10 @@ static o_num og_replace(FILE *out, og_pattern *p, o_bytes line) {
             if (group < 0)
                 continue;
             id = group;
+        } else if (id) {
+            if (id <= p->capture_base)
+                continue;
+            id -= p->capture_base;
         }
         if (id >= p->captures)
             continue;

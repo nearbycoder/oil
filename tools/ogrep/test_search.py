@@ -114,6 +114,20 @@ for flags in [
     )
 
 cases.append((["regexp=x", "binary", "count"], b"x\x00x\nzzz\nx\n"))
+for patterns in [
+    [r"x(\d+)", r"y(\d+)"],
+    [r"x(?P<first>\d+)", r"y(?P<last>\d+)"],
+    [r"(x)(\d+)(foo)?", "z", r"y(\d+)"],
+    [r"x(?P<first>\d+)", r"y(?P<first>\d+)"],
+]:
+    for flags in [[], ["only-matching"], ["json"], ["engine=pcre2"]]:
+        cases.append(
+            (
+                ["regexp=" + p for p in patterns]
+                + ["replace=<$0:$1:$2:$3:$4:$first:$last>", *flags],
+                b"x42;y99;z;x12foo\n",
+            )
+        )
 for flags in [
     [],
     ["count"],
