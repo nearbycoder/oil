@@ -53,7 +53,56 @@ class Cli(unittest.TestCase):
         for flag in ["-Z", "--bogus"]:
             self.check([flag, "ignored"], [], 2)
 
+    def test_long_options_keep_order_and_value_bytes(self):
+        self.check(
+            ["--hidden", "--type=file", "foo", "--extension", "rs", "a", "--type", "d", "b"],
+            [
+                "option", "hidden", "", "option", "type", "file", "pattern", "foo",
+                "option", "extension", "rs", "root", "a", "option", "type", "d",
+                "root", "b", "finish",
+            ],
+        )
+        self.check(
+            ["--and", "-a", "--format={}={/}", "--extension=", "--exclude=-*", "--size", "-1k"],
+            [
+                "option", "and", "-a", "option", "format", "{}={/}", "option", "extension", "",
+                "option", "exclude", "-*", "option", "size", "-1k", "finish",
+            ],
+        )
+        self.check(
+            ["--search-path", "one", "--search-path=two", ""],
+            ["option", "search-path", "one", "option", "search-path", "two", "pattern", "", "finish"],
+        )
+
+    def test_long_flags(self):
+        for name in (
+            "hidden", "no-hidden", "ignore", "no-ignore", "no-ignore-vcs", "no-require-git",
+            "no-ignore-parent", "prune", "one-file-system", "glob", "regex", "exact", "full-path",
+            "follow", "fixed-strings", "absolute-path", "print0", "quiet", "show-errors",
+        ):
+            self.check(["--" + name], ["option", name, "", "finish"])
+        self.check(
+            ["--sort", "--strip-cwd-prefix", "--hyperlink", "name"],
+            [
+                "option", "sort", "", "option", "strip-cwd-prefix", "always",
+                "option", "hyperlink", "auto", "pattern", "name", "finish",
+            ],
+        )
+        self.check(
+            ["--sort=path", "--strip-cwd-prefix=never"],
+            ["option", "sort", "path", "option", "strip-cwd-prefix", "never", "finish"],
+        )
+
+    def test_long_option_errors(self):
+        for args in (
+            ["--type"], ["--exclude", "--"], ["--extension", "--quiet"], ["--max-depth"],
+            ["--hidden="], ["--print0=yes"], ["--strip-cwd-prefix="], ["--version=yes"],
+            ["--=arg"], ["--exec", "echo"],
+        ):
+            self.check(args, [], 2)
+
     def test_host_status(self):
+        self.check(["--hidden", "a"], ["option", "hidden", ""], 13, option=13)
         self.check(["a", "b"], ["pattern", "a"], 7, pattern=7)
         self.check(["a", "b", "c"], ["pattern", "a", "root", "b"], 255, root=255)
         self.check([], ["finish"], 1, finish=1)

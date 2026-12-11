@@ -1,11 +1,11 @@
 // A successful early exit (help or version) must also skip the search.
-record Cli(literal: bool, has_pattern: bool, done: bool, status: u64);
+record Cli(literal: bool, has_pattern: bool, skip_value: bool, done: bool, status: u64);
 extern fn fd_option(name: bytes, value: bytes) -> u64 needs { native };
 extern fn fd_pattern(pattern: bytes) -> u64 needs { native };
 extern fn fd_input(root: bytes) -> u64 needs { native };
 extern fn fd_finish() -> u64 needs { native };
 fn stop(status: u64) -> Cli {
-    Cli(false, false, true, status)
+    Cli(false, false, false, true, status)
 }
 
 fn positional(state: Cli, word: bytes) -> Cli needs { native } {
@@ -14,39 +14,157 @@ fn positional(state: Cli, word: bytes) -> Cli needs { native } {
     } else {
         fd_pattern(word)
     };
-    Cli(state.literal, true, status != 0, status)
+    Cli(state.literal, true, false, status != 0, status)
 }
 
 fn help() -> Cli needs { stdout } {
     print("Usage: ofd [OPTIONS] [pattern] [path]...");
     print("Find entries by name. The default search starts in the current directory.");
     print("Use an empty pattern to match everything, or -- before a pattern starting with -.");
+    print("  --hidden, --no-ignore      Include hidden or ignored entries");
+    print("  --glob, --fixed-strings    Match globs or literal substrings");
+    print("  --case-sensitive, --ignore-case, --full-path, --and PATTERN");
+    print("  --min-depth N, --max-depth N, --exact-depth N, --prune");
+    print("  --type TYPE, --extension EXT, --exclude GLOB (repeatable)");
+    print("  --base-directory DIR, --search-path DIR, --follow");
+    print("  --absolute-path, --print0, --format FMT, --max-results N, --quiet");
     print("  -h, --help       Show this help");
     print("  -V, --version    Show the version");
     stop(0)
 }
 
-fn option(word: bytes) -> Cli needs { stdout } {
-    if equal(word, "--help") || equal(word, "-h") {
-        help()
+fn takes_value(name: bytes) -> bool {
+    let depth = equal(name, "max-depth") || equal(name, "min-depth") || equal(name, "exact-depth");
+    let filter = equal(name, "type") || equal(name, "extension") || equal(name, "exclude") || equal(name, "and");
+    let metadata = equal(name, "size") || equal(name, "owner") || equal(name, "changed-within") || equal(name, "changed-before");
+    let paths = equal(name, "base-directory") || equal(name, "search-path") || equal(name, "ignore-file") || equal(name, "ignore-contain");
+    let output = equal(name, "format") || equal(name, "color") || equal(name, "path-separator") || equal(name, "max-results");
+    depth || filter || metadata || paths || output || equal(name, "threads")
+}
+
+fn is_flag(name: bytes) -> bool {
+    let visibility = equal(name, "hidden") || equal(name, "no-hidden") || equal(name, "ignore") || equal(name, "no-ignore") || equal(name, "unrestricted");
+    let vcs = equal(name, "ignore-vcs") || equal(name, "no-ignore-vcs") || equal(name, "require-git") || equal(name, "no-require-git");
+    let parent = equal(name, "ignore-parent") || equal(name, "no-ignore-parent");
+    let casing = equal(name, "case-sensitive") || equal(name, "ignore-case");
+    let pattern = equal(name, "glob") || equal(name, "regex") || equal(name, "fixed-strings") || equal(name, "exact") || equal(name, "full-path");
+    let walk = equal(name, "follow") || equal(name, "no-follow") || equal(name, "prune") || equal(name, "one-file-system");
+    let paths = equal(name, "absolute-path") || equal(name, "relative-path") || equal(name, "print0") || equal(name, "list-details");
+    let output = equal(name, "show-errors") || equal(name, "quiet") || equal(name, "has-results");
+    visibility || vcs || parent || casing || pattern || walk || paths || output
+}
+
+fn send(state: Cli, name: bytes, value: bytes, separate: bool) -> Cli needs { native } {
+    let status = fd_option(name, value);
+    Cli(false, state.has_pattern, separate, status != 0, status)
+}
+
+fn looks_like_option(word: bytes) -> bool {
+    len(word) > 1 && starts_with(word, "-")
+}
+
+// An attached value includes the optional '='. Keep empty values and any later '=' bytes.
+fn required(state: Cli, name: bytes, suffix: bytes, next: u64) -> Cli needs { args, native } {
+    if len(suffix) != 0 {
+        let value = if starts_with(suffix, "=") {
+            skip(suffix, 1)
+        } else {
+            suffix
+        };
+        send(state, name, value, false)
     } else {
-        if equal(word, "--version") || equal(word, "-V") {
-            print("ofd 0.1.0");
-            stop(0)
+        let value = arg(next);
+        let allow_dash = equal(name, "size") || equal(name, "and");
+        if next >= argc() || (!allow_dash && looks_like_option(value)) {
+            stop(2)
+        } else {
+            send(state, name, value, true)
+        }
+    }
+}
+
+fn flag(state: Cli, name: bytes) -> Cli needs { native, stdout } {
+    if is_flag(name) {
+        send(state, name, "", false)
+    } else {
+        if equal(name, "help") {
+            help()
+        } else {
+            if equal(name, "version") {
+                print("ofd 0.1.0");
+                stop(0)
+            } else {
+                stop(2)
+            }
+        }
+    }
+}
+
+// Options with optional values only accept the --name=value form.
+fn long_flag(state: Cli, name: bytes, suffix: bytes) -> Cli needs { native, stdout } {
+    if equal(name, "strip-cwd-prefix") || equal(name, "hyperlink") || equal(name, "sort") {
+        let fallback = if equal(name, "strip-cwd-prefix") {
+            "always"
+        } else {
+            if equal(name, "hyperlink") {
+                "auto"
+            } else {
+                ""
+            }
+        };
+        if len(suffix) == 1 {
+            stop(2)
+        } else {
+            let value = if len(suffix) == 0 {
+                fallback
+            } else {
+                skip(suffix, 1)
+            };
+            send(state, name, value, false)
+        }
+    } else {
+        if len(suffix) == 0 {
+            flag(state, name)
         } else {
             stop(2)
         }
     }
 }
 
-fn argument(state: Cli, word: bytes) -> Cli needs { native, stdout } {
-    if state.literal || !starts_with(word, "-") || len(word) == 1 {
+fn long_option(state: Cli, word: bytes, next: u64) -> Cli needs { args, native, stdout } {
+    let name = field(word, "=", 0);
+    let suffix = skip(word, len(name));
+    if takes_value(name) {
+        required(state, name, suffix, next)
+    } else {
+        long_flag(state, name, suffix)
+    }
+}
+
+fn option(state: Cli, word: bytes, next: u64) -> Cli needs { args, native, stdout } {
+    if starts_with(word, "--") {
+        long_option(state, skip(word, 2), next)
+    } else {
+        if equal(word, "-h") {
+            help()
+        } else {
+            if equal(word, "-V") {
+                flag(state, "version")
+            } else {
+                stop(2)
+            }
+        }
+    }
+}
+
+fn argument(state: Cli, word: bytes, next: u64) -> Cli needs { args, native, stdout } {
+    if state.literal || !looks_like_option(word) {
         positional(state, word)
     } else {
         if equal(word, "--") {
-            Cli(true, state.has_pattern, false, 0)
+            Cli(true, state.has_pattern, false, false, 0)
         } else {
-            option(word)
+            option(state, word, next)
         }
     }
 }
@@ -60,11 +178,15 @@ fn exit_code(status: u64) -> u64[0..=255] {
 }
 
 fn main() -> u64[0..=255] needs { args, fs, native, stdout } {
-    let cli = fold i in range(argc()) with state = Cli(false, false, false, 0) {
+    let cli = fold i in range(argc()) with state = Cli(false, false, false, false, 0) {
         if state.done {
             state
         } else {
-            argument(state, arg(i))
+            if state.skip_value {
+                Cli(false, state.has_pattern, false, false, 0)
+            } else {
+                argument(state, arg(i), sat_add(i, 1))
+            }
         }
     };
     if cli.done {
