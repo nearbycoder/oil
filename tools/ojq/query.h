@@ -82,7 +82,7 @@ static o_num o_jq_option(o_bytes name, o_bytes key, o_bytes value) {
     else if (OQ_IS("ascii-output"))
         oq.printing |= JV_PRINT_ASCII;
     else if (OQ_IS("color-output"))
-        oq.color = 1;
+        oq.color = oq.color < 0 ? -1 : 1;
     else if (OQ_IS("monochrome-output"))
         oq.color = -1;
     else if (OQ_IS("compact") || OQ_IS("compact-output")) {
@@ -155,7 +155,7 @@ static int oq_halt_status(void) {
         double n = jv_number_value(code);
         // Convert only in range, including for NaN and infinity. Shell exit
         // codes retain the low eight bits of the magnitude.
-        if (n >= -INT_MAX && n <= INT_MAX)
+        if ((n >= 0 || oq.exit_status) && n >= -INT_MAX && n <= INT_MAX)
             status = abs((int)n) & 255;
     }
     jv_free(code);
@@ -307,7 +307,7 @@ static o_num o_jq_finish(void) {
     if (!status && !oq.supplied)
         status = o_jq_input(O_BYTES("-"));
     if (!status) {
-        for (;;) {
+        while (!jq_util_input_errors(oq.input)) {
             jv doc = oq.null_input ? jv_null() : jq_util_input_next_input(oq.input);
             if (!jv_is_valid(doc)) {
                 if (jv_invalid_has_msg(jv_copy(doc))) {
