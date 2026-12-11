@@ -72,6 +72,42 @@ def verify():
             check(["inodes", "total"], ["protected", "tree/file"])
         finally:
             protected.chmod(0o700)
+        links = work / "links"
+        nested = links / "sub"
+        nested.mkdir(parents=True)
+        (links / "original").write_bytes(b"12345")
+        (nested / "hard").hardlink_to(links / "original")
+        (nested / "single").write_bytes(b"text")
+        (nested / "parent").symlink_to("..")
+        (links / "self").symlink_to(".")
+        (links / "alias").symlink_to("sub")
+        (links / "file-link").symlink_to("sub/single")
+        (work / "root-link").symlink_to("links")
+        (work / "broken").symlink_to("absent")
+        (work / "loop").symlink_to("loop")
+        os.link(links / "file-link", links / "hard-link", follow_symlinks=False)
+        for options in ([], ["count-links"], ["dereference-args"], ["dereference"],
+                        ["dereference", "count-links"], ["dereference", "no-dereference"],
+                        ["dereference", "dereference-args"], ["dereference-args", "dereference"]):
+            for paths in (["links"], ["root-link"], ["root-link/"], ["links", "root-link"],
+                          ["links/sub/single", "links/sub/single", "links"],
+                          ["links/alias", "links/sub"], ["broken", "loop", "tree/file"]):
+                check([*options, "all", "bytes", "total"], paths)
+            check([*options, "all", "inodes", "separate-dirs", "total"], ["links", "links"])
+        devices = work / "devices"
+        devices.mkdir()
+        (devices / "null").symlink_to("/dev/null")
+        if Path("/proc").is_dir() and os.stat("/proc").st_dev != devices.stat().st_dev:
+            (devices / "other").symlink_to("/proc")
+        check(["inodes", "all", "one-file-system", "dereference", "total"],
+              ["devices", "/dev/null"])
+        many = work / "many"
+        many.mkdir()
+        for i in range(250):
+            (many / str(i)).touch()
+            (many / (str(i) + "-copy")).hardlink_to(many / str(i))
+        check(["inodes", "all", "total"], ["many"])
+        check(["inodes", "total"], ["many", "many/0", "many"])
         # Descendant paths can exceed PATH_MAX even when the argument is short.
         long_root = work / "long"
         long_root.mkdir()

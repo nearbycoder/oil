@@ -8,9 +8,21 @@ typedef struct {
     size_t len, cap;
 } od_strings;
 
+typedef struct {
+    dev_t dev;
+    ino_t ino;
+    o_bool used;
+} od_id;
+
+typedef enum { OD_PHYSICAL, OD_ARGUMENTS, OD_LOGICAL } od_follow;
+
 static struct {
     od_strings paths;
     o_bool failed, all, apparent, bytes, inodes, total, separate, nul, summarize, depth_set;
+    o_bool count_links, one_fs;
+    od_follow follow;
+    od_id *seen;
+    size_t used, capacity;
     o_num max_depth, grand;
 } od;
 
@@ -109,6 +121,16 @@ static o_num o_du_option(o_bytes name, o_bytes value) {
         od.nul = 1;
     else if (OD_OPT("summarize"))
         od.summarize = 1;
+    else if (OD_OPT("count-links"))
+        od.count_links = 1;
+    else if (OD_OPT("one-file-system"))
+        od.one_fs = 1;
+    else if (OD_OPT("dereference"))
+        od.follow = OD_LOGICAL;
+    else if (OD_OPT("dereference-args"))
+        od.follow = OD_ARGUMENTS;
+    else if (OD_OPT("no-dereference"))
+        od.follow = OD_PHYSICAL;
     else
         return od_error("unknown option");
 #undef OD_OPT
@@ -135,6 +157,41 @@ static void od_print(o_num amount, const char *path) {
     printf("%llu\t%s%c", amount / unit + (amount % unit != 0), path, od.nul ? 0 : '\n');
 }
 
+static o_bool od_same(od_id a, od_id b) { return a.ino == b.ino && a.dev == b.dev; }
+
+// Open addressing, with one set shared by all command-line operands.
+static od_id *od_slot(od_id *table, size_t cap, od_id id) {
+    uint64_t hash = id.ino ^ (id.dev * UINT64_C(0x9e3779b97f4a7c15));
+    hash = (hash ^ (hash >> 32)) * UINT64_C(0xbf58476d1ce4e5b9);
+    size_t i = (hash ^ (hash >> 32)) & (cap - 1);
+    while (table[i].used && !od_same(table[i], id))
+        i = (i + 1) & (cap - 1);
+    return &table[i];
+}
+
+static o_bool od_duplicate(od_id id) {
+    if (od.used >= od.capacity - od.capacity / 4) {
+        if (od.capacity > PTRDIFF_MAX / sizeof(od_id) / 2)
+            return od_error("too many files");
+        size_t cap = od.capacity ? od.capacity * 2 : 64;
+        od_id *table = calloc(cap, sizeof(*table));
+        if (!table)
+            return od_error("allocation failed");
+        for (size_t i = 0; i < od.capacity; ++i)
+            if (od.seen[i].used)
+                *od_slot(table, cap, od.seen[i]) = od.seen[i];
+        free(od.seen);
+        od.seen = table;
+        od.capacity = cap;
+    }
+    od_id *slot = od_slot(od.seen, od.capacity, id);
+    if (slot->used)
+        return 1;
+    *slot = id;
+    od.used++;
+    return 0;
+}
+
 // Keep a single growable display path. Directory-relative lookups allow the
 // names produced while descending a tree to exceed PATH_MAX.
 typedef struct od_dir {
@@ -142,6 +199,7 @@ typedef struct od_dir {
     DIR *stream;
     size_t length;
     o_num amount;
+    od_id id;
 } od_dir;
 
 typedef struct {
@@ -158,10 +216,28 @@ static void od_record(od_walk *w, o_num amount, o_bool directory) {
 }
 
 static void od_visit(od_walk *w, int parent, const char *name, size_t length) {
+    o_bool follow = od.follow == OD_LOGICAL || (!w->depth && od.follow == OD_ARGUMENTS);
     struct stat st;
-    if (fstatat(parent, name, &st, AT_SYMLINK_NOFOLLOW)) {
+    if (fstatat(parent, name, &st, follow ? 0 : AT_SYMLINK_NOFOLLOW)) {
         od_path_error("cannot access", w->path);
         return;
+    }
+    od_id id = {st.st_dev, st.st_ino, 1};
+    if (od.one_fs && w->top && w->top->id.dev != id.dev)
+        return;
+    // A single physical traversal only needs to remember multiply-linked
+    // files. Overlapping operands and -L can revisit even single-link files.
+    o_bool remember = !od.count_links &&
+                      (od.paths.len > 1 || od.follow == OD_LOGICAL ||
+                       (!S_ISDIR(st.st_mode) && st.st_nlink > 1));
+    if (remember) {
+        if (od_duplicate(id))
+            return;
+    } else if (S_ISDIR(st.st_mode)) {
+        // Even with -l, don't descend into a currently active ancestor.
+        for (od_dir *dir = w->top; dir; dir = dir->parent)
+            if (od_same(dir->id, id))
+                return;
     }
     o_num amount = od_usage(&st);
     od.grand = o_sat_add(od.grand, amount);
@@ -169,7 +245,8 @@ static void od_visit(od_walk *w, int parent, const char *name, size_t length) {
         od_record(w, amount, 0);
         return;
     }
-    int fd = openat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    int flags = O_RDONLY | O_DIRECTORY | O_CLOEXEC;
+    int fd = openat(parent, name, follow ? flags : flags | O_NOFOLLOW);
     DIR *stream = fd < 0 ? NULL : fdopendir(fd);
     if (!stream) {
         od_path_error("cannot read directory", w->path);
@@ -184,7 +261,7 @@ static void od_visit(od_walk *w, int parent, const char *name, size_t length) {
         od_error("allocation failed");
         return;
     }
-    *dir = (od_dir){w->top, stream, length, amount};
+    *dir = (od_dir){w->top, stream, length, amount, id};
     w->top = dir;
     w->depth++;
 }
@@ -265,6 +342,7 @@ static o_num o_du_finish(void) {
     }
     o_num status = od.failed;
     od_free_strings(&od.paths);
+    free(od.seen);
     memset(&od, 0, sizeof od);
     return status;
 }
