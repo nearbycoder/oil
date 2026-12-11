@@ -224,5 +224,105 @@
     },
     "status": 0,
     "sort": "lines"
+  },
+  {
+    "name": "NUL file listing preserves embedded newlines and spaces in paths",
+    "args": ["--files", "-0", "-g", "*.txt", "notes"],
+    "files": {
+      "notes/one\ntwo.txt": "first\n",
+      "notes/sub/λ draft.txt": "",
+      "notes/sub/ignored.md": "other\n"
+    },
+    "status": 0,
+    "sort": "nul"
+  },
+  {
+    "name": "sorted file listing includes the depth boundary but skips deeper files",
+    "args": ["--files", "--sort", "path", "--max-depth", "2", "tree"],
+    "files": {
+      "tree/z.txt": "",
+      "tree/a/y.txt": "",
+      "tree/a/b/x.txt": "",
+      "tree/a/a.txt": "",
+      "tree/.hidden": ""
+    },
+    "status": 0
+  },
+  {
+    "name": "files with matches lists each matching Rust path once",
+    "args": ["--files-with-matches", "-t", "rust", "unsafe", "crate"],
+    "files": {
+      "crate/src/lib.rs": "unsafe fn run() {}\nunsafe fn walk() {}\n",
+      "crate/src/main.rs": "fn main() {}\n",
+      "crate/tests/check.rs": "unsafe {}",
+      "crate/README.md": "unsafe code\n"
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "files without matches includes empty files and uses NUL separators",
+    "args": ["--files-without-match", "-0", "ok", "reports"],
+    "files": {
+      "reports/empty": "",
+      "reports/needs\nreview": "pending\n",
+      "reports/done": "pending\nok"
+    },
+    "status": 0,
+    "sort": "nul"
+  },
+  {
+    "name": "files reports no results when only empty directories and hidden files exist",
+    "args": ["--files", "empty"],
+    "dirs": ["empty/sub/deep"],
+    "files": {
+      "empty/.marker": ""
+    },
+    "status": 1
+  },
+  {
+    "name": "missing file reports an error even with diagnostics suppressed",
+    "args": ["--no-messages", "hit", "logs/missing"],
+    "files": {
+      "logs/existing": "hit elsewhere\n"
+    },
+    "status": 2
+  },
+  {
+    "name": "missing operand preserves matches from another file and sets error status",
+    "args": ["-n", "hit", "missing", "present"],
+    "files": {
+      "present": "skip\nhit here\n"
+    },
+    "status": 2
+  },
+  {
+    "name": "quiet search succeeds on a match after a missing operand",
+    "args": ["-q", "-j", "1", "hit", "missing", "present"],
+    "files": {
+      "present": "skip\nhit here\n"
+    },
+    "status": 0
+  },
+  {
+    "name": "maximum file size is inclusive and counts UTF-8 bytes",
+    "args": ["--max-filesize", "4", "x", "sizes"],
+    "files": {
+      "sizes/small": "x\n",
+      "sizes/exact": "éx\n",
+      "sizes/large": "éxx\n"
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "match limit and trailing context restart at each file boundary",
+    "args": ["-n", "-m", "1", "-A", "1", "--sort", "path", "hit", "logs"],
+    "files": {
+      "logs/a": "skip\nhit one\nafter one\nhit two\n",
+      "logs/b": "hit three\nhit four\nafter four\n",
+      "logs/c": "before\nhit final"
+    },
+    "status": 0
   }
 ]
