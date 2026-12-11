@@ -15,12 +15,18 @@ zero-based. Day 0 is a Monday and `time_day_limit()` is exclusive.
 | `time_hms(hour, minute, second)` | Whole seconds since midnight in 0–86399 |
 | `time_clock(seconds)` | Decimal HHMMSS |
 | `time_at(day, seconds)` | UTC stamp in whole seconds since day 0, below `time_stamp_limit()` |
+| `time_from_unix(raw)` | UTC stamp from signed Unix seconds represented by their 64-bit pattern |
+| `time_unix_magnitude(stamp)` | Distance in seconds from 1970-01-01 UTC |
 | `time_month_days(year, month)` | Length of month 1–12 |
 | `time_leap(year)` | Boolean, false for invalid years |
 
 All numeric inputs use `u64`. Checked functions return `ok(value)` or
 `err(code)`. Code 1 means an invalid civil date or day number. Code 2
-means an invalid clock reading. The clock omits leap seconds.
+means an invalid clock reading. The clock omits leap seconds. Code 3 means a
+stamp outside the supported years. For signed Unix output, print a
+minus sign when `stamp < time_epoch()`, then print the magnitude.
+Use `time_fields(stamp / 86400)` and `time_clock(stamp % 86400)` to
+recover the UTC date and clock.
 
 Run `./verify.sh` for differential checks against Python's standard
 library. On Linux x64 set `QEMU_AARCH64` to a user-mode emulator for

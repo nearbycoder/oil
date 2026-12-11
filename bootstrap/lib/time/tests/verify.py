@@ -61,6 +61,17 @@ def clock():
             yield (day, n, 0), (value, stamp if day < LIMIT else 'e1')
 
 
+def unix():
+    epoch = (date(1970, 1, 1).toordinal() - 1) * 86400
+    limit = LIMIT * 86400
+    for anchor in (0, 2**31, 2**32, 2**63, -2**31, limit - epoch, -epoch, limit):
+        for diff in (-86400, -1, 0, 1, 86400):
+            seconds = anchor + diff
+            stamp = (epoch + seconds) & MAX
+            expected = (stamp, abs(stamp - epoch)) if stamp < limit else ('e3', 'e3')
+            yield (seconds & MAX, stamp, 0), expected
+
+
 def cycle_digest():
     digest = 0
     start = date(1601, 1, 1).toordinal()
@@ -123,6 +134,7 @@ def main():
             checks += compare(command, 'ordinal', ordinals())
             checks += compare(command, 'clock', clock())
             checks += compare(command, 'hms', hms())
+            checks += compare(command, 'unix', unix())
             digest = int(subprocess.check_output(cycles[cpu], timeout=20))
             if digest != reference:
                 raise AssertionError(f'Gregorian cycle mismatch on {cpu}')

@@ -19,6 +19,10 @@ fn main() -> unit needs { args, stdout } {
         let a = probe_value(arg(wrap_add(pos, 1)));
         let b = probe_value(arg(wrap_add(pos, 2)));
         let c = probe_value(arg(wrap_add(pos, 3)));
+        if equal(test, "unix") {
+            probe_show(time_from_unix(a));
+            probe_show(time_unix_magnitude(b))
+        };
         if equal(test, "hms") { probe_show(time_hms(a, b, c)) };
         if equal(test, "clock") {
             probe_show(time_clock(b));

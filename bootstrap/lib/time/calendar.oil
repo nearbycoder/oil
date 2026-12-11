@@ -129,3 +129,25 @@ export fn time_at(day: u64, seconds: u64) -> result {
         }
     }
 }
+
+export fn time_epoch() -> u64 { 62135596800 }
+
+// Linux metadata exposes signed Unix seconds as a u64 bit pattern.
+// Addition modulo 2^64 maps the entire accepted interval, including
+// pre-1970 dates, onto [0, stamp_limit). Other values lie outside it.
+export fn time_from_unix(raw: u64) -> result {
+    let stamp = wrap_add(raw, time_epoch());
+    if stamp >= time_stamp_limit() { err(3) } else { ok(stamp & 549755813887) }
+}
+
+// Negative raw seconds cannot fit the 63-bit payload of a result.
+// Compare the stamp with time_epoch() for the sign.
+export fn time_unix_magnitude(stamp: u64) -> result {
+    if stamp >= time_stamp_limit() {
+        err(3)
+    } else {
+        let epoch = time_epoch();
+        let n = if stamp < epoch { wrap_sub(epoch, stamp) } else { wrap_sub(stamp, epoch) };
+        ok(n & 549755813887)
+    }
+}
