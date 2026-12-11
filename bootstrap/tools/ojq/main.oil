@@ -56,7 +56,7 @@ fn j_special_string(start: u64, special: u64, end: u64, select: bool) -> u64 nee
         j_set(27, if from < end { packed_find2(from, wrap_sub(end, from), 23586) } else { end })
     };
     if cell(27) == end {
-        0
+        wrap_add(end, 1)
     } else {
         // Commit only earlier complete documents in case the decoder faults.
         j_send_batch();
@@ -81,50 +81,53 @@ fn j_special_string(start: u64, special: u64, end: u64, select: bool) -> u64 nee
 // Opcodes are 0 literal, 1 unsigned integer, 2 boolean, 3 string, 4 projection.
 fn j_match(start: u64, end: u64) -> u64 needs { native, stdin, stdout } {
     let arena = put_cell(4, cell(9));
+    // A mismatch stays beyond the end for the rest of the fold.
+    let failed = wrap_add(end, 1);
     // Learning caps the count at 256. Expose a known bound to the compiler.
     let finish = fold i in range(cell(17) & 511) with at = start {
         let step = 10530 + i * 6;
         let width = cell(step + 2);
         let next = wrap_add(at, width);
-        if at == 0 || next > end || (packed_word(at) & cell(step + 1)) != cell(step)
+        if next > end || (packed_word(at) & cell(step + 1)) != cell(step)
             || (width > 8 && packed_word(wrap_sub(next, 8)) != cell(step + 5)) {
-            0
+            failed
         } else {
             let op = cell(step + 3);
-            if op == 0 {
-                next
+            if op == 1 {
+                // Only short canonical unsigned integers take this path.
+                let word = packed_word(next);
+                // Subtract 0x30 and add (0x80 - 0x3a) in each byte.
+                let low = wrap_sub(word, 3472328296227680304);
+                let high = wrap_add(word, 5063812098665367110);
+                let digits = trailing_zeros((word | low | high) & 9259542123273814144) / 8;
+                // A count of zero or eight needs the full reader.
+                if (digits & 7) == 0 || ((word & 255) == 48 && digits > 1) {
+                    failed
+                } else {
+                    wrap_add(next, digits)
+                }
             } else {
-                if op == 1 {
-                    // Only short canonical unsigned integers take this path.
-                    let word = packed_word(next);
-                    // Subtract 0x30 and add (0x80 - 0x3a) in each byte.
-                    let low = wrap_sub(word, 3472328296227680304);
-                    let high = wrap_add(word, 5063812098665367110);
-                    let digits = trailing_zeros((word | low | high) & 9259542123273814144) / 8;
-                    if digits == 0 || digits == 8 || (digits > 1 && (word & 255) == 48) {
-                        0
+                if op >= 3 {
+                    // 23586 packs the quote and backslash bytes (0x5c22).
+                    let quote = packed_find_special(next, wrap_sub(end, next), 23586);
+                    if quote == end || packed_get(quote) != 34 {
+                        j_special_string(next, quote, end, op == 4)
                     } else {
-                        wrap_add(next, digits)
+                        if op == 4 {
+                            let from = put_cell(21, next);
+                            let size = put_cell(22, wrap_sub(quote, next));
+                        };
+                        wrap_add(quote, 1)
                     }
                 } else {
-                    if op == 2 {
+                    if op == 0 {
+                        next
+                    } else {
                         let word = packed_word(next);
                         if (word & 4294967295) == 1702195828 {
                             wrap_add(next, 4)
                         } else {
-                            if (word & 1099511627775) == 435728179558 { wrap_add(next, 5) } else { 0 }
-                        }
-                    } else {
-                        // 23586 packs the quote and backslash bytes (0x5c22).
-                        let quote = packed_find_special(next, wrap_sub(end, next), 23586);
-                        if quote == end || packed_get(quote) != 34 {
-                            j_special_string(next, quote, end, op == 4)
-                        } else {
-                            if op == 4 {
-                                let from = put_cell(21, next);
-                                let size = put_cell(22, wrap_sub(quote, next));
-                            };
-                            wrap_add(quote, 1)
+                            if (word & 1099511627775) == 435728179558 { wrap_add(next, 5) } else { failed }
                         }
                     }
                 }
