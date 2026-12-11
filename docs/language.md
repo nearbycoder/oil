@@ -23,11 +23,11 @@ The host can supply any 64-bit argument. The true branch narrows `units` to the 
 ```ebnf
 module   = { "use", name, ";" }, { record }, function, { function } ;
 record   = "record", name, "(", params, ")", ";" ;
-function = [ "export" ], "fn", name, "(", [ params ], ")", "->", type,
-           [ "needs", "{", [ effects ], "}" ], block ;
+function = [ "export" | "extern" ], "fn", name, "(", [ params ], ")", "->", type,
+           [ "needs", "{", [ effects ], "}" ], ( block | ";" ) ;
 params   = name, ":", type, { ",", name, ":", type }, [ "," ] ;
 effects  = effect, { ",", effect }, [ "," ] ;
-effect   = "args" | "stdin" | "stdout" | "fs" ;
+effect   = "args" | "stdin" | "stdout" | "fs" | "native" ;
 type     = "u64", [ "[", number, "..=", number, "]" ]
          | "bool" | "bytes" | "unit" | "json" | "entry" | "result" | name ;
 block    = "{", { [ binding ], expr, ";" }, [ expr ], "}" ;
@@ -124,6 +124,18 @@ A line, entry, parsed value or derived view lives through its loop iteration. Re
 `oil check FILE --json` returns `oil.check.v1`. Success includes signatures, effects, referenced calls, zero-based UTF-8 byte offsets and definition hashes. Failure reports the first diagnostic with its code, message, optional help and one-based line and Unicode-scalar column. Failed checks exit 1. Use `-` as the source for stdin.
 
 `oil serve` accepts one JSON object per line with `source`, an optional `id` and an optional `summary` boolean. Summary mode omits the definitions. Every request reparses its input. Each function's BLAKE3 key combines all record declarations, its token sequence and all callee keys in sorted callee-name order. Independent definitions can move. Identifier or literal spelling changes invalidate the key. The memory cache covers the last successful module only. Failed checks do not replace it.
+
+## Native extensions
+
+An `extern fn` ends in a semicolon, has no body, declares `needs { native }`
+and uses only unrestricted `u64`, `bytes` or `bool` in its signature.
+The caller needs the same capabilities. Use an explicit trusted header
+with `oil build file.oil --host implementation.h --lib name -o program`.
+The C function is named `o_` followed by the Oil name and uses `o_num`,
+`o_bytes` or `o_bool` from the runtime. Its type is checked by Clang.
+Views must remain valid throughout use. The header owns lifetime checks,
+bounds, allocation, and every side effect it performs. Native calls cannot be
+evaluated as pure functions or compiled to Wasm. See [examples](../tools).
 
 ## Safety boundary
 

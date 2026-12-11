@@ -17,3 +17,8 @@ python3 bench/report.py
 python3 bench/chart.py bench/results/linux-x86_64.json | cmp - bench/results/comparison.html
 for module in site/*.mjs; do node --check "$module"; done
 scripts/pages.sh
+scripts/tools.sh
+python3 -m unittest discover -s tests -p 'test_*.py'
+python3 bench/conformance.py --baseline bench/results/conformance.json
+examples/pipelines/run.sh --check
+examples/pipelines/run.sh --oil --check

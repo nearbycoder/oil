@@ -2,7 +2,6 @@
 // at most one positional pattern, and zero or more directory roots. All
 // slices are consumed or copied immediately. Call finish even after an
 // error: it returns the first failure and resets the single active search.
-#pragma once
 #define PCRE2_CODE_UNIT_WIDTH 8
 #include <pcre2.h>
 #include <grp.h>
