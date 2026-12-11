@@ -170,6 +170,8 @@ def main():
         check_program(folder, "cursor", ["codec", "validate"], cursors, "examples")
         check_program(folder, "grapheme", ["codec", "unicode/grapheme_data", "grapheme", "caret"],
                       grapheme_cases(folder))
+        fold = (HERE / "unicode/fold.sha256").read_text().strip()
+        check_program(folder, "fold", ["unicode/fold_data"], [([], fold, b"", 0, b"")])
         digest = (HERE / "unicode/grapheme.sha256").read_text().strip()
         check_program(folder, "properties", ["unicode/grapheme_data"], [([], digest, b"", 0, b"")])
 

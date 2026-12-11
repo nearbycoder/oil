@@ -1,0 +1,12 @@
+fn main() -> unit needs { native, stdout } {
+    for page in range(1088) {
+        for i in range(1024) {
+            let value = utf8_simple_fold(page * 1024 + i);
+            if utf8_simple_fold(value) != value { let ignored = fault("unstable fold", value); };
+            let a = put_cell(3 * i, value);
+            let b = put_cell(3 * i + 1, value / 256);
+            let c = put_cell(3 * i + 2, value / 65536);
+        };
+        let sent = write_cells(0, 3072);
+    }
+}

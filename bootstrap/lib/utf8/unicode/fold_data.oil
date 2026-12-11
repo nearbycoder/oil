@@ -1,0 +1,116 @@
+// Derived from Unicode 18.0.0. Copyright © 1991-2026 Unicode, Inc.
+// See unicode/LICENSE.txt and unicode/generate.py. Do not edit by hand.
+// Default simple case fold, statuses C and S. Unmapped values are unchanged.
+export fn utf8_simple_fold(c: u64) -> u64 {
+if c<7835{if c<572{if c<414{if c<385{if c<306{if c<192{if c<91{if c<65{c}else{wrap_add(c,32)}}else{if c<181{c}else{if c<182{956}else{c}}
+}}else{if c<223{if c<215{wrap_add(c,32)}else{if c<216{c}else{wrap_add(c,32)}}
+}else{if c<256{c}else{if c<303{if (c&1)==0{wrap_add(c,1)}else{c}}else{c}}
+}}}else{if c<375{if c<313{if c<311{if (c&1)==0{wrap_add(c,1)}else{c}}else{c}}else{if c<328{if (c&1)==1{wrap_add(c,1)}else{c}}else{if c<330{c}else{if (c&1)==0{wrap_add(c,1)}else{c}}}
+}}else{if c<382{if c<376{c}else{if c<377{255}else{if (c&1)==1{wrap_add(c,1)}else{c}}}
+}else{if c<383{c}else{if c<384{115}else{c}}
+}}}}else{if c<400{if c<392{if c<389{if c<386{595}else{if (c&1)==0{wrap_add(c,1)}else{c}}}else{if c<390{c}else{if c<391{596}else{392}}
+}}else{if c<396{if c<393{c}else{if c<395{wrap_add(c,205)}else{396}}
+}else{if c<398{c}else{if c<399{477}else{601}}
+}}}else{if c<406{if c<403{if c<401{603}else{if c<402{402}else{c}}
+}else{if c<404{608}else{if c<405{611}else{c}}
+}}else{if c<409{if c<407{617}else{if c<408{616}else{409}}
+}else{if c<412{c}else{if c<413{623}else{626}}
+}}}}}else{if c<453{if c<430{if c<423{if c<416{if c<415{c}else{629}}else{if c<421{if (c&1)==0{wrap_add(c,1)}else{c}}else{if c<422{c}else{640}}
+}}else{if c<426{if c<424{424}else{if c<425{c}else{643}}
+}else{if c<428{c}else{if c<429{429}else{c}}
+}}}else{if c<439{if c<433{if c<431{648}else{if c<432{432}else{c}}
+}else{if c<435{wrap_add(c,217)}else{if c<438{if (c&1)==1{wrap_add(c,1)}else{c}}else{c}}
+}}else{if c<444{if c<440{658}else{if c<441{441}else{c}}
+}else{if c<445{445}else{if c<452{c}else{454}}
+}}}}else{if c<498{if c<458{if c<455{if c<454{454}else{c}}else{if c<456{457}else{if c<457{457}else{c}}
+}}else{if c<478{if c<459{460}else{if c<476{if (c&1)==1{wrap_add(c,1)}else{c}}else{c}}
+}else{if c<495{if (c&1)==0{wrap_add(c,1)}else{c}}else{if c<497{c}else{499}}
+}}}else{if c<544{if c<503{if c<501{if (c&1)==0{wrap_add(c,1)}else{c}}else{if c<502{c}else{405}}
+}else{if c<504{447}else{if c<543{if (c&1)==0{wrap_add(c,1)}else{c}}else{c}}
+}}else{if c<563{if c<545{414}else{if c<546{c}else{if (c&1)==0{wrap_add(c,1)}else{c}}}
+}else{if c<570{c}else{if c<571{11365}else{572}}
+}}}}}}else{if c<1013{if c<908{if c<837{if c<578{if c<574{if c<573{c}else{410}}else{if c<575{11366}else{if c<577{c}else{578}}
+}}else{if c<581{if c<579{c}else{if c<580{384}else{649}}
+}else{if c<582{652}else{if c<591{if (c&1)==0{wrap_add(c,1)}else{c}}else{c}}
+}}}else{if c<895{if c<883{if c<838{953}else{if c<880{c}else{if (c&1)==0{wrap_add(c,1)}else{c}}}
+}else{if c<886{c}else{if c<887{887}else{c}}
+}}else{if c<903{if c<896{1011}else{if c<902{c}else{940}}
+}else{if c<904{c}else{if c<907{wrap_add(c,37)}else{c}}
+}}}}else{if c<976{if c<930{if c<910{if c<909{972}else{c}}else{if c<912{wrap_add(c,63)}else{if c<913{c}else{wrap_add(c,32)}}
+}}else{if c<962{if c<931{c}else{if c<940{wrap_add(c,32)}else{c}}
+}else{if c<963{963}else{if c<975{c}else{983}}
+}}}else{if c<984{if c<981{if c<977{946}else{if c<978{952}else{c}}
+}else{if c<982{966}else{if c<983{960}else{c}}
+}}else{if c<1009{if c<1007{if (c&1)==0{wrap_add(c,1)}else{c}}else{if c<1008{c}else{954}}
+}else{if c<1010{961}else{if c<1012{c}else{952}}
+}}}}}else{if c<4294{if c<1120{if c<1018{if c<1015{if c<1014{949}else{c}}else{if c<1016{1016}else{if c<1017{c}else{1010}}
+}}else{if c<1024{if c<1019{1019}else{if c<1021{c}else{wrap_sub(c,130)}}
+}else{if c<1040{wrap_add(c,80)}else{if c<1072{wrap_add(c,32)}else{c}}
+}}}else{if c<1230{if c<1215{if c<1153{if (c&1)==0{wrap_add(c,1)}else{c}}else{if c<1162{c}else{if (c&1)==0{wrap_add(c,1)}else{c}}}
+}else{if c<1216{c}else{if c<1217{1231}else{if (c&1)==1{wrap_add(c,1)}else{c}}}
+}}else{if c<1329{if c<1232{c}else{if c<1327{if (c&1)==0{wrap_add(c,1)}else{c}}else{c}}
+}else{if c<1367{wrap_add(c,48)}else{if c<4256{c}else{wrap_add(c,7264)}}
+}}}}else{if c<7301{if c<5112{if c<4296{if c<4295{c}else{11559}}else{if c<4301{c}else{if c<4302{11565}else{c}}
+}}else{if c<7297{if c<5118{wrap_sub(c,8)}else{if c<7296{c}else{1074}}
+}else{if c<7298{1076}else{if c<7299{1086}else{wrap_sub(c,6210)}}
+}}}else{if c<7312{if c<7304{if c<7302{1090}else{if c<7303{1098}else{1123}}
+}else{if c<7305{42571}else{if c<7306{7306}else{c}}
+}}else{if c<7360{if c<7355{wrap_sub(c,3008)}else{if c<7357{c}else{wrap_sub(c,3008)}}
+}else{if c<7680{c}else{if c<7829{if (c&1)==0{wrap_add(c,1)}else{c}}else{c}}
+}}}}}}}else{if c<42624{if c<8173{if c<8088{if c<7984{if c<7935{if c<7838{if c<7836{7777}else{c}}else{if c<7839{223}else{if c<7840{c}else{if (c&1)==0{wrap_add(c,1)}else{c}}}
+}}else{if c<7960{if c<7944{c}else{if c<7952{wrap_sub(c,8)}else{c}}
+}else{if c<7966{wrap_sub(c,8)}else{if c<7976{c}else{wrap_sub(c,8)}}
+}}}else{if c<8025{if c<8000{if c<7992{c}else{wrap_sub(c,8)}}else{if c<8008{c}else{if c<8014{wrap_sub(c,8)}else{c}}
+}}else{if c<8048{if c<8032{if (c&1)==1{wrap_sub(c,8)}else{c}}else{if c<8040{c}else{wrap_sub(c,8)}}
+}else{if c<8072{c}else{if c<8080{wrap_sub(c,8)}else{c}}
+}}}}else{if c<8140{if c<8122{if c<8104{if c<8096{wrap_sub(c,8)}else{c}}else{if c<8112{wrap_sub(c,8)}else{if c<8120{c}else{wrap_sub(c,8)}}
+}}else{if c<8126{if c<8124{wrap_sub(c,74)}else{if c<8125{8115}else{c}}
+}else{if c<8127{953}else{if c<8136{c}else{wrap_sub(c,86)}}
+}}}else{if c<8156{if c<8148{if c<8141{8131}else{if c<8147{c}else{912}}
+}else{if c<8152{c}else{if c<8154{wrap_sub(c,8)}else{wrap_sub(c,100)}}
+}}else{if c<8168{if c<8163{c}else{if c<8164{944}else{c}}
+}else{if c<8170{wrap_sub(c,8)}else{if c<8172{wrap_sub(c,112)}else{8165}}
+}}}}}else{if c<11363{if c<8499{if c<8486{if c<8186{if c<8184{c}else{wrap_sub(c,128)}}else{if c<8188{wrap_sub(c,126)}else{if c<8189{8179}else{c}}
+}}else{if c<8491{if c<8487{969}else{if c<8490{c}else{107}}
+}else{if c<8492{229}else{if c<8498{c}else{8526}}
+}}}else{if c<9424{if c<8579{if c<8544{c}else{if c<8560{wrap_add(c,16)}else{c}}
+}else{if c<8580{8580}else{if c<9398{c}else{wrap_add(c,26)}}
+}}else{if c<11360{if c<11264{c}else{if c<11312{wrap_add(c,48)}else{c}}
+}else{if c<11361{11361}else{if c<11362{c}else{619}}
+}}}}else{if c<11379{if c<11373{if c<11365{if c<11364{7549}else{637}}else{if c<11367{c}else{if c<11372{if (c&1)==1{wrap_add(c,1)}else{c}}else{c}}
+}}else{if c<11376{if c<11374{593}else{if c<11375{625}else{592}}
+}else{if c<11377{594}else{if c<11378{c}else{11379}}
+}}}else{if c<11499{if c<11390{if c<11381{c}else{if c<11382{11382}else{c}}
+}else{if c<11392{wrap_sub(c,10815)}else{if c<11491{if (c&1)==0{wrap_add(c,1)}else{c}}else{c}}
+}}else{if c<11507{if c<11502{if (c&1)==1{wrap_add(c,1)}else{c}}else{if c<11506{c}else{11507}}
+}else{if c<42560{c}else{if c<42605{if (c&1)==0{wrap_add(c,1)}else{c}}else{c}}
+}}}}}}else{if c<43884{if c<42926{if c<42891{if c<42863{if c<42786{if c<42651{if (c&1)==0{wrap_add(c,1)}else{c}}else{c}}else{if c<42799{if (c&1)==0{wrap_add(c,1)}else{c}}else{if c<42802{c}else{if (c&1)==0{wrap_add(c,1)}else{c}}}
+}}else{if c<42877{if c<42873{c}else{if c<42876{if (c&1)==1{wrap_add(c,1)}else{c}}else{c}}
+}else{if c<42878{7545}else{if c<42887{if (c&1)==0{wrap_add(c,1)}else{c}}else{c}}
+}}}else{if c<42902{if c<42894{if c<42892{42892}else{if c<42893{c}else{613}}
+}else{if c<42896{c}else{if c<42899{if (c&1)==0{wrap_add(c,1)}else{c}}else{c}}
+}}else{if c<42923{if c<42921{if (c&1)==0{wrap_add(c,1)}else{c}}else{if c<42922{c}else{614}}
+}else{if c<42924{604}else{if c<42925{609}else{620}}
+}}}}else{if c<42951{if c<42931{if c<42928{if c<42927{618}else{c}}else{if c<42929{670}else{if c<42930{647}else{669}}
+}}else{if c<42948{if c<42932{43859}else{if c<42947{if (c&1)==0{wrap_add(c,1)}else{c}}else{c}}
+}else{if c<42949{42900}else{if c<42950{642}else{7566}}
+}}}else{if c<42973{if c<42956{if c<42954{if (c&1)==1{wrap_add(c,1)}else{c}}else{if c<42955{c}else{612}}
+}else{if c<42971{if (c&1)==0{wrap_add(c,1)}else{c}}else{if c<42972{c}else{411}}
+}}else{if c<42979{if c<42974{631}else{if c<42978{c}else{636}}
+}else{if c<42997{c}else{if c<42998{42998}else{c}}
+}}}}}else{if c<68966{if c<66772{if c<64262{if c<43888{if c<43886{wrap_sub(c,33)}else{c}}else{if c<43968{wrap_sub(c,38864)}else{if c<64261{c}else{64262}}
+}}else{if c<66560{if c<65313{c}else{if c<65339{wrap_add(c,32)}else{c}}
+}else{if c<66600{wrap_add(c,40)}else{if c<66736{c}else{wrap_add(c,40)}}
+}}}else{if c<66963{if c<66940{if c<66928{c}else{if c<66939{wrap_add(c,39)}else{c}}
+}else{if c<66955{wrap_add(c,39)}else{if c<66956{c}else{wrap_add(c,39)}}
+}}else{if c<68736{if c<66964{c}else{if c<66966{wrap_add(c,39)}else{c}}
+}else{if c<68787{wrap_add(c,64)}else{if c<68944{c}else{wrap_add(c,32)}}
+}}}}else{if c<122701{if c<93856{if c<71872{if c<71840{c}else{wrap_add(c,32)}}else{if c<93760{c}else{if c<93792{wrap_add(c,32)}else{c}}
+}}else{if c<122689{if c<93881{wrap_add(c,27)}else{if c<122688{c}else{122689}}
+}else{if c<122696{c}else{if c<122699{if (c&1)==0{wrap_add(c,1)}else{c}}else{c}}
+}}}else{if c<122738{if c<122706{if c<122702{122702}else{if c<122705{c}else{122706}}
+}else{if c<122728{c}else{if c<122735{if (c&1)==0{wrap_add(c,1)}else{c}}else{c}}
+}}else{if c<122774{if c<122751{if (c&1)==0{wrap_add(c,1)}else{c}}else{if c<122773{c}else{223}}
+}else{if c<125184{c}else{if c<125218{wrap_add(c,34)}else{c}}
+}}}}}}}
+}

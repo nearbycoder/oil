@@ -6,6 +6,7 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 FILES = {
+    'CaseFolding.txt': 'a004797658a457bec4dc11683e39f69249ea3b595b752dbea6721c4c9f587b0d',
     'auxiliary/GraphemeBreakTest.txt': 'b0cf047ee94485bbdc846de2b902f5f8a815f6b674f9d04223cddadd91c9df31',
     'auxiliary/GraphemeBreakProperty.txt': '0839dcb79e4ac639ecd538b1abf7c9d22e3f9dd265b7e182d33627aa4d75b45a',
     'DerivedCoreProperties.txt': '09c928886a178fcafd93c29e4bd59073a058e5a100b716d425cb563ab50f68c9',
@@ -97,6 +98,47 @@ def grapheme_examples(root):
     (HERE / 'grapheme.hex').write_text('\n'.join(rows) + '\n')
 
 
+def folds(root):
+    maps = {'C': {}, 'S': {}, 'F': {}, 'T': {}}
+    for row in records(root, 'CaseFolding.txt'):
+        source, status, dest, _ = map(str.strip, row.split(';'))
+        maps[status][int(source, 16)] = [int(cp, 16) for cp in dest.split()]
+    return maps
+
+
+def simple_folding(root):
+    mapping = folds(root)
+    pairs = mapping['C'] | mapping['S']
+    data = bytearray()
+    for cp in range(0x110000):
+        data.extend(pairs.get(cp, [cp])[0].to_bytes(3, 'little'))
+    (HERE / 'fold.sha256').write_text(sha256(data).hexdigest() + '\n')
+    # Group runs with the same signed delta, including alternating pairs.
+    points = sorted((key, value[0] - key) for key, value in pairs.items())
+    changes = [(0, 'c')]
+    i = 0
+    while i < len(points):
+        first, delta = points[i]
+        step = points[i+1][0] - first if i + 1 < len(points) else 0
+        j = i + 1
+        if step in (1, 2):
+            while j < len(points) and points[j] == (first + (j-i)*step, delta):
+                j += 1
+        action = f"wrap_add(c,{delta})" if delta >= 0 else f"wrap_sub(c,{-delta})"
+        if j == i + 1:
+            action = str(first + delta)
+        elif step == 2:
+            action = f"if (c&1)=={first & 1}{{{action}}}else{{c}}"
+        if changes[-1][0] == first:
+            changes.pop()
+        changes.extend([(first, action), (points[j-1][0] + 1, 'c')])
+        i = j
+    source = HEADER + '// Default simple case fold, statuses C and S. Unmapped values are unchanged.\n'
+    source += 'export fn utf8_simple_fold(c: u64) -> u64 {\n' + tree(changes) + '\n}\n'
+    (HERE / 'fold_data.oil').write_text(source)
+
+
 if __name__ == '__main__':
     grapheme_data(Path(sys.argv[1]))
     grapheme_examples(Path(sys.argv[1]))
+    simple_folding(Path(sys.argv[1]))
