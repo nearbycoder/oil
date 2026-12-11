@@ -29,6 +29,7 @@ examples/pipelines/run.sh --check
 examples/pipelines/run.sh --oil --check
 python3 bench/report.py --cli
 bootstrap/verify.sh
+python3 bootstrap/tests/input/verify.py
 python3 bootstrap/tests/limits.py
 bootstrap/tests/lib/verify.sh
 bootstrap/tests/targets/verify.sh

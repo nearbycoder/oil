@@ -149,6 +149,37 @@ uses it for executable files and [Crude](https://github.com/nearbycoder/crude)
 uses it for PNG output. These primitives are synchronous. Invalid ranges
 or I/O failures exit with status 2.
 
+### Recoverable input and process status
+
+The following Linux input functions return `ok(value)` or `err(errno)`.
+All positions and lengths are `u64` cell counts. Each input byte replaces
+one cell with a value in 0–255, including embedded zeroes. Invalid ranges
+return `err(22)` before accessing the file or consuming input.
+
+| Call | Effects | Successful result |
+| --- | --- | --- |
+| `file_read(path: bytes, start: u64, capacity: u64)` | `native, fs` | Complete file length, including zero for an empty file |
+| `read_cells(start: u64, count: u64)` | `native, stdin` | Number of bytes read, possibly short, or zero at EOF |
+| `redirect_input(path: bytes)` | `native, fs` | Zero after replacing stdin |
+
+`file_read` leaves stdin and stdout alone. It accepts up to
+`4194304 - start` cells, with `start <= 4194304`. An exact fit succeeds.
+One byte more returns `err(27)` (EFBIG). Zero capacity is valid for an
+empty file. On error discard the destination range, which may contain
+partial input. The function closes its descriptor on every read path.
+Use a regular file for assets. Special files such as pipes may block.
+
+`read_cells` requires 1–4096 cells within the workspace. It retries
+interrupted reads and leaves the unused cells untouched. It shares the
+current stdin position with `read_byte()`. A failed `redirect_input`
+preserves the previous stream, including its position. A missing path
+returns `err(2)` (ENOENT).
+
+`process_exit(status: u64) -> unit needs { native }` terminates immediately
+with the low eight bits of the status. Normal return from main exits with
+zero. See the [runnable input checks](tests/input/file.oil) and run
+`python3 tests/input/verify.py` to exercise the file and stream boundaries.
+
 ### Creating files
 
 `redirect(path: bytes, mode: u64) -> u64 needs { native, fs }` replaces
