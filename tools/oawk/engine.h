@@ -3,6 +3,7 @@
 #pragma once
 #include <ctype.h>
 #include <errno.h>
+#include <limits.h>
 #include <math.h>
 #include <regex.h>
 #include <setjmp.h>
@@ -37,6 +38,10 @@ typedef struct aw_node {
     struct aw_node *release;
     int active;
 } aw_node;
+typedef struct {
+    char *source;
+    regex_t regex;
+} aw_regex_cache;
 
 enum {
     AW_WORD = 256,
@@ -100,10 +105,9 @@ static struct {
     char *program, *line;
     size_t program_len;
     size_t line_cap, fields_cap, count;
-    char **fields;
+    aw_value *fields;
     FILE *file;
-    regex_t sep;
-    char *last_sep;
+    aw_regex_cache sep, dynamic;
 } aw;
 
 static _Noreturn void aw_fail(const char *reason) {
@@ -162,12 +166,15 @@ static char *aw_arg(o_bytes value) {
         aw_fail("invalid argument");
     return aw_copy(&aw.code, (const char *)value.p, value.n);
 }
-static char *aw_unescape(char *s) {
+static char *aw_unescape(char *s, int regex) {
     char *out = s;
     for (char *p = s; *p; p++) {
         if (*p == '\\' && p[1]) {
             p++;
             switch (*p) {
+            case 'a':
+                *out++ = '\a';
+                break;
             case 'n':
                 *out++ = '\n';
                 break;
@@ -187,7 +194,11 @@ static char *aw_unescape(char *s) {
                 *out++ = '\v';
                 break;
             default:
-                *out++ = *p;
+                // Retain ERE operators such as \. and \\ in regex literals.
+                if (regex && *p != '/')
+                    *out++ = '\\';
+                // GNU awk uses \y for a word boundary and \b for backspace.
+                *out++ = regex && *p == 'y' ? 'b' : *p;
             }
         } else
             *out++ = *p;
@@ -257,19 +268,63 @@ static int aw_assignment(char *s) {
     if (*p != '=')
         return 0;
     *p = 0;
-    aw_set(aw_lookup(s), aw_input(aw_unescape(p + 1)));
+    aw_set(aw_lookup(s), aw_input(aw_unescape(p + 1, 0)));
     return 1;
 }
-static void aw_field(char *s) {
+static void aw_release_regex(aw_regex_cache *cache) {
+    if (cache->source) {
+        regfree(&cache->regex);
+        free(cache->source);
+        cache->source = NULL;
+    }
+}
+static regex_t *aw_compile(aw_regex_cache *cache, const char *source) {
+    if (!cache->source || strcmp(cache->source, source)) {
+        aw_release_regex(cache);
+        const char *pattern = strchr(source, '\\')
+                                  ? aw_unescape(aw_copy(&aw.temp, source, strlen(source)), 1)
+                                  : source;
+        if (regcomp(&cache->regex, pattern, REG_EXTENDED))
+            aw_fail("invalid regex");
+        cache->source = strdup(source);
+        if (!cache->source) {
+            regfree(&cache->regex);
+            aw_fail("out of memory");
+        }
+    }
+    return &cache->regex;
+}
+// Match against the original string so repeated searches preserve anchors
+// and don't need to measure the remaining suffix on every match.
+static int aw_search(regex_t *rx, const char *s, size_t len, size_t pos, regmatch_t *m) {
+    if (len > INT_MAX)
+        aw_fail("regex input too long");
+    int flags = pos ? REG_NOTBOL : 0;
+#ifdef REG_STARTEND
+    m->rm_so = pos;
+    m->rm_eo = len;
+    int status = regexec(rx, s, 1, m, flags | REG_STARTEND);
+#else
+    int status = regexec(rx, s + pos, 1, m, flags);
+    if (!status) {
+        m->rm_so += pos;
+        m->rm_eo += pos;
+    }
+#endif
+    if (status && status != REG_NOMATCH)
+        aw_fail("regex search failed");
+    return !status;
+}
+static void aw_field(const char *s) {
     if (aw.count == aw.fields_cap) {
-        if (aw.fields_cap > PTRDIFF_MAX / sizeof(char *) / 2)
+        if (aw.fields_cap > PTRDIFF_MAX / sizeof(*aw.fields) / 2)
             aw_fail("too many fields");
         aw.fields_cap = aw.fields_cap ? aw.fields_cap * 2 : 32;
-        aw.fields = aw_resize(aw.fields, aw.fields_cap * sizeof(char *));
+        aw.fields = aw_resize(aw.fields, aw.fields_cap * sizeof(*aw.fields));
     }
-    aw.fields[aw.count++] = s;
+    aw.fields[aw.count++] = aw_input(s);
 }
-static void aw_split(char *line) {
+static void aw_split(const char *line) {
     char *p = aw_copy(&aw.temp, line, strlen(line));
     const char *sep = aw_text(aw.fs->value);
     aw.count = 0;
@@ -298,33 +353,19 @@ static void aw_split(char *line) {
             }
         } while (next);
     } else if (*p) {
-        if (!aw.last_sep || strcmp(sep, aw.last_sep)) {
-            if (aw.last_sep) {
-                regfree(&aw.sep);
-                free(aw.last_sep);
-                aw.last_sep = NULL;
-            }
-            if (regcomp(&aw.sep, sep, REG_EXTENDED))
-                aw_fail("invalid field separator");
-            aw.last_sep = strdup(sep);
-            if (!aw.last_sep) {
-                regfree(&aw.sep);
-                aw_fail("out of memory");
-            }
-        }
+        regex_t *rx = aw_compile(&aw.sep, sep);
         regmatch_t match;
-        char *scan = p, *start = p;
-        while (*scan && !regexec(&aw.sep, scan, 1, &match, scan == start ? 0 : REG_NOTBOL)) {
+        size_t scan = 0, len = strlen(p);
+        char *start = p;
+        while (scan < len && aw_search(rx, start, len, scan, &match)) {
             if (match.rm_so == match.rm_eo) {
-                if (!scan[match.rm_so])
-                    break;
-                scan += match.rm_eo + 1;
+                scan = (size_t)match.rm_eo + 1;
                 continue;
             }
             aw_field(p);
-            scan[match.rm_so] = 0;
-            p = scan + match.rm_eo;
-            scan = p;
+            start[match.rm_so] = 0;
+            scan = match.rm_eo;
+            p = start + scan;
         }
         aw_field(p);
     }
@@ -372,7 +413,7 @@ static void aw_next(void) {
         if (!*p)
             aw_fail("unterminated string");
         aw.token = AW_LITERAL;
-        aw.word = aw_unescape(aw_copy(&aw.code, s, p - s));
+        aw.word = aw_unescape(aw_copy(&aw.code, s, p - s), 0);
         p++;
     } else {
         aw.token = c == '\n' ? ';' : c;
@@ -443,18 +484,28 @@ static int aw_precedence(int op) {
 static aw_node *aw_pattern(void) {
     aw_node *n = aw_new(AW_REGEX);
     const char *p = aw.cursor;
-    while (*p && *p != '/') {
-        if (*p == '\\' && p[1])
+    const char *bracket = NULL;
+    while (*p && (*p != '/' || bracket)) {
+        if (*p == '\\' && p[1]) {
             p++;
+        } else if (!bracket && *p == '[') {
+            bracket = p + 1 + (p[1] == '^');
+        } else if (bracket && *p == '[' && p[1] == ':') {
+            const char *end = strstr(p + 2, ":]");
+            if (!end || memchr(p, '\n', end - p))
+                aw_fail("invalid character class");
+            p = end + 1;
+        } else if (bracket && *p == ']' && p != bracket)
+            bracket = NULL;
         if (*p == '\n')
             aw_fail("unterminated regex");
         p++;
     }
     if (!*p)
         aw_fail("unterminated regex");
-    n->word = aw_copy(&aw.code, aw.cursor, p - aw.cursor);
+    n->word = aw_unescape(aw_copy(&aw.code, aw.cursor, p - aw.cursor), 1);
     n->pattern = aw_alloc(&aw.code, sizeof(regex_t));
-    if (regcomp(n->pattern, n->word, REG_EXTENDED | REG_NOSUB))
+    if (regcomp(n->pattern, n->word, REG_EXTENDED))
         aw_fail("invalid regex");
     n->release = aw.regexes;
     aw.regexes = n;
@@ -467,9 +518,11 @@ static aw_node *aw_expr(int min) {
         aw_fail("expression too deep");
     aw_node *n = aw_new(aw.token);
     n->word = aw.word;
-    if (aw.token == '/')
+    if (aw.token == '/' || aw.token == AW_SETDIV) {
+        if (aw.token == AW_SETDIV)
+            aw.cursor--; // A leading /= starts a regex here, e.g. /=+/.
         n = aw_pattern();
-    else if (aw_take('!'))
+    } else if (aw_take('!'))
         n->a = aw_expr(10);
     else if (aw.token == AW_WORD) {
         if (aw_keyword("break") || aw_keyword("continue") || aw_keyword("while") ||
@@ -752,7 +805,7 @@ static int aw_numeric(aw_value v) {
     return end != v.text && !end[strspn(end, " \t\r\n")];
 }
 static int aw_truth(aw_value v) { return aw_numeric(v) ? aw_double(v) != 0 : *aw_text(v) != 0; }
-static const char *aw_record(void) { return aw.count ? aw.fields[0] : ""; }
+static const char *aw_record(void) { return aw.count ? aw.fields[0].text : ""; }
 static aw_value aw_eval_body(aw_node *n);
 static aw_value aw_eval(aw_node *n) {
     if (++aw.depth > 256)
@@ -807,8 +860,135 @@ static void aw_remove(aw_var *item) {
     item->owner = NULL;
     free((void *)item->value.text);
 }
+typedef struct {
+    char *data;
+    size_t len, cap;
+} aw_buffer;
+static void aw_put(aw_buffer *buf, const char *s, size_t len) {
+    if (len > PTRDIFF_MAX - buf->len - 1)
+        aw_fail("string too long");
+    size_t need = buf->len + len + 1;
+    if (need > buf->cap) {
+        size_t cap = buf->cap ? buf->cap * 2 : 64;
+        buf->cap = cap > need ? cap : need;
+        char *data = aw_alloc(&aw.temp, buf->cap);
+        if (buf->len)
+            memcpy(data, buf->data, buf->len);
+        buf->data = data;
+    }
+    memcpy(buf->data + buf->len, s, len);
+    buf->len += len;
+    buf->data[buf->len] = 0;
+}
+static void aw_replacement(aw_buffer *buf, const char *p, const char *match, size_t len) {
+    while (*p) {
+        if (*p == '&') {
+            aw_put(buf, match, len);
+            p++;
+        } else if (*p == '\\') {
+            // GNU awk turns four runtime backslashes into two. Before '&'
+            // pairs also collapse and an odd final backslash quotes the '&'.
+            size_t n = strspn(p, "\\");
+            size_t keep = 2 * (n / 4) + (p[n] == '&' ? (n % 4) / 2 : n % 4);
+            aw_put(buf, p, keep);
+            p += n;
+            if ((n & 1) && *p == '&')
+                aw_put(buf, p++, 1);
+        } else {
+            size_t n = strcspn(p, "\\&");
+            aw_put(buf, p, n);
+            p += n;
+        }
+    }
+}
+static size_t aw_writable_field(double index) {
+    // Bound sparse writes before converting an untrusted index to size_t.
+    if (!isfinite(index) || index < 0 || index > aw.count + 1048576)
+        aw_fail("invalid field index");
+    size_t i = (size_t)index;
+    if (i >= aw.count) {
+        while (aw.count <= i)
+            aw_field("");
+        aw_set(aw.nf, aw_num(i));
+    }
+    return i;
+}
+static void aw_rebuild(void) {
+    aw_buffer buf = {0};
+    const char *ofs = aw_text(aw.ofs->value);
+    size_t len = strlen(ofs);
+    for (size_t i = 1; i < aw.count; i++) {
+        if (i > 1)
+            aw_put(&buf, ofs, len);
+        aw_put(&buf, aw.fields[i].text, strlen(aw.fields[i].text));
+    }
+    aw.fields[0] = aw_str(buf.data ? buf.data : "");
+}
+static aw_value aw_substitute(aw_node *n, int global) {
+    if (!n->b)
+        aw_fail("substitution requires a regex and replacement");
+    const char *pattern = n->a->pattern ? NULL : aw_text(aw_eval(n->a));
+    const char *replacement = aw_text(aw_eval(n->b));
+    aw_node *target = n->c;
+    aw_var *var = NULL;
+    size_t field = 0;
+    const char *s;
+    if (!target || target->op == '$') {
+        if (target)
+            field = aw_writable_field(aw_double(aw_eval(target->a)));
+        s = field ? aw.fields[field].text : aw_record();
+    } else if (target->op == AW_LITERAL || target->op == AW_NUMBER) {
+        // As in gawk, substitutions on constants only return a count.
+        s = aw_text(aw_eval(target));
+    } else {
+        var = aw_slot(target);
+        if (var->size)
+            aw_fail("cannot substitute into an array");
+        s = aw_text(var->value);
+    }
+    // All arguments are evaluated before taking a pointer to the shared cache.
+    regex_t *rx = pattern ? aw_compile(&aw.dynamic, pattern) : n->a->pattern;
+    aw_buffer buf = {0};
+    regmatch_t m;
+    size_t len = strlen(s), scan = 0, from = 0, count = 0;
+    while (aw_search(rx, s, len, scan, &m)) {
+        size_t begin = m.rm_so, end = m.rm_eo;
+        // Skip an empty match directly after a nonempty one. Otherwise
+        // advance over one byte without losing it from the unmatched text.
+        if (begin != end || !count || begin != from) {
+            aw_put(&buf, s + from, begin - from);
+            aw_replacement(&buf, replacement, s + begin, end - begin);
+            from = end;
+            count++;
+        }
+        if (!global || end == len)
+            break;
+        scan = end + (begin == end);
+    }
+    if (!count)
+        return aw_num(0);
+    aw_put(&buf, s + from, len - from);
+    aw_value value = aw_str(buf.data);
+    if (var) {
+        if (var == aw.nf) {
+            size_t nf = aw_writable_field(aw_double(value));
+            aw.count = nf + 1;
+            aw_rebuild();
+        }
+        aw_set(var, value);
+    } else if (field) {
+        aw.fields[field] = value;
+        aw_rebuild();
+    } else if (!target || target->op == '$') {
+        aw_split(value.text);
+        aw.fields[0] = value;
+    }
+    return aw_num(count);
+}
 static aw_value aw_call(aw_node *n) {
     const char *fn = n->word;
+    if (!strcmp(fn, "sub") || !strcmp(fn, "gsub"))
+        return aw_substitute(n, fn[0] == 'g');
     if (!strcmp(fn, "length") && !n->b) {
         if (n->a && n->a->op == AW_WORD && n->a->var->size)
             return aw_num(n->a->var->size);
@@ -866,15 +1046,10 @@ static aw_value aw_eval_body(aw_node *n) {
     case '~':
     case AW_NMATCH: {
         const char *source = aw_text(aw_eval(n->a));
-        regex_t local, *rx = n->b->pattern;
-        if (!rx) {
-            if (regcomp(&local, aw_text(aw_eval(n->b)), REG_EXTENDED | REG_NOSUB))
-                aw_fail("invalid regex");
-            rx = &local;
-        }
+        regex_t *rx = n->b->pattern;
+        if (!rx)
+            rx = aw_compile(&aw.dynamic, aw_text(aw_eval(n->b)));
         int matched = regexec(rx, source, 0, NULL, 0) == 0;
-        if (rx == &local)
-            regfree(rx);
         return aw_num(n->op == '~' ? matched : !matched);
     }
     case '!':
@@ -974,7 +1149,7 @@ static aw_value aw_eval_body(aw_node *n) {
         double index = aw_double(aw_eval(n->a));
         if (!isfinite(index) || index < 0)
             aw_fail("invalid field index");
-        return index >= aw.count ? (aw_value){0} : aw_input(aw.fields[(size_t)index]);
+        return index >= aw.count ? (aw_value){0} : aw.fields[(size_t)index];
     }
     default:
         aw_fail("unknown expression");
@@ -1125,7 +1300,7 @@ static void aw_exec(aw_node *n) {
         return;
     }
     if (!n->a && aw.count)
-        fputs(aw.fields[0], stdout);
+        fputs(aw_record(), stdout);
     for (aw_node *s = n->a; s; s = s->next) {
         if (s != n->a)
             fputs(aw_text(aw.ofs->value), stdout);
@@ -1165,7 +1340,7 @@ static o_num o_awk_option(o_bytes name, o_bytes value) {
     aw_defaults();
     char *opt = aw_arg(name), *s = aw_arg(value);
     if (!strcmp(opt, "F"))
-        aw_set(aw.fs, aw_str(aw_unescape(s)));
+        aw_set(aw.fs, aw_str(aw_unescape(s, 0)));
     else if (!strcmp(opt, "v")) {
         if (!aw_assignment(s))
             aw_fail("expected name=value");
@@ -1311,10 +1486,8 @@ static o_num o_awk_finish(void) {
         regfree(r->pattern);
     if (aw.file && aw.file != stdin)
         fclose(aw.file);
-    if (aw.last_sep) {
-        regfree(&aw.sep);
-        free(aw.last_sep);
-    }
+    aw_release_regex(&aw.sep);
+    aw_release_regex(&aw.dynamic);
     for (aw_var *v = aw.vars; v; v = v->next)
         free((void *)v->value.text);
     for (size_t i = 0; i < 1021; i++)
