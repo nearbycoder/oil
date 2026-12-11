@@ -59,13 +59,16 @@ fn j_peek() -> u64 needs { native, stdin } {
     if cell(0) == cell(1) && cell(3) == 1 {
         j_set(2, j_offset());
         j_set(0, 0);
-        let c = read_byte();
-        if c == 256 {
-            j_set(1, 0);
-            j_set(3, 0)
-        } else {
-            j_set(32, c);
-            j_set(1, 1)
+        match read_cells(32, 4096) {
+            ok(n) {
+                j_set(1, n);
+                if n == 0 {
+                    j_set(3, 0)
+                }
+            }
+            err(code) {
+                let failed = fault("J002 input error, errno", code);
+            }
         }
     };
     if cell(0) == cell(1) { 256 } else { j_get(32, cell(0)) }
@@ -195,5 +198,58 @@ fn j_string() -> u64 needs { native, stdin } {
             j_utf8(c)
         }
     };
+    j_end_text(start)
+}
+
+// Consume single lexical tokens. Decimal arithmetic is deliberately absent
+// here. A valid exponent can have more digits than fit in a machine word.
+fn j_primitive_end() -> unit needs { native, stdin } {
+    let c = j_peek();
+    j_require(c == 256 || j_space(c) || c == 44 || c == 93 || c == 125
+        || c == 91 || c == 123 || c == 34, "J201 invalid token suffix at byte")
+}
+
+fn j_word(expected: bytes) -> unit needs { native, stdin } {
+    for i in range(len(expected)) {
+        j_require(j_eat(byte_or(expected, i, 0)), "J202 invalid literal at byte")
+    };
+    j_primitive_end()
+}
+
+fn j_digits() -> unit needs { native, stdin } {
+    j_require(ascii_is_digit(j_peek()), "J203 expected digit at byte");
+    while ascii_is_digit(j_peek()) {
+        j_append(j_peek());
+        j_inc(0)
+    }
+}
+
+fn j_number() -> u64 needs { native, stdin } {
+    let start = j_alloc(1);
+    if j_eat(45) {
+        j_append(45)
+    };
+    if j_eat(48) {
+        j_append(48);
+        j_require(!ascii_is_digit(j_peek()), "J204 leading zero at byte")
+    } else {
+        j_digits()
+    };
+    if j_eat(46) {
+        j_append(46);
+        j_digits()
+    };
+    let marker = j_peek();
+    if marker == 69 || marker == 101 {
+        j_append(marker);
+        j_inc(0);
+        let sign = j_peek();
+        if sign == 43 || sign == 45 {
+            j_append(sign);
+            j_inc(0)
+        };
+        j_digits()
+    };
+    j_primitive_end();
     j_end_text(start)
 }

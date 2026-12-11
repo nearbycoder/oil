@@ -28,7 +28,7 @@ def scan(tokens):
     expected = bytearray()
     for token in tokens:
         # Strings are decoded using a separate parser as the oracle.
-        decoded = json.loads(token).encode()
+        decoded = json.loads(token).encode() if token.startswith(b'"') else token
         expected.extend(str(len(decoded)).encode() + b":" + decoded + b"\n")
     assert execute("scan", data) == expected
 
@@ -66,5 +66,42 @@ def test_strings():
     print(f"{ARCH}: {len(tokens)} string tokens and {len(failures)} rejection checks passed")
 
 
+def test_numbers():
+    tokens = [
+        sign + integer + fraction + exponent
+        for sign in (b"", b"-")
+        for integer in (b"0", b"7", b"100", b"18446744073709551616")
+        for fraction in (b"", b".0", b".1234567890")
+        for exponent in (b"", b"e0", b"e+01", b"E-33", b"E9223372036854775808",
+                         b"e-18446744073709551617")
+    ]
+    tokens.append(b"-0.7e+" + b"9" * 8192)
+    scan(tokens)
+    failures = [
+        (b"-", "J203 expected digit at byte 1"),
+        (b"+1", "J203 expected digit at byte 0"),
+        (b".1", "J203 expected digit at byte 0"),
+        (b"1.", "J203 expected digit at byte 2"),
+        (b"1.e0", "J203 expected digit at byte 2"),
+        (b"1e", "J203 expected digit at byte 2"),
+        (b"1e-", "J203 expected digit at byte 3"),
+        (b"1e+0.1", "J201 invalid token suffix at byte 4"),
+        (b"1-1", "J201 invalid token suffix at byte 1"),
+        (b"01", "J204 leading zero at byte 1"),
+        (b"-00", "J204 leading zero at byte 2"),
+    ]
+    for data, error in failures:
+        assert execute("scan", data, error=error) == b""
+    for lead in range(4082, 4097):
+        data = b" " * lead + br'"\ud800\udc00" -2.34e+567'
+        assert execute("scan", data) == b"4:" + chr(65536).encode() + b"\n10:-2.34e+567\n"
+    for lead in range(4086, 4097):
+        assert execute("scan", b" " * lead + b"-2.34e+567") == b"10:-2.34e+567\n"
+    bad = b" " * 4093 + b"1e+X"
+    execute("scan", bad, error="J203 expected digit at byte 4096")
+    print(f"{ARCH}: {len(tokens)} number tokens, {len(failures)} rejection and 27 boundary checks passed")
+
+
 if __name__ == "__main__":
     test_strings()
+    test_numbers()
