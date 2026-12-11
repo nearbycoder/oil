@@ -58,8 +58,9 @@ checked coordinates, a zero-safe average, a predicate and wrapping arithmetic.
   `&`, `^`, `|`, and unsigned `+`, `-`, `*`, `/`, `%`.
 - `count_ones`, `leading_zeros` and `trailing_zeros` take one u64. The
   checker tracks the result in 0 through 64.
-- Arithmetic requires provable bounds. Multiplication requires a zero factor
-  or both upper bounds to fit 32 bits. Use `wrap_add`, `wrap_sub` or
+- Arithmetic requires provable bounds. Bounds propagate across calls to
+  earlier functions. Multiplication must fit at the largest possible product.
+  Division requires a nonzero lower bound. Use `wrap_add`, `wrap_sub` or
   `wrap_mul` for modular arithmetic. Use `sat_add` to clamp at the unsigned
   maximum and `sat_sub` to clamp at zero. Direct comparisons with zero
   refine divisors in the corresponding branch. A proof ends at the branch

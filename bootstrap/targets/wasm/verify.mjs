@@ -212,6 +212,29 @@ reject(
   /division by zero/,
 );
 
+const ranges = compile(`
+fn ring(x:u64)->u64 { wrap_add(4, x & 15) }
+fn mask(x:u64)->u64 { wrap_mul(ring(x), 2) }
+export fn upper(b:bool)->u64 { 38 - mask(if b { 13 } else { 15 }) }
+export fn divide(n:u64)->u64 { 100 / wrap_sub(ring(n), 1) }
+export fn large(x:u64)->u64 { x * 1 }
+export fn room(n:u64)->u64 { 65535 - (n / 281474976710656) }
+export fn clipped(n:u64)->u64 { 1 / sat_add(n,1) }
+`).api;
+assert.equal(ranges.upper(0), 0n);
+assert.equal(ranges.upper(1), 4n);
+assert.equal(ranges.divide(2n), 20n);
+assert.equal(u64(ranges.large(mask)), mask);
+assert.equal(ranges.room(mask), 0n);
+assert.equal(ranges.clipped(mask), 0n);
+reject("export fn f(n:u64)->u64{1/wrap_add(n,1)}", /division by zero/);
+reject("export fn f()->u64{wrap_sub(0,1)+1}", /addition overflow/);
+reject(
+  "fn d(x:bool)->u64{if x{1}else{0}} export fn f()->u64{1/d(false)}",
+  /division by zero/,
+);
+reject("export fn f()->u64{9223372036854775808*2}", /multiplication overflow/);
+
 const ops = compile(`
     // Cover guarded division, operator precedence, and block-local inference.
     fn allowed(n:u64, d:u64)->bool { d != 0 && n >= d }
