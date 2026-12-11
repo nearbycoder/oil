@@ -66,6 +66,12 @@ Integral totals print exactly. Other totals use six significant digits,
 rounding decimal ties to even. This can differ from GNU awk near rounding
 boundaries, on cancellation and for integers beyond binary64 precision.
 
+For a single numbered total with a literal delimiter, the reader
+locates and sums the requested field in each input page. Only a selected
+field that spans pages needs copying. Short unsigned integers take a
+checked addition path. Other inputs use the same decimal parser as the
+multi-column mode. The record limit applies even to unselected bytes.
+
 ## AWK program syntax
 
 The command also recognizes a bounded subset of AWK as a single

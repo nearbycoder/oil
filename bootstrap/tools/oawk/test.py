@@ -124,6 +124,42 @@ def script_cases():
             yield args, data, args
 
 
+def paged_sums():
+    # Move the field delimiter, sign, decimal point, exponent and record
+    # terminator across page boundaries. Check both exact and partial pages.
+    script = "{ s += $2 } END { print s }"
+    for end in (4096, 8192):
+        for offset in range(-12, 3):
+            prefix = b"x" * (end + offset)
+            data = prefix + b",-1.5e+2,42\n,50\nmissing\n,\n,,\n,123"
+            args = ["-F,", script]
+            yield args, data, args
+    for data in [
+        b"," + b"0" * 12288 + b"99",
+        b"," + b" " * 8300 + b"-3.5,ignore\n,4.75",
+        b"pad," + b"9" * 18 + b"\n,-999999999999999999",
+        b"123,2147483648\n,0.25\n,-3\n,+6",
+        b"1,2," + b"z" * 8192 + b"\n3,4\n",
+        b"short\n\n,abc\n,32px\n,x12\n",
+        b"a,5.125\n" * 512 + b"none\n,6.5",
+        b"x" * (1048576 - 3) + b",21\n,21",
+    ]:
+        args = ["-F,", script]
+        yield args, data, args
+    rng = random.Random(51)
+    for column in (1, 2, 3, 5, 12, 31):
+        for fs, rs in [(b",", b"\n"), (b"\t", b"|"), (b"\0", b"\n"), (b";", b"\0")]:
+            records = []
+            for _ in range(80):
+                row = [b"z" * rng.randrange(256), b"", b"3", b"+4", b"-1", b"05"]
+                rng.shuffle(row)
+                records.append(fs.join(row[:rng.randrange(7)]))
+            delim = lambda b: b.decode() if b != b"\0" else r"\0"
+            args = ["-F", delim(fs), "-v", "RS=" + delim(rs),
+                    "{ s += $" + str(column) + " } END { print s }"]
+            yield args, rs.join(records), args
+
+
 def streaming():
     # Finish fields at 4095, 4096 and 4097. Keep stdin open while waiting
     # for output to ensure a short read neither terminates nor blocks.
@@ -157,7 +193,7 @@ def streaming():
 def main():
     streaming()
     count = 0
-    for args, data, expression in [*projection_cases(), *sum_cases(), *script_cases()]:
+    for args, data, expression in [*projection_cases(), *sum_cases(), *script_cases(), *paged_sums()]:
         reference(args, data, expression)
         count += 1
     help_text = run([*sys.argv[1:], "--help"], b"")
@@ -182,6 +218,10 @@ def main():
                     "{print $1; print $2}", "{NR += $2}END{print NR}"]:
         reject([invalid], b"unsupported program")
     reject(["{print $1}" + " " * 4096], b"program exceeds 4096")
+    reject(["-F,", "sum", "1"], b"sum overflow at record 2", b"9223372036854775807\n1")
+    reject(["-F,", "sum", "2"], b"numeric overflow at record 2", b"\n," + b" " * 4090 + b"9223372036854775808")
+    reject(["-F,", "sum", "2"], b"exceeds 1 MiB at record 2", b",1\n1,2," + b"x" * 1048573)
+    reject(["-F,", "sum", "1"], b"exceeds 1 MiB at record 1", b"0" * 1048577)
     reject(["-F"], b"missing option value")
     reject(["-Z", "print"], b"unknown option")
     reject(["-F", "..", "print"], b"single-byte")

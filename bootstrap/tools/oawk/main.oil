@@ -388,41 +388,45 @@ fn reject_nonfinite(end: u64) -> unit needs { native } {
     }
 }
 
+fn add_number(base: u64, start: u64, end: u64) -> unit needs { native } {
+    store(11, start);
+    while space(current(end)) { advance(11) };
+    let prefix = cell(11);
+    let negative = sign(end);
+    if prefix != cell(11) && !digit(current(end)) { reject_nonfinite(end) };
+    store(12, 0);
+    digits(end);
+    let places = if current(end) == 46 {
+        advance(11);
+        let point = cell(11);
+        digits(end);
+        wrap_sub(cell(11), point)
+    } else { 0 };
+    if cell(12) != 0 {
+        store(13, 0);
+        let right = if current(end) == 101 || current(end) == 69 {
+            advance(11);
+            let backwards = sign(end);
+            while digit(current(end)) {
+                store(13, wrap_add(wrap_mul(cell(13), 10), wrap_sub(current(end), 48)));
+                if cell(13) > 18 { numeric_error("oawk exponent exceeds 18 at record") };
+                advance(11)
+            };
+            !backwards
+        } else { false };
+        let scale = if right { sat_sub(places, cell(13)) } else { wrap_add(places, cell(13)) };
+        if scale > 18 { numeric_error("oawk decimal scale exceeds 18 at record") };
+        let grow = if right { sat_sub(cell(13), places) } else { 0 };
+        save_decimal(16, raise_scale(cell(12), grow), scale, negative);
+        accumulate(base, cell(16), cell(17), cell(18) != 0)
+    }
+}
+
 fn add_field(base: u64, index: u64) -> unit needs { native } {
     if index <= cell(7) {
         let start = wrap_add(65536, cell(wrap_add(1200000, index)));
         let end = wrap_add(65536, cell(wrap_add(2300000, index)));
-        store(11, start);
-        while space(current(end)) { advance(11) };
-        let prefix = cell(11);
-        let negative = sign(end);
-        if prefix != cell(11) && !digit(current(end)) { reject_nonfinite(end) };
-        store(12, 0);
-        digits(end);
-        let places = if current(end) == 46 {
-            advance(11);
-            let point = cell(11);
-            digits(end);
-            wrap_sub(cell(11), point)
-        } else { 0 };
-        if cell(12) != 0 {
-            store(13, 0);
-            let right = if current(end) == 101 || current(end) == 69 {
-                advance(11);
-                let backwards = sign(end);
-                while digit(current(end)) {
-                    store(13, wrap_add(wrap_mul(cell(13), 10), wrap_sub(current(end), 48)));
-                    if cell(13) > 18 { numeric_error("oawk exponent exceeds 18 at record") };
-                    advance(11)
-                };
-                !backwards
-            } else { false };
-            let scale = if right { sat_sub(places, cell(13)) } else { wrap_add(places, cell(13)) };
-            if scale > 18 { numeric_error("oawk decimal scale exceeds 18 at record") };
-            let grow = if right { sat_sub(cell(13), places) } else { 0 };
-            save_decimal(16, raise_scale(cell(12), grow), scale, negative);
-            accumulate(base, cell(16), cell(17), cell(18) != 0)
-        }
+        add_number(base, start, end)
     }
 }
 
@@ -523,7 +527,7 @@ fn process(length: u64) -> unit needs { native, stdout } {
 
 // Read a page at a time. Slot 8 carries the unfinished record between
 // pages. Only a zero-byte read is EOF, including when stdin is a pipe.
-fn scan() -> unit needs { stdin, native, stdout } {
+fn scan_records() -> unit needs { stdin, native, stdout } {
     let rs = cell(1);
     store(8, 0);
     store(9, 0);
@@ -550,6 +554,125 @@ fn scan() -> unit needs { stdin, native, stdout } {
             }
             err(code) { fail("oawk input error, errno", code) }
         }
+    }
+}
+
+// A single numbered total with a literal delimiter needs no field table.
+// Work in the input page directly. Only a selected field crossing pages
+// needs copying, and the same 1 MiB bound applies to the whole record.
+fn add_span(start: u64, end: u64) -> unit needs { native } {
+    let length = wrap_sub(end, start);
+    // Any 18 decimal digits fit below 2^63. Reject a sign, decimal point
+    // or suffix here and let the regular decimal reader handle the span.
+    let fallback = 1000000000000000000;
+    let amount = if length <= 18 && cell(129) == 0 && cell(130) == 0 {
+        fold i in range(length & 31) with n = 0 {
+            let d = wrap_sub(cell((start & 4194303) + i), 48);
+            if d > 9 || n == fallback { fallback } else { wrap_add(wrap_mul(n, 10), d) }
+        }
+    } else { fallback };
+    if amount == fallback {
+        add_number(128, start, end)
+    } else {
+        let next = wrap_add(cell(128), amount);
+        if next > 9223372036854775807 { numeric_error("oawk sum overflow at record") };
+        store(128, next)
+    }
+}
+
+// 24 is the byte count carried over from earlier pages. 25 is the
+// start of this record in the page. 26 and 27 track the current field.
+fn row_size(end: u64) -> u64 needs { native } {
+    let size = wrap_add(cell(24), wrap_sub(end, cell(25)));
+    if size > 1048576 { numeric_error("oawk record exceeds 1 MiB at record") };
+    size
+}
+
+fn save_fragment(end: u64) -> unit needs { native } {
+    let start = cell(26);
+    let previous = cell(27);
+    let length = wrap_sub(end, start);
+    let dest = wrap_add(65536, previous);
+    for i in range(length) {
+        store(wrap_add(dest, i), cell(wrap_add(start, i)))
+    };
+    store(27, wrap_add(previous, length))
+}
+
+fn finish_field(end: u64) -> unit needs { native } {
+    if cell(27) == 0 {
+        add_span(cell(26), end)
+    } else {
+        save_fragment(end);
+        add_span(65536, wrap_add(65536, cell(27)));
+        store(27, 0)
+    }
+}
+
+fn sum_page(count: u64, fs: u64, rs: u64, target: u64) -> unit needs { native } {
+    store(25, 4096);
+    store(26, 4096);
+    // read_cells has returned at most 4096. Carry the field number across
+    // calls, including when the very last byte was a delimiter.
+    let field_no = fold i in range(count & 8191) with index = cell(28) {
+        let at = 4096 + i;
+        let c = cell(at);
+        if c == rs {
+            let checked = row_size(at);
+            if index == target { finish_field(at) };
+            store(24, 0);
+            store(25, at + 1);
+            store(26, at + 1);
+            advance(6);
+            1
+        } else {
+            if c == fs {
+                if index == target {
+                    let checked = row_size(at);
+                    finish_field(at)
+                };
+                let next = wrap_add(index, 1);
+                if next == target { store(26, at + 1) };
+                next
+            } else { index }
+        }
+    };
+    let end = wrap_add(4096, count);
+    store(24, row_size(end));
+    if field_no == target { save_fragment(end) };
+    store(28, field_no)
+}
+
+fn scan_sum(fs: u64, rs: u64, target: u64) -> unit needs { native, stdin } {
+    store(9, 0);
+    store(24, 0);
+    store(27, 0);
+    store(28, 1);
+    advance(6);
+    while cell(9) == 0 {
+        match read_cells(4096, 4096) {
+            ok(count) {
+                if count == 0 {
+                    if cell(24) == 0 { store(6, wrap_sub(cell(6), 1)) };
+                    if cell(27) != 0 { add_span(65536, wrap_add(65536, cell(27))) };
+                    store(9, 1)
+                } else {
+                    sum_page(count, fs, rs, target)
+                }
+            }
+            err(code) { fail("oawk input error, errno", code) }
+        }
+    }
+}
+
+fn scan() -> unit needs { stdin, native, stdout } {
+    let fs = cell(0);
+    let rs = cell(1);
+    let column = cell(64);
+    if cell(4) != 0 && cell(5) == 1 && column > 0 && column <= 1048577 && fs != 32 && fs != 256 && fs != rs {
+        scan_sum(fs, rs, column)
+    } else {
+        scan_records()
     }
 }
 
