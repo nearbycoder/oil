@@ -1,5 +1,5 @@
-import { picker } from "./picker.mjs?v=2c2f3ece5aea";
-import { samples } from "./samples.mjs?v=2c2f3ece5aea";
+import { picker } from "./picker.mjs?v=f61f44cf37d7";
+import { samples } from "./samples.mjs?v=f61f44cf37d7";
 const $ = (id) => document.getElementById(id);
 const editor = $("source");
 const example = picker(
@@ -7,7 +7,7 @@ const example = picker(
   samples.map(([label]) => label),
   load,
 );
-import { gutter, highlight, checked, measurement } from "./view.mjs?v=2c2f3ece5aea";
+import { gutter, highlight, checked, measurement } from "./view.mjs?v=f61f44cf37d7";
 function color() {
   document.querySelector(".gutter").textContent = gutter(editor.value);
   $("color").innerHTML = highlight(editor.value);
@@ -58,7 +58,7 @@ function resetWorker() {
 function run(action = "eval", initial = false) {
   clearTimeout(timer);
   if (timer) resetWorker();
-  if (!worker) worker = new Worker("./worker.mjs?v=2c2f3ece5aea", { type: "module" });
+  if (!worker) worker = new Worker("./worker.mjs?v=f61f44cf37d7", { type: "module" });
   if (!initial) $("status").textContent = "Checking…";
   const fail = (message) => {
     resetWorker();
@@ -158,8 +158,8 @@ if (editor.defaultValue === samples[0][2]) {
   editor.value = editor.defaultValue;
   run("eval", true);
 } else load();
-import { metrics, laboratory, chartCsv } from "./charts.mjs?v=2c2f3ece5aea";
-import { suites } from "./studies.mjs?v=2c2f3ece5aea";
+import { metrics, laboratory, chartCsv } from "./charts.mjs?v=f61f44cf37d7";
+import { suites } from "./studies.mjs?v=f61f44cf37d7";
 
 async function benchmarks() {
   const studies = await Promise.all(suites.map(({ file }) => loadData(file)));
@@ -244,7 +244,7 @@ benchmarks().catch(
     ($("measure").textContent =
       "Showing the most recent saved wall times. Interactive data unavailable."),
 );
-import { compiler } from "./charts.mjs?v=2c2f3ece5aea";
+import { compiler } from "./charts.mjs?v=f61f44cf37d7";
 async function loadData(url) {
   const response = await fetch(url);
   if (!response.ok) throw new Error("Cannot load " + url);
@@ -259,9 +259,9 @@ function switchRun(ids, select) {
   });
 }
 const sources = [
-  "./compiler.json?v=2c2f3ece5aea",
-  "./previous-compiler.json?v=2c2f3ece5aea",
-  "./initial-compiler.json?v=2c2f3ece5aea",
+  "./compiler.json?v=f61f44cf37d7",
+  "./previous-compiler.json?v=f61f44cf37d7",
+  "./initial-compiler.json?v=f61f44cf37d7",
 ];
 Promise.all(sources.map(loadData))
   .then((data) => {
