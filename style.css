@@ -127,7 +127,7 @@ a:hover {
   background:
     linear-gradient(to top, var(--bg), transparent 14%),
     linear-gradient(90deg, #080c20a6, transparent 70%),
-    url(./dusk.png?v=ff195601d4a9) center center/cover no-repeat;
+    url(./dusk.png?v=1402eae56b14) center center/cover no-repeat;
   min-height: clamp(585px, 44vw, 780px);
   display: flex;
   align-items: center;
@@ -258,6 +258,9 @@ h2 {
   gap: 8px;
 }
 kbd {
+  width: 4em;
+  white-space: nowrap;
+  text-align: center;
   font: 12px var(--mono);
   opacity: 0.68;
 }
@@ -538,7 +541,7 @@ footer {
         transparent 86%,
         var(--bg)
       ),
-      url(./dusk.png?v=ff195601d4a9) right center/cover;
+      url(./dusk.png?v=1402eae56b14) right center/cover;
     margin-top: 12px;
     height: clamp(222px, 61vw, 315px);
   }
@@ -658,6 +661,10 @@ footer {
 }
 .toolbar .picker > button {
   min-width: 185px;
+}
+.picker > button:disabled {
+  opacity: 1;
+  cursor: default;
 }
 .picker > button span {
   white-space: nowrap;

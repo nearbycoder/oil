@@ -13,10 +13,10 @@
       property="og:image"
       content="https://nearbycoder.github.io/oil/dusk.png"
     />
-    <link rel="icon" href="./icon.svg?v=ff195601d4a9" />
-    <link rel="stylesheet" href="./style.css?v=ff195601d4a9" />
-    <link rel="preload" href="./dusk.png?v=ff195601d4a9" as="image" />
-    <script type="module" src="./app.mjs?v=ff195601d4a9"></script>
+    <link rel="icon" href="./icon.svg?v=1402eae56b14" />
+    <link rel="stylesheet" href="./style.css?v=1402eae56b14" />
+    <link rel="preload" href="./dusk.png?v=1402eae56b14" as="image" />
+    <script type="module" src="./app.mjs?v=1402eae56b14"></script>
   </head>
   <body>
     <svg
@@ -54,7 +54,7 @@
     <header>
       <nav class="wrap">
         <a class="brand" href="#" aria-label="Oil home"
-          ><img src="./logo.svg?v=ff195601d4a9" width="91" height="40" alt="Oil"
+          ><img src="./logo.svg?v=1402eae56b14" width="91" height="40" alt="Oil"
         /></a>
         <a href="#playground">Playground</a><a href="#benchmarks">Benchmarks</a
         ><a
@@ -98,7 +98,7 @@
         </div>
         <div class="studio">
           <div class="toolbar">
-            <div class="picker" id="example" data-label="Example"></div>
+            <div class="picker" id="example" data-label="Example"><button type="button" disabled><span>Safe division</span><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m5 8 5 5 5-5"/></svg></button></div>
             <button id="reset" title="Reset example" aria-label="Reset example">
               <svg><use href="#undo" /></svg>
             </button>
@@ -109,16 +109,46 @@
           </div>
           <div class="panes">
             <div class="edit">
-              <div class="gutter" aria-hidden="true"></div>
-              <pre aria-hidden="true" id="color"></pre>
+              <div class="gutter" aria-hidden="true">1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11</div>
+              <pre aria-hidden="true" id="color"><span class="kw">fn</span> <span class="fn">average</span>(<span class="">total</span>: <span class="ty">u64</span>, <span class="">count</span>: <span class="ty">u64</span>) -&gt; <span class="ty">u64</span> {
+    <span class="kw">if</span> <span class="">count</span> == <span class="num">0</span> {
+        <span class="num">0</span>
+    } <span class="kw">else</span> {
+        <span class="">total</span> / <span class="">count</span>
+    }
+}
+
+<span class="kw">fn</span> <span class="fn">demo</span>() -&gt; <span class="ty">u64</span> {
+    <span class="fn">average</span>(<span class="num">512</span>, <span class="num">4</span>)
+}
+</pre>
               <textarea
                 aria-label="Oil source"
                 autocomplete="off"
                 autocapitalize="off"
                 spellcheck="false"
                 wrap="off"
-                id="source"
-              ></textarea>
+                id="source">fn average(total: u64, count: u64) -&gt; u64 {
+    if count == 0 {
+        0
+    } else {
+        total / count
+    }
+}
+
+fn demo() -&gt; u64 {
+    average(512, 4)
+}</textarea>
             </div>
             <div class="result">
               <div class="tabs">
@@ -132,22 +162,22 @@
                   <svg><use href="#copy" /></svg>
                 </button>
               </div>
-              <pre id="value" aria-live="polite">Loading Oil…</pre>
-              <div id="status" role="status"></div>
+              <pre id="value" class="simple" aria-live="polite">128</pre>
+              <div id="status" role="status">✓ Checked  ·  0 / 2 definitions reused</div>
             </div>
           </div>
         </div>
-        <p id="hint"></p>
+        <p id="hint">Change 4 to 0, or remove the guard to see diagnostic E041.</p>
       </section>
       <section class="wrap block" id="benchmarks">
         <div class="heading">
           <h2>Benchmarks</h2>
-          <div class="picker" id="metric" data-label="Metric"></div>
+          <div class="picker" id="metric" data-label="Metric"><button type="button" disabled><span>Wall time (ms)</span><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m5 8 5 5 5-5"/></svg></button></div>
         </div>
         <div class="jump">
           <a href="https://github.com/nearbycoder/oil/tree/main/bench/programs"
             >Tool source</a
-          ><a href="./results.json?v=ff195601d4a9" id="raw" download>Raw samples</a
+          ><a href="./results.json?v=1402eae56b14" id="raw" download>Raw samples</a
           ><a href="#compiler">Compiler speed</a
           ><a href="#archive">Blood archive · 119</a>
         </div>
@@ -173,7 +203,7 @@
         </p>
         <div id="chart" aria-live="polite"><div class="line"><strong>Sparse search</strong><div><div class="bar oil"><span>ogrep</span><div><i style="width:65.24033182871783%"></i></div><span>2.1391 ms</span></div><div class="bar blood"><span>bgrep</span><div><i style="width:84.08869098450653%"></i></div><span>2.7571 ms</span></div><div class="bar native"><span>rg</span><div><i style="width:100%"></i></div><span>3.2788 ms</span></div></div></div><div class="line"><strong>Dense search</strong><div><div class="bar oil"><span>ogrep</span><div><i style="width:61.05181447700369%"></i></div><span>4.0898 ms</span></div><div class="bar blood"><span>bgrep</span><div><i style="width:75.68854588066696%"></i></div><span>5.0703 ms</span></div><div class="bar native"><span>rg</span><div><i style="width:100%"></i></div><span>6.6989 ms</span></div></div></div><div class="line"><strong>Numbered lines</strong><div><div class="bar oil"><span>ogrep</span><div><i style="width:45.833927694038955%"></i></div><span>2.8918 ms</span></div><div class="bar blood"><span>bgrep</span><div><i style="width:52.2704578954876%"></i></div><span>3.2979 ms</span></div><div class="bar native"><span>rg</span><div><i style="width:100%"></i></div><span>6.3093 ms</span></div></div></div><div class="line"><strong>List all files</strong><div><div class="bar oil"><span>ofd</span><div><i style="width:23.778840537383182%"></i></div><span>1.3027 ms</span></div><div class="bar blood"><span>bfd</span><div><i style="width:30.623904789719628%"></i></div><span>1.6777 ms</span></div><div class="bar native"><span>fd</span><div><i style="width:99.99999999999999%"></i></div><span>5.4784 ms</span></div></div></div><div class="line"><strong>List .rs files</strong><div><div class="bar oil"><span>ofd</span><div><i style="width:22.44056938220951%"></i></div><span>1.247 ms</span></div><div class="bar blood"><span>bfd</span><div><i style="width:27.98142849430438%"></i></div><span>1.5549 ms</span></div><div class="bar native"><span>fd</span><div><i style="width:100%"></i></div><span>5.5569 ms</span></div></div></div><div class="line"><strong>Disk usage</strong><div><div class="bar oil"><span>odu</span><div><i style="width:89.32986395599052%"></i></div><span>9.9216 ms</span></div><div class="bar blood"><span>bdu</span><div><i style="width:100%"></i></div><span>11.107 ms</span></div><div class="bar native"><span>du</span><div><i style="width:97.97329539827312%"></i></div><span>10.882 ms</span></div></div></div><div class="line"><strong>Apparent bytes</strong><div><div class="bar oil"><span>odu</span><div><i style="width:84.48644459018627%"></i></div><span>9.9193 ms</span></div><div class="bar blood"><span>bdu</span><div><i style="width:99.99999999999999%"></i></div><span>11.741 ms</span></div><div class="bar native"><span>du</span><div><i style="width:88.98702803069664%"></i></div><span>10.448 ms</span></div></div></div><div class="line"><strong>JSON paths</strong><div><div class="bar oil"><span>ojq</span><div><i style="width:7.333961436204538%"></i></div><span>11.365 ms</span></div><div class="bar blood"><span>bjq</span><div><i style="width:8.548437056348572%"></i></div><span>13.247 ms</span></div><div class="bar native"><span>jq</span><div><i style="width:100%"></i></div><span>154.96 ms</span></div></div></div><div class="line"><strong>JSON names</strong><div><div class="bar oil"><span>ojq</span><div><i style="width:7.090247718963441%"></i></div><span>11.473 ms</span></div><div class="bar blood"><span>bjq</span><div><i style="width:8.315308344725127%"></i></div><span>13.455 ms</span></div><div class="bar native"><span>jq</span><div><i style="width:100%"></i></div><span>161.81 ms</span></div></div></div><div class="line"><strong>Sum TSV column</strong><div><div class="bar oil"><span>oawk</span><div><i style="width:12.598747492939296%"></i></div><span>2.1546 ms</span></div><div class="bar blood"><span>bawk</span><div><i style="width:18.665980575030552%"></i></div><span>3.1922 ms</span></div><div class="bar native"><span>gawk</span><div><i style="width:100%"></i></div><span>17.102 ms</span></div></div></div><div class="line"><strong>Sum CSV column</strong><div><div class="bar oil"><span>oawk</span><div><i style="width:21.00053776724852%"></i></div><span>17.339 ms</span></div><div class="bar blood"><span>bawk</span><div><i style="width:22.84239059343343%"></i></div><span>18.86 ms</span></div><div class="bar native"><span>gawk</span><div><i style="width:99.99999999999999%"></i></div><span>82.564 ms</span></div></div></div></div>
         <p class="fine">
-          <span id="measure"></span> Lower is better. Each task has its own
+          <span id="measure">Median of 31 runs on one Linux CPU. JSON projection uses yyjson.</span> Lower is better. Each task has its own
           scale. These cases cover a subset of each tool’s behavior.
         </p>
         <a
@@ -185,7 +215,7 @@
       <section class="wrap block" id="compiler">
         <div class="heading">
           <h2>Compiler speed</h2>
-          <a class="link" id="samples-link" href="./compiler.json?v=ff195601d4a9"
+          <a class="link" id="samples-link" href="./compiler.json?v=1402eae56b14"
             >Raw samples <svg><use href="#out" /></svg
           ></a>
         </div>
@@ -208,7 +238,7 @@
       <section class="wrap block" id="archive">
         <div class="heading">
           <h2>Blood archive</h2>
-          <div class="picker" id="family" data-label="Tool family"></div>
+          <div class="picker" id="family" data-label="Tool family"><button type="button" disabled><span>bgrep · 36 rows</span><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m5 8 5 5 5-5"/></svg></button></div>
         </div>
         <p>
           Explore all 119 measurements from Blood’s published charts. Hardware,
@@ -216,8 +246,8 @@
           results appear only in the
           <a href="#benchmarks" class="link">matched comparisons</a> above.
         </p>
-        <div id="groups" role="group" aria-label="Archived chart"></div>
-        <div id="archive-chart" aria-live="polite"></div>
+        <div id="groups" role="group" aria-label="Archived chart"><button aria-pressed="true">ripgrep · 6</button><button aria-pressed="false">PCRE2 · 6</button><button aria-pressed="false">More tools · 6</button><button aria-pressed="false">Agent replay · 6</button><button aria-pressed="false">Peak RSS · 6</button><button aria-pressed="false">Build time · 6</button></div>
+        <div id="archive-chart" aria-live="polite"><p class="fine">ripgrep 16.0.0 · m5 max / bgrep 0.1.5 · 5/5 byte-identical (sorted)</p><div class="line"><strong>literal 'fn '<small>↓ Lower is better</small></strong><div><div class="bar blood"><span>bgrep</span><div><i style="width:86.65860540104796%"></i></div><span>21.5 ms</span></div><div class="bar native"><span>ripgrep</span><div><i style="width:100%"></i></div><span>24.81 ms</span></div></div></div><div class="line"><strong>-l fn<small>↓ Lower is better</small></strong><div><div class="bar blood"><span>bgrep</span><div><i style="width:55.78289286729185%"></i></div><span>19.63 ms</span></div><div class="bar native"><span>ripgrep</span><div><i style="width:100%"></i></div><span>35.19 ms</span></div></div></div><div class="line"><strong>-c fn<small>↓ Lower is better</small></strong><div><div class="bar blood"><span>bgrep</span><div><i style="width:55.619994476663905%"></i></div><span>20.14 ms</span></div><div class="bar native"><span>ripgrep</span><div><i style="width:100%"></i></div><span>36.21 ms</span></div></div></div><div class="line"><strong>--files<small>↓ Lower is better</small></strong><div><div class="bar blood"><span>bgrep</span><div><i style="width:50.316055625790135%"></i></div><span>3.98 ms</span></div><div class="bar native"><span>ripgrep</span><div><i style="width:100%"></i></div><span>7.91 ms</span></div></div></div><div class="line"><strong>-z · 40 .zst files<small>↓ Lower is better</small></strong><div><div class="bar blood"><span>bgrep</span><div><i style="width:30.662214802448528%"></i></div><span>5.51 ms</span></div><div class="bar native"><span>ripgrep</span><div><i style="width:100%"></i></div><span>17.97 ms</span></div></div></div><div class="line"><strong>binary · stripped<small>↓ Lower is better</small></strong><div><div class="bar blood"><span>bgrep</span><div><i style="width:53.55810883215027%"></i></div><span>2.447 MB</span></div><div class="bar native"><span>ripgrep</span><div><i style="width:100%"></i></div><span>4.5689 MB</span></div></div></div></div>
         <a
           class="link"
           href="https://github.com/nearbycoder/oil/blob/main/bench/targets.csv"
@@ -246,7 +276,7 @@ cargo build --release --locked
             href="https://github.com/nearbycoder/oil/blob/main/docs/language.md"
             >Language reference <svg><use href="#out" /></svg
           ></a>
-          <a href="./llms.txt?v=ff195601d4a9"
+          <a href="./llms.txt?v=1402eae56b14"
             >Agent guide <svg><use href="#out" /></svg
           ></a>
           <a href="https://github.com/nearbycoder/oil/tree/main/examples"
@@ -261,7 +291,7 @@ cargo build --release --locked
     </main>
     <footer class="wrap">
       <a class="brand" href="#"
-        ><img src="./logo.svg?v=ff195601d4a9" alt="Oil" width="74" height="32" /></a
+        ><img src="./logo.svg?v=1402eae56b14" alt="Oil" width="74" height="32" /></a
       ><a href="https://github.com/nearbycoder/oil/blob/main/LICENSE"
         >MIT license</a
       ><a href="https://github.com/nearbycoder/oil"

@@ -1,0 +1,55 @@
+export const escapeHTML = (s) =>
+  s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+export function gutter(text) {
+  return text
+    .split("\n")
+    .map((_, i) => i + 1)
+    .join("\n");
+}
+export function highlight(text) {
+  const re = /\/\/[^\n]*|"(?:\\.|[^"\\])*"|[a-zA-Z_]\w*|\d+/g;
+  let html = "",
+    start = 0;
+  for (const m of text.matchAll(re)) {
+    html += escapeHTML(text.slice(start, m.index));
+    const word = m[0];
+    start = m.index + word.length;
+    const cls = word.startsWith("//")
+      ? "comment"
+      : word.startsWith('"')
+        ? "str"
+        : /^(record|try|match|fn|if|else|let|in|with|fold|for|export|needs)$/.test(
+              word,
+            )
+          ? "kw"
+          : /^(result|u64|bytes|bool|unit)$/.test(word)
+            ? "ty"
+            : /^\d|^(true|false)$/.test(word)
+              ? "num"
+              : text[start] === "("
+                ? "fn"
+                : "";
+    html += '<span class="' + cls + '">' + escapeHTML(word) + "</span>";
+  }
+  return html + escapeHTML(text.slice(start)) + "\n";
+}
+export function checked(result) {
+  return (
+    "✓ Checked  ·  " +
+    result.reused +
+    " / " +
+    result.definitions.length +
+    " definitions reused"
+  );
+}
+export function measurement(environment, spread = false) {
+  return (
+    "Median of " +
+    environment.runs +
+    " runs on one Linux CPU. " +
+    (spread
+      ? "Dots mark individual measurements. Each range shows the minimum and maximum. "
+      : "") +
+    "JSON projection uses yyjson."
+  );
+}

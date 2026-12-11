@@ -1,8 +1,17 @@
+import { escapeHTML } from "./view.mjs?v=1402eae56b14";
+export function pickerTrigger(label) {
+  return (
+    '<button type="button" disabled><span>' +
+    escapeHTML(label) +
+    '</span><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m5 8 5 5 5-5"/></svg></button>'
+  );
+}
 // Select-only combobox. DOM focus stays on the trigger while the active
 // descendant moves independently from the committed value.
 export function picker(root, choices, change) {
   const name = root.dataset.label;
-  const trigger = document.createElement("button");
+  if (!root.firstElementChild) root.innerHTML = pickerTrigger(choices[0]);
+  const trigger = root.firstElementChild;
   const list = document.createElement("div");
   list.className = "options";
   list.hidden = true;
@@ -13,9 +22,8 @@ export function picker(root, choices, change) {
   trigger.setAttribute("role", "combobox");
   trigger.setAttribute("aria-controls", list.id);
   trigger.setAttribute("aria-haspopup", "listbox");
-  trigger.innerHTML =
-    '<span></span><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m5 8 5 5 5-5"/></svg>';
-  root.append(trigger, list);
+  trigger.disabled = false;
+  root.append(list);
   let selected = 0,
     active = 0,
     prefix = "",
