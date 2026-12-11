@@ -1085,6 +1085,14 @@ static void og_path(o_bytes path, int sep) {
     putchar_unlocked(og.nul ? 0 : sep);
 }
 
+static void og_binary_notice(o_bytes path, o_num offset) {
+    if (og.filename) {
+        o_put_bytes(path, 0);
+        fputs(": ", stdout);
+    }
+    printf("binary file matches (found \"\\0\" byte around offset %llu)\n", offset);
+}
+
 static void og_prefix(o_bytes path, o_num number, o_num offset, o_num column, int sep) {
     o_bytes delimiter = sep == ':' ? og.match_sep : og.context_sep;
     if (!delimiter.p)
@@ -1569,19 +1577,23 @@ static void og_before(og_context *ctx, o_bytes path, og_row row) {
     }
 }
 
-static void og_flush_before(og_context *ctx, o_bytes path, og_row row) {
+static void og_flush_until(og_context *ctx, o_bytes path, og_row row, size_t limit) {
     o_num first = ctx->head ? ctx->head->row.number : row.number;
     if (og.mode != OG_JSON && (og.before || og.after) && !og.no_separator && ctx->last &&
         first > ctx->last + 1) {
         o_put_bytes(og.group_sep.p ? og.group_sep : O_BYTES("--"), 0);
         og_end(0);
     }
-    while (ctx->head) {
+    while (ctx->head && ctx->head->row.offset + ctx->head->row.text.n <= limit) {
         og_context_line(path, ctx->head->row);
         og_pop(ctx);
     }
     ctx->last = row.number;
     ctx->remaining = og.after;
+}
+
+static void og_flush_before(og_context *ctx, o_bytes path, og_row row) {
+    og_flush_until(ctx, path, row, SIZE_MAX);
 }
 
 static void og_begin_output(o_bytes path) {
@@ -1718,7 +1730,7 @@ static void og_rewrite_finish(og_rewrite *w, o_bytes path, o_bytes text, og_row 
 // and another match can begin in its last record. Emit each covered record
 // once, counting occurrences independently of printed rows and context.
 static void og_multiline_rows(o_bytes text, o_bytes path, o_num *selected, o_num *count,
-                              o_num *searched) {
+                              o_num *searched, size_t binary_at) {
     og_context ctx = {0};
     size_t start = 0, group = 0, previous = 0, column = 0;
     o_num number = 1, skipped = 0;
@@ -1753,6 +1765,25 @@ static void og_multiline_rows(o_bytes text, o_bytes path, o_num *selected, o_num
         size_t *span = match ? pcre2_get_ovector_pointer(match->match) : NULL;
         o_bool found = span && span[0] < end;
         o_bool keep = found != og.invert;
+        if (display && binary_at != SIZE_MAX && (keep || ctx.remaining || og.passthru)) {
+            // rg inspects the initial 64 KiB and subsequently checks
+            // output ranges. A NUL in an unprinted gap is immaterial.
+            size_t first = keep && ctx.head ? ctx.head->row.offset : start;
+            size_t last = keep && found && span[1] > end ? og_until(text, span[1] - 1) : end;
+            if (binary_at >= 65536 && binary_at < first) {
+                const unsigned char *nul = memchr(text.p + first, 0, text.n - first);
+                binary_at = nul ? (size_t)(nul - text.p) : SIZE_MAX;
+            }
+            if (binary_at < 65536 || binary_at < last) {
+                if (binary_at >= 65536 && keep)
+                    og_flush_until(&ctx, path, row, binary_at);
+                if (keep && !ctx.head)
+                    ++*selected;
+                if (*selected)
+                    og_binary_notice(path, binary_at);
+                break;
+            }
+        }
         if (display && !started && (keep || og.passthru)) {
             og_begin_output(path);
             started = 1;
@@ -1926,7 +1957,8 @@ static void og_multiline(og_reader *input, o_bytes path, o_num *selected, o_num 
             *binary_offset = nul - data;
         }
     }
-    og_multiline_rows((o_bytes){data, n}, path, selected, count, searched);
+    og_multiline_rows((o_bytes){data, n}, path, selected, count, searched,
+                      *binary ? *binary_offset : SIZE_MAX);
     if (*binary && *binary_offset < *searched)
         *searched = *binary_offset;
 done:
@@ -2113,12 +2145,7 @@ static void og_filter(FILE *f, o_bytes path, o_num *count) {
                 ++*count;
                 if (display) {
                     if (binary) {
-                        if (og.filename) {
-                            og_path(path, ':');
-                            putchar_unlocked(' ');
-                        }
-                        printf("binary file matches (found \"\\0\" byte around offset %llu)\n",
-                               binary_offset);
+                        og_binary_notice(path, binary_offset);
                         goto done;
                     }
                     unsigned char *prev = skip ? memrchr(p, '\n', skip) : NULL;
@@ -2268,12 +2295,7 @@ static o_num o_search_file_as(o_bytes source, o_bytes path) {
                 break;
             if (displaying) {
                 if (binary) {
-                    if (og.filename) {
-                        og_path(path, ':');
-                        putchar_unlocked(' ');
-                    }
-                    printf("binary file matches (found \"\\0\" byte around offset %llu)\n",
-                           binary_offset);
+                    og_binary_notice(path, binary_offset);
                     break;
                 }
                 if (trailing)

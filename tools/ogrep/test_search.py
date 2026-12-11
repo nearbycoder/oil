@@ -83,6 +83,17 @@ for pattern, flags in [
         )
     )
 
+for data in [
+    b"\0a\nb\n", b"a\nb\nx\0", b"a\nb\n\0", b"pre\na\nb\0\n", b"x\0\na\nb\n",
+    b"a\nb\n" + b"x" * 65531 + b"\0", b"a\nb\n" + b"x" * 65532 + b"\0",
+    b"a\nb\n" + b"x\n" * 35000 + b"\0a\nb\n", b"x\n" * 35000 + b"\0\na\nb\n",
+]:
+    for flags in [
+        [], ["column", "only-matching"], ["null", "with-filename"],
+        ["line-number", "context=1"], ["count"], ["text"],
+    ]:
+        cases.append(([r"regexp=a\nb", "multiline", *flags], data))
+
 words = "a\u200d b\u200c c\u0301 ab² ½ अ१२३ 文字 😀 ¡ É W Σ ßß ⅠⅡ คื\n".encode()
 for pattern in [
     r"\w+", r"\W+", r"\b\w+\b", r"\b.", r"\B.", r"\b{start}.", r".\b{end}",
