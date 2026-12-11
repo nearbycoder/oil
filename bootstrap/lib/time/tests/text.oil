@@ -12,7 +12,8 @@ fn main() -> unit needs { args, stdout } {
         if equal(test, "zone") { probe_text(time_parse_zone(text)) };
         if equal(test, "stamp") {
             probe_text(time_parse_stamp(text));
-            probe_text(time_parse_stamp_zone(text))
+            probe_text(time_parse_stamp_zone(text));
+            probe_text(time_parse_nanos(text))
         };
         if equal(test, "date") { probe_text(time_parse_date(text)) };
         if equal(test, "ordinal") { probe_text(time_parse_ordinal(text)) };

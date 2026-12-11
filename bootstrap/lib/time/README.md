@@ -73,9 +73,14 @@ clock retains the corresponding calendar error.
 | `time_parse_zone(text)` | `Z`, `+05:45` or `-00:00` | Fixed zone code |
 | `time_parse_stamp(text)` | `2024-03-01T00:15:00+05:45` | UTC stamp |
 | `time_parse_stamp_zone(text)` | Same timestamp | Original zone code |
+| `time_parse_nanos(text)` | `1970-01-01T00:00:00.000000001Z` | Nanoseconds within that second |
 
 The timestamp profile requires a zone. Uppercase and lowercase T and Z
-are accepted. Both projections check the entire input, including the
+are accepted. The optional decimal fraction has 1–9 digits and no rounding.
+The stamp contains whole seconds. Use `time_parse_nanos` for the remainder
+(zero when absent). The full string is limited to 35 bytes.
+Code 6 means an overlong fraction within that limit.
+All three projections check the entire input, including the
 UTC year after applying the offset. The local example above maps to
 February 29 at 18:30 UTC.
 

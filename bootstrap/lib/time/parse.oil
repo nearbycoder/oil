@@ -95,9 +95,41 @@ fn time_wall_clock(text: bytes) -> result {
     }
 }
 
-fn time_stamp_field(local: u64, zone: u64, field: u64) -> result {
-    match time_to_utc(local, zone) {
-        ok(stamp) { if field == 0 { ok(stamp) } else { ok(zone & 4095) } }
+fn time_nanos_before(text: bytes, zone_start: u64) -> result {
+    if zone_start == 19 {
+        ok(0)
+    } else {
+        if zone_start <= 20 || byte_or(text, 19, 0) != 46 {
+            err(5)
+        } else {
+            let width = wrap_sub(zone_start, 20);
+            if width > 9 {
+                err(6)
+            } else {
+                let digits = time_digits(text, 20, width);
+                if digits >= 1000000000 {
+                    err(5)
+                } else {
+                    let nanos = fold i in range(wrap_sub(9, width)) with n = digits { wrap_mul(n, 10) };
+                    ok(nanos & 1073741823)
+                }
+            }
+        }
+    }
+}
+
+fn time_stamp_field(text: bytes, zone_start: u64, local: u64, zone: u64, field: u64) -> result {
+    match time_nanos_before(text, zone_start) {
+        ok(nanos) {
+            match time_to_utc(local, zone) {
+                ok(stamp) {
+                    if field == 0 { ok(stamp) } else {
+                        if field == 1 { ok(zone & 4095) } else { ok(nanos) }
+                    }
+                }
+                err(code) { err(code) }
+            }
+        }
         err(code) { err(code) }
     }
 }
@@ -106,13 +138,16 @@ fn time_stamp_field(local: u64, zone: u64, field: u64) -> result {
 fn time_select_stamp(text: bytes, field: u64) -> result {
     let size = len(text);
     let separator = byte_or(text, 10, 0);
-    if (size != 20 && size != 25) || (separator != 84 && separator != 116) {
+    if size < 20 || size > 35 || (separator != 84 && separator != 116) {
         err(5)
     } else {
+        let last = byte_or(text, wrap_sub(size, 1), 0);
+        let width = if last == 90 || last == 122 { 1 } else { 6 };
+        let start = wrap_sub(size, width);
         match time_wall_clock(text) {
             ok(local) {
-                match time_zone_at(text, 19, wrap_sub(size, 19)) {
-                    ok(zone) { time_stamp_field(local, zone, field) }
+                match time_zone_at(text, start, width) {
+                    ok(zone) { time_stamp_field(text, start, local, zone, field) }
                     err(code) { err(code) }
                 }
             }
@@ -127,4 +162,8 @@ export fn time_parse_stamp(text: bytes) -> result {
 
 export fn time_parse_stamp_zone(text: bytes) -> result {
     time_select_stamp(text, 1)
+}
+
+export fn time_parse_nanos(text: bytes) -> result {
+    time_select_stamp(text, 2)
 }

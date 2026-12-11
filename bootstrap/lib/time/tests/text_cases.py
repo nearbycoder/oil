@@ -68,12 +68,24 @@ def stamps():
                     try:
                         utc = local.astimezone(timezone.utc).replace(tzinfo=None)
                         dt = utc - datetime.min
-                        values = (dt.days * 86400 + dt.seconds, zone)
+                        values = (dt.days * 86400 + dt.seconds, zone, 0)
                     except OverflowError:
-                        values = ('e3', 'e3')
+                        values = ('e3',) * 3
                     yield (text,), values
     for text in malformed('2024-03-01T00:15:00+05:45'):
-        yield (text,), ('e5', 'e5')
+        yield (text,), ('e5',) * 3
     for text, code in (('2023-02-29T01:02:03Z', 1), ('2000-03-01T23:59:60Z', 2),
                        ('2000-03-01T00:00:00+24:00', 4), ('2020-01-01 12:15:30Z', 5)):
-        yield (text,), (f'e{code}', f'e{code}')
+        yield (text,), (f'e{code}',) * 3
+
+    base = '1970-01-01T00:00:00.'
+    for suffix, zone, offset in [('Z', 1440, 0), ('-00:00', 0, 0), ('-00:01', 1439, -60),
+                                 ('+23:59', 2879, 86340)]:
+        for width in range(1, 10):
+            for fraction in ('0' * width, '9' * width, '123456789'[:width], '1'.zfill(width)):
+                yield (base + fraction + suffix,), (62135596800 - offset, zone, int(fraction.ljust(9, '0')))
+    for bad in ('', 'x', '1x', '.', '-1', '3.14', ' 01', '01 ', '1e2', '١٢', '1' * 8000):
+        yield (base + bad + 'Z',), ('e5',) * 3
+    yield (base + '1234567890Z',), ('e6',) * 3
+    yield ('0001-01-01T00:00:00.000000001+00:01',), ('e3',) * 3
+    yield ('9999-12-31T23:59:59.999999999-00:01',), ('e3',) * 3
