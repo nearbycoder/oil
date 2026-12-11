@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <wchar.h>
 #include <wctype.h>
@@ -123,7 +124,7 @@ static struct {
     int parsing, loop_depth, jump;
     int phase, has_beginfile, stdin_used, csv;
     locale_t ctype, previous_locale;
-    int multibyte, bytes_only;
+    int multibyte, bytes_only, nondecimal;
     aw_var *vars, *fs, *ofs, *ors, *rs, *rt, *nr, *fnr, *nf, *filename;
     aw_var *convfmt, *ofmt, *subsep;
     aw_var *argc, *argv, *argind, *procinfo;
@@ -275,14 +276,54 @@ static size_t aw_byte_offset(const char *s, size_t len, size_t count) {
         pos += aw_char_size(s + pos, len - pos);
     return pos;
 }
-static double aw_double(aw_value v) { return v.text ? strtod(v.text, NULL) : v.number; }
+// strtod alone accepts hexadecimal input and arbitrary NaN spellings.
+// GNU awk normally reads decimal data and only signed, exact inf/nan
+// tokens. Program constants and -n input may also use octal or hex.
+static double aw_number(const char *s, char **end, int nondecimal) {
+    const char *p = s;
+    while (isspace((unsigned char)*p))
+        p++;
+    int sign = *p == '+' || *p == '-';
+    const char *q = p + sign;
+    if (isalpha((unsigned char)*q)) {
+        if (sign && (!strncasecmp(q, "inf", 3) || !strncasecmp(q, "nan", 3)) &&
+            !q[3 + strspn(q + 3, " \n\t\r\v\f")])
+            return strtod(s, end);
+    } else if (nondecimal || *q != '0' || (q[1] != 'x' && q[1] != 'X')) {
+        if (nondecimal && *p == '0' && p[1] >= '0' && p[1] <= '7') {
+            const char *last = p + strspn(p, "01234567");
+            if (!*last || !strchr("89.eE", *last)) {
+                double value = 0;
+                while (p != last)
+                    value = value * 8 + (*p++ - '0');
+                if (end)
+                    *end = (char *)last;
+                return value;
+            }
+        }
+        return strtod(s, end);
+    }
+    if (end)
+        *end = (char *)s;
+    return 0;
+}
+static double aw_double(aw_value v) {
+    return v.text ? aw_number(v.text, NULL, aw.nondecimal) : v.number;
+}
+static const char *aw_nonfinite(double value, int upper) {
+    if (isnan(value))
+        return signbit(value) ? (upper ? "-NAN" : "-nan") : (upper ? "+NAN" : "+nan");
+    return signbit(value) ? (upper ? "-INF" : "-inf") : (upper ? "+INF" : "+inf");
+}
 static const char *aw_format_number(aw_value v, aw_var *format) {
     if (v.text)
         return v.text;
     if (v.kind == AW_EMPTY)
         return "";
     const char *fmt = format && format->value.text ? format->value.text : "%.6g";
-    if (isfinite(v.number) && trunc(v.number) == v.number)
+    if (!isfinite(v.number))
+        return aw_nonfinite(v.number, 0);
+    if (trunc(v.number) == v.number)
         fmt = "%.0f";
     // Only a single bounded floating conversion may reach snprintf.
     if (*fmt != '%') aw_fail("invalid numeric format");
@@ -475,7 +516,7 @@ static void aw_next(void) {
         aw.word = aw_copy(&aw.code, s, p - s);
     } else if (isdigit(c) || (c == '.' && isdigit((unsigned char)p[1]))) {
         char *end;
-        aw.number = strtod(p, &end);
+        aw.number = aw_number(p, &end, 1);
         p = end;
         aw.token = AW_NUMBER;
         aw.word = "";
@@ -967,8 +1008,8 @@ static int aw_numeric(aw_value v, double *number) {
         return 1;
     }
     char *end;
-    *number = strtod(v.text, &end);
-    return end != v.text && !end[strspn(end, " \t\r\n")];
+    *number = aw_number(v.text, &end, aw.nondecimal);
+    return end != v.text && !end[strspn(end, " \t\r\n\v\f")];
 }
 static int aw_truth(aw_value v) {
     double number;
@@ -1263,7 +1304,7 @@ static size_t aw_field_index(aw_node *n) {
 // Leave the cursor at this field for any later string or NF access. For
 // longer values, exponents, prefixes, etc., give strtod a terminated field.
 static double aw_field_number(size_t i) {
-    if (i >= aw.count && aw.unsplit) {
+    if (i >= aw.count && aw.unsplit && !aw.nondecimal) {
         if (i > aw.count)
             aw_scan_fields(i - 1);
         const char *p = aw.unsplit;
@@ -1642,7 +1683,7 @@ static aw_sort_entry *aw_snapshot(aw_var *array, const char *order) {
                 entry->index = INT_MAX - entry->index;
         }
         if (sort == KEY_NUM)
-            entry->number = strtod(entry->key, NULL);
+            entry->number = aw_number(entry->key, NULL, aw.nondecimal);
         if (sort == VAL_NUM)
             entry->number = aw_double(var->value);
         if (sort == VAL_TYPE)
@@ -1711,6 +1752,13 @@ static aw_value aw_call(aw_node *n) {
         aw_fail("function requires an argument");
     aw_value v = aw_eval(n->a);
     if (!n->b) {
+        if (!strcmp(fn, "strtonum")) {
+            double value;
+            if (aw_numeric(v, &value))
+                return aw_num(value);
+            const char *s = aw_text(v);
+            return aw_num(aw_number(s, NULL, aw.nondecimal || *s == '0'));
+        }
         if (!strcmp(fn, "int"))
             return aw_num(trunc(aw_double(v)));
         if (!strcmp(fn, "sqrt"))
@@ -1994,7 +2042,7 @@ static aw_value aw_sprintf(aw_node *arg, size_t *length) {
         }
         if (!*p || !strchr("sdifegEGFcouxX", *p) || p - start > 30)
             aw_fail("unsupported printf conversion");
-        char spec[32];
+        char spec[36];
         char type = *p++;
         memcpy(spec, start, p - start);
         spec[p - start] = 0;
@@ -2004,18 +2052,43 @@ static aw_value aw_sprintf(aw_node *arg, size_t *length) {
         aw_value value = aw_eval(arg);
         if (type == 's' || type == 'c')
             aw_text_conversion(&out, value, type, strchr(spec, '-') != NULL, width, precision);
-        else if (strchr("fegEGF", type))
-            aw_convert(&out, spec, aw_double(value));
         else {
             double num = aw_double(value);
-            if (!isfinite(num))
-                aw_fail("invalid integer");
-            int integer =
-                (int)(unsigned)fmod(fmod(trunc(num), 4294967296.0) + 4294967296.0, 4294967296.0);
-            if (strchr("di", type))
+            if (!isfinite(num)) {
+                const char *special = aw_nonfinite(num, isupper((unsigned char)type));
+                aw_text_conversion(&out, aw_str(special), 's', strchr(spec, '-') != NULL,
+                                   width, SIZE_MAX);
+                continue;
+            }
+            if (strchr("fegEGF", type)) {
+                aw_convert(&out, spec, num);
+                continue;
+            }
+            // Insert our own fixed length modifier *after* validating the
+            // conversion. Check both ends before casting a double to 64 bits.
+            char *suffix = spec + (p - start) - 1;
+            num = trunc(num);
+            if (strchr("di", type)) {
+                if (num >= -0x1p63 && num < 0x1p63) {
+                    strcpy(suffix, "lld");
+                    aw_convert(&out, spec, (long long)num);
+                } else {
+                    char *point = strchr(spec, '.');
+                    strcpy(point ? point : suffix, ".0f");
+                    aw_convert(&out, spec, num);
+                }
+            } else if (num < -0x1p63 || num > 0x1p64) {
+                *suffix = 'g';
+                aw_convert(&out, spec, num);
+            } else {
+                unsigned long long integer = num < 0 ? (unsigned long long)(long long)num
+                                            : num == 0x1p64 ? ULLONG_MAX
+                                                            : (unsigned long long)num;
+                strcpy(suffix, "ll");
+                suffix[2] = type;
+                suffix[3] = 0;
                 aw_convert(&out, spec, integer);
-            else
-                aw_convert(&out, spec, (unsigned)integer);
+            }
         }
     }
     if (length)
@@ -2160,6 +2233,8 @@ static o_num o_awk_option(o_bytes name, o_bytes value) {
         aw.csv = 1;
     else if (!strcmp(opt, "b"))
         aw.bytes_only = 1;
+    else if (!strcmp(opt, "n"))
+        aw.nondecimal = 1;
     else if (!strcmp(opt, "F"))
         aw_set(aw.fs, aw_str(aw_unescape(s, 0)));
     else if (!strcmp(opt, "v")) {
@@ -2475,7 +2550,7 @@ static void aw_increment(aw_var *counter) {
 static double aw_bounded_double(char *p, char *end) {
     char saved = *end;
     *end = 0;
-    double value = strtod(p, NULL);
+    double value = aw_number(p, NULL, aw.nondecimal);
     *end = saved;
     return value;
 }
@@ -2549,7 +2624,7 @@ aw_update_row(char *start, char *end, char fs, char *base, uint64_t fields) {
 // large counters once per record. Only the last $0 is observable afterwards.
 static void aw_update_block(aw_reader *reader) {
     const char *fs = aw.fs->value.text, *rs = aw.rs->value.text;
-    if (!fs || !*fs || *fs == ' ' || fs[1] || !rs || !*rs || rs[1])
+    if (aw.nondecimal || !fs || !*fs || *fs == ' ' || fs[1] || !rs || !*rs || rs[1])
         return;
     double nr = aw.nr->value.number, fnr = aw.fnr->value.number;
     char *p = reader->cursor, *last = NULL;

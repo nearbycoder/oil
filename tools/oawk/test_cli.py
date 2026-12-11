@@ -124,6 +124,12 @@ class CommandLine(unittest.TestCase):
         self.check(["-kkvOFS=|", "{print $1,$2}"], "x,y|a\n", data='"x,y",a\n')
         self.check(["-kbZ", "{print}"], status=2)
 
+    def test_non_decimal_flag(self):
+        for args in [["-n"], ["--non-decimal-data"], ["-bn"]]:
+            self.check([*args, "{print $1+0,$2+0}"], "16 8\n", data="0x10 010\n")
+        self.check(["-kn", "{print $1+0,$2+0}"], "16 8\n", data='"0x10",010\n')
+        self.check(["{print $1+0,$2+0}"], "0 10\n", data="0x10 010\n")
+
     def test_numeric_updates_preserve_interpreter_rounding(self):
         # NaN spelling is platform-specific. The sign and the rounding of a
         # large counter must agree across scalar, vector and pipe execution.

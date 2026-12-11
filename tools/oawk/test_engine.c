@@ -21,6 +21,12 @@ int main(int argc, char **argv) {
             i++;
             continue;
         }
+        if (!strcmp(argv[i], "--non-decimal-data") || !strcmp(argv[i], "-n")) {
+            if (o_awk_option(O_BYTES("n"), O_BYTES("")))
+                return o_awk_finish();
+            i++;
+            continue;
+        }
         from_file |= !strcmp(argv[i], "-f");
         if (o_awk_option(arg(argv[i] + 1), arg(argv[i + 1])))
             return o_awk_finish();

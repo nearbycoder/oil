@@ -313,6 +313,34 @@ def update_cases():
         )
 
 
+def number_cases():
+    data = "\n".join([
+        "0123", "08", "0129", "078", "018abc", "012abc", "00", "0008", "0x", "0x0",
+        "0x10", "0x1.1p5", "+0x10", "-0x2", "-010", "+010", " 010", " 010 ", "0x2  ",
+        "0xffZ", "0Xabc", "010.5", "010e2", "007.9", "0116junk", "012e", "0x12p4",
+        "-0x0A", "NaN", "+Infinity", "+Inf", "+NaN", "-NaN", "-0", "0e10", "09999",
+        "+nan(x)", "012080", "012\txyz", " 0x10", " 0Xfe", " 012abc", "+INF", "-iNf",
+        "-Infinity", "  +Infinity  ", "0x100", "099", "010", "0x01", "12.0kg", "-90e2",
+        "0e999", "1e999", "-1e999", "-0x2", "-3e", "+.2", "  +nan  ", "+nan(0)",
+    ])
+    for options in [[], ["-n"], ["--non-decimal-data"]]:
+        yield [*options, '{print $0+0,strtonum($0),strtonum($0 ""),($0<10),($0>10),'
+               '($0==0),($0?1:0)}'], data
+        yield [*options, r'{printf "%g / %f / %s / %d / %X\n",$0+0,$0+0,$0+0,$0+0,$0+0}'], data
+        yield [*options, "-F", ",", '{s+=$2} END{print NR,s,$2}'], (
+            "a,0x10\nb,010\nc,-0x10\nd,023\ne,0x12p4\nf,0XfF\ng,08\n" * 1000
+        )
+    yield ['BEGIN{print 010,0x20,0Xf,0707,08,0.2,010e2,strtonum("0011")}'], ""
+    yield ['BEGIN{a["0x10"]=9;a["10"]=3;a["1"]=0; PROCINFO["sorted_in"]="@ind_num_desc";'
+           'for(k in a)print k}'], ""
+    yield [r'{printf "[%d][%i][%u][%x][%o][%010d]\n",$1,$1,$1,$1,$1,$1}'], "\n".join([
+        "0", "-1", "2147483647", "2147483648", "4294967296", "999999999999",
+        "9223372036854774784", "9223372036854775808", "-9223372036854775808",
+        "18446744073709551616", "-18446744073709551616", "1e30", "-1e30",
+        "1.99", "-1.99", "+inf", "-nan",
+    ])
+
+
 def sort_cases():
     build = (
         'a["z"]=7; a["y"]=7; a["a"]="10"; a["5"]=2; a["02"]=0; a["2"]="3";'
@@ -471,6 +499,7 @@ def check():
         # Test both redirected streams and real files. The latter exercise
         # the block reader, including separator changes with pending bytes.
         records = FIELD_CASES + list(update_cases()) + list(csv_cases()) + list(paragraph_cases())
+        records.extend(number_cases())
         for index, (args, data) in enumerate(records):
             path = Path(tmp) / f"fields-{index}"
             path.write_text(data)

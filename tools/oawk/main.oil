@@ -16,6 +16,7 @@ fn help() -> u64 needs { stdout } {
     print("  -f, --file script           Read program text from a file (repeatable)");
     print("  -b, --characters-as-bytes   Use byte positions regardless of locale");
     print("  -k, --csv                   Read comma-separated records with quoted fields");
+    print("  -n, --non-decimal-data      Recognize octal and hexadecimal input numbers");
     print("  -h, --help                  Show this help");
     print("Use - for stdin. With no input files, oawk reads stdin.");
     0
@@ -65,11 +66,15 @@ fn required(opts: Options, flag: bytes, suffix: bytes, long: bool) -> Options ne
 fn option(opts: Options, word: bytes) -> Options needs { args, fs, stdin, native } {
     let next = sat_add(opts.next, 1);
     if starts_with(word, "--") {
-        if equal(word, "--csv") || equal(word, "--characters-as-bytes") {
+        if equal(word, "--csv") || equal(word, "--characters-as-bytes") || equal(word, "--non-decimal-data") {
             let name = if equal(word, "--csv") {
                 "k"
             } else {
-                "b"
+                if equal(word, "--non-decimal-data") {
+                    "n"
+                } else {
+                    "b"
+                }
             };
             Options(next, opts.from_file, awk_option(name, ""))
         } else {
@@ -85,7 +90,7 @@ fn option(opts: Options, word: bytes) -> Options needs { args, fs, stdin, native
             } else {
                 let rest = skip(flags, i);
                 let flag = take(rest, 1);
-                if equal(flag, "k") || equal(flag, "b") {
+                if equal(flag, "k") || equal(flag, "b") || equal(flag, "n") {
                     let after = if len(rest) == 1 {
                         next
                     } else {
