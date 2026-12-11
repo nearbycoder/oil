@@ -245,6 +245,19 @@ def verify():
             check(["strip-cwd-prefix=always"], "", directory)
         check(["base-directory=lib", "hyperlink=always"])
         check(["strip-cwd-prefix=always", "search-path=lib"])
+        spell = Path(tmp) / "spell"
+        for folder in ("-dir", "src", "src/sub"):
+            path = spell / folder
+            path.mkdir(parents=True)
+            (path / "-demo.oil").touch()
+        for folder in ("./.", "././", ".//", ".//.", "././.", "-dir", "./-dir", "././-dir",
+                       "././src", "src/.", "./src//", "src/./sub", "src/sub/../sub",
+                       "src//sub/.", "././src///sub/.", str(spell / "src") + "/."):
+            for flags in ([], ["print0"], [fmt], [fmt, "path-separator=::"]):
+                check(["threads=1", *flags], "", folder, cwd=spell)
+        check(["search-path=-dir"], cwd=spell)
+        check(["list-details"], "", "-dir", cwd=spell)
+        check(["list-details", "strip-cwd-prefix=always"], cwd=spell)
         uid, gid = os.getuid(), os.getgid()
         for owner in (
             str(uid), f"{uid}:{gid}", f":{gid}", f"!{uid}", f"{uid}:!{gid}", ":",

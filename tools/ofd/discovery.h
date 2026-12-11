@@ -88,7 +88,7 @@ static struct {
     o_bool has_after, has_before;
     unsigned types;
     o_num min_size, max_size;
-    o_bool positional, search_path, pattern, absolute, full_path, hidden, prune;
+    o_bool positional, search_path, implicit, pattern, absolute, full_path, hidden, prune;
     o_bool fixed, exact, quiet, errors, min_set, max_set, exact_set, limit_set;
     int casing; // 0 smart, 1 sensitive, -1 insensitive
     o_num min_depth, max_depth, limit, found, status;
@@ -838,6 +838,18 @@ static void ofd_write_path(const char *s, size_t n) {
         if (c < 0x80) {
             if (c != '/' || !ofd.separator)
                 continue;
+            // Formatted substitutions with a custom separator iterate
+            // path components. Plain output replaces each literal slash.
+            if (ofd.format) {
+                while (i < n) {
+                    if (s[i] == '/')
+                        ++i;
+                    else if (s[i] == '.' && i + 1 < n && s[i + 1] == '/')
+                        i += 2;
+                    else
+                        break;
+                }
+            }
         } else if (c >= 0xc2 && c <= 0xf4) {
             unsigned extra = c < 0xe0 ? 1 : c < 0xf0 ? 2 : 3;
             // Exclude overlong sequences, surrogates and values above U+10FFFF.
@@ -858,13 +870,41 @@ static void ofd_write_path(const char *s, size_t n) {
     fwrite(s + start, 1, n - start, stdout);
 }
 
+// Paths supplied by the caller keep their spelling in {}. The parent and
+// stem placeholders discard trailing separators and dot components, while
+// preserving internal spellings such as "dir//nested" and "..".
+static const char *ofd_parent_end(const char *path, const char *slash) {
+    if (!slash)
+        return path;
+    const char *end = slash;
+    while (end > path) {
+        if (end[-1] == '/')
+            end--;
+        else if (end[-1] == '.' && end - path > 1 && end[-2] == '/')
+            end -= 2;
+        else
+            break;
+    }
+    return end == path && *path == '/' ? path + 1 : end;
+}
+
+static const char *ofd_skip_dots(const char *path) {
+    while (path[0] == '.' && path[1] == '/') {
+        path += 2;
+        while (*path == '/')
+            path++;
+    }
+    return path;
+}
+
 static void ofd_format(const char *path) {
     const char *slash = strrchr(path, '/');
     const char *name = slash ? slash + 1 : path;
     const char *dot = strrchr(name, '.');
     const char *end = name + strlen(name);
     const char *stem_end = dot && dot != name ? dot : end;
-    const char *stem = !strncmp(path, "./", 2) ? path + 2 : path;
+    const char *parent = ofd_parent_end(path, slash);
+    const char *stem = ofd_skip_dots(path);
     for (const char *p = ofd.format; *p;) {
         if ((*p == '{' || *p == '}') && p[1] == *p) {
             putchar(*p);
@@ -879,10 +919,15 @@ static void ofd_format(const char *path) {
             if (!slash)
                 putchar('.');
             else
-                ofd_write_path(path, slash == path ? 1 : (size_t)(slash - path));
+                ofd_write_path(path, parent - path);
             p += 4;
         } else if (!strncmp(p, "{.}", 3) && p[3] != '}') {
-            ofd_write_path(stem, stem_end - stem);
+            if (parent > stem) {
+                ofd_write_path(stem, parent - stem);
+                if (parent[-1] != '/')
+                    ofd_write_path("/", 1);
+            }
+            ofd_write_path(name, stem_end - name);
             p += 3;
         } else if (!strncmp(p, "{/.}", 4) && p[4] != '}') {
             ofd_write_path(name, stem_end - name);
@@ -910,7 +955,7 @@ static void ofd_link(const char *path) {
 static void ofd_print(const char *path, const char *url_path, o_bool directory) {
     // Preserve the protective ./ on option-like names, even when stripping
     // it elsewhere. Prefix after sorting so it cannot change path order.
-    char *safe = path[0] == '-' ? ofd_join(".", path) : NULL;
+    char *safe = ofd.implicit && path[0] == '-' ? ofd_join(".", path) : NULL;
     const char *display = safe ? safe : path;
     if (url_path)
         ofd_link(url_path);
@@ -981,7 +1026,7 @@ static void ofd_record(const ofd_scan *scan, size_t length, o_bool directory) {
     ofd_reserve(&ofd.output, start, scan->prefix + n + 4);
     char *path = ofd.output.data + start;
     char *p = path;
-    if (plain && (scan->prefix ? scan->display[0] : suffix[0]) == '-') {
+    if (plain && ofd.implicit && !scan->prefix && suffix[0] == '-') {
         *p++ = '.';
         *p++ = '/';
     }
@@ -1353,20 +1398,21 @@ static void ofd_search(void) {
         free(base);
         return;
     }
-    o_bool implicit = !ofd.roots.n, valid = 0;
-    o_bool strip = implicit && (ofd.strip == OFD_ALWAYS ||
-                                (ofd.strip == OFD_AUTO && !ofd.nul && !ofd.details));
+    ofd.implicit = !ofd.roots.n;
+    o_bool valid = 0;
+    o_bool strip = ofd.implicit && (ofd.strip == OFD_ALWAYS ||
+                                    (ofd.strip == OFD_AUTO && !ofd.nul && !ofd.details));
     char *first = NULL;
     ofd_scan scan = {0};
-    if (implicit)
+    if (ofd.implicit)
         ofd_push(&ofd.roots, ofd_join("", "."));
     for (size_t i = 0; i < ofd.roots.n && !ofd_done(); i++) {
         char *root = ofd.roots.items[i];
-        const char *relative = root;
-        while (!strncmp(relative, "./", 2))
-            relative += 2;
-        if (!strcmp(relative, "."))
+        const char *relative = ofd_skip_dots(root);
+        if (!*relative || !strcmp(relative, ".")) {
+            root = ".";
             relative = "";
+        }
         char *path = *root == '/' ? ofd_join("", root) : ofd_join(base, relative);
         if (ofd.absolute) {
             char *resolved = realpath(path, NULL);

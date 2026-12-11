@@ -186,6 +186,13 @@ static void ofd_add_detail(const ofd_scan *scan) {
     const char *path = scan->path.data;
     char *name = ofd_join(scan->display, path + scan->relative);
     if (*name == '-') {
+        if (!ofd.implicit) {
+            // An explicit option-shaped root is rejected by the native
+            // long listing command. Never interpret a pathname as a flag.
+            ofd.detail_failed = 1;
+            free(name);
+            return;
+        }
         char *safe = ofd_join(".", name);
         free(name);
         name = safe;
