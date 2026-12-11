@@ -416,5 +416,126 @@
     "files": {"base/sub/a": "a", "base/sub/b": "bb", "base/large": "123456789"},
     "dirs": ["base/empty"],
     "status": 0
+  },
+  {
+    "name": "the end-of-options marker turns recognized long switches into literal operands",
+    "args": ["-bc", "--", "--time", "--version", "--", "-"],
+    "files": {"--time": "now", "--version": "v", "--": "ok", "-": "dash"},
+    "status": 0
+  },
+  {
+    "name": "resolve a unique GNU long-option prefix but keep the next option as a separate flag",
+    "args": ["--inod", "--tota", "--max-d=0", "root", "f"],
+    "files": {"root/a": "x", "f": "y"},
+    "status": 0
+  },
+  {
+    "name": "a long option prefix shared by time and time-style is ambiguous",
+    "args": ["-bc", "data", "--ti"],
+    "files": {"data": "x"},
+    "status": 1
+  },
+  {
+    "name": "the optional time word must be attached or the following string names a file",
+    "args": ["-b", "--time", "access", "--time-style=+%s.%N"],
+    "files": {"access": "x"},
+    "status": 0
+  },
+  {
+    "name": "an argument supplied to an argument-free long option rejects queued operands",
+    "args": ["data", "--null=yes", "-c"],
+    "files": {"data": "xx"},
+    "status": 1
+  },
+  {
+    "name": "a required size consumes the following option-like string as its argument",
+    "args": ["-B", "-b", "name"],
+    "files": {"name": "abc"},
+    "status": 1
+  },
+  {
+    "name": "an invalid character inside a short cluster stops option processing",
+    "args": ["first", "-bcza", "later"],
+    "files": {"first": "hello", "later": "world"},
+    "status": 1
+  },
+  {
+    "name": "max-depth zero and summarize are compatible while still honoring separate directories",
+    "args": ["-Sbcs", "--max-depth=0", "d"],
+    "files": {"d/one": "x", "d/sub/two": "xx"},
+    "status": 0
+  },
+  {
+    "name": "reject --all with --summarize even under max-depth zero",
+    "args": ["-abc", "-s", "--max-depth=0", "tree"],
+    "files": {"tree/f": "x"},
+    "status": 1
+  },
+  {
+    "name": "reject depth larger than a signed 64-bit count before visiting roots",
+    "args": ["-ac", "--max-depth=9223372036854775808", "dir"],
+    "files": {"dir/x": "x"},
+    "status": 1
+  },
+  {
+    "name": "reject negative zero as a threshold instead of disabling filtering",
+    "args": ["-bct-0", "f"],
+    "files": {"f": "hello"},
+    "status": 1
+  },
+  {
+    "name": "reject threshold overflow introduced by an otherwise valid binary unit suffix",
+    "args": ["--threshold=8E", "-bc", "f"],
+    "files": {"f": "hello"},
+    "status": 1
+  },
+  {
+    "name": "reject an overflowing block size before processing any input",
+    "args": ["--block-size=18446744073709551616", "-c", "x"],
+    "files": {"x": "x"},
+    "status": 1
+  },
+  {
+    "name": "a missing exclude list aborts traversal even when explicit roots exist",
+    "args": ["-abc", "ok", "-Xmissing"],
+    "files": {"ok": "x"},
+    "status": 1
+  },
+  {
+    "name": "ignore an invalid time style when no timestamp was requested",
+    "args": ["--time-style=bad", "-bc", "data"],
+    "files": {"data": "abc"},
+    "status": 0
+  },
+  {
+    "name": "a later valid style replaces an earlier invalid one before timestamps are enabled",
+    "args": ["--time-style=bad", "--time-style=+%F=%T.%3N", "--time=st", "-bc", "left", "right"],
+    "files": {"left": "x", "right": "y"},
+    "status": 0
+  },
+  {
+    "name": "invalid explicit time styles fail when --time is active",
+    "args": ["--time", "--time-style=locale", "-c", "data"],
+    "files": {"data": "x"},
+    "status": 1
+  },
+  {
+    "name": "reject an explicitly empty --time value",
+    "args": ["--time=", "-c", "x"],
+    "files": {"x": "x"},
+    "status": 1
+  },
+  {
+    "name": "NUL records preserve newlines, literal percent signs and timezone fields inside a time format",
+    "args": ["-b0c", "--time=use", "--time-style=+%Y-%j\n%T.%6N %:z %%", "log\npart"],
+    "files": {"log\npart": "line"},
+    "status": 0
+  },
+  {
+    "name": "format the grand total timestamp even for an empty input list",
+    "args": ["-bc", "--time", "--time-style=+%s.%N", "--files0-from=-"],
+    "files": {},
+    "stdin": "",
+    "status": 0
   }
 ]
