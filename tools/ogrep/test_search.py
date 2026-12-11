@@ -101,6 +101,16 @@ for pattern in ["σ", "ß", "i", "K", "ſ", "ǅ", "é", "𐐀", "油"]:
         cases.append((["regexp=" + pattern, *flags], data))
 
 for pattern in [
+    r"\x{00C9}", r"\u00c9", r"\xE9", r"\x{E9}+", r"\u00E9+", r"\u00C9+",
+    r"\p{Lu}", r"\p{Lu}a", r"\p{Lu}é", r"\p{Lu}é*", r"(?P<ID>a)", r"\pLé",
+    "Ⅰ", "ⅰ", "[é]", "é+", r"[\x{e9}]", r"\U0000004f", r"\u004f", r"\x4F",
+    r"\u{1f6e2}", r"\p{Lowercase}", r"\p{Uppercase}", r"\p{Lu}\d",
+]:
+    data = "aAa AÉaééÉÉaA Ⅰⅰ oO 🛢🛢\nA1a1aA2A2éÉ1𐐀\n".encode() + b"\xe9\n"
+    for mode in [[], ["no-unicode"], ["pcre2"]]:
+        cases.append((["regexp=" + pattern, "smart-case", "only-matching", *mode], data))
+
+for pattern in [
     r"r\x0As", r"r\x{a}s", r"a\x00b", r"a\x{0}b", r"[\x00]", r"[\n]",
     r"\r", r"[\nX]", r"[^\n]", r"\0", r"\R", r"x(*SKIP)(*FAIL)|y", r"(?>x)y",
 ]:

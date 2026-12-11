@@ -300,6 +300,18 @@ static int og_read_scalar(og_reader *input) {
     return value;
 }
 
+static size_t og_encode_scalar(unsigned char *out, unsigned c) {
+    if (c < 0x80) {
+        out[0] = c;
+        return 1;
+    }
+    unsigned more = c < 0x800 ? 1 : c < 0x10000 ? 2 : 3;
+    out[0] = (more == 1 ? 0xc0 : more == 2 ? 0xe0 : 0xf0) | (c >> (6 * more));
+    for (unsigned i = 1; i <= more; ++i)
+        out[i] = 0x80 | ((c >> (6 * (more - i))) & 63);
+    return more + 1;
+}
+
 // Preserve streaming on pipes. Only expressions requiring a whole subject
 // pass EOF as the delimiter. Offsets always count decoded UTF-8 bytes.
 static ssize_t og_decode(og_reader *input, char **buf, size_t *cap, int delimiter) {
@@ -320,14 +332,7 @@ static ssize_t og_decode(og_reader *input, char **buf, size_t *cap, int delimite
             *cap = next;
             *buf = p;
         }
-        if (c < 0x80)
-            (*buf)[n++] = c;
-        else {
-            unsigned more = c < 0x800 ? 1 : c < 0x10000 ? 2 : 3;
-            (*buf)[n++] = (more == 1 ? 0xc0 : more == 2 ? 0xe0 : 0xf0) | (c >> (6 * more));
-            while (more--)
-                (*buf)[n++] = 0x80 | ((c >> (6 * more)) & 63);
-        }
+        n += og_encode_scalar((unsigned char *)*buf + n, c);
         if (c == delimiter)
             break;
     }
@@ -506,30 +511,6 @@ static o_num o_search_option(o_bytes name, o_bytes value) {
     return 0;
 }
 
-// Inspect literals for smart case, skipping group names, escapes and property
-// names. Use PCRE2's Unicode database independently of the process locale.
-static int og_uppercase(void) {
-    int error;
-    size_t at;
-    const char *pattern =
-        og.fixed ? "\\p{Lu}" : "(?:\\(\\?P?<[^>]+>|\\\\[pP]\\{[^}]+\\}|\\\\.)(*SKIP)(*F)|\\p{Lu}";
-    pcre2_code *code = pcre2_compile((const unsigned char *)pattern, PCRE2_ZERO_TERMINATED,
-                                     PCRE2_UTF, &error, &at, NULL);
-    if (!code)
-        return -1;
-    pcre2_match_data *m = pcre2_match_data_create_from_pattern(code, NULL);
-    int found = m ? 0 : -1;
-    for (size_t i = 0; i < og.length && !found; ++i) {
-        og_pattern *p = &og.patterns[i];
-        int rc = pcre2_match(code, p->text, p->size, 0, 0, m, NULL);
-        if (rc != PCRE2_ERROR_NOMATCH)
-            found = rc < 0 ? -1 : 1;
-    }
-    pcre2_match_data_free(m);
-    pcre2_code_free(code);
-    return found;
-}
-
 // Rust regex accepts \uNNNN, \UNNNNNNNN and braced scalar escapes.
 // Return the first byte after the escape so encoded delimiters are checked
 // just like literal ones, before PCRE ever sees a rewritten expression.
@@ -556,6 +537,103 @@ static size_t og_scalar(const og_pattern *p, size_t i, unsigned *value) {
         return 0;
     *value = n;
     return at + braces;
+}
+
+// Smart case depends on literal scalars, not syntax, group names or
+// uppercase hex digits. Decoded escapes never take more bytes than their
+// spelling. The caller allocates one scratch byte per pattern byte.
+static size_t og_literals(const og_pattern *p, unsigned char *dst) {
+    size_t n = 0, depth = 0;
+    for (size_t i = 0; i < p->size; ++i) {
+        unsigned char c = p->text[i];
+        if (c == '\\' && i + 1 < p->size) {
+            c = p->text[++i];
+            if (c == 'x' || c == 'u' || c == 'U') {
+                unsigned scalar;
+                size_t end = og_scalar(p, i, &scalar);
+                if (end) {
+                    n += og_encode_scalar(dst + n, scalar);
+                    i = end - 1;
+                }
+                continue;
+            }
+            if (c == 'p' || c == 'P') {
+                if (i + 1 < p->size && p->text[++i] == '{')
+                    while (i < p->size && p->text[i] != '}')
+                        ++i;
+                continue;
+            }
+            if (c && strchr("dswDSWbBAz<>", c))
+                continue;
+        } else if (c == '[') {
+            if (i + 1 < p->size && p->text[i + 1] == ':') {
+                while (i < p->size && p->text[i] != ']')
+                    ++i;
+            } else
+                ++depth;
+            continue;
+        } else if (c == ']') {
+            if (depth)
+                --depth;
+            continue;
+        } else if (!depth && c == '(' && i + 2 < p->size && p->text[i + 1] == '?') {
+            i += 2;
+            if (p->text[i] == 'P' && i + 1 < p->size)
+                ++i;
+            if (p->text[i] == '<') {
+                while (i < p->size && p->text[i] != '>')
+                    ++i;
+            } else {
+                while (i < p->size && p->text[i] && strchr("imsRUux-", p->text[i]))
+                    ++i;
+                if (i < p->size && p->text[i] != ':' && p->text[i] != ')')
+                    --i;
+            }
+            continue;
+        } else if (!depth && c == '{') {
+            while (i < p->size && p->text[i] != '}')
+                ++i;
+            continue;
+        } else if (c && strchr(depth ? "^-&~" : ".^$|*+?()", c))
+            continue;
+        dst[n++] = c;
+    }
+    return n;
+}
+
+static int og_uppercase(void) {
+    int error;
+    size_t at;
+    pcre2_code *code = pcre2_compile((const unsigned char *)"\\p{Uppercase}",
+                                     PCRE2_ZERO_TERMINATED, PCRE2_UTF, &error, &at, NULL);
+    if (!code)
+        return -1;
+    pcre2_match_data *m = pcre2_match_data_create_from_pattern(code, NULL);
+    int found = m ? 0 : -1;
+    o_bool literal = 0;
+    for (size_t i = 0; i < og.length && !found; ++i) {
+        og_pattern *p = &og.patterns[i];
+        unsigned char *scratch = NULL;
+        size_t n = p->size;
+        if (n && !og.fixed && !og.pcre) {
+            scratch = malloc(n);
+            if (!scratch) {
+                found = -1;
+                break;
+            }
+            n = og_literals(p, scratch);
+        }
+        if (n) {
+            literal = 1;
+            int rc = pcre2_match(code, scratch ? scratch : p->text, n, 0, 0, m, NULL);
+            if (rc != PCRE2_ERROR_NOMATCH)
+                found = rc < 0 ? -1 : 1;
+        }
+        free(scratch);
+    }
+    pcre2_match_data_free(m);
+    pcre2_code_free(code);
+    return found ? found : !literal;
 }
 
 static o_bool og_forbidden(unsigned ch) {
@@ -647,6 +725,15 @@ static o_num og_pattern_text(const og_pattern *p, FILE *out) {
                 og_boundary(out, esc, kind);
             } else if (strict && og.bytes && (esc == 'p' || esc == 'P')) {
                 return og_error("Unicode properties require Unicode mode");
+            } else if (og.bytes && scalar >= 128 &&
+                       (unicode || (strict && esc == 'x' && p->text[i + 2] == '{'))) {
+                if (bracket != SIZE_MAX)
+                    return og_error("Unicode character in byte class");
+                unsigned char bytes[4];
+                size_t n = og_encode_scalar(bytes, scalar);
+                fputs("(?:", out);
+                fwrite_unlocked(bytes, 1, n, out);
+                putc_unlocked(')', out);
             } else if (unicode) {
                 fprintf(out, "\\x{%x}", scalar);
             } else if (!og.pcre && esc == 'v') {
@@ -655,6 +742,16 @@ static o_num og_pattern_text(const og_pattern *p, FILE *out) {
                 fwrite_unlocked(p->text + i, 1, end - i, out);
             }
             i = end - 1;
+            continue;
+        } else if (strict && og.bytes && c >= 128) {
+            if (bracket != SIZE_MAX)
+                return og_error("Unicode character in byte class");
+            size_t start = i;
+            while (i + 1 < p->size && (p->text[i + 1] & 0xc0) == 0x80)
+                ++i;
+            fputs("(?:", out);
+            fwrite_unlocked(p->text + start, 1, i + 1 - start, out);
+            putc_unlocked(')', out);
             continue;
         } else if (c == '[')
             bracket = i;
