@@ -137,5 +137,81 @@
     "hardlinks": {"project/src/alias": "project/src/main"},
     "symlinks": {"project/latest": "src/main"},
     "status": 0
+  },
+  {
+    "name": "NUL output preserves option-like names, tabs and embedded newlines",
+    "args": ["-b0c", "--", "-k", "line\nbreak", "tab\t油"],
+    "files": {"-k": "abc", "line\nbreak": "12345", "tab\t油": "λ"},
+    "status": 0
+  },
+  {
+    "name": "read NUL-separated operands in order with an unterminated last name",
+    "args": ["--files0-from=names", "--bytes", "--total"],
+    "files": {"names": "two words\u0000-a\u0000two words\u0000last", "two words": "abc", "-a": "x", "last": "tail"},
+    "status": 0
+  },
+  {
+    "name": "max depth hides descendants but includes them in visible totals",
+    "args": ["-ab", "--max-depth=1", "tree"],
+    "files": {"tree/top": "a", "tree/branch/mid": "bc", "tree/branch/deep/leaf": "defg"},
+    "dirs": ["tree/empty"],
+    "status": 0
+  },
+  {
+    "name": "separate directory subtotals retain a recursive grand total",
+    "args": ["-bSc", "root"],
+    "files": {"root/top": "1", "root/sub/file": "22", "root/sub/deep/leaf": "3333"},
+    "status": 0
+  },
+  {
+    "name": "positive threshold tests exact bytes before rounding to KiB",
+    "args": ["-bkc", "-t", "1K", "under", "exact", "over"],
+    "files": {},
+    "sparse": {"under": 1023, "exact": 1024, "over": 1025},
+    "status": 0
+  },
+  {
+    "name": "negative threshold includes the boundary and leaves the total unfiltered",
+    "args": ["-bc", "--threshold=-1KB", "empty", "exact", "over"],
+    "files": {"empty": ""},
+    "sparse": {"exact": 1000, "over": 1001},
+    "status": 0
+  },
+  {
+    "name": "repeated excludes prune directories and matching files under the implicit root",
+    "args": ["-ab", "--exclude=cache", "--exclude=*.tmp"],
+    "files": {
+      "cache/deep/data": "drop",
+      "src/cache/data": "drop",
+      "src/.build.tmp": "drop",
+      "src/main": "keep",
+      "cache.txt": "keep too"
+    },
+    "status": 0
+  },
+  {
+    "name": "exclude file matches path components and a final pattern without a newline",
+    "args": ["-ab", "-X", "ignore", "tree"],
+    "files": {
+      "ignore": "tree/tmp\npart[0-9].log",
+      "tree/tmp/data": "drop",
+      "tree/keep/tmp/data": "keep",
+      "tree/keep/part3.log": "drop",
+      "tree/keep/partx.log": "retain"
+    },
+    "status": 0
+  },
+  {
+    "name": "excluding the first hard link leaves its inode available to later operands",
+    "args": ["--inodes", "-ac", "--exclude=skip", "skip", "dir"],
+    "files": {"skip": "linked data", "dir/note": "other"},
+    "hardlinks": {"dir/keep": "skip"},
+    "status": 0
+  },
+  {
+    "name": "summarize conflicts with a nonzero depth limit",
+    "args": ["--summarize", "-d", "1", "tree"],
+    "files": {"tree/sub/leaf": "payload"},
+    "status": 1
   }
 ]
