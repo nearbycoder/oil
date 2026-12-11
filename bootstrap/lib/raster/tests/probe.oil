@@ -1,0 +1,53 @@
+// One record is 16 argument cells and a complete 256-pixel test image.
+// Read and write in batches, leaving space for other workspace users.
+fn raster_test_dispatch(op: u64) -> result needs { native } {
+    if op == 0 { raster_surface(cell(1), cell(2), cell(3), cell(4)) } else {
+        if op == 1 { raster_get(cell(1), cell(2), cell(3)) } else {
+            if op == 2 { raster_put(cell(1), cell(2), cell(3), cell(4)) } else {
+                err(99)
+            }
+        }
+    }
+}
+
+fn raster_test_read() -> bool needs { native, stdin } {
+    let reset = put_cell(300, 0);
+    while cell(300) < 1152 {
+        match packed_read(cell(300), wrap_sub(1152, cell(300))) {
+            ok(n) {
+                if n == 0 {
+                    if cell(300) != 0 { process_exit(2) };
+                    let eof = put_cell(300, 1153);
+                } else {
+                    let used = put_cell(300, wrap_add(cell(300), n));
+                }
+            }
+            err(code) { process_exit(3) }
+        }
+    };
+    cell(300) == 1152
+}
+
+fn main() -> unit needs { native, stdin, stdout } {
+    while raster_test_read() {
+        for i in range(128) {
+            let raw = cell(16 + i);
+            let a = pixel_store(i * 2, raw & 4294967295);
+            let b = pixel_store(i * 2 + 1, raw / 4294967296);
+        };
+        let status = match raster_test_dispatch(cell(0)) {
+            ok(n) { n }
+            err(code) { wrap_add(9223372036854775808, code) }
+        };
+        let header = put_cell(15, status);
+        for i in range(128) {
+            let lo = pixel_load(i * 2);
+            let hi = pixel_load(i * 2 + 1);
+            let both = put_cell(16 + i, wrap_add(lo, wrap_mul(4294967296, hi)));
+        };
+        match packed_write(120, 1032) {
+            ok(n) { if n != 1032 { process_exit(4) } }
+            err(code) { process_exit(5) }
+        }
+    }
+}
