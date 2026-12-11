@@ -196,6 +196,10 @@ def run(folder, host):
             b'if n==1{write("d")};if n!=1{write("e")};if !(full<n) == true{write("f")}}',
             ["x"] * size, [b"nonebcef", b"xabcdf", b"xaef", b"xaef", b"xaef"][size], 0))
     good += [
+        ((HERE / "echo.oil").read_bytes(), [], bytes(range(256)) * 17, 0, bytes(range(256)) * 17),
+        ((HERE / "echo.oil").read_bytes(), [], b"", 0, b""),
+        (b'fn main()->unit needs{stdin,native,stdout}{while false{print(42)};'
+         b'while read_byte()!=256{print(5)};print(1)}', [], b"5\n5\n1\n", 0, b"xy"),
         (b'fn main()->unit needs{native,stdin,stdout}{print(read_byte());print(read_byte());'
          b'print(read_byte());print(read_byte());print(read_byte())}',
          [], b"0\n255\n66\n256\n256\n", 0, b"\x00\xffB"),
@@ -230,6 +234,9 @@ def run(folder, host):
          ["item"] * 257, b"", 1),
     ]
     bad = [
+        b'fn main()->unit {while 1 {}}',
+        b'fn main()->unit {while false {let x=1;};let y=x;}',
+        b'fn main()->unit {while false {print(1)}}',
         b'fn main()->unit needs{stdin}{let n=read_byte();}',
         b'fn main()->unit needs{native}{let n=read_byte();}',
         b'fn main()->unit needs{stdin,native}{let n=read_byte(2);}',

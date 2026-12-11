@@ -45,10 +45,12 @@ fn enter(kind: u64) -> unit needs { native } {
     set(add(scope(), 1), cell(16))
 }
 
-fn conditional() -> unit needs { native } {
-    require(expression() == 2, "if requires bool");
+fn conditional(repeat: bool) -> unit needs { native } {
+    let start = cell(3);
+    require(expression() == 2, if repeat { "while requires bool" } else { "if requires bool" });
     need("{");
-    enter(1);
+    enter(if repeat { 4 } else { 1 });
+    set(add(scope(), 3), start);
     set(add(scope(), 2), forward_jump(12))
 }
 
@@ -63,6 +65,7 @@ fn close_scope() -> unit needs { native } {
         set(add(base, 2), forward_jump(11));
         finish_jump(jump)
     } else {
+        if cell(base) == 4 { enqueue(11, cell(add(base, 3)), 0) };
         finish_jump(jump);
         set(22, sub(cell(22), 1));
         if !eat(";") { require(peek(0) == 125, "expected semicolon after block") }
@@ -78,7 +81,9 @@ fn body() -> unit needs { native } {
         } else {
             require(cell(6) == 0, "statement after process_exit");
             if eat("let") { binding() } else {
-                if eat("if") { conditional() } else { statement() }
+                if eat("if") { conditional(false) } else {
+                    if eat("while") { conditional(true) } else { statement() }
+                }
             }
         }
     }

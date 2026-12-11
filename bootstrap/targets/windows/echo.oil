@@ -1,0 +1,8 @@
+// Copy arbitrary binary stdin to stdout. EOF is distinct from every byte.
+fn main() -> unit needs { native, stdin, stdout } {
+    while true {
+        let b = read_byte();
+        if b == 256 { process_exit(0) };
+        let sent = emit_byte(b);
+    }
+}
