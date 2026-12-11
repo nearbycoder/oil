@@ -1,0 +1,145 @@
+// Iterative directory traversal for the freestanding search command.
+// Workspace 2600000..3499999. The pending directories grow as one stack.
+// Status 120 is shared with the caller and defaults to 1 (no selection).
+fn path_set(slot: u64, value: u64) -> unit needs { native } {
+    let saved = put_cell(slot, value);
+}
+
+fn path_next(slot: u64) -> unit needs { native } {
+    path_set(slot, wrap_add(cell(slot), 1))
+}
+
+fn path_status(code: u64) -> unit needs { native } {
+    if code == 2 {
+        if cell(9) == 0 || cell(120) != 0 { path_set(120, 2) }
+    } else {
+        if code == 0 && (cell(9) != 0 || cell(120) != 2) { path_set(120, 0) }
+    }
+}
+
+// Compare directory entries as unsigned filename bytes, never path strings.
+// Entries start with a type byte and end with a NUL after the name.
+fn path_before(a: u64, b: u64) -> bool needs { native } {
+    path_set(2600002, 1);
+    while cell(wrap_add(a, cell(2600002))) != 0 && cell(wrap_add(a, cell(2600002))) == cell(wrap_add(b, cell(2600002))) {
+        path_next(2600002)
+    };
+    cell(wrap_add(a, cell(2600002))) < cell(wrap_add(b, cell(2600002)))
+}
+
+fn path_swap(a: u64, b: u64) -> unit needs { native } {
+    let previous = cell(a);
+    path_set(a, cell(b));
+    path_set(b, previous)
+}
+
+fn path_sift(list: u64, root: u64, count: u64) -> unit needs { native } {
+    path_set(2600003, root);
+    while cell(2600003) < count / 2 {
+        let parent = wrap_add(list, cell(2600003));
+        let left = wrap_add(wrap_mul(cell(2600003), 2), 1);
+        let right = wrap_add(left, 1);
+        let child = if right < count && path_before(cell(wrap_add(list, left)), cell(wrap_add(list, right))) { right } else { left };
+        let chosen = wrap_add(list, child);
+        if path_before(cell(parent), cell(chosen)) {
+            path_swap(parent, chosen);
+            path_set(2600003, child)
+        } else {
+            path_set(2600003, count)
+        }
+    }
+}
+
+fn path_order(list: u64, count: u64) -> unit needs { native } {
+    let half = count / 2;
+    for i in range(half) { path_sift(list, wrap_sub(half, wrap_add(i, 1)), count) };
+    if count > 1 {
+        for i in range(wrap_sub(count, 1)) {
+            let last = wrap_sub(count, wrap_add(i, 1));
+            path_swap(list, wrap_add(list, last));
+            path_sift(list, 0, last)
+        }
+    }
+}
+
+fn path_end(name: u64) -> u64 needs { native } {
+    path_set(2600001, name);
+    while cell(cell(2600001)) != 0 { path_next(2600001) };
+    cell(2600001)
+}
+
+// A frame holds the parent, prefix length, next index, limit and free
+// space offset. Only directory data along the active ancestry is retained.
+fn path_push(path: bytes, n: u64, frame: u64) -> unit needs { native, fs } {
+    let first = wrap_add(frame, 10);
+    if first > 3500000 { path_status(2) } else {
+        match dir_read(path, first, wrap_sub(3500000, first)) {
+            ok(size) {
+                let list = wrap_add(first, size);
+                path_set(2600004, first);
+                path_set(2600005, list);
+                while cell(2600004) < list && cell(2600005) < 3500000 {
+                    let row = cell(2600004);
+                    path_set(cell(2600005), row);
+                    path_next(2600005);
+                    path_set(2600004, wrap_add(path_end(wrap_add(row, 1)), 1))
+                };
+                if cell(2600004) < list { path_status(2) } else {
+                    let limit = cell(2600005);
+                    path_order(list, wrap_sub(limit, list));
+                    path_set(frame, cell(2600000));
+                    path_set(wrap_add(frame, 1), n);
+                    path_set(wrap_add(frame, 2), list);
+                    path_set(wrap_add(frame, 3), limit);
+                    path_set(wrap_add(frame, 4), limit);
+                    path_set(2600000, frame)
+                }
+            }
+            err(code) { path_status(2) }
+        }
+    }
+}
+
+fn path_visit(frame: u64, row: u64) -> unit needs { native, fs, stdin, stdout } {
+    let name = wrap_add(row, 1);
+    let kind = cell(row);
+    if (kind == 4 || kind == 8) && (cell(name) != 46 || cell(121) == 1) {
+        let n = cell(wrap_add(frame, 1));
+        let slash = n > 0 && cell(wrap_add(2600999, n)) != 47;
+        let prefix = if slash { wrap_add(n, 1) } else { n };
+        let count = wrap_sub(path_end(name), name);
+        let total = wrap_add(prefix, count);
+        if total > 4095 || total >= bytes_remaining() {
+            path_status(2)
+        } else {
+            if slash { path_set(wrap_add(2601000, n), 47) };
+            let dest = wrap_add(2601000, prefix);
+            for i in range(count) { path_set(wrap_add(dest, i), cell(wrap_add(name, i))) };
+            let full = bytes_from_cells(2601000, total);
+            if kind == 4 {
+                path_push(full, total, cell(wrap_add(frame, 4)))
+            } else {
+                path_status(search_file(full))
+            }
+        }
+    }
+}
+
+fn walk_paths(path: bytes) -> unit needs { native, stdin, stdout, fs } {
+    let n = len(path);
+    path_set(2600000, 0);
+    if n > 4095 { path_status(2) } else {
+        for i in range(n) { path_set(wrap_add(2601000, i), byte_or(path, i, 0)) };
+        path_push(if n == 0 { "." } else { path }, n, 2700000);
+        while cell(2600000) != 0 && (cell(9) == 0 || cell(120) != 0) {
+            let frame = cell(2600000);
+            let current = cell(wrap_add(frame, 2));
+            if current == cell(wrap_add(frame, 3)) {
+                path_set(2600000, cell(frame))
+            } else {
+                path_next(wrap_add(frame, 2));
+                path_visit(frame, cell(current))
+            }
+        }
+    }
+}

@@ -1,0 +1,16 @@
+// Isolate the traversal contract from CLI changes. A file containing X
+// is selected, just as in rg -Fl X, and an unreadable file returns 2.
+fn search_file(path: bytes) -> u64 needs { native, fs, stdin, stdout } {
+    match file_read(path, 3500000, 8192) {
+        ok(length) {
+            let selected = fold i in range(length) with found = false {
+                found || cell(wrap_add(3500000, i)) == 88
+            };
+            if selected {
+                if cell(9) == 0 { print(path) };
+                0
+            } else { 1 }
+        }
+        err(code) { 2 }
+    }
+}

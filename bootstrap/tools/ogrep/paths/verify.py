@@ -1,0 +1,87 @@
+"""Compare traversal order, selection and status with a single-threaded ripgrep."""
+import os
+import platform
+import subprocess
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+SEEDS = HERE.parents[2] / "seeds"
+ENV = {"PATH": os.environ["PATH"], "LC_ALL": "C", "HOME": "/nonexistent"}
+if "LD_LIBRARY_PATH" in os.environ:
+    ENV["LD_LIBRARY_PATH"] = os.environ["LD_LIBRARY_PATH"]
+
+
+def programs(tmp):
+    host = {"x86_64": "x64", "aarch64": "arm64"}[platform.machine()]
+    runners = {host: []}
+    if host == "x64" and os.environ.get("QEMU_AARCH64"):
+        runners["arm64"] = [os.environ["QEMU_AARCH64"]]
+    if host == "arm64" and os.environ.get("QEMU_X86_64"):
+        runners["x64"] = [os.environ["QEMU_X86_64"]]
+    sources = [HERE / "driver.oil", HERE.parent / "paths.oil", HERE / "entry.oil"]
+    result = {}
+    images = {}
+    for machine, runner in runners.items():
+        for arch in ("x64", "arm64"):
+            output = tmp / f"{machine}-{arch}"
+            subprocess.run([*runner, SEEDS / f"oil-linux-{machine}", "build", *sources,
+                            "-o", output, "--target", f"linux-{arch}"], check=True)
+            assert images.setdefault(arch, output.read_bytes()) == output.read_bytes()
+            if arch == machine:
+                result[arch] = [*runner, output]
+    return result
+
+
+def run(folder, command):
+    return subprocess.run(command, cwd=folder, env=ENV, input=b"", capture_output=True, timeout=10)
+
+
+def verify(tmp):
+    engines = programs(tmp)
+    count = 0
+
+    def check(*operands, files=None, dirs=(), links=None):
+        nonlocal count
+        count += 1
+        work = tmp / str(count)
+        work.mkdir()
+        for directory in dirs:
+            (work / directory).mkdir(parents=True, exist_ok=True)
+        for name, data in (files or {}).items():
+            path = work / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        for name, target in (links or {}).items():
+            (work / name).symlink_to(target)
+        ref = run(work, ["rg", "--no-config", "--sort=path", "-Fl", "X", *operands])
+        for arch, command in engines.items():
+            got = run(work, [*command, *operands])
+            assert (got.returncode, got.stdout) == (ref.returncode, ref.stdout), (
+                count, arch, operands, got, ref
+            )
+
+    tree = {"data/b/z": b"X", "data/b/a": b"X", "data/b_.txt": b"X",
+            "data/a": b"X", "data/c": b"none", "data/d": b"", "data/q/t": b"X",
+            "data/Ä": b"X", "data/a b": b"X", "data/new\nline": b"X"}
+    check("data", files=tree)
+    check("data/", files=tree)
+    check("./data", files=tree)
+    check(".", files=tree)
+    check("empty", dirs=["empty"])
+    check("absent")
+    check("data", files={"data/miss": b"no", "data/d/miss": b"no"})
+    check("data", files={"data/.a": b"X", "data/.dir/entry": b"X", "data/.git/config": b"X"})
+    check("--hidden", "data", files={"data/.a": b"X", "data/.dir/entry": b"X", "data/.git/config": b"X"})
+    check("data", files={"data/plain": b"X"}, links={"data/alias": "plain", "data/missing": "gone"})
+    check("-q", "no-file", "data", files=tree)
+    check("data", "no-file", files=tree)
+    check("first", "second", files={"first/one": b"X", "second/two": b"X"})
+    check("deep", files={"deep/" + "x/" * 120 + "leaf": b"X"})
+    check("wide", files={f"wide/{k * 713 % 1024:04d}": b"X" for k in range(1024)})
+    print(f"{count} path comparisons passed on {', '.join(engines)}")
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as directory:
+        verify(Path(directory))
