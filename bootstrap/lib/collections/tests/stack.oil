@@ -1,0 +1,38 @@
+fn test_stack() -> unit needs { native } {
+    let max = 9223372036854775807;
+    let huge = 18446744073709551615;
+    let arena = value(coll_arena(4194289, 15));
+    failure(stack_new(arena, 0), 1);
+    failure(stack_new(arena, huge), 1);
+    failure(stack_new(arena, 10), 3);
+    expect(coll_space(arena), 12);
+    let a = value(stack_new(arena, 5));
+    let b = value(stack_new(arena, 1));
+    expect(coll_space(arena), 0);
+    failure(stack_new(a, 1), 2);
+    failure(stack_push(arena, 1), 2);
+    failure(stack_top(huge), 2);
+    failure(stack_at(b, huge), 4);
+    failure(stack_pop(a), 4);
+    failure(stack_push(a, huge), 5);
+    expect(coll_len(a), 0);
+    expect(stack_push(b, max), 1);
+    failure(stack_push(b, 0), 3);
+    for i in range(5) {
+        expect(stack_push(a, i), i + 1);
+        expect(stack_top(a), i)
+    };
+    failure(stack_push(a, 5), 3);
+    failure(stack_truncate(a, 6), 4);
+    for i in range(5) { expect(stack_at(a, i), i) };
+    expect(stack_truncate(a, 3), 3);
+    failure(stack_at(a, 3), 4);
+    expect(stack_pop(a), 2);
+    expect(stack_pop(b), max);
+    expect(stack_pop(a), 1);
+    expect(stack_pop(a), 0);
+    failure(stack_pop(a), 4);
+    expect(stack_push(b, 42), 1);
+    expect(stack_truncate(b, 0), 0);
+    failure(stack_top(b), 4)
+}

@@ -1,3 +1,4 @@
 fn main() -> unit needs { native } {
-    test_arena()
+    test_arena();
+    test_stack()
 }
