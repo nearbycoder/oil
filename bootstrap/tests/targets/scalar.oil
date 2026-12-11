@@ -1,0 +1,19 @@
+fn classify(value: u64, limit: u64) -> u64 {
+    if value > limit && value % 10 == 5 {
+        value / 10
+    } else {
+        sat_sub(limit, value)
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    let sum = fold i in range(10) with total = 0 {
+        wrap_add(total, wrap_mul(i, i))
+    };
+    let high = wrap_sub(0, 1);
+    print(sum);
+    print(classify(sum, 300));
+    print(classify(high, sum));
+    print(sat_add(high, sum));
+    print(wrap_add(high, sum))
+}

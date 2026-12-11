@@ -1,0 +1,12 @@
+fn main() -> unit needs { native, stdin, stdout } {
+    // Reverse a full write_cells buffer at the very end of the workspace.
+    // Store nonzero high bits so both output primitives must truncate to bytes.
+    for i in range(4096) {
+        let value = read_byte();
+        let stored = put_cell(wrap_sub(4194303, i), wrap_add(value, 256));
+    };
+    let sent = write_cells(4190208, 4096);
+    if read_byte() == 256 {
+        let last = emit_byte(cell(4194303));
+    }
+}
