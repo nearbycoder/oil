@@ -62,6 +62,45 @@ def main():
         compare([".[]"], b"false")
         compare(["."], b"{invalid}")
         compare(["1+"], b"1")
+
+        (root / "-n").write_bytes(b"42\n")
+        compare(["-."], b"2")
+        compare(["-n", "-12"])
+        compare(["--", "-length"], b"[1, 2, 3]")
+        compare([".", "--", "-n"])
+        compare(["--", ".", "-n"])
+        compare(["-cs", "add", "a.json", "b.json"])
+        compare(["-nc", "[inputs]", "a.json", "-", "b.json"], b"5")
+        compare(["[inputs]", "a.json", "-n", "b.json", "-c"])
+        compare(["-Rsj", "."], b"ab\ncd\n")
+        compare(["-Rr", "ascii_upcase"], b"alpha\nbeta")
+        compare(["-bcaSM", "."], '{"z":"λ","a":2}'.encode())
+        compare(["-C", "."], b'{"v":true}')
+        compare(["-re", "select(. != 0)"], b'"yes" 0')
+        compare(["-e", "."], b"true false")
+        compare(["--exit-status", "."], b"null")
+        compare(["-ne", "empty"])
+        compare(["-e", "."])
+        compare(["--null-input", "--compact-output", "[inputs]"], b"1 2 3")
+        compare(["--raw-input", "--slurp", "--join-output", "."], b"line\nline")
+        compare(["--stream", "-c", "."], b'[1,{"x":2}]')
+        compare(["--stream-errors", "."], b"[nope]")
+        compare(["--seq", "."], b"\x1e1\n\x1e2\n")
+        for option in (
+            "tab",
+            "sort-keys",
+            "raw-output",
+            "raw-output0",
+            "ascii-output",
+            "color-output",
+            "monochrome-output",
+            "unbuffered",
+            "binary",
+        ):
+            compare(["--" + option, "."], '"λ" {"z":[123],"a":5}'.encode())
+        compare(["--unknown", "."])
+        compare(["-nXr", "1"])
+        compare([".", "-x"], b"true")
         print(f"ojq CLI passed {count} jq comparisons")
 
 

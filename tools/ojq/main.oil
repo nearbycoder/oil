@@ -1,6 +1,99 @@
+record Scan(filter: u64, literal: bool, status: u64);
+extern fn jq_option(name: bytes, key: bytes, value: bytes) -> u64 needs { native };
 extern fn jq_init(filter: bytes) -> u64 needs { native };
 extern fn jq_input(path: bytes) -> u64 needs { native };
 extern fn jq_finish() -> u64 needs { native };
+// A lone dash, negative numbers and filters like -. are operands.
+fn is_option(word: bytes) -> bool {
+    let c = byte_or(word, 1, 0);
+    starts_with(word, "-") && (c == 45 || (c >= 65 && c <= 90) || (c >= 97 && c <= 122))
+}
+
+fn short_name(c: u64) -> bytes {
+    let letters = "nRscrjaSCMeb";
+    let position = fold i in range(len(letters)) with found = len(letters) {
+        if at(letters, i) == c {
+            i
+        } else {
+            found
+        }
+    };
+    field("null-input raw-input slurp compact-output raw-output join-output ascii-output sort-keys color-output monochrome-output exit-status binary", " ", position)
+}
+
+fn flag(name: bytes) -> u64 needs { native } {
+    // The POSIX host already uses binary streams.
+    if equal(name, "binary") {
+        0
+    } else {
+        jq_option(name, "", "")
+    }
+}
+
+fn flags(word: bytes) -> u64 needs { native } {
+    if starts_with(word, "--") {
+        flag(skip(word, 2))
+    } else {
+        fold c in bytes(skip(word, 1)) with code = 0 {
+            if code == 0 {
+                flag(short_name(c))
+            } else {
+                code
+            }
+        }
+    }
+}
+
+fn operand(state: Scan, i: u64, queue: bool) -> Scan needs { native, args } {
+    if state.filter == argc() {
+        Scan(i, state.literal, 0)
+    } else {
+        if queue {
+            Scan(state.filter, state.literal, jq_input(arg(i)))
+        } else {
+            state
+        }
+    }
+}
+
+// Options can follow the filter and even the files. Walk argv twice so
+// all options precede compilation, then queue only the input operands.
+fn scan(queue: bool) -> Scan needs { native, args } {
+    fold i in range(argc()) with state = Scan(argc(), false, 0) {
+        if state.status != 0 {
+            state
+        } else {
+            let word = arg(i);
+            if state.literal || !is_option(word) {
+                operand(state, i, queue)
+            } else {
+                if equal(word, "--") {
+                    Scan(state.filter, true, 0)
+                } else {
+                    if queue {
+                        state
+                    } else {
+                        Scan(state.filter, false, flags(word))
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn prepare(options: Scan) -> u64 needs { native, args } {
+    if options.status != 0 {
+        options.status
+    } else {
+        let filter = if options.filter == argc() {
+            "."
+        } else {
+            arg(options.filter)
+        };
+        jq_init(filter)
+    }
+}
+
 // Release the session even if compilation or queuing failed.
 fn finish(status: u64) -> u64[0..=255] needs { native, fs, stdin, stdout } {
     let result_code = jq_finish();
@@ -17,19 +110,10 @@ fn finish(status: u64) -> u64[0..=255] needs { native, fs, stdin, stdout } {
 }
 
 fn main() -> u64[0..=255] needs { native, args, fs, stdin, stdout } {
-    let filter = if argc() == 0 {
-        "."
+    let status = prepare(scan(false));
+    if status == 0 {
+        finish(scan(true).status)
     } else {
-        arg(0)
-    };
-    // A single queue lets input and inputs read across file boundaries.
-    // The host supplies stdin when the queue is empty.
-    let status = fold i in range(argc()) with code = jq_init(filter) {
-        if i == 0 || code != 0 {
-            code
-        } else {
-            jq_input(arg(i))
-        }
-    };
-    finish(status)
+        finish(status)
+    }
 }
