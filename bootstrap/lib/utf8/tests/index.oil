@@ -1,0 +1,124 @@
+fn demand(condition: bool, offset: u64) -> unit needs { native } {
+    if !condition { let ignored = fault("incorrect scalar index", offset); }
+}
+
+fn expect(actual: result, expected: u64) -> unit needs { native } {
+    match actual {
+        ok(n) { demand(n == expected, expected) }
+        err(e) { let ignored = fault("unexpected index failure", e); }
+    }
+}
+
+fn reject(actual: result, expected: u64) -> unit needs { native } {
+    match actual {
+        ok(n) { let ignored = fault("unexpected index success", n); }
+        err(e) { demand(e == expected, e) }
+    }
+}
+
+// The fixture stores the expected byte offset and scalar value together.
+// All lookups are relative to the caller's starting cell.
+fn utf8_test_position(data: u64, size: u64, text: bytes, index: u64, count: u64, table: u64) -> unit needs { native } {
+    let p = wrap_add(table, wrap_mul(index, 4));
+    let at = cell(p);
+    let before = if index == 0 { 0 } else { cell(wrap_sub(p, 4)) };
+    let after = if index == count { size } else { cell(wrap_add(p, 4)) };
+    demand(utf8_is_boundary(data, size, at), at);
+    expect(utf8_byte_offset(data, size, index), at);
+    expect(utf8_scalar_index(data, size, at), index);
+    expect(utf8_previous(data, size, at), before);
+    expect(utf8_next(data, size, at), after);
+    expect(utf8_floor(data, size, at), at);
+    expect(utf8_prefix(data, size, at), at);
+    if size == len(text) {
+        expect(utf8_byte_offset_bytes(text, index), at);
+        expect(utf8_scalar_index_bytes(text, at), index);
+        expect(utf8_prefix_bytes(text, at), at)
+    };
+    if index == count {
+        reject(utf8_at(data, size, index), 1);
+        if size == len(text) { reject(utf8_at_bytes(text, index), 1) }
+    } else {
+        let low = cell(wrap_add(p, 1));
+        let mid = cell(wrap_add(p, 2));
+        let high = cell(wrap_add(p, 3));
+        let scalar = low | wrap_mul(mid, 256) | wrap_mul(high, 65536);
+        expect(utf8_at(data, size, index), scalar);
+        if size == len(text) { expect(utf8_at_bytes(text, index), scalar) };
+        for i in range(wrap_sub(wrap_sub(after, at), 1)) {
+            let inside = wrap_add(at, wrap_add(i, 1));
+            demand(!utf8_is_boundary(data, size, inside), inside);
+            expect(utf8_floor(data, size, inside), at);
+            expect(utf8_prefix(data, size, inside), at);
+            reject(utf8_scalar_index(data, size, inside), 2);
+            reject(utf8_previous(data, size, inside), 2);
+            reject(utf8_next(data, size, inside), 2);
+            if size == len(text) {
+                expect(utf8_prefix_bytes(text, inside), at);
+                reject(utf8_scalar_index_bytes(text, inside), 2)
+            }
+        }
+    }
+}
+
+fn utf8_test_invalid() -> unit needs { native } {
+    let high = 18446744073709551615;
+    let a = put_cell(5, 65);
+    let b = put_cell(6, 224);
+    let c = put_cell(7, 128);
+    reject(utf8_byte_offset(5, 3, 0), 2);
+    reject(utf8_scalar_index(5, 3, 0), 2);
+    reject(utf8_at(5, 3, 0), 2);
+    reject(utf8_prefix(5, 3, 1), 2);
+    let invalid = bytes_from_cells(5, 3);
+    reject(utf8_byte_offset_bytes(invalid, 0), 2);
+    reject(utf8_scalar_index_bytes(invalid, 0), 2);
+    reject(utf8_at_bytes(invalid, 0), 2);
+    reject(utf8_prefix_bytes(invalid, 0), 2);
+    reject(utf8_scalar_index_bytes("", high), 1);
+    reject(utf8_byte_offset_bytes("", high), 1);
+    reject(utf8_at_bytes("", high), 1);
+    reject(utf8_byte_offset(high, 5, 0), 1);
+    reject(utf8_byte_offset(0, high, 0), 1);
+    reject(utf8_byte_offset(5, 1, high), 1);
+    reject(utf8_scalar_index(5, 1, high), 1);
+    reject(utf8_prefix(4194304, 5, 0), 1);
+    reject(utf8_floor(0, 0, 1), 1);
+    reject(utf8_previous(0, 0, high), 1);
+    reject(utf8_next(high, 0, 0), 1);
+    demand(!utf8_is_boundary(4194304, 1, 0), 0);
+    expect(utf8_floor(4194304, 0, 0), 0);
+    expect(utf8_byte_offset(4194304, 0, 0), 0);
+    expect(utf8_scalar_index(4194304, 0, 0), 0);
+    expect(utf8_prefix(5, 1, high), 1);
+    expect(utf8_prefix_bytes("🙂", high), 4)
+}
+
+fn main() -> unit needs { native, fs, args } {
+    // An untouched workspace consists entirely of valid ASCII NULs.
+    expect(utf8_validate(0, 4194304), 4194304);
+    expect(utf8_floor(0, 4194304, 4194304), 4194304);
+    utf8_test_invalid();
+    let length = match file_read(arg(0), 32, 4194272) {
+        ok(n) { n }
+        err(code) { let ignored = fault("missing positions", code); 0 }
+    };
+    let last = wrap_add(32, length);
+    let cursor = put_cell(0, 32);
+    while cell(0) < last {
+        let size = cell(cell(0));
+        let count = cell(wrap_add(cell(0), 1));
+        let data = wrap_add(cell(0), 2);
+        let table = wrap_add(data, size);
+        let next = wrap_add(table, wrap_add(wrap_mul(count, 4), 1));
+        demand(next <= last, next);
+        let binary = fold i in range(size) with zero = false {
+            zero || cell(wrap_add(data, i)) == 0
+        };
+        let text = if binary { "" } else { bytes_from_cells(data, size) };
+        for i in range(wrap_add(count, 1)) {
+            utf8_test_position(data, size, text, i, count, table)
+        };
+        let advanced = put_cell(0, next);
+    }
+}

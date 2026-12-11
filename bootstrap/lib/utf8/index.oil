@@ -1,0 +1,146 @@
+// Navigation over an already validated, unchanged cell span. The end of
+// the span is a boundary and is never dereferenced.
+fn utf8_is_boundary(base: u64, size: u64, offset: u64) -> bool needs { native } {
+    if !utf8_span(base, size) || offset > size { false } else {
+        if offset == size { true } else {
+            utf8_lead_width(cell(wrap_add(base, offset))) != 0
+        }
+    }
+}
+
+fn utf8_floor(base: u64, size: u64, offset: u64) -> result needs { native } {
+    if !utf8_span(base, size) || offset > size { err(1) } else {
+        // At most three continuation bytes can precede a boundary.
+        let p = fold i in range(3) with at = offset {
+            if at != 0 && !utf8_is_boundary(base, size, at) { wrap_sub(at, 1) }
+            else { at }
+        };
+        if utf8_is_boundary(base, size, p) { ok(p & 8388607) } else { err(2) }
+    }
+}
+
+fn utf8_previous(base: u64, size: u64, offset: u64) -> result needs { native } {
+    if !utf8_span(base, size) || offset > size { err(1) } else {
+        if !utf8_is_boundary(base, size, offset) { err(2) } else {
+            utf8_floor(base, size, sat_sub(offset, 1))
+        }
+    }
+}
+
+fn utf8_next(base: u64, size: u64, offset: u64) -> result needs { native } {
+    if !utf8_span(base, size) || offset > size { err(1) } else {
+        if offset == size { ok(size & 8388607) } else {
+            match utf8_decode(base, size, offset) {
+                ok(scalar) { ok(wrap_add(offset, utf8_width(scalar)) & 8388607) }
+                err(code) { err(code) }
+            }
+        }
+    }
+}
+
+// Checked lookups validate the entire span, including text after the
+// requested position. A successful result may point to the end of input.
+fn utf8_byte_offset(base: u64, size: u64, index: u64) -> result needs { native } {
+    if !utf8_span(base, size) { err(1) } else {
+        match utf8_validate(base, size) {
+            ok(count) {
+                if index > count { err(1) } else {
+                    let offset = fold i in range(index) with at = 0 {
+                        wrap_add(at, utf8_lead_width(cell(wrap_add(base, at))))
+                    };
+                    ok(offset & 8388607)
+                }
+            }
+            err(at) { err(2) }
+        }
+    }
+}
+
+fn utf8_scalar_index(base: u64, size: u64, offset: u64) -> result needs { native } {
+    if !utf8_span(base, size) || offset > size { err(1) } else {
+        match utf8_validate(base, size) {
+            ok(total) {
+                if offset == size { ok(total) } else {
+                    if !utf8_is_boundary(base, size, offset) { err(2) } else {
+                        utf8_validate(base, offset)
+                    }
+                }
+            }
+            err(at) { err(2) }
+        }
+    }
+}
+
+fn utf8_at(base: u64, size: u64, index: u64) -> result needs { native } {
+    match utf8_byte_offset(base, size, index) {
+        ok(offset) { utf8_decode(base, size, offset) }
+        err(code) { err(code) }
+    }
+}
+
+// Largest complete prefix whose byte count does not exceed the budget.
+fn utf8_prefix(base: u64, size: u64, budget: u64) -> result needs { native } {
+    if !utf8_span(base, size) { err(1) } else {
+        match utf8_validate(base, size) {
+            ok(total) { utf8_floor(base, size, if budget < size { budget } else { size }) }
+            err(at) { err(2) }
+        }
+    }
+}
+
+export fn utf8_byte_offset_bytes(text: bytes, index: u64) -> result {
+    match utf8_validate_bytes(text) {
+        ok(total) {
+            if index > total { err(1) } else {
+                let offset = fold i in range(index) with at = 0 {
+                    wrap_add(at, utf8_lead_width(byte_or(text, at, 256)))
+                };
+                ok(offset & 9223372036854775807)
+            }
+        }
+        err(at) { err(2) }
+    }
+}
+
+export fn utf8_scalar_index_bytes(text: bytes, offset: u64) -> result {
+    let size = len(text);
+    if offset > size { err(1) } else {
+        match utf8_validate_bytes(text) {
+            ok(total) {
+                if offset == size { ok(total) } else {
+                    if utf8_continuation(byte_or(text, offset, 256)) { err(2) } else {
+                        let n = fold i in range(offset) with count = 0 {
+                            if utf8_continuation(byte_or(text, i, 256)) { count }
+                            else { wrap_add(count, 1) }
+                        };
+                        ok(n & 9223372036854775807)
+                    }
+                }
+            }
+            err(at) { err(2) }
+        }
+    }
+}
+
+export fn utf8_at_bytes(text: bytes, index: u64) -> result {
+    match utf8_byte_offset_bytes(text, index) {
+        ok(offset) { utf8_decode_bytes(text, offset) }
+        err(code) { err(code) }
+    }
+}
+
+export fn utf8_prefix_bytes(text: bytes, budget: u64) -> result {
+    match utf8_validate_bytes(text) {
+        ok(count) {
+            let size = len(text);
+            let limit = if budget < size { budget } else { size };
+            let offset = fold i in range(3) with at = limit {
+                if at > 0 && at < size && utf8_continuation(byte_or(text, at, 256)) {
+                    wrap_sub(at, 1)
+                } else { at }
+            };
+            ok(offset & 9223372036854775807)
+        }
+        err(at) { err(2) }
+    }
+}

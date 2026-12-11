@@ -88,6 +88,28 @@ def validation_fixture(folder):
     return [path], answers
 
 
+def position_fixture(folder):
+    raw = bytearray()
+    rng = random.Random(364)
+    samples = ["", "\x00", "x" * 255, "e\u0301", "家族👨‍👩‍👦", "\u200fשלום",
+               "Aé雪🙂", "A\x00é雪🙂", "a" * 253 + "ß", "🌙" * 63 + "雪"]
+    alphabet = [chr(i) for i in (1, 127, 128, 255, 768, 2047, 2048, 0xd7ff, 0xe000,
+                                 0xfeff, 0xffff, 0x10000, 0x10ffff)]
+    for _ in range(200):
+        samples.append("".join(rng.choices(alphabet, k=rng.randrange(19))))
+    for text in samples:
+        encoded = text.encode()
+        raw.extend((len(encoded), len(text)))
+        raw.extend(encoded)
+        for i, char in enumerate(text):
+            raw.append(len(text[:i].encode()))
+            raw.extend(ord(char).to_bytes(3, "little"))
+        raw.append(len(encoded))
+    path = folder / "positions.bin"
+    path.write_bytes(raw)
+    return path, sum(1 + len(text.encode()) for text in samples)
+
+
 def main():
     with tempfile.TemporaryDirectory() as directory:
         folder = Path(directory)
@@ -97,6 +119,9 @@ def main():
         args, answers = validation_fixture(folder)
         check_program(folder, "validation", ["codec", "validate"], [(args, answers)])
         print(f"Checked scalar counts and first errors in {len(answers):,} spans")
+        path, positions = position_fixture(folder)
+        check_program(folder, "index", ["codec", "validate", "index"], [([path], b"")])
+        print(f"Checked conversion and navigation at {positions:,} byte positions")
 
 
 if __name__ == "__main__":
