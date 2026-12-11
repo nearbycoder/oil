@@ -1,6 +1,7 @@
 """Independently compare Oil output to Python's strict UTF-8 codec."""
 import os
 import platform
+import random
 import subprocess
 import tempfile
 from pathlib import Path
@@ -38,12 +39,64 @@ def check_program(folder, name, libraries, executions):
                 print(f"{name} verified on linux-{machine}")
 
 
+def inputs():
+    yield b""
+    for value in range(256):
+        yield bytes([value])
+        for tail in range(256):
+            yield bytes([value, tail])
+    # Leading bytes over every possible second byte. Exercise all last
+    # positions, valid prefixes, short spans and a second malformed scalar.
+    prefix = "Aé雪🙂".encode()
+    for leader in (0xc0, 0xc1, 0xc2, 0xdf, 0xe0, 0xe1, 0xed, 0xef,
+                   0xf0, 0xf1, 0xf4, 0xf5):
+        for value in range(256):
+            for i in range(1, 4):
+                buf = bytearray([leader, 0x90, 0x80, 0x80])
+                buf[i] = value
+                yield prefix + buf[:i+1]
+                yield prefix + buf + b"\xff"
+    # A valid multibyte prefix with every possible individual trailing byte.
+    for start in (b"\xc2", b"\xe0\xa0", b"\xed\x9f", b"\xf0\x90\x80", b"\xf4\x8f\xbf"):
+        for value in range(256):
+            yield prefix + start + bytes([value])
+    for size in range(128):
+        yield b"x" * size
+        yield b"\x00" * size
+    rng = random.Random(0x3629)
+    for _ in range(12000):
+        yield prefix * rng.randrange(4) + rng.randbytes(rng.randrange(24))
+        # Noncharacters, marks and a NUL are all valid Unicode scalars.
+        yield "".join(chr(rng.choice((0, 32, 769, 0xfffe, 0x10ffff, 0xe000, 0x1f642)))
+                      for _ in range(rng.randrange(20))).encode()
+
+
+def validation_fixture(folder):
+    records = bytearray()
+    answers = bytearray()
+    for raw in inputs():
+        assert len(raw) <= 127
+        records.append(len(raw))
+        records.extend(raw)
+        try:
+            answers.append(len(raw.decode("utf-8", "strict")))
+        except UnicodeDecodeError as error:
+            answers.append(128 + error.start)
+    assert len(records) < 4190206
+    path = folder / "validation.bin"
+    path.write_bytes(records)
+    return [path], answers
+
+
 def main():
     with tempfile.TemporaryDirectory() as directory:
         folder = Path(directory)
         scalars = "".join(chr(c) for c in range(0x110000) if not 0xd800 <= c <= 0xdfff)
         check_program(folder, "codec", ["codec"], [([], scalars.encode())])
         print(f"Compared all {len(scalars):,} scalar encodings and round trips")
+        args, answers = validation_fixture(folder)
+        check_program(folder, "validation", ["codec", "validate"], [(args, answers)])
+        print(f"Checked scalar counts and first errors in {len(answers):,} spans")
 
 
 if __name__ == "__main__":

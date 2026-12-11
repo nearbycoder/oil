@@ -1,0 +1,65 @@
+// Each record has a one-byte length <= 127. Emit counts 0..127 for
+// successes, and offsets with bit 7 set for malformed sequences.
+fn record_result(r: result) -> u64 {
+    match r {
+        ok(n) { n }
+        err(at) { 128 | at }
+    }
+}
+
+fn check_offset(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(count) { let ignored = fault("unexpected valid sequence", count); }
+        err(at) {
+            if at != expected { let ignored = fault("wrong byte offset", at); }
+        }
+    }
+}
+
+fn main() -> unit needs { native, args, fs, stdout } {
+    check_offset(utf8_validate(4194304, 1), 4194305);
+    check_offset(utf8_validate(4194305, 0), 4194305);
+    check_offset(utf8_validate(18446744073709551615, 0), 4194305);
+    check_offset(utf8_validate(0, 18446744073709551615), 4194305);
+    if record_result(utf8_validate(4194304, 0)) != 0 {
+        let ignored = fault("empty boundary", 0);
+    };
+    let lead = put_cell(4194302, 194);
+    let tail = put_cell(4194303, 384);
+    check_offset(utf8_validate(4194302, 2), 0);
+    check_offset(utf8_validate(4194303, 1), 0);
+    let binary = put_cell(4194302, 0);
+    check_offset(utf8_validate(4194302, 2), 1);
+    // Cursor in slot 0, pending output size in 1, output in 2..4097.
+    let size = match file_read(arg(0), 4098, 4190206) {
+        ok(n) { n }
+        err(code) { let ignored = fault("fixture read failed", code); 0 }
+    };
+    while cell(0) < size {
+        let p = wrap_add(4098, cell(0));
+        let n = cell(p);
+        let data = wrap_add(p, 1);
+        let after = wrap_add(cell(0), wrap_add(n, 1));
+        if n > 127 || after > size { let ignored = fault("bad fixture", p); };
+        let answer = record_result(utf8_validate(data, n));
+        let has_zero = fold i in range(n) with found = false {
+            found || cell(wrap_add(data, i)) == 0
+        };
+        if !has_zero {
+            let text = bytes_from_cells(data, n);
+            if answer != record_result(utf8_validate_bytes(text)) {
+                let ignored = fault("bytes and cell results differ", p);
+            }
+        };
+        let out = put_cell(wrap_add(2, cell(1)), answer);
+        let buffered = wrap_add(cell(1), 1);
+        if buffered == 4096 {
+            let written = write_cells(2, 4096);
+            let reset = put_cell(1, 0);
+        } else {
+            let saved = put_cell(1, buffered);
+        };
+        let advanced = put_cell(0, after);
+    };
+    if cell(1) != 0 { let written = write_cells(2, cell(1)); }
+}

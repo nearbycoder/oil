@@ -1,0 +1,56 @@
+// Keep the scalar count above two bits of remaining continuation length.
+// Decoding validates the entire scalar when visiting its first byte.
+fn utf8_count_step(state: u64, at: u64, decoded: result) -> result {
+    match decoded {
+        ok(scalar) {
+            let next = wrap_add(state, wrap_add(3, utf8_width(scalar)));
+            ok(next & 9223372036854775807)
+        }
+        err(code) { err(at & 9223372036854775807) }
+    }
+}
+
+fn utf8_count_finish(scan: result) -> result {
+    match scan {
+        ok(state) { ok((state / 4) & 9223372036854775807) }
+        err(at) { err(at) }
+    }
+}
+
+// Invalid input returns the first malformed scalar's lead byte offset.
+// 4194305 is outside every span and means invalid workspace bounds.
+fn utf8_validate(base: u64, size: u64) -> result needs { native } {
+    if !utf8_span(base, size) {
+        err(4194305)
+    } else {
+        let scan = fold i in range(size) with previous = ok(0) {
+            match previous {
+                ok(state) {
+                    if (state & 3) != 0 {
+                        ok(wrap_sub(state, 1) & 9223372036854775807)
+                    } else {
+                        utf8_count_step(state, i, utf8_decode(base, size, i))
+                    }
+                }
+                err(at) { previous }
+            }
+        };
+        utf8_count_finish(scan)
+    }
+}
+
+export fn utf8_validate_bytes(text: bytes) -> result {
+    let scan = fold i in range(len(text)) with previous = ok(0) {
+        match previous {
+            ok(state) {
+                if (state & 3) != 0 {
+                    ok(wrap_sub(state, 1) & 9223372036854775807)
+                } else {
+                    utf8_count_step(state, i, utf8_decode_bytes(text, i))
+                }
+            }
+            err(at) { previous }
+        }
+    };
+    utf8_count_finish(scan)
+}
