@@ -13,7 +13,7 @@ def write(path, data=b""):
     p.write_bytes(data)
 
 
-def compare(cases):
+def compare(cases, unordered=False):
     runners = [[sys.argv[1]]]
     if len(sys.argv) > 2:
         runners.append(sys.argv[2:])
@@ -23,14 +23,14 @@ def compare(cases):
         def run(command):
             result = subprocess.run([*command, *args], capture_output=True, env=env,
                                     timeout=15, stdin=subprocess.DEVNULL)
-            return result.returncode, sorted(result.stdout.split(delimiter))
+            return result.returncode, sorted(result.stdout.split(delimiter)) if unordered else result.stdout
 
         expected = run(["fd"])
         for runner in runners:
             got = run(runner)
             if got != expected:
                 raise AssertionError((runner, args, got[0], expected[0],
-                                      got[1][:25], expected[1][:25]))
+                                      got[1][-210:], expected[1][-210:]))
     print(f"Verified {len(cases)} fd comparisons on {len(runners)} Linux target(s)")
 
 
@@ -42,6 +42,16 @@ def regular():
     write("c/d/Two.Rs", b"more")
     write("c/.hidden/Rs.tar.gz")
     write("z.md")
+    write("c.a")
+    write("c-z")
+    write("a!/file")
+    write("-flag")
+    write("-path/entry")
+    write("c/line\nbreak")
+    write("odd-\udcfe")
+    write("partial-\udce1\udc80")
+    write("broken-\udcf0\udc80\udc80")
+    write("unicode-Ω🙂")
     write("a file")
     write(".file.rs")
     write(".extra/next")
@@ -85,6 +95,16 @@ def regular():
         compare(cases)
 
 
+def ordering():
+    for i in reversed(range(999)):
+        write(f"key-{i:05}")
+    compare([["-j1"]])
+    write("one-more")
+    compare([["-j1"]])
+    write("stream")
+    compare([["-j1"]], unordered=True)
+
+
 def benchmark():
     # The same cardinalities, filenames and arguments as bench/run.py.
     for i in range(128):
@@ -92,11 +112,11 @@ def benchmark():
             suffix = ("rs", "md", "oil", "txt")[(i + j) % 4]
             write(f"pkg{i:03}/part{j:03}.{suffix}", b"x" * ((11 * j + i) % 128))
     flags = ["-j", "1", "-H", "-I", "-t", "f"]
-    compare([[*flags, "", "."], [*flags, "-e", "rs", "", "."]])
+    compare([[*flags, "", "."], [*flags, "-e", "rs", "", "."]], unordered=True)
 
 
 if __name__ == "__main__":
-    for check in [regular, benchmark]:
+    for check in [regular, ordering, benchmark]:
         with TemporaryDirectory() as temp:
             origin = Path.cwd()
             try:

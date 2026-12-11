@@ -25,7 +25,47 @@ fn send_one(c: u64) -> unit needs { native, stdout } {
     inc(34)
 }
 
+fn separator() -> unit needs { native, stdout } {
+    if cell(24) == 0 { send_one(47) } else {
+        for i in range(cell(25)) { send_one(cell(add(128, i))) }
+    }
+}
+
+// Plain output preserves arbitrary pathname bytes. Text formatting replaces
+// each malformed UTF-8 subsequence as one unit, preserving the next starter.
+fn continuation(c: u64) -> bool { c >= 128 && c <= 191 }
+fn formatted_char(start: u64, available: u64) -> u64 needs { native, stdout } {
+    let c = cell(start);
+    if c < 128 {
+        if c == 47 { separator() } else { send_one(c) };
+        1
+    } else {
+        let width = if c >= 194 && c < 224 { 2 } else {
+            if c >= 224 && c < 240 { 3 } else { if c >= 240 && c <= 244 { 4 } else { 0 } }
+        };
+        let n = fold i in range(3) with size = 1 {
+            let next = add(i, 1);
+            if size == next && next < width && next < available {
+                let b = cell(add(start, next));
+                let valid = next > 1 || ((c != 224 || b >= 160) && (c != 237 || b < 160) && (c != 240 || b >= 144) && (c != 244 || b < 144));
+                if valid && continuation(b) { add(size, 1) } else { size }
+            } else { size }
+        };
+        if n == width {
+            for i in range(n) { send_one(cell(add(start, i))) }
+        } else {
+            send_one(239); send_one(191); send_one(189)
+        };
+        n
+    }
+}
+
 fn send_path(start: u64, n: u64, directory: bool) -> unit needs { native, stdout } {
+    // A stripped top-level dash must not turn into an option if piped.
+    if cell(11) == 0 && cell(start) == 45 {
+        send_one(46);
+        separator()
+    };
     let ending = if cell(7) == 1 { 0 } else { 10 };
     if cell(24) == 0 {
         let count = if directory { add(n, 1) } else { n };
@@ -36,21 +76,100 @@ fn send_path(start: u64, n: u64, directory: bool) -> unit needs { native, stdout
         set(34, add(cell(34), count));
         send_one(ending)
     } else {
-        for i in range(if directory { add(n, 1) } else { n }) {
-            let c = if i == n { 47 } else { cell(add(start, i)) };
-            if c == 47 {
-                for j in range(cell(25)) { send_one(cell(add(128, j))) }
-            } else { send_one(c) }
+        set(47, 0);
+        while cell(47) < n {
+            let i = cell(47);
+            set(47, add(i, formatted_char(add(start, i), sub(n, i))))
         };
+        if directory { separator() };
         send_one(ending)
     }
+}
+
+// Up to 1,000 results use component order. A slash sorts before any
+// filename byte, but after the end of a path. Keep the directory marker
+// separate from the key and apply presentation rules only after sorting.
+fn before(left: u64, right: u64) -> bool needs { native } {
+    let m = cell(left);
+    let n = cell(right);
+    let limit = if m < n { m } else { n };
+    let a = add(left, 2);
+    let b = add(right, 2);
+    set(42, 0);
+    while cell(42) < limit && cell(add(a, cell(42))) == cell(add(b, cell(42))) {
+        inc(42)
+    };
+    if cell(42) == limit { m <= n } else {
+        let x = cell(add(a, cell(42)));
+        let y = cell(add(b, cell(42)));
+        x == 47 || (y != 47 && x < y)
+    }
+}
+
+fn bounded(a: u64, b: u64) -> u64 { if a < b { a } else { b } }
+
+fn merge(start: u64, middle: u64, end: u64) -> unit needs { native } {
+    set(43, start);
+    set(44, middle);
+    for i in range(sub(end, start)) {
+        let left = cell(43);
+        let right = cell(44);
+        let take_left = right == end || (left < middle && before(cell(left), cell(right)));
+        let index = if take_left { 43 } else { 44 };
+        set(add(add(1000, start), i), cell(cell(index)));
+        inc(index)
+    };
+    copy(start, add(start, 1000), sub(end, start))
+}
+
+fn sort(count: u64) -> unit needs { native } {
+    set(45, 1);
+    let end = add(100000, count);
+    while cell(45) < count {
+        let width = cell(45);
+        set(46, 100000);
+        while add(cell(46), width) < end {
+            let mid = add(cell(46), width);
+            let last = bounded(add(mid, width), end);
+            merge(cell(46), mid, last);
+            set(46, last)
+        };
+        set(45, add(width, width))
+    }
+}
+
+fn pending(order: bool) -> unit needs { native, stdout } {
+    let count = cell(35);
+    if order { sort(count) };
+    for i in range(count) {
+        let record = cell(add(100000, i));
+        send_path(add(record, 2), cell(record), cell(add(record, 1)) == 1)
+    };
+    set(35, 0)
 }
 
 fn emit(size: u64, directory: bool) -> unit needs { native, stdout } {
     inc(28);
     if cell(6) == 1 { process_exit(0) };
     let skip = if cell(29) == 1 { 0 } else { 2 };
-    send_path(add(30000, skip), sub(size, skip), directory)
+    let start = add(30000, skip);
+    let n = sub(size, skip);
+    let record = add(105000, cell(41));
+    let next = add(add(record, 2), n);
+    // fd streams discovery order once it sees result 1001. Also switch
+    // if an unusually long collection outgrows the pending-name arena.
+    if cell(40) == 0 && (cell(35) == 1000 || next > 1100000) {
+        pending(false);
+        set(40, 1)
+    };
+    if cell(40) == 1 { send_path(start, n, directory) } else {
+        set(add(100000, cell(35)), record);
+        set(record, n);
+        set(add(record, 1), if directory { 1 } else { 0 });
+        copy(add(record, 2), start, n);
+        set(41, sub(next, 105000));
+        inc(35)
+    }
 }
 
 // Frame fields are the next entry, end, path length with slash, device
