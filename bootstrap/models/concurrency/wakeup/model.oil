@@ -1,0 +1,46 @@
+// Phase 0 is running, 1 checked an empty slot, 2 asleep. Bit 2 is the
+// sticky permit. A notify wakes an existing sleeper or posts a permit.
+fn advance(state: u64, action: u64, actor: u64, now: u64) -> u64 {
+    let phase = state & 3;
+    let permit = state & 4;
+    if action == 0 && phase == 0 {
+        if permit == 0 { 1 } else { 0 }
+    } else {
+        if action == 1 && phase == 1 { park(permit) } else {
+            if action == 2 {
+                if phase == 2 { 0 } else { state | 4 }
+            } else { state }
+        }
+    }
+}
+
+// Visible states 10 and 11 hold one permit. Multiple posts coalesce.
+fn visible(state: u64) -> u64 {
+    if (state & 4) != 0 { 10 + (state & 3) } else { state }
+}
+
+fn expected(state: u64, action: u64, actor: u64, now: u64) -> u64 {
+    if action == 0 {
+        if state == 0 { 1 } else { if state == 10 { 0 } else { state } }
+    } else {
+        if action == 1 {
+            if state == 1 { 2 } else { if state == 11 { 0 } else { state } }
+        } else {
+            if state == 2 { 0 } else { 10 + state % 10 }
+        }
+    }
+}
+
+fn valid(state: u64) -> bool {
+    state <= 2 || state == 4 || state == 5
+}
+
+model StickyWakeup {
+    initial 0;
+    actions 3;
+    actors 1;
+    step advance;
+    reference expected;
+    observe visible;
+    invariant valid;
+}

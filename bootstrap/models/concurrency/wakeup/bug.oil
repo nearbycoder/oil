@@ -1,0 +1,4 @@
+// The waiter parks on the strength of an earlier observation.
+fn park(permit: u64) -> u64 {
+    permit | 2
+}

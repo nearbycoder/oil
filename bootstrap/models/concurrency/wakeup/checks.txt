@@ -1,0 +1,8 @@
+7 1
+# Check, post, park. A post that arrives before the check also survives.
+0 00000 00020 00010
+0 00020 00000
+# Repeated posts coalesce. Posts to a sleeper wake it directly.
+1 00020 00020 00000 00000
+2 00000 00010
+0 00000 00010 00029

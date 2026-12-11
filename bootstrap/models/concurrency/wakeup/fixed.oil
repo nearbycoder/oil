@@ -1,0 +1,4 @@
+// Recheck the sticky permit when committing to sleep.
+fn park(permit: u64) -> u64 {
+    if permit == 0 { 2 } else { 0 }
+}

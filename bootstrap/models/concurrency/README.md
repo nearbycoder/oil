@@ -1,0 +1,71 @@
+# Testing concurrency with Oil
+
+A schedule can put a post between a waiter's check and its decision to
+sleep. These [models](../README.md) make that boundary an explicit event.
+Each example comes with a faulty transition, a repair, an independent
+reference and a saved failure trace.
+
+Run from the repository root on Linux x64 or ARM64. Pass example names
+after the script to limit the run. Set `QEMU_AARCH64` to the user-mode
+emulator on x64 to compile and run every check again with the ARM64 seed.
+
+```sh
+bootstrap/models/concurrency/verify.sh
+bootstrap/models/concurrency/verify.sh wakeup
+```
+
+To reproduce a failure from the repository root, run this in Bash.
+The faulty build deliberately exits 1. The repair must exit 0.
+
+```bash
+(
+    set -eu
+    cd bootstrap/models/concurrency
+    case "$(uname -m)" in
+        x86_64) oil=../../seeds/oil-linux-x64 ;;
+        aarch64) oil=../../seeds/oil-linux-arm64 ;;
+        *) exit 1 ;;
+    esac
+    example=wakeup
+    d=$(mktemp -d)
+    trap 'rm -rf "$d"' EXIT
+    extra=()
+    if [[ -f $example/helpers.oil ]]; then extra+=("$example/helpers.oil"); fi
+    for variant in bug fixed; do
+        "$oil" model "${extra[@]}" "$example/$variant.oil" "$example/model.oil" -o "$d/$variant"
+    done
+    token=$(sed -n 's/.*"replay":"\([^"]*\)".*/\1/p' "$example/failure.json")
+    "$d/bug" --replay "$token" || test "$?" = 1
+    "$d/fixed" --replay "$token"
+)
+```
+
+## How the checks work
+
+[verify.sh](verify.sh) checks every generated failure against the saved
+JSON, including its reduced trace. It replays both schedules on both
+versions and drops each event in turn from the smaller one to confirm
+single-event minimality. The repair runs 4,096 seeded schedules of 256
+events and hand-written regression cases.
+
+[explore.oil](explore.oil) also checks every event word of a given depth.
+The first line of each `checks.txt` gives the depth and the number of
+delay choices, starting at zero. The alphabet size is the product of
+actor, action and delay counts. Each path number in that base encodes
+events least significant digit first, with actor varying fastest, then
+action, then delay. Every prefix must preserve the invariant and match
+the reference. Each following test line specifies a final observation
+and five-digit events (two actor digits, two action digits, one delay).
+
+All simulation and exploration runs in freestanding Oil. Bash and standard
+Unix tools build the examples and compare reports. The scheduling model
+uses sequential transitions and a virtual clock. Real threads, I/O and
+interleavings within one event are outside the search.
+
+## Lost wakeup
+
+In [wakeup](wakeup/model.oil), action 0 checks a sticky permit, 1 commits
+to sleep and 2 posts. The [failure](wakeup/failure.json) leaves a waiter
+asleep with a posted permit. The [repair](wakeup/fixed.oil) checks again
+when parking. A single waiter suffices because the post itself represents
+the other side of the race. Multiple unconsumed posts coalesce.
