@@ -9,6 +9,7 @@ typedef struct {
     size_t size;
     pcre2_code *code;
     pcre2_match_data *match;
+    unsigned captures;
 } og_pattern;
 
 typedef enum { OG_LINES, OG_COUNT, OG_OCCURRENCES, OG_FILES, OG_WITHOUT } og_mode;
@@ -20,7 +21,9 @@ static struct {
     o_bool fixed, word, full, invert, bytes, no_messages;
     og_mode mode;
     o_bool only, column, hide_number, heading, vimgrep, printed;
-    char *replacement;
+    char *replacement, *separator;
+    o_num before, after;
+    o_bool passthru, no_separator, text, stop;
     o_num max;
     o_bool limited, quiet, include_zero, filename, number, offset, nul, null_data, crlf;
     o_bool initialized, failed, hit, pattern_given;
@@ -206,7 +209,37 @@ static o_num o_search_option(o_bytes name, o_bytes value) {
         og.crlf = 1;
     else if (OG_OPT("no-crlf"))
         og.crlf = 0;
-    else if (OG_OPT("max-count")) {
+    else if (OG_OPT("text"))
+        og.text = 1;
+    else if (OG_OPT("binary") || OG_OPT("no-text"))
+        og.text = 0;
+    else if (OG_OPT("passthru"))
+        og.passthru = 1;
+    else if (OG_OPT("no-passthru"))
+        og.passthru = 0;
+    else if (OG_OPT("stop-on-nonmatch"))
+        og.stop = 1;
+    else if (OG_OPT("no-stop-on-nonmatch"))
+        og.stop = 0;
+    else if (OG_OPT("no-context-separator"))
+        og.no_separator = 1;
+    else if (OG_OPT("context-separator")) {
+        if (memchr(value.p, 0, value.n))
+            return og_error("NUL in context separator");
+        free(og.separator);
+        og.separator = og_copy(value);
+        if (!og.separator)
+            return og_error("allocation failed");
+        og.no_separator = 0;
+    } else if (OG_OPT("context") || OG_OPT("before-context") || OG_OPT("after-context")) {
+        o_result x = o_parse_u64(value);
+        if (!x.ok)
+            return og_error("invalid context line count");
+        if (!OG_OPT("after-context"))
+            og.before = x.value;
+        if (!OG_OPT("before-context"))
+            og.after = x.value;
+    } else if (OG_OPT("max-count")) {
         o_result x = o_parse_u64(value);
         if (!x.ok)
             return og_error("invalid --max-count");
@@ -243,6 +276,8 @@ static o_num o_search_init(void) {
         }
     }
     uint32_t flags = og.bytes ? 0 : PCRE2_UTF | PCRE2_UCP | PCRE2_MATCH_INVALID_UTF;
+    if (og.null_data)
+        flags |= PCRE2_DOLLAR_ENDONLY;
     if (insensitive)
         flags |= PCRE2_CASELESS;
     for (size_t i = 0; i < og.length; i++) {
@@ -296,6 +331,7 @@ static og_pattern *og_find(o_bytes line, size_t at) {
             og_error("pattern matching failed");
             return NULL;
         }
+        p->captures = (unsigned)rc;
         PCRE2_SIZE *ov = pcre2_get_ovector_pointer(p->match);
         if (ov[0] < first) {
             first = ov[0];
@@ -395,7 +431,7 @@ static o_num og_replace(og_pattern *p, o_bytes line) {
                 continue;
             id = group;
         }
-        if (id >= pcre2_get_ovector_count(p->match))
+        if (id >= p->captures)
             continue;
         PCRE2_SIZE *pair = pcre2_get_ovector_pointer(p->match) + 2 * id;
         if (pair[0] == PCRE2_UNSET || pair[1] < pair[0] || pair[1] > line.n)
@@ -468,6 +504,78 @@ static void og_render(o_bytes path, og_row row, o_bytes line, og_pattern *match)
     }
 }
 
+// Retain at most the requested preceding lines. Already printed context
+// never enters the queue. Adjacent selected groups therefore join naturally.
+typedef struct og_pending {
+    og_row row;
+    struct og_pending *next;
+} og_pending;
+
+typedef struct {
+    og_pending *head, *tail;
+    o_num length, last, remaining;
+} og_context;
+
+static void og_context_line(o_bytes path, og_row row) {
+    og_prefix(path, row.number, row.offset, 0, '-');
+    o_put_bytes(row.text, 0);
+    og_end(row.terminated);
+}
+
+static void og_pop(og_context *ctx) {
+    og_pending *node = ctx->head;
+    ctx->head = node->next;
+    if (!ctx->head)
+        ctx->tail = NULL;
+    ctx->length--;
+    free((void *)node->row.text.p);
+    free(node);
+}
+
+static void og_before(og_context *ctx, o_bytes path, og_row row) {
+    if (og.passthru || ctx->remaining) {
+        og_context_line(path, row);
+        ctx->last = row.number;
+        if (ctx->remaining)
+            ctx->remaining--;
+    } else if (og.before) {
+        if (ctx->length == og.before)
+            og_pop(ctx);
+        og_pending *node = malloc(sizeof *node);
+        if (!node) {
+            og_error("context allocation failed");
+            return;
+        }
+        row.text.p = (unsigned char *)og_copy(row.text);
+        if (!row.text.p) {
+            free(node);
+            og_error("context allocation failed");
+            return;
+        }
+        *node = (og_pending){.row = row};
+        if (ctx->tail)
+            ctx->tail->next = node;
+        else
+            ctx->head = node;
+        ctx->tail = node;
+        ctx->length++;
+    }
+}
+
+static void og_flush_before(og_context *ctx, o_bytes path, og_row row) {
+    o_num first = ctx->head ? ctx->head->row.number : row.number;
+    if ((og.before || og.after) && !og.no_separator && ctx->last && first > ctx->last + 1) {
+        fputs(og.separator ? og.separator : "--", stdout);
+        og_end(0);
+    }
+    while (ctx->head) {
+        og_context_line(path, ctx->head->row);
+        og_pop(ctx);
+    }
+    ctx->last = row.number;
+    ctx->remaining = og.after;
+}
+
 static o_num o_search_file(o_bytes path) {
     if (!og.initialized)
         return og_error("call search_init first");
@@ -483,7 +591,11 @@ static o_num o_search_file(o_bytes path) {
     char *buf = NULL;
     size_t cap = 0;
     o_num count = 0, selected = 0, offset = 0, number = 0;
-    while (selected < og.max) {
+    og_context ctx = {0};
+    o_bool displaying = og.mode == OG_LINES && !og.quiet;
+    o_bool binary = 0, started = 0;
+    o_num binary_offset = 0;
+    while (selected < og.max || ctx.remaining || (displaying && og.passthru)) {
         ssize_t n = getdelim(&buf, &cap, og_delimiter(), f);
         if (n < 0) {
             if (!feof(f))
@@ -496,21 +608,45 @@ static o_num o_search_file(o_bytes path) {
         if (og.crlf && terminated && line.n && line.p[line.n - 1] == '\r')
             line.n--;
         number++;
-        og_pattern *match = og_find(line, 0);
+        if (!binary && !og.null_data && !og.text) {
+            const unsigned char *nul = memchr(line.p, 0, line.n);
+            if (nul) {
+                binary = 1;
+                binary_offset = offset + (nul - line.p);
+            }
+        }
+        og_row row = {text, number, offset, terminated};
+        og_pattern *match = selected < og.max ? og_find(line, 0) : NULL;
         if (og.failed)
             break;
-        if ((match != NULL) != og.invert) {
+        o_bool keep = selected < og.max && ((match != NULL) != og.invert);
+        if (!keep && og.stop && selected)
+            break;
+        if (!started && displaying && !binary && (og.passthru || keep)) {
+            if (og.heading && og.filename) {
+                if (og.printed)
+                    putchar_unlocked(og_delimiter());
+                og_path(path, og_delimiter());
+                og.printed = 1;
+            }
+            started = 1;
+        }
+        if (keep) {
             selected++;
             if (og.quiet || og.mode == OG_FILES || og.mode == OG_WITHOUT)
                 break;
-            if (og.mode == OG_LINES) {
-                if (og.heading && og.filename && selected == 1) {
-                    if (og.printed)
-                        putchar_unlocked(og_delimiter());
-                    og_path(path, og_delimiter());
-                    og.printed = 1;
+            if (displaying) {
+                if (binary) {
+                    if (og.filename) {
+                        og_path(path, ':');
+                        putchar_unlocked(' ');
+                    }
+                    printf("binary file matches (found \"\\0\" byte around offset %llu)\n",
+                           binary_offset);
+                    break;
                 }
-                og_render(path, (og_row){text, number, offset, terminated}, line, match);
+                og_flush_before(&ctx, path, row);
+                og_render(path, row, line, match);
             }
             count++;
             if (match && og.mode == OG_OCCURRENCES)
@@ -519,11 +655,14 @@ static o_num o_search_file(o_bytes path) {
                         break;
                     count++;
                 }
-            if (og.failed)
-                break;
-        }
+        } else if (displaying && !binary)
+            og_before(&ctx, path, row);
+        if (og.failed)
+            break;
         offset += n;
     }
+    while (ctx.head)
+        og_pop(&ctx);
     free(buf);
     if (f != stdin)
         fclose(f);
@@ -552,6 +691,7 @@ static o_num o_search_finish(void) {
         pcre2_match_data_free(p->match);
         pcre2_code_free(p->code);
     }
+    free(og.separator);
     free(og.replacement);
     free(og.patterns);
     memset(&og, 0, sizeof og);

@@ -35,6 +35,11 @@ cases = [
     (["regexp=a", "null-data", "line-number"], b"a\0b\0ca\nac"),
     (["regexp=!$", "crlf"], sample),
     (["regexp=ab", "max-count=0"], sample),
+    (["regexp=a$", "null-data"], b"a\n\0b\0a\0"),
+    (["regexp=a(b)?", "replace=<$1>"], b"ab a\n"),
+    (["regexp=a", "text", "line-number"], b"a\x00a\n"),
+    (["regexp=ab", "quiet"], b"nothing"),
+    (["regexp=ab", "passthru"], b"nothing"),
     (["regexp=ab", "max-count=-1"], sample),
     (["regexp=", "count-matches"], sample),
     (["regexp=ab", "only-matching", "column", "byte-offset"], sample),
@@ -52,6 +57,26 @@ cases = [
     (["regexp=", "line-number", "replace=-"], b"ab\nxyz"),
     (["regexp=$", "line-number", "replace=-"], b"ab\nxyz"),
 ]
+
+
+for context in [
+    ["context=1"],
+    ["context=3"],
+    ["before-context=3"],
+    ["after-context=1"],
+    ["passthru"],
+    ["context=1", "context-separator=xx"],
+    ["context=1", "no-context-separator"],
+    ["passthru", "max-count=1"],
+    ["after-context=2", "max-count=1"],
+    ["stop-on-nonmatch"],
+    ["context=1", "only-matching"],
+    ["context=1", "column", "byte-offset", "with-filename"],
+]:
+    cases.append((["regexp=ab", "line-number", *context], b"0\nab\n2\n3\n4\n5\nab\nab\n8\n"))
+
+for mode in [[], ["binary"], ["text"], ["count"], ["files-with-matches"], ["quiet"]]:
+    cases.append((["regexp=ab", *mode], b"x\n\x00ab\nab\n"))
 
 
 def verify():
