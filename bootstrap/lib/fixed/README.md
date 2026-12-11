@@ -195,3 +195,17 @@ error 4. It resolves the nearest millionth of the parameter using 20
 exact comparisons. `fixed_bezier_ease(time, x1, y1, x2, y2)` then evaluates
 y at that parameter. Y controls may overshoot. Very large y controls
 can amplify the half-tick parameter rounding error.
+
+## Angles and shortest paths
+
+Compile [angles.oil](angles.oil) after `fixed.oil`. Angles are encoded
+turns. One tick is 0.00036 degrees.
+
+* `fixed_wrap_turn(angle)` returns a value in [0, 1). `fixed_from_degrees`
+  and `fixed_to_degrees` convert encoded values without wrapping. Degree
+  conversion returns error 2 when the result is too large.
+* `fixed_turn_delta(a, b)` returns the shortest signed rotation from A
+  to B. Opposite headings choose the positive half turn.
+  `fixed_lerp_turn(a, b, t)` follows that route with encoded progress
+  and returns a wrapped angle. Exact half-tick positions round toward
+  increasing turns.

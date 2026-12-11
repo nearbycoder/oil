@@ -53,5 +53,12 @@ fn main() -> unit needs { args, stdout } {
             probe_emit(fixed_bezier_parameter(a, b, d));
             probe_emit(fixed_bezier_ease(a, b, c, d, e))
         };
+        if equal(group, "turns") {
+            probe_emit(fixed_wrap_turn(a));
+            probe_emit(fixed_from_degrees(a));
+            probe_emit(fixed_to_degrees(a));
+            probe_emit(fixed_turn_delta(a, b));
+            probe_emit(fixed_lerp_turn(a, b, c))
+        };
     }
 }

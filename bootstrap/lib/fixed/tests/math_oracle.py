@@ -263,6 +263,31 @@ def timing():
         yield (a, b, c, d, e), {"inverse": parameter, "ease": value}
 
 
+def turns():
+    rng = Random(51428)
+    values = EDGE + [Z-S//2, Z+S//2, Z+1, Z+S-1, Z+180, Z-180, Z+S//4]
+    samples = [(a, b, Z+S//2) for a, b in product(values, repeat=2)]
+    samples.extend((Z-S//4, Z+S//4, t) for t in values)
+    samples.extend((rng.randrange(2*Z+1), rng.randrange(2*Z+1),
+                    Z+rng.randint(0, S)) for _ in range(512))
+    for a, b, t in samples:
+        phase = (a-Z) % S
+        delta = (b-a) % S
+        if delta > S//2:
+            delta -= S
+        angle = "e1"
+        if valid(a, b, t):
+            p = Fraction(t-Z, S)
+            angle = Z + math.floor(phase+delta*p+Fraction(1, 2)) % S if 0 <= p <= 1 else "e5"
+        yield (a, b, t), {
+            "wrap": Z+phase if valid(a) else "e1",
+            "from degrees": encoded(Fraction(a-Z, 360*S)) if valid(a) else "e1",
+            "to degrees": encoded(Fraction((a-Z)*360, S)) if valid(a) else "e1",
+            "short delta": Z+delta if valid(a, b) else "e1",
+            "lerp": angle,
+        }
+
+
 if __name__ == "__main__":
     groups = {"root": roots}
     groups["lengths"] = lengths
@@ -273,5 +298,6 @@ if __name__ == "__main__":
     groups["cycles"] = cycles
     groups["paths"] = paths
     groups["timing"] = timing
+    groups["turns"] = turns
     count = sum(verify(sys.argv[1:], name, list(cases())) for name, cases in groups.items())
     print(f"{count} geometry and motion comparisons passed for {Path(sys.argv[-1]).name}")
