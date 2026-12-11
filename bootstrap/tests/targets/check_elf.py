@@ -63,8 +63,8 @@ def check_elf(image, target):
         raise ValueError("overlapping file ranges")
     if code.offset or code.filesz != len(image) or code.memsz != code.filesz:
         raise ValueError("executable mapping must cover exactly the file")
-    if workspace.offset or workspace.filesz or workspace.memsz != 32 * 1024 * 1024:
-        raise ValueError("expected a zero-filled 32 MiB workspace")
+    if workspace.offset or workspace.filesz or workspace.memsz != 40 * 1024 * 1024 + 8:
+        raise ValueError("expected a zero-filled workspace, snapshot cursor and arena")
     if (code.vaddr, workspace.vaddr) != (0x400000, 0x10000000):
         raise ValueError("unexpected load addresses")
     if code.paddr != code.vaddr or workspace.paddr != workspace.vaddr:

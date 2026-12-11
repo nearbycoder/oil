@@ -135,6 +135,24 @@ uses it for executable files and [Crude](https://github.com/nearbycoder/crude)
 uses it for PNG output. These primitives are synchronous. Invalid ranges
 or I/O failures exit with status 2.
 
+### Stable strings from input
+
+`bytes_from_cells(start: u64, length: u64) -> bytes needs { native }`
+copies consecutive cells to an immutable, NUL-terminated string. Each cell
+must contain a byte in 1–255. The [snapshot example](snapshots.oil) reads
+a key from stdin and reuses its cells without changing the old key. The
+same conversion works on text received through `local_read`. Keep arbitrary
+binary data in cells.
+
+The start must be at most 4,194,304 and length must be at most
+`4194304 - start`. An empty range at the end is valid. Every call uses
+length + 1 bytes, including the terminator, from a private 8 MiB arena
+outside the workspace. Strings live until process exit. Cache stable keys
+instead of allocating one per frame. `bytes_remaining() -> u64 needs { native }`
+reports the unused capacity, initially 8,388,608. Check `length < bytes_remaining()`
+before copying. An invalid range, zero byte, value above 255 or exhausted
+arena stops the program with status 2. Validate untrusted input first.
+
 ## Local streams and time
 
 Both Linux targets support one blocking [Unix-domain stream](https://man7.org/linux/man-pages/man7/unix.7.html)

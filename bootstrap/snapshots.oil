@@ -1,0 +1,45 @@
+// Snapshot a key from stdin, then reuse its source cells.
+fn key() -> bytes needs { stdin, native } {
+    for i in range(3) {
+        let saved = put_cell(4194301 + i, read_byte());
+    };
+    bytes_from_cells(4194301, 3)
+}
+
+fn main() -> unit needs { args, native, stdin, stdout } {
+    if equal(arg(0), "range") {
+        print(bytes_from_cells(4194303, 2))
+    };
+    if equal(arg(0), "start") {
+        print(bytes_from_cells(18446744073709551615, 0))
+    };
+    if equal(arg(0), "length") {
+        print(bytes_from_cells(1, 18446744073709551615))
+    };
+    if equal(arg(0), "fill") || equal(arg(0), "full") {
+        for i in range(4095) {
+            let written = put_cell(i, 65);
+        };
+        for j in range(2048) {
+            let text = bytes_from_cells(0, 4095);
+        };
+        if equal(arg(0), "full") {
+            print(bytes_from_cells(0, 0))
+        };
+        print(bytes_remaining())
+    } else {
+        let original = key();
+        let changed = put_cell(4194301, 98);
+        let copy = bytes_from_cells(4194301, 3);
+        let high = put_cell(4194303, 255);
+        let last = bytes_from_cells(4194303, 1);
+        let empty = bytes_from_cells(4194304, 0);
+        if equal(original, "key") && equal(copy, "bey") && equal(empty, "") {
+            print(original);
+            print(copy);
+            print(byte_or(last, 0, 0));
+            print(len(last));
+            print(bytes_remaining())
+        }
+    }
+}

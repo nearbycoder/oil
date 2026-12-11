@@ -253,7 +253,9 @@ fn elf() -> unit needs { native } {
     quad(268435456);
     quad(268435456);
     quad(0);
-    quad(33554432);
+    // 32 MiB of cells, an 8-byte private cursor and 8 MiB of immutable
+    // byte snapshots. No cell operation can address the cursor or strings.
+    quad(41943048);
     quad(65536);
     // Preserve argv in r15/x28. r14/x27 is private stream state, initially
     // closed. High 32 bits hold a generation and low 32 bits hold fd + 1.
@@ -424,6 +426,11 @@ fn runtime() -> unit needs { native } {
     local_runtime();
     // Constant for the machine executing the generated program.
     builtin("is_arm64", 0, 1, 0, "31c0", "200080d2");
+    // Check start <= 2^22 and length <= 2^22 - start before copying.
+    // At 0x12000000 the cursor counts committed bytes, including each NUL.
+    // Append only cells 1..255 and commit after writing the terminator.
+    builtin("bytes_from_cells", 11, 3, 1, "483d000040007753ba000040004829c24839d1774641b8000000124d8b084d8d5409014981fa00008000772f488d34c5000000104b8d44080831d24839ca7427488b3cd64885ff74124881ffff000000770940883c1048ffc2ebe0bf02000000b83c0000000f05c60408004d8910", "0208a0d2420000eb030300543f0002ebc80200540340a2d2640040f98500018ba50400910610a0d2bf0006ebe80100540600a2d2c60c008b6000048b00200091070080d2ff0001eb60010054c87867f8c80000b41ffd03f18800005408682738e7040091f8ffff17400080d2a80b80d2010000d41f682138650000f9");
+    builtin("bytes_remaining", 0, 1, 1, "b800008000482b042500000012", "0010a0d20140a2d2210040f9000001cb");
     // Pack the low bytes of up to 4096 consecutive slots. Retry a partial write.
     builtin("write_cells", 11, 1, 5, "4881f900100000775149c7c0000040004929c84c39c077424881ec00100000488d34c50000001031d24839ca740b8a04d688041448ffc2ebf04889e6bf010000004885d27420b8010000000f054885c07e084829c24801c6ebe7bf02000000b83c0000000f054881c40010000031c0", "3f0440f1280300540208a0d2420001cb1f0002eba8020054ff0740d10300a2d2630c008b020080d25f0001eba000005464844038e46b223842040091fbffff17e1030091820100b4080880d2200080d2010000d41f0000f18d000054420000cb2100008bf8ffff17400080d2a80b80d2010000d4ff074091000080d2");
     builtin("wrap_add", 11, 1, 0, "4801c8", "0000018b");

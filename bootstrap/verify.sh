@@ -86,6 +86,25 @@ reject 'fn main()->unit { while false { print(1) } }' 'missing effect'
 reject 'fn f()->u64 { while false { let i=0; }; i }' 'unknown binding'
 reject 'fn f(d:u64)->u64 { while d>0 { let x=1/d; }; 1/d }' 'division'
 reject 'fn f(d:u64)->unit { while d==0 { let x=1/d; } }' 'division'
+reject 'fn main()->unit { let x=bytes_from_cells(0,1); }' 'missing effect'
+reject 'fn main()->unit { let x=bytes_remaining(); }' 'missing effect'
+reject 'fn main()->unit needs {native} { let x=bytes_from_cells(0,true); }' 'invalid arguments'
+snapshots() {
+    local arg rc
+    test "$(printf key | "$@")" = $'key\nbey\n255\n1\n8388597'
+    test "$("$@" fill)" = 0
+    for arg in range start length full nul eof; do
+        rc=0
+        case "$arg" in
+            nul) printf 'k\0y' | "$@" nul >"$d/invalid-snapshot" || rc=$? ;;
+            eof) printf ke | "$@" eof >"$d/invalid-snapshot" || rc=$? ;;
+            *) "$@" "$arg" </dev/null >"$d/invalid-snapshot" || rc=$? ;;
+        esac
+        test "$rc" = 2 && test ! -s "$d/invalid-snapshot" || exit 1
+    done
+}
+"$first" build snapshots.oil -o "$d/snapshots"
+snapshots "$d/snapshots"
 reject 'fn f(d:u64)->u64 { 1%0 }' 'division'
 reject 'fn f(d:u64)->u64 { if d>0 {1} else {1/d} }' 'division'
 reject 'fn f(d:u64)->u64 { if d==0 {1%d} else {0} }' 'division'
@@ -119,6 +138,10 @@ rc=0
 test "$rc" = 2 && test ! -s "$d/bytes" || exit 1
 models/verify.sh "$d/third" "$host"
 if [[ -n ${QEMU_AARCH64:-} ]]; then
+    "$QEMU_AARCH64" "$d/linux-arm64" build snapshots.oil -o "$d/snapshots-arm"
+    "$first" build snapshots.oil -o "$d/snapshots-cross" --target linux-arm64
+    cmp "$d/snapshots-cross" "$d/snapshots-arm"
+    snapshots "$QEMU_AARCH64" "$d/snapshots-arm"
     "$QEMU_AARCH64" "$d/linux-arm64" build while.oil -o "$d/while-arm"
     "$first" build while.oil -o "$d/while-cross" --target linux-arm64
     cmp "$d/while-cross" "$d/while-arm"
