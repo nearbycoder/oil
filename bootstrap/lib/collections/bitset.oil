@@ -98,3 +98,45 @@ fn bitset_next(h: u64, start: u64) -> result needs { native } {
         }
     }
 }
+
+// Mutate the left operand. Equal handles are valid, so read both words
+// before each write. Each operation preserves the zero padding invariant.
+fn bitset_combine(left: u64, right: u64, op: u64) -> result needs { native } {
+    if !coll_is(left, 7) || !coll_is(right, 7) {
+        err(2)
+    } else {
+        if coll_limit(left) != coll_limit(right) {
+            err(1)
+        } else {
+            let size = fold i in range(bitset_words(left)) with total = 0 {
+                let pos = wrap_add(i, 3);
+                let a = coll_read(left, pos);
+                let b = coll_read(right, pos);
+                let word = if op == 1 { a | b } else {
+                    if op == 2 { a & b } else {
+                        if op == 3 { a ^ (a & b) } else { a ^ b }
+                    }
+                };
+                coll_write(left, pos, word);
+                wrap_add(total, count_ones(word))
+            };
+            coll_resize(left, size)
+        }
+    }
+}
+
+fn bitset_union(left: u64, right: u64) -> result needs { native } {
+    bitset_combine(left, right, 1)
+}
+
+fn bitset_intersect(left: u64, right: u64) -> result needs { native } {
+    bitset_combine(left, right, 2)
+}
+
+fn bitset_subtract(left: u64, right: u64) -> result needs { native } {
+    bitset_combine(left, right, 3)
+}
+
+fn bitset_xor(left: u64, right: u64) -> result needs { native } {
+    bitset_combine(left, right, 4)
+}

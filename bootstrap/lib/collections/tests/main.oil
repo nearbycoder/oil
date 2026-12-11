@@ -7,5 +7,6 @@ fn main() -> unit needs { native } {
     test_set();
     test_map();
     test_counts();
-    test_bitset()
+    test_bitset();
+    test_set_algebra()
 }

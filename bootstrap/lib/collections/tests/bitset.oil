@@ -38,3 +38,36 @@ fn test_bitset() -> unit needs { native } {
     expect(bitset_clear(h), 0);
     expect(bitset_next(h, 0), 4194303)
 }
+
+fn test_set_algebra() -> unit needs { native } {
+    let arena = value(coll_arena(0, 100));
+    let even = value(bitset_new(arena, 133));
+    let triple = value(bitset_new(arena, 133));
+    let h = value(bitset_new(arena, 133));
+    let smaller = value(bitset_new(arena, 132));
+    for i in range(133) {
+        if i % 2 == 0 { expect(bitset_insert(even, i), 1) };
+        if i % 3 == 0 { expect(bitset_insert(triple, i), 1) }
+    };
+    expect(bitset_union(h, even), 67);
+    expect(bitset_union(h, triple), 89);
+    expect(bitset_union(h, h), 89);
+    failure(bitset_union(h, smaller), 1);
+    failure(bitset_intersect(arena, h), 2);
+    for i in range(133) {
+        expect(bitset_has(h, i), if i % 2 == 0 || i % 3 == 0 { 1 } else { 0 })
+    };
+    expect(bitset_subtract(h, even), 22);
+    for i in range(133) {
+        expect(bitset_has(h, i), if i % 2 != 0 && i % 3 == 0 { 1 } else { 0 })
+    };
+    expect(bitset_xor(h, triple), 23);
+    for i in range(133) { expect(bitset_has(h, i), if i % 6 == 0 { 1 } else { 0 }) };
+    expect(bitset_intersect(even, triple), 23);
+    expect(bitset_xor(h, even), 0);
+    expect(bitset_intersect(even, even), 23);
+    expect(bitset_next(even, 132), 132);
+    expect(bitset_next(even, 133), 133);
+    expect(bitset_subtract(even, even), 0);
+    expect(bitset_xor(triple, triple), 0)
+}
