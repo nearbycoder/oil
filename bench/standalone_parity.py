@@ -2,8 +2,11 @@
 
 import json
 import os
+import platform
 import selectors
+import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from dataclasses import dataclass
@@ -212,3 +215,97 @@ def experiment(case, command, env=ENV):
         if not native.error and native.status == case.spec["status"]:
             oil = execute(command, case.spec, root, env)
         return compare(case, native, oil)
+
+
+HOST = "linux-x64"
+ARM = "linux-arm64"
+
+
+def describe_program(name, env):
+    path = shutil.which(name, path=env["PATH"])
+    if path is None:
+        raise ValueError(f"missing executable: {name}")
+    path = Path(path).absolute()
+    version = subprocess.check_output(
+        [path, "--version"], env=env, timeout=TIMEOUT, text=True, stderr=subprocess.STDOUT
+    ).splitlines()
+    if not version:
+        raise ValueError(f"missing version: {name}")
+    return path, {"version": version[0], "sha256": sha(path.read_bytes())}
+
+
+def runner(target, qemu=None):
+    if target == HOST and not qemu:
+        return [], ENV, {"kind": "native"}
+    if target != ARM:
+        raise ValueError("QEMU is only supported for linux-arm64")
+    name = qemu or os.getenv("QEMU_ARM64") or os.getenv("QEMU_AARCH64") or "qemu-aarch64"
+    # The local emulator can have shared libraries outside the system path.
+    # The ELF guest is freestanding. Keep the native reference environment clean.
+    env = ENV.copy()
+    if os.getenv("LD_LIBRARY_PATH"):
+        env["LD_LIBRARY_PATH"] = os.environ["LD_LIBRARY_PATH"]
+    executable, info = describe_program(name, env)
+    return [executable], env, {"kind": "qemu", **info}
+
+
+def build(root, tools, target, prefix=(), env=ENV):
+    """Rebuild seed and images from a private source snapshot.
+
+    ARM cross-builds are also reproduced by the ARM compiler under QEMU for
+    live runs. Rechecking the same image hashes offline needs no emulator.
+    """
+    if (platform.system(), platform.machine()) != ("Linux", "x86_64"):
+        raise ValueError("freestanding parity requires a Linux x64 build host")
+    if target not in (HOST, ARM):
+        raise ValueError("unknown target")
+    native = root / HOST
+    native.mkdir()
+    info = freestanding.build_tools(root, native, tools)
+    lab = root / target
+    digest = info["compiler_sha256"]
+    if target == ARM:
+        lab.mkdir()
+        seed = f"seeds/oil-{target}"
+        digest = sha((BOOT / seed).read_bytes())
+        sums = [line.split() for line in (BOOT / "SHA256SUMS").read_text().splitlines()]
+        if [h for h, path in sums if path == seed] != [digest]:
+            raise ValueError("ARM64 seed checksum mismatch")
+        for program, sources in {"oil": ["oil.oil"], **info["sources"]}.items():
+            image = lab / program
+            args = ["build", *sources, "-o"]
+            subprocess.run(
+                [root / "oil", *args, image, "--target", target],
+                cwd=root,
+                env={},
+                check=True,
+                timeout=60,
+            )
+            if program == "oil" and sha(image.read_bytes()) != digest:
+                raise ValueError("ARM64 compiler did not reproduce the checked seed")
+            if prefix:
+                peer = lab / (program + ".guest")
+                subprocess.run(
+                    [*prefix, lab / "oil", *args, peer, "--target", target],
+                    cwd=root,
+                    env=env,
+                    check=True,
+                    timeout=60,
+                )
+                if peer.read_bytes() != image.read_bytes():
+                    raise ValueError(f"ARM64 compiler produced a different image for {program}")
+        subprocess.run(
+            [
+                sys.executable,
+                BOOT / "tests/targets/check_elf.py",
+                target,
+                lab / "oil",
+                *(lab / tool for tool in tools),
+            ],
+            check=True,
+        )
+    return {
+        **info,
+        "target_seed_sha256": digest,
+        "images": {tool: sha((lab / tool).read_bytes()) for tool in tools},
+    }

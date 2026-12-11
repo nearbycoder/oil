@@ -125,5 +125,59 @@ class BoundedCommands(unittest.TestCase):
             self.assertFalse(a.args[2].exists())
 
 
+class Build(unittest.TestCase):
+    def test_no_emulator_fallback_or_environment_leakage(self):
+        with self.assertRaises(ValueError):
+            parity.runner(parity.ARM, "/no-such-qemu")
+        with self.assertRaises(ValueError):
+            parity.runner(parity.HOST, "unwanted")
+        with mock.patch.dict(
+            "os.environ", {"LD_LIBRARY_PATH": "local", "QEMU_AARCH64": "other", "QEMU_ARM64": ""}
+        ):
+            with mock.patch.object(
+                parity, "describe_program", return_value=("/qemu", {"version": "v"})
+            ) as desc:
+                prefix, env, info = parity.runner(parity.ARM)
+                self.assertEqual(desc.call_args.args[0], "other")
+                self.assertEqual(prefix, ["/qemu"])
+                self.assertEqual(env["LD_LIBRARY_PATH"], "local")
+                self.assertEqual(info["kind"], "qemu")
+            self.assertNotIn("LD_LIBRARY_PATH", parity.runner(parity.HOST)[1])
+
+    def test_arm_must_reproduce_the_seed_before_it_can_execute(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed = root / "seeds/oil-linux-arm64"
+            seed.parent.mkdir()
+            seed.write_bytes(b"arm")
+            sums = root / "SHA256SUMS"
+            sums.write_text("bad  seeds/oil-linux-arm64\n")
+            with (
+                mock.patch.object(parity, "BOOT", root),
+                mock.patch.object(parity.platform, "machine", return_value="x86_64"),
+                mock.patch.object(parity.platform, "system", return_value="Linux"),
+                mock.patch.object(
+                    parity.freestanding,
+                    "build_tools",
+                    return_value={"compiler_sha256": "host", "sources": {}},
+                ),
+                mock.patch.object(parity.subprocess, "run") as run,
+            ):
+                for i, reason in enumerate(["checksum", "reproduce", "different image"]):
+                    work = root / str(i)
+                    work.mkdir()
+
+                    def compile_image(command, i=i, **kwargs):
+                        data = b"arm" if i == 2 and command[0] != "emulator" else b"wrong"
+                        command[-3].write_bytes(data)
+
+                    run.side_effect = compile_image
+                    with self.assertRaisesRegex(ValueError, reason):
+                        parity.build(work, [], parity.ARM, ["emulator"])
+                    self.assertEqual(run.call_count, i)
+                    run.reset_mock()
+                    sums.write_text(parity.sha(b"arm") + "  seeds/oil-linux-arm64\n")
+
+
 if __name__ == "__main__":
     unittest.main()
