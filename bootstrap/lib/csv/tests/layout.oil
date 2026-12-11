@@ -1,0 +1,32 @@
+fn main() -> unit needs { native } {
+    let big = 18446744073709551615;
+    require_true(!csv_valid(big));
+    require_true(csv_span(33554432, 0));
+    require_true(!csv_span(big, 2) && !csv_span(1, big));
+    for i in range(257) {
+        require_true(csv_separator(i) == (i != 10 && i != 13 && i != 34 && i < 256))
+    };
+    expect(value(csv_space(1, 0)), 17);
+    expect(value(csv_space(1, 1)), 18);
+    expect(value(csv_space(1, 8)), 18);
+    expect(value(csv_space(1, 9)), 19);
+    expect(value(csv_space(4194288, 0)), 4194304);
+    reject(csv_space(0, 1), 1);
+    reject(csv_space(big, 1), 1);
+    reject(csv_space(1, big), 1);
+    reject(csv_space(4194288, 1), 1);
+    expect(value(csv_init(4194287, 44, 1, 0)), 17);
+    require_true(csv_valid(4194287));
+    reject(csv_init(4194288, 44, 1, 0), 1);
+    reject(csv_init(big, 44, 1, 0), 1);
+    expect(value(csv_init(32, 9, 2, 1)), 19);
+    reject(csv_init(32, 34, 2, 1), 1);
+    require_true(csv_valid(32) && csv_valid(4194287));
+    expect(csv_get(32, 1), 9);
+    require_true(csv_separate(32, 0, 256));
+    require_true(csv_separate(32, 408, 4096));
+    require_true(!csv_separate(32, 407, 1));
+    require_true(!csv_separate(32, 255, 2));
+    require_true(!csv_separate(32, 0, big));
+    require_true(csv_separate(32, 320, 0))
+}

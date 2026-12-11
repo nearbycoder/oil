@@ -1,0 +1,78 @@
+// CSV handles are starting cell indices. An owner reserves csv_space(...)
+// cells until the last use of a reader, without overlapping another handle.
+// Input and output spans always use packed byte offsets.
+export fn csv_separator(value: u64) -> bool {
+    value < 256 && value != 34 && value != 10 && value != 13
+}
+
+export fn csv_span(start: u64, size: u64) -> bool {
+    start <= 33554432 && size <= wrap_sub(33554432, start)
+}
+
+fn csv_overlap(a: u64, n: u64, b: u64, m: u64) -> bool {
+    n > 0 && m > 0 && a < wrap_add(b, m) && b < wrap_add(a, n)
+}
+
+// The header is followed by one exclusive decoded end per field and
+// the packed data arena. A row containing only empty fields uses no arena.
+export fn csv_space(fields: u64, bytes_limit: u64) -> result {
+    if fields == 0 || fields > 4194288 || bytes_limit > 33554432 {
+        err(1)
+    } else {
+        let cells = wrap_add(wrap_add(16, fields), wrap_add(bytes_limit, 7) / 8);
+        if cells > 4194304 { err(1) } else { ok(cells & 8388607) }
+    }
+}
+
+fn csv_get(reader: u64, slot: u64) -> u64 needs { native } {
+    cell(wrap_add(reader, slot))
+}
+
+fn csv_put(reader: u64, slot: u64, n: u64) -> unit needs { native } {
+    let saved = put_cell(wrap_add(reader, slot), n);
+}
+
+// Cells 0..4 hold the signature, separator, field limit, byte limit and
+// arena start. Cells 5..15 are resettable parser state.
+fn csv_init(reader: u64, separator: u64, fields: u64, bytes_limit: u64) -> result needs { native } {
+    match csv_space(fields, bytes_limit) {
+        ok(n) {
+            if reader > wrap_sub(4194304, n) || !csv_separator(separator) {
+                err(1)
+            } else {
+                let data = wrap_mul(8, wrap_add(wrap_add(reader, 16), fields));
+                csv_put(reader, 0, 1129535025);
+                csv_put(reader, 1, separator);
+                csv_put(reader, 2, fields);
+                csv_put(reader, 3, bytes_limit);
+                csv_put(reader, 4, data);
+                for i in range(11) { csv_put(reader, 5 + i, 0) };
+                ok(n)
+            }
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn csv_valid(reader: u64) -> bool needs { native } {
+    if reader > 4194287 || cell(reader) != 1129535025 { false } else {
+        let fields = csv_get(reader, 2);
+        match csv_space(fields, csv_get(reader, 3)) {
+            ok(n) {
+                reader <= wrap_sub(4194304, n) &&
+                    csv_get(reader, 4) == wrap_mul(8, wrap_add(wrap_add(reader, 16), fields)) &&
+                    csv_separator(csv_get(reader, 1))
+            }
+            err(code) { false }
+        }
+    }
+}
+
+// Only use after checking csv_valid. Reject aliasing the final cell's
+// padding as well, so caller allocation does not depend on alignment.
+fn csv_separate(reader: u64, start: u64, size: u64) -> bool needs { native } {
+    let first = wrap_mul(reader, 8);
+    let used = wrap_add(csv_get(reader, 4), csv_get(reader, 3));
+    let end = wrap_mul(wrap_add(used, 7) / 8, 8);
+    csv_span(start, size) && !csv_overlap(first, wrap_sub(end, first), start, size)
+}
