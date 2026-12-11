@@ -1,3 +1,141 @@
+// Canonicalize only the effective working directory and explicit roots in
+// absolute mode. Discovered child symlinks keep their distinct names.
+// 1482000 holds the absolute working directory, 1486100 the resolved prefix,
+// 1490200 a reversed path and 1494300 the most recent symbolic link target.
+fn queue_path(source: u64, n: u64) -> unit needs { native } {
+    if cell(source) == 47 { set(120, 1) };
+    let count = cell(121);
+    require(wrap_add(count, n) < 4096, "ofd: link expansion too long", n);
+    for i in range(n) {
+        let back = wrap_sub(wrap_sub(n, 1), i);
+        set(wrap_add(wrap_add(1490200, count), i), cell(wrap_add(source, back)))
+    };
+    set(121, wrap_add(count, n))
+}
+
+fn parent_path() -> unit needs { native } {
+    while cell(120) > 1 && cell(wrap_add(1486099, cell(120))) != 47 {
+        set(120, wrap_sub(cell(120), 1))
+    };
+    if cell(120) > 1 { set(120, wrap_sub(cell(120), 1)) }
+}
+
+fn resolve_link(parent: u64) -> unit needs { native, fs } {
+    let path = bytes_from_cells(1486100, cell(120));
+    match file_info(path, 46016, false) {
+        ok(value) {
+            if ((cell(46016) / 4096) & 15) == 10 {
+                inc(122);
+                if cell(122) > 40 { set(123, 1) } else {
+                    match read_link(path, 1494300, 4096) {
+                        ok(length) {
+                            set(120, parent);
+                            queue_path(1494300, length)
+                        }
+                        err(code) { set(123, 1) }
+                    }
+                }
+            }
+        }
+        err(code) { set(123, 1) }
+    }
+}
+
+fn resolve_component() -> unit needs { native, fs } {
+    let before_part = cell(120);
+    let length = cell(121);
+    let tail = wrap_add(1490199, length);
+    if cell(tail) == 47 {
+        set(121, wrap_sub(length, 1))
+    } else {
+        while cell(121) != 0 && cell(wrap_add(1490199, cell(121))) != 47 {
+            set(121, wrap_sub(cell(121), 1))
+        };
+        let n = wrap_sub(length, cell(121));
+        if cell(tail) == 46 && (n == 1 || (n == 2 && cell(wrap_sub(tail, 1)) == 46)) {
+            if n == 2 { parent_path() }
+        } else {
+            let offset = if before_part == 1 { 1 } else { wrap_add(before_part, 1) };
+            let size = wrap_add(offset, n);
+            require(size < 4096, "ofd: resolved path too long", size);
+            if offset > 1 { set(wrap_add(1486100, before_part), 47) };
+            for i in range(n) {
+                set(wrap_add(wrap_add(1486100, offset), i), cell(wrap_sub(tail, i)))
+            };
+            set(120, size);
+            resolve_link(before_part)
+        }
+    }
+}
+
+fn canonical(source: u64, n: u64) -> u64 needs { native, fs } {
+    copy(1486100, 1482000, cell(119));
+    set(120, cell(119));
+    set(121, 0);
+    set(122, 0);
+    set(123, 0);
+    queue_path(source, n);
+    while cell(121) > 0 && cell(123) == 0 { resolve_component() };
+    if cell(123) == 0 { cell(120) } else { 0 }
+}
+
+fn prepare_paths() -> unit needs { native, fs, stderr } {
+    if cell(117) != 0 || cell(118) != 0 || cell(101) != 0 {
+        match cwd(1482000, 4096) {
+            ok(n) { set(119, n) }
+            err(code) {
+                let message = write_error("ofd: cannot read working directory\n");
+                process_exit(1)
+            }
+        };
+        if cell(94) != 0 {
+            let n = canonical(1425000, cell(94));
+            if n == 0 { process_exit(1) };
+            copy(1482000, 1486100, n);
+            set(119, n)
+        };
+        if cell(118) != 0 {
+            match file_read("/proc/sys/kernel/hostname", 92024, 255) {
+                ok(n) {
+                    let len_host = fold i in range(n) with count = 0 {
+                        let c = cell(wrap_add(92024, i));
+                        if count == i && c > 32 && c < 127 { wrap_add(count, 1) } else { count }
+                    };
+                    set(125, len_host)
+                }
+                err(code) { set(125, 0) }
+            }
+        }
+    }
+}
+
+// Full-path searches keep aliases and only strip leading ./ components.
+fn full_path(start: u64, n: u64) -> u64 needs { native } {
+    let end = wrap_add(start, n);
+    if cell(start) == 47 {
+        copy(1416000, start, n);
+        n
+    } else {
+        set(124, start);
+        while wrap_add(cell(124), 1) < end && cell(cell(124)) == 46 && cell(wrap_add(cell(124), 1)) == 47 {
+            set(124, wrap_add(cell(124), 2))
+        };
+        let base = cell(119);
+        copy(1416000, 1482000, base);
+        if base != 1 { set(wrap_add(1416000, base), 47) };
+        let prefix = if base == 1 { 1 } else { wrap_add(base, 1) };
+        let count = wrap_sub(end, cell(124));
+        copy(wrap_add(1416000, prefix), cell(124), count);
+        wrap_add(prefix, count)
+    }
+}
+
+fn full_match(size: u64) -> bool needs { native } {
+    let skip = cell(95);
+    let n = full_path(wrap_add(30000, skip), wrap_sub(size, skip));
+    matches(1416000, n)
+}
+
 // The mutable path occupies 30000..34095. Only directory reads and
 // metadata queries need an immutable snapshot, never routine output.
 fn path_value(n: u64) -> bytes needs { native } {
@@ -103,7 +241,6 @@ fn format_record(start: u64, n: u64) -> unit needs { native, stdout } {
         };
         if code == 260 && !dot { text_range(name, stem) }
     };
-    send_one(if cell(7) == 1 { 0 } else { 10 })
 }
 
 fn plain_record(start: u64, n: u64, directory: bool) -> unit needs { native, stdout } {
@@ -112,7 +249,6 @@ fn plain_record(start: u64, n: u64, directory: bool) -> unit needs { native, std
         send_one(46);
         separator()
     };
-    let ending = if cell(7) == 1 { 0 } else { 10 };
     if cell(24) == 0 {
         let count = if directory { wrap_add(n, 1) } else { n };
         if wrap_add(wrap_add(cell(34), count), 1) > 4096 { flush() };
@@ -120,16 +256,45 @@ fn plain_record(start: u64, n: u64, directory: bool) -> unit needs { native, std
         copy(dest, start, n);
         if directory { set(wrap_add(dest, n), 47) };
         set(34, wrap_add(cell(34), count));
-        send_one(ending)
     } else {
         text_range(start, wrap_add(start, n));
         if directory { separator() };
-        send_one(ending)
     }
 }
 
+fn escape_link() -> unit needs { native, stdout } {
+    send_one(27); send_one(93); send_one(56); send_one(59); send_one(59)
+}
+
+fn end_escape() -> unit needs { native, stdout } { send_one(27); send_one(92) }
+
+fn hex_digit(c: u64) -> u64 {
+    if c < 10 { wrap_add(48, c) } else { wrap_add(55, c) }
+}
+
+fn link_byte(c: u64) -> unit needs { native, stdout } {
+    let safe = (c >= 48 && c <= 58) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
+    if safe || c == 45 || c == 46 || c == 47 || c == 95 || c == 126 {
+        send_one(c)
+    } else {
+        send_one(37); send_one(hex_digit(c / 16)); send_one(hex_digit(c & 15))
+    }
+}
+
+fn start_link(start: u64, n: u64) -> unit needs { native, stdout } {
+    let length = full_path(start, n);
+    escape_link();
+    for i in range(7) { send_one(byte_or("file://", i, 0)) };
+    for i in range(cell(125)) { link_byte(cell(wrap_add(92024, i))) };
+    for i in range(length) { link_byte(cell(wrap_add(1416000, i))) };
+    end_escape()
+}
+
 fn send_path(start: u64, n: u64, directory: bool) -> unit needs { native, stdout } {
-    if cell(97) != 0 { format_record(start, n) } else { plain_record(start, n, directory) }
+    if cell(118) != 0 { start_link(start, n) };
+    if cell(97) != 0 { format_record(start, n) } else { plain_record(start, n, directory) };
+    if cell(118) != 0 { escape_link(); end_escape() };
+    send_one(if cell(7) == 1 { 0 } else { 10 })
 }
 
 // Up to 1,000 results use component order. A slash sorts before any
@@ -403,9 +568,9 @@ fn entry(kind: u64, name: u64, length: u64, prefix: u64, next: u64) -> unit need
         }
     } else { kind };
     let check_rules = cell(80) != 1100000;
-    if check_rules && !stat { let saved_size = child(name, length, prefix); };
+    if (check_rules || cell(101) != 0) && !stat { let saved_size = child(name, length, prefix); };
     if !check_rules || allowed(name, length, prefix, actual == 4) {
-        let selected = actual != 0 && cell(30) >= cell(5) && selected_type(actual) && extensions(name, length) && matches(name, length) && (!sized || size_matches(actual, saved));
+        let selected = actual != 0 && cell(30) >= cell(5) && selected_type(actual) && extensions(name, length) && (if cell(101) != 0 { full_match(wrap_add(prefix, length)) } else { matches(name, length) }) && (!sized || size_matches(actual, saved));
         if actual == 4 {
             let n = wrap_add(prefix, length);
             let path = if stat { saved } else { path_value(child(name, length, prefix)) };
@@ -414,10 +579,10 @@ fn entry(kind: u64, name: u64, length: u64, prefix: u64, next: u64) -> unit need
             if selected && (cell(19) == 0 || (actual == 8 && cell(46001) == 0)) && (cell(20) == 0 || actual != 8 || (cell(46000) & 73) != 0) {
                 let size = wrap_add(prefix, length);
                 let protect = cell(29) == 0 && (if prefix == cell(95) { cell(name) == 45 } else { cell(wrap_add(30000, cell(95))) == 45 });
-                if cell(40) == 1 && cell(24) == 0 && cell(97) == 0 && size < 4096 && !protect {
+                if cell(40) == 1 && cell(24) == 0 && cell(97) == 0 && cell(118) == 0 && size < 4096 && !protect {
                     send_leaf(name, length, prefix, size)
                 } else {
-                    let used = if stat || check_rules { size } else { child(name, length, prefix) };
+                    let used = if stat || check_rules || cell(101) != 0 { size } else { child(name, length, prefix) };
                     emit(used, false)
                 }
             }
@@ -480,7 +645,7 @@ fn dot_root(text: bytes) -> bool {
     }
 }
 
-fn walk(root: bytes) -> unit needs { native, fs, stdout, stderr } {
+fn relative_root(root: bytes) -> unit needs { native, fs, stdout, stderr } {
     let path = if dot_root(root) { "." } else { root };
     let n = len(path);
     let base = if byte_or(path, 0, 0) == 47 { 0 } else { cell(94) };
@@ -495,5 +660,18 @@ fn walk(root: bytes) -> unit needs { native, fs, stdout, stderr } {
         copy(30000, 1425000, base);
         load(wrap_add(30000, base), path, 0, suffix);
         traverse(path_value(size))
+    }
+}
+
+fn walk(root: bytes) -> unit needs { native, fs, stdout, stderr } {
+    if cell(117) == 0 { relative_root(root) } else {
+        let length = len(root);
+        require(length < 4096, "ofd: root path too long", length);
+        load(30000, root, 0, length);
+        let size = canonical(30000, length);
+        set(95, 0);
+        if size == 0 {
+            let msg = write_error("ofd: invalid search root\n");
+        } else { traverse(bytes_from_cells(1486100, size)) }
     }
 }

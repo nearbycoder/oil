@@ -10,6 +10,7 @@ fn main() -> unit needs { args, fs, native, stdout, stderr } {
         let msg = write_error("ofd: invalid base directory\n");
         process_exit(1)
     };
+    prepare_paths();
     if cell(11) == 0 { walk(".") } else {
         for i in range(cell(11)) {
             if cell(28) < cell(18) {

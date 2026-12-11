@@ -276,6 +276,11 @@ fn flag(index: u64, value: u64) -> unit needs { native } {
 fn switch(c: u64, key: bytes, index: u64) -> unit needs { native } {
     set(21, 0);
     if c == 72 || equal(key, "--hidden") { flag(0, 1) };
+    if c == 112 || equal(key, "--full-path") { flag(101, 1) };
+    if c == 97 || equal(key, "--absolute-path") { flag(117, 1) };
+    if equal(key, "--relative-path") { flag(117, 0) };
+    if equal(key, "--hyperlink=always") { flag(118, 1) };
+    if equal(key, "--hyperlink") || equal(key, "--hyperlink=auto") || equal(key, "--hyperlink=never") { flag(118, 0) };
     if equal(key, "--no-hidden") { flag(0, 0) };
     if c == 73 || equal(key, "--no-ignore") { flag(1, 1) };
     if equal(key, "--ignore") { flag(1, 0) };
@@ -362,5 +367,5 @@ fn options() -> unit needs { native, args } {
     require(cell(88) == 0 || cell(6) == 0, "ofd: --max-results conflicts with quiet mode", 0);
     require(cell(11) == 0 || cell(14) == 0, "ofd: --strip-cwd-prefix conflicts with roots", 0);
     let prefix = cell(11) != 0 || cell(14) == 2 || (cell(7) == 1 && cell(14) != 1);
-    if prefix { set(29, 1) }
+    if prefix || cell(117) != 0 { set(29, 1) }
 }

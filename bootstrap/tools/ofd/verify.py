@@ -139,6 +139,38 @@ def formatting():
     ])
 
 
+def path_modes():
+    write("real/src/core/main.rs")
+    write("real/src/lib.rs")
+    write("real/src/test-run.rs")
+    write("real/src/core/test-more.rs")
+    write("real/src/core/apples.md")
+    write("real/api/v1/event.json")
+    write("real/cli/v2/help.json")
+    write("real/api/v3/drop.json")
+    write("real/sub/file")
+    write("real/sub/λ café#1?.md")
+    write("real/sub/percent%!'$()")
+    Path("alias").symlink_to("real")
+    Path("abs").symlink_to(Path("real").resolve())
+    Path("chain").symlink_to("alias/src/../sub")
+    Path("real/sub/back").symlink_to("../..")
+    Path("missing").symlink_to("gone")
+    Path("loop").symlink_to("loop")
+    compare([
+        ["-a"], ["-atf", "", "alias/"], ["-a", "", "abs/src/./core/.."],
+        ["-a", "", "chain"], ["-a", "", "loop"], ["-a", "", "missing"],
+        ["-a", "--relative-path"], ["-C", "alias", "-a"], ["-Cchain", "-a"],
+        ["-a", "-0"], ["-Laptf", "/alias/"], ["-ptf", "/alias/", "alias"],
+        ["-aptf", "/real/", "alias"], ["-C", "alias", "-p", "/real/"],
+        ["--full-path", r"/(api|cli)/v[12]/[^/]+\.json$"],
+        ["-pg", "**/src/**/test-*.rs"], ["-pg", "**/src/**/{lib,main}.rs", "real"],
+        ["--hyperlink=always", "--format={/}", "-tf"], ["--hyperlink=always", "-0"],
+        ["--hyperlink=always", "--path-separator=::"], ["-C", "alias", "--hyperlink=always"],
+        ["--hyperlink=never"], ["--hyperlink=auto"], ["--hyperlink=bad"],
+    ])
+
+
 def roots():
     write(".ignore", b"/app/generated/\n")
     write("app/generated/item")
@@ -240,7 +272,7 @@ def benchmark():
 
 
 if __name__ == "__main__":
-    for check in [regular, matching, formatting, roots, sizes, ignores, ordering, benchmark]:
+    for check in [regular, matching, formatting, path_modes, roots, sizes, ignores, ordering, benchmark]:
         with TemporaryDirectory() as temp:
             origin = Path.cwd()
             try:

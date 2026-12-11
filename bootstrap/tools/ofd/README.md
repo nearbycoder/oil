@@ -29,6 +29,9 @@ has a broader set of options. Timings for that command do not apply here.
   `-C` or `--base-directory` resolves relative roots and explicit ignore files
   under another directory. `--` ends option parsing. `-H` includes hidden entries.
   `-u` selects `-HI`. Traversal is single-threaded and accepts `-j 1`.
+- `-a` canonicalizes the selected roots for absolute output. `-p` searches
+  the full path. Child symlinks retain their distinct names and recursive
+  globs like `-pg '**/src/**/{lib,main}.rs'` can cross directory boundaries.
 - `-t` selects files, directories, symlinks, sockets, FIFOs, block or character
   devices. `-te` selects empty files or directories and `-tx` selects executable
   files. Repeat `-e` to include multiple ASCII case-insensitive extensions.
@@ -58,6 +61,8 @@ has a broader set of options. Timings for that command do not apply here.
   `{//}` for the parent and `{.}` or `{/.}` for path or basename without
   its final extension. Double braces to escape them. Templates and custom
   separators replace malformed UTF-8, while plain output preserves raw bytes.
+  `--hyperlink=always` wraps each label in a percent-encoded file URL.
+  The host comes from Linux procfs when available. Auto mode is plain.
 - `-q` suppresses output and exits 1 on no match. Ordinary searches
   exit 0 even when empty. Invalid roots alone exit 1. Parser and workspace
   failures exit 2. `--max-results` and `-1` stop at a discovery-order limit.
