@@ -4,7 +4,7 @@ fn main() -> unit needs { native, stdin, stdout } {
     j_input(true, 0);
     j_spaces();
     while j_peek() < 256 {
-        let token = if j_peek() == 34 { j_string() } else { j_number() };
+        let token = if j_peek() == 34 { j_string() } else { j_read_number(j_peek()) };
         let count = cell(token);
         write(count);
         write(":");

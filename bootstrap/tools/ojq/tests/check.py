@@ -290,6 +290,30 @@ def test_cli_errors():
     print(f"{ARCH}: {len(errors) + 1} CLI errors checked with exact offsets and no partial values")
 
 
+def test_reachable():
+    # Validate every skipped subtree but reclaim it immediately. Its children
+    # must never alias a later node that reuses their arena addresses.
+    rows = [
+        br'{"x":{"old":1},"other":{"x":{"a":3}},"x":{"a":[1,2,3]}}',
+        br'{"x":{"a":[0]},"x":{"b":1},"x":{"a":[4,5]}}',
+        br'{"x":{"a":[1,2,3]},"x":{"b":true}}',
+        br'{"x":{"a":[1],"other":{"a":[2]},"a":[3]}}',
+        br'{"x":{"a":[23],"a":[42]},"b":{"a":[9]}}',
+        br'{"x":[1,2,3],"x":{"a":[12]}}',
+        br'{"x":{"a":[9]},"\u0078":{"a":[77]}}',
+        br'{"y":{"x":{"a":[9]}},"x":null}',
+    ]
+    for path in (".x", ".x.a", ".x.a[0]", ".x.a[]?", ".x.a[-1]"):
+        compare(b"\n".join(rows), "-rc", path)
+    ignored = b'{"payload":"' + b"z" * 8192 + b'"}'
+    large = b'{"discard":[' + b",".join([ignored] * 520) + b'],"x":{"a":42}}'
+    compare(large, "-r", ".x.a")
+    malformed = b'{"x":{"a":42},"discard":[{"bad":01}]}'
+    error = f"J204 leading zero at byte {malformed.index(b'01') + 1}"
+    assert not execute("ojq", malformed, "-r", ".x.a", error=error)
+    print(f"{ARCH}: skipped subtree validation, arena reuse and duplicate path replacement passed")
+
+
 if __name__ == "__main__":
     test_strings()
     test_numbers()
@@ -297,3 +321,4 @@ if __name__ == "__main__":
     test_output()
     test_cli()
     test_cli_errors()
+    test_reachable()

@@ -1,3 +1,10 @@
+// Compile the path once. A selector stores its kind, payload and location.
+// Kinds 1..4 are object key, index, reverse index and iteration. Bit 3
+// suppresses incompatible input types for an optional selector.
+fn j_selector(index: u64) -> u64 {
+    wrap_add(8224, wrap_mul(3, index))
+}
+
 // A scalar is a singleton (null, false, true) or a pair (3 = number,
 // 4 = string, text address). Containers store (5 = array or 6 = object,
 // first entry, last entry, count). Every entry holds (next, child).
@@ -72,7 +79,7 @@ fn j_attach(parent: u64, key: u64, child: u64) -> unit needs { native } {
 }
 
 fn j_frame() -> u64 needs { native } {
-    wrap_add(8992, wrap_mul(wrap_sub(cell(5), 1), 2))
+    wrap_add(8992, wrap_mul(wrap_sub(cell(5), 1), 4))
 }
 
 fn j_pop() -> unit needs { native } {
@@ -85,9 +92,11 @@ fn j_push(node: u64) -> unit needs { native } {
     j_set(j_frame(), node)
 }
 
-fn j_container(tag: u64) -> u64 needs { native } {
+fn j_container(tag: u64, mode: u64) -> u64 needs { native } {
     let node = j_alloc(4);
     j_push(node);
+    j_put(j_frame(), 1, mode);
+    j_put(j_frame(), 3, 0);
     j_inc(0);
     j_set(node, tag);
     j_put(node, 1, 0);
@@ -105,7 +114,7 @@ fn j_scalar(tag: u64, value: u64) -> u64 needs { native } {
 
 fn j_atom(c: u64) -> u64 needs { native, stdin } {
     if c == 34 {
-        j_scalar(4, j_string())
+        j_scalar(4, j_read_string(c))
     } else {
         if c == 110 {
             j_word("null");
@@ -120,50 +129,83 @@ fn j_atom(c: u64) -> u64 needs { native, stdin } {
                     25
                 } else {
                     j_require(c == 45 || ascii_is_digit(c), "J302 expected JSON value at byte");
-                    j_scalar(3, j_number())
+                    j_scalar(3, j_read_number(c))
                 }
             }
         }
     }
 }
 
-fn j_value() -> u64 needs { native, stdin } {
-    let c = j_peek();
+fn j_value(c: u64, mode: u64) -> u64 needs { native, stdin } {
     if c == 123 {
-        j_container(6)
+        j_container(6, mode)
     } else {
-        if c == 91 { j_container(5) } else { j_atom(c) }
+        if c == 91 { j_container(5, mode) } else { j_atom(c) }
     }
 }
 
-fn j_member() -> u64 needs { native, stdin } {
-    let key = j_string();
-    j_spaces();
-    j_require(j_eat(58), "J303 expected colon at byte");
-    j_spaces();
+fn j_member(c: u64) -> u64 needs { native, stdin } {
+    let key = j_read_string(c);
+    j_require(j_nonspace() == 58, "J303 expected colon at byte");
+    j_inc(0);
     key
 }
 
-// Consume exactly one value, with validation of unselected branches too.
-// Each open container owns one explicit frame. A scalar opens none.
+// A frame stores its node, selection mode, optional rewind point and
+// whether a comma is required. Mode 0 keeps the entire subtree, 1..256
+// track a leading field selector and 257 validates a discarded subtree.
+// No discarded entry enters the hash table, so rewinding its arena cannot
+// leave a stale reference. Repeated matching keys still replace old values.
+fn j_next_mode(mode: u64, key: u64) -> u64 needs { native } {
+    if mode == 0 {
+        0
+    } else {
+        if mode == 257 || key == 0 || !j_text_equal(key, j_get(j_selector(wrap_sub(mode, 1)), 1)) {
+            257
+        } else {
+            if mode == cell(16) { 0 } else { wrap_add(mode, 1) }
+        }
+    }
+}
+
+// Consume exactly one value. The reader retains the whole tree when the
+// query has no leading field selector. Every branch is checked in all modes.
 fn j_read(arena: u64) -> u64 needs { native, stdin } {
     j_set(4, arena);
     j_inc(10);
-    let root = j_value();
+    let root = j_value(j_peek(), if cell(16) == 0 { 0 } else { 1 });
     while cell(5) > 0 {
-        let parent = cell(j_frame());
+        let frame = j_frame();
+        let parent = cell(frame);
         let object = cell(parent) == 6;
-        j_spaces();
-        if j_eat(if object { 125 } else { 93 }) {
+        let current = j_nonspace();
+        let mode = j_get(frame, 1);
+        if current == (if object { 125 } else { 93 }) {
+            j_inc(0);
+            if mode == 257 { j_set(4, j_get(frame, 2)) };
             j_pop()
         } else {
-            if j_get(parent, 3) > 0 {
-                j_require(j_eat(44), "J304 expected comma or closing delimiter at byte");
-                j_spaces()
+            let c = if j_get(frame, 3) != 0 {
+                j_require(current == 44, "J304 expected comma or closing delimiter at byte");
+                j_inc(0);
+                j_nonspace()
+            } else {
+                current
             };
-            let key = if object { j_member() } else { 0 };
-            let child = j_value();
-            j_attach(parent, key, child)
+            let mark = cell(4);
+            let key = if object { j_member(c) } else { 0 };
+            let next = j_next_mode(mode, key);
+            j_put(frame, 3, 1);
+            let child = j_value(if object { j_nonspace() } else { c }, next);
+            if next != 257 {
+                j_attach(parent, key, child)
+            } else {
+                if cell(child) < 5 {
+                    j_set(4, mark)
+                } else {
+                    j_put(j_frame(), 2, mark)
+                }
+            }
         }
     };
     root

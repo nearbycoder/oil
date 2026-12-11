@@ -1,10 +1,3 @@
-// Compile the path once. A selector stores its kind, payload and location.
-// Kinds 1..4 are object key, index, reverse index and iteration. Bit 3
-// suppresses incompatible input types for an optional selector.
-fn j_selector(index: u64) -> u64 {
-    wrap_add(8224, wrap_mul(3, index))
-}
-
 fn j_bare() -> u64 needs { native, stdin } {
     j_require(ascii_is_alpha(j_peek()) || j_peek() == 95, "J401 expected field name at byte");
     let text = j_alloc(1);
@@ -61,6 +54,11 @@ fn j_step() -> unit needs { native, stdin } {
     if j_eat(63) {
         j_set(segment, cell(segment) | 8);
         j_spaces()
+    };
+    // The reader can discard unrelated fields along the leading chain
+    // of object keys. Stop at the first index or iterator.
+    if (cell(segment) & 7) == 1 && cell(16) == cell(7) {
+        j_inc(16)
     };
     j_inc(7)
 }
@@ -121,7 +119,7 @@ fn j_accepts(tag: u64, kind: u64) -> bool {
 
 fn j_query_push(node: u64) -> unit needs { native } {
     // At most 256 selectors plus a terminal frame for output.
-    let frame = wrap_add(9504, wrap_mul(2, cell(13)));
+    let frame = wrap_add(10016, wrap_mul(2, cell(13)));
     j_set(frame, node);
     j_put(frame, 1, 1);
     j_inc(13)
@@ -137,7 +135,7 @@ fn j_query(root: u64) -> unit needs { native, stdout } {
     j_query_push(root);
     while cell(13) > 0 {
         let depth = wrap_sub(cell(13), 1);
-        let frame = wrap_add(9504, wrap_mul(2, depth));
+        let frame = wrap_add(10016, wrap_mul(2, depth));
         let node = cell(frame);
         let pending = j_get(frame, 1);
         if depth == cell(7) {

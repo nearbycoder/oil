@@ -65,6 +65,11 @@ only as the first input to consume stdin before switching to files.
   include filter text, decoded strings, number tokens, links and metadata
   for a single document. A plain root string with the identity filter can
   hold 4,145,149 decoded bytes. Many small fields use more space per byte.
+  Along an initial sequence of field names, the reader validates unrelated
+  fields and reclaims their storage as it goes. A projection such as
+  `.user.name` can therefore process a document larger than the arena if
+  its selected data and individual discarded tokens fit. Iteration and
+  indexing require the selected container to fit in memory.
 - Strict JSON rejects invalid UTF-8, isolated surrogates, leading zeroes,
   NaN and Infinity. The decimal formatter preserves significant digits
   without binary floating point. Exponents above 1,000,000,000 in magnitude

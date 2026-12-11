@@ -1,6 +1,6 @@
 // Workspace for the freestanding JSON reader (one byte per data cell).
 // 0..31 cursors and singletons, 32..4127 input, 4128..8223 output,
-// 8224..8991 selectors, 8992..9503 container frames, 9504..10017 query frames,
+// 8224..8991 selectors, 8992..10015 container frames, 10016..10529 query frames,
 // 16384..49151 object lookup buckets, 49152..4194303 per-document storage.
 // A compiled filter lives at the start of storage across document resets.
 fn j_set(p: u64, value: u64) -> unit needs { native } {
@@ -99,6 +99,16 @@ fn j_space(c: u64) -> bool {
 fn j_spaces() -> unit needs { native, stdin } {
     while j_space(j_peek()) {
         j_inc(0)
+    }
+}
+
+fn j_nonspace() -> u64 needs { native, stdin } {
+    let c = j_peek();
+    if c <= 32 {
+        j_spaces();
+        j_peek()
+    } else {
+        c
     }
 }
 
@@ -215,8 +225,9 @@ fn j_run(digits: bool) -> unit needs { native } {
     j_set(4, wrap_add(target, cell(0)))
 }
 
-fn j_string() -> u64 needs { native, stdin } {
-    j_require(j_eat(34), "J100 expected string at byte");
+fn j_read_string(opening: u64) -> u64 needs { native, stdin } {
+    j_require(opening == 34, "J100 expected string at byte");
+    j_inc(0);
     let start = j_alloc(1);
     while !j_eat(34) {
         let c = j_peek();
@@ -234,6 +245,10 @@ fn j_string() -> u64 needs { native, stdin } {
         }
     };
     j_end_text(start)
+}
+
+fn j_string() -> u64 needs { native, stdin } {
+    j_read_string(j_peek())
 }
 
 // Consume single lexical tokens. Decimal arithmetic is deliberately absent
@@ -258,12 +273,17 @@ fn j_digits() -> unit needs { native, stdin } {
     }
 }
 
-fn j_number() -> u64 needs { native, stdin } {
+fn j_read_number(first: u64) -> u64 needs { native, stdin } {
     let start = j_alloc(1);
-    if j_eat(45) {
-        j_append(45)
+    let digit = if first == 45 {
+        j_inc(0);
+        j_append(45);
+        j_peek()
+    } else {
+        first
     };
-    if j_eat(48) {
+    if digit == 48 {
+        j_inc(0);
         j_append(48);
         j_require(!ascii_is_digit(j_peek()), "J204 leading zero at byte")
     } else {
