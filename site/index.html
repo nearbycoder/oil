@@ -98,7 +98,7 @@
         </div>
         <div class="studio">
           <div class="toolbar">
-            <select id="example" aria-label="Select an example"></select>
+            <div class="picker" id="example" data-label="Example"></div>
             <button id="reset" title="Reset example" aria-label="Reset example">
               <svg><use href="#undo" /></svg>
             </button>
@@ -152,12 +152,8 @@
           inputs. Every output was checked before timing.
         </p>
         <div class="legend">
-          <b>Oil</b><b id="rival">Blood</b
-          ><select id="metric" aria-label="Benchmark metric">
-            <option>Wall time (ms)</option>
-            <option>CPU time (ms)</option>
-            <option>Peak RSS (MiB)</option>
-          </select>
+          <b>Oil</b><b id="rival">Blood</b>
+          <div class="picker" id="metric" data-label="Metric"></div>
         </div>
         <div id="chart" aria-live="polite"></div>
         <p class="fine">

@@ -1,7 +1,12 @@
+import { picker } from "./picker.mjs";
 import { samples } from "./samples.mjs";
 const $ = (id) => document.getElementById(id);
 const editor = $("source");
-const example = $("example");
+const example = picker(
+  $("example"),
+  samples.map(([label]) => label),
+  load,
+);
 const escapeHTML = (s) =>
   s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 function color() {
@@ -111,7 +116,7 @@ function run(action = "eval") {
   worker.postMessage({ source: editor.value, action });
 }
 function load() {
-  const [, hint, source] = samples[example.selectedIndex];
+  const [, hint, source] = samples[example()];
   $("hint").textContent = hint;
   editor.value = source;
   editor.scrollLeft = editor.scrollTop = 0;
@@ -121,8 +126,7 @@ function load() {
   color();
   run();
 }
-samples.forEach(([label]) => example.add(new Option(label)));
-example.onchange = load;
+
 $("run").onclick = () => run();
 $("format").onclick = () => run("format");
 $("reset").onclick = load;
@@ -191,7 +195,7 @@ let unix = false;
 async function benchmarks() {
   const { results } = await fetch("./results.json").then((r) => r.json());
   function chart() {
-    const m = $("metric").selectedIndex;
+    const m = metric();
     $("rival").textContent = unix ? "Unix tools" : "Blood";
     $("unix").setAttribute("aria-pressed", unix);
     $("blood").setAttribute("aria-pressed", !unix);
@@ -236,7 +240,11 @@ async function benchmarks() {
     unix = false;
     chart();
   };
-  $("metric").onchange = chart;
+  const metric = picker(
+    $("metric"),
+    ["Wall time (ms)", "CPU time (ms)", "Peak RSS (MiB)"],
+    chart,
+  );
   chart();
 }
 benchmarks().catch(
