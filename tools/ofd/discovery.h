@@ -70,6 +70,8 @@ typedef struct {
     size_t start;
 } ofd_repo;
 
+typedef struct ofd_detail ofd_detail;
+
 static struct {
     ofd_strings roots, patterns, extensions;
     char *format, *separator;
@@ -97,6 +99,10 @@ static struct {
     ofd_buffer output;
     size_t count, used;
     o_bool streaming;
+    o_bool details, batch_set, detail_failed;
+    o_num batch_size;
+    ofd_detail *rows;
+    size_t row_cap;
 } ofd;
 
 static o_num ofd_error(o_num status, const char *message) {
@@ -429,13 +435,17 @@ static o_num o_fd_option(o_bytes name, o_bytes value) {
         free(ofd.base);
         ofd.base = ofd_copy(value);
     } else if (OFD_OPT("max-depth") || OFD_OPT("min-depth") || OFD_OPT("exact-depth") ||
+               OFD_OPT("batch-size") ||
                OFD_OPT("max-results")) {
         if (value.n && value.p[0] == '+')
             value = o_skip(value, 1);
         o_result number = o_parse_u64(value);
         if (!number.ok)
             return ofd_error(2, "expected a nonnegative integer");
-        if (OFD_OPT("max-results")) {
+        if (OFD_OPT("batch-size")) {
+            ofd.batch_set = 1;
+            ofd.batch_size = number.value;
+        } else if (OFD_OPT("max-results")) {
             ofd.limit_set = 1;
             ofd.limit = number.value;
         } else if (OFD_OPT("min-depth")) {
@@ -457,6 +467,8 @@ static o_num o_fd_option(o_bytes name, o_bytes value) {
         ofd.casing = -1;
     else if (OFD_OPT("print0"))
         ofd.nul = 1;
+    else if (OFD_OPT("list-details"))
+        ofd.details = 1;
     else if (OFD_OPT("fixed-strings"))
         ofd.fixed = 1;
     else if (OFD_OPT("exact"))
@@ -668,6 +680,8 @@ static o_bool ofd_extension_matches(const char *name, size_t n) {
 
 static void ofd_prepare(void) {
     if (ofd.fixed + ofd.exact + ofd.glob > 1 || (ofd.limit_set && ofd.quiet) ||
+        (ofd.details && (ofd.format || ofd.nul || ofd.absolute || ofd.limit_set || ofd.quiet)) ||
+        (ofd.batch_set && !ofd.details && !ofd.quiet) ||
         (ofd.roots.n && ofd.strip_set) ||
         (ofd.exact_set && (ofd.min_set || ofd.max_set))) {
         ofd_error(2, "conflicting options");
@@ -943,10 +957,16 @@ static void ofd_flush_bytes(void) {
     ofd.used = 0;
 }
 
+#include "details.h"
+
 static void ofd_record(const ofd_scan *scan, size_t length, o_bool directory) {
     ofd.found++;
     if (ofd.quiet)
         return;
+    if (ofd.details) {
+        ofd_add_detail(scan);
+        return;
+    }
     enum { limit = 1000 };
     if (!ofd.results)
         ofd.results = o_resize(NULL, limit * sizeof(*ofd.results));
@@ -1342,7 +1362,8 @@ static void ofd_search(void) {
         return;
     }
     o_bool implicit = !ofd.roots.n, valid = 0;
-    o_bool strip = implicit && (ofd.strip == OFD_ALWAYS || (ofd.strip == OFD_AUTO && !ofd.nul));
+    o_bool strip = implicit && (ofd.strip == OFD_ALWAYS ||
+                                (ofd.strip == OFD_AUTO && !ofd.nul && !ofd.details));
     char *first = NULL;
     ofd_scan scan = {0};
     if (implicit)
@@ -1394,7 +1415,9 @@ static o_num o_fd_finish(void) {
         ofd_prepare();
     if (!ofd.status)
         ofd_search();
-    if (ofd.streaming)
+    if (ofd.details)
+        ofd_flush_details();
+    else if (ofd.streaming)
         ofd_flush_bytes();
     else
         ofd_flush_results();
@@ -1410,6 +1433,7 @@ static o_num o_fd_finish(void) {
     free(ofd.regex);
     free(ofd.extension_filters);
     free(ofd.results);
+    free(ofd.rows);
     free(ofd.output.data);
     free(ofd.format);
     free(ofd.separator);
@@ -1421,7 +1445,7 @@ static o_num o_fd_finish(void) {
     ofd_clear(&ofd.excludes);
     ofd_clear(&ofd.custom);
     ofd_clear(&ofd.markers);
-    o_num status = ofd.status ? ofd.status : ofd.quiet && !ofd.found;
+    o_num status = ofd.status ? ofd.status : ofd.detail_failed || (ofd.quiet && !ofd.found);
     ofd = (typeof(ofd)){0};
     return status;
 }

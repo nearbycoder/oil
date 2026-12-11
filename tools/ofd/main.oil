@@ -46,6 +46,8 @@ fn help() -> Cli needs { stdout } {
     print("  -C, --base-directory DIR, --search-path DIR");
     print("  -j, --threads 1         Use the single-threaded search engine");
     print("  -a, --absolute-path     Print absolute paths");
+    print("  -l, --list-details      List permissions, ownership, sizes, timestamps and links");
+    print("      --batch-size N      Sort and align detailed listings in groups of N");
     print("  -0, --print0            End each result with a NUL byte");
     print("      --format FMT, --path-separator SEP, --strip-cwd-prefix[=WHEN]");
     print("  -c, --color auto|never, --hyperlink[=WHEN], --show-errors");
@@ -60,7 +62,7 @@ fn help() -> Cli needs { stdout } {
 
 fn numeric(name: bytes) -> bool {
     let depth = equal(name, "max-depth") || equal(name, "min-depth") || equal(name, "exact-depth");
-    depth || equal(name, "max-results") || equal(name, "threads")
+    depth || equal(name, "max-results") || equal(name, "threads") || equal(name, "batch-size")
 }
 
 fn path_value(name: bytes) -> bool {

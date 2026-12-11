@@ -38,7 +38,8 @@ def verify():
             "lib/.local", ".hidden/readme", ".env", "-dash",
         ):
             (root / name).touch()
-        env = dict(os.environ, HOME=tmp, XDG_CONFIG_HOME=tmp, NO_COLOR="1", TZ="UTC")
+        env = dict(os.environ, HOME=tmp, XDG_CONFIG_HOME=tmp, NO_COLOR="1", TZ="UTC", LC_ALL="C")
+        env.pop("TIME_STYLE", None)
         count = 0
 
         def check(options=(), *args, cwd=root, lookups=None):
@@ -65,7 +66,7 @@ def verify():
             [binary, "--test-abi"], cwd=root, env=env, capture_output=True, timeout=5, check=True
         )
         assert result.stdout == b"AbC\n", result
-        for flag in ("exec", "exec-batch", "list-details", "threads=2", "color=always",
+        for flag in ("exec", "exec-batch", "threads=2", "color=always",
                      "hidden=true", "unknown-option"):
             result = subprocess.run(
                 [binary, flag, "--"], cwd=root, env=env, capture_output=True, timeout=5
@@ -176,6 +177,51 @@ def verify():
         check([], "", "dir-link")
         check(["absolute-path"], "", "dir-link")
         check(["full-path"], "/dir-link/", "dir-link")
+
+        # Long listings sort whole names, align within each requested batch
+        # and report the link itself even when traversal follows the target.
+        listing = Path(tmp) / "details"
+        (listing / "folder").mkdir(parents=True)
+        for name in ("-first", "space here", "folder!", "folder/child", "folder.txt",
+                     "é", "line\nbreak", ".hidden"):
+            (listing / name).touch()
+        for i, mode in enumerate((0o4000, 0o2750, 0o6754, 0o1740, 0o1751, 0o000)):
+            path = listing / f"mode{i}"
+            path.touch()
+            path.chmod(mode)
+        for n in (0, 1, 1023, 1024, 1025, 9217, 10138, 10240, 10241, 1048575, 1048576,
+                  2**30 - 1, 2**30, 2**30 + 1, 2**32 + 1):
+            with (listing / f"file {n}").open("wb") as file:
+                file.truncate(n)
+        for i in range(10):
+            os.link(listing / "file 0", listing / f"hard{i}")
+        os.mkfifo(listing / "pipe")
+        (listing / "link").symlink_to("space here")
+        (listing / "dir").symlink_to("folder")
+        (listing / "broken").symlink_to("q" * 200)
+        with socket.socket(socket.AF_UNIX) as sock:
+            sock.bind(str(listing / "socket"))
+        os.utime(listing / "link", ns=(10**18, 10**18 + 123456789), follow_symlinks=False)
+        os.utime(listing / "folder", (10**9, 10**9))
+        os.utime(listing / "space here", (4102444800, 4102444800))
+        long = ["threads=1", "list-details"]
+        for flags in (
+            [], ["hidden"], ["type=d"], ["type=l"], ["follow"], ["max-depth=1"],
+            ["prune"], ["size=+1ki"], ["strip-cwd-prefix=always"], ["strip-cwd-prefix=auto"],
+            ["batch-size=0"], ["batch-size=1"], ["batch-size=7"], ["hyperlink=always"],
+            ["path-separator=/"], ["path-separator=:"], ["base-directory=folder"],
+            ["absolute-path"], ["absolute-path", "relative-path"], ["print0"], ["format={}"],
+            ["max-results=0"], ["max-results=2"], ["quiet"], ["batch-size=invalid"],
+        ):
+            check([*long, *flags], cwd=listing)
+        for path in ("folder", "./folder", str(listing / "folder")):
+            check(long, "", path, cwd=listing)
+        check(long, "missing", cwd=listing)
+        check(["batch-size=1"], cwd=listing)
+        for style in ("locale", "long-iso", "iso", "full-iso", "+%s.%N", "not-a-time-style"):
+            env["TIME_STYLE"] = style
+            check(long, cwd=listing)
+        del env["TIME_STYLE"]
 
         for name in ("punct #?%&!", "new\nline", "tab\tname", "low-é.md"):
             (root / name).touch()
