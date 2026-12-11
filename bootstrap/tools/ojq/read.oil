@@ -1,0 +1,170 @@
+// A scalar is a singleton (null, false, true) or a pair (3 = number,
+// 4 = string, text address). Containers store (5 = array or 6 = object,
+// first entry, last entry, count). Every entry holds (next, child).
+// An object entry also holds the key, next hash link and owner.
+fn j_init() -> unit needs { native } {
+    j_set(4, 49152);
+    j_set(25, 1);
+    j_set(26, 2)
+}
+
+fn j_text_equal(a: u64, b: u64) -> bool needs { native } {
+    cell(a) == cell(b) && fold i in range(cell(a)) with same = true {
+        same && j_get(a, wrap_add(1, i)) == j_get(b, wrap_add(1, i))
+    }
+}
+
+// Tag buckets with the document generation so the common small-record
+// case can reset the arena in constant time. Compare full decoded keys.
+fn j_bucket(owner: u64, key: u64) -> u64 needs { native } {
+    let hash = fold i in range(cell(key)) with h = owner {
+        wrap_mul(h ^ j_get(key, wrap_add(i, 1)), 16777619)
+    };
+    wrap_add(16384, wrap_mul(hash & 16383, 2))
+}
+
+fn j_find(owner: u64, key: u64, bucket: u64) -> u64 needs { native } {
+    if cell(bucket) != cell(10) {
+        0
+    } else {
+        j_set(11, j_get(bucket, 1));
+        while cell(11) != 0 && (j_get(cell(11), 4) != owner || !j_text_equal(j_get(cell(11), 2), key)) {
+            j_set(11, j_get(cell(11), 3))
+        };
+        cell(11)
+    }
+}
+
+fn j_link(parent: u64, child: u64, size: u64) -> u64 needs { native } {
+    let entry = j_alloc(size);
+    j_set(entry, 0);
+    j_put(entry, 1, child);
+    let last = j_get(parent, 2);
+    if last == 0 {
+        j_put(parent, 1, entry)
+    } else {
+        j_set(last, entry)
+    };
+    j_put(parent, 2, entry);
+    j_inc(wrap_add(parent, 3));
+    entry
+}
+
+fn j_attach(parent: u64, key: u64, child: u64) -> unit needs { native } {
+    if key == 0 {
+        let entry = j_link(parent, child, 2);
+    } else {
+        let bucket = j_bucket(parent, key);
+        let existing = j_find(parent, key, bucket);
+        if existing != 0 {
+            // Keep the first position but replace the entire previous value,
+            // including any children that share a name with the new value.
+            j_put(existing, 1, child)
+        } else {
+            let entry = j_link(parent, child, 5);
+            j_put(entry, 2, key);
+            j_put(entry, 3, if cell(bucket) == cell(10) { j_get(bucket, 1) } else { 0 });
+            j_put(entry, 4, parent);
+            j_set(bucket, cell(10));
+            j_put(bucket, 1, entry)
+        }
+    }
+}
+
+fn j_frame() -> u64 needs { native } {
+    wrap_add(8992, wrap_mul(wrap_sub(cell(5), 1), 2))
+}
+
+fn j_pop() -> unit needs { native } {
+    j_set(5, wrap_sub(cell(5), 1))
+}
+
+fn j_push(node: u64) -> unit needs { native } {
+    j_require(cell(5) < 256, "J301 nesting limit at byte");
+    j_inc(5);
+    j_set(j_frame(), node)
+}
+
+fn j_container(tag: u64) -> u64 needs { native } {
+    let node = j_alloc(4);
+    j_push(node);
+    j_inc(0);
+    j_set(node, tag);
+    j_put(node, 1, 0);
+    j_put(node, 2, 0);
+    j_put(node, 3, 0);
+    node
+}
+
+fn j_scalar(tag: u64, value: u64) -> u64 needs { native } {
+    let node = j_alloc(2);
+    j_set(node, tag);
+    j_put(node, 1, value);
+    node
+}
+
+fn j_atom(c: u64) -> u64 needs { native, stdin } {
+    if c == 34 {
+        j_scalar(4, j_string())
+    } else {
+        if c == 110 {
+            j_word("null");
+            24
+        } else {
+            if c == 116 {
+                j_word("true");
+                26
+            } else {
+                if c == 102 {
+                    j_word("false");
+                    25
+                } else {
+                    j_require(c == 45 || ascii_is_digit(c), "J302 expected JSON value at byte");
+                    j_scalar(3, j_number())
+                }
+            }
+        }
+    }
+}
+
+fn j_value() -> u64 needs { native, stdin } {
+    let c = j_peek();
+    if c == 123 {
+        j_container(6)
+    } else {
+        if c == 91 { j_container(5) } else { j_atom(c) }
+    }
+}
+
+fn j_member() -> u64 needs { native, stdin } {
+    let key = j_string();
+    j_spaces();
+    j_require(j_eat(58), "J303 expected colon at byte");
+    j_spaces();
+    key
+}
+
+// Consume exactly one value, with validation of unselected branches too.
+// Each open container owns one explicit frame. A scalar opens none.
+fn j_read(arena: u64) -> u64 needs { native, stdin } {
+    j_set(4, arena);
+    j_inc(10);
+    let root = j_value();
+    while cell(5) > 0 {
+        let parent = cell(j_frame());
+        let object = cell(parent) == 6;
+        j_spaces();
+        if j_eat(if object { 125 } else { 93 }) {
+            j_pop()
+        } else {
+            if j_get(parent, 3) > 0 {
+                j_require(j_eat(44), "J304 expected comma or closing delimiter at byte");
+                j_spaces()
+            };
+            let key = if object { j_member() } else { 0 };
+            let child = j_value();
+            j_attach(parent, key, child)
+        }
+    };
+    root
+}

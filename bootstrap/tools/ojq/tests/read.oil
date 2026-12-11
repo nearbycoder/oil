@@ -1,0 +1,12 @@
+fn main() -> unit needs { native, stdin, stdout } {
+    j_init();
+    j_input(true, 0);
+    j_spaces();
+    while j_peek() != 256 {
+        let root = j_read(49152);
+        write(cell(root));
+        write(" ");
+        print(if cell(root) >= 5 { j_get(root, 3) } else { 0 });
+        j_spaces()
+    }
+}

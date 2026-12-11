@@ -102,6 +102,48 @@ def test_numbers():
     print(f"{ARCH}: {len(tokens)} number tokens, {len(failures)} rejection and 27 boundary checks passed")
 
 
+def test_reader():
+    topics = [
+        (b"null", 0, 0), (b"false", 1, 0), (b"true", 2, 0), (b"-2.4e+3", 3, 0),
+        (b'""', 4, 0), (b"[]", 5, 0), (b"{}", 6, 0),
+        (b'[false,null,{"inner":[1, 2, "3"]}]', 5, 3),
+        (br'{"name":2,"n\u0061me":{"name":7},"other":4}', 6, 2),
+        (br'{"a":[],"a":{"b":[]},"a":{},"a":null}', 6, 1),
+        (b"[" * 256 + b"1" + b"]" * 256, 5, 1),
+        (b'{"a":' * 256 + b"1" + b"}" * 256, 6, 1),
+    ]
+    data = b" \n\t ".join(value for value, *_ in topics) + b" \r\n"
+    expected = "".join(f"{tag} {count}\n" for _, tag, count in topics).encode()
+    assert execute("read", data) == expected
+    # Generation changes must hide stale buckets after each reused arena.
+    many = b'{"same":42,"same":null,"ok":true}\n' * 20000
+    assert execute("read", many) == b"6 2\n" * 20000
+    assert not execute("read", b" \r\n\t")
+    largest = 4194304 - 49152 - 3
+    assert execute("read", b'"' + b"x" * largest + b'"') == b"4 0\n"
+    failures = [
+        (b'"' + b"x" * (largest + 1) + b'"', f"J001 document exceeds workspace at byte {largest + 3}"),
+        (b"[" * 257 + b"]" * 257, "J301 nesting limit at byte 256"),
+        (b'{"x":' * 257, "J301 nesting limit at byte 1280"),
+        (b"[,]", "J302 expected JSON value at byte 1"),
+        (b"[1,]", "J302 expected JSON value at byte 3"),
+        (b"[1", "J304 expected comma or closing delimiter at byte 2"),
+        (b"[1 2]", "J304 expected comma or closing delimiter at byte 3"),
+        (b"{", "J100 expected string at byte 1"),
+        (b'{"a":1,}', "J100 expected string at byte 7"),
+        (b'{"a":}', "J302 expected JSON value at byte 5"),
+        (b'{"a" 1}', "J303 expected colon at byte 5"),
+        (b'{"a":2 "b":3}', "J304 expected comma or closing delimiter at byte 7"),
+        (b'nul', "J202 invalid literal at byte 3"),
+        (b'truefalse', "J201 invalid token suffix at byte 4"),
+        (b'\x00', "J302 expected JSON value at byte 0"),
+    ]
+    for data, error in failures:
+        assert not execute("read", data, error=error)
+    print(f"{ARCH}: iterative containers, arena reuse, exact capacity and {len(failures)} invalid cases passed")
+
+
 if __name__ == "__main__":
     test_strings()
     test_numbers()
+    test_reader()
