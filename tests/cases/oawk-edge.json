@@ -1,0 +1,154 @@
+[
+  {
+    "name": "oawk-edge-csv-raw-versus-decoded",
+    "args": ["--csv", "{print NF, length($0), \"[\" $1 \"]\", \"[\" $2 \"]\", \"[\" $NF \"]\"}"],
+    "stdin": "\"hi, friend\",\"back \"\"soon\"\"\",end\n\"\",,tail,\n,\n\n",
+    "status": 0
+  },
+  {
+    "name": "oawk-edge-csv-newlines-in-quoted-fields",
+    "args": ["-k", "{ print NR, FNR, length(RT), NF, $2 } END {print NR}"],
+    "stdin": "7,\"a\r\nb\",c\r\n9,\"first\nlast\",x\r\n10,\"final\",y",
+    "status": 0
+  },
+  {
+    "name": "oawk-edge-csv-bare-carriage-returns",
+    "args": ["--csv", "{ print length($0), $1, $2, length(RT) }"],
+    "stdin": "x\ry,\"p\rq\"\r\nleft,end\r",
+    "status": 0
+  },
+  {
+    "name": "oawk-edge-csv-spaces-before-quote",
+    "args": ["--csv", "{print NR,NF,$1,$2,$3}"],
+    "stdin": " \"a,b\",c\nx,\" y,z \",q\nx, \" y,z \",q\n",
+    "status": 0
+  },
+  {
+    "name": "oawk-edge-csv-unclosed-field-at-eof",
+    "args": ["-k", "{ print NR, NF, $1, length($2), $2, length(RT) }"],
+    "stdin": "aa,\"unterminated\nbb,cc",
+    "status": 0
+  },
+  {
+    "name": "oawk-edge-csv-quoted-amounts",
+    "args": ["--csv", "NR > 1 { amounts[$1] += $2 } END { print amounts[\"west,1\"], amounts[\"east\"], NR }"],
+    "stdin": "group,amount\r\n\"west,1\",\"001.2\"\r\neast,\"-2e1\"\r\n\"west,1\",.8\n",
+    "status": 0
+  },
+  {
+    "name": "oawk-edge-csv-split-implicit-versus-explicit",
+    "args": ["--csv", "{ n = split($0, a); m = split($0, b, \",\"); print n, a[2], m, b[2], length(a), length(b) }"],
+    "stdin": "alfa,\"red,green\",\"one\"\"two\"\nsolo\n\n",
+    "status": 0
+  },
+  {
+    "name": "oawk-edge-csv-assigned-separators",
+    "args": ["-k", "-vFS=|", "BEGIN { RS = \";\"; print (\"CSV\" in PROCINFO), PROCINFO[\"CSV\"], FS, RS } {print NR, NF, $1, $2}"],
+    "stdin": "p|q,r;foo\ns|t,u;bar\n",
+    "status": 0
+  },
+  {
+    "name": "oawk-edge-csv-literal-record-replacement",
+    "args": ["--csv", "{ $0 = \"item,\\\"a,b\\\",\" NR; print NF, $1, $2, $NF }"],
+    "stdin": "x,y\nz,q\n",
+    "status": 0
+  },
+  {
+    "name": "oawk-edge-csv-field-update-rebuild",
+    "args": ["-k", "-v", "OFS=|", "{ $2 = toupper($2); print NF, $0 }"],
+    "stdin": "a,\"b,c\",d\nx,\"he said \"\"hi\"\"\",\n",
+    "status": 0
+  },
+  {
+    "name": "oawk-edge-csv-swap-header-by-name",
+    "args": ["--csv", "NR == 1 { for (i=1;i<=NF;i++) col[$i]=i; next } { print $(col[\"ticket\"]), $(col[\"full name\"]) }"],
+    "stdin": "\"full name\",status,ticket\n\"Doe, Leo\",new,A42\n\"Lee \"\"Kay\"\"\",sent,A90\n",
+    "status": 0
+  },
+  {
+    "name": "oawk-edge-csv-per-file-header",
+    "args": ["-bk", "FNR == 1 { next } { print FILENAME,FNR,$2 } ENDFILE {print FNR, NR}", "a.csv", "b.csv"],
+    "stdin": "",
+    "status": 0,
+    "files": {
+      "a.csv": "id,value\n5,\"line\nmore\"\n",
+      "b.csv": "key,term\r\n1,\"next, item\""
+    }
+  },
+  {
+    "name": "oawk-edge-paragraph-empty-prefix-trailing-groups",
+    "args": ["-vRS=", "{ print NR, length($0), length(RT), $0 }"],
+    "stdin": "\n\n\nleft\n\n\n\nright\n\n",
+    "status": 0
+  },
+  {
+    "name": "oawk-edge-paragraph-whitespace-does-not-split",
+    "args": ["BEGIN {RS=\"\"} { print NR, NF, length(RT), \"[\" $0 \"]\" }"],
+    "stdin": "\nfirst\n   \nsecond\n\n\t\nthird\n",
+    "status": 0
+  },
+  {
+    "name": "oawk-edge-paragraph-regex-fs-retains-newline",
+    "args": ["BEGIN {RS=\"\"; FS=\"[:]+\"} { print NR,NF,$1,$2,$3 }"],
+    "stdin": "a::b\nc:d\n\ne::f\ng::h\n",
+    "status": 0
+  },
+  {
+    "name": "oawk-edge-paragraph-rs-empty-fs-empty",
+    "args": ["BEGIN {RS=FS=\"\"} { print NF, \"[\" $2 \"]\", $NF }"],
+    "stdin": "A\nB\n\nCD\n\n",
+    "status": 0
+  },
+  {
+    "name": "oawk-edge-paragraph-split-versus-field-count",
+    "args": ["BEGIN {RS=\"\";FS=\"|\"} {n=split($0,x);print NF,n,$2,x[2],x[3]}"],
+    "stdin": "a|b\nc|d\n\nx|y\n",
+    "status": 0
+  },
+  {
+    "name": "oawk-edge-paragraph-change-rs-with-buffered-input",
+    "args": ["BEGIN {RS=\"\"} {print NR,$0,length(RT); if(NR==1)RS=\";\"; if(NR==2)RS=\"\"}"],
+    "stdin": "header\n\nA;B\nC\n\nD\n",
+    "status": 0
+  },
+  {
+    "name": "oawk-edge-paragraph-empty-input-end-state",
+    "args": ["BEGIN {RS=\"\"; RT=\"start\"} END { print NR, NF, length(RT), \"[\" $0 \"]\" }"],
+    "stdin": "\n\n\n",
+    "status": 0
+  },
+  {
+    "name": "oawk-edge-paragraph-reset-between-files",
+    "args": ["BEGIN {RS=\"\"} { print FILENAME,NR,FNR,NF,$1,$NF,length(RT) }", "left", "right"],
+    "stdin": "",
+    "status": 0,
+    "files": {
+      "left": "\nalpha\nbeta",
+      "right": "\n\ngamma\n\ndelta\n"
+    }
+  },
+  {
+    "name": "oawk-edge-rs-single-metacharacter",
+    "args": ["BEGIN { RS=\"|\"; ORS=\"/\" } { print NR, \"[\" $0 \"]\", length(RT) }"],
+    "stdin": "|foo||bar|",
+    "status": 0
+  },
+  {
+    "name": "oawk-edge-rs-longest-alternative",
+    "args": ["BEGIN { RS=\"ab|abc+\" } {print NR, $0, \"[\" RT \"]\"}"],
+    "stdin": "1abcc2ab3abc4",
+    "status": 0
+  },
+  {
+    "name": "oawk-edge-rs-separator-includes-newline",
+    "args": ["BEGIN {RS=\"\\n--+\\n\"; FS=\"\\n\"} { print NF, $NF, length(RT) }"],
+    "stdin": "a\nb\n---\nc\nd\n--\ne",
+    "status": 0
+  },
+  {
+    "name": "oawk-edge-rs-multiple-line-ending-styles",
+    "args": ["BEGIN {RS=\"\\r?\\n\"} {print NR,length(RT),length($0),$0}"],
+    "stdin": "a\r\nb\n\r\nc\rd",
+    "status": 0
+  }
+]
