@@ -56,6 +56,22 @@ represents one actor, with actor 0 on the right. State 5 means delivered
 and 4 means cancelled. The [repair](cancellation/fixed.oil) checks the
 revocation flag before dispatch.
 
+## Retry budgets
+
+Set `example=retry` and keep `fault=bug` in the replay script. Action 0
+sets the retry allowance to the actor ID. Action 1 runs an injected
+[service](retry/model.oil) that fails its first N calls, where N is
+the second actor ID. Action 2 clears the state. An allowance can be used
+once. The model carries a `result` through a fold, skipping further
+service calls after success. The reference computes the outcome directly.
+
+The [trace](retry/bug.json) starts with two retries and four failures.
+The faulty implementation makes only two calls. The [repair](retry/fixed.oil)
+allows the initial call plus two retries. States 101–106 record success
+and 201–205 record exhaustion. The last digit counts service calls. The
+verifier covers all 36 pairs of allowances and failure counts in 0–5,
+including success on the final available attempt.
+
 ## Verification scope
 
 [verify.sh](verify.sh) regenerates failures with seed 152 and compares

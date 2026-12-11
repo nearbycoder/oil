@@ -1,0 +1,4 @@
+// Charging the first attempt against the retry budget loses the last try.
+fn attempt_limit(retries: u64) -> u64 {
+    if retries == 0 { 1 } else { retries }
+}

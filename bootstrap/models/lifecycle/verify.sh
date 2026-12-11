@@ -98,6 +98,24 @@ verify() {
     # Actor 0 cancels. Actor 1 receives just its own callback.
     replay 54 00000 01000 00010 01010 00020 01030 00030
 
+    repair retry RetryBudget
+    regression bug mismatch
+    # Exhaust all 36 pairs of retry allowances and initial failure counts.
+    local budget failures
+    for budget in {0..5}; do
+        for failures in {0..5}; do
+            if (( failures <= budget )); then
+                replay $((101 + failures)) "0${budget}000" "0${failures}010"
+            else
+                replay $((201 + budget)) "0${budget}000" "0${failures}010"
+            fi
+        done
+    done
+    # Execution without a budget, reset, repeated request, reconfiguration.
+    replay 0 00010 05000 00020 00010
+    replay 201 00000 01010 00010
+    replay 106 00000 01010 05000 05010
+
     echo "Verified lifecycle regressions and repairs on $target"
 }
 

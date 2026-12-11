@@ -1,0 +1,4 @@
+// The initial request is free. Only subsequent calls consume a retry.
+fn attempt_limit(retries: u64) -> u64 {
+    sat_add(retries, 1)
+}
