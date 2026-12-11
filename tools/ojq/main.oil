@@ -1,0 +1,35 @@
+extern fn jq_init(filter: bytes) -> u64 needs { native };
+extern fn jq_input(path: bytes) -> u64 needs { native };
+extern fn jq_finish() -> u64 needs { native };
+// Release the session even if compilation or queuing failed.
+fn finish(status: u64) -> u64[0..=255] needs { native, fs, stdin, stdout } {
+    let result_code = jq_finish();
+    let code = if status == 0 {
+        result_code
+    } else {
+        status
+    };
+    if code <= 255 {
+        code
+    } else {
+        2
+    }
+}
+
+fn main() -> u64[0..=255] needs { native, args, fs, stdin, stdout } {
+    let filter = if argc() == 0 {
+        "."
+    } else {
+        arg(0)
+    };
+    // A single queue lets input and inputs read across file boundaries.
+    // The host supplies stdin when the queue is empty.
+    let status = fold i in range(argc()) with code = jq_init(filter) {
+        if i == 0 || code != 0 {
+            code
+        } else {
+            jq_input(arg(i))
+        }
+    };
+    finish(status)
+}
