@@ -348,6 +348,35 @@ def sorted_paths(check, root):
         check(["files", "sortr=created"], ".", cwd=root, exact=True)
 
 
+def parallel_counts(check, root):
+    root.mkdir()
+    for i in range(32):
+        path = root / f"g{i % 4}" / f"{i:03}.txt"
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes([b"one\none one\n", b"none!\n", b"two\n", b""][i % 4])
+    (root / "g0/odd\nname").write_bytes(b"one\n")
+    (root / "g2/bom").write_bytes(b"\xff\xfe" + "one\n".encode("utf-16le"))
+    (root / "g3/.ignore").write_text("*.txt\n")
+    (root / "g0/link").symlink_to("../g2/bom")
+    for flags in [
+        ["count"], ["count", "include-zero"], ["count", "no-filename"],
+        ["count-matches", "null"], ["count", "only-matching"],
+        ["count", "path-separator=|"], ["count", "max-count=1"],
+        ["files-with-matches"], ["files-without-match", "null"],
+        ["count", "invert-match"], ["count", "fixed-strings"], ["count", "follow"],
+        ["files-with-matches", "no-ignore"], ["count", "glob=*.txt"],
+    ]:
+        check(["regexp=one", "threads=4", "sort=path", *flags], ".", cwd=root, exact=True)
+    for workers in ["0", "1", "2", "3", "7", "8", "16"]:
+        opts = ["regexp=one", f"threads={workers}", "count", "sort=path"]
+        check(opts, "g0", "g1", "g2", "g3", cwd=root, exact=True)
+        check([*opts, "no-messages"], "g0", "missing", "g2", cwd=root, exact=True)
+    check(["regexp=absent", "threads=4", "count", "sort=path"], ".", cwd=root, exact=True)
+    check(["regexp=one", "threads=4", "count", "threads=1"], ".", cwd=root)
+    (root / "g3/binary").write_bytes(b"one\x00one\n")
+    check(["regexp=one", "threads=4", "count", "text", "sort=path"], ".", cwd=root, exact=True)
+
+
 def redirection(check, root):
     root.mkdir()
     output = root / "output"
@@ -536,6 +565,7 @@ def verify():
         device_boundaries(check, Path(tmp) / "device")
         custom_types(check, Path(tmp) / "types")
         sorted_paths(check, Path(tmp) / "sort")
+        parallel_counts(check, Path(tmp) / "parallel")
         redirection(check, Path(tmp) / "redirection")
         ignore_messages(check, Path(tmp) / "diagnostics")
         global_rules(check, Path(tmp))

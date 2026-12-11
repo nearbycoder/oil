@@ -243,6 +243,7 @@ typedef struct ot_arg {
     char text[];
 } ot_arg;
 
+enum { OT_MAX_WORKERS = 8, OT_BATCH_PATHS = 1024 };
 enum { OT_UNSORTED, OT_PATH, OT_MODIFIED, OT_ACCESSED, OT_CREATED };
 enum { OT_AUTO_BUFFER, OT_LINE_BUFFER, OT_BLOCK_BUFFER };
 
@@ -282,7 +283,8 @@ static struct {
     o_num size;
     o_bool files, hidden, follow, limited, initialized;
     int filename, sort, buffering;
-    unsigned unrestricted;
+    unsigned unrestricted, workers;
+    o_bool batching;
     o_bool same_device;
     o_bool checked_output, regular_output;
     dev_t output_device;
@@ -1022,10 +1024,17 @@ static o_num o_tree_option(o_bytes name, o_bytes value) {
         o_result n = o_parse_u64(value);
         if (!n.ok)
             return og_error("invalid numeric traversal option");
-        // This implementation searches on one thread.
         if (OT_OPT("max-depth")) {
             ot.limited = 1;
             ot.depth = n.value;
+        } else {
+            // Leave parallelism opt-in. Explicit -j0 requests the host count.
+            o_num threads = n.value;
+            if (!threads) {
+                long cpus = sysconf(_SC_NPROCESSORS_ONLN);
+                threads = cpus > 0 ? (o_num)cpus : 1;
+            }
+            ot.workers = threads < OT_MAX_WORKERS ? (unsigned)threads : OT_MAX_WORKERS;
         }
     } else if (OT_OPT("sort-files") || OT_OPT("no-sort-files")) {
         ot.sort = OT_OPT("sort-files") ? OT_PATH : OT_UNSORTED;
@@ -1242,8 +1251,10 @@ static void ot_clear_paths(void) {
     ot.length = 0;
 }
 
+#include "tree_jobs.h"
+
 static o_num ot_collect(o_bytes path, o_bool implicit, const struct stat *st) {
-    if (ot.sort == OT_UNSORTED || ot.sort == OT_PATH)
+    if (!ot.batching && (ot.sort == OT_UNSORTED || ot.sort == OT_PATH))
         return ot_visit(path, implicit);
     if (ot.length == ot.allocated) {
         if (ot.length > PTRDIFF_MAX / sizeof(ot_operand) / 2)
@@ -1264,6 +1275,8 @@ static o_num ot_collect(o_bytes path, o_bool implicit, const struct stat *st) {
         item.time = ot_timestamp(st);
     }
     ot.operands[ot.length++] = item;
+    if (ot.batching)
+        return ot.length == OT_BATCH_PATHS ? ot_flush_batch() : 1;
     return 0;
 }
 
@@ -1344,6 +1357,8 @@ static o_num ot_walk(o_bytes path, o_bool implicit) {
                 }
             }
             og.filename = ot.filename >= 0;
+            if (!e->fts_level && (ot.sort == OT_UNSORTED || ot.sort == OT_PATH))
+                ot.batching = ot_can_batch();
             if (ot.limited && (o_num)e->fts_level >= ot.depth) {
                 fts_set(walker, e, FTS_SKIP);
                 continue;
@@ -1391,6 +1406,12 @@ static o_num ot_walk(o_bytes path, o_bool implicit) {
     if (fts_close(walker)) {
         ot_problem(root, errno);
         status = 2;
+    }
+    if (ot.batching) {
+        o_num code = ot_flush_batch();
+        if (status == 1 || code == 2)
+            status = code;
+        ot.batching = 0;
     }
     free(root);
     og.filename = old_filename;

@@ -330,7 +330,8 @@ fn help() -> unit needs { stdout } {
     print("  -q, --quiet              Report matches through the exit status");
     print("  -h, --help               Show this guide");
     print("  -V, --version            Show the ogrep version (--pcre2-version for PCRE2)");
-    print("Search uses one worker. Exit status is 0 for matches, 1 for none, 2 for errors.");
+    print("  -j, --threads N          Up to 8 workers for directory counts and file reports");
+    print("Search defaults to one worker. Exit status is 0 for matches, 1 for none, 2 for errors.");
 }
 
 fn main() -> u64[0..=2] needs { args, native, stdin, stdout, fs } {
