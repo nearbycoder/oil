@@ -135,5 +135,146 @@
     "args": ["--files0-from=names", "-bc"],
     "files": {"names/item": "record"},
     "status": 1
+  },
+  {
+    "name": "count sibling views separately but stop the active ancestor cycle",
+    "args": ["-Llabc", "tree"],
+    "files": {"tree/src/item": "xx"},
+    "symlinks": {"tree/src/up": "..", "tree/clone": "src"},
+    "status": 0
+  },
+  {
+    "name": "two logical links that point only at one another fail while a later file is counted",
+    "args": ["-Lbc", "one", "two", "valid"],
+    "files": {"valid": "ok"},
+    "symlinks": {"one": "two", "two": "one"},
+    "status": 1
+  },
+  {
+    "name": "a physical file symlink with a trailing slash requires a directory target",
+    "args": ["-Pbc", "link/", "link", "real"],
+    "files": {"real": "content"},
+    "symlinks": {"link": "real"},
+    "status": 1
+  },
+  {
+    "name": "intermediate directory links are traversed even when a final link is physical",
+    "args": ["-Pabc", "entry/inner", "entry/data"],
+    "files": {"root/data": "longer"},
+    "symlinks": {"entry": "root", "root/inner": "data"},
+    "status": 0
+  },
+  {
+    "name": "a later dereference-args option limits logical traversal to command line links",
+    "args": ["-LDabc", "view"],
+    "files": {"root/data": "content"},
+    "symlinks": {"view": "root", "root/broken": "missing", "root/alias": "data"},
+    "status": 0
+  },
+  {
+    "name": "a later no-dereference option cancels dereference-args for earlier operands",
+    "args": ["-H", "link", "-Pbc", "broken"],
+    "files": {"target": "tiny"},
+    "symlinks": {"link": "target", "broken": "absent"},
+    "status": 0
+  },
+  {
+    "name": "a logical symlink and a hard link compete for the same target inode",
+    "args": ["-Lab0c", "pointer", "tree", "copy"],
+    "files": {"tree/item": "payload", "tree/tail": "x"},
+    "hardlinks": {"copy": "tree/item"},
+    "symlinks": {"pointer": "copy"},
+    "status": 0
+  },
+  {
+    "name": "a path hidden by max-depth still claims a later hard-link operand",
+    "args": ["-abd0", "-c", "dir", "later"],
+    "files": {"dir/nested/name": "xxx"},
+    "hardlinks": {"later": "dir/nested/name"},
+    "status": 0
+  },
+  {
+    "name": "a threshold-hidden directory keeps its hard links out of a second root",
+    "args": ["-sbct3", "first", "second"],
+    "files": {"first/a": "ab", "second/b": "cd"},
+    "hardlinks": {"second/alias": "first/a"},
+    "status": 0
+  },
+  {
+    "name": "prune by the spelling of a logical alias before visiting its target",
+    "args": ["-Labc", "--exclude=earlier", "earlier", "later"],
+    "files": {"real/item": "ok"},
+    "symlinks": {"earlier": "real", "later": "real"},
+    "status": 0
+  },
+  {
+    "name": "count a logical target under a new name even if the target basename is excluded",
+    "args": ["-Labc", "--exclude=secret", "public", "secret"],
+    "files": {"secret": "keep"},
+    "symlinks": {"public": "secret"},
+    "status": 0
+  },
+  {
+    "name": "an excluded dangling logical descendant cannot poison the root status",
+    "args": ["-Lac", "--inodes", "--exclude=lost", "tree"],
+    "files": {"tree/a": "1"},
+    "symlinks": {"tree/lost": "missing"},
+    "status": 0
+  },
+  {
+    "name": "summarize separate directory roots without losing hidden descendants from the grand total",
+    "args": ["-sbSc", "root", "other"],
+    "files": {"root/head": "12", "root/a/item": "345", "root/a/b/tail": "67", "other/doc": "890"},
+    "status": 0
+  },
+  {
+    "name": "max-depth zero still prints each non-directory operand alongside directories",
+    "args": ["--max-depth=0", "--all", "--inodes", "-c", "empty", "leaf", "tree"],
+    "files": {"leaf": "1", "tree/dir/file": "x"},
+    "dirs": ["empty", "tree/sub"],
+    "status": 0
+  },
+  {
+    "name": "negative inode threshold filters parents independently of their visible children",
+    "args": ["--inodes", "-act-2", "tree"],
+    "files": {"tree/one/child": "x", "tree/two/x": "x", "tree/two/y": "y"},
+    "dirs": ["tree/empty"],
+    "status": 0
+  },
+  {
+    "name": "do not descend into a path excluded before depth and separate-dir accounting",
+    "args": ["-bSad1", "-c", "--exclude=pruned", "tree"],
+    "files": {
+      "tree/main": "h",
+      "tree/lib/one": "1",
+      "tree/lib/deep/two": "22",
+      "tree/pruned/junk": "hidden"
+    },
+    "status": 0
+  },
+  {
+    "name": "path components containing dots survive display and resolve to the same inode",
+    "args": ["-abc", "top/mid/../mid/./name", "top//mid/name", "top/mid/", "./top"],
+    "files": {"top/mid/name": "one", "top/other": "two"},
+    "status": 0
+  },
+  {
+    "name": "counting multiple spellings of a directory with count-links repeats its contents",
+    "args": ["-balc0", "d/.", "d///", "./d"],
+    "files": {"d/one": "a", "d/sub/two": "bb"},
+    "status": 0
+  },
+  {
+    "name": "initial file-list entries can own hidden roots in a later overlapping directory",
+    "args": ["-ac", "--inodes", "--files0-from=-"],
+    "files": {"a/nested/leaf": "one", "a/rest": "two"},
+    "stdin": "a/nested\u0000a\u0000./a/nested/leaf\u0000",
+    "status": 0
+  },
+  {
+    "name": "explicit empty path fails without falling back to the default directory",
+    "args": ["-abc", "", "good"],
+    "files": {"good": "data", "unrelated": "skipped"},
+    "status": 1
   }
 ]
