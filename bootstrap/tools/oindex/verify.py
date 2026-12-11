@@ -89,4 +89,15 @@ with tempfile.TemporaryDirectory() as folder:
     err = query(b"", a, b, error="open")["error"]
     assert err["errno"] == 2 and err["byte"] == 0 and err["file"] == str(b)
     assert query(b"", str(b).encode() + b"\xff", error="open")["error"]["file"] == str(b) + "�"
+for flag, value, wanted in [
+    ("--name", "lex", ["lex"]), ("--name", "no_such_function", []),
+    ("--prefix", "lex", ["lex_byte", "lex"]),
+    ("--effect", "fs", [d["name"] for d in symbols if "fs" in d["effects"]]),
+]:
+    doc = query(b"", flag, value, "--", "oil.oil")
+    assert [d["name"] for d in doc["declarations"]] == wanted
+    assert doc["total"] == len(symbols) and doc["matched"] == len(wanted)
+assert query(compiler, "--name", "main")["matched"] == 1
+for args in [("--name",), ("--effect", "1a"), ("--bad",), ("--name", "x" * 257), ("--prefix", "hi", "--effect", "fs")]:
+    query(b"", *args, error="usage")
 print(f"Verified oindex on {command[-1]}")

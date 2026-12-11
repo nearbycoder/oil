@@ -1,6 +1,7 @@
 fn main() -> unit needs { native, fs, args, stdin, stdout } {
     set(2, 1);
     set(3, 1);
+    options();
     inputs();
     parse();
     write("{\"schema\":\"oil.index.v1\",\"ok\":true,\"bytes\":");
@@ -8,10 +9,17 @@ fn main() -> unit needs { native, fs, args, stdin, stdout } {
     write(",\"tokens\":");
     write(cell(1));
     files();
+    write(",\"total\":");
+    write(cell(8));
     write(",\"declarations\":[");
     for i in range(cell(8)) {
-        comma(i);
-        signature(decl(i))
+        if selected(decl(i)) {
+            comma(cell(9));
+            signature(decl(i));
+            inc(9)
+        }
     };
-    print("]}")
+    write("],\"matched\":");
+    write(cell(9));
+    print("}")
 }

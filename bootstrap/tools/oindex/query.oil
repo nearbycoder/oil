@@ -1,0 +1,42 @@
+// A single selector keeps query results stable and argument errors explicit.
+fn usage() -> unit needs { native, stdout } {
+    print("{\"schema\":\"oil.index.v1\",\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"oindex [--name NAME | --prefix TEXT | --effect CAP] [--] [FILE ...]\"}}");
+    process_exit(2)
+}
+fn options() -> unit needs { args, native, stdout } {
+    let flag = arg(0);
+    if equal(flag, "--name") { set(10, 1) };
+    if equal(flag, "--prefix") { set(10, 2) };
+    if equal(flag, "--effect") { set(10, 3) };
+    if cell(10) != 0 {
+        let n = len(arg(1));
+        if n == 0 || n > 256 || !alpha(byte_or(arg(1), 0, 0)) { usage() };
+        for i in range(n) {
+            let c = byte_or(arg(1), i, 0);
+            if !alpha(c) && !digit(c) { usage() };
+            set(wrap_add(128, i), c)
+        };
+        set(17, n);
+        set(6, 2)
+    };
+    if equal(arg(cell(6)), "--") {
+        inc(6)
+    } else {
+        if byte_or(arg(cell(6)), 0, 0) == 45 { usage() }
+    }
+}
+fn matches(t: u64, prefix: bool) -> bool needs { native } {
+    let n = cell(17);
+    (n == size(t) || (prefix && n < size(t))) && fold i in range(n) with yes = true {
+        yes && get(128, i) == src(wrap_add(start(t), i))
+    }
+}
+fn selected(d: u64) -> bool needs { native } {
+    if cell(10) == 3 {
+        fold i in range(get(d, 7)) with found = false {
+            found || matches(wrap_add(get(d, 6), wrap_mul(i, 2)), false)
+        }
+    } else {
+        cell(10) == 0 || matches(cell(d), cell(10) == 2)
+    }
+}
