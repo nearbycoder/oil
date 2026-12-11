@@ -23,3 +23,11 @@ Run `./verify.sh` from this directory. On Linux x64, set
 `QEMU_AARCH64` to the emulator path to run the ARM64 tests too.
 Both seeds must generate identical images for each requested target.
 Python and the emulator are used only by the tests.
+
+## Hex
+
+[hex.oil](hex.oil) exposes `codec_hex_encode(src, n, dst, cap, upper)` and
+`codec_hex_decode(src, n, dst, cap)`. The boolean selects uppercase letters.
+The decoder accepts mixed case and requires complete pairs without
+whitespace, prefixes or separators. All byte transforms in this library
+use `u64` positions and lengths, return a `result` and need `native`.

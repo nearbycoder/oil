@@ -1,0 +1,58 @@
+// Binary test protocol. Each record has an eight-byte header and raw input.
+// Input occupies the first 8 MiB. Successful outputs are joined in the next
+// 16 MiB. The work buffer ends at the very last byte of the workspace.
+fn require_case(condition: bool, offset: u64) -> unit needs { native } {
+    if !condition { let ignored = fault("codec fixture offset", offset); }
+}
+
+fn transform_case(pos: u64, total: u64) -> unit needs { native } {
+    require_case(wrap_add(pos, 8) <= total, pos);
+    let header = packed_word(pos);
+    let n = header & 65535;
+    let cap = (header / 65536) & 65535;
+    let op = (header / 4294967296) & 255;
+    let error = (header / 1099511627776) & 255;
+    let length = header / 281474976710656;
+    let src = wrap_add(pos, 8);
+    let dst = wrap_sub(33554432, cap);
+    let sentinel = wrap_sub(dst, 1);
+    require_case(wrap_add(src, n) <= total, pos);
+    for i in range(cap + 1) {
+        let placed = packed_set(wrap_add(sentinel, i), 173);
+    };
+    match dispatch(op, src, n, dst, cap) {
+        ok(actual) {
+            require_case(error == 0 && length == actual && length <= cap, pos);
+            require_case(wrap_add(cell(3145729), actual) <= 25165824, pos);
+            let copied = packed_copy(cell(3145729), dst, actual);
+            let end = put_cell(3145729, wrap_add(cell(3145729), copied));
+        }
+        err(code) { require_case(error != 0 && error == code && length == 0, pos) }
+    };
+    require_case(packed_get(sentinel) == 173, pos);
+    for i in range(wrap_sub(cap, length)) {
+        require_case(packed_get(wrap_add(dst, wrap_add(length, i))) == 173, pos)
+    };
+    let next = put_cell(3145728, wrap_add(src, n));
+}
+
+fn main() -> unit needs { native, stdin, stdout } {
+    while cell(3145731) == 0 {
+        let pos = cell(3145730);
+        match packed_read(pos, wrap_sub(8388608, pos)) {
+            ok(n) {
+                let advance = put_cell(3145730, wrap_add(pos, n));
+                if n == 0 { let eof = put_cell(3145731, 1); }
+            }
+            err(code) { let ignored = fault("input", code); }
+        }
+    };
+    let start = put_cell(3145729, 8388608);
+    while cell(3145728) < cell(3145730) {
+        transform_case(cell(3145728), cell(3145730))
+    };
+    match packed_write(start, wrap_sub(cell(3145729), start)) {
+        ok(n) { require_case(wrap_add(start, n) == cell(3145729), n) }
+        err(code) { let ignored = fault("output", code); }
+    }
+}

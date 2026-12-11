@@ -5,6 +5,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from vectors import Vectors, hex_vectors
+
 HERE = Path(__file__).resolve().parents[1]
 SEEDS = HERE.parents[1] / "seeds"
 HOST = {"x86_64": "x64", "aarch64": "arm64"}[platform.machine()]
@@ -43,6 +45,13 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
         verify(folder, "spans", ["common.oil", "tests/spans.oil"], [([], b"", b"", 0, b"")])
+
+
+        v = Vectors()
+        hex_vectors(v)
+        dispatch, cases = v.build(folder)
+        verify(folder, f"{v.count:,} codec cases", ["common.oil", "hex.oil", dispatch,
+                                                    "tests/transform.oil"], cases)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,55 @@
+// Hex is also the escape alphabet for percent encoding.
+fn codec_hex_digit(n: u64, upper: bool) -> u64 {
+    if n < 10 { wrap_add(n, 48) }
+    else { wrap_add(n, if upper { 55 } else { 87 }) }
+}
+
+fn codec_hex_value(c: u64) -> u64 {
+    if c >= 48 && c <= 57 { wrap_sub(c, 48) } else {
+        let lower = c | 32;
+        if lower >= 97 && lower <= 102 { wrap_sub(lower, 87) } else { 16 }
+    }
+}
+
+fn codec_hex_pair(src: u64) -> u64 needs { native } {
+    let hi = codec_hex_value(packed_get(src));
+    let lo = codec_hex_value(packed_get(wrap_add(src, 1)));
+    if (hi | lo) >= 16 { 256 } else { wrap_mul(hi, 16) | lo }
+}
+
+fn codec_hex_put(dst: u64, byte: u64, upper: bool) -> unit needs { native } {
+    let a = packed_set(dst, codec_hex_digit(byte / 16, upper));
+    let b = packed_set(wrap_add(dst, 1), codec_hex_digit(byte & 15, upper));
+}
+
+fn codec_hex_encode(src: u64, n: u64, dst: u64, cap: u64, upper: bool) -> result needs { native } {
+    let status = codec_buffers(src, n, dst, cap);
+    if status != 0 { err(status & 7) } else {
+        if n > cap / 2 { err(2) } else {
+            for i in range(n) {
+                codec_hex_put(wrap_add(dst, wrap_mul(i, 2)), packed_get(wrap_add(src, i)), upper)
+            };
+            ok(wrap_mul(n, 2) & 67108863)
+        }
+    }
+}
+
+fn codec_hex_decode(src: u64, n: u64, dst: u64, cap: u64) -> result needs { native } {
+    let status = codec_buffers(src, n, dst, cap);
+    if status != 0 { err(status & 7) } else {
+        if n % 2 != 0 { err(7) } else {
+            if n / 2 > cap { err(2) } else {
+                let valid = fold i in range(n) with clean = true {
+                    clean && codec_hex_value(packed_get(wrap_add(src, i))) < 16
+                };
+                if !valid { err(4) } else {
+                    for i in range(n / 2) {
+                        let byte = codec_hex_pair(wrap_add(src, wrap_mul(i, 2)));
+                        let stored = packed_set(wrap_add(dst, i), byte);
+                    };
+                    ok((n / 2) & 33554431)
+                }
+            }
+        }
+    }
+}
