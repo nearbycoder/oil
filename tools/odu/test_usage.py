@@ -145,6 +145,83 @@ def verify():
                           dict(DU_BLOCK_SIZE="KiB", BLOCK_SIZE="7", POSIXLY_CORRECT="1")):
             check(["apparent-size", "all"], ["sizes"], **variables)
             check(["bytes", "all"], ["sizes"], **variables)
+
+        for pattern in ("", "*", ".*", "tree", "child", "child/", "*/nested", "nested/hole",
+                        "tree/*/hole", "tree/*/*", "child/*", "?ile", "[fl]*", "line*break"):
+            check(["all", "bytes", "total", "exclude=" + pattern], ["tree"])
+        check(["all", "inodes", "exclude=tree/", "total"], ["tree/"])
+        check(["all", "inodes", "exclude=broken", "exclude=missing", "dereference", "total"],
+              ["broken", "tree/missing", "tree"])
+        check(["bytes", "all", "exclude=original", "exclude=alias", "total"], ["links"])
+        patterns = work / "patterns"
+        patterns.write_bytes(b"hole\r\n*.tmp\n\nfile \t\n.hidden")
+        check(["all", "bytes", "total", "exclude-from=patterns", "exclude=link"], ["tree"])
+        for data in (b"", b"hole\r\n", b"hole  \n", b" hole\n", b"hole\0bad\n", b"child\nfile"):
+            check(["inodes", "all", "total", "exclude-from=-"], ["tree"], data)
+        for name in ("missing", "tree", ""):
+            check(["exclude-from=" + name, "total"], ["tree"])
+            check(["files0-from=" + name, "total"])
+
+        (work / "-").touch()
+        (work / "names").write_bytes(b"tree/file\0-\0tree/child\0tree/child/nested/hole")
+        check(["bytes", "files0-from=names", "all", "total"])
+        check(["inodes", "files0-from=missing", "files0-from=names", "count-links", "total"])
+        check(["files0-from=names", "total"], ["tree/file"])
+        check(["exclude-from=-", "files0-from=names", "total"], data=b"child\nhole")
+        for data in (b"", b"\0", b"tree/file", b"tree/file\0", b"-\0tree/zero\0",
+                     b"\0tree/file\0\0tree/empty", b"missing\0tree\0tree",
+                     b"tree/child/nested/line\nbreak\0tree/file\0tree\0",
+                     b"links\0links/sub/single\0links\0", b"broken\0root-link"):
+            check(["all", "bytes", "files0-from=-", "total", "null", "dereference"], data=data)
+
+        dates = work / "dates"
+        (dates / "child").mkdir(parents=True)
+        (dates / "child" / "new").write_bytes(b"latest")
+        (dates / "first").write_bytes(b"a")
+        for name, stamp in (("child/new", 1_234_567_890_012_345_678),
+                            ("first", 1_234_567_890_012_300_000), ("child", 2_000_000_000),
+                            (".", 1_000_000_000)):
+            os.utime(dates / name, ns=(345_678_901_234_567_890, stamp))
+        for style in ("full-iso", "long-iso", "iso", "f", "+", "+%s.%N", "+%Y-%m-%d\n%T",
+                      "+%F %T.%3N %6N %12N %-N %_N %:z %::z %:::z %q %%N", "+" + "abc" * 64):
+            check(["all", "bytes", "total", "time", "time-style=" + style], ["dates"],
+                  TZ="EST5")
+        for options in ([], ["separate-dirs"], ["max-depth=0"], ["exclude=new"],
+                        ["threshold=-1"], ["time-style=bad", "time-style=iso"],
+                        ["time=ctime", "time"], ["inodes", "null", "time-style=full-iso"]):
+            check(["time", "bytes", "total", "all", *options], ["dates"], TIME_STYLE="+%s.%N")
+        for which in ("atime", "access", "use", "a", "ctime", "status", "s", "mtime", "bad"):
+            check(["time=" + which, "time-style=full-iso"], ["dates/first"])
+        for style in ("iso", "locale", "posix-full-iso", "+%H:%M\n%F", "bad", ""):
+            check(["time", "total"], ["dates"], TIME_STYLE=style)
+        check(["time-style=invalid"], ["dates"])
+        check(["time-style=invalid", "time"], ["dates"])
+        check(["time", "time-style=full-iso", "total", "files0-from=-"])
+        old = work / "old"
+        old.mkdir()
+        (old / "file").touch()
+        for name in (old, old / "file"):
+            os.utime(name, ns=(-2_345_000_000, -2_345_000_000))
+        for paths in (["old"], ["tree/file", "old"], ["old/file"]):
+            check(["time", "time-style=+%s.%N", "all", "total"], paths)
+
+        raw = os.fsdecode(b"raw-\xff\t\n")
+        (work / raw).write_bytes(b"raw")
+        check(["null", "bytes", "total"], [raw])
+        check(["null", "inodes", "files0-from=-"], data=os.fsencode(raw) + b"\0")
+        # Some filesystems support sparse files all the way up to OFF_MAX.
+        with (work / "huge").open("wb") as huge:
+            try:
+                huge.truncate(2**63 - 1)
+            except OSError:
+                pass
+            else:
+                for unit in ("human-readable", "si", "block-size=1"):
+                    check(["bytes", unit, "count-links", "total"], ["huge", "huge"])
+                    check(["bytes", unit, "count-links", "total"], ["huge", "huge", "tree/file"])
+            finally:
+                huge.truncate(0)
+
         # Descendant paths can exceed PATH_MAX even when the argument is short.
         long_root = work / "long"
         long_root.mkdir()
@@ -166,7 +243,8 @@ def verify():
                 assert failed.returncode == 1 and failed.stderr
         reuse = run([binary, "--test-reuse"])
         assert reuse.returncode == 0
-        assert reuse.stdout == run(["du", "-b", "tree"]).stdout + run(["du", "tree"]).stdout
+        expected = run(["du", "-b", "--exclude=child", "tree"]).stdout
+        assert reuse.stdout == expected + run(["du", "tree"]).stdout
         print(f"{checked} du parity checks and API reuse passed")
 
 

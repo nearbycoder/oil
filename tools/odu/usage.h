@@ -1,8 +1,14 @@
-// Native du engine. Options and paths may be borrowed Oil slices. Finish owns
-// traversal, output and cleanup, including after a rejected option or input.
-#pragma once
+// One du invocation at a time. Pass GNU long names without "--", an empty
+// value for flags (including bare --time), and block-size=1K or 1M for -k/-m.
+// Inputs and options may be interleaved. Borrowed slices are copied as needed.
+// Always call finish, including after a rejected option or input. It reports
+// status 0 or 1, frees all state and prepares the engine for another invocation.
+#ifndef OIL_ODU_USAGE_H
+#define OIL_ODU_USAGE_H
 #include <ctype.h>
+#include <fnmatch.h>
 #include <limits.h>
+#include <time.h>
 
 typedef struct {
     char **items;
@@ -16,6 +22,12 @@ typedef struct {
 } od_id;
 
 typedef enum { OD_PHYSICAL, OD_ARGUMENTS, OD_LOGICAL } od_follow;
+typedef enum { OD_NO_TIME, OD_MODIFIED, OD_ACCESSED, OD_CHANGED } od_clock;
+
+typedef struct {
+    o_num amount;
+    struct timespec latest;
+} od_tally;
 
 typedef struct {
     o_num unit;
@@ -24,14 +36,18 @@ typedef struct {
 } od_format;
 
 static struct {
-    od_strings paths;
+    od_strings paths, excludes;
+    char *files0, *time_style, *time_part;
+    const char *time_format;
+    od_clock clock;
     o_bool failed, all, apparent, inodes, total, separate, nul, summarize, depth_set;
-    o_bool count_links, one_fs, upper_limit;
+    o_bool count_links, one_fs, upper_limit, recorded;
     od_follow follow;
     od_format format;
     od_id *seen;
     size_t used, capacity;
-    o_num max_depth, grand, threshold;
+    o_num max_depth, threshold;
+    od_tally grand;
 } od;
 
 static o_num od_error(const char *message) {
@@ -85,8 +101,67 @@ static void od_free_strings(od_strings *list) {
     free(list->items);
 }
 
-static o_num o_du_input(o_bytes path) {
-    return od.failed || od_append(&od.paths, path);
+static o_num o_du_input(o_bytes path) { return od.failed || od_append(&od.paths, path); }
+
+static o_num od_replace(char **dest, o_bytes value) {
+    free(*dest);
+    *dest = od_copy(value);
+    return !*dest;
+}
+
+static FILE *od_open_list(const char *path) {
+    if (!strcmp(path, "-"))
+        return stdin;
+    FILE *file = fopen(path, "rb");
+    if (!file)
+        od_path_error("cannot open", path);
+    return file;
+}
+
+static void od_close_list(FILE *file, const char *path) {
+    if (ferror(file))
+        od_path_error("reading", path);
+    if (file != stdin && fclose(file))
+        od_path_error("closing", path);
+}
+
+static o_num od_exclude_from(o_bytes value) {
+    char *path = od_copy(value);
+    if (!path)
+        return 1;
+    FILE *file = od_open_list(path);
+    if (file) {
+        char *line = NULL;
+        size_t cap = 0;
+        ssize_t n;
+        while ((n = getline(&line, &cap, file)) >= 0) {
+            while (n && isspace((unsigned char)line[n - 1]))
+                --n;
+            if (n && od_append(&od.excludes, (o_bytes){(unsigned char *)line, strnlen(line, n)}))
+                break;
+        }
+        od_close_list(file, path);
+        free(line);
+    }
+    free(path);
+    return od.failed;
+}
+
+// Exclusion patterns are unanchored at path component boundaries. Wildcards
+// can span slashes, and matching a directory prunes the entire subtree.
+static o_bool od_excluded(const char *path) {
+    for (size_t i = 0; i < od.excludes.len; ++i) {
+        const char *part = path;
+        for (;;) {
+            if (!fnmatch(od.excludes.items[i], part, 0))
+                return 1;
+            part = strchr(part, '/');
+            if (!part)
+                break;
+            ++part;
+        }
+    }
+    return 0;
 }
 
 static o_num od_depth(o_bytes value) {
@@ -173,7 +248,8 @@ static o_num od_size_option(o_bytes value, o_bool threshold) {
     o_bool valid = od_size(s, &format, threshold ? &od.upper_limit : NULL);
     free(s);
     if (!valid)
-        return od_error(threshold ? "invalid --threshold argument" : "invalid --block-size argument");
+        return od_error(threshold ? "invalid --threshold argument"
+                                  : "invalid --block-size argument");
     if (threshold)
         od.threshold = format.unit;
     else
@@ -197,6 +273,54 @@ static void od_units(void) {
     }
 }
 
+static o_num od_time_option(o_bytes value) {
+    if (!value.n)
+        od.clock = OD_MODIFIED;
+    else if (o_starts_with(O_BYTES("atime"), value) || o_starts_with(O_BYTES("access"), value) ||
+             o_starts_with(O_BYTES("use"), value))
+        od.clock = OD_ACCESSED;
+    else if (o_starts_with(O_BYTES("ctime"), value) || o_starts_with(O_BYTES("status"), value))
+        od.clock = OD_CHANGED;
+    else
+        return od_error("invalid --time argument");
+    return 0;
+}
+
+static void od_prepare_time(void) {
+    const char *style = od.time_style;
+    if (!style) {
+        style = getenv("TIME_STYLE");
+        while (style && !strncmp(style, "posix-", 6))
+            style += 6;
+        if (!style || !strcmp(style, "locale"))
+            style = "long-iso";
+        if (*style == '+') {
+            size_t n = strcspn(style, "\n");
+            od.time_style = od_copy((o_bytes){(const unsigned char *)style, n});
+            if (!od.time_style)
+                return;
+            style = od.time_style;
+        }
+    }
+    size_t n = strlen(style);
+    if (*style == '+')
+        od.time_format = style + 1;
+    else if (n && !strncmp("full-iso", style, n))
+        od.time_format = "%Y-%m-%d %H:%M:%S.%N %z";
+    else if (n && !strncmp("long-iso", style, n))
+        od.time_format = "%Y-%m-%d %H:%M";
+    else if (n && !strncmp("iso", style, n))
+        od.time_format = "%Y-%m-%d";
+    else {
+        od_error("invalid time style");
+        return;
+    }
+    od.time_part = malloc(strlen(od.time_format) + 2);
+    if (!od.time_part)
+        od_error("allocation failed");
+    tzset();
+}
+
 static o_num o_du_option(o_bytes name, o_bytes value) {
     if (od.failed)
         return 1;
@@ -205,6 +329,16 @@ static o_num o_du_option(o_bytes name, o_bytes value) {
         return od_depth(value);
     if (OD_OPT("block-size") || OD_OPT("threshold"))
         return od_size_option(value, OD_OPT("threshold"));
+    if (OD_OPT("exclude"))
+        return od_append(&od.excludes, value);
+    if (OD_OPT("exclude-from"))
+        return od_exclude_from(value);
+    if (OD_OPT("files0-from"))
+        return od_replace(&od.files0, value);
+    if (OD_OPT("time"))
+        return od_time_option(value);
+    if (OD_OPT("time-style"))
+        return od_replace(&od.time_style, value);
     if (value.n)
         return od_error("option does not take a value");
     if (OD_OPT("all"))
@@ -257,6 +391,24 @@ static o_num od_usage(const struct stat *st) {
     return n.ok ? n.value : ~0ULL;
 }
 
+static od_tally od_measure(const struct stat *st) {
+    od_tally value = {.amount = od_usage(st)};
+    if (od.clock == OD_MODIFIED)
+        value.latest = st->st_mtim;
+    else if (od.clock == OD_ACCESSED)
+        value.latest = st->st_atim;
+    else if (od.clock == OD_CHANGED)
+        value.latest = st->st_ctim;
+    return value;
+}
+
+static void od_add(od_tally *sum, od_tally child) {
+    sum->amount = o_sat_add(sum->amount, child.amount);
+    if (child.latest.tv_sec > sum->latest.tv_sec ||
+        (child.latest.tv_sec == sum->latest.tv_sec && child.latest.tv_nsec > sum->latest.tv_nsec))
+        sum->latest = child.latest;
+}
+
 static o_num od_ceil(o_num n, o_num unit) { return n / unit + (n % unit != 0); }
 
 static void od_human(o_num amount, unsigned base) {
@@ -288,11 +440,109 @@ static void od_human(o_num amount, unsigned base) {
     putchar(power == 1 && base == 1000 ? 'k' : od_prefixes[power]);
 }
 
-static void od_print(o_num amount, const char *path) {
-    if (od.format.human_base)
-        od_human(amount, od.format.human_base);
+// Format standard directives in chunks between GNU date extensions. A leading
+// sentinel distinguishes an empty formatted result from an undersized buffer.
+static void od_date_part(const char *start, size_t n, const struct tm *local) {
+    if (!n)
+        return;
+    od.time_part[0] = '!';
+    memcpy(od.time_part + 1, start, n);
+    od.time_part[n + 1] = 0;
+    char small[128], *buf = small;
+    size_t cap = sizeof small;
+    while (!strftime(buf, cap, od.time_part, local)) {
+        if (buf != small)
+            free(buf);
+        if (cap > PTRDIFF_MAX / 2 || !(buf = malloc(cap *= 2))) {
+            od_error("time format too long");
+            return;
+        }
+    }
+    fputs(buf + 1, stdout);
+    if (buf != small)
+        free(buf);
+}
+
+static void od_nanoseconds(long ns, int width, char pad) {
+    char digits[10];
+    snprintf(digits, sizeof digits, "%09ld", ns);
+    if (!width)
+        width = 9;
+    int n = width < 9 ? width : 9;
+    if (pad == '-' || pad == '_')
+        while (n > 1 && digits[n - 1] == '0')
+            --n;
+    fwrite(digits, 1, n, stdout);
+    if (pad == '_')
+        printf("%*s", width - n, "");
+    else if (pad != '-' && width > n)
+        printf("%0*d", width - n, 0);
+}
+
+static void od_offset(long offset, int colons) {
+    long seconds = labs(offset);
+    printf("%c%02ld", offset < 0 ? '-' : '+', seconds / 3600);
+    if (colons < 3 || seconds % 3600)
+        printf(":%02ld", seconds / 60 % 60);
+    if (colons == 2 || (colons == 3 && seconds % 60))
+        printf(":%02ld", seconds % 60);
+}
+
+static void od_print_time(struct timespec stamp) {
+    struct tm local;
+    if (!localtime_r(&stamp.tv_sec, &local)) {
+        od_error("invalid timestamp");
+        return;
+    }
+    const char *part = od.time_format, *p = part;
+    while ((p = strchr(p, '%'))) {
+        const char *start = p++;
+        if (*p == '%') {
+            ++p;
+            continue;
+        }
+        char pad = 0;
+        while (*p == '-' || *p == '_' || *p == '0')
+            pad = *p++;
+        int width = 0;
+        while (isdigit((unsigned char)*p)) {
+            int digit = *p++ - '0';
+            if (width > (INT_MAX - digit) / 10) {
+                od_error("time field width too large");
+                return;
+            }
+            width = width * 10 + digit;
+        }
+        int colons = 0;
+        while (*p == ':' && colons < 3) {
+            ++p;
+            ++colons;
+        }
+        if (colons ? *p != 'z' : (*p != 'N' && *p != 'q'))
+            continue;
+        od_date_part(part, start - part, &local);
+        if (*p == 'N')
+            od_nanoseconds(stamp.tv_nsec, width, pad);
+        else if (*p == 'q')
+            printf("%d", local.tm_mon / 3 + 1);
+        else
+            od_offset(local.tm_gmtoff, colons);
+        part = ++p;
+    }
+    od_date_part(part, strlen(part), &local);
+}
+
+static void od_print(od_tally value, const char *path) {
+    if (value.amount == ~0ULL)
+        fputs("Infinity", stdout);
+    else if (od.format.human_base)
+        od_human(value.amount, od.format.human_base);
     else
-        printf("%llu%s", od_ceil(amount, od.format.unit), od.format.suffix);
+        printf("%llu%s", od_ceil(value.amount, od.format.unit), od.format.suffix);
+    if (od.clock) {
+        putchar('\t');
+        od_print_time(value.latest);
+    }
     printf("\t%s%c", path, od.nul ? 0 : '\n');
 }
 
@@ -337,7 +587,7 @@ typedef struct od_dir {
     struct od_dir *parent;
     DIR *stream;
     size_t length;
-    o_num amount;
+    od_tally value;
     od_id id;
 } od_dir;
 
@@ -347,15 +597,25 @@ typedef struct {
     size_t cap, depth;
 } od_walk;
 
-static void od_record(od_walk *w, o_num amount, o_bool directory) {
-    o_bool show = od.upper_limit ? amount <= od.threshold : amount >= od.threshold;
+static void od_record(od_walk *w, od_tally value, o_bool directory) {
+    if (!od.recorded) {
+        // GNU's initial stack of subtotals, like its grand total, starts at
+        // the epoch. A directory visited later can retain a pre-1970 date.
+        od.recorded = 1;
+        for (od_dir *dir = w->top; dir; dir = dir->parent)
+            if (dir->value.latest.tv_sec < 0)
+                dir->value.latest = (struct timespec){0};
+    }
+    o_bool show = od.upper_limit ? value.amount <= od.threshold : value.amount >= od.threshold;
     if (show && (!w->depth || directory || od.all) && w->depth <= od.max_depth)
-        od_print(amount, w->path);
+        od_print(value, w->path);
     if (w->top && !(directory && od.separate))
-        w->top->amount = o_sat_add(w->top->amount, amount);
+        od_add(&w->top->value, value);
 }
 
 static void od_visit(od_walk *w, int parent, const char *name, size_t length) {
+    if (od_excluded(w->path))
+        return;
     o_bool follow = od.follow == OD_LOGICAL || (!w->depth && od.follow == OD_ARGUMENTS);
     struct stat st;
     if (fstatat(parent, name, &st, follow ? 0 : AT_SYMLINK_NOFOLLOW)) {
@@ -367,9 +627,9 @@ static void od_visit(od_walk *w, int parent, const char *name, size_t length) {
         return;
     // A single physical traversal only needs to remember multiply-linked
     // files. Overlapping operands and -L can revisit even single-link files.
-    o_bool remember = !od.count_links &&
-                      (od.paths.len > 1 || od.follow == OD_LOGICAL ||
-                       (!S_ISDIR(st.st_mode) && st.st_nlink > 1));
+    o_bool remember =
+        !od.count_links && (od.paths.len > 1 || od.files0 || od.follow == OD_LOGICAL ||
+                            (!S_ISDIR(st.st_mode) && st.st_nlink > 1));
     if (remember) {
         if (od_duplicate(id))
             return;
@@ -379,10 +639,10 @@ static void od_visit(od_walk *w, int parent, const char *name, size_t length) {
             if (od_same(dir->id, id))
                 return;
     }
-    o_num amount = od_usage(&st);
-    od.grand = o_sat_add(od.grand, amount);
+    od_tally value = od_measure(&st);
+    od_add(&od.grand, value);
     if (!S_ISDIR(st.st_mode)) {
-        od_record(w, amount, 0);
+        od_record(w, value, 0);
         return;
     }
     int flags = O_RDONLY | O_DIRECTORY | O_CLOEXEC;
@@ -392,7 +652,7 @@ static void od_visit(od_walk *w, int parent, const char *name, size_t length) {
         od_path_error("cannot read directory", w->path);
         if (fd >= 0)
             close(fd);
-        od_record(w, amount, 1);
+        od_record(w, value, 1);
         return;
     }
     od_dir *dir = malloc(sizeof(*dir));
@@ -401,7 +661,7 @@ static void od_visit(od_walk *w, int parent, const char *name, size_t length) {
         od_error("allocation failed");
         return;
     }
-    *dir = (od_dir){w->top, stream, length, amount, id};
+    *dir = (od_dir){w->top, stream, length, value, id};
     w->top = dir;
     w->depth++;
 }
@@ -432,7 +692,7 @@ static void od_traverse(char *root) {
                 od_path_error("closing directory", w.path);
             w.top = dir->parent;
             w.depth--;
-            od_record(&w, dir->amount, 1);
+            od_record(&w, dir->value, 1);
             free(dir);
             continue;
         }
@@ -463,6 +723,25 @@ static void od_traverse(char *root) {
     free(w.path);
 }
 
+// Stream the list instead of retaining an unbounded second operand queue.
+static void od_read_paths(FILE *file) {
+    size_t cap = 0, number = 0;
+    char *path = NULL;
+    while (getdelim(&path, &cap, 0, file) >= 0) {
+        ++number;
+        if (!*path) {
+            fprintf(stderr, "odu: %s:%zu: invalid zero-length file name\n", od.files0, number);
+            od.failed = 1;
+        } else if (file == stdin && !strcmp(path, "-")) {
+            od_error("file name '-' not allowed when reading names from standard input");
+        } else {
+            od_traverse(path);
+        }
+    }
+    od_close_list(file, od.files0);
+    free(path);
+}
+
 static o_num o_du_finish(void) {
     if (od.summarize && od.all)
         od_error("cannot both summarize and show all entries");
@@ -470,24 +749,42 @@ static o_num o_du_finish(void) {
         od_error("summarizing conflicts with --max-depth");
     if (!od.depth_set && !od.summarize)
         od.max_depth = ~0ULL;
-    if (!od.paths.len)
+    if (od.files0 && od.paths.len)
+        od_error("file operands cannot be combined with --files0-from");
+    if (!od.files0 && !od.paths.len)
         o_du_input(O_BYTES("."));
+    if (!od.failed && od.clock)
+        od_prepare_time();
+    FILE *file = !od.failed && od.files0 ? od_open_list(od.files0) : NULL;
     if (!od.failed) {
         if (od.summarize && od.depth_set)
             fprintf(stderr, "odu: warning: summarizing is the same as using --max-depth=0\n");
         if (od.inodes && od.apparent)
-            fprintf(stderr, "odu: warning: options --apparent-size and -b are ineffective with --inodes\n");
+            fprintf(stderr,
+                    "odu: warning: options --apparent-size and -b are ineffective with --inodes\n");
         od_units();
-        for (size_t i = 0; i < od.paths.len; ++i)
-            od_traverse(od.paths.items[i]);
+        if (file) {
+            od_read_paths(file);
+        } else {
+            for (size_t i = 0; i < od.paths.len; ++i)
+                od_traverse(od.paths.items[i]);
+        }
         if (od.total)
             od_print(od.grand, "total");
-        if (fflush(stdout) || ferror(stdout))
+        if (fflush(stdout) || ferror(stdout)) {
             od_error("write error");
+            clearerr(stdout);
+        }
     }
     o_num status = od.failed;
     od_free_strings(&od.paths);
+    od_free_strings(&od.excludes);
+    free(od.files0);
+    free(od.time_style);
+    free(od.time_part);
     free(od.seen);
     memset(&od, 0, sizeof od);
     return status;
 }
+
+#endif
