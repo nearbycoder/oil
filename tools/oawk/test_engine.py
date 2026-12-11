@@ -376,6 +376,62 @@ def sort_cases():
            'for(k in a) print k,a[k]}'], ""
 
 
+def nested_cases():
+    yield ['{a[$1][$2]+=$3} END {PROCINFO["sorted_in"]="@ind_str_asc";'
+           'for (i in a) for (j in a[i]) print i,j,a[i][j]}'], (
+        "b new 4\na old 7\nb old 5\na old 11\nb new -1\n"
+    )
+    yield ['{print typeof($1),typeof($2),typeof($1+0),typeof($1 ""),typeof(NF)}'], (
+        "002 x\n+3.5 2e+7\n-34.0 seven\nwrong 2foo\n\n123\n"
+    )
+    yield ['BEGIN{print typeof($0),typeof($1)} {x=$2;print typeof(x),(x==0),(x=="");'
+           '$4=7;print typeof($2),($2==0),($2==""),typeof($4),typeof($0)}'], "first\n"
+    for stmt in [
+        'print typeof(a),isarray(a),length(a),typeof(a)',
+        'print isarray(a[1]),typeof(a[1]),(1 in a),length(a)',
+        'print typeof(a[1]),length(a[1]),typeof(a[1]); a[1][3]=3; print typeof(a[1])',
+        'print typeof(x),typeof(3),typeof("3"),typeof(1==2),typeof(++x)',
+        'a[1]=x; print typeof(a[1]),typeof(x),typeof(y),(y==0),typeof(y)',
+        'print isarray(++i),isarray(""),typeof(++i),i',
+        'i=1; a[i++][i++]=3;print i,a[1][2]',
+        'a[1,2][3,4][5]="ok";print a[1 SUBSEP 2][3 SUBSEP 4][5],length(a)',
+        'a[2][2]=4;a[2][3]=5;a[3][2]=6;print a[2][2]++,++a[2][3],a[3][2]',
+        'delete a[1][2];print length(a),(1 in a)',
+        'print (2 in a[1]),length(a),(1 in a),isarray(a[1])',
+        'a[1][2]=3;delete a[1][2];print length(a),length(a[1]),isarray(a[1])',
+        'a[1][2][3]="abc";delete a[1][2][3];delete a[1];a[1]=7;print a[1]',
+        'a[1][2][3]="abc";delete a;print length(a);a[1][2]=12;print a[1][2]',
+        'a[1][2]=3;delete a[1][3];print length(a[1])',
+        'a[1][2]=3;a[1][3]=4;for(k in a[1]){delete a[1];print k}',
+        'a[1][2]=3;a[1][3]=4;for(k in a[1]){delete a;print k}',
+        'print split("a,b",a[1],",",a[2]);print length(a),a[1][1],a[1][2],a[2][1]',
+        'a[1][2]="abc";print split(a[1][2],a[1],"");print a[1][2]',
+        'a[1][2]="abc";print a[1][2] split("a,b",a,",")',
+        'a[1][2]="a1";print match(a[1][2],/([0-9])/,a[1]);print a[1][1]',
+        'a[1][2]="abc";print gsub(/[ab]/,"-",a[1][2]),a[1][2]',
+        'print match("a1",/([0-9])/,a[1]);print a[1][1],a[1][1,"start"]',
+        'a[1][2]=3;asort(a,b);b[1][2]=4;print a[1][2],b[1][2]',
+        'a[1][2][3]="abc";asort(a);print a[1][2][3]',
+        'a[1][2]="z";a[1][3]="a";print asort(a[1],a[2]),a[2][1],a[2][2]',
+        'a[1][2]="z";a[1][3]="a";print asorti(a[1],a[2]),a[2][1],a[2][2]',
+        'a[1][2]=3;delete a[1][2];print asort(a),isarray(a[1]),length(a[1])',
+        'a[1]=7;a[1][2]=3', 'a[1][2]=3;print a[1]', 'a[1][2]=3;a[1]=7',
+        'a[1][2]=3;print asort(a,a[1])', 'a[1][2]=3;print asorti(a[1],a)',
+        'print split("a,b",a[1],",",a)', 'print split("a,b",a,",",a[1])',
+    ]:
+        yield ['BEGIN{' + stmt + '}'], ""
+    build = 'a["foo"][1]=8;a["bar"][1]=3;a["z"]=0;a["w"]="A";'
+    for field in ["ind_str", "val_str", "val_num", "val_type"]:
+        for direction in ["asc", "desc"]:
+            order = f"@{field}_{direction}"
+            yield ['BEGIN{' + build + 'PROCINFO["sorted_in"]="' + order + '";'
+                   'for(k in a) print k,typeof(a[k])}'], ""
+            for dest in ["a", "b"]:
+                yield ['BEGIN{' + build + 'n=asort(a,' + dest + ',"' + order + '");'
+                       'for(i=1;i<=n;i++)print isarray(' + dest + '[i])?'
+                       + dest + '[i][1]:' + dest + '[i]}'], ""
+
+
 def utf8_cases():
     rng = random.Random(81)
     chars = "aéÀİßKıΔΦки猫字हिन्दी🌏🪐⚡️"
@@ -511,6 +567,7 @@ def check():
                            'END {print s,length($0),$1,$2,length($NF)}', str(path), str(empty)], ""))
         cases = [("C", args, data) for args, data in CASES + records + extra]
         cases.extend(("C", args, data) for args, data in sort_cases())
+        cases.extend(("C", args, data) for args, data in nested_cases())
         cases.extend(("C.utf8", args, data) for args, data in utf8_cases())
         for locale, args, data in cases:
             replies = []

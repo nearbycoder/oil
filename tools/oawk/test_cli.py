@@ -33,6 +33,13 @@ class CommandLine(unittest.TestCase):
             timeout=5,
         )
 
+    def test_nested_array_depth(self):
+        key = "a" + "[1]" * 64
+        self.check([f'BEGIN {{{key}="ok";asort(a);print {key}}}'], "ok\n")
+        self.check([f'BEGIN {{{key}[1]="too deep"}}'], status=1)
+        # Sorting into a child can increase depth without a deeper subscript.
+        self.check([f'BEGIN {{{key}=7;asort(a,b[1])}}'], status=2)
+
     def test_inline_program(self):
         self.check(
             ['BEGIN {print "start"} {print $1} END {print NR}'],

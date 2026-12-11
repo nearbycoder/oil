@@ -31,7 +31,7 @@ typedef struct {
         double number;
         size_t len; // AW_SPAN only, internal to the record's field table.
     };
-    enum { AW_EMPTY, AW_STRING, AW_NUM, AW_INPUT, AW_SPAN } kind;
+    enum { AW_EMPTY, AW_STRING, AW_NUM, AW_INPUT, AW_SPAN, AW_MISSING } kind;
 } aw_value;
 typedef struct aw_var {
     const char *name;
@@ -41,6 +41,7 @@ typedef struct aw_var {
     size_t size;
     enum { AW_UNTYPED, AW_SCALAR, AW_MAP } role;
     int indexed;
+    unsigned level;
 } aw_var;
 typedef struct aw_node {
     int op;
@@ -632,6 +633,30 @@ static aw_node *aw_pattern(void) {
     aw_next();
     return n;
 }
+static aw_node *aw_expr(int min);
+enum { AW_ARRAY_DEPTH = 64 };
+// Commas join a single key with SUBSEP, whereas each subsequent pair of
+// brackets addresses an independent nested array.
+static void aw_subscripts(aw_node *n) {
+    aw_node **key = &n->a;
+    while (aw_take('[')) {
+        n->op = AW_ARRAY;
+        if (++n->index > AW_ARRAY_DEPTH)
+            aw_fail("too many array dimensions");
+        *key = aw_expr(1);
+        while (aw_take(',')) {
+            aw_node *part = aw_new(AW_CONCAT), *pair = aw_new(AW_CONCAT);
+            part->a = *key;
+            part->b = aw_new(AW_WORD);
+            part->b->var = aw.subsep;
+            pair->a = part;
+            pair->b = aw_expr(1);
+            *key = pair;
+        }
+        aw_need(']');
+        key = &(*key)->next;
+    }
+}
 static aw_node *aw_expr(int min) {
     if (++aw.depth > 80)
         aw_fail("expression too deep");
@@ -649,19 +674,8 @@ static aw_node *aw_expr(int min) {
             aw_fail("expected expression");
         n->var = aw_lookup(n->word);
         aw_next();
-        if (aw_take('[')) {
-            n->op = AW_ARRAY;
-            n->a = aw_expr(1);
-            while (aw_take(',')) {
-                aw_node *part = aw_new(AW_CONCAT), *pair = aw_new(AW_CONCAT);
-                part->a = n->a;
-                part->b = aw_new(AW_WORD);
-                part->b->var = aw.subsep;
-                pair->a = part;
-                pair->b = aw_expr(1);
-                n->a = pair;
-            }
-            aw_need(']');
+        if (aw.token == '[') {
+            aw_subscripts(n);
         } else if (aw.token == '(' || !strcmp(n->word, "length")) {
             n->op = AW_CALL;
             n->var = NULL;
@@ -729,6 +743,7 @@ static aw_node *aw_expr(int min) {
             parent->b = aw_new(AW_WORD);
             parent->b->var = aw_lookup(aw.word);
             aw_next();
+            aw_subscripts(parent->b);
         } else if (prec == 2) {
             parent->b = aw_expr(1);
             aw_need(':');
@@ -1001,7 +1016,7 @@ static __attribute__((noinline)) double aw_arithmetic(int op, double a, double b
     }
 }
 static int aw_numeric(aw_value v, double *number) {
-    if (v.kind == AW_STRING)
+    if (v.kind == AW_STRING || v.kind == AW_MISSING)
         return 0;
     if (v.kind != AW_INPUT) {
         *number = v.number;
@@ -1047,11 +1062,14 @@ static unsigned aw_index_key(const char *key) {
     return index;
 }
 static aw_var *aw_insert(aw_var *array, const char *key, aw_var **bucket) {
+    if (array->level >= AW_ARRAY_DEPTH)
+        aw_fail("too many array dimensions");
     if (!array->size)
         array->indexed = aw_index_key(key) != UINT_MAX;
     aw_var *item = aw_alloc(&array->entries, sizeof(*item));
     *item = (aw_var){.name = aw_copy(&array->entries, key, strlen(key)),
                      .owner = array,
+                     .level = array->level + 1,
                      .sibling = array->items,
                      .bucket = *bucket};
     array->items = item;
@@ -1067,9 +1085,12 @@ static aw_var *aw_item(aw_var *array, const char *key, int create) {
             return var;
     return create ? aw_insert(array, key, bucket) : NULL;
 }
+static void aw_clear_array(aw_var *array);
 static void aw_remove(aw_var *item) {
     if (!item)
         return;
+    if (item->entries)
+        aw_clear_array(item);
     aw_var **bucket = aw_bucket(item->name), **sibling = &item->owner->items;
     while (*bucket != item)
         bucket = &(*bucket)->bucket;
@@ -1081,20 +1102,53 @@ static void aw_remove(aw_var *item) {
     item->owner = NULL;
     free((void *)item->value.text);
 }
-static aw_var *aw_array_slot(aw_node *n) {
-    if (n->op != AW_ARRAY)
+// Evaluate every subscript before resolving any interior pointer. A later
+// expression may replace the parent array (for example via split()).
+typedef struct {
+    aw_var *root;
+    size_t count;
+    const char **keys;
+} aw_path;
+static aw_path aw_path_eval(aw_node *n) {
+    if (!n || (n->op != AW_WORD && n->op != AW_ARRAY))
         aw_fail("expected a variable");
-    return aw_item(n->var, aw_text(aw_eval(n->a)), 1);
+    aw_path path = {.root = n->var};
+    if (n->op == AW_ARRAY) {
+        path.keys = aw_alloc(&aw.temp, n->index * sizeof(*path.keys));
+        for (aw_node *key = n->a; key; key = key->next)
+            path.keys[path.count++] = aw_text(aw_eval(key));
+    }
+    return path;
+}
+static aw_var *aw_resolve_path(aw_path path, int create) {
+    aw_var *var = path.root;
+    for (size_t i = 0; var && i < path.count; i++)
+        var = aw_item(var, path.keys[i], create);
+    return var;
+}
+static aw_var *aw_reference(aw_node *n, int create) {
+    if (n->op == AW_WORD) {
+        if (n->var == aw.nf && aw.unsplit)
+            aw_scan_fields(SIZE_MAX);
+        return n->var;
+    }
+    if (n->op == AW_ARRAY && n->index == 1)
+        return aw_item(n->var, aw_text(aw_eval(n->a)), create);
+    return aw_resolve_path(aw_path_eval(n), create);
 }
 static aw_var *aw_slot(aw_node *n) {
-    if (n->op != AW_WORD)
-        return aw_array_slot(n);
-    if (n->var == aw.nf && aw.unsplit)
-        aw_scan_fields(SIZE_MAX);
-    return aw_scalar(n->var);
+    return aw_scalar(aw_reference(n, 1));
+}
+static int aw_contains_array(aw_var *parent, aw_var *child) {
+    for (; child; child = child->owner)
+        if (parent == child)
+            return 1;
+    return 0;
 }
 static void aw_clear_array(aw_var *array) {
     for (aw_var *item = array->items; item; item = item->sibling) {
+        if (item->entries)
+            aw_clear_array(item);
         aw_var **link = aw_bucket(item->name);
         while (*link != item)
             link = &(*link)->bucket;
@@ -1116,6 +1170,7 @@ static void aw_part(aw_var *array, size_t index, const char *s, size_t len) {
     char *text = strndup(s, len);
     if (!text)
         aw_fail("out of memory");
+    item->role = AW_SCALAR;
     item->value = aw_input(text);
 }
 // The CSV reader preserves quotes for $0. Only fields starting with a
@@ -1276,12 +1331,15 @@ static void aw_scan_fields(size_t through) {
     if (!p)
         aw_set(aw.nf, aw_num(aw.count - 1));
 }
+// A missing field reports "unassigned" like an uninitialized variable
+// but compares as an empty string, even after assignment to a variable.
+static aw_value aw_missing(void) { return (aw_value){.kind = AW_MISSING, .text = ""}; }
 // No span escapes the field table. Only a string consumer needs a terminator.
 static aw_value aw_field_value(size_t i) {
     if (i >= aw.count) {
         aw_scan_fields(i);
         if (i >= aw.count)
-            return aw_str("");
+            return aw_missing();
     }
     aw_value *v = &aw.fields[i];
     if (v->kind == AW_SPAN)
@@ -1337,16 +1395,18 @@ static double aw_field_number(size_t i) {
 }
 static aw_value aw_split_array(aw_node *n) {
     aw_node *fourth = n->c ? n->c->next : NULL;
-    if (!n->b || n->b->op != AW_WORD || (fourth && fourth->op != AW_WORD))
+    if (!n->b)
         aw_fail("split requires an array name");
     // Evaluate both strings before clearing either array: they may come
     // from the previous split's fields or separators.
     const char *s = aw_text(aw_eval(n->a));
+    aw_path target = aw_path_eval(n->b);
     regex_t *rx = n->c ? n->c->pattern : NULL;
     const char *sep = rx ? n->c->word : aw_text(n->c ? aw_eval(n->c) : aw.fs->value);
-    aw_var *parts = aw_array(n->b->var);
-    aw_var *seps = fourth ? aw_array(fourth->var) : NULL;
-    if (seps == parts)
+    aw_path delimiters = fourth ? aw_path_eval(fourth) : (aw_path){0};
+    aw_var *parts = aw_array(aw_resolve_path(target, 1));
+    aw_var *seps = fourth ? aw_array(aw_resolve_path(delimiters, 1)) : NULL;
+    if (seps && (aw_contains_array(parts, seps) || aw_contains_array(seps, parts)))
         aw_fail("split requires distinct arrays");
     aw_clear_array(parts);
     if (seps)
@@ -1404,7 +1464,7 @@ static size_t aw_writable_field(double index) {
     size_t i = (size_t)index;
     if (i >= aw.count) {
         while (aw.count <= i)
-            aw_field(aw_input(""));
+            aw_field(aw_missing());
         aw_set(aw.nf, aw_num(i));
     }
     return i;
@@ -1516,13 +1576,14 @@ static void aw_capture(aw_var *array, size_t i, const char *key, aw_value value)
 }
 
 static aw_value aw_match(aw_node *n) {
-    if (!n->b || (n->c && n->c->op != AW_WORD))
+    if (!n->b)
         aw_fail("match expects a string, regex and optional array");
     const char *s = aw_text(aw_eval(n->a));
     regex_t *rx = n->b->pattern;
+    const char *pattern = rx ? NULL : aw_text(aw_eval(n->b));
+    aw_var *array = n->c ? aw_array(aw_reference(n->c, 1)) : NULL;
     if (!rx)
-        rx = aw_compile(&aw.dynamic, aw_text(aw_eval(n->b)));
-    aw_var *array = n->c ? aw_array(n->c->var) : NULL;
+        rx = aw_compile(&aw.dynamic, pattern);
     if (array)
         aw_clear_array(array);
     size_t count = array ? rx->re_nsub + 1 : 1;
@@ -1619,12 +1680,15 @@ static aw_value aw_change_case(const char *raw, int upper) {
 // Build a comparison tuple once per entry. Index spelling breaks ties
 // deterministically. Numeric value ordering additionally compares the
 // original value spelling (e.g. "003" sorts before "3" at equal value).
-typedef struct {
+typedef struct aw_sort_entry {
     const char *key, *text;
     double number;
     unsigned index;
     int string;
     aw_value value;
+    aw_var *array;
+    struct aw_sort_entry *children;
+    size_t count;
 } aw_sort_entry;
 
 static int aw_sort_compare(const void *left, const void *right) {
@@ -1684,6 +1748,12 @@ static aw_sort_entry *aw_snapshot(aw_var *array, const char *order) {
         }
         if (sort == KEY_NUM)
             entry->number = aw_number(entry->key, NULL, aw.nondecimal);
+        if (var->role == AW_MAP) {
+            entry->array = var;
+            if (sort >= VAL_STR)
+                entry->string = 2; // Arrays follow both numbers and strings.
+            continue;
+        }
         if (sort == VAL_NUM)
             entry->number = aw_double(var->value);
         if (sort == VAL_TYPE)
@@ -1704,31 +1774,81 @@ static aw_sort_entry *aw_snapshot(aw_var *array, const char *order) {
         }
     return entries;
 }
+// For-in and asorti only consume the top-level keys. asort also needs
+// independent copies of entire subtrees, including for an in-place sort.
+static void aw_preserve(aw_sort_entry *entries, size_t count, int in_place) {
+    for (size_t i = 0; i < count; i++) {
+        aw_sort_entry *entry = &entries[i];
+        if (entry->array) {
+            entry->count = entry->array->size;
+            entry->children = aw_snapshot(entry->array, "");
+            entry->array = NULL;
+            aw_preserve(entry->children, entry->count, in_place);
+        } else if (in_place && entry->value.text)
+            entry->value.text = aw_copy(&aw.temp, entry->value.text, strlen(entry->value.text));
+    }
+}
+static void aw_restore(aw_var *item, const aw_sort_entry *entry) {
+    if (!entry->children) {
+        aw_set(item, entry->value);
+        return;
+    }
+    aw_array(item);
+    for (size_t i = 0; i < entry->count; i++) {
+        const aw_sort_entry *child = &entry->children[i];
+        aw_restore(aw_insert(item, child->key, aw_bucket(child->key)), child);
+    }
+}
 static aw_value aw_sort_call(aw_node *n, int indices) {
-    if (!n->a || n->a->op != AW_WORD || (n->b && n->b->op != AW_WORD))
-        aw_fail("sorting requires array names");
-    aw_var *source = aw_array(n->a->var);
-    aw_var *dest = n->b ? aw_array(n->b->var) : source;
+    aw_path from = aw_path_eval(n->a);
+    aw_path to = n->b ? aw_path_eval(n->b) : from;
     const char *order = n->c ? aw_text(aw_eval(n->c)) : "";
+    aw_var *source = aw_array(aw_resolve_path(from, 1));
+    aw_var *dest = aw_array(aw_resolve_path(to, 1));
+    if (source != dest && (aw_contains_array(source, dest) || aw_contains_array(dest, source)))
+        aw_fail("sorting requires non-overlapping arrays");
     if (!*order)
         order = indices ? "@ind_str_asc" : "@val_type_asc";
     size_t count = source->size;
     aw_sort_entry *entries = aw_snapshot(source, order);
-    // In-place sorts replace all original entries, including their strings.
-    if (!indices && source == dest)
-        for (size_t i = 0; i < count; i++) {
-            const char *text = entries[i].value.text;
-            if (text)
-                entries[i].value.text = aw_copy(&aw.temp, text, strlen(text));
-        }
+    if (!indices)
+        aw_preserve(entries, count, source == dest);
     aw_clear_array(dest);
     for (size_t i = 0; i < count; i++) {
         char key[32];
         snprintf(key, sizeof(key), "%zu", i + 1);
-        aw_value value = indices ? aw_str(entries[i].key) : entries[i].value;
-        aw_set(aw_insert(dest, key, aw_bucket(key)), value);
+        aw_var *item = aw_insert(dest, key, aw_bucket(key));
+        if (indices)
+            aw_set(item, aw_str(entries[i].key));
+        else
+            aw_restore(item, &entries[i]);
     }
     return aw_num(count);
+}
+static aw_value aw_inspect(const char *fn, aw_node *arg) {
+    aw_var *var = arg->op == AW_WORD || arg->op == AW_ARRAY ? aw_reference(arg, 1) : NULL;
+    aw_value value = var ? var->value : aw_eval(arg);
+    int array = var && var->role == AW_MAP;
+    if (!strcmp(fn, "isarray"))
+        return aw_num(array);
+    if (!strcmp(fn, "length")) {
+        if (array)
+            return aw_num(var->size);
+        if (arg->op == AW_WORD)
+            aw_scalar(var);
+        const char *s = aw_text(value);
+        return aw_num(aw_char_count(s, strlen(s)));
+    }
+    if (array)
+        return aw_str("array");
+    if (var && var->role == AW_UNTYPED)
+        return aw_str("untyped");
+    if (value.kind == AW_EMPTY || value.kind == AW_MISSING)
+        return aw_str("unassigned");
+    if (value.kind == AW_NUM)
+        return aw_str("number");
+    double number;
+    return aw_str(aw_numeric(value, &number) ? "strnum" : "string");
 }
 static aw_value aw_call(aw_node *n) {
     if (!strcmp(n->word, "match")) return aw_match(n);
@@ -1742,14 +1862,14 @@ static aw_value aw_call(aw_node *n) {
         return aw_split_array(n);
     if (!strcmp(fn, "sub") || !strcmp(fn, "gsub"))
         return aw_substitute(n, fn[0] == 'g');
-    if (!strcmp(fn, "length") && !n->b) {
-        if (n->a && n->a->op == AW_WORD && n->a->var->role == AW_MAP)
-            return aw_num(n->a->var->size);
-        const char *s = n->a ? aw_text(aw_eval(n->a)) : aw_record();
+    if (!strcmp(fn, "length") && !n->a) {
+        const char *s = aw_record();
         return aw_num(aw_char_count(s, strlen(s)));
     }
     if (!n->a)
         aw_fail("function requires an argument");
+    if (!n->b && (!strcmp(fn, "length") || !strcmp(fn, "isarray") || !strcmp(fn, "typeof")))
+        return aw_inspect(fn, n->a);
     aw_value v = aw_eval(n->a);
     if (!n->b) {
         if (!strcmp(fn, "strtonum")) {
@@ -1829,8 +1949,10 @@ static double aw_compound(aw_node *n) {
 }
 static aw_value aw_eval_body(aw_node *n) {
     switch (n->op) {
-    case AW_IN:
-        return aw_num(aw_item(n->b->var, aw_text(aw_eval(n->a)), 0) != NULL);
+    case AW_IN: {
+        const char *key = aw_text(aw_eval(n->a));
+        return aw_num(aw_item(aw_reference(n->b, 1), key, 0) != NULL);
+    }
     case AW_REGEX:
         return aw_num(!regexec(n->pattern, aw_record(), 0, NULL, 0));
     case '~':
@@ -2110,12 +2232,10 @@ static void aw_exec(aw_node *n) {
         return;
     }
     if (n->op == AW_DELETE) {
-        aw_var *array = n->a->var;
         if (n->a->op == AW_ARRAY)
-            aw_remove(aw_item(array, aw_text(aw_eval(n->a->a)), 0));
+            aw_remove(aw_reference(n->a, 0));
         else
-            while (array->items)
-                aw_remove(array->items);
+            aw_clear_array(aw_array(n->a->var));
         return;
     }
     if (n->op == AW_BREAK || n->op == AW_CONTINUE) {
@@ -2134,7 +2254,7 @@ static void aw_exec(aw_node *n) {
         size_t left = mark ? mark->left : 0;
         if (n->op == AW_FORIN) {
             // A split in the body may release the very array being traversed.
-            aw_var *array = aw_array(n->a->var);
+            aw_var *array = aw_array(aw_reference(n->a, 1));
             aw_var *order = aw_item(aw.procinfo, "sorted_in", 0);
             size_t count = array->size;
             aw_sort_entry *keys = aw_snapshot(array, count && order ? aw_text(order->value) : "");
