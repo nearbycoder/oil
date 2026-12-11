@@ -265,6 +265,11 @@ def verify(binary):
             check("--type-list", "--type-add", "tool:include:rust,py", "--type-clear=py")
             check("--type-add=tool:*.oil", "--type-list", "ignored")
             check("--type-list", "--files", "--sort=path", "sub")
+        check("--files", "--sortr=path", "sub", "sub/log", "more")
+        check("--files", "--sort-files", "sub")
+        check("--sort=modified", "-n", "one", "sub")
+        check("--sortr", "modified", "-l", "one", "sub", "more")
+        check("--sort=invalid", "one", "sub")
         print(f"{count} ogrep CLI parity checks passed")
 
 

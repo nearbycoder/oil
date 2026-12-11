@@ -184,8 +184,19 @@ typedef struct ot_arg {
     char text[];
 } ot_arg;
 
+enum { OT_UNSORTED, OT_PATH, OT_MODIFIED, OT_ACCESSED, OT_CREATED };
+
+typedef struct {
+    char *path;
+    struct timespec time;
+    size_t index;
+    o_bool timed, implicit, filename;
+} ot_operand;
+
 static struct {
     ot_arg *first, *last;
+    ot_operand *operands;
+    size_t length, allocated;
     ot_definition *catalog;
     size_t total, glob_bytes;
     o_bool list_types, need_types;
@@ -883,13 +894,23 @@ static o_num o_tree_option(o_bytes name, o_bytes value) {
             ot.limited = 1;
             ot.depth = n.value;
         }
+    } else if (OT_OPT("sort-files") || OT_OPT("no-sort-files")) {
+        ot.sort = OT_OPT("sort-files") ? OT_PATH : OT_UNSORTED;
     } else if (OT_OPT("sort") || OT_OPT("sortr")) {
         if (o_equal(value, O_BYTES("path")))
-            ot.sort = OT_OPT("sort") ? 1 : -1;
+            ot.sort = OT_PATH;
         else if (o_equal(value, O_BYTES("none")))
-            ot.sort = 0;
+            ot.sort = OT_UNSORTED;
+        else if (o_equal(value, O_BYTES("modified")))
+            ot.sort = OT_MODIFIED;
+        else if (o_equal(value, O_BYTES("accessed")))
+            ot.sort = OT_ACCESSED;
+        else if (o_equal(value, O_BYTES("created")))
+            ot.sort = OT_CREATED;
         else
-            return og_error("expected path or none for traversal order");
+            return og_error("invalid traversal order");
+        if (OT_OPT("sortr"))
+            ot.sort = -ot.sort;
     } else {
         if (OT_OPT("no-filename") || OT_OPT("with-filename"))
             ot.filename = OT_OPT("no-filename") ? -1 : 1;
@@ -902,6 +923,10 @@ static o_num o_tree_option(o_bytes name, o_bytes value) {
 static o_num o_tree_init(void) {
     if (ot.initialized || og.failed)
         return og_error("invalid traversal state");
+    // struct stat has no creation time on this Linux host. Do not
+    // substitute inode change time, which changes on chmod and rename.
+    if (abs(ot.sort) == OT_CREATED)
+        return og_error("sorting by creation time is unavailable");
     ot.match = pcre2_match_data_create(1, NULL);
     if (!ot.match)
         return og_error("allocation failed");
@@ -915,9 +940,49 @@ static o_num o_tree_init(void) {
     return ot.files ? 0 : o_search_init();
 }
 
+static struct timespec ot_timestamp(const struct stat *st) {
+    return abs(ot.sort) == OT_ACCESSED ? st->st_atim : st->st_mtim;
+}
+
+static int ot_time_order(struct timespec a, struct timespec b) {
+    if (a.tv_sec != b.tv_sec)
+        return a.tv_sec > b.tv_sec ? 1 : -1;
+    return (a.tv_nsec > b.tv_nsec) - (a.tv_nsec < b.tv_nsec);
+}
+
 static int ot_compare(const FTSENT **left, const FTSENT **right) {
-    return ot.sort > 0 ? strcmp((*left)->fts_name, (*right)->fts_name)
-                       : strcmp((*right)->fts_name, (*left)->fts_name);
+    return strcmp((*left)->fts_name, (*right)->fts_name);
+}
+
+// A path is an ordered sequence of components. For example a/x precedes
+// a+ even though the slash byte comes after the plus byte in ASCII.
+static int ot_path_order(const char *a, const char *b) {
+    while (*a && *a == *b) {
+        a++;
+        b++;
+    }
+    if (!*a || !*b)
+        return !!*a - !!*b;
+    if (*a == '/' || *b == '/')
+        return (*b == '/') - (*a == '/');
+    return (unsigned char)*a - (unsigned char)*b;
+}
+
+// Ascending path order streams one sorted directory at a time. Reverse
+// order and time-based sorts interleave files from all roots, retaining
+// discovery order when keys compare equal.
+static int ot_file_order(const void *left, const void *right) {
+    const ot_operand *a = left, *b = right;
+    int order;
+    if (abs(ot.sort) == OT_PATH)
+        order = ot_path_order(a->path, b->path);
+    else if (a->timed != b->timed)
+        order = a->timed ? -1 : 1;
+    else
+        order = ot_time_order(a->time, b->time);
+    if (!order)
+        return (a->index > b->index) - (a->index < b->index);
+    return ot.sort > 0 ? order : (order < 0 ? 1 : -1);
 }
 
 // Open the original name, even when the displayed path contains a NUL
@@ -952,6 +1017,31 @@ static o_num ot_visit(o_bytes source, o_bool implicit) {
     return status;
 }
 
+static o_num ot_collect(o_bytes path, o_bool implicit, const struct stat *st) {
+    if (ot.sort == OT_UNSORTED || ot.sort == OT_PATH)
+        return ot_visit(path, implicit);
+    if (ot.length == ot.allocated) {
+        if (ot.length > PTRDIFF_MAX / sizeof(ot_operand) / 2)
+            return og_error("too many paths");
+        size_t count = ot.length ? ot.length * 2 : 8;
+        ot_operand *list = realloc(ot.operands, count * sizeof *list);
+        if (!list)
+            return og_error("allocation failed");
+        ot.allocated = count;
+        ot.operands = list;
+    }
+    char *name = og_copy(path);
+    if (!name)
+        return og_error("allocation failed");
+    ot_operand item = {.path = name, .index = ot.length, .implicit = implicit, .filename = og.filename};
+    if (abs(ot.sort) != OT_PATH && st) {
+        item.timed = 1;
+        item.time = ot_timestamp(st);
+    }
+    ot.operands[ot.length++] = item;
+    return 0;
+}
+
 static void ot_problem(const char *path, int error) {
     if (!og.no_messages)
         fprintf(stderr, "ogrep: %s: %s\n", path, strerror(error));
@@ -964,7 +1054,7 @@ static o_num ot_walk(o_bytes path, o_bool implicit) {
     if (ot.list_types || (og.quiet && og.hit))
         return 0;
     if (o_equal(path, O_BYTES("-")))
-        return ot_visit(path, 0);
+        return ot_collect(path, 0, NULL);
     if (!path.n) {
         ot_problem("", ENOENT);
         return 2;
@@ -982,7 +1072,7 @@ static o_num ot_walk(o_bytes path, o_bool implicit) {
     int flags = FTS_NOCHDIR | (ot.follow ? FTS_LOGICAL : FTS_PHYSICAL | FTS_COMFOLLOW);
     if (ot.same_device)
         flags |= FTS_XDEV;
-    FTS *walker = fts_open(paths, flags, ot.sort ? ot_compare : NULL);
+    FTS *walker = fts_open(paths, flags, ot.sort == OT_PATH ? ot_compare : NULL);
     if (!walker) {
         ot_problem(root, errno);
         free(root);
@@ -1039,7 +1129,7 @@ static o_num ot_walk(o_bytes path, o_bool implicit) {
                 memcpy(expanded + path.n, source.p + prefix, source.n - prefix);
                 source = (o_bytes){expanded, n};
             }
-            o_num code = ot_visit(source, implicit);
+            o_num code = ot_collect(source, implicit, e->fts_statp);
             free(expanded);
             if (status == 1 || code == 2)
                 status = code;
@@ -1076,6 +1166,17 @@ static o_num o_tree_default(void) {
 }
 
 static o_num o_tree_finish(void) {
+    if (ot.length > 1)
+        qsort(ot.operands, ot.length, sizeof *ot.operands, ot_file_order);
+    for (size_t i = 0; i < ot.length; i++) {
+        const ot_operand *item = ot.operands + i;
+        if (!og.quiet || !og.hit) {
+            og.filename = item->filename;
+            ot_visit((o_bytes){(unsigned char *)item->path, strlen(item->path)}, item->implicit);
+        }
+        free(item->path);
+    }
+    free(ot.operands);
     while (ot.first) {
         ot_arg *item = ot.first;
         ot.first = item->next;

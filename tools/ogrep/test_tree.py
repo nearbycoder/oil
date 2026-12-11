@@ -224,6 +224,43 @@ def custom_types(check, root):
             check(["type-list", *flags], cwd=root, exact=True)
 
 
+def sorted_paths(check, root):
+    # Deliberately interleave files in separate directories within one second.
+    # Directory enumeration must not determine the global timestamp order.
+    names = ["k/y", "b/z", "a", "a+", "k/x", "m", "b/x", "b/y", "k/z", "z"]
+    for i, name in enumerate(names):
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("match\n")
+        os.utime(path, ns=(1_600_000_000 - i, 100_000_000 + i))
+    for order in [
+        "sort=path", "sortr=path", "sort=modified", "sortr=modified",
+        "sort=accessed", "sortr=accessed", "sort-files",
+    ]:
+        for operands in [
+            ["."], ["z", "a", "m"], ["k", "b", "z", "a"], ["b", "b/y", "k"],
+            ["a", "m", "z", "-", "missing"], ["k", "k"], ["k", "./k"],
+        ]:
+            check(["files", order], *operands, cwd=root, exact=True)
+    for flags in [
+        ["sort=created", "sort=path"], ["sort-files", "sortr=modified"],
+        ["sort=modified", "no-sort-files"], ["sortr=path", "sort-files"],
+        ["sort=none", "sort=modified"], ["sort=invalid"], ["sort=access"],
+        ["sort=name"], ["sort=size"], ["sort=last-modified"],
+    ]:
+        check(["files", *flags], ".", cwd=root, exact=True)
+    for flags in [["line-number"], ["count"], ["files-with-matches"], ["no-filename"]]:
+        for order in ["sortr=path", "sort=modified", "sortr=modified"]:
+            check(["regexp=match", order, *flags], ".", cwd=root, exact=True)
+    # The pinned 16.0 comparison build reports unavailable birth timestamps.
+    created = subprocess.run(
+        ["rg", "--no-config", "--files", "--sort=created", "."], cwd=root, capture_output=True
+    )
+    if created.returncode == 2:
+        check(["files", "sort=created"], ".", cwd=root, exact=True)
+        check(["files", "sortr=created"], ".", cwd=root, exact=True)
+
+
 def verify():
     with tempfile.TemporaryDirectory() as tmp:
         binary = Path(tmp) / "tree"
@@ -359,6 +396,7 @@ def verify():
         displays(check, Path(tmp) / "display")
         device_boundaries(check, Path(tmp) / "device")
         custom_types(check, Path(tmp) / "types")
+        sorted_paths(check, Path(tmp) / "sort")
         global_rules(check, Path(tmp))
         print(f"{num} traversal parity checks passed")
 
