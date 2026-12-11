@@ -79,6 +79,7 @@ pub struct Function {
     pub at: usize,
     pub name: String,
     pub export: bool,
+    pub external: bool,
     pub params: Vec<(String, Type)>,
     pub ret: Type,
     pub needs: BTreeSet<String>,
@@ -203,7 +204,7 @@ pub fn lex(src: &str) -> Result<Vec<Token<'_>>> {
 
 const KEYWORDS: &[&str] = &[
     "try", "match", "fn", "export", "let", "if", "else", "for", "fold", "in", "with", "true",
-    "false", "needs",
+    "false", "needs", "extern",
 ];
 fn ident(t: &str) -> bool {
     t.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') && !KEYWORDS.contains(&t)
@@ -367,6 +368,7 @@ impl<'a> Parser<'a> {
     fn function(&mut self) -> Result<Function> {
         let start = self.i;
         let export = self.eat("export");
+        let external = !export && self.eat("extern");
         self.need("fn")?;
         let at = self.at();
         let name = self.name()?;
@@ -387,8 +389,8 @@ impl<'a> Parser<'a> {
         if self.eat("needs") {
             self.need("{")?;
             while !self.eat("}") {
-                if !matches!(self.t(), "stdin" | "stdout" | "fs" | "args") {
-                    return Err(self.err("expected args, stdin, stdout or fs"));
+                if !matches!(self.t(), "stdin" | "stdout" | "fs" | "args" | "native") {
+                    return Err(self.err("expected args, stdin, stdout, fs or native"));
                 }
                 if !needs.insert(self.name()?) {
                     return Err(self.err("duplicate effect"));
@@ -399,7 +401,15 @@ impl<'a> Parser<'a> {
                 }
             }
         }
-        let body = self.block()?;
+        let body = if external {
+            self.need(";")?;
+            Expr {
+                at,
+                kind: Kind::Unit,
+            }
+        } else {
+            self.block()?
+        };
         let mut hash = self.schema.clone();
         for tok in &self.ts[start..self.i] {
             hash.update(tok.text.as_bytes());
@@ -408,6 +418,7 @@ impl<'a> Parser<'a> {
         Ok(Function {
             at,
             export,
+            external,
             name,
             params,
             ret,

@@ -20,6 +20,13 @@ pub struct Output {
 }
 
 pub fn generate(fs: &Module, wasm: bool) -> Result<Output> {
+    if !wasm && fs.iter().any(|f| f.external) {
+        return Err(Error::new(
+            0,
+            "E091",
+            "native declarations require an explicit host header",
+        ));
+    }
     if wasm {
         if !fs.iter().any(|f| f.export) {
             return Err(Error::new(0, "E050", "Wasm needs at least one 'export fn'"));

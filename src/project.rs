@@ -104,7 +104,7 @@ impl Project {
                 self.visit(dep, src, active)?;
             }
             split = it
-                .find(|t| matches!(t.text, "fn" | "export"))
+                .find(|t| matches!(t.text, "fn" | "export" | "extern"))
                 .map_or(text.len(), |t| t.at);
         }
         active.remove(&path);

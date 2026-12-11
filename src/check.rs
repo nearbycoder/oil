@@ -83,6 +83,15 @@ pub fn check(fs: &Module, cache: &mut Cache) -> Result<Checked> {
                 format!("'{}' is already defined", f.name),
             ));
         }
+        if f.external
+            && (f.name == "main"
+                || !f.needs.contains("native")
+                || !matches!(f.ret, U64 | Bool | Bytes)
+                || f.params.iter().any(|p| !matches!(p.1, U64 | Bool | Bytes)))
+        {
+            return Err(Error::new(f.at,"E090","extern functions require native and unrestricted u64, bool or bytes types")
+                .hint("Declare needs { native } and validate native results in Oil. Implement main in Oil."));
+        }
         if f.name == "main"
             && (!f.params.is_empty() || !matches!(f.ret, Unit | Num(_, 0..=255)) || f.export)
         {
@@ -162,8 +171,10 @@ fn visit<'a>(
             defs,
             needs: &f.needs,
         };
-        let result = ctx.infer(&f.body, &env)?;
-        expect(result, f.ret, f.body.at)?;
+        if !f.external {
+            let result = ctx.infer(&f.body, &env)?;
+            expect(result, f.ret, f.body.at)?;
+        }
     }
     visiting.remove(f.name.as_str());
     checked.hashes.insert(f.name.clone(), key);

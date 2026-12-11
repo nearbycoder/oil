@@ -67,7 +67,7 @@ pub fn report(src: &str, cache: &mut check::Cache, summary: bool) -> Value {
                         .iter()
                         .map(|(n, t)| json!({"name":n,"type":fs.type_name(*t)}))
                         .collect::<Vec<_>>();
-                    json!({"name":f.name,"byte":f.at,"export":f.export,"params":params,
+                    json!({"name":f.name,"byte":f.at,"export":f.export,"external":f.external,"params":params,
                     "returns":fs.type_name(f.ret),"needs":f.needs,"calls":f.calls,
                     "hash":checked.hashes[&f.name].to_hex().as_str()})
                 })

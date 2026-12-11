@@ -746,3 +746,18 @@ fn line_indices_include_skips_empty_lines_and_unterminated_tails() {
         "0\n18446744073709551615\n"
     );
 }
+#[test]
+fn native_signatures_cannot_claim_purity_or_assume_foreign_bounds() {
+    reject("extern fn data()->bytes;", "E090");
+    reject("extern fn limit()->u64[1..=255] needs{native};", "E090");
+    reject("extern fn main()->u64 needs{native};", "E090");
+    reject(
+        "extern fn f(x:bytes)->u64 needs{native};fn g()->u64{f(\"a\")}",
+        "E030",
+    );
+    let src = "extern fn f(x:bytes)->u64 needs{native};fn g()->u64 needs{native}{f(\"a\")}";
+    let data: Value = serde_json::from_str(&success(oil(&["check", "-", "--json"], src))).unwrap();
+    assert_eq!(data["definitions"][0]["external"], true);
+    assert_eq!(data["definitions"][1]["external"], false);
+    assert!(!oil(&["eval", "-", "g"], src).status.success());
+}

@@ -26,7 +26,7 @@ pub fn module(src: &str) -> Result<String> {
             || prev == ";"
             || (prev == "}" && t == "err")
             || (prev == "{" && !effects)
-            || (prev == "}" && indent == 0 && matches!(t, "fn" | "export"))
+            || (prev == "}" && indent == 0 && matches!(t, "fn" | "export" | "extern"))
             || (comment && !out.is_empty() && src[..tok.at].ends_with('\n'));
         if newline && !out.is_empty() {
             out.push('\n');
