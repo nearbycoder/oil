@@ -1,0 +1,64 @@
+// One shared handle. Ledger = acquisitions * 10000 + closes * 10 + phase.
+// Idle is 0. Phases 1..2 identify owners and 3..4 identify their recoveries.
+fn dispatch(state: u64, action: u64, actor: u64, now: u64) -> u64 {
+    let phase = state % 10;
+    let owner = wrap_add(actor, 1);
+    let recovering = wrap_add(owner, 2);
+    if action == 0 && phase == 0 {
+        wrap_add(wrap_add(state, 10000), owner)
+    } else {
+        if action == 2 && phase == owner {
+            wrap_add(state, 2)
+        } else {
+            let success = action == 1 && phase == owner;
+            let recovered = action == 3 && phase == recovering;
+            if success || recovered {
+                // End the scope. A failure to run cleanup leaves the
+                // slot idle with an acquisition still outstanding.
+                match finish(wrap_sub(state, phase), recovered) {
+                    ok(ledger) { ledger }
+                    err(code) { 18446744073709551615 }
+                }
+            } else { state }
+        }
+    }
+}
+
+// Reference tracks ownership and issue count, independently of cleanup.
+fn visible(state: u64) -> u64 {
+    wrap_add(wrap_mul(state / 10000, 10), state % 10)
+}
+
+fn expected(state: u64, action: u64, actor: u64, now: u64) -> u64 {
+    let phase = state % 10;
+    let base = wrap_sub(state, phase);
+    if phase == 0 {
+        if action == 0 { wrap_add(wrap_add(base, 11), actor) } else { state }
+    } else {
+        if wrap_sub(phase, 1) % 2 != actor { state } else {
+            if phase <= 2 {
+                if action == 1 { base } else { if action == 2 { wrap_add(state, 2) } else { state } }
+            } else {
+                if action == 3 { base } else { state }
+            }
+        }
+    }
+}
+
+fn balanced(state: u64) -> bool {
+    let opened = state / 10000;
+    let closed = (state / 10) % 1000;
+    let phase = state % 10;
+    let live = if phase == 0 { 0 } else { 1 };
+    opened <= 256 && phase <= 4 && opened == closed + live
+}
+
+model ReleaseOnce {
+    initial 0;
+    actions 4;
+    actors 2;
+    step dispatch;
+    reference expected;
+    observe visible;
+    invariant balanced;
+}

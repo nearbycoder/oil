@@ -1,0 +1,6 @@
+// The success continuation is skipped on error. Recovery returns without
+// any remaining cleanup handler.
+fn finish(ledger: u64, failed: bool) -> result {
+    let successful = and_then(defer(operation, ledger), close);
+    run(recover(successful, resume), failed)
+}

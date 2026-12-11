@@ -1,0 +1,15 @@
+// Model a fallible operation and record how often its cleanup runs.
+// Both result channels carry the ledger for this resource pool.
+fn operation(ledger: u64, failed: bool) -> result {
+    let log = ledger & 4294967295;
+    if failed { err(log) } else { ok(log) }
+}
+
+fn resume(ledger: u64, failed: bool) -> result {
+    ok(ledger & 4294967295)
+}
+
+fn close(ledger: u64, failed: bool) -> result {
+    // The tens place begins the close counter.
+    ok((ledger & 4294967295) + 10)
+}

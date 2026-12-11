@@ -31,6 +31,7 @@ run() {
 build() {
     local version=$1
     local sources=("$example/$version.oil" "$example/model.oil")
+    if [[ -f $example/handlers.oil ]]; then sources=("$example/handlers.oil" "${sources[@]}"); fi
     "${emulator[@]}" "$compiler" check "${sources[@]}"
     "${emulator[@]}" "$compiler" model "${sources[@]}" -o "$d/$target-$example-$version"
 }
@@ -115,6 +116,16 @@ verify() {
     replay 0 00010 05000 00020 00010
     replay 201 00000 01010 00010
     replay 106 00000 01010 05000 05010
+
+    repair release ReleaseOnce
+    regression duplicate invariant
+    regression leak invariant
+    # Only the owner can complete a request or finish its recovery.
+    replay 11 00000 01010 01020 01030
+    replay 13 00000 00020 01030 00010
+    # Repeated recovery cannot close a reused handle or replay cleanup.
+    replay 22 00000 00020 00030 01000 00030
+    replay 20 00000 00010 01000 01020 01030 01030
 
     echo "Verified lifecycle regressions and repairs on $target"
 }

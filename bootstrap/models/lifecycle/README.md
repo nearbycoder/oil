@@ -32,8 +32,10 @@ program deliberately exits 1. The repair exits 0.
     trap 'rm -rf "$d"' EXIT
     example=cancellation
     fault=bug
+    extra=()
+    if [[ -f $example/handlers.oil ]]; then extra+=("$example/handlers.oil"); fi
     for version in "$fault" fixed; do
-        "$oil" model "$example/$version.oil" "$example/model.oil" -o "$d/$version"
+        "$oil" model "${extra[@]}" "$example/$version.oil" "$example/model.oil" -o "$d/$version"
     done
     token=$(sed -n 's/.*"replay":"\([^"]*\)".*/\1/p' "$example/$fault.json")
     "$d/$fault" --replay "$token" || test "$?" = 1
@@ -71,6 +73,23 @@ allows the initial call plus two retries. States 101–106 record success
 and 201–205 record exhaustion. The last digit counts service calls. The
 verifier covers all 36 pairs of allowances and failure counts in 0–5,
 including success on the final available attempt.
+
+## Resource release
+
+Set `example=release` and choose `fault=duplicate` or `fault=leak`. Two
+actors share one simulated resource. Actions 0–3 acquire it, finish
+successfully, enter recovery and finish recovery. Only the owner may
+change an active resource. The implementation counts each acquisition
+and every invocation of the [close handler](release/handlers.oil).
+
+Both faults reduce to the same three events. The actor acquires the
+resource, encounters an error and completes recovery. The visible state
+matches the reference in both cases. The invariant requires acquisitions
+to equal closes plus the number of active resources. It detects
+[two closes](release/duplicate.json) in raw state 10020 and
+[no close](release/leak.json) in raw state 10000. The
+[repair](release/fixed.oil) recovers first, then invokes one common
+finalizer on both paths. Its final ledger is 10010.
 
 ## Verification scope
 

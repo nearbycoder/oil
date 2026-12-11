@@ -1,0 +1,5 @@
+// The fallback closes on error, then the shared finalizer closes again.
+fn finish(ledger: u64, failed: bool) -> result {
+    let recovered = recover(defer(operation, ledger), close);
+    run(and_then(recovered, close), failed)
+}

@@ -1,0 +1,5 @@
+// Both success and recovery reach the same single cleanup handler.
+fn finish(ledger: u64, failed: bool) -> result {
+    let recovered = recover(defer(operation, ledger), resume);
+    run(and_then(recovered, close), failed)
+}
