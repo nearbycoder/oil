@@ -1,4 +1,4 @@
-import { graph } from "./charts.mjs?v=22121ac23f11";
+import { graph } from "./charts.mjs?v=ff195601d4a9";
 const units = {
   ms: "ms",
   s: "s",
