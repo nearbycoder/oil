@@ -18,15 +18,16 @@
 static int test_kind = -1;
 static size_t lookups;
 
-static struct dirent *test_readdir(DIR *dir) {
-    struct dirent *entry = readdir(dir);
-    if (!entry || test_kind < 0)
-        return entry;
-    static struct dirent copy;
-    assert(entry->d_reclen <= sizeof copy);
-    memcpy(&copy, entry, entry->d_reclen);
-    copy.d_type = test_kind;
-    return &copy;
+static ssize_t test_getdents64(int fd, void *buffer, size_t n) {
+    ssize_t bytes = getdents64(fd, buffer, n);
+    if (bytes > 0 && test_kind >= 0) {
+        for (size_t pos = 0; pos < (size_t)bytes;) {
+            struct dirent64 *entry = (void *)((char *)buffer + pos);
+            entry->d_type = test_kind;
+            pos += entry->d_reclen;
+        }
+    }
+    return bytes;
 }
 
 static int test_lstat(const char *path, struct stat *st) {
@@ -34,11 +35,11 @@ static int test_lstat(const char *path, struct stat *st) {
     return lstat(path, st);
 }
 
-#define readdir test_readdir
+#define getdents64 test_getdents64
 #define lstat test_lstat
 #include "discovery.h"
 #undef lstat
-#undef readdir
+#undef getdents64
 
 static o_bytes view(const char *s) { return (o_bytes){(const unsigned char *)s, strlen(s)}; }
 

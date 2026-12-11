@@ -6,6 +6,7 @@ Run with python3 tools/ofd/test_discovery.py. Set OFD_SANITIZE=1 for ASan and UB
 import grp
 import os
 import pwd
+import random
 import socket
 import subprocess
 import tempfile
@@ -402,6 +403,48 @@ def verify():
         assert engine.stdout.endswith(b"\0")
         assert sorted(native.stdout.split(b"\0")) == sorted(engine.stdout.split(b"\0"))
         count += 1
+
+        # With one worker we can check exact discovery order, including
+        # the first thousand entries when the next match forces streaming.
+        for limit in (999, 1000, 1001, 2000, 2001):
+            check([*scan, f"max-results={limit}"], cwd=many)
+        check(scan, cwd=many)
+
+        # Shuffle creation order and vary record sizes to cross directory
+        # read and output buffer boundaries independently of the result count.
+        rng = random.Random(391)
+        wide = Path(tmp) / "wide"
+        wide.mkdir()
+        for i, value in enumerate(rng.sample(range(1200), 1200), 1):
+            prefix = rng.choice(("-", "src ", "α", "line\n"))
+            name = f"{prefix}{value:04}-" + "a" * rng.randrange(170) + rng.choice((".rs", ".RS"))
+            (wide / name).write_bytes(b"x" * (value % 10))
+            if i in (999, 1000, 1001):
+                check([*scan, "type=f", "extension=rs", "strip-cwd-prefix=always"], cwd=wide)
+        (wide / "sub").mkdir()
+        (wide / "sub/.kept.rs").touch()
+        (wide / "sub/alias.rs").symlink_to(".kept.rs")
+        (wide / "empty.rs").mkdir()
+        (wide / "missing.rs").symlink_to("absent")
+        (wide / ".broken.rs").symlink_to("also-absent")
+        (wide / "after.rs").touch()
+        for options in (
+            [], ["format={}|{/}|{.}"], ["path-separator=::"], ["hyperlink=always"],
+            ["hyperlink=always", "format={/}"], ["absolute-path"], ["type=f", "size=+1b"],
+            ["follow", "extension=rs"], ["exclude=*1*"], ["max-results=1000"],
+        ):
+            check([*scan, *options], "", "./wide", "wide/sub/", cwd=Path(tmp))
+        check(["threads=1", "no-ignore", "hidden"], cwd=wide)
+        check([*scan, "type=f", "extension=rs"], "", "wide", "wide", cwd=Path(tmp))
+        # Dangling links are reported during enumeration with -L. This
+        # affects both streaming order and which entries reach a limit.
+        for extra in ([], ["max-results=1"], ["max-results=2"], ["exclude=missing.rs"],
+                      ["min-depth=1"], ["exact-depth=1"], ["type=l"], ["type=f", "size=0b"]):
+            check(["threads=1", "print0", "follow", *extra], cwd=wide)
+        with open("/dev/full", "wb") as full:
+            failed = subprocess.run([binary, *scan, "--"], cwd=wide, env=env, stdout=full,
+                                    stderr=subprocess.PIPE, timeout=5)
+        assert failed.returncode == 1 and b"stdout write failed" in failed.stderr, failed
         print(f"{count} fd parity checks passed")
 
 
