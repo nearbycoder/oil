@@ -1,0 +1,81 @@
+// Unicode 18 default extended grapheme boundaries, UAX #29 revision 49.
+// Bits 0..3 hold the previous Grapheme_Cluster_Break class. Bits 4..7
+// remember RI parity, a pending Indic linker, an extending pictograph and
+// a ZWJ following such a pictograph. 256 marks text, 512 a cluster start.
+fn utf8_gbreak(state: u64, property: u64) -> bool {
+    let left = state & 15;
+    let right = property & 15;
+    if state == 0 { true } else {
+        if left == 1 && right == 2 { false } else {
+            if (left >= 1 && left <= 3) || (right >= 1 && right <= 3) {
+                true
+            } else {
+                let hangul = (left == 9 && (right == 9 || right == 10 || right == 12 || right == 13))
+                    || ((left == 10 || left == 12) && (right == 10 || right == 11))
+                    || ((left == 11 || left == 13) && right == 11);
+                let extending = right == 4 || right == 5 || right == 8 || left == 7;
+                let conjunct = (state & 32) != 0 && (property & 96) == 32;
+                let emoji = (state & 128) != 0 && (property & 16) != 0;
+                let flags = (state & 16) != 0 && right == 6;
+                !(hangul || extending || conjunct || emoji || flags)
+            }
+        }
+    }
+}
+
+fn utf8_gadvance(state: u64, scalar: u64) -> u64 {
+    let prop = utf8_grapheme_class(scalar);
+    let kind = prop & 15;
+    let indic = prop & 96;
+    let start = if utf8_gbreak(state, prop) { 512 } else { 0 };
+    let odd = if kind == 6 && (state & 16) == 0 { 16 } else { 0 };
+    let linker = if indic == 64 || (indic == 96 && (state & 32) != 0) { 32 } else { 0 };
+    let pict = if (prop & 16) != 0 || (kind == 4 && (state & 64) != 0) { 64 } else { 0 };
+    let joined = if kind == 5 && (state & 64) != 0 { 128 } else { 0 };
+    256 | start | odd | linker | pict | joined | kind
+}
+
+// Start with zero. Reuse the complete returned state across chunks.
+// There is always a boundary at end-of-input.
+export fn utf8_grapheme_step(state: u64, scalar: u64) -> result {
+    if state > 1023 || (state != 0 && (state & 256) == 0) { err(1) } else {
+        if utf8_width(scalar) == 0 { err(2) } else {
+            ok(utf8_gadvance(state, scalar) & 1023)
+        }
+    }
+}
+
+export fn utf8_grapheme_start(state: u64) -> bool {
+    (state & 512) != 0
+}
+
+// Skip continuation bytes already checked by the decoder. Retain the
+// first malformed scalar's byte position, using the same errors as validate.
+fn utf8_grapheme_count(base: u64, size: u64) -> result needs { native } {
+    if !utf8_span(base, size) { err(4194305) } else {
+        let scan = fold i in range(size) with previous = ok(0) {
+            match previous {
+                ok(cursor) {
+                    if (cursor & 3072) != 0 {
+                        ok(wrap_sub(cursor, 1024) & 9223372036854775807)
+                    } else {
+                        match utf8_decode(base, size, i) {
+                            ok(scalar) {
+                                let state = utf8_gadvance(cursor & 1023, scalar);
+                                let skip = wrap_mul(wrap_sub(utf8_width(scalar), 1), 1024);
+                                let count = wrap_add(cursor / 4096, if utf8_grapheme_start(state) { 1 } else { 0 });
+                                ok((wrap_mul(count, 4096) | skip | state) & 9223372036854775807)
+                            }
+                            err(code) { err(i & 8388607) }
+                        }
+                    }
+                }
+                err(at) { previous }
+            }
+        };
+        match scan {
+            ok(value) { ok((value / 4096) & 8388607) }
+            err(at) { err(at) }
+        }
+    }
+}

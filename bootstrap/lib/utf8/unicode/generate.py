@@ -6,6 +6,7 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 FILES = {
+    'auxiliary/GraphemeBreakTest.txt': 'b0cf047ee94485bbdc846de2b902f5f8a815f6b674f9d04223cddadd91c9df31',
     'auxiliary/GraphemeBreakProperty.txt': '0839dcb79e4ac639ecd538b1abf7c9d22e3f9dd265b7e182d33627aa4d75b45a',
     'DerivedCoreProperties.txt': '09c928886a178fcafd93c29e4bd59073a058e5a100b716d425cb563ab50f68c9',
     'emoji/emoji-data.txt': '80d00f8e616a0ef27fd6b8de3b758c06383b5d917e2977709578e68baf733bf1',
@@ -83,5 +84,19 @@ fn utf8_grapheme_class(c: u64) -> u64 {
     (HERE / 'grapheme_data.oil').write_text(source)
 
 
+def grapheme_examples(root):
+    rows = []
+    for row in records(root, 'auxiliary/GraphemeBreakTest.txt'):
+        # Preserve order, replacing the annotated code points with each
+        # expected cluster's actual UTF-8 bytes shown in hexadecimal.
+        groups = []
+        for piece in row.strip('÷ ').split('÷'):
+            text = ''.join(chr(int(cp, 16)) for cp in piece.split('×'))
+            groups.append(text.encode().hex())
+        rows.append(' '.join(groups))
+    (HERE / 'grapheme.hex').write_text('\n'.join(rows) + '\n')
+
+
 if __name__ == '__main__':
     grapheme_data(Path(sys.argv[1]))
+    grapheme_examples(Path(sys.argv[1]))

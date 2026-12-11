@@ -132,6 +132,22 @@ def stream_cases():
     return cases
 
 
+def grapheme_cases(folder):
+    data = bytearray()
+    cases = (HERE / "unicode/grapheme.hex").read_text().splitlines()
+    assert len(cases) == 853
+    for row in cases + ["", "0d0a 41cc81 00", "f09f87a6f09f87a7 f09f87a8f09f87a9 f09f87aa"]:
+        groups = [bytes.fromhex(part) for part in row.split()]
+        text = b"".join(groups)
+        data.extend((len(text), len(groups)))
+        data.extend(text)
+        for part in groups:
+            data.extend(b"\1" + bytes(len(part) - 1))
+    path = folder / "graphemes.bin"
+    path.write_bytes(data)
+    return [([path], b"", b"", 0, b"")]
+
+
 def main():
     with tempfile.TemporaryDirectory() as directory:
         folder = Path(directory)
@@ -152,6 +168,8 @@ def main():
             (["x" * 4097], b"", b"", 2, b"label exceeds 4096 bytes 4097\n"),
         ]
         check_program(folder, "cursor", ["codec", "validate"], cursors, "examples")
+        check_program(folder, "grapheme", ["codec", "unicode/grapheme_data", "grapheme"],
+                      grapheme_cases(folder))
         digest = (HERE / "unicode/grapheme.sha256").read_text().strip()
         check_program(folder, "properties", ["unicode/grapheme_data"], [([], digest, b"", 0, b"")])
 
