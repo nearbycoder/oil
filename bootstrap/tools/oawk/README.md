@@ -22,6 +22,10 @@ print empty. Use 0 or omit selectors for the whole original record. `NR`
 is the global record number, `FNR` restarts for each file, `NF` counts
 fields, and `$NF` selects the last one.
 
+The long forms of `-F` and `-v` are `--field-separator` and `--assign`.
+Use `=` or a separate argument for the value. The command always uses
+byte semantics and accepts `-b` or `--characters-as-bytes`.
+
 Input defaults to stdin. To process multiple files, append `-- FILE ...`
 after the selectors, for example `./oawk -F, sum 2 -- a.txt b.txt`.
 With a quoted AWK program, append the paths directly after the program.

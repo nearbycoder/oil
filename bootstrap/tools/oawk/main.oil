@@ -62,24 +62,50 @@ fn assignment(word: bytes, start: u64) -> unit needs { native } {
     }
 }
 
+// Return the inline value offset, or zero for a separate option argument.
+fn long_option(word: bytes, name: bytes) -> bool needs { native } {
+    let width = len(name);
+    let same = fold i in range(width) with matched = true {
+        matched && byte_or(word, i, 0) == byte_or(name, i, 0)
+    };
+    let following = byte_or(word, width, 0);
+    if same && following == 61 { store(320, wrap_add(width, 1)) };
+    same && (following == 0 || following == 61)
+}
+
+fn option_kind(word: bytes) -> u64 needs { native } {
+    store(320, 0);
+    let kind = byte_or(word, 1, 0);
+    if kind == 45 {
+        if long_option(word, "--field-separator") { 70 } else {
+            if long_option(word, "--assign") { 118 } else { 0 }
+        }
+    } else {
+        if len(word) > 2 { store(320, 2) };
+        kind
+    }
+}
+
 fn option(word: bytes) -> bool needs { args, native } {
     if equal(word, "--") {
         advance(10);
         false
     } else {
-        let flag = byte_or(word, 0, 0) == 45;
+        let flag = byte_or(word, 0, 0) == 45 && !equal(word, "-");
         if flag {
-            let kind = byte_or(word, 1, 0);
-            if kind != 70 && kind != 118 { invalid("oawk unknown option at argument") };
-            let separate = len(word) == 2;
-            if separate { advance(10) };
-            if cell(10) >= argc() { invalid("oawk missing option value at argument") };
-            let value = arg(cell(10));
-            let offset = if separate { 0 } else { 2 };
-            if kind == 70 {
-                store(0, separator(value, offset))
-            } else {
-                assignment(value, offset)
+            // This implementation always counts bytes, including in UTF-8.
+            if !equal(word, "-b") && !equal(word, "--characters-as-bytes") {
+                let kind = option_kind(word);
+                if kind != 70 && kind != 118 { invalid("oawk unknown option at argument") };
+                let offset = cell(320);
+                if offset == 0 { advance(10) };
+                if cell(10) >= argc() { invalid("oawk missing option value at argument") };
+                let value = arg(cell(10));
+                if kind == 70 {
+                    store(0, separator(value, offset))
+                } else {
+                    assignment(value, offset)
+                }
             };
             advance(10)
         };
@@ -883,10 +909,15 @@ fn inputs() -> unit needs { args, native, fs, stdin, stdout } {
 }
 
 fn main() -> unit needs { args, native, fs, stdin, stdout } {
+    if argc() == 1 && (equal(arg(0), "-V") || equal(arg(0), "--version")) {
+        print("oawk (freestanding Oil) 0.1");
+        process_exit(0)
+    };
     if argc() == 1 && (equal(arg(0), "-h") || equal(arg(0), "--help")) {
         print("oawk [-F SEP] [-v FS|RS|OFS|ORS=SEP] [--] print [FIELD ...] [-- FILE ...]");
         print("oawk [options] sum FIELD [FIELD ...] [-- FILE ...]");
         print("oawk [options] '{ print $1, $2 }' or '{ s += $1 } END { print s }'");
+        print("Use --field-separator for -F and --assign for -v. Fields always count bytes (-b).");
         print("Append filenames directly after a program, or after -- with print or sum.");
         print("Default input is stdin. Fields are 1-based. Use 0, NR, FNR, NF or $NF.")
     } else {

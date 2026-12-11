@@ -29,6 +29,25 @@ def reject(args, text, data=b"", prefix=b""):
     assert text in result.stderr, (args, result.stderr)
 
 
+def option_cases():
+    for flags in [
+        ["--field-separator=,", "--assign=OFS=|"],
+        ["--field-separator", ",", "--assign", "ORS=;"],
+        ["-b", "-F,", "--assign=ORS=:", "--assign=OFS="],
+        ["--characters-as-bytes", "-F.", "--field-separator=", "--"],
+        ["--assign=FS=,", "--field-separator=:", "-vOFS=|"],
+    ]:
+        args = [*flags, "{print NF, $1, $2, $NF}"]
+        yield args, b"a,b:c\n\xc3\xa9,2\none:two,", args
+    for flag in ["--version", "-V"]:
+        version = run([*sys.argv[1:], flag], b"")
+        assert version.returncode == 0 and version.stdout.startswith(b"oawk ")
+    reject(["--field-separator"], b"missing option value")
+    reject(["--field-separatorXXX", ","], b"unknown option")
+    reject(["--assign="], b"assignment")
+    reject(["--characters-as-bytes=1"], b"unknown option")
+
+
 def projection_cases():
     samples = [
         ([], b""),
@@ -294,7 +313,7 @@ def streaming():
 def main():
     streaming()
     count = 0
-    for cases in [projection_cases, sum_cases, script_cases, paged_sums, packed_sums, digit_lanes, file_cases]:
+    for cases in [option_cases, projection_cases, sum_cases, script_cases, paged_sums, packed_sums, digit_lanes, file_cases]:
         for args, data, expression in cases():
             reference(args, data, expression)
             count += 1
