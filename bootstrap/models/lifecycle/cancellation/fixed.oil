@@ -1,0 +1,6 @@
+// Discard a revoked queue entry. Preserve any newer registration.
+fn drain(flags: u64) -> u64 {
+    if (flags & 4) == 0 { 8 } else {
+        if (flags & 1) != 0 { 1 } else { 4 }
+    }
+}

@@ -1,0 +1,5 @@
+// A queue entry survives cancellation. Invoking it unconditionally can
+// even complete a new registration that happens to use the same slot.
+fn drain(flags: u64) -> u64 {
+    8
+}

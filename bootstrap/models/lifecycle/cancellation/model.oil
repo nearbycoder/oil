@@ -1,0 +1,87 @@
+// Each actor has a registration and a one-entry callback queue. Flags
+// are live (1), queued (2), revoked (4) and delivered (8). Revocation
+// stays with the old queued callback when a slot is registered again.
+fn transition(flags: u64, action: u64) -> u64 {
+    let live = (flags & 1) != 0;
+    let queued = (flags & 2) != 0;
+    if action == 0 && !live {
+        if queued { flags | 1 } else { 1 }
+    } else {
+        if action == 1 && live { flags | 2 } else {
+            if action == 2 && live { (flags & 2) | 4 } else {
+                if action == 3 && queued { drain(flags) } else { flags }
+            }
+        }
+    }
+}
+
+fn dispatch(state: u64, action: u64, actor: u64, now: u64) -> u64 {
+    if actor == 0 {
+        (state & 240) | transition(state & 15, action)
+    } else {
+        (state & 15) | wrap_mul(16, transition(state / 16, action))
+    }
+}
+
+// The reference keeps one decimal digit per actor. States are idle,
+// listening, queued, revoked with a callback, cancelled, delivered and
+// listening again with a stale callback.
+fn phase(flags: u64) -> u64 {
+    if flags == 3 { 2 } else {
+        if flags == 6 { 3 } else {
+            if flags == 8 { 5 } else { if flags == 7 { 6 } else { flags } }
+        }
+    }
+}
+
+fn visible(state: u64) -> u64 {
+    wrap_add(phase(state & 15), wrap_mul(10, phase(state / 16)))
+}
+
+fn next_phase(p: u64, action: u64) -> u64 {
+    if p == 0 || p == 4 || p == 5 {
+        if action == 0 { 1 } else { p }
+    } else {
+        if p == 1 {
+            if action == 1 { 2 } else { if action == 2 { 4 } else { p } }
+        } else {
+            if p == 3 {
+                if action == 0 { 6 } else { if action == 3 { 4 } else { p } }
+            } else {
+                // A callback for the current request delivers it. A stale
+                // callback clears the queue and leaves the new listener.
+                if action == 2 { 3 } else {
+                    if action == 3 { if p == 2 { 5 } else { 1 } } else { p }
+                }
+            }
+        }
+    }
+}
+
+fn expected(state: u64, action: u64, actor: u64, now: u64) -> u64 {
+    let a = state % 10;
+    let b = state / 10;
+    if actor == 0 {
+        wrap_add(wrap_mul(b, 10), next_phase(a, action))
+    } else {
+        wrap_add(a, wrap_mul(next_phase(b, action), 10))
+    }
+}
+
+fn valid_flags(flags: u64) -> bool {
+    flags == 0 || flags == 1 || flags == 3 || flags == 4 || flags == 6 || flags == 7 || flags == 8
+}
+
+fn valid(state: u64) -> bool {
+    valid_flags(state & 15) && valid_flags(state / 16)
+}
+
+model CancelCallback {
+    initial 0;
+    actions 4;
+    actors 2;
+    step dispatch;
+    reference expected;
+    observe visible;
+    invariant valid;
+}
