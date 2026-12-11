@@ -1,0 +1,61 @@
+// Three independent jobs return a result. Record each source in a bit
+// set. Once the third result arrives, publish exactly one completion.
+fn source_bit(actor: u64) -> u64 {
+    if actor == 0 { 1 } else { if actor == 1 { 2 } else { 4 } }
+}
+
+fn collect(state: u64, actor: u64) -> result {
+    let seen = state & 7;
+    let remaining = (state / 8) & 3;
+    let source = source_bit(actor);
+    if remaining == 0 || contributed(seen, source) { err(0) } else {
+        ok((state | source) & 31)
+    }
+}
+
+fn count_down(state: u64, actor: u64) -> result {
+    let next = wrap_sub(state, 8);
+    if next < 8 { ok((next & 7) + 32) } else { ok(next & 31) }
+}
+
+fn advance(state: u64, action: u64, actor: u64, now: u64) -> u64 {
+    if action == 1 {
+        if (state & 32) != 0 { 24 } else { state }
+    } else {
+        let plan = and_then(defer(collect, state), count_down);
+        match run(plan, actor) {
+            ok(next) { next }
+            err(duplicate) { state }
+        }
+    }
+}
+
+fn visible(state: u64) -> u64 {
+    if (state & 32) == 0 { state & 7 } else { 10 + (state & 7) }
+}
+
+// Reference reaches completion by set equality without a countdown.
+fn expected(state: u64, action: u64, actor: u64, now: u64) -> u64 {
+    if state == 17 { if action == 1 { 0 } else { state } } else {
+        if action == 1 { state } else {
+            let next = state | source_bit(actor);
+            if next == 7 { 17 } else { next }
+        }
+    }
+}
+
+fn valid(state: u64) -> bool {
+    let outstanding = (state / 8) & 3;
+    let delivered = count_ones(state & 7);
+    state < 64 && wrap_add(outstanding, delivered) == 3 && ((state & 32) != 0) == (outstanding == 0)
+}
+
+model GatherOnce {
+    initial 24;
+    actions 2;
+    actors 3;
+    step advance;
+    reference expected;
+    observe visible;
+    invariant valid;
+}

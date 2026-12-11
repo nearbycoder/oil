@@ -1,0 +1,4 @@
+// A reply for an already filled slot must not consume another slot.
+fn contributed(seen: u64, source: u64) -> bool {
+    (seen & source) != 0
+}

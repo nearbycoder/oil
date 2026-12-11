@@ -78,3 +78,12 @@ the original worker owns the resource again by commit time. The
 [fix](fence/fixed.oil) checks the ticket against the complete ownership
 epoch. The reference revokes outstanding writes on each transfer. A new
 prepare replaces the single outstanding ticket.
+
+## Fan-in and duplicate replies
+
+Three workers each owe one reply. Action 0 delivers a result and 1 consumes
+a complete batch. In [fanin](fanin/model.oil), a deferred handler uses a bit
+set to guard the countdown. The invariant catches a duplicate consuming a
+second slot before a false completion is published. Observations are the
+source mask plus 10 for a published batch. A new batch assumes messages
+belong to its own generation.

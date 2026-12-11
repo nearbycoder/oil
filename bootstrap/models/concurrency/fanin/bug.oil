@@ -1,0 +1,4 @@
+// Counting replies treats a retried response as a new contributor.
+fn contributed(seen: u64, source: u64) -> bool {
+    false
+}

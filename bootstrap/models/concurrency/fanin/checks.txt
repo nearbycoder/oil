@@ -1,0 +1,6 @@
+5 1
+# Duplicates do not publish. Any order is valid. Action 1 consumes a completed batch.
+1 00000 00000 00000
+5 02000 00000 00010
+17 01000 02000 00000 02000
+2 01000 02000 00000 02010 01000
