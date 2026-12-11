@@ -2,6 +2,7 @@
 import json
 import os
 import random
+import select
 import subprocess
 import sys
 from pathlib import Path
@@ -314,6 +315,30 @@ def test_reachable():
     print(f"{ARCH}: skipped subtree validation, arena reuse and duplicate path replacement passed")
 
 
+def test_pipe():
+    command = [*RUNNER, OUT / f"ojq-{ARCH}", "-r", ".user.name"]
+    with subprocess.Popen(command, env=ENV, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, bufsize=0) as process:
+        try:
+            # No newline or EOF follows a completed root. Deliberately leave
+            # the next root in progress while waiting for the previous result.
+            for chunk, expected in (
+                (br'{"user":{"name":"first"}}{"user":{"name":"\ud83d', b"first\n"),
+                (br'\udca7"}}{"user":{"name":"tail"},"extra":1e-', "💧\n".encode()),
+                (b"3}", b"tail\n"),
+            ):
+                assert process.stdin.write(chunk) == len(chunk)
+                ready, _, _ = select.select([process.stdout], [], [], 5)
+                assert ready, "streamed JSON result waited for EOF"
+                assert os.read(process.stdout.fileno(), 256) == expected
+            out, error = process.communicate(timeout=5)
+            assert (out, error, process.returncode) == (b"", b"", 0)
+        finally:
+            if process.poll() is None:
+                process.kill()
+    print(f"{ARCH}: pipe output available before EOF across split Unicode and number tokens")
+
+
 if __name__ == "__main__":
     test_strings()
     test_numbers()
@@ -322,3 +347,4 @@ if __name__ == "__main__":
     test_cli()
     test_cli_errors()
     test_reachable()
+    test_pipe()
