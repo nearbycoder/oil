@@ -1,9 +1,11 @@
 fn main() -> unit needs { native, stdin, stdout } {
     read_source();
     scan();
+    groups();
     for t in range(cell(4)) {
         let i = wrap_add(t, 1);
         write(kind(i));
+        if effect(i) { write("e") };
         write(" ");
         write(breaks(i));
         write(" ");

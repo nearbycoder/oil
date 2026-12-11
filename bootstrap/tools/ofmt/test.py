@@ -30,5 +30,14 @@ def tokens():
     check(b'"\\z"', status=2, stderr=b"ofmt unsupported escape at byte 2\n")
 
 
+def groups():
+    check(b"needs // }\n{}{}", b"256 0 needs\n258 0 // }\n123e 1 {\n125e 0 }\n123 0 {\n125 0 }\n")
+    check(b"model needs{}", b"256 0 model\n256 0 needs\n123 0 {\n125 0 }\n")
+    check(b"}", status=2, stderr=b"ofmt unexpected closer at byte 0\n")
+    check(b"{(}", status=2, stderr=b"ofmt mismatched closer at byte 2\n")
+    check(b"{}\n(", status=2, stderr=b"ofmt unclosed delimiter at byte 3\n")
+    check(b"(" * 2049, status=2, stderr=b"ofmt too deeply nested at byte 2048\n")
+
+
 if __name__ == "__main__":
-    {"streams": streams, "tokens": tokens}[sys.argv[1]]()
+    {"streams": streams, "tokens": tokens, "groups": groups}[sys.argv[1]]()

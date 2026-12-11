@@ -1,0 +1,61 @@
+// Slots 64..2111 are a stack of opening token indices. At 2100000+i
+// store the matching index and layout flags. Matched pairs let later
+// passes skip nested expressions without bounded lookahead or recursion.
+fn is_word(i: u64, name: bytes) -> bool needs { native } {
+    kind(i) == 256 && width(i) == len(name) && fold j in range(width(i)) with matches = true {
+        matches && source_byte(wrap_add(start_of(i), j)) == byte_or(name, j, 0)
+    }
+}
+
+fn metadata(i: u64) -> u64 {
+    wrap_add(2100000, i)
+}
+
+fn partner(i: u64) -> u64 needs { native } {
+    cell(metadata(i)) & 2097151
+}
+
+fn effect(i: u64) -> bool needs { native } {
+    (cell(metadata(i)) & 2097152) != 0
+}
+
+fn opener(depth: u64) -> u64 needs { native } {
+    cell(wrap_add(63, depth))
+}
+
+fn close_group(depth: u64, i: u64) -> u64 needs { native } {
+    if depth == 0 { stop("ofmt unexpected closer at byte", start_of(i)) };
+    let open = opener(depth);
+    if (kind(open) == 40) != (kind(i) == 41) {
+        stop("ofmt mismatched closer at byte", start_of(i))
+    };
+    let flag = if effect(open) { 2097152 } else { 0 };
+    set(metadata(i), flag | open);
+    set(metadata(open), flag | i);
+    wrap_sub(depth, 1)
+}
+
+fn groups() -> unit needs { native } {
+    // Last two non-comment tokens distinguish an effect list from a
+    // body preceded by a binding named needs or a model named needs.
+    let unclosed = fold t in range(cell(4)) with depth = 0 {
+        let i = wrap_add(t, 1);
+        let k = kind(i);
+        let next = if k == 40 || k == 123 {
+            if depth == 2048 { stop("ofmt too deeply nested at byte", start_of(i)) };
+            if k == 123 && depth == 0 && is_word(cell(6), "needs") && !is_word(cell(7), "model") {
+                set(metadata(i), 2097152)
+            };
+            set(wrap_add(64, depth), i);
+            wrap_add(depth, 1)
+        } else {
+            if k == 41 || k == 125 { close_group(depth, i) } else { depth }
+        };
+        if k != 258 {
+            set(7, cell(6));
+            set(6, i)
+        };
+        next
+    };
+    if unclosed != 0 { stop("ofmt unclosed delimiter at byte", start_of(opener(unclosed))) }
+}
