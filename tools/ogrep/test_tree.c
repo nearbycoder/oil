@@ -28,7 +28,7 @@ int main(int argc, char **argv) {
         return o_tree_finish();
     i++;
     if (i >= argc)
-        o_tree_input(O_BYTES(""));
+        o_tree_default();
     else
         for (; i < argc; i++)
             o_tree_input(view(argv[i]));

@@ -36,7 +36,7 @@ fn path_value(name: bytes) -> bool {
 }
 
 fn takes_value(name: bytes) -> bool {
-    let separator = equal(name, "context-separator") || equal(name, "field-context-separator") || equal(name, "field-match-separator");
+    let separator = equal(name, "path-separator") || equal(name, "context-separator") || equal(name, "field-context-separator") || equal(name, "field-match-separator");
     let search = pattern_option(name) || equal(name, "engine") || equal(name, "color") || equal(name, "replace") || equal(name, "encoding");
     search || separator || numeric(name) || path_value(name)
 }

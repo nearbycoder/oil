@@ -146,6 +146,25 @@ def glob_rules(check, root):
         check(options, ".", cwd=root, exact=True)
 
 
+def displays(check, root):
+    (root / "dir/x").mkdir(parents=True)
+    for name in ["dir/x/y", "dir/a", "dir/b", "a", "-"]:
+        (root / name).write_text("match\n")
+    for flags in [
+        ["files"], ["files", "null"], ["regexp=match"], ["regexp=match", "with-filename"],
+        ["regexp=match", "files-with-matches"], ["regexp=match", "count"],
+    ]:
+        check(["sort=path", *flags], cwd=root, exact=True)
+    for path in ["", "dir/", "dir//", "dir/.", ".", "./", "-", "./-"]:
+        check(["files", "sort=path"], path, cwd=root, exact=True)
+    for separator in ["!", "", r"\0", r"\t", r"\x1e", r"\\", "é", "ab", r"\z"]:
+        for flags in [["files", "null"], ["regexp=match", "line-number"]]:
+            check(["sort=path", *flags, "path-separator=" + separator], "dir", cwd=root, exact=True)
+    for flags in [["heading"], ["count"], ["files-with-matches"], ["null"]]:
+        check(["regexp=match", "sort=path", "path-separator=!", *flags], "dir", cwd=root, exact=True)
+    check(["files", "sort=path", "path-separator=!", "path-separator="], "dir", cwd=root, exact=True)
+
+
 def verify():
     with tempfile.TemporaryDirectory() as tmp:
         binary = Path(tmp) / "tree"
@@ -278,6 +297,7 @@ def verify():
         check(["files", "ignore-file-case-insensitive"], ".")
         repositories(check, Path(tmp) / "repository")
         glob_rules(check, Path(tmp) / "globs")
+        displays(check, Path(tmp) / "display")
         global_rules(check, Path(tmp))
         print(f"{num} traversal parity checks passed")
 

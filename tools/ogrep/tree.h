@@ -177,6 +177,7 @@ typedef struct ot_arg {
 
 static struct {
     ot_arg *first, *last;
+    o_bytes path_separator;
     o_bool glob_case;
     ot_rule *globs, *types, *ignore[OT_SOURCES];
     char *absolute, *cwd;
@@ -672,6 +673,11 @@ static o_num o_tree_option(o_bytes name, o_bytes value) {
             return og_error("invalid --max-filesize");
         ot.size = size.value * factor;
         ot.size_limited = 1;
+    } else if (OT_OPT("path-separator")) {
+        if (og_separator(&ot.path_separator, value))
+            return 2;
+        if (ot.path_separator.n > 1)
+            return og_error("expected at most one path separator byte");
     } else if (OT_OPT("files"))
         ot.files = 1;
     else if (OT_OPT("hidden") || OT_OPT("no-hidden"))
@@ -720,13 +726,36 @@ static int ot_compare(const FTSENT **left, const FTSENT **right) {
                        : strcmp((*right)->fts_name, (*left)->fts_name);
 }
 
-static o_num ot_visit(o_bytes path) {
-    if (!ot.files)
-        return o_search_file(path);
-    if (!og.quiet)
-        og_path(o_equal(path, O_BYTES("-")) ? O_BYTES("<stdin>") : path, '\n');
-    og.hit = 1;
-    return 0;
+// Open the original name, even when the displayed path contains a NUL
+// separator or the file found by an implicit directory search is named "-".
+static o_num ot_visit(o_bytes source, o_bool implicit) {
+    o_bytes path = source;
+    if (o_equal(source, O_BYTES("-")))
+        path = O_BYTES("<stdin>");
+    else if (implicit && path.n >= 2 && !memcmp(path.p, "./", 2)) {
+        path.p += 2;
+        path.n -= 2;
+    }
+    char *display = NULL;
+    if (ot.path_separator.n && (ot.files || og.mode != OG_JSON) && memchr(path.p, '/', path.n)) {
+        display = og_copy(path);
+        if (!display)
+            return og_error("allocation failed");
+        for (size_t i = 0; i < path.n; i++)
+            if (display[i] == '/')
+                display[i] = ot.path_separator.p[0];
+        path.p = (unsigned char *)display;
+    }
+    o_num status = 0;
+    if (ot.files) {
+        if (!og.quiet)
+            og_path(path, '\n');
+        og.hit = 1;
+    } else {
+        status = o_search_file_as(source, path);
+    }
+    free(display);
+    return status;
 }
 
 static void ot_problem(const char *path, int error) {
@@ -735,16 +764,17 @@ static void ot_problem(const char *path, int error) {
     og.failed = 1;
 }
 
-static o_num o_tree_input(o_bytes path) {
+static o_num ot_walk(o_bytes path, o_bool implicit) {
     if (!ot.initialized)
         return og_error("call tree_init first");
     if (og.quiet && og.hit)
         return 0;
     if (o_equal(path, O_BYTES("-")))
-        return ot_visit(path);
-    o_bool implicit = !path.n;
-    if (implicit)
-        path = O_BYTES(".");
+        return ot_visit(path, 0);
+    if (!path.n) {
+        ot_problem("", ENOENT);
+        return 2;
+    }
     if (memchr(path.p, 0, path.n))
         return og_error("NUL in file name");
     char *root = og_copy(path);
@@ -763,6 +793,11 @@ static o_num o_tree_input(o_bytes path) {
         free(root);
         return 2;
     }
+    // FTS collapses repeated trailing slashes on a directory operand.
+    // Keep the original spelling for paths shown to callers.
+    size_t prefix = path.n;
+    while (prefix > 1 && path.p[prefix - 1] == '/' && path.p[prefix - 2] == '/')
+        prefix--;
     ot_scope *scope = NULL;
     o_bool old_filename = og.filename;
     o_num status = 1;
@@ -796,10 +831,21 @@ static o_num o_tree_input(o_bytes path) {
                 break;
             }
         } else if (e->fts_info == FTS_F || (!e->fts_level && e->fts_info == FTS_DEFAULT)) {
-            const char *display = e->fts_path;
-            if (implicit && !strncmp(display, "./", 2) && (ot.files || strcmp(display, "./-")))
-                display += 2;
-            o_num code = ot_visit((o_bytes){(unsigned char *)display, strlen(display)});
+            o_bytes source = {(unsigned char *)e->fts_path, e->fts_pathlen};
+            unsigned char *expanded = NULL;
+            if (prefix < path.n && e->fts_level && prefix <= source.n) {
+                size_t n = path.n + source.n - prefix;
+                expanded = malloc(n);
+                if (!expanded) {
+                    status = og_error("allocation failed");
+                    break;
+                }
+                memcpy(expanded, path.p, path.n);
+                memcpy(expanded + path.n, source.p + prefix, source.n - prefix);
+                source = (o_bytes){expanded, n};
+            }
+            o_num code = ot_visit(source, implicit);
+            free(expanded);
             if (status == 1 || code == 2)
                 status = code;
         } else if (e->fts_info == FTS_DNR || e->fts_info == FTS_ERR || e->fts_info == FTS_NS ||
@@ -822,10 +868,16 @@ static o_num o_tree_input(o_bytes path) {
     return status;
 }
 
+static o_num o_tree_input(o_bytes path) { return ot_walk(path, 0); }
+
 static o_num o_tree_default(void) {
-    if (!ot.files && !isatty(STDIN_FILENO))
-        return o_tree_input(O_BYTES("-"));
-    return o_tree_input(O_BYTES(""));
+    // A pipe, regular file or socket supplies data. An inherited terminal
+    // or /dev/null leaves ripgrep's default directory search enabled.
+    struct stat st;
+    if (!ot.files && !fstat(STDIN_FILENO, &st) &&
+        (S_ISFIFO(st.st_mode) || S_ISREG(st.st_mode) || S_ISSOCK(st.st_mode)))
+        return ot_walk(O_BYTES("-"), 0);
+    return ot_walk(O_BYTES("."), 1);
 }
 
 static o_num o_tree_finish(void) {
@@ -839,6 +891,7 @@ static o_num o_tree_finish(void) {
     for (size_t i = 0; i < OT_SOURCES; i++)
         ot_pop(&ot.ignore[i], NULL);
     free(ot.cwd);
+    free((void *)ot.path_separator.p);
     pcre2_match_data_free(ot.match);
     memset(&ot, 0, sizeof ot);
     return o_search_finish();

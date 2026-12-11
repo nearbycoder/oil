@@ -232,6 +232,14 @@ def verify(binary):
             check("--files", "--sort=path", "-Grecords", ".")
             check("--files", "--sort=path", "-.G", "*.RS", ".")
             check("--files", "--sort=path", "--glob-not=!*.RS", ".")
+        (root / "sub").mkdir()
+        (root / "sub/log").write_bytes(b"one\ntwo\n")
+        check("--path-separator", ":", "-H", "one", "sub/log")
+        check("--path-separator=!", "-n", "two", "sub")
+        check("--path-separator=\\0", "--files", "sub")
+        check("--path-separator=::", "--files", "sub")
+        check("--files", "")
+        check("one", "")
         print(f"{count} ogrep CLI parity checks passed")
 
 
