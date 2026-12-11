@@ -39,6 +39,10 @@ bootstrap/tests/targets/verify.sh
 python3 bootstrap/tests/targets/test_pixels.py
 python3 bootstrap/tests/local/verify.py
 bootstrap/models/examples/verify.sh
+bootstrap/models/lifecycle/verify.sh
+for library in fixed utf8; do bootstrap/lib/"$library"/verify.sh; done
+for target in wasm windows macos; do bootstrap/targets/"$target"/verify.sh; done
+for command in ogrep ofd odu ojq oawk; do bootstrap/tools/"$command"/verify.sh; done
 bootstrap/reference/rebuild.sh
 dir=$(mktemp -d "$PWD/out/rebuild.XXXXXX")
 trap 'rm -rf "$dir"' EXIT

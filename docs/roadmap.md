@@ -14,7 +14,7 @@ the measurements and remaining gaps for the general commands.
 - [x] 04. Test optimized traversal against fd with symlinks, explicit roots and metadata filters.
 - [x] 05. Test conflicting nested ignore rules, including negations and escaped leading punctuation.
 - [x] 06. Detect symlink cycles without suppressing distinct paths to a shared directory.
-- [ ] 07. Add a long listing mode and compare permissions, sizes and timestamps under a fixed locale.
+- [x] 07. Add a long listing mode and compare permissions, sizes and timestamps under a fixed locale.
 - [ ] 08. Execute a user-supplied argument vector per result and test spaces, quotes and leading hyphens.
 - [ ] 09. Support bounded parallel traversal and test result sets at one, two and eight workers.
 - [ ] 10. Measure peak memory and first-result latency on a generated million-entry tree.
@@ -25,12 +25,12 @@ the measurements and remaining gaps for the general commands.
 - [x] 12. Avoid eager copies of read-only fields with single-byte separators.
 - [x] 13. Accelerate numeric field accumulation while retaining coercion and rounding behavior.
 - [x] 14. Compare mutation, assignment, separators and difficult numeric cases against gawk.
-- [ ] 15. Add GNU CSV input with quoted delimiters, escaped quotes and embedded newlines.
-- [ ] 16. Make paragraph mode stream records without buffering an entire input file.
-- [ ] 17. Test UTF-8 length, index and substring positions against gawk under a UTF-8 locale.
+- [x] 15. Add GNU CSV input with quoted delimiters, escaped quotes and embedded newlines.
+- [x] 16. Make paragraph mode stream records without buffering an entire input file.
+- [x] 17. Test UTF-8 length, index and substring positions against gawk under a UTF-8 locale.
 - [ ] 18. Support nested arrays and test deletion and iteration across inner arrays.
-- [ ] 19. Implement and test sorted array traversal with PROCINFO["sorted_in"].
-- [ ] 20. Port a complete streaming field reader to freestanding Oil and compare its output with the host reader.
+- [x] 19. Implement and test sorted array traversal with PROCINFO["sorted_in"].
+- [x] 20. Port a complete streaming field reader to freestanding Oil and compare its output with the host reader.
 
 ## JSON · ojq
 
@@ -40,10 +40,10 @@ the measurements and remaining gaps for the general commands.
 - [x] 24. Test escapes, Unicode, duplicate keys, missing fields, malformed data, options and statuses against jq.
 - [x] 25. Match jq exit status when a missing input file precedes valid data and the filter emits no values.
 - [x] 26. Compare stream events for deeply nested empty arrays and objects against jq.
-- [ ] 27. Add a freestanding Oil tokenizer for JSON strings with surrogate pair and error-offset tests.
-- [ ] 28. Implement a checked numeric tokenizer in Oil covering exponent boundaries and invalid leading zeroes.
-- [ ] 29. Implement an iterative JSON reader in Oil and reject excessive nesting with a structured error.
-- [ ] 30. Run a raw field query end to end with the self-hosted compiler and no libjq.
+- [x] 27. Add a freestanding Oil tokenizer for JSON strings with surrogate pair and error-offset tests.
+- [x] 28. Implement a checked numeric tokenizer in Oil covering exponent boundaries and invalid leading zeroes.
+- [x] 29. Implement an iterative JSON reader in Oil and reject excessive nesting with a structured error.
+- [x] 30. Run a raw field query end to end with the self-hosted compiler and no libjq.
 
 ## Search · ogrep
 
@@ -51,12 +51,12 @@ the measurements and remaining gaps for the general commands.
 - [x] 32. Avoid redundant copies or writes on matching lines and preserve output order.
 - [x] 33. Check sparse and dense counts for correct output and compare elapsed time with the previous build.
 - [x] 34. Exercise boundary-spanning matches, final records, context and binary fallback against rg.
-- [ ] 35. Combine multiline search and JSON output with byte-offset checks.
-- [ ] 36. Combine multiline search and before/after context without repeating overlapping records.
-- [ ] 37. Test Unicode case-insensitive literal searches for multi-byte and non-ASCII case pairs.
-- [ ] 38. Match rg ignore precedence across parent repositories and nested worktrees.
+- [x] 35. Combine multiline search and JSON output with byte-offset checks.
+- [x] 36. Combine multiline search and before/after context without repeating overlapping records.
+- [x] 37. Test Unicode case-insensitive literal searches for multi-byte and non-ASCII case pairs.
+- [x] 38. Match rg ignore precedence across parent repositories and nested worktrees.
 - [ ] 39. Support parallel directory search with deterministic sorted output on request.
-- [ ] 40. Implement a freestanding Oil literal matcher that handles matches across input buffers.
+- [x] 40. Implement a freestanding Oil literal matcher that handles matches across input buffers.
 
 ## Disk accounting · odu
 
@@ -64,12 +64,12 @@ the measurements and remaining gaps for the general commands.
 - [x] 42. Set fixed timestamps and verify nested directories, multiple roots and link policies.
 - [x] 43. Repair timestamp discrepancies and retain a minimal native comparison for each repair.
 - [x] 44. Verify threshold filtering before rounding and precedence between environment and explicit units.
-- [ ] 45. Traverse trees deeper than the process descriptor limit with bounded open directories.
+- [x] 45. Traverse trees deeper than the process descriptor limit with bounded open directories.
 - [x] 46. Test unreadable subtrees as an unprivileged user and verify partial totals and status.
 - [x] 47. Exercise sparse files larger than 4 GiB and compare allocated and apparent size reporting.
-- [ ] 48. Test cross-filesystem boundaries with a private mount namespace and no host mount changes.
-- [ ] 49. Compare human-readable and SI rounding at every unit transition through exabytes.
-- [ ] 50. Implement a freestanding Oil inode deduplicator and measure memory at a million entries.
+- [x] 48. Test cross-filesystem boundaries with a private mount namespace and no host mount changes.
+- [x] 49. Compare human-readable and SI rounding at every unit transition through exabytes.
+- [x] 50. Implement a freestanding Oil inode deduplicator and measure memory at a million entries.
 
 ## Performance evidence
 
@@ -93,8 +93,8 @@ the measurements and remaining gaps for the general commands.
 - [x] 65. Preserve proven integer bounds across immutable local bindings.
 - [x] 66. Bound loop indices using the checked upper limit without narrowing mutable accumulators.
 - [x] 67. Merge numeric bounds from conditional branches and test overflow on either path.
-- [ ] 68. Report input file, line and column for errors in multi-file builds.
-- [ ] 69. Add machine-readable self-hosted diagnostics and test JSON escaping for file paths.
+- [x] 68. Report input file, line and column for errors in multi-file builds.
+- [x] 69. Add machine-readable self-hosted diagnostics and test JSON escaping for file paths.
 - [ ] 70. Introduce checked byte slices in the freestanding compiler and reject invalid spans before use.
 
 ## Effects and model testing
@@ -103,11 +103,11 @@ the measurements and remaining gaps for the general commands.
 - [x] 72. Model expiry with virtual time and reproduce a deadline bug and its repair.
 - [x] 73. Check deterministic shrinking and replay the saved failures against both versions.
 - [x] 74. Provide one executable verification command and document the limits of both models.
-- [ ] 75. Add a cancellation model and catch a callback delivered after cancellation.
-- [ ] 76. Test retry budgets against a deterministic service that fails the first N calls.
-- [ ] 77. Track resource release and catch duplicate closes and leaks during error recovery.
+- [x] 75. Add a cancellation model and catch a callback delivered after cancellation.
+- [x] 76. Test retry budgets against a deterministic service that fails the first N calls.
+- [x] 77. Track resource release and catch duplicate closes and leaks during error recovery.
 - [ ] 78. Let a deferred plan require two independently typed services and diagnose omissions statically.
-- [ ] 79. Add a deadline combinator driven by an injected clock and test success at the boundary.
+- [x] 79. Add a deadline combinator driven by an injected clock and test success at the boundary.
 - [ ] 80. Reject replay tokens for incompatible model revisions with a clear version diagnostic.
 
 ## Targets and portability
@@ -118,10 +118,17 @@ the measurements and remaining gaps for the general commands.
 - [x] 84. Compare scalar and byte-oriented program outputs across x64 and emulated ARM64.
 - [x] 85. Default the self-hosted compiler to its own CPU and retain explicit cross-compilation.
 - [x] 86. Test cross-target byte identity for stdin compilation and multi-file builds.
-- [ ] 87. Generate a minimal Windows x64 PE executable and verify its entry and section layout.
+- [x] 87. Generate a minimal Windows x64 PE executable and verify its entry and section layout.
 - [ ] 88. Run an Oil stdout and argument smoke test on Windows with native OS calls.
 - [ ] 89. Generate a minimal ARM64 Mach-O and validate load commands and signing on macOS.
-- [ ] 90. Emit a standalone WebAssembly integer function directly from the self-hosted compiler.
+- [x] 90. Emit a standalone WebAssembly integer function directly from the self-hosted compiler.
+
+[Win64](../bootstrap/targets/windows/README.md) stdout, arguments and exit
+statuses have been exercised under Wine. [Apple silicon](../bootstrap/targets/macos/README.md)
+images have passed structural, signature and emulated instruction checks on
+Linux. Items 88 and 89 still need native hosts. The
+[Wasm compiler](../bootstrap/targets/wasm/README.md) currently handles an
+integer and boolean subset.
 
 ## Website and application examples
 
