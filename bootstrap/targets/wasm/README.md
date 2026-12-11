@@ -1,0 +1,81 @@
+# Oil integer functions in WebAssembly
+
+Build a standalone WebAssembly module with the Linux Oil seed. The generator
+uses [Oil for parsing and checks](compile.oil) and [Oil for binary encoding](binary.oil).
+It runs independently of the original toolchain. The module has no imports,
+linear memory, start function or WASI dependency.
+
+From this directory on Linux x64, run the following in a fresh output directory.
+On Linux ARM64, use the `oil-linux-arm64` seed.
+
+```sh
+out=$(mktemp -d)
+../../seeds/oil-linux-x64 build source.oil binary.oil compile.oil -o "$out/oil-wasm"
+"$out/oil-wasm" example.oil -o "$out/example.wasm"
+node --input-type=module - "$out/example.wasm" <<'JS'
+import { readFile } from "node:fs/promises";
+const bytes = await readFile(process.argv[2]);
+const { instance } = await WebAssembly.instantiate(bytes);
+const { tick, average, admit, mix } = instance.exports;
+console.log(tick(1023n, 2n));                   // 1n
+console.log(average(42n, 6n));                  // 7n
+console.log(average(42n, 0n));                  // 0n
+console.log(admit(2n, 3n));                     // 1
+console.log(BigInt.asUintN(64, mix(10n, 11n))); // 1099511628211n
+JS
+```
+
+Node is one possible host for the module. A browser can use the same
+`WebAssembly.instantiate` call on a fetched array buffer. Oil passes u64
+as i64 bit patterns. In JavaScript pass BigInt arguments and use
+`BigInt.asUintN(64, result)` to read large unsigned answers. Boolean
+parameters accept an i32 with zero meaning false. Boolean results are 0 or 1.
+
+The CLI accepts a source pathname or reads stdin by default. The module
+goes to stdout unless a new file is requested with `-o`. A syntax or
+checking error exits 2 with a zero-based source byte offset on stderr.
+The compiler finishes checking and assembly before opening the destination.
+The output mode is 0666 subject to umask, with exclusive creation.
+
+```sh
+printf '%s\n' 'export fn square(n:u64)->u64 { let x = n & 65535; x * x }' |
+  "$out/oil-wasm" > "$out/square.wasm"
+```
+
+## Supported source
+
+Use one file of pure functions in declaration order. Export at least one
+function with `export fn`. Omit the native entry point. Private helpers
+can be called from later functions. [The example](example.oil) shows
+checked coordinates, a zero-safe average, a predicate and wrapping arithmetic.
+
+- Parameters, immutable `let` bindings and return values use `u64` or `bool`.
+- Expressions support decimal integers, booleans, parentheses, function calls,
+  `if` with `else`, comparisons, `!`, short-circuit `&&` and `||`, bitwise
+  `&`, `^`, `|`, and unsigned `+`, `-`, `*`, `/`, `%`.
+- Arithmetic requires provable bounds. Multiplication requires a zero factor
+  or both upper bounds to fit 32 bits. Use `wrap_add`, `wrap_sub` or
+  `wrap_mul` for modular arithmetic. Direct comparisons with zero refine
+  divisors in the corresponding branch. A proof ends at the branch boundary.
+- The generator checks at most 65,536 source bytes, 256 functions, 16
+  parameters per function, 64 total slots per function including both
+  branches, 512 parser frames, 524,288 instruction bytes and 1,000,000
+  module bytes. Identifiers use ASCII letters, digits and underscores.
+  Line comments start with `//`.
+- This is a separate subset compiler for pure library functions. It does
+  not implement strings, records, effects, recursion, loops or a native
+  `main`. The Linux compiler still emits ELF directly.
+
+## Verification
+
+Run `./verify.sh` with Bash and Node. On x64, set `QEMU_AARCH64` to the
+path of an ARM64 user-mode emulator for cross-seed checks. On ARM64,
+set `QEMU_X86_64` for the reverse. The suite compares both builds of
+each generator, checks emitted bytes and diagnostics across both CPUs,
+validates modules with the host WebAssembly engine, and compares exported
+calls with the same functions compiled to a native Oil executable.
+It also covers signed LEB128 boundaries, long names and sections,
+scope, type and arithmetic errors, resource limits and file creation.
+
+The [WebAssembly Core 1 binary format](https://www.w3.org/TR/wasm-core-1/#binary-format)
+defines the sections and integer encodings used by this generator.

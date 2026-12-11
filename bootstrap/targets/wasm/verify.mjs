@@ -1,0 +1,238 @@
+// Exercise the emitted binary with the standard WebAssembly API, without WASI.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import {
+  existsSync,
+  readFileSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+
+const [tmp, host, ...guest] = process.argv.slice(2);
+const runners = [[host], ...(guest.length ? [guest] : [])];
+const mask = (1n << 64n) - 1n;
+const u64 = (n) => BigInt.asUintN(64, n);
+let modules = 0;
+let rejected = 0;
+
+function run([program, ...prefix], input, args = [], status = 0) {
+  const r = spawnSync(program, [...prefix, ...args], {
+    input,
+    env: { PATH: "", LD_LIBRARY_PATH: process.env.LD_LIBRARY_PATH ?? "" },
+    timeout: 15000,
+  });
+  if (r.error) throw r.error;
+  assert.equal(r.status, status, r.stderr.toString() || r.signal);
+  if (status === 0) assert.equal(r.stderr.length, 0);
+  else assert.equal(r.stdout.length, 0);
+  return r;
+}
+
+function compile(source) {
+  const bytes = runners.map((command) => run(command, source).stdout);
+  if (guest.length) assert.deepEqual(bytes[0], bytes[1]);
+  assert(WebAssembly.validate(bytes[0]));
+  const mod = new WebAssembly.Module(bytes[0]);
+  assert.deepEqual(WebAssembly.Module.imports(mod), []);
+  modules++;
+  return { api: new WebAssembly.Instance(mod, {}).exports, bytes: bytes[0] };
+}
+
+function reject(source, message) {
+  const diagnostics = runners.map((command) =>
+    run(command, source, [], 2).stderr.toString(),
+  );
+  if (guest.length) assert.equal(diagnostics[0], diagnostics[1]);
+  assert.match(diagnostics[0], message);
+  rejected++;
+}
+
+const { api, bytes } = compile(readFileSync("example.oil"));
+assert.deepEqual(Object.keys(api), [
+  "tick",
+  "average",
+  "admit",
+  "offset",
+  "mix",
+]);
+const values = [
+  api.tick(1023n, 2n),
+  api.average(100n, 0n),
+  api.average(mask, 3n),
+  api.admit(2n, 3n),
+  api.offset(1023n, 1023n),
+  u64(api.mix(mask, 1n)),
+];
+assert.equal(
+  values.join("\n") + "\n",
+  readFileSync(join(tmp, "expected"), "utf8"),
+);
+
+// Check writes to a new pathname, refusal to replace existing data and
+// rejection before the output path is opened.
+for (const [idx, runner] of runners.entries()) {
+  const dest = join(tmp, `example ${idx}.wasm`);
+  const output = ["example.oil", "-o", dest];
+  assert.deepEqual(run(runner, "", ["example.oil"]).stdout, bytes);
+  assert.equal(run(runner, "", output).stdout.length, 0);
+  assert.equal(statSync(dest).mode & 0o111, 0);
+  assert.deepEqual(readFileSync(dest), bytes);
+  writeFileSync(dest, "keep");
+  run(runner, "", output, 2);
+  assert.equal(readFileSync(dest, "utf8"), "keep");
+  symlinkSync(dest + ".absent", dest + ".link");
+  run(runner, "", ["example.oil", "-o", dest + ".link"], 2);
+  assert.equal(existsSync(dest + ".absent"), false);
+  writeFileSync(dest + ".oil", "export fn bad()->u64 { 1/0 }");
+  run(runner, "", [dest + ".oil", "-o", dest + ".bad"], 2);
+  assert.equal(existsSync(dest + ".bad"), false);
+  run(runner, "", ["example.oil", "-x", dest + ".bad"], 2);
+}
+
+const ops = compile(`
+    // Cover guarded division, operator precedence, and block-local inference.
+    fn allowed(n:u64, d:u64)->bool { d != 0 && n >= d }
+    export fn rem(n:u64,d:u64)->u64 { if 0 < d { n % d } else { n } }
+    export fn div(n:u64,d:u64)->u64 { if d != 0 { n / d } else { 0 } }
+    export fn rev(n:u64,d:u64)->u64 { if 0 >= d { n } else { n / d } }
+    export fn combine(n:u64,d:u64)->u64 { wrap_sub(n, d) ^ d & 7 | n % 16 }
+    export fn checked(n:u64)->u64 { (n & 255) + 2 * 10 - 1 }
+    export fn logic(n:u64,d:u64)->bool { !allowed(n,d) || n == d && d > 0 }
+    export fn limits(n:u64,d:u64)->bool { n <= d && n != 0 || d < n }
+    export fn bits(a:bool,b:bool)->bool { (a == b) != !b }
+    export fn bounded(a:bool)->u64 {
+        let k:u64 = if a { let x = 6; x } else { let x = 12; x };
+        60 / k
+    }
+    export fn nested(a:bool, b:bool)->bool { if a { b } else { !b } }
+    export fn inc(x:u64)->u64 { wrap_add(x, 1) }
+`).api;
+for (const x of [0n, 1n, 2n, 31n, 255n, 1023n, 1n << 63n, mask - 1n, mask]) {
+  assert.equal(u64(ops.inc(x)), u64(x + 1n));
+  assert.equal(ops.checked(x), (x & 255n) + 19n);
+  for (const y of [0n, 1n, 2n, 9n, 1n << 63n, mask]) {
+    assert.equal(u64(ops.rem(x, y)), y ? x % y : x);
+    assert.equal(u64(ops.div(x, y)), y ? x / y : 0n);
+    assert.equal(u64(ops.rev(x, y)), y ? x / y : x);
+    assert.equal(u64(ops.combine(x, y)), u64(((x - y) ^ (y & 7n)) | (x % 16n)));
+    assert.equal(
+      ops.logic(x, y),
+      Number(!(y !== 0n && x >= y) || (x === y && y > 0n)),
+    );
+    assert.equal(ops.limits(x, y), Number((x <= y && x !== 0n) || y < x));
+    assert.equal(api.tick(x, y), ((x % 1024n) + (y % 32n)) % 1024n);
+    assert.equal(api.offset(x, y), (y & 1023n) * 1024n + (x & 1023n));
+    assert.equal(u64(api.mix(x, y)), u64((x ^ y) * 1099511628211n));
+  }
+}
+for (const a of [0, 1, -1, 2]) {
+  assert.equal(ops.bounded(a), a ? 10n : 5n);
+  for (const b of [0, 1, -1, 2]) {
+    assert.equal(ops.bits(a, b), Number((!!a === !!b) !== !b));
+    assert.equal(ops.nested(a, b), Number(a ? !!b : !b));
+  }
+}
+
+// Exercise every signed LEB128 size change, including values with bit 63
+// set, two-byte indices and a module larger than one write_cells batch.
+const literals = [0n, 1n, mask];
+for (let shift = 6n; shift <= 62n; shift += 7n) {
+  const n = 1n << shift;
+  for (const delta of [-1n, 0n, 1n]) literals.push(n + delta, u64(-n + delta));
+}
+literals.push(1n << 63n, (1n << 63n) - 1n);
+while (literals.length < 255)
+  literals.push(u64(BigInt(literals.length) * 11400714819323198485n));
+const names = literals.map((_, i) => "literal_" + i);
+const many =
+  literals.map((n, i) => `export fn ${names[i]}()->u64{${n}}\n`).join("") +
+  "export fn last()->u64{literal_254()}";
+const large = compile(many);
+assert(large.bytes.length > 4096);
+for (const [i, n] of literals.entries())
+  assert.equal(u64(large.api[names[i]]()), n);
+assert.equal(u64(large.api.last()), literals[254]);
+reject(many + " fn extra()->u64{0}", /too many functions/);
+
+const long = "x".repeat(256);
+const body = "1" + "+1".repeat(100);
+const longName = `export fn ${long}()->u64{${body}}`;
+assert.equal(compile(longName.padEnd(65536, " ")).api[long](), 101n);
+reject(longName.padEnd(65537, " "), /source too large 65536/);
+const locals = Array.from({ length: 64 }, (_, i) => `let v${i} = ${i};`).join(
+  "",
+);
+assert.equal(compile(`export fn f()->u64{${locals}v63}`).api.f(), 63n);
+reject(
+  `export fn f()->u64{${locals}let overflow = 1; v63}`,
+  /too many local slots/,
+);
+const params = Array.from({ length: 16 }, (_, i) => `v${i}:u64`).join(",");
+assert.equal(
+  compile(`export fn f(${params})->u64{v15}`).api.f(...literals.slice(0, 16)),
+  BigInt.asIntN(64, literals[15]),
+);
+reject(`export fn f(${params},a:u64)->u64{1}`, /too many parameters/);
+reject(
+  "export fn f()->u64{" + "(".repeat(550) + "0" + ")".repeat(550) + "}",
+  /nesting limit/,
+);
+
+for (const [source, message] of [
+  ["", /missing export 0/],
+  ["fn hidden()->u64{1}", /missing export/],
+  ["export fn x()->u64{18446744073709551616}", /integer overflow 19/],
+  ["export fn x(a:u64)->u64{a+1}", /addition overflow/],
+  ["export fn x(a:u64)->u64{a-1}", /subtraction underflow/],
+  ["export fn x(a:u64)->u64{a*2}", /multiplication overflow/],
+  ["export fn x()->u64{1/0}", /division by zero 20/],
+  ["export fn x(a:u64)->u64{1%a}", /division by zero/],
+  ["export fn x(a:u64)->u64{if a==0{1/a}else{0}}", /division by zero/],
+  ["export fn x(a:u64)->u64{if a>0{0}else{1%a}}", /division by zero/],
+  ["export fn x(a:u64)->u64{if a!=0||true{1/a}else{1}}", /division by zero/],
+  [
+    "export fn x(a:u64)->u64{let b=if a>0{1/a}else{0}; b/a}",
+    /division by zero/,
+  ],
+  ["export fn x(a:bool)->u64{let b=if a{1}else{0}; 3/b}", /division by zero/],
+  [
+    "export fn x(a:bool)->u64{let b=if a{0}else{18446744073709551615}; b+1}",
+    /addition overflow/,
+  ],
+  ["export fn x(a:bool)->u64{if a{let b=7;b}else{b}}", /unknown binding/],
+  ["export fn x(a:u64)->u64{let a=1;a}", /duplicate binding/],
+  ["export fn x()->u64{let a:bool=1;1}", /binding type mismatch/],
+  ["export fn x()->u64{false}", /return type mismatch/],
+  ["export fn x()->bool{true>false}", /expected u64 operands/],
+  ["export fn x()->bool{1==false}", /operand type mismatch/],
+  ["export fn x()->bool{!1}", /expected bool operand/],
+  ["export fn x()->bool{1&&false}", /expected bool operand/],
+  ["export fn x()->bool{true||1}", /operand type mismatch/],
+  ["export fn x()->u64{if 1{1}else{0}}", /expected bool condition/],
+  ["export fn x()->u64{if true{1}else{false}}", /branch type mismatch/],
+  ["export fn x()->u64{if true{1}}", /else/],
+  ["export fn x()->u64{x()}", /unknown or forward function/],
+  ["export fn x()->u64{y()} fn y()->u64{0}", /unknown or forward function/],
+  ["export fn x()->u64{wrap_mul(1)}", /wrong argument count/],
+  ["export fn x()->u64{wrap_mul(1,true)}", /argument type mismatch/],
+  ["fn h(a:u64)->u64{a} export fn x()->u64{h()}", /wrong argument count/],
+  ["fn h(a:u64)->u64{a} export fn x()->u64{h(1,2)}", /wrong argument count/],
+  [
+    "fn h(a:u64)->u64{a} export fn x()->u64{h(false)}",
+    /argument type mismatch/,
+  ],
+  ["fn h()->u64{1} export fn h()->u64{2}", /duplicate function/],
+  ["export fn wrap_add()->u64{1}", /reserved function name/],
+  ["export fn x()->u64 needs{native}{1}", /\{/],
+  ["export fn x()->u64{1}\0", /zero byte in source/],
+  ["export fn x()->u64{1} // comment\r\n @", /fn/],
+  ["export fn x()->u64{1", /\}/],
+]) {
+  reject(source, message);
+}
+
+console.log(
+  `Verified ${modules} standalone Wasm modules and ${rejected} rejections on ${runners.length} target(s)`,
+);

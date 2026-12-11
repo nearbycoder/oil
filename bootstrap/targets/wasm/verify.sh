@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Test-only tools. The generator itself is a freestanding Oil binary.
+set -euo pipefail
+cd -- "$(dirname -- "$0")"
+case "$(uname -sm)" in
+    'Linux x86_64') host=linux-x64; guest=linux-arm64; emulator=${QEMU_AARCH64:-} ;;
+    'Linux aarch64') host=linux-arm64; guest=linux-x64; emulator=${QEMU_X86_64:-} ;;
+    *) echo "Need a Linux x64 or ARM64 host" >&2; exit 1 ;;
+esac
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+seed=../../seeds/oil-$host
+sources=(source.oil binary.oil compile.oil)
+for target in "$host" "$guest"; do
+    "$seed" build "${sources[@]}" -o "$tmp/$target" --target "$target"
+    if [[ -n $emulator ]]; then
+        "$emulator" "../../seeds/oil-$guest" build "${sources[@]}" \
+            -o "$tmp/$target-from-guest" --target "$target"
+        cmp "$tmp/$target" "$tmp/$target-from-guest"
+    fi
+done
+
+# Run the very same example as a native Oil program as well as via Wasm.
+cat > "$tmp/driver.oil" <<'OIL'
+fn main() -> unit needs { stdout } {
+    print(tick(1023, 2));
+    print(average(100, 0));
+    print(average(18446744073709551615, 3));
+    print(if admit(2, 3) { 1 } else { 0 });
+    print(offset(1023, 1023));
+    print(mix(18446744073709551615, 1))
+}
+OIL
+"$seed" build example.oil "$tmp/driver.oil" -o "$tmp/native"
+"$tmp/native" > "$tmp/expected"
+args=("$tmp" "$tmp/$host")
+if [[ -n $emulator ]]; then
+    args+=("$emulator" "$tmp/$guest")
+else
+    echo "Skipping $guest execution because no emulator was supplied"
+fi
+node verify.mjs "${args[@]}"
