@@ -1,0 +1,10 @@
+4 4
+# Cooldown, first probe at equality, duplicate probe suppressed even after ten ticks.
+13 00000 00020 01002
+25 00000 00020 01003
+25 00000 00020 01003 01009 00001
+# Foreign completion ignored, success closes, failed probe starts a fresh cooldown.
+25 00000 00020 01003 00010
+20 00000 00020 01003 01010
+30023 00000 00020 01003 01020 00002
+30034 00000 00020 01003 01020 00003

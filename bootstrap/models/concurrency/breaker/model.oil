@@ -1,0 +1,57 @@
+// Serialize calls to one service. Phases are 0 ready, 1..2 busy,
+// 3 open and 4..5 probing. Any failure starts a three-tick cooldown.
+fn record(due: u64, starts: u64, phase: u64) -> u64 {
+    wrap_add(wrap_mul(due, 10000), wrap_add(wrap_mul(starts, 10), phase))
+}
+
+fn advance(state: u64, action: u64, actor: u64, now: u64) -> u64 {
+    let due = state / 10000;
+    let phase = state % 10;
+    let starts = (state / 10) % 1000;
+    let client = wrap_add(actor, 1);
+    if action == 0 {
+        if permit(phase, due, now) {
+            let next = if phase == 0 { client } else { wrap_add(client, 3) };
+            record(due, starts + 1, next)
+        } else { state }
+    } else {
+        if phase == client || phase == wrap_add(client, 3) {
+            if action == 1 { record(0, starts, 0) } else { record(wrap_add(now, 3), starts, 3) }
+        } else { state }
+    }
+}
+
+// Reference stores the failure tick instead of the reopening time.
+fn visible(state: u64) -> u64 {
+    if state % 10 >= 3 { sat_sub(state, 30000) } else { state }
+}
+
+fn expected(state: u64, action: u64, actor: u64, now: u64) -> u64 {
+    let phase = state % 10;
+    let starts = wrap_sub(state % 10000, phase);
+    if phase == 0 || phase == 3 {
+        let cooled = phase == 0 || sat_sub(now, state / 10000) >= 3;
+        if action == 0 && cooled { wrap_add(state, wrap_add(11, actor)) } else { state }
+    } else {
+        if action == 0 || phase % 3 != wrap_add(actor, 1) { state } else {
+            if action == 1 { starts } else { wrap_add(wrap_mul(now, 10000), wrap_add(starts, 3)) }
+        }
+    }
+}
+
+fn valid(state: u64) -> bool {
+    let phase = state % 10;
+    let due = state / 10000;
+    let clock_ok = if phase < 3 { due == 0 } else { due >= 3 && due <= 2307 };
+    phase <= 5 && clock_ok && (state / 10) % 1000 <= 256
+}
+
+model SingleProbe {
+    initial 0;
+    actions 3;
+    actors 2;
+    step advance;
+    reference expected;
+    observe visible;
+    invariant valid;
+}

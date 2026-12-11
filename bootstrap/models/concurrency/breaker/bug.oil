@@ -1,0 +1,4 @@
+// The old cooldown has also elapsed while a probe is in flight.
+fn permit(phase: u64, due: u64, now: u64) -> bool {
+    phase == 0 || (phase >= 3 && now >= due)
+}

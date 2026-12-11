@@ -165,3 +165,12 @@ Action 2 flushes immediately. An edit is processed in token order, so it
 can also supersede a value whose timer has not been serviced yet.
 [The repair](debounce/fixed.oil) rearms the timer on every edit. The
 exhaustive run includes all ten possible delays for each of three events.
+
+## Circuit breaker
+
+[Breaker](breaker/model.oil) serializes access to a service. Action 0
+attempts a call. Success (1) closes the circuit, while failure (2) starts
+a three-tick cooldown. At the cutoff the first requester may probe.
+Elapsed time alone must never admit another request while that probe is
+in flight. Only the owner can report the result. The model has no probe
+timeout, so an absent response blocks future calls.
