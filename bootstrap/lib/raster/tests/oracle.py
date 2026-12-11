@@ -274,6 +274,28 @@ def triangles():
     case((13, DST, 0, 0, 3, 4, 2, 0, MASK), SIGN + 3)
 
 
+def gradients():
+    for x, y, w, h in boxes():
+        start, end = rng.getrandbits(32), rng.getrandbits(32)
+        for axis in (0, 1):
+            pixels = IMAGE.copy()
+            count = 0
+            for a in range(W):
+                for b in range(H):
+                    if x <= a < x + w and y <= b < y + h:
+                        n, d = (a - x, w - 1) if axis == 0 else (b - y, h - 1)
+                        color = 0
+                        for shift in (0, 8, 16, 24):
+                            c1, c2 = (start >> shift) & 255, (end >> shift) & 255
+                            v = ((d - n) * c1 + n * c2 + d // 2) // d if d else c1
+                            color |= v << shift
+                        pixels[at(a, b)] = color
+                        count += 1
+            case((14, DST, x, y, w, h, axis, start, end), count, pixels)
+    case((14, DST, 0, 0, W, H, 2, INK, 0), SIGN + 2)
+    case((14, DST, 0, 0, W, H, 0, INK, MASK), SIGN + 3)
+
+
 def verify():
     surfaces()
     views()
@@ -287,6 +309,7 @@ def verify():
     tints()
     masks()
     triangles()
+    gradients()
     command = sys.argv[1:]
     got = subprocess.check_output(command, input=bytes(payload), timeout=30)
     assert len(got) == len(expected) * OUT.size, (len(got), len(expected))

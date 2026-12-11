@@ -64,3 +64,43 @@ fn raster_modulate(color: u64, tint: u64) -> u64 {
         wrap_add(wrap_add(wrap_mul(a, 16777216), wrap_mul(r, 65536)), wrap_add(wrap_mul(g, 256), b))
     }
 }
+
+// Inclusive stops, interpolated in stored channel space. A single
+// sample uses the first color. Clipping preserves the gradient origin.
+fn raster_stop(start: u64, end: u64, n: u64, size: u64) -> u64 {
+    if size <= 1 {
+        start
+    } else {
+        let steps = wrap_sub(size, 1);
+        let left = wrap_sub(steps, n);
+        let a = raster_weight(start / 16777216, end / 16777216, left, n, steps);
+        wrap_add(wrap_mul(a, 16777216), raster_mix_rgb(start, end, left, n, steps))
+    }
+}
+
+fn raster_gradient(s: u64, x: u64, y: u64, w: u64, h: u64, axis: u64, start: u64, end: u64) -> result needs { native } {
+    let code = raster_box_error(s, x, y, w, h, raster_max(start, end));
+    if code != 0 || axis > 1 {
+        if code != 0 { err(code & 7) } else { err(2) }
+    } else {
+        let left = raster_clip(x, 0, raster_width(s));
+        let top = raster_clip(y, 0, raster_height(s));
+        let cols = sat_sub(raster_clip(x, w, raster_width(s)), left);
+        let rows = sat_sub(raster_clip(y, h, raster_height(s)), top);
+        if cols != 0 {
+            for j in range(rows) {
+                let row = raster_at(s, left, wrap_add(top, j));
+                if axis == 1 {
+                    let color = raster_stop(start, end, wrap_add(wrap_sub(top, y), j), h);
+                    raster_span(row, cols, color)
+                } else {
+                    for i in range(cols) {
+                        let color = raster_stop(start, end, wrap_add(wrap_sub(left, x), i), w);
+                        let stored = pixel_store(wrap_add(row, i), color);
+                    }
+                }
+            }
+        };
+        ok(wrap_mul(cols, rows) & 33554431)
+    }
+}
