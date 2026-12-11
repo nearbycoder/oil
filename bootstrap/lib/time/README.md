@@ -57,6 +57,20 @@ unchanged.
 offsets with `err(4)` and calendar overflow with `err(3)`.
 The library has no timezone database or daylight-saving rules.
 
+## Parsing
+
+Add [parse.oil](parse.oil) after the calendar and arithmetic files.
+The pure functions below require the exact widths and punctuation shown.
+Code 5 means malformed text. Valid syntax with an out-of-range date or
+clock retains the corresponding calendar error.
+
+| Call | Input | Success |
+| --- | --- | --- |
+| `time_parse_date(text)` | `2021-01-01` | Day number |
+| `time_parse_ordinal(text)` | `2021-001` | Day number |
+| `time_parse_week(text)` | `2020-W53-5` | Day number |
+| `time_parse_clock(text)` | `23:59:59` | Seconds since midnight |
+
 ## Tests
 
 Run `./verify.sh` for differential checks against Python's standard

@@ -8,6 +8,8 @@ import platform
 import subprocess
 import tempfile
 
+import text_cases
+
 ROOT = Path(__file__).resolve().parents[1]
 SEEDS = ROOT.parents[1] / 'seeds'
 MAX = 2**64 - 1
@@ -198,6 +200,7 @@ def main():
         directory = Path(temp)
         builds = programs(directory, 'calendar', ['calendar.oil', 'arithmetic.oil', 'tests/probe.oil'])
         cycles = programs(directory, 'cycle', ['calendar.oil', 'tests/cycle.oil'])
+        text = programs(directory, 'text', ['calendar.oil', 'arithmetic.oil', 'parse.oil', 'tests/text.oil'])
         reference = cycle_digest()
         for cpu, command in builds.items():
             checks = compare(command, 'date', dates())
@@ -211,6 +214,9 @@ def main():
             checks += compare(command, 'months', months())
             checks += compare(command, 'zone', zones())
             checks += compare(command, 'convert', conversions())
+            for kind in ('date', 'ordinal', 'week'):
+                checks += compare(text[cpu], kind, text_cases.day_forms(kind))
+            checks += compare(text[cpu], 'clock', text_cases.clocks())
             digest = int(subprocess.check_output(cycles[cpu], timeout=20))
             if digest != reference:
                 raise AssertionError(f'Gregorian cycle mismatch on {cpu}')

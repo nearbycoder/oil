@@ -1,0 +1,17 @@
+fn probe_text(value: result) -> unit needs { stdout } {
+    match value {
+        ok(n) { print(n) }
+        err(code) { write("e"); print(code) }
+    }
+}
+
+fn main() -> unit needs { args, stdout } {
+    let test = arg(0);
+    for i in range(sat_sub(argc(), 1)) {
+        let text = arg(wrap_add(i, 1));
+        if equal(test, "date") { probe_text(time_parse_date(text)) };
+        if equal(test, "ordinal") { probe_text(time_parse_ordinal(text)) };
+        if equal(test, "week") { probe_text(time_parse_week(text)) };
+        if equal(test, "clock") { probe_text(time_parse_clock(text)) }
+    }
+}

@@ -1,0 +1,65 @@
+// Field widths below are fixed at 1..9. One billion is outside every
+// valid field. This sentinel cannot be confused with a zero-padded value.
+fn time_digits(text: bytes, start: u64, count: u64) -> u64 {
+    fold i in range(count) with n = 0 {
+        let ch = byte_or(text, wrap_add(start, i), 0);
+        if n == 1000000000 || ch < 48 || ch > 57 {
+            1000000000
+        } else {
+            wrap_add(wrap_mul(n, 10), wrap_sub(ch, 48))
+        }
+    }
+}
+
+fn time_date_prefix(text: bytes) -> result {
+    let year = time_digits(text, 0, 4);
+    let month = time_digits(text, 5, 2);
+    let day = time_digits(text, 8, 2);
+    let hyphens = byte_or(text, 4, 0) == 45 && byte_or(text, 7, 0) == 45;
+    if hyphens && year < 10000 && month < 100 && day < 100 {
+        time_date(year, month, day)
+    } else { err(5) }
+}
+
+export fn time_parse_date(text: bytes) -> result {
+    if len(text) == 10 { time_date_prefix(text) } else { err(5) }
+}
+
+export fn time_parse_ordinal(text: bytes) -> result {
+    if len(text) != 8 || byte_or(text, 4, 0) != 45 {
+        err(5)
+    } else {
+        let year = time_digits(text, 0, 4);
+        let ordinal = time_digits(text, 5, 3);
+        if year < 10000 && ordinal < 1000 { time_from_ordinal(year, ordinal) } else { err(5) }
+    }
+}
+
+export fn time_parse_week(text: bytes) -> result {
+    let marker = byte_or(text, 5, 0);
+    let hyphens = byte_or(text, 4, 0) == 45 && byte_or(text, 8, 0) == 45;
+    if len(text) != 10 || !hyphens || marker != 87 {
+        err(5)
+    } else {
+        let year = time_digits(text, 0, 4);
+        let week = time_digits(text, 6, 2);
+        let weekday = time_digits(text, 9, 1);
+        if year < 10000 && week < 100 && weekday < 10 {
+            time_from_iso_week(year, week, weekday)
+        } else { err(5) }
+    }
+}
+
+fn time_clock_at(text: bytes, start: u64) -> result {
+    let hour = time_digits(text, start, 2);
+    let minute = time_digits(text, wrap_add(start, 3), 2);
+    let second = time_digits(text, wrap_add(start, 6), 2);
+    let colons = byte_or(text, wrap_add(start, 2), 0) == 58 && byte_or(text, wrap_add(start, 5), 0) == 58;
+    if colons && hour < 100 && minute < 100 && second < 100 {
+        time_hms(hour, minute, second)
+    } else { err(5) }
+}
+
+export fn time_parse_clock(text: bytes) -> result {
+    if len(text) == 8 { time_clock_at(text, 0) } else { err(5) }
+}
