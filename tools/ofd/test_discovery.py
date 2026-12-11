@@ -5,6 +5,7 @@ Run with python3 tools/ofd/test_discovery.py. Set OFD_SANITIZE=1 for ASan and UB
 
 import grp
 import os
+import pty
 import pwd
 import random
 import socket
@@ -67,7 +68,7 @@ def verify():
             [binary, "--test-abi"], cwd=root, env=env, capture_output=True, timeout=5, check=True
         )
         assert result.stdout == b"AbC\n", result
-        for flag in ("exec", "exec-batch", "threads=2", "color=always",
+        for flag in ("exec", "exec-batch", "threads=2", "color=invalid",
                      "hidden=true", "unknown-option"):
             result = subprocess.run(
                 [binary, flag, "--"], cwd=root, env=env, capture_output=True, timeout=5
@@ -459,6 +460,62 @@ def verify():
         check(["no-ignore"])
         check(["ignore-file=custom"])
 
+        # A forced color request overrides NO_COLOR even on a pipe. Auto
+        # hyperlinks track color, while custom templates stay unstyled.
+        colored = Path(tmp) / "colored"
+        (colored / "sub/nested").mkdir(parents=True)
+        for name in ("-dash", "foo", "foo.rs", "foo.RS", "README.md", "Cargo.toml", "doc.pdf",
+                     "sub/subfile", "sub/nested/x.tar.gz", "bar.py", "image.jpg", "foo~",
+                     os.fsdecode(b"bad\xff.rs"), "a\nb", "exec", "hard", "foo.zip"):
+            (colored / name).touch()
+        (colored / "exec").chmod(0o755)
+        os.link(colored / "hard", colored / "link.rs")
+        os.mkfifo(colored / "pipe")
+        with socket.socket(socket.AF_UNIX) as sock:
+            sock.bind(str(colored / "socket"))
+        (colored / "alias").symlink_to("sub")
+        (colored / "broken").symlink_to("missing")
+        (colored / "link").symlink_to("foo")
+        env.pop("LS_COLORS", None)
+        for colors in (
+            None, "", "di=31:ln=32:fi=34:*.rs=35:or=33:ex=36:pi=37:so=95:mh=90",
+            "di=00:ln=target:fi=34:ex=:*.rs=0", "fi=31:*.rs=33:*.RS=35",
+            "di=0;01;32:ln=05;03;01;36:fi=04;37;42:*.rs=38;5;8:or=7;91:"
+            "ex=09;03;02;06;08;04;35;43:pi=38;2;192;164;4",
+        ):
+            if colors is not None:
+                env["LS_COLORS"] = colors
+            for extra in ([], ["print0"], ["follow"], ["hyperlink=auto"], ["hyperlink=never"],
+                          ["format={}://{/}", "hyperlink=auto"], ["path-separator=::"],
+                          ["strip-cwd-prefix=never"], ["absolute-path"]):
+                check(["color=always", *extra], cwd=colored)
+        for mode in ("never", "auto"):
+            check(["color=" + mode, "hyperlink=auto"], cwd=colored)
+
+        # Compare automatic color on a terminal as well as through pipes.
+        def terminal(command):
+            master, slave = pty.openpty()
+            try:
+                run = subprocess.run(command, cwd=colored, env=env, stdout=slave,
+                                     stderr=subprocess.PIPE, timeout=5, check=True)
+                os.set_blocking(master, False)
+                return run.returncode, os.read(master, 4096)
+            finally:
+                os.close(slave)
+                os.close(master)
+
+        for no_color in (None, "", "1"):
+            if no_color is None:
+                env.pop("NO_COLOR", None)
+            else:
+                env["NO_COLOR"] = no_color
+            for options in ([], ["color=auto"], ["color=always"], ["color=never"], ["hyperlink=auto"]):
+                native = terminal(["fd", *["--" + opt for opt in options], "--", "^foo$"])
+                engine = terminal([binary, *options, "--", "^foo$"])
+                assert native == engine, (options, no_color, native, engine)
+                count += 1
+        env.pop("LS_COLORS", None)
+
         # Ordinary path output must preserve arbitrary filesystem bytes.
         for name in (b"\xff.rs", b"\xfe", b"a\xff.rs", b"\xffa.rs", b"a\n.rs", "test.é".encode()):
             (root / os.fsdecode(name)).touch()
@@ -618,6 +675,10 @@ def verify():
         for limit in (999, 1000, 1001, 2000, 2001):
             check([*scan, f"max-results={limit}"], cwd=many)
         check(scan, cwd=many)
+        env["LS_COLORS"] = "di=1;32:fi=35"
+        check([*scan, "color=always"], cwd=many)
+        check([*scan, "color=always", "hyperlink=auto"], cwd=many)
+        env.pop("LS_COLORS")
 
         # Shuffle creation order and vary record sizes to cross directory
         # read and output buffer boundaries independently of the result count.

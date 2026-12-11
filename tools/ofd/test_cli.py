@@ -214,7 +214,8 @@ class Discovery(unittest.TestCase):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.touch()
             (cwd / ".ignore").write_text("skip.rs\n")
-            env = dict(os.environ, HOME=tmp, XDG_CONFIG_HOME=tmp, NO_COLOR="1")
+            env = dict(os.environ, HOME=tmp, XDG_CONFIG_HOME=tmp, NO_COLOR="1",
+                       LS_COLORS="di=31:*.rs=35:fi=32")
 
             def result(program, args):
                 run = subprocess.run([program, *args], cwd=cwd, env=env, capture_output=True, timeout=5)
@@ -224,6 +225,7 @@ class Discovery(unittest.TestCase):
                 [], ["-"], ["--", "-dash"], ["", "src", "other"], ["-HItf", "-ers", "", "."],
                 ["-j1", "-HItf", "-ers", "", "."], ["-H0tf", "-ers"],
                 ["--strip-cwd-prefix", "-0", "-e", "rs"], ["-cnever", "--path-separator=::"],
+                ["-calways", "--hyperlink", "-HI0tf"], ["--color=always", "README"],
                 ["--format={/}={}", "-HI0tf"], ["--format", "{/.}", "main"],
                 ["--hyperlink=never", "--strip-cwd-prefix=never", "main"],
                 ["-utf", "-e=rs", "-E", "sub"], ["-g", "*.rs", "-Hd2", "src"],

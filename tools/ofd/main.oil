@@ -50,7 +50,7 @@ fn help() -> Cli needs { stdout } {
     print("      --batch-size N      Sort and align detailed listings in groups of N");
     print("  -0, --print0            End each result with a NUL byte");
     print("      --format FMT, --path-separator SEP, --strip-cwd-prefix[=WHEN]");
-    print("  -c, --color auto|never, --hyperlink[=WHEN], --show-errors");
+    print("  -c, --color auto|always|never, --hyperlink[=WHEN], --show-errors");
     print("  -1                      Stop at the first result");
     print("      --max-results N     Limit the number of results");
     print("  -q, --quiet             Return 0 for a match or 1 for no matches");

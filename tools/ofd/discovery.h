@@ -71,12 +71,14 @@ typedef struct {
 } ofd_repo;
 
 typedef struct ofd_detail ofd_detail;
+typedef struct ofd_palette ofd_palette;
 
 static struct {
     ofd_strings roots, patterns, extensions;
     char *format, *separator;
-    ofd_when strip, hyperlink;
-    o_bool nul, strip_set;
+    ofd_when strip, hyperlink, color;
+    ofd_palette *palette;
+    o_bool nul, strip_set, hyperlink_set;
     ofd_strings excludes, custom, markers;
     ofd_rule *rules;
     size_t nrules, rule_cap;
@@ -347,10 +349,11 @@ static o_num o_fd_option(o_bytes name, o_bytes value) {
         if (strip) {
             ofd.strip_set = 1;
             ofd.strip = when;
-        } else if (OFD_OPT("hyperlink"))
+        } else if (OFD_OPT("hyperlink")) {
+            ofd.hyperlink_set = 1;
             ofd.hyperlink = when;
-        else if (when == OFD_ALWAYS || (when == OFD_AUTO && isatty(1) && !getenv("NO_COLOR")))
-            return ofd_error(2, "colorized output is unsupported");
+        } else
+            ofd.color = when;
     } else if (OFD_OPT("threads")) {
         if (o_decimal_or(value, 0) != 1)
             return ofd_error(2, "only --threads=1 is supported");
@@ -753,8 +756,25 @@ static int ofd_compare(const void *left, const void *right) {
     return *a == '/' ? -1 : *b == '/' ? 1 : *a - *b;
 }
 
+// Consume a UTF-8 sequence or the maximal valid prefix of a malformed
+// sequence. Never skip the following valid character on a decoding error.
+static o_bool ofd_multibyte(unsigned char c, const char *s, size_t n, size_t *i) {
+    if (c < 0xc2 || c > 0xf4)
+        return 0;
+    unsigned extra = c < 0xe0 ? 1 : c < 0xf0 ? 2 : 3;
+    // Exclude overlong sequences, surrogates and values above U+10FFFF.
+    unsigned lo = c == 0xe0 ? 0xa0 : c == 0xf0 ? 0x90 : 0x80;
+    unsigned hi = c == 0xed ? 0x9f : c == 0xf4 ? 0x8f : 0xbf;
+    if (*i >= n || (unsigned char)s[*i] < lo || (unsigned char)s[*i] > hi)
+        return 0;
+    ++*i;
+    while (--extra && *i < n && (s[*i] & 0xc0) == 0x80)
+        ++*i;
+    return !extra;
+}
+
 static void ofd_write_path(const char *s, size_t n) {
-    if (!ofd.format && !ofd.separator) {
+    if (!ofd.format && !ofd.separator && !ofd.palette) {
         fwrite(s, 1, n, stdout);
         return;
     }
@@ -779,19 +799,8 @@ static void ofd_write_path(const char *s, size_t n) {
                         break;
                 }
             }
-        } else if (c >= 0xc2 && c <= 0xf4) {
-            unsigned extra = c < 0xe0 ? 1 : c < 0xf0 ? 2 : 3;
-            // Exclude overlong sequences, surrogates and values above U+10FFFF.
-            unsigned lo = c == 0xe0 ? 0xa0 : c == 0xf0 ? 0x90 : 0x80;
-            unsigned hi = c == 0xed ? 0x9f : c == 0xf4 ? 0x8f : 0xbf;
-            if (i < n && (unsigned char)s[i] >= lo && (unsigned char)s[i] <= hi) {
-                ++i;
-                while (--extra && i < n && (s[i] & 0xc0) == 0x80)
-                    ++i;
-                if (!extra)
-                    continue;
-            }
-        }
+        } else if (ofd_multibyte(c, s, n, &i))
+            continue;
         fwrite(s + start, 1, at - start, stdout);
         fputs(c == '/' ? ofd.separator : "\xef\xbf\xbd", stdout);
         start = i;
@@ -885,21 +894,25 @@ static void ofd_link(const char *path) {
     fputs("\033\\", stdout);
 }
 
-static void ofd_print(const char *path, const char *url_path, o_bool directory) {
+#include "colors.h"
+
+static void ofd_print(const char *path, const char *physical, o_bool directory) {
     // Preserve the protective ./ on option-like names, even when stripping
     // it elsewhere. Prefix after sorting so it cannot change path order.
     char *safe = ofd.implicit && path[0] == '-' ? ofd_join(".", path) : NULL;
     const char *display = safe ? safe : path;
-    if (url_path)
-        ofd_link(url_path);
+    if (ofd.hyperlink == OFD_ALWAYS)
+        ofd_link(physical);
     if (ofd.format)
         ofd_format(display);
+    else if (ofd.palette)
+        ofd_color_path(display, physical, directory);
     else {
         ofd_write_path(display, strlen(display));
         if (directory)
             ofd_write_path("/", 1);
     }
-    if (url_path)
+    if (ofd.hyperlink == OFD_ALWAYS)
         fputs("\033]8;;\033\\", stdout);
     putchar(ofd.nul ? 0 : '\n');
     free(safe);
@@ -915,8 +928,9 @@ static void ofd_flush_results(void) {
     for (size_t i = 0; i < ofd.count && !ofd.status; i++) {
         ofd_result r = ofd.results[i];
         const char *path = ofd.output.data + r.offset;
-        const char *url = ofd.hyperlink == OFD_ALWAYS ? path + strlen(path) + 1 : NULL;
-        ofd_print(path, url, r.directory);
+        const char *physical = ofd.hyperlink == OFD_ALWAYS || ofd.palette
+                             ? path + strlen(path) + 1 : NULL;
+        ofd_print(path, physical, r.directory);
     }
     ofd.count = ofd.used = 0;
 }
@@ -950,8 +964,8 @@ static void ofd_record(const ofd_scan *scan, size_t length, o_bool directory) {
     // holds complete plain records for bulk writes, or one formatted path.
     const char *suffix = scan->path.data + scan->relative;
     size_t n = length - scan->relative;
-    o_bool link = ofd.hyperlink == OFD_ALWAYS;
-    o_bool plain = ofd.streaming && !ofd.format && !ofd.separator && !link;
+    o_bool physical = ofd.hyperlink == OFD_ALWAYS || ofd.palette;
+    o_bool plain = ofd.streaming && !ofd.format && !ofd.separator && !physical;
     size_t start = ofd.used;
     // Reserve space for an optional "./", a directory slash and a delimiter.
     if (n > PTRDIFF_MAX - 4 || scan->prefix > PTRDIFF_MAX - n - 4)
@@ -977,12 +991,12 @@ static void ofd_record(const ofd_scan *scan, size_t length, o_bool directory) {
     } else {
         *p = 0;
         if (ofd.streaming) {
-            ofd_print(path, link ? scan->path.data : NULL, directory);
+            ofd_print(path, scan->path.data, directory);
             return;
         }
         ofd.results[ofd.count++] = (ofd_result){start, directory};
         ofd.used = p + 1 - ofd.output.data;
-        if (link) {
+        if (physical) {
             ofd_store(&ofd.output, ofd.used, scan->path.data, length);
             ofd.used += length + 1;
         }
@@ -1434,8 +1448,10 @@ static void ofd_search(void) {
 static o_num o_fd_finish(void) {
     if (!ofd.status)
         ofd_prepare();
-    if (!ofd.status)
+    if (!ofd.status) {
+        ofd_color_setup();
         ofd_search();
+    }
     if (ofd.details)
         ofd_flush_details();
     else if (ofd.streaming)
@@ -1451,6 +1467,7 @@ static o_num o_fd_finish(void) {
         for (size_t i = 0; i < ofd.extensions.n; i++)
             pcre2_code_free(ofd.extension_filters[i].regex);
     pcre2_match_data_free(ofd.match);
+    ofd_color_free();
     free(ofd.regex);
     free(ofd.extension_filters);
     free(ofd.results);
