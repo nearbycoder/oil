@@ -1,0 +1,8 @@
+// Format a complete file or a source fragment without opening any paths.
+fn main() -> unit needs { native, stdin, stdout } {
+    read_source();
+    scan();
+    groups();
+    layout();
+    flush()
+}

@@ -39,5 +39,26 @@ def groups():
     check(b"(" * 2049, status=2, stderr=b"ofmt too deeply nested at byte 2048\n")
 
 
+def canonical(source, expected):
+    check(source, expected)
+    check(expected, expected)
+
+
+def formatting():
+    canonical(b" \r\n   ", b"")
+    canonical(b"fn a( )->unit { } fn b()->unit needs{ stdout }{print(1);print(2)}",
+              b"fn a() -> unit {}\n\nfn b() -> unit needs { stdout } {\n    print(1);\n    print(2)\n}\n")
+    canonical(b"export fn f(p:bool,v:u64)->u64{if(!p||v!=1){v}else{0}}",
+              b"export fn f(p: bool, v: u64) -> u64 {\n    if (!p || v != 1) {\n"
+              b"        v\n    } else {\n        0\n    }\n}\n")
+    canonical(b'match ok(7){ok(v){print(v)}err(e){print(" {a, b} // ")}};',
+              b'match ok(7) {\n    ok(v) {\n        print(v)\n    }\n    err(e) {\n'
+              b'        print(" {a, b} // ")\n    }\n};\n')
+    canonical(b"for i in range(4){let n=(i+2)*3;};while !done(){tick()};",
+              b"for i in range(4) {\n    let n = (i + 2) * 3;\n};\nwhile !done() {\n    tick()\n};\n")
+    canonical(b"let r=fold j in range(2)with sum=ok(1){sum};",
+              b"let r = fold j in range(2) with sum = ok(1) {\n    sum\n};\n")
+
+
 if __name__ == "__main__":
-    {"streams": streams, "tokens": tokens, "groups": groups}[sys.argv[1]]()
+    {"streams": streams, "tokens": tokens, "groups": groups, "format": formatting}[sys.argv[1]]()
