@@ -4,17 +4,194 @@
 #include "search.h"
 #include <fts.h>
 
+typedef struct ot_rule {
+    struct ot_rule *next;
+    pcre2_code *code;
+    size_t base;
+    o_bool exclude, relative, directory;
+} ot_rule;
+
+// Convert only glob syntax. Never interpret a path component as a regex.
+static pcre2_code *ot_compile(const char *s, size_t n, o_bool fold) {
+    if (n > (PTRDIFF_MAX - 8) / 10)
+        return NULL;
+    char *regex = malloc(10 * n + 8);
+    if (!regex)
+        return NULL;
+    char *out = stpcpy(regex, "\\A");
+    size_t braces = 0;
+    for (size_t i = 0; i < n; i++) {
+        char c = s[i];
+        if (c == '*') {
+            if (i + 1 < n && s[i + 1] == '*') {
+                i++;
+                if (i + 1 < n && s[i + 1] == '/') {
+                    out = stpcpy(out, "(?:.*/)?");
+                    i++;
+                } else
+                    out = stpcpy(out, ".*");
+            } else
+                out = stpcpy(out, "[^/]*");
+        } else if (c == '?')
+            out = stpcpy(out, "[^/]");
+        else if (c == '[') {
+            *out++ = '[';
+            if (i + 1 < n && s[i + 1] == '!') {
+                *out++ = '^';
+                i++;
+            }
+            while (++i < n && s[i] != ']') {
+                if (s[i] == '\\' || s[i] == '[')
+                    *out++ = '\\';
+                *out++ = s[i];
+            }
+            if (i == n)
+                goto invalid;
+            *out++ = ']';
+        } else if (c == '{') {
+            out = stpcpy(out, "(?:");
+            braces++;
+        } else if (c == '}' && braces) {
+            *out++ = ')';
+            braces--;
+        } else if (c == ',' && braces)
+            *out++ = '|';
+        else {
+            if (c == '\\' && i + 1 < n)
+                c = s[++i];
+            if (strchr("\\.+()[]{}?*^$|", c))
+                *out++ = '\\';
+            *out++ = c;
+        }
+    }
+    if (braces)
+        goto invalid;
+    out = stpcpy(out, "\\z");
+    int error;
+    PCRE2_SIZE where;
+    pcre2_code *re =
+        pcre2_compile((PCRE2_SPTR)regex, out - regex, PCRE2_DOTALL | (fold ? PCRE2_CASELESS : 0),
+                      &error, &where, NULL);
+    free(regex);
+    return re;
+invalid:
+    free(regex);
+    return NULL;
+}
+
+static o_num ot_add(ot_rule **rules, const char *s, size_t n, size_t base, o_bool ignore,
+                    o_bool fold) {
+    o_bool invert = n && *s == '!';
+    if (invert) {
+        n--;
+        s++;
+    }
+    o_bool dir = n && s[n - 1] == '/';
+    if (dir)
+        n--;
+    o_bool relative = memchr(s, '/', n) != NULL;
+    if (n && *s == '/') {
+        n--;
+        s++;
+    }
+    pcre2_code *code = ot_compile(s, n, fold);
+    if (!code)
+        return og_error("invalid glob");
+    ot_rule *rule = malloc(sizeof *rule);
+    if (!rule) {
+        pcre2_code_free(code);
+        return og_error("allocation failed");
+    }
+    *rule = (ot_rule){*rules, code, base, ignore != invert, relative, dir};
+    *rules = rule;
+    return 0;
+}
+
+static void ot_pop(ot_rule **rules, ot_rule *end) {
+    while (*rules != end) {
+        ot_rule *rule = *rules;
+        *rules = rule->next;
+        pcre2_code_free(rule->code);
+        free(rule);
+    }
+}
+
 static struct {
+    ot_rule *globs;
+    pcre2_match_data *match;
+    o_bool positive, size_limited;
+    o_num size;
     o_bool files, hidden, follow, limited, initialized;
     int filename, sort;
     o_num depth;
 } ot;
 
+// A positive match bypasses implicit filtering. A negative match vetoes a path.
+static int ot_select(ot_rule *rules, const FTSENT *e) {
+    const char *path = e->fts_path;
+    if (path[0] == '.' && path[1] == '/')
+        path += 2;
+    size_t length = strlen(path);
+    for (ot_rule *r = rules; r; r = r->next) {
+        if ((r->directory && e->fts_info != FTS_D) || length < r->base)
+            continue;
+        const char *text = r->relative ? path + r->base : e->fts_name;
+        int rc = pcre2_match(r->code, (PCRE2_SPTR)text, strlen(text), 0, 0, ot.match, NULL);
+        if (rc >= 0)
+            return r->exclude ? -1 : 1;
+        if (rc != PCRE2_ERROR_NOMATCH) {
+            og_error("glob match failed");
+            return -1;
+        }
+    }
+    return 0;
+}
+
+static o_bool ot_skip(const FTSENT *e) {
+    if (!e->fts_level)
+        return 0;
+    o_bool dir = e->fts_info == FTS_D;
+    if (ot.size_limited && e->fts_info == FTS_F && (o_num)e->fts_statp->st_size > ot.size)
+        return 1;
+    int glob = ot_select(ot.globs, e);
+    if (glob)
+        return glob < 0;
+    if (!dir && ot.positive)
+        return 1;
+    return !ot.hidden && e->fts_name[0] == '.';
+}
+
 static o_num o_tree_option(o_bytes name, o_bytes value) {
     if (ot.initialized)
         return og_error("options must precede traversal");
 #define OT_OPT(s) o_equal(name, O_BYTES(s))
-    if (OT_OPT("files"))
+    if (OT_OPT("glob") || OT_OPT("iglob")) {
+        if (ot_add(&ot.globs, (const char *)value.p, value.n, 0, 0, OT_OPT("iglob")))
+            return 2;
+        ot.positive |= !ot.globs->exclude;
+    } else if (OT_OPT("max-filesize")) {
+        o_num factor = 1;
+        if (value.n) {
+            switch (value.p[value.n - 1]) {
+            case 'K':
+                factor = 1024;
+                break;
+            case 'M':
+                factor = 1024 * 1024;
+                break;
+            case 'G':
+                factor = 1024 * 1024 * 1024;
+                break;
+            }
+        }
+        if (factor > 1)
+            value.n--;
+        o_result size = o_parse_u64(value);
+        if (!size.ok || size.value > ~0ULL / factor)
+            return og_error("invalid --max-filesize");
+        ot.size = size.value * factor;
+        ot.size_limited = 1;
+    } else if (OT_OPT("files"))
         ot.files = 1;
     else if (OT_OPT("hidden") || OT_OPT("no-hidden"))
         ot.hidden = OT_OPT("hidden");
@@ -48,6 +225,9 @@ static o_num o_tree_option(o_bytes name, o_bytes value) {
 static o_num o_tree_init(void) {
     if (ot.initialized || og.failed)
         return og_error("invalid traversal state");
+    ot.match = pcre2_match_data_create(1, NULL);
+    if (!ot.match)
+        return og_error("allocation failed");
     ot.initialized = 1;
     return ot.files ? 0 : o_search_init();
 }
@@ -88,8 +268,9 @@ static o_num o_tree_input(o_bytes path) {
     if (!root)
         return og_error("allocation failed");
     char *paths[] = {root, NULL};
-    FTS *walker = fts_open(paths, FTS_NOCHDIR | (ot.follow ? FTS_LOGICAL : FTS_PHYSICAL | FTS_COMFOLLOW),
-                           ot.sort ? ot_compare : NULL);
+    FTS *walker =
+        fts_open(paths, FTS_NOCHDIR | (ot.follow ? FTS_LOGICAL : FTS_PHYSICAL | FTS_COMFOLLOW),
+                 ot.sort ? ot_compare : NULL);
     if (!walker) {
         ot_problem(root, errno);
         free(root);
@@ -110,7 +291,7 @@ static o_num o_tree_input(o_bytes path) {
         o_bool directory = e->fts_info == FTS_D;
         if (e->fts_info == FTS_DP)
             continue;
-        if (e->fts_level && !ot.hidden && e->fts_name[0] == '.') {
+        if (ot_skip(e)) {
             if (directory)
                 fts_set(walker, e, FTS_SKIP);
             continue;
@@ -128,7 +309,9 @@ static o_num o_tree_input(o_bytes path) {
                 status = code;
         } else if (e->fts_info == FTS_DNR || e->fts_info == FTS_ERR || e->fts_info == FTS_NS ||
                    e->fts_info == FTS_SLNONE || e->fts_info == FTS_DC) {
-            ot_problem(e->fts_path, e->fts_info == FTS_DC ? ELOOP : e->fts_errno ? e->fts_errno : ENOENT);
+            ot_problem(e->fts_path, e->fts_info == FTS_DC ? ELOOP
+                                    : e->fts_errno        ? e->fts_errno
+                                                          : ENOENT);
             status = 2;
         }
     }
@@ -142,6 +325,8 @@ static o_num o_tree_input(o_bytes path) {
 }
 
 static o_num o_tree_finish(void) {
+    ot_pop(&ot.globs, NULL);
+    pcre2_match_data_free(ot.match);
     memset(&ot, 0, sizeof ot);
     return o_search_finish();
 }

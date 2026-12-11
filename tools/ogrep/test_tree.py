@@ -72,6 +72,29 @@ def verify():
             check(["regexp=match", *extra], "dir")
         check(["regexp=match"], "-")
         check(["regexp=missing"], ".")
+        for opts in [
+            ["glob=*.rs"],
+            ["glob=!*.rs"],
+            ["glob=*.rs", "glob=!a.rs"],
+            ["glob=!*.rs", "glob=*.rs"],
+            ["glob=*.{txt,rs}"],
+            ["iglob=*.RS"],
+            ["glob=dir/**"],
+            ["glob=dir/**/*.txt"],
+            ["glob=/dir/*.rs"],
+            ["glob=dir/*"],
+            ["glob=[ab].rs"],
+            ["glob=.*"],
+            ["glob=?*.txt"],
+            ["glob=["],
+            ["max-filesize=0"],
+            ["max-filesize=5k"],
+            ["max-filesize=1M"],
+            ["max-filesize=18446744073709551615G"],
+        ]:
+            check(["files", *opts], ".")
+        check(["files", "glob=*.txt"], "a.rs")
+        check(["regexp=match", "glob=*.rs"], ".")
         print(f"{num} traversal parity checks passed")
 
 
