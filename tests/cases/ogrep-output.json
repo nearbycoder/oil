@@ -142,5 +142,77 @@
     "args": ["-n", "-r", "|", "^|$"],
     "stdin": "first\n\nlast",
     "status": 0
+  },
+  {
+    "name": "merge overlapping context and split distant groups",
+    "args": ["-n", "-C", "1", "hit"],
+    "stdin": "start\nhit a\nmiddle\nhit b\nafter\nomit\nbefore\nhit c\nend",
+    "status": 0
+  },
+  {
+    "name": "format asymmetric context with distinct field and group separators",
+    "args": ["-n", "-B", "2", "-A", "1", "--context-separator=...", "--field-context-separator= | ", "--field-match-separator= > ", "ERR"],
+    "stdin": "ERR first\nafter\nskip\nbefore\nnear\nERR last",
+    "status": 0
+  },
+  {
+    "name": "retain trailing context when the match limit is reached",
+    "args": ["-n", "-m", "1", "-A", "2", "error"],
+    "stdin": "info\nerror one\nerror two\ntrace\nerror three\n",
+    "status": 0
+  },
+  {
+    "name": "show matching neighbors as context for inverted selections",
+    "args": ["-n", "-v", "-C", "1", "--no-context-separator", "^ok$"],
+    "stdin": "ok\nbad\nok\nok\nok\nbad\nok\n",
+    "status": 0
+  },
+  {
+    "name": "pass through unmatched lines during replacements",
+    "args": ["-n", "--passthru", "-r", "secret=***", "secret=[^ ]+"],
+    "stdin": "start\nsecret=abc user=jo\n\nend",
+    "status": 0
+  },
+  {
+    "name": "match anchored records with mixed CRLF and LF endings",
+    "args": ["--crlf", "-n", "-b", "^ready$"],
+    "stdin": "skip\r\nready\r\nready\nready!\r\nready",
+    "status": 0
+  },
+  {
+    "name": "locate a multiline match across blank lines",
+    "args": ["-U", "-n", "-b", "-o", "BEGIN\\n\\nend"],
+    "stdin": "before\nxx BEGIN\n\nend tail\nBEGIN\nend\n",
+    "status": 0
+  },
+  {
+    "name": "number NUL records containing newlines and empty records",
+    "args": ["--null-data", "-n", "-b", "target"],
+    "stdin": "one\u0000\u0000two\ntarget\u0000other\u0000target",
+    "status": 0
+  },
+  {
+    "name": "emit NUL-delimited matches with per-record byte columns",
+    "args": ["--null-data", "-o", "--column", "[0-9]+"],
+    "stdin": "x=2 y=33\u0000skip\u0000α=44\u0000",
+    "status": 0
+  },
+  {
+    "name": "detect binary stdin with a NUL before the first match",
+    "args": ["-n", "needle"],
+    "stdin": "header\u0000payload\nneedle\n",
+    "status": 0
+  },
+  {
+    "name": "count matches on either side of a NUL in binary mode",
+    "args": ["--binary", "-c", "needle"],
+    "stdin": "needle\u0000needle\nskip\nneedle\n",
+    "status": 0
+  },
+  {
+    "name": "preserve embedded NUL bytes in text mode",
+    "args": ["-a", "-n", "-b", "needle"],
+    "stdin": "head\u0000data\nprefix\u0000needle\u0000tail\nneedle",
+    "status": 0
   }
 ]
