@@ -1,0 +1,23 @@
+use main;
+// These arguments must keep their boundaries even for options awaiting host support.
+fn test_field_separators() -> bool {
+    takes_value("field-match-separator") && takes_value("field-context-separator") && !takes_value("no-context-separator")
+}
+
+fn test_inline_separator() -> bool {
+    let option = "field-match-separator==> ";
+    let name = field(option, "=", 0);
+    takes_value(name) && equal(attached(skip(option, len(name))), "=> ")
+}
+
+fn test_empty_and_escaped_values() -> bool {
+    equal(attached("="), "") && equal(attached("=\\t"), "\\t") && equal(attached("a=b"), "a=b")
+}
+
+fn test_column_limit() -> bool {
+    equal(short_name("M"), "max-columns") && takes_value(short_name("M")) && !takes_value("column")
+}
+
+fn test_path_options() -> bool {
+    equal(short_name("g"), "glob") && takes_value(short_name("j")) && takes_value("sort") && !takes_value("files")
+}

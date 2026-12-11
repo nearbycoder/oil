@@ -86,6 +86,10 @@ def verify(binary):
         check("-Sw", "one")
         check("-ixv", "one")
         check("-Poe", "(?<=-)one")
+        check("--engine=pcre2", "(?<=-)one")
+        check("--engine", "auto", r"^(\w+) \1$", data=b"one one\none two\n")
+        check("--engine=default", "one")
+        check("--engine=unknown", "one")
         check("-Hnb0", "one")
         check("-HInN", "one")
         check("-l0", "one")
@@ -144,6 +148,43 @@ def verify(binary):
         check("-q", "one", "more", "missing")
         check("-q", "one", "none", "missing")
         check("--regexp", "one", "data file", "-i!")
+
+        groups = b"0\n1\n2\nhit\n4\n5\n6\n7\n8\n9\nhit\nhit\n12\n13\n"
+        for flags in [
+            ["-C", "1"],
+            ["-A2"],
+            ["-B=2"],
+            ["-HC1", "--column", "-b"],
+            ["-C+1", "-m+1"],
+            ["--context=1", "--context-separator", "<=>"],
+            ["--context", "1", "--context-separator="],
+            ["--context", "1", "--no-context-separator"],
+            ["--before-context=2", "--after-context", "1"],
+            ["-B2", "-A1", "--context-separator=..."],
+            ["-A0", "-C2"],
+            ["-C2", "-A0"],
+            ["-B0", "-C2"],
+            ["-B1", "-A1", "-C3"],
+            ["-C1", "-A1", "-C3"],
+            ["-A1", "--passthru"],
+            ["-C2", "--passthru", "-A1"],
+            ["-A1", "--passthru", "-C2"],
+            ["-vC1", "--no-context-separator"],
+            ["-m1", "-A2"],
+            ["--stop-on-nonmatch"],
+            ["-B1", "-A1", "-Cbad"],
+            ["-A-1"],
+            ["--context="],
+        ]:
+            check("-n", *flags, "hit", data=groups)
+        check("-nC")
+        check("one", "--context-separator")
+        check("-nB1", "one", "data file", "-A", "1", "more", "--heading")
+        check("-nB1", "one", "data file", "-A", "1", "more", "--no-context-separator")
+        check("-nbo", "--column", "one", data=b"\xc3\xa9 one one\n")
+        check("--vimgrep", "one", data=b"one one\n")
+        check("--null-data", "-nbo", "one", data=b"one\nfoo\0two\0one\0")
+        check("--crlf", "-nb", "one$", data=b"one\r\nnext\r\none\r\n")
 
         # rg 16 rejects repeated stdin paths before writing any results.
         repeated = subprocess.run(

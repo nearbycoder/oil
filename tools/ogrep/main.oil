@@ -1,4 +1,4 @@
-record Scan(next: u64, literal: bool, explicit: bool, first: u64, operands: u64, stdins: u64, hide_name: bool, valid: bool);
+record Scan(next: u64, literal: bool, explicit: bool, first: u64, operands: u64, stdins: u64, hide_name: bool, before: bool, after: bool, valid: bool);
 extern fn search_option(name: bytes, value: bytes) -> u64 needs { native };
 extern fn search_init() -> u64 needs { native };
 extern fn search_file(path: bytes) -> u64 needs { native };
@@ -20,8 +20,24 @@ fn pattern_option(name: bytes) -> bool {
     equal(name, "regexp") || equal(name, "file")
 }
 
+fn context_count(name: bytes) -> bool {
+    equal(name, "context") || equal(name, "before-context") || equal(name, "after-context")
+}
+
+fn numeric(name: bytes) -> bool {
+    context_count(name) || equal(name, "max-count") || equal(name, "max-columns") || equal(name, "max-depth") || equal(name, "threads")
+}
+
+fn path_value(name: bytes) -> bool {
+    let selection = equal(name, "glob") || equal(name, "iglob") || equal(name, "ignore-file") || equal(name, "max-filesize");
+    let types = equal(name, "type") || equal(name, "type-not") || equal(name, "type-add") || equal(name, "type-clear");
+    selection || types || equal(name, "sort") || equal(name, "sortr")
+}
+
 fn takes_value(name: bytes) -> bool {
-    pattern_option(name) || equal(name, "color") || equal(name, "max-count") || equal(name, "replace")
+    let separator = equal(name, "context-separator") || equal(name, "field-context-separator") || equal(name, "field-match-separator");
+    let search = pattern_option(name) || equal(name, "engine") || equal(name, "color") || equal(name, "replace");
+    search || separator || numeric(name) || path_value(name)
 }
 
 // Each entry has a single-byte key immediately before '='.
@@ -38,11 +54,74 @@ fn lookup(letter: bytes, table: bytes) -> bytes {
 }
 
 fn short_name(letter: bytes) -> bytes {
-    let pattern = lookup(letter, "e=regexp f=file F=fixed-strings i=ignore-case s=case-sensitive S=smart-case w=word-regexp x=line-regexp v=invert-match P=pcre2 a=text");
+    let pattern = lookup(letter, "e=regexp f=file F=fixed-strings i=ignore-case s=case-sensitive S=smart-case w=word-regexp x=line-regexp v=invert-match P=pcre2 a=text U=multiline");
     if len(pattern) != 0 {
         pattern
     } else {
-        lookup(letter, "n=line-number N=no-line-number b=byte-offset H=with-filename I=no-filename 0=null o=only-matching r=replace c=count m=max-count l=files-with-matches q=quiet")
+        let output = lookup(letter, "n=line-number N=no-line-number b=byte-offset H=with-filename I=no-filename 0=null o=only-matching r=replace c=count m=max-count l=files-with-matches q=quiet");
+        if len(output) != 0 {
+            output
+        } else {
+            lookup(letter, "A=after-context B=before-context C=context M=max-columns g=glob L=follow j=threads d=max-depth t=type T=type-not")
+        }
+    }
+}
+
+fn attached(suffix: bytes) -> bytes {
+    if starts_with(suffix, "=") {
+        skip(suffix, 1)
+    } else {
+        suffix
+    }
+}
+
+// Explicit -A and -B take precedence over -C, even when they appear first.
+fn context(s: Scan, name: bytes, value: bytes) -> bool needs { native } {
+    let both = equal(name, "context");
+    if both && s.before && s.after {
+        match parse_u64(value) {
+            ok(n) {
+                true
+            }
+            err(code) {
+                false
+            }
+        }
+    } else {
+        let key = if both && s.before {
+            "after-context"
+        } else {
+            if both && s.after {
+                "before-context"
+            } else {
+                name
+            }
+        };
+        search_option("no-passthru", "") == 0 && search_option(key, value) == 0
+    }
+}
+
+// This host has one regex backend. The automatic choice can use PCRE2 for all patterns.
+fn engine(value: bytes) -> bool needs { native } {
+    let pcre = equal(value, "pcre2") || equal(value, "auto");
+    equal(value, "default") || (pcre && search_option("pcre2", "") == 0)
+}
+
+fn configure(s: Scan, name: bytes, raw: bytes) -> bool needs { native } {
+    let value = if numeric(name) && starts_with(raw, "+") {
+        skip(raw, 1)
+    } else {
+        raw
+    };
+    if equal(name, "engine") {
+        engine(value)
+    } else {
+        if context_count(name) {
+            context(s, name, value)
+        } else {
+            let reset = !equal(name, "passthru") || search_option("context", "0") == 0;
+            reset && search_option(name, value) == 0
+        }
     }
 }
 
@@ -53,11 +132,7 @@ fn option(s: Scan, i: u64, name: bytes, suffix: bytes, apply: bool) -> Scan need
     let value = if separate {
         arg(following)
     } else {
-        if starts_with(suffix, "=") {
-            skip(suffix, 1)
-        } else {
-            suffix
-        }
+        attached(suffix)
     };
     // A flag leaves the cursor on this word so the cluster can continue.
     let next = if separate {
@@ -78,8 +153,11 @@ fn option(s: Scan, i: u64, name: bytes, suffix: bytes, apply: bool) -> Scan need
     // Defer -I so even a later --vimgrep respects it. A later -H cancels it.
     let hide = equal(name, "no-filename");
     let hide_name = hide || (s.hide_name && !equal(name, "with-filename"));
-    let accepted = valid && (!apply || hide || equal(name, "no-config") || search_option(name, value) == 0);
-    Scan(next, false, s.explicit || pattern_option(name), s.first, s.operands, stdins, hide_name, accepted)
+    let accepted = valid && (!apply || hide || equal(name, "no-config") || configure(s, name, value));
+    let explicit = s.explicit || pattern_option(name) || equal(name, "files");
+    let before = equal(name, "before-context") || (s.before && !equal(name, "passthru"));
+    let after = equal(name, "after-context") || (s.after && !equal(name, "passthru"));
+    Scan(next, false, explicit, s.first, s.operands, stdins, hide_name, before, after, accepted)
 }
 
 fn cluster(s: Scan, i: u64, flags: bytes, apply: bool) -> Scan needs { args, native } {
@@ -101,7 +179,7 @@ fn cluster(s: Scan, i: u64, flags: bytes, apply: bool) -> Scan needs { args, nat
 
 fn parse_option(s: Scan, i: u64, word: bytes, apply: bool) -> Scan needs { args, native } {
     if equal(word, "--") {
-        Scan(i, true, s.explicit, s.first, s.operands, s.stdins, s.hide_name, true)
+        Scan(i, true, s.explicit, s.first, s.operands, s.stdins, s.hide_name, s.before, s.after, true)
     } else {
         if starts_with(word, "--") {
             let body = skip(word, 2);
@@ -116,7 +194,7 @@ fn parse_option(s: Scan, i: u64, word: bytes, apply: bool) -> Scan needs { args,
 // A later --regexp or --file makes even the first positional argument a path.
 // Replay the same argument boundaries after initialization without reapplying options.
 fn scan(searching: bool, pattern: u64) -> Scan needs { args, native, stdin, stdout, fs } {
-    fold i in range(argc()) with s = Scan(0, false, false, argc(), 0, 0, false, true) {
+    fold i in range(argc()) with s = Scan(0, false, false, argc(), 0, 0, false, false, false, true) {
         if !s.valid || i < s.next {
             s
         } else {
@@ -132,7 +210,8 @@ fn scan(searching: bool, pattern: u64) -> Scan needs { args, native, stdin, stdo
                 } else {
                     s.first
                 };
-                Scan(i, s.literal, s.explicit, first, sat_add(s.operands, 1), count_stdin(s.stdins, word), s.hide_name, true)
+                let stdins = count_stdin(s.stdins, word);
+                Scan(i, s.literal, s.explicit, first, sat_add(s.operands, 1), stdins, s.hide_name, s.before, s.after, true)
             }
         }
     }
