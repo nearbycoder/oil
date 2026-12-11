@@ -101,6 +101,52 @@ class Cli(unittest.TestCase):
         ):
             self.check(args, [], 2)
 
+    def test_short_names(self):
+        names = {
+            "H": "hidden", "I": "no-ignore", "u": "unrestricted", "s": "case-sensitive",
+            "i": "ignore-case", "g": "glob", "F": "fixed-strings", "a": "absolute-path",
+            "l": "list-details", "L": "follow", "p": "full-path", "0": "print0", "q": "quiet",
+        }
+        for key, name in names.items():
+            self.check(["-" + key], ["option", name, "", "finish"])
+        values = {
+            "d": ("max-depth", "2"), "E": ("exclude", "*.*"), "t": ("type", "f"),
+            "e": ("extension", "rs"), "S": ("size", "-2k"), "o": ("owner", "root"),
+            "c": ("color", "never"), "j": ("threads", "1"), "C": ("base-directory", "lib"),
+        }
+        for key, (name, value) in values.items():
+            for suffix in [[key, value], [key + value], [key + "=" + value]]:
+                args = ["-" + suffix[0], *suffix[1:], "pattern"]
+                self.check(args, ["option", name, value, "pattern", "pattern", "finish"])
+
+    def test_clusters_stop_at_value(self):
+        self.check(
+            ["-j", "1", "-HItf", "-ers", "", "."],
+            [
+                "option", "threads", "1", "option", "hidden", "", "option", "no-ignore", "",
+                "option", "type", "f", "option", "extension", "rs", "pattern", "",
+                "root", ".", "finish",
+            ],
+        )
+        self.check(
+            ["a", "-gLd", "3", "dir", "-iE=a=b", "-1p0"],
+            [
+                "pattern", "a", "option", "glob", "", "option", "follow", "",
+                "option", "max-depth", "3", "root", "dir", "option", "ignore-case", "",
+                "option", "exclude", "a=b", "option", "max-results", "1",
+                "option", "full-path", "", "option", "print0", "", "finish",
+            ],
+        )
+        self.check(["-eHI", "-e="], ["option", "extension", "HI", "option", "extension", "", "finish"])
+        self.check(["-VZ"], [], output=b"ofd 0.1.0\n")
+
+    def test_cluster_errors(self):
+        for args in [["-HZ"], ["-Hd"], ["-Ht", "--"], ["-He", "-g"], ["-H=1"]]:
+            self.check(args, ["option", "hidden", ""], 2)
+        self.check(["-HIL", "a"], ["option", "hidden", ""], 3, option=3)
+        for key in ["x", "X", "?", "z"]:
+            self.check(["-" + key], [], 2)
+
     def test_host_status(self):
         self.check(["--hidden", "a"], ["option", "hidden", ""], 13, option=13)
         self.check(["a", "b"], ["pattern", "a"], 7, pattern=7)
