@@ -1,0 +1,74 @@
+[
+  {
+    "name": "Project nested names across missing and null parents",
+    "args": [".user.name"],
+    "stdin": "{\"user\":{\"name\":\"Ana\"}}\n{}\n{\"user\":null}\n{\"user\":{\"name\":false}}\n",
+    "status": 0
+  },
+  {
+    "name": "Distinguish dotted labels from nested keys",
+    "args": ["[.labels[\"app.version\"], .labels.app.version, .labels.\"build-id\"]"],
+    "stdin": "{\"labels\":{\"app.version\":\"v3\",\"app\":{\"version\":\"v2\"},\"build-id\":71}}\n",
+    "status": 0
+  },
+  {
+    "name": "Read Unicode and empty keys in imported columns",
+    "args": ["[.[\"城市\"], .[\"postal code\"], .[\"\"], .[\"0\"]]"],
+    "stdin": "{\"城市\":\"東京\",\"postal code\":\"100-0001\",\"\":\"other\",\"0\":42}\n",
+    "status": 0
+  },
+  {
+    "name": "Match escaped quotes and tabs in headers",
+    "args": ["[.[\"size (\\\"in\\\")\"], .[\"last\\tfirst\"]]"],
+    "stdin": "{\"size (\\\"in\\\")\":12,\"last\\tfirst\":\"Li\\tWei\"}\n",
+    "status": 0
+  },
+  {
+    "name": "Resolve requested metric names in caller order",
+    "args": [".metrics as $m | [.fields[] as $k | {($k): $m[$k]}]"],
+    "stdin": "{\"metrics\":{\"p50\":8,\"p99\":53},\"fields\":[\"p99\",\"p90\",\"p50\",\"p99\"]}\n",
+    "status": 0
+  },
+  {
+    "name": "Index both ends of short and empty histories",
+    "args": ["{first: .[0], previous: .[-2], last: .[-1], next: .[length]}"],
+    "stdin": "[2,4,6,8]\n[0]\n[]\n",
+    "status": 0
+  },
+  {
+    "name": "Slice samples at negative and open bounds",
+    "args": ["{head: .[:2], middle: .[1:-1], tail: .[-3:]}"],
+    "stdin": "[10,20,30,40,50]\n[1]\n",
+    "status": 0
+  },
+  {
+    "name": "Slice multibyte identifiers by character",
+    "args": ["{prefix: .[:3], suffix: .[-2:], chars: length, bytes: utf8bytelength}"],
+    "stdin": "\"München東京\"\n\"🚲路-42\"\n",
+    "status": 0
+  },
+  {
+    "name": "Expand each shipment into one row per parcel",
+    "args": [".shipments[] | {order, tracking: .parcels[].id}"],
+    "stdin": "{\"shipments\":[{\"order\":\"A\",\"parcels\":[{\"id\":7},{\"id\":8}]},{\"order\":\"B\",\"parcels\":[]},{\"order\":\"C\",\"parcels\":[{\"id\":9}]}]}\n",
+    "status": 0
+  },
+  {
+    "name": "Skip invalid optional lookups in mixed rows",
+    "args": ["[.[] | .owner?.id?]"],
+    "stdin": "[{\"owner\":{\"id\":3}},{\"owner\":false},17,{},null,{\"owner\":{\"id\":0}}]\n",
+    "status": 0
+  },
+  {
+    "name": "Follow paths containing both field names and indexes",
+    "args": [".document as $doc | [.paths[] as $p | $doc | getpath($p)]"],
+    "stdin": "{\"document\":{\"a.b\":[{\"v\":1},{\"v\":2}]},\"paths\":[[\"a.b\",1,\"v\"],[\"a.b\",3,\"v\"],[\"a.b\",0]]}\n",
+    "status": 0
+  },
+  {
+    "name": "Report a bad row after emitting earlier identifiers",
+    "args": [".rows[].id"],
+    "stdin": "{\"rows\":[{\"id\":5},{\"id\":6},\"unavailable\",{\"id\":7}]}\n",
+    "status": 5
+  }
+]
