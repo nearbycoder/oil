@@ -196,6 +196,12 @@ def run(folder, host):
             b'if n==1{write("d")};if n!=1{write("e")};if !(full<n) == true{write("f")}}',
             ["x"] * size, [b"nonebcef", b"xabcdf", b"xaef", b"xaef", b"xaef"][size], 0))
     good += [
+        (b'fn main()->unit needs{stdout,args}{for i in range(argc()){'
+         b'write(i);print(arg(i))};for k in range(0){print(1)};'
+         b'for k in range(2){for j in range(3){write(10*k+j)}}}',
+         ["alpha", "", "last"], b"0alpha\n1\n2last\n012101112", 0),
+        (b'fn main()->unit needs{native,stdin,stdout}{for i in range(read_byte()){'
+         b'write(read_byte())}}', [], b"656667", 0, b"\x03ABC"),
         ((HERE / "echo.oil").read_bytes(), [], bytes(range(256)) * 17, 0, bytes(range(256)) * 17),
         ((HERE / "echo.oil").read_bytes(), [], b"", 0, b""),
         (b'fn main()->unit needs{stdin,native,stdout}{while false{print(42)};'
@@ -234,6 +240,10 @@ def run(folder, host):
          ["item"] * 257, b"", 1),
     ]
     bad = [
+        b'fn main()->unit {for i in range(false){}}',
+        b'fn main()->unit {for i in range(3){};let x=i;}',
+        b'fn main()->unit {let i=1;for i in range(2){}}',
+        b'fn main()->unit {for i in range(2){let x=i-1;}}',
         b'fn main()->unit {while 1 {}}',
         b'fn main()->unit {while false {let x=1;};let y=x;}',
         b'fn main()->unit {while false {print(1)}}',
