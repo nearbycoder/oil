@@ -158,6 +158,28 @@ def over_cases():
     case((8, 0, 1 << 32), SIGN + 3)
 
 
+def copies():
+    # Emulate simultaneous reads from an immutable snapshot, including
+    # scrolling in each direction and views with interleaving row gaps.
+    for base, w, h, pitch in [(BASE, W, H, PITCH), (at(3, 1), 6, 7, PITCH),
+                              (0, 8, 8, 12), (at(W, 0), 4, H, PITCH),
+                              (215, 4, 5, 6), (at(1, 0), 2, 5, 20)]:
+        for x in (-4, -1, 0, 1, 4, W - 1):
+            for y in (-3, -1, 0, 1, 3, H):
+                args = (9, DST, x, y, surface(base, w, h, pitch))
+                mapping = {at(i + x, j + y): base + j * pitch + i for j in range(h)
+                           for i in range(w) if visible(i + x, j + y)}
+                if pitch != PITCH and set(mapping) & set(mapping.values()):
+                    case(args, SIGN + 4)
+                else:
+                    pixels = IMAGE.copy()
+                    for out, src in mapping.items():
+                        pixels[out] = IMAGE[src]
+                    case(args, len(mapping), pixels)
+    case((9, DST, 0, 0, SIGN), SIGN + 1)
+    case((9, DST, 32768, 0, DST), SIGN + 2)
+
+
 def verify():
     surfaces()
     views()
@@ -166,6 +188,7 @@ def verify():
     rings()
     colors()
     over_cases()
+    copies()
     command = sys.argv[1:]
     got = subprocess.check_output(command, input=bytes(payload), timeout=30)
     assert len(got) == len(expected) * OUT.size, (len(got), len(expected))

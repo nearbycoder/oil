@@ -1,0 +1,72 @@
+// Decide overlap on the actual row intervals. A pair of columns can
+// share a parent atlas and still have no pixels in common.
+fn raster_intersects(a: u64, aw: u64, ah: u64, ap: u64, b: u64, bw: u64, bh: u64, bp: u64) -> bool {
+    let aend = wrap_add(wrap_add(a, wrap_mul(ap, sat_sub(ah, 1))), aw);
+    let bend = wrap_add(wrap_add(b, wrap_mul(bp, sat_sub(bh, 1))), bw);
+    if aend <= b || bend <= a || aw == 0 || ah == 0 || bw == 0 || bh == 0 {
+        false
+    } else {
+        // A packed pair of next-row indices. Each comparison advances
+        // at least one row until a hit (all bits set) or exhaustion.
+        let hit = 18446744073709551615;
+        let verdict = fold i in range(wrap_add(ah, bh)) with cursors = 0 {
+            let ai = cursors / 65536;
+            let bi = cursors & 65535;
+            if ai >= ah || bi >= bh {
+                cursors
+            } else {
+                let ax = wrap_add(a, wrap_mul(ap, ai));
+                let bx = wrap_add(b, wrap_mul(bp, bi));
+                if wrap_add(ax, aw) <= bx {
+                    wrap_add(cursors, 65536)
+                } else {
+                    if wrap_add(bx, bw) <= ax { wrap_add(cursors, 1) } else { hit }
+                }
+            }
+        };
+        verdict == hit
+    }
+}
+
+fn raster_copy_rows(to: u64, dp: u64, from: u64, sp: u64, cols: u64, rows: u64, reverse: bool) -> unit needs { native } {
+    for j in range(rows) {
+        let y = if reverse { wrap_sub(wrap_sub(rows, 1), j) } else { j };
+        let a = wrap_add(to, wrap_mul(dp, y));
+        let b = wrap_add(from, wrap_mul(sp, y));
+        for i in range(cols) {
+            let x = if reverse { wrap_sub(wrap_sub(cols, 1), i) } else { i };
+            let stored = pixel_store(wrap_add(a, x), pixel_load(wrap_add(b, x)));
+        }
+    }
+}
+
+// Exact replacement, including transparent pixels. Scrolling with a
+// same-pitch view uses memmove order and no scratch allocation.
+fn raster_copy(dst: u64, x: u64, y: u64, src: u64) -> result needs { native } {
+    if !raster_valid(dst) || !raster_valid(src) {
+        err(1)
+    } else {
+        if !raster_pos(x) || !raster_pos(y) {
+            err(2)
+        } else {
+            let left = raster_clip(x, 0, raster_width(dst));
+            let top = raster_clip(y, 0, raster_height(dst));
+            let cols = sat_sub(raster_clip(x, raster_width(src), raster_width(dst)), left);
+            let rows = sat_sub(raster_clip(y, raster_height(src), raster_height(dst)), top);
+            if cols == 0 || rows == 0 {
+                ok(0)
+            } else {
+                let to = raster_at(dst, left, top);
+                let from = raster_at(src, wrap_sub(left, x), wrap_sub(top, y));
+                let dp = raster_pitch(dst);
+                let sp = raster_pitch(src);
+                if dp != sp && raster_intersects(to, cols, rows, dp, from, cols, rows, sp) {
+                    err(4)
+                } else {
+                    raster_copy_rows(to, dp, from, sp, cols, rows, to > from);
+                    ok(wrap_mul(cols, rows) & 33554431)
+                }
+            }
+        }
+    }
+}
