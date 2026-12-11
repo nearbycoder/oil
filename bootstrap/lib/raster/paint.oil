@@ -47,3 +47,20 @@ export fn raster_over(src: u64, dst: u64) -> result {
         ok(raster_composite(src, dst) & 4294967295)
     }
 }
+
+// Multiply all channels by the corresponding tint, rounding independently.
+fn raster_channel_product(a: u64, b: u64) -> u64 {
+    ((a & 255) * (b & 255) + 127) / 255
+}
+
+fn raster_modulate(color: u64, tint: u64) -> u64 {
+    if tint == 4294967295 {
+        color
+    } else {
+        let a = raster_channel_product(color / 16777216, tint / 16777216);
+        let r = raster_channel_product(color / 65536, tint / 65536);
+        let g = raster_channel_product(color / 256, tint / 256);
+        let b = raster_channel_product(color, tint);
+        wrap_add(wrap_add(wrap_mul(a, 16777216), wrap_mul(r, 65536)), wrap_add(wrap_mul(g, 256), b))
+    }
+}

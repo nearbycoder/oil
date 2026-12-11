@@ -38,8 +38,12 @@ fn raster_test_before_sprite(op: u64) -> result needs { native } {
     if op == 9 { raster_copy(cell(1), cell(2), cell(3), cell(4)) } else { raster_test_before_copy(op) }
 }
 
-fn raster_test_dispatch(op: u64) -> result needs { native } {
+fn raster_test_before_tinted(op: u64) -> result needs { native } {
     if op == 10 { raster_sprite(cell(1), cell(2), cell(3), cell(4), cell(5), cell(6), cell(7)) } else { raster_test_before_sprite(op) }
+}
+
+fn raster_test_dispatch(op: u64) -> result needs { native } {
+    if op == 11 { raster_tinted(cell(1), cell(2), cell(3), cell(4), cell(5), cell(6), cell(7), cell(8)) } else { raster_test_before_tinted(op) }
 }
 
 fn raster_test_read() -> bool needs { native, stdin } {

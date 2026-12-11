@@ -215,6 +215,21 @@ def sprites():
     case((10, DST, W, 0, DST, 1, 1, 0), 0)
 
 
+def modulate(src, tint):
+    return sum(((((src >> i) & 255) * ((tint >> i) & 255) + 127) // 255) << i
+               for i in (0, 8, 16, 24))
+
+
+def tints():
+    for args, samples in sprite_cases():
+        for tint in [0xFFFFFFFF, 0x00ABCDEF, 0xB2356F11]:
+            pixels = IMAGE.copy()
+            for out, src in samples.items():
+                pixels[out] = over(modulate(src, tint), IMAGE[out])
+            case((11, *args, tint), len(samples), pixels)
+    case((11, DST, 0, 0, SRC, W, H, 0, MASK), SIGN + 3)
+
+
 def verify():
     surfaces()
     views()
@@ -225,6 +240,7 @@ def verify():
     over_cases()
     copies()
     sprites()
+    tints()
     command = sys.argv[1:]
     got = subprocess.check_output(command, input=bytes(payload), timeout=30)
     assert len(got) == len(expected) * OUT.size, (len(got), len(expected))

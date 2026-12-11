@@ -97,7 +97,8 @@ fn raster_blend_at(index: u64, color: u64) -> unit needs { native } {
     }
 }
 
-fn raster_sprite_rows(dst: u64, x: u64, y: u64, src: u64, w: u64, h: u64, mode: u64, left: u64, top: u64, cols: u64, rows: u64) -> unit needs { native } {
+fn raster_sprite_rows(dst: u64, x: u64, y: u64, src: u64, w: u64, h: u64, mode: u64,
+    left: u64, top: u64, cols: u64, rows: u64, tint: u64) -> unit needs { native } {
     let sw = if (mode & 1) == 1 { raster_height(src) } else { raster_width(src) };
     let sh = if (mode & 1) == 1 { raster_width(src) } else { raster_height(src) };
     for j in range(rows) {
@@ -106,14 +107,14 @@ fn raster_sprite_rows(dst: u64, x: u64, y: u64, src: u64, w: u64, h: u64, mode: 
         for i in range(cols) {
             let u = raster_sample(wrap_add(wrap_sub(left, x), i), sw, w);
             let color = raster_sprite_pixel(src, u, v, mode);
-            raster_blend_at(wrap_add(row, i), color)
+            raster_blend_at(wrap_add(row, i), raster_modulate(color, tint))
         }
     }
 }
 
 // Mode bit 2 reflects source X first. Bits 0 and 1 select clockwise
 // quarter turns. Scale the transformed image to the requested box.
-fn raster_sprite(dst: u64, x: u64, y: u64, src: u64, w: u64, h: u64, mode: u64) -> result needs { native } {
+fn raster_tinted(dst: u64, x: u64, y: u64, src: u64, w: u64, h: u64, mode: u64, tint: u64) -> result needs { native } {
     if !raster_valid(dst) || !raster_valid(src) {
         err(1)
     } else {
@@ -125,12 +126,20 @@ fn raster_sprite(dst: u64, x: u64, y: u64, src: u64, w: u64, h: u64, mode: u64) 
             let cols = sat_sub(raster_clip(x, w, raster_width(dst)), left);
             let rows = sat_sub(raster_clip(y, h, raster_height(dst)), top);
             let first = raster_at(dst, left, top);
-            if raster_intersects(first, cols, rows, raster_pitch(dst), raster_base(src), raster_width(src), raster_height(src), raster_pitch(src)) {
-                err(4)
+            let overlap = raster_intersects(first, cols, rows, raster_pitch(dst),
+                raster_base(src), raster_width(src), raster_height(src), raster_pitch(src));
+            if tint > 4294967295 || overlap {
+                if tint > 4294967295 { err(3) } else { err(4) }
             } else {
-                if cols > 0 && rows > 0 { raster_sprite_rows(dst, x, y, src, w, h, mode, left, top, cols, rows) };
+                if cols > 0 && rows > 0 {
+                    raster_sprite_rows(dst, x, y, src, w, h, mode, left, top, cols, rows, tint)
+                };
                 ok(wrap_mul(cols, rows) & 33554431)
             }
         }
     }
+}
+
+fn raster_sprite(dst: u64, x: u64, y: u64, src: u64, w: u64, h: u64, mode: u64) -> result needs { native } {
+    raster_tinted(dst, x, y, src, w, h, mode, 4294967295)
 }
