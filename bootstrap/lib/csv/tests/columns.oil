@@ -1,0 +1,33 @@
+fn main() -> unit needs { native } {
+    let reader = 128;
+    let n = value(csv_init(reader, 44, 12, 128));
+    reject(csv_column(reader, "x"), 2);
+    reject(csv_column_packed(reader, 33554432, 1), 1);
+    let text = "x,X,\"first,last\",,123456789,d,d,d,a?b,\"q\"\"q\"\n";
+    for i in range(len(text)) {
+        let c = byte_or(text, i, 0);
+        let saved = packed_set(i, if c == 63 { 0 } else { c });
+    };
+    expect(value(csv_feed(reader, 0, len(text), false)), len(text));
+    expect(value(csv_column(reader, "x")), 0);
+    expect(value(csv_column(reader, "X")), 1);
+    expect(value(csv_column(reader, "first,last")), 2);
+    expect(value(csv_column(reader, "")), 3);
+    expect(value(csv_column(reader, "q\"q")), 9);
+    reject(csv_column(reader, "first"), 9);
+    reject(csv_column(reader, "d"), 10);
+    for i in range(4097) { let saved = put_cell(4096 + i, 65); };
+    reject(csv_column(reader, bytes_from_cells(4096, 4097)), 11);
+    for i in range(csv_fields(reader)) {
+        let size = value(csv_length(reader, i));
+        let dest = wrap_sub(33554432, size);
+        let copied = packed_copy(dest, value(csv_start(reader, i)), size);
+        if i >= 5 && i <= 7 {
+            reject(csv_column_packed(reader, dest, size), 10)
+        } else {
+            expect(value(csv_column_packed(reader, dest, size)), i)
+        }
+    };
+    let saved = packed_set(33554431, 0);
+    reject(csv_column_packed(reader, 33554431, 1), 9)
+}
