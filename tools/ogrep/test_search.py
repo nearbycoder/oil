@@ -22,6 +22,21 @@ cases = [
     (["regexp=ab"], b""),
     (["regexp=ab"], b"q" * 200_000 + b"abc"),
     (["regexp=["], sample),
+    (["regexp=a", "line-number", "byte-offset", "with-filename"], sample),
+    (["regexp=a", "line-number", "invert-match", "max-count=2"], sample),
+    (["regexp=a", "count", "max-count=2"], sample),
+    (["regexp=a", "count-matches", "max-count=2"], sample),
+    (["regexp=does-not-exist", "count", "include-zero"], sample),
+    (["regexp=does-not-exist", "count"], sample),
+    (["regexp=a", "quiet"], sample),
+    (["regexp=a", "files-with-matches", "null"], sample),
+    (["regexp=does-not-exist", "files-without-match"], sample),
+    (["regexp=a", "count", "null", "with-filename"], sample),
+    (["regexp=a", "null-data", "line-number"], b"a\0b\0ca\nac"),
+    (["regexp=!$", "crlf"], sample),
+    (["regexp=ab", "max-count=0"], sample),
+    (["regexp=ab", "max-count=-1"], sample),
+    (["regexp=", "count-matches"], sample),
 ]
 
 
