@@ -151,7 +151,7 @@ fn pending(order: bool) -> unit needs { native, stdout } {
 fn emit(size: u64, directory: bool) -> unit needs { native, stdout } {
     inc(28);
     if cell(6) == 1 { process_exit(0) };
-    let skip = if cell(29) == 1 { 0 } else { 2 };
+    let skip = cell(95);
     let start = wrap_add(30000, skip);
     let n = wrap_sub(size, skip);
     let record = wrap_add(105000, cell(41));
@@ -258,7 +258,12 @@ fn initial_rules(prefix: u64) -> unit needs { native, fs } {
         let data = wrap_add(pos, 2);
         let end = wrap_add(data, n);
         if op == 10 { add_rule(data, end, 6, prefix) };
-        if op == 11 { read_rules(bytes_from_cells(data, n), 1, prefix) };
+        if op == 11 {
+            let base = if n != 0 && cell(data) == 47 { 0 } else { cell(94) };
+            copy(1416000, 1425000, base);
+            copy(wrap_add(1416000, base), data, n);
+            read_rules(bytes_from_cells(1416000, wrap_add(base, n)), 1, prefix)
+        };
         set(86, end)
     }
 }
@@ -314,7 +319,7 @@ fn directory(size: u64, path: bytes, selected: bool, start: u64) -> unit needs {
 // A streaming leaf can go straight from the directory record to stdout.
 // The parent prefix stays in the active path. No child snapshot is needed.
 fn send_leaf(name: u64, length: u64, prefix: u64, size: u64) -> unit needs { native, stdout } {
-    let skip = if cell(29) == 1 { 0 } else { 2 };
+    let skip = cell(95);
     let leading = wrap_sub(prefix, skip);
     let total = wrap_sub(size, skip);
     if wrap_add(cell(34), total) >= 4096 { flush() };
@@ -362,7 +367,7 @@ fn entry(kind: u64, name: u64, length: u64, prefix: u64, next: u64) -> unit need
         } else {
             if selected && (cell(19) == 0 || (actual == 8 && cell(46001) == 0)) && (cell(20) == 0 || actual != 8 || (cell(46000) & 73) != 0) {
                 let size = wrap_add(prefix, length);
-                let protect = cell(29) == 0 && (if prefix == 2 { cell(name) == 45 } else { cell(30002) == 45 });
+                let protect = cell(29) == 0 && (if prefix == cell(95) { cell(name) == 45 } else { cell(wrap_add(30000, cell(95))) == 45 });
                 if cell(40) == 1 && cell(24) == 0 && size < 4096 && !protect {
                     send_leaf(name, length, prefix, size)
                 } else {
@@ -397,7 +402,7 @@ fn step() -> unit needs { native, fs, stdout } {
     }
 }
 
-fn walk(path: bytes) -> unit needs { native, fs, stdout, stderr } {
+fn traverse(path: bytes) -> unit needs { native, fs, stdout, stderr } {
     let size = len(path);
     require(size < 4096, "ofd: root path too long", size);
     if size != 0 && info(path, true) && ((cell(46000) / 4096) & 15) == 4 {
@@ -416,5 +421,33 @@ fn walk(path: bytes) -> unit needs { native, fs, stdout, stderr } {
         }
     } else {
         let msg = write_error("ofd: invalid search root\n");
+    }
+}
+
+// Keep filesystem and display paths separate. The base prefix is used for
+// all relative opens, but fd never includes it in relative output.
+fn dot_root(text: bytes) -> bool {
+    let n = len(text);
+    n > 0 && byte_or(text, 0, 0) == 46 && fold i in range(n) with valid = true {
+        let c = byte_or(text, i, 0);
+        valid && (c == 47 || (c == 46 && (i == 0 || byte_or(text, wrap_sub(i, 1), 0) == 47)))
+    }
+}
+
+fn walk(root: bytes) -> unit needs { native, fs, stdout, stderr } {
+    let path = if dot_root(root) { "." } else { root };
+    let n = len(path);
+    let base = if byte_or(path, 0, 0) == 47 { 0 } else { cell(94) };
+    if base == 0 {
+        set(95, if cell(29) == 1 { 0 } else { 2 });
+        traverse(path)
+    } else {
+        set(95, base);
+        let suffix = if cell(29) == 0 { 0 } else { n };
+        let size = wrap_add(base, suffix);
+        require(size < 4096, "ofd: root path too long", size);
+        copy(30000, 1425000, base);
+        load(wrap_add(30000, base), path, 0, suffix);
+        traverse(path_value(size))
     }
 }

@@ -185,37 +185,43 @@ fn rule_matches(pattern_start: u64, end: u64, start: u64, limit: u64) -> bool ne
         let i = cell(71);
         let token = if p == end { 256 } else { cell(p) };
         let next = wrap_add(p, 1);
-        if token == 42 {
-            if next < end && cell(next) == 42 {
-                let after = wrap_add(next, 1);
-                if after == end { set(76, 2) } else {
-                    if cell(after) == 47 {
-                        set(74, wrap_add(after, 1));
-                        set(75, i);
-                        set(72, 0);
-                        set(70, cell(74))
-                    } else { set(70, next) }
+        // Repeated ./ and / components affect display, not ignore roots.
+        let boundary = i == start || cell(wrap_sub(i, 1)) == 47;
+        if boundary && i < limit && (cell(i) == 47 || (cell(i) == 46 && wrap_add(i, 1) < limit && cell(wrap_add(i, 1)) == 47)) {
+            set(71, wrap_add(i, if cell(i) == 47 { 1 } else { 2 }))
+        } else {
+            if token == 42 {
+                if next < end && cell(next) == 42 {
+                    let after = wrap_add(next, 1);
+                    if after == end { set(76, 2) } else {
+                        if cell(after) == 47 {
+                            set(74, wrap_add(after, 1));
+                            set(75, i);
+                            set(72, 0);
+                            set(70, cell(74))
+                        } else { set(70, next) }
+                    }
+                } else {
+                    set(72, next);
+                    set(73, i);
+                    set(70, next)
                 }
             } else {
-                set(72, next);
-                set(73, i);
-                set(70, next)
-            }
-        } else {
-            if p == end && i == limit { set(76, 2) } else {
-                let c = if i < limit { cell(i) } else { 257 };
-                let matched = if i == limit { 0 } else {
-                    if token == 91 && c != 47 { rule_class(p, end, c) } else {
-                        if token == 92 && next < end {
-                            if c == cell(next) { wrap_add(next, 1) } else { 0 }
-                        } else {
-                            if (token == 63 && c != 47) || c == token { next } else { 0 }
+                if p == end && i == limit { set(76, 2) } else {
+                    let c = if i < limit { cell(i) } else { 257 };
+                    let matched = if i == limit { 0 } else {
+                        if token == 91 && c != 47 { rule_class(p, end, c) } else {
+                            if token == 92 && next < end {
+                                if c == cell(next) { wrap_add(next, 1) } else { 0 }
+                            } else {
+                                if (token == 63 && c != 47) || c == token { next } else { 0 }
+                            }
                         }
+                    };
+                    if matched == 0 { retry_rule(limit) } else {
+                        set(70, matched);
+                        inc(71)
                     }
-                };
-                if matched == 0 { retry_rule(limit) } else {
-                    set(70, matched);
-                    inc(71)
                 }
             }
         }

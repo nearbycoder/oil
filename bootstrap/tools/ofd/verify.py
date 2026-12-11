@@ -95,6 +95,31 @@ def regular():
         compare(cases)
 
 
+def roots():
+    write(".ignore", b"/app/generated/\n")
+    write("app/generated/item")
+    write("app/nested/generated/item")
+    write("app/left/one")
+    write("app/right/two")
+    write("app/-option")
+    write("app/-sub/file")
+    write("app/file")
+    write("app/rules", b"one\n")
+    write("left/outside")
+    compare([
+        ["-Capp"], ["-Capp", "-0"], ["-Capp", "--no-ignore-parent"],
+        ["-Capp", "--no-ignore-parent", "--ignore-parent", "-tf"],
+        ["--base-directory", "app", "-d", "1"], ["-Capp", "--ignore-file=rules"],
+        ["-Capp", "--search-path=left", "--search-path=./right", "-tf"],
+        ["-Capp", "", "left", "right"], ["-Capp", "--search-path=."],
+        ["-Capp", "", "left", str(Path("left").resolve())], ["-Capp", "-C."],
+        ["--search-path", "app", "file"], ["--search-path=./app"], ["", "././"],
+        ["-td", "--exact-depth", "2", "--search-path", "app", "--search-path", "left"],
+        ["--search-path=app", "--strip-cwd-prefix"], ["--search-path=app", "", "left"],
+        ["--search-path="], ["", ""], ["-C", ""], ["-Capp/file"], ["-Cmissing"],
+    ])
+
+
 def sizes():
     for name, size in [("empty", 0), ("one", 1), ("below", 999), ("decimal", 1000),
                        ("binary", 1024), ("more", 1025), ("data/sparse", 1 << 32)]:
@@ -170,7 +195,7 @@ def benchmark():
 
 
 if __name__ == "__main__":
-    for check in [regular, sizes, ignores, ordering, benchmark]:
+    for check in [regular, roots, sizes, ignores, ordering, benchmark]:
         with TemporaryDirectory() as temp:
             origin = Path.cwd()
             try:

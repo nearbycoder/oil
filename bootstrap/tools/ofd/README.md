@@ -25,7 +25,9 @@ has a broader set of options. Timings for that command do not apply here.
 ## Supported behavior
 
 - Supply a pattern followed by one or more roots, or omit both to search the
-  current directory. `--` ends option parsing. `-H` includes hidden entries.
+  current directory. Alternatively, repeat `--search-path` to supply roots.
+  `-C` or `--base-directory` resolves relative roots and explicit ignore files
+  under another directory. `--` ends option parsing. `-H` includes hidden entries.
   `-u` selects `-HI`. Traversal is single-threaded and accepts `-j 1`.
 - `-t` selects files, directories, symlinks, sockets, FIFOs, block or character
   devices. `-te` selects empty files or directories and `-tx` selects executable
