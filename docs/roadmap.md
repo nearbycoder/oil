@@ -28,7 +28,7 @@ the measurements and remaining gaps for the general commands.
 - [x] 15. Add GNU CSV input with quoted delimiters, escaped quotes and embedded newlines.
 - [x] 16. Make paragraph mode stream records without buffering an entire input file.
 - [x] 17. Test UTF-8 length, index and substring positions against gawk under a UTF-8 locale.
-- [ ] 18. Support nested arrays and test deletion and iteration across inner arrays.
+- [x] 18. Support nested arrays and test deletion and iteration across inner arrays.
 - [x] 19. Implement and test sorted array traversal with PROCINFO["sorted_in"].
 - [x] 20. Port a complete streaming field reader to freestanding Oil and compare its output with the host reader.
 
