@@ -113,11 +113,22 @@ def lists(root):
     compare(root, "-bc", "--exclude-from", "missing", ".")
     compare(root, "-bc", "--files0-from=missing")
     compare(root, "-bc", "--files0-from=-", "data")
+    compare(root, "-bc", "--files0-from=data")
+    # Read errors after a successful open still produce the grand total.
+    # Missing list files fail before producing any output.
     for data in (b"", b"entry\0-\0sibling", b"data\0\0entry", b"data\0entry\0data\0",
                  b"missing\0sibling", b"sibling\0" * 513 + b"entry"):
         (root / "list").write_bytes(data)
         compare(root, "-bc", "--files0-from", "list")
         compare(root, "-ab", "--exclude=loop", "--files0-from=-", stdin=data)
+
+    # Split a long valid name across packed input reads and process a
+    # list larger than the entire old one-cell-per-byte list workspace.
+    long_name = b"./" * 2000 + b"sibling"
+    for data in (b"sibling\0" * 16383 + long_name + b"\0entry", (long_name + b"\0") * 300):
+        (root / "list").write_bytes(data)
+        compare(root, "-bc", "--files0-from=list")
+        compare(root, "-bc", "--files0-from=-", stdin=data)
 
 
 def lab_cases():
@@ -162,9 +173,9 @@ def limits(root):
     finally:
         os.close(fd)
 
-    proc = subprocess.run([*sys.argv[1:], "--files0-from=-"], input=b"x" * 1120201,
+    proc = subprocess.run([*sys.argv[1:], "--files0-from=-"], input=b"x" * 1120201 + b"\0names/uu",
                           cwd=root, capture_output=True, timeout=20)
-    assert proc.returncode == 1 and not proc.stdout and b"cannot load file list" in proc.stderr
+    assert proc.returncode == 1 and proc.stdout.endswith(b"\tnames/uu\n") and b"invalid name" in proc.stderr
 
 
 def deep(root):

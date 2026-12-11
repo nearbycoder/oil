@@ -29,8 +29,8 @@ walking after errors such as missing operands and exits with status 1.
 
 This is a bounded subset of the [host-backed command](../../../tools/odu).
 The path limit is 4,095 bytes. Every child pathname uses its length plus
-one byte of the process's 8 MiB immutable string arena. At most 65,472
-operands and one million remembered inode pairs fit. The listing buffers
+one byte of the process's 8 MiB immutable string arena. At most 65,536
+command-line operands and one million remembered inode pairs fit. The listing buffers
 for all active directories and seven-cell stack frames share 1,120,200
 cells, or 4,120,208 with `-l`. No directory descriptors stay open
 between calls.
@@ -47,8 +47,11 @@ rows while totals still include the measured descendants.
 `--files0-from=FILE` reads NUL-separated names, including an unterminated
 final name. `--exclude=PATTERN` and `-X FILE` skip matching path components
 before charging an inode. Exclusion files contain one pattern per line.
-Pass `-` for stdin. Both input lists and exclusion patterns share the
-listing workspace. Patterns support literal bytes, `*`, `?`, backslash
+Pass `-` for stdin. Operand lists stream through a 128 KiB buffer. Each
+listed path uses one immutable snapshot, subject to the arena bound above.
+Oversized names produce a diagnostic and the walk continues with the next
+name. Exclusions share the listing workspace. Patterns support literal
+bytes, `*`, `?`, backslash
 escaping, bracket sets, ranges and POSIX classes in the C locale. Other
 locale-specific matching, timestamps and abbreviated long flags remain
 outside the supported subset.

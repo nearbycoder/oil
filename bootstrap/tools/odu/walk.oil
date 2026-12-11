@@ -5,9 +5,11 @@
 //   17..31   argument state, status, grand total and traversal cursors
 //   32..47   file_info result
 //   48..63   option parser scratch
-//   64..65535 operand indexes, 65536..69999 current path and spare bytes
+//   64..8191 options and spare cells
+//   8192..16383 output buffer, 16384..32767 packed list input
+//   32768..65535 paired operand indexes, 65536..69999 current path
 //   70000..74095 --files0-from path, 74096..1194295 length-prefixed
-//   exclusions followed by optional input names, then pending directories.
+//   exclusions followed by pending directories.
 //   1194296..4194303 inode table.
 // With -l no global set is needed and directories can use the full tail.
 fn du_warn(text: bytes) -> unit needs { native, stderr } {
@@ -416,10 +418,12 @@ fn du_argument(text: bytes, i: u64) -> unit needs { native, fs, stdin, stdout, s
         odu_store(18, 0)
     } else {
         if cell(17) != 0 || len(text) < 2 || byte_or(text, 0, 0) != 45 {
-            if cell(19) >= 65472 {
+            let count = cell(19);
+            if count >= 65536 {
                 du_warn("too many operands")
             } else {
-                odu_store(wrap_add(64, cell(19)), i);
+                let slot = wrap_add(32768, count / 2);
+                odu_store(slot, if count % 2 == 0 { i } else { cell(slot) | wrap_mul(i, 4294967296) });
                 odu_store(19, wrap_add(cell(19), 1))
             }
         } else {
@@ -845,19 +849,20 @@ fn du_child(frame: u64, p: u64, length: u64) -> unit needs { native, fs, stdout,
     }
 }
 
-fn du_walk(root: bytes) -> unit needs { native, fs, stdout, stderr } {
-    let n = len(root);
+fn du_walk(root: bytes, n: u64, buffered: bool) -> unit needs { native, fs, stdout, stderr } {
     if n == 0 || n > 4095 {
         du_problem("invalid path ", root)
     } else {
+        if !buffered {
+            for i in range(n) {
+                odu_store(wrap_add(65536, i), byte_or(root, i, 0))
+            }
+        };
         odu_store(25, n);
-        while cell(25) > 2 && byte_or(root, wrap_sub(cell(25), 1), 0) == 47 && byte_or(root, wrap_sub(cell(25), 2), 0) == 47 {
+        while cell(25) > 2 && cell(wrap_add(65535, cell(25))) == 47 && cell(wrap_add(65534, cell(25))) == 47 {
             odu_store(25, wrap_sub(cell(25), 1))
         };
         let length = cell(25);
-        for i in range(length) {
-            odu_store(wrap_add(65536, i), byte_or(root, i, 0))
-        };
         if cell(26) == 74096 || !du_excluded(length) { du_visit(root, length) };
         while cell(22) != 0 {
             let frame = cell(22);
@@ -874,16 +879,42 @@ fn du_walk(root: bytes) -> unit needs { native, fs, stdout, stderr } {
     }
 }
 
-fn du_list_name(first: u64, end: u64, from_stdin: bool) -> unit needs { native, fs, stdout, stderr } {
-    let n = wrap_sub(end, first);
-    if n == 0 || n > 4095 || (from_stdin && n == 1 && cell(first) == 45) {
+// Process a name as soon as its NUL arrives. A final nonempty record
+// may omit the delimiter. Keep an oversized record in a sentinel state
+// so a later valid name can still be visited, even across read boundaries.
+fn du_list_name(from_stdin: bool) -> unit needs { native, fs, stdout, stderr } {
+    let n = cell(31);
+    if n == 0 || n > 4095 || (from_stdin && n == 1 && cell(65536) == 45) {
         du_warn("invalid name in --files0-from")
     } else {
         if n >= bytes_remaining() {
             du_warn("path snapshot space exhausted");
             process_exit(1)
         };
-        du_walk(bytes_from_cells(first, n))
+        du_walk(bytes_from_cells(65536, n), n, true)
+    };
+    odu_store(31, 0)
+}
+
+fn du_list_chunk(count: u64, from_stdin: bool) -> unit needs { native, fs, stdout, stderr } {
+    let end = wrap_add(131072, count);
+    odu_store(30, 131072);
+    while cell(30) < end {
+        let start = cell(30);
+        let stop = packed_find(start, wrap_sub(end, start), 0);
+        let size = wrap_sub(stop, start);
+        let used = cell(31);
+        if wrap_add(used, size) <= 4095 {
+            let dest = wrap_add(65536, used);
+            for i in range(size) {
+                let copied = put_cell(wrap_add(dest, i), packed_get(wrap_add(start, i)));
+            };
+            odu_store(31, wrap_add(used, size))
+        } else {
+            odu_store(31, 4096)
+        };
+        if stop != end { du_list_name(from_stdin) };
+        odu_store(30, wrap_add(stop, 1))
     }
 }
 
@@ -893,26 +924,32 @@ fn du_list() -> unit needs { native, fs, stdin, stdout, stderr } {
         process_exit(1)
     };
     let path = bytes_from_cells(70000, cell(27));
-    let start = cell(26);
-    let limit = if cell(4) == 0 { 1194296 } else { 4194304 };
-    match du_load(path, start, wrap_sub(limit, start)) {
-        ok(n) {
-            let end = wrap_add(start, n);
-            let from_stdin = equal(path, "-");
-            odu_store(28, end);
-            odu_store(31, start);
-            for i in range(n) {
-                let p = wrap_add(start, i);
-                if cell(p) == 0 {
-                    du_list_name(cell(31), p, from_stdin);
-                    odu_store(31, wrap_add(p, 1))
-                }
-            };
-            if cell(31) < end { du_list_name(cell(31), end, from_stdin) }
+    let from_stdin = equal(path, "-");
+    if !from_stdin {
+        match redirect_input(path) {
+            ok(opened) {}
+            err(code) {
+                du_problem("cannot open file list ", path);
+                process_exit(1)
+            }
         }
-        err(code) {
-            du_problem("cannot load file list ", path);
-            process_exit(1)
+    };
+    odu_store(29, 0);
+    odu_store(31, 0);
+    while cell(29) == 0 {
+        match packed_read(131072, 131072) {
+            ok(n) {
+                if n == 0 {
+                    if cell(31) != 0 { du_list_name(from_stdin) };
+                    odu_store(29, 1)
+                } else {
+                    du_list_chunk(n, from_stdin)
+                }
+            }
+            err(code) {
+                du_problem("cannot read file list ", path);
+                odu_store(29, 1)
+            }
         }
     }
 }
@@ -933,10 +970,12 @@ fn main() -> unit needs { native, fs, args, stdout, stderr, stdin } {
         du_list()
     } else {
         if cell(19) == 0 {
-            du_walk(".")
+            du_walk(".", 1, false)
         } else {
             for i in range(cell(19)) {
-                du_walk(arg(cell(wrap_add(64, i))))
+                let pair = cell(wrap_add(32768, i / 2));
+                let path = arg(if i % 2 == 0 { pair & 4294967295 } else { pair / 4294967296 });
+                du_walk(path, len(path), false)
             }
         }
     };
