@@ -13,24 +13,48 @@ Only the eleven tasks below were timed. Lower wall times are better.
 
 | Workload | Oil | Blood | Native | Blood / Oil |
 |---|---:|---:|---:|---:|
-| [Count, 1 in 17](../tools/ogrep/main.oil) | ogrep 2.591 | bgrep 2.846 | rg 3.361 | 1.10× |
-| [Count, 1 in 2](../tools/ogrep/main.oil) | ogrep 4.244 | bgrep 5.046 | rg 6.626 | 1.19× |
-| [Numbered lines](../tools/ogrep/main.oil) | ogrep 3.394 | bgrep 3.263 | rg 6.288 | 0.96× |
-| [List regular files](../tools/ofd/main.oil) | ofd 16.403 | bfd 1.930 | fd 6.501 | 0.12× |
-| [List .rs files](../tools/ofd/main.oil) | ofd 16.652 | bfd 1.890 | fd 6.599 | 0.11× |
-| [Allocated KiB](../tools/odu/main.oil) | odu 7.903 | bdu 9.439 | du 8.333 | 1.19× |
-| [Apparent bytes](../tools/odu/main.oil) | odu 10.216 | bdu 11.176 | du 10.964 | 1.09× |
-| [JSON paths](../tools/ojq/main.oil) | ojq 156.057 | bjq 13.433 | jq 154.359 | 0.09× |
-| [JSON names](../tools/ojq/main.oil) | ojq 162.755 | bjq 13.388 | jq 161.514 | 0.08× |
-| [Sum TSV column 1](../tools/oawk/main.oil) | oawk 30.287 | bawk 3.223 | gawk 17.230 | 0.11× |
-| [Sum CSV column 3](../tools/oawk/main.oil) | oawk 127.565 | bawk 18.278 | gawk 79.388 | 0.14× |
+| [Count, 1 in 17](../tools/ogrep/main.oil) | ogrep 2.404 | bgrep 2.719 | rg 3.280 | 1.13× |
+| [Count, 1 in 2](../tools/ogrep/main.oil) | ogrep 4.177 | bgrep 5.023 | rg 6.702 | 1.20× |
+| [Numbered lines](../tools/ogrep/main.oil) | ogrep 2.734 | bgrep 3.251 | rg 6.287 | 1.19× |
+| [List regular files](../tools/ofd/main.oil) | ofd 2.405 | bfd 1.569 | fd 5.174 | 0.65× |
+| [List .rs files](../tools/ofd/main.oil) | ofd 1.674 | bfd 1.485 | fd 5.307 | 0.89× |
+| [Allocated KiB](../tools/odu/main.oil) | odu 5.916 | bdu 7.003 | du 6.548 | 1.18× |
+| [Apparent bytes](../tools/odu/main.oil) | odu 6.718 | bdu 7.798 | du 7.763 | 1.16× |
+| [JSON paths](../tools/ojq/main.oil) | ojq 12.115 | bjq 13.449 | jq 158.506 | 1.11× |
+| [JSON names](../tools/ojq/main.oil) | ojq 11.727 | bjq 13.236 | jq 161.045 | 1.13× |
+| [Sum TSV column 1](../tools/oawk/main.oil) | oawk 4.491 | bawk 3.176 | gawk 17.042 | 0.71× |
+| [Sum CSV column 3](../tools/oawk/main.oil) | oawk 28.537 | bawk 18.060 | gawk 80.139 | 0.63× |
 
-The new commands beat Blood on four of eleven median wall times, and the native
-commands on five. The largest relative gaps are in JSON filtering, file discovery
-and tabular processing. See the [31 raw samples per entry](results/commands.json).
+Oil had a lower median wall time than Blood on 7 of 11 workloads and a
+lower median than the native reference on all 11. Each participant passed
+the output check. See the [31 samples per entry](results/commands.json)
+and the [paired gap and resource report](results/command-gaps.md).
+
+Three workloads changed leaders since the [first CLI study](results/previous-commands.json).
+Numbered search finished before Blood in 31 of 31 rounds. The raw JSON path
+and name projections did so in 30 and 31 rounds respectively. The new
+[projection scanner](../tools/ojq/projection.h) handles supported literal
+paths over complete records. Other filters and uncertain input still use
+libjq. These results do not measure arbitrary jq filters.
+
+### Where Oil still trails Blood
+
+| Query | Extra median wall time | Next experiment |
+|---|---:|---|
+| oawk CSV field 3 | 10.477 ms | Measure delimiter scanning separately from number conversion, then test a vectorized separator search. |
+| oawk TSV field 1 | 1.315 ms | Profile per-record dispatch and field creation on a read-only scalar rule. |
+| ofd all regular files | 0.836 ms | Measure time in path formatting and batch sorting after the reduction in metadata calls. |
+| ofd .rs files | 0.189 ms | Test earlier extension rejection before constructing full paths, retaining the fallback for unknown entry types. |
+
+Oil won only 1 of 31 rounds on the extension query and none on the other
+three. Disk usage was faster, though GNU du used 1,604 KiB peak RSS
+against 1,900–1,904 KiB for odu. Both tools and Blood also saw lower disk
+times across studies, so that change cannot be attributed to Oil alone.
+
 Reproduce with `python3 bench/run.py --cli --fetch-blood --runs 31 --core 6`
 using an available logical CPU. Check source identities, arguments and medians
-with `python3 bench/report.py --cli`.
+with `python3 bench/report.py --cli`. The historical gap report uses
+`python3 bench/gaps.py --baseline bench/results/previous-commands.json --markdown --details`.
 
 ## Focused programs
 
@@ -134,9 +158,6 @@ ordered differences. Fewer than six rounds cannot supply finite bounds.
 Ties count separately. Shared machine load and serial correlation can affect
 the interval. It is descriptive and does not change the regression rule.
 
-The first general run flags seven gaps. Profile JSON parsing and filter
-execution on both jq cases, then field splitting and numeric conversion
-for CSV and TSV. Check per-entry system calls and sort costs for both
-fd cases, then measure formatting cost on numbered search. These are
-hypotheses to test. Re-run the same general commands with the full
-correctness suite before counting an improvement.
+The [open performance gaps](#where-oil-still-trails-blood) are based on
+the latest general command study. Rerun the full correctness suite before
+counting an improvement.

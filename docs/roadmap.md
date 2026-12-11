@@ -79,7 +79,7 @@ the measurements and remaining gaps for the general commands.
 - [x] 54. Test the comparison CLI and fail on a lost lead even inside the noise allowance.
 - [x] 55. Preserve the original general-command samples with the sources that produced them.
 - [x] 56. Rebenchmark all eleven general workloads with 31 shuffled trials after checking each participant’s output.
-- [ ] 57. Publish the measured gaps and name the next experiment for each losing command.
+- [x] 57. Publish the measured gaps and name the next experiment for each losing command.
 - [x] 58. Compare peak memory and CPU costs alongside wall time in the regression report.
 - [x] 59. Add paired uncertainty estimates for shuffled trials and test ties and extreme outliers.
 - [ ] 60. Publish a second full general-command run on physical ARM64 with pinned reference versions.

@@ -96,11 +96,17 @@ A useful first agent task is to add a pure function that caps an incoming value,
 
 ## Evidence and limits
 
-The [interactive benchmark graphs](https://nearbycoder.github.io/oil/#benchmarks) compare all five Oil commands with Blood and native tools across eleven Linux workloads. Switch between wall time, CPU, peak RSS and executable size, or inspect every timed sample. The [general commands](tools/) beat Blood on 4 of 11 median wall times and the native tools on 5 of 11. They match stdout and exit status on [305 selected cases](bench/results/conformance.json). The older focused programs were fastest on all 11 timed inputs. They implement a narrower set of operations. [Track remaining performance gaps](bench/README.md#track-performance-during-changes) before accepting a new comparison. The [lab report](bench/README.md) includes the input restrictions, output checks, individual samples and the cost of using external libraries. These figures do not establish full tool parity or a general language speed advantage.
+The [interactive benchmark graphs](https://nearbycoder.github.io/oil/#benchmarks) compare all five Oil commands with Blood and native tools across eleven Linux workloads. Switch between wall time, CPU, peak RSS and executable size, or inspect every timed sample. The [general commands](tools/) had lower median wall times than Blood on 7 of 11 workloads and the native tools on all 11. Use **Behind Blood** to isolate remaining gaps or export the visible data as CSV. They match stdout and exit status on [305 selected cases](bench/results/conformance.json). The older focused programs were fastest on all 11 timed inputs. They implement a narrower set of operations. [Track remaining performance gaps](bench/README.md#track-performance-during-changes) before accepting a new comparison. The [lab report](bench/README.md) includes the input restrictions, output checks, individual samples and the cost of using external libraries. These figures do not establish full tool parity or a general language speed advantage.
 
 The reference compiler supports sibling file imports. The Rust frontend checks integer ranges, branches, calls, effects and byte access. A Rust interpreter runs pure functions. Clang compiles generated GNU C for native or freestanding Wasm. The native runtime handles I/O and traversal. The [safety boundary](docs/language.md#safety-boundary) includes that runtime and the toolchain. Bad input, I/O failures, resource exhaustion and logic mistakes remain possible.
 
 Oil supports numeric results, records and scoped file reads. General owned collections and typed error variants remain open work. Networking, rendering and browser APIs currently belong to the host.
+
+## Development
+
+The [100-item roadmap](docs/roadmap.md) tracks the next round of compiler,
+library, CLI and website changes. The [paired trial report](bench/results/command-gaps.md)
+compares general commands and includes CPU time and peak memory.
 
 ## Verify a checkout
 
