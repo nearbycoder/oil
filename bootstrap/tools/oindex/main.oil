@@ -5,7 +5,8 @@ fn main() -> unit needs { native, fs, args, stdin, stdout } {
     inputs();
     parse();
     if cell(19) != 0 || cell(20) != 0 || cell(10) >= 5 { references() };
-    if cell(10) >= 5 { closure() };
+    if cell(10) == 5 || cell(10) == 6 { closure() };
+    if cell(10) == 7 { locate() };
     write("{\"schema\":\"oil.index.v1\",\"ok\":true,\"bytes\":");
     write(cell(4));
     write(",\"tokens\":");
@@ -24,5 +25,6 @@ fn main() -> unit needs { native, fs, args, stdin, stdout } {
     write("],\"matched\":");
     write(cell(9));
     if cell(20) != 0 { graph() };
+    if cell(10) == 7 { cursor() };
     print("}")
 }

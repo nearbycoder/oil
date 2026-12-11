@@ -213,4 +213,22 @@ for mode, root in [("--deps", "main"), ("--impact", "cell"), ("--impact", "set")
                 seen_ids[dst] = seen_ids[node] + 1
                 frontier.append(dst)
     assert distances(compiler, mode, root) == {compiler_links[i]["name"]: n for i, n in seen_ids.items()}
+for offset, kind, result in [
+    (calls.index(b"cost") + 2, "definition", ["cost"]),
+    (calls.index(b"cost(cost") + 3, "reference", ["cost"]),
+    (calls.index(b"cost(cost") + 4, "enclosing", ["repeat"]),
+    (calls.index(b'"cost') + 1, "enclosing", ["main"]),
+    (calls.index(b"// cost") + 3, "enclosing", ["main"]),
+    (calls.index(b"print"), "external", []),
+    (calls.index(b"\n"), "outside", []),
+    (len(calls), "outside", [])
+]:
+    doc = query(calls, "--at", str(offset))
+    assert doc["cursor"]["kind"] == kind and doc["cursor"]["combinedByte"] == offset
+    assert [f["name"] for f in doc["declarations"]] == result
+for bad in ["", "-1", "1foo", "2097153"]:
+    query(calls, "--at", bad, error="usage")
+offset = Path("models/fixed.oil").stat().st_size + 1 + Path("models/counter.oil").read_bytes().index(b"step update") + 5
+doc = query(b"", "--at", str(offset), "models/fixed.oil", "models/counter.oil")
+assert doc["cursor"]["location"]["file"] == 1 and doc["declarations"][0]["location"]["file"] == 0
 print(f"Verified oindex on {command[-1]}")

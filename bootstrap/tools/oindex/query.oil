@@ -1,7 +1,17 @@
 // A single selector keeps query results stable and argument errors explicit.
 fn usage() -> unit needs { native, stdout } {
-    print("{\"schema\":\"oil.index.v1\",\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"oindex --graph [--] [FILE ...] or oindex [--calls | --external] [--name NAME | --prefix TEXT | --effect CAP | --refs NAME | --deps NAME | --impact NAME] [--] [FILE ...]\"}}");
+    print("{\"schema\":\"oil.index.v1\",\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"oindex --graph [--] [FILE ...] or oindex [--calls | --external] [--name NAME | --prefix TEXT | --effect CAP | --refs NAME | --deps NAME | --impact NAME | --at BYTE] [--] [FILE ...]\"}}");
     process_exit(2)
+}
+fn read_offset(text: bytes) -> unit needs { native, stdout } {
+    if len(text) == 0 || len(text) > 7 { usage() };
+    let offset = fold i in range(len(text)) with total = 0 {
+        let c = byte_or(text, i, 0);
+        if !digit(c) { usage() };
+        wrap_add(wrap_mul(total, 10), wrap_sub(c, 48))
+    };
+    if offset > 2097152 { usage() };
+    set(25, offset)
 }
 fn options() -> unit needs { args, native, stdout } {
     if equal(arg(0), "--calls") { set(19, 1); inc(6) };
@@ -14,17 +24,22 @@ fn options() -> unit needs { args, native, stdout } {
     if equal(flag, "--refs") { set(10, 4); set(19, 2) };
     if equal(flag, "--deps") { set(10, 5) };
     if equal(flag, "--impact") { set(10, 6) };
+    if equal(flag, "--at") { set(10, 7) };
     if cell(10) != 0 {
         if cell(20) != 0 { usage() };
         let text = arg(wrap_add(cell(6), 1));
-        let n = len(text);
-        if n == 0 || n > 256 || !alpha(byte_or(text, 0, 0)) { usage() };
-        for i in range(n) {
-            let c = byte_or(text, i, 0);
-            if !alpha(c) && !digit(c) { usage() };
-            set(wrap_add(128, i), c)
+        if cell(10) == 7 {
+            read_offset(text)
+        } else {
+            let n = len(text);
+            if n == 0 || n > 256 || !alpha(byte_or(text, 0, 0)) { usage() };
+            for i in range(n) {
+                let c = byte_or(text, i, 0);
+                if !alpha(c) && !digit(c) { usage() };
+                set(wrap_add(128, i), c)
+            };
+            set(17, n);
         };
-        set(17, n);
         set(6, wrap_add(cell(6), 2))
     };
     if equal(arg(cell(6)), "--") {
@@ -89,6 +104,35 @@ fn closure() -> unit needs { native } {
         }
     }
 }
+fn under_cursor(i: u64) -> bool needs { native } {
+    start(i) <= cell(25) && cell(25) < wrap_add(start(i), size(i))
+}
+// A name reference selects its target. Other bytes inside a declaration
+// select that declaration, including comments and string literals.
+fn locate() -> unit needs { native } {
+    for n in range(cell(8)) {
+        let d = decl(n);
+        if cell(25) >= start(get(d, 1)) && cell(25) <= start(get(d, 3)) {
+            set(26, d);
+            set(27, d);
+            if under_cursor(cell(d)) {
+                set(28, cell(d))
+            } else {
+                for j in range(body_length(d)) {
+                    let i = wrap_add(body_start(d), j);
+                    if role(i) != 0 && under_cursor(i) {
+                        set(28, i);
+                        set(26, target(i))
+                    }
+                }
+            }
+        }
+    }
+}
 fn selected(d: u64) -> bool needs { native } {
-    if cell(10) >= 5 { get(d, 13) != 0 } else { direct_selection(d) }
+    if cell(10) == 7 {
+        d == cell(26)
+    } else {
+        if cell(10) >= 5 { get(d, 13) != 0 } else { direct_selection(d) }
+    }
 }

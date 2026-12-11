@@ -162,3 +162,31 @@ fn graph() -> unit needs { native, stdout } {
     };
     write("]")
 }
+
+fn cursor() -> unit needs { native, stdout } {
+    write(",\"cursor\":{\"combinedByte\":");
+    write(cell(25));
+    if cell(27) == 0 {
+        write(",\"kind\":\"outside\"")
+    } else {
+        write(",\"owner\":");
+        write(symbol_id(cell(27)));
+        if cell(28) == 0 {
+            write(",\"kind\":\"enclosing\"")
+        } else {
+            location(cell(28));
+            write(",\"name\":");
+            name(cell(28));
+            if role(cell(28)) == 0 {
+                write(",\"kind\":\"definition\"")
+            } else {
+                if cell(26) == 0 {
+                    write(",\"kind\":\"external\"")
+                } else {
+                    write(",\"kind\":\"reference\"")
+                }
+            }
+        }
+    };
+    write("}")
+}
