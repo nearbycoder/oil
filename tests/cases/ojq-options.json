@@ -144,5 +144,74 @@
       "one.json": "1\n2\n",
       "two.json": "3\n"
     }
+  },
+  {
+    "name": "ojq exit status follows a final false across records",
+    "args": ["-e", "."],
+    "stdin": "true\nfalse\n",
+    "status": 1
+  },
+  {
+    "name": "ojq exit status follows null at the end of a result stream",
+    "args": ["--exit-status", ".[]"],
+    "stdin": "[1,null]\n",
+    "status": 1
+  },
+  {
+    "name": "ojq exit status treats zero as true",
+    "args": ["-e", "."],
+    "stdin": "false\n0\n",
+    "status": 0
+  },
+  {
+    "name": "ojq exit status distinguishes no results from false",
+    "args": ["-e", "select(. > 0)"],
+    "stdin": "-2\n0\n",
+    "status": 4
+  },
+  {
+    "name": "ojq invalid JSON variable fails before evaluation",
+    "args": ["-n", "--argjson", "value", "oops", "$value"],
+    "stdin": "",
+    "status": 2
+  },
+  {
+    "name": "ojq missing input file still allows the next file",
+    "args": [".", "absent.json", "valid.json"],
+    "stdin": "",
+    "status": 2,
+    "files": {
+      "valid.json": "17\n"
+    }
+  },
+  {
+    "name": "ojq incomplete filter fails to compile",
+    "args": [". +"],
+    "stdin": "1\n",
+    "status": 3
+  },
+  {
+    "name": "ojq malformed input preserves earlier output",
+    "args": ["."],
+    "stdin": "1\n{bad}\n2\n",
+    "status": 5
+  },
+  {
+    "name": "ojq iteration over a scalar raises a runtime error",
+    "args": [".[]"],
+    "stdin": "[1,2]\nfalse\n",
+    "status": 5
+  },
+  {
+    "name": "ojq raw output zero rejects embedded NUL",
+    "args": ["--raw-output0", "."],
+    "stdin": "\"ok\"\n\"a\\u0000b\"\n",
+    "status": 5
+  },
+  {
+    "name": "ojq explicit halt code stops later inputs",
+    "args": ["-e", "if . == 2 then halt_error(23) else . end"],
+    "stdin": "1\n2\n3\n",
+    "status": 23
   }
 ]
