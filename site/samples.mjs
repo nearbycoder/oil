@@ -39,6 +39,29 @@ fn demo() -> u64 {
 }`,
   ],
   [
+    "Typed failures",
+    "Replace 12 with a word to see err(3), or use a very large quantity to test overflow.",
+    `fn price(input: bytes) -> result {
+    let quantity = try parse_u64(input);
+    checked_mul(quantity, 250)
+}
+
+fn demo() -> result {
+    price("12")
+}`,
+  ],
+  [
+    "Records",
+    "Check the record layout in Agent JSON. Change the input to calculate a different total.",
+    `record Stats(count: u64, total: u64);
+
+fn demo() -> Stats {
+    fold b in bytes("abc") with s = Stats(0, 0) {
+        Stats(sat_add(s.count, 1), sat_add(s.total, b))
+    }
+}`,
+  ],
+  [
     "Bounds error",
     "This example fails on purpose. Change the index to 2 and run it again.",
     `fn demo() -> u64 {

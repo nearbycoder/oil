@@ -46,6 +46,18 @@ pub fn report(src: &str, cache: &mut check::Cache, summary: bool) -> Value {
                 return json!({"schema":"oil.check.v1","ok":true,"count":fs.len(),
                     "reused":checked.reused,"diagnostics":[]});
             }
+            let records = fs
+                .records
+                .iter()
+                .map(|r| {
+                    let fields = r
+                        .fields
+                        .iter()
+                        .map(|(name, t)| json!({"name":name,"type":t.to_string()}))
+                        .collect::<Vec<_>>();
+                    json!({"name":r.name,"fields":fields})
+                })
+                .collect::<Vec<_>>();
             let defs = fs
                 .iter()
                 .map(|f| {
@@ -59,7 +71,7 @@ pub fn report(src: &str, cache: &mut check::Cache, summary: bool) -> Value {
                     "hash":checked.hashes[&f.name].to_hex().as_str()})
                 })
                 .collect::<Vec<_>>();
-            json!({"schema":"oil.check.v1","ok":true,"reused":checked.reused,"definitions":defs,"diagnostics":[]})
+            json!({"schema":"oil.check.v1","ok":true,"reused":checked.reused,"records":records,"definitions":defs,"diagnostics":[]})
         }
         Err(err) => {
             json!({"schema":"oil.check.v1","ok":false,"diagnostics":[diagnostic(src,&err)]})

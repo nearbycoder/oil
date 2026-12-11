@@ -26,9 +26,9 @@ function color() {
       ? "comment"
       : word.startsWith('"')
         ? "str"
-        : /^(fn|if|else|let|in|with|fold|for|export|needs)$/.test(word)
+        : /^(record|try|match|fn|if|else|let|in|with|fold|for|export|needs)$/.test(word)
           ? "kw"
-          : /^(u64|bytes|bool|unit)$/.test(word)
+          : /^(result|u64|bytes|bool|unit)$/.test(word)
             ? "ty"
             : /^\d|^(true|false)$/.test(word)
               ? "num"

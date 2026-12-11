@@ -26,4 +26,19 @@ for (const [label, , source] of samples) {
     assert.equal(result.diagnostics[0].code, "E042");
   else assert.equal(result.ok, true, JSON.stringify(result));
 }
-assert.equal(invoke({source:'fn demo()->u64{byte_or("a",4294967296,77)}',action:"eval"}).output,"77");
+assert.equal(
+  invoke({
+    source: 'fn demo()->u64{byte_or("a",4294967296,77)}',
+    action: "eval",
+  }).output,
+  "77",
+);
+const stats = samples.find((row) => row[0] === "Records")[2];
+const data = invoke({ source: stats, action: "eval" });
+assert.equal(data.definitions[0].returns, "Stats");
+assert.equal(data.records[0].fields[1].name, "total");
+assert.deepEqual(JSON.parse(data.output), { count: 3, total: 294 });
+assert.equal(
+  invoke({ source: stats.replace("total: u64", "total: bool") }).ok,
+  false,
+);
