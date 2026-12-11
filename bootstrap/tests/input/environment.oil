@@ -1,0 +1,13 @@
+// An argument count and environment key may vary independently.
+fn inspect(name: bytes) -> unit needs { env, stdout } {
+    if has_env(name) { write("present=") } else { write("absent=") };
+    print(env(name))
+}
+
+fn main() -> unit needs { env, args, stdout } {
+    for i in range(argc()) { inspect(arg(i)) };
+    inspect("OIL_TEST_A");
+    inspect("OIL_TEST_EMPTY");
+    inspect("");
+    inspect("OIL_TEST_A=")
+}
