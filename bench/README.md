@@ -108,10 +108,13 @@ Omit `--fetch-blood` to compare only with local incumbents and avoid downloads. 
 ## Track performance during changes
 
 Keep the last accepted general run intact while testing a change.
+The [original CLI samples](results/previous-commands.json) include the hashes
+of the [implementations in that run](https://github.com/nearbycoder/oil/tree/04c2886/tools).
 
 ```sh
 python3 bench/run.py --cli --fetch-blood --core 6 --runs 31 >out/candidate.json
 python3 bench/gaps.py out/candidate.json >out/gaps.json
+python3 bench/gaps.py out/candidate.json --markdown
 ```
 
 The report lists every workload, sorted by Oil's excess milliseconds over Blood.

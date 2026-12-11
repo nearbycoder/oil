@@ -73,11 +73,11 @@ the measurements and remaining gaps for the general commands.
 
 ## Performance evidence
 
-- [ ] 51. Reject comparisons across incompatible platforms, reference versions or metric layouts.
-- [ ] 52. Reject incomplete studies, invalid medians, nonfinite samples and invalid regression margins.
-- [ ] 53. Generate a Markdown gap report ordered by absolute wall-time loss to Blood.
-- [ ] 54. Test the comparison CLI and fail on a lost lead even inside the noise allowance.
-- [ ] 55. Preserve the original general-command samples with the sources that produced them.
+- [x] 51. Reject comparisons across incompatible platforms, reference versions or metric layouts.
+- [x] 52. Reject incomplete studies, invalid medians, nonfinite samples and invalid regression margins.
+- [x] 53. Generate a Markdown gap report ordered by absolute wall-time loss to Blood.
+- [x] 54. Test the comparison CLI and fail on a lost lead even inside the noise allowance.
+- [x] 55. Preserve the original general-command samples with the sources that produced them.
 - [ ] 56. Rebenchmark all eleven general workloads with 31 shuffled trials after checking each participant’s output.
 - [ ] 57. Publish the measured gaps and name the next experiment for each losing command.
 - [ ] 58. Compare peak memory and CPU costs alongside wall time in the regression report.
