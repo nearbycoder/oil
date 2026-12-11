@@ -94,11 +94,23 @@ for data in [
     ]:
         cases.append(([r"regexp=a\nb", "multiline", *flags], data))
 
-words = "a\u200d b\u200c c\u0301 ab² ½ अ१२३ 文字 😀 ¡ É W Σ ßß ⅠⅡ คื\n".encode()
+for pattern, replacement in [
+    ("ab", "X"), ("a(b)?", "<$0>$1"), ("ab", ""), ("^", " start"), ("$", "A\nB"),
+    ("", "X"), ("b", "A\nB"), (r"\b", " q "), (r"\w+", "$9"),
+]:
+    for flags in [
+        ["vimgrep"], ["vimgrep", "crlf"], ["vimgrep", "byte-offset"],
+        ["trim", "column"], ["trim", "only-matching"], ["max-columns=5"],
+        ["max-columns=5", "max-columns-preview"], ["max-columns=2", "only-matching"],
+    ]:
+        data = b"  abc abcd\nxyab ab\nxx\nab\nab\r\nab"
+        cases.append((["regexp=" + pattern, "replace=" + replacement, *flags], data))
+
 for expr in ["[ab]", "[a-z]+", "[a-f0-9_-]+", "[^z]", "[a-z[:space:]]", r"[\sA]"]:
     for flag in ["count", "count-matches", "line-number"]:
         cases.append((["regexp=" + expr, "multiline", flag], b"aa bb\nA B\nf3_e-\n"))
 
+words = "a\u200d b\u200c c\u0301 ab² ½ अ१२३ 文字 😀 ¡ É W Σ ßß ⅠⅡ คื\n".encode()
 for pattern in [
     r"\w+", r"\W+", r"\b\w+\b", r"\b.", r"\B.", r"\b{start}.", r".\b{end}",
     r"\b{start-half}.", r".\b{end-half}", r"\<.", r".\>", r"\b{bad}", r"[\w]+",

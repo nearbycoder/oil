@@ -1422,10 +1422,14 @@ static void og_end(o_bool terminated) {
     putchar_unlocked(og_delimiter());
 }
 
+typedef struct {
+    size_t from, to;
+} og_range;
+
 // Match coordinates always refer to the untrimmed input. The column limit
 // includes the record terminator, but a preview never splits a UTF-8 scalar.
-static void og_display(o_bytes text, o_bool terminated, o_bool context, og_pattern *match,
-                       o_bytes line) {
+static void og_display_ranges(o_bytes text, o_bool terminated, o_bool context, og_pattern *match,
+                              o_bytes line, const og_range *ranges, size_t count) {
     if (og.trim)
         while (text.n && (*text.p == ' ' || *text.p == '\t' || *text.p == '\v' || *text.p == '\f' ||
                           *text.p == '\r')) {
@@ -1443,14 +1447,29 @@ static void og_display(o_bytes text, o_bool terminated, o_bool context, og_patte
             while (cut < text.n && (text.p[cut] & 0xc0) == 0x80)
                 ++cut;
         }
-        o_put_bytes((o_bytes){text.p, cut}, 0);
+        // A replacement can place a record terminator at the end of
+        // the preview. The omission marker belongs on the same line.
+        size_t visible = cut;
+        if (visible && text.p[visible - 1] == og_delimiter()) {
+            --visible;
+            if (og.crlf && visible && text.p[visible - 1] == '\r')
+                --visible;
+        }
+        o_put_bytes((o_bytes){text.p, visible}, 0);
     }
-    if (match && og.column && !og.only && !og.vimgrep) {
+    if (ranges || (match && og.column && !og.only && !og.vimgrep)) {
         o_num more = 0;
-        do {
-            if (!og.preview || line.p + pcre2_get_ovector_pointer(match->match)[0] >= text.p + cut)
-                more++;
-        } while ((match = og_next(line, match)));
+        if (ranges) {
+            for (size_t i = 0; i < count; ++i)
+                if (!og.preview || line.p + ranges[i].from >= text.p + cut)
+                    ++more;
+        } else {
+            do {
+                size_t from = pcre2_get_ovector_pointer(match->match)[0];
+                if (!og.preview || line.p + from >= text.p + cut)
+                    ++more;
+            } while ((match = og_next(line, match)));
+        }
         if (og.preview)
             printf(" [... %llu more %s]", more, more == 1 ? "match" : "matches");
         else
@@ -1461,11 +1480,22 @@ static void og_display(o_bytes text, o_bool terminated, o_bool context, og_patte
         fputs(context ? "[Omitted long context line]" : "[Omitted long matching line]", stdout);
 }
 
+static void og_display(o_bytes text, o_bool terminated, o_bool context, og_pattern *match,
+                       o_bytes line) {
+    og_display_ranges(text, terminated, context, match, line, NULL, 0);
+}
+
+static void og_replaced_row(o_bytes path, og_row row, o_bytes line, og_pattern *match);
+
 static void og_render(o_bytes path, og_row row, o_bytes line, og_pattern *match) {
     if (!match) {
         og_prefix(path, row.number, row.offset, 0, ':');
         og_display(row.text, row.terminated, 0, NULL, line);
         og_end(row.terminated);
+        return;
+    }
+    if (og.replacement && (og.vimgrep || og.trim || og.columns)) {
+        og_replaced_row(path, row, line, match);
         return;
     }
     size_t cursor = 0, output = 0;
@@ -1681,10 +1711,6 @@ static void og_fragment(o_bytes path, o_bytes text, og_row *row, size_t group, s
 // inside a contiguous group follow the transformed bytes. The next group
 // starts with its original input coordinates again.
 typedef struct {
-    size_t from, to;
-} og_range;
-
-typedef struct {
     FILE *stream;
     char *data;
     size_t size, cursor, written;
@@ -1692,7 +1718,7 @@ typedef struct {
     size_t count, capacity;
 } og_rewrite;
 
-static void og_rewrite_match(og_rewrite *w, o_bytes text, og_pattern *match) {
+static void og_rewrite_match(og_rewrite *w, o_bytes text, og_pattern *match, o_bool track) {
     size_t *span = pcre2_get_ovector_pointer(match->match);
     size_t prefix = span[0] - w->cursor;
     fwrite_unlocked(text.p + w->cursor, 1, prefix, w->stream);
@@ -1700,7 +1726,7 @@ static void og_rewrite_match(og_rewrite *w, o_bytes text, og_pattern *match) {
     size_t from = w->written;
     w->written += og_replace(w->stream, match, text);
     w->cursor = span[1];
-    if (og.only || og.vimgrep) {
+    if (track) {
         if (w->capacity == w->count) {
             if (w->capacity > PTRDIFF_MAX / 2 / sizeof(og_range))
                 o_fail("too many replacements");
@@ -1714,12 +1740,55 @@ static void og_rewrite_match(og_rewrite *w, o_bytes text, og_pattern *match) {
     }
 }
 
+static o_bytes og_rewrite_close(og_rewrite *w, o_bytes text, size_t end) {
+    fwrite_unlocked(text.p + w->cursor, 1, end - w->cursor, w->stream);
+    int failed = ferror(w->stream);
+    if (fclose(w->stream) || failed)
+        o_fail("cannot render replacement");
+    return (o_bytes){(unsigned char *)w->data, w->size};
+}
+
+// Vim needs the fully transformed row once per hit. Trimming and length
+// limits also operate on transformed bytes, keeping original row numbers
+// and the untrimmed coordinates of the rewritten spans.
+static void og_replaced_row(o_bytes path, og_row row, o_bytes line, og_pattern *match) {
+    og_rewrite w = {0};
+    w.stream = open_memstream(&w.data, &w.size);
+    if (!w.stream)
+        o_fail("cannot allocate row replacement");
+    do {
+        size_t *span = pcre2_get_ovector_pointer(match->match);
+        if (span[0] < w.cursor || span[1] < span[0] || span[1] > line.n) {
+            og_error("invalid pattern span");
+            break;
+        }
+        if (!row.terminated && span[0] == line.n)
+            break;
+        og_rewrite_match(&w, line, match, 1);
+    } while ((match = og_next(line, match)));
+    o_bytes output = og_rewrite_close(&w, row.text, row.text.n);
+    if (!og.failed && !w.count)
+        og_render(path, row, line, NULL);
+    o_bool repeat = og.only || og.vimgrep;
+    for (size_t i = 0; i < w.count && !og.failed; ++i) {
+        og_range span = w.ranges[i];
+        og_prefix(path, row.number, row.offset + (repeat ? span.from : 0), span.from + 1, ':');
+        if (og.only) {
+            o_bytes part = {output.p + span.from, span.to - span.from};
+            og_display(part, 0, 0, NULL, part);
+        } else
+            og_display_ranges(output, row.terminated, 0, NULL, output, w.ranges, w.count);
+        og_end(!og.only && row.terminated);
+        if (!repeat)
+            break;
+    }
+    free(w.ranges);
+    free(w.data);
+}
+
 static void og_rewrite_finish(og_rewrite *w, o_bytes path, o_bytes text, og_row first, size_t end,
                               size_t column) {
-    fwrite_unlocked(text.p + w->cursor, 1, end - w->cursor, w->stream);
-    if (ferror(w->stream) || fclose(w->stream))
-        o_fail("cannot render multiline replacement");
-    o_bytes output = {(unsigned char *)w->data, w->size};
+    o_bytes output = og_rewrite_close(w, text, end);
     if (w->count && output.n) {
         og_row row = og_record(output, 0, first.number);
         for (size_t i = 0; i < w->count; i++)
@@ -1880,7 +1949,7 @@ static void og_multiline_rows(o_bytes text, o_bytes path, o_num *selected, o_num
                 }
                 spans.hits++;
             } else if (rewrite.stream)
-                og_rewrite_match(&rewrite, text, match);
+                og_rewrite_match(&rewrite, text, match, og.only || og.vimgrep);
             else if (display && (og.only || og.vimgrep))
                 og_fragment(path, text, &fragment, group, 0, span[0], span[1]);
             ++*count;
