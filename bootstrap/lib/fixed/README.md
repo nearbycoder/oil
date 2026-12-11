@@ -209,3 +209,10 @@ turns. One tick is 0.00036 degrees.
   `fixed_lerp_turn(a, b, t)` follows that route with encoded progress
   and returns a wrapped angle. Exact half-tick positions round toward
   increasing turns.
+* `fixed_sin(angle)` and `fixed_cos(angle)` return encoded values in
+  [−1, 1]. The implementation reduces the phase in integer turns and
+  uses a sine expansion through degree 17 on one quadrant. It keeps
+  12 fractional decimal places internally. Allow one tick of absolute
+  output error. Cardinal angles have exact values.
+  The verifier compares all 250,001 first-quadrant samples with rounded
+  host sine values and checks monotonicity.

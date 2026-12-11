@@ -60,5 +60,9 @@ fn main() -> unit needs { args, stdout } {
             probe_emit(fixed_turn_delta(a, b));
             probe_emit(fixed_lerp_turn(a, b, c))
         };
+        if equal(group, "waves") {
+            probe_emit(fixed_sin(a));
+            probe_emit(fixed_cos(a))
+        };
     }
 }

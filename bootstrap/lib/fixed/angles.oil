@@ -58,3 +58,54 @@ export fn fixed_lerp_turn(a: u64, b: u64, t: u64) -> result {
         }
     }
 }
+
+// Divide the product by a million before combining the limbs.
+// All uses below have a,b <= 2.5*10^12, so the result fits a u64.
+fn fixed_wave_product(a: u64, b: u64) -> u64 {
+    let whole = wrap_mul(a / 1000000, b);
+    let fraction = wrap_mul(a % 1000000, b) / 1000000;
+    wrap_add(whole, fraction)
+}
+
+// q counts half-millionths of a turn from zero to a quarter turn.
+// Keep 12 decimal places internally. On [0, pi/2] the first omitted
+// sine term, x^19 / 19!, is below 5*10^-14. Each recurrence rounds
+// to the nearest internal unit before the alternating sum.
+fn fixed_quarter_sine(q: u64) -> u64 {
+    if q == 500000 {
+        1000000000000
+    } else {
+        let x = wrap_add(wrap_mul(q, 3141592653590), 500000) / 1000000;
+        let square = wrap_add(fixed_wave_product(x, x), 500000) / 1000000;
+        let t3 = wrap_add(fixed_wave_product(x, square), 3000000) / 6000000;
+        let t5 = wrap_add(fixed_wave_product(t3, square), 10000000) / 20000000;
+        let t7 = wrap_add(fixed_wave_product(t5, square), 21000000) / 42000000;
+        let t9 = wrap_add(fixed_wave_product(t7, square), 36000000) / 72000000;
+        let t11 = wrap_add(fixed_wave_product(t9, square), 55000000) / 110000000;
+        let t13 = wrap_add(fixed_wave_product(t11, square), 78000000) / 156000000;
+        let t15 = wrap_add(fixed_wave_product(t13, square), 105000000) / 210000000;
+        let t17 = wrap_add(fixed_wave_product(t15, square), 136000000) / 272000000;
+        let first = wrap_add(wrap_sub(x, t3), wrap_sub(t5, t7));
+        let tail = wrap_add(wrap_sub(t9, t11), wrap_sub(t13, t15));
+        fixed_clip(wrap_add(wrap_add(first, tail), t17), 0, 1000000000000)
+    }
+}
+
+fn fixed_wave_magnitude(phase: u64) -> u64 {
+    let half = phase % 500000;
+    let quarter = if half <= 250000 { half } else { wrap_sub(500000, half) };
+    fixed_quarter_sine(wrap_mul(quarter, 2))
+}
+
+fn fixed_wave(angle: u64, offset: u64) -> result {
+    if !fixed_valid(angle) {
+        err(1)
+    } else {
+        let phase = wrap_add(angle, offset) % 1000000;
+        let magnitude = fixed_wave_magnitude(phase);
+        fixed_from_ticks(phase >= 500000, wrap_add(magnitude, 500000) / 1000000)
+    }
+}
+
+export fn fixed_sin(angle: u64) -> result { fixed_wave(angle, 0) }
+export fn fixed_cos(angle: u64) -> result { fixed_wave(angle, 250000) }

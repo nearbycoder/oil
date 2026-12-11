@@ -25,6 +25,7 @@ verify_program() {
 }
 verify_program arithmetic fixed.oil tests/common.oil tests/probe.oil
 verify_program geometry fixed.oil geometry.oil motion.oil angles.oil tests/common.oil tests/geometry.oil
+verify_program quadrant fixed.oil angles.oil tests/quadrant.oil
 verify_program decimal fixed.oil decimal.oil tests/decimal.oil
 verify_program slider fixed.oil decimal.oil example.oil
 cat >"$d/expected" <<'OUTPUT'
@@ -41,6 +42,7 @@ run_programs() {
     shift
     python3 tests/oracle.py "$@" "$d/arithmetic-$target"
     python3 -B tests/math_oracle.py "$@" "$d/geometry-$target"
+    python3 tests/quadrant.py "$@" "$d/quadrant-$target"
     python3 tests/decimal_oracle.py "$@" "$d/decimal-$target"
     "$@" "$d/slider-$target" >"$d/example-output"
     cmp "$d/expected" "$d/example-output"

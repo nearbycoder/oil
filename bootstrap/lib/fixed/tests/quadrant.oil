@@ -1,0 +1,21 @@
+// Stream every nonnegative first-quadrant sample for the numeric oracle.
+fn main() -> unit needs { native, stdout } {
+    for i in range(250001) {
+        match fixed_sin(wrap_add(fixed_zero(), i)) {
+            ok(code) {
+                let ticks = wrap_sub(code, fixed_zero());
+                if ticks > fixed_scale() { let ignored = fault("sine outside quadrant", i); };
+                let p = wrap_mul(i, 3);
+                let a = put_cell(p, ticks);
+                let b = put_cell(wrap_add(p, 1), ticks / 256);
+                let c = put_cell(wrap_add(p, 2), ticks / 65536);
+            }
+            err(code) { let ignored = fault("unexpected sine error", code); }
+        }
+    };
+    for page in range(184) {
+        let start = wrap_mul(page, 4096);
+        let rest = wrap_sub(750003, start);
+        let sent = write_cells(start, if rest > 4096 { 4096 } else { rest });
+    }
+}

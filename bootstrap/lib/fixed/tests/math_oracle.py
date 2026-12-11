@@ -288,6 +288,19 @@ def turns():
         }
 
 
+def waves():
+    rng = Random(9253)
+    samples = EDGE + [rng.randint(0, 2*Z) for _ in range(1024)]
+    for q in range(-8, 9):
+        samples.extend(Z+q*(S//4)+d for d in range(-5, 6))
+    for a in samples:
+        angle = math.tau*((a-Z) % S)/S
+        yield (a,), {
+            "sine": Z + round(S*math.sin(angle)) if valid(a) else "e1",
+            "cosine": Z + round(S*math.cos(angle)) if valid(a) else "e1",
+        }
+
+
 if __name__ == "__main__":
     groups = {"root": roots}
     groups["lengths"] = lengths
@@ -299,5 +312,6 @@ if __name__ == "__main__":
     groups["paths"] = paths
     groups["timing"] = timing
     groups["turns"] = turns
+    groups["waves"] = waves
     count = sum(verify(sys.argv[1:], name, list(cases())) for name, cases in groups.items())
     print(f"{count} geometry and motion comparisons passed for {Path(sys.argv[-1]).name}")
