@@ -3,6 +3,7 @@
 #pragma once
 #define PCRE2_CODE_UNIT_WIDTH 8
 #include <pcre2.h>
+#include <time.h>
 
 typedef struct {
     unsigned char *text;
@@ -12,9 +13,16 @@ typedef struct {
     unsigned captures;
 } og_pattern;
 
-typedef enum { OG_LINES, OG_COUNT, OG_OCCURRENCES, OG_FILES, OG_WITHOUT } og_mode;
+typedef enum { OG_LINES, OG_COUNT, OG_OCCURRENCES, OG_FILES, OG_WITHOUT, OG_JSON } og_mode;
+
+typedef struct {
+    o_num elapsed, searches, hits, searched, printed, lines, matches;
+} og_stats;
+static o_num og_time_ns(void);
 
 static struct {
+    og_stats file, total;
+    o_num start;
     og_pattern *patterns;
     size_t length;
     int casing; // 0 sensitive, 1 insensitive, 2 smart
@@ -149,6 +157,8 @@ static o_num o_search_option(o_bytes name, o_bytes value) {
         og.quiet = 1;
     else if (OG_OPT("no-quiet"))
         og.quiet = 0;
+    else if (OG_OPT("json"))
+        og.mode = OG_JSON;
     else if (OG_OPT("count"))
         og.mode = OG_COUNT;
     else if (OG_OPT("count-matches"))
@@ -259,6 +269,11 @@ static o_num o_search_option(o_bytes name, o_bytes value) {
 static o_num o_search_init(void) {
     if (og.failed || og.initialized || !og.pattern_given)
         return og_error("missing pattern or invalid search state");
+    if (og.mode == OG_JSON) {
+        if (og.before || og.after || og.passthru || og.replacement)
+            return og_error("context and replacement are not available in JSON mode");
+        og.start = og_time_ns();
+    }
     og.initialized = 1;
     if (og.column && !og.hide_number)
         og.number = 1;
@@ -448,6 +463,174 @@ typedef struct {
     o_bool terminated;
 } og_row;
 
+// A JSON row is serialized to a bounded-lifetime buffer so bytes_printed
+// measures exactly the bytes emitted, including escaping and line breaks.
+static o_bool og_utf8(o_bytes text) {
+    for (size_t i = 0; i < text.n;) {
+        unsigned c = text.p[i++];
+        if (c < 0x80)
+            continue;
+        if (c < 0xc2 || c > 0xf4)
+            return 0;
+        unsigned extra = c < 0xe0 ? 1 : c < 0xf0 ? 2 : 3;
+        if (text.n - i < extra)
+            return 0;
+        unsigned first = text.p[i];
+        // Reject overlong forms, surrogates and scalars above U+10FFFF.
+        if ((c == 0xe0 && first < 0xa0) || (c == 0xed && first >= 0xa0) ||
+            (c == 0xf0 && first < 0x90) || (c == 0xf4 && first >= 0x90))
+            return 0;
+        while (extra--)
+            if ((text.p[i++] & 0xc0) != 0x80)
+                return 0;
+    }
+    return 1;
+}
+
+static void og_json_data(FILE *out, o_bytes text) {
+    if (!og_utf8(text)) {
+        static const char alphabet[] =
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        fputs("{\"bytes\":\"", out);
+        for (size_t i = 0; i < text.n; i += 3) {
+            size_t left = text.n - i;
+            unsigned x = text.p[i] << 16;
+            if (left > 1)
+                x |= text.p[i + 1] << 8;
+            if (left > 2)
+                x |= text.p[i + 2];
+            fputc(alphabet[x >> 18], out);
+            fputc(alphabet[(x >> 12) & 63], out);
+            fputc(left > 1 ? alphabet[(x >> 6) & 63] : '=', out);
+            fputc(left > 2 ? alphabet[x & 63] : '=', out);
+        }
+    } else {
+        fputs("{\"text\":\"", out);
+        for (size_t i = 0; i < text.n; i++) {
+            unsigned char ch = text.p[i];
+            switch (ch) {
+            case '"':
+                fputs("\\\"", out);
+                break;
+            case '\\':
+                fputs("\\\\", out);
+                break;
+            case '\n':
+                fputs("\\n", out);
+                break;
+            case '\r':
+                fputs("\\r", out);
+                break;
+            case '\t':
+                fputs("\\t", out);
+                break;
+            case '\f':
+                fputs("\\f", out);
+                break;
+            case '\b':
+                fputs("\\b", out);
+                break;
+            default:
+                if (ch < 32)
+                    fprintf(out, "\\u%04x", ch);
+                else
+                    fputc(ch, out);
+            }
+        }
+    }
+    fputs("\"}", out);
+}
+
+static o_num og_time_ns(void) {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
+        o_fail("cannot read search timer");
+    return (o_num)ts.tv_sec * 1000000000 + ts.tv_nsec;
+}
+
+static void og_json_time(o_num ns) {
+    printf("{\"secs\":%llu,\"nanos\":%llu,\"human\":\"%.6fs\"}", ns / 1000000000, ns % 1000000000,
+           (double)ns / 1000000000.0);
+}
+
+static void og_json_stats(og_stats s) {
+    fputs("{\"elapsed\":", stdout);
+    og_json_time(s.elapsed);
+    printf(",\"searches\":%llu,\"searches_with_match\":%llu,\"bytes_searched\":%llu,"
+           "\"bytes_printed\":%llu,\"matched_lines\":%llu,\"matches\":%llu}",
+           s.searches, s.hits, s.searched, s.printed, s.lines, s.matches);
+}
+
+static void og_json_end(o_bytes path, o_num started, o_num bytes, o_num lines) {
+    og.file.elapsed = og_time_ns() - started;
+    og.file.searched = bytes;
+    og.file.searches = 1;
+    og.file.lines = lines;
+    og.file.hits = lines != 0;
+    if (og.file.printed) {
+        fputs("{\"type\":\"end\",\"data\":{\"path\":", stdout);
+        og_json_data(stdout, path);
+        fputs(",\"binary_offset\":null,\"stats\":", stdout);
+        og_json_stats(og.file);
+        fputs("}}\n", stdout);
+    }
+    og.total.elapsed += og.file.elapsed;
+    og.total.searches++;
+    og.total.hits += og.file.hits;
+    og.total.searched += bytes;
+    og.total.printed += og.file.printed;
+    og.total.lines += lines;
+    og.total.matches += og.file.matches;
+    og.file = (og_stats){0};
+}
+
+static void og_json_row(o_bytes path, og_row row, o_bytes line, og_pattern *match) {
+    char *record = NULL;
+    size_t size = 0;
+    FILE *out = open_memstream(&record, &size);
+    if (!out)
+        o_fail("cannot allocate JSON event");
+    if (!og.file.printed) {
+        fputs("{\"type\":\"begin\",\"data\":{\"path\":", out);
+        og_json_data(out, path);
+        fputs("}}\n", out);
+    }
+    fputs("{\"type\":\"match\",\"data\":{\"path\":", out);
+    og_json_data(out, path);
+    fputs(",\"lines\":", out);
+    og_json_data(out, (o_bytes){row.text.p, row.text.n + row.terminated});
+    fputs(",\"line_number\":", out);
+    if (og.hide_number)
+        fputs("null", out);
+    else
+        fprintf(out, "%llu", row.number);
+    fprintf(out, ",\"absolute_offset\":%llu,\"submatches\":[", row.offset);
+    size_t hits = 0;
+    for (; match; match = og_next(line, match)) {
+        PCRE2_SIZE *span = pcre2_get_ovector_pointer(match->match);
+        if (span[0] > span[1] || span[1] > line.n) {
+            og_error("invalid pattern span");
+            break;
+        }
+        if (!row.terminated && span[0] == line.n)
+            break;
+        if (hits++)
+            fputc(',', out);
+        fputs("{\"match\":", out);
+        og_json_data(out, (o_bytes){line.p + span[0], span[1] - span[0]});
+        fprintf(out, ",\"start\":%zu,\"end\":%zu}", span[0], span[1]);
+    }
+    og.file.matches += hits;
+    fputs("]}}\n", out);
+    if (ferror(out) || fclose(out))
+        o_fail("JSON event write failed");
+    if (!og.quiet) {
+        o_put_bytes((o_bytes){(unsigned char *)record, size}, 0);
+        og.file.printed += size;
+    }
+    free(record);
+}
+
 static void og_end(o_bool terminated) {
     if (!terminated && og.crlf)
         putchar_unlocked('\r');
@@ -579,13 +762,14 @@ static void og_flush_before(og_context *ctx, o_bytes path, og_row row) {
 static o_num o_search_file(o_bytes path) {
     if (!og.initialized)
         return og_error("call search_init first");
-    if (!og.max || (og.quiet && og.hit))
+    if (!og.max || (og.quiet && og.hit && og.mode != OG_JSON))
         return 1;
     FILE *f = og_open(path);
     if (!f)
         return 2;
     if (f == stdin)
         path = O_BYTES("<stdin>");
+    o_num start_time = og.mode == OG_JSON ? og_time_ns() : 0;
     o_bool prior_error = og.failed;
     og.failed = 0;
     char *buf = NULL;
@@ -620,8 +804,10 @@ static o_num o_search_file(o_bytes path) {
         if (og.failed)
             break;
         o_bool keep = selected < og.max && ((match != NULL) != og.invert);
-        if (!keep && og.stop && selected)
+        if (!keep && og.stop && selected) {
+            offset += n;
             break;
+        }
         if (!started && displaying && !binary && (og.passthru || keep)) {
             if (og.heading && og.filename) {
                 if (og.printed)
@@ -633,7 +819,9 @@ static o_num o_search_file(o_bytes path) {
         }
         if (keep) {
             selected++;
-            if (og.quiet || og.mode == OG_FILES || og.mode == OG_WITHOUT)
+            if (og.mode == OG_JSON)
+                og_json_row(path, row, line, match);
+            else if (og.quiet || og.mode == OG_FILES || og.mode == OG_WITHOUT)
                 break;
             if (displaying) {
                 if (binary) {
@@ -666,6 +854,8 @@ static o_num o_search_file(o_bytes path) {
     free(buf);
     if (f != stdin)
         fclose(f);
+    if (og.mode == OG_JSON)
+        og_json_end(path, start_time, offset, selected);
     o_bool hit = og.mode == OG_WITHOUT ? !selected : selected != 0;
     o_num status = og.failed ? 2 : hit ? 0 : 1;
     if (!og.failed && !og.quiet) {
@@ -684,6 +874,13 @@ static o_num o_search_file(o_bytes path) {
 }
 
 static o_num o_search_finish(void) {
+    if (og.mode == OG_JSON && og.initialized && og.max && og.start) {
+        fputs("{\"type\":\"summary\",\"data\":{\"elapsed_total\":", stdout);
+        og_json_time(og_time_ns() - og.start);
+        fputs(",\"stats\":", stdout);
+        og_json_stats(og.total);
+        fputs("}}\n", stdout);
+    }
     o_num status = og.quiet && og.hit ? 0 : og.failed ? 2 : og.hit ? 0 : 1;
     for (size_t i = 0; i < og.length; i++) {
         og_pattern *p = &og.patterns[i];
