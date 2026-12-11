@@ -13,6 +13,15 @@ CASES = [
     (["-F", "::", "{print $1,$NF}"], "hello::there::world\n"),
     (["-F", "", "{print NF,$1,$2}"], "xyz\n"),
     (["-v", "label=yes", '{ print label, "=", $0 }'], "1\n2\n"),
+    (["-F", ",", "{ s += $3 } END { print s }"], "x,y,3\nz,y,-1.25\n"),
+    (["BEGIN { x=4; print -2^2,2+3*4,x++,++x; x*=2; print x }"], ""),
+    (
+        ['BEGIN {FS=":"; OFS="|"} {n++; last=$1; sum += $2} END {print n, last, sum/NR, $NF}'],
+        "a:3\nb:2",
+    ),
+    (["{print $(NF-1), $1%3, $1+0}"], "13 hi bye\n2.5 foo bar\n"),
+    (["-v", "x=4", "BEGIN { print x+3 } END {print NR}"], "\n\n"),
+    (["BEGIN {print 1/0}"], ""),
 ]
 
 

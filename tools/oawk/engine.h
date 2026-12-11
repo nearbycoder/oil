@@ -32,15 +32,37 @@ typedef struct aw_node {
     aw_var *var;
 } aw_node;
 
-enum { AW_WORD = 256, AW_LITERAL, AW_NUMBER, AW_PRINT, AW_LIST, AW_RULE };
+enum {
+    AW_WORD = 256,
+    AW_LITERAL,
+    AW_NUMBER,
+    AW_PRINT,
+    AW_LIST,
+    AW_RULE,
+    AW_BEGIN,
+    AW_END,
+    AW_INC,
+    AW_DEC,
+    AW_NEG,
+    AW_POS,
+    AW_PREINC,
+    AW_PREDEC,
+    AW_SET,
+    AW_SETSUB,
+    AW_SETMUL,
+    AW_SETDIV,
+    AW_SETMOD,
+    AW_SETPOW
+};
 static struct {
     aw_block *code, *temp;
     aw_node *rules;
     aw_var *vars, *fs, *ofs, *ors, *nr, *fnr, *nf, *filename;
     const char *cursor, *word;
-    int token, depth, error, ready;
+    int token, depth, error, ready, reads;
     jmp_buf abort;
-    char *program, *input_path, *line;
+    char *program, *line;
+    size_t program_len;
     size_t line_cap, fields_cap, count;
     char **fields;
     FILE *file;
@@ -200,7 +222,7 @@ static void aw_split(char *line) {
     char *p = aw_copy(&aw.temp, line, strlen(line));
     const char *sep = aw_text(aw.fs->value);
     aw.count = 0;
-    aw_field(line);
+    aw_field(aw_copy(&aw.temp, line, strlen(line)));
     if (!strcmp(sep, " ")) {
         while (*p) {
             p += strspn(p, " \t\n");
@@ -304,6 +326,17 @@ static void aw_next(void) {
     } else {
         aw.token = c == '\n' ? ';' : c;
         p++;
+        if (c == '+' && *p == '+') {
+            aw.token = AW_INC;
+            p++;
+        } else if (c == '-' && *p == '-') {
+            aw.token = AW_DEC;
+            p++;
+        } else if (*p == '=' && strchr("+-*/%^", c)) {
+            const char *ops = "+-*/%^";
+            aw.token = AW_SET + (strchr(ops, c) - ops);
+            p++;
+        }
         aw.word = "";
     }
     aw.cursor = p;
@@ -324,6 +357,17 @@ static aw_node *aw_new(int op) {
     *n = (aw_node){.op = op};
     return n;
 }
+static int aw_precedence(int op) {
+    if (op == '=' || (op >= AW_SET && op <= AW_SETPOW))
+        return 1;
+    if (op == '+' || op == '-')
+        return 8;
+    if (op == '*' || op == '/' || op == '%')
+        return 9;
+    if (op == '^')
+        return 11;
+    return 0;
+}
 static aw_node *aw_expr(int min) {
     if (++aw.depth > 80)
         aw_fail("expression too deep");
@@ -335,12 +379,38 @@ static aw_node *aw_expr(int min) {
     } else if (aw.token == AW_LITERAL || aw.token == AW_NUMBER)
         aw_next();
     else if (aw_take('$'))
-        n->a = aw_expr(9);
-    else if (aw_take('(')) {
+        n->a = aw_expr(13);
+    else if (aw.token == '+' || aw.token == '-' || aw.token == AW_INC || aw.token == AW_DEC) {
+        int op = aw.token;
+        aw_next();
+        n->op = op == '-' ? AW_NEG : op == '+' ? AW_POS : op == AW_INC ? AW_PREINC : AW_PREDEC;
+        n->a = aw_expr(op == AW_INC || op == AW_DEC ? 12 : 10);
+    } else if (aw_take('(')) {
         n = aw_expr(1);
         aw_need(')');
     } else
         aw_fail("expected expression");
+    if (min <= 12 && (aw.token == AW_INC || aw.token == AW_DEC)) {
+        aw_node *post = aw_new(aw.token);
+        aw_next();
+        post->a = n;
+        n = post;
+    }
+    size_t length = 0;
+    for (;;) {
+        int prec = aw_precedence(aw.token);
+        if (prec < min)
+            break;
+        if (++length > 128)
+            aw_fail("expression too long");
+        aw_node *parent = aw_new(aw.token);
+        aw_next();
+        parent->a = n;
+        parent->b = aw_expr(prec + (prec != 1 && prec != 11));
+        if (prec == 1 && !n->var)
+            aw_fail("assignment requires variable");
+        n = parent;
+    }
     aw.depth--;
     return n;
 }
@@ -350,16 +420,19 @@ static aw_node *aw_block_parse(void) {
     while (aw.token != '}') {
         if (aw_take(';'))
             continue;
+        aw_node *stmt;
         if (!aw_keyword("print"))
-            aw_fail("expected print");
-        aw_next();
-        aw_node *stmt = aw_new(AW_PRINT);
-        aw_node **arg = &stmt->a;
-        if (aw.token != ';' && aw.token != '}') {
-            do {
-                *arg = aw_expr(1);
-                arg = &(*arg)->next;
-            } while (aw_take(','));
+            stmt = aw_expr(1);
+        else {
+            aw_next();
+            stmt = aw_new(AW_PRINT);
+            aw_node **arg = &stmt->a;
+            if (aw.token != ';' && aw.token != '}') {
+                do {
+                    *arg = aw_expr(1);
+                    arg = &(*arg)->next;
+                } while (aw_take(','));
+            }
         }
         *tail = stmt;
         tail = &stmt->next;
@@ -376,9 +449,35 @@ static void aw_parse(void) {
         if (aw_take(';'))
             continue;
         aw_node *r = aw_new(AW_RULE);
+        if (aw_keyword("BEGIN") || aw_keyword("END")) {
+            r->op = aw_keyword("BEGIN") ? AW_BEGIN : AW_END;
+            aw_next();
+        }
+        if (r->op != AW_BEGIN)
+            aw.reads = 1;
         r->b = aw_block_parse();
         *tail = r;
         tail = &r->next;
+    }
+}
+static aw_value aw_arithmetic(int op, double a, double b) {
+    if ((op == '/' || op == '%') && b == 0)
+        aw_fail("division by zero");
+    switch (op) {
+    case '+':
+        return aw_num(a + b);
+    case '-':
+        return aw_num(a - b);
+    case '*':
+        return aw_num(a * b);
+    case '/':
+        return aw_num(a / b);
+    case '%':
+        return aw_num(fmod(a, b));
+    case '^':
+        return aw_num(pow(a, b));
+    default:
+        aw_fail("invalid arithmetic");
     }
 }
 static aw_value aw_eval(aw_node *n) {
@@ -387,8 +486,51 @@ static aw_value aw_eval(aw_node *n) {
         return aw_num(strtod(n->word, NULL));
     case AW_LITERAL:
         return aw_str(n->word);
-    case AW_WORD:
-        return n->var->value;
+    case AW_WORD: {
+        aw_value v = n->var->value;
+        if (v.text)
+            v.text = aw_copy(&aw.temp, v.text, strlen(v.text));
+        return v;
+    }
+    case AW_NEG:
+    case AW_POS:
+        return aw_num(aw_double(aw_eval(n->a)) * (n->op == AW_NEG ? -1 : 1));
+    case AW_INC:
+    case AW_DEC:
+    case AW_PREINC:
+    case AW_PREDEC: {
+        aw_var *var = n->a->var;
+        if (!var)
+            aw_fail("increment requires variable");
+        double prev = aw_double(var->value);
+        aw_set(var, aw_num(prev + (n->op == AW_INC || n->op == AW_PREINC ? 1 : -1)));
+        return n->op == AW_INC || n->op == AW_DEC ? aw_num(prev) : var->value;
+    }
+    case '=':
+    case AW_SET:
+    case AW_SETSUB:
+    case AW_SETMUL:
+    case AW_SETDIV:
+    case AW_SETMOD:
+    case AW_SETPOW: {
+        aw_value right = aw_eval(n->b);
+        aw_var *var = n->a->var;
+        if (n->op != '=')
+            right =
+                aw_arithmetic("+-*/%^"[n->op - AW_SET], aw_double(var->value), aw_double(right));
+        aw_set(var, right);
+        return right;
+    }
+    case '+':
+    case '-':
+    case '*':
+    case '/':
+    case '%':
+    case '^': {
+        double a = aw_double(aw_eval(n->a));
+        double b = aw_double(aw_eval(n->b));
+        return aw_arithmetic(n->op, a, b);
+    }
     case '$': {
         double index = aw_double(aw_eval(n->a));
         if (!isfinite(index) || index < 0)
@@ -405,6 +547,10 @@ static void aw_exec(aw_node *n) {
             aw_exec(s);
         return;
     }
+    if (n->op != AW_PRINT) {
+        aw_eval(n);
+        return;
+    }
     if (!n->a && aw.count)
         fputs(aw.fields[0], stdout);
     for (aw_node *s = n->a; s; s = s->next) {
@@ -417,6 +563,20 @@ static void aw_exec(aw_node *n) {
         aw_fail("output error");
 }
 
+static void aw_run(int phase) {
+    for (aw_node *r = aw.rules; r; r = r->next)
+        if (r->op == phase)
+            aw_exec(r->b);
+}
+static void aw_append(const char *s, size_t len) {
+    if (len > PTRDIFF_MAX - aw.program_len - 2 || memchr(s, 0, len))
+        aw_fail("invalid program");
+    aw.program = aw_resize(aw.program, aw.program_len + len + 2);
+    memcpy(aw.program + aw.program_len, s, len);
+    aw.program_len += len;
+    aw.program[aw.program_len++] = 10;
+    aw.program[aw.program_len] = 0;
+}
 static o_num o_awk_option(o_bytes name, o_bytes value) {
     if (aw.ready || aw.error)
         return 2;
@@ -429,6 +589,21 @@ static o_num o_awk_option(o_bytes name, o_bytes value) {
     else if (!strcmp(opt, "v")) {
         if (!aw_assignment(s))
             aw_fail("expected name=value");
+    } else if (!strcmp(opt, "f")) {
+        aw.file = !strcmp(s, "-") ? stdin : fopen(s, "r");
+        if (!aw.file)
+            aw_fail("could not open program");
+        ssize_t n;
+        while ((n = getline(&aw.line, &aw.line_cap, aw.file)) >= 0) {
+            if (n && aw.line[n - 1] == 10)
+                n--;
+            aw_append(aw.line, n);
+        }
+        if (ferror(aw.file))
+            aw_fail("program read failed");
+        if (aw.file != stdin)
+            fclose(aw.file);
+        aw.file = NULL;
     } else
         aw_fail("unknown option");
     return 0;
@@ -439,9 +614,11 @@ static o_num o_awk_init(o_bytes program) {
     if (setjmp(aw.abort))
         return 2;
     aw_defaults();
-    aw.cursor = aw_arg(program);
+    aw_append(aw_arg(program), program.n);
+    aw.cursor = aw.program;
     aw_parse();
     aw.ready = 1;
+    aw_run(AW_BEGIN);
     return 0;
 }
 static o_num o_awk_input(o_bytes path) {
@@ -449,6 +626,8 @@ static o_num o_awk_input(o_bytes path) {
         return 2;
     if (setjmp(aw.abort))
         return 2;
+    if (!aw.reads)
+        return 0;
     char *s = aw_arg(path);
     if (aw_assignment(s))
         return 0;
@@ -465,10 +644,9 @@ static o_num o_awk_input(o_bytes path) {
             aw_fail("binary record unsupported");
         aw_set(aw.nr, aw_num(aw_double(aw.nr->value) + 1));
         aw_set(aw.fnr, aw_num(aw_double(aw.fnr->value) + 1));
-        aw_split(aw.line);
-        for (aw_node *r = aw.rules; r; r = r->next)
-            aw_exec(r->b);
         aw_clear(&aw.temp);
+        aw_split(aw.line);
+        aw_run(AW_RULE);
     }
     if (ferror(aw.file))
         aw_fail("read failed");
@@ -478,6 +656,8 @@ static o_num o_awk_input(o_bytes path) {
     return 0;
 }
 static o_num o_awk_finish(void) {
+    if (aw.ready && !aw.error && !setjmp(aw.abort))
+        aw_run(AW_END);
     int status = aw.error;
     if (aw.file && aw.file != stdin)
         fclose(aw.file);
