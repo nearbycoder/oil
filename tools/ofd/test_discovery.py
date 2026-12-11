@@ -258,6 +258,24 @@ def verify():
             check(long, "", path, cwd=listing)
         check(long, "missing", cwd=listing)
         check(["batch-size=1"], cwd=listing)
+        env.pop("LS_COLORS", None)
+        env.pop("COLUMNS", None)
+        env["TERM"] = "dumb"
+        check([*long, "color=always"], cwd=listing)
+        env["TERM"] = "xterm"
+        for colors in (None, "di=31:ln=32:fi=34:*.txt=35:or=33:ex=36:pi=37:mi=95:mh=90",
+                       "di=01;34:ln=target:or=31:fi=32:mi=33:*.txt=00", "di=31:fi=32",
+                       "di=31:no=35:ln=32:fi=34:or=33", "di=31:fi=3:*.txt=:ln=target:ex="):
+            if colors is not None:
+                env["LS_COLORS"] = colors
+            for flags in ([], ["batch-size=4"], ["follow"], ["hyperlink=always"]):
+                check([*long, "color=always", *flags], cwd=listing)
+        env["LS_COLORS"] = "di=31:ln=32:fi=34:or=33:mi=35"
+        for width in ("32", "64", "160", "240"):
+            env["COLUMNS"] = width
+            check([*long, "color=always"], cwd=listing)
+        env.pop("COLUMNS")
+        env.pop("LS_COLORS", None)
         for style in ("locale", "long-iso", "iso", "full-iso", "+%s.%N", "not-a-time-style"):
             env["TIME_STYLE"] = style
             check(long, cwd=listing)

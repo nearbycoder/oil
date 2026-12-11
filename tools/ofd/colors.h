@@ -3,7 +3,7 @@
 enum ofd_ink {
     INK_NORMAL, INK_FILE, INK_DIR, INK_LINK, INK_ORPHAN, INK_PIPE, INK_SOCKET,
     INK_BLOCK, INK_CHAR, INK_EXEC, INK_UID, INK_GID, INK_MULTI, INK_STICKY,
-    INK_WRITABLE, INK_BOTH, INK_COUNT
+    INK_WRITABLE, INK_BOTH, INK_MISSING, INK_COUNT
 };
 
 typedef struct {
@@ -17,7 +17,7 @@ struct ofd_palette {
     char *storage;
     ofd_suffix_color *suffixes;
     size_t count, capacity;
-    o_bool built_in, file_override;
+    o_bool built_in, link_target, declared[INK_COUNT];
 };
 
 static o_bool ofd_sgr_number(const char **pos, unsigned *value) {
@@ -39,9 +39,16 @@ static o_bool ofd_sgr_number(const char **pos, unsigned *value) {
 // The terminal renderer emits attributes in numeric order, followed by
 // background then foreground. Bright ANSI colors use palette entries 8–15.
 static void ofd_parse_style(const char *p, char style[64]) {
+    *style = 0;
+    // The long listing preserves numeric field spelling and order.
+    if (ofd.details) {
+        size_t n = strspn(p, "0123456789;");
+        if (n < 64 && !p[n])
+            memcpy(style, p, n + 1);
+        return;
+    }
     char colors[2][20] = {{0}};
     unsigned attributes = 0;
-    *style = 0;
     while (*p) {
         unsigned n;
         if (!ofd_sgr_number(&p, &n))
@@ -90,9 +97,15 @@ static void ofd_color_setup(void) {
                     (ofd.color == OFD_AUTO && (!disabled || !*disabled) && isatty(STDOUT_FILENO));
     if (ofd.hyperlink_set && ofd.hyperlink == OFD_AUTO && active)
         ofd.hyperlink = OFD_ALWAYS;
-    if (!active || ofd.format || ofd.details || ofd.quiet)
+    if (!active || ofd.format || ofd.quiet)
         return;
     const char *env = getenv("LS_COLORS");
+    if (ofd.details && (!env || !*env)) {
+        const char *term = getenv("TERM");
+        if (!term || !*term || !strcmp(term, "dumb"))
+            return;
+        env = "";
+    }
     ofd_palette *p = ofd.palette = o_resize(NULL, sizeof(*p));
     *p = (ofd_palette){
         .built_in = !env,
@@ -103,12 +116,20 @@ static void ofd_color_setup(void) {
             [INK_WRITABLE] = "42;34", [INK_BOTH] = "42;30",
         },
     };
+    if (ofd.details) {
+        *p = (ofd_palette){.colors = {
+            [INK_DIR] = "01;34", [INK_LINK] = "01;36", [INK_PIPE] = "33",
+            [INK_SOCKET] = "01;35", [INK_BLOCK] = "01;33", [INK_CHAR] = "01;33",
+            [INK_EXEC] = "01;32", [INK_UID] = "37;41", [INK_GID] = "30;43",
+            [INK_STICKY] = "37;44", [INK_WRITABLE] = "34;42", [INK_BOTH] = "30;42",
+        }};
+    }
     if (!env)
         env = "di=38;5;81:ln=38;5;203:or=48;5;203;38;5;16:so=48;5;203;38;5;16:"
               "pi=48;5;81;38;5;16:ex=1;38;5;203:st=0:tw=0";
     static const char *const keys[] = {
         "no", "fi", "di", "ln", "or", "pi", "so", "bd", "cd",
-        "ex", "su", "sg", "mh", "st", "ow", "tw",
+        "ex", "su", "sg", "mh", "st", "ow", "tw", "mi",
     };
     char *rest = p->storage = ofd_join("", env);
     while (rest) {
@@ -132,8 +153,11 @@ static void ofd_color_setup(void) {
             for (int i = 0; i < INK_COUNT; i++)
                 if (!strcmp(keys[i], key)) {
                     ofd_parse_style(value, p->colors[i]);
-                    if (i == INK_FILE)
-                        p->file_override = 1;
+                    p->declared[i] = 1;
+                    if (i == INK_LINK) {
+                        p->link_target = !strcmp(value, "target");
+                        p->declared[i] = !p->link_target;
+                    }
                     break;
                 }
         }
@@ -178,16 +202,23 @@ static const char *ofd_builtin_suffix(const char *name, size_t n) {
     return "";
 }
 
+static o_bool ofd_styled(enum ofd_ink ink) {
+    const char *style = ofd.palette->colors[ink];
+    return *style && strcmp(style, "0") && strcmp(style, "00");
+}
+
 static const char *ofd_ink(enum ofd_ink ink) {
     ofd_palette *p = ofd.palette;
-    if (*p->colors[ink] || (ink == INK_FILE && p->file_override))
+    if (ofd.details)
+        return *p->colors[ink] || p->declared[ink] ? p->colors[ink] : NULL;
+    if (*p->colors[ink] || (ink == INK_FILE && p->declared[ink]))
         return p->colors[ink];
     return p->colors[INK_NORMAL];
 }
 
 static const char *ofd_suffix_style(const char *name) {
     size_t n = strlen(name);
-    for (size_t i = 0; i < n;) {
+    for (size_t i = 0; !ofd.details && i < n;) {
         unsigned char c = name[i++];
         if (c >= 0x80 && !ofd_multibyte(c, name, n, &i))
             return "";
@@ -212,7 +243,7 @@ static const char *ofd_suffix_style(const char *name) {
             break;
         }
     }
-    return chosen && *chosen->style ? chosen->style : ofd_ink(INK_FILE);
+    return chosen && (ofd.details || *chosen->style) ? chosen->style : ofd_ink(INK_FILE);
 }
 
 static const char *ofd_name_style(const char *name, const struct stat *st, o_bool broken) {
@@ -220,16 +251,16 @@ static const char *ofd_name_style(const char *name, const struct stat *st, o_boo
     mode_t mode = st->st_mode;
     if (S_ISDIR(mode)) {
         o_bool sticky = mode & S_ISVTX, writable = mode & S_IWOTH;
-        if (sticky && writable && *p->colors[INK_BOTH])
+        if (sticky && writable && ofd_styled(INK_BOTH))
             return p->colors[INK_BOTH];
-        if (writable && *p->colors[INK_WRITABLE])
+        if (writable && ofd_styled(INK_WRITABLE))
             return p->colors[INK_WRITABLE];
-        if (sticky && *p->colors[INK_STICKY])
+        if (sticky && ofd_styled(INK_STICKY))
             return p->colors[INK_STICKY];
         return ofd_ink(INK_DIR);
     }
     if (S_ISLNK(mode))
-        return ofd_ink(broken && *p->colors[INK_ORPHAN] ? INK_ORPHAN : INK_LINK);
+        return ofd_ink(broken && ofd_styled(INK_ORPHAN) ? INK_ORPHAN : INK_LINK);
     if (S_ISFIFO(mode))
         return ofd_ink(INK_PIPE);
     if (S_ISSOCK(mode))
@@ -238,13 +269,13 @@ static const char *ofd_name_style(const char *name, const struct stat *st, o_boo
         return ofd_ink(INK_BLOCK);
     if (S_ISCHR(mode))
         return ofd_ink(INK_CHAR);
-    if ((mode & S_ISUID) && *p->colors[INK_UID])
+    if ((mode & S_ISUID) && ofd_styled(INK_UID))
         return p->colors[INK_UID];
-    if ((mode & S_ISGID) && *p->colors[INK_GID])
+    if ((mode & S_ISGID) && ofd_styled(INK_GID))
         return p->colors[INK_GID];
-    if ((mode & 0111) && *p->colors[INK_EXEC])
+    if ((mode & 0111) && ofd_styled(INK_EXEC))
         return p->colors[INK_EXEC];
-    if (st->st_nlink > 1 && *p->colors[INK_MULTI])
+    if (st->st_nlink > 1 && ofd_styled(INK_MULTI))
         return p->colors[INK_MULTI];
     return ofd_suffix_style(name);
 }
