@@ -73,6 +73,8 @@ function graph(
   unit,
   { spread = false, note = "", scale } = {},
 ) {
+  if (!entries.some((e) => e.role === "oil" && Number.isFinite(e.value)))
+    throw new Error("Missing Oil measurement for " + title);
   const max =
     scale ??
     Math.max(
@@ -135,6 +137,8 @@ function laboratory(results, metric, spread, commands = false) {
   const unit = ["ms", "ms", "MiB", "KiB"][metric];
   return Object.entries(results)
     .map(([key, { tools }]) => {
+      if (!tools.oil || !program[key])
+        throw new Error("Missing Oil program for " + key);
       const peers = Object.keys(tools).filter((k) => k !== "oil");
       const names = [
         "oil",

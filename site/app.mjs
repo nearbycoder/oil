@@ -233,34 +233,3 @@ Promise.all(sources.map(loadData))
   .catch(() => {
     $("samples-link").textContent = "View samples";
   });
-import { archive, archiveLabels, archiveView } from "./archive.mjs";
-async function historyCharts() {
-  const rows = await fetch("./archive.json").then((r) => r.json());
-  const families = archive(rows);
-  const names = Array.from(families.keys());
-  function display(groupIndex = 0) {
-    const { buttons, html } = archiveView(
-      families.get(names[family()]),
-      groupIndex,
-    );
-    $("groups").innerHTML = buttons;
-    $("archive-chart").innerHTML = html;
-  }
-  const family = picker($("family"), archiveLabels(rows), () => display());
-  $("groups").onclick = (e) => {
-    const button = e.target.closest("button");
-    if (!button) return;
-    const i = Array.from($("groups").children).indexOf(button);
-    const group = families.get(names[family()]);
-    for (const b of $("groups").children)
-      b.setAttribute("aria-pressed", b === button);
-    $("archive-chart").innerHTML = archiveView(group, i).html;
-  };
-  if (!$("groups").childElementCount) display();
-}
-historyCharts().catch(
-  () =>
-    $("archive-chart").childElementCount ||
-    ($("archive-chart").textContent =
-      "Archive unavailable. View the original data below."),
-);
