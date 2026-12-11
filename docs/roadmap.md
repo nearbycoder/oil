@@ -1,0 +1,137 @@
+# Oil · next 100
+
+This round starts at [04c2886](https://github.com/nearbycoder/oil/commit/04c2886b801c80b3d5663218f284dad97fe6b955).
+The first four items in each section are the initial parallel assignments.
+A check means the work landed and passed its stated checks. A speed change
+can land without winning against Blood. [The lab](../bench/README.md) records
+the measurements and remaining gaps for the general commands.
+
+## Discovery · ofd
+
+- [ ] 01. Skip redundant metadata lookups when directory entry types answer every active filter.
+- [ ] 02. Reuse path storage on recursive walks and verify deep paths survive buffer growth.
+- [ ] 03. Match literal extensions directly and keep case and repeated extension behavior consistent with fd.
+- [ ] 04. Test optimized traversal against fd with symlinks, explicit roots and metadata filters.
+- [ ] 05. Test conflicting nested ignore rules, including negations and escaped leading punctuation.
+- [ ] 06. Detect symlink cycles without suppressing distinct paths to a shared directory.
+- [ ] 07. Add a long listing mode and compare permissions, sizes and timestamps under a fixed locale.
+- [ ] 08. Execute a user-supplied argument vector per result and test spaces, quotes and leading hyphens.
+- [ ] 09. Support bounded parallel traversal and test result sets at one, two and eight workers.
+- [ ] 10. Measure peak memory and first-result latency on a generated million-entry tree.
+
+## Text processing · oawk
+
+- [ ] 11. Reduce interpreter work repeated for every input record and time both tabular workloads.
+- [ ] 12. Avoid eager copies of read-only fields with single-byte separators.
+- [ ] 13. Accelerate numeric field accumulation while retaining coercion and rounding behavior.
+- [ ] 14. Compare mutation, assignment, separators and difficult numeric cases against gawk.
+- [ ] 15. Add GNU CSV input with quoted delimiters, escaped quotes and embedded newlines.
+- [ ] 16. Make paragraph mode stream records without buffering an entire input file.
+- [ ] 17. Test UTF-8 length, index and substring positions against gawk under a UTF-8 locale.
+- [ ] 18. Support nested arrays and test deletion and iteration across inner arrays.
+- [ ] 19. Implement and test sorted array traversal with PROCINFO["sorted_in"].
+- [ ] 20. Port a complete streaming field reader to freestanding Oil and compare its output with the host reader.
+
+## JSON · ojq
+
+- [ ] 21. Profile parsing, filtering and output costs for the general JSON command.
+- [ ] 22. Accelerate raw field projections at arbitrary keys and depths with a compatible fallback.
+- [ ] 23. Reduce streaming I/O overhead on multi-record JSON input and measure both projections.
+- [ ] 24. Test escapes, Unicode, duplicate keys, missing fields, malformed data, options and statuses against jq.
+- [ ] 25. Match jq exit status when a missing input file precedes valid data and the filter emits no values.
+- [ ] 26. Compare stream events for deeply nested empty arrays and objects against jq.
+- [ ] 27. Add a freestanding Oil tokenizer for JSON strings with surrogate pair and error-offset tests.
+- [ ] 28. Implement a checked numeric tokenizer in Oil covering exponent boundaries and invalid leading zeroes.
+- [ ] 29. Implement an iterative JSON reader in Oil and reject excessive nesting with a structured error.
+- [ ] 30. Run a raw field query end to end with the self-hosted compiler and no libjq.
+
+## Search · ogrep
+
+- [ ] 31. Reduce line-number formatting overhead for fixed-string search and time numbered matches.
+- [ ] 32. Avoid redundant copies or writes on matching lines and preserve output order.
+- [ ] 33. Check sparse and dense counts for correct output and compare elapsed time with the previous build.
+- [ ] 34. Exercise boundary-spanning matches, final records, context and binary fallback against rg.
+- [ ] 35. Combine multiline search and JSON output with byte-offset checks.
+- [ ] 36. Combine multiline search and before/after context without repeating overlapping records.
+- [ ] 37. Test Unicode case-insensitive literal searches for multi-byte and non-ASCII case pairs.
+- [ ] 38. Match rg ignore precedence across parent repositories and nested worktrees.
+- [ ] 39. Support parallel directory search with deterministic sorted output on request.
+- [ ] 40. Implement a freestanding Oil literal matcher that handles matches across input buffers.
+
+## Disk accounting · odu
+
+- [ ] 41. Add GNU du comparisons for timestamp options and custom time formats.
+- [ ] 42. Set fixed timestamps and verify nested directories, multiple roots and link policies.
+- [ ] 43. Repair timestamp discrepancies and retain a minimal native comparison for each repair.
+- [ ] 44. Verify threshold filtering before rounding and precedence between environment and explicit units.
+- [ ] 45. Traverse trees deeper than the process descriptor limit with bounded open directories.
+- [ ] 46. Test unreadable subtrees as an unprivileged user and verify partial totals and status.
+- [ ] 47. Exercise sparse files larger than 4 GiB and compare allocated and apparent size reporting.
+- [ ] 48. Test cross-filesystem boundaries with a private mount namespace and no host mount changes.
+- [ ] 49. Compare human-readable and SI rounding at every unit transition through exabytes.
+- [ ] 50. Implement a freestanding Oil inode deduplicator and measure memory at a million entries.
+
+## Performance evidence
+
+- [ ] 51. Reject comparisons across incompatible platforms, reference versions or metric layouts.
+- [ ] 52. Reject incomplete studies, invalid medians, nonfinite samples and invalid regression margins.
+- [ ] 53. Generate a Markdown gap report ordered by absolute wall-time loss to Blood.
+- [ ] 54. Test the comparison CLI and fail on a lost lead even inside the noise allowance.
+- [ ] 55. Preserve the original general-command samples with the sources that produced them.
+- [ ] 56. Rebenchmark all eleven general workloads with 31 shuffled trials after checking each participant’s output.
+- [ ] 57. Publish the measured gaps and name the next experiment for each losing command.
+- [ ] 58. Compare peak memory and CPU costs alongside wall time in the regression report.
+- [ ] 59. Add paired uncertainty estimates for shuffled trials and test ties and extreme outliers.
+- [ ] 60. Publish a second full general-command run on physical ARM64 with pinned reference versions.
+
+## Self-hosted language and libraries
+
+- [ ] 61. Parse unsigned decimal text in Oil with explicit 63-bit overflow and invalid-digit errors.
+- [ ] 62. Parse and emit hexadecimal numbers in Oil and test round trips at the payload limit.
+- [ ] 63. Supply reusable ASCII classification and case-insensitive equality for byte strings.
+- [ ] 64. Run boundary tests on the new libraries using native executables built entirely by Oil.
+- [ ] 65. Preserve proven integer bounds across immutable local bindings.
+- [ ] 66. Bound loop indices using the checked upper limit without narrowing mutable accumulators.
+- [ ] 67. Merge numeric bounds from conditional branches and test overflow on either path.
+- [ ] 68. Report input file, line and column for errors in multi-file builds.
+- [ ] 69. Add machine-readable self-hosted diagnostics and test JSON escaping for file paths.
+- [ ] 70. Introduce checked byte slices in the freestanding compiler and reject invalid spans before use.
+
+## Effects and model testing
+
+- [ ] 71. Model a bounded queue, then demonstrate a broken and a repaired implementation.
+- [ ] 72. Model expiry with virtual time and reproduce a deadline bug and its repair.
+- [ ] 73. Check deterministic shrinking and replay the saved failures against both versions.
+- [ ] 74. Provide one executable verification command and document the limits of both models.
+- [ ] 75. Add a cancellation model and catch a callback delivered after cancellation.
+- [ ] 76. Test retry budgets against a deterministic service that fails the first N calls.
+- [ ] 77. Track resource release and catch duplicate closes and leaks during error recovery.
+- [ ] 78. Let a deferred plan require two independently typed services and diagnose omissions statically.
+- [ ] 79. Add a deadline combinator driven by an injected clock and test success at the boundary.
+- [ ] 80. Reject replay tokens for incompatible model revisions with a clear version diagnostic.
+
+## Targets and portability
+
+- [ ] 81. Check both ELF seeds offline for architecture, segment bounds, executable entry and permissions.
+- [ ] 82. Reject truncated, overlapping and out-of-range executable images in negative tests.
+- [ ] 83. Demonstrate self-compilation in a minimal filesystem without external tools or libraries.
+- [ ] 84. Compare scalar and byte-oriented program outputs across x64 and emulated ARM64.
+- [ ] 85. Default the self-hosted compiler to its own CPU and retain explicit cross-compilation.
+- [ ] 86. Test cross-target byte identity for stdin compilation and multi-file builds.
+- [ ] 87. Generate a minimal Windows x64 PE executable and verify its entry and section layout.
+- [ ] 88. Run an Oil stdout and argument smoke test on Windows with native OS calls.
+- [ ] 89. Generate a minimal ARM64 Mach-O and validate load commands and signing on macOS.
+- [ ] 90. Emit a standalone WebAssembly integer function directly from the self-hosted compiler.
+
+## Website and application examples
+
+- [ ] 91. Keep the custom menus visible near viewport edges and above clipping containers.
+- [ ] 92. Handle repeated-character navigation, Enter and Escape consistently in both pickers.
+- [ ] 93. Dismiss open pickers without stealing pointer focus and restore focus on keyboard cancellation.
+- [ ] 94. Test keyboard and focus behavior and reuse of the prerendered trigger without a browser dependency.
+- [ ] 95. Add a chart filter for workloads where Oil trails Blood, retaining the native result for context.
+- [ ] 96. Offer a CSV export of the displayed measurements with units, query names and sample counts.
+- [ ] 97. Expose a link to the prior general-command measurements next to the current study.
+- [ ] 98. Measure layout shift on reload at desktop and mobile sizes with delayed fonts and data.
+- [ ] 99. Build a keyboard-navigable list in [Crude](https://github.com/nearbycoder/crude) and replay focus transitions in its own repository.
+- [ ] 100. Render a Crude example on both Linux targets and compare the resulting pixel buffers byte for byte.
