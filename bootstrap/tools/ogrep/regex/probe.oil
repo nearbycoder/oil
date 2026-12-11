@@ -1,0 +1,23 @@
+// Three arguments per probe. The last contains single-digit values for
+// the pattern skip, initial offset, case mode and boundary mode.
+fn main() -> unit needs { native, args, stdout } {
+    for i in range(argc() / 3) {
+        let at = wrap_mul(i, 3);
+        let pattern = arg(at);
+        let text = arg(wrap_add(at, 1));
+        let options = arg(wrap_add(at, 2));
+        let skip = sat_sub(byte_or(options, 0, 48), 48);
+        let from = sat_sub(byte_or(options, 1, 48), 48);
+        let insensitive = put_cell(15, sat_sub(byte_or(options, 2, 48), 48));
+        let boundary = put_cell(10, sat_sub(byte_or(options, 3, 48), 48));
+        let start = 5242883;
+        for j in range(len(text)) {
+            let saved = packed_set(wrap_add(start, j), byte_or(text, j, 0));
+        };
+        regex_prepare(pattern, skip);
+        match regex_find(start, len(text), from) {
+            ok(offset) { write(offset); write(" "); print(cell(100)) }
+            err(code) { write("error "); print(code) }
+        }
+    }
+}

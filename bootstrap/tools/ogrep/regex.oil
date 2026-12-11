@@ -1,0 +1,73 @@
+// Freestanding ogrep matcher. The caller owns case and boundary modes
+// in slots 15 and 10. All results use byte offsets into packed input.
+fn regex_set(at: u64, value: u64) -> unit needs { native } {
+    let saved = put_cell(at, value);
+}
+
+fn regex_raw(index: u64) -> u64 needs { native } {
+    if index < cell(102) { cell(wrap_add(1200000, index)) } else { 256 }
+}
+
+fn regex_fold(c: u64) -> u64 needs { native } {
+    if cell(15) == 1 && c >= 65 && c <= 90 { wrap_add(c, 32) } else { c }
+}
+
+fn regex_input(start: u64, size: u64) -> bool {
+    let end = wrap_add(start, size);
+    start <= 33554432 && size <= sat_sub(33554432, start) &&
+        (size == 0 || ((end <= 800 || start >= 960) && (end <= 9600000 || start >= 10400000)))
+}
+
+fn regex_literal_at(start: u64, n: u64) -> bool needs { native } {
+    fold i in range(n) with same = true {
+        same && regex_fold(packed_get(wrap_add(start, i))) == regex_fold(regex_raw(i))
+    }
+}
+
+fn regex_literal_find(start: u64, size: u64, from: u64) -> result needs { native } {
+    let n = cell(102);
+    if n > wrap_sub(size, from) {
+        err(1)
+    } else {
+        let limit = wrap_add(start, wrap_sub(size, n));
+        regex_set(110, wrap_add(start, from));
+        regex_set(116, 0);
+        while cell(110) <= limit && cell(116) == 0 {
+            let pos = cell(110);
+            let next = if n != 0 && cell(15) == 0 {
+                packed_find(pos, wrap_add(wrap_sub(limit, pos), 1), regex_raw(0))
+            } else { pos };
+            if next <= limit && regex_literal_at(next, n) {
+                regex_set(116, wrap_add(next, 1))
+            };
+            regex_set(110, wrap_add(next, 1))
+        };
+        if cell(116) == 0 { err(1) } else {
+            regex_set(100, n);
+            ok(wrap_sub(wrap_sub(cell(116), 1), start) & 67108863)
+        }
+    }
+}
+
+fn regex_prepare(pattern: bytes, skip: u64) -> unit needs { native } {
+    regex_set(100, 0);
+    regex_set(101, 2);
+    let length = len(pattern);
+    let n = sat_sub(length, skip);
+    if skip <= length && n <= 8192 {
+        regex_set(102, n);
+        for i in range(n) {
+            regex_set(wrap_add(1200000, i), byte_or(pattern, wrap_add(skip, i), 0))
+        };
+        regex_set(101, 0)
+    }
+}
+
+fn regex_find(start: u64, size: u64, from: u64) -> result needs { native } {
+    regex_set(100, 0);
+    if cell(101) != 0 || !regex_input(start, size) {
+        err(2)
+    } else {
+        if from > size { err(1) } else { regex_literal_find(start, size, from) }
+    }
+}

@@ -1,0 +1,66 @@
+"""Compile and run the freestanding matcher on both Linux seeds."""
+
+import os
+import platform
+import subprocess
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+SEEDS = HERE.parents[2] / "seeds"
+ARCH = {"x86_64": "x64", "aarch64": "arm64"}[platform.machine()]
+OTHER = "arm64" if ARCH == "x64" else "x64"
+EMULATOR = os.environ.get("QEMU_AARCH64" if OTHER == "arm64" else "QEMU_X86_64")
+CASES = [
+    ("oil", "black oil", "6 3", ""),
+    ("oil", "oil and oil", "8 3", "01"),
+    ("oil", "OIL", "error 1", ""),
+    ("oil", "Olive OIL", "6 3", "001"),
+    ("-eabc", "abcd", "0 3", "2"),
+    ("", "abc", "3 0", "03"),
+    ("", "", "0 0", ""),
+    ("abc", "abc", "error 1", "04"),
+    ("oil", "a", "error 2", "4"),
+    ("ab", "aab", "1 2", ""),
+    ("油", "é油", "2 3", ""),
+    ("a" * 8193, "", "error 2", ""),
+]
+
+
+def runner(arch):
+    if arch == ARCH:
+        return []
+    if not EMULATOR:
+        raise SystemExit(f"Set QEMU_AARCH64 or QEMU_X86_64 to execute {arch}")
+    return [EMULATOR]
+
+
+def run(*cmd):
+    return subprocess.run(cmd, check=True, stdout=subprocess.PIPE, timeout=30).stdout
+
+
+def build(root, compiler, target):
+    binary = root / f"{compiler}-to-{target}"
+    run(*runner(compiler), SEEDS / f"oil-linux-{compiler}", "build",
+        HERE.parent / "regex.oil", HERE / "probe.oil", "-o", binary, "--target", f"linux-{target}")
+    return binary
+
+
+def verify():
+    with tempfile.TemporaryDirectory() as tmp:
+        for arch in (ARCH, OTHER):
+            binary = build(Path(tmp), ARCH, arch)
+            other = build(Path(tmp), OTHER, arch)
+            assert binary.read_bytes() == other.read_bytes(), f"{arch} seed output differs"
+            for i in range(0, len(CASES), 100):
+                batch = CASES[i:i+100]
+                args = [arg for pattern, text, _, options in batch for arg in (pattern, text, options)]
+                lines = run(*runner(arch), binary, *args).decode().splitlines()
+                assert len(lines) == len(batch), (arch, lines[:4])
+                for case, actual in zip(batch, lines):
+                    assert case[2] == actual, (arch, str(case)[:180], actual)
+            print(f"{arch}: {len(CASES)} matches, identical compiler output")
+
+
+if __name__ == "__main__":
+    verify()
