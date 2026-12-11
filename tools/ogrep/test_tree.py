@@ -141,9 +141,20 @@ def glob_rules(check, root):
         check([*options, "glob=[[:alpha:]]"], ".", cwd=root, exact=True)
         for glob in ["!a", "*.rs", "!*.rs", "#x", "", "!", "*"]:
             check([*options, "glob-not=" + glob], ".", cwd=root, exact=True)
-    for rule in ["[", "[ab", "{ab", "[]", "[z-a]", r"\!a", r"\#x", "space\\ ", r"star\*", "a\\"]:
+    for rule in [
+        "[", "[ab", "{ab", "[]", "[z-a]", r"\!a", r"\#x", "space\\ ", r"star\*", "a\\",
+        "[[[", "[[ab", "[" * 200, "[[[*a", "[[[]", "[][[",
+    ]:
         (root / ".ignore").write_text(f"abc\n{rule}\na.rs\n")
         check(options, ".", cwd=root, exact=True)
+    # A malformed line from an untrusted checkout must not require a scan
+    # of its remaining bytes for each '[' or discard the following rule.
+    (root / ".ignore").write_text("[" * 200_000 + "\nabc\n")
+    result = subprocess.run(
+        [root.parent / "tree", "files", "no-ignore-messages", "--", "."],
+        cwd=root, capture_output=True, timeout=5,
+    )
+    assert result.returncode == 0 and b"./abc" not in result.stdout.splitlines(), result
 
 
 def literal_rules(check, root):

@@ -43,7 +43,7 @@ static pcre2_code *ot_compile(const char *s, size_t n, o_bool fold, ot_syntax sy
         return NULL;
     char *out = stpcpy(regex, "\\A");
     char *branch[128];
-    size_t braces = 0;
+    size_t braces = 0, literal_brackets_until = 0;
     for (size_t i = 0; i < n; i++) {
         char c = s[i];
         if (c == '*') {
@@ -64,7 +64,12 @@ static pcre2_code *ot_compile(const char *s, size_t n, o_bool fold, ot_syntax sy
         } else if (c == '?')
             out = stpcpy(out, "[^/]");
         else if (c == '[') {
+            if (i < literal_brackets_until) {
+                out = stpcpy(out, "\\[");
+                continue;
+            }
             size_t start = i;
+            size_t first_posix = n;
             char *mark = out;
             *out++ = '[';
             if (i + 1 < n && (s[i + 1] == '!' || s[i + 1] == '^')) {
@@ -81,6 +86,8 @@ static pcre2_code *ot_compile(const char *s, size_t n, o_bool fold, ot_syntax sy
                     while (j < n && s[j] >= 'a' && s[j] <= 'z')
                         j++;
                     if (j + 1 < n && s[j] == ':' && s[j + 1] == ']') {
+                        if (first_posix == n)
+                            first_posix = i;
                         memcpy(out, s + i, j + 2 - i);
                         out += j + 2 - i;
                         i = j + 1;
@@ -95,6 +102,10 @@ static pcre2_code *ot_compile(const char *s, size_t n, o_bool fold, ot_syntax sy
                 // Ignore files allow unclosed classes as literal brackets.
                 if (syntax != OT_IGNORE)
                     goto invalid;
+                // No nested opening bracket can close before the first
+                // POSIX class. Avoid rescanning the same malformed tail
+                // for every '[' in a long ignore line.
+                literal_brackets_until = first_posix;
                 out = stpcpy(mark, "\\[");
                 i = start;
             } else
