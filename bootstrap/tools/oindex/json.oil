@@ -27,9 +27,12 @@ fn location(i: u64) -> unit needs { native, stdout } {
     write(get(token(i), 3));
     write("}")
 }
+fn symbol_id(d: u64) -> u64 { wrap_sub(d, 3000000) / 16 }
 fn signature(d: u64) -> unit needs { native, stdout } {
     write("{\"kind\":\"function\",\"name\":");
     name(cell(d));
+    write(",\"id\":");
+    write(symbol_id(d));
     location(cell(d));
     write(",\"start\":");
     write(start(get(d, 1)));

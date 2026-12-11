@@ -21,12 +21,43 @@ fn ident() -> u64 needs { native, stdout, args } {
     inc(7);
     i
 }
+fn same_name(a: u64, b: u64) -> bool needs { native } {
+    size(a) == size(b) && fold j in range(size(a)) with equal_byte = true {
+        equal_byte && src(wrap_add(start(a), j)) == src(wrap_add(start(b), j))
+    }
+}
+// FNV-1a selects a chain. Identifier bytes decide equality, including
+// collisions. The table stores declaration addresses. Zero ends a chain.
+fn bucket(i: u64) -> u64 needs { native } {
+    let h = fold j in range(size(i)) with v = 14695981039346656037 {
+        wrap_mul(v ^ src(wrap_add(start(i), j)), 1099511628211)
+    };
+    wrap_add(3400000, h & 65535)
+}
+fn resolve(i: u64) -> u64 needs { native } {
+    set(18, cell(bucket(i)));
+    while cell(18) != 0 && !same_name(i, cell(cell(18))) {
+        set(18, get(cell(18), 9))
+    };
+    cell(18)
+}
+fn register(d: u64) -> unit needs { native, args, stdout } {
+    if resolve(cell(d)) != 0 { syntax(cell(d), "duplicate_declaration") };
+    let index = bucket(cell(d));
+    put(d, 9, cell(index));
+    set(index, d)
+}
 fn parameters(d: u64) -> unit needs { native, stdout, args } {
     expect("(", "expected_parameters");
     while !here(")") {
         if get(d, 4) != 0 { expect(",", "expected_comma") };
         if get(d, 4) == 16 { syntax(cell(7), "parameter_limit") };
         let name = ident();
+        for i in range(get(d, 4)) {
+            if same_name(name, wrap_add(cell(d), wrap_add(2, wrap_mul(i, 4)))) {
+                syntax(name, "duplicate_parameter")
+            }
+        };
         expect(":", "expected_colon");
         let t = ident();
         inc(wrap_add(d, 4))
@@ -42,7 +73,13 @@ fn requirements(d: u64) -> unit needs { native, stdout, args } {
         put(d, 6, cell(7));
         while !here("}") {
             if get(d, 7) != 0 { expect(",", "expected_comma") };
+            if get(d, 7) == 256 { syntax(cell(7), "effect_limit") };
             let effect = ident();
+            for i in range(get(d, 7)) {
+                if same_name(effect, wrap_add(get(d, 6), wrap_mul(i, 2))) {
+                    syntax(effect, "duplicate_effect")
+                }
+            };
             inc(wrap_add(d, 7))
         };
         inc(7)
@@ -68,6 +105,7 @@ fn parse() -> unit needs { native, stdout, args } {
         if here("export") { inc(7); put(d, 8, 1) };
         expect("fn", "expected_declaration");
         set(d, ident());
+        register(d);
         parameters(d);
         requirements(d);
         body(d);

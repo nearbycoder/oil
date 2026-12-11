@@ -34,7 +34,7 @@ assert symbol.pop("location") == {"file": 0, "byte": 14, "endByte": 20, "combine
 assert source[symbol.pop("start"):symbol.pop("end")] == source.splitlines()[1]
 assert source[symbol.pop("bodyStart")] == ord("{")
 assert symbol == {
-    "kind": "function", "name": "test_2", "exported": False, "parameters": [],
+    "kind": "function", "id": 0, "name": "test_2", "exported": False, "parameters": [],
     "returns": "bytes", "effects": []
 }
 doc = query(b"""export fn ready(n:u64, good:bool) -> bool { if good { true } else { false } }
@@ -100,4 +100,21 @@ for flag, value, wanted in [
 assert query(compiler, "--name", "main")["matched"] == 1
 for args in [("--name",), ("--effect", "1a"), ("--bad",), ("--name", "x" * 257), ("--prefix", "hi", "--effect", "fs")]:
     query(b"", *args, error="usage")
+query(b"fn f()->unit{} fn f()->unit{}", error="duplicate_declaration")
+query(b"fn f(x:u64,x:bytes)->unit{}", error="duplicate_parameter")
+query(b"fn f()->unit needs{args,stdout,args}{}", error="duplicate_effect")
+query(b"fn f(" + b",".join(f"x{i}:u64".encode() for i in range(17)) + b")->unit{}", error="parameter_limit")
+# Deliberately find a colliding pair and ensure both can be retrieved.
+seen = {}
+for i in range(65537):
+    key = f"func{i}"
+    h = 14695981039346656037
+    for byte in key.encode():
+        h = (h ^ byte) * 1099511628211 & 65535
+    if h in seen:
+        break
+    seen[h] = key
+collision = f"fn {key}()->unit{{}} fn {seen[h]}()->unit{{}}".encode()
+assert query(collision, "--name", seen[h])["declarations"][0]["id"] == 1
+query(collision + f"fn {key}()->unit{{}}".encode(), error="duplicate_declaration")
 print(f"Verified oindex on {command[-1]}")
