@@ -45,5 +45,9 @@ fn main() -> unit needs { args, stdout } {
             probe_emit(fixed_repeat(b, c, e, f));
             probe_emit(fixed_alternate(b, c, e, f))
         };
+        if equal(group, "paths") {
+            probe_emit(fixed_bezier2(a, b, c, e));
+            probe_emit(fixed_bezier3(a, b, c, d, e))
+        };
     }
 }

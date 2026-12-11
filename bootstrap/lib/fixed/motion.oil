@@ -144,3 +144,60 @@ export fn fixed_repeat(a: u64, b: u64, elapsed: u64, duration: u64) -> result {
 export fn fixed_alternate(a: u64, b: u64, elapsed: u64, duration: u64) -> result {
     fixed_cycle(a, b, elapsed, duration, true)
 }
+
+// Bernstein weights are nonnegative and sum to scale cubed. Split each
+// into base-10^6 limbs before multiplying by the encoded coordinates.
+// Each limb sum is at most 8*10^18, including unbounded-looking paths
+// between opposite corners of the representable coordinate range.
+fn fixed_weighted(a: u64, b: u64, c: u64, d: u64, w: u64, x: u64, y: u64, z: u64) -> u64 {
+    let ab = wrap_add(wrap_mul(a, w), wrap_mul(b, x));
+    let cd = wrap_add(wrap_mul(c, y), wrap_mul(d, z));
+    wrap_add(ab, cd)
+}
+
+fn fixed_bernstein(a: u64, b: u64, c: u64, d: u64, w: u64, x: u64, y: u64, z: u64) -> result {
+    let low = fixed_weighted(a, b, c, d, w % 1000000, x % 1000000, y % 1000000, z % 1000000);
+    let mid0 = fixed_weighted(a, b, c, d, (w / 1000000) % 1000000, (x / 1000000) % 1000000, (y / 1000000) % 1000000, (z / 1000000) % 1000000);
+    let high0 = fixed_weighted(a, b, c, d, w / 1000000000000, x / 1000000000000, y / 1000000000000, z / 1000000000000);
+    let mid = wrap_add(mid0, low / 1000000);
+    let high = wrap_add(high0, mid / 1000000);
+    let q = high / 1000000;
+    let rem = high % 1000000;
+    let tail = low % 1000000 != 0 || mid % 1000000 != 0;
+    let up = rem > 500000 || (rem == 500000 && (tail || q >= fixed_zero()));
+    if up { ok(wrap_add(q, 1) & 9223372036854775807) } else { ok(q & 9223372036854775807) }
+}
+
+export fn fixed_bezier2(a: u64, b: u64, c: u64, t: u64) -> result {
+    if !fixed_valid(a) || !fixed_valid(b) || !fixed_valid(c) || !fixed_valid(t) {
+        err(1)
+    } else {
+        if !fixed_progress(t) {
+            err(5)
+        } else {
+            let v = fixed_distance(t);
+            let u = wrap_sub(1000000, v);
+            let w = wrap_mul(wrap_mul(u, u), 1000000);
+            let x = wrap_mul(wrap_mul(u, v), 2000000);
+            let y = wrap_mul(wrap_mul(v, v), 1000000);
+            fixed_bernstein(a, b, c, 0, w, x, y, 0)
+        }
+    }
+}
+
+export fn fixed_bezier3(a: u64, b: u64, c: u64, d: u64, t: u64) -> result {
+    if !fixed_valid(a) || !fixed_valid(b) || !fixed_valid(c) || !fixed_valid(d) || !fixed_valid(t) {
+        err(1)
+    } else {
+        if !fixed_progress(t) {
+            err(5)
+        } else {
+            let v = fixed_distance(t);
+            let u = wrap_sub(1000000, v);
+            let uv = wrap_mul(3, wrap_mul(u, v));
+            let w = wrap_mul(wrap_mul(u, u), u);
+            let z = wrap_mul(wrap_mul(v, v), v);
+            fixed_bernstein(a, b, c, d, w, wrap_mul(uv, u), wrap_mul(uv, v), z)
+        }
+    }
+}

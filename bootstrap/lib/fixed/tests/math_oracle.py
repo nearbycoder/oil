@@ -198,6 +198,30 @@ def cycles():
         }
 
 
+def paths():
+    rng = Random(8143)
+    samples = [(rng.randrange(2*Z+1), rng.randrange(2*Z+1),
+                rng.randrange(2*Z+1), rng.randrange(2*Z+1), Z+rng.randint(0, S))
+               for _ in range(1024)]
+    for x in (*EDGE, Z+S//2, Z+S//2-1, Z+S//2+1):
+        for y in (Z, Z+1, Z+S//2, Z+S-1, Z+S, MAX_U64):
+            samples.append((0, 2*Z, x, Z, y))
+            samples.append((0, Z, 2*Z, x, y))
+    for a, b in product(range(Z-3, Z+4), repeat=2):
+        samples.append((a, a, b, b, Z+S//2))
+        samples.append((a, b, a, b, Z+S//2))
+    for a, b, c, d, t in samples:
+        q = cubic = "e1"
+        if valid(a, b, c, t):
+            v = Fraction(t-Z, S)
+            u = 1-v
+            q = Z+nearest(u*u*a+2*u*v*b+v*v*c-Z) if 0 <= v <= 1 else "e5"
+            if valid(d):
+                polynomial = u**3*a + 3*u*u*v*b + 3*u*v*v*c + v**3*d
+                cubic = Z+nearest(polynomial-Z) if 0 <= v <= 1 else "e5"
+        yield (a, b, c, d, t), {"quadratic": q, "cubic": cubic}
+
+
 if __name__ == "__main__":
     groups = {"root": roots}
     groups["lengths"] = lengths
@@ -206,5 +230,6 @@ if __name__ == "__main__":
     groups["hits"] = hits
     groups["easing"] = easing
     groups["cycles"] = cycles
+    groups["paths"] = paths
     count = sum(verify(sys.argv[1:], name, list(cases())) for name, cases in groups.items())
     print(f"{count} geometry and motion comparisons passed for {Path(sys.argv[-1]).name}")

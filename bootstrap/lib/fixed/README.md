@@ -180,3 +180,11 @@ error 5 for out-of-range progress.
   reverses each successive leg. Elapsed and duration are raw unsigned
   counts. Even a duration greater than half the largest u64 is valid.
   A zero duration returns error 3.
+
+### Bézier paths
+
+`fixed_bezier2(a, b, c, t)` and `fixed_bezier3(a, b, c, d, t)` evaluate
+one axis of a quadratic or cubic Bézier path. Pass control coordinates
+in order, including start and end. Use the same encoded progress `t`
+for each axis. Integer Bernstein weights preserve sub-tick contributions
+until the final rounding, including on curves crossing the origin.
