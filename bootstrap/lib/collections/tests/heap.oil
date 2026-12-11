@@ -1,0 +1,36 @@
+fn test_heap() -> unit needs { native } {
+    let max = 9223372036854775807;
+    let a = value(coll_arena(0, 521));
+    failure(heap_new(a, 258), 3);
+    let h = value(heap_new(a, 257));
+    expect(coll_space(a), 1);
+    failure(deque_push_front(h, 0), 2);
+    failure(heap_push(a, 0, 0), 2);
+    failure(heap_priority(h), 4);
+    failure(heap_pop(h), 4);
+    failure(heap_push(h, 0, 9223372036854775808), 5);
+    failure(heap_push(h, 9223372036854775808, 0), 5);
+    expect(heap_push(h, max, max), 1);
+    for i in range(256) {
+        let v = 255 - i;
+        expect(heap_push(h, v / 8, v), i + 2);
+        expect(heap_priority(h), v / 8);
+        expect(heap_peek(h), v)
+    };
+    failure(heap_push(h, 0, 0), 3);
+    for i in range(256) {
+        expect(heap_priority(h), i / 8);
+        expect(heap_pop(h), i)
+    };
+    expect(heap_priority(h), max);
+    expect(heap_pop(h), max);
+    failure(heap_peek(h), 4);
+    expect(heap_push(h, 4, 0), 1);
+    expect(heap_push(h, 1, 7), 2);
+    expect(heap_push(h, 1, 7), 3);
+    expect(heap_push(h, 1, 6), 4);
+    expect(heap_pop(h), 6);
+    expect(heap_pop(h), 7);
+    expect(heap_pop(h), 7);
+    expect(heap_pop(h), 0)
+}

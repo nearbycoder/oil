@@ -1,5 +1,6 @@
 fn main() -> unit needs { native } {
     test_arena();
     test_stack();
-    test_deque()
+    test_deque();
+    test_heap()
 }

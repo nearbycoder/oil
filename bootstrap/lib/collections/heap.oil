@@ -1,0 +1,114 @@
+// Min-heap ordered by (priority, value). Equal priorities come out in
+// ascending value order, independent of insertion order or architecture.
+fn heap_new(arena: u64, capacity: u64) -> result needs { native } {
+    coll_open(arena, capacity, 4)
+}
+
+fn heap_offset(i: u64) -> u64 { wrap_add(3, wrap_mul(i, 2)) }
+
+fn heap_before(h: u64, i: u64, j: u64) -> bool needs { native } {
+    let a = heap_offset(i);
+    let b = heap_offset(j);
+    let p = coll_read(h, a);
+    let q = coll_read(h, b);
+    p < q || (p == q && coll_read(h, wrap_add(a, 1)) < coll_read(h, wrap_add(b, 1)))
+}
+
+fn heap_pair(h: u64, i: u64, priority: u64, value: u64) -> unit needs { native } {
+    let at = heap_offset(i);
+    coll_write(h, at, priority);
+    coll_write(h, wrap_add(at, 1), value)
+}
+
+fn heap_move(h: u64, from: u64, dest: u64) -> unit needs { native } {
+    let at = heap_offset(from);
+    heap_pair(h, dest, coll_read(h, at), coll_read(h, wrap_add(at, 1)))
+}
+
+fn heap_swap(h: u64, i: u64, j: u64) -> unit needs { native } {
+    let at = heap_offset(i);
+    let priority = coll_read(h, at);
+    let v = coll_read(h, wrap_add(at, 1));
+    heap_move(h, j, i);
+    heap_pair(h, j, priority, v)
+}
+
+fn heap_best(h: u64, i: u64) -> u64 needs { native } {
+    let n = coll_count(h);
+    let left = wrap_add(wrap_mul(i, 2), 1);
+    let right = wrap_add(left, 1);
+    let better = if left < n && heap_before(h, left, i) { left } else { i };
+    if right < n && heap_before(h, right, better) { right } else { better }
+}
+
+// Cell 2 tracks a moving position. The count serves as the stop marker.
+fn heap_repair(h: u64, start: u64, up: bool) -> unit needs { native } {
+    let n = coll_count(h);
+    coll_write(h, 2, start);
+    while coll_read(h, 2) < n {
+        let i = coll_read(h, 2);
+        let next = if up {
+            let parent = sat_sub(i, 1) / 2;
+            if i > 0 && heap_before(h, i, parent) { parent } else { i }
+        } else {
+            heap_best(h, i)
+        };
+        if i == next {
+            coll_write(h, 2, n)
+        } else {
+            heap_swap(h, i, next);
+            coll_write(h, 2, next)
+        }
+    };
+    coll_write(h, 2, 0)
+}
+
+fn heap_push(h: u64, priority: u64, value: u64) -> result needs { native } {
+    if !coll_is(h, 4) {
+        err(2)
+    } else {
+        let n = coll_count(h);
+        if (priority | value) > 9223372036854775807 {
+            err(5)
+        } else {
+            if n == coll_limit(h) {
+                err(3)
+            } else {
+                heap_pair(h, n, priority, value);
+                let length = coll_resize(h, wrap_add(n, 1));
+                heap_repair(h, n, true);
+                length
+            }
+        }
+    }
+}
+
+fn heap_first(h: u64, priority: bool) -> result needs { native } {
+    if !coll_is(h, 4) {
+        err(2)
+    } else {
+        if coll_count(h) == 0 {
+            err(4)
+        } else {
+            ok(coll_read(h, if priority { 3 } else { 4 }) & 9223372036854775807)
+        }
+    }
+}
+
+fn heap_priority(h: u64) -> result needs { native } { heap_first(h, true) }
+fn heap_peek(h: u64) -> result needs { native } { heap_first(h, false) }
+
+fn heap_pop(h: u64) -> result needs { native } {
+    match heap_peek(h) {
+        ok(v) {
+            let last = wrap_sub(coll_count(h), 1);
+            coll_write(h, 1, last);
+            if last > 0 {
+                heap_move(h, last, 0);
+                heap_repair(h, 0, false)
+            };
+            ok(v)
+        }
+        err(code) { err(code) }
+    }
+}
