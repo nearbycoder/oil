@@ -1,0 +1,95 @@
+[
+  {
+    "name": "single file omits its name and prints an unterminated match",
+    "args": ["ready", "logs/été report.txt"],
+    "files": {
+      "logs/été report.txt": "ready first\nwaiting\nready last",
+      "logs/other.txt": "ready elsewhere\n"
+    },
+    "status": 0
+  },
+  {
+    "name": "forced filename keeps the dot prefix and NUL before byte columns",
+    "args": ["-H", "-0", "-n", "--column", "-o", "id=[0-9]+", "./lib/odd:λ.txt"],
+    "files": {
+      "lib/odd:λ.txt": "skip\né id=7 and id=42\n"
+    },
+    "status": 0
+  },
+  {
+    "name": "end of options protects a leading dash in both pattern and file",
+    "args": ["-F", "--", "-key[]", "-flags"],
+    "files": {
+      "-flags": "other\n-key[] = on\n-key2 = off\n"
+    },
+    "status": 0
+  },
+  {
+    "name": "explicit hidden file overrides ignore rules and a negative glob",
+    "args": ["-g", "!*.tmp", "token", ".cache/test.tmp"],
+    "files": {
+      ".ignore": ".cache/\n",
+      ".cache/test.tmp": "token in cache\n"
+    },
+    "status": 0
+  },
+  {
+    "name": "multiple file operands show the path even when only one matches",
+    "args": ["error", "old/run.log", "new/run.log"],
+    "files": {
+      "old/run.log": "ok\n",
+      "new/run.log": "ok\nerror here\n"
+    },
+    "status": 0
+  },
+  {
+    "name": "suppressed filenames still reset line numbers for each file",
+    "args": ["-I", "-n", "--sort", "path", "tag", "z.txt", "a.txt"],
+    "files": {
+      "a.txt": "intro\n\ntag first\n",
+      "z.txt": "tag second\nend\ntag last"
+    },
+    "status": 0
+  },
+  {
+    "name": "per-file match counts include empty files and nonmatching files",
+    "args": ["--count-matches", "--include-zero", "ab", "many", "none", "empty"],
+    "files": {
+      "many": "abab\nabc\n",
+      "none": "acb\n",
+      "empty": ""
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "headings separate context groups across files and skip nonmatches",
+    "args": ["--heading", "--sort", "path", "-n", "-C", "1", "hit", "c", "a", "b"],
+    "files": {
+      "a": "hit one\nafter\nskip\nbefore\nhit two\n",
+      "b": "unrelated\n",
+      "c": "hit three\nlast"
+    },
+    "status": 0
+  },
+  {
+    "name": "pattern file supplies multiple expressions without becoming a search path",
+    "args": ["-f", "patterns.txt", "data.txt"],
+    "files": {
+      "patterns.txt": "^start\nend$",
+      "data.txt": "start up\nrestart now\nthe end\nending\n"
+    },
+    "status": 0
+  },
+  {
+    "name": "explicit symlink is searched under the supplied name without follow",
+    "args": ["-H", "entry", "current.log"],
+    "files": {
+      ".archive/run.log": "entry in archive\n"
+    },
+    "symlinks": {
+      "current.log": ".archive/run.log"
+    },
+    "status": 0
+  }
+]
