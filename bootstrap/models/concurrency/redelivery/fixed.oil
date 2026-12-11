@@ -1,0 +1,4 @@
+// Rehydrate the fast lookup set from the committed receipts.
+fn restore(committed: u64) -> u64 {
+    committed
+}

@@ -1,0 +1,68 @@
+// Three message IDs have distinct transfer amounts. The decimal digits
+// after the balance are the durable receipt mask and the in-memory cache.
+fn mask(actor: u64) -> u64 {
+    if actor == 0 { 1 } else { if actor == 1 { 2 } else { 4 } }
+}
+
+fn amount(actor: u64) -> u64 {
+    if actor == 0 { 1 } else { if actor == 1 { 10 } else { 100 } }
+}
+
+fn unseen(state: u64, actor: u64) -> result {
+    if (state % 10 & mask(actor)) == 0 { ok(state & 65535) } else { err(1) }
+}
+
+// The balance change and its receipt are one atomic event.
+fn commit(state: u64, actor: u64) -> result {
+    let balance = wrap_add(state / 100, amount(actor));
+    let receipts = ((state / 10) % 10) | mask(actor);
+    ok(wrap_add(wrap_mul(balance, 100), wrap_mul(receipts, 11)) & 65535)
+}
+
+fn advance(state: u64, action: u64, actor: u64, now: u64) -> u64 {
+    if action == 1 {
+        let recovered = restore((state / 10) % 10);
+        wrap_add(wrap_sub(state, state % 10), recovered)
+    } else {
+        let transfer = and_then(defer(unseen, state), commit);
+        match run(transfer, actor) {
+            ok(updated) { updated }
+            err(duplicate) { state }
+        }
+    }
+}
+
+fn visible(state: u64) -> u64 {
+    state / 100
+}
+
+// Each transfer sets its own decimal place to one. Restarts are invisible.
+fn expected(state: u64, action: u64, actor: u64, now: u64) -> u64 {
+    if action == 1 { state } else {
+        if actor == 0 {
+            if state % 10 == 0 { wrap_add(state, 1) } else { state }
+        } else {
+            if actor == 1 {
+                if (state / 10) % 10 == 0 { wrap_add(state, 10) } else { state }
+            } else { if state < 100 { wrap_add(state, 100) } else { state } }
+        }
+    }
+}
+
+fn valid(state: u64) -> bool {
+    let cache = state % 10;
+    let durable = (state / 10) % 10;
+    let balance = state / 100;
+    cache <= 7 && durable <= 7 && (cache & durable) == cache &&
+        balance <= 111 && balance % 10 <= 1 && (balance / 10) % 10 <= 1 && balance / 100 <= 1
+}
+
+model DurableReceipt {
+    initial 0;
+    actions 2;
+    actors 3;
+    step advance;
+    reference expected;
+    observe visible;
+    invariant valid;
+}

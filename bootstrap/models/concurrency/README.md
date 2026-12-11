@@ -105,3 +105,11 @@ when there is credit. Action 1 acknowledges every frame through that
 number. The [failure](pressure/failure.json) counts the first frame twice.
 The reference derives the window directly from the number sent and the
 last cumulative acknowledgement. Those values form the two observed digits.
+
+## Redelivery after restart
+
+In [redelivery](redelivery/model.oil), action 0 applies the transfer
+identified by the actor. Action 1 restarts the consumer. The persisted
+balance and receipt mask change atomically. Replaying an ID after restart
+must leave the balance unchanged. A typed deferred plan skips the commit
+for a duplicate. This model assumes atomic storage and includes no disk I/O.
