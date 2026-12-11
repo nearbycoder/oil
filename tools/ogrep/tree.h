@@ -14,19 +14,27 @@ typedef struct ot_rule {
 } ot_rule;
 
 // Convert only glob syntax. Never interpret a path component as a regex.
-static pcre2_code *ot_compile(const char *s, size_t n, o_bool fold) {
+typedef enum { OT_GLOB, OT_IGNORE, OT_TYPE } ot_syntax;
+
+static pcre2_code *ot_compile(const char *s, size_t n, o_bool fold, ot_syntax syntax) {
     if (n > (PTRDIFF_MAX - 8) / 10)
         return NULL;
     char *regex = malloc(10 * n + 8);
     if (!regex)
         return NULL;
     char *out = stpcpy(regex, "\\A");
+    char *branch[128];
     size_t braces = 0;
     for (size_t i = 0; i < n; i++) {
         char c = s[i];
         if (c == '*') {
-            if (i + 1 < n && s[i + 1] == '*') {
+            // Only a path component consisting of exactly ** spans slashes.
+            size_t start = i;
+            while (i + 1 < n && s[i + 1] == '*')
                 i++;
+            if (i == start + 1 &&
+                (!start || s[start - 1] == '/' || (braces && out == branch[braces - 1])) &&
+                (i + 1 == n || s[i + 1] == '/' || (braces && strchr(",}", s[i + 1])))) {
                 if (i + 1 < n && s[i + 1] == '/') {
                     out = stpcpy(out, "(?:.*/)?");
                     i++;
@@ -37,30 +45,63 @@ static pcre2_code *ot_compile(const char *s, size_t n, o_bool fold) {
         } else if (c == '?')
             out = stpcpy(out, "[^/]");
         else if (c == '[') {
+            size_t start = i;
+            char *mark = out;
             *out++ = '[';
-            if (i + 1 < n && s[i + 1] == '!') {
+            if (i + 1 < n && (s[i + 1] == '!' || s[i + 1] == '^')) {
                 *out++ = '^';
                 i++;
             }
+            if (i + 1 < n && s[i + 1] == ']') {
+                out = stpcpy(out, "\\]");
+                i++;
+            }
             while (++i < n && s[i] != ']') {
+                if (s[i] == '[' && i + 1 < n && s[i + 1] == ':') {
+                    size_t j = i + 2;
+                    while (j < n && s[j] >= 'a' && s[j] <= 'z')
+                        j++;
+                    if (j + 1 < n && s[j] == ':' && s[j + 1] == ']') {
+                        memcpy(out, s + i, j + 2 - i);
+                        out += j + 2 - i;
+                        i = j + 1;
+                        continue;
+                    }
+                }
                 if (s[i] == '\\' || s[i] == '[')
                     *out++ = '\\';
                 *out++ = s[i];
             }
-            if (i == n)
-                goto invalid;
-            *out++ = ']';
+            if (i == n) {
+                // Ignore files allow unclosed classes as literal brackets.
+                if (syntax != OT_IGNORE)
+                    goto invalid;
+                out = stpcpy(mark, "\\[");
+                i = start;
+            } else
+                *out++ = ']';
         } else if (c == '{') {
+            if (braces == sizeof branch / sizeof *branch)
+                goto invalid;
             out = stpcpy(out, "(?:");
-            braces++;
-        } else if (c == '}' && braces) {
+            branch[braces++] = out;
+        } else if (c == '}') {
+            if (!braces)
+                goto invalid;
+            if (out == branch[--braces] && out[-1] == '|')
+                out--;
             *out++ = ')';
-            braces--;
-        } else if (c == ',' && braces)
-            *out++ = '|';
-        else {
-            if (c == '\\' && i + 1 < n)
-                c = s[++i];
+        } else if (c == ',' && braces) {
+            if (out != branch[braces - 1]) {
+                *out++ = '|';
+                branch[braces - 1] = out;
+            }
+        } else {
+            if (c == '\\') {
+                if (++i == n)
+                    goto invalid;
+                c = s[i];
+            }
             if (strchr("\\.+()[]{}?*^$|", c))
                 *out++ = '\\';
             *out++ = c;
@@ -81,30 +122,33 @@ invalid:
     return NULL;
 }
 
-static o_num ot_add(ot_rule **rules, const char *s, size_t n, size_t base, o_bool ignore,
-                    o_bool fold) {
-    o_bool invert = n && *s == '!';
-    if (invert) {
-        n--;
-        s++;
+static o_num ot_add(ot_rule **rules, const char *s, size_t n, size_t base, ot_syntax syntax,
+                    o_bool exclude, o_bool fold) {
+    o_bool dir = 0, relative = 0;
+    if (syntax != OT_TYPE) {
+        if (n && *s == '!') {
+            exclude = !exclude;
+            n--;
+            s++;
+        }
+        dir = n && s[n - 1] == '/';
+        if (dir)
+            n--;
+        relative = memchr(s, '/', n) != NULL;
+        if (n && *s == '/') {
+            n--;
+            s++;
+        }
     }
-    o_bool dir = n && s[n - 1] == '/';
-    if (dir)
-        n--;
-    o_bool relative = memchr(s, '/', n) != NULL;
-    if (n && *s == '/') {
-        n--;
-        s++;
-    }
-    pcre2_code *code = ot_compile(s, n, fold);
+    pcre2_code *code = ot_compile(s, n, fold, syntax);
     if (!code)
-        return og_error("invalid glob");
+        return syntax == OT_IGNORE ? 1 : og_error("invalid glob");
     ot_rule *rule = malloc(sizeof *rule);
     if (!rule) {
         pcre2_code_free(code);
         return og_error("allocation failed");
     }
-    *rule = (ot_rule){*rules, code, base, ignore != invert, relative, dir};
+    *rule = (ot_rule){*rules, code, base, exclude, relative, dir};
     *rules = rule;
     return 0;
 }
@@ -122,7 +166,18 @@ static void ot_pop(ot_rule **rules, ot_rule *end) {
 // its own stack because a parent .rgignore beats even a child's .ignore.
 enum { OT_RG, OT_DOT, OT_GIT, OT_EXCLUDE, OT_SCOPED, OT_GLOBAL = OT_SCOPED, OT_EXTRA, OT_SOURCES };
 
+// Some switches change earlier arguments (notably --glob-case-insensitive
+// and --no-ignore-files). Retain owned copies until all flags are known.
+typedef enum { OT_INCLUDE, OT_EXCLUDE_GLOB, OT_ICASE, OT_FILE } ot_action;
+typedef struct ot_arg {
+    struct ot_arg *next;
+    ot_action action;
+    char text[];
+} ot_arg;
+
 static struct {
+    ot_arg *first, *last;
+    o_bool glob_case;
     ot_rule *globs, *types, *ignore[OT_SOURCES];
     char *absolute, *cwd;
     size_t prefix, capacity, root_skip, cwd_len;
@@ -206,11 +261,9 @@ static o_bool ot_skip(const FTSENT *e) {
         return glob < 0;
     if (!dir && ot.positive)
         return 1;
-    if (!dir) {
-        int type = ot_select(ot.types, e);
-        if (type < 0 || (!type && ot.typed))
-            return 1;
-    }
+    int type = dir ? 0 : ot_select(ot.types, e);
+    if (type < 0 || (!dir && !type && ot.typed))
+        return 1;
     for (size_t i = 0; i < OT_SOURCES; i++) {
         if ((i == OT_GLOBAL && !ot.repository) || (i == OT_EXTRA && ot.no_files))
             continue;
@@ -218,7 +271,7 @@ static o_bool ot_skip(const FTSENT *e) {
         if (match)
             return match < 0;
     }
-    return !ot.hidden && e->fts_name[0] == '.';
+    return !type && !ot.hidden && e->fts_name[0] == '.';
 }
 
 // Read regular files only. A FIFO named .ignore must never block discovery.
@@ -245,15 +298,20 @@ static void ot_load(ot_rule **rules, const char *path, size_t base, o_bool expli
     char *line = NULL;
     size_t cap = 0;
     ssize_t length;
+    size_t number = 0;
     while ((length = getline(&line, &cap, file)) >= 0) {
+        number++;
         size_t n = length;
         while (n && (line[n - 1] == '\n' || line[n - 1] == '\r' ||
                      (line[n - 1] == ' ' && (n < 2 || line[n - 2] != '\\'))))
             --n;
         if (!n || line[0] == '#' || memchr(line, 0, n))
             continue;
-        if (ot_add(rules, line, n, base, 1, !explicit && ot.ignore_case))
+        o_num status = ot_add(rules, line, n, base, OT_IGNORE, 1, !explicit && ot.ignore_case);
+        if (status == 2)
             break;
+        if (status == 1 && !og.no_messages)
+            fprintf(stderr, "ogrep: %s: line %zu: invalid glob\n", path, number);
     }
     free(line);
     fclose(file);
@@ -501,6 +559,46 @@ static o_num ot_directory(ot_scope **scope, const FTSENT *e) {
     return ot_enter(scope, e->fts_path, 0, n);
 }
 
+static o_num ot_defer(ot_action action, o_bytes arg) {
+    if (arg.n >= PTRDIFF_MAX - sizeof(ot_arg) || (arg.n && memchr(arg.p, 0, arg.n)))
+        return og_error("invalid argument");
+    ot_arg *item = malloc(sizeof *item + arg.n + 1);
+    if (!item)
+        return og_error("allocation failed");
+    item->next = NULL;
+    item->action = action;
+    if (arg.n)
+        memcpy(item->text, arg.p, arg.n);
+    item->text[arg.n] = 0;
+    if (ot.last)
+        ot.last->next = item;
+    else
+        ot.first = item;
+    ot.last = item;
+    return 0;
+}
+
+static o_num ot_apply(void) {
+    for (ot_arg *item = ot.first; item; item = item->next) {
+        char *s = item->text;
+        if (item->action == OT_FILE) {
+            if (!ot.no_files)
+                ot_load(&ot.ignore[OT_EXTRA], s, 0, 1);
+            continue;
+        }
+        o_bool negative = item->action == OT_EXCLUDE_GLOB;
+        size_t n = strlen(s);
+        while (n && s[n - 1] == ' ' && (n < 2 || s[n - 2] != '\\'))
+            n--;
+        if (!n || (!negative && *s == '#') || (negative && n == 1 && *s == '!'))
+            continue;
+        if (ot_add(&ot.globs, s, n, 0, OT_GLOB, negative, ot.glob_case || item->action == OT_ICASE))
+            return 2;
+        ot.positive |= !ot.globs->exclude;
+    }
+    return og.failed ? 2 : 0;
+}
+
 static o_num o_tree_option(o_bytes name, o_bytes value) {
     if (ot.initialized)
         return og_error("options must precede traversal");
@@ -523,19 +621,15 @@ static o_num o_tree_option(o_bytes name, o_bytes value) {
         ot.no_global = OT_OPT("no-ignore-global");
     else if (OT_OPT("no-ignore-files") || OT_OPT("ignore-files"))
         ot.no_files = OT_OPT("no-ignore-files");
-    else if (OT_OPT("ignore-file")) {
-        if (memchr(value.p, 0, value.n))
-            return og_error("NUL in ignore file name");
-        char *file = og_copy(value);
-        if (!file)
-            return og_error("allocation failed");
-        ot_load(&ot.ignore[OT_EXTRA], file, 0, 1);
-        free(file);
-    } else if (OT_OPT("glob") || OT_OPT("iglob")) {
-        if (ot_add(&ot.globs, (const char *)value.p, value.n, 0, 0, OT_OPT("iglob")))
-            return 2;
-        ot.positive |= !ot.globs->exclude;
-    } else if (OT_OPT("type") || OT_OPT("type-not")) {
+    else if (OT_OPT("ignore-file"))
+        return ot_defer(OT_FILE, value);
+    else if (OT_OPT("glob-case-insensitive") || OT_OPT("no-glob-case-insensitive"))
+        ot.glob_case = OT_OPT("glob-case-insensitive");
+    else if (OT_OPT("glob") || OT_OPT("iglob") || OT_OPT("glob-not"))
+        return ot_defer(OT_OPT("glob-not") ? OT_EXCLUDE_GLOB
+                        : OT_OPT("iglob") ? OT_ICASE
+                                          : OT_INCLUDE, value);
+    else if (OT_OPT("type") || OT_OPT("type-not")) {
         o_bool exclude = OT_OPT("type-not"), known = 0;
         for (size_t i = 0; i < sizeof ot_types / sizeof *ot_types; i++) {
             const char *type = ot_types[i].name;
@@ -546,7 +640,7 @@ static o_num o_tree_option(o_bytes name, o_bytes value) {
             const char *rule = ot_types[i].globs;
             while (*rule) {
                 size_t len = strcspn(rule, ";");
-                if (ot_add(&ot.types, rule, len, 0, exclude, 0))
+                if (ot_add(&ot.types, rule, len, 0, OT_TYPE, exclude, 0))
                     return 2;
                 rule += len;
                 if (*rule)
@@ -612,6 +706,8 @@ static o_num o_tree_option(o_bytes name, o_bytes value) {
 static o_num o_tree_init(void) {
     if (ot.initialized || og.failed)
         return og_error("invalid traversal state");
+    if (ot_apply())
+        return 2;
     ot.match = pcre2_match_data_create(1, NULL);
     if (!ot.match)
         return og_error("allocation failed");
@@ -733,6 +829,11 @@ static o_num o_tree_default(void) {
 }
 
 static o_num o_tree_finish(void) {
+    while (ot.first) {
+        ot_arg *item = ot.first;
+        ot.first = item->next;
+        free(item);
+    }
     ot_pop(&ot.types, NULL);
     ot_pop(&ot.globs, NULL);
     for (size_t i = 0; i < OT_SOURCES; i++)

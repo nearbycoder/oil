@@ -108,6 +108,44 @@ def global_rules(check, home):
     assert outcome.returncode == 0 and b"test.o" in outcome.stdout, outcome
 
 
+def glob_rules(check, root):
+    root.mkdir()
+    for name in [
+        "a", "A.RS", "a.rs", "!a", "#x", "[", "[ab", "ab", "abc", "a}", "]",
+        ".hidden.rs", "x/y/ABC", "x/y/b.bl", "x/y/z/a", "aax/a", "aax/b", "aax/x/b",
+        "a,b", "a.b", "a~", "1", "2", "-", "space ", "a\\", "star*",
+    ]:
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("match\n")
+    options = ["files", "sort=path"]
+    for glob in [
+        "[", "[ab", "{ab", "a}", "}", "\\", "a\\", "[]", "[]a]", "[-a]", "[a-]",
+        "[!]]", "[^a]", "[][a]", "[ab]", "[a-z]", "*", "**", "***", "**/**", "**/",
+        "*/a", "**/a", "x**/a", "a**b", "aa**b", "**x/b", "x/**", "x/**/a",
+        "x/***/a", "aax/**b", "aax/**/b", "aax/*/b", "aax/**/", "a{,b}", "a{b,}",
+        "a{b,{b,c}}", "a{}", "{x/y/**,a}", "{a,b}", "a,b", "a{b}", "a{b",
+        "*.rs", "x/", "/a", "**/.hidden.rs", "", "#x", "!!a", r"\!a", r"star\*",
+    ]:
+        check([*options, "glob=" + glob], ".", cwd=root, exact=True)
+    for flags in [
+        ["glob=*.rs", "glob-case-insensitive"],
+        ["glob-case-insensitive", "glob=*.rs", "no-glob-case-insensitive"],
+        ["iglob=*.rs", "no-glob-case-insensitive"],
+        ["glob=*.rs", "glob=!a.rs", "glob-case-insensitive"],
+        ["type=rust"], ["type=rust", "glob=!A.RS"], ["type-not=rust", "glob=*.rs"],
+    ]:
+        check([*options, *flags], ".", cwd=root, exact=True)
+    # Ripgrep 16 introduced --glob-not and POSIX classes in globs.
+    if b"--glob-not" in subprocess.check_output(["rg", "--no-config", "--help"]):
+        check([*options, "glob=[[:alpha:]]"], ".", cwd=root, exact=True)
+        for glob in ["!a", "*.rs", "!*.rs", "#x", "", "!", "*"]:
+            check([*options, "glob-not=" + glob], ".", cwd=root, exact=True)
+    for rule in ["[", "[ab", "{ab", "[]", "[z-a]", r"\!a", r"\#x", "space\\ ", r"star\*", "a\\"]:
+        (root / ".ignore").write_text(f"abc\n{rule}\na.rs\n")
+        check(options, ".", cwd=root, exact=True)
+
+
 def verify():
     with tempfile.TemporaryDirectory() as tmp:
         binary = Path(tmp) / "tree"
@@ -239,6 +277,7 @@ def verify():
         (root / ".ignore").write_text("*.TXT\\n")
         check(["files", "ignore-file-case-insensitive"], ".")
         repositories(check, Path(tmp) / "repository")
+        glob_rules(check, Path(tmp) / "globs")
         global_rules(check, Path(tmp))
         print(f"{num} traversal parity checks passed")
 

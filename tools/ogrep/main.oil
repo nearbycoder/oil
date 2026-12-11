@@ -30,7 +30,7 @@ fn numeric(name: bytes) -> bool {
 }
 
 fn path_value(name: bytes) -> bool {
-    let selection = equal(name, "glob") || equal(name, "iglob") || equal(name, "ignore-file") || equal(name, "max-filesize");
+    let selection = equal(name, "glob") || equal(name, "glob-not") || equal(name, "iglob") || equal(name, "ignore-file") || equal(name, "max-filesize");
     let types = equal(name, "type") || equal(name, "type-not") || equal(name, "type-add") || equal(name, "type-clear");
     selection || types || equal(name, "sort") || equal(name, "sortr")
 }
@@ -63,7 +63,7 @@ fn short_name(letter: bytes) -> bytes {
         if len(output) != 0 {
             output
         } else {
-            lookup(letter, "A=after-context B=before-context C=context M=max-columns g=glob L=follow j=threads d=max-depth t=type T=type-not")
+            lookup(letter, "A=after-context B=before-context C=context M=max-columns g=glob G=glob-not .=hidden L=follow j=threads d=max-depth t=type T=type-not")
         }
     }
 }

@@ -222,6 +222,16 @@ def verify(binary):
         )
         if (repeated.returncode, repeated.stdout) != (2, b""):
             raise AssertionError(repeated)
+        (root / ".record.RS").touch()
+        for flags in [
+            ["-."], ["-.g*.RS"], ["--glob-case-insensitive", "-g*.rs"],
+            ["-g*.rs", "--glob-case-insensitive"], ["--no-glob-case-insensitive", "--iglob=*.RS"],
+        ]:
+            check("--files", "--sort=path", *flags, ".")
+        if b"--glob-not" in subprocess.check_output(["rg", "--no-config", "--help"]):
+            check("--files", "--sort=path", "-Grecords", ".")
+            check("--files", "--sort=path", "-.G", "*.RS", ".")
+            check("--files", "--sort=path", "--glob-not=!*.RS", ".")
         print(f"{count} ogrep CLI parity checks passed")
 
 
