@@ -30,6 +30,7 @@ def oracle(source):
             part = data[start:start + size]
             for a, b in [(0, 255), (255, 10), (99, 97), (99, 100)]:
                 pos = base + start
+                check(f"packed_count({pos},{size},{a})", part.count(a))
                 check(f"packed_find({pos},{size},{a})",
                       pos + next((i for i, x in enumerate(part) if x == a), size))
                 check(f"packed_find2({pos},{size},{a + 256 * b})",
@@ -95,7 +96,7 @@ def verify():
                     output = subprocess.check_output([*runner, exe], input=data, timeout=15)
                     assert output == expected
                     continue
-                for case in "get word set value dynamic dest src count find pair mask byte tail last last-pair invalid-pair".split():
+                for case in "get word set value dynamic dest src count find pair mask byte tail last last-pair invalid-pair count-end bad-byte".split():
                     r = subprocess.run([*runner, exe, case], capture_output=True, timeout=5)
                     assert (r.returncode, r.stdout) == (2, b""), (case, r)
                 small = bytes(range(8))

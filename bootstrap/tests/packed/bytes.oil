@@ -36,6 +36,8 @@ fn main() -> unit needs { native, args, stdin, stdout } {
     if equal(arg(0), "last-pair") { print(packed_find_pair(33554431, 1, 0)) };
     if equal(arg(0), "last") { print(packed_pair_mask(33554431, 1, 0)) };
     if equal(arg(0), "invalid-pair") { print(packed_pair_mask(0, 1, 65536)) };
+    if equal(arg(0), "count-end") { print(packed_count(33554431, 2, 0)) };
+    if equal(arg(0), "bad-byte") { print(packed_count(1, 0, 256)) };
     if equal(arg(0), "stream") {
         let n = fold i in range(32768) with total = 0 {
             let got = count(packed_read(total, 65536));
@@ -55,6 +57,11 @@ fn main() -> unit needs { native, args, stdin, stdout } {
     expect(packed_find(end, 0, 0), end);
     expect(packed_find2(end, 0, 0), end);
     expect(packed_mask(end, 0, 0), 0);
+    expect(packed_count(end, 0, 0), 0);
+    expect(packed_count(0, end, 0), end);
+    expect(packed_count(3, 16319, 0), 16319);
+    expect(packed_count(3, 16320, 0), 16320);
+    expect(packed_count(3, 16384, 0), 16384);
     expect(packed_pair_mask(end, 0, 0), 0);
     expect(packed_find_special(end, 0, 0), end);
     for i in range(129) { let ignored = packed_set(i, 65); };

@@ -181,6 +181,7 @@ Only the first two require additional effects and return a `result`.
 | `packed_get(i)`, `packed_set(i, value)` | Load a byte or store and return a byte in 0–255. |
 | `packed_word(i)` | Read exactly eight bytes at any alignment, starting at i. |
 | `packed_copy(dest, start, count)` | Copy count bytes, including overlapping spans. Return count. |
+| `packed_count(start, count, byte)` | Count matching bytes across any valid span. |
 | `packed_find(start, count, byte)` | Return the first absolute matching offset or start + count. |
 | `packed_find2(start, count, pair)` | Match either byte of the 16-bit pair. |
 | `packed_find_special(start, count, pair)` | As above, also stop at bytes below 32 or at least 128. |
