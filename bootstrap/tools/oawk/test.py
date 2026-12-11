@@ -178,6 +178,37 @@ def paged_sums():
             yield args, rs.join(records), args
 
 
+def packed_sums():
+    # All offsets of a delimiter within a 64-byte mask, including a top
+    # bit or a missing column. Increasing row lengths also exercise the
+    # long-row path before a new group of short rows.
+    for k in (1, 2, 3, 7, 31, 63, 64, 65, 257):
+        rows = [
+            b"1,2,3," + b"," * i + b"7,8,9" for i in range(66)
+        ] + [
+            b"," * (k - 1) + b"19",
+            b"," * (k - 1) + b"-7.5",
+            b"1,2,3", b"", b",,", b"1,2,3,4", b"8" * 6 + b"x"
+        ]
+        args = ["-F,", "{ s += $" + str(k) + " } END { print s }"]
+        yield args, b"\n".join(rows), args
+        yield args, b"\n" * 100 + b"\n".join(rows) + b"\n", args
+
+    # Use regular files to force full reads. Pipe writes may be much smaller.
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "boundary"
+        for extra in (-2, -1, 0, 1, 2, 62, 63, 64, 65):
+            prefix = b"1,2,3\n" + b"p" * (65536 - 12 + extra)
+            path.write_bytes(prefix + b",4,56\n,7,8\n" + b"x" * 131072 + b",9,10")
+            args = ["-F,", "{ s += $3 } END { print s }", str(path)]
+            yield args, b"", args
+        path.write_bytes(b"0" * 1048575 + b"7")
+        args = ["-F,", "{ s += $1 } END { print s }", str(path)]
+        yield args, b"", args
+        path.write_bytes(b"23,0\n" + b"x" * 1048577 + b"\n")
+        reject(["-F,", "sum", "1", "--", str(path)], b"exceeds 1 MiB at record 2")
+
+
 def file_cases():
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
@@ -239,7 +270,7 @@ def streaming():
 def main():
     streaming()
     count = 0
-    for cases in [projection_cases, sum_cases, script_cases, paged_sums, file_cases]:
+    for cases in [projection_cases, sum_cases, script_cases, paged_sums, packed_sums, file_cases]:
         for args, data, expression in cases():
             reference(args, data, expression)
             count += 1
