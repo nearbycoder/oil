@@ -150,10 +150,12 @@
             href="https://github.com/nearbycoder/oil/tree/main/tools"
             >Tool source</a
           ><a href="./commands.json" id="raw" download>Raw samples</a
-          ><a href="#compiler">Compiler speed</a>
+          ><button id="csv" disabled>Export CSV</button>
+          <a href="#compiler">Compiler speed</a>
         </div>
         <div class="runs" role="group" aria-label="Benchmark suite">
           <button id="general" aria-pressed="true">General CLI</button
+          ><button id="first-cli" aria-pressed="false">First CLI run</button
           ><button id="current" aria-pressed="false">Focused · 11</button
           ><button id="previous" aria-pressed="false">Previous · 11</button>
           <button id="baseline" aria-pressed="false">First build · 6</button>
@@ -173,6 +175,7 @@
         <div class="legend">
           <b>oil</b><b>blood</b><b>native tools</b>
           <div class="views">
+            <button id="losses" aria-pressed="false">Behind Blood</button>
             <button id="arguments" aria-pressed="false">Commands</button
             ><button id="spread" aria-pressed="false">All runs</button>
           </div>
@@ -288,6 +291,9 @@ cmp ./oil ./second
           <a
             href="https://github.com/nearbycoder/oil/blob/main/docs/research.md"
             >Research <svg><use href="#out" /></svg
+          ></a>
+          <a href="https://github.com/nearbycoder/oil/blob/main/docs/roadmap.md"
+            >Roadmap <svg><use href="#out" /></svg
           ></a>
         </div>
       </section>

@@ -90,6 +90,46 @@ for (const metric of metrics.keys()) {
 }
 const filtered = laboratory(cli.results, 0, false, false, "ojq");
 assert.equal(filtered.split('class="bar oil"').length - 1, 2);
-assert.match(filtered, /× Blood/);
+assert.match(filtered, /Oil · .*Blood/);
 assert.doesNotMatch(filtered, /ogrep/);
-assert.match(laboratory(cli.results, 0, false, false, "ogrep"), /below Blood/);
+import { chartCsv } from "../site/charts.mjs";
+const priorCli = read("bench/results/previous-commands.json");
+for (const [key, row] of Object.entries(cli.results)) {
+  assert.equal(row.sha256, priorCli.results[key].sha256);
+  for (const [id, tool] of Object.entries(row.tools)) {
+    assert.deepEqual(tool.command, priorCli.results[key].tools[id].command);
+  }
+}
+// Derive winners from controlled inputs. The published studies are allowed to change.
+const controlled = structuredClone(cli.results);
+for (const row of Object.values(controlled)) {
+  const blood = Object.keys(row.tools).find((id) => id.startsWith("b"));
+  row.tools.oil.median[0] = row.tools[blood].median[0];
+}
+controlled.names.tools.oil.median[0] *= 3;
+controlled.paths.tools.oil.median[0] /= 2;
+const loss = laboratory(controlled, 0, false, true, "all", true);
+assert.match(loss, /3× Blood/);
+assert.match(loss, /JSON names/);
+assert.doesNotMatch(loss, /JSON paths/);
+assert.match(laboratory(controlled, 0, false, false, "ojq"), /50% below Blood/);
+assert.equal(laboratory(controlled, 0, true, false, "ogrep", true), "");
+for (const role of ["oil", "blood", "native"]) {
+  assert.equal(loss.split('class="bar ' + role + '"').length - 1, 1);
+}
+const csv = chartCsv(controlled, 0, "all", true, false).trim().split("\r\n");
+assert.equal(csv.length, 4);
+assert.match(
+  csv[1],
+  /^"names","JSON names","ojq","oil","Wall time \(ms\)","ms","median",.+,"31"$/,
+);
+assert.match(csv[2], /"bjq","blood"/);
+assert.match(csv[3], /"jq","native"/);
+for (const m of metrics.keys()) {
+  const runs = chartCsv(cli.results, m, "oawk", false, true)
+    .trim()
+    .split("\r\n");
+  assert.equal(runs.length, 1 + 6 * (m === 3 ? 1 : cli.environment.runs + 1));
+  assert.ok(runs[1].includes('"' + ["ms", "ms", "MiB", "KiB"][m] + '"'));
+  assert.ok(runs.some((s) => s.includes('"gawk","native"')));
+}

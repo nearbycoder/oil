@@ -109,7 +109,7 @@ Omit `--fetch-blood` to compare only with local incumbents and avoid downloads. 
 
 Keep the last accepted general run intact while testing a change.
 The [original CLI samples](results/previous-commands.json) include the hashes
-of the [implementations in that run](https://github.com/nearbycoder/oil/tree/04c2886/tools).
+of the [implementations in that run](https://github.com/nearbycoder/oil/tree/04c2886b801c80b3d5663218f284dad97fe6b955/tools).
 
 ```sh
 python3 bench/run.py --cli --fetch-blood --core 6 --runs 31 >out/candidate.json

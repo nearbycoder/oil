@@ -109,6 +109,7 @@ for (const [from, to] of [
   ["app.mjs", "charts.mjs"],
   ["app.mjs", "results.json"],
   ["app.mjs", "commands.json"],
+  ["app.mjs", "previous-commands.json"],
   ["style.css", "current.webp"],
   ["worker.mjs", "oil.wasm"],
 ]) {

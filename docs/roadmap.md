@@ -129,9 +129,9 @@ the measurements and remaining gaps for the general commands.
 - [x] 92. Handle repeated-character navigation, Enter and Escape consistently in both pickers.
 - [x] 93. Dismiss open pickers without stealing pointer focus and restore focus on keyboard cancellation.
 - [x] 94. Test keyboard and focus behavior and reuse of the prerendered trigger without a browser dependency.
-- [ ] 95. Add a chart filter for workloads where Oil trails Blood, retaining the native result for context.
-- [ ] 96. Offer a CSV export of the displayed measurements with units, query names and sample counts.
-- [ ] 97. Expose a link to the prior general-command measurements next to the current study.
+- [x] 95. Add a chart filter for workloads where Oil trails Blood, retaining the native result for context.
+- [x] 96. Offer a CSV export of the displayed measurements with units, query names and sample counts.
+- [x] 97. Expose a link to the prior general-command measurements next to the current study.
 - [ ] 98. Measure layout shift on reload at desktop and mobile sizes with delayed fonts and data.
 - [ ] 99. Build a keyboard-navigable list in [Crude](https://github.com/nearbycoder/crude) and replay focus transitions in its own repository.
 - [ ] 100. Render a Crude example on both Linux targets and compare the resulting pixel buffers byte for byte.

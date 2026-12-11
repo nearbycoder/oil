@@ -797,8 +797,17 @@ footer {
   color: var(--gold);
   font-size: 14px;
 }
-.jump a:hover {
+.jump a:hover,
+.jump button:enabled:hover {
   text-decoration: underline;
+}
+.jump button:disabled {
+  color: var(--sub);
+  cursor: default;
+}
+.empty-chart {
+  padding: 24px;
+  color: var(--sub);
 }
 #latency {
   margin-top: 26px;
@@ -840,6 +849,7 @@ footer {
 }
 .views {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-left: auto;
 }
@@ -960,6 +970,9 @@ footer {
   #benchmarks .runs {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
+  }
+  #benchmarks #general {
+    grid-column: 1 / -1;
   }
 }
 
