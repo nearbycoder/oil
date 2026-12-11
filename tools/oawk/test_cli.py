@@ -16,18 +16,21 @@ class CommandLine(unittest.TestCase):
         self.cwd = Path(directory.name)
 
     def check(self, args, expected="", *, data="", status=0):
-        result = subprocess.run(
+        result = self.invoke(args, data)
+        self.assertEqual(
+            (result.returncode, result.stdout),
+            (status, expected.encode()),
+            (args, result.stderr),
+        )
+
+    def invoke(self, args, data=""):
+        return subprocess.run(
             [OAWK, *args],
             cwd=self.cwd,
             env=dict(os.environ, LC_ALL="C", PATH=""),
             input=data.encode(),
             capture_output=True,
             timeout=5,
-        )
-        self.assertEqual(
-            (result.returncode, result.stdout),
-            (status, expected.encode()),
-            (args, result.stderr),
         )
 
     def test_inline_program(self):
@@ -97,16 +100,67 @@ class CommandLine(unittest.TestCase):
         self.check(["-f", "print.awk", "--", "-vname=value"], "literal\n")
         self.check(["-F", "--", "{print $2}"], "y\n", data="x--y\n")
 
+    def test_long_options(self):
+        (self.cwd / "x=y.awk").write_text("BEGIN {print x} {print $2}")
+        self.check(
+            ["--field-separator=:", "--assign=x=a=b", "--file=x=y.awk"],
+            "a=b\nb\n",
+            data="a:b\n",
+        )
+        self.check(
+            ["--file", "x=y.awk", "--field-separator", ":", "--assign", "x=1"],
+            "1\nb\n",
+            data="a:b\n",
+        )
+        self.check(["--field-separator=", "{print $2}"], "b\n", data="abc\n")
+        self.check(["--field-separator==", "{print $2}"], "b\n", data="a=b\n")
+
+    def test_help(self):
+        for args in [["-h"], ["--help"], ["-F,", "--help"]]:
+            result = self.invoke(args)
+            self.assertEqual(result.returncode, 0)
+            for text in [b"Usage: oawk", b"--field-separator", b"--assign", b"--file"]:
+                self.assertIn(text, result.stdout)
+        (self.cwd / "--help").write_text("data\n")
+        self.check(["{print}", "--help"], "data\n")
+        (self.cwd / "print.awk").write_text("{print}\n")
+        self.check(["--file=print.awk", "--", "--help"], "data\n")
+
     def test_invalid_options(self):
+        (self.cwd / "begin.awk").write_text('BEGIN {print "skip"}')
         for args in [
-            ["-F"], ["-v"], ["-f"], ["--"], ["-F,"], ["-vx=1", "--"],
-            ["-z", "{print}"], ["-vbad", "{print}"], ["-fmissing"],
+            ["-F"],
+            ["-v"],
+            ["-f"],
+            ["--"],
+            ["-F,"],
+            ["-vx=1", "--"],
+            ["-z", "{print}"],
+            ["-vbad", "{print}"],
+            ["-fmissing"],
+            ["--field-separator"],
+            ["--assign"],
+            ["--file"],
+            ["--file="],
+            ["--assign=", "{print}"],
+            ["--unknown", "{print}"],
+            ["--files=bad", "{print}"],
+            ["--help=yes"],
+            ["--file=begin.awk", "--unknown"],
+            ["-fbegin.awk", "--assign"],
         ]:
             self.check(args, status=2, data="skip\n")
 
     def test_errors(self):
         self.check(["{"], status=2)
-        self.check(['{print} END {print "end"}', "missing", "-"], data="skip\n", status=2)
+        self.check(["BEGIN {print 1/0} {print}"], data="skip\n", status=2)
+        (self.cwd / "rows").write_text("first\n")
+        self.check(
+            ['{print} END {print "end"}', "rows", "missing", "-"],
+            "first\n",
+            data="skip\n",
+            status=2,
+        )
         self.check(["END {print 1/0}"], status=2)
 
 

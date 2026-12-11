@@ -4,18 +4,58 @@ extern fn awk_option(name: bytes, value: bytes) -> u64 needs { native };
 extern fn awk_init(program: bytes) -> u64 needs { native };
 extern fn awk_input(path: bytes) -> u64 needs { native };
 extern fn awk_finish() -> u64 needs { native };
+fn wants_help(word: bytes) -> bool {
+    equal(word, "-h") || equal(word, "--help")
+}
+
+fn help() -> u64 needs { stdout } {
+    print("Usage: oawk [options] [--] 'program' [file | name=value] ...");
+    print("       oawk [options] -f script [--] [file | name=value] ...");
+    print("  -F, --field-separator SEP   Set the input field separator");
+    print("  -v, --assign name=value     Assign a variable before BEGIN");
+    print("  -f, --file script           Read program text from a file (repeatable)");
+    print("  -h, --help                  Show this help");
+    print("Use - for stdin. With no input files, oawk reads stdin.");
+    0
+}
+
+fn option_name(flag: bytes) -> bytes {
+    if equal(flag, "-F") || equal(flag, "--field-separator") {
+        "F"
+    } else {
+        if equal(flag, "-v") || equal(flag, "--assign") {
+            "v"
+        } else {
+            if equal(flag, "-f") || equal(flag, "--file") {
+                "f"
+            } else {
+                ""
+            }
+        }
+    }
+}
+
 fn option(opts: Options, word: bytes) -> Options needs { args, fs, stdin, native } {
-    let name = take(skip(word, 1), 1);
-    let separate = len(word) == 2;
+    let long = starts_with(word, "--");
+    let flag = if long {
+        field(word, "=", 0)
+    } else {
+        take(word, 2)
+    };
+    let name = option_name(flag);
+    let separate = len(word) == len(flag);
     let next = sat_add(opts.next, 1);
-    let known = equal(name, "F") || equal(name, "v") || equal(name, "f");
-    if !known || (separate && next >= argc()) {
+    if len(name) == 0 || (separate && next >= argc()) {
         Options(next, opts.from_file, 2)
     } else {
         let value = if separate {
             arg(next)
         } else {
-            skip(word, 2)
+            if long {
+                skip(word, sat_add(len(flag), 1))
+            } else {
+                skip(word, 2)
+            }
         };
         let after = if separate {
             sat_add(next, 1)
@@ -30,7 +70,8 @@ fn option(opts: Options, word: bytes) -> Options needs { args, fs, stdin, native
 fn parse() -> Options needs { args, fs, stdin, native } {
     fold i in range(argc()) with opts = Options(0, false, 0) {
         let word = arg(i);
-        if opts.status == 0 && i == opts.next && starts_with(word, "-") && len(word) > 1 && !equal(word, "--") {
+        let flag = starts_with(word, "-") && len(word) > 1 && !equal(word, "--");
+        if opts.status == 0 && i == opts.next && flag && !wants_help(word) {
             option(opts, word)
         } else {
             opts
@@ -86,10 +127,14 @@ fn start(opts: Options) -> u64 needs { args, fs, stdin, stdout, native } {
 
 fn main() -> u64[0..=255] needs { args, fs, stdin, stdout, native } {
     let opts = parse();
-    let status = if opts.status == 0 {
-        start(opts)
-    } else {
+    let status = if opts.status != 0 {
         opts.status
+    } else {
+        if wants_help(arg(opts.next)) {
+            help()
+        } else {
+            start(opts)
+        }
     };
     let finished = awk_finish();
     let code = if finished != 0 {
