@@ -168,7 +168,16 @@ enum { OT_RG, OT_DOT, OT_GIT, OT_EXCLUDE, OT_SCOPED, OT_GLOBAL = OT_SCOPED, OT_E
 
 // Some switches change earlier arguments (notably --glob-case-insensitive
 // and --no-ignore-files). Retain owned copies until all flags are known.
-typedef enum { OT_INCLUDE, OT_EXCLUDE_GLOB, OT_ICASE, OT_FILE } ot_action;
+typedef enum {
+    OT_INCLUDE, OT_EXCLUDE_GLOB, OT_ICASE, OT_FILE,
+    OT_ADD_TYPE, OT_CLEAR_TYPE, OT_SELECT_TYPE, OT_REJECT_TYPE
+} ot_action;
+
+typedef struct ot_definition {
+    struct ot_definition *next;
+    char *name, **globs;
+    size_t count, capacity;
+} ot_definition;
 typedef struct ot_arg {
     struct ot_arg *next;
     ot_action action;
@@ -177,6 +186,9 @@ typedef struct ot_arg {
 
 static struct {
     ot_arg *first, *last;
+    ot_definition *catalog;
+    size_t total, glob_bytes;
+    o_bool list_types, need_types;
     o_bytes path_separator;
     o_bool glob_case;
     ot_rule *globs, *types, *ignore[OT_SOURCES];
@@ -581,9 +593,181 @@ static o_num ot_defer(ot_action action, o_bytes arg) {
     return 0;
 }
 
+// Definitions are applied in command order, then selectors use the final
+// definitions. Includes copy the named globs at the point of the include.
+static ot_definition *ot_type(const char *name, o_bool create) {
+    ot_definition **slot = &ot.catalog;
+    while (*slot && strcmp((*slot)->name, name) < 0)
+        slot = &(*slot)->next;
+    if (*slot && !strcmp((*slot)->name, name))
+        return *slot;
+    if (!create)
+        return NULL;
+    ot_definition *d = calloc(1, sizeof *d);
+    if (!d || !(d->name = strdup(name))) {
+        free(d);
+        og_error("allocation failed");
+        return NULL;
+    }
+    d->next = *slot;
+    *slot = d;
+    return d;
+}
+
+static void ot_clear(ot_definition *d) {
+    if (!d)
+        return;
+    ot.total -= d->count;
+    for (size_t i = 0; i < d->count; i++) {
+        ot.glob_bytes -= strlen(d->globs[i]);
+        free(d->globs[i]);
+    }
+    free(d->globs);
+    d->globs = NULL;
+    d->count = d->capacity = 0;
+}
+
+static o_num ot_extend(ot_definition *d, const char *glob, size_t n) {
+    // Self-inclusion can otherwise double the pattern count for every flag.
+    if (ot.total >= 65536 || n > 16 * 1024 * 1024 - ot.glob_bytes)
+        return og_error("too many file type globs");
+    if (d->count == d->capacity) {
+        size_t cap = d->capacity ? d->capacity * 2 : 4;
+        char **globs = realloc(d->globs, cap * sizeof *globs);
+        if (!globs)
+            return og_error("allocation failed");
+        d->capacity = cap;
+        d->globs = globs;
+    }
+    if (!(d->globs[d->count] = strndup(glob, n)))
+        return og_error("allocation failed");
+    d->count++;
+    ot.total++;
+    ot.glob_bytes += n;
+    return 0;
+}
+
+static o_num ot_catalog(void) {
+    // The checked-in definitions are in lexical order. Insert backwards
+    // so each new definition can be added at the head in constant time.
+    for (size_t i = sizeof ot_types / sizeof *ot_types; i--;) {
+        ot_definition *d = ot_type(ot_types[i].name, 1);
+        if (!d)
+            return 2;
+        const char *rule = ot_types[i].globs;
+        while (*rule) {
+            size_t n = strcspn(rule, ";");
+            if (ot_extend(d, rule, n))
+                return 2;
+            rule += n;
+            if (*rule)
+                rule++;
+        }
+    }
+    return 0;
+}
+
+static o_bool ot_valid_name(const char *name) {
+    if (!*name || !strcmp(name, "all"))
+        return 0;
+    // Type names accept Unicode letters and numbers, without punctuation.
+    int error;
+    PCRE2_SIZE where;
+    pcre2_code *code = pcre2_compile((PCRE2_SPTR)"\\A[\\p{L}\\p{N}]+\\z", PCRE2_ZERO_TERMINATED,
+                                     PCRE2_UTF, &error, &where, NULL);
+    if (!code)
+        return 0;
+    int rc = pcre2_match(code, (PCRE2_SPTR)name, strlen(name), 0, 0, ot.match, NULL);
+    pcre2_code_free(code);
+    return rc >= 0;
+}
+
+static o_num ot_define(char *spec) {
+    char *rule = strchr(spec, ':');
+    if (!rule || !rule[1])
+        return og_error("expected TYPE:GLOB or TYPE:include:TYPES");
+    *rule++ = 0;
+    if (!ot_valid_name(spec))
+        return og_error("invalid file type name");
+    ot_definition *d = ot_type(spec, 1);
+    if (!d)
+        return 2;
+    if (!strchr(rule, ':'))
+        return ot_extend(d, rule, strlen(rule));
+    if (strncmp(rule, "include:", 8))
+        return og_error("invalid type include");
+    char *names = rule + 8;
+    size_t before = d->count;
+    for (;;) {
+        char *comma = strchr(names, ',');
+        if (comma)
+            *comma = 0;
+        ot_definition *src = ot_type(names, 0);
+        size_t count = src == d ? before : src ? src->count : 0;
+        if (!count)
+            return og_error("unknown included file type");
+        for (size_t i = 0; i < count; i++)
+            if (ot_extend(d, src->globs[i], strlen(src->globs[i])))
+                return 2;
+        if (!comma)
+            return 0;
+        names = comma + 1;
+    }
+}
+
+static o_num ot_choose(const char *name, o_bool exclude) {
+    o_bool all = !strcmp(name, "all");
+    ot_definition *d = all ? ot.catalog : ot_type(name, 0);
+    if (!d || (!all && !d->count))
+        return og_error("unknown file type");
+    for (; d; d = all ? d->next : NULL) {
+        for (size_t i = 0; i < d->count; i++) {
+            const char *glob = d->globs[i];
+            if (ot_add(&ot.types, glob, strlen(glob), 0, OT_TYPE, exclude, 0))
+                return 2;
+        }
+    }
+    ot.typed |= !exclude;
+    return 0;
+}
+
+static int ot_glob_order(const void *a, const void *b) {
+    return strcmp(*(char *const *)a, *(char *const *)b);
+}
+
+static void ot_list_types(void) {
+    for (ot_definition *d = ot.catalog; d; d = d->next) {
+        if (!d->count)
+            continue;
+        qsort(d->globs, d->count, sizeof *d->globs, ot_glob_order);
+        printf("%s: %s", d->name, d->globs[0]);
+        for (size_t i = 1; i < d->count; i++)
+            printf(", %s", d->globs[i]);
+        putchar('\n');
+    }
+    og.hit = 1;
+}
+
 static o_num ot_apply(void) {
+    if (ot.need_types) {
+        if (ot_catalog())
+            return 2;
+        for (ot_arg *item = ot.first; item; item = item->next) {
+            if (item->action == OT_CLEAR_TYPE)
+                ot_clear(ot_type(item->text, 0));
+            if (item->action == OT_ADD_TYPE && ot_define(item->text))
+                return 2;
+        }
+    }
     for (ot_arg *item = ot.first; item; item = item->next) {
         char *s = item->text;
+        if (item->action == OT_CLEAR_TYPE || item->action == OT_ADD_TYPE)
+            continue;
+        if (item->action == OT_SELECT_TYPE || item->action == OT_REJECT_TYPE) {
+            if (ot_choose(s, item->action == OT_REJECT_TYPE))
+                return 2;
+            continue;
+        }
         if (item->action == OT_FILE) {
             if (!ot.no_files)
                 ot_load(&ot.ignore[OT_EXTRA], s, 0, 1);
@@ -647,27 +831,12 @@ static o_num o_tree_option(o_bytes name, o_bytes value) {
         return ot_defer(OT_OPT("glob-not") ? OT_EXCLUDE_GLOB
                         : OT_OPT("iglob") ? OT_ICASE
                                           : OT_INCLUDE, value);
-    else if (OT_OPT("type") || OT_OPT("type-not")) {
-        o_bool exclude = OT_OPT("type-not"), known = 0;
-        for (size_t i = 0; i < sizeof ot_types / sizeof *ot_types; i++) {
-            const char *type = ot_types[i].name;
-            if (!o_equal(value, O_BYTES("all")) &&
-                !o_equal(value, ((o_bytes){(unsigned char *)type, strlen(type)})))
-                continue;
-            known = 1;
-            const char *rule = ot_types[i].globs;
-            while (*rule) {
-                size_t len = strcspn(rule, ";");
-                if (ot_add(&ot.types, rule, len, 0, OT_TYPE, exclude, 0))
-                    return 2;
-                rule += len;
-                if (*rule)
-                    rule++;
-            }
-        }
-        if (!known)
-            return og_error("unknown file type");
-        ot.typed |= !exclude;
+    else if (OT_OPT("type") || OT_OPT("type-not") || OT_OPT("type-add") || OT_OPT("type-clear")) {
+        ot.need_types = 1;
+        return ot_defer(OT_OPT("type-add") ? OT_ADD_TYPE
+                        : OT_OPT("type-clear") ? OT_CLEAR_TYPE
+                        : OT_OPT("type-not") ? OT_REJECT_TYPE
+                                             : OT_SELECT_TYPE, value);
     } else if (OT_OPT("max-filesize")) {
         o_num factor = 1;
         if (value.n) {
@@ -695,9 +864,11 @@ static o_num o_tree_option(o_bytes name, o_bytes value) {
             return 2;
         if (ot.path_separator.n > 1)
             return og_error("expected at most one path separator byte");
-    } else if (OT_OPT("files"))
-        ot.files = 1;
-    else if (OT_OPT("hidden") || OT_OPT("no-hidden"))
+    } else if (OT_OPT("files") || OT_OPT("type-list")) {
+        ot.files = OT_OPT("files");
+        ot.list_types = !ot.files;
+        ot.need_types |= ot.list_types;
+    } else if (OT_OPT("hidden") || OT_OPT("no-hidden"))
         ot.hidden = OT_OPT("hidden");
     else if (OT_OPT("follow") || OT_OPT("no-follow"))
         ot.follow = OT_OPT("follow");
@@ -731,12 +902,16 @@ static o_num o_tree_option(o_bytes name, o_bytes value) {
 static o_num o_tree_init(void) {
     if (ot.initialized || og.failed)
         return og_error("invalid traversal state");
-    if (ot_apply())
-        return 2;
     ot.match = pcre2_match_data_create(1, NULL);
     if (!ot.match)
         return og_error("allocation failed");
+    if (ot_apply())
+        return 2;
     ot.initialized = 1;
+    if (ot.list_types) {
+        ot_list_types();
+        return 0;
+    }
     return ot.files ? 0 : o_search_init();
 }
 
@@ -786,7 +961,7 @@ static void ot_problem(const char *path, int error) {
 static o_num ot_walk(o_bytes path, o_bool implicit) {
     if (!ot.initialized)
         return og_error("call tree_init first");
-    if (og.quiet && og.hit)
+    if (ot.list_types || (og.quiet && og.hit))
         return 0;
     if (o_equal(path, O_BYTES("-")))
         return ot_visit(path, 0);
@@ -905,6 +1080,13 @@ static o_num o_tree_finish(void) {
         ot_arg *item = ot.first;
         ot.first = item->next;
         free(item);
+    }
+    while (ot.catalog) {
+        ot_definition *d = ot.catalog;
+        ot.catalog = d->next;
+        ot_clear(d);
+        free(d->name);
+        free(d);
     }
     ot_pop(&ot.types, NULL);
     ot_pop(&ot.globs, NULL);

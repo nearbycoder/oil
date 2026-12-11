@@ -250,6 +250,21 @@ def verify(binary):
             ["--one-file-system"], ["--one-file-system", "--no-one-file-system"],
         ]:
             check("--files", "--sort=path", *flags, ".")
+        (root / "sub/page.oil").write_text("one\n")
+        (root / "sub/foo.rs").write_text("two\n")
+        (root / "sub/script.py").touch()
+        check("--files", "--sort=path", "--type-add", "code:include:rust,py", "-tcode", "sub")
+        check("--files", "--type-clear", "rust", "--type-add=rust:*.oil", "-trust", "sub")
+        check("--type-add=code:*.oil", "--type=code", "one", "sub")
+        check("-tcode", "--type-add=code:include:rust,py", "two", "sub")
+        check("--files", "--type-add=code:*.oil", "--type-not=code", "--sort=path", "sub")
+        check("--files", "--type-add", "invalid:name:glob", "sub")
+        check("--type-list", "--type=badtype")
+        if b"ripgrep 16.0.0 " in subprocess.check_output(["rg", "--version"]):
+            check("--type-list")
+            check("--type-list", "--type-add", "tool:include:rust,py", "--type-clear=py")
+            check("--type-add=tool:*.oil", "--type-list", "ignored")
+            check("--type-list", "--files", "--sort=path", "sub")
         print(f"{count} ogrep CLI parity checks passed")
 
 

@@ -145,7 +145,7 @@ fn option(s: Scan, i: u64, name: bytes, suffix: bytes, apply: bool) -> Scan need
     let hide = equal(name, "no-filename");
     let hide_name = hide || (s.hide_name && !equal(name, "with-filename"));
     let accepted = valid && (!apply || hide || equal(name, "no-config") || configure(s, name, value));
-    let explicit = s.explicit || pattern_option(name) || equal(name, "files");
+    let explicit = s.explicit || pattern_option(name) || equal(name, "files") || equal(name, "type-list");
     let before = equal(name, "before-context") || (s.before && !equal(name, "passthru"));
     let after = equal(name, "after-context") || (s.after && !equal(name, "passthru"));
     Scan(next, false, explicit, s.first, s.operands, stdins, hide_name, before, after, accepted)

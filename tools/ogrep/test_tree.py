@@ -184,6 +184,46 @@ def device_boundaries(check, root):
                 check(["files", "sort=path", *flags], *paths, cwd=root, exact=True)
 
 
+def custom_types(check, root):
+    root.mkdir()
+    for name in [
+        "a.rs", "b.py", "x.c", "dir/q.oil", ".hidden.rs", "z.b", "a.b.c",
+        "!x", "a.xxx", "foo/new.rs", "c;*.log", "a=2", "unknown",
+    ]:
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("match\n")
+    for options in [
+        ["type=rust"], ["type=rust", "type-not=rust"], ["type-not=rust", "type=rust"],
+        ["type-not=rust", "type=c"], ["type-not=rust", "type=all"],
+        ["type-add=custom:foo/*.rs", "type=custom"], ["type-add=custom:!x", "type=custom"],
+        ["type-add=custom:!*.rs", "type=custom"],
+        ["type-add=custom:*.rs", "type=custom", "type-clear=custom"],
+        ["type=custom", "type-add=custom:*.rs"], ["type-clear=nonexistent"],
+        ["type-clear=all"], ["type-clear=rust", "type=rust"],
+        ["type=rust", "type-clear=rust", "type-add=rust:*.c"],
+        ["type-add=all:*.b", "type=all"], ["type-add=:*.b"], ["type-add=é:*.b", "type=é"],
+        ["type-add=abc:*.b:*.c"], ["type-add=abc:"], ["type-add=net:["],
+        ["type-add=net:[", "type=net"], ["type-add=net:include:rust,c", "type=net"],
+        ["type-add=net:include:rust,c", "type-clear=rust", "type=net"],
+        ["type-add=net:include:missing"], ["type-add=rust:include:rust", "type=rust"],
+        ["type-add=tree:*.rs", "type-add=tree:*.c", "type-not=rust", "type=tree"],
+        ["type-add=net:*.oil", "type-not=all"], ["type-add=abc:*.c;*.log", "type=abc"],
+        ["type-add=abc:*=2", "type=abc"], ["type-add=bad-name:*.oil"], ["type-add=bad_name:*"],
+        ["type-add=net:include:rust,"], ["type-add=net:include:all"],
+    ]:
+        check(["files", "sort=path", *options], ".", cwd=root, exact=True)
+    # types.h records the 16.0.0 catalog. Other releases add/remove builtins.
+    if b"ripgrep 16.0.0 " in subprocess.check_output(["rg", "--version"]):
+        for flags in [
+            [], ["type-clear=rust"], ["type-add=rust:*.oil"], ["type=rust"],
+            ["type-add=net:include:rust,py", "type-add=net:*.rs", "type-clear=py"],
+            ["type-add=123:*.c", "type-add=123:*.b", "type-add=123:*.c"],
+            ["type-add=é:*.油"], ["type-add=net:[", "type-clear=net"],
+        ]:
+            check(["type-list", *flags], cwd=root, exact=True)
+
+
 def verify():
     with tempfile.TemporaryDirectory() as tmp:
         binary = Path(tmp) / "tree"
@@ -318,6 +358,7 @@ def verify():
         glob_rules(check, Path(tmp) / "globs")
         displays(check, Path(tmp) / "display")
         device_boundaries(check, Path(tmp) / "device")
+        custom_types(check, Path(tmp) / "types")
         global_rules(check, Path(tmp))
         print(f"{num} traversal parity checks passed")
 
