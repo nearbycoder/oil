@@ -146,6 +146,30 @@ def glob_rules(check, root):
         check(options, ".", cwd=root, exact=True)
 
 
+def literal_rules(check, root):
+    (root / "dir").mkdir(parents=True)
+    for name in [
+        "a+b(c)", "x.tar.gz", "tar.gz", "a]", "a^", "a$", "a.b", "Dockerfile", "body.rs",
+        "dir/a+b(c)", "dir/run.RS", "dir/README", "dir/value\n.rs", "dir/raw\udcff.rs",
+    ]:
+        (root / name).touch()
+    options = ["files", "sort=path"]
+    for glob in [
+        "a+b(c)", "*b(c)", "*.tar.gz", "*tar.gz", "*]", "a^", "*$", "a.b",
+        "Dockerfile", "*.rs", "dir/*.rs", "*.RS", "a?b", "*", "!*",
+    ]:
+        check([*options, "glob=" + glob], ".", cwd=root, exact=True)
+    for flags in [
+        ["glob=*.rs", "glob=!body.*"], ["glob=!*.rs", "glob=body.?s"],
+        ["type-add=archive:*.tar.gz", "type=archive"],
+        ["type-add=meta:a+b(c)", "type=meta"], ["type=rust"], ["type=docker"],
+    ]:
+        check([*options, *flags], ".", cwd=root, exact=True)
+    (root / ".ignore").write_text("*.rs\n!body.?s\na+b(c)\n!dir/a+b(c)\n*.tar.gz\n")
+    check(options, ".", cwd=root, exact=True)
+    check([*options, "ignore-file-case-insensitive"], ".", cwd=root, exact=True)
+
+
 def displays(check, root):
     (root / "dir/x").mkdir(parents=True)
     for name in ["dir/x/y", "dir/a", "dir/b", "a", "-"]:
@@ -442,6 +466,7 @@ def verify():
         check(["files", "ignore-file-case-insensitive"], ".")
         repositories(check, Path(tmp) / "repository")
         glob_rules(check, Path(tmp) / "globs")
+        literal_rules(check, Path(tmp) / "literals")
         displays(check, Path(tmp) / "display")
         device_boundaries(check, Path(tmp) / "device")
         custom_types(check, Path(tmp) / "types")

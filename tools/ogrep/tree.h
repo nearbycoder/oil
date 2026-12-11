@@ -21,8 +21,9 @@ static o_num o_tree_pcre2_version(void) {
 typedef struct ot_rule {
     struct ot_rule *next;
     pcre2_code *code;
-    size_t base;
-    o_bool exclude, relative, directory;
+    size_t base, length;
+    o_bool exclude, relative, directory, suffix;
+    char literal[];
 } ot_rule;
 
 // Convert only glob syntax. Never interpret a path component as a regex.
@@ -152,15 +153,31 @@ static o_num ot_add(ot_rule **rules, const char *s, size_t n, size_t base, ot_sy
             s++;
         }
     }
-    pcre2_code *code = ot_compile(s, n, fold, syntax);
-    if (!code)
-        return syntax == OT_IGNORE ? 1 : og_error("invalid glob");
-    ot_rule *rule = malloc(sizeof *rule);
+    // Exact basenames and *.extension account for most type definitions
+    // and many ignore entries. Compare those bytes in place instead of
+    // compiling a pattern and invoking PCRE2 for each visited file.
+    o_bool simple = !relative && !fold;
+    o_bool suffix = n && *s == '*';
+    for (size_t i = suffix; simple && i < n; i++)
+        if (strchr("*?[{}\\", s[i]))
+            simple = 0;
+    pcre2_code *code = NULL;
+    size_t length = simple ? n - suffix : 0;
+    if (!simple) {
+        code = ot_compile(s, n, fold, syntax);
+        if (!code)
+            return syntax == OT_IGNORE ? 1 : og_error("invalid glob");
+    }
+    if (length > PTRDIFF_MAX - sizeof(ot_rule))
+        return og_error("glob too long");
+    ot_rule *rule = malloc(sizeof *rule + length);
     if (!rule) {
         pcre2_code_free(code);
         return og_error("allocation failed");
     }
-    *rule = (ot_rule){*rules, code, base, exclude, relative, dir};
+    *rule = (ot_rule){*rules, code, base, length, exclude, relative, dir, suffix};
+    if (length)
+        memcpy(rule->literal, s + suffix, length);
     *rules = rule;
     return 0;
 }
@@ -270,6 +287,14 @@ static const char *ot_absolute(const FTSENT *e) {
     return ot.absolute;
 }
 
+static o_bool ot_match_ready(void) {
+    if (!ot.match)
+        ot.match = pcre2_match_data_create(1, NULL);
+    if (!ot.match)
+        og_error("allocation failed");
+    return ot.match != NULL;
+}
+
 // A positive match bypasses implicit filtering. A negative match vetoes a path.
 static int ot_select(ot_rule *rules, const FTSENT *e) {
     if (!rules)
@@ -282,6 +307,15 @@ static int ot_select(ot_rule *rules, const FTSENT *e) {
     for (ot_rule *r = rules; r; r = r->next) {
         if (r->directory && e->fts_info != FTS_D)
             continue;
+        if (!r->code) {
+            size_t n = e->fts_namelen;
+            if (n >= r->length && (r->suffix || n == r->length) &&
+                !memcmp(e->fts_name + (n - r->length), r->literal, r->length))
+                return r->exclude ? -1 : 1;
+            continue;
+        }
+        if (!ot_match_ready())
+            return -1;
         const char *text = r->relative ? path : e->fts_name;
         if (r->relative && r->base) {
             const char *full = ot_absolute(e);
@@ -711,7 +745,7 @@ static o_num ot_catalog(void) {
 }
 
 static o_bool ot_valid_name(const char *name) {
-    if (!*name || !strcmp(name, "all"))
+    if (!*name || !strcmp(name, "all") || !ot_match_ready())
         return 0;
     // Type names accept Unicode letters and numbers, without punctuation.
     int error;
@@ -1036,9 +1070,6 @@ static o_num o_tree_init(void) {
     if (ot.buffering != OT_AUTO_BUFFER &&
         setvbuf(stdout, NULL, ot.buffering == OT_LINE_BUFFER ? _IOLBF : _IOFBF, BUFSIZ))
         return og_error("cannot set output buffering");
-    ot.match = pcre2_match_data_create(1, NULL);
-    if (!ot.match)
-        return og_error("allocation failed");
     if (ot_apply())
         return 2;
     ot.pending = ot.lists;
