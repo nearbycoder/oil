@@ -1,0 +1,48 @@
+// The result tag leaves 63 bits for the unsigned value. Check the prefix
+// against quotient and remainder before multiplying, even on the last digit.
+fn parse_unsigned_digits(input: bytes, hexadecimal: bool) -> result {
+    let limit = 9223372036854775807;
+    let base = if hexadecimal { 16 } else { 10 };
+    let cutoff = if hexadecimal { limit / 16 } else { limit / 10 };
+    let last = if hexadecimal { limit % 16 } else { limit % 10 };
+
+    // A fold can carry only a u64 or bool. Reserve two values above
+    // the limit and keep the first error without reading further digits.
+    let invalid = wrap_add(limit, 1);
+    let overflow = wrap_add(limit, 2);
+    let size = len(input);
+    let value = fold i in range(size) with n = 0 {
+        if n > limit {
+            n
+        } else {
+            let d = ascii_hex_value(byte_or(input, i, 0));
+            if d >= base {
+                invalid
+            } else {
+                if n > cutoff || (n == cutoff && d > last) {
+                    overflow
+                } else {
+                    wrap_add(wrap_mul(n, base), d)
+                }
+            }
+        }
+    };
+    if value > limit {
+        if value == invalid { err(2) } else { err(3) }
+    } else {
+        if size == 0 {
+            err(1)
+        } else {
+            // The checked fold already fits. Show the bound to the compiler.
+            ok(value & 9223372036854775807)
+        }
+    }
+}
+
+export fn parse_decimal(input: bytes) -> result {
+    parse_unsigned_digits(input, false)
+}
+
+export fn parse_hex(input: bytes) -> result {
+    parse_unsigned_digits(input, true)
+}

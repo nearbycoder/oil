@@ -1,0 +1,31 @@
+// Count digits by splitting a u64 into halves, keeping the high half
+// whenever it contains a significant digit. Zero has one digit.
+fn hex_len_16(n: u64) -> u64 {
+    if n < 256 {
+        if n < 16 { 1 } else { 2 }
+    } else {
+        if n < 4096 { 3 } else { 4 }
+    }
+}
+
+fn hex_len_32(n: u64) -> u64 {
+    if n < 65536 { hex_len_16(n) } else { wrap_add(4, hex_len_16(n / 65536)) }
+}
+
+export fn hex_len(n: u64) -> u64 {
+    if n < 4294967296 { hex_len_32(n) } else { wrap_add(8, hex_len_32(n / 4294967296)) }
+}
+
+// Left to right, lowercase, no prefix or padding. Return NUL past the end.
+export fn hex_byte(n: u64, index: u64) -> u64 {
+    let width = hex_len(n);
+    if index >= width {
+        0
+    } else {
+        let skip = wrap_sub(wrap_sub(width, 1), index);
+        let shifted = fold i in range(skip) with remaining = n {
+            remaining / 16
+        };
+        byte_or("0123456789abcdef", shifted & 15, 0)
+    }
+}

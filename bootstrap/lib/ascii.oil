@@ -1,0 +1,62 @@
+// ASCII predicates reject non-ASCII input, including read_byte's EOF (256).
+export fn ascii_is_digit(c: u64) -> bool {
+    c >= 48 && c <= 57
+}
+
+export fn ascii_is_upper(c: u64) -> bool {
+    c >= 65 && c <= 90
+}
+
+export fn ascii_is_lower(c: u64) -> bool {
+    c >= 97 && c <= 122
+}
+
+export fn ascii_is_alpha(c: u64) -> bool {
+    ascii_is_upper(c) || ascii_is_lower(c)
+}
+
+export fn ascii_is_alnum(c: u64) -> bool {
+    ascii_is_alpha(c) || ascii_is_digit(c)
+}
+
+export fn ascii_is_space(c: u64) -> bool {
+    c == 32 || (c >= 9 && c <= 13)
+}
+
+export fn ascii_to_lower(c: u64) -> u64 {
+    if ascii_is_upper(c) { wrap_add(c, 32) } else { c }
+}
+
+export fn ascii_to_upper(c: u64) -> u64 {
+    if ascii_is_lower(c) { wrap_sub(c, 32) } else { c }
+}
+
+// 16 is outside the digit range of both supported bases.
+export fn ascii_hex_value(c: u64) -> u64 {
+    if ascii_is_digit(c) {
+        wrap_sub(c, 48)
+    } else {
+        let lower = ascii_to_lower(c);
+        // 'a' (97) through 'f' (102) map to 10 through 15.
+        if lower >= 97 && lower <= 102 { wrap_sub(lower, 87) } else { 16 }
+    }
+}
+
+export fn ascii_is_hex_digit(c: u64) -> bool {
+    ascii_hex_value(c) < 16
+}
+
+export fn ascii_byte_equal_ignore_case(a: u64, b: u64) -> bool {
+    ascii_to_lower(a) == ascii_to_lower(b)
+}
+
+export fn ascii_equal_ignore_case(a: bytes, b: bytes) -> bool {
+    if equal(a, b) {
+        true
+    } else {
+        let size = len(a);
+        size == len(b) && fold i in range(size) with same = true {
+            same && ascii_byte_equal_ignore_case(byte_or(a, i, 0), byte_or(b, i, 0))
+        }
+    }
+}

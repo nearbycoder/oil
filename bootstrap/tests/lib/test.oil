@@ -1,0 +1,148 @@
+fn lib_check(passed: bool, message: bytes, at: u64) -> unit needs { native } {
+    if !passed {
+        let ignored = fault(message, at);
+    }
+}
+
+fn test_contains(chars: bytes, c: u64) -> bool {
+    fold i in range(len(chars)) with found = false {
+        found || byte_or(chars, i, 0) == c
+    }
+}
+
+fn test_ascii() -> unit needs { native } {
+    // Check every byte and the EOF sentinel against literal character sets.
+    for c in range(257) {
+        let upper = test_contains("ABCDEFGHIJKLMNOPQRSTUVWXYZ", c);
+        let lower = test_contains("abcdefghijklmnopqrstuvwxyz", c);
+        let digit = test_contains("0123456789", c);
+        let hex = test_contains("0123456789ABCDEFabcdef", c);
+        let space = test_contains(" \t\n\r", c) || c == 11 || c == 12;
+        lib_check(ascii_is_upper(c) == upper, "upper", c);
+        lib_check(ascii_is_lower(c) == lower, "lower", c);
+        lib_check(ascii_is_alpha(c) == (upper || lower), "alpha", c);
+        lib_check(ascii_is_digit(c) == digit, "digit", c);
+        lib_check(ascii_is_alnum(c) == (upper || lower || digit), "alnum", c);
+        lib_check(ascii_is_space(c) == space, "space", c);
+        lib_check(ascii_is_hex_digit(c) == hex, "hex digit", c);
+        lib_check(ascii_to_lower(c) == (if upper { c ^ 32 } else { c }), "lowercase", c);
+        lib_check(ascii_to_upper(c) == (if lower { c ^ 32 } else { c }), "uppercase", c);
+        lib_check(ascii_byte_equal_ignore_case(c, c), "same byte", c);
+        lib_check(ascii_byte_equal_ignore_case(c, c ^ 32) == (upper || lower), "case bit", c);
+        if !hex {
+            lib_check(ascii_hex_value(c) == 16, "invalid hex digit", c)
+        }
+    };
+    for d in range(16) {
+        lib_check(ascii_hex_value(byte_or("0123456789abcdef", d, 0)) == d, "lower hex", d);
+        lib_check(ascii_hex_value(byte_or("0123456789ABCDEF", d, 0)) == d, "upper hex", d)
+    };
+    lib_check(ascii_equal_ignore_case("", ""), "empty", 0);
+    lib_check(ascii_equal_ignore_case("OiL-42!", "oIl-42!"), "mixed case", 0);
+    lib_check(!ascii_equal_ignore_case("Oil", "Oi"), "shorter", 0);
+    lib_check(!ascii_equal_ignore_case("", "a"), "longer", 0);
+    lib_check(!ascii_equal_ignore_case("ABC", "abd"), "last byte", 2);
+    lib_check(!ascii_equal_ignore_case("[", "{"), "punctuation", 0);
+    lib_check(ascii_equal_ignore_case("Café", "cAFé"), "unchanged high bytes", 0);
+    lib_check(!ascii_equal_ignore_case("É", "é"), "non-ASCII case", 0)
+}
+
+fn same_result(actual: result, expected: result) -> bool {
+    match actual {
+        ok(value) { match expected { ok(n) { value == n } err(e) { false } } }
+        err(code) { match expected { ok(n) { false } err(e) { code == e } } }
+    }
+}
+
+fn check_decimal(input: bytes, expected: result) -> unit needs { native, stdout } {
+    if !same_result(parse_decimal(input), expected) {
+        print(input);
+        let ignored = fault("unexpected decimal result, input length", len(input));
+    }
+}
+
+fn check_hex(input: bytes, expected: result) -> unit needs { native, stdout } {
+    if !same_result(parse_hex(input), expected) {
+        print(input);
+        let ignored = fault("unexpected hex result, input length", len(input));
+    }
+}
+
+fn test_parsers() -> unit needs { native, stdout } {
+    check_decimal("0", ok(0));
+    check_decimal("00000000000000000000000000042", ok(42));
+    check_decimal("1234567890", ok(1234567890));
+    check_decimal("9223372036854775799", ok(9223372036854775799));
+    check_decimal("9223372036854775807", ok(9223372036854775807));
+    check_decimal("9223372036854775808", err(3));
+    check_decimal("9223372036854775810", err(3));
+    check_decimal("18446744073709551616", err(3));
+    check_decimal("9223372036854775808x", err(3));
+    check_decimal("x999999999999999999999999", err(2));
+    check_decimal("", err(1));
+    check_decimal("+1", err(2));
+    check_decimal("-0", err(2));
+    check_decimal(" 12", err(2));
+    check_decimal("12\n", err(2));
+    check_decimal("1_2", err(2));
+    check_decimal("1a", err(2));
+    check_decimal("é", err(2));
+
+    check_hex("0", ok(0));
+    check_hex("000000000000000000000000000f", ok(15));
+    check_hex("DeAdBeEf", ok(3735928559));
+    check_hex("123456789abcdef0", ok(1311768467463790320));
+    check_hex("7FFFFFFFFFFFFFFF", ok(9223372036854775807));
+    check_hex("8000000000000000", err(3));
+    check_hex("ffffffffffffffff", err(3));
+    check_hex("10000000000000000", err(3));
+    check_hex("8000000000000000g", err(3));
+    check_hex("", err(1));
+    check_hex("0x2a", err(2));
+    check_hex("-F", err(2));
+    check_hex("f ", err(2));
+    check_hex("ff:ff", err(2));
+    check_hex("G", err(2));
+    check_hex("aag", err(2))
+}
+
+fn check_format(value: u64, expected: bytes) -> unit needs { native } {
+    let size = len(expected);
+    lib_check(hex_len(value) == size, "hex length for", value);
+    for i in range(size) {
+        lib_check(hex_byte(value, i) == byte_or(expected, i, 0), "hex byte", i)
+    };
+    lib_check(hex_byte(value, size) == 0, "hex end for", value);
+    lib_check(hex_byte(value, 18446744073709551615) == 0, "large index for", value)
+}
+
+fn test_format() -> unit needs { native } {
+    check_format(0, "0");
+    check_format(15, "f");
+    check_format(16, "10");
+    check_format(1311768467463790320, "123456789abcdef0");
+    check_format(9223372036854775807, "7fffffffffffffff");
+    check_format(9223372036854775808, "8000000000000000");
+    check_format(18446744073709551615, "ffffffffffffffff");
+    // Exercise both sides of every change of width.
+    let highest = fold i in range(15) with power = 1 {
+        let next = wrap_mul(power, 16);
+        lib_check(hex_len(wrap_sub(next, 1)) == wrap_add(i, 1), "below power", next);
+        lib_check(hex_len(next) == wrap_add(i, 2), "at power", next);
+        next
+    };
+}
+
+fn main() -> unit needs { native, stdout } {
+    test_ascii();
+    test_parsers();
+    test_format();
+    match parse_decimal("3735928559") {
+        ok(value) {
+            for i in range(hex_len(value)) {
+                let ignored = emit_byte(hex_byte(value, i));
+            }
+        }
+        err(code) { let ignored = fault("decimal to hex", code); }
+    }
+}
