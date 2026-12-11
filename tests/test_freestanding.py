@@ -1,6 +1,7 @@
 """Freestanding benchmark correctness gates. No network or real timing required."""
 
 import copy
+import json
 import os
 import shutil
 import tempfile
@@ -45,6 +46,54 @@ class Inputs(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "archive checksum"):
                 run.install_blood(Path(tmp))
             self.assertEqual(list(Path(tmp).iterdir()), [])
+
+
+class OfflineChecks(unittest.TestCase):
+    def setUp(self):
+        # Reuse the published workload contracts as fixtures. None of these
+        # mock records are written to disk or exposed as benchmark numbers.
+        self.reference = json.loads((run.HERE / "results/commands.json").read_text())
+        self.study = copy.deepcopy(self.reference)
+        self.study["environment"]["suite"] = "freestanding"
+
+    def test_same_references_and_inputs_allow_a_different_oil_image(self):
+        self.study["results"]["usage"]["tools"]["oil"]["executable_sha256"] = "0" * 64
+        free.compare_reference(self.study, self.reference)
+
+    def test_incompatible_reference(self):
+        for field in ("core", "platform", "inputs", "files", "runs", "columns", "warmups"):
+            with self.subTest(field=field):
+                changed = copy.deepcopy(self.study)
+                changed["environment"][field] = None
+                with self.assertRaisesRegex(ValueError, field):
+                    free.compare_reference(changed, self.reference)
+
+    def test_only_oil_can_change(self):
+        for name in ("rg", "bgrep"):
+            for field in ("command", "executable_sha256", "executable_bytes"):
+                with self.subTest(name=name, field=field):
+                    changed = copy.deepcopy(self.study)
+                    changed["results"]["count"]["tools"][name][field] = None
+                    with self.assertRaisesRegex(ValueError, name):
+                        free.compare_reference(changed, self.reference)
+        self.study["results"]["count"]["sha256"] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "output"):
+            free.compare_reference(self.study, self.reference)
+        del self.study["results"]["count"]
+        with self.assertRaisesRegex(ValueError, "every workload"):
+            free.compare_reference(self.study, self.reference)
+
+    def test_record_rejects_wrong_suite_stale_source_or_seed(self):
+        with self.assertRaisesRegex(ValueError, "freestanding"):
+            free.check_record(self.reference)
+        self.study["environment"]["compiler_source_sha256"] = "0" * 64
+        for field in ("sources", "compiler_source_sha256", "compiler_sha256"):
+            with (
+                self.subTest(field=field),
+                patch.object(free, "build_tools", return_value={field: "changed"}),
+                self.assertRaisesRegex(ValueError, field),
+            ):
+                free.check_record(self.study)
 
 
 @unittest.skipUnless(shutil.which("bwrap"), "requires the Linux benchmark sandbox")

@@ -2,6 +2,8 @@
 
 Run python3 bench/freestanding.py --fetch-blood --core 6 --runs 31
 or add --case count --case dense for a shorter diagnostic run.
+Use --check study.json to rebuild and verify a saved run offline.
+Add --against bench/results/commands.json to verify a like-for-like comparison.
 """
 
 import argparse
@@ -50,6 +52,10 @@ def cases_for(names):
     if not selected or len(selected) != len(names) or not selected <= run.CASES.keys():
         raise ValueError("expected distinct workload names from the CLI suite")
     return {name: task for name, task in run.CASES.items() if name in selected}
+
+
+def participants(cases):
+    return {"o" + blood[1:]: native for native, blood, *_ in cases.values()}
 
 
 def build_tools(work, lab, programs):
@@ -161,22 +167,23 @@ def measure(lab, cases, runs, core):
     return results
 
 
-def validate(lab, cases, runs, results):
+def validate(lab, cases, runs, results, *, replay=False):
     """Reject incomplete data, changed arguments, or impossible measurements."""
     if __package__:
         from . import gaps
     else:
         import gaps
 
-    if results.keys() != cases.keys():
+    if not isinstance(results, dict) or results.keys() != cases.keys():
         raise ValueError("workload selection mismatch")
     for task, (native, blood, flags, _) in cases.items():
         row = results[task]
-        expected = (lab / f"{task}.expected").read_bytes()
-        if row["sha256"] != run.sha(expected) or row["output_bytes"] != len(expected):
-            raise ValueError(f"{task}: unexpected output identity")
+        if not replay:
+            expected = (lab / f"{task}.expected").read_bytes()
+            if (row["sha256"], row["output_bytes"]) != (run.sha(expected), len(expected)):
+                raise ValueError(f"{task}: unexpected output identity")
         tools = row["tools"]
-        if tools.keys() != {"oil", native, blood}:
+        if not isinstance(tools, dict) or tools.keys() != {"oil", native, blood}:
             raise ValueError(f"{task}: missing or extra participant")
         for key, tool in tools.items():
             label = f"{task}/{key}"
@@ -185,10 +192,69 @@ def validate(lab, cases, runs, results):
             extra = ["-j", "1"] if key == "bdu" else []
             if tool["command"] != [f"/lab/{program}", *extra, *flags]:
                 raise ValueError(f"{label}: changed command")
+            if replay and key != "oil":
+                continue  # No downloads. Check peers against the optional CLI reference below.
             image = (lab / program).read_bytes()
             identity = (tool["executable_sha256"], tool["executable_bytes"])
             if identity != (run.sha(image), len(image)):
                 raise ValueError(f"{label}: changed executable")
+
+
+def compare_reference(study, reference):
+    """Require the same experiment except for the Oil implementation."""
+    if __package__:
+        from . import gaps
+    else:
+        import gaps
+
+    before = gaps.check_environment(reference, "CLI reference")
+    gaps.check_results(reference, "CLI reference")
+    meta = study["environment"]
+    if study["results"].keys() != reference["results"].keys():
+        raise ValueError("a full CLI comparison requires every workload")
+    for field in ("cpu", "platform", "core", "files", "inputs", "columns", "runs", "warmups"):
+        if meta[field] != before[field]:
+            raise ValueError(f"CLI reference has incompatible {field}")
+    for name, row in study["results"].items():
+        prior = reference["results"][name]
+        for field in ("sha256", "output_bytes"):
+            if row[field] != prior[field]:
+                raise ValueError(f"{name}: output differs from CLI reference")
+        for key, tool in row["tools"].items():
+            other = prior["tools"][key]
+            if tool["command"] != other["command"]:
+                raise ValueError(f"{name}/{key}: command differs from CLI reference")
+            if key != "oil":
+                if meta["versions"][key] != before["versions"][key]:
+                    raise ValueError(f"{key}: version differs from CLI reference")
+                for field in ("executable_sha256", "executable_bytes"):
+                    if tool[field] != other[field]:
+                        raise ValueError(f"{name}/{key}: executable differs from CLI reference")
+
+
+def check_record(study, reference=None):
+    meta = study["environment"]
+    if meta["suite"] != "freestanding":
+        raise ValueError("expected a freestanding study")
+    if meta["columns"] != ["wall_ms", "cpu_ms", "peak_rss_KiB"] or meta["warmups"] != 2:
+        raise ValueError("unexpected measurement columns or warmups")
+    if type(meta["runs"]) is not int or meta["runs"] < 1:
+        raise ValueError("invalid run count")
+    cases = cases_for(list(study["results"]))
+    programs = participants(cases)
+    for _, blood, *_ in cases.values():
+        if meta["versions"][blood] != run.PINS[blood]["version"]:
+            raise ValueError(f"{blood}: unexpected pinned version")
+    with tempfile.TemporaryDirectory(prefix="oil-free-check-") as tmp:
+        work = Path(tmp)
+        lab = work / "lab"
+        lab.mkdir()
+        for key, value in build_tools(work, lab, programs).items():
+            if value != meta[key]:
+                raise ValueError(f"recorded {key} does not match the current bootstrap tree")
+        validate(lab, cases, meta["runs"], study["results"], replay=True)
+    if reference is not None:
+        compare_reference(study, reference)
 
 
 def benchmark(args):
@@ -199,7 +265,7 @@ def benchmark(args):
     if core not in cores or args.runs < 1:
         raise ValueError("choose an available CPU and a positive run count")
     cases = cases_for(args.case)
-    programs = {"o" + blood[1:]: native for native, blood, *_ in cases.values()}
+    programs = participants(cases)
     with tempfile.TemporaryDirectory(prefix="oil-free-") as tmp:
         work = Path(tmp)
         lab = work / "lab"
@@ -252,21 +318,45 @@ if __name__ == "__main__":
         run.measure(int(sys.argv[2]), True, int(sys.argv[3]), True)
     else:
         parser = argparse.ArgumentParser(description=__doc__)
-        parser.add_argument(
+        mode = parser.add_mutually_exclusive_group(required=True)
+        mode.add_argument(
             "--fetch-blood",
             action="store_true",
-            required=True,
             help="fetch and verify the pinned Linux x64 Blood tools",
         )
+        mode.add_argument(
+            "--check", type=Path, help="verify a saved run and rebuild Oil tools offline"
+        )
+        parser.add_argument("--against", type=Path, help="also compare with a full general CLI run")
         parser.add_argument(
             "--case",
             action="append",
             choices=list(run.CASES),
             help="limit to a workload, repeat for multiple workloads",
         )
-        parser.add_argument("--runs", type=int, default=31)
+        parser.add_argument("--runs", type=int)
         parser.add_argument("--core", type=int)
+        args = parser.parse_args()
         try:
-            print(json.dumps(benchmark(parser.parse_args()), indent=2, allow_nan=False))
-        except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as error:
+            if args.check:
+                if args.case or args.runs is not None or args.core is not None:
+                    parser.error("--case, --runs and --core apply only to a new measurement")
+                record = json.loads(args.check.read_text())
+                reference = json.loads(args.against.read_text()) if args.against else None
+                check_record(record, reference)
+                print(f"Verified {len(record['results'])} freestanding workloads")
+            else:
+                if args.against:
+                    parser.error("--against requires --check")
+                if args.runs is None:
+                    args.runs = 31
+                print(json.dumps(benchmark(args), indent=2, allow_nan=False))
+        except (
+            OSError,
+            ValueError,
+            RuntimeError,
+            KeyError,
+            TypeError,
+            subprocess.SubprocessError,
+        ) as error:
             parser.error(str(error))
