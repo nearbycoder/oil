@@ -1435,7 +1435,7 @@ static aw_value aw_substitute(aw_node *n, int global) {
         aw_store_field(field, buf.data);
     return aw_num(count);
 }
-static aw_value aw_sprintf(aw_node *arg);
+static aw_value aw_sprintf(aw_node *arg, size_t *length);
 
 static void aw_capture(aw_var *array, size_t i, const char *key, aw_value value) {
     aw_buffer buf = {0};
@@ -1554,7 +1554,7 @@ static aw_value aw_change_case(const char *raw, int upper) {
 static aw_value aw_call(aw_node *n) {
     if (!strcmp(n->word, "match")) return aw_match(n);
     if (!strcmp(n->word, "gensub")) return aw_gensub(n);
-    if (!strcmp(n->word, "sprintf")) return aw_sprintf(n->a);
+    if (!strcmp(n->word, "sprintf")) return aw_sprintf(n->a, NULL);
 
     const char *fn = n->word;
     if (!strcmp(fn, "split"))
@@ -1769,7 +1769,47 @@ static void aw_convert(aw_buffer *out, const char *spec, ...) {
     va_end(args);
     aw_put(out, buf, len);
 }
-static aw_value aw_sprintf(aw_node *arg) {
+// Text precision and alignment are in characters. For a numeric %c,
+// GNU awk counts the encoded bytes when calculating padding.
+static void aw_text_conversion(aw_buffer *out, aw_value value, char type, int left,
+                               size_t width, size_t precision) {
+    char encoded[MB_LEN_MAX];
+    const char *s;
+    size_t bytes, units;
+    double num;
+    if (type == 's') {
+        s = aw_text(value);
+        bytes = aw_byte_offset(s, strlen(s), precision);
+        units = width ? aw_char_count(s, bytes) : 0;
+    } else if (!aw_numeric(value, &num)) {
+        s = aw_text(value);
+        bytes = *s ? aw_char_size(s, strlen(s)) : 1;
+        units = 1;
+    } else {
+        if (!isfinite(num))
+            aw_fail("invalid character");
+        unsigned code = (unsigned)fmod(fmod(trunc(num), 4294967296.0) + 4294967296.0, 4294967296.0);
+        mbstate_t state = {0};
+        bytes = aw.multibyte ? wcrtomb(encoded, (wchar_t)code, &state) : (size_t)-1;
+        if (bytes == (size_t)-1) {
+            encoded[0] = (char)code;
+            bytes = 1;
+        }
+        s = encoded;
+        units = bytes;
+    }
+    size_t padding = width > units ? width - units : 0;
+    if (left)
+        aw_put(out, s, bytes);
+    if (padding) {
+        char *spaces = aw_alloc(&aw.temp, padding);
+        memset(spaces, ' ', padding);
+        aw_put(out, spaces, padding);
+    }
+    if (!left)
+        aw_put(out, s, bytes);
+}
+static aw_value aw_sprintf(aw_node *arg, size_t *length) {
     aw_buffer out = {0};
     if (!arg)
         aw_fail("missing format");
@@ -1786,13 +1826,18 @@ static aw_value aw_sprintf(aw_node *arg) {
             continue;
         }
         p += strspn(p, "-+ #0");
+        size_t width = 0, precision = SIZE_MAX;
         for (int part = 0; part < 2; part++) {
-            unsigned width = 0;
+            unsigned digits = 0;
             while (isdigit((unsigned char)*p)) {
-                width = width * 10 + (*p++ - '0');
-                if (width > 65536)
+                digits = digits * 10 + (*p++ - '0');
+                if (digits > 65536)
                     aw_fail("field width too large");
             }
+            if (part)
+                precision = digits;
+            else
+                width = digits;
             if (part || *p != '.')
                 break;
             p++;
@@ -1807,24 +1852,24 @@ static aw_value aw_sprintf(aw_node *arg) {
         if (!arg)
             aw_fail("too few printf arguments");
         aw_value value = aw_eval(arg);
-        double num = aw_double(value);
-        if (type == 's')
-            aw_convert(&out, spec, aw_text(value));
+        if (type == 's' || type == 'c')
+            aw_text_conversion(&out, value, type, strchr(spec, '-') != NULL, width, precision);
         else if (strchr("fegEGF", type))
-            aw_convert(&out, spec, num);
-        else if (type == 'c' && !aw_numeric(value, &num))
-            aw_convert(&out, spec, (unsigned char)*aw_text(value));
+            aw_convert(&out, spec, aw_double(value));
         else {
+            double num = aw_double(value);
             if (!isfinite(num))
                 aw_fail("invalid integer");
             int integer =
                 (int)(unsigned)fmod(fmod(trunc(num), 4294967296.0) + 4294967296.0, 4294967296.0);
-            if (strchr("dic", type))
+            if (strchr("di", type))
                 aw_convert(&out, spec, integer);
             else
                 aw_convert(&out, spec, (unsigned)integer);
         }
     }
+    if (length)
+        *length = out.len;
     return aw_str(out.data ? out.data : "");
 }
 // Consume jumps at the nearest enclosing loop. A continue still advances
@@ -1855,7 +1900,10 @@ static void aw_exec(aw_node *n) {
         return;
     }
     if (n->op == AW_PRINTF) {
-        if (fputs(aw_sprintf(n->a).text, stdout) < 0) aw_fail("output error");
+        size_t len;
+        aw_value formatted = aw_sprintf(n->a, &len);
+        if (fwrite(formatted.text, 1, len, stdout) != len)
+            aw_fail("output error");
         return;
     }
     if (n->op == AW_FORIN || n->op == AW_LOOP || n->op == AW_DO) {

@@ -320,6 +320,9 @@ def utf8_cases():
             '{print gsub(/./,"&"),$0}',
             '{s=$0;print gsub(//,".",s),s;print gensub(//,"!","g",$0)}',
             '{print match($0,/[[:alpha:]]+/),RSTART,RLENGTH}',
+            '{printf "[%6.3s][%-4.2s][%c][%3c]\\n",$0,$0,$0,233}',
+            '{print sprintf("[%4s][%.1s][%-4c]",$1,$0,128511)}',
+            'BEGIN{printf "%cafter %c %c %04d\\n",0,"",-1,8}',
         ]:
             yield [*options, script], data
         yield [*options, "-k", '{print length($1),toupper($1),substr($2,2)}'], (
