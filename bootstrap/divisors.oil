@@ -1,0 +1,46 @@
+fn aligned(value: u64, step: u64) -> bool {
+    if step > 0 {
+        value % step == 0
+    } else {
+        false
+    }
+}
+
+fn ticks(value: u64, step: u64) -> u64 {
+    if step != 0 {
+        value / step
+    } else {
+        0
+    }
+}
+
+fn remainder(value: u64, step: u64) -> u64 {
+    if step == 0 {
+        value
+    } else {
+        value % step
+    }
+}
+
+fn nested(step: u64) -> u64 {
+    if 0 < step {
+        let n = if step != 0 { 40 / step } else { 0 };
+        let copy = step;
+        n / copy
+    } else {
+        0
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    if aligned(15, 5) && !aligned(14, 5) && !aligned(0, 0) {
+        print("aligned")
+    };
+    print(ticks(49, 7));
+    print(ticks(123, 0));
+    print(ticks(18446744073709551615, 1));
+    print(remainder(9, 4));
+    print(remainder(9, 0));
+    print(nested(2));
+    print(nested(0))
+}

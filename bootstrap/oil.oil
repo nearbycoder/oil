@@ -1264,6 +1264,7 @@ fn prefix() -> unit needs { native } {
             expr(1)
         } else {
             if eat("if") {
+                save(12, cursor());
                 state(7);
                 expr(1)
             } else {
@@ -1297,15 +1298,75 @@ fn prefix() -> unit needs { native } {
     }
 }
 
+// A direct comparison with a constant proves a positive divisor in one
+// arm only. Do not infer facts from a subexpression of a compound test.
+// Frame slots 12 and 13 hold the narrowed variable and the arm (8 or 9).
+fn divisor_guard() -> unit needs { native } {
+    let start = f(12);
+    save(12, 0);
+    save(13, 0);
+    if cursor() == add(start, 3) {
+        let right = add(start, 2);
+        let op = add(start, 1);
+        let reversed = kind(start) == 2;
+        let name = if reversed {
+            right
+        } else {
+            start
+        };
+        let value = if reversed {
+            start
+        } else {
+            right
+        };
+        if kind(name) == 1 && kind(value) == 2 {
+            let v = lookup(name);
+            if v != 0 && getn(v, 1) == 1 && getn(v, 3) == 0 && getn(v, 4) > 0 {
+                let above = if reversed {
+                    is_at(op, "<")
+                } else {
+                    is_at(op, ">")
+                };
+                let at_most = if reversed {
+                    is_at(op, ">=")
+                } else {
+                    is_at(op, "<=")
+                };
+                if is_at(value, "0") {
+                    if is_at(op, "!=") || above {
+                        save(13, 8)
+                    };
+                    if is_at(op, "==") || at_most {
+                        save(13, 9)
+                    }
+                };
+                save(12, v)
+            }
+        }
+    }
+}
+
 fn conditional(s: u64) -> unit needs { native } {
     if s == 7 {
         must(cell(9) == 2, "expected bool");
+        divisor_guard();
+        if f(13) == 8 {
+            put(f(12), 3, 1)
+        };
         save(2, condition(false));
         state(8);
         block()
     } else {
+        // Only an exact lower bound of zero ever gets narrowed. Restoring
+        // it here keeps nested guards and following statements independent.
+        if f(13) == s {
+            put(f(12), 3, 0)
+        };
         if s == 8 {
             if eat("else") {
+                if f(13) == 9 {
+                    put(f(12), 3, 1)
+                };
                 save(3, cell(9));
                 save_bounds();
                 save(4, branch(false));

@@ -76,6 +76,11 @@ The self-build requires only a seed, Oil source and a Linux kernel.
   arms of `if` and `match`, and the exclusive limit of a range. A fold's
   changing accumulator has no implied bound from its initial value. Use
   explicit wrap or saturating operations where range proofs are unavailable.
+* [Guarded division](divisors.oil) works with a direct unsigned comparison
+  such as `if step != 0 { value / step } else { 0 }`. The same proof
+  applies to `%`, to `step > 0`, and to the else arm of `step == 0` or
+  `step <= 0`. Reversed operands work too. The proof belongs to the
+  binding inside that branch. Compound conditions are conservative.
 * Supports 256 KiB of source, fewer than 65,000 tokens including builtins,
   16 parameters, 64 live slots per function, 512 parser frames, and a bounded
   zeroed workspace of 4,194,304 words. Invalid workspace accesses terminate.

@@ -65,6 +65,18 @@ reject 'fn f()->u64 { let a=18446744073709551615; a+1 }' 'overflow'
 "$first" build bounds.oil -o "$d/bounds" --target "$host"
 bounds=$'1\n2\n3\n0\n6\n4\n4\n18446744073709551615'
 test "$("$d/bounds")" = "$bounds"
+guarded=$'aligned\n7\n0\n18446744073709551615\n1\n9\n10\n0'
+"$first" build divisors.oil -o "$d/divisors" --target "$host"
+test "$("$d/divisors")" = "$guarded"
+reject 'fn f(d:u64)->u64 { 1%0 }' 'division'
+reject 'fn f(d:u64)->u64 { if d>0 {1} else {1/d} }' 'division'
+reject 'fn f(d:u64)->u64 { if d==0 {1%d} else {0} }' 'division'
+reject 'fn f(d:u64)->u64 { if d!=0 {let x=1/d;}; 1/d }' 'division'
+reject 'fn f(d:u64)->u64 { if d>=0 {1/d} else {0} }' 'division'
+reject 'fn f(d:u64)->u64 { if d!=0 || true {1/d} else {0} }' 'division'
+reject 'fn f(d:u64)->u64 { if d!=0 {1/(d-1)} else {0} }' 'division'
+reject 'fn f(d:u64,y:u64)->u64 { if d!=0 {1%y} else {0} }' 'division'
+reject 'fn f()->u64 { fold i in range(2) with d=1 { if d>0 { 1%d } else {1/d} } }' 'division'
 printf 'fn base() -> u64 { 19 } // last line' >"$d/base.oil"
 printf 'fn main() -> unit needs { stdout } { print(base()) }' >"$d/app.oil"
 "$first" check "$d/base.oil" "$d/app.oil"
@@ -89,6 +101,10 @@ rc=0
 test "$rc" = 2 && test ! -s "$d/bytes" || exit 1
 models/verify.sh "$d/third" "$host"
 if [[ -n ${QEMU_AARCH64:-} ]]; then
+    "$QEMU_AARCH64" "$d/linux-arm64" build divisors.oil -o "$d/divisors-arm"
+    test "$("$QEMU_AARCH64" "$d/divisors-arm")" = "$guarded"
+    "$QEMU_AARCH64" "$d/linux-arm64" build divisors.oil -o "$d/divisors-back" --target "$host"
+    cmp "$d/divisors-back" "$d/divisors"
     "$QEMU_AARCH64" "$d/linux-arm64" <oil.oil >"$d/stdin-arm"
     cmp "$d/linux-arm64" "$d/stdin-arm"
     "$QEMU_AARCH64" "$d/linux-arm64" build "$d/base.oil" "$d/app.oil" -o "$d/arm-app"
