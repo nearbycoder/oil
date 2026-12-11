@@ -6,6 +6,9 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 FILES = {
+    'Scripts.txt': '0071fd81b6aeae25f6e8bce8efec3066a6476a91b49bdb2f52dc76e817862a6a',
+    'extracted/DerivedGeneralCategory.txt': 'd6b151d2d40ee9b1876d26f417980f45ffae47b6055ccf7203cb31f07a030f94',
+    'PropList.txt': 'f438f532e8737bb8a2702126cdf9c4af5e357c58c7acf9d9eb2fc7c1a1d955d6',
     'CaseFolding.txt': 'a004797658a457bec4dc11683e39f69249ea3b595b752dbea6721c4c9f587b0d',
     'auxiliary/GraphemeBreakTest.txt': 'b0cf047ee94485bbdc846de2b902f5f8a815f6b674f9d04223cddadd91c9df31',
     'auxiliary/GraphemeBreakProperty.txt': '0839dcb79e4ac639ecd538b1abf7c9d22e3f9dd265b7e182d33627aa4d75b45a',
@@ -138,7 +141,53 @@ def simple_folding(root):
     (HERE / 'fold_data.oil').write_text(source)
 
 
+def alternating(values):
+    # Collapse alternating upper/lower ranges into parity conditions.
+    i = 0
+    while i < len(values):
+        if i + 4 < len(values) and values[i] != values[i+1] and values[i:i+3] == values[i+2:i+5]:
+            j = i + 5
+            while j < len(values) and values[j] == values[j-2]:
+                j += 1
+            yield i, f"if (c&1)=={i & 1}{{{values[i]}}}else{{{values[i+1]}}}"
+        else:
+            j = i + 1
+            while j < len(values) and values[j] == values[i]:
+                j += 1
+            yield i, values[i]
+        i = j
+
+
+def classification(root):
+    props = bytearray(0x110000)
+    for span, (category,) in properties(root, 'extracted/DerivedGeneralCategory.txt'):
+        mask = 1 if category.startswith('L') else 0
+        if category == 'Nd':
+            mask |= 4
+        if category.startswith('M') or category in ('Nd', 'Pc'):
+            mask |= 32
+        for cp in span:
+            props[cp] |= mask
+    for filename, bits in (
+        ('Scripts.txt', {'Greek': 2}),
+        ('PropList.txt', {'White_Space': 8, 'Join_Control': 32}),
+        ('DerivedCoreProperties.txt', {'Uppercase': 16, 'Lowercase': 64, 'Alphabetic': 128 | 32})
+    ):
+        for span, fields in properties(root, filename):
+            if fields[0] in bits:
+                for cp in span:
+                    props[cp] |= bits[fields[0]]
+    (HERE / 'classify.sha256').write_text(sha256(props).hexdigest() + '\n')
+    source = HEADER + '// Categories L and Nd, Script=Greek and the Unicode regex word set.\n'
+    source += 'fn utf8_class_mask(c: u64) -> u64 {\n' + tree(list(alternating(props))) + '\n}\n'
+    names = 'letter greek decimal whitespace uppercase word lowercase alphabetic'.split()
+    for bit, name in enumerate(names):
+        source += f'\nexport fn utf8_is_{name}(c: u64) -> bool {{\n    (utf8_class_mask(c) & {1 << bit}) != 0\n}}\n'
+    (HERE / 'classify.oil').write_text(source)
+
+
 if __name__ == '__main__':
     grapheme_data(Path(sys.argv[1]))
     grapheme_examples(Path(sys.argv[1]))
     simple_folding(Path(sys.argv[1]))
+    classification(Path(sys.argv[1]))

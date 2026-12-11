@@ -1,0 +1,21 @@
+fn flags(c: u64) -> u64 {
+    let a = if utf8_is_letter(c) { 1 } else { 0 };
+    let b = if utf8_is_greek(c) { 2 } else { 0 };
+    let d = if utf8_is_decimal(c) { 4 } else { 0 };
+    let e = if utf8_is_whitespace(c) { 8 } else { 0 };
+    let f = if utf8_is_uppercase(c) { 16 } else { 0 };
+    let g = if utf8_is_word(c) { 32 } else { 0 };
+    let h = if utf8_is_lowercase(c) { 64 } else { 0 };
+    let k = if utf8_is_alphabetic(c) { 128 } else { 0 };
+    a | b | d | e | f | g | h | k
+}
+
+fn main() -> unit needs { native, stdout } {
+    if flags(18446744073709551615) != 0 { let ignored = fault("outside Unicode", 0); };
+    for page in range(272) {
+        for i in range(4096) {
+            let written = put_cell(i, flags(page * 4096 + i));
+        };
+        let sent = write_cells(0, 4096);
+    }
+}
