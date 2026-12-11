@@ -99,7 +99,7 @@ static struct {
     int skipping, done, exit_status;
     int parsing, loop_depth, jump;
     int phase, has_beginfile, stdin_used;
-    aw_var *vars, *fs, *ofs, *ors, *nr, *fnr, *nf, *filename;
+    aw_var *vars, *fs, *ofs, *ors, *rs, *rt, *nr, *fnr, *nf, *filename;
     aw_var *argc, *argv, *argind;
     const char *cursor, *word;
     int token, depth, error, ready, reads;
@@ -110,6 +110,8 @@ static struct {
     aw_value *fields;
     FILE *file;
     aw_regex_cache sep, dynamic;
+    regex_t record_sep;
+    int has_record_sep;
 } aw;
 
 static _Noreturn void aw_fail(const char *reason) {
@@ -231,6 +233,17 @@ static aw_var *aw_lookup(const char *name) {
     aw.vars = v;
     return v;
 }
+static void aw_record_separator(const char *rs) {
+    if (aw.has_record_sep) {
+        regfree(&aw.record_sep);
+        aw.has_record_sep = 0;
+    }
+    if (*rs && rs[1]) {
+        if (regcomp(&aw.record_sep, rs, REG_EXTENDED))
+            aw_fail("invalid record separator");
+        aw.has_record_sep = 1;
+    }
+}
 static aw_var *aw_scalar(aw_var *v) {
     if (v->role == AW_MAP)
         aw_fail("cannot use an array as a scalar");
@@ -245,6 +258,8 @@ static aw_var *aw_array(aw_var *v) {
 }
 static void aw_set(aw_var *v, aw_value value) {
     aw_scalar(v);
+    if (v == aw.rs)
+        aw_record_separator(aw_text(value));
     if (value.text) {
         value.text = strdup(value.text);
         if (!value.text)
@@ -262,6 +277,10 @@ static void aw_defaults(void) {
     aw_set(aw.ofs, aw_str(" "));
     aw.ors = aw_lookup("ORS");
     aw_set(aw.ors, aw_str("\n"));
+    aw.rs = aw_lookup("RS");
+    aw_set(aw.rs, aw_str("\n"));
+    aw.rt = aw_lookup("RT");
+    aw_set(aw.rt, aw_str(""));
     aw.nr = aw_lookup("NR");
     aw.fnr = aw_lookup("FNR");
     aw.nf = aw_lookup("NF");
@@ -905,7 +924,9 @@ static size_t aw_split(const char *s, const char *sep, regex_t *rx, aw_var *part
                     continue;
                 }
             } else {
-                const char *next = strchr(s + scan, *sep);
+                char delimiters[] = {*sep, '\n', 0};
+                const char *next = !parts && !*aw_text(aw.rs->value) ? strpbrk(s + scan, delimiters)
+                                                                     : strchr(s + scan, *sep);
                 if (!next)
                     break;
                 begin = next - s;
@@ -1487,17 +1508,110 @@ static o_num o_awk_init(o_bytes program) {
     aw_run(AW_BEGIN);
     return 0;
 }
-static void aw_read_records(void) {
-    ssize_t n;
-    while ((n = getline(&aw.line, &aw.line_cap, aw.file)) >= 0) {
-        if (n && aw.line[n - 1] == '\n')
-            aw.line[--n] = 0;
+typedef struct {
+    char *next, *end;
+    int started;
+} aw_reader;
+
+// REG_STARTEND bounds the search without rescanning the entire suffix for
+// its length on every record. Only the start of the file can match ^.
+static char *aw_regex_record(aw_reader *reader, char *start) {
+    size_t len = reader->end - start;
+    if (len > INT_MAX)
+        aw_fail("input too large for regex record separator");
+    regmatch_t match = {.rm_so = 0, .rm_eo = (regoff_t)len};
+    int flags = REG_STARTEND | (reader->started ? REG_NOTBOL : 0);
+    for (;;) {
+        int result = regexec(&aw.record_sep, start, 1, &match, flags);
+        if (result == REG_NOMATCH)
+            break;
+        if (result)
+            aw_fail("record separator match failed");
+        if (match.rm_so != match.rm_eo) {
+            reader->next = start + match.rm_eo;
+            return start + match.rm_so;
+        }
+        // A zero-width match never consumes a record separator.
+        if ((size_t)match.rm_eo == len)
+            break;
+        match.rm_so = match.rm_eo + 1;
+        match.rm_eo = (regoff_t)len;
+        flags |= REG_NOTBOL;
+    }
+    reader->next = reader->end;
+    return reader->end;
+}
+
+static char *aw_read_record(aw_reader *reader) {
+    const char *rs = aw_text(aw.rs->value);
+    int literal = *rs && !rs[1];
+    if (!reader->next) {
+        // Stream single-byte separators. For paragraph and regex matches,
+        // buffer the remainder of this file so a change to RS can use it.
+        int delimiter = literal ? (unsigned char)*rs : 0;
+        ssize_t n = getdelim(&aw.line, &aw.line_cap, delimiter, aw.file);
+        if (n < 0) {
+            if (!feof(aw.file))
+                aw_fail("read failed");
+            return NULL;
+        }
         if (memchr(aw.line, 0, n))
             aw_fail("binary record unsupported");
+        if (literal) {
+            if (n && aw.line[n - 1] == *rs) {
+                aw.line[n - 1] = 0;
+                if (aw.rt->value.kind != AW_STRING || strcmp(aw.rt->value.text, rs))
+                    aw_set(aw.rt, aw_str(rs));
+            } else
+                aw_set(aw.rt, (aw_value){0});
+            reader->started = 1;
+            return aw.line;
+        }
+        reader->next = aw.line;
+        reader->end = aw.line + n;
+    }
+    char *start = reader->next;
+    if (!*rs)
+        start += strspn(start, "\n");
+    if (start == reader->end) {
+        if (start != reader->next)
+            aw_set(aw.rt, (aw_value){0});
+        return NULL;
+    }
+    char *term;
+    if (!*rs) {
+        term = strstr(start, "\n\n");
+        if (!term) {
+            // Even a single trailing newline belongs to RT at EOF.
+            term = reader->end;
+            if (term[-1] == '\n')
+                term--;
+        }
+        reader->next = term + strspn(term, "\n");
+    } else if (literal) {
+        term = strchr(start, *rs);
+        if (!term)
+            term = reader->end;
+        reader->next = term + (term != reader->end);
+    } else
+        term = aw_regex_record(reader, start);
+    reader->started = 1;
+    // Copy RT before terminating $0, preserving the next record's first byte.
+    char saved = *reader->next;
+    *reader->next = 0;
+    aw_set(aw.rt, term == reader->next ? (aw_value){0} : aw_str(term));
+    *reader->next = saved;
+    *term = 0;
+    return start;
+}
+static void aw_read_records(void) {
+    aw_reader reader = {0};
+    char *record;
+    while ((record = aw_read_record(&reader))) {
         aw_set(aw.nr, aw_num(aw_double(aw.nr->value) + 1));
         aw_set(aw.fnr, aw_num(aw_double(aw.fnr->value) + 1));
         aw_clear(&aw.temp);
-        aw_set_record(aw_input(aw_copy(&aw.temp, aw.line, n)));
+        aw_set_record(aw_input(aw_copy(&aw.temp, record, strlen(record))));
         aw_run(AW_RULE);
         if (aw.done || aw.skipping == AW_NEXTFILE)
             break;
@@ -1579,6 +1693,8 @@ static o_num o_awk_finish(void) {
         regfree(r->pattern);
     if (aw.file && aw.file != stdin)
         fclose(aw.file);
+    if (aw.has_record_sep)
+        regfree(&aw.record_sep);
     aw_release_regex(&aw.sep);
     aw_release_regex(&aw.dynamic);
     for (aw_var *v = aw.vars; v; v = v->next) {

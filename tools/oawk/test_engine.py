@@ -8,6 +8,34 @@ from pathlib import Path
 BASE = Path(__file__).resolve().parent
 CASES = [
     (["{print}"], "one\ntwo\n\nthree"),
+    (
+        ['BEGIN {print length(RS),length(RT)} {print NR,length(RT),$0} END {print $0,length(RT)}'],
+        "one\n\ntwo",
+    ),
+    (["-v", "RS=.", '{print NR,NF,"["$0"]","["RT"]"} END {print NR,RT}'], ".a..b\nc."),
+    (['BEGIN {RS=";"; ORS="--"; OFS=":"} {print NR,NF,$1,$2,RT}'], "first item;;two\nwords;last"),
+    (['BEGIN {RS="[0-9]+"} {print NR,"["$0"]","["RT"]"}'], "12apple3plum456pear"),
+    (['BEGIN {RS="^a|x+"} {print NR,$0,RT} END {print NR,RT}'], "aabxxax"),
+    (['BEGIN {RS="a*"} {print NR,$0,RT}'], "aaaxyz"),
+    (['BEGIN {RS="^|$"} {print NR,$0,length(RT)}'], "abc\n"),
+    (['BEGIN {RS="[["; print "unreachable"}'], ""),
+    (
+        ['BEGIN {RS=""; FS=":"} {print NR,NF,$1,$2,$3,$NF,"["$0"]",length(RT)}'],
+        "\n\nid:17\nname:Ada\n\n\nid:23\nname:Lin\n",
+    ),
+    (['BEGIN {RS=""; FS="[:]"} {print NR,NF,$1,$2,$NF,length(RT)}'], "x:y\nz:w\n\nlast"),
+    (['BEGIN {RS=""} {print NR,$0,length(RT)} END {print NR,length(RT)}'], "\n\n\n"),
+    (['BEGIN {RS=""} {print NR,$0,length(RT)} END {print NR,length(RT)}'], "\na\n \nb\n\n\n"),
+    (['{RS=""} END {print NR,$0,length(RT)}'], "first\n\n\n"),
+    (['{print $0,length(RT); RT="changed"} END {print NR,RT}'], "first\nsecond\n"),
+    (
+        [
+            '{print NR,"["$0"]","["RT"]"; if (NR==1) RS=";"; if (NR==2) RS="[0-9]+"; '
+            'if (NR==3) RS=""; if (NR==4) RS="\\n"; if (NR==5) RS=":+"}'
+        ],
+        "first\nsecond;third012\n\nfour\nlines\n\n\nfifth\nsixth:::last",
+    ),
+    (['BEGIN {RS=":+"} {print length($0),length(RT)}'], "a" * 65535 + ":" * 8193 + "b"),
     (["{print NR,NF,$NF,$1,$0}"], "  foo  bar\n\n1\t2\t3\n"),
     (["-F", ",", "-v", "OFS=|", "{print $2,$1,$3}"], "a,b,c\n1,2,\n"),
     (["-F", "::", "{print $1,$NF}"], "hello::there::world\n"),
@@ -137,6 +165,12 @@ def check():
                 action + ' {print "exit",ARGIND,FNR; exit 7} '
                 'ENDFILE {print "close"} END {print "end",NR}', *files,
             ], ""))
+        extra += [
+            (
+                ['{print FNR,NR,"["$0"]","["RT"]"}', "RS=^o", str(left), "RS=e+", str(right)],
+                "",
+            ),
+        ]
         for args, data in CASES + extra:
             replies = []
             for command in ("gawk", exe):
