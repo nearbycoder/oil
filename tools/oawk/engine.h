@@ -1965,7 +1965,7 @@ static o_num o_awk_init(o_bytes program) {
     return 0;
 }
 typedef struct {
-    char *next, *end;     // Entire remaining input for regex/paragraph mode.
+    char *next, *end;     // Entire remaining input after a regex separator.
     char *cursor, *limit; // Unconsumed bytes of the regular-file block.
     int started, regular, binary;
 } aw_reader;
@@ -1999,9 +1999,8 @@ static char *aw_regex_record(aw_reader *reader, char *start) {
     return reader->end;
 }
 
-// Complete a record spanning a block boundary, or switch to paragraph/regex
-// mode without dropping the bytes already read. Pipes always use getdelim so
-// a short record is available immediately even if the writer stays open.
+// Complete a literal record spanning a block boundary, or switch to regex
+// mode without dropping the bytes already read.
 static size_t aw_read_suffix(aw_reader *reader, int delimiter) {
     if (reader->binary)
         aw_fail("binary record unsupported");
@@ -2087,12 +2086,53 @@ static char *aw_csv_record(void) {
         aw_line_put(len++, c);
     }
 }
+// RS="" skips leading newlines and treats runs of two or more as one
+// terminator. The first non-newline after it belongs to the next record,
+// which can use a different RS, so leave that byte in the original stream.
+static char *aw_paragraph(aw_reader *reader) {
+    size_t len = 0, newlines = 0;
+    int skipped = 0;
+    for (;;) {
+        int buffered = reader->cursor != reader->limit;
+        int c = buffered ? (unsigned char)*reader->cursor
+                         : reader->binary ? 0 : getc_unlocked(aw.file);
+        if (c == EOF || (c != '\n' && newlines >= 2)) {
+            if (!buffered && !reader->binary && c != EOF && ungetc(c, aw.file) == EOF)
+                aw_fail("read failed");
+            break;
+        }
+        if (!c)
+            aw_fail("binary record unsupported");
+        if (buffered)
+            reader->cursor++;
+        if (!len && c == '\n') {
+            skipped = 1;
+            continue;
+        }
+        aw_line_put(len++, c);
+        newlines = c == '\n' ? newlines + 1 : 0;
+    }
+    if (!len) {
+        if (skipped)
+            aw_set(aw.rt, (aw_value){0});
+        return NULL;
+    }
+    // At EOF even a single trailing newline counts as the terminator.
+    aw_line_put(len, 0);
+    size_t end = len - newlines;
+    aw_set(aw.rt, newlines ? aw_str(aw.line + end) : (aw_value){0});
+    aw.line[end] = 0;
+    reader->started = 1;
+    return aw.line;
+}
 static char *aw_read_record(aw_reader *reader) {
     if (aw.csv)
         return aw_csv_record();
     const char *rs = aw_text(aw.rs->value);
     int literal = *rs && !rs[1];
     if (!reader->next) {
+        if (!*rs)
+            return aw_paragraph(reader);
         if (literal && reader->regular) {
             if (reader->cursor == reader->limit && !aw_fill_block(reader))
                 return NULL;

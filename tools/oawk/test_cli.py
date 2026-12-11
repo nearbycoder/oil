@@ -74,6 +74,19 @@ class CommandLine(unittest.TestCase):
             ["--csv", "{print NR,NF,$1,$2; exit}"],
             b'"one\r\ntwo","3,4"\r\n', b"1 2 one\ntwo 3,4\n",
         )
+        self.check_live_pipe(
+            ['BEGIN{RS=""}{print NR,NF,$0,length(RT);exit}'],
+            b"\n\none\ntwo\n\n\nnext", b"1 2 one\ntwo 3\n",
+        )
+
+    def test_paragraph_binary_lookahead(self):
+        data = "first\nsecond\n\n\0bad"
+        (self.cwd / "binary").write_text(data)
+        for filenames in ([], ["binary"]):
+            self.check(['{RS="";print $0; if(NR==2)exit}', *filenames],
+                       "first\nsecond\n", data=data)
+            self.check(['{RS="";print $0}', *filenames],
+                       "first\nsecond\n", data=data, status=2)
 
     def check_live_pipe(self, args, data, expected):
         with subprocess.Popen(

@@ -106,6 +106,24 @@ CASES = [
     (['BEGIN {ARGV[ARGC++]="-"} {print ARGC,ARGIND,FILENAME,$0}'], "stdin\n"),
 ]
 
+# Paragraphs can start in the middle of the reader's block. Change RS again
+# on the following action to make any consumed lookahead byte observable.
+def paragraph_cases():
+    inspect = ('BEGIN{RS=""; RT="prior"} {print NR,NF,"["$0"]",length(RT)} '
+               'END {print NR,NF,length(RT)}')
+    for data in ["", "\n", "\n\n", "\n\na", "\na\n", "a\n\n", "a\n\n\n",
+                 "a\n b\n\nc", "a\n\nb\n", "a\r\n\r\nb", "a\n\n\nb\n\n\n\n"]:
+        yield [inspect], data
+    for width in [4095, 4096, 65533, 65534, 65535, 65536, 65537, 150000]:
+        for delimiter in [";", "[;]+"]:
+            yield [
+                '{print NR,NF,length($0),length(RT),substr($0,1,6);'
+                ' if (NR==1) RS=""; if (NR==2) RS="' + delimiter + '"}'
+            ], "a\n" + "b" * width + "\n\n\nkeep;last"
+    yield [inspect], "\n" * 65536 + "a\nq" + "\n" * 70000 + "tail\n"
+    yield [inspect], "a\nb\n\nc\n\n\n" * 1000
+
+
 # CSV parsing keeps a quoted $0, decodes each field and treats multiline
 # fields as a single record, even when the CSV ends with an open quote.
 def csv_cases():
@@ -374,7 +392,7 @@ def check():
         ]
         # Test both redirected streams and real files. The latter exercise
         # the block reader, including separator changes with pending bytes.
-        records = FIELD_CASES + list(update_cases()) + list(csv_cases())
+        records = FIELD_CASES + list(update_cases()) + list(csv_cases()) + list(paragraph_cases())
         for index, (args, data) in enumerate(records):
             path = Path(tmp) / f"fields-{index}"
             path.write_text(data)
