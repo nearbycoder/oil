@@ -33,6 +33,13 @@ has a broader set of options. Timings for that command do not apply here.
 - `-L` follows directory links while detecting cycles against the active
   ancestor chain. Multiple paths to the same target remain distinct.
   `--min-depth`, `--exact-depth`, `-d` and `--prune` control descent.
+- Rules in `.fdignore`, `.ignore`, `.gitignore` and `.git/info/exclude` support
+  nesting, negation, anchors, directory suffixes, character ranges and `**/`.
+  Supply more rules with `--ignore-file`, exclude globs with `-E`, or skip
+  marked subtrees with `--ignore-contain`. `-I` disables automatic ignore
+  files. `--no-ignore-vcs`, `--no-require-git` and `--no-ignore-parent` adjust
+  which rules load. Relative roots inherit rules back to the working
+  directory. Global ignore files and linked Git worktrees are unsupported.
 - Patterns use byte-oriented ASCII smart case with `-i` and `-s` overrides.
   `-F` selects literal substring matching, `--exact` matches the full basename,
   and `-g` supports `?` and `*`. Default matching supports literal text, anchors,
@@ -46,7 +53,9 @@ has a broader set of options. Timings for that command do not apply here.
 
 The active path uses at most 4095 bytes. The maximum root count is 1024
 and 64 extensions of up to 255 bytes fit. The traversal stack holds up to
-4096 frames. Directory records for active ancestors share 3,094,304 cells.
+4096 frames. Directory records for active ancestors share 2,694,304 cells.
+Automatic and explicit ignore files may each contain 65,536 bytes.
+Active rules share 250,000 cells, including five cells per rule for metadata.
 Snapshots of paths consume the bootstrap runtime's 8 MiB arena. Each child
 directory releases its listing storage on return. Up to 1,000 results are
 sorted by path components when they fit the 995,000-cell staging area.
@@ -56,5 +65,5 @@ sorting, so slow or limited walks can differ in order or selected paths.
 Run `bootstrap/tools/ofd/verify.sh` with Python 3 and fd available. Set
 `QEMU_AARCH64` to a user-mode emulator for Linux ARM64 execution on x64.
 The checks compare executable bytes across seeds, output and status on
-private trees, the ordering transition, raw Unix filenames, link cycles,
+private trees, nested ignore rules, the ordering transition, raw Unix filenames, link cycles,
 and the 16,384-file fixture. Only the large listings compare sorted records.

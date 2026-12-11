@@ -128,3 +128,182 @@ fn selected_type(kind: u64) -> bool needs { native } {
         }
     }
 }
+
+// Ignore patterns are separate from the search pattern. Matching a rule
+// against a relative path must distinguish a component star from **/.
+// Cells 70..78 are temporary positions for this matcher.
+fn rule_class(at: u64, end: u64, byte: u64) -> u64 needs { native } {
+    let first = wrap_add(at, 1);
+    let invert = first < end && (cell(first) == 33 || cell(first) == 94);
+    set(77, if invert { wrap_add(first, 1) } else { first });
+    set(78, 0);
+    while cell(77) < end && cell(cell(77)) != 93 {
+        let p = cell(77);
+        let c = cell(p);
+        if wrap_add(p, 2) < end && cell(wrap_add(p, 1)) == 45 && cell(wrap_add(p, 2)) != 93 {
+            if c <= byte && byte <= cell(wrap_add(p, 2)) { set(78, 1) };
+            set(77, wrap_add(p, 3))
+        } else {
+            if c == byte { set(78, 1) };
+            inc(77)
+        }
+    };
+    if cell(77) == end {
+        if byte == 91 { first } else { 0 }
+    } else {
+        if (cell(78) == 1) != invert { wrap_add(cell(77), 1) } else { 0 }
+    }
+}
+
+fn retry_rule(limit: u64) -> unit needs { native } {
+    if cell(72) != 0 && cell(73) < limit && cell(cell(73)) != 47 {
+        inc(73);
+        set(70, cell(72));
+        set(71, cell(73))
+    } else {
+        if cell(74) == 0 { set(76, 1) } else {
+            // **/ can consume zero or more entire components.
+            while cell(75) < limit && cell(cell(75)) != 47 { inc(75) };
+            if cell(75) == limit { set(76, 1) } else {
+                inc(75);
+                set(70, cell(74));
+                set(71, cell(75));
+                set(72, 0)
+            }
+        }
+    }
+}
+
+fn rule_matches(pattern_start: u64, end: u64, start: u64, limit: u64) -> bool needs { native } {
+    set(70, pattern_start);
+    set(71, start);
+    set(72, 0);
+    set(74, 0);
+    set(76, 0);
+    while cell(76) == 0 {
+        let p = cell(70);
+        let i = cell(71);
+        let token = if p == end { 256 } else { cell(p) };
+        let next = wrap_add(p, 1);
+        if token == 42 {
+            if next < end && cell(next) == 42 {
+                let after = wrap_add(next, 1);
+                if after == end { set(76, 2) } else {
+                    if cell(after) == 47 {
+                        set(74, wrap_add(after, 1));
+                        set(75, i);
+                        set(72, 0);
+                        set(70, cell(74))
+                    } else { set(70, next) }
+                }
+            } else {
+                set(72, next);
+                set(73, i);
+                set(70, next)
+            }
+        } else {
+            if p == end && i == limit { set(76, 2) } else {
+                let c = if i < limit { cell(i) } else { 257 };
+                let matched = if i == limit { 0 } else {
+                    if token == 91 && c != 47 { rule_class(p, end, c) } else {
+                        if token == 92 && next < end {
+                            if c == cell(next) { wrap_add(next, 1) } else { 0 }
+                        } else {
+                            if (token == 63 && c != 47) || c == token { next } else { 0 }
+                        }
+                    }
+                };
+                if matched == 0 { retry_rule(limit) } else {
+                    set(70, matched);
+                    inc(71)
+                }
+            }
+        }
+    };
+    cell(76) == 2
+}
+
+// A rule record stores its end, rank, scope (0 means basename),
+// directory-only flag, negation bit and the pattern. Cell 80 is the
+// end of the active rules. Popping a directory restores the prior end.
+fn add_rule(start: u64, end: u64, rank: u64, base: u64) -> unit needs { native } {
+    set(79, end);
+    while cell(79) > start && (cell(wrap_sub(cell(79), 1)) == 13 || (cell(wrap_sub(cell(79), 1)) == 32 && (cell(79) == wrap_add(start, 1) || cell(wrap_sub(cell(79), 2)) != 92))) {
+        set(79, wrap_sub(cell(79), 1))
+    };
+    let hi = cell(79);
+    if hi > start && (rank == 6 || cell(start) != 35) {
+        let negate = rank != 6 && cell(start) == 33;
+        let raw = if negate { wrap_add(start, 1) } else { start };
+        let anchored = raw < hi && cell(raw) == 47;
+        let lo = if anchored { wrap_add(raw, 1) } else { raw };
+        let dir = lo < hi && cell(wrap_sub(hi, 1)) == 47;
+        let last = if dir { wrap_sub(hi, 1) } else { hi };
+        let n = wrap_sub(last, lo);
+        let path = fold i in range(n) with slash = anchored {
+            slash || cell(wrap_add(lo, i)) == 47
+        };
+        let record = cell(80);
+        let dest = wrap_add(record, 5);
+        let limit = wrap_add(dest, n);
+        require(limit <= 1350000, "ofd: too many active ignore rules", limit);
+        set(record, limit);
+        set(wrap_add(record, 1), rank);
+        set(wrap_add(record, 2), if path { wrap_add(30000, base) } else { 0 });
+        set(wrap_add(record, 3), if dir { 1 } else { 0 });
+        set(wrap_add(record, 4), if negate { 1 } else { 0 });
+        copy(dest, lo, n);
+        set(80, limit)
+    }
+}
+
+fn read_rules(path: bytes, rank: u64, base: u64) -> unit needs { native, fs } {
+    // Do not block on FIFOs or follow an ignore symlink.
+    let regular = match file_info(path, 46016, false) {
+        ok(v) { ((cell(46016) / 4096) & 15) == 8 }
+        err(code) { false }
+    };
+    if regular {
+        match file_read(path, 1350000, 65536) {
+            ok(n) {
+                let bom = n >= 3 && cell(1350000) == 239 && cell(1350001) == 187 && cell(1350002) == 191;
+                let end = wrap_add(1350000, n);
+                let first = if bom { 1350003 } else { 1350000 };
+                let tail = fold i in range(wrap_sub(end, first)) with line = first {
+                    let at = wrap_add(first, i);
+                    if cell(at) == 10 {
+                        add_rule(line, at, rank, base);
+                        wrap_add(at, 1)
+                    } else { line }
+                };
+                add_rule(tail, end, rank, base)
+            }
+            err(code) { require(code != 27, "ofd: ignore file exceeds bytes", 65536) }
+        }
+    }
+}
+
+// Cell 81 identifies the first VCS rule in this Git repository.
+fn allowed(name: u64, length: u64, prefix: u64, directory: bool) -> bool needs { native } {
+    let end = wrap_add(wrap_add(30000, prefix), length);
+    set(82, 1100000);
+    set(83, 0);
+    set(84, if cell(0) == 1 || cell(name) != 46 { 1 } else { 0 });
+    while cell(82) < cell(80) {
+        let record = cell(82);
+        let rank = cell(wrap_add(record, 1));
+        let next = cell(record);
+        let stale = (rank == 2 || rank == 3) && record < cell(81);
+        if !stale && rank >= cell(83) && (directory || cell(wrap_add(record, 3)) == 0) {
+            let base = cell(wrap_add(record, 2));
+            let start = if base == 0 { wrap_add(30000, prefix) } else { base };
+            let pat = wrap_add(record, 5);
+            if pat == next || rule_matches(pat, next, start, end) {
+                set(83, rank);
+                set(84, cell(wrap_add(record, 4)))
+            }
+        };
+        set(82, next)
+    };
+    cell(84) == 1
+}

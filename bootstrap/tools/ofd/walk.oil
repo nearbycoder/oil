@@ -201,7 +201,85 @@ fn list(path: bytes, start: u64) -> u64 needs { native, fs } {
     }
 }
 
-fn push(size: u64, first: u64, n: u64) -> unit needs { native } {
+// Construct ignore-file paths in a separate scratch area so the next
+// component of an explicit root is never overwritten on ancestor checks.
+fn near_path(prefix: u64, name: bytes) -> bytes needs { native } {
+    let size = len(name);
+    let n = wrap_add(prefix, size);
+    require(n <= 8192 && n < bytes_remaining(), "ofd: ignore path limit", n);
+    copy(1416000, 30000, prefix);
+    load(wrap_add(1416000, prefix), name, 0, size);
+    bytes_from_cells(1416000, n)
+}
+
+fn exists(path: bytes) -> bool needs { native, fs } {
+    match file_info(path, 46016, false) {
+        ok(v) { true }
+        err(code) { false }
+    }
+}
+
+fn local_rules(prefix: u64, active: bool) -> unit needs { native, fs } {
+    if cell(1) == 0 {
+        if cell(67) == 0 {
+            if exists(near_path(prefix, ".git")) {
+                if cell(68) == 0 { set(81, cell(80)) };
+                set(85, 1);
+                if active { read_rules(near_path(prefix, ".git/info/exclude"), 2, prefix) }
+            };
+            if active && (cell(85) != 0 || cell(68) != 0) {
+                read_rules(near_path(prefix, ".gitignore"), 3, prefix)
+            }
+        };
+        if active {
+            read_rules(near_path(prefix, ".ignore"), 4, prefix);
+            read_rules(near_path(prefix, ".fdignore"), 5, prefix)
+        }
+    }
+}
+
+fn initial_rules(prefix: u64) -> unit needs { native, fs } {
+    set(80, 1100000);
+    set(81, 0);
+    set(85, 0);
+    if cell(1) == 0 && cell(30000) != 47 && !(prefix == 2 && cell(30000) == 46) {
+        local_rules(0, cell(69) == 0);
+        for i in range(wrap_sub(prefix, 1)) {
+            if cell(wrap_add(30000, i)) == 47 && !(i == 1 && cell(30000) == 46) {
+                local_rules(wrap_add(i, 1), cell(69) == 0)
+            }
+        }
+    };
+    set(86, 35000);
+    while cell(86) < wrap_add(35000, cell(65)) {
+        let pos = cell(86);
+        let op = cell(pos);
+        let n = cell(wrap_add(pos, 1));
+        let data = wrap_add(pos, 2);
+        let end = wrap_add(data, n);
+        if op == 10 { add_rule(data, end, 6, prefix) };
+        if op == 11 { read_rules(bytes_from_cells(data, n), 1, prefix) };
+        set(86, end)
+    }
+}
+
+fn marked(size: u64) -> bool needs { native, fs } {
+    let slash = cell(wrap_add(29999, size)) == 47;
+    if !slash { set(wrap_add(30000, size), 47) };
+    let prefix = if slash { size } else { wrap_add(size, 1) };
+    set(86, 35000);
+    set(87, 0);
+    while cell(86) < wrap_add(35000, cell(65)) && cell(87) == 0 {
+        let pos = cell(86);
+        let n = cell(wrap_add(pos, 1));
+        let data = wrap_add(pos, 2);
+        if cell(pos) == 12 && exists(near_path(prefix, bytes_from_cells(data, n))) { set(87, 1) };
+        set(86, wrap_add(data, n))
+    };
+    cell(87) != 0
+}
+
+fn push(size: u64, first: u64, n: u64) -> unit needs { native, fs } {
     let slash = cell(wrap_add(29999, size)) == 47;
     if !slash { set(wrap_add(30000, size), 47) };
     inc(30);
@@ -211,11 +289,17 @@ fn push(size: u64, first: u64, n: u64) -> unit needs { native } {
     set(wrap_add(at, 1), wrap_add(first, n));
     set(wrap_add(at, 2), if slash { size } else { wrap_add(size, 1) });
     set(wrap_add(at, 3), cell(46003));
-    set(wrap_add(at, 4), cell(46004))
+    set(wrap_add(at, 4), cell(46004));
+    let prefix = cell(wrap_add(at, 2));
+    if cell(30) == 1 { initial_rules(prefix) };
+    set(wrap_add(at, 5), cell(80));
+    set(wrap_add(at, 6), cell(81));
+    set(wrap_add(at, 7), cell(85));
+    local_rules(prefix, true)
 }
 
 fn directory(size: u64, path: bytes, selected: bool, start: u64) -> unit needs { native, fs, stdout } {
-    if cell(12) == 0 || !seen(cell(46003), cell(46004)) {
+    if (cell(12) == 0 || !seen(cell(46003), cell(46004))) && (cell(66) == 0 || !marked(size)) {
         let descend = cell(30) < cell(4);
         let need_entries = (descend && !(selected && cell(13) == 1)) || (selected && cell(19) == 1);
         let n = if need_entries { list(path, start) } else { 4194305 };
@@ -252,20 +336,24 @@ fn entry(kind: u64, name: u64, length: u64, prefix: u64, next: u64) -> unit need
             if kind == 10 { 10 } else { 0 }
         }
     } else { kind };
-    let selected = actual != 0 && cell(30) >= cell(5) && selected_type(actual) && extensions(name, length) && matches(name, length);
-    if actual == 4 {
-        let n = wrap_add(prefix, length);
-        let path = if stat { saved } else { path_value(child(name, length, prefix)) };
-        directory(n, path, selected, next)
-    } else {
-        if selected && (cell(19) == 0 || (actual == 8 && cell(46001) == 0)) && (cell(20) == 0 || actual != 8 || (cell(46000) & 73) != 0) {
-            let size = wrap_add(prefix, length);
-            let protect = cell(29) == 0 && (if prefix == 2 { cell(name) == 45 } else { cell(30002) == 45 });
-            if cell(40) == 1 && cell(24) == 0 && size < 4096 && !protect {
-                send_leaf(name, length, prefix, size)
-            } else {
-                let used = if stat { size } else { child(name, length, prefix) };
-                emit(used, false)
+    let check_rules = cell(80) != 1100000;
+    if check_rules && !stat { let saved_size = child(name, length, prefix); };
+    if !check_rules || allowed(name, length, prefix, actual == 4) {
+        let selected = actual != 0 && cell(30) >= cell(5) && selected_type(actual) && extensions(name, length) && matches(name, length);
+        if actual == 4 {
+            let n = wrap_add(prefix, length);
+            let path = if stat { saved } else { path_value(child(name, length, prefix)) };
+            directory(n, path, selected, next)
+        } else {
+            if selected && (cell(19) == 0 || (actual == 8 && cell(46001) == 0)) && (cell(20) == 0 || actual != 8 || (cell(46000) & 73) != 0) {
+                let size = wrap_add(prefix, length);
+                let protect = cell(29) == 0 && (if prefix == 2 { cell(name) == 45 } else { cell(30002) == 45 });
+                if cell(40) == 1 && cell(24) == 0 && size < 4096 && !protect {
+                    send_leaf(name, length, prefix, size)
+                } else {
+                    let used = if stat || check_rules { size } else { child(name, length, prefix) };
+                    emit(used, false)
+                }
             }
         }
     }
@@ -276,6 +364,9 @@ fn step() -> unit needs { native, fs, stdout } {
     let cursor = cell(at);
     let limit = cell(wrap_add(at, 1));
     if cursor == limit {
+        set(80, cell(wrap_add(at, 5)));
+        set(81, cell(wrap_add(at, 6)));
+        set(85, cell(wrap_add(at, 7)));
         set(30, wrap_sub(cell(30), 1))
     } else {
         let name = wrap_add(cursor, 1);
@@ -285,7 +376,7 @@ fn step() -> unit needs { native, fs, stdout } {
         };
         let end = cell(31);
         set(at, wrap_add(end, 1));
-        if cell(0) == 1 || cell(name) != 46 {
+        if cell(0) == 1 || cell(name) != 46 || cell(80) != 1100000 {
             entry(cell(cursor), name, wrap_sub(end, name), cell(wrap_add(at, 2)), limit)
         }
     }
@@ -297,13 +388,15 @@ fn walk(path: bytes) -> unit needs { native, fs, stdout, stderr } {
     if size != 0 && info(path, true) && ((cell(46000) / 4096) & 15) == 4 {
         inc(33);
         if cell(4) != 0 {
-            let begin = 1100000;
+            let begin = 1500000;
             let n = list(path, begin);
             if n > 0 && n <= 4194304 {
                 load(30000, path, 0, size);
-                push(size, begin, n);
-                while cell(30) != 0 && cell(28) < cell(18) { step() };
-                set(30, 0)
+                if cell(66) == 0 || !marked(size) {
+                    push(size, begin, n);
+                    while cell(30) != 0 && cell(28) < cell(18) { step() };
+                    set(30, 0)
+                }
             }
         }
     } else {

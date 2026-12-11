@@ -87,7 +87,7 @@ fn root_arg(index: u64) -> unit needs { native } {
     inc(11)
 }
 
-fn parameter(c: u64, key: bytes) -> u64 {
+fn base_parameter(c: u64, key: bytes) -> u64 {
     if c == 116 || equal(key, "--type") { 1 } else {
         if c == 101 || equal(key, "--extension") { 2 } else {
             if c == 100 || equal(key, "--max-depth") { 3 } else {
@@ -103,6 +103,14 @@ fn parameter(c: u64, key: bytes) -> u64 {
                     }
                 }
             }
+        }
+    }
+}
+
+fn parameter(c: u64, key: bytes) -> u64 {
+    if c == 69 || equal(key, "--exclude") { 10 } else {
+        if equal(key, "--ignore-file") { 11 } else {
+            if equal(key, "--ignore-contain") { 12 } else { base_parameter(c, key) }
         }
     }
 }
@@ -126,6 +134,17 @@ fn apply(op: u64, value: bytes) -> unit needs { native } {
         set(24, 1);
         set(25, n);
         load(128, value, 0, n)
+    };
+    if op >= 10 && op <= 12 {
+        let n = len(value);
+        let at = wrap_add(35000, cell(65));
+        let end = wrap_add(wrap_add(at, 2), n);
+        require(end <= 39096, "ofd: too many ignore options", end);
+        set(at, op);
+        set(wrap_add(at, 1), n);
+        load(wrap_add(at, 2), value, 0, n);
+        set(65, wrap_sub(end, 35000));
+        if op == 12 { set(66, 1) }
     }
 }
 
@@ -140,6 +159,12 @@ fn switch(c: u64, key: bytes, index: u64) -> unit needs { native } {
     if equal(key, "--no-hidden") { flag(0, 0) };
     if c == 73 || equal(key, "--no-ignore") { flag(1, 1) };
     if equal(key, "--ignore") { flag(1, 0) };
+    if equal(key, "--no-ignore-vcs") { flag(67, 1) };
+    if equal(key, "--ignore-vcs") { flag(67, 0) };
+    if equal(key, "--no-require-git") { flag(68, 1) };
+    if equal(key, "--require-git") { flag(68, 0) };
+    if equal(key, "--no-ignore-parent") { flag(69, 1) };
+    if equal(key, "--ignore-parent") { flag(69, 0) };
     if c == 117 || equal(key, "--unrestricted") { flag(0, 1); flag(1, 1) };
     if c == 113 || equal(key, "--quiet") || equal(key, "--has-results") { flag(6, 1) };
     if c == 48 || equal(key, "--print0") { flag(7, 1) };

@@ -95,6 +95,31 @@ def regular():
         compare(cases)
 
 
+def ignores():
+    write(".git/info/exclude", b"private/\n")
+    write(".gitignore", b"*.o\n!keep.o\n")
+    write(".ignore", b"\xef\xbb\xbf*.log\r\n/root.txt\n!.private/\n# comment\n\\#ignored\n")
+    write(".fdignore", b"!allowed.log\nkeep.o\nsub/**/build/\ntemp-[0-3]?\n")
+    write("src/.ignore", b"!keep.log\n")
+    write("rules", b"*.tmp\n/drop.txt\n")
+    for name in ["src/keep.log", "src/drop.log", "src/allowed.log", "src/drop.txt",
+                 "root.txt", "drop.txt", ".private/file", ".private/.secret", "hidden.o",
+                 "keep.o", "private/secret", "sub/build/a", "sub/deeper/build/b",
+                 "sub/root.txt", "sub/.skip", "#ignored", "temp-1a", "temp-4a",
+                 "vendor/one", "vendor/two", "data.tmp", "nested/hidden.o"]:
+        write(name)
+    Path("nested/.git").mkdir()
+    compare([
+        [], ["-tf"], ["-tf", "-H"], ["--no-ignore-vcs"], ["-u"], ["-I", "--ignore"],
+        ["--no-ignore-vcs", "--ignore-vcs"], ["-uE", "vendor", "--exclude", "*.tmp"],
+        ["-E", "src/*.log"], ["-E", "s*/**/build/"], ["--ignore-file=rules"],
+        ["-I", "--ignore-file", "rules"], ["-H", "--ignore-contain=.skip"],
+        ["--ignore-contain", "missing", "--ignore-contain", ".skip"], ["", "src"],
+        ["--no-ignore-parent", "", "src"], ["--no-ignore-parent", "--ignore-parent", "", "src"],
+        ["-I", "-E*.log", "-E!allowed.log"], ["--no-require-git"],
+    ])
+
+
 def ordering():
     for i in reversed(range(999)):
         write(f"key-{i:05}")
@@ -121,7 +146,7 @@ def benchmark():
 
 
 if __name__ == "__main__":
-    for check in [regular, ordering, benchmark]:
+    for check in [regular, ignores, ordering, benchmark]:
         with TemporaryDirectory() as temp:
             origin = Path.cwd()
             try:
