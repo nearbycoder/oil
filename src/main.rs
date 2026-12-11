@@ -6,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, ExitCode, Stdio},
 };
-use syntax::{Error, Function, Result};
+use syntax::{Error, Module, Result};
 
 const HELP: &str = "Oil 0.1  ·  checked systems kernels
 
@@ -41,7 +41,7 @@ fn host(err: io::Error) -> Error {
     Error::new(0, "E060", err.to_string())
 }
 
-fn build(fs: &[Function], wasm: bool, dest: &Path) -> Result<()> {
+fn build(fs: &Module, wasm: bool, dest: &Path) -> Result<()> {
     let output = emit::generate(fs, wasm)?;
     let dir = dest
         .parent()

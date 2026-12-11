@@ -1,0 +1,13 @@
+record Point(x: u64[0..=1023], y: u64[0..=1023]);
+fn translate(p: Point) -> Point {
+    Point((p.x + 5) % 1024, (p.y + 2) % 1024)
+}
+
+export fn offset(x: u64, y: u64) -> u64 {
+    let pos = translate(Point(x % 1024, y % 1024));
+    pos.y * 1024 + pos.x
+}
+
+fn main() -> unit needs { stdout } {
+    print(offset(1023, 4))
+}

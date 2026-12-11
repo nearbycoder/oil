@@ -1,8 +1,9 @@
 use crate::syntax::*;
 use std::{collections::BTreeSet, fmt::Write};
 
-fn ty(t: Type) -> &'static str {
+fn ty(t: Type) -> String {
     match t {
+        Type::Record(id) => return format!("row_{id}"),
         Type::Num(..) => "o_num",
         Type::Bool => "o_bool",
         Type::Bytes => "o_bytes",
@@ -11,13 +12,14 @@ fn ty(t: Type) -> &'static str {
         Type::Outcome => "o_result",
         Type::Json => "o_json",
     }
+    .into()
 }
 pub struct Output {
     pub source: String,
     pub json: bool,
 }
 
-pub fn generate(fs: &[Function], wasm: bool) -> Result<Output> {
+pub fn generate(fs: &Module, wasm: bool) -> Result<Output> {
     if wasm {
         if !fs.iter().any(|f| f.export) {
             return Err(Error::new(0, "E050", "Wasm needs at least one 'export fn'"));
@@ -35,8 +37,33 @@ pub fn generate(fs: &[Function], wasm: bool) -> Result<Output> {
         serial: 0,
     };
     let mut prototypes = String::new();
+    for (id, r) in fs.records.iter().enumerate() {
+        writeln!(prototypes, "typedef struct {{").unwrap();
+        for (field, t) in &r.fields {
+            writeln!(prototypes, "{} m_{field};", ty(*t)).unwrap()
+        }
+        writeln!(prototypes, "}} row_{id};").unwrap();
+        let params = r
+            .fields
+            .iter()
+            .map(|(key, t)| format!("{} v_{key}", ty(*t)))
+            .collect::<Vec<_>>()
+            .join(",");
+        let vals = r
+            .fields
+            .iter()
+            .map(|(key, _)| format!("v_{key}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        writeln!(
+            prototypes,
+            "static row_{id} o_{}({params}) {{return (row_{id}){{{vals}}};}}",
+            r.name
+        )
+        .unwrap();
+    }
     let mut bodies = String::new();
-    for f in fs {
+    for f in fs.iter() {
         if wasm
             && (!f.needs.is_empty()
                 || f.params
@@ -140,6 +167,7 @@ impl Emitter<'_> {
                 text.push_str("\")");
                 text
             }
+            Kind::Field(obj, key) => format!("({}).m_{key}", self.expr(obj)),
             Kind::Var(n) => format!("v_{n}"),
             Kind::Not(x) => format!("(!{})", self.expr(x)),
             Kind::Bin(op, l, r) => {

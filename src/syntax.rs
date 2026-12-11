@@ -10,6 +10,7 @@ pub enum Type {
     Entry,
     Json,
     Outcome,
+    Record(usize),
 }
 pub const U64: Type = Type::Num(0, u64::MAX);
 impl fmt::Display for Type {
@@ -23,6 +24,7 @@ impl fmt::Display for Type {
             Type::Entry => "entry",
             Type::Json => "json",
             Type::Outcome => "result",
+            Type::Record(i) => return write!(f, "record#{i}"),
         })
     }
 }
@@ -50,6 +52,29 @@ impl Error {
 }
 pub type Result<T> = std::result::Result<T, Error>;
 
+pub struct Record {
+    pub name: String,
+    pub fields: Vec<(String, Type)>,
+}
+pub struct Module {
+    pub records: Vec<Record>,
+    pub functions: Vec<Function>,
+}
+impl std::ops::Deref for Module {
+    type Target = [Function];
+    fn deref(&self) -> &Self::Target {
+        &self.functions
+    }
+}
+impl Module {
+    pub fn type_name(&self, t: Type) -> String {
+        if let Type::Record(i) = t {
+            self.records[i].name.clone()
+        } else {
+            t.to_string()
+        }
+    }
+}
 pub struct Function {
     pub at: usize,
     pub name: String,
@@ -70,6 +95,7 @@ pub enum Kind {
     Bool(bool),
     Bytes(String),
     Var(String),
+    Field(Box<Expr>, String),
     Ascribe(Type, Box<Expr>),
     Call(String, Vec<Expr>),
     Bin(String, Box<Expr>, Box<Expr>),
@@ -145,7 +171,7 @@ pub fn lex(src: &str) -> Result<Vec<Token<'_>>> {
             {
                 i += 1
             }
-            _ if b"()[]{},;:=+-*/%<>!^&|".contains(&c) => {}
+            _ if b"()[]{},.;:=+-*/%<>!^&|".contains(&c) => {}
             _ => {
                 return Err(Error::new(
                     at,
@@ -190,7 +216,7 @@ pub fn prec(op: &str) -> u8 {
         _ => 0,
     }
 }
-pub fn parse(src: &str) -> Result<Vec<Function>> {
+pub fn parse(src: &str) -> Result<Module> {
     let tokens = lex(src)?;
     let ts = tokens
         .into_iter()
@@ -200,8 +226,42 @@ pub fn parse(src: &str) -> Result<Vec<Function>> {
         ts,
         i: 0,
         depth: 0,
+        records: vec![],
+        schema: blake3::Hasher::new(),
         calls: BTreeSet::new(),
     };
+    while p.eat("record") {
+        let start = p.i;
+        let name = p.name()?;
+        if !name.as_bytes()[0].is_ascii_uppercase() || p.records.iter().any(|r| r.name == name) {
+            return Err(p.err("expected a unique record name starting with a capital letter"));
+        }
+        p.need("(")?;
+        let mut fields = vec![];
+        while !p.eat(")") {
+            let field = p.name()?;
+            p.need(":")?;
+            let ty = p.ty()?;
+            if fields.iter().any(|(n, _)| *n == field) || !matches!(ty, Type::Bool | Type::Num(..))
+            {
+                return Err(p.err("record fields need distinct names and scalar types"));
+            }
+            fields.push((field, ty));
+            if !p.eat(",") {
+                p.need(")")?;
+                break;
+            }
+        }
+        if fields.is_empty() {
+            return Err(p.err("empty record"));
+        }
+        p.need(";")?;
+        for t in &p.ts[start..p.i] {
+            p.schema.update(t.text.as_bytes());
+            p.schema.update(&[0]);
+        }
+        p.records.push(Record { name, fields });
+    }
     let mut functions = vec![];
     while p.t() != "" {
         functions.push(p.function()?);
@@ -209,9 +269,14 @@ pub fn parse(src: &str) -> Result<Vec<Function>> {
     if functions.is_empty() {
         return Err(p.err("expected at least one function"));
     }
-    Ok(functions)
+    Ok(Module {
+        functions,
+        records: p.records,
+    })
 }
 struct Parser<'a> {
+    records: Vec<Record>,
+    schema: blake3::Hasher,
     ts: Vec<Token<'a>>,
     i: usize,
     depth: usize,
@@ -283,7 +348,12 @@ impl<'a> Parser<'a> {
             "entry" => Type::Entry,
             "json" => Type::Json,
             "result" => Type::Outcome,
-            _ => return Err(self.err("expected u64, bool, bytes, unit, entry, json or result")),
+            name => Type::Record(
+                self.records
+                    .iter()
+                    .position(|r| r.name == name)
+                    .ok_or_else(|| self.err(format!("unknown type '{name}'")))?,
+            ),
         };
         self.i += 1;
         Ok(t)
@@ -324,7 +394,7 @@ impl<'a> Parser<'a> {
             }
         }
         let body = self.block()?;
-        let mut hash = blake3::Hasher::new();
+        let mut hash = self.schema.clone();
         for tok in &self.ts[start..self.i] {
             hash.update(tok.text.as_bytes());
             hash.update(&[0]);
@@ -536,6 +606,12 @@ impl<'a> Parser<'a> {
             _ => return Err(self.err("expected an expression")),
         };
         let mut left = Expr { at, kind };
+        if self.eat(".") {
+            left = Expr {
+                at,
+                kind: Kind::Field(Box::new(left), self.name()?),
+            };
+        }
         let mut length = 0;
         while prec(self.t()) >= min {
             length += 1;

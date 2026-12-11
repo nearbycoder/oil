@@ -35,8 +35,8 @@ pub fn module(src: &str) -> Result<String> {
             }
             out.push_str(&"    ".repeat(indent));
         } else if !out.is_empty()
-            && !matches!(t, ";" | "," | ":" | ")" | "[" | "]" | "..=")
-            && !matches!(prev, "(" | "[" | "!" | "..=")
+            && !matches!(t, "." | ";" | "," | ":" | ")" | "[" | "]" | "..=")
+            && !matches!(prev, "." | "(" | "[" | "!" | "..=")
             && (t != "("
                 || matches!(prev, "if" | "with" | "=" | "," | ":")
                 || crate::syntax::prec(prev) > 0)

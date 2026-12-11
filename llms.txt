@@ -74,3 +74,4 @@ Failure skips the remaining block and returns the same error from that block.
 take(view,n) and skip(view,n) clamp to length. checked_at(view,i) returns error 4 out of bounds. equal and starts_with compare bytes.
 Optional local annotations such as let x: u64[0..=10] = 7; check the range without widening inferred facts.
 Inside if x >= y the expression x - y is safe. Reversed comparisons such as 0 < d also refine d.
+Declare record Point(x: u64, y: u64); before functions. Use Point(1, 2) and p.x. Fields are immutable, positional and numeric or boolean.

@@ -3,18 +3,19 @@
 use crate::syntax::*;
 use std::collections::BTreeMap;
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, PartialEq)]
 enum Value<'a> {
     N(u64),
     B(bool),
     S(&'a [u8]),
     Tagged(bool, u64),
+    Row(Scope<'a>),
     Unit,
 }
 use Value::*;
 type Scope<'a> = BTreeMap<&'a str, Value<'a>>;
 
-pub fn run(module: &[Function], name: &str, args: &[String]) -> Result<Vec<u8>> {
+pub fn run(module: &Module, name: &str, args: &[String]) -> Result<Vec<u8>> {
     let f = module
         .iter()
         .find(|f| f.name == name)
@@ -50,12 +51,28 @@ pub fn run(module: &[Function], name: &str, args: &[String]) -> Result<Vec<u8>> 
         B(b) => b.to_string().into_bytes(),
         S(s) => s.to_vec(),
         Tagged(ok, n) => format!("{}({n})", if ok { "ok" } else { "err" }).into_bytes(),
+        Row(fields) => serde_json::to_vec(
+            &fields
+                .into_iter()
+                .map(|(name, v)| {
+                    (
+                        name,
+                        match v {
+                            N(n) => serde_json::json!(n),
+                            B(b) => serde_json::json!(b),
+                            _ => unreachable!(),
+                        },
+                    )
+                })
+                .collect::<BTreeMap<_, _>>(),
+        )
+        .unwrap(),
         Unit => b"unit".to_vec(),
     })
 }
 
 struct Machine<'a> {
-    module: &'a [Function],
+    module: &'a Module,
     fuel: usize,
 }
 impl<'a> Machine<'a> {
@@ -79,7 +96,13 @@ impl<'a> Machine<'a> {
             Kind::Bytes(s) => S(s.as_bytes()),
             Kind::Ascribe(_, x) => self.expr(x, vars, d)?,
             Kind::Unit => Unit,
-            Kind::Var(name) => vars[name.as_str()],
+            Kind::Var(name) => vars[name.as_str()].clone(),
+            Kind::Field(obj, key) => {
+                let Row(mut fields) = self.expr(obj, vars, d)? else {
+                    return Err(internal());
+                };
+                fields.remove(key.as_str()).ok_or_else(internal)?
+            }
             Kind::Not(x) => B(self.expr(x, vars, d)? == B(false)),
             Kind::Match(test, yes, no) => {
                 let Tagged(ok, val) = self.expr(test, vars, d)? else {
@@ -110,15 +133,15 @@ impl<'a> Machine<'a> {
             }
             Kind::Bin(op, l, r) => {
                 let x = self.expr(l, vars, d)?;
-                match (op.as_str(), x) {
+                match (op.as_str(), &x) {
                     ("&&", B(false)) | ("||", B(true)) => return Ok(x),
                     _ => {}
                 }
                 let y = self.expr(r, vars, d)?;
                 match (op.as_str(), x, y) {
-                    ("==", _, _) => B(x == y),
-                    ("!=", _, _) => B(x != y),
-                    ("&&" | "||", _, _) => y,
+                    ("==", x, y) => B(x == y),
+                    ("!=", x, y) => B(x != y),
+                    ("&&" | "||", _, y) => y,
                     (op, N(a), N(b)) => match op {
                         "+" => N(a.checked_add(b).ok_or_else(internal)?),
                         "-" => N(a.checked_sub(b).ok_or_else(internal)?),
@@ -177,6 +200,14 @@ impl<'a> Machine<'a> {
                     .iter()
                     .map(|arg| self.expr(arg, vars, d))
                     .collect::<Result<Vec<_>>>()?;
+                if let Some(record) = self.module.records.iter().find(|r| r.name == *name) {
+                    return Ok(Row(record
+                        .fields
+                        .iter()
+                        .map(|(key, _)| key.as_str())
+                        .zip(args)
+                        .collect()));
+                }
                 match (name.as_str(), args.as_slice()) {
                     ("ok", [N(n)]) => Tagged(true, *n),
                     ("err", [N(n)]) => Tagged(false, *n),

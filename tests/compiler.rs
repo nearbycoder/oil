@@ -475,3 +475,17 @@ fn guards_allow_only_dominated_differences() {
         "E040",
     );
 }
+#[test]
+fn records_preserve_field_refinements() {
+    let src = include_str!("../examples/vector.oil");
+    assert_eq!(
+        success(oil(&["eval", "-", "offset", "1023", "4"], src)),
+        "6148\n"
+    );
+    assert_eq!(success(oil(&["run", "-"], src)), "6148\n");
+    let d = tempdir().unwrap();
+    build(src, &d.path().join("point.wasm"), true);
+    reject("record P(x:u64[0..=3]); fn f()->P{P(7)}", "E020");
+    reject("record P(x:u64);fn f()->u64{P(7).y}", "E023");
+    reject("record P(x:u64);record Q(x:u64);fn f()->P{Q(0)}", "E020");
+}

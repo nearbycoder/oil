@@ -57,10 +57,13 @@ pub struct Checked {
 }
 // Dependencies must be known even for a cache hit. A failed request never
 // publishes partial results. The session holds at most one module's keys.
-pub fn check(fs: &[Function], cache: &mut Cache) -> Result<Checked> {
+pub fn check(fs: &Module, cache: &mut Cache) -> Result<Checked> {
     let mut defs = BTreeMap::new();
-    for f in fs {
-        if builtin(&f.name) || defs.insert(f.name.as_str(), f).is_some() {
+    for f in fs.iter() {
+        if fs.records.iter().any(|r| r.name == f.name)
+            || builtin(&f.name)
+            || defs.insert(f.name.as_str(), f).is_some()
+        {
             return Err(Error::new(
                 f.at,
                 "E010",
@@ -95,8 +98,8 @@ pub fn check(fs: &[Function], cache: &mut Cache) -> Result<Checked> {
         reused: 0,
     };
     let mut visiting = BTreeSet::new();
-    for f in fs {
-        visit(f, &defs, &mut visiting, &mut checked, cache)?;
+    for f in fs.iter() {
+        visit(f, &fs.records, &defs, &mut visiting, &mut checked, cache)?;
     }
     *cache = checked.hashes.values().copied().collect();
     Ok(checked)
@@ -104,6 +107,7 @@ pub fn check(fs: &[Function], cache: &mut Cache) -> Result<Checked> {
 type Defs<'a> = BTreeMap<&'a str, &'a Function>;
 fn visit<'a>(
     f: &'a Function,
+    records: &'a [crate::syntax::Record],
     defs: &Defs<'a>,
     visiting: &mut BTreeSet<&'a str>,
     checked: &mut Checked,
@@ -127,7 +131,7 @@ fn visit<'a>(
     h.update(f.digest.as_bytes());
     for name in &f.calls {
         if let Some(dep) = defs.get(name.as_str()) {
-            h.update(visit(dep, defs, visiting, checked, cache)?.as_bytes());
+            h.update(visit(dep, records, defs, visiting, checked, cache)?.as_bytes());
         }
     }
     let key = h.finalize();
@@ -139,6 +143,7 @@ fn visit<'a>(
             env.bind(name, *ty, f.at)?
         }
         let ctx = Context {
+            records,
             defs,
             needs: &f.needs,
         };
@@ -268,6 +273,7 @@ fn numbers(ty: Type, at: usize) -> Result<(u64, u64)> {
 }
 
 struct Context<'a> {
+    records: &'a [crate::syntax::Record],
     defs: &'a Defs<'a>,
     needs: &'a BTreeSet<String>,
 }
@@ -295,6 +301,17 @@ impl Context<'_> {
             Kind::Num(n) => Ok(Num(*n, *n)),
             Kind::Bool(_) => Ok(Bool),
             Kind::Bytes(_) => Ok(Bytes),
+            Kind::Field(obj, key) => {
+                let Record(id) = self.infer(obj, env)? else {
+                    return Err(Error::new(at, "E023", "field access requires a record"));
+                };
+                self.records[id]
+                    .fields
+                    .iter()
+                    .find(|(n, _)| n == key)
+                    .map(|(_, t)| *t)
+                    .ok_or_else(|| Error::new(at, "E023", format!("unknown field '{key}'")))
+            }
             Kind::Unit => Ok(Unit),
             Kind::Ascribe(ty, inner) => {
                 let actual = self.infer(inner, env)?;
@@ -464,6 +481,18 @@ impl Context<'_> {
                 return Err(Error::new(at, "E020", "output requires bytes, bool or u64"));
             }
             return Ok(Unit);
+        }
+        if let Some((id, record)) = self
+            .records
+            .iter()
+            .enumerate()
+            .find(|(_, r)| r.name == name)
+        {
+            arity(record.fields.len())?;
+            for (arg, (_, want)) in args.iter().zip(&record.fields) {
+                expect(self.infer(arg, env)?, *want, arg.at)?
+            }
+            return Ok(Record(id));
         }
         if name == "at" {
             arity(2)?;
