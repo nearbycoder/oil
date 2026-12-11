@@ -1,0 +1,35 @@
+fn main() -> unit needs { native } {
+    let source = 16;
+    let dest = 64;
+    let list = 4194300;
+    let init = value(csv_init(source, 44, 4, 16));
+    let second = value(csv_init(dest, 9, 3, 4));
+    reject(csv_project(source, list, 0, dest), 2);
+    let text = "a,,bc,defg\n";
+    for i in range(len(text)) { let saved = packed_set(i, byte_or(text, i, 0)); };
+    expect(value(csv_feed(source, 0, len(text), true)), len(text));
+    reject(csv_project(source, list, 1, source), 1);
+    reject(csv_project(source, list, 5, dest), 1);
+    reject(csv_project(source, 64, 1, dest), 1);
+    reject(csv_project(source, 1, 18446744073709551615, dest), 1);
+    reject(csv_project(source, list, 4, dest), 3);
+    let first = put_cell(list, 2);
+    let middle = put_cell(4194301, 1);
+    let last = put_cell(4194302, 2);
+    expect(value(csv_project(source, list, 3, dest)), 4);
+    expect(csv_fields(dest), 3);
+    expect(value(csv_length(dest, 1)), 0);
+    expect(packed_get(value(csv_start(dest, 0))), 98);
+    expect(packed_get(wrap_add(value(csv_start(dest, 2)), 1)), 99);
+    let too_big = put_cell(list, 3);
+    reject(csv_project(source, list, 3, dest), 4);
+    let bad = put_cell(4194302, 4);
+    reject(csv_project(source, list, 3, dest), 12);
+    expect(value(csv_length(dest, 0)), 2);
+    expect(value(csv_project(source, list, 1, dest)), 4);
+    expect(csv_fields(dest), 1);
+    expect(value(csv_length(dest, 0)), 4);
+    expect(value(csv_project(source, 4194304, 0, dest)), 0);
+    require_true(csv_ready(dest) && csv_fields(dest) == 0);
+    expect(csv_fields(source), 4)
+}

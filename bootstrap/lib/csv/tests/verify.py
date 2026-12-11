@@ -56,6 +56,9 @@ def main():
         for cmd in build(folder, "tests/columns.oil", "core", "reader", "columns",
                          "tests/assertions").values():
             run(cmd)
+        for cmd in build(folder, "tests/project.oil", "core", "reader", "project",
+                         "tests/assertions").values():
+            run(cmd)
         for cmd in build(folder, "tests/writer.oil", "core", "writer", "tests/assertions").values():
             run(cmd)
         for cmd in build(folder, "tests/rows.oil", "core", "reader", "writer", "rows", "tests/assertions").values():

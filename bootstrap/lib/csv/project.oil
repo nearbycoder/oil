@@ -1,0 +1,72 @@
+// Gather selected fields into a second reader. The column list is in
+// cells, one zero-based index per cell. Validate every reference and the
+// total decoded size before replacing a previous destination row.
+fn csv_projection_valid(source: u64, columns: u64, count: u64, dest: u64) -> bool needs { native } {
+    if !csv_valid(source) || !csv_valid(dest) || columns > 4194304 ||
+        count > wrap_sub(4194304, columns) {
+        false
+    } else {
+        match csv_space(csv_get(source, 2), csv_get(source, 3)) {
+            ok(n) {
+                csv_separate(dest, wrap_mul(source, 8), wrap_mul(n, 8)) &&
+                    csv_separate(dest, wrap_mul(columns, 8), wrap_mul(count, 8))
+            }
+            err(code) { false }
+        }
+    }
+}
+
+fn csv_projection_size(source: u64, columns: u64, count: u64) -> result needs { native } {
+    let fields = csv_get(source, 5);
+    fold i in range(count) with total = ok(0) {
+        let column = cell(wrap_add(columns, i));
+        if column >= fields { err(12) } else {
+            match total {
+                ok(n) {
+                    let size = wrap_sub(csv_end(source, column), csv_begin(source, column));
+                    // Fewer than 2^22 indices can each select up to 2^25 bytes.
+                    ok(wrap_add(n, size) & 140737488355327)
+                }
+                err(code) { err(code) }
+            }
+        }
+    }
+}
+
+fn csv_gather(source: u64, columns: u64, count: u64, dest: u64) -> unit needs { native } {
+    let reset = csv_reset(dest);
+    let size = fold i in range(count) with used = 0 {
+        let column = cell(wrap_add(columns, i));
+        let begin = csv_begin(source, column);
+        let start = wrap_add(csv_get(source, 4), begin);
+        let n = wrap_sub(csv_end(source, column), begin);
+        let copied = packed_copy(wrap_add(csv_get(dest, 4), used), start, n);
+        let end = wrap_add(used, copied);
+        csv_put(dest, wrap_add(16, i), end);
+        end
+    };
+    csv_put(dest, 5, count);
+    csv_put(dest, 6, size);
+    csv_put(dest, 9, 1);
+    csv_put(dest, 10, csv_get(source, 10));
+    csv_put(dest, 11, csv_get(source, 11));
+    csv_put(dest, 13, csv_get(source, 13))
+}
+
+fn csv_project(source: u64, columns: u64, count: u64, dest: u64) -> result needs { native } {
+    if !csv_projection_valid(source, columns, count, dest) { err(1) } else {
+        if !csv_ready(source) { err(2) } else {
+            if count > csv_get(dest, 2) { err(3) } else {
+                match csv_projection_size(source, columns, count) {
+                    ok(n) {
+                        if n > csv_get(dest, 3) { err(4) } else {
+                            csv_gather(source, columns, count, dest);
+                            ok(n)
+                        }
+                    }
+                    err(code) { err(code) }
+                }
+            }
+        }
+    }
+}
