@@ -1,0 +1,29 @@
+// Sixteen devices reuse the same 62,500 inode numbers. The second pass
+// visits all records in reverse as if encountering another hard link.
+fn million_expect(outcome: result, expected: u64) -> unit needs { native } {
+    match outcome {
+        ok(n) {
+            if n != expected {
+                let ignored = fault("incorrect inode decision", n);
+            }
+        }
+        err(code) {
+            let ignored = fault("inode table failure", code);
+        }
+    }
+}
+
+fn main() -> unit needs { native, stdout } {
+    let size = 1000000;
+    million_expect(odu_reset(0, size), 0);
+    for i in range(size) {
+        million_expect(odu_record(0, i % 16, i / 16, i + 1), 1)
+    };
+    for j in range(size) {
+        let i = 999999 - j;
+        million_expect(odu_record(0, i % 16, i / 16, 18446744073709551615), 0)
+    };
+    print(odu_count(0));
+    print(odu_total(0));
+    print(odu_cells(size))
+}

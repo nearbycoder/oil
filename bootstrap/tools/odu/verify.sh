@@ -24,12 +24,15 @@ build() {
 }
 
 build test
+build million
 verify() {
     local target=$1
     shift
     timeout 30 "$@" "$d/test-$target" >"$d/output"
     printf 'inode tests passed\n' | cmp - "$d/output"
-    echo "Verified inode accounting on $target"
+    timeout 60 "$@" "$d/million-$target" >"$d/output"
+    printf '1000000\n500000500000\n3000008\n' | cmp - "$d/output"
+    echo "Verified inode accounting and 1,000,000-pair replay on $target"
 }
 verify "$host"
 if [[ -n $emulator ]]; then
