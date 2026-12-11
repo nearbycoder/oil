@@ -14,7 +14,8 @@ const glyphs = {
   "Bounds error": "M8 3H4v18h4M16 3h4v18h-4M12 8v5m0 3v.5",
 };
 function labelMarkup(label) {
-  const path = glyphs[label] ?? "m7 6-6 6 6 6m10-12 6 6-6 6";
+  const path =
+    glyphs[label] ?? "m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5";
   return (
     '<svg class="choice-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="' +
     path +

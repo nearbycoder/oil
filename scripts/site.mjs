@@ -13,7 +13,14 @@ import {
   measurement,
 } from "../site/view.mjs";
 import { pickerTrigger } from "../site/picker.mjs";
-import { laboratory, compiler, metrics } from "../site/charts.mjs";
+import { suites } from "../site/studies.mjs";
+import {
+  laboratory,
+  compiler,
+  metrics,
+  compatibility,
+  highlights,
+} from "../site/charts.mjs";
 
 const dir = resolve(process.argv[2]);
 const read = (name) => readFileSync(resolve(dir, name), "utf8");
@@ -26,35 +33,12 @@ const invoke = await createEngine(readFileSync(resolve(dir, "oil.wasm")));
 const result = invoke({ source, action: "eval" });
 assert.equal(result.ok, true);
 const checks = JSON.parse(read("conformance.json"));
-const counts = new Map();
-for (const [name, row] of Object.entries(checks)) {
-  const tool = name.split("-")[0];
-  const item = counts.get(tool) || { peer: row.reference, n: 0, passed: 0 };
-  item.n += row.total;
-  item.passed += row.passed;
-  counts.set(tool, item);
-}
-const checkRows = Array.from(
-  counts,
-  ([tool, { peer, n, passed }]) =>
-    "<div><strong>" +
-    escapeHTML(tool) +
-    "</strong> vs " +
-    escapeHTML(peer) +
-    "<span>" +
-    passed +
-    " / " +
-    n +
-    '</span><meter aria-label="' +
-    escapeHTML(tool) +
-    ' matches" value="' +
-    passed +
-    '" max="' +
-    n +
-    '"></meter></div>',
-).join("");
+const summary = compatibility(checks);
+const timings = JSON.parse(read("compiler.json"));
 const slots = [
-  ['id="checks">', checkRows],
+  ["<!-- measurements -->", highlights(study.results, summary, timings)],
+  ['id="checks">', summary.html],
+  ['id="suite" data-label="Benchmark suite">', pickerTrigger(suites[0].label)],
   ['id="example" data-label="Example">', pickerTrigger(sample)],
   ['id="metric" data-label="Metric">', pickerTrigger(metrics[0])],
   ['class="gutter" aria-hidden="true">', gutter(source)],
@@ -63,7 +47,7 @@ const slots = [
   ['id="status" role="status">', escapeHTML(checked(result))],
   ['id="measure">', measurement(study.environment)],
   ['id="chart" aria-live="polite">', first],
-  ['id="latency">', compiler(JSON.parse(read("compiler.json")))],
+  ['id="latency">', compiler(timings)],
 ];
 
 for (const name of ["ogrep", "ofd", "odu", "ojq", "oawk"])
@@ -86,13 +70,13 @@ for (const name of files.filter((f) => /\.(html|mjs|css)$/.test(f))) {
       );
     assert.ok(text.includes(escapeHTML(source) + "</textarea>"));
     assert.ok(text.includes(escapeHTML(result.output) + "</pre>"));
-    assert.equal(text.match(/<button type="button" disabled>/g).length, 2);
+    assert.equal(text.match(/<button type="button" disabled>/g).length, 3);
     for (const row of text.split('<div class="line').slice(1))
       assert.ok(row.includes('class="bar oil"'));
-    assert.doesNotMatch(text, /<select\b/i);
+    assert.doesNotMatch(text, /<(?:select|meter)\b/i);
   }
   text = text.replace(
-    /\.\/([\w.-]+\.(?:mjs|wasm|json|css|svg|webp|txt))(?=["')])/g,
+    /\.\/([\w.-]+\.(?:mjs|wasm|json|css|svg|webp|txt|woff2))(?=["')])/g,
     (path, file) => {
       assert.ok(
         files.includes(file),
@@ -107,12 +91,12 @@ for (const [from, to] of [
   ["index.html", "style.css"],
   ["index.html", "app.mjs"],
   ["app.mjs", "charts.mjs"],
-  ["app.mjs", "results.json"],
-  ["app.mjs", "commands.json"],
-  ["app.mjs", "previous-run2.json"],
-  ["app.mjs", "previous-run1.json"],
-  ["app.mjs", "previous-cli.json"],
-  ["app.mjs", "previous-commands.json"],
+  ["app.mjs", "studies.mjs"],
+  ...suites.map(({ file }) => ["studies.mjs", file.slice(2)]),
+  ["index.html", "droplet.webp"],
+  ["style.css", "dm-sans.woff2"],
+  ["style.css", "instrument-serif.woff2"],
+  ["style.css", "geist-mono.woff2"],
   ["style.css", "current.webp"],
   ["worker.mjs", "oil.wasm"],
 ]) {

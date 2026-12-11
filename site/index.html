@@ -14,6 +14,27 @@
       content="https://nearbycoder.github.io/oil/current.webp"
     />
     <link rel="icon" href="./icon.svg" />
+    <link
+      rel="preload"
+      href="./dm-sans.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link
+      rel="preload"
+      href="./instrument-serif.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link
+      rel="preload"
+      href="./geist-mono.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
     <link rel="stylesheet" href="./style.css" />
     <link rel="preload" href="./current.webp" as="image" />
     <script type="module" src="./app.mjs"></script>
@@ -24,6 +45,56 @@
       style="position: absolute; width: 0; height: 0"
       xmlns="http://www.w3.org/2000/svg"
     >
+      <symbol id="download" viewBox="0 0 24 24">
+        <path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5" />
+      </symbol>
+      <symbol id="slower" viewBox="0 0 24 24">
+        <path d="M4 5h16M4 12h11m-11 7h6" />
+      </symbol>
+      <symbol id="dots" viewBox="0 0 24 24">
+        <path d="M3 19h18M5 13v2m5-8v8m5-11v11m5-6v6" />
+      </symbol>
+      <symbol id="pulse" viewBox="0 0 24 24">
+        <path d="M2 12h5l3-9 4 18 3-9h5" />
+      </symbol>
+      <symbol id="verified" viewBox="0 0 24 24">
+        <path d="M12 2 3 6v6c0 5 9 10 9 10s9-5 9-10V6zM8 12l3 3 5-6" />
+      </symbol>
+      <symbol id="drop" viewBox="0 0 20 24">
+        <path
+          stroke="none"
+          fill="currentColor"
+          d="M11 0C9 5 1.5 10 1.5 15A8.5 8.5 0 0 0 18.5 15C18.5 10 12 6 11 0Z"
+        />
+        <path
+          stroke="white"
+          stroke-opacity=".65"
+          stroke-width="1.5"
+          d="M5 15q0-2.5 3-5"
+        />
+      </symbol>
+      <symbol id="stream" viewBox="0 0 480 16" preserveAspectRatio="none">
+        <path
+          fill="white"
+          opacity=".32"
+          d="M0 0H480V3C360 14 314 -3 222 5S95 14 0 5Z"
+        />
+        <path
+          fill="white"
+          opacity=".45"
+          d="M0 4Q55 -1 123 4T280 4Q354 1 418 7Q366 3 282 6T123 6Q55 0 0 4Z"
+        />
+        <path
+          fill="black"
+          opacity=".17"
+          d="M0 12C117 5 157 19 270 10S387 11 480 9V16H0Z"
+        />
+        <path
+          fill="white"
+          opacity=".33"
+          d="M0 14Q43 9 110 12T241 12Q162 18 111 14T0 14Z"
+        />
+      </symbol>
       <symbol id="arrow" viewBox="0 0 24 24">
         <path d="M5 12h14m-6-6 6 6-6 6" />
       </symbol>
@@ -57,6 +128,7 @@
           ><img src="./logo.svg" width="91" height="40" alt="Oil"
         /></a>
         <a href="#playground">Playground</a><a href="#benchmarks">Benchmarks</a
+        ><a class="nav-start" href="#start">Get started</a
         ><a
           class="docs"
           href="https://github.com/nearbycoder/oil/blob/main/docs/language.md"
@@ -75,7 +147,7 @@
       <section class="hero">
         <div class="wrap">
           <div class="release">
-            <i></i> Oil v0.1.0 <span>/</span> Experimental
+            <i></i> Oil v0.1.0 <span></span> Experimental
           </div>
           <h1>A systems language<br />for <em>AI agents.</em></h1>
           <p>
@@ -91,10 +163,19 @@
           </div>
         </div>
       </section>
+      <div
+        class="wrap highlights"
+        role="group"
+        aria-label="Latest Oil measurements"
+      >
+        <!-- measurements -->
+      </div>
       <section id="playground" class="wrap block">
         <div class="heading">
           <h2>Playground</h2>
-          <span class="note"><i></i> Runs locally in your browser</span>
+          <span class="note"
+            ><i></i>Runs locally<span> in your browser</span></span
+          >
         </div>
         <div class="studio">
           <div class="toolbar">
@@ -102,7 +183,13 @@
             <button id="reset" title="Reset example" aria-label="Reset example">
               <svg><use href="#undo" /></svg>
             </button>
-            <button id="format">Format</button>
+            <button
+              id="format"
+              aria-label="Format source"
+              title="Format source"
+            >
+              <svg><use href="#slower" /></svg><span>Format</span>
+            </button>
             <button id="run" class="gold">
               <svg><use href="#play" /></svg>Run <kbd>⌘ ↵</kbd>
             </button>
@@ -142,122 +229,169 @@
       <section class="wrap block" id="benchmarks">
         <div class="heading">
           <h2>Benchmarks</h2>
-          <div class="picker" id="metric" data-label="Metric"></div>
-        </div>
-        <div class="jump">
-          <a
-            id="tool-source"
-            href="https://github.com/nearbycoder/oil/tree/main/tools"
-            >Tool source</a
-          ><a href="./commands.json" id="raw" download>Raw samples</a
-          ><button id="csv" disabled>Export CSV</button>
-          <a href="https://github.com/nearbycoder/oil/blob/main/bench/optimization.md">Research notes</a>
-          <a href="#compiler">Compiler speed</a>
-        </div>
-        <div class="runs" role="group" aria-label="Benchmark suite">
-          <button id="general" aria-pressed="true">General CLI · 3</button
-          ><button id="run2" aria-pressed="false">Run 2</button
-          ><button id="run1" aria-pressed="false">Run 1</button
-          ><button id="prior-cli" aria-pressed="false">Prior CLI</button
-          ><button id="first-cli" aria-pressed="false">First CLI</button
-          ><button id="current" aria-pressed="false">Focused · 11</button
-          ><button id="previous" aria-pressed="false">Previous · 11</button>
-          <button id="baseline" aria-pressed="false">First build · 6</button>
-        </div>
-        <p id="scope">
-          Oil and the native tools received the same arguments. Blood ran on the
-          same inputs. Every output was checked before timing.
-        </p>
-        <div class="families" role="group" aria-label="Filter by Oil program">
-          <button aria-pressed="true" data-tool="all">All tools</button>
-          <button aria-pressed="false" data-tool="ogrep">ogrep</button>
-          <button aria-pressed="false" data-tool="ofd">ofd</button>
-          <button aria-pressed="false" data-tool="odu">odu</button>
-          <button aria-pressed="false" data-tool="ojq">ojq</button>
-          <button aria-pressed="false" data-tool="oawk">oawk</button>
-        </div>
-        <div class="legend">
-          <b>oil</b><b>blood</b><b>native tools</b>
-          <div class="views">
-            <button id="losses" aria-pressed="false">Behind Blood</button>
-            <button id="arguments" aria-pressed="false">Commands</button
-            ><button id="spread" aria-pressed="false">All runs</button>
+          <div class="selectors">
+            <div class="picker" id="suite" data-label="Benchmark suite"></div>
+            <div class="picker" id="metric" data-label="Metric"></div>
           </div>
         </div>
-        <p class="fine" id="arguments-note" hidden>
-          Arguments are shown in lab order with escaped whitespace. The harness
-          redirects standard input and runs each command in the same directory.
+        <p id="scope">
+          Oil, Blood and native tools ran on the same inputs. Each output was
+          verified before timing.
         </p>
-        <div id="chart" aria-live="polite"></div>
+        <div class="lab panel">
+          <div class="lab-tools">
+            <div
+              class="families"
+              role="group"
+              aria-label="Filter by Oil program"
+            >
+              <button aria-pressed="true" data-tool="all">All tools</button>
+              <button aria-pressed="false" data-tool="ogrep">ogrep</button>
+              <button aria-pressed="false" data-tool="ofd">ofd</button>
+              <button aria-pressed="false" data-tool="odu">odu</button>
+              <button aria-pressed="false" data-tool="ojq">ojq</button>
+              <button aria-pressed="false" data-tool="oawk">oawk</button>
+            </div>
+            <button id="csv" aria-label="Export CSV" disabled>
+              <svg><use href="#download" /></svg>Export CSV
+            </button>
+          </div>
+          <div class="legend">
+            <div class="keys">
+              <b class="oil"
+                ><svg><use href="#drop" /></svg>oil</b
+              >
+              <b class="blood"
+                ><svg><use href="#drop" /></svg>blood</b
+              >
+              <b class="native"
+                ><svg><use href="#drop" /></svg>native tools</b
+              >
+            </div>
+            <div class="views">
+              <button id="losses" aria-pressed="false">
+                <svg><use href="#slower" /></svg>Behind Blood
+              </button>
+              <button id="arguments" aria-pressed="false">
+                <svg><use href="#terminal" /></svg>Commands
+              </button>
+              <button id="spread" aria-pressed="false">
+                <svg><use href="#dots" /></svg>All runs
+              </button>
+            </div>
+          </div>
+          <p class="fine" id="arguments-note" hidden>
+            Arguments are shown in lab order with escaped whitespace. Each
+            command ran in the same directory with redirected stdin.
+          </p>
+          <div id="chart" aria-live="polite"></div>
+        </div>
         <p class="fine">
-          <span id="measure"></span> Lower is better. Each task has its own
-          scale. These cases cover a subset of each tool’s behavior.
+          <span id="measure"></span> Lower is better. Each workload has its own
+          scale.
         </p>
-        <a
-          class="link"
-          href="https://github.com/nearbycoder/oil/tree/main/bench"
-          >Method, raw data and limitations <svg><use href="#out" /></svg
-        ></a>
-      </section>
-      <section class="wrap block" id="compatibility">
-        <div class="heading">
-          <h2>Command compatibility</h2>
-          <a class="link" href="./conformance.json"
-            >Test results <svg><use href="#out" /></svg
+        <div class="jump">
+          <a
+            class="link"
+            href="https://github.com/nearbycoder/oil/tree/main/bench"
+            >Methodology <svg><use href="#out" /></svg
+          ></a>
+          <a
+            class="link"
+            href="https://github.com/nearbycoder/oil/blob/main/bench/optimization.md"
+            >Research notes <svg><use href="#out" /></svg
+          ></a>
+          <a
+            class="link"
+            id="tool-source"
+            href="https://github.com/nearbycoder/oil/tree/main/tools"
+            >Tool source <svg><use href="#out" /></svg
+          ></a>
+          <a class="link" href="./commands.json" id="raw" download
+            >Raw samples <svg><use href="#download" /></svg
+          ></a>
+          <a class="link" href="#compiler"
+            >Compiler speed <svg class="down"><use href="#arrow" /></svg
           ></a>
         </div>
-        <p>
-          Oil and each native command ran the same test cases. A match means
-          both stdout and exit status agreed. The suite covers selected
-          behaviors.
-        </p>
+      </section>
+      <section class="wrap block" id="compatibility">
+        <div class="intro">
+          <h2>Command compatibility</h2>
+          <p>
+            Oil and each native tool ran the same cases. A match means both
+            stdout and exit status agreed. The suite covers selected behaviors.
+          </p>
+          <div class="jump">
+            <a
+              class="link"
+              href="https://github.com/nearbycoder/oil/tree/main/tests/cases"
+              >Explore fixtures <svg><use href="#out" /></svg
+            ></a>
+            <a class="link" href="./conformance.json" download
+              >Test results <svg><use href="#download" /></svg
+            ></a>
+          </div>
+        </div>
         <div id="checks"></div>
-        <a
-          class="link"
-          href="https://github.com/nearbycoder/oil/tree/main/tests/cases"
-          >Explore the fixtures <svg><use href="#out" /></svg
-        ></a>
       </section>
       <section class="wrap block" id="compiler">
         <div class="heading">
           <h2>Compiler speed</h2>
-          <a class="link" id="samples-link" href="./compiler.json"
-            >Raw samples <svg><use href="#out" /></svg
-          ></a>
+          <div class="runs" role="group" aria-label="Compiler measurements">
+            <button id="speed" aria-pressed="true">Current</button>
+            <button id="prior" aria-pressed="false">Previous</button>
+            <button id="initial" aria-pressed="false">First build</button>
+          </div>
         </div>
         <p>
-          The reference compiler checks 1,000 functions in a new process or
-          rechecks one edit in a running compiler. The two builds compile the
-          same flight example, including linking.
+          The reference compiler checks 1,000 functions or rechecks a single
+          edit. Both builds compile and link the same flight example.
         </p>
-        <div class="runs" role="group" aria-label="Compiler measurements">
-          <button id="speed" aria-pressed="true">Current</button
-          ><button id="prior" aria-pressed="false">Previous</button
-          ><button id="initial" aria-pressed="false">First build</button>
-        </div>
         <div id="latency"></div>
         <p class="fine">
-          Bars show median wall time. Dots show every run after two warmups.
-          Checks share one scale and builds share another. Lower is better.
+          Each point is one timed run after two warmups. The dashed line marks
+          the median. Checks share one scale and builds share another. Lower is
+          better.
         </p>
+        <a class="link" id="samples-link" href="./compiler.json" download
+          >Raw samples <svg><use href="#download" /></svg
+        ></a>
       </section>
       <section id="start" class="wrap block">
-        <h2>Get started</h2>
-        <p>
-          Build the self-hosted compiler from Oil source and check that it
-          reproduces itself. The Linux seeds need no other compiler or
-          libraries.
-        </p>
-        <div class="runs" role="group" aria-label="Installation">
-          <button id="x64" aria-pressed="true">Linux x64</button>
-          <button id="arm64" aria-pressed="false">Linux ARM64</button>
-          <button id="reference" aria-pressed="false">Reference</button>
-        </div>
-        <div class="shell">
-          <button id="copy-commands" aria-label="Copy installation commands">
-            <svg><use href="#copy" /></svg>
-          </button>
-          <pre id="commands">
+        <div class="setup">
+          <div class="intro">
+            <h2>Get started</h2>
+            <p>
+              Build Oil from its own source and verify that it reproduces
+              itself. The Linux seeds need no other compiler or libraries.
+            </p>
+            <img
+              class="droplet"
+              width="400"
+              height="400"
+              loading="lazy"
+              src="./droplet.webp"
+              alt=""
+            />
+          </div>
+          <div class="install">
+            <div class="runs" role="group" aria-label="Installation">
+              <button id="x64" aria-pressed="true">Linux x64</button>
+              <button id="arm64" aria-pressed="false">Linux ARM64</button>
+              <button id="reference" aria-pressed="false">Reference</button>
+            </div>
+            <div class="shell panel">
+              <div class="prompt">
+                <svg><use href="#terminal" /></svg>Terminal
+                <button
+                  id="copy-commands"
+                  aria-label="Copy installation commands"
+                >
+                  <svg><use href="#copy" /></svg>
+                </button>
+              </div>
+              <pre id="commands">
 git clone https://github.com/nearbycoder/oil.git
 cd oil/bootstrap
 sha256sum -c SHA256SUMS
@@ -266,21 +400,23 @@ sha256sum -c SHA256SUMS
 cmp ./oil ./second
 ./second build effects.oil -o ./effects
 ./effects</pre>
+            </div>
+            <p class="fine">
+              Review the
+              <a
+                class="link"
+                href="https://github.com/nearbycoder/oil/tree/main/bootstrap"
+                >seed provenance</a
+              >
+              before running a binary. The self-hosted subset supports deferred
+              effects and the
+              <a class="link" href="https://github.com/nearbycoder/crude"
+                >Crude UI framework</a
+              >. Use the Rust and Clang reference toolchain for WebAssembly, the
+              playground and general CLI programs.
+            </p>
+          </div>
         </div>
-        <p class="fine">
-          Review the
-          <a
-            class="link"
-            href="https://github.com/nearbycoder/oil/tree/main/bootstrap"
-            >seed provenance</a
-          >
-          before running a binary. The self-hosted subset supports deferred
-          effects and the
-          <a class="link" href="https://github.com/nearbycoder/crude"
-            >Crude UI framework</a
-          >. Use the Rust and Clang reference toolchain for WebAssembly, the
-          playground and general CLI programs.
-        </p>
         <div class="resources">
           <a
             href="https://github.com/nearbycoder/oil/blob/main/docs/language.md"

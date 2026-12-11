@@ -26,7 +26,10 @@ function show() {
   $("agent").setAttribute("aria-pressed", json);
   $("output").setAttribute("aria-pressed", !json);
   const err = latest?.diagnostics?.[0];
-  $("value").classList.toggle("simple", !json && latest?.ok === true);
+  $("value").classList.toggle(
+    "simple",
+    !json && latest?.ok === true && latest.output.length <= 12,
+  );
   $("value").parentElement.classList.toggle("error", latest?.ok === false);
   $("value").textContent = !latest
     ? "Run to see the result."
@@ -156,69 +159,25 @@ if (editor.defaultValue === samples[0][2]) {
   run("eval", true);
 } else load();
 import { metrics, laboratory, chartCsv } from "./charts.mjs";
+import { suites } from "./studies.mjs";
 
 async function benchmarks() {
-  const suites = [
-    {
-      id: "general",
-      file: "./commands.json",
-      source: "main/tools",
-      scope: "Oil and the native tools received the same arguments. Blood ran on the same inputs. Every output was checked before timing.",
-    },
-    {
-      id: "run2",
-      file: "./previous-run2.json",
-      source: "main/tools",
-      scope: "Run 2 of 3 with the same binaries and inputs. GNU du led on allocated disk space. Check All runs for the spread.",
-    },
-    {
-      id: "run1",
-      file: "./previous-run1.json",
-      source: "main/tools",
-      scope: "Run 1 of 3 after the ofd and oawk changes. We repeated all eleven comparisons to check variability in disk usage.",
-    },
-    {
-      id: "prior-cli",
-      file: "./previous-cli.json",
-      source: "e6f9d87b510134cdc42cda6c3a374f5405d7f860/tools",
-      scope: "The same commands and inputs before ofd began streaming large searches and oawk began processing rows in blocks.",
-    },
-    {
-      id: "first-cli",
-      file: "./previous-commands.json",
-      source: "04c2886b801c80b3d5663218f284dad97fe6b955/tools",
-      scope: "The first general CLI study used the same commands and inputs, before the changes to the five tools.",
-    },
-    {
-      id: "current",
-      file: "./results.json",
-      source: "main/bench/programs",
-      scope: "Focused Oil programs implement only the measured tasks. Other commands run their regular frontends.",
-    },
-    {
-      id: "previous",
-      file: "./previous-tools.json",
-      source: "main/bench/programs",
-      scope: "The same eleven tasks before the numbered search optimization. Each suite is a separate run on the same machine.",
-    },
-    {
-      id: "baseline",
-      file: "./initial-tools.json",
-      source: "main/bench/programs",
-      scope: "The first Oil programs used fixed queries. Each ran on the same input as Blood and the native tools.",
-    },
-  ];
   const studies = await Promise.all(suites.map(({ file }) => loadData(file)));
   let { results, environment } = studies[0];
   let suite = suites[0];
-  switchRun(suites.map(({ id }) => id), (index) => {
-    suite = suites[index];
-    ({ results, environment } = studies[index]);
-    $("raw").href = suite.file;
-    $("tool-source").href = "https://github.com/nearbycoder/oil/tree/" + suite.source;
-    $("scope").textContent = suite.scope;
-    chart();
-  });
+  picker(
+    $("suite"),
+    suites.map(({ label }) => label),
+    (index) => {
+      suite = suites[index];
+      ({ results, environment } = studies[index]);
+      $("raw").href = suite.file;
+      $("tool-source").href =
+        "https://github.com/nearbycoder/oil/tree/" + suite.source;
+      $("scope").textContent = suite.scope;
+      chart();
+    },
+  );
   let filter = "all";
   const filters = document.querySelectorAll("[data-tool]");
   for (const button of filters)
@@ -326,4 +285,51 @@ const reference = [
 ].join("\n");
 switchRun(["x64", "arm64", "reference"], (i) => {
   $("commands").textContent = [x64, arm64, reference][i];
+});
+
+// Delegation keeps the plots interactive when a different compiler run loads.
+function inspect(plot, index) {
+  const points = plot.querySelectorAll("i");
+  index = Math.max(0, Math.min(points.length - 1, index));
+  const point = points[index];
+  const text = "Run " + (index + 1) + " · " + point.dataset.ms + " ms";
+  plot.setAttribute("aria-valuenow", index + 1);
+  plot.setAttribute("aria-valuetext", text);
+  plot.querySelector(".probe").textContent = text;
+  plot.style.setProperty("--x", point.style.left);
+  plot.style.setProperty("--y", point.style.top);
+}
+function probe(event) {
+  const plot = event.target.closest(".plot");
+  if (!plot) return;
+  const bounds = plot.getBoundingClientRect();
+  inspect(
+    plot,
+    Math.round(
+      ((event.clientX - bounds.left) / bounds.width) *
+        (plot.getAttribute("aria-valuemax") - 1),
+    ),
+  );
+}
+$("latency").addEventListener("pointermove", probe);
+$("latency").addEventListener("pointerdown", probe);
+$("latency").addEventListener("focusin", (event) => {
+  const plot = event.target.closest(".plot");
+  if (plot) inspect(plot, plot.getAttribute("aria-valuenow") - 1);
+});
+$("latency").addEventListener("keydown", (event) => {
+  const plot = event.target.closest(".plot");
+  if (!plot) return;
+  const current = plot.getAttribute("aria-valuenow") - 1;
+  const step = {
+    ArrowLeft: -1,
+    ArrowRight: 1,
+    ArrowUp: 1,
+    ArrowDown: -1,
+    Home: -Infinity,
+    End: Infinity,
+  }[event.key];
+  if (step === undefined) return;
+  event.preventDefault();
+  inspect(plot, current + step);
 });

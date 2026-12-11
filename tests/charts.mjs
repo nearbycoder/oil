@@ -14,10 +14,10 @@ for (const m of metrics.keys()) {
     m === 3 ? 0 : 3 * tasks * environment.runs,
   );
 }
-import { compiler } from "../site/charts.mjs";
+import { compatibility, highlights, compiler } from "../site/charts.mjs";
 const timings = compiler(read("bench/results/compiler.json"));
-assert.equal(timings.split('class="line spread"').length - 1, 4);
-assert.equal(timings.split("<b style=").length - 1, 104);
+assert.equal(timings.split('class="trace panel"').length - 1, 4);
+assert.equal(timings.split("data-ms=").length - 1, 104);
 assert.doesNotMatch(timings, /undefined|NaN|Infinity/);
 for (const [key, row] of Object.entries(results)) {
   const html = laboratory({ [key]: row }, 0, false);
@@ -143,4 +143,54 @@ for (const m of metrics.keys()) {
   assert.equal(runs.length, 1 + 6 * (m === 3 ? 1 : cli.environment.runs + 1));
   assert.ok(runs[1].includes('"' + ["ms", "ms", "MiB", "KiB"][m] + '"'));
   assert.ok(runs.some((s) => s.includes('"gawk","native"')));
+}
+
+import { suites } from "../site/studies.mjs";
+assert.equal(new Set(suites.map((s) => s.label)).size, 8);
+for (const suite of suites) {
+  const data = read(
+    "bench/results/" +
+      (suite.file === "./results.json"
+        ? "linux-x86_64.json"
+        : suite.file.slice(2)),
+  );
+  const bars = laboratory(data.results, 0, false);
+  assert.equal(
+    bars.split('href="#stream"').length - 1,
+    3 * Object.keys(data.results).length,
+  );
+  assert.doesNotMatch(bars, /Infinity|NaN|undefined/);
+}
+const summary = compatibility({
+  "oil-a": { reference: "other", total: 5, passed: 2 },
+  "oil-b": { reference: "other", total: 3, passed: 1 },
+  "test-a": { reference: "<unsafe>", total: 2, passed: 0 },
+});
+assert.equal(summary.passed, 3);
+assert.equal(summary.total, 10);
+assert.match(summary.html, /3<\/strong><small>of 10 matched/);
+assert.match(summary.html, /&lt;unsafe&gt;/);
+assert.doesNotMatch(summary.html, /<meter|<unsafe>|NaN|Infinity/);
+assert.match(
+  highlights(controlled, summary, read("bench/results/compiler.json")),
+  /1 <small>\/ 11/,
+);
+for (const key of ["compiler", "previous-compiler", "initial-compiler"]) {
+  const data = read("bench/results/" + key + ".json");
+  const html = compiler(data);
+  const slices = html.split('<figure class="trace panel">').slice(1);
+  assert.equal(slices.length, 4);
+  for (const [i, id] of [
+    "fresh_process_check",
+    "edit_round_trip",
+    "native_flight",
+    "wasm_flight",
+  ].entries()) {
+    const record = data[id];
+    assert.equal(slices[i].split("data-ms=").length - 1, record.wall_ms.length);
+    assert.ok(
+      slices[i].includes('aria-valuemax="' + record.wall_ms.length + '"'),
+    );
+    assert.match(slices[i], /class="median"/);
+  }
 }
