@@ -76,3 +76,15 @@ unsafeText.tools.oil.command.push("<example>");
 assert.ok(
   laboratory({ count: unsafeText }, 1, true, true).includes("&lt;example&gt;"),
 );
+const cli = read("bench/results/commands.json");
+for (const metric of metrics.keys()) {
+  const rows = laboratory(cli.results, metric, true, true)
+    .split('<div class="line')
+    .slice(1);
+  assert.equal(rows.length, tasks);
+  for (const row of rows) {
+    for (const role of ["oil", "blood", "native"])
+      assert.ok(row.includes('class="bar ' + role + '"'));
+    assert.doesNotMatch(row, /NaN|undefined|Infinity/);
+  }
+}

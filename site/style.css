@@ -3,11 +3,11 @@
 }
 :root {
   color-scheme: dark;
-  --bg: #0a0d17;
-  --edge: #292e40;
-  --text: #f7f7fc;
-  --sub: #a9b2c7;
-  --gold: #ffca63;
+  --bg: #0a0a0b;
+  --edge: #2c2b2c;
+  --text: #fffdf7;
+  --sub: #b6b4b3;
+  --gold: #ffc156;
   --good: #5ad8b3;
   --mono:
     ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
@@ -73,7 +73,7 @@ nav,
 footer {
   height: 76px;
   gap: 36px;
-  color: #d1d5e3;
+  color: #d6d4d1;
   font-size: 15px;
   font-weight: 500;
 }
@@ -83,10 +83,10 @@ footer {
   align-items: center;
 }
 nav .brand {
-  margin-left: -8px;
+  margin-left: -5px;
 }
 header {
-  background: #0c0f1ecf;
+  background: linear-gradient(#060606d9, #06060650);
   position: absolute;
   inset: 0 0 auto;
   z-index: 1;
@@ -125,9 +125,9 @@ a:hover {
 .hero {
   background:
     linear-gradient(to top, var(--bg), transparent 14%),
-    linear-gradient(90deg, #080c20a6, transparent 70%),
-    url(./dusk.png) center center/cover no-repeat;
-  min-height: clamp(585px, 44vw, 780px);
+    linear-gradient(90deg, #080808aa, transparent 70%),
+    url(./current.webp) center center/cover no-repeat;
+  min-height: clamp(580px, 46vw, 790px);
   display: flex;
   align-items: center;
   padding: 124px 0 64px;
@@ -154,22 +154,25 @@ p {
   margin: 0;
 }
 h1 {
-  font-size: clamp(54px, 5vw, 79px);
+  font-size: clamp(48px, 4.85vw, 76px);
   line-height: 1.04;
   letter-spacing: -0.055em;
   margin: 23px 0;
-  font-weight: 680;
+  font-weight: 700;
 }
 em {
   color: var(--gold);
-  font-style: normal;
+  font-family: Georgia, "Times New Roman", serif;
+  font-weight: 400;
+  font-size: 1.08em;
+  letter-spacing: -0.06em;
 }
 p {
   color: var(--sub);
   max-width: 710px;
 }
 .hero p {
-  color: #d0d5e7;
+  color: #cfccca;
   max-width: min(49%, 535px);
   font-size: clamp(17px, 1.32vw, 21px);
   line-height: 1.56;
@@ -184,7 +187,7 @@ p {
   font-weight: 600;
   height: 49px;
   padding-inline: 23px;
-  background: #11162db3;
+  background: #191919bd;
 }
 .gold {
   color: #13111a;
@@ -221,8 +224,8 @@ h2 {
 }
 .studio,
 .shell {
-  border: 1px solid #303649;
-  background: #101420;
+  border: 1px solid #343334;
+  background: #111112;
   border-radius: 14px;
   overflow: hidden;
   box-shadow: 0 16px 40px #0002;
@@ -230,7 +233,7 @@ h2 {
 .toolbar {
   padding: 12px 16px;
   gap: 9px;
-  background: #171b2a;
+  background: #1b1b1c;
   border-bottom: 1px solid var(--edge);
 }
 .picker > button {
@@ -276,7 +279,7 @@ kbd {
 }
 .edit {
   overflow: hidden;
-  background: #0f1321;
+  background: #121213;
 }
 .gutter,
 #color,
@@ -346,7 +349,7 @@ textarea::selection {
   color: #848da4;
 }
 .result {
-  background: #0c101c;
+  background: #0d0d0f;
   border-left: 1px solid var(--edge);
   display: flex;
   flex-direction: column;
@@ -435,13 +438,13 @@ textarea::selection {
   gap: 12px;
   align-items: center;
   font: 14px/1.9 var(--mono);
-  color: #dfe4f6;
+  color: #e5e1dc;
 }
 .bar > span:last-child {
   text-align: right;
 }
 .bar > div {
-  background: #1a1e2d;
+  background: #222224;
   border-radius: 3px;
   overflow: hidden;
 }
@@ -527,7 +530,7 @@ footer {
     padding: 105px 0 0;
     display: block;
     min-height: 0;
-    background: #0d112b;
+    background: #080808;
   }
   .hero:after {
     content: "";
@@ -535,12 +538,12 @@ footer {
     background:
       linear-gradient(
         to bottom,
-        #0d112b,
+        #080808,
         transparent 28%,
         transparent 86%,
         var(--bg)
       ),
-      url(./dusk.png) right center/cover;
+      url(./current.webp) 92% center/cover;
     margin-top: 12px;
     height: clamp(222px, 61vw, 315px);
   }
@@ -649,8 +652,8 @@ footer {
 .picker > button {
   width: 100%;
   min-width: 165px;
-  border: 1px solid #414962;
-  background: #111627;
+  border: 1px solid #3d3d40;
+  background: #161617;
   transition: border-color 0.15s;
 }
 .toolbar .picker > button {
@@ -739,10 +742,10 @@ footer {
   margin-left: auto;
   border-radius: 6px;
   padding: 4px 11px;
-  border: 1px solid #414962;
+  border: 1px solid #3d3d40;
 }
 .legend button[aria-pressed="true"] {
-  background: #ffca6312;
+  background: #ffc15612;
   border-color: var(--gold);
   color: var(--gold);
 }
@@ -807,7 +810,7 @@ footer {
   padding: 4px;
   gap: 4px;
   margin: 0 0 16px;
-  background: #131828;
+  background: #171719;
   border-radius: 10px;
   border: 1px solid var(--edge);
 }
@@ -821,7 +824,7 @@ footer {
 }
 .runs button[aria-pressed="true"] {
   color: var(--gold);
-  background: #2a2d3d;
+  background: #30271b;
 }
 @media (max-width: 480px) {
   .runs button {
@@ -842,8 +845,8 @@ footer {
   border-radius: 8px;
   margin: 0 0 18px;
   padding: 14px 18px;
-  background: #111627;
-  color: #dfe4f6;
+  background: #161617;
+  color: #e5e1dc;
   font: 13px/1.8 var(--mono);
 }
 #arguments-note {
@@ -881,5 +884,78 @@ footer {
   }
   .line {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.release {
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  font-size: 12px;
+}
+.release i {
+  background: var(--gold);
+  box-shadow: 0 0 16px #ffab32a6;
+}
+.release span {
+  color: #767573;
+}
+.button.gold,
+.toolbar #run {
+  border: 1px solid #ffcd74;
+  background: linear-gradient(165deg, #ffd77e, #ffb136);
+  box-shadow:
+    inset 0 1px #fff3b87a,
+    0 2px 18px #ff9e151a;
+}
+.button.gold:hover,
+.toolbar #run:hover {
+  filter: brightness(1.08);
+}
+#checks {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 26px;
+  margin-top: 28px;
+  font-size: 14px;
+  color: var(--sub);
+}
+#checks strong,
+#checks span {
+  color: var(--text);
+  font-family: var(--mono);
+}
+#checks span {
+  display: block;
+  font-size: 20px;
+  margin: 6px 0;
+}
+#checks meter {
+  display: block;
+  width: 100%;
+  height: 10px;
+  accent-color: var(--gold);
+  border: none;
+  background: none;
+}
+#checks meter::-webkit-meter-bar {
+  background: #262629;
+  border: none;
+}
+#checks meter::-webkit-meter-optimum-value {
+  background: var(--gold);
+}
+#checks meter::-moz-meter-bar {
+  background: var(--gold);
+}
+@media (max-width: 760px) {
+  #checks {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .release {
+    font-size: 11px;
+  }
+  #benchmarks .runs {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
   }
 }

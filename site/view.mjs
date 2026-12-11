@@ -50,6 +50,8 @@ export function measurement(environment, spread = false) {
     (spread
       ? "Dots mark individual measurements. Each range shows the minimum and maximum. "
       : "") +
-    "JSON projection uses yyjson."
+    (environment.suite === "commands"
+      ? "Oil frontends use C engines, including PCRE2 and libjq."
+      : "JSON projection uses yyjson.")
   );
 }

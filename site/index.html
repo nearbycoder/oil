@@ -8,14 +8,14 @@
       name="description"
       content="Try Oil in your browser. Check integer ranges, byte access and effects, inspect machine-readable diagnostics and compare eleven measured workloads."
     />
-    <meta name="theme-color" content="#0b0d19" />
+    <meta name="theme-color" content="#090909" />
     <meta
       property="og:image"
-      content="https://nearbycoder.github.io/oil/dusk.png"
+      content="https://nearbycoder.github.io/oil/current.webp"
     />
     <link rel="icon" href="./icon.svg" />
     <link rel="stylesheet" href="./style.css" />
-    <link rel="preload" href="./dusk.png" as="image" />
+    <link rel="preload" href="./current.webp" as="image" />
     <script type="module" src="./app.mjs"></script>
   </head>
   <body>
@@ -145,19 +145,22 @@
           <div class="picker" id="metric" data-label="Metric"></div>
         </div>
         <div class="jump">
-          <a href="https://github.com/nearbycoder/oil/tree/main/bench/programs"
+          <a
+            id="tool-source"
+            href="https://github.com/nearbycoder/oil/tree/main/tools"
             >Tool source</a
-          ><a href="./results.json" id="raw" download>Raw samples</a
+          ><a href="./commands.json" id="raw" download>Raw samples</a
           ><a href="#compiler">Compiler speed</a>
         </div>
         <div class="runs" role="group" aria-label="Benchmark suite">
-          <button id="current" aria-pressed="true">Current · 11</button
+          <button id="general" aria-pressed="true">General CLI</button
+          ><button id="current" aria-pressed="false">Focused · 11</button
           ><button id="previous" aria-pressed="false">Previous · 11</button>
           <button id="baseline" aria-pressed="false">First build · 6</button>
         </div>
         <p id="scope">
-          Five Oil commands, Blood and the native tools ran on identical inputs.
-          Each output was checked before timing.
+          Oil and the native tools received the same arguments. Blood ran on the
+          same inputs. Every output was checked before timing.
         </p>
         <div class="legend">
           <b>oil</b><b>blood</b><b>native tools</b>
@@ -179,6 +182,25 @@
           class="link"
           href="https://github.com/nearbycoder/oil/tree/main/bench"
           >Method, raw data and limitations <svg><use href="#out" /></svg
+        ></a>
+      </section>
+      <section class="wrap block" id="compatibility">
+        <div class="heading">
+          <h2>Command compatibility</h2>
+          <a class="link" href="./conformance.json"
+            >Test results <svg><use href="#out" /></svg
+          ></a>
+        </div>
+        <p>
+          Oil and each native command ran the same test cases. A match means
+          both stdout and exit status agreed. The suite covers selected
+          behaviors.
+        </p>
+        <div id="checks"></div>
+        <a
+          class="link"
+          href="https://github.com/nearbycoder/oil/tree/main/tests/cases"
+          >Explore the fixtures <svg><use href="#out" /></svg
         ></a>
       </section>
       <section class="wrap block" id="compiler">

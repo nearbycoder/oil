@@ -11,7 +11,7 @@ cp target/wasm32-unknown-unknown/release/oil_lang.wasm "$dir/oil.wasm"
 cp llms.txt assets/icon.svg "$dir/"
 sed '/<rect /d' assets/wordmark.svg > "$dir/logo.svg"
 cp bench/results/previous-*.json bench/results/initial-*.json "$dir/"
-cp bench/results/compiler.json "$dir/"
+cp bench/results/commands.json bench/results/conformance.json bench/results/compiler.json "$dir/"
 cp bench/results/linux-x86_64.json "$dir/results.json"
 touch "$dir/.nojekyll"
 git rev-parse HEAD > "$dir/version.txt"
@@ -19,7 +19,7 @@ node scripts/site.mjs "$dir"
 echo "Built $dir"
 if [[ ${1:-} == --publish ]]; then
     git fetch origin
-    tree=$(GIT_INDEX_FILE="$dir.index" git --git-dir="$PWD/.git" --work-tree="$dir" add -Af &&
+    tree=$(GIT_INDEX_FILE="$dir.index" git --git-dir="$(git rev-parse --absolute-git-dir)" --work-tree="$dir" add -Af &&
            GIT_INDEX_FILE="$dir.index" GIT_WORK_TREE="$dir" git write-tree)
     git ls-tree --name-only "$tree" | grep -qx index.html
     parents=()

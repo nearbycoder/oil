@@ -159,17 +159,22 @@ import { metrics, laboratory } from "./charts.mjs";
 
 async function benchmarks() {
   const files = [
+    "./commands.json",
     "./results.json",
     "./previous-tools.json",
     "./initial-tools.json",
   ];
   const studies = await Promise.all(files.map(loadData));
   let { results, environment } = studies[0];
-  switchRun(["current", "previous", "baseline"], (index) => {
+  switchRun(["general", "current", "previous", "baseline"], (index) => {
     ({ results, environment } = studies[index]);
     $("raw").href = files[index];
+    $("tool-source").href =
+      "https://github.com/nearbycoder/oil/tree/main/" +
+      (index ? "bench/programs" : "tools");
     $("scope").textContent = [
-      "Five Oil commands, Blood and the native tools ran on identical inputs. Each output was checked before timing.",
+      "Oil and the native tools received the same arguments. Blood ran on the same inputs. Every output was checked before timing.",
+      "Focused Oil programs implement only the measured tasks. Other commands run their regular frontends.",
       "The same eleven tasks before the numbered search optimization. Each suite is a separate run on the same machine.",
       "The first Oil programs used fixed queries. Each ran on the same input as Blood and the native tools.",
     ][index];

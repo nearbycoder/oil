@@ -19,13 +19,42 @@ const dir = resolve(process.argv[2]);
 const read = (name) => readFileSync(resolve(dir, name), "utf8");
 const version = read("version.txt").trim().slice(0, 12);
 const files = readdirSync(dir);
-const study = JSON.parse(read("results.json"));
+const study = JSON.parse(read("commands.json"));
 const first = laboratory(study.results, 0, false);
 const [sample, hint, source] = samples[0];
 const invoke = await createEngine(readFileSync(resolve(dir, "oil.wasm")));
 const result = invoke({ source, action: "eval" });
 assert.equal(result.ok, true);
+const checks = JSON.parse(read("conformance.json"));
+const counts = new Map();
+for (const [name, row] of Object.entries(checks)) {
+  const tool = name.split("-")[0];
+  const item = counts.get(tool) || { peer: row.reference, n: 0, passed: 0 };
+  item.n += row.total;
+  item.passed += row.passed;
+  counts.set(tool, item);
+}
+const checkRows = Array.from(
+  counts,
+  ([tool, { peer, n, passed }]) =>
+    "<div><strong>" +
+    escapeHTML(tool) +
+    "</strong> vs " +
+    escapeHTML(peer) +
+    "<span>" +
+    passed +
+    " / " +
+    n +
+    '</span><meter aria-label="' +
+    escapeHTML(tool) +
+    ' matches" value="' +
+    passed +
+    '" max="' +
+    n +
+    '"></meter></div>',
+).join("");
 const slots = [
+  ['id="checks">', checkRows],
   ['id="example" data-label="Example">', pickerTrigger(sample)],
   ['id="metric" data-label="Metric">', pickerTrigger(metrics[0])],
   ['class="gutter" aria-hidden="true">', gutter(source)],
@@ -63,7 +92,7 @@ for (const name of files.filter((f) => /\.(html|mjs|css)$/.test(f))) {
     assert.doesNotMatch(text, /<select\b/i);
   }
   text = text.replace(
-    /\.\/([\w.-]+\.(?:mjs|wasm|json|css|svg|png|txt))(?=["')])/g,
+    /\.\/([\w.-]+\.(?:mjs|wasm|json|css|svg|webp|txt))(?=["')])/g,
     (path, file) => {
       assert.ok(
         files.includes(file),
@@ -79,6 +108,8 @@ for (const [from, to] of [
   ["index.html", "app.mjs"],
   ["app.mjs", "charts.mjs"],
   ["app.mjs", "results.json"],
+  ["app.mjs", "commands.json"],
+  ["style.css", "current.webp"],
   ["worker.mjs", "oil.wasm"],
 ]) {
   assert.ok(read(from).includes("./" + to + "?v=" + version));
