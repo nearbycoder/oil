@@ -42,9 +42,24 @@ def groups():
 def canonical(source, expected):
     check(source, expected)
     check(expected, expected)
+    check(source, args=("--check",), status=int(source != expected))
+    check(expected, args=("--check",))
 
 
 def formatting():
+    usage = b"Usage: ofmt [--check] < source.oil\n"
+    for options in [("--unknown",), ("--check", "-"), ("file.oil",)]:
+        check(b"", args=options, status=2, stderr=usage)
+    for option in ["-h", "--help"]:
+        check(b"", usage + b"Write formatted Oil to stdout. --check is silent and exits 1 if changes are needed.\n",
+              args=(option,))
+    check(b"(", status=2, stderr=b"ofmt unclosed delimiter at byte 0\n", args=("--check",))
+    # Same size, different byte positions in a whole word and a partial tail.
+    for n in range(16):
+        prefix = b"x" * n
+        canonical(prefix + b"f(1) ", prefix + b"f(1)\n")
+        canonical(prefix + b"f(1 )", prefix + b"f(1)\n")
+
     canonical(b" \r\n   ", b"")
     canonical(b"fn a( )->unit { } fn b()->unit needs{ stdout }{print(1);print(2)}",
               b"fn a() -> unit {}\n\nfn b() -> unit needs { stdout } {\n    print(1);\n    print(2)\n}\n")

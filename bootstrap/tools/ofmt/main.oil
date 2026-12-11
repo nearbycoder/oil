@@ -1,8 +1,35 @@
-// Format a complete file or a source fragment without opening any paths.
-fn main() -> unit needs { native, stdin, stdout } {
+// Compare against the complete source before writing anything. An eight-byte
+// load never crosses either span. A partial tail is compared byte by byte.
+fn changed() -> bool needs { native } {
+    let n = cell(0);
+    n != cell(2) || fold i in range(n / 8) with mismatch = false {
+        let j = wrap_mul(i, 8);
+        mismatch || packed_word(wrap_add(input_base(), j)) != packed_word(wrap_add(output_base(), j))
+    } || fold i in range(n % 8) with mismatch = false {
+        let j = wrap_add(wrap_sub(n, n % 8), i);
+        mismatch || source_byte(j) != packed_get(wrap_add(output_base(), j))
+    }
+}
+
+// Only stdin is read. No argument is ever interpreted as a path.
+fn main() -> unit needs { args, native, stdin, stdout, stderr } {
+    let checking = argc() == 1 && equal(arg(0), "--check");
+    if argc() == 1 && (equal(arg(0), "--help") || equal(arg(0), "-h")) {
+        print("Usage: ofmt [--check] < source.oil");
+        print("Write formatted Oil to stdout. --check is silent and exits 1 if changes are needed.");
+        process_exit(0)
+    };
+    if !checking && argc() != 0 {
+        let ignored = write_error("Usage: ofmt [--check] < source.oil\n");
+        process_exit(2)
+    };
     read_source();
     scan();
     groups();
     layout();
-    flush()
+    if checking {
+        if changed() { process_exit(1) }
+    } else {
+        flush()
+    }
 }
