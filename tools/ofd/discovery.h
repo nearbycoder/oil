@@ -1,8 +1,13 @@
-// Single-invocation search engine. Oil parses argv. Copy all borrowed slices
-// here so the caller can release them immediately, even before finish().
+// Oil supplies long option names without "--", empty values for switches,
+// at most one positional pattern, and zero or more directory roots. All
+// slices are consumed or copied immediately. Call finish even after an
+// error: it returns the first failure and resets the single active search.
 #pragma once
 #define PCRE2_CODE_UNIT_WIDTH 8
 #include <pcre2.h>
+#include <grp.h>
+#include <pwd.h>
+#include <time.h>
 
 typedef struct {
     char **items;
@@ -10,9 +15,16 @@ typedef struct {
 } ofd_strings;
 
 typedef struct {
-    char *path;
+    char *path, *url_path;
     o_bool directory;
 } ofd_result;
+
+typedef enum { OFD_AUTO, OFD_ALWAYS, OFD_NEVER } ofd_when;
+
+typedef struct {
+    unsigned id;
+    o_bool enabled, negate;
+} ofd_identity;
 
 enum {
     OFD_FILE = 1, OFD_DIR = 2, OFD_LINK = 4, OFD_SOCK = 8, OFD_PIPE = 16,
@@ -39,19 +51,25 @@ typedef struct {
 
 static struct {
     ofd_strings roots, patterns, extensions;
+    char *format, *separator;
+    ofd_when strip, hyperlink;
+    o_bool nul, strip_set;
     ofd_strings excludes, custom, markers;
     ofd_rule *rules;
     size_t nrules, rule_cap;
     o_bool unrestricted, no_ignore, no_vcs, no_parent, no_require_git;
     char *base;
     o_bool glob, follow, same_fs, sized;
+    ofd_identity user, group;
+    long double after, before;
+    o_bool has_after, has_before;
     unsigned types;
     o_num min_size, max_size;
     o_bool positional, search_path, pattern, absolute, full_path, hidden, prune;
     o_bool fixed, exact, quiet, errors, min_set, max_set, exact_set, limit_set;
     int casing; // 0 smart, 1 sensitive, -1 insensitive
     o_num min_depth, max_depth, limit, found, status;
-    pcre2_code **regex;
+    pcre2_code **regex, **extension_regex;
     pcre2_match_data *match;
     ofd_result *results;
     size_t count;
@@ -185,15 +203,173 @@ static o_num ofd_size(o_bytes value) {
     return 0;
 }
 
+static o_num ofd_owner(o_bytes value) {
+    char *text = ofd_copy(value);
+    if (!text)
+        return ofd.status;
+    char *fields[2] = {text, strchr(text, ':')};
+    if (fields[1])
+        *fields[1]++ = 0;
+    for (int i = 0; i < 2; i++) {
+        ofd_identity *filter = i ? &ofd.group : &ofd.user;
+        char *s = fields[i];
+        filter->enabled = s && *s;
+        if (!filter->enabled)
+            continue;
+        filter->negate = *s == '!';
+        s += filter->negate;
+        const char *digits = s + (*s == '+');
+        o_result id = o_parse_u64((o_bytes){(const unsigned char *)digits, strlen(digits)});
+        if (id.ok && id.value <= UINT32_MAX)
+            filter->id = id.value;
+        else if (i) {
+            struct group *gr = getgrnam(s);
+            if (!gr)
+                ofd_error(2, "invalid owner group");
+            else
+                filter->id = gr->gr_gid;
+        } else {
+            struct passwd *pw = getpwnam(s);
+            if (!pw)
+                ofd_error(2, "invalid owner user");
+            else
+                filter->id = pw->pw_uid;
+        }
+    }
+    free(text);
+    return ofd.status;
+}
+
+// Accept combinations such as "2weeks 3d" and "1h30min".
+static o_bool ofd_duration(const char *s, long double *seconds) {
+    static const struct {
+        const char *names;
+        long double scale;
+    } units[] = {
+        {"ns nsec nanosecond nanoseconds", 1e-9L}, {"us usec microsecond microseconds", 1e-6L},
+        {"ms msec millisecond milliseconds", 1e-3L}, {"s sec secs second seconds", 1},
+        {"m min mins minute minutes", 60}, {"h hr hrs hour hours", 3600},
+        {"d day days", 86400}, {"w week weeks", 604800},
+        {"M month months", 2630016}, {"y year years", 31557600},
+    };
+    *seconds = 0;
+    if (!*s)
+        return 0;
+    while (*s) {
+        if (*s < '0' || *s > '9')
+            return 0;
+        char *end;
+        long double amount = strtold(s, &end);
+        s = end + strspn(end, " \t");
+        size_t n = strcspn(s, " \t0123456789");
+        if (!n)
+            return 0;
+        o_bool matched = 0;
+        for (size_t i = 0; i < sizeof units / sizeof *units && !matched; i++) {
+            const char *p = units[i].names;
+            while (*p) {
+                size_t m = strcspn(p, " ");
+                if (m == n && !memcmp(s, p, n)) {
+                    *seconds += amount * units[i].scale;
+                    matched = 1;
+                    break;
+                }
+                p += m + (p[m] != 0);
+            }
+        }
+        if (!matched || *seconds > INT64_MAX)
+            return 0;
+        s += n;
+        s += strspn(s, " \t");
+    }
+    return 1;
+}
+
+static o_bool ofd_parse_time(const char *s, long double *cutoff) {
+    if (*s == '@') {
+        o_result epoch = o_parse_u64((o_bytes){(const unsigned char *)s + 1, strlen(s + 1)});
+        if (!epoch.ok || epoch.value > INT64_MAX)
+            return 0;
+        *cutoff = epoch.value;
+        return 1;
+    }
+    struct tm tm = {.tm_isdst = -1};
+    char *end = strptime(s, "%Y-%m-%d", &tm);
+    if (end) {
+        if (*end == ' ' || *end == 'T') {
+            end = strptime(end + 1, "%H:%M", &tm);
+            if (end && *end == ':')
+                end = strptime(end + 1, "%S", &tm);
+        }
+        if (!end || (*end && strcmp(end, "Z")))
+            return 0;
+        struct tm original = tm;
+        *cutoff = *end ? timegm(&tm) : mktime(&tm);
+        return tm.tm_year == original.tm_year && tm.tm_mon == original.tm_mon &&
+               tm.tm_mday == original.tm_mday && tm.tm_hour == original.tm_hour;
+    }
+    long double seconds;
+    struct timespec now;
+    if (!ofd_duration(s, &seconds) || clock_gettime(CLOCK_REALTIME, &now))
+        return 0;
+    *cutoff = now.tv_sec + now.tv_nsec * 1e-9L - seconds;
+    return 1;
+}
+
 static o_num o_fd_option(o_bytes name, o_bytes value) {
 #define OFD_OPT(s) o_equal(name, O_BYTES(s))
     if (ofd.status)
         return ofd.status;
+    if (!value.n && (OFD_OPT("base-directory") || OFD_OPT("ignore-file")))
+        return ofd_error(2, "expected a nonempty path");
     if (OFD_OPT("type"))
         return ofd_type(value);
     if (OFD_OPT("size"))
         return ofd_size(value);
-    if (OFD_OPT("exclude"))
+    if (OFD_OPT("owner"))
+        return ofd_owner(value);
+    o_bool before = OFD_OPT("changed-before") || OFD_OPT("change-older-than") || OFD_OPT("older");
+    if (before || OFD_OPT("changed-within") || OFD_OPT("change-newer-than") ||
+        OFD_OPT("newer") || OFD_OPT("changed-after")) {
+        char *date = ofd_copy(value);
+        if (!date)
+            return ofd.status;
+        o_bool ok = ofd_parse_time(date, before ? &ofd.before : &ofd.after);
+        free(date);
+        if (!ok)
+            return ofd_error(1, "invalid date or duration");
+        if (before)
+            ofd.has_before = 1;
+        else
+            ofd.has_after = 1;
+        return 0;
+    }
+    if (OFD_OPT("format") || OFD_OPT("path-separator")) {
+        char **dest = OFD_OPT("format") ? &ofd.format : &ofd.separator;
+        free(*dest);
+        *dest = ofd_copy(value);
+    } else if (OFD_OPT("strip-cwd-prefix") || OFD_OPT("hyperlink") || OFD_OPT("color")) {
+        o_bool strip = OFD_OPT("strip-cwd-prefix");
+        ofd_when when;
+        if (o_equal(value, O_BYTES("always")) || (!value.n && strip))
+            when = OFD_ALWAYS;
+        else if (o_equal(value, O_BYTES("never")))
+            when = OFD_NEVER;
+        else if (o_equal(value, O_BYTES("auto")) || (!value.n && OFD_OPT("hyperlink")))
+            when = OFD_AUTO;
+        else
+            return ofd_error(2, "expected auto, always or never");
+        if (strip) {
+            ofd.strip_set = 1;
+            ofd.strip = when;
+        } else if (OFD_OPT("hyperlink"))
+            ofd.hyperlink = when;
+        else if (when == OFD_ALWAYS || (when == OFD_AUTO && isatty(1) && !getenv("NO_COLOR")))
+            return ofd_error(2, "colorized output is unsupported");
+    } else if (OFD_OPT("threads")) {
+        if (o_decimal_or(value, 0) != 1)
+            return ofd_error(2, "only --threads=1 is supported");
+    } else if (OFD_OPT("exclude"))
         ofd_push(&ofd.excludes, ofd_copy(value));
     else if (OFD_OPT("ignore-file"))
         ofd_push(&ofd.custom, ofd_copy(value));
@@ -215,6 +391,8 @@ static o_num o_fd_option(o_bytes name, o_bytes value) {
         ofd.base = ofd_copy(value);
     } else if (OFD_OPT("max-depth") || OFD_OPT("min-depth") || OFD_OPT("exact-depth") ||
                OFD_OPT("max-results")) {
+        if (value.n && value.p[0] == '+')
+            value = o_skip(value, 1);
         o_result number = o_parse_u64(value);
         if (!number.ok)
             return ofd_error(2, "expected a nonnegative integer");
@@ -238,6 +416,8 @@ static o_num o_fd_option(o_bytes name, o_bytes value) {
         ofd.casing = 1;
     else if (OFD_OPT("ignore-case"))
         ofd.casing = -1;
+    else if (OFD_OPT("print0"))
+        ofd.nul = 1;
     else if (OFD_OPT("fixed-strings"))
         ofd.fixed = 1;
     else if (OFD_OPT("exact"))
@@ -373,8 +553,53 @@ static o_bool ofd_matches(pcre2_code *code, const char *s) {
     return rc >= 0;
 }
 
+// fd's regular expression language excludes look-around and backreferences.
+// Diagnose these instead of silently enabling PCRE-specific behavior.
+static o_bool ofd_regex_supported(const char *s) {
+    o_bool in_class = 0;
+    for (const char *p = s; *p; ++p) {
+        if (*p == '\\' && p[1]) {
+            ++p;
+            if (!in_class && strchr("0123456789gk", *p))
+                return 0;
+        } else if (*p == '[')
+            in_class = 1;
+        else if (*p == ']')
+            in_class = 0;
+        else if (!in_class && *p == '(' && p[1] == '?' &&
+                 (p[2] == '=' || p[2] == '!' || (p[2] == '<' && (p[3] == '=' || p[3] == '!')) ||
+                  (p[2] == 'P' && p[3] == '=')))
+            return 0;
+    }
+    return 1;
+}
+
+static void ofd_prepare_extensions(uint32_t utf) {
+    ofd.extension_regex = calloc(ofd.extensions.n, sizeof(*ofd.extension_regex));
+    if (!ofd.extension_regex)
+        o_fail("could not allocate extension filters");
+    for (size_t i = 0; !ofd.status && i < ofd.extensions.n; i++) {
+        const char *ext = ofd.extensions.items[i];
+        size_t n = strlen(ext);
+        if (n > (PTRDIFF_MAX - 6) / 2)
+            o_fail("extension too long");
+        // One character must precede the dot. Keep extensions literal and
+        // Unicode case-insensitive, independently of the pattern's casing.
+        char *expr = o_resize(NULL, n * 2 + 6), *out = stpcpy(expr, ".\\.");
+        for (; *ext; ++ext) {
+            if (strchr("\\.^$|()[]{}*?+", *ext))
+                *out++ = '\\';
+            *out++ = *ext;
+        }
+        strcpy(out, "\\z");
+        ofd.extension_regex[i] = ofd_compile(expr, utf | PCRE2_CASELESS, 1);
+        free(expr);
+    }
+}
+
 static void ofd_prepare(void) {
     if (ofd.fixed + ofd.exact + ofd.glob > 1 || (ofd.limit_set && ofd.quiet) ||
+        (ofd.roots.n && ofd.strip_set) ||
         (ofd.exact_set && (ofd.min_set || ofd.max_set))) {
         ofd_error(2, "conflicting options");
         return;
@@ -385,14 +610,18 @@ static void ofd_prepare(void) {
         ofd.hidden = ofd.no_ignore = 1;
     if ((ofd.types & OFD_EMPTY) && !(ofd.types & (OFD_FILE | OFD_DIR)))
         ofd.types |= OFD_FILE | OFD_DIR;
+    if (ofd.exact && !ofd.pattern)
+        ofd_push(&ofd.patterns, ofd_join("", ""));
     ofd.match = pcre2_match_data_create(1, NULL);
     if (!ofd.match)
         o_fail("could not allocate match data");
-    if (!ofd.patterns.n)
+    uint32_t utf = PCRE2_UTF | PCRE2_MATCH_INVALID_UTF;
+    if (ofd.extensions.n)
+        ofd_prepare_extensions(utf);
+    if (!ofd.patterns.n || ofd.status)
         return;
     // One smart-case decision applies to the entire conjunction.
     int casing = ofd.casing;
-    uint32_t utf = PCRE2_UTF | PCRE2_MATCH_INVALID_UTF;
     pcre2_code *upper = ofd_compile("(?<!\\\\)\\p{Lu}", utf, 1);
     if (!upper)
         return;
@@ -400,6 +629,8 @@ static void ofd_prepare(void) {
         const char *s = ofd.patterns.items[i];
         if (!ofd.full_path && strchr(s, '/'))
             ofd_error(1, "use --full-path to match paths containing '/'");
+        if (!ofd.glob && !ofd.exact && !ofd.fixed && !ofd_regex_supported(s))
+            ofd_error(1, "unsupported regular expression");
         if (!casing && ofd_matches(upper, s))
             casing = 1;
     }
@@ -434,6 +665,14 @@ static o_bool ofd_empty_dir(const char *path) {
 
 static o_bool ofd_metadata(const char *path, const struct stat *st) {
     mode_t mode = st->st_mode;
+    if ((ofd.user.enabled && (st->st_uid == ofd.user.id) == ofd.user.negate) ||
+        (ofd.group.enabled && (st->st_gid == ofd.group.id) == ofd.group.negate))
+        return 0;
+    if (ofd.has_before || ofd.has_after) {
+        long double modified = st->st_mtim.tv_sec + st->st_mtim.tv_nsec * 1e-9L;
+        if ((ofd.has_before && modified >= ofd.before) || (ofd.has_after && modified <= ofd.after))
+            return 0;
+    }
     if (ofd.types) {
         unsigned type = S_ISDIR(mode) ? OFD_DIR : S_ISREG(mode) ? OFD_FILE :
                         S_ISLNK(mode) ? OFD_LINK : S_ISFIFO(mode) ? OFD_PIPE :
@@ -460,12 +699,8 @@ static o_bool ofd_metadata(const char *path, const struct stat *st) {
 static o_bool ofd_selected(const char *name, const char *path, const struct stat *st) {
     if (ofd.extensions.n) {
         o_bool hit = 0;
-        size_t n = strlen(name);
-        for (size_t i = 0; !hit && i < ofd.extensions.n; i++) {
-            const char *ext = ofd.extensions.items[i];
-            size_t m = strlen(ext);
-            hit = n > m + 1 && name[n - m - 1] == '.' && !strcasecmp(name + n - m, ext);
-        }
+        for (size_t i = 0; !hit && i < ofd.extensions.n; i++)
+            hit = ofd_matches(ofd.extension_regex[i], name);
         if (!hit)
             return 0;
     }
@@ -495,21 +730,105 @@ static int ofd_compare(const void *left, const void *right) {
     return *a == '/' ? -1 : *b == '/' ? 1 : *a - *b;
 }
 
+static void ofd_write_path(const char *s, size_t n) {
+    if (ofd.separator) {
+        const char *slash;
+        while ((slash = memchr(s, '/', n))) {
+            fwrite(s, 1, slash - s, stdout);
+            fputs(ofd.separator, stdout);
+            n -= slash + 1 - s;
+            s = slash + 1;
+        }
+    }
+    fwrite(s, 1, n, stdout);
+}
+
+static void ofd_format(const char *path) {
+    const char *slash = strrchr(path, '/');
+    const char *name = slash ? slash + 1 : path;
+    const char *dot = strrchr(name, '.');
+    const char *end = name + strlen(name);
+    const char *stem_end = dot && dot != name ? dot : end;
+    const char *stem = !strncmp(path, "./", 2) ? path + 2 : path;
+    for (const char *p = ofd.format; *p;) {
+        if ((*p == '{' || *p == '}') && p[1] == *p) {
+            putchar(*p);
+            p += 2;
+        } else if (!strncmp(p, "{}", 2) && p[2] != '}') {
+            ofd_write_path(path, end - path);
+            p += 2;
+        } else if (!strncmp(p, "{/}", 3) && p[3] != '}') {
+            ofd_write_path(name, end - name);
+            p += 3;
+        } else if (!strncmp(p, "{//}", 4) && p[4] != '}') {
+            if (!slash)
+                putchar('.');
+            else
+                ofd_write_path(path, slash == path ? 1 : (size_t)(slash - path));
+            p += 4;
+        } else if (!strncmp(p, "{.}", 3) && p[3] != '}') {
+            ofd_write_path(stem, stem_end - stem);
+            p += 3;
+        } else if (!strncmp(p, "{/.}", 4) && p[4] != '}') {
+            ofd_write_path(name, stem_end - name);
+            p += 4;
+        } else
+            putchar(*p++);
+    }
+}
+
+static void ofd_link(const char *path) {
+    char host[256] = {0};
+    if (gethostname(host, sizeof host - 1))
+        host[0] = 0;
+    printf("\033]8;;file://%s", host);
+    for (const unsigned char *p = (const unsigned char *)path; *p; p++) {
+        if ((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
+            (*p >= '0' && *p <= '9') || strchr("/:-._~", *p))
+            putchar(*p);
+        else
+            printf("%%%02X", (unsigned)*p);
+    }
+    fputs("\033\\", stdout);
+}
+
+static void ofd_print(ofd_result r) {
+    // Preserve the protective ./ on option-like names, even when stripping
+    // it elsewhere. Prefix after sorting so it cannot change path order.
+    char *safe = r.path[0] == '-' ? ofd_join(".", r.path) : NULL;
+    const char *display = safe ? safe : r.path;
+    if (r.url_path)
+        ofd_link(r.url_path);
+    if (ofd.format)
+        ofd_format(display);
+    else {
+        ofd_write_path(display, strlen(display));
+        if (r.directory)
+            ofd_write_path("/", 1);
+    }
+    if (r.url_path)
+        fputs("\033]8;;\033\\", stdout);
+    putchar(ofd.nul ? 0 : '\n');
+    free(safe);
+    if (ferror(stdout))
+        ofd_error(1, "stdout write failed");
+}
+
 static void ofd_flush(void) {
     if (!ofd.count)
         return;
     qsort(ofd.results, ofd.count, sizeof(*ofd.results), ofd_compare);
     for (size_t i = 0; i < ofd.count; i++) {
         ofd_result r = ofd.results[i];
-        if (!ofd.status && printf("%s%s%s\n", r.path[0] == '-' ? "./" : "", r.path,
-                                  r.directory ? "/" : "") < 0)
-            ofd_error(1, "stdout write failed");
+        if (!ofd.status)
+            ofd_print(r);
         free(r.path);
+        free(r.url_path);
     }
     ofd.count = 0;
 }
 
-static void ofd_record(const char *path, o_bool directory) {
+static void ofd_record(const char *display, const char *path, o_bool directory) {
     ofd.found++;
     if (ofd.quiet)
         return;
@@ -517,7 +836,9 @@ static void ofd_record(const char *path, o_bool directory) {
     enum { batch = 1000 };
     if (!ofd.results)
         ofd.results = o_resize(NULL, batch * sizeof(*ofd.results));
-    ofd.results[ofd.count++] = (ofd_result){ofd_join("", path), directory};
+    ofd.results[ofd.count++] = (ofd_result){
+        ofd_join("", display), ofd.hyperlink == OFD_ALWAYS ? ofd_join("", path) : NULL, directory
+    };
     if (ofd.count == batch)
         ofd_flush();
 }
@@ -672,7 +993,8 @@ static ofd_repo ofd_root_rules(const char *base, const char *root, const char *f
     // fd anchors command-line overrides to the first search directory.
     const char *anchor = ofd_under(root, first) ? first : cwd;
     for (size_t i = 0; i < ofd.excludes.n; i++) {
-        char *pattern = ofd_join("", ofd.excludes.items[i]);
+        const char *s = ofd.excludes.items[i];
+        char *pattern = ofd_join("", *s ? s : "*");
         ofd_add_rule(pattern, OFD_EXCLUDE, anchor);
         free(pattern);
     }
@@ -763,7 +1085,7 @@ static void ofd_walk(const char *directory, const char *display, o_num depth,
             o_bool child = S_ISDIR(st.st_mode);
             o_bool match = depth + 1 >= ofd.min_depth && ofd_selected(name, path, &st);
             if (match)
-                ofd_record(shown, child);
+                ofd_record(shown, path, child);
             if (child && !(ofd.prune && match) && (!ofd.same_fs || st.st_dev == here.device) &&
                 !ofd_done())
                 ofd_walk(path, shown, depth + 1, &here, &st, repo);
@@ -785,6 +1107,7 @@ static void ofd_search(void) {
         return;
     }
     o_bool implicit = !ofd.roots.n, valid = 0;
+    o_bool strip = implicit && (ofd.strip == OFD_ALWAYS || (ofd.strip == OFD_AUTO && !ofd.nul));
     char *first = NULL;
     if (implicit)
         ofd_push(&ofd.roots, ofd_join("", "."));
@@ -807,7 +1130,7 @@ static void ofd_search(void) {
                 first = ofd_join("", path);
             ofd_repo repo = ofd_root_rules(base, path, first);
             if (!ofd.status && !ofd_marked(path))
-                ofd_walk(path, ofd.absolute ? path : implicit ? "" : root, 0, NULL, &st, repo);
+                ofd_walk(path, ofd.absolute ? path : strip ? "" : root, 0, NULL, &st, repo);
             ofd_pop_rules(0);
         } else
             fprintf(stderr, "ofd: %s: invalid search directory\n", root);
@@ -830,9 +1153,15 @@ static o_num o_fd_finish(void) {
     if (ofd.regex)
         for (size_t i = 0; i < ofd.patterns.n; i++)
             pcre2_code_free(ofd.regex[i]);
+    if (ofd.extension_regex)
+        for (size_t i = 0; i < ofd.extensions.n; i++)
+            pcre2_code_free(ofd.extension_regex[i]);
     pcre2_match_data_free(ofd.match);
     free(ofd.regex);
+    free(ofd.extension_regex);
     free(ofd.results);
+    free(ofd.format);
+    free(ofd.separator);
     free(ofd.rules);
     free(ofd.base);
     ofd_clear(&ofd.patterns);

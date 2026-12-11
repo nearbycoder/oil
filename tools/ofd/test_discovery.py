@@ -1,6 +1,11 @@
-"""Compile the standalone Oil ABI adapter and compare it with the installed fd."""
+"""Compare the standalone Oil ABI adapter with fd 10.5.
 
+Run with python3 tools/ofd/test_discovery.py. Set OFD_SANITIZE=1 for ASan and UBSan.
+"""
+
+import grp
 import os
+import pwd
 import socket
 import subprocess
 import tempfile
@@ -12,9 +17,12 @@ HERE = Path(__file__).resolve().parent
 def verify():
     with tempfile.TemporaryDirectory() as tmp:
         binary = Path(tmp) / "discovery"
+        flags = ["-O2"]
+        if os.environ.get("OFD_SANITIZE"):
+            flags = ["-O1", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"]
         subprocess.run(
             [
-                "clang", "-std=gnu11", "-O2", "-Wall", "-Wextra", "-Werror",
+                "clang", "-std=gnu11", *flags, "-Wall", "-Wextra", "-Werror",
                 "-Wno-unused-function", HERE / "test_discovery.c", "-o", binary,
                 "-lpcre2-8", "-lm",
             ],
@@ -29,7 +37,7 @@ def verify():
             "lib/.local", ".hidden/readme", ".env", "-dash",
         ):
             (root / name).touch()
-        env = dict(os.environ, HOME=tmp, XDG_CONFIG_HOME=tmp, NO_COLOR="1")
+        env = dict(os.environ, HOME=tmp, XDG_CONFIG_HOME=tmp, NO_COLOR="1", TZ="UTC")
         count = 0
 
         def check(options=(), *args, cwd=root):
@@ -46,10 +54,21 @@ def verify():
                 raise AssertionError((options, args, native, engine))
             count += 1
 
+        result = subprocess.run(
+            [binary, "--test-abi"], cwd=root, env=env, capture_output=True, timeout=5, check=True
+        )
+        assert result.stdout == b"AbC\n", result
+        for flag in ("exec", "exec-batch", "list-details", "threads=2", "color=always",
+                     "hidden=true", "unknown-option"):
+            result = subprocess.run(
+                [binary, flag, "--"], cwd=root, env=env, capture_output=True, timeout=5
+            )
+            assert result.returncode == 2 and not result.stdout, result
+
         check()
         for pattern in (
             "", "abc", "AbC", "É", "é", r"^a.*\.txt$", r"^\p{L}\.md$", r"\D\.txt$",
-            "^(abc|foo)", "(?i)ABC", "missing", "[", "lib/sub",
+            "^(abc|foo)", "(?i)ABC", "missing", "[", "lib/sub", "(?=abc)", r"(a)\1",
         ):
             check([], pattern)
         for options in (
@@ -60,6 +79,8 @@ def verify():
             check(options, "abc")
         check(["fixed-strings"], "abc[")
         check(["exact"], "")
+        check(["exact"])
+        check(["exact", "and=abc"])
         check(["quiet"], "missing")
         check(["quiet", "max-results=2"])
         check(["hidden"])
@@ -71,6 +92,8 @@ def verify():
         check(["max-depth=1", "exact-depth=2"])
         check(["min-depth=2", "max-depth=1"])
         check(["min-depth=bad"])
+        check(["max-depth=+1"])
+        check(["max-results=3", "threads=1"])
         check(["max-depth=18446744073709551616"])
         check(["max-results=1"], "foo")
         check([], "", ".")
@@ -82,6 +105,8 @@ def verify():
         check([], "", "missing")
         check([], "", "abc")
         check(["base-directory=missing"])
+        check(["base-directory="])
+        check(["ignore-file="])
         check(["base-directory=lib"])
         check(["base-directory=lib"], "", "sub")
         check(["search-path=other", "search-path=lib"])
@@ -145,9 +170,54 @@ def verify():
         check(["absolute-path"], "", "dir-link")
         check(["full-path"], "/dir-link/", "dir-link")
 
+        for name in ("punct #?%&!", "new\nline", "tab\tname", "low-é.md"):
+            (root / name).touch()
+        fmt = "format={}|{/}|{//}|{.}|{/.}"
+        for options in (
+            ["print0"], ["print0", "strip-cwd-prefix"], ["strip-cwd-prefix=never"],
+            ["strip-cwd-prefix=auto", "print0"], ["strip-cwd-prefix=bad"],
+            ["path-separator=::"], ["path-separator="], ["absolute-path", "print0"],
+            ["path-separator=::", "print0"], [fmt], [fmt, "print0"], [fmt, "absolute-path"],
+            [fmt, "path-separator=::"], [fmt, "strip-cwd-prefix=never"],
+            ["format="], ["format=plain"], ["format={{ {} }} {{{}}} {{/}} {unknown}"],
+            ["format={/}/{{{.}}}/{//}", "path-separator=!!"],
+            ["hyperlink=always"], ["hyperlink=always", fmt, "print0", "path-separator=::"],
+            ["hyperlink=never"], ["hyperlink=auto"], ["color=auto"], ["color=never"],
+            ["color=invalid"], ["threads=1"], ["threads=0"], ["quiet", fmt],
+        ):
+            check([*options, "hidden"])
+        for directory in (".", "lib", "./lib", str(root / "lib")):
+            check([fmt], "", directory)
+            check(["print0"], "", directory)
+            check(["strip-cwd-prefix=always"], "", directory)
+        check(["base-directory=lib", "hyperlink=always"])
+        check(["strip-cwd-prefix=always", "search-path=lib"])
+        uid, gid = os.getuid(), os.getgid()
+        for owner in (
+            str(uid), f"{uid}:{gid}", f":{gid}", f"!{uid}", f"{uid}:!{gid}", ":",
+            pwd.getpwuid(uid).pw_name + ":" + grp.getgrgid(gid).gr_name,
+            "there-is-no-such-ofd-user", "!", "1:2:3",
+        ):
+            check(["owner=" + owner])
+        for i, name in enumerate(("abc", "AbC", "abc.txt")):
+            stamp = 10**18 + i - 1
+            os.utime(root / name, ns=(stamp, stamp))
+        for key in (
+            "changed-before", "changed-within", "changed-after", "change-older-than",
+            "change-newer-than", "older", "newer",
+        ):
+            check([key + "=@1000000000"])
+        for value in (
+            "2001-09-09", "2001-09-09 01:46:40", "2001-09-09T01:46:40Z",
+            "2001-09-09 01:47", "1h", "1.5h", "1h30min", "2weeks", "10 days",
+            "2024-02-30", "@-1", "wrong",
+        ):
+            check(["changed-within=" + value])
+        check(["changed-before=2010-01-01", "changed-after=@1000000000"])
+
         for pattern in (
             "lib/", "/lib", "**/sub/**", "lib/*", "lib/**/foo.rs", "lib/**", "*.txt",
-            "{lib,other}", "*/b.txt", ".*", "[", "!abc",
+            "{lib,other}", "*/b.txt", ".*", "[", "!abc", "",
         ):
             check(["exclude=" + pattern, "hidden"])
         check(["exclude=lib", "exclude=*.txt", "ignore-case"])
@@ -216,6 +286,30 @@ def verify():
         check(["no-ignore-vcs"])
         check(["no-ignore"])
         check(["ignore-file=custom"])
+
+        # Ordinary path output must preserve arbitrary filesystem bytes.
+        for name in (b"\xff.rs", b"\xfe", b"a\xff.rs", b"\xffa.rs", b"a\n.rs", "test.é".encode()):
+            (root / os.fsdecode(name)).touch()
+        check(["print0"])
+        check(["print0"], ".")
+        check(["print0"], r"\.rs$")
+        check(["glob", "print0"], "?.rs")
+        check(["extension=rs", "print0"])
+        check(["extension=É", "case-sensitive", "print0"])
+
+        # A large search can be streamed by fd in any order. Verify each
+        # name and delimiter across more than two output buffer flushes.
+        many = root / "many"
+        many.mkdir()
+        for i in range(2017):
+            (many / str(i)).touch()
+        native = subprocess.run(["fd", "-0"], cwd=many, env=env, capture_output=True,
+                                timeout=10, check=True)
+        engine = subprocess.run([binary, "print0", "--"], cwd=many, env=env,
+                                capture_output=True, timeout=10, check=True)
+        assert engine.stdout.endswith(b"\0")
+        assert sorted(native.stdout.split(b"\0")) == sorted(engine.stdout.split(b"\0"))
+        count += 1
         print(f"{count} fd parity checks passed")
 
 
