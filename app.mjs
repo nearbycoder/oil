@@ -1,5 +1,5 @@
-import { picker } from "./picker.mjs?v=1402eae56b14";
-import { samples } from "./samples.mjs?v=1402eae56b14";
+import { picker } from "./picker.mjs?v=51e60ab089c2";
+import { samples } from "./samples.mjs?v=51e60ab089c2";
 const $ = (id) => document.getElementById(id);
 const editor = $("source");
 const example = picker(
@@ -7,7 +7,7 @@ const example = picker(
   samples.map(([label]) => label),
   load,
 );
-import { gutter, highlight, checked, measurement } from "./view.mjs?v=1402eae56b14";
+import { gutter, highlight, checked, measurement } from "./view.mjs?v=51e60ab089c2";
 function color() {
   document.querySelector(".gutter").textContent = gutter(editor.value);
   $("color").innerHTML = highlight(editor.value);
@@ -55,7 +55,7 @@ function resetWorker() {
 function run(action = "eval", initial = false) {
   clearTimeout(timer);
   if (timer) resetWorker();
-  if (!worker) worker = new Worker("./worker.mjs?v=1402eae56b14", { type: "module" });
+  if (!worker) worker = new Worker("./worker.mjs?v=51e60ab089c2", { type: "module" });
   if (!initial) $("status").textContent = "Checking…";
   const fail = (message) => {
     resetWorker();
@@ -155,13 +155,13 @@ if (editor.defaultValue === samples[0][2]) {
   editor.value = editor.defaultValue;
   run("eval", true);
 } else load();
-import { metrics, laboratory } from "./charts.mjs?v=1402eae56b14";
+import { metrics, laboratory } from "./charts.mjs?v=51e60ab089c2";
 
 async function benchmarks() {
   const files = [
-    "./results.json?v=1402eae56b14",
-    "./previous-tools.json?v=1402eae56b14",
-    "./initial-tools.json?v=1402eae56b14",
+    "./results.json?v=51e60ab089c2",
+    "./previous-tools.json?v=51e60ab089c2",
+    "./initial-tools.json?v=51e60ab089c2",
   ];
   const studies = await Promise.all(files.map(loadData));
   let { results, environment } = studies[0];
@@ -204,7 +204,7 @@ benchmarks().catch(
     ($("measure").textContent =
       "Showing the most recent saved wall times. Interactive data unavailable."),
 );
-import { compiler } from "./charts.mjs?v=1402eae56b14";
+import { compiler } from "./charts.mjs?v=51e60ab089c2";
 async function loadData(url) {
   const response = await fetch(url);
   if (!response.ok) throw new Error("Cannot load " + url);
@@ -219,9 +219,9 @@ function switchRun(ids, select) {
   });
 }
 const sources = [
-  "./compiler.json?v=1402eae56b14",
-  "./previous-compiler.json?v=1402eae56b14",
-  "./initial-compiler.json?v=1402eae56b14",
+  "./compiler.json?v=51e60ab089c2",
+  "./previous-compiler.json?v=51e60ab089c2",
+  "./initial-compiler.json?v=51e60ab089c2",
 ];
 Promise.all(sources.map(loadData))
   .then((data) => {
@@ -233,9 +233,9 @@ Promise.all(sources.map(loadData))
   .catch(() => {
     $("samples-link").textContent = "View samples";
   });
-import { archive, archiveLabels, archiveView } from "./archive.mjs?v=1402eae56b14";
+import { archive, archiveLabels, archiveView } from "./archive.mjs?v=51e60ab089c2";
 async function historyCharts() {
-  const rows = await fetch("./archive.json?v=1402eae56b14").then((r) => r.json());
+  const rows = await fetch("./archive.json?v=51e60ab089c2").then((r) => r.json());
   const families = archive(rows);
   const names = Array.from(families.keys());
   function display(groupIndex = 0) {

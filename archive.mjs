@@ -1,4 +1,4 @@
-import { graph } from "./charts.mjs?v=1402eae56b14";
+import { graph } from "./charts.mjs?v=51e60ab089c2";
 const units = {
   ms: "ms",
   s: "s",
@@ -60,7 +60,7 @@ export function archive(rows) {
   return groups;
 }
 
-import { escapeHTML } from "./view.mjs?v=1402eae56b14";
+import { escapeHTML } from "./view.mjs?v=51e60ab089c2";
 export function archiveLabels(rows) {
   const counts = new Map();
   for (const { tool } of rows) counts.set(tool, (counts.get(tool) || 0) + 1);
