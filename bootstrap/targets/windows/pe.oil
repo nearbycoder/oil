@@ -155,8 +155,8 @@ fn metadata() -> unit needs { native } {
     seek(raw(3));
     word(rva(0)); word(cell(13)); word(add(rva(3), 24));
     word(cell(13)); word(add(rva(0), vsize(0))); word(add(rva(3), 32));
-    // A 7-byte prologue and UWOP_ALLOC_LARGE for 1144 stack bytes.
-    code("010702000701"); half(143);
+    // A 7-byte prologue and UWOP_ALLOC_LARGE for 1656 stack bytes.
+    code("010702000701"); half(207);
     unwind(72);
     // Code and data references are all relative. The relocation directory
     // contains one page block with two ABSOLUTE padding entries.

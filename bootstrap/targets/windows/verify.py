@@ -93,13 +93,13 @@ def check_pe(blob, uses_args, uses_stdin=False):
     unwind, length, offset = sections[".pdata"]
     assert entry(3) == (unwind, 24) and length == 40
     current = code
-    for i, frame in enumerate([1144, 72]):
+    for i, frame in enumerate([1656, 72]):
         begin, end, info = unpack("III", offset + 12 * i)
         assert current == begin < end and info == unwind + 24 + 8 * i
         pc = start + begin - code
-        if frame == 1144:
-            assert blob[pc:pc + 7] == bytes.fromhex("4881ec78040000")
-            assert unpack("8B", offset + info - unwind) == (1, 7, 2, 0, 7, 1, 143, 0)
+        if frame == 1656:
+            assert blob[pc:pc + 7] == bytes.fromhex("4881ec78060000")
+            assert unpack("8B", offset + info - unwind) == (1, 7, 2, 0, 7, 1, 207, 0)
         else:
             assert blob[pc:pc + 4] == bytes([0x48, 0x83, 0xEC, frame])
             assert unpack("8B", offset + info - unwind) == (
@@ -196,6 +196,12 @@ def run(folder, host):
             b'if n==1{write("d")};if n!=1{write("e")};if !(full<n) == true{write("f")}}',
             ["x"] * size, [b"nonebcef", b"xabcdf", b"xaef", b"xaef", b"xaef"][size], 0))
     good += [
+        (b'fn main()->unit needs{stdout,args}{let name=arg(0);print(len(name));'
+         b'if equal(name,arg(2)){print("same")};if !equal(name,arg(1)){print("prefix")};'
+         b'if equal("",arg(9)){print(42)};print(byte_or(name,1,999));'
+         b'print(byte_or(name,18446744073709551615,byte_or("Z",0,256)));'
+         b'print(byte_or("",0,18446744073709551615))}',
+         ["é", "éx", "é"], b"2\nsame\nprefix\n42\n169\n90\n18446744073709551615\n", 0),
         (b'fn main()->unit needs{stdout,args}{for i in range(argc()){'
          b'write(i);print(arg(i))};for k in range(0){print(1)};'
          b'for k in range(2){for j in range(3){write(10*k+j)}}}',
@@ -240,6 +246,11 @@ def run(folder, host):
          ["item"] * 257, b"", 1),
     ]
     bad = [
+        b'fn main()->unit {let n=len(0);}',
+        b'fn main()->unit {let x=equal(true,0);}',
+        b'fn main()->unit {let x=byte_or("x",false,0);}',
+        b'fn main()->unit {let x=byte_or("x",1,"");}',
+        b'fn main()->unit {let x=byte_or("x",0);}',
         b'fn main()->unit {for i in range(false){}}',
         b'fn main()->unit {for i in range(3){};let x=i;}',
         b'fn main()->unit {let i=1;for i in range(2){}}',

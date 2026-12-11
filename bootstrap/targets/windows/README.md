@@ -29,7 +29,9 @@ Declare `stdout` to use `write` and `print` with unsigned decimal u64
 literals and NUL-free strings. Supported escapes are newline, carriage
 return, tab, quote and backslash. With the `args` effect, both operations
 also accept `argc()` and `arg(n)` for a decimal index. The program name
-is excluded. Missing arguments yield an empty string.
+is excluded. Missing arguments yield an empty string. Use `len(s)`,
+`equal(a,b)` and `byte_or(s,index,fallback)` on strings. All lengths
+and indices count UTF-8 bytes.
 
 Immutable `let` bindings accept `u64`, `bool` and `bytes`, either inferred
 or declared. A function has 64 local slots. Binding a name twice, using

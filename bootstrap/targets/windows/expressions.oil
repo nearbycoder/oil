@@ -11,7 +11,7 @@ fn push(op: u64, priority: u64) -> unit needs { native } {
     require(cell(19) < 64, "expression nesting limit");
     inc(19);
     save(0, op); save(1, priority);
-    save(2, 0)
+    save(2, 0); save(6, 0)
 }
 
 fn pop() -> unit needs { native } { set(19, sub(cell(19), 1)) }
@@ -123,12 +123,20 @@ fn numeric(op: u64) -> unit needs { native } {
     enqueue(op, temporary(), 0)
 }
 
-fn named_operation() -> u64 needs { native } {
+fn numeric_operation() -> u64 needs { native } {
     if eat("wrap_add") { 20 } else {
         if eat("wrap_sub") { 21 } else {
             if eat("wrap_mul") { 22 } else {
                 if eat("sat_add") { 28 } else { if eat("sat_sub") { 29 } else { 0 } }
             }
+        }
+    }
+}
+
+fn named_operation() -> u64 needs { native } {
+    if eat("len") { 41 } else {
+        if eat("equal") { 42 } else {
+            if eat("byte_or") { 43 } else { numeric_operation() }
         }
     }
 }
@@ -170,12 +178,38 @@ fn operand() -> unit needs { native } {
     }
 }
 
+fn more_arguments(op: u64) -> bool needs { native } {
+    if field(1) == 0 && field(2) == 0 && ((op >= 20 && op <= 29) || op == 42 || op == 43) {
+        need(",");
+        left_operand();
+        true
+    } else {
+        if op == 43 && field(6) == 0 {
+            require(cell(20) == 1, "byte_or index requires u64");
+            need(",");
+            enqueue(9, add(temporary(), 64), 0);
+            save(6, 1);
+            set(20, 0);
+            true
+        } else {
+            false
+        }
+    }
+}
+
+fn string_operation(op: u64) -> unit needs { native } {
+    if op == 41 { require(cell(20) == 3, "len requires bytes") };
+    if op == 42 { require(field(2) == 3 && cell(20) == 3, "equal requires two byte strings") };
+    if op == 43 { require(field(2) == 3 && cell(20) == 1, "byte_or requires bytes, index and fallback") };
+    enqueue(op, temporary(), 0);
+    set(20, if op == 42 { 2 } else { 1 });
+    unknown()
+}
+
 fn finish_operand() -> unit needs { native } {
     let op = field(0);
-    if field(1) == 0 && op >= 20 && op <= 29 && field(2) == 0 {
-        need(",");
-        left_operand()
-    } else {
+    if !more_arguments(op) {
+        if op >= 41 && op <= 43 { string_operation(op) };
         if field(1) == 0 { need(")") };
         if op == 39 {
             require(cell(20) == 1, "emit_byte requires u64");

@@ -133,9 +133,9 @@ fn write_string() -> unit needs { native } {
     resolve(empty)
 }
 
-// Slots 0..63 are local bindings and 64..127 hold expression temporaries.
+// Slots 0..63 are local bindings and 64..191 hold expression temporaries.
 fn local(slot: u64, store: bool) -> unit needs { native } {
-    require(slot < 128, "slot limit");
+    require(slot < 192, "slot limit");
     code(if store { "48898424" } else { "488b8424" });
     word(add(120, mul(slot, 8)))
 }
@@ -200,6 +200,47 @@ fn input_byte() -> unit needs { native } {
     resolve(done)
 }
 
+fn length() -> unit needs { native } {
+    code("4889c131c0");
+    let loop = pc();
+    code("803c0100");
+    let done = branch("0f84");
+    code("48ffc0e9"); relative(loop);
+    resolve(done)
+}
+
+fn string_equal(slot: u64) -> unit needs { native } {
+    code("488b8c24"); word(add(120, mul(slot, 8)));
+    let loop = pc();
+    code("8a113a10");
+    let mismatch = branch("0f85");
+    code("84d2");
+    let same = branch("0f84");
+    code("48ffc148ffc0e9"); relative(loop);
+    resolve(mismatch);
+    code("31c0");
+    let done = branch("e9");
+    resolve(same);
+    code("b801000000");
+    resolve(done)
+}
+
+fn byte_lookup(slot: u64) -> unit needs { native } {
+    // Preserve the fallback in RAX. Check for the terminator before
+    // advancing the pointer, even when the index is the maximum u64.
+    code("488b8c24"); word(add(120, mul(slot, 8)));
+    code("488b9424"); word(add(120, mul(add(slot, 64), 8)));
+    let loop = pc();
+    code("440fb6014585c0");
+    let missing = branch("0f84");
+    code("4885d2");
+    let found = branch("0f84");
+    code("48ffc148ffcae9"); relative(loop);
+    resolve(found);
+    code("4489c0");
+    resolve(missing)
+}
+
 fn lower(i: u64) -> unit needs { native } {
     let d = descriptor(i);
     let op = cell(d);
@@ -233,12 +274,15 @@ fn lower(i: u64) -> unit needs { native } {
         send();
         code("31c0")
     };
-    if op == 40 { input_byte() }
+    if op == 40 { input_byte() };
+    if op == 41 { length() };
+    if op == 42 { string_equal(value) };
+    if op == 43 { byte_lookup(value) }
 }
 
 fn program() -> unit needs { native } {
     seek(raw(0));
-    code("4881ec78040000");
+    code("4881ec78060000");
     // GetStdHandle(STD_OUTPUT_HANDLE), retained above the caller home area.
     code("b9f5ffffff"); win_call(0);
     code("4889442440");
