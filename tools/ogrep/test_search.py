@@ -94,6 +94,17 @@ for data in [
     ]:
         cases.append(([r"regexp=a\nb", "multiline", *flags], data))
 
+for prefix in [
+    "e\u0301".encode(), "☝️".encode(), "🇺🇸🇮🇪".encode(), "👩🏽‍💻".encode(), "1️⃣".encode(),
+    "가각".encode(), b"\x84\x85", b"\xe2\x84", b"\xff\x00\xe4\x82\x80",
+]:
+    for width in [1, 2]:
+        for flags in [[], ["column"], ["replace=XX"], ["no-unicode"]]:
+            cases.append((
+                ["regexp=x", "text", f"max-columns={width}", "max-columns-preview", *flags],
+                prefix + b"xx\n",
+            ))
+
 for pattern, replacement in [
     ("ab", "X"), ("a(b)?", "<$0>$1"), ("ab", ""), ("^", " start"), ("$", "A\nB"),
     ("", "X"), ("b", "A\nB"), (r"\b", " q "), (r"\w+", "$9"),

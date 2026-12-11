@@ -29,6 +29,7 @@ static struct {
     og_stats file, total;
     o_num start;
     og_pattern *patterns;
+    og_pattern grapheme;
     size_t length;
     int casing; // 0 sensitive, 1 insensitive, 2 smart
     o_bool fixed, word, full, invert, bytes, no_messages;
@@ -1194,30 +1195,31 @@ typedef struct {
 
 // A JSON row is serialized to a bounded-lifetime buffer so bytes_printed
 // measures exactly the bytes emitted, including escaping and line breaks.
-static o_bool og_utf8(o_bytes text) {
+static size_t og_utf8_prefix(o_bytes text) {
     for (size_t i = 0; i < text.n;) {
+        size_t start = i;
         unsigned c = text.p[i++];
         if (c < 0x80)
             continue;
         if (c < 0xc2 || c > 0xf4)
-            return 0;
+            return start;
         unsigned extra = c < 0xe0 ? 1 : c < 0xf0 ? 2 : 3;
         if (text.n - i < extra)
-            return 0;
+            return start;
         unsigned first = text.p[i];
         // Reject overlong forms, surrogates and scalars above U+10FFFF.
         if ((c == 0xe0 && first < 0xa0) || (c == 0xed && first >= 0xa0) ||
             (c == 0xf0 && first < 0x90) || (c == 0xf4 && first >= 0x90))
-            return 0;
+            return start;
         while (extra--)
             if ((text.p[i++] & 0xc0) != 0x80)
-                return 0;
+                return start;
     }
-    return 1;
+    return text.n;
 }
 
 static void og_json_data(FILE *out, o_bytes text) {
-    if (!og_utf8(text)) {
+    if (og_utf8_prefix(text) != text.n) {
         static const char alphabet[] =
             "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
         fputs("{\"bytes\":\"", out);
@@ -1426,8 +1428,56 @@ typedef struct {
     size_t from, to;
 } og_range;
 
+// Keep ASCII previews cheap and only ask the existing Unicode engine
+// about potential grapheme clusters. Invalid bytes remain in the output.
+static size_t og_preview_end(o_bytes text) {
+    size_t pos = 0, valid_end = 0;
+    for (o_num i = 0; i < og.columns && pos < text.n; ++i) {
+        unsigned c = text.p[pos];
+        if (c < 128 && (pos + 1 == text.n || text.p[pos + 1] < 128)) {
+            ++pos;
+            if (c == '\r' && pos < text.n && text.p[pos] == '\n')
+                ++pos;
+            continue;
+        }
+        og_pattern *g = &og.grapheme;
+        if (!g->code) {
+            int error;
+            size_t offset;
+            g->code = pcre2_compile((const unsigned char *)"\\X", 2,
+                                    PCRE2_UTF | PCRE2_ANCHORED,
+                                    &error, &offset, NULL);
+            if (!g->code || !(g->match = pcre2_match_data_create_from_pattern(g->code, NULL)))
+                o_fail("cannot allocate Unicode preview");
+        }
+        // Validate the run once rather than rechecking the rest of the
+        // row at each grapheme. The interpreter pairs adjacent regional
+        // indicators correctly even on PCRE2 builds whose JIT does not.
+        if (pos >= valid_end)
+            valid_end = pos + og_utf8_prefix((o_bytes){text.p + pos, text.n - pos});
+        if (pos < valid_end && pcre2_match(g->code, text.p + pos, valid_end - pos, 0,
+                                           PCRE2_NO_UTF_CHECK, g->match, NULL) > 0) {
+            pos += pcre2_get_ovector_pointer(g->match)[1];
+            continue;
+        }
+        // One malformed scalar consumes only its valid UTF-8 prefix.
+        ++pos;
+        if (c < 0xc2 || c > 0xf4)
+            continue;
+        unsigned more = c < 0xe0 ? 1 : c < 0xf0 ? 2 : 3;
+        unsigned low = c == 0xe0 ? 0xa0 : c == 0xf0 ? 0x90 : 0x80;
+        unsigned high = c == 0xed ? 0x9f : c == 0xf4 ? 0x8f : 0xbf;
+        while (more-- && pos < text.n && text.p[pos] >= low && text.p[pos] <= high) {
+            ++pos;
+            low = 0x80;
+            high = 0xbf;
+        }
+    }
+    return pos;
+}
+
 // Match coordinates always refer to the untrimmed input. The column limit
-// includes the record terminator, but a preview never splits a UTF-8 scalar.
+// includes the record terminator, but a preview never splits a grapheme.
 static void og_display_ranges(o_bytes text, o_bool terminated, o_bool context, og_pattern *match,
                               o_bytes line, const og_range *ranges, size_t count) {
     if (og.trim)
@@ -1442,11 +1492,7 @@ static void og_display_ranges(o_bytes text, o_bool terminated, o_bool context, o
     }
     size_t cut = 0;
     if (og.preview) {
-        for (o_num i = 0; i < og.columns && cut < text.n; ++i) {
-            ++cut;
-            while (cut < text.n && (text.p[cut] & 0xc0) == 0x80)
-                ++cut;
-        }
+        cut = og_preview_end(text);
         // A replacement can place a record terminator at the end of
         // the preview. The omission marker belongs on the same line.
         size_t visible = cut;
@@ -2437,6 +2483,8 @@ static o_num o_search_finish(void) {
         pcre2_match_data_free(p->match);
         pcre2_code_free(p->code);
     }
+    pcre2_match_data_free(og.grapheme.match);
+    pcre2_code_free(og.grapheme.code);
     free((void *)og.group_sep.p);
     free((void *)og.match_sep.p);
     free((void *)og.context_sep.p);
