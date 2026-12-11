@@ -164,6 +164,17 @@ for extra in [[], ["column"], ["only-matching"], ["invert-match", "column"]]:
         ([r"regexp=a\nb", "multiline", "null-data", "line-number", "context=1", *extra],
          b"x\0a\nb\0a\nb\nq\0r\0z\0a\nb")
     )
+for pattern, data in [
+    (r"([A-Z]+)\n([0-9]+)", b"id=CAT\n34;\nid=DOG\n52;\n"),
+    (r"(?P<id>a)\n(b)", b"p\n  a\nb tail\nx a\nb suffix\nzzz\nf\nxx a\nb end"),
+    (r"(a)\n(b)", b"x\na\nba\nb\nend"),
+    (r"\n", b"one\ntwo\nthree\n"),
+]:
+    for replacement in ["$2:$1", "$0+$0", "", "$id/$$"]:
+        for flags in [
+            ["line-number", "context=1"], ["vimgrep"], ["column", "byte-offset", "only-matching"]
+        ]:
+            cases.append((["multiline", "regexp=" + pattern, "replace=" + replacement, *flags], data))
 for flags in [
     ["multiline", "stop-on-nonmatch"],
     ["stop-on-nonmatch", "multiline"],

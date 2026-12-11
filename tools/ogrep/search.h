@@ -417,8 +417,6 @@ static o_num o_search_init(void) {
         return og_error("missing pattern or invalid search state");
     if (og.multiline && !og_needs_subject())
         og.multiline = 0;
-    if (og.multiline && og.mode != OG_JSON && og.replacement)
-        return og_error("unsupported multiline output combination");
     if (og.column && !og.hide_number)
         og.number = 1;
     if (og.mode == OG_COUNT && og.only)
@@ -1077,19 +1075,24 @@ static void og_multiline_line(o_bytes path, og_row row, size_t column) {
     og_prefix(path, row.number, row.offset, column, ':');
     og_display(row.text, row.terminated, 0, NULL, row.text);
     // Column-aware multiline rendering reconstructs each line break.
-    og_end(row.terminated && (!og.column || o_ends_with(row.text, O_BYTES("\r"))));
+    og_end(row.terminated &&
+           ((!og.column && !og.replacement) || o_ends_with(row.text, O_BYTES("\r"))));
 }
 
 // Each -o fragment uses the offset of the match, including continuations
 // on later records. --vimgrep instead prints the first record of each hit.
-static void og_fragment(o_bytes path, o_bytes text, og_row *row, size_t group, size_t from,
-                        size_t to) {
-    if (from == to)
+static void og_fragment(o_bytes path, o_bytes text, og_row *row, size_t group, size_t origin,
+                        size_t from, size_t to) {
+    if (from >= text.n || to > text.n)
         return;
     while (og_after(*row) <= from)
         *row = og_record(text, og_after(*row), row->number + 1);
+    if (from == to && (og.only || from == row->offset))
+        return;
     if (!og.only) {
-        og_multiline_line(path, *row, from - row->offset + 1);
+        og_row adjusted = *row;
+        adjusted.offset += origin;
+        og_multiline_line(path, adjusted, from - row->offset + 1);
         return;
     }
     for (;;) {
@@ -1099,7 +1102,7 @@ static void og_fragment(o_bytes path, o_bytes text, og_row *row, size_t group, s
         size_t lo = from > row->offset ? from : row->offset;
         size_t hi = to < end ? to : end;
         if (hi > lo) {
-            og_prefix(path, row->number, from, from - group + 1, ':');
+            og_prefix(path, row->number, origin + from, from - group + 1, ':');
             og_display((o_bytes){text.p + lo, hi - lo}, 0, 0, NULL, text);
             og_end(0);
         }
@@ -1107,6 +1110,66 @@ static void og_fragment(o_bytes path, o_bytes text, og_row *row, size_t group, s
             break;
         *row = og_record(text, og_after(*row), row->number + 1);
     }
+}
+
+// A replacement may remove or add line breaks. Offsets and line numbers
+// inside a contiguous group follow the transformed bytes. The next group
+// starts with its original input coordinates again.
+typedef struct {
+    size_t from, to;
+} og_range;
+
+typedef struct {
+    FILE *stream;
+    char *data;
+    size_t size, cursor, written;
+    og_range *ranges;
+    size_t count, capacity;
+} og_rewrite;
+
+static void og_rewrite_match(og_rewrite *w, o_bytes text, og_pattern *match) {
+    size_t *span = pcre2_get_ovector_pointer(match->match);
+    size_t prefix = span[0] - w->cursor;
+    fwrite_unlocked(text.p + w->cursor, 1, prefix, w->stream);
+    w->written += prefix;
+    size_t from = w->written;
+    w->written += og_replace(w->stream, match, text);
+    w->cursor = span[1];
+    if (og.only || og.vimgrep) {
+        if (w->capacity == w->count) {
+            if (w->capacity > PTRDIFF_MAX / 2 / sizeof(og_range))
+                o_fail("too many replacements");
+            w->capacity = w->capacity ? 2 * w->capacity : 16;
+            og_range *next = realloc(w->ranges, w->capacity * sizeof(og_range));
+            if (!next)
+                o_fail("cannot allocate replacement offsets");
+            w->ranges = next;
+        }
+        w->ranges[w->count++] = (og_range){from, w->written};
+    }
+}
+
+static void og_rewrite_finish(og_rewrite *w, o_bytes path, o_bytes text, og_row first, size_t end,
+                              size_t column) {
+    fwrite_unlocked(text.p + w->cursor, 1, end - w->cursor, w->stream);
+    if (ferror(w->stream) || fclose(w->stream))
+        o_fail("cannot render multiline replacement");
+    o_bytes output = {(unsigned char *)w->data, w->size};
+    if (w->count && output.n) {
+        og_row row = og_record(output, 0, first.number);
+        for (size_t i = 0; i < w->count; i++)
+            og_fragment(path, output, &row, 0, first.offset, w->ranges[i].from, w->ranges[i].to);
+    } else {
+        size_t at = 0;
+        while (at < output.n) {
+            og_row row = og_record(output, at, first.number++);
+            at = og_after(row);
+            row.offset += first.offset;
+            og_multiline_line(path, row, column);
+        }
+    }
+    free(w->ranges);
+    free(w->data);
 }
 
 // Walk records and match spans together. A run can cover several records,
@@ -1199,15 +1262,20 @@ static void og_multiline_rows(o_bytes text, o_bytes path, o_num *selected, o_num
         // been located. Save JSON spans before the next match replaces the
         // capture vector. Other output modes need no per-occurrence storage.
         og_spans spans = {0};
+        og_rewrite rewrite = {.cursor = start};
         FILE *sub = NULL;
         if (json && !og.quiet) {
             sub = open_memstream(&spans.data, &spans.size);
             if (!sub)
                 o_fail("cannot allocate multiline matches");
+        } else if (display && og.replacement) {
+            rewrite.stream = open_memstream(&rewrite.data, &rewrite.size);
+            if (!rewrite.stream)
+                o_fail("cannot allocate multiline replacement");
         }
         og_row fragment = row;
         do {
-            if (span[1] < span[0] || span[1] > text.n) {
+            if (span[0] < rewrite.cursor || span[1] < span[0] || span[1] > text.n) {
                 og_error("invalid pattern span");
                 break;
             }
@@ -1227,11 +1295,18 @@ static void og_multiline_rows(o_bytes text, o_bytes path, o_num *selected, o_num
                     og_json_span(sub, text, match, start);
                 }
                 spans.hits++;
-            } else if (display && (og.only || og.vimgrep))
-                og_fragment(path, text, &fragment, group, span[0], span[1]);
+            } else if (rewrite.stream)
+                og_rewrite_match(&rewrite, text, match);
+            else if (display && (og.only || og.vimgrep))
+                og_fragment(path, text, &fragment, group, 0, span[0], span[1]);
             ++*count;
             match = og_next(text, match);
             span = match ? pcre2_get_ovector_pointer(match->match) : NULL;
+            if (rewrite.stream && span && span[0] >= end && span[0] < text.n && *count < og.max) {
+                size_t adjacent = og_until(text, end);
+                if (span[0] < adjacent)
+                    end = adjacent;
+            }
         } while (span && span[0] < end);
         if (json) {
             if (sub && (ferror(sub) || fclose(sub)))
@@ -1241,10 +1316,11 @@ static void og_multiline_rows(o_bytes text, o_bytes path, o_num *selected, o_num
             event.text.n = end - start - event.terminated;
             og_json_event(path, event, event.text, NULL, 0, &spans);
             free(spans.data);
-        }
+        } else if (rewrite.stream)
+            og_rewrite_finish(&rewrite, path, text, row, end, column);
         previous = end;
         do {
-            if (display && !og.only && !og.vimgrep)
+            if (display && !og.only && !og.vimgrep && !og.replacement)
                 og_multiline_line(path, row, column);
             ctx.last = number;
             ++*selected;
