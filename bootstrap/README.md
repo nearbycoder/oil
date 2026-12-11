@@ -197,6 +197,37 @@ with the low eight bits of the status. Normal return from main exits with
 zero. See the [runnable input checks](tests/input/file.oil) and run
 `python3 tests/input/verify.py` to exercise the file and stream boundaries.
 
+### Directories and metadata
+
+`dir_read(path: bytes, start: u64, capacity: u64) -> result needs { native, fs }`
+reads a directory into workspace cells in kernel order. Each record contains
+one [Linux directory type](https://man7.org/linux/man-pages/man2/getdents.2.html),
+its filename bytes and a terminating zero. The directory types include
+0 for unknown, 4 for a directory, 8 for a regular file and 10 for a
+symbolic link. The reader skips `.` and `..` and preserves other dotfiles.
+Use `file_info` for unknown types. Success returns the total cells consumed.
+As with `file_read`, discard partial output on error. Out-of-range spans
+return errno 22, and exceeding a valid capacity returns errno 27.
+
+`file_info(path: bytes, start: u64, follow: bool) -> result needs { native, fs }`
+uses [statx](https://man7.org/linux/man-pages/man2/statx.2.html) to read a
+path, following the final symlink only when requested. It returns `ok(0)`
+after filling 16 cells, or `err(errno)` without writing. Check the mask for
+field availability. Device identifiers combine the major number in the
+upper 32 bits and minor number in the lower 32 bits.
+
+| Offset | Value |
+| --- | --- |
+| 0–4 | Mode including type, byte size, allocated 512-byte blocks, device, inode |
+| 5–7 | Hard link count, owner ID, group ID |
+| 8–13 | Modification, access and status change times, each in seconds then nanoseconds. Negative seconds use two's complement. |
+| 14–15 | Preferred block size and returned field mask |
+
+`write_error(text: bytes) -> result needs { stderr }` writes a diagnostic
+without inserting a newline. It returns the byte count or a Linux errno.
+The [directory tests](tests/directory/verify.py) exercise names, links,
+large sparse files, multiple batches and the independent stderr effect.
+
 ### Creating files
 
 `redirect(path: bytes, mode: u64) -> u64 needs { native, fs }` replaces

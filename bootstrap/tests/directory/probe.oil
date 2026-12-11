@@ -1,0 +1,65 @@
+fn expect(n: u64, expected: u64) -> unit needs { native } {
+    if n != expected { let ignored = fault("unexpected value", n); }
+}
+fn success(r: result) -> u64 needs { native } {
+    match r {
+        ok(x) { x }
+        err(e) { let ignored = fault("unexpected errno", e); 0 }
+    }
+}
+fn failure(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(x) { let ignored = fault("expected failure", x); }
+        err(e) { expect(e, expected) }
+    }
+}
+fn main() -> unit needs { args, fs, native, stdin, stdout, stderr, local, clock } {
+    let path = arg(1);
+    if equal(arg(0), "info") {
+        let mark = put_cell(4194287, 4321);
+        expect(success(file_info(path, 4194288, equal(arg(2), "follow"))), 0);
+        expect(cell(4194287), 4321);
+        for i in range(16) { print(cell(4194288 + i)) }
+    } else {
+        if equal(arg(0), "list") {
+            let count = success(dir_read(path, 1, 4194303));
+            for page in range(wrap_add(count, 4095) / 4096) {
+                let begin = wrap_mul(page, 4096);
+                let left = wrap_sub(count, begin);
+                let sent = write_cells(wrap_add(begin, 1), if left > 4096 {4096} else {left});
+            }
+        } else {
+            let empty = arg(2);
+            let missing = arg(3);
+            let file = arg(4);
+            expect(success(write_error("")), 0);
+            expect(success(write_error("test λ\n")), 8);
+            failure(file_info(path, 4194289, false), 22);
+            failure(file_info(file, 18446744073709551615, true), 22);
+            failure(dir_read(path, 18446744073709551615, 0), 22);
+            failure(dir_read(path, 0, 18446744073709551615), 22);
+            failure(dir_read(path, 4194304, 1), 22);
+            failure(dir_read(path, 4194303, 2), 22);
+            let before = put_cell(100, 123);
+            let after = put_cell(104, 456);
+            for i in range(64) {
+                failure(file_info(missing, 101, true), 2);
+                failure(dir_read(missing, 101, 3), 2);
+                failure(dir_read(file, 101, 3), 20);
+                failure(dir_read(path, 101, 0), 27);
+                failure(dir_read(path, 101, 2), 27);
+                expect(success(dir_read(empty, 4194304, 0)), 0);
+                expect(success(dir_read(path, 101, 3)), 3);
+                expect(cell(100), 123);
+                expect(cell(104), 456);
+                expect(cell(102), 97);
+                expect(cell(103), 0)
+            };
+            expect(success(dir_read(path, 4194301, 3)), 3);
+            expect(cell(4194302), 97);
+            expect(cell(4194303), 0);
+            expect(read_byte(), 66);
+            print("ok")
+        }
+    }
+}
