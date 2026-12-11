@@ -188,16 +188,24 @@ load();
 import { metrics, laboratory } from "./charts.mjs";
 
 async function benchmarks() {
-  const { results, environment } = await fetch("./results.json").then((r) =>
-    r.json(),
+  const [current, initial] = await Promise.all(
+    ["./results.json", "./initial-tools.json"].map(loadData),
   );
+  let { results, environment } = current;
+  switchRun("current", "baseline", (original) => {
+    ({ results, environment } = original ? initial : current);
+    $("scope").textContent = original
+      ? "The first Oil programs used fixed queries. Each ran on the same input as Blood and the native tools."
+      : "Five Oil commands, Blood and the native tools ran on identical inputs. Each output was checked before timing.";
+    chart();
+  });
   let spread = false;
   function chart() {
     $("chart").innerHTML = laboratory(results, metric(), spread);
     $("spread").hidden = metric() === 3;
     $("measure").textContent =
       metric() === 3
-        ? "Executable sizes exclude shared libraries. Oil builds a separate program for each fixed task."
+        ? "Executable sizes exclude shared libraries. Repeated tasks can use the same binary."
         : "Median of " +
           environment.runs +
           " runs on one Linux CPU. " +
@@ -220,12 +228,31 @@ benchmarks().catch(
       "Measurement data unavailable. See the lab report below."),
 );
 import { compiler } from "./charts.mjs";
-fetch("./compiler.json")
-  .then((r) => r.json())
+async function loadData(url) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error("Cannot load " + url);
+  return response.json();
+}
+function switchRun(now, first, select) {
+  [now, first].forEach((id) => {
+    $(id).onclick = () => {
+      for (const key of [now, first])
+        $(key).setAttribute("aria-pressed", key === id);
+      select(id === first);
+    };
+  });
+}
+const sources = ["./compiler.json", "./initial-compiler.json"];
+Promise.all(sources.map(loadData))
   .then((data) => {
-    $("latency").innerHTML = compiler(data);
+    switchRun("speed", "initial", (old) => {
+      $("samples-link").href = sources[Number(old)];
+      $("latency").innerHTML = compiler(data[Number(old)]);
+    });
   })
-  .catch(() => ($("latency").textContent = "Compiler timings unavailable."));
+  .catch(() => {
+    $("samples-link").textContent = "View samples";
+  });
 import { archive } from "./archive.mjs";
 async function historyCharts() {
   const rows = await fetch("./archive.json").then((r) => r.json());

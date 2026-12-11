@@ -68,11 +68,11 @@ A useful first agent task is to add a pure function that caps an incoming value,
 
 ## Evidence and limits
 
-On a generated file with 1,000 independent definitions, a one-function edit took **1.05 ms** median including the request and response. Six fixed workloads had **12–40% lower median wall time** than the corresponding Blood binaries on one Linux machine. The [lab report](bench/README.md) includes the input restrictions, output checks, individual samples and the cost of using external libraries. These figures do not establish full tool parity or a general language speed advantage.
+The [interactive benchmark graphs](https://nearbycoder.github.io/oil/#benchmarks) compare all five Oil commands with Blood and native tools across eleven Linux workloads. Switch between wall time, CPU, peak RSS and executable size, or inspect every timed sample. The first release of these CLI programs lost the numbered search comparison to both bgrep and rg. The [lab report](bench/README.md) includes the input restrictions, output checks, individual samples and the cost of using external libraries. These figures do not establish full tool parity or a general language speed advantage.
 
-This is a single-file prototype. The Rust frontend checks integer ranges, branches, calls, effects and byte access. A Rust interpreter runs pure functions. Clang compiles generated GNU C for native or freestanding Wasm. The native runtime handles I/O and traversal. The [safety boundary](docs/language.md#safety-boundary) includes that runtime and the toolchain. Bad input, I/O failures, resource exhaustion and logic mistakes remain possible.
+This is an experimental compiler with sibling file imports. The Rust frontend checks integer ranges, branches, calls, effects and byte access. A Rust interpreter runs pure functions. Clang compiles generated GNU C for native or freestanding Wasm. The native runtime handles I/O and traversal. The [safety boundary](docs/language.md#safety-boundary) includes that runtime and the toolchain. Bad input, I/O failures, resource exhaustion and logic mistakes remain possible.
 
-The next major language work is typed failure handling, records, owned buffers and modules. Networking, rendering and browser APIs currently belong to the host.
+Oil supports numeric results, records and scoped file reads. General owned collections and typed error variants remain open work. Networking, rendering and browser APIs currently belong to the host.
 
 ## License
 

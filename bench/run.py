@@ -22,9 +22,14 @@ PINS = json.loads((HERE / "blood-linux-x86_64.json").read_text())
 CASES = {
     "count": ("rg", "bgrep", ["-F", "-c", "fn "], "source"),
     "dense": ("rg", "bgrep", ["-F", "-c", "fn "], "dense-source"),
+    "numbered": ("rg", "bgrep", ["-F", "-n", "fn "], "source"),
+    "allfiles": ("fd", "bfd", ["-j", "1", "-H", "-I", "-t", "f", "", "."], None),
     "find": ("fd", "bfd", ["-j", "1", "-H", "-I", "-t", "f", "-e", "rs", "", "."], None),
     "usage": ("du", "bdu", ["-skl", "."], None),
+    "apparent": ("du", "bdu", ["-sbl", "."], None),
+    "paths": ("jq", "bjq", ["-r", ".path"], "events"),
     "names": ("jq", "bjq", ["-r", ".user.name"], "events"),
+    "tsv": ("awk", "bawk", ["-F\t", "{ s += $1 } END { print s }"], "tabular"),
     "sum": ("awk", "bawk", ["-F,", "{ s += $3 } END { print s }"], "csv"),
 }
 
@@ -52,6 +57,7 @@ def fixtures(d):
     tree = d / "tree"
     tree.mkdir()
     names = []
+    allfiles = []
     for i in range(128):
         folder = tree / f"pkg{i:03}"
         folder.mkdir()
@@ -59,10 +65,14 @@ def fixtures(d):
             ext = ("rs", "md", "oil", "txt")[(i + j) % 4]
             path = folder / f"part{j:03}.{ext}"
             path.write_bytes(b"x" * ((11 * j + i) % 128))
+            allfiles.append(f"./{folder.name}/{path.name}\n")
             if ext == "rs":
                 names.append(f"./{folder.name}/{path.name}\n")
     blocks = tree.stat().st_blocks + sum(f.lstat().st_blocks for f in tree.rglob("*"))
     (d / "find.expected").write_text("".join(sorted(names)))
+    (d / "allfiles.expected").write_text("".join(sorted(allfiles)))
+    apparent = sum(f.lstat().st_size for f in tree.rglob("*") if not f.is_dir())
+    (d / "apparent.expected").write_text(f"{apparent}\t.\n")
     (d / "usage.expected").write_text(f"{(blocks + 1) // 2}\t.\n")
     for fixture, case, stride in [("source", "count", 17), ("dense-source", "dense", 2)]:
         with (d / fixture).open("wb") as f:
@@ -76,7 +86,14 @@ def fixtures(d):
                         f"    let offset_{i}: usize = size.saturating_sub(window.len());\n".encode()
                     )
         (d / f"{case}.expected").write_text(f"{len(range(0, 500_000, stride))}\n")
-    with (d / "events").open("w") as f, (d / "names.expected").open("w") as expected:
+    with (d / "numbered.expected").open("w") as out:
+        for i in range(0, 500_000, 17):
+            out.write(f"{i + 1}:pub fn record_{i}(x: usize) -> usize {{ x + 1 }} // fn alias\n")
+    with (
+        (d / "events").open("w") as f,
+        (d / "names.expected").open("w") as expected,
+        (d / "paths.expected").open("w") as paths,
+    ):
         for i in range(150_000):
             name = f"reader-{i % 4721:04}" if i % 97 else 'Café "West"'
             event = {
@@ -90,6 +107,7 @@ def fixtures(d):
             }
             print(json.dumps(event, separators=(",", ":")), file=f)
             print(name, file=expected)
+            print(event["path"], file=paths)
     with (d / "csv").open("w") as f:
         total = 0
         for i in range(1_000_000):
@@ -97,6 +115,10 @@ def fixtures(d):
             f.write(f"item-{i},region-{i % 31},{n},ok\n")
             total += n
     (d / "sum.expected").write_text(f"{total}\n")
+    with (d / "tabular").open("w") as f:
+        for i in range(250_000):
+            f.write(f"{i}\tkey-{i % 485}\topen\n")
+    (d / "tsv.expected").write_text(f"{sum(range(250_000))}\n")
 
 
 def measure(rounds, blood, core):
@@ -107,14 +129,15 @@ def measure(rounds, blood, core):
     for name, (ref, competitor, flags, data) in CASES.items():
         oil_args = {
             "bgrep": flags,
-            "bfd": [".rs"],
-            "bdu": ["--kib"],
-            "bjq": ["user", "name"],
-            "bawk": [",", "3"],
+            "bfd": ["" if name == "allfiles" else ".rs"],
+            "bdu": ["--bytes" if name == "apparent" else "--kib"],
+            "bjq": ["path"] if name == "paths" else ["user", "name"],
+            "bawk": ["\t", "1"] if name == "tsv" else [",", "3"],
         }[competitor]
-        commands = {"oil": [f"/lab/{name}", *oil_args], ref: [f"/lab/{ref}", *flags]}
+        program = "o" + competitor[1:]
+        commands = {"oil": [f"/lab/{program}", *oil_args], ref: [f"/lab/{ref}", *flags]}
         if blood:
-            extra = ["-j", "1"] if name == "usage" else []
+            extra = ["-j", "1"] if competitor == "bdu" else []
             commands[competitor] = [f"/lab/{competitor}", *extra, *flags]
         expected = Path(f"/lab/{name}.expected").read_bytes()
         input_path = f"/lab/{data}" if data else "/dev/null"
@@ -122,7 +145,7 @@ def measure(rounds, blood, core):
         for key, cmd in commands.items():
             with open(input_path, "rb") as f:
                 got = subprocess.check_output(cmd, stdin=f, timeout=60)
-            if name == "find":
+            if competitor == "bfd":
                 got = b"".join(sorted(got.splitlines(keepends=True)))
             if got != expected:
                 raise RuntimeError(
@@ -171,6 +194,8 @@ def benchmark(args):
         "warmups": 2,
         "columns": ["wall_ms", "cpu_ms", "peak_rss_KiB"],
         "versions": {},
+        "compiler_sha256": sha(oil.read_bytes()),
+        "sources": {},
         "inputs": {},
         "files": 16384,
     }
@@ -181,9 +206,11 @@ def benchmark(args):
         subprocess.run(["clang", "-O2", HERE / "meter.c", "-o", d / "meter"], check=True)
         for name, (ref, _, _, _) in CASES.items():
             program = "o" + CASES[name][1][1:]
-            subprocess.run(
-                [oil, "build", HERE / f"programs/{program}.oil", "-o", d / name], check=True
-            )
+            if (d / program).exists():
+                continue
+            source = HERE / f"programs/{program}.oil"
+            meta["sources"][program] = sha(source.read_bytes())
+            subprocess.run([oil, "build", source, "-o", d / program], check=True)
             path = shutil.which(ref)
             if not path:
                 raise RuntimeError(f"{ref} is required")
@@ -199,7 +226,7 @@ def benchmark(args):
             install_blood(d)
             meta["versions"].update({t: p["version"] for t, p in PINS.items()})
         fixtures(d)
-        for file in ["source", "dense-source", "csv", "events"]:
+        for file in ["source", "dense-source", "csv", "events", "tabular"]:
             data = (d / file).read_bytes()
             meta["inputs"][file] = {"bytes": len(data), "sha256": sha(data)}
         jail = [

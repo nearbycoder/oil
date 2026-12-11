@@ -854,3 +854,34 @@ footer {
     width: 100%;
   }
 }
+.runs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  padding: 4px;
+  gap: 4px;
+  margin: 0 0 16px;
+  background: #131828;
+  border-radius: 10px;
+  border: 1px solid var(--edge);
+}
+#compiler .runs {
+  margin: 18px 0 0;
+}
+.runs button {
+  padding: 6px 14px;
+  border-radius: 6px;
+  font-size: 14px;
+}
+.runs button[aria-pressed="true"] {
+  color: var(--gold);
+  background: #2a2d3d;
+}
+@media (max-width: 480px) {
+  .runs button {
+    font-size: 13px;
+    padding-inline: 10px;
+  }
+  .jump {
+    gap: 8px 18px;
+  }
+}

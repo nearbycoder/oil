@@ -6,7 +6,7 @@
     <title>Oil · A systems language for AI agents</title>
     <meta
       name="description"
-      content="Try Oil in your browser. Check integer ranges, byte access and effects, inspect machine-readable diagnostics and compare six measured workloads."
+      content="Try Oil in your browser. Check integer ranges, byte access and effects, inspect machine-readable diagnostics and compare eleven measured workloads."
     />
     <meta name="theme-color" content="#0b0d19" />
     <meta
@@ -149,9 +149,13 @@
           ><a href="#compiler">Compiler speed</a
           ><a href="#archive">Blood archive · 119</a>
         </div>
-        <p>
-          Compare fixed Oil programs, Blood and the original native tools on the
-          same inputs. Every output was checked before timing.
+        <div class="runs" role="group" aria-label="Benchmark suite">
+          <button id="current" aria-pressed="true">CLI tools · 11</button>
+          <button id="baseline" aria-pressed="false">First build · 6</button>
+        </div>
+        <p id="scope">
+          Five Oil commands, Blood and the native tools ran on identical inputs.
+          Each output was checked before timing.
         </p>
         <div class="legend">
           <b>oil</b><b>blood</b><b>native tools</b
@@ -171,7 +175,7 @@
       <section class="wrap block" id="compiler">
         <div class="heading">
           <h2>Compiler speed</h2>
-          <a class="link" href="./compiler.json"
+          <a class="link" id="samples-link" href="./compiler.json"
             >Raw samples <svg><use href="#out" /></svg
           ></a>
         </div>
@@ -180,6 +184,10 @@
           running compiler. The two builds compile the same flight example,
           including linking.
         </p>
+        <div class="runs" role="group" aria-label="Compiler measurements">
+          <button id="speed" aria-pressed="true">Current build</button
+          ><button id="initial" aria-pressed="false">First build</button>
+        </div>
         <div id="latency"></div>
         <p class="fine">
           Bars show median wall time. Dots show every run after two warmups.

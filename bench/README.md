@@ -2,24 +2,29 @@
 
 **11 December 2026 · Linux x86-64 · AMD Ryzen AI Max+ 395 · one logical CPU**
 
-The Oil entries are small programs compiled for fixed tasks. The other commands parse options or a query language at startup and support many additional behaviors. These timings compare the cost of running the commands on the specified inputs. They cannot isolate language performance or establish general CLI compatibility.
+Each [Oil command](programs/README.md) now accepts runtime arguments. The harness reuses one executable per command across all its workloads. The other commands parse options or a query language at startup and support many additional behaviors. These timings compare the cost of running the commands on the specified inputs. They cannot isolate language performance or establish general CLI compatibility.
 
-[Interactive comparison](results/comparison.html) · [Tool samples](results/linux-x86_64.json) · [Compiler samples](results/compiler.json)
+[Interactive graphs](https://nearbycoder.github.io/oil/#benchmarks) · [Standalone HTML](results/comparison.html) · [Tool samples](results/linux-x86_64.json) · [Compiler samples](results/compiler.json)
 
 ## Wall time
 
 Medians in milliseconds from [31 recorded samples per command](results/linux-x86_64.json). Lower is better. Each result passed its output check before timing. The last column is Blood's median divided by Oil's.
 
-| Workload | Oil | Blood | Incumbent | Ratio |
+| Workload | Oil | Blood | Native | Blood / Oil |
 |---|---:|---:|---:|---:|
-| [Count matching lines](programs/ogrep.oil), 1 in 17 | 2.160 | bgrep 2.818 | rg 3.334 | 1.30× |
-| [Count matching lines](programs/ogrep.oil), 1 in 2 | 4.032 | bgrep 5.191 | rg 6.683 | 1.29× |
-| [List regular .rs files](programs/ofd.oil) | 1.428 | bfd 1.827 | fd 6.438 | 1.28× |
-| [Sum allocated blocks](programs/odu.oil) | 7.195 | bdu 8.175 | du 7.943 | 1.14× |
-| [Project user names](programs/ojq.oil) | 11.070 | bjq 13.635 | jq 165.973 | 1.23× |
-| [Sum the third field](programs/oawk.oil) | 10.895 | bawk 18.023 | gawk 79.161 | 1.65× |
+| [Count, 1 in 17](programs/ogrep.oil) | ogrep 2.100 | bgrep 2.699 | rg 3.239 | 1.29× |
+| [Count, 1 in 2](programs/ogrep.oil) | ogrep 4.065 | bgrep 5.003 | rg 6.525 | 1.23× |
+| [Numbered lines](programs/ogrep.oil) | ogrep 6.981 | bgrep 3.362 | rg 6.403 | 0.48× |
+| [List regular files](programs/ofd.oil) | ofd 1.249 | bfd 1.629 | fd 5.372 | 1.30× |
+| [List .rs files](programs/ofd.oil) | ofd 1.206 | bfd 1.524 | fd 5.540 | 1.26× |
+| [Allocated KiB](programs/odu.oil) | odu 10.040 | bdu 11.717 | du 10.667 | 1.17× |
+| [Apparent bytes](programs/odu.oil) | odu 10.334 | bdu 11.545 | du 10.930 | 1.12× |
+| [JSON paths](programs/ojq.oil) | ojq 11.473 | bjq 13.274 | jq 155.436 | 1.16× |
+| [JSON names](programs/ojq.oil) | ojq 11.452 | bjq 13.344 | jq 161.679 | 1.17× |
+| [Sum TSV column 1](programs/oawk.oil) | oawk 2.005 | bawk 3.163 | gawk 16.968 | 1.58× |
+| [Sum CSV column 3](programs/oawk.oil) | oawk 16.488 | bawk 18.027 | gawk 79.368 | 1.09× |
 
-Disk measurements were especially variable. The middle half of Oil’s disk-usage samples fell between 6.14 and 9.34 ms. Blood’s spanned 7.13 to 11.78 ms. Oil lost two of the 31 rounds for each filesystem workload. One Oil path-listing run took 10.28 ms. All outliers are retained. Peak RSS on disk usage was marginally higher for Oil than GNU du (1,608 vs 1,604 KiB). No significance test was applied.
+Numbered matches are a loss. The first CLI version of ogrep scans every line in this mode. It took 6.981 ms against 3.362 for bgrep and 6.403 for rg. File system timings vary between runs. All outliers are retained and no significance test was applied.
 
 ## Method
 
@@ -29,13 +34,15 @@ Each tool's output is compared to an independent result from the generator. Path
 
 [meter.c](meter.c) starts the clock before fork and reads it after wait4. It records elapsed milliseconds, child user plus system CPU milliseconds, and Linux peak RSS in KiB. Inputs, versions, commands, executable sizes and hashes are in the result file. Executable sizes exclude shared libraries. No compile time, fixture creation, sorting, shell, Python startup or namespace startup is included in the tool timings.
 
-- **Search** uses the fixed literal `fn ` on 500,000 LF-terminated text lines. Matching lines contain it twice. The 32.77 MB and 31.89 MB inputs test different hit rates. All have matches. The Oil example prints zero on no match and lacks grep's binary detection, exit conventions, regex and repository walker.
-- **Discovery** uses 16,384 small files in 128 directories with 4,096 matching names. The reference flags disable hidden and ignore filtering. The Oil suffix predicate is case sensitive. No ignore or Unicode case-folding parity is claimed.
-- **Disk usage** totals the same tree in KiB, counting every name, including the root. The independent result sums filesystem block counts. This does not test deduplication or sparse files.
-- **Projection** parses 150,000 NDJSON records (21.61 MB) with string-valued names, including escapes. Oil links yyjson 0.13.0 and prints a fallback for non-string names. The [jq query](https://jqlang.org/manual/v1.8/) is fixed at compile time in Oil. Query compilation and library choices affect this result.
-- **Sum** uses 1,000,000 unquoted comma-separated records, unsigned values 0 through 99, and a sum that fits exactly. The Oil program defaults invalid numbers to zero and explicitly saturates on overflow. It omits full AWK coercion, quoting, regex and arbitrary expressions.
+- **Search** uses the fixed literal `fn ` on 500,000 LF-terminated text lines. Matching lines contain it twice. The 32.77 MB and 31.89 MB inputs test different hit rates. All have matches. We also emit numbered matches on the sparse input. The independent tests cover no-match status. Binary detection, regex and directory search remain outside this subset.
+- **Discovery** uses 16,384 small files in 128 directories with 4,096 matching .rs names and a separate all-files query. The reference flags disable hidden and ignore filtering. The Oil suffix predicate is case sensitive. No ignore or Unicode case-folding parity is claimed.
+- **Disk usage** totals the same tree in KiB, counting every name, including the root. The second case sums apparent bytes for non-directory entries, as observed on GNU du 9.12 and bdu 0.1.1. The fixtures contain regular files and directories only. Other versions of du can include directory sizes.
+- **Projection** parses 150,000 NDJSON records (21.61 MB) with string-valued names, including escapes. Oil links yyjson 0.13.0 and prints a fallback for non-string names. The queries select either the top-level path or the nested name. Oil takes one or two literal keys. Query compilation and library choices affect this result.
+- **Sum** uses 1,000,000 unquoted comma-separated records, unsigned values 0 through 99, and a sum that fits exactly. A second case sums the first field of 250,000 tab-separated records. The Oil program defaults invalid numbers to zero and explicitly saturates on overflow. It omits full AWK coercion, quoting, regex and arbitrary expressions.
 
-The [119-row vendor ledger](targets.csv) is a research index. Its numbers come from the supplied site chart capture. These six custom cases use different fixtures. No vendor row has been certified as reproduced.
+The [119-row vendor ledger](targets.csv) is a research index. Its numbers come from the supplied site chart capture. These eleven custom cases use different fixtures. No vendor row has been certified as reproduced.
+
+The [first six measurements](results/initial-tools.json) and [initial compiler samples](results/initial-compiler.json) remain available under First build in the graphs. Those programs used fixed queries. Run `python3 bench/report.py` to validate the latest samples and print both tables.
 
 ## Compiler latency
 
@@ -43,10 +50,10 @@ The [119-row vendor ledger](targets.csv) is a research index. Its numbers come f
 
 | Operation | Samples | Median |
 |---|---:|---:|
-| Fresh check of 1,000 independent definitions, 33,780 bytes | 31 | 2.224 ms |
-| Alternate one constant, 999 checks reused | 51 | 1.047 ms |
-| Build [flight](../examples/flight.oil) for native execution, including Clang | 11 | 45.536 ms |
-| Build the same module for Wasm, including linking | 11 | 28.361 ms |
+| Fresh check of 1,000 independent functions | 31 | 2.875 ms |
+| One edit, 999 checks reused | 51 | 1.104 ms |
+| Native flight example, including Clang | 11 | 42.329 ms |
+| Wasm flight example, including linking | 11 | 29.794 ms |
 
 This intentionally simple edit has no dependent callers. A high fan-out API change would invalidate more checks. The builds compile a three-function example. These are early baselines for future Oil revisions.
 
@@ -57,6 +64,7 @@ Use Linux x86-64 with Rust, Clang, wasm-ld, yyjson headers and library, pkg-conf
 ```sh
 cargo build --release --locked
 mkdir -p out
+python3 bench/parity.py
 python3 bench/run.py --fetch-blood --core 6 --runs 31 > out/tools.json
 python3 bench/compiler.py > out/compiler.json
 python3 bench/chart.py out/tools.json > out/comparison.html

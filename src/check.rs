@@ -37,10 +37,12 @@ pub const BUILTINS: &[Builtin] = &{
         op("field", &[Bytes, Bytes, U64], Bytes),
         op("parse_u64", &[Bytes], Outcome),
         op("decimal_or", &[Bytes, U64], U64),
+        op("directory", &[Entry], Bool),
         op("regular", &[Entry], Bool),
         op("path", &[Entry], Bytes),
         op("argc", &[], U64),
         op("arg", &[U64], Bytes),
+        op("file_size", &[Entry], U64),
         op("blocks512", &[Entry], U64),
         op("get", &[Json, Bytes], Json),
         op("string_or", &[Json, Bytes], Bytes),
@@ -49,7 +51,7 @@ pub const BUILTINS: &[Builtin] = &{
 impl Builtin {
     pub fn needs(&self) -> &'static [&'static str] {
         match self.name {
-            "blocks512" => &["fs"],
+            "blocks512" | "file_size" => &["fs"],
             "argc" | "arg" => &["args"],
             _ => &[],
         }

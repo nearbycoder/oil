@@ -59,6 +59,7 @@ def compare(folder):
         ("ofd", [".txt"], ["fd", "-H", "-I", "-t", "f", "-e", "txt", "", "."], b""),
         ("ofd", [""], ["fd", "-H", "-I", "-t", "f", "", "."], b""),
         ("odu", ["--blocks512"], ["du", "-sl", "-B512", "."], b""),
+        ("odu", ["--bytes"], ["du", "-sbl", "."], b""),
         ("odu", ["--kib"], ["du", "-skl", "."], b""),
         ("ojq", ["title"], ["jq", "-r", ".title"], records),
         ("ojq", ["app", "label"], ["jq", "-r", ".app.label"], records),
@@ -71,7 +72,7 @@ def compare(folder):
             out, oracle = [sorted(v.splitlines(keepends=True)) for v in (out, oracle)]
         if out != oracle:
             raise RuntimeError((program, args, out, oracle))
-    print("ofd, odu, ojq and oawk agree with fd, du, jq and gawk on 8 more cases")
+    print("ofd, odu, ojq and oawk agree with fd, du, jq and gawk on 9 more cases")
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 # Oil tools
 
-Each source builds into a native program with the same lowercase name. These are the fixed tasks used in the [lab](../README.md).
+Each source builds into a native program with the same lowercase name. These are the default tasks used in the [lab](../README.md).
 
 | Oil | Blood | Native | Task |
 |---|---|---|---|
@@ -23,9 +23,9 @@ The other commands accept a small set of positional arguments. Invalid usage ret
 
 ```sh
 out/ofd .txt                    # suffix, including the dot (empty matches all files)
-out/odu --blocks512             # or --kib for rounded KiB
+out/odu --blocks512             # or --kib or --bytes (apparent size)
 printf '{"app":{"label":"Oil"}}\n' | out/ojq app label
 printf 'a|11\nb|31\n' | out/oawk '|' 2
 ```
 
-`ojq` accepts one or two literal keys and prints strings or a null fallback. `oawk` accepts a nonempty literal separator and a one-based column. It uses unsigned integers, substitutes zero on bad input and saturates the sum. Run `python3 bench/parity.py` after building the release compiler for 48 independent checks against native tools.
+`ojq` accepts one or two literal keys and prints strings or a null fallback. `oawk` accepts a nonempty literal separator and a one-based column. It uses unsigned integers, substitutes zero on bad input and saturates the sum. Run `python3 bench/parity.py` after building the release compiler for 49 independent checks against native tools.

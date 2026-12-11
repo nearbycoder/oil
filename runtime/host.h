@@ -334,10 +334,17 @@ static o_bool o_walk_next(o_walk *it, o_entry *out) {
 }
 static void o_walk_end(o_walk *it) { free(it->path); }
 static inline o_bytes o_path(o_entry entry) { return entry.path; }
+static inline o_bool o_directory(o_entry entry) { return entry.kind == DT_DIR; }
 static inline o_bool o_regular(o_entry entry) { return entry.kind == DT_REG; }
 static inline o_num o_blocks512(o_entry entry) {
     struct stat st;
     if (fstatat(entry.parent, entry.name, &st, AT_SYMLINK_NOFOLLOW) || st.st_blocks < 0)
         o_fail("could not read allocated blocks");
     return st.st_blocks;
+}
+static inline o_num o_file_size(o_entry entry) {
+    struct stat st;
+    if (fstatat(entry.parent, entry.name, &st, AT_SYMLINK_NOFOLLOW) || st.st_size < 0)
+        o_fail("could not read file size");
+    return st.st_size;
 }

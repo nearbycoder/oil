@@ -48,3 +48,13 @@ for (const chart of all) {
   assert.match(chart, /class="bar blood"/);
   assert.match(chart, /class="bar native"/);
 }
+const initial = read("bench/results/initial-tools.json");
+assert.equal(Object.keys(initial.results).length, 6);
+assert.equal(tasks, 11);
+assert.equal(
+  laboratory(initial.results, 0, false).split('class="bar oil"').length - 1,
+  6,
+);
+assert.ok(
+  compiler(read("bench/results/initial-compiler.json")).includes("Fresh check"),
+);

@@ -1,12 +1,21 @@
 fn main() -> u64[0..=2] needs { args, fs, stdout } {
     let raw = equal(arg(0), "--blocks512");
-    if argc() > 1 || (argc() == 1 && !raw && !equal(arg(0), "--kib")) {
+    let apparent = equal(arg(0), "--bytes");
+    if argc() > 1 || (argc() == 1 && !raw && !apparent && !equal(arg(0), "--kib")) {
         2
     } else {
         let blocks = fold file in walk() with n = 0 {
-            sat_add(n, blocks512(file))
+            sat_add(n, if apparent {
+                if directory(file) {
+                    0
+                } else {
+                    file_size(file)
+                }
+            } else {
+                blocks512(file)
+            })
         };
-        write(if raw {
+        write(if raw || apparent {
             blocks
         } else {
             blocks / 2 + blocks % 2
