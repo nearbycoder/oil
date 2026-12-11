@@ -39,6 +39,7 @@ typedef struct aw_var {
     aw_block *entries;
     size_t size;
     enum { AW_UNTYPED, AW_SCALAR, AW_MAP } role;
+    int indexed;
 } aw_var;
 typedef struct aw_node {
     int op;
@@ -125,7 +126,7 @@ static struct {
     int multibyte, bytes_only;
     aw_var *vars, *fs, *ofs, *ors, *rs, *rt, *nr, *fnr, *nf, *filename;
     aw_var *convfmt, *ofmt, *subsep;
-    aw_var *argc, *argv, *argind;
+    aw_var *argc, *argv, *argind, *procinfo;
     const char *cursor, *word;
     double number;
     int token, depth, error, ready, reads;
@@ -297,9 +298,11 @@ static const char *aw_format_number(aw_value v, aw_var *format) {
         p++;
     }
     if (!*p || !strchr("fFeEgG", *p) || p[1]) aw_fail("invalid numeric format");
-    char *s = aw_alloc(&aw.temp, 1400);
-    snprintf(s, 1400, fmt, v.number == 0 ? 0 : v.number);
-    return s;
+    char s[1400];
+    int len = snprintf(s, sizeof(s), fmt, v.number == 0 ? 0 : v.number);
+    if (len < 0 || (size_t)len >= sizeof(s))
+        aw_fail("invalid numeric format");
+    return aw_copy(&aw.temp, s, (size_t)len);
 }
 static const char *aw_text(aw_value v) { return v.text ? v.text : aw_format_number(v, aw.convfmt); }
 static aw_var *aw_lookup(const char *name) {
@@ -988,7 +991,23 @@ static aw_var **aw_bucket(const char *key) {
         h = (h ^ *p) * 16777619u;
     return &aw.buckets[h % 1021];
 }
+// Canonical nonnegative integer keys select gawk's indexed table when
+// inserted first. A spelling such as "02" remains a distinct string key.
+static unsigned aw_index_key(const char *key) {
+    if (!*key || (key[0] == '0' && key[1]))
+        return UINT_MAX;
+    unsigned index = 0;
+    while (*key) {
+        unsigned digit = (unsigned char)*key++ - '0';
+        if (digit > 9 || index > (INT_MAX - digit) / 10)
+            return UINT_MAX;
+        index = index * 10 + digit;
+    }
+    return index;
+}
 static aw_var *aw_insert(aw_var *array, const char *key, aw_var **bucket) {
+    if (!array->size)
+        array->indexed = aw_index_key(key) != UINT_MAX;
     aw_var *item = aw_alloc(&array->entries, sizeof(*item));
     *item = (aw_var){.name = aw_copy(&array->entries, key, strlen(key)),
                      .owner = array,
@@ -1556,12 +1575,128 @@ static aw_value aw_change_case(const char *raw, int upper) {
     }
     return aw_str(out.data ? out.data : "");
 }
+// Build a comparison tuple once per entry. Index spelling breaks ties
+// deterministically. Numeric value ordering additionally compares the
+// original value spelling (e.g. "003" sorts before "3" at equal value).
+typedef struct {
+    const char *key, *text;
+    double number;
+    unsigned index;
+    int string;
+    aw_value value;
+} aw_sort_entry;
+
+static int aw_sort_compare(const void *left, const void *right) {
+    const aw_sort_entry *a = left, *b = right;
+    if (a->string != b->string)
+        return a->string - b->string;
+    if (isnan(a->number) != isnan(b->number))
+        return isnan(a->number) ? 1 : -1;
+    if (a->number < b->number)
+        return -1;
+    if (a->number > b->number)
+        return 1;
+    int value = strcmp(a->text, b->text);
+    if (value)
+        return value;
+    if (a->index != b->index)
+        return a->index < b->index ? -1 : 1;
+    return strcmp(a->key, b->key);
+}
+
+static aw_sort_entry *aw_snapshot(aw_var *array, const char *order) {
+    enum { NATIVE, KEY_STR, KEY_NUM, VAL_STR, VAL_NUM, VAL_TYPE };
+    int sort = NATIVE, reverse = 0;
+    if (*order && strcmp(order, "@unsorted")) {
+        static const char *const modes[] = {
+            "", "@ind_str_", "@ind_num_", "@val_str_", "@val_num_", "@val_type_"
+        };
+        for (int i = KEY_STR; i <= VAL_TYPE; i++) {
+            size_t len = strlen(modes[i]);
+            if (strncmp(modes[i], order, len))
+                continue;
+            reverse = !strcmp(order + len, "desc");
+            if (reverse || !strcmp(order + len, "asc"))
+                sort = i;
+            break;
+        }
+        if (!sort)
+            aw_fail("unknown array sorting order");
+    }
+    if (array->size > PTRDIFF_MAX / sizeof(aw_sort_entry))
+        aw_fail("array too large to sort");
+    aw_sort_entry *entries = aw_alloc(&aw.temp, array->size * sizeof(*entries));
+    size_t count = 0;
+    int indexed = array->indexed;
+    for (aw_var *var = array->items; var; var = var->sibling) {
+        aw_sort_entry *entry = &entries[count++];
+        *entry = (aw_sort_entry){.key = aw_copy(&aw.temp, var->name, strlen(var->name)),
+                                 .text = "", .value = var->value};
+        if (array->indexed && (sort == NATIVE || sort >= VAL_STR)) {
+            entry->index = aw_index_key(entry->key);
+            if (entry->index == UINT_MAX)
+                indexed = 0;
+            else if (reverse)
+                // Equal values retain ascending integer index order in
+                // both directions, unlike ties between string keys.
+                entry->index = INT_MAX - entry->index;
+        }
+        if (sort == KEY_NUM)
+            entry->number = strtod(entry->key, NULL);
+        if (sort == VAL_NUM)
+            entry->number = aw_double(var->value);
+        if (sort == VAL_TYPE)
+            entry->string = !aw_numeric(var->value, &entry->number);
+        if (entry->string || sort == VAL_STR || sort == VAL_NUM) {
+            if (entry->string)
+                entry->number = 0;
+            entry->text = aw_text(var->value);
+        }
+    }
+    if (sort || indexed)
+        qsort(entries, count, sizeof(*entries), aw_sort_compare);
+    if (reverse)
+        for (size_t i = 0; i < count / 2; i++) {
+            aw_sort_entry swap = entries[i];
+            entries[i] = entries[count - i - 1];
+            entries[count - i - 1] = swap;
+        }
+    return entries;
+}
+static aw_value aw_sort_call(aw_node *n, int indices) {
+    if (!n->a || n->a->op != AW_WORD || (n->b && n->b->op != AW_WORD))
+        aw_fail("sorting requires array names");
+    aw_var *source = aw_array(n->a->var);
+    aw_var *dest = n->b ? aw_array(n->b->var) : source;
+    const char *order = n->c ? aw_text(aw_eval(n->c)) : "";
+    if (!*order)
+        order = indices ? "@ind_str_asc" : "@val_type_asc";
+    size_t count = source->size;
+    aw_sort_entry *entries = aw_snapshot(source, order);
+    // In-place sorts replace all original entries, including their strings.
+    if (!indices && source == dest)
+        for (size_t i = 0; i < count; i++) {
+            const char *text = entries[i].value.text;
+            if (text)
+                entries[i].value.text = aw_copy(&aw.temp, text, strlen(text));
+        }
+    aw_clear_array(dest);
+    for (size_t i = 0; i < count; i++) {
+        char key[32];
+        snprintf(key, sizeof(key), "%zu", i + 1);
+        aw_value value = indices ? aw_str(entries[i].key) : entries[i].value;
+        aw_set(aw_insert(dest, key, aw_bucket(key)), value);
+    }
+    return aw_num(count);
+}
 static aw_value aw_call(aw_node *n) {
     if (!strcmp(n->word, "match")) return aw_match(n);
     if (!strcmp(n->word, "gensub")) return aw_gensub(n);
     if (!strcmp(n->word, "sprintf")) return aw_sprintf(n->a, NULL);
 
     const char *fn = n->word;
+    if (!strcmp(fn, "asort") || !strcmp(fn, "asorti"))
+        return aw_sort_call(n, fn[5] == 'i');
     if (!strcmp(fn, "split"))
         return aw_split_array(n);
     if (!strcmp(fn, "sub") || !strcmp(fn, "gsub"))
@@ -1927,14 +2062,13 @@ static void aw_exec(aw_node *n) {
         if (n->op == AW_FORIN) {
             // A split in the body may release the very array being traversed.
             aw_var *array = aw_array(n->a->var);
-            const char **keys = aw_alloc(&aw.temp, array->size * sizeof(*keys));
-            size_t count = 0;
-            for (aw_var *entry = array->items; entry; entry = entry->sibling)
-                keys[count++] = aw_copy(&aw.temp, entry->name, strlen(entry->name));
+            aw_var *order = aw_item(aw.procinfo, "sorted_in", 0);
+            size_t count = array->size;
+            aw_sort_entry *keys = aw_snapshot(array, count && order ? aw_text(order->value) : "");
             aw_block *keys_mark = aw.temp;
             size_t keys_left = keys_mark ? keys_mark->left : 0;
             for (size_t i = 0; i < count && !aw.skipping; i++) {
-                aw_set(n->var, aw_input(keys[i]));
+                aw_set(n->var, aw_input(keys[i].key));
                 aw_exec(n->body);
                 if (!aw_advance())
                     break;
@@ -2076,10 +2210,10 @@ static o_num o_awk_init(o_bytes program) {
         aw.previous_locale = uselocale(aw.ctype);
         aw.multibyte = MB_CUR_MAX > 1;
     }
-    aw_var *info = aw_lookup("PROCINFO");
-    aw_set(aw_item(info, "FS", 1), aw_str("FS"));
+    aw.procinfo = aw_lookup("PROCINFO");
+    aw_set(aw_item(aw.procinfo, "FS", 1), aw_str("FS"));
     if (aw.csv)
-        aw_set(aw_item(info, "CSV", 1), aw_num(1));
+        aw_set(aw_item(aw.procinfo, "CSV", 1), aw_num(1));
     else
         aw_record_separator(aw_text(aw.rs->value));
     aw_set(aw_operand(0, 1), aw_str("oawk"));

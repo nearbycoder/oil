@@ -313,6 +313,41 @@ def update_cases():
         )
 
 
+def sort_cases():
+    build = (
+        'a["z"]=7; a["y"]=7; a["a"]="10"; a["5"]=2; a["02"]=0; a["2"]="3";'
+        'a["4"]="abc"; a["q"]="def"; a["8"]="003"; a["-1"]="3"; a["0"]="01";'
+        'a["003foo"]=7; a["y4"]="2e+2"; a["12"]=u;'
+    )
+    for field in ["ind_str", "ind_num", "val_str", "val_num", "val_type"]:
+        for direction in ["asc", "desc"]:
+            order = f"@{field}_{direction}"
+            yield ['BEGIN{' + build + 'PROCINFO["sorted_in"]="' + order + '";'
+                   'for(i in a) print i,a[i]}'], ""
+            yield ['{a[$1]=$2} END{PROCINFO["sorted_in"]="' + order + '";'
+                   'for(i in a) print i,a[i]}'], "z 03\na 3\nb 3.0\n8 3\n9 0003\ny +3\n"
+            for fn in ["asort", "asorti"]:
+                for dest in ["a", "d"]:
+                    yield ['BEGIN{' + build + 'd["old"]=1; n=' + fn + '(a,' + dest + ',"'
+                           + order + '");print n,length(' + dest + '),length(a);'
+                           'for(i=1;i<=n;i++) print i,' + dest + '[i]}'], ""
+    for fn in ["asort", "asorti"]:
+        yield ['BEGIN{' + build + 'n=' + fn + '(a);for(i=1;i<=n;i++)print a[i]}'], ""
+        yield ['BEGIN{d[1]=3;print ' + fn + '(a,d),length(d)}'], ""
+        yield ['BEGIN{print ' + fn + '(a,d,"@missing")}'], ""
+        yield ['BEGIN{a="scalar";print ' + fn + '(a)}'], ""
+    for statement in [
+        'delete a', 'delete a[k]', 'split("a:b:c",a,":")', 'a["extra"]=7', 'a[k]++',
+        'asort(a)', 'PROCINFO["sorted_in"]="@val_type_asc"',
+    ]:
+        yield ['BEGIN{' + build + 'PROCINFO["sorted_in"]="@ind_str_desc";'
+               'for(k in a){print k;' + statement + '}}'], ""
+    yield ['BEGIN{PROCINFO["sorted_in"]="@missing";a[1]=1;for(k in a)print k}'], ""
+    yield ['BEGIN{PROCINFO["sorted_in"]="@missing";for(k in a)print k}'], ""
+    yield ['BEGIN{for(i=1;i<=2000;i++) a[i]=i%173; PROCINFO["sorted_in"]="@val_num_desc";'
+           'for(k in a) print k,a[k]}'], ""
+
+
 def utf8_cases():
     rng = random.Random(81)
     chars = "aéÀİßKıΔΦки猫字हिन्दी🌏🪐⚡️"
@@ -446,6 +481,7 @@ def check():
             extra.append((["-F", ",", '{s+=$2; print NR,NF,$1,length($3),length(RT)} '
                            'END {print s,length($0),$1,$2,length($NF)}', str(path), str(empty)], ""))
         cases = [("C", args, data) for args, data in CASES + records + extra]
+        cases.extend(("C", args, data) for args, data in sort_cases())
         cases.extend(("C.utf8", args, data) for args, data in utf8_cases())
         for locale, args, data in cases:
             replies = []
