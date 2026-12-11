@@ -9,6 +9,7 @@ pub enum Type {
     Unit,
     Entry,
     Json,
+    Outcome,
 }
 pub const U64: Type = Type::Num(0, u64::MAX);
 impl fmt::Display for Type {
@@ -21,6 +22,7 @@ impl fmt::Display for Type {
             Type::Unit => "unit",
             Type::Entry => "entry",
             Type::Json => "json",
+            Type::Outcome => "result",
         })
     }
 }
@@ -71,6 +73,7 @@ pub enum Kind {
     Call(String, Vec<Expr>),
     Bin(String, Box<Expr>, Box<Expr>),
     Not(Box<Expr>),
+    Match(Box<Expr>, (String, Box<Expr>), (String, Box<Expr>)),
     If(Box<Expr>, Box<Expr>, Box<Expr>),
     Block(Vec<(Option<String>, Expr)>, Box<Expr>),
     Unit,
@@ -166,7 +169,8 @@ pub fn lex(src: &str) -> Result<Vec<Token<'_>>> {
 }
 
 const KEYWORDS: &[&str] = &[
-    "fn", "export", "let", "if", "else", "for", "fold", "in", "with", "true", "false", "needs",
+    "match", "fn", "export", "let", "if", "else", "for", "fold", "in", "with", "true", "false",
+    "needs",
 ];
 fn ident(t: &str) -> bool {
     t.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') && !KEYWORDS.contains(&t)
@@ -277,7 +281,8 @@ impl<'a> Parser<'a> {
             "unit" => Type::Unit,
             "entry" => Type::Entry,
             "json" => Type::Json,
-            _ => return Err(self.err("expected u64, bool, bytes, unit, entry or json")),
+            "result" => Type::Outcome,
+            _ => return Err(self.err("expected u64, bool, bytes, unit, entry, json or result")),
         };
         self.i += 1;
         Ok(t)
@@ -386,6 +391,22 @@ impl<'a> Parser<'a> {
                 let e = self.expr(1)?;
                 self.need(")")?;
                 e.kind
+            }
+            "match" => {
+                self.i += 1;
+                let subject = Box::new(self.expr(1)?);
+                self.need("{")?;
+                let mut arm = |tag: &str| -> Result<_> {
+                    self.need(tag)?;
+                    self.need("(")?;
+                    let binding = self.name()?;
+                    self.need(")")?;
+                    Ok((binding, Box::new(self.block()?)))
+                };
+                let ok = arm("ok")?;
+                let err = arm("err")?;
+                self.need("}")?;
+                Kind::Match(subject, ok, err)
             }
             "if" => {
                 self.i += 1;

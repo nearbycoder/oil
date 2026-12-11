@@ -14,6 +14,8 @@ pub const BUILTINS: &[Builtin] = &{
         Builtin { name, args, result }
     }
     [
+        op("ok", &[U64], Outcome),
+        op("err", &[U64], Outcome),
         op("wrap_add", &[U64, U64], U64),
         op("wrap_sub", &[U64, U64], U64),
         op("wrap_mul", &[U64, U64], U64),
@@ -208,6 +210,13 @@ impl Env {
         }
     }
 }
+fn join(a: Type, b: Type, at: usize) -> Result<Type> {
+    if let (Num(x, y), Num(u, v)) = (a, b) {
+        return Ok(Num(x.min(u), y.max(v)));
+    }
+    expect(b, a, at)?;
+    Ok(a)
+}
 fn expect(found: Type, want: Type, at: usize) -> Result<()> {
     if found == want || matches!((found,want),(Num(a,b),Num(lo,hi)) if lo<=a && b<=hi) {
         return Ok(());
@@ -275,6 +284,15 @@ impl Context<'_> {
                 }
                 self.infer(last, &local)
             }
+            Kind::Match(test, yes, no) => {
+                expect(self.infer(test, env)?, Outcome, test.at)?;
+                let branch = |(key, body): &(String, Box<Expr>)| -> Result<Type> {
+                    let mut local = env.clone();
+                    local.bind(key, U64, at)?;
+                    self.infer(body, &local)
+                };
+                join(branch(yes)?, branch(no)?, no.1.at)
+            }
             Kind::If(cond, yes, no) => {
                 expect(self.infer(cond, env)?, Bool, cond.at)?;
                 let mut left = env.clone();
@@ -283,11 +301,7 @@ impl Context<'_> {
                 right.assume(cond, false);
                 let a = self.infer(yes, &left)?;
                 let b = self.infer(no, &right)?;
-                if let (Num(x, y), Num(u, v)) = (a, b) {
-                    return Ok(Num(x.min(u), y.max(v)));
-                }
-                expect(b, a, no.at)?;
-                Ok(a)
+                join(a, b, no.at)
             }
             Kind::Bin(op, l, r) => {
                 let a = self.infer(l, env)?;

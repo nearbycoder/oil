@@ -24,6 +24,7 @@ pub fn module(src: &str) -> Result<String> {
         let newline = closing
             || prev.starts_with("//")
             || prev == ";"
+            || (prev == "}" && t == "err")
             || (prev == "{" && !effects)
             || (prev == "}" && indent == 0 && matches!(t, "fn" | "export"))
             || (comment && !out.is_empty() && src[..tok.at].ends_with('\n'));

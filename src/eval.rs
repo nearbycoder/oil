@@ -8,6 +8,7 @@ enum Value<'a> {
     N(u64),
     B(bool),
     S(&'a [u8]),
+    Tagged(bool, u64),
     Unit,
 }
 use Value::*;
@@ -48,6 +49,7 @@ pub fn run(module: &[Function], name: &str, args: &[String]) -> Result<Vec<u8>> 
         N(n) => n.to_string().into_bytes(),
         B(b) => b.to_string().into_bytes(),
         S(s) => s.to_vec(),
+        Tagged(ok, n) => format!("{}({n})", if ok { "ok" } else { "err" }).into_bytes(),
         Unit => b"unit".to_vec(),
     })
 }
@@ -78,6 +80,15 @@ impl<'a> Machine<'a> {
             Kind::Unit => Unit,
             Kind::Var(name) => vars[name.as_str()],
             Kind::Not(x) => B(self.expr(x, vars, d)? == B(false)),
+            Kind::Match(test, yes, no) => {
+                let Tagged(ok, val) = self.expr(test, vars, d)? else {
+                    return Err(internal());
+                };
+                let (name, body) = if ok { yes } else { no };
+                let mut scope = vars.clone();
+                scope.insert(name, N(val));
+                self.expr(body, &scope, d)?
+            }
             Kind::If(c, y, n) => {
                 let branch = if self.expr(c, vars, d)? == B(true) {
                     y
@@ -166,6 +177,8 @@ impl<'a> Machine<'a> {
                     .map(|arg| self.expr(arg, vars, d))
                     .collect::<Result<Vec<_>>>()?;
                 match (name.as_str(), args.as_slice()) {
+                    ("ok", [N(n)]) => Tagged(true, *n),
+                    ("err", [N(n)]) => Tagged(false, *n),
                     ("wrap_add", [N(a), N(b)]) => N(a.wrapping_add(*b)),
                     ("wrap_sub", [N(a), N(b)]) => N(a.wrapping_sub(*b)),
                     ("wrap_mul", [N(a), N(b)]) => N(a.wrapping_mul(*b)),

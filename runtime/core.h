@@ -74,3 +74,10 @@ static inline o_num o_decimal_or(o_bytes b, o_num fallback) {
     }
     return value;
 }
+
+typedef struct {
+    o_bool ok;
+    o_num value;
+} o_result;
+static inline o_result o_ok(o_num value) { return (o_result){1, value}; }
+static inline o_result o_err(o_num code) { return (o_result){0, code}; }

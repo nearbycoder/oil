@@ -8,6 +8,7 @@ fn ty(t: Type) -> &'static str {
         Type::Bytes => "o_bytes",
         Type::Unit => "o_unit",
         Type::Entry => "o_entry",
+        Type::Outcome => "o_result",
         Type::Json => "o_json",
     }
 }
@@ -148,6 +149,14 @@ impl Emitter<'_> {
                 } else {
                     format!("({{ __auto_type lhs{id} = {l}; lhs{id} {op} {r}; }})")
                 }
+            }
+            Kind::Match(test, (ok, yes), (err, no)) => {
+                format!(
+                    "({{ o_result r{id} = {}; r{id}.ok ? ({{ o_num v_{ok}=r{id}.value; {}; }}) : ({{ o_num v_{err}=r{id}.value; {}; }}); }})",
+                    self.expr(test),
+                    self.expr(yes),
+                    self.expr(no)
+                )
             }
             Kind::If(cond, yes, no) => format!(
                 "({} ? {} : {})",

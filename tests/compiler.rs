@@ -362,3 +362,18 @@ fn wasm_hosts_use_the_compiled_examples() {
             .unwrap(),
     );
 }
+
+#[test]
+fn result_requires_both_arms() {
+    reject("fn f()->u64{match ok(1){ok(n){n}}}", "E002");
+    reject("fn f()->u64{match err(2){ok(x){x}err(n){false}}}", "E020");
+    reject("fn f()->u64{match 1{ok(x){x}err(n){n}}}", "E020");
+    let src = include_str!("../examples/quota.oil");
+    assert_eq!(success(oil(&["run", "-"], src)), "90\n0\n");
+    assert_eq!(
+        success(oil(&["eval", "-", "charge", "10", "0"], src)),
+        "err(1)\n"
+    );
+    let d = tempdir().unwrap();
+    build(src, &d.path().join("quota.wasm"), true);
+}

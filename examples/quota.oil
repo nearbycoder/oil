@@ -1,0 +1,23 @@
+fn charge(balance: u64, cost: u64) -> result {
+    if balance < 100 {
+        err(1)
+    } else {
+        ok(sat_sub(balance, cost))
+    }
+}
+
+export fn remaining(balance: u64, cost: u64) -> u64 {
+    match charge(balance, cost) {
+        ok(value) {
+            value
+        }
+        err(code) {
+            0
+        }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    print(remaining(120, 30));
+    print(remaining(50, 10))
+}
