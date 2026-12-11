@@ -126,6 +126,27 @@ for (const runner of runners) {
 reject(" ".repeat(4095) + "\0", /zero byte in source 4095/);
 reject(" ".repeat(4096) + "\0", /zero byte in source 4096/);
 
+const bits = compile(`
+export fn ones(x:u64)->u64{count_ones(x)}
+export fn leading(x:u64)->u64{leading_zeros(x)}
+export fn trailing(x:u64)->u64{trailing_zeros(x)}
+export fn width(x:u64)->u64{64-leading_zeros(x)}
+`).api;
+for (let i = 0n; i < 64n; i++) {
+  const x = 1n << i;
+  assert.equal(bits.ones(x), 1n);
+  assert.equal(bits.ones(mask ^ x), 63n);
+  assert.equal(bits.leading(x), 63n - i);
+  assert.equal(bits.trailing(x), i);
+  assert.equal(bits.width(x), i + 1n);
+}
+assert.equal(bits.leading(0n), 64n);
+assert.equal(bits.trailing(0n), 64n);
+assert.equal(bits.ones(0n), 0n);
+reject("export fn bad()->u64{leading_zeros(true)}", /argument type mismatch/);
+reject("export fn bad()->u64{count_ones(1,2)}", /wrong argument count/);
+reject("export fn trailing_zeros()->u64{0}", /reserved function/);
+
 const ops = compile(`
     // Cover guarded division, operator precedence, and block-local inference.
     fn allowed(n:u64, d:u64)->bool { d != 0 && n >= d }

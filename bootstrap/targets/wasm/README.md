@@ -55,6 +55,8 @@ checked coordinates, a zero-safe average, a predicate and wrapping arithmetic.
 - Expressions support decimal integers, booleans, parentheses, function calls,
   `if` with `else`, comparisons, `!`, short-circuit `&&` and `||`, bitwise
   `&`, `^`, `|`, and unsigned `+`, `-`, `*`, `/`, `%`.
+- `count_ones`, `leading_zeros` and `trailing_zeros` take one u64. The
+  checker tracks the result in 0 through 64.
 - Arithmetic requires provable bounds. Multiplication requires a zero factor
   or both upper bounds to fit 32 bits. Use `wrap_add`, `wrap_sub` or
   `wrap_mul` for modular arithmetic. Use `sat_add` to clamp at the unsigned
