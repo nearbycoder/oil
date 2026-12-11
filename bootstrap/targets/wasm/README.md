@@ -64,7 +64,9 @@ checked coordinates, a zero-safe average, a predicate and wrapping arithmetic.
   `wrap_mul` for modular arithmetic. Use `sat_add` to clamp at the unsigned
   maximum and `sat_sub` to clamp at zero. Direct comparisons with zero
   refine divisors in the corresponding branch. A proof ends at the branch
-  boundary.
+  boundary. A direct `x > y` comparison between bindings can prove
+  `x - y` and `x - 1 - y` in the true branch. The false branch of
+  `x <= y` provides the same proof.
 - `ok(n)` and `err(code)` require a statically bounded 63-bit unsigned
   payload. A `result` crosses the host boundary as an i64 whose low bit
   is 0 for success or 1 for error. In JavaScript use

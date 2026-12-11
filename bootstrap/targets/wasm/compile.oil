@@ -10,7 +10,10 @@ fn type_name() -> u64 needs { native } {
 fn value(t: u64, lo: u64, hi: u64) -> unit needs { native } {
     set(8, t);
     set(9, lo);
-    set(10, hi)
+    set(10, hi);
+    // A value has no symbolic origin unless the producer says otherwise.
+    set(19, 0);
+    set(20, 0)
 }
 
 fn unknown(t: u64) -> unit needs { native } {
@@ -289,6 +292,35 @@ fn product_fits(a: u64, b: u64) -> bool {
     if b > 0 { a <= max_u64() / b } else { true }
 }
 
+// An active conditional can prove that one immutable binding exceeds
+// another. Its proof is attached to the precise then/else continuation;
+// once that frame changes phase the relation is no longer visible.
+fn above(larger: u64, smaller: u64) -> bool needs { native } {
+    fold i in range(cell(6)) with proven = false {
+        let base = add(331000, mul(add(i, 1), 12));
+        let state = cell(base);
+        proven || ((state == 8 || state == 9) && get(base, 10) == state &&
+            get(base, 8) == larger && (smaller == 0 || get(base, 9) == smaller))
+    }
+}
+
+// Slots 19 and 20 describe a bare binding or a binding minus one. If
+// x > y then both x - y and (x - 1) - y are representable. Never
+// apply this proof after another arithmetic operation or a branch join.
+fn subtraction_safe(low: u64, high: u64) -> bool needs { native } {
+    low >= high || (field(8) != 0 && (
+        (field(9) == 0 && high <= 1 && above(field(8), 0)) ||
+        (cell(19) != 0 && cell(20) == 0 && above(field(8), cell(19)))))
+}
+
+fn difference(ll: u64, lh: u64, rl: u64, rh: u64) -> unit needs { native } {
+    value(126, sat_sub(ll, rh), sat_sub(lh, rl));
+    if field(8) != 0 && field(9) == 0 && rl == 1 && rh == 1 {
+        set(19, field(8));
+        set(20, 1)
+    }
+}
+
 // A wrapping intrinsic may retain an interval only when every input in
 // its bounds fits without wrapping. Saturating arithmetic is monotonic.
 fn arithmetic_call(opcode: u64) -> unit needs { native } {
@@ -296,6 +328,7 @@ fn arithmetic_call(opcode: u64) -> unit needs { native } {
     let lh = field(7);
     let rl = cell(9);
     let rh = cell(10);
+    let safe = opcode == 125 && subtraction_safe(ll, rh);
     unknown(126);
     if opcode == 1 {
         saturating(true);
@@ -310,9 +343,7 @@ fn arithmetic_call(opcode: u64) -> unit needs { native } {
         if opcode == 124 && lh <= sub(max_u64(), rh) {
             value(126, add(ll, rl), add(lh, rh))
         };
-        if opcode == 125 && ll >= rh {
-            value(126, sub(ll, rh), sub(lh, rl))
-        };
+        if safe { difference(ll, lh, rl, rh) };
         if opcode == 126 && product_fits(lh, rh) {
             value(126, mul(ll, rl), mul(lh, rh))
         }
@@ -375,7 +406,9 @@ fn argument() -> unit needs { native } {
     must(cell(8) == expected, "argument type mismatch");
     if field(3) == 0 {
         save(6, cell(9));
-        save(7, cell(10))
+        save(7, cell(10));
+        save(8, cell(19));
+        save(9, cell(20))
     };
     save(3, add(field(3), 1));
     if eat(",") {
@@ -413,7 +446,8 @@ fn atom() -> unit needs { native } {
                 require(b != 0, "unknown binding", pos(name));
                 emit(32);
                 unsigned(get(b, 2));
-                value(get(b, 1), get(b, 3), get(b, 4))
+                value(get(b, 1), get(b, 3), get(b, 4));
+                if get(b, 1) == 126 { set(19, b) }
             }
         }
     }
@@ -505,16 +539,27 @@ fn reduction(p: u64) -> unit needs { native } {
 }
 
 // For conditionals, phases 8 and 9 are the then and else continuations.
-// Recognize only a whole comparison against literal zero and restore the
-// previous bound at the end of the selected arm.
+// Recognize only a whole comparison between bindings or against zero.
 fn guard(start: u64) -> unit needs { native } {
     save(2, 0);
     save(3, 0);
+    save(10, 0);
     if cursor() == add(start, 3) {
         let reversed = kind(start) == 2;
         let name = if reversed { add(start, 2) } else { start };
         let zero = if reversed { start } else { add(start, 2) };
         let op = add(start, 1);
+        if kind(start) == 1 && kind(add(start, 2)) == 1 {
+            let a = lookup(start);
+            let b = lookup(add(start, 2));
+            if a != 0 && b != 0 && a != b && get(a, 1) == 126 && get(b, 1) == 126 {
+                let left = is_at(op, ">") || is_at(op, "<=");
+                save(8, if left { a } else { b });
+                save(9, if left { b } else { a });
+                if is_at(op, ">") || is_at(op, "<") { save(10, 8) };
+                if is_at(op, ">=") || is_at(op, "<=") { save(10, 9) }
+            }
+        };
         if kind(name) == 1 && is_at(zero, "0") {
             let b = lookup(name);
             if b != 0 && get(b, 1) == 126 && get(b, 3) == 0 && get(b, 4) > 0 {
@@ -542,6 +587,8 @@ fn second_arm() -> unit needs { native } {
     must(field(5) == cell(8), "branch type mismatch");
     if field(6) < cell(9) { set(9, field(6)) };
     if field(7) > cell(10) { set(10, field(7)) };
+    set(19, 0);
+    set(20, 0);
     emit(11);
     phase(2)
 }
@@ -640,6 +687,8 @@ fn infix() -> unit needs { native } {
         save(4, cell(9));
         save(5, cell(10));
         save(6, pos(cursor()));
+        save(8, cell(19));
+        save(9, cell(20));
         inc(2);
         if rank < 3 {
             must(cell(8) == 127, "expected bool operand");
@@ -656,14 +705,15 @@ fn arithmetic(op: u64) -> unit needs { native } {
     let lh = field(5);
     let rl = cell(9);
     let rh = cell(10);
+    let safe = op == 125 && subtraction_safe(ll, rh);
     unknown(126);
     if op == 124 {
         require(lh <= sub(max_u64(), rh), "possible addition overflow", field(6));
         value(126, add(ll, rl), add(lh, rh))
     };
     if op == 125 {
-        require(ll >= rh, "possible subtraction underflow", field(6));
-        value(126, sub(ll, rh), sub(lh, rl))
+        require(safe, "possible subtraction underflow", field(6));
+        difference(ll, lh, rl, rh)
     };
     if op == 126 {
         require(product_fits(lh, rh),

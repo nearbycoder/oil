@@ -235,6 +235,30 @@ reject(
 );
 reject("export fn f()->u64{9223372036854775808*2}", /multiplication overflow/);
 
+const order = compile(`
+export fn distance(a:u64,b:u64)->u64 { if a > b { a-b } else { if a < b { b-a } else { 0 } } }
+export fn gap(a:u64,b:u64)->u64 { if b >= a { 0 } else { a-1-b } }
+export fn reverse(a:u64,b:u64)->u64 { if a <= b { 0 } else { wrap_sub(a,1)-b } }
+`).api;
+for (const a of [0n, 1n, 7n, mask])
+  for (const b of [0n, 1n, 3n, mask]) {
+    assert.equal(u64(order.distance(a, b)), a > b ? a - b : b - a);
+    assert.equal(u64(order.gap(a, b)), a > b ? a - b - 1n : 0n);
+    assert.equal(u64(order.reverse(a, b)), a > b ? a - b - 1n : 0n);
+  }
+for (const expr of [
+  "if a>b{b-a}else{0}",
+  "if a>b{a-1-1-b}else{0}",
+  "if a>b{a-c}else{0}",
+  "if a>b||true{a-b}else{0}",
+  "if a>b{(if true{c}else{a})-b}else{0}",
+  "if a>b{a-b}else{a-b}",
+  "let k=if a>b{a-b}else{0}; a-b",
+  "if a>b{(a&0)-b}else{0}",
+  "if a>b{a-wrap_add(b,1)}else{0}",
+])
+  reject(`export fn f(a:u64,b:u64,c:u64)->u64{${expr}}`, /underflow/);
+
 const ops = compile(`
     // Cover guarded division, operator precedence, and block-local inference.
     fn allowed(n:u64, d:u64)->bool { d != 0 && n >= d }
