@@ -6,9 +6,9 @@ fn path_value(n: u64) -> bytes needs { native } {
 }
 
 fn child(name: u64, length: u64, prefix: u64) -> u64 needs { native } {
-    let size = add(prefix, length);
+    let size = wrap_add(prefix, length);
     require(size < 4096, "ofd: path too long", size);
-    copy(add(30000, prefix), name, length);
+    copy(wrap_add(30000, prefix), name, length);
     size
 }
 
@@ -21,13 +21,13 @@ fn flush() -> unit needs { native, stdout } {
 
 fn send_one(c: u64) -> unit needs { native, stdout } {
     if cell(34) == 4096 { flush() };
-    set(add(40000, cell(34)), c);
+    set(wrap_add(40000, cell(34)), c);
     inc(34)
 }
 
 fn separator() -> unit needs { native, stdout } {
     if cell(24) == 0 { send_one(47) } else {
-        for i in range(cell(25)) { send_one(cell(add(128, i))) }
+        for i in range(cell(25)) { send_one(cell(wrap_add(128, i))) }
     }
 }
 
@@ -44,15 +44,15 @@ fn formatted_char(start: u64, available: u64) -> u64 needs { native, stdout } {
             if c >= 224 && c < 240 { 3 } else { if c >= 240 && c <= 244 { 4 } else { 0 } }
         };
         let n = fold i in range(3) with size = 1 {
-            let next = add(i, 1);
+            let next = wrap_add(i, 1);
             if size == next && next < width && next < available {
-                let b = cell(add(start, next));
+                let b = cell(wrap_add(start, next));
                 let valid = next > 1 || ((c != 224 || b >= 160) && (c != 237 || b < 160) && (c != 240 || b >= 144) && (c != 244 || b < 144));
-                if valid && continuation(b) { add(size, 1) } else { size }
+                if valid && continuation(b) { wrap_add(size, 1) } else { size }
             } else { size }
         };
         if n == width {
-            for i in range(n) { send_one(cell(add(start, i))) }
+            for i in range(n) { send_one(cell(wrap_add(start, i))) }
         } else {
             send_one(239); send_one(191); send_one(189)
         };
@@ -68,18 +68,18 @@ fn send_path(start: u64, n: u64, directory: bool) -> unit needs { native, stdout
     };
     let ending = if cell(7) == 1 { 0 } else { 10 };
     if cell(24) == 0 {
-        let count = if directory { add(n, 1) } else { n };
-        if add(add(cell(34), count), 1) > 4096 { flush() };
-        let dest = add(40000, cell(34));
+        let count = if directory { wrap_add(n, 1) } else { n };
+        if wrap_add(wrap_add(cell(34), count), 1) > 4096 { flush() };
+        let dest = wrap_add(40000, cell(34));
         copy(dest, start, n);
-        if directory { set(add(dest, n), 47) };
-        set(34, add(cell(34), count));
+        if directory { set(wrap_add(dest, n), 47) };
+        set(34, wrap_add(cell(34), count));
         send_one(ending)
     } else {
         set(47, 0);
         while cell(47) < n {
             let i = cell(47);
-            set(47, add(i, formatted_char(add(start, i), sub(n, i))))
+            set(47, wrap_add(i, formatted_char(wrap_add(start, i), wrap_sub(n, i))))
         };
         if directory { separator() };
         send_one(ending)
@@ -93,15 +93,15 @@ fn before(left: u64, right: u64) -> bool needs { native } {
     let m = cell(left);
     let n = cell(right);
     let limit = if m < n { m } else { n };
-    let a = add(left, 2);
-    let b = add(right, 2);
+    let a = wrap_add(left, 2);
+    let b = wrap_add(right, 2);
     set(42, 0);
-    while cell(42) < limit && cell(add(a, cell(42))) == cell(add(b, cell(42))) {
+    while cell(42) < limit && cell(wrap_add(a, cell(42))) == cell(wrap_add(b, cell(42))) {
         inc(42)
     };
     if cell(42) == limit { m <= n } else {
-        let x = cell(add(a, cell(42)));
-        let y = cell(add(b, cell(42)));
+        let x = cell(wrap_add(a, cell(42)));
+        let y = cell(wrap_add(b, cell(42)));
         x == 47 || (y != 47 && x < y)
     }
 }
@@ -111,30 +111,30 @@ fn bounded(a: u64, b: u64) -> u64 { if a < b { a } else { b } }
 fn merge(start: u64, middle: u64, end: u64) -> unit needs { native } {
     set(43, start);
     set(44, middle);
-    for i in range(sub(end, start)) {
+    for i in range(wrap_sub(end, start)) {
         let left = cell(43);
         let right = cell(44);
         let take_left = right == end || (left < middle && before(cell(left), cell(right)));
         let index = if take_left { 43 } else { 44 };
-        set(add(add(1000, start), i), cell(cell(index)));
+        set(wrap_add(wrap_add(1000, start), i), cell(cell(index)));
         inc(index)
     };
-    copy(start, add(start, 1000), sub(end, start))
+    copy(start, wrap_add(start, 1000), wrap_sub(end, start))
 }
 
 fn sort(count: u64) -> unit needs { native } {
     set(45, 1);
-    let end = add(100000, count);
+    let end = wrap_add(100000, count);
     while cell(45) < count {
         let width = cell(45);
         set(46, 100000);
-        while add(cell(46), width) < end {
-            let mid = add(cell(46), width);
-            let last = bounded(add(mid, width), end);
+        while wrap_add(cell(46), width) < end {
+            let mid = wrap_add(cell(46), width);
+            let last = bounded(wrap_add(mid, width), end);
             merge(cell(46), mid, last);
             set(46, last)
         };
-        set(45, add(width, width))
+        set(45, wrap_add(width, width))
     }
 }
 
@@ -142,8 +142,8 @@ fn pending(order: bool) -> unit needs { native, stdout } {
     let count = cell(35);
     if order { sort(count) };
     for i in range(count) {
-        let record = cell(add(100000, i));
-        send_path(add(record, 2), cell(record), cell(add(record, 1)) == 1)
+        let record = cell(wrap_add(100000, i));
+        send_path(wrap_add(record, 2), cell(record), cell(wrap_add(record, 1)) == 1)
     };
     set(35, 0)
 }
@@ -152,10 +152,10 @@ fn emit(size: u64, directory: bool) -> unit needs { native, stdout } {
     inc(28);
     if cell(6) == 1 { process_exit(0) };
     let skip = if cell(29) == 1 { 0 } else { 2 };
-    let start = add(30000, skip);
-    let n = sub(size, skip);
-    let record = add(105000, cell(41));
-    let next = add(add(record, 2), n);
+    let start = wrap_add(30000, skip);
+    let n = wrap_sub(size, skip);
+    let record = wrap_add(105000, cell(41));
+    let next = wrap_add(wrap_add(record, 2), n);
     // fd streams discovery order once it sees result 1001. Also switch
     // if an unusually long collection outgrows the pending-name arena.
     if cell(40) == 0 && (cell(35) == 1000 || next > 1100000) {
@@ -163,11 +163,11 @@ fn emit(size: u64, directory: bool) -> unit needs { native, stdout } {
         set(40, 1)
     };
     if cell(40) == 1 { send_path(start, n, directory) } else {
-        set(add(100000, cell(35)), record);
+        set(wrap_add(100000, cell(35)), record);
         set(record, n);
-        set(add(record, 1), if directory { 1 } else { 0 });
-        copy(add(record, 2), start, n);
-        set(41, sub(next, 105000));
+        set(wrap_add(record, 1), if directory { 1 } else { 0 });
+        copy(wrap_add(record, 2), start, n);
+        set(41, wrap_sub(next, 105000));
         inc(35)
     }
 }
@@ -175,12 +175,12 @@ fn emit(size: u64, directory: bool) -> unit needs { native, stdout } {
 // Frame fields are the next entry, end, path length with slash, device
 // and inode. Child listings reuse storage after their parent's final entry.
 // Depth starts at one for entries of a search root.
-fn frame(depth: u64) -> u64 { add(50000, wrap_mul(depth, 10)) }
+fn frame(depth: u64) -> u64 { wrap_add(50000, wrap_mul(depth, 10)) }
 
 fn seen(device: u64, inode: u64) -> bool needs { native } {
     fold i in range(cell(30)) with repeat = false {
-        let at = frame(add(i, 1));
-        repeat || (cell(add(at, 3)) == device && cell(add(at, 4)) == inode)
+        let at = frame(wrap_add(i, 1));
+        repeat || (cell(wrap_add(at, 3)) == device && cell(wrap_add(at, 4)) == inode)
     }
 }
 
@@ -192,7 +192,7 @@ fn info(path: bytes, follow: bool) -> bool needs { native, fs } {
 }
 
 fn list(path: bytes, start: u64) -> u64 needs { native, fs } {
-    match dir_read(path, start, sub(4194304, start)) {
+    match dir_read(path, start, wrap_sub(4194304, start)) {
         ok(n) { n }
         err(code) {
             require(code != 27, "ofd: directory workspace exhausted at cell", start);
@@ -202,16 +202,16 @@ fn list(path: bytes, start: u64) -> u64 needs { native, fs } {
 }
 
 fn push(size: u64, first: u64, n: u64) -> unit needs { native } {
-    let slash = cell(add(29999, size)) == 47;
-    if !slash { set(add(30000, size), 47) };
+    let slash = cell(wrap_add(29999, size)) == 47;
+    if !slash { set(wrap_add(30000, size), 47) };
     inc(30);
     require(cell(30) <= 4096, "ofd: directory depth exhausted", cell(30));
     let at = frame(cell(30));
     set(at, first);
-    set(add(at, 1), add(first, n));
-    set(add(at, 2), if slash { size } else { add(size, 1) });
-    set(add(at, 3), cell(46003));
-    set(add(at, 4), cell(46004))
+    set(wrap_add(at, 1), wrap_add(first, n));
+    set(wrap_add(at, 2), if slash { size } else { wrap_add(size, 1) });
+    set(wrap_add(at, 3), cell(46003));
+    set(wrap_add(at, 4), cell(46004))
 }
 
 fn directory(size: u64, path: bytes, selected: bool, start: u64) -> unit needs { native, fs, stdout } {
@@ -227,6 +227,22 @@ fn directory(size: u64, path: bytes, selected: bool, start: u64) -> unit needs {
     }
 }
 
+// A streaming leaf can go straight from the directory record to stdout.
+// The parent prefix stays in the active path. No child snapshot is needed.
+fn send_leaf(name: u64, length: u64, prefix: u64, size: u64) -> unit needs { native, stdout } {
+    let skip = if cell(29) == 1 { 0 } else { 2 };
+    let leading = wrap_sub(prefix, skip);
+    let total = wrap_sub(size, skip);
+    if wrap_add(cell(34), total) >= 4096 { flush() };
+    let dest = wrap_add(40000, cell(34));
+    copy(dest, wrap_add(30000, skip), leading);
+    copy(wrap_add(dest, leading), name, length);
+    let end = wrap_add(dest, total);
+    set(end, if cell(7) == 1 { 0 } else { 10 });
+    set(34, wrap_add(wrap_sub(end, 40000), 1));
+    inc(28)
+}
+
 fn entry(kind: u64, name: u64, length: u64, prefix: u64, next: u64) -> unit needs { native, fs, stdout } {
     let follow = cell(12) == 1;
     let stat = kind == 0 || (follow && (kind == 4 || kind == 10)) || (kind == 8 && (cell(19) == 1 || cell(20) == 1));
@@ -238,13 +254,19 @@ fn entry(kind: u64, name: u64, length: u64, prefix: u64, next: u64) -> unit need
     } else { kind };
     let selected = actual != 0 && cell(30) >= cell(5) && selected_type(actual) && extensions(name, length) && matches(name, length);
     if actual == 4 {
-        let n = add(prefix, length);
+        let n = wrap_add(prefix, length);
         let path = if stat { saved } else { path_value(child(name, length, prefix)) };
         directory(n, path, selected, next)
     } else {
         if selected && (cell(19) == 0 || (actual == 8 && cell(46001) == 0)) && (cell(20) == 0 || actual != 8 || (cell(46000) & 73) != 0) {
-            let size = if stat { add(prefix, length) } else { child(name, length, prefix) };
-            emit(size, false)
+            let size = wrap_add(prefix, length);
+            let protect = cell(29) == 0 && (if prefix == 2 { cell(name) == 45 } else { cell(30002) == 45 });
+            if cell(40) == 1 && cell(24) == 0 && size < 4096 && !protect {
+                send_leaf(name, length, prefix, size)
+            } else {
+                let used = if stat { size } else { child(name, length, prefix) };
+                emit(used, false)
+            }
         }
     }
 }
@@ -252,17 +274,19 @@ fn entry(kind: u64, name: u64, length: u64, prefix: u64, next: u64) -> unit need
 fn step() -> unit needs { native, fs, stdout } {
     let at = frame(cell(30));
     let cursor = cell(at);
-    let limit = cell(add(at, 1));
+    let limit = cell(wrap_add(at, 1));
     if cursor == limit {
-        set(30, sub(cell(30), 1))
+        set(30, wrap_sub(cell(30), 1))
     } else {
-        let name = add(cursor, 1);
+        let name = wrap_add(cursor, 1);
         set(31, name);
-        while cell(cell(31)) != 0 { inc(31) };
+        while cell(cell(31)) != 0 {
+            let next = put_cell(31, wrap_add(cell(31), 1));
+        };
         let end = cell(31);
-        set(at, add(end, 1));
+        set(at, wrap_add(end, 1));
         if cell(0) == 1 || cell(name) != 46 {
-            entry(cell(cursor), name, sub(end, name), cell(add(at, 2)), limit)
+            entry(cell(cursor), name, wrap_sub(end, name), cell(wrap_add(at, 2)), limit)
         }
     }
 }

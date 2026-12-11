@@ -103,6 +103,11 @@ def ordering():
     compare([["-j1"]])
     write("stream")
     compare([["-j1"]], unordered=True)
+    for i in range(20):
+        write(f"-more/child-{i:04}")
+        write(f"-leaf-{i:04}")
+    compare([["-j1", "--print0"], ["-j1"], ["-j1", "--path-separator=::"]],
+            unordered=True)
 
 
 def benchmark():

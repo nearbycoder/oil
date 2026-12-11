@@ -3,8 +3,8 @@
 // plain regex and fixed-string searches their substring behavior.
 fn atom(c: u64) -> unit needs { native } {
     let n = cell(22);
-    if n == 0 || c != 257 || cell(add(23999, n)) != 257 {
-        set(add(24000, n), c);
+    if n == 0 || c != 257 || cell(wrap_add(23999, n)) != 257 {
+        set(wrap_add(24000, n), c);
         inc(22)
     }
 }
@@ -25,7 +25,7 @@ fn pattern(text: bytes) -> unit needs { native } {
     if (regex && !left) || mode == 1 { atom(257) };
     let state = fold i in range(n) with skip = 0 {
         let c = byte_or(text, i, 0);
-        let more = add(i, 1) < n;
+        let more = wrap_add(i, 1) < n;
         if skip == 1 || (i == 0 && left) { 0 } else {
             if skip == 2 {
                 atom(if sensitive { c } else { lower(c) });
@@ -37,7 +37,7 @@ fn pattern(text: bytes) -> unit needs { native } {
                     2
                 } else {
                     if regex && c == 36 && !more { 3 } else {
-                        if regex && c == 46 && byte_or(text, add(i, 1), 0) == 42 {
+                        if regex && c == 46 && byte_or(text, wrap_add(i, 1), 0) == 42 {
                             atom(257);
                             1
                         } else {
@@ -72,8 +72,8 @@ fn matches(start: u64, n: u64) -> bool needs { native } {
         // along the name. No stack growth or recursion on hostile inputs.
         while cell(36) < n {
             let at = cell(37);
-            let c = cell(add(start, cell(36)));
-            let token = if at < tokens { cell(add(24000, at)) } else { 258 };
+            let c = cell(wrap_add(start, cell(36)));
+            let token = if at < tokens { cell(wrap_add(24000, at)) } else { 258 };
             if token == 257 {
                 inc(37);
                 set(38, cell(37));
@@ -85,7 +85,7 @@ fn matches(start: u64, n: u64) -> bool needs { native } {
                 } else {
                     if cell(38) == 0 {
                         set(36, n);
-                        set(37, add(tokens, 1))
+                        set(37, wrap_add(tokens, 1))
                     } else {
                         inc(39);
                         set(36, cell(39));
@@ -95,17 +95,17 @@ fn matches(start: u64, n: u64) -> bool needs { native } {
             }
         };
         let last = cell(37);
-        last == tokens || (add(last, 1) == tokens && cell(add(24000, last)) == 257)
+        last == tokens || (wrap_add(last, 1) == tokens && cell(wrap_add(24000, last)) == 257)
     }
 }
 
 fn suffix(start: u64, n: u64, ext: u64) -> bool needs { native } {
     let length = cell(ext);
-    let dot = sub(sub(n, length), 1);
-    if n <= add(length, 1) || cell(add(start, dot)) != 46 { false } else {
-        let pos = add(add(start, dot), 1);
+    let dot = wrap_sub(wrap_sub(n, length), 1);
+    if n <= wrap_add(length, 1) || cell(wrap_add(start, dot)) != 46 { false } else {
+        let pos = wrap_add(wrap_add(start, dot), 1);
         fold i in range(length) with ok_suffix = true {
-            ok_suffix && lower(cell(add(pos, i))) == cell(add(add(ext, 1), i))
+            ok_suffix && lower(cell(wrap_add(pos, i))) == cell(wrap_add(wrap_add(ext, 1), i))
         }
     }
 }
@@ -114,14 +114,14 @@ fn extensions(start: u64, n: u64) -> bool needs { native } {
     let count = cell(3);
     if count == 0 { true } else {
         fold i in range(count) with found = false {
-            found || suffix(start, n, add(2048, wrap_mul(i, 256)))
+            found || suffix(start, n, wrap_add(2048, wrap_mul(i, 256)))
         }
     }
 }
 
 fn selected_type(kind: u64) -> bool needs { native } {
     if cell(2) != 0 {
-        cell(add(50, kind)) != 0 || (cell(20) == 1 && kind == 8)
+        cell(wrap_add(50, kind)) != 0 || (cell(20) == 1 && kind == 8)
     } else {
         if cell(20) != 0 { kind == 8 } else {
             cell(19) == 0 || kind == 4 || kind == 8

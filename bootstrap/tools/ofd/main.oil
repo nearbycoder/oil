@@ -5,10 +5,10 @@ fn main() -> unit needs { args, fs, native, stdout, stderr } {
         process_exit(0)
     };
     if cell(26) == 2 { print("ofd (freestanding Oil)"); process_exit(0) };
-    pattern(if cell(10) == 0 { "" } else { arg(sub(cell(10), 1)) });
+    pattern(if cell(10) == 0 { "" } else { arg(wrap_sub(cell(10), 1)) });
     if cell(11) == 0 { walk(".") } else {
         for i in range(cell(11)) {
-            if cell(28) < cell(18) { walk(arg(cell(add(256, i)))) }
+            if cell(28) < cell(18) { walk(arg(cell(wrap_add(256, i)))) }
         }
     };
     pending(true);

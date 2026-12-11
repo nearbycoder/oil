@@ -4,24 +4,24 @@ fn set(at: u64, v: u64) -> unit needs { native } {
     let stored = put_cell(at, v);
 }
 
-fn add(a: u64, b: u64) -> u64 { wrap_add(a, b) }
-fn sub(a: u64, b: u64) -> u64 { wrap_sub(a, b) }
-fn inc(at: u64) -> unit needs { native } { set(at, add(cell(at), 1)) }
+fn inc(at: u64) -> unit needs { native } { set(at, wrap_add(cell(at), 1)) }
 
 fn require(valid: bool, message: bytes, value: u64) -> unit needs { native } {
     if !valid { let ignored = fault(message, value); }
 }
 
 fn lower(c: u64) -> u64 {
-    if c >= 65 && c <= 90 { add(c, 32) } else { c }
+    if c >= 65 && c <= 90 { wrap_add(c, 32) } else { c }
 }
 
 fn copy(start: u64, source: u64, count: u64) -> unit needs { native } {
-    for i in range(count) { set(add(start, i), cell(add(source, i))) }
+    for i in range(count) {
+        let saved = put_cell(wrap_add(start, i), cell(wrap_add(source, i)));
+    }
 }
 
 fn load(start: u64, text: bytes, skip: u64, count: u64) -> unit needs { native } {
-    for i in range(count) { set(add(start, i), byte_or(text, add(skip, i), 0)) }
+    for i in range(count) { set(wrap_add(start, i), byte_or(text, wrap_add(skip, i), 0)) }
 }
 
 fn slice(text: bytes, start: u64, size: u64) -> bytes needs { native } {
@@ -34,9 +34,9 @@ fn number(word: bytes) -> u64 needs { native } {
     require(len(word) != 0, "ofd: expected number", 0);
     fold i in range(len(word)) with n = 0 {
         let c = byte_or(word, i, 0);
-        let d = sub(c, 48);
+        let d = wrap_sub(c, 48);
         require(d < 10 && (n < 1844674407370955161 || (n == 1844674407370955161 && d <= 5)), "ofd: invalid number at offset", i);
-        add(wrap_mul(n, 10), d)
+        wrap_add(wrap_mul(n, 10), d)
     }
 }
 
@@ -56,7 +56,7 @@ fn select_type(name: bytes) -> unit needs { native } {
         }
     };
     if kind != 0 {
-        set(add(50, kind), 1);
+        set(wrap_add(50, kind), 1);
         set(2, 1)
     } else {
         if equal(name, "e") || equal(name, "empty") { set(19, 1) } else {
@@ -69,21 +69,21 @@ fn select_type(name: bytes) -> unit needs { native } {
 fn extension(text: bytes) -> unit needs { native } {
     let length = len(text);
     let skip = fold i in range(length) with n = 0 {
-        if i == n && byte_or(text, i, 0) == 46 { add(n, 1) } else { n }
+        if i == n && byte_or(text, i, 0) == 46 { wrap_add(n, 1) } else { n }
     };
-    let size = sub(length, skip);
+    let size = wrap_sub(length, skip);
     require(size <= 255 && cell(3) < 64, "ofd: extension limit", size);
-    let base = add(2048, wrap_mul(cell(3), 256));
+    let base = wrap_add(2048, wrap_mul(cell(3), 256));
     set(base, size);
     for i in range(size) {
-        set(add(base, add(i, 1)), lower(byte_or(text, add(skip, i), 0)))
+        set(wrap_add(base, wrap_add(i, 1)), lower(byte_or(text, wrap_add(skip, i), 0)))
     };
     inc(3)
 }
 
 fn root_arg(index: u64) -> unit needs { native } {
     require(cell(11) < 1024, "ofd: root count limit", cell(11));
-    set(add(256, cell(11)), index);
+    set(wrap_add(256, cell(11)), index);
     inc(11)
 }
 
@@ -163,13 +163,13 @@ fn switch(c: u64, key: bytes, index: u64) -> unit needs { native } {
 
 fn operand(op: u64, index: u64, text: bytes, offset: u64) -> unit needs { native, args } {
     if offset == len(text) {
-        let next = add(index, 1);
+        let next = wrap_add(index, 1);
         require(next < argc(), "ofd: missing option operand at argument", index);
-        set(15, add(next, 1));
+        set(15, wrap_add(next, 1));
         apply(op, arg(next))
     } else {
-        let start = if byte_or(text, offset, 0) == 61 { add(offset, 1) } else { offset };
-        apply(op, slice(text, start, sub(len(text), start)))
+        let start = if byte_or(text, offset, 0) == 61 { wrap_add(offset, 1) } else { offset };
+        apply(op, slice(text, start, wrap_sub(len(text), start)))
     }
 }
 
@@ -181,7 +181,7 @@ fn options() -> unit needs { native, args } {
             let text = arg(i);
             let size = len(text);
             if cell(16) == 1 || size < 2 || byte_or(text, 0, 0) != 45 {
-                if cell(10) == 0 { set(10, add(i, 1)) } else { root_arg(i) }
+                if cell(10) == 0 { set(10, wrap_add(i, 1)) } else { root_arg(i) }
             } else {
                 if equal(text, "--") { set(16, 1) } else {
                     if byte_or(text, 1, 0) == 45 {
@@ -192,11 +192,11 @@ fn options() -> unit needs { native, args } {
                         let op = parameter(0, key);
                         if op != 0 { operand(op, i, text, end) } else { switch(0, text, i) }
                     } else {
-                        let applied = fold j in range(sub(size, 1)) with done = false {
+                        let applied = fold j in range(wrap_sub(size, 1)) with done = false {
                             if done { true } else {
-                                let c = byte_or(text, add(j, 1), 0);
+                                let c = byte_or(text, wrap_add(j, 1), 0);
                                 let op = parameter(c, "");
-                                if op != 0 { operand(op, i, text, add(j, 2)); true } else { switch(c, "", i); false }
+                                if op != 0 { operand(op, i, text, wrap_add(j, 2)); true } else { switch(c, "", i); false }
                             }
                         };
                     }
