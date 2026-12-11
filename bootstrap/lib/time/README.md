@@ -30,6 +30,15 @@ minus sign when `stamp < time_epoch()`, then print the magnitude.
 Use `time_fields(stamp / 86400)` and `time_clock(stamp % 86400)` to
 recover the UTC date and clock.
 
+## Arithmetic
+
+Add [arithmetic.oil](arithmetic.oil) after the calendar. In
+`time_shift_days(day, backward, count)` and
+`time_shift_seconds(stamp, backward, count)`, pass `true` to subtract.
+The origin and result must both fit the calendar, even for zero shifts.
+
+## Tests
+
 Run `./verify.sh` for differential checks against Python's standard
 library. On Linux x64 set `QEMU_AARCH64` to a user-mode emulator for
 execution on ARM64 and byte-for-byte cross checks. On ARM64 set

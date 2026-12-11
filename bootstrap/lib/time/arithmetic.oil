@@ -1,0 +1,21 @@
+// Check the full displacement before changing the origin. In particular,
+// a large u64 must never wrap around to another apparently valid date.
+fn time_can_shift(origin: u64, backward: bool, count: u64, limit: u64) -> bool {
+    origin < limit && if backward { count <= origin } else { count < wrap_sub(limit, origin) }
+}
+
+fn time_displace(origin: u64, backward: bool, count: u64) -> u64 {
+    if backward { wrap_sub(origin, count) } else { wrap_add(origin, count) }
+}
+
+export fn time_shift_days(day: u64, backward: bool, count: u64) -> result {
+    if time_can_shift(day, backward, count, time_day_limit()) {
+        ok(time_displace(day, backward, count) & 4194303)
+    } else { err(1) }
+}
+
+export fn time_shift_seconds(stamp: u64, backward: bool, count: u64) -> result {
+    if time_can_shift(stamp, backward, count, time_stamp_limit()) {
+        ok(time_displace(stamp, backward, count) & 549755813887)
+    } else { err(3) }
+}

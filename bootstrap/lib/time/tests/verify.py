@@ -85,6 +85,17 @@ def weeks():
                 yield (y, w, d), (day,)
 
 
+def shifts():
+    limits = (LIMIT, LIMIT * 86400)
+    for origin in (0, 1, 365, 719162, LIMIT - 1, LIMIT, LIMIT * 86400 - 1, LIMIT * 86400, MAX):
+        for backward in (0, 1):
+            for count in (0, 1, 2, 365, 86400, LIMIT, MAX - origin, MAX):
+                end = origin - count if backward else origin + count
+                expected = tuple(end if origin < n and 0 <= end < n else err
+                                 for n, err in zip(limits, ('e1', 'e3')))
+                yield (origin, backward, count), expected
+
+
 def cycle_digest():
     digest = 0
     start = date(1601, 1, 1).toordinal()
@@ -140,7 +151,7 @@ def programs(directory, name, sources):
 def main():
     with tempfile.TemporaryDirectory() as temp:
         directory = Path(temp)
-        builds = programs(directory, 'calendar', ['calendar.oil', 'tests/probe.oil'])
+        builds = programs(directory, 'calendar', ['calendar.oil', 'arithmetic.oil', 'tests/probe.oil'])
         cycles = programs(directory, 'cycle', ['calendar.oil', 'tests/cycle.oil'])
         reference = cycle_digest()
         for cpu, command in builds.items():
@@ -151,6 +162,7 @@ def main():
             checks += compare(command, 'hms', hms())
             checks += compare(command, 'unix', unix())
             checks += compare(command, 'week', weeks())
+            checks += compare(command, 'shift', shifts())
             digest = int(subprocess.check_output(cycles[cpu], timeout=20))
             if digest != reference:
                 raise AssertionError(f'Gregorian cycle mismatch on {cpu}')
