@@ -33,6 +33,7 @@ fn main() -> unit needs { native, args, stdin, stdout } {
     if equal(arg(0), "mask") { print(packed_mask(0, 65, 0)) };
     if equal(arg(0), "byte") { print(packed_mask(0, 0, 256)) };
     if equal(arg(0), "tail") { print(packed_mask(end, 1, 0)) };
+    if equal(arg(0), "last-pair") { print(packed_find_pair(33554431, 1, 0)) };
     if equal(arg(0), "last") { print(packed_pair_mask(33554431, 1, 0)) };
     if equal(arg(0), "invalid-pair") { print(packed_pair_mask(0, 1, 65536)) };
     if equal(arg(0), "stream") {
@@ -61,6 +62,10 @@ fn main() -> unit needs { native, args, stdin, stdout } {
     expect(packed_set(123, 128), 128);
     expect(packed_find_special(0, 129, 0), 123);
     expect(packed_find(0, 129, 128), 123);
+    expect(packed_find_pair(end, 0, 1), end);
+    expect(packed_find_pair(0, 128, 32833), 122);
+    expect(packed_find_pair(0, 128, 16768), 123);
+    expect(packed_find_pair(0, 128, 12), 128);
     expect(packed_find2(0, 129, 32768), 123);
     expect(packed_copy(512, 0, 129), 129);
     expect(packed_get(635), 128);

@@ -40,6 +40,9 @@ def oracle(source):
                       pos + next((i for i, x in enumerate(part)
                                   if x in (a, b) or x < 32 or x >= 128), size))
                 adjacent = min(size, 127 - start) if size else 0
+                check(f"packed_find_pair({pos},{adjacent},{a + 256 * b})",
+                      pos + next((i for i in range(adjacent)
+                                  if data[start+i:start+i+2] == bytes([a, b])), adjacent))
                 check(f"packed_pair_mask({pos},{adjacent},{a + 256 * b})",
                       sum(1 << i for i in range(adjacent)
                           if data[start + i:start + i + 2] == bytes([a, b])))
@@ -92,7 +95,7 @@ def verify():
                     output = subprocess.check_output([*runner, exe], input=data, timeout=15)
                     assert output == expected
                     continue
-                for case in "get word set value dynamic dest src count find pair mask byte tail last invalid-pair".split():
+                for case in "get word set value dynamic dest src count find pair mask byte tail last last-pair invalid-pair".split():
                     r = subprocess.run([*runner, exe, case], capture_output=True, timeout=5)
                     assert (r.returncode, r.stdout) == (2, b""), (case, r)
                 small = bytes(range(8))
