@@ -85,5 +85,21 @@ def formatting():
     canonical(b"// {} () \xff\n\n\n//x\n//y", b"// {} () \xff\n\n//x\n//y\n")
 
 
+    # Exactly 96 columns stays on one line. A single extra byte expands
+    # the direct comma group, leaving nested calls and strings untouched.
+    for n in [89, 90, 91]:
+        left = b"a" * n
+        flat = b"f(" + left + b", b)\n"
+        wide = b"f(\n    " + left + b",\n    b\n)\n"
+        canonical(flat, wide if n > 90 else flat)
+    canonical(b"outer(" + b"x" * 85 + b", f(a,b), y)",
+              b"outer(\n    " + b"x" * 85 + b",\n    f(a, b),\n    y\n)\n")
+    canonical(b"fn f(a:u64,//first\nb:u64)->unit needs {native,//e\nstdout}{}",
+              b"fn f(\n    a: u64, //first\n    b: u64\n) -> unit needs {\n"
+              b"    native, //e\n    stdout\n} {}\n")
+    canonical(b"fn f()->unit{g(x, // note\nh(2,3))}",
+              b"fn f() -> unit {\n    g(\n        x, // note\n        h(2, 3)\n    )\n}\n")
+
+
 if __name__ == "__main__":
     {"streams": streams, "tokens": tokens, "groups": groups, "format": formatting}[sys.argv[1]]()

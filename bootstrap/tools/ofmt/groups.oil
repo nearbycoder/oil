@@ -23,6 +23,34 @@ fn opener(depth: u64) -> u64 needs { native } {
     cell(wrap_add(63, depth))
 }
 
+fn space_before(i: u64) -> bool needs { native } {
+    let prev = wrap_sub(i, 1);
+    let a = kind(prev);
+    let b = kind(i);
+    let call = b == 40 && a == 256 && !is_word(prev, "if") && !is_word(prev, "while") && !is_word(prev, "match");
+    let joined = a == 40 || (a == 33 && b != 61 && b != 259) || call || (a == 123 && b == 125);
+    b == 258 || (!joined && b != 41 && b != 44 && b != 58 && b != 59)
+}
+
+// In a single pass, accumulate how many bytes all tokens would occupy
+// without any line breaks. The difference at a closer is the flat width
+// of that group. Mark only direct commas so a nested call cannot cause
+// an unrelated parenthesized expression to break across lines.
+fn measure(depth: u64, i: u64, k: u64) -> unit needs { native } {
+    if i > 1 && space_before(i) { add_to(8, 1) };
+    add_to(8, width(i));
+    if k == 40 || k == 123 {
+        set(metadata(i), wrap_mul(cell(8), 4294967296))
+    };
+    if depth > 0 && (k == 44 || k == 258) {
+        let parent = opener(depth);
+        let p = metadata(parent);
+        let flag = if k == 44 { 4194304 } else { 8388608 };
+        set(p, cell(p) | flag);
+        if k == 44 { set(metadata(i), parent) }
+    }
+}
+
 fn close_group(depth: u64, i: u64) -> u64 needs { native } {
     if depth == 0 { stop("ofmt unexpected closer at byte", start_of(i)) };
     let open = opener(depth);
@@ -31,7 +59,9 @@ fn close_group(depth: u64, i: u64) -> u64 needs { native } {
     };
     let flag = if effect(open) { 2097152 } else { 0 };
     set(metadata(i), flag | open);
-    set(metadata(open), flag | i);
+    let marked = cell(metadata(open));
+    let span = wrap_add(1, wrap_sub(cell(8), marked / 4294967296));
+    set(metadata(open), wrap_mul(span, 4294967296) | (marked & 4294967295) | i);
     wrap_sub(depth, 1)
 }
 
@@ -41,10 +71,11 @@ fn groups() -> unit needs { native } {
     let unclosed = fold t in range(cell(4)) with depth = 0 {
         let i = wrap_add(t, 1);
         let k = kind(i);
+        measure(depth, i, k);
         let next = if k == 40 || k == 123 {
             if depth == 2048 { stop("ofmt too deeply nested at byte", start_of(i)) };
             if k == 123 && depth == 0 && is_word(cell(6), "needs") && !is_word(cell(7), "model") {
-                set(metadata(i), 2097152)
+                add_to(metadata(i), 2097152)
             };
             set(wrap_add(64, depth), i);
             wrap_add(depth, 1)

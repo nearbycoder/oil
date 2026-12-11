@@ -6,24 +6,32 @@ fn put(c: u64) -> unit needs { native } {
 
 fn newline(count: u64, depth: u64) -> unit needs { native } {
     for i in range(count) { put(10) };
+    set(12, cell(2));
     for i in range(wrap_mul(depth, 4)) { put(32) }
 }
 
-fn space_before(i: u64) -> bool needs { native } {
-    let prev = wrap_sub(i, 1);
-    let a = kind(prev);
-    let b = kind(i);
-    let call = b == 40 && a == 256 && !is_word(prev, "if") && !is_word(prev, "while") && !is_word(prev, "match");
-    let joined = a == 40 || (a == 33 && b != 61 && b != 259) || call || (a == 123 && b == 125);
-    b == 258 || (!joined && b != 41 && b != 44 && b != 58 && b != 59)
+fn expanded(i: u64) -> bool needs { native } {
+    (cell(metadata(i)) & 16777216) != 0
+}
+
+// Expand a comma list if its closing delimiter would pass byte column 96.
+// Comments inside a list need a separate line even when its width is short.
+fn choose_layout(i: u64) -> unit needs { native } {
+    let info = cell(metadata(i));
+    let column = wrap_sub(cell(2), cell(12));
+    let width_here = wrap_add(column, info / 4294967296);
+    if (info & 8388608) != 0 || ((info & 4194304) != 0 && width_here > 96) {
+        add_to(metadata(i), 16777216);
+        add_to(metadata(partner(i)), 16777216)
+    }
 }
 
 fn opens_block(i: u64) -> bool needs { native } {
-    kind(i) == 123 && !effect(i)
+    (kind(i) == 123 && !effect(i)) || ((kind(i) == 40 || kind(i) == 123) && expanded(i))
 }
 
 fn closes_block(i: u64) -> bool needs { native } {
-    kind(i) == 125 && !effect(i)
+    (kind(i) == 125 && !effect(i)) || ((kind(i) == 41 || kind(i) == 125) && expanded(i))
 }
 
 fn structural_breaks(i: u64, depth: u64) -> u64 needs { native } {
@@ -31,11 +39,12 @@ fn structural_breaks(i: u64, depth: u64) -> u64 needs { native } {
     if closes_block(i) {
         if opens_block(prev) { 0 } else { 1 }
     } else {
-        if closes_block(prev) && depth == 0 && (kind(i) == 258 || is_word(i, "fn") || is_word(i, "export") || is_word(i, "model")) {
+        if kind(prev) == 125 && !effect(prev) && depth == 0 && (kind(i) == 258 || is_word(i, "fn") || is_word(i, "export") || is_word(i, "model")) {
             2
         } else {
             let statement = opens_block(prev) || kind(prev) == 59 || (closes_block(prev) && is_word(i, "err"));
-            if statement || kind(prev) == 258 || kind(i) == 258 { 1 } else { 0 }
+            let separator = kind(prev) == 44 && expanded(partner(prev));
+            if separator || statement || kind(prev) == 258 || kind(i) == 258 { 1 } else { 0 }
         }
     }
 }
@@ -47,7 +56,7 @@ fn line_count(i: u64, depth: u64) -> u64 needs { native } {
     if kind(i) == 258 && breaks(i) == 0 {
         0
     } else {
-        let trailing = kind(prev) == 258 && breaks(prev) == 0 && prev > 1 && closes_block(wrap_sub(prev, 1));
+        let trailing = kind(prev) == 258 && breaks(prev) == 0 && prev > 1 && kind(wrap_sub(prev, 1)) == 125 && !effect(wrap_sub(prev, 1));
         let paragraph = breaks(i) == 2 && (kind(prev) == 258 || kind(prev) == 59) && !closes_block(i);
         if (depth == 0 && trailing && !closes_block(i)) || paragraph {
             2
@@ -69,6 +78,7 @@ fn layout() -> unit needs { native } {
                 if space_before(i) { put(32) }
             }
         };
+        if kind(i) == 40 || (kind(i) == 123 && effect(i)) { choose_layout(i) };
         copy(start_of(i), width(i));
         if opens_block(i) { wrap_add(indent, 1) } else { indent }
     };
