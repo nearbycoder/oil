@@ -39,6 +39,41 @@ export fn known()->u64{24 / len("ν")}
     assert.equal(api.pass(handle), 0n);
     assert.equal(api.size(handle), 0n);
   }
+  const bytesApi = compile(`
+    export fn get(data:bytes,i:u64,fallback:u64)->u64{byte_or(data,i,fallback)}
+    export fn same(a:bytes,b:bytes)->bool{equal(a,b)}
+    export fn read_pair(data:bytes)->u64{byte_or(data,0,0)*256+byte_or(data,1,0)}
+    export fn is_oil(data:bytes)->bool{equal("Oil",data)}
+    export fn nested(data:bytes,i:u64)->u64{
+      byte_or(data,i,byte_or(data,2,777))
+    }
+  `).api;
+  const buffer = new Uint8Array(bytesApi.memory.buffer);
+  buffer.set([79, 105, 108, 0, 255]);
+  assert.equal(bytesApi.is_oil(span(0, 3)), 1);
+  assert.equal(bytesApi.is_oil(span(0, 4)), 0);
+  assert.equal(bytesApi.read_pair(span(0, 3)), 79n * 256n + 105n);
+  assert.equal(bytesApi.nested(span(0, 3), 42n), 108n);
+  assert.equal(bytesApi.nested(span(0, 2), 42n), 777n);
+  assert.equal(bytesApi.get(span(0, 5), 4n, 256n), 255n);
+  assert.equal(bytesApi.get(span(0, 5), 3n, 256n), 0n);
+  assert.equal(bytesApi.get(span(0, 5), 5n, 256n), 256n);
+  assert.equal(bytesApi.get(span(0, 5), -1n, 999n), 999n);
+  assert.equal(bytesApi.get(span(131072, 0), 0n, 999n), 999n);
+  assert.equal(bytesApi.get(span(131071, 2), 0n, 999n), 999n);
+  assert.equal(bytesApi.same(span(131072, 0), span(0, 0)), 1);
+  buffer.set(buffer.subarray(0, 65536), 65536);
+  assert.equal(bytesApi.same(span(0, 65536), span(65536, 65536)), 1);
+  buffer[131071] = 1;
+  assert.equal(bytesApi.same(span(0, 65536), span(65536, 65536)), 0);
+  assert.equal(bytesApi.get(span(65536, 65536), 65535n, 999n), 1n);
+  reject('export fn f()->bool{equal("a",true)}', /argument type mismatch/);
+  reject('export fn f()->u64{byte_or("abc","x",0)}', /argument type mismatch/);
+  reject('export fn f()->u64{byte_or("abc",0)}', /wrong argument count/);
+  reject(
+    'export fn f()->u64{byte_or("abc",4,18446744073709551615)+1}',
+    /addition overflow/,
+  );
   const privateData = compile('export fn n()->u64{len("abc")}').api;
   assert.equal(privateData.n(), 3n);
   assert.equal(privateData.memory, undefined);

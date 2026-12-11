@@ -78,8 +78,8 @@ checked coordinates, a zero-safe average, a predicate and wrapping arithmetic.
 - The generator checks at most 65,536 source bytes, 256 functions, 16
   parameters per function, 64 total slots per function, 512 parser frames,
   524,288 instruction bytes and 1,000,000 module bytes. Slots include both
-  branches, three per fold and two shared temporaries in functions using
-  saturating arithmetic. Identifiers use ASCII letters, digits and
+  branches, three per fold, three per result match and up to three
+  shared temporaries for saturating arithmetic and byte operations. Identifiers use ASCII letters, digits and
   underscores. Line comments start with `//`.
 - This is a separate subset compiler for pure library functions. It does
   not implement records, effects, recursion, while loops or a native
@@ -88,7 +88,10 @@ checked coordinates, a zero-safe average, a predicate and wrapping arithmetic.
 ## Byte strings
 
 `bytes` literals are UTF-8 source bytes. The compiler accepts `\n`, `\r`,
-`\t`, `\\` and `\"` escapes. `len(data)` counts bytes. Any exported
+`\t`, `\\` and `\"` escapes. `len(data)` counts bytes. `byte_or(data, i, fallback)`
+returns the byte at i or the supplied u64 for any out-of-range index.
+`equal(a, b)` compares the length and each byte, including embedded zeros
+in host input. Any exported
 function that takes or returns bytes also makes the fixed two-page
 `memory` export available. A span is an i64 with length in the high 32 bits
 and byte offset in the low 32 bits.

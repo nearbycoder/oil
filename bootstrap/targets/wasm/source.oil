@@ -2,7 +2,7 @@
 // 0..2 source length, token count and cursor. 3..7 functions, exports,
 // active bindings, parser depth, output cursor. 8..10 expression type and bounds.
 // Source starts at 10000, tokens at 100000, descriptors at 300000,
-// bindings at 330000, parser frames at 331000, code at 400000,
+// scratch indices at 320000, bindings at 330000, parser frames at 331000, code at 400000,
 // section scratch at 1000000, completed module at 2000000, decoded literal
 // bytes at 3000000 and per-token literal handles at 3100000.
 // Cell 16 requests byte memory. 17 counts literal bytes and 18 marks

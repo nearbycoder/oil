@@ -36,6 +36,14 @@ fn reserve(t: u64) -> u64 needs { native } {
     slot
 }
 
+// All scratch slots are i64 and only used after evaluating every
+// argument of a primitive. Nested calls cannot clobber a live value.
+fn scratch(i: u64) -> u64 needs { native } {
+    let at = add(320000, add(mul(cell(3), 8), i));
+    if cell(at) == 0 { set(at, add(reserve(126), 1)) };
+    sub(cell(at), 1)
+}
+
 fn bind(name: u64) -> u64 needs { native } {
     require(lookup(name) == 0, "duplicate binding", pos(name));
     let slot = reserve(cell(8));
@@ -65,6 +73,7 @@ fn named(name: u64, spelling: bytes, opcode: u64) -> u64 needs { native } {
 fn intrinsic(name: u64) -> u64 needs { native } {
     named(name, "sat_add", 1) | named(name, "sat_sub", 2) |
     named(name, "ok", 3) | named(name, "err", 4) | named(name, "len", 5) |
+    named(name, "byte_or", 6) | named(name, "equal", 7) |
     named(name, "leading_zeros", 121) | named(name, "trailing_zeros", 122) |
     named(name, "count_ones", 123) | named(name, "wrap_add", 124) |
     named(name, "wrap_sub", 125) | named(name, "wrap_mul", 126)
@@ -75,7 +84,9 @@ fn bit_count(opcode: u64) -> bool { opcode >= 121 && opcode <= 123 }
 fn result_tag(opcode: u64) -> bool { opcode == 3 || opcode == 4 }
 
 fn arity(opcode: u64) -> u64 {
-    if bit_count(opcode) || result_tag(opcode) || opcode == 5 { 1 } else { 2 }
+    if bit_count(opcode) || result_tag(opcode) || opcode == 5 { 1 } else {
+        if opcode == 6 { 3 } else { 2 }
+    }
 }
 
 // Explicit continuations bound the compiler's own stack independently
@@ -200,14 +211,8 @@ fn statements(p: u64) -> unit needs { native } {
 // in range. Both operands have already been evaluated, so all calls in
 // this function can safely reuse the same pair of temporary slots.
 fn saturating(plus: bool) -> unit needs { native } {
-    let d = current_fn();
-    if get(d, 7) == 0 {
-        let a = reserve(126);
-        let b = reserve(126);
-        put(d, 7, b)
-    };
-    let right = get(d, 7);
-    let left = sub(right, 1);
+    let left = scratch(0);
+    let right = scratch(1);
     emit(33); unsigned(right);
     emit(34); unsigned(left);
     emit(32); unsigned(right);
@@ -226,20 +231,69 @@ fn saturating(plus: bool) -> unit needs { native } {
     emit(27)
 }
 
+fn span_length(slot: u64) -> unit needs { native } {
+    emit(32); unsigned(slot); constant(32); emit(136)
+}
+
+// Only called in the branch that proved index < length. Wrapping
+// to i32 discards the length after adding the low offset and index.
+fn span_byte(span: u64, index: u64) -> unit needs { native } {
+    emit(32); unsigned(span); emit(32); unsigned(index);
+    emit(124); emit(167);
+    emit(49); emit(0); emit(0)
+}
+
+fn byte_lookup() -> unit needs { native } {
+    let span = scratch(0);
+    let index = scratch(1);
+    let otherwise = scratch(2);
+    emit(33); unsigned(otherwise);
+    emit(33); unsigned(index);
+    emit(33); unsigned(span);
+    emit(32); unsigned(index);
+    span_length(span);
+    emit(84); emit(4); emit(126);
+    span_byte(span, index);
+    emit(5); emit(32); unsigned(otherwise); emit(11);
+    value(126, 0, if cell(10) > 255 { cell(10) } else { 255 })
+}
+
+fn equal_spans() -> unit needs { native } {
+    let a = scratch(0);
+    let b = scratch(1);
+    let i = scratch(2);
+    emit(33); unsigned(b); emit(33); unsigned(a);
+    span_length(a); span_length(b); emit(81);
+    emit(4); emit(127);
+    constant(0); emit(33); unsigned(i);
+    emit(2); emit(64); emit(3); emit(64);
+    // Stop at the common length or the first unequal byte.
+    emit(32); unsigned(i); span_length(a); emit(81); emit(13); emit(1);
+    span_byte(a, i); span_byte(b, i); emit(82); emit(13); emit(1);
+    emit(32); unsigned(i); constant(1); emit(124); emit(33); unsigned(i);
+    emit(12); emit(0); emit(11); emit(11);
+    emit(32); unsigned(i); span_length(a); emit(81);
+    emit(5); emit(65); emit(0); emit(11);
+    unknown(127)
+}
+
 fn builtin_call(opcode: u64) -> unit needs { native } {
     if result_tag(opcode) {
         must(cell(10) <= 9223372036854775807, "result requires a proven 63-bit payload");
         constant(1); emit(134);
         if opcode == 4 { constant(1); emit(132) };
         unknown(5)
-    } else {
-        if opcode == 5 {
-            constant(32); emit(136);
-            set(8, 126)
-        } else {
-            if opcode < 3 { saturating(opcode == 1) } else { emit(opcode) };
-            if bit_count(opcode) { value(126, 0, 64) } else { unknown(126) }
-        }
+    };
+    if opcode == 5 {
+        constant(32); emit(136);
+        set(8, 126)
+    };
+    if opcode == 6 { byte_lookup() };
+    if opcode == 7 { equal_spans() };
+    if opcode < 3 { saturating(opcode == 1); unknown(126) };
+    if opcode >= 121 {
+        emit(opcode);
+        if bit_count(opcode) { value(126, 0, 64) } else { unknown(126) }
     }
 }
 
@@ -277,7 +331,7 @@ fn argument() -> unit needs { native } {
     let expected = if field(5) == 0 {
         slot_type(field(2), field(3))
     } else {
-        if field(5) == 5 { 3 } else { 126 }
+        if field(5) == 5 || field(5) == 7 || (field(5) == 6 && field(3) == 0) { 3 } else { 126 }
     };
     must(cell(8) == expected, "argument type mismatch");
     save(3, add(field(3), 1));
