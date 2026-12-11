@@ -53,6 +53,21 @@ def program():
                      (1, MASK), (1 << 63, 1 << 63)] + [
                          (rng.getrandbits(64), rng.getrandbits(64)) for _ in range(64)]:
             check(f"do_{op}({a},{b})", oracle(a, b))
+    # Every power, adjacent nonpowers and all register-width boundaries.
+    for shift in range(64):
+        divisor = 1 << shift
+        functions.append(f"fn q{shift}(n:u64)->u64{{n/{divisor}}}")
+        functions.append(f"fn r{shift}(n:u64)->u64{{n%{divisor}}}")
+        for n in (0, divisor-1, divisor, divisor+1, MASK, rng.getrandbits(64)):
+            check(f"q{shift}({n})", n // divisor)
+            check(f"r{shift}({n})", n % divisor)
+        check(f"{MASK}/{divisor+1}", MASK // (divisor+1))
+        check(f"{MASK}%{divisor+1}", MASK % (divisor+1))
+    # Constant-valued blocks can still have effects. Preserve both operands.
+    check("put_cell(3,1024)/(if true {let side=put_cell(3,5); 8} else {8})", 128)
+    check("cell(3)", 5)
+    check("put_cell(2,8192)/8%31", 1024 % 31)
+    check("cell(2)", 8192)
     functions.append("fn roundtrip(i:u64,v:u64)->u64 needs{native}{"
                      "let result=put_cell(i,v);wrap_add(cell(i),result)}")
     check("roundtrip(4194303,313)", 626)
