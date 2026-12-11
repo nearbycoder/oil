@@ -1,5 +1,6 @@
 """Check the native usage engine against installed GNU du on the same tree."""
 
+import errno
 import os
 import resource
 import subprocess
@@ -191,6 +192,39 @@ def check_scaling(check):
         check(["apparent-size", "block-size=3", "all", "total"], ["sizes"], **variables)
 
 
+def check_unit_transitions(work, check):
+    # GNU rounds up, including just below a unit transition. Compare the
+    # byte before, at and after every tenths boundary through 10 units, the
+    # promotion cutoff and an integral boundary in the three-digit range.
+    folder = work / "transitions"
+    folder.mkdir()
+    for base, mode in ((1000, "si"), (1024, "human-readable")):
+        for power in range(1, 7):
+            unit = base ** power
+            boundaries = {unit - unit // base, 11 * unit, 99 * unit, 100 * unit}
+            boundaries.update(unit * tenth // 10 for tenth in range(10, 101))
+            sizes = sorted({value + delta for value in boundaries for delta in (-1, 0, 1)
+                            if value + delta < 2 ** 63})
+            paths = []
+            for size in sizes:
+                path = folder / str(size)
+                with path.open("wb") as f:
+                    try:
+                        f.truncate(size)
+                    except OSError as error:
+                        # Some filesystems cannot represent an exabyte
+                        # sparse file. Keep testing all representable sizes.
+                        if error.errno not in (errno.EFBIG, errno.EINVAL):
+                            raise
+                        path.unlink()
+                        break
+                paths.append(str(path.relative_to(work)))
+            if paths:
+                check(["bytes", mode, "total", "null"], paths)
+                for path in paths:
+                    (work / path).unlink()
+
+
 def verify():
     OUT.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=OUT) as tmp:
@@ -333,11 +367,13 @@ def verify():
         wide.mkdir(parents=True)
         for i in range(720):
             path = wide / (str(i) + "-" + "x" * (i % 191))
-            if i % 39:
-                path.write_bytes(b"a" * (i % 17))
-            else:
+            if not i % 39:
                 path.mkdir()
-                (path / "child").write_bytes(b"child")
+                path /= "child"
+            # Fresh small writes on a compressed filesystem can switch
+            # from delayed allocation to inline between the two scans.
+            with path.open("wb") as f:
+                f.truncate(1 + i % 17)
         for opts in (["bytes", "all", "null"], ["inodes", "all", "exclude=*xx"],
                      ["summarize", "count-links"], ["separate-dirs", "block-size=1"]):
             check([*opts, "total"], ["wide"])
@@ -378,6 +414,7 @@ def verify():
             check(["apparent-size", "all"], ["sizes"], **variables)
             check(["bytes", "all"], ["sizes"], **variables)
         check_scaling(check)
+        check_unit_transitions(work, check)
 
         for pattern in ("", "*", ".*", "tree", "child", "child/", "*/nested", "nested/hole",
                         "tree/*/hole", "tree/*/*", "child/*", "?ile", "[fl]*", "line*break"):
