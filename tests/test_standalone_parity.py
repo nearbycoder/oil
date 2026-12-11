@@ -340,5 +340,66 @@ class Offline(unittest.TestCase):
         self.assertEqual(parity.status(self.report), 2)
 
 
+class Baseline(unittest.TestCase):
+    def report(self, *observations):
+        records = [
+            parity.compare(case(name=str(index)), native, oil)
+            for index, (native, oil) in enumerate(observations)
+        ]
+        return {
+            "target": parity.HOST,
+            "runner": {"kind": "native"},
+            "limits": parity.LIMITS,
+            "selection": {"case": "", "tools": []},
+            "groups": {"ogrep-files": {"available": len(records)}},
+            "references": {"ogrep": {"name": "rg", "version": "v", "sha256": "0" * 64}},
+            "build": {
+                "target_seed_sha256": "1" * 64,
+                "sources": {"ogrep": {"file.oil": "2" * 64}},
+                "images": {"ogrep": "3" * 64},
+            },
+            "records": records,
+            "summary": parity.summary(records),
+        }
+
+    def test_new_and_changed_failures_even_with_unchanged_totals(self):
+        good = (Capture(0), Capture(0))
+        bad = (Capture(0), Capture(1))
+        different = (Capture(0), Capture(1, b"a"))
+        previous = self.report(good, bad, bad)
+        current = self.report(bad, good, different)
+        current["build"]["sources"]["ogrep"]["file.oil"] = "5" * 64
+        current["build"]["images"]["ogrep"] = "6" * 64
+        delta = parity.progress(previous, current)
+        current["comparison"] = delta
+        self.assertEqual(parity.status(current), 1)
+        for index, key in enumerate(["regressions", "fixed", "changed_failures"]):
+            self.assertEqual(delta[key], [{"group": "ogrep-files", "name": str(index)}])
+
+    def test_native_drift_and_diagnostics_disclosed_without_false_regression(self):
+        previous = self.report((Capture(0, b"/tmp/a"), Capture(1, b"", b"error 1")))
+        current = self.report((Capture(0, b"/tmp/b"), Capture(1, b"", b"error 2")))
+        self.assertEqual(parity.status(current), 1)
+        current["comparison"] = parity.progress(previous, current)
+        self.assertEqual(parity.status(current), 0)
+        self.assertEqual(len(current["comparison"]["changed_native"]), 1)
+        self.assertEqual(current["summary"]["total"]["different"], 1)
+
+    def test_incompatible_inputs_and_incomplete_observations(self):
+        ok = self.report((Capture(0), Capture(0)))
+        bad = self.report((Capture(2), None))
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            parity.progress(bad, ok)
+        bad["comparison"] = parity.progress(ok, bad)
+        self.assertEqual(parity.status(bad), 2)
+        for field in ["target", "limits", "selection", "runner", "groups", "references"]:
+            with self.assertRaisesRegex(ValueError, field):
+                parity.progress({**ok, field: None}, ok)
+        changed = copy.deepcopy(ok)
+        changed["build"]["images"]["ogrep"] = "7" * 64
+        with self.assertRaisesRegex(ValueError, "image changed"):
+            parity.progress(ok, changed)
+
+
 if __name__ == "__main__":
     unittest.main()

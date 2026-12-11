@@ -2,12 +2,15 @@
 
   python3 bench/standalone_parity.py --json > x64.json
   python3 bench/standalone_parity.py --check x64.json --details
+  python3 bench/standalone_parity.py --baseline x64.json --json > next.json
   python3 bench/standalone_parity.py --target linux-arm64 --details
   python3 bench/standalone_parity.py --tool ogrep --case context
 
 Linux x64 hosts can execute x64 directly and ARM64 through qemu-aarch64.
 Exit 0 means all selected cases match, 1 indicates differences and 2 means
-there are invalid inputs or incomplete observations.
+there are invalid inputs or incomplete observations. With --baseline, exit 1
+means new differences or changed Oil failures. Use matching targets, filters,
+native binaries and fixture sets. Oil and its self-hosted compiler may change.
 """
 
 import argparse
@@ -492,9 +495,51 @@ def load_report(path, *, current=True):
     try:
         report = json.loads(path.read_text())
         validate(report, current=current)
+        # Recompute any comparison using the requested baseline, never a cached delta.
+        report.pop("comparison", None)
         return report
     except (KeyError, TypeError, AttributeError, ValueError) as exc:
         raise ValueError(f"{path}: invalid parity report ({exc})") from exc
+
+
+def progress(previous, current):
+    """Compare reports validated against the same suite, allowing Oil changes."""
+    for field in ("target", "runner", "limits", "selection", "groups", "references"):
+        require(previous[field] == current[field], f"incompatible baseline {field}")
+    require(status(previous) != 2, "incomplete baseline")
+    before = previous["build"]
+    after = current["build"]
+    if before["target_seed_sha256"] == after["target_seed_sha256"]:
+        for tool in previous["references"]:
+            if list(before["sources"][tool].items()) == list(after["sources"][tool].items()):
+                require(
+                    before["images"][tool] == after["images"][tool],
+                    f"image changed without new inputs for {tool}",
+                )
+    changes = {
+        "prior_matches": previous["summary"]["total"]["match"],
+        "prior_images": before["images"],
+        "fixed": [],
+        "regressions": [],
+        "changed_failures": [],
+        "changed_native": [],
+    }
+    for old, new in zip(previous["records"], current["records"], strict=True):
+        scenario = {"group": new["group"], "name": new["name"]}
+        if new["result"] in ("error", "skipped"):
+            continue  # These always fail the run, even when present in a baseline.
+        # Native output may include run-specific values (e.g. paths and times).
+        # Preserve both exact gates, and disclose drift independently.
+        if old["native"]["sha256"] != new["native"]["sha256"]:
+            changes["changed_native"].append(scenario)
+        if old["result"] != new["result"]:
+            bucket = "fixed" if new["result"] == "match" else "regressions"
+            changes[bucket].append(scenario)
+        elif new["result"] == "different" and any(
+            new["oil"][field] != old["oil"][field] for field in ("status", "sha256")
+        ):
+            changes["changed_failures"].append(scenario)
+    return changes
 
 
 def describe(report, details=False):
@@ -513,6 +558,17 @@ def describe(report, details=False):
     print(
         f"Each process has {TIMEOUT} seconds and {PIPE_LIMIT} bytes per output pipe. Stderr is diagnostic only."
     )
+    if delta := report.get("comparison"):
+        print(
+            f"Baseline matched {delta['prior_matches']}/{total['selected']}. "
+            f"{len(delta['fixed'])} fixed, {len(delta['regressions'])} new differences, "
+            f"{len(delta['changed_failures'])} changed Oil failures, "
+            f"{len(delta['changed_native'])} changed native outputs."
+        )
+        for key in ("regressions", "changed_failures", "fixed", "changed_native"):
+            if details or key in ("regressions", "changed_failures"):
+                for case in delta[key]:
+                    print(f"  {key}  {case['group']} / {case['name']}")
     for row in report["records"]:
         if row["result"] in ("skipped", "error") or (details and row["result"] == "different"):
             print(
@@ -530,6 +586,8 @@ def status(report):
     stats = report["summary"]["total"]
     if stats["error"] or stats["skipped"]:
         return 2
+    if delta := report.get("comparison"):
+        return int(bool(delta["regressions"] or delta["changed_failures"]))
     return int(bool(stats["different"]))
 
 
@@ -538,6 +596,9 @@ def main(argv=None):
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("--target", choices=(HOST, ARM), help="default linux-x64")
+    parser.add_argument(
+        "--baseline", type=Path, help="gate on new differences or changed Oil failures"
+    )
     parser.add_argument(
         "--check", type=Path, help="validate a report and rebuild its images offline"
     )
@@ -551,12 +612,15 @@ def main(argv=None):
     mode.add_argument("--details", action="store_true", help="show each difference and diagnostic")
     args = parser.parse_args(argv)
     try:
+        prior = load_report(args.baseline, current=False) if args.baseline else None
         if args.check:
             if args.target or args.tool or args.case or args.qemu:
                 parser.error("--check uses the target and selection from the report")
             report = load_report(args.check)
         else:
             report = measure(args.target or HOST, args.tool, args.case, args.qemu)
+        if prior is not None:
+            report["comparison"] = progress(prior, report)
         if args.json:
             print(json.dumps(report, indent=2))
         else:
