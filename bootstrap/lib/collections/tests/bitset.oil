@@ -1,0 +1,40 @@
+fn test_bitset() -> unit needs { native } {
+    for i in range(131) {
+        let capacity = i + 1;
+        let words = (capacity + 63) / 64;
+        let arena = value(coll_arena(wrap_sub(4194298, words), wrap_add(6, words)));
+        let h = value(bitset_new(arena, capacity));
+        expect(coll_space(arena), 0);
+        expect(bitset_next(h, 0), capacity);
+        failure(bitset_has(h, capacity), 4);
+        failure(bitset_insert(h, 18446744073709551615), 4);
+        failure(bitset_remove(h, capacity), 4);
+        failure(bitset_next(h, capacity + 1), 4);
+        failure(bitset_insert(arena, 0), 2);
+        failure(set_has(h, 1), 2);
+        for index in range(capacity) {
+            expect(bitset_has(h, index), 0);
+            expect(bitset_insert(h, index), 1);
+            expect(bitset_insert(h, index), 0);
+            expect(bitset_has(h, index), 1);
+            expect(bitset_next(h, index), index)
+        };
+        expect(coll_space(h), 0);
+        expect(bitset_next(h, capacity), capacity);
+        for index in range(capacity) {
+            expect(bitset_next(h, 0), index);
+            expect(bitset_remove(h, index), 1);
+            expect(bitset_remove(h, index), 0)
+        };
+        expect(coll_len(h), 0);
+        expect(bitset_next(h, 0), capacity)
+    };
+    let arena = value(coll_arena(0, 65542));
+    let h = value(bitset_new(arena, 4194303));
+    expect(coll_space(arena), 0);
+    expect(bitset_insert(h, 4194302), 1);
+    expect(bitset_next(h, 0), 4194302);
+    expect(bitset_next(h, 4194303), 4194303);
+    expect(bitset_clear(h), 0);
+    expect(bitset_next(h, 0), 4194303)
+}

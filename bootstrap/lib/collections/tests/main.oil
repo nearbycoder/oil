@@ -6,5 +6,6 @@ fn main() -> unit needs { native } {
     test_heap_build();
     test_set();
     test_map();
-    test_counts()
+    test_counts();
+    test_bitset()
 }
