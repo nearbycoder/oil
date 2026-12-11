@@ -64,5 +64,85 @@
     "args": ["-nc", "[input, [inputs]]"],
     "stdin": "1\n2\n3\n",
     "status": 0
+  },
+  {
+    "name": "ojq string and JSON variables keep distinct types",
+    "args": ["-nc", "--arg", "s", "false", "--argjson", "j", "{\"value\":false}", "[$s, $j.value, $ARGS.named]"],
+    "stdin": "",
+    "status": 0
+  },
+  {
+    "name": "ojq repeated named argument keeps its first binding",
+    "args": ["-n", "--arg", "x", "first", "--arg", "x", "second", "$x"],
+    "stdin": "",
+    "status": 0
+  },
+  {
+    "name": "ojq string arguments preserve spaces and empty values",
+    "args": ["-nc", "--args", "$ARGS.positional", "two words", "", "123", "null"],
+    "stdin": "",
+    "status": 0
+  },
+  {
+    "name": "ojq JSON arguments decode nested values",
+    "args": ["-nc", "--jsonargs", "$ARGS.positional", "42", "[true,null]", "{\"x\":\"ok\"}"],
+    "stdin": "",
+    "status": 0
+  },
+  {
+    "name": "ojq rawfile preserves text and trailing newlines",
+    "args": ["-n", "--rawfile", "note", "note.txt", "$note"],
+    "stdin": "",
+    "status": 0,
+    "files": {
+      "note.txt": "café\n\n"
+    }
+  },
+  {
+    "name": "ojq slurpfile binds every JSON value in order",
+    "args": ["-nc", "--slurpfile", "rows", "rows.json", "$rows"],
+    "stdin": "",
+    "status": 0,
+    "files": {
+      "rows.json": "{\"a\":1}\n[2,3]\nfalse"
+    }
+  },
+  {
+    "name": "ojq filter file uses a named argument for each record",
+    "args": ["--argjson", "factor", "4", "-f", "scale.jq"],
+    "stdin": "3\n5\n",
+    "status": 0,
+    "files": {
+      "scale.jq": "# scale each value\n. * $factor\n"
+    }
+  },
+  {
+    "name": "ojq library path resolves a local include",
+    "args": ["-L", ".", "include \"offset\"; shifted"],
+    "stdin": "8\n",
+    "status": 0,
+    "files": {
+      "offset.jq": "def shifted: . + 7;\n"
+    }
+  },
+  {
+    "name": "ojq stdin between files reports source names and line numbers",
+    "args": ["-c", "[input_filename, input_line_number, .]", "left.json", "-", "right.json"],
+    "stdin": "9\n",
+    "status": 0,
+    "files": {
+      "left.json": "1\n2\n",
+      "right.json": "3\n"
+    }
+  },
+  {
+    "name": "ojq slurp combines named files and skips implicit stdin",
+    "args": ["-sc", ".", "one.json", "two.json"],
+    "stdin": "99\n",
+    "status": 0,
+    "files": {
+      "one.json": "1\n2\n",
+      "two.json": "3\n"
+    }
   }
 ]
