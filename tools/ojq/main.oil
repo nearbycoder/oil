@@ -4,6 +4,8 @@ extern fn jq_option(name: bytes, key: bytes, value: bytes) -> u64 needs { native
 extern fn jq_init(filter: bytes) -> u64 needs { native };
 extern fn jq_input(path: bytes) -> u64 needs { native };
 extern fn jq_finish() -> u64 needs { native };
+extern fn jq_missing(name: bytes) -> u64 needs { native };
+extern fn jq_unknown(name: bytes, abbreviated: bool) -> u64 needs { native };
 fn help() -> unit needs { stdout } {
     print("Usage: ojq [options] [filter] [file ...]");
     print("       ojq [options] -f script [file ...]");
@@ -120,7 +122,7 @@ fn parameter(state: Scan, i: u64, name: bytes, tail: bytes, count: u64, queue: b
         sat_add(first, count)
     };
     if next > argc() {
-        stop(2)
+        advance(state, next, jq_missing(name))
     } else {
         let code = if queue {
             0
@@ -176,7 +178,7 @@ fn option_word(state: Scan, i: u64, word: bytes, queue: bool) -> Scan needs { na
         } else {
             // The host also accepts "compact" internally. jq requires the full spelling.
             if equal(word, "--compact") {
-                stop(2)
+                advance(state, argc(), jq_unknown("compact", false))
             } else {
                 option(state, i, skip(word, 2), "", queue)
             }
@@ -187,7 +189,12 @@ fn option_word(state: Scan, i: u64, word: bytes, queue: bool) -> Scan needs { na
             if consumed(flags, i) {
                 flags
             } else {
-                option(flags, i, short_name(at(cluster, j)), skip(cluster, j + 1), queue)
+                let name = short_name(at(cluster, j));
+                if len(name) == 0 {
+                    advance(flags, argc(), jq_unknown(take(skip(cluster, j), 1), true))
+                } else {
+                    option(flags, i, name, skip(cluster, j + 1), queue)
+                }
             }
         }
     }
@@ -261,7 +268,7 @@ fn run(state: Scan) -> u64 needs { native, args, fs, stdin, stdout } {
         state.status
     } else {
         if state.status == 0 && state.script && state.filter == argc() {
-            2
+            finish(jq_missing("from-file"))
         } else {
             let status = if state.status != 0 {
                 state.status

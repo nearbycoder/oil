@@ -154,7 +154,9 @@ def main():
                 reference,
             )
             if check_stderr:
-                assert actual.stderr.replace(b"ojq:", b"jq:") == reference.stderr, (
+                normalized = actual.stderr.replace(b"ojq:", b"jq:")
+                normalized = normalized.replace(b"Use ojq --help", b"Use jq --help")
+                assert normalized == reference.stderr, (
                     args, actual.stderr, reference.stderr
                 )
             count += 1
@@ -234,11 +236,11 @@ def main():
             "binary",
         ):
             compare(["--" + option, "."], '"λ" {"z":[123],"a":5}'.encode())
-        compare(["--unknown", "."])
-        compare(["--compact", "."], b"null")
-        compare(["--indent=3", "."], b"null")
-        compare(["-nXr", "1"])
-        compare([".", "-x"], b"true")
+        compare(["--unknown", "."], check_stderr=True)
+        compare(["--compact", "."], b"null", check_stderr=True)
+        compare(["--indent=3", "."], b"null", check_stderr=True)
+        compare(["-nXr", "1"], check_stderr=True)
+        compare([".", "-x"], b"true", check_stderr=True)
 
         compare(["-nc", "--arg", "s", "hello", "--argjson", "j", '{"k":2}', "[$s,$j,$ARGS]"])
         compare(["-n", "--arg", "x", "", "$x", "--arg", "x", "second"])
@@ -251,16 +253,19 @@ def main():
         compare(["-n", "$ARGS", "--jsonargs", "true", "-2", '[1, "x"]'])
         compare(["-n", "--args", "$ARGS", "1", "--jsonargs", "2", "--args", "3"])
         compare(["[$ARGS, .]", "a.json", "--args", "value", "--arg", "x", "-", "-c"])
-        compare(["-n", "--jsonargs", "$ARGS", "not-json"])
-        compare(["-n", "--argjson", "v", "{", "$v"])
-        compare(["-n", "--rawfile", "v", "missing", "$v"])
+        compare(["-n", "--jsonargs", "$ARGS", "not-json"], check_stderr=True)
+        compare(["-n", "--argjson", "v", "{", "$v"], check_stderr=True)
+        compare(["-n", "--rawfile", "v", "missing", "$v"], check_stderr=True)
+        (root / "invalid input").write_text('{"x":true}\n{"x":}\n')
+        for path in ("invalid input", ".", "missing"):
+            compare(["-n", "--slurpfile", "v", path, "$v"], check_stderr=True)
         for option in ("arg", "argjson", "rawfile", "slurpfile"):
-            compare(["--" + option])
-            compare([".", "--" + option, "x"], b"1")
-        compare(["--indent"])
+            compare(["--" + option], check_stderr=True)
+            compare([".", "--" + option, "x"], b"1", check_stderr=True)
+        compare(["--indent"], check_stderr=True)
         compare(["--indent", "4"], b"[1,2]")
         for indent in ("-1", "-01", "-0", "0", "+4", "4", "7", "8", "-2", "x", "+-1"):
-            compare([".", "--indent", indent], b'{"a":[1,2]}')
+            compare([".", "--indent", indent], b'{"a":[1,2]}', check_stderr=True)
 
         (root / "twice.jq").write_text(". * 2")
         (root / "-script").write_text("[$ARGS, .]")
@@ -279,9 +284,14 @@ def main():
         compare(['include "math"; twice', "a.json", "-L", "lib", "b.json"])
         compare(["-Lmissing", "-Llib", 'include "math"; twice'], b"2")
         compare(["-f", "broken.jq"], b"1")
-        compare(["-f", "absent.jq"])
-        for option in ("-L", "-cL", "--library-path", "-f", "-cf", "--from-file"):
+        (root / "nul.jq").write_bytes(b".\x00+1")
+        for path in ("absent.jq", "nul.jq", "."):
+            compare(["-f", path], check_stderr=True)
+        for option in ("-L", "-cL", "--library-path"):
+            compare([option], b"1", check_stderr=True)
+        for option in ("-f", "-cf", "--from-file"):
             compare([option], b"1")
+            assert b"--from-file" in run(ojq, [option], b"1").stderr
         for option in ("-h", "--help", "-nh", "-V", "--version", "--build-configuration"):
             result = run(ojq, [option, "--bad"], b"invalid json")
             assert result.returncode == 0 and b"ojq" in result.stdout and not result.stderr, result

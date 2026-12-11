@@ -32,6 +32,48 @@ static o_num oq_error(int code, const char *message) {
     return oq.error = code;
 }
 
+static o_num oq_usage(void) {
+    fputs("Use ojq --help for help with command-line options,\n"
+          "or see the jq manpage, or online docs at https://jqlang.org\n", stderr);
+    return oq.error = 2;
+}
+
+static o_num o_jq_unknown(o_bytes option, o_bool abbreviated) {
+    fputs(abbreviated ? "ojq: Unknown option -" : "ojq: Unknown option --", stderr);
+    fwrite(option.p, 1, option.n, stderr);
+    fputc('\n', stderr);
+    return oq_usage();
+}
+
+static o_num o_jq_missing(o_bytes name) {
+    if (o_equal(name, O_BYTES("library-path")))
+        fputs("-L takes a parameter: (e.g. -L /search/path or -L/search/path)\n", stderr);
+    else if (o_equal(name, O_BYTES("indent")))
+        fputs("ojq: --indent takes one parameter\n", stderr);
+    else if (o_equal(name, O_BYTES("from-file")))
+        fputs("ojq: --from-file requires a filter filename\n", stderr);
+    else {
+        const char *type = o_equal(name, O_BYTES("arg")) ? "value" :
+                           o_equal(name, O_BYTES("argjson")) ? "text" : "filename";
+        fputs("ojq: --", stderr);
+        fwrite(name.p, 1, name.n, stderr);
+        fputs(" takes two parameters (e.g. --", stderr);
+        fwrite(name.p, 1, name.n, stderr);
+        fprintf(stderr, " varname %s)\n", type);
+    }
+    return oq_usage();
+}
+
+// Consume libjq's failure while preserving its filename or parser position.
+static o_num oq_load_error(jv failure) {
+    jv message = jv_invalid_get_msg(failure);
+    fputs(jv_get_kind(message) == JV_KIND_STRING ? jv_string_value(message) :
+                                                   "could not load file", stderr);
+    fputc('\n', stderr);
+    jv_free(message);
+    return oq.error = 2;
+}
+
 static void oq_prepare(void) {
     if (!oq.ready) {
         oq.named = jv_object();
@@ -54,7 +96,7 @@ static jv oq_file(o_bytes path, int raw) {
 
 static o_num o_jq_option(o_bytes name, o_bytes key, o_bytes value) {
     oq_prepare();
-    if (key.n > INT_MAX || value.n > INT_MAX)
+    if (name.n > INT_MAX || key.n > INT_MAX || value.n > INT_MAX)
         return oq_error(2, "argument too long");
     if (oq.vm)
         return oq_error(2, "cannot set options after compilation");
@@ -103,8 +145,10 @@ static o_num o_jq_option(o_bytes name, o_bytes key, o_bytes value) {
         oq.indent_set = 1;
     } else if (OQ_IS("indent")) {
         o_num spaces = o_decimal_or(value, 8);
-        if (spaces > 7)
-            return oq_error(2, "--indent requires -1 through 7");
+        if (spaces > 7) {
+            fputs("ojq: --indent takes a number between -1 and 7\n", stderr);
+            return oq_usage();
+        }
         oq.indent = JV_PRINT_INDENT_FLAGS((int)spaces);
         oq.indent_set = 1;
     } else if (OQ_IS("from-file")) {
@@ -127,15 +171,21 @@ static o_num o_jq_option(o_bytes name, o_bytes key, o_bytes value) {
         else
             data = oq_text(value);
         if (!jv_is_valid(data)) {
+            if (OQ_IS("rawfile") || OQ_IS("slurpfile")) {
+                fprintf(stderr, "ojq: Bad JSON in --%.*s %.*s %.*s: ",
+                        (int)name.n, name.p, (int)key.n, key.p, (int)value.n, value.p);
+                return oq_load_error(data);
+            }
             jv_free(data);
-            return oq_error(2, "could not read argument");
+            fprintf(stderr, "ojq: invalid JSON text passed to --%.*s\n", (int)name.n, name.p);
+            return oq_usage();
         }
         if (positional)
             oq.positional = jv_array_append(oq.positional, data);
         else
             oq.named = jv_object_set(oq.named, oq_text(key), data);
     } else
-        return oq_error(2, "unknown option");
+        return o_jq_unknown(name, 0);
 #undef OQ_IS
     return 0;
 }
@@ -219,10 +269,16 @@ static o_num o_jq_init(o_bytes filter) {
     char *source;
     if (oq.script) {
         jv script = jv_load_file(oq.script, 1);
-        source = jv_is_valid(script)
-                     ? oq_cstring((o_bytes){(const unsigned char *)jv_string_value(script),
-                                            jv_string_length_bytes(jv_copy(script))})
-                     : NULL;
+        if (!jv_is_valid(script)) {
+            fputs("ojq: ", stderr);
+            return oq_load_error(script);
+        }
+        o_bytes text = oq_view(script);
+        if (memchr(text.p, 0, text.n)) {
+            jv_free(script);
+            return oq_error(2, "program file contains NUL bytes");
+        }
+        source = oq_cstring(text);
         jv_free(script);
     } else {
         source = oq_cstring(filter);
