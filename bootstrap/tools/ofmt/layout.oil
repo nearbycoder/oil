@@ -15,7 +15,7 @@ fn space_before(i: u64) -> bool needs { native } {
     let b = kind(i);
     let call = b == 40 && a == 256 && !is_word(prev, "if") && !is_word(prev, "while") && !is_word(prev, "match");
     let joined = a == 40 || (a == 33 && b != 61 && b != 259) || call || (a == 123 && b == 125);
-    !joined && b != 41 && b != 44 && b != 58 && b != 59
+    b == 258 || (!joined && b != 41 && b != 44 && b != 58 && b != 59)
 }
 
 fn opens_block(i: u64) -> bool needs { native } {
@@ -26,16 +26,33 @@ fn closes_block(i: u64) -> bool needs { native } {
     kind(i) == 125 && !effect(i)
 }
 
-fn line_count(i: u64, depth: u64) -> u64 needs { native } {
+fn structural_breaks(i: u64, depth: u64) -> u64 needs { native } {
     let prev = wrap_sub(i, 1);
     if closes_block(i) {
         if opens_block(prev) { 0 } else { 1 }
     } else {
-        if closes_block(prev) && depth == 0 && (is_word(i, "fn") || is_word(i, "export") || is_word(i, "model")) {
+        if closes_block(prev) && depth == 0 && (kind(i) == 258 || is_word(i, "fn") || is_word(i, "export") || is_word(i, "model")) {
             2
         } else {
             let statement = opens_block(prev) || kind(prev) == 59 || (closes_block(prev) && is_word(i, "err"));
             if statement || kind(prev) == 258 || kind(i) == 258 { 1 } else { 0 }
+        }
+    }
+}
+
+// A comment on the same line stays attached, including after punctuation.
+// Keep one intentional blank between statement or comment paragraphs.
+fn line_count(i: u64, depth: u64) -> u64 needs { native } {
+    let prev = wrap_sub(i, 1);
+    if kind(i) == 258 && breaks(i) == 0 {
+        0
+    } else {
+        let trailing = kind(prev) == 258 && breaks(prev) == 0 && prev > 1 && closes_block(wrap_sub(prev, 1));
+        let paragraph = breaks(i) == 2 && (kind(prev) == 258 || kind(prev) == 59) && !closes_block(i);
+        if (depth == 0 && trailing && !closes_block(i)) || paragraph {
+            2
+        } else {
+            structural_breaks(i, depth)
         }
     }
 }

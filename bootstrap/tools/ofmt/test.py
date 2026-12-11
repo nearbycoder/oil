@@ -75,5 +75,15 @@ def formatting():
               b"let r = fold j in range(2) with sum = ok(1) {\n    sum\n};\n")
 
 
+    canonical(b"fn a()->unit{}// old\n// new\nfn b()->unit{}",
+              b"fn a() -> unit {} // old\n\n// new\nfn b() -> unit {}\n")
+    canonical(b"fn a()->unit{}\r\n \t // new  \r\n fn b()->unit{}\r\n",
+              b"fn a() -> unit {}\n\n// new  \nfn b() -> unit {}\n")
+    canonical("// π\nfn f()->unit{\n// ☕\nlet a=1;// in body  \n\n\nprint(a)}".encode(),
+              "// π\nfn f() -> unit {\n    // ☕\n    let a = 1; // in body  \n\n    print(a)\n}\n".encode())
+    canonical(b"x/ // slash after divide\n2;//eof", b"x / // slash after divide\n2; //eof\n")
+    canonical(b"// {} () \xff\n\n\n//x\n//y", b"// {} () \xff\n\n//x\n//y\n")
+
+
 if __name__ == "__main__":
     {"streams": streams, "tokens": tokens, "groups": groups, "format": formatting}[sys.argv[1]]()
