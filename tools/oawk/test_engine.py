@@ -47,6 +47,23 @@ CASES = [
     (['{for (i=1;i<=NF;++i) {j=0; while(j++<2) s=s $i} print s,$0}'], "ab c\nd\n"),
     (['BEGIN {for(i=1;i<=2000;i++) a[i]="key-"i; print a[1],a[2000]}'], ""),
     (["{for(i=0;i<5;i++){if(NR==1) next; print i; exit 7}} END {print i,NR}"], "a\nb\nc\n"),
+    (["BEGIN {for(;;i++) {if(i==6) break; if(i%2) continue; print i} print i}"], ""),
+    (["BEGIN {while(++i<7) {if(i==4) break; if(i==1) continue; print i} print i}"], ""),
+    (["BEGIN {do {i++; if(i<3)continue; print i} while(i<4); do j++; while(0); print j}"], ""),
+    (
+        ["BEGIN {for(i=0;i<3;i++){for(j=0;j<5;j++){if(j==2)break; n++} print i,j,n}}"],
+        "",
+    ),
+    (
+        ['{a[$1]++} END {for(k in a){if(k=="x")continue; n+=a[k]} print n}'],
+        "x\na\na\nb\n",
+    ),
+    (["{for(i=0;i<4;++i){while(1){next} print i}} END{print NR,i}"], "a\nb\n"),
+    (["BEGIN {break}"], ""),
+    (["BEGIN {if(0)continue}"], ""),
+    (["BEGIN {while() print 2}"], ""),
+    (["BEGIN {for(i=0;) print 1}"], ""),
+    (["BEGIN {do print 1}"], ""),
 ]
 
 

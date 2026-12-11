@@ -72,6 +72,9 @@ enum {
     AW_ARRAY,
     AW_FORIN,
     AW_LOOP,
+    AW_DO,
+    AW_BREAK,
+    AW_CONTINUE,
     AW_CALL,
     AW_PRINTF
 };
@@ -80,6 +83,7 @@ static struct {
     aw_node *rules, *regexes;
     aw_var *buckets[1021];
     int skipping, done, exit_status;
+    int parsing, loop_depth, jump;
     aw_var *vars, *fs, *ofs, *ors, *nr, *fnr, *nf, *filename;
     const char *cursor, *word;
     int token, depth, error, ready, reads;
@@ -95,7 +99,7 @@ static struct {
 
 static _Noreturn void aw_fail(const char *reason) {
     fprintf(stderr, "oawk: %s\n", reason);
-    aw.error = 2;
+    aw.error = aw.parsing ? 1 : 2;
     longjmp(aw.abort, 1);
 }
 static void *aw_resize(void *old, size_t n) {
@@ -455,6 +459,9 @@ static aw_node *aw_expr(int min) {
     else if (aw_take('!'))
         n->a = aw_expr(10);
     else if (aw.token == AW_WORD) {
+        if (aw_keyword("break") || aw_keyword("continue") || aw_keyword("while") ||
+            aw_keyword("do") || aw_keyword("for"))
+            aw_fail("expected expression");
         n->var = aw_lookup(n->word);
         aw_next();
         if (aw_take('[')) {
@@ -522,11 +529,39 @@ static void aw_newlines(void) {
     while (aw.token == ';' && aw.cursor[-1] == '\n')
         aw_next();
 }
+static aw_node *aw_stmt(void);
+static aw_node *aw_loop_body(void) {
+    aw_newlines();
+    if (aw_take(';'))
+        return NULL;
+    aw.loop_depth++;
+    aw_node *body = aw_stmt();
+    aw.loop_depth--;
+    return body;
+}
 static aw_node *aw_stmt(void) {
     if (++aw.depth > 80)
         aw_fail("statement too deep");
     aw_node *stmt;
-    if (aw_keyword("for") || aw_keyword("while")) {
+    if (aw_keyword("break") || aw_keyword("continue")) {
+        if (!aw.loop_depth)
+            aw_fail("loop control outside a loop");
+        stmt = aw_new(aw_keyword("break") ? AW_BREAK : AW_CONTINUE);
+        aw_next();
+    } else if (aw_keyword("do")) {
+        stmt = aw_new(AW_DO);
+        aw_next();
+        stmt->body = aw_loop_body();
+        if (stmt->body && stmt->body->op != AW_LIST)
+            aw_need(';');
+        aw_newlines();
+        if (!aw_keyword("while"))
+            aw_fail("expected while after do body");
+        aw_next();
+        aw_need('(');
+        stmt->b = aw_expr(1);
+        aw_need(')');
+    } else if (aw_keyword("for") || aw_keyword("while")) {
         int counted = aw_keyword("for");
         stmt = aw_new(AW_LOOP);
         aw_next();
@@ -559,9 +594,7 @@ static aw_node *aw_stmt(void) {
             }
         }
         aw_need(')');
-        aw_newlines();
-        if (!aw_take(';'))
-            stmt->body = aw_stmt();
+        stmt->body = aw_loop_body();
     } else if (aw_keyword("if")) {
         stmt = aw_new(AW_IF);
         aw_next();
@@ -950,28 +983,45 @@ static void aw_printf(aw_node *arg) {
     if (ferror(stdout))
         aw_fail("output error");
 }
+// Consume jumps at the nearest enclosing loop. A continue still advances
+// the for-loop counter. Record-level next and exit pass through every loop.
+static int aw_advance(void) {
+    int advance = !aw.skipping && aw.jump != AW_BREAK;
+    aw.jump = 0;
+    return advance;
+}
 static void aw_exec(aw_node *n) {
-    if (!n || aw.skipping)
+    if (!n || aw.skipping || aw.jump)
         return;
+    if (n->op == AW_BREAK || n->op == AW_CONTINUE) {
+        aw.jump = n->op;
+        return;
+    }
     if (n->op == AW_PRINTF) {
         aw_printf(n->a);
         return;
     }
-    if (n->op == AW_FORIN || n->op == AW_LOOP) {
+    if (n->op == AW_FORIN || n->op == AW_LOOP || n->op == AW_DO) {
         aw_block *mark = aw.temp;
         size_t left = mark ? mark->left : 0;
         if (n->op == AW_FORIN) {
             for (aw_var *entry = n->a->var->items; entry && !aw.skipping; entry = entry->sibling) {
                 aw_set(n->var, aw_input(entry->name));
                 aw_exec(n->body);
+                if (!aw_advance())
+                    break;
                 aw_rewind(mark, left);
             }
         } else {
             if (n->a)
                 aw_eval(n->a);
-            while (!aw.skipping && (!n->b || aw_truth(aw_eval(n->b)))) {
+            int first = n->op == AW_DO;
+            while (first || !n->b || aw_truth(aw_eval(n->b))) {
+                first = 0;
                 aw_exec(n->body);
-                if (n->c && !aw.skipping)
+                if (!aw_advance())
+                    break;
+                if (n->c)
                     aw_eval(n->c);
                 aw_rewind(mark, left);
             }
@@ -998,7 +1048,7 @@ static void aw_exec(aw_node *n) {
         return;
     }
     if (n->op == AW_LIST) {
-        for (aw_node *s = n->a; s; s = s->next)
+        for (aw_node *s = n->a; s && !aw.skipping && !aw.jump; s = s->next)
             aw_exec(s);
         return;
     }
@@ -1074,11 +1124,13 @@ static o_num o_awk_init(o_bytes program) {
     if (aw.ready || aw.error)
         return 2;
     if (setjmp(aw.abort))
-        return 2;
+        return aw.error;
     aw_defaults();
     aw_append(aw_arg(program), program.n);
     aw.cursor = aw.program;
+    aw.parsing = 1;
     aw_parse();
+    aw.parsing = 0;
     aw.ready = 1;
     aw_run(AW_BEGIN);
     return 0;
