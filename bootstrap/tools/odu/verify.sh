@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd -- "$(dirname -- "$0")"
+case "$(uname -sm)" in
+    'Linux x86_64') host=linux-x64; guest=linux-arm64; emulator=${QEMU_AARCH64:-} ;;
+    'Linux aarch64') host=linux-arm64; guest=linux-x64; emulator=${QEMU_X86_64:-} ;;
+    *) echo 'Need a Linux x64 or ARM64 host' >&2; exit 1 ;;
+esac
+
+d=$(mktemp -d)
+trap 'rm -rf "$d"' EXIT
+(cd ../.. && sha256sum -c SHA256SUMS)
+compiler="../../seeds/oil-$host"
+build() {
+    local name=$1
+    for target in "$host" "$guest"; do
+        "$compiler" build inodes.oil "$name.oil" -o "$d/$name-$target" --target "$target"
+        if [[ -n $emulator ]]; then
+            "$emulator" "../../seeds/oil-$guest" build inodes.oil "$name.oil" \
+                -o "$d/$name-$target-cross" --target "$target"
+            cmp "$d/$name-$target" "$d/$name-$target-cross"
+        fi
+    done
+}
+
+build test
+verify() {
+    local target=$1
+    shift
+    timeout 30 "$@" "$d/test-$target" >"$d/output"
+    printf 'inode tests passed\n' | cmp - "$d/output"
+    echo "Verified inode accounting on $target"
+}
+verify "$host"
+if [[ -n $emulator ]]; then
+    verify "$guest" "$emulator"
+fi

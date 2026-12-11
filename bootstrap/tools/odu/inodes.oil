@@ -1,0 +1,138 @@
+// A caller-owned table at base. The first six cells hold capacity, count,
+// low and high totals, presence of (0,0), and a private probe cursor.
+// The remaining cells store full (device, inode) pairs in adjacent words.
+// Keep at least one third of the slots empty for linear probing.
+fn odu_slots(capacity: u64) -> u64 {
+    wrap_add(wrap_add(capacity, capacity / 2), 1)
+}
+
+fn odu_cells(capacity: u64) -> u64 {
+    if capacity == 0 || capacity > 1398099 {
+        0
+    } else {
+        wrap_add(6, wrap_mul(2, odu_slots(capacity)))
+    }
+}
+
+fn odu_store(index: u64, value: u64) -> unit needs { native } {
+    let ignored = put_cell(index, value);
+}
+
+fn odu_reset(base: u64, capacity: u64) -> result needs { native } {
+    let words = odu_cells(capacity);
+    if words == 0 || base > wrap_sub(4194304, words) {
+        err(1)
+    } else {
+        for offset in range(words) {
+            odu_store(wrap_add(base, offset), 0)
+        };
+        odu_store(base, capacity);
+        ok(0)
+    }
+}
+
+// Read totals only for initialized tables. Each new entry carries at
+// most once, so the high word is always smaller than the entry count.
+fn odu_count(base: u64) -> u64 needs { native } {
+    cell(wrap_add(base, 1))
+}
+
+fn odu_low(base: u64) -> u64 needs { native } {
+    cell(wrap_add(base, 2))
+}
+
+fn odu_high(base: u64) -> u64 needs { native } {
+    cell(wrap_add(base, 3))
+}
+
+fn odu_total(base: u64) -> u64 needs { native } {
+    if odu_high(base) == 0 { odu_low(base) } else { 18446744073709551615 }
+}
+
+// Mix both words before reducing modulo the slot count. The hash only
+// chooses a starting slot. Every comparison checks both original words.
+fn odu_hash(device: u64, inode: u64) -> u64 {
+    let key = wrap_add(wrap_mul(device, 11400714819323198485), inode);
+    let a = wrap_mul(key ^ (key / 1073741824), 13787848793156543929);
+    let b = wrap_mul(a ^ (a / 134217728), 10723151780598845931);
+    b ^ (b / 2147483648)
+}
+
+fn odu_conflict(slot: u64, device: u64, inode: u64) -> bool needs { native } {
+    let d = cell(slot);
+    let n = cell(wrap_add(slot, 1));
+    (d != 0 || n != 0) && (d != device || n != inode)
+}
+
+// Return the matching or first empty slot. A full lap means the caller
+// corrupted the reserved range. Stop even in that case.
+fn odu_probe(base: u64, slots: u64, device: u64, inode: u64) -> u64 needs { native } {
+    let start = wrap_add(base, 6);
+    let limit = wrap_add(start, wrap_mul(slots, 2));
+    let offset = if slots != 0 { odu_hash(device, inode) % slots } else { 0 };
+    let first = wrap_add(start, wrap_mul(offset, 2));
+    if odu_conflict(first, device, inode) {
+        let scratch = wrap_add(base, 5);
+        let next = wrap_add(first, 2);
+        odu_store(scratch, if next == limit { start } else { next });
+        while cell(scratch) != first && odu_conflict(cell(scratch), device, inode) {
+            let following = wrap_add(cell(scratch), 2);
+            odu_store(scratch, if following == limit { start } else { following })
+        };
+        let last = cell(scratch);
+        if last == first { 0 } else { last }
+    } else {
+        first
+    }
+}
+
+// (0,0) denotes an empty slot, so its membership lives in the header.
+// Check membership before capacity, including for a full table.
+fn odu_insert(base: u64, capacity: u64, device: u64, inode: u64, amount: u64) -> result needs { native } {
+    let zero = device == 0 && inode == 0;
+    let slot = if zero {
+        wrap_add(base, 4)
+    } else {
+        odu_probe(base, odu_slots(capacity), device, inode)
+    };
+    if slot == 0 {
+        err(1)
+    } else {
+        if cell(slot) != 0 || (!zero && cell(wrap_add(slot, 1)) != 0) {
+            ok(0)
+        } else {
+            let count = odu_count(base);
+            if count == capacity {
+                err(2)
+            } else {
+                if zero {
+                    odu_store(slot, 1)
+                } else {
+                    odu_store(slot, device);
+                    odu_store(wrap_add(slot, 1), inode)
+                };
+                odu_store(wrap_add(base, 1), wrap_add(count, 1));
+                let sum = wrap_add(odu_low(base), amount);
+                odu_store(wrap_add(base, 2), sum);
+                if sum < amount {
+                    odu_store(wrap_add(base, 3), wrap_add(odu_high(base), 1))
+                };
+                ok(1)
+            }
+        }
+    }
+}
+
+fn odu_record(base: u64, device: u64, inode: u64, amount: u64) -> result needs { native } {
+    if base >= 4194304 {
+        err(1)
+    } else {
+        let capacity = cell(base);
+        let words = odu_cells(capacity);
+        if words == 0 || base > wrap_sub(4194304, words) || odu_count(base) > capacity {
+            err(1)
+        } else {
+            odu_insert(base, capacity, device, inode, amount)
+        }
+    }
+}
