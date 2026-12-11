@@ -1,0 +1,92 @@
+[
+  {
+    "name": "regex anchors bind to separate alternatives",
+    "args": ["^start|end$"],
+    "stdin": "start here\nrestart now\nthe end\nend here\nrestart at end",
+    "status": 0
+  },
+  {
+    "name": "regex optional suffix and bounded digits",
+    "args": ["^v[0-9]{2,3}(?:-rc[1-9])?$"],
+    "stdin": "v1\nv12\nv123\nv1234\nv42-rc2\nv42-rc0\nv12-rc\n",
+    "status": 0
+  },
+  {
+    "name": "regex repeated groups with shared prefixes",
+    "args": ["^(ab|abc)+d$"],
+    "stdin": "abd\nabcd\nababcabd\nabccd\nad\nd\n",
+    "status": 0
+  },
+  {
+    "name": "regex empty lines between nonempty records",
+    "args": ["^$"],
+    "stdin": "\nfirst\n \n\nlast\n",
+    "status": 0
+  },
+  {
+    "name": "regex horizontal blanks around assignment",
+    "args": ["^[[:alpha:]_][[:alnum:]_]*[[:blank:]]*=[[:blank:]]*[0-9]+$"],
+    "stdin": "x=7\n_count2 \t= 42\n2bad=1\nx=7.0\nx==7\n",
+    "status": 0
+  },
+  {
+    "name": "regex negated class stops at field delimiter",
+    "args": ["^id=[^;]+;ok$"],
+    "stdin": "id=a b;ok\nid=;ok\nid=a;b;ok\nid=z;ok",
+    "status": 0
+  },
+  {
+    "name": "regex nonboundary inside a word",
+    "args": ["\\Bcat\\B"],
+    "stdin": "cat\nscat\ncats\nscatter\n_cat_\n(cat)\n",
+    "status": 0
+  },
+  {
+    "name": "regex nested class intersection",
+    "args": ["^[a-z&&[^aeiou]]+$"],
+    "stdin": "why\nrhythm\nskyline\nb2b\naeiou\n",
+    "status": 0
+  },
+  {
+    "name": "regex case flag scoped to prefix",
+    "args": ["^(?i:warn): [A-Z]+$"],
+    "stdin": "WARN: IO\nwarn: IO\nWarn: Io\nwarn: io\nerror: IO\n",
+    "status": 0
+  },
+  {
+    "name": "regex whole line applies to both alternatives",
+    "args": ["-x", "red|blue"],
+    "stdin": "red flag\nsky blue\nred\nblue\nredblue\nblue \n",
+    "status": 0
+  },
+  {
+    "name": "regex near misses fail both bounds",
+    "args": ["^[A-Z]{2}-\\d{4}$"],
+    "stdin": "A-1234\nAB-123\nABC-1234\nAB-1234x\nAB-12345\n",
+    "status": 1
+  },
+  {
+    "name": "regex unclosed character class",
+    "args": ["[abc"],
+    "stdin": "[abc\na\n",
+    "status": 2
+  },
+  {
+    "name": "regex default engine rejects lookbehind",
+    "args": ["(?<=id=)\\d+"],
+    "stdin": "id=42\nx=32\nid=x\n",
+    "status": 2
+  },
+  {
+    "name": "regex PCRE2 accepts lookbehind",
+    "args": ["-P", "(?<=id=)\\d+"],
+    "stdin": "id=42\nx=32\nid=x\n",
+    "status": 0
+  },
+  {
+    "name": "regex auto engine selects backreference support",
+    "args": ["--engine=auto", "^(\\w+):\\1$"],
+    "stdin": "one:one\none:two\n2:2\nx:xx\n",
+    "status": 0
+  }
+]
