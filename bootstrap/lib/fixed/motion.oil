@@ -66,3 +66,81 @@ export fn fixed_smootherstep(t: u64) -> result {
         }
     }
 }
+
+// Use a Euclidean remainder for positions below the left endpoint.
+fn fixed_periodic(x: u64, lo: u64, hi: u64, mirror: bool) -> result {
+    if !fixed_valid(x) || !fixed_valid(lo) || !fixed_valid(hi) {
+        err(1)
+    } else {
+        let span = wrap_sub(hi, lo);
+        let period = if mirror { wrap_mul(span, 2) } else { span };
+        if period == 0 {
+            err(4)
+        } else {
+            if lo > hi {
+                err(4)
+            } else {
+                let phase = if x >= lo {
+                    wrap_sub(x, lo) % period
+                } else {
+                    wrap_sub(period, wrap_sub(lo, x) % period) % period
+                };
+                let offset = if phase > span { wrap_sub(period, phase) } else { phase };
+                ok(wrap_add(lo, offset) & 9223372036854775807)
+            }
+        }
+    }
+}
+
+export fn fixed_wrap(x: u64, lo: u64, hi: u64) -> result {
+    fixed_periodic(x, lo, hi, false)
+}
+
+export fn fixed_ping_pong(x: u64, lo: u64, hi: u64) -> result {
+    fixed_periodic(x, lo, hi, true)
+}
+
+export fn fixed_move_toward(x: u64, target: u64, step: u64) -> result {
+    if !fixed_valid(x) || !fixed_valid(target) || !fixed_valid(step) {
+        err(1)
+    } else {
+        if step < fixed_zero() {
+            err(9)
+        } else {
+            let limit = fixed_distance(step);
+            let next = if x < target {
+                sat_sub(target, sat_sub(wrap_sub(target, x), limit))
+            } else {
+                wrap_add(target, sat_sub(wrap_sub(x, target), limit))
+            };
+            ok(next & 9223372036854775807)
+        }
+    }
+}
+
+// Count alternate legs without doubling the duration. The largest
+// possible u64 duration is valid for both repeating timeline modes.
+fn fixed_cycle(a: u64, b: u64, elapsed: u64, duration: u64, reverse: bool) -> result {
+    if !fixed_valid(a) || !fixed_valid(b) {
+        err(1)
+    } else {
+        if duration == 0 {
+            err(3)
+        } else {
+            let local = elapsed % duration;
+            if reverse && (elapsed / duration) % 2 == 1 {
+                fixed_lerp_ratio(b, a, local, duration)
+            } else {
+                fixed_lerp_ratio(a, b, local, duration)
+            }
+        }
+    }
+}
+
+export fn fixed_repeat(a: u64, b: u64, elapsed: u64, duration: u64) -> result {
+    fixed_cycle(a, b, elapsed, duration, false)
+}
+
+export fn fixed_alternate(a: u64, b: u64, elapsed: u64, duration: u64) -> result {
+    fixed_cycle(a, b, elapsed, duration, true)
+}

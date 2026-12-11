@@ -166,6 +166,38 @@ def easing():
         }
 
 
+def cycles():
+    rng = Random(591)
+    vectors = list(vector_inputs())
+    for lo, hi in [(Z-10, Z+10), (Z-1, Z), (Z, Z+1), (0, 2*Z), (Z, Z), (Z+1, Z)]:
+        for delta in (-42, -40, -35, -20, -1, 0, 1, 19, 20, 21, 40, 41):
+            vectors.append((max(0, lo+delta), lo, hi, Z+2))
+    times = [(t, d) for d in (0, 1, 2, 100, 2**63, MAX_U64)
+             for t in (0, 1, 100, 150, 200, 205, 2**63, MAX_U64)]
+    for index, (x, lo, hi, step) in enumerate(vectors):
+        t, d = times[index % len(times)] if index % 3 else (rng.getrandbits(64), rng.getrandbits(64))
+        span = hi - lo
+        wrap = ping = "e1"
+        if valid(x, lo, hi):
+            wrap = lo + (x-lo) % span if span > 0 else "e4"
+            ping = hi-abs((x-lo) % (2*span)-span) if span > 0 else "e4"
+        move = "e1"
+        if valid(x, lo, step):
+            move = "e9" if step < Z else x + max(Z-step, min(step-Z, lo-x))
+        repeat = alternate = "e1"
+        if valid(lo, hi):
+            repeat = alternate = "e3"
+            if d:
+                phase = Fraction(t % d, d)
+                yoyo = 1-abs(Fraction(t % (2*d), d)-1)
+                repeat = Z + nearest(lo-Z+phase*span)
+                alternate = Z + nearest(lo-Z+yoyo*span)
+        yield (x, lo, hi, step, t, d), {
+            "wrap": wrap, "ping pong": ping, "move": move,
+            "repeat": repeat, "alternate": alternate,
+        }
+
+
 if __name__ == "__main__":
     groups = {"root": roots}
     groups["lengths"] = lengths
@@ -173,5 +205,6 @@ if __name__ == "__main__":
     groups["directions"] = directions
     groups["hits"] = hits
     groups["easing"] = easing
+    groups["cycles"] = cycles
     count = sum(verify(sys.argv[1:], name, list(cases())) for name, cases in groups.items())
     print(f"{count} geometry and motion comparisons passed for {Path(sys.argv[-1]).name}")

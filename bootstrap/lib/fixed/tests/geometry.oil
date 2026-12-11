@@ -38,5 +38,12 @@ fn main() -> unit needs { args, stdout } {
             probe_emit(fixed_smoothstep(a));
             probe_emit(fixed_smootherstep(a))
         };
+        if equal(group, "cycles") {
+            probe_emit(fixed_wrap(a, b, c));
+            probe_emit(fixed_ping_pong(a, b, c));
+            probe_emit(fixed_move_toward(a, b, d));
+            probe_emit(fixed_repeat(b, c, e, f));
+            probe_emit(fixed_alternate(b, c, e, f))
+        };
     }
 }

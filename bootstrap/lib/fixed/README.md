@@ -167,3 +167,16 @@ error 5 for out-of-range progress.
 * `fixed_smoothstep(t)` uses the cubic with zero endpoint velocities.
   `fixed_smootherstep(t)` uses the quintic with zero endpoint velocities
   and accelerations. Both evaluate the polynomial with one final rounding.
+
+### Repeating motion
+
+* `fixed_wrap(x, lo, hi)` maps to [lo, hi). `fixed_ping_pong(x, lo, hi)`
+  folds the return leg onto the closed interval. Both handle negative
+  coordinates and require strictly increasing endpoints.
+* `fixed_move_toward(x, target, step)` advances at most the encoded step
+  without overshoot. A negative step returns error 9.
+* `fixed_repeat(a, b, elapsed, duration)` restarts the timeline at each
+  multiple of duration. `fixed_alternate` with the same arguments
+  reverses each successive leg. Elapsed and duration are raw unsigned
+  counts. Even a duration greater than half the largest u64 is valid.
+  A zero duration returns error 3.
