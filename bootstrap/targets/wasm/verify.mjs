@@ -261,6 +261,28 @@ for (const expr of [
 ])
   reject(`export fn f(a:u64,b:u64,c:u64)->u64{${expr}}`, /underflow/);
 
+const unit = compile(`
+fn pass()->unit{}
+fn test(flag:bool)->unit{if flag { pass() }; if flag {} else { pass() }}
+export fn maybe(r:result)->unit{match r {ok(n){test(n>1)} err(e){}}}
+fn main()->unit{test(true); pass(); let x=1;}
+`).api;
+assert.equal(unit.main(), undefined);
+assert.equal(unit.maybe(0n), undefined);
+assert.equal(unit.maybe(1n), undefined);
+reject("fn main(x:u64)->unit{}", /expected fn main/);
+reject("export fn main()->unit{}", /expected fn main/);
+reject("fn main()->u64{1}", /expected fn main/);
+reject("export fn f(u:unit)->unit{}", /unit argument/);
+reject("fn noop()->unit{} fn main()->unit{let x=noop();}", /cannot bind unit/);
+reject("fn main()->unit{1;}", /unused expression/);
+reject("fn main()->unit{if true{2}}", /missing else/);
+reject("fn main()->unit{if true{}else{false}}", /branch type mismatch/);
+reject(
+  "fn noop()->unit{} fn main()->unit{fold i in range(1) with n=noop(){noop()}}",
+  /invalid accumulator/,
+);
+
 const ops = compile(`
     // Cover guarded division, operator precedence, and block-local inference.
     fn allowed(n:u64, d:u64)->bool { d != 0 && n >= d }

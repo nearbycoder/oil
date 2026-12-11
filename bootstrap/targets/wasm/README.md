@@ -46,13 +46,15 @@ printf '%s\n' 'export fn square(n:u64)->u64 { let x = n & 65535; x * x }' |
 
 ## Supported source
 
-Use pure functions in declaration order. Export at least one
-function with `export fn`. Omit the native entry point. Private helpers
-can be called from later functions. [The example](example.oil) shows
+Use functions in declaration order. Provide at least one `export fn`
+or a parameterless `fn main() -> unit`. The latter becomes a callable
+`main` export. Instantiation never calls it. Private helpers can be
+called from later functions. [The example](example.oil) shows
 checked coordinates, a zero-safe average, a predicate and wrapping arithmetic.
 
 - Parameters, immutable `let` bindings and return values use `u64`, `bool`
-  `bytes` or `result`.
+  `bytes` or `result`. Functions can also return `unit`. Separate unit
+  statements with semicolons. A unit `if` can omit its `else`.
 - Expressions support decimal integers, booleans, parentheses, function calls,
   `if` with `else`, comparisons, `!`, short-circuit `&&` and `||`, bitwise
   `&`, `^`, `|`, and unsigned `+`, `-`, `*`, `/`, `%`.
@@ -85,8 +87,8 @@ checked coordinates, a zero-safe average, a predicate and wrapping arithmetic.
   shared temporaries for saturating arithmetic and byte operations. Identifiers use ASCII letters, digits and
   underscores. Line comments start with `//`.
 - This is a separate subset compiler for pure library functions. It does
-  not implement records, effects, recursion, while loops or a native
-  `main`. The Linux compiler still emits ELF directly.
+  not implement records, effects, recursion or while loops. The Linux
+  compiler still emits ELF directly.
 
 ## Byte strings
 

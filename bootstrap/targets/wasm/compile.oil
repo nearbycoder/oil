@@ -2,7 +2,9 @@
 fn type_name() -> u64 needs { native } {
     if eat("result") { 5 } else {
         if eat("bytes") { set(16, 1); 3 } else {
-            if eat("u64") { 126 } else { need("bool"); 127 }
+            if eat("u64") { 126 } else {
+                if eat("unit") { 64 } else { need("bool"); 127 }
+            }
         }
     }
 }
@@ -141,13 +143,14 @@ fn header() -> unit needs { native } {
     let name = ident();
     require(cell(3) < 256, "too many functions", pos(name));
     require(find_function(name) == 0, "duplicate function", pos(name));
-    require(intrinsic(name) == 0 && !is_at(name, "main") && !is_at(name, "print") &&
+    let entry = is_at(name, "main");
+    require(intrinsic(name) == 0 && !is_at(name, "print") &&
         !is_at(name, "write") &&
         !is_at(name, "defer") && !is_at(name, "and_then") && !is_at(name, "recover") &&
         !is_at(name, "run"), "reserved function name", pos(name));
     let d = current_fn();
     set(d, name);
-    if visible { put(d, 1, 1); inc(4) };
+    if visible || entry { put(d, 1, 1); inc(4) };
     put(d, 5, cell(7));
     set(5, 0);
     need("(");
@@ -157,6 +160,7 @@ fn header() -> unit needs { native } {
         let param = ident();
         need(":");
         unknown(type_name());
+        must(cell(8) != 64, "unit argument");
         let slot = bind(param);
         if visible && cell(8) == 3 { check_span(slot) };
         if visible && cell(8) == 127 {
@@ -168,6 +172,8 @@ fn header() -> unit needs { native } {
     need(")");
     need("->");
     put(d, 2, type_name());
+    require(!entry || (!visible && cell(5) == 0 && get(d, 2) == 64),
+            "expected fn main() -> unit", pos(name));
     if visible && get(d, 2) == 3 { set(18, 1) };
     enter(20);
     block()
@@ -190,19 +196,30 @@ fn finish_function() -> unit needs { native } {
     leave()
 }
 
+fn close_block() -> unit needs { native } {
+    set(5, field(1));
+    leave()
+}
+
 fn statements(p: u64) -> unit needs { native } {
     if p == 10 {
-        if eat("let") {
-            save(2, ident());
-            save(3, if eat(":") { type_name() } else { 0 });
-            need("=");
-            phase(11)
+        if eat("}") {
+            unknown(64);
+            close_block()
         } else {
-            phase(12)
-        };
-        expression(1)
+            if eat("let") {
+                save(2, ident());
+                save(3, if eat(":") { type_name() } else { 0 });
+                need("=");
+                phase(11)
+            } else {
+                phase(12)
+            };
+            expression(1)
+        }
     } else {
         if p == 11 {
+            must(cell(8) != 64, "cannot bind unit");
             must(field(3) == 0 || field(3) == cell(8), "binding type mismatch");
             let slot = bind(field(2));
             emit(33);
@@ -210,9 +227,13 @@ fn statements(p: u64) -> unit needs { native } {
             need(";");
             phase(10)
         } else {
-            need("}");
-            set(5, field(1));
-            leave()
+            if eat(";") {
+                must(cell(8) == 64, "unused expression");
+                phase(10)
+            } else {
+                need("}");
+                close_block()
+            }
         }
     }
 }
@@ -506,7 +527,7 @@ fn reduction(p: u64) -> unit needs { native } {
         expression(1)
     } else {
         if p == 14 {
-            must(cell(8) != 3, "invalid accumulator");
+            must(cell(8) != 3 && cell(8) != 64, "invalid accumulator");
             save(6, cell(8));
             // The initial value's bounds need not hold on later iterations.
             unknown(cell(8));
@@ -644,11 +665,17 @@ fn conditional(p: u64) -> unit needs { native } {
     } else {
         if field(3) == p { put(field(2), 3, 0) };
         if p == 8 {
-            need("else");
-            first_arm();
-            if field(3) == 9 { put(field(2), 3, 1) };
-            phase(9);
-            block()
+            if eat("else") {
+                first_arm();
+                if field(3) == 9 { put(field(2), 3, 1) };
+                phase(9);
+                block()
+            } else {
+                must(cell(8) == 64, "missing else");
+                set(field(4), 64);
+                emit(11);
+                phase(2)
+            }
         } else {
             second_arm()
         }
