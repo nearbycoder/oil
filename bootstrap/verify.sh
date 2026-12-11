@@ -64,6 +64,11 @@ reject "$handler fn main()->unit { let x=act(defer(act,2),true); }" 'invalid arg
 reject 'fn main()->unit { let x=ok(9223372036854775808); }' '63-bit'
 reject 'fn main()->unit { let x=run(1,2); }' 'deferred'
 reject 'fn main()->unit { let x=match ok(0) { ok(n){true} err(e){1} }; }' 'different types'
+printf 'fn main()->unit needs {native,stdout} { let x=write_cells(4194303,2); }' >"$d/span.oil"
+"$first" build "$d/span.oil" -o "$d/span" --target "$host"
+rc=0
+"$d/span" >"$d/bytes" || rc=$?
+test "$rc" = 2 && test ! -s "$d/bytes" || exit 1
 if [[ -n ${QEMU_AARCH64:-} ]]; then
     "$QEMU_AARCH64" "$d/linux-arm64" build effects.oil -o "$d/effects-arm" --target linux-arm64
     test "$("$QEMU_AARCH64" "$d/effects-arm")" = "$expected"

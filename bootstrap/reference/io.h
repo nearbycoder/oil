@@ -32,3 +32,10 @@ static o_num o_redirect(o_bytes path, o_num dest) {
     if (!dest) clearerr(stdin);
     return 0;
 }
+static o_num o_write_cells(o_num start, o_num count) {
+    if (count > 4096 || start > 4194304 - count) o_fail("invalid output span");
+    unsigned char bytes[4096];
+    for (o_num i = 0; i < count; i++) bytes[i] = slots[start + i];
+    if (fwrite(bytes, 1, count, stdout) != count) o_fail("write failed");
+    return 0;
+}

@@ -43,7 +43,7 @@ out/reference build bootstrap/oil.oil -o out/compare
 cmp out/compare bootstrap/seeds/oil-linux-x64
 ```
 
-The bridge supplies six primitives to the reference compiler. All lexing,
+The bridge supplies seven primitives to the reference compiler. All lexing,
 checking, layout, instruction selection, branching and executable generation
 live in Oil. Each generated compiler emits its own syscall routines.
 The self-build requires only a seed, Oil source and a Linux kernel.
@@ -92,3 +92,13 @@ The initial implementation has one service per plan, numeric errors,
 and no scheduler, asynchronous cancellation or background fibers.
 Use the self-hosted compiler for these operators. The older playground
 does not implement them.
+## Byte I/O
+
+`read_byte()` returns values 0 through 255 or 256 at EOF. `emit_byte(n)`
+writes the low byte of a number. `cell(i)` reads slot i and `put_cell(i,n)`
+writes a value and returns it. `write_cells(start,count)` packs the low
+bytes from at most 4096 consecutive slots into one output buffer and
+handles short writes. It requires both native and stdout. The compiler
+uses it for executable files and [Crude](https://github.com/nearbycoder/crude)
+uses it for PNG output. These primitives are synchronous. Invalid ranges
+or I/O failures exit with status 2.
