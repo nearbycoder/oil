@@ -160,6 +160,53 @@ def verify_failures(tmp, command):
     dest.unlink()
 
 
+def exercise_entry(tmp, runner, image, expected, status, mode):
+    """Run ARM64 instructions with a Linux write stub in place of the Darwin trap.
+
+    The test wrapper has no loader or system libraries. Its entry calls the
+    generated main and exits via Linux exit(2). Only the svc instruction in
+    the copied function changes. A non-linking branch preserves the caller.
+    """
+    entry, function, stub = 128, 768, 160
+    trap = function + 28
+    resume = trap + 4
+    base = 0x400000
+    data = bytearray(848 + len(expected))
+    data[function:] = image[function:len(data)]
+    struct.pack_into("<16sHHIQQQIHHHHHH", data, 0, b"\x7fELF\x02\x01\x01", 2, 183,
+                     1, base + entry, 64, 0, 0, 64, 56, 1, 0, 0, 0)
+    struct.pack_into("<IIQQQQQQ", data, 64, 1, 5, 0, base, base, len(data), len(data), 65536)
+
+    def branch(start, end, link=False):
+        return (0x94000000 if link else 0x14000000) | (((end - start) // 4) & 0x3FFFFFF)
+
+    # Clear the interrupted flag, call main, then Linux exit(w0).
+    struct.pack_into("<4I", data, entry, 0xD280000C, branch(entry + 4, function, True),
+                     0xD2800BA8, 0xD4000001)
+    struct.pack_into("<I", data, trap, branch(trap, stub))
+    if mode == "zero":
+        words = [0xD2800000, 0xAB1F03FF]  # x0 = 0, clear carry
+    elif mode == "error":
+        words = [0xD28000A0, 0xEB00001F]  # x0 = EIO, set carry
+    else:
+        words = []
+        if mode == "retry":
+            # Interrupt the first write with EINTR, then cap writes to seven bytes.
+            words += [0xB50000AC, 0xD280002C, 0xD2800080, 0xEB00001F,
+                      branch(stub + 16, resume), 0xD28000EB, 0xEB0B005F, 0x9A8B9042]
+        # Linux write(x0,x1,x2), clear carry, clobber argument registers.
+        words += [0xD2800808, 0xD4000001, 0xAB1F03FF, 0xD2800001, 0xD2800002]
+    words.append(branch(stub + len(words) * 4, resume))
+    struct.pack_into(f"<{len(words)}I", data, stub, *words)
+    program = tmp / "test-arm-entry"
+    program.write_bytes(data)
+    program.chmod(0o700)
+    actual = subprocess.run([*runner, program], capture_output=True, timeout=10)
+    if mode in ("zero", "error") and expected:
+        expected, status = b"", 2
+    expect((actual.returncode, actual.stdout, actual.stderr), (status, expected, b""))
+
+
 def verify_compiler(tmp, arch, runner):
     command = [*runner, tmp / f"macos-{arch}"]
     cases = [
@@ -189,6 +236,11 @@ def verify_compiler(tmp, arch, runner):
         verify_image(data, oracle.stdout, oracle.returncode)
         if i == 0:
             verify_tampering(data)
+        if arch == "arm64":
+            exercise_entry(tmp, runner, data, oracle.stdout, oracle.returncode, "normal")
+            if i in (0, 2, 5):
+                for mode in ("retry", "zero", "error"):
+                    exercise_entry(tmp, runner, data, oracle.stdout, oracle.returncode, mode)
         other = tmp / f"apple-{'x64' if arch == 'arm64' else 'arm64'}-{i}"
         if other.exists():
             expect(data, other.read_bytes())

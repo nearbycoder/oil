@@ -74,6 +74,13 @@ those values against the Mach-O constants. If available, LLVM's
 set `QEMU_AARCH64` to an absolute emulator path to build and run the
 second generator and compare the resulting images byte for byte.
 
+The ARM64 test also copies the generated entry and payload into a
+temporary Linux ARM64 executable. It replaces only the Darwin trap
+instruction with a branch to a Linux test routine. This exercises the
+actual entry instructions for normal output, empty output, exit status,
+an interrupted write followed by short writes, a zero-byte write and
+an I/O error. It does not test the Darwin trap ABI.
+
 **Platform validation remains open.** Linux checks do not execute the
 Mach-O or establish that Apple's loader and signing tools accept it.
 To test on an Apple silicon Mac, copy a trusted build of the sample and
