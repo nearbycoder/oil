@@ -290,16 +290,28 @@ static struct {
     o_num depth;
 } ot;
 
-// FTS preserves the spelling of the operand in its paths. Keep that
-// spelling for display, but match anchored ignore rules against the
+// A borrowed path and component. Matching needs no per-file stat call.
+typedef struct {
+    const char *path, *name;
+    size_t path_len, name_len;
+    int depth;
+    o_bool directory;
+} ot_entry;
+
+static ot_entry ot_from_fts(const FTSENT *e) {
+    return (ot_entry){e->fts_path, e->fts_name, e->fts_pathlen, e->fts_namelen,
+                      e->fts_level, e->fts_info == FTS_D};
+}
+
+// Keep operand spelling for display, but match anchored ignore rules against the
 // canonical search root plus the relative name. Build it at most once
 // per entry and only if a scoped rule contains a slash.
-static const char *ot_absolute(const FTSENT *e) {
+static const char *ot_absolute(const ot_entry *e) {
     if (!ot.canonical) {
-        if (e->fts_pathlen < ot.root_skip)
+        if (e->path_len < ot.root_skip)
             return NULL;
-        const char *tail = e->fts_path + ot.root_skip;
-        size_t n = e->fts_pathlen - ot.root_skip;
+        const char *tail = e->path + ot.root_skip;
+        size_t n = e->path_len - ot.root_skip;
         if (n >= PTRDIFF_MAX - ot.prefix)
             return NULL;
         if (n + ot.prefix + 1 > ot.capacity) {
@@ -326,44 +338,46 @@ static o_bool ot_match_ready(void) {
 }
 
 // A positive match bypasses implicit filtering. A negative match vetoes a path.
-static int ot_select(ot_rule *rules, const FTSENT *e) {
+static int ot_select(ot_rule *rules, const ot_entry *e) {
     if (!rules)
         return 0;
-    const char *path = e->fts_path;
+    const char *path = e->path;
     if (path[0] == '.' && path[1] == '/')
         path += 2;
     if (ot.cwd && !strncmp(path, ot.cwd, ot.cwd_len) && path[ot.cwd_len] == '/')
         path += ot.cwd_len + 1;
-    uint64_t ending = e->fts_namelen ? ot_ending(e->fts_name[e->fts_namelen - 1]) : 0;
+    uint64_t ending = e->name_len ? ot_ending(e->name[e->name_len - 1]) : 0;
     for (ot_rule *r = rules, *next; r; r = next) {
         if (r->group && !(ending & r->endings)) {
             next = r->skip;
             continue;
         }
         next = r->next;
-        if (r->directory && e->fts_info != FTS_D)
+        if (r->directory && !e->directory)
             continue;
         if (!r->code) {
-            size_t n = e->fts_namelen;
+            size_t n = e->name_len;
             if (n >= r->length && (r->suffix || n == r->length) &&
-                !memcmp(e->fts_name + (n - r->length), r->literal, r->length))
+                !memcmp(e->name + (n - r->length), r->literal, r->length))
                 return r->exclude ? -1 : 1;
             continue;
         }
-        if (r->first && r->first != (unsigned char)e->fts_name[0])
+        if (r->first && r->first != (unsigned char)e->name[0])
             continue;
         if (!ot_match_ready())
             return -1;
-        const char *text = r->relative ? path : e->fts_name;
+        const char *text = r->relative ? path : e->name;
+        size_t length = r->relative ? e->path_len - (size_t)(path - e->path) : e->name_len;
         if (r->relative && r->base) {
             const char *full = ot_absolute(e);
-            if (!full || strlen(full) < r->base) {
+            if (!full || ot.prefix + (e->path_len - ot.root_skip) < r->base) {
                 og_error("invalid ignore path");
                 return -1;
             }
             text = full + r->base;
+            length = ot.prefix + (e->path_len - ot.root_skip) - r->base;
         }
-        int rc = pcre2_match(r->code, (PCRE2_SPTR)text, strlen(text), 0, 0, ot.match, NULL);
+        int rc = pcre2_match(r->code, (PCRE2_SPTR)text, length, 0, 0, ot.match, NULL);
         if (rc >= 0)
             return r->exclude ? -1 : 1;
         if (rc != PCRE2_ERROR_NOMATCH) {
@@ -374,18 +388,16 @@ static int ot_select(ot_rule *rules, const FTSENT *e) {
     return 0;
 }
 
-static o_bool ot_skip(const FTSENT *e) {
-    if (!e->fts_level)
-        return 0;
+static o_bool ot_skip_file(const struct stat *st) {
     // Never recursively search our own output, even via another hard link
     // or a followed symlink. Explicit operands and --files still work.
-    if (ot.regular_output && e->fts_info == FTS_F &&
-        e->fts_statp->st_ino == ot.output_inode && e->fts_statp->st_dev == ot.output_device)
-        return 1;
+    return (ot.regular_output && st->st_ino == ot.output_inode && st->st_dev == ot.output_device) ||
+           (ot.size_limited && (o_num)st->st_size > ot.size);
+}
+
+static o_bool ot_skip(const ot_entry *e) {
     ot.canonical = 0;
-    o_bool dir = e->fts_info == FTS_D;
-    if (ot.size_limited && e->fts_info == FTS_F && (o_num)e->fts_statp->st_size > ot.size)
-        return 1;
+    o_bool dir = e->directory;
     int glob = ot_select(ot.globs, e);
     if (glob)
         return glob < 0;
@@ -401,7 +413,7 @@ static o_bool ot_skip(const FTSENT *e) {
         if (match)
             return match < 0;
     }
-    return !type && !ot.hidden && e->fts_name[0] == '.';
+    return !type && !ot.hidden && e->name[0] == '.';
 }
 
 // Read regular files only. A FIFO named .ignore must never block discovery.
@@ -650,16 +662,16 @@ static void ot_problem(const char *path, int error);
 
 // Enter ancestors from the filesystem root down, then let FTS handle
 // all descendants. All ancestors are released together after this operand.
-static o_num ot_directory(ot_scope **scope, const FTSENT *e) {
+static o_num ot_directory(ot_scope **scope, const ot_entry *e) {
     if (ot.no_dot && ot.no_vcs)
         return 0;
-    if (e->fts_level) {
-        size_t suffix = e->fts_pathlen - ot.root_skip;
-        return ot_enter(scope, e->fts_path, e->fts_level, ot.prefix + suffix + 1);
+    if (e->depth) {
+        size_t suffix = e->path_len - ot.root_skip;
+        return ot_enter(scope, e->path, e->depth, ot.prefix + suffix + 1);
     }
-    char *resolved = realpath(e->fts_path, NULL);
+    char *resolved = realpath(e->path, NULL);
     if (!resolved) {
-        ot_problem(e->fts_path, errno);
+        ot_problem(e->path, errno);
         return 2;
     }
     size_t n = strlen(resolved);
@@ -669,7 +681,7 @@ static o_num ot_directory(ot_scope **scope, const FTSENT *e) {
         return og_error("allocation failed");
     }
     ot.capacity = n + 2;
-    ot.root_skip = e->fts_pathlen + (e->fts_path[e->fts_pathlen - 1] != '/');
+    ot.root_skip = e->path_len + (e->path[e->path_len - 1] != '/');
     if (n > 1 && (!ot.no_parent || !ot.no_vcs)) {
         if (ot_enter(scope, "/", -1, 1))
             return 2;
@@ -686,7 +698,7 @@ static o_num ot_directory(ot_scope **scope, const FTSENT *e) {
         ot.absolute[n++] = '/';
     ot.absolute[n] = 0;
     ot.prefix = n;
-    return ot_enter(scope, e->fts_path, 0, n);
+    return ot_enter(scope, e->path, 0, n);
 }
 
 static o_num ot_defer(ot_action action, o_bytes arg) {
@@ -1279,7 +1291,8 @@ static o_num ot_walk(o_bytes path, o_bool implicit) {
         if (e->fts_info == FTS_DP)
             continue;
         ot_leave(&scope, e->fts_level);
-        if (ot_skip(e)) {
+        ot_entry entry = ot_from_fts(e);
+        if (e->fts_level && ((e->fts_info == FTS_F && ot_skip_file(e->fts_statp)) || ot_skip(&entry))) {
             if (directory)
                 fts_set(walker, e, FTS_SKIP);
             continue;
@@ -1299,7 +1312,7 @@ static o_num ot_walk(o_bytes path, o_bool implicit) {
                 fts_set(walker, e, FTS_SKIP);
                 continue;
             }
-            if (ot_directory(&scope, e)) {
+            if (ot_directory(&scope, &entry)) {
                 status = 2;
                 break;
             }
