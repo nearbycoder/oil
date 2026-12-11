@@ -1,0 +1,74 @@
+[
+  {
+    "name": "count matching lines with a NUL-terminated stdin label",
+    "args": ["-H", "-0", "-c", "timeout"],
+    "stdin": "timeout: timeout\nok\nretry timeout",
+    "status": 0
+  },
+  {
+    "name": "count each whole word regardless of case",
+    "args": ["--count-matches", "-i", "-w", "warn"],
+    "stdin": "WARN warn warning\npre_warn\n[Warn] warn!\n",
+    "status": 0
+  },
+  {
+    "name": "count non-overlapping literal matches with only-matching",
+    "args": ["-F", "-c", "-o", "aa"],
+    "stdin": "aaaaa\nbaab\na\n",
+    "status": 0
+  },
+  {
+    "name": "limit inverted counts to selected lines",
+    "args": ["-v", "-c", "-m", "2", "^#"],
+    "stdin": "# heading\none\n# skip\n\ntwo\n",
+    "status": 0
+  },
+  {
+    "name": "print zero for an absent pattern and report no match",
+    "args": ["-c", "--include-zero", "fatal"],
+    "stdin": "info\nwarning\n",
+    "status": 1
+  },
+  {
+    "name": "zero max-count suppresses even an immediate match",
+    "args": ["--max-count=0", "ready"],
+    "stdin": "ready\nready\n",
+    "status": 1
+  },
+  {
+    "name": "keep all matches on the last permitted line",
+    "args": ["-n", "-o", "-m", "2", "[0-9]+"],
+    "stdin": "v1\nskip\nv23 to v45\nv6\n",
+    "status": 0
+  },
+  {
+    "name": "quiet suppresses count output on success",
+    "args": ["-q", "-c", "done"],
+    "stdin": "pending\ndone\ndone\n",
+    "status": 0
+  },
+  {
+    "name": "quiet fails when inversion selects no lines",
+    "args": ["-q", "-v", "^ok$"],
+    "stdin": "ok\nok\n",
+    "status": 1
+  },
+  {
+    "name": "list matching stdin once with a NUL terminator",
+    "args": ["-l", "-0", "ERROR"],
+    "stdin": "ERROR 1\nERROR 2\n",
+    "status": 0
+  },
+  {
+    "name": "list empty stdin as having no matches",
+    "args": ["--files-without-match", "TODO"],
+    "stdin": "",
+    "status": 0
+  },
+  {
+    "name": "stop after the first contiguous block of matches",
+    "args": ["-n", "--stop-on-nonmatch", "^>"],
+    "stdin": "preamble\n> one\n> two\nbody\n> three\n",
+    "status": 0
+  }
+]
