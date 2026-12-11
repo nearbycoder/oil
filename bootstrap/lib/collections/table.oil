@@ -1,0 +1,148 @@
+// Open addressing with linear probes. Keys use 63 bits, leaving the high
+// bit available to identify an empty slot even when zero is a valid key.
+fn table_empty() -> u64 { 9223372036854775808 }
+
+fn table_offset(h: u64, slot: u64) -> u64 { wrap_add(3, slot) }
+
+fn table_key(h: u64, slot: u64) -> u64 needs { native } {
+    coll_read(h, table_offset(h, slot))
+}
+
+fn table_reset(h: u64) -> unit needs { native } {
+    for slot in range(coll_limit(h)) {
+        coll_write(h, table_offset(h, slot), table_empty())
+    };
+    coll_write(h, 1, 0)
+}
+
+fn table_new(arena: u64, capacity: u64, kind: u64) -> result needs { native } {
+    match coll_open(arena, capacity, kind) {
+        ok(h) { table_reset(h); ok(h) }
+        err(code) { err(code) }
+    }
+}
+
+// SplitMix64 finalizer. Mix high and low bits before reducing to the
+// caller's exact capacity. A table need not have a power-of-two size.
+fn table_home(key: u64, capacity: u64) -> u64 {
+    let a = wrap_mul(key ^ (key / 1073741824), 13787848793156543929);
+    let b = wrap_mul(a ^ (a / 134217728), 10723151780598845931);
+    let mixed = b ^ (b / 2147483648);
+    if capacity != 0 { mixed % capacity } else { 0 }
+}
+
+fn table_ring(start: u64, step: u64, capacity: u64) -> u64 {
+    let sum = wrap_add(start, step);
+    if sum >= capacity { wrap_sub(sum, capacity) } else { sum }
+}
+
+fn table_occupied_by_other(h: u64, slot: u64, key: u64) -> bool needs { native } {
+    let current = table_key(h, slot);
+    current != table_empty() && current != key
+}
+
+// Find a match, a free slot, or the capacity sentinel after one full lap.
+fn table_find(h: u64, key: u64) -> u64 needs { native } {
+    let capacity = coll_limit(h);
+    let start = table_home(key, capacity);
+    coll_write(h, 2, start);
+    while coll_read(h, 2) < capacity && table_occupied_by_other(h, coll_read(h, 2), key) {
+        let next = table_ring(coll_read(h, 2), 1, capacity);
+        coll_write(h, 2, if next == start { capacity } else { next })
+    };
+    let slot = coll_read(h, 2);
+    coll_write(h, 2, 0);
+    slot
+}
+
+fn table_present(h: u64, slot: u64) -> bool needs { native } {
+    slot < coll_limit(h) && table_key(h, slot) != table_empty()
+}
+
+fn table_seek(h: u64, key: u64, kind: u64) -> result needs { native } {
+    if !coll_is(h, kind) {
+        err(2)
+    } else {
+        if key >= table_empty() { err(5) } else { ok(table_find(h, key) & 4194303) }
+    }
+}
+
+fn table_has(h: u64, key: u64, kind: u64) -> result needs { native } {
+    match table_seek(h, key, kind) {
+        ok(slot) { if table_present(h, slot) { ok(1) } else { ok(0) } }
+        err(code) { err(code) }
+    }
+}
+
+fn table_distance(from: u64, to: u64, capacity: u64) -> u64 {
+    if to >= from { wrap_sub(to, from) } else { wrap_add(wrap_sub(capacity, from), to) }
+}
+
+fn table_move(h: u64, from: u64, gap: u64) -> unit needs { native } {
+    coll_write(h, table_offset(h, gap), table_key(h, from));
+    coll_write(h, table_offset(h, from), table_empty())
+}
+
+// Close the hole without tombstones. Shift a key only when its original
+// probe passed the gap. The cursor packs the gap and a bounded scan count.
+fn table_delete(h: u64, slot: u64) -> unit needs { native } {
+    let capacity = coll_limit(h);
+    coll_write(h, table_offset(h, slot), table_empty());
+    coll_write(h, 2, wrap_add(4194304, slot));
+    while coll_read(h, 2) / 4194304 < capacity {
+        let cursor = coll_read(h, 2);
+        let step = cursor / 4194304;
+        let gap = cursor & 4194303;
+        let next = table_ring(slot, step, capacity);
+        let key = table_key(h, next);
+        if key == table_empty() {
+            coll_write(h, 2, wrap_mul(capacity, 4194304))
+        } else {
+            let home = table_home(key, capacity);
+            let shift = table_distance(home, gap, capacity) < table_distance(home, next, capacity);
+            if shift { table_move(h, next, gap) };
+            let advanced = wrap_mul(wrap_add(step, 1), 4194304);
+            coll_write(h, 2, wrap_add(advanced, if shift { next } else { gap }))
+        }
+    };
+    coll_write(h, 2, 0);
+    coll_write(h, 1, wrap_sub(coll_count(h), 1))
+}
+
+fn set_new(arena: u64, capacity: u64) -> result needs { native } {
+    table_new(arena, capacity, 5)
+}
+
+fn set_has(h: u64, key: u64) -> result needs { native } { table_has(h, key, 5) }
+
+fn set_insert(h: u64, key: u64) -> result needs { native } {
+    match table_seek(h, key, 5) {
+        ok(slot) {
+            if slot == coll_limit(h) {
+                err(3)
+            } else {
+                if table_present(h, slot) {
+                    ok(0)
+                } else {
+                    coll_write(h, table_offset(h, slot), key);
+                    coll_write(h, 1, wrap_add(coll_count(h), 1));
+                    ok(1)
+                }
+            }
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn set_remove(h: u64, key: u64) -> result needs { native } {
+    match table_seek(h, key, 5) {
+        ok(slot) {
+            if table_present(h, slot) { table_delete(h, slot); ok(1) } else { ok(0) }
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn set_clear(h: u64) -> result needs { native } {
+    if !coll_is(h, 5) { err(2) } else { table_reset(h); ok(0) }
+}

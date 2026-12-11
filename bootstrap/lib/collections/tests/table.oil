@@ -1,0 +1,52 @@
+// Make a seven-key cluster whose first slot is the last slot in the table.
+fn colliding(arena: u64) -> u64 needs { native } {
+    let start = value(coll_reserve(arena, 8));
+    let found = fold i in range(1024) with n = 0 {
+        if n < 8 && table_home(i, 7) == 6 {
+            let stored = put_cell(wrap_add(start, n), i);
+            wrap_add(n, 1)
+        } else { n }
+    };
+    if found != 8 { let ignored = fault("need eight colliding keys", found); };
+    start
+}
+
+fn test_set() -> unit needs { native } {
+    let a = value(coll_arena(4194279, 25));
+    let base = colliding(a);
+    let one = value(set_new(a, 1));
+    let set = value(set_new(a, 7));
+    expect(coll_space(a), 0);
+    failure(set_has(a, 4), 2);
+    failure(set_remove(set, 9223372036854775808), 5);
+    failure(set_insert(set, 18446744073709551615), 5);
+    expect(set_insert(one, 0), 1);
+    expect(set_insert(one, 0), 0);
+    failure(set_insert(one, 1), 3);
+    expect(set_remove(one, 0), 1);
+    expect(set_remove(one, 0), 0);
+    expect(set_insert(one, 9223372036854775807), 1);
+    for gap in range(7) {
+        expect(set_clear(set), 0);
+        for i in range(7) {
+            let key = cell(wrap_add(base, i));
+            expect(set_has(set, key), 0);
+            expect(set_insert(set, key), 1);
+            expect(set_has(set, key), 1)
+        };
+        let removed = cell(wrap_add(base, gap));
+        let extra = cell(wrap_add(base, 7));
+        expect(set_insert(set, removed), 0);
+        expect(coll_len(set), 7);
+        expect(set_has(set, extra), 0);
+        failure(set_insert(set, extra), 3);
+        expect(set_remove(set, removed), 1);
+        expect(set_remove(set, removed), 0);
+        expect(coll_len(set), 6);
+        expect(set_insert(set, extra), 1);
+        for i in range(8) {
+            expect(set_has(set, cell(wrap_add(base, i))), if i == gap { 0 } else { 1 })
+        }
+    };
+    expect(set_has(one, 9223372036854775807), 1)
+}
