@@ -191,55 +191,48 @@ const labels = {
   names: "JSON names",
   sum: "Column sum",
 };
-let unix = false;
+
 async function benchmarks() {
   const { results } = await fetch("./results.json").then((r) => r.json());
   function chart() {
     const m = metric();
-    $("rival").textContent = unix ? "Unix tools" : "Blood";
-    $("unix").setAttribute("aria-pressed", unix);
-    $("blood").setAttribute("aria-pressed", !unix);
     $("chart").innerHTML = Object.entries(results)
       .map(([key, { tools }]) => {
-        const peer = Object.keys(tools).find(
-          (t) => t !== "oil" && t.startsWith("b") !== unix,
-        );
-        const a = tools.oil.median[m],
-          b = tools[peer].median[m],
-          max = Math.max(a, b);
-        const pct = Math.abs(100 * (a / b - 1));
-        const bars = [a, b]
-          .map((x) => '<span style="width:' + (100 * x) / max + '%"></span>')
+        const [ref, blood] = Object.keys(tools)
+          .filter((k) => k !== "oil")
+          .sort(
+            (a, b) => Number(a.startsWith("b")) - Number(b.startsWith("b")),
+          );
+        const names = ["oil", blood, ref];
+        const max = Math.max(...names.map((t) => tools[t].median[m]));
+        const series = names
+          .map((tool, i) => {
+            const value = tools[tool].median[m];
+            const name =
+              tool === "oil" ? "Oil" : tool === "awk" ? "gawk" : tool;
+            const amount = (value / (m === 2 ? 1024 : 1)).toFixed(2);
+            return (
+              '<div class="bar"><span>' +
+              escapeHTML(name) +
+              '</span><div><i style="width:' +
+              (value * 100) / max +
+              '%"></i></div><span>' +
+              amount +
+              (m === 2 ? " MiB" : " ms") +
+              "</span></div>"
+            );
+          })
           .join("");
-        const vals = [a, b]
-          .map((x) => (x / (m === 2 ? 1024 : 1)).toFixed(2))
-          .join("<br>");
         return (
-          '<div class="line"><div>' +
+          '<div class="line"><strong>' +
           labels[key] +
-          "<small>vs " +
-          peer +
-          '</small></div><div class="bars">' +
-          bars +
-          '</div><div class="times">' +
-          vals +
-          '</div><div class="diff">' +
-          pct.toFixed(pct < 1 ? 1 : 0) +
-          "%<small>" +
-          (a < b ? "lower" : "higher") +
-          "</small></div></div>"
+          "</strong><div>" +
+          series +
+          "</div></div>"
         );
       })
       .join("");
   }
-  $("unix").onclick = () => {
-    unix = true;
-    chart();
-  };
-  $("blood").onclick = () => {
-    unix = false;
-    chart();
-  };
   const metric = picker(
     $("metric"),
     ["Wall time (ms)", "CPU time (ms)", "Peak RSS (MiB)"],

@@ -66,7 +66,6 @@ footer,
 .toolbar,
 .tabs,
 .legend,
-.switch,
 .resources {
   display: flex;
   align-items: center;
@@ -247,7 +246,6 @@ h2 {
   margin-right: auto;
 }
 .toolbar button,
-.switch button,
 .tabs button,
 .shell button {
   height: 38px;
@@ -398,16 +396,6 @@ textarea::selection {
   margin-top: 16px;
   max-width: 920px;
 }
-.switch {
-  background: #171c2d;
-  border-radius: 8px;
-  padding: 3px;
-  color: #a8b3ca;
-}
-.switch button[aria-pressed="true"] {
-  background: #32394e;
-  color: white;
-}
 .legend {
   margin: 32px 0 14px;
   gap: 22px;
@@ -422,42 +410,49 @@ textarea::selection {
   background: var(--gold);
   margin-right: 8px;
 }
-.legend b + b:before,
-.bars span + span {
-  background: #8788e0;
+
+.legend b:nth-child(2):before,
+.bar:nth-child(2) i {
+  background: #a392ff;
+}
+.legend b:nth-child(3):before,
+.bar:nth-child(3) i {
+  background: var(--good);
 }
 .line {
   display: grid;
-  grid-template-columns: 190px 1fr 95px 80px;
+  grid-template-columns: 185px 1fr;
   align-items: center;
-  gap: 26px;
-  padding: 16px 0;
+  gap: 24px;
   border-top: 1px solid var(--edge);
-  font-size: 16px;
+  padding: 20px 0;
 }
-.line small {
-  display: block;
-  color: var(--sub);
-  font: 13px var(--mono);
+.bar {
+  display: grid;
+  grid-template-columns: 64px 1fr 104px;
+  gap: 12px;
+  align-items: center;
+  font: 14px/1.9 var(--mono);
+  color: #dfe4f6;
 }
-.bars span {
+.bar > span:last-child {
+  text-align: right;
+}
+.bar > div {
+  background: #1a1e2d;
+  border-radius: 3px;
+  overflow: hidden;
+}
+.bar i {
   display: block;
-  height: 9px;
   background: var(--gold);
+  height: 9px;
+  box-shadow: none;
   border-radius: 2px;
 }
-.bars span + span {
-  margin-top: 13px;
-}
-.times,
-.diff {
-  text-align: right;
-  font: 14px/1.6 var(--mono);
-}
-.diff {
-  font-weight: 600;
-  font-size: 18px;
-  color: var(--gold);
+#metric .options {
+  right: 0;
+  left: auto;
 }
 .link {
   color: var(--gold);
@@ -613,16 +608,13 @@ footer {
     left: 33px;
   }
   .line {
-    grid-template-columns: 110px 1fr 49px 48px;
-    gap: 9px;
-    font-size: 13px;
+    grid-template-columns: 1fr;
+    gap: 8px;
   }
-  .times,
-  .line small {
-    font-size: 11px;
-  }
-  .diff {
-    font-size: 13px;
+  .bar {
+    grid-template-columns: 48px 1fr 80px;
+    font-size: 12px;
+    gap: 8px;
   }
   .legend {
     gap: 12px;
@@ -725,7 +717,7 @@ footer {
 }
 @media (max-width: 760px) {
   .toolbar .picker > button,
-  .legend .picker > button {
+  #metric > button {
     min-width: 0;
     gap: 7px;
     height: 40px;
