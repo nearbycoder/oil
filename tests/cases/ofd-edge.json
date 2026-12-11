@@ -529,5 +529,124 @@
     },
     "status": 0,
     "sort": "lines"
+  },
+  {
+    "name": "ofd an explicit dash-prefixed root is literal after the option terminator",
+    "args": ["--", "", "-src"],
+    "files": {"-src/file": "", "-src/lib/another": "", "file": ""},
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd redundant dot components normalize when the root means the working directory",
+    "args": ["-tf", "", "././"],
+    "files": {"doc/file": "", "index": ""},
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd automatic prefixes protect dash-leading results without prefixing all paths",
+    "args": ["-tf", "--strip-cwd-prefix=auto"],
+    "files": {"-one": "", "--help": "", "dir/-two": "", "regular": "", "-folder/a": ""},
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd NUL mode allows explicit removal of the working directory prefix",
+    "args": ["-0tf", "--strip-cwd-prefix=always"],
+    "files": {"a b.txt": "", "src/x\ny": "", "src/-file": "", "-odd": ""},
+    "status": 0,
+    "sort": "nul"
+  },
+  {
+    "name": "ofd stem and parent placeholders preserve dotfiles and remove the final extension",
+    "args": ["-Htf", "--format={}|{/}|{//}|{.}|{/.}"],
+    "files": {
+      ".env": "",
+      "docs/.conf.local": "",
+      "no-extension": "",
+      "pkg/x.tar.gz": "",
+      "src/trailing.": ""
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd escaped braces preserve literal placeholders beside substitutions",
+    "args": ["--format", "{{}} {{/}} {{{/}}} {unknown} {/.}"],
+    "files": {"folder/item.rs": "", "file{1}.txt": ""},
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd multi-character path separator replaces components but leaves template slashes intact",
+    "args": ["--path-separator=::", "--format={//}/{/} [{}] {.}"],
+    "files": {"app/lib/io.rs": "", "readme": ""},
+    "dirs": ["empty/folder"],
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd formatted NUL records retain embedded newlines and duplicate basenames",
+    "args": ["-0tf", "--format={/}"],
+    "files": {"src/one\ntwo": "", "lib/one\ntwo": "", "src/other": ""},
+    "status": 0,
+    "sort": "nul"
+  },
+  {
+    "name": "ofd terminal hyperlinks escape reserved path characters independently of the label",
+    "args": ["--hyperlink=always", "--format={/}", "-tf"],
+    "files": {"a b/café#1?.md": "", "dir/p%q": "", "λ": ""},
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd formatting an empty literal still emits one delimiter per match",
+    "args": ["--format=", "-tf"],
+    "files": {"alpha": "", "sub/beta": ""},
+    "status": 0
+  },
+  {
+    "name": "ofd quiet mode emits no records even with a matching custom format",
+    "args": ["-q", "--format=found {}", "-etxt"],
+    "files": {"a.txt": "", "dir/other.txt": "", "b.md": ""},
+    "status": 0
+  },
+  {
+    "name": "ofd has-results fails when all potential matches are ignored",
+    "args": ["--has-results", "needle"],
+    "files": {".ignore": "*.tmp\n", "needle.tmp": "", "src/.needle": "", "other": ""},
+    "status": 1
+  },
+  {
+    "name": "ofd quiet and a numeric result limit conflict",
+    "args": ["--max-results=2", "--quiet"],
+    "files": {"hit": ""},
+    "status": 2
+  },
+  {
+    "name": "ofd a zero limit after the single result shortcut restores all results",
+    "args": ["-1", "--max-results=0", "-tf"],
+    "files": {"a": "", "b": "", "c": "", "d/e": ""},
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd single result shortcut can override an earlier number before quiet testing",
+    "args": ["--max-results=2", "-1q", "match"],
+    "files": {"match": "", "match-again": ""},
+    "status": 0
+  },
+  {
+    "name": "ofd search path options conflict with positional root operands",
+    "args": ["--search-path=src", "item", "lib"],
+    "files": {"src/item": "", "lib/item": ""},
+    "status": 2
+  },
+  {
+    "name": "ofd exact depth rejects a simultaneous minimum bound",
+    "args": ["--exact-depth=2", "--min-depth=1"],
+    "files": {"a/b": ""},
+    "status": 2
   }
 ]
