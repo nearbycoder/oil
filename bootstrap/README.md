@@ -226,6 +226,16 @@ with the low eight bits of the status. Normal return from main exits with
 zero. See the [runnable input checks](tests/input/file.oil) and run
 `python3 tests/input/verify.py` to exercise the file and stream boundaries.
 
+### Environment
+
+`env(name: bytes) -> bytes` and `has_env(name: bytes) -> bool` require
+`needs { env }`. Only a nonempty, case-sensitive name without an equals
+sign can match. Missing and invalid keys return the empty byte string
+and false. An explicitly empty value returns the empty byte string and
+true. The lookup reads the initial process environment without allocating
+workspace cells. An `args` grant alone cannot read the environment.
+See [the executable example](tests/input/environment.oil).
+
 ### Directories and metadata
 
 `dir_read(path: bytes, start: u64, capacity: u64) -> result needs { native, fs }`

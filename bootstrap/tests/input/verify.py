@@ -32,6 +32,28 @@ def source_boundaries(compiler, folder, host):
         assert r.stderr == f"invalid or oversized source {cut}\n".encode(), r
 
 
+def environment(compiler, folder, host, runner, images):
+    # Include equal signs in a value and a prefix key before its shorter peer.
+    values = {b"OIL_TEST_AB": b"first", b"OIL_TEST_EMPTY": b"",
+              b"OIL_TEST_A": b"a=b=c", b"Oil_Mixed": b"Case", b"OIL_TEST_RAW": b"\xff"}
+    for target in ("x64", "arm64"):
+        exe = folder / f"env-{host}-{target}"
+        subprocess.run([*compiler, "build", HERE / "environment.oil", "-o", exe,
+                        "--target", f"linux-{target}"], check=True, timeout=15)
+        assert images.setdefault(("env", target), exe.read_bytes()) == exe.read_bytes()
+        if host == target:
+            for args in [[], [b"OIL_TEST_AB", b"Oil_Mixed", b"oil_mixed", b"OIL_TEST",
+                               b"OIL_TEST_RAW", b"OIL_TEST_A=a", b"=", b"x" * 1024]]:
+                keys = args + [b"OIL_TEST_A", b"OIL_TEST_EMPTY", b"", b"OIL_TEST_A="]
+                expected = b"".join(b"present=" + values[k] + b"\n" if k in values
+                                    else b"absent=\n" for k in keys)
+                # Keep the emulator loader path when it is dynamically linked.
+                env = dict(values)
+                if "LD_LIBRARY_PATH" in os.environ:
+                    env[b"LD_LIBRARY_PATH"] = os.fsencode(os.environ["LD_LIBRARY_PATH"])
+                assert subprocess.check_output([*runner, exe, *args], env=env, timeout=10) == expected
+
+
 def verify():
     arch = {"aarch64": "arm64", "x86_64": "x64"}[platform.machine()]
     targets = {arch: []}
@@ -47,8 +69,13 @@ def verify():
         for host, runner in targets.items():
             compiler = [*runner, ROOT / "seeds" / f"oil-linux-{host}"]
             source_boundaries(compiler, folder, host)
+            environment(compiler, folder, host, runner, images)
             bad = folder / "bad.oil"
             for effects, body, diagnostic in [
+                ("args", 'env("OIL_TEST_A")', "missing effect"),
+                ("native", 'has_env("OIL_TEST_A")', "missing effect"),
+                ("env", 'env(123)', "invalid arguments"),
+                ("env,env", 'has_env("")', "duplicate effect"),
                 ("native", 'file_read("file",0,1)', "missing effect"),
                 ("fs", 'file_read("file",0,1)', "missing effect"),
                 ("fs", 'redirect_input("file")', "missing effect"),
