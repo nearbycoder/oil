@@ -70,5 +70,77 @@
     "args": ["{ print $1 / $2 } END { print \"done\" }"],
     "stdin": "8 2\n5 0\n3 1\n",
     "status": 2
+  },
+  {
+    "name": "state-empty-input",
+    "args": ["BEGIN { print \"start\", NR, NF } { total += $1 } END { print \"end\", NR, NF, \"[\" total \"]\", total + 0 }"],
+    "stdin": "",
+    "status": 0
+  },
+  {
+    "name": "state-command-line-assignment-timing",
+    "args": ["-v", "seed=5", "BEGIN { print seed; balance = seed } { balance += seed * $1 } END { print seed, balance }", "seed=2"],
+    "stdin": "3\n-1\n",
+    "status": 0
+  },
+  {
+    "name": "state-ordered-blocks",
+    "args": ["BEGIN { trace = \"a\" } END { trace = trace \"c\" } BEGIN { trace = trace \"b\"; print trace } { trace = trace $1 } END { print trace \"d\" }"],
+    "stdin": "1\n2\n",
+    "status": 0
+  },
+  {
+    "name": "state-end-only-last-record",
+    "args": ["END { print NR, FNR, NF, $1, $NF; print $0 }"],
+    "stdin": "first line\n\n  final   three fields  ",
+    "status": 0
+  },
+  {
+    "name": "state-running-deltas",
+    "args": ["NR == 1 { base = prev = $1 } { print NR, $1 - prev, $1 - base; prev = $1 } END { print base, prev }"],
+    "stdin": "10\n14\n9.5\n11\n",
+    "status": 0
+  },
+  {
+    "name": "state-reset-between-groups",
+    "args": ["BEGIN { FS = \":\"; OFS = \",\" } $1 != group { group = $1; subtotal = 0 } { subtotal += $2; print group, subtotal }"],
+    "stdin": "red:5\nred:-2\nblue:10\nred:3\n",
+    "status": 0
+  },
+  {
+    "name": "state-key-occurrences",
+    "args": ["{ print $1, ++count[$1] } END { print count[\"pear\"], count[\"lime\"] }"],
+    "stdin": "pear\nlime\npear\nplum\nlime\npear\n",
+    "status": 0
+  },
+  {
+    "name": "state-first-occurrence",
+    "args": ["!seen[$0]++ { print NR, \"[\" $0 \"]\" }"],
+    "stdin": "red fox\n\nred fox\nred\n\nred fox \nred",
+    "status": 0
+  },
+  {
+    "name": "state-group-averages",
+    "args": ["{ total[$1] += $2; n[$1]++ } END { print total[\"east\"] / n[\"east\"], total[\"west\"] / n[\"west\"] }"],
+    "stdin": "east 4\nwest 2\neast -1\nwest 3.5\nwest 2\n",
+    "status": 0
+  },
+  {
+    "name": "state-string-and-numeric-keys",
+    "args": ["{ raw[$1]++; numeric[$1 + 0]++ } END { print raw[\"01\"], raw[1], raw[\"1.0\"], numeric[1] }"],
+    "stdin": "01\n1\n1.0\n01\n",
+    "status": 0
+  },
+  {
+    "name": "state-membership-after-delete",
+    "args": ["{ print $1, ($1 in balance); balance[$1] += $2; print balance[$1], ($1 in balance); if (balance[$1] == 0) delete balance[$1] }"],
+    "stdin": "a 5\nb 0\na -5\na 3\nb 2\n",
+    "status": 0
+  },
+  {
+    "name": "state-composite-counters",
+    "args": ["{ hits[$1,$2]++ } END { print hits[\"a\",\"bc\"], hits[\"ab\",\"c\"], hits[\"bc\",\"a\"] }"],
+    "stdin": "a bc\nab c\nbc a\na bc\nbc a\nbc a\n",
+    "status": 0
   }
 ]
