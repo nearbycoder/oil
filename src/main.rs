@@ -15,7 +15,7 @@ const HELP: &str = "Oil 0.1  ·  checked systems kernels
   oil check SOURCE [--json]                  validate a module
   oil fmt SOURCE                            format to stdout
   oil eval SOURCE FN [ARGS...]              evaluate a pure function directly
-  oil run SOURCE                            build and run a native program
+  oil run SOURCE [-- ARGS...]               build and run a native program
   oil build SOURCE -o FILE [--target wasm]   emit native code or a Wasm module
   oil describe                              print the language contract as JSON
   oil serve                                 check JSON requests, one per line
@@ -112,11 +112,14 @@ fn command(cmd: &str, project: &Project, args: &[String]) -> Result<u8> {
             out.write_all(&bytes).map_err(host)?;
             writeln!(out).map_err(host)?;
         }
-        "run" if args.is_empty() => {
+        "run" if args.is_empty() || args[0] == "--" => {
             let dir = tempfile::tempdir().map_err(host)?;
             let output = dir.path().join("run");
             build(&fs, false, &output)?;
-            let status = Command::new(output).status().map_err(host)?;
+            let status = Command::new(output)
+                .args(args.iter().skip(1))
+                .status()
+                .map_err(host)?;
             return Ok(status.code().unwrap_or(1) as u8);
         }
         "build" => {

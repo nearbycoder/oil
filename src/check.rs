@@ -39,11 +39,22 @@ pub const BUILTINS: &[Builtin] = &{
         op("decimal_or", &[Bytes, U64], U64),
         op("regular", &[Entry], Bool),
         op("path", &[Entry], Bytes),
+        op("argc", &[], U64),
+        op("arg", &[U64], Bytes),
         op("blocks512", &[Entry], U64),
         op("get", &[Json, Bytes], Json),
         op("string_or", &[Json, Bytes], Bytes),
     ]
 };
+impl Builtin {
+    pub fn needs(&self) -> &'static [&'static str] {
+        match self.name {
+            "blocks512" => &["fs"],
+            "argc" | "arg" => &["args"],
+            _ => &[],
+        }
+    }
+}
 fn builtin(s: &str) -> bool {
     matches!(
         s,
@@ -511,8 +522,8 @@ impl Context<'_> {
             return Ok(Num(0, 255));
         }
         if let Some(b) = BUILTINS.iter().find(|b| b.name == name) {
-            if name == "blocks512" {
-                self.require("fs", at, env)?
+            for capability in b.needs() {
+                self.require(capability, at, env)?
             }
             arity(b.args.len())?;
             for (arg, want) in args.iter().zip(b.args) {

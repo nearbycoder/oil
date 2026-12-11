@@ -13,7 +13,7 @@ pub fn describe() -> Value {
         .iter()
         .map(|b| {
             let args = b.args.iter().map(ToString::to_string).collect::<Vec<_>>();
-            let needs: &[&str] = if b.name == "blocks512" { &["fs"] } else { &[] };
+            let needs = b.needs();
             json!({"name":b.name, "args":args, "returns":b.result.to_string(), "needs":needs})
         })
         .collect::<Vec<_>>();

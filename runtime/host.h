@@ -1,4 +1,14 @@
 // POSIX host. The generated module owns every iterator and every borrowed view.
+static char **o_args;
+static o_num o_arg_count;
+static o_num o_argc(void) { return o_arg_count; }
+static o_bytes o_arg(o_num index) {
+    if (index >= o_arg_count)
+        return O_BYTES("");
+    const char *arg = o_args[index + 1];
+    return (o_bytes){(const unsigned char *)arg, strlen(arg)};
+}
+
 static void o_fail(const char *reason) {
     fprintf(stderr, "oil: %s\n", reason);
     exit(2);

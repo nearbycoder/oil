@@ -537,3 +537,26 @@ fn modules_report_the_original_file_and_protect_sources() {
         "100\n"
     );
 }
+#[test]
+fn arguments_are_declared_borrowed_and_bounded() {
+    reject("fn f()->bytes{arg(0)}", "E030");
+    reject("fn f()->u64{argc()}", "E030");
+    let data = success(oil(
+        &["run", "-", "--", "hello world", "", "--", "油"],
+        include_str!("../examples/arguments.oil"),
+    ));
+    assert_eq!(data, "hello world\n\n--\n油\n");
+    let src = "fn main()->unit needs{args,stdout}{print(argc());print(arg(18446744073709551615));print(arg(argc()))}";
+    assert_eq!(success(oil(&["run", "-"], src)), "0\n\n\n");
+    assert_eq!(success(oil(&["run", "-", "--", "x"], src)), "1\n\n\n");
+    let spec: Value = serde_json::from_slice(&oil(&["describe"], "").stdout).unwrap();
+    for name in ["arg", "argc"] {
+        assert!(
+            spec["builtins"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|b| b["name"] == name && b["needs"] == json!(["args"]))
+        );
+    }
+}

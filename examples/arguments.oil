@@ -1,0 +1,5 @@
+fn main() -> unit needs { args, stdout } {
+    for i in range(argc()) {
+        print(arg(i))
+    }
+}

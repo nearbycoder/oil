@@ -381,8 +381,8 @@ impl<'a> Parser<'a> {
         if self.eat("needs") {
             self.need("{")?;
             while !self.eat("}") {
-                if !matches!(self.t(), "stdin" | "stdout" | "fs") {
-                    return Err(self.err("expected stdin, stdout or fs"));
+                if !matches!(self.t(), "stdin" | "stdout" | "fs" | "args") {
+                    return Err(self.err("expected args, stdin, stdout or fs"));
                 }
                 if !needs.insert(self.name()?) {
                     return Err(self.err("duplicate effect"));

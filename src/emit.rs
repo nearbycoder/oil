@@ -106,7 +106,7 @@ pub fn generate(fs: &Module, wasm: bool) -> Result<Output> {
     source.push_str(&prototypes);
     source.push_str(&bodies);
     if !wasm {
-        source.push_str("int main(void) { static char buf[65536]; setvbuf(stdout,buf,_IOFBF,sizeof buf); f_main(); if (fflush(stdout) || ferror(stdout)) o_fail(\"stdout write failed\"); return 0; }\n")
+        source.push_str("int main(int argc, char **argv) { o_arg_count = argc > 0 ? argc - 1 : 0; o_args = argv; static char buf[65536]; setvbuf(stdout,buf,_IOFBF,sizeof buf); f_main(); if (fflush(stdout) || ferror(stdout)) o_fail(\"stdout write failed\"); return 0; }\n")
     }
     Ok(Output {
         source,
