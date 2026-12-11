@@ -1,0 +1,75 @@
+// A successful early exit (help or version) must also skip the search.
+record Cli(literal: bool, has_pattern: bool, done: bool, status: u64);
+extern fn fd_option(name: bytes, value: bytes) -> u64 needs { native };
+extern fn fd_pattern(pattern: bytes) -> u64 needs { native };
+extern fn fd_input(root: bytes) -> u64 needs { native };
+extern fn fd_finish() -> u64 needs { native };
+fn stop(status: u64) -> Cli {
+    Cli(false, false, true, status)
+}
+
+fn positional(state: Cli, word: bytes) -> Cli needs { native } {
+    let status = if state.has_pattern {
+        fd_input(word)
+    } else {
+        fd_pattern(word)
+    };
+    Cli(state.literal, true, status != 0, status)
+}
+
+fn help() -> Cli needs { stdout } {
+    print("Usage: ofd [OPTIONS] [pattern] [path]...");
+    print("Find entries by name. The default search starts in the current directory.");
+    print("Use an empty pattern to match everything, or -- before a pattern starting with -.");
+    print("  -h, --help       Show this help");
+    print("  -V, --version    Show the version");
+    stop(0)
+}
+
+fn option(word: bytes) -> Cli needs { stdout } {
+    if equal(word, "--help") || equal(word, "-h") {
+        help()
+    } else {
+        if equal(word, "--version") || equal(word, "-V") {
+            print("ofd 0.1.0");
+            stop(0)
+        } else {
+            stop(2)
+        }
+    }
+}
+
+fn argument(state: Cli, word: bytes) -> Cli needs { native, stdout } {
+    if state.literal || !starts_with(word, "-") || len(word) == 1 {
+        positional(state, word)
+    } else {
+        if equal(word, "--") {
+            Cli(true, state.has_pattern, false, 0)
+        } else {
+            option(word)
+        }
+    }
+}
+
+fn exit_code(status: u64) -> u64[0..=255] {
+    if status <= 255 {
+        status
+    } else {
+        2
+    }
+}
+
+fn main() -> u64[0..=255] needs { args, fs, native, stdout } {
+    let cli = fold i in range(argc()) with state = Cli(false, false, false, 0) {
+        if state.done {
+            state
+        } else {
+            argument(state, arg(i))
+        }
+    };
+    if cli.done {
+        exit_code(cli.status)
+    } else {
+        exit_code(fd_finish())
+    }
+}
