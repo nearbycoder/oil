@@ -1,0 +1,4 @@
+// At most four payloads can be released by a single arrival.
+fn drain_limit() -> u64 {
+    4
+}

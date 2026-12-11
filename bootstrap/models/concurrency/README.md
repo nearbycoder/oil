@@ -138,3 +138,11 @@ that has left must wait until the other two have cleared the barrier.
 The [trace](barrier/failure.json) catches the last arrival leaving first
 and then re-entering its own generation. The reference tracks departures
 separately from arrivals.
+
+## Out-of-order mailbox
+
+Actor IDs 0–3 supply payloads 1–4 to a bounded [mailbox](mailbox/model.oil).
+Action 0 receives a payload and 1 resets a complete stream. A single
+arrival may unblock the entire buffer. The reference derives the longest
+contiguous prefix directly from the received set. Observations encode the
+set mask followed by four decimal places for the emitted stream.

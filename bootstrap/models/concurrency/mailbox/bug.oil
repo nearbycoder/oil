@@ -1,0 +1,4 @@
+// Receiving one packet may unblock more than one buffered payload.
+fn drain_limit() -> u64 {
+    1
+}
