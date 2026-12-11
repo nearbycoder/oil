@@ -86,10 +86,10 @@ the measurements and remaining gaps for the general commands.
 
 ## Self-hosted language and libraries
 
-- [ ] 61. Parse unsigned decimal text in Oil with explicit 63-bit overflow and invalid-digit errors.
-- [ ] 62. Parse and emit hexadecimal numbers in Oil and test round trips at the payload limit.
-- [ ] 63. Supply reusable ASCII classification and case-insensitive equality for byte strings.
-- [ ] 64. Run boundary tests on the new libraries using native executables built entirely by Oil.
+- [x] 61. Parse unsigned decimal text in Oil with explicit 63-bit overflow and invalid-digit errors.
+- [x] 62. Parse and emit hexadecimal numbers in Oil and test round trips at the payload limit.
+- [x] 63. Supply reusable ASCII classification and case-insensitive equality for byte strings.
+- [x] 64. Run boundary tests on the new libraries using native executables built entirely by Oil.
 - [x] 65. Preserve proven integer bounds across immutable local bindings.
 - [x] 66. Bound loop indices using the checked upper limit without narrowing mutable accumulators.
 - [x] 67. Merge numeric bounds from conditional branches and test overflow on either path.
@@ -99,10 +99,10 @@ the measurements and remaining gaps for the general commands.
 
 ## Effects and model testing
 
-- [ ] 71. Model a bounded queue, then demonstrate a broken and a repaired implementation.
-- [ ] 72. Model expiry with virtual time and reproduce a deadline bug and its repair.
-- [ ] 73. Check deterministic shrinking and replay the saved failures against both versions.
-- [ ] 74. Provide one executable verification command and document the limits of both models.
+- [x] 71. Model a bounded queue, then demonstrate a broken and a repaired implementation.
+- [x] 72. Model expiry with virtual time and reproduce a deadline bug and its repair.
+- [x] 73. Check deterministic shrinking and replay the saved failures against both versions.
+- [x] 74. Provide one executable verification command and document the limits of both models.
 - [ ] 75. Add a cancellation model and catch a callback delivered after cancellation.
 - [ ] 76. Test retry budgets against a deterministic service that fails the first N calls.
 - [ ] 77. Track resource release and catch duplicate closes and leaks during error recovery.
@@ -112,10 +112,10 @@ the measurements and remaining gaps for the general commands.
 
 ## Targets and portability
 
-- [ ] 81. Check both ELF seeds offline for architecture, segment bounds, executable entry and permissions.
-- [ ] 82. Reject truncated, overlapping and out-of-range executable images in negative tests.
-- [ ] 83. Demonstrate self-compilation in a minimal filesystem without external tools or libraries.
-- [ ] 84. Compare scalar and byte-oriented program outputs across x64 and emulated ARM64.
+- [x] 81. Check both ELF seeds offline for architecture, segment bounds, executable entry and permissions.
+- [x] 82. Reject truncated, overlapping and out-of-range executable images in negative tests.
+- [x] 83. Demonstrate self-compilation in a minimal filesystem without external tools or libraries.
+- [x] 84. Compare scalar and byte-oriented program outputs across x64 and emulated ARM64.
 - [x] 85. Default the self-hosted compiler to its own CPU and retain explicit cross-compilation.
 - [x] 86. Test cross-target byte identity for stdin compilation and multi-file builds.
 - [ ] 87. Generate a minimal Windows x64 PE executable and verify its entry and section layout.
@@ -125,10 +125,10 @@ the measurements and remaining gaps for the general commands.
 
 ## Website and application examples
 
-- [ ] 91. Keep the custom menus visible near viewport edges and above clipping containers.
-- [ ] 92. Handle repeated-character navigation, Enter and Escape consistently in both pickers.
-- [ ] 93. Dismiss open pickers without stealing pointer focus and restore focus on keyboard cancellation.
-- [ ] 94. Test keyboard and focus behavior and reuse of the prerendered trigger without a browser dependency.
+- [x] 91. Keep the custom menus visible near viewport edges and above clipping containers.
+- [x] 92. Handle repeated-character navigation, Enter and Escape consistently in both pickers.
+- [x] 93. Dismiss open pickers without stealing pointer focus and restore focus on keyboard cancellation.
+- [x] 94. Test keyboard and focus behavior and reuse of the prerendered trigger without a browser dependency.
 - [ ] 95. Add a chart filter for workloads where Oil trails Blood, retaining the native result for context.
 - [ ] 96. Offer a CSV export of the displayed measurements with units, query names and sample counts.
 - [ ] 97. Expose a link to the prior general-command measurements next to the current study.

@@ -24,6 +24,9 @@ examples/pipelines/run.sh --check
 examples/pipelines/run.sh --oil --check
 python3 bench/report.py --cli
 bootstrap/verify.sh
+bootstrap/tests/lib/verify.sh
+bootstrap/tests/targets/verify.sh
+bootstrap/models/examples/verify.sh
 bootstrap/reference/rebuild.sh
 dir=$(mktemp -d "$PWD/out/rebuild.XXXXXX")
 trap 'rm -rf "$dir"' EXIT

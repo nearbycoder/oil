@@ -123,3 +123,14 @@ handles short writes. It requires both native and stdout. The compiler
 uses it for executable files and [Crude](https://github.com/nearbycoder/crude)
 uses it for PNG output. These primitives are synchronous. Invalid ranges
 or I/O failures exit with status 2.
+
+## Additional checks
+
+* [Freestanding libraries](lib/README.md) include ASCII classification,
+  case-insensitive comparison, decimal and hex parsing, and hex formatting.
+  Run `bootstrap/tests/lib/verify.sh` from the project root.
+* [The queue and timeout models](models/examples/README.md) include failing
+  schedules and repairs. Run `bootstrap/models/examples/verify.sh`.
+* [Target verification](tests/targets/README.md) checks malformed ELF images,
+  repeats the compiler build in a minimal filesystem and tests binary output.
+  Run `bootstrap/tests/targets/verify.sh` on Linux with Bubblewrap.
