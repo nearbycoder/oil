@@ -50,3 +50,48 @@ fn test_set() -> unit needs { native } {
     };
     expect(set_has(one, 9223372036854775807), 1)
 }
+
+fn test_map() -> unit needs { native } {
+    let max = 9223372036854775807;
+    let a = value(coll_arena(4194276, 28));
+    let base = colliding(a);
+    let map = value(map_new(a, 7));
+    expect(coll_space(a), 0);
+    failure(set_has(map, 0), 2);
+    failure(map_put(a, 0, 0), 2);
+    failure(map_put(map, 9223372036854775808, 0), 5);
+    failure(map_put(map, 0, 9223372036854775808), 5);
+    expect(map_put(map, max, max), 1);
+    failure(map_put(map, max, 18446744073709551615), 5);
+    expect(map_take(map, max), max);
+    failure(map_take(map, max), 4);
+    expect(map_put(map, 0, 0), 1);
+    expect(map_has(map, 0), 1);
+    expect(map_get(map, 0), 0);
+    for gap in range(7) {
+        expect(map_clear(map), 0);
+        for i in range(7) {
+            let key = cell(wrap_add(base, i));
+            failure(map_get(map, key), 4);
+            expect(map_put(map, key, i), 1)
+        };
+        let removed = cell(wrap_add(base, gap));
+        let extra = cell(wrap_add(base, 7));
+        expect(map_has(map, extra), 0);
+        failure(map_put(map, extra, 7), 3);
+        expect(map_put(map, removed, max), 0);
+        expect(coll_len(map), 7);
+        expect(map_take(map, removed), max);
+        failure(map_take(map, removed), 4);
+        expect(coll_len(map), 6);
+        expect(map_put(map, extra, 7), 1);
+        for i in range(8) {
+            let key = cell(wrap_add(base, i));
+            if i == gap {
+                failure(map_get(map, key), 4)
+            } else {
+                expect(map_get(map, key), i)
+            }
+        }
+    }
+}

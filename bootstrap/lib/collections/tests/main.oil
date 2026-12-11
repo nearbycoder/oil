@@ -4,5 +4,6 @@ fn main() -> unit needs { native } {
     test_deque();
     test_heap();
     test_heap_build();
-    test_set()
+    test_set();
+    test_map()
 }
