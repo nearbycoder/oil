@@ -36,6 +36,24 @@ fn main() -> unit needs { stdout } {
 OIL
 "$seed" build example.oil "$tmp/driver.oil" -o "$tmp/native"
 "$tmp/native" > "$tmp/expected"
+cat > "$tmp/lib-driver.oil" <<'OIL'
+fn tagged(status: result) -> u64 {
+    match status {
+        ok(v) { wrap_mul(v, 2) }
+        err(code) { wrap_add(wrap_mul(code, 2), 1) }
+    }
+}
+fn main() -> unit needs { stdout } {
+    print(if ascii_is_digit(53) { 1 } else { 0 });
+    print(ascii_hex_value(66));
+    print(if ascii_equal_ignore_case("Oil", "oIL") { 1 } else { 0 });
+    print(tagged(parse_decimal("9223372036854775807")));
+    print(tagged(parse_hex("8000000000000000")));
+    print(hex_byte(18446744073709551615, 15))
+}
+OIL
+"$seed" build ../../lib/{ascii,parse,hex}.oil "$tmp/lib-driver.oil" -o "$tmp/native-lib"
+"$tmp/native-lib" > "$tmp/expected-lib"
 args=("$tmp" "$tmp/$host")
 if [[ -n $emulator ]]; then
     args+=("$emulator" "$tmp/$guest")

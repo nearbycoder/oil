@@ -1,3 +1,5 @@
+import { bytesTests } from "./verify-bytes.mjs";
+import { libraryTests } from "./verify-library.mjs";
 // Exercise the emitted binary with the standard WebAssembly API, without WASI.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -49,8 +51,8 @@ function reject(source, message) {
   rejected++;
 }
 
-import { bytesTests } from "./verify-bytes.mjs";
 bytesTests(compile, reject);
+libraryTests(compile, run, runners, join(tmp, "expected-lib"));
 
 const { api, bytes } = compile(readFileSync("example.oil"));
 assert.deepEqual(Object.keys(api), [

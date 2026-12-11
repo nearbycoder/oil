@@ -113,6 +113,24 @@ including a literal returned from another function. An incoming span
 outside those bounds becomes the empty span at offset zero. A module
 that uses bytes only internally keeps the memory private.
 
+## Compile the Oil standard library
+
+The [ASCII](../../lib/ascii.oil), [number parser](../../lib/parse.oil)
+and [hex formatter](../../lib/hex.oil) modules run directly as Wasm.
+
+```sh
+"$out/oil-wasm" ../../lib/ascii.oil ../../lib/parse.oil ../../lib/hex.oil -o "$out/lib.wasm"
+node --input-type=module - "$out/lib.wasm" <<'JS'
+import { readFile } from "node:fs/promises";
+const { instance } = await WebAssembly.instantiate(await readFile(process.argv[2]));
+const api = instance.exports;
+const data = new TextEncoder().encode("7fffffffffffffff");
+new Uint8Array(api.memory.buffer).set(data);
+const result = BigInt.asUintN(64, api.parse_hex(BigInt(data.length) << 32n));
+console.log(result & 1n ? "error" : "ok", result >> 1n);
+JS
+```
+
 ## Verification
 
 Run `./verify.sh` with Bash and Node. On x64, set `QEMU_AARCH64` to the
