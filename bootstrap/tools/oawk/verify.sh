@@ -9,10 +9,10 @@ esac
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
 seed="./seeds/oil-linux-$host"
-src=tools/oawk/main.oil
-"$seed" check "$src"
+src=(tools/oawk/records.oil tools/oawk/main.oil)
+"$seed" check "${src[@]}"
 for cpu in "$host" "$other"; do
-    "$seed" build "$src" -o "$d/$cpu" --target "linux-$cpu"
+    "$seed" build "${src[@]}" -o "$d/$cpu" --target "linux-$cpu"
     if readelf -l "$d/$cpu" | grep -Eq 'INTERP|DYNAMIC|RWE'; then
         echo "unexpected executable segment on $cpu" >&2
         exit 1
@@ -20,7 +20,7 @@ for cpu in "$host" "$other"; do
 done
 python3 tools/oawk/test.py "$d/$host"
 if [[ -n $runner ]]; then
-    "$runner" "./seeds/oil-linux-$other" build "$src" -o "$d/from-$other"
+    "$runner" "./seeds/oil-linux-$other" build "${src[@]}" -o "$d/from-$other"
     cmp "$d/$other" "$d/from-$other"
     python3 tools/oawk/test.py "$runner" "$d/$other"
 fi

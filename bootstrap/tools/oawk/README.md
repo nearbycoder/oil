@@ -7,7 +7,7 @@ The executable needs only the kernel. It covers a subset of the
 From the repository root on Linux x64, choose a new output filename.
 
 ```sh
-./bootstrap/seeds/oil-linux-x64 build bootstrap/tools/oawk/main.oil -o ./oawk
+./bootstrap/seeds/oil-linux-x64 build bootstrap/tools/oawk/records.oil bootstrap/tools/oawk/main.oil -o ./oawk
 printf 'art,blue,2\nink,green,3' | ./oawk -F, -v OFS=: print NR 2 1
 printf 'a\t3\taction\nb\t7\n' | ./oawk -F '\t' print 1 2
 ```
