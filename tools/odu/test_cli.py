@@ -81,6 +81,23 @@ def verify():
         check(["--max-depth=bad", "--all"], b"--max-depth=bad", status=1)
         check(["rejected", "--all"], b"input:rejected", status=1)
         check([], status=1, fail_finish=True)
+
+        check(["-0aAbc"], b"--null=", b"--all=", b"--apparent-size=", b"--bytes=", b"--total=")
+        check(["-DHLlPSsx"], b"--dereference-args=", b"--dereference-args=", b"--dereference=",
+              b"--count-links=", b"--no-dereference=", b"--separate-dirs=", b"--summarize=",
+              b"--one-file-system=")
+        check(["-hkmhB2MiB", "-b"], b"--human-readable=", b"--block-size=1K",
+              b"--block-size=1M", b"--human-readable=", b"--block-size=2MiB", b"--bytes=")
+        for flag, name, value in (("B", "block-size", "512"), ("d", "max-depth", "0"),
+                                  ("t", "threshold", "-1K"), ("X", "exclude-from", "a=b")):
+            call = f"--{name}={value}".encode()
+            check(["-ac" + flag + value, "-0"], b"--all=", b"--total=", call, b"--null=")
+            check(["-ac" + flag, value, "path"], b"--all=", b"--total=", call, b"input:path")
+            check(["-" + flag], b"--=", status=1)
+        check(["-X", "--", "-aX-"], b"--exclude-from=--", b"--all=", b"--exclude-from=-")
+        check(["-d=1"], b"--max-depth==1")
+        check(["-azb", "ignored"], b"--all=", b"--=", status=1)
+        check(["-d", "bad", "--all"], b"--max-depth=bad", status=1)
         print(f"{checked} odu CLI checks passed")
 
 

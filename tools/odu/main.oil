@@ -45,6 +45,46 @@ fn long_option(text: bytes, next: u64) -> Scan needs { args, native } {
     }
 }
 
+// Each short option expands to a long name, possibly with a fixed argument.
+fn expansion(key: bytes) -> bytes {
+    let aliases = "0:null a:all A:apparent-size B:block-size b:bytes c:total D:dereference-args d:max-depth H:dereference-args h:human-readable k:block-size=1K L:dereference l:count-links m:block-size=1M P:no-dereference S:separate-dirs s:summarize t:threshold X:exclude-from x:one-file-system";
+    let offset = fold i in range(len(aliases)) with found = len(aliases) {
+        let pair = skip(aliases, i);
+        if starts_with(pair, key) && starts_with(skip(pair, 1), ":") {
+            sat_add(i, 2)
+        } else {
+            found
+        }
+    };
+    field(skip(aliases, offset), " ", 0)
+}
+
+fn short_option(rest: bytes, next: u64) -> Scan needs { args, native } {
+    let name = expansion(take(rest, 1));
+    if requires_value(name) {
+        // Once a value starts, the remaining bytes are literal, even in -ct-1K.
+        let sent = if len(rest) > 1 {
+            option(name, skip(rest, 1), false)
+        } else {
+            next_value(name, next)
+        };
+        Scan(true, sent.skip_next, sent.failed)
+    } else {
+        long_option(name, next)
+    }
+}
+
+fn cluster(text: bytes, next: u64) -> Scan needs { args, native } {
+    let parsed = fold i in range(len(text)) with state = Scan(false, false, false) {
+        if state.literal || state.failed {
+            state
+        } else {
+            short_option(skip(text, i), next)
+        }
+    };
+    Scan(false, parsed.skip_next, parsed.failed)
+}
+
 fn argument(text: bytes, next: u64, literal: bool) -> Scan needs { args, native } {
     if literal || !starts_with(text, "-") || equal(text, "-") {
         Scan(literal, false, du_input(text) != 0)
@@ -55,7 +95,7 @@ fn argument(text: bytes, next: u64, literal: bool) -> Scan needs { args, native 
             if starts_with(text, "--") {
                 long_option(skip(text, 2), next)
             } else {
-                invalid()
+                cluster(skip(text, 1), next)
             }
         }
     }
