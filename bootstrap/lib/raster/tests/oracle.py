@@ -296,6 +296,14 @@ def gradients():
     case((14, DST, 0, 0, W, H, 0, INK, MASK), SIGN + 3)
 
 
+def strokes():
+    for x, y, w, h in boxes():
+        for t in [0, 1, 3, 65535]:
+            painted((15, DST, x, y, w, h, t, INK),
+                    lambda a, b: 0 <= min(a - x, x + w - 1 - a, b - y, y + h - 1 - b) < t)
+    case((15, DST, 0, 0, W, H, MASK, INK), SIGN + 2)
+
+
 def verify():
     surfaces()
     views()
@@ -310,6 +318,7 @@ def verify():
     masks()
     triangles()
     gradients()
+    strokes()
     command = sys.argv[1:]
     got = subprocess.check_output(command, input=bytes(payload), timeout=30)
     assert len(got) == len(expected) * OUT.size, (len(got), len(expected))

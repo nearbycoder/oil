@@ -209,3 +209,42 @@ fn raster_triangle(s: u64, x0: u64, y0: u64, x1: u64, y1: u64, x2: u64, y2: u64,
         }
     }
 }
+
+// Stroke grows inwards. Compute both edges before intersection, so
+// clipping through a side does not create a new border at the viewport.
+fn raster_stroke(s: u64, x: u64, y: u64, w: u64, h: u64, thickness: u64, argb: u64) -> result needs { native } {
+    let code = raster_box_error(s, x, y, w, h, argb);
+    if code != 0 || thickness > 65535 {
+        if code != 0 { err(code & 7) } else { err(2) }
+    } else {
+        let twice = wrap_mul(2, thickness);
+        if twice >= w || twice >= h {
+            raster_fill(s, x, y, w, h, argb)
+        } else {
+            let left = raster_clip(x, 0, raster_width(s));
+            let right = raster_clip(x, w, raster_width(s));
+            let top = raster_clip(y, 0, raster_height(s));
+            let end = raster_clip(y, h, raster_height(s));
+            let inner_left = raster_clip(x, thickness, raster_width(s));
+            let inner_right = raster_clip(x, wrap_sub(w, thickness), raster_width(s));
+            let inner_top = raster_clip(y, thickness, raster_height(s));
+            let inner_end = raster_clip(y, wrap_sub(h, thickness), raster_height(s));
+            let total = fold j in range(wrap_sub(end, top)) with sum = 0 {
+                let row = wrap_add(top, j);
+                let first = raster_at(s, left, row);
+                if row < inner_top || row >= inner_end {
+                    let n = wrap_sub(right, left);
+                    raster_span(first, n, argb);
+                    wrap_add(sum, n)
+                } else {
+                    let a = wrap_sub(inner_left, left);
+                    let b = wrap_sub(right, inner_right);
+                    raster_span(first, a, argb);
+                    raster_span(raster_at(s, inner_right, row), b, argb);
+                    wrap_add(sum, wrap_add(a, b))
+                }
+            };
+            ok(total & 33554431)
+        }
+    }
+}
