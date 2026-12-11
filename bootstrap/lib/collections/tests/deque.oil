@@ -40,3 +40,35 @@ fn test_deque() -> unit needs { native } {
     failure(deque_push_front(q, 71), 2);
     expect(coll_space(one), 1)
 }
+
+fn test_transfer() -> unit needs { native } {
+    for from in range(7) {
+        for to in range(5) {
+            for count in range(6) {
+                let arena = value(coll_arena(4194283, 21));
+                let source = value(deque_new(arena, 7));
+                let dest = value(deque_new(arena, 5));
+                for i in range(from) {
+                    expect(deque_push_back(source, 0), 1);
+                    expect(deque_pop_front(source), 0)
+                };
+                for i in range(to) {
+                    expect(deque_push_back(dest, 0), 1);
+                    expect(deque_pop_front(dest), 0)
+                };
+                for i in range(7) { expect(deque_push_back(source, i), i + 1) };
+                for i in range(5 - count) { expect(deque_push_back(dest, i + 10), i + 1) };
+                failure(deque_transfer(source, source, 1), 1);
+                failure(deque_transfer(dest, arena, 1), 2);
+                failure(deque_transfer(dest, source, 8), 4);
+                failure(deque_transfer(dest, source, count + 1), 3);
+                expect(deque_transfer(dest, source, count), count);
+                expect(coll_len(dest), 5);
+                expect(coll_len(source), 7 - count);
+                for i in range(5 - count) { expect(deque_pop_front(dest), i + 10) };
+                for i in range(count) { expect(deque_pop_front(dest), i) };
+                for i in range(7 - count) { expect(deque_pop_front(source), i + count) }
+            }
+        }
+    }
+}

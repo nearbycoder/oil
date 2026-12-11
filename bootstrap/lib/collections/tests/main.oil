@@ -2,6 +2,7 @@ fn main() -> unit needs { native } {
     test_arena();
     test_stack();
     test_deque();
+    test_transfer();
     test_heap();
     test_heap_build();
     test_set();

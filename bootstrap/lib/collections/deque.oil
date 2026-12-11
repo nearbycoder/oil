@@ -77,3 +77,53 @@ fn deque_pop_back(h: u64) -> result needs { native } { deque_remove(h, false) }
 fn deque_clear(h: u64) -> result needs { native } {
     if !coll_is(h, 3) { err(2) } else { coll_resize(h, 0) }
 }
+
+fn deque_byte(h: u64, slot: u64) -> u64 {
+    wrap_mul(wrap_add(wrap_add(coll_base(h), 3), slot), 8)
+}
+
+// Each of the two validated ranges wraps at most once, so moving a
+// prefix between rings takes at most three contiguous copies.
+fn deque_copy(dest: u64, source: u64, count: u64, used: u64) -> unit needs { native } {
+    let moved = fold part in range(3) with n = 0 {
+        if n == count {
+            n
+        } else {
+            let from = deque_index(source, n);
+            let to = deque_index(dest, wrap_add(used, n));
+            let reads = wrap_sub(coll_limit(source), from);
+            let writes = wrap_sub(coll_limit(dest), to);
+            let chunk = if reads < writes { reads } else { writes };
+            let left = wrap_sub(count, n);
+            let take = if chunk < left { chunk } else { left };
+            let bytes = packed_copy(deque_byte(dest, to), deque_byte(source, from), wrap_mul(take, 8));
+            wrap_add(n, bytes / 8)
+        }
+    };
+    coll_write(source, 2, deque_index(source, moved));
+    coll_write(source, 1, wrap_sub(coll_count(source), moved));
+    coll_write(dest, 1, wrap_add(used, moved))
+}
+
+fn deque_transfer(dest: u64, source: u64, count: u64) -> result needs { native } {
+    if !coll_is(dest, 3) || !coll_is(source, 3) {
+        err(2)
+    } else {
+        if dest == source {
+            err(1)
+        } else {
+            let have = coll_count(source);
+            let used = coll_count(dest);
+            if count > have {
+                err(4)
+            } else {
+                if count > wrap_sub(coll_limit(dest), used) {
+                    err(3)
+                } else {
+                    deque_copy(dest, source, count, used);
+                    ok(count & 4194303)
+                }
+            }
+        }
+    }
+}
