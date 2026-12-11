@@ -666,18 +666,16 @@ fn add_packed(start: u64, end: u64) -> unit needs { native } {
             if ((x | wrap_add(x, 8536140394893047414)) & 9259542123273814144) != 0 {
                 fallback
             } else {
-                // Multiplying by 10 * 256 + 1 forms two-digit values
-                // in the odd byte lanes. For 3..8 digits, take pairs
-                // a,c and b,d in separate 32-bit lanes and combine their
-                // weighted products into the high half of the result.
-                // The low half is at most 9999 and cannot generate a carry.
-                let pairs = wrap_mul(x, 2561);
+                // 10 * 256 + 1 puts each two-digit value into an odd
+                // byte lane. The low and high halves never exceed 9999.
+                // Extract lanes directly through cell 49 (bytes 392..399).
+                let pairs = put_cell(49, wrap_mul(x, 2561));
                 if length <= 2 {
-                    pairs / 72057594037927936
+                    packed_get(399)
                 } else {
-                    let odd = (pairs / 256) & 1095216660735;
-                    let even = (pairs / 16777216) & 1095216660735;
-                    wrap_add(wrap_mul(odd, 4294967296000100), wrap_mul(even, 42949672960001)) / 4294967296
+                    let high = wrap_add(wrap_mul(packed_get(393), 100), packed_get(395));
+                    let low = wrap_add(wrap_mul(packed_get(397), 100), packed_get(399));
+                    wrap_add(wrap_mul(high, 10000), low)
                 }
             }
         } else {
