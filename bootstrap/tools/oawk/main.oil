@@ -1,5 +1,5 @@
-// Freestanding record projection. All data live in Oil's bounded workspace.
-// Slots 0..3 are FS, RS, OFS, ORS. Slot 5 counts selectors, 6 is NR and 7
+// Freestanding record projection and checked column totals. All data live in Oil's bounded workspace.
+// Slots 0..3 are FS, RS, OFS, ORS. Slot 4 selects the operation, 5 counts selectors, 6 is NR and 7
 // is NF. Options use cursor 10. Selectors occupy 64..127. The record starts
 // at 65536. The two arrays at 1200000 and 2300000 hold half-open field spans.
 fn store(index: u64, value: u64) -> unit needs { native } {
@@ -118,13 +118,20 @@ fn configure() -> unit needs { args, native } {
     store(2, 32);
     store(3, 10);
     while cell(10) < argc() && option(arg(cell(10))) {};
-    if !equal(arg(cell(10)), "print") { invalid("oawk expected print at argument") };
+    if equal(arg(cell(10)), "sum") {
+        store(4, 1)
+    } else {
+        if !equal(arg(cell(10)), "print") { invalid("oawk expected print or sum at argument") }
+    };
     advance(10);
     while cell(10) < argc() {
         add_selector(selector(arg(cell(10))));
         advance(10)
     };
-    if cell(5) == 0 { add_selector(0) }
+    if cell(5) == 0 {
+        if cell(4) != 0 { invalid("oawk missing sum selector at argument") };
+        add_selector(0)
+    }
 }
 
 fn span(index: u64, first: u64, end: u64) -> unit needs { native } {
@@ -173,19 +180,230 @@ fn output_field(index: u64) -> unit needs { native, stdout } {
     }
 }
 
+// A decimal is an unsigned magnitude, decimal places and a separate sign.
+// Reserve three cells per selector at 128..319. Normalize trailing zeros
+// before alignment so adding an integral value need not increase the scale.
+fn numeric_error(reason: bytes) -> unit needs { native } {
+    fail(reason, cell(6))
+}
+
+fn append_digit(value: u64, digit: u64) -> u64 needs { native } {
+    if value > 922337203685477580 || (value == 922337203685477580 && digit > 7) {
+        numeric_error("oawk numeric overflow at record")
+    };
+    wrap_add(wrap_mul(value, 10), digit)
+}
+
+fn raise_scale(value: u64, places: u64) -> u64 needs { native } {
+    fold i in range(places) with n = value { append_digit(n, 0) }
+}
+
+fn save_decimal(base: u64, magnitude: u64, places: u64, negative: bool) -> unit needs { native } {
+    store(base, magnitude);
+    let scale = wrap_add(base, 1);
+    store(scale, places);
+    while cell(scale) > 0 && cell(base) % 10 == 0 {
+        store(scale, wrap_sub(cell(scale), 1));
+        store(base, cell(base) / 10)
+    };
+    store(wrap_add(base, 2), if negative && magnitude != 0 { 1 } else { 0 })
+}
+
+fn accumulate(base: u64, amount: u64, places: u64, negative: bool) -> unit needs { native } {
+    if amount != 0 {
+        let previous = cell(wrap_add(base, 1));
+        let minus = cell(wrap_add(base, 2)) != 0;
+        let scale = if previous > places { previous } else { places };
+        let old = raise_scale(cell(base), wrap_sub(scale, previous));
+        let next = raise_scale(amount, wrap_sub(scale, places));
+        if minus == negative {
+            if old > 9223372036854775807 || next > wrap_sub(9223372036854775807, old) {
+                numeric_error("oawk sum overflow at record")
+            };
+            save_decimal(base, wrap_add(old, next), scale, minus)
+        } else {
+            if next > old {
+                save_decimal(base, wrap_sub(next, old), scale, negative)
+            } else {
+                save_decimal(base, wrap_sub(old, next), scale, minus)
+            }
+        }
+    }
+}
+
+fn digit(c: u64) -> bool {
+    c >= 48 && c <= 57
+}
+
+fn space(c: u64) -> bool {
+    c == 32 || (c >= 9 && c <= 13)
+}
+
+// Slot 11 holds a bounded field cursor, 12 the significand and 13 the
+// exponent. Only the decimal prefix participates in numeric coercion.
+fn current(end: u64) -> u64 needs { native } {
+    if cell(11) < end { cell(cell(11)) } else { 256 }
+}
+
+fn sign(end: u64) -> bool needs { native } {
+    let c = current(end);
+    if c == 43 || c == 45 { advance(11) };
+    c == 45
+}
+
+fn digits(end: u64) -> unit needs { native } {
+    while digit(current(end)) {
+        store(12, append_digit(cell(12), wrap_sub(current(end), 48)));
+        advance(11)
+    }
+}
+
+fn reject_nonfinite(end: u64) -> unit needs { native } {
+    let start = cell(11);
+    if wrap_add(start, 3) <= end {
+        let a = cell(start) | 32;
+        let b = cell(wrap_add(start, 1)) | 32;
+        let c = cell(wrap_add(start, 2)) | 32;
+        if (a == 105 && b == 110 && c == 102) || (a == 110 && b == 97 && c == 110) {
+            store(11, wrap_add(start, 3));
+            while space(current(end)) { advance(11) };
+            if cell(11) == end { numeric_error("oawk nonfinite value at record") };
+            store(11, start)
+        }
+    }
+}
+
+fn add_field(base: u64, index: u64) -> unit needs { native } {
+    if index <= cell(7) {
+        let start = wrap_add(65536, cell(wrap_add(1200000, index)));
+        let end = wrap_add(65536, cell(wrap_add(2300000, index)));
+        store(11, start);
+        while space(current(end)) { advance(11) };
+        let prefix = cell(11);
+        let negative = sign(end);
+        if prefix != cell(11) && !digit(current(end)) { reject_nonfinite(end) };
+        store(12, 0);
+        digits(end);
+        let places = if current(end) == 46 {
+            advance(11);
+            let point = cell(11);
+            digits(end);
+            wrap_sub(cell(11), point)
+        } else { 0 };
+        if cell(12) != 0 {
+            store(13, 0);
+            let right = if current(end) == 101 || current(end) == 69 {
+                advance(11);
+                let backwards = sign(end);
+                while digit(current(end)) {
+                    store(13, wrap_add(wrap_mul(cell(13), 10), wrap_sub(current(end), 48)));
+                    if cell(13) > 18 { numeric_error("oawk exponent exceeds 18 at record") };
+                    advance(11)
+                };
+                !backwards
+            } else { false };
+            let scale = if right { sat_sub(places, cell(13)) } else { wrap_add(places, cell(13)) };
+            if scale > 18 { numeric_error("oawk decimal scale exceeds 18 at record") };
+            let grow = if right { sat_sub(cell(13), places) } else { 0 };
+            save_decimal(16, raise_scale(cell(12), grow), scale, negative);
+            accumulate(base, cell(16), cell(17), cell(18) != 0)
+        }
+    }
+}
+
+// Format nonintegral totals with six significant digits. Avoid floating
+// point and round exact ties to an even last digit.
+fn ten_to(places: u64) -> u64 {
+    fold i in range(places) with p = 1 { wrap_mul(p, 10) }
+}
+
+fn significant(value: u64, width: u64) -> u64 {
+    if width <= 6 {
+        wrap_mul(value, ten_to(wrap_sub(6, width)))
+    } else {
+        let factor = ten_to(wrap_sub(width, 6));
+        if factor > 0 {
+            let first = value / factor;
+            let rest = value % factor;
+            let half = factor / 2;
+            if rest > half || (rest == half && first % 2 == 1) { wrap_add(first, 1) } else { first }
+        } else { 0 }
+    }
+}
+
+fn write_decimal(value: u64, scale: u64) -> unit needs { native, stdout } {
+    if scale == 0 {
+        write(value)
+    } else {
+        let width = fold i in range(18) with n = 1 {
+            if value >= ten_to(i + 1) { wrap_add(n, 1) } else { n }
+        };
+        let rounded = significant(value, width);
+        let carry = rounded == 1000000;
+        let mantissa = if carry { 100000 } else { rounded };
+        // Store the point biased by 20 so even the smallest exponent fits.
+        let point = wrap_sub(wrap_add(width, if carry { 21 } else { 20 }), scale);
+        let scientific = point < 17 || point > 26;
+        let whole = if scientific { 1 } else { sat_sub(point, 20) };
+        if whole == 0 {
+            write("0.");
+            for i in range(wrap_sub(20, point)) { output_byte(48) }
+        };
+        for i in range(6) {
+            let factor = ten_to(5 - i);
+            if factor > 0 {
+                if i < whole || (mantissa / factor) % 10 != 0 || mantissa % factor != 0 {
+                    if i == whole && whole != 0 { output_byte(46) };
+                    output_byte(wrap_add(48, (mantissa / factor) % 10))
+                }
+            }
+        };
+        if scientific {
+            let power = if point < 21 {
+                write("e-");
+                wrap_sub(21, point)
+            } else {
+                write("e+");
+                wrap_sub(point, 21)
+            };
+            if power < 10 { output_byte(48) };
+            write(power)
+        }
+    }
+}
+
+fn total() -> unit needs { native, stdout } {
+    for i in range(cell(5)) {
+        if i != 0 { output_byte(cell(2)) };
+        let base = wrap_add(128, wrap_mul(i, 3));
+        if cell(wrap_add(base, 2)) != 0 { output_byte(45) };
+        write_decimal(cell(base), cell(wrap_add(base, 1)))
+    };
+    output_byte(cell(3))
+}
+
 fn process(length: u64) -> unit needs { native, stdout } {
     advance(6);
     split_record(length);
+    let summing = cell(4) != 0;
     for i in range(cell(5)) {
-        if i != 0 { output_byte(cell(2)) };
         let key = cell(wrap_add(64, i));
-        if key == 2000001 { write(cell(6)) } else {
-            if key == 2000002 { write(cell(7)) } else {
-                output_field(if key == 2000003 { cell(7) } else { key })
+        let index = if key == 2000003 { cell(7) } else { key };
+        if summing {
+            let base = wrap_add(128, wrap_mul(i, 3));
+            if key == 2000001 || key == 2000002 {
+                accumulate(base, if key == 2000001 { cell(6) } else { cell(7) }, 0, false)
+            } else {
+                add_field(base, index)
+            }
+        } else {
+            if i != 0 { output_byte(cell(2)) };
+            if key == 2000001 { write(cell(6)) } else {
+                if key == 2000002 { write(cell(7)) } else { output_field(index) }
             }
         }
     };
-    output_byte(cell(3))
+    if !summing { output_byte(cell(3)) }
 }
 
 // Read a page at a time. Slot 8 carries the unfinished record between
@@ -223,9 +441,11 @@ fn scan() -> unit needs { stdin, native, stdout } {
 fn main() -> unit needs { args, native, stdin, stdout } {
     if argc() == 1 && (equal(arg(0), "-h") || equal(arg(0), "--help")) {
         print("oawk [-F SEP] [-v FS|RS|OFS|ORS=SEP] [--] print [FIELD ...]");
+        print("oawk [options] sum FIELD [FIELD ...]");
         print("Read stdin. Fields are 1-based. 0 selects the record. NR, NF and $NF are supported.")
     } else {
         configure();
-        scan()
+        scan();
+        if cell(4) != 0 { total() }
     }
 }

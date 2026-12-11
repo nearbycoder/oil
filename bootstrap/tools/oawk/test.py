@@ -66,6 +66,44 @@ def projection_cases():
             yield [*options, "print", *fields], data, [*options, script]
 
 
+def sum_cases():
+    samples = [
+        ([], ["1", "2"], b""),
+        ([], ["1", "2"], b"\n\n"),
+        ([], ["0", "1", "NR", "NF"], b"123\n\n-23\n+007\n hello 19"),
+        (["-F,"], ["1", "2", "3", "$NF", "2"], b"12,11,4\n,-5,\n9,+2,-8"),
+        (["-F\t", "-vOFS=|", "-vORS=;"], ["$2", "1"], b"foo\t17\n-52\t3"),
+        (["-F,"], ["1", "2", "3"], b"   -2.5kg,,.125\n+2.375,  2,4.00"),
+        (["-F:"], ["1", "2", "3"], b"1e3:1.25E-3:00.00014\n-411:2e-5:12e-04"),
+        ([], ["1"], b"0.25\n.5\n-0.75\n"),
+        ([], ["1"], b"2e+\n.\nNaN\nabc\n-\n"),
+        ([], ["1"], b"1.2e-17\n0.333e-4"),
+        ([], ["1"], b"9223372036854775807\n-9223372036854775807\n"),
+        (["-F,"], ["1", "2"], b"x" * 4094 + b",-0.000022\n2,1e-5"),
+        (["-F,"], ["1", "2"], b"123.456789,9.9999999\n0.000003,0.000001"),
+        (["-F,"], ["1", "2"], b"123456.9,-1234567.89"),
+        ([], ["1"], b"123456789012345\n1\n"),
+        ([], ["1"], b"-1e-18\n"),
+    ]
+    rng = random.Random(615)
+    for delimiter in [",", ":", "\t", " "]:
+        for digits in (0, 1, 2, 4):
+            # Signed fixed-point inputs keep a nontrivial number of columns
+            # active. Avoid platform-dependent ties in binary rounding.
+            values = [
+                delimiter.join(str(rng.randrange(-1_000_000, 1_000_000) / 2 ** digits)
+                               for _ in range(5))
+                for _ in range(41)
+            ]
+            samples.append((["-F", delimiter], ["4", "5", "1", "3", "2"],
+                            "\n".join(values).encode()))
+    for options, fields, data in samples:
+        terms = [f if f in ("NR", "NF") or f.startswith("$") else "$" + f for f in fields]
+        adds = "; ".join(f"s{i} += {f}" for i, f in enumerate(terms))
+        totals = ", ".join(f"s{i}+0" for i in range(len(fields)))
+        yield [*options, "sum", *fields], data, [*options, f"{{{adds}}} END {{print {totals}}}"]
+
+
 def streaming():
     # Finish fields at 4095, 4096 and 4097. Keep stdin open while waiting
     # for output to ensure a short read neither terminates nor blocks.
@@ -99,12 +137,25 @@ def streaming():
 def main():
     streaming()
     count = 0
-    for args, data, expression in projection_cases():
+    for args, data, expression in [*projection_cases(), *sum_cases()]:
         reference(args, data, expression)
         count += 1
     help_text = run([*sys.argv[1:], "--help"], b"")
     assert help_text.returncode == 0 and b"oawk" in help_text.stdout
+    # Compare exact decimal ties separately. GNU awk adds binary floats
+    # and can land on the other side of an exact decimal rounding boundary.
+    rounded = run([*sys.argv[1:], "sum", "1", "2", "3", "4"],
+                  b"-468.9035 2.000005 2.000015 0.1\n0 0 0 0.2\n0 0 0 -0.3")
+    assert (rounded.returncode, rounded.stdout) == (0, b"-468.904 2 2.00002 0\n")
     reject([], b"expected print")
+    reject(["sum"], b"missing sum selector")
+    reject(["sum", "1"], b"nonfinite value at record 2", b"1\n+Inf")
+    reject(["sum", "1"], b"numeric overflow at record 1", b"-9223372036854775808")
+    reject(["sum", "1"], b"sum overflow at record 2", b"9223372036854775807\n1")
+    reject(["sum", "1"], b"sum overflow at record 2", b"-9223372036854775807\n-1")
+    reject(["sum", "1"], b"decimal scale exceeds 18", b"0.0000000000000000001")
+    reject(["sum", "1"], b"exponent exceeds 18", b"1e19")
+    reject(["sum", "1"], b"numeric overflow at record 2", b"9e18\n0.5")
     reject(["-F"], b"missing option value")
     reject(["-Z", "print"], b"unknown option")
     reject(["-F", "..", "print"], b"single-byte")

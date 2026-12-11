@@ -41,6 +41,32 @@ status 2 and a one-based diagnostic on stderr. Earlier records may
 already have been printed. Delimiters are literal, with no CSV quoting,
 regex matching or general AWK interpreter.
 
+## Column totals
+
+`sum` takes the same selectors as `print`, with at least one required.
+Each column has an independent total. An empty input yields zeroes.
+
+```sh
+printf 'ink,2,4.25\npen,3,-1.50\n' | ./oawk -F, sum 2 3
+# 5 2.75
+```
+
+Leading whitespace, signs, decimal fractions and an optional exponent are
+accepted. Only the numeric prefix participates. Missing fields and text
+without a numeric prefix contribute zero. Signed infinities and NaNs
+trigger a diagnostic.
+
+Totals use exact decimal arithmetic. Each significand, aligned operand
+and running magnitude must fit 0 through 9,223,372,036,854,775,807.
+An exponent has magnitude at most 18 and the scale after applying the
+exponent can be at most 18 decimal places. Overflow or excess precision
+stops the command with status 2 and a record number. No totals are
+printed on a numeric failure.
+
+Integral totals print exactly. Other totals use six significant digits,
+rounding decimal ties to even. This can differ from GNU awk near rounding
+boundaries, on cancellation and for integers beyond binary64 precision.
+
 ## Verification
 
 Run `bootstrap/tools/oawk/verify.sh` with GNU awk, Python 3, readelf and Bash.
