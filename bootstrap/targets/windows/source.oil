@@ -11,8 +11,45 @@ fn set(i: u64, x: u64) -> unit needs { native } {
 }
 fn inc(i: u64) -> unit needs { native } { set(i, add(cell(i), 1)) }
 
+// Cell 60 advances through a scratch diagnostic at 264000..268999.
+fn append_char(c: u64) -> unit needs { native } {
+    if cell(60) < 5000 {
+        set(add(264000, cell(60)), c);
+        inc(60)
+    }
+}
+
+fn append_message(s: bytes) -> unit needs { native } {
+    let length = len(s);
+    for i in range(if length > 4096 { 4096 } else { length }) {
+        let c = byte_or(s, i, 0);
+        append_char(if c >= 32 && c != 127 { c } else { 63 })
+    }
+}
+
+fn append_position(n: u64) -> unit needs { native } {
+    set(61, 100000);
+    while cell(61) > n && cell(61) > 1 { set(61, cell(61) / 10) };
+    while cell(61) != 0 {
+        let scale = cell(61);
+        if scale > 0 { append_char(add(48, (n / scale) % 10)) };
+        set(61, scale / 10)
+    }
+}
+
 fn require(okay: bool, message: bytes) -> unit needs { native } {
-    if !okay { let ignored = fault(message, cell(0)); }
+    if !okay {
+        let line = fold i in range(cell(0)) with n = 1 {
+            if cell(add(1024, i)) == 10 { add(n, 1) } else { n }
+        };
+        let col = fold i in range(cell(0)) with n = 1 {
+            if cell(add(1024, i)) == 10 { 1 } else { add(n, 1) }
+        };
+        append_char(58); append_position(line);
+        append_char(58); append_position(col);
+        append_message(": "); append_message(message); append_message(" at byte");
+        let ignored = fault(bytes_from_cells(264000, cell(60)), cell(0));
+    }
 }
 
 fn peek(i: u64) -> u64 needs { native } {
@@ -164,7 +201,10 @@ fn output(newline: bool) -> unit needs { native } {
 fn parse() -> unit needs { native } {
     // A NUL is invalid even when hidden inside a line comment.
     for i in range(cell(1)) {
-        if cell(add(1024, i)) == 0 { let ignored = fault("NUL in source", i); }
+        if cell(add(1024, i)) == 0 {
+            set(0, i);
+            require(false, "NUL in source")
+        }
     };
     literal(10);
     need("fn");

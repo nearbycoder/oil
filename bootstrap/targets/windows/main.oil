@@ -1,11 +1,19 @@
 fn main() -> unit needs { args, fs, native, stdout } {
-    require(argc() == 4 && equal(arg(0), "build") && equal(arg(2), "-o"), "usage: oil-pe build source.oil -o program.exe");
+    let checking = argc() == 2 && equal(arg(0), "check");
+    if !checking && !(argc() == 4 && equal(arg(0), "build") && equal(arg(2), "-o")) {
+        let ignored = fault("usage: oil-pe check file | oil-pe build file -o image.exe, argument count", argc());
+    };
+    append_message(arg(1));
     match file_read(arg(1), 1024, 262144) {
         ok(size) { set(1, size) }
-        err(code) { let ignored = fault("source read errno", code); }
+        err(code) {
+            append_message(": source read errno");
+            let ignored = fault(bytes_from_cells(264000, cell(60)), code);
+        }
     };
     parse();
     compile();
+    if checking { process_exit(0) };
     let created = redirect(arg(3), 1);
     for page in range(add(cell(12), 4095) / 4096) {
         let offset = mul(page, 4096);

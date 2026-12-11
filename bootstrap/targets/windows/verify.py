@@ -218,6 +218,11 @@ def run(folder, host):
         assert result.returncode == expected and not result.stdout, result
         return result.stderr
 
+    def check_source(command, expected):
+        result = subprocess.run([*command, "check", source], capture_output=True, timeout=15)
+        assert result.returncode == expected and not result.stdout, result
+        return result.stderr
+
     seed = HERE.parents[1] / "seeds" / ("oil-linux-" + host)
     damaged = {}
     for index, (program, args, output, status) in enumerate(good):
@@ -228,6 +233,7 @@ def run(folder, host):
         assert (actual.returncode, actual.stdout) == (status, output), (index, actual)
         images = []
         for command in runners.values():
+            assert not check_source(command, 0)
             assert not compile_image(command, 0)
             images.append(artifact.read_bytes())
             uses_args = b"arg(" in program or b"argc(" in program
@@ -251,6 +257,13 @@ def run(folder, host):
         source.write_bytes(program)
         messages = [compile_image(command, 2) for command in runners.values()]
         assert not artifact.exists() and len(set(messages)) == 1 and messages[0], messages
+        assert all(check_source(cmd, 2) == messages[0] for cmd in runners.values())
+    source.write_bytes(b"fn main()->unit {\r\n  print(0)\r\n}")
+    for command in runners.values():
+        assert b"in file.oil:2:8: missing stdout effect at byte 26" in check_source(command, 2)
+    source.unlink()
+    for command in runners.values():
+        assert b"in file.oil: source read errno 2" in check_source(command, 2)
     if wine:
         server = Path(shutil.which(wine)).with_name("wineserver")
         if server.exists():

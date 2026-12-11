@@ -10,6 +10,7 @@ From the Oil repository root, use a fresh directory for the output.
 d=$(mktemp -d)
 p=bootstrap/targets/windows
 bootstrap/seeds/oil-linux-x64 build "$p/source.oil" "$p/pe.oil" "$p/x64.oil" "$p/main.oil" -o "$d/oil-pe"
+"$d/oil-pe" check "$p/hello.oil"
 "$d/oil-pe" build "$p/hello.oil" -o "$d/hello.exe"
 "$d/oil-pe" build "$p/args.oil" -o "$d/args.exe"
 ```
@@ -36,6 +37,10 @@ The generator accepts line comments. It rejects other
 syntax and missing effects before creating the executable. Both source
 and destination paths are Linux paths at build time. Existing output
 paths are refused.
+
+The `check` command also checks the complete generated layout and writes no
+executable. Source errors identify the filename, one-based line and byte
+column, and zero-based byte offset.
 
 Source size is bounded to 262,144 bytes. The emitter allows 32,768
 output operations, a 300,000-byte literal pool and a 3,394,304-byte
