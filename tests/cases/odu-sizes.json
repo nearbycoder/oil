@@ -1,0 +1,70 @@
+[
+  {
+    "name": "512-byte allocation units distinguish holes from written data",
+    "args": ["-c", "-B512", "empty", "written", "hole"],
+    "files": {"empty": "", "written": "x"},
+    "sparse": {"hole": 8388609},
+    "status": 0
+  },
+  {
+    "name": "round the allocated total once for a non-power-of-two block size",
+    "args": ["-c", "-B", "3000", "left", "right"],
+    "files": {"left": "a", "right": "b"},
+    "status": 0
+  },
+  {
+    "name": "round UTF-8 byte counts on either side of a seven-byte block",
+    "args": ["--apparent-size", "--block-size=7", "-c", "zero", "under", "exact", "over"],
+    "files": {"zero": "", "under": "油油", "exact": "油油\n", "over": "油油λ"},
+    "status": 0
+  },
+  {
+    "name": "kibibyte units after bytes retain apparent sizes",
+    "args": ["-bkc", "under", "exact", "over"],
+    "files": {},
+    "sparse": {"under": 1023, "exact": 1024, "over": 1025},
+    "status": 0
+  },
+  {
+    "name": "decimal kilobytes round up at 1001 bytes",
+    "args": ["-b", "--block-size=1KB", "under", "exact", "over"],
+    "files": {},
+    "sparse": {"under": 999, "exact": 1000, "over": 1001},
+    "status": 0
+  },
+  {
+    "name": "scale apparent sizes by a multiple of an IEC unit",
+    "args": ["--apparent-size", "-B2KiB", "-c", "first", "second", "tail"],
+    "files": {"tail": "x"},
+    "sparse": {"first": 2048, "second": 2049},
+    "status": 0
+  },
+  {
+    "name": "bytes override a preceding mebibyte display unit",
+    "args": ["-m", "--bytes", "--total", "header", "image"],
+    "files": {"header": "v1\n"},
+    "sparse": {"image": 1048577},
+    "status": 0
+  },
+  {
+    "name": "bare M block size prints the unit on rounded values",
+    "args": ["-b", "-BM", "empty", "tiny", "exact", "over"],
+    "files": {"empty": "", "tiny": "x"},
+    "sparse": {"exact": 1048576, "over": 1048577},
+    "status": 0
+  },
+  {
+    "name": "human-readable binary sizes round upward and carry into the next unit",
+    "args": ["-bh", "small", "kilo", "plus", "ten", "carry", "mega"],
+    "files": {},
+    "sparse": {"small": 1023, "kilo": 1024, "plus": 1025, "ten": 10241, "carry": 1048575, "mega": 1048576},
+    "status": 0
+  },
+  {
+    "name": "SI formatting switches at decimal boundaries and rounds the raw total",
+    "args": ["--apparent-size", "--si", "-c", "small", "kilo", "plus", "carry", "mega"],
+    "files": {},
+    "sparse": {"small": 999, "kilo": 1000, "plus": 1001, "carry": 999999, "mega": 1000001},
+    "status": 0
+  }
+]
