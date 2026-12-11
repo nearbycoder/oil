@@ -1396,12 +1396,14 @@ done:
     free(storage);
 }
 
-static o_num o_search_file(o_bytes path) {
+// Open the original path. Tree traversal may use a different separator
+// for display, which must never change the path passed to the filesystem.
+static o_num o_search_file_as(o_bytes source, o_bytes path) {
     if (!og.initialized)
         return og_error("call search_init first");
     if (!og.max || (og.quiet && og.hit && og.mode != OG_JSON))
         return 1;
-    FILE *f = og_open(path);
+    FILE *f = og_open(source);
     if (!f)
         return 2;
     if (f == stdin)
@@ -1539,6 +1541,8 @@ static o_num o_search_file(o_bytes path) {
     og.failed |= prior_error;
     return status;
 }
+
+static o_num o_search_file(o_bytes path) { return o_search_file_as(path, path); }
 
 static o_num o_search_finish(void) {
     if (og.mode == OG_JSON && og.initialized && og.max && og.start) {
