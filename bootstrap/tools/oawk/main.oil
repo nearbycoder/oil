@@ -3,8 +3,9 @@
 // selectors, 6 is NR and 7 is NF. Working state uses 8..33. The 64
 // selectors at 64..127 each have three cells for a total at 128..319.
 // Input, program tokens and output start at 4096, 8192 and 12288.
-// Slot 65536 starts the record buffer. The two arrays at 1200000 and
-// 2300000 hold half-open field spans in either input or record storage.
+// Records start at 65536. Packed field spans grow down from 2248577.
+// The decoded CSV payload grows up from 1200000. Since every field
+// after the first consumes a separator, these two buffers cannot overlap.
 fn store(index: u64, value: u64) -> unit needs { native } {
     let saved = put_cell(index, value);
 }
@@ -62,24 +63,40 @@ fn decoded(word: bytes, end: u64) -> u64 needs { native } {
     }
 }
 
-fn sep_base(index: u64) -> u64 {
+// 0..3 refer to FS, RS, OFS and ORS. 4 is RT. Short separators have
+// an additional fast form in cells 0..3: a byte, 256 (empty) or 257 (long).
+fn sep_start(index: u64) -> u64 {
     wrap_add(512, wrap_mul(index, 256))
 }
 
-// Separator 256 means empty, 257 refers to a multi-byte output string.
+fn sep_size(index: u64) -> u64 needs { native } {
+    cell(wrap_add(331, index))
+}
+
+fn set_sep(index: u64, start: u64, size: u64) -> unit needs { native } {
+    let base = sep_start(index);
+    if size > 256 && (index != 4 || size > 2560) { invalid("oawk separator exceeds 256 bytes at argument") };
+    if start != base {
+        for i in range(size) { store(wrap_add(base, i), cell(wrap_add(start, i))) }
+    };
+    store(wrap_add(331, index), size);
+    if index < 4 {
+        store(index, if size == 0 { 256 } else { if size == 1 { cell(base) } else { 257 } })
+    }
+}
+
 fn separator(index: u64, word: bytes, start: u64, end: u64) -> unit needs { native } {
-    let base = sep_base(index);
-    let size = wrap_add(324, index);
-    store(size, 0);
+    let base = sep_start(index);
+    store(324, 0);
     store(323, start);
     while cell(323) < end {
-        if cell(size) == 256 { invalid("oawk separator exceeds 256 bytes at argument") };
-        store(wrap_add(base, cell(size)), decoded(word, end));
-        advance(size)
+        if cell(324) == 256 { invalid("oawk separator exceeds 256 bytes at argument") };
+        store(wrap_add(base, cell(324)), decoded(word, end));
+        advance(324)
     };
-    if index < 2 && cell(size) > 1 { invalid("oawk expected a single-byte separator at argument") };
-    if index == 1 && cell(size) == 0 { invalid("oawk empty RS at argument") };
-    store(index, if cell(size) == 0 { 256 } else { if cell(size) == 1 { cell(base) } else { 257 } })
+    if index < 2 && cell(324) > 1 { invalid("oawk expected a single-byte separator at argument") };
+    if index == 1 && cell(324) == 0 { invalid("oawk empty RS at argument") };
+    set_sep(index, base, cell(324))
 }
 
 fn assignment(word: bytes, start: u64) -> unit needs { native } {
@@ -341,10 +358,10 @@ fn script(program: bytes) -> unit needs { native } {
 }
 
 fn configure() -> unit needs { args, native, fs } {
-    store(0, 32);
-    store(1, 10);
-    store(2, 32);
-    store(3, 10);
+    separator(0, " ", 0, 1);
+    separator(1, "\n", 0, 1);
+    separator(2, " ", 0, 1);
+    separator(3, "\n", 0, 1);
     while cell(10) < argc() && option(arg(cell(10))) {};
     if cell(322) != 0 {
         script(bytes_from_cells(24576, cell(321)))
@@ -374,8 +391,15 @@ fn configure() -> unit needs { args, native, fs } {
 }
 
 fn span(index: u64, first: u64, end: u64) -> unit needs { native } {
-    store(wrap_add(1200000, index), first);
-    store(wrap_add(2300000, index), end)
+    store(wrap_sub(2248577, index), wrap_mul(first, 4194304) | wrap_sub(end, first))
+}
+
+fn field_start(index: u64) -> u64 needs { native } {
+    if index > cell(7) { 0 } else { cell(wrap_sub(2248577, index)) / 4194304 }
+}
+
+fn field_size(index: u64) -> u64 needs { native } {
+    if index > cell(7) { 0 } else { cell(wrap_sub(2248577, index)) & 4194303 }
 }
 
 fn field(first: u64, end: u64) -> unit needs { native } {
@@ -433,14 +457,14 @@ fn append_byte(c: u64) -> unit needs { native, stdout } {
 
 fn append_separator(index: u64) -> unit needs { native, stdout } {
     if cell(index) == 257 {
-        let start = sep_base(index);
-        for i in range(cell(wrap_add(324, index))) { append_byte(cell(wrap_add(start, i))) }
+        let start = sep_start(index);
+        for i in range(sep_size(index)) { append_byte(cell(wrap_add(start, i))) }
     } else { append_byte(cell(index)) }
 }
 
 fn write_separator(index: u64) -> unit needs { native, stdout } {
     if cell(index) == 257 {
-        let sent = write_cells(sep_base(index), cell(wrap_add(324, index)));
+        let sent = write_cells(sep_start(index), sep_size(index));
     } else { output_byte(cell(index)) }
 }
 
@@ -459,26 +483,28 @@ fn append_counter(value: u64) -> unit needs { native, stdout } {
     } else { append_byte(wrap_add(48, value)) }
 }
 
+fn output_span(start: u64, length: u64) -> unit needs { native, stdout } {
+    if length >= 256 {
+        drain();
+        for page in range(wrap_add(length, 4095) / 4096) {
+            let offset = wrap_mul(page, 4096);
+            let remaining = wrap_sub(length, offset);
+            let n = if remaining > 4096 { 4096 } else { remaining };
+            let sent = write_cells(wrap_add(start, offset), n);
+        }
+    } else {
+        if wrap_add(cell(30), length) > 4096 { drain() };
+        let to = wrap_add(12288, cell(30));
+        for i in range(length) {
+            let copied = put_cell(wrap_add(to, i), cell(wrap_add(start, i)));
+        };
+        store(30, wrap_add(cell(30), length))
+    }
+}
+
 fn output_field(index: u64) -> unit needs { native, stdout } {
     if index <= cell(7) {
-        let start = cell(wrap_add(1200000, index));
-        let length = wrap_sub(cell(wrap_add(2300000, index)), start);
-        if length >= 256 {
-            drain();
-            for page in range(wrap_add(length, 4095) / 4096) {
-                let offset = wrap_mul(page, 4096);
-                let remaining = wrap_sub(length, offset);
-                let n = if remaining > 4096 { 4096 } else { remaining };
-                let sent = write_cells(wrap_add(start, offset), n);
-            }
-        } else {
-            if wrap_add(cell(30), length) > 4096 { drain() };
-            let to = wrap_add(12288, cell(30));
-            for i in range(length) {
-                let copied = put_cell(wrap_add(to, i), cell(wrap_add(start, i)));
-            };
-            store(30, wrap_add(cell(30), length))
-        }
+        output_span(field_start(index), field_size(index))
     }
 }
 
@@ -603,8 +629,8 @@ fn add_number(base: u64, start: u64, end: u64) -> unit needs { native } {
 
 fn add_field(base: u64, index: u64) -> unit needs { native } {
     if index <= cell(7) {
-        let start = cell(wrap_add(1200000, index));
-        let end = cell(wrap_add(2300000, index));
+        let start = field_start(index);
+        let end = wrap_add(start, field_size(index));
         add_number(base, start, end)
     }
 }
