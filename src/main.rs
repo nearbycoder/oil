@@ -1,9 +1,4 @@
-mod check;
-mod emit;
-mod eval;
-mod format;
-mod syntax;
-
+use oil_lang::{check, describe, diagnostic, emit, eval, format, report, syntax};
 use serde_json::{Value, json};
 use std::{
     env, fs,
@@ -25,64 +20,6 @@ const HELP: &str = "Oil 0.1  ·  checked systems kernels
 
 SOURCE may be - for stdin. Native programs start at fn main() -> unit.";
 
-fn describe() -> Value {
-    let ops = check::BUILTINS
-        .iter()
-        .map(|b| {
-            let args = b.args.iter().map(ToString::to_string).collect::<Vec<_>>();
-            let needs: &[&str] = if b.name == "blocks512" { &["fs"] } else { &[] };
-            json!({"name":b.name, "args":args, "returns":b.result.to_string(), "needs":needs})
-        })
-        .collect::<Vec<_>>();
-    json!({
-        "schema":"oil.language.v1", "version":env!("CARGO_PKG_VERSION"),
-        "builtins": ops,
-        "special":[
-            "print(bytes|u64|bool) -> unit needs { stdout }",
-            "write(bytes|u64|bool) -> unit needs { stdout }",
-            "at(bytes, proven_index) -> u64[0..=255]"
-        ],
-        "sources":{
-            "lines()":"bytes / stdin", "json_lines()":"json / stdin", "walk()":"entry / fs",
-            "range(u64)":"u64", "bytes(bytes)":"u64[0..=255]"
-        },
-        "guide":include_str!("../llms.txt")
-    })
-}
-fn diagnostic(src: &str, err: &Error) -> Value {
-    let prefix = &src[..err.at];
-    let line = prefix.bytes().filter(|&b| b == b'\n').count() + 1;
-    let column = prefix.rsplit('\n').next().unwrap().chars().count() + 1;
-    json!({"code":err.code,"message":err.message,"help":err.help,"byte":err.at,"line":line,"column":column})
-}
-fn report(src: &str, cache: &mut check::Cache, summary: bool) -> Value {
-    let result = syntax::parse(src).and_then(|fs| Ok((check::check(&fs, cache)?, fs)));
-    match result {
-        Ok((checked, fs)) => {
-            if summary {
-                return json!({"schema":"oil.check.v1","ok":true,"count":fs.len(),
-                    "reused":checked.reused,"diagnostics":[]});
-            }
-            let defs = fs
-                .iter()
-                .map(|f| {
-                    let params = f
-                        .params
-                        .iter()
-                        .map(|(n, t)| json!({"name":n,"type":t.to_string()}))
-                        .collect::<Vec<_>>();
-                    json!({"name":f.name,"byte":f.at,"export":f.export,"params":params,
-                    "returns":f.ret.to_string(),"needs":f.needs,"calls":f.calls,
-                    "hash":checked.hashes[&f.name].to_hex().as_str()})
-                })
-                .collect::<Vec<_>>();
-            json!({"schema":"oil.check.v1","ok":true,"reused":checked.reused,"definitions":defs,"diagnostics":[]})
-        }
-        Err(err) => {
-            json!({"schema":"oil.check.v1","ok":false,"diagnostics":[diagnostic(src,&err)]})
-        }
-    }
-}
 fn serve() -> io::Result<()> {
     let mut cache = check::Cache::new();
     let mut out = io::stdout().lock();
