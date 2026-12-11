@@ -1,0 +1,49 @@
+// Pixels are straight 0xAARRGGBB. Work in stored channel space. Keep
+// both alpha products unrounded until the last division per channel.
+export fn raster_argb(a: u64, r: u64, g: u64, b: u64) -> result {
+    if a > 255 || r > 255 || g > 255 || b > 255 {
+        err(3)
+    } else {
+        let high = wrap_add(wrap_mul(a, 256), r);
+        let low = wrap_add(wrap_mul(g, 256), b);
+        ok(wrap_add(wrap_mul(high, 65536), low) & 4294967295)
+    }
+}
+
+fn raster_weight(src: u64, dst: u64, a: u64, b: u64, total: u64) -> u64 {
+    let sum = wrap_add(wrap_mul(src & 255, a), wrap_mul(dst & 255, b));
+    if total > 0 { wrap_add(sum, total / 2) / total } else { 0 }
+}
+
+fn raster_mix_rgb(src: u64, dst: u64, a: u64, b: u64, total: u64) -> u64 {
+    let red = raster_weight(src / 65536, dst / 65536, a, b, total);
+    let green = raster_weight(src / 256, dst / 256, a, b, total);
+    let blue = raster_weight(src, dst, a, b, total);
+    wrap_add(wrap_mul(red, 65536), wrap_add(wrap_mul(green, 256), blue))
+}
+
+fn raster_composite(src: u64, dst: u64) -> u64 {
+    let sa = src / 16777216;
+    let da = dst / 16777216;
+    if sa == 0 {
+        dst
+    } else {
+        if sa == 255 || da == 0 {
+            src
+        } else {
+            let a = wrap_mul(sa, 255);
+            let b = wrap_mul(da, wrap_sub(255, sa));
+            let total = wrap_add(a, b);
+            let alpha = wrap_add(total, 127) / 255;
+            wrap_add(wrap_mul(alpha, 16777216), raster_mix_rgb(src, dst, a, b, total))
+        }
+    }
+}
+
+export fn raster_over(src: u64, dst: u64) -> result {
+    if src > 4294967295 || dst > 4294967295 {
+        err(3)
+    } else {
+        ok(raster_composite(src, dst) & 4294967295)
+    }
+}

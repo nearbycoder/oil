@@ -127,12 +127,45 @@ def rings():
     case((6, DST, 0, 0, 1, MASK, INK), SIGN + 2)
 
 
+def colors():
+    for components in [(0, 255, 0, 33), (255, 0, 0, 0), (255, 255, 255, 255),
+                       (1, 2, 3, 4), (10, 256, 0, 0), (MASK, 0, 0, 0)]:
+        case((7, *components),
+             int.from_bytes(bytes(components), "big") if max(components) <= 255 else SIGN + 3)
+
+
+def over(src, dst):
+    a = src >> 24
+    b = dst >> 24
+    if a == 0:
+        return dst
+    total = a * 255 + b * (255 - a)
+    out = ((total + 127) // 255) << 24
+    for shift in (0, 8, 16):
+        num = ((src >> shift) & 255) * a * 255
+        num += ((dst >> shift) & 255) * b * (255 - a)
+        out |= ((2 * num + total) // (2 * total)) << shift
+    return out
+
+
+def over_cases():
+    for a in range(256):
+        for b in [0, 1, 127, 255, rng.randrange(256)]:
+            src = (a << 24) | rng.getrandbits(24)
+            dst = (b << 24) | rng.getrandbits(24)
+            case((8, src, dst), over(src, dst))
+    case((8, MASK, 0), SIGN + 3)
+    case((8, 0, 1 << 32), SIGN + 3)
+
+
 def verify():
     surfaces()
     views()
     fills()
     lines()
     rings()
+    colors()
+    over_cases()
     command = sys.argv[1:]
     got = subprocess.check_output(command, input=bytes(payload), timeout=30)
     assert len(got) == len(expected) * OUT.size, (len(got), len(expected))

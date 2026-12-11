@@ -22,8 +22,16 @@ fn raster_test_before_ring(op: u64) -> result needs { native } {
     if op == 5 { raster_line(cell(1), cell(2), cell(3), cell(4), cell(5), cell(6)) } else { raster_test_before_line(op) }
 }
 
-fn raster_test_dispatch(op: u64) -> result needs { native } {
+fn raster_test_before_argb(op: u64) -> result needs { native } {
     if op == 6 { raster_ring(cell(1), cell(2), cell(3), cell(4), cell(5), cell(6)) } else { raster_test_before_ring(op) }
+}
+
+fn raster_test_before_over(op: u64) -> result needs { native } {
+    if op == 7 { raster_argb(cell(1), cell(2), cell(3), cell(4)) } else { raster_test_before_argb(op) }
+}
+
+fn raster_test_dispatch(op: u64) -> result needs { native } {
+    if op == 8 { raster_over(cell(1), cell(2)) } else { raster_test_before_over(op) }
 }
 
 fn raster_test_read() -> bool needs { native, stdin } {
