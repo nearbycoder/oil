@@ -1,22 +1,33 @@
 # Inspect a web service
 
-Run these Bash pipelines from the repository root with ripgrep, GNU awk and jq.
+Run these [Bash pipelines](run.sh) from the repository root with ripgrep,
+GNU awk, jq, fd and GNU coreutils. The optional check also uses `diff`.
 
 ```sh
 examples/pipelines/run.sh
 examples/pipelines/run.sh --check
 ```
 
-The first pipeline selects `ERROR` records in [requests.log](fixtures/requests.log).
-Each row contains the time, log level, route and elapsed milliseconds. After
-filtering, awk's `NR` counts failed requests and `$4` supplies each duration.
+## How the pipelines work
 
-The second pipeline uses `jq -r` to print enabled paths from
-[routes.json](fixtures/routes.json) without JSON quotes. Searching for
-`^/api/` keeps the two enabled API routes and excludes the health check.
+1. **Total failed request time.** The first pipeline selects `ERROR` records in
+   [requests.log](fixtures/requests.log).
+   Each row contains the time, log level, route and elapsed milliseconds. After
+   filtering, awk's `NR` counts failed requests and `$4` supplies each duration.
+2. **List enabled API routes.** `jq -r` prints enabled paths from
+   [routes.json](fixtures/routes.json) without JSON quotes. Searching for
+   `^/api/` keeps the two enabled API routes and excludes the health check.
+3. **Rank current and archived logs by size.** `fd -0` sends NUL-delimited
+   filenames to `du --files0-from=-`, keeping the space in `requests 1.log`.
+   Only regular log files contribute. `du --bytes` reports their exact lengths
+   independently of filesystem allocation. `sort -nr` puts the largest first
+   regardless of discovery order.
+
+## Run with Oil
 
 With the Oil commands built in `out/bin`, run the same pipelines with
-`ogrep`, `oawk` and `ojq`. Only the command names change.
+`ogrep`, `oawk`, `ojq`, `ofd` and `odu`. All arguments stay the same and
+both modes use the system `sort`.
 
 ```sh
 examples/pipelines/run.sh --oil

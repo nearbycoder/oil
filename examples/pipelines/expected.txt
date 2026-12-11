@@ -3,3 +3,7 @@
 Enabled API routes
 /api/orders
 /api/search
+
+Log files by size in bytes
+143	fixtures/requests.log
+54	fixtures/archive/requests 1.log

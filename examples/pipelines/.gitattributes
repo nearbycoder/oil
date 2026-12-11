@@ -1,0 +1,2 @@
+# Keep fixture lengths and expected output stable across checkouts.
+* text=auto eol=lf
