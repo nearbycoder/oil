@@ -95,6 +95,30 @@ def regular():
         compare(cases)
 
 
+def sizes():
+    for name, size in [("empty", 0), ("one", 1), ("below", 999), ("decimal", 1000),
+                       ("binary", 1024), ("more", 1025), ("data/sparse", 1 << 32)]:
+        write(name)
+        with open(name, "wb") as f:
+            f.truncate(size)
+    os.link("binary", "hardlink")
+    os.mkfifo("fifo")
+    Path("link").symlink_to("one")
+    Path("absent").symlink_to("missing")
+    Path("alias").symlink_to("data")
+    Path("data/cycle").symlink_to("..")
+    compare([
+        ["-S+0b"], ["-S0b"], ["-S1B"], ["-S3b"], ["-S-1KiB"], ["-S+1k", "--size", "-1KiB"],
+        ["--size=4GiB"], ["-S1KI"], ["-S+1M"], ["-S-1TB"], ["-S1g", "-S2GiB"],
+        ["-Ltf", "-S1b"], ["-tlS3b"], ["-tdS+0b"],
+        ["--one-file-system", "-Ltf"], ["--one-file-system"], ["-S"], ["-S1"], ["-S1.2g"],
+        ["--size=1z"], ["--size=1bB"], ["--size=1kii"], ["--size=1i"], ["--size=kb"],
+        ["--max-results=2", "-q"], ["-q", "--max-results=0"], ["-q1"], ["-q", "--max-results=2", "-1"],
+        ["--exact-depth=2", "--min-depth=1"], ["-d1", "--exact-depth=1"],
+        ["--exact-depth=2", "--exact-depth=1"],
+    ])
+
+
 def ignores():
     write(".git/info/exclude", b"private/\n")
     write(".gitignore", b"*.o\n!keep.o\n")
@@ -146,7 +170,7 @@ def benchmark():
 
 
 if __name__ == "__main__":
-    for check in [regular, ignores, ordering, benchmark]:
+    for check in [regular, sizes, ignores, ordering, benchmark]:
         with TemporaryDirectory() as temp:
             origin = Path.cwd()
             try:

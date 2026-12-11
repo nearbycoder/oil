@@ -30,9 +30,13 @@ has a broader set of options. Timings for that command do not apply here.
 - `-t` selects files, directories, symlinks, sockets, FIFOs, block or character
   devices. `-te` selects empty files or directories and `-tx` selects executable
   files. Repeat `-e` to include multiple ASCII case-insensitive extensions.
+- Repeated `-S` bounds intersect. For example, `-S+1k -S-1KiB` includes
+  1,000 through 1,024 bytes. Supported units run from bytes to terabytes
+  or tebibytes. Overflowing sizes are rejected.
 - `-L` follows directory links while detecting cycles against the active
   ancestor chain. Multiple paths to the same target remain distinct.
-  `--min-depth`, `--exact-depth`, `-d` and `--prune` control descent.
+  `--min-depth`, `--exact-depth`, `-d`, `--one-file-system` and `--prune`
+  control descent.
 - Rules in `.fdignore`, `.ignore`, `.gitignore` and `.git/info/exclude` support
   nesting, negation, anchors, directory suffixes, character ranges and `**/`.
   Supply more rules with `--ignore-file`, exclude globs with `-E`, or skip
