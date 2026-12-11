@@ -178,5 +178,95 @@
     "args": ["-s", "-i", "^k$"],
     "stdin": "k\nK\nK\nκ\n",
     "status": 0
+  },
+  {
+    "name": "patterns overlapping and duplicate expressions emit each line once",
+    "args": ["-e", "aba", "-e", "ba", "-e", "aba"],
+    "stdin": "ababa\nba\nnone\naba aba\nababa\n",
+    "status": 0
+  },
+  {
+    "name": "patterns attached and long forms keep separate anchors",
+    "args": ["-e^open", "--regexp=closed$"],
+    "stdin": "open file\nreopen\nfile closed\nclosed now\nopen closed\n",
+    "status": 0
+  },
+  {
+    "name": "patterns empty alternative matches blank and final records",
+    "args": ["-e", "needle", "-e", ""],
+    "stdin": "needle\n\nother\nlast",
+    "status": 0
+  },
+  {
+    "name": "patterns invalid second expression prevents earlier matches",
+    "args": ["-e", "ok", "-e", "("],
+    "stdin": "ok\n(\n",
+    "status": 2
+  },
+  {
+    "name": "patterns fixed mode covers dash and metacharacter alternatives",
+    "args": ["-e", "--help", "-F", "-e", "[x]"],
+    "stdin": "--help\nx\n[x]\n--help [x]\n-help\n",
+    "status": 0
+  },
+  {
+    "name": "smart case lowercase matches mixed case",
+    "args": ["-S", "oil"],
+    "stdin": "Oil\noIL\noil\nOIL\nwater\n",
+    "status": 0
+  },
+  {
+    "name": "smart case one uppercase pattern makes both sensitive",
+    "args": ["--smart-case", "-e", "rust", "-e", "Oil"],
+    "stdin": "RUST\nrust\nOil\noil\nOIL\n",
+    "status": 0
+  },
+  {
+    "name": "smart case uppercase accented literal stays sensitive",
+    "args": ["-S", "Été"],
+    "stdin": "été\nÉTÉ\nÉté\nÉte\n",
+    "status": 0
+  },
+  {
+    "name": "smart case uppercase escape is syntax",
+    "args": ["-S", "^item\\D$"],
+    "stdin": "ITEM!\nItemx\nitem-\nITEM1\n",
+    "status": 0
+  },
+  {
+    "name": "smart case uppercase group name is syntax",
+    "args": ["-S", "^(?P<KEY>name)=$"],
+    "stdin": "NAME=\nname=\nName=\nName=1\n",
+    "status": 0
+  },
+  {
+    "name": "smart case uppercase character range affects literal prefix",
+    "args": ["-S", "^id[A-Z]$"],
+    "stdin": "IDZ\nidZ\nidz\nIda\n",
+    "status": 0
+  },
+  {
+    "name": "escaping double dash permits a leading hyphen",
+    "args": ["--", "-v[0-9]+$"],
+    "stdin": "tool-v2\n-v12\n-vx\n-v1a\n",
+    "status": 0
+  },
+  {
+    "name": "escaping regex matches literal dollar brackets and backslash",
+    "args": ["^\\$\\[x\\]\\\\end$"],
+    "stdin": "$[x]\\end\n$[x]end\n$x\\end\n$[x]\\end!\n",
+    "status": 0
+  },
+  {
+    "name": "escaping fixed mode leaves backslashes and anchors literal",
+    "args": ["--fixed-strings", "^\\d+$"],
+    "stdin": "123\n^123$\n\\d+\n^\\d+$\nprefix ^\\d+$ suffix\n",
+    "status": 0
+  },
+  {
+    "name": "escaping regex restored after fixed mode",
+    "args": ["-F", "--no-fixed-strings", "^a\\.b$"],
+    "stdin": "axb\nab\na.b.\n^a\\.b$\n",
+    "status": 1
   }
 ]
