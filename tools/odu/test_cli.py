@@ -56,20 +56,23 @@ def compare(binary, work):
     (work / "tree/a=b").write_bytes(b"abc")
     (work / "-h").write_bytes(b"operand")
     (work / "-").write_bytes(b"dash")
+    for i, path in enumerate(("tree", "tree/sub", "tree/sub/data", "tree/a=b", "tree/link")):
+        os.utime(work / path, ns=(1_600_000_000_000_000_000 - i,
+                                  1_700_000_000_012_345_000 + i), follow_symlinks=False)
     env = {"PATH": os.environ["PATH"], "LC_ALL": "C", "TZ": "UTC"}
     checked = 0
 
-    def check(*args, data=b""):
+    def check(*args, data=b"", **variables):
         nonlocal checked
 
         def run(program):
-            return subprocess.run([program, *args], cwd=work, env=env, input=data,
+            return subprocess.run([program, *args], cwd=work, env=env | variables, input=data,
                                   capture_output=True, timeout=5)
 
         expected = run("du")
         actual = run(binary)
         if (actual.returncode, actual.stdout) != (expected.returncode, expected.stdout):
-            raise AssertionError((args, expected, actual))
+            raise AssertionError((args, variables, expected, actual))
         if actual.returncode:
             assert actual.stderr, args
         checked += 1
@@ -94,6 +97,13 @@ def compare(binary, work):
     check("--files0-from", "-", "tree")
     check("--time", "--time-style=+%Y=%m", "tree/sub/data")
     check("--time=status", "--time-style", "iso", "tree")
+    check("--time=", "tree")
+    check("--time=mtime", "tree")
+    check("--time=ac", "--time-s", "+s=%12s.%N", "tree/sub/data")
+    check("--time=st", "tree", "--time", "-a0bcL", TIME_STYLE="+%FT%T.%3N%:z")
+    check("-abSc", "--time-style=+%s=%N\n%_3q", "--time", "tree", TIME_STYLE="invalid")
+    check("--time", "--time-style=invalid", "-clD", "tree/link", "--time-style=full-iso",
+          "tree/sub", TZ="NPT-5:45")
     print(f"{checked} odu CLI comparisons with GNU du passed")
 
 

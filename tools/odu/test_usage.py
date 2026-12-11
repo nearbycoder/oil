@@ -9,6 +9,92 @@ HERE = Path(__file__).resolve().parent
 OUT = HERE.parents[1] / "out"
 
 
+def check_time_formats(work, check):
+    # Include a negative second, a leap day, and both occurrences of 01:30
+    # either side of a fall-back transition. None depend on zoneinfo files.
+    times = {
+        "before": -1_500_000_000,
+        "epoch": 0,
+        "leap": 951_827_696_012_300_000,
+        "summer": 1_636_263_000_123_456_789,
+        "winter": 1_636_266_600_999_999_999,
+    }
+    for path, ns in times.items():
+        (work / path).touch()
+        os.utime(work / path, ns=(ns, ns))
+    formats = (
+        "full-iso", "long-i", "i", "+%F %T.%N %Z %z %:z %::z %:::z",
+        "+%s.%N|%12s|%_12s|%-12s|%04q|%_3q|%-2q|%q",
+        "+%1N %3N %6N %12N %-N %_N %-4N %_12N %0N %^N %#3N %ON %EN",
+        "+%_z %-z %3z %08z %_:z %-::z %12:::z %+10:z",
+        "+%1d %2j %1m %1H:%1M:%1S %_d %-5d %12F %+6Y %+12F %OY %G-W%V-%u",
+        "+%12EC %-6Ey %+6EY %_Oy %OE %#Eb %Ez %Eq",
+        "+%a %^A %b %#B %c %D %r %R %x %X %p %P %Z %n%t%Q %%N %%%N %%",
+        "+%^f %:N %9::Z %_12::::z %3%N %3%Y %N%",
+        "+%Y=%m\n%H:%M\n%s.%N%", "+" + "abc%T" * 48 + "%N" + "xyz" * 64,
+    )
+    for style in formats:
+        check(["time", "time-style=" + style, "total", "null"], list(times),
+              TZ="EST5EDT,M3.2.0,M11.1.0", TIME_STYLE="bad")
+    for zone in ("UTC0", "NST3:30", "NPT-5:45", "XYZ0:00:45", "<-00>0"):
+        check(["time", "time-style=+%F %T %Z %z %:z %::z %:::z %_z %-:z %12::z"],
+              ["epoch"], TZ=zone)
+    for style in ("posix-posix-iso", "posix-locale", "posix-+%F\n%T", "+%F\n%T\n%N"):
+        check(["time"], ["leap"], TIME_STYLE=style)
+    for style in ("", "locale", "posix-iso", "long-isoX", "iso\n"):
+        check(["time-style=" + style, "time"], ["epoch"], TIME_STYLE="iso")
+
+
+def check_time_tree(work, check):
+    (work / "left/sub/deep").mkdir(parents=True)
+    (work / "right").mkdir()
+    (work / "left/sub/deep/new").write_bytes(b"new")
+    (work / "left/near").write_bytes(b"near")
+    (work / "right/hard").hardlink_to(work / "left/sub/deep/new")
+    (work / "right/other").write_bytes(b"other")
+    (work / "entry").symlink_to("left")
+    (work / "left/sub/link").symlink_to("../../right/other")
+    (work / "right/back").symlink_to("../left/sub")
+    (work / "dangling").symlink_to("missing")
+    # Set directory timestamps last, and the shared inode only once. The
+    # latest child, its hard link and the link text have distinct roles.
+    stamps = {
+        "left/near": 101, "left/sub/deep/new": 102, "right/other": 100,
+        "left/sub/link": 103, "right/back": 99, "entry": 104, "dangling": 105,
+        "left/sub/deep": 97, "left/sub": 96, "left": 98, "right": 95,
+    }
+
+    def reset_times():
+        for name, tick in stamps.items():
+            os.utime(work / name, ns=(1_500_000_000_000_000_000 - tick,
+                                     1_600_000_000_000_000_000 + tick), follow_symlinks=False)
+
+    reset_times()
+    timed = ["bytes", "time", "time-style=+%s.%N", "total"]
+    for policy in ([], ["dereference-args"], ["dereference"], ["dereference", "count-links"],
+                   ["count-links"], ["dereference", "no-dereference"]):
+        for roots in (["entry", "right"], ["right", "left", "entry"],
+                      ["right/hard", "left", "dangling", "right/other"]):
+            check([*timed, *policy, "all", "null"], roots)
+        check([*timed, *policy, "separate-dirs", "max-depth=1"], ["left", "right"])
+        check([*timed, *policy, "summarize", "files0-from=-"],
+              data=b"entry\0right\0left/sub/deep\0")
+    for options in (["max-depth=0"], ["exclude=link"], ["exclude=sub"], ["threshold=-3"],
+                    ["threshold=4", "separate-dirs"], ["inodes", "threshold=2"]):
+        check([*timed, "all", *options], ["left", "right"])
+    # Traversing a directory can itself update atime. Restore it before
+    # each process so both see exactly the same starting metadata.
+    for which in ("at", "ac", "u", "use"):
+        check([*timed, "all", "time=" + which], ["left", "right"], before=reset_times)
+    for which in ("c", "st", "status"):
+        check([*timed, "all", "time=" + which], ["left", "right"])
+    for name, tick in stamps.items():
+        os.utime(work / name, ns=(-tick, -tick), follow_symlinks=False)
+    for paths in (["left", "right"], ["right/other", "left"], ["entry", "right"]):
+        check([*timed, "all", "dereference-args"], paths)
+        check([*timed, "separate-dirs"], paths)
+
+
 def verify():
     OUT.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=OUT) as tmp:
@@ -27,9 +113,13 @@ def verify():
             return subprocess.run(command, cwd=work, env=env | variables, input=data,
                                   capture_output=True, timeout=10)
 
-        def check(options=(), paths=(), data=b"", **variables):
+        def check(options=(), paths=(), data=b"", before=None, **variables):
             nonlocal checked
+            if before:
+                before()
             reference = run(["du", *["--" + o for o in options], "--", *paths], data, **variables)
+            if before:
+                before()
             engine = run([binary, *options, "--", *paths], data, **variables)
             if (engine.returncode, engine.stdout) != (reference.returncode, reference.stdout):
                 raise AssertionError((options, paths, variables, engine, reference))
@@ -204,6 +294,8 @@ def verify():
             os.utime(name, ns=(-2_345_000_000, -2_345_000_000))
         for paths in (["old"], ["tree/file", "old"], ["old/file"]):
             check(["time", "time-style=+%s.%N", "all", "total"], paths)
+        check_time_tree(work, check)
+        check_time_formats(work, check)
 
         raw = os.fsdecode(b"raw-\xff\t\n")
         (work / raw).write_bytes(b"raw")

@@ -37,7 +37,7 @@ typedef struct {
 
 static struct {
     od_strings paths, excludes;
-    char *files0, *time_style, *time_part;
+    char *files0, *time_style;
     const char *time_format;
     od_clock clock;
     o_bool failed, all, apparent, inodes, total, separate, nul, summarize, depth_set;
@@ -290,16 +290,19 @@ static void od_prepare_time(void) {
     const char *style = od.time_style;
     if (!style) {
         style = getenv("TIME_STYLE");
-        while (style && !strncmp(style, "posix-", 6))
-            style += 6;
+        // GNU du handles ls's "locale" and two-line +FORMAT defaults
+        // before stripping posix- prefixes. Explicit styles are literal.
         if (!style || !strcmp(style, "locale"))
             style = "long-iso";
-        if (*style == '+') {
+        else if (*style == '+') {
             size_t n = strcspn(style, "\n");
             od.time_style = od_copy((o_bytes){(const unsigned char *)style, n});
             if (!od.time_style)
                 return;
             style = od.time_style;
+        } else {
+            while (!strncmp(style, "posix-", 6))
+                style += 6;
         }
     }
     size_t n = strlen(style);
@@ -315,9 +318,6 @@ static void od_prepare_time(void) {
         od_error("invalid time style");
         return;
     }
-    od.time_part = malloc(strlen(od.time_format) + 2);
-    if (!od.time_part)
-        od_error("allocation failed");
     tzset();
 }
 
@@ -440,17 +440,58 @@ static void od_human(o_num amount, unsigned base) {
     putchar(power == 1 && base == 1000 ? 'k' : od_prefixes[power]);
 }
 
-// Format standard directives in chunks between GNU date extensions. A leading
-// sentinel distinguishes an empty formatted result from an undersized buffer.
-static void od_date_part(const char *start, size_t n, const struct tm *local) {
-    if (!n)
-        return;
-    od.time_part[0] = '!';
-    memcpy(od.time_part + 1, start, n);
-    od.time_part[n + 1] = 0;
+typedef struct {
+    int width;
+    char pad, modifier;
+    o_bool upper, swap;
+} od_time_spec;
+
+// GNU date widths replace the default width, even for %1d. Pad
+// outside strftime so the sign precedes zeros but follows spaces.
+static void od_time_text(const char *s, size_t n, int width, char pad) {
+    if (pad != '-' && n < (size_t)width) {
+        int extra = width - (int)n;
+        if (pad == '0' || pad == '+') {
+            if (n && (*s == '-' || *s == '+')) {
+                putchar(*s++);
+                --n;
+            }
+            printf("%0*d", extra, 0);
+        } else
+            printf("%*s", extra, "");
+    }
+    fwrite(s, 1, n, stdout);
+}
+
+// Keep an unknown directive literal, including any flags that were parsed.
+static void od_time_literal(const char *start, const char *end, od_time_spec spec) {
+    od_time_text(start, end - start - 1, spec.width ? spec.width - 1 : 0, spec.pad);
+    unsigned char last = end[-1];
+    putchar(spec.upper ? toupper(last) : last);
+}
+
+static void od_calendar_field(const struct tm *local, od_time_spec spec, const char *start,
+                              const char *end) {
+    char code = end[-1];
+    // Era years are locale strings, so keep their internal padding intact.
+    o_bool era = spec.modifier == 'E' && strchr("CyY", code);
+    // The sentinel separates an empty result (e.g. %Z) from a short buffer.
+    char fmt[9] = "!%";
+    size_t i = 2;
+    if (!era && (spec.width || spec.pad))
+        fmt[i++] = spec.width ? '-' : (spec.pad == '+' ? '0' : spec.pad);
+    if (spec.upper)
+        fmt[i++] = '^';
+    if (spec.swap)
+        fmt[i++] = '#';
+    if (spec.modifier && !(spec.modifier == 'O' && code == 'Y'))
+        fmt[i++] = spec.modifier;
+    fmt[i++] = code;
+    fmt[i] = 0;
+
     char small[128], *buf = small;
-    size_t cap = sizeof small;
-    while (!strftime(buf, cap, od.time_part, local)) {
+    size_t cap = sizeof small, len;
+    while (!(len = strftime(buf, cap, fmt, local))) {
         if (buf != small)
             free(buf);
         if (cap > PTRDIFF_MAX / 2 || !(buf = malloc(cap *= 2))) {
@@ -458,7 +499,21 @@ static void od_date_part(const char *start, size_t n, const struct tm *local) {
             return;
         }
     }
-    fputs(buf + 1, stdout);
+    if (buf[1] == '%') {
+        if (spec.swap && (code == 'b' || code == 'h'))
+            spec.upper = 1;
+        od_time_literal(start, end, spec);
+    } else {
+        if (!era && !spec.pad && strchr("CdFgGHIjmMSuUVwWyY", code))
+            spec.pad = '0';
+        // '+' adds a sign only when the requested year has extra digits.
+        int digits = code == 'F' ? 10 : (code == 'Y' || code == 'G') ? 4 : 2;
+        if (!era && spec.pad == '+' && strchr("CFgGyY", code) && spec.width > digits) {
+            buf[0] = '+';
+            od_time_text(buf, len, spec.width, spec.pad);
+        } else
+            od_time_text(buf + 1, len - 1, spec.width, spec.pad);
+    }
     if (buf != small)
         free(buf);
 }
@@ -479,13 +534,27 @@ static void od_nanoseconds(long ns, int width, char pad) {
         printf("%0*d", width - n, 0);
 }
 
-static void od_offset(long offset, int colons) {
-    long seconds = labs(offset);
-    printf("%c%02ld", offset < 0 ? '-' : '+', seconds / 3600);
-    if (colons < 3 || seconds % 3600)
-        printf(":%02ld", seconds / 60 % 60);
-    if (colons == 2 || (colons == 3 && seconds % 60))
-        printf(":%02ld", seconds % 60);
+static void od_offset(const struct tm *local, int colons, od_time_spec spec) {
+    long offset = local->tm_gmtoff;
+    long seconds = labs(offset), hours = seconds / 3600, minutes = seconds / 60 % 60;
+    // A zone named -00 denotes an unknown local offset, distinct from UTC.
+    char sign = offset < 0 || (!offset && local->tm_zone && *local->tm_zone == '-') ? '-' : '+';
+    char text[48];
+    int width;
+    if (!colons) {
+        snprintf(text, sizeof text, "%c%ld", sign, hours * 100 + minutes);
+        width = 5;
+    } else if (colons == 3 && !(seconds % 3600)) {
+        snprintf(text, sizeof text, "%c%ld", sign, hours);
+        width = 3;
+    } else if (colons == 1 || (colons == 3 && !(seconds % 60))) {
+        snprintf(text, sizeof text, "%c%ld:%02ld", sign, hours, minutes);
+        width = 6;
+    } else {
+        snprintf(text, sizeof text, "%c%ld:%02ld:%02ld", sign, hours, minutes, seconds % 60);
+        width = 9;
+    }
+    od_time_text(text, strlen(text), spec.width ? spec.width : width, spec.pad ? spec.pad : '0');
 }
 
 static void od_print_time(struct timespec stamp) {
@@ -494,42 +563,64 @@ static void od_print_time(struct timespec stamp) {
         od_error("invalid timestamp");
         return;
     }
-    const char *part = od.time_format, *p = part;
-    while ((p = strchr(p, '%'))) {
+    const char *p = od.time_format;
+    while (*p) {
+        size_t n = strcspn(p, "%");
+        fwrite(p, 1, n, stdout);
+        p += n;
+        if (!*p)
+            break;
         const char *start = p++;
         if (*p == '%') {
-            ++p;
+            putchar(*p++);
             continue;
         }
-        char pad = 0;
-        while (*p == '-' || *p == '_' || *p == '0')
-            pad = *p++;
-        int width = 0;
+        od_time_spec spec = {0};
+        while (*p && strchr("-_0+^#", *p)) {
+            if (*p == '^')
+                spec.upper = 1;
+            else if (*p == '#')
+                spec.swap = 1;
+            else
+                spec.pad = *p;
+            ++p;
+        }
         while (isdigit((unsigned char)*p)) {
             int digit = *p++ - '0';
-            if (width > (INT_MAX - digit) / 10) {
+            if (spec.width > (INT_MAX - digit) / 10) {
                 od_error("time field width too large");
                 return;
             }
-            width = width * 10 + digit;
+            spec.width = spec.width * 10 + digit;
         }
-        int colons = 0;
-        while (*p == ':' && colons < 3) {
+        if (*p == 'E' || *p == 'O')
+            spec.modifier = *p++;
+        const char *zone = p;
+        while (*p == ':')
             ++p;
-            ++colons;
-        }
-        if (colons ? *p != 'z' : (*p != 'N' && *p != 'q'))
-            continue;
-        od_date_part(part, start - part, &local);
-        if (*p == 'N')
-            od_nanoseconds(stamp.tv_nsec, width, pad);
-        else if (*p == 'q')
-            printf("%d", local.tm_mon / 3 + 1);
-        else
-            od_offset(local.tm_gmtoff, colons);
-        part = ++p;
+        if (*p == 'z') {
+            if (p - zone <= 3)
+                od_offset(&local, p - zone, spec);
+            else
+                od_time_literal(start, p + 1, spec);
+            ++p;
+        } else if (p != zone || !*p || *p == '%') {
+            if (p != zone)
+                p = zone + 1;
+            od_time_literal(start, p, spec);
+        } else if (*p == 'N' && spec.modifier != 'E') {
+            od_nanoseconds(stamp.tv_nsec, spec.width, spec.pad);
+            ++p;
+        } else if (*p == 's' || *p == 'q') {
+            // Use the original epoch seconds, avoiding a local-time round trip.
+            long long value = *p == 's' ? stamp.tv_sec : local.tm_mon / 3 + 1;
+            char text[32];
+            snprintf(text, sizeof text, "%lld", value);
+            od_time_text(text, strlen(text), spec.width, spec.pad ? spec.pad : '0');
+            ++p;
+        } else
+            od_calendar_field(&local, spec, start, ++p);
     }
-    od_date_part(part, strlen(part), &local);
 }
 
 static void od_print(od_tally value, const char *path) {
@@ -781,7 +872,6 @@ static o_num o_du_finish(void) {
     od_free_strings(&od.excludes);
     free(od.files0);
     free(od.time_style);
-    free(od.time_part);
     free(od.seen);
     memset(&od, 0, sizeof od);
     return status;
