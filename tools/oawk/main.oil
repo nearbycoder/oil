@@ -1,18 +1,33 @@
+record Inputs(status: u64, has_file: bool);
 extern fn awk_init(program: bytes) -> u64 needs { native };
 extern fn awk_input(path: bytes) -> u64 needs { native };
 extern fn awk_finish() -> u64 needs { native };
+fn name_start(b: u64) -> bool {
+    b == 95 || (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
+}
+
+// The engine applies assignments in order. Only file operands replace implicit stdin.
+fn assignment(operand: bytes) -> bool {
+    let name = field(operand, "=", 0);
+    let valid = len(name) < len(operand) && name_start(byte_or(name, 0, 0));
+    fold b in bytes(skip(name, 1)) with accept = valid {
+        accept && (name_start(b) || (b >= 48 && b <= 57))
+    }
+}
+
 fn run(program: bytes, first: u64) -> u64 needs { args, fs, stdin, stdout, native } {
-    let init = awk_init(program);
-    if init == 0 && first == argc() {
+    let inputs = fold i in range(argc()) with state = Inputs(awk_init(program), false) {
+        let operand = arg(i);
+        if i >= first && state.status == 0 && len(operand) != 0 {
+            Inputs(awk_input(operand), state.has_file || !assignment(operand))
+        } else {
+            state
+        }
+    };
+    if inputs.status == 0 && !inputs.has_file {
         awk_input("-")
     } else {
-        fold i in range(argc()) with status = init {
-            if status == 0 && i >= first {
-                awk_input(arg(i))
-            } else {
-                status
-            }
-        }
+        inputs.status
     }
 }
 

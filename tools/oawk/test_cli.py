@@ -48,6 +48,25 @@ class CommandLine(unittest.TestCase):
             data="c\n",
         )
 
+    def test_assignment_operands(self):
+        self.check(
+            ["BEGIN {print x+0} {print _n1,x,$1} END {print NR}", "_n1=a=b", "x=2"],
+            "0\na=b 2 line\n1\n",
+            data="line\n",
+        )
+        self.check(["{print FILENAME,$1}", "", "x="], "- line\n", data="line\n")
+        (self.cwd / "rows").write_text("data\n")
+        self.check(
+            ["{print x,$1} END {print x}", "x=1", "rows", "x=2", "rows", "x=3"],
+            "1 data\n2 data\n3\n",
+            data="skip\n",
+        )
+
+    def test_equals_in_filenames(self):
+        for path in ["1x=y", "x-y=z", "=empty"]:
+            (self.cwd / path).write_text("file\n")
+            self.check(["{print}", path], "file\n", data="skip\n")
+
     def test_errors(self):
         self.check(["{"], status=2)
         self.check(['{print} END {print "end"}', "missing", "-"], data="skip\n", status=2)
