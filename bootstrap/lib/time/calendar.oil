@@ -95,3 +95,37 @@ export fn time_from_ordinal(year: u64, ordinal: u64) -> result {
         ok(wrap_add(time_day_number(year, 1, 1), wrap_sub(ordinal, 1)) & 4194303)
     }
 }
+
+// All days have 86,400 seconds. Stamp zero is 0001-01-01 00:00:00 UTC.
+export fn time_stamp_limit() -> u64 { 315537897600 }
+
+export fn time_hms(hour: u64, minute: u64, second: u64) -> result {
+    if hour >= 24 || minute >= 60 || second >= 60 {
+        err(2)
+    } else {
+        let total = wrap_add(wrap_mul(hour, 3600), wrap_add(wrap_mul(minute, 60), second));
+        ok(total & 131071)
+    }
+}
+
+export fn time_clock(seconds: u64) -> result {
+    if seconds >= 86400 {
+        err(2)
+    } else {
+        let hours = wrap_mul(seconds / 3600, 10000);
+        let minutes = (seconds / 60 % 60) * 100;
+        ok(wrap_add(hours, minutes + seconds % 60) & 262143)
+    }
+}
+
+export fn time_at(day: u64, seconds: u64) -> result {
+    if day >= time_day_limit() {
+        err(1)
+    } else {
+        if seconds >= 86400 {
+            err(2)
+        } else {
+            ok(wrap_add(wrap_mul(day, 86400), seconds) & 549755813887)
+        }
+    }
+}

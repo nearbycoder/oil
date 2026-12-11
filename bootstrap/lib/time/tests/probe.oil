@@ -19,6 +19,11 @@ fn main() -> unit needs { args, stdout } {
         let a = probe_value(arg(wrap_add(pos, 1)));
         let b = probe_value(arg(wrap_add(pos, 2)));
         let c = probe_value(arg(wrap_add(pos, 3)));
+        if equal(test, "hms") { probe_show(time_hms(a, b, c)) };
+        if equal(test, "clock") {
+            probe_show(time_clock(b));
+            probe_show(time_at(a, b))
+        };
         if equal(test, "ordinal") {
             probe_show(time_from_ordinal(a, b))
         };

@@ -44,6 +44,23 @@ def ordinals():
             yield (year, ordinal, 0), (value,)
 
 
+def hms():
+    for hour in (0, 1, 12, 23, 24, MAX):
+        for minute in (0, 1, 30, 59, 60, MAX):
+            for second in (0, 1, 30, 59, 60, MAX):
+                valid = hour < 24 and minute < 60 and second < 60
+                value = hour * 3600 + minute * 60 + second if valid else 'e2'
+                yield (hour, minute, second), (value,)
+
+
+def clock():
+    for day in (0, 1, 719162, LIMIT - 1, LIMIT, MAX):
+        for n in [0, 1, 59, 60, 3661, 86399, 86400, 86401, MAX]:
+            value = (n // 3600 * 10000 + n // 60 % 60 * 100 + n % 60) if n < 86400 else 'e2'
+            stamp = day * 86400 + n if n < 86400 else 'e2'
+            yield (day, n, 0), (value, stamp if day < LIMIT else 'e1')
+
+
 def cycle_digest():
     digest = 0
     start = date(1601, 1, 1).toordinal()
@@ -104,6 +121,8 @@ def main():
             checks = compare(command, 'date', dates())
             checks += compare(command, 'fields', fields())
             checks += compare(command, 'ordinal', ordinals())
+            checks += compare(command, 'clock', clock())
+            checks += compare(command, 'hms', hms())
             digest = int(subprocess.check_output(cycles[cpu], timeout=20))
             if digest != reference:
                 raise AssertionError(f'Gregorian cycle mismatch on {cpu}')

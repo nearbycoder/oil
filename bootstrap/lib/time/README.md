@@ -12,11 +12,15 @@ zero-based. Day 0 is a Monday and `time_day_limit()` is exclusive.
 | `time_weekday(day)` | Monday 1 through Sunday 7 |
 | `time_ordinal(day)` | Day of year, starting at 1 |
 | `time_from_ordinal(year, ordinal)` | Day number, checked against the length of that year |
+| `time_hms(hour, minute, second)` | Whole seconds since midnight in 0–86399 |
+| `time_clock(seconds)` | Decimal HHMMSS |
+| `time_at(day, seconds)` | UTC stamp in whole seconds since day 0, below `time_stamp_limit()` |
 | `time_month_days(year, month)` | Length of month 1–12 |
 | `time_leap(year)` | Boolean, false for invalid years |
 
 All numeric inputs use `u64`. Checked functions return `ok(value)` or
-`err(code)`. Code 1 means an invalid civil date or day number.
+`err(code)`. Code 1 means an invalid civil date or day number. Code 2
+means an invalid clock reading. The clock omits leap seconds.
 
 Run `./verify.sh` for differential checks against Python's standard
 library. On Linux x64 set `QEMU_AARCH64` to a user-mode emulator for
