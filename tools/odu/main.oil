@@ -1,5 +1,6 @@
 // The host queues paths and applies the final options to every root at finish.
 record Scan(literal: bool, skip_next: bool, failed: bool, displayed: bool);
+record Choice(offset: u64, exact: bool, ambiguous: bool);
 extern fn du_option(name: bytes, value: bytes) -> u64 needs { native };
 extern fn du_input(path: bytes) -> u64 needs { native };
 extern fn du_finish() -> u64 needs { native };
@@ -8,11 +9,39 @@ fn initial() -> Scan {
 }
 
 fn option(name: bytes, value: bytes, skip_next: bool) -> Scan needs { native } {
-    Scan(false, skip_next, du_option(name, value) != 0, false)
+    let status = du_option(name, value);
+    Scan(false, skip_next, len(name) == 0 || status != 0, false)
 }
 
-fn requires_value(name: bytes) -> bool {
-    equal(name, "block-size") || equal(name, "max-depth") || equal(name, "threshold") || equal(name, "exclude") || equal(name, "exclude-from") || equal(name, "files0-from") || equal(name, "time-style")
+// Each entry is SHORTS:LONG. A trailing "=" means a value is required.
+// Resolve exact names first, then accept a unique long prefix. In particular,
+// --time and --exclude still win over --time-style and --exclude-from.
+fn specification(key: bytes, short: bool) -> bytes {
+    let entries = "0:null a:all A:apparent-size B:block-size= b:bytes c:total DH:dereference-args d:max-depth= :files0-from= h:human-readable :inodes L:dereference l:count-links P:no-dereference S:separate-dirs :si s:summarize t:threshold= :time :time-style= X:exclude-from= :exclude= x:one-file-system :help :version";
+    let choice = fold i in range(len(entries)) with best = Choice(len(entries), false, false) {
+        if best.exact || (i > 0 && byte_or(entries, i - 1, 0) != 32) {
+            best
+        } else {
+            let entry = field(skip(entries, i), " ", 0);
+            let aliases = field(entry, ":", 0);
+            let name = field(field(entry, ":", 1), "=", 0);
+            if (short && contains(aliases, key)) || (!short && equal(name, key)) {
+                Choice(i, true, false)
+            } else {
+                if !short && starts_with(name, key) {
+                    Choice(i, false, best.offset != len(entries))
+                } else {
+                    best
+                }
+            }
+        }
+    };
+    if choice.ambiguous {
+        ""
+    } else {
+        let selected = field(skip(entries, choice.offset), " ", 0);
+        field(selected, ":", 1)
+    }
 }
 
 // An empty option name is invalid. Route syntax errors through the host so
@@ -29,44 +58,12 @@ fn next_value(name: bytes, next: u64) -> Scan needs { args, native } {
     }
 }
 
-fn long_option(text: bytes, next: u64) -> Scan needs { args, native } {
-    let name = field(text, "=", 0);
-    let required = requires_value(name);
-    if len(name) < len(text) {
-        // Split only once. An empty --exclude= differs from a missing pattern.
-        let value = skip(text, sat_add(len(name), 1));
-        if required || (equal(name, "time") && len(value) != 0) {
-            option(name, value, false)
-        } else {
-            invalid()
-        }
-    } else {
-        if required {
-            next_value(name, next)
-        } else {
-            option(name, "", false)
-        }
-    }
-}
-
-// Each short option expands to a long name, possibly with a fixed argument.
-fn expansion(key: bytes) -> bytes {
-    let aliases = "0:null a:all A:apparent-size B:block-size b:bytes c:total D:dereference-args d:max-depth H:dereference-args h:human-readable k:block-size=1K L:dereference l:count-links m:block-size=1M P:no-dereference S:separate-dirs s:summarize t:threshold X:exclude-from x:one-file-system";
-    let offset = fold i in range(len(aliases)) with found = len(aliases) {
-        let pair = skip(aliases, i);
-        if starts_with(pair, key) && starts_with(skip(pair, 1), ":") {
-            sat_add(i, 2)
-        } else {
-            found
-        }
-    };
-    field(skip(aliases, offset), " ", 0)
-}
-
 fn short_option(rest: bytes, next: u64) -> Scan needs { args, native } {
-    let name = expansion(take(rest, 1));
-    if requires_value(name) {
+    let key = take(rest, 1);
+    let spec = specification(key, true);
+    if ends_with(spec, "=") {
         // Once a value starts, the remaining bytes are literal, even in -ct-1K.
+        let name = field(spec, "=", 0);
         let sent = if len(rest) > 1 {
             option(name, skip(rest, 1), false)
         } else {
@@ -74,7 +71,16 @@ fn short_option(rest: bytes, next: u64) -> Scan needs { args, native } {
         };
         Scan(true, sent.skip_next, sent.failed, false)
     } else {
-        long_option(name, next)
+        if equal(key, "k") || equal(key, "m") {
+            let size = if equal(key, "k") {
+                "1K"
+            } else {
+                "1M"
+            };
+            option("block-size", size, false)
+        } else {
+            option(spec, "", false)
+        }
     }
 }
 
@@ -124,16 +130,38 @@ fn help() -> unit needs { stdout } {
     print("SIZE accepts suffixes such as K or KiB (1024), M (1048576), and KB (1000).")
 }
 
-fn long_argument(text: bytes, next: u64) -> Scan needs { args, native, stdout } {
-    if equal(text, "help") || equal(text, "version") {
-        if equal(text, "help") {
+fn flag(name: bytes) -> Scan needs { native, stdout } {
+    if equal(name, "help") || equal(name, "version") {
+        if equal(name, "help") {
             help()
         } else {
             print("odu (Oil) 0.1.0")
         };
         Scan(false, false, false, true)
     } else {
-        long_option(text, next)
+        option(name, "", false)
+    }
+}
+
+fn long_argument(text: bytes, next: u64) -> Scan needs { args, native, stdout } {
+    let key = field(text, "=", 0);
+    let spec = specification(key, false);
+    let name = field(spec, "=", 0);
+    let required = ends_with(spec, "=");
+    if len(key) < len(text) {
+        // Split only once. An empty --exclude= differs from a missing pattern.
+        let value = skip(text, sat_add(len(key), 1));
+        if required || (equal(name, "time") && len(value) != 0) {
+            option(name, value, false)
+        } else {
+            invalid()
+        }
+    } else {
+        if required {
+            next_value(name, next)
+        } else {
+            flag(name)
+        }
     }
 }
 

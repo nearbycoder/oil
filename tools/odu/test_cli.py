@@ -1,5 +1,6 @@
-"""Build the Oil CLI against a tracing host and check the exact calls it makes."""
+"""Trace the standalone Oil parser and compare the integrated CLI with GNU du."""
 
+import os
 import subprocess
 import tempfile
 from pathlib import Path
@@ -8,6 +9,11 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 OIL = ROOT / "target/release/oil"
 OUT = ROOT / "out"
+VALUES = ("block-size", "max-depth", "threshold", "exclude", "exclude-from",
+          "files0-from", "time-style")
+FLAGS = ("null", "all", "apparent-size", "bytes", "total", "dereference-args",
+         "human-readable", "inodes", "dereference", "count-links", "no-dereference",
+         "separate-dirs", "si", "summarize", "time", "one-file-system")
 
 # NUL-delimited calls preserve arbitrary argv bytes, including newlines.
 TRACE = r"""
@@ -17,8 +23,7 @@ static o_num o_du_option(o_bytes name, o_bytes value) {
     o_write(O_BYTES("="));
     o_write(value);
     putchar(0);
-    return !name.n || o_equal(name, O_BYTES("unknown")) ||
-           (o_equal(name, O_BYTES("max-depth")) && o_equal(value, O_BYTES("bad")));
+    return o_equal(name, O_BYTES("max-depth")) && o_equal(value, O_BYTES("bad"));
 }
 
 static o_num o_du_input(o_bytes path) {
@@ -40,6 +45,56 @@ def build(header, binary):
         [OIL, "build", HERE / "main.oil", "--host", header, "--lib", "m", "-o", binary],
         check=True,
     )
+
+
+def compare(binary, work):
+    """Exercise combinations whose results depend on the final host settings."""
+    work.mkdir()
+    (work / "tree/sub").mkdir(parents=True)
+    (work / "tree/sub/data").write_bytes(b"x" * 1025)
+    (work / "tree/link").symlink_to("sub/data")
+    (work / "tree/a=b").write_bytes(b"abc")
+    (work / "-h").write_bytes(b"operand")
+    (work / "-").write_bytes(b"dash")
+    env = {"PATH": os.environ["PATH"], "LC_ALL": "C", "TZ": "UTC"}
+    checked = 0
+
+    def check(*args, data=b""):
+        nonlocal checked
+
+        def run(program):
+            return subprocess.run([program, *args], cwd=work, env=env, input=data,
+                                  capture_output=True, timeout=5)
+
+        expected = run("du")
+        actual = run(binary)
+        if (actual.returncode, actual.stdout) != (expected.returncode, expected.stdout):
+            raise AssertionError((args, expected, actual))
+        if actual.returncode:
+            assert actual.stderr, args
+        checked += 1
+
+    check()
+    check("-", "-bc", "--", "-h")
+    check("tree", "-ac0d1", "--apparent", "-B", "1KiB")
+    check("tree", "-clh", "tree/link", "-HD")
+    check("--dereference", "-P", "-xS", "tree")
+    check("-ab", "-t-1K", "tree")
+    check("-ac", "--th", "1K", "-B512", "tree")
+    check("--inodes", "-ad", "0", "tree")
+    check("-shkm", "--si", "-b", "-k", "tree/sub/data")
+    check("--su", "tree", "--bl=1K", "--to")
+    check("missing", "-c", "tree")
+    for args in (("-as",), ("-sd1",), ("-d",), ("-B0",), ("-az",), ("--ti",),
+                 ("--all=",), ("--max-depth=bad",), ("--unknown",), ("-t", "-0")):
+        check(*args)
+    check("--exclude=a=b", "tree", "-ab")
+    check("-aX-", "tree", data=b"a=b\n")
+    check("--files0-from=-", "-bc0", data=b"tree/sub/data\0-h\0")
+    check("--files0-from", "-", "tree")
+    check("--time", "--time-style=+%Y=%m", "tree/sub/data")
+    check("--time=status", "--time-style", "iso", "tree")
+    print(f"{checked} odu CLI comparisons with GNU du passed")
 
 
 def verify():
@@ -71,8 +126,7 @@ def verify():
         check(["-", "--", "--", "-a", ""], b"input:-", b"input:--", b"input:-a", b"input:")
         check([b"\xff\nx"], b"input:\xff\nx")
         check(["--time", "access", "--time=status"], b"--time=", b"input:access", b"--time=status")
-        for name in ("block-size", "max-depth", "threshold", "exclude", "exclude-from",
-                     "files0-from", "time-style"):
+        for name in VALUES:
             call = f"--{name}=-x=y".encode()
             check([f"--{name}=-x=y", "file"], call, b"input:file")
             check([f"--{name}", "-x=y", "file"], call, b"input:file")
@@ -80,7 +134,7 @@ def verify():
         check(["--exclude=", "--exclude", "--", "--all"], b"--exclude=", b"--exclude=--", b"--all=")
         for bad in ("--all=", "--total=yes", "--time=", "--=a"):
             check([bad, "ignored"], b"--=", status=1)
-        check(["--unknown", "ignored"], b"--unknown=", status=1)
+        check(["--unknown", "ignored"], b"--=", status=1)
         check(["--max-depth=bad", "--all"], b"--max-depth=bad", status=1)
         check(["rejected", "--all"], b"input:rejected", status=1)
         check([], status=1, fail_finish=True)
@@ -117,8 +171,31 @@ def verify():
         check(["--exclude", "--help"], b"--exclude=--help")
         check(["--help=value"], b"--=", status=1)
         check(["--version="], b"--=", status=1)
-        check(["--unknown", "--help"], b"--unknown=", status=1)
+        check(["--unknown", "--help"], b"--=", status=1)
+
+        # Check every prefix, including exact names that prefix other options.
+        names = FLAGS + VALUES + ("help", "version")
+        for key in sorted({s[:i] for s in names for i in range(1, len(s) + 1)}):
+            matches = [key] if key in names else [s for s in names if s.startswith(key)]
+            arg = "--" + key
+            if len(matches) != 1:
+                check([arg, "ignored"], b"--=", status=1)
+            elif matches[0] in VALUES:
+                expected = f"--{matches[0]}=a=b".encode()
+                check([arg + "=a=b"], expected)
+                check([arg, "a=b"], expected)
+            elif matches[0] in FLAGS:
+                check([arg], f"--{matches[0]}=".encode())
+            else:
+                output = run([arg])
+                assert output.returncode == 0
+                assert output.stdout == run(["--" + matches[0]]).stdout
+                checked += 1
         print(f"{checked} odu CLI checks passed")
+        host = HERE / "usage.h"
+        if host.exists():
+            build(host, binary)
+            compare(binary, Path(tmp) / "work")
 
 
 if __name__ == "__main__":
