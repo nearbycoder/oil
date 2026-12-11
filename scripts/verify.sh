@@ -31,6 +31,7 @@ python3 bench/report.py --cli
 bootstrap/verify.sh
 bootstrap/tests/lib/verify.sh
 bootstrap/tests/targets/verify.sh
+python3 bootstrap/tests/local/verify.py
 bootstrap/models/examples/verify.sh
 bootstrap/reference/rebuild.sh
 dir=$(mktemp -d "$PWD/out/rebuild.XXXXXX")

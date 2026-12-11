@@ -129,6 +129,38 @@ uses it for executable files and [Crude](https://github.com/nearbycoder/crude)
 uses it for PNG output. These primitives are synchronous. Invalid ranges
 or I/O failures exit with status 2.
 
+## Local streams and time
+
+Both Linux targets support one blocking [Unix-domain stream](https://man7.org/linux/man-pages/man7/unix.7.html)
+per process through direct kernel calls. All six functions return `result`.
+Match `ok(value)` or `err(errno)` with positive Linux error numbers. The
+pathname has type `bytes` and the other arguments and payloads are `u64`.
+
+| Call | Required effects | Successful result |
+| --- | --- | --- |
+| `local_connect(path)` | `local` | Fresh nonzero handle for a pathname of 1–107 bytes |
+| `local_read(handle, start, count)` | `local, native` | Bytes read, or zero at EOF. Each received byte replaces one cell. |
+| `local_write(handle, start, count)` | `local, native` | Bytes sent from the low byte of each cell, including zeros |
+| `local_wait(handle, timeout_ms)` | `local` | 1 on input, hangup or socket error, 0 on timeout |
+| `local_close(handle)` | `local` | 0. The handle is invalidated even if the kernel reports a close error. |
+| `monotonic_ms()` | `clock` | Whole milliseconds from the monotonic clock for measuring intervals |
+
+Read and write accept 1–4096 cells wholly inside the workspace. Both may
+transfer fewer bytes than requested. Advance by the returned count before
+retrying. A short read leaves the rest of the range untouched. Writes use
+[`MSG_NOSIGNAL`](https://man7.org/linux/man-pages/man2/send.2.html) so
+a disconnected peer can return `err(32)` without terminating the process.
+Use [polling](https://man7.org/linux/man-pages/man2/poll.2.html) with a timeout
+of 0–60,000 ms, then read to distinguish input, EOF and errors. The timeout
+applies only to the wait. Invalid ranges or timeouts return `err(22)`.
+Stale handles return `err(9)` even after reconnecting. A second simultaneous
+connection returns `err(16)`. The client supplies any protocol and authentication.
+
+Run `python3 bootstrap/tests/local/verify.py` from the project root for an
+[Oil client](tests/local/client.oil) and an isolated test peer in a temporary
+directory. Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to execute
+both seeds and compare their generated clients byte for byte.
+
 ## Additional checks
 
 * [Freestanding libraries](lib/README.md) include ASCII classification,
@@ -150,7 +182,7 @@ cover that arithmetic on both CPU targets.
 
 | Application need | Current compiler support | Remaining boundary |
 |---|---|---|
-| Input events and time | Scripted argument streams, model driver with virtual time | Window events, a monotonic clock and cancellable waits |
+| Input events and time | Local streams, bounded waits, monotonic milliseconds and virtual time | Window protocol handling and cancellable waits |
 | Widget state and handlers | Numbered cells and statically bound effect handlers | Typed records and safe callback values in the self-hosted subset |
 | Coordinates | Unsigned integer arithmetic and checked nonzero divisors | Signed offsets and fractional layout |
 | Rendering | Bounded workspace shared by nodes, output buffers and pixels | Checked larger surfaces and multiple independent buffers |

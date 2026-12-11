@@ -255,7 +255,9 @@ fn elf() -> unit needs { native } {
     quad(0);
     quad(33554432);
     quad(65536);
-    ins("4989e7", "fc030091");
+    // Preserve argv in r15/x28. r14/x27 is private stream state, initially
+    // closed. High 32 bits hold a generation and low 32 bits hold fd + 1.
+    ins("4989e74531f6", "fc030091fb031faa");
     set(15, branch(true));
     // Only a model runner returns an exit status. Unit main always exits 0.
     if cell(24) == 1 {
@@ -399,7 +401,27 @@ fn builtin(name: bytes, params: u64, ret: u64, caps: u64, x64: bytes, a64: bytes
     ins("c3", "c0035fd6")
 }
 
+// Each primitive returns a tagged result. A successful syscall shifts
+// left by one, a negative errno becomes (abs(errno) << 1) | 1.
+// No raw descriptor crosses the Oil API. Only the current nonzero
+// generation can access a stream opened by this executable.
+fn local_runtime() -> unit needs { native } {
+    // AF_UNIX stream, CLOEXEC. Copy 1..107 pathname bytes and the NUL, close on connect failure.
+    builtin("local_connect", 3, 5, 32, "4585f60f85a90000004d89f049c1e8204183f8ff0f84a10000008038000f84a10000004883ec7066c7042401004531c04183f86c746f428a1400428854040249ffc084d275eab829000000bf01000000be0100080031d20f054885c0784e4989c14889c74889e6498d5002b82a0000000f054885c0781c41ba0100000049c1e2204d01d649ffc14d09ce4c89f048c1e820eb194989c04c89cfb8030000000f054c89c0eb0748c7c0dcffffff4883c470eb1948c7c0f0ffffffeb1048c7c0e8ffffffeb0748c7c0eaffffff4885c0790c48f7d8488d044501000000c34801c0", "fb05003569ff60d33f050031c00500540a004039ca050034ffc301d12a008052ea030079eb0b0091090080d23fb101f1000400540a6869386a692938290500916affff35200080d2210080d20101a0f2020080d2c81880d2010000d41f0000f1ab020054ea0300aae103009122090091681980d2010000d41f0000f1eb0000542b00c0d27b030b8b4a0500917b030aaa60ff60d308000014e90300aae0030aaa280780d2010000d4e00309aa0200001460048092ffc3019106000014e001809204000014e002809202000014a00280921f0000f100a480dae1a79f9a2004008b");
+    // Validate count and start before read. Zero-extend only the bytes actually received.
+    builtin("local_read", 111, 5, 33, "4489f785ff746a4d89f049c1e8204939c0755effcf4885d2744e4881fa00100000774541b8000040004929d04c39c177374c8d0ccd000000104881ec001000004889e631c00f054885c07e1331c9440fb6040e4d8904c948ffc14839c172ef4881c400100000eb1048c7c0eaffffffeb0748c7c0f7ffffff4885c0790c48f7d8488d044501000000c34801c0", "db03003469ff60d33f0100eb6103005460070051e20200b45f0440f1a80200540908a0d2290102cb3f0009eb280200540900a2d2260d018bff0740d1e1030091e80780d2010000d41f0000f1ed000054030080d224686338c47823f8630400917f0000eb83ffff54ff07409104000014a002809202000014000180921f0000f100a480dae1a79f9a2004008b");
+    // Pack low bytes, sendto with MSG_NOSIGNAL, return partial count or errno.
+    builtin("local_write", 111, 5, 33, "4489f785ff74734d89f049c1e8204939c07567ffcf4885d274574881fa00100000774e41b8000040004929d04c39c177404c8d0ccd000000104881ec001000004889e631c9458a04c94488040e48ffc14839d172f041ba004000004531c04531c9b82c0000000f054881c400100000eb1048c7c0eaffffffeb0748c7c0f7ffffff4885c0790c48f7d8488d044501000000c34801c0", "fb03003469ff60d33f0100eb8103005460070051020300b45f0440f1c80200540908a0d2290102cb3f0009eb480200540900a2d2260d018bff0740d1e1030091030080d2c47863f824682338630400917f0002eb83ffff54030088d2040080d2050080d2c81980d2010000d4ff07409104000014a002809202000014000180921f0000f100a480dae1a79f9a2004008b");
+    // ppoll one POLLIN descriptor with a finite 0..60000 millisecond timeout.
+    builtin("local_wait", 11, 5, 32, "4489f785ff74704d89f049c1e8204939c07564ffcf4881f960ea000077504883ec20893c24c7442404010000004889c831d2b9e803000048f7f148894424084869d240420f0048895424104889e7be01000000488d5424084531d241b808000000b80f0100000f054883c420eb1048c7c0eaffffffeb0748c7c0f7ffffff4885c0790c48f7d8488d044501000000c34801c0", "db03003469ff60d33f0100eb6103005460070051094c9dd23f0009eba8020054ff8300d1e00300b929008052e90700b9097d80d22a08c99a4b85099b094888d2e901a0f26b7d099beaaf00a9e0030091210080d2e2230091030080d2040180d2280980d2010000d4ff83009104000014a002809202000014000180921f0000f100a480dae1a79f9a2004008b");
+    // Invalidate before close. A stale generation never names a later stream.
+    builtin("local_close", 1, 5, 32, "4489f785ff741f4d89f049c1e8204939c07513ffcf49c1ee2049c1e620b8030000000f05eb0748c7c0f7ffffff4885c0790c48f7d8488d044501000000c34801c0", "5b01003469ff60d33f0100ebe1000054600700517bff60d37b7f60d3280780d2010000d402000014000180921f0000f100a480dae1a79f9a2004008b");
+    // clock_gettime(CLOCK_MONOTONIC), converted to whole milliseconds.
+    builtin("monotonic_ms", 0, 5, 64, "4883ec10bf010000004889e6b8e40000000f054885c0781a488b44240831d2b940420f0048f7f148691424e80300004801d04883c4104885c0790c48f7d8488d044501000000c34801c0", "ff4300d1200080d2e1030091280e80d2010000d41f0000f1eb000054e92b40a90b4888d2eb01a0f24a09cb9a0b7d80d220290b9bff4300911f0000f100a480dae1a79f9a2004008b");
+}
+
 fn runtime() -> unit needs { native } {
+    local_runtime();
     // Constant for the machine executing the generated program.
     builtin("is_arm64", 0, 1, 0, "31c0", "200080d2");
     // Pack the low bytes of up to 4096 consecutive slots. Retry a partial write.
@@ -717,8 +739,16 @@ fn capability() -> u64 needs { native } {
                 if eat("args") {
                     8
                 } else {
-                    need("fs");
-                    16
+                    if eat("local") {
+                        32
+                    } else {
+                        if eat("clock") {
+                            64
+                        } else {
+                            need("fs");
+                            16
+                        }
+                    }
                 }
             }
         }
@@ -728,7 +758,7 @@ fn capability() -> u64 needs { native } {
 fn effects() -> u64 needs { native } {
     if eat("needs") {
         need("{");
-        let mask = fold i in range(5) with mask = 0 {
+        let mask = fold i in range(7) with mask = 0 {
             if at_word("}") {
                 mask
             } else {

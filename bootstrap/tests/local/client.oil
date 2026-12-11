@@ -1,0 +1,74 @@
+// Test peer for a private local stream. No display or other service needed.
+fn expect_value(outcome: result) -> u64 needs { native } {
+    match outcome {
+        ok(n) { n }
+        err(code) {
+            let ignored = fault("unexpected errno", code);
+            0
+        }
+    }
+}
+
+fn expect_error(outcome: result, expected: u64) -> unit needs { native } {
+    match outcome {
+        ok(n) {
+            let ignored = fault("unexpected success", n);
+        }
+        err(code) {
+            if code != expected {
+                let ignored = fault("wrong errno", code);
+            }
+        }
+    }
+}
+
+fn assert_equal(a: u64, b: u64) -> unit needs { native } {
+    if a != b {
+        let ignored = fault("unexpected value", a);
+    }
+}
+
+fn main() -> unit needs { local, clock, native, args, stdout } {
+    expect_error(local_read(0, 0, 1), 9);
+    expect_error(local_connect(""), 22);
+    expect_error(local_connect(arg(1)), 36);
+    expect_error(local_connect(arg(2)), 2);
+    let s = expect_value(local_connect(arg(0)));
+    expect_error(local_connect(arg(0)), 16);
+    expect_error(local_wait(s, 60001), 22);
+    expect_error(local_read(s, 0, 0), 22);
+    expect_error(local_read(s, 4194303, 2), 22);
+    expect_error(local_write(s, 0, 4097), 22);
+    expect_error(local_write(s, 18446744073709551615, 1), 22);
+    expect_error(local_read(s, 0, 18446744073709551615), 22);
+    let before = expect_value(monotonic_ms());
+    assert_equal(expect_value(local_wait(s, 12)), 0);
+    let after = expect_value(monotonic_ms());
+    if after <= before {
+        let ignored = fault("clock did not advance", after);
+    };
+    for i in range(4096) {
+        let ignored = put_cell(4190208 + i, 256 + i);
+    };
+    assert_equal(expect_value(local_write(s, 4190208, 4096)), 4096);
+    assert_equal(expect_value(local_wait(s, 2000)), 1);
+    let sentinel = put_cell(4194303, 1234);
+    assert_equal(expect_value(local_read(s, 4194300, 4)), 3);
+    assert_equal(cell(4194300), 255);
+    assert_equal(cell(4194301), 0);
+    assert_equal(cell(4194302), 55);
+    assert_equal(cell(4194303), 1234);
+    assert_equal(expect_value(local_write(s, 4194300, 3)), 3);
+    assert_equal(expect_value(local_wait(s, 2000)), 1);
+    assert_equal(expect_value(local_read(s, 0, 4096)), 0);
+    expect_error(local_write(s, 0, 1), 32);
+    assert_equal(expect_value(local_close(s)), 0);
+    expect_error(local_close(s), 9);
+    let next = expect_value(local_connect(arg(0)));
+    expect_error(local_close(s), 9);
+    expect_error(local_write(s, 0, 1), 9);
+    expect_error(local_wait(s, 0), 9);
+    assert_equal(expect_value(local_write(next, 4194303, 1)), 1);
+    assert_equal(expect_value(local_close(next)), 0);
+    print("ok")
+}
