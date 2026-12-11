@@ -68,3 +68,34 @@ def base64_encode_vectors(v):
             text = encode(raw)
             v.valid(f"codec_base64_encode(s,n,d,c,{url},true)", raw, text)
             v.valid(f"codec_base64_encode(s,n,d,c,{url},false)", raw, text.rstrip(b"="))
+
+
+def base64_decode_vectors(v):
+    import base64
+    letters = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+    for url, encode in (("true", base64.urlsafe_b64encode), ("false", base64.b64encode)):
+        alphabet = letters + (b"-_" if url == "true" else b"+/")
+        for pad in ("true", "false"):
+            decode = f"codec_base64_decode(s,n,d,c,{url},{pad})"
+            for raw in samples():
+                text = encode(raw)
+                v.valid(decode, text if pad == "true" else text.rstrip(b"="), raw)
+            for i in range(256):
+                if i not in alphabet:
+                    v.case(decode, b"AAAAAA" + bytes([i]) + b"A", 4)
+            # Check every nonzero unused tail pattern at both allowed widths.
+            for size, mask in ((2, 15), (3, 3)):
+                for i, x in enumerate(alphabet):
+                    if i & mask:
+                        text = b"A" * (size - 1) + bytes([x])
+                        v.case(decode, text.ljust(4, b"=") if pad == "true" else text, 5)
+            for invalid in (b"A", b"AAAAA"):
+                v.case(decode, invalid, 7)
+            for invalid in (b"====", b"AA=A", b"A===", b"=AAA", b"AA==AAAA"):
+                v.case(decode, invalid, 4)
+            if pad == "true":
+                for invalid in (b"QQ", b"QQ=", b"AAA", b"AA==="):
+                    v.case(decode, invalid, 7)
+            else:
+                v.case(decode, b"QQ==", 4)
+                v.case(decode, b"AAA=", 4)

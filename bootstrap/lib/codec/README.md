@@ -39,3 +39,9 @@ Set `url` to `true` for `-_` or `false` for `+/`. Set `pad` to `true`
 to include trailing `=` bytes. Output contains no line breaks. The pure
 `codec_base64_encoded_size(n, pad)` returns the exact required length for
 any input that fits the workspace. The length may exceed available space.
+
+`codec_base64_decoded_size(src, n, url, pad)` checks the entire input before
+returning its decoded size. `codec_base64_decode(src, n, dst, cap, url, pad)`
+also validates before writing. Both reject whitespace, mixed alphabets,
+misplaced padding and nonzero unused bits. Padded mode requires `=` for
+short final groups. Raw mode rejects all padding.

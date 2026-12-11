@@ -50,6 +50,7 @@ def main():
         v = vectors.Vectors()
         vectors.hex_vectors(v)
         vectors.base64_encode_vectors(v)
+        vectors.base64_decode_vectors(v)
         dispatch, cases = v.build(folder)
         verify(folder, f"{v.count:,} codec cases", ["common.oil", "hex.oil", "base64.oil", dispatch,
                                                     "tests/transform.oil"], cases)
