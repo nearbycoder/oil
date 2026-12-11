@@ -79,3 +79,4 @@ A CLI file may start with use math; to include sibling math.oil. Names share one
 Native argc() counts arguments after the executable name. arg(i) is zero-based, returning empty bytes if absent. Both need args. Pass values with oil run FILE -- ARGS.
 A native main() returns unit (status 0) or a declared subrange of u64[0..=255] for explicit exit codes.
 Use with data = read(path, limit) { ok(len(data)) } for native regular files. This needs fs, binds a scoped byte view and requires a result body. Errors 5, 6 and 7 mean I/O, size limit and allocation failure.
+Write pure fn test_name() -> bool functions. Run oil test FILE --json for oil.test.v1 reports. A false result, invalid test signature, empty suite or diagnostic exits 1. Use oil fmt FILE --check to check formatting without writing files.

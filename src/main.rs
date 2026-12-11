@@ -13,7 +13,8 @@ use syntax::{Error, Module, Result};
 const HELP: &str = "Oil 0.1  ·  checked systems kernels
 
   oil check SOURCE [--json]                  validate a module
-  oil fmt SOURCE                            format to stdout
+  oil fmt SOURCE [--check]                   format to stdout or verify formatting
+  oil test SOURCE [--json]                  run pure test_* functions
   oil eval SOURCE FN [ARGS...]              evaluate a pure function directly
   oil run SOURCE [-- ARGS...]               build and run a native program
   oil build SOURCE -o FILE [--target wasm]   emit native code or a Wasm module
@@ -96,11 +97,59 @@ fn build(fs: &Module, wasm: bool, dest: &Path) -> Result<()> {
     fs::rename(file, dest).map_err(host)
 }
 
+fn suite(project: &Project) -> Result<Value> {
+    let module = syntax::parse(&project.source)?;
+    check::check(&module, &mut check::Cache::new())?;
+    let mut tests = vec![];
+    for f in module.iter().filter(|f| f.name.starts_with("test_")) {
+        let (file, src, at) = project.locate(f.at);
+        let mut row = json!({"name":f.name,"file":file,"byte":at,"ok":false});
+        let result = if f.params.is_empty() && f.needs.is_empty() && f.ret == syntax::Type::Bool {
+            eval::run(&module, &f.name, &[])
+        } else {
+            Err(Error::new(
+                f.at,
+                "E080",
+                "expected a pure test with no parameters returning bool",
+            ))
+        };
+        match result {
+            Ok(value) if value == b"true" => row["ok"] = json!(true),
+            Ok(_) => {
+                row["diagnostic"] = diagnostic(src, &Error::new(at, "E081", "test returned false"))
+            }
+            Err(mut error) => {
+                let (origin, source, pos) = project.locate(error.at);
+                error.at = pos;
+                row["diagnostic"] = diagnostic(source, &error);
+                row["diagnostic"]["file"] = json!(origin);
+            }
+        }
+        tests.push(row);
+    }
+    if tests.is_empty() {
+        return Err(Error::new(0, "E082", "no test_* functions found"));
+    }
+    let passed = tests.iter().filter(|row| row["ok"] == true).count();
+    Ok(
+        json!({"schema":"oil.test.v1","ok":passed==tests.len(),"passed":passed,
+        "failed":tests.len()-passed,"tests":tests,"diagnostics":[]}),
+    )
+}
+
 fn command(cmd: &str, project: &Project, args: &[String]) -> Result<u8> {
     let src = &project.source;
     let fs = syntax::parse(src)?;
-    if cmd == "fmt" && args.is_empty() {
-        print!("{}", format::module(project.entry())?);
+    if cmd == "fmt" && (args.is_empty() || args == ["--check"]) {
+        let formatted = format::module(project.entry())?;
+        if !args.is_empty() {
+            if formatted != project.entry() {
+                eprintln!("formatting differs");
+                return Ok(1);
+            }
+        } else {
+            print!("{formatted}");
+        }
         return Ok(0);
     }
     check::check(&fs, &mut check::Cache::new())?;
@@ -182,6 +231,43 @@ fn cli() -> io::Result<u8> {
         fs::read_to_string(path)
     };
     let input = input.and_then(|s| Project::load(path, s));
+    if cmd == "test" && (opts.is_empty() || opts == ["--json"]) {
+        let result = match input {
+            Ok(project) => suite(&project).unwrap_or_else(|mut e| {
+                let (file, src, pos) = project.locate(e.at);
+                e.at = pos;
+                let mut d = diagnostic(src, &e);
+                d["file"] = json!(file);
+                json!({"schema":"oil.test.v1","ok":false,"tests":[],"diagnostics":[d]})
+            }),
+            Err(e) => {
+                json!({"schema":"oil.test.v1","ok":false,"file":path,"tests":[],"diagnostics":[diagnostic("",&host(e))]})
+            }
+        };
+        if opts.is_empty() {
+            for test in result["tests"].as_array().unwrap() {
+                let name = test["name"].as_str().unwrap();
+                if test["ok"] == true {
+                    println!("pass  {name}");
+                } else {
+                    println!(
+                        "FAIL  {name}  {}",
+                        test["diagnostic"]["message"].as_str().unwrap()
+                    );
+                }
+            }
+            if let Some(d) = result["diagnostics"].get(0) {
+                eprintln!(
+                    "{}  {}",
+                    d["code"].as_str().unwrap(),
+                    d["message"].as_str().unwrap()
+                );
+            }
+        } else {
+            println!("{result}");
+        }
+        return Ok(if result["ok"] == true { 0 } else { 1 });
+    }
     if machine {
         let mut result = match input {
             Ok(project) => {

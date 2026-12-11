@@ -1,0 +1,37 @@
+fn units(input: bytes) -> result {
+    let count = try parse_u64(input);
+    checked_mul(count, 100)
+}
+
+fn test_price() -> bool {
+    match units("42") {
+        ok(value) {
+            value == 4200
+        }
+        err(code) {
+            false
+        }
+    }
+}
+
+fn test_overflow() -> bool {
+    match units("18446744073709551615") {
+        ok(value) {
+            false
+        }
+        err(code) {
+            code == 1
+        }
+    }
+}
+
+fn test_bad_input() -> bool {
+    match units("4a") {
+        ok(value) {
+            false
+        }
+        err(code) {
+            code == 3
+        }
+    }
+}

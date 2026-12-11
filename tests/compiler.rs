@@ -655,3 +655,43 @@ fn scoped_files_distinguish_io_and_size_failures_and_cannot_escape() {
     build(check, &program, false);
     assert_eq!(success(invoke("0")), "65537\n120\n5\n");
 }
+#[test]
+fn agent_tests_run_all_cases_and_never_execute_effects() {
+    let src = include_str!("../examples/tests.oil");
+    assert_eq!(success(oil(&["test", "-"], src)).lines().count(), 3);
+    assert_eq!(success(oil(&["fmt", "-", "--check"], src)), "");
+    assert_eq!(
+        oil(&["fmt", "-", "--check"], src.trim()).status.code(),
+        Some(1)
+    );
+    let mixed = r#"
+        fn test_false()->bool{false}
+        fn test_print()->bool needs{stdout}{print(42);true}
+        fn test_arg(x:u64)->bool{true}
+        fn test_ok()->bool{true}"#;
+    let out = oil(&["test", "-", "--json"], mixed);
+    assert_eq!(out.status.code(), Some(1));
+    let r: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(r["schema"], "oil.test.v1");
+    assert_eq!(r["passed"], 1);
+    assert_eq!(r["failed"], 3);
+    assert_eq!(r["tests"][1]["diagnostic"]["code"], "E080");
+    for (bad, code) in [
+        ("fn x()->bool{true}", "E082"),
+        ("fn test_x()->bool{1/0==0}", "E041"),
+    ] {
+        let out = oil(&["test", "-", "--json"], bad);
+        let r: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(r["diagnostics"][0]["code"], code);
+    }
+    let dir = tempdir().unwrap();
+    let main = dir.path().join("root.oil");
+    let dep = dir.path().join("math.oil");
+    fs::write(&main, "use math;\nfn test_other()->bool{true}").unwrap();
+    fs::write(&dep, src).unwrap();
+    let r: Value =
+        serde_json::from_slice(&oil(&["test", main.to_str().unwrap(), "--json"], "").stdout)
+            .unwrap();
+    assert_eq!(r["passed"], 4);
+    assert_eq!(r["tests"][0]["file"], dep.to_str().unwrap());
+}
