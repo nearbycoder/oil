@@ -1,0 +1,79 @@
+// Header cell 2 is the physical index of the front. Length distinguishes
+// empty and full, so even a single-cell ring can use every slot.
+fn deque_new(arena: u64, capacity: u64) -> result needs { native } {
+    coll_open(arena, capacity, 3)
+}
+
+// Both the front and the logical index are at most capacity.
+fn deque_index(h: u64, index: u64) -> u64 needs { native } {
+    let pos = wrap_add(coll_read(h, 2), index);
+    let cap = coll_limit(h);
+    if pos >= cap { wrap_sub(pos, cap) } else { pos }
+}
+
+fn deque_insert(h: u64, value: u64, front: bool) -> result needs { native } {
+    if !coll_is(h, 3) {
+        err(2)
+    } else {
+        let n = coll_count(h);
+        let cap = coll_limit(h);
+        if value > 9223372036854775807 {
+            err(5)
+        } else {
+            if n == cap {
+                err(3)
+            } else {
+                let slot = if front { deque_index(h, wrap_sub(cap, 1)) } else { deque_index(h, n) };
+                if front { coll_write(h, 2, slot) };
+                coll_write(h, wrap_add(slot, 3), value);
+                coll_resize(h, wrap_add(n, 1))
+            }
+        }
+    }
+}
+
+fn deque_push_front(h: u64, value: u64) -> result needs { native } {
+    deque_insert(h, value, true)
+}
+
+fn deque_push_back(h: u64, value: u64) -> result needs { native } {
+    deque_insert(h, value, false)
+}
+
+fn deque_at(h: u64, index: u64) -> result needs { native } {
+    if !coll_is(h, 3) {
+        err(2)
+    } else {
+        if index >= coll_count(h) {
+            err(4)
+        } else {
+            ok(coll_read(h, wrap_add(deque_index(h, index), 3)) & 9223372036854775807)
+        }
+    }
+}
+
+fn deque_front(h: u64) -> result needs { native } {
+    deque_at(h, 0)
+}
+
+fn deque_back(h: u64) -> result needs { native } {
+    if !coll_is(h, 3) { err(2) } else { deque_at(h, sat_sub(coll_count(h), 1)) }
+}
+
+fn deque_remove(h: u64, front: bool) -> result needs { native } {
+    match if front { deque_front(h) } else { deque_back(h) } {
+        ok(v) {
+            if front { coll_write(h, 2, deque_index(h, 1)) };
+            coll_write(h, 1, wrap_sub(coll_count(h), 1));
+            ok(v)
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn deque_pop_front(h: u64) -> result needs { native } { deque_remove(h, true) }
+fn deque_pop_back(h: u64) -> result needs { native } { deque_remove(h, false) }
+
+fn deque_clear(h: u64) -> result needs { native } {
+    if !coll_is(h, 3) { err(2) } else { coll_resize(h, 0) }
+}

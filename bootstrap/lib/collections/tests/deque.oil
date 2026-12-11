@@ -1,0 +1,42 @@
+fn test_deque() -> unit needs { native } {
+    let a = value(coll_arena(0, 15));
+    let q = value(deque_new(a, 5));
+    let one = value(deque_new(a, 1));
+    expect(coll_space(a), 0);
+    failure(deque_front(q), 4);
+    failure(deque_back(q), 4);
+    failure(deque_pop_front(q), 4);
+    failure(deque_pop_back(q), 4);
+    failure(deque_push_back(q, 9223372036854775808), 5);
+    failure(stack_pop(q), 2);
+    failure(deque_pop_front(a), 2);
+    for i in range(5) { expect(deque_push_back(q, i), i + 1) };
+    for i in range(100) {
+        failure(deque_push_front(q, 70), 3);
+        failure(deque_push_back(q, 70), 3);
+        expect(deque_front(q), i);
+        expect(deque_back(q), i + 4);
+        for j in range(5) { expect(deque_at(q, j), i + j) };
+        expect(deque_pop_front(q), i);
+        expect(deque_push_back(q, i + 5), 5);
+        expect(deque_push_front(one, i), 1);
+        failure(deque_push_front(one, 99), 3);
+        expect(deque_pop_back(one), i);
+        expect(deque_push_back(one, i), 1);
+        expect(deque_pop_front(one), i)
+    };
+    for i in range(100) {
+        expect(deque_pop_back(q), 104 - i);
+        expect(deque_push_front(q, 99 - i), 5)
+    };
+    failure(deque_at(q, 5), 4);
+    expect(deque_pop_front(q), 0);
+    expect(deque_clear(q), 0);
+    failure(deque_back(q), 4);
+    expect(deque_push_front(q, 9223372036854775807), 1);
+    expect(deque_pop_back(q), 9223372036854775807);
+    // Corrupting the head must never let an access escape into a neighbor.
+    let broken = put_cell(5, 18446744073709551615);
+    failure(deque_push_front(q, 71), 2);
+    expect(coll_space(one), 1)
+}
