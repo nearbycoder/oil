@@ -1,10 +1,14 @@
 // The host queues paths and applies the final options to every root at finish.
-record Scan(literal: bool, skip_next: bool, failed: bool);
+record Scan(literal: bool, skip_next: bool, failed: bool, displayed: bool);
 extern fn du_option(name: bytes, value: bytes) -> u64 needs { native };
 extern fn du_input(path: bytes) -> u64 needs { native };
 extern fn du_finish() -> u64 needs { native };
+fn initial() -> Scan {
+    Scan(false, false, false, false)
+}
+
 fn option(name: bytes, value: bytes, skip_next: bool) -> Scan needs { native } {
-    Scan(false, skip_next, du_option(name, value) != 0)
+    Scan(false, skip_next, du_option(name, value) != 0, false)
 }
 
 fn requires_value(name: bytes) -> bool {
@@ -68,32 +72,80 @@ fn short_option(rest: bytes, next: u64) -> Scan needs { args, native } {
         } else {
             next_value(name, next)
         };
-        Scan(true, sent.skip_next, sent.failed)
+        Scan(true, sent.skip_next, sent.failed, false)
     } else {
         long_option(name, next)
     }
 }
 
 fn cluster(text: bytes, next: u64) -> Scan needs { args, native } {
-    let parsed = fold i in range(len(text)) with state = Scan(false, false, false) {
+    let parsed = fold i in range(len(text)) with state = initial() {
         if state.literal || state.failed {
             state
         } else {
             short_option(skip(text, i), next)
         }
     };
-    Scan(false, parsed.skip_next, parsed.failed)
+    Scan(false, parsed.skip_next, parsed.failed, false)
 }
 
-fn argument(text: bytes, next: u64, literal: bool) -> Scan needs { args, native } {
+fn help() -> unit needs { stdout } {
+    print("Usage: odu [OPTION]... [FILE]...");
+    print("   or: odu [OPTION]... --files0-from=FILE");
+    print("Report disk usage recursively for each FILE. With no FILE, start at .");
+    print("");
+    print("  -a, --all                 include individual files");
+    print("  -s, --summarize           print only a total for each operand");
+    print("  -d, --max-depth=N         show entries at most N levels below each root");
+    print("  -c, --total               append a grand total");
+    print("  -S, --separate-dirs       omit subdirectory sizes from their parents");
+    print("  -0, --null                end each record with NUL");
+    print("  -A, --apparent-size       use apparent file sizes");
+    print("  -b, --bytes               use apparent sizes in bytes");
+    print("      --inodes              count inodes");
+    print("  -B, --block-size=SIZE     scale output by SIZE");
+    print("  -k, -m                    set the block size to 1K or 1M");
+    print("  -h, --human-readable      scale sizes by powers of 1024");
+    print("      --si                  scale sizes by powers of 1000");
+    print("  -t, --threshold=SIZE      omit smaller entries, or larger ones for -SIZE");
+    print("  -D, -H, --dereference-args  follow links named on the command line");
+    print("  -L, --dereference         follow all symbolic links");
+    print("  -P, --no-dereference      follow no symbolic links (default)");
+    print("  -l, --count-links         count each hard link");
+    print("  -x, --one-file-system     stay on each operand's file system");
+    print("      --exclude=PATTERN     skip matching files and directories");
+    print("  -X, --exclude-from=FILE   read exclusion patterns from FILE");
+    print("      --files0-from=FILE    read NUL-delimited operands from FILE or - for stdin");
+    print("      --time[=WORD]         show modification time, or atime/access/use or ctime/status");
+    print("      --time-style=STYLE    use full-iso, long-iso, iso or +FORMAT");
+    print("      --help                display this help and exit");
+    print("      --version             display the version and exit");
+    print("");
+    print("SIZE accepts suffixes such as K or KiB (1024), M (1048576), and KB (1000).")
+}
+
+fn long_argument(text: bytes, next: u64) -> Scan needs { args, native, stdout } {
+    if equal(text, "help") || equal(text, "version") {
+        if equal(text, "help") {
+            help()
+        } else {
+            print("odu (Oil) 0.1.0")
+        };
+        Scan(false, false, false, true)
+    } else {
+        long_option(text, next)
+    }
+}
+
+fn argument(text: bytes, next: u64, literal: bool) -> Scan needs { args, native, stdout } {
     if literal || !starts_with(text, "-") || equal(text, "-") {
-        Scan(literal, false, du_input(text) != 0)
+        Scan(literal, false, du_input(text) != 0, false)
     } else {
         if equal(text, "--") {
-            Scan(true, false, false)
+            Scan(true, false, false, false)
         } else {
             if starts_with(text, "--") {
-                long_option(skip(text, 2), next)
+                long_argument(skip(text, 2), next)
             } else {
                 cluster(skip(text, 1), next)
             }
@@ -102,21 +154,26 @@ fn argument(text: bytes, next: u64, literal: bool) -> Scan needs { args, native 
 }
 
 fn main() -> u64[0..=1] needs { args, native, fs, stdout, stdin } {
-    let parsed = fold i in range(argc()) with state = Scan(false, false, false) {
-        if state.failed {
+    let parsed = fold i in range(argc()) with state = initial() {
+        if state.failed || state.displayed {
             state
         } else {
             if state.skip_next {
-                Scan(false, false, false)
+                initial()
             } else {
                 argument(arg(i), sat_add(i, 1), state.literal)
             }
         }
     };
-    let status = du_finish();
-    if parsed.failed || status != 0 {
-        1
-    } else {
+    // Finishing a successful parse would walk the roots, even with no operands.
+    if parsed.displayed {
         0
+    } else {
+        let status = du_finish();
+        if parsed.failed || status != 0 {
+            1
+        } else {
+            0
+        }
     }
 }

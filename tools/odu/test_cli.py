@@ -51,12 +51,15 @@ def verify():
         build(header, binary)
         checked = 0
 
-        def check(args, *calls, status=0, fail_finish=False):
-            nonlocal checked
-            result = subprocess.run(
+        def run(args, fail_finish=False):
+            return subprocess.run(
                 [binary, *args], env={"FAIL_FINISH": "1"} if fail_finish else {},
                 input=b"", capture_output=True, timeout=5,
             )
+
+        def check(args, *calls, status=0, fail_finish=False):
+            nonlocal checked
+            result = run(args, fail_finish)
             expected = b"".join(call + b"\0" for call in (*calls, b"finish"))
             if (result.returncode, result.stdout) != (status, expected):
                 raise AssertionError((args, result, status, expected))
@@ -98,6 +101,23 @@ def verify():
         check(["-d=1"], b"--max-depth==1")
         check(["-azb", "ignored"], b"--all=", b"--=", status=1)
         check(["-d", "bad", "--all"], b"--max-depth=bad", status=1)
+
+        # Neither informational exit may trigger the implicit traversal of ".".
+        help_text = run(["--help", "ignored", "--version"], fail_finish=True)
+        assert help_text.returncode == 0 and help_text.stdout.startswith(b"Usage: odu ")
+        assert b"\0" not in help_text.stdout
+        for name in (b"--files0-from", b"--time-style", b"--block-size", b"--version"):
+            assert name in help_text.stdout
+        version = run(["file", "-h", "--version", "--unknown"], fail_finish=True)
+        assert version.returncode == 0 and version.stdout == (
+            b"input:file\0--human-readable=\0odu (Oil) 0.1.0\n"
+        )
+        checked += 2
+        check(["--", "--help", "--version"], b"input:--help", b"input:--version")
+        check(["--exclude", "--help"], b"--exclude=--help")
+        check(["--help=value"], b"--=", status=1)
+        check(["--version="], b"--=", status=1)
+        check(["--unknown", "--help"], b"--unknown=", status=1)
         print(f"{checked} odu CLI checks passed")
 
 
