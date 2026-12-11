@@ -1,0 +1,106 @@
+// Metadata 0..1023, then a 2 MiB source view at byte 8192 plus two
+// sentinel bytes. Token records occupy cells 300000..2921444, including EOF.
+fn set(i: u64, n: u64) -> unit needs { native } {
+    let stored = put_cell(i, n);
+}
+fn inc(i: u64) -> unit needs { native } { set(i, wrap_add(cell(i), 1)) }
+fn get(i: u64, field: u64) -> u64 needs { native } { cell(wrap_add(i, field)) }
+fn put(i: u64, field: u64, n: u64) -> unit needs { native } { set(wrap_add(i, field), n) }
+fn src(i: u64) -> u64 needs { native } { packed_get(wrap_add(8192, i)) }
+fn token(i: u64) -> u64 { wrap_add(300000, wrap_mul(i, 5)) }
+fn start(i: u64) -> u64 needs { native } { cell(token(i)) }
+fn size(i: u64) -> u64 needs { native } { get(token(i), 1) }
+fn first(i: u64) -> u64 needs { native } { src(start(i)) }
+fn alpha(c: u64) -> bool { (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 }
+fn digit(c: u64) -> bool { c >= 48 && c <= 57 }
+
+// Emit one complete error object. No successful response starts until the
+// entire input has been scanned and validated.
+fn fail(code: bytes, off: u64, line: u64, col: u64) -> unit needs { native, stdout } {
+    write("{\"schema\":\"oil.index.v1\",\"ok\":false,\"error\":{\"code\":\"");
+    write(code);
+    write("\",\"byte\":");
+    write(off);
+    write(",\"line\":");
+    write(line);
+    write(",\"column\":");
+    write(col);
+    print("}}");
+    process_exit(2)
+}
+fn error(code: bytes) -> unit needs { native, stdout } {
+    fail(code, cell(0), cell(2), cell(3))
+}
+fn read_input() -> unit needs { native, stdin, stdout } {
+    set(11, 1);
+    while cell(11) != 0 {
+        let n = cell(4);
+        match packed_read(wrap_add(8192, n), wrap_sub(2097153, n)) {
+            ok(count) {
+                set(4, wrap_add(n, count));
+                if cell(4) > 2097152 { error("source_limit") };
+                if count == 0 { set(11, 0) }
+            }
+            err(code) { error("read") }
+        }
+    }
+}
+
+fn peek() -> u64 needs { native } { src(cell(0)) }
+fn advance() -> unit needs { native, stdout } {
+    let c = peek();
+    if c == 0 { error("nul") };
+    if c == 10 { inc(2); set(3, 1) } else { inc(3) };
+    inc(0)
+}
+fn mark() -> unit needs { native } {
+    let t = token(cell(1));
+    set(t, cell(0));
+    put(t, 2, cell(2));
+    put(t, 3, cell(3));
+    put(t, 4, cell(5))
+}
+fn scan_string() -> unit needs { native, stdout } {
+    while cell(0) < cell(4) && peek() != 34 {
+        if peek() == 92 {
+            advance();
+            if cell(0) == cell(4) { error("unterminated_string") }
+        };
+        advance()
+    };
+    if cell(0) == cell(4) { error("unterminated_string") };
+    advance()
+}
+fn scan_token(c: u64, next: u64) -> unit needs { native, stdout } {
+    if cell(1) == 524288 { error("token_limit") };
+    mark();
+    advance();
+    if alpha(c) {
+        while alpha(peek()) || digit(peek()) { advance() }
+    };
+    if digit(c) {
+        while digit(peek()) { advance() }
+    };
+    if c == 34 { scan_string() };
+    if (c == 45 && next == 62) || (next == 61 && (c == 33 || c == 61 || c == 60 || c == 62)) || ((c == 38 || c == 124) && c == next) {
+        advance()
+    };
+    put(token(cell(1)), 1, wrap_sub(cell(0), start(cell(1))));
+    inc(1)
+}
+fn scan() -> unit needs { native, stdout } {
+    while cell(0) < cell(4) {
+        let c = peek();
+        let next = src(wrap_add(cell(0), 1));
+        if c == 47 && next == 47 {
+            while cell(0) < cell(4) && peek() != 10 { advance() }
+        } else {
+            if c == 32 || c == 10 || c == 9 || c == 13 {
+                advance()
+            } else {
+                scan_token(c, next)
+            }
+        }
+    };
+    mark()
+}
