@@ -123,7 +123,7 @@ static struct {
     aw_var *buckets[1021];
     int skipping, done, exit_status;
     int parsing, loop_depth, jump;
-    int phase, has_beginfile, stdin_used, csv;
+    int phase, has_beginfile, stdin_used, csv, literal_args;
     locale_t ctype, previous_locale;
     int multibyte, bytes_only, nondecimal;
     aw_var *vars, *fs, *ofs, *ors, *rs, *rt, *nr, *fnr, *nf, *filename;
@@ -905,7 +905,14 @@ static void aw_parse(void) {
     aw_node **tails[AW_PHASES];
     for (size_t i = 0; i < AW_PHASES; i++)
         tails[i] = &aw.rules[i];
-    while (aw.token) {
+    // Source fragments share variables and phase order. A missing closing
+    // brace in one fragment cannot consume the start of the next fragment.
+    while (aw.token || aw.cursor < aw.program + aw.program_len) {
+        if (!aw.token) {
+            aw.cursor++;
+            aw_next();
+            continue;
+        }
         if (aw_take(';'))
             continue;
         aw_node *r = aw_new(AW_RULE);
@@ -2334,7 +2341,8 @@ static void aw_run(int phase) {
     }
 }
 static void aw_append(const char *s, size_t len) {
-    if (len > PTRDIFF_MAX - aw.program_len - 2 || memchr(s, 0, len))
+    if (aw.program_len > PTRDIFF_MAX - 2 ||
+        len > PTRDIFF_MAX - aw.program_len - 2 || memchr(s, 0, len))
         aw_fail("invalid program");
     aw.program = aw_resize(aw.program, aw.program_len + len + 2);
     memcpy(aw.program + aw.program_len, s, len);
@@ -2360,7 +2368,12 @@ static o_num o_awk_option(o_bytes name, o_bytes value) {
     else if (!strcmp(opt, "v")) {
         if (!aw_assignment(s))
             aw_fail("expected name=value");
-    } else if (!strcmp(opt, "f")) {
+    } else if (!strcmp(opt, "e")) {
+        aw_append(s, strlen(s));
+        aw.program_len++; // Preserve the terminating NUL between fragments.
+    } else if (!strcmp(opt, "f") || !strcmp(opt, "E")) {
+        if (*opt == 'E')
+            aw.literal_args = 1;
         aw.file = !strcmp(s, "-") ? stdin : fopen(s, "r");
         if (!aw.file)
             aw_fail("could not open program");
@@ -2372,6 +2385,8 @@ static o_num o_awk_option(o_bytes name, o_bytes value) {
         }
         if (ferror(aw.file))
             aw_fail("program read failed");
+        if (aw.program_len && aw.program[aw.program_len - 1])
+            aw.program_len++;
         if (aw.file != stdin)
             fclose(aw.file);
         aw.file = NULL;
@@ -2869,7 +2884,7 @@ static o_num o_awk_inputs(void) {
         // Assignment parsing splits name=value in place. Preserve ARGV and
         // keep names alive even if a later action deletes the argument.
         char *s = aw_copy(&aw.code, arg, strlen(arg));
-        if (!aw_assignment(s)) {
+        if (aw.literal_args || !aw_assignment(s)) {
             has_file = 1;
             aw_read_file(s);
         }

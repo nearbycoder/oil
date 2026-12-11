@@ -1,4 +1,4 @@
-record Options(next: u64, from_file: bool, status: u64);
+record Options(next: u64, has_program: bool, literal_args: bool, status: u64);
 extern fn awk_option(name: bytes, value: bytes) -> u64 needs { native };
 extern fn awk_operand(value: bytes) -> u64 needs { native };
 extern fn awk_init(program: bytes) -> u64 needs { native };
@@ -14,6 +14,8 @@ fn help() -> u64 needs { stdout } {
     print("  -F, --field-separator SEP   Set the input field separator");
     print("  -v, --assign name=value     Assign a variable before BEGIN");
     print("  -f, --file script           Read program text from a file (repeatable)");
+    print("  -e, --source program        Append inline program text (repeatable)");
+    print("  -E, --exec script           Load script with remaining arguments as filenames");
     print("  -b, --characters-as-bytes   Use byte positions regardless of locale");
     print("  -k, --csv                   Read comma-separated records with quoted fields");
     print("  -n, --non-decimal-data      Recognize octal and hexadecimal input numbers");
@@ -32,7 +34,15 @@ fn option_name(flag: bytes) -> bytes {
             if equal(flag, "f") || equal(flag, "--file") {
                 "f"
             } else {
-                ""
+                if equal(flag, "e") || equal(flag, "--source") {
+                    "e"
+                } else {
+                    if equal(flag, "E") || equal(flag, "--exec") {
+                        "E"
+                    } else {
+                        ""
+                    }
+                }
             }
         }
     }
@@ -40,10 +50,16 @@ fn option_name(flag: bytes) -> bytes {
 
 fn required(opts: Options, flag: bytes, suffix: bytes, long: bool) -> Options needs { args, fs, stdin, native } {
     let name = option_name(flag);
+    let source = equal(name, "e");
+    let exec = equal(name, "E");
     let separate = len(suffix) == 0;
     let next = sat_add(opts.next, 1);
     if len(name) == 0 || (separate && next >= argc()) {
-        Options(next, opts.from_file, 2)
+        Options(next, opts.has_program, false, if source || exec {
+            1
+        } else {
+            2
+        })
     } else {
         let value = if separate {
             arg(next)
@@ -59,7 +75,18 @@ fn required(opts: Options, flag: bytes, suffix: bytes, long: bool) -> Options ne
         } else {
             next
         };
-        Options(after, opts.from_file || equal(name, "f"), awk_option(name, value))
+        if source && len(value) == 0 {
+            // An empty -e is ignored. A subsequent operand can be the program.
+            let missing = !opts.has_program && after >= argc();
+            Options(after, opts.has_program, false, if missing {
+                1
+            } else {
+                0
+            })
+        } else {
+            let program = opts.has_program || equal(name, "f") || source || exec;
+            Options(after, program, exec, awk_option(name, value))
+        }
     }
 }
 
@@ -76,7 +103,7 @@ fn option(opts: Options, word: bytes) -> Options needs { args, fs, stdin, native
                     "b"
                 }
             };
-            Options(next, opts.from_file, awk_option(name, ""))
+            Options(next, opts.has_program, false, awk_option(name, ""))
         } else {
             let flag = field(word, "=", 0);
             required(opts, flag, skip(word, len(flag)), true)
@@ -96,7 +123,7 @@ fn option(opts: Options, word: bytes) -> Options needs { args, fs, stdin, native
                     } else {
                         opts.next
                     };
-                    Options(after, opts.from_file, awk_option(flag, ""))
+                    Options(after, opts.has_program, false, awk_option(flag, ""))
                 } else {
                     required(opts, flag, skip(rest, 1), false)
                 }
@@ -107,10 +134,10 @@ fn option(opts: Options, word: bytes) -> Options needs { args, fs, stdin, native
 
 // Advance next only over options and their values. The first operand ends the scan.
 fn parse() -> Options needs { args, fs, stdin, native } {
-    fold i in range(argc()) with opts = Options(0, false, 0) {
+    fold i in range(argc()) with opts = Options(0, false, false, 0) {
         let word = arg(i);
         let flag = starts_with(word, "-") && len(word) > 1 && !equal(word, "--");
-        if opts.status == 0 && i == opts.next && flag && !wants_help(word) {
+        if opts.status == 0 && !opts.literal_args && i == opts.next && flag && !wants_help(word) {
             option(opts, word)
         } else {
             opts
@@ -141,12 +168,12 @@ fn run(program: bytes, first: u64) -> u64 needs { args, fs, stdin, stdout, nativ
 }
 
 fn start(opts: Options) -> u64 needs { args, fs, stdin, stdout, native } {
-    let first = if equal(arg(opts.next), "--") {
+    let first = if !opts.literal_args && equal(arg(opts.next), "--") {
         sat_add(opts.next, 1)
     } else {
         opts.next
     };
-    if opts.from_file {
+    if opts.has_program {
         run("", first)
     } else {
         if first < argc() {
@@ -162,7 +189,7 @@ fn main() -> u64[0..=255] needs { args, fs, stdin, stdout, native } {
     let status = if opts.status != 0 {
         opts.status
     } else {
-        if wants_help(arg(opts.next)) {
+        if !opts.literal_args && wants_help(arg(opts.next)) {
             help()
         } else {
             start(opts)

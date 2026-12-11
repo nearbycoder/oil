@@ -219,6 +219,34 @@ class CommandLine(unittest.TestCase):
         self.check(["-f-", "input"], "file\n", data="{print}\n")
         self.check(["-frows.awk", "-"], "b\n1\n", data="a b\n")
 
+    def test_program_sources(self):
+        (self.cwd / "rows.awk").write_text("{total+=$2}")
+        self.check(
+            ["--source=BEGIN {total=1}", "-e", 'BEGIN {print "start",total}',
+             "-frows.awk", "--source", "{print NR,total}", "-eEND {print total}", "-F,"],
+            "start 1\n1 3\n2 6\n6\n",
+            data="a,2\nb,3\n",
+        )
+        self.check(["-ke{print $1}", "-e", "END {print NR}"], "a,b\n1\n", data='"a,b",c\n')
+        self.check(["-e", "", "BEGIN {print 8}"], "8\n")
+        self.check(["--source=", "-e", "BEGIN {print 9}"], "9\n")
+        self.check(["-e", "{print", "-e", "}"], status=1)
+        for args in [["--source="], ["-e"], ["--source"], ["-E"], ["--exec"]]:
+            self.check(args, status=1)
+
+    def test_exec_option(self):
+        # Every argument after -E is a file, including -- and name=value.
+        (self.cwd / "read.awk").write_text("{print FILENAME,$0,x}")
+        names = ["--help", "--", "-vx=4", "x=7"]
+        for name in names:
+            (self.cwd / name).write_text("data\n")
+        for flags in [["-E", "read.awk"], ["--exec=read.awk"], ["-bEread.awk"]]:
+            self.check(
+                ["-vx=3", "-e", "BEGIN {print ARGC}", *flags, *names],
+                "5\n" + "".join(f"{name} data 3\n" for name in names),
+            )
+        self.check(["--exec", "read.awk", "x=missing"], status=2)
+
     def test_end_of_options(self):
         (self.cwd / "-vname=value").write_text("literal\n")
         (self.cwd / "print.awk").write_text("{print}\n")

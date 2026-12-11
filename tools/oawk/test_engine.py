@@ -495,6 +495,15 @@ def check():
         files = [str(left), str(empty), str(right)]
         extra = [
             (["-f", str(script), str(left), "key=42", str(right)], ""),
+            (["-e", 'BEGIN{print "start"}', "-f", str(script), "-e", "END{print NR}",
+              str(left), "key=42", str(right)], ""),
+            (["-e", "BEGIN{n=2}", "-e", "{n+=$1}", "-e", "END{print n}"], "3\n5\n"),
+            (["-e", "{print", "-e", "}"], "invalid\n"),
+            (["-e", 'BEGIN{print ARGC,ARGV[1],ARGV[2],ARGV[3];exit}', "-E", str(script),
+              "--", "-v", "key=42"], ""),
+            (["-v", "key=1", "-E", str(script), str(right), "key=42"], ""),
+            (["-E", str(script), str(left), str(right)], ""),
+            (["-E", str(script)], "stdin\n"),
             ([
                 'BEGINFILE {print "open",ARGIND,FILENAME,NR,FNR,NF,$0} '
                 'ENDFILE {print "close",ARGIND,FILENAME,NR,FNR,NF,$0} END {print NR,$0}',
