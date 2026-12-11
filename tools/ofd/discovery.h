@@ -84,7 +84,7 @@ static struct {
     char *base;
     o_bool glob, follow, same_fs, sized, stat_filter;
     ofd_identity user, group;
-    long double after, before;
+    struct timespec after, before;
     o_bool has_after, has_before;
     unsigned types;
     o_num min_size, max_size;
@@ -285,6 +285,8 @@ static o_num ofd_owner(o_bytes value) {
     return ofd.status;
 }
 
+#include "dates.h"
+
 // Accept combinations such as "2weeks 3d" and "1h30min".
 static o_bool ofd_duration(const char *s, long double *seconds) {
     static const struct {
@@ -330,34 +332,26 @@ static o_bool ofd_duration(const char *s, long double *seconds) {
     return 1;
 }
 
-static o_bool ofd_parse_time(const char *s, long double *cutoff) {
+static o_bool ofd_parse_time(const char *s, struct timespec *cutoff) {
     if (*s == '@') {
-        o_result epoch = o_parse_u64((o_bytes){(const unsigned char *)s + 1, strlen(s + 1)});
+        s++;
+        if (*s == '+')
+            s++;
+        o_result epoch = o_parse_u64((o_bytes){(const unsigned char *)s, strlen(s)});
         if (!epoch.ok || epoch.value > INT64_MAX)
             return 0;
-        *cutoff = epoch.value;
+        *cutoff = (struct timespec){epoch.value, 0};
         return 1;
     }
-    struct tm tm = {.tm_isdst = -1};
-    char *end = strptime(s, "%Y-%m-%d", &tm);
-    if (end) {
-        if (*end == ' ' || *end == 'T') {
-            end = strptime(end + 1, "%H:%M", &tm);
-            if (end && *end == ':')
-                end = strptime(end + 1, "%S", &tm);
-        }
-        if (!end || (*end && strcmp(end, "Z")))
-            return 0;
-        struct tm original = tm;
-        *cutoff = *end ? timegm(&tm) : mktime(&tm);
-        return tm.tm_year == original.tm_year && tm.tm_mon == original.tm_mon &&
-               tm.tm_mday == original.tm_mday && tm.tm_hour == original.tm_hour;
-    }
+    if (ofd_calendar(s, cutoff))
+        return 1;
     long double seconds;
     struct timespec now;
     if (!ofd_duration(s, &seconds) || clock_gettime(CLOCK_REALTIME, &now))
         return 0;
-    *cutoff = now.tv_sec + now.tv_nsec * 1e-9L - seconds;
+    time_t whole = seconds;
+    long ns = now.tv_nsec - (long)((seconds - whole) * 1e9L);
+    *cutoff = (struct timespec){now.tv_sec - whole - (ns < 0), ns < 0 ? ns + 1000000000 : ns};
     return 1;
 }
 
@@ -780,11 +774,9 @@ static o_bool ofd_metadata(const char *path, unsigned type, const struct stat *s
     if ((ofd.user.enabled && (st->st_uid == ofd.user.id) == ofd.user.negate) ||
         (ofd.group.enabled && (st->st_gid == ofd.group.id) == ofd.group.negate))
         return 0;
-    if (ofd.has_before || ofd.has_after) {
-        long double modified = st->st_mtim.tv_sec + st->st_mtim.tv_nsec * 1e-9L;
-        if ((ofd.has_before && modified >= ofd.before) || (ofd.has_after && modified <= ofd.after))
-            return 0;
-    }
+    if ((ofd.has_before && ofd_time_compare(st->st_mtim, ofd.before) >= 0) ||
+        (ofd.has_after && ofd_time_compare(st->st_mtim, ofd.after) <= 0))
+        return 0;
     if ((ofd.types & OFD_EMPTY) && !(type == OFD_FILE ? st->st_size == 0 : ofd_empty_dir(path)))
         return 0;
     if (ofd.sized) {

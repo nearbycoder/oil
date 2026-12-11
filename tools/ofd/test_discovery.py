@@ -268,6 +268,41 @@ def verify():
             check(["changed-within=" + value])
         check(["changed-before=2010-01-01", "changed-after=@1000000000"])
 
+        # Neighboring nanoseconds must remain distinct even after applying
+        # a signed timezone offset, with equality excluded on both sides.
+        dated = Path(tmp) / "dates"
+        dated.mkdir()
+        for n in (-1, 0, 1, 499999999, 500000000, 500000001, 999999999, 1000000000):
+            stamp = 10**18 + n
+            path = dated / f"event{n}"
+            path.touch()
+            os.utime(path, ns=(stamp, stamp))
+        for value in (
+            "@+1000000000", "20010909", "20010909T014640", "2001-09-09 01",
+            "2001-09-09t01:46:40z", "2001-09-09T014640.5", "2001-09-09T01:46:40,5Z",
+            "2001-09-09 01:46:40.000000001", "2001-09-09T01:46:40.499999999Z",
+            "2001-09-09 01:46:40.500000001+00", "2001-09-09T01:46:40.999999999-0000",
+            "2001-09-09T07:16:40.5+05:30", "2001-09-08T21:46:40.5-0400",
+            "2001-09-09T07:16:42+05:30:02", "2001-09-09T01:46:40Z[UTC]",
+            "2001-09-09T01:46:40.5+00:00:00.5", "2001-09-09T01:46:60",
+        ):
+            for flag in ("changed-within", "changed-before"):
+                check([f"{flag}={value}"], cwd=dated)
+        for value in (
+            "2001-09-09Z", "2001-9-9", "2001-0909", "01-09-09", "2001-09-09 1:46",
+            "2001-09-09  01:46:40", "2001-09-09T0146:40", "2001-09-09 01:4640",
+            "2001-09-09T24:00:00", "2001-09-09 01:46:61", "2001-09-09 01:46:40.",
+            "2001-09-09T01:46:40.0123456789Z", "2001-09-09T01:46:40+26",
+            "2001-09-09T01:46:40+00:60", "2001-09-09T01:46:40.123Zgarbage",
+            "2001-09-09T01:46:40[]", "9999-12-31", "@9223372036854775808",
+        ):
+            check(["changed-before=" + value], cwd=dated)
+        env["TZ"] = "America/New_York"
+        for value in ("2001-09-08T21:46:40.5", "2001-09-09T01:46:40.5Z",
+                      "2001-09-09 07:16:40.5+0530"):
+            check(["changed-before=" + value], cwd=dated)
+        env["TZ"] = "UTC"
+
         for pattern in (
             "lib/", "/lib", "**/sub/**", "lib/*", "lib/**/foo.rs", "lib/**", "*.txt",
             "{lib,other}", "*/b.txt", ".*", "[", "!abc", "",
