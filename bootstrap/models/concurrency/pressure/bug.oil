@@ -1,0 +1,4 @@
+// A cumulative acknowledgement can overlap earlier ones.
+fn refund(previous: u64, acknowledged: u64) -> u64 {
+    acknowledged
+}

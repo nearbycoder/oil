@@ -96,3 +96,12 @@ A poll must preserve the partial progress of a refill. The reference
 tracks projected time to a full bucket. Observations encode that absolute
 tick multiplied by 1,000 plus the number of accepted requests.
 The exhaustive check covers all ten delays for each of four events.
+
+## Backpressure
+
+[Pressure](pressure/model.oil) uses four sequence numbers and a window of
+two frames. Actor ID plus one selects the frame. Action 0 sends in order
+when there is credit. Action 1 acknowledges every frame through that
+number. The [failure](pressure/failure.json) counts the first frame twice.
+The reference derives the window directly from the number sent and the
+last cumulative acknowledgement. Those values form the two observed digits.

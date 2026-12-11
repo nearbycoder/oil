@@ -1,0 +1,52 @@
+// Send up to four sequential frames on a two-credit window. The three
+// decimal digits are frames sent, highest cumulative ACK and free credits.
+fn advance(state: u64, action: u64, actor: u64, now: u64) -> u64 {
+    let sent = state / 100;
+    let acknowledged = (state / 10) % 10;
+    let free = state % 10;
+    let frame = wrap_add(actor, 1);
+    if action == 0 {
+        if free > 0 && frame == wrap_add(sent, 1) { wrap_add(state, 99) } else { state }
+    } else {
+        if frame <= acknowledged || frame > sent { state } else {
+            let released = refund(acknowledged, frame);
+            let watermark = wrap_add(wrap_mul(sent, 100), wrap_mul(frame, 10));
+            wrap_add(watermark, wrap_add(free, released))
+        }
+    }
+}
+
+// The receiver tracks just the next sequence number and how far delivery
+// has progressed. It never maintains a separate count of credits.
+fn visible(state: u64) -> u64 {
+    state / 10
+}
+
+fn expected(state: u64, action: u64, actor: u64, now: u64) -> u64 {
+    let sent = state / 10;
+    let delivered = state % 10;
+    if action == 0 {
+        if actor == sent && actor < delivered + 2 { wrap_add(state, 10) } else { state }
+    } else {
+        if actor < sent && actor >= delivered {
+            wrap_add(wrap_mul(sent, 10), wrap_add(actor, 1))
+        } else { state }
+    }
+}
+
+fn valid(state: u64) -> bool {
+    let sent = state / 100;
+    let ack = (state / 10) % 10;
+    let free = state % 10;
+    sent <= 4 && ack <= sent && free <= 2 && wrap_add(sent, free) == ack + 2
+}
+
+model CreditWindow {
+    initial 2;
+    actions 2;
+    actors 4;
+    step advance;
+    reference expected;
+    observe visible;
+    invariant valid;
+}

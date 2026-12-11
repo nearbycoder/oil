@@ -1,0 +1,4 @@
+// Credit only the newly acknowledged suffix of the send window.
+fn refund(previous: u64, acknowledged: u64) -> u64 {
+    sat_sub(acknowledged, previous)
+}
