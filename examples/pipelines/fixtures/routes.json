@@ -1,0 +1,6 @@
+[
+  {"path": "/api/orders", "enabled": true},
+  {"path": "/health", "enabled": true},
+  {"path": "/api/legacy", "enabled": false},
+  {"path": "/api/search", "enabled": true}
+]

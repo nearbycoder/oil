@@ -1,0 +1,5 @@
+09:10:01 INFO /health 3
+09:10:02 ERROR /api/orders 125
+09:10:06 INFO /api/orders 22
+09:10:08 ERROR /api/search 75
+09:10:09 INFO /api/search 19
