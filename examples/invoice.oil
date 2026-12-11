@@ -1,0 +1,22 @@
+fn price(row: bytes) -> result {
+    let items = try parse_u64(field(row, ",", 0));
+    let cents = try parse_u64(field(row, ",", 1));
+    checked_mul(items, cents)
+}
+
+fn main() -> unit needs { stdin, stdout } {
+    for row in lines() {
+        match price(row) {
+            ok(total) {
+                print(total)
+            }
+            err(code) {
+                print(if code == 1 {
+                    "overflow"
+                } else {
+                    "bad row"
+                })
+            }
+        }
+    }
+}

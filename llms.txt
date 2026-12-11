@@ -69,3 +69,5 @@ order, e.g. match charge(120, 30) { ok(n) { n } err(code) { 0 } }.
 checked_add, checked_sub, checked_mul and checked_div take two u64 values and
 return result. Error 1 means overflow or underflow. Error 2 means division by zero.
 parse_u64(bytes) returns a result with error 3 on invalid digits and 1 on overflow.
+Use let n = try parse_u64(s); inside a result-valued block. Success binds n.
+Failure skips the remaining block and returns the same error from that block.

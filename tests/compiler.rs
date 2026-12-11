@@ -418,3 +418,21 @@ fn typed_decimal_errors() {
         "err(3)\n"
     );
 }
+
+#[test]
+fn fallible_bindings_stop_at_first_failure() {
+    let src = include_str!("../examples/invoice.oil");
+    assert_eq!(
+        success(oil(&["eval", "-", "price", "x,18446744073709551616"], src)),
+        "err(3)\n"
+    );
+    reject("fn f()->u64{let n=try ok(3);n}", "E020");
+    reject("fn f()->result{let n=try 3;ok(n)}", "E020");
+    let tmp = tempdir().unwrap();
+    let file = tmp.path().join("invoice");
+    build(src, &file, false);
+    assert_eq!(
+        success(filter_input(&file, b"5,6\nbad,0\n18446744073709551615,2\n")),
+        "30\nbad row\noverflow\n"
+    );
+}

@@ -169,8 +169,8 @@ pub fn lex(src: &str) -> Result<Vec<Token<'_>>> {
 }
 
 const KEYWORDS: &[&str] = &[
-    "match", "fn", "export", "let", "if", "else", "for", "fold", "in", "with", "true", "false",
-    "needs",
+    "try", "match", "fn", "export", "let", "if", "else", "for", "fold", "in", "with", "true",
+    "false", "needs",
 ];
 fn ident(t: &str) -> bool {
     t.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') && !KEYWORDS.contains(&t)
@@ -343,6 +343,9 @@ impl<'a> Parser<'a> {
     fn block(&mut self) -> Result<Expr> {
         let at = self.at();
         self.need("{")?;
+        self.block_tail(at)
+    }
+    fn block_tail(&mut self, at: usize) -> Result<Expr> {
         let mut stmts = vec![];
         let tail = loop {
             if self.eat("}") {
@@ -358,6 +361,37 @@ impl<'a> Parser<'a> {
             } else {
                 None
             };
+            // Desugar a fallible binding to a match over the remainder of
+            // this block. Neither the error path nor the operand is duplicated.
+            if let Some(key) = &name
+                && self.eat("try")
+            {
+                let pos = self.at();
+                let value = self.expr(1)?;
+                self.need(";")?;
+                self.depth += 1;
+                if self.depth > 96 {
+                    return Err(self.err("too many nested fallible bindings"));
+                }
+                let rest = self.block_tail(self.at())?;
+                self.depth -= 1;
+                let arg = Expr {
+                    at: pos,
+                    kind: Kind::Var(key.clone()),
+                };
+                let error = Expr {
+                    at: pos,
+                    kind: Kind::Call("err".into(), vec![arg]),
+                };
+                break Expr {
+                    at: pos,
+                    kind: Kind::Match(
+                        Box::new(value),
+                        (key.clone(), Box::new(rest)),
+                        (key.clone(), Box::new(error)),
+                    ),
+                };
+            }
             let e = self.expr(1)?;
             if name.is_none() && self.eat("}") {
                 break e;
