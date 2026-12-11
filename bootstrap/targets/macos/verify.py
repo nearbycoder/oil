@@ -58,23 +58,34 @@ def verify_tampering(data):
         raise AssertionError(f"undetected mutation at {index}")
 
 
-def verify_image(data, payload, status):
+def verify_image(data, payload=None, status=None):
     """Check layout independently from the Oil writer before interpreting bytes."""
     def read(fmt, start):
         return struct.unpack_from("<" + fmt, data, start)
 
     base = 1 << 32
-    text_size = (848 + len(payload) + 16383) // 16384 * 16384
+    # The compiled backend has a variable-length text section and a pool
+    # of NUL-terminated literals. The small writer has a fixed 80-byte entry.
+    small = payload is not None
+    size = 80 if small else read("Q", 32 + 72 + 72 + 40)[0]
+    if size < 80 or size % 4:
+        raise ValueError("invalid entry length")
+    constant_start = 768 + size
+    if not small:
+        length = read("Q", 32 + 72 + 72 + 80 + 40)[0]
+        payload = data[constant_start:constant_start + length]
+        expect(len(payload), length)
+    text_size = (constant_start + len(payload) + 16383) // 16384 * 16384
     link_size = len(data) - text_size
     expect(read("8I", 0), (0xFEEDFACF, 0x0100000C, 0, 2, 11, 680, 0x200085, 0))
     offsets = []
     cursor = 32
-    for command, size in [(25, 72), (25, 232), (25, 72), (0x80000022, 48), (2, 24),
+    for command, cmdsize in [(25, 72), (25, 232), (25, 72), (0x80000022, 48), (2, 24),
                           (11, 80), (14, 32), (50, 24), (0x80000028, 24), (12, 56),
                           (29, 16)]:
-        expect(read("II", cursor), (command, size))
+        expect(read("II", cursor), (command, cmdsize))
         offsets.append(cursor + 8)
-        cursor += size
+        cursor += cmdsize
     expect(cursor, 32 + 680)
     expect(data[cursor:768], bytes(768 - cursor))
     for i, segment in enumerate([
@@ -84,13 +95,13 @@ def verify_image(data, payload, status):
     ]):
         name, *fields = read("16s4Q4I", offsets[i])
         expect((name.rstrip(b"\0"), *fields), segment)
-    for i, (name, offset, size, align, attrs) in enumerate([
-        (b"__text", 768, 80, 2, 0x80000400),
-        (b"__const", 848, len(payload), 0, 0),
+    for i, (name, offset, expected_size, align, attrs) in enumerate([
+        (b"__text", 768, size, 2, 0x80000400),
+        (b"__const", constant_start, len(payload), 0, 0),
     ]):
         title, parent, *fields = read("16s16s2Q8I", offsets[1] + 64 + i * 80)
         expect((title.rstrip(b"\0"), parent.rstrip(b"\0")), (name, b"__TEXT"))
-        expect(fields, [base + offset, size, offset, align, 0, 0, attrs, 0, 0, 0])
+        expect(fields, [base + offset, expected_size, offset, align, 0, 0, attrs, 0, 0, 0])
     expect(read("10I", offsets[3]), (0,) * 8 + (text_size, 48))
     expect(read("4I", offsets[4]), (text_size + 48, 2, text_size + 80, 32))
     expect(read("18I", offsets[5]), (0, 0, 0, 2, 2) + (0,) * 13)
@@ -111,16 +122,18 @@ def verify_image(data, payload, status):
     expect(read("IBBHQ", text_size + 64), (8, 15, 1, 16, base))
     expect(data[text_size + 80:signature],
            b" \0_main\0__mh_execute_header".ljust(32, b"\0"))
-    # The only variable instruction fields are the two unsigned immediates.
-    expect(read("20I", 768), (
-        0x10000289, 0xD280000A | (len(payload) << 5), 0xB400016A, 0xD2800020,
-        0xAA0903E1, 0xAA0A03E2, 0xD2800090, 0xD4001001, 0x540000E2, 0xB4000100,
-        0x8B000129, 0xEB00014A, 0x54FFFEE1, 0x52800000 | (status << 5),
-        0xD65F03C0, 0x7100101F, 0x54FFFE60, 0x52800040, 0xD65F03C0, 0xD503201F,
-    ))
-    expect(data[848:848 + len(payload)], payload)
-    expect(data[848 + len(payload):text_size], bytes(text_size - 848 - len(payload)))
+    if small:
+        # The only variable instruction fields are the two unsigned immediates.
+        expect(read("20I", 768), (
+            0x10000289, 0xD280000A | (len(payload) << 5), 0xB400016A, 0xD2800020,
+            0xAA0903E1, 0xAA0A03E2, 0xD2800090, 0xD4001001, 0x540000E2, 0xB4000100,
+            0x8B000129, 0xEB00014A, 0x54FFFEE1, 0x52800000 | (status << 5),
+            0xD65F03C0, 0x7100101F, 0x54FFFE60, 0x52800040, 0xD65F03C0, 0xD503201F,
+        ))
+    expect(data[constant_start:constant_start + len(payload)], payload)
+    expect(data[constant_start + len(payload):text_size], bytes(text_size - constant_start - len(payload)))
     verify_signature(data, text_size, signature, length)
+    return constant_start, payload
 
 
 def verify_failures(tmp, command):

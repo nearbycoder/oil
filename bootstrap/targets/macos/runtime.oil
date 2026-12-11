@@ -1,0 +1,30 @@
+// The system enters _main with argc in w0 and argv in x1. Preserve the
+// caller's frame and every callee-saved register used by our runtime.
+// A nested process_exit unwinds directly to the saved stack pointer.
+fn darwin_entry() -> unit needs { native, args, stdout } {
+    code("fd7bbfa9fd030091fb73bfa9f96bbfa9f763bfa9");
+    code("fc030091fb0301aa1a040051"); // x28 = sp, x27 = argv, w26 = argc - 1
+    set(15, branch(true));
+    code("000080d2"); // fallthrough status 0
+    set(52, pc());
+    code("001c40929f030091"); // and x0, x0, #255; mov sp, x28
+    code("f763c1a8f96bc1a8fb73c1a8fd7bc1a8c0035fd6");
+    set(44, pc());
+    code("400080d2"); // common status 2 for runtime faults
+    jump(cell(52), false);
+    let arity = builtin_type("process_exit", 1, 4, 1, pc());
+    code("e00340f9");
+    jump(cell(52), false)
+}
+
+fn darwin_runtime() -> unit needs { native, args, stdout } {
+    darwin_entry();
+    builtin("is_arm64", 0, 1, 0, "", "200080d2");
+    inline_builtin("wrap_add", 11, 1, 0);
+    inline_builtin("wrap_sub", 11, 1, 0);
+    inline_builtin("wrap_mul", 11, 1, 0);
+    inline_builtin("sat_add", 11, 1, 0);
+    inline_builtin("sat_sub", 11, 1, 0);
+    inline_builtin("leading_zeros", 1, 1, 0);
+    inline_builtin("trailing_zeros", 1, 1, 0)
+}

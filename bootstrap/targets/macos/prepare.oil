@@ -1,0 +1,56 @@
+// Select complete declaration ranges from the trusted bootstrap compiler.
+// The Linux seed accepts multiple files in order. Insert literals.oil
+// between the two outputs, then add the Darwin runtime and driver.
+fn boundary(start: u64, limit: u64, head: bytes) -> u64 needs { native } {
+    let initial = put_cell(1, start);
+    let size = len(head);
+    while cell(1) < limit {
+        let p = cell(1);
+        if (p == 1024 || cell(wrap_sub(p, 1)) == 10) && cell(p) == 102 && wrap_add(p, size) <= limit {
+            let equal_head = fold i in range(size) with same = true {
+                same && cell(wrap_add(p, i)) == byte_or(head, i, 256)
+            };
+            if equal_head { let found = put_cell(1, wrap_add(p, limit)); }
+        };
+        if cell(1) < limit { let next = put_cell(1, wrap_add(p, 1)); }
+    };
+    if cell(1) == limit { let failed = fault(head, start); };
+    wrap_sub(cell(1), limit)
+}
+
+fn include_declarations(begin: u64, end: u64) -> unit needs { native, stdout } {
+    let size = wrap_sub(end, begin);
+    for i in range(wrap_add(size, 4095) / 4096) {
+        let offset = wrap_mul(i, 4096);
+        let left = wrap_sub(size, offset);
+        let sent = write_cells(wrap_add(begin, offset), if left < 4096 { left } else { 4096 });
+    };
+    write("\n")
+}
+
+fn main() -> unit needs { native, fs, stdout, args } {
+    if argc() != 3 { let failed = fault("usage: prepare oil.oil before.oil after.oil", 0); };
+    let end = match file_read(arg(0), 1024, 1048576) {
+        ok(n) { wrap_add(n, 1024) }
+        err(code) { let failed = fault("cannot read compiler", code); 0 }
+    };
+    // Find every boundary before opening either output. We omit the Linux
+    // ELF header, syscall implementations, absolute string addresses,
+    // generated model driver and Linux command line.
+    let elf = boundary(1024, end, "fn elf(");
+    let tokens = boundary(elf, end, "fn token(");
+    let local = boundary(tokens, end, "fn local_runtime(");
+    let binary = boundary(local, end, "fn binary(");
+    let literals = boundary(binary, end, "fn literal(");
+    let symbols = boundary(literals, end, "fn find_fn(");
+    let models = boundary(symbols, end, "fn sim_byte(");
+    let declarations = boundary(models, end, "fn declarations(");
+    let driver = boundary(declarations, end, "fn compile(");
+    let first = redirect(arg(1), 2);
+    include_declarations(1024, elf);
+    include_declarations(tokens, local);
+    include_declarations(binary, literals);
+    let second = redirect(arg(2), 2);
+    include_declarations(symbols, models);
+    include_declarations(declarations, driver)
+}

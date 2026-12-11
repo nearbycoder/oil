@@ -25,10 +25,19 @@ build() {
 
 build sha sha256.oil sha_test.oil
 build macos sha256.oil image.oil reader.oil macho.oil
+build prepare prepare.oil
+"$tmp/prepare-$host" ../../oil.oil "$tmp/before.oil" "$tmp/after.oil"
+if [[ -n $emulator ]]; then
+    "$emulator" "$tmp/prepare-$other" ../../oil.oil "$tmp/guest-before" "$tmp/guest-after"
+    cmp "$tmp/before.oil" "$tmp/guest-before"
+    cmp "$tmp/after.oil" "$tmp/guest-after"
+fi
+build shared "$tmp/before.oil" literals.oil "$tmp/after.oil" sha256.oil image.oil runtime.oil driver.oil
 check() {
     local target=$1
     shift
     python3 verify.py "$tmp" "$target" "$@"
+    python3 -B verify_shared.py "$tmp" "$target" "$@"
 }
 
 check "$host"

@@ -1,0 +1,47 @@
+// Keep constants outside the pure-instruction section. Darwin uses ADR
+// for position-independent addresses, resolved after all functions.
+// 2110000..2139999 normally hold the model driver. The macOS target
+// reuses them as two 15000-entry relocation tables. The 1 MiB limit
+// on code leaves cells 3131072..4179647 for literal bytes.
+fn constant_byte(c: u64) -> unit needs { native, args, stdout } {
+    must(cell(50) < 1048576, "macOS constant data too large");
+    put(3131072, cell(50), c);
+    inc(50)
+}
+
+fn literal(t: u64) -> unit needs { native, args, stdout } {
+    must(cell(51) < 15000, "too many macOS string literals");
+    put(2110000, cell(51), pc());
+    put(2125000, cell(51), cell(50));
+    inc(51);
+    word(0);
+    set(21, 0);
+    for i in range(sub(size(t), 2)) {
+        let c = getn(pos(t), add(i, 1)) & 255;
+        if cell(21) == 1 {
+            must(c == 110 || c == 114 || c == 116 || c == 34 || c == 92, "unsupported escape");
+            constant_byte(if c == 110 { 10 } else {
+                if c == 114 { 13 } else { if c == 116 { 9 } else { c } }
+            });
+            set(21, 0)
+        } else {
+            if c == 92 {
+                set(21, 1)
+            } else {
+                must(c >= 32, "invalid string byte");
+                constant_byte(c)
+            }
+        }
+    };
+    constant_byte(0)
+}
+
+fn resolve_literals() -> unit needs { native, args, stdout } {
+    must(add(pc(), cell(50)) <= 1048576, "macOS image exceeds ADR range");
+    for i in range(cell(51)) {
+        let site = getn(2110000, i);
+        let distance = sub(add(pc(), getn(2125000, i)), site);
+        // ADR x0, target. Immediate bits 1:0 go to 30:29, 20:2 to 23:5.
+        patch(site, 268435456 | mul(distance & 3, 536870912) | mul(distance / 4, 32))
+    }
+}
