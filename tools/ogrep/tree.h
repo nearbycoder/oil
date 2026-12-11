@@ -117,7 +117,8 @@ static void ot_pop(ot_rule **rules, ot_rule *end) {
 }
 
 static struct {
-    ot_rule *globs;
+    ot_rule *globs, *ignore[4];
+    o_bool no_dot, no_vcs, no_parent, no_require_git, no_exclude, ignore_case;
     pcre2_match_data *match;
     o_bool positive, size_limited;
     o_num size;
@@ -158,14 +159,137 @@ static o_bool ot_skip(const FTSENT *e) {
         return glob < 0;
     if (!dir && ot.positive)
         return 1;
+    for (size_t i = 0; i < 4; i++) {
+        int match = ot_select(ot.ignore[i], e);
+        if (match)
+            return match < 0;
+    }
     return !ot.hidden && e->fts_name[0] == '.';
+}
+
+// Read regular files only. A FIFO named .ignore must never block discovery.
+static void ot_load(ot_rule **rules, const char *path, size_t base, o_bool explicit) {
+    int fd = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK | (explicit ? 0 : O_NOFOLLOW));
+    if (fd < 0) {
+        if (explicit && !og.no_messages)
+            fprintf(stderr, "ogrep: %s: %s\n", path, strerror(errno));
+        return;
+    }
+    struct stat st;
+    FILE *file = NULL;
+    if (!fstat(fd, &st) && S_ISREG(st.st_mode))
+        file = fdopen(fd, "r");
+    if (!file) {
+        close(fd);
+        return;
+    }
+    char *line = NULL;
+    size_t cap = 0;
+    ssize_t length;
+    while ((length = getline(&line, &cap, file)) >= 0) {
+        size_t n = length;
+        while (n && (line[n - 1] == '\n' || line[n - 1] == '\r' ||
+                     (line[n - 1] == ' ' && (n < 2 || line[n - 2] != '\\'))))
+            --n;
+        if (!n || line[0] == '#' || memchr(line, 0, n))
+            continue;
+        if (ot_add(rules, line, n, base, 1, ot.ignore_case))
+            break;
+    }
+    free(line);
+    fclose(file);
+}
+
+// Match nested ignore patterns relative to the directory where they were read.
+// Keep .rgignore, .ignore and Git rules at distinct precedence levels.
+typedef struct ot_scope {
+    struct ot_scope *up;
+    ot_rule *saved[3];
+    int depth;
+    o_bool git;
+} ot_scope;
+
+static void ot_leave(ot_scope **scope, int depth) {
+    while (*scope && (*scope)->depth >= depth) {
+        ot_scope *old = *scope;
+        *scope = old->up;
+        for (size_t i = 0; i < 3; i++)
+            ot_pop(&ot.ignore[i], old->saved[i]);
+        free(old);
+    }
+}
+
+static o_num ot_enter(ot_scope **scope, const char *path, int depth) {
+    if (ot.no_dot && ot.no_vcs)
+        return 0;
+    size_t n = strlen(path);
+    if (n > PTRDIFF_MAX - 32)
+        return og_error("path too long");
+    char *file = malloc(n + 32);
+    ot_scope *node = malloc(sizeof *node);
+    if (!node || !file) {
+        free(node);
+        free(file);
+        return og_error("allocation failed");
+    }
+    node->depth = depth;
+    node->up = *scope;
+    memcpy(node->saved, ot.ignore, sizeof node->saved);
+    *scope = node;
+    memcpy(file, path, n);
+    if (n && path[n - 1] != '/')
+        file[n++] = '/';
+    size_t base = n - (n >= 2 && !memcmp(file, "./", 2) ? 2 : 0);
+    strcpy(file + n, ".git");
+    o_bool root = !ot.no_vcs && access(file, F_OK) == 0;
+    node->git = root || (node->up && node->up->git);
+    if (!ot.no_vcs && (node->git || ot.no_require_git)) {
+        if (root && !ot.no_exclude) {
+            strcpy(file + n, ".git/info/exclude");
+            ot_load(&ot.ignore[2], file, base, 0);
+        }
+        strcpy(file + n, ".gitignore");
+        ot_load(&ot.ignore[2], file, base, 0);
+    }
+    if (!ot.no_dot) {
+        strcpy(file + n, ".ignore");
+        ot_load(&ot.ignore[1], file, base, 0);
+        strcpy(file + n, ".rgignore");
+        ot_load(&ot.ignore[0], file, base, 0);
+    }
+    free(file);
+    return 0;
 }
 
 static o_num o_tree_option(o_bytes name, o_bytes value) {
     if (ot.initialized)
         return og_error("options must precede traversal");
 #define OT_OPT(s) o_equal(name, O_BYTES(s))
-    if (OT_OPT("glob") || OT_OPT("iglob")) {
+    if (OT_OPT("no-ignore") || OT_OPT("ignore"))
+        ot.no_dot = ot.no_vcs = ot.no_parent = ot.no_exclude = OT_OPT("no-ignore");
+    else if (OT_OPT("no-ignore-dot") || OT_OPT("ignore-dot"))
+        ot.no_dot = OT_OPT("no-ignore-dot");
+    else if (OT_OPT("no-ignore-parent") || OT_OPT("ignore-parent"))
+        ot.no_parent = OT_OPT("no-ignore-parent");
+    else if (OT_OPT("no-ignore-vcs") || OT_OPT("ignore-vcs"))
+        ot.no_vcs = OT_OPT("no-ignore-vcs");
+    else if (OT_OPT("no-ignore-exclude") || OT_OPT("ignore-exclude"))
+        ot.no_exclude = OT_OPT("no-ignore-exclude");
+    else if (OT_OPT("no-require-git") || OT_OPT("require-git"))
+        ot.no_require_git = OT_OPT("no-require-git");
+    else if (OT_OPT("ignore-file-case-insensitive") || OT_OPT("no-ignore-file-case-insensitive"))
+        ot.ignore_case = OT_OPT("ignore-file-case-insensitive");
+    else if (OT_OPT("no-ignore-files"))
+        ot_pop(&ot.ignore[3], NULL);
+    else if (OT_OPT("ignore-file")) {
+        if (memchr(value.p, 0, value.n))
+            return og_error("NUL in ignore file name");
+        char *file = og_copy(value);
+        if (!file)
+            return og_error("allocation failed");
+        ot_load(&ot.ignore[3], file, 0, 1);
+        free(file);
+    } else if (OT_OPT("glob") || OT_OPT("iglob")) {
         if (ot_add(&ot.globs, (const char *)value.p, value.n, 0, 0, OT_OPT("iglob")))
             return 2;
         ot.positive |= !ot.globs->exclude;
@@ -276,6 +400,7 @@ static o_num o_tree_input(o_bytes path) {
         free(root);
         return 2;
     }
+    ot_scope *scope = NULL;
     o_bool old_filename = og.filename;
     o_num status = 1;
     while (!(og.quiet && og.hit)) {
@@ -291,6 +416,7 @@ static o_num o_tree_input(o_bytes path) {
         o_bool directory = e->fts_info == FTS_D;
         if (e->fts_info == FTS_DP)
             continue;
+        ot_leave(&scope, e->fts_level);
         if (ot_skip(e)) {
             if (directory)
                 fts_set(walker, e, FTS_SKIP);
@@ -298,8 +424,17 @@ static o_num o_tree_input(o_bytes path) {
         }
         if (directory) {
             og.filename = ot.filename >= 0;
-            if (ot.limited && (o_num)e->fts_level >= ot.depth)
+            if (ot.limited && (o_num)e->fts_level >= ot.depth) {
                 fts_set(walker, e, FTS_SKIP);
+                continue;
+            }
+            if (!e->fts_level && !ot.no_parent && root[0] != '/' && strcmp(root, ".") &&
+                strcmp(root, "./"))
+                ot_enter(&scope, ".", -1);
+            if (ot_enter(&scope, e->fts_path, e->fts_level)) {
+                status = 2;
+                break;
+            }
         } else if (e->fts_info == FTS_F || (!e->fts_level && e->fts_info == FTS_DEFAULT)) {
             const char *display = e->fts_path;
             if (implicit && !strncmp(display, "./", 2) && (ot.files || strcmp(display, "./-")))
@@ -315,6 +450,7 @@ static o_num o_tree_input(o_bytes path) {
             status = 2;
         }
     }
+    ot_leave(&scope, -1);
     if (fts_close(walker)) {
         ot_problem(root, errno);
         status = 2;
@@ -326,6 +462,8 @@ static o_num o_tree_input(o_bytes path) {
 
 static o_num o_tree_finish(void) {
     ot_pop(&ot.globs, NULL);
+    for (size_t i = 0; i < 4; i++)
+        ot_pop(&ot.ignore[i], NULL);
     pcre2_match_data_free(ot.match);
     memset(&ot, 0, sizeof ot);
     return o_search_finish();

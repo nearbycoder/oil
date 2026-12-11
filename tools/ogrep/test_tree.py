@@ -95,6 +95,39 @@ def verify():
             check(["files", *opts], ".")
         check(["files", "glob=*.txt"], "a.rs")
         check(["regexp=match", "glob=*.rs"], ".")
+        (root / ".gitignore").write_text("*.rs\\n")
+        check(["files"], ".")
+        check(["files", "no-require-git"], ".")
+        (root / ".git/info").mkdir(parents=True)
+        (root / ".git/info/exclude").write_text("/empty\\n")
+        (root / ".ignore").write_text("# comment\\n!a.rs\\n*.txt\\n")
+        (root / ".rgignore").write_text("a.rs\\n")
+        (root / "dir/.ignore").write_text("!more/space file.txt\\n")
+        (root / "manual").write_text("*.txt\\nempty\\n")
+        for opts in [
+            [],
+            ["no-ignore"],
+            ["no-ignore-vcs"],
+            ["no-ignore-dot"],
+            ["no-ignore-exclude"],
+            ["hidden"],
+            ["glob=*.rs"],
+            ["ignore-file=manual"],
+            ["no-ignore", "ignore-file=manual"],
+            ["hidden", "no-ignore"],
+            ["glob=!dir"],
+            ["no-ignore", "ignore"],
+            ["quiet"],
+        ]:
+            check(["files", *opts], ".")
+        check(["files"], "dir")
+        check(["files", "no-ignore-parent"], "dir")
+        check(["files"], "a.rs")
+        check(["regexp=match"], ".")
+        (root / ".ignore").write_text("dir/\\n")
+        check(["files"], ".")
+        (root / ".ignore").write_text("*.TXT\\n")
+        check(["files", "ignore-file-case-insensitive"], ".")
         print(f"{num} traversal parity checks passed")
 
 
