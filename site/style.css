@@ -13,7 +13,6 @@
     ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
 }
 html {
-  scroll-behavior: smooth;
   scroll-padding: 26px;
 }
 body {
@@ -627,11 +626,6 @@ footer {
   }
   .shell pre {
     padding: 18px;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto;
   }
 }
 
