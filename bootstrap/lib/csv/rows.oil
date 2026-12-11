@@ -1,0 +1,59 @@
+// A record has a line ending even when there are no fields. Force quotes
+// around a single empty field so it is distinguishable from an empty row.
+fn csv_row_size(reader: u64, separator: u64, crlf: bool, force: bool) -> result needs { native } {
+    if !csv_separator(separator) || !csv_valid(reader) { err(1) } else {
+        if !csv_ready(reader) { err(2) } else {
+            let fields = csv_get(reader, 5);
+            let line = if crlf { 2 } else { 1 };
+            let punctuation = wrap_add(line, sat_sub(fields, 1));
+            let size = fold i in range(fields) with total = punctuation {
+                let begin = csv_begin(reader, i);
+                let start = wrap_add(csv_get(reader, 4), begin);
+                let n = wrap_sub(csv_end(reader, i), begin);
+                let quote = force || (fields == 1 && n == 0);
+                wrap_add(total, csv_measure(start, n, separator, quote))
+            };
+            ok(size & 134217727)
+        }
+    }
+}
+
+fn csv_emit_line(dest: u64, crlf: bool) -> unit needs { native } {
+    if crlf {
+        let cr = packed_set(dest, 13);
+        let lf = packed_set(wrap_add(dest, 1), 10);
+    } else {
+        let lf = packed_set(dest, 10);
+    }
+}
+
+fn csv_emit_row(reader: u64, separator: u64, crlf: bool, force: bool, dest: u64) -> unit needs { native } {
+    let fields = csv_get(reader, 5);
+    let end = fold i in range(fields) with cursor = dest {
+        let begin = csv_begin(reader, i);
+        let start = wrap_add(csv_get(reader, 4), begin);
+        let n = wrap_sub(csv_end(reader, i), begin);
+        let quote = force || (fields == 1 && n == 0);
+        let quoted = csv_measure(start, n, separator, quote) > n;
+        let next = if i == 0 { cursor } else {
+            let delim = packed_set(cursor, separator);
+            wrap_add(cursor, 1)
+        };
+        wrap_add(next, csv_emit_field(start, n, quoted, next))
+    };
+    csv_emit_line(end, crlf)
+}
+
+fn csv_encode_row(reader: u64, separator: u64, crlf: bool, force: bool, dest: u64, capacity: u64) -> result needs { native } {
+    match csv_row_size(reader, separator, crlf, force) {
+        ok(n) {
+            if !csv_separate(reader, dest, capacity) { err(1) } else {
+                if n > capacity { err(8) } else {
+                    csv_emit_row(reader, separator, crlf, force, dest);
+                    ok(n)
+                }
+            }
+        }
+        err(code) { err(code) }
+    }
+}

@@ -1,0 +1,27 @@
+fn row(text: bytes, separator: u64, crlf: bool, force: bool, expected: bytes) -> unit needs { native } {
+    let reader = 32;
+    let n = len(text);
+    let size = len(expected);
+    let dest = wrap_sub(33554432, size);
+    let init = value(csv_init(reader, 44, 8, 64));
+    for i in range(n) { let saved = packed_set(i, byte_or(text, i, 0)); };
+    reject(csv_row_size(reader, separator, crlf, force), 2);
+    expect(value(csv_feed(reader, 0, n, true)), n);
+    expect(value(csv_row_size(reader, separator, crlf, force)), size);
+    reject(csv_encode_row(reader, separator, crlf, force, 256, 128), 1);
+    reject(csv_encode_row(reader, 34, crlf, force, dest, size), 1);
+    for i in range(size) { let mark = packed_set(wrap_add(dest, i), 99); };
+    reject(csv_encode_row(reader, separator, crlf, force, dest, wrap_sub(size, 1)), 8);
+    for i in range(size) { expect(packed_get(wrap_add(dest, i)), 99) };
+    expect(value(csv_encode_row(reader, separator, crlf, force, dest, size)), size);
+    for i in range(size) { expect(packed_get(wrap_add(dest, i)), byte_or(expected, i, 256)) }
+}
+
+fn main() -> unit needs { native } {
+    row("\n", 44, false, false, "\n");
+    row("\"\"", 44, true, false, "\"\"\r\n");
+    row(",,\n", 9, true, false, "\t\t\r\n");
+    row(",,\n", 9, false, true, "\"\"\t\"\"\t\"\"\n");
+    row("\"a,b\",x\ty,\"a\"\"b\",", 9, false, false, "a,b\t\"x\ty\"\t\"a\"\"b\"\t\n");
+    row("\"a\nb\",p,\r", 124, true, true, "\"a\nb\"|\"p\"|\"\"\r\n")
+}
