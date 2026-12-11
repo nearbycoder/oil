@@ -269,12 +269,6 @@ static o_num o_search_option(o_bytes name, o_bytes value) {
 static o_num o_search_init(void) {
     if (og.failed || og.initialized || !og.pattern_given)
         return og_error("missing pattern or invalid search state");
-    if (og.mode == OG_JSON) {
-        if (og.before || og.after || og.passthru || og.replacement)
-            return og_error("context and replacement are not available in JSON mode");
-        og.start = og_time_ns();
-    }
-    og.initialized = 1;
     if (og.column && !og.hide_number)
         og.number = 1;
     if (og.mode == OG_COUNT && og.only)
@@ -330,6 +324,9 @@ static o_num o_search_init(void) {
         if (!p->match)
             return og_error("allocation failed");
     }
+    if (og.mode == OG_JSON)
+        og.start = og_time_ns();
+    og.initialized = 1;
     return 0;
 }
 
@@ -405,19 +402,19 @@ static void og_prefix(o_bytes path, o_num number, o_num offset, o_num column, in
 }
 
 // rg's replacement syntax uses $0, $name, ${name} and $$.
-static o_num og_replace(og_pattern *p, o_bytes line) {
+static o_num og_replace(FILE *out, og_pattern *p, o_bytes line) {
     size_t n = 0;
     const char *r = og.replacement;
     while (*r) {
         if (*r != '$') {
-            putchar_unlocked(*r++);
+            fputc_unlocked(*r++, out);
             n++;
             continue;
         }
         r++;
         if (*r == '$') {
             r++;
-            putchar_unlocked('$');
+            fputc_unlocked('$', out);
             n++;
             continue;
         }
@@ -428,7 +425,7 @@ static o_num og_replace(og_pattern *p, o_bytes line) {
                (*end >= '0' && *end <= '9') || *end == '_')
             end++;
         if (end == key || (braced && *end != '}')) {
-            putchar_unlocked('$');
+            fputc_unlocked('$', out);
             n++;
             continue;
         }
@@ -451,7 +448,7 @@ static o_num og_replace(og_pattern *p, o_bytes line) {
         PCRE2_SIZE *pair = pcre2_get_ovector_pointer(p->match) + 2 * id;
         if (pair[0] == PCRE2_UNSET || pair[1] < pair[0] || pair[1] > line.n)
             continue;
-        o_put_bytes((o_bytes){line.p + pair[0], pair[1] - pair[0]}, 0);
+        fwrite_unlocked(line.p + pair[0], 1, pair[1] - pair[0], out);
         n += pair[1] - pair[0];
     }
     return n;
@@ -561,7 +558,8 @@ static void og_json_stats(og_stats s) {
            s.searches, s.hits, s.searched, s.printed, s.lines, s.matches);
 }
 
-static void og_json_end(o_bytes path, o_num started, o_num bytes, o_num lines) {
+static void og_json_end(o_bytes path, o_num started, o_num bytes, o_num lines, o_bool binary,
+                        o_num binary_offset) {
     og.file.elapsed = og_time_ns() - started;
     og.file.searched = bytes;
     og.file.searches = 1;
@@ -570,7 +568,12 @@ static void og_json_end(o_bytes path, o_num started, o_num bytes, o_num lines) {
     if (og.file.printed) {
         fputs("{\"type\":\"end\",\"data\":{\"path\":", stdout);
         og_json_data(stdout, path);
-        fputs(",\"binary_offset\":null,\"stats\":", stdout);
+        fputs(",\"binary_offset\":", stdout);
+        if (binary)
+            printf("%llu", binary_offset);
+        else
+            fputs("null", stdout);
+        fputs(",\"stats\":", stdout);
         og_json_stats(og.file);
         fputs("}}\n", stdout);
     }
@@ -584,7 +587,24 @@ static void og_json_end(o_bytes path, o_num started, o_num bytes, o_num lines) {
     og.file = (og_stats){0};
 }
 
-static void og_json_row(o_bytes path, og_row row, o_bytes line, og_pattern *match) {
+static o_num og_occurrences(og_row row, o_bytes line, og_pattern *match) {
+    // Count mode credits each selected row at least once, including
+    // inverted selections and an empty match at the end of input.
+    o_num count = 1;
+    while (match && (match = og_next(line, match))) {
+        if (!row.terminated && pcre2_get_ovector_pointer(match->match)[0] == line.n)
+            break;
+        count++;
+    }
+    return count;
+}
+
+static void og_json_row(o_bytes path, og_row row, o_bytes line, og_pattern *match, o_bool context) {
+    if (og.quiet) {
+        if (!context)
+            og.file.matches += og_occurrences(row, line, match);
+        return;
+    }
     char *record = NULL;
     size_t size = 0;
     FILE *out = open_memstream(&record, &size);
@@ -595,7 +615,7 @@ static void og_json_row(o_bytes path, og_row row, o_bytes line, og_pattern *matc
         og_json_data(out, path);
         fputs("}}\n", out);
     }
-    fputs("{\"type\":\"match\",\"data\":{\"path\":", out);
+    fprintf(out, "{\"type\":\"%s\",\"data\":{\"path\":", context ? "context" : "match");
     og_json_data(out, path);
     fputs(",\"lines\":", out);
     og_json_data(out, (o_bytes){row.text.p, row.text.n + row.terminated});
@@ -618,16 +638,28 @@ static void og_json_row(o_bytes path, og_row row, o_bytes line, og_pattern *matc
             fputc(',', out);
         fputs("{\"match\":", out);
         og_json_data(out, (o_bytes){line.p + span[0], span[1] - span[0]});
+        if (og.replacement) {
+            size_t length = 0;
+            char *data = NULL;
+            FILE *sub = open_memstream(&data, &length);
+            if (!sub)
+                o_fail("cannot allocate replacement");
+            og_replace(sub, match, line);
+            if (ferror(sub) || fclose(sub))
+                o_fail("cannot render replacement");
+            fputs(",\"replacement\":", out);
+            og_json_data(out, (o_bytes){(unsigned char *)data, length});
+            free(data);
+        }
         fprintf(out, ",\"start\":%zu,\"end\":%zu}", span[0], span[1]);
     }
-    og.file.matches += hits;
+    if (!context)
+        og.file.matches += hits;
     fputs("]}}\n", out);
     if (ferror(out) || fclose(out))
         o_fail("JSON event write failed");
-    if (!og.quiet) {
-        o_put_bytes((o_bytes){(unsigned char *)record, size}, 0);
-        og.file.printed += size;
-    }
+    o_put_bytes((o_bytes){(unsigned char *)record, size}, 0);
+    og.file.printed += size;
     free(record);
 }
 
@@ -667,7 +699,7 @@ static void og_render(o_bytes path, og_row row, o_bytes line, og_pattern *match)
         if (og.replacement) {
             if (!og.only)
                 o_put_bytes((o_bytes){line.p + cursor, ov[0] - cursor}, 0);
-            output += og_replace(match, line);
+            output += og_replace(stdout, match, line);
         } else {
             size_t size = ov[1] - ov[0];
             o_put_bytes(og.only ? (o_bytes){line.p + ov[0], size} : row.text, 0);
@@ -700,6 +732,14 @@ typedef struct {
 } og_context;
 
 static void og_context_line(o_bytes path, og_row row) {
+    if (og.mode == OG_JSON) {
+        o_bytes line = row.text;
+        if (og.crlf && row.terminated && line.n && line.p[line.n - 1] == '\r')
+            line.n--;
+        // Inverted searches can have matching subspans in context rows.
+        og_json_row(path, row, line, og.invert ? og_find(line, 0) : NULL, 1);
+        return;
+    }
     og_prefix(path, row.number, row.offset, 0, '-');
     o_put_bytes(row.text, 0);
     og_end(row.terminated);
@@ -729,7 +769,8 @@ static void og_before(og_context *ctx, o_bytes path, og_row row) {
             og_error("context allocation failed");
             return;
         }
-        row.text.p = (unsigned char *)og_copy(row.text);
+        // A JSON context event includes the original line terminator.
+        row.text.p = (unsigned char *)og_copy((o_bytes){row.text.p, row.text.n + row.terminated});
         if (!row.text.p) {
             free(node);
             og_error("context allocation failed");
@@ -747,7 +788,8 @@ static void og_before(og_context *ctx, o_bytes path, og_row row) {
 
 static void og_flush_before(og_context *ctx, o_bytes path, og_row row) {
     o_num first = ctx->head ? ctx->head->row.number : row.number;
-    if ((og.before || og.after) && !og.no_separator && ctx->last && first > ctx->last + 1) {
+    if (og.mode != OG_JSON && (og.before || og.after) && !og.no_separator && ctx->last &&
+        first > ctx->last + 1) {
         fputs(og.separator ? og.separator : "--", stdout);
         og_end(0);
     }
@@ -779,20 +821,43 @@ static o_num o_search_file(o_bytes path) {
     o_bool displaying = og.mode == OG_LINES && !og.quiet;
     o_bool binary = 0, started = 0;
     o_num binary_offset = 0;
-    while (selected < og.max || ctx.remaining || (displaying && og.passthru)) {
-        ssize_t n = getdelim(&buf, &cap, og_delimiter(), f);
-        if (n < 0) {
-            if (!feof(f))
-                og_error("input read failed");
-            break;
+    size_t unread = 0;
+    unsigned char *data = NULL;
+    o_num last_selected = 0;
+    o_bool json = og.mode == OG_JSON;
+    while (selected < og.max || ctx.remaining || ((displaying || json) && og.passthru)) {
+        if (!unread) {
+            ssize_t got = getdelim(&buf, &cap, og_delimiter(), f);
+            if (got < 0) {
+                if (!feof(f))
+                    og_error("input read failed");
+                break;
+            }
+            unread = (size_t)got;
+            data = (unsigned char *)buf;
         }
-        o_bool terminated = buf[n - 1] == og_delimiter();
-        o_bytes text = {(unsigned char *)buf, n - terminated};
+        size_t n = unread;
+        // rg's JSON printer treats detected NULs as a one-byte line break
+        // and reports the first offset. -a and --null-data keep raw bytes.
+        if (json && !og.null_data && !og.text) {
+            unsigned char *nul = memchr(data, 0, n);
+            if (nul) {
+                n = (size_t)(nul - data) + 1;
+                if (!binary)
+                    binary_offset = offset + n - 1;
+                binary = 1;
+                *nul = '\n';
+            }
+        }
+        o_bool terminated = data[n - 1] == og_delimiter();
+        o_bytes text = {data, n - terminated};
+        data += n;
+        unread -= n;
         o_bytes line = text;
         if (og.crlf && terminated && line.n && line.p[line.n - 1] == '\r')
             line.n--;
         number++;
-        if (!binary && !og.null_data && !og.text) {
+        if (!json && !binary && !og.null_data && !og.text) {
             const unsigned char *nul = memchr(line.p, 0, line.n);
             if (nul) {
                 binary = 1;
@@ -800,11 +865,15 @@ static o_num o_search_file(o_bytes path) {
             }
         }
         og_row row = {text, number, offset, terminated};
-        og_pattern *match = selected < og.max ? og_find(line, 0) : NULL;
+        o_bool trailing = json && selected >= og.max && ctx.remaining && !og.passthru;
+        o_bool scan = selected < og.max || trailing;
+        og_pattern *match = scan ? og_find(line, 0) : NULL;
         if (og.failed)
             break;
-        o_bool keep = selected < og.max && ((match != NULL) != og.invert);
+        o_bool keep = scan && ((match != NULL) != og.invert);
         if (!keep && og.stop && selected) {
+            if (json && (og.passthru || ctx.remaining))
+                og_context_line(path, row);
             offset += n;
             break;
         }
@@ -819,9 +888,14 @@ static o_num o_search_file(o_bytes path) {
         }
         if (keep) {
             selected++;
-            if (og.mode == OG_JSON)
-                og_json_row(path, row, line, match);
-            else if (og.quiet || og.mode == OG_FILES || og.mode == OG_WITHOUT)
+            if (json) {
+                last_selected = offset + n;
+                if (trailing)
+                    ctx.remaining--;
+                else
+                    og_flush_before(&ctx, path, row);
+                og_json_row(path, row, line, match, 0);
+            } else if (og.quiet || og.mode == OG_FILES || og.mode == OG_WITHOUT)
                 break;
             if (displaying) {
                 if (binary) {
@@ -836,14 +910,8 @@ static o_num o_search_file(o_bytes path) {
                 og_flush_before(&ctx, path, row);
                 og_render(path, row, line, match);
             }
-            count++;
-            if (match && og.mode == OG_OCCURRENCES)
-                while ((match = og_next(line, match))) {
-                    if (!terminated && pcre2_get_ovector_pointer(match->match)[0] == line.n)
-                        break;
-                    count++;
-                }
-        } else if (displaying && !binary)
+            count += og.mode == OG_OCCURRENCES ? og_occurrences(row, line, match) : 1;
+        } else if ((displaying && !binary) || json)
             og_before(&ctx, path, row);
         if (og.failed)
             break;
@@ -854,8 +922,13 @@ static o_num o_search_file(o_bytes path) {
     free(buf);
     if (f != stdin)
         fclose(f);
-    if (og.mode == OG_JSON)
-        og_json_end(path, start_time, offset, selected);
+    if (json) {
+        // On a match limit rg excludes trailing context, unless it hit
+        // EOF before filling the requested context window.
+        o_bool limited = selected >= og.max && !og.passthru && !ctx.remaining;
+        o_num searched = limited ? last_selected : offset;
+        og_json_end(path, start_time, searched, selected, binary, binary_offset);
+    }
     o_bool hit = og.mode == OG_WITHOUT ? !selected : selected != 0;
     o_num status = og.failed ? 2 : hit ? 0 : 1;
     if (!og.failed && !og.quiet) {
