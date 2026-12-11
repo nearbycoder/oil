@@ -1,4 +1,5 @@
 """Independently compare Oil output to Python's strict UTF-8 codec."""
+from hashlib import sha256
 import os
 import platform
 import random
@@ -32,7 +33,10 @@ def check_program(folder, name, libraries, executions, source_dir="tests"):
                     got = subprocess.run([*runner, out, *args], input=stdin, capture_output=True, timeout=90)
                     if (got.returncode, got.stderr) != (status, stderr):
                         raise AssertionError((machine, name, got.returncode, got.stderr, status, stderr))
-                    if got.stdout != expected:
+                    if isinstance(expected, str):
+                        if sha256(got.stdout).hexdigest() != expected:
+                            raise AssertionError((machine, name, "digest mismatch"))
+                    elif got.stdout != expected:
                         mismatch = next((i for i, pair in enumerate(zip(got.stdout, expected))
                                          if pair[0] != pair[1]), min(len(expected), len(got.stdout)))
                         raise AssertionError((machine, name, mismatch,
@@ -148,6 +152,8 @@ def main():
             (["x" * 4097], b"", b"", 2, b"label exceeds 4096 bytes 4097\n"),
         ]
         check_program(folder, "cursor", ["codec", "validate"], cursors, "examples")
+        digest = (HERE / "unicode/grapheme.sha256").read_text().strip()
+        check_program(folder, "properties", ["unicode/grapheme_data"], [([], digest, b"", 0, b"")])
 
 
 if __name__ == "__main__":

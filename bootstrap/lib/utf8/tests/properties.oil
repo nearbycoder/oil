@@ -1,0 +1,10 @@
+// Emit one class byte per code point for an independent whole-table digest.
+fn main() -> unit needs { native, stdout } {
+    for page in range(272) {
+        for i in range(4096) {
+            let scalar = page * 4096 + i;
+            let written = put_cell(i, utf8_grapheme_class(scalar));
+        };
+        let sent = write_cells(0, 4096);
+    }
+}
