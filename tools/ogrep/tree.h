@@ -601,8 +601,15 @@ static void ot_leave(ot_scope **scope, int depth) {
     }
 }
 
-static o_num ot_enter(ot_scope **scope, const char *path, int depth, size_t base) {
-    if (ot.no_dot && ot.no_vcs)
+enum {
+    OT_REPO_MARK = 1, OT_GIT_RULES = 2, OT_DOT_RULES = 4, OT_RG_RULES = 8,
+    OT_ALL_MARKS = OT_REPO_MARK | OT_GIT_RULES | OT_DOT_RULES | OT_RG_RULES
+};
+
+// Physical walks already have a directory listing. Enter a new scope only
+// when it might change the current repository or its ignore rule stacks.
+static o_num ot_enter(ot_scope **scope, const char *path, int depth, size_t base, unsigned marks) {
+    if ((ot.no_dot && ot.no_vcs) || (depth > 0 && !marks))
         return 0;
     size_t n = strlen(path);
     if (n > PTRDIFF_MAX - 32)
@@ -622,7 +629,7 @@ static o_num ot_enter(ot_scope **scope, const char *path, int depth, size_t base
     if (n && path[n - 1] != '/')
         file[n++] = '/';
     o_bool root = 0;
-    if (!ot.no_vcs) {
+    if (!ot.no_vcs && (marks & OT_REPO_MARK)) {
         strcpy(file + n, ".git");
         root = access(file, F_OK) == 0;
         if (!root) {
@@ -645,12 +652,16 @@ static o_num ot_enter(ot_scope **scope, const char *path, int depth, size_t base
         ot_global_rules();
         if (root && !ot.no_exclude)
             ot_excludes(file, n, base);
-        strcpy(file + n, ".gitignore");
-        ot_load(&ot.ignore[OT_GIT], file, base, 0);
+        if (marks & OT_GIT_RULES) {
+            strcpy(file + n, ".gitignore");
+            ot_load(&ot.ignore[OT_GIT], file, base, 0);
+        }
     }
-    if (!ot.no_dot) {
+    if (!ot.no_dot && (marks & OT_DOT_RULES)) {
         strcpy(file + n, ".ignore");
         ot_load(&ot.ignore[OT_DOT], file, base, 0);
+    }
+    if (!ot.no_dot && (marks & OT_RG_RULES)) {
         strcpy(file + n, ".rgignore");
         ot_load(&ot.ignore[OT_RG], file, base, 0);
     }
@@ -662,12 +673,12 @@ static void ot_problem(const char *path, int error);
 
 // Enter ancestors from the filesystem root down, then let FTS handle
 // all descendants. All ancestors are released together after this operand.
-static o_num ot_directory(ot_scope **scope, const ot_entry *e) {
+static o_num ot_directory(ot_scope **scope, const ot_entry *e, unsigned marks) {
     if (ot.no_dot && ot.no_vcs)
         return 0;
     if (e->depth) {
         size_t suffix = e->path_len - ot.root_skip;
-        return ot_enter(scope, e->path, e->depth, ot.prefix + suffix + 1);
+        return ot_enter(scope, e->path, e->depth, ot.prefix + suffix + 1, marks);
     }
     char *resolved = realpath(e->path, NULL);
     if (!resolved) {
@@ -683,13 +694,13 @@ static o_num ot_directory(ot_scope **scope, const ot_entry *e) {
     ot.capacity = n + 2;
     ot.root_skip = e->path_len + (e->path[e->path_len - 1] != '/');
     if (n > 1 && (!ot.no_parent || !ot.no_vcs)) {
-        if (ot_enter(scope, "/", -1, 1))
+        if (ot_enter(scope, "/", -1, 1, OT_ALL_MARKS))
             return 2;
         for (size_t i = 1; i < n; i++) {
             if (ot.absolute[i] != '/')
                 continue;
             ot.absolute[i] = 0;
-            if (ot_enter(scope, ot.absolute, -1, i + 1))
+            if (ot_enter(scope, ot.absolute, -1, i + 1, OT_ALL_MARKS))
                 return 2;
             ot.absolute[i] = '/';
         }
@@ -698,7 +709,7 @@ static o_num ot_directory(ot_scope **scope, const ot_entry *e) {
         ot.absolute[n++] = '/';
     ot.absolute[n] = 0;
     ot.prefix = n;
-    return ot_enter(scope, e->path, 0, n);
+    return ot_enter(scope, e->path, 0, n, marks);
 }
 
 static o_num ot_defer(ot_action action, o_bytes arg) {
@@ -1321,7 +1332,7 @@ static o_num ot_walk(o_bytes path, o_bool implicit) {
                 break;
             }
 #endif
-            if (ot_directory(&scope, &entry)) {
+            if (ot_directory(&scope, &entry, OT_ALL_MARKS)) {
                 status = 2;
                 break;
             }

@@ -21,6 +21,7 @@ typedef struct ot_frame {
     ot_child *items;
     size_t count, allocated, next;
     int depth, error;
+    unsigned marks;
     o_bool sorted, ready;
 } ot_frame;
 
@@ -106,8 +107,18 @@ static void ot_read_directory(ot_frame *f) {
             break;
         }
         const char *name = ent->d_name;
-        if (name[0] == '.' && (!name[1] || (name[1] == '.' && !name[2])))
-            continue;
+        if (name[0] == '.') {
+            if (!name[1] || (name[1] == '.' && !name[2]))
+                continue;
+            if (!strcmp(name, ".git") || !strcmp(name, ".jj"))
+                f->marks |= OT_REPO_MARK;
+            else if (!strcmp(name, ".gitignore"))
+                f->marks |= OT_GIT_RULES;
+            else if (!strcmp(name, ".ignore"))
+                f->marks |= OT_DOT_RULES;
+            else if (!strcmp(name, ".rgignore"))
+                f->marks |= OT_RG_RULES;
+        }
         int kind = ent->d_type, error = 0;
         if (kind == DT_UNKNOWN) {
             struct stat st;
@@ -167,7 +178,7 @@ static o_num ot_physical(const char *root, size_t n, o_bool implicit, ot_scope *
                 status = 2;
             }
             ot_entry dir = {.path = f->path, .path_len = f->length, .depth = f->depth, .directory = 1};
-            if (f->count && ot_directory(scope, &dir)) {
+            if ((f->count || f->marks) && ot_directory(scope, &dir, f->marks)) {
                 status = 2;
                 break;
             }
