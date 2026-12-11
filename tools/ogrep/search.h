@@ -566,9 +566,31 @@ static o_bool og_forbidden(unsigned ch) {
     return og.null_data ? ch == 0 : ch == '\n' || (og.crlf && ch == '\r');
 }
 
+// Rust's Unicode word set includes combining marks and join controls,
+// and excludes non-decimal numbers such as fractions. Use the same set
+// for -w and every word assertion without changing user capture indices.
+#define OG_WORD_CHARS "\\p{Alpha}\\p{M}\\p{Nd}\\p{Pc}\\p{Join_Control}"
+#define OG_WORD "[" OG_WORD_CHARS "]"
+
+static void og_boundary(FILE *out, unsigned char esc, o_bytes kind) {
+    const char *word = og.bytes ? "\\w" : OG_WORD;
+    if (esc == '<' || o_equal(kind, O_BYTES("start")))
+        fprintf(out, "(?<!%s)(?=%s)", word, word);
+    else if (esc == '>' || o_equal(kind, O_BYTES("end")))
+        fprintf(out, "(?<=%s)(?!%s)", word, word);
+    else if (o_equal(kind, O_BYTES("start-half")))
+        fprintf(out, "(?<!%s)", word);
+    else if (o_equal(kind, O_BYTES("end-half")))
+        fprintf(out, "(?!%s)", word);
+    else if (esc == 'b')
+        fprintf(out, "(?(?<=%s)(?!%s)|(?=%s))", word, word, word);
+    else
+        fprintf(out, "(?(?<=%s)(?=%s)|(?!%s))", word, word, word);
+}
+
 // Keep the default syntax distinct from the PCRE2/auto extensions. Internal
 // word assertions are added by the caller, outside the user expression.
-static o_num og_pattern_text(const og_pattern *p, unsigned char *dst, size_t *length) {
+static o_num og_pattern_text(const og_pattern *p, FILE *out) {
     o_bool strict = !og.pcre && !og.automatic;
     size_t bracket = SIZE_MAX;
     for (size_t i = 0; i < p->size; i++) {
@@ -577,7 +599,7 @@ static o_num og_pattern_text(const og_pattern *p, unsigned char *dst, size_t *le
             return og_error("literal conflicts with record or binary delimiter");
         if (og.fixed) {
             if (c && strchr("^$\\.*+?()[]{}|", c))
-                dst[(*length)++] = '\\';
+                putc_unlocked('\\', out);
         } else if (c == '\\' && i + 1 < p->size) {
             unsigned char esc = p->text[i + 1];
             if (strict && esc && strchr("0123456789CEGHKNRVXZehgkQo", esc))
@@ -594,15 +616,43 @@ static o_num og_pattern_text(const og_pattern *p, unsigned char *dst, size_t *le
                                (i == bracket + 1 && end < p->size && p->text[end] == ']');
             if ((strict || unicode) && singleton && og_forbidden(scalar))
                 return og_error("literal conflicts with record or binary delimiter");
-            if (unicode) {
-                // Braced hex has at most ten bytes for a valid scalar.
-                *length += snprintf((char *)dst + *length, 11, "\\x{%x}", scalar);
+            if (!og.pcre && !og.bytes && (esc == 'w' || esc == 'W')) {
+                if (esc == 'W')
+                    fputs("[^" OG_WORD_CHARS "]", out);
+                else
+                    fputs(bracket == SIZE_MAX ? OG_WORD : OG_WORD_CHARS, out);
+            } else if (strict && bracket != SIZE_MAX && esc && strchr("bB<>", esc)) {
+                return og_error("word boundary inside character class");
+            } else if (!og.pcre && bracket == SIZE_MAX && esc && strchr("bB<>", esc)) {
+                o_bytes kind = {0};
+                if (esc == 'b' && end + 1 < p->size && p->text[end] == '{' &&
+                    p->text[end + 1] >= 'a' && p->text[end + 1] <= 'z') {
+                    size_t at = ++end;
+                    while (end < p->size && p->text[end] != '}')
+                        ++end;
+                    kind = (o_bytes){p->text + at, end - at};
+                    if (end == p->size ||
+                        (!o_equal(kind, O_BYTES("start")) && !o_equal(kind, O_BYTES("end")) &&
+                         !o_equal(kind, O_BYTES("start-half")) &&
+                         !o_equal(kind, O_BYTES("end-half")))) {
+                        if (strict)
+                            return og_error("invalid word boundary");
+                        // Auto mode can still interpret this as PCRE2 syntax.
+                        fwrite_unlocked(p->text + i, 1, 2, out);
+                        ++i;
+                        continue;
+                    }
+                    ++end;
+                }
+                og_boundary(out, esc, kind);
+            } else if (strict && og.bytes && (esc == 'p' || esc == 'P')) {
+                return og_error("Unicode properties require Unicode mode");
+            } else if (unicode) {
+                fprintf(out, "\\x{%x}", scalar);
             } else if (!og.pcre && esc == 'v') {
-                memcpy(dst + *length, "\\x0b", 4);
-                *length += 4;
+                fputs("\\x0b", out);
             } else {
-                memcpy(dst + *length, p->text + i, end - i);
-                *length += end - i;
+                fwrite_unlocked(p->text + i, 1, end - i, out);
             }
             i = end - 1;
             continue;
@@ -621,7 +671,7 @@ static o_num og_pattern_text(const og_pattern *p, unsigned char *dst, size_t *le
                     return og_error("unsupported group needs --pcre2 or --engine=auto");
             }
         }
-        dst[(*length)++] = c;
+        putc_unlocked(c, out);
     }
     return 0;
 }
@@ -711,32 +761,34 @@ static o_num o_search_init(void) {
     size_t groups = 0;
     for (size_t i = 0; i < og.length; i++) {
         og_pattern *p = &og.patterns[i];
-        if (p->size > (PTRDIFF_MAX - 40) / 2)
-            return og_error("pattern too long");
-        unsigned char *regex = malloc(2 * p->size + 40);
-        if (!regex)
+        // Assertions may expand by much more than the original input.
+        // Grow on demand and compile with the exact byte length (NUL-safe).
+        char *regex = NULL;
+        size_t length = 0;
+        FILE *out = open_memstream(&regex, &length);
+        if (!out)
             return og_error("allocation failed");
-        const char *left = "", *right = "";
+        if (og.multiline && og.crlf)
+            fputs("(*ANYCRLF)", out);
+        const char *right = "";
         if (og.word) {
-            left = "(?<!\\w)(?:";
-            right = ")(?!\\w)";
+            o_bool unicode = !og.bytes && !og.pcre;
+            fputs(unicode ? "(?<!" OG_WORD ")(?:" : "(?<!\\w)(?:", out);
+            right = unicode ? ")(?!" OG_WORD ")" : ")(?!\\w)";
         } else if (og.full) {
-            left = og.multiline ? "^(?:" : "\\A(?:";
+            fputs(og.multiline ? "^(?:" : "\\A(?:", out);
             right = og.multiline ? ")$" : ")\\z";
         }
-        const char *newline = og.multiline && og.crlf ? "(*ANYCRLF)" : "";
-        size_t length = strlen(newline);
-        memcpy(regex, newline, length);
-        memcpy(regex + length, left, strlen(left));
-        length += strlen(left);
-        if (og_pattern_text(p, regex, &length)) {
+        o_num invalid = og_pattern_text(p, out);
+        fputs(right, out);
+        int failed = ferror(out);
+        if (fclose(out) || failed || invalid) {
             free(regex);
-            return 2;
+            return invalid ? invalid : og_error("pattern expansion failed");
         }
-        memcpy(regex + length, right, strlen(right));
         int err;
         PCRE2_SIZE offset;
-        p->code = pcre2_compile(regex, length + strlen(right), flags, &err, &offset, NULL);
+        p->code = pcre2_compile((unsigned char *)regex, length, flags, &err, &offset, NULL);
         free(regex);
         if (!p->code) {
             unsigned char msg[256] = "invalid regular expression";

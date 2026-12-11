@@ -83,6 +83,23 @@ for pattern, flags in [
         )
     )
 
+words = "a\u200d b\u200c c\u0301 ab² ½ अ१२३ 文字 😀 ¡ É W Σ ßß ⅠⅡ คื\n".encode()
+for pattern in [
+    r"\w+", r"\W+", r"\b\w+\b", r"\b.", r"\B.", r"\b{start}.", r".\b{end}",
+    r"\b{start-half}.", r".\b{end-half}", r"\<.", r".\>", r"\b{bad}", r"[\w]+",
+    r"[\W]+", r"[^\W]+", r"[^\w]+", r"[\b]+", r"[\w:]+", r"\p{L}",
+]:
+    for mode in [[], ["no-unicode"], ["engine=auto"], ["pcre2"]]:
+        cases.append((["regexp=" + pattern, "only-matching", "byte-offset", *mode], words))
+
+for pattern in ["σ", "ß", "i", "K", "ſ", "ǅ", "é", "𐐀", "油"]:
+    data = "\n".join(
+        (pattern, pattern.upper(), pattern.lower(), pattern.casefold(),
+         pattern + "\u0301", pattern + "\u200d", pattern + "²")
+    ).encode()
+    for flags in [["word-regexp", "ignore-case"], ["fixed-strings", "smart-case"]]:
+        cases.append((["regexp=" + pattern, *flags], data))
+
 for pattern in [
     r"r\x0As", r"r\x{a}s", r"a\x00b", r"a\x{0}b", r"[\x00]", r"[\n]",
     r"\r", r"[\nX]", r"[^\n]", r"\0", r"\R", r"x(*SKIP)(*FAIL)|y", r"(?>x)y",
