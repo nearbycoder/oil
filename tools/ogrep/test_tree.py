@@ -55,6 +55,59 @@ def repositories(check, root):
     check(options, "a/b/c", "a/b", cwd=root, exact=True)
 
 
+def global_rules(check, home):
+    root = home / "worktree"
+    repo = root / "project"
+    common = root / "shared"
+    admin = common / "worktrees/project"
+    admin.mkdir(parents=True)
+    (common / "info").mkdir()
+    (common / "info/exclude").write_text("/local\n")
+    repo.mkdir()
+    (repo / ".git").write_text(f"gitdir: {admin}\n")
+    (repo / ".gitignore").write_text("!keep.rs\n")
+    for name in ["a.rs", "keep.rs", "local", "yes", "test.o", "Mixed.C"]:
+        (repo / name).touch()
+    (root / "rules").write_text("*.o\n!local\n*.c\n")
+    (root / "undo").write_text("!test.o\n")
+    config = home / ".config/git"
+    config.mkdir(parents=True)
+    (config / "ignore").write_text("*.rs\n")
+    options = ["files", "sort=path"]
+    for shared in ["../..", str(common)]:
+        (admin / "commondir").write_text(shared + "\n")
+        for extra in [
+            [], ["no-ignore-exclude"], ["no-ignore-global"], ["no-ignore-vcs"],
+            ["no-ignore"], ["no-ignore-global", "ignore-global"],
+            ["no-ignore-parent"], ["ignore-file=rules"], ["ignore-file-case-insensitive"],
+        ]:
+            check([*options, *extra], "project", cwd=root, exact=True)
+    for extra in [
+        ["ignore-file=rules", "ignore-file=undo"],
+        ["ignore-file=undo", "ignore-file=rules"],
+        ["no-ignore-files", "ignore-file=rules"],
+        ["ignore-file=rules", "no-ignore-files", "ignore-files"],
+        ["ignore-file-case-insensitive", "ignore-file=rules"],
+        ["no-ignore", "ignore-file=rules"],
+    ]:
+        check([*options, *extra], "project", cwd=root, exact=True)
+    (home / "patterns").write_text("yes\n")
+    (config / "config").write_text(f"[core]\nexcludesFile = {home}/patterns\n")
+    check(options, "project", cwd=root, exact=True)
+    for val in ["rules", "~/patterns", '"~/patterns"', str(root / "rules")]:
+        (home / ".gitconfig").write_text(f"[core]\n  excludesFile = {val}\n")
+        check(options, "project", cwd=root, exact=True)
+        check([*options, "no-ignore-global"], "project", cwd=root, exact=True)
+    # Ignore files and worktree pointers must never block traversal on a FIFO.
+    (repo / ".git").unlink()
+    os.mkfifo(repo / ".git")
+    os.mkfifo(repo / ".ignore")
+    outcome = subprocess.run(
+        [home / "tree", "files", "sort=path", "--", repo], timeout=5, capture_output=True
+    )
+    assert outcome.returncode == 0 and b"test.o" in outcome.stdout, outcome
+
+
 def verify():
     with tempfile.TemporaryDirectory() as tmp:
         binary = Path(tmp) / "tree"
@@ -186,6 +239,7 @@ def verify():
         (root / ".ignore").write_text("*.TXT\\n")
         check(["files", "ignore-file-case-insensitive"], ".")
         repositories(check, Path(tmp) / "repository")
+        global_rules(check, Path(tmp))
         print(f"{num} traversal parity checks passed")
 
 

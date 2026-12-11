@@ -2,6 +2,8 @@
 // FTS_NOCHDIR keeps relative path arguments and pattern files independent.
 #include "search.h"
 #include <fts.h>
+#include <limits.h>
+#include <strings.h>
 #include "types.h"
 
 typedef struct ot_rule {
@@ -118,13 +120,13 @@ static void ot_pop(ot_rule **rules, ot_rule *end) {
 
 // A nested repository cuts off inherited Git rules only. Each source has
 // its own stack because a parent .rgignore beats even a child's .ignore.
-enum { OT_RG, OT_DOT, OT_GIT, OT_EXCLUDE, OT_SCOPED, OT_EXTRA = OT_SCOPED, OT_SOURCES };
+enum { OT_RG, OT_DOT, OT_GIT, OT_EXCLUDE, OT_SCOPED, OT_GLOBAL = OT_SCOPED, OT_EXTRA, OT_SOURCES };
 
 static struct {
     ot_rule *globs, *types, *ignore[OT_SOURCES];
     char *absolute, *cwd;
     size_t prefix, capacity, root_skip, cwd_len;
-    o_bool canonical;
+    o_bool canonical, repository, global_loaded, no_global, no_files;
     o_bool typed;
     o_bool no_dot, no_vcs, no_parent, no_require_git, no_exclude, ignore_case;
     pcre2_match_data *match;
@@ -210,6 +212,8 @@ static o_bool ot_skip(const FTSENT *e) {
             return 1;
     }
     for (size_t i = 0; i < OT_SOURCES; i++) {
+        if ((i == OT_GLOBAL && !ot.repository) || (i == OT_EXTRA && ot.no_files))
+            continue;
         int match = ot_select(ot.ignore[i], e);
         if (match)
             return match < 0;
@@ -218,21 +222,26 @@ static o_bool ot_skip(const FTSENT *e) {
 }
 
 // Read regular files only. A FIFO named .ignore must never block discovery.
-static void ot_load(ot_rule **rules, const char *path, size_t base, o_bool explicit) {
+static FILE *ot_regular(const char *path, o_bool explicit) {
     int fd = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK | (explicit ? 0 : O_NOFOLLOW));
     if (fd < 0) {
         if (explicit && !og.no_messages)
             fprintf(stderr, "ogrep: %s: %s\n", path, strerror(errno));
-        return;
+        return NULL;
     }
     struct stat st;
     FILE *file = NULL;
     if (!fstat(fd, &st) && S_ISREG(st.st_mode))
         file = fdopen(fd, "r");
-    if (!file) {
+    if (!file)
         close(fd);
+    return file;
+}
+
+static void ot_load(ot_rule **rules, const char *path, size_t base, o_bool explicit) {
+    FILE *file = ot_regular(path, explicit);
+    if (!file)
         return;
-    }
     char *line = NULL;
     size_t cap = 0;
     ssize_t length;
@@ -243,11 +252,131 @@ static void ot_load(ot_rule **rules, const char *path, size_t base, o_bool expli
             --n;
         if (!n || line[0] == '#' || memchr(line, 0, n))
             continue;
-        if (ot_add(rules, line, n, base, 1, ot.ignore_case))
+        if (ot_add(rules, line, n, base, 1, !explicit && ot.ignore_case))
             break;
     }
     free(line);
     fclose(file);
+}
+
+// A .git directory provides its own info/exclude. A linked worktree
+// stores the administrative directory in .git, then a relative or absolute
+// commondir points to the repository shared by its worktrees.
+static char *ot_join(const char *dir, const char *tail) {
+    if (!dir || !*dir)
+        return NULL;
+    char *path = NULL;
+    if (asprintf(&path, "%s/%s", dir, tail) < 0) {
+        og_error("allocation failed");
+        return NULL;
+    }
+    return path;
+}
+
+static char *ot_pointer(const char *path, const char *prefix) {
+    FILE *f = ot_regular(path, 0);
+    if (!f)
+        return NULL;
+    // No useful filesystem path exceeds the kernel's single-path limit.
+    char line[PATH_MAX + 16];
+    char *s = fgets(line, sizeof line, f);
+    fclose(f);
+    if (!s || strncmp(s, prefix, strlen(prefix)))
+        return NULL;
+    s += strlen(prefix);
+    s[strcspn(s, "\r\n")] = 0;
+    return *s ? strdup(s) : NULL;
+}
+
+static void ot_excludes(char *path, size_t n, size_t base) {
+    strcpy(path + n, ".git");
+    struct stat st;
+    if (lstat(path, &st))
+        return;
+    if (S_ISDIR(st.st_mode)) {
+        strcpy(path + n, ".git/info/exclude");
+        ot_load(&ot.ignore[OT_EXCLUDE], path, base, 0);
+        return;
+    }
+    if (!S_ISREG(st.st_mode))
+        return;
+    char *git = ot_pointer(path, "gitdir: ");
+    char *pointer = ot_join(git, "commondir");
+    char *common = pointer ? ot_pointer(pointer, "") : NULL;
+    if (common) {
+        char *relative = *common == '/' ? NULL : ot_join(git, common);
+        char *file = ot_join(*common == '/' ? common : relative, "info/exclude");
+        if (file)
+            ot_load(&ot.ignore[OT_EXCLUDE], file, base, 0);
+        free(file);
+        free(relative);
+    }
+    free(common);
+    free(pointer);
+    free(git);
+}
+
+// Read the simple core.excludesFile setting without executing Git or
+// interpreting includes, shell variables, or commands from configuration.
+static char *ot_global_config(const char *path, const char *home) {
+    FILE *file = path ? ot_regular(path, 0) : NULL;
+    if (!file)
+        return NULL;
+    char *line = NULL, *result = NULL;
+    size_t cap = 0;
+    o_bool core = 0;
+    while (getline(&line, &cap, file) >= 0) {
+        char *s = line + strspn(line, " \t");
+        if (*s == '[') {
+            core = !strncasecmp(s, "[core]", 6);
+            continue;
+        }
+        if (!core || strncasecmp(s, "excludesfile", 12))
+            continue;
+        s += 12;
+        s += strspn(s, " \t");
+        if (*s != '=')
+            continue;
+        s++;
+        s += strspn(s, " \t");
+        size_t n = strcspn(s, "\r\n");
+        while (n && (s[n - 1] == ' ' || s[n - 1] == '\t'))
+            n--;
+        if (n >= 2 && *s == '"' && s[n - 1] == '"') {
+            n -= 2;
+            s++;
+        }
+        if (!n)
+            continue;
+        s[n] = 0;
+        result = !strncmp(s, "~/", 2) ? ot_join(home, s + 2) : strdup(s);
+        break;
+    }
+    free(line);
+    fclose(file);
+    return result;
+}
+
+static void ot_global_rules(void) {
+    if (ot.global_loaded || ot.no_global)
+        return;
+    ot.global_loaded = 1;
+    const char *home = getenv("HOME"), *xdg = getenv("XDG_CONFIG_HOME");
+    char *dir = xdg && *xdg ? ot_join(xdg, "git") : ot_join(home, ".config/git");
+    char *config = ot_join(home, ".gitconfig");
+    char *file = ot_global_config(config, home);
+    free(config);
+    if (!file) {
+        config = ot_join(dir, "config");
+        file = ot_global_config(config, home);
+        free(config);
+    }
+    if (!file)
+        file = ot_join(dir, "ignore");
+    if (file)
+        ot_load(&ot.ignore[OT_GLOBAL], file, 0, 0);
+    free(file);
+    free(dir);
 }
 
 // Match nested ignore patterns relative to the directory where they were read.
@@ -268,6 +397,7 @@ static void ot_leave(ot_scope **scope, int depth) {
             ot.ignore[i] = old->saved[i];
         }
         free(old);
+        ot.repository = *scope && ((*scope)->git || ot.no_require_git);
     }
 }
 
@@ -301,6 +431,7 @@ static o_num ot_enter(ot_scope **scope, const char *path, int depth, size_t base
         }
     }
     node->git = root || (node->up && node->up->git);
+    ot.repository = node->git || ot.no_require_git;
     node->boundary = root && !ot.no_require_git;
     if (node->boundary)
         ot.ignore[OT_GIT] = ot.ignore[OT_EXCLUDE] = NULL;
@@ -310,11 +441,10 @@ static o_num ot_enter(ot_scope **scope, const char *path, int depth, size_t base
         free(file);
         return 0;
     }
-    if (!ot.no_vcs && (node->git || ot.no_require_git)) {
-        if (root && !ot.no_exclude) {
-            strcpy(file + n, ".git/info/exclude");
-            ot_load(&ot.ignore[OT_EXCLUDE], file, base, 0);
-        }
+    if (!ot.no_vcs && ot.repository) {
+        ot_global_rules();
+        if (root && !ot.no_exclude)
+            ot_excludes(file, n, base);
         strcpy(file + n, ".gitignore");
         ot_load(&ot.ignore[OT_GIT], file, base, 0);
     }
@@ -376,7 +506,7 @@ static o_num o_tree_option(o_bytes name, o_bytes value) {
         return og_error("options must precede traversal");
 #define OT_OPT(s) o_equal(name, O_BYTES(s))
     if (OT_OPT("no-ignore") || OT_OPT("ignore"))
-        ot.no_dot = ot.no_vcs = ot.no_parent = ot.no_exclude = OT_OPT("no-ignore");
+        ot.no_dot = ot.no_vcs = ot.no_parent = ot.no_exclude = ot.no_global = OT_OPT("no-ignore");
     else if (OT_OPT("no-ignore-dot") || OT_OPT("ignore-dot"))
         ot.no_dot = OT_OPT("no-ignore-dot");
     else if (OT_OPT("no-ignore-parent") || OT_OPT("ignore-parent"))
@@ -389,8 +519,10 @@ static o_num o_tree_option(o_bytes name, o_bytes value) {
         ot.no_require_git = OT_OPT("no-require-git");
     else if (OT_OPT("ignore-file-case-insensitive") || OT_OPT("no-ignore-file-case-insensitive"))
         ot.ignore_case = OT_OPT("ignore-file-case-insensitive");
-    else if (OT_OPT("no-ignore-files"))
-        ot_pop(&ot.ignore[OT_EXTRA], NULL);
+    else if (OT_OPT("no-ignore-global") || OT_OPT("ignore-global"))
+        ot.no_global = OT_OPT("no-ignore-global");
+    else if (OT_OPT("no-ignore-files") || OT_OPT("ignore-files"))
+        ot.no_files = OT_OPT("no-ignore-files");
     else if (OT_OPT("ignore-file")) {
         if (memchr(value.p, 0, value.n))
             return og_error("NUL in ignore file name");
