@@ -14,6 +14,7 @@ fn help() -> unit needs { stdout } {
     print("  -C --color-output     -M --monochrome-output  -e --exit-status");
     print("     --raw-output0      --tab  --indent N (-1 through 7)  --unbuffered");
     print("     --stream           --stream-errors         --seq");
+    print("     --debug-trace      --debug-trace=all      --debug-dump-disasm");
     print("  -f --from-file FILE   -L --library-path DIR");
     print("     --arg NAME TEXT    --argjson NAME JSON");
     print("     --slurpfile NAME FILE    --rawfile NAME FILE");

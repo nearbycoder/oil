@@ -16,9 +16,9 @@ static struct {
     size_t line;
     o_bool ready;
     int supplied, last, error;
-    int parsing, printing, indent, color;
+    int parsing, printing, indent, color, trace;
     o_bool exit_status, raw_input, raw_output, null_input, slurp, join, nul, unbuffered;
-    o_bool indent_set;
+    o_bool indent_set, disassemble;
 } oq;
 
 static char *oq_cstring(o_bytes text) {
@@ -71,6 +71,12 @@ static o_num o_jq_option(o_bytes name, o_bytes key, o_bytes value) {
         oq.parsing |= JV_PARSE_STREAMING;
     else if (OQ_IS("stream-errors"))
         oq.parsing |= JV_PARSE_STREAMING | JV_PARSE_STREAM_ERRORS;
+    else if (OQ_IS("debug-trace"))
+        oq.trace |= JQ_DEBUG_TRACE;
+    else if (OQ_IS("debug-trace=all"))
+        oq.trace |= JQ_DEBUG_TRACE_ALL;
+    else if (OQ_IS("debug-dump-disasm"))
+        oq.disassemble = 1;
     else if (OQ_IS("seq"))
         oq.parsing |= JV_PARSE_SEQ;
     else if (OQ_IS("raw-output"))
@@ -231,13 +237,17 @@ static o_num o_jq_init(o_bytes filter) {
         free(source);
         return oq.error = 3;
     }
+    if (oq.disassemble) {
+        jq_dump_disassembly(oq.vm, 0);
+        putchar_unlocked('\n');
+    }
     oq.input = jq_util_input_init(NULL, NULL);
     jq_util_input_set_parser(oq.input, oq.raw_input ? NULL : jv_parser_new(oq.parsing), oq.slurp);
     oq.printing |= oq.indent_set ? oq.indent : JV_PRINT_INDENT_FLAGS(2);
     const char *no_color = getenv("NO_COLOR");
     if (oq.color > 0 || (!oq.color && isatty(STDOUT_FILENO) && !(no_color && *no_color)))
         oq.printing |= JV_PRINT_COLOR;
-    if (!oq.raw_input && !oq.null_input && !oq.slurp && !oq.parsing &&
+    if (!oq.trace && !oq.raw_input && !oq.null_input && !oq.slurp && !oq.parsing &&
         !oq.unbuffered && !(oq.printing & (JV_PRINT_ASCII | JV_PRINT_COLOR)) &&
         oq_projection(source, oq.steps))
         oq.projection = source;
@@ -300,7 +310,7 @@ static int oq_runtime_error(jv message) {
 }
 
 static int oq_run(jv doc) {
-    jq_start(oq.vm, doc, 0);
+    jq_start(oq.vm, doc, oq.trace);
     for (;;) {
         jv value = jq_next(oq.vm);
         if (!jv_is_valid(value)) {

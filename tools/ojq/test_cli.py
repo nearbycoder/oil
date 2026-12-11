@@ -213,6 +213,15 @@ def main():
         compare(["--stream", "-c", "."], b'[1,{"x":2}]')
         compare(["--stream-errors", "."], b"[nope]")
         compare(["--seq", "."], b"\x1e1\n\x1e2\n")
+        for flags in (
+            ["--debug-trace"], ["--debug-trace=all"], ["--debug-dump-disasm"],
+            ["--debug-dump-disasm", "--debug-trace=all"],
+        ):
+            # Tracing needs the VM even for a directly projectable field.
+            compare([*flags, "-r", ".x"], b'{"x":"ok"}\n{"x":2}\n', check_stderr=True)
+            compare([*flags, "-c", "map(. + 2)"], b"[1,2]\n[]\n", check_stderr=True)
+            compare([*flags, "-n", "range(0; 3)"], check_stderr=True)
+            compare([*flags, "1+"], b"0", check_stderr=True)
         for option in (
             "tab",
             "sort-keys",
