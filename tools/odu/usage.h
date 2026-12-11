@@ -1,6 +1,7 @@
 // Native du engine. Options and paths may be borrowed Oil slices. Finish owns
 // traversal, output and cleanup, including after a rejected option or input.
 #pragma once
+#include <ctype.h>
 #include <limits.h>
 
 typedef struct {
@@ -16,14 +17,21 @@ typedef struct {
 
 typedef enum { OD_PHYSICAL, OD_ARGUMENTS, OD_LOGICAL } od_follow;
 
+typedef struct {
+    o_num unit;
+    unsigned human_base;
+    char suffix[4];
+} od_format;
+
 static struct {
     od_strings paths;
-    o_bool failed, all, apparent, bytes, inodes, total, separate, nul, summarize, depth_set;
-    o_bool count_links, one_fs;
+    o_bool failed, all, apparent, inodes, total, separate, nul, summarize, depth_set;
+    o_bool count_links, one_fs, upper_limit;
     od_follow follow;
+    od_format format;
     od_id *seen;
     size_t used, capacity;
-    o_num max_depth, grand;
+    o_num max_depth, grand, threshold;
 } od;
 
 static o_num od_error(const char *message) {
@@ -97,20 +105,117 @@ static o_num od_depth(o_bytes value) {
     return 0;
 }
 
+static const char od_prefixes[] = " KMGTPEZYRQ";
+
+// A bare unit such as MiB labels the output. A numeric multiplier, even 1,
+// requests just the rounded count. Thresholds accept signed magnitudes.
+static o_bool od_size(const char *s, od_format *out, o_bool *upper_limit) {
+    if (!upper_limit && *s == '\'')
+        ++s; // Grouping has no effect in the C locale.
+    if (!*s)
+        return 0;
+    *out = (od_format){.unit = 1};
+    if (!upper_limit) {
+        size_t len = strlen(s);
+        if (!strncmp("human-readable", s, len) || !strncmp("si", s, len)) {
+            out->human_base = *s == 's' ? 1000 : 1024;
+            return 1;
+        }
+    }
+    char *end;
+    errno = 0;
+    if (upper_limit) {
+        long long n = strtoll(s, &end, 0);
+        if (errno || (!n && *s == '-'))
+            return 0;
+        *upper_limit = n < 0;
+        out->unit = n < 0 ? -(o_num)n : (o_num)n;
+    } else {
+        const char *p = s;
+        while (isspace((unsigned char)*p))
+            ++p;
+        if (*p == '-')
+            return 0;
+        out->unit = strtoull(s, &end, 0);
+        if (errno)
+            return 0;
+    }
+    if (*end) {
+        if (!strchr(upper_limit ? "kKmMGTPEZYRQ" : "kKmMgGtTPEZY", *end))
+            return 0;
+        char prefix = toupper((unsigned char)*end);
+        size_t power = strchr(od_prefixes, prefix) - od_prefixes;
+        const char *suffix = end + 1;
+        o_bool decimal = !strcmp(suffix, "B") || !strcmp(suffix, "D");
+        if (!decimal && *suffix && strcmp(suffix, "iB"))
+            return 0;
+        if (end == s) {
+            out->unit = 1;
+            out->suffix[0] = prefix == 'K' && *suffix == 'B' ? 'k' : prefix;
+            if (*suffix != 'D')
+                strcpy(out->suffix + 1, suffix);
+        }
+        for (size_t i = 0; i < power; ++i) {
+            o_result n = o_checked_mul(out->unit, decimal ? 1000 : 1024);
+            if (!n.ok)
+                return 0;
+            out->unit = n.value;
+        }
+    }
+    return upper_limit ? out->unit <= (o_num)LLONG_MAX + *upper_limit : out->unit != 0;
+}
+
+static o_num od_size_option(o_bytes value, o_bool threshold) {
+    char *s = od_copy(value);
+    if (!s)
+        return 1;
+    od_format format;
+    o_bool valid = od_size(s, &format, threshold ? &od.upper_limit : NULL);
+    free(s);
+    if (!valid)
+        return od_error(threshold ? "invalid --threshold argument" : "invalid --block-size argument");
+    if (threshold)
+        od.threshold = format.unit;
+    else
+        od.format = format;
+    return 0;
+}
+
+static void od_units(void) {
+    if (!od.format.unit) {
+        const char *value = getenv("DU_BLOCK_SIZE");
+        if (!value)
+            value = getenv("BLOCK_SIZE");
+        if (!value)
+            value = getenv("BLOCKSIZE");
+        if (!value || !od_size(value, &od.format, NULL))
+            od.format = (od_format){.unit = getenv("POSIXLY_CORRECT") ? 512 : 1024};
+    }
+    if (od.inodes) {
+        od.format.unit = 1;
+        strcpy(od.format.suffix, strchr(od.format.suffix, 'B') ? "B" : "");
+    }
+}
+
 static o_num o_du_option(o_bytes name, o_bytes value) {
     if (od.failed)
         return 1;
 #define OD_OPT(s) o_equal(name, O_BYTES(s))
     if (OD_OPT("max-depth"))
         return od_depth(value);
+    if (OD_OPT("block-size") || OD_OPT("threshold"))
+        return od_size_option(value, OD_OPT("threshold"));
     if (value.n)
         return od_error("option does not take a value");
     if (OD_OPT("all"))
         od.all = 1;
     else if (OD_OPT("apparent-size"))
         od.apparent = 1;
-    else if (OD_OPT("bytes"))
-        od.apparent = od.bytes = 1;
+    else if (OD_OPT("bytes")) {
+        od.apparent = 1;
+        od.format = (od_format){.unit = 1};
+    } else if (OD_OPT("human-readable") || OD_OPT("si"))
+        od.format = (od_format){.unit = 1, .human_base = OD_OPT("si") ? 1000 : 1024};
     else if (OD_OPT("inodes"))
         od.inodes = 1;
     else if (OD_OPT("total"))
@@ -152,9 +257,43 @@ static o_num od_usage(const struct stat *st) {
     return n.ok ? n.value : ~0ULL;
 }
 
+static o_num od_ceil(o_num n, o_num unit) { return n / unit + (n % unit != 0); }
+
+static void od_human(o_num amount, unsigned base) {
+    if (amount < base) {
+        printf("%llu", amount);
+        return;
+    }
+    unsigned power = 1;
+    o_num unit = base;
+    while (amount / unit >= base) {
+        unit *= base;
+        ++power;
+    }
+    o_num rounded = od_ceil(amount, unit);
+    if (rounded == base) {
+        ++power;
+        printf("1.0");
+    } else if (rounded <= 10) {
+        // Only scale the remainder. Even the largest applicable unit (2^60)
+        // leaves room for the factor of ten without floating point rounding.
+        o_num tenths = amount / unit * 10 + od_ceil(amount % unit * 10, unit);
+        if (tenths == 100)
+            printf("10");
+        else
+            printf("%llu.%llu", tenths / 10, tenths % 10);
+    } else {
+        printf("%llu", rounded);
+    }
+    putchar(power == 1 && base == 1000 ? 'k' : od_prefixes[power]);
+}
+
 static void od_print(o_num amount, const char *path) {
-    o_num unit = od.bytes || od.inodes ? 1 : 1024;
-    printf("%llu\t%s%c", amount / unit + (amount % unit != 0), path, od.nul ? 0 : '\n');
+    if (od.format.human_base)
+        od_human(amount, od.format.human_base);
+    else
+        printf("%llu%s", od_ceil(amount, od.format.unit), od.format.suffix);
+    printf("\t%s%c", path, od.nul ? 0 : '\n');
 }
 
 static o_bool od_same(od_id a, od_id b) { return a.ino == b.ino && a.dev == b.dev; }
@@ -209,7 +348,8 @@ typedef struct {
 } od_walk;
 
 static void od_record(od_walk *w, o_num amount, o_bool directory) {
-    if ((!w->depth || directory || od.all) && w->depth <= od.max_depth)
+    o_bool show = od.upper_limit ? amount <= od.threshold : amount >= od.threshold;
+    if (show && (!w->depth || directory || od.all) && w->depth <= od.max_depth)
         od_print(amount, w->path);
     if (w->top && !(directory && od.separate))
         w->top->amount = o_sat_add(w->top->amount, amount);
@@ -333,6 +473,11 @@ static o_num o_du_finish(void) {
     if (!od.paths.len)
         o_du_input(O_BYTES("."));
     if (!od.failed) {
+        if (od.summarize && od.depth_set)
+            fprintf(stderr, "odu: warning: summarizing is the same as using --max-depth=0\n");
+        if (od.inodes && od.apparent)
+            fprintf(stderr, "odu: warning: options --apparent-size and -b are ineffective with --inodes\n");
+        od_units();
         for (size_t i = 0; i < od.paths.len; ++i)
             od_traverse(od.paths.items[i]);
         if (od.total)

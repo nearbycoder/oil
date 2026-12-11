@@ -108,6 +108,43 @@ def verify():
             (many / (str(i) + "-copy")).hardlink_to(many / str(i))
         check(["inodes", "all", "total"], ["many"])
         check(["inodes", "total"], ["many", "many/0", "many"])
+        for unit in ("human-readable", "si", "block-size=KiB", "block-size=1KB"):
+            check([unit, "inodes", "count-links", "total"], ["many"] * 3)
+
+        sizes = work / "sizes"
+        sizes.mkdir()
+        for size in (0, 1, 511, 512, 999, 1000, 1001, 1023, 1024, 1025, 1126, 1127, 1536,
+                     9900, 9901, 10137, 10138, 10240, 10241, 999000, 999001, 1047552,
+                     1047553, 1048576, 1048577, 1073741823, 1073741825):
+            with (sizes / str(size)).open("wb") as file:
+                file.truncate(size)
+        for spec in ("1", "3", "512", "1024", "1K", "1k", "K", "KB", "KiB", "MiB", "MB",
+                     "10kB", "2M", "g", "1TiB", "1E", "1EB", "0x100", "010", "+123", "'K",
+                     "18446744073709551615", "si", "human-readable"):
+            check(["bytes", "block-size=" + spec, "all", "total"], ["sizes"])
+        for options in (["human-readable"], ["si"], ["bytes", "si"], ["bytes", "human-readable"],
+                        ["human-readable", "bytes"], ["bytes", "block-size=1K", "si"],
+                        ["si", "block-size=3"], ["block-size=1M", "apparent-size"],
+                        ["block-size=3"], ["apparent-size", "inodes"]):
+            check([*options, "all", "total"], ["tree", "sizes"])
+        for threshold in ("0", "+0", "1", "-1", "1000", "1kB", "-1000", "K", "1KiB", "-1K",
+                          "1M", "-1MiB", "-9223372036854775808", "9223372036854775807"):
+            check(["apparent-size", "all", "total", "threshold=" + threshold], ["sizes"])
+        for options in (["inodes", "threshold=-2"], ["inodes", "threshold=3"],
+                        ["bytes", "threshold=1", "threshold=-1025"],
+                        ["separate-dirs", "threshold=4097"], ["threshold=-1"]):
+            check([*options, "all", "total"], ["tree"])
+        for option in ("block-size=0", "block-size=-1", "block-size=1B", "block-size=1Z",
+                       "block-size=1.5M", "block-size=18446744073709551616", "block-size=",
+                       "threshold=-0", "threshold=1g", "threshold=-K", "threshold=8E",
+                       "threshold=9223372036854775808", "threshold=-9223372036854775809"):
+            check([option, "total"], ["sizes"])
+        for variables in (dict(POSIXLY_CORRECT=""), dict(BLOCKSIZE="1"),
+                          dict(BLOCK_SIZE="1K", BLOCKSIZE="1"), dict(DU_BLOCK_SIZE="si"),
+                          dict(DU_BLOCK_SIZE="bad", BLOCK_SIZE="1"),
+                          dict(DU_BLOCK_SIZE="KiB", BLOCK_SIZE="7", POSIXLY_CORRECT="1")):
+            check(["apparent-size", "all"], ["sizes"], **variables)
+            check(["bytes", "all"], ["sizes"], **variables)
         # Descendant paths can exceed PATH_MAX even when the argument is short.
         long_root = work / "long"
         long_root.mkdir()
