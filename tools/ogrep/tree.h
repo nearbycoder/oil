@@ -116,8 +116,15 @@ static void ot_pop(ot_rule **rules, ot_rule *end) {
     }
 }
 
+// A nested repository cuts off inherited Git rules only. Each source has
+// its own stack because a parent .rgignore beats even a child's .ignore.
+enum { OT_RG, OT_DOT, OT_GIT, OT_EXCLUDE, OT_SCOPED, OT_EXTRA = OT_SCOPED, OT_SOURCES };
+
 static struct {
-    ot_rule *globs, *types, *ignore[4];
+    ot_rule *globs, *types, *ignore[OT_SOURCES];
+    char *absolute, *cwd;
+    size_t prefix, capacity, root_skip, cwd_len;
+    o_bool canonical;
     o_bool typed;
     o_bool no_dot, no_vcs, no_parent, no_require_git, no_exclude, ignore_case;
     pcre2_match_data *match;
@@ -128,16 +135,52 @@ static struct {
     o_num depth;
 } ot;
 
+// FTS preserves the spelling of the operand in its paths. Keep that
+// spelling for display, but match anchored ignore rules against the
+// canonical search root plus the relative name. Build it at most once
+// per entry and only if a scoped rule contains a slash.
+static const char *ot_absolute(const FTSENT *e) {
+    if (!ot.canonical) {
+        if (e->fts_pathlen < ot.root_skip)
+            return NULL;
+        const char *tail = e->fts_path + ot.root_skip;
+        size_t n = e->fts_pathlen - ot.root_skip;
+        if (n >= PTRDIFF_MAX - ot.prefix)
+            return NULL;
+        if (n + ot.prefix + 1 > ot.capacity) {
+            size_t needed = n + ot.prefix + 1;
+            size_t cap = needed < PTRDIFF_MAX / 2 ? needed * 2 : needed;
+            char *p = realloc(ot.absolute, cap);
+            if (!p)
+                return NULL;
+            ot.absolute = p;
+            ot.capacity = cap;
+        }
+        memcpy(ot.absolute + ot.prefix, tail, n + 1);
+        ot.canonical = 1;
+    }
+    return ot.absolute;
+}
+
 // A positive match bypasses implicit filtering. A negative match vetoes a path.
 static int ot_select(ot_rule *rules, const FTSENT *e) {
     const char *path = e->fts_path;
     if (path[0] == '.' && path[1] == '/')
         path += 2;
-    size_t length = strlen(path);
+    if (ot.cwd && !strncmp(path, ot.cwd, ot.cwd_len) && path[ot.cwd_len] == '/')
+        path += ot.cwd_len + 1;
     for (ot_rule *r = rules; r; r = r->next) {
-        if ((r->directory && e->fts_info != FTS_D) || length < r->base)
+        if (r->directory && e->fts_info != FTS_D)
             continue;
-        const char *text = r->relative ? path + r->base : e->fts_name;
+        const char *text = r->relative ? path : e->fts_name;
+        if (r->relative && r->base) {
+            const char *full = ot_absolute(e);
+            if (!full || strlen(full) < r->base) {
+                og_error("invalid ignore path");
+                return -1;
+            }
+            text = full + r->base;
+        }
         int rc = pcre2_match(r->code, (PCRE2_SPTR)text, strlen(text), 0, 0, ot.match, NULL);
         if (rc >= 0)
             return r->exclude ? -1 : 1;
@@ -152,6 +195,7 @@ static int ot_select(ot_rule *rules, const FTSENT *e) {
 static o_bool ot_skip(const FTSENT *e) {
     if (!e->fts_level)
         return 0;
+    ot.canonical = 0;
     o_bool dir = e->fts_info == FTS_D;
     if (ot.size_limited && e->fts_info == FTS_F && (o_num)e->fts_statp->st_size > ot.size)
         return 1;
@@ -165,7 +209,7 @@ static o_bool ot_skip(const FTSENT *e) {
         if (type < 0 || (!type && ot.typed))
             return 1;
     }
-    for (size_t i = 0; i < 4; i++) {
+    for (size_t i = 0; i < OT_SOURCES; i++) {
         int match = ot_select(ot.ignore[i], e);
         if (match)
             return match < 0;
@@ -210,22 +254,24 @@ static void ot_load(ot_rule **rules, const char *path, size_t base, o_bool expli
 // Keep .rgignore, .ignore and Git rules at distinct precedence levels.
 typedef struct ot_scope {
     struct ot_scope *up;
-    ot_rule *saved[3];
+    ot_rule *saved[OT_SCOPED];
     int depth;
-    o_bool git;
+    o_bool git, boundary;
 } ot_scope;
 
 static void ot_leave(ot_scope **scope, int depth) {
     while (*scope && (*scope)->depth >= depth) {
         ot_scope *old = *scope;
         *scope = old->up;
-        for (size_t i = 0; i < 3; i++)
-            ot_pop(&ot.ignore[i], old->saved[i]);
+        for (size_t i = 0; i < OT_SCOPED; i++) {
+            ot_pop(&ot.ignore[i], i >= OT_GIT && old->boundary ? NULL : old->saved[i]);
+            ot.ignore[i] = old->saved[i];
+        }
         free(old);
     }
 }
 
-static o_num ot_enter(ot_scope **scope, const char *path, int depth) {
+static o_num ot_enter(ot_scope **scope, const char *path, int depth, size_t base) {
     if (ot.no_dot && ot.no_vcs)
         return 0;
     size_t n = strlen(path);
@@ -245,26 +291,84 @@ static o_num ot_enter(ot_scope **scope, const char *path, int depth) {
     memcpy(file, path, n);
     if (n && path[n - 1] != '/')
         file[n++] = '/';
-    size_t base = n - (n >= 2 && !memcmp(file, "./", 2) ? 2 : 0);
-    strcpy(file + n, ".git");
-    o_bool root = !ot.no_vcs && access(file, F_OK) == 0;
+    o_bool root = 0;
+    if (!ot.no_vcs) {
+        strcpy(file + n, ".git");
+        root = access(file, F_OK) == 0;
+        if (!root) {
+            strcpy(file + n, ".jj");
+            root = access(file, F_OK) == 0;
+        }
+    }
     node->git = root || (node->up && node->up->git);
+    node->boundary = root && !ot.no_require_git;
+    if (node->boundary)
+        ot.ignore[OT_GIT] = ot.ignore[OT_EXCLUDE] = NULL;
+    // --no-ignore-parent suppresses inherited files, while a repository
+    // marker in an ancestor still enables the local .gitignore.
+    if (depth < 0 && ot.no_parent) {
+        free(file);
+        return 0;
+    }
     if (!ot.no_vcs && (node->git || ot.no_require_git)) {
         if (root && !ot.no_exclude) {
             strcpy(file + n, ".git/info/exclude");
-            ot_load(&ot.ignore[2], file, base, 0);
+            ot_load(&ot.ignore[OT_EXCLUDE], file, base, 0);
         }
         strcpy(file + n, ".gitignore");
-        ot_load(&ot.ignore[2], file, base, 0);
+        ot_load(&ot.ignore[OT_GIT], file, base, 0);
     }
     if (!ot.no_dot) {
         strcpy(file + n, ".ignore");
-        ot_load(&ot.ignore[1], file, base, 0);
+        ot_load(&ot.ignore[OT_DOT], file, base, 0);
         strcpy(file + n, ".rgignore");
-        ot_load(&ot.ignore[0], file, base, 0);
+        ot_load(&ot.ignore[OT_RG], file, base, 0);
     }
     free(file);
     return 0;
+}
+
+static void ot_problem(const char *path, int error);
+
+// Enter ancestors from the filesystem root down, then let FTS handle
+// all descendants. All ancestors are released together after this operand.
+static o_num ot_directory(ot_scope **scope, const FTSENT *e) {
+    if (ot.no_dot && ot.no_vcs)
+        return 0;
+    if (e->fts_level) {
+        size_t suffix = e->fts_pathlen - ot.root_skip;
+        return ot_enter(scope, e->fts_path, e->fts_level, ot.prefix + suffix + 1);
+    }
+    char *resolved = realpath(e->fts_path, NULL);
+    if (!resolved) {
+        ot_problem(e->fts_path, errno);
+        return 2;
+    }
+    size_t n = strlen(resolved);
+    ot.absolute = realloc(resolved, n + 2);
+    if (!ot.absolute) {
+        free(resolved);
+        return og_error("allocation failed");
+    }
+    ot.capacity = n + 2;
+    ot.root_skip = e->fts_pathlen + (e->fts_path[e->fts_pathlen - 1] != '/');
+    if (n > 1 && (!ot.no_parent || !ot.no_vcs)) {
+        if (ot_enter(scope, "/", -1, 1))
+            return 2;
+        for (size_t i = 1; i < n; i++) {
+            if (ot.absolute[i] != '/')
+                continue;
+            ot.absolute[i] = 0;
+            if (ot_enter(scope, ot.absolute, -1, i + 1))
+                return 2;
+            ot.absolute[i] = '/';
+        }
+    }
+    if (n > 1)
+        ot.absolute[n++] = '/';
+    ot.absolute[n] = 0;
+    ot.prefix = n;
+    return ot_enter(scope, e->fts_path, 0, n);
 }
 
 static o_num o_tree_option(o_bytes name, o_bytes value) {
@@ -286,14 +390,14 @@ static o_num o_tree_option(o_bytes name, o_bytes value) {
     else if (OT_OPT("ignore-file-case-insensitive") || OT_OPT("no-ignore-file-case-insensitive"))
         ot.ignore_case = OT_OPT("ignore-file-case-insensitive");
     else if (OT_OPT("no-ignore-files"))
-        ot_pop(&ot.ignore[3], NULL);
+        ot_pop(&ot.ignore[OT_EXTRA], NULL);
     else if (OT_OPT("ignore-file")) {
         if (memchr(value.p, 0, value.n))
             return og_error("NUL in ignore file name");
         char *file = og_copy(value);
         if (!file)
             return og_error("allocation failed");
-        ot_load(&ot.ignore[3], file, 0, 1);
+        ot_load(&ot.ignore[OT_EXTRA], file, 0, 1);
         free(file);
     } else if (OT_OPT("glob") || OT_OPT("iglob")) {
         if (ot_add(&ot.globs, (const char *)value.p, value.n, 0, 0, OT_OPT("iglob")))
@@ -418,6 +522,10 @@ static o_num o_tree_input(o_bytes path) {
     char *root = og_copy(path);
     if (!root)
         return og_error("allocation failed");
+    if (!ot.cwd && root[0] == '/') {
+        ot.cwd = getcwd(NULL, 0);
+        ot.cwd_len = ot.cwd ? strlen(ot.cwd) : 0;
+    }
     char *paths[] = {root, NULL};
     FTS *walker =
         fts_open(paths, FTS_NOCHDIR | (ot.follow ? FTS_LOGICAL : FTS_PHYSICAL | FTS_COMFOLLOW),
@@ -455,10 +563,7 @@ static o_num o_tree_input(o_bytes path) {
                 fts_set(walker, e, FTS_SKIP);
                 continue;
             }
-            if (!e->fts_level && !ot.no_parent && root[0] != '/' && strcmp(root, ".") &&
-                strcmp(root, "./"))
-                ot_enter(&scope, ".", -1);
-            if (ot_enter(&scope, e->fts_path, e->fts_level)) {
+            if (ot_directory(&scope, e)) {
                 status = 2;
                 break;
             }
@@ -478,6 +583,8 @@ static o_num o_tree_input(o_bytes path) {
         }
     }
     ot_leave(&scope, -1);
+    free(ot.absolute);
+    ot.absolute = NULL;
     if (fts_close(walker)) {
         ot_problem(root, errno);
         status = 2;
@@ -496,8 +603,9 @@ static o_num o_tree_default(void) {
 static o_num o_tree_finish(void) {
     ot_pop(&ot.types, NULL);
     ot_pop(&ot.globs, NULL);
-    for (size_t i = 0; i < 4; i++)
+    for (size_t i = 0; i < OT_SOURCES; i++)
         ot_pop(&ot.ignore[i], NULL);
+    free(ot.cwd);
     pcre2_match_data_free(ot.match);
     memset(&ot, 0, sizeof ot);
     return o_search_finish();

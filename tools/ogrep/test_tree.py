@@ -1,5 +1,6 @@
 """Differential tests for tree.h against single-threaded ripgrep."""
 
+import os
 import subprocess
 import tempfile
 from pathlib import Path
@@ -7,11 +8,59 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 
 
+def repositories(check, root):
+    """Exercise every ignore layer, including sibling restoration after a nested repo."""
+    nested = root / "a/b/c"
+    for folder in [nested, nested / "inner", nested / "sibling"]:
+        folder.mkdir(parents=True, exist_ok=True)
+        for name in ["a.rs", "x.c", "z.md", "obj.o", "drop.log", "keep", "hide"]:
+            (folder / name).write_text("match\n")
+    (root / ".git/info").mkdir(parents=True)
+    (root / ".git/info/exclude").write_text("*.md\n")
+    (root / ".gitignore").write_text("/a/b/c/x.c\n*.rs\n")
+    (root / ".ignore").write_text("*.o\n")
+    (root / ".rgignore").write_text("drop.log\n")
+    (root / "a/.gitignore").write_text("!*.rs\n")
+    (root / "a/b/.gitignore").write_text("c/hide\n")
+    (nested / ".gitignore").write_text("sibling/x.c\n")
+    (nested / ".ignore").write_text("!drop.log\n")
+    options = ["files", "sort=path"]
+    for cwd, operand in [
+        (root, "a/b/c"),
+        (root, nested),
+        (root, "./a/b/c/"),
+        (nested.parent, "c"),
+        (nested, "."),
+        (nested, "../c"),
+    ]:
+        check(options, operand, cwd=cwd, exact=True)
+        check([*options, "no-ignore-parent"], operand, cwd=cwd, exact=True)
+    check(options, cwd=nested, exact=True)
+    check([*options, "glob=a/b/c/*"], nested, cwd=root, exact=True)
+    check(["regexp=match", "sort=path"], nested, cwd=root, exact=True)
+
+    for marker in [".git", ".jj"]:
+        repo = nested / "inner" / marker
+        repo.mkdir()
+        if marker == ".git":
+            (repo / "info").mkdir()
+            (repo / "info/exclude").write_text("keep\n")
+        for extra in [
+            [], ["no-ignore-parent"], ["no-ignore-dot"], ["no-ignore-exclude"],
+            ["no-ignore-vcs"], ["no-require-git"], ["no-ignore"], ["sortr=path"],
+        ]:
+            check([*options, *extra], "a/b/c", cwd=root, exact=True)
+        repo.rename(repo.with_name(".old-" + marker[1:]))
+    check(options, "a/b/c/inner", "a/b/c/sibling", cwd=root, exact=True)
+    check(options, "a/b/c", "a/b", cwd=root, exact=True)
+
+
 def verify():
     with tempfile.TemporaryDirectory() as tmp:
         binary = Path(tmp) / "tree"
+        flags = ["-fsanitize=address,undefined", "-fno-sanitize-recover=all"] if os.getenv("OGREP_SANITIZE") else []
         subprocess.run(
-            ["clang", "-std=gnu11", "-O2", HERE / "test_tree.c", "-o", binary, "-lpcre2-8"],
+            ["clang", "-std=gnu11", "-O2", *flags, HERE / "test_tree.c", "-o", binary, "-lpcre2-8"],
             check=True,
         )
         root = Path(tmp) / "fixture"
@@ -24,14 +73,17 @@ def verify():
         (root / "dir/cycle").symlink_to("..")
         num = 0
 
-        def check(options, *operands, exact=False):
+        env = dict(os.environ, HOME=tmp, XDG_CONFIG_HOME=tmp + "/.config", LC_ALL="C")
+
+        def check(options, *operands, exact=False, cwd=root):
             nonlocal num
             num += 1
 
             def run(command):
                 result = subprocess.run(
                     [*command, "--", *operands],
-                    cwd=root,
+                    cwd=cwd,
+                    env=env,
                     capture_output=True,
                     stdin=subprocess.DEVNULL,
                     timeout=10,
@@ -133,6 +185,7 @@ def verify():
         check(["files"], ".")
         (root / ".ignore").write_text("*.TXT\\n")
         check(["files", "ignore-file-case-insensitive"], ".")
+        repositories(check, Path(tmp) / "repository")
         print(f"{num} traversal parity checks passed")
 
 
