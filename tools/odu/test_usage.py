@@ -1,12 +1,73 @@
 """Check the native usage engine against installed GNU du on the same tree."""
 
 import os
+import resource
 import subprocess
 import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 OUT = HERE.parents[1] / "out"
+
+
+def check_descriptor_budget(work, binary, env):
+    # Three standard streams, a --files0-from reader and four directories.
+    # Give the oracle its normal limits so it can supply every output row.
+    def limit():
+        resource.setrlimit(resource.RLIMIT_NOFILE, (8, 8))
+
+    root = work / "deep"
+    root.mkdir()
+    outside = work / "outside"
+    outside.mkdir()
+    (outside / "other").write_bytes(b"elsewhere")
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        # Pass PATH_MAX and the descriptor budget independently. Both
+        # direct children and links have pending siblings on the way up.
+        for depth in range(64):
+            name = "cut" if depth == 32 else "d" * 80
+            os.mkdir(name, dir_fd=fd)
+            child = os.open(name, os.O_RDONLY | os.O_DIRECTORY, dir_fd=fd)
+            if depth % 4 == 0:
+                for link in ("first", "second"):
+                    os.symlink(outside, link, dir_fd=fd)
+            for leaf in ("one", "skip", "two"):
+                with os.fdopen(os.open(leaf, os.O_CREAT | os.O_WRONLY, dir_fd=fd), "wb") as f:
+                    f.write(b"x" * (1 + depth))
+            os.close(fd)
+            fd = child
+    finally:
+        os.close(fd)
+    (work / "roots").write_bytes(b"deep/\0outside\0")
+    cases = [
+        ["bytes", "all", "total"],
+        ["inodes", "all", "dereference", "null"],
+        ["bytes", "dereference", "count-links", "all", "total"],
+        ["block-size=1", "separate-dirs", "exclude=skip", "total"],
+        ["apparent-size", "time", "time-style=+%s.%N", "max-depth=16"],
+        ["inodes", "dereference-args", "all", "exclude=second", "total"],
+        ["inodes", "dereference", "count-links", "summarize"],
+    ]
+    for flags in cases:
+        options = [*flags, "files0-from=roots"]
+        # GNU du uses full path lookups under -L. Test its logical
+        # traversal within PATH_MAX, and its physical traversal beyond it.
+        if "dereference" in flags:
+            options.append("exclude=cut")
+        expected = subprocess.run(["du", *["--" + flag for flag in options]], cwd=work, env=env,
+                                  check=True, capture_output=True, timeout=15)
+        actual = subprocess.run([binary, *options, "--"], cwd=work, env=env, preexec_fn=limit,
+                                capture_output=True, timeout=15)
+        assert actual.returncode == 0 and not actual.stderr, (options, actual.stderr)
+        assert actual.stdout == expected.stdout, (options, len(actual.stdout), len(expected.stdout))
+    # The Oil walker can also resolve links beyond PATH_MAX. Each of 32
+    # aliases contributes the target directory and its one file with -l.
+    logical = subprocess.run([binary, "inodes", "dereference", "count-links", "summarize",
+                              "--", "deep/"], cwd=work, env=env, preexec_fn=limit, check=True,
+                             capture_output=True, timeout=15)
+    assert logical.stdout == b"321\tdeep/\n" and not logical.stderr, logical
+    return len(cases)
 
 
 def check_time_formats(work, check):
@@ -396,6 +457,7 @@ def verify():
             check(["inodes"], ["long"])
         finally:
             os.close(fd)
+        checked += check_descriptor_budget(work, binary, env)
         if Path("/dev/full").exists():
             with open("/dev/full", "wb") as full:
                 failed = subprocess.run([binary, "--", "tree"], cwd=work, stdout=full,

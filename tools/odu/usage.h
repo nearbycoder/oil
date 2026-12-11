@@ -690,10 +690,13 @@ static o_bool od_duplicate(od_id id) {
 // names produced while descending a tree to exceed PATH_MAX.
 typedef struct od_dir {
     struct od_dir *parent;
+    int fd;
     DIR *stream;
     size_t length;
     od_tally value;
     od_id id;
+    od_strings pending;
+    size_t next;
 } od_dir;
 
 typedef struct {
@@ -701,6 +704,96 @@ typedef struct {
     char *path;
     size_t cap, depth;
 } od_walk;
+
+static void od_close_dir(od_dir *dir, const char *path) {
+    if (dir->fd >= 0 && (dir->stream ? closedir(dir->stream) : close(dir->fd)))
+        od_path_error("closing directory", path);
+    dir->stream = NULL;
+    dir->fd = -1;
+}
+
+static const char *od_next(od_dir *dir, char *path) {
+    if (!dir->stream)
+        return dir->next < dir->pending.len ? dir->pending.items[dir->next++] : NULL;
+    for (;;) {
+        errno = 0;
+        struct dirent *entry = readdir(dir->stream);
+        if (!entry) {
+            if (errno) {
+                path[dir->length] = 0;
+                od_path_error("reading directory", path);
+            }
+            return NULL;
+        }
+        const char *name = entry->d_name;
+        if (strcmp(name, ".") && strcmp(name, ".."))
+            return name;
+    }
+}
+
+// Keep two directory anchors and at most two transient descriptors, even
+// for paths longer than PATH_MAX. Save unread siblings in directory order
+// rather than relying on a directory cookie surviving close and reopen.
+static void od_suspend(od_dir *dir, char *path) {
+    char saved = path[dir->length];
+    path[dir->length] = 0;
+    if (dir->stream) {
+        const char *name;
+        while ((name = od_next(dir, path))) {
+            if (od_append(&dir->pending, (o_bytes){(const unsigned char *)name, strlen(name)}))
+                break;
+        }
+    }
+    od_close_dir(dir, path);
+    path[dir->length] = saved;
+}
+
+static int od_checked_dir(int fd, od_id expected) {
+    if (fd < 0)
+        return -1;
+    struct stat st;
+    if (fstat(fd, &st) == 0) {
+        if (expected.dev == st.st_dev && expected.ino == st.st_ino)
+            return fd;
+        errno = ESTALE;
+    }
+    int error = errno;
+    close(fd);
+    errno = error;
+    return -1;
+}
+
+// Replay the logical path from an open ancestor, one component at a time,
+// and verify the destination before using any of its pending names.
+static int od_resume(od_dir *dir, char *path) {
+    int flags = O_RDONLY | O_DIRECTORY | O_CLOEXEC;
+    od_dir *anchor = dir->parent;
+    while (anchor->fd < 0)
+        anchor = anchor->parent;
+    if (od.follow != OD_LOGICAL)
+        flags |= O_NOFOLLOW;
+    int fd = anchor->fd;
+    char *part = path + anchor->length + 1;
+    for (;;) {
+        char *slash = strchr(part, '/');
+        if (slash)
+            *slash = 0;
+        int next = openat(fd, part, flags);
+        int error = errno;
+        if (slash)
+            *slash = '/';
+        if (fd != anchor->fd)
+            close(fd);
+        if (next < 0) {
+            errno = error;
+            return -1;
+        }
+        if (!slash)
+            return od_checked_dir(next, dir->id);
+        part = slash + 1;
+        fd = next;
+    }
+}
 
 static void od_record(od_walk *w, od_tally value, o_bool directory) {
     if (!od.recorded) {
@@ -766,7 +859,10 @@ static void od_visit(od_walk *w, int parent, const char *name, size_t length) {
         od_error("allocation failed");
         return;
     }
-    *dir = (od_dir){w->top, stream, length, value, id};
+    if (w->depth >= 3)
+        od_suspend(w->top, w->path);
+    *dir = (od_dir){.parent = w->top, .fd = fd, .stream = stream, .length = length,
+                    .value = value, .id = id};
     w->top = dir;
     w->depth++;
 }
@@ -787,23 +883,35 @@ static void od_traverse(char *root) {
     od_visit(&w, AT_FDCWD, root, len);
     while (w.top) {
         od_dir *dir = w.top;
-        errno = 0;
-        struct dirent *entry = readdir(dir->stream);
-        if (!entry) {
+        const char *name = od_next(dir, w.path);
+        if (!name) {
             w.path[dir->length] = 0;
-            if (errno)
-                od_path_error("reading directory", w.path);
-            if (closedir(dir->stream))
-                od_path_error("closing directory", w.path);
+            od_dir *parent = dir->parent;
+            o_bool resume = parent && parent->fd < 0 && parent->next < parent->pending.len;
+            // A symlink may lead out of the tree. Only use ".." when
+            // its identity matches the logical parent we left behind.
+            if (resume && dir->fd >= 0) {
+                int fd = openat(dir->fd, "..", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+                parent->fd = od_checked_dir(fd, parent->id);
+            }
+            od_close_dir(dir, w.path);
+            if (resume && parent->fd < 0) {
+                char saved = w.path[parent->length];
+                w.path[parent->length] = 0;
+                parent->fd = od_resume(parent, w.path);
+                if (parent->fd < 0) {
+                    od_path_error("cannot reopen directory", w.path);
+                    parent->next = parent->pending.len;
+                }
+                w.path[parent->length] = saved;
+            }
             w.top = dir->parent;
             w.depth--;
             od_record(&w, dir->value, 1);
+            od_free_strings(&dir->pending);
             free(dir);
             continue;
         }
-        const char *name = entry->d_name;
-        if (!strcmp(name, ".") || !strcmp(name, ".."))
-            continue;
         size_t start = dir->length + (w.path[dir->length - 1] != '/');
         size_t n = strlen(name);
         if (start > PTRDIFF_MAX - n - 1) {
@@ -823,7 +931,7 @@ static void od_traverse(char *root) {
         }
         w.path[start - 1] = '/';
         memcpy(w.path + start, name, n + 1);
-        od_visit(&w, dirfd(dir->stream), name, len);
+        od_visit(&w, dir->fd, name, len);
     }
     free(w.path);
 }
