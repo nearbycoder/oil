@@ -74,18 +74,32 @@ fn csv_append(reader: u64, byte: u64) -> unit needs { native } {
     }
 }
 
+// Modes 0, 1, 2 and 3 mean start, unquoted, quoted and after quote.
+// Mode 3 waits for a second quote, a delimiter, a line end or EOF.
 fn csv_byte(reader: u64, byte: u64) -> unit needs { native } {
-    if byte == csv_get(reader, 1) {
-        csv_next_field(reader)
+    let mode = csv_get(reader, 7);
+    if mode == 2 {
+        if byte == 34 { csv_put(reader, 7, 3) } else { csv_append(reader, byte) }
     } else {
-        if byte == 10 {
-            csv_end_row(reader)
+        if byte == csv_get(reader, 1) {
+            csv_next_field(reader)
         } else {
-            if byte == 34 || byte == 13 {
-                csv_fail(reader, 5)
+            if byte == 10 {
+                csv_end_row(reader)
             } else {
-                csv_put(reader, 7, 1);
-                csv_append(reader, byte)
+                if byte == 34 {
+                    if mode == 1 { csv_fail(reader, 5) } else {
+                        csv_put(reader, 7, 2);
+                        if mode == 3 { csv_append(reader, 34) }
+                    }
+                } else {
+                    if mode == 3 || byte == 13 {
+                        csv_fail(reader, 6)
+                    } else {
+                        csv_put(reader, 7, 1);
+                        csv_append(reader, byte)
+                    }
+                }
             }
         }
     }
@@ -103,10 +117,12 @@ fn csv_resume(reader: u64) -> unit needs { native } {
 }
 
 fn csv_eof(reader: u64) -> unit needs { native } {
-    if csv_get(reader, 5) > 0 || csv_get(reader, 7) != 0 {
-        csv_end_row(reader)
-    } else {
-        csv_put(reader, 9, 2)
+    if csv_get(reader, 7) == 2 { csv_fail(reader, 7) } else {
+        if csv_get(reader, 5) > 0 || csv_get(reader, 7) != 0 {
+            csv_end_row(reader)
+        } else {
+            csv_put(reader, 9, 2)
+        }
     }
 }
 

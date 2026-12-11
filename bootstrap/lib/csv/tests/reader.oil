@@ -56,5 +56,28 @@ fn main() -> unit needs { native } {
     expect(value(csv_feed(r, 0, n2, false)), n2);
     field(r, 0, "x");
     field(r, 1, "");
-    field(r, 2, ",y")
+    field(r, 2, ",y");
+    let encoded = fill("\"a\r\nb,c\",\"d\"\"e\",\"\"");
+    // A page can end on either side of the doubled quote, inside CRLF,
+    // after the closing quote or between fields.
+    for split in range(wrap_add(encoded, 1)) {
+        let quoted = value(csv_init(r, 44, 3, 9));
+        expect(value(csv_feed(r, 0, split, false)), split);
+        require_true(!csv_ready(r));
+        let rest = wrap_sub(encoded, split);
+        expect(value(csv_feed(r, split, rest, true)), rest);
+        expect(csv_fields(r), 3);
+        field(r, 0, "a\r\nb,c");
+        field(r, 1, "d\"e");
+        field(r, 2, "")
+    };
+    let small = value(csv_init(r, 44, 1, 0));
+    expect(value(csv_feed(r, 0, fill("\"\""), true)), 2);
+    field(r, 0, "");
+    let error1 = value(csv_init(r, 44, 2, 8));
+    reject(csv_feed(r, 0, fill("a\"b"), true), 5);
+    let error2 = value(csv_init(r, 44, 2, 8));
+    reject(csv_feed(r, 0, fill("\"a\" x"), true), 6);
+    let error3 = value(csv_init(r, 44, 2, 8));
+    reject(csv_feed(r, 0, fill("\"a\"\""), true), 7)
 }
