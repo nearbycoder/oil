@@ -1226,6 +1226,10 @@ static aw_value aw_field_value(size_t i) {
     aw_value *v = &aw.fields[i];
     if (v->kind == AW_SPAN)
         *v = aw_input(v->text[v->len] ? aw_copy(&aw.saved, v->text, v->len) : v->text);
+    // The string used for $0 can be rounded by CONVFMT. Arithmetic on
+    // the assigned field still sees the original numeric value.
+    if (v->kind == AW_NUM)
+        return aw_num(v->number);
     return *v;
 }
 static size_t aw_field_index(aw_node *n) {
@@ -1352,13 +1356,14 @@ static void aw_rebuild(void) {
     for (size_t i = 1; i < aw.count; i++) {
         if (i > 1)
             aw_put(&buf, ofs, len);
-        const char *s = aw_field_value(i).text;
+        const char *s = aw_text(aw_field_value(i));
         aw_put(&buf, s, strlen(s));
     }
     aw.fields[0] = aw_str(buf.data ? aw_copy(&aw.saved, buf.data, buf.len) : "");
 }
-static void aw_store_field(size_t i, const char *s) {
-    aw_value value = aw_str(aw_copy(&aw.saved, s, strlen(s)));
+static void aw_store_field(size_t i, aw_value value) {
+    const char *s = aw_text(value);
+    value.text = aw_copy(&aw.saved, s, strlen(s));
     if (!i)
         aw_set_record(value);
     else {
@@ -1388,7 +1393,7 @@ static aw_value aw_substitute(aw_node *n, int global) {
     if (!target || target->op == '$') {
         if (target)
             field = aw_writable_field(aw_double(aw_eval(target->a)));
-        s = field ? aw_field_value(field).text : aw_record();
+        s = field ? aw_text(aw_field_value(field)) : aw_record();
     } else if (target->op == AW_LITERAL || target->op == AW_NUMBER) {
         // As in gawk, substitutions on constants only return a count.
         s = aw_text(aw_eval(target));
@@ -1432,7 +1437,7 @@ static aw_value aw_substitute(aw_node *n, int global) {
         }
         aw_set(var, value);
     } else if (!target || target->op == '$')
-        aw_store_field(field, buf.data);
+        aw_store_field(field, value);
     return aw_num(count);
 }
 static aw_value aw_sprintf(aw_node *arg, size_t *length);
@@ -1627,7 +1632,7 @@ static double aw_compound(aw_node *n) {
     if (n->a->op == '$') {
         size_t i = aw_writable_field(aw_index_expr(n->a->a));
         double result = aw_arithmetic(op, aw_field_number(i), b);
-        aw_store_field(i, aw_text(aw_num(result)));
+        aw_store_field(i, aw_num(result));
         return result;
     }
     aw_var *v = aw_slot(n->a);
@@ -1718,17 +1723,27 @@ static aw_value aw_eval_body(aw_node *n) {
     case AW_DEC:
     case AW_PREINC:
     case AW_PREDEC: {
+        int step = n->op == AW_INC || n->op == AW_PREINC ? 1 : -1;
+        int postfix = n->op == AW_INC || n->op == AW_DEC;
+        if (n->a->op == '$') {
+            // Evaluate the index once, including any side effects in $(i++).
+            size_t i = aw_writable_field(aw_index_expr(n->a->a));
+            double prev = aw_field_number(i);
+            aw_value changed = aw_num(prev + step);
+            aw_store_field(i, changed);
+            return postfix ? aw_num(prev) : changed;
+        }
         aw_var *var = aw_slot(n->a);
         double prev = aw_double(var->value);
-        aw_store_var(var, aw_num(prev + (n->op == AW_INC || n->op == AW_PREINC ? 1 : -1)));
-        return n->op == AW_INC || n->op == AW_DEC ? aw_num(prev) : var->value;
+        aw_store_var(var, aw_num(prev + step));
+        return postfix ? aw_num(prev) : var->value;
     }
     case '=': {
         aw_value right = aw_eval(n->b);
         if (n->a->op != '$')
             return aw_store_var(aw_slot(n->a), right);
         size_t i = aw_writable_field(aw_index_expr(n->a->a));
-        aw_store_field(i, aw_text(right));
+        aw_store_field(i, right);
         return right;
     }
     case AW_SET:

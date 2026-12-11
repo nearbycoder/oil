@@ -167,6 +167,18 @@ def csv_cases():
 # Exercise numeric and string reads of the same inputs, including the field
 # immediately before a separator that could itself continue a number.
 FIELD_CASES = [
+    (['BEGIN{OFS="/"} {i=2; x=$(i++)++; print i,x,$2,$3,$0}'], "x 004 z\ny -5\n"),
+    (['{$2=1/3; print $2,$0,($2==1/3),($2<0.4); $2*=3; print $2,($2==1)}'], "a 003\n"),
+    (['{$0=1/3; print $0,NF,($0==1/3),($1==1/3),($0<0.4)}'], "data\n"),
+    (['{$3=$2;print ($3==4),$0,$3}'], "a 003\nb -1\nc 004\n"),
+    (['{$2=123; print sub(/2/,"4",$2),$2,$0}'], "a 003\n"),
+    (['BEGIN{$1++; print NF,$1,$0}'], ""),
+    *[
+        (['BEGIN{OFS="/"} {i=2; x=' + expr + '; print i,x,$1,$2,$3,NF,$0,($2<10),($2?1:0)}'],
+         "x 004 z\ny -5\nxy -1\nabc\n\n")
+        for expr in ["$1++", "++$1", "$0++", "--$0", "$(i++)++", "++$(i++)", "$i++",
+                     "++$i", "$10++", "--$10", "$2--", "--$2", "$(++i)++"]
+    ],
     (
         ["-F", ",", '{a+=$2; b-=$1; c+=($1+$2)*$3; print a,b,c,$1,$2,$3,NF} '
          'END {print a,b,c,$0,$NF}'],
