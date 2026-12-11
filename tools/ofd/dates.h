@@ -120,3 +120,161 @@ static o_bool ofd_calendar(const char *p, struct timespec *cutoff) {
     *cutoff = (struct timespec){seconds - offset, nanos};
     return 1;
 }
+
+// A relative date is a calendar displacement followed by a clock duration.
+// Keep months and days distinct from seconds to preserve month ends and DST.
+enum ofd_unit {
+    OFD_YEAR, OFD_MONTH, OFD_WEEK, OFD_DAY, OFD_HOUR, OFD_MINUTE,
+    OFD_SECOND, OFD_MILLISECOND, OFD_MICROSECOND, OFD_NANOSECOND, OFD_NO_UNIT
+};
+
+static int ofd_span_unit(const char **pos, o_bool iso, o_bool clock) {
+    const char *p = *pos;
+    if (iso) {
+        const char *keys = clock ? "HMS" : "YMWD";
+        const char *key = *p ? strchr(keys, *p >= 'a' && *p <= 'z' ? *p - 32 : *p) : NULL;
+        if (!key)
+            return OFD_NO_UNIT;
+        *pos = p + 1;
+        return (clock ? OFD_HOUR : OFD_YEAR) + (key - keys);
+    }
+    static const char *const aliases[] = {
+        "y yr yrs year years", "mo mos month months", "w wk wks week weeks",
+        "d day days", "h hr hrs hour hours", "m min mins minute minutes",
+        "s sec secs second seconds", "ms msec msecs milli millis millisecond milliseconds",
+        "us usec usecs µs µsec µsecs micro micros microsecond microseconds",
+        "ns nsec nsecs nano nanos nanosecond nanoseconds",
+    };
+    p += strspn(p, " \t\n\r\f");
+    size_t n = strcspn(p, " \t\n\r\f,0123456789");
+    for (int i = OFD_YEAR; i < OFD_NO_UNIT; i++) {
+        const char *name = aliases[i];
+        while (*name) {
+            size_t len = strcspn(name, " ");
+            if (len == n && !memcmp(name, p, n)) {
+                *pos = p + n;
+                return i;
+            }
+            name += len + (name[len] != 0);
+        }
+    }
+    return OFD_NO_UNIT;
+}
+
+static int64_t ofd_span_number(const char **pos) {
+    const char *p = *pos;
+    if (!ofd_digit(*p))
+        return -1;
+    int64_t amount = 0;
+    while (ofd_digit(*p)) {
+        int digit = *p++ - '0';
+        if (amount > (INT64_MAX - digit) / 10)
+            return -1;
+        amount = amount * 10 + digit;
+    }
+    *pos = p;
+    return amount;
+}
+
+static o_bool ofd_duration(const char *p, struct timespec *cutoff) {
+    o_bool signed_span = *p == '-' || *p == '+';
+    int direction = *p == '-' ? 1 : -1;
+    p += signed_span;
+    o_bool iso = *p == 'p' || *p == 'P', clock = 0;
+    p += iso;
+    int last = -1;
+    int64_t amount[OFD_NO_UNIT] = {0};
+    int fraction = 0;
+    while (*p) {
+        if (iso && !clock && (*p == 'T' || *p == 't')) {
+            clock = 1;
+            p++;
+        }
+        int64_t value = ofd_span_number(&p);
+        if (value < 0)
+            return 0;
+        o_bool hhmmss = !iso && *p == ':';
+        if (hhmmss) {
+            if (last >= OFD_HOUR)
+                return 0;
+            amount[OFD_HOUR] = value;
+            p++;
+            amount[OFD_MINUTE] = ofd_span_number(&p);
+            if (amount[OFD_MINUTE] < 0 || *p++ != ':')
+                return 0;
+            value = ofd_span_number(&p);
+            if (value < 0)
+                return 0;
+        }
+        o_bool decimal = *p == '.' || *p == ',';
+        fraction = ofd_fraction(&p);
+        int unit = hhmmss ? OFD_SECOND : ofd_span_unit(&p, iso, clock);
+        if (unit <= last || unit == OFD_NO_UNIT || fraction < 0 ||
+            (decimal && (unit < OFD_HOUR || unit == OFD_NANOSECOND)))
+            return 0;
+        last = unit;
+        amount[unit] = value;
+        if (!iso) {
+            o_bool comma = *p == ',';
+            p += comma;
+            size_t spaces = strspn(p, " \t\n\r\f");
+            p += spaces;
+            if (comma && (!spaces || !ofd_digit(*p)))
+                return 0;
+            if (!signed_span && spaces && !strcmp(p, "ago")) {
+                direction = 1;
+                break;
+            }
+        }
+        if ((decimal || hhmmss) && *p)
+            return 0;
+    }
+    // Bound the calendar arithmetic to the representable civil year range
+    // before narrowing to struct tm fields.
+    if (last < 0 || amount[OFD_YEAR] > 19998 || amount[OFD_MONTH] > 240000 ||
+        amount[OFD_WEEK] > 1050000 || amount[OFD_DAY] > 7400000)
+        return 0;
+    struct timespec now;
+    if (clock_gettime(CLOCK_REALTIME, &now))
+        return 0;
+    int months = direction * (12 * amount[OFD_YEAR] + amount[OFD_MONTH]);
+    int days = direction * (7 * amount[OFD_WEEK] + amount[OFD_DAY]);
+    if (months || days) {
+        struct tm civil;
+        if (!localtime_r(&now.tv_sec, &civil))
+            return 0;
+        if (months) {
+            // Normalize day zero of the following month to the last day
+            // of the requested month, then clamp the original day to it.
+            int day = civil.tm_mday;
+            civil.tm_mon += months + 1;
+            civil.tm_mday = 0;
+            timegm(&civil);
+            if (civil.tm_mday > day)
+                civil.tm_mday = day;
+        }
+        civil.tm_mday += days;
+        civil.tm_isdst = -1;
+        now.tv_sec = mktime(&civil);
+    }
+    static const int64_t scales[OFD_NO_UNIT] = {
+        [OFD_HOUR] = 3600000000000, [OFD_MINUTE] = 60000000000,
+        [OFD_SECOND] = 1000000000, [OFD_MILLISECOND] = 1000000,
+        [OFD_MICROSECOND] = 1000, [OFD_NANOSECOND] = 1,
+    };
+    // The full date range exceeds a signed 64-bit count of nanoseconds.
+    __int128 nanos = (__int128)fraction * scales[last] / 1000000000;
+    for (int i = OFD_HOUR; i < OFD_NO_UNIT; i++)
+        nanos += (__int128)amount[i] * scales[i];
+    nanos = now.tv_nsec + direction * nanos;
+    __int128 seconds = now.tv_sec + nanos / 1000000000;
+    long remainder = nanos % 1000000000;
+    if (remainder < 0) {
+        seconds--;
+        remainder += 1000000000;
+    }
+    if (seconds < -377705023200LL || seconds > 253402207200LL)
+        return 0;
+    *cutoff = (struct timespec){seconds, remainder};
+    return 1;
+}

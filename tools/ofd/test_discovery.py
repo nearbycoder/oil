@@ -10,6 +10,7 @@ import random
 import socket
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -358,6 +359,33 @@ def verify():
                       "2001-09-09 07:16:40.5+0530"):
             check(["changed-before=" + value], cwd=dated)
         env["TZ"] = "UTC"
+
+        relative = Path(tmp) / "relative"
+        relative.mkdir()
+        now = int(time.time())
+        for hours in (-9600, -3600, -1200, -300, -100, -70, -37, -18, -5, -1, 1, 3, 18, 27, 300):
+            path = relative / f"event{hours:+d}"
+            path.touch()
+            stamp = now + hours * 3600
+            os.utime(path, (stamp, stamp))
+        for value in (
+            "2weeks 3d", "1yr", "1mo", "1mos", "1wk", "1w2days", "1day 1.5hr",
+            "1h, 20m", "1.25h", "1.5 h", "1,5hr", "0.000000001us", "1µs", "1µsec",
+            "2hrs 30mins 1sec 30millis 23micros 2nsecs", "1s   ", "1h\t30m", "1h\n30m",
+            "-4hr", "+1day", "1 day ago", "2d   ago", "12:00:00", "1:02:03.4",
+            "3:65:99", "99:00:01", "3days 1:00:00", "P1D", "p1d", "P1Y2M1W", "P1WT1H",
+            "PT1H5M", "PT1.5H", "-P1D", "P3W6D", "PT1,5S", "9223372036854775807ns",
+        ):
+            for flag in ("changed-within", "changed-before"):
+                check([f"{flag}={value}"], cwd=relative)
+        for value in (
+            "1M", "1DAY", "1μs", "1mon", "1e3s", "0.5d", "1.5 days", "1.2h30m",
+            "1.0ns", "1.2ns", "1.1234567890h", "1s2m", "1h30h", "1m30m", "1h,20m",
+            "1h , 20m", "1h,", " 1s", "1dayago", "+1day ago", "1 day ago ",
+            "0:00", "1h 0:00:00", "P", "PT", "P1h", "P1.5D", "P-1D", "PT1S2M",
+            "P1D ago", "P1D ", "1000000000000000s", "9223372036854775808ns", "20000y",
+        ):
+            check(["changed-within=" + value], cwd=relative)
 
         for pattern in (
             "lib/", "/lib", "**/sub/**", "lib/*", "lib/**/foo.rs", "lib/**", "*.txt",

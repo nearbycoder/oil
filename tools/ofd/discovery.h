@@ -287,51 +287,6 @@ static o_num ofd_owner(o_bytes value) {
 
 #include "dates.h"
 
-// Accept combinations such as "2weeks 3d" and "1h30min".
-static o_bool ofd_duration(const char *s, long double *seconds) {
-    static const struct {
-        const char *names;
-        long double scale;
-    } units[] = {
-        {"ns nsec nanosecond nanoseconds", 1e-9L}, {"us usec microsecond microseconds", 1e-6L},
-        {"ms msec millisecond milliseconds", 1e-3L}, {"s sec secs second seconds", 1},
-        {"m min mins minute minutes", 60}, {"h hr hrs hour hours", 3600},
-        {"d day days", 86400}, {"w week weeks", 604800},
-        {"M month months", 2630016}, {"y year years", 31557600},
-    };
-    *seconds = 0;
-    if (!*s)
-        return 0;
-    while (*s) {
-        if (*s < '0' || *s > '9')
-            return 0;
-        char *end;
-        long double amount = strtold(s, &end);
-        s = end + strspn(end, " \t");
-        size_t n = strcspn(s, " \t0123456789");
-        if (!n)
-            return 0;
-        o_bool matched = 0;
-        for (size_t i = 0; i < sizeof units / sizeof *units && !matched; i++) {
-            const char *p = units[i].names;
-            while (*p) {
-                size_t m = strcspn(p, " ");
-                if (m == n && !memcmp(s, p, n)) {
-                    *seconds += amount * units[i].scale;
-                    matched = 1;
-                    break;
-                }
-                p += m + (p[m] != 0);
-            }
-        }
-        if (!matched || *seconds > INT64_MAX)
-            return 0;
-        s += n;
-        s += strspn(s, " \t");
-    }
-    return 1;
-}
-
 static o_bool ofd_parse_time(const char *s, struct timespec *cutoff) {
     if (*s == '@') {
         s++;
@@ -343,16 +298,7 @@ static o_bool ofd_parse_time(const char *s, struct timespec *cutoff) {
         *cutoff = (struct timespec){epoch.value, 0};
         return 1;
     }
-    if (ofd_calendar(s, cutoff))
-        return 1;
-    long double seconds;
-    struct timespec now;
-    if (!ofd_duration(s, &seconds) || clock_gettime(CLOCK_REALTIME, &now))
-        return 0;
-    time_t whole = seconds;
-    long ns = now.tv_nsec - (long)((seconds - whole) * 1e9L);
-    *cutoff = (struct timespec){now.tv_sec - whole - (ns < 0), ns < 0 ? ns + 1000000000 : ns};
-    return 1;
+    return ofd_calendar(s, cutoff) || ofd_duration(s, cutoff);
 }
 
 static o_num o_fd_option(o_bytes name, o_bytes value) {
