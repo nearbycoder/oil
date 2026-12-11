@@ -103,9 +103,27 @@ def products():
             yield (a, b, c, d, e), {"dot": dot, "cross": cross, "affine": affine}
 
 
+def directions():
+    def unit(x, y):
+        if not x and not y:
+            return "e3"
+        squared = Fraction((x*S)**2, x*x + y*y)
+        n = math.isqrt(math.floor(squared))
+        ticks = n + (squared >= (n + Fraction(1, 2))**2)
+        return Z-ticks if x < 0 else Z+ticks
+    for a, b, c, d in vector_inputs():
+        yield (a, b, c, d), {
+            "unit x": unit(a-Z, b-Z) if valid(a, b) else "e1",
+            "unit y": unit(b-Z, a-Z) if valid(a, b) else "e1",
+            "toward x": unit(c-a, d-b) if valid(a, b, c, d) else "e1",
+            "toward y": unit(d-b, c-a) if valid(a, b, c, d) else "e1",
+        }
+
+
 if __name__ == "__main__":
     groups = {"root": roots}
     groups["lengths"] = lengths
     groups["products"] = products
+    groups["directions"] = directions
     count = sum(verify(sys.argv[1:], name, list(cases())) for name, cases in groups.items())
     print(f"{count} geometry and motion comparisons passed for {Path(sys.argv[-1]).name}")

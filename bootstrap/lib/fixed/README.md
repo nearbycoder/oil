@@ -138,3 +138,8 @@ the bootstrap seed with `leading_zeros` support.
   with that row's coefficients and translation. Both products and the
   translation are combined before rounding. Large opposing terms may
   cancel even when either individual product would exceed the range.
+* `fixed_unit_axis(x, y)` returns the x component of the normalized
+  vector. `fixed_direction_axis(ax, ay, bx, by)` gives the corresponding
+  direction from A to B. Swap x and y in each pair for the y component.
+  Both handle a span wider than the largest coordinate, compare squared
+  thresholds for exact rounding and reject a zero vector with error 3.

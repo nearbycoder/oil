@@ -20,5 +20,11 @@ fn main() -> unit needs { args, stdout } {
             probe_emit(fixed_cross2(a, b, c, d));
             probe_emit(fixed_affine_axis(a, b, c, d, e))
         };
+        if equal(group, "directions") {
+            probe_emit(fixed_unit_axis(a, b));
+            probe_emit(fixed_unit_axis(b, a));
+            probe_emit(fixed_direction_axis(a, b, c, d));
+            probe_emit(fixed_direction_axis(b, a, d, c))
+        };
     }
 }

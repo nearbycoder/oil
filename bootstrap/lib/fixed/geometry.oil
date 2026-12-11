@@ -127,3 +127,45 @@ export fn fixed_cross2(ax: u64, ay: u64, bx: u64, by: u64) -> result {
         fixed_affine_axis(ax, wrap_sub(2000000000000, ay), by, bx, fixed_zero())
     }
 }
+
+// Return the first component divided by the vector length. Compare
+// squared half-tick thresholds directly to avoid rounding short lengths
+// (normalizing a one-tick diagonal must still give about 0.707107).
+fn fixed_direction_ticks(negative: bool, x: u64, y: u64) -> result {
+    if x == 0 && y == 0 {
+        err(3)
+    } else {
+        let hyp_hi = fixed_square_sum_high(x, y);
+        let hyp_lo = wrap_add(wrap_mul(x, x), wrap_mul(y, y));
+        let numerator = wrap_mul(2000000, x);
+        let top = fixed_high(numerator, numerator);
+        let bottom = wrap_mul(numerator, numerator);
+        // Deltas fit in 2*10^12. Both sides of the squared comparison
+        // fit in 125 bits, including the highest candidate threshold.
+        let ticks = fold i in range(20) with n = 0 {
+            let k = wrap_add(n, fixed_bit(wrap_sub(19, i)));
+            let odd = wrap_sub(wrap_mul(2, k), 1);
+            let factor = wrap_mul(odd, odd);
+            let high = wrap_add(wrap_mul(hyp_hi, factor), fixed_high(hyp_lo, factor));
+            let low = wrap_mul(hyp_lo, factor);
+            if fixed_le_words(high, low, top, bottom) { k } else { n }
+        };
+        fixed_from_ticks(negative, ticks)
+    }
+}
+
+export fn fixed_unit_axis(x: u64, y: u64) -> result {
+    if !fixed_valid(x) || !fixed_valid(y) {
+        err(1)
+    } else {
+        fixed_direction_ticks(x < fixed_zero(), fixed_distance(x), fixed_distance(y))
+    }
+}
+
+export fn fixed_direction_axis(ax: u64, ay: u64, bx: u64, by: u64) -> result {
+    if !fixed_valid(ax) || !fixed_valid(ay) || !fixed_valid(bx) || !fixed_valid(by) {
+        err(1)
+    } else {
+        fixed_direction_ticks(bx < ax, fixed_gap(ax, bx), fixed_gap(ay, by))
+    }
+}
