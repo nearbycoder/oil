@@ -58,6 +58,36 @@ static const unsigned char *oq_project_line(const unsigned char *p, oq_match *ma
     return *p == '\n' ? p + 1 : NULL;
 }
 
+// Coalesce short scalar results without a stdio call per field. Flush
+// before handing a row to libjq so mixed inputs stay in document order.
+typedef struct {
+    unsigned char data[16384];
+    size_t used;
+} oq_output;
+
+static inline int oq_drain(oq_output *out) {
+    if (out->used && fwrite_unlocked(out->data, 1, out->used, stdout) != out->used)
+        return oq_error(2, "write failed");
+    out->used = 0;
+    return 0;
+}
+
+static inline int oq_emit(oq_output *out, o_bytes text) {
+    if (text.n >= sizeof out->data - out->used) {
+        if (oq_drain(out))
+            return oq.error;
+        if (text.n >= sizeof out->data) {
+            fwrite_unlocked(text.p, 1, text.n, stdout);
+            return oq_end_output();
+        }
+    }
+    memcpy(out->data + out->used, text.p, text.n);
+    out->used += text.n;
+    if (oq.nul || !oq.join)
+        out->data[out->used++] = oq.nul ? 0 : '\n';
+    return 0;
+}
+
 static int oq_stream(void) {
     o_bool named = strcmp(oq.filename, "-") != 0;
     int fd = STDIN_FILENO;
@@ -74,6 +104,8 @@ static int oq_stream(void) {
     enum { BLOCK = 128 * 1024, JQ_CHUNK = 4096 - 4 - 1 };
     unsigned char *buf = o_resize(NULL, BLOCK + OQ_PADDING);
     oq_reader r = {0};
+    oq_output out;
+    out.used = 0;
     oq_match match = {.decoded = jv_invalid(), .raw = oq.raw_output, .nul = oq.nul};
     size_t carry = 0;
     for (;;) {
@@ -91,14 +123,17 @@ static int oq_stream(void) {
             const unsigned char *after = r.partial ? NULL : oq_project_line(p, &match);
             if (after) {
                 oq.last = match.value.falsy;
-                fwrite_unlocked(match.value.text.p, 1, match.value.text.n, stdout);
-                r.status = oq_end_output();
+                r.status = oq_emit(&out, match.value.text);
                 if (r.status)
                     goto done;
                 ++r.skipped;
                 ++oq.line;
                 p = after;
                 continue;
+            }
+            if (oq_drain(&out)) {
+                r.status = oq.error;
+                goto done;
             }
             size_t chunk = end - p < JQ_CHUNK ? end - p : JQ_CHUNK;
             const unsigned char *nl = memchr(p, '\n', chunk);
@@ -109,6 +144,10 @@ static int oq_stream(void) {
             if (!oq_parse_chunk(&r, p, stop - p))
                 goto done;
             p = stop;
+        }
+        if (oq_drain(&out)) {
+            r.status = oq.error;
+            break;
         }
         if (!n) {
             if (r.partial)

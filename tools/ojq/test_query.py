@@ -143,6 +143,16 @@ def main():
         compare('.["k"].v', rows + '{"k":null}\n{"k":42}\n' + rows, raw, check_stderr=True)
         compare(".k.v", rows + '{"k":{"v":"\\u2603","v":"\\n"}}\n{"k":', raw, check_stderr=True)
         compare(".k", '{"k":"' + "x" * 200000 + '"}\n' + rows, raw)
+        # Exercise exact fits, drains and bypasses of the projection
+        # output buffer with both VM fallback and a final partial line.
+        batch = "".join('{"x":"' + "a" * n + '"}\n'
+                        for n in (0, 16382, 2, 16383, 16384, 16385, 32000))
+        mixed = ('{"x":1}\n' * 15000 + batch + '{"x":{"nested":2}}\n'
+                 + batch + '{"x":"last"}')
+        (path / "batch").write_text(mixed)
+        for mode in (raw, ["compact-output"], ["join-output"], ["raw-output0"]):
+            compare(".x", flags=mode, files=("batch",), check_stderr=True)
+        compare(".x", batch + '{"x":2}\n{"x":3,}\n', raw, check_stderr=True)
         (path / "rows").write_text(rows + "[]\n")
         compare(".k.v", flags=raw, files=("rows",), check_stderr=True)
         for option in [
