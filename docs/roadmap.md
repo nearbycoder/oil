@@ -116,8 +116,8 @@ the measurements and remaining gaps for the general commands.
 - [ ] 82. Reject truncated, overlapping and out-of-range executable images in negative tests.
 - [ ] 83. Demonstrate self-compilation in a minimal filesystem without external tools or libraries.
 - [ ] 84. Compare scalar and byte-oriented program outputs across x64 and emulated ARM64.
-- [ ] 85. Default the self-hosted compiler to its own CPU and retain explicit cross-compilation.
-- [ ] 86. Test cross-target byte identity for stdin compilation and multi-file builds.
+- [x] 85. Default the self-hosted compiler to its own CPU and retain explicit cross-compilation.
+- [x] 86. Test cross-target byte identity for stdin compilation and multi-file builds.
 - [ ] 87. Generate a minimal Windows x64 PE executable and verify its entry and section layout.
 - [ ] 88. Run an Oil stdout and argument smoke test on Windows with native OS calls.
 - [ ] 89. Generate a minimal ARM64 Mach-O and validate load commands and signing on macOS.

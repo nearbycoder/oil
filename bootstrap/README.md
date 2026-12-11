@@ -3,8 +3,9 @@
 [oil.oil](oil.oil) compiles itself and other programs directly
 to ELF64. The checked-in Linux seeds contain only machine code and literals.
 They have no interpreter, linker, C runtime or dynamic library dependency.
-Pick the seed for the CPU running the compiler. The output defaults to
-Linux x64. On ARM64, pass `--target linux-arm64` on each build.
+Pick the seed for the CPU running the compiler. Builds default to that
+CPU, including when piping source to stdin. Use `--target linux-x64` or
+`--target linux-arm64` to cross-compile. For example, on Linux x64 run
 
 ```sh
 cd bootstrap
@@ -61,7 +62,7 @@ out/reference build bootstrap/oil.oil -o out/compare
 cmp out/compare bootstrap/seeds/oil-linux-x64
 ```
 
-The bridge supplies seven primitives to the reference compiler. All lexing,
+The bridge supplies eight primitives to the reference compiler. All lexing,
 checking, layout, instruction selection, branching and executable generation
 live in Oil. Each generated compiler emits its own syscall routines.
 The self-build requires only a seed, Oil source and a Linux kernel.

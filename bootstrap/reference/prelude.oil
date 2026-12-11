@@ -1,4 +1,5 @@
 // The legacy toolchain only needs these primitives to construct an independent seed.
+extern fn is_arm64() -> u64 needs { native };
 extern fn cell(i: u64) -> u64 needs { native };
 extern fn put_cell(i: u64, x: u64) -> u64 needs { native };
 extern fn read_byte() -> u64 needs { native, stdin };

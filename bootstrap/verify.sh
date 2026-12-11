@@ -19,6 +19,10 @@ done
 # Empty PATH and a new directory. Check two successive compilers and an
 # independent program. Each output path must be new.
 first="$d/$host"
+env -i "$first" build oil.oil -o "$d/default"
+cmp "$first" "$d/default"
+env -i "$first" <oil.oil >"$d/stdin"
+cmp "$first" "$d/stdin"
 env -i "$first" build oil.oil -o "$d/second" --target "$host"
 env -i "$d/second" build oil.oil -o "$d/third" --target "$host"
 cmp "$first" "$d/second"
@@ -66,6 +70,8 @@ printf 'fn main() -> unit needs { stdout } { print(base()) }' >"$d/app.oil"
 "$first" check "$d/base.oil" "$d/app.oil"
 "$first" build "$d/base.oil" "$d/app.oil" -o "$d/app" --target "$host"
 test "$("$d/app")" = 19
+{ cat "$d/base.oil"; echo; cat "$d/app.oil"; } | "$first" >"$d/stdin-app"
+cmp "$d/app" "$d/stdin-app"
 "$first" build effects.oil -o "$d/effects" --target "$host"
 expected=$'ready\n7\ndelivered\n42\n7'
 test "$("$d/effects")" = "$expected"
@@ -83,6 +89,15 @@ rc=0
 test "$rc" = 2 && test ! -s "$d/bytes" || exit 1
 models/verify.sh "$d/third" "$host"
 if [[ -n ${QEMU_AARCH64:-} ]]; then
+    "$QEMU_AARCH64" "$d/linux-arm64" <oil.oil >"$d/stdin-arm"
+    cmp "$d/linux-arm64" "$d/stdin-arm"
+    "$QEMU_AARCH64" "$d/linux-arm64" build "$d/base.oil" "$d/app.oil" -o "$d/arm-app"
+    "$first" build "$d/base.oil" "$d/app.oil" -o "$d/cross-app" --target linux-arm64
+    cmp "$d/arm-app" "$d/cross-app"
+    "$QEMU_AARCH64" "$d/linux-arm64" build "$d/base.oil" "$d/app.oil" -o "$d/back-app" --target linux-x64
+    "$first" build "$d/base.oil" "$d/app.oil" -o "$d/x64-app" --target linux-x64
+    cmp "$d/back-app" "$d/x64-app"
+    test "$("$QEMU_AARCH64" "$d/arm-app")" = 19
     "$QEMU_AARCH64" "$d/linux-arm64" build bounds.oil -o "$d/bounds-arm" --target linux-arm64
     test "$("$QEMU_AARCH64" "$d/bounds-arm")" = "$bounds"
     "$QEMU_AARCH64" "$d/linux-arm64" build effects.oil -o "$d/effects-arm" --target linux-arm64

@@ -400,6 +400,8 @@ fn builtin(name: bytes, params: u64, ret: u64, caps: u64, x64: bytes, a64: bytes
 }
 
 fn runtime() -> unit needs { native } {
+    // Constant for the machine executing the generated program.
+    builtin("is_arm64", 0, 1, 0, "31c0", "200080d2");
     // Pack the low bytes of up to 4096 consecutive slots. Retry a partial write.
     builtin("write_cells", 11, 1, 5, "4881f900100000775149c7c0000040004929c84c39c077424881ec00100000488d34c50000001031d24839ca740b8a04d688041448ffc2ebf04889e6bf010000004885d27420b8010000000f054885c07e084829c24801c6ebe7bf02000000b83c0000000f054881c40010000031c0", "3f0440f1280300540208a0d2420001cb1f0002eba8020054ff0740d10300a2d2630c008b020080d25f0001eba000005464844038e46b223842040091fbffff17e1030091820100b4080880d2200080d2010000d41f0000f18d000054420000cb2100008bf8ffff17400080d2a80b80d2010000d4ff074091000080d2");
     builtin("wrap_add", 11, 1, 0, "4801c8", "0000018b");
@@ -1809,13 +1811,15 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
     } else {
         argc()
     };
-    require(argc() == 0 || (checking && argc() >= 2) || (building && end >= 4 && equal(arg(sub(end, 2)), "-o")), "usage: oil build|model sources... -o destination [--target linux-arm64] or oil check sources...", 0);
+    require(argc() == 0 || (checking && argc() >= 2) || (building && end >= 4 && equal(arg(sub(end, 2)), "-o")), "usage: oil build|model sources... -o destination [--target linux-x64|linux-arm64] or oil check sources...", 0);
     if explicit {
         let target = arg(add(end, 1));
         require(equal(target, "linux-x64") || equal(target, "linux-arm64"), "unsupported target", 0);
         if equal(target, "linux-arm64") {
             set(2, 1)
         }
+    } else {
+        set(2, is_arm64())
     };
     if argc() == 0 {
         read_input()

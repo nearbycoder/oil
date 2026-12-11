@@ -1,4 +1,11 @@
 // Only used for the optional independent rebuild with Oil 0.1.
+static o_num o_is_arm64(void) {
+#ifdef __aarch64__
+    return 1;
+#else
+    return 0;
+#endif
+}
 static o_num slots[4194304];
 static o_num o_cell(o_num i) {
     if (i >= 4194304) o_fail("index out of bounds");
