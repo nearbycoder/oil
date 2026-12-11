@@ -18,7 +18,12 @@ python3 bench/chart.py bench/results/linux-x86_64.json | cmp - bench/results/com
 for module in site/*.mjs; do node --check "$module"; done
 scripts/pages.sh
 scripts/tools.sh
+"$oil" test tools/ogrep/test_cli.oil --json
+for suite in tools/*/test_*.py; do
+    python3 "$suite"
+done
 python3 -m unittest discover -s tests -p 'test_*.py'
+python3 bench/gaps.py --details --baseline bench/results/commands.json >/dev/null
 python3 bench/conformance.py --baseline bench/results/conformance.json
 examples/pipelines/run.sh --check
 examples/pipelines/run.sh --oil --check

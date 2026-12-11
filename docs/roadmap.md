@@ -21,10 +21,10 @@ the measurements and remaining gaps for the general commands.
 
 ## Text processing · oawk
 
-- [ ] 11. Reduce interpreter work repeated for every input record and time both tabular workloads.
-- [ ] 12. Avoid eager copies of read-only fields with single-byte separators.
-- [ ] 13. Accelerate numeric field accumulation while retaining coercion and rounding behavior.
-- [ ] 14. Compare mutation, assignment, separators and difficult numeric cases against gawk.
+- [x] 11. Reduce interpreter work repeated for every input record and time both tabular workloads.
+- [x] 12. Avoid eager copies of read-only fields with single-byte separators.
+- [x] 13. Accelerate numeric field accumulation while retaining coercion and rounding behavior.
+- [x] 14. Compare mutation, assignment, separators and difficult numeric cases against gawk.
 - [ ] 15. Add GNU CSV input with quoted delimiters, escaped quotes and embedded newlines.
 - [ ] 16. Make paragraph mode stream records without buffering an entire input file.
 - [ ] 17. Test UTF-8 length, index and substring positions against gawk under a UTF-8 locale.
@@ -34,12 +34,12 @@ the measurements and remaining gaps for the general commands.
 
 ## JSON · ojq
 
-- [ ] 21. Profile parsing, filtering and output costs for the general JSON command.
-- [ ] 22. Accelerate raw field projections at arbitrary keys and depths with a compatible fallback.
-- [ ] 23. Reduce streaming I/O overhead on multi-record JSON input and measure both projections.
-- [ ] 24. Test escapes, Unicode, duplicate keys, missing fields, malformed data, options and statuses against jq.
-- [ ] 25. Match jq exit status when a missing input file precedes valid data and the filter emits no values.
-- [ ] 26. Compare stream events for deeply nested empty arrays and objects against jq.
+- [x] 21. Profile parsing, filtering and output costs for the general JSON command.
+- [x] 22. Accelerate raw field projections at arbitrary keys and depths with a compatible fallback.
+- [x] 23. Reduce streaming I/O overhead on multi-record JSON input and measure both projections.
+- [x] 24. Test escapes, Unicode, duplicate keys, missing fields, malformed data, options and statuses against jq.
+- [x] 25. Match jq exit status when a missing input file precedes valid data and the filter emits no values.
+- [x] 26. Compare stream events for deeply nested empty arrays and objects against jq.
 - [ ] 27. Add a freestanding Oil tokenizer for JSON strings with surrogate pair and error-offset tests.
 - [ ] 28. Implement a checked numeric tokenizer in Oil covering exponent boundaries and invalid leading zeroes.
 - [ ] 29. Implement an iterative JSON reader in Oil and reject excessive nesting with a structured error.
@@ -78,7 +78,7 @@ the measurements and remaining gaps for the general commands.
 - [x] 53. Generate a Markdown gap report ordered by absolute wall-time loss to Blood.
 - [x] 54. Test the comparison CLI and fail on a lost lead even inside the noise allowance.
 - [x] 55. Preserve the original general-command samples with the sources that produced them.
-- [ ] 56. Rebenchmark all eleven general workloads with 31 shuffled trials after checking each participant’s output.
+- [x] 56. Rebenchmark all eleven general workloads with 31 shuffled trials after checking each participant’s output.
 - [ ] 57. Publish the measured gaps and name the next experiment for each losing command.
 - [x] 58. Compare peak memory and CPU costs alongside wall time in the regression report.
 - [x] 59. Add paired uncertainty estimates for shuffled trials and test ties and extreme outliers.

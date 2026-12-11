@@ -158,6 +158,19 @@ def main():
         compare(["reduce inputs as $v (. + $v)", "a.json", "b.json"])
         compare(["[input_filename, input_line_number, .]", "a.json", "-", "b.json"], b"9\n")
         compare([".", "missing.json"])
+        # File-open errors can coincide with the no-output status of -e.
+        # Compare the actual precedence even when the next file is readable.
+        for query in ("empty", "select(false)", "select(. > 10)"):
+            for flags in ([], ["-e"], ["-ce"]):
+                for files in (["missing.json", "a.json"], ["a.json", "missing.json", "b.json"]):
+                    compare([*flags, query, *files])
+                compare([*flags, query, "missing.json", "-"], b"2\n4\n")
+        # Stream mode emits terminal events as well as leaves. Exercise the
+        # entire event sequence without materializing a result in Python.
+        for depth in (1, 8, 64, 192):
+            doc = b'{"key":[' * depth + b'{},[],[{},[]]' + b']}' * depth
+            for query in (".", "select(length == 1)", ".[0] | length"):
+                compare(["--stream", "-c", query], doc + b"\n[]\n{}")
         compare([".[]"], b"false")
         compare(["."], b"{invalid}")
         compare(["1+"], b"1")

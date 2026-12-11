@@ -110,7 +110,9 @@ def analyze(current, previous, margin):
         raise ValueError("margin must be finite and nonnegative")
     meta = check_environment(current, "candidate")
     before = check_environment(previous, "baseline")
-    for key in ("cpu", "core", "platform", "runs", "warmups"):
+    for key in ("cpu", "core", "platform", "runs", "warmups", "inputs", "files"):
+        if key not in meta or key not in before:
+            raise ValueError(f"Missing {key} metadata")
         if meta[key] != before[key]:
             raise ValueError(f"Incompatible {key}: {meta[key]!r} vs baseline {before[key]!r}")
     for name in REFERENCES:

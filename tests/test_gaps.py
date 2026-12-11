@@ -45,6 +45,16 @@ class Comparisons(unittest.TestCase):
         self.assertEqual(rows.keys(), self.baseline["results"].keys())
         self.assertTrue(all(row["ahead"] and not row["regression"] for row in rows.values()))
 
+    def test_identical_output_cannot_mask_a_changed_input(self):
+        meta = self.candidate["environment"]
+        meta["inputs"]["events"]["sha256"] = "different"
+        with self.assertRaisesRegex(ValueError, "inputs"):
+            self.compare()
+        meta["inputs"] = copy.deepcopy(self.baseline["environment"]["inputs"])
+        meta["files"] += 1
+        with self.assertRaisesRegex(ValueError, "files"):
+            self.compare()
+
     def test_margin_is_strict_and_uses_unrounded_times(self):
         oil = self.candidate["results"]["count"]["tools"]["oil"]
         oil.update(timings(105))
