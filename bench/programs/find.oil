@@ -1,0 +1,7 @@
+fn main() -> unit needs { fs, stdout } {
+    for file in walk() {
+        if regular(file) && ends_with(path(file), ".rs") {
+            print(path(file))
+        }
+    }
+}

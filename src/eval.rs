@@ -1,0 +1,226 @@
+// Small, independent reference evaluator for checked, pure functions.
+// Values borrow the source or the command's arguments, never a temporary.
+use crate::syntax::*;
+use std::collections::BTreeMap;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Value<'a> {
+    N(u64),
+    B(bool),
+    S(&'a [u8]),
+    Unit,
+}
+use Value::*;
+type Scope<'a> = BTreeMap<&'a str, Value<'a>>;
+
+pub fn run(module: &[Function], name: &str, args: &[String]) -> Result<Vec<u8>> {
+    let f = module
+        .iter()
+        .find(|f| f.name == name)
+        .ok_or_else(|| Error::new(0, "E014", format!("unknown function '{name}'")))?;
+    if !f.needs.is_empty() {
+        return Err(Error::new(f.at, "E030", "eval requires a pure function")
+            .hint("Use 'oil run' for host I/O."));
+    }
+    if args.len() != f.params.len() {
+        return Err(Error::new(
+            f.at,
+            "E022",
+            format!("expected {} arguments", f.params.len()),
+        ));
+    }
+    let mut scope = Scope::new();
+    for ((key, ty), arg) in f.params.iter().zip(args) {
+        let value = match ty {
+            Type::Num(lo, hi) => arg.parse().ok().filter(|n| (*lo..=*hi).contains(n)).map(N),
+            Type::Bool => arg.parse().ok().map(B),
+            Type::Bytes => Some(S(arg.as_bytes())),
+            _ => None,
+        }
+        .ok_or_else(|| Error::new(f.at, "E020", format!("expected '{key}' to be {ty}")))?;
+        scope.insert(key, value);
+    }
+    let mut vm = Machine {
+        module,
+        fuel: 1_000_000,
+    };
+    Ok(match vm.expr(&f.body, &scope, 0)? {
+        N(n) => n.to_string().into_bytes(),
+        B(b) => b.to_string().into_bytes(),
+        S(s) => s.to_vec(),
+        Unit => b"unit".to_vec(),
+    })
+}
+
+struct Machine<'a> {
+    module: &'a [Function],
+    fuel: usize,
+}
+impl<'a> Machine<'a> {
+    fn expr(&mut self, e: &'a Expr, vars: &Scope<'a>, depth: usize) -> Result<Value<'a>> {
+        if self.fuel == 0 || depth >= 256 {
+            return Err(Error::new(e.at, "E070", "eval limit reached")
+                .hint("Use a native build for larger computations."));
+        }
+        self.fuel -= 1;
+        let d = depth + 1;
+        let internal = || {
+            Error::new(
+                e.at,
+                "E071",
+                "checked expression violated an evaluator invariant",
+            )
+        };
+        Ok(match &e.kind {
+            Kind::Bool(b) => B(*b),
+            Kind::Num(n) => N(*n),
+            Kind::Bytes(s) => S(s.as_bytes()),
+            Kind::Unit => Unit,
+            Kind::Var(name) => vars[name.as_str()],
+            Kind::Not(x) => B(self.expr(x, vars, d)? == B(false)),
+            Kind::If(c, y, n) => {
+                let branch = if self.expr(c, vars, d)? == B(true) {
+                    y
+                } else {
+                    n
+                };
+                self.expr(branch, vars, d)?
+            }
+            Kind::Block(stmts, tail) => {
+                let mut local = vars.clone();
+                for (key, expr) in stmts {
+                    let v = self.expr(expr, &local, d)?;
+                    if let Some(name) = key {
+                        local.insert(name, v);
+                    }
+                }
+                self.expr(tail, &local, d)?
+            }
+            Kind::Bin(op, l, r) => {
+                let x = self.expr(l, vars, d)?;
+                match (op.as_str(), x) {
+                    ("&&", B(false)) | ("||", B(true)) => return Ok(x),
+                    _ => {}
+                }
+                let y = self.expr(r, vars, d)?;
+                match (op.as_str(), x, y) {
+                    ("==", _, _) => B(x == y),
+                    ("!=", _, _) => B(x != y),
+                    ("&&" | "||", _, _) => y,
+                    (op, N(a), N(b)) => match op {
+                        "+" => N(a.checked_add(b).ok_or_else(internal)?),
+                        "-" => N(a.checked_sub(b).ok_or_else(internal)?),
+                        "*" => N(a.checked_mul(b).ok_or_else(internal)?),
+                        "/" => N(a.checked_div(b).ok_or_else(internal)?),
+                        "%" => N(a.checked_rem(b).ok_or_else(internal)?),
+                        "&" => N(a & b),
+                        "|" => N(a | b),
+                        "^" => N(a ^ b),
+                        "<" => B(a < b),
+                        "<=" => B(a <= b),
+                        ">" => B(a > b),
+                        ">=" => B(a >= b),
+                        _ => return Err(internal()),
+                    },
+                    _ => return Err(internal()),
+                }
+            }
+            Kind::Loop {
+                item,
+                source,
+                acc,
+                body,
+            } => {
+                let source = match source {
+                    Source::Range(n) | Source::Bytes(n) => self.expr(n, vars, d)?,
+                    _ => return Err(internal()),
+                };
+                let length = match source {
+                    N(n) => n,
+                    S(s) => s.len() as u64,
+                    _ => return Err(internal()),
+                };
+                let mut local = vars.clone();
+                let mut state = if let Some((_, init)) = acc {
+                    self.expr(init, vars, d)?
+                } else {
+                    Unit
+                };
+                for i in 0..length {
+                    let item_value = if let S(s) = source {
+                        s[i as usize] as u64
+                    } else {
+                        i
+                    };
+                    local.insert(item, N(item_value));
+                    if let Some((name, _)) = acc {
+                        local.insert(name, state);
+                    }
+                    state = self.expr(body, &local, d)?;
+                }
+                state
+            }
+            Kind::Call(name, args) => {
+                let args = args
+                    .iter()
+                    .map(|arg| self.expr(arg, vars, d))
+                    .collect::<Result<Vec<_>>>()?;
+                match (name.as_str(), args.as_slice()) {
+                    ("wrap_add", [N(a), N(b)]) => N(a.wrapping_add(*b)),
+                    ("wrap_sub", [N(a), N(b)]) => N(a.wrapping_sub(*b)),
+                    ("wrap_mul", [N(a), N(b)]) => N(a.wrapping_mul(*b)),
+                    ("sat_add", [N(a), N(b)]) => N(a.saturating_add(*b)),
+                    ("sat_sub", [N(a), N(b)]) => N(a.saturating_sub(*b)),
+                    ("len", [S(s)]) => N(s.len() as u64),
+                    ("at", [S(s), N(i)]) => N(*s.get(*i as usize).ok_or_else(internal)? as u64),
+                    ("byte_or", [S(s), N(i), N(or)]) => {
+                        N(s.get(*i as usize).map_or(*or, |c| *c as u64))
+                    }
+                    ("ends_with", [S(s), S(sub)]) => B(s.ends_with(sub)),
+                    ("contains", [S(s), S(sub)]) => {
+                        B(sub.is_empty() || s.windows(sub.len()).any(|x| x == *sub))
+                    }
+                    ("decimal_or", [S(s), N(or)]) => {
+                        let n = s
+                            .iter()
+                            .all(u8::is_ascii_digit)
+                            .then(|| std::str::from_utf8(s).ok()?.parse().ok())
+                            .flatten();
+                        N(n.unwrap_or(*or))
+                    }
+                    ("field", [S(s), S(sep), N(i)]) => {
+                        if sep.is_empty() {
+                            return Ok(S(b""));
+                        }
+                        let mut tail = *s;
+                        for _ in 0..*i {
+                            let Some(j) = tail.windows(sep.len()).position(|v| v == *sep) else {
+                                return Ok(S(b""));
+                            };
+                            tail = &tail[j + sep.len()..];
+                        }
+                        let end = tail
+                            .windows(sep.len())
+                            .position(|v| v == *sep)
+                            .unwrap_or(tail.len());
+                        S(&tail[..end])
+                    }
+                    _ => {
+                        let callee = self
+                            .module
+                            .iter()
+                            .find(|f| f.name == *name)
+                            .ok_or_else(internal)?;
+                        let local = callee
+                            .params
+                            .iter()
+                            .map(|(n, _)| n.as_str())
+                            .zip(args)
+                            .collect();
+                        self.expr(&callee.body, &local, d)?
+                    }
+                }
+            }
+        })
+    }
+}

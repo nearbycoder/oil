@@ -1,0 +1,17 @@
+// A host can pass bytes used and requests served into the same policy.
+export fn average(total: u64, requests: u64) -> u64 {
+    if requests == 0 {
+        0
+    } else {
+        total / requests
+    }
+}
+
+export fn admit(in_flight: u64, limit: u64) -> bool {
+    in_flight < limit
+}
+
+fn main() -> unit needs { stdout } {
+    print(admit(7, 10));
+    print(average(512, 4))
+}

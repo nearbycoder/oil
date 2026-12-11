@@ -1,0 +1,7 @@
+fn main() -> unit needs { stdin, stdout } {
+    let total = fold row in lines() with sum = 0 {
+        let field3 = field(row, ",", 2);
+        sat_add(sum, decimal_or(field3, 0))
+    };
+    print(total)
+}

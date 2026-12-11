@@ -1,0 +1,451 @@
+use crate::syntax::*;
+use Type::*;
+use std::collections::{BTreeMap, BTreeSet};
+
+pub struct Builtin {
+    pub name: &'static str,
+    pub args: &'static [Type],
+    pub result: Type,
+}
+// Only total operations belong here. Operations with proof or effect obligations
+// are checked separately in call().
+pub const BUILTINS: &[Builtin] = &{
+    const fn op(name: &'static str, args: &'static [Type], result: Type) -> Builtin {
+        Builtin { name, args, result }
+    }
+    [
+        op("wrap_add", &[U64, U64], U64),
+        op("wrap_sub", &[U64, U64], U64),
+        op("wrap_mul", &[U64, U64], U64),
+        op("sat_add", &[U64, U64], U64),
+        op("sat_sub", &[U64, U64], U64),
+        op("len", &[Bytes], U64),
+        op("contains", &[Bytes, Bytes], Bool),
+        op("ends_with", &[Bytes, Bytes], Bool),
+        op("byte_or", &[Bytes, U64, U64], U64),
+        op("field", &[Bytes, Bytes, U64], Bytes),
+        op("decimal_or", &[Bytes, U64], U64),
+        op("regular", &[Entry], Bool),
+        op("path", &[Entry], Bytes),
+        op("blocks512", &[Entry], U64),
+        op("get", &[Json, Bytes], Json),
+        op("string_or", &[Json, Bytes], Bytes),
+    ]
+};
+fn builtin(s: &str) -> bool {
+    matches!(
+        s,
+        "at" | "print" | "write" | "lines" | "json_lines" | "walk" | "range" | "bytes"
+    ) || BUILTINS.iter().any(|b| s == b.name)
+}
+pub type Cache = std::collections::HashSet<blake3::Hash>;
+pub struct Checked {
+    pub hashes: BTreeMap<String, blake3::Hash>,
+    pub reused: usize,
+}
+// Dependencies must be known even for a cache hit. A failed request never
+// publishes partial results. The session holds at most one module's keys.
+pub fn check(fs: &[Function], cache: &mut Cache) -> Result<Checked> {
+    let mut defs = BTreeMap::new();
+    for f in fs {
+        if builtin(&f.name) || defs.insert(f.name.as_str(), f).is_some() {
+            return Err(Error::new(
+                f.at,
+                "E010",
+                format!("'{}' is already defined", f.name),
+            ));
+        }
+        if f.name == "main" && (!f.params.is_empty() || f.ret != Unit || f.export) {
+            return Err(Error::new(
+                f.at,
+                "E011",
+                "native entry must be 'fn main() -> unit'",
+            ));
+        }
+        if f.export
+            && (!f.needs.is_empty()
+                || f.params.iter().any(|p| p.1 != U64)
+                || !matches!(f.ret, Num(..) | Bool)
+                || f.name == "memory")
+        {
+            return Err(Error::new(
+                f.at,
+                "E012",
+                "exports must be pure, take unrestricted u64 inputs and return a number or bool",
+            )
+            .hint(
+                "Validate host inputs inside the function. The export name 'memory' is reserved.",
+            ));
+        }
+    }
+    let mut checked = Checked {
+        hashes: BTreeMap::new(),
+        reused: 0,
+    };
+    let mut visiting = BTreeSet::new();
+    for f in fs {
+        visit(f, &defs, &mut visiting, &mut checked, cache)?;
+    }
+    *cache = checked.hashes.values().copied().collect();
+    Ok(checked)
+}
+type Defs<'a> = BTreeMap<&'a str, &'a Function>;
+fn visit<'a>(
+    f: &'a Function,
+    defs: &Defs<'a>,
+    visiting: &mut BTreeSet<&'a str>,
+    checked: &mut Checked,
+    cache: &Cache,
+) -> Result<blake3::Hash> {
+    if let Some(key) = checked.hashes.get(&f.name) {
+        return Ok(*key);
+    }
+    if !visiting.insert(&f.name) {
+        return Err(Error::new(
+            f.at,
+            "E013",
+            format!("recursive call cycle through '{}'", f.name),
+        )
+        .hint("Use a finite range or a fold."));
+    }
+    if visiting.len() > 128 {
+        return Err(Error::new(f.at, "E013", "dependency depth exceeds 128"));
+    }
+    let mut h = blake3::Hasher::new_derive_key("Oil v0.1 checked tokens and dependencies");
+    h.update(f.digest.as_bytes());
+    for name in &f.calls {
+        if let Some(dep) = defs.get(name.as_str()) {
+            h.update(visit(dep, defs, visiting, checked, cache)?.as_bytes());
+        }
+    }
+    let key = h.finalize();
+    if cache.contains(&key) {
+        checked.reused += 1
+    } else {
+        let mut env = Env::default();
+        for (name, ty) in &f.params {
+            env.bind(name, *ty, f.at)?
+        }
+        let ctx = Context {
+            defs,
+            needs: &f.needs,
+        };
+        let result = ctx.infer(&f.body, &env)?;
+        expect(result, f.ret, f.body.at)?;
+    }
+    visiting.remove(f.name.as_str());
+    checked.hashes.insert(f.name.clone(), key);
+    Ok(key)
+}
+
+#[derive(Clone, Default)]
+struct Env {
+    vars: BTreeMap<String, Type>,
+    bounds: BTreeSet<(String, String)>,
+    reading: bool,
+}
+impl Env {
+    fn bind(&mut self, name: &str, ty: Type, at: usize) -> Result<()> {
+        if self.vars.insert(name.to_string(), ty).is_some() {
+            return Err(Error::new(
+                at,
+                "E010",
+                format!("'{name}' shadows an existing binding"),
+            ));
+        }
+        Ok(())
+    }
+    // Facts are scoped to a dominated branch. Variables never change, and a
+    // fold's accumulator is deliberately widened before checking its body.
+    fn assume(&mut self, e: &Expr, truth: bool) {
+        if let Kind::Not(x) = &e.kind {
+            return self.assume(x, !truth);
+        }
+        let Kind::Bin(op, l, r) = &e.kind else { return };
+        if (truth && op == "&&") || (!truth && op == "||") {
+            self.assume(l, truth);
+            self.assume(r, truth);
+            return;
+        }
+        let op = if truth {
+            op.as_str()
+        } else {
+            match op.as_str() {
+                "<" => ">=",
+                "<=" => ">",
+                ">" => "<=",
+                ">=" => "<",
+                "==" => "!=",
+                "!=" => "==",
+                _ => return,
+            }
+        };
+        let (Kind::Var(name), rhs) = (&l.kind, &r.kind) else {
+            return;
+        };
+        if let ("<", Kind::Call(fun, args)) = (op, rhs)
+            && fun == "len"
+            && let Kind::Var(view) = &args[0].kind
+        {
+            self.bounds.insert((name.clone(), view.clone()));
+        }
+        let Kind::Num(n) = rhs else { return };
+        if let Some(Num(lo, hi)) = self.vars.get_mut(name) {
+            let (a, b) = match op {
+                "<" => (*lo, (*hi).min(n.saturating_sub(1))),
+                "<=" => (*lo, (*hi).min(*n)),
+                ">" => ((*lo).max(n.saturating_add(1)), *hi),
+                ">=" => ((*lo).max(*n), *hi),
+                "==" => (*n, *n),
+                "!=" if *lo == *n => (lo.saturating_add(1), *hi),
+                "!=" if *hi == *n => (*lo, hi.saturating_sub(1)),
+                _ => return,
+            };
+            if a <= b {
+                *lo = a;
+                *hi = b
+            }
+        }
+    }
+}
+fn expect(found: Type, want: Type, at: usize) -> Result<()> {
+    if found == want || matches!((found,want),(Num(a,b),Num(lo,hi)) if lo<=a && b<=hi) {
+        return Ok(());
+    }
+    Err(Error::new(
+        at,
+        "E020",
+        format!("expected {want}, found {found}"),
+    ))
+}
+fn numbers(ty: Type, at: usize) -> Result<(u64, u64)> {
+    if let Num(lo, hi) = ty {
+        return Ok((lo, hi));
+    }
+    Err(Error::new(at, "E020", format!("expected u64, found {ty}")))
+}
+
+struct Context<'a> {
+    defs: &'a Defs<'a>,
+    needs: &'a BTreeSet<String>,
+}
+impl Context<'_> {
+    fn require(&self, name: &str, at: usize, env: &Env) -> Result<()> {
+        if !self.needs.contains(name) {
+            return Err(
+                Error::new(at, "E030", format!("undeclared effect '{name}'")).hint(format!(
+                    "Add '{name}' to the caller's needs set or move the operation to the host."
+                )),
+            );
+        }
+        if name == "stdin" && env.reading {
+            return Err(Error::new(
+                at,
+                "E031",
+                "cannot consume stdin while iterating over it",
+            ));
+        }
+        Ok(())
+    }
+    fn infer(&self, e: &Expr, env: &Env) -> Result<Type> {
+        let at = e.at;
+        match &e.kind {
+            Kind::Num(n) => Ok(Num(*n, *n)),
+            Kind::Bool(_) => Ok(Bool),
+            Kind::Bytes(_) => Ok(Bytes),
+            Kind::Unit => Ok(Unit),
+            Kind::Var(n) => env
+                .vars
+                .get(n)
+                .copied()
+                .ok_or_else(|| Error::new(at, "E014", format!("unknown binding '{n}'"))),
+            Kind::Not(x) => {
+                expect(self.infer(x, env)?, Bool, x.at)?;
+                Ok(Bool)
+            }
+            Kind::Block(stmts, last) => {
+                let mut local = env.clone();
+                for (name, v) in stmts {
+                    let ty = self.infer(v, &local)?;
+                    if let Some(name) = name {
+                        local.bind(name, ty, v.at)?
+                    } else {
+                        expect(ty, Unit, v.at)?
+                    }
+                }
+                self.infer(last, &local)
+            }
+            Kind::If(cond, yes, no) => {
+                expect(self.infer(cond, env)?, Bool, cond.at)?;
+                let mut left = env.clone();
+                left.assume(cond, true);
+                let mut right = env.clone();
+                right.assume(cond, false);
+                let a = self.infer(yes, &left)?;
+                let b = self.infer(no, &right)?;
+                if let (Num(x, y), Num(u, v)) = (a, b) {
+                    return Ok(Num(x.min(u), y.max(v)));
+                }
+                expect(b, a, no.at)?;
+                Ok(a)
+            }
+            Kind::Bin(op, l, r) => {
+                let a = self.infer(l, env)?;
+                if matches!(op.as_str(), "&&" | "||") {
+                    expect(a, Bool, l.at)?;
+                    let mut right = env.clone();
+                    right.assume(l, op == "&&");
+                    expect(self.infer(r, &right)?, Bool, r.at)?;
+                    return Ok(Bool);
+                }
+                let b = self.infer(r, env)?;
+                if matches!(op.as_str(), "==" | "!=") && a == Bool {
+                    expect(b, Bool, r.at)?;
+                    return Ok(Bool);
+                }
+                let (x, y) = numbers(a, l.at)?;
+                let (u, v) = numbers(b, r.at)?;
+                let overflow = || {
+                    Error::new(at,"E040",format!("cannot prove that {a} {op} {b} fits u64"))
+                    .hint("Narrow the inputs with a guard or select an explicit wrap_ or sat_ operation.")
+                };
+                Ok(match op.as_str() {
+                    "+" => Num(
+                        x.checked_add(u).ok_or_else(overflow)?,
+                        y.checked_add(v).ok_or_else(overflow)?,
+                    ),
+                    "-" => Num(x.checked_sub(v).ok_or_else(overflow)?, y - u),
+                    "*" => Num(
+                        x.checked_mul(u).ok_or_else(overflow)?,
+                        y.checked_mul(v).ok_or_else(overflow)?,
+                    ),
+                    "/" | "%" if u == 0 => {
+                        return Err(Error::new(at, "E041", "divisor may be zero")
+                            .hint("Guard the divisor with 'if d != 0'."));
+                    }
+                    "/" => Num(x / v, y / u),
+                    "%" => Num(0, y.min(v - 1)),
+                    "&" => Num(0, y.min(v)),
+                    "|" | "^" => U64,
+                    _ => Bool,
+                })
+            }
+            Kind::Call(name, args) => self.call(name, args, at, env),
+            Kind::Loop {
+                item,
+                source,
+                acc,
+                body,
+            } => {
+                let mut local = env.clone();
+                let elem = match source {
+                    Source::Lines | Source::JsonLines => {
+                        self.require("stdin", at, env)?;
+                        local.reading = true;
+                        if matches!(source, Source::Lines) {
+                            Bytes
+                        } else {
+                            Json
+                        }
+                    }
+                    Source::Walk => {
+                        self.require("fs", at, env)?;
+                        Entry
+                    }
+                    Source::Bytes(expr) => {
+                        expect(self.infer(expr, env)?, Bytes, expr.at)?;
+                        Num(0, 255)
+                    }
+                    Source::Range(expr) => {
+                        let (_, n) = numbers(self.infer(expr, env)?, expr.at)?;
+                        if let Kind::Call(fun, args) = &expr.kind
+                            && fun == "len"
+                            && let Kind::Var(view) = &args[0].kind
+                        {
+                            local.bounds.insert((item.clone(), view.clone()));
+                        }
+                        Num(0, n.saturating_sub(1))
+                    }
+                };
+                local.bind(item, elem, at)?;
+                let ty = if let Some((n, init)) = acc {
+                    let ty = match self.infer(init, env)? {
+                        Bool => Bool,
+                        Num(..) => U64,
+                        _ => {
+                            return Err(Error::new(
+                                init.at,
+                                "E021",
+                                "fold state must be u64 or bool, borrowed values cannot escape",
+                            ));
+                        }
+                    };
+                    local.bind(n, ty, at)?;
+                    ty
+                } else {
+                    Unit
+                };
+                expect(self.infer(body, &local)?, ty, body.at)?;
+                Ok(ty)
+            }
+        }
+    }
+    fn call(&self, name: &str, args: &[Expr], at: usize, env: &Env) -> Result<Type> {
+        let arity = |n: usize| {
+            if args.len() == n {
+                Ok(())
+            } else {
+                Err(Error::new(
+                    at,
+                    "E022",
+                    format!("'{name}' takes {n} arguments, found {}", args.len()),
+                ))
+            }
+        };
+        if matches!(name, "print" | "write") {
+            arity(1)?;
+            self.require("stdout", at, env)?;
+            if !matches!(self.infer(&args[0], env)?, Num(..) | Bytes | Bool) {
+                return Err(Error::new(at, "E020", "output requires bytes, bool or u64"));
+            }
+            return Ok(Unit);
+        }
+        if name == "at" {
+            arity(2)?;
+            expect(self.infer(&args[0], env)?, Bytes, args[0].at)?;
+            let (_, max) = numbers(self.infer(&args[1], env)?, args[1].at)?;
+            let proven = match (&args[0].kind, &args[1].kind) {
+                (Kind::Bytes(s), _) => max < s.len() as u64,
+                (Kind::Var(view), Kind::Var(i)) => env.bounds.contains(&(i.clone(), view.clone())),
+                _ => false,
+            };
+            if !proven {
+                return Err(Error::new(at,"E042","byte index may be out of bounds")
+                .hint("Use 'if i < len(data)', 'range(len(data))' or 'byte_or(data, i, fallback)'."));
+            }
+            return Ok(Num(0, 255));
+        }
+        if let Some(b) = BUILTINS.iter().find(|b| b.name == name) {
+            if name == "blocks512" {
+                self.require("fs", at, env)?
+            }
+            arity(b.args.len())?;
+            for (arg, want) in args.iter().zip(b.args) {
+                expect(self.infer(arg, env)?, *want, arg.at)?
+            }
+            return Ok(b.result);
+        }
+        let f = self
+            .defs
+            .get(name)
+            .ok_or_else(|| Error::new(at, "E014", format!("unknown function '{name}'")))?;
+        arity(f.params.len())?;
+        for eff in &f.needs {
+            self.require(eff, at, env)?
+        }
+        for (arg, (_, want)) in args.iter().zip(&f.params) {
+            expect(self.infer(arg, env)?, *want, arg.at)?
+        }
+        Ok(f.ret)
+    }
+}

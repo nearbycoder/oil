@@ -1,0 +1,10 @@
+fn main() -> unit needs { stdin, stdout } {
+    let count = fold line in lines() with n = 0 {
+        if contains(line, "fn ") {
+            sat_add(n, 1)
+        } else {
+            n
+        }
+    };
+    print(count)
+}

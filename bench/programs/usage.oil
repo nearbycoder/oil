@@ -1,0 +1,7 @@
+fn main() -> unit needs { fs, stdout } {
+    let blocks = fold file in walk() with n = 0 {
+        sat_add(n, blocks512(file))
+    };
+    write(blocks / 2 + blocks % 2);
+    print("\t.")
+}

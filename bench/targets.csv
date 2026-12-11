@@ -1,0 +1,120 @@
+tool,tab,workload,rival,blood,baseline,unit,better,context
+bgrep,rg,literal 'fn ',ripgrep,21.5,24.81,ms,lower,ripgrep 16.0.0 · m5 max / bgrep 0.1.5 · 5/5 byte-identical (sorted)
+bgrep,rg,-l fn,ripgrep,19.63,35.19,ms,lower,ripgrep 16.0.0 · m5 max / bgrep 0.1.5 · 5/5 byte-identical (sorted)
+bgrep,rg,-c fn,ripgrep,20.14,36.21,ms,lower,ripgrep 16.0.0 · m5 max / bgrep 0.1.5 · 5/5 byte-identical (sorted)
+bgrep,rg,--files,ripgrep,3.98,7.91,ms,lower,ripgrep 16.0.0 · m5 max / bgrep 0.1.5 · 5/5 byte-identical (sorted)
+bgrep,rg,-z · 40 .zst files,ripgrep,5.51,17.97,ms,lower,ripgrep 16.0.0 · m5 max / bgrep 0.1.5 · 5/5 byte-identical (sorted)
+bgrep,rg,binary · stripped,ripgrep,2.44704,4.568944,mb,lower,ripgrep 16.0.0 · m5 max / bgrep 0.1.5 · 5/5 byte-identical (sorted)
+bgrep,pcre,lookbehind · repo,rg -P,19.73,30.7,ms,lower,rg -P · pcre2 jit / all regex & PCRE2 in pure safe Blood
+bgrep,pcre,lookahead · repo,rg -P,30.17,40.67,ms,lower,rg -P · pcre2 jit / all regex & PCRE2 in pure safe Blood
+bgrep,pcre,backref · repo,rg -P,20.42,809.85,ms,lower,rg -P · pcre2 jit / all regex & PCRE2 in pure safe Blood
+bgrep,pcre,lookahead · 45.6 mb,rg -P,7.19,29.8,ms,lower,rg -P · pcre2 jit / all regex & PCRE2 in pure safe Blood
+bgrep,pcre,backref · 45.6 mb,rg -P,46.53,278.13,ms,lower,rg -P · pcre2 jit / all regex & PCRE2 in pure safe Blood
+bgrep,pcre,lookaround · linux,rg -P,17,43,s,lower,rg -P · pcre2 jit / all regex & PCRE2 in pure safe Blood
+bgrep,rivals,ugrep 7.8.5 · 'fn ',rival,21.39,45.58,ms,lower,"ugrep, git grep, fd, bsd grep / earlier runs: bgrep 0.1.0 and 0.1.1"
+bgrep,rivals,git grep · 3-way alt,rival,15.732,67.091,ms,lower,"ugrep, git grep, fd, bsd grep / earlier runs: bgrep 0.1.0 and 0.1.1"
+bgrep,rivals,fd 10.5.2 · --files,rival,5.603,9.716,ms,lower,"ugrep, git grep, fd, bsd grep / earlier runs: bgrep 0.1.0 and 0.1.1"
+bgrep,rivals,bsd grep · 'fn ',rival,15.25,220.477,ms,lower,"ugrep, git grep, fd, bsd grep / earlier runs: bgrep 0.1.0 and 0.1.1"
+bgrep,rivals,ugrep -P lookahead,rival,5.11,75.02,ms,lower,"ugrep, git grep, fd, bsd grep / earlier runs: bgrep 0.1.0 and 0.1.1"
+bgrep,rivals,ugrep -P backref,rival,47.49,309.34,ms,lower,"ugrep, git grep, fd, bsd grep / earlier runs: bgrep 0.1.0 and 0.1.1"
+bgrep,replay,all 78 (geomean),ripgrep,0.6024096385542169,1,x,lower,agent search shapes vs rg 16 / 78/78 agent searches · rows 2–6 are tab 1's
+bgrep,replay,literal search,ripgrep,18.67,23.39,ms,lower,agent search shapes vs rg 16 / 78/78 agent searches · rows 2–6 are tab 1's
+bgrep,replay,file list (-l),ripgrep,16.97,33.76,ms,lower,agent search shapes vs rg 16 / 78/78 agent searches · rows 2–6 are tab 1's
+bgrep,replay,match counts (-c),ripgrep,17.66,34.62,ms,lower,agent search shapes vs rg 16 / 78/78 agent searches · rows 2–6 are tab 1's
+bgrep,replay,regex alternation,ripgrep,19.14,24,ms,lower,agent search shapes vs rg 16 / 78/78 agent searches · rows 2–6 are tab 1's
+bgrep,replay,path list (--files),ripgrep,4.65,7.41,ms,lower,agent search shapes vs rg 16 / 78/78 agent searches · rows 2–6 are tab 1's
+bgrep,rss,kernel 'fn ' · rg,rival,9.9,15,mb,lower,peak rss · lower is better / linux kernel 97k files · 6/6 vs rg
+bgrep,rss,kernel 'fn ' · ugrep,rival,9.9,13.5,mb,lower,peak rss · lower is better / linux kernel 97k files · 6/6 vs rg
+bgrep,rss,kernel 3 alts · rg,rival,11.1,15.6,mb,lower,peak rss · lower is better / linux kernel 97k files · 6/6 vs rg
+bgrep,rss,kernel --files · rg,rival,7.8,13.9,mb,lower,peak rss · lower is better / linux kernel 97k files · 6/6 vs rg
+bgrep,rss,m5 --files · fd,rival,5.8,10.33,mib,lower,peak rss · lower is better / linux kernel 97k files · 6/6 vs rg
+bgrep,rss,m5 -j1 45.6 mb · rg,rival,3.81,5.28,mib,lower,peak rss · lower is better / linux kernel 97k files · 6/6 vs rg
+bgrep,build,clean release (-O3),rustc,4.13,7.35,s,lower,"blood 0.0.1 vs rustc 1.100.1 / m5 max · older compiler, not re-timed"
+bgrep,build,clean release +pcre2,rustc,4.13,9.73,s,lower,"blood 0.0.1 vs rustc 1.100.1 / m5 max · older compiler, not re-timed"
+bgrep,build,clean dev (-O0),rustc,2.89,4.67,s,lower,"blood 0.0.1 vs rustc 1.100.1 / m5 max · older compiler, not re-timed"
+bgrep,build,1-line edit · release,rustc,1.12,2.11,s,lower,"blood 0.0.1 vs rustc 1.100.1 / m5 max · older compiler, not re-timed"
+bgrep,build,1-line edit · dev,rustc,0.25,0.4,s,lower,"blood 0.0.1 vs rustc 1.100.1 / m5 max · older compiler, not re-timed"
+bgrep,build,1-line edit · check,rustc,0.14,0.16,s,lower,"blood 0.0.1 vs rustc 1.100.1 / m5 max · older compiler, not re-timed"
+bfd,time,default '',fd,62.27,149.71,ms,lower,"fd 10.5.2 · 8 cores · warm / 373,809 files · 23/23 byte-exact sorted"
+bfd,time,-u '',fd,47.93,100.3,ms,lower,"fd 10.5.2 · 8 cores · warm / 373,809 files · 23/23 byte-exact sorted"
+bfd,time,-H -I -e jpg,fd,47.83,76.29,ms,lower,"fd 10.5.2 · 8 cores · warm / 373,809 files · 23/23 byte-exact sorted"
+bfd,time,-H -I -t l,fd,48.41,74.84,ms,lower,"fd 10.5.2 · 8 cores · warm / 373,809 files · 23/23 byte-exact sorted"
+bfd,time,regex [0-9]\.rs$,fd,64.4,131,ms,lower,"fd 10.5.2 · 8 cores · warm / 373,809 files · 23/23 byte-exact sorted"
+bfd,time,-t f -t e (empty),fd,125.37,218.63,ms,lower,"fd 10.5.2 · 8 cores · warm / 373,809 files · 23/23 byte-exact sorted"
+bfd,rss,default '',fd,7.75,25.35,mib,lower,peak rss · lower is better / isolated /usr/bin/time -v · same 6 runs
+bfd,rss,-u '',fd,5.73,20.29,mib,lower,peak rss · lower is better / isolated /usr/bin/time -v · same 6 runs
+bfd,rss,-H -I -e jpg,fd,4.82,20.78,mib,lower,peak rss · lower is better / isolated /usr/bin/time -v · same 6 runs
+bfd,rss,-H -I -t l,fd,5.05,19.54,mib,lower,peak rss · lower is better / isolated /usr/bin/time -v · same 6 runs
+bfd,rss,regex [0-9]\.rs$,fd,7.45,24.34,mib,lower,peak rss · lower is better / isolated /usr/bin/time -v · same 6 runs
+bfd,rss,-t f -t e (empty),fd,7.12,23.75,mib,lower,peak rss · lower is better / isolated /usr/bin/time -v · same 6 runs
+bfd,cpu,default '',fd,456.14,1054.24,ms,lower,child cpu · user + system / all 8 cores added up · lower is better
+bfd,cpu,-u '',fd,358.77,723.61,ms,lower,child cpu · user + system / all 8 cores added up · lower is better
+bfd,cpu,-H -I -e jpg,fd,357.43,526.73,ms,lower,child cpu · user + system / all 8 cores added up · lower is better
+bfd,cpu,-H -I -t l,fd,351.7,508,ms,lower,child cpu · user + system / all 8 cores added up · lower is better
+bfd,cpu,regex [0-9]\.rs$,fd,473.23,948.81,ms,lower,child cpu · user + system / all 8 cores added up · lower is better
+bfd,cpu,-t f -t e (empty),fd,950.68,1646.54,ms,lower,child cpu · user + system / all 8 cores added up · lower is better
+bfd,serial,-j 1 default '',fd,260,546,ms,lower,"bfd -j 1 vs fd -j 1 · 1 thread · warm / 296,111 files · SHA-256 identical sorted"
+bfd,serial,-j 1 -u '',fd,251,510,ms,lower,"bfd -j 1 vs fd -j 1 · 1 thread · warm / 296,111 files · SHA-256 identical sorted"
+bfd,serial,-j 1 -H -I -e jpg,fd,239,382,ms,lower,"bfd -j 1 vs fd -j 1 · 1 thread · warm / 296,111 files · SHA-256 identical sorted"
+bfd,serial,-j 1 -H -I -t l,fd,240,366,ms,lower,"bfd -j 1 vs fd -j 1 · 1 thread · warm / 296,111 files · SHA-256 identical sorted"
+bdu,linux,gnu du -s,rival,125.3,897.3,ms,lower,"5 rivals · linux x86-64 · 8 cores · warm / 373,787 files · totals equal gnu du's"
+bdu,linux,gdu -npc (go),rival,125.3,355.9,ms,lower,"5 rivals · linux x86-64 · 8 cores · warm / 373,787 files · totals equal gnu du's"
+bdu,linux,dust -d 0 (rust),rival,125.3,313.6,ms,lower,"5 rivals · linux x86-64 · 8 cores · warm / 373,787 files · totals equal gnu du's"
+bdu,linux,diskus (rust),rival,125.3,196.9,ms,lower,"5 rivals · linux x86-64 · 8 cores · warm / 373,787 files · totals equal gnu du's"
+bdu,linux,dua aggregate (rust),rival,125.3,140.6,ms,lower,"5 rivals · linux x86-64 · 8 cores · warm / 373,787 files · totals equal gnu du's"
+bdu,linux,peak rss · dust,rival,8.94,113.11,mib,lower,"5 rivals · linux x86-64 · 8 cores · warm / 373,787 files · totals equal gnu du's"
+bdu,mac,summary · du -sk,du,167,623.3,ms,lower,"bsd du · 141,620 files · 5.9 gib / 141,620 files · byte-exact vs du -sk"
+bdu,mac,human · du -sh,du,167,647.1,ms,lower,"bsd du · 141,620 files · 5.9 gib / 141,620 files · byte-exact vs du -sk"
+bdu,mac,--json · du -sk,du,170.1,623.3,ms,lower,"bsd du · 141,620 files · 5.9 gib / 141,620 files · byte-exact vs du -sk"
+bdu,mac,512B blocks · du -s,du,167,607.7,ms,lower,"bsd du · 141,620 files · 5.9 gib / 141,620 files · byte-exact vs du -sk"
+bjq,jq,.user.name -r,jq,20.25,269.99,ms,lower,jq 1.8.2 · 22.7 mb ndjson · warm / 5 queries · every output byte-identical
+bjq,jq,.user.name -S -r,jq,18.5,250.66,ms,lower,jq 1.8.2 · 22.7 mb ndjson · warm / 5 queries · every output byte-identical
+bjq,jq,select · project -c,jq,19.05,412.78,ms,lower,jq 1.8.2 · 22.7 mb ndjson · warm / 5 queries · every output byte-identical
+bjq,jq,-c '.' reformat,jq,21.4,641.44,ms,lower,jq 1.8.2 · 22.7 mb ndjson · warm / 5 queries · every output byte-identical
+bjq,jq,"from_entries · 5,000",jq,4.68,8.34,ms,lower,jq 1.8.2 · 22.7 mb ndjson · warm / 5 queries · every output byte-identical
+bjq,ndjson,.user.name -r,jq,1121.3,84.1,mb/s,higher,"end to end · process start included / mb/s over 22,705,322 bytes of ndjson"
+bjq,ndjson,.user.name -S -r,jq,1227.3,90.6,mb/s,higher,"end to end · process start included / mb/s over 22,705,322 bytes of ndjson"
+bjq,ndjson,select · project -c,jq,1191.9,55,mb/s,higher,"end to end · process start included / mb/s over 22,705,322 bytes of ndjson"
+bjq,ndjson,-c '.' reformat,jq,1061,35.4,mb/s,higher,"end to end · process start included / mb/s over 22,705,322 bytes of ndjson"
+bjq,ndjson,from_entries · 142 kb,jq,30.5,17.1,mb/s,higher,"end to end · process start included / mb/s over 22,705,322 bytes of ndjson"
+bjq,memory,.user.name -r,jq,2.8,3.2,mib,lower,peak rss · lower is better / the same runs · peak resident set
+bjq,memory,.user.name -S -r,jq,2.8,3.22,mib,lower,peak rss · lower is better / the same runs · peak resident set
+bjq,memory,select · project -c,jq,2.88,3.28,mib,lower,peak rss · lower is better / the same runs · peak resident set
+bjq,memory,-c '.' reformat,jq,2.78,3.19,mib,lower,peak rss · lower is better / the same runs · peak resident set
+bjq,memory,"from_entries · 5,000",jq,6.55,9.44,mib,lower,peak rss · lower is better / the same runs · peak resident set
+bjq,binary,binary + libraries,jq,2.066,1.009,mb,lower,"size, and the one array bjq must hold / binary + libs · 22.7 mb held as one array"
+bjq,binary,-s reverse · rss,jq,216.5,291.2,mib,lower,"size, and the one array bjq must hold / binary + libs · 22.7 mb held as one array"
+bjq,binary,-s reverse · time,jq,86.5,274.7,ms,lower,"size, and the one array bjq must hold / binary + libs · 22.7 mb held as one array"
+bawk,text,sum column · frawk,best rival,0.075,0.24,s,lower,best matching rival · m5 · 1 thread / 18/18 sha-verified · best rival on each row
+bawk,text,print $1 · frawk,best rival,0.07,0.275,s,lower,best matching rival · m5 · 1 thread / 18/18 sha-verified · best rival on each row
+bawk,text,count by key · mawk/goawk,best rival,0.105,0.39,s,lower,best matching rival · m5 · 1 thread / 18/18 sha-verified · best rival on each row
+bawk,text,regex filter · mawk,best rival,0.07,0.31,s,lower,best matching rival · m5 · 1 thread / 18/18 sha-verified · best rival on each row
+bawk,text,literal filter · mawk,best rival,0.2,0.22,s,lower,best matching rival · m5 · 1 thread / 18/18 sha-verified · best rival on each row
+bawk,text,field projection · frawk,best rival,0.13,0.72,s,lower,best matching rival · m5 · 1 thread / 18/18 sha-verified · best rival on each row
+bawk,csv,formatted printf · mawk,best rival,0.215,1.05,s,lower,best matching rival · m5 · 1 thread / 18/18 sha-verified · 2-run medians to 0.005 s
+bawk,csv,word frequency · goawk,best rival,0.91,2.21,s,lower,best matching rival · m5 · 1 thread / 18/18 sha-verified · 2-run medians to 0.005 s
+bawk,csv,global substitution · mawk,best rival,0.12,0.32,s,lower,best matching rival · m5 · 1 thread / 18/18 sha-verified · 2-run medians to 0.005 s
+bawk,csv,CSV sum and filter · mawk,best rival,0.065,0.13,s,lower,best matching rival · m5 · 1 thread / 18/18 sha-verified · 2-run medians to 0.005 s
+bawk,csv,sum2 · frawk,best rival,0.02,0.09,s,lower,best matching rival · m5 · 1 thread / 18/18 sha-verified · 2-run medians to 0.005 s
+bawk,csv,published filter · frawk,best rival,0.01,0.095,s,lower,best matching rival · m5 · 1 thread / 18/18 sha-verified · 2-run medians to 0.005 s
+bawk,hard,published select · frawk,best rival,0.02,0.12,s,lower,best matching rival · m5 · 1 thread / 18/18 sha-verified · register evaluator
+bawk,hard,groupby · mawk,best rival,0.02,0.12,s,lower,best matching rival · m5 · 1 thread / 18/18 sha-verified · register evaluator
+bawk,hard,complex_sum · goawk,best rival,0.18,0.29,s,lower,best matching rival · m5 · 1 thread / 18/18 sha-verified · register evaluator
+bawk,hard,stat_2 · mawk,best rival,0.172,0.28,s,lower,best matching rival · m5 · 1 thread / 18/18 sha-verified · register evaluator
+bawk,hard,sum_loop · frawk,best rival,0.0119,0.0136,s,lower,best matching rival · m5 · 1 thread / 18/18 sha-verified · register evaluator
+bawk,hard,mandelbrot · mawk,best rival,0.165,0.215,s,lower,best matching rival · m5 · 1 thread / 18/18 sha-verified · register evaluator
+bawk,linux,sum column,mawk,0.887,2.91,s,lower,mawk 1.3.4 · one zen 4 core / 1.132 gb · pinned core · 5/5 hashes match
+bawk,linux,print $1,mawk,0.618,2.632,s,lower,mawk 1.3.4 · one zen 4 core / 1.132 gb · pinned core · 5/5 hashes match
+bawk,linux,count by key,mawk,0.686,2.676,s,lower,mawk 1.3.4 · one zen 4 core / 1.132 gb · pinned core · 5/5 hashes match
+bawk,linux,regex filter,mawk,0.455,1.384,s,lower,mawk 1.3.4 · one zen 4 core / 1.132 gb · pinned core · 5/5 hashes match
+bawk,linux,literal filter,mawk,0.292,0.928,s,lower,mawk 1.3.4 · one zen 4 core / 1.132 gb · pinned core · 5/5 hashes match
+bawk,rss,sum column · one true awk,rival,3512,2484,kib,lower,"peak rss · lower is better / linux · peak rss · bawk 3,512 kib"
+bawk,rss,sum column · mawk,rival,3512,2572,kib,lower,"peak rss · lower is better / linux · peak rss · bawk 3,512 kib"
+bawk,rss,sum column · gawk,rival,3512,4048,kib,lower,"peak rss · lower is better / linux · peak rss · bawk 3,512 kib"
+bawk,rss,sum column · goawk,rival,3512,9024,kib,lower,"peak rss · lower is better / linux · peak rss · bawk 3,512 kib"
+bawk,rss,sum column · frawk,rival,3512,10008,kib,lower,"peak rss · lower is better / linux · peak rss · bawk 3,512 kib"
+bawk,binary,one true awk,rival,1.596336,0.204448,mb,lower,stripped binary · lower is better / linux x86-64 · stripped · bawk 1.60 mb
+bawk,binary,mawk,rival,1.596336,0.170768,mb,lower,stripped binary · lower is better / linux x86-64 · stripped · bawk 1.60 mb
+bawk,binary,gawk,rival,1.596336,0.73984,mb,lower,stripped binary · lower is better / linux x86-64 · stripped · bawk 1.60 mb
+bawk,binary,goawk,rival,1.596336,3.338648,mb,lower,stripped binary · lower is better / linux x86-64 · stripped · bawk 1.60 mb
+bawk,binary,frawk,rival,1.596336,8.014536,mb,lower,stripped binary · lower is better / linux x86-64 · stripped · bawk 1.60 mb

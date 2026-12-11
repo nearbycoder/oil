@@ -1,0 +1,364 @@
+use serde_json::{Value, json};
+use std::{
+    fs,
+    io::Write,
+    path::Path,
+    process::{Command, Output, Stdio},
+};
+use tempfile::tempdir;
+
+fn oil(args: &[&str], input: &str) -> Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_oil"))
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
+    child.wait_with_output().unwrap()
+}
+fn success(out: Output) -> String {
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap()
+}
+fn reject(source: &str, code: &str) {
+    let out = oil(&["check", "-", "--json"], source);
+    assert_eq!(out.status.code(), Some(1), "{source}");
+    let r: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(r["diagnostics"][0]["code"], code, "{source}: {r}");
+}
+
+#[test]
+fn statically_rejected_programs() {
+    for (source, code) in [
+        ("fn f(x:u64)->u64{x+1}", "E040"),
+        ("fn f(x:u64)->u64{x-1}", "E040"),
+        ("fn f(x:u64)->u64{x*2}", "E040"),
+        ("fn f()->u64{18446744073709551615+1}", "E040"),
+        ("fn f(x:u64)->u64{1/x}", "E041"),
+        ("fn f(x:u64)->u64{1%x}", "E041"),
+        ("fn f(x:u64)->u64{if x==0{100/x}else{0}}", "E041"),
+        ("fn f(x:u64)->u64{let a=if x!=0{1/x}else{0};a/x}", "E041"),
+        ("fn f(b:bytes,i:u64)->u64{at(b,i)}", "E042"),
+        (
+            "fn f(b:bytes,i:u64)->u64{if i<=len(b){at(b,i)}else{0}}",
+            "E042",
+        ),
+        (
+            "fn f(a:bytes,b:bytes,i:u64)->u64{if i<len(a){at(b,i)}else{0}}",
+            "E042",
+        ),
+        ("fn f()->u64{at(\"abc\",3)}", "E042"),
+        ("fn f()->u64{fold i in range(2) with n=0{n+1}}", "E040"),
+        ("fn f()->bool{1}", "E020"),
+        ("fn f()->u64[0..=2]{3}", "E020"),
+        ("fn f(n:u64[1..=5])->u64{8/n}fn g()->u64{f(0)}", "E020"),
+        ("fn f()->u64{if true{1}else{false}}", "E020"),
+        ("fn f()->u64{1; 3}", "E020"),
+        (
+            "fn f()->bytes needs {stdin}{fold x in lines() with a=\"\"{x}}",
+            "E021",
+        ),
+        ("fn f()->u64{len()}", "E022"),
+        ("fn f()->unit{print(42)}", "E030"),
+        (
+            "fn f()->unit needs {stdout}{print(1)}fn g()->unit{f()}",
+            "E030",
+        ),
+        ("fn f(e:entry)->u64{blocks512(e)}", "E030"),
+        (
+            "fn f()->unit needs {stdin}{for x in lines(){for y in lines(){}}}",
+            "E031",
+        ),
+        ("fn f()->unit{g()}fn g()->unit{f()}", "E013"),
+        ("fn f(x:u64)->u64{let x=0;x}", "E010"),
+        ("fn main()->u64{0}", "E011"),
+        ("export fn f(x:u64[1..=5])->u64{1/x}", "E012"),
+        ("export fn f()->u64 needs {stdout}{print(5);4}", "E012"),
+        ("fn f()->u64{secret}", "E014"),
+        ("fn f()->u64{18446744073709551616}", "E002"),
+        ("fn f()->bytes{\"unterminated}", "E001"),
+    ] {
+        reject(source, code)
+    }
+}
+
+#[test]
+fn proofs_and_spans() {
+    let good = r#"
+        fn divide(a:u64,b:u64)->bool{ b != 0 && a/b >= 42 }
+        fn guard(i:u64,view:bytes)->u64[0..=255]{if i>=len(view){0}else{at(view,i)}}
+        fn bump(n:u64)->u64{if n < 18446744073709551615 {n+1}else{n}}
+        fn dec(n:u64)->u64{if n>0{n-1}else{0}}
+        fn test()->u64{at("é",1)}
+    "#;
+    success(oil(&["check", "-"], good));
+    let bad = "// λ\nfn f(x:u64)->u64{\n    1 / x\n}";
+    let out = oil(&["check", "-", "--json"], bad);
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let err = &report["diagnostics"][0];
+    assert_eq!(err["line"], 3);
+    assert_eq!(err["column"], 7);
+    assert_eq!(err["byte"], bad.rfind('/').unwrap());
+    assert!(err["help"].as_str().unwrap().contains("Guard"));
+}
+
+#[test]
+fn session_rechecks_only_affected_definitions_and_recovers() {
+    let src = "fn a()->u64{1} fn b()->u64{a()} fn c()->u64{b()} fn d()->bool{true}";
+    let mut input = String::from("malformed\n");
+    for (id, s) in [
+        src.into(),
+        format!("// no change\n{src}"),
+        src.replace("{1}", "{2}"),
+        src.replace("a()->u64{1}", "a()->bool{false}"),
+        src.replace("{1}", "{2}"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        input.push_str(&format!("{}\n", json!({"id":id,"source":s})));
+    }
+    let out = success(oil(&["serve"], &input));
+    let rs: Vec<Value> = out
+        .lines()
+        .map(|s| serde_json::from_str(s).unwrap())
+        .collect();
+    assert_eq!(rs[0]["ok"], false);
+    assert_eq!(rs[1]["reused"], 0);
+    assert_eq!(rs[2]["reused"], 4);
+    assert_eq!(rs[3]["reused"], 1);
+    assert_ne!(
+        rs[2]["definitions"][2]["hash"],
+        rs[3]["definitions"][2]["hash"]
+    );
+    assert_eq!(rs[4]["ok"], false);
+    assert_eq!(rs[5]["reused"], 4);
+    assert_eq!(rs[5]["id"], 4);
+}
+
+#[test]
+fn format_is_stable_and_keeps_comments() {
+    for src in [
+        "fn f ( x : u64 )->u64{let y=x%3; // keep this\ny+2}",
+        "fn main()->unit needs // effect\n {stdout}{print(\"a//b\")}",
+    ] {
+        let formatted = success(oil(&["fmt", "-"], src));
+        assert!(formatted.contains("//"));
+        assert_eq!(formatted, success(oil(&["fmt", "-"], &formatted)));
+        success(oil(&["check", "-"], &formatted));
+    }
+    for dir in ["examples", "bench/programs"] {
+        for file in fs::read_dir(dir).unwrap() {
+            let path = file.unwrap().path();
+            if path.extension().and_then(|e| e.to_str()) == Some("oil") {
+                let src = fs::read_to_string(path).unwrap();
+                assert_eq!(success(oil(&["fmt", "-"], &src)), src);
+                success(oil(&["check", "-"], &src));
+            }
+        }
+    }
+}
+
+fn build(src: &str, path: &Path, wasm: bool) {
+    success(oil(
+        &[
+            "build",
+            "-",
+            "-o",
+            path.to_str().unwrap(),
+            "--target",
+            if wasm { "wasm" } else { "native" },
+        ],
+        src,
+    ));
+}
+#[test]
+fn eval_native_wasm_agree_at_boundaries() {
+    let dir = tempdir().unwrap();
+    let module = dir.path().join("test.wasm");
+    let source = r#"
+        export fn test(x:u64)->u64{
+            let q=if x==0{42}else{18446744073709551615/x};
+            let r=fold i in range(7) with n=q{wrap_mul(n ^ i, 397)};
+            wrap_add(r, at("oil", 2))
+        }
+        fn main()->unit needs {stdout}{
+            print(test(0));print(test(1));print(test(9223372036854775808));print(test(18446744073709551615))
+        }
+    "#;
+    let mut expected = String::new();
+    for n in [0, 1, 1u64 << 63, u64::MAX] {
+        let q = u64::MAX.checked_div(n).unwrap_or(42);
+        let r = (0..7).fold(q, |acc, i| (acc ^ i).wrapping_mul(397));
+        let value = format!("{}\n", r.wrapping_add(108));
+        assert_eq!(
+            success(oil(&["eval", "-", "test", &n.to_string()], source)),
+            value
+        );
+        expected.push_str(&value);
+    }
+    assert_eq!(success(oil(&["run", "-"], source)), expected);
+    build(source, &module, true);
+    let script = r#"const m=new WebAssembly.Module(require("fs").readFileSync(process.argv[1]));
+        if(WebAssembly.Module.imports(m).length) throw Error("unexpected host imports");
+        const {test}=new WebAssembly.Instance(m).exports;
+        for(const n of [0n,1n,1n<<63n,(1n<<64n)-1n])console.log(BigInt.asUintN(64,test(n)).toString())"#;
+    let js = Command::new("node")
+        .args(["-e", script])
+        .arg(module)
+        .output()
+        .unwrap();
+    assert_eq!(success(js), expected);
+}
+
+#[test]
+fn checked_entry_and_sequenced_effects() {
+    let src = "fn f(n:u64[1..=9])->u64{9/n}";
+    assert!(!oil(&["eval", "-", "f", "0"], src).status.success());
+    let src = r#"
+        fn log(n:u64)->u64 needs {stdout}{write(n);n}
+        fn main()->unit needs {stdout}{
+            print(wrap_add(log(1),log(2)));
+            print(false && log(4)==4);
+            print(if true {false}else{true});
+            print(decimal_or("18446744073709551616",7));
+            print(field("a::b::c","::",1))
+        }"#;
+    assert_eq!(
+        success(oil(&["run", "-"], src)),
+        "123\nfalse\nfalse\n7\nb\n"
+    );
+}
+
+fn filter_input(path: &Path, bytes: &[u8]) -> Output {
+    let mut input = tempfile::tempfile().unwrap();
+    input.write_all(bytes).unwrap();
+    std::io::Seek::rewind(&mut input).unwrap();
+    Command::new(path).stdin(input).output().unwrap()
+}
+
+#[test]
+fn fused_filter_matches_reference_on_chunks_and_binary_data() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("filter");
+    let mut input = vec![b'q'; 65535];
+    input.extend_from_slice(b"fn \nafn fn \n\0\nf\nn \n");
+    input.extend(vec![b'z'; 160000]);
+    input.extend_from_slice(b"fn \n");
+    for i in 0..9000 {
+        input.extend(vec![b'a'; i % 99]);
+        if i % 5 == 0 {
+            input.extend_from_slice(b"fn ")
+        }
+        input.extend_from_slice(b"fnx\n");
+    }
+    input.extend_from_slice(b"last fn ");
+    let good: Vec<_> = input
+        .split(|b| *b == b'\n')
+        .filter(|s| s.windows(3).any(|w| w == b"fn "))
+        .collect();
+    build(include_str!("../bench/programs/count.oil"), &path, false);
+    assert_eq!(
+        success(filter_input(&path, &input)),
+        format!("{}\n", good.len())
+    );
+    assert_eq!(success(filter_input(&path, b"")), "0\n");
+    build(
+        r#"fn main()->unit needs{stdin,stdout}{for x in lines(){if contains(x,"fn "){print(x)}}}"#,
+        &path,
+        false,
+    );
+    let mut expected = good.join(&b'\n');
+    expected.push(b'\n');
+    assert_eq!(filter_input(&path, &input).stdout, expected);
+}
+
+#[test]
+fn failed_build_does_not_damage_existing_files() {
+    let dir = tempdir().unwrap();
+    let file = dir.path().join("test.oil");
+    let path = file.to_str().unwrap();
+    let source = "fn main()->unit{}";
+    fs::write(path, source).unwrap();
+    assert!(!oil(&["build", path, "-o", path], "").status.success());
+    assert!(
+        !oil(&["build", "-", "-o", path], "fn main()->unit{missing()}")
+            .status
+            .success()
+    );
+    assert_eq!(fs::read_to_string(path).unwrap(), source)
+}
+
+#[test]
+fn walk_stays_physical_and_counts_hard_links_per_name() {
+    use std::os::unix::{fs::MetadataExt, fs::symlink};
+    let tmp = tempdir().unwrap();
+    let path = tmp.path();
+    let tree = path.join("root");
+    fs::create_dir_all(tree.join("src")).unwrap();
+    fs::write(tree.join("src/λ.rs"), "fn foo() {}").unwrap();
+    fs::hard_link(tree.join("src/λ.rs"), tree.join(".copy.rs")).unwrap();
+    symlink(".", tree.join("cycle.rs")).unwrap();
+    let files = [".", "src", "src/λ.rs", ".copy.rs", "cycle.rs"];
+    let blocks: u64 = files
+        .iter()
+        .map(|s| fs::symlink_metadata(tree.join(s)).unwrap().blocks())
+        .sum();
+    let exe = path.join("test");
+    build(include_str!("../bench/programs/usage.oil"), &exe, false);
+    assert_eq!(
+        success(Command::new(&exe).current_dir(&tree).output().unwrap()),
+        format!("{}\t.\n", blocks.div_ceil(2))
+    );
+    build(include_str!("../bench/programs/find.oil"), &exe, false);
+    let out = success(Command::new(&exe).current_dir(&tree).output().unwrap());
+    let mut names = out.lines().collect::<Vec<_>>();
+    names.sort();
+    assert_eq!(names, ["./.copy.rs", "./src/λ.rs"]);
+}
+
+#[test]
+fn json_records_validate_and_reuse_buffers() {
+    let tmp = tempdir().unwrap();
+    let exe = tmp.path().join("names");
+    build(include_str!("../bench/programs/names.oil"), &exe, false);
+    let long = "x".repeat(130000);
+    let data = format!(
+        "{{}}\n{{\"user\":{{\"name\":\"{long}\"}}}}\n{{\"user\":{{\"name\":\"a\\u0020b\"}}}}"
+    );
+    assert_eq!(
+        success(filter_input(&exe, data.as_bytes())),
+        format!("null\n{long}\na b\n")
+    );
+    let invalid = filter_input(&exe, b"{bad}\n");
+    assert_eq!(invalid.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&invalid.stderr).contains("invalid JSON"));
+}
+
+#[test]
+fn wasm_hosts_use_the_compiled_examples() {
+    let tmp = tempdir().unwrap();
+    let flight = tmp.path().join("flight.wasm");
+    let server = tmp.path().join("server.wasm");
+    build(include_str!("../examples/flight.oil"), &flight, true);
+    build(include_str!("../examples/server.oil"), &server, true);
+    success(
+        Command::new("node")
+            .arg("tests/hosts.mjs")
+            .arg(flight)
+            .arg(server)
+            .output()
+            .unwrap(),
+    );
+}

@@ -1,0 +1,262 @@
+use crate::syntax::*;
+use std::{collections::BTreeSet, fmt::Write};
+
+fn ty(t: Type) -> &'static str {
+    match t {
+        Type::Num(..) => "o_num",
+        Type::Bool => "o_bool",
+        Type::Bytes => "o_bytes",
+        Type::Unit => "o_unit",
+        Type::Entry => "o_entry",
+        Type::Json => "o_json",
+    }
+}
+pub struct Output {
+    pub source: String,
+    pub json: bool,
+}
+
+pub fn generate(fs: &[Function], wasm: bool) -> Result<Output> {
+    if wasm {
+        if !fs.iter().any(|f| f.export) {
+            return Err(Error::new(0, "E050", "Wasm needs at least one 'export fn'"));
+        }
+    } else if !fs.iter().any(|f| f.name == "main") {
+        return Err(Error::new(
+            0,
+            "E050",
+            "native executables need 'fn main() -> unit'",
+        ));
+    }
+    let mut c = Emitter {
+        names: fs.iter().map(|f| f.name.as_str()).collect(),
+        json: false,
+        serial: 0,
+    };
+    let mut prototypes = String::new();
+    let mut bodies = String::new();
+    for f in fs {
+        if wasm
+            && (!f.needs.is_empty()
+                || f.params
+                    .iter()
+                    .any(|x| matches!(x.1, Type::Json | Type::Entry))
+                || matches!(f.ret, Type::Entry | Type::Json))
+        {
+            // No such function can be reached from a pure scalar export.
+            continue;
+        }
+        let mut params = f
+            .params
+            .iter()
+            .map(|(name, t)| format!("{} v_{name}", ty(*t)))
+            .collect::<Vec<_>>()
+            .join(", ");
+        if params.is_empty() {
+            params.push_str("void")
+        }
+        let attr = if wasm && f.export {
+            format!("__attribute__((export_name(\"{}\")))", f.name)
+        } else {
+            "static".into()
+        };
+        let signature = format!("{attr} {} f_{}({params})", ty(f.ret), f.name);
+        writeln!(prototypes, "{signature};").unwrap();
+        writeln!(bodies, "{signature} {{ return {}; }}", c.expr(&f.body)).unwrap();
+    }
+    let mut source = String::new();
+    if !wasm {
+        source.push_str("#define _GNU_SOURCE\n#include <dirent.h>\n#include <errno.h>\n#include <fcntl.h>\n#include <stdint.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#include <sys/stat.h>\n#include <unistd.h>\n");
+    }
+    source.push_str(include_str!("../runtime/core.h"));
+    if !wasm {
+        if c.json {
+            source.push_str("#define O_JSON\n")
+        }
+        source.push_str(include_str!("../runtime/host.h"));
+    }
+    source.push_str(&prototypes);
+    source.push_str(&bodies);
+    if !wasm {
+        source.push_str("int main(void) { static char buf[65536]; setvbuf(stdout,buf,_IOFBF,sizeof buf); f_main(); if (fflush(stdout) || ferror(stdout)) o_fail(\"stdout write failed\"); return 0; }\n")
+    }
+    Ok(Output {
+        source,
+        json: c.json,
+    })
+}
+
+struct Emitter<'a> {
+    names: BTreeSet<&'a str>,
+    json: bool,
+    serial: usize,
+}
+
+// Fuse a pure literal filter with its input iterator only when skipping a
+// nonmatch cannot discard work, effects or an accumulator update.
+fn filter<'a>(item: &str, acc: Option<&str>, body: &'a Expr) -> Option<(&'a Expr, &'a Expr)> {
+    let Kind::Block(stmts, tail) = &body.kind else {
+        return None;
+    };
+    let Kind::If(test, yes, no) = &tail.kind else {
+        return None;
+    };
+    let Kind::Call(name, args) = &test.kind else {
+        return None;
+    };
+    if !stmts.is_empty()
+        || name != "contains"
+        || !matches!(&args[0].kind,Kind::Var(s) if s==item)
+        || !matches!(&args[1].kind, Kind::Bytes(s) if s.len()>=2 && !s.contains('\n'))
+    {
+        return None;
+    }
+    match (acc, &no.kind) {
+        (None, Kind::Unit) => (),
+        (Some(state), Kind::Block(before, last))
+            if before.is_empty() && matches!(&last.kind,Kind::Var(s) if s==state) => {}
+        _ => return None,
+    }
+    Some((&args[1], yes))
+}
+
+impl Emitter<'_> {
+    // Statement expressions sequence operands even where C leaves their order
+    // unspecified. Every Oil identifier lives in its own prefixed namespace.
+    fn expr(&mut self, e: &Expr) -> String {
+        self.serial += 1;
+        let id = self.serial;
+        match &e.kind {
+            Kind::Unit => "0".into(),
+            Kind::Num(n) => format!("{n}ULL"),
+            Kind::Bool(b) => format!("((o_bool){})", *b as u8),
+            Kind::Bytes(s) => {
+                let mut text = String::from("O_BYTES(\"");
+                for b in s.bytes() {
+                    write!(text, "\\x{b:02x}").unwrap()
+                }
+                text.push_str("\")");
+                text
+            }
+            Kind::Var(n) => format!("v_{n}"),
+            Kind::Not(x) => format!("(!{})", self.expr(x)),
+            Kind::Bin(op, l, r) => {
+                let l = self.expr(l);
+                let r = self.expr(r);
+                if matches!(op.as_str(), "&&" | "||") {
+                    format!("({l} {op} {r})")
+                } else {
+                    format!("({{ __auto_type lhs{id} = {l}; lhs{id} {op} {r}; }})")
+                }
+            }
+            Kind::If(cond, yes, no) => format!(
+                "({} ? {} : {})",
+                self.expr(cond),
+                self.expr(yes),
+                self.expr(no)
+            ),
+            Kind::Block(stmts, tail) => {
+                let mut out = String::from("({\n");
+                for (name, value) in stmts {
+                    if let Some(name) = name {
+                        write!(out, "__auto_type v_{name} = ").unwrap()
+                    }
+                    writeln!(out, "{};", self.expr(value)).unwrap();
+                }
+                writeln!(out, "{}; }})", self.expr(tail)).unwrap();
+                out
+            }
+            Kind::Call(name, args) => {
+                if name == "get" || name == "string_or" {
+                    self.json = true
+                }
+                let prefix = if self.names.contains(name.as_str()) {
+                    "f"
+                } else {
+                    "o"
+                };
+                let mut s = String::from("({ ");
+                let mut list = vec![];
+                for (i, arg) in args.iter().enumerate() {
+                    let temp = format!("a{id}_{i}");
+                    write!(s, "__auto_type {temp} = {}; ", self.expr(arg)).unwrap();
+                    list.push(temp)
+                }
+                write!(s, "{prefix}_{name}({}); }})", list.join(", ")).unwrap();
+                s
+            }
+            Kind::Loop {
+                item,
+                source,
+                acc,
+                body,
+            } => {
+                let mut s = String::from("({\n");
+                let mut inner = body.as_ref();
+                let (start, step, end) = match source {
+                    Source::Range(n) | Source::Bytes(n) => {
+                        let bytes = matches!(source, Source::Bytes(_));
+                        let limit = if bytes {
+                            format!("seq{id}.n")
+                        } else {
+                            format!("seq{id}")
+                        };
+                        let value = if bytes {
+                            format!("seq{id}.p[i{id}]")
+                        } else {
+                            format!("i{id}")
+                        };
+                        (
+                            format!("__auto_type seq{id} = {};", self.expr(n)),
+                            format!(
+                                "for (o_num i{id}=0; i{id} < {limit}; ++i{id}) {{ o_num v_{item} = {value};"
+                            ),
+                            String::new(),
+                        )
+                    }
+                    _ => {
+                        let (reader, t) = match source {
+                            Source::Lines => ("lines", "bytes"),
+                            Source::JsonLines => {
+                                self.json = true;
+                                ("json_lines", "json")
+                            }
+                            _ => ("walk", "entry"),
+                        };
+                        let step = if matches!(source, Source::Lines)
+                            && let Some((needle, yes)) =
+                                filter(item, acc.as_ref().map(|p| p.0.as_str()), body)
+                        {
+                            inner = yes;
+                            format!(
+                                "while (o_lines_filter(&it{id}, &v_{item}, {})) {{",
+                                self.expr(needle)
+                            )
+                        } else {
+                            format!("while (o_{reader}_next(&it{id}, &v_{item})) {{")
+                        };
+                        (
+                            format!("o_{reader} it{id} = o_{reader}_start(); o_{t} v_{item};"),
+                            step,
+                            format!("o_{reader}_end(&it{id});"),
+                        )
+                    }
+                };
+                writeln!(s, "{start}").unwrap();
+                let (assign, result) = if let Some((name, init)) = acc {
+                    writeln!(s, "__auto_type v_{name} = {};", self.expr(init)).unwrap();
+                    (format!("v_{name} = "), format!("v_{name}"))
+                } else {
+                    (String::new(), "0".into())
+                };
+                write!(
+                    s,
+                    "{step}\n{assign}{};\n}}\n{end}\n{result}; }})",
+                    self.expr(inner)
+                )
+                .unwrap();
+                s
+            }
+        }
+    }
+}

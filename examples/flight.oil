@@ -1,0 +1,15 @@
+// Fixed-point movement in a 1024-unit arena. Both inputs come from the host.
+fn advance(x: u64[0..=1023], speed: u64[0..=31]) -> u64[0..=1023] {
+    (x + speed) % 1024
+}
+
+export fn tick(position: u64, velocity: u64) -> u64 {
+    advance(position % 1024, velocity % 32)
+}
+
+fn main() -> unit needs { stdout } {
+    let x = fold frame in range(60) with position = 100 {
+        tick(position, 17)
+    };
+    print(x)
+}

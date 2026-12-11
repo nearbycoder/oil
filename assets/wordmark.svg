@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 194 84" fill="none" role="img" aria-labelledby="title">
+  <title id="title">Oil</title>
+  <rect width="194" height="84" rx="19" fill="#101b1f"/>
+  <path d="M42 12 22 40a24 24 0 1 0 40 0Z" fill="#f7c754"/>
+  <path d="M22 40a24 24 0 1 0 40 0c-7-9-13-6-20 0s-13 9-20 0" fill="#46c9ac"/>
+  <circle cx="42" cy="52" r="11" fill="#101b1f"/>
+  <g stroke="#f5f6ef" stroke-width="10">
+    <circle cx="105" cy="45" r="19.5"/>
+    <path d="M143 30v39m19-55v43q0 8 8 8h5"/>
+  </g>
+  <circle cx="143" cy="18" r="5.5" fill="#f5f6ef"/>
+</svg>

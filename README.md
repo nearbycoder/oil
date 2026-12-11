@@ -1,5 +1,79 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
+<img src="assets/wordmark.svg" width="194" alt="Oil">
 
 # Oil
 
-Created in [T3 Code](https://t3.codes).
+An experimental systems language for small, checked programs. Oil gives coding agents a machine-readable contract, a fast edit loop and a way to run pure functions without a build. The same source can produce a native Linux executable and a WebAssembly module.
+
+[Language reference](docs/language.md) · [Agent guide](llms.txt) · [Benchmark lab](bench/README.md) · [Research and roadmap](docs/research.md)
+
+```oil
+export fn average(total: u64, requests: u64) -> u64 {
+    if requests == 0 {
+        0
+    } else {
+        total / requests
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    print(average(512, 4))
+}
+```
+
+Removing the guard makes the compiler report `E041` at the division. The zero-request case is an explicit policy choice. Both branches are checked.
+
+## Try Oil
+
+Use a recent stable Rust toolchain with Cargo. Checking, formatting and pure evaluation need only the compiler. Native builds use Clang and Linux glibc headers. Wasm builds require Clang's wasm32 target and wasm-ld. The full tests also use Node.js 20+ and yyjson development files. Only JSON programs link yyjson.
+
+```sh
+cargo build --release --locked
+oil=./target/release/oil
+"$oil" check examples/server.oil --json
+"$oil" eval examples/server.oil average 512 4
+"$oil" run examples/flight.oil
+
+mkdir -p out
+"$oil" build examples/flight.oil -o out/flight
+"$oil" build examples/flight.oil --target wasm -o out/flight.wasm
+"$oil" build examples/server.oil --target wasm -o out/server.wasm
+node tests/hosts.mjs out/flight.wasm out/server.wasm
+
+printf 'a,b,29\nc,d,13\n' | "$oil" run bench/programs/sum.oil
+cargo test --locked
+```
+
+The pure call prints `128`. The native simulation prints `96`. The host assertions finish silently and the column sum prints `42`. Use a different output path for each build. A successful build replaces that file.
+
+| Start here | What it demonstrates |
+|---|---|
+| [Game update](examples/flight.oil) | Refined coordinates, bounded speed, modular arithmetic and a 60-frame simulation |
+| [Server policy](examples/server.oil) | A guarded average and a concurrency limit |
+| [Browser and worker host](examples/host.mjs) | Loading Wasm, updating state and returning a Fetch response |
+| [Byte hashing](examples/bytes.oil) | FNV-1a with an index proof and explicit wrapping multiplication |
+| [Five command-line programs](bench/programs) | Filtering, file traversal, block accounting, NDJSON projection and field aggregation |
+
+## Working with an agent
+
+Start with `oil describe` for JSON containing the vocabulary and the [writing guide](llms.txt). Pass source to `oil check - --json` to get a diagnostic or a list of signatures, effects, calls and dependency hashes. Use `oil serve` for repeated edits. These two requests should report 0 then 1 reused definitions.
+
+```sh
+./target/release/oil serve <<'EOF'
+{"id":1,"source":"fn double(x:u64[0..=10])->u64{x*2}","summary":true}
+{"id":2,"source":"fn double(x: u64[0..=10]) -> u64 { x * 2 }","summary":true}
+EOF
+```
+
+A useful first agent task is to add a pure function that caps an incoming value, check both sides of its boundary with `eval`, format the source and rerun the checks. The compiler diagnoses ambiguous arithmetic. Choose the desired overflow policy explicitly.
+
+## Evidence and limits
+
+On a generated file with 1,000 independent definitions, a one-function edit took **1.05 ms** median including the request and response. Six fixed workloads had **12–40% lower median wall time** than the corresponding Blood binaries on one Linux machine. The [lab report](bench/README.md) includes the input restrictions, output checks, individual samples and the cost of using external libraries. These figures do not establish full tool parity or a general language speed advantage.
+
+This is a single-file prototype. The Rust frontend checks integer ranges, branches, calls, effects and byte access. A Rust interpreter runs pure functions. Clang compiles generated GNU C for native or freestanding Wasm. The native runtime handles I/O and traversal. The [safety boundary](docs/language.md#safety-boundary) includes that runtime and the toolchain. Bad input, I/O failures, resource exhaustion and logic mistakes remain possible.
+
+The next major language work is typed failure handling, records, owned buffers and modules. Networking, rendering and browser APIs currently belong to the host.
+
+## License
+
+Oil is available under the [MIT license](LICENSE).

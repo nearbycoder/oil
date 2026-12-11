@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Oil · local measurements</title>
+<style>
+:root {
+  --ink:var(--foreground,#202624);
+  --quiet:var(--muted-foreground,#606962);
+  --hair:var(--border,#dee3df);
+  --oil:var(--chart-2,#007d68);
+  --peer:var(--chart-1,#8375c0);
+  --mono:var(--font-mono,ui-monospace,monospace);
+}
+* {box-sizing:border-box}
+body {margin:0;color:var(--ink);font:14px/1.4 var(--font-sans,system-ui,sans-serif);font-variant-numeric:tabular-nums}
+main {max-width:800px;margin:auto}
+header,footer,.group,.numbers,.key {display:flex;align-items:center}
+header,footer {justify-content:space-between;gap:10px;flex-wrap:wrap}
+.group {gap:2px;border:1px solid var(--hair);border-radius:var(--radius,9px);padding:3px}
+button {font:inherit;font-size:12px;font-weight:540;color:var(--quiet);padding:5px 10px;cursor:pointer;border:0;border-radius:calc(var(--radius,9px) - 3px);background:none}
+button[aria-pressed=true] {color:var(--ink);background:var(--secondary,#e8ece9);font-weight:650}
+button:hover {color:var(--ink)}
+.key {display:flex;gap:17px;color:var(--quiet);font-size:12px;margin:16px 0 8px}
+.key span {display:flex;align-items:center;gap:6px}
+.key span:last-child {margin-left:auto}
+.dot {width:9px;height:9px;border-radius:3px;background:var(--oil)}
+.key span:nth-child(2) .dot {background:var(--peer)}
+.row {border-top:1px solid var(--hair);padding:11px 0;display:grid;grid-template-columns:132px minmax(0,1fr) 87px 74px;gap:14px;align-items:center}
+strong {font-size:13px;font-weight:620}
+small {display:block;color:var(--quiet);font:11px/1.55 var(--mono);margin-top:2px}
+.tracks {display:grid;gap:9px;border-left:1px solid var(--hair);padding:2px 0}
+.bar {height:9px;background:var(--oil);border-radius:0 2px 2px 0}
+.bar + .bar {background:var(--peer)}
+.numbers {flex-direction:column;align-items:flex-end;gap:3px;font:12px/1.32 var(--mono)}
+.numbers span + span {color:var(--quiet)}
+.delta {font-size:16px;letter-spacing:-.4px;font-weight:600;text-align:right}
+.delta small {font:11px/1.35 var(--font-sans,system-ui,sans-serif);letter-spacing:normal}
+footer {border-top:1px solid var(--hair);padding-top:11px;color:var(--quiet);font-size:12px;line-height:1.5}
+@media(max-width:550px){
+  header {gap:8px}
+  button {padding:5px 7px}
+  .row {grid-template-columns:95px minmax(0,1fr) 64px 49px;gap:7px}
+  .numbers {font-size:11px}
+  .delta {font-size:13px}
+  .key {gap:10px;font-size:11px}
+  strong {font-size:12px}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div class="group" aria-label="Measurement" role="group">
+<button aria-pressed="true">Wall time</button><button aria-pressed="false">CPU</button><button aria-pressed="false">Peak RSS</button>
+</div>
+<div class="group" aria-label="Compare Oil with" role="group">
+<button aria-pressed="true">Blood</button><button aria-pressed="false">Unix tools</button>
+</div>
+</header>
+<div class="key"><span><i class="dot"></i>Oil</span><span><i class="dot"></i><b id="peer"></b></span><span id="metric"></span></div>
+<section aria-live="polite"></section>
+<footer>31 runs per command · One Linux CPU · Output verified before timing. Each pair starts at zero and uses its own scale. Oil programs perform fixed tasks. The other tools accept general queries or flags.</footer>
+</main>
+<script>
+const data = [["Sparse search",[["oil",[2.1599,2.076,1612.0]],["bgrep",[2.8175,2.733,5052.0]],["rg",[3.3335,3.224,7792.0]]]],["Dense search",[["oil",[4.032,3.954,1612.0]],["bgrep",[5.1907,5.101,5080.0]],["rg",[6.6825,6.589,7796.0]]]],["List .rs files",[["oil",[1.428,1.34,1608.0]],["bfd",[1.8266,1.722,3536.0]],["fd",[6.4383,6.325,14276.0]]]],["Disk usage",[["oil",[7.1954,7.102,1608.0]],["bdu",[8.1751,8.09,3468.0]],["du",[7.9432,7.835,1604.0]]]],["JSON names",[["oil",[11.0697,10.947,1648.0]],["bjq",[13.6352,13.54,4124.0]],["jq",[165.973,165.476,3312.0]]]],["Column sum",[["oil",[10.8949,10.791,1608.0]],["bawk",[18.0232,17.891,3216.0]],["awk",[79.1613,78.933,4068.0]]]]];
+const choose = [0,0];
+const groups = document.querySelectorAll('.group');
+groups.forEach((group,i) => Array.from(group.children).forEach((button,index) => {
+  button.onclick = () => {
+    choose[i]=index;
+    Array.from(group.children).forEach((b,j) => b.setAttribute('aria-pressed',index===j));
+    render();
+  };
+}));
+function render(){
+  const [metric,index]=choose;
+  const unit = metric===2 ? 'MiB' : 'ms';
+  document.querySelector('#peer').textContent=index?'Unix tools':'Blood';
+  document.querySelector('#metric').textContent='Median '+unit+' · Lower is better';
+  document.querySelector('section').innerHTML=data.map(([label,tools])=>{
+    const [other,values]=tools[index+1];
+    const a=tools[0][1][metric], b=values[metric], max=Math.max(a,b);
+    const difference=100*(a/b-1);
+    const num=x=>(x/(metric===2?1024:1)).toFixed(2);
+    const pct=Math.abs(difference);
+    const dir=difference<0?'lower':'higher';
+    const caption=pct<0.1?'≈ equal':pct.toFixed(pct<1?1:0)+'%';
+    return '<div class="row"><div><strong>'+label+'</strong><small>vs '+other+'</small></div>'+
+      '<div class="tracks" aria-hidden="true"><div class="bar" style="width:'+100*a/max+'%"></div>'+
+      '<div class="bar" style="width:'+100*b/max+'%"></div></div>'+
+      '<div class="numbers"><span title="Oil">'+num(a)+'</span><span title="'+other+'">'+num(b)+'</span></div>'+
+      '<div class="delta">'+caption+'<small>'+(pct<0.1?'':dir)+'</small></div></div>';
+  }).join('');
+}
+render();
+</script>
+</body>
+</html>

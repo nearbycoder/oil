@@ -1,0 +1,6 @@
+fn main() -> unit needs { stdin, stdout } {
+    for record in json_lines() {
+        let user = get(record, "user");
+        print(string_or(get(user, "name"), "null"))
+    }
+}

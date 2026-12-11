@@ -1,0 +1,37 @@
+{
+  "bgrep": {
+    "version": "0.1.7",
+    "archive": "bgrep-0.1.7-linux-x86_64.tar.gz",
+    "url": "https://blood-lang.org/releases/bgrep/v0.1.7/bgrep-0.1.7-linux-x86_64.tar.gz",
+    "sha256": "586cddd2dbc54117ced66a79bc00991a5af8ebf37966ae2d01c52ecd222769fe",
+    "size": 1474388
+  },
+  "bfd": {
+    "version": "0.1.2",
+    "archive": "bfd-0.1.2-linux-x86_64.tar.gz",
+    "url": "https://blood-lang.org/releases/bfd/v0.1.2/bfd-0.1.2-linux-x86_64.tar.gz",
+    "sha256": "6b6a4e77f233bd51406f7d8c147645d8e9d6e4f3ce42e5243d5dc71748a8e1eb",
+    "size": 823376
+  },
+  "bdu": {
+    "version": "0.1.1",
+    "archive": "bdu-0.1.1-linux-x86_64.tar.gz",
+    "url": "https://blood-lang.org/releases/bdu/v0.1.1/bdu-0.1.1-linux-x86_64.tar.gz",
+    "sha256": "13c41889e174d4af535f68ee242743371cfec0dd9f0cbc567d53140a65ca7f78",
+    "size": 764515
+  },
+  "bjq": {
+    "version": "0.1.1",
+    "archive": "bjq-0.1.1-linux-x86_64.tar.gz",
+    "url": "https://blood-lang.org/releases/bjq/v0.1.1/bjq-0.1.1-linux-x86_64.tar.gz",
+    "sha256": "2b5ce4d23f9c1cf9895bc8fce48fe6d71578040a6929801d09ca5d13f114cab9",
+    "size": 1144968
+  },
+  "bawk": {
+    "version": "0.1.1",
+    "archive": "bawk-0.1.1-linux-x86_64.tar.gz",
+    "url": "https://blood-lang.org/releases/bawk/v0.1.1/bawk-0.1.1-linux-x86_64.tar.gz",
+    "sha256": "c2a4655fe068348097517b8de778aaa184991a11551be54f61d077c5bee9faa1",
+    "size": 714341
+  }
+}

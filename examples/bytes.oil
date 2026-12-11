@@ -1,0 +1,11 @@
+fn hash(data: bytes) -> u64 {
+    fold i in range(len(data)) with state = 14695981039346656037 {
+        wrap_mul(state ^ at(data, i), 1099511628211)
+    }
+}
+
+fn main() -> unit needs { stdin, stdout } {
+    for line in lines() {
+        print(hash(line))
+    }
+}
