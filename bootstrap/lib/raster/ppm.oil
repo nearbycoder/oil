@@ -1,0 +1,73 @@
+// P6 output needs one complete row or 17 bytes of caller-owned scratch,
+// whichever is larger. The scratch address is a packed byte offset.
+export fn raster_ppm_size(s: u64) -> result {
+    if !raster_valid(s) { err(1) } else { ok(raster_max(17, wrap_mul(raster_width(s), 3)) & 32767) }
+}
+
+fn raster_ppm_append(offset: u64, byte: u64) -> u64 needs { native } {
+    let stored = packed_set(offset, byte);
+    wrap_add(offset, 1)
+}
+
+fn raster_ppm_number(offset: u64, n: u64) -> u64 needs { native } {
+    let a = if n >= 1000 { raster_ppm_append(offset, wrap_add(48, n / 1000)) } else { offset };
+    let b = if n >= 100 { raster_ppm_append(a, 48 + (n / 100) % 10) } else { a };
+    let c = if n >= 10 { raster_ppm_append(b, 48 + (n / 10) % 10) } else { b };
+    raster_ppm_append(c, 48 + n % 10)
+}
+
+fn raster_ppm_header(s: u64, scratch: u64) -> u64 needs { native } {
+    let magic = raster_ppm_append(raster_ppm_append(raster_ppm_append(scratch, 80), 54), 10);
+    let width = raster_ppm_append(raster_ppm_number(magic, raster_width(s)), 32);
+    let header = raster_ppm_append(raster_ppm_number(width, raster_height(s)), 10);
+    let depth = raster_ppm_append(raster_ppm_append(raster_ppm_append(header, 50), 53), 53);
+    wrap_sub(raster_ppm_append(depth, 10), scratch)
+}
+
+fn raster_ppm_send(scratch: u64, n: u64, sent: u64) -> result needs { native, stdout } {
+    match packed_write(scratch, n) {
+        ok(bytes_sent) { ok(wrap_add(bytes_sent, sent) & 67108863) }
+        err(code) { err(wrap_add(65536, code) & 9223372036854775807) }
+    }
+}
+
+fn raster_ppm_rows(s: u64, background: u64, scratch: u64) -> result needs { native, stdout } {
+    let first = raster_ppm_send(scratch, raster_ppm_header(s, scratch), 0);
+    let width = raster_width(s);
+    let opaque = wrap_add(4278190080, background);
+    fold y in range(raster_height(s)) with prior = first {
+        match prior {
+            ok(count) {
+                let row = raster_at(s, 0, y);
+                for x in range(width) {
+                    let rgb = raster_composite(pixel_load(wrap_add(row, x)), opaque);
+                    let p = wrap_add(scratch, wrap_mul(x, 3));
+                    let r = packed_set(p, (rgb / 65536) & 255);
+                    let g = packed_set(wrap_add(p, 1), (rgb / 256) & 255);
+                    let b = packed_set(wrap_add(p, 2), rgb & 255);
+                };
+                raster_ppm_send(scratch, wrap_mul(3, width), count)
+            }
+            err(code) { err(code) }
+        }
+    }
+}
+
+// Flatten straight alpha against a 24-bit RGB background. Return the
+// total number of bytes written or err(65536 + errno) on a write error.
+fn raster_ppm(s: u64, background: u64, scratch: u64) -> result needs { native, stdout } {
+    match raster_ppm_size(s) {
+        ok(required) {
+            if background > 16777215 {
+                err(3)
+            } else {
+                if scratch > wrap_sub(33554432, required) {
+                    err(5)
+                } else {
+                    raster_ppm_rows(s, background, scratch)
+                }
+            }
+        }
+        err(code) { err(code) }
+    }
+}

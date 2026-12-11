@@ -1,0 +1,37 @@
+fn raster_test_value(value: result) -> u64 needs { native } {
+    match value {
+        ok(n) { n }
+        err(code) { process_exit(9); 0 }
+    }
+}
+
+fn main() -> unit needs { native, args, stdout } {
+    let wide = equal(arg(0), "wide");
+    let tall = equal(arg(0), "tall");
+    let w = if wide { 8192 } else { if tall { 1 } else { 4 } };
+    let h = if tall { 8192 } else { if wide { 1 } else { 3 } };
+    let pitch = if wide || tall { w } else { 6 };
+    let base = wrap_sub(pixel_capacity(), wrap_add(w, wrap_mul(wrap_sub(h, 1), pitch)));
+    let image = raster_test_value(raster_surface(base, w, h, pitch));
+    let s = if equal(arg(0), "invalid") { 18446744073709551615 } else { image };
+    let end = wrap_sub(33554432, raster_test_value(raster_ppm_size(image)));
+    let scratch = if equal(arg(0), "short") { wrap_add(end, 1) } else { end };
+    let mark = packed_set(wrap_sub(end, 1), 231);
+    let bg = if equal(arg(0), "color") { 16777216 } else { 2241348 };
+    for y in range(h) {
+        for x in range(w) {
+            let i = wrap_add(x, wrap_mul(y, w));
+            let stored = raster_test_value(raster_put(image, x, y, wrap_mul(i, 2654435769) & 4294967295));
+        }
+    };
+    match raster_ppm(s, bg, scratch) {
+        ok(n) {
+            let total = if wide || tall { 24590 } else { 47 };
+            if n != total || packed_get(wrap_sub(end, 1)) != 231 { process_exit(10) }
+        }
+        err(code) {
+            if code == 65564 { process_exit(28) };
+            process_exit(code)
+        }
+    }
+}

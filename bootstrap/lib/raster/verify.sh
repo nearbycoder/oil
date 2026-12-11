@@ -9,7 +9,7 @@ case "$(uname -sm)" in
 esac
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
-sources=(surface.oil shapes.oil paint.oil sprites.oil)
+sources=(surface.oil shapes.oil paint.oil sprites.oil ppm.oil)
 build() {
     local name=$1 source=$2 arch
     for arch in "$host" "$guest"; do
@@ -23,9 +23,12 @@ build() {
     done
 }
 build probe tests/probe.oil
+build export tests/export.oil
 python3 tests/oracle.py "$d/probe-$host"
+python3 -B tests/export.py "$d/export-$host"
 if [[ -n "$emulator" ]]; then
     python3 tests/oracle.py "$emulator" "$d/probe-$guest"
+    python3 -B tests/export.py "$emulator" "$d/export-$guest"
 else
     echo "Compiled linux-$guest. Set the guest QEMU path to run and compare both seeds."
 fi
