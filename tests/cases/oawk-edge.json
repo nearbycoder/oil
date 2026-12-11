@@ -454,5 +454,130 @@
     "args": ["/^#/ {next} !NF {blank++; next} { lines++; words += NF } END { print NR,lines,blank,words }"],
     "stdin": "# comment\none two\n\n   \nthree\n#more\n",
     "status": 0
+  },
+  {
+    "name": "oawk-edge-file-repeat-script-sections",
+    "args": ["-fopen.awk", "--file=read.awk", "-f", "close.awk", "input"],
+    "stdin": "",
+    "status": 0,
+    "files": {
+      "open.awk": "BEGIN { FS=\":\"; OFS=\"|\"; s=10 }",
+      "read.awk": "{s+=$2; print $1,s}\n",
+      "close.awk": "END {print NR,s}",
+      "input": "tea:3\nrice:-4\n"
+    }
+  },
+  {
+    "name": "oawk-edge-file-program-from-stdin",
+    "args": ["-f", "-", "rows"],
+    "stdin": "BEGIN { FS=\":\" } { print $2,$1 }",
+    "status": 0,
+    "files": {
+      "rows": "one:1\ntwo:2\n"
+    }
+  },
+  {
+    "name": "oawk-edge-file-assign-option-escape",
+    "args": ["--assign=tag=part=one", "--assign", "ORS=;", "--field-separator=:", "BEGIN {print tag} {print tag,$NF}"],
+    "stdin": "a:b\nx:y\n",
+    "status": 0
+  },
+  {
+    "name": "oawk-edge-file-mutate-argv-to-assignment",
+    "args": ["BEGIN { ARGV[2]=\"rate=3\" } {print ARGIND,FILENAME,rate*$1}", "rate=2", "unused", "rows"],
+    "stdin": "",
+    "status": 0,
+    "files": {
+      "rows": "7\n2\n"
+    }
+  },
+  {
+    "name": "oawk-edge-file-append-in-begin",
+    "args": ["BEGIN {ARGV[ARGC++]=\"second\"} {print ARGIND,FILENAME,NR,$0}", "first"],
+    "stdin": "",
+    "status": 0,
+    "files": {
+      "first": "one\n",
+      "second": "two\n"
+    }
+  },
+  {
+    "name": "oawk-edge-file-empty-argv-means-stdin",
+    "args": ["BEGIN {ARGV[1]=\"\"} {print ARGIND,FILENAME,NR,$0}", "file"],
+    "stdin": "from stdin\n",
+    "status": 0,
+    "files": {
+      "file": "not read\n"
+    }
+  },
+  {
+    "name": "oawk-edge-file-recover-unreadable-beginfile",
+    "args": ["BEGINFILE { if (ERRNO) { print \"skip\", FILENAME; nextfile } } { print ARGIND,FILENAME,$0 } ENDFILE {print \"done\",FILENAME} END {print NR}", "missing", "good"],
+    "stdin": "",
+    "status": 0,
+    "files": {
+      "good": "ok\n"
+    }
+  },
+  {
+    "name": "oawk-edge-file-endfile-after-nextfile",
+    "args": ["FNR==2 {nextfile} {print FILENAME,$0} ENDFILE {print FILENAME,FNR,NR} END {print NR}", "left", "right"],
+    "stdin": "",
+    "status": 0,
+    "files": {
+      "left": "a\nb\nc\n",
+      "right": "d\ne\nf\n"
+    }
+  },
+  {
+    "name": "oawk-edge-error-invalid-assignment-before-begin",
+    "args": ["-v", "bad-name=1", "BEGIN { print \"unreachable\" }"],
+    "stdin": "",
+    "status": 2
+  },
+  {
+    "name": "oawk-edge-error-no-program-file",
+    "args": ["--file=not-there.awk", "data"],
+    "stdin": "",
+    "status": 2,
+    "files": {
+      "data": "1\n2\n"
+    }
+  },
+  {
+    "name": "oawk-edge-error-negative-nf",
+    "args": ["{print NR, NF; NF=-1; print \"unreachable\"} END {print \"end\"}"],
+    "stdin": "a b c\n",
+    "status": 2
+  },
+  {
+    "name": "oawk-edge-error-negative-index",
+    "args": ["{ print NR; print $(1-NF) }"],
+    "stdin": "solo\nx y\n",
+    "status": 2
+  },
+  {
+    "name": "oawk-edge-error-modulo-zero",
+    "args": ["{ print $1 % $2 } END{print \"end\"}"],
+    "stdin": "9 4\n3 0\n",
+    "status": 2
+  },
+  {
+    "name": "oawk-edge-error-type-change-scalar-to-array",
+    "args": ["BEGIN { a=3; a[1]=4; print a[1] }"],
+    "stdin": "",
+    "status": 2
+  },
+  {
+    "name": "oawk-edge-error-invalid-dynamic-regex",
+    "args": ["{ test=$2; print ($1 ~ test) }"],
+    "stdin": "abc ^a\nxyz [abc\n",
+    "status": 2
+  },
+  {
+    "name": "oawk-edge-error-continue-outside-loop",
+    "args": ["BEGIN { continue; print \"no\" }"],
+    "stdin": "",
+    "status": 1
   }
 ]
