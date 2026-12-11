@@ -222,5 +222,312 @@
     "args": ["--changed-before", "2023-02-29"],
     "files": {"file": ""},
     "status": 1
+  },
+  {
+    "name": "ofd prune stops below matching directories but still emits the directory",
+    "args": ["--prune", "cache"],
+    "files": {
+      "cache/deeper/cache": "",
+      "doc/cache/file": "",
+      "doc/live/cache.txt": "",
+      "other": ""
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd minimum depth prevents shallow matches from prematurely pruning children",
+    "args": ["--prune", "--min-depth=2", "build"],
+    "files": {
+      "build/build/a": "",
+      "build/x/build/y": "",
+      "pkg/build/build": "",
+      "build/top": ""
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd type filter prevents pruning a similarly named containing directory",
+    "args": ["--prune", "-tf", "assets"],
+    "files": {
+      "assets/assets.txt": "",
+      "assets/app/assets.bin": "",
+      "assets/app/index": ""
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd one filesystem follows multiple aliases but breaks the ancestor cycle",
+    "args": ["--one-file-system", "-Ltf"],
+    "files": {"real/doc/chapter": "", "real/index": ""},
+    "symlinks": {"real/doc/repeat": "..", "copy": "real", "mirror": "real"},
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd follow is disabled by the final no-follow flag",
+    "args": ["-L", "--no-follow", "-tl"],
+    "files": {"data/file": ""},
+    "symlinks": {"ref": "data/file", "view": "data", "dangling": "missing"},
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd an explicit directory symlink is searched with its requested spelling",
+    "args": ["-tf", "", "./shortcut/"],
+    "files": {"real/inside": "", "real/sub/file": ""},
+    "symlinks": {"shortcut": "real", "real/link": "inside"},
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd full path matches aliases separately from their target",
+    "args": ["-Lptf", "/mirror/.*\\.txt$"],
+    "files": {"src/a.txt": "", "src/b.rs": "", "src/sub/c.txt": ""},
+    "symlinks": {"mirror": "src", "other": "src"},
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd overlapping repeated roots retain duplicate search results",
+    "args": ["-tf", "", "src", "src/lib", "src"],
+    "files": {"src/main": "", "src/lib/file": "", "other/file": ""},
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd base directory changes resolution of multiple search paths",
+    "args": ["-Capp", "--search-path=left", "--search-path=./right", "-tf"],
+    "files": {
+      "left/item": "",
+      "app/left/one": "",
+      "app/right/two": "",
+      "app/wrong/three": ""
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd absolute mode canonicalizes a symlinked root and preserves spaces",
+    "args": ["-atf", "", "alias/"],
+    "files": {"real folder/a b": "", "real folder/sub/δ": ""},
+    "symlinks": {"alias": "real folder"},
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd valid roots still produce results beside missing and regular file roots",
+    "args": ["-tf", "", "missing", "readme", "src"],
+    "files": {"readme": "", "src/a": "", "other": ""},
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd a regular file cannot serve as the only search directory",
+    "args": ["", "README"],
+    "files": {"README": "", "doc/README": ""},
+    "status": 1
+  },
+  {
+    "name": "ofd an explicit hidden root still excludes hidden descendants",
+    "args": ["-tf", "", ".config"],
+    "files": {
+      ".config/user": "",
+      "other": "",
+      ".config/.private": "",
+      ".config/.cache/item": "",
+      ".config/profiles/a": ""
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd hidden directory marker prunes a subtree even with ignore files disabled",
+    "args": ["-Itf", "--ignore-contain=.skip"],
+    "files": {
+      "logs/.skip": "",
+      "logs/archive/file": "",
+      "keep/data": "",
+      "keep/.ignore": "",
+      "unmarked": ""
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd marker alternatives apply to directories and ordinary entries",
+    "args": ["-tf", "--ignore-contain", "vendor", "--ignore-contain", "STOP"],
+    "files": {
+      "a/vendor/module": "",
+      "a/file": "",
+      "b/STOP": "",
+      "b/file": "",
+      "c/file": ""
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd a marker in the explicit search root suppresses its entire tree",
+    "args": ["--ignore-contain=.stop", "", "src"],
+    "files": {"src/.stop": "", "src/file": "", "src/nested/leaf": "", "outside": ""},
+    "status": 0
+  },
+  {
+    "name": "ofd ignore files decode escaped leading punctuation and trailing spaces",
+    "args": ["-tf"],
+    "files": {
+      ".ignore": "\\#hash\n\\!bang\nspace\\ \nplain  \n",
+      "#hash": "",
+      "!bang": "",
+      "space ": "",
+      "space": "",
+      "plain": "",
+      "plain  ": "",
+      "keep": ""
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd ignore negation cannot revive a file under a pruned parent",
+    "args": ["-tf"],
+    "files": {
+      ".ignore": "build/\n!build/release.bin\n",
+      "build/release.bin": "",
+      "build/other": "",
+      "release.bin": ""
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd reopening a directory allows a second negation to recover a file",
+    "args": ["-tf"],
+    "files": {
+      ".ignore": "out/**\n!out/docs/\n!out/docs/keep.md\n",
+      "out/docs/keep.md": "",
+      "out/docs/drop.md": "",
+      "out/other.txt": "",
+      "outside": ""
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd ordinary ignore rules can opt in to a hidden subtree",
+    "args": ["-tf"],
+    "files": {
+      ".ignore": "!.private/\n!.env\n",
+      ".private/ok": "",
+      ".private/.token": "",
+      ".env": "",
+      ".cache/hidden": "",
+      "x": ""
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd parent fdignore outranks a child gitignore exception",
+    "args": ["-tf"],
+    "files": {
+      ".fdignore": "*.o\n!good.o\n",
+      "src/.gitignore": "!bad.o\ngood.o\n",
+      "src/bad.o": "",
+      "src/good.o": "",
+      "src/main.c": ""
+    },
+    "dirs": [".git"],
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd a nested git repository resets outer VCS rules only",
+    "args": ["-tf"],
+    "files": {
+      ".gitignore": "*.bak\n",
+      ".ignore": "*.tmp\n",
+      "top.bak": "",
+      "inner/src/a.bak": "",
+      "inner/src/b.tmp": "",
+      "inner/.gitignore": "*.old\n",
+      "inner/c.old": "",
+      "inner/readme": ""
+    },
+    "dirs": [".git", "inner/.git"],
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd no ignore parent keeps root ignore files active under an inherited repository",
+    "args": ["--no-ignore-parent", "-tf", "", "src"],
+    "files": {
+      ".gitignore": "*.o\n",
+      ".fdignore": "*.tmp\n",
+      "src/.gitignore": "*.bak\n",
+      "src/main.o": "",
+      "src/one.tmp": "",
+      "src/two.bak": ""
+    },
+    "dirs": [".git"],
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd restoring parent ignores reactivates anchored exclusions below a base directory",
+    "args": ["-Csrc", "--no-ignore-parent", "--ignore-parent", "-tf"],
+    "files": {
+      ".ignore": "/src/generated/\n",
+      "src/generated/item": "",
+      "src/lib/generated/item": "",
+      "src/main": ""
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd later custom rules can reopen files subject to higher priority local rules",
+    "args": ["-tf", "--ignore-file=.first", "--ignore-file=.second"],
+    "files": {
+      ".first": "*.txt\n",
+      ".second": "!readme.txt\n",
+      ".ignore": "sub/readme.txt\n",
+      "readme.txt": "",
+      "sub/readme.txt": "",
+      "sub/drop.txt": "",
+      "other.md": ""
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd explicit exclusions remain anchored independently of nested folder names",
+    "args": ["-tf", "-E", "/cache/", "-E", "**/temp/*.tmp"],
+    "files": {
+      "cache/item": "",
+      "pkg/cache/item": "",
+      "pkg/temp/data.tmp": "",
+      "pkg/temp/use.txt": "",
+      "temp/root.tmp": ""
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd double star and bracket rules in CRLF ignore files span nested directories",
+    "args": ["-tf"],
+    "files": {
+      ".fdignore": "# archived\r\n**/archive/**/log[0-9].txt\r\n",
+      "archive/log1.txt": "",
+      "src/archive/old/log2.txt": "",
+      "src/archive/logA.txt": "",
+      "archive/log10.txt": "",
+      "log3.txt": ""
+    },
+    "status": 0,
+    "sort": "lines"
   }
 ]
