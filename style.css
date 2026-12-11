@@ -126,7 +126,7 @@ a:hover {
   background:
     linear-gradient(to top, var(--bg), transparent 14%),
     linear-gradient(90deg, #080808aa, transparent 70%),
-    url(./current.webp?v=a7fdbfe8cbcb) center center/cover no-repeat;
+    url(./current.webp?v=e6f9d87b5101) center center/cover no-repeat;
   min-height: clamp(580px, 46vw, 790px);
   display: flex;
   align-items: center;
@@ -543,7 +543,7 @@ footer {
         transparent 86%,
         var(--bg)
       ),
-      url(./current.webp?v=a7fdbfe8cbcb) 92% center/cover;
+      url(./current.webp?v=e6f9d87b5101) 92% center/cover;
     margin-top: 12px;
     height: clamp(222px, 61vw, 315px);
   }
@@ -797,8 +797,17 @@ footer {
   color: var(--gold);
   font-size: 14px;
 }
-.jump a:hover {
+.jump a:hover,
+.jump button:enabled:hover {
   text-decoration: underline;
+}
+.jump button:disabled {
+  color: var(--sub);
+  cursor: default;
+}
+.empty-chart {
+  padding: 24px;
+  color: var(--sub);
 }
 #latency {
   margin-top: 26px;
@@ -840,6 +849,7 @@ footer {
 }
 .views {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-left: auto;
 }
@@ -960,6 +970,9 @@ footer {
   #benchmarks .runs {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
+  }
+  #benchmarks #general {
+    grid-column: 1 / -1;
   }
 }
 

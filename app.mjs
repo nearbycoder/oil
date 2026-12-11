@@ -1,5 +1,5 @@
-import { picker } from "./picker.mjs?v=a7fdbfe8cbcb";
-import { samples } from "./samples.mjs?v=a7fdbfe8cbcb";
+import { picker } from "./picker.mjs?v=e6f9d87b5101";
+import { samples } from "./samples.mjs?v=e6f9d87b5101";
 const $ = (id) => document.getElementById(id);
 const editor = $("source");
 const example = picker(
@@ -7,7 +7,7 @@ const example = picker(
   samples.map(([label]) => label),
   load,
 );
-import { gutter, highlight, checked, measurement } from "./view.mjs?v=a7fdbfe8cbcb";
+import { gutter, highlight, checked, measurement } from "./view.mjs?v=e6f9d87b5101";
 function color() {
   document.querySelector(".gutter").textContent = gutter(editor.value);
   $("color").innerHTML = highlight(editor.value);
@@ -55,7 +55,7 @@ function resetWorker() {
 function run(action = "eval", initial = false) {
   clearTimeout(timer);
   if (timer) resetWorker();
-  if (!worker) worker = new Worker("./worker.mjs?v=a7fdbfe8cbcb", { type: "module" });
+  if (!worker) worker = new Worker("./worker.mjs?v=e6f9d87b5101", { type: "module" });
   if (!initial) $("status").textContent = "Checking…";
   const fail = (message) => {
     resetWorker();
@@ -155,25 +155,34 @@ if (editor.defaultValue === samples[0][2]) {
   editor.value = editor.defaultValue;
   run("eval", true);
 } else load();
-import { metrics, laboratory } from "./charts.mjs?v=a7fdbfe8cbcb";
+import { metrics, laboratory, chartCsv } from "./charts.mjs?v=e6f9d87b5101";
 
 async function benchmarks() {
   const files = [
-    "./commands.json?v=a7fdbfe8cbcb",
-    "./results.json?v=a7fdbfe8cbcb",
-    "./previous-tools.json?v=a7fdbfe8cbcb",
-    "./initial-tools.json?v=a7fdbfe8cbcb",
+    "./commands.json?v=e6f9d87b5101",
+    "./previous-commands.json?v=e6f9d87b5101",
+    "./results.json?v=e6f9d87b5101",
+    "./previous-tools.json?v=e6f9d87b5101",
+    "./initial-tools.json?v=e6f9d87b5101",
   ];
   const studies = await Promise.all(files.map(loadData));
   let { results, environment } = studies[0];
-  switchRun(["general", "current", "previous", "baseline"], (index) => {
+  const suites = ["general", "first-cli", "current", "previous", "baseline"];
+  let suite = suites[0];
+  switchRun(suites, (index) => {
+    suite = suites[index];
     ({ results, environment } = studies[index]);
     $("raw").href = files[index];
     $("tool-source").href =
-      "https://github.com/nearbycoder/oil/tree/main/" +
-      (index ? "bench/programs" : "tools");
+      "https://github.com/nearbycoder/oil/tree/" +
+      (index === 0
+        ? "main/tools"
+        : index === 1
+          ? "04c2886b801c80b3d5663218f284dad97fe6b955/tools"
+          : "main/bench/programs");
     $("scope").textContent = [
       "Oil and the native tools received the same arguments. Blood ran on the same inputs. Every output was checked before timing.",
+      "The first general CLI study used the same commands and inputs, before the latest changes to the five tools.",
       "Focused Oil programs implement only the measured tasks. Other commands run their regular frontends.",
       "The same eleven tasks before the numbered search optimization. Each suite is a separate run on the same machine.",
       "The first Oil programs used fixed queries. Each ran on the same input as Blood and the native tools.",
@@ -189,16 +198,22 @@ async function benchmarks() {
         option.setAttribute("aria-pressed", button === option);
       chart();
     };
-  let spread = false,
+  let losses = false,
+    spread = false,
     commands = false;
   function chart() {
-    $("chart").innerHTML = laboratory(
+    const rows = laboratory(
       results,
       metric(),
       spread,
       commands,
       filter,
+      losses,
     );
+    $("chart").innerHTML =
+      rows ||
+      '<p class="empty-chart">Oil has no higher values than Blood in this selection. Turn off “Behind Blood” to see all results.</p>';
+    $("csv").disabled = !rows;
     $("spread").hidden = metric() === 3;
     $("measure").textContent =
       metric() === 3
@@ -206,6 +221,22 @@ async function benchmarks() {
         : measurement(environment, spread);
   }
   const metric = picker($("metric"), metrics, chart);
+  $("losses").onclick = () => {
+    losses = !losses;
+    $("losses").setAttribute("aria-pressed", losses);
+    chart();
+  };
+  $("csv").disabled = false;
+  $("csv").onclick = () => {
+    const csv = chartCsv(results, metric(), filter, losses, spread);
+    const download = document.createElement("a");
+    download.download = "oil-" + suite + "-" + filter + ".csv";
+    download.href = URL.createObjectURL(
+      new Blob([csv], { type: "text/csv;charset=utf-8" }),
+    );
+    download.click();
+    setTimeout(() => URL.revokeObjectURL(download.href), 1000);
+  };
   $("arguments").onclick = () => {
     commands = !commands;
     $("arguments").setAttribute("aria-pressed", commands);
@@ -224,7 +255,7 @@ benchmarks().catch(
     ($("measure").textContent =
       "Showing the most recent saved wall times. Interactive data unavailable."),
 );
-import { compiler } from "./charts.mjs?v=a7fdbfe8cbcb";
+import { compiler } from "./charts.mjs?v=e6f9d87b5101";
 async function loadData(url) {
   const response = await fetch(url);
   if (!response.ok) throw new Error("Cannot load " + url);
@@ -239,9 +270,9 @@ function switchRun(ids, select) {
   });
 }
 const sources = [
-  "./compiler.json?v=a7fdbfe8cbcb",
-  "./previous-compiler.json?v=a7fdbfe8cbcb",
-  "./initial-compiler.json?v=a7fdbfe8cbcb",
+  "./compiler.json?v=e6f9d87b5101",
+  "./previous-compiler.json?v=e6f9d87b5101",
+  "./initial-compiler.json?v=e6f9d87b5101",
 ];
 Promise.all(sources.map(loadData))
   .then((data) => {
@@ -255,9 +286,7 @@ Promise.all(sources.map(loadData))
   });
 
 const x64 = $("commands").textContent;
-const arm64 = x64
-  .replace("oil-linux-x64", "oil-linux-arm64")
-  .replace(/^(.+ build .+)$/gm, "$1 --target linux-arm64");
+const arm64 = x64.replace("oil-linux-x64", "oil-linux-arm64");
 const reference = [
   "git clone https://github.com/nearbycoder/oil.git",
   "cd oil",

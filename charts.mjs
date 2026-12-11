@@ -144,13 +144,7 @@ export function gap(entries) {
     "</small>"
   );
 }
-export function laboratory(
-  results,
-  metric,
-  spread,
-  commands = false,
-  filter = "all",
-) {
+function measurements(results, metric, filter, losses) {
   const divisor = metric >= 2 ? 1024 : 1;
   const unit = ["ms", "ms", "MiB", "KiB"][metric];
   return Object.entries(results)
@@ -170,6 +164,7 @@ export function laboratory(
         return {
           name: t === "oil" ? program[key] : t === "awk" ? "gawk" : t,
           role: ["oil", "blood", "native"][i],
+          command: data.command,
           value:
             (metric === 3 ? data.executable_bytes : data.median[metric]) /
             divisor,
@@ -177,19 +172,36 @@ export function laboratory(
             metric === 3 ? null : data.samples.map((s) => s[metric] / divisor),
         };
       });
+      return { key, entries, unit };
+    })
+    .filter(({ entries }) => {
+      if (!losses) return true;
+      const blood = entries.find((e) => e.role === "blood");
+      return blood && entries[0].value > blood.value;
+    });
+}
+
+export function laboratory(
+  results,
+  metric,
+  spread,
+  commands = false,
+  filter = "all",
+  losses = false,
+) {
+  return measurements(results, metric, filter, losses)
+    .map(({ key, entries, unit }) => {
       let row = graph(labels[key] ?? key, entries, unit, {
         spread: spread && metric !== 3,
       });
       if (commands) {
-        const lines = names
-          .filter(Boolean)
-          .map((t) =>
-            tools[t].command
-              .map((part) =>
-                /^[a-zA-Z0-9_.,/-]+$/.test(part) ? part : JSON.stringify(part),
-              )
-              .join(" "),
-          );
+        const lines = entries.map(({ command }) =>
+          command
+            .map((part) =>
+              /^[a-zA-Z0-9_.,/-]+$/.test(part) ? part : JSON.stringify(part),
+            )
+            .join(" "),
+        );
         row +=
           '<pre class="invocations" aria-label="Lab arguments">' +
           escape(lines.join("\n")) +
@@ -199,6 +211,51 @@ export function laboratory(
     })
     .join("");
 }
+
+export function chartCsv(results, metric, filter, losses, spread) {
+  const rows = [
+    [
+      "workload",
+      "query",
+      "tool",
+      "role",
+      "metric",
+      "unit",
+      "statistic",
+      "value",
+      "samples",
+    ],
+  ];
+  for (const { key, entries, unit } of measurements(
+    results,
+    metric,
+    filter,
+    losses,
+  )) {
+    for (const entry of entries) {
+      const { name, role, samples, value } = entry;
+      const prefix = [key, labels[key], name, role, metrics[metric], unit];
+      rows.push([
+        ...prefix,
+        samples ? "median" : "size",
+        value,
+        samples?.length ?? 1,
+      ]);
+      if (spread && samples)
+        samples.forEach((n, i) =>
+          rows.push([...prefix, "run " + (i + 1), n, 1]),
+        );
+    }
+  }
+  return (
+    rows
+      .map((row) =>
+        row.map((s) => '"' + String(s).replaceAll('"', '""') + '"').join(","),
+      )
+      .join("\r\n") + "\r\n"
+  );
+}
+
 export function compiler(data) {
   return [
     [
