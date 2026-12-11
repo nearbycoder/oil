@@ -86,6 +86,7 @@ fn option(word: bytes) -> bool needs { args, native } {
 
 fn add_selector(key: u64) -> unit needs { native } {
     if cell(5) == 64 { invalid("oawk over 64 selectors at argument") };
+    if key != 0 && key != 2000001 && key != 2000004 { store(14, 1) };
     store(wrap_add(64, cell(5)), key);
     advance(5)
 }
@@ -272,22 +273,30 @@ fn field(first: u64, end: u64) -> unit needs { native } {
     span(cell(7), first, end)
 }
 
-fn split_record(length: u64) -> unit needs { native } {
+fn split_record(first: u64, end: u64) -> unit needs { native } {
     store(7, 0);
-    span(0, 0, length);
-    let fs = cell(0);
-    if fs == 256 {
-        for i in range(length) { field(i, wrap_add(i, 1)) }
-    } else {
-        let whitespace = fs == 32;
-        let last = fold i in range(length) with start = 0 {
-            let c = cell(wrap_add(65536, i));
-            if c == fs || (whitespace && (c == 9 || c == 10)) {
-                if !whitespace || start < i { field(start, i) };
-                wrap_add(i, 1)
-            } else { start }
-        };
-        if length != 0 && (!whitespace || last < length) { field(last, length) }
+    span(0, first, end);
+    // Whole records and record counters do not depend on field boundaries.
+    if cell(14) != 0 {
+        let length = wrap_sub(end, first);
+        let fs = cell(0);
+        if fs == 256 {
+            for i in range(length) {
+                let at = wrap_add(first, i);
+                field(at, wrap_add(at, 1))
+            }
+        } else {
+            let whitespace = fs == 32;
+            let last = fold i in range(length) with start = first {
+                let at = wrap_add(first, i);
+                let c = cell(at);
+                if c == fs || (whitespace && (c == 9 || c == 10)) {
+                    if !whitespace || start < at { field(start, at) };
+                    wrap_add(at, 1)
+                } else { start }
+            };
+            if length != 0 && (!whitespace || last < end) { field(last, end) }
+        }
     }
 }
 
@@ -295,15 +304,57 @@ fn output_byte(c: u64) -> unit needs { native, stdout } {
     if c < 256 { let sent = emit_byte(c); }
 }
 
+// Batch projected fields into 12288..16383. Always drain before a new
+// read, so a pipeline can consume complete records while stdin stays open.
+fn drain() -> unit needs { native, stdout } {
+    if cell(30) > 0 {
+        let sent = write_cells(12288, cell(30));
+        store(30, 0)
+    }
+}
+
+fn append_byte(c: u64) -> unit needs { native, stdout } {
+    if c < 256 {
+        if cell(30) == 4096 { drain() };
+        store(wrap_add(12288, cell(30)), c);
+        advance(30)
+    }
+}
+
+fn append_counter(value: u64) -> unit needs { native, stdout } {
+    if value >= 10 {
+        store(31, value);
+        store(32, 0);
+        while cell(31) >= 10 {
+            store(wrap_add(16384, cell(32)), wrap_add(48, cell(31) % 10));
+            advance(32);
+            store(31, cell(31) / 10)
+        };
+        append_byte(wrap_add(48, cell(31)));
+        let last = wrap_add(16383, cell(32));
+        for i in range(cell(32)) { append_byte(cell(wrap_sub(last, i))) }
+    } else { append_byte(wrap_add(48, value)) }
+}
+
 fn output_field(index: u64) -> unit needs { native, stdout } {
     if index <= cell(7) {
         let start = cell(wrap_add(1200000, index));
         let length = wrap_sub(cell(wrap_add(2300000, index)), start);
-        for page in range(wrap_add(length, 4095) / 4096) {
-            let offset = wrap_mul(page, 4096);
-            let remaining = wrap_sub(length, offset);
-            let n = if remaining > 4096 { 4096 } else { remaining };
-            let sent = write_cells(wrap_add(65536, wrap_add(start, offset)), n);
+        if length >= 256 {
+            drain();
+            for page in range(wrap_add(length, 4095) / 4096) {
+                let offset = wrap_mul(page, 4096);
+                let remaining = wrap_sub(length, offset);
+                let n = if remaining > 4096 { 4096 } else { remaining };
+                let sent = write_cells(wrap_add(start, offset), n);
+            }
+        } else {
+            if wrap_add(cell(30), length) > 4096 { drain() };
+            let to = wrap_add(12288, cell(30));
+            for i in range(length) {
+                let copied = put_cell(wrap_add(to, i), cell(wrap_add(start, i)));
+            };
+            store(30, wrap_add(cell(30), length))
         }
     }
 }
@@ -429,8 +480,8 @@ fn add_number(base: u64, start: u64, end: u64) -> unit needs { native } {
 
 fn add_field(base: u64, index: u64) -> unit needs { native } {
     if index <= cell(7) {
-        let start = wrap_add(65536, cell(wrap_add(1200000, index)));
-        let end = wrap_add(65536, cell(wrap_add(2300000, index)));
+        let start = cell(wrap_add(1200000, index));
+        let end = cell(wrap_add(2300000, index));
         add_number(base, start, end)
     }
 }
@@ -512,9 +563,9 @@ fn counter(key: u64) -> u64 needs { native } {
     }
 }
 
-fn process(length: u64) -> unit needs { native, stdout } {
+fn process(first: u64, end: u64) -> unit needs { native, stdout } {
     advance(6);
-    split_record(length);
+    split_record(first, end);
     let summing = cell(4) != 0;
     for i in range(cell(5)) {
         let key = cell(wrap_add(64, i));
@@ -527,15 +578,26 @@ fn process(length: u64) -> unit needs { native, stdout } {
                 add_field(base, index)
             }
         } else {
-            if i != 0 { output_byte(cell(2)) };
-            if index > 1048577 { write(counter(index)) } else { output_field(index) }
+            if i != 0 { append_byte(cell(2)) };
+            if index > 1048577 { append_counter(counter(index)) } else { output_field(index) }
         }
     };
-    if !summing { output_byte(cell(3)) }
+    if !summing { append_byte(cell(3)) }
 }
 
-// Read a page at a time. Slot 8 carries the unfinished record between
-// pages. Only a zero-byte read is EOF, including when stdin is a pipe.
+// Work on complete records in the input page. Copy only the fragments
+// that must survive the next read, including a final unterminated line.
+fn carry(first: u64, end: u64) -> unit needs { native } {
+    let length = wrap_sub(end, first);
+    let total = wrap_add(cell(8), length);
+    if total > 1048576 { fail("oawk record exceeds 1 MiB at record", wrap_add(cell(6), 1)) };
+    let to = wrap_add(65536, cell(8));
+    for i in range(length) {
+        let copied = put_cell(wrap_add(to, i), cell(wrap_add(first, i)));
+    };
+    store(8, total)
+}
+
 fn scan_records() -> unit needs { stdin, native, stdout } {
     let rs = cell(1);
     store(8, 0);
@@ -544,22 +606,25 @@ fn scan_records() -> unit needs { stdin, native, stdout } {
         match read_cells(4096, 4096) {
             ok(count) {
                 if count == 0 {
-                    if cell(8) != 0 { process(cell(8)) };
+                    if cell(8) != 0 { process(65536, wrap_add(65536, cell(8))) };
                     store(9, 1)
                 } else {
-                    let tail = fold i in range(count) with n = cell(8) {
-                        let c = cell(wrap_add(4096, i));
-                        if c == rs {
-                            process(n);
-                            0
-                        } else {
-                            if n == 1048576 { fail("oawk record exceeds 1 MiB at record", wrap_add(cell(6), 1)) };
-                            store(wrap_add(65536, n), c);
-                            wrap_add(n, 1)
-                        }
+                    let tail = fold i in range(count & 8191) with start = 4096 {
+                        let at = 4096 + i;
+                        if cell(at) == rs {
+                            if cell(8) == 0 {
+                                process(start, at)
+                            } else {
+                                carry(start, at);
+                                process(65536, wrap_add(65536, cell(8)));
+                                store(8, 0)
+                            };
+                            at + 1
+                        } else { start }
                     };
-                    store(8, tail)
-                }
+                    carry(tail, wrap_add(4096, count))
+                };
+                drain()
             }
             err(code) { fail("oawk input error, errno", code) }
         }

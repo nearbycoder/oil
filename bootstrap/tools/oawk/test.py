@@ -54,6 +54,15 @@ def projection_cases():
     for n in [1, 4095, 4096, 4097, 8191, 8192, 8193, 1048576]:
         data = b"Z" * n + b"\ntrailer"
         yield ["print", "1"], data, ["{print $1}"]
+    # Exercise both direct writes and combined output larger than a page.
+    # 64 x 63 bytes plus OFS and ORS is exactly 4096 bytes.
+    for n in [0, 1, 62, 63, 64, 127, 128, 255, 256, 257, 4095, 4096, 4097]:
+        fields = ["1"] * 64
+        data = (b"x" * n + b",extra\n") * 2 + b"final"
+        yield ["-F,", "print", *fields], data, ["-F,", "{print " + ",".join(["$1"] * 64) + "}"]
+    yield ["print", "NR", "FNR", "NF", "1"], b"x\n" * 10001, ["{print NR,FNR,NF,$1}"]
+    yield ["-F,", "print", "NF", "$NF"], b"," * 1048576, ["-F,", "{print NF,$NF}"]
+    yield ["-F,", "print", "NF", "1048577"], b"," * 1048575 + b"Q", ["-F,", "{print NF,$1048577}"]
     rng = random.Random(42)
     for delim in [b" ", b"\t", b",", b"|", b"*", b":", b"-", b"."]:
         for _ in range(3):
@@ -155,7 +164,9 @@ def paged_sums():
                 row = [b"z" * rng.randrange(256), b"", b"3", b"+4", b"-1", b"05"]
                 rng.shuffle(row)
                 records.append(fs.join(row[:rng.randrange(7)]))
-            delim = lambda b: b.decode() if b != b"\0" else r"\0"
+            def delim(b):
+                return b.decode() if b != b"\0" else r"\0"
+
             args = ["-F", delim(fs), "-v", "RS=" + delim(rs),
                     "{ s += $" + str(column) + " } END { print s }"]
             yield args, rs.join(records), args
