@@ -112,25 +112,148 @@ fn selector(word: bytes) -> u64 needs { native } {
     }
 }
 
+fn digit(c: u64) -> bool {
+    c >= 48 && c <= 57
+}
+
+fn space(c: u64) -> bool {
+    c == 32 || (c >= 9 && c <= 13)
+}
+
+// Recognize two small AWK program forms once, before consuming any input.
+// Slot 20 is a byte offset into the program. Skip no bytes after a closing
+// brace except whitespace and an optional terminating semicolon.
+fn syntax_error() -> unit needs { native } {
+    fail("oawk unsupported program at byte", wrap_add(cell(20), 1))
+}
+
+fn look(program: bytes) -> u64 needs { native } {
+    byte_or(program, cell(20), 0)
+}
+
+fn skip_space(program: bytes) -> unit needs { native } {
+    while space(look(program)) { advance(20) }
+}
+
+fn take(program: bytes, code: u64) -> bool needs { native } {
+    skip_space(program);
+    if look(program) == code {
+        advance(20);
+        true
+    } else { false }
+}
+
+fn expect(program: bytes, code: u64) -> unit needs { native } {
+    if !take(program, code) { syntax_error() }
+}
+
+fn letter(c: u64) -> bool {
+    (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95
+}
+
+fn identifier(program: bytes) -> bytes needs { native } {
+    skip_space(program);
+    if !letter(look(program)) { syntax_error() };
+    let start = cell(20);
+    while letter(look(program)) || digit(look(program)) {
+        store(wrap_add(8192, wrap_sub(cell(20), start)), look(program));
+        advance(20)
+    };
+    bytes_from_cells(8192, wrap_sub(cell(20), start))
+}
+
+fn expression(program: bytes) -> u64 needs { native } {
+    let dollar = take(program, 36);
+    skip_space(program);
+    if dollar && digit(look(program)) {
+        let start = cell(20);
+        while digit(look(program)) { advance(20) };
+        field_index(program, start, cell(20))
+    } else {
+        let name = identifier(program);
+        if dollar {
+            if !equal(name, "NF") { syntax_error() };
+            2000003
+        } else {
+            if !equal(name, "NR") && !equal(name, "NF") { syntax_error() };
+            selector(name)
+        }
+    }
+}
+
+fn close_block(program: bytes) -> unit needs { native } {
+    let trailing = take(program, 59);
+    expect(program, 125);
+    let separator = take(program, 59);
+}
+
+fn script(program: bytes) -> unit needs { native } {
+    if len(program) > 4096 { invalid("oawk program exceeds 4096 bytes at argument") };
+    expect(program, 123);
+    let name = identifier(program);
+    if equal(name, "print") {
+        skip_space(program);
+        if look(program) == 59 || look(program) == 125 {
+            add_selector(0)
+        } else {
+            let group = take(program, 40);
+            add_selector(expression(program));
+            while take(program, 44) { add_selector(expression(program)) };
+            if group { expect(program, 41) }
+        };
+        close_block(program)
+    } else {
+        // Lowercase initial letters exclude special variables such as NR.
+        let first = byte_or(name, 0, 0);
+        if first < 97 || first > 122 || equal(name, "next") || equal(name, "exit") || equal(name, "if") || equal(name, "for") || equal(name, "while") {
+            syntax_error()
+        };
+        expect(program, 43);
+        if look(program) != 61 { syntax_error() };
+        advance(20);
+        add_selector(expression(program));
+        close_block(program);
+        if !equal(identifier(program), "END") { syntax_error() };
+        expect(program, 123);
+        if !equal(identifier(program), "print") { syntax_error() };
+        let group = take(program, 40);
+        if !equal(identifier(program), name) { syntax_error() };
+        if take(program, 43) {
+            expect(program, 48);
+            store(4, 1)
+        } else {
+            // Printing an uninitialized AWK variable emits an empty string.
+            store(4, 2)
+        };
+        if group { expect(program, 41) };
+        close_block(program)
+    };
+    if look(program) != 0 { syntax_error() }
+}
+
 fn configure() -> unit needs { args, native } {
     store(0, 32);
     store(1, 10);
     store(2, 32);
     store(3, 10);
     while cell(10) < argc() && option(arg(cell(10))) {};
-    if equal(arg(cell(10)), "sum") {
-        store(4, 1)
+    if cell(10) >= argc() { invalid("oawk expected print, sum or program at argument") };
+    let operation = arg(cell(10));
+    if equal(operation, "sum") || equal(operation, "print") {
+        if equal(operation, "sum") { store(4, 1) };
+        advance(10);
+        while cell(10) < argc() {
+            add_selector(selector(arg(cell(10))));
+            advance(10)
+        };
+        if cell(5) == 0 {
+            if cell(4) != 0 { invalid("oawk missing sum selector at argument") };
+            add_selector(0)
+        }
     } else {
-        if !equal(arg(cell(10)), "print") { invalid("oawk expected print or sum at argument") }
-    };
-    advance(10);
-    while cell(10) < argc() {
-        add_selector(selector(arg(cell(10))));
-        advance(10)
-    };
-    if cell(5) == 0 {
-        if cell(4) != 0 { invalid("oawk missing sum selector at argument") };
-        add_selector(0)
+        script(operation);
+        advance(10);
+        if cell(10) < argc() { invalid("oawk unexpected operand at argument") }
     }
 }
 
@@ -229,14 +352,6 @@ fn accumulate(base: u64, amount: u64, places: u64, negative: bool) -> unit needs
             }
         }
     }
-}
-
-fn digit(c: u64) -> bool {
-    c >= 48 && c <= 57
-}
-
-fn space(c: u64) -> bool {
-    c == 32 || (c >= 9 && c <= 13)
 }
 
 // Slot 11 holds a bounded field cursor, 12 the significand and 13 the
@@ -442,10 +557,13 @@ fn main() -> unit needs { args, native, stdin, stdout } {
     if argc() == 1 && (equal(arg(0), "-h") || equal(arg(0), "--help")) {
         print("oawk [-F SEP] [-v FS|RS|OFS|ORS=SEP] [--] print [FIELD ...]");
         print("oawk [options] sum FIELD [FIELD ...]");
+        print("oawk [options] '{ print $1, $2 }' or '{ s += $1 } END { print s }'");
         print("Read stdin. Fields are 1-based. 0 selects the record. NR, NF and $NF are supported.")
     } else {
         configure();
         scan();
-        if cell(4) != 0 { total() }
+        if cell(4) != 0 {
+            if cell(4) == 2 && cell(6) == 0 { output_byte(cell(3)) } else { total() }
+        }
     }
 }

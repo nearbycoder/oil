@@ -104,6 +104,26 @@ def sum_cases():
         yield [*options, "sum", *fields], data, [*options, f"{{{adds}}} END {{print {totals}}}"]
 
 
+def script_cases():
+    scripts = [
+        "{print}", "{print;}", "{print $0}", "{print$2,$1}",
+        "{print($1,$3)}", "{print NR, NF, $NF, $1, $0}",
+        "{ s += $1 } END { print s }", "{ s += $3 } END { print s }",
+        "{price2+=$3;}\nEND{print price2+0;}", "{total+=$NF}END{print(total)}",
+        "{ total += NF } END {print total}", "{ rows += NR } END {print rows}",
+    ]
+    for options, data in [
+        (["-F\t"], b"0\ta\t0\n132\tb\t2\n-12\tok\t42"),
+        (["-F,"], b"item-0,region-1,50,ok\nitem-1,region-2,42,ok\n"),
+        (["-F", ",", "-vOFS=|"], b",1,,,,\n\n,3.75,5.25"),
+        ([], b"55   6\t7\n\t\n777   9"),
+        ([], b""),
+    ]:
+        for script in scripts:
+            args = [*options, script]
+            yield args, data, args
+
+
 def streaming():
     # Finish fields at 4095, 4096 and 4097. Keep stdin open while waiting
     # for output to ensure a short read neither terminates nor blocks.
@@ -137,7 +157,7 @@ def streaming():
 def main():
     streaming()
     count = 0
-    for args, data, expression in [*projection_cases(), *sum_cases()]:
+    for args, data, expression in [*projection_cases(), *sum_cases(), *script_cases()]:
         reference(args, data, expression)
         count += 1
     help_text = run([*sys.argv[1:], "--help"], b"")
@@ -156,6 +176,12 @@ def main():
     reject(["sum", "1"], b"decimal scale exceeds 18", b"0.0000000000000000001")
     reject(["sum", "1"], b"exponent exceeds 18", b"1e19")
     reject(["sum", "1"], b"numeric overflow at record 2", b"9e18\n0.5")
+    for invalid in ["{print $1+2}", "{print $x}", "{print $-1}", "{print NFaa}",
+                    "{s += $1}END{print t}", "{s += $1}", "{s + = $1}END{print s}",
+                    "{print $1,}", "{print $1} garbage", "{print $1 $2}", "{print",
+                    "{print $1; print $2}", "{NR += $2}END{print NR}"]:
+        reject([invalid], b"unsupported program")
+    reject(["{print $1}" + " " * 4096], b"program exceeds 4096")
     reject(["-F"], b"missing option value")
     reject(["-Z", "print"], b"unknown option")
     reject(["-F", "..", "print"], b"single-byte")

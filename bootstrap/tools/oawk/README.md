@@ -34,8 +34,7 @@ suppress the corresponding byte. A final record requires no terminator.
 
 Input can include embedded NULs. The reader accepts short pipe reads
 and emits complete records before EOF. It reads in 4 KiB blocks with
-`read_cells` and reuses one record buffer
-of 1,048,576 bytes excluding the separator. A selector can address at
+`read_cells` and reuses a 1,048,576-byte record buffer excluding the separator. A selector can address at
 most 1,048,577 fields. Larger records or invalid arguments stop with
 status 2 and a one-based diagnostic on stderr. Earlier records may
 already have been printed. Delimiters are literal, with no CSV quoting,
@@ -66,6 +65,25 @@ printed on a numeric failure.
 Integral totals print exactly. Other totals use six significant digits,
 rounding decimal ties to even. This can differ from GNU awk near rounding
 boundaries, on cancellation and for integers beyond binary64 precision.
+
+## AWK program syntax
+
+The command also recognizes a bounded subset of AWK as a single
+program argument, parsed once before reading stdin.
+
+```sh
+printf 'a,b,c\n' | ./oawk -F, '{print NR, $3, $1, NF}'
+printf 'a,b,12\nx,y,30' | ./oawk -F, '{ s += $3 } END { print s }'
+```
+
+Use a `print` block with comma-separated selectors or a single addition
+assignment followed by an `END` block printing the same variable. Choose
+an ordinary variable name beginning with a lowercase ASCII letter.
+For an empty input, `print s` prints an empty line. Use `print s+0` for
+numeric zero. A script is limited to 4,096 bytes. The two sum programs
+in the [benchmark harness](../../../bench/run.py) fit this subset.
+The published general-tool timings refer to the separate host-backed
+implementation.
 
 ## Verification
 
