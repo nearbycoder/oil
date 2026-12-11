@@ -1219,6 +1219,29 @@ static o_num ot_visit(o_bytes source, o_bool implicit) {
     return status;
 }
 
+// Pending operands own their names and keep the display policy in effect
+// when they were selected. A range never changes its caller's policy.
+static o_num ot_visit_range(size_t start, size_t end) {
+    o_bool filename = og.filename;
+    o_num status = 1;
+    for (size_t i = start; i < end && !(og.quiet && og.hit); i++) {
+        const ot_operand *item = ot.operands + i;
+        og.filename = item->filename;
+        o_bytes path = {(unsigned char *)item->path, strlen(item->path)};
+        o_num code = ot_visit(path, item->implicit);
+        if (status == 1 || code == 2)
+            status = code;
+    }
+    og.filename = filename;
+    return status;
+}
+
+static void ot_clear_paths(void) {
+    for (size_t i = 0; i < ot.length; i++)
+        free(ot.operands[i].path);
+    ot.length = 0;
+}
+
 static o_num ot_collect(o_bytes path, o_bool implicit, const struct stat *st) {
     if (ot.sort == OT_UNSORTED || ot.sort == OT_PATH)
         return ot_visit(path, implicit);
@@ -1403,14 +1426,8 @@ static o_num o_tree_default(void) {
 static o_num o_tree_finish(void) {
     if (ot.length > 1)
         qsort(ot.operands, ot.length, sizeof *ot.operands, ot_file_order);
-    for (size_t i = 0; i < ot.length; i++) {
-        const ot_operand *item = ot.operands + i;
-        if (!og.quiet || !og.hit) {
-            og.filename = item->filename;
-            ot_visit((o_bytes){(unsigned char *)item->path, strlen(item->path)}, item->implicit);
-        }
-        free(item->path);
-    }
+    ot_visit_range(0, ot.length);
+    ot_clear_paths();
     free(ot.operands);
     while (ot.lists) {
         ot_list *list = ot.lists;
