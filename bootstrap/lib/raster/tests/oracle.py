@@ -180,6 +180,41 @@ def copies():
     case((9, DST, 32768, 0, DST), SIGN + 2)
 
 
+SRC = surface(210, 5, 3, 7)
+
+
+def sprite_cases():
+    for mode in range(8):
+        image = [IMAGE[210 + j * 7:215 + j * 7] for j in range(3)]
+        if mode & 4:
+            image = [row[::-1] for row in image]
+        for _ in range(mode & 3):
+            image = list(zip(*image[::-1]))
+        for x, y, w, h in [(1, 2, 5, 3), (2, 1, 3, 5), (0, 0, 1, 1), (4, 5, 7, 9),
+                           (-3, 0, 16, 9), (1, -3, 8, 16), (0, 0, 0, 3),
+                           (-32768, -32768, 65535, 65535), (W - 1, H - 1, 2, 2)]:
+            samples = {}
+            for a in range(W):
+                for b in range(H):
+                    if x <= a < x + w and y <= b < y + h:
+                        i = (2 * (a - x) + 1) * len(image[0]) // (2 * w)
+                        j = (2 * (b - y) + 1) * len(image) // (2 * h)
+                        samples[at(a, b)] = image[j][i]
+            yield (DST, x, y, SRC, w, h, mode), samples
+
+
+def sprites():
+    for args, samples in sprite_cases():
+        pixels = IMAGE.copy()
+        for out, src in samples.items():
+            pixels[out] = over(src, IMAGE[out])
+        case((10, *args), len(samples), pixels)
+    case((10, DST, 0, 0, SRC, W, H, 8), SIGN + 2)
+    case((10, DST, 0, 0, SRC, W, 65536, 0), SIGN + 2)
+    case((10, DST, 0, 0, DST, 1, 1, 0), SIGN + 4)
+    case((10, DST, W, 0, DST, 1, 1, 0), 0)
+
+
 def verify():
     surfaces()
     views()
@@ -189,6 +224,7 @@ def verify():
     colors()
     over_cases()
     copies()
+    sprites()
     command = sys.argv[1:]
     got = subprocess.check_output(command, input=bytes(payload), timeout=30)
     assert len(got) == len(expected) * OUT.size, (len(got), len(expected))
