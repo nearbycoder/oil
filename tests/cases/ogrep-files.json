@@ -91,5 +91,138 @@
       "current.log": ".archive/run.log"
     },
     "status": 0
+  },
+  {
+    "name": "recursive search skips hidden paths and symlinks by default",
+    "args": ["find", "."],
+    "files": {
+      "src/main.txt": "find visible\n",
+      "src/.env": "find secret\n",
+      ".cache/data": "find cached\n"
+    },
+    "symlinks": {
+      "latest": "src/main.txt",
+      "mirror": "src"
+    },
+    "status": 0
+  },
+  {
+    "name": "hidden traversal still respects ignore patterns",
+    "args": ["--hidden", "value", "tree"],
+    "files": {
+      "tree/.ignore": "*.bak\n",
+      "tree/.env": "value in dotfile\n",
+      "tree/.state/current": "value in dotdir\n",
+      "tree/.state/old.bak": "value in backup\n"
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "no-ignore restores excluded subtrees while leaving dotfiles hidden",
+    "args": ["--no-ignore", "key", "project"],
+    "files": {
+      "project/.ignore": "build/\n",
+      "project/build/out": "key generated\n",
+      "project/build/.secret": "key hidden\n",
+      "project/main": "key original\n"
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "later positive glob restores one file under an excluded path",
+    "args": ["-g", "*.rs", "-g", "!**/generated/**", "-g", "**/generated/keep.rs", "fn", "src"],
+    "files": {
+      "src/main.rs": "fn main\n",
+      "src/readme.md": "fn example\n",
+      "src/lib/generated/keep.rs": "fn keep\n",
+      "src/lib/generated/other.rs": "fn other\n"
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "case-insensitive brace and exclusion globs leave no matches",
+    "args": ["--iglob", "*.{md,rst}", "--iglob", "!draft*", "TODO", "docs"],
+    "files": {
+      "docs/index.md": "done\n",
+      "docs/notes/DrAfT.rst": "TODO private\n",
+      "docs/draft-copy.MD": "TODO draft\n",
+      "docs/other.txt": "TODO plain\n"
+    },
+    "status": 1
+  },
+  {
+    "name": "nested ignore negation and rooted rule apply only within their directory",
+    "args": ["line", "data"],
+    "files": {
+      "data/.ignore": "*.log\n",
+      "data/keep.log": "line outside\n",
+      "data/sub/.ignore": "!keep.log\n/private.txt\n",
+      "data/sub/keep.log": "line restored\n",
+      "data/sub/drop.log": "line ignored\n",
+      "data/sub/private.txt": "line private\n",
+      "data/sub/deep/private.txt": "line deeper\n"
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "rgignore overrides ignore which overrides repository gitignore",
+    "args": ["item", "repo"],
+    "dirs": ["repo/.git"],
+    "files": {
+      "repo/.gitignore": "*.out\n",
+      "repo/.ignore": "!public.out\n*.tmp\n",
+      "repo/.rgignore": "!saved.tmp\n",
+      "repo/sub/private.out": "item private\n",
+      "repo/sub/public.out": "item public\n",
+      "repo/old.tmp": "item old\n",
+      "repo/saved.tmp": "item saved\n"
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "disabling VCS ignores preserves local ignore rules",
+    "args": ["--no-ignore-vcs", "item", "repo"],
+    "dirs": ["repo/.git"],
+    "files": {
+      "repo/.gitignore": "vendor/\n",
+      "repo/.ignore": "*.tmp\n",
+      "repo/vendor/lib": "item vendor\n",
+      "repo/vendor/cache.tmp": "item temporary\n",
+      "repo/notes": "item notes\n"
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "explicit ignore file resolves anchored paths from the working directory",
+    "args": ["--ignore-file", "rules/exclude", "word", "src"],
+    "files": {
+      "rules/exclude": "/src/tmp/\n*.old\n!keep.old\n",
+      "src/tmp/skip": "word skipped\n",
+      "src/sub/tmp/show": "word deeper\n",
+      "src/keep.old": "word restored\n",
+      "src/drop.old": "word ignored\n"
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "follow traverses linked directories and files under their alias paths",
+    "args": ["--follow", "mark", "scan"],
+    "files": {
+      "scan/base": "mark local\n",
+      "scan/.data/shared": "mark linked\n"
+    },
+    "symlinks": {
+      "scan/copy": ".data/shared",
+      "scan/import": ".data"
+    },
+    "status": 0,
+    "sort": "lines"
   }
 ]
