@@ -12,12 +12,12 @@ Medians in milliseconds from [31 recorded samples per command](results/linux-x86
 
 | Workload | Oil | Blood | Incumbent | Ratio |
 |---|---:|---:|---:|---:|
-| [Count matching lines](programs/count.oil), 1 in 17 | 2.160 | bgrep 2.818 | rg 3.334 | 1.30× |
-| [Count matching lines](programs/count.oil), 1 in 2 | 4.032 | bgrep 5.191 | rg 6.683 | 1.29× |
-| [List regular .rs files](programs/find.oil) | 1.428 | bfd 1.827 | fd 6.438 | 1.28× |
-| [Sum allocated blocks](programs/usage.oil) | 7.195 | bdu 8.175 | du 7.943 | 1.14× |
-| [Project user names](programs/names.oil) | 11.070 | bjq 13.635 | jq 165.973 | 1.23× |
-| [Sum the third field](programs/sum.oil) | 10.895 | bawk 18.023 | gawk 79.161 | 1.65× |
+| [Count matching lines](programs/ogrep.oil), 1 in 17 | 2.160 | bgrep 2.818 | rg 3.334 | 1.30× |
+| [Count matching lines](programs/ogrep.oil), 1 in 2 | 4.032 | bgrep 5.191 | rg 6.683 | 1.29× |
+| [List regular .rs files](programs/ofd.oil) | 1.428 | bfd 1.827 | fd 6.438 | 1.28× |
+| [Sum allocated blocks](programs/odu.oil) | 7.195 | bdu 8.175 | du 7.943 | 1.14× |
+| [Project user names](programs/ojq.oil) | 11.070 | bjq 13.635 | jq 165.973 | 1.23× |
+| [Sum the third field](programs/oawk.oil) | 10.895 | bawk 18.023 | gawk 79.161 | 1.65× |
 
 Disk measurements were especially variable. The middle half of Oil’s disk-usage samples fell between 6.14 and 9.34 ms. Blood’s spanned 7.13 to 11.78 ms. Oil lost two of the 31 rounds for each filesystem workload. One Oil path-listing run took 10.28 ms. All outliers are retained. Peak RSS on disk usage was marginally higher for Oil than GNU du (1,608 vs 1,604 KiB). No significance test was applied.
 

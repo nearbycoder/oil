@@ -5,96 +5,42 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Oil · local measurements</title>
 <style>
-:root {
-  --ink:var(--foreground,#202624);
-  --quiet:var(--muted-foreground,#606962);
-  --hair:var(--border,#dee3df);
-  --oil:var(--chart-2,#007d68);
-  --peer:var(--chart-1,#8375c0);
-  --mono:var(--font-mono,ui-monospace,monospace);
-}
-* {box-sizing:border-box}
-body {margin:0;color:var(--ink);font:14px/1.4 var(--font-sans,system-ui,sans-serif);font-variant-numeric:tabular-nums}
-main {max-width:800px;margin:auto}
-header,footer,.group,.numbers,.key {display:flex;align-items:center}
-header,footer {justify-content:space-between;gap:10px;flex-wrap:wrap}
-.group {gap:2px;border:1px solid var(--hair);border-radius:var(--radius,9px);padding:3px}
-button {font:inherit;font-size:12px;font-weight:540;color:var(--quiet);padding:5px 10px;cursor:pointer;border:0;border-radius:calc(var(--radius,9px) - 3px);background:none}
-button[aria-pressed=true] {color:var(--ink);background:var(--secondary,#e8ece9);font-weight:650}
-button:hover {color:var(--ink)}
-.key {display:flex;gap:17px;color:var(--quiet);font-size:12px;margin:16px 0 8px}
-.key span {display:flex;align-items:center;gap:6px}
-.key span:last-child {margin-left:auto}
-.dot {width:9px;height:9px;border-radius:3px;background:var(--oil)}
-.key span:nth-child(2) .dot {background:var(--peer)}
-.row {border-top:1px solid var(--hair);padding:11px 0;display:grid;grid-template-columns:132px minmax(0,1fr) 87px 74px;gap:14px;align-items:center}
-strong {font-size:13px;font-weight:620}
-small {display:block;color:var(--quiet);font:11px/1.55 var(--mono);margin-top:2px}
-.tracks {display:grid;gap:9px;border-left:1px solid var(--hair);padding:2px 0}
-.bar {height:9px;background:var(--oil);border-radius:0 2px 2px 0}
-.bar + .bar {background:var(--peer)}
-.numbers {flex-direction:column;align-items:flex-end;gap:3px;font:12px/1.32 var(--mono)}
-.numbers span + span {color:var(--quiet)}
-.delta {font-size:16px;letter-spacing:-.4px;font-weight:600;text-align:right}
-.delta small {font:11px/1.35 var(--font-sans,system-ui,sans-serif);letter-spacing:normal}
-footer {border-top:1px solid var(--hair);padding-top:11px;color:var(--quiet);font-size:12px;line-height:1.5}
-@media(max-width:550px){
-  header {gap:8px}
-  button {padding:5px 7px}
-  .row {grid-template-columns:95px minmax(0,1fr) 64px 49px;gap:7px}
-  .numbers {font-size:11px}
-  .delta {font-size:13px}
-  .key {gap:10px;font-size:11px}
-  strong {font-size:12px}
-}
+*{box-sizing:border-box}
+body{margin:0 auto;padding:18px;max-width:920px;background:#0a0d17;color:#f7f7fc;font:14px/1.5 system-ui,sans-serif}
+header,nav{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+header{justify-content:space-between}
+button{border:1px solid #414962;background:none;color:inherit;padding:7px 11px;border-radius:7px;font:inherit;cursor:pointer}
+button[aria-pressed=true]{color:#ffca63;border-color:currentColor}
+.line{border-top:1px solid #292e40;display:grid;grid-template-columns:145px 1fr;align-items:center;padding:16px 0}
+.bar{display:grid;grid-template-columns:60px 1fr 106px;align-items:center;gap:12px;font:13px/2 monospace}
+.bar span:last-child{text-align:right}
+.bar div{background:#1a1e2d}
+.bar i{display:block;background:#ffca63;height:9px;border-radius:2px}
+.blood i{background:#a392ff}.native i{background:#5ad8b3}
+p,footer{color:#a9b2c7}
+@media(max-width:550px){.line{grid-template-columns:1fr}.bar{gap:4px;grid-template-columns:50px 1fr 96px;font-size:12px}}
 </style>
 </head>
 <body>
-<main>
-<header>
-<div class="group" aria-label="Measurement" role="group">
-<button aria-pressed="true">Wall time</button><button aria-pressed="false">CPU</button><button aria-pressed="false">Peak RSS</button>
-</div>
-<div class="group" aria-label="Compare Oil with" role="group">
-<button aria-pressed="true">Blood</button><button aria-pressed="false">Unix tools</button>
-</div>
-</header>
-<div class="key"><span><i class="dot"></i>Oil</span><span><i class="dot"></i><b id="peer"></b></span><span id="metric"></span></div>
-<section aria-live="polite"></section>
-<footer>N_RUNS runs per command · One Linux CPU · Output verified before timing. Each pair starts at zero and uses its own scale. Oil programs perform fixed tasks. The other tools accept general queries or flags.</footer>
-</main>
+<header><strong>oil / benchmark lab</strong><nav aria-label="Metric"></nav></header>
+<p></p>
+<main aria-live="polite"></main>
+<footer>Each task has a separate scale. Lower is better. Outputs were checked before timing. The Oil programs implement a subset of the other tools’ features. Executable sizes exclude shared libraries.</footer>
 <script>
+/*LIBRARY*/
 const data = /*DATA*/;
-const choose = [0,0];
-const groups = document.querySelectorAll('.group');
-groups.forEach((group,i) => Array.from(group.children).forEach((button,index) => {
-  button.onclick = () => {
-    choose[i]=index;
-    Array.from(group.children).forEach((b,j) => b.setAttribute('aria-pressed',index===j));
-    render();
+const buttons=metrics.map((label,index)=>{
+  const btn=document.createElement("button");
+  btn.textContent=label;
+  btn.onclick=()=>{
+    buttons.forEach((b,i)=>b.setAttribute("aria-pressed",index===i));
+    document.querySelector("main").innerHTML=laboratory(data.results,index,false);
+    document.querySelector("p").textContent=index===3?"Executable size":"Median of "+data.environment.runs+" runs on one Linux CPU";
   };
-}));
-function render(){
-  const [metric,index]=choose;
-  const unit = metric===2 ? 'MiB' : 'ms';
-  document.querySelector('#peer').textContent=index?'Unix tools':'Blood';
-  document.querySelector('#metric').textContent='Median '+unit+' · Lower is better';
-  document.querySelector('section').innerHTML=data.map(([label,tools])=>{
-    const [other,values]=tools[index+1];
-    const a=tools[0][1][metric], b=values[metric], max=Math.max(a,b);
-    const difference=100*(a/b-1);
-    const num=x=>(x/(metric===2?1024:1)).toFixed(2);
-    const pct=Math.abs(difference);
-    const dir=difference<0?'lower':'higher';
-    const caption=pct<0.1?'≈ equal':pct.toFixed(pct<1?1:0)+'%';
-    return '<div class="row"><div><strong>'+label+'</strong><small>vs '+other+'</small></div>'+
-      '<div class="tracks" aria-hidden="true"><div class="bar" style="width:'+100*a/max+'%"></div>'+
-      '<div class="bar" style="width:'+100*b/max+'%"></div></div>'+
-      '<div class="numbers"><span title="Oil">'+num(a)+'</span><span title="'+other+'">'+num(b)+'</span></div>'+
-      '<div class="delta">'+caption+'<small>'+(pct<0.1?'':dir)+'</small></div></div>';
-  }).join('');
-}
-render();
+  document.querySelector("nav").append(btn);
+  return btn;
+});
+buttons[0].click();
 </script>
 </body>
 </html>

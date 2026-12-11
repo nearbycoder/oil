@@ -173,7 +173,7 @@ def benchmark(args):
         shutil.copyfile(HERE / "blood-linux-x86_64.json", d / "blood-linux-x86_64.json")
         subprocess.run(["clang", "-O2", HERE / "meter.c", "-o", d / "meter"], check=True)
         for name, (ref, _, _, _) in CASES.items():
-            program = "count" if name == "dense" else name
+            program = "o" + CASES[name][1][1:]
             subprocess.run(
                 [oil, "build", HERE / f"programs/{program}.oil", "-o", d / name], check=True
             )

@@ -1,3 +1,11 @@
+const program = {
+  count: "ogrep",
+  dense: "ogrep",
+  find: "ofd",
+  usage: "odu",
+  names: "ojq",
+  sum: "oawk",
+};
 const labels = {
   count: "Sparse search",
   dense: "Dense search",
@@ -94,10 +102,11 @@ export function laboratory(results, metric, spread) {
         peers.find((t) => t.startsWith("b")),
         peers.find((t) => !t.startsWith("b")),
       ];
-      const entries = names.map((t, i) => {
+      const entries = names.flatMap((t, i) => {
+        if (!t) return [];
         const data = tools[t];
         return {
-          name: t === "oil" ? "Oil" : t === "awk" ? "gawk" : t,
+          name: t === "oil" ? program[key] : t === "awk" ? "gawk" : t,
           role: ["oil", "blood", "native"][i],
           value:
             (metric === 3 ? data.executable_bytes : data.median[metric]) /
@@ -134,7 +143,7 @@ export function compiler(data) {
             (bytes ? " · " + number(bytes) + " B output" : "");
           return graph(
             title,
-            [{ role: "oil", name: "Oil", value, samples }],
+            [{ role: "oil", name: "oil", value, samples }],
             "ms",
             { spread: true, note, scale },
           );

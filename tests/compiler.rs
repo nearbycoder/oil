@@ -268,7 +268,7 @@ fn fused_filter_matches_reference_on_chunks_and_binary_data() {
         .split(|b| *b == b'\n')
         .filter(|s| s.windows(3).any(|w| w == b"fn "))
         .collect();
-    build(include_str!("../bench/programs/count.oil"), &path, false);
+    build(include_str!("../bench/programs/ogrep.oil"), &path, false);
     assert_eq!(
         success(filter_input(&path, &input)),
         format!("{}\n", good.len())
@@ -316,12 +316,12 @@ fn walk_stays_physical_and_counts_hard_links_per_name() {
         .map(|s| fs::symlink_metadata(tree.join(s)).unwrap().blocks())
         .sum();
     let exe = path.join("test");
-    build(include_str!("../bench/programs/usage.oil"), &exe, false);
+    build(include_str!("../bench/programs/odu.oil"), &exe, false);
     assert_eq!(
         success(Command::new(&exe).current_dir(&tree).output().unwrap()),
         format!("{}\t.\n", blocks.div_ceil(2))
     );
-    build(include_str!("../bench/programs/find.oil"), &exe, false);
+    build(include_str!("../bench/programs/ofd.oil"), &exe, false);
     let out = success(Command::new(&exe).current_dir(&tree).output().unwrap());
     let mut names = out.lines().collect::<Vec<_>>();
     names.sort();
@@ -332,7 +332,7 @@ fn walk_stays_physical_and_counts_hard_links_per_name() {
 fn json_records_validate_and_reuse_buffers() {
     let tmp = tempdir().unwrap();
     let exe = tmp.path().join("names");
-    build(include_str!("../bench/programs/names.oil"), &exe, false);
+    build(include_str!("../bench/programs/ojq.oil"), &exe, false);
     let long = "x".repeat(130000);
     let data = format!(
         "{{}}\n{{\"user\":{{\"name\":\"{long}\"}}}}\n{{\"user\":{{\"name\":\"a\\u0020b\"}}}}"

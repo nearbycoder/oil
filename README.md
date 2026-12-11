@@ -39,7 +39,7 @@ mkdir -p out
 "$oil" build examples/server.oil --target wasm -o out/server.wasm
 node tests/hosts.mjs out/flight.wasm out/server.wasm
 
-printf 'a,b,29\nc,d,13\n' | "$oil" run bench/programs/sum.oil
+printf 'a,b,29\nc,d,13\n' | "$oil" run bench/programs/oawk.oil
 cargo test --locked
 ```
 
