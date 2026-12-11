@@ -1,0 +1,182 @@
+[
+  {
+    "name": "Overlay nested defaults while replacing a conflicting array",
+    "args": ["-c", ".base * .patch"],
+    "stdin": "{\"base\":{\"net\":{\"port\":80,\"tls\":false},\"tags\":[1]},\"patch\":{\"net\":{\"tls\":true},\"tags\":[]}}",
+    "status": 0
+  },
+  {
+    "name": "Remove multiple original array positions without shifting later targets",
+    "args": ["-c", "delpaths([[\"rows\",1],[\"rows\",3],[\"meta\",\"token\"],[\"absent\"]])"],
+    "stdin": "{\"rows\":[0,1,2,3,4],\"meta\":{\"token\":\"demo\",\"name\":\"phase\"}}",
+    "status": 0
+  },
+  {
+    "name": "Distribute every outcome of a plain assignment across the input object",
+    "args": ["-c", ".state = (\"queued\",\"done\")"],
+    "stdin": "{\"id\":8,\"state\":\"waiting\"}",
+    "status": 0
+  },
+  {
+    "name": "Update two paths with only the first generated replacement per value",
+    "args": ["-c", "(.low,.high) |= (.+1, .+100)"],
+    "stdin": "{\"low\":1,\"high\":3,\"same\":4}",
+    "status": 0
+  },
+  {
+    "name": "Destructure a legacy or nested user record with alternative patterns",
+    "args": ["-c", ".[] as [{$user}] ?// {account: {$user}} | $user"],
+    "stdin": "[[{\"user\":\"jim\"}],{\"account\":{\"user\":\"sam\"}}]",
+    "status": 0
+  },
+  {
+    "name": "Use the caller value inside a variable-binding function argument",
+    "args": ["-c", "def mark($before): . + 1 | [$before,.]; map(mark(. * 10))"],
+    "stdin": "[2,9]",
+    "status": 0
+  },
+  {
+    "name": "Stop a generator at a sentinel while preserving earlier rows",
+    "args": ["-c", "[label $stop | .[] | if . == \"end\" then break $stop else . end]"],
+    "stdin": "[\"a\",\"b\",\"end\",\"c\"]",
+    "status": 0
+  },
+  {
+    "name": "Extract matching values lazily from a bounded generator",
+    "args": ["-c", "[limit(3; .[] | select(type == \"number\"))]"],
+    "stdin": "[null,\"1\",5,8,false,2,13]",
+    "status": 0
+  },
+  {
+    "name": "Zip ragged columns and distinguish padding from empty strings",
+    "args": ["-c", "transpose"],
+    "stdin": "[[\"A\",\"B\",\"C\"],[1],[],[false,\"\"]]",
+    "status": 0
+  },
+  {
+    "name": "Limit flattening to one level while preserving deeper arrays",
+    "args": ["-c", "flatten(1)"],
+    "stdin": "[[[1],2],[],null,[3,[\"end\"]]]",
+    "status": 0
+  },
+  {
+    "name": "Locate insertion points in a sorted series with bsearch",
+    "args": ["-c", "bsearch(10) as $p | if $p < 0 then .[-1-$p:-1-$p] = [10] else . end"],
+    "stdin": "[2,5,11,30]\n[2,10,11]\n",
+    "status": 0
+  },
+  {
+    "name": "Enumerate independent combinations with an empty choice set",
+    "args": ["-c", "[combinations]"],
+    "stdin": "[[1,2],[\"a\",\"b\"]]\n[[1],[],[2]]",
+    "status": 0
+  },
+  {
+    "name": "Compare recursive containment with direct membership",
+    "args": ["-c", "[contains({\"tags\":[\"blue\"]}), (.tags | index(\"blue\"))]"],
+    "stdin": "{\"tags\":[\"dark blue\",\"gold\"]}\n{\"tags\":[\"blue\"]}",
+    "status": 0
+  },
+  {
+    "name": "Resolve left joins including an unmatched customer key",
+    "args": ["-c", "[JOIN(INDEX(.customers[]; .id); .orders[]; .customer; {order: .[0].id, buyer: .[1].name})]"],
+    "stdin": "{\"customers\":[{\"id\":\"c1\",\"name\":\"Sara\"}],\"orders\":[{\"id\":1,\"customer\":\"c1\"},{\"id\":2,\"customer\":\"c7\"}]}",
+    "status": 0
+  },
+  {
+    "name": "Sort heterogeneous values using jq type ordering",
+    "args": ["-c", "sort"],
+    "stdin": "[{},true,0,\"0\",-1,[1],false,[],null,{\"x\":1}]",
+    "status": 0
+  },
+  {
+    "name": "Preserve the first input value when extracting unique identities",
+    "args": ["-c", "unique_by(.id) | map(.version)"],
+    "stdin": "[{\"id\":2,\"version\":\"a\"},{\"id\":1,\"version\":\"b\"},{\"id\":2,\"version\":\"c\"}]",
+    "status": 0
+  },
+  {
+    "name": "Retain object keys selectively through empty map_values results",
+    "args": ["-c", "map_values(select(type == \"number\") | (. + 10, 0))"],
+    "stdin": "{\"a\":7,\"b\":null,\"c\":0,\"d\":\"4\"}",
+    "status": 0
+  },
+  {
+    "name": "Apply a bottom-up transformation to every nested object",
+    "args": ["-c", "walk(if type == \"object\" then del(._debug) else . end)"],
+    "stdin": "{\"_debug\":1,\"rows\":[{\"_debug\":2,\"v\":false},[{\"_debug\":3}]]}",
+    "status": 0
+  },
+  {
+    "name": "Reject nested paths under keys whose names contain literal dots",
+    "args": ["-c", "[path(.. | strings) | select(.[0] != \"private.data\")]"],
+    "stdin": "{\"private.data\":{\"a\":\"x\"},\"private\":{\"data\":\"z\"},\"rows\":[\"y\",0]}",
+    "status": 0
+  },
+  {
+    "name": "Round-trip nested arrays through streamed values and end markers",
+    "args": ["-c", "fromstream(tostream)"],
+    "stdin": "{\"parts\":[null,{},[],{\"x\":[1,2]}],\"done\":true}",
+    "status": 0
+  },
+  {
+    "name": "Decode embedded JSON while retaining the failing source string",
+    "args": ["-c", "map(. as $raw | try fromjson catch {invalid:$raw})"],
+    "stdin": "[\"null\",\"[1,2]\",\"bad\",\"false\"]",
+    "status": 0
+  },
+  {
+    "name": "Keep combining marks separate in a Unicode code point round trip",
+    "args": ["-c", "[explode, (explode | reverse | implode)]"],
+    "stdin": "\"é/☃🙂\"",
+    "status": 0
+  },
+  {
+    "name": "Measure named regular expression captures in Unicode character units",
+    "args": ["-c", "match(\"(?<name>[a-z]+)(?<digit>[0-9])?\"; \"g\") | [.offset, .length, .captures[].string]"],
+    "stdin": "\"😀a1 雪bc\"",
+    "status": 0
+  },
+  {
+    "name": "Rewrite case-insensitive repeated captures with their original spelling",
+    "args": ["-r", "gsub(\"(?<word>cat)\"; \"[\\(.word)]\"; \"i\")"],
+    "stdin": "\"Cat and cAt\"",
+    "status": 0
+  },
+  {
+    "name": "Encode CSV records with double quotes, embedded newlines and null cells",
+    "args": ["-r", ".[] | @csv"],
+    "stdin": "[[\"a,b\",\"say \\\"hi\\\"\",\"first\\nsecond\",null],[\"\",12,false,true]]",
+    "status": 0
+  },
+  {
+    "name": "Encode TSV rows with tabs, backslashes and carriage returns",
+    "args": ["-r", "@tsv"],
+    "stdin": "[\"a\\tb\",\"line\\nbreak\",\"c\\rd\",\"one\\\\two\",null,5]",
+    "status": 0
+  },
+  {
+    "name": "Escape only interpolated URI components in a template",
+    "args": ["-r", "@uri \"/search?q=\\(.term)&via=\\(.source)\""],
+    "stdin": "{\"term\":\"a & b/λ\",\"source\":\"a+b\"}",
+    "status": 0
+  },
+  {
+    "name": "Encode a Unicode string as base64 and decode it again",
+    "args": ["-c", "[@base64, (@base64 | @base64d)]"],
+    "stdin": "\"café 雪\"",
+    "status": 0
+  },
+  {
+    "name": "Convert a leap day timestamp to UTC and round-trip its components",
+    "args": ["-c", "fromdateiso8601 | [., todateiso8601, (gmtime | .[0:6])]"],
+    "stdin": "\"2024-02-29T03:04:05Z\"",
+    "status": 0
+  },
+  {
+    "name": "Detect finite values and distinguish generated infinities from NaN",
+    "args": ["-nc", "[0, infinite, -infinite, nan] | map([isfinite, isinfinite, isnan])"],
+    "stdin": "",
+    "status": 0
+  }
+]
