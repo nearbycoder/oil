@@ -1,0 +1,77 @@
+// Handles carry a 22-bit base, a 22-bit capacity and a type tag.
+// Header cells hold the exact handle, live length and a private cursor.
+// Never use an unchecked handle as a workspace address.
+fn coll_base(h: u64) -> u64 { h & 4194303 }
+fn coll_limit(h: u64) -> u64 { (h / 4194304) & 4194303 }
+fn coll_kind(h: u64) -> u64 { h / 17592186044416 }
+
+fn coll_read(h: u64, offset: u64) -> u64 needs { native } {
+    cell(wrap_add(coll_base(h), offset))
+}
+
+fn coll_write(h: u64, offset: u64, value: u64) -> unit needs { native } {
+    let stored = put_cell(wrap_add(coll_base(h), offset), value);
+}
+
+fn coll_count(h: u64) -> u64 needs { native } { coll_read(h, 1) }
+
+fn coll_header(start: u64, capacity: u64, kind: u64) -> result needs { native } {
+    let h = start | wrap_mul(capacity, 4194304) | wrap_mul(kind, 17592186044416);
+    coll_write(h, 0, h);
+    coll_write(h, 1, 0);
+    coll_write(h, 2, 0);
+    ok(h & 9223372036854775807)
+}
+
+fn coll_valid(h: u64) -> bool needs { native } {
+    let kind = coll_kind(h);
+    let capacity = coll_limit(h);
+    kind == 1 && capacity > 0 &&
+    wrap_add(wrap_add(coll_base(h), 3), capacity) <= 4194304 &&
+    coll_read(h, 0) == h && coll_count(h) <= capacity
+}
+
+// The caller owns [start, start + cells), including three header cells.
+fn coll_arena(start: u64, cells: u64) -> result needs { native } {
+    if cells < 4 || cells > 4194304 || start > sat_sub(4194304, cells) {
+        err(1)
+    } else {
+        coll_header(start, wrap_sub(cells, 3), 1)
+    }
+}
+
+fn coll_len(h: u64) -> result needs { native } {
+    if coll_valid(h) { ok(coll_count(h) & 4194303) } else { err(2) }
+}
+
+fn coll_capacity(h: u64) -> result needs { native } {
+    if coll_valid(h) { ok(coll_limit(h) & 4194303) } else { err(2) }
+}
+
+fn coll_space(h: u64) -> result needs { native } {
+    if coll_valid(h) {
+        ok(wrap_sub(coll_limit(h), coll_count(h)) & 4194303)
+    } else {
+        err(2)
+    }
+}
+
+// Monotonic reservation. No cursor advance on failure, no implicit zeroing.
+fn coll_reserve(arena: u64, cells: u64) -> result needs { native } {
+    if coll_kind(arena) != 1 || !coll_valid(arena) {
+        err(2)
+    } else {
+        let used = coll_count(arena);
+        if cells == 0 {
+            err(1)
+        } else {
+            if cells > wrap_sub(coll_limit(arena), used) {
+                err(3)
+            } else {
+                let start = wrap_add(wrap_add(coll_base(arena), 3), used);
+                coll_write(arena, 1, wrap_add(used, cells));
+                ok(start & 4194303)
+            }
+        }
+    }
+}

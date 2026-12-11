@@ -1,0 +1,36 @@
+fn test_arena() -> unit needs { native } {
+    let huge = 18446744073709551615;
+    let first = put_cell(0, 53);
+    let last = put_cell(4194303, 127);
+    failure(coll_arena(0, 0), 1);
+    failure(coll_arena(0, 3), 1);
+    failure(coll_arena(1, 4194304), 1);
+    failure(coll_arena(4194301, 4), 1);
+    failure(coll_arena(0, huge), 1);
+    failure(coll_arena(huge, 16), 1);
+    failure(coll_space(0), 2);
+    failure(coll_reserve(huge, 1), 2);
+    failure(coll_len(17592194433023), 2);
+    let a = value(coll_arena(4194300, 4));
+    expect(coll_capacity(a), 1);
+    failure(coll_reserve(a, 0), 1);
+    failure(coll_reserve(a, huge), 3);
+    expect(coll_len(a), 0);
+    expect(coll_reserve(a, 1), 4194303);
+    expect(coll_space(a), 0);
+    failure(coll_reserve(a, 1), 3);
+    if cell(0) != first || cell(4194303) != last {
+        let ignored = fault("arena wrote outside its header", 0);
+    };
+    let b = value(coll_arena(0, 4194304));
+    expect(coll_capacity(b), 4194301);
+    expect(coll_reserve(b, 1), 3);
+    expect(coll_reserve(b, 4194300), 4);
+    expect(coll_len(b), 4194301);
+    let bad_size = put_cell(1, huge);
+    failure(coll_reserve(b, 1), 2);
+    let replacement = value(coll_arena(0, 100));
+    failure(coll_len(b), 2);
+    failure(coll_space(replacement ^ 1), 2);
+    expect(coll_space(replacement), 97)
+}
