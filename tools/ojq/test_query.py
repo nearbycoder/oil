@@ -25,7 +25,7 @@ def main():
         )
         count = 0
 
-        def compare(query, data="", flags=(), files=(), *, check_stderr=False):
+        def compare(query, data="", flags=(), files=(), *, check_stderr=False, env=None):
             nonlocal count
             options = []
             native = []
@@ -49,6 +49,7 @@ def main():
                     input=data.encode(),
                     capture_output=True,
                     cwd=path,
+                    env={**os.environ, **(env or {})},
                     check=False,
                     timeout=5,
                 )
@@ -88,7 +89,18 @@ def main():
         compare(".", '\x1e1\n\x1e"a"\n', ["seq", "raw-output"])
         compare(".", '[1,2,{"a":true}]', ["stream", "compact-output"])
         compare(".", "[false,nope]", ["stream-errors"])
-        compare(".", '"a\\u0000b"', ["raw-output0"])
+        compare(".", '"a\\u0000b"', ["raw-output0"], check_stderr=True)
+        compare('"a\\u0000b"', flags=["raw-output0", "null-input"], check_stderr=True)
+        compare(".[]", '[1,"\\u0000",3]\n[4]', ["raw-output0"], check_stderr=True)
+        compare(".x", '{"x":"fine"}\n{"x":"\\u0000"}\n{"x":"ok"}\n',
+                ["raw-output0"], check_stderr=True)
+        compare(".x", flags=["raw-output"], files=(".",), check_stderr=True)
+        for data in ("", "no record separator\n", '\x1ebad\n\x1e{"ok":true}\n'):
+            compare(".", data, ["seq"], check_stderr=True)
+        for colors in ("1", "1:2:3:4:5:6:7:8", "25:bad"):
+            for mode in ("color-output", "monochrome-output"):
+                compare("debug", '{"k":[null,false,true,1,"text"]}', [mode],
+                        check_stderr=True, env={"JQ_COLORS": colors})
         # The native driver is also used for sanitizer runs. Exercise the
         # projection scanner and its transitions to and from libjq here.
         raw = ["raw-output", "exit-status"]

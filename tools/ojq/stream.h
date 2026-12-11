@@ -81,7 +81,8 @@ static int oq_stream(void) {
         if (n < 0) {
             if (errno == EINTR)
                 continue;
-            r.status = oq_error(2, strerror(errno));
+            fprintf(stderr, "ojq: error: %s\n", strerror(errno));
+            r.status = 2;
             break;
         }
         memset(buf + carry + n, 0, OQ_PADDING);

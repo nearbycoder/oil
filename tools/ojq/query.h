@@ -185,6 +185,9 @@ static o_num o_jq_init(o_bytes filter) {
     oq.vm = jq_init();
     if (!oq.vm)
         return oq_error(2, "could not initialize query engine");
+    const char *colors = getenv("JQ_COLORS");
+    if (colors && !jq_set_colors(colors))
+        fputs("Failed to set $JQ_COLORS\n", stderr);
     if (!jv_array_length(jv_copy(oq.libraries))) {
         oq.libraries = jv_array_append(oq.libraries, jv_string("~/.jq"));
         oq.libraries = jv_array_append(oq.libraries, jv_string("$ORIGIN/../lib/jq"));
@@ -231,7 +234,8 @@ static o_num o_jq_init(o_bytes filter) {
     oq.input = jq_util_input_init(NULL, NULL);
     jq_util_input_set_parser(oq.input, oq.raw_input ? NULL : jv_parser_new(oq.parsing), oq.slurp);
     oq.printing |= oq.indent_set ? oq.indent : JV_PRINT_INDENT_FLAGS(2);
-    if (oq.color > 0 || (!oq.color && isatty(STDOUT_FILENO) && !getenv("NO_COLOR")))
+    const char *no_color = getenv("NO_COLOR");
+    if (oq.color > 0 || (!oq.color && isatty(STDOUT_FILENO) && !(no_color && *no_color)))
         oq.printing |= JV_PRINT_COLOR;
     if (oq.raw_output && !oq.raw_input && !oq.null_input && !oq.slurp && !oq.parsing &&
         !oq.unbuffered && !(oq.printing & (JV_PRINT_ASCII | JV_PRINT_COLOR)) &&
@@ -272,6 +276,29 @@ static int oq_end_output(void) {
     return 0;
 }
 
+// Output errors and filter exceptions share jq's input position, even in a
+// file that switches between direct projection and ordinary evaluation.
+static int oq_runtime_error(jv message) {
+    jv at;
+    if (oq.filename) {
+        const char *name = strcmp(oq.filename, "-") ? oq.filename : "<stdin>";
+        at = jv_string_fmt("%s:%zu", name, oq.line);
+    } else
+        at = jq_util_input_get_position(oq.vm);
+    fprintf(stderr, "ojq: error (at %s)%s: ",
+            jv_get_kind(at) == JV_KIND_STRING ? jv_string_value(at) : "<unknown>",
+            jv_get_kind(message) == JV_KIND_STRING ? "" : " (not a string)");
+    jv_free(at);
+    if (jv_get_kind(message) == JV_KIND_STRING) {
+        fputs(jv_string_value(message), stderr);
+        jv_free(message);
+    } else {
+        jv_dumpf(message, stderr, 0);
+    }
+    fputc('\n', stderr);
+    return 5;
+}
+
 static int oq_run(jv doc) {
     jq_start(oq.vm, doc, 0);
     for (;;) {
@@ -281,27 +308,8 @@ static int oq_run(jv doc) {
                 jv_free(value);
                 return oq_halt_status();
             }
-            if (jv_invalid_has_msg(jv_copy(value))) {
-                jv message = jv_invalid_get_msg(value);
-                jv at;
-                if (oq.filename) {
-                    const char *name = strcmp(oq.filename, "-") ? oq.filename : "<stdin>";
-                    at = jv_string_fmt("%s:%zu", name, oq.line);
-                } else
-                    at = jq_util_input_get_position(oq.vm);
-                fprintf(stderr, "ojq: error (at %s)%s: ",
-                        jv_get_kind(at) == JV_KIND_STRING ? jv_string_value(at) : "<unknown>",
-                        jv_get_kind(message) == JV_KIND_STRING ? "" : " (not a string)");
-                jv_free(at);
-                if (jv_get_kind(message) == JV_KIND_STRING) {
-                    fputs(jv_string_value(message), stderr);
-                    jv_free(message);
-                } else {
-                    jv_dumpf(message, stderr, 0);
-                }
-                fputc('\n', stderr);
-                return 5;
-            }
+            if (jv_invalid_has_msg(jv_copy(value)))
+                return oq_runtime_error(jv_invalid_get_msg(value));
             jv_free(value);
             return 0;
         }
@@ -313,8 +321,8 @@ static int oq_run(jv doc) {
                 jv_dumpf(value, stdout, JV_PRINT_ASCII);
             } else if (oq.nul && memchr(jv_string_value(value), 0, n)) {
                 jv_free(value);
-                fputs("ojq: embedded NUL in --raw-output0 result\n", stderr);
-                return 5;
+                return oq_runtime_error(
+                    jv_string("Cannot dump a string containing NUL with --raw-output0 option"));
             } else {
                 fwrite_unlocked(jv_string_value(value), 1, n, stdout);
                 jv_free(value);
@@ -331,7 +339,8 @@ static int oq_run(jv doc) {
 
 static int oq_parse_error(jv doc) {
     jv message = jv_invalid_get_msg(doc);
-    fprintf(stderr, "ojq: parse error: %s\n", jv_string_value(message));
+    fprintf(stderr, "ojq: %sparse error: %s\n",
+            (oq.parsing & JV_PARSE_SEQ) ? "ignoring " : "", jv_string_value(message));
     jv_free(message);
     return 5;
 }
