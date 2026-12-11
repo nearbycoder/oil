@@ -761,3 +761,28 @@ fn native_signatures_cannot_claim_purity_or_assume_foreign_bounds() {
     assert_eq!(data["definitions"][1]["external"], false);
     assert!(!oil(&["eval", "-", "g"], src).status.success());
 }
+#[test]
+fn linking_a_host_is_explicit_and_type_checked() {
+    let tmp = tempdir().unwrap();
+    let exe = tmp.path().join("cli");
+    let header = tmp.path().join("host.h");
+    fs::write(&header, "static o_num o_total(o_bytes x){return x.n;}").unwrap();
+    let src = r#"extern fn total(x:bytes)->u64 needs {native};
+        fn main()->unit needs{stdout,native}{print(total("油"))}"#;
+    let cmd = [
+        "build",
+        "-",
+        "-o",
+        exe.to_str().unwrap(),
+        "--host",
+        header.to_str().unwrap(),
+        "--lib",
+        "m",
+    ];
+    assert!(!oil(&cmd[..4], src).status.success());
+    success(oil(&cmd, src));
+    assert_eq!(success(Command::new(&exe).output().unwrap()), "3\n");
+    fs::write(&header, "static o_bool o_total(o_bytes x){return 1;}").unwrap();
+    assert!(!oil(&cmd, src).status.success());
+    assert_eq!(success(Command::new(&exe).output().unwrap()), "3\n");
+}

@@ -20,7 +20,17 @@ pub struct Output {
 }
 
 pub fn generate(fs: &Module, wasm: bool) -> Result<Output> {
-    if !wasm && fs.iter().any(|f| f.external) {
+    generate_with_host(fs, wasm, None)
+}
+pub fn generate_with_host(fs: &Module, wasm: bool, host: Option<&str>) -> Result<Output> {
+    if wasm && host.is_some() {
+        return Err(Error::new(
+            0,
+            "E091",
+            "native headers cannot be used for Wasm",
+        ));
+    }
+    if !wasm && host.is_none() && fs.iter().any(|f| f.external) {
         return Err(Error::new(
             0,
             "E091",
@@ -39,7 +49,11 @@ pub fn generate(fs: &Module, wasm: bool) -> Result<Output> {
         ));
     }
     let mut c = Emitter {
-        names: fs.iter().map(|f| f.name.as_str()).collect(),
+        names: fs
+            .iter()
+            .filter(|f| !f.external)
+            .map(|f| f.name.as_str())
+            .collect(),
         json: false,
         serial: 0,
     };
@@ -90,6 +104,16 @@ pub fn generate(fs: &Module, wasm: bool) -> Result<Output> {
         if params.is_empty() {
             params.push_str("void")
         }
+        if f.external {
+            let args = f.params.iter().map(|(_, t)| ty(*t)).collect::<Vec<_>>();
+            let types = if args.is_empty() {
+                "void".to_owned()
+            } else {
+                args.join(", ")
+            };
+            writeln!(prototypes, "_Static_assert(__builtin_types_compatible_p(__typeof__(&o_{}), {} (*)({types})), \"Oil host signature mismatch for {}\");",f.name,ty(f.ret),f.name).unwrap();
+            continue;
+        }
         let attr = if wasm && f.export {
             format!("__attribute__((export_name(\"{}\")))", f.name)
         } else {
@@ -109,6 +133,9 @@ pub fn generate(fs: &Module, wasm: bool) -> Result<Output> {
             source.push_str("#define O_JSON\n")
         }
         source.push_str(include_str!("../runtime/host.h"));
+        if let Some(code) = host {
+            writeln!(source, "\n{code}\n").unwrap();
+        }
     }
     source.push_str(&prototypes);
     source.push_str(&bodies);

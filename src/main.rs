@@ -18,6 +18,7 @@ const HELP: &str = "Oil 0.1  ·  checked systems kernels
   oil eval SOURCE FN [ARGS...]              evaluate a pure function directly
   oil run SOURCE [-- ARGS...]               build and run a native program
   oil build SOURCE -o FILE [--target wasm]   emit native code or a Wasm module
+      [--host FILE] [--lib NAME]             link trusted native support code
   oil describe                              print the language contract as JSON
   oil serve                                 check JSON requests, one per line
 
@@ -44,8 +45,23 @@ fn host(err: io::Error) -> Error {
     Error::new(0, "E060", err.to_string())
 }
 
-fn build(fs: &Module, wasm: bool, dest: &Path) -> Result<()> {
-    let output = emit::generate(fs, wasm)?;
+fn build(fs: &Module, wasm: bool, dest: &Path, header: Option<&Path>, libs: &[&str]) -> Result<()> {
+    let code = header.map(fs::read_to_string).transpose().map_err(host)?;
+    let output = emit::generate_with_host(fs, wasm, code.as_deref())?;
+    if !libs.is_empty() && header.is_none() {
+        return Err(Error::new(0, "E091", "--lib requires --host"));
+    }
+    if let Some(path) = header
+        && dest
+            .canonicalize()
+            .is_ok_and(|dst| path.canonicalize().is_ok_and(|src| src == dst))
+    {
+        return Err(Error::new(
+            0,
+            "E000",
+            "output would overwrite the host header",
+        ));
+    }
     let dir = dest
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -62,6 +78,10 @@ fn build(fs: &Module, wasm: bool, dest: &Path) -> Result<()> {
         "-Wno-unused-value",
         "-fbracket-depth=2048",
     ]);
+    if let Some(header) = header {
+        cmd.arg("-iquote")
+            .arg(header.canonicalize().map_err(host)?.parent().unwrap());
+    }
     if wasm {
         cmd.args([
             "--target=wasm32",
@@ -73,6 +93,16 @@ fn build(fs: &Module, wasm: bool, dest: &Path) -> Result<()> {
     cmd.args(["-x", "c", "-", "-o"]).arg(&file);
     if output.json {
         cmd.arg("-lyyjson");
+    }
+    for lib in libs {
+        if lib.is_empty()
+            || !lib
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.' | b'+'))
+        {
+            return Err(Error::new(0, "E091", "invalid library name"));
+        }
+        cmd.arg(format!("-l{lib}"));
     }
     let mut child = cmd
         .stdin(Stdio::piped())
@@ -164,7 +194,7 @@ fn command(cmd: &str, project: &Project, args: &[String]) -> Result<u8> {
         "run" if args.is_empty() || args[0] == "--" => {
             let dir = tempfile::tempdir().map_err(host)?;
             let output = dir.path().join("run");
-            build(&fs, false, &output)?;
+            build(&fs, false, &output, None, &[])?;
             let status = Command::new(output)
                 .args(args.iter().skip(1))
                 .status()
@@ -174,8 +204,12 @@ fn command(cmd: &str, project: &Project, args: &[String]) -> Result<u8> {
         "build" => {
             let mut output = None;
             let mut wasm = false;
+            let mut header = None;
+            let mut libs = vec![];
             for pair in args.chunks(2) {
                 match pair {
+                    [k, v] if k == "--host" && header.is_none() => header = Some(Path::new(v)),
+                    [k, v] if k == "--lib" => libs.push(v.as_str()),
                     [k, v] if k == "-o" && output.is_none() => output = Some(PathBuf::from(v)),
                     [k, v] if k == "--target" && v == "wasm" => wasm = true,
                     [k, v] if k == "--target" && v == "native" => wasm = false,
@@ -191,7 +225,7 @@ fn command(cmd: &str, project: &Project, args: &[String]) -> Result<u8> {
                     "output would overwrite the source file",
                 ));
             }
-            build(&fs, wasm, &output)?;
+            build(&fs, wasm, &output, header, &libs)?;
         }
         _ => return Err(Error::new(0, "E000", HELP)),
     }
