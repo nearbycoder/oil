@@ -203,7 +203,9 @@ fn output_template(value: bytes) -> unit needs { native } {
 fn parameter(c: u64, key: bytes) -> u64 {
     if equal(key, "--search-path") { 14 } else {
         if c == 67 || equal(key, "--base-directory") { 15 } else {
-            if equal(key, "--format") { 16 } else { filter_parameter(c, key) }
+            if equal(key, "--format") { 16 } else {
+                if equal(key, "--and") { 17 } else { filter_parameter(c, key) }
+            }
         }
     }
 }
@@ -236,6 +238,15 @@ fn apply(op: u64, value: bytes) -> unit needs { native } {
     };
     if op == 13 { size_filter(value) };
     if op == 16 { output_template(value) };
+    if op == 17 {
+        let n = len(value);
+        let base = wrap_add(93000, cell(99));
+        let next = wrap_add(wrap_add(cell(99), 1), n);
+        require(next <= 4096, "ofd: extra patterns too long", next);
+        set(base, n);
+        load(wrap_add(base, 1), value, 0, n);
+        set(99, next)
+    };
     if op == 15 {
         let n = len(value);
         require(n > 0 && n < 4096, "ofd: invalid base directory length", n);
@@ -277,10 +288,19 @@ fn switch(c: u64, key: bytes, index: u64) -> unit needs { native } {
     if c == 117 || equal(key, "--unrestricted") { flag(0, 1); flag(1, 1) };
     if c == 113 || equal(key, "--quiet") || equal(key, "--has-results") { flag(6, 1) };
     if c == 48 || equal(key, "--print0") { flag(7, 1) };
-    if c == 70 || equal(key, "--fixed-strings") { flag(8, 1) };
-    if equal(key, "--exact") { flag(8, 2) };
-    if c == 103 || equal(key, "--glob") { flag(8, 3) };
-    if equal(key, "--regex") { flag(8, 0) };
+    if c == 70 || equal(key, "--fixed-strings") {
+        require(cell(8) == 0 || cell(8) == 1, "ofd: conflicting pattern modes", index);
+        flag(8, 1)
+    };
+    if equal(key, "--exact") {
+        require(cell(8) == 0 || cell(8) == 2, "ofd: conflicting pattern modes", index);
+        flag(8, 2)
+    };
+    if c == 103 || equal(key, "--glob") {
+        require(cell(8) == 0 || cell(8) == 3, "ofd: conflicting pattern modes", index);
+        flag(8, 3)
+    };
+    if equal(key, "--regex") { flag(8, if cell(8) == 3 { 0 } else { cell(8) }) };
     if c == 115 || equal(key, "--case-sensitive") { flag(9, 1) };
     if c == 105 || equal(key, "--ignore-case") { flag(9, 2) };
     if c == 76 || equal(key, "--follow") { flag(12, 1) };

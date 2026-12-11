@@ -95,6 +95,33 @@ def regular():
         compare(cases)
 
 
+def matching():
+    for name in ["lib07.rs", "src/MOD42.RS", "src/mod7.rs", "src/lib03.js", "libTest2",
+                 "libtest", "main.rs", "tests/main-test.rs", "src/MAIN-test.rs", "one1",
+                 "TWO22", "three3", "log-2026.gz", "log-123.gz", "drop-2026.gz",
+                 "part-1a.csv", "part-2b.tsv", "part-4c.csv", "part-3d.md", "README.MD",
+                 "Readme.MD", "readme.md", "run-01.log", "run-003.log", "run-02.LOG",
+                 "[ci]-dev+", "dev+build", "Z", "a", "ab", "abb", "aba", "ba", "BBB",
+                 "123", "a-1", "a_1", ".hidden", "a" * 240]:
+        write(name)
+    compare([
+        [r"^(lib|mod)[0-9]{2}\.rs$"], ["-s", r"^main(-test)?\.rs$"],
+        ["^log-", "--and", "[0-9]{4}", "--and", r"\.gz$"],
+        ["--and", "^log-"], ["-F", "dev+", "--and", "[ci]"], ["^lib", "--and=Test"],
+        ["-g", "part-[1-3]?.{csv,tsv}"], ["-g", "*.log", "--and", "run-??.*"],
+        ["-g", "[!A-Z]*"], ["-g", "[A-Z]*"], ["-g", "[!AB]*"], ["-gs", "[!A-Z]*"],
+        ["-s", r"^(?i:readme)\.MD$"], ["-g", "--regex", r"^(one|two)\d+$"],
+        [r"^\w+-\d+$"], [r"^\D+\d+$"], [r"^\S+$"], [r"^\s+$"],
+        ["^(a|b|ab){1,3}$"], ["^(?:ab|b){0,2}$"], ["^a{0}b+$"], ["^a{2,}$"],
+        ["^(a?)*$"], ["^(a*|b?)+$"], ["^(a|aa)*b$"], ["^((ab)?|ba)+$"],
+        ["^a[^0-9]+$"], ["^a[-_]1$"], ["^[a-zA-Z]{1,3}$"],
+        ["[z-a]"], ["["], ["("], ["a)"], ["*abc"], [r"\h"], ["a{3,2}"],
+        ["-g", ".hidden"], ["--exact", ".hidden"], [r"^\."], ["-H", r"^\."],
+        [r"^\.{2,}"], [r"^\.*\w"], [r"^\.(a*|b?)"], [r"^\.foo|bar"],
+        ["-g", "--exact", "a"], ["-F", "-g", "a"], ["-F", "--regex", "^a"],
+    ])
+
+
 def formatting():
     for name in ["app/deep/x.tar.gz", "app/new\nline", "app/.env.local", "-dir/item",
                  "app/..item", "..item", "trailing.", "no-extension", ".env", "...item",
@@ -213,7 +240,7 @@ def benchmark():
 
 
 if __name__ == "__main__":
-    for check in [regular, formatting, roots, sizes, ignores, ordering, benchmark]:
+    for check in [regular, matching, formatting, roots, sizes, ignores, ordering, benchmark]:
         with TemporaryDirectory() as temp:
             origin = Path.cwd()
             try:

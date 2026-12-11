@@ -48,8 +48,11 @@ has a broader set of options. Timings for that command do not apply here.
   directory. Global ignore files and linked Git worktrees are unsupported.
 - Patterns use byte-oriented ASCII smart case with `-i` and `-s` overrides.
   `-F` selects literal substring matching, `--exact` matches the full basename,
-  and `-g` supports `?` and `*`. Default matching supports literal text, anchors,
-  `.`, `.*` and escaped punctuation. This is a subset of fd's regex syntax.
+  and `-g` supports `?`, `*`, character ranges and brace alternatives. Add
+  required patterns with `--and`. Regex searches support anchors, groups,
+  alternation, classes, escapes such as `\d`, and counted or unbounded
+  repetitions. A Thompson state machine visits each instruction at most
+  once per input position. This is a subset of fd's regex syntax.
 - `-0` gives NUL-delimited output. `--path-separator` selects a custom field
   separator. `--format` accepts `{}` for the path, `{/}` for the basename,
   `{//}` for the parent and `{.}` or `{/.}` for path or basename without
@@ -64,6 +67,9 @@ has a broader set of options. Timings for that command do not apply here.
 The active path uses at most 4095 bytes. The maximum root count is 1024
 and 64 extensions of up to 255 bytes fit. The traversal stack holds up to
 4096 frames. Directory records for active ancestors share 2,694,304 cells.
+Up to 128 search patterns share 4,096 bytes including one byte of bookkeeping
+per extra pattern. The compiler accepts up to 256 nested groups including
+the outer expression, 8,192 instructions and repeat counts through 4,096.
 Automatic and explicit ignore files may each contain 65,536 bytes.
 Active rules share 250,000 cells, including five cells per rule for metadata.
 Snapshots of paths consume the bootstrap runtime's 8 MiB arena. Each child
@@ -75,5 +81,5 @@ sorting, so slow or limited walks can differ in order or selected paths.
 Run `bootstrap/tools/ofd/verify.sh` with Python 3 and fd available. Set
 `QEMU_AARCH64` to a user-mode emulator for Linux ARM64 execution on x64.
 The checks compare executable bytes across seeds, output and status on
-private trees, nested ignore rules, the ordering transition, raw Unix filenames, link cycles,
-and the 16,384-file fixture. Only the large listings compare sorted records.
+private trees, nested patterns and ignore rules, the ordering transition,
+raw Unix filenames, link cycles and the 16,384-file fixture. Only the large listings compare sorted records.

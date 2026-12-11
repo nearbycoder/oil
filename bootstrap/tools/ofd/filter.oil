@@ -1,101 +1,441 @@
-// Compile basename patterns into literal bytes and wildcard tokens. A token
-// 256 consumes one byte and 257 consumes any number. Implicit wildcards give
-// plain regex and fixed-string searches their substring behavior.
-fn atom(c: u64) -> unit needs { native } {
-    let n = cell(22);
-    if n == 0 || c != 257 || cell(wrap_add(23999, n)) != 257 {
-        set(wrap_add(24000, n), c);
-        inc(22)
+// Bounded Thompson machine. Each program counter indexes parallel opcode
+// and argument arrays. Jump and split use absolute program counters. Other
+// instructions fall through, fail, or accept. No recursive backtracking.
+fn syntax(valid: bool) -> unit needs { native } {
+    if !valid { process_exit(1) }
+}
+
+fn instruction(pc: u64, op: u64, arg_value: u64) -> unit needs { native } {
+    require(pc < 8192, "ofd: pattern instruction limit", pc);
+    set(wrap_add(1435000, pc), op);
+    set(wrap_add(1444000, pc), arg_value)
+}
+
+fn append_op(op: u64, value: u64) -> unit needs { native } {
+    instruction(cell(102), op, value);
+    inc(102)
+}
+
+// Group fields are entry, current alternative, pending exit patches,
+// repeatable term and case mode. Each term has a leading pass (6) that
+// can later become a split (2) if the term is optional.
+fn group_start(sensitive: u64) -> unit needs { native } {
+    let at = wrap_add(cell(103), 5);
+    require(at < 1481280, "ofd: pattern nesting limit", 256);
+    set(103, at);
+    set(at, cell(102));
+    append_op(6, 0);
+    set(wrap_add(at, 1), cell(102));
+    append_op(6, 0);
+    set(wrap_add(at, 2), 0);
+    set(wrap_add(at, 3), 0);
+    set(wrap_add(at, 4), sensitive)
+}
+
+fn alternative() -> unit needs { native } {
+    let at = cell(103);
+    let branches = wrap_add(at, 1);
+    let exits = wrap_add(at, 2);
+    let pc = cell(102);
+    append_op(1, cell(exits));
+    set(exits, pc);
+    instruction(cell(branches), 2, cell(102));
+    set(branches, cell(102));
+    append_op(6, 0);
+    set(wrap_add(at, 3), 0)
+}
+
+fn group_end() -> unit needs { native } {
+    let at = cell(103);
+    let pending_jump = wrap_add(at, 2);
+    while cell(pending_jump) != 0 {
+        let pc = cell(pending_jump);
+        set(pending_jump, cell(wrap_add(1444000, pc)));
+        instruction(pc, 1, cell(102))
+    };
+    let outer = wrap_sub(at, 5);
+    set(103, outer);
+    if outer >= 1480000 { set(wrap_add(outer, 3), cell(at)) }
+}
+
+fn begin_term() -> unit needs { native } {
+    set(wrap_add(cell(103), 3), cell(102));
+    append_op(6, 0)
+}
+
+fn repeat_term(minimum: u64, maximum: u64, unbounded: bool) -> unit needs { native } {
+    let ref = wrap_add(cell(103), 3);
+    let start = cell(ref);
+    syntax(start > 0 && (unbounded || maximum >= minimum));
+    set(ref, 0);
+    let count = if unbounded { if minimum == 0 { 1 } else { minimum } } else { maximum };
+    let width = wrap_sub(cell(102), start);
+    require(count <= 4096 && wrap_add(start, wrap_mul(count, width)) <= 8192, "ofd: repetition too large", count);
+    if count == 0 { set(102, start) } else {
+        // Clone a whole term, relocating only its branch targets.
+        for k in range(wrap_sub(count, 1)) {
+            let delta = wrap_mul(wrap_add(k, 1), width);
+            for p in range(width) {
+                let pc = wrap_add(start, p);
+                let op = cell(wrap_add(1435000, pc));
+                let val = cell(wrap_add(1444000, pc));
+                append_op(op, if op == 1 || op == 2 { wrap_add(val, delta) } else { val })
+            }
+        };
+        if unbounded { append_op(2, wrap_sub(cell(102), width)) };
+        for i in range(wrap_sub(count, minimum)) {
+            let which = wrap_add(minimum, i);
+            instruction(wrap_add(start, wrap_mul(which, width)), 2, cell(102))
+        }
     }
 }
 
-fn pattern(text: bytes) -> unit needs { native } {
-    let n = len(text);
-    require(n <= 4096, "ofd: pattern too long", n);
-    let mode = cell(8);
-    let regex = mode == 0;
-    let glob = mode == 3;
-    let uppercase = fold i in range(n) with found = false {
-        let c = byte_or(text, i, 0);
-        found || (c >= 65 && c <= 90)
+fn count_bound() -> u64 needs { native } {
+    let first = cell(104);
+    set(106, 0);
+    while cell(104) < cell(105) && cell(cell(104)) >= 48 && cell(cell(104)) <= 57 {
+        require(cell(106) <= 4096, "ofd: repetition too large", cell(106));
+        set(106, wrap_add(wrap_mul(cell(106), 10), wrap_sub(cell(cell(104)), 48)));
+        inc(104)
     };
-    let sensitive = cell(9) == 1 || (cell(9) == 0 && uppercase);
-    if sensitive { set(23, 1) };
-    let left = regex && byte_or(text, 0, 0) == 94;
-    if (regex && !left) || mode == 1 { atom(257) };
-    let state = fold i in range(n) with skip = 0 {
-        let c = byte_or(text, i, 0);
-        let more = wrap_add(i, 1) < n;
-        if skip == 1 || (i == 0 && left) { 0 } else {
-            if skip == 2 {
-                atom(if sensitive { c } else { lower(c) });
-                0
+    syntax(cell(104) > first);
+    cell(106)
+}
+
+fn counted() -> unit needs { native } {
+    let minimum = count_bound();
+    let comma = cell(104) < cell(105) && cell(cell(104)) == 44;
+    if comma { inc(104) };
+    let many = comma && cell(104) < cell(105) && cell(cell(104)) == 125;
+    let maximum = if comma && !many { count_bound() } else { minimum };
+    syntax(cell(104) < cell(105) && cell(cell(104)) == 125);
+    inc(104);
+    repeat_term(minimum, maximum, many)
+}
+
+// Character classes refer to the checked, immutable pattern cells.
+fn class_end(first: u64, limit: u64, glob: bool) -> u64 needs { native } {
+    let invert = first < limit && (cell(first) == 94 || (glob && cell(first) == 33));
+    let start = if invert { wrap_add(first, 1) } else { first };
+    set(106, start);
+    while cell(106) < limit && (cell(106) == start || cell(cell(106)) != 93) {
+        let p = cell(106);
+        if cell(p) == 92 { inc(106) } else {
+            if wrap_add(p, 2) < limit && cell(wrap_add(p, 1)) == 45 && cell(wrap_add(p, 2)) != 93 {
+                syntax(cell(p) <= cell(wrap_add(p, 2)));
+                set(106, wrap_add(p, 2))
+            }
+        };
+        inc(106)
+    };
+    syntax(cell(106) < limit);
+    wrap_add(cell(106), 1)
+}
+
+fn class_test(first: u64, byte: u64, sensitive: bool) -> bool needs { native } {
+    let invert = cell(first) == 94 || (cell(8) == 3 && cell(first) == 33);
+    let start = if invert { wrap_add(first, 1) } else { first };
+    set(113, start);
+    set(114, 0);
+    while cell(113) == start || cell(cell(113)) != 93 {
+        let p = cell(113);
+        if cell(p) == 92 {
+            let escaped = cell(wrap_add(p, 1));
+            if byte == escaped || (!sensitive && lower(byte) == lower(escaped)) { set(114, 1) };
+            set(113, wrap_add(p, 2))
+        } else {
+            let range_pair = cell(wrap_add(p, 1)) == 45 && cell(wrap_add(p, 2)) != 93;
+            let hi = if range_pair { cell(wrap_add(p, 2)) } else { cell(p) };
+            let lo = cell(p);
+            let folded = lower(byte);
+            if (lo <= byte && byte <= hi) || (!sensitive && lower(lo) <= folded && folded <= lower(hi)) { set(114, 1) };
+            set(113, wrap_add(p, if range_pair { 3 } else { 1 }))
+        }
+    };
+    (cell(114) == 1) != invert
+}
+
+fn literal_op(c: u64, sensitive: bool) -> unit needs { native } {
+    append_op(if sensitive { 11 } else { 12 }, if sensitive { c } else { lower(c) })
+}
+
+fn escaped_op(c: u64, sensitive: bool, glob: bool) -> unit needs { native } {
+    let base = lower(c);
+    if !glob && (base == 100 || base == 119 || base == 115) {
+        append_op(15, c)
+    } else {
+        if !glob && (c == 110 || c == 114 || c == 116) {
+            literal_op(if c == 110 { 10 } else { if c == 114 { 13 } else { 9 } }, true)
+        } else {
+            syntax(glob || !((base >= 97 && base <= 122) || (c >= 48 && c <= 57)));
+            literal_op(c, sensitive)
+        }
+    }
+}
+
+fn glob_star() -> unit needs { native } {
+    let p = cell(104);
+    let limit = cell(105);
+    let begin = p == wrap_add(cell(107), 1) || cell(wrap_sub(p, 2)) == 47;
+    let double = begin && p < limit && cell(p) == 42;
+    let slash = double && wrap_add(p, 1) < limit && cell(wrap_add(p, 1)) == 47;
+    if slash {
+        // An entire **/ can also match zero components.
+        group_start(0);
+        begin_term();
+        append_op(8, 0);
+        repeat_term(0, 0, true);
+        append_op(11, 47);
+        group_end();
+        repeat_term(0, 1, false);
+        set(104, wrap_add(p, 2))
+    } else {
+        let tail = double && wrap_add(p, 1) == limit;
+        if tail { inc(104) };
+        begin_term();
+        append_op(if tail { 8 } else { 9 }, 0);
+        repeat_term(0, 0, true)
+    }
+}
+
+fn compile_atom(c: u64, regex: bool, glob: bool) -> unit needs { native } {
+    let sensitive = cell(wrap_add(cell(103), 4)) != 0;
+    begin_term();
+    if (regex || glob) && c == 91 {
+        let first = cell(104);
+        set(104, class_end(first, cell(105), glob));
+        append_op(if sensitive { 13 } else { 14 }, first)
+    } else {
+        if (regex || glob) && c == 92 {
+            syntax(cell(104) < cell(105));
+            escaped_op(cell(cell(104)), sensitive, glob);
+            inc(104)
+        } else {
+            if glob && c == 63 { append_op(9, 0) } else {
+                if regex && c == 46 { append_op(10, 0) } else {
+                    literal_op(c, sensitive)
+                }
+            }
+        }
+    }
+}
+
+fn scoped_group() -> unit needs { native } {
+    let p = cell(104);
+    let limit = cell(105);
+    let current = cell(wrap_add(cell(103), 4));
+    if p < limit && cell(p) == 63 {
+        let option = cell(wrap_add(p, 1));
+        let colon = wrap_add(p, if option == 58 { 1 } else { 2 });
+        syntax(colon < limit && cell(colon) == 58 && (option == 58 || option == 105));
+        group_start(if option == 105 { 0 } else { current });
+        set(104, wrap_add(colon, 1))
+    } else { group_start(current) }
+}
+
+fn compile_token(c: u64, regex: bool, glob: bool) -> unit needs { native } {
+    if regex && (c == 94 || c == 36) {
+        set(wrap_add(cell(103), 3), 0);
+        append_op(if c == 94 { 3 } else { 4 }, 0)
+    } else {
+        if (regex && c == 40) || (glob && c == 123) {
+            if regex { scoped_group() } else { group_start(cell(23)) }
+        } else {
+            if (regex && c == 41) || (glob && c == 125) {
+                syntax(cell(103) > 1480000);
+                group_end()
             } else {
-                if c == 47 { process_exit(1) };
-                if (regex || glob) && c == 92 {
-                    if !more { process_exit(1) };
-                    2
+                if (regex && c == 124) || (glob && c == 44 && cell(103) > 1480000) {
+                    alternative()
                 } else {
-                    if regex && c == 36 && !more { 3 } else {
-                        if regex && c == 46 && byte_or(text, wrap_add(i, 1), 0) == 42 {
-                            atom(257);
-                            1
-                        } else {
-                            if (glob && c == 63) || (regex && c == 46) { atom(256) } else {
-                                if glob && c == 42 { atom(257) } else {
-                                    if (regex && (c == 40 || c == 41 || c == 43 || c == 42 || c == 63 || c == 124 || c == 123)) || ((regex || glob) && c == 91) {
-                                        process_exit(1)
-                                    };
-                                    atom(if sensitive { c } else { lower(c) })
-                                }
-                            };
-                            0
+                    if regex && (c == 42 || c == 43 || c == 63) {
+                        repeat_term(if c == 43 { 1 } else { 0 }, 1, c != 63)
+                    } else {
+                        if regex && c == 123 { counted() } else {
+                            if glob && c == 42 { glob_star() } else { compile_atom(c, regex, glob) }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+// A glob's smart case is determined by the ranges it accepts. For
+// example, [!A-Z] has no uppercase endpoint in its complement.
+fn uppercase_class(first: u64) -> bool needs { native } {
+    fold i in range(26) with seen = false {
+        let c = wrap_add(65, i);
+        seen || (class_test(first, c, true) && (!class_test(first, wrap_sub(c, 1), true) || !class_test(first, wrap_add(c, 1), true)))
+    }
+}
+
+fn smart_case(start: u64, n: u64) -> unit needs { native } {
+    let end = wrap_add(start, n);
+    set(104, start);
+    while cell(104) < end && cell(23) == 0 {
+        let pos = cell(104);
+        let c = cell(pos);
+        inc(104);
+        if cell(8) == 3 && c == 91 {
+            let first = cell(104);
+            set(104, class_end(first, end, true));
+            if uppercase_class(first) { set(23, 1) }
+        } else {
+            if c >= 65 && c <= 90 { set(23, 1) };
+            if c == 92 && cell(8) == 3 && cell(104) < end {
+                let escaped = cell(cell(104));
+                if escaped >= 65 && escaped <= 90 { set(23, 1) };
+                inc(104)
+            }
+        }
+    }
+}
+
+fn needs_hidden(start: u64, n: u64) -> bool needs { native } {
+    let mode = cell(8);
+    if cell(0) != 0 || cell(101) != 0 || n == 0 || mode == 1 { false } else {
+        if mode == 2 || mode == 3 { cell(start) == 46 } else {
+            let literal = n >= 3 && cell(wrap_add(start, 1)) == 92 && cell(wrap_add(start, 2)) == 46;
+            let bracket = n >= 4 && cell(wrap_add(start, 1)) == 91 && cell(wrap_add(start, 2)) == 46 && cell(wrap_add(start, 3)) == 93;
+            let at = wrap_add(start, if literal { 3 } else { 4 });
+            let end = wrap_add(start, n);
+            let next = if at < end { cell(at) } else { 0 };
+            let once = wrap_add(at, 2) < end && cell(wrap_add(at, 1)) == 49 && cell(wrap_add(at, 2)) == 125;
+            let repeated = next == 42 || next == 43 || next == 63 || (next == 123 && !once);
+            cell(start) == 94 && (literal || bracket) && !repeated
+        }
+    }
+}
+
+fn compile_pattern(start: u64, n: u64) -> unit needs { native } {
+    let first_pc = cell(102);
+    let regex = cell(8) == 0;
+    let glob = cell(8) == 3;
+    require(cell(100) < 128, "ofd: too many patterns", cell(100));
+    set(wrap_add(97096, cell(100)), cell(102));
+    inc(100);
+    set(103, 1479995);
+    set(104, start);
+    set(105, wrap_add(start, n));
+    set(107, start);
+    group_start(cell(23));
+    while cell(104) < cell(105) {
+        let c = cell(cell(104));
+        syntax(c != 47 || cell(101) != 0);
+        inc(104);
+        compile_token(c, regex, glob)
     };
-    if (regex && state != 3) || mode == 1 { atom(257) };
-    if (n == 0 && mode != 2) || (cell(22) == 1 && cell(24000) == 257) { set(22, 0); set(27, 1) }
+    syntax(cell(103) == 1480000);
+    let top_alternative = cell(wrap_add(1435001, first_pc)) == 2;
+    syntax(top_alternative || !needs_hidden(start, n));
+    group_end();
+    if glob || cell(8) == 2 { append_op(4, 0) };
+    append_op(5, 0)
+}
+
+fn pattern(text: bytes) -> unit needs { native } {
+    let n = len(text);
+    let extra = cell(99);
+    require(wrap_add(n, extra) <= 4096, "ofd: combined pattern too long", n);
+    load(24000, text, 0, n);
+    copy(wrap_add(24000, n), 93000, extra);
+    let end = wrap_add(24000, wrap_add(n, extra));
+    if cell(9) != 0 { set(23, if cell(9) == 1 { 1 } else { 0 }) } else {
+        smart_case(24000, n);
+        set(116, wrap_add(24000, n));
+        while cell(116) < end && cell(23) == 0 {
+            let length = cell(cell(116));
+            let start = wrap_add(cell(116), 1);
+            smart_case(start, length);
+            set(116, wrap_add(start, length))
+        }
+    };
+    if n != 0 || cell(8) == 2 { compile_pattern(24000, n) };
+    set(104, wrap_add(24000, n));
+    while cell(104) < end {
+        let length = cell(cell(104));
+        let start = wrap_add(cell(104), 1);
+        compile_pattern(start, length)
+    };
+    if cell(100) == 0 { set(27, 1) }
+}
+
+fn consumes(op: u64, val: u64, c: u64) -> bool needs { native } {
+    if op == 11 { val == c } else {
+        if op == 12 { val == lower(c) } else {
+            if op == 13 || op == 14 { class_test(val, c, op == 13) } else {
+                if op == 15 {
+                    let kind = lower(val);
+                    let digit = c >= 48 && c <= 57;
+                    let word = digit || (lower(c) >= 97 && lower(c) <= 122) || c == 95;
+                    let hit = if kind == 100 { digit } else {
+                        if kind == 119 { word } else { (c >= 9 && c <= 13) || c == 32 }
+                    };
+                    hit == (kind == val)
+                } else { op == 8 || (op == 9 && c != 47) || (op == 10 && c != 10) }
+            }
+        }
+    }
+}
+
+// A state is visited at most once per input position, even for cyclic
+// epsilon edges such as (a?)*. A consuming state always advances to pc+1,
+// so the next queue has no duplicate entries before epsilon closure.
+fn activate(pc: u64) -> unit needs { native } {
+    let mark = wrap_add(1453000, pc);
+    if cell(mark) != cell(109) {
+        set(mark, cell(109));
+        set(wrap_add(cell(38), cell(108)), pc);
+        inc(108)
+    }
+}
+
+fn execute(start: u64, n: u64, entry_pc: u64) -> bool needs { native } {
+    let search = cell(8) <= 1;
+    set(38, 1462000);
+    set(108, 0);
+    set(112, 0);
+    set(115, 0);
+    while cell(115) <= n && cell(112) == 0 {
+        let i = cell(115);
+        let c = if i < n { cell(wrap_add(start, i)) } else { 0 };
+        let queue = cell(38);
+        let other = if queue == 1462000 { 1471000 } else { 1462000 };
+        inc(109);
+        for k in range(cell(108)) {
+            let pc = cell(wrap_add(queue, k));
+            set(wrap_add(1453000, pc), cell(109))
+        };
+        if i == 0 || search { activate(entry_pc) };
+        set(110, 0);
+        set(111, 0);
+        while cell(111) < cell(108) && cell(112) == 0 {
+            let pc = cell(wrap_add(queue, cell(111)));
+            let op = cell(wrap_add(1435000, pc));
+            let val = cell(wrap_add(1444000, pc));
+            let next = wrap_add(pc, 1);
+            if op == 1 || op == 2 { activate(val) };
+            if op == 2 || op == 6 || (op == 3 && i == 0) || (op == 4 && i == n) { activate(next) };
+            if op == 5 { set(112, 1) };
+            if op >= 8 && i < n && consumes(op, val, c) {
+                set(wrap_add(other, cell(110)), next);
+                inc(110)
+            };
+            inc(111)
+        };
+        set(38, other);
+        set(108, cell(110));
+        inc(115)
+    };
+    cell(112) != 0
 }
 
 fn matches(start: u64, n: u64) -> bool needs { native } {
     if cell(27) == 1 { true } else {
-        let tokens = cell(22);
-        let sensitive = cell(23) == 1;
-        set(36, 0);
-        set(37, 0);
-        set(38, 0);
-        set(39, 0);
-        // Remember the latest star and retry its suffix one byte farther
-        // along the name. No stack growth or recursion on hostile inputs.
-        while cell(36) < n {
-            let at = cell(37);
-            let c = cell(wrap_add(start, cell(36)));
-            let token = if at < tokens { cell(wrap_add(24000, at)) } else { 258 };
-            if token == 257 {
-                inc(37);
-                set(38, cell(37));
-                set(39, cell(36))
-            } else {
-                if token == 256 || token == (if sensitive { c } else { lower(c) }) {
-                    inc(36);
-                    inc(37)
-                } else {
-                    if cell(38) == 0 {
-                        set(36, n);
-                        set(37, wrap_add(tokens, 1))
-                    } else {
-                        inc(39);
-                        set(36, cell(39));
-                        set(37, cell(38))
-                    }
-                }
-            }
-        };
-        let last = cell(37);
-        last == tokens || (wrap_add(last, 1) == tokens && cell(wrap_add(24000, last)) == 257)
+        fold i in range(cell(100)) with found = true {
+            found && execute(start, n, cell(wrap_add(97096, i)))
+        }
     }
 }
 
