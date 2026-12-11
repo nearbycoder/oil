@@ -200,7 +200,13 @@ fn lower(i: u64) -> unit needs { native } {
     };
     if op >= 20 && op <= 29 { arithmetic(op, value) };
     if op >= 30 && op <= 35 { comparison(op, value) };
-    if op == 36 { code("4883f001") }
+    if op == 36 { code("4883f001") };
+    if op == 39 {
+        // Keep the low byte in scratch, including NUL. Return zero to Oil.
+        code("88442458488d54245841b801000000");
+        send();
+        code("31c0")
+    }
 }
 
 fn program() -> unit needs { native } {

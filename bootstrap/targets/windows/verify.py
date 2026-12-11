@@ -194,6 +194,9 @@ def run(folder, host):
             b'if n==1{write("d")};if n!=1{write("e")};if !(full<n) == true{write("f")}}',
             ["x"] * size, [b"nonebcef", b"xabcdf", b"xaef", b"xaef", b"xaef"][size], 0))
     good += [
+        (b'fn main()->unit needs{stdout,native}{let a=emit_byte(0);let b=emit_byte(511);'
+         b'let c=emit_byte(321);print(a);print(b);print(c)}',
+         [], b"\x00\xffA0\n0\n0\n", 0),
         (b'fn main()->unit needs{stdout,args}{let n=argc();'
          b'if n==1 || n>=2 && n<4{print(arg(n%2))};'
          b'if true || false && false{print(1)};if false && true || true{print(2)}}',
@@ -219,6 +222,9 @@ def run(folder, host):
          ["item"] * 257, b"", 1),
     ]
     bad = [
+        b'fn main()->unit needs{stdout}{let v=emit_byte(1);}',
+        b'fn main()->unit needs{native}{let v=emit_byte(1);}',
+        b'fn main()->unit needs{native,stdout}{let v=emit_byte(true);}',
         b'fn main()->unit {if false && 123{}}',
         b'fn main()->unit {if true || argc()>0{}}',
         b'fn main()->unit {if 1 || false{}}',

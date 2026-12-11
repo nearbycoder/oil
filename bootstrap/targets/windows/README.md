@@ -46,6 +46,9 @@ support `==`, `!=`, prefix `!` and short-circuit `&&` and `||`. Use a boolean `i
 block. Locals belong to the block that declares them. Up to 64 blocks
 can nest, and a `process_exit` can terminate a branch.
 
+The `emit_byte(n)` expression writes the low byte, including zero, and
+returns 0. It requires both `native` and `stdout`.
+
 A final `process_exit` accepts a decimal u64 or `argc()` and requires
 `native`. It uses the low eight bits. Ordinary return exits with zero.
 The generator accepts line comments. It rejects other

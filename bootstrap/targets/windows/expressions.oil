@@ -148,16 +148,27 @@ fn primary() -> unit needs { native } {
 }
 
 fn operand() -> unit needs { native } {
-    if eat("!") { push(36, 10) } else { primary() }
+    if eat("emit_byte") {
+        require((cell(2) & 3) == 3, "emit_byte requires native and stdout");
+        need("(");
+        push(39, 0)
+    } else {
+        if eat("!") { push(36, 10) } else { primary() }
+    }
 }
 
 fn finish_operand() -> unit needs { native } {
     let op = field(0);
-    if field(1) == 0 && op >= 20 && field(2) == 0 {
+    if field(1) == 0 && op >= 20 && op <= 29 && field(2) == 0 {
         need(",");
         left_operand()
     } else {
         if field(1) == 0 { need(")") };
+        if op == 39 {
+            require(cell(20) == 1, "emit_byte requires u64");
+            enqueue(39, 0, 0);
+            unknown()
+        };
         if op == 7 {
             require(cell(20) == 1, "arg requires u64");
             enqueue(7, 0, 0);
