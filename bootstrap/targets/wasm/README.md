@@ -75,6 +75,8 @@ checked coordinates, a zero-safe average, a predicate and wrapping arithmetic.
   `BigInt.asUintN(64, r) >> 1n` to recover the payload. Use
   `match r { ok(v) { v } err(e) { 0 } }` to handle a result in Oil. Both
   arms must agree on a type and can use only their own payload.
+- `for i in range(limit) { ... }` evaluates its limit once. Its body must
+  return unit. The index belongs to that body.
 - A `fold i in range(limit) with state = initial { ... }` carries a u64,
   bool or result. The compiler requires a proved upper bound of 65,536 iterations
   for each range. The index is bounded by the range. The changing accumulator
@@ -83,7 +85,7 @@ checked coordinates, a zero-safe average, a predicate and wrapping arithmetic.
 - The generator checks at most 65,536 source bytes, 256 functions, 16
   parameters per function, 64 total slots per function, 512 parser frames,
   524,288 instruction bytes and 1,000,000 module bytes. Slots include both
-  branches, three per fold, three per result match and up to three
+  branches, two per `for`, three per fold, three per result match and up to three
   shared temporaries for saturating arithmetic and byte operations. Identifiers use ASCII letters, digits and
   underscores. Line comments start with `//`.
 - This is a separate subset compiler for pure library functions. It does

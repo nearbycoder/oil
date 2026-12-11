@@ -283,6 +283,34 @@ reject(
   /invalid accumulator/,
 );
 
+const loops = compile(`
+fn step(x:u64)->unit{let ignored=wrap_add(x, 1);}
+export fn repeat(n:u64)->unit {
+  for i in range(n & 65535) {
+    if i%2 == 0 { step(i+1) }
+  }
+}
+export fn nested()->u64{
+  for i in range(8) { for j in range(i+1) { step(i*8+j) } };
+  fold row in range(5) with n=0 {
+    for col in range(row) {step(col)};
+    wrap_add(n,row)
+  }
+}
+`).api;
+assert.equal(loops.repeat(0n), undefined);
+assert.equal(loops.repeat(65535n), undefined);
+assert.equal(loops.nested(), 10n);
+reject("fn main()->unit{for i in range(0){1}}", /for requires unit/);
+reject("fn main()->unit{for i in range(65537){}}", /bounded by 65536/);
+reject("fn main()->unit{for i in range(true){}}", /expected u64 range/);
+reject("fn main()->unit{for i in range(2){};let x=i;}", /unknown binding/);
+reject("fn main()->unit{for i in range(2){let x=1/i;}}", /division by zero/);
+reject(
+  "fn main()->unit{for i in range(2){for i in range(1){}}}",
+  /duplicate binding/,
+);
+
 const ops = compile(`
     // Cover guarded division, operator precedence, and block-local inference.
     fn allowed(n:u64, d:u64)->bool { d != 0 && n >= d }

@@ -489,7 +489,8 @@ fn prefix() -> unit needs { native } {
                 phase(7);
                 expression(1)
             } else {
-                if eat("fold") {
+                if at_word("fold") || at_word("for") {
+                    save(10, if eat("fold") { 1 } else { need("for"); 0 });
                     save(2, ident());
                     save(3, cell(5));
                     need("in");
@@ -510,21 +511,39 @@ fn prefix() -> unit needs { native } {
     }
 }
 
-// A fold owns an anonymous range limit, a changing accumulator and
-// a zero-based index. Only its body can refer to the two named slots.
+// A counted loop stores its limit once. The two branches are local to
+// the generated block and loop, even inside another fold or conditional.
+fn loop_body() -> unit needs { native } {
+    value(126, 0, if field(4) > 0 { sub(field(4), 1) } else { max_u64() });
+    save(8, bind(field(2)));
+    constant(0);
+    emit(33); unsigned(field(8));
+    emit(2); emit(64); emit(3); emit(64);
+    emit(32); unsigned(field(8));
+    emit(32); unsigned(field(9));
+    emit(90); emit(13); emit(1);
+    phase(15);
+    block()
+}
+
 fn reduction(p: u64) -> unit needs { native } {
+    let fold_loop = field(10) == 1;
     if p == 13 {
         must(cell(8) == 126, "expected u64 range");
-        must(cell(10) <= 65536, "fold range must be bounded by 65536");
+        must(cell(10) <= 65536, "range must be bounded by 65536");
         save(4, cell(10));
         save(9, reserve(126));
         emit(33); unsigned(field(9));
         need(")");
-        need("with");
-        save(5, ident());
-        need("=");
-        phase(14);
-        expression(1)
+        if fold_loop {
+            need("with");
+            save(5, ident());
+            need("=");
+            phase(14);
+            expression(1)
+        } else {
+            loop_body()
+        }
     } else {
         if p == 14 {
             must(cell(8) != 3 && cell(8) != 64, "invalid accumulator");
@@ -533,27 +552,21 @@ fn reduction(p: u64) -> unit needs { native } {
             unknown(cell(8));
             save(7, bind(field(5)));
             emit(33); unsigned(field(7));
-            value(126, 0, if field(4) > 0 { sub(field(4), 1) } else { max_u64() });
-            save(8, bind(field(2)));
-            constant(0);
-            emit(33); unsigned(field(8));
-            // block { loop { if index >= limit, branch out of the block.
-            emit(2); emit(64); emit(3); emit(64);
-            emit(32); unsigned(field(8));
-            emit(32); unsigned(field(9));
-            emit(90); emit(13); emit(1);
-            phase(15);
-            block()
+            loop_body()
         } else {
-            must(cell(8) == field(6), "fold type changed");
-            emit(33); unsigned(field(7));
+            if fold_loop {
+                must(cell(8) == field(6), "fold type changed");
+                emit(33); unsigned(field(7))
+            } else {
+                must(cell(8) == 64, "for requires unit")
+            };
             emit(32); unsigned(field(8));
             constant(1); emit(124);
             emit(33); unsigned(field(8));
             emit(12); emit(0); emit(11); emit(11);
-            emit(32); unsigned(field(7));
+            if fold_loop { emit(32); unsigned(field(7)) };
             set(5, field(3));
-            unknown(field(6));
+            unknown(if fold_loop { field(6) } else { 64 });
             phase(2)
         }
     }
