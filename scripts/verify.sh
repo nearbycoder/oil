@@ -22,3 +22,4 @@ python3 -m unittest discover -s tests -p 'test_*.py'
 python3 bench/conformance.py --baseline bench/results/conformance.json
 examples/pipelines/run.sh --check
 examples/pipelines/run.sh --oil --check
+python3 bench/report.py --cli

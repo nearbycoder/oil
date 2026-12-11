@@ -2,11 +2,43 @@
 
 **11 December 2026 · Linux x86-64 · AMD Ryzen AI Max+ 395 · one logical CPU**
 
+## General commands
+
+[The five frontends](../tools) receive the exact arguments passed to the native
+commands. Oil handles CLI logic, and C hosts provide the engines. ojq links
+libjq. File discovery and search use PCRE2. Blood uses its own corresponding
+flags. [All 305 compatibility scenarios](results/conformance.json) match stdout
+and status in this environment, with unordered listings normalized where specified.
+Only the eleven tasks below were timed. Lower wall times are better.
+
+| Workload | Oil | Blood | Native | Blood / Oil |
+|---|---:|---:|---:|---:|
+| [Count, 1 in 17](../tools/ogrep/main.oil) | ogrep 2.591 | bgrep 2.846 | rg 3.361 | 1.10× |
+| [Count, 1 in 2](../tools/ogrep/main.oil) | ogrep 4.244 | bgrep 5.046 | rg 6.626 | 1.19× |
+| [Numbered lines](../tools/ogrep/main.oil) | ogrep 3.394 | bgrep 3.263 | rg 6.288 | 0.96× |
+| [List regular files](../tools/ofd/main.oil) | ofd 16.403 | bfd 1.930 | fd 6.501 | 0.12× |
+| [List .rs files](../tools/ofd/main.oil) | ofd 16.652 | bfd 1.890 | fd 6.599 | 0.11× |
+| [Allocated KiB](../tools/odu/main.oil) | odu 7.903 | bdu 9.439 | du 8.333 | 1.19× |
+| [Apparent bytes](../tools/odu/main.oil) | odu 10.216 | bdu 11.176 | du 10.964 | 1.09× |
+| [JSON paths](../tools/ojq/main.oil) | ojq 156.057 | bjq 13.433 | jq 154.359 | 0.09× |
+| [JSON names](../tools/ojq/main.oil) | ojq 162.755 | bjq 13.388 | jq 161.514 | 0.08× |
+| [Sum TSV column 1](../tools/oawk/main.oil) | oawk 30.287 | bawk 3.223 | gawk 17.230 | 0.11× |
+| [Sum CSV column 3](../tools/oawk/main.oil) | oawk 127.565 | bawk 18.278 | gawk 79.388 | 0.14× |
+
+The new commands beat Blood on four of eleven median wall times, and the native
+commands on five. The largest relative gaps are in JSON filtering, file discovery
+and tabular processing. See the [31 raw samples per entry](results/commands.json).
+Reproduce with `python3 bench/run.py --cli --fetch-blood --runs 31 --core 6`
+using an available logical CPU. Check source identities, arguments and medians
+with `python3 bench/report.py --cli`.
+
+## Focused programs
+
 Each [Oil command](programs/README.md) now accepts runtime arguments. The harness reuses one executable per command across all its workloads. The other commands parse options or a query language at startup and support many additional behaviors. These timings compare the cost of running the commands on the specified inputs. They cannot isolate language performance or establish general CLI compatibility.
 
 [Interactive graphs](https://nearbycoder.github.io/oil/#benchmarks) · [Standalone HTML](results/comparison.html) · [Tool samples](results/linux-x86_64.json) · [Compiler samples](results/compiler.json)
 
-## Wall time
+### Wall time
 
 Medians in milliseconds from [31 recorded samples per command](results/linux-x86_64.json). Lower is better. Each result passed its output check before timing. The last column is Blood's median divided by Oil's.
 
