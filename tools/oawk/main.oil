@@ -1,7 +1,43 @@
+record Options(next: u64, from_file: bool, status: u64);
 record Inputs(status: u64, has_file: bool);
+extern fn awk_option(name: bytes, value: bytes) -> u64 needs { native };
 extern fn awk_init(program: bytes) -> u64 needs { native };
 extern fn awk_input(path: bytes) -> u64 needs { native };
 extern fn awk_finish() -> u64 needs { native };
+fn option(opts: Options, word: bytes) -> Options needs { args, fs, stdin, native } {
+    let name = take(skip(word, 1), 1);
+    let separate = len(word) == 2;
+    let next = sat_add(opts.next, 1);
+    let known = equal(name, "F") || equal(name, "v") || equal(name, "f");
+    if !known || (separate && next >= argc()) {
+        Options(next, opts.from_file, 2)
+    } else {
+        let value = if separate {
+            arg(next)
+        } else {
+            skip(word, 2)
+        };
+        let after = if separate {
+            sat_add(next, 1)
+        } else {
+            next
+        };
+        Options(after, opts.from_file || equal(name, "f"), awk_option(name, value))
+    }
+}
+
+// Advance next only over options and their values. The first operand ends the scan.
+fn parse() -> Options needs { args, fs, stdin, native } {
+    fold i in range(argc()) with opts = Options(0, false, 0) {
+        let word = arg(i);
+        if opts.status == 0 && i == opts.next && starts_with(word, "-") && len(word) > 1 && !equal(word, "--") {
+            option(opts, word)
+        } else {
+            opts
+        }
+    }
+}
+
 fn name_start(b: u64) -> bool {
     b == 95 || (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
 }
@@ -31,11 +67,29 @@ fn run(program: bytes, first: u64) -> u64 needs { args, fs, stdin, stdout, nativ
     }
 }
 
-fn main() -> u64[0..=255] needs { args, fs, stdin, stdout, native } {
-    let status = if argc() == 0 {
-        2
+fn start(opts: Options) -> u64 needs { args, fs, stdin, stdout, native } {
+    let first = if equal(arg(opts.next), "--") {
+        sat_add(opts.next, 1)
     } else {
-        run(arg(0), 1)
+        opts.next
+    };
+    if opts.from_file {
+        run("", first)
+    } else {
+        if first < argc() {
+            run(arg(first), sat_add(first, 1))
+        } else {
+            2
+        }
+    }
+}
+
+fn main() -> u64[0..=255] needs { args, fs, stdin, stdout, native } {
+    let opts = parse();
+    let status = if opts.status == 0 {
+        start(opts)
+    } else {
+        opts.status
     };
     let finished = awk_finish();
     let code = if finished != 0 {
