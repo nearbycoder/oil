@@ -13,6 +13,9 @@ def verify(binary):
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         (root / "data file").write_bytes(b"one\nthree\n")
+        (root / "more").write_bytes(b"ONE\none one\ntwo\n")
+        (root / "none").write_bytes(b"unrelated\n")
+        (root / "empty").touch()
         (root / "--name").write_bytes(b"-one\ntwo\n")
         (root / "patterns").write_bytes(b"^one\r\ntwo=2\n")
         count = 0
@@ -30,6 +33,8 @@ def verify(binary):
             actual = run(binary)
             if (actual.returncode, actual.stdout) != (ref.returncode, ref.stdout):
                 raise AssertionError((args, data[:100], ref, actual))
+            if "--no-messages" in args and actual.stderr:
+                raise AssertionError((args, actual.stderr))
 
         check("one")
         check("absent")
@@ -106,6 +111,46 @@ def verify(binary):
         check("-f")
         check("-i=one")
         check("-i!", "one")
+
+        check("one", "data file", "more")
+        check("one", "data file", "none")
+        check("one", "more", "more")
+        check("one", "-", "more")
+        check("one", "more", "-")
+        check("-", "-")
+        check("-", "data file", "-")
+        check("-e-", "-")
+        check("-eone", "--", "--name", "more")
+        check("data file", "-ne", "one", "more", "-i")
+        check("data file", "more", "-fpatterns")
+        check("-f", "-", "data file", "more", data=b"three\ntwo\n")
+        check("-f-", "-", data=b"one\n")
+        check("-f-", "-f-", "more", data=b"one\n")
+        check("-nI", "one", "data file", "more")
+        check("-InH", "one", "data file", "more")
+        check("-H", "one", "more", "--no-filename", "data file")
+        check("-I", "--vimgrep", "one", "more")
+        check("--heading", "-n", "one", "data file", "none", "more")
+        check("-c0", "one", "data file", "more", "empty")
+        check("--count-matches", "--include-zero", "one", "more", "none", "empty")
+        check("-m1", "one", "data file", "more")
+        check("-l0", "one", "data file", "none", "more")
+        check("--files-without-match", "one", "data file", "none", "empty")
+        check("one", "none", "empty")
+        check("one", "missing", "more")
+        check("one", "data file", "missing")
+        check("--no-messages", "one", "more", "missing")
+        check("-q", "one", "missing", "more")
+        check("-q", "one", "more", "missing")
+        check("-q", "one", "none", "missing")
+        check("--regexp", "one", "data file", "-i!")
+
+        # rg 16 rejects repeated stdin paths before writing any results.
+        repeated = subprocess.run(
+            [binary, "one", "more", "-", "-"], cwd=root, input=SAMPLE, capture_output=True, timeout=10
+        )
+        if (repeated.returncode, repeated.stdout) != (2, b""):
+            raise AssertionError(repeated)
         print(f"{count} ogrep CLI parity checks passed")
 
 

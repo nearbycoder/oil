@@ -1,4 +1,4 @@
-record Scan(next: u64, literal: bool, explicit: bool, first: u64, operands: u64, valid: bool);
+record Scan(next: u64, literal: bool, explicit: bool, first: u64, operands: u64, stdins: u64, hide_name: bool, valid: bool);
 extern fn search_option(name: bytes, value: bytes) -> u64 needs { native };
 extern fn search_init() -> u64 needs { native };
 extern fn search_file(path: bytes) -> u64 needs { native };
@@ -6,6 +6,14 @@ extern fn search_finish() -> u64 needs { native };
 // The host retains errors across inputs and handles quiet-mode success.
 fn input(path: bytes) -> unit needs { native, stdin, stdout, fs } {
     let status = search_file(path);
+}
+
+fn count_stdin(previous: u64, path: bytes) -> u64 {
+    if equal(path, "-") {
+        sat_add(previous, 1)
+    } else {
+        previous
+    }
 }
 
 fn pattern_option(name: bytes) -> bool {
@@ -62,8 +70,16 @@ fn option(s: Scan, i: u64, name: bytes, suffix: bytes, apply: bool) -> Scan need
         }
     };
     let valid = len(name) != 0 && (required || len(suffix) == 0) && next <= argc();
-    let accepted = valid && (!apply || equal(name, "no-config") || search_option(name, value) == 0);
-    Scan(next, false, s.explicit || pattern_option(name), s.first, s.operands, accepted)
+    let stdins = if equal(name, "file") {
+        count_stdin(s.stdins, value)
+    } else {
+        s.stdins
+    };
+    // Defer -I so even a later --vimgrep respects it. A later -H cancels it.
+    let hide = equal(name, "no-filename");
+    let hide_name = hide || (s.hide_name && !equal(name, "with-filename"));
+    let accepted = valid && (!apply || hide || equal(name, "no-config") || search_option(name, value) == 0);
+    Scan(next, false, s.explicit || pattern_option(name), s.first, s.operands, stdins, hide_name, accepted)
 }
 
 fn cluster(s: Scan, i: u64, flags: bytes, apply: bool) -> Scan needs { args, native } {
@@ -85,7 +101,7 @@ fn cluster(s: Scan, i: u64, flags: bytes, apply: bool) -> Scan needs { args, nat
 
 fn parse_option(s: Scan, i: u64, word: bytes, apply: bool) -> Scan needs { args, native } {
     if equal(word, "--") {
-        Scan(i, true, s.explicit, s.first, s.operands, true)
+        Scan(i, true, s.explicit, s.first, s.operands, s.stdins, s.hide_name, true)
     } else {
         if starts_with(word, "--") {
             let body = skip(word, 2);
@@ -100,7 +116,7 @@ fn parse_option(s: Scan, i: u64, word: bytes, apply: bool) -> Scan needs { args,
 // A later --regexp or --file makes even the first positional argument a path.
 // Replay the same argument boundaries after initialization without reapplying options.
 fn scan(searching: bool, pattern: u64) -> Scan needs { args, native, stdin, stdout, fs } {
-    fold i in range(argc()) with s = Scan(0, false, false, argc(), 0, true) {
+    fold i in range(argc()) with s = Scan(0, false, false, argc(), 0, 0, false, true) {
         if !s.valid || i < s.next {
             s
         } else {
@@ -116,9 +132,25 @@ fn scan(searching: bool, pattern: u64) -> Scan needs { args, native, stdin, stdo
                 } else {
                     s.first
                 };
-                Scan(i, s.literal, s.explicit, first, sat_add(s.operands, 1), true)
+                Scan(i, s.literal, s.explicit, first, sat_add(s.operands, 1), count_stdin(s.stdins, word), s.hide_name, true)
             }
         }
+    }
+}
+
+fn filenames(hide: bool, paths: u64) -> bool needs { native } {
+    if hide {
+        search_option("no-filename", "") == 0
+    } else {
+        paths < 2 || search_option("with-filename", "") == 0
+    }
+}
+
+fn inputs(paths: u64, pattern: u64) -> unit needs { args, native, stdin, stdout, fs } {
+    if paths == 0 {
+        input("-")
+    } else {
+        let visited = scan(true, pattern);
     }
 }
 
@@ -129,18 +161,18 @@ fn main() -> u64[0..=2] needs { args, native, stdin, stdout, fs } {
     } else {
         args.first
     };
-    let ready = args.valid && (pattern == argc() || search_option("regexp", arg(pattern)) == 0);
-    if ready && search_init() == 0 {
-        let paths = if args.explicit {
-            args.operands
-        } else {
-            sat_sub(args.operands, 1)
-        };
-        if paths == 0 {
-            input("-")
-        } else {
-            let visited = scan(true, pattern);
-        }
+    let paths = if args.explicit {
+        args.operands
+    } else {
+        sat_sub(args.operands, 1)
+    };
+    // A positional "-" pattern consumes no input. Both -f - and a "-" path do.
+    let stdins = sat_sub(args.stdins, count_stdin(0, arg(pattern)));
+    let valid = args.valid && (stdins == 0 || (stdins == 1 && paths != 0));
+    let configured = valid && (pattern == argc() || search_option("regexp", arg(pattern)) == 0);
+    let ready = configured && filenames(args.hide_name, paths) && search_init() == 0;
+    if ready {
+        inputs(paths, pattern)
     };
     let status = search_finish();
     if ready && status < 2 {
