@@ -8,6 +8,9 @@
 static struct {
     jq_state *vm;
     jq_util_input_state *input;
+    jv named, positional, libraries;
+    char *script;
+    o_bool ready;
     int supplied, last, error;
     int parsing, printing, indent, color;
     o_bool exit_status, raw_input, raw_output, null_input, slurp, join, nul, unbuffered;
@@ -25,8 +28,30 @@ static o_num oq_error(int code, const char *message) {
     return oq.error = code;
 }
 
+static void oq_prepare(void) {
+    if (!oq.ready) {
+        oq.named = jv_object();
+        oq.positional = jv_array();
+        oq.libraries = jv_array();
+        oq.ready = 1;
+    }
+}
+
+static jv oq_text(o_bytes bytes) { return jv_string_sized((const char *)bytes.p, (int)bytes.n); }
+
+static jv oq_file(o_bytes path, int raw) {
+    char *name = oq_cstring(path);
+    if (!name)
+        return jv_invalid();
+    jv data = jv_load_file(name, raw);
+    free(name);
+    return data;
+}
+
 static o_num o_jq_option(o_bytes name, o_bytes key, o_bytes value) {
-    (void)key;
+    oq_prepare();
+    if (key.n > INT_MAX || value.n > INT_MAX)
+        return oq_error(2, "argument too long");
     if (oq.vm)
         return oq_error(2, "cannot set options after compilation");
 #define OQ_IS(option) o_equal(name, O_BYTES(option))
@@ -72,8 +97,34 @@ static o_num o_jq_option(o_bytes name, o_bytes key, o_bytes value) {
             return oq_error(2, "--indent requires -1 through 7");
         oq.indent = JV_PRINT_INDENT_FLAGS((int)spaces);
         oq.indent_set = 1;
-    }
-    else
+    } else if (OQ_IS("from-file")) {
+        free(oq.script);
+        oq.script = oq_cstring(value);
+        if (!oq.script)
+            return oq_error(2, "invalid script path");
+    } else if (OQ_IS("library-path")) {
+        oq.libraries = jv_array_append(oq.libraries, oq_text(value));
+    } else if (OQ_IS("arg") || OQ_IS("argjson") || OQ_IS("args") || OQ_IS("jsonargs") ||
+               OQ_IS("rawfile") || OQ_IS("slurpfile")) {
+        int positional = OQ_IS("args") || OQ_IS("jsonargs");
+        if (!positional && jv_object_has(jv_copy(oq.named), oq_text(key)))
+            return 0;
+        jv data;
+        if (OQ_IS("argjson") || OQ_IS("jsonargs"))
+            data = jv_parse_sized((const char *)value.p, (int)value.n);
+        else if (OQ_IS("rawfile") || OQ_IS("slurpfile"))
+            data = oq_file(value, OQ_IS("rawfile"));
+        else
+            data = oq_text(value);
+        if (!jv_is_valid(data)) {
+            jv_free(data);
+            return oq_error(2, "could not read argument");
+        }
+        if (positional)
+            oq.positional = jv_array_append(oq.positional, data);
+        else
+            oq.named = jv_object_set(oq.named, oq_text(key), data);
+    } else
         return oq_error(2, "unknown option");
 #undef OQ_IS
     return 0;
@@ -84,15 +135,53 @@ static o_num o_jq_init(o_bytes filter) {
         return oq.error;
     if (oq.vm)
         return oq_error(2, "filter already compiled");
-    char *source = oq_cstring(filter);
-    if (!source)
-        return oq_error(2, "invalid filter string");
+    oq_prepare();
     oq.last = 4;
     oq.vm = jq_init();
-    int compiled = oq.vm && jq_compile(oq.vm, source);
+    if (!oq.vm)
+        return oq_error(2, "could not initialize query engine");
+    if (!jv_array_length(jv_copy(oq.libraries))) {
+        oq.libraries = jv_array_append(oq.libraries, jv_string("~/.jq"));
+        oq.libraries = jv_array_append(oq.libraries, jv_string("$ORIGIN/../lib/jq"));
+        oq.libraries = jv_array_append(oq.libraries, jv_string("$ORIGIN/../lib"));
+    }
+    jq_set_attr(oq.vm, jv_string("JQ_LIBRARY_PATH"), jv_copy(oq.libraries));
+    char *origin = realpath("/proc/self/exe", NULL);
+    if (origin) {
+        char *slash = strrchr(origin, '/');
+        if (slash && slash != origin)
+            *slash = 0;
+        jq_set_attr(oq.vm, jv_string("JQ_ORIGIN"), jv_string(origin));
+        free(origin);
+    }
+    char *program = realpath(oq.script ? oq.script : ".", NULL);
+    if (program) {
+        char *slash = strrchr(program, '/');
+        if (oq.script && slash)
+            slash[slash == program] = 0;
+        jq_set_attr(oq.vm, jv_string("PROGRAM_ORIGIN"), jv_string(program));
+        free(program);
+    }
+    char *source;
+    if (oq.script) {
+        jv script = jv_load_file(oq.script, 1);
+        source = jv_is_valid(script)
+                     ? oq_cstring((o_bytes){(const unsigned char *)jv_string_value(script),
+                                            jv_string_length_bytes(jv_copy(script))})
+                     : NULL;
+        jv_free(script);
+    } else {
+        source = oq_cstring(filter);
+    }
+    if (!source)
+        return oq_error(2, "could not load filter");
+    jv args = JV_OBJECT(jv_string("positional"), jv_copy(oq.positional), jv_string("named"),
+                        jv_copy(oq.named));
+    jv vars = jv_object_set(jv_copy(oq.named), jv_string("ARGS"), args);
+    int compiled = jq_compile_args(oq.vm, source, vars);
     free(source);
     if (!compiled)
-        return oq.error = oq.vm ? 3 : 2;
+        return oq.error = 3;
     oq.input = jq_util_input_init(NULL, NULL);
     jq_util_input_set_parser(oq.input, oq.raw_input ? NULL : jv_parser_new(oq.parsing), oq.slurp);
     oq.printing |= oq.indent_set ? oq.indent : JV_PRINT_INDENT_FLAGS(2);
@@ -195,6 +284,12 @@ static o_num o_jq_finish(void) {
         jq_teardown(&oq.vm);
     if (oq.input)
         jq_util_input_free(&oq.input);
+    if (oq.ready) {
+        jv_free(oq.named);
+        jv_free(oq.positional);
+        jv_free(oq.libraries);
+    }
+    free(oq.script);
     memset(&oq, 0, sizeof oq);
     return status;
 }

@@ -29,10 +29,19 @@ def main():
             nonlocal count
             options = []
             native = []
+            positional = []
+            from_file = False
             for flag in flags:
                 name, *args = flag if isinstance(flag, tuple) else (flag,)
                 options.extend((name, *[""] * (2 - len(args)), *args))
-                native.extend(("--" + name, *args))
+                if name in ("args", "jsonargs"):
+                    if not positional:
+                        native.append("--" + name)
+                    positional.extend(args)
+                else:
+                    if name == "from-file":
+                        from_file = True
+                    native.extend(("--" + name, *args))
 
             def run(command):
                 proc = subprocess.run(
@@ -47,7 +56,7 @@ def main():
                     raise RuntimeError(proc.stderr.decode())
                 return proc.returncode, proc.stdout
 
-            ref = run(["jq", *native, query])
+            ref = run(["jq", *native, *([] if from_file else [query]), *positional])
             got = run([binary, *options, "--", query])
             assert got == ref, (query, flags, files, got, ref)
             count += 1
@@ -90,6 +99,20 @@ def main():
             ("indent", "8"),
         ]:
             compare(".", '"λ" {"b":[123],"a":5}', [option])
+        compare("$ARGS", "null")
+        compare("[$s,$x,$ARGS]", "null", [("arg", "s", "hello"), ("argjson", "x", '{"z":[1]}')])
+        compare("$a", "null", [("arg", "a", "first"), ("arg", "a", "second")])
+        compare("$ARGS", "null", [("args", "test"), ("args", "two")])
+        compare("$ARGS", "null", [("jsonargs", "123"), ("jsonargs", "[1,2]")])
+        compare("$d", "null", [("rawfile", "d", "a.json")])
+        compare("$d", "null", [("slurpfile", "d", "a.json")])
+        compare("$d", "null", [("rawfile", "d", "missing")])
+        compare("$d", "null", [("argjson", "d", "bad")])
+        (path / "filter.jq").write_text(". * 10")
+        compare("", "5", [("from-file", "filter.jq")])
+        compare("", "5", [("from-file", "absent.jq")])
+        (path / "math.jq").write_text("def twice: . * 2;")
+        compare('include "math"; twice', "4", [("library-path", ".")])
         print(f"libjq adapter passed {count} jq comparisons")
 
 
