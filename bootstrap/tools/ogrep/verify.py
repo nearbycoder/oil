@@ -26,6 +26,13 @@ def cases(modern):
     ):
         yield [*shlex.split(flags), "aa"], text
 
+    for flags in ("-n", "-c", "-v", "-vc", "-no", "--count-matches",
+                  "-m1 --passthru -n", "-v --passthru -n", "-i", "-x"):
+        yield ["--stop-on-nonmatch", *flags.split(), "ok"], b"miss\nok\nOK\nok ok\nok\nstop\nok"
+    yield ["--stop-on-nonmatch", "-vn", "x"], b"a\nx\nb\nx\n"
+    yield ["--stop-on-nonmatch", "-vn", "x"], b"first\nx\nb\nx\n"
+    yield ["--stop-on-nonmatch", "-c", "x"], b"no\n" + b"x\n" * 2048 + b"stop\nx"
+    yield ["--stop-on-nonmatch", "-v", "-c", "x"], b"x\n" * 2050 + b"a\nb\nx\nc"
     for data in (b"", b"\n", b"ok\n", b"ok"):
         for flags in ("", "-q", "-v", "-l", "--files-without-match", "-c",
                       "-c --include-zero", "--count-matches --include-zero"):
@@ -136,11 +143,13 @@ def live(command):
         (["-q", "abcd"], b""),
         (["-l", "abcd"], b"<stdin>\n"),
         (["-m1", "-n", "abcd"], b"1:abcd\n"),
+        (["--stop-on-nonmatch", "-c", "abcd"], b"1\n"),
+        (["--stop-on-nonmatch", "-n", "abcd"], b"1:abcd\n"),
     ]:
         with subprocess.Popen([*command, *args], stdin=subprocess.PIPE,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
             try:
-                proc.stdin.write(b"abcd\n")
+                proc.stdin.write(b"abcd\n" if "--stop-on-nonmatch" not in args else b"abcd\ngap\nabcd\n")
                 proc.stdin.flush()
                 status = proc.wait(timeout=5)
                 output = proc.stdout.read()
@@ -172,7 +181,7 @@ def verify(command):
         if status != 2 or out or error not in err:
             raise AssertionError((args[:1], status, out[:100], err[:100]))
     live(command)
-    print(f"ogrep {Path(command[-1]).name}: {i} rg {version} comparisons, 4 limit and 4 live pipe checks passed")
+    print(f"ogrep {Path(command[-1]).name}: {i} rg {version} comparisons, 4 limit and 6 live pipe checks passed")
 
 
 if __name__ == "__main__":

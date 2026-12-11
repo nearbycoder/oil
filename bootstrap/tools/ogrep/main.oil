@@ -12,14 +12,19 @@ fn match_tag(matched: u64, length: u64) -> u64 {
 // before printing so a binary block can suppress its text output.
 fn index_block(base: u64, size: u64, length: u64, separator: u64, binary: bool, invert: bool, counting: bool) -> unit needs { native } {
     set(49, 0);
+    // A run flushed by an earlier read has no unconsumed gap.
+    if cell(26) == 1 && cell(34) > 0 { set(50, 1) };
     let first = if length == 0 { 256 } else { cell(256) };
     let state = fold i in range(size) with matched = cell(46) {
         let at = wrap_add(base, i);
         let c = cell(at);
         if c == separator || (c == 0 && binary) {
             if counting {
-                if ((matched == length) != invert) && cell(34) < cell(8) {
-                    set(34, wrap_add(cell(34), 1))
+                if (matched == length) != invert {
+                    if cell(34) < cell(8) { set(34, wrap_add(cell(34), 1)) }
+                } else {
+                    // Clamp the limit as soon as the first run ends.
+                    if cell(34) > 0 && cell(26) == 1 && stop_after_gap() { set(8, cell(34)) }
                 }
             } else {
                 if binary && c == 0 && cell(38) == 0 {

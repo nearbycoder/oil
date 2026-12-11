@@ -6,7 +6,7 @@
 // 13 record ending (LF, CRLF, NUL), 14 text, 15 resolved ignore case
 // 16 literal length, 17 literal argument + 1, 18 path argument + 1
 // 19 end of options, 20 next argument, 21 literal offset, 22 passthru, 23 trim
-// 24 recognized flag, 25 usage request.
+// 24 recognized flag, 25 usage request, 26 stop on first gap.
 fn set(index: u64, value: u64) -> unit needs { native } {
     let saved = put_cell(index, value);
 }
@@ -93,6 +93,7 @@ fn switch(c: u64, word: bytes, index: u64) -> unit needs { native } {
     if equal(word, "--passthru") || equal(word, "--passthrough") { flag(22, 1) };
     if equal(word, "--trim") { flag(23, 1) };
     if equal(word, "--no-trim") { flag(23, 0) };
+    if equal(word, "--stop-on-nonmatch") { flag(26, 1) };
     if c == 104 || equal(word, "--help") { flag(25, 1) };
     check(cell(24) != 0, "ogrep: unsupported option at argument", index)
 }
@@ -167,5 +168,6 @@ fn usage() -> unit needs { stdout } {
     print("  -n  numbered   -b  byte offsets   --column   -o  only matches   --trim");
     print("  -c  count lines   --count-matches   --include-zero   -q  quiet   --passthru");
     print("  -H  filename   -I  hide name   -0  NUL after name   -l  list matching file");
-    print("  --files-without-match   -a  text   --null-data   --crlf")
+    print("  --files-without-match   -a  text   --null-data   --crlf");
+    print("  --stop-on-nonmatch  stop after the first run of selected records")
 }

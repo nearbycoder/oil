@@ -197,6 +197,18 @@ fn find_matches(path: bytes, start: u64, size: u64, terminated: bool) -> unit ne
     }
 }
 
+// Inverted rg searches normally sink an entire run at once. The original
+// hit delimiting the first inverted run is already consumed when the run
+// lands. With passthru each record is observed individually instead.
+fn stop_after_gap() -> bool needs { native } {
+    if cell(2) == 1 && cell(22) == 0 && cell(50) == 0 {
+        set(50, 1);
+        false
+    } else {
+        true
+    }
+}
+
 fn record(path: bytes, start: u64, size: u64, terminated: bool, tag: u64) -> unit needs { native, stdout } {
     set(32, wrap_add(cell(32), 1));
     set(44, 0);
@@ -224,6 +236,7 @@ fn record(path: bytes, start: u64, size: u64, terminated: bool, tag: u64) -> uni
         prefix(path, selected, matching, cell(37), 0);
         output(start, size, terminated)
     };
+    if !selected && cell(34) != 0 && cell(26) == 1 && stop_after_gap() { set(39, 1) };
     if cell(38) != 0 && (cell(34) != 0 || passthru()) && cell(0) == 0 {
         set(39, 1)
     };

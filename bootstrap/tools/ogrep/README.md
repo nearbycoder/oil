@@ -35,6 +35,7 @@ unsupported inputs, limit violations or I/O errors.
 | `-n`, `-N`, `-b`, `--column` | Show or hide line numbers, byte offsets and byte columns |
 | `-o`, `--trim`, `--passthru` | Non-overlapping hits, trim leading whitespace, or include nonmatching records |
 | `-m N`, `-q` | Stop after N selected records or report only a status |
+| `--stop-on-nonmatch` | Stop at the first gap after a run of selected records |
 | `-c`, `--count-matches`, `--include-zero` | Count records or hits, optionally displaying zero |
 | `-H`, `-I`, `-0`, `-l`, `--files-without-match` | Label, hide label, separate with NUL, list matching or nonmatching input |
 | `-a`, `--crlf`, `--null-data` | Treat binary input as text, recognize CRLF, or use NUL-delimited records |
@@ -61,7 +62,8 @@ There is no overall file-size limit. Option and literal setup uses the
 seed's byte access by index and can be expensive on long arguments.
 Word and case rules are ASCII. There is no transcoding, regex engine,
 directory traversal or multi-file search. The timing of binary notices
-can differ from ripgrep when blocks split differently. Use `-a` for
+and the first inverted run with `--stop-on-nonmatch` can differ from
+ripgrep when blocks split differently. Use `-a` for
 byte-preserving output or `--null-data` to split at NUL.
 
 ## Verification
