@@ -29,10 +29,11 @@ static o_num o_fault(o_bytes msg, o_num pos) {
     exit(2);
 }
 static o_num o_redirect(o_bytes path, o_num dest) {
-    if (dest > 1 || memchr(path.p,0,path.n)) o_fail("invalid file");
+    if (dest > 2 || memchr(path.p,0,path.n)) o_fail("invalid file");
     char *p = strndup((const char *)path.p, path.n);
     if (!p) o_fail("invalid path");
-    int fd = open(p, dest ? O_CREAT|O_WRONLY|O_EXCL : O_RDONLY, 0755);
+    int fd = open(p, dest ? O_CREAT|O_WRONLY|O_EXCL : O_RDONLY, dest == 2 ? 0666 : 0755);
+    if (dest == 2) dest = 1;
     free(p);
     if (fd < 0 || dup2(fd, dest) < 0) o_fail("open failed");
     if (fd != (int)dest) close(fd);

@@ -135,6 +135,16 @@ uses it for executable files and [Crude](https://github.com/nearbycoder/crude)
 uses it for PNG output. These primitives are synchronous. Invalid ranges
 or I/O failures exit with status 2.
 
+### Creating files
+
+`redirect(path: bytes, mode: u64) -> u64 needs { native, fs }` replaces
+stdin with an existing file in mode 0. For stdout, mode 1 creates an
+executable (0755) and mode 2 creates a [data file](tests/targets/output.oil)
+(0666). The process umask can further restrict these permissions. Both
+output modes require a new pathname and reject existing files and symlinks.
+Success returns 0. Invalid modes and I/O errors exit with status 2. Writing
+still requires the stdout effect.
+
 ### Stable strings from input
 
 `bytes_from_cells(start: u64, length: u64) -> bytes needs { native }`

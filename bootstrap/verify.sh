@@ -89,6 +89,33 @@ reject 'fn f(d:u64)->unit { while d==0 { let x=1/d; } }' 'division'
 reject 'fn main()->unit { let x=bytes_from_cells(0,1); }' 'missing effect'
 reject 'fn main()->unit { let x=bytes_remaining(); }' 'missing effect'
 reject 'fn main()->unit needs {native} { let x=bytes_from_cells(0,true); }' 'invalid arguments'
+reject 'fn main()->unit needs {native} { let x=redirect("file",2); }' 'missing effect'
+output_modes() {
+    local dest="$d/output-$1" rc mode
+    shift
+    (umask 022; "$@" "$dest" data)
+    test "$(stat -c %a "$dest")" = 644
+    test "$(cat "$dest")" = Oil
+    (umask 077; "$@" "$dest-private" data)
+    test "$(stat -c %a "$dest-private")" = 600
+    (umask 022; "$@" "$dest-bin" exe)
+    test "$(stat -c %a "$dest-bin")" = 755
+    printf 'untouched' >"$dest"
+    ln -s "$dest-missing" "$dest-link"
+    for mode in data exe; do
+        rc=0
+        "$@" "$dest" "$mode" || rc=$?
+        test "$rc" = 2 && test "$(cat "$dest")" = untouched || exit 1
+        rc=0
+        "$@" "$dest-link" "$mode" || rc=$?
+        test "$rc" = 2 && test ! -e "$dest-missing" || exit 1
+    done
+    rc=0
+    "$@" "$dest-invalid" bad || rc=$?
+    test "$rc" = 2 && test ! -e "$dest-invalid" || exit 1
+}
+"$first" build tests/targets/output.oil -o "$d/out-host"
+output_modes host "$d/out-host"
 snapshots() {
     local arg rc
     test "$(printf key | "$@")" = $'key\nbey\n255\n1\n8388597'
@@ -138,6 +165,8 @@ rc=0
 test "$rc" = 2 && test ! -s "$d/bytes" || exit 1
 models/verify.sh "$d/third" "$host"
 if [[ -n ${QEMU_AARCH64:-} ]]; then
+    "$QEMU_AARCH64" "$d/linux-arm64" build tests/targets/output.oil -o "$d/out-arm"
+    output_modes arm "$QEMU_AARCH64" "$d/out-arm"
     "$QEMU_AARCH64" "$d/linux-arm64" build snapshots.oil -o "$d/snapshots-arm"
     "$first" build snapshots.oil -o "$d/snapshots-cross" --target linux-arm64
     cmp "$d/snapshots-cross" "$d/snapshots-arm"

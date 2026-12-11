@@ -1,0 +1,10 @@
+// The second argument selects executable, data or an invalid mode.
+fn main() -> unit needs { native, args, fs, stdout } {
+    let mode = if equal(arg(1), "data") {
+        2
+    } else {
+        if equal(arg(1), "exe") { 1 } else { 3 }
+    };
+    let redirected = redirect(arg(0), mode);
+    print("Oil")
+}
