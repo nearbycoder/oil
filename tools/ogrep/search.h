@@ -19,6 +19,8 @@ static struct {
     int casing; // 0 sensitive, 1 insensitive, 2 smart
     o_bool fixed, word, full, invert, bytes, no_messages;
     og_mode mode;
+    o_bool only, column, hide_number, heading, vimgrep, printed;
+    char *replacement;
     o_num max;
     o_bool limited, quiet, include_zero, filename, number, offset, nul, null_data, crlf;
     o_bool initialized, failed, hit, pattern_given;
@@ -160,11 +162,37 @@ static o_num o_search_option(o_bytes name, o_bytes value) {
         og.filename = 1;
     else if (OG_OPT("no-filename"))
         og.filename = 0;
-    else if (OG_OPT("line-number"))
+    else if (OG_OPT("line-number")) {
         og.number = 1;
-    else if (OG_OPT("no-line-number"))
+        og.hide_number = 0;
+    } else if (OG_OPT("no-line-number")) {
         og.number = 0;
-    else if (OG_OPT("byte-offset"))
+        og.hide_number = 1;
+    } else if (OG_OPT("only-matching"))
+        og.only = 1;
+    else if (OG_OPT("no-only-matching"))
+        og.only = 0;
+    else if (OG_OPT("column"))
+        og.column = 1;
+    else if (OG_OPT("no-column"))
+        og.column = 0;
+    else if (OG_OPT("heading"))
+        og.heading = 1;
+    else if (OG_OPT("no-heading"))
+        og.heading = 0;
+    else if (OG_OPT("vimgrep"))
+        og.vimgrep = og.column = og.filename = 1;
+    else if (OG_OPT("replace")) {
+        if (memchr(value.p, 0, value.n))
+            return og_error("NUL in replacement");
+        free(og.replacement);
+        og.replacement = og_copy(value);
+        if (!og.replacement)
+            return og_error("allocation failed");
+    } else if (OG_OPT("no-replace")) {
+        free(og.replacement);
+        og.replacement = NULL;
+    } else if (OG_OPT("byte-offset"))
         og.offset = 1;
     else if (OG_OPT("no-byte-offset"))
         og.offset = 0;
@@ -199,6 +227,10 @@ static o_num o_search_init(void) {
     if (og.failed || og.initialized || !og.pattern_given)
         return og_error("missing pattern or invalid search state");
     og.initialized = 1;
+    if (og.column && !og.hide_number)
+        og.number = 1;
+    if (og.mode == OG_COUNT && og.only)
+        og.mode = OG_OCCURRENCES;
     if (!og.limited)
         og.max = ~0ULL;
     o_bool insensitive = og.casing != 0;
@@ -304,16 +336,135 @@ static void og_path(o_bytes path, int sep) {
     putchar_unlocked(og.nul ? 0 : sep);
 }
 
-static void og_prefix(o_bytes path, o_num number, o_num offset, int sep) {
-    if (og.filename)
+static void og_prefix(o_bytes path, o_num number, o_num offset, o_num column, int sep) {
+    if (og.filename && !og.heading)
         og_path(path, sep);
     if (og.number) {
         o_put_num(number, 0);
         putchar_unlocked(sep);
     }
+    if (og.column && column) {
+        o_put_num(column, 0);
+        putchar_unlocked(sep);
+    }
     if (og.offset) {
         o_put_num(offset, 0);
         putchar_unlocked(sep);
+    }
+}
+
+// rg's replacement syntax uses $0, $name, ${name} and $$.
+static o_num og_replace(og_pattern *p, o_bytes line) {
+    size_t n = 0;
+    const char *r = og.replacement;
+    while (*r) {
+        if (*r != '$') {
+            putchar_unlocked(*r++);
+            n++;
+            continue;
+        }
+        r++;
+        if (*r == '$') {
+            r++;
+            putchar_unlocked('$');
+            n++;
+            continue;
+        }
+        o_bool braced = *r == '{';
+        const char *key = r + braced;
+        const char *end = key;
+        while ((*end >= 'A' && *end <= 'Z') || (*end >= 'a' && *end <= 'z') ||
+               (*end >= '0' && *end <= '9') || *end == '_')
+            end++;
+        if (end == key || (braced && *end != '}')) {
+            putchar_unlocked('$');
+            n++;
+            continue;
+        }
+        r = end + braced;
+        o_result index = o_parse_u64((o_bytes){(unsigned char *)key, end - key});
+        o_num id = index.value;
+        if (!index.ok) {
+            if (end - key > 128)
+                continue;
+            unsigned char name[129];
+            memcpy(name, key, end - key);
+            name[end - key] = 0;
+            int group = pcre2_substring_number_from_name(p->code, name);
+            if (group < 0)
+                continue;
+            id = group;
+        }
+        if (id >= pcre2_get_ovector_count(p->match))
+            continue;
+        PCRE2_SIZE *pair = pcre2_get_ovector_pointer(p->match) + 2 * id;
+        if (pair[0] == PCRE2_UNSET || pair[1] < pair[0] || pair[1] > line.n)
+            continue;
+        o_put_bytes((o_bytes){line.p + pair[0], pair[1] - pair[0]}, 0);
+        n += pair[1] - pair[0];
+    }
+    return n;
+}
+
+typedef struct {
+    o_bytes text;
+    o_num number, offset;
+    o_bool terminated;
+} og_row;
+
+static void og_end(o_bool terminated) {
+    if (!terminated && og.crlf)
+        putchar_unlocked('\r');
+    putchar_unlocked(og_delimiter());
+}
+
+static void og_render(o_bytes path, og_row row, o_bytes line, og_pattern *match) {
+    if (!match) {
+        og_prefix(path, row.number, row.offset, 0, ':');
+        o_put_bytes(row.text, 0);
+        og_end(row.terminated);
+        return;
+    }
+    size_t cursor = 0, output = 0;
+    o_bool repeat = og.only || og.vimgrep, first = 1;
+    do {
+        PCRE2_SIZE *ov = pcre2_get_ovector_pointer(match->match);
+        if (ov[0] < cursor || ov[1] < ov[0] || ov[1] > line.n) {
+            og_error("invalid pattern span");
+            return;
+        }
+        output += ov[0] - cursor;
+        if (!row.terminated && ov[0] == line.n && (repeat || og.replacement)) {
+            if (first) {
+                og_prefix(path, row.number, row.offset, 0, ':');
+                o_put_bytes(row.text, 0);
+                og_end(row.terminated);
+                return;
+            }
+            break;
+        }
+        if (repeat || first)
+            og_prefix(path, row.number, row.offset + (repeat ? output : 0), output + 1, ':');
+        if (og.replacement) {
+            if (!og.only)
+                o_put_bytes((o_bytes){line.p + cursor, ov[0] - cursor}, 0);
+            output += og_replace(match, line);
+        } else {
+            size_t size = ov[1] - ov[0];
+            o_put_bytes(og.only ? (o_bytes){line.p + ov[0], size} : row.text, 0);
+            output += size;
+        }
+        first = 0;
+        cursor = ov[1];
+        if (repeat)
+            og_end(!og.only && row.terminated);
+        if (!repeat && !og.replacement)
+            break;
+    } while ((match = og_next(line, match)));
+    if (!repeat) {
+        if (og.replacement)
+            o_put_bytes((o_bytes){row.text.p + cursor, row.text.n - cursor}, 0);
+        og_end(row.terminated);
     }
 }
 
@@ -353,11 +504,13 @@ static o_num o_search_file(o_bytes path) {
             if (og.quiet || og.mode == OG_FILES || og.mode == OG_WITHOUT)
                 break;
             if (og.mode == OG_LINES) {
-                og_prefix(path, number, offset, ':');
-                o_put_bytes(text, 0);
-                if (!terminated && og.crlf)
-                    putchar_unlocked('\r');
-                putchar_unlocked(og_delimiter());
+                if (og.heading && og.filename && selected == 1) {
+                    if (og.printed)
+                        putchar_unlocked(og_delimiter());
+                    og_path(path, og_delimiter());
+                    og.printed = 1;
+                }
+                og_render(path, (og_row){text, number, offset, terminated}, line, match);
             }
             count++;
             if (match && og.mode == OG_OCCURRENCES)
@@ -399,6 +552,7 @@ static o_num o_search_finish(void) {
         pcre2_match_data_free(p->match);
         pcre2_code_free(p->code);
     }
+    free(og.replacement);
     free(og.patterns);
     memset(&og, 0, sizeof og);
     return status;

@@ -37,6 +37,20 @@ cases = [
     (["regexp=ab", "max-count=0"], sample),
     (["regexp=ab", "max-count=-1"], sample),
     (["regexp=", "count-matches"], sample),
+    (["regexp=ab", "only-matching", "column", "byte-offset"], sample),
+    (["regexp=(a)(b)", "only-matching", "replace=$2$1"], b"abc abc\nab"),
+    (["regexp=(?P<key>ab)", "replace=${key}:$$:$0"], b"abc abc\nab"),
+    (["regexp=ab", "replace="], b"abc abc\nab"),
+    (["regexp=ab", "vimgrep"], b"ab ab\nxy\n"),
+    (["regexp=ab", "vimgrep", "only-matching"], b"ab ab\nxy\n"),
+    (["regexp=ab", "only-matching", "count"], b"ab ab\nxy\n"),
+    (["regexp=ab", "only-matching", "invert-match"], sample),
+    (["regexp=ab", "column", "no-line-number"], sample),
+    (["regexp=ab", "with-filename", "heading", "line-number"], sample),
+    (["regexp=ab", "only-matching", "crlf"], sample),
+    (["regexp=", "only-matching", "byte-offset"], sample),
+    (["regexp=", "line-number", "replace=-"], b"ab\nxyz"),
+    (["regexp=$", "line-number", "replace=-"], b"ab\nxyz"),
 ]
 
 
