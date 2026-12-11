@@ -1,6 +1,6 @@
 // A single selector keeps query results stable and argument errors explicit.
 fn usage() -> unit needs { native, stdout } {
-    print("{\"schema\":\"oil.index.v1\",\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"oindex --graph [--] [FILE ...] or oindex [--calls | --external] [--name NAME | --prefix TEXT | --effect CAP | --refs NAME] [--] [FILE ...]\"}}");
+    print("{\"schema\":\"oil.index.v1\",\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"oindex --graph [--] [FILE ...] or oindex [--calls | --external] [--name NAME | --prefix TEXT | --effect CAP | --refs NAME | --deps NAME | --impact NAME] [--] [FILE ...]\"}}");
     process_exit(2)
 }
 fn options() -> unit needs { args, native, stdout } {
@@ -12,6 +12,8 @@ fn options() -> unit needs { args, native, stdout } {
     if equal(flag, "--prefix") { set(10, 2) };
     if equal(flag, "--effect") { set(10, 3) };
     if equal(flag, "--refs") { set(10, 4); set(19, 2) };
+    if equal(flag, "--deps") { set(10, 5) };
+    if equal(flag, "--impact") { set(10, 6) };
     if cell(10) != 0 {
         if cell(20) != 0 { usage() };
         let text = arg(wrap_add(cell(6), 1));
@@ -40,7 +42,7 @@ fn matches(t: u64, prefix: bool) -> bool needs { native } {
 fn visible_call(i: u64) -> bool needs { native } {
     role(i) > 0 && (target(i) != 0 || cell(19) == 2) && (cell(10) != 4 || matches(i, false))
 }
-fn selected(d: u64) -> bool needs { native } {
+fn direct_selection(d: u64) -> bool needs { native } {
     if cell(10) == 4 {
         fold j in range(body_length(d)) with found = false {
             found || visible_call(wrap_add(body_start(d), j))
@@ -54,4 +56,39 @@ fn selected(d: u64) -> bool needs { native } {
             cell(10) == 0 || matches(cell(d), cell(10) == 2)
         }
     }
+}
+
+// Breadth first, with distance + 1 as the visited flag. Every declaration
+// is enqueued at most once. Cyclic and forward links remain navigable.
+fn visit(d: u64, level: u64) -> unit needs { native } {
+    if d != 0 && get(d, 13) == 0 {
+        put(d, 13, level);
+        put(4060000, cell(23), d);
+        inc(23)
+    }
+}
+fn closure() -> unit needs { native } {
+    for i in range(cell(8)) {
+        if matches(cell(decl(i)), false) { visit(decl(i), 1) }
+    };
+    while cell(22) < cell(23) {
+        let d = get(4060000, cell(22));
+        let next = wrap_add(get(d, 13), 1);
+        inc(22);
+        if cell(10) == 5 {
+            for i in range(body_length(d)) {
+                visit(target(wrap_add(body_start(d), i)), next)
+            }
+        } else {
+            set(24, get(d, 14));
+            while cell(24) != 0 {
+                let entry = cell(link(cell(24)));
+                visit(decl(entry / 17592186044416), next);
+                set(24, (entry / 33554432) & 524287)
+            }
+        }
+    }
+}
+fn selected(d: u64) -> bool needs { native } {
+    if cell(10) >= 5 { get(d, 13) != 0 } else { direct_selection(d) }
 }

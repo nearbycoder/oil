@@ -192,4 +192,25 @@ assert query(compiler, "--graph")["edges"] == [
     {"from": a, "to": b, "sites": len(sites), "firstByte": sites[0]}
     for (a, b), sites in expected_edges.items()
 ]
+def distances(source, mode, root):
+    doc = query(source, mode, root)
+    return {f["name"]: f["distance"] for f in doc["declarations"]}
+
+
+assert distances(calls, "--deps", "main") == {"cost": 2, "repeat": 1, "main": 0}
+assert distances(calls, "--impact", "cost") == {"cost": 0, "repeat": 1, "main": 2}
+assert distances(calls, "--deps", "none") == {}
+cycle = b"""fn a()->unit{b(); c()} fn b()->unit{a(); c()} fn c()->unit{c()} fn d()->unit{a()}"""
+assert distances(cycle, "--deps", "a") == {"a": 0, "b": 1, "c": 1}
+assert distances(cycle, "--impact", "c") == {"a": 1, "b": 1, "c": 0, "d": 2}
+for mode, root in [("--deps", "main"), ("--impact", "cell"), ("--impact", "set")]:
+    seen_ids = {f["id"]: 0 for f in compiler_links if f["name"] == root}
+    frontier = list(seen_ids)
+    for node in frontier:
+        for a, b in expected_edges:
+            src, dst = (a, b) if mode == "--deps" else (b, a)
+            if node == src and dst not in seen_ids:
+                seen_ids[dst] = seen_ids[node] + 1
+                frontier.append(dst)
+    assert distances(compiler, mode, root) == {compiler_links[i]["name"]: n for i, n in seen_ids.items()}
 print(f"Verified oindex on {command[-1]}")

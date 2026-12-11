@@ -1,7 +1,9 @@
 // One optional link per source token, using cells 3500000..4024287.
-// The high part records the syntax, the low part holds a declaration address.
+// Each link contains a 22-bit target address, 3-bit role, 19-bit previous
+// incoming token, then a 14-bit caller index. An opener index alone has
+// no role. Token zero cannot be inside a declaration body.
 fn target(i: u64) -> u64 needs { native } { if cell(link(i)) >= 4194304 { cell(link(i)) & 4194303 } else { 0 } }
-fn role(i: u64) -> u64 needs { native } { cell(link(i)) / 4194304 }
+fn role(i: u64) -> u64 needs { native } { (cell(link(i)) / 4194304) & 7 }
 fn body_start(d: u64) -> u64 needs { native } { wrap_add(get(d, 2), 1) }
 fn body_length(d: u64) -> u64 needs { native } { wrap_sub(get(d, 3), body_start(d)) }
 fn call_syntax(i: u64) -> bool needs { native } {
@@ -21,6 +23,18 @@ fn callback(i: u64) -> u64 needs { native } {
         } else { 0 }
     }
 }
+fn record(i: u64, kind: u64, caller: u64) -> unit needs { native } {
+    let to = resolve(i);
+    let entry = wrap_add(wrap_mul(kind, 4194304), to);
+    if to == 0 {
+        set(link(i), entry)
+    } else {
+        let previous = get(to, 14);
+        let chain = wrap_add(wrap_mul(caller, 17592186044416), wrap_mul(previous, 33554432));
+        set(link(i), wrap_add(chain, entry));
+        put(to, 14, i)
+    }
+}
 fn references() -> unit needs { native } {
     for n in range(cell(8)) {
         let d = decl(n);
@@ -32,7 +46,7 @@ fn references() -> unit needs { native } {
                 } else {
                     if call_syntax(i) { 1 } else { callback(i) }
                 };
-                if kind > 0 { set(link(i), wrap_add(wrap_mul(kind, 4194304), resolve(i))) }
+                if kind > 0 { record(i, kind, n) }
             }
         }
     }

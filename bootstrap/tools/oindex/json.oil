@@ -98,6 +98,7 @@ fn signature(d: u64) -> unit needs { native, stdout } {
     write(",\"id\":");
     write(symbol_id(d));
     location(cell(d));
+    if get(d, 13) != 0 { write(",\"distance\":"); write(wrap_sub(get(d, 13), 1)) };
     write(",\"start\":");
     write(start(get(d, 1)));
     write(",\"bodyStart\":");
