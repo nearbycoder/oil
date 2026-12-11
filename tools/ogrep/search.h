@@ -915,7 +915,18 @@ static o_bool og_needs_subject(void) {
             if (c == '\\') {
                 if (++j == p->size || !strchr("wd.+*?(){}[]^$|\\", p->text[j]))
                     return 1;
-            } else if (c == '[' || c == '^' || c == '$' ||
+            } else if (c == '[') {
+                // A positive class of ordinary printable literals and
+                // ranges cannot contain either supported delimiter.
+                size_t first = j + 1;
+                for (++j; j < p->size && p->text[j] != ']'; ++j) {
+                    c = p->text[j];
+                    if (c < ' ' || c == '[' || c == '\\' || (j == first && c == '^'))
+                        return 1;
+                }
+                if (j == p->size || j == first)
+                    return 1;
+            } else if (c == '^' || c == '$' ||
                        (c == '.' && (og.dotall || og.null_data)) ||
                        (c == '(' && j + 1 < p->size && p->text[j + 1] == '?'))
                 return 1;

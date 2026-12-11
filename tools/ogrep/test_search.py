@@ -95,6 +95,10 @@ for data in [
         cases.append(([r"regexp=a\nb", "multiline", *flags], data))
 
 words = "a\u200d b\u200c c\u0301 ab² ½ अ१२३ 文字 😀 ¡ É W Σ ßß ⅠⅡ คื\n".encode()
+for expr in ["[ab]", "[a-z]+", "[a-f0-9_-]+", "[^z]", "[a-z[:space:]]", r"[\sA]"]:
+    for flag in ["count", "count-matches", "line-number"]:
+        cases.append((["regexp=" + expr, "multiline", flag], b"aa bb\nA B\nf3_e-\n"))
+
 for pattern in [
     r"\w+", r"\W+", r"\b\w+\b", r"\b.", r"\B.", r"\b{start}.", r".\b{end}",
     r"\b{start-half}.", r".\b{end-half}", r"\<.", r".\>", r"\b{bad}", r"[\w]+",
@@ -414,6 +418,7 @@ def verify():
         for opts in [
             ["multiline", "fixed-strings", "regexp=early", "quiet"],
             ["multiline", "regexp=early.+", "max-count=1"],
+            ["multiline", "regexp=[a-z]+", "max-count=1"],
             ["encoding=latin1", "regexp=early", "max-count=1"],
         ]:
             native = ["rg", "--no-config", *["--" + x for x in opts]]
@@ -504,6 +509,7 @@ def verify():
             fixed("needle", "line-number", *flags)
 
         json_cases = [
+            (["multiline", "regexp=[ab]"], b"ba\x00b\n"),
             (["regexp=$", "quiet"], b"abc"),
             (["regexp=$"], b"abc"),
             (["regexp=ab", "quiet", "invert-match"], b"ab ab\nx\ny\n"),
@@ -581,7 +587,7 @@ def verify():
         raw_name.write_bytes(b"ab ab\n")
         check(["regexp=ab", "json"], b"", [patterns, raw_name])
         check(["regexp=ab", "json"], b"", [Path(tmp) / "missing"])
-        print(f"{len(cases) + 11 + len(json_cases) + fixed_checks} search parity checks passed")
+        print(f"{len(cases) + 12 + len(json_cases) + fixed_checks} search parity checks passed")
 
 
 if __name__ == "__main__":
