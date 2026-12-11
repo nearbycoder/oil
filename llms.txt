@@ -63,3 +63,8 @@ For repeated checking, start "oil serve". Send one JSON object per line,
 e.g. {"id":1,"source":"fn id(x: u64) -> u64 { x }","summary":true}.
 The response echoes id and reports reused definitions. Omit summary to get
 signatures, effects, calls and transitive hashes. No code executes in check.
+
+A result carries ok(number) or err(code), both u64. Match both branches in
+order, e.g. match charge(120, 30) { ok(n) { n } err(code) { 0 } }.
+checked_add, checked_sub, checked_mul and checked_div take two u64 values and
+return result. Error 1 means overflow or underflow. Error 2 means division by zero.

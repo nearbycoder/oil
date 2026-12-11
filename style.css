@@ -33,14 +33,12 @@ body {
   margin-inline: auto;
 }
 a,
-button,
-select {
+button {
   color: inherit;
   text-decoration: none;
   cursor: pointer;
 }
-button,
-select {
+button {
   border: 0;
   background: none;
   font: inherit;
@@ -68,7 +66,6 @@ footer,
 .toolbar,
 .tabs,
 .legend,
-.switch,
 .resources {
   display: flex;
   align-items: center;
@@ -107,7 +104,7 @@ header {
 }
 .gh,
 .button,
-.toolbar select {
+.toolbar .picker {
   border-radius: 8px;
   border: 1px solid #ffffff38;
 }
@@ -237,8 +234,7 @@ h2 {
   background: #171b2a;
   border-bottom: 1px solid var(--edge);
 }
-.toolbar select,
-.legend select {
+.picker > button {
   font-size: 14px;
   background: #101421;
   color: #e0e4f4;
@@ -246,11 +242,10 @@ h2 {
   border: 1px solid #343a50;
   border-radius: 7px;
 }
-.toolbar select {
+.toolbar .picker {
   margin-right: auto;
 }
 .toolbar button,
-.switch button,
 .tabs button,
 .shell button {
   height: 38px;
@@ -371,7 +366,7 @@ textarea::selection {
   border-color: var(--gold);
 }
 #copy-result,
-.legend select {
+.legend .picker {
   margin-left: auto;
 }
 #value {
@@ -401,16 +396,6 @@ textarea::selection {
   margin-top: 16px;
   max-width: 920px;
 }
-.switch {
-  background: #171c2d;
-  border-radius: 8px;
-  padding: 3px;
-  color: #a8b3ca;
-}
-.switch button[aria-pressed="true"] {
-  background: #32394e;
-  color: white;
-}
 .legend {
   margin: 32px 0 14px;
   gap: 22px;
@@ -425,42 +410,49 @@ textarea::selection {
   background: var(--gold);
   margin-right: 8px;
 }
-.legend b + b:before,
-.bars span + span {
-  background: #8788e0;
+
+.legend b:nth-child(2):before,
+.bar:nth-child(2) i {
+  background: #a392ff;
+}
+.legend b:nth-child(3):before,
+.bar:nth-child(3) i {
+  background: var(--good);
 }
 .line {
   display: grid;
-  grid-template-columns: 190px 1fr 95px 80px;
+  grid-template-columns: 185px 1fr;
   align-items: center;
-  gap: 26px;
-  padding: 16px 0;
+  gap: 24px;
   border-top: 1px solid var(--edge);
-  font-size: 16px;
+  padding: 20px 0;
 }
-.line small {
-  display: block;
-  color: var(--sub);
-  font: 13px var(--mono);
+.bar {
+  display: grid;
+  grid-template-columns: 64px 1fr 104px;
+  gap: 12px;
+  align-items: center;
+  font: 14px/1.9 var(--mono);
+  color: #dfe4f6;
 }
-.bars span {
+.bar > span:last-child {
+  text-align: right;
+}
+.bar > div {
+  background: #1a1e2d;
+  border-radius: 3px;
+  overflow: hidden;
+}
+.bar i {
   display: block;
-  height: 9px;
   background: var(--gold);
+  height: 9px;
+  box-shadow: none;
   border-radius: 2px;
 }
-.bars span + span {
-  margin-top: 13px;
-}
-.times,
-.diff {
-  text-align: right;
-  font: 14px/1.6 var(--mono);
-}
-.diff {
-  font-weight: 600;
-  font-size: 18px;
-  color: var(--gold);
+#metric .options {
+  right: 0;
+  left: auto;
 }
 .link {
   color: var(--gold);
@@ -591,13 +583,13 @@ footer {
     gap: 4px;
   }
   .toolbar button,
-  .toolbar select,
+  .toolbar .picker,
   .toolbar #run {
     font-size: 13px;
     padding: 0 8px;
     height: 35px;
   }
-  .toolbar select {
+  .toolbar .picker {
     max-width: 46%;
     min-width: 0;
   }
@@ -616,16 +608,13 @@ footer {
     left: 33px;
   }
   .line {
-    grid-template-columns: 110px 1fr 49px 48px;
-    gap: 9px;
-    font-size: 13px;
+    grid-template-columns: 1fr;
+    gap: 8px;
   }
-  .times,
-  .line small {
-    font-size: 11px;
-  }
-  .diff {
-    font-size: 13px;
+  .bar {
+    grid-template-columns: 48px 1fr 80px;
+    font-size: 12px;
+    gap: 8px;
   }
   .legend {
     gap: 12px;
@@ -640,5 +629,105 @@ footer {
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
+  }
+}
+
+.picker {
+  position: relative;
+  min-width: 0;
+  z-index: 3;
+  border: none !important;
+}
+.picker > button,
+.options [role="option"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  height: 40px;
+  padding-inline: 14px 11px;
+  font-size: 14px;
+  line-height: 1.2;
+}
+.picker > button {
+  width: 100%;
+  min-width: 165px;
+  border: 1px solid #414962;
+  background: #111627;
+  transition: border-color 0.15s;
+}
+.toolbar .picker > button {
+  min-width: 185px;
+}
+.picker > button span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.picker > button:is(:hover, [aria-expanded="true"]) {
+  border-color: var(--gold);
+  color: #fff;
+}
+.picker svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  color: #b3bdd5;
+  transition: transform 0.15s;
+}
+.picker [aria-expanded="true"] svg {
+  transform: rotate(180deg);
+  color: var(--gold);
+}
+.options {
+  position: absolute;
+  inset: calc(100% + 7px) auto auto 0;
+  width: max(100%, 216px);
+  max-height: min(248px, 50vh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: #1a2032;
+  box-shadow:
+    0 12px 35px #0008,
+    0 2px 5px #0004;
+  border: 1px solid #39415a;
+  border-radius: 11px;
+  padding: 5px;
+}
+.legend .options {
+  left: auto;
+  right: 0;
+}
+.options [role="option"] {
+  height: 43px;
+  border-radius: 6px;
+  color: #d6dceb;
+  cursor: pointer;
+  user-select: none;
+}
+.options [role="option"].active {
+  background: #2b3248;
+}
+.options [aria-selected="true"],
+.options [aria-selected="true"] svg {
+  color: var(--gold);
+}
+.options [aria-selected="false"] svg {
+  visibility: hidden;
+}
+@media (max-width: 760px) {
+  .toolbar .picker > button,
+  #metric > button {
+    min-width: 0;
+    gap: 7px;
+    height: 40px;
+    padding-inline: 10px;
+    font-size: 13px;
+  }
+  .toolbar .picker {
+    flex: 1;
+  }
+  .options [role="option"] {
+    height: 44px;
   }
 }

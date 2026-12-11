@@ -98,7 +98,7 @@
         </div>
         <div class="studio">
           <div class="toolbar">
-            <select id="example" aria-label="Select an example"></select>
+            <div class="picker" id="example" data-label="Example"></div>
             <button id="reset" title="Reset example" aria-label="Reset example">
               <svg><use href="#undo" /></svg>
             </button>
@@ -142,26 +142,16 @@
       <section class="wrap block" id="benchmarks">
         <div class="heading">
           <h2>Benchmarks</h2>
-          <div class="switch">
-            <button aria-pressed="true" id="blood">Blood</button
-            ><button aria-pressed="false" id="unix">Unix tools</button>
-          </div>
+          <div class="picker" id="metric" data-label="Metric"></div>
         </div>
         <p>
-          Compare fixed Oil programs with general-purpose commands on the same
-          inputs. Every output was checked before timing.
+          Compare fixed Oil programs, Blood and the original native tools on the
+          same inputs. Every output was checked before timing.
         </p>
-        <div class="legend">
-          <b>Oil</b><b id="rival">Blood</b
-          ><select id="metric" aria-label="Benchmark metric">
-            <option>Wall time (ms)</option>
-            <option>CPU time (ms)</option>
-            <option>Peak RSS (MiB)</option>
-          </select>
-        </div>
+        <div class="legend"><b>Oil</b><b>Blood</b><b>Native tools</b></div>
         <div id="chart" aria-live="polite"></div>
         <p class="fine">
-          Median of 31 runs on one Linux CPU. Lower is better. Each pair has its
+          Median of 31 runs on one Linux CPU. Lower is better. Each task has its
           own scale. The JSON program uses yyjson. These cases cover a subset of
           each tool’s behavior.
         </p>
