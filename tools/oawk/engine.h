@@ -1,0 +1,497 @@
+// Independent pattern/action engine for the oawk Oil frontend. No shell,
+// generated C expressions or external interpreter. Programs are parsed once.
+#pragma once
+#include <ctype.h>
+#include <math.h>
+#include <regex.h>
+#include <setjmp.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct aw_block {
+    struct aw_block *prev;
+    size_t left;
+    unsigned char data[];
+} aw_block;
+typedef struct {
+    const char *text;
+    double number;
+    enum { AW_EMPTY, AW_STRING, AW_NUM, AW_INPUT } kind;
+} aw_value;
+typedef struct aw_var {
+    const char *name;
+    aw_value value;
+    struct aw_var *next;
+} aw_var;
+typedef struct aw_node {
+    int op;
+    const char *word;
+    struct aw_node *a, *b, *c, *next;
+    aw_var *var;
+} aw_node;
+
+enum { AW_WORD = 256, AW_LITERAL, AW_NUMBER, AW_PRINT, AW_LIST, AW_RULE };
+static struct {
+    aw_block *code, *temp;
+    aw_node *rules;
+    aw_var *vars, *fs, *ofs, *ors, *nr, *fnr, *nf, *filename;
+    const char *cursor, *word;
+    int token, depth, error, ready;
+    jmp_buf abort;
+    char *program, *input_path, *line;
+    size_t line_cap, fields_cap, count;
+    char **fields;
+    FILE *file;
+    regex_t sep;
+    char *last_sep;
+} aw;
+
+static _Noreturn void aw_fail(const char *reason) {
+    fprintf(stderr, "oawk: %s\n", reason);
+    aw.error = 2;
+    longjmp(aw.abort, 1);
+}
+static void *aw_resize(void *old, size_t n) {
+    void *p = realloc(old, n);
+    if (!p)
+        aw_fail("out of memory");
+    return p;
+}
+// The code arena outlives every input stream. The scratch arena is recycled
+// between records. Variables copy assigned strings into their own storage.
+static void *aw_alloc(aw_block **pool, size_t n) {
+    if (n > PTRDIFF_MAX - 8192)
+        aw_fail("value too large");
+    n = (n + 7) & ~(size_t)7;
+    if (!*pool || (*pool)->left < n) {
+        size_t cap = n > 4096 ? n : 4096;
+        aw_block *p = aw_resize(NULL, sizeof(*p) + cap);
+        p->prev = *pool;
+        p->left = cap;
+        *pool = p;
+    }
+    (*pool)->left -= n;
+    return (*pool)->data + (*pool)->left;
+}
+static void aw_clear(aw_block **pool) {
+    while (*pool) {
+        aw_block *p = *pool;
+        *pool = p->prev;
+        free(p);
+    }
+}
+static char *aw_copy(aw_block **pool, const char *s, size_t n) {
+    char *buf = aw_alloc(pool, n + 1);
+    memcpy(buf, s, n);
+    buf[n] = 0;
+    return buf;
+}
+static char *aw_arg(o_bytes value) {
+    if (value.n >= PTRDIFF_MAX || memchr(value.p, 0, value.n))
+        aw_fail("invalid argument");
+    return aw_copy(&aw.code, (const char *)value.p, value.n);
+}
+static char *aw_unescape(char *s) {
+    char *out = s;
+    for (char *p = s; *p; p++) {
+        if (*p == '\\' && p[1]) {
+            p++;
+            switch (*p) {
+            case 'n':
+                *out++ = '\n';
+                break;
+            case 'r':
+                *out++ = '\r';
+                break;
+            case 't':
+                *out++ = '\t';
+                break;
+            case 'b':
+                *out++ = '\b';
+                break;
+            case 'f':
+                *out++ = '\f';
+                break;
+            case 'v':
+                *out++ = '\v';
+                break;
+            default:
+                *out++ = *p;
+            }
+        } else
+            *out++ = *p;
+    }
+    *out = 0;
+    return s;
+}
+static aw_value aw_num(double n) { return (aw_value){NULL, n, AW_NUM}; }
+static aw_value aw_str(const char *s) { return (aw_value){s, 0, AW_STRING}; }
+static aw_value aw_input(const char *s) { return (aw_value){s, 0, AW_INPUT}; }
+static double aw_double(aw_value v) { return v.text ? strtod(v.text, NULL) : v.number; }
+static const char *aw_text(aw_value v) {
+    if (v.text)
+        return v.text;
+    if (v.kind == AW_EMPTY)
+        return "";
+    char *s = aw_alloc(&aw.temp, 384);
+    snprintf(s, 384, isfinite(v.number) && trunc(v.number) == v.number ? "%.0f" : "%.6g",
+             v.number == 0 ? 0 : v.number);
+    return s;
+}
+static aw_var *aw_lookup(const char *name) {
+    for (aw_var *v = aw.vars; v; v = v->next)
+        if (!strcmp(name, v->name))
+            return v;
+    aw_var *v = aw_alloc(&aw.code, sizeof(*v));
+    *v = (aw_var){.name = name, .next = aw.vars};
+    aw.vars = v;
+    return v;
+}
+static void aw_set(aw_var *v, aw_value value) {
+    if (value.text) {
+        value.text = strdup(value.text);
+        if (!value.text)
+            aw_fail("out of memory");
+    }
+    free((void *)v->value.text);
+    v->value = value;
+}
+static void aw_defaults(void) {
+    if (aw.fs)
+        return;
+    aw.fs = aw_lookup("FS");
+    aw_set(aw.fs, aw_str(" "));
+    aw.ofs = aw_lookup("OFS");
+    aw_set(aw.ofs, aw_str(" "));
+    aw.ors = aw_lookup("ORS");
+    aw_set(aw.ors, aw_str("\n"));
+    aw.nr = aw_lookup("NR");
+    aw.fnr = aw_lookup("FNR");
+    aw.nf = aw_lookup("NF");
+    aw.filename = aw_lookup("FILENAME");
+    aw_set(aw.nr, aw_num(0));
+    aw_set(aw.fnr, aw_num(0));
+    aw_set(aw.nf, aw_num(0));
+}
+static int aw_assignment(char *s) {
+    char *p = s;
+    if (!isalpha((unsigned char)*p) && *p != '_')
+        return 0;
+    while (isalnum((unsigned char)*p) || *p == '_')
+        p++;
+    if (*p != '=')
+        return 0;
+    *p = 0;
+    aw_set(aw_lookup(s), aw_input(aw_unescape(p + 1)));
+    return 1;
+}
+static void aw_field(char *s) {
+    if (aw.count == aw.fields_cap) {
+        if (aw.fields_cap > PTRDIFF_MAX / sizeof(char *) / 2)
+            aw_fail("too many fields");
+        aw.fields_cap = aw.fields_cap ? aw.fields_cap * 2 : 32;
+        aw.fields = aw_resize(aw.fields, aw.fields_cap * sizeof(char *));
+    }
+    aw.fields[aw.count++] = s;
+}
+static void aw_split(char *line) {
+    char *p = aw_copy(&aw.temp, line, strlen(line));
+    const char *sep = aw_text(aw.fs->value);
+    aw.count = 0;
+    aw_field(line);
+    if (!strcmp(sep, " ")) {
+        while (*p) {
+            p += strspn(p, " \t\n");
+            if (!*p)
+                break;
+            aw_field(p);
+            p += strcspn(p, " \t\n");
+            if (*p)
+                *p++ = 0;
+        }
+    } else if (!*sep) {
+        for (; *p; p++)
+            aw_field(aw_copy(&aw.temp, p, 1));
+    } else if (*p && !sep[1]) {
+        char *next;
+        do {
+            next = strchr(p, *sep);
+            aw_field(p);
+            if (next) {
+                *next = 0;
+                p = next + 1;
+            }
+        } while (next);
+    } else if (*p) {
+        if (!aw.last_sep || strcmp(sep, aw.last_sep)) {
+            if (aw.last_sep) {
+                regfree(&aw.sep);
+                free(aw.last_sep);
+                aw.last_sep = NULL;
+            }
+            if (regcomp(&aw.sep, sep, REG_EXTENDED))
+                aw_fail("invalid field separator");
+            aw.last_sep = strdup(sep);
+            if (!aw.last_sep) {
+                regfree(&aw.sep);
+                aw_fail("out of memory");
+            }
+        }
+        regmatch_t match;
+        char *scan = p, *start = p;
+        while (*scan && !regexec(&aw.sep, scan, 1, &match, scan == start ? 0 : REG_NOTBOL)) {
+            if (match.rm_so == match.rm_eo) {
+                if (!scan[match.rm_so])
+                    break;
+                scan += match.rm_eo + 1;
+                continue;
+            }
+            aw_field(p);
+            scan[match.rm_so] = 0;
+            p = scan + match.rm_eo;
+            scan = p;
+        }
+        aw_field(p);
+    }
+    aw_set(aw.nf, aw_num(aw.count - 1));
+}
+
+static void aw_next(void) {
+    const char *p = aw.cursor;
+    for (;;) {
+        p += strspn(p, " \t\r");
+        if (*p == '#')
+            p += strcspn(p, "\n");
+        if (*p != '\\' || p[1] != '\n')
+            break;
+        p += 2;
+    }
+    const char *s = p;
+    unsigned char c = *p;
+    if (!c) {
+        aw.token = 0;
+        aw.word = "";
+        aw.cursor = p;
+        return;
+    }
+    if (isalpha(c) || c == '_') {
+        while (isalnum((unsigned char)*p) || *p == '_')
+            p++;
+        aw.token = AW_WORD;
+        aw.word = aw_copy(&aw.code, s, p - s);
+    } else if (isdigit(c) || (c == '.' && isdigit((unsigned char)p[1]))) {
+        char *end;
+        strtod(p, &end);
+        p = end;
+        aw.token = AW_NUMBER;
+        aw.word = aw_copy(&aw.code, s, p - s);
+    } else if (c == '"') {
+        s = ++p;
+        while (*p && *p != '"') {
+            if (*p == '\\' && p[1])
+                p++;
+            if (*p == '\n')
+                aw_fail("unterminated string");
+            p++;
+        }
+        if (!*p)
+            aw_fail("unterminated string");
+        aw.token = AW_LITERAL;
+        aw.word = aw_unescape(aw_copy(&aw.code, s, p - s));
+        p++;
+    } else {
+        aw.token = c == '\n' ? ';' : c;
+        p++;
+        aw.word = "";
+    }
+    aw.cursor = p;
+}
+static int aw_take(int t) {
+    if (aw.token != t)
+        return 0;
+    aw_next();
+    return 1;
+}
+static void aw_need(int t) {
+    if (!aw_take(t))
+        aw_fail("unexpected token");
+}
+static int aw_keyword(const char *word) { return aw.token == AW_WORD && !strcmp(aw.word, word); }
+static aw_node *aw_new(int op) {
+    aw_node *n = aw_alloc(&aw.code, sizeof(*n));
+    *n = (aw_node){.op = op};
+    return n;
+}
+static aw_node *aw_expr(int min) {
+    if (++aw.depth > 80)
+        aw_fail("expression too deep");
+    aw_node *n = aw_new(aw.token);
+    n->word = aw.word;
+    if (aw.token == AW_WORD) {
+        n->var = aw_lookup(n->word);
+        aw_next();
+    } else if (aw.token == AW_LITERAL || aw.token == AW_NUMBER)
+        aw_next();
+    else if (aw_take('$'))
+        n->a = aw_expr(9);
+    else if (aw_take('(')) {
+        n = aw_expr(1);
+        aw_need(')');
+    } else
+        aw_fail("expected expression");
+    aw.depth--;
+    return n;
+}
+static aw_node *aw_block_parse(void) {
+    aw_need('{');
+    aw_node *block = aw_new(AW_LIST), **tail = &block->a;
+    while (aw.token != '}') {
+        if (aw_take(';'))
+            continue;
+        if (!aw_keyword("print"))
+            aw_fail("expected print");
+        aw_next();
+        aw_node *stmt = aw_new(AW_PRINT);
+        aw_node **arg = &stmt->a;
+        if (aw.token != ';' && aw.token != '}') {
+            do {
+                *arg = aw_expr(1);
+                arg = &(*arg)->next;
+            } while (aw_take(','));
+        }
+        *tail = stmt;
+        tail = &stmt->next;
+        if (aw.token != '}' && !aw_take(';'))
+            aw_fail("expected statement separator");
+    }
+    aw_next();
+    return block;
+}
+static void aw_parse(void) {
+    aw_next();
+    aw_node **tail = &aw.rules;
+    while (aw.token) {
+        if (aw_take(';'))
+            continue;
+        aw_node *r = aw_new(AW_RULE);
+        r->b = aw_block_parse();
+        *tail = r;
+        tail = &r->next;
+    }
+}
+static aw_value aw_eval(aw_node *n) {
+    switch (n->op) {
+    case AW_NUMBER:
+        return aw_num(strtod(n->word, NULL));
+    case AW_LITERAL:
+        return aw_str(n->word);
+    case AW_WORD:
+        return n->var->value;
+    case '$': {
+        double index = aw_double(aw_eval(n->a));
+        if (!isfinite(index) || index < 0)
+            aw_fail("invalid field index");
+        return index >= aw.count ? (aw_value){0} : aw_input(aw.fields[(size_t)index]);
+    }
+    default:
+        aw_fail("unknown expression");
+    }
+}
+static void aw_exec(aw_node *n) {
+    if (n->op == AW_LIST) {
+        for (aw_node *s = n->a; s; s = s->next)
+            aw_exec(s);
+        return;
+    }
+    if (!n->a && aw.count)
+        fputs(aw.fields[0], stdout);
+    for (aw_node *s = n->a; s; s = s->next) {
+        if (s != n->a)
+            fputs(aw_text(aw.ofs->value), stdout);
+        fputs(aw_text(aw_eval(s)), stdout);
+    }
+    fputs(aw_text(aw.ors->value), stdout);
+    if (ferror(stdout))
+        aw_fail("output error");
+}
+
+static o_num o_awk_option(o_bytes name, o_bytes value) {
+    if (aw.ready || aw.error)
+        return 2;
+    if (setjmp(aw.abort))
+        return 2;
+    aw_defaults();
+    char *opt = aw_arg(name), *s = aw_arg(value);
+    if (!strcmp(opt, "F"))
+        aw_set(aw.fs, aw_str(aw_unescape(s)));
+    else if (!strcmp(opt, "v")) {
+        if (!aw_assignment(s))
+            aw_fail("expected name=value");
+    } else
+        aw_fail("unknown option");
+    return 0;
+}
+static o_num o_awk_init(o_bytes program) {
+    if (aw.ready || aw.error)
+        return 2;
+    if (setjmp(aw.abort))
+        return 2;
+    aw_defaults();
+    aw.cursor = aw_arg(program);
+    aw_parse();
+    aw.ready = 1;
+    return 0;
+}
+static o_num o_awk_input(o_bytes path) {
+    if (!aw.ready || aw.error)
+        return 2;
+    if (setjmp(aw.abort))
+        return 2;
+    char *s = aw_arg(path);
+    if (aw_assignment(s))
+        return 0;
+    aw.file = !strcmp(s, "-") ? stdin : fopen(s, "r");
+    if (!aw.file)
+        aw_fail("could not open input");
+    aw_set(aw.filename, aw_str(s));
+    aw_set(aw.fnr, aw_num(0));
+    ssize_t n;
+    while ((n = getline(&aw.line, &aw.line_cap, aw.file)) >= 0) {
+        if (n && aw.line[n - 1] == '\n')
+            aw.line[--n] = 0;
+        if (memchr(aw.line, 0, n))
+            aw_fail("binary record unsupported");
+        aw_set(aw.nr, aw_num(aw_double(aw.nr->value) + 1));
+        aw_set(aw.fnr, aw_num(aw_double(aw.fnr->value) + 1));
+        aw_split(aw.line);
+        for (aw_node *r = aw.rules; r; r = r->next)
+            aw_exec(r->b);
+        aw_clear(&aw.temp);
+    }
+    if (ferror(aw.file))
+        aw_fail("read failed");
+    if (aw.file != stdin)
+        fclose(aw.file);
+    aw.file = NULL;
+    return 0;
+}
+static o_num o_awk_finish(void) {
+    int status = aw.error;
+    if (aw.file && aw.file != stdin)
+        fclose(aw.file);
+    if (aw.last_sep) {
+        regfree(&aw.sep);
+        free(aw.last_sep);
+    }
+    for (aw_var *v = aw.vars; v; v = v->next)
+        free((void *)v->value.text);
+    free(aw.line);
+    free(aw.fields);
+    free(aw.program);
+    aw_clear(&aw.temp);
+    aw_clear(&aw.code);
+    memset(&aw, 0, sizeof aw);
+    return status;
+}
