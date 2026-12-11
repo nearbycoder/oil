@@ -180,10 +180,25 @@ async function benchmarks() {
     ][index];
     chart();
   });
+  let filter = "all";
+  const filters = document.querySelectorAll("[data-tool]");
+  for (const button of filters)
+    button.onclick = () => {
+      filter = button.dataset.tool;
+      for (const option of filters)
+        option.setAttribute("aria-pressed", button === option);
+      chart();
+    };
   let spread = false,
     commands = false;
   function chart() {
-    $("chart").innerHTML = laboratory(results, metric(), spread, commands);
+    $("chart").innerHTML = laboratory(
+      results,
+      metric(),
+      spread,
+      commands,
+      filter,
+    );
     $("spread").hidden = metric() === 3;
     $("measure").textContent =
       metric() === 3

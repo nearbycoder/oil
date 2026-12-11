@@ -88,3 +88,8 @@ for (const metric of metrics.keys()) {
     assert.doesNotMatch(row, /NaN|undefined|Infinity/);
   }
 }
+const filtered = laboratory(cli.results, 0, false, false, "ojq");
+assert.equal(filtered.split('class="bar oil"').length - 1, 2);
+assert.match(filtered, /× Blood/);
+assert.doesNotMatch(filtered, /ogrep/);
+assert.match(laboratory(cli.results, 0, false, false, "ogrep"), /below Blood/);

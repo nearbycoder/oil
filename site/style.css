@@ -959,3 +959,206 @@ footer {
     grid-template-columns: repeat(2, 1fr);
   }
 }
+
+/* The fill width stays linear. Highlights are clipped inside the measured bar. */
+#chart,
+#latency {
+  border: 1px solid #343232;
+  border-radius: 16px;
+  overflow: hidden;
+  background: linear-gradient(130deg, #181715, #111112 35%, #101012);
+}
+.line {
+  padding: 23px 27px;
+  border-color: #ffffff12;
+}
+.line:first-child {
+  border-top: 0;
+}
+.line:hover {
+  background: #ffffff03;
+}
+#chart .line > strong {
+  position: relative;
+  padding-left: 38px;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+}
+.workload {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 22px;
+  height: 22px;
+  color: var(--gold);
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.line .comparison {
+  margin-top: 6px;
+  font: 11px/1.5 var(--mono);
+  letter-spacing: -0.03em;
+}
+.line .ahead {
+  color: #86ddbf;
+}
+.line .behind {
+  color: #d9bde9;
+}
+.bar {
+  --tone: #ffc15a;
+  --start: #c3741c;
+  --glint: #ffe6a8;
+  line-height: 2.05;
+}
+.bar.blood {
+  --tone: #ae99fe;
+  --start: #7355c2;
+  --glint: #dbcaff;
+}
+.bar.native {
+  --tone: #66d7c2;
+  --start: #248d81;
+  --glint: #b6f4e9;
+}
+.bar > span:first-child {
+  color: var(--tone);
+}
+.bar.oil > span:last-child {
+  color: #ffe1aa;
+  font-weight: 600;
+}
+.bar > div {
+  border-radius: 6px;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      transparent 0 calc(25% - 1px),
+      #ffffff18 calc(25% - 1px) 25%
+    ),
+    #ffffff09;
+  box-shadow: inset 0 1px 2px #0007;
+}
+.line .bar i {
+  height: 10px;
+  border-radius: 6px;
+  background:
+    linear-gradient(to bottom, #ffffff42, transparent 42%, #0002),
+    linear-gradient(
+      107deg,
+      var(--start),
+      var(--tone) 58%,
+      var(--glint) 88%,
+      var(--tone)
+    );
+  box-shadow:
+    inset 0 1px #ffffff3b,
+    inset 0 -1px #0003;
+}
+#chart .invocations {
+  margin: 0;
+  border-radius: 0;
+  background: #191818;
+  border-top: 1px solid var(--edge);
+  color: #eee4d6;
+}
+.families {
+  display: flex;
+  gap: 20px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--edge);
+  margin-top: 22px;
+}
+.families button {
+  font: 14px var(--mono);
+  padding: 15px 0;
+  color: #aaa8a4;
+  border-bottom: 2px solid transparent;
+}
+.families button[aria-pressed="true"],
+.families button:hover {
+  color: var(--gold);
+  border-bottom-color: currentColor;
+}
+.legend {
+  margin: 19px 0;
+  gap: 18px;
+}
+.legend b:before {
+  border-radius: 50%;
+}
+.runs,
+.options,
+.picker > button,
+.legend button {
+  background: linear-gradient(165deg, #212122, #151516);
+  border-color: #3a3938;
+  box-shadow: inset 0 1px #ffffff08;
+}
+.runs button[aria-pressed="true"] {
+  background: linear-gradient(#42331d, #312514);
+  box-shadow: inset 0 0 0 1px #806031;
+}
+.options .active {
+  background: #362c1a;
+}
+.picker > button:is(:hover, [aria-expanded="true"]) {
+  border-color: var(--gold);
+}
+.studio {
+  border-color: #413b31;
+  box-shadow:
+    0 16px 70px #0005,
+    0 -8px 70px #fdad2105;
+}
+.toolbar {
+  background: linear-gradient(110deg, #25221f, #19191a 50%);
+  box-shadow: inset 0 1px #ffffff09;
+}
+#value.simple {
+  font: 500 30px var(--mono);
+  color: var(--gold);
+}
+.shell {
+  background: linear-gradient(115deg, #191814, #101011);
+  color: #ffe8bb;
+}
+@media (min-width: 761px) {
+  #chart .line {
+    grid-template-columns: minmax(213px, 23%) minmax(0, 1fr);
+  }
+}
+@media (max-width: 760px) {
+  .line {
+    padding: 18px 14px;
+  }
+  #chart .line > strong {
+    padding-left: 27px;
+    display: flex;
+    gap: 4px 8px;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .workload {
+    width: 18px;
+    height: 18px;
+  }
+  .line .comparison {
+    margin: 0;
+  }
+  .families {
+    gap: 0;
+    justify-content: space-between;
+  }
+  .families button {
+    font-size: 12px;
+  }
+  .bar {
+    gap: 7px;
+    font-size: 12px;
+  }
+  .legend {
+    gap: 12px;
+  }
+}

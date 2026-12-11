@@ -105,3 +105,25 @@ python3 bench/chart.py out/tools.json > out/comparison.html
 ```
 
 Omit `--fetch-blood` to compare only with local incumbents and avoid downloads. The harness leaves system tools and aliases unchanged.
+## Track performance during changes
+
+Keep the last accepted general run intact while testing a change.
+
+```sh
+python3 bench/run.py --cli --fetch-blood --core 6 --runs 31 >out/candidate.json
+python3 bench/gaps.py out/candidate.json >out/gaps.json
+```
+
+The report lists every workload, sorted by Oil's excess milliseconds over Blood.
+The check fails if a lead is lost or the Oil median grows by more than 5%
+(configurable with `--margin`). Repeat noisy measurements before diagnosing
+a regression. Use `--require-wins` for the stricter goal of beating Blood
+on every workload. For each accepted change retain its results, output
+verification and the reason for any new losses.
+
+The first general run flags seven gaps. Profile JSON parsing and filter
+execution on both jq cases, then field splitting and numeric conversion
+for CSV and TSV. Check per-entry system calls and sort costs for both
+fd cases, then measure formatting cost on numbered search. These are
+hypotheses to test. Re-run the same general commands with the full
+correctness suite before counting an improvement.
