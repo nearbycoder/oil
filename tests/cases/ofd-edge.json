@@ -1,0 +1,226 @@
+[
+  {
+    "name": "ofd exact matches literal metacharacters without accepting suffixes",
+    "args": ["--exact", "app[2].rs"],
+    "files": {
+      "app[2].rs": "",
+      "src/App[2].RS": "",
+      "pre-app[2].rs": "",
+      "app2.rs": "",
+      "app[2].rs.old": ""
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd fixed conjunction treats both punctuation operands literally",
+    "args": ["-F", "dev+", "--and", "[ci]"],
+    "files": {"dev+[ci]": "", "[ci]-dev+": "", "dev-ci": "", "dev+c": "", "[ci]": ""},
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd uppercase conjunct activates smart case across all patterns",
+    "args": ["^lib", "--and", "Test"],
+    "files": {"libTest": "", "LibTest": "", "libtest": "", "libTest2": "", "lib": ""},
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd ignore case wins after a conflicting case flag in one cluster",
+    "args": ["-si", "^API$"],
+    "files": {"API": "", "Api": "", "api": "", "src/api-doc": ""},
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd Unicode script property and scalar length select Greek basenames",
+    "args": ["-s", "^\\p{Greek}{2}\\.rs$"],
+    "files": {"Δλ.rs": "", "ΛΣ.rs": "", "λx.rs": "", "λλλ.rs": "", "测试.rs": ""},
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd case folding is scoped to an inline regex group",
+    "args": ["-s", "^(?i:readme)\\.MD$"],
+    "files": {"Readme.MD": "", "readme.MD": "", "Readme.md": "", "README.md": ""},
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd regex mode supersedes an earlier glob",
+    "args": ["-g", "--regex", "^(one|two)\\d+$"],
+    "files": {"one1": "", "TWO22": "", "one": "", "three3": "", "01": ""},
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd glob conjunction applies both wildcards to the basename",
+    "args": ["-g", "*.log", "--and", "run-??.*"],
+    "files": {
+      "run-01.log": "",
+      "src/run-ab.LOG": "",
+      "run-1.log": "",
+      "run-01.txt": "",
+      "last.log": ""
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd escaped glob brackets and stars denote literal filename characters",
+    "args": ["-g", "sample\\[1\\]\\*"],
+    "files": {"sample[1]*": "", "sample1*": "", "sample1.txt": "", "sample[1]abc": ""},
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd recursive glob anchors a source path below an explicit root",
+    "args": ["-pg", "**/src/**/{lib,main}.rs", "pkg"],
+    "files": {
+      "pkg/src/lib.rs": "",
+      "pkg/src/bin/main.rs": "",
+      "pkg/lib.rs": "",
+      "src/main.rs": "",
+      "pkg/src/main.rs.old": ""
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd lookahead syntax is rejected before traversal",
+    "args": ["foo(?=bar)"],
+    "files": {"foo": "", "foobar": ""},
+    "status": 1
+  },
+  {
+    "name": "ofd backreferences are rejected even when a filename would match",
+    "args": ["^(ab)\\1$"],
+    "files": {"abab": "", "ab": ""},
+    "status": 1
+  },
+  {
+    "name": "ofd basename searches reject directory separators",
+    "args": ["src/main"],
+    "files": {"src/main": "", "docs/src/main": ""},
+    "status": 1
+  },
+  {
+    "name": "ofd extension folding is independent of case-sensitive name matching",
+    "args": ["-s", "^mod", "-e", ".RS"],
+    "files": {
+      "mod.rs": "",
+      "mod.RS": "",
+      "MOD.rs": "",
+      "module.rſ": "",
+      "mod.rs.bak": "",
+      "module.txt": ""
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd compound extension requires a nonempty stem before its dot",
+    "args": ["-Htf", "-e", "..tar.gz"],
+    "files": {
+      ".tar.gz": "",
+      "tar.gz": "",
+      "archive.tar.gz": "",
+      ".backup.TAR.GZ": "",
+      "a.gz": ""
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd extension punctuation stays literal for every repeated filter",
+    "args": ["-tf", "-e", "c++", "-e", "[cfg]"],
+    "files": {
+      "a.c++": "",
+      "b.[cfg]": "",
+      "c.c": "",
+      "d.f": "",
+      "e.cc": "",
+      "f.c++.old": ""
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd empty directory selection accounts for ignored physical children",
+    "args": ["-te", "-td"],
+    "files": {
+      ".ignore": "*.tmp\n",
+      "work/data.tmp": "",
+      "with-dot/.keep": "",
+      "blank": ""
+    },
+    "dirs": ["vacant", "sub/empty"],
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd empty files and directories share the empty filter on a type union",
+    "args": ["-te", "-tf", "-td"],
+    "files": {"zero": "", "bytes": "a", "child/leaf": ""},
+    "dirs": ["empty"],
+    "symlinks": {"link": "zero"},
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd size bounds include both edges across decimal and binary units",
+    "args": ["-S+1k", "--size", "-1KiB"],
+    "sparse": {
+      "below": 999,
+      "decimal": 1000,
+      "between": 1010,
+      "binary": 1024,
+      "above": 1025
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd exact sparse size exceeds the unsigned 32 bit boundary",
+    "args": ["-tf", "--size=4GiB"],
+    "sparse": {"below": 4294967295, "edge": 4294967296, "above": 4294967297},
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd byte size filtering includes separate hard link names",
+    "args": ["-tf", "-S3b"],
+    "files": {"a": "abc", "b": "é", "d/e": "éx"},
+    "hardlinks": {"other/a": "a"},
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd size filtering follows file links only in follow mode",
+    "args": ["-Ltf", "-S5b"],
+    "files": {"payload": "12345", "short": "x"},
+    "symlinks": {"p": "payload", "alias": "short", "broken": "none"},
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd fractional file size units are invalid",
+    "args": ["-S", "1.5MiB"],
+    "sparse": {"file": 1572864},
+    "status": 2
+  },
+  {
+    "name": "ofd file modification times fall between epoch and a future zone offset",
+    "args": ["-tf", "--newer=@0", "--older=2099-01-01T00:00:00+04:30"],
+    "files": {"file": "", "lib/dep": ""},
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd invalid leap day is rejected as a change cutoff",
+    "args": ["--changed-before", "2023-02-29"],
+    "files": {"file": ""},
+    "status": 1
+  }
+]
