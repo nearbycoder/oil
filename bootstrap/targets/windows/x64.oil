@@ -1,0 +1,99 @@
+// RIP-relative displacements are measured from the next instruction.
+fn pc() -> u64 needs { native } { add(rva(0), sub(pos(), raw(0))) }
+
+fn relative(dest: u64) -> unit needs { native } {
+    word(sub(dest, add(pc(), 4)))
+}
+
+fn win_call(slot: u64) -> unit needs { native } {
+    code("ff15");
+    relative(add(rva(2), add(64, mul(slot, 8))))
+}
+
+fn branch(op: bytes) -> u64 needs { native } {
+    code(op);
+    let site = pos();
+    word(0);
+    site
+}
+
+fn resolve(site: u64) -> unit needs { native } {
+    let here = pos();
+    let dest = pc();
+    seek(site);
+    relative(dest);
+    seek(here)
+}
+
+fn exit_code(n: u64) -> unit needs { native } {
+    emit(185); word(n);
+    win_call(2);
+    emit(204)
+}
+
+// Win64 arguments are RCX = handle, RDX = bytes and R8D = length.
+// Keep all three in local slots across WriteFile. Never spin on zero progress.
+fn writer() -> unit needs { native } {
+    set(13, pc());
+    code("4883ec48");
+    code("48894c242848895424304489442438");
+    code("48c744242000000000");
+    let loop = pc();
+    code("488b4c2428488b542430448b4424384c8d4c243c");
+    win_call(1);
+    code("85c0");
+    let failed = branch("0f84");
+    code("8b44243c85c0");
+    let stalled = branch("0f84");
+    code("480144243029442438");
+    code("0f87"); relative(loop);
+    let excessive = branch("0f82");
+    code("4883c448c3");
+    resolve(failed);
+    resolve(stalled);
+    resolve(excessive);
+    exit_code(2)
+}
+
+fn send() -> unit needs { native } {
+    code("488b4c2440e8");
+    relative(cell(13))
+}
+
+fn program() -> unit needs { native } {
+    seek(raw(0));
+    code("4883ec68");
+    // GetStdHandle(STD_OUTPUT_HANDLE), retained above the caller home area.
+    code("b9f5ffffff"); win_call(0);
+    code("4889442440");
+    for i in range(cell(3)) {
+        let d = descriptor(i);
+        code("488d15"); relative(add(rva(1), cell(add(d, 1))));
+        code("41b8"); word(cell(add(d, 2)));
+        send()
+    };
+    exit_code(cell(5));
+    writer()
+}
+
+fn compile() -> unit needs { native } {
+    // Measure the code, lay out the remaining sections, then resolve every
+    // RVA in a second pass. Instruction widths never depend on addresses.
+    layout(0, 0, 0);
+    program();
+    let size = sub(pos(), raw(0));
+    layout(0, size, size);
+    layout(1, cell(4), cell(4));
+    layout(2, 512, 512);
+    layout(3, 40, 40);
+    layout(4, 12, 12);
+    set(12, add(raw(4), span(4)));
+    require(cell(12) <= 3394304, "PE image too large");
+    program();
+    require(pos() == add(raw(0), size), "PE layout changed");
+    seek(raw(1));
+    for i in range(cell(4)) { emit(cell(add(500000, i))) };
+    imports();
+    metadata();
+    headers()
+}

@@ -1,0 +1,140 @@
+// The staged image starts at cell 800000. The cursor is a file offset.
+// File alignment is 512 bytes and each section starts on a 4 KiB page.
+fn pos() -> u64 needs { native } { cell(11) }
+fn seek(p: u64) -> unit needs { native } { set(11, p) }
+
+fn emit(b: u64) -> unit needs { native } {
+    require(pos() < 3394304, "PE image too large");
+    set(add(800000, pos()), b & 255);
+    inc(11)
+}
+
+fn half(n: u64) -> unit needs { native } { emit(n); emit(n / 256) }
+fn word(n: u64) -> unit needs { native } { half(n); half(n / 65536) }
+fn quad(n: u64) -> unit needs { native } { word(n); word(n / 4294967296) }
+
+fn text(s: bytes) -> unit needs { native } {
+    for i in range(len(s)) { emit(byte_or(s, i, 0)) }
+}
+
+fn hex_digit(c: u64) -> u64 {
+    if c < 58 { sub(c, 48) } else { sub(c, 87) }
+}
+
+fn code(s: bytes) -> unit needs { native } {
+    for i in range(len(s) / 2) {
+        let p = mul(i, 2);
+        emit(add(mul(hex_digit(byte_or(s, p, 0)), 16), hex_digit(byte_or(s, add(p, 1), 0))))
+    }
+}
+
+fn file_span(n: u64) -> u64 { mul(add(n, 511) / 512, 512) }
+fn pages(n: u64) -> u64 { mul(add(n, 4095) / 4096, 4096) }
+
+// Each section has virtual address, virtual size, file offset and raw size.
+// The next section begins immediately after its aligned predecessor.
+fn table(i: u64) -> u64 { add(32, mul(i, 4)) }
+fn rva(i: u64) -> u64 needs { native } { cell(table(i)) }
+fn vsize(i: u64) -> u64 needs { native } { cell(add(table(i), 1)) }
+fn raw(i: u64) -> u64 needs { native } { cell(add(table(i), 2)) }
+fn span(i: u64) -> u64 needs { native } { cell(add(table(i), 3)) }
+
+fn layout(i: u64, size: u64, bytes_on_disk: u64) -> unit needs { native } {
+    let slot = table(i);
+    if i == 0 {
+        set(slot, 4096);
+        set(add(slot, 2), 1024)
+    } else {
+        let prev = sub(i, 1);
+        set(slot, add(rva(prev), pages(vsize(prev))));
+        set(add(slot, 2), add(raw(prev), span(prev)))
+    };
+    set(add(slot, 1), size);
+    set(add(slot, 3), file_span(bytes_on_disk))
+}
+
+fn section(i: u64, name: bytes, flags: u64) -> unit needs { native } {
+    let start = pos();
+    text(name);
+    seek(add(start, 8));
+    word(vsize(i)); word(rva(i)); word(span(i)); word(raw(i));
+    word(0); word(0); word(0); word(flags)
+}
+
+fn directory(address: u64, size: u64) -> unit needs { native } {
+    word(address); word(size)
+}
+
+fn headers() -> unit needs { native } {
+    seek(0);
+    text("MZ");
+    seek(60);
+    word(64);
+    text("PE"); half(0);
+    half(34404); half(5);
+    word(0); word(0); word(0);
+    half(240); half(34);
+    // PE32+ optional header, no timestamp or external symbol table.
+    half(523); half(1);
+    word(span(0));
+    word(sub(cell(12), raw(1)));
+    word(0);
+    word(rva(0)); word(rva(0));
+    quad(5368709120);
+    word(4096); word(512);
+    word(6); word(0); word(6); word(0);
+    word(add(rva(4), 4096));
+    word(1024); word(0);
+    half(3); half(33120);
+    quad(1048576); quad(4096); quad(1048576); quad(4096);
+    word(0); word(16);
+    let dirs = pos();
+    seek(add(dirs, 8)); directory(rva(2), 40);
+    seek(add(dirs, 24)); directory(rva(3), 24);
+    seek(add(dirs, 40)); directory(rva(4), 12);
+    seek(add(dirs, 96)); directory(add(rva(2), 64), 32);
+    seek(add(dirs, 128));
+    section(0, ".text", 1610612768);
+    section(1, ".rdata", 1073741888);
+    section(2, ".idata", 3221225536);
+    section(3, ".pdata", 1073741888);
+    section(4, ".reloc", 1107296320);
+    require(pos() <= raw(0), "PE headers overlap code")
+}
+
+// The loader resolves each import by name through matching 64-bit lookup
+// and address tables. Unwritten cells supply zero hints and terminators.
+fn import_name(i: u64, name: bytes) -> unit needs { native } {
+    let offset = add(288, mul(i, 32));
+    seek(add(raw(2), add(offset, 2)));
+    text(name);
+    let entry = add(rva(2), offset);
+    seek(add(raw(2), add(64, mul(i, 8)))); quad(entry);
+    seek(add(raw(2), add(160, mul(i, 8)))); quad(entry)
+}
+
+fn imports() -> unit needs { native } {
+    seek(raw(2));
+    word(add(rva(2), 160)); word(0); word(0);
+    word(add(rva(2), 256)); word(add(rva(2), 64));
+    seek(add(raw(2), 256)); text("KERNEL32.dll");
+    import_name(0, "GetStdHandle");
+    import_name(1, "WriteFile");
+    import_name(2, "ExitProcess")
+}
+
+fn unwind(frame: u64) -> unit needs { native } {
+    // Version 1, a four-byte prologue and one UWOP_ALLOC_SMALL.
+    emit(1); emit(4); emit(1); emit(0);
+    emit(4); emit(add(2, mul(sub(frame / 8, 1), 16))); half(0)
+}
+
+fn metadata() -> unit needs { native } {
+    seek(raw(3));
+    word(rva(0)); word(cell(13)); word(add(rva(3), 24));
+    word(cell(13)); word(add(rva(0), vsize(0))); word(add(rva(3), 32));
+    unwind(104); unwind(72);
+    // Code and data references are all relative. The relocation directory
+    // contains one page block with two ABSOLUTE padding entries.
+    seek(raw(4)); word(rva(0)); word(12); word(0)
+}

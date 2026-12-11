@@ -1,0 +1,168 @@
+"""Offline structural checks. Optionally execute generated images in an isolated Wine prefix."""
+import os
+import shutil
+import struct
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+
+
+def check_pe(blob):
+    def unpack(code, offset):
+        return struct.unpack_from("<" + code, blob, offset)
+
+    def word(offset):
+        return unpack("I", offset)[0]
+
+    def zstr(offset):
+        return blob[offset:blob.index(b"\0", offset)].decode("ascii")
+
+    assert blob[:2] == b"MZ"
+    pe = word(60)
+    assert blob[pe:pe + 4] == b"PE\0\0"
+    assert unpack("HHIIIHH", pe + 4) == (0x8664, 5, 0, 0, 0, 240, 0x22)
+    opt = pe + 24
+    assert unpack("H", opt) == (0x20B,)
+    assert unpack("QII", opt + 24) == (0x140000000, 4096, 512)
+    assert unpack("HH", opt + 68) == (3, 0x8160)
+    assert word(opt + 108) == 16
+    sections = {}
+    file_pos, address = word(opt + 60), 4096
+    assert file_pos % 512 == 0 and file_pos >= opt + 240 + 5 * 40
+    for i, (name, flags) in enumerate([
+        (".text", 0x60000020), (".rdata", 0x40000040), (".idata", 0xC0000040),
+        (".pdata", 0x40000040), (".reloc", 0x42000040)
+    ]):
+        at = opt + 240 + i * 40
+        assert zstr(at) == name and word(at + 36) == flags
+        size, rva, raw_size, raw = unpack("IIII", at + 8)
+        assert (raw, rva) == (file_pos, address)
+        assert raw_size % 512 == 0 and 0 < size <= raw_size
+        assert not any(blob[raw + size:raw + raw_size])
+        sections[name] = (rva, size, raw)
+        file_pos += raw_size
+        address += (size + 4095) & ~4095
+    assert len(blob) == file_pos and word(opt + 56) == address
+    assert word(opt + 16) == sections[".text"][0]
+    assert word(opt + 4) == sections[".rdata"][2] - sections[".text"][2]
+    assert word(opt + 8) == len(blob) - sections[".rdata"][2]
+
+    def entry(index):
+        return unpack("II", opt + 112 + index * 8)
+
+    imports, import_size, raw = sections[".idata"]
+
+    def imp(rva, size):
+        assert imports <= rva <= imports + import_size - size
+        return raw + rva - imports
+
+    assert entry(1) == (imports, 40)
+    assert entry(12) == (imports + 64, 32)
+    ilt, stamp, chain, dll, iat = unpack("5I", raw)
+    assert stamp == chain == 0 and iat == entry(12)[0]
+    assert zstr(imp(dll, 13)) == "KERNEL32.dll"
+    assert not any(blob[raw + 20:raw + 40])
+    for i, symbol in enumerate(["GetStdHandle", "WriteFile", "ExitProcess", None]):
+        lookup, = unpack("Q", imp(ilt + 8 * i, 8))
+        assert unpack("Q", imp(iat + 8 * i, 8)) == (lookup,)
+        if symbol:
+            p = imp(lookup, len(symbol) + 3)
+            assert unpack("H", p) == (0,) and zstr(p + 2) == symbol
+        else:
+            assert lookup == 0
+
+    code, size, start = sections[".text"]
+    unwind, length, offset = sections[".pdata"]
+    assert entry(3) == (unwind, 24) and length == 40
+    current = code
+    for i, frame in enumerate([104, 72]):
+        begin, end, info = unpack("III", offset + 12 * i)
+        assert current == begin < end and info == unwind + 24 + 8 * i
+        pc = start + begin - code
+        assert blob[pc:pc + 4] == bytes([0x48, 0x83, 0xEC, frame])
+        assert unpack("8B", offset + info - unwind) == (
+            1, 4, 1, 0, 4, ((frame // 8 - 1) << 4) | 2, 0, 0)
+        current = end
+    assert current == code + size
+    reloc, length, offset = sections[".reloc"]
+    assert entry(5) == (reloc, 12) and length == 12
+    assert unpack("3I", offset) == (code, 12, 0)
+
+
+def run(folder, host):
+    runners = {host: [folder / ("pe-" + host)]}
+    if host == "x64" and os.getenv("QEMU_AARCH64"):
+        runners["arm64"] = [os.environ["QEMU_AARCH64"], folder / "pe-arm64"]
+    wine = os.getenv("WINE") or shutil.which("wine")
+    env = {**os.environ, "WINEPREFIX": str(folder / "wine"), "WINEDEBUG": "-all",
+           "WINEDLLOVERRIDES": "winemenubuilder.exe=d"}
+    env.pop("DISPLAY", None)
+    env.pop("WAYLAND_DISPLAY", None)
+    good = [
+        ((HERE / "hello.oil").read_bytes(), b"Oil on Windows 42\n", 7),
+        (b"fn main()->unit {}", b"", 0),
+        (b'fn main()->unit needs{native}{process_exit(511)}', b"", 255),
+        (b'fn main()->unit needs{stdout}{// test\nwrite("");print("");'
+         b'write(00009);print(18446744073709551615);print("A\\r\\n\\t\\\\\\"")}',
+         b'\n918446744073709551615\nA\r\n\t\\"\n', 0),
+        (b'fn main()->unit needs{stdout}{print("' + b'a' * 65537 + b'")}',
+         b'a' * 65537 + b'\n', 0),
+        (b'fn main()->unit needs{stdout}{' + b'write("abc");' * 500 + b'}',
+         b'abc' * 500, 0),
+    ]
+    bad = [
+        b"", b"fn main()->bool{true}", b"fn main()->unit{print(0)}",
+        b"fn main()->unit needs{stdout,stdout}{}", b"fn main()->unit{process_exit(1)}",
+        b"fn main()->unit needs{native}{process_exit(1);process_exit(2)}",
+        b"fn main()->unit needs{stdout}{write(18446744073709551616)}",
+        b'fn main()->unit needs{stdout}{print("broken)}',
+        b'fn main()->unit needs{stdout}{print("a\0b")}',
+        b'fn main()->unit needs{stdout}{print("\\q")}',
+        b"fn main()->unit{} fn other()->unit{}", b"fn main()->unit{}" + b" " * 262144,
+        b"fn main()->unit needs{stdout}{print(1)write(2)}",
+        b"fn main()->unit needs{stdout}{print(1x)}",
+    ]
+    source = folder / "in file.oil"
+    artifact = folder / "my program.exe"
+
+    def compile_image(command, expected):
+        result = subprocess.run([*command, "build", source, "-o", artifact],
+                                capture_output=True, timeout=15)
+        assert result.returncode == expected and not result.stdout, result
+        return result.stderr
+
+    for index, (program, output, status) in enumerate(good):
+        source.write_bytes(program)
+        images = []
+        for command in runners.values():
+            assert not compile_image(command, 0)
+            images.append(artifact.read_bytes())
+            check_pe(images[-1])
+            assert images[-1] == images[0]
+            compile_image(command, 2)
+            assert artifact.read_bytes() == images[0]
+            artifact.unlink()
+        artifact.write_bytes(images[0])
+        if shutil.which("llvm-readobj"):
+            subprocess.run(["llvm-readobj", "--coff-imports", "--unwind", artifact],
+                           check=True, stdout=subprocess.DEVNULL, timeout=10)
+        if wine:
+            result = subprocess.run([wine, artifact], env=env, capture_output=True, timeout=60)
+            assert (result.returncode, result.stdout) == (status, output), (index, result)
+        artifact.unlink()
+    for program in bad:
+        source.write_bytes(program)
+        messages = [compile_image(command, 2) for command in runners.values()]
+        assert not artifact.exists() and len(set(messages)) == 1 and messages[0], messages
+    if wine:
+        server = Path(shutil.which(wine)).with_name("wineserver")
+        if server.exists():
+            subprocess.run([server, "-w"], env=env, check=True, timeout=30)
+    print(f"Verified {len(good)} Windows x64 images and {len(bad)} rejections on {', '.join(runners)}")
+    print("Windows x64 execution passed under Wine" if wine else "SKIP Wine execution (set WINE)")
+
+
+if __name__ == "__main__":
+    run(Path(sys.argv[1]), sys.argv[2])

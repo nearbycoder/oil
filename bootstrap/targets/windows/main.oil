@@ -1,0 +1,15 @@
+fn main() -> unit needs { args, fs, native, stdout } {
+    require(argc() == 4 && equal(arg(0), "build") && equal(arg(2), "-o"), "usage: oil-pe build source.oil -o program.exe");
+    match file_read(arg(1), 1024, 262144) {
+        ok(size) { set(1, size) }
+        err(code) { let ignored = fault("source read errno", code); }
+    };
+    parse();
+    compile();
+    let created = redirect(arg(3), 1);
+    for page in range(add(cell(12), 4095) / 4096) {
+        let offset = mul(page, 4096);
+        let left = sub(cell(12), offset);
+        let sent = write_cells(add(800000, offset), if left < 4096 { left } else { 4096 });
+    }
+}

@@ -1,0 +1,5 @@
+fn main() -> unit needs { stdout, native } {
+    write("Oil on Windows ");
+    print(42);
+    process_exit(7)
+}

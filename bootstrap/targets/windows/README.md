@@ -1,0 +1,58 @@
+# Windows x64 console target
+
+This standalone experiment builds a Windows PE32+ console program from a
+small Oil source file. The generator itself runs on Linux x64 or ARM64.
+The normal bootstrap compiler still accepts Linux targets only.
+
+From the Oil repository root, use a fresh directory for the output.
+
+```sh
+d=$(mktemp -d)
+p=bootstrap/targets/windows
+bootstrap/seeds/oil-linux-x64 build "$p/source.oil" "$p/pe.oil" "$p/x64.oil" "$p/main.oil" -o "$d/oil-pe"
+"$d/oil-pe" build "$p/hello.oil" -o "$d/hello.exe"
+```
+
+On an ARM64 Linux host use `oil-linux-arm64` to build the same generator.
+Copy `hello.exe` to Windows x64 or run it under Wine. The expected stdout
+is `Oil on Windows 42` followed by LF, with exit status 7.
+
+## Supported input
+
+The [example](hello.oil) uses a parameterless `fn main() -> unit`.
+Declare `stdout` to use `write` and `print` with unsigned decimal u64
+literals and NUL-free strings. Supported escapes are newline, carriage
+return, tab, quote and backslash. A final `process_exit` accepts a decimal
+u64 and requires `native`. It uses the low eight bits. Ordinary return
+exits with zero. The generator accepts line comments. It rejects other
+syntax and missing effects before creating the executable. Both source
+and destination paths are Linux paths at build time. Existing output
+paths are refused.
+
+Source size is bounded to 262,144 bytes. The emitter allows 32,768
+output operations, a 300,000-byte literal pool and a 3,394,304-byte
+staged image. It writes in 4 KiB pages after checking the program. A
+write failure may leave a partial file.
+
+## Implementation and verification
+
+[The parser](source.oil) builds an ordered list of statements. The
+[instruction emitter](x64.oil) measures code, then resolves addresses
+after [PE layout](pe.oil). Oil writes all headers, sections, imports and
+unwind records directly. Generated code uses the
+[Win64 calling convention](https://learn.microsoft.com/en-us/cpp/build/x64-calling-convention?view=msvc-170)
+and Windows system APIs. The generator requires no linker or Windows SDK.
+The executable requires no C runtime. Output uses WriteFile on the standard
+output handle, retrying partial writes and exiting 2 on errors. Output is
+raw bytes, including when redirected. Terminal display depends on the
+console encoding.
+
+Run `bootstrap/targets/windows/verify.sh` with Python 3 and Linux Oil.
+The independent verifier checks [PE32+](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format)
+sections, file and page alignment, directory bounds, import names,
+unwind records, permissions, deterministic output and source rejection.
+When available, llvm-readobj also parses each image. Set `QEMU_AARCH64`
+to a user-mode emulator on x64 for byte identity across both Linux seeds.
+With `wine` on PATH or `WINE` set to the executable, the verifier runs
+the images in a temporary prefix and checks output and status. Native
+Windows execution and a compiler hosted on Windows remain unverified.

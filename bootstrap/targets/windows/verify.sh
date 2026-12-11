@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# The generator itself depends only on the corresponding Linux Oil seed.
+set -euo pipefail
+cd "$(dirname "$0")"
+case "$(uname -m)" in
+    x86_64) host=x64 ;;
+    aarch64) host=arm64 ;;
+    *) echo 'Need Linux x64 or ARM64' >&2; exit 1 ;;
+esac
+d=$(mktemp -d)
+trap 'rm -rf "$d"' EXIT
+sources=(source.oil pe.oil x64.oil main.oil)
+seed="../../seeds/oil-linux-$host"
+for target in x64 arm64; do
+    "$seed" build "${sources[@]}" -o "$d/pe-$target" --target "linux-$target"
+done
+if [[ $host == x64 && -n ${QEMU_AARCH64:-} ]]; then
+    for target in x64 arm64; do
+        "$QEMU_AARCH64" ../../seeds/oil-linux-arm64 build "${sources[@]}" \
+            -o "$d/rebuilt-$target" --target "linux-$target"
+        cmp "$d/rebuilt-$target" "$d/pe-$target"
+    done
+fi
+python3 verify.py "$d" "$host"
