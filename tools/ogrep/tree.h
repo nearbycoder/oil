@@ -6,6 +6,18 @@
 #include <strings.h>
 #include "types.h"
 
+static o_num o_tree_pcre2_version(void) {
+    PCRE2_UCHAR version[128];
+    int size = pcre2_config(PCRE2_CONFIG_VERSION, NULL);
+    uint32_t jit;
+    if (size < 1 || (size_t)size > sizeof version ||
+        pcre2_config(PCRE2_CONFIG_VERSION, version) < 0 || pcre2_config(PCRE2_CONFIG_JIT, &jit) < 0)
+        return 2;
+    // The linked library may differ from the one used by system ripgrep.
+    version[strcspn((const char *)version, " ")] = 0;
+    return printf("PCRE2 %s is available (JIT is %savailable)\n", version, jit ? "" : "not ") < 0 ? 2 : 0;
+}
+
 typedef struct ot_rule {
     struct ot_rule *next;
     pcre2_code *code;

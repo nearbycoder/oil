@@ -29,3 +29,7 @@ fn test_encoding_options() -> bool {
 fn test_path_lists() -> bool {
     takes_value("in") && takes_value("in0") && path_list("in0") && !path_list("file") && !path_list("regexp")
 }
+
+fn test_information() -> bool {
+    information(short_name("h")) == 1 && information(short_name("V")) == 2 && information("pcre2-version") == 3 && information("versioned") == 0
+}

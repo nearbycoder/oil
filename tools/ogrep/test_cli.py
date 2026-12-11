@@ -44,6 +44,35 @@ def verify(binary):
             if "--no-messages" in args and actual.stderr:
                 raise AssertionError((args, actual.stderr))
 
+        # Branding and linked PCRE2 versions vary. Compare statuses, then
+        # check which action won and that no search results were appended.
+        info = [
+            (["-h"], b"Usage: ogrep"), (["--help"], b"Usage: ogrep"),
+            (["--version"], b"ogrep (Oil)"), (["-V"], b"ogrep (Oil)"),
+            (["-nhV"], b"ogrep (Oil)"), (["-Vh"], b"Usage: ogrep"),
+            (["one", "--help", "missing"], b"Usage: ogrep"),
+            (["--json", "--version"], b"ogrep (Oil)"),
+            (["--type-list", "--help"], b"Usage: ogrep"),
+            (["--pcre2-version"], b"PCRE2 "),
+            (["--help", "--pcre2-version"], b"PCRE2 "),
+        ]
+        for args, prefix in info:
+            for command in [["rg", "--no-config"], [binary]]:
+                result = subprocess.run(
+                    [*command, *args], input=SAMPLE, cwd=root, capture_output=True, timeout=10
+                )
+                assert result.returncode == 0 and not result.stderr, result
+            assert result.stdout.startswith(prefix), result
+            if prefix == b"Usage: ogrep":
+                assert b"--files" in result.stdout and b"--type-list" in result.stdout
+            else:
+                assert result.stdout.count(b"\n") == 1, result
+        check("--", "--help", data=b"--help\n")
+        check("-e", "--version", data=b"--version\n")
+        check("--version=invalid")
+        check("--help=")
+        check("--help", "--unknown")
+        check("-nhX")
         check("one")
         check("absent")
         check("one", "-")
@@ -314,7 +343,7 @@ def verify(binary):
             check("--in0", "-", "--files", "-0", data=b"more\0line\nbreak\0")
             check("--in0", "-", "one", data=b"line\nbreak\0more")
             check("--in", "-", "one", data=b"-\n")
-        print(f"{count} ogrep CLI parity checks passed")
+        print(f"{count} ogrep CLI parity checks and {len(info)} information checks passed")
 
 
 if __name__ == "__main__":
