@@ -49,6 +49,11 @@ reject 'fn main() -> unit { let x = 18446744073709551616; }' 'integer overflow'
 reject 'fn main() -> unit { let x = "open; }' 'unterminated'
 reject 'fn main() -> unit { let x = main(); }' 'forward'
 reject 'fn main() -> unit { let x = 1; let x = 2; }' 'shadowed'
+printf 'fn base() -> u64 { 19 } // last line' >"$d/base.oil"
+printf 'fn main() -> unit needs { stdout } { print(base()) }' >"$d/app.oil"
+"$first" check "$d/base.oil" "$d/app.oil"
+"$first" build "$d/base.oil" "$d/app.oil" -o "$d/app" --target "$host"
+test "$("$d/app")" = 19
 "$first" build effects.oil -o "$d/effects" --target "$host"
 expected=$'ready\n7\ndelivered\n42\n7'
 test "$("$d/effects")" = "$expected"

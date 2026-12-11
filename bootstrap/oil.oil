@@ -489,7 +489,14 @@ fn decimal(c: u64) -> bool {
 }
 
 fn read_input() -> unit needs { native, stdin } {
-    for i in range(262145) {
+    let start = cell(3);
+    require(start <= 262144, "combined source too large", start);
+    if start != 0 {
+        put(10000, sub(start, 1), 10)
+    };
+    set(3, 0);
+    for n in range(sub(262145, start)) {
+        let i = add(start, n);
         if cell(3) == 0 {
             let c = read_byte();
             if c == 256 {
@@ -1456,21 +1463,37 @@ fn compile() -> unit needs { native } {
 fn main() -> unit needs { native, args, fs, stdin, stdout } {
     let checking = equal(arg(0), "check");
     let building = equal(arg(0), "build");
-    require(argc() == 0 || (checking && argc() == 2) || (building && (argc() == 4 || argc() == 6) && equal(arg(2), "-o")), "usage: oil build source -o destination [--target linux-arm64] or oil check source", 0);
-    if argc() == 6 {
-        require(equal(arg(4), "--target") && (equal(arg(5), "linux-x64") || equal(arg(5), "linux-arm64")), "unsupported target", 0);
-        if equal(arg(5), "linux-arm64") {
+    let explicit = building && equal(arg(sub(argc(), 2)), "--target");
+    let end = if explicit {
+        sub(argc(), 2)
+    } else {
+        argc()
+    };
+    require(argc() == 0 || (checking && argc() >= 2) || (building && end >= 4 && equal(arg(sub(end, 2)), "-o")), "usage: oil build sources... -o destination [--target linux-arm64] or oil check sources...", 0);
+    if explicit {
+        let target = arg(add(end, 1));
+        require(equal(target, "linux-x64") || equal(target, "linux-arm64"), "unsupported target", 0);
+        if equal(target, "linux-arm64") {
             set(2, 1)
         }
     };
-    if argc() != 0 {
-        let input = redirect(arg(1), 0);
+    if argc() == 0 {
+        read_input()
+    } else {
+        let count = if checking {
+            sub(end, 1)
+        } else {
+            sub(end, 3)
+        };
+        for i in range(count) {
+            let input = redirect(arg(add(i, 1)), 0);
+            read_input()
+        }
     };
-    read_input();
     compile();
     if !checking {
         if building {
-            let output = redirect(arg(3), 1);
+            let output = redirect(arg(sub(end, 1)), 1);
         };
         for j in range(pc()) {
             let sent = emit_byte(getn(1000000, j));

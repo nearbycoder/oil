@@ -1,6 +1,6 @@
 # Freestanding Oil
 
-[oil.oil](oil.oil) compiles itself and other single-file programs directly
+[oil.oil](oil.oil) compiles itself and other programs directly
 to ELF64. The checked-in Linux seeds contain only machine code and literals.
 They have no interpreter, linker, C runtime or dynamic library dependency.
 Pick the seed for the CPU running the compiler. The output defaults to
@@ -17,7 +17,10 @@ cmp ./oil ./second
 ./demo test
 ```
 
-The output file must be new. Command-line builds use exclusive creation,
+Pass one or more source files in declaration order, for example
+`./oil build ui.oil counter.oil -o counter`. The compiler inserts a newline
+between inputs and shares one namespace. Locations are byte offsets in
+that combined input. The output file must be new. Command-line builds use exclusive creation,
 mode 0755 subject to umask. With no arguments the compiler reads stdin and
 writes a binary to stdout. Invalid programs exit 2 before output creation.
 An I/O error while writing can leave a partial file.

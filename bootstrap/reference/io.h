@@ -29,5 +29,6 @@ static o_num o_redirect(o_bytes path, o_num dest) {
     free(p);
     if (fd < 0 || dup2(fd, dest) < 0) o_fail("open failed");
     if (fd != (int)dest) close(fd);
+    if (!dest) clearerr(stdin);
     return 0;
 }
