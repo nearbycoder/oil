@@ -1,0 +1,366 @@
+// Freestanding disk usage. One walk in the program's zeroed workspace.
+//   0..16    options (apparent, unit, all, summary, links, follow mode,
+//            separate, total, null, inodes, one fs, depth, depth set,
+//            threshold, upper threshold, suffix, human base)
+//   17..31   argument state, status, grand total and traversal cursors
+//   32..47   file_info result
+//   48..63   option parser scratch
+//   64..65535 operand indexes, 65536..69999 current path and spare bytes
+//   70000..1194295 pending directories, 1194296..4194303 inode table.
+// With -l no global set is needed and directories can use the full tail.
+fn du_warn(text: bytes) -> unit needs { native, stderr } {
+    let prefix = write_error("odu: ");
+    let message = write_error(text);
+    let newline = write_error("\n");
+    odu_store(20, 1)
+}
+
+fn du_problem(text: bytes, path: bytes) -> unit needs { native, stderr } {
+    let prefix = write_error("odu: ");
+    let message = write_error(text);
+    let operand = write_error(path);
+    let newline = write_error("\n");
+    odu_store(20, 1)
+}
+
+fn du_help() -> unit needs { native, stdout } {
+    print("Usage: odu [OPTION]... [FILE]...");
+    print("Report recursive disk usage, starting at . if no FILE is given.");
+    print("  -a, --all                show files as well as directories");
+    print("  -s, --summarize          only report each operand");
+    print("  -A, --apparent-size      use apparent file and link sizes");
+    print("  -b, --bytes              show apparent sizes in bytes");
+    print("  -k, -m                   use 1024 or 1048576 byte units");
+    print("  -l, --count-links        count each hard link");
+    print("  -L, --dereference        follow symbolic links");
+    print("  -D, -H                   follow only command-line links");
+    print("  -P, --no-dereference     measure links themselves");
+    print("  -x, --one-file-system    stay on the starting filesystem");
+    print("  -S, --separate-dirs      exclude subdirectory totals");
+    print("  -c, --total              append a grand total");
+    print("  -0, --null               end records with NUL");
+    print("      --inodes             count inodes instead of bytes");
+    process_exit(0)
+}
+
+fn du_unit(n: u64) -> unit needs { native } {
+    odu_store(1, n);
+    odu_store(15, 0);
+    odu_store(16, 0)
+}
+
+fn du_switch(key: u64, text: bytes) -> unit needs { native, stderr } {
+    if key == 97 { odu_store(2, 1) };
+    if key == 115 { odu_store(3, 1) };
+    if key == 65 || key == 98 { odu_store(0, 1) };
+    if key == 98 { du_unit(1) };
+    if key == 107 { du_unit(1024) };
+    if key == 109 { du_unit(1048576) };
+    if key == 108 { odu_store(4, 1) };
+    if key == 76 { odu_store(5, 2) };
+    if key == 72 || key == 68 { odu_store(5, 1) };
+    if key == 80 { odu_store(5, 0) };
+    if key == 83 { odu_store(6, 1) };
+    if key == 99 { odu_store(7, 1) };
+    if key == 48 { odu_store(8, 1) };
+    if key == 120 { odu_store(10, 1) };
+    let known = "asAbkmlLHDPSc0x";
+    let valid = fold i in range(len(known)) with found = false {
+        found || key == byte_or(known, i, 0)
+    };
+    if !valid { du_problem("unknown option ", text) }
+}
+
+fn du_long(text: bytes) -> unit needs { native, stdout, stderr } {
+    if equal(text, "--help") { du_help() };
+    if equal(text, "--version") {
+        print("odu (freestanding Oil) 0.1");
+        process_exit(0)
+    };
+    if equal(text, "--inodes") {
+        odu_store(9, 1)
+    } else {
+        let key = if equal(text, "--all") { 97 } else {
+            if equal(text, "--summarize") { 115 } else {
+                if equal(text, "--apparent-size") { 65 } else {
+                    if equal(text, "--bytes") { 98 } else {
+                        if equal(text, "--count-links") { 108 } else {
+                            if equal(text, "--dereference") { 76 } else {
+                                if equal(text, "--dereference-args") { 68 } else {
+                                    if equal(text, "--no-dereference") { 80 } else {
+                                        if equal(text, "--separate-dirs") { 83 } else {
+                                            if equal(text, "--total") { 99 } else {
+                                                if equal(text, "--null") { 48 } else {
+                                                    if equal(text, "--one-file-system") { 120 } else { 0 }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        };
+        du_switch(key, text)
+    }
+}
+
+fn du_options() -> unit needs { native, stdout, stderr, args } {
+    du_unit(1024);
+    odu_store(11, 18446744073709551615);
+    for i in range(argc()) {
+        let text = arg(i);
+        if cell(20) == 0 {
+            if cell(17) != 0 || len(text) < 2 || byte_or(text, 0, 0) != 45 {
+                if cell(19) >= 65472 {
+                    du_warn("too many operands")
+                } else {
+                    odu_store(wrap_add(64, cell(19)), i);
+                    odu_store(19, wrap_add(cell(19), 1))
+                }
+            } else {
+                if equal(text, "--") {
+                    odu_store(17, 1)
+                } else {
+                    if byte_or(text, 1, 0) == 45 {
+                        du_long(text)
+                    } else {
+                        for j in range(len(text)) {
+                            if j != 0 && cell(20) == 0 {
+                                du_switch(byte_or(text, j, 0), text)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    };
+    if cell(3) != 0 {
+        if cell(2) != 0 {
+            du_warn("cannot both summarize and show all entries")
+        };
+        if cell(12) != 0 && cell(11) != 0 {
+            du_warn("summarizing conflicts with --max-depth")
+        };
+        odu_store(11, 0)
+    };
+    if cell(9) != 0 {
+        odu_store(1, 1)
+    };
+    if cell(20) != 0 { process_exit(1) }
+}
+
+fn du_round(amount: u64, unit: u64) -> u64 {
+    if unit != 0 {
+        wrap_add(amount / unit, if amount % unit == 0 { 0 } else { 1 })
+    } else {
+        amount
+    }
+}
+
+fn du_print(amount: u64, path_len: u64) -> unit needs { native, stdout } {
+    if amount == 18446744073709551615 {
+        write("Infinity")
+    } else {
+        write(du_round(amount, cell(1)))
+    };
+    write("\t");
+    if path_len == 0 {
+        write("total")
+    } else {
+        let sent = write_cells(65536, path_len);
+    };
+    let end = emit_byte(if cell(8) == 0 { 10 } else { 0 });
+}
+
+fn du_size(kind: u64) -> u64 needs { native } {
+    if cell(9) != 0 {
+        1
+    } else {
+        if cell(0) != 0 {
+            if kind == 32768 || kind == 40960 { cell(33) } else { 0 }
+        } else {
+            let blocks = cell(34);
+            if blocks > 36028797018963967 { 18446744073709551615 } else { wrap_mul(blocks, 512) }
+        }
+    }
+}
+
+// Each active directory keeps parent, unread entry, buffer end, path
+// length, subtotal, device and inode. No descriptors or return addresses
+// are retained while descending into a child.
+fn du_get(frame: u64, field: u64) -> u64 needs { native } {
+    cell(wrap_add(frame, field))
+}
+
+fn du_active(device: u64, inode: u64) -> bool needs { native } {
+    odu_store(25, cell(22));
+    while cell(25) != 0 && (du_get(cell(25), 5) != device || du_get(cell(25), 6) != inode) {
+        odu_store(25, cell(cell(25)))
+    };
+    cell(25) != 0
+}
+
+fn du_accept(directory: bool, amount: u64) -> bool needs { native, stderr } {
+    let device = cell(35);
+    let inode = cell(36);
+    if cell(10) != 0 && cell(22) != 0 && du_get(cell(22), 5) != device {
+        false
+    } else {
+        let remember = cell(4) == 0 && (cell(19) > 1 || cell(5) == 2 || (!directory && cell(37) > 1));
+        if remember {
+            match odu_record(1194296, device, inode, amount) {
+                ok(added) { added != 0 }
+                err(code) {
+                    du_warn("inode table is full");
+                    process_exit(1);
+                    false
+                }
+            }
+        } else {
+            !directory || !du_active(device, inode)
+        }
+    }
+}
+
+fn du_finish(amount: u64, path_len: u64, directory: bool) -> unit needs { native, stdout } {
+    let parent = cell(22);
+    if (parent == 0 || directory || cell(2) != 0) && cell(23) <= cell(11) {
+        du_print(amount, path_len)
+    };
+    if parent != 0 && (!directory || cell(6) == 0) {
+        odu_store(wrap_add(parent, 4), sat_add(du_get(parent, 4), amount))
+    }
+}
+
+fn du_push(path: bytes, path_len: u64, amount: u64) -> unit needs { native, fs, stdout, stderr } {
+    let parent = cell(22);
+    let frame = if parent == 0 { 70000 } else { du_get(parent, 2) };
+    let start = wrap_add(frame, 7);
+    let limit = if cell(4) == 0 { 1194296 } else { 4194304 };
+    if start > limit {
+        du_problem("directory workspace exhausted at ", path);
+        du_finish(amount, path_len, true)
+    } else {
+        match dir_read(path, start, wrap_sub(limit, start)) {
+            ok(n) {
+                odu_store(frame, parent);
+                odu_store(wrap_add(frame, 1), start);
+                odu_store(wrap_add(frame, 2), wrap_add(start, n));
+                odu_store(wrap_add(frame, 3), path_len);
+                odu_store(wrap_add(frame, 4), amount);
+                odu_store(wrap_add(frame, 5), cell(35));
+                odu_store(wrap_add(frame, 6), cell(36));
+                odu_store(22, frame);
+                odu_store(23, wrap_add(cell(23), 1))
+            }
+            err(code) {
+                du_problem(if code == 27 { "directory workspace exhausted at " } else { "cannot read directory " }, path);
+                du_finish(amount, path_len, true)
+            }
+        }
+    }
+}
+
+fn du_visit(path: bytes, path_len: u64) -> unit needs { native, fs, stdout, stderr } {
+    let follow = cell(5) == 2 || (cell(5) == 1 && cell(22) == 0);
+    match file_info(path, 32, follow) {
+        ok(done) {
+            let kind = cell(32) & 61440;
+            let directory = kind == 16384;
+            let amount = du_size(kind);
+            if du_accept(directory, amount) {
+                if cell(7) != 0 {
+                    odu_store(21, sat_add(cell(21), amount))
+                };
+                if directory {
+                    du_push(path, path_len, amount)
+                } else {
+                    du_finish(amount, path_len, false)
+                }
+            }
+        }
+        err(code) { du_problem("cannot access ", path) }
+    }
+}
+
+fn du_child(frame: u64, p: u64, length: u64) -> unit needs { native, fs, stdout, stderr } {
+    let prefix = wrap_add(65536, length);
+    let name = wrap_add(p, 1);
+    let dest = if cell(wrap_sub(prefix, 1)) == 47 {
+        prefix
+    } else {
+        odu_store(prefix, 47);
+        wrap_add(prefix, 1)
+    };
+    // Directory names come from the checked dir_read entry format. Keep
+    // the entire prefix live until the frame is emitted in postorder.
+    odu_store(24, name);
+    while cell(cell(24)) != 0 {
+        let input = cell(24);
+        let target = wrap_add(dest, wrap_sub(input, name));
+        if target < 69631 {
+            odu_store(target, cell(input))
+        };
+        odu_store(24, wrap_add(input, 1))
+    };
+    let end = cell(24);
+    odu_store(wrap_add(frame, 1), wrap_add(end, 1));
+    let size = wrap_sub(wrap_add(dest, wrap_sub(end, name)), 65536);
+    if size > 4095 {
+        du_warn("path exceeds 4095 bytes")
+    } else {
+        if size >= bytes_remaining() {
+            du_warn("path snapshot space exhausted");
+            process_exit(1)
+        };
+        du_visit(bytes_from_cells(65536, size), size)
+    }
+}
+
+fn du_walk(root: bytes) -> unit needs { native, fs, stdout, stderr } {
+    let n = len(root);
+    if n == 0 || n > 4095 {
+        du_problem("invalid path ", root)
+    } else {
+        odu_store(25, n);
+        while cell(25) > 2 && byte_or(root, wrap_sub(cell(25), 1), 0) == 47 && byte_or(root, wrap_sub(cell(25), 2), 0) == 47 {
+            odu_store(25, wrap_sub(cell(25), 1))
+        };
+        let length = cell(25);
+        for i in range(length) {
+            odu_store(wrap_add(65536, i), byte_or(root, i, 0))
+        };
+        du_visit(root, length);
+        while cell(22) != 0 {
+            let frame = cell(22);
+            let next = du_get(frame, 1);
+            let path_len = du_get(frame, 3);
+            if next == du_get(frame, 2) {
+                odu_store(22, cell(frame));
+                odu_store(23, wrap_sub(cell(23), 1));
+                du_finish(du_get(frame, 4), path_len, true)
+            } else {
+                du_child(frame, next, path_len)
+            }
+        }
+    }
+}
+
+fn main() -> unit needs { native, fs, args, stdout, stderr } {
+    du_options();
+    // A new process has a zeroed workspace. Claim its untouched tail
+    // without touching 24 MB for a command with no hard links.
+    if cell(4) == 0 { odu_store(1194296, 1000000) };
+    if cell(19) == 0 {
+        du_walk(".")
+    } else {
+        for i in range(cell(19)) {
+            du_walk(arg(cell(wrap_add(64, i))))
+        }
+    };
+    if cell(7) != 0 { du_print(cell(21), 0) };
+    if cell(20) != 0 { process_exit(1) }
+}

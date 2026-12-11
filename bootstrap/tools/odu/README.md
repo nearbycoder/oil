@@ -1,11 +1,43 @@
 # Freestanding Oil inode accounting
 
 [The table](inodes.oil) charges the first occurrence of each device and inode
-pair. It uses Oil and the Linux seed runtime. No allocator, C library or
-filesystem walker is required. The [general odu command](../../../tools/odu)
-continues to handle directory traversal and command-line options.
+pair. The [filesystem command](walk.oil) traverses directories directly
+using the Linux seed runtime, without a host adapter or external library.
+The [record reader](main.oil) also accepts metadata supplied on stdin.
 
-## Running the example
+## Walking the filesystem
+
+From the repository root, use a current Linux x64 seed, or replace
+`oil-linux-x64` with `oil-linux-arm64` on ARM64.
+
+```sh
+bootstrap/seeds/oil-linux-x64 build bootstrap/tools/odu/inodes.oil \
+    bootstrap/tools/odu/walk.oil -o ./odu
+./odu -skl .
+./odu -sbl .
+./odu -a0b -- data
+./odu --help
+```
+
+The first two commands measure allocated KiB and apparent bytes. Both
+count repeated hard links. Without `-l`, a single physical walk remembers
+multiply linked files. With multiple operands or `-L`, all visited pairs
+share one table. Active ancestors stop symbolic-link cycles even with
+`-l`. The walker visits siblings in directory order, measures directory
+metadata once and prints each directory after its children. It keeps
+walking after errors such as missing operands and exits with status 1.
+
+This is a bounded subset of the [host-backed command](../../../tools/odu).
+The path limit is 4,095 bytes. Every child pathname uses its length plus
+one byte of the process's 8 MiB immutable string arena. At most 65,472
+operands and one million remembered inode pairs fit. The listing buffers
+for all active directories and seven-cell stack frames share 1,124,296
+cells, or 4,124,304 with `-l`. No descriptors stay open between calls.
+Use stable trees because names can change between metadata reads and
+opening a directory. The command reports exhaustion, without spilling to
+disk. Display units default to 1,024 bytes and do not read the environment.
+
+## Streaming metadata
 
 From the repository root on Linux x64, use the [record reader](main.oil)
 to sum a stream of device numbers, inode numbers and sizes. Use the ARM64
@@ -72,6 +104,10 @@ needs [Oil 2c1d73d](https://github.com/nearbycoder/oil/tree/2c1d73d/bootstrap)
 or newer for buffered reads. The [CLI tests](check_cli.py) use Python 3.11+
 and GNU du to check shuffled records, wide totals, input failures, hard
 links, a symlink and a sparse file larger than 5 GiB.
+The [walker tests](check_walk.py) also compare output bytes and exit status
+on real directories with nested symlink cycles, FIFOs, non-UTF-8 names,
+hard links, failure paths and 128 levels of nesting. Diagnostic wording
+differs from GNU du.
 On x64, set
 `QEMU_AARCH64` to an absolute path to run ARM64 and check both compilers'
 output byte for byte. On ARM64 the corresponding variable is

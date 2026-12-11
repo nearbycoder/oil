@@ -24,6 +24,7 @@ build() {
 }
 
 build main
+build walk
 build test
 build million
 verify() {
@@ -34,6 +35,7 @@ verify() {
     timeout 60 "$@" "$d/million-$target" >"$d/output"
     printf '1000000\n500000500000\n3000008\n' | cmp - "$d/output"
     python3 check_cli.py "$@" "$d/main-$target"
+    python3 check_walk.py "$@" "$d/walk-$target"
     echo "Verified inode accounting and 1,000,000-pair replay on $target"
 }
 verify "$host"
