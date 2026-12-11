@@ -1,4 +1,4 @@
-import { escapeHTML } from "./view.mjs?v=59c8dece2fe2";
+import { escapeHTML } from "./view.mjs?v=2c2f3ece5aea";
 const glyphs = {
   "Wall time (ms)": "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9-5v5l4 2",
   "CPU time (ms)":
@@ -14,7 +14,8 @@ const glyphs = {
   "Bounds error": "M8 3H4v18h4M16 3h4v18h-4M12 8v5m0 3v.5",
 };
 function labelMarkup(label) {
-  const path = glyphs[label] ?? "m7 6-6 6 6 6m10-12 6 6-6 6";
+  const path =
+    glyphs[label] ?? "m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5";
   return (
     '<svg class="choice-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="' +
     path +

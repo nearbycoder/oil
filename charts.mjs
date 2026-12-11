@@ -61,16 +61,11 @@ export function graph(
           .map(number)
           .join(" – ");
         detail = '<small class="range">' + range + " " + unit + "</small>";
+        // Stagger coincident points perpendicular to the measurement axis.
         marks = samples
           .map(
-            (n) =>
-              '<b style="left:' +
-              x(n) +
-              '%" title="' +
-              number(n) +
-              " " +
-              unit +
-              '"></b>',
+            (n, i) =>
+              `<b style="left:${x(n)}%;--lane:${(i % 3) - 1}" title="Run ${i + 1} · ${number(n)} ${unit}"></b>`,
           )
           .join("");
       }
@@ -81,7 +76,7 @@ export function graph(
         escape(name) +
         '</span><div><i style="width:' +
         x(value) +
-        '%"></i>' +
+        '%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i>' +
         marks +
         "</div><span>" +
         number(value) +
@@ -256,6 +251,41 @@ export function chartCsv(results, metric, filter, losses, spread) {
   );
 }
 
+// Chronological measurements. Both graphs in a pair start at zero and
+// share a ceiling, so differences in height represent differences in time.
+function trace(id, title, record, scale) {
+  const { wall_ms: samples, median_ms: median, bytes } = record;
+  const y = (ms) => 100 - (scale ? (ms / scale) * 92 : 0);
+  const points = samples.map((ms, i) => [
+    (400 * i) / Math.max(1, samples.length - 1),
+    y(ms),
+  ]);
+  const d =
+    "M" + points.map(([x, y]) => x.toFixed(3) + "," + y.toFixed(3)).join(" L");
+  const note = bytes ? " · " + number(bytes) + " B output" : "";
+  const start = samples.length - 1;
+  const label = (i) => "Run " + (i + 1) + " · " + number(samples[i]) + " ms";
+  return `<figure class="trace panel">
+    <figcaption><strong>${title}</strong><small>${samples.length} runs${note}</small></figcaption>
+    <div class="trace-value">${number(median)} <small>ms</small></div>
+    <div class="plot" tabindex="0" role="slider" aria-label="${title} run" aria-valuemin="1"
+      aria-valuemax="${samples.length}" aria-valuenow="${samples.length}" aria-valuetext="${label(start)}">
+      <svg aria-hidden="true" viewBox="0 0 400 100" preserveAspectRatio="none">
+        <defs><linearGradient id="${id}-fade" x1="0" y1="0" x2="0" y2="1">
+          <stop stop-color="currentColor" stop-opacity=".46"/>
+          <stop offset="1" stop-color="currentColor" stop-opacity=".015"/>
+        </linearGradient></defs>
+        <path d="${d} V100 H0 Z" fill="url(#${id}-fade)"/>
+        <path class="median" d="M0 ${y(median)}h400"/>
+        <path class="samples" d="${d}"/>
+      </svg>
+      ${points.map(([x, y], i) => `<i style="left:${x / 4}%;top:${y}%" data-ms="${number(samples[i])}"></i>`).join("")}
+      <span class="probe" aria-hidden="true">${label(start)}</span>
+    </div>
+    <div class="extent"><span>Min ${number(Math.min(...samples))} ms</span><span>Max ${number(Math.max(...samples))} ms</span></div>
+  </figure>`;
+}
+
 export function compiler(data) {
   return [
     [
@@ -270,20 +300,84 @@ export function compiler(data) {
     .map((pair) => {
       const scale = Math.max(...pair.flatMap(([id]) => data[id].wall_ms));
       return pair
-        .map(([id, title]) => {
-          const { median_ms: value, wall_ms: samples, bytes } = data[id];
-          const note =
-            samples.length +
-            " runs" +
-            (bytes ? " · " + number(bytes) + " B output" : "");
-          return graph(
-            title,
-            [{ role: "oil", name: "oil", value, samples }],
-            "ms",
-            { spread: true, note, scale },
-          );
-        })
+        .map(([id, title]) => trace(id, title, data[id], scale))
         .join("");
     })
+    .join("");
+}
+
+// Each segment spans a tool's share of the test set. Its bright part
+// indicates passing cases. Leave a narrow gap between adjacent arcs.
+export function compatibility(rows) {
+  const counts = new Map();
+  for (const [name, row] of Object.entries(rows)) {
+    const tool = name.split("-")[0];
+    const item = counts.get(tool) ?? {
+      peer: row.reference,
+      total: 0,
+      passed: 0,
+    };
+    item.total += row.total;
+    item.passed += row.passed;
+    counts.set(tool, item);
+  }
+  const items = [...counts].sort((a, b) => b[1].total - a[1].total);
+  const sum = (key) => items.reduce((n, [, item]) => n + item[key], 0);
+  const total = sum("total"),
+    passed = sum("passed");
+  let offset = 0;
+  const arcs = items
+    .map(([, item], i) => {
+      const length = total
+        ? ((100 - items.length * 1.5) * item.total) / total
+        : 0;
+      const fill = item.total ? (length * item.passed) / item.total : 0;
+      const segment = (len, color) =>
+        `<circle cx="110" cy="110" r="92" pathLength="100" stroke="${color}" stroke-dasharray="${len} 100" stroke-dashoffset="-${offset}"/>`;
+      offset += 0.75;
+      const mark = segment(length, "#302e2a") + segment(fill, `var(--arc${i})`);
+      offset += length + 0.75;
+      return mark;
+    })
+    .join("");
+  const list = items
+    .map(
+      ([tool, { peer, passed, total }], i) =>
+        `<li style="--swatch:var(--arc${i})"><span><strong>${escape(tool)}</strong> vs ${escape(peer)}</span><span>${passed} <em>/ ${total}</em></span></li>`,
+    )
+    .join("");
+  const dial = `<div class="dial"><svg aria-hidden="true" viewBox="0 0 220 220">
+    <circle cx="110" cy="110" r="106" pathLength="240" class="ticks" stroke-dasharray="1 2"/>
+    ${arcs}
+    </svg><div><strong>${passed}</strong><small>of ${total} matched</small></div></div>`;
+  return { passed, total, html: dial + "<ul>" + list + "</ul>" };
+}
+
+export function highlights(results, checks, timings) {
+  const rows = measurements(results, 0, "all", false);
+  const wins = rows.filter(({ entries }) =>
+    entries.some((e) => e.role === "blood" && entries[0].value < e.value),
+  ).length;
+  return [
+    ["benchmarks", "dots", wins, "/ " + rows.length, "Lower median than Blood"],
+    [
+      "compatibility",
+      "verified",
+      checks.passed,
+      "/ " + checks.total,
+      "Native test cases matched",
+    ],
+    [
+      "compiler",
+      "pulse",
+      timings.edit_round_trip.median_ms.toFixed(2),
+      "ms",
+      "Median edit check",
+    ],
+  ]
+    .map(
+      ([id, icon, value, unit, label]) =>
+        `<a href="#${id}"><svg class="stat-icon" aria-hidden="true"><use href="#${icon}"/></svg><span><strong>${value} <small>${unit}</small></strong>${label}</span><svg class="stat-link" aria-hidden="true"><use href="#arrow"/></svg></a>`,
+    )
     .join("");
 }
