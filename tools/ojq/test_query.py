@@ -126,6 +126,20 @@ def main():
         numbers = ("-0", "0.00", "1e8", "1E-210", "-3.50e+2", "9007199254740993",
                    "12345678901234567890.01", "0.00000000000000000001", "1.5e500")
         compare(".k.v", "".join('{"k":{"v":' + n + '}}\n' for n in numbers), raw)
+        # Array traversal must still validate siblings and handle absent
+        # indices. Type errors and optional steps belong to the compiled VM.
+        arrays = (
+            '[]\n[1,{"v":"last"}]\n[null,{"v":null,"v":-2.5}]\n'
+            '[[1,2],[3,4]]\n[true,false]\n{}\n'
+            '{"k":[3,{"v":"first"}],"k":[0]}\n{"k":null}\n'
+            '{"k":[3,{"v":"ok"}]}\n'
+        )
+        for query in (".[1].v", ".[01]?.v?", ".[0][1]", ".k[1].v", '.["k"]?[1]?.v?',
+                      ".[2147483647]", ".[2147483648]", ".[-1]", ".[0:1]", ".[]?"):
+            for mode in (raw, ["compact-output"]):
+                compare(query, arrays, mode, check_stderr=True)
+        for ending in ('[1,2,]\n', '[1,{"v":4,"x":bad}]\n', '[1,{"v":"x"}'):
+            compare(".[1].v", arrays + ending, raw, check_stderr=True)
         compare('.["k"].v', rows + '{"k":null}\n{"k":42}\n' + rows, raw, check_stderr=True)
         compare(".k.v", rows + '{"k":{"v":"\\u2603","v":"\\n"}}\n{"k":', raw, check_stderr=True)
         compare(".k", '{"k":"' + "x" * 200000 + '"}\n' + rows, raw)

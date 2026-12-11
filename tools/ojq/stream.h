@@ -48,10 +48,10 @@ static o_bool oq_parse_chunk(oq_reader *r, const unsigned char *p, size_t len) {
 
 static const unsigned char *oq_project_line(const unsigned char *p, oq_match *match) {
     p = oq_space(p);
-    if (*p != '{')
+    if (*p != '{' && *p != '[')
         return NULL;
     match->value = oq_missing;
-    p = oq_container(p, oq.keys, 0, match);
+    p = oq_container(p, oq.steps, 0, match);
     if (!p)
         return NULL;
     p = oq_space(p);

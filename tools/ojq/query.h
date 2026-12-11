@@ -12,7 +12,7 @@ static struct {
     jv named, positional, libraries;
     char *script;
     char *projection, *filename;
-    o_bytes keys[OQ_MAX_DEPTH + 1];
+    oq_step steps[OQ_MAX_DEPTH + 1];
     size_t line;
     o_bool ready;
     int supplied, last, error;
@@ -239,7 +239,7 @@ static o_num o_jq_init(o_bytes filter) {
         oq.printing |= JV_PRINT_COLOR;
     if (!oq.raw_input && !oq.null_input && !oq.slurp && !oq.parsing &&
         !oq.unbuffered && !(oq.printing & (JV_PRINT_ASCII | JV_PRINT_COLOR)) &&
-        oq_projection(source, oq.keys))
+        oq_projection(source, oq.steps))
         oq.projection = source;
     else
         free(source);
