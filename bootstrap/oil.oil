@@ -298,14 +298,24 @@ fn condition(on_true: bool) -> u64 needs { native, args, stdout } {
 fn immediate(x: u64) -> unit needs { native, args, stdout } {
     if arm() {
         word(3531603968 | mul(x & 65535, 32));
-        word(4070572032 | mul((x / 65536) & 65535, 32));
+        if x >= 65536 {
+            word(4070572032 | mul((x / 65536) & 65535, 32))
+        };
         if x >= 4294967296 {
             word(4072669184 | mul((x / 4294967296) & 65535, 32));
-            word(4074766336 | mul(x / 281474976710656, 32))
+            if x >= 281474976710656 {
+                word(4074766336 | mul(x / 281474976710656, 32))
+            }
         }
     } else {
-        code("48b8");
-        quad(x)
+        if x < 4294967296 {
+            // mov eax, imm32 zero-extends through bit 63.
+            emit(184);
+            word(x)
+        } else {
+            code("48b8");
+            quad(x)
+        }
     }
 }
 
@@ -322,8 +332,13 @@ fn discard(n: u64) -> unit needs { native, args, stdout } {
         if arm() {
             word(2432697343 | mul(n, 16384))
         } else {
-            code("4881c4");
-            word(mul(n, 8))
+            if n < 16 {
+                code("4883c4");
+                emit(mul(n, 8))
+            } else {
+                code("4881c4");
+                word(mul(n, 8))
+            }
         }
     }
 }
@@ -338,28 +353,28 @@ fn local(slot: u64, store: bool) -> unit needs { native, args, stdout } {
         add(slot, 1)
     };
     if arm() {
-        let op = if param {
-            2432697257
+        // Parameter slots use scaled positive offsets. The first 16
+        // locals fit the signed byte displacement of LDUR/STUR.
+        if param {
+            word((if store { 4177527712 } else { 4181722016 }) | mul(index, 2048))
         } else {
-            3506439081
-        };
-        word(op | mul(index, 16384));
-        ins("", if store {
-            "200100f9"
-        } else {
-            "200140f9"
-        })
+            if index <= 16 {
+                let displacement = sub(512, mul(index, 16));
+                word((if store { 4160750496 } else { 4164944800 }) | mul(displacement, 4096))
+            } else {
+                word(3506439081 | mul(index, 16384));
+                ins("", if store { "200100f9" } else { "200140f9" })
+            }
+        }
     } else {
-        code(if store {
-            "488985"
+        let displacement = if param { mul(add(index, 1), 8) } else { sub(0, mul(index, 8)) };
+        if (param && index <= 14) || (!param && index <= 16) {
+            code(if store { "488945" } else { "488b45" });
+            emit(displacement)
         } else {
-            "488b85"
-        });
-        word(if param {
-            mul(add(index, 1), 8)
-        } else {
-            sub(0, mul(index, 8))
-        })
+            code(if store { "488985" } else { "488b85" });
+            word(displacement)
+        }
     }
 }
 

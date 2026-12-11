@@ -1,0 +1,99 @@
+"""Compare emitted programs with independently computed 64-bit results."""
+import os
+import platform
+import random
+import subprocess
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+MASK = 2**64 - 1
+
+
+def program():
+    functions = []
+    actions = []
+    expected = []
+
+    def check(expression, value):
+        actions.append(f"print({expression});")
+        expected.append(f"{value}\n")
+
+    # Sizes straddling all immediate, frame access and stack cleanup encodings.
+    for width in (1, 7, 8, 15, 16, 17, 31, 32, 33, 47, 48, 49, 63):
+        for delta in (-1, 0, 1):
+            n = 2**width + delta
+            check(str(n), n)
+    for count in range(1, 17):
+        params = ",".join(f"p{i}:u64" for i in range(count))
+        args = ",".join(str(37 * (i + 1)) for i in range(count))
+        result = "0"
+        for i in range(count):
+            result = f"wrap_add({result},wrap_mul(p{i},{i+1}))"
+        functions.append(f"fn args{count}({params})->u64{{{result}}}")
+        check(f"args{count}({args})", 37 * sum(i * i for i in range(1, count + 1)))
+    locals_ = "".join(f"let local{i}={i*i};" for i in range(64))
+    writes = "".join(f"print(local{i});" for i in range(64))
+    functions.append(f"fn locals()->unit needs{{stdout}}{{{locals_}{writes}}}")
+    actions.append("locals();")
+    expected.extend(f"{i*i}\n" for i in range(64))
+
+    # Keep operands dynamic and distinguish argument order for subtraction.
+    rng = random.Random(131)
+    operations = {
+        "wrap_add": lambda a, b: (a + b) & MASK,
+        "wrap_sub": lambda a, b: (a - b) & MASK,
+        "wrap_mul": lambda a, b: a * b & MASK,
+        "sat_add": lambda a, b: min(a + b, MASK),
+        "sat_sub": lambda a, b: max(a - b, 0),
+    }
+    for op, oracle in operations.items():
+        functions.append(f"fn do_{op}(a:u64,b:u64)->u64{{{op}(a,b)}}")
+        for a, b in [(0, 0), (0, 1), (1, 0), (MASK, 1), (MASK, MASK),
+                     (1, MASK), (1 << 63, 1 << 63)] + [
+                         (rng.getrandbits(64), rng.getrandbits(64)) for _ in range(64)]:
+            check(f"do_{op}({a},{b})", oracle(a, b))
+    functions.append("fn roundtrip(i:u64,v:u64)->u64 needs{native}{"
+                     "let result=put_cell(i,v);wrap_add(cell(i),result)}")
+    check("roundtrip(4194303,313)", 626)
+    check("put_cell(0,put_cell(1,27))", 27)
+    check("wrap_sub(cell(0),wrap_mul(cell(1),2))", MASK - 26)
+    check("argc()", 3)
+    functions.append("fn main()->unit needs{args,native,stdout}{" + "".join(actions) + "}")
+    return "\n".join(functions), "".join(expected).encode()
+
+
+def main():
+    host = {"x86_64": "x64", "aarch64": "arm64"}[platform.machine()]
+    runners = {host: []}
+    if host == "x64" and os.environ.get("QEMU_AARCH64"):
+        runners["arm64"] = [os.environ["QEMU_AARCH64"]]
+    text, expected = program()
+    cases = [(text, expected, 0)]
+    for expr in ("cell(i)", "put_cell(i,123)"):
+        for index in (4194304, MASK):
+            source = (f"fn test(i:u64)->unit needs{{native,stdout}}{{print({expr})}}"
+                      f"fn main()->unit needs{{native,stdout}}{{test({index})}}")
+            cases.append((source, b"", 2))
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        source = folder / "test.oil"
+        for index, (text, output, status) in enumerate(cases):
+            source.write_text(text)
+            images = {}
+            for arch, runner in runners.items():
+                compiler = [*runner, ROOT / "seeds" / f"oil-linux-{arch}"]
+                for target in ("x64", "arm64"):
+                    exe = folder / f"app-{index}-{arch}-{target}"
+                    subprocess.run([*compiler, "build", source, "-o", exe,
+                                    "--target", f"linux-{target}"], check=True, timeout=20)
+                    assert images.setdefault(target, exe.read_bytes()) == exe.read_bytes()
+                    if arch == target:
+                        result = subprocess.run([*runner, exe, "a", "b", "c"],
+                                                capture_output=True, timeout=10)
+                        assert (result.returncode, result.stdout, result.stderr) == (status, output, b""), result
+        print(f"Verified {expected.count(bytes([10]))} results and {len(cases)-1} faults on {', '.join(runners)}")
+
+
+if __name__ == "__main__":
+    main()
