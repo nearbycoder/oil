@@ -67,6 +67,8 @@ Run `bootstrap/targets/windows/verify.sh` with Python 3 and Linux Oil.
 The independent verifier checks [PE32+](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format)
 sections, file and page alignment, directory bounds, import names,
 unwind records, permissions, deterministic output and source rejection.
+It deliberately damages and truncates temporary copies to verify that
+invalid images fail inspection without execution.
 It also runs each valid source with the normal Linux bootstrap toolchain
 to check the expected output and exit status independently.
 When available, llvm-readobj also parses each image. Set `QEMU_AARCH64`

@@ -8,6 +8,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 
+if not __debug__:
+    raise SystemExit("Enable Python assertions when running the PE verifier")
+
 
 def check_pe(blob, uses_args):
     def unpack(code, offset):
@@ -102,6 +105,51 @@ def check_pe(blob, uses_args):
     assert unpack("3I", offset) == (code, 12, 0)
 
 
+def reject_damaged(blob, uses_args):
+    """Exercise the independent checks on bad images without executing them."""
+    def u32(pos):
+        return struct.unpack_from("<I", blob, pos)[0]
+
+    pe = u32(60)
+    opt = pe + 24
+    section = opt + 240
+    dirs = opt + 112
+    text = u32(section + 20)
+    imports = u32(section + 2 * 40 + 20)
+    unwind = u32(section + 3 * 40 + 20)
+    reloc = u32(section + 4 * 40 + 20)
+    # Flip a known bit in each field, retaining the rest of the valid image.
+    mutations = {
+        "DOS signature": 0, "PE offset": 60, "PE signature": pe,
+        "architecture": pe + 4, "timestamp": pe + 8, "magic": opt,
+        "entry point": opt + 16, "file alignment": opt + 36, "image size": opt + 56,
+        "descriptor size": dirs + 12, "IAT directory": dirs + 96,
+        "code RVA": section + 12, "raw section offset": section + 40 + 20,
+        "writable code": section + 39, "prologue": text,
+        "import DLL": imports + 256, "write symbol": imports + 322,
+        "import lookup": imports + 160, "import address": imports + 64,
+        "unwind address": unwind + 8, "allocation size": unwind + 29,
+        "relocation block": reloc + 4,
+    }
+    if uses_args:
+        mutations.update({"shell DLL": imports + 272, "argv thunk": imports + 120})
+    for label, offset in mutations.items():
+        damaged = bytearray(blob)
+        damaged[offset] ^= 0x80 if label == "writable code" else 1
+        try:
+            check_pe(damaged, uses_args)
+        except (AssertionError, ValueError, struct.error):
+            continue
+        raise AssertionError(f"accepted damaged {label}")
+    for cut in (2, pe + 4, section + 39, imports + 16, len(blob) - 1):
+        try:
+            check_pe(blob[:cut], uses_args)
+        except (AssertionError, ValueError, struct.error):
+            continue
+        raise AssertionError(f"accepted truncated image of {cut} bytes")
+    return len(mutations) + 5
+
+
 def run(folder, host):
     runners = {host: [folder / ("pe-" + host)]}
     if host == "x64" and os.getenv("QEMU_AARCH64"):
@@ -120,6 +168,8 @@ def run(folder, host):
          b'\n918446744073709551615\nA\r\n\t\\"\n', 0),
         (b'fn main()->unit needs{stdout}{print("' + b'a' * 65537 + b'")}',
          b'a' * 65537 + b'\n', 0),
+        ('fn main()->unit needs{stdout}{print("東京 🏁")} //'.encode().ljust(262144),
+         "東京 🏁\n".encode(), 0),
         (b'fn main()->unit needs{stdout}{' + b'write("abc");' * 500 + b'}',
          b'abc' * 500, 0),
     ]
@@ -169,6 +219,7 @@ def run(folder, host):
         return result.stderr
 
     seed = HERE.parents[1] / "seeds" / ("oil-linux-" + host)
+    damaged = {}
     for index, (program, args, output, status) in enumerate(good):
         source.write_bytes(program)
         native = folder / f"linux-{index}"
@@ -179,7 +230,10 @@ def run(folder, host):
         for command in runners.values():
             assert not compile_image(command, 0)
             images.append(artifact.read_bytes())
-            check_pe(images[-1], b"arg(" in program or b"argc(" in program)
+            uses_args = b"arg(" in program or b"argc(" in program
+            check_pe(images[-1], uses_args)
+            if uses_args not in damaged:
+                damaged[uses_args] = reject_damaged(images[-1], uses_args)
             assert images[-1] == images[0]
             compile_image(command, 2)
             assert artifact.read_bytes() == images[0]
@@ -202,6 +256,7 @@ def run(folder, host):
         if server.exists():
             subprocess.run([server, "-w"], env=env, check=True, timeout=30)
     print(f"Verified {len(good)} Windows x64 images and {len(bad)} rejections on {', '.join(runners)}")
+    print(f"Rejected {sum(damaged.values())} damaged PE images without execution")
     print("Windows x64 execution passed under Wine" if wine else "SKIP Wine execution (set WINE)")
 
 
