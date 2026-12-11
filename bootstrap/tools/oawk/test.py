@@ -4,6 +4,7 @@ import random
 import select
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -160,6 +161,34 @@ def paged_sums():
             yield args, rs.join(records), args
 
 
+def file_cases():
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        files = []
+        for name, contents in [
+            ("spaces in name", b"a,1\nb,2"), ("empty", b""), ("other", b",3\n,4\n"),
+            ("long", b"x" * 4095 + b",12"), ("tail", b"\nfoo,-5"),
+        ]:
+            path = root / name
+            path.write_bytes(contents)
+            files.append(str(path))
+        for order in [files, files[::-1], ["-", *files], [files[1]], files * 2]:
+            for script in ["{print NR, FNR, $2}", "{s+=$2}END{print s}",
+                           "{s+=FNR}END{print s+0}", "{print $0}"]:
+                args = ["-F,", script, *order]
+                yield args, b"x,15", args
+            yield ["-F,", "sum", "2", "--", *order], b"x,15", [
+                "-F,", "{ s += $2 } END { print s+0 }", *order
+            ]
+            yield ["-F,", "print", "FNR", "2", "--", *order], b"x,15", [
+                "-F,", "{ print FNR,$2 }", *order
+            ]
+        reject(["{print}", str(root / "missing")], b"cannot open input, errno 2")
+        reject(["{print}", folder], b"input error, errno 21")
+        reject(["sum", "1", "--", files[1], "-"], b"stdin must be the first input")
+        reject(["print", "--"], b"missing input file")
+
+
 def streaming():
     # Finish fields at 4095, 4096 and 4097. Keep stdin open while waiting
     # for output to ensure a short read neither terminates nor blocks.
@@ -193,9 +222,10 @@ def streaming():
 def main():
     streaming()
     count = 0
-    for args, data, expression in [*projection_cases(), *sum_cases(), *script_cases(), *paged_sums()]:
-        reference(args, data, expression)
-        count += 1
+    for cases in [projection_cases, sum_cases, script_cases, paged_sums, file_cases]:
+        for args, data, expression in cases():
+            reference(args, data, expression)
+            count += 1
     help_text = run([*sys.argv[1:], "--help"], b"")
     assert help_text.returncode == 0 and b"oawk" in help_text.stdout
     # Compare exact decimal ties separately. GNU awk adds binary floats

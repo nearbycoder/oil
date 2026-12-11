@@ -1,6 +1,6 @@
 # Freestanding oawk
 
-This stdin filter builds directly with a [Linux Oil seed](../../README.md).
+This field reader builds directly with a [Linux Oil seed](../../README.md).
 The executable needs only the kernel. It covers a subset of the
 [general oawk CLI](../../../tools/oawk/main.oil) in pure Oil.
 
@@ -19,7 +19,15 @@ On ARM64 substitute `oil-linux-arm64`.
 `print` accepts up to 64 selectors, including duplicates, in output order.
 A field number starts at 1, optionally prefixed with `$`. Missing fields
 print empty. Use 0 or omit selectors for the whole original record. `NR`
-is the record number, `NF` counts fields, and `$NF` selects the last one.
+is the global record number, `FNR` restarts for each file, `NF` counts
+fields, and `$NF` selects the last one.
+
+Input defaults to stdin. To process multiple files, append `-- FILE ...`
+after the selectors, for example `./oawk -F, sum 2 -- a.txt b.txt`.
+With a quoted AWK program, append the paths directly after the program.
+Use `-` in first position to process stdin before named files. Selecting
+a file replaces stdin permanently. An input boundary ends an unterminated
+record, and column totals carry over across files.
 
 The default field separator collapses spaces and tabs and ignores leading
 and trailing whitespace. With a custom record separator, newlines inside

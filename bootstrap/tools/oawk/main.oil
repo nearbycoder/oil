@@ -102,11 +102,13 @@ fn field_index(word: bytes, start: u64, end: u64) -> u64 needs { native } {
 }
 
 fn selector(word: bytes) -> u64 needs { native } {
-    if equal(word, "NR") { 2000001 } else {
-        if equal(word, "NF") { 2000002 } else {
-            if equal(word, "$NF") { 2000003 } else {
-                let start = if byte_or(word, 0, 0) == 36 { 1 } else { 0 };
-                field_index(word, start, len(word))
+    if equal(word, "FNR") { 2000004 } else {
+        if equal(word, "NR") { 2000001 } else {
+            if equal(word, "NF") { 2000002 } else {
+                if equal(word, "$NF") { 2000003 } else {
+                    let start = if byte_or(word, 0, 0) == 36 { 1 } else { 0 };
+                    field_index(word, start, len(word))
+                }
             }
         }
     }
@@ -175,7 +177,7 @@ fn expression(program: bytes) -> u64 needs { native } {
             if !equal(name, "NF") { syntax_error() };
             2000003
         } else {
-            if !equal(name, "NR") && !equal(name, "NF") { syntax_error() };
+            if !equal(name, "NR") && !equal(name, "FNR") && !equal(name, "NF") { syntax_error() };
             selector(name)
         }
     }
@@ -242,18 +244,21 @@ fn configure() -> unit needs { args, native } {
     if equal(operation, "sum") || equal(operation, "print") {
         if equal(operation, "sum") { store(4, 1) };
         advance(10);
-        while cell(10) < argc() {
+        while cell(10) < argc() && !equal(arg(cell(10)), "--") {
             add_selector(selector(arg(cell(10))));
             advance(10)
         };
         if cell(5) == 0 {
             if cell(4) != 0 { invalid("oawk missing sum selector at argument") };
             add_selector(0)
+        };
+        if cell(10) < argc() {
+            advance(10);
+            if cell(10) == argc() { invalid("oawk missing input file at argument") }
         }
     } else {
         script(operation);
-        advance(10);
-        if cell(10) < argc() { invalid("oawk unexpected operand at argument") }
+        advance(10)
     }
 }
 
@@ -501,6 +506,12 @@ fn total() -> unit needs { native, stdout } {
     output_byte(cell(3))
 }
 
+fn counter(key: u64) -> u64 needs { native } {
+    if key == 2000001 { cell(6) } else {
+        if key == 2000002 { cell(7) } else { wrap_sub(cell(6), cell(22)) }
+    }
+}
+
 fn process(length: u64) -> unit needs { native, stdout } {
     advance(6);
     split_record(length);
@@ -510,16 +521,14 @@ fn process(length: u64) -> unit needs { native, stdout } {
         let index = if key == 2000003 { cell(7) } else { key };
         if summing {
             let base = wrap_add(128, wrap_mul(i, 3));
-            if key == 2000001 || key == 2000002 {
-                accumulate(base, if key == 2000001 { cell(6) } else { cell(7) }, 0, false)
+            if index > 1048577 {
+                accumulate(base, counter(index), 0, false)
             } else {
                 add_field(base, index)
             }
         } else {
             if i != 0 { output_byte(cell(2)) };
-            if key == 2000001 { write(cell(6)) } else {
-                if key == 2000002 { write(cell(7)) } else { output_field(index) }
-            }
+            if index > 1048577 { write(counter(index)) } else { output_field(index) }
         }
     };
     if !summing { output_byte(cell(3)) }
@@ -666,6 +675,8 @@ fn scan_sum(fs: u64, rs: u64, target: u64) -> unit needs { native, stdin } {
 }
 
 fn scan() -> unit needs { stdin, native, stdout } {
+    // Remember the previous NR so FNR restarts at each input boundary.
+    store(22, cell(6));
     let fs = cell(0);
     let rs = cell(1);
     let column = cell(64);
@@ -676,15 +687,36 @@ fn scan() -> unit needs { stdin, native, stdout } {
     }
 }
 
-fn main() -> unit needs { args, native, stdin, stdout } {
+fn inputs() -> unit needs { args, native, fs, stdin, stdout } {
+    let first = cell(10);
+    if first == argc() {
+        scan()
+    } else {
+        for i in range(wrap_sub(argc(), first)) {
+            let path = arg(wrap_add(first, i));
+            if equal(path, "-") {
+                if i != 0 { fail("oawk stdin must be the first input at argument", wrap_add(wrap_add(first, i), 1)) };
+                scan()
+            } else {
+                match redirect_input(path) {
+                    ok(opened) { scan() }
+                    err(code) { fail("oawk cannot open input, errno", code) }
+                }
+            }
+        }
+    }
+}
+
+fn main() -> unit needs { args, native, fs, stdin, stdout } {
     if argc() == 1 && (equal(arg(0), "-h") || equal(arg(0), "--help")) {
-        print("oawk [-F SEP] [-v FS|RS|OFS|ORS=SEP] [--] print [FIELD ...]");
-        print("oawk [options] sum FIELD [FIELD ...]");
+        print("oawk [-F SEP] [-v FS|RS|OFS|ORS=SEP] [--] print [FIELD ...] [-- FILE ...]");
+        print("oawk [options] sum FIELD [FIELD ...] [-- FILE ...]");
         print("oawk [options] '{ print $1, $2 }' or '{ s += $1 } END { print s }'");
-        print("Read stdin. Fields are 1-based. 0 selects the record. NR, NF and $NF are supported.")
+        print("Append filenames directly after a program, or after -- with print or sum.");
+        print("Default input is stdin. Fields are 1-based. Use 0, NR, FNR, NF or $NF.")
     } else {
         configure();
-        scan();
+        inputs();
         if cell(4) != 0 {
             if cell(4) == 2 && cell(6) == 0 { output_byte(cell(3)) } else { total() }
         }
