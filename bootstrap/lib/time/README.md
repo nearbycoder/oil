@@ -84,6 +84,20 @@ All three projections check the entire input, including the
 UTC year after applying the offset. The local example above maps to
 February 29 at 18:30 UTC.
 
+## Formatting
+
+Add [format.oil](format.oil) after the calendar and arithmetic files.
+`time_format_date(day, start, capacity)`, `time_format_week(day, start, capacity)`
+and `time_format_ordinal(day, start, capacity)` produce the corresponding
+date text above. Use `time_format_clock(seconds, start, capacity)` for
+clock text.
+
+Each formatter needs `native`. Supply a span of workspace cells. On
+success `ok(width)` gives the number of cells written, one ASCII byte
+per cell, without a trailing NUL. An error leaves all cells untouched.
+Code 7 indicates a short or invalid destination span. The entire
+capacity must fit the workspace, even if fewer cells would be written.
+
 ## Tests
 
 Run `./verify.sh` for differential checks against Python's standard

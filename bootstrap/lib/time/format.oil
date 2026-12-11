@@ -1,0 +1,87 @@
+// Each public formatter checks the entire destination before its first
+// write. No globals or temporary workspace are reserved by this library.
+fn time_fits(start: u64, capacity: u64, width: u64) -> bool {
+    start <= 4194304 && capacity <= wrap_sub(4194304, start) && width <= capacity
+}
+
+fn time_put(start: u64, offset: u64, byte: u64) -> unit needs { native } {
+    let written = put_cell(wrap_add(start, offset), byte);
+}
+
+fn time_write_digits(start: u64, width: u64, value: u64) -> unit needs { native } {
+    let last = wrap_sub(width, 1);
+    let rest = fold i in range(width) with n = value {
+        time_put(start, wrap_sub(last, i), 48 + n % 10);
+        n / 10
+    };
+}
+
+fn time_write_date(start: u64, fields: u64) -> unit needs { native } {
+    time_write_digits(start, 4, fields / 10000);
+    time_put(start, 4, 45);
+    time_write_digits(wrap_add(start, 5), 2, fields / 100 % 100);
+    time_put(start, 7, 45);
+    time_write_digits(wrap_add(start, 8), 2, fields % 100)
+}
+
+fn time_write_clock(start: u64, seconds: u64) -> unit needs { native } {
+    time_write_digits(start, 2, seconds / 3600);
+    time_put(start, 2, 58);
+    time_write_digits(wrap_add(start, 3), 2, seconds / 60 % 60);
+    time_put(start, 5, 58);
+    time_write_digits(wrap_add(start, 6), 2, seconds % 60)
+}
+
+fn time_format_date(day: u64, start: u64, capacity: u64) -> result needs { native } {
+    match time_fields(day) {
+        ok(fields) {
+            if time_fits(start, capacity, 10) {
+                time_write_date(start, fields);
+                ok(10)
+            } else { err(7) }
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn time_format_clock(seconds: u64, start: u64, capacity: u64) -> result needs { native } {
+    if seconds >= 86400 {
+        err(2)
+    } else {
+        if time_fits(start, capacity, 8) {
+            time_write_clock(start, seconds);
+            ok(8)
+        } else { err(7) }
+    }
+}
+
+fn time_format_week(day: u64, start: u64, capacity: u64) -> result needs { native } {
+    match time_iso_week(day) {
+        ok(week) {
+            if time_fits(start, capacity, 10) {
+                time_write_digits(start, 4, week / 1000);
+                time_put(start, 4, 45);
+                time_put(start, 5, 87);
+                time_write_digits(wrap_add(start, 6), 2, week / 10 % 100);
+                time_put(start, 8, 45);
+                time_put(start, 9, 48 + week % 10);
+                ok(10)
+            } else { err(7) }
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn time_format_ordinal(day: u64, start: u64, capacity: u64) -> result needs { native } {
+    match time_ordinal(day) {
+        ok(ordinal) {
+            if time_fits(start, capacity, 8) {
+                time_write_digits(start, 4, time_split_day(day) / 10000);
+                time_put(start, 4, 45);
+                time_write_digits(wrap_add(start, 5), 3, ordinal);
+                ok(8)
+            } else { err(7) }
+        }
+        err(code) { err(code) }
+    }
+}
