@@ -99,13 +99,13 @@ fn arguments() -> unit needs { native } {
     resolve(done)
 }
 
-fn write_count() -> unit needs { native } {
-    // Divide argc - 1 by ten, prepending one digit per iteration.
-    code("8b442448ffc841ba0a0000004c8d5c2468");
+fn write_number() -> unit needs { native } {
+    // Divide the full 64-bit accumulator by ten, prepending one digit per iteration.
+    code("41ba0a0000004c8d5c2470");
     let loop = pc();
-    code("31d241f7f280c23049ffcb41881385c0");
+    code("31d249f7f280c23049ffcb4188134885c0");
     code("0f85"); relative(loop);
-    code("4c8d4424684d29d84c89da");
+    code("4c8d4424704d29d84c89da");
     send()
 }
 
@@ -133,40 +133,47 @@ fn write_string() -> unit needs { native } {
     resolve(empty)
 }
 
+// Slots 0..63 are local bindings and 64..127 hold expression temporaries.
+fn local(slot: u64, store: bool) -> unit needs { native } {
+    require(slot < 128, "slot limit");
+    code(if store { "48898424" } else { "488b8424" });
+    word(add(120, mul(slot, 8)))
+}
+
+fn lower(i: u64) -> unit needs { native } {
+    let d = descriptor(i);
+    let op = cell(d);
+    let value = cell(add(d, 1));
+    if op == 1 {
+        code("488d15"); relative(add(rva(1), value));
+        code("41b8"); word(cell(add(d, 2)));
+        send()
+    };
+    if op == 2 { write_number() };
+    if op == 3 { write_string() };
+    if op == 4 { code("48b8"); quad(value) };
+    if op == 5 { code("488d05"); relative(add(rva(1), value)) };
+    if op == 6 { code("8b442448ffc8") };
+    if op == 7 { read_arg() };
+    if op == 8 || op == 9 { local(value, op == 9) };
+    if op == 10 { emit(233); relative(cell(17)) }
+}
+
 fn program() -> unit needs { native } {
     seek(raw(0));
-    code("4883ec68");
+    code("4881ec78040000");
     // GetStdHandle(STD_OUTPUT_HANDLE), retained above the caller home area.
     code("b9f5ffffff"); win_call(0);
     code("4889442440");
     if uses_args() { arguments() };
-    for i in range(cell(3)) {
-        let d = descriptor(i);
-        let value = cell(add(d, 1));
-        if cell(d) == 1 {
-            code("488d15"); relative(add(rva(1), value));
-            code("41b8"); word(cell(add(d, 2)));
-            send()
-        } else {
-            if cell(d) == 2 {
-                write_count()
-            } else {
-                code("48b8"); quad(value);
-                read_arg();
-                write_string()
-            }
-        }
-    };
+    for i in range(cell(3)) { lower(i) };
+    code("31c0");
+    set(17, pc());
     if uses_args() {
-        code("488b4c2450"); win_call(5)
+        code("4889442470488b4c2450"); win_call(5);
+        code("488b442470")
     };
-    if cell(15) == 1 {
-        code("8b4c2448ffc981e1ff000000");
-        win_call(2);
-        emit(204)
-    } else {
-        exit_code(cell(5))
-    };
+    code("0fb6c8"); win_call(2); emit(204);
     writer()
 }
 

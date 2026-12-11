@@ -91,13 +91,17 @@ def check_pe(blob, uses_args):
     unwind, length, offset = sections[".pdata"]
     assert entry(3) == (unwind, 24) and length == 40
     current = code
-    for i, frame in enumerate([104, 72]):
+    for i, frame in enumerate([1144, 72]):
         begin, end, info = unpack("III", offset + 12 * i)
         assert current == begin < end and info == unwind + 24 + 8 * i
         pc = start + begin - code
-        assert blob[pc:pc + 4] == bytes([0x48, 0x83, 0xEC, frame])
-        assert unpack("8B", offset + info - unwind) == (
-            1, 4, 1, 0, 4, ((frame // 8 - 1) << 4) | 2, 0, 0)
+        if frame == 1144:
+            assert blob[pc:pc + 7] == bytes.fromhex("4881ec78040000")
+            assert unpack("8B", offset + info - unwind) == (1, 7, 2, 0, 7, 1, 143, 0)
+        else:
+            assert blob[pc:pc + 4] == bytes([0x48, 0x83, 0xEC, frame])
+            assert unpack("8B", offset + info - unwind) == (
+                1, 4, 1, 0, 4, ((frame // 8 - 1) << 4) | 2, 0, 0)
         current = end
     assert current == code + size
     reloc, length, offset = sections[".reloc"]
@@ -183,6 +187,9 @@ def run(folder, host):
         output = f"count={len(args)}\nfirst={first}\nsecond={second}\n".encode()
         good.append(((HERE / "args.oil").read_bytes(), args, output, len(args)))
     good += [
+        (b'fn main()->unit needs{args,stdout,native}{let i:u64=1;let a:bytes=arg(0);'
+         b'let b=arg(i);let n=argc();let c=a;print(b);write(c);print(n);process_exit(n)}',
+         ["first", "second"], b"second\nfirst2\n", 2),
         (b'fn main()->unit needs{args,stdout}{print(arg(1));print(arg(0));print(arg(1))}',
          ["alpha", "🏁"], "🏁\nalpha\n🏁\n".encode(), 0),
         (b'fn main()->unit needs{args,stdout}{write(arg(18446744073709551615));'
@@ -192,6 +199,15 @@ def run(folder, host):
          ["item"] * 257, b"", 1),
     ]
     bad = [
+        b"fn main()->unit {let x:u64=true;}",
+        b"fn main()->unit {let x=0;let x=1;}",
+        b"fn main()->unit {let x=unknown;}",
+        b"fn main()->unit {let x=x;}",
+        b"fn main()->unit {let x=1}",
+        b"fn main()->unit {let true=1;}",
+        b"fn main()->unit needs{stdout}{print(false)}",
+        b"fn main()->unit needs{native}{process_exit(true)}",
+        b"fn main()->unit needs{args}{let x=arg(false);}",
         b"", b"fn main()->bool{true}", b"fn main()->unit{print(0)}",
         b"fn main()->unit needs{stdout,stdout}{}", b"fn main()->unit{process_exit(1)}",
         b"fn main()->unit needs{native}{process_exit(1);process_exit(2)}",

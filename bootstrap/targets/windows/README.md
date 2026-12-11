@@ -31,6 +31,10 @@ return, tab, quote and backslash. With the `args` effect, both operations
 also accept `argc()` and `arg(n)` for a decimal index. The program name
 is excluded. Missing arguments yield an empty string.
 
+Immutable `let` bindings accept `u64`, `bool` and `bytes`, either inferred
+or declared. A function has 64 local slots. Binding a name twice, using
+an undeclared name or printing a boolean is a compile-time error.
+
 A final `process_exit` accepts a decimal u64 or `argc()` and requires
 `native`. It uses the low eight bits. Ordinary return exits with zero.
 The generator accepts line comments. It rejects other
@@ -43,7 +47,7 @@ executable. Source errors identify the filename, one-based line and byte
 column, and zero-based byte offset.
 
 Source size is bounded to 262,144 bytes. The emitter allows 32,768
-output operations, a 300,000-byte literal pool and a 3,394,304-byte
+intermediate operations, a 300,000-byte literal pool and a 3,394,304-byte
 staged image. It writes in 4 KiB pages after checking the program. A
 write failure may leave a partial file.
 
