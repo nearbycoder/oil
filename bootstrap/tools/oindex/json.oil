@@ -39,7 +39,12 @@ fn calls(d: u64) -> unit needs { native, stdout } {
             name(i);
             write(",\"target\":");
             write(symbol_id(to));
-            write(",\"kind\":\"call\"");
+            write(",\"kind\":\"");
+            if role(i) == 1 { write("call") };
+            if role(i) == 2 { write("defer") };
+            if role(i) == 3 { write("and_then") };
+            if role(i) == 4 { write("recover") };
+            write("\"");
             location(i);
             write("}");
             wrap_add(n, 1)

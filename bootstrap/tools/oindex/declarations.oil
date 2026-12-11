@@ -85,14 +85,30 @@ fn requirements(d: u64) -> unit needs { native, stdout, args } {
         inc(7)
     }
 }
+// Closing parentheses keep their matching opener in the same table
+// later used by identifier tokens for links. The stack has 8,192 entries.
+fn link(i: u64) -> u64 { wrap_add(3500000, i) }
+fn push_open(i: u64) -> unit needs { native, args, stdout } {
+    if cell(12) == 8192 { syntax(i, "nesting_limit") };
+    put(4050000, cell(12), i);
+    inc(12)
+}
+fn close(i: u64, wanted: u64) -> unit needs { native, args, stdout } {
+    set(12, wrap_sub(cell(12), 1));
+    let opener = get(4050000, cell(12));
+    if first(opener) != wanted { syntax(i, "mismatched_delimiter") };
+    if wanted == 40 { set(link(i), opener) }
+}
 fn body(d: u64) -> unit needs { native, stdout, args } {
     put(d, 2, cell(7));
     expect("{", "expected_body");
-    set(12, 1);
+    push_open(get(d, 2));
     while cell(12) != 0 {
         if cell(7) == cell(1) { syntax(cell(7), "unclosed_body") };
-        if first(cell(7)) == 123 { inc(12) };
-        if first(cell(7)) == 125 { set(12, wrap_sub(cell(12), 1)) };
+        let c = first(cell(7));
+        if c == 123 || c == 40 { push_open(cell(7)) };
+        if c == 125 { close(cell(7), 123) };
+        if c == 41 { close(cell(7), 40) };
         inc(7)
     };
     put(d, 3, wrap_sub(cell(7), 1))

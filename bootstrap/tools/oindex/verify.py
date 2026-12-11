@@ -131,4 +131,19 @@ assert [c["name"] for c in main["calls"]] == ["repeat"]
 assert query(calls, "--calls", "--name", "repeat")["declarations"] == [repeat]
 smoke = query(b"", "--calls", "smoke.oil")
 assert smoke["declarations"][1]["calls"][0]["name"] == "cost"
+effects = query(b"", "--calls", "--name", "main", "effects.oil")
+assert [(c["name"], c["kind"]) for c in effects["declarations"][0]["calls"]] == [
+    ("authorize", "defer"), ("deliver", "and_then"), ("fallback", "recover")
+]
+nested = b"""fn step(n:u64, service:bool)->result{ok(n & 255)}
+fn prog()->unit{
+    let task = recover(and_then(defer(step, 0), step), step);
+    let out = run(task, true);
+}"""
+assert [c["kind"] for c in query(nested, "--calls")["declarations"][1]["calls"]] == [
+    "defer", "and_then", "recover"
+]
+query(b"fn a()->unit{)}", error="mismatched_delimiter")
+query(b"fn a()->unit{(}", error="mismatched_delimiter")
+query(b"fn a()->unit{" + b"(" * 8192, error="nesting_limit")
 print(f"Verified oindex on {command[-1]}")

@@ -1,21 +1,34 @@
 // One optional link per source token, using cells 3500000..4024287.
 // The high part records the syntax, the low part holds a declaration address.
-fn link(i: u64) -> u64 { wrap_add(3500000, i) }
-fn target(i: u64) -> u64 needs { native } { cell(link(i)) & 4194303 }
+fn target(i: u64) -> u64 needs { native } { if cell(link(i)) >= 4194304 { cell(link(i)) & 4194303 } else { 0 } }
 fn role(i: u64) -> u64 needs { native } { cell(link(i)) / 4194304 }
 fn body_start(d: u64) -> u64 needs { native } { wrap_add(get(d, 2), 1) }
 fn body_length(d: u64) -> u64 needs { native } { wrap_sub(get(d, 3), body_start(d)) }
 fn call_syntax(i: u64) -> bool needs { native } {
     first(wrap_add(i, 1)) == 40 && !is_name(i, "if") && !is_name(i, "while") && !is_name(i, "match") &&
+        !is_name(i, "defer") && !is_name(i, "and_then") && !is_name(i, "recover") && !is_name(i, "run") &&
         !is_name(i, "range") && !is_name(i, "ok") && !is_name(i, "err")
+}
+fn callback(i: u64) -> u64 needs { native } {
+    let before = wrap_sub(i, 1);
+    let after = wrap_add(i, 1);
+    if first(before) == 40 && first(after) == 44 && is_name(wrap_sub(i, 2), "defer") {
+        2
+    } else {
+        if first(before) == 44 && first(after) == 41 {
+            let op = wrap_sub(cell(link(after)), 1);
+            if is_name(op, "and_then") { 3 } else { if is_name(op, "recover") { 4 } else { 0 } }
+        } else { 0 }
+    }
 }
 fn references() -> unit needs { native } {
     for n in range(cell(8)) {
         let d = decl(n);
         for j in range(body_length(d)) {
             let i = wrap_add(body_start(d), j);
-            if alpha(first(i)) && call_syntax(i) {
-                set(link(i), wrap_add(4194304, resolve(i)))
+            if alpha(first(i)) {
+                let kind = if call_syntax(i) { 1 } else { callback(i) };
+                if kind > 0 { set(link(i), wrap_add(wrap_mul(kind, 4194304), resolve(i))) }
             }
         }
     }
