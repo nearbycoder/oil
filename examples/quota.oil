@@ -2,7 +2,7 @@ fn charge(balance: u64, cost: u64) -> result {
     if balance < cost {
         err(1)
     } else {
-        checked_sub(balance, cost)
+        ok(balance - cost)
     }
 }
 

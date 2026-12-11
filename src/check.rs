@@ -155,6 +155,7 @@ struct Env {
     vars: BTreeMap<String, Type>,
     bounds: BTreeSet<(String, String)>,
     reading: bool,
+    ge: BTreeSet<(String, String)>,
 }
 impl Env {
     fn bind(&mut self, name: &str, ty: Type, at: usize) -> Result<()> {
@@ -192,6 +193,20 @@ impl Env {
                 _ => return,
             }
         };
+        // Normalize reversed comparisons. These facts refer only to immutable
+        // bindings, and shadowing is rejected for the whole branch.
+        let (op, l, r) = if !matches!(l.kind, Kind::Var(_)) {
+            let opposite = match op {
+                "<" => ">",
+                ">" => "<",
+                "<=" => ">=",
+                ">=" => "<=",
+                s => s,
+            };
+            (opposite, r, l)
+        } else {
+            (op, l, r)
+        };
         let (Kind::Var(name), rhs) = (&l.kind, &r.kind) else {
             return;
         };
@@ -200,6 +215,14 @@ impl Env {
             && let Kind::Var(view) = &args[0].kind
         {
             self.bounds.insert((name.clone(), view.clone()));
+        }
+        if let Kind::Var(other) = rhs {
+            if matches!(op, ">=" | ">" | "==") {
+                self.ge.insert((name.clone(), other.clone()));
+            }
+            if matches!(op, "<=" | "<" | "==") {
+                self.ge.insert((other.clone(), name.clone()));
+            }
         }
         let Kind::Num(n) = rhs else { return };
         if let Some(Num(lo, hi)) = self.vars.get_mut(name) {
@@ -343,6 +366,9 @@ impl Context<'_> {
                         x.checked_add(u).ok_or_else(overflow)?,
                         y.checked_add(v).ok_or_else(overflow)?,
                     ),
+                    "-" if matches!((&l.kind,&r.kind),(Kind::Var(a),Kind::Var(b)) if a==b || env.ge.contains(&(a.clone(),b.clone()))) => {
+                        Num(x.saturating_sub(v), y.saturating_sub(u))
+                    }
                     "-" => Num(x.checked_sub(v).ok_or_else(overflow)?, y - u),
                     "*" => Num(
                         x.checked_mul(u).ok_or_else(overflow)?,

@@ -458,3 +458,20 @@ fn local_annotations_constrain_without_widening() {
     reject("fn f()->u64{let n:bool=1;n}", "E020");
     reject("fn f(n:u64)->u64{let x:u64[0..=2]=n;x}", "E020");
 }
+
+#[test]
+fn guards_allow_only_dominated_differences() {
+    success(oil(
+        &["check", "-"],
+        "fn f(x:u64,y:u64)->u64{if x<y{y-x}else{x-y}} fn g(x:u64)->bool{0<x && 5/x>0}",
+    ));
+    success(oil(
+        &["check", "-"],
+        "fn f(i:u64,v:bytes)->u64{if len(v)>i{at(v,i)}else{0}}",
+    ));
+    reject("fn f(x:u64,y:u64)->u64{if x<y{x-y}else{0}}", "E040");
+    reject(
+        "fn f(x:u64,y:u64)->u64{let a=if x>=y{x-y}else{0};x-y}",
+        "E040",
+    );
+}
