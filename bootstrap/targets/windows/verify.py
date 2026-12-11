@@ -194,6 +194,10 @@ def run(folder, host):
             b'if n==1{write("d")};if n!=1{write("e")};if !(full<n) == true{write("f")}}',
             ["x"] * size, [b"nonebcef", b"xabcdf", b"xaef", b"xaef", b"xaef"][size], 0))
     good += [
+        (b'fn main()->unit needs{stdout,args}{let n=argc();'
+         b'if n==1 || n>=2 && n<4{print(arg(n%2))};'
+         b'if true || false && false{print(1)};if false && true || true{print(2)}}',
+         ["yes", "no"], b"yes\n1\n2\n", 0),
         (b'fn main()->unit needs{stdout,native}{let ready=true;'
          b'if false {process_exit(1)} else {let x=7;if ready{print(x)}else{process_exit(2)}};'
          b'if true {let x=42;write(x);process_exit(x)};write(0)}',
@@ -215,6 +219,9 @@ def run(folder, host):
          ["item"] * 257, b"", 1),
     ]
     bad = [
+        b'fn main()->unit {if false && 123{}}',
+        b'fn main()->unit {if true || argc()>0{}}',
+        b'fn main()->unit {if 1 || false{}}',
         b'fn main()->unit {if 1==true{}}',
         b'fn main()->unit {if false>=true{}}',
         b'fn main()->unit {if "a"=="b"{}}',

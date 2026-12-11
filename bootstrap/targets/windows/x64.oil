@@ -191,9 +191,11 @@ fn lower(i: u64) -> unit needs { native } {
     if op == 7 { read_arg() };
     if op == 8 || op == 9 { local(value, op == 9) };
     if op == 10 { emit(233); relative(cell(17)) };
-    if op == 11 || op == 12 {
+    if op >= 11 && op <= 13 {
         require(value <= cell(3), "unknown branch destination");
-        code(if op == 11 { "e9" } else { "4885c00f84" });
+        if op == 11 { emit(233) } else {
+            code(if op == 12 { "4885c00f84" } else { "4885c00f85" })
+        };
         relative(cell(add(400000, value)))
     };
     if op >= 20 && op <= 29 { arithmetic(op, value) };
