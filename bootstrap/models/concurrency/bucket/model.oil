@@ -1,0 +1,43 @@
+// Capacity three, one new permit every five ticks. Store the last refill
+// boundary, the number of accepted requests and the available permits.
+fn advance(state: u64, action: u64, actor: u64, now: u64) -> u64 {
+    let previous = state / 10000;
+    let accepted = (state / 10) % 1000;
+    let whole = sat_sub(now, previous) / 5;
+    let total = wrap_add(state % 10, whole);
+    let permits = if total >= 3 { 3 } else { total };
+    let base = refill_base(previous, whole, total >= 3, now);
+    let granted = if action == 0 && permits > 0 { 1 } else { 0 };
+    let count = wrap_add(accepted, granted);
+    wrap_add(wrap_mul(base, 10000), wrap_add(wrap_mul(count, 10), sat_sub(permits, granted)))
+}
+
+fn visible(state: u64) -> u64 {
+    let refill_time = wrap_mul(sat_sub(3, state % 10), 5);
+    let full_at = wrap_add(state / 10000, refill_time);
+    wrap_add(wrap_mul(full_at, 1000), (state / 10) % 1000)
+}
+
+// Reference tracks time debt. Each grant adds five
+// ticks to the projected full time. At most fifteen ticks can be owed.
+fn expected(state: u64, action: u64, actor: u64, now: u64) -> u64 {
+    let full_at = if state / 1000 < now { now } else { state / 1000 };
+    let current = wrap_add(wrap_mul(full_at, 1000), state % 1000);
+    if action == 0 && sat_sub(full_at, now) <= 10 {
+        wrap_add(current, 5001)
+    } else { current }
+}
+
+fn valid(state: u64) -> bool {
+    state / 10000 <= 2304 && (state / 10) % 1000 <= 256 && state % 10 <= 3
+}
+
+model TokenBucket {
+    initial 3;
+    actions 2;
+    actors 1;
+    step advance;
+    reference expected;
+    observe visible;
+    invariant valid;
+}

@@ -1,0 +1,5 @@
+// Keep unspent fractions until capacity is reached. A full bucket
+// cannot accumulate any extra credit, even after a long idle period.
+fn refill_base(previous: u64, whole: u64, full: bool, now: u64) -> u64 {
+    if full { now } else { wrap_add(previous, wrap_mul(whole, 5)) }
+}

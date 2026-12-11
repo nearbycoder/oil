@@ -1,0 +1,4 @@
+// Resetting the clock on every poll discards partial progress.
+fn refill_base(previous: u64, whole: u64, full: bool, now: u64) -> u64 {
+    now
+}

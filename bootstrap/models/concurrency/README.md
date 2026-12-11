@@ -87,3 +87,12 @@ set to guard the countdown. The invariant catches a duplicate consuming a
 second slot before a false completion is published. Observations are the
 source mask plus 10 for a published batch. A new batch assumes messages
 belong to its own generation.
+
+## Rate limiting
+
+[Bucket](bucket/model.oil) admits a burst of three and replenishes one
+permit every five virtual ticks. Action 0 requests a permit and 1 polls.
+A poll must preserve the partial progress of a refill. The reference
+tracks projected time to a full bucket. Observations encode that absolute
+tick multiplied by 1,000 plus the number of accepted requests.
+The exhaustive check covers all ten delays for each of four events.
