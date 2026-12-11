@@ -127,10 +127,10 @@ typedef struct {
     jv decoded;
 } oq_match;
 
-// Decode one escaped value with libjq. Keep the last selected string
-// alive while scanning later fields.
+// Decode one escaped token, including embedded NULs. A key is short-lived,
+// but a selected value must remain valid until the rest of the row is checked.
 static const unsigned char *oq_escaped(const unsigned char *start, const unsigned char *slash,
-                                       oq_match *match) {
+                                       jv *out) {
     const unsigned char *quote = oq_close_quote(slash);
     if (!quote)
         return NULL;
@@ -139,17 +139,19 @@ static const unsigned char *oq_escaped(const unsigned char *start, const unsigne
         jv_free(s);
         return NULL;
     }
-    if (match) {
-        jv_free(match->decoded);
-        match->decoded = s;
-        size_t len = jv_string_length_bytes(jv_copy(s));
-        const unsigned char *bytes = (const unsigned char *)jv_string_value(s);
-        if (memchr(bytes, 0, len))
-            return NULL; // Let the regular writer apply --raw-output0.
-        match->value = (oq_result){{bytes, len}, 0};
-    } else
-        jv_free(s);
+    *out = s;
     return quote;
+}
+
+static o_bytes oq_view(jv value) {
+    return (o_bytes){(const unsigned char *)jv_string_value(value),
+                     jv_string_length_bytes(jv_copy(value))};
+}
+
+static void oq_retain(oq_match *match, jv text) {
+    jv_free(match->decoded);
+    match->decoded = text;
+    match->value = (oq_result){oq_view(text), 0};
 }
 
 // Only canonical, exactly representable integers are safe to emit verbatim.
@@ -160,8 +162,6 @@ static inline const unsigned char *oq_number(const unsigned char *p, oq_match *m
     if (*p == '-')
         ++p;
     if (*p == '0') {
-        if (match && p != start)
-            return NULL;
         ++p;
     } else if (*p >= '1' && *p <= '9') {
         do {
@@ -169,10 +169,8 @@ static inline const unsigned char *oq_number(const unsigned char *p, oq_match *m
         } while (oq_digit(*p));
     } else
         return NULL;
-    if (match) {
-        if (p - start > 15)
-            return NULL;
-        // A following '.' or exponent will fail the caller's delimiter check.
+    if (match && p - start <= 15 && !(start[0] == '-' && start[1] == '0') &&
+        *p != '.' && *p != 'e' && *p != 'E') {
         match->value = (oq_result){{start, p - start}, 0};
         return p;
     }
@@ -192,7 +190,19 @@ static inline const unsigned char *oq_number(const unsigned char *p, oq_match *m
         if (p == exp || p - exp > 3)
             return NULL;
     }
-    return p - start <= 64 ? p : NULL;
+    if (p - start > 64)
+        return NULL;
+    if (match) {
+        // Keep libjq's exact decimal precision and exponent formatting
+        // without parsing the surrounding fields a second time.
+        jv number = jv_parse_sized((const char *)start, (int)(p - start));
+        if (jv_get_kind(number) != JV_KIND_NUMBER) {
+            jv_free(number);
+            return NULL;
+        }
+        oq_retain(match, jv_dump_string(number, 0));
+    }
+    return p;
 }
 
 // 'keys' is NULL outside the selected path. Each recursive call consumes
@@ -213,10 +223,19 @@ static const unsigned char *oq_container(const unsigned char *p, const o_bytes *
                 return NULL;
             const unsigned char *start = ++p;
             p = oq_string_end(p);
-            if (!p || *p != '"')
+            if (!p)
                 return NULL;
-            if (keys && keys->n == (size_t)(p - start) && !memcmp(start, keys->p, keys->n)) {
+            if (*p == '\\') {
+                jv key;
+                p = oq_escaped(start - 1, p, &key);
+                if (!p)
+                    return NULL;
+                if (keys && o_equal(*keys, oq_view(key)))
+                    next = keys + 1;
+                jv_free(key);
+            } else if (keys && keys->n == (size_t)(p - start) && !memcmp(start, keys->p, keys->n))
                 next = keys + 1;
+            if (next) {
                 // Last occurrence wins, including a replacement parent
                 // that no longer contains the requested descendant.
                 match->value = oq_missing;
@@ -244,9 +263,16 @@ static const unsigned char *oq_container(const unsigned char *p, const o_bytes *
                 if (!p)
                     return NULL;
                 if (*p == '\\') {
-                    p = oq_escaped(start - 1, p, next ? match : NULL);
+                    jv text;
+                    p = oq_escaped(start - 1, p, &text);
                     if (!p)
                         return NULL;
+                    if (next) {
+                        oq_retain(match, text);
+                        if (memchr(match->value.text.p, 0, match->value.text.n))
+                            return NULL; // Let the regular writer apply --raw-output0.
+                    } else
+                        jv_free(text);
                 } else if (next)
                     match->value = (oq_result){{start, p - start}, 0};
                 ++p;

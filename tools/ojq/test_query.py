@@ -106,6 +106,23 @@ def main():
         raw = ["raw-output", "exit-status"]
         rows = '{"k":{"v":"α\\tβ"},"other":[1.2e3,null]}\n{"k":{"v":false}}\n'
         compare(".k.v", rows, raw)
+        # A decoded key can select a later duplicate, replace an entire
+        # parent, or contain NULs. Invalid escapes must still reach libjq.
+        for row in (
+            r'{"k":{"v":2},"\u006b":{"\u0076":"last\n"}}',
+            r'{"\u006b":{"v":"first\n"},"k":{"v":-3.2500}}',
+            r'{"k":{"v":"first\n"},"\u006b":{"\u0078":"other"}}',
+            r'{"k":{"v":1.5e+08},"k\u0000":{"v":"not selected"}}',
+            r'{"k":{"v":1.23456789012345678},"other":{"\u0076":1}}',
+            r'{"k":{"v":42},"other":{"\q":1}}',
+            r'{"k":{"v":42},"\ud800":0}',
+        ):
+            compare(".k.v", rows + row + "\n" + rows, raw, check_stderr=True)
+        compare(r'.["a\u0000b"]', '{"a":1,"a\\u0000b":2}\n', raw)
+        compare(r'.["\ud83d\udef6"]', '{"\\ud83d\\udef6":"boat"}\n', raw)
+        numbers = ("-0", "0.00", "1e8", "1E-210", "-3.50e+2", "9007199254740993",
+                   "12345678901234567890.01", "0.00000000000000000001", "1.5e500")
+        compare(".k.v", "".join('{"k":{"v":' + n + '}}\n' for n in numbers), raw)
         compare('.["k"].v', rows + '{"k":null}\n{"k":42}\n' + rows, raw, check_stderr=True)
         compare(".k.v", rows + '{"k":{"v":"\\u2603","v":"\\n"}}\n{"k":', raw, check_stderr=True)
         compare(".k", '{"k":"' + "x" * 200000 + '"}\n' + rows, raw)
