@@ -1,0 +1,31 @@
+// A decoder can preserve its first error for the rest of the input.
+fn decode(count: u64, stop: u64, initial: result) -> result {
+    fold i in range(count) with state = initial {
+        match state {
+            ok(value) {
+                if i == stop {
+                    err(i & 65535)
+                } else {
+                    ok(wrap_add(value, 1) & 65535)
+                }
+            }
+            err(code) { err(code) }
+        }
+    }
+}
+
+fn report(status: result) -> unit needs { stdout } {
+    match status {
+        ok(value) { write("ok "); print(value) }
+        err(code) { write("err "); print(code) }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    let r = fold i in range(2) with state = ok(0) { state };
+    report(r);
+    report(decode(0, 0, err(9223372036854775807)));
+    report(decode(4, 8, ok(38)));
+    report(decode(8, 2, ok(1)));
+    report(decode(8, 2, err(7)))
+}

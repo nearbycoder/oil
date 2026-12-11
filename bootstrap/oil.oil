@@ -1,9 +1,10 @@
 // Oil's freestanding compiler. One pass over declarations. All locations are
 // byte offsets and all patching happens before opening the destination.
-// Workspace: header 0..63, builtins 128..8191, input 10000..272143,
-// model driver 272145..299997, tokens 300000..499999, functions 500000..599999,
-// locals 600000..600511, continuations 700000..799999, plans 800000..999999,
-// text image 1000000..4194303.
+// Workspace: header 0..63, builtins 128..8191, input 10000..2107151,
+// model driver 2110000..2139997, tokens 2140000..2664288 (one-based),
+// functions 2665000..2779687, locals 2780000..2780511, frames 2781000..2789999,
+// plans 2790000..2987199, output buffer 2990000..2994095, ELF 3000000..4179647,
+// function name buckets 4180000..4188191.
 fn add(x: u64, y: u64) -> u64 {
     wrap_add(x, y)
 }
@@ -54,9 +55,18 @@ fn pc() -> u64 needs { native } {
     cell(1)
 }
 
+// Eight little-endian bytes per cell. An unaligned x64 displacement can
+// straddle two cells, so patches and appends use the same byte addressing.
+fn image_byte(p: u64, b: u64) -> unit needs { native } {
+    let slot = add(3000000, p / 8);
+    let scale = getn(32, p & 7);
+    let keep = sub(18446744073709551615, mul(255, scale));
+    set(slot, (cell(slot) & keep) | mul(b & 255, scale))
+}
+
 fn emit(b: u64) -> unit needs { native } {
-    require(pc() < 3194304, "output too large", pc());
-    put(1000000, pc(), b & 255);
+    require(pc() < 9437184, "output too large", pc());
+    image_byte(pc(), b);
     inc(1)
 }
 
@@ -99,11 +109,11 @@ fn quad(x: u64) -> unit needs { native } {
 }
 
 fn patch(p: u64, x: u64) -> unit needs { native } {
-    let i = add(1000000, p);
-    set(i, x & 255);
-    put(i, 1, (x / 256) & 255);
-    put(i, 2, (x / 65536) & 255);
-    put(i, 3, (x / 16777216) & 255)
+    require(add(p, 4) <= pc(), "invalid patch", p);
+    image_byte(p, x);
+    image_byte(add(p, 1), x / 256);
+    image_byte(add(p, 2), x / 65536);
+    image_byte(add(p, 3), x / 16777216)
 }
 
 // x64 relative offsets count bytes from the next instruction. A64 counts
@@ -221,6 +231,10 @@ fn local(slot: u64, store: bool) -> unit needs { native } {
 
 // ELF64 with separate immutable executable and zero-filled workspace segments.
 fn elf() -> unit needs { native } {
+    set(32, 1);
+    for i in range(7) {
+        put(33, i, mul(getn(32, i), 256))
+    };
     code("7f454c46020101000000000000000000");
     half(2);
     half(if arm() {
@@ -270,29 +284,28 @@ fn elf() -> unit needs { native } {
     ins("b83c0000000f05", "a80b80d2010000d4")
 }
 
+// Each token holds a source position, 3 bits of kind and 22 bits of
+// length. Even a single token spanning the entire input fits the low bits.
 fn token(i: u64) -> u64 {
-    add(300000, mul(i, 3))
+    add(2140000, i)
 }
 
 fn pos(i: u64) -> u64 needs { native } {
-    cell(token(i))
+    cell(token(i)) / 33554432
 }
 
 fn size(i: u64) -> u64 needs { native } {
-    getn(token(i), 1)
+    cell(token(i)) & 4194303
 }
 
 fn kind(i: u64) -> u64 needs { native } {
-    getn(token(i), 2)
+    (cell(token(i)) / 4194304) & 7
 }
 
 fn tok(p: u64, n: u64, k: u64) -> unit needs { native } {
-    require(cell(4) < 65000, "too many tokens", sub(p, 10000));
+    require(cell(4) < 524288, "too many tokens", sub(p, 10000));
     inc(4);
-    let t = token(cell(4));
-    set(t, p);
-    put(t, 1, n);
-    put(t, 2, k)
+    set(token(cell(4)), mul(p, 33554432) | mul(k, 4194304) | n)
 }
 
 fn cursor() -> u64 needs { native } {
@@ -351,10 +364,21 @@ fn ident() -> u64 needs { native } {
     p
 }
 
+// Index declarations by name to avoid comparing every pair of functions
+// in a large bundle. Each bucket holds a count and a descriptor chain.
+// Check the full token on lookup, even when the hash matches.
+fn name_bucket(name: u64) -> u64 needs { native } {
+    let start = pos(name);
+    let hash = fold i in range(size(name)) with h = 2166136261 {
+        mul(h ^ getn(start, i), 16777619)
+    };
+    add(4180000, mul(hash & 4095, 2))
+}
+
 // Descriptors contain name token, address, packed parameter types, result,
-// required effects and arity. The self-hosted compiler has no symbol imports.
+// required effects, arity and the next descriptor in the same bucket.
 fn fnbase(id: u64) -> u64 {
-    add(500000, mul(id, 6))
+    add(2665000, mul(id, 7))
 }
 
 fn register(name: u64, address: u64, params: u64, ret: u64, caps: u64, count: u64) -> unit needs { native } {
@@ -366,6 +390,10 @@ fn register(name: u64, address: u64, params: u64, ret: u64, caps: u64, count: u6
     put(p, 3, ret);
     put(p, 4, caps);
     put(p, 5, count);
+    let bucket = name_bucket(name);
+    put(p, 6, getn(bucket, 1));
+    put(bucket, 1, p);
+    inc(bucket);
     inc(6)
 }
 
@@ -531,20 +559,28 @@ fn decimal(c: u64) -> bool {
 
 fn read_input() -> unit needs { native, stdin } {
     let start = cell(3);
-    require(start <= 262144, "combined source too large", start);
+    let limit = 2097152;
+    require(start <= limit, "combined source too large", start);
     if start != 0 {
         put(10000, sub(start, 1), 10)
     };
     set(3, 0);
-    for n in range(sub(262145, start)) {
-        let i = add(start, n);
+    // A final read distinguishes an exact fit from overflow. Skip whole
+    // blocks after EOF so small modules don't each scan the entire budget.
+    for page in range(add(sub(limit, start) / 4096, 1)) {
         if cell(3) == 0 {
-            let c = read_byte();
-            if c == 256 {
-                set(3, add(i, 1))
-            } else {
-                require(c > 0 && i < 262144, "invalid or oversized source", i);
-                put(10000, i, c)
+            let base = add(start, mul(page, 4096));
+            for n in range(4096) {
+                if cell(3) == 0 {
+                    let i = add(base, n);
+                    let c = read_byte();
+                    if c == 256 {
+                        set(3, add(i, 1))
+                    } else {
+                        require(c > 0 && i < limit, "invalid or oversized source", i);
+                        put(10000, i, c)
+                    }
+                }
             }
         }
     }
@@ -563,7 +599,7 @@ fn lex_byte(p: u64) -> unit needs { native } {
             set(20, 0)
         } else {
             if mode == 3 || mode == 4 {
-                inc(add(token(cell(4)), 1));
+                inc(token(cell(4)));
                 set(20, if mode == 4 {
                     3
                 } else {
@@ -579,14 +615,14 @@ fn lex_byte(p: u64) -> unit needs { native } {
                 })
             } else {
                 if (mode == 1 && (alpha(c) || decimal(c))) || (mode == 2 && decimal(c)) {
-                    inc(add(token(cell(4)), 1))
+                    inc(token(cell(4)))
                 } else {
                     set(20, 0);
                     if c == 47 && next == 47 {
                         set(20, 5)
                     } else {
                         // A leading $ is private to the generated model driver.
-                        if alpha(c) || decimal(c) || c == 34 || (p >= 272145 && c == 36) {
+                        if alpha(c) || decimal(c) || c == 34 || (p >= 2110000 && c == 36) {
                             let k = if c == 34 {
                                 3
                             } else {
@@ -675,18 +711,18 @@ fn literal(t: u64) -> unit needs { native } {
 }
 
 fn find_fn(name: u64) -> u64 needs { native } {
-    fold i in range(cell(6)) with result = 0 {
-        let d = fnbase(i);
+    let bucket = name_bucket(name);
+    fold i in range(cell(bucket)) with d = getn(bucket, 1) {
         if same(cell(d), name) {
             d
         } else {
-            result
+            getn(d, 6)
         }
     }
 }
 
 fn variable(i: u64) -> u64 {
-    add(600000, mul(i, 5))
+    add(2780000, mul(i, 5))
 }
 
 fn lookup(name: u64) -> u64 needs { native } {
@@ -788,7 +824,7 @@ fn effects() -> u64 needs { native } {
 // Continuations make the parser iterative. A frame owns a state and its
 // scratch slots. Pop returns the expression type in cell 9 and range in 17..18.
 fn frame() -> u64 needs { native } {
-    add(700000, mul(cell(8), 16))
+    add(2781000, mul(cell(8), 16))
 }
 
 fn f(k: u64) -> u64 needs { native } {
@@ -854,7 +890,7 @@ fn plan(prev: u64, d: u64, on_error: bool) -> u64 needs { native } {
     let service = getn(d, 2) % 10;
     must(n < 32 && cell(22) < 2900, "effect limit");
     must(prev == 0 || getn(prev, 1) == service, "mismatched service");
-    let base = add(800000, mul(cell(22), 68));
+    let base = add(2790000, mul(cell(22), 68));
     inc(22);
     set(base, add(n, 1));
     put(base, 1, service);
@@ -940,7 +976,7 @@ fn effects_step(s: u64) -> unit needs { native } {
                 must(ty == 1, "expected u64 input");
                 result_type(plan(0, f(3), false))
             } else {
-                must(ty >= 800000, "expected a deferred effect");
+                must(ty >= 2790000, "expected a deferred effect");
                 need(",");
                 if is_at(t, "run") {
                     push_value();
@@ -1492,7 +1528,8 @@ fn loop_start() -> unit needs { native } {
     };
     bind(0, 1, add(index, 1));
     if f(4) == 1 {
-        must(cell(9) == 1 || cell(9) == 2, "invalid accumulator");
+        // A result carries its tag and bounded payload in one local slot.
+        must(cell(9) == 1 || cell(9) == 2 || cell(9) == 5, "invalid accumulator");
         save(8, cell(9));
         bind(f(5), cell(9), add(index, 2));
         local(add(index, 2), true)
@@ -1602,7 +1639,7 @@ fn step() -> unit needs { native } {
 // Source for the driver uses spare space between user text and the token table.
 // Only identifier and decimal tokens validated below enter the template.
 fn sim_byte(c: u64) -> unit needs { native } {
-    must(cell(23) < 299998, "model driver too large");
+    must(cell(23) < 2139998, "model driver too large");
     set(cell(23), c);
     inc(23)
 }
@@ -1661,7 +1698,7 @@ fn sim_hooks() -> unit needs { native } {
     let check = sim_callback("invariant", 1, 2);
     need("}");
     must(cursor() == cell(4), "model must be the last declaration");
-    set(23, 272145);
+    set(23, 2110000);
     sim_text("fn $name()->bytes{\"");
     sim_copy(name);
     sim_text("\"}");
@@ -1892,8 +1929,8 @@ fn compile() -> unit needs { native } {
             sim_driver();
             dec(4);
             set(20, 0);
-            for i in range(sub(cell(23), 272145)) {
-                lex_byte(add(272145, i))
+            for i in range(sub(cell(23), 2110000)) {
+                lex_byte(add(2110000, i))
             };
             tok(cell(23), 0, 0);
             declarations(false);
@@ -1908,6 +1945,29 @@ fn compile() -> unit needs { native } {
     link(cell(15), cell(11), true);
     patch(96, pc());
     patch(104, pc())
+}
+
+// write_cells takes the low byte of each cell. Expand one page at a
+// time after all checks and relocations, including a partial final word.
+fn write_image() -> unit needs { native, stdout } {
+    for batch in range(add(pc(), 4095) / 4096) {
+        let begin = mul(batch, 4096);
+        let left = sub(pc(), begin);
+        let count = if left > 4096 { 4096 } else { left };
+        for i in range(add(count, 7) / 8) {
+            let w = getn(3000000, add(begin / 8, i));
+            let base = add(2990000, mul(i, 8));
+            set(base, w);
+            put(base, 1, w / 256);
+            put(base, 2, w / 65536);
+            put(base, 3, w / 16777216);
+            put(base, 4, w / 4294967296);
+            put(base, 5, w / 1099511627776);
+            put(base, 6, w / 281474976710656);
+            put(base, 7, w / 72057594037927936)
+        };
+        let sent = write_cells(2990000, count);
+    }
 }
 
 fn main() -> unit needs { native, args, fs, stdin, stdout } {
@@ -1954,14 +2014,6 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
         if building {
             let output = redirect(arg(sub(end, 1)), 1);
         };
-        for batch in range(add(pc(), 4095) / 4096) {
-            let begin = mul(batch, 4096);
-            let left = sub(pc(), begin);
-            let sent = write_cells(add(1000000, begin), if left > 4096 {
-                4096
-            } else {
-                left
-            });
-        }
+        write_image()
     }
 }

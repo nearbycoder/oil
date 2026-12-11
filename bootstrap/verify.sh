@@ -64,6 +64,12 @@ reject 'fn f(b:bool)->u64 { let n=if b {1} else {0}; 9/n }' 'division'
 reject 'fn f(b:bool)->u64 { let n=if b {3} else {7}; n-4 }' 'underflow'
 reject 'fn f(r:result)->u64 { let n=match r { ok(v){0} err(e){1} }; 4/n }' 'division'
 reject 'fn f()->u64 { fold i in range(2) with n=0 { n+1 } }' 'overflow'
+reject 'fn f()->result { fold i in range(2) with r=ok(0) { 1 } }' 'fold type changed'
+reject 'fn f()->u64 { fold i in range(0) with n=0 { err(1) } }' 'fold type changed'
+reject 'fn f()->result { fold i in range(2) with r=err(0) { ok(r) } }' '63-bit'
+reject 'fn f()->result { fold i in range(2) with r=ok(0) { err(9223372036854775808) } }' '63-bit'
+reject 'fn f()->result { fold i in range(2) with r=ok(0) { print(1); r } }' 'missing effect'
+reject 'fn f()->bytes { fold i in range(2) with r="x" { r } }' 'invalid accumulator'
 reject 'fn f()->u64 { fold i in range(5) with n=1 { 3-i } }' 'underflow'
 reject 'fn f()->u64 { let n=1; n } fn g(n:u64)->u64 { n+1 }' 'overflow'
 reject 'fn f(n:u64)->u64 { let copy=n; copy+1 }' 'overflow'
@@ -71,6 +77,9 @@ reject 'fn f()->u64 { let a=18446744073709551615; a+1 }' 'overflow'
 "$first" build bounds.oil -o "$d/bounds" --target "$host"
 bounds=$'1\n2\n3\n0\n6\n4\n4\n18446744073709551615'
 test "$("$d/bounds")" = "$bounds"
+folds=$'ok 0\nerr 9223372036854775807\nok 42\nerr 2\nerr 7'
+"$first" build result-fold.oil -o "$d/folds"
+test "$("$d/folds")" = "$folds"
 guarded=$'aligned\n7\n0\n18446744073709551615\n1\n9\n10\n0'
 "$first" build divisors.oil -o "$d/divisors" --target "$host"
 test "$("$d/divisors")" = "$guarded"
@@ -190,6 +199,10 @@ if [[ -n ${QEMU_AARCH64:-} ]]; then
     test "$("$QEMU_AARCH64" "$d/arm-app")" = 19
     "$QEMU_AARCH64" "$d/linux-arm64" build bounds.oil -o "$d/bounds-arm" --target linux-arm64
     test "$("$QEMU_AARCH64" "$d/bounds-arm")" = "$bounds"
+    "$QEMU_AARCH64" "$d/linux-arm64" build result-fold.oil -o "$d/folds-arm"
+    "$first" build result-fold.oil -o "$d/folds-cross" --target linux-arm64
+    cmp "$d/folds-arm" "$d/folds-cross"
+    test "$("$QEMU_AARCH64" "$d/folds-arm")" = "$folds"
     "$QEMU_AARCH64" "$d/linux-arm64" build effects.oil -o "$d/effects-arm" --target linux-arm64
     test "$("$QEMU_AARCH64" "$d/effects-arm")" = "$expected"
     "$QEMU_AARCH64" "$d/linux-arm64" build oil.oil -o "$d/from-arm" --target linux-arm64

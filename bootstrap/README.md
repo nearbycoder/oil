@@ -47,7 +47,9 @@ deadline with a simulated clock.
 ## Verification and provenance
 
 [verify.sh](verify.sh) checks checksums, ELF segments, three generations,
-both target images, invalid programs and a source mutation. To execute
+both target images, invalid programs and a source mutation. From this
+directory, `python3 tests/limits.py` also generates and executes full-size
+bundles and checks rejection just beyond each limit. To execute
 the ARM64 tests on x64 set `QEMU_AARCH64` to the absolute path of the
 user-mode emulator. These verification utilities are optional.
 
@@ -87,9 +89,16 @@ The self-build requires only a seed, Oil source and a Linux kernel.
   applies to `%`, to `step > 0`, and to the else arm of `step == 0` or
   `step <= 0`. Reversed operands work too. The proof belongs to the
   binding inside that branch. Compound conditions are conservative.
-* Supports 256 KiB of source, fewer than 65,000 tokens including builtins,
-  16 parameters, 64 live slots per function, 512 parser frames, and a bounded
-  zeroed workspace of 4,194,304 words. Invalid workspace accesses terminate.
+* Each build accepts up to **2 MiB** (2,097,152 bytes) of combined source,
+  including a newline between files. The compiler can hold **524,288 tokens**
+  including builtins and EOF, 16,384 functions including builtins, and a
+  **9 MiB** executable including ELF headers, runtime and literals. Generated
+  model code shares the token, function and image budgets. Each limit is
+  checked independently before creating the destination.
+* Functions accept up to 16 parameters and 64 live slots. The parser has
+  512 frames. The zeroed workspace remains 4,194,304 words. The compiler
+  packs a source span and token kind into one word and eight output bytes
+  into each image word. Invalid workspace accesses terminate.
   Capability checks are not an OS sandbox. Keep native effects in trusted code.
 * The compiler uses a separate read/execute segment and a read/write workspace.
   Both backends share the parser, checker and code layout. They use distinct
@@ -119,6 +128,11 @@ No JavaScript runtime or Effect library is involved.
   Match both `ok(value)` and `err(code)` with equal branch types. The
   bootstrap representation reserves one tag bit. Payloads must be proven
   to fit 63 bits. Apply an explicit mask only if truncation is intended.
+* A [fold](result-fold.oil) can accumulate a `result` as well as a `u64`
+  or `bool`. For example, `fold i in range(2) with state = ok(0) { state }`
+  returns `ok(0)`. A zero-length fold returns its initializer. The body
+  must produce the same type on every iteration. To preserve the first
+  error, handle the success path and return `err(code)` in the error arm.
 
 The initial implementation has one service per plan, numeric errors,
 and no scheduler, asynchronous cancellation or background fibers.
