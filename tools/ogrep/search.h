@@ -274,9 +274,10 @@ static o_num o_search_option(o_bytes name, o_bytes value) {
         og.passthru = 1;
     else if (OG_OPT("no-passthru"))
         og.passthru = 0;
-    else if (OG_OPT("stop-on-nonmatch"))
+    else if (OG_OPT("stop-on-nonmatch")) {
         og.stop = 1;
-    else if (OG_OPT("no-stop-on-nonmatch"))
+        og.multiline = 0;
+    } else if (OG_OPT("no-stop-on-nonmatch"))
         og.stop = 0;
     else if (OG_OPT("no-context-separator"))
         og.no_separator = 1;
@@ -313,9 +314,11 @@ static o_num o_search_option(o_bytes name, o_bytes value) {
     } else if (OG_OPT("color") &&
                (o_equal(value, O_BYTES("never")) || o_equal(value, O_BYTES("auto"))))
         return 0;
-    else if (OG_OPT("multiline") || OG_OPT("no-multiline"))
+    else if (OG_OPT("multiline") || OG_OPT("no-multiline")) {
         og.multiline = OG_OPT("multiline");
-    else if (OG_OPT("multiline-dotall") || OG_OPT("no-multiline-dotall"))
+        if (og.multiline)
+            og.stop = 0;
+    } else if (OG_OPT("multiline-dotall") || OG_OPT("no-multiline-dotall"))
         og.dotall = OG_OPT("multiline-dotall");
     else if (OG_OPT("engine") || OG_OPT("pcre2") || OG_OPT("no-pcre2") ||
              OG_OPT("auto-hybrid-regex")) {
@@ -383,9 +386,37 @@ static o_num og_validate(const og_pattern *p) {
     return 0;
 }
 
+// -U permits crossing records, but a literal or simple line-local regex
+// can still stream. In particular a piped -m1 need not wait for EOF.
+// Be conservative about classes, inline flags, anchors and PCRE extensions.
+static o_bool og_needs_subject(void) {
+    if (og.pcre || og.full)
+        return 1;
+    for (size_t i = 0; i < og.length; i++) {
+        const og_pattern *p = &og.patterns[i];
+        for (size_t j = 0; j < p->size; j++) {
+            unsigned char c = p->text[j];
+            if (c == (og.null_data ? 0 : '\n') || (og.crlf && c == '\r'))
+                return 1;
+            if (og.fixed)
+                continue;
+            if (c == '\\') {
+                if (++j == p->size || !strchr("wd.+*?(){}[]^$|\\", p->text[j]))
+                    return 1;
+            } else if (c == '[' || c == '^' || c == '$' ||
+                       (c == '.' && (og.dotall || og.null_data)) ||
+                       (c == '(' && j + 1 < p->size && p->text[j + 1] == '?'))
+                return 1;
+        }
+    }
+    return 0;
+}
+
 static o_num o_search_init(void) {
     if (og.failed || og.initialized || !og.pattern_given)
         return og_error("missing pattern or invalid search state");
+    if (og.multiline && !og_needs_subject())
+        og.multiline = 0;
     if (og.multiline && (og.mode == OG_JSON || og.invert || og.replacement || og.before ||
                          og.after || og.passthru || og.null_data || og.stop))
         return og_error("unsupported multiline output combination");
@@ -424,8 +455,14 @@ static o_num o_search_init(void) {
         unsigned char *regex = malloc(2 * p->size + 40);
         if (!regex)
             return og_error("allocation failed");
-        const char *left = og.word ? "(?<!\\w)(?:" : og.full ? "\\A(?:" : "";
-        const char *right = og.word ? ")(?!\\w)" : og.full ? ")\\z" : "";
+        const char *left = "", *right = "";
+        if (og.word) {
+            left = "(?<!\\w)(?:";
+            right = ")(?!\\w)";
+        } else if (og.full) {
+            left = og.multiline ? "^(?:" : "\\A(?:";
+            right = og.multiline ? ")$" : ")\\z";
+        }
         size_t length = strlen(left);
         memcpy(regex, left, length);
         for (size_t j = 0; j < p->size; j++) {

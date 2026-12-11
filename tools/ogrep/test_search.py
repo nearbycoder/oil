@@ -130,6 +130,23 @@ for flags in [
 cases.append((["regexp=one.*end", "multiline", "multiline-dotall"], b"one\ntwo\nend"))
 cases.append(([r"regexp=a\nb", "multiline", "line-number"], b"a\nba\nb\n"))
 cases.append(([r"regexp=foo", "multiline"], b""))
+for flags in [
+    ["multiline", "stop-on-nonmatch"],
+    ["stop-on-nonmatch", "multiline"],
+    ["multiline", "line-regexp"],
+]:
+    cases.append(([r"regexp=a\nb", "line-number", *flags], b"pre\na\nb\nax\nb\na\nb\n"))
+for pattern in ["needle", r"n\w+", "n.*e", "(needle|pin)"]:
+    for flags in [
+        ["line-number", "byte-offset", "column", "only-matching"],
+        ["context=1", "invert-match"],
+        ["replace=<$0>", "max-count=1"],
+        ["json", "max-count=1"],
+        ["count"],
+    ]:
+        cases.append(
+            (["regexp=" + pattern, "multiline", *flags], b"0\n  needle needle\nneedle\npin\n")
+        )
 
 for context in [
     ["context=1"],
@@ -215,6 +232,24 @@ def verify():
 
         for options, data in cases:
             check(options, data)
+
+        # The writer stays open. Waiting for the whole input here would
+        # deadlock pipelines where the producer is waiting for our reply.
+        def pipe(command):
+            with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as p:
+                p.stdin.write(b"early result\n")
+                p.stdin.flush()
+                try:
+                    return p.wait(timeout=5), p.stdout.read()
+                finally:
+                    p.kill()
+
+        for opts in [
+            ["multiline", "fixed-strings", "regexp=early", "quiet"],
+            ["multiline", "regexp=early.+", "max-count=1"],
+        ]:
+            native = ["rg", "--no-config", *["--" + x for x in opts]]
+            assert pipe([path, *opts, "--"]) == pipe(native)
         patterns = Path(tmp) / "patterns"
         patterns.write_bytes(b"ab\r\n123\n")
         check(["file=" + str(patterns)], sample)
@@ -323,7 +358,7 @@ def verify():
         raw_name.write_bytes(b"ab ab\n")
         check(["regexp=ab", "json"], b"", [patterns, raw_name])
         check(["regexp=ab", "json"], b"", [Path(tmp) / "missing"])
-        print(f"{len(cases) + 8 + len(json_cases) + fixed_checks} search parity checks passed")
+        print(f"{len(cases) + 10 + len(json_cases) + fixed_checks} search parity checks passed")
 
 
 if __name__ == "__main__":
