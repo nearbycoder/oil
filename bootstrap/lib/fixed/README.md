@@ -132,3 +132,9 @@ the bootstrap seed with `leading_zeros` support.
   points. Both round only the final length. A two-word fallback handles
   squared distances up to 8 × 10²⁴ ticks². Error 2 signals that the
   rounded length exceeds the coordinate range.
+* `fixed_dot2(ax, ay, bx, by)` and `fixed_cross2(ax, ay, bx, by)` give
+  the scalar dot product and determinant. `fixed_affine_axis(a, b, x, y, t)`
+  evaluates one matrix row `a*x + b*y + t`. Call it for each output axis
+  with that row's coefficients and translation. Both products and the
+  translation are combined before rounding. Large opposing terms may
+  cancel even when either individual product would exceed the range.

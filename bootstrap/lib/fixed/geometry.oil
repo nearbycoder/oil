@@ -82,3 +82,48 @@ export fn fixed_distance2(ax: u64, ay: u64, bx: u64, by: u64) -> result {
         fixed_from_ticks(false, fixed_length_ticks(fixed_gap(ax, bx), fixed_gap(ay, by)))
     }
 }
+
+// Sum two signed magnitudes, each bounded by 10^18. A bias of
+// 2*10^18 avoids underflow during cancellation and leaves ample room.
+fn fixed_pair(a: u64, negative_a: bool, b: u64, negative_b: bool) -> u64 {
+    let base = 2000000000000000000;
+    let left = if negative_a { wrap_sub(base, a) } else { wrap_add(base, a) };
+    if negative_b { wrap_sub(left, b) } else { wrap_add(left, b) }
+}
+
+// Evaluate ax + by + translation, rounding only the final coordinate.
+// Split each coefficient into whole and fractional parts so even very
+// large terms that cancel do not overflow or need separate rounding.
+export fn fixed_affine_axis(a: u64, b: u64, x: u64, y: u64, translation: u64) -> result {
+    if !fixed_valid(a) || !fixed_valid(b) || !fixed_valid(x) || !fixed_valid(y) || !fixed_valid(translation) {
+        err(1)
+    } else {
+        let ax = (a < fixed_zero()) != (x < fixed_zero());
+        let by = (b < fixed_zero()) != (y < fixed_zero());
+        let ma = fixed_distance(a);
+        let mb = fixed_distance(b);
+        let mx = fixed_distance(x);
+        let my = fixed_distance(y);
+        let whole = fixed_pair(wrap_mul(ma / 1000000, mx), ax, wrap_mul(mb / 1000000, my), by);
+        let tail = fixed_pair(wrap_mul(ma % 1000000, mx), ax, wrap_mul(mb % 1000000, my), by);
+        // Biases from whole, tail / scale and translation respectively.
+        let origin = 2000003000000000000;
+        let sum = wrap_add(wrap_add(whole, tail / 1000000), translation);
+        let rem = tail % 1000000;
+        let up = rem > 500000 || (rem == 500000 && sum >= origin);
+        let rounded = if up { wrap_add(sum, 1) } else { sum };
+        fixed_from_ticks(rounded < origin, fixed_gap(rounded, origin))
+    }
+}
+
+export fn fixed_dot2(ax: u64, ay: u64, bx: u64, by: u64) -> result {
+    fixed_affine_axis(ax, ay, bx, by, fixed_zero())
+}
+
+export fn fixed_cross2(ax: u64, ay: u64, bx: u64, by: u64) -> result {
+    if !fixed_valid(ay) {
+        err(1)
+    } else {
+        fixed_affine_axis(ax, wrap_sub(2000000000000, ay), by, bx, fixed_zero())
+    }
+}

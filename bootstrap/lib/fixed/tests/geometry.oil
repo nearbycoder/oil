@@ -15,5 +15,10 @@ fn main() -> unit needs { args, stdout } {
             probe_emit(fixed_hypot(a, b));
             probe_emit(fixed_distance2(a, b, c, d))
         };
+        if equal(group, "products") {
+            probe_emit(fixed_dot2(a, b, c, d));
+            probe_emit(fixed_cross2(a, b, c, d));
+            probe_emit(fixed_affine_axis(a, b, c, d, e))
+        };
     }
 }

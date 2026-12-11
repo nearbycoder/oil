@@ -84,8 +84,28 @@ def lengths():
         }
 
 
+def products():
+    rng = Random(73551)
+    vectors = list(vector_inputs())
+    vectors.extend((Z+a, Z+b, Z+c, Z+d) for a, b, c, d in (
+        (Z, -Z, Z, Z), (Z, Z, Z, -Z), (Z-1, -Z, Z, Z-1),
+        (1, 1, S//2, S//2), (-1, -1, S//2, S//2), (1, 0, S//2, 0),
+        (1, 1, S//4, S//4), (Z, Z, S, -1), (-Z, -Z, S, -1)))
+    for a, b, c, d in vectors:
+        for e in (rng.randint(Z-10*S, Z+10*S), MAX_U64):
+            dot = cross = affine = "e1"
+            if valid(a, b, c, d):
+                x, y, u, v = (Fraction(n-Z, S) for n in (a, b, c, d))
+                dot = encoded(x*u + y*v)
+                cross = encoded(x*v - y*u)
+                if valid(e):
+                    affine = encoded(x*u + y*v + Fraction(e-Z, S))
+            yield (a, b, c, d, e), {"dot": dot, "cross": cross, "affine": affine}
+
+
 if __name__ == "__main__":
     groups = {"root": roots}
     groups["lengths"] = lengths
+    groups["products"] = products
     count = sum(verify(sys.argv[1:], name, list(cases())) for name, cases in groups.items())
     print(f"{count} geometry and motion comparisons passed for {Path(sys.argv[-1]).name}")
