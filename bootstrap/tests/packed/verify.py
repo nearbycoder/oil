@@ -1,0 +1,94 @@
+"""Differential checks for both code generators and the packed workspace."""
+import os
+import platform
+import random
+import subprocess
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+
+
+def oracle(source):
+    rng = random.Random(37)
+    data = bytes(rng.choice([0, 10, 32, 97, 255]) for _ in range(128))
+    base = 33554432 - len(data)
+    statements = [f"let input=packed_read({base},128);"]
+    expected = []
+
+    def check(expr, value):
+        statements.append(f"print({expr});")
+        expected.append(f"{value}\n")
+
+    for n in [0, 2**64 - 1] + [1 << i for i in range(64)] + [rng.getrandbits(64) for _ in range(64)]:
+        check(f"count_ones({n})", bin(n).count("1"))
+        check(f"leading_zeros({n})", 64 - n.bit_length())
+        check(f"trailing_zeros({n})", (n & -n).bit_length() - 1 if n else 64)
+    for size in range(65):
+        for start in [128 - size, rng.randrange(64)]:
+            part = data[start:start + size]
+            for a, b in [(0, 255), (255, 10), (99, 97), (99, 100)]:
+                pos = base + start
+                check(f"packed_find({pos},{size},{a})",
+                      pos + next((i for i, x in enumerate(part) if x == a), size))
+                check(f"packed_find2({pos},{size},{a + 256 * b})",
+                      pos + next((i for i, x in enumerate(part) if x in (a, b)), size))
+                check(f"packed_mask({pos},{size},{a})",
+                      sum(1 << i for i, x in enumerate(part) if x == a))
+    source.write_text("fn main()->unit needs{native,stdin,stdout}{\n" + "\n".join(statements) + "\n}")
+    return data, "".join(expected).encode()
+
+
+def verify():
+    host = {"aarch64": "arm64", "x86_64": "x64"}[platform.machine()]
+    runners = {host: []}
+    if host == "x64" and os.environ.get("QEMU_AARCH64"):
+        runners["arm64"] = [os.environ["QEMU_AARCH64"]]
+    with tempfile.TemporaryDirectory() as d:
+        folder = Path(d)
+        generated = folder / "oracle.oil"
+        data, expected = oracle(generated)
+        images = {}
+        for arch, runner in runners.items():
+            compiler = [*runner, ROOT / "seeds" / f"oil-linux-{arch}"]
+            for effects, expr, reason in [
+                ("native", "packed_write(0,1)", b"missing effect"),
+                ("native", "packed_read(0,1)", b"missing effect"),
+                ("stdin", "packed_read(0,1)", b"missing effect"),
+                ("stdout", "packed_set(0,1)", b"missing effect"),
+                ("stdout", "packed_copy(0,0,1)", b"missing effect"),
+                ("native", "packed_get(false)", b"invalid arguments"),
+                ("native", "packed_mask(0,true,1)", b"invalid arguments"),
+                ("native", "leading_zeros(false)", b"invalid arguments"),
+            ]:
+                bad = folder / "bad.oil"
+                bad.write_text(f"fn main()->unit needs{{{effects}}}{{let x={expr};}}")
+                r = subprocess.run([*compiler, "check", bad], capture_output=True, timeout=10)
+                assert r.returncode == 2 and reason in r.stderr, r
+            for source in (HERE / "bytes.oil", generated):
+                exe = folder / f"{arch}-{source.stem}"
+                subprocess.run([*compiler, "build", source, "-o", exe], check=True, timeout=15)
+                other = folder / f"{arch}-{source.stem}-other"
+                target = "arm64" if arch == "x64" else "x64"
+                subprocess.run([*compiler, "build", source, "-o", other,
+                                "--target", f"linux-{target}"], check=True, timeout=15)
+                for cpu, binary in ((arch, exe), (target, other)):
+                    blob = binary.read_bytes()
+                    assert images.setdefault((cpu, source), blob) == blob
+                if source == generated:
+                    output = subprocess.check_output([*runner, exe], input=data, timeout=15)
+                    assert output == expected
+                    continue
+                for case in "get word set value dynamic dest src count find pair mask byte tail".split():
+                    r = subprocess.run([*runner, exe, case], capture_output=True, timeout=5)
+                    assert (r.returncode, r.stdout) == (2, b""), (case, r)
+                small = bytes(range(8))
+                assert subprocess.check_output([*runner, exe], input=small, timeout=5) == small[:7] + b"\xff"
+                stream = bytes(range(256)) * 8192 + b"\x00short"
+                assert subprocess.check_output([*runner, exe, "stream"], input=stream, timeout=15) == stream
+            print(f"Verified packed I/O, bounds, overlap and {expected.count(bytes([10]))} values on linux-{arch}")
+
+
+if __name__ == "__main__":
+    verify()

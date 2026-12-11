@@ -166,6 +166,32 @@ uses it for executable files and [Crude](https://github.com/nearbycoder/crude)
 uses it for PNG output. These primitives are synchronous. Invalid ranges
 or I/O failures exit with status 2.
 
+### Packed workspace bytes
+
+The same 4,194,304 cells have a little-endian view of 33,554,432 bytes.
+Byte offset 8 is the low byte of cell 1. The two views alias immediately,
+so keep bookkeeping cells outside the range being read. All arguments
+below are unsigned 64-bit integers. All operations require `native`.
+Only the first two require additional effects and return a `result`.
+
+| Operation | Behavior |
+| --- | --- |
+| `packed_read(start, count)` | Also needs `stdin`. Read once, retrying interruptions. Returns `ok(n)` for 1–count bytes or `ok(0)` at EOF. Requires a positive count. |
+| `packed_write(start, count)` | Also needs `stdout`. Retry short writes. Return `ok(count)` on completion. A failed write may have emitted a prefix. |
+| `packed_get(i)`, `packed_set(i, value)` | Load a byte or store and return a byte in 0–255. |
+| `packed_word(i)` | Read exactly eight bytes at any alignment, starting at i. |
+| `packed_copy(dest, start, count)` | Copy count bytes, including overlapping spans. Return count. |
+| `packed_find(start, count, byte)` | Return the first absolute matching offset or start + count. |
+| `packed_find2(start, count, pair)` | Match either byte of the 16-bit pair. |
+| `packed_mask(start, count, byte)` | Return a bit per matching byte. Bit 0 corresponds to start. Count must be at most 64. |
+
+All spans must fit entirely. Empty spans may start one past the last
+byte. Invalid I/O ranges return `err(22)` before touching the stream.
+Other I/O errors return `err(errno)`. Invalid memory operations exit 2.
+The pure functions `count_ones(n)`, `leading_zeros(n)` and
+`trailing_zeros(n)` return 0, 64 and 64 respectively for zero.
+See [byte and stream checks](tests/packed/bytes.oil).
+
 ### Recoverable input and process status
 
 The following Linux input functions return `ok(value)` or `err(errno)`.

@@ -30,6 +30,7 @@ examples/pipelines/run.sh --oil --check
 python3 bench/report.py --cli
 bootstrap/verify.sh
 python3 bootstrap/tests/input/verify.py
+python3 bootstrap/tests/packed/verify.py
 python3 bootstrap/tests/diagnostics.py
 python3 bootstrap/tests/codegen.py
 python3 bootstrap/tests/directory/verify.py

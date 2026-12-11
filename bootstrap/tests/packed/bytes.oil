@@ -1,0 +1,67 @@
+// Check overlap, stream ownership, embedded NUL and the very last byte.
+fn expect(actual: u64, wanted: u64) -> unit needs { native } {
+    if actual != wanted { let ignored = fault("mismatch", actual); }
+}
+
+fn count(value: result) -> u64 needs { native } {
+    match value {
+        ok(n) { n }
+        err(code) { let ignored = fault("unexpected error", code); 0 }
+    }
+}
+
+fn invalid(value: result) -> unit needs { native } {
+    match value {
+        ok(n) { let ignored = fault("expected EINVAL", n); }
+        err(code) { expect(code, 22) }
+    }
+}
+
+fn main() -> unit needs { native, args, stdin, stdout } {
+    let end = 33554432;
+    let huge = 18446744073709551615;
+    if equal(arg(0), "get") { print(packed_get(end)) };
+    if equal(arg(0), "word") { print(packed_word(33554425)) };
+    if equal(arg(0), "set") { print(packed_set(end, 7)) };
+    if equal(arg(0), "value") { print(packed_set(0, 256)) };
+    if equal(arg(0), "dynamic") { print(packed_set(0, wrap_add(huge, 258))) };
+    if equal(arg(0), "dest") { print(packed_copy(huge, 0, 2)) };
+    if equal(arg(0), "src") { print(packed_copy(0, end, 1)) };
+    if equal(arg(0), "count") { print(packed_copy(0, 0, huge)) };
+    if equal(arg(0), "find") { print(packed_find(0, huge, 10)) };
+    if equal(arg(0), "pair") { print(packed_find2(0, 8, 65536)) };
+    if equal(arg(0), "mask") { print(packed_mask(0, 65, 0)) };
+    if equal(arg(0), "byte") { print(packed_mask(0, 0, 256)) };
+    if equal(arg(0), "tail") { print(packed_mask(end, 1, 0)) };
+    if equal(arg(0), "stream") {
+        let n = fold i in range(32768) with total = 0 {
+            let got = count(packed_read(total, 65536));
+            if got == 0 { process_exit(0) };
+            expect(count(packed_write(total, got)), got);
+            wrap_add(total, got)
+        };
+        process_exit(1)
+    };
+    invalid(packed_read(0, 0));
+    invalid(packed_read(huge, 2));
+    invalid(packed_read(0, huge));
+    invalid(packed_write(0, huge));
+    invalid(packed_write(huge, 8));
+    expect(count(packed_write(end, 0)), 0);
+    expect(packed_copy(end, end, 0), 0);
+    expect(packed_find(end, 0, 0), end);
+    expect(packed_find2(end, 0, 0), end);
+    expect(packed_mask(end, 0, 0), 0);
+    expect(count(packed_read(33554424, 8)), 8);
+    expect(count(packed_read(0, 1)), 0);
+    expect(packed_word(33554424), 506097522914230528);
+    expect(cell(4194303), packed_word(33554424));
+    expect(packed_set(33554431, 255), 255);
+    expect(packed_get(33554431), 255);
+    expect(packed_copy(3, 33554424, 8), 8);
+    expect(packed_word(3), cell(4194303));
+    expect(packed_copy(5, 3, 8), 8);
+    expect(packed_copy(1, 5, 8), 8);
+    expect(packed_word(1), cell(4194303));
+    expect(count(packed_write(1, 8)), 8)
+}
