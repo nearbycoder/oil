@@ -9,9 +9,9 @@ Research snapshot, 11 December 2026. The supplied archive includes a dated summa
 | Evidence | Oil decision | What remains open |
 |---|---|---|
 | [Unison](https://www.unison-lang.org/docs/the-big-idea/) identifies code by its contents. Blood advertises a typed store. | Git files remain authoritative. The checker hashes tokens and dependency hashes, ignoring whitespace and comments. | Renames change keys. No shared database, semantic merge or cross-machine cache yet. |
-| [Koka](https://koka-lang.github.io/koka/doc/book.html) makes effects part of function types. Blood excerpts show required services and typed failures. | Function headers give agents a finite list of capabilities. Calls cannot silently acquire more. | Explicit failure types, handlers and provider substitution are future work. |
+| [Koka](https://koka-lang.github.io/koka/doc/book.html) makes effects part of function types. Blood excerpts show required services and typed failures. | Function headers give agents a finite list of capabilities. Calls cannot silently acquire more. | General error variants, handlers and provider substitution are future work. |
 | [Flux](https://flux-rs.github.io/flux/tutorial/01-refinements.html) demonstrates how indexed types can express bounds beyond ordinary machine types. Blood shows arithmetic and indexing examples. | Start with predictable interval checks, simple path conditions and index facts. Refuse a dangerous operation if the checker cannot prove it safe. | More precise relations between variables, proof diagnostics and an independently verified checker. |
-| Rust, Zig and Swift provide familiar systems syntax. The archived Blood snippets use explicit functions, arguments and local bindings. | A small expression grammar, scalar values, borrowed byte views and explicit fold state give every loop a single result type. | Records, tagged unions, owned buffers, modules, signed and floating-point types, and resource ownership. |
+| Rust, Zig and Swift provide familiar systems syntax. The archived Blood snippets use explicit functions, arguments and local bindings. | A small expression grammar, scalar values, borrowed byte views and explicit fold state give every loop a single result type. | General tagged unions, mutable owned buffers, signed and floating-point types, and broader resource ownership. |
 | [LLVM’s Wasm linker](https://lld.llvm.org/WebAssembly.html) supports modules without a process entry point. | Rust checks one syntax tree. Clang lowers GNU C for Linux or freestanding Wasm. An independent evaluator checks pure examples quickly. | Direct lowering, incremental object reuse and a stable host ABI should earn their complexity in measurements. |
 
 The X summary also mentions Haskell, Scala, TypeScript, Elm and Lean. Assigning individual Blood features to those languages would be speculation. The immediate agent interface in Oil is a machine-readable vocabulary, exact error positions, an evaluator and a reusable checker.
@@ -24,7 +24,7 @@ The name stays **Oil**. The project [formerly called Oil Shell](https://www.oils
 
 | Family | Rows | Evidence and next fair comparison |
 |---|---:|---|
-| [bgrep](https://blood-lang.org/bgrep.md) | 36 | Search, PCRE, compression, agent replay, memory and builds. Use [ripgrep](https://github.com/BurntSushi/ripgrep) as an oracle. Extend the current literal counter to binary handling, path traversal, ignore rules, nonmatches and regex. |
+| [bgrep](https://blood-lang.org/bgrep.md) | 36 | Search, PCRE, compression, agent replay, memory and builds. Use [ripgrep](https://github.com/BurntSushi/ripgrep) as an oracle. Extend the stdin search modes to binary handling, path traversal, ignore rules and regex. |
 | [bfd](https://blood-lang.org/bfd.md) | 22 | Warm parallel and serial trees, CPU and RSS. Match [fd](https://github.com/sharkdp/fd) on hidden files, ignore semantics, file types and path bytes before increasing thread count. |
 | [bdu](https://blood-lang.org/bdu.md) | 10 | Linux and macOS totals. Match [du](https://man7.org/linux/man-pages/man1/du.1.html) on allocations, sparse files, hard links and rounding. The current case counts every link. |
 | [bjq](https://blood-lang.org/bjq.md) | 18 | NDJSON, transformations, RSS and binary footprint. The first query uses [yyjson](https://github.com/ibireme/yyjson). Add mixed values, duplicate keys, nested projections, malformed input and [jq](https://jqlang.org/manual/v1.8/) exit codes. |
@@ -40,7 +40,7 @@ The name stays **Oil**. The project [formerly called Oil Shell](https://www.oils
 
 ## Development priorities
 
-1. **Extend the safety boundary.** Add tagged unions and exhaustive matching, then require handling I/O and decoding failures at the caller. Test error propagation before exposing arbitrary file or network handles.
-2. **Grow useful programs.** Add records, modules and ownership of contiguous buffers. Use the same game-state update, HTTP policy and browser module to check layout and ABI choices. Follow with signed integers, floats and SIMD operations with bounds proofs.
-3. **Compete on real tools.** Start with one general literal-search CLI. Support dynamic patterns, exit codes and repository traversal. Validate output and errors against both peers on held-out repositories. Measure the other families with equally explicit feature matrices.
+1. **Extend the safety boundary.** Build on numeric results and scoped reads with named error variants and recoverable input, traversal and JSON errors. Test error propagation before exposing arbitrary file or network handles.
+2. **Grow useful programs.** Expand records and imports with user-owned collections and checked lifetimes. Use the same game-state update, HTTP policy and browser module to check layout and ABI choices. Follow with signed integers, floats and SIMD operations with bounds proofs.
+3. **Compete on real tools.** Extend ogrep’s literal search and exit codes to repository traversal. Validate output and errors against both peers on held-out repositories. Measure the other families with equally explicit feature matrices.
 4. **Scale the edit loop.** Measure fan-out, multi-file changes, cold builds and full agent response sizes. Persist successful checks only with compiler, ABI, dependencies and target in the key. Keep Git interoperability and make cache corruption recoverable.

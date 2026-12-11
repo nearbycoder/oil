@@ -12,19 +12,21 @@ Medians in milliseconds from [31 recorded samples per command](results/linux-x86
 
 | Workload | Oil | Blood | Native | Blood / Oil |
 |---|---:|---:|---:|---:|
-| [Count, 1 in 17](programs/ogrep.oil) | ogrep 2.100 | bgrep 2.699 | rg 3.239 | 1.29× |
-| [Count, 1 in 2](programs/ogrep.oil) | ogrep 4.065 | bgrep 5.003 | rg 6.525 | 1.23× |
-| [Numbered lines](programs/ogrep.oil) | ogrep 6.981 | bgrep 3.362 | rg 6.403 | 0.48× |
-| [List regular files](programs/ofd.oil) | ofd 1.249 | bfd 1.629 | fd 5.372 | 1.30× |
-| [List .rs files](programs/ofd.oil) | ofd 1.206 | bfd 1.524 | fd 5.540 | 1.26× |
-| [Allocated KiB](programs/odu.oil) | odu 10.040 | bdu 11.717 | du 10.667 | 1.17× |
-| [Apparent bytes](programs/odu.oil) | odu 10.334 | bdu 11.545 | du 10.930 | 1.12× |
-| [JSON paths](programs/ojq.oil) | ojq 11.473 | bjq 13.274 | jq 155.436 | 1.16× |
-| [JSON names](programs/ojq.oil) | ojq 11.452 | bjq 13.344 | jq 161.679 | 1.17× |
-| [Sum TSV column 1](programs/oawk.oil) | oawk 2.005 | bawk 3.163 | gawk 16.968 | 1.58× |
-| [Sum CSV column 3](programs/oawk.oil) | oawk 16.488 | bawk 18.027 | gawk 79.368 | 1.09× |
+| [Count, 1 in 17](programs/ogrep.oil) | ogrep 2.139 | bgrep 2.757 | rg 3.279 | 1.29× |
+| [Count, 1 in 2](programs/ogrep.oil) | ogrep 4.090 | bgrep 5.070 | rg 6.699 | 1.24× |
+| [Numbered lines](programs/ogrep.oil) | ogrep 2.892 | bgrep 3.298 | rg 6.309 | 1.14× |
+| [List regular files](programs/ofd.oil) | ofd 1.303 | bfd 1.678 | fd 5.478 | 1.29× |
+| [List .rs files](programs/ofd.oil) | ofd 1.247 | bfd 1.555 | fd 5.557 | 1.25× |
+| [Allocated KiB](programs/odu.oil) | odu 9.922 | bdu 11.107 | du 10.882 | 1.12× |
+| [Apparent bytes](programs/odu.oil) | odu 9.919 | bdu 11.741 | du 10.448 | 1.18× |
+| [JSON paths](programs/ojq.oil) | ojq 11.365 | bjq 13.247 | jq 154.964 | 1.17× |
+| [JSON names](programs/ojq.oil) | ojq 11.473 | bjq 13.455 | jq 161.812 | 1.17× |
+| [Sum TSV column 1](programs/oawk.oil) | oawk 2.155 | bawk 3.192 | gawk 17.102 | 1.48× |
+| [Sum CSV column 3](programs/oawk.oil) | oawk 17.339 | bawk 18.860 | gawk 82.564 | 1.09× |
 
-Numbered matches are a loss. The first CLI version of ogrep scans every line in this mode. It took 6.981 ms against 3.362 for bgrep and 6.403 for rg. File system timings vary between runs. All outliers are retained and no significance test was applied.
+The [previous round](results/previous-tools.json) exposes a loss on numbered matches. ogrep took 6.981 ms against 3.362 for bgrep and 6.403 for rg. With the new line counter and decimal writer, ogrep took 2.892 ms on the same input and returned the same bytes. In this round it finished before bgrep in 29 of 31 trials. Both sets of samples remain in the graphs. [Previous compiler timings](results/previous-compiler.json) are also available.
+
+Oil had the lowest median wall time for all 11 of these tasks. The smallest margin over Blood was 8% on CSV summation. Performance varies across rounds, especially on filesystem workloads. For apparent bytes, odu finished before GNU du in 23 of 31 rounds. On both disk cases odu used 1,608 KiB median peak RSS and GNU du used 1,604 KiB. All outliers are retained and no significance test was applied.
 
 ## Method
 
@@ -50,10 +52,10 @@ The [first six measurements](results/initial-tools.json) and [initial compiler s
 
 | Operation | Samples | Median |
 |---|---:|---:|
-| Fresh check of 1,000 independent functions | 31 | 2.875 ms |
-| One edit, 999 checks reused | 51 | 1.104 ms |
-| Native flight example, including Clang | 11 | 42.329 ms |
-| Wasm flight example, including linking | 11 | 29.794 ms |
+| Fresh check of 1,000 independent functions | 31 | 2.706 ms |
+| One edit, 999 checks reused | 51 | 1.148 ms |
+| Native flight example, including Clang | 11 | 51.553 ms |
+| Wasm flight example, including linking | 11 | 31.144 ms |
 
 This intentionally simple edit has no dependent callers. A high fan-out API change would invalidate more checks. The builds compile a three-function example. These are early baselines for future Oil revisions.
 

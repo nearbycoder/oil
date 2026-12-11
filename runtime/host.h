@@ -84,9 +84,12 @@ static o_unit o_put_bytes(o_bytes b, int newline) {
     return 0;
 }
 static o_unit o_put_num(o_num n, int newline) {
-    if (printf(newline ? "%llu\n" : "%llu", n) < 0)
-        o_fail("stdout write failed");
-    return 0;
+    unsigned char buf[20], *end = buf + sizeof buf, *p = end;
+    do {
+        *--p = '0' + n % 10;
+        n /= 10;
+    } while (n);
+    return o_put_bytes((o_bytes){p, end - p}, newline);
 }
 static o_unit o_put_bool(o_bool b, int newline) {
     return o_put_bytes(b ? O_BYTES("true") : O_BYTES("false"), newline);
@@ -147,28 +150,46 @@ static void o_lines_end(o_lines *it) { free(it->buf); }
 // Look for a possible first byte of a match. Check two adjacent bytes in
 // parallel. Use the scalar path for tails and CPUs without AVX2.
 #ifdef __x86_64__
-__attribute__((target("avx2"))) static size_t o_candidate(const unsigned char *p, size_t n,
-                                                          o_bytes pattern) {
+__attribute__((target("avx2,popcnt"))) static size_t o_candidate(const unsigned char *p, size_t n,
+                                                          o_bytes pattern, o_num *number) {
     typedef char lane __attribute__((ext_vector_type(32)));
-    size_t i = 0;
+    size_t i = 0, lines = 0;
     for (; n - i >= 33; i += 32) {
         lane a, b;
         memcpy(&a, p + i, 32);
         memcpy(&b, p + i + 1, 32);
         lane ok = (a == (char)pattern.p[0]) & (b == (char)pattern.p[1]);
         unsigned hits = __builtin_ia32_pmovmskb256(ok);
-        if (hits)
-            return i + __builtin_ctz(hits);
+        if (number) {
+            // Only delimiters strictly before the first candidate are skipped.
+            unsigned before = hits ? (hits & -hits) - 1 : ~0U;
+            unsigned lf = __builtin_ia32_pmovmskb256(a == '\n');
+            lines += __builtin_popcount(lf & before);
+        }
+        if (hits) {
+            i += __builtin_ctz(hits);
+            break;
+        }
     }
+    if (number)
+        *number = o_sat_add(*number, lines);
     return i;
 }
 #endif
 static o_bool o_can_filter(o_bytes pattern) {
     return pattern.n >= 2 && !memchr(pattern.p, '\n', pattern.n);
 }
-static o_bool o_lines_filter(o_lines *it, o_bytes *out, o_bytes pattern, o_bool fast) {
+static o_bool o_line_step(o_lines *it, o_bytes *out, o_num *number) {
+    if (!o_lines_next(it, out))
+        return 0;
+    if (number)
+        *number = o_sat_add(*number, 1);
+    return 1;
+}
+static o_bool o_lines_filter(o_lines *it, o_bytes *out, o_bytes pattern, o_bool fast,
+                             o_num *number) {
     if (!fast) {
-        while (o_lines_next(it, out))
+        while (o_line_step(it, out, number))
             if (o_contains(*out, pattern))
                 return 1;
         return 0;
@@ -177,8 +198,8 @@ static o_bool o_lines_filter(o_lines *it, o_bytes *out, o_bytes pattern, o_bool 
         const unsigned char *p = it->buf + it->pos;
         size_t n = it->end - it->pos, skip = 0;
 #ifdef __x86_64__
-        if (pattern.n >= 2 && __builtin_cpu_supports("avx2"))
-            skip = o_candidate(p, n, pattern);
+        if (pattern.n >= 2 && __builtin_cpu_supports("avx2") && __builtin_cpu_supports("popcnt"))
+            skip = o_candidate(p, n, pattern, number);
 #endif
         // The loop preheader excludes patterns containing LF. On a complete match
         // the line's start is needed only if the body actually reads it.
@@ -190,6 +211,8 @@ static o_bool o_lines_filter(o_lines *it, o_bytes *out, o_bytes pattern, o_bool 
                 const unsigned char *start = last ? last + 1 : p;
                 *out = (o_bytes){start, end - start};
                 it->pos = (size_t)(end - it->buf) + 1;
+                if (number)
+                    *number = o_sat_add(*number, 1);
                 return 1;
             }
         }
@@ -199,7 +222,7 @@ static o_bool o_lines_filter(o_lines *it, o_bytes *out, o_bytes pattern, o_bool 
             if (last)
                 it->pos = (size_t)(last - it->buf) + 1;
         }
-        if (!o_lines_next(it, out))
+        if (!o_line_step(it, out, number))
             return 0;
         if (o_contains(*out, pattern))
             return 1;

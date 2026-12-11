@@ -58,3 +58,21 @@ assert.equal(
 assert.ok(
   compiler(read("bench/results/initial-compiler.json")).includes("Fresh check"),
 );
+const previous = read("bench/results/previous-tools.json");
+assert.deepEqual(Object.keys(previous.results), Object.keys(results));
+for (const key of Object.keys(results)) {
+  assert.equal(previous.results[key].sha256, results[key].sha256);
+  assert.equal(previous.results[key].output_bytes, results[key].output_bytes);
+}
+assert.ok(
+  compiler(read("bench/results/previous-compiler.json")).includes("One edit"),
+);
+const details = laboratory(results, 0, false, true);
+assert.equal(details.split('<pre class="invocations"').length - 1, tasks);
+assert.match(details, /\/lab\/ogrep -F -n &quot;fn &quot;/);
+assert.ok(details.includes("\\t"));
+const unsafeText = structuredClone(results.count);
+unsafeText.tools.oil.command.push("<example>");
+assert.ok(
+  laboratory({ count: unsafeText }, 1, true, true).includes("&lt;example&gt;"),
+);

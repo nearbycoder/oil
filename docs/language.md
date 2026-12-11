@@ -1,6 +1,6 @@
 # Oil 0.1 language reference
 
-This describes the implemented subset. Each UTF-8 file is one module. Names are ASCII identifiers, line comments start with `//`, function order is immaterial and recursive cycles are rejected. Use `oil fmt FILE` to write a formatted copy to stdout. The formatter preserves comments and literal spelling.
+This describes the implemented subset. A project has a UTF-8 entry file and optional sibling imports. Names are ASCII identifiers, line comments start with `//`, function order is immaterial and recursive cycles are rejected. Use `oil fmt FILE` to write a formatted copy to stdout. The formatter preserves comments and literal spelling.
 
 ```oil
 fn quotient(n: u64, d: u64[1..=100]) -> u64 {
@@ -21,21 +21,26 @@ The host can supply any 64-bit argument. The true branch narrows `units` to the 
 ## Grammar
 
 ```ebnf
-module   = function, { function } ;
+module   = { "use", name, ";" }, { record }, function, { function } ;
+record   = "record", name, "(", params, ")", ";" ;
 function = [ "export" ], "fn", name, "(", [ params ], ")", "->", type,
            [ "needs", "{", [ effects ], "}" ], block ;
 params   = name, ":", type, { ",", name, ":", type }, [ "," ] ;
 effects  = effect, { ",", effect }, [ "," ] ;
-effect   = "stdin" | "stdout" | "fs" ;
+effect   = "args" | "stdin" | "stdout" | "fs" ;
 type     = "u64", [ "[", number, "..=", number, "]" ]
-         | "bool" | "bytes" | "unit" | "json" | "entry" ;
-block    = "{", { [ "let", name, "=" ], expr, ";" }, [ expr ], "}" ;
-expr     = atom | "!", expr | expr, op, expr ;
+         | "bool" | "bytes" | "unit" | "json" | "entry" | "result" | name ;
+block    = "{", { [ binding ], expr, ";" }, [ expr ], "}" ;
+binding  = "let", name, ( [ ":", type ], "=" | "=", "try" ) ;
+expr     = atom, [ ".", name ] | "!", expr | expr, op, expr ;
 atom     = number | string | "true" | "false" | name | "(", expr, ")"
          | name, "(", [ expr, { ",", expr }, [ "," ] ], ")"
          | "if", expr, block, [ "else", block ]
-         | "for", name, "in", source, block
-         | "fold", name, "in", source, "with", name, "=", expr, block ;
+         | "match", expr, "{", "ok", "(", name, ")", block,
+                            "err", "(", name, ")", block, "}"
+         | "with", name, "=", "read", "(", expr, ",", expr, ")", block
+         | "for", name, [ ",", name ], "in", source, block
+         | "fold", name, [ ",", name ], "in", source, "with", name, "=", expr, block ;
 source   = ( "lines" | "json_lines" | "walk" ), "(", ")"
          | ( "range" | "bytes" ), "(", expr, ")" ;
 ```
@@ -49,7 +54,41 @@ From lowest to highest precedence, binary operators group as `||`, `&&`, `== !=`
 - Conditions require `bool`. Numeric and boolean equality are separate. Guards refine a variable compared with a literal. Negation, true conjunctions and false disjunctions propagate these facts. The checker can reject valid code when relationships between variables exceed its model.
 - `bytes` is an immutable view. A string uses JSON escapes and yields UTF-8 bytes. `len` counts bytes. `at(x, i)` requires a proven index, such as `i < len(x)`, an index from `range(len(x))`, or an in-bounds index interval on a literal. `byte_or` handles the other cases with an explicit fallback.
 - `unit` is the empty result. Nonfinal expressions must be bound or return unit. Function parameters, locals, iteration variables and state cannot shadow live bindings. An omitted `else` produces unit.
-- A `for` body returns unit. A `fold` body produces a new value of the accumulator type. A numerical accumulator widens to all of `u64` before the first iteration is checked, so facts about the initial value cannot leak into later iterations. The only other accumulator type is `bool`. Ranges exclude the upper limit. Byte iteration yields 0 through 255.
+- A `for` body returns unit. A `fold` body produces a new value of the accumulator type. A numerical accumulator widens to all of `u64` before the first iteration is checked, so facts about the initial value cannot leak into later iterations. Boolean and record states also work. Ranges exclude the upper limit. Byte iteration yields 0 through 255.
+
+## Records, imports and results
+
+`use math;` loads the sibling file `math.oil` in CLI file mode. Imports come first, precede records and share a single namespace. Cycles and symlink imports are rejected. Repeated imports contribute definitions once. Standard input, the playground and `serve` have no import resolver. `fmt` prints only the entry file. Use `fmt FILE --check` to verify its formatting without writing files.
+
+`record Point(x: u64, y: u64);` declares a nominal, immutable type. Names begin with an uppercase letter. Specify at least one field, each a number or boolean. Construct positionally with `Point(3, 4)` and access a field with `p.x`. The checker validates the field ranges at construction. An explicit `let n: u64[0..=9] = 3;` enforces a bound and keeps the more precise inferred value. Guards such as `if x >= y` can prove `x - y` safe.
+
+A `result` contains `ok(value)` or `err(code)`, both carrying one u64. Match both in order. The two branches must agree on the result type. The unannotated binding `let n = try operation();` binds the success value or returns the same error from the enclosing block, skipping the remainder of that block. The block must produce a result.
+
+```oil
+fn total(s: bytes) -> result {
+    let quantity = try parse_u64(s);
+    checked_mul(quantity, 100)
+}
+
+fn test_total() -> bool {
+    match total("12") {
+        ok(value) { value == 1200 }
+        err(code) { false }
+    }
+}
+```
+
+| Code | Meaning |
+|---|---|
+| 1 | Arithmetic overflow, underflow or decimal overflow |
+| 2 | Zero divisor in `checked_div` |
+| 3 | Empty or malformed unsigned decimal in `parse_u64` |
+| 4 | Out-of-bounds index in `checked_at` |
+| 5 | File I/O failure, invalid path or non-regular file |
+| 6 | File too large for the limit or host view |
+| 7 | File buffer allocation failed |
+
+The checked arithmetic operations are `checked_add`, `checked_sub`, `checked_mul` and `checked_div`. Functions may also define their own error numbers. Use `take` and `skip` for length-clamped subviews, and `equal`, `starts_with` or `ends_with` to compare bytes.
 
 ## Effects and borrowed data
 
@@ -57,11 +96,16 @@ A function without `needs` is pure. The caller's declared set must include each 
 
 | Operation | Requires | Semantics |
 |---|---|---|
+| `argc()`, `arg(i)` | args | Zero-based arguments exclude the executable name. Missing indices read as empty bytes. Use argc to distinguish an empty value. |
+| `with data = read(path, limit) { ok(len(data)) }` | fs | Read a regular file up to a byte limit. The body runs on success. It must return a numeric result, so its byte view cannot escape. Storage is freed on either result. |
+| `file_size(entry)` | fs | Read the apparent byte size, including a directory’s own size when called on directories. |
 | `lines()` | stdin | Split on LF, retain CR, preserve empty lines and an unterminated last record. Final LF does not create a phantom record. |
 | `json_lines()` | stdin | Parse one complete JSON value per line using yyjson. Empty or invalid records terminate the CLI with status 2. |
 | `walk()` | fs | Visit the current directory, including `.`, and physical descendants in directory order. Include hidden names. Do not follow symlinks. |
 | `blocks512(entry)` | fs | Read allocated blocks per directory entry, including directories. Hard links count once per name. |
 | `print(x)`, `write(x)` | stdout | Output decimal numbers, true/false or raw bytes. Only print appends LF. |
+
+A second binding in `for line, number in lines()` or `fold line, number in lines()` is a one-based source line number. It counts every line including skipped and empty lines, saturating at the maximum u64. Other iterators take one binding. The pure predicates `directory` and `regular` inspect an entry’s kind.
 
 A line, entry, parsed value or derived view lives through its loop iteration. Reading stdin inside an active stdin iteration is rejected, including through helpers. Helpers can return views into arguments or static literals. Loops cannot carry a borrowed view into the next iteration. Oil has no user pointers, mutable globals, heap allocation syntax or garbage collector. The native host allocates storage for input, traversal and JSON. Records and traversal depth are limited by available resources.
 
@@ -69,15 +113,17 @@ A line, entry, parsed value or derived view lives through its loop iteration. Re
 
 ## Entry points and execution
 
-- Native builds require `fn main() -> unit` with optional effects. The driver writes an executable only after Clang succeeds. Linux glibc is the tested host. The generated code uses GNU C statement expressions and a small trusted host. Literal filters with a side-effect-free nonmatch path can skip complete unmatched lines using AVX2 on compatible x86-64 machines. The ordinary scanner handles other machines and partial records.
+- Native builds require a parameterless main returning unit (status 0) or a declared subrange of `u64[0..=255]`. Forward arguments with `oil run FILE -- ARGS`. The driver writes an executable only after Clang succeeds. Linux glibc is the tested host. The generated code uses GNU C statement expressions and a small trusted host. Literal and loop-invariant byte filters with a side-effect-free nonmatch path can skip complete unmatched lines using AVX2 on compatible x86-64 machines. The ordinary scanner handles other machines and partial records.
 - Wasm builds require at least one `export fn`. Exports are pure, accept unrestricted `u64` and return numbers or booleans. The name `memory` is reserved. Imports are unnecessary. JavaScript uses BigInt for i64, `BigInt.asUintN(64, value)` to recover unsigned results and numeric 0/1 for booleans. Native main can coexist in the same module.
 - `oil eval` checks a pure function's inputs and interprets the tree directly. It accepts bytes from UTF-8 command arguments, booleans and decimal integers. It limits evaluation to one million expression visits and 256 nested visits. Native and Wasm code have no corresponding time budget.
 
 ## Agent protocol
 
+`oil test FILE --json` checks the project and runs pure zero-argument `test_*` functions returning bool in the evaluator, including imported tests. The `oil.test.v1` report includes the results and any diagnostics. An empty suite, false return, invalid test, evaluation failure or check error exits 1. No main or effectful test runs.
+
 `oil check FILE --json` returns `oil.check.v1`. Success includes signatures, effects, referenced calls, zero-based UTF-8 byte offsets and definition hashes. Failure reports the first diagnostic with its code, message, optional help and one-based line and Unicode-scalar column. Failed checks exit 1. Use `-` as the source for stdin.
 
-`oil serve` accepts one JSON object per line with `source`, an optional `id` and an optional `summary` boolean. Summary mode omits the definitions. Every request reparses its input. Each function's BLAKE3 key combines its token sequence and all callee keys in sorted callee-name order. Independent definitions can move. Identifier or literal spelling changes invalidate the key. The memory cache covers the last successful module only. Failed checks do not replace it.
+`oil serve` accepts one JSON object per line with `source`, an optional `id` and an optional `summary` boolean. Summary mode omits the definitions. Every request reparses its input. Each function's BLAKE3 key combines all record declarations, its token sequence and all callee keys in sorted callee-name order. Independent definitions can move. Identifier or literal spelling changes invalidate the key. The memory cache covers the last successful module only. Failed checks do not replace it.
 
 ## Safety boundary
 

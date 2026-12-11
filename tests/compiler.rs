@@ -695,3 +695,54 @@ fn agent_tests_run_all_cases_and_never_execute_effects() {
     assert_eq!(r["passed"], 4);
     assert_eq!(r["tests"][0]["file"], dep.to_str().unwrap());
 }
+#[test]
+fn line_indices_include_skips_empty_lines_and_unterminated_tails() {
+    let dir = tempdir().unwrap();
+    let exe = dir.path().join("numbered");
+    build(include_str!("../bench/programs/ogrep.oil"), &exe, false);
+    let mut data = vec![];
+    let mut expected = vec![];
+    for i in 1..=24001 {
+        let mut line = vec![b'x'; (i * 173) % 151];
+        if i % 113 == 0 {
+            line.extend(vec![b'_'; 2047]);
+        }
+        if i % 7 == 0 {
+            line.extend(b"fnx");
+        }
+        if i % 17 == 0 || i == 24001 {
+            line.extend(b"fn \0fn ");
+            expected.extend(format!("{i}:").bytes());
+            expected.extend(&line);
+            expected.push(b'\n');
+        }
+        data.extend(line);
+        if i != 24001 {
+            data.push(b'\n');
+        }
+    }
+    let out = pipe_args(&exe, &["-n", "fn "], &data);
+    assert!(out.status.success());
+    assert_eq!(out.stdout.len(), expected.len());
+    assert!(out.stdout == expected);
+    build(
+        "fn main()->unit needs{stdin,stdout}{for row,i in lines(){print(100/i)}}",
+        &exe,
+        false,
+    );
+    assert_eq!(
+        success(filter_input(&exe, b"\nhello\nlast")),
+        "100\n50\n33\n"
+    );
+    reject("fn f()->unit needs{stdin}{for x,x in lines(){}}", "E010");
+    assert!(
+        !oil(&["check", "-"], "fn f()->unit{for b,n in bytes(\"a\"){}}")
+            .status
+            .success()
+    );
+    let numbers = "fn main()->unit needs{stdout}{print(0);print(18446744073709551615)}";
+    assert_eq!(
+        success(oil(&["run", "-"], numbers)),
+        "0\n18446744073709551615\n"
+    );
+}

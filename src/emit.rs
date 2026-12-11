@@ -278,27 +278,37 @@ impl Emitter<'_> {
                     }
                     _ => {
                         let (reader, t) = match source {
-                            Source::Lines => ("lines", "bytes"),
+                            Source::Lines(_) => ("lines", "bytes"),
                             Source::JsonLines => {
                                 self.json = true;
                                 ("json_lines", "json")
                             }
                             _ => ("walk", "entry"),
                         };
-                        let step = if matches!(source, Source::Lines)
+                        let (init, counter) = match source {
+                            Source::Lines(Some(name)) => {
+                                (format!("o_num v_{name} = 0;"), format!("&v_{name}"))
+                            }
+                            _ => (String::new(), "NULL".to_owned()),
+                        };
+                        let step = if matches!(source, Source::Lines(_))
                             && let Some((needle, yes)) =
                                 filter(item, acc.as_ref().map(|p| p.0.as_str()), body)
                         {
                             inner = yes;
                             format!(
-                                "o_bytes pattern{id} = {}; o_bool fast{id} = o_can_filter(pattern{id}); while (o_lines_filter(&it{id}, &v_{item}, pattern{id}, fast{id})) {{",
+                                "o_bytes pattern{id} = {}; o_bool fast{id} = o_can_filter(pattern{id}); while (o_lines_filter(&it{id}, &v_{item}, pattern{id}, fast{id}, {counter})) {{",
                                 self.expr(needle)
                             )
+                        } else if matches!(source, Source::Lines(_)) {
+                            format!("while (o_line_step(&it{id}, &v_{item}, {counter})) {{")
                         } else {
                             format!("while (o_{reader}_next(&it{id}, &v_{item})) {{")
                         };
                         (
-                            format!("o_{reader} it{id} = o_{reader}_start(); o_{t} v_{item};"),
+                            format!(
+                                "{init} o_{reader} it{id} = o_{reader}_start(); o_{t} v_{item};"
+                            ),
                             step,
                             format!("o_{reader}_end(&it{id});"),
                         )

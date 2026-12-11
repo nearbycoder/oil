@@ -188,20 +188,27 @@ load();
 import { metrics, laboratory } from "./charts.mjs";
 
 async function benchmarks() {
-  const [current, initial] = await Promise.all(
-    ["./results.json", "./initial-tools.json"].map(loadData),
-  );
-  let { results, environment } = current;
-  switchRun("current", "baseline", (original) => {
-    ({ results, environment } = original ? initial : current);
-    $("scope").textContent = original
-      ? "The first Oil programs used fixed queries. Each ran on the same input as Blood and the native tools."
-      : "Five Oil commands, Blood and the native tools ran on identical inputs. Each output was checked before timing.";
+  const files = [
+    "./results.json",
+    "./previous-tools.json",
+    "./initial-tools.json",
+  ];
+  const studies = await Promise.all(files.map(loadData));
+  let { results, environment } = studies[0];
+  switchRun(["current", "previous", "baseline"], (index) => {
+    ({ results, environment } = studies[index]);
+    $("raw").href = files[index];
+    $("scope").textContent = [
+      "Five Oil commands, Blood and the native tools ran on identical inputs. Each output was checked before timing.",
+      "The same eleven tasks before the numbered search optimization. Each suite is a separate run on the same machine.",
+      "The first Oil programs used fixed queries. Each ran on the same input as Blood and the native tools.",
+    ][index];
     chart();
   });
-  let spread = false;
+  let spread = false,
+    commands = false;
   function chart() {
-    $("chart").innerHTML = laboratory(results, metric(), spread);
+    $("chart").innerHTML = laboratory(results, metric(), spread, commands);
     $("spread").hidden = metric() === 3;
     $("measure").textContent =
       metric() === 3
@@ -215,6 +222,12 @@ async function benchmarks() {
           "JSON projection uses yyjson.";
   }
   const metric = picker($("metric"), metrics, chart);
+  $("arguments").onclick = () => {
+    commands = !commands;
+    $("arguments").setAttribute("aria-pressed", commands);
+    $("arguments-note").hidden = !commands;
+    chart();
+  };
   $("spread").onclick = () => {
     spread = !spread;
     $("spread").setAttribute("aria-pressed", spread);
@@ -224,8 +237,8 @@ async function benchmarks() {
 }
 benchmarks().catch(
   () =>
-    ($("chart").textContent =
-      "Measurement data unavailable. See the lab report below."),
+    ($("measure").textContent =
+      "Showing the most recent saved wall times. Interactive data unavailable."),
 );
 import { compiler } from "./charts.mjs";
 async function loadData(url) {
@@ -233,21 +246,24 @@ async function loadData(url) {
   if (!response.ok) throw new Error("Cannot load " + url);
   return response.json();
 }
-function switchRun(now, first, select) {
-  [now, first].forEach((id) => {
+function switchRun(ids, select) {
+  ids.forEach((id, index) => {
     $(id).onclick = () => {
-      for (const key of [now, first])
-        $(key).setAttribute("aria-pressed", key === id);
-      select(id === first);
+      for (const key of ids) $(key).setAttribute("aria-pressed", key === id);
+      select(index);
     };
   });
 }
-const sources = ["./compiler.json", "./initial-compiler.json"];
+const sources = [
+  "./compiler.json",
+  "./previous-compiler.json",
+  "./initial-compiler.json",
+];
 Promise.all(sources.map(loadData))
   .then((data) => {
-    switchRun("speed", "initial", (old) => {
-      $("samples-link").href = sources[Number(old)];
-      $("latency").innerHTML = compiler(data[Number(old)]);
+    switchRun(["speed", "prior", "initial"], (index) => {
+      $("samples-link").href = sources[index];
+      $("latency").innerHTML = compiler(data[index]);
     });
   })
   .catch(() => {

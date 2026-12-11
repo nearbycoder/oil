@@ -1,7 +1,7 @@
 Oil 0.1 · writing a module
 
 Start with a single UTF-8 .oil file. Use ASCII identifiers and // comments.
-Use only the syntax and functions below. No imports, implicit casts, mutation,
+Files may import siblings with use name; at the top. No implicit casts, mutation,
 recursion, pointers, exceptions, arrays, macros or implicit I/O.
 
     fn cost(n: u64[0..=100]) -> u64 {
@@ -28,7 +28,7 @@ escapes. An unsigned decimal literal must fit u64. Conditions are bool.
 Numbers use unsigned 64-bit arithmetic. A range u64[LO..=HI] includes both
 ends. The checker proves calls, returns, + - * / % and at(view, i) safe.
 Guard with "if n != 0", "if n < 100", "if i < len(view)" or short-circuit
-&& and ||. Put the variable on the left. For overflow choose an intentional
+&& and ||. Either guard direction works. For overflow choose an intentional
 wrap_add, wrap_sub, wrap_mul, sat_add or sat_sub when appropriate. Bitwise
 operators are & | ^. Only numbers and booleans support equality.
 
@@ -46,9 +46,9 @@ decimal_or accepts only unsigned ASCII decimal and uses its fallback for
 invalid input or overflow. get(obj, key) returns a JSON value or missing.
 string_or(value, fallback) handles missing and non-string values.
 
-Declare every capability in needs { stdin, stdout, fs } including effects of
+Declare every capability in needs { args, stdin, stdout, fs } including effects of
 callees. lines and json_lines require stdin. Do not nest stdin reads.
-walk and blocks512 require fs. print adds LF and write does not. Both need
+walk, blocks512, file_size and scoped reads require fs. print adds LF and write does not. Both need
 stdout and accept bytes, u64 or bool. Host errors can terminate a native CLI.
 
 Use "oil describe" for all builtins. Check with "oil check FILE --json".
@@ -80,3 +80,4 @@ Native argc() counts arguments after the executable name. arg(i) is zero-based, 
 A native main() returns unit (status 0) or a declared subrange of u64[0..=255] for explicit exit codes.
 Use with data = read(path, limit) { ok(len(data)) } for native regular files. This needs fs, binds a scoped byte view and requires a result body. Errors 5, 6 and 7 mean I/O, size limit and allocation failure.
 Write pure fn test_name() -> bool functions. Run oil test FILE --json for oil.test.v1 reports. A false result, invalid test signature, empty suite or diagnostic exits 1. Use oil fmt FILE --check to check formatting without writing files.
+Use for line, number in lines() { print(number) } to bind a one-based line number. A fold over lines accepts the same second binding. It saturates at the u64 maximum. directory(entry) checks the entry kind and file_size(entry) reads its apparent size in bytes.

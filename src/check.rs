@@ -441,10 +441,13 @@ impl Context<'_> {
             } => {
                 let mut local = env.clone();
                 let elem = match source {
-                    Source::Lines | Source::JsonLines => {
+                    Source::Lines(_) | Source::JsonLines => {
                         self.require("stdin", at, env)?;
                         local.reading = true;
-                        if matches!(source, Source::Lines) {
+                        if let Source::Lines(number) = source {
+                            if let Some(name) = number {
+                                local.bind(name, Num(1, u64::MAX), at)?;
+                            }
                             Bytes
                         } else {
                             Json

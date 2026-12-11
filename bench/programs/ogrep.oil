@@ -1,4 +1,3 @@
-record Scan(line: u64, found: bool);
 fn count_matches(pattern: bytes) -> u64[0..=1] needs { stdin, stdout } {
     let count = fold line in lines() with n = 0 {
         if contains(line, pattern) {
@@ -16,20 +15,30 @@ fn count_matches(pattern: bytes) -> u64[0..=1] needs { stdin, stdout } {
 }
 
 fn show_matches(pattern: bytes, numbered: bool, invert: bool) -> u64[0..=1] needs { stdin, stdout } {
-    let end = fold line in lines() with state = Scan(0, false) {
-        let number = sat_add(state.line, 1);
-        if contains(line, pattern) != invert {
-            if numbered {
-                write(number);
-                write(":")
-            };
-            print(line);
-            Scan(number, true)
-        } else {
-            Scan(number, state.found)
+    let found = if invert {
+        fold line in lines() with seen = false {
+            if !contains(line, pattern) {
+                print(line);
+                true
+            } else {
+                seen
+            }
+        }
+    } else {
+        fold line, number in lines() with seen = false {
+            if contains(line, pattern) {
+                if numbered {
+                    write(number);
+                    write(":")
+                };
+                print(line);
+                true
+            } else {
+                seen
+            }
         }
     };
-    if end.found {
+    if found {
         0
     } else {
         1

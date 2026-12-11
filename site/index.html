@@ -145,12 +145,15 @@
           <div class="picker" id="metric" data-label="Metric"></div>
         </div>
         <div class="jump">
-          <a href="#chart">Tool comparisons</a
+          <a href="https://github.com/nearbycoder/oil/tree/main/bench/programs"
+            >Tool source</a
+          ><a href="./results.json" id="raw" download>Raw samples</a
           ><a href="#compiler">Compiler speed</a
           ><a href="#archive">Blood archive · 119</a>
         </div>
         <div class="runs" role="group" aria-label="Benchmark suite">
-          <button id="current" aria-pressed="true">CLI tools · 11</button>
+          <button id="current" aria-pressed="true">Current · 11</button
+          ><button id="previous" aria-pressed="false">Previous · 11</button>
           <button id="baseline" aria-pressed="false">First build · 6</button>
         </div>
         <p id="scope">
@@ -158,9 +161,16 @@
           Each output was checked before timing.
         </p>
         <div class="legend">
-          <b>oil</b><b>blood</b><b>native tools</b
-          ><button id="spread" aria-pressed="false">All runs</button>
+          <b>oil</b><b>blood</b><b>native tools</b>
+          <div class="views">
+            <button id="arguments" aria-pressed="false">Commands</button
+            ><button id="spread" aria-pressed="false">All runs</button>
+          </div>
         </div>
+        <p class="fine" id="arguments-note" hidden>
+          Arguments are shown in lab order with escaped whitespace. The harness
+          redirects standard input and runs each command in the same directory.
+        </p>
         <div id="chart" aria-live="polite"></div>
         <p class="fine">
           <span id="measure"></span> Lower is better. Each task has its own
@@ -185,7 +195,8 @@
           including linking.
         </p>
         <div class="runs" role="group" aria-label="Compiler measurements">
-          <button id="speed" aria-pressed="true">Current build</button
+          <button id="speed" aria-pressed="true">Current</button
+          ><button id="prior" aria-pressed="false">Previous</button
           ><button id="initial" aria-pressed="false">First build</button>
         </div>
         <div id="latency"></div>

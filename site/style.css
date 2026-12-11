@@ -885,3 +885,54 @@ footer {
     gap: 8px 18px;
   }
 }
+.views {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+.invocations {
+  overflow-x: auto;
+  border-radius: 8px;
+  margin: 0 0 18px;
+  padding: 14px 18px;
+  background: #111627;
+  color: #dfe4f6;
+  font: 13px/1.8 var(--mono);
+}
+#arguments-note {
+  margin-bottom: 12px;
+}
+@media (max-width: 600px) {
+  .views {
+    margin-left: 0;
+    width: 100%;
+  }
+  .views button {
+    margin-left: 0;
+  }
+  .runs {
+    width: 100%;
+    flex-wrap: nowrap;
+  }
+  .runs button {
+    padding: 7px 4px;
+    flex: 1;
+    font-size: 12px;
+  }
+  #benchmarks .heading {
+    gap: 10px;
+  }
+  #benchmarks .heading h2 {
+    font-size: 28px;
+  }
+  #metric > button {
+    font-size: 12px;
+    padding-inline: 8px;
+  }
+  .bar {
+    grid-template-columns: 48px minmax(0, 1fr) 98px;
+  }
+  .line {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

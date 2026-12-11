@@ -36,8 +36,8 @@ const escape = (s) =>
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
-const number = (n) =>
-  n.toLocaleString("en-US", { maximumSignificantDigits: 5 });
+const number = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 5 })
+  .format;
 export function graph(
   title,
   entries,
@@ -101,7 +101,7 @@ export function graph(
     "</div></div>"
   );
 }
-export function laboratory(results, metric, spread) {
+export function laboratory(results, metric, spread, commands = false) {
   const divisor = metric >= 2 ? 1024 : 1;
   const unit = ["ms", "ms", "MiB", "KiB"][metric];
   return Object.entries(results)
@@ -125,9 +125,25 @@ export function laboratory(results, metric, spread) {
             metric === 3 ? null : data.samples.map((s) => s[metric] / divisor),
         };
       });
-      return graph(labels[key] ?? key, entries, unit, {
+      let row = graph(labels[key] ?? key, entries, unit, {
         spread: spread && metric !== 3,
       });
+      if (commands) {
+        const lines = names
+          .filter(Boolean)
+          .map((t) =>
+            tools[t].command
+              .map((part) =>
+                /^[a-zA-Z0-9_.,/-]+$/.test(part) ? part : JSON.stringify(part),
+              )
+              .join(" "),
+          );
+        row +=
+          '<pre class="invocations" aria-label="Lab arguments">' +
+          escape(lines.join("\n")) +
+          "</pre>";
+      }
+      return row;
     })
     .join("");
 }

@@ -32,6 +32,9 @@ oil=./target/release/oil
 "$oil" check examples/server.oil --json
 "$oil" eval examples/server.oil average 512 4
 "$oil" run examples/flight.oil
+"$oil" test examples/tests.oil --json
+"$oil" run examples/modules/main.oil
+"$oil" run examples/file.oil -- README.md 1048576
 
 mkdir -p out
 "$oil" build examples/flight.oil -o out/flight
@@ -51,6 +54,10 @@ The pure call prints `128`. The native simulation prints `96`. The host assertio
 | [Server policy](examples/server.oil) | A guarded average and a concurrency limit |
 | [Browser and worker host](examples/host.mjs) | Loading Wasm, updating state and returning a Fetch response |
 | [Byte hashing](examples/bytes.oil) | FNV-1a with an index proof and explicit wrapping multiplication |
+| [Failure handling](examples/invoice.oil) and [tests](examples/tests.oil) | Propagating numeric errors and checking the edge cases |
+| [Telemetry](examples/telemetry.oil) | Aggregating multiple fields in one pass |
+| [Project imports](examples/modules/main.oil) | Sharing a helper between files |
+| [File input](examples/file.oil) | Reading a file within a size limit and handling host failures |
 | [Five command-line programs](bench/programs) | Filtering, file traversal, block accounting, NDJSON projection and field aggregation |
 
 ## Working with an agent
@@ -68,11 +75,17 @@ A useful first agent task is to add a pure function that caps an incoming value,
 
 ## Evidence and limits
 
-The [interactive benchmark graphs](https://nearbycoder.github.io/oil/#benchmarks) compare all five Oil commands with Blood and native tools across eleven Linux workloads. Switch between wall time, CPU, peak RSS and executable size, or inspect every timed sample. The first release of these CLI programs lost the numbered search comparison to both bgrep and rg. The [lab report](bench/README.md) includes the input restrictions, output checks, individual samples and the cost of using external libraries. These figures do not establish full tool parity or a general language speed advantage.
+The [interactive benchmark graphs](https://nearbycoder.github.io/oil/#benchmarks) compare all five Oil commands with Blood and native tools across eleven Linux workloads. Switch between wall time, CPU, peak RSS and executable size, or inspect every timed sample. On one machine, Oil recorded the lowest median wall time on these 11 workloads. Numbered search improved from 6.98 ms to 2.89 ms after the first CLI version lost to both bgrep and rg. Earlier runs remain available. The [lab report](bench/README.md) includes the input restrictions, output checks, individual samples and the cost of using external libraries. These figures do not establish full tool parity or a general language speed advantage.
 
 This is an experimental compiler with sibling file imports. The Rust frontend checks integer ranges, branches, calls, effects and byte access. A Rust interpreter runs pure functions. Clang compiles generated GNU C for native or freestanding Wasm. The native runtime handles I/O and traversal. The [safety boundary](docs/language.md#safety-boundary) includes that runtime and the toolchain. Bad input, I/O failures, resource exhaustion and logic mistakes remain possible.
 
 Oil supports numeric results, records and scoped file reads. General owned collections and typed error variants remain open work. Networking, rendering and browser APIs currently belong to the host.
+
+## Verify a checkout
+
+Install the [lab dependencies](bench/README.md#reproduce), the Rust wasm32-unknown-unknown target, rustfmt and Clippy. Run [scripts/verify.sh](scripts/verify.sh) to check the compiler, every example, the native command comparisons and the deployable site. Verification uses the recorded benchmark results. Rerunning the timed lab downloads the pinned Blood releases only with `--fetch-blood`.
+
+[scripts/pages.sh](scripts/pages.sh) builds the static site under `out/`. Maintainers can publish a committed revision to the repository’s `gh-pages` branch with `scripts/pages.sh --publish`.
 
 ## License
 

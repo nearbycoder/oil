@@ -118,7 +118,7 @@ pub enum Kind {
     },
 }
 pub enum Source {
-    Lines,
+    Lines(Option<String>),
     JsonLines,
     Walk,
     Range(Box<Expr>),
@@ -565,14 +565,22 @@ impl<'a> Parser<'a> {
                 let fold = self.t() == "fold";
                 self.i += 1;
                 let item = self.name()?;
+                let number = if self.eat(",") {
+                    Some(self.name()?)
+                } else {
+                    None
+                };
                 self.need("in")?;
+                if number.is_some() && self.t() != "lines" {
+                    return Err(self.err("a second loop binding requires lines()"));
+                }
                 let source = match self.t() {
                     "lines" | "json_lines" | "walk" | "range" | "bytes" => {
                         let op = self.t();
                         self.i += 1;
                         self.need("(")?;
                         let src = match op {
-                            "lines" => Source::Lines,
+                            "lines" => Source::Lines(number),
                             "json_lines" => Source::JsonLines,
                             "walk" => Source::Walk,
                             "range" => Source::Range(Box::new(self.expr(1)?)),
