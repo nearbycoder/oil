@@ -1,0 +1,48 @@
+# Freestanding oawk
+
+This stdin filter builds directly with a [Linux Oil seed](../../README.md).
+The executable needs only the kernel. It covers a subset of the
+[general oawk CLI](../../../tools/oawk/main.oil) in pure Oil.
+
+From the repository root on Linux x64, choose a new output filename.
+
+```sh
+./bootstrap/seeds/oil-linux-x64 build bootstrap/tools/oawk/main.oil -o ./oawk
+printf 'art,blue,2\nink,green,3' | ./oawk -F, -v OFS=: print NR 2 1
+printf 'a\t3\taction\nb\t7\n' | ./oawk -F '\t' print 1 2
+```
+
+On ARM64 substitute `oil-linux-arm64`.
+
+## Records and fields
+
+`print` accepts up to 64 selectors, including duplicates, in output order.
+A field number starts at 1, optionally prefixed with `$`. Missing fields
+print empty. Use 0 or omit selectors for the whole original record. `NR`
+is the record number, `NF` counts fields, and `$NF` selects the last one.
+
+The default field separator collapses spaces and tabs and ignores leading
+and trailing whitespace. With a custom record separator, newlines inside
+a record also separate fields in this mode. Use `-F,`, `-F ','` or
+`-v FS=,` for a literal delimiter. Empty fields are retained. An empty
+record always has zero fields. `-F ''` selects individual bytes.
+
+`-v` also accepts `RS` (record separator), `OFS` (output field separator)
+and `ORS` (output record separator). Their defaults are LF, space and LF.
+Use one byte, `\t`, `\r`, `\n`, `\0` or `\\`. Empty output separators
+suppress the corresponding byte. A final record requires no terminator.
+
+Input can include embedded NULs. The reader reuses one record buffer
+of 1,048,576 bytes excluding the separator. A selector can address at
+most 1,048,577 fields. Larger records or invalid arguments stop with
+status 2 and a one-based diagnostic on stderr. Earlier records may
+already have been printed. Delimiters are literal, with no CSV quoting,
+regex matching or general AWK interpreter.
+
+## Verification
+
+Run `bootstrap/tools/oawk/verify.sh` with GNU awk, Python 3, readelf and Bash.
+Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to check both targets and
+compare cross-compiled images with the other seed's output. The tests
+compare stdout and status in the C locale, including generated records,
+empty and missing fields, binary data, size boundaries and diagnostics.

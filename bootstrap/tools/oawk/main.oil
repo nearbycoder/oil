@@ -1,0 +1,220 @@
+// Freestanding record projection. All data live in Oil's bounded workspace.
+// Slots 0..3 are FS, RS, OFS, ORS. Slot 5 counts selectors, 6 is NR and 7
+// is NF. Options use cursor 10. Selectors occupy 64..127. The record starts
+// at 65536. The two arrays at 1200000 and 2300000 hold half-open field spans.
+fn store(index: u64, value: u64) -> unit needs { native } {
+    let saved = put_cell(index, value);
+}
+
+fn advance(index: u64) -> unit needs { native } {
+    store(index, wrap_add(cell(index), 1))
+}
+
+fn fail(message: bytes, n: u64) -> unit needs { native } {
+    let stopped = fault(message, n);
+}
+
+fn invalid(message: bytes) -> unit needs { native } {
+    fail(message, wrap_add(cell(10), 1))
+}
+
+// Separator 256 means split into individual bytes or omit an output separator.
+fn separator(word: bytes, start: u64) -> u64 needs { native } {
+    let n = wrap_sub(len(word), start);
+    let c = byte_or(word, start, 0);
+    if n == 0 { 256 } else {
+        if n == 1 { c } else {
+            if n != 2 || c != 92 {
+                invalid("oawk expected a single-byte separator at argument")
+            };
+            let code = byte_or(word, wrap_add(start, 1), 0);
+            if code == 116 { 9 } else {
+                if code == 110 { 10 } else {
+                    if code == 114 { 13 } else {
+                        if code == 48 { 0 } else {
+                            if code != 92 { invalid("oawk unknown escape at argument") };
+                            92
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn assignment(word: bytes, start: u64) -> unit needs { native } {
+    let output = byte_or(word, start, 0) == 79;
+    let at = if output { wrap_add(start, 1) } else { start };
+    let key = byte_or(word, at, 0);
+    if (key != 70 && key != 82) || byte_or(word, wrap_add(at, 1), 0) != 83 || byte_or(word, wrap_add(at, 2), 0) != 61 {
+        invalid("oawk expected FS, RS, OFS or ORS assignment at argument")
+    };
+    let index = if output { 2 } else { 0 };
+    let value = separator(word, wrap_add(at, 3));
+    if key == 82 {
+        if !output && value == 256 { invalid("oawk empty RS at argument") };
+        store(index + 1, value)
+    } else {
+        store(index, value)
+    }
+}
+
+fn option(word: bytes) -> bool needs { args, native } {
+    if equal(word, "--") {
+        advance(10);
+        false
+    } else {
+        let flag = byte_or(word, 0, 0) == 45;
+        if flag {
+            let kind = byte_or(word, 1, 0);
+            if kind != 70 && kind != 118 { invalid("oawk unknown option at argument") };
+            let separate = len(word) == 2;
+            if separate { advance(10) };
+            if cell(10) >= argc() { invalid("oawk missing option value at argument") };
+            let value = arg(cell(10));
+            let offset = if separate { 0 } else { 2 };
+            if kind == 70 {
+                store(0, separator(value, offset))
+            } else {
+                assignment(value, offset)
+            };
+            advance(10)
+        };
+        flag
+    }
+}
+
+fn add_selector(key: u64) -> unit needs { native } {
+    if cell(5) == 64 { invalid("oawk over 64 selectors at argument") };
+    store(wrap_add(64, cell(5)), key);
+    advance(5)
+}
+
+fn field_index(word: bytes, start: u64, end: u64) -> u64 needs { native } {
+    if start >= end || wrap_sub(end, start) > 32 { invalid("oawk invalid field number at argument") };
+    fold i in range(wrap_sub(end, start)) with value = 0 {
+        let digit = byte_or(word, wrap_add(start, i), 0);
+        if digit < 48 || digit > 57 { invalid("oawk invalid field number at argument") };
+        let next = wrap_add(wrap_mul(value, 10), wrap_sub(digit, 48));
+        if next > 1048577 { invalid("oawk field number too large at argument") };
+        next
+    }
+}
+
+fn selector(word: bytes) -> u64 needs { native } {
+    if equal(word, "NR") { 2000001 } else {
+        if equal(word, "NF") { 2000002 } else {
+            if equal(word, "$NF") { 2000003 } else {
+                let start = if byte_or(word, 0, 0) == 36 { 1 } else { 0 };
+                field_index(word, start, len(word))
+            }
+        }
+    }
+}
+
+fn configure() -> unit needs { args, native } {
+    store(0, 32);
+    store(1, 10);
+    store(2, 32);
+    store(3, 10);
+    while cell(10) < argc() && option(arg(cell(10))) {};
+    if !equal(arg(cell(10)), "print") { invalid("oawk expected print at argument") };
+    advance(10);
+    while cell(10) < argc() {
+        add_selector(selector(arg(cell(10))));
+        advance(10)
+    };
+    if cell(5) == 0 { add_selector(0) }
+}
+
+fn span(index: u64, first: u64, end: u64) -> unit needs { native } {
+    store(wrap_add(1200000, index), first);
+    store(wrap_add(2300000, index), end)
+}
+
+fn field(first: u64, end: u64) -> unit needs { native } {
+    advance(7);
+    span(cell(7), first, end)
+}
+
+fn split_record(length: u64) -> unit needs { native } {
+    store(7, 0);
+    span(0, 0, length);
+    let fs = cell(0);
+    if fs == 256 {
+        for i in range(length) { field(i, wrap_add(i, 1)) }
+    } else {
+        let whitespace = fs == 32;
+        let last = fold i in range(length) with start = 0 {
+            let c = cell(wrap_add(65536, i));
+            if c == fs || (whitespace && (c == 9 || c == 10)) {
+                if !whitespace || start < i { field(start, i) };
+                wrap_add(i, 1)
+            } else { start }
+        };
+        if length != 0 && (!whitespace || last < length) { field(last, length) }
+    }
+}
+
+fn output_byte(c: u64) -> unit needs { native, stdout } {
+    if c < 256 { let sent = emit_byte(c); }
+}
+
+fn output_field(index: u64) -> unit needs { native, stdout } {
+    if index <= cell(7) {
+        let start = cell(wrap_add(1200000, index));
+        let length = wrap_sub(cell(wrap_add(2300000, index)), start);
+        for page in range(wrap_add(length, 4095) / 4096) {
+            let offset = wrap_mul(page, 4096);
+            let remaining = wrap_sub(length, offset);
+            let n = if remaining > 4096 { 4096 } else { remaining };
+            let sent = write_cells(wrap_add(65536, wrap_add(start, offset)), n);
+        }
+    }
+}
+
+fn process(length: u64) -> unit needs { native, stdout } {
+    advance(6);
+    split_record(length);
+    for i in range(cell(5)) {
+        if i != 0 { output_byte(cell(2)) };
+        let key = cell(wrap_add(64, i));
+        if key == 2000001 { write(cell(6)) } else {
+            if key == 2000002 { write(cell(7)) } else {
+                output_field(if key == 2000003 { cell(7) } else { key })
+            }
+        }
+    };
+    output_byte(cell(3))
+}
+
+fn scan() -> unit needs { stdin, native, stdout } {
+    let rs = cell(1);
+    while cell(9) == 0 {
+        let c = read_byte();
+        let n = cell(8);
+        if c == 256 {
+            if n != 0 { process(n) };
+            store(9, 1)
+        } else {
+            if c == rs {
+                process(n);
+                store(8, 0)
+            } else {
+                if n == 1048576 { fail("oawk record exceeds 1 MiB at record", wrap_add(cell(6), 1)) };
+                store(wrap_add(65536, n), c);
+                advance(8)
+            }
+        }
+    }
+}
+
+fn main() -> unit needs { args, native, stdin, stdout } {
+    if argc() == 1 && (equal(arg(0), "-h") || equal(arg(0), "--help")) {
+        print("oawk [-F SEP] [-v FS|RS|OFS|ORS=SEP] [--] print [FIELD ...]");
+        print("Read stdin. Fields are 1-based. 0 selects the record. NR, NF and $NF are supported.")
+    } else {
+        configure();
+        scan()
+    }
+}

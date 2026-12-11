@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd -- "$(dirname -- "$0")/../.."
+case "$(uname -sm)" in
+    "Linux x86_64") host=x64; other=arm64; runner=${QEMU_AARCH64:-} ;;
+    "Linux aarch64") host=arm64; other=x64; runner=${QEMU_X86_64:-} ;;
+    *) echo "Linux x64 or ARM64 required" >&2; exit 1 ;;
+esac
+d=$(mktemp -d)
+trap 'rm -rf "$d"' EXIT
+seed="./seeds/oil-linux-$host"
+src=tools/oawk/main.oil
+"$seed" check "$src"
+for cpu in "$host" "$other"; do
+    "$seed" build "$src" -o "$d/$cpu" --target "linux-$cpu"
+    if readelf -l "$d/$cpu" | grep -Eq 'INTERP|DYNAMIC|RWE'; then
+        echo "unexpected executable segment on $cpu" >&2
+        exit 1
+    fi
+done
+python3 tools/oawk/test.py "$d/$host"
+if [[ -n $runner ]]; then
+    "$runner" "./seeds/oil-linux-$other" build "$src" -o "$d/from-$other"
+    cmp "$d/$other" "$d/from-$other"
+    python3 tools/oawk/test.py "$runner" "$d/$other"
+fi
