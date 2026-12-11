@@ -1,0 +1,158 @@
+// Reference models use dense arrays, independent of the library's hash,
+// heap order or ring layout. All traces replay from deterministic seeds.
+fn trace_random(seed: u64) -> u64 {
+    wrap_add(wrap_mul(seed, 6364136223846793005), 1442695040888963407)
+}
+
+fn trace_table(capacity: u64) -> unit needs { native } {
+    let arena = value(coll_arena(256, 256));
+    let m = value(map_new(arena, capacity));
+    let s = value(set_new(arena, capacity));
+    let missing = 18446744073709551615;
+    for k in range(43) { let stored = put_cell(k, missing); };
+    let init = put_cell(43, 0);
+    let last = fold i in range(2048) with random = capacity {
+        let r = trace_random(random);
+        let k = (r / 65536) % 43;
+        let action = (r / 4294967296) % 5;
+        let payload = r & 9223372036854775807;
+        let previous = cell(k);
+        let n = cell(43);
+        let present = previous != missing;
+        expect(set_has(s, k), if present { 1 } else { 0 });
+        if present { expect(map_get(m, k), previous) } else { failure(map_get(m, k), 4) };
+        if action < 3 {
+            if !present && n == capacity {
+                failure(map_put(m, k, payload), 3);
+                failure(set_insert(s, k), 3)
+            } else {
+                let inserted = if present { 0 } else { 1 };
+                expect(map_put(m, k, payload), inserted);
+                expect(set_insert(s, k), inserted);
+                let store = put_cell(k, payload);
+                let size = put_cell(43, wrap_add(n, inserted));
+            }
+        } else {
+            if present {
+                expect(map_take(m, k), previous);
+                expect(set_remove(s, k), 1);
+                let erase = put_cell(k, missing);
+                let size = put_cell(43, wrap_sub(n, 1));
+            } else {
+                failure(map_take(m, k), 4);
+                expect(set_remove(s, k), 0)
+            }
+        };
+        expect(coll_len(m), cell(43));
+        expect(coll_len(s), cell(43));
+        r
+    };
+    for k in range(43) {
+        if cell(k) == missing {
+            failure(map_get(m, k), 4);
+            expect(set_has(s, k), 0)
+        } else {
+            expect(map_get(m, k), cell(k));
+            expect(set_has(s, k), 1)
+        }
+    }
+}
+
+// A count per (priority, payload) handles arbitrary duplicates. Linear
+// scanning finds the least occupied pair without implementing a heap.
+fn trace_heap(capacity: u64) -> unit needs { native } {
+    let arena = value(coll_arena(256, 256));
+    let h = value(heap_new(arena, capacity));
+    for index in range(65) { let stored = put_cell(index, 0); };
+    let last = fold i in range(2048) with random = capacity {
+        let r = trace_random(random);
+        let pair = (r / 65536) % 64;
+        let action = (r / 4294967296) % 4;
+        let n = cell(64);
+        let best = fold index in range(64) with least = 64 {
+            if least == 64 && cell(index) > 0 { index } else { least }
+        };
+        if n > 0 {
+            expect(heap_peek(h), best % 8);
+            expect(heap_priority(h), best / 8)
+        } else {
+            failure(heap_peek(h), 4)
+        };
+        if action < 2 {
+            if n == capacity {
+                failure(heap_push(h, pair / 8, pair % 8), 3)
+            } else {
+                let size = put_cell(64, wrap_add(n, 1));
+                let store = put_cell(pair, wrap_add(cell(pair), 1));
+                expect(heap_push(h, pair / 8, pair % 8), size)
+            }
+        } else {
+            if n == 0 {
+                failure(heap_pop(h), 4);
+                failure(heap_replace(h, pair / 8, pair % 8), 4)
+            } else {
+                let erased = put_cell(best, wrap_sub(cell(best), 1));
+                if action == 2 {
+                    expect(heap_pop(h), best % 8);
+                    let size = put_cell(64, wrap_sub(n, 1));
+                } else {
+                    expect(heap_replace(h, pair / 8, pair % 8), best % 8);
+                    let store = put_cell(pair, wrap_add(cell(pair), 1));
+                }
+            }
+        };
+        expect(coll_len(h), cell(64));
+        r
+    };
+}
+
+fn trace_queue(capacity: u64) -> unit needs { native } {
+    let arena = value(coll_arena(256, 256));
+    let q = value(deque_new(arena, capacity));
+    let init = put_cell(64, 0);
+    let last = fold i in range(2048) with random = capacity {
+        let r = trace_random(random);
+        let payload = r & 9223372036854775807;
+        let action = (r / 4294967296) % 4;
+        let n = cell(64);
+        if action < 2 {
+            let pushed = if action == 0 { deque_push_front(q, payload) } else { deque_push_back(q, payload) };
+            if n == capacity {
+                failure(pushed, 3)
+            } else {
+                if action == 0 {
+                    for j in range(n) {
+                        let pos = wrap_sub(n, j);
+                        let move = put_cell(pos, cell(wrap_sub(pos, 1)));
+                    }
+                };
+                let stored = put_cell(if action == 0 { 0 } else { n }, payload);
+                let size = put_cell(64, wrap_add(n, 1));
+                expect(pushed, size)
+            }
+        } else {
+            let popped = if action == 2 { deque_pop_front(q) } else { deque_pop_back(q) };
+            if n == 0 {
+                failure(popped, 4)
+            } else {
+                let size = put_cell(64, wrap_sub(n, 1));
+                expect(popped, cell(if action == 2 { 0 } else { size }));
+                if action == 2 {
+                    for j in range(size) { let move = put_cell(j, cell(wrap_add(j, 1))); }
+                }
+            }
+        };
+        expect(coll_len(q), cell(64));
+        for j in range(cell(64)) { expect(deque_at(q, j), cell(j)) };
+        r
+    };
+}
+
+fn test_differential() -> unit needs { native } {
+    for i in range(16) {
+        let capacity = i * 2 + 1;
+        trace_table(capacity);
+        trace_heap(capacity);
+        trace_queue(capacity)
+    }
+}

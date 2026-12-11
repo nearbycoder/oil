@@ -10,7 +10,7 @@ esac
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
 sources=(arena.oil stack.oil deque.oil heap.oil table.oil bitset.oil)
-tests=(tests/assert.oil tests/arena.oil tests/stack.oil tests/deque.oil tests/heap.oil tests/table.oil tests/bitset.oil tests/main.oil)
+tests=(tests/assert.oil tests/arena.oil tests/stack.oil tests/deque.oil tests/heap.oil tests/table.oil tests/bitset.oil tests/differential.oil tests/main.oil)
 verify_program() {
     local name=$1 expected=$2
     shift 2
