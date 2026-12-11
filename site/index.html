@@ -146,7 +146,8 @@
         </div>
         <div class="jump">
           <a href="#chart">Tool comparisons</a
-          ><a href="#compiler">Compiler speed</a>
+          ><a href="#compiler">Compiler speed</a
+          ><a href="#archive">Blood archive · 119</a>
         </div>
         <p>
           Compare fixed Oil programs, Blood and the original native tools on the
@@ -184,6 +185,25 @@
           Bars show median wall time. Dots show every run after two warmups.
           Checks share one scale and builds share another. Lower is better.
         </p>
+      </section>
+      <section class="wrap block" id="archive">
+        <div class="heading">
+          <h2>Blood archive</h2>
+          <div class="picker" id="family" data-label="Tool family"></div>
+        </div>
+        <p>
+          Explore all 119 measurements from Blood’s published charts. Hardware,
+          versions and inputs vary. Oil hasn’t run these exact fixtures, so its
+          results appear only in the
+          <a href="#benchmarks" class="link">matched comparisons</a> above.
+        </p>
+        <div id="groups" role="group" aria-label="Archived chart"></div>
+        <div id="archive-chart" aria-live="polite"></div>
+        <a
+          class="link"
+          href="https://github.com/nearbycoder/oil/blob/main/bench/targets.csv"
+          >Original data and units <svg><use href="#out" /></svg
+        ></a>
       </section>
       <section id="start" class="wrap block">
         <h2>Get started</h2>

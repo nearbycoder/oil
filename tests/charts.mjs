@@ -31,3 +31,20 @@ for (const [key, row] of Object.entries(results)) {
     /class="bar blood"/,
   );
 }
+import { archive } from "../site/archive.mjs";
+import { execFileSync } from "node:child_process";
+const ledger = JSON.parse(
+  execFileSync("python3", ["bench/archive.py"], { encoding: "utf8" }),
+);
+const groups = archive(ledger);
+assert.equal(groups.size, 5);
+const tabs = Array.from(groups.values()).flatMap((g) => Array.from(g.values()));
+const all = tabs.flatMap((t) => t.charts);
+assert.equal(all.length, 119);
+assert.deepEqual(all.filter((c) => c.includes("Higher is better")).length, 5);
+assert.ok(tabs.every((t) => t.name && t.context));
+for (const chart of all) {
+  assert.doesNotMatch(chart, /NaN|undefined|Infinity|class="bar oil"/);
+  assert.match(chart, /class="bar blood"/);
+  assert.match(chart, /class="bar native"/);
+}

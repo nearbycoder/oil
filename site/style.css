@@ -800,3 +800,57 @@ footer {
   margin: 0;
   font-size: 14px;
 }
+#groups {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 24px 0 16px;
+}
+#groups button {
+  border-radius: 7px;
+  border: 1px solid #414962;
+  padding: 6px 12px;
+  font-size: 14px;
+}
+#groups button[aria-pressed="true"] {
+  background: var(--gold);
+  color: var(--bg);
+  border-color: var(--gold);
+}
+#archive-chart .fine {
+  margin-bottom: 18px;
+}
+#archive-chart .line {
+  grid-template-columns: minmax(190px, 26%) 1fr;
+}
+#archive-chart .bar {
+  grid-template-columns: 110px minmax(0, 1fr) 118px;
+}
+#archive p .link {
+  margin: 0;
+  display: inline;
+}
+#family .options {
+  right: 0;
+  left: auto;
+}
+@media (max-width: 760px) {
+  #archive-chart .line {
+    grid-template-columns: 1fr;
+  }
+  #archive-chart .bar {
+    grid-template-columns: 82px minmax(0, 1fr) 100px;
+  }
+  #family > button {
+    min-width: 0;
+    font-size: 13px;
+  }
+}
+@media (max-width: 480px) {
+  #family {
+    width: 100%;
+  }
+  #family .options {
+    width: 100%;
+  }
+}

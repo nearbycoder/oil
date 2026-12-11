@@ -226,3 +226,45 @@ fetch("./compiler.json")
     $("latency").innerHTML = compiler(data);
   })
   .catch(() => ($("latency").textContent = "Compiler timings unavailable."));
+import { archive } from "./archive.mjs";
+async function historyCharts() {
+  const rows = await fetch("./archive.json").then((r) => r.json());
+  const families = archive(rows);
+  const names = Array.from(families.keys());
+  const target = $("archive-chart");
+  function choose() {
+    const name = names[family()];
+    const buttons = Array.from(families.get(name).values()).map(
+      ({ name, context, charts }, index) => {
+        const button = document.createElement("button");
+        button.textContent = name + " · " + charts.length;
+        button.onclick = () => {
+          buttons.forEach((b, i) =>
+            b.setAttribute("aria-pressed", index === i),
+          );
+          const info = document.createElement("p");
+          info.className = "fine";
+          info.textContent = context;
+          target.innerHTML = charts.join("");
+          target.prepend(info);
+        };
+        return button;
+      },
+    );
+    $("groups").replaceChildren(...buttons);
+    buttons[0].click();
+  }
+  const family = picker(
+    $("family"),
+    names.map(
+      (t) => t + " · " + rows.filter((row) => row.tool === t).length + " rows",
+    ),
+    choose,
+  );
+  choose();
+}
+historyCharts().catch(
+  () =>
+    ($("archive-chart").textContent =
+      "Archive unavailable. View the original data below."),
+);
