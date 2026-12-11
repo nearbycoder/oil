@@ -40,9 +40,22 @@ fn darwin_string(name: bytes, newline: bool) -> unit needs { native, args, stdou
     jump(cell(53), false)
 }
 
+fn darwin_number(name: bytes, newline: bool) -> unit needs { native, args, stdout } {
+    let arity = builtin_type(name, 1, 4, 4, pc());
+    // Use unsigned division and multiply-subtract to fill a stack buffer
+    // backwards. Emit at least one digit, including for zero.
+    code("e00340f9e9030091ff8300d14c0180d2");
+    code("0d08cc9aae810c9bcec100112efd1f38e0030daa60ffffb5");
+    code("ea8300914a0109cb");
+    code(if newline { "2b0080d2" } else { "0b0080d2" });
+    jump(cell(53), false)
+}
+
 fn darwin_runtime() -> unit needs { native, args, stdout } {
     darwin_entry();
     darwin_write();
+    darwin_number("write1", false);
+    darwin_number("print1", true);
     darwin_string("write3", false);
     darwin_string("print3", true);
     builtin("argc", 0, 1, 8, "", "e0031aaa"); // mov x0, x26

@@ -94,6 +94,11 @@ def verify(tmp, arch, runner):
          b'print("ok");process_exit(7)}', 7, (), b"\0\xffok\n"),
         (b'fn main()->unit needs{stdout}{write("abcdefghijklmnopqrstuvwxyz")}',
          0, (), b"abcdefghijklmnopqrstuvwxyz"),
+        (Path("hello.oil").read_bytes(), 0, (), b"Oil on Apple silicon\nAnswer 42\n"),
+        (b'fn main()->unit needs{stdout}{write(0);write(" ");print(18446744073709551615)}',
+         0, (), b"0 18446744073709551615\n"),
+        (b'fn main()->unit needs{stdout}{for i in range(101){print(i)}}',
+         0, (), b"".join(f"{i}\n".encode() for i in range(101))),
     ]
     for i, (source, expected, *options) in enumerate(cases):
         args = options[0] if options else ()
@@ -132,6 +137,7 @@ def verify(tmp, arch, runner):
                     expect((failed.returncode, failed.stdout), (2, b""))
     for source in [
         b'fn main()->unit{write("no")}',
+        b'fn main()->unit needs{stdout}{print(true)}',
         b'fn main()->unit needs{stdout}{let x=emit_byte(0);}',
         b'fn main()->unit{let bad=arg(1);}',
         b'fn main()->unit{let bad=argc();}',
