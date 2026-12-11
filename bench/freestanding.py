@@ -27,6 +27,9 @@ TARGET = "linux-x64"
 SOURCES = {
     "ogrep": ["tools/ogrep/options.oil", "tools/ogrep/search.oil", "tools/ogrep/main.oil"],
     "ofd": [
+        "lib/utf8/codec.oil",
+        "lib/utf8/unicode/fold_data.oil",
+        "lib/utf8/unicode/classify.oil",
         "tools/ofd/options.oil",
         "tools/ofd/filter.oil",
         "tools/ofd/walk.oil",
