@@ -127,3 +127,8 @@ the bootstrap seed with `leading_zeros` support.
 
 * `fixed_sqrt(x)` gives the nearest millionth of the square root. Error 9
   means a negative radicand. The largest accepted input gives 1,000.
+* `fixed_hypot(x, y)` returns the Euclidean length of a vector.
+  `fixed_distance2(ax, ay, bx, by)` measures the distance between two
+  points. Both round only the final length. A two-word fallback handles
+  squared distances up to 8 × 10²⁴ ticks². Error 2 signals that the
+  rounded length exceeds the coordinate range.

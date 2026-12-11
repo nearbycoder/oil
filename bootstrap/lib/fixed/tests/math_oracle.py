@@ -58,7 +58,34 @@ def verify(command, group, cases):
     return total
 
 
+def vector_inputs():
+    rng = Random(127321)
+    for a, b in product(EDGE, repeat=2):
+        yield a, b, Z-1, Z+3
+        yield Z, Z, a, b
+    for limit in (1, 100, S, 3_000*S, 100_000*S, Z):
+        for _ in range(160):
+            yield tuple(Z+rng.randint(-limit, limit) for _ in range(4))
+    for n in (1, 1000, 10**6, 10**9, 2**32-1, 2**32, 2**32+1, Z//5):
+        yield Z+3*n, Z-4*n, Z, Z
+        yield Z+n, Z+n, Z-n, Z-n
+    yield 0, 0, 2*Z, 2*Z
+    yield 0, 0, Z, 1
+
+
+def lengths():
+    def length(x, y):
+        r = rounded_root(x*x + y*y)
+        return Z+r if r <= Z else "e2"
+    for a, b, c, d in vector_inputs():
+        yield (a, b, c, d), {
+            "hypot": length(a-Z, b-Z) if valid(a, b) else "e1",
+            "distance": length(a-c, b-d) if valid(a, b, c, d) else "e1",
+        }
+
+
 if __name__ == "__main__":
     groups = {"root": roots}
+    groups["lengths"] = lengths
     count = sum(verify(sys.argv[1:], name, list(cases())) for name, cases in groups.items())
     print(f"{count} geometry and motion comparisons passed for {Path(sys.argv[-1]).name}")

@@ -33,3 +33,52 @@ export fn fixed_sqrt(x: u64) -> result {
         }
     }
 }
+
+// Coordinates and differences can reach 2*10^12 ticks. The sum
+// of two squares then fits in 83 bits. Retain its carry explicitly.
+fn fixed_square_sum_high(x: u64, y: u64) -> u64 {
+    let a = wrap_mul(x, x);
+    let carry = if wrap_add(a, wrap_mul(y, y)) < a { 1 } else { 0 };
+    wrap_add(wrap_add(fixed_high(x, x), fixed_high(y, y)), carry)
+}
+
+fn fixed_le_words(ah: u64, al: u64, bh: u64, bl: u64) -> bool {
+    ah < bh || (ah == bh && al <= bl)
+}
+
+fn fixed_length_ticks(x: u64, y: u64) -> u64 {
+    let lo = wrap_add(wrap_mul(x, x), wrap_mul(y, y));
+    let hi = fixed_square_sum_high(x, y);
+    if hi == 0 {
+        fixed_root_ticks(lo)
+    } else {
+        // The largest possible diagonal is less than 2^42 ticks.
+        let r = fold i in range(42) with root = 0 {
+            let p = wrap_add(root, fixed_bit(wrap_sub(41, i)));
+            if fixed_le_words(fixed_high(p, p), wrap_mul(p, p), hi, lo) { p } else { root }
+        };
+        // Round downward iff the radicand is at most r*(r+1).
+        let next = wrap_add(r, 1);
+        if fixed_le_words(hi, lo, fixed_high(r, next), wrap_mul(r, next)) { r } else { next }
+    }
+}
+
+fn fixed_gap(a: u64, b: u64) -> u64 {
+    if a < b { wrap_sub(b, a) } else { wrap_sub(a, b) }
+}
+
+export fn fixed_hypot(x: u64, y: u64) -> result {
+    if !fixed_valid(x) || !fixed_valid(y) {
+        err(1)
+    } else {
+        fixed_from_ticks(false, fixed_length_ticks(fixed_distance(x), fixed_distance(y)))
+    }
+}
+
+export fn fixed_distance2(ax: u64, ay: u64, bx: u64, by: u64) -> result {
+    if !fixed_valid(ax) || !fixed_valid(ay) || !fixed_valid(bx) || !fixed_valid(by) {
+        err(1)
+    } else {
+        fixed_from_ticks(false, fixed_length_ticks(fixed_gap(ax, bx), fixed_gap(ay, by)))
+    }
+}

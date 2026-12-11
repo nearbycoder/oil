@@ -10,6 +10,10 @@ fn main() -> unit needs { args, stdout } {
         let f = probe_number(arg(wrap_add(index, 5)));
         if equal(group, "root") {
             probe_emit(fixed_sqrt(a))
-        }
+        };
+        if equal(group, "lengths") {
+            probe_emit(fixed_hypot(a, b));
+            probe_emit(fixed_distance2(a, b, c, d))
+        };
     }
 }
