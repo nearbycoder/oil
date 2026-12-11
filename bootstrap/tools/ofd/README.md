@@ -51,7 +51,11 @@ has a broader set of options. Timings for that command do not apply here.
   and `-g` supports `?` and `*`. Default matching supports literal text, anchors,
   `.`, `.*` and escaped punctuation. This is a subset of fd's regex syntax.
 - `-0` gives NUL-delimited output. `--path-separator` selects a custom field
-  separator. `-q` suppresses output and exits 1 on no match. Ordinary searches
+  separator. `--format` accepts `{}` for the path, `{/}` for the basename,
+  `{//}` for the parent and `{.}` or `{/.}` for path or basename without
+  its final extension. Double braces to escape them. Templates and custom
+  separators replace malformed UTF-8, while plain output preserves raw bytes.
+- `-q` suppresses output and exits 1 on no match. Ordinary searches
   exit 0 even when empty. Invalid roots alone exit 1. Parser and workspace
   failures exit 2. `--max-results` and `-1` stop at a discovery-order limit.
 

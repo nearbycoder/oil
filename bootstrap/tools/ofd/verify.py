@@ -95,6 +95,23 @@ def regular():
         compare(cases)
 
 
+def formatting():
+    for name in ["app/deep/x.tar.gz", "app/new\nline", "app/.env.local", "-dir/item",
+                 "app/..item", "..item", "trailing.", "no-extension", ".env", "...item",
+                 "file{1}.txt", "odd-\udcfe", "other/item", "-flag", "empty/folder/entry"]:
+        write(name)
+    all_fields = "{}|{/}|{//}|{.}|{/.}"
+    compare([
+        ["-Htf", "--format=" + all_fields], ["--format", all_fields],
+        ["--format", "{{}} {{/}} {{{/}}} {unknown} {/.}"],
+        ["--path-separator=::", "--format={//}/{/} [{}] {.}"],
+        ["--format={/}", "-tf", "-0"], ["--format", all_fields, "-0"],
+        ["--format=", "-tf"], ["-q", "--format=found {}", "-etxt"],
+        ["--format", all_fields, "", "app"], ["--format", all_fields, "", "."],
+        ["--format={}", "--format={/}"], ["--format", "λ {}/{{}} !"],
+    ])
+
+
 def roots():
     write(".ignore", b"/app/generated/\n")
     write("app/generated/item")
@@ -180,7 +197,8 @@ def ordering():
     for i in range(20):
         write(f"-more/child-{i:04}")
         write(f"-leaf-{i:04}")
-    compare([["-j1", "--print0"], ["-j1"], ["-j1", "--path-separator=::"]],
+    compare([["-j1", "--print0"], ["-j1"], ["-j1", "--format", "{/}"],
+             ["-j1", "--path-separator=::"]],
             unordered=True)
 
 
@@ -195,7 +213,7 @@ def benchmark():
 
 
 if __name__ == "__main__":
-    for check in [regular, roots, sizes, ignores, ordering, benchmark]:
+    for check in [regular, formatting, roots, sizes, ignores, ordering, benchmark]:
         with TemporaryDirectory() as temp:
             origin = Path.cwd()
             try:

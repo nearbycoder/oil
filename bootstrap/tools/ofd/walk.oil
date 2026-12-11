@@ -60,7 +60,53 @@ fn formatted_char(start: u64, available: u64) -> u64 needs { native, stdout } {
     }
 }
 
-fn send_path(start: u64, n: u64, directory: bool) -> unit needs { native, stdout } {
+fn text_range(start: u64, end: u64) -> unit needs { native, stdout } {
+    set(47, start);
+    while cell(47) < end {
+        let i = cell(47);
+        set(47, wrap_add(i, formatted_char(i, wrap_sub(end, i))))
+    }
+}
+
+fn format_record(start: u64, n: u64) -> unit needs { native, stdout } {
+    let end = wrap_add(start, n);
+    let name = fold i in range(n) with first = start {
+        let p = wrap_add(start, i);
+        if cell(p) == 47 { wrap_add(p, 1) } else { first }
+    };
+    let stem = fold i in range(wrap_sub(end, name)) with last = end {
+        let p = wrap_add(name, i);
+        if p != name && cell(p) == 46 { p } else { last }
+    };
+    let protect = cell(11) == 0 && cell(start) == 45;
+    let dot = wrap_sub(stem, name) == 1 && cell(name) == 46;
+    let relative = n > 1 && cell(start) == 46 && cell(wrap_add(start, 1)) == 47;
+    let stripped = if relative { wrap_add(start, 2) } else { start };
+    for i in range(cell(98)) {
+        let code = cell(wrap_add(1430000, i));
+        if code < 256 { send_one(code) };
+        if code == 256 {
+            if protect { send_one(46); separator() };
+            text_range(start, end)
+        };
+        if code == 257 { text_range(name, end) };
+        if code == 258 {
+            if name == start { send_one(46) } else {
+                if protect { send_one(46); separator() };
+                if name == wrap_add(start, 1) { separator() } else { text_range(start, wrap_sub(name, 1)) }
+            }
+        };
+        if code == 259 {
+            if dot && (name == stripped || relative || cell(24) != 0) {
+                if name > stripped { text_range(stripped, wrap_sub(name, 1)) }
+            } else { text_range(stripped, stem) }
+        };
+        if code == 260 && !dot { text_range(name, stem) }
+    };
+    send_one(if cell(7) == 1 { 0 } else { 10 })
+}
+
+fn plain_record(start: u64, n: u64, directory: bool) -> unit needs { native, stdout } {
     // A stripped top-level dash must not turn into an option if piped.
     if cell(11) == 0 && cell(start) == 45 {
         send_one(46);
@@ -76,14 +122,14 @@ fn send_path(start: u64, n: u64, directory: bool) -> unit needs { native, stdout
         set(34, wrap_add(cell(34), count));
         send_one(ending)
     } else {
-        set(47, 0);
-        while cell(47) < n {
-            let i = cell(47);
-            set(47, wrap_add(i, formatted_char(wrap_add(start, i), wrap_sub(n, i))))
-        };
+        text_range(start, wrap_add(start, n));
         if directory { separator() };
         send_one(ending)
     }
+}
+
+fn send_path(start: u64, n: u64, directory: bool) -> unit needs { native, stdout } {
+    if cell(97) != 0 { format_record(start, n) } else { plain_record(start, n, directory) }
 }
 
 // Up to 1,000 results use component order. A slash sorts before any
@@ -368,7 +414,7 @@ fn entry(kind: u64, name: u64, length: u64, prefix: u64, next: u64) -> unit need
             if selected && (cell(19) == 0 || (actual == 8 && cell(46001) == 0)) && (cell(20) == 0 || actual != 8 || (cell(46000) & 73) != 0) {
                 let size = wrap_add(prefix, length);
                 let protect = cell(29) == 0 && (if prefix == cell(95) { cell(name) == 45 } else { cell(wrap_add(30000, cell(95))) == 45 });
-                if cell(40) == 1 && cell(24) == 0 && size < 4096 && !protect {
+                if cell(40) == 1 && cell(24) == 0 && cell(97) == 0 && size < 4096 && !protect {
                     send_leaf(name, length, prefix, size)
                 } else {
                     let used = if stat || check_rules { size } else { child(name, length, prefix) };

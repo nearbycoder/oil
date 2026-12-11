@@ -159,9 +159,52 @@ fn filter_parameter(c: u64, key: bytes) -> u64 {
     }
 }
 
+// Store template literals verbatim. Tokens 256..260 select path, basename,
+// parent, path stem and basename stem. Doubled braces escape a literal.
+fn placeholder(text: bytes, position: u64) -> u64 {
+    let a = byte_or(text, wrap_add(position, 1), 0);
+    let b = byte_or(text, wrap_add(position, 2), 0);
+    let c = byte_or(text, wrap_add(position, 3), 0);
+    let d = byte_or(text, wrap_add(position, 4), 0);
+    if a == 125 && b != 125 { 256 } else {
+        if b == 125 && c != 125 && (a == 47 || a == 46) {
+            if a == 47 { 257 } else { 259 }
+        } else {
+            if a == 47 && (b == 47 || b == 46) && c == 125 && d != 125 {
+                if b == 47 { 258 } else { 260 }
+            } else { 123 }
+        }
+    }
+}
+
+fn output_template(value: bytes) -> unit needs { native } {
+    let length = len(value);
+    require(length <= 4096, "ofd: format too long", length);
+    set(97, 1);
+    set(98, 0);
+    let end = fold i in range(length) with cursor = 0 {
+        if cursor != i { cursor } else {
+            let c = byte_or(value, i, 0);
+            let same = (c == 123 || c == 125) && byte_or(value, wrap_add(i, 1), 0) == c;
+            let escaped = same || (i > 0 && byte_or(value, wrap_sub(i, 1), 0) == 123);
+            let code = if c == 123 && !escaped { placeholder(value, i) } else { c };
+            set(wrap_add(1430000, cell(98)), code);
+            inc(98);
+            let width = if same || code == 256 { 2 } else {
+                if code == 257 || code == 259 { 3 } else {
+                    if code >= 258 { 4 } else { 1 }
+                }
+            };
+            wrap_add(i, width)
+        }
+    };
+}
+
 fn parameter(c: u64, key: bytes) -> u64 {
     if equal(key, "--search-path") { 14 } else {
-        if c == 67 || equal(key, "--base-directory") { 15 } else { filter_parameter(c, key) }
+        if c == 67 || equal(key, "--base-directory") { 15 } else {
+            if equal(key, "--format") { 16 } else { filter_parameter(c, key) }
+        }
     }
 }
 
@@ -192,6 +235,7 @@ fn apply(op: u64, value: bytes) -> unit needs { native } {
         load(128, value, 0, n)
     };
     if op == 13 { size_filter(value) };
+    if op == 16 { output_template(value) };
     if op == 15 {
         let n = len(value);
         require(n > 0 && n < 4096, "ofd: invalid base directory length", n);
