@@ -186,6 +186,21 @@ def verify():
             for flags in (["case-sensitive"], ["ignore-case"]):
                 check(flags, f"^[[:{cls}:]]$", cwd=dialect)
                 check(flags, f"^[[:^{cls}:]]$", cwd=dialect)
+        words = Path(tmp) / "words"
+        words.mkdir()
+        for name in ("Ⅷ", "½", "²", "①", "a", "é", "k", "K", "_", "0", "\u0301", "\u200d",
+                     "\u200c", "\u203f", "文", "x½", "½x", "_1", "a-文", "x-\u200d", "x-½"):
+            (words / name).touch()
+        for pattern in (
+            r"^\w$", r"^\W$", r"^\w+$", r"^[\w]$", r"^[\W]$", r"^[\w&&\D]$",
+            r"^\b\w\b$", r"^\B\W\B$", r"\b", r"\B", r"\b{start}", r"\b{end}", r"\<", r"\>",
+            r"\b{start-half}", r"\b{end-half}", r"(?-u)^\w$", r"^(?-u:\w)$",
+            r"^(?-u:\w)-\w$", r"^(?:(?-u)\w)-\w$", r"^(?-u:\w-(?u:\w))$",
+            r"^(?-u:\p{Letter})$", r"^(?-u:\b\w\b)$", r"(?i-u:K)", r"^(?-u:[[:alpha:]])$",
+            r"^(?-u:[a-z])$", r"\B{bad}", r"\b{1,2}",
+        ):
+            for flags in (["case-sensitive"], ["ignore-case"]):
+                check(flags, pattern, cwd=words)
         for pattern in ("[A-Z]*", "[!A-Z]*", "[^A-Z]*", "[!A-C]*", "[!A]*", r"\A*"):
             check(["glob"], pattern, cwd=dialect)
         for name in ("a\nb", "a\rb", "a\r\nb", "b\ra", "b\na", "axb", "\n"):

@@ -33,7 +33,7 @@ static const char *ofd_codepoint(const char *p, unsigned *value) {
     return p + braces;
 }
 
-static char *ofd_flags(const char **pos, char *out) {
+static char *ofd_flags(const char **pos, char *out, o_bool *unicode) {
     const char *p = *pos;
     if (*p == ':') {
         *pos = p + 1;
@@ -78,9 +78,16 @@ static char *ofd_flags(const char **pos, char *out) {
         if (set & (1u << i))
             *out++ = keys[i];
     enum { COMMON = (1u << 5) - 1, UNICODE = 1u << 6 };
+    if ((set | clear) & UNICODE)
+        *unicode = (set & UNICODE) != 0;
 #ifdef PCRE2_EXTRA_ASCII_BSW
-    if (clear & UNICODE)
+    if (clear & UNICODE) {
         *out++ = 'a';
+#ifdef PCRE2_EXTRA_CASELESS_RESTRICT
+        // ASCII-only groups must not fold K and S into non-ASCII letters.
+        *out++ = 'r';
+#endif
+    }
     o_bool enable_unicode = set & UNICODE;
 #else
     o_bool enable_unicode = 0;
@@ -90,8 +97,12 @@ static char *ofd_flags(const char **pos, char *out) {
         for (unsigned i = 0; i < 5; i++)
             if (clear & (1u << i))
                 *out++ = keys[i];
-        if (enable_unicode)
+        if (enable_unicode) {
             out = stpcpy(out, "aDaSaW");
+#ifdef PCRE2_EXTRA_CASELESS_RESTRICT
+            *out++ = 'r';
+#endif
+        }
     }
     // R is a line-ending option in Rust. Never forward (?R), which
     // would mean a recursive expression in PCRE2.
@@ -138,11 +149,55 @@ static const char *ofd_posix_ranges(const char **pos) {
     return NULL;
 }
 
+// In Rust regex, word characters include all marks and join controls,
+// but only decimal numbers and alphabetic numerals, not e.g. fractions.
+#define OFD_WORD_RANGES "\\p{Alpha}\\p{M}\\p{Nd}\\p{Pc}\\x{200c}\\x{200d}"
+#define OFD_WORD_SET "[" OFD_WORD_RANGES "]"
+
+static char *ofd_assertion(const char **pos, char *out, o_bool unicode) {
+    const char *p = *pos;
+    char kind = *p++;
+    const char *word = unicode ? OFD_WORD_SET : "\\w";
+    if ((kind == 'b' || kind == 'B') && *p == '{' && !ofd_digit(p[1])) {
+        if (kind == 'B')
+            return NULL;
+        if (!strncmp(p, "{start}", 7)) {
+            kind = '<';
+            p += 7;
+        } else if (!strncmp(p, "{end}", 5)) {
+            kind = '>';
+            p += 5;
+        } else if (!strncmp(p, "{start-half}", 12)) {
+            kind = 's';
+            p += 12;
+        } else if (!strncmp(p, "{end-half}", 10)) {
+            kind = 'e';
+            p += 10;
+        } else
+            return NULL;
+    }
+    *pos = p;
+    switch (kind) {
+    case '<': return out + sprintf(out, "(?<!%s)(?=%s)", word, word);
+    case '>': return out + sprintf(out, "(?<=%s)(?!%s)", word, word);
+    case 's': return out + sprintf(out, "(?<!%s)", word);
+    case 'e': return out + sprintf(out, "(?!%s)", word);
+    case 'B': return out + sprintf(out, "(?(?<=%s)(?=%s)|(?!%s))", word, word, word);
+    default:  return out + sprintf(out, "(?(?<=%s)(?!%s)|(?=%s))", word, word, word);
+    }
+}
+
 static pcre2_code *ofd_compile_regex(const char *s, uint32_t flags) {
     size_t n = strlen(s);
-    if (n > (PTRDIFF_MAX - 16) / 12)
+    // Only word assertions require three complete class expansions.
+    const size_t extra = 3 * sizeof(OFD_WORD_SET) + 32;
+    if (n > (PTRDIFF_MAX - 16) / (12 + extra))
         o_fail("pattern too long");
-    char *expr = o_resize(NULL, n * 12 + 16);
+    size_t capacity = n * 12 + 16;
+    for (const char *p = s; *p; p++)
+        if (*p == '\\' && p[1] && strchr("wWbB<>", p[1]))
+            capacity += extra;
+    char *expr = o_resize(NULL, capacity);
     char *out = expr;
     if (!strncmp(s, "(?", 2) && s[2 + strspn(s + 2, "imsUxu")] == 'R')
         out = stpcpy(out, "(*ANYCRLF)");
@@ -151,6 +206,9 @@ static pcre2_code *ofd_compile_regex(const char *s, uint32_t flags) {
     // scoped opt-out in a Unicode pattern still uses ASCII character types.
     o_bool bytes = !strncmp(s, "(?-u)", 5) ||
                    (!strncmp(s, "(?-u:", 5) && strchr(s + 5, ')') == s + n - 1);
+    o_bool unicode = !bytes;
+    o_bool *groups = o_resize(NULL, (n + 1) * sizeof(*groups));
+    size_t depth = 0;
     for (const char *p = s; *p;) {
         char c = *p++;
         if (c == '\\') {
@@ -172,25 +230,19 @@ static pcre2_code *ofd_compile_regex(const char *s, uint32_t flags) {
             }
             if (level && strchr("ABbz", escape))
                 goto invalid;
-            if (escape == 'b' && p[1] == '{' && !ofd_digit(p[2])) {
-                if (!strncmp(p, "b{start}", 8)) {
-                    out = stpcpy(out, "(?<!\\w)(?=\\w)");
-                    p += 8;
-                } else if (!strncmp(p, "b{end}", 6)) {
-                    out = stpcpy(out, "(?<=\\w)(?!\\w)");
-                    p += 6;
-                } else if (!strncmp(p, "b{start-half}", 13)) {
-                    out = stpcpy(out, "(?<!\\w)");
-                    p += 13;
-                } else if (!strncmp(p, "b{end-half}", 11)) {
-                    out = stpcpy(out, "(?!\\w)");
-                    p += 11;
-                } else
+            if (!level && strchr("bB<>", escape)) {
+                out = ofd_assertion(&p, out, unicode);
+                if (!out)
                     goto invalid;
                 continue;
             }
-            if (!level && (escape == '<' || escape == '>')) {
-                out = stpcpy(out, escape == '<' ? "(?<!\\w)(?=\\w)" : "(?<=\\w)(?!\\w)");
+            if (unicode && (escape == 'w' || escape == 'W')) {
+#ifndef PCRE2_ALT_EXTENDED_CLASS
+                if (level)
+                    out = stpcpy(out, escape == 'w' ? OFD_WORD_RANGES : "\\W");
+                else
+#endif
+                    out = stpcpy(out, escape == 'w' ? OFD_WORD_SET : "[^" OFD_WORD_RANGES "]");
                 p++;
                 continue;
             }
@@ -198,7 +250,7 @@ static pcre2_code *ofd_compile_regex(const char *s, uint32_t flags) {
                 !strchr("ABDSWabdfnrstzwpP", escape))
                 goto invalid;
             if (escape == 'p' || escape == 'P') {
-                if (bytes)
+                if (!unicode || bytes)
                     goto invalid;
                 if (p[1] == '{') {
                     const char *end = strchr(p + 2, '}');
@@ -247,15 +299,25 @@ static pcre2_code *ofd_compile_regex(const char *s, uint32_t flags) {
         } else if (c == ']' && level) {
             level--;
             *out++ = c;
-        } else if (c == '(' && !level && *p == '*')
-            goto invalid;
-        else if (c == '(' && !level && *p == '?') {
-            p++;
-            out = ofd_flags(&p, out);
-            if (!out)
+        } else if (c == '(' && !level) {
+            if (*p == '*')
                 goto invalid;
-        } else
+            o_bool previous = unicode;
+            if (*p == '?') {
+                p++;
+                out = ofd_flags(&p, out, &unicode);
+                if (!out)
+                    goto invalid;
+                if (p[-1] == ')')
+                    continue;
+            } else
+                *out++ = c;
+            groups[depth++] = previous;
+        } else {
+            if (!level && c == ')' && depth)
+                unicode = groups[--depth];
             *out++ = c;
+        }
     }
     *out = 0;
     // A filename is one subject even when it contains line breaks.
@@ -266,13 +328,18 @@ static pcre2_code *ofd_compile_regex(const char *s, uint32_t flags) {
     if (!bytes)
         flags |= PCRE2_UTF | PCRE2_MATCH_INVALID_UTF | PCRE2_UCP;
     pcre2_code *code = ofd_compile(expr, flags, 1);
+    free(groups);
     free(expr);
     return code;
 invalid:
+    free(groups);
     free(expr);
     ofd_error(1, "unsupported regular expression");
     return NULL;
 }
+
+#undef OFD_WORD_SET
+#undef OFD_WORD_RANGES
 
 // Rust smart case examines the endpoints of the resulting ranges, not
 // the letters inside a negated class. Resolve simple ASCII classes here.
