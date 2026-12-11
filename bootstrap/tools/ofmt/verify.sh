@@ -47,6 +47,7 @@ for cpu in "$host" "$other"; do
     echo "Verified ofmt streams, tokenization, layout, idempotence and behavior on linux-$cpu"
 done
 python3 "$src/tests/corpus.py" "$d/$host" "$emulator" "$d/$other"
+python3 -B "$src/tests/semantics.py" "$d" "$host" "$other" "$emulator"
 # Reformat the compiler and formatter only in this temporary directory.
 formatted=()
 for path in "${sources[@]}"; do
