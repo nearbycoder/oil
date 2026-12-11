@@ -20,19 +20,27 @@ def verify(binary):
         (root / "patterns").write_bytes(b"^one\r\ntwo=2\n")
         count = 0
 
-        def check(*args, data=SAMPLE):
+        def check(*args, data=SAMPLE, stdin=None):
             nonlocal count
             count += 1
 
             def run(*command):
+                if stdin is not None:
+                    stdin.seek(0)
                 return subprocess.run(
-                    [*command, *args], cwd=root, input=data, capture_output=True, timeout=10
+                    [*command, *args],
+                    cwd=root,
+                    stdin=stdin,
+                    input=data if stdin is None else None,
+                    capture_output=True,
+                    timeout=10,
                 )
 
             ref = run("rg", "--no-config", "--color=never", "-j1")
             actual = run(binary)
             if (actual.returncode, actual.stdout) != (ref.returncode, ref.stdout):
-                raise AssertionError((args, data[:100], ref, actual))
+                source = stdin.name if stdin is not None else data[:100]
+                raise AssertionError((args, source, ref, actual))
             if "--no-messages" in args and actual.stderr:
                 raise AssertionError((args, actual.stderr))
 
@@ -185,6 +193,28 @@ def verify(binary):
         check("--vimgrep", "one", data=b"one one\n")
         check("--null-data", "-nbo", "one", data=b"one\nfoo\0two\0one\0")
         check("--crlf", "-nb", "one$", data=b"one\r\nnext\r\none\r\n")
+
+        # A redirected regular file uses the block filter, unlike a pipe.
+        records = root / "records"
+        for stride in (2, 17):
+            group = b"hit twice: hit\n" + b"hi!\n" * (stride - 1)
+            records.write_bytes(group * (20_000 // stride) + b"hit")
+            with records.open("rb") as source:
+                check("-Fc", "hit", stdin=source)
+                check("-Fn", "hit", stdin=source)
+
+        # The first block has already produced output when the NUL is seen.
+        # In count mode only stdin treats NUL as a record boundary.
+        records.write_bytes(b"hit\n" + b"x\n" * 32766 + b"hit\0hit\nlast hit")
+        with records.open("rb") as source:
+            for flags in [("-Fn",), ("-Fc",), ("-Fn", "--binary"), ("-Fan",), ("-FanC1",)]:
+                check(*flags, "hit", stdin=source)
+                check(*flags, "hit", "records")
+
+        for data in [b"hit\0hit\nnext", b"hi\0t\n"]:
+            records.write_bytes(data)
+            check("-FnC1", "hit", "records")
+            check("-Fn", "hit", "records")
 
         # rg 16 rejects repeated stdin paths before writing any results.
         repeated = subprocess.run(

@@ -226,6 +226,12 @@ def verify():
         # a line longer than the starting block and a final unterminated line.
         regular = Path(tmp) / "records"
         fixed_checks = 0
+
+        def fixed(pattern, *flags):
+            nonlocal fixed_checks
+            check(["fixed-strings", "regexp=" + pattern, *flags], b"", [regular])
+            fixed_checks += 1
+
         for data in [
             b"a\n" * 32766 + b"  needle here\nonly nee\nneedle",
             b"other\n" + b"z" * 230000 + b"needle\nend\n",
@@ -237,8 +243,42 @@ def verify():
         ]:
             regular.write_bytes(data)
             for flags in [["count"], ["line-number"], ["text", "line-number", "with-filename"]]:
-                check(["fixed-strings", "regexp=needle", *flags], b"", [regular])
-                fixed_checks += 1
+                fixed("needle", *flags)
+
+        # Split the literal at every internal byte. The retained row has a
+        # false prefix and two hits, followed by a short, incomplete prefix.
+        for split in range(1, len(b"needle")):
+            before = b"before\nne! "
+            regular.write_bytes(
+                b"\n" * (65536 - len(before) - split)
+                + before
+                + b"needle needle\nnext\n2\n3\n4\n5\nneedle\nnee"
+            )
+            for flags in [
+                ["count"],
+                ["line-number"],
+                ["line-number", "context=1"],
+                ["line-number", "field-match-separator= => "],
+            ]:
+                fixed("needle", *flags)
+
+        # The two leading bytes can straddle a vector load. Later newlines
+        # in the same vector must not contribute to the current line number.
+        for offset in (0, 1, 31, 32, 63, 64, 127):
+            regular.write_bytes(b"\n" * offset + "é\n".encode() * 40)
+            fixed("é", "line-number")
+
+        # Adjacent rows can be shorter than their decimal prefixes. Cover
+        # a hit at the very first byte, an exact block and short final rows.
+        for tail in [b"", b"a", b"ab", b"ab\n", b"a\nb", b"ab\r\n ab"]:
+            regular.write_bytes(b"ab\n" * 21845 + b"\n" + tail)
+            for flags in [[], ["count"], ["line-number"]]:
+                fixed("ab", *flags)
+
+        regular.write_bytes(b"  needle long\nneedle\n  needle")
+        for flags in [["trim"], ["max-columns=8"], ["max-columns=8", "max-columns-preview"]]:
+            fixed("needle", "line-number", *flags)
+
         json_cases = [
             (["regexp=$", "quiet"], b"abc"),
             (["regexp=$"], b"abc"),

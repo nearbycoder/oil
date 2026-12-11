@@ -4,6 +4,9 @@
 #define PCRE2_CODE_UNIT_WIDTH 8
 #include <pcre2.h>
 #include <time.h>
+#ifdef __x86_64__
+#include <immintrin.h>
+#endif
 
 typedef struct {
     unsigned char *text;
@@ -1081,18 +1084,72 @@ static o_bool og_can_filter(FILE *f) {
     return fstat(fileno(f), &st) == 0 && S_ISREG(st.st_mode);
 }
 
+#ifdef __x86_64__
+// Scan 64 possible starts and their line breaks together. The shifted load
+// needs one extra byte. The caller checks the full literal, including tails.
+__attribute__((target("avx512bw,popcnt"))) static size_t
+og_numbered_candidate(const unsigned char *p, size_t n, o_bytes pattern, o_num *number) {
+    __m512i first = _mm512_set1_epi8(pattern.p[0]);
+    __m512i second = _mm512_set1_epi8(pattern.p[1]);
+    size_t i = 0, lines = 0;
+    for (; n - i >= 65; i += 64) {
+        __m512i a = _mm512_loadu_si512(p + i);
+        __m512i b = _mm512_loadu_si512(p + i + 1);
+        uint64_t hits = _mm512_cmpeq_epi8_mask(a, first) & _mm512_cmpeq_epi8_mask(b, second);
+        uint64_t lf = _mm512_cmpeq_epi8_mask(a, _mm512_set1_epi8('\n'));
+        if (hits) {
+            // Count only delimiters preceding the earliest candidate.
+            lines += __builtin_popcountll(lf & ((hits & -hits) - 1));
+            i += __builtin_ctzll(hits);
+            break;
+        }
+        lines += __builtin_popcountll(lf);
+    }
+    *number = o_sat_add(*number, lines);
+    return i;
+}
+#endif
+
+// A u64 in decimal plus ':'. Reserve this even before the first row so
+// short, consecutive matches can always use the consumed space to their left.
+enum { OG_PREFIX_SPACE = 21 };
+
+static void og_plain_line(unsigned char *start, unsigned char *tail, o_bool terminated,
+                          o_num number) {
+    if (og.number) {
+        *--start = ':';
+        do {
+            *--start = '0' + number % 10;
+            number /= 10;
+        } while (number);
+    }
+    // Include the original LF in the write, supplying one only at EOF.
+    o_put_bytes((o_bytes){start, (size_t)(tail - start) + terminated}, !terminated);
+}
+
 static void og_filter(FILE *f, o_bytes path, o_num *count) {
     const o_bytes pattern = {og.patterns[0].text, og.patterns[0].size};
     const o_bool display = og.mode == OG_LINES;
+    const o_bool plain = !og.filename && !og.match_sep.p && !og.trim && !og.columns;
+#ifdef __x86_64__
+    const o_bool numbered = display && og.number;
+    const o_bool use_avx512 =
+        numbered && __builtin_cpu_supports("avx512bw") && __builtin_cpu_supports("popcnt");
+    const o_bool use_avx2 = __builtin_cpu_supports("avx2") && __builtin_cpu_supports("popcnt");
+#endif
     size_t cap = 65536, kept = 0;
-    unsigned char *buf = malloc(cap);
+    unsigned char *storage = malloc(OG_PREFIX_SPACE + cap);
     o_num number = 0, offset = 0, binary_offset = 0;
     o_bool binary = 0;
-    if (!buf) {
+    if (!storage) {
         og_error("allocation failed");
         return;
     }
+    // We already buffer complete blocks. Avoid a second stdio buffer and
+    // the copies it incurs when a retained row makes a read uneven.
+    (void)setvbuf(f, NULL, _IONBF, 0);
     for (;;) {
+        unsigned char *buf = storage + OG_PREFIX_SPACE;
         size_t n = kept + fread_unlocked(buf + kept, 1, cap - kept, f);
         if (ferror(f)) {
             og_error("input read failed");
@@ -1116,9 +1173,10 @@ static void og_filter(FILE *f, o_bytes path, o_num *count) {
         for (unsigned char *p = buf; p < end;) {
             size_t skip = 0;
 #ifdef __x86_64__
-            if (__builtin_cpu_supports("avx2") && __builtin_cpu_supports("popcnt"))
-                skip = o_candidate(p, (size_t)(end - p), pattern,
-                                   display && og.number ? &number : NULL);
+            if (use_avx512)
+                skip = og_numbered_candidate(p, (size_t)(end - p), pattern, &number);
+            else if (use_avx2)
+                skip = o_candidate(p, (size_t)(end - p), pattern, numbered ? &number : NULL);
 #endif
             unsigned char *pos = p + skip;
             unsigned char *nl = memchr(pos, '\n', (size_t)(end - pos));
@@ -1138,10 +1196,14 @@ static void og_filter(FILE *f, o_bytes path, o_num *count) {
                     }
                     unsigned char *prev = skip ? memrchr(p, '\n', skip) : NULL;
                     unsigned char *start = prev ? prev + 1 : p;
-                    o_bytes text = {start, (size_t)(tail - start)};
-                    og_prefix(path, number, 0, 0, ':');
-                    og_display(text, nl != NULL, 0, NULL, text);
-                    og_end(nl != NULL);
+                    if (plain)
+                        og_plain_line(start, tail, nl != NULL, number);
+                    else {
+                        o_bytes text = {start, (size_t)(tail - start)};
+                        og_prefix(path, number, 0, 0, ':');
+                        og_display(text, nl != NULL, 0, NULL, text);
+                        og_end(nl != NULL);
+                    }
                 }
             }
             p = nl ? nl + 1 : end;
@@ -1153,21 +1215,21 @@ static void og_filter(FILE *f, o_bytes path, o_num *count) {
         if (kept && end != buf)
             memmove(buf, end, kept);
         if (kept == cap) {
-            if (cap > PTRDIFF_MAX / 2) {
+            if (cap > (PTRDIFF_MAX - OG_PREFIX_SPACE) / 2) {
                 og_error("line too large");
                 break;
             }
             cap *= 2;
-            unsigned char *next = realloc(buf, cap);
+            unsigned char *next = realloc(storage, OG_PREFIX_SPACE + cap);
             if (!next) {
                 og_error("allocation failed");
                 break;
             }
-            buf = next;
+            storage = next;
         }
     }
 done:
-    free(buf);
+    free(storage);
 }
 
 static o_num o_search_file(o_bytes path) {
