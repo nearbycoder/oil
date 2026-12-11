@@ -23,3 +23,11 @@ python3 bench/conformance.py --baseline bench/results/conformance.json
 examples/pipelines/run.sh --check
 examples/pipelines/run.sh --oil --check
 python3 bench/report.py --cli
+bootstrap/verify.sh
+bootstrap/reference/rebuild.sh
+dir=$(mktemp -d "$PWD/out/rebuild.XXXXXX")
+trap 'rm -rf "$dir"' EXIT
+for target in linux-x64 linux-arm64; do
+    out/reference build bootstrap/oil.oil -o "$dir/$target" --target "$target"
+    cmp "$dir/$target" "bootstrap/seeds/oil-$target"
+done

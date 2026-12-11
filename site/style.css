@@ -1216,3 +1216,10 @@ footer {
     display: none;
   }
 }
+#start .runs {
+  margin: 24px 0 0;
+}
+#start .fine .link {
+  display: inline;
+  margin: 0;
+}

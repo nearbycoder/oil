@@ -219,9 +219,9 @@
           ></a>
         </div>
         <p>
-          Oil checks 1,000 functions in a new process or rechecks one edit in a
-          running compiler. The two builds compile the same flight example,
-          including linking.
+          The reference compiler checks 1,000 functions in a new process or
+          rechecks one edit in a running compiler. The two builds compile the
+          same flight example, including linking.
         </p>
         <div class="runs" role="group" aria-label="Compiler measurements">
           <button id="speed" aria-pressed="true">Current</button
@@ -237,20 +237,43 @@
       <section id="start" class="wrap block">
         <h2>Get started</h2>
         <p>
-          Build the compiler with stable Rust. Native builds use Clang on Linux.
-          WebAssembly also requires wasm-ld.
+          Build the self-hosted compiler from Oil source and check that it
+          reproduces itself. The Linux seeds need no other compiler or
+          libraries.
         </p>
+        <div class="runs" role="group" aria-label="Installation">
+          <button id="x64" aria-pressed="true">Linux x64</button>
+          <button id="arm64" aria-pressed="false">Linux ARM64</button>
+          <button id="reference" aria-pressed="false">Reference</button>
+        </div>
         <div class="shell">
           <button id="copy-commands" aria-label="Copy installation commands">
             <svg><use href="#copy" /></svg>
           </button>
           <pre id="commands">
 git clone https://github.com/nearbycoder/oil.git
-cd oil
-cargo build --release --locked
-./target/release/oil run examples/flight.oil
-./target/release/oil check examples/server.oil --json</pre>
+cd oil/bootstrap
+sha256sum -c SHA256SUMS
+./seeds/oil-linux-x64 build oil.oil -o ./oil
+./oil build oil.oil -o ./second
+cmp ./oil ./second
+./second build effects.oil -o ./effects
+./effects</pre>
         </div>
+        <p class="fine">
+          Review the
+          <a
+            class="link"
+            href="https://github.com/nearbycoder/oil/tree/main/bootstrap"
+            >seed provenance</a
+          >
+          before running a binary. The self-hosted subset supports deferred
+          effects and the
+          <a class="link" href="https://github.com/nearbycoder/crude"
+            >Crude UI framework</a
+          >. Use the Rust and Clang reference toolchain for WebAssembly, the
+          playground and general CLI programs.
+        </p>
         <div class="resources">
           <a
             href="https://github.com/nearbycoder/oil/blob/main/docs/language.md"

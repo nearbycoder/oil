@@ -253,3 +253,18 @@ Promise.all(sources.map(loadData))
   .catch(() => {
     $("samples-link").textContent = "View samples";
   });
+
+const x64 = $("commands").textContent;
+const arm64 = x64
+  .replace("oil-linux-x64", "oil-linux-arm64")
+  .replace(/^(.+ build .+)$/gm, "$1 --target linux-arm64");
+const reference = [
+  "git clone https://github.com/nearbycoder/oil.git",
+  "cd oil",
+  "cargo build --release --locked",
+  "./target/release/oil run examples/flight.oil",
+  "./target/release/oil check examples/server.oil --json",
+].join("\n");
+switchRun(["x64", "arm64", "reference"], (i) => {
+  $("commands").textContent = [x64, arm64, reference][i];
+});
