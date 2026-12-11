@@ -3,6 +3,7 @@
 #include <ctype.h>
 #include <errno.h>
 #include <limits.h>
+#include <locale.h>
 #include <math.h>
 #include <regex.h>
 #include <setjmp.h>
@@ -12,6 +13,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <wchar.h>
+#include <wctype.h>
 #ifdef __SSE2__
 #include <emmintrin.h>
 #endif
@@ -118,6 +121,8 @@ static struct {
     int skipping, done, exit_status;
     int parsing, loop_depth, jump;
     int phase, has_beginfile, stdin_used, csv;
+    locale_t ctype, previous_locale;
+    int multibyte, bytes_only;
     aw_var *vars, *fs, *ofs, *ors, *rs, *rt, *nr, *fnr, *nf, *filename;
     aw_var *convfmt, *ofmt, *subsep;
     aw_var *argc, *argv, *argind;
@@ -243,6 +248,32 @@ static char *aw_unescape(char *s, int regex) {
 static aw_value aw_num(double n) { return (aw_value){.number = n, .kind = AW_NUM}; }
 static aw_value aw_str(const char *s) { return (aw_value){.text = s, .kind = AW_STRING}; }
 static aw_value aw_input(const char *s) { return (aw_value){.text = s, .kind = AW_INPUT}; }
+// In a multibyte locale awk positions count characters. Regex and field
+// storage still use byte spans. Invalid or incomplete sequences consume
+// one byte, including during zero-length regex matches.
+static size_t aw_char_size(const char *s, size_t len) {
+    if (!aw.multibyte || (unsigned char)*s < 128)
+        return 1;
+    mbstate_t state = {0};
+    size_t n = mbrlen(s, len, &state);
+    return n > len || !n ? 1 : n;
+}
+static size_t aw_char_count(const char *s, size_t len) {
+    if (!aw.multibyte)
+        return len;
+    size_t count = 0;
+    for (size_t i = 0; i < len; i += aw_char_size(s + i, len - i))
+        count++;
+    return count;
+}
+static size_t aw_byte_offset(const char *s, size_t len, size_t count) {
+    if (!aw.multibyte || count >= len)
+        return count < len ? count : len;
+    size_t pos = 0;
+    while (pos < len && count--)
+        pos += aw_char_size(s + pos, len - pos);
+    return pos;
+}
 static double aw_double(aw_value v) { return v.text ? strtod(v.text, NULL) : v.number; }
 static const char *aw_format_number(aw_value v, aw_var *format) {
     if (v.text)
@@ -1070,9 +1101,12 @@ static size_t aw_split(const char *s, const char *sep, regex_t *rx, aw_var *part
     if (!*s)
         return 0;
     if (!*sep) {
-        for (; *s; s++) {
-            aw_part(parts, ++count, s, 1);
-            if (seps && s[1])
+        size_t len = strlen(s);
+        for (size_t i = 0; i < len;) {
+            size_t n = aw_char_size(s + i, len - i);
+            aw_part(parts, ++count, s + i, n);
+            i += n;
+            if (seps && i < len)
                 aw_part(seps, count, "", 0);
         }
     } else if (!rx && !strcmp(sep, " ")) {
@@ -1109,7 +1143,7 @@ static size_t aw_split(const char *s, const char *sep, regex_t *rx, aw_var *part
                     // alone, keep the entire unsplit remainder.
                     if (end == len || !strcmp(sep, "^"))
                         break;
-                    scan = end > scan ? end : scan + 1;
+                    scan = end > scan ? end : scan + aw_char_size(s + scan, len - scan);
                     continue;
                 }
             } else {
@@ -1384,7 +1418,7 @@ static aw_value aw_substitute(aw_node *n, int global) {
         }
         if (!global || end == len)
             break;
-        scan = end + (begin == end);
+        scan = begin == end ? end + aw_char_size(s + end, len - end) : end;
     }
     if (!count)
         return aw_num(0);
@@ -1431,16 +1465,17 @@ static aw_value aw_match(aw_node *n) {
     regmatch_t *m = aw_alloc(&aw.temp, count * sizeof(*m));
     int status = regexec(rx, s, count, m, 0);
     if (status && status != REG_NOMATCH) aw_fail("regex search failed");
-    aw_value start = aw_num(status ? 0 : m->rm_so + 1);
+    aw_value start = aw_num(status ? 0 : aw_char_count(s, m->rm_so) + 1);
     aw_set(aw_lookup("RSTART"), start);
-    aw_set(aw_lookup("RLENGTH"), aw_num(status ? -1 : m->rm_eo - m->rm_so));
+    double length = status ? -1.0 : (double)aw_char_count(s + m->rm_so, m->rm_eo - m->rm_so);
+    aw_set(aw_lookup("RLENGTH"), aw_num(length));
     if (array && !status)
         for (size_t i = 0; i < count; i++) {
             if (m[i].rm_so < 0) continue;
             size_t size = m[i].rm_eo - m[i].rm_so;
             aw_capture(array, i, NULL, aw_input(aw_copy(&aw.temp, s + m[i].rm_so, size)));
-            aw_capture(array, i, "start", aw_num(m[i].rm_so + 1));
-            aw_capture(array, i, "length", aw_num(size));
+            aw_capture(array, i, "start", aw_num(aw_char_count(s, m[i].rm_so) + 1));
+            aw_capture(array, i, "length", aw_num(aw_char_count(s + m[i].rm_so, size)));
         }
     return start;
 }
@@ -1481,10 +1516,40 @@ static aw_value aw_gensub(aw_node *n) {
             if (!global) break;
         }
         skip_empty = begin != end;
-        scan = end + (begin == end);
+        if (end == len)
+            break;
+        scan = begin == end ? end + aw_char_size(s + end, len - end) : end;
     }
     aw_put(&out, s + from, len - from);
     return aw_str(out.data);
+}
+static aw_value aw_change_case(const char *raw, int upper) {
+    size_t len = strlen(raw);
+    if (!aw.multibyte) {
+        char *s = aw_copy(&aw.temp, raw, len);
+        for (char *p = s; *p; p++)
+            *p = upper ? toupper((unsigned char)*p) : tolower((unsigned char)*p);
+        return aw_str(s);
+    }
+    aw_buffer out = {0};
+    for (size_t i = 0; i < len;) {
+        wchar_t wc;
+        mbstate_t state = {0};
+        size_t n = mbrtowc(&wc, raw + i, len - i, &state);
+        if (!n || n > len - i) {
+            wc = 0xfffd;
+            n = 1;
+        }
+        char bytes[MB_LEN_MAX];
+        state = (mbstate_t){0};
+        size_t size = wcrtomb(bytes, upper ? towupper(wc) : towlower(wc), &state);
+        if (size == (size_t)-1)
+            aw_put(&out, raw + i, n);
+        else
+            aw_put(&out, bytes, size);
+        i += n;
+    }
+    return aw_str(out.data ? out.data : "");
 }
 static aw_value aw_call(aw_node *n) {
     if (!strcmp(n->word, "match")) return aw_match(n);
@@ -1499,7 +1564,8 @@ static aw_value aw_call(aw_node *n) {
     if (!strcmp(fn, "length") && !n->b) {
         if (n->a && n->a->op == AW_WORD && n->a->var->role == AW_MAP)
             return aw_num(n->a->var->size);
-        return aw_num(strlen(n->a ? aw_text(aw_eval(n->a)) : aw_record()));
+        const char *s = n->a ? aw_text(aw_eval(n->a)) : aw_record();
+        return aw_num(aw_char_count(s, strlen(s)));
     }
     if (!n->a)
         aw_fail("function requires an argument");
@@ -1517,28 +1583,25 @@ static aw_value aw_call(aw_node *n) {
             return aw_num(exp(aw_double(v)));
         if (!strcmp(fn, "log"))
             return aw_num(log(aw_double(v)));
-        if (!strcmp(fn, "tolower") || !strcmp(fn, "toupper")) {
-            const char *raw = aw_text(v);
-            char *s = aw_copy(&aw.temp, raw, strlen(raw));
-            for (char *p = s; *p; p++)
-                *p = fn[2] == 'l' ? tolower((unsigned char)*p) : toupper((unsigned char)*p);
-            return aw_str(s);
-        }
+        if (!strcmp(fn, "tolower") || !strcmp(fn, "toupper"))
+            return aw_change_case(aw_text(v), fn[2] == 'u');
     } else {
         const char *s = aw_text(v);
         aw_value arg = aw_eval(n->b);
         if (!strcmp(fn, "index") && !n->c) {
             const char *p = strstr(s, aw_text(arg));
-            return aw_num(p ? p - s + 1 : 0);
+            return aw_num(p ? aw_char_count(s, p - s) + 1 : 0);
         }
         if (!strcmp(fn, "substr")) {
             double start = trunc(aw_double(arg)) - 1;
             size_t len = strlen(s);
             size_t pos = start > 0 && start < len ? (size_t)start : start >= len ? len : 0;
+            pos = aw_byte_offset(s, len, pos);
             double count = n->c ? trunc(aw_double(aw_eval(n->c))) : len;
             size_t size = count > 0 && count < len - pos ? (size_t)count
                           : count >= len - pos           ? len - pos
                                                          : 0;
+            size = aw_byte_offset(s + pos, len - pos, size);
             return aw_str(aw_copy(&aw.temp, s + pos, size));
         }
     }
@@ -1898,6 +1961,8 @@ static o_num o_awk_option(o_bytes name, o_bytes value) {
     char *opt = aw_arg(name), *s = aw_arg(value);
     if (!strcmp(opt, "k"))
         aw.csv = 1;
+    else if (!strcmp(opt, "b"))
+        aw.bytes_only = 1;
     else if (!strcmp(opt, "F"))
         aw_set(aw.fs, aw_str(aw_unescape(s, 0)));
     else if (!strcmp(opt, "v")) {
@@ -1942,6 +2007,12 @@ static o_num o_awk_init(o_bytes program) {
     if (setjmp(aw.abort))
         return aw.error;
     aw_defaults();
+    // Keep decimal syntax fixed and leave the caller's locale intact.
+    aw.ctype = newlocale(LC_CTYPE_MASK, aw.bytes_only ? "C" : "", (locale_t)0);
+    if (aw.ctype) {
+        aw.previous_locale = uselocale(aw.ctype);
+        aw.multibyte = MB_CUR_MAX > 1;
+    }
     aw_var *info = aw_lookup("PROCINFO");
     aw_set(aw_item(info, "FS", 1), aw_str("FS"));
     if (aw.csv)
@@ -1991,7 +2062,7 @@ static char *aw_regex_record(aw_reader *reader, char *start) {
         // A zero-width match never consumes a record separator.
         if ((size_t)match.rm_eo == len)
             break;
-        match.rm_so = match.rm_eo + 1;
+        match.rm_so = match.rm_eo + (regoff_t)aw_char_size(start + match.rm_eo, len - match.rm_eo);
         match.rm_eo = (regoff_t)len;
         flags |= REG_NOTBOL;
     }
@@ -2440,6 +2511,10 @@ static o_num o_awk_finish(void) {
     aw_clear(&aw.temp);
     aw_clear(&aw.saved);
     aw_clear(&aw.code);
+    if (aw.previous_locale)
+        uselocale(aw.previous_locale);
+    if (aw.ctype)
+        freelocale(aw.ctype);
     memset(&aw, 0, sizeof aw);
     return status;
 }

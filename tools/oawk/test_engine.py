@@ -301,6 +301,34 @@ def update_cases():
         )
 
 
+def utf8_cases():
+    rng = random.Random(81)
+    chars = "aéÀİßKıΔΦки猫字हिन्दी🌏🪐⚡️"
+    rows = ["abéc😀d", "", "𐍈AAKıİ 汉字喵 éßцफ世界αβγ", "hello", "Cafe\u0301"]
+    rows += ["".join(rng.choices(chars, k=n)) for n in range(1, 32)]
+    data = "\n".join(rows) + "\n"
+    for options in [[], ["-b"], ["--characters-as-bytes"]]:
+        for script in [
+            '{print length(),length($1),index($0,"d"),index($0,"字"),substr($0,4,2)}',
+            '{print toupper($0),tolower($0),toupper(tolower($0))}',
+            '{for(i=-2; i<=length()+1; i++) print substr($0,i),substr($0,i,3),substr($0,i,-1)}',
+            '{print match($0,/(é).(😀)/,a),RSTART,RLENGTH,a[1,"start"],a[1,"length"],'
+            'a[2,"start"],a[2,"length"]}',
+            '{print match($0,/(.)(.+)$/,a),a[0],a[0,"start"],a[2,"start"],a[2,"length"]}',
+            '{print split($0,b,"",s),b[3],b[5],length(s)}',
+            'BEGIN{FS=""}{print NF,$1,$2,$NF}',
+            '{print gsub(/./,"&"),$0}',
+            '{s=$0;print gsub(//,".",s),s;print gensub(//,"!","g",$0)}',
+            '{print match($0,/[[:alpha:]]+/),RSTART,RLENGTH}',
+        ]:
+            yield [*options, script], data
+        yield [*options, "-k", '{print length($1),toupper($1),substr($2,2)}'], (
+            '"Café,旅","𝄞🌏"\r\n"one\r\ntwo",aé\n'
+        )
+        yield [*options, "-F", "猫", '{print NF,$1,$2,$3}'], "a猫b猫c\n猫猫d\n"
+        yield [*options, 'BEGIN{RS="猫+"}{print length($0),length(RT),$0}'], "α猫β猫猫γ"
+
+
 def check():
     with tempfile.TemporaryDirectory() as tmp:
         exe = Path(tmp) / "engine"
@@ -402,7 +430,9 @@ def check():
             path.write_text("a,3," + "x" * (width - 5) + "\nb,4,y\nc,5," + "z" * width)
             extra.append((["-F", ",", '{s+=$2; print NR,NF,$1,length($3),length(RT)} '
                            'END {print s,length($0),$1,$2,length($NF)}', str(path), str(empty)], ""))
-        for args, data in CASES + records + extra:
+        cases = [("C", args, data) for args, data in CASES + records + extra]
+        cases.extend(("C.utf8", args, data) for args, data in utf8_cases())
+        for locale, args, data in cases:
             replies = []
             for command in ("gawk", exe):
                 result = subprocess.run(
@@ -411,14 +441,14 @@ def check():
                     capture_output=True,
                     timeout=5,
                     check=False,
-                    env=dict(os.environ, LC_ALL="C"),
+                    env=dict(os.environ, LC_ALL=locale),
                 )
                 if b"Sanitizer" in result.stderr or b"runtime error:" in result.stderr:
                     raise AssertionError(result.stderr.decode())
                 replies.append((result.returncode, result.stdout))
             if replies[0] != replies[1]:
-                raise AssertionError((args, replies, result.stderr))
-    print(f"oawk host matches gawk in {len(CASES) + len(records) + len(extra)} cases")
+                raise AssertionError((locale, args, replies, result.stderr))
+    print(f"oawk host matches gawk in {len(cases)} cases")
 
 
 if __name__ == "__main__":

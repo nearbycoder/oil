@@ -14,6 +14,7 @@ fn help() -> u64 needs { stdout } {
     print("  -F, --field-separator SEP   Set the input field separator");
     print("  -v, --assign name=value     Assign a variable before BEGIN");
     print("  -f, --file script           Read program text from a file (repeatable)");
+    print("  -b, --characters-as-bytes   Use byte positions regardless of locale");
     print("  -k, --csv                   Read comma-separated records with quoted fields");
     print("  -h, --help                  Show this help");
     print("Use - for stdin. With no input files, oawk reads stdin.");
@@ -21,13 +22,13 @@ fn help() -> u64 needs { stdout } {
 }
 
 fn option_name(flag: bytes) -> bytes {
-    if equal(flag, "-F") || equal(flag, "--field-separator") {
+    if equal(flag, "F") || equal(flag, "--field-separator") {
         "F"
     } else {
-        if equal(flag, "-v") || equal(flag, "--assign") {
+        if equal(flag, "v") || equal(flag, "--assign") {
             "v"
         } else {
-            if equal(flag, "-f") || equal(flag, "--file") {
+            if equal(flag, "f") || equal(flag, "--file") {
                 "f"
             } else {
                 ""
@@ -36,37 +37,65 @@ fn option_name(flag: bytes) -> bytes {
     }
 }
 
-fn option(opts: Options, word: bytes) -> Options needs { args, fs, stdin, native } {
-    let long = starts_with(word, "--");
-    let flag = if long {
-        field(word, "=", 0)
-    } else {
-        take(word, 2)
-    };
+fn required(opts: Options, flag: bytes, suffix: bytes, long: bool) -> Options needs { args, fs, stdin, native } {
     let name = option_name(flag);
-    let separate = len(word) == len(flag);
+    let separate = len(suffix) == 0;
     let next = sat_add(opts.next, 1);
-    if equal(word, "-k") || equal(word, "--csv") {
-        Options(next, opts.from_file, awk_option("k", ""))
+    if len(name) == 0 || (separate && next >= argc()) {
+        Options(next, opts.from_file, 2)
     } else {
-        if len(name) == 0 || (separate && next >= argc()) {
-            Options(next, opts.from_file, 2)
+        let value = if separate {
+            arg(next)
         } else {
-            let value = if separate {
-                arg(next)
+            if long {
+                skip(suffix, 1)
             } else {
-                if long {
-                    skip(word, sat_add(len(flag), 1))
+                suffix
+            }
+        };
+        let after = if separate {
+            sat_add(next, 1)
+        } else {
+            next
+        };
+        Options(after, opts.from_file || equal(name, "f"), awk_option(name, value))
+    }
+}
+
+fn option(opts: Options, word: bytes) -> Options needs { args, fs, stdin, native } {
+    let next = sat_add(opts.next, 1);
+    if starts_with(word, "--") {
+        if equal(word, "--csv") || equal(word, "--characters-as-bytes") {
+            let name = if equal(word, "--csv") {
+                "k"
+            } else {
+                "b"
+            };
+            Options(next, opts.from_file, awk_option(name, ""))
+        } else {
+            let flag = field(word, "=", 0);
+            required(opts, flag, skip(word, len(flag)), true)
+        }
+    } else {
+        // Flag options can precede a value-taking option within one cluster.
+        let flags = skip(word, 1);
+        fold i in range(len(flags)) with state = opts {
+            if state.status != 0 || state.next != opts.next {
+                state
+            } else {
+                let rest = skip(flags, i);
+                let flag = take(rest, 1);
+                if equal(flag, "k") || equal(flag, "b") {
+                    let after = if len(rest) == 1 {
+                        next
+                    } else {
+                        opts.next
+                    };
+                    Options(after, opts.from_file, awk_option(flag, ""))
                 } else {
-                    skip(word, 2)
+                    required(opts, flag, skip(rest, 1), false)
                 }
-            };
-            let after = if separate {
-                sat_add(next, 1)
-            } else {
-                next
-            };
-            Options(after, opts.from_file || equal(name, "f"), awk_option(name, value))
+            }
         }
     }
 }

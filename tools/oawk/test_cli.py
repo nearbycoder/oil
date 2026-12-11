@@ -23,11 +23,11 @@ class CommandLine(unittest.TestCase):
             (args, result.stderr),
         )
 
-    def invoke(self, args, data=""):
+    def invoke(self, args, data="", locale="C"):
         return subprocess.run(
             [OAWK, *args],
             cwd=self.cwd,
-            env=dict(os.environ, LC_ALL="C", PATH=""),
+            env=dict(os.environ, LC_ALL=locale, PATH=""),
             input=data.encode(),
             capture_output=True,
             timeout=5,
@@ -114,6 +114,15 @@ class CommandLine(unittest.TestCase):
             )
             self.check([option, "{print NR;exit}"], "1\n", data="x,y\na,\0b\n")
             self.check([option, "{print NR}"], "1\n", status=2, data="x,y\na,\0b\n")
+
+    def test_character_positions_and_flag_clusters(self):
+        for options, length in [([], 3), (["-k"], 3), (["--characters-as-bytes"], 7),
+                                (["-b"], 7), (["-bkvx=7"], 7), (["-kkbF:"], 7)]:
+            with self.subTest(options=options):
+                result = self.invoke([*options, "{print length($1)}"], "aé🌍\n", locale="C.utf8")
+                self.assertEqual((result.returncode, result.stdout), (0, f"{length}\n".encode()))
+        self.check(["-kkvOFS=|", "{print $1,$2}"], "x,y|a\n", data='"x,y",a\n')
+        self.check(["-kbZ", "{print}"], status=2)
 
     def test_numeric_updates_preserve_interpreter_rounding(self):
         # NaN spelling is platform-specific. The sign and the rounding of a

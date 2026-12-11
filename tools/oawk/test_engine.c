@@ -15,6 +15,12 @@ int main(int argc, char **argv) {
             i++;
             continue;
         }
+        if (!strcmp(argv[i], "--characters-as-bytes") || !strcmp(argv[i], "-b")) {
+            if (o_awk_option(O_BYTES("b"), O_BYTES("")))
+                return o_awk_finish();
+            i++;
+            continue;
+        }
         from_file |= !strcmp(argv[i], "-f");
         if (o_awk_option(arg(argv[i] + 1), arg(argv[i + 1])))
             return o_awk_finish();
