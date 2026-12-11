@@ -43,6 +43,20 @@ To move January 31 one month forward, pass `true` for `clamp` to select
 the last day of February. Passing `false` returns `err(1)` when the
 day does not exist. Shifting two months at once ends on March 31.
 
+## Fixed offsets
+
+`time_zone(west, hours, minutes)` returns the code for an explicit
+offset of up to 23 hours 59 minutes. For example, `time_zone(false, 5, 45)`
+represents +05:45. Valid codes are 1440 plus signed minutes east of UTC.
+Use `time_utc()` for zero offset. `time_zone(true, 0, 0)` retains the
+distinct `time_unknown_zone()` code for `-00:00` and leaves the instant
+unchanged.
+
+`time_local(stamp, zone)` shifts a UTC stamp to the given wall clock.
+`time_to_utc(local, zone)` reverses that shift. Both reject invalid
+offsets with `err(4)` and calendar overflow with `err(3)`.
+The library has no timezone database or daylight-saving rules.
+
 ## Tests
 
 Run `./verify.sh` for differential checks against Python's standard

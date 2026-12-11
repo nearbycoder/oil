@@ -122,6 +122,25 @@ def months():
                 )
 
 
+def zones():
+    for west in (0, 1):
+        for hour in (*range(25), MAX):
+            for minute in (*range(61), MAX):
+                n = 60 * hour + minute
+                zone = (1440 - n if n else 0) if west else 1440 + n
+                yield (west, hour, minute), (zone if hour < 24 and minute < 60 else 'e4',)
+
+
+def conversions():
+    limit = LIMIT * 86400
+    for stamp in (0, 1, 60, 86339, 86400, 62135596800, limit - 60, limit - 1, limit, MAX):
+        for zone in (0, 1, 600, 1439, 1440, 1441, 1650, 1785, 2879, 2880, MAX):
+            n = (zone - 1440) * 60 if zone else 0
+            expected = tuple(t if stamp < limit and 0 <= t < limit else 'e3'
+                             for t in (stamp + n, stamp - n))
+            yield (stamp, zone, 0), expected if zone <= 2879 else ('e4', 'e4')
+
+
 def cycle_digest():
     digest = 0
     start = date(1601, 1, 1).toordinal()
@@ -190,6 +209,8 @@ def main():
             checks += compare(command, 'week', weeks())
             checks += compare(command, 'shift', shifts())
             checks += compare(command, 'months', months())
+            checks += compare(command, 'zone', zones())
+            checks += compare(command, 'convert', conversions())
             digest = int(subprocess.check_output(cycles[cpu], timeout=20))
             if digest != reference:
                 raise AssertionError(f'Gregorian cycle mismatch on {cpu}')

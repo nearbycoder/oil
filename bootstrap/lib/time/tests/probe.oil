@@ -25,6 +25,11 @@ fn main() -> unit needs { args, stdout } {
             probe_show(time_shift_years(a, b != 0, c, false));
             probe_show(time_shift_years(a, b != 0, c, true))
         };
+        if equal(test, "zone") { probe_show(time_zone(a != 0, b, c)) };
+        if equal(test, "convert") {
+            probe_show(time_local(a, b));
+            probe_show(time_to_utc(a, b))
+        };
         if equal(test, "shift") {
             probe_show(time_shift_days(a, b != 0, c));
             probe_show(time_shift_seconds(a, b != 0, c))

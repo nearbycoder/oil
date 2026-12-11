@@ -48,3 +48,47 @@ export fn time_shift_years(day: u64, backward: bool, count: u64, clamp: bool) ->
         time_shift_months(day, backward, wrap_mul(count, 12), clamp)
     }
 }
+
+// Offset codes 1..2879 are 1440 plus the signed minutes east of UTC.
+// The distinct zero code preserves RFC 3339's unknown local offset.
+export fn time_utc() -> u64 { 1440 }
+export fn time_unknown_zone() -> u64 { 0 }
+
+export fn time_zone(west: bool, hours: u64, minutes: u64) -> result {
+    if hours >= 24 || minutes >= 60 {
+        err(4)
+    } else {
+        let delta = wrap_add(wrap_mul(hours, 60), minutes);
+        if west && delta == 0 {
+            ok(0)
+        } else {
+            ok(time_displace(time_utc(), west, delta) & 4095)
+        }
+    }
+}
+
+fn time_zone_distance(zone: u64) -> u64 {
+    if zone == time_unknown_zone() {
+        0
+    } else {
+        if zone < time_utc() { wrap_sub(time_utc(), zone) } else { wrap_sub(zone, time_utc()) }
+    }
+}
+
+fn time_change_zone(stamp: u64, zone: u64, to_local: bool) -> result {
+    if zone > 2879 {
+        err(4)
+    } else {
+        let delta = wrap_mul(time_zone_distance(zone), 60);
+        let backward = if to_local { zone < time_utc() } else { zone > time_utc() };
+        time_shift_seconds(stamp, backward, delta)
+    }
+}
+
+export fn time_local(stamp: u64, zone: u64) -> result {
+    time_change_zone(stamp, zone, true)
+}
+
+export fn time_to_utc(local: u64, zone: u64) -> result {
+    time_change_zone(local, zone, false)
+}
