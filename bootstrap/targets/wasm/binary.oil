@@ -1,5 +1,6 @@
 // One descriptor per declaration. Fields are name token, visibility, result,
-// parameter count, total slots, body start and body length. Types start at +8.
+// parameter count, total slots, body start, body length and the optional
+// second saturation scratch slot. Types start at +8.
 fn descriptor(i: u64) -> u64 { add(300000, mul(i, 72)) }
 fn current_fn() -> u64 needs { native } { descriptor(cell(3)) }
 

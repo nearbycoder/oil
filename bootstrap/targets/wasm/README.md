@@ -55,19 +55,21 @@ checked coordinates, a zero-safe average, a predicate and wrapping arithmetic.
   `&`, `^`, `|`, and unsigned `+`, `-`, `*`, `/`, `%`.
 - Arithmetic requires provable bounds. Multiplication requires a zero factor
   or both upper bounds to fit 32 bits. Use `wrap_add`, `wrap_sub` or
-  `wrap_mul` for modular arithmetic. Direct comparisons with zero refine
-  divisors in the corresponding branch. A proof ends at the branch boundary.
+  `wrap_mul` for modular arithmetic. Use `sat_add` to clamp at the unsigned
+  maximum and `sat_sub` to clamp at zero. Direct comparisons with zero
+  refine divisors in the corresponding branch. A proof ends at the branch
+  boundary.
 - A `fold i in range(limit) with state = initial { ... }` carries a u64
   or bool. The compiler requires a proved upper bound of 65,536 iterations
   for each range. The index is bounded by the range. The changing accumulator
   has no implied numeric bounds from the initializer. A nested fold has
   its own limit and accumulator. There is no aggregate instruction budget.
 - The generator checks at most 65,536 source bytes, 256 functions, 16
-  parameters per function, 64 total slots per function including both
-  branches and three slots per fold, 512 parser frames, 524,288 instruction
-  bytes and 1,000,000 module bytes. Identifiers use ASCII letters, digits
-  and underscores.
-  Line comments start with `//`.
+  parameters per function, 64 total slots per function, 512 parser frames,
+  524,288 instruction bytes and 1,000,000 module bytes. Slots include both
+  branches, three per fold and two shared temporaries in functions using
+  saturating arithmetic. Identifiers use ASCII letters, digits and
+  underscores. Line comments start with `//`.
 - This is a separate subset compiler for pure library functions. It does
   not implement strings, records, effects, recursion, while loops or a native
   `main`. The Linux compiler still emits ELF directly.

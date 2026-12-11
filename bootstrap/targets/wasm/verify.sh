@@ -29,7 +29,9 @@ fn main() -> unit needs { stdout } {
     print(if admit(2, 3) { 1 } else { 0 });
     print(offset(1023, 1023));
     print(mix(18446744073709551615, 1));
-    print(fingerprint(42))
+    print(fingerprint(42));
+    print(balance(18446744073709551614, 5, 1));
+    print(balance(5, 0, 6))
 }
 OIL
 "$seed" build example.oil "$tmp/driver.oil" -o "$tmp/native"

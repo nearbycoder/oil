@@ -57,6 +57,7 @@ assert.deepEqual(Object.keys(api), [
   "offset",
   "mix",
   "fingerprint",
+  "balance",
 ]);
 const values = [
   api.tick(1023n, 2n),
@@ -66,6 +67,8 @@ const values = [
   api.offset(1023n, 1023n),
   u64(api.mix(mask, 1n)),
   u64(api.fingerprint(42n)),
+  u64(api.balance(mask - 1n, 5n, 1n)),
+  u64(api.balance(5n, 0n, 6n)),
 ];
 assert.equal(
   values.join("\n") + "\n",
@@ -110,6 +113,9 @@ const ops = compile(`
     }
     export fn nested(a:bool, b:bool)->bool { if a { b } else { !b } }
     export fn inc(x:u64)->u64 { wrap_add(x, 1) }
+    export fn nested_sat(a:u64,b:u64)->u64 {
+        sat_add(sat_sub(a, b), sat_sub(b, a))
+    }
 `).api;
 for (const x of [0n, 1n, 2n, 31n, 255n, 1023n, 1n << 63n, mask - 1n, mask]) {
   assert.equal(u64(ops.inc(x)), u64(x + 1n));
@@ -127,6 +133,9 @@ for (const x of [0n, 1n, 2n, 31n, 255n, 1023n, 1n << 63n, mask - 1n, mask]) {
     assert.equal(api.tick(x, y), ((x % 1024n) + (y % 32n)) % 1024n);
     assert.equal(api.offset(x, y), (y & 1023n) * 1024n + (x & 1023n));
     assert.equal(u64(api.mix(x, y)), u64((x ^ y) * 1099511628211n));
+    assert.equal(u64(api.balance(x, y, 0n)), x + y > mask ? mask : x + y);
+    assert.equal(u64(api.balance(x, 0n, y)), x < y ? 0n : x - y);
+    assert.equal(u64(ops.nested_sat(x, y)), x < y ? y - x : x - y);
   }
 }
 for (const a of [0, 1, -1, 2]) {
@@ -214,6 +223,9 @@ for (let n = 0; n < 16; n++) {
 }
 
 for (const [source, message] of [
+  ["export fn f()->u64{sat_sub(false,1)}", /argument type mismatch/],
+  ["export fn f()->u64{sat_add(0)}", /wrong argument count/],
+  ["export fn sat_sub()->u64{0}", /reserved function name/],
   [
     "export fn f()->u64{fold i in range(true) with n=0{n}}",
     /expected u64 range/,

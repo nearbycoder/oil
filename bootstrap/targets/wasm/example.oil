@@ -30,3 +30,7 @@ export fn fingerprint(key: u64) -> u64 {
         mix(state, i)
     }
 }
+
+export fn balance(available: u64, credit: u64, cost: u64) -> u64 {
+    sat_sub(sat_add(available, credit), cost)
+}
