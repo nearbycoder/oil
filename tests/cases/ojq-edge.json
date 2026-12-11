@@ -423,5 +423,196 @@
     "args": ["-a", "--raw-output0", ".[]"],
     "stdin": "[\"Ω\",\"a\\u0000b\",\"🙂\"]",
     "status": 0
+  },
+  {
+    "name": "Retain a false exit result after a later input produces no output",
+    "args": ["-e", "select(. != \"skip\")"],
+    "stdin": "true\nfalse\n\"skip\"\n",
+    "status": 1
+  },
+  {
+    "name": "Treat an empty string as success when it is the final result",
+    "args": ["-re", ".value"],
+    "stdin": "{\"value\":null}\n{\"value\":\"\"}\n",
+    "status": 0
+  },
+  {
+    "name": "Propagate no-result status from a caught null error",
+    "args": ["-e", "try error(null) catch empty"],
+    "stdin": "42\n",
+    "status": 4
+  },
+  {
+    "name": "Stop a result stream with halt after emitting false",
+    "args": ["-ne", "false, halt, true"],
+    "stdin": "",
+    "status": 0
+  },
+  {
+    "name": "Return the low eight bits of a large halt error code",
+    "args": ["-n", "\"failure\" | halt_error(275)"],
+    "stdin": "",
+    "status": 19
+  },
+  {
+    "name": "Emit earlier rows before a dynamic division error at the final row",
+    "args": ["-e", "100 / ."],
+    "stdin": "4\n5\n0\n",
+    "status": 5
+  },
+  {
+    "name": "Continue after a record-local exception followed by a valid record",
+    "args": ["-e", "if .valid then .id else error(.reason) end"],
+    "stdin": "{\"valid\":false,\"reason\":\"missing id\"}\n{\"valid\":true,\"id\":9}\n",
+    "status": 0
+  },
+  {
+    "name": "Catch an object error and recover its structured details",
+    "args": ["-c", "try (. as $row | if .qty < 0 then error({id:.id,bad:.qty}) else $row end) catch {rejected:.id,qty:.bad}"],
+    "stdin": "{\"id\":\"p\",\"qty\":-1}\n{\"id\":\"q\",\"qty\":2}\n",
+    "status": 0
+  },
+  {
+    "name": "Distinguish explicit end of input from a real null document",
+    "args": ["-nc", "[input, (try input catch {reason:.})]"],
+    "stdin": "null\n",
+    "status": 0
+  },
+  {
+    "name": "Reject an unbound filter variable during compilation before reading invalid JSON",
+    "args": ["-c", "[$undefined, .]"],
+    "stdin": "not JSON\n",
+    "status": 3
+  },
+  {
+    "name": "Fail a filter file when its named module is absent",
+    "args": ["-Lfixture", "-f", "needs.jq"],
+    "stdin": "1\n",
+    "status": 3,
+    "files": {
+      "needs.jq": "import \"missing_local\" as m; m::count\n",
+      "fixture/example.jq": "def count: 0;"
+    }
+  },
+  {
+    "name": "Reject assignment syntax where an object field requires a colon",
+    "args": ["-n", "{left: 1, right = 2}"],
+    "stdin": "",
+    "status": 3
+  },
+  {
+    "name": "Reject a malformed slurp file before applying the filter",
+    "args": ["-n", "--slurpfile", "rows", "invalid.json", "$rows"],
+    "stdin": "",
+    "status": 2,
+    "files": {
+      "invalid.json": "1\n{\"item\":]\n"
+    }
+  },
+  {
+    "name": "Fail a missing raw file binding even when the filter never reads it",
+    "args": ["-n", "--rawfile", "unused", "missing.txt", "\"ok\""],
+    "stdin": "",
+    "status": 2
+  },
+  {
+    "name": "Reject a malformed positional JSON operand after a valid one",
+    "args": ["-nc", "--jsonargs", "$ARGS.positional", "true", "[42,]"],
+    "stdin": "",
+    "status": 2
+  },
+  {
+    "name": "Preserve the first binding even when a later duplicate names a missing file",
+    "args": ["-n", "--arg", "name", "first", "--slurpfile", "name", "missing.json", "$name"],
+    "stdin": "",
+    "status": 0
+  },
+  {
+    "name": "Reject indentation beyond the allowed width before evaluating input",
+    "args": ["--indent", "+008", "."],
+    "stdin": "{\"items\":[1]}\n",
+    "status": 2
+  },
+  {
+    "name": "Require the value following a named JSON flag after the filter",
+    "args": [".", "--argjson", "onlyName"],
+    "stdin": "true\n",
+    "status": 2
+  },
+  {
+    "name": "Stop on an unknown short option inside an otherwise valid cluster",
+    "args": ["-ncrX", "1"],
+    "stdin": "",
+    "status": 2
+  },
+  {
+    "name": "Return an input error for a directory operand on the direct projection path",
+    "args": ["-re", ".name", "folder"],
+    "stdin": "",
+    "status": 2,
+    "dirs": ["folder"]
+  },
+  {
+    "name": "Reject malformed slurped JSON before emitting a partial result array",
+    "args": ["-sc", "map(.id)"],
+    "stdin": "{\"id\":1}\n{\"id\":2}\n{\"id\":\n",
+    "status": 5
+  },
+  {
+    "name": "Keep the file error status even when a later valid input is false",
+    "args": ["-e", ".", "missing", "last.json"],
+    "stdin": "",
+    "status": 2,
+    "files": {
+      "last.json": "false\n"
+    }
+  },
+  {
+    "name": "Expose a recoverable parse failure to an explicit input call",
+    "args": ["-nc", "[input, (try input catch {failed:type})]"],
+    "stdin": "1\n{\"bad\":}\n",
+    "status": 0
+  },
+  {
+    "name": "Report no results after skipping every malformed sequence frame",
+    "args": ["-e", "--seq", "."],
+    "stdin": "\u001e{bad}\n\u001e[}\n",
+    "status": 4
+  },
+  {
+    "name": "Suppress optional array lookup errors while preserving null and false",
+    "args": ["-ce", ".batch?[1]?.id?"],
+    "stdin": "{\"batch\":[0,{\"id\":\"ok\"}]}\n{\"batch\":1}\n{}\n{\"batch\":[0,{\"id\":false}]}\n",
+    "status": 1
+  },
+  {
+    "name": "Resolve duplicate array parents using the last escaped object key",
+    "args": ["-re", ".items[0].name"],
+    "stdin": "{\"items\":[{\"name\":\"first\"}],\"\\u0069tems\":[{\"name\":\"last\"}]}\n{\"items\":[{\"name\":\"old\"}],\"items\":[]}\n",
+    "status": 1
+  },
+  {
+    "name": "Project decimal and exponent spellings without rounding long integer tokens",
+    "args": ["-c", ".data[0]"],
+    "stdin": "{\"data\":[9007199254740993]}\n{\"data\":[-0.00]}\n{\"data\":[1.2300e-7]}\n",
+    "status": 0
+  },
+  {
+    "name": "Reject invalid escapes outside the selected path before emitting that row",
+    "args": ["-r", ".items[0]"],
+    "stdin": "{\"items\":[\"kept\"]}\n{\"items\":[\"hidden\"],\"tail\":\"\\q\"}\n{\"items\":[\"later\"]}\n",
+    "status": 5
+  },
+  {
+    "name": "Resume scalar projection after a mixed container and multiline input",
+    "args": ["-cS", ".data[0].value"],
+    "stdin": "{\"data\":[{\"value\":true}]}\n{\"data\":[{\"value\":{\"b\":0,\"a\":1}}]}\n{\"data\":[\n{\"value\":2}]}\n{\"data\":[{\"value\":\"done\"}]}",
+    "status": 0
+  },
+  {
+    "name": "Reject a NUL-containing projected value after a successful earlier record",
+    "args": ["--raw-output0", ".data[1]"],
+    "stdin": "{\"data\":[false,\"ok\"]}\n{\"data\":[true,\"nul\\u0000byte\"]}\n",
+    "status": 5
   }
 ]
