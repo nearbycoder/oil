@@ -12,7 +12,7 @@ ROOT = HERE.parents[1]
 
 def oracle(source):
     rng = random.Random(37)
-    data = bytes(rng.choice([0, 10, 32, 97, 255]) for _ in range(128))
+    data = bytes(rng.choice([0, 10, 31, 32, 97, 127, 128, 255]) for _ in range(128))
     base = 33554432 - len(data)
     statements = [f"let input=packed_read({base},128);"]
     expected = []
@@ -36,6 +36,18 @@ def oracle(source):
                       pos + next((i for i, x in enumerate(part) if x in (a, b)), size))
                 check(f"packed_mask({pos},{size},{a})",
                       sum(1 << i for i, x in enumerate(part) if x == a))
+                check(f"packed_find_special({pos},{size},{a + 256 * b})",
+                      pos + next((i for i, x in enumerate(part)
+                                  if x in (a, b) or x < 32 or x >= 128), size))
+                adjacent = min(size, 127 - start) if size else 0
+                check(f"packed_pair_mask({pos},{adjacent},{a + 256 * b})",
+                      sum(1 << i for i in range(adjacent)
+                          if data[start + i:start + i + 2] == bytes([a, b])))
+    for n in (0, 15, 16, 31, 32, 47, 48, 63):
+        # Exercise the high bits in each of the four SIMD lanes.
+        pair = data[n] + 256 * data[n + 1]
+        check(f"packed_pair_mask({base},64,{pair})",
+              sum(1 << i for i in range(64) if data[i:i+2] == data[n:n+2]))
     source.write_text("fn main()->unit needs{native,stdin,stdout}{\n" + "\n".join(statements) + "\n}")
     return data, "".join(expected).encode()
 
@@ -80,7 +92,7 @@ def verify():
                     output = subprocess.check_output([*runner, exe], input=data, timeout=15)
                     assert output == expected
                     continue
-                for case in "get word set value dynamic dest src count find pair mask byte tail".split():
+                for case in "get word set value dynamic dest src count find pair mask byte tail last invalid-pair".split():
                     r = subprocess.run([*runner, exe, case], capture_output=True, timeout=5)
                     assert (r.returncode, r.stdout) == (2, b""), (case, r)
                 small = bytes(range(8))

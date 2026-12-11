@@ -183,6 +183,8 @@ Only the first two require additional effects and return a `result`.
 | `packed_copy(dest, start, count)` | Copy count bytes, including overlapping spans. Return count. |
 | `packed_find(start, count, byte)` | Return the first absolute matching offset or start + count. |
 | `packed_find2(start, count, pair)` | Match either byte of the 16-bit pair. |
+| `packed_find_special(start, count, pair)` | As above, also stop at bytes below 32 or at least 128. |
+| `packed_pair_mask(start, count, pair)` | Match the low byte immediately followed by the high byte. Up to 64 candidate starts. A nonempty search needs count + 1 available bytes. |
 | `packed_mask(start, count, byte)` | Return a bit per matching byte. Bit 0 corresponds to start. Count must be at most 64. |
 
 All spans must fit entirely. Empty spans may start one past the last
