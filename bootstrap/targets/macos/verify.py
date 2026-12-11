@@ -41,6 +41,23 @@ def verify_signature(data, text_size, offset, length):
         expect(data[slot:slot + 32], hashlib.sha256(page).digest())
 
 
+def verify_tampering(data):
+    # Mutate the header, instructions, payload, segment padding, link-edit
+    # bytes, identity, and final digest separately. Check signature coverage
+    # independently of the structural assertions in verify_image.
+    text_size = 16384
+    signature = text_size + 112
+    for index in (0, 767, 768, 848, 4095, 4096, 8192, 12288, signature - 1,
+                  signature, signature + 112, len(data) - 1):
+        damaged = bytearray(data)
+        damaged[index] ^= 1
+        try:
+            verify_signature(damaged, text_size, signature, len(data) - signature)
+        except ValueError:
+            continue
+        raise AssertionError(f"undetected mutation at {index}")
+
+
 def verify_image(data, payload, status):
     """Check layout independently from the Oil writer before interpreting bytes."""
     def read(fmt, start):
@@ -84,6 +101,12 @@ def verify_image(data, payload, status):
            (24, 0, 65536, 65536, b"/usr/lib/libSystem.B.dylib".ljust(32, b"\0")))
     signature, length = read("II", offsets[10])
     expect(signature, text_size + 112)
+    trie = data[text_size:text_size + 48]
+    expect(trie[:7], bytes([0, 1, ord("_"), 0, 5, 0, 2]))
+    expect(trie[7:12], b"main\0")
+    expect(trie[13:32], b"_mh_execute_header\0")
+    expect(trie[trie[12]:trie[12] + 5], bytes([3, 0, 0x80, 6, 0]))
+    expect(trie[trie[32]:trie[32] + 4], bytes([2, 0, 0, 0]))
     expect(read("IBBHQ", text_size + 48), (2, 15, 1, 0, base + 768))
     expect(read("IBBHQ", text_size + 64), (8, 15, 1, 16, base))
     expect(data[text_size + 80:signature],
@@ -98,6 +121,43 @@ def verify_image(data, payload, status):
     expect(data[848:848 + len(payload)], payload)
     expect(data[848 + len(payload):text_size], bytes(text_size - 848 - len(payload)))
     verify_signature(data, text_size, signature, length)
+
+
+def verify_failures(tmp, command):
+    src = tmp / "rejected.oil"
+    dest = tmp / "forbidden"
+    for source, diagnostic in [
+        (b"", b"expected fn main()"),
+        (b"fn main2()->unit {}", b"expected fn main()"),
+        (b"fn main()->u64 { 0 }", b"expected -> unit"),
+        (b"fn main()->unit needs {fs} {}", b"expected stdout or native"),
+        (b"fn main()->unit needs {stdout,stdout} {}", b"duplicate effect"),
+        (b"fn main()->unit needs {native,stdout,} {}", b"invalid effect list"),
+        (b"fn main()->unit {print(1)}", b"missing stdout effect"),
+        (b"fn main()->unit {process_exit(0)}", b"missing native effect"),
+        (b"fn main()->unit needs{native}{process_exit(1);process_exit(0)}",
+         b"statement after process_exit"),
+        (b"fn main()->unit needs{stdout}{print(1) print(2)}", b"expected ; or }"),
+        (b"fn main()->unit needs{stdout}{println(1)}", b"expected print, write"),
+        (b"fn main()->unit needs{stdout}{write(-2)}", b"expected an unsigned"),
+        (b"fn main()->unit needs{stdout}{print(18446744073709551616)}", b"integer overflow"),
+        (b'fn main()->unit needs{stdout}{print("', b"unexpected end of input"),
+        (b'fn main()->unit needs{stdout}{print("\\x00")}', b"unsupported escape"),
+        (b'fn main()->unit needs{stdout}{print("\0")}', b"control character"),
+        (b"fn main()->unit{} fn f()->unit{}", b"trailing source"),
+        (b"fn main()->unit{} //\0", b"NUL in comment"),
+        (b'fn main()->unit needs{stdout}{print("' + b"x" * 65535 + b'")}', b"stdout exceeds"),
+        (b"fn main()->unit{} //" + b"x" * 131072, b"source read errno 27"),
+    ]:
+        src.write_bytes(source)
+        r = subprocess.run([*command, src, "-o", dest], capture_output=True, timeout=15)
+        expect((r.returncode, r.stdout, dest.exists()), (2, b"", False))
+        if not r.stderr.startswith(diagnostic):
+            raise AssertionError((r.stderr, diagnostic))
+    dest.write_bytes(b"untouched")
+    r = subprocess.run([*command, "hello.oil", "-o", dest], capture_output=True, timeout=15)
+    expect((r.returncode, dest.read_bytes()), (2, b"untouched"))
+    dest.unlink()
 
 
 def verify_compiler(tmp, arch, runner):
@@ -127,9 +187,12 @@ def verify_compiler(tmp, arch, runner):
         subprocess.run([*command, src, "-o", image], check=True, timeout=15)
         data = image.read_bytes()
         verify_image(data, oracle.stdout, oracle.returncode)
+        if i == 0:
+            verify_tampering(data)
         other = tmp / f"apple-{'x64' if arch == 'arm64' else 'arm64'}-{i}"
         if other.exists():
             expect(data, other.read_bytes())
+    verify_failures(tmp, command)
     if shutil.which("llvm-objdump"):
         first = tmp / f"apple-{arch}-0"
         listing = subprocess.check_output(
