@@ -44,6 +44,7 @@ fn calls(d: u64) -> unit needs { native, stdout } {
             if role(i) == 2 { write("defer") };
             if role(i) == 3 { write("and_then") };
             if role(i) == 4 { write("recover") };
+            if role(i) == 5 { write("model") };
             write("\"");
             location(i);
             write("}");
@@ -52,18 +53,7 @@ fn calls(d: u64) -> unit needs { native, stdout } {
     };
     write("]")
 }
-fn signature(d: u64) -> unit needs { native, stdout } {
-    write("{\"kind\":\"function\",\"name\":");
-    name(cell(d));
-    write(",\"id\":");
-    write(symbol_id(d));
-    location(cell(d));
-    write(",\"start\":");
-    write(start(get(d, 1)));
-    write(",\"bodyStart\":");
-    write(start(get(d, 2)));
-    write(",\"end\":");
-    write(wrap_add(start(get(d, 3)), 1));
+fn function_fields(d: u64) -> unit needs { native, stdout } {
     write(",\"exported\":");
     write(if get(d, 8) == 1 { "true" } else { "false" });
     write(",\"parameters\":[");
@@ -85,6 +75,36 @@ fn signature(d: u64) -> unit needs { native, stdout } {
         name(wrap_add(get(d, 6), wrap_mul(j, 2)))
     };
     write("]");
+}
+fn model_fields(d: u64) -> unit needs { native, stdout } {
+    write(",\"fields\":[");
+    for j in range(body_length(d) / 3) {
+        let key = wrap_add(body_start(d), wrap_mul(j, 3));
+        comma(j);
+        write("{\"key\":");
+        name(key);
+        write(",\"value\":");
+        name(wrap_add(key, 1));
+        location(wrap_add(key, 1));
+        write("}")
+    };
+    write("]")
+}
+fn signature(d: u64) -> unit needs { native, stdout } {
+    write("{\"kind\":\"");
+    write(if get(d, 10) == 1 { "model" } else { "function" });
+    write("\",\"name\":");
+    name(cell(d));
+    write(",\"id\":");
+    write(symbol_id(d));
+    location(cell(d));
+    write(",\"start\":");
+    write(start(get(d, 1)));
+    write(",\"bodyStart\":");
+    write(start(get(d, 2)));
+    write(",\"end\":");
+    write(wrap_add(start(get(d, 3)), 1));
+    if get(d, 10) == 1 { model_fields(d) } else { function_fields(d) };
     if cell(19) != 0 { calls(d) };
     write("}")
 }

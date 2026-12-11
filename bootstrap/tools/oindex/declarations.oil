@@ -113,18 +113,40 @@ fn body(d: u64) -> unit needs { native, stdout, args } {
     };
     put(d, 3, wrap_sub(cell(7), 1))
 }
+// Model callbacks are field values, and the model itself does not enter
+// the callable function namespace. Preserve number spellings losslessly.
+fn model_body(d: u64) -> unit needs { native, args, stdout } {
+    put(d, 10, 1);
+    inc(7);
+    set(d, ident());
+    put(d, 2, cell(7));
+    expect("{", "expected_body");
+    while !here("}") {
+        let key = ident();
+        if !alpha(first(cell(7))) && !digit(first(cell(7))) { syntax(cell(7), "expected_value") };
+        inc(7);
+        expect(";", "expected_semicolon")
+    };
+    put(d, 3, cell(7));
+    inc(7);
+    if cell(7) != cell(1) { syntax(cell(7), "model_must_be_last") }
+}
 fn parse() -> unit needs { native, stdout, args } {
     while cell(7) < cell(1) {
         if cell(8) == 16384 { syntax(cell(7), "declaration_limit") };
         let d = decl(cell(8));
         put(d, 1, cell(7));
-        if here("export") { inc(7); put(d, 8, 1) };
-        expect("fn", "expected_declaration");
-        set(d, ident());
-        register(d);
-        parameters(d);
-        requirements(d);
-        body(d);
+        if here("model") {
+            model_body(d)
+        } else {
+            if here("export") { inc(7); put(d, 8, 1) };
+            expect("fn", "expected_declaration");
+            set(d, ident());
+            register(d);
+            parameters(d);
+            requirements(d);
+            body(d);
+        };
         inc(8)
     }
 }

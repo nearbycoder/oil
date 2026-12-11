@@ -146,4 +146,15 @@ assert [c["kind"] for c in query(nested, "--calls")["declarations"][1]["calls"]]
 query(b"fn a()->unit{)}", error="mismatched_delimiter")
 query(b"fn a()->unit{(}", error="mismatched_delimiter")
 query(b"fn a()->unit{" + b"(" * 8192, error="nesting_limit")
+model = query(b"", "--calls", "--name", "Counter", "models/fixed.oil", "models/counter.oil")
+counter, = model["declarations"]
+assert counter["kind"] == "model"
+assert [(f["key"], f["value"]) for f in counter["fields"]][-4:] == [
+    ("step", "update"), ("reference", "expected"), ("observe", "visible"), ("invariant", "valid")
+]
+assert [(c["name"], c["kind"]) for c in counter["calls"]] == [
+    (name, "model") for name in ("update", "expected", "visible", "valid")
+]
+query(b"model Counter{step foo}", error="expected_semicolon")
+query(b"model X{}fn y()->unit{}", error="model_must_be_last")
 print(f"Verified oindex on {command[-1]}")

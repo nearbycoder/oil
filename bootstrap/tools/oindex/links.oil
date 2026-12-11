@@ -27,7 +27,11 @@ fn references() -> unit needs { native } {
         for j in range(body_length(d)) {
             let i = wrap_add(body_start(d), j);
             if alpha(first(i)) {
-                let kind = if call_syntax(i) { 1 } else { callback(i) };
+                let kind = if get(d, 10) == 1 {
+                    if j % 3 == 1 { 5 } else { 0 }
+                } else {
+                    if call_syntax(i) { 1 } else { callback(i) }
+                };
                 if kind > 0 { set(link(i), wrap_add(wrap_mul(kind, 4194304), resolve(i))) }
             }
         }
