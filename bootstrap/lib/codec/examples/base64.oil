@@ -1,0 +1,47 @@
+// Stream arbitrary binary input. Keep one lookahead byte to distinguish
+// final padding from a padded group followed by another input page.
+// Input bytes occupy [0, 65537), output starts at 65544, and cells
+// 20000 and 20001 track retained input and EOF.
+fn stream_value(value: result, label: bytes) -> u64 needs { native } {
+    match value {
+        ok(n) { n }
+        err(code) { fault(label, code) }
+    }
+}
+
+fn transcode_page(n: u64, decode: bool, url: bool, last: bool) -> unit needs { native, stdout } {
+    let result_bytes = if decode {
+        codec_base64_decode(0, n, 65544, 65536, url, last && !url)
+    } else {
+        codec_base64_encode(0, n, 65544, 65536, url, !url)
+    };
+    let length = stream_value(result_bytes, "base64 error");
+    let sent = stream_value(packed_write(65544, length), "output error");
+}
+
+fn main() -> unit needs { args, native, stdin, stdout, stderr } {
+    let decode = equal(arg(0), "decode") || equal(arg(0), "decode-url");
+    let url = equal(arg(0), "encode-url") || equal(arg(0), "decode-url");
+    if argc() != 1 || (!decode && !url && !equal(arg(0), "encode")) {
+        let message = write_error("usage: base64 encode|decode|encode-url|decode-url\n");
+        process_exit(2)
+    };
+    let block = if decode { 65536 } else { 49152 };
+    while cell(20001) == 0 {
+        let kept = cell(20000);
+        let got = stream_value(packed_read(kept, wrap_sub(block + 1, kept)), "input error");
+        let available = wrap_add(kept, got);
+        if got == 0 {
+            transcode_page(available, decode, url, true);
+            let eof = put_cell(20001, 1);
+        } else {
+            if available > block {
+                transcode_page(block, decode, url, false);
+                let carry = packed_copy(0, block, 1);
+                let next = put_cell(20000, carry);
+            } else {
+                let next = put_cell(20000, available);
+            }
+        }
+    }
+}

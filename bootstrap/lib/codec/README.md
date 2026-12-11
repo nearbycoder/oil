@@ -110,3 +110,21 @@ Run `python3 -B tests/time_crc.py` for a local comparison on the current
 machine. It checks every output against an independent checksum, discards
 a warm-up and times 21 shuffled rounds including startup, regular file
 input and table generation.
+
+## Stream binary input
+
+The [Base64 filter](examples/base64.oil) uses fixed-size buffers and one
+lookahead byte, regardless of input length. From this directory on x64,
+choose a new output path and run
+
+```sh
+../../seeds/oil-linux-x64 build common.oil base64.oil examples/base64.oil -o ./base64
+printf 'hello' | ./base64 encode
+printf 'aGVsbG8=' | ./base64 decode
+```
+
+Use `encode-url` and `decode-url` for the unpadded URL alphabet.
+The filter adds no newline. On malformed data it exits 2 and reports
+a numeric codec error to stderr. Output already written by earlier
+pages cannot be recalled. A padded group that is followed by another
+page fails validation even when it lands exactly at a page boundary.
