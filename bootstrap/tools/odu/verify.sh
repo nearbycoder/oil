@@ -23,6 +23,7 @@ build() {
     done
 }
 
+build main
 build test
 build million
 verify() {
@@ -32,6 +33,7 @@ verify() {
     printf 'inode tests passed\n' | cmp - "$d/output"
     timeout 60 "$@" "$d/million-$target" >"$d/output"
     printf '1000000\n500000500000\n3000008\n' | cmp - "$d/output"
+    python3 check_cli.py "$@" "$d/main-$target"
     echo "Verified inode accounting and 1,000,000-pair replay on $target"
 }
 verify "$host"

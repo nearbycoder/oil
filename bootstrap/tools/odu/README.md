@@ -5,6 +5,36 @@ pair. It uses Oil and the Linux seed runtime. No allocator, C library or
 filesystem walker is required. The [general odu command](../../../tools/odu)
 continues to handle directory traversal and command-line options.
 
+## Running the example
+
+From the repository root on Linux x64, use the [record reader](main.oil)
+to sum a stream of device numbers, inode numbers and sizes. Use the ARM64
+seed on ARM64. The compiler creates a new output path.
+
+```sh
+bootstrap/seeds/oil-linux-x64 build bootstrap/tools/odu/inodes.oil \
+    bootstrap/tools/odu/main.oil -o ./odu-accumulate
+printf '1 7 100\n1 7 100\n2 7 300\n' | ./odu-accumulate --capacity 2
+```
+
+This prints `400`. The second record repeats a key. The third has the same
+inode on a different device and contributes its full size.
+
+Supply regular file or link metadata using GNU stat, for example
+`stat -c '%d %i %s' -- file1 file2 | ./odu-accumulate`. The example
+itself accepts metadata on stdin and never opens paths. It counts apparent
+bytes when the third field is a byte size. To sum allocated blocks, supply
+the block count as the third field instead.
+
+Each nonempty line must contain three unsigned decimal 64-bit fields
+separated by spaces or tabs. The reader accepts LF, CRLF or a final line
+without a newline and keeps partial fields across 4096-byte reads. It
+prints the full decimal sum, even when the high word is nonzero. The
+default limit is 65,536 distinct pairs. `--capacity N` accepts 1 to
+1,396,728 pairs after reserving 4,112 workspace cells for input and
+parsing. Invalid input, read errors and excess unique keys cause status 2
+and a diagnostic on stderr. No partial total goes to stdout.
+
 ## Using the table
 
 Build `inodes.oil` before the calling program. Allocate a non-overlapping
@@ -37,7 +67,12 @@ linear in capacity.
 
 ## Verification
 
-Run `bootstrap/tools/odu/verify.sh` from the repository root. On x64, set
+Run `bootstrap/tools/odu/verify.sh` from the repository root. The CLI
+needs [Oil 2c1d73d](https://github.com/nearbycoder/oil/tree/2c1d73d/bootstrap)
+or newer for buffered reads. The [CLI tests](check_cli.py) use Python 3.11+
+and GNU du to check shuffled records, wide totals, input failures, hard
+links, a symlink and a sparse file larger than 5 GiB.
+On x64, set
 `QEMU_AARCH64` to an absolute path to run ARM64 and check both compilers'
 output byte for byte. On ARM64 the corresponding variable is
 `QEMU_X86_64`. The [tests](test.oil) exercise full-hash collisions,

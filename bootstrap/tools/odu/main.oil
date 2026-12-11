@@ -1,0 +1,156 @@
+// Consume decimal device, inode and size records from stdin. Reserve
+// 0..4095 for input, 4096..4111 for the parser and 4112 onward for the set.
+fn record_error(message: bytes) -> unit needs { native } {
+    let ignored = fault(message, cell(4102));
+}
+
+fn finish_field() -> unit needs { native } {
+    if cell(4101) != 0 {
+        let field = cell(4099);
+        odu_store(wrap_add(4096, field), cell(4100));
+        odu_store(4099, wrap_add(field, 1));
+        odu_store(4100, 0);
+        odu_store(4101, 0)
+    }
+}
+
+fn finish_record() -> unit needs { native } {
+    finish_field();
+    if cell(4099) != 0 {
+        if cell(4099) != 3 {
+            record_error("expected three fields on line")
+        };
+        match odu_record(4112, cell(4096), cell(4097), cell(4098)) {
+            ok(fresh) {}
+            err(code) {
+                if code == 2 {
+                    record_error("inode capacity exceeded on line")
+                } else {
+                    record_error("invalid inode table on line")
+                }
+            }
+        };
+        odu_store(4099, 0)
+    };
+    odu_store(4102, wrap_add(cell(4102), 1))
+}
+
+fn record_byte(c: u64) -> unit needs { native } {
+    if cell(4103) != 0 && c != 10 {
+        record_error("expected LF after CR on line")
+    };
+    if c >= 48 && c <= 57 {
+        if cell(4099) >= 3 {
+            record_error("too many fields on line")
+        };
+        let value = cell(4100);
+        let digit = wrap_sub(c, 48);
+        if value > 1844674407370955161 || (value == 1844674407370955161 && digit > 5) {
+            record_error("integer overflow on line")
+        };
+        odu_store(4100, wrap_add(wrap_mul(value, 10), digit));
+        odu_store(4101, 1)
+    } else {
+        if c == 32 || c == 9 {
+            finish_field()
+        } else {
+            if c == 13 {
+                odu_store(4103, 1)
+            } else {
+                if c == 10 {
+                    odu_store(4103, 0);
+                    finish_record()
+                } else {
+                    record_error("invalid byte on line")
+                }
+            }
+        }
+    }
+}
+
+fn read_records() -> unit needs { native, stdin } {
+    odu_store(4102, 1);
+    while cell(4104) == 0 {
+        match read_cells(0, 4096) {
+            ok(n) {
+                if n == 0 {
+                    if cell(4103) != 0 {
+                        record_error("expected LF after CR on line")
+                    };
+                    finish_record();
+                    odu_store(4104, 1)
+                } else {
+                    for i in range(n) {
+                        record_byte(cell(i))
+                    }
+                }
+            }
+            err(code) {
+                let ignored = fault("stdin read failed with errno", code);
+            }
+        }
+    }
+}
+
+// Reuse the input buffer after EOF. Divide the exact two-word total by
+// ten in base 2^32 until the quotient fits the ordinary decimal writer.
+fn print_total() -> unit needs { native, stdout } {
+    odu_store(4096, odu_high(4112));
+    odu_store(4097, odu_low(4112));
+    odu_store(4098, 0);
+    while cell(4096) != 0 {
+        let high = cell(4096);
+        let low = cell(4097);
+        let top = wrap_add(wrap_mul(high % 10, 4294967296), low / 4294967296);
+        let bottom = wrap_add(wrap_mul(top % 10, 4294967296), low & 4294967295);
+        odu_store(cell(4098), 48 + (bottom % 10));
+        odu_store(4098, wrap_add(cell(4098), 1));
+        odu_store(4096, high / 10);
+        odu_store(4097, wrap_add(wrap_mul(top / 10, 4294967296), bottom / 10))
+    };
+    write(cell(4097));
+    for i in range(cell(4098)) {
+        let sent = emit_byte(cell(wrap_sub(wrap_sub(cell(4098), 1), i)));
+    };
+    print("")
+}
+
+fn capacity_argument(value: bytes) -> u64 {
+    fold i in range(len(value)) with n = 0 {
+        let c = byte_or(value, i, 0);
+        if n > 1398099 || c < 48 || c > 57 {
+            1398100
+        } else {
+            wrap_add(wrap_mul(n, 10), wrap_sub(c, 48))
+        }
+    }
+}
+
+fn main() -> unit needs { native, stdin, stdout, args } {
+    if argc() == 1 && equal(arg(0), "--help") {
+        print("Usage: odu-accumulate [--capacity N]");
+        print("Read unsigned decimal device, inode and size fields from stdin.");
+        print("Print the exact sum of the first size for each distinct pair.");
+        print("Capacity is 1..1396728 distinct pairs (default 65536).");
+        process_exit(0)
+    };
+    let capacity = if argc() == 0 {
+        65536
+    } else {
+        if argc() == 2 && equal(arg(0), "--capacity") {
+            capacity_argument(arg(1))
+        } else {
+            let ignored = fault("expected [--capacity N], argument count", argc());
+            0
+        }
+    };
+    match odu_reset(4112, capacity) {
+        ok(initialized) {
+            read_records();
+            print_total()
+        }
+        err(code) {
+            let ignored = fault("expected capacity 1..1396728 at argument", 2);
+        }
+    }
+}
