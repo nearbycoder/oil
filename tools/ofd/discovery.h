@@ -14,9 +14,17 @@ typedef struct {
     o_bool directory;
 } ofd_result;
 
+enum {
+    OFD_FILE = 1, OFD_DIR = 2, OFD_LINK = 4, OFD_SOCK = 8, OFD_PIPE = 16,
+    OFD_BLOCK = 32, OFD_CHAR = 64, OFD_EXEC = 128, OFD_EMPTY = 256
+};
+
 static struct {
-    ofd_strings roots, patterns;
+    ofd_strings roots, patterns, extensions;
     char *base;
+    o_bool glob, follow, same_fs, sized;
+    unsigned types;
+    o_num min_size, max_size;
     o_bool positional, search_path, pattern, absolute, full_path, hidden, prune;
     o_bool fixed, exact, quiet, errors, min_set, max_set, exact_set, limit_set;
     int casing; // 0 smart, 1 sensitive, -1 insensitive
@@ -98,11 +106,76 @@ static o_num o_fd_input(o_bytes root) {
     return ofd.status;
 }
 
+static o_num ofd_type(o_bytes value) {
+    static const struct {
+        const char *name;
+        char letter;
+        unsigned flag;
+    } kinds[] = {
+        {"file", 'f', OFD_FILE}, {"dir", 'd', OFD_DIR}, {"directory", 'd', OFD_DIR},
+        {"symlink", 'l', OFD_LINK}, {"socket", 's', OFD_SOCK}, {"pipe", 'p', OFD_PIPE},
+        {"block-device", 'b', OFD_BLOCK}, {"char-device", 'c', OFD_CHAR},
+        {"executable", 'x', OFD_EXEC | OFD_FILE}, {"empty", 'e', OFD_EMPTY},
+    };
+    for (size_t i = 0; i < sizeof kinds / sizeof *kinds; i++) {
+        if ((value.n == 1 && value.p[0] == kinds[i].letter) ||
+            (value.n == strlen(kinds[i].name) && !memcmp(value.p, kinds[i].name, value.n))) {
+            ofd.types |= kinds[i].flag;
+            return 0;
+        }
+    }
+    return ofd_error(2, "invalid file type");
+}
+
+static o_num ofd_size(o_bytes value) {
+    int sign = o_byte_or(value, 0, 0);
+    if (sign == '+' || sign == '-')
+        value = o_skip(value, 1);
+    size_t n = 0;
+    while (n < value.n && value.p[n] >= '0' && value.p[n] <= '9')
+        ++n;
+    o_result num = o_parse_u64(o_take(value, n));
+    o_bytes suffix = o_skip(value, n);
+    if (!num.ok || !suffix.n || suffix.n > 3)
+        return ofd_error(2, "invalid size");
+    char unit[4] = {0};
+    for (size_t i = 0; i < suffix.n; i++)
+        unit[i] = suffix.p[i] | 32;
+    if (strcmp(unit, "b")) {
+        const char *units = "kmgt";
+        const char *p = strchr(units, unit[0]);
+        if (!p || (unit[1] && strcmp(unit + 1, "b") && strcmp(unit + 1, "i") &&
+                   strcmp(unit + 1, "ib")))
+            return ofd_error(2, "invalid size unit");
+        for (const char *q = units; q <= p; q++) {
+            num = o_checked_mul(num.value, unit[1] == 'i' ? 1024 : 1000);
+            if (!num.ok)
+                return ofd_error(2, "size overflow");
+        }
+    }
+    if (!ofd.sized)
+        ofd.max_size = ~0ULL;
+    ofd.sized = 1;
+    if (sign != '-' && num.value > ofd.min_size)
+        ofd.min_size = num.value;
+    if (sign != '+' && num.value < ofd.max_size)
+        ofd.max_size = num.value;
+    return 0;
+}
+
 static o_num o_fd_option(o_bytes name, o_bytes value) {
 #define OFD_OPT(s) o_equal(name, O_BYTES(s))
     if (ofd.status)
         return ofd.status;
-    if (OFD_OPT("and")) {
+    if (OFD_OPT("type"))
+        return ofd_type(value);
+    if (OFD_OPT("size"))
+        return ofd_size(value);
+    if (OFD_OPT("extension")) {
+        while (value.n && value.p[0] == '.')
+            value = o_skip(value, 1);
+        ofd_push(&ofd.extensions, ofd_copy(value));
+    } else if (OFD_OPT("and")) {
         ofd_push(&ofd.patterns, ofd_copy(value));
     } else if (OFD_OPT("search-path")) {
         if (!value.n || ofd.positional)
@@ -141,8 +214,12 @@ static o_num o_fd_option(o_bytes name, o_bytes value) {
         ofd.fixed = 1;
     else if (OFD_OPT("exact"))
         ofd.exact = 1;
-    else if (OFD_OPT("regex"))
-        return 0; // default
+    else if (OFD_OPT("glob") || OFD_OPT("regex"))
+        ofd.glob = OFD_OPT("glob");
+    else if (OFD_OPT("follow") || OFD_OPT("no-follow"))
+        ofd.follow = OFD_OPT("follow");
+    else if (OFD_OPT("one-file-system"))
+        ofd.same_fs = 1;
     else if (OFD_OPT("full-path"))
         ofd.full_path = 1;
     else if (OFD_OPT("absolute-path") || OFD_OPT("relative-path"))
@@ -161,18 +238,90 @@ static o_num o_fd_option(o_bytes name, o_bytes value) {
     return ofd.status;
 }
 
-static pcre2_code *ofd_compile(const char *expr, uint32_t flags) {
+static pcre2_code *ofd_compile(const char *expr, uint32_t flags, o_bool required) {
     int error;
     PCRE2_SIZE offset;
-    pcre2_code *code = pcre2_compile((PCRE2_SPTR)expr, PCRE2_ZERO_TERMINATED,
-                                     PCRE2_UTF | PCRE2_MATCH_INVALID_UTF | flags, &error,
-                                     &offset, NULL);
-    if (!code) {
+    pcre2_code *code = pcre2_compile((PCRE2_SPTR)expr, PCRE2_ZERO_TERMINATED, flags, &error,
+                                    &offset, NULL);
+    if (!code && required) {
         PCRE2_UCHAR message[256];
         pcre2_get_error_message(error, message, sizeof message);
         ofd_error(1, (char *)message);
     }
     return code;
+}
+
+// Globs are byte-oriented and anchored. A complete ** component can cross
+// separators, including matching zero directories before the next component.
+static pcre2_code *ofd_glob(const char *s, uint32_t flags, o_bool required) {
+    size_t length = strlen(s);
+    if (length > (PTRDIFF_MAX - 8) / 10)
+        o_fail("glob too long");
+    char *expr = o_resize(NULL, 10 * length + 8);
+    char *out = stpcpy(expr, "\\A");
+    size_t groups = 0;
+    for (const char *p = s; *p; p++) {
+        if (*p == '*') {
+            if ((p == s || p[-1] == '/') && p[1] == '*' && (!p[2] || p[2] == '/')) {
+                if (p[2]) {
+                    out = stpcpy(out, "(?:.*/)?");
+                    p += 2;
+                } else {
+                    out = stpcpy(out, ".*");
+                    p++;
+                }
+            } else {
+                out = stpcpy(out, "[^/]*");
+                while (p[1] == '*')
+                    ++p;
+            }
+        } else if (*p == '?')
+            out = stpcpy(out, "[^/]");
+        else if (*p == '[') {
+            *out++ = '[';
+            if (p[1] == '!' || p[1] == '^') {
+                *out++ = '^';
+                ++p;
+            }
+            if (p[1] == ']')
+                *out++ = *++p;
+            while (p[1] && p[1] != ']') {
+                if (p[1] == '\\' || p[1] == '[')
+                    *out++ = '\\';
+                *out++ = *++p;
+            }
+            if (!p[1])
+                goto malformed;
+            *out++ = *++p;
+        } else if (*p == '{') {
+            groups++;
+            out = stpcpy(out, "(?:");
+        } else if (*p == '}') {
+            if (!groups)
+                goto malformed;
+            groups--;
+            *out++ = ')';
+        } else if (*p == ',' && groups)
+            *out++ = '|';
+        else {
+            if (*p == '\\' && !*++p)
+                goto malformed;
+            if (strchr("\\.^$|()[]{}*?+", *p))
+                *out++ = '\\';
+            *out++ = *p;
+        }
+    }
+    if (groups)
+        goto malformed;
+    strcpy(out, "\\z");
+    pcre2_code *code = ofd_compile(expr, flags | PCRE2_DOTALL, required);
+    free(expr);
+    return code;
+malformed:
+    free(expr);
+    if (required)
+        ofd_error(1, "invalid glob");
+    return NULL;
 }
 
 static o_bool ofd_matches(pcre2_code *code, const char *s) {
@@ -183,21 +332,24 @@ static o_bool ofd_matches(pcre2_code *code, const char *s) {
 }
 
 static void ofd_prepare(void) {
-    if ((ofd.fixed && ofd.exact) || (ofd.limit_set && ofd.quiet) ||
+    if (ofd.fixed + ofd.exact + ofd.glob > 1 || (ofd.limit_set && ofd.quiet) ||
         (ofd.exact_set && (ofd.min_set || ofd.max_set))) {
         ofd_error(2, "conflicting options");
         return;
     }
     if (!ofd.max_set && !ofd.exact_set)
         ofd.max_depth = ~0ULL;
-    if (!ofd.patterns.n)
-        return;
+    if ((ofd.types & OFD_EMPTY) && !(ofd.types & (OFD_FILE | OFD_DIR)))
+        ofd.types |= OFD_FILE | OFD_DIR;
     ofd.match = pcre2_match_data_create(1, NULL);
     if (!ofd.match)
         o_fail("could not allocate match data");
+    if (!ofd.patterns.n)
+        return;
     // One smart-case decision applies to the entire conjunction.
     int casing = ofd.casing;
-    pcre2_code *upper = ofd_compile("(?<!\\\\)\\p{Lu}", 0);
+    uint32_t utf = PCRE2_UTF | PCRE2_MATCH_INVALID_UTF;
+    pcre2_code *upper = ofd_compile("(?<!\\\\)\\p{Lu}", utf, 1);
     if (!upper)
         return;
     for (size_t i = 0; i < ofd.patterns.n; i++) {
@@ -209,18 +361,70 @@ static void ofd_prepare(void) {
     }
     pcre2_code_free(upper);
     uint32_t flags = casing == 1 ? 0 : PCRE2_CASELESS;
-    if (ofd.fixed || ofd.exact)
-        flags |= PCRE2_LITERAL;
-    else
-        flags |= PCRE2_UCP | PCRE2_DOLLAR_ENDONLY;
+    uint32_t syntax = ofd.fixed || ofd.exact ? PCRE2_LITERAL : PCRE2_UCP | PCRE2_DOLLAR_ENDONLY;
     ofd.regex = calloc(ofd.patterns.n, sizeof(*ofd.regex));
     if (!ofd.regex)
         o_fail("could not allocate patterns");
-    for (size_t i = 0; !ofd.status && i < ofd.patterns.n; i++)
-        ofd.regex[i] = ofd_compile(ofd.patterns.items[i], flags);
+    for (size_t i = 0; !ofd.status && i < ofd.patterns.n; i++) {
+        const char *s = ofd.patterns.items[i];
+        ofd.regex[i] = ofd.glob ? ofd_glob(*s ? s : "**", flags, 1)
+                                : ofd_compile(s, flags | utf | syntax, 1);
+    }
 }
 
-static o_bool ofd_selected(const char *name, const char *path) {
+static o_bool ofd_empty_dir(const char *path) {
+    DIR *dir = opendir(path);
+    if (!dir) {
+        ofd_io_error(path);
+        return 0;
+    }
+    struct dirent *entry;
+    errno = 0;
+    while ((entry = readdir(dir)))
+        if (strcmp(entry->d_name, ".") && strcmp(entry->d_name, ".."))
+            break;
+    o_bool empty = !entry && !errno;
+    closedir(dir);
+    return empty;
+}
+
+static o_bool ofd_metadata(const char *path, const struct stat *st) {
+    mode_t mode = st->st_mode;
+    if (ofd.types) {
+        unsigned type = S_ISDIR(mode) ? OFD_DIR : S_ISREG(mode) ? OFD_FILE :
+                        S_ISLNK(mode) ? OFD_LINK : S_ISFIFO(mode) ? OFD_PIPE :
+                        S_ISSOCK(mode) ? OFD_SOCK : S_ISBLK(mode) ? OFD_BLOCK :
+                        S_ISCHR(mode) ? OFD_CHAR : 0;
+        if (!(type & ofd.types))
+            return 0;
+        if ((ofd.types & OFD_EXEC) && access(path, X_OK))
+            return 0;
+        if ((ofd.types & OFD_EMPTY) &&
+            !(type == OFD_FILE ? st->st_size == 0 : type == OFD_DIR && ofd_empty_dir(path)))
+            return 0;
+    }
+    if (ofd.sized) {
+        struct stat target;
+        if (!S_ISREG(mode) && !(S_ISLNK(mode) && !stat(path, &target) && S_ISREG(target.st_mode)))
+            return 0;
+        if ((o_num)st->st_size < ofd.min_size || (o_num)st->st_size > ofd.max_size)
+            return 0;
+    }
+    return 1;
+}
+
+static o_bool ofd_selected(const char *name, const char *path, const struct stat *st) {
+    if (ofd.extensions.n) {
+        o_bool hit = 0;
+        size_t n = strlen(name);
+        for (size_t i = 0; !hit && i < ofd.extensions.n; i++) {
+            const char *ext = ofd.extensions.items[i];
+            size_t m = strlen(ext);
+            hit = n > m + 1 && name[n - m - 1] == '.' && !strcasecmp(name + n - m, ext);
+        }
+        if (!hit)
+            return 0;
+    }
     const char *s = ofd.full_path ? path : name;
     for (size_t i = 0; i < ofd.patterns.n; i++) {
         if (!ofd_matches(ofd.regex[i], s))
@@ -231,7 +435,7 @@ static o_bool ofd_selected(const char *name, const char *path) {
                 return 0;
         }
     }
-    return 1;
+    return ofd_metadata(path, st);
 }
 
 // Compare path components so a subtree stays next to its parent.
@@ -278,7 +482,34 @@ static o_bool ofd_done(void) {
     return ofd.status || (ofd.quiet && ofd.found) || (ofd.limit && ofd.found >= ofd.limit);
 }
 
-static void ofd_walk(const char *directory, const char *display, o_num depth) {
+typedef struct ofd_dir {
+    const struct ofd_dir *parent;
+    dev_t device;
+    ino_t inode;
+} ofd_dir;
+
+// Check only the current ancestry. A second alias of a directory is a valid
+// search result and has its own path for filtering and reporting.
+static o_bool ofd_stat(const char *path, const ofd_dir *parent, struct stat *st) {
+    if (lstat(path, st))
+        return 0;
+    if (!ofd.follow || !S_ISLNK(st->st_mode))
+        return 1;
+    struct stat target;
+    if (stat(path, &target))
+        return errno == ENOENT;
+    if (S_ISDIR(target.st_mode))
+        for (const ofd_dir *p = parent; p; p = p->parent)
+            if (p->device == target.st_dev && p->inode == target.st_ino) {
+                errno = ELOOP;
+                return 0;
+            }
+    *st = target;
+    return 1;
+}
+
+static void ofd_walk(const char *directory, const char *display, o_num depth,
+                     const ofd_dir *parent, const struct stat *info) {
     if (depth >= ofd.max_depth)
         return;
     DIR *dir = opendir(directory);
@@ -286,6 +517,7 @@ static void ofd_walk(const char *directory, const char *display, o_num depth) {
         ofd_io_error(directory);
         return;
     }
+    ofd_dir here = {parent, info->st_dev, info->st_ino};
     ofd_strings names = {0};
     struct dirent *entry;
     errno = 0;
@@ -304,15 +536,16 @@ static void ofd_walk(const char *directory, const char *display, o_num depth) {
         char *path = ofd_join(directory, name);
         char *shown = ofd_join(display, name);
         struct stat st;
-        if (lstat(path, &st))
+        if (!ofd_stat(path, &here, &st))
             ofd_io_error(path);
         else {
             o_bool child = S_ISDIR(st.st_mode);
-            o_bool match = depth + 1 >= ofd.min_depth && ofd_selected(name, path);
+            o_bool match = depth + 1 >= ofd.min_depth && ofd_selected(name, path, &st);
             if (match)
                 ofd_record(shown, child);
-            if (child && !(ofd.prune && match) && !ofd_done())
-                ofd_walk(path, shown, depth + 1);
+            if (child && !(ofd.prune && match) && (!ofd.same_fs || st.st_dev == here.device) &&
+                !ofd_done())
+                ofd_walk(path, shown, depth + 1, &here, &st);
         }
         free(shown);
         free(path);
@@ -347,7 +580,7 @@ static void ofd_search(void) {
         }
         if (path && !stat(path, &st) && S_ISDIR(st.st_mode)) {
             valid = 1;
-            ofd_walk(path, ofd.absolute ? path : implicit ? "" : root, 0);
+            ofd_walk(path, ofd.absolute ? path : implicit ? "" : root, 0, NULL, &st);
         } else
             fprintf(stderr, "ofd: %s: invalid search directory\n", root);
         free(path);
@@ -374,6 +607,7 @@ static o_num o_fd_finish(void) {
     free(ofd.base);
     ofd_clear(&ofd.patterns);
     ofd_clear(&ofd.roots);
+    ofd_clear(&ofd.extensions);
     o_num status = ofd.status ? ofd.status : ofd.quiet && !ofd.found;
     ofd = (typeof(ofd)){0};
     return status;
