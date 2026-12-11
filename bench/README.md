@@ -13,48 +13,46 @@ Only the eleven tasks below were timed. Lower wall times are better.
 
 | Workload | Oil | Blood | Native | Blood / Oil |
 |---|---:|---:|---:|---:|
-| [Count, 1 in 17](../tools/ogrep/main.oil) | ogrep 2.404 | bgrep 2.719 | rg 3.280 | 1.13× |
-| [Count, 1 in 2](../tools/ogrep/main.oil) | ogrep 4.177 | bgrep 5.023 | rg 6.702 | 1.20× |
-| [Numbered lines](../tools/ogrep/main.oil) | ogrep 2.734 | bgrep 3.251 | rg 6.287 | 1.19× |
-| [List regular files](../tools/ofd/main.oil) | ofd 2.405 | bfd 1.569 | fd 5.174 | 0.65× |
-| [List .rs files](../tools/ofd/main.oil) | ofd 1.674 | bfd 1.485 | fd 5.307 | 0.89× |
-| [Allocated KiB](../tools/odu/main.oil) | odu 5.916 | bdu 7.003 | du 6.548 | 1.18× |
-| [Apparent bytes](../tools/odu/main.oil) | odu 6.718 | bdu 7.798 | du 7.763 | 1.16× |
-| [JSON paths](../tools/ojq/main.oil) | ojq 12.115 | bjq 13.449 | jq 158.506 | 1.11× |
-| [JSON names](../tools/ojq/main.oil) | ojq 11.727 | bjq 13.236 | jq 161.045 | 1.13× |
-| [Sum TSV column 1](../tools/oawk/main.oil) | oawk 4.491 | bawk 3.176 | gawk 17.042 | 0.71× |
-| [Sum CSV column 3](../tools/oawk/main.oil) | oawk 28.537 | bawk 18.060 | gawk 80.139 | 0.63× |
+| [Count, 1 in 17](../tools/ogrep/main.oil) | ogrep 2.448 | bgrep 2.824 | rg 3.358 | 1.15× |
+| [Count, 1 in 2](../tools/ogrep/main.oil) | ogrep 4.281 | bgrep 5.202 | rg 6.714 | 1.22× |
+| [Numbered lines](../tools/ogrep/main.oil) | ogrep 2.913 | bgrep 3.456 | rg 6.404 | 1.19× |
+| [List regular files](../tools/ofd/main.oil) | ofd 1.467 | bfd 1.819 | fd 5.962 | 1.24× |
+| [List .rs files](../tools/ofd/main.oil) | ofd 1.364 | bfd 1.611 | fd 5.741 | 1.18× |
+| [Allocated KiB](../tools/odu/main.oil) | odu 11.918 | bdu 12.312 | du 12.065 | 1.03× |
+| [Apparent bytes](../tools/odu/main.oil) | odu 11.158 | bdu 12.265 | du 12.219 | 1.10× |
+| [JSON paths](../tools/ojq/main.oil) | ojq 11.845 | bjq 13.193 | jq 155.579 | 1.11× |
+| [JSON names](../tools/ojq/main.oil) | ojq 12.531 | bjq 14.186 | jq 169.811 | 1.13× |
+| [Sum TSV column 1](../tools/oawk/main.oil) | oawk 1.726 | bawk 3.402 | gawk 18.217 | 1.97× |
+| [Sum CSV column 3](../tools/oawk/main.oil) | oawk 8.633 | bawk 18.826 | gawk 83.551 | 2.18× |
 
-Oil had a lower median wall time than Blood on 7 of 11 workloads and a
-lower median than the native reference on all 11. Each participant passed
-the output check. See the [31 samples per entry](results/commands.json)
-and the [paired gap and resource report](results/command-gaps.md).
+The table shows the last of three full runs. Oil had a lower median wall
+time than Blood on all 11 tasks in each run, up from 7 in the
+[prior CLI study](results/previous-cli.json) and 4 in the
+[first CLI study](results/previous-commands.json). The new oawk batches
+eligible numeric updates and ofd streams large listings. See the
+[research, profiles and limits](optimization.md) and [paired comparisons
+with both Blood and native tools](results/command-gaps.md).
 
-Three workloads changed leaders since the [first CLI study](results/previous-commands.json).
-Numbered search finished before Blood in 31 of 31 rounds. The raw JSON path
-and name projections did so in 30 and 31 rounds respectively. The new
-[projection scanner](../tools/ojq/projection.h) handles supported literal
-paths over complete records. Other filters and uncertain input still use
-libjq. These results do not measure arbitrary jq filters.
+### Results to watch
 
-### Where Oil still trails Blood
+[Run 1](results/previous-run1.json) and [run 3](results/commands.json)
+had lower Oil medians than the native programs in all eleven tasks.
+In [run 2](results/previous-run2.json), GNU du led on allocated disk
+space. The latest interval for that task includes zero against both
+competitors. All three runs used the same executables, inputs and commands.
 
-| Query | Extra median wall time | Next experiment |
-|---|---:|---|
-| oawk CSV field 3 | 10.477 ms | Measure delimiter scanning separately from number conversion, then test a vectorized separator search. |
-| oawk TSV field 1 | 1.315 ms | Profile per-record dispatch and field creation on a read-only scalar rule. |
-| ofd all regular files | 0.836 ms | Measure time in path formatting and batch sorting after the reduction in metadata calls. |
-| ofd .rs files | 0.189 ms | Test earlier extension rejection before constructing full paths, retaining the fallback for unknown entry types. |
-
-Oil won only 1 of 31 rounds on the extension query and none on the other
-three. Disk usage was faster, though GNU du used 1,604 KiB peak RSS
-against 1,900–1,904 KiB for odu. Both tools and Blood also saw lower disk
-times across studies, so that change cannot be attributed to Oil alone.
+Four Oil wall times triggered the 5% regression warning in run 3 against
+the prior study. Both disk queries, numbered search and JSON names used
+unchanged Oil executables. Keep investigating the absolute slowdown even
+where Oil leads. The [JSON scanner](../tools/ojq/projection.h) handles
+literal paths over complete records. Other filters and uncertain input
+still use libjq.
 
 Reproduce with `python3 bench/run.py --cli --fetch-blood --runs 31 --core 6`
 using an available logical CPU. Check source identities, arguments and medians
-with `python3 bench/report.py --cli`. The historical gap report uses
-`python3 bench/gaps.py --baseline bench/results/previous-commands.json --markdown --details`.
+with `python3 bench/report.py --cli`. Generate the historical comparison with
+`python3 bench/gaps.py --baseline bench/results/previous-cli.json --markdown --details`.
+Its exit status is 1 because four regression warnings remain active.
 
 ## Focused programs
 
@@ -149,8 +147,8 @@ on every workload. For each accepted change retain its results, output
 verification and the reason for any new losses.
 
 `--details` adds CPU and peak memory medians for all participants and the
-previous Oil build. It also pairs Oil with Blood **within each shuffled
-round**. The median of those differences can differ from subtracting the two
+previous Oil build. It pairs Oil with Blood and the native tool **within each shuffled
+round** and flags slowdowns with matching Oil executable hashes. The median of those differences can differ from subtracting the two
 medians in the main table. The interval uses the two-sided binomial sign
 test for the median difference, with at least 95% coverage under independent
 rounds and a common median. For 31 rounds it spans the 10th through 22nd
@@ -158,6 +156,6 @@ ordered differences. Fewer than six rounds cannot supply finite bounds.
 Ties count separately. Shared machine load and serial correlation can affect
 the interval. It is descriptive and does not change the regression rule.
 
-The [open performance gaps](#where-oil-still-trails-blood) are based on
+The [results to watch](#results-to-watch) are based on
 the latest general command study. Rerun the full correctness suite before
 counting an improvement.
