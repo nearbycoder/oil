@@ -87,3 +87,70 @@ fn raster_line(s: u64, x0: u64, y0: u64, x1: u64, y1: u64, argb: u64) -> result 
         ok(n & 16383)
     }
 }
+
+// Integer square root of a squared radius below 2^30. Each step tries
+// one bit, storing the next bit above the 16-bit partial root.
+fn raster_root15(n: u64) -> u64 {
+    fold i in range(15) with state = 1073741824 {
+        let bit = state / 65536;
+        let root = state & 65535;
+        let test = wrap_add(root, bit);
+        let selected = if wrap_mul(test, test) <= n { test } else { root };
+        wrap_add(selected, wrap_mul(bit / 2, 65536))
+    }
+}
+
+fn raster_arc_row(s: u64, y: u64, x: u64, outer: u64, hole: u64, argb: u64) -> u64 needs { native } {
+    let w = raster_width(s);
+    let first = raster_min(w, sat_sub(x, wrap_add(32768, outer)));
+    let end = raster_min(w, sat_sub(wrap_add(x, outer), 32767));
+    let start = raster_at(s, 0, y);
+    if hole == 0 {
+        let n = wrap_sub(end, first);
+        raster_span(wrap_add(start, first), n, argb);
+        n
+    } else {
+        // Hole is the inner radius plus one. Its interval is closed.
+        let left = raster_min(w, sat_sub(x, wrap_add(32767, hole)));
+        let right = raster_min(w, sat_sub(wrap_add(x, hole), 32768));
+        let a = wrap_sub(left, first);
+        let b = wrap_sub(end, right);
+        raster_span(wrap_add(start, first), a, argb);
+        raster_span(wrap_add(start, right), b, argb);
+        wrap_add(a, b)
+    }
+}
+
+// Thickness greater than radius fills the disk. All tests use exact
+// squared distances to integer pixel centers and a closed outer edge.
+fn raster_ring(s: u64, x: u64, y: u64, radius: u64, thickness: u64, argb: u64) -> result needs { native } {
+    let code = raster_box_error(s, x, y, radius, thickness, argb);
+    if code != 0 {
+        err(code & 7)
+    } else {
+        if radius > 32767 {
+            err(2)
+        } else {
+            let cx = wrap_add(x, 32768);
+            let cy = wrap_add(y, 32768);
+            let top = raster_max(32768, sat_sub(cy, radius));
+            let end = raster_min(wrap_add(32768, raster_height(s)), wrap_add(wrap_add(cy, radius), 1));
+            let inner = sat_sub(radius, thickness);
+            let total = fold i in range(sat_sub(end, top)) with count = 0 {
+                let row = wrap_add(top, i);
+                let dy = wrap_sub(raster_max(row, cy), raster_min(row, cy));
+                let d2 = wrap_mul(dy, dy);
+                let span = raster_root15(wrap_sub(wrap_mul(radius, radius), d2));
+                let hole = if thickness <= radius && dy <= inner {
+                    wrap_add(1, raster_root15(wrap_sub(wrap_mul(inner, inner), d2)))
+                } else { 0 };
+                wrap_add(count, raster_arc_row(s, wrap_sub(row, 32768), cx, span, hole, argb))
+            };
+            ok(total & 33554431)
+        }
+    }
+}
+
+fn raster_disk(s: u64, x: u64, y: u64, radius: u64, argb: u64) -> result needs { native } {
+    raster_ring(s, x, y, radius, 65535, argb)
+}

@@ -114,11 +114,25 @@ def lines():
     case((5, DST, 0, 0, 0, -32769, INK), SIGN + 2)
 
 
+def rings():
+    circles = [(0, 0, 0), (0, -32768, 32767), (-32767, 0, 32767),
+               (32767, 4, 32767), (0, 32767, 32765), (6, 4, 4)]
+    circles.extend((rng.randint(-W, 2 * W), rng.randint(-H, 2 * H), r) for r in range(30))
+    for x, y, r in circles:
+        for thickness in [0, 1, r, r + 1, 65535]:
+            hole = (r - thickness) ** 2 if thickness <= r else -1
+            painted((6, DST, x, y, r, thickness, INK),
+                    lambda a, b: hole < (a - x) ** 2 + (b - y) ** 2 <= r ** 2)
+    case((6, DST, 0, 0, 32768, 1, INK), SIGN + 2)
+    case((6, DST, 0, 0, 1, MASK, INK), SIGN + 2)
+
+
 def verify():
     surfaces()
     views()
     fills()
     lines()
+    rings()
     command = sys.argv[1:]
     got = subprocess.check_output(command, input=bytes(payload), timeout=30)
     assert len(got) == len(expected) * OUT.size, (len(got), len(expected))
