@@ -64,6 +64,15 @@ CASES = [
     (["BEGIN {while() print 2}"], ""),
     (["BEGIN {for(i=0;) print 1}"], ""),
     (["BEGIN {do print 1}"], ""),
+    (["BEGIN {nextfile}"], ""),
+    (["END {if (0) nextfile}"], ""),
+    (["BEGINFILE {next}"], ""),
+    (["ENDFILE {nextfile}"], ""),
+    (["BEGINFILE {print FILENAME,ARGIND,NR,FNR,NF} ENDFILE {print NR,FNR}"], "a\nb\n"),
+    (["{print $0;nextfile} ENDFILE {print ARGIND,FNR}", "-", "-"], "a\nb\n"),
+    (["BEGINFILE {if (ARGIND==1) nextfile} {print $0}", "-", "-"], "a\nb\n"),
+    (["BEGIN {delete ARGV} {print ARGIND,FILENAME,$0}", "ignored"], "stdin\n"),
+    (['BEGIN {ARGV[ARGC++]="-"} {print ARGC,ARGIND,FILENAME,$0}'], "stdin\n"),
 ]
 
 
@@ -90,7 +99,44 @@ def check():
         script.write_text("{print FILENAME,FNR,NR,key,$1}")
         left.write_text("one\ntwo\n")
         right.write_text("three\n")
-        extra = [(["-f", str(script), str(left), "key=42", str(right)], "")]
+        empty, missing = Path(tmp) / "empty", Path(tmp) / "missing"
+        empty.touch()
+        files = [str(left), str(empty), str(right)]
+        extra = [
+            (["-f", str(script), str(left), "key=42", str(right)], ""),
+            ([
+                'BEGINFILE {print "open",ARGIND,FILENAME,NR,FNR,NF,$0} '
+                'ENDFILE {print "close",ARGIND,FILENAME,NR,FNR,NF,$0} END {print NR,$0}',
+                *files,
+            ], ""),
+            (["ENDFILE {print NR,FNR,NF,$0} END {print $0}", *files[:2]], ""),
+            ([
+                'BEGINFILE {if (ARGIND==1) nextfile} BEGINFILE {print "again",ARGIND} '
+                'ENDFILE {print ARGIND,FNR} END {print NR}', *files,
+            ], ""),
+            ([
+                '{while(1) {print ARGIND,FNR,$0; nextfile}} {print "ignored"} '
+                'ENDFILE {print "close",FNR} END {print NR}', *files,
+            ], ""),
+            ([
+                'BEGINFILE {print ARGIND,ERRNO; if (ERRNO) nextfile} '
+                'ENDFILE {print "close",ARGIND} END {print NR}',
+                str(missing), str(left), tmp, str(right),
+            ], ""),
+            ([
+                'BEGINFILE {print ARGIND,ERRNO} ENDFILE {print "close"} END {print NR}',
+                str(left), str(missing),
+            ], ""),
+            ([
+                'BEGIN {delete ARGV[2]} {print ARGIND,ARGV[ARGIND],$0; ARGV[3]=ARGV[1]} '
+                'END {print ARGC,length(ARGV),(2 in ARGV)}', *files,
+            ], ""),
+        ]
+        for action in ("BEGINFILE", "", "ENDFILE"):
+            extra.append(([
+                action + ' {print "exit",ARGIND,FNR; exit 7} '
+                'ENDFILE {print "close"} END {print "end",NR}', *files,
+            ], ""))
         for args, data in CASES + extra:
             replies = []
             for command in ("gawk", exe):

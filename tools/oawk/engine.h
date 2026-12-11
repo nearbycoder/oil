@@ -2,6 +2,7 @@
 // generated C expressions or external interpreter. Programs are parsed once.
 #pragma once
 #include <ctype.h>
+#include <errno.h>
 #include <math.h>
 #include <regex.h>
 #include <setjmp.h>
@@ -9,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 typedef struct aw_block {
     struct aw_block *prev;
@@ -45,6 +47,8 @@ enum {
     AW_RULE,
     AW_BEGIN,
     AW_END,
+    AW_BEGINFILE,
+    AW_ENDFILE,
     AW_INC,
     AW_DEC,
     AW_NEG,
@@ -67,6 +71,7 @@ enum {
     AW_REGEX,
     AW_IF,
     AW_NEXT,
+    AW_NEXTFILE,
     AW_EXIT,
     AW_CONCAT,
     AW_ARRAY,
@@ -86,6 +91,7 @@ static struct {
     aw_var *buckets[1021];
     int skipping, done, exit_status;
     int parsing, loop_depth, jump;
+    int phase, has_beginfile, stdin_used;
     aw_var *vars, *fs, *ofs, *ors, *nr, *fnr, *nf, *filename;
     aw_var *argc, *argv, *argind;
     const char *cursor, *word;
@@ -635,9 +641,12 @@ static aw_node *aw_stmt(void) {
         stmt->a = aw_expr(1);
         if (stmt->a->op != AW_ARRAY && stmt->a->op != AW_WORD)
             aw_fail("expected array after delete");
-    } else if (aw_keyword("next")) {
+    } else if (aw_keyword("next") || aw_keyword("nextfile")) {
+        int op = aw_keyword("next") ? AW_NEXT : AW_NEXTFILE;
+        if (aw.phase != AW_RULE && !(aw.phase == AW_BEGINFILE && op == AW_NEXTFILE))
+            aw_fail("invalid next or nextfile in this action");
         aw_next();
-        stmt = aw_new(AW_NEXT);
+        stmt = aw_new(op);
     } else if (aw_keyword("exit")) {
         aw_next();
         stmt = aw_new(AW_EXIT);
@@ -686,10 +695,18 @@ static void aw_parse(void) {
         if (aw_take(';'))
             continue;
         aw_node *r = aw_new(AW_RULE);
-        if (aw_keyword("BEGIN") || aw_keyword("END")) {
-            r->op = aw_keyword("BEGIN") ? AW_BEGIN : AW_END;
+        if (aw_keyword("BEGIN"))
+            r->op = AW_BEGIN;
+        else if (aw_keyword("END"))
+            r->op = AW_END;
+        else if (aw_keyword("BEGINFILE")) {
+            r->op = AW_BEGINFILE;
+            aw.has_beginfile = 1;
+        } else if (aw_keyword("ENDFILE"))
+            r->op = AW_ENDFILE;
+        aw.phase = r->op;
+        if (r->op != AW_RULE)
             aw_next();
-        }
         if (r->op != AW_BEGIN)
             aw.reads = 1;
         if (r->op == AW_RULE && aw.token != '{') {
@@ -1084,8 +1101,8 @@ static void aw_exec(aw_node *n) {
         aw_exec(aw_truth(aw_eval(n->a)) ? n->b : n->c);
         return;
     }
-    if (n->op == AW_NEXT) {
-        aw.skipping = 1;
+    if (n->op == AW_NEXT || n->op == AW_NEXTFILE) {
+        aw.skipping = n->op;
         return;
     }
     if (n->op == AW_EXIT) {
@@ -1202,12 +1219,7 @@ static o_num o_awk_init(o_bytes program) {
     aw_run(AW_BEGIN);
     return 0;
 }
-static void aw_read_file(const char *s) {
-    aw.file = !strcmp(s, "-") ? stdin : fopen(s, "r");
-    if (!aw.file)
-        aw_fail("could not open input");
-    aw_set(aw.filename, aw_str(s));
-    aw_set(aw.fnr, aw_num(0));
+static void aw_read_records(void) {
     ssize_t n;
     while ((n = getline(&aw.line, &aw.line_cap, aw.file)) >= 0) {
         if (n && aw.line[n - 1] == '\n')
@@ -1219,12 +1231,45 @@ static void aw_read_file(const char *s) {
         aw_clear(&aw.temp);
         aw_split(aw.line);
         aw_run(AW_RULE);
-        if (aw.done)
+        if (aw.done || aw.skipping == AW_NEXTFILE)
             break;
     }
     if (ferror(aw.file))
         aw_fail("read failed");
-    if (aw.file != stdin)
+}
+static void aw_read_file(const char *s) {
+    aw.file = !strcmp(s, "-") ? stdin : fopen(s, "r");
+    int error = aw.file ? 0 : errno;
+    // Repeating "-" opens an empty input, even when nextfile discarded stdin
+    // before its first record. Never drain an unbounded pipe just to skip it.
+    int repeated_stdin = aw.file == stdin && aw.stdin_used;
+    if (aw.file == stdin)
+        aw.stdin_used = 1;
+    struct stat info;
+    if (aw.file && !fstat(fileno(aw.file), &info) && S_ISDIR(info.st_mode))
+        error = EISDIR;
+    aw_set(aw.filename, aw_str(s));
+    aw_set(aw.fnr, aw_num(0));
+    aw_set(aw_lookup("ERRNO"), aw_str(error ? strerror(error) : ""));
+    // Without BEGINFILE, an empty input preserves the last record for END.
+    if (aw.has_beginfile) {
+        aw_clear(&aw.temp);
+        aw.count = 0;
+        aw_set(aw.nf, aw_num(0));
+    }
+    aw_run(AW_BEGINFILE);
+    if (!aw.done && aw.skipping != AW_NEXTFILE) {
+        if (error == EISDIR)
+            fprintf(stderr, "oawk: skipping directory '%s'\n", s);
+        else if (error)
+            aw_fail("could not open input");
+        else if (!repeated_stdin)
+            aw_read_records();
+    }
+    // A skipped but successfully opened file still gets its closing action.
+    if (!error && !aw.done)
+        aw_run(AW_ENDFILE);
+    if (aw.file && aw.file != stdin)
         fclose(aw.file);
     aw.file = NULL;
 }
