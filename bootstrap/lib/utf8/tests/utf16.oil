@@ -1,0 +1,53 @@
+fn expect(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(n) { if n != expected { let ignored = fault("incorrect UTF-16 position", n); } }
+        err(code) { let ignored = fault("unexpected error", code); }
+    }
+}
+
+fn reject(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(n) { let ignored = fault("unexpected position", n); }
+        err(code) { if code != expected { let ignored = fault("unexpected error", code); } }
+    }
+}
+
+fn main() -> unit needs { native, args, fs } {
+    if utf8_utf16_width(65535) != 1 || utf8_utf16_width(65536) != 2
+        || utf8_utf16_width(55296) != 0 || utf8_utf16_width(1114112) != 0 {
+        let ignored = fault("UTF-16 width", 0);
+    };
+    expect(utf8_utf16_offset(4194304, 0, 0), 0);
+    expect(utf8_utf16_index(4194304, 0, 0), 0);
+    reject(utf8_utf16_offset(0, 1, 18446744073709551615), 1);
+    reject(utf8_utf16_index(18446744073709551615, 1, 0), 1);
+    let bad = put_cell(1, 128);
+    reject(utf8_utf16_index(0, 2, 0), 2);
+    reject(utf8_utf16_offset(0, 2, 0), 2);
+    let size = match file_read(arg(0), 4, 4194300) {
+        ok(n) { n }
+        err(code) { fault("fixture read failed", code) }
+    };
+    let set = put_cell(0, 4);
+    while cell(0) < wrap_add(size, 4) {
+        let bytes = cell(cell(0));
+        let units = cell(wrap_add(cell(0), 1));
+        let base = wrap_add(cell(0), 2);
+        let table = wrap_add(base, bytes);
+        let limit = wrap_add(table, wrap_add(units, 1));
+        for i in range(wrap_add(units, 1)) {
+            let offset = cell(wrap_add(table, i));
+            if offset == 255 { reject(utf8_utf16_offset(base, bytes, i), 2) } else {
+                expect(utf8_utf16_offset(base, bytes, i), offset);
+                expect(utf8_utf16_index(base, bytes, offset), i)
+            }
+        };
+        reject(utf8_utf16_offset(base, bytes, wrap_add(units, 1)), 1);
+        for j in range(bytes) {
+            if utf8_continuation(cell(wrap_add(base, j))) {
+                reject(utf8_utf16_index(base, bytes, j), 2)
+            }
+        };
+        let next = put_cell(0, limit);
+    }
+}

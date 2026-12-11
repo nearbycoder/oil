@@ -159,6 +159,26 @@ def transform_cases(folder):
     return result
 
 
+def utf16_cases(folder):
+    data = bytearray()
+    rng = random.Random(888)
+    samples = ["", "\0", "𐐨𐐨雪", "A🐈🥷🏽e\u0301", "a" * 250 + "🙂"]
+    for _ in range(250):
+        samples.append("".join(rng.choices("a雪🥷𐐨ßç⛄\u0301\x00", k=rng.randrange(31))))
+    for text in samples:
+        raw = text.encode()
+        units = len(text.encode("utf-16-le")) // 2
+        offsets = bytearray([255]) * (units + 1)
+        for i in range(len(text) + 1):
+            offsets[len(text[:i].encode("utf-16-le")) // 2] = len(text[:i].encode())
+        data.extend((len(raw), units))
+        data.extend(raw)
+        data.extend(offsets)
+    path = folder / "utf16.bin"
+    path.write_bytes(data)
+    return [([path], b"", b"", 0, b"")]
+
+
 def main():
     with tempfile.TemporaryDirectory() as directory:
         folder = Path(directory)
@@ -189,6 +209,7 @@ def main():
         folding = ["codec", "unicode/fold_data", "unicode/full_data", "casefold"]
         check_program(folder, "full", folding, [([], full, b"", 0, b"")])
         check_program(folder, "transform", folding + ["validate", "transform"], transform_cases(folder))
+        check_program(folder, "utf16", ["codec", "validate", "utf16"], utf16_cases(folder))
         digest = (HERE / "unicode/grapheme.sha256").read_text().strip()
         check_program(folder, "properties", ["unicode/grapheme_data"], [([], digest, b"", 0, b"")])
 

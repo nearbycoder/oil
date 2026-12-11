@@ -1,0 +1,56 @@
+// A supplementary scalar occupies a surrogate pair in UTF-16. A single
+// high or low surrogate is never a valid UTF-8 scalar.
+export fn utf8_utf16_width(scalar: u64) -> u64 {
+    if utf8_width(scalar) == 0 { 0 } else {
+        if scalar < 65536 { 1 } else { 2 }
+    }
+}
+
+fn utf8_utf16_index(base: u64, size: u64, offset: u64) -> result needs { native } {
+    if !utf8_span(base, size) || offset > size { err(1) } else {
+        match utf8_validate(base, size) {
+            ok(count) {
+                if offset != size && utf8_continuation(cell(wrap_add(base, offset))) {
+                    err(2)
+                } else {
+                    let units = fold i in range(offset) with n = 0 {
+                        let b = cell(wrap_add(base, i));
+                        if utf8_continuation(b) { n } else {
+                            wrap_add(n, if b >= 240 { 2 } else { 1 })
+                        }
+                    };
+                    ok(units & 8388607)
+                }
+            }
+            err(at) { err(2) }
+        }
+    }
+}
+
+fn utf8_utf16_offset(base: u64, size: u64, units: u64) -> result needs { native } {
+    if !utf8_span(base, size) || units > size { err(1) } else {
+        match utf8_validate(base, size) {
+            ok(count) {
+                // Preserve the byte position after the high surrogate and
+                // defer advancing it until the low surrogate is consumed.
+                let state = fold i in range(units) with cursor = 0 {
+                    let pos = cursor / 2;
+                    if pos >= size {
+                        wrap_mul(wrap_add(size, 1), 2)
+                    } else {
+                        let width = utf8_lead_width(cell(wrap_add(base, pos)));
+                        if width == 4 && (cursor & 1) == 0 { cursor | 1 } else {
+                            wrap_mul(wrap_add(pos, width), 2)
+                        }
+                    }
+                };
+                if state / 2 > size { err(1) } else {
+                    if (state & 1) != 0 { err(2) } else {
+                        ok((state / 2) & 8388607)
+                    }
+                }
+            }
+            err(at) { err(2) }
+        }
+    }
+}
