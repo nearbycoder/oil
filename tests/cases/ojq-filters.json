@@ -70,5 +70,77 @@
     "args": [".rows[].id"],
     "stdin": "{\"rows\":[{\"id\":5},{\"id\":6},\"unavailable\",{\"id\":7}]}\n",
     "status": 5
+  },
+  {
+    "name": "Rank active jobs by descending priority and name",
+    "args": ["map(select(.active)) | sort_by(-.priority, .name) | map(.name)"],
+    "stdin": "[{\"name\":\"lint\",\"active\":true,\"priority\":2},{\"name\":\"ship\",\"active\":false,\"priority\":5},{\"name\":\"build\",\"active\":true,\"priority\":2},{\"name\":\"test\",\"active\":true,\"priority\":3}]\n",
+    "status": 0
+  },
+  {
+    "name": "Summarize unsorted requests by service",
+    "args": ["group_by(.service) | map({service: .[0].service, count: length, total: (map(.ms) | add), slowest: max_by(.ms).id})"],
+    "stdin": "[{\"service\":\"web\",\"id\":1,\"ms\":30},{\"service\":\"db\",\"id\":2,\"ms\":80},{\"service\":\"web\",\"id\":3,\"ms\":42}]\n[]\n",
+    "status": 0
+  },
+  {
+    "name": "Accumulate signed stock changes by SKU",
+    "args": ["reduce .[] as $row ({}; .[$row.sku] += $row.delta)"],
+    "stdin": "[{\"sku\":\"A.4\",\"delta\":8},{\"sku\":\"B\",\"delta\":1},{\"sku\":\"A.4\",\"delta\":-3},{\"sku\":\"B\",\"delta\":-1}]\n[]\n",
+    "status": 0
+  },
+  {
+    "name": "Normalize and deduplicate tags from multiple posts",
+    "args": ["[.[].tags[]? | ascii_downcase] | unique | join(\", \")"],
+    "stdin": "[{\"tags\":[\"Dev\",\"jq\"]},{},{\"tags\":[\"dev\",\"JSON\",\"JQ\"]}]\n",
+    "status": 0
+  },
+  {
+    "name": "Build a lookup table and join orders to customers",
+    "args": ["INDEX(.customers[]; .id) as $index | .orders[] | {id, buyer: $index[.customer].name}"],
+    "stdin": "{\"customers\":[{\"id\":\"c1\",\"name\":\"Ira\"},{\"id\":\"c2\",\"name\":\"Lea\"}],\"orders\":[{\"id\":8,\"customer\":\"c2\"},{\"id\":9,\"customer\":\"c3\"},{\"id\":10,\"customer\":\"c1\"}]}\n",
+    "status": 0
+  },
+  {
+    "name": "Convert matching environment entries into numeric settings",
+    "args": ["with_entries(select(.key | startswith(\"APP_\")) | .key |= (ltrimstr(\"APP_\") | ascii_downcase) | .value |= tonumber)"],
+    "stdin": "{\"APP_PORT\":\"8080\",\"DEBUG\":\"true\",\"APP_RETRIES\":\"0\"}\n",
+    "status": 0
+  },
+  {
+    "name": "Extract and total bytes from matching access log lines",
+    "args": ["[.[] | capture(\"^(?<route>/[^ ]+) (?<bytes>[0-9]+)$\")] | group_by(.route) | map({route: .[0].route, bytes: (map(.bytes | tonumber) | add)})"],
+    "stdin": "[\"/api 40\",\"bad line\",\"/home 12\",\"/api 2\"]\n",
+    "status": 0
+  },
+  {
+    "name": "Compute invoice totals using a filter argument",
+    "args": ["def total(f): map(f) | add // 0; .invoices[] | {id, cents: (.lines | total(.qty * .price))}"],
+    "stdin": "{\"invoices\":[{\"id\":\"a\",\"lines\":[{\"qty\":2,\"price\":95},{\"qty\":3,\"price\":10}]},{\"id\":\"b\",\"lines\":[]}]}\n",
+    "status": 0
+  },
+  {
+    "name": "Collect nested issue codes by recursive descent",
+    "args": ["[.. | objects | select(has(\"code\")) | .code]"],
+    "stdin": "{\"code\":\"root\",\"details\":[{\"code\":0},{\"children\":[{\"code\":\"E2\"},null]}],\"other\":{\"code\":false}}\n",
+    "status": 0
+  },
+  {
+    "name": "Traverse only the children of a category tree",
+    "args": ["[recurse(.children[]?) | .name]"],
+    "stdin": "{\"name\":\"all\",\"meta\":{\"name\":\"ignore\"},\"children\":[{\"name\":\"music\",\"children\":[{\"name\":\"jazz\"}]},{\"name\":\"books\",\"children\":[]}]}\n",
+    "status": 0
+  },
+  {
+    "name": "Locate negative readings by their full paths",
+    "args": ["[paths(numbers) as $p | select(getpath($p) < 0) | {path: $p, value: getpath($p)}]"],
+    "stdin": "{\"lab\":[4,-2,{\"min\":-5}],\"outdoor\":{\"°C\":-1,\"raw\":\"-8\"},\"offline\":null}\n",
+    "status": 0
+  },
+  {
+    "name": "Generate breadcrumb trails with a recursive function",
+    "args": ["def trails($ancestors): ($ancestors + [.name]) as $path | ($path | join(\"/\")), (.children[]? | trails($path)); trails([])"],
+    "stdin": "{\"name\":\"docs\",\"children\":[{\"name\":\"api\",\"children\":[{\"name\":\"v1\"},{\"name\":\"v2\"}]},{\"name\":\"faq\"}]}\n",
+    "status": 0
   }
 ]
