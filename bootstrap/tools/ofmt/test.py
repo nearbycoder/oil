@@ -2,7 +2,7 @@
 import subprocess
 import sys
 
-COMMAND = sys.argv[1:]
+COMMAND = sys.argv[2:]
 
 
 def check(source, expected=b"", *, status=0, stderr=b"", args=()):
@@ -19,5 +19,16 @@ def streams():
     check(b"\n//\0\na", status=2, stderr=b"ofmt NUL at byte 3\n")
 
 
+def tokens():
+    check(b'\n\n\nfoo_2(00, "// {} \\"\\\\\\t\\n\\r"); // abc\r\n// end',
+          b'256 2 foo_2\n40 0 (\n257 0 00\n44 0 ,\n34 0 "// {} \\"\\\\\\t\\n\\r"\n'
+          b'41 0 )\n59 0 ;\n258 0 // abc\n258 1 // end\n')
+    pairs = b"-> != == <= >= || &&".split()
+    check(b" ".join(pairs), b"".join(b"259 0 " + item + b"\n" for item in pairs))
+    check(b'  "unclosed\\', status=2, stderr=b"ofmt unterminated string at byte 2\n")
+    check(b'"bad\n"', status=2, stderr=b"ofmt invalid string byte at byte 4\n")
+    check(b'"\\z"', status=2, stderr=b"ofmt unsupported escape at byte 2\n")
+
+
 if __name__ == "__main__":
-    streams()
+    {"streams": streams, "tokens": tokens}[sys.argv[1]]()

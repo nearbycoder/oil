@@ -1,0 +1,13 @@
+fn main() -> unit needs { native, stdin, stdout } {
+    read_source();
+    scan();
+    for t in range(cell(4)) {
+        let i = wrap_add(t, 1);
+        write(kind(i));
+        write(" ");
+        write(breaks(i));
+        write(" ");
+        let n = amount(packed_write(wrap_add(input_base(), start_of(i)), width(i)));
+        print("");
+    }
+}
