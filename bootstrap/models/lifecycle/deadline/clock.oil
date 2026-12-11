@@ -1,0 +1,25 @@
+// Exercise full-width ticks and the service boundary independently of
+// the model runner's short schedules.
+fn report(status: result) -> unit needs { stdout } {
+    match status {
+        ok(value) { write("ok "); print(value) }
+        err(code) { write("err "); print(code) }
+    }
+}
+
+fn unavailable(input: u64, clock: u64) -> result {
+    err(17)
+}
+
+fn main() -> unit needs { stdout } {
+    let immediate = defer(deadline, 0);
+    report(run(immediate, 0));
+    report(run(immediate, 1));
+    let last = defer(deadline, 9223372036854775807);
+    report(run(last, 9223372036854775807));
+    report(run(last, 18446744073709551615));
+    report(run(defer(deadline, 9223372036854775808), 0));
+    // A failure before the gate must retain its original code.
+    let failed = defer(unavailable, 0);
+    report(run(and_then(failed, deadline), 20))
+}

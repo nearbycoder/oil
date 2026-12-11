@@ -1,0 +1,8 @@
+// An inclusive deadline gate for a deferred plan. The service supplies
+// the current tick. Preserve the cutoff on success, signal lateness with
+// code 1, and reject values that cannot fit the result payload with 2.
+fn deadline(limit: u64, now: u64) -> result {
+    if limit > 9223372036854775807 { err(2) } else {
+        if now > limit { err(1) } else { ok(limit & 9223372036854775807) }
+    }
+}

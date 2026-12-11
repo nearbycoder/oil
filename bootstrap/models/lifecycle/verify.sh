@@ -127,6 +127,22 @@ verify() {
     replay 22 00000 00020 00030 01000 00030
     replay 20 00000 00010 01000 01020 01030 01030
 
+    repair deadline InclusiveDeadline
+    regression bug mismatch
+    # Same-tick completion, one tick early, on time, and one tick late.
+    replay 54 00000 00010
+    replay 14 00000 00014
+    replay 4 00000 00015
+    replay 7 00000 00016
+    # Different start times and owners. A foreign completion is ignored.
+    replay 5 01009 00029 01011
+    replay 6 02000 00029 02016
+    replay 8 01000 00029 00012 01010
+    "${emulator[@]}" "$compiler" build deadline/fixed.oil deadline/clock.oil -o "$d/$target-clock"
+    "${emulator[@]}" "$d/$target-clock" >"$d/out" 2>"$d/err"
+    [[ ! -s $d/err ]] || fail "Unexpected diagnostic from the clock example"
+    printf '%s\n' 'ok 0' 'err 1' 'ok 9223372036854775807' 'err 1' 'err 2' 'err 17' | cmp - "$d/out"
+
     echo "Verified lifecycle regressions and repairs on $target"
 }
 

@@ -91,6 +91,33 @@ to equal closes plus the number of active resources. It detects
 [repair](release/fixed.oil) recovers first, then invokes one common
 finalizer on both paths. Its final ledger is 10010.
 
+## Inclusive deadlines
+
+Set `example=deadline` and `fault=bug`. An application can use
+[deadline/fixed.oil](deadline/fixed.oil) on its own. Its `deadline`
+handler accepts an absolute cutoff, takes the current tick as an injected
+`u64` service, and passes the cutoff through on success. It returns
+`err(1)` after the deadline and `err(2)` for cutoffs too large to fit
+a 63-bit result payload. The [clock example](deadline/clock.oil) also
+checks the largest cutoff, a full-width tick and an upstream failure.
+
+```oil
+let gate = defer(deadline, cutoff);
+let plan = and_then(gate, receipt);
+run(plan, now)
+```
+
+In the [model](deadline/model.oil), action 0 starts an operation with
+5, 10 or 15 ticks according to actor ID. Action 1 attempts to complete
+it for the owner. Action 2 advances virtual time. The gate runs when
+completion is attempted. On success, the receipt records unused ticks.
+The reference compares elapsed time with the actor's allowance.
+
+The [trace](deadline/bug.json) starts at tick 6 and finishes at tick 11.
+The faulty gate rejects the completion at equality (state 7). The repair
+accepts it with zero ticks remaining (state 4). This inclusive rule differs
+from [lease expiry](../lease.oil), where the lease ends at the cutoff.
+
 ## Verification scope
 
 [verify.sh](verify.sh) regenerates failures with seed 152 and compares

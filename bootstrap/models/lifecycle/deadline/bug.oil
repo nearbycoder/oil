@@ -1,0 +1,6 @@
+// Incorrectly treats completion at the deadline as too late.
+fn deadline(limit: u64, now: u64) -> result {
+    if limit > 9223372036854775807 { err(2) } else {
+        if now >= limit { err(1) } else { ok(limit & 9223372036854775807) }
+    }
+}

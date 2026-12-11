@@ -1,0 +1,72 @@
+// Only an on-time completion receives a receipt for its unused ticks.
+fn receipt(limit: u64, now: u64) -> result {
+    ok(sat_sub(limit, now) & 9223372036854775807)
+}
+
+// Action 0 starts work when idle or terminal. Action 1 tries to complete
+// the owner's work. Action 2 advances time without evaluating the plan.
+fn dispatch(state: u64, action: u64, actor: u64, now: u64) -> u64 {
+    let tag = state % 10;
+    let client = wrap_add(actor, 1);
+    if tag >= 1 && tag <= 3 {
+        if action == 1 && client == tag {
+            let gate = defer(deadline, state / 10);
+            match run(and_then(gate, receipt), now) {
+                ok(slack) { wrap_add(wrap_mul(slack, 10), tag + 3) }
+                err(code) { if code == 1 { tag + 6 } else { 0 } }
+            }
+        } else { state }
+    } else {
+        if action == 0 {
+            let limit = wrap_add(now, wrap_mul(client, 5));
+            wrap_add(wrap_mul(limit, 10), client)
+        } else { state }
+    }
+}
+
+// Pending raw states hold the absolute cutoff. The reference instead
+// remembers the start tick and compares elapsed time to the budget.
+fn visible(state: u64) -> u64 {
+    let tag = state % 10;
+    if tag >= 1 && tag <= 3 { sat_sub(state, tag * 50) } else { state }
+}
+
+fn expected(state: u64, action: u64, actor: u64, now: u64) -> u64 {
+    let tag = state % 10;
+    if tag == 0 || tag > 3 {
+        if action == 0 {
+            wrap_add(wrap_mul(now, 10), wrap_add(actor, 1))
+        } else { state }
+    } else {
+        if action != 1 || actor != wrap_sub(tag, 1) { state } else {
+            let age = sat_sub(now, state / 10);
+            let budget = if tag == 1 { 5 } else { if tag == 2 { 10 } else { 15 } };
+            if age <= budget {
+                wrap_add(wrap_mul(sat_sub(budget, age), 10), tag + 3)
+            } else { tag + 6 }
+        }
+    }
+}
+
+fn valid(state: u64) -> bool {
+    let tag = state % 10;
+    let ticks = state / 10;
+    if tag >= 1 && tag <= 3 {
+        // The largest generated time is 256 events times 9 ticks.
+        ticks >= tag * 5 && ticks <= 2304 + tag * 5
+    } else {
+        if tag >= 4 && tag <= 6 {
+            ticks <= wrap_mul(wrap_sub(tag, 3), 5)
+        } else { state == 0 || (state >= 7 && state <= 9) }
+    }
+}
+
+model InclusiveDeadline {
+    initial 0;
+    actions 3;
+    actors 3;
+    step dispatch;
+    reference expected;
+    observe visible;
+    invariant valid;
+}
