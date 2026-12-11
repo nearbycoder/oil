@@ -1,0 +1,644 @@
+[
+  {
+    "name": "auto decoding strips the initial UTF-8 BOM before anchored matching",
+    "args": ["-nb", "^start"],
+    "stdin": "\ufeffstart\nstart\n",
+    "status": 0
+  },
+  {
+    "name": "disabled transcoding keeps the UTF-8 BOM in the first record",
+    "args": ["--encoding=none", "-nb", "^start"],
+    "stdin": "\ufeffstart\nstart\n",
+    "status": 0
+  },
+  {
+    "name": "an interior byte order mark remains searchable",
+    "args": ["-onb", "\ufeff"],
+    "stdin": "a\n\ufeffbeta\n",
+    "status": 0
+  },
+  {
+    "name": "UTF-8 encoding retains a multibyte match at its byte coordinate",
+    "args": ["-Eutf-8", "--column", "-ob", "日本"],
+    "stdin": "café 日本\n",
+    "status": 0
+  },
+  {
+    "name": "Latin-1 decoding treats source UTF-8 octets as separate characters",
+    "args": ["--encoding", "latin1", "-o", "Ã©"],
+    "stdin": "cafÉ café\n",
+    "status": 0
+  },
+  {
+    "name": "UTF-16LE decodes a binary record containing zero bytes",
+    "args": ["-E", "utf-16le", "-nb", "cat"],
+    "stdin": "c\u0000a\u0000t\u0000\n\u0000",
+    "status": 0
+  },
+  {
+    "name": "UTF-16BE counts matches on both sides of an encoded newline",
+    "args": ["--encoding=utf-16be", "-c", "hi"],
+    "stdin": "\u0000h\u0000i\u0000\n\u0000h\u0000i",
+    "status": 0
+  },
+  {
+    "name": "unknown encoding rejects a matching pattern",
+    "args": ["-E", "does-not-exist", "hi"],
+    "stdin": "hi\n",
+    "status": 2
+  },
+  {
+    "name": "no encoding cancels a previous explicit decoder",
+    "args": ["-E", "latin1", "--no-encoding", "é"],
+    "stdin": "café\n",
+    "status": 0
+  },
+  {
+    "name": "unrecognized hexadecimal separator escape remains literal",
+    "args": ["--context-separator=\\xzz", "-C1", "hi"],
+    "stdin": "hi\nx\ny\nz\nhi\n",
+    "status": 0
+  },
+  {
+    "name": "invalid engine selection fails before matching",
+    "args": ["--engine=invalid", "x"],
+    "stdin": "x\n",
+    "status": 2
+  },
+  {
+    "name": "hexadecimal literal newline requires multiline mode",
+    "args": ["r\\x0As"],
+    "stdin": "r\ns\n",
+    "status": 2
+  },
+  {
+    "name": "literal newline in a fixed string pattern requires multiline mode",
+    "args": ["-F", "r\ns"],
+    "stdin": "r\ns\n",
+    "status": 2
+  },
+  {
+    "name": "default search rejects a literal NUL escape",
+    "args": ["a\\x00b"],
+    "stdin": "a\u0000b\n",
+    "status": 2
+  },
+  {
+    "name": "text mode makes literal NUL escapes searchable",
+    "args": ["-ano", "a\\x00b"],
+    "stdin": "x a\u0000b y\n",
+    "status": 0
+  },
+  {
+    "name": "word match with non-ASCII letters on both sides of a hyphen",
+    "args": ["-iwo", "ÖL-ß"],
+    "stdin": "öl-ßx ÖL-ẞ. (Öl-ß)\n",
+    "status": 0
+  },
+  {
+    "name": "multiline groups keep surrounding lines and report original offsets",
+    "args": ["-UnbC1", "cat\\ndog"],
+    "stdin": "pre\ncat\ndog\npost\nspacer\nstart\ncat\ndog\nend",
+    "status": 0
+  },
+  {
+    "name": "multiline adjacent ranges merge overlapping leading and trailing context",
+    "args": ["-UnC2", "cat\\ndog"],
+    "stdin": "pre\ncat\ndog\npost\nspacer\nstart\ncat\ndog\nend",
+    "status": 0
+  },
+  {
+    "name": "multiline max-count stops after one span with trailing context",
+    "args": ["-Unm1", "-A2", "cat\\ndog"],
+    "stdin": "pre\ncat\ndog\npost\nspacer\nstart\ncat\ndog\nend",
+    "status": 0
+  },
+  {
+    "name": "multiline dotall consumes an intervening blank line",
+    "args": ["-U", "--multiline-dotall", "-on", "START.*?END"],
+    "stdin": "x START\n\nEND x\nSTART END\n",
+    "status": 0
+  },
+  {
+    "name": "disabling dotall restores single-line dot behavior",
+    "args": ["-U", "--multiline-dotall", "--no-multiline-dotall", "START.*END"],
+    "stdin": "START\nEND\n",
+    "status": 1
+  },
+  {
+    "name": "a multiline fixed-string match spans an embedded line break",
+    "args": ["-UFo", "a\nb"],
+    "stdin": "alpha\nbeta\ngamma\nbox",
+    "status": 0
+  },
+  {
+    "name": "multiline count credits one selection per spanning match",
+    "args": ["-Uc", "cat\\ndog"],
+    "stdin": "pre\ncat\ndog\npost\nspacer\nstart\ncat\ndog\nend",
+    "status": 0
+  },
+  {
+    "name": "multiline occurrence count includes two matches sharing a line",
+    "args": ["-U", "--count-matches", "a\\nb"],
+    "stdin": "a\nb a\nb\n",
+    "status": 0
+  },
+  {
+    "name": "multiline inversion excludes every line covered by a match",
+    "args": ["-Unv", "cat\\ndog"],
+    "stdin": "pre\ncat\ndog\npost\nspacer\nstart\ncat\ndog\nend",
+    "status": 0
+  },
+  {
+    "name": "multiline CRLF spans preserve line delimiters in output",
+    "args": ["-U", "--crlf", "-n", "a\\r?\\nb"],
+    "stdin": "a\r\nb\r\nc\r\na\nb\n",
+    "status": 0
+  },
+  {
+    "name": "multiline PCRE lookahead can inspect the next record",
+    "args": ["-UPon", "order(?=\\npaid)"],
+    "stdin": "order\nvoid\norder\npaid\norder\n",
+    "status": 0
+  },
+  {
+    "name": "multiline capture replacement can reorder fields across a newline",
+    "args": ["-Ur", "$2:$1", "([A-Z]+)\\n([0-9]+)"],
+    "stdin": "id=CAT\n34;\nid=DOG\n52;\n",
+    "status": 0
+  },
+  {
+    "name": "multiline match and later literal share a source line",
+    "args": ["-Uonb", "a\\nb|dog"],
+    "stdin": "qa\nb dog\nx\n",
+    "status": 0
+  },
+  {
+    "name": "explicit zero trailing context overrides a later symmetric count",
+    "args": ["-n", "-A0", "-C2", "sel"],
+    "stdin": "one\ntwo\nsel\nthree\nfour\n",
+    "status": 0
+  },
+  {
+    "name": "passthrough with no selections still reports a failed search",
+    "args": ["--passthru", "-nb", "err"],
+    "stdin": "ok\nstill ok",
+    "status": 1
+  },
+  {
+    "name": "custom field separators decode a literal NUL between line number and match",
+    "args": ["-n", "--field-match-separator=\\x00", "yes"],
+    "stdin": "no\nyes\n",
+    "status": 0
+  },
+  {
+    "name": "CRLF context and group dividers preserve mixed endings",
+    "args": ["--crlf", "-nC1", "--context-separator=___", "yes"],
+    "stdin": "one\r\nyes\r\nthree\r\nfour\nfive\nyes\n",
+    "status": 0
+  },
+  {
+    "name": "matched runs in NUL-delimited records include multiline context records",
+    "args": ["--null-data", "-nC1", "hit"],
+    "stdin": "line1\nline2\u0000hit\u0000next\u0000gap\u0000lead\u0000hit!\u0000",
+    "status": 0
+  },
+  {
+    "name": "numbered zero-width matches emit the line number and an empty field",
+    "args": ["-on", "^"],
+    "stdin": "x\n\nend",
+    "status": 0
+  },
+  {
+    "name": "context trimming keeps offsets at their original byte coordinates",
+    "args": ["-bC1", "--trim", "-n", "cat"],
+    "stdin": "  dog\n\tcat here\n  new\n",
+    "status": 0
+  },
+  {
+    "name": "max column preview splits a long multibyte line at a character boundary",
+    "args": ["-M3", "--max-columns-preview", "é"],
+    "stdin": "éééé alpha\nshort é\n",
+    "status": 0
+  },
+  {
+    "name": "match-only column limits apply to the selected text",
+    "args": ["-oM4", "[0-9]+"],
+    "stdin": "long prefix 123 and 12345\n",
+    "status": 0
+  },
+  {
+    "name": "named replacements disambiguate a suffix with braces",
+    "args": ["-o", "-r", "${lang}_${rev}", "(?P<lang>[a-z]+)-v(?P<rev>\\d+)"],
+    "stdin": "x-v3 oil-v12 q8\n",
+    "status": 0
+  },
+  {
+    "name": "nonexistent replacement captures expand to empty output fields",
+    "args": ["-r", "<$8:$foo:$0>", "[ab]"],
+    "stdin": "ab c\n",
+    "status": 0
+  },
+  {
+    "name": "greedy replacement references consume adjoining digits",
+    "args": ["-r", "$10-${1}0", "([a-z]+)"],
+    "stdin": "abc 123\n",
+    "status": 0
+  },
+  {
+    "name": "empty replacement deletes only selected spans",
+    "args": ["--replace=", "[0-9]+"],
+    "stdin": "pre123post456\n",
+    "status": 0
+  },
+  {
+    "name": "fixed patterns still expand dollar references in replacement text",
+    "args": ["-F", "-r", "[$0] $$", "a.b"],
+    "stdin": "a.b aXb a.b\n",
+    "status": 0
+  },
+  {
+    "name": "Unicode replacement offsets advance by the substituted UTF-8 bytes",
+    "args": ["-nob", "-r", "🌈", "[AB]"],
+    "stdin": "猫 A B B\n",
+    "status": 0
+  },
+  {
+    "name": "replacements preserve unselected neighboring context",
+    "args": ["-nB1", "-r", "ok:${1}", "bad-(\\d+)"],
+    "stdin": "note\nbad-32\n",
+    "status": 0
+  },
+  {
+    "name": "two pattern captures share replacement numbering",
+    "args": ["-o", "-r", "<$1:$2>", "-e", "x(\\d+)", "-e", "y(\\d+)"],
+    "stdin": "x42;y99\n",
+    "status": 0
+  },
+  {
+    "name": "fixed alternatives sharing a start obey pattern priority",
+    "args": ["-Fo", "-e", "cat", "-e", "catalog"],
+    "stdin": "catalog cat catalog\n",
+    "status": 0
+  },
+  {
+    "name": "empty alternative does not consume a non-ASCII continuation byte",
+    "args": ["-o", "-r", "!", "^|é|$"],
+    "stdin": "éé\n",
+    "status": 0
+  },
+  {
+    "name": "ungreedy quantifier stops at the shortest closing delimiter",
+    "args": ["-o", "<.*?>"],
+    "stdin": "one <tag> two </tag> <img>\n",
+    "status": 0
+  },
+  {
+    "name": "class subtraction excludes reserved letters",
+    "args": ["-o", "[a-z--[aeiou]]+"],
+    "stdin": "alpha Beta\n",
+    "status": 0
+  },
+  {
+    "name": "class symmetric difference selects nonshared ranges",
+    "args": ["-o", "[a-f~~d-z]+"],
+    "stdin": "abcde fghi\n",
+    "status": 0
+  },
+  {
+    "name": "script escapes and Unicode marks can share one repeated class",
+    "args": ["-o", "[\\p{Greek}\\p{M}]+"],
+    "stdin": "Ωμέγα café κώδιξ\n",
+    "status": 0
+  },
+  {
+    "name": "negated nested class includes non-ASCII consonants",
+    "args": ["-x", "[\\p{L}&&[^aeiou]]+"],
+    "stdin": "pqr\n猫\nbat\nπρ\n123\n",
+    "status": 0
+  },
+  {
+    "name": "word boundaries encompass combining sequences",
+    "args": ["-o", "\\b\\w+\\b"],
+    "stdin": "café 🇧🇷 Côte ３٢\n",
+    "status": 0
+  },
+  {
+    "name": "case-insensitive fixed patterns preserve original matched bytes",
+    "args": ["-ioF", "Σ"],
+    "stdin": "ςσΣ αΣα\n",
+    "status": 0
+  },
+  {
+    "name": "PCRE2 extended syntax can ignore whitespace and comments",
+    "args": ["-Pox", "(?x) [A-Z]{2} - [0-9]+ (?# token)"],
+    "stdin": "AB-32\nAB 32\n",
+    "status": 0
+  },
+  {
+    "name": "PCRE2 match reset drops the prefix from the replaced span",
+    "args": ["-P", "-r", "redacted", "secret=\\K[^;]+"],
+    "stdin": "secret=123;secret=abc;\n",
+    "status": 0
+  },
+  {
+    "name": "PCRE2 named backreference rejects mismatched closing names",
+    "args": ["-P", "<(?<tag>\\w+)>[^<]+</\\k<tag>>"],
+    "stdin": "<p>A</p>\n<p>B</b>\n",
+    "status": 0
+  },
+  {
+    "name": "automatic regex engine can use a negative lookahead",
+    "args": ["--engine=auto", "-o", "item(?!-old)"],
+    "stdin": "item-old\nitem-new\n",
+    "status": 0
+  },
+  {
+    "name": "explicit default engine rejects a numeric backreference after PCRE2",
+    "args": ["-P", "--engine=default", "(hi)\\1"],
+    "stdin": "hihi\n",
+    "status": 2
+  },
+  {
+    "name": "unknown property names are syntax errors",
+    "args": ["\\p{FakeScript}"],
+    "stdin": "Greek\n",
+    "status": 2
+  },
+  {
+    "name": "unsupported backtracking control verb is rejected by default",
+    "args": ["x(*SKIP)(*FAIL)|y"],
+    "stdin": "xy\n",
+    "status": 2
+  },
+  {
+    "name": "empty pattern file selects no rows",
+    "args": ["-f", "empty", "source"],
+    "files": {
+      "empty": "",
+      "source": "a\nb\n"
+    },
+    "status": 1
+  },
+  {
+    "name": "blank pattern inside a file selects all records including empty ones",
+    "args": ["-nf", "rules", "source"],
+    "files": {
+      "rules": "never\n\n",
+      "source": "one\n\nthree"
+    },
+    "status": 0
+  },
+  {
+    "name": "pattern file uses CRLF and preserves leading spaces",
+    "args": ["-Fx", "-f", "rules", "source"],
+    "files": {
+      "rules": " leading\r\nlast",
+      "source": "leading\n leading\nlast\n"
+    },
+    "status": 0
+  },
+  {
+    "name": "stdin pattern file leaves the named source available",
+    "args": ["-f", "-", "-no", "text"],
+    "stdin": "abc\n[0-9]+\n",
+    "files": {
+      "text": "abc 35\nABC\n"
+    },
+    "status": 0
+  },
+  {
+    "name": "malformed pattern file fails even if a separate expression matches",
+    "args": ["-e", "good", "-f", "rules", "text"],
+    "files": {
+      "rules": "valid\n(\n",
+      "text": "good\n"
+    },
+    "status": 2
+  },
+  {
+    "name": "a path preceding a late regexp remains an input operand",
+    "args": ["input", "-e", "target", "-n"],
+    "files": {
+      "input": "other\ntarget\n"
+    },
+    "status": 0
+  },
+  {
+    "name": "explicit stdin and a regular file keep separate labels and line numbers",
+    "args": ["-j1", "-n", "id", "-", "items"],
+    "stdin": "id0\n",
+    "files": {
+      "items": "---\nid1\n"
+    },
+    "status": 0
+  },
+  {
+    "name": "hard linked operands preserve both names",
+    "args": ["--sort=path", "-c", "item", "data", "alias"],
+    "files": {
+      "data": "item\nitem\n"
+    },
+    "hardlinks": {
+      "alias": "data"
+    },
+    "status": 0
+  },
+  {
+    "name": "multiple operands for the same file do not collapse repeated matches",
+    "args": ["-j1", "hit", "z", "z"],
+    "files": {
+      "z": "hit\n"
+    },
+    "status": 0
+  },
+  {
+    "name": "recursive directory symlink cycle returns an error but keeps valid results",
+    "args": ["-L", "--sort=path", "hit", "project"],
+    "files": {
+      "project/src/f": "hit\n"
+    },
+    "symlinks": {
+      "project/src/back": ".."
+    },
+    "status": 2
+  },
+  {
+    "name": "a broken explicit symlink cannot be searched",
+    "args": ["x", "dangling"],
+    "symlinks": {
+      "dangling": "absent"
+    },
+    "status": 2
+  },
+  {
+    "name": "ancestor ignores apply when search starts below the ignored file",
+    "args": ["--files", "--sort=path", "repo/src"],
+    "files": {
+      "repo/.ignore": "*.bak\n",
+      "repo/src/ok": "x",
+      "repo/src/drop.bak": "x"
+    },
+    "status": 0
+  },
+  {
+    "name": "no-ignore-parent leaves nested rules active",
+    "args": ["--files", "--no-ignore-parent", "--sort=path", "repo/src"],
+    "files": {
+      "repo/.ignore": "*.bak\n",
+      "repo/src/.ignore": "*.tmp\n",
+      "repo/src/keep.bak": "x",
+      "repo/src/omit.tmp": "x"
+    },
+    "status": 0
+  },
+  {
+    "name": "gitignore can apply outside a repository on request",
+    "args": ["--files", "--no-require-git", "--sort=path", "work"],
+    "files": {
+      "work/.gitignore": "*.log\n",
+      "work/keep": "x",
+      "work/build.log": "x"
+    },
+    "status": 0
+  },
+  {
+    "name": "linked worktree follows its relative gitdir and commondir exclusions",
+    "args": ["--files", "--sort=path", "work"],
+    "files": {
+      "work/.git": "gitdir: store/tree\n",
+      "store/tree/commondir": "../common\n",
+      "store/common/info/exclude": "*.obj\n",
+      "work/source": "x",
+      "work/cache.obj": "x"
+    },
+    "status": 0
+  },
+  {
+    "name": "case-insensitive ignore matching suppresses files with uppercase suffixes",
+    "args": ["--files", "--ignore-file-case-insensitive", "src"],
+    "files": {
+      "src/.ignore": "*.tmp\n",
+      "src/B.TMP": "x"
+    },
+    "status": 1
+  },
+  {
+    "name": "no-ignore-files disables manual ignores but keeps local rules active",
+    "args": ["--files", "--ignore-file", "exclude", "--no-ignore-files", "--sort=path", "src"],
+    "files": {
+      "exclude": "manual\n",
+      "src/.ignore": "local\n",
+      "src/manual": "x",
+      "src/local": "x"
+    },
+    "status": 0
+  },
+  {
+    "name": "an escaped leading hash in ignore syntax is a filename",
+    "args": ["--files", "--sort=path", "project"],
+    "files": {
+      "project/.ignore": "\\#cache\n#comment\n",
+      "project/#cache": "x",
+      "project/#comment": "x"
+    },
+    "status": 0
+  },
+  {
+    "name": "global case-insensitive matching covers included and excluded globs",
+    "args": ["--files", "--glob-case-insensitive", "-g", "*.Rs", "-g", "!TEST*", "src"],
+    "files": {
+      "src/test.rs": "x",
+      "src/MAIN.RS": "x",
+      "src/none": "x"
+    },
+    "status": 0
+  },
+  {
+    "name": "a recursive brace glob includes multiple source suffixes in path order",
+    "args": ["--files", "--sort=path", "-g", "**/lib/*.{c,h}", "src"],
+    "files": {
+      "src/lib/one.c": "x",
+      "src/mod/lib/two.h": "x",
+      "src/main.c": "x",
+      "src/lib/mod/skip.h": "x"
+    },
+    "status": 0
+  },
+  {
+    "name": "custom path separator formats nested match filenames",
+    "args": ["--path-separator=|", "-n", "find", "dir"],
+    "files": {
+      "dir/a/b.txt": "find\n"
+    },
+    "status": 0
+  },
+  {
+    "name": "reverse sorted listing respects siblings in nested directories",
+    "args": ["--files", "--sortr=path", "tree"],
+    "files": {
+      "tree/b": "x",
+      "tree/a": "x",
+      "tree/z/a": "x",
+      "tree/z/b": "x"
+    },
+    "status": 0
+  },
+  {
+    "name": "a custom type can include two built-in types",
+    "args": ["--files", "--sort=path", "--type-add", "code:include:rust,py", "-tcode", "pkg"],
+    "files": {
+      "pkg/one.rs": "x",
+      "pkg/two.py": "x",
+      "pkg/none.md": "x"
+    },
+    "status": 0
+  },
+  {
+    "name": "clearing an existing type before replacing its glob removes its defaults",
+    "args": ["--files", "--type-clear", "rust", "--type-add", "rust:*.oil", "-trust", "pkg"],
+    "files": {
+      "pkg/one.rs": "x",
+      "pkg/two.oil": "x"
+    },
+    "status": 0
+  },
+  {
+    "name": "unknown custom type reports a usage error",
+    "args": ["--files", "-t", "notARealLanguage", "pkg"],
+    "files": {
+      "pkg/name": "x"
+    },
+    "status": 2
+  },
+  {
+    "name": "type exclusions override file matches within traversal",
+    "args": ["--sort=path", "-Tjson", "value", "src"],
+    "files": {
+      "src/meta.json": "value\n",
+      "src/readme.txt": "value\n",
+      "src/folder": "value\n"
+    },
+    "status": 0
+  },
+  {
+    "name": "maximum file size with a KiB suffix accepts exactly one KiB",
+    "args": ["--files", "--max-filesize", "1K", "sizes"],
+    "sparse": {
+      "sizes/exact": 1024,
+      "sizes/large": 1025
+    },
+    "status": 0
+  },
+  {
+    "name": "hidden paths remain excluded when a single unrestricted flag ignores rules",
+    "args": ["--files", "-u", "--sort=path", "tree"],
+    "files": {
+      "tree/.hide": "x",
+      "tree/.ignore": "tmp\n",
+      "tree/tmp": "x",
+      "tree/ordinary": "x"
+    },
+    "status": 0
+  }
+]
