@@ -357,32 +357,98 @@ static int og_uppercase(void) {
     return found;
 }
 
-// Keep the default syntax distinct from the PCRE2/auto extensions. Inspect
-// the original pattern before injecting internal word boundary assertions.
-static o_num og_validate(const og_pattern *p) {
-    if (og.fixed)
+// Rust regex accepts \uNNNN, \UNNNNNNNN and braced scalar escapes.
+// Return the first byte after the escape so encoded delimiters are checked
+// just like literal ones, before PCRE ever sees a rewritten expression.
+static size_t og_scalar(const og_pattern *p, size_t i, unsigned *value) {
+    unsigned width = p->text[i] == 'x' ? 2 : p->text[i] == 'u' ? 4 : 8;
+    size_t at = i + 1;
+    o_bool braces = at < p->size && p->text[at] == '{';
+    if (braces)
+        at++;
+    size_t first = at;
+    unsigned n = 0;
+    while (at < p->size && (braces || at - first < width)) {
+        int digit = og_hex(p->text[at]);
+        if (digit < 0)
+            break;
+        n = n * 16 + digit;
+        if (n > 0x10ffff)
+            return 0;
+        at++;
+    }
+    if (at == first || (n >= 0xd800 && n <= 0xdfff))
         return 0;
-    o_bool bracket = 0;
-    for (size_t i = 0; i < p->size; ++i) {
+    if (braces ? at == p->size || p->text[at] != '}' : at - first != width)
+        return 0;
+    *value = n;
+    return at + braces;
+}
+
+static o_bool og_forbidden(unsigned ch) {
+    if (!ch && !og.text && !og.null_data)
+        return 1;
+    if (og.multiline)
+        return 0;
+    return og.null_data ? ch == 0 : ch == '\n' || (og.crlf && ch == '\r');
+}
+
+// Keep the default syntax distinct from the PCRE2/auto extensions. Internal
+// word assertions are added by the caller, outside the user expression.
+static o_num og_pattern_text(const og_pattern *p, unsigned char *dst, size_t *length) {
+    o_bool strict = !og.pcre && !og.automatic;
+    size_t bracket = SIZE_MAX;
+    for (size_t i = 0; i < p->size; i++) {
         unsigned char c = p->text[i];
-        if (c == '\\' && i + 1 < p->size) {
-            unsigned char escaped = p->text[++i];
-            if (!og.multiline && !og.null_data && escaped == 'n' && !bracket)
-                return og_error("line breaks require multiline search");
-            if (!bracket && !og.pcre && !og.automatic && escaped >= '1' && escaped <= '9')
-                return og_error("backreferences require --pcre2 or --engine=auto");
+        if (strict && og_forbidden(c))
+            return og_error("literal conflicts with record or binary delimiter");
+        if (og.fixed) {
+            if (c && strchr("^$\\.*+?()[]{}|", c))
+                dst[(*length)++] = '\\';
+        } else if (c == '\\' && i + 1 < p->size) {
+            unsigned char esc = p->text[i + 1];
+            if (strict && esc && strchr("0123456789CEGHKNRVXZehgkQo", esc))
+                return og_error("unsupported escape needs --pcre2 or --engine=auto");
+            unsigned scalar = esc == 'n' ? '\n' : esc == 'r' ? '\r' : esc;
+            size_t end = i + 2;
+            o_bool unicode = !og.pcre && (esc == 'u' || esc == 'U');
+            if (unicode || (strict && esc == 'x')) {
+                end = og_scalar(p, i + 1, &scalar);
+                if (!end)
+                    return og_error("invalid hexadecimal or Unicode escape");
+            }
+            o_bool singleton = bracket == SIZE_MAX ||
+                               (i == bracket + 1 && end < p->size && p->text[end] == ']');
+            if ((strict || unicode) && singleton && og_forbidden(scalar))
+                return og_error("literal conflicts with record or binary delimiter");
+            if (unicode) {
+                // Braced hex has at most ten bytes for a valid scalar.
+                *length += snprintf((char *)dst + *length, 11, "\\x{%x}", scalar);
+            } else if (!og.pcre && esc == 'v') {
+                memcpy(dst + *length, "\\x0b", 4);
+                *length += 4;
+            } else {
+                memcpy(dst + *length, p->text + i, end - i);
+                *length += end - i;
+            }
+            i = end - 1;
+            continue;
         } else if (c == '[')
-            bracket = 1;
+            bracket = i;
         else if (c == ']')
-            bracket = 0;
-        else if (!bracket && !og.pcre && !og.automatic && c == '(' && i + 2 < p->size &&
-                 p->text[i + 1] == '?') {
-            size_t j = i + 2;
-            if (p->text[j] == '<' && j + 1 < p->size)
-                ++j;
-            if (p->text[j] == '=' || p->text[j] == '!')
-                return og_error("look-around requires --pcre2 or --engine=auto");
+            bracket = SIZE_MAX;
+        else if (bracket == SIZE_MAX && strict && c == '(' && i + 2 < p->size) {
+            if (p->text[i + 1] == '*')
+                return og_error("backtracking verbs require --pcre2 or --engine=auto");
+            if (p->text[i + 1] == '?') {
+                size_t j = i + 2;
+                if (p->text[j] == '<' && j + 1 < p->size)
+                    ++j;
+                if (p->text[j] && strchr("=!>|R(#&0123456789", p->text[j]))
+                    return og_error("unsupported group needs --pcre2 or --engine=auto");
+            }
         }
+        dst[(*length)++] = c;
     }
     return 0;
 }
@@ -472,10 +538,6 @@ static o_num o_search_init(void) {
     size_t groups = 0;
     for (size_t i = 0; i < og.length; i++) {
         og_pattern *p = &og.patterns[i];
-        if (og_validate(p))
-            return 2;
-        if (!og.multiline && !og.null_data && memchr(p->text, '\n', p->size))
-            return og_error("line breaks require multiline search");
         if (p->size > (PTRDIFF_MAX - 40) / 2)
             return og_error("pattern too long");
         unsigned char *regex = malloc(2 * p->size + 40);
@@ -494,11 +556,9 @@ static o_num o_search_init(void) {
         memcpy(regex, newline, length);
         memcpy(regex + length, left, strlen(left));
         length += strlen(left);
-        for (size_t j = 0; j < p->size; j++) {
-            unsigned char c = p->text[j];
-            if (og.fixed && c && strchr("^$\\.*+?()[]{}|", c))
-                regex[length++] = '\\';
-            regex[length++] = c;
+        if (og_pattern_text(p, regex, &length)) {
+            free(regex);
+            return 2;
         }
         memcpy(regex + length, right, strlen(right));
         int err;

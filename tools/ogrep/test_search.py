@@ -83,6 +83,20 @@ for pattern, flags in [
         )
     )
 
+for pattern in [
+    r"r\x0As", r"r\x{a}s", r"a\x00b", r"a\x{0}b", r"[\x00]", r"[\n]",
+    r"\r", r"[\nX]", r"[^\n]", r"\0", r"\R", r"x(*SKIP)(*FAIL)|y", r"(?>x)y",
+]:
+    for flags in [[], ["text"], ["pcre2"], ["engine=auto"]]:
+        data = b"a\0b\n" if "0" in pattern and not pattern.startswith("r") else b"r\ns\nxy\n"
+        cases.append((["regexp=" + pattern, *flags], data))
+
+for pattern in [
+    r"\u6cb9", r"\u{6cb9}", r"\U0001f6e2", r"\U{1f6e2}", r"\u{dfff}",
+    r"\u000a", r"\u0000", r"\u{}", r"\u", r"\u{110000}", r"\xA", r"\v",
+]:
+    cases.append((["regexp=" + pattern, "only-matching", "text"], "油🛢\v\n".encode()))
+
 for separator in [r"\x1f", r"\0", r"\t", " | ", "", r"\xZZ", r"\r", r"\n", r"\\"]:
     cases.append(
         (
