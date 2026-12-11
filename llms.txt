@@ -36,7 +36,7 @@ operators are & | ^. Only numbers and booleans support equality.
         sat_add(n, b)
     };
 
-A for body returns unit. A fold body returns the next u64 or bool state.
+A for body returns unit. A fold body returns the next u64, bool or record state.
 Sources are range(limit) from zero up to but excluding limit, bytes(view),
 lines() over stdin without LF, json_lines() over one JSON value per line,
 and walk() over the current directory including ".". Entry, JSON and byte
@@ -68,3 +68,11 @@ A result carries ok(number) or err(code), both u64. Match both branches in
 order, e.g. match charge(120, 30) { ok(n) { n } err(code) { 0 } }.
 checked_add, checked_sub, checked_mul and checked_div take two u64 values and
 return result. Error 1 means overflow or underflow. Error 2 means division by zero.
+parse_u64(bytes) returns a result with error 3 on invalid digits and 1 on overflow.
+Use let n = try parse_u64(s); inside a result-valued block. Success binds n.
+Failure skips the remaining block and returns the same error from that block.
+take(view,n) and skip(view,n) clamp to length. checked_at(view,i) returns error 4 out of bounds. equal and starts_with compare bytes.
+Optional local annotations such as let x: u64[0..=10] = 7; check the range without widening inferred facts.
+Inside if x >= y the expression x - y is safe. Reversed comparisons such as 0 < d also refine d.
+Declare record Point(x: u64, y: u64); before functions. Use Point(1, 2) and p.x. Fields are immutable, positional and numeric or boolean.
+A CLI file may start with use math; to include sibling math.oil. Names share one namespace. The browser and stdin never resolve files.

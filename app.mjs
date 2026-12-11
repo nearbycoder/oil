@@ -26,9 +26,11 @@ function color() {
       ? "comment"
       : word.startsWith('"')
         ? "str"
-        : /^(fn|if|else|let|in|with|fold|for|export|needs)$/.test(word)
+        : /^(record|try|match|fn|if|else|let|in|with|fold|for|export|needs)$/.test(
+              word,
+            )
           ? "kw"
-          : /^(u64|bytes|bool|unit)$/.test(word)
+          : /^(result|u64|bytes|bool|unit)$/.test(word)
             ? "ty"
             : /^\d|^(true|false)$/.test(word)
               ? "num"
@@ -183,65 +185,86 @@ for (const [button, id] of [
   };
 }
 load();
-const labels = {
-  count: "Sparse search",
-  dense: "Dense search",
-  find: "List .rs files",
-  usage: "Disk usage",
-  names: "JSON names",
-  sum: "Column sum",
-};
+import { metrics, laboratory } from "./charts.mjs";
 
 async function benchmarks() {
-  const { results } = await fetch("./results.json").then((r) => r.json());
-  function chart() {
-    const m = metric();
-    $("chart").innerHTML = Object.entries(results)
-      .map(([key, { tools }]) => {
-        const [ref, blood] = Object.keys(tools)
-          .filter((k) => k !== "oil")
-          .sort(
-            (a, b) => Number(a.startsWith("b")) - Number(b.startsWith("b")),
-          );
-        const names = ["oil", blood, ref];
-        const max = Math.max(...names.map((t) => tools[t].median[m]));
-        const series = names
-          .map((tool, i) => {
-            const value = tools[tool].median[m];
-            const name =
-              tool === "oil" ? "Oil" : tool === "awk" ? "gawk" : tool;
-            const amount = (value / (m === 2 ? 1024 : 1)).toFixed(2);
-            return (
-              '<div class="bar"><span>' +
-              escapeHTML(name) +
-              '</span><div><i style="width:' +
-              (value * 100) / max +
-              '%"></i></div><span>' +
-              amount +
-              (m === 2 ? " MiB" : " ms") +
-              "</span></div>"
-            );
-          })
-          .join("");
-        return (
-          '<div class="line"><strong>' +
-          labels[key] +
-          "</strong><div>" +
-          series +
-          "</div></div>"
-        );
-      })
-      .join("");
-  }
-  const metric = picker(
-    $("metric"),
-    ["Wall time (ms)", "CPU time (ms)", "Peak RSS (MiB)"],
-    chart,
+  const { results, environment } = await fetch("./results.json").then((r) =>
+    r.json(),
   );
+  let spread = false;
+  function chart() {
+    $("chart").innerHTML = laboratory(results, metric(), spread);
+    $("spread").hidden = metric() === 3;
+    $("measure").textContent =
+      metric() === 3
+        ? "Executable sizes exclude shared libraries. Oil builds a separate program for each fixed task."
+        : "Median of " +
+          environment.runs +
+          " runs on one Linux CPU. " +
+          (spread
+            ? "Dots mark individual measurements. Each range shows the minimum and maximum. "
+            : "") +
+          "JSON projection uses yyjson.";
+  }
+  const metric = picker($("metric"), metrics, chart);
+  $("spread").onclick = () => {
+    spread = !spread;
+    $("spread").setAttribute("aria-pressed", spread);
+    chart();
+  };
   chart();
 }
 benchmarks().catch(
   () =>
     ($("chart").textContent =
       "Measurement data unavailable. See the lab report below."),
+);
+import { compiler } from "./charts.mjs";
+fetch("./compiler.json")
+  .then((r) => r.json())
+  .then((data) => {
+    $("latency").innerHTML = compiler(data);
+  })
+  .catch(() => ($("latency").textContent = "Compiler timings unavailable."));
+import { archive } from "./archive.mjs";
+async function historyCharts() {
+  const rows = await fetch("./archive.json").then((r) => r.json());
+  const families = archive(rows);
+  const names = Array.from(families.keys());
+  const target = $("archive-chart");
+  function choose() {
+    const name = names[family()];
+    const buttons = Array.from(families.get(name).values()).map(
+      ({ name, context, charts }, index) => {
+        const button = document.createElement("button");
+        button.textContent = name + " · " + charts.length;
+        button.onclick = () => {
+          buttons.forEach((b, i) =>
+            b.setAttribute("aria-pressed", index === i),
+          );
+          const info = document.createElement("p");
+          info.className = "fine";
+          info.textContent = context;
+          target.innerHTML = charts.join("");
+          target.prepend(info);
+        };
+        return button;
+      },
+    );
+    $("groups").replaceChildren(...buttons);
+    buttons[0].click();
+  }
+  const family = picker(
+    $("family"),
+    names.map(
+      (t) => t + " · " + rows.filter((row) => row.tool === t).length + " rows",
+    ),
+    choose,
+  );
+  choose();
+}
+historyCharts().catch(
+  () =>
+    ($("archive-chart").textContent =
+      "Archive unavailable. View the original data below."),
 );

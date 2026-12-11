@@ -144,21 +144,65 @@
           <h2>Benchmarks</h2>
           <div class="picker" id="metric" data-label="Metric"></div>
         </div>
+        <div class="jump">
+          <a href="#chart">Tool comparisons</a
+          ><a href="#compiler">Compiler speed</a
+          ><a href="#archive">Blood archive · 119</a>
+        </div>
         <p>
           Compare fixed Oil programs, Blood and the original native tools on the
           same inputs. Every output was checked before timing.
         </p>
-        <div class="legend"><b>Oil</b><b>Blood</b><b>Native tools</b></div>
+        <div class="legend">
+          <b>oil</b><b>blood</b><b>native tools</b
+          ><button id="spread" aria-pressed="false">All runs</button>
+        </div>
         <div id="chart" aria-live="polite"></div>
         <p class="fine">
-          Median of 31 runs on one Linux CPU. Lower is better. Each task has its
-          own scale. The JSON program uses yyjson. These cases cover a subset of
-          each tool’s behavior.
+          <span id="measure"></span> Lower is better. Each task has its own
+          scale. These cases cover a subset of each tool’s behavior.
         </p>
         <a
           class="link"
           href="https://github.com/nearbycoder/oil/tree/main/bench"
           >Method, raw data and limitations <svg><use href="#out" /></svg
+        ></a>
+      </section>
+      <section class="wrap block" id="compiler">
+        <div class="heading">
+          <h2>Compiler speed</h2>
+          <a class="link" href="./compiler.json"
+            >Raw samples <svg><use href="#out" /></svg
+          ></a>
+        </div>
+        <p>
+          Oil checks 1,000 functions in a new process or rechecks one edit in a
+          running compiler. The two builds compile the same flight example,
+          including linking.
+        </p>
+        <div id="latency"></div>
+        <p class="fine">
+          Bars show median wall time. Dots show every run after two warmups.
+          Checks share one scale and builds share another. Lower is better.
+        </p>
+      </section>
+      <section class="wrap block" id="archive">
+        <div class="heading">
+          <h2>Blood archive</h2>
+          <div class="picker" id="family" data-label="Tool family"></div>
+        </div>
+        <p>
+          Explore all 119 measurements from Blood’s published charts. Hardware,
+          versions and inputs vary. Oil hasn’t run these exact fixtures, so its
+          results appear only in the
+          <a href="#benchmarks" class="link">matched comparisons</a> above.
+        </p>
+        <div id="groups" role="group" aria-label="Archived chart"></div>
+        <div id="archive-chart" aria-live="polite"></div>
+        <a
+          class="link"
+          href="https://github.com/nearbycoder/oil/blob/main/bench/targets.csv"
+          >Original data and units <svg><use href="#out" /></svg
         ></a>
       </section>
       <section id="start" class="wrap block">
