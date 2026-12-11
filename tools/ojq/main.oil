@@ -1,17 +1,47 @@
 // Filter and positional are argv indices, with argc() meaning unset.
-record Scan(filter: u64, positional: u64, next: u64, literal: bool, status: u64);
+record Scan(filter: u64, positional: u64, next: u64, literal: bool, script: bool, monochrome: bool, done: bool, status: u64);
 extern fn jq_option(name: bytes, key: bytes, value: bytes) -> u64 needs { native };
 extern fn jq_init(filter: bytes) -> u64 needs { native };
 extern fn jq_input(path: bytes) -> u64 needs { native };
 extern fn jq_finish() -> u64 needs { native };
+fn help() -> unit needs { stdout } {
+    print("Usage: ojq [options] [filter] [file ...]");
+    print("       ojq [options] -f script [file ...]");
+    print("The default filter is . and the default input is stdin. Use - for stdin among files.");
+    print("  -n --null-input       -R --raw-input          -s --slurp");
+    print("  -c --compact-output   -r --raw-output         -j --join-output");
+    print("  -a --ascii-output     -S --sort-keys          -b --binary");
+    print("  -C --color-output     -M --monochrome-output  -e --exit-status");
+    print("     --raw-output0      --tab  --indent N (-1 through 7)  --unbuffered");
+    print("     --stream           --stream-errors         --seq");
+    print("  -f --from-file FILE   -L --library-path DIR");
+    print("     --arg NAME TEXT    --argjson NAME JSON");
+    print("     --slurpfile NAME FILE    --rawfile NAME FILE");
+    print("     --args or --jsonargs    Treat operands after the filter as $ARGS.positional");
+    print("  -h --help             -V --version            --build-configuration");
+    print("  --                    Stop parsing options")
+}
+
+fn info(name: bytes) -> unit needs { stdout } {
+    if equal(name, "help") {
+        help()
+    } else {
+        if equal(name, "version") {
+            print("ojq (Oil 0.1, libjq)")
+        } else {
+            print("ojq: Oil native POSIX host, linked with libjq")
+        }
+    }
+}
+
 // A lone dash, negative numbers and filters like -. are operands.
 fn is_option(word: bytes) -> bool {
-    let c = byte_or(word, 1, 0);
-    starts_with(word, "-") && (c == 45 || (c >= 65 && c <= 90) || (c >= 97 && c <= 122))
+    let first = take(skip(word, 1), 1);
+    starts_with(word, "-") && len(first) == 1 && contains("-abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ", first)
 }
 
 fn short_name(c: u64) -> bytes {
-    let letters = "nRscrjaSCMeb";
+    let letters = "nRscrjaSCMebfLhV";
     let position = fold i in range(len(letters)) with found = len(letters) {
         if at(letters, i) == c {
             i
@@ -19,23 +49,14 @@ fn short_name(c: u64) -> bytes {
             found
         }
     };
-    field("null-input raw-input slurp compact-output raw-output join-output ascii-output sort-keys color-output monochrome-output exit-status binary", " ", position)
-}
-
-fn flag(name: bytes) -> u64 needs { native } {
-    // The POSIX host already uses binary streams.
-    if equal(name, "binary") {
-        0
-    } else {
-        jq_option(name, "", "")
-    }
+    field("null-input raw-input slurp compact-output raw-output join-output ascii-output sort-keys color-output monochrome-output exit-status binary from-file library-path help version", " ", position)
 }
 
 fn arity(name: bytes) -> u64[0..=2] {
     if equal(name, "arg") || equal(name, "argjson") || equal(name, "slurpfile") || equal(name, "rawfile") {
         2
     } else {
-        if equal(name, "indent") {
+        if equal(name, "indent") || equal(name, "library-path") {
             1
         } else {
             0
@@ -67,56 +88,113 @@ fn apply(name: bytes, first: u64, count: u64) -> u64 needs { native, args, fs } 
     if count == 2 {
         jq_option(name, arg(first), arg(sat_add(first, 1)))
     } else {
-        if count == 1 {
-            jq_option(name, "", indentation(arg(first)))
+        let value = if equal(name, "indent") {
+            indentation(arg(first))
         } else {
-            flag(name)
-        }
+            arg(first)
+        };
+        jq_option(name, "", value)
     }
 }
 
-fn long_option(state: Scan, i: u64, name: bytes, queue: bool) -> Scan needs { native, args, fs } {
+fn stop(code: u64) -> Scan {
+    Scan(0, 0, 0, false, false, false, true, code)
+}
+
+fn advance(state: Scan, next: u64, code: u64) -> Scan {
+    Scan(state.filter, state.positional, next, state.literal, state.script, state.monochrome, false, code)
+}
+
+fn consumed(state: Scan, i: u64) -> bool {
+    state.done || state.status != 0 || i < state.next
+}
+
+fn parameter(state: Scan, i: u64, name: bytes, tail: bytes, count: u64, queue: bool) -> Scan needs { native, args, fs } {
     let first = sat_add(i, 1);
-    if equal(name, "args") || equal(name, "jsonargs") {
-        Scan(state.filter, i, first, false, 0)
+    // -Ldir consumes the rest of the cluster. -L dir consumes the next word.
+    let attached = equal(name, "library-path") && len(tail) != 0;
+    let next = if attached {
+        first
     } else {
-        let count = arity(name);
-        let next = sat_add(first, count);
-        let code = if next > argc() {
-            2
+        sat_add(first, count)
+    };
+    if next > argc() {
+        stop(2)
+    } else {
+        let code = if queue {
+            0
         } else {
-            if queue {
-                0
+            if attached {
+                jq_option(name, "", tail)
             } else {
                 apply(name, first, count)
             }
         };
-        Scan(state.filter, state.positional, next, false, code)
+        advance(state, next, code)
     }
 }
 
-fn option(state: Scan, i: u64, word: bytes, queue: bool) -> Scan needs { native, args, fs } {
-    if equal(word, "--") {
-        Scan(state.filter, state.positional, state.next, true, 0)
+fn flag(state: Scan, name: bytes, queue: bool) -> Scan needs { native, stdout } {
+    if equal(name, "help") || equal(name, "version") || equal(name, "build-configuration") {
+        info(name);
+        stop(0)
     } else {
-        if starts_with(word, "--") {
-            long_option(state, i, skip(word, 2), queue)
+        // -f changes how the filter operand is interpreted, even when it
+        // precedes other flags or follows the operand itself.
+        let script = state.script || equal(name, "from-file");
+        // jq gives -M precedence over -C in either order.
+        let monochrome = state.monochrome || equal(name, "monochrome-output");
+        let ignore_color = monochrome && equal(name, "color-output");
+        // POSIX streams are already binary.
+        let code = if queue || ignore_color || equal(name, "binary") || equal(name, "from-file") {
+            0
         } else {
-            let status = fold c in bytes(skip(word, 1)) with code = 0 {
-                if queue || code != 0 {
-                    code
-                } else {
-                    flag(short_name(c))
-                }
-            };
-            Scan(state.filter, state.positional, state.next, false, status)
+            jq_option(name, "", "")
+        };
+        Scan(state.filter, state.positional, state.next, false, script, monochrome, false, code)
+    }
+}
+
+fn option(state: Scan, i: u64, name: bytes, tail: bytes, queue: bool) -> Scan needs { native, args, fs, stdout } {
+    if equal(name, "args") || equal(name, "jsonargs") {
+        Scan(state.filter, i, state.next, false, state.script, state.monochrome, false, 0)
+    } else {
+        let count = arity(name);
+        if count != 0 {
+            parameter(state, i, name, tail, count, queue)
+        } else {
+            flag(state, name, queue)
+        }
+    }
+}
+
+fn option_word(state: Scan, i: u64, word: bytes, queue: bool) -> Scan needs { native, args, fs, stdout } {
+    if starts_with(word, "--") {
+        if equal(word, "--") {
+            Scan(state.filter, state.positional, state.next, true, state.script, state.monochrome, false, 0)
+        } else {
+            // The host also accepts "compact" internally. jq requires the full spelling.
+            if equal(word, "--compact") {
+                stop(2)
+            } else {
+                option(state, i, skip(word, 2), "", queue)
+            }
+        }
+    } else {
+        let cluster = skip(word, 1);
+        fold j in range(len(cluster)) with flags = state {
+            if consumed(flags, i) {
+                flags
+            } else {
+                option(flags, i, short_name(at(cluster, j)), skip(cluster, j + 1), queue)
+            }
         }
     }
 }
 
 fn operand(state: Scan, i: u64, queue: bool) -> Scan needs { native, args } {
     if state.filter == argc() {
-        Scan(i, state.positional, state.next, state.literal, 0)
+        Scan(i, state.positional, state.next, state.literal, state.script, state.monochrome, false, 0)
     } else {
         let file = state.positional == argc();
         if queue != file {
@@ -127,67 +205,82 @@ fn operand(state: Scan, i: u64, queue: bool) -> Scan needs { native, args } {
             } else {
                 jq_option(skip(arg(state.positional), 2), "", arg(i))
             };
-            Scan(state.filter, state.positional, state.next, state.literal, code)
+            advance(state, state.next, code)
         }
     }
 }
 
 // Options can follow the filter and even the files. Walk argv twice so
 // all options precede compilation, then queue only the input operands.
-fn scan(queue: bool) -> Scan needs { native, args, fs } {
-    fold i in range(argc()) with state = Scan(argc(), argc(), 0, false, 0) {
-        if state.status != 0 || i < state.next {
+fn scan(queue: bool) -> Scan needs { native, args, fs, stdout } {
+    fold i in range(argc()) with state = Scan(argc(), argc(), 0, false, false, false, false, 0) {
+        if consumed(state, i) {
             state
         } else {
             let word = arg(i);
             if state.literal || !is_option(word) {
                 operand(state, i, queue)
             } else {
-                option(state, i, word, queue)
+                option_word(state, i, word, queue)
             }
         }
     }
 }
 
-fn prepare(options: Scan) -> u64 needs { native, args } {
-    if options.status != 0 {
-        options.status
+fn compile(state: Scan) -> u64 needs { native, args, fs } {
+    if state.script {
+        let code = jq_option("from-file", "", arg(state.filter));
+        if code == 0 {
+            jq_init("")
+        } else {
+            code
+        }
     } else {
-        let filter = if options.filter == argc() {
+        let filter = if state.filter == argc() {
             "."
         } else {
-            arg(options.filter)
+            arg(state.filter)
         };
         jq_init(filter)
     }
 }
 
 // Release the session even if compilation or queuing failed.
-fn finish(status: u64) -> u64[0..=255] needs { native, fs, stdin, stdout } {
+fn finish(status: u64) -> u64 needs { native, fs, stdin, stdout } {
     let result_code = jq_finish();
-    let code = if status == 0 {
+    if status == 0 {
         result_code
     } else {
         status
-    };
-    if code <= 255 {
-        code
+    }
+}
+
+fn run(state: Scan) -> u64 needs { native, args, fs, stdin, stdout } {
+    if state.done {
+        state.status
     } else {
-        2
+        if state.status == 0 && state.script && state.filter == argc() {
+            2
+        } else {
+            let status = if state.status != 0 {
+                state.status
+            } else {
+                compile(state)
+            };
+            if status == 0 {
+                finish(scan(true).status)
+            } else {
+                finish(status)
+            }
+        }
     }
 }
 
 fn main() -> u64[0..=255] needs { native, args, fs, stdin, stdout } {
-    let options = scan(false);
-    // A missing option operand is a usage error before compilation.
-    if options.next > argc() {
-        2
+    let code = run(scan(false));
+    if code <= 255 {
+        code
     } else {
-        let status = prepare(options);
-        if status == 0 {
-            finish(scan(true).status)
-        } else {
-            finish(status)
-        }
+        2
     }
 }

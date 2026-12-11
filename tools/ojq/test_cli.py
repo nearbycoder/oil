@@ -76,6 +76,9 @@ def main():
         compare(["-Rr", "ascii_upcase"], b"alpha\nbeta")
         compare(["-bcaSM", "."], '{"z":"λ","a":2}'.encode())
         compare(["-C", "."], b'{"v":true}')
+        compare(["-MC", "."], b"1")
+        compare(["-CM", "."], b"1")
+        compare(["--monochrome-output", ".", "a.json", "--color-output"])
         compare(["-re", "select(. != 0)"], b'"yes" 0')
         compare(["-e", "."], b"true false")
         compare(["--exit-status", "."], b"null")
@@ -99,6 +102,8 @@ def main():
         ):
             compare(["--" + option, "."], '"λ" {"z":[123],"a":5}'.encode())
         compare(["--unknown", "."])
+        compare(["--compact", "."], b"null")
+        compare(["--indent=3", "."], b"null")
         compare(["-nXr", "1"])
         compare([".", "-x"], b"true")
 
@@ -108,6 +113,8 @@ def main():
         compare(["[$v, .]", "a.json", "--argjson", "v", "false", "b.json", "-c"])
         compare(["-n", "--slurpfile", "a", "a.json", "--rawfile", "b", "b.json", "[$a,$b]"])
         compare(["-n", "--args", "$ARGS", "", "two words", "-1", "--", "-n", "--"])
+        compare(["-n", "--args"])
+        compare(["--jsonargs", "-c", "[$ARGS,.]", "false", "--", "-1"], b"1 2")
         compare(["-n", "$ARGS", "--jsonargs", "true", "-2", '[1, "x"]'])
         compare(["-n", "--args", "$ARGS", "1", "--jsonargs", "2", "--args", "3"])
         compare(["[$ARGS, .]", "a.json", "--args", "value", "--arg", "x", "-", "-c"])
@@ -118,8 +125,35 @@ def main():
             compare(["--" + option])
             compare([".", "--" + option, "x"], b"1")
         compare(["--indent"])
+        compare(["--indent", "4"], b"[1,2]")
         for indent in ("-1", "-01", "-0", "0", "+4", "4", "7", "8", "-2", "x", "+-1"):
             compare([".", "--indent", indent], b'{"a":[1,2]}')
+
+        (root / "twice.jq").write_text(". * 2")
+        (root / "-script").write_text("[$ARGS, .]")
+        (root / "broken.jq").write_text("1+")
+        (root / "lib").mkdir()
+        (root / "lib" / "math.jq").write_text("def twice: . * 2;")
+        (root / "main.jq").write_text('include "math"; [twice, $name]')
+        compare(["-f", "twice.jq"], b"6")
+        compare(["--from-file", "twice.jq", "a.json", "b.json"])
+        compare(["twice.jq", "-f", "a.json", "-c"])
+        compare(["-f", "--args", "--", "-script", "-n", "arg"], b"null")
+        compare(["-fc", "--arg", "name", "hi", "main.jq", "-Llib", "a.json"])
+        compare(["-cfLlib", "main.jq", "--arg", "name", "test", "-"], b"7")
+        compare(["-cL", "lib", 'include "math"; [twice]'], b"8")
+        compare(["--library-path", "lib", 'include "math"; twice'], b"4")
+        compare(['include "math"; twice', "a.json", "-L", "lib", "b.json"])
+        compare(["-Lmissing", "-Llib", 'include "math"; twice'], b"2")
+        compare(["-f", "broken.jq"], b"1")
+        compare(["-f", "absent.jq"])
+        for option in ("-L", "-cL", "--library-path", "-f", "-cf", "--from-file"):
+            compare([option], b"1")
+        for option in ("-h", "--help", "-nh", "-V", "--version", "--build-configuration"):
+            result = run(ojq, [option, "--bad"], b"invalid json")
+            assert result.returncode == 0 and b"ojq" in result.stdout and not result.stderr, result
+            if option in ("-h", "--help", "-nh"):
+                assert b"--from-file" in result.stdout and b"--args" in result.stdout, result
         print(f"ojq CLI passed {count} jq comparisons")
 
 
