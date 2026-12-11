@@ -30,9 +30,18 @@ def fields():
     for day in [0, LIMIT - 1, LIMIT, MAX, *range(59, LIMIT, 1009)]:
         if day < LIMIT:
             d = date.fromordinal(day + 1)
-            yield (day, 0, 0), (d.year * 10000 + d.month * 100 + d.day, d.isoweekday())
+            yield (day, 0, 0), (d.year * 10000 + d.month * 100 + d.day, d.isoweekday(), d.timetuple().tm_yday)
         else:
-            yield (day, 0, 0), ('e1', 'e1')
+            yield (day, 0, 0), ('e1', 'e1', 'e1')
+
+
+def ordinals():
+    for year in [0, 1, 4, 100, 400, 1900, 2000, 2100, 9999, 10000, MAX]:
+        for ordinal in (0, 1, 2, 59, 60, 61, 364, 365, 366, 367, MAX):
+            value = 'e1'
+            if 1 <= year <= 9999 and 1 <= ordinal <= 365 + calendar.isleap(year):
+                value = date(year, 1, 1).toordinal() + ordinal - 2
+            yield (year, ordinal, 0), (value,)
 
 
 def cycle_digest():
@@ -94,6 +103,7 @@ def main():
         for cpu, command in builds.items():
             checks = compare(command, 'date', dates())
             checks += compare(command, 'fields', fields())
+            checks += compare(command, 'ordinal', ordinals())
             digest = int(subprocess.check_output(cycles[cpu], timeout=20))
             if digest != reference:
                 raise AssertionError(f'Gregorian cycle mismatch on {cpu}')

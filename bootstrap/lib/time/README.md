@@ -10,6 +10,8 @@ zero-based. Day 0 is a Monday and `time_day_limit()` is exclusive.
 | `time_date(year, month, day)` | Day number |
 | `time_fields(day)` | Decimal YYYYMMDD, e.g. 20240229 |
 | `time_weekday(day)` | Monday 1 through Sunday 7 |
+| `time_ordinal(day)` | Day of year, starting at 1 |
+| `time_from_ordinal(year, ordinal)` | Day number, checked against the length of that year |
 | `time_month_days(year, month)` | Length of month 1–12 |
 | `time_leap(year)` | Boolean, false for invalid years |
 

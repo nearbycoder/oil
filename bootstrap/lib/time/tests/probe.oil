@@ -19,9 +19,13 @@ fn main() -> unit needs { args, stdout } {
         let a = probe_value(arg(wrap_add(pos, 1)));
         let b = probe_value(arg(wrap_add(pos, 2)));
         let c = probe_value(arg(wrap_add(pos, 3)));
+        if equal(test, "ordinal") {
+            probe_show(time_from_ordinal(a, b))
+        };
         if equal(test, "fields") {
             probe_show(time_fields(a));
-            probe_show(time_weekday(a))
+            probe_show(time_weekday(a));
+            probe_show(time_ordinal(a))
         };
         if equal(test, "date") {
             print(if time_leap(a) { 1 } else { 0 });

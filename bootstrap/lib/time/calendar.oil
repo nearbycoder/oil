@@ -76,3 +76,22 @@ export fn time_fields(day: u64) -> result {
 export fn time_weekday(day: u64) -> result {
     if day >= time_day_limit() { err(1) } else { ok(1 + day % 7) }
 }
+
+export fn time_ordinal(day: u64) -> result {
+    if day >= time_day_limit() {
+        err(1)
+    } else {
+        let year = time_split_day(day) / 10000;
+        let january = time_day_number(year, 1, 1);
+        ok(wrap_sub(wrap_add(day, 1), january) & 511)
+    }
+}
+
+export fn time_from_ordinal(year: u64, ordinal: u64) -> result {
+    let days = if time_leap(year) { 366 } else { 365 };
+    if !time_valid_year(year) || ordinal == 0 || ordinal > days {
+        err(1)
+    } else {
+        ok(wrap_add(time_day_number(year, 1, 1), wrap_sub(ordinal, 1)) & 4194303)
+    }
+}

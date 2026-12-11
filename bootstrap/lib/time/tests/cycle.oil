@@ -13,6 +13,9 @@ fn main() -> unit needs { native, stdout } {
         let fields = cycle_get(time_fields(day));
         let roundtrip = cycle_get(time_date(fields / 10000, fields / 100 % 100, fields % 100));
         if roundtrip != day { let unused = fault("date roundtrip", day); };
+        let ordinal = cycle_get(time_ordinal(day));
+        let back = cycle_get(time_from_ordinal(fields / 10000, ordinal));
+        if back != day { let unused = fault("ordinal roundtrip", day); };
         wrap_add(wrap_mul(hash, 1000003), fields)
     };
     print(digest)
