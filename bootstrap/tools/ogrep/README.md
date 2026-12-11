@@ -35,6 +35,8 @@ unsupported inputs, limit violations or I/O errors.
 | `-n`, `-N`, `-b`, `--column` | Show or hide line numbers, byte offsets and byte columns |
 | `-o`, `--trim`, `--passthru` | Non-overlapping hits, trim leading whitespace, or include nonmatching records |
 | `-m N`, `-q` | Stop after N selected records or report only a status |
+| `-A N`, `-B N`, `-C N` | Show N lines after, before or on both sides of each match |
+| `--no-context-separator` | Omit the separator between disjoint groups |
 | `--stop-on-nonmatch` | Stop at the first gap after a run of selected records |
 | `-c`, `--count-matches`, `--include-zero` | Count records or hits, optionally displaying zero |
 | `-H`, `-I`, `-0`, `-l`, `--files-without-match` | Label, hide label, separate with NUL, list matching or nonmatching input |
@@ -43,8 +45,9 @@ unsupported inputs, limit violations or I/O errors.
 The matcher builds a Knuth–Morris–Pratt failure table once. Reads fill
 up to 4,096 cells at a time. An unfinished record remains in the input
 window, even when its matching bytes span several reads. At the end of
-the window the reader moves just that suffix to the beginning. Simple
-line output, including numbered records, stores a hit flag alongside each line
+the window the reader moves the unfinished suffix and any pending
+before-context to the beginning. Simple line output, including numbered
+records, stores a hit flag alongside each line
 ending as it reads, so the printer skips a second search. Empty
 patterns, short reads, UTF-8 BOMs, final records without a newline and
 binary offsets have separate test cases.
@@ -53,7 +56,17 @@ For plain line counting, quiet mode and listing, the matcher carries only a
 prefix length across reads. These modes support unbounded record lengths
 when the literal is nonempty, case-sensitive and unanchored. For example,
 `-Fc needle` and `-Fvc needle` never need to save a full record. The `-o`
-and `--count-matches` count modes use the general reader.
+and `--count-matches` count modes use the general reader, as does a
+finite match limit combined with after-context.
+
+An explicit `-A` or `-B` overrides `-C` for that direction, regardless of
+argument order. Overlapping groups share their output rows. The history
+ring holds up to 4,096 before-context records. During compaction their
+contents plus the unfinished row must fit within 4,124,672 bytes. Longer
+inputs work as long as each retained window fits. A finite `-m` still
+allows hits in its last after-context window, without extending it again.
+Some inverted combinations of `-m`, `-B` and `--stop-on-nonmatch` can
+differ from ripgrep near that limit.
 
 The literal limit is 8,192 bytes. The general reader supports records of at
 most 4,000,000 bytes, excluding the LF or NUL terminator. Earlier output

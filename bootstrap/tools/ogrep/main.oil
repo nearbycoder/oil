@@ -13,7 +13,8 @@ fn match_tag(matched: u64, length: u64) -> u64 {
 fn index_block(base: u64, size: u64, length: u64, separator: u64, binary: bool, invert: bool, counting: bool) -> unit needs { native } {
     set(49, 0);
     // A run flushed by an earlier read has no unconsumed gap.
-    if cell(26) == 1 && cell(34) > 0 { set(50, 1) };
+    let stop_on_gap = cell(26) == 1;
+    if stop_on_gap && cell(34) > 0 { set(50, 1) };
     let first = if length == 0 { 256 } else { cell(256) };
     let state = fold i in range(size) with matched = cell(46) {
         let at = wrap_add(base, i);
@@ -24,12 +25,13 @@ fn index_block(base: u64, size: u64, length: u64, separator: u64, binary: bool, 
                     if cell(34) < cell(8) { set(34, wrap_add(cell(34), 1)) }
                 } else {
                     // Clamp the limit as soon as the first run ends.
-                    if cell(34) > 0 && cell(26) == 1 && stop_after_gap() { set(8, cell(34)) }
+                    if stop_on_gap && cell(34) > 0 && stop_after_gap() { set(8, cell(34)) }
                 }
             } else {
                 if binary && c == 0 && cell(38) == 0 {
                     let offset = wrap_add(cell(33), wrap_sub(at, cell(42)));
-                    set(38, wrap_add(offset, 1))
+                    set(38, wrap_add(offset, 1));
+                    set(52, 0)
                 };
                 let tag = match_tag(matched, length);
                 set(wrap_add(17000, cell(49)), at | wrap_mul(tag, 4194304));
@@ -61,13 +63,31 @@ fn read_block(path: bytes, n: u64, length: u64) -> unit needs { native, stdout }
     let separator = if cell(13) == 2 { 0 } else { 10 };
     let binary = cell(14) == 0 && separator != 0;
     index_block(base, n, length, separator, binary, false, false);
-    let next = fold i in range(cell(49)) with start = cell(42) {
+    // When no option observes discarded rows we can derive their line
+    // numbers and byte offsets from the block index without printing them.
+    let first = cell(42);
+    let lines = cell(32);
+    let offset = cell(33);
+    let skip = if length != 0 && cell(31) == 0 && cell(22) == 0 && cell(26) == 0 && cell(38) == 0 {
+        if cell(2) == 0 { 1 } else { 2 }
+    } else {
+        3
+    };
+    let next = fold i in range(cell(49)) with start = first {
         if cell(39) == 0 {
             let entry = cell(wrap_add(17000, i));
             let at = entry & 4194303;
             let size = wrap_sub(at, start);
-            check(size <= 4000000, "ogrep: record exceeds 4000000 bytes at offset", cell(33));
-            record(path, start, size, true, entry / 4194304);
+            let position = wrap_add(offset, wrap_sub(start, first));
+            check(size <= 4000000, "ogrep: record exceeds 4000000 bytes at offset", position);
+            let tag = entry / 4194304;
+            if tag != skip {
+                if skip != 3 {
+                    set(32, wrap_add(lines, i));
+                    set(33, position)
+                };
+                record(path, start, size, true, tag)
+            };
             wrap_add(at, 1)
         } else {
             start
@@ -75,14 +95,22 @@ fn read_block(path: bytes, n: u64, length: u64) -> unit needs { native, stdout }
     };
     let end = wrap_add(base, n);
     if cell(39) == 0 {
+        if skip != 3 {
+            set(32, wrap_add(lines, cell(49)));
+            set(33, wrap_add(offset, wrap_sub(next, first)))
+        };
         let pending = wrap_sub(end, next);
         check(pending <= 4000000, "ogrep: record exceeds 4000000 bytes at offset", cell(33));
         if end > 4190208 {
-            for i in range(pending) {
-                set(wrap_add(65536, i), cell(wrap_add(next, i)))
+            let retained = remembered();
+            let keep = wrap_add(retained, pending);
+            check(keep <= 4124672, "ogrep: before-context and record exceed window at offset", cell(33));
+            let from = wrap_sub(next, retained);
+            for i in range(keep) {
+                set(wrap_add(65536, i), cell(wrap_add(from, i)))
             };
-            set(42, 65536);
-            set(43, wrap_add(65536, pending))
+            set(42, wrap_add(65536, retained));
+            set(43, wrap_add(65536, keep))
         } else {
             set(42, next);
             set(43, end)
@@ -149,7 +177,7 @@ fn count_lines() -> unit needs { native, stdin } {
 fn scan(path: bytes) -> unit needs { native, stdin, stdout } {
     let count_only = (cell(0) == 1 && cell(6) == 0) || cell(0) >= 3 || cell(9) == 1;
     let simple = cell(16) > 0 && cell(10) == 0 && cell(15) == 0;
-    if count_only && simple {
+    if count_only && simple && (cell(28) == 0 || cell(8) == 18446744073709551615) {
         count_lines()
     } else {
         let length = if simple && cell(0) == 0 && cell(5) == 0 && cell(6) == 0 { cell(16) } else { 0 };

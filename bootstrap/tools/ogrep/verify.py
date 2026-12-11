@@ -26,6 +26,34 @@ def cases(modern):
     ):
         yield [*shlex.split(flags), "aa"], text
 
+    groups = b"n1\nn2\nxx xx\nn4\nn5\nn6\n7xx\n8xx\n9xx\nn10\nn11\nn12\nxx\nn14"
+    for flags in (
+        "-nA1", "-nB2", "-nC1", "-C0", "-n -A1 -B0", "-n -A1 -B1",
+        "-n -A0 -C1", "-n -C1 -A0", "-n -B0 -C1", "-n -C1 -B0",
+        "-n -C1 --no-context-separator", "-n -C1 -o -b --column",
+        "-n -C1 -v -o -b --column", "-n -A3 -m2", "-n -A3 -m2 -o --column",
+        "-n -C1 -m1", "-n -C2 --stop-on-nonmatch", "-n -C1 -v --stop-on-nonmatch",
+        "--stop-on-nonmatch -A5 -B2 -n", "-n -A1 --passthru", "-n --passthru -A1",
+        "-nH0 -C1", "-n -C1 --crlf", "-n -C1 --null-data", "-c -A3 -m2",
+        "--count-matches -A3 -m2", "-n --context 1", "-n --context=2",
+        "--before-context=1 --after-context 1", "--after-context=1 --before-context 1",
+        "-nC=1", "-n -A2 -C1 -B2", "--trim -A1 -n", "-nC2 -o -v",
+    ):
+        data = groups.replace(b"\n", b"\0") if "--null-data" in flags else groups
+        yield [*flags.split(), "xx"], data
+
+    for flags in ("-nA3", "-nB3", "-nC3", "-nC3 -v", "-nC3 -o --column"):
+        yield [*flags.split(), "ab"], b"ab\nxx\nab\nxx\nab\nxx\nab\nxx"
+    yield ["-nA2", "-m1", "--stop-on-nonmatch", "xx"], b"xx\nxx\nxx\n"
+    yield ["-C1", "-n", "--crlf", "x"], b"q\r\nx\r\nq\r\ngap\r\nq\r\nx"
+    yield ["-B4096", "-nb", "x"], b"q\n" * 5000 + b"x\n"
+    # Compact across the 4 MiB workspace with an entire context group
+    # retained, then merge a second group without repeating a row.
+    prefix = b"p" * 2050000 + b"\n" + b"q" * 2070000 + b"\n" + b"n\n" * 1500
+    yield ["-C2", "-nb", "x"], prefix + b"prev\n" + b"t" * 6000 + b"x\nb\nx"
+    yield ["-vC1", "-nb", "x"], b"x\n" * 4097 + b"gap\n" + b"x\n" * 4600 + b"end"
+    for args in (["-B"], ["-A-1", "x"], ["--context="], ["-Cx", "x"]):
+        yield args, groups
     for flags in ("-n", "-c", "-v", "-vc", "-no", "--count-matches",
                   "-m1 --passthru -n", "-v --passthru -n", "-i", "-x"):
         yield ["--stop-on-nonmatch", *flags.split(), "ok"], b"miss\nok\nOK\nok ok\nok\nstop\nok"
@@ -176,12 +204,14 @@ def verify(command):
         (["-e", "a", "-e", "b"], b"a\n", b"expected one literal"),
         (["a", "records.txt", "records.txt"], b"", b"expected at most one path"),
         (["q"], b"q" * 4000001, b"record exceeds"),
+        (["-B4097", "x"], b"x", b"before-context exceeds"),
+        (["-B2", "x"], b"q" * 2500000 + b"\n" + b"q" * 2000000, b"exceed window"),
     ):
         status, out, err = invoke(command, args, data)
         if status != 2 or out or error not in err:
             raise AssertionError((args[:1], status, out[:100], err[:100]))
     live(command)
-    print(f"ogrep {Path(command[-1]).name}: {i} rg {version} comparisons, 4 limit and 6 live pipe checks passed")
+    print(f"ogrep {Path(command[-1]).name}: {i} rg {version} comparisons, 6 limit and 6 live pipe checks passed")
 
 
 if __name__ == "__main__":

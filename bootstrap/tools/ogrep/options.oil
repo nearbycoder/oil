@@ -6,7 +6,8 @@
 // 13 record ending (LF, CRLF, NUL), 14 text, 15 resolved ignore case
 // 16 literal length, 17 literal argument + 1, 18 path argument + 1
 // 19 end of options, 20 next argument, 21 literal offset, 22 passthru, 23 trim
-// 24 recognized flag, 25 usage request, 26 stop on first gap.
+// 24 recognized flag, 25 usage request, 26 stop on first gap
+// 27 before, 28 after, 29 explicit A/B mask, 30 no context separator, 31 context active.
 fn set(index: u64, value: u64) -> unit needs { native } {
     let saved = put_cell(index, value);
 }
@@ -29,24 +30,49 @@ fn literal(index: u64, skip: u64) -> unit needs { native } {
     set(21, skip)
 }
 
-fn max_count(s: bytes, skip: u64) -> u64 needs { native } {
+fn number_option(s: bytes, skip: u64) -> u64 needs { native } {
     let begin = if byte_or(s, skip, 0) == 43 { wrap_add(skip, 1) } else { skip };
-    check(begin < len(s), "ogrep: empty max-count at byte", begin);
+    check(begin < len(s), "ogrep: empty count at byte", begin);
     fold i in range(wrap_sub(len(s), begin)) with value = 0 {
         let at = wrap_add(begin, i);
         let d = wrap_sub(byte_or(s, at, 0), 48);
-        check(d < 10 && (value < 1844674407370955161 || (value == 1844674407370955161 && d <= 5)), "ogrep: invalid max-count at byte", at);
+        check(d < 10 && (value < 1844674407370955161 || (value == 1844674407370955161 && d <= 5)), "ogrep: invalid count at byte", at);
         wrap_add(wrap_mul(value, 10), d)
     }
 }
 
-fn operand(is_literal: bool, index: u64, skip: u64) -> unit needs { native, args } {
+// An explicit -A or -B overrides -C for its own direction, even when
+// -C appears later. A new passthru option resets both directions.
+fn configure_context(key: u64, count: u64) -> unit needs { native } {
+    set(22, 0);
+    if key == 66 || (key == 67 && (cell(29) & 1) == 0) { set(27, count) };
+    if key == 65 || (key == 67 && (cell(29) & 2) == 0) { set(28, count) };
+    if key == 66 { set(29, cell(29) | 1) };
+    if key == 65 { set(29, cell(29) | 2) }
+}
+
+fn operand(key: u64, index: u64, skip: u64) -> unit needs { native, args } {
     check(index < argc(), "ogrep: missing operand at argument", index);
     set(20, wrap_add(index, 1));
-    if is_literal {
+    if key == 101 {
         literal(index, skip)
     } else {
-        set(8, max_count(arg(index), skip))
+        let n = number_option(arg(index), skip);
+        if key == 109 { set(8, n) } else { configure_context(key, n) }
+    }
+}
+
+fn named(word: bytes, index: u64, name: bytes, key: u64) -> bool needs { native, args } {
+    if equal(word, name) {
+        operand(key, wrap_add(index, 1), 0);
+        true
+    } else {
+        if starts(word, name) && byte_or(word, len(name), 0) == 61 {
+            operand(key, index, wrap_add(len(name), 1));
+            true
+        } else {
+            false
+        }
     }
 }
 
@@ -90,7 +116,13 @@ fn switch(c: u64, word: bytes, index: u64) -> unit needs { native } {
     if equal(word, "--no-crlf") { flag(13, 0) };
     if c == 97 || equal(word, "--text") { flag(14, 1) };
     if equal(word, "--no-text") || equal(word, "--binary") { flag(14, 0) };
-    if equal(word, "--passthru") || equal(word, "--passthrough") { flag(22, 1) };
+    if equal(word, "--passthru") || equal(word, "--passthrough") {
+        flag(22, 1);
+        set(27, 0);
+        set(28, 0);
+        set(29, 0)
+    };
+    if equal(word, "--no-context-separator") { flag(30, 1) };
     if equal(word, "--trim") { flag(23, 1) };
     if equal(word, "--no-trim") { flag(23, 0) };
     if equal(word, "--stop-on-nonmatch") { flag(26, 1) };
@@ -99,20 +131,20 @@ fn switch(c: u64, word: bytes, index: u64) -> unit needs { native } {
 }
 
 fn cluster(word: bytes, index: u64) -> unit needs { native, args } {
-    // A -m or -e takes the rest of its cluster, even if it looks like flags.
+    // An option with an operand consumes the remainder of its cluster.
     let n = len(word);
     let consumed = fold i in range(wrap_sub(n, 1)) with done = false {
         if done {
             true
         } else {
             let c = byte_or(word, i + 1, 0);
-            if c == 109 || c == 101 {
+            if c == 109 || c == 101 || c == 65 || c == 66 || c == 67 {
                 let after = wrap_add(i, 2);
                 if after == n {
-                    operand(c == 101, wrap_add(index, 1), 0)
+                    operand(c, wrap_add(index, 1), 0)
                 } else {
                     let skip = if byte_or(word, after, 0) == 61 { wrap_add(after, 1) } else { after };
-                    operand(c == 101, index, skip)
+                    operand(c, index, skip)
                 };
                 true
             } else {
@@ -142,21 +174,18 @@ fn options() -> unit needs { native, args } {
                     if byte_or(word, 1, 0) != 45 {
                         cluster(word, i)
                     } else {
-                        if equal(word, "--regexp") || equal(word, "--max-count") {
-                            operand(equal(word, "--regexp"), i + 1, 0)
-                        } else {
-                            if starts(word, "--regexp=") || starts(word, "--max-count=") {
-                                let pattern = starts(word, "--regexp=");
-                                operand(pattern, i, if pattern { 9 } else { 12 })
-                            } else {
-                                switch(0, word, i)
-                            }
+                        if !named(word, i, "--regexp", 101) && !named(word, i, "--max-count", 109) &&
+                            !named(word, i, "--after-context", 65) && !named(word, i, "--before-context", 66) &&
+                            !named(word, i, "--context", 67) {
+                            switch(0, word, i)
                         }
                     }
                 }
             }
         }
     };
+    check(cell(27) <= 4096, "ogrep: before-context exceeds 4096 records, received", cell(27));
+    if cell(27) != 0 || cell(28) != 0 { set(31, 1) };
     check(cell(17) > 0 || cell(25) > 0, "ogrep: missing literal after argument", argc())
 }
 
@@ -169,5 +198,6 @@ fn usage() -> unit needs { stdout } {
     print("  -c  count lines   --count-matches   --include-zero   -q  quiet   --passthru");
     print("  -H  filename   -I  hide name   -0  NUL after name   -l  list matching file");
     print("  --files-without-match   -a  text   --null-data   --crlf");
+    print("  -A N  after   -B N  before   -C N  both   --no-context-separator");
     print("  --stop-on-nonmatch  stop after the first run of selected records")
 }

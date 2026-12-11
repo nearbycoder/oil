@@ -1,6 +1,7 @@
 // Workspace: configuration at 0..25, current record and counters at 32..43,
 // literal bytes at 256..8447, KMP failure lengths at 8448..16639.
-// The reader uses 17000..21095 for record ends and 65536..4194303 for input.
+// Record ends occupy 17000..21095. The before-context ring uses
+// 22000..34287. The input window occupies 65536..4194303.
 //
 // 32 line number, 33 absolute line offset, 34 selected lines, 35 match total,
 // 36 matches on this line, 37 first position, 38 first binary offset + 1,
@@ -140,25 +141,26 @@ fn passthru() -> bool needs { native } {
     cell(22) == 1 && cell(0) == 0 && cell(9) == 0
 }
 
-fn hit(path: bytes, start: u64, pos: u64) -> unit needs { native, stdout } {
+// Render 0 counts only, 1 emits a selected span, 2 emits a context span.
+fn hit(path: bytes, start: u64, pos: u64, render: u64) -> unit needs { native, stdout } {
     if cell(36) == 0 { set(37, pos) };
     set(36, wrap_add(cell(36), 1));
-    if cell(6) == 1 && show_lines() && (cell(2) == 0 || passthru()) {
-        prefix(path, cell(2) == 0 && cell(34) < cell(8), true, pos, pos);
+    if render != 0 {
+        prefix(path, render == 1, true, pos, pos);
         output(wrap_add(start, pos), cell(16), false)
     }
 }
 
-fn find_matches(path: bytes, start: u64, size: u64, terminated: bool) -> unit needs { native, stdout } {
+fn find_matches(path: bytes, start: u64, size: u64, terminated: bool, render: u64) -> unit needs { native, stdout } {
     let n = cell(16);
-    let every = (cell(6) == 1 || cell(0) == 2) && (cell(2) == 0 || passthru());
+    let every = render != 0 || ((cell(0) == 2 || (cell(6) == 1 && cell(0) == 1)) && cell(2) == 0);
     let insensitive = cell(15) == 1;
     if n == 0 {
         // Empty literals match between bytes, including both ends.
         for i in range(wrap_add(size, 1)) {
             if (every || cell(36) == 0) && bounded(start, size, i, n) {
                 if terminated || i < size {
-                    hit(path, start, i)
+                    hit(path, start, i, render)
                 } else {
                     // At EOF the record can be selected without an output span.
                     set(44, 1)
@@ -182,7 +184,7 @@ fn find_matches(path: bytes, start: u64, size: u64, terminated: bool) -> unit ne
                     if next == n {
                         let pos = wrap_sub(wrap_add(i, 1), n);
                         if cell(10) == 0 || bounded(start, size, pos, n) {
-                            hit(path, start, pos);
+                            hit(path, start, pos, render);
                             if every { 0 } else { n }
                         } else {
                             // A rejected word boundary is not a consumed match.
@@ -209,33 +211,121 @@ fn stop_after_gap() -> bool needs { native } {
     }
 }
 
+fn inspect(path: bytes, start: u64, size: u64, terminated: bool, render: u64) -> unit needs { native, stdout } {
+    set(36, 0);
+    set(44, 0);
+    let cr = terminated && cell(13) == 1 && size > 0 && cell(wrap_sub(wrap_add(start, size), 1)) == 13;
+    find_matches(path, start, if cr { wrap_sub(size, 1) } else { size }, terminated, render)
+}
+
+// A deferred record stores its absolute byte offset, length and one-based
+// match column. Absolute offsets still work after moving an unfinished
+// input suffix. The pending count in 52 never exceeds 4096 entries.
+fn history(line: u64) -> u64 {
+    wrap_add(22000, wrap_mul(3, line & 4095))
+}
+
+fn remembered() -> u64 needs { native } {
+    if cell(52) == 0 {
+        0
+    } else {
+        let first = wrap_sub(wrap_add(cell(32), 1), cell(52));
+        wrap_sub(cell(33), cell(history(first)))
+    }
+}
+
+fn context_row(path: bytes, start: u64, size: u64, terminated: bool, selected: bool, col: u64) -> unit needs { native, stdout } {
+    // 54 tracks the last printed row to merge touching or overlapping groups.
+    if cell(54) != 0 && cell(32) > wrap_add(cell(54), 1) && cell(30) == 0 {
+        write("--");
+        ending()
+    };
+    if col != 0 && cell(6) == 1 {
+        // Replay only the visible -o spans, in their original record order.
+        inspect(path, start, size, terminated, if selected { 1 } else { 2 })
+    } else {
+        prefix(path, selected, col != 0, sat_sub(col, 1), 0);
+        output(start, size, terminated)
+    };
+    set(54, cell(32))
+}
+
+fn context(path: bytes, start: u64, size: u64, terminated: bool, selected: bool, col: u64) -> unit needs { native, stdout } {
+    let line = cell(32);
+    let position = cell(33);
+    if selected || cell(53) > 0 {
+        let first = wrap_sub(line, cell(52));
+        for i in range(cell(52)) {
+            let row = wrap_add(first, i);
+            let h = history(row);
+            let offset = cell(h);
+            set(32, row);
+            set(33, offset);
+            context_row(path, wrap_sub(start, wrap_sub(position, offset)), cell(wrap_add(h, 1)), true, false, cell(wrap_add(h, 2)))
+        };
+        set(52, 0);
+        set(32, line);
+        set(33, position);
+        context_row(path, start, size, terminated, selected, col)
+    } else {
+        if cell(27) != 0 {
+            let h = history(line);
+            set(h, position);
+            set(wrap_add(h, 1), size);
+            set(wrap_add(h, 2), col);
+            if cell(52) < cell(27) { set(52, wrap_add(cell(52), 1)) }
+        }
+    }
+}
+
 fn record(path: bytes, start: u64, size: u64, terminated: bool, tag: u64) -> unit needs { native, stdout } {
     set(32, wrap_add(cell(32), 1));
-    set(44, 0);
+    let limit = cell(34) >= cell(8);
+    let groups = cell(31) == 1;
+    let keep_matching = !limit || (groups && cell(26) == 0);
     if tag == 0 {
-        set(36, 0);
-        // After -m the remaining passthru records are plain context.
-        // Inverted output still shows spans on its unselected lines.
-        if cell(34) < cell(8) || cell(2) == 1 {
-            let cr = terminated && cell(13) == 1 && size > 0 && cell(wrap_sub(wrap_add(start, size), 1)) == 13;
-            find_matches(path, start, if cr { wrap_sub(size, 1) } else { size }, terminated)
+        // Passthru turns trailing records into plain context at -m.
+        // Explicit -A still highlights hits in the final context window.
+        if keep_matching || cell(2) == 1 {
+            let render = if !groups && cell(6) == 1 && show_lines() && (cell(2) == 0 || passthru()) {
+                if cell(2) == 0 && !limit { 1 } else { 2 }
+            } else {
+                0
+            };
+            inspect(path, start, size, terminated, render)
+        } else {
+            set(36, 0);
+            set(44, 0)
         }
     } else {
-        set(36, wrap_sub(tag, 1))
+        set(36, wrap_sub(tag, 1));
+        set(44, 0)
     };
     let matching = cell(36) != 0;
-    let selected = ((matching || cell(44) == 1) != (cell(2) == 1)) && cell(34) < cell(8);
+    let selected = ((matching || cell(44) == 1) != (cell(2) == 1)) && keep_matching;
     if selected {
         set(34, wrap_add(cell(34), 1));
         set(35, wrap_add(cell(35), if matching { cell(36) } else { 1 }));
-        if cell(9) == 1 || cell(0) >= 3 || (cell(34) >= cell(8) && !passthru()) {
-            set(39, 1)
+        if cell(9) == 1 || cell(0) >= 3 { set(39, 1) }
+    };
+    if groups {
+        if show_lines() {
+            let col = if matching { wrap_add(cell(37), 1) } else { 0 };
+            context(path, start, size, terminated, selected, col)
+        };
+        // Trailing context has a fixed budget after the last permitted hit.
+        if selected && !limit {
+            set(53, cell(28))
+        } else {
+            set(53, sat_sub(cell(53), 1))
+        }
+    } else {
+        if (selected || passthru()) && show_lines() && (cell(6) == 0 || !matching) {
+            prefix(path, selected, matching, cell(37), 0);
+            output(start, size, terminated)
         }
     };
-    if (selected || passthru()) && show_lines() && (cell(6) == 0 || !matching) {
-        prefix(path, selected, matching, cell(37), 0);
-        output(start, size, terminated)
-    };
+    if cell(34) >= cell(8) && cell(53) == 0 && !passthru() { set(39, 1) };
     if !selected && cell(34) != 0 && cell(26) == 1 && stop_after_gap() { set(39, 1) };
     if cell(38) != 0 && (cell(34) != 0 || passthru()) && cell(0) == 0 {
         set(39, 1)
