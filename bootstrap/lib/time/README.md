@@ -37,6 +37,12 @@ Add [arithmetic.oil](arithmetic.oil) after the calendar. In
 `time_shift_seconds(stamp, backward, count)`, pass `true` to subtract.
 The origin and result must both fit the calendar, even for zero shifts.
 
+Use `time_shift_months(day, backward, count, clamp)` and
+`time_shift_years(day, backward, count, clamp)` for calendar intervals.
+To move January 31 one month forward, pass `true` for `clamp` to select
+the last day of February. Passing `false` returns `err(1)` when the
+day does not exist. Shifting two months at once ends on March 31.
+
 ## Tests
 
 Run `./verify.sh` for differential checks against Python's standard

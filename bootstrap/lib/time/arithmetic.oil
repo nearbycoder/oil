@@ -19,3 +19,32 @@ export fn time_shift_seconds(stamp: u64, backward: bool, count: u64) -> result {
         ok(time_displace(stamp, backward, count) & 549755813887)
     } else { err(3) }
 }
+
+// A single displacement targets the original day of the month. Repeating
+// one-month clamps can give a different answer after a short month.
+export fn time_shift_months(day: u64, backward: bool, count: u64, clamp: bool) -> result {
+    if day >= time_day_limit() {
+        err(1)
+    } else {
+        let fields = time_split_day(day);
+        let index = wrap_sub(wrap_add(wrap_mul(fields / 10000, 12), fields / 100 % 100), 13);
+        if !time_can_shift(index, backward, count, 119988) {
+            err(1)
+        } else {
+            let target = time_displace(index, backward, count);
+            let year = wrap_add(target / 12, 1);
+            let month = target % 12 + 1;
+            let last = time_month_length(year, month);
+            let d = fields % 100;
+            time_date(year, month, if clamp && d > last { last } else { d })
+        }
+    }
+}
+
+export fn time_shift_years(day: u64, backward: bool, count: u64, clamp: bool) -> result {
+    if count >= 9999 {
+        err(1)
+    } else {
+        time_shift_months(day, backward, wrap_mul(count, 12), clamp)
+    }
+}

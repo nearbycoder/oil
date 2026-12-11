@@ -19,6 +19,12 @@ fn main() -> unit needs { args, stdout } {
         let a = probe_value(arg(wrap_add(pos, 1)));
         let b = probe_value(arg(wrap_add(pos, 2)));
         let c = probe_value(arg(wrap_add(pos, 3)));
+        if equal(test, "months") {
+            probe_show(time_shift_months(a, b != 0, c, false));
+            probe_show(time_shift_months(a, b != 0, c, true));
+            probe_show(time_shift_years(a, b != 0, c, false));
+            probe_show(time_shift_years(a, b != 0, c, true))
+        };
         if equal(test, "shift") {
             probe_show(time_shift_days(a, b != 0, c));
             probe_show(time_shift_seconds(a, b != 0, c))

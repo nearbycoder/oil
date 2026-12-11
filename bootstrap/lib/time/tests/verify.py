@@ -96,6 +96,32 @@ def shifts():
                 yield (origin, backward, count), expected
 
 
+def month_result(day, months, clamp):
+    if day >= LIMIT:
+        return 'e1'
+    original = date.fromordinal(day + 1)
+    y, m = divmod(original.year * 12 + original.month - 1 + months, 12)
+    if not 1 <= y <= 9999:
+        return 'e1'
+    last = calendar.monthrange(y, m + 1)[1]
+    if original.day > last and not clamp:
+        return 'e1'
+    return date(y, m + 1, min(last, original.day)).toordinal() - 1
+
+
+def months():
+    samples = [date(2000, 2, 29), date(2023, 1, 31), date(1900, 3, 30),
+               date(2024, 12, 31), date(1999, 5, 17), date(2100, 2, 28)]
+    for day in [0, LIMIT - 1, LIMIT, MAX, *(d.toordinal() - 1 for d in samples)]:
+        for backward in (0, 1):
+            for count in (0, 1, 2, 3, 4, 11, 12, 13, 48, 100, 9998, 9999, 119987, 119988, MAX):
+                delta = -count if backward else count
+                yield (day, backward, count), tuple(
+                    month_result(day, shift, clamp)
+                    for shift in (delta, delta * 12) for clamp in (False, True)
+                )
+
+
 def cycle_digest():
     digest = 0
     start = date(1601, 1, 1).toordinal()
@@ -163,6 +189,7 @@ def main():
             checks += compare(command, 'unix', unix())
             checks += compare(command, 'week', weeks())
             checks += compare(command, 'shift', shifts())
+            checks += compare(command, 'months', months())
             digest = int(subprocess.check_output(cycles[cpu], timeout=20))
             if digest != reference:
                 raise AssertionError(f'Gregorian cycle mismatch on {cpu}')
