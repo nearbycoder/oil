@@ -1,0 +1,80 @@
+"""Build and compare against datetime. The library itself requires only Oil."""
+
+import calendar
+from datetime import date
+from pathlib import Path
+import os
+import platform
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+SEEDS = ROOT.parents[1] / 'seeds'
+MAX = 2**64 - 1
+LIMIT = date.max.toordinal()
+
+
+def dates():
+    for year in [0, 1, 4, 100, 400, 1582, 1600, 1700, 1899, 1900, 1970,
+                 2000, 2024, 2100, 2400, 9999, 10000, MAX]:
+        valid = 1 <= year <= 9999
+        leap = int(valid and calendar.isleap(year))
+        for month in [*range(14), MAX]:
+            days = calendar.monthrange(year, month)[1] if valid and 1 <= month <= 12 else 0
+            for day in [0, 1, 28, 29, 30, 31, 32, MAX]:
+                n = date(year, month, day).toordinal() - 1 if 1 <= day <= days else 'e1'
+                yield (year, month, day), (leap, days or 'e1', n)
+
+
+def compare(command, mode, cases):
+    samples = list(cases)
+    count = 0
+    for index in range(0, len(samples), 256):
+        batch = samples[index:index + 256]
+        args = [str(n) for inputs, _ in batch for n in inputs]
+        result = subprocess.run([*command, mode, *args], text=True, capture_output=True,
+                                timeout=20, check=True)
+        if result.stderr:
+            raise AssertionError(result.stderr)
+        rows = iter(result.stdout.splitlines())
+        for inputs, values in batch:
+            got = tuple(next(rows, None) for _ in values)
+            if got != tuple(map(str, values)):
+                raise AssertionError(f'{mode} {inputs}: expected {values}, got {got}')
+            count += len(values)
+        if next(rows, None) is not None:
+            raise AssertionError(f'{mode} emitted extra values')
+    return count
+
+
+def programs(directory, name, sources):
+    host = {'x86_64': 'x64', 'aarch64': 'arm64'}[platform.machine()]
+    other, key = ('arm64', 'QEMU_AARCH64') if host == 'x64' else ('x64', 'QEMU_X86_64')
+    runners = {host: []}
+    if os.environ.get(key):
+        runners[other] = [os.environ[key]]
+    images = {}
+    for cpu, runner in runners.items():
+        for target in (host, other):
+            path = directory / f'{name}-{cpu}-{target}'
+            subprocess.run([*runner, SEEDS / f'oil-linux-{cpu}', 'build', *sources, '-o',
+                            path, '--target', f'linux-{target}'], cwd=ROOT, timeout=20, check=True)
+            if target in images and path.read_bytes() != images[target].read_bytes():
+                raise AssertionError(f'{name} images for {target} differ between seeds')
+            images[target] = path
+    if other not in runners:
+        print(f'Built linux-{other}. Set {key} for cross-seed and execution checks.')
+    return {cpu: [*runner, images[cpu]] for cpu, runner in runners.items()}
+
+
+def main():
+    with tempfile.TemporaryDirectory() as temp:
+        directory = Path(temp)
+        builds = programs(directory, 'calendar', ['calendar.oil', 'tests/probe.oil'])
+        for cpu, command in builds.items():
+            checks = compare(command, 'date', dates())
+            print(f'{checks} Oil calendar comparisons passed on linux-{cpu}')
+
+
+if __name__ == '__main__':
+    main()

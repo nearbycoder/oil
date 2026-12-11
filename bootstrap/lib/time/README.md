@@ -1,0 +1,20 @@
+# Calendar and time
+
+Use [calendar.oil](calendar.oil) before your application when building with
+a freestanding Oil seed. All dates use the proleptic Gregorian calendar
+from January 1 of year 1 through December 31 of year 9999. A day number is
+zero-based. Day 0 is a Monday and `time_day_limit()` is exclusive.
+
+| Function | Success |
+| --- | --- |
+| `time_date(year, month, day)` | Day number |
+| `time_month_days(year, month)` | Length of month 1–12 |
+| `time_leap(year)` | Boolean, false for invalid years |
+
+All numeric inputs use `u64`. Checked functions return `ok(value)` or
+`err(code)`. Code 1 means an invalid civil date or day number.
+
+Run `./verify.sh` for differential checks against Python's standard
+library. On Linux x64 set `QEMU_AARCH64` to a user-mode emulator for
+execution on ARM64 and byte-for-byte cross checks. On ARM64 set
+`QEMU_X86_64` to reverse the check. Production code uses Oil alone.

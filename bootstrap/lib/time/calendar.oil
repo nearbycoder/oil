@@ -1,0 +1,50 @@
+// Civil dates in the proleptic Gregorian calendar. Day 0 is Monday,
+// 0001-01-01. The final day is 9999-12-31. There is no public year 0.
+export fn time_day_limit() -> u64 { 3652059 }
+
+fn time_valid_year(year: u64) -> bool {
+    year >= 1 && year <= 9999
+}
+
+export fn time_leap(year: u64) -> bool {
+    time_valid_year(year) && year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+}
+
+fn time_month_length(year: u64, month: u64) -> u64 {
+    if month == 2 {
+        if time_leap(year) { 29 } else { 28 }
+    } else {
+        if month == 4 || month == 6 || month == 9 || month == 11 { 30 } else { 31 }
+    }
+}
+
+fn time_valid_month(year: u64, month: u64) -> bool {
+    time_valid_year(year) && month >= 1 && month <= 12
+}
+
+export fn time_month_days(year: u64, month: u64) -> result {
+    if time_valid_month(year, month) {
+        ok(time_month_length(year, month) & 63)
+    } else { err(1) }
+}
+
+// Count full March-to-February years, moving leap days to the end.
+// Five consecutive months starting in March or August total 153 days.
+// Day 306 from 0000-03-01 is the epoch. Call only on validated dates.
+fn time_day_number(year: u64, month: u64, day: u64) -> u64 {
+    let y = if month < 3 { wrap_sub(year, 1) } else { year };
+    let m = if month < 3 { wrap_add(month, 9) } else { wrap_sub(month, 3) };
+    let leaps = wrap_add(wrap_sub(y / 4, y / 100), y / 400);
+    let prior = wrap_add(wrap_mul(y, 365), leaps);
+    let months = wrap_add(wrap_mul(m, 153), 2) / 5;
+    wrap_sub(wrap_add(prior, wrap_add(months, day)), 307)
+}
+
+export fn time_date(year: u64, month: u64, day: u64) -> result {
+    if !time_valid_month(year, month) || day == 0 || day > time_month_length(year, month) {
+        err(1)
+    } else {
+        // A valid day is below 2^22. Make that result bound explicit.
+        ok(time_day_number(year, month, day) & 4194303)
+    }
+}
