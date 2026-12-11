@@ -1,0 +1,103 @@
+record Scan(next: u64, literal: bool, explicit: bool, first: u64, operands: u64, valid: bool);
+extern fn search_option(name: bytes, value: bytes) -> u64 needs { native };
+extern fn search_init() -> u64 needs { native };
+extern fn search_file(path: bytes) -> u64 needs { native };
+extern fn search_finish() -> u64 needs { native };
+// The host retains errors across inputs and handles quiet-mode success.
+fn input(path: bytes) -> unit needs { native, stdin, stdout, fs } {
+    let status = search_file(path);
+}
+
+fn pattern_option(name: bytes) -> bool {
+    equal(name, "regexp") || equal(name, "file")
+}
+
+fn takes_value(name: bytes) -> bool {
+    pattern_option(name) || equal(name, "color")
+}
+
+fn option(s: Scan, i: u64, name: bytes, suffix: bytes, apply: bool) -> Scan needs { args, native } {
+    let required = takes_value(name);
+    let separate = required && len(suffix) == 0;
+    let following = sat_add(i, 1);
+    let value = if separate {
+        arg(following)
+    } else {
+        skip(suffix, 1)
+    };
+    let next = if separate {
+        sat_add(following, 1)
+    } else {
+        following
+    };
+    let valid = len(name) != 0 && (required || len(suffix) == 0) && next <= argc();
+    let accepted = valid && (!apply || equal(name, "no-config") || search_option(name, value) == 0);
+    Scan(next, false, s.explicit || pattern_option(name), s.first, s.operands, accepted)
+}
+
+fn parse_option(s: Scan, i: u64, word: bytes, apply: bool) -> Scan needs { args, native } {
+    if equal(word, "--") {
+        Scan(i, true, s.explicit, s.first, s.operands, true)
+    } else {
+        if starts_with(word, "--") {
+            let body = skip(word, 2);
+            let name = field(body, "=", 0);
+            option(s, i, name, skip(body, len(name)), apply)
+        } else {
+            Scan(i, false, s.explicit, s.first, s.operands, false)
+        }
+    }
+}
+
+// A later --regexp or --file makes even the first positional argument a path.
+// Replay the same argument boundaries after initialization without reapplying options.
+fn scan(searching: bool, pattern: u64) -> Scan needs { args, native, stdin, stdout, fs } {
+    fold i in range(argc()) with s = Scan(0, false, false, argc(), 0, true) {
+        if !s.valid || i < s.next {
+            s
+        } else {
+            let word = arg(i);
+            if !s.literal && starts_with(word, "-") && len(word) > 1 {
+                parse_option(s, i, word, !searching)
+            } else {
+                if searching && i != pattern {
+                    input(word)
+                };
+                let first = if s.operands == 0 {
+                    i
+                } else {
+                    s.first
+                };
+                Scan(i, s.literal, s.explicit, first, sat_add(s.operands, 1), true)
+            }
+        }
+    }
+}
+
+fn main() -> u64[0..=2] needs { args, native, stdin, stdout, fs } {
+    let args = scan(false, argc());
+    let pattern = if args.explicit {
+        argc()
+    } else {
+        args.first
+    };
+    let ready = args.valid && (pattern == argc() || search_option("regexp", arg(pattern)) == 0);
+    if ready && search_init() == 0 {
+        let paths = if args.explicit {
+            args.operands
+        } else {
+            sat_sub(args.operands, 1)
+        };
+        if paths == 0 {
+            input("-")
+        } else {
+            let visited = scan(true, pattern);
+        }
+    };
+    let status = search_finish();
+    if ready && status < 2 {
+        status
+    } else {
+        2
+    }
+}
