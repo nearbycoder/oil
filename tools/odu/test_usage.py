@@ -317,6 +317,13 @@ def verify():
             (many / (str(i) + "-copy")).hardlink_to(many / str(i))
         check(["inodes", "all", "total"], ["many"])
         check(["inodes", "total"], ["many", "many/0", "many"])
+        # Unprinted leaves must still affect the right parent and the
+        # unfiltered grand total. Cover both saved and counted hard links.
+        for opts in (["summarize", "threshold=1"], ["all", "max-depth=0", "count-links"],
+                     ["all", "max-depth=1", "separate-dirs"], ["threshold=-4"],
+                     ["count-links", "one-file-system"], ["separate-dirs", "count-links"]):
+            for units in ("bytes", "inodes", "block-size=1"):
+                check([units, *opts, "total"], ["tree", "many", "many/0", "tree/file"])
         for unit in ("human-readable", "si", "block-size=KiB", "block-size=1KB"):
             check([unit, "inodes", "count-links", "total"], ["many"] * 3)
 

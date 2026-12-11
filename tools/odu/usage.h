@@ -891,8 +891,19 @@ static void od_visit(od_walk *w, int parent, const char *name, size_t length) {
             if (od_same(dir->id, id))
                 return;
     }
+    // Once link and device checks have passed, a leaf without an output
+    // row or timestamp contributes only its raw amount. Root files must
+    // still be reported, even without --all.
+    if (!od.clock && (!od.all || w->depth > od.max_depth) && w->top && !S_ISDIR(st.st_mode)) {
+        o_num amount = od_usage(&st);
+        w->top->value.amount = o_sat_add(w->top->value.amount, amount);
+        if (od.total)
+            od.grand.amount = o_sat_add(od.grand.amount, amount);
+        return;
+    }
     od_tally value = od_measure(&st);
-    od_add(&od.grand, value);
+    if (od.total)
+        od_add(&od.grand, value);
     if (!S_ISDIR(st.st_mode)) {
         od_record(w, value, 0);
         return;
