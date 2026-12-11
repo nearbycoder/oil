@@ -121,7 +121,7 @@ def fixtures(d):
     (d / "tsv.expected").write_text(f"{sum(range(250_000))}\n")
 
 
-def measure(rounds, blood, core):
+def measure(rounds, blood, core, cli):
     # Inside the read-only mount namespace. The timer excludes bwrap and Python.
     os.sched_setaffinity(0, {core})
     rng = random.Random(42)
@@ -134,6 +134,8 @@ def measure(rounds, blood, core):
             "bjq": ["path"] if name == "paths" else ["user", "name"],
             "bawk": ["\t", "1"] if name == "tsv" else [",", "3"],
         }[competitor]
+        if cli:
+            oil_args = flags
         program = "o" + competitor[1:]
         commands = {"oil": [f"/lab/{program}", *oil_args], ref: [f"/lab/{ref}", *flags]}
         if blood:
@@ -182,7 +184,10 @@ def measure(rounds, blood, core):
 def benchmark(args):
     oil = ROOT / "target/release/oil"
     core = args.core if args.core is not None else min(os.sched_getaffinity(0))
+    if args.cli:
+        subprocess.run([ROOT / "scripts/tools.sh"], stdout=sys.stderr, check=True)
     meta = {
+        "suite": "commands" if args.cli else "specialized",
         "platform": platform.platform(),
         "core": core,
         "cpu": next(
@@ -208,9 +213,16 @@ def benchmark(args):
             program = "o" + CASES[name][1][1:]
             if (d / program).exists():
                 continue
-            source = HERE / f"programs/{program}.oil"
-            meta["sources"][program] = sha(source.read_bytes())
-            subprocess.run([oil, "build", source, "-o", d / program], check=True)
+            if args.cli:
+                inputs = sorted(
+                    p for p in (ROOT / "tools" / program).iterdir() if p.suffix in {".oil", ".h"}
+                )
+                meta["sources"][program] = {p.name: sha(p.read_bytes()) for p in inputs}
+                shutil.copy(ROOT / "out/bin" / program, d / program)
+            else:
+                source = HERE / f"programs/{program}.oil"
+                meta["sources"][program] = sha(source.read_bytes())
+                subprocess.run([oil, "build", source, "-o", d / program], check=True)
             path = shutil.which(ref)
             if not path:
                 raise RuntimeError(f"{ref} is required")
@@ -219,9 +231,10 @@ def benchmark(args):
             meta["versions"][Path(tool).name] = subprocess.check_output(
                 [tool, "--version"], text=True
             ).splitlines()[0]
-        meta["versions"]["yyjson"] = subprocess.check_output(
-            ["pkg-config", "--modversion", "yyjson"], text=True
-        ).strip()
+        for library in ["libpcre2-8", "libjq"] if args.cli else ["yyjson"]:
+            meta["versions"][library] = subprocess.check_output(
+                ["pkg-config", "--modversion", library], text=True
+            ).strip()
         if args.fetch_blood:
             install_blood(d)
             meta["versions"].update({t: p["version"] for t, p in PINS.items()})
@@ -269,6 +282,7 @@ def benchmark(args):
                 str(args.runs),
                 str(int(args.fetch_blood)),
                 str(core),
+                str(int(args.cli)),
             ]
         )
         return {"environment": meta, "results": json.loads(out)}
@@ -281,6 +295,11 @@ if __name__ == "__main__":
         parser = argparse.ArgumentParser(description=__doc__)
         parser.add_argument(
             "--fetch-blood", action="store_true", help="fetch pinned, checksum-verified releases"
+        )
+        parser.add_argument(
+            "--cli",
+            action="store_true",
+            help="build the general Oil commands and use exactly the native argument lists",
         )
         parser.add_argument("--runs", type=int, default=11)
         parser.add_argument("--core", type=int)
