@@ -1,0 +1,106 @@
+"""Compare real Linux directory walks with fd under a private fixture."""
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+
+def write(path, data=b""):
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes(data)
+
+
+def compare(cases):
+    runners = [[sys.argv[1]]]
+    if len(sys.argv) > 2:
+        runners.append(sys.argv[2:])
+    env = dict(os.environ, LC_ALL="C", NO_COLOR="1", HOME=os.getcwd(), XDG_CONFIG_HOME=os.getcwd())
+    for args in cases:
+        delimiter = b"\0" if "-0" in args or "-I0" in args or "--print0" in args else b"\n"
+        def run(command):
+            result = subprocess.run([*command, *args], capture_output=True, env=env,
+                                    timeout=15, stdin=subprocess.DEVNULL)
+            return result.returncode, sorted(result.stdout.split(delimiter))
+
+        expected = run(["fd"])
+        for runner in runners:
+            got = run(runner)
+            if got != expected:
+                raise AssertionError((runner, args, got[0], expected[0],
+                                      got[1][:25], expected[1][:25]))
+    print(f"Verified {len(cases)} fd comparisons on {len(runners)} Linux target(s)")
+
+
+def regular():
+    write("c/aaa.rs", b"abc")
+    write("c/bb.RS")
+    write("c/.rs")
+    write("c/d/one.tar.GZ", b"def")
+    write("c/d/Two.Rs", b"more")
+    write("c/.hidden/Rs.tar.gz")
+    write("z.md")
+    write("a file")
+    write(".file.rs")
+    write(".extra/next")
+    write("x/alpha")
+    write("x/[x2].rs")
+    write("x/-leading")
+    Path("x/alpha").chmod(0o755)
+    Path("empty.rs").mkdir()
+    Path("alias").symlink_to("c")
+    Path("missing").symlink_to("gone")
+    Path("link.rs").symlink_to("c/aaa.rs")
+    Path("c/d/loop").symlink_to("../..")
+    os.mkfifo("pipe")
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+        sock.bind("socket")
+        cases = [
+            [], ["-H"], ["-u"], ["-HI"], ["-I", "", "."], ["--no-ignore", "", "c/"],
+            ["-j", "1", "-H", "-I", "-t", "f", "", "."],
+            ["--threads=1", "-H", "-I", "-t", "f", "-e", "rs", "", "."],
+            ["-HI", "-0"], ["-0", "--strip-cwd-prefix"], ["--strip-cwd-prefix=never"],
+            ["--print0", "", "c", "x"], ["--path-separator=::", "", "."],
+            ["-HI", "--no-hidden"], ["-e", "rs"], ["-HIe.rs"], ["-HIe", "..rs"],
+            ["-H", "--extension=.tar.gz"], ["-e", "RS", "-emd"], ["-s", "-e", "rs"],
+            ["-I", "", "alias"], ["-I", "", "x", "c", "x"], ["-I", "", "c", "gone"],
+            ["-I", "", "gone"], ["-I", "", "z.md"], ["-I0", "", "x"],
+            ["-L"], ["-L", "-tf"], ["-Lt", "l"], ["-L", "-td"], ["-L", "-te"],
+            ["-d1"], ["--exact-depth", "2"], ["--min-depth=2", "--max-depth=2"],
+            ["--min-depth=2", "-d", "1"], ["-d0"], ["--prune", "c"], ["-L", "--no-follow"],
+            ["-q", "none"], ["--has-results", "aaa"], ["-q", "hidden"], ["-qH", "hidden"],
+            ["--exact", "aaa.rs"], ["-F", "[x2]"], ["-F", "--", "-leading"],
+            ["-g", "a*.?s"], ["--glob", "*.rs"], ["-g", "??.??"], ["-gs", "*.rs"],
+            ["^a"], [r"\.rs$"], ["^a.*s$"], [".*"], ["^$"], ["Rs"], ["-i", "Rs"],
+            ["-i", "-s", "aaa.RS"], ["-s", "-i", "AAA.RS"], ["-j0"], ["-t", "xyz"],
+            ["--max-depth=bad"], ["--extension"], ["--strip-cwd-prefix", "", "c"],
+        ]
+        for name in ["file", "directory", "empty", "executable", "pipe", "socket",
+                     "block-device", "char-device", "symlink"]:
+            cases.append(["--type", name])
+        cases.extend([["-tf", "-td"], ["-tf", "-te"], ["-td", "-te"],
+                      ["-tf", "-tl"], ["-t", "executable", "-td"]])
+        compare(cases)
+
+
+def benchmark():
+    # The same cardinalities, filenames and arguments as bench/run.py.
+    for i in range(128):
+        for j in range(128):
+            suffix = ("rs", "md", "oil", "txt")[(i + j) % 4]
+            write(f"pkg{i:03}/part{j:03}.{suffix}", b"x" * ((11 * j + i) % 128))
+    flags = ["-j", "1", "-H", "-I", "-t", "f"]
+    compare([[*flags, "", "."], [*flags, "-e", "rs", "", "."]])
+
+
+if __name__ == "__main__":
+    for check in [regular, benchmark]:
+        with TemporaryDirectory() as temp:
+            origin = Path.cwd()
+            try:
+                os.chdir(temp)
+                check()
+            finally:
+                os.chdir(origin)

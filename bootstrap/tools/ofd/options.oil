@@ -1,0 +1,210 @@
+// Options live in cells 0..31. Flags indexed by Linux d_type occupy
+// 50..64, roots 256..1279, extensions 2048..18431, scratch 19000..23095.
+fn set(at: u64, v: u64) -> unit needs { native } {
+    let stored = put_cell(at, v);
+}
+
+fn add(a: u64, b: u64) -> u64 { wrap_add(a, b) }
+fn sub(a: u64, b: u64) -> u64 { wrap_sub(a, b) }
+fn inc(at: u64) -> unit needs { native } { set(at, add(cell(at), 1)) }
+
+fn require(valid: bool, message: bytes, value: u64) -> unit needs { native } {
+    if !valid { let ignored = fault(message, value); }
+}
+
+fn lower(c: u64) -> u64 {
+    if c >= 65 && c <= 90 { add(c, 32) } else { c }
+}
+
+fn copy(start: u64, source: u64, count: u64) -> unit needs { native } {
+    for i in range(count) { set(add(start, i), cell(add(source, i))) }
+}
+
+fn load(start: u64, text: bytes, skip: u64, count: u64) -> unit needs { native } {
+    for i in range(count) { set(add(start, i), byte_or(text, add(skip, i), 0)) }
+}
+
+fn slice(text: bytes, start: u64, size: u64) -> bytes needs { native } {
+    require(size <= 4096, "ofd: option too long", size);
+    load(19000, text, start, size);
+    bytes_from_cells(19000, size)
+}
+
+fn number(word: bytes) -> u64 needs { native } {
+    require(len(word) != 0, "ofd: expected number", 0);
+    fold i in range(len(word)) with n = 0 {
+        let c = byte_or(word, i, 0);
+        let d = sub(c, 48);
+        require(d < 10 && (n < 1844674407370955161 || (n == 1844674407370955161 && d <= 5)), "ofd: invalid number at offset", i);
+        add(wrap_mul(n, 10), d)
+    }
+}
+
+fn select_type(name: bytes) -> unit needs { native } {
+    // Empty and executable restrict candidate types after their union.
+    let kind = if equal(name, "f") || equal(name, "file") { 8 } else {
+        if equal(name, "d") || equal(name, "directory") || equal(name, "dir") { 4 } else {
+            if equal(name, "l") || equal(name, "symlink") { 10 } else {
+                if equal(name, "p") || equal(name, "pipe") { 1 } else {
+                    if equal(name, "s") || equal(name, "socket") { 12 } else {
+                        if equal(name, "b") || equal(name, "block-device") { 6 } else {
+                            if equal(name, "c") || equal(name, "char-device") { 2 } else { 0 }
+                        }
+                    }
+                }
+            }
+        }
+    };
+    if kind != 0 {
+        set(add(50, kind), 1);
+        set(2, 1)
+    } else {
+        if equal(name, "e") || equal(name, "empty") { set(19, 1) } else {
+            require(equal(name, "x") || equal(name, "executable"), "ofd: invalid type", 0);
+            set(20, 1)
+        }
+    }
+}
+
+fn extension(text: bytes) -> unit needs { native } {
+    let length = len(text);
+    let skip = fold i in range(length) with n = 0 {
+        if i == n && byte_or(text, i, 0) == 46 { add(n, 1) } else { n }
+    };
+    let size = sub(length, skip);
+    require(size <= 255 && cell(3) < 64, "ofd: extension limit", size);
+    let base = add(2048, wrap_mul(cell(3), 256));
+    set(base, size);
+    for i in range(size) {
+        set(add(base, add(i, 1)), lower(byte_or(text, add(skip, i), 0)))
+    };
+    inc(3)
+}
+
+fn root_arg(index: u64) -> unit needs { native } {
+    require(cell(11) < 1024, "ofd: root count limit", cell(11));
+    set(add(256, cell(11)), index);
+    inc(11)
+}
+
+fn parameter(c: u64, key: bytes) -> u64 {
+    if c == 116 || equal(key, "--type") { 1 } else {
+        if c == 101 || equal(key, "--extension") { 2 } else {
+            if c == 100 || equal(key, "--max-depth") { 3 } else {
+                if equal(key, "--min-depth") { 4 } else {
+                    if equal(key, "--exact-depth") { 5 } else {
+                        if c == 106 || equal(key, "--threads") { 6 } else {
+                            if equal(key, "--max-results") { 7 } else {
+                                if c == 99 || equal(key, "--color") { 8 } else {
+                                    if equal(key, "--path-separator") { 9 } else { 0 }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn apply(op: u64, value: bytes) -> unit needs { native } {
+    if op == 1 { select_type(value) };
+    if op == 2 { extension(value) };
+    if op == 3 || op == 5 { set(4, number(value)) };
+    if op == 4 || op == 5 { set(5, number(value)) };
+    if op == 6 { require(number(value) == 1, "ofd: expected --threads=1", 0) };
+    if op == 7 {
+        let n = number(value);
+        set(18, if n == 0 { 18446744073709551615 } else { n })
+    };
+    if op == 8 {
+        require(equal(value, "auto") || equal(value, "never"), "ofd: unsupported color mode", 0)
+    };
+    if op == 9 {
+        let n = len(value);
+        require(n <= 32, "ofd: path separator too long", n);
+        set(24, 1);
+        set(25, n);
+        load(128, value, 0, n)
+    }
+}
+
+fn flag(index: u64, value: u64) -> unit needs { native } {
+    set(index, value);
+    set(21, 1)
+}
+
+fn switch(c: u64, key: bytes, index: u64) -> unit needs { native } {
+    set(21, 0);
+    if c == 72 || equal(key, "--hidden") { flag(0, 1) };
+    if equal(key, "--no-hidden") { flag(0, 0) };
+    if c == 73 || equal(key, "--no-ignore") { flag(1, 1) };
+    if equal(key, "--ignore") { flag(1, 0) };
+    if c == 117 || equal(key, "--unrestricted") { flag(0, 1); flag(1, 1) };
+    if c == 113 || equal(key, "--quiet") || equal(key, "--has-results") { flag(6, 1) };
+    if c == 48 || equal(key, "--print0") { flag(7, 1) };
+    if c == 70 || equal(key, "--fixed-strings") { flag(8, 1) };
+    if equal(key, "--exact") { flag(8, 2) };
+    if c == 103 || equal(key, "--glob") { flag(8, 3) };
+    if equal(key, "--regex") { flag(8, 0) };
+    if c == 115 || equal(key, "--case-sensitive") { flag(9, 1) };
+    if c == 105 || equal(key, "--ignore-case") { flag(9, 2) };
+    if c == 76 || equal(key, "--follow") { flag(12, 1) };
+    if equal(key, "--no-follow") { flag(12, 0) };
+    if equal(key, "--prune") { flag(13, 1) };
+    if equal(key, "--strip-cwd-prefix") || equal(key, "--strip-cwd-prefix=always") { flag(14, 1) };
+    if equal(key, "--strip-cwd-prefix=never") { flag(14, 2) };
+    if equal(key, "--strip-cwd-prefix=auto") { flag(14, 3) };
+    if c == 49 { flag(18, 1) };
+    if c == 104 || equal(key, "--help") { flag(26, 1) };
+    if c == 86 || equal(key, "--version") { flag(26, 2) };
+    require(cell(21) == 1, "ofd: unsupported option at argument", index)
+}
+
+fn operand(op: u64, index: u64, text: bytes, offset: u64) -> unit needs { native, args } {
+    if offset == len(text) {
+        let next = add(index, 1);
+        require(next < argc(), "ofd: missing option operand at argument", index);
+        set(15, add(next, 1));
+        apply(op, arg(next))
+    } else {
+        let start = if byte_or(text, offset, 0) == 61 { add(offset, 1) } else { offset };
+        apply(op, slice(text, start, sub(len(text), start)))
+    }
+}
+
+fn options() -> unit needs { native, args } {
+    set(4, 18446744073709551615);
+    set(18, 18446744073709551615);
+    for i in range(argc()) {
+        if i >= cell(15) {
+            let text = arg(i);
+            let size = len(text);
+            if cell(16) == 1 || size < 2 || byte_or(text, 0, 0) != 45 {
+                if cell(10) == 0 { set(10, add(i, 1)) } else { root_arg(i) }
+            } else {
+                if equal(text, "--") { set(16, 1) } else {
+                    if byte_or(text, 1, 0) == 45 {
+                        let end = fold k in range(size) with pos = size {
+                            if pos == size && byte_or(text, k, 0) == 61 { k } else { pos }
+                        };
+                        let key = if end == size { text } else { slice(text, 0, end) };
+                        let op = parameter(0, key);
+                        if op != 0 { operand(op, i, text, end) } else { switch(0, text, i) }
+                    } else {
+                        let applied = fold j in range(sub(size, 1)) with done = false {
+                            if done { true } else {
+                                let c = byte_or(text, add(j, 1), 0);
+                                let op = parameter(c, "");
+                                if op != 0 { operand(op, i, text, add(j, 2)); true } else { switch(c, "", i); false }
+                            }
+                        };
+                    }
+                }
+            }
+        }
+    };
+    require(cell(11) == 0 || cell(14) == 0, "ofd: --strip-cwd-prefix conflicts with roots", 0);
+    let prefix = cell(11) != 0 || cell(14) == 2 || (cell(7) == 1 && cell(14) != 1);
+    if prefix { set(29, 1) }
+}

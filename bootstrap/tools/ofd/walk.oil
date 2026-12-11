@@ -1,0 +1,169 @@
+// The mutable path occupies 30000..34095. Only directory reads and
+// metadata queries need an immutable snapshot, never routine output.
+fn path_value(n: u64) -> bytes needs { native } {
+    require(n < bytes_remaining(), "ofd: path snapshot limit", n);
+    bytes_from_cells(30000, n)
+}
+
+fn child(name: u64, length: u64, prefix: u64) -> u64 needs { native } {
+    let size = add(prefix, length);
+    require(size < 4096, "ofd: path too long", size);
+    copy(add(30000, prefix), name, length);
+    size
+}
+
+fn flush() -> unit needs { native, stdout } {
+    if cell(34) != 0 {
+        let sent = write_cells(40000, cell(34));
+        set(34, 0)
+    }
+}
+
+fn send_one(c: u64) -> unit needs { native, stdout } {
+    if cell(34) == 4096 { flush() };
+    set(add(40000, cell(34)), c);
+    inc(34)
+}
+
+fn send_path(start: u64, n: u64, directory: bool) -> unit needs { native, stdout } {
+    let ending = if cell(7) == 1 { 0 } else { 10 };
+    if cell(24) == 0 {
+        let count = if directory { add(n, 1) } else { n };
+        if add(add(cell(34), count), 1) > 4096 { flush() };
+        let dest = add(40000, cell(34));
+        copy(dest, start, n);
+        if directory { set(add(dest, n), 47) };
+        set(34, add(cell(34), count));
+        send_one(ending)
+    } else {
+        for i in range(if directory { add(n, 1) } else { n }) {
+            let c = if i == n { 47 } else { cell(add(start, i)) };
+            if c == 47 {
+                for j in range(cell(25)) { send_one(cell(add(128, j))) }
+            } else { send_one(c) }
+        };
+        send_one(ending)
+    }
+}
+
+fn emit(size: u64, directory: bool) -> unit needs { native, stdout } {
+    inc(28);
+    if cell(6) == 1 { process_exit(0) };
+    let skip = if cell(29) == 1 { 0 } else { 2 };
+    send_path(add(30000, skip), sub(size, skip), directory)
+}
+
+// Frame fields are the next entry, end, path length with slash, device
+// and inode. Child listings reuse storage after their parent's final entry.
+// Depth starts at one for entries of a search root.
+fn frame(depth: u64) -> u64 { add(50000, wrap_mul(depth, 10)) }
+
+fn seen(device: u64, inode: u64) -> bool needs { native } {
+    fold i in range(cell(30)) with repeat = false {
+        let at = frame(add(i, 1));
+        repeat || (cell(add(at, 3)) == device && cell(add(at, 4)) == inode)
+    }
+}
+
+fn info(path: bytes, follow: bool) -> bool needs { native, fs } {
+    match file_info(path, 46000, follow) {
+        ok(value) { true }
+        err(code) { false }
+    }
+}
+
+fn list(path: bytes, start: u64) -> u64 needs { native, fs } {
+    match dir_read(path, start, sub(4194304, start)) {
+        ok(n) { n }
+        err(code) {
+            require(code != 27, "ofd: directory workspace exhausted at cell", start);
+            4194305
+        }
+    }
+}
+
+fn push(size: u64, first: u64, n: u64) -> unit needs { native } {
+    let slash = cell(add(29999, size)) == 47;
+    if !slash { set(add(30000, size), 47) };
+    inc(30);
+    require(cell(30) <= 4096, "ofd: directory depth exhausted", cell(30));
+    let at = frame(cell(30));
+    set(at, first);
+    set(add(at, 1), add(first, n));
+    set(add(at, 2), if slash { size } else { add(size, 1) });
+    set(add(at, 3), cell(46003));
+    set(add(at, 4), cell(46004))
+}
+
+fn directory(size: u64, path: bytes, selected: bool, start: u64) -> unit needs { native, fs, stdout } {
+    if cell(12) == 0 || !seen(cell(46003), cell(46004)) {
+        let descend = cell(30) < cell(4);
+        let need_entries = (descend && !(selected && cell(13) == 1)) || (selected && cell(19) == 1);
+        let n = if need_entries { list(path, start) } else { 4194305 };
+        let accepted = selected && (cell(19) == 0 || n == 0);
+        if accepted { emit(size, true) };
+        if n > 0 && n <= 4194304 && descend && !(accepted && cell(13) == 1) {
+            push(size, start, n)
+        }
+    }
+}
+
+fn entry(kind: u64, name: u64, length: u64, prefix: u64, next: u64) -> unit needs { native, fs, stdout } {
+    let follow = cell(12) == 1;
+    let stat = kind == 0 || (follow && (kind == 4 || kind == 10)) || (kind == 8 && (cell(19) == 1 || cell(20) == 1));
+    let saved = if stat { path_value(child(name, length, prefix)) } else { "" };
+    let actual = if stat {
+        if info(saved, follow) { (cell(46000) / 4096) & 15 } else {
+            if kind == 10 { 10 } else { 0 }
+        }
+    } else { kind };
+    let selected = actual != 0 && cell(30) >= cell(5) && selected_type(actual) && extensions(name, length) && matches(name, length);
+    if actual == 4 {
+        let n = add(prefix, length);
+        let path = if stat { saved } else { path_value(child(name, length, prefix)) };
+        directory(n, path, selected, next)
+    } else {
+        if selected && (cell(19) == 0 || (actual == 8 && cell(46001) == 0)) && (cell(20) == 0 || actual != 8 || (cell(46000) & 73) != 0) {
+            let size = if stat { add(prefix, length) } else { child(name, length, prefix) };
+            emit(size, false)
+        }
+    }
+}
+
+fn step() -> unit needs { native, fs, stdout } {
+    let at = frame(cell(30));
+    let cursor = cell(at);
+    let limit = cell(add(at, 1));
+    if cursor == limit {
+        set(30, sub(cell(30), 1))
+    } else {
+        let name = add(cursor, 1);
+        set(31, name);
+        while cell(cell(31)) != 0 { inc(31) };
+        let end = cell(31);
+        set(at, add(end, 1));
+        if cell(0) == 1 || cell(name) != 46 {
+            entry(cell(cursor), name, sub(end, name), cell(add(at, 2)), limit)
+        }
+    }
+}
+
+fn walk(path: bytes) -> unit needs { native, fs, stdout, stderr } {
+    let size = len(path);
+    require(size < 4096, "ofd: root path too long", size);
+    if size != 0 && info(path, true) && ((cell(46000) / 4096) & 15) == 4 {
+        inc(33);
+        if cell(4) != 0 {
+            let begin = 1100000;
+            let n = list(path, begin);
+            if n > 0 && n <= 4194304 {
+                load(30000, path, 0, size);
+                push(size, begin, n);
+                while cell(30) != 0 && cell(28) < cell(18) { step() };
+                set(30, 0)
+            }
+        }
+    } else {
+        let msg = write_error("ofd: invalid search root\n");
+    }
+}
