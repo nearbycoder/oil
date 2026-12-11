@@ -242,6 +242,38 @@ def masks():
     case((12, DST, 0, 0, DST, W, H, 0, INK), SIGN + 4)
 
 
+def inside(points, x, y):
+    # Independent edge-function test with the top-left tie rule.
+    edges = list(zip(points, points[1:] + points[:1]))
+    area = sum(a * d - c * b for (a, b), (c, d) in edges)
+    if area == 0:
+        return False
+    for (a, b), (c, d) in edges:
+        if area < 0:
+            a, b, c, d = c, d, a, b
+        cross = (c - a) * (2 * y + 1 - 2 * b) - (d - b) * (2 * x + 1 - 2 * a)
+        if cross < 0 or (cross == 0 and not (d < b or (b == d and c > a))):
+            return False
+    return True
+
+
+def triangles():
+    points = [[(0, 0), (W, 0), (0, H)], [(W, 0), (W, H), (0, H)],
+              [(0, 0), (0, H), (0, H)], [(0, 0), (3, 3), (9, 9)],
+              [(-32768, -32768), (32767, 32767), (0, 32767)]]
+    for a in range(W):
+        for b in range(H):
+            assert inside(points[0], a, b) != inside(points[1], a, b)
+    for _ in range(125):
+        points.append([(rng.randint(-9, 20), rng.randint(-5, 14)) for _ in range(3)])
+    for corners in points:
+        for order in (corners, corners[::-1]):
+            args = tuple(n for pair in order for n in pair)
+            painted((13, DST, *args, INK), lambda x, y: inside(corners, x, y))
+    case((13, DST, 0, 0, 3, 4, 32768, 0, INK), SIGN + 2)
+    case((13, DST, 0, 0, 3, 4, 2, 0, MASK), SIGN + 3)
+
+
 def verify():
     surfaces()
     views()
@@ -254,6 +286,7 @@ def verify():
     sprites()
     tints()
     masks()
+    triangles()
     command = sys.argv[1:]
     got = subprocess.check_output(command, input=bytes(payload), timeout=30)
     assert len(got) == len(expected) * OUT.size, (len(got), len(expected))

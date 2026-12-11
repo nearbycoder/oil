@@ -154,3 +154,58 @@ fn raster_ring(s: u64, x: u64, y: u64, radius: u64, thickness: u64, argb: u64) -
 fn raster_disk(s: u64, x: u64, y: u64, radius: u64, argb: u64) -> result needs { native } {
     raster_ring(s, x, y, radius, 65535, argb)
 }
+
+// A triangle vertex lies on the integer grid. Its samples lie at pixel
+// centers, with coverage including the left boundary and excluding the
+// right. Coordinates are still biased here. Horizontal edges are idle.
+fn raster_edge(a: u64, b: u64, c: u64, d: u64, y: u64) -> u64 {
+    let lo = raster_min(b, d);
+    let hi = raster_max(b, d);
+    if y < lo || y >= hi {
+        65536
+    } else {
+        let start = if b < d { a } else { c };
+        let end = if b < d { c } else { a };
+        let dy = wrap_sub(hi, lo);
+        let den = wrap_mul(dy, 2);
+        let t = wrap_add(wrap_mul(wrap_sub(y, lo), 2), 1);
+        let num = wrap_add(wrap_mul(start, wrap_sub(den, t)), wrap_mul(end, t));
+        // ceil(crossing - 1/2) for both ends of a half-open span.
+        if den > 0 { wrap_add(num, wrap_sub(dy, 1)) / den } else { 65536 }
+    }
+}
+
+fn raster_tri_rows(s: u64, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, argb: u64) -> u64 needs { native } {
+    let top = raster_max(32768, raster_min(b, raster_min(d, f)));
+    let end = raster_min(wrap_add(32768, raster_height(s)), raster_max(b, raster_max(d, f)));
+    fold j in range(sat_sub(end, top)) with total = 0 {
+        let row = wrap_add(top, j);
+        let ab = raster_edge(a, b, c, d, row);
+        let bc = raster_edge(c, d, e, f, row);
+        let ca = raster_edge(e, f, a, b, row);
+        // Exactly two edges are active in every row intersecting the
+        // triangle, even at a shared vertex or with collinear points.
+        let x0 = if ab == 65536 { ca } else { ab };
+        let x1 = if bc == 65536 { ca } else { bc };
+        let left = sat_sub(raster_min(x0, x1), 32768);
+        let right = raster_min(raster_width(s), sat_sub(raster_max(x0, x1), 32768));
+        let n = sat_sub(right, left);
+        if n > 0 { raster_span(raster_at(s, left, wrap_sub(row, 32768)), n, argb) };
+        wrap_add(total, n)
+    }
+}
+
+fn raster_triangle(s: u64, x0: u64, y0: u64, x1: u64, y1: u64, x2: u64, y2: u64, argb: u64) -> result needs { native } {
+    if !raster_valid(s) {
+        err(1)
+    } else {
+        let valid = raster_pos(x0) && raster_pos(y0) && raster_pos(x1) && raster_pos(y1) && raster_pos(x2) && raster_pos(y2);
+        if !valid || argb > 4294967295 {
+            if !valid { err(2) } else { err(3) }
+        } else {
+            let n = raster_tri_rows(s, wrap_add(x0, 32768), wrap_add(y0, 32768),
+                wrap_add(x1, 32768), wrap_add(y1, 32768), wrap_add(x2, 32768), wrap_add(y2, 32768), argb);
+            ok(n & 33554431)
+        }
+    }
+}
