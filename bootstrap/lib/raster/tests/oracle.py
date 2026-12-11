@@ -230,6 +230,18 @@ def tints():
     case((11, DST, 0, 0, SRC, W, H, 0, MASK), SIGN + 3)
 
 
+def masks():
+    for args, samples in sprite_cases():
+        for ink in [0x90D5A10E, 0xFF231DBC]:
+            pixels = IMAGE.copy()
+            for out, src in samples.items():
+                alpha = ((src >> 24) * (ink >> 24) + 127) // 255
+                pixels[out] = over((alpha << 24) | (ink & 0xFFFFFF), IMAGE[out])
+            case((12, *args, ink), len(samples), pixels)
+    case((12, DST, 0, 0, SRC, W, H, 0, MASK), SIGN + 3)
+    case((12, DST, 0, 0, DST, W, H, 0, INK), SIGN + 4)
+
+
 def verify():
     surfaces()
     views()
@@ -241,6 +253,7 @@ def verify():
     copies()
     sprites()
     tints()
+    masks()
     command = sys.argv[1:]
     got = subprocess.check_output(command, input=bytes(payload), timeout=30)
     assert len(got) == len(expected) * OUT.size, (len(got), len(expected))
