@@ -260,5 +260,159 @@
     "dirs": ["app/empty"],
     "status": 0,
     "sort": "lines"
+  },
+  {
+    "name": "ofd defaults skip dot entries but leave gitignore inactive outside a repository",
+    "args": [],
+    "files": {
+      ".gitignore": "*.log\n",
+      ".env": "",
+      ".cache/item": "",
+      "src/.draft": "",
+      "src/a.b": "",
+      "src/build.log": "",
+      "visible": ""
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd hidden exposes dot paths while respecting ignore rules",
+    "args": ["-H"],
+    "files": {
+      ".ignore": "*.tmp\n.cache/\n",
+      ".env": "",
+      ".private/ok": "",
+      ".private/bad.tmp": "",
+      ".cache/item": "",
+      "src/.draft": "",
+      "src/main": ""
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd no ignore bypasses both ignore files but still skips dot paths",
+    "args": ["-I"],
+    "files": {
+      ".ignore": "build/\n",
+      ".fdignore": "*.tmp\n",
+      "build/out": "",
+      "src/test.tmp": "",
+      ".hidden/file": "",
+      "src/.secret": "",
+      "src/main": ""
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd unrestricted traversal still applies repeated file and directory exclusions",
+    "args": ["-u", "-E", "vendor", "--exclude", "*.bak"],
+    "files": {
+      ".fdignore": "build/\n",
+      "build/out": "",
+      ".config/settings": "",
+      ".config/settings.bak": "",
+      "vendor/main": "",
+      "pkg/vendor/nested": "",
+      "pkg/vendorized/lib": "",
+      "src/main.bak": ""
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd nested ignore negation overrides a parent rule only in its subtree",
+    "args": ["-tf"],
+    "files": {
+      ".ignore": "# generated files\n*.log\n/root-only.txt\n",
+      "root-only.txt": "",
+      "keep.log": "",
+      "src/.ignore": "!keep.log\nlocal.txt\n",
+      "src/keep.log": "",
+      "src/drop.log": "",
+      "src/root-only.txt": "",
+      "src/local.txt": "",
+      "other/keep.log": "",
+      "other/local.txt": ""
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd fdignore takes precedence over conflicting ignore rules",
+    "args": ["--type", "file"],
+    "files": {
+      ".ignore": "*.txt\n!public.txt\n",
+      ".fdignore": "!allowed.txt\npublic.txt\n",
+      "allowed.txt": "",
+      "public.txt": "",
+      "sub/plain.txt": "",
+      "sub/allowed.txt": "",
+      "notes.md": ""
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd repository honors gitignore exceptions and local git excludes",
+    "args": [""],
+    "files": {
+      ".git/info/exclude": "private/\n",
+      ".gitignore": "target/\n*.o\n!keep.o\n",
+      "private/key": "",
+      "src/target/out": "",
+      "src/drop.o": "",
+      "src/keep.o": "",
+      "src/main.c": ""
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd disabling vcs ignores leaves ordinary ignore rules active",
+    "args": ["--no-ignore-vcs"],
+    "dirs": [".git"],
+    "files": {
+      ".gitignore": "*.o\n",
+      ".ignore": "*.tmp\n",
+      ".fdignore": "dist/\n",
+      "src/main.o": "",
+      "src/work.tmp": "",
+      "dist/bundle": "",
+      "src/main.c": ""
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd no require git activates gitignore outside a repository",
+    "args": ["--no-require-git", "-tf"],
+    "files": {
+      ".gitignore": "/out/\n*.log\n!saved.log\n",
+      "out/result": "",
+      "pkg/out/result": "",
+      "pkg/build.log": "",
+      "pkg/saved.log": "",
+      "main": ""
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd path exclusion overrides an exception in a custom ignore file",
+    "args": ["--ignore-file", "rules", "--exclude", "src/**/keep.txt", "-e", "txt"],
+    "files": {
+      "rules": "*.txt\n!keep.txt\n!readme.txt\n",
+      "src/keep.txt": "",
+      "src/lib/keep.txt": "",
+      "src/lib/readme.txt": "",
+      "src/lib/temp.txt": "",
+      "docs/keep.txt": "",
+      "docs/temp.txt": ""
+    },
+    "status": 0,
+    "sort": "lines"
   }
 ]
