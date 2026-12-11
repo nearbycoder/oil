@@ -1,0 +1,438 @@
+// Wasm i64 (126) represents u64. Canonical i32 (127) represents bool.
+fn type_name() -> u64 needs { native } {
+    if eat("u64") { 126 } else { need("bool"); 127 }
+}
+
+fn value(t: u64, lo: u64, hi: u64) -> unit needs { native } {
+    set(8, t);
+    set(9, lo);
+    set(10, hi)
+}
+
+fn unknown(t: u64) -> unit needs { native } {
+    value(t, 0, if t == 126 { max_u64() } else { 1 })
+}
+
+fn binding(i: u64) -> u64 { add(330000, mul(i, 5)) }
+
+fn lookup(name: u64) -> u64 needs { native } {
+    fold i in range(cell(5)) with found = 0 {
+        let b = binding(i);
+        if same(cell(b), name) { b } else { found }
+    }
+}
+
+fn bind(name: u64) -> u64 needs { native } {
+    let d = current_fn();
+    let slot = get(d, 4);
+    require(slot < 64, "too many local slots", pos(name));
+    require(lookup(name) == 0, "duplicate binding", pos(name));
+    let b = binding(cell(5));
+    set(b, name);
+    put(b, 1, cell(8));
+    put(b, 2, slot);
+    put(b, 3, cell(9));
+    put(b, 4, cell(10));
+    inc(5);
+    put(d, add(8, slot), cell(8));
+    put(d, 4, add(slot, 1));
+    slot
+}
+
+fn find_function(name: u64) -> u64 needs { native } {
+    fold i in range(cell(3)) with found = 0 {
+        let d = descriptor(i);
+        if same(cell(d), name) { d } else { found }
+    }
+}
+
+fn wrapping(name: u64) -> u64 needs { native } {
+    if is_at(name, "wrap_add") { 124 } else {
+        if is_at(name, "wrap_sub") { 125 } else {
+            if is_at(name, "wrap_mul") { 126 } else { 0 }
+        }
+    }
+}
+
+// Explicit continuations bound the compiler's own stack independently
+// of input. A frame owns a phase and scratch slots for one parser action.
+fn frame() -> u64 needs { native } { add(331000, mul(cell(6), 12)) }
+fn field(i: u64) -> u64 needs { native } { get(frame(), i) }
+fn save(i: u64, x: u64) -> unit needs { native } { put(frame(), i, x) }
+fn phase(n: u64) -> unit needs { native } { save(0, n) }
+
+fn enter(n: u64) -> unit needs { native } {
+    must(cell(6) < 512, "nesting limit");
+    inc(6);
+    phase(n)
+}
+
+fn leave() -> unit needs { native } {
+    set(6, sub(cell(6), 1))
+}
+
+fn expression(minimum: u64) -> unit needs { native } {
+    enter(1);
+    save(1, minimum)
+}
+
+fn block() -> unit needs { native } {
+    need("{");
+    enter(10);
+    save(1, cell(5))
+}
+
+fn header() -> unit needs { native } {
+    let visible = eat("export");
+    need("fn");
+    let name = ident();
+    require(cell(3) < 256, "too many functions", pos(name));
+    require(find_function(name) == 0, "duplicate function", pos(name));
+    require(wrapping(name) == 0 && !is_at(name, "main") && !is_at(name, "print") &&
+        !is_at(name, "write") && !is_at(name, "ok") && !is_at(name, "err") &&
+        !is_at(name, "defer") && !is_at(name, "and_then") && !is_at(name, "recover") &&
+        !is_at(name, "run"), "reserved function name", pos(name));
+    let d = current_fn();
+    set(d, name);
+    if visible { put(d, 1, 1); inc(4) };
+    put(d, 5, cell(7));
+    set(5, 0);
+    need("(");
+    while !at_word(")") {
+        must(cell(5) < 16, "too many parameters");
+        if cell(5) != 0 { need(",") };
+        let param = ident();
+        need(":");
+        unknown(type_name());
+        let slot = bind(param);
+        if visible && cell(8) == 127 {
+            // Normalize arbitrary host i32 values to a canonical boolean.
+            emit(32); unsigned(slot); emit(69); emit(69); emit(33); unsigned(slot)
+        }
+    };
+    put(d, 3, cell(5));
+    need(")");
+    need("->");
+    put(d, 2, type_name());
+    enter(20);
+    block()
+}
+
+fn finish_function() -> unit needs { native } {
+    let d = current_fn();
+    must(cell(8) == get(d, 2), "return type mismatch");
+    emit(11);
+    put(d, 6, sub(cell(7), get(d, 5)));
+    inc(3);
+    leave()
+}
+
+fn statements(p: u64) -> unit needs { native } {
+    if p == 10 {
+        if eat("let") {
+            save(2, ident());
+            save(3, if eat(":") { type_name() } else { 0 });
+            need("=");
+            phase(11)
+        } else {
+            phase(12)
+        };
+        expression(1)
+    } else {
+        if p == 11 {
+            must(field(3) == 0 || field(3) == cell(8), "binding type mismatch");
+            let slot = bind(field(2));
+            emit(33);
+            unsigned(slot);
+            need(";");
+            phase(10)
+        } else {
+            need("}");
+            set(5, field(1));
+            leave()
+        }
+    }
+}
+
+fn invoke() -> unit needs { native } {
+    let d = field(2);
+    must(field(3) == field(4), "wrong argument count");
+    if field(5) != 0 {
+        emit(field(5));
+        unknown(126)
+    } else {
+        emit(16);
+        unsigned(sub(d, 300000) / 72);
+        unknown(get(d, 2))
+    };
+    phase(2)
+}
+
+fn call(name: u64) -> unit needs { native } {
+    let op = wrapping(name);
+    let d = find_function(name);
+    require(op != 0 || d != 0, "unknown or forward function", pos(name));
+    save(2, d);
+    save(3, 0);
+    save(4, if op == 0 { get(d, 3) } else { 2 });
+    save(5, op);
+    if eat(")") {
+        invoke()
+    } else {
+        phase(6);
+        expression(1)
+    }
+}
+
+fn argument() -> unit needs { native } {
+    must(field(3) < field(4), "wrong argument count");
+    let expected = if field(5) != 0 { 126 } else { slot_type(field(2), field(3)) };
+    must(cell(8) == expected, "argument type mismatch");
+    save(3, add(field(3), 1));
+    if eat(",") {
+        expression(1)
+    } else {
+        need(")");
+        invoke()
+    }
+}
+
+fn atom() -> unit needs { native } {
+    let t = cursor();
+    if kind(t) == 2 {
+        let n = number(t);
+        inc(2);
+        constant(n);
+        value(126, n, n)
+    } else {
+        if eat("true") || eat("false") {
+            let n = if is_at(t, "true") { 1 } else { 0 };
+            emit(65);
+            emit(n);
+            value(127, n, n)
+        } else {
+            let name = ident();
+            if eat("(") {
+                call(name)
+            } else {
+                let b = lookup(name);
+                require(b != 0, "unknown binding", pos(name));
+                emit(32);
+                unsigned(get(b, 2));
+                value(get(b, 1), get(b, 3), get(b, 4))
+            }
+        }
+    }
+}
+
+fn prefix() -> unit needs { native } {
+    phase(2);
+    if eat("!") {
+        phase(4);
+        expression(10)
+    } else {
+        if eat("(") {
+            phase(5);
+            expression(1)
+        } else {
+            if eat("if") {
+                save(2, cursor());
+                phase(7);
+                expression(1)
+            } else {
+                atom()
+            }
+        }
+    }
+}
+
+// For conditionals, phases 8 and 9 are the then and else continuations.
+// Recognize only a whole comparison against literal zero and restore the
+// previous bound at the end of the selected arm.
+fn guard(start: u64) -> unit needs { native } {
+    save(2, 0);
+    save(3, 0);
+    if cursor() == add(start, 3) {
+        let reversed = kind(start) == 2;
+        let name = if reversed { add(start, 2) } else { start };
+        let zero = if reversed { start } else { add(start, 2) };
+        let op = add(start, 1);
+        if kind(name) == 1 && is_at(zero, "0") {
+            let b = lookup(name);
+            if b != 0 && get(b, 1) == 126 && get(b, 3) == 0 && get(b, 4) > 0 {
+                save(2, b);
+                if is_at(op, "!=") || is_at(op, if reversed { "<" } else { ">" }) {
+                    save(3, 8)
+                };
+                if is_at(op, "==") || is_at(op, if reversed { ">=" } else { "<=" }) {
+                    save(3, 9)
+                }
+            }
+        }
+    }
+}
+
+fn conditional(p: u64) -> unit needs { native } {
+    if p == 7 {
+        must(cell(8) == 127, "expected bool condition");
+        guard(field(2));
+        if field(3) == 8 { put(field(2), 3, 1) };
+        emit(4);
+        save(4, cell(7));
+        emit(0);
+        phase(8);
+        block()
+    } else {
+        if field(3) == p { put(field(2), 3, 0) };
+        if p == 8 {
+            need("else");
+            set(field(4), cell(8));
+            save(5, cell(8));
+            save(6, cell(9));
+            save(7, cell(10));
+            emit(5);
+            if field(3) == 9 { put(field(2), 3, 1) };
+            phase(9);
+            block()
+        } else {
+            must(field(5) == cell(8), "branch type mismatch");
+            if field(6) < cell(9) { set(9, field(6)) };
+            if field(7) > cell(10) { set(10, field(7)) };
+            emit(11);
+            phase(2)
+        }
+    }
+}
+
+// At most one spelling matches a token. Store precedence in the high
+// byte and its Wasm i64 opcode in the low byte. Logical operators use
+// markers 1 and 2 because they lower to short-circuit branches.
+fn op(word: bytes, rank: u64, code: u64) -> u64 needs { native } {
+    if at_word(word) { add(mul(rank, 256), code) } else { 0 }
+}
+
+fn operator() -> u64 needs { native } {
+    if kind(cursor()) != 3 || at_word(")") || at_word("}") || at_word(",") || at_word(";") {
+        0
+    } else {
+        op("||", 1, 1) | op("&&", 2, 2) |
+        op("==", 3, 81) | op("!=", 3, 82) |
+        op("<", 4, 84) | op(">", 4, 86) | op("<=", 4, 88) | op(">=", 4, 90) |
+        op("|", 5, 132) | op("^", 6, 133) | op("&", 7, 131) |
+        op("+", 8, 124) | op("-", 8, 125) |
+        op("*", 9, 126) | op("/", 9, 128) | op("%", 9, 130)
+    }
+}
+
+fn infix() -> unit needs { native } {
+    let key = operator();
+    let op = key & 255;
+    let rank = key / 256;
+    if rank < field(1) {
+        leave()
+    } else {
+        save(2, op);
+        save(3, cell(8));
+        save(4, cell(9));
+        save(5, cell(10));
+        save(6, pos(cursor()));
+        inc(2);
+        if rank < 3 {
+            must(cell(8) == 127, "expected bool operand");
+            emit(4); emit(127);
+            if op == 1 { emit(65); emit(1); emit(5) }
+        };
+        phase(3);
+        expression(add(rank, 1))
+    }
+}
+
+fn arithmetic(op: u64) -> unit needs { native } {
+    let ll = field(4);
+    let lh = field(5);
+    let rl = cell(9);
+    let rh = cell(10);
+    unknown(126);
+    if op == 124 {
+        require(lh <= sub(max_u64(), rh), "possible addition overflow", field(6));
+        value(126, add(ll, rl), add(lh, rh))
+    };
+    if op == 125 {
+        require(ll >= rh, "possible subtraction underflow", field(6));
+        value(126, sub(ll, rh), sub(lh, rl))
+    };
+    if op == 126 {
+        require(lh == 0 || rh == 0 || (lh <= 4294967295 && rh <= 4294967295),
+                "possible multiplication overflow", field(6));
+        value(126, mul(ll, rl), mul(lh, rh))
+    };
+    if op == 128 || op == 130 {
+        require(rl > 0, "possible division by zero", field(6));
+        if op == 130 { set(10, sub(rh, 1)) }
+    };
+    if op == 131 { set(10, if lh < rh { lh } else { rh }) };
+    emit(op)
+}
+
+fn apply_operator() -> unit needs { native } {
+    let op = field(2);
+    require(field(3) == cell(8), "operand type mismatch", field(6));
+    if op < 3 {
+        if op == 2 { emit(5); emit(65); emit(0) };
+        emit(11);
+        unknown(127)
+    } else {
+        if op <= 90 {
+            require(op <= 82 || cell(8) == 126, "expected u64 operands", field(6));
+            emit(if cell(8) == 127 { sub(op, 11) } else { op });
+            unknown(127)
+        } else {
+            require(cell(8) == 126, "expected u64 operands", field(6));
+            arithmetic(op)
+        }
+    };
+    phase(2)
+}
+
+fn step() -> unit needs { native } {
+    let p = field(0);
+    if p == 1 { prefix() };
+    if p == 2 { infix() };
+    if p == 3 { apply_operator() };
+    if p == 4 {
+        must(cell(8) == 127, "expected bool operand");
+        emit(69);
+        unknown(127);
+        phase(2)
+    };
+    if p == 5 { need(")"); phase(2) };
+    if p == 6 { argument() };
+    if p >= 7 && p <= 9 { conditional(p) };
+    if p >= 10 && p <= 12 { statements(p) };
+    if p == 20 { finish_function() }
+}
+
+fn compile() -> unit needs { native } {
+    lex();
+    select_buffer(400000, 924288);
+    while kind(cursor()) != 0 {
+        header();
+        while cell(6) != 0 { step() }
+    };
+    must(cell(4) != 0, "missing export");
+    assemble()
+}
+
+fn main() -> unit needs { native, stdin, stdout, args, fs } {
+    require(argc() == 0 || argc() == 1 || (argc() == 3 && equal(arg(1), "-o")),
+            "usage: oil-wasm [source.oil [-o module.wasm]]", 0);
+    if argc() != 0 {
+        let input = redirect(arg(0), 0);
+    };
+    load_source();
+    compile();
+    if argc() == 3 {
+        let output = redirect(arg(2), 2);
+    };
+    write_module()
+}

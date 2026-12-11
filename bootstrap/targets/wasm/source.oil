@@ -1,0 +1,175 @@
+// Private workspace of the compiler. Each region has a separate fixed bound.
+// 0..2 source length, token count and cursor. 3..7 functions, exports,
+// active bindings, parser depth, output cursor. 8..10 expression type and bounds.
+// Source starts at 10000, tokens at 100000, descriptors at 300000,
+// bindings at 330000, parser frames at 331000, code at 400000,
+// section scratch at 1000000 and the completed module at 2000000.
+
+fn add(a: u64, b: u64) -> u64 { wrap_add(a, b) }
+fn sub(a: u64, b: u64) -> u64 { wrap_sub(a, b) }
+fn mul(a: u64, b: u64) -> u64 { wrap_mul(a, b) }
+fn max_u64() -> u64 { 18446744073709551615 }
+
+fn set(index: u64, value: u64) -> unit needs { native } {
+    let saved = put_cell(index, value);
+}
+
+fn inc(index: u64) -> unit needs { native } {
+    set(index, add(cell(index), 1))
+}
+
+fn get(base: u64, n: u64) -> u64 needs { native } {
+    cell(add(base, n))
+}
+
+fn put(base: u64, n: u64, value: u64) -> unit needs { native } {
+    set(add(base, n), value)
+}
+
+fn require(valid: bool, reason: bytes, offset: u64) -> unit needs { native } {
+    if !valid {
+        let stopped = fault(reason, offset);
+    }
+}
+
+fn load_source() -> unit needs { native, stdin } {
+    let length = fold i in range(65537) with end = 65537 {
+        if end != 65537 {
+            end
+        } else {
+            let b = read_byte();
+            if b == 256 {
+                i
+            } else {
+                require(i < 65536, "source too large", i);
+                require(b > 0, "zero byte in source", i);
+                put(10000, i, b);
+                end
+            }
+        }
+    };
+    set(0, length)
+}
+
+fn source(pos: u64) -> u64 needs { native } {
+    get(10000, pos)
+}
+
+fn digit(c: u64) -> bool { c >= 48 && c <= 57 }
+
+fn alpha(c: u64) -> bool {
+    c == 95 || (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+}
+
+fn pair(c: u64, d: u64) -> bool {
+    (c == 45 && d == 62) ||
+    ((c == 60 || c == 62 || c == 33 || c == 61) && d == 61) ||
+    ((c == 38 || c == 124) && d == c)
+}
+
+fn token(i: u64) -> u64 { add(100000, mul(i, 3)) }
+fn pos(i: u64) -> u64 needs { native } { cell(token(i)) }
+fn size(i: u64) -> u64 needs { native } { get(token(i), 1) }
+fn kind(i: u64) -> u64 needs { native } { get(token(i), 2) }
+
+fn register_token(start: u64, n: u64, k: u64) -> unit needs { native } {
+    // Each token consumes at least one byte, except the terminal sentinel.
+    let t = token(cell(1));
+    set(t, start);
+    put(t, 1, n);
+    put(t, 2, k);
+    inc(1)
+}
+
+fn lex() -> unit needs { native } {
+    // Here cell 2 holds a byte index. Reset it to token zero at EOF.
+    while cell(2) < cell(0) {
+        let i = cell(2);
+        let c = source(i);
+        let d = source(add(i, 1));
+        inc(2);
+        if c == 47 && d == 47 {
+            while cell(2) < cell(0) && source(cell(2)) != 10 {
+                inc(2)
+            }
+        } else {
+            if alpha(c) || digit(c) {
+                let id = alpha(c);
+                while digit(source(cell(2))) || (id && alpha(source(cell(2)))) {
+                    inc(2)
+                };
+                register_token(i, sub(cell(2), i), if id { 1 } else { 2 })
+            } else {
+                if c != 32 && c != 10 && c != 13 && c != 9 {
+                    if pair(c, d) { inc(2) };
+                    register_token(i, sub(cell(2), i), 3)
+                }
+            }
+        }
+    };
+    register_token(cell(0), 0, 0);
+    set(2, 0)
+}
+
+fn cursor() -> u64 needs { native } { cell(2) }
+
+fn must(valid: bool, reason: bytes) -> unit needs { native } {
+    require(valid, reason, pos(cursor()))
+}
+
+fn is_at(i: u64, word: bytes) -> bool needs { native } {
+    if size(i) != len(word) {
+        false
+    } else {
+        fold j in range(size(i)) with yes = true {
+            yes && source(add(pos(i), j)) == byte_or(word, j, 0)
+        }
+    }
+}
+
+fn same(i: u64, j: u64) -> bool needs { native } {
+    if size(i) != size(j) {
+        false
+    } else {
+        fold k in range(size(i)) with yes = true {
+            yes && source(add(pos(i), k)) == source(add(pos(j), k))
+        }
+    }
+}
+
+fn at_word(word: bytes) -> bool needs { native } {
+    is_at(cursor(), word)
+}
+
+fn eat(word: bytes) -> bool needs { native } {
+    if at_word(word) {
+        inc(2);
+        true
+    } else {
+        false
+    }
+}
+
+fn need(word: bytes) -> unit needs { native } {
+    must(eat(word), word)
+}
+
+fn ident() -> u64 needs { native } {
+    let t = cursor();
+    must(kind(t) == 1 && !at_word("true") && !at_word("false") &&
+        !at_word("if") && !at_word("else") && !at_word("let") &&
+        !at_word("fn") && !at_word("export") && !at_word("while") &&
+        !at_word("match") && !at_word("for") && !at_word("fold"),
+        "expected identifier");
+    inc(2);
+    t
+}
+
+fn number(t: u64) -> u64 needs { native } {
+    fold i in range(size(t)) with value = 0 {
+        let d = sub(source(add(pos(t), i)), 48);
+        require(value < 1844674407370955161 || (value == 1844674407370955161 && d <= 5),
+                "integer overflow", pos(t));
+        add(mul(value, 10), d)
+    }
+}

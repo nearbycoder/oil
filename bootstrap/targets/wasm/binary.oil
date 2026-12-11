@@ -1,0 +1,142 @@
+// One descriptor per declaration. Fields are name token, visibility, result,
+// parameter count, total slots, body start and body length. Types start at +8.
+fn descriptor(i: u64) -> u64 { add(300000, mul(i, 72)) }
+fn current_fn() -> u64 needs { native } { descriptor(cell(3)) }
+
+fn slot_type(d: u64, i: u64) -> u64 needs { native } {
+    get(d, add(8, i))
+}
+
+fn select_buffer(start: u64, limit: u64) -> unit needs { native } {
+    set(7, start);
+    set(11, limit)
+}
+
+fn emit(b: u64) -> unit needs { native } {
+    must(cell(7) < cell(11), "Wasm output too large");
+    set(cell(7), b);
+    inc(7)
+}
+
+fn copy(start: u64, count: u64) -> unit needs { native } {
+    for i in range(count) { emit(get(start, i)) }
+}
+
+// Section sizes, counts and indices use unsigned LEB128.
+fn unsigned(n: u64) -> unit needs { native } {
+    set(12, n);
+    while cell(12) >= 128 {
+        emit((cell(12) & 127) | 128);
+        set(12, cell(12) / 128)
+    };
+    emit(cell(12))
+}
+
+// i64.const is signed LEB128 even for an Oil u64. Shift the bit pattern
+// with sign extension and stop only when the next sign bit is redundant.
+fn constant(n: u64) -> unit needs { native } {
+    emit(66);
+    set(12, n);
+    set(13, 1);
+    while cell(13) != 0 {
+        let low = cell(12) & 127;
+        let high = if cell(12) >= 9223372036854775808 {
+            (cell(12) / 128) | 18302628885633695744
+        } else {
+            cell(12) / 128
+        };
+        if (high == 0 && low < 64) || (high == max_u64() && low >= 64) {
+            emit(low);
+            set(13, 0)
+        } else {
+            emit(low | 128);
+            set(12, high)
+        }
+    }
+}
+
+fn section_start() -> unit needs { native } {
+    set(14, cell(7));
+    select_buffer(1000000, 2000000)
+}
+
+fn section_end(id: u64) -> unit needs { native } {
+    let n = sub(cell(7), 1000000);
+    select_buffer(cell(14), 3000000);
+    emit(id);
+    unsigned(n);
+    copy(1000000, n)
+}
+
+fn signatures() -> unit needs { native } {
+    // Function i uses signature i. Repeated signatures are permitted.
+    section_start();
+    unsigned(cell(3));
+    for i in range(cell(3)) {
+        let d = descriptor(i);
+        emit(96);
+        unsigned(get(d, 3));
+        for j in range(get(d, 3)) { emit(slot_type(d, j)) };
+        emit(1);
+        emit(get(d, 2))
+    };
+    section_end(1);
+    section_start();
+    unsigned(cell(3));
+    for i in range(cell(3)) { unsigned(i) };
+    section_end(3)
+}
+
+fn exports() -> unit needs { native } {
+    section_start();
+    unsigned(cell(4));
+    for i in range(cell(3)) {
+        let d = descriptor(i);
+        if get(d, 1) != 0 {
+            let name = cell(d);
+            unsigned(size(name));
+            copy(add(10000, pos(name)), size(name));
+            emit(0);
+            unsigned(i)
+        }
+    };
+    section_end(7)
+}
+
+fn bodies() -> unit needs { native } {
+    section_start();
+    unsigned(cell(3));
+    for i in range(cell(3)) {
+        let d = descriptor(i);
+        let params = get(d, 3);
+        let locals = sub(get(d, 4), params);
+        // At most 64 locals, so the vector length takes one byte. Each
+        // additional slot is declared as a one-element run of its own type.
+        unsigned(add(get(d, 6), add(1, mul(locals, 2))));
+        unsigned(locals);
+        for j in range(locals) {
+            emit(1);
+            emit(slot_type(d, add(params, j)))
+        };
+        copy(get(d, 5), get(d, 6))
+    };
+    section_end(10)
+}
+
+fn assemble() -> unit needs { native } {
+    select_buffer(2000000, 3000000);
+    emit(0); emit(97); emit(115); emit(109);
+    emit(1); emit(0); emit(0); emit(0);
+    signatures();
+    exports();
+    bodies()
+}
+
+fn write_module() -> unit needs { native, stdout } {
+    let n = sub(cell(7), 2000000);
+    for i in range(add(n, 4095) / 4096) {
+        let start = mul(i, 4096);
+        let left = sub(n, start);
+        let sent = write_cells(add(2000000, start), if left > 4096 { 4096 } else { left });
+    }
+}

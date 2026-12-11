@@ -1,0 +1,26 @@
+// The host supplies unsigned integers as BigInt values.
+fn advance(x: u64, speed: u64) -> u64 {
+    let wrapped: u64 = x % 1024;
+    (wrapped + speed % 32) % 1024
+}
+
+export fn tick(position: u64, velocity: u64) -> u64 {
+    advance(position, velocity)
+}
+
+export fn average(total: u64, requests: u64) -> u64 {
+    if requests == 0 { 0 } else { total / requests }
+}
+
+export fn admit(in_flight: u64, limit: u64) -> bool {
+    in_flight < limit
+}
+
+export fn offset(x: u64, y: u64) -> u64 {
+    let row = (y & 1023) * 1024;
+    row + (x & 1023)
+}
+
+export fn mix(key: u64, value: u64) -> u64 {
+    wrap_mul(key ^ value, 1099511628211)
+}
