@@ -9,7 +9,7 @@ case "$(uname -sm)" in
 esac
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
-sources=(surface.oil)
+sources=(surface.oil shapes.oil)
 build() {
     local name=$1 source=$2 arch
     for arch in "$host" "$guest"; do

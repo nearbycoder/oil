@@ -59,8 +59,48 @@ def surfaces():
     case((2, DST, 0, 0, 1 << 32), SIGN + 3)
 
 
+def views():
+    case((3, SIGN, 0, 0, 1, 1), SIGN + 1)
+    for x, y, w, h in [(0, 0, W, H), (W - 1, H - 1, 1, 1), (2, 3, 7, 4),
+                       (0, 0, W, 0), (0, 0, 0, H), (1, 0, W, H), (0, 1, W, H),
+                       (MASK, 0, 1, 1), (0, 0, 1, MASK)]:
+        good = w > 0 and h > 0 and x + w <= W and y + h <= H
+        case((3, DST, x, y, w, h), surface(at(x, y), w, h, PITCH) if good else SIGN + 2)
+
+
+INK = 0xCAFE4321
+
+
+def painted(args, covers):
+    pixels = IMAGE.copy()
+    count = 0
+    for y in range(H):
+        for x in range(W):
+            if covers(x, y):
+                pixels[at(x, y)] = INK
+                count += 1
+    case(args, count, pixels)
+
+
+def boxes():
+    yield from [(-32768, -32768, 65535, 65535), (32767, 0, 65535, H),
+                (-1, -1, 1, 1), (0, 0, W, H), (W - 1, H - 1, W, H)]
+    for _ in range(80):
+        yield rng.randint(-W, W), rng.randint(-H, H), rng.randrange(2 * W), rng.randrange(2 * H)
+
+
+def fills():
+    for x, y, w, h in boxes():
+        painted((4, DST, x, y, w, h, INK), lambda a, b: x <= a < x + w and y <= b < y + h)
+    case((4, DST, 0, 0, 65536, 1, INK), SIGN + 2)
+    case((4, DST, -32769, 0, W, H, INK), SIGN + 2)
+    case((4, DST, 0, 0, W, H, MASK), SIGN + 3)
+
+
 def verify():
     surfaces()
+    views()
+    fills()
     command = sys.argv[1:]
     got = subprocess.check_output(command, input=bytes(payload), timeout=30)
     assert len(got) == len(expected) * OUT.size, (len(got), len(expected))

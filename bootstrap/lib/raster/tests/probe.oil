@@ -1,6 +1,6 @@
 // One record is 16 argument cells and a complete 256-pixel test image.
 // Read and write in batches, leaving space for other workspace users.
-fn raster_test_dispatch(op: u64) -> result needs { native } {
+fn raster_test_before_view(op: u64) -> result needs { native } {
     if op == 0 { raster_surface(cell(1), cell(2), cell(3), cell(4)) } else {
         if op == 1 { raster_get(cell(1), cell(2), cell(3)) } else {
             if op == 2 { raster_put(cell(1), cell(2), cell(3), cell(4)) } else {
@@ -8,6 +8,14 @@ fn raster_test_dispatch(op: u64) -> result needs { native } {
             }
         }
     }
+}
+
+fn raster_test_before_fill(op: u64) -> result needs { native } {
+    if op == 3 { raster_view(cell(1), cell(2), cell(3), cell(4), cell(5)) } else { raster_test_before_view(op) }
+}
+
+fn raster_test_dispatch(op: u64) -> result needs { native } {
+    if op == 4 { raster_fill(cell(1), cell(2), cell(3), cell(4), cell(5), cell(6)) } else { raster_test_before_fill(op) }
 }
 
 fn raster_test_read() -> bool needs { native, stdin } {

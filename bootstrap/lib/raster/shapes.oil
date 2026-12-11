@@ -1,0 +1,39 @@
+// All solid primitives replace the destination, including its alpha.
+fn raster_min(a: u64, b: u64) -> u64 { if a < b { a } else { b } }
+fn raster_max(a: u64, b: u64) -> u64 { if a > b { a } else { b } }
+
+// Add an extent in biased space before clamping. In particular a
+// negative origin does not increase the visible length of a span.
+fn raster_clip(p: u64, delta: u64, limit: u64) -> u64 {
+    raster_min(limit, sat_sub(wrap_add(wrap_add(p, 32768), delta), 32768))
+}
+
+fn raster_box_error(s: u64, x: u64, y: u64, w: u64, h: u64, argb: u64) -> u64 {
+    if !raster_valid(s) { 1 } else {
+        if !raster_pos(x) || !raster_pos(y) || w > 65535 || h > 65535 { 2 } else {
+            if argb > 4294967295 { 3 } else { 0 }
+        }
+    }
+}
+
+fn raster_span(row: u64, n: u64, argb: u64) -> unit needs { native } {
+    for i in range(n) { let stored = pixel_store(wrap_add(row, i), argb); }
+}
+
+fn raster_fill(s: u64, x: u64, y: u64, w: u64, h: u64, argb: u64) -> result needs { native } {
+    let code = raster_box_error(s, x, y, w, h, argb);
+    if code != 0 {
+        err(code & 7)
+    } else {
+        let left = raster_clip(x, 0, raster_width(s));
+        let top = raster_clip(y, 0, raster_height(s));
+        let cols = sat_sub(raster_clip(x, w, raster_width(s)), left);
+        let rows = sat_sub(raster_clip(y, h, raster_height(s)), top);
+        if cols != 0 {
+            for j in range(rows) {
+                raster_span(raster_at(s, left, wrap_add(top, j)), cols, argb)
+            }
+        };
+        ok(wrap_mul(cols, rows) & 33554431)
+    }
+}
