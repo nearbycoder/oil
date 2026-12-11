@@ -105,7 +105,8 @@ def measure(rounds, blood, core):
     rng = random.Random(42)
     results = {}
     for name, (ref, competitor, flags, data) in CASES.items():
-        commands = {"oil": [f"/lab/{name}"], ref: [f"/lab/{ref}", *flags]}
+        oil_args = flags if competitor == "bgrep" else []
+        commands = {"oil": [f"/lab/{name}", *oil_args], ref: [f"/lab/{ref}", *flags]}
         if blood:
             extra = ["-j", "1"] if name == "usage" else []
             commands[competitor] = [f"/lab/{competitor}", *extra, *flags]

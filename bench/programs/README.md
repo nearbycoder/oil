@@ -4,7 +4,7 @@ Each source builds into a native program with the same lowercase name. These are
 
 | Oil | Blood | Native | Task |
 |---|---|---|---|
-| [ogrep](ogrep.oil) | bgrep | rg | Count lines containing `fn ` on stdin |
+| [ogrep](ogrep.oil) | bgrep | rg | Search stdin for a literal pattern, optionally counting, numbering or inverting matches |
 | [ofd](ofd.oil) | bfd | fd | List regular files ending in `.rs` under the working directory |
 | [odu](odu.oil) | bdu | du | Sum allocated KiB under the working directory, counting every link |
 | [ojq](ojq.oil) | bjq | jq | Print the string at `.user.name` for each JSON line |
@@ -16,5 +16,6 @@ mkdir -p out
 for tool in ogrep ofd odu ojq oawk; do
     target/release/oil build "bench/programs/$tool.oil" -o "out/$tool"
 done
-printf 'fn hello() {}\n' | out/ogrep
+printf 'fn hello() {}\n' | out/ogrep -F -c "fn "
 ```
+Run `ogrep [-F] [-c|-n|-v] [--] PATTERN`. Matching is literal, case sensitive and byte oriented. Pass `--` before a pattern beginning with a dash. Output is LF-terminated. Status 0 indicates a match, 1 no matches and 2 invalid usage or a host failure. Patterns containing LF are unsupported.

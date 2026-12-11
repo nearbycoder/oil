@@ -242,10 +242,13 @@ fn checked_entry_and_sequenced_effects() {
 }
 
 fn filter_input(path: &Path, bytes: &[u8]) -> Output {
+    pipe_args(path, &[], bytes)
+}
+fn pipe_args(path: &Path, args: &[&str], bytes: &[u8]) -> Output {
     let mut input = tempfile::tempfile().unwrap();
     input.write_all(bytes).unwrap();
     std::io::Seek::rewind(&mut input).unwrap();
-    Command::new(path).stdin(input).output().unwrap()
+    Command::new(path).args(args).stdin(input).output().unwrap()
 }
 
 #[test]
@@ -270,10 +273,18 @@ fn fused_filter_matches_reference_on_chunks_and_binary_data() {
         .collect();
     build(include_str!("../bench/programs/ogrep.oil"), &path, false);
     assert_eq!(
-        success(filter_input(&path, &input)),
+        success(pipe_args(&path, &["-F", "-c", "fn "], &input)),
         format!("{}\n", good.len())
     );
-    assert_eq!(success(filter_input(&path, b"")), "0\n");
+    let empty = pipe_args(&path, &["-c", "fn "], b"");
+    assert_eq!(empty.status.code(), Some(1));
+    assert!(empty.stdout.is_empty());
+    assert_eq!(
+        success(pipe_args(&path, &["-n", "a"], b"b\na\nxa")),
+        "2:a\n3:xa\n"
+    );
+    assert_eq!(success(pipe_args(&path, &["-v", "a"], b"b\na\nxa")), "b\n");
+    assert_eq!(filter_input(&path, b"").status.code(), Some(2));
     build(
         r#"fn main()->unit needs{stdin,stdout}{for x in lines(){if contains(x,"fn "){print(x)}}}"#,
         &path,

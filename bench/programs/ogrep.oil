@@ -1,10 +1,70 @@
-fn main() -> unit needs { stdin, stdout } {
+record Scan(line: u64, found: bool);
+fn count_matches(pattern: bytes) -> u64[0..=1] needs { stdin, stdout } {
     let count = fold line in lines() with n = 0 {
-        if contains(line, "fn ") {
+        if contains(line, pattern) {
             sat_add(n, 1)
         } else {
             n
         }
     };
-    print(count)
+    if count == 0 {
+        1
+    } else {
+        print(count);
+        0
+    }
+}
+
+fn show_matches(pattern: bytes, numbered: bool, invert: bool) -> u64[0..=1] needs { stdin, stdout } {
+    let end = fold line in lines() with state = Scan(0, false) {
+        let number = sat_add(state.line, 1);
+        if contains(line, pattern) != invert {
+            if numbered {
+                write(number);
+                write(":")
+            };
+            print(line);
+            Scan(number, true)
+        } else {
+            Scan(number, state.found)
+        }
+    };
+    if end.found {
+        0
+    } else {
+        1
+    }
+}
+
+fn main() -> u64[0..=2] needs { args, stdin, stdout } {
+    let first = if equal(arg(0), "-F") {
+        1
+    } else {
+        0
+    };
+    let mode = arg(first);
+    let count = equal(mode, "-c");
+    let numbered = equal(mode, "-n");
+    let invert = equal(mode, "-v");
+    let next = if count || numbered || invert {
+        first + 1
+    } else {
+        first
+    };
+    let quoted = equal(arg(next), "--");
+    let index = if quoted {
+        next + 1
+    } else {
+        next
+    };
+    let pattern = arg(index);
+    if argc() != index + 1 || (!quoted && starts_with(pattern, "-")) || contains(pattern, "\n") {
+        2
+    } else {
+        if count {
+            count_matches(pattern)
+        } else {
+            show_matches(pattern, numbered, invert)
+        }
+    }
 }
