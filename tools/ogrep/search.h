@@ -29,7 +29,10 @@ static struct {
     o_bool fixed, word, full, invert, bytes, no_messages;
     og_mode mode;
     o_bool only, column, hide_number, heading, vimgrep, printed;
-    char *replacement, *separator;
+    char *replacement;
+    o_bytes group_sep, context_sep, match_sep;
+    o_bool trim, preview, multiline, dotall, pcre, automatic;
+    o_num columns;
     o_num before, after;
     o_bool passthru, no_separator, text, stop;
     o_num max;
@@ -115,6 +118,47 @@ static o_num og_patterns_from(o_bytes path) {
     if (f != stdin)
         fclose(f);
     return og.failed ? 2 : 0;
+}
+
+static int og_hex(unsigned char ch) {
+    if (ch >= '0' && ch <= '9')
+        return ch - '0';
+    if (ch >= 'A' && ch <= 'F')
+        return ch - 'A' + 10;
+    if (ch >= 'a' && ch <= 'f')
+        return ch - 'a' + 10;
+    return -1;
+}
+
+// Separators may contain arbitrary bytes, including an escaped NUL.
+static o_num og_separator(o_bytes *dest, o_bytes value) {
+    unsigned char *s = (unsigned char *)og_copy(value);
+    if (!s)
+        return og_error("allocation failed");
+    size_t end = 0;
+    for (size_t i = 0; i < value.n; ++i) {
+        if (s[i] == '\\' && i + 1 < value.n) {
+            unsigned char c = s[i + 1];
+            if (c == 't' || c == 'n' || c == 'r' || c == '0' || c == '\\') {
+                s[end++] = c == 't'   ? '\t'
+                           : c == 'n' ? '\n'
+                           : c == 'r' ? '\r'
+                           : c == '0' ? 0
+                                      : '\\';
+                i++;
+                continue;
+            }
+            if (c == 'x' && i + 3 < value.n && og_hex(s[i + 2]) >= 0 && og_hex(s[i + 3]) >= 0) {
+                s[end++] = og_hex(s[i + 2]) * 16 + og_hex(s[i + 3]);
+                i += 3;
+                continue;
+            }
+        }
+        s[end++] = s[i];
+    }
+    free((void *)dest->p);
+    *dest = (o_bytes){s, end};
+    return 0;
 }
 
 static o_num o_search_option(o_bytes name, o_bytes value) {
@@ -233,14 +277,22 @@ static o_num o_search_option(o_bytes name, o_bytes value) {
         og.stop = 0;
     else if (OG_OPT("no-context-separator"))
         og.no_separator = 1;
-    else if (OG_OPT("context-separator")) {
-        if (memchr(value.p, 0, value.n))
-            return og_error("NUL in context separator");
-        free(og.separator);
-        og.separator = og_copy(value);
-        if (!og.separator)
-            return og_error("allocation failed");
+    else if (OG_OPT("field-context-separator"))
+        return og_separator(&og.context_sep, value);
+    else if (OG_OPT("field-match-separator"))
+        return og_separator(&og.match_sep, value);
+    else if (OG_OPT("trim") || OG_OPT("no-trim"))
+        og.trim = OG_OPT("trim");
+    else if (OG_OPT("max-columns-preview") || OG_OPT("no-max-columns-preview"))
+        og.preview = OG_OPT("max-columns-preview");
+    else if (OG_OPT("max-columns")) {
+        o_result x = o_parse_u64(value);
+        if (!x.ok)
+            return og_error("invalid --max-columns");
+        og.columns = x.value;
+    } else if (OG_OPT("context-separator")) {
         og.no_separator = 0;
+        return og_separator(&og.group_sep, value);
     } else if (OG_OPT("context") || OG_OPT("before-context") || OG_OPT("after-context")) {
         o_result x = o_parse_u64(value);
         if (!x.ok)
@@ -258,17 +310,82 @@ static o_num o_search_option(o_bytes name, o_bytes value) {
     } else if (OG_OPT("color") &&
                (o_equal(value, O_BYTES("never")) || o_equal(value, O_BYTES("auto"))))
         return 0;
-    else if (OG_OPT("pcre2"))
-        return 0;
-    else
+    else if (OG_OPT("multiline") || OG_OPT("no-multiline"))
+        og.multiline = OG_OPT("multiline");
+    else if (OG_OPT("multiline-dotall") || OG_OPT("no-multiline-dotall"))
+        og.dotall = OG_OPT("multiline-dotall");
+    else if (OG_OPT("engine") || OG_OPT("pcre2") || OG_OPT("no-pcre2") ||
+             OG_OPT("auto-hybrid-regex")) {
+        og.automatic = OG_OPT("auto-hybrid-regex") || o_equal(value, O_BYTES("auto"));
+        og.pcre = OG_OPT("pcre2") || o_equal(value, O_BYTES("pcre2"));
+        if (OG_OPT("engine") && !og.automatic && !og.pcre && !o_equal(value, O_BYTES("default")))
+            return og_error("invalid --engine");
+    } else
         return og_error("unsupported search option");
 #undef OG_OPT
+    return 0;
+}
+
+// Inspect literals for smart case, skipping group names, escapes and property
+// names. Use PCRE2's Unicode database independently of the process locale.
+static int og_uppercase(void) {
+    int error;
+    size_t at;
+    const char *pattern =
+        og.fixed ? "\\p{Lu}" : "(?:\\(\\?P?<[^>]+>|\\\\[pP]\\{[^}]+\\}|\\\\.)(*SKIP)(*F)|\\p{Lu}";
+    pcre2_code *code = pcre2_compile((const unsigned char *)pattern, PCRE2_ZERO_TERMINATED,
+                                     PCRE2_UTF, &error, &at, NULL);
+    if (!code)
+        return -1;
+    pcre2_match_data *m = pcre2_match_data_create_from_pattern(code, NULL);
+    int found = m ? 0 : -1;
+    for (size_t i = 0; i < og.length && !found; ++i) {
+        og_pattern *p = &og.patterns[i];
+        int rc = pcre2_match(code, p->text, p->size, 0, 0, m, NULL);
+        if (rc != PCRE2_ERROR_NOMATCH)
+            found = rc < 0 ? -1 : 1;
+    }
+    pcre2_match_data_free(m);
+    pcre2_code_free(code);
+    return found;
+}
+
+// Keep the default syntax distinct from the PCRE2/auto extensions. Inspect
+// the original pattern before injecting internal word boundary assertions.
+static o_num og_validate(const og_pattern *p) {
+    if (og.fixed)
+        return 0;
+    o_bool bracket = 0;
+    for (size_t i = 0; i < p->size; ++i) {
+        unsigned char c = p->text[i];
+        if (c == '\\' && i + 1 < p->size) {
+            unsigned char escaped = p->text[++i];
+            if (!og.multiline && !og.null_data && escaped == 'n' && !bracket)
+                return og_error("line breaks require multiline search");
+            if (!bracket && !og.pcre && !og.automatic && escaped >= '1' && escaped <= '9')
+                return og_error("backreferences require --pcre2 or --engine=auto");
+        } else if (c == '[')
+            bracket = 1;
+        else if (c == ']')
+            bracket = 0;
+        else if (!bracket && !og.pcre && !og.automatic && c == '(' && i + 2 < p->size &&
+                 p->text[i + 1] == '?') {
+            size_t j = i + 2;
+            if (p->text[j] == '<' && j + 1 < p->size)
+                ++j;
+            if (p->text[j] == '=' || p->text[j] == '!')
+                return og_error("look-around requires --pcre2 or --engine=auto");
+        }
+    }
     return 0;
 }
 
 static o_num o_search_init(void) {
     if (og.failed || og.initialized || !og.pattern_given)
         return og_error("missing pattern or invalid search state");
+    if (og.multiline && (og.mode == OG_JSON || og.invert || og.replacement || og.before ||
+                         og.after || og.passthru || og.null_data || og.stop))
+        return og_error("unsupported multiline output combination");
     if (og.column && !og.hide_number)
         og.number = 1;
     if (og.mode == OG_COUNT && og.only)
@@ -277,21 +394,27 @@ static o_num o_search_init(void) {
         og.max = ~0ULL;
     o_bool insensitive = og.casing != 0;
     if (og.casing == 2) {
-        for (size_t i = 0; i < og.length; i++) {
-            const og_pattern *p = &og.patterns[i];
-            for (size_t j = 0; j < p->size; j++)
-                if (p->text[j] >= 'A' && p->text[j] <= 'Z')
-                    insensitive = 0;
-        }
+        int upper = og_uppercase();
+        if (upper < 0)
+            return og_error("invalid smart-case pattern");
+        insensitive = !upper;
     }
     uint32_t flags = og.bytes ? 0 : PCRE2_UTF | PCRE2_UCP | PCRE2_MATCH_INVALID_UTF;
+#ifdef PCRE2_ALT_EXTENDED_CLASS
+    if (!og.pcre && !og.fixed)
+        flags |= PCRE2_ALT_EXTENDED_CLASS;
+#endif
+    if (og.multiline)
+        flags |= PCRE2_MULTILINE | (og.dotall ? PCRE2_DOTALL : 0);
     if (og.null_data)
         flags |= PCRE2_DOLLAR_ENDONLY;
     if (insensitive)
         flags |= PCRE2_CASELESS;
     for (size_t i = 0; i < og.length; i++) {
         og_pattern *p = &og.patterns[i];
-        if (!og.null_data && memchr(p->text, '\n', p->size))
+        if (og_validate(p))
+            return 2;
+        if (!og.multiline && !og.null_data && memchr(p->text, '\n', p->size))
             return og_error("line breaks require multiline search");
         if (p->size > (PTRDIFF_MAX - 40) / 2)
             return og_error("pattern too long");
@@ -385,19 +508,27 @@ static void og_path(o_bytes path, int sep) {
 }
 
 static void og_prefix(o_bytes path, o_num number, o_num offset, o_num column, int sep) {
-    if (og.filename && !og.heading)
-        og_path(path, sep);
+    o_bytes delimiter = sep == ':' ? og.match_sep : og.context_sep;
+    if (!delimiter.p)
+        delimiter = sep == ':' ? O_BYTES(":") : O_BYTES("-");
+    if (og.filename && !og.heading) {
+        o_put_bytes(path, 0);
+        if (og.nul)
+            putchar_unlocked(0);
+        else
+            o_put_bytes(delimiter, 0);
+    }
     if (og.number) {
         o_put_num(number, 0);
-        putchar_unlocked(sep);
+        o_put_bytes(delimiter, 0);
     }
     if (og.column && column) {
         o_put_num(column, 0);
-        putchar_unlocked(sep);
+        o_put_bytes(delimiter, 0);
     }
     if (og.offset) {
         o_put_num(offset, 0);
-        putchar_unlocked(sep);
+        o_put_bytes(delimiter, 0);
     }
 }
 
@@ -669,10 +800,49 @@ static void og_end(o_bool terminated) {
     putchar_unlocked(og_delimiter());
 }
 
+// Match coordinates always refer to the untrimmed input. The column limit
+// includes the record terminator, but a preview never splits a UTF-8 scalar.
+static void og_display(o_bytes text, o_bool terminated, o_bool context, og_pattern *match,
+                       o_bytes line) {
+    if (og.trim)
+        while (text.n && (*text.p == ' ' || *text.p == '\t' || *text.p == '\v' || *text.p == '\f' ||
+                          *text.p == '\r')) {
+            ++text.p;
+            --text.n;
+        }
+    if (!og.columns || text.n + terminated <= og.columns) {
+        o_put_bytes(text, 0);
+        return;
+    }
+    size_t cut = 0;
+    if (og.preview) {
+        for (o_num i = 0; i < og.columns && cut < text.n; ++i) {
+            ++cut;
+            while (cut < text.n && (text.p[cut] & 0xc0) == 0x80)
+                ++cut;
+        }
+        o_put_bytes((o_bytes){text.p, cut}, 0);
+    }
+    if (match && og.column && !og.only && !og.vimgrep) {
+        o_num more = 0;
+        do {
+            if (!og.preview || line.p + pcre2_get_ovector_pointer(match->match)[0] >= text.p + cut)
+                more++;
+        } while ((match = og_next(line, match)));
+        if (og.preview)
+            printf(" [... %llu more %s]", more, more == 1 ? "match" : "matches");
+        else
+            printf("[Omitted long line with %llu matches]", more);
+    } else if (og.preview)
+        fputs(" [... omitted end of long line]", stdout);
+    else
+        fputs(context ? "[Omitted long context line]" : "[Omitted long matching line]", stdout);
+}
+
 static void og_render(o_bytes path, og_row row, o_bytes line, og_pattern *match) {
     if (!match) {
         og_prefix(path, row.number, row.offset, 0, ':');
-        o_put_bytes(row.text, 0);
+        og_display(row.text, row.terminated, 0, NULL, line);
         og_end(row.terminated);
         return;
     }
@@ -688,7 +858,7 @@ static void og_render(o_bytes path, og_row row, o_bytes line, og_pattern *match)
         if (!row.terminated && ov[0] == line.n && (repeat || og.replacement)) {
             if (first) {
                 og_prefix(path, row.number, row.offset, 0, ':');
-                o_put_bytes(row.text, 0);
+                og_display(row.text, row.terminated, 0, NULL, line);
                 og_end(row.terminated);
                 return;
             }
@@ -702,7 +872,8 @@ static void og_render(o_bytes path, og_row row, o_bytes line, og_pattern *match)
             output += og_replace(stdout, match, line);
         } else {
             size_t size = ov[1] - ov[0];
-            o_put_bytes(og.only ? (o_bytes){line.p + ov[0], size} : row.text, 0);
+            og_display(og.only ? (o_bytes){line.p + ov[0], size} : row.text,
+                       !og.only && row.terminated, 0, match, line);
             output += size;
         }
         first = 0;
@@ -741,7 +912,7 @@ static void og_context_line(o_bytes path, og_row row) {
         return;
     }
     og_prefix(path, row.number, row.offset, 0, '-');
-    o_put_bytes(row.text, 0);
+    og_display(row.text, row.terminated, 1, NULL, row.text);
     og_end(row.terminated);
 }
 
@@ -790,7 +961,7 @@ static void og_flush_before(og_context *ctx, o_bytes path, og_row row) {
     o_num first = ctx->head ? ctx->head->row.number : row.number;
     if (og.mode != OG_JSON && (og.before || og.after) && !og.no_separator && ctx->last &&
         first > ctx->last + 1) {
-        fputs(og.separator ? og.separator : "--", stdout);
+        o_put_bytes(og.group_sep.p ? og.group_sep : O_BYTES("--"), 0);
         og_end(0);
     }
     while (ctx->head) {
@@ -799,6 +970,204 @@ static void og_flush_before(og_context *ctx, o_bytes path, og_row row) {
     }
     ctx->last = row.number;
     ctx->remaining = og.after;
+}
+
+static void og_begin_output(o_bytes path) {
+    if (og.heading && og.filename) {
+        if (og.printed)
+            putchar_unlocked(og_delimiter());
+        og_path(path, og_delimiter());
+    } else if (og.printed && !og.no_separator && (og.before || og.after)) {
+        o_put_bytes(og.group_sep.p ? og.group_sep : O_BYTES("--"), 0);
+        og_end(0);
+    }
+    og.printed = 1;
+}
+
+// Unbounded multiline expressions can span the whole input. Buffer only when
+// -U is requested, then walk records and match offsets together in one pass.
+static void og_multiline(FILE *f, o_bytes path, o_num *selected, o_num *count) {
+    size_t cap = 0, n = 0;
+    unsigned char *data = NULL;
+    while (!feof(f)) {
+        if (cap == n) {
+            if (cap > PTRDIFF_MAX / 2) {
+                og_error("input too large");
+                goto done;
+            }
+            cap = cap ? cap * 2 : 65536;
+            unsigned char *next = realloc(data, cap);
+            if (!next) {
+                og_error("allocation failed");
+                goto done;
+            }
+            data = next;
+        }
+        n += fread(data + n, 1, cap - n, f);
+        if (ferror(f)) {
+            og_error("input read failed");
+            goto done;
+        }
+    }
+    o_bytes text = {data, n};
+    size_t start = 0, end = 0, row = 1, last = 0, group_start = 0, group_col = 0;
+    o_bool display = og.mode == OG_LINES && !og.quiet;
+    for (og_pattern *match = og_find(text, 0); match; match = og_next(text, match)) {
+        size_t *ov = pcre2_get_ovector_pointer(match->match);
+        if (ov[0] >= n)
+            break;
+        if (ov[1] < ov[0] || ov[1] > n) {
+            og_error("invalid pattern span");
+            break;
+        }
+        while (end <= ov[0]) {
+            if (end)
+                ++row;
+            start = end;
+            unsigned char *lf = memchr(data + start, '\n', n - start);
+            end = lf ? (size_t)(lf - data) + 1 : n;
+        }
+        if (row != last) {
+            if (*selected >= og.max)
+                break;
+            if (!*selected && display)
+                og_begin_output(path);
+            ++*selected;
+            if (og.quiet || og.mode == OG_FILES || og.mode == OG_WITHOUT)
+                break;
+            if (og.mode == OG_COUNT)
+                ++*count;
+        }
+        if (og.mode == OG_OCCURRENCES)
+            ++*count;
+        if (!last || row > last + 1) {
+            group_start = start;
+            group_col = ov[0] - start + 1;
+        }
+        for (;;) {
+            o_bool lf = data[end - 1] == '\n';
+            size_t lo = og.only && ov[0] > start ? ov[0] : start;
+            size_t hi = og.only && ov[1] < end - lf ? ov[1] : end - lf;
+            if (display && (og.only ? hi > lo : row != last)) {
+                og_prefix(path, row, og.only ? ov[0] : start,
+                          og.only ? ov[0] - group_start + 1 : group_col, ':');
+                og_display((o_bytes){data + lo, hi - lo}, lf, 0, NULL, text);
+                og_end(lf);
+            }
+            last = row;
+            if (end >= ov[1])
+                break;
+            ++row;
+            start = end;
+            unsigned char *nl = memchr(data + start, '\n', n - start);
+            end = nl ? (size_t)(nl - data) + 1 : n;
+        }
+    }
+done:
+    free(data);
+}
+
+// On regular files, fixed byte strings can skip entire batches of records.
+// Streaming inputs retain the ordinary path so interactive pipes never wait
+// for a full block. Match coordinates and captures use the regex path too.
+static o_bool og_can_filter(FILE *f) {
+    if (!og.fixed || og.length != 1 || og.patterns[0].size < 2 || og.casing || og.word || og.full ||
+        og.invert || og.multiline || og.quiet || og.only || og.column || og.offset || og.vimgrep ||
+        og.heading || og.replacement || og.null_data || og.crlf || og.before || og.after ||
+        og.passthru || og.stop || og.limited || (og.mode != OG_LINES && og.mode != OG_COUNT) ||
+        memchr(og.patterns[0].text, 0, og.patterns[0].size))
+        return 0;
+    struct stat st;
+    return fstat(fileno(f), &st) == 0 && S_ISREG(st.st_mode);
+}
+
+static void og_filter(FILE *f, o_bytes path, o_num *count) {
+    const o_bytes pattern = {og.patterns[0].text, og.patterns[0].size};
+    const o_bool display = og.mode == OG_LINES;
+    size_t cap = 65536, kept = 0;
+    unsigned char *buf = malloc(cap);
+    o_num number = 0, offset = 0, binary_offset = 0;
+    o_bool binary = 0;
+    if (!buf) {
+        og_error("allocation failed");
+        return;
+    }
+    for (;;) {
+        size_t n = kept + fread_unlocked(buf + kept, 1, cap - kept, f);
+        if (ferror(f)) {
+            og_error("input read failed");
+            break;
+        }
+        // Explicit files follow rg's mapped-file count semantics. On stdin
+        // a detected NUL acts as a record boundary even for regular input.
+        if (!og.text && (display || f == stdin)) {
+            unsigned char *nul = memchr(buf + kept, 0, n - kept);
+            while (nul) {
+                if (!binary)
+                    binary_offset = offset + (nul - buf);
+                binary = 1;
+                *nul++ = '\n';
+                nul = memchr(nul, 0, (size_t)(buf + n - nul));
+            }
+        }
+        unsigned char *lf = memrchr(buf, '\n', n);
+        // Keep the final partial line until a terminator or EOF is observed.
+        unsigned char *end = feof(f) ? buf + n : lf ? lf + 1 : buf;
+        for (unsigned char *p = buf; p < end;) {
+            size_t skip = 0;
+#ifdef __x86_64__
+            if (__builtin_cpu_supports("avx2") && __builtin_cpu_supports("popcnt"))
+                skip = o_candidate(p, (size_t)(end - p), pattern,
+                                   display && og.number ? &number : NULL);
+#endif
+            unsigned char *pos = p + skip;
+            unsigned char *nl = memchr(pos, '\n', (size_t)(end - pos));
+            unsigned char *tail = nl ? nl : end;
+            number++;
+            if (o_contains((o_bytes){pos, (size_t)(tail - pos)}, pattern)) {
+                ++*count;
+                if (display) {
+                    if (binary) {
+                        if (og.filename) {
+                            og_path(path, ':');
+                            putchar_unlocked(' ');
+                        }
+                        printf("binary file matches (found \"\\0\" byte around offset %llu)\n",
+                               binary_offset);
+                        goto done;
+                    }
+                    unsigned char *prev = skip ? memrchr(p, '\n', skip) : NULL;
+                    unsigned char *start = prev ? prev + 1 : p;
+                    o_bytes text = {start, (size_t)(tail - start)};
+                    og_prefix(path, number, 0, 0, ':');
+                    og_display(text, nl != NULL, 0, NULL, text);
+                    og_end(nl != NULL);
+                }
+            }
+            p = nl ? nl + 1 : end;
+        }
+        if (feof(f))
+            break;
+        kept = (size_t)(buf + n - end);
+        offset += end - buf;
+        if (kept && end != buf)
+            memmove(buf, end, kept);
+        if (kept == cap) {
+            if (cap > PTRDIFF_MAX / 2) {
+                og_error("line too large");
+                break;
+            }
+            cap *= 2;
+            unsigned char *next = realloc(buf, cap);
+            if (!next) {
+                og_error("allocation failed");
+                break;
+            }
+            buf = next;
+        }
+    }
+done:
+    free(buf);
 }
 
 static o_num o_search_file(o_bytes path) {
@@ -825,7 +1194,14 @@ static o_num o_search_file(o_bytes path) {
     unsigned char *data = NULL;
     o_num last_selected = 0;
     o_bool json = og.mode == OG_JSON;
-    while (selected < og.max || ctx.remaining || ((displaying || json) && og.passthru)) {
+    o_bool filtered = og_can_filter(f);
+    if (filtered) {
+        og_filter(f, path, &count);
+        selected = count;
+    } else if (og.multiline)
+        og_multiline(f, path, &selected, &count);
+    while (!og.multiline && !filtered &&
+           (selected < og.max || ctx.remaining || ((displaying || json) && og.passthru))) {
         if (!unread) {
             ssize_t got = getdelim(&buf, &cap, og_delimiter(), f);
             if (got < 0) {
@@ -837,9 +1213,10 @@ static o_num o_search_file(o_bytes path) {
             data = (unsigned char *)buf;
         }
         size_t n = unread;
-        // rg's JSON printer treats detected NULs as a one-byte line break
+        // rg treats detected NULs as a one-byte line break
         // and reports the first offset. -a and --null-data keep raw bytes.
-        if (json && !og.null_data && !og.text) {
+        if (!og.null_data && !og.text &&
+            (f == stdin || (og.mode != OG_COUNT && og.mode != OG_OCCURRENCES))) {
             unsigned char *nul = memchr(data, 0, n);
             if (nul) {
                 n = (size_t)(nul - data) + 1;
@@ -857,15 +1234,8 @@ static o_num o_search_file(o_bytes path) {
         if (og.crlf && terminated && line.n && line.p[line.n - 1] == '\r')
             line.n--;
         number++;
-        if (!json && !binary && !og.null_data && !og.text) {
-            const unsigned char *nul = memchr(line.p, 0, line.n);
-            if (nul) {
-                binary = 1;
-                binary_offset = offset + (nul - line.p);
-            }
-        }
         og_row row = {text, number, offset, terminated};
-        o_bool trailing = json && selected >= og.max && ctx.remaining && !og.passthru;
+        o_bool trailing = selected >= og.max && ctx.remaining && !og.passthru;
         o_bool scan = selected < og.max || trailing;
         og_pattern *match = scan ? og_find(line, 0) : NULL;
         if (og.failed)
@@ -878,12 +1248,7 @@ static o_num o_search_file(o_bytes path) {
             break;
         }
         if (!started && displaying && !binary && (og.passthru || keep)) {
-            if (og.heading && og.filename) {
-                if (og.printed)
-                    putchar_unlocked(og_delimiter());
-                og_path(path, og_delimiter());
-                og.printed = 1;
-            }
+            og_begin_output(path);
             started = 1;
         }
         if (keep) {
@@ -907,7 +1272,10 @@ static o_num o_search_file(o_bytes path) {
                            binary_offset);
                     break;
                 }
-                og_flush_before(&ctx, path, row);
+                if (trailing)
+                    ctx.remaining--;
+                else
+                    og_flush_before(&ctx, path, row);
                 og_render(path, row, line, match);
             }
             count += og.mode == OG_OCCURRENCES ? og_occurrences(row, line, match) : 1;
@@ -961,7 +1329,9 @@ static o_num o_search_finish(void) {
         pcre2_match_data_free(p->match);
         pcre2_code_free(p->code);
     }
-    free(og.separator);
+    free((void *)og.group_sep.p);
+    free((void *)og.match_sep.p);
+    free((void *)og.context_sep.p);
     free(og.replacement);
     free(og.patterns);
     memset(&og, 0, sizeof og);

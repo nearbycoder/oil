@@ -61,6 +61,76 @@ cases = [
 ]
 
 
+for pattern, flags in [
+    ("[a-z&&[^aeiou]]+", []),
+    (r"(?<=id=)\d+", []),
+    (r"(?<=id=)\d+", ["engine=auto"]),
+    (r"(?<=id=)\d+", ["pcre2", "engine=default"]),
+    (r"(?<=id=)\d+", ["fixed-strings"]),
+    (r"(?=name)", ["engine=pcre2"]),
+    (r"(id)\1", []),
+    (r"(?P<ID>name)\D", ["smart-case"]),
+    (r"item\D", ["smart-case"]),
+    ("Été", ["smart-case"]),
+    ("été", ["smart-case"]),
+    ("[A-Z]bc", ["smart-case"]),
+    (r"\n", []),
+]:
+    cases.append(
+        (
+            ["regexp=" + pattern, *flags],
+            "why\nid=42\nNAME!\nitem1\nItem?\nÉté\nÉTÉ\nété\nabc\nAbc\nidid\n".encode(),
+        )
+    )
+
+for separator in [r"\x1f", r"\0", r"\t", " | ", "", r"\xZZ", r"\r", r"\n", r"\\"]:
+    cases.append(
+        (
+            [
+                "regexp=ab",
+                "with-filename",
+                "line-number",
+                "context=1",
+                "column",
+                "field-match-separator=" + separator,
+                "field-context-separator=" + separator,
+            ],
+            b"x\nab\ny\n",
+        )
+    )
+
+for flags in [
+    ["trim", "column", "byte-offset", "context=1"],
+    ["max-columns=4", "context=1"],
+    ["max-columns=4", "max-columns-preview", "column"],
+    ["max-columns=4", "max-columns-preview"],
+    ["max-count=1", "after-context=2"],
+]:
+    cases.append(
+        (
+            ["regexp=x", "line-number", *flags],
+            "   before\n  x \nx  xxxxx\n    after\nx油油油油\n".encode(),
+        )
+    )
+
+cases.append((["regexp=x", "binary", "count"], b"x\x00x\nzzz\nx\n"))
+for flags in [
+    [],
+    ["count"],
+    ["count-matches"],
+    ["only-matching", "byte-offset", "column"],
+    ["quiet"],
+]:
+    cases.append(
+        (
+            [r"regexp=first\n\nend", "line-number", "multiline", *flags],
+            b"before\n   first\n\nend tail\n\nsecond first\n\nend",
+        )
+    )
+cases.append((["regexp=one.*end", "multiline", "multiline-dotall"], b"one\ntwo\nend"))
+cases.append(([r"regexp=a\nb", "multiline", "line-number"], b"a\nba\nb\n"))
+cases.append(([r"regexp=foo", "multiline"], b""))
+
 for context in [
     ["context=1"],
     ["context=3"],
@@ -149,7 +219,26 @@ def verify():
         patterns.write_bytes(b"ab\r\n123\n")
         check(["file=" + str(patterns)], sample)
         check(["regexp=ab"], b"", [patterns])
+        for flags in [["heading"], ["context-separator=::"], ["no-context-separator"]]:
+            check(["regexp=ab", "with-filename", "context=1", *flags], b"", [patterns, patterns])
         check(["regexp=ab"], b"", [Path(tmp) / "missing"])
+        # Exercise the regular-file fixed matcher, including a split match,
+        # a line longer than the starting block and a final unterminated line.
+        regular = Path(tmp) / "records"
+        fixed_checks = 0
+        for data in [
+            b"a\n" * 32766 + b"  needle here\nonly nee\nneedle",
+            b"other\n" + b"z" * 230000 + b"needle\nend\n",
+            b"a" * 65536,
+            b"not here\n" * 32000 + b"needle",
+            b"needlen\x00needle\n",
+            b"neeeee needle\n" * 15555,
+            b"",
+        ]:
+            regular.write_bytes(data)
+            for flags in [["count"], ["line-number"], ["text", "line-number", "with-filename"]]:
+                check(["fixed-strings", "regexp=needle", *flags], b"", [regular])
+                fixed_checks += 1
         json_cases = [
             (["regexp=$", "quiet"], b"abc"),
             (["regexp=$"], b"abc"),
@@ -194,7 +283,7 @@ def verify():
         raw_name.write_bytes(b"ab ab\n")
         check(["regexp=ab", "json"], b"", [patterns, raw_name])
         check(["regexp=ab", "json"], b"", [Path(tmp) / "missing"])
-        print(f"{len(cases) + 5 + len(json_cases)} search parity checks passed")
+        print(f"{len(cases) + 8 + len(json_cases) + fixed_checks} search parity checks passed")
 
 
 if __name__ == "__main__":
