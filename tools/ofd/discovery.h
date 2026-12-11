@@ -1074,7 +1074,9 @@ static void ofd_add_rule(char *line, ofd_source source, const char *base) {
     o_bool directory = n && line[n - 1] == '/';
     if (directory)
         line[--n] = 0;
-    if (!n)
+    if (include && !directory && !n)
+        line = "*";  // A bare negation whitelists all names at this level and below.
+    else if (!n)
         return;
     size_t prefix = 0;
     if (strchr(line, '/')) {
@@ -1122,13 +1124,16 @@ static void ofd_read_rules(const char *directory, const char *name, ofd_source s
         char *line = NULL;
         size_t size = 0;
         ssize_t n;
+        o_bool first = 1;
         while ((n = getline(&line, &size, in)) >= 0) {
             if (n && line[n - 1] == '\n')
                 line[--n] = 0;
             if (n && line[n - 1] == '\r')
                 line[--n] = 0;
+            size_t skip = first && n >= 3 && !memcmp(line, "\xef\xbb\xbf", 3) ? 3 : 0;
+            first = 0;
             if (!memchr(line, 0, n))
-                ofd_add_rule(line, source, base);
+                ofd_add_rule(line + skip, source, base);
         }
         if (ferror(in))
             ofd_io_error(path);
@@ -1152,15 +1157,58 @@ static o_bool ofd_marked(const char *dir) {
     return 0;
 }
 
+// A linked checkout can point at a shared info/exclude through two small
+// metadata files. Never block on a FIFO or accept a truncated pathname.
+static char *ofd_git_path(const char *dir, const char *marker, const char *prefix, const char *base) {
+    char *path = ofd_join(dir, marker);
+    int fd = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW);
+    free(path);
+    if (fd < 0)
+        return NULL;
+    struct stat st;
+    char buf[4096];
+    ssize_t n = 0;
+    if (!fstat(fd, &st) && S_ISREG(st.st_mode) && st.st_size > 0 &&
+        (size_t)st.st_size < sizeof buf)
+        n = read(fd, buf, sizeof buf);
+    close(fd);
+    size_t start = strlen(prefix);
+    if (n <= 0 || n != st.st_size || (size_t)n >= sizeof buf || (size_t)n <= start ||
+        memcmp(buf, prefix, start) || memchr(buf, 0, n))
+        return NULL;
+    buf[n] = 0;
+    buf[strcspn(buf, "\r\n")] = 0;
+    if (!buf[start])
+        return NULL;
+    return ofd_join(buf[start] == '/' ? "" : base, buf + start);
+}
+
+static void ofd_git_excludes(const char *dir) {
+    // fd resolves a relative gitdir against its working directory. The
+    // commondir entry is relative to that checkout's metadata directory.
+    char *meta = ofd.no_require_git ? NULL
+                                   : ofd_git_path(dir, ".git", "gitdir: ", ofd.base ? ofd.base : ".");
+    if (!meta) {
+        ofd_read_rules(dir, ".git/info/exclude", OFD_GIT_EXCLUDE, dir);
+        return;
+    }
+    char *common = ofd_git_path(meta, "commondir", "", meta);
+    if (common) {
+        ofd_read_rules(common, "info/exclude", OFD_GIT_EXCLUDE, dir);
+        free(common);
+    }
+    free(meta);
+}
+
 static void ofd_local_rules(const char *dir, ofd_repo *repo, o_bool parent) {
     if (ofd.no_ignore)
         return;
     o_bool load = !parent || !ofd.no_parent;
     if (!ofd.no_vcs) {
         if (ofd_exists(dir, ".git")) {
-            *repo = (ofd_repo){1, ofd.nrules};
+            *repo = (ofd_repo){1, ofd.no_require_git ? 0 : ofd.nrules};
             if (load)
-                ofd_read_rules(dir, ".git/info/exclude", OFD_GIT_EXCLUDE, dir);
+                ofd_git_excludes(dir);
         }
         if (load && (repo->git || ofd.no_require_git))
             ofd_read_rules(dir, ".gitignore", OFD_GIT_IGNORE, dir);

@@ -480,6 +480,43 @@ def verify():
             check(["threads=1", "type=f", *flags], "", "src/inner", cwd=policy)
             check(["threads=1", "type=f", *flags], cwd=inner)
 
+        # A leading BOM is metadata only on the first line. A bare !
+        # includes hidden names and can be overridden by a later rule.
+        repo = Path(tmp) / "repo"
+        nested = repo / "child"
+        (nested / ".git/info").mkdir(parents=True)
+        (repo / ".git/info").mkdir(parents=True)
+        for directory in (repo, nested):
+            for name in ("a.c", "a.o", "a.rs", "a.txt", ".hidden", "!"):
+                (directory / name).touch()
+        for name in (".ignore", ".fdignore", ".gitignore"):
+            rules = repo / name
+            for contents in ("\ufeff*.o\n", "\ufeff*.o\n\ufeff*.c\n", "!\n", "*.o\n!  \n",
+                             "!\n*.o\n", "!/\n", "\\!\n", "!\n*\n"):
+                rules.write_text(contents)
+                check(["type=f"], cwd=repo)
+            rules.unlink()
+        (repo / ".gitignore").write_text("*.o\n")
+        (repo / ".git/info/exclude").write_text("*.rs\n")
+        for flags in ([], ["no-require-git"], ["no-ignore-vcs"], ["no-ignore-parent"]):
+            check(["type=f", *flags], cwd=repo)
+
+        # Reproduce the .git file and shared commondir of a linked
+        # checkout with no git invocation or dependency on a real repo.
+        (nested / ".git/info").rmdir()
+        (nested / ".git").rmdir()
+        meta = Path(tmp) / "metadata"
+        meta.mkdir()
+        shared = Path(tmp) / "shared"
+        (shared / "info").mkdir(parents=True)
+        (shared / "info/exclude").write_text("*.c\n")
+        for gitdir in (str(meta), "../metadata", "../missing"):
+            (nested / ".git").write_text(f"gitdir: {gitdir}\n")
+            for common in (str(shared), "../shared", "../missing"):
+                (meta / "commondir").write_text(common + "\n")
+                for flags in ([], ["no-require-git"], ["no-ignore-vcs"], ["no-ignore"]):
+                    check(["type=f", *flags], cwd=repo)
+
         # A cycle is local to a branch. A repeated explicit root must be
         # searched again even if an earlier root visited exactly that inode.
         check([*scan, "follow", "type=f"], "", "copy", "mirror", "copy", cwd=tree)
