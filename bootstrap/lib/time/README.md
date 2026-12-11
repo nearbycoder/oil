@@ -17,6 +17,8 @@ zero-based. Day 0 is a Monday and `time_day_limit()` is exclusive.
 | `time_at(day, seconds)` | UTC stamp in whole seconds since day 0, below `time_stamp_limit()` |
 | `time_from_unix(raw)` | UTC stamp from signed Unix seconds represented by their 64-bit pattern |
 | `time_unix_magnitude(stamp)` | Distance in seconds from 1970-01-01 UTC |
+| `time_iso_week(day)` | Decimal YYYYWWD, e.g. 2020535 for Friday, January 1, 2021 |
+| `time_from_iso_week(year, week, weekday)` | Day number, rejecting absent week 53 and spillover past year 9999 |
 | `time_month_days(year, month)` | Length of month 1–12 |
 | `time_leap(year)` | Boolean, false for invalid years |
 

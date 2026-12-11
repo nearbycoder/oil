@@ -30,9 +30,11 @@ def fields():
     for day in [0, LIMIT - 1, LIMIT, MAX, *range(59, LIMIT, 1009)]:
         if day < LIMIT:
             d = date.fromordinal(day + 1)
-            yield (day, 0, 0), (d.year * 10000 + d.month * 100 + d.day, d.isoweekday(), d.timetuple().tm_yday)
+            y, week, weekday = d.isocalendar()
+            yield (day, 0, 0), (d.year * 10000 + d.month * 100 + d.day, weekday,
+                                d.timetuple().tm_yday, 1000 * y + week * 10 + weekday)
         else:
-            yield (day, 0, 0), ('e1', 'e1', 'e1')
+            yield (day, 0, 0), ('e1', 'e1', 'e1', 'e1')
 
 
 def ordinals():
@@ -72,12 +74,25 @@ def unix():
             yield (seconds & MAX, stamp, 0), expected
 
 
+def weeks():
+    for y in (0, 1, 4, 100, 400, 1600, 1900, 1970, 1999, 2000, 2015, 2016, 2020, 2021, 9999, 10000, MAX):
+        for w in (0, 1, 2, 50, 51, 52, 53, 54, MAX):
+            for d in (0, 1, 3, 4, 5, 6, 7, 8, MAX):
+                try:
+                    day = date.fromisocalendar(y, w, d).toordinal() - 1
+                except (ValueError, OverflowError):
+                    day = 'e1'
+                yield (y, w, d), (day,)
+
+
 def cycle_digest():
     digest = 0
     start = date(1601, 1, 1).toordinal()
     for ordinal in range(start, start + 146097):
         d = date.fromordinal(ordinal)
         digest = (digest * 1000003 + d.year * 10000 + d.month * 100 + d.day) & MAX
+        year, week, dow = d.isocalendar()
+        digest = (digest * 1000003 + year * 1000 + week * 10 + dow) & MAX
     return digest
 
 
@@ -135,6 +150,7 @@ def main():
             checks += compare(command, 'clock', clock())
             checks += compare(command, 'hms', hms())
             checks += compare(command, 'unix', unix())
+            checks += compare(command, 'week', weeks())
             digest = int(subprocess.check_output(cycles[cpu], timeout=20))
             if digest != reference:
                 raise AssertionError(f'Gregorian cycle mismatch on {cpu}')

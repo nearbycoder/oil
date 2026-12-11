@@ -16,7 +16,11 @@ fn main() -> unit needs { native, stdout } {
         let ordinal = cycle_get(time_ordinal(day));
         let back = cycle_get(time_from_ordinal(fields / 10000, ordinal));
         if back != day { let unused = fault("ordinal roundtrip", day); };
-        wrap_add(wrap_mul(hash, 1000003), fields)
+        let iso = cycle_get(time_iso_week(day));
+        let iso_day = cycle_get(time_from_iso_week(iso / 1000, iso / 10 % 100, iso % 10));
+        if iso_day != day { let unused = fault("ISO week roundtrip", day); };
+        let next = wrap_add(wrap_mul(hash, 1000003), fields);
+        wrap_add(wrap_mul(next, 1000003), iso)
     };
     print(digest)
 }

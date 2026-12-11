@@ -28,13 +28,15 @@ fn main() -> unit needs { args, stdout } {
             probe_show(time_clock(b));
             probe_show(time_at(a, b))
         };
+        if equal(test, "week") { probe_show(time_from_iso_week(a, b, c)) };
         if equal(test, "ordinal") {
             probe_show(time_from_ordinal(a, b))
         };
         if equal(test, "fields") {
             probe_show(time_fields(a));
             probe_show(time_weekday(a));
-            probe_show(time_ordinal(a))
+            probe_show(time_ordinal(a));
+            probe_show(time_iso_week(a))
         };
         if equal(test, "date") {
             print(if time_leap(a) { 1 } else { 0 });

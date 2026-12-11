@@ -151,3 +151,33 @@ export fn time_unix_magnitude(stamp: u64) -> result {
         ok(n & 549755813887)
     }
 }
+
+// ISO week 1 contains January 4. The week-year is the calendar year
+// of Thursday. Day zero is Monday, so week starts are multiples of 7.
+fn time_week_one(year: u64) -> u64 {
+    let fourth = time_day_number(year, 1, 4);
+    wrap_sub(fourth, fourth % 7)
+}
+
+export fn time_iso_week(day: u64) -> result {
+    if day >= time_day_limit() {
+        err(1)
+    } else {
+        let thursday = wrap_add(wrap_sub(day, day % 7), 3);
+        let year = time_split_day(thursday) / 10000;
+        let week = wrap_sub(day, time_week_one(year)) / 7;
+        let code = wrap_add(wrap_mul(year, 1000), wrap_add(wrap_mul(week, 10), 11 + day % 7));
+        ok(code & 16777215)
+    }
+}
+
+export fn time_from_iso_week(year: u64, week: u64, weekday: u64) -> result {
+    if !time_valid_year(year) || week == 0 || week > 53 || weekday == 0 || weekday > 7 {
+        err(1)
+    } else {
+        let offset = wrap_sub(wrap_add(wrap_mul(week, 7), weekday), 8);
+        let day = wrap_add(time_week_one(year), offset);
+        let next = time_week_one(wrap_add(year, 1));
+        if day >= time_day_limit() || day >= next { err(1) } else { ok(day & 4194303) }
+    }
+}
