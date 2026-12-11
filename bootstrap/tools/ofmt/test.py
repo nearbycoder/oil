@@ -1,4 +1,5 @@
 """Exercise a compiled Oil executable through pipes, optionally under QEMU."""
+import json
 import subprocess
 import sys
 
@@ -46,13 +47,28 @@ def canonical(source, expected):
     check(expected, args=("--check",))
 
 
+def report(source, status, **record):
+    for option in [("--json",), ("--check", "--json")]:
+        run = subprocess.run([*COMMAND, *option], input=source, capture_output=True, timeout=10)
+        assert run.returncode == status and run.stderr == b"", run
+        assert json.loads(run.stdout) == {"schema": "oil.fmt.v1", "ok": status != 2, **record}, run
+
+
 def formatting():
-    usage = b"Usage: ofmt [--check] < source.oil\n"
+    report(b"ok(1)\n", 0, changed=False, inputBytes=6, outputBytes=6)
+    report(b"x", 1, changed=True, inputBytes=1, outputBytes=2, byte=1, line=1, column=2)
+    report(b" ", 1, changed=True, inputBytes=1, outputBytes=0, byte=0, line=1, column=1)
+    report(b"// title\nlet x=2;\n", 1, changed=True, inputBytes=18, outputBytes=20, byte=14, line=2, column=6)
+    report(b"// \xff\n{}", 1, changed=True, inputBytes=7, outputBytes=8, byte=7, line=2, column=3)
+    report(b"(\n}", 2, code="groups", message="ofmt mismatched closer at byte", byte=2, line=2, column=1)
+    report(b"// \xff\n\0", 2, code="lex", message="ofmt NUL at byte", byte=5, line=2, column=1)
+
+    usage = b"Usage: ofmt [--check] [--json] < source.oil\n"
     for options in [("--unknown",), ("--check", "-"), ("file.oil",)]:
         check(b"", args=options, status=2, stderr=usage)
     for option in ["-h", "--help"]:
-        check(b"", usage + b"Write formatted Oil to stdout. --check is silent and exits 1 if changes are needed.\n",
-              args=(option,))
+        check(b"", usage + b"Write formatted Oil to stdout. --check is silent and exits 1 if changes are needed.\n"
+              b"--json implies --check and emits a single oil.fmt.v1 report.\n", args=(option,))
     check(b"(", status=2, stderr=b"ofmt unclosed delimiter at byte 0\n", args=("--check",))
     # Same size, different byte positions in a whole word and a partial tail.
     for n in range(16):

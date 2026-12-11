@@ -1,10 +1,10 @@
 // Write only into the pending span. A delimiter, string or size error
 // leaves stdout empty, even when it occurs near the end of a module.
-fn put(c: u64) -> unit needs { native } {
+fn put(c: u64) -> unit needs { native, stdout } {
     let ignored = packed_set(reserve(1), c);
 }
 
-fn newline(count: u64, depth: u64) -> unit needs { native } {
+fn newline(count: u64, depth: u64) -> unit needs { native, stdout } {
     for i in range(count) { put(10) };
     set(12, cell(2));
     for i in range(wrap_mul(depth, 4)) { put(32) }
@@ -66,7 +66,7 @@ fn line_count(i: u64, depth: u64) -> u64 needs { native } {
     }
 }
 
-fn layout() -> unit needs { native } {
+fn layout() -> unit needs { native, stdout } {
     let final_depth = fold t in range(cell(4)) with depth = 0 {
         let i = wrap_add(t, 1);
         let indent = if closes_block(i) { wrap_sub(depth, 1) } else { depth };

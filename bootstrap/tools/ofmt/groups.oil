@@ -51,11 +51,11 @@ fn measure(depth: u64, i: u64, k: u64) -> unit needs { native } {
     }
 }
 
-fn close_group(depth: u64, i: u64) -> u64 needs { native } {
-    if depth == 0 { stop("ofmt unexpected closer at byte", start_of(i)) };
+fn close_group(depth: u64, i: u64) -> u64 needs { native, stdout } {
+    if depth == 0 { stop("groups", "ofmt unexpected closer at byte", start_of(i)) };
     let open = opener(depth);
     if (kind(open) == 40) != (kind(i) == 41) {
-        stop("ofmt mismatched closer at byte", start_of(i))
+        stop("groups", "ofmt mismatched closer at byte", start_of(i))
     };
     let flag = if effect(open) { 2097152 } else { 0 };
     set(metadata(i), flag | open);
@@ -65,7 +65,7 @@ fn close_group(depth: u64, i: u64) -> u64 needs { native } {
     wrap_sub(depth, 1)
 }
 
-fn groups() -> unit needs { native } {
+fn groups() -> unit needs { native, stdout } {
     // Last two non-comment tokens distinguish an effect list from a
     // body preceded by a binding named needs or a model named needs.
     let unclosed = fold t in range(cell(4)) with depth = 0 {
@@ -73,7 +73,7 @@ fn groups() -> unit needs { native } {
         let k = kind(i);
         measure(depth, i, k);
         let next = if k == 40 || k == 123 {
-            if depth == 2048 { stop("ofmt too deeply nested at byte", start_of(i)) };
+            if depth == 2048 { stop("groups", "ofmt too deeply nested at byte", start_of(i)) };
             if k == 123 && depth == 0 && is_word(cell(6), "needs") && !is_word(cell(7), "model") {
                 add_to(metadata(i), 2097152)
             };
@@ -88,5 +88,5 @@ fn groups() -> unit needs { native } {
         };
         next
     };
-    if unclosed != 0 { stop("ofmt unclosed delimiter at byte", start_of(opener(unclosed))) }
+    if unclosed != 0 { stop("groups", "ofmt unclosed delimiter at byte", start_of(opener(unclosed))) }
 }

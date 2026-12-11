@@ -13,18 +13,59 @@ fn add_to(slot: u64, n: u64) -> unit needs { native } {
     set(slot, wrap_add(cell(slot), n))
 }
 
-fn stop(message: bytes, at: u64) -> unit needs { native } {
+// Byte coordinates use the original input and the same line convention as
+// oil check --json. Locations at EOF are valid for a missing final newline.
+fn location(at: u64) -> unit needs { native, stdout } {
+    set(15, input_base());
+    set(16, 1);
+    set(17, input_base());
+    let end = wrap_add(input_base(), at);
+    while cell(15) < end {
+        let lf = packed_find(cell(15), wrap_sub(end, cell(15)), 10);
+        if lf == end {
+            set(15, end)
+        } else {
+            set(15, wrap_add(lf, 1));
+            set(17, cell(15));
+            add_to(16, 1)
+        }
+    };
+    write(",\"byte\":");
+    write(at);
+    write(",\"line\":");
+    write(cell(16));
+    write(",\"column\":");
+    write(wrap_add(1, wrap_sub(end, cell(17))))
+}
+
+// Messages and codes here are fixed ASCII literals, never user input.
+fn stop(code: bytes, message: bytes, at: u64) -> unit needs { native, stdout } {
+    if cell(13) == 1 {
+        write("{\"schema\":\"oil.fmt.v1\",\"ok\":false,\"code\":\"");
+        write(code);
+        write("\",\"message\":\"");
+        write(message);
+        write("\"");
+        if equal(code, "io") || equal(code, "output") {
+            write(if equal(code, "io") { ",\"errno\":" } else { ",\"limit\":" });
+            write(at)
+        } else {
+            location(at)
+        };
+        print("}");
+        process_exit(2)
+    };
     let ignored = fault(message, at);
 }
 
-fn amount(read: result) -> u64 needs { native } {
+fn amount(read: result) -> u64 needs { native, stdout } {
     match read {
         ok(n) { n }
-        err(code) { stop("ofmt I/O error", code); 0 }
+        err(code) { stop("io", "ofmt I/O error", code); 0 }
     }
 }
 
-fn read_source() -> unit needs { native, stdin } {
+fn read_source() -> unit needs { native, stdin, stdout } {
     // One extra byte lets us reject oversized input even on a fragmented pipe.
     set(3, 1);
     while cell(3) != 0 {
@@ -32,22 +73,22 @@ fn read_source() -> unit needs { native, stdin } {
         let count = wrap_sub(wrap_add(limit(), 1), cell(0));
         let n = amount(packed_read(offset, count));
         add_to(0, n);
-        if cell(0) > limit() { stop("ofmt source exceeds byte limit", limit()) };
+        if cell(0) > limit() { stop("input", "ofmt source exceeds byte limit", limit()) };
         set(3, n)
     };
     let end = wrap_add(input_base(), cell(0));
     let zero = packed_find(input_base(), cell(0), 0);
-    if zero < end { stop("ofmt NUL at byte", wrap_sub(zero, input_base())) }
+    if zero < end { stop("lex", "ofmt NUL at byte", wrap_sub(zero, input_base())) }
 }
 
-fn reserve(n: u64) -> u64 needs { native } {
+fn reserve(n: u64) -> u64 needs { native, stdout } {
     let start = cell(2);
-    if n > wrap_sub(limit(), start) { stop("ofmt output exceeds byte limit", limit()) };
+    if n > wrap_sub(limit(), start) { stop("output", "ofmt output exceeds byte limit", limit()) };
     add_to(2, n);
     wrap_add(output_base(), start)
 }
 
-fn copy(start: u64, n: u64) -> unit needs { native } {
+fn copy(start: u64, n: u64) -> unit needs { native, stdout } {
     let copied = packed_copy(reserve(n), wrap_add(input_base(), start), n);
 }
 

@@ -1,35 +1,52 @@
-// Compare against the complete source before writing anything. An eight-byte
-// load never crosses either span. A partial tail is compared byte by byte.
-fn changed() -> bool needs { native } {
-    let n = cell(0);
-    n != cell(2) || fold i in range(n / 8) with mismatch = false {
-        let j = wrap_mul(i, 8);
-        mismatch || packed_word(wrap_add(input_base(), j)) != packed_word(wrap_add(output_base(), j))
-    } || fold i in range(n % 8) with mismatch = false {
-        let j = wrap_add(wrap_sub(n, n % 8), i);
-        mismatch || source_byte(j) != packed_get(wrap_add(output_base(), j))
-    }
+// Compare complete words, then locate the first differing byte in a word
+// or the partial tail. Neither load crosses the shorter input span.
+fn first_difference() -> u64 needs { native } {
+    let n = if cell(0) < cell(2) { cell(0) } else { cell(2) };
+    while wrap_add(cell(14), 8) <= n &&
+        packed_word(wrap_add(input_base(), cell(14))) == packed_word(wrap_add(output_base(), cell(14))) {
+        add_to(14, 8)
+    };
+    while cell(14) < n && source_byte(cell(14)) == packed_get(wrap_add(output_base(), cell(14))) {
+        add_to(14, 1)
+    };
+    cell(14)
+}
+
+fn check_output() -> unit needs { native, stdout } {
+    let first = first_difference();
+    let changed = first != cell(0) || first != cell(2);
+    if cell(13) == 1 {
+        write("{\"schema\":\"oil.fmt.v1\",\"ok\":true,\"changed\":");
+        write(if changed { "true" } else { "false" });
+        write(",\"inputBytes\":");
+        write(cell(0));
+        write(",\"outputBytes\":");
+        write(cell(2));
+        if changed { location(first) };
+        print("}")
+    };
+    if changed { process_exit(1) }
 }
 
 // Only stdin is read. No argument is ever interpreted as a path.
 fn main() -> unit needs { args, native, stdin, stdout, stderr } {
-    let checking = argc() == 1 && equal(arg(0), "--check");
+    let checking = argc() >= 1 && equal(arg(0), "--check");
+    let json = (argc() == 1 && equal(arg(0), "--json")) ||
+        (argc() == 2 && checking && equal(arg(1), "--json"));
     if argc() == 1 && (equal(arg(0), "--help") || equal(arg(0), "-h")) {
-        print("Usage: ofmt [--check] < source.oil");
+        print("Usage: ofmt [--check] [--json] < source.oil");
         print("Write formatted Oil to stdout. --check is silent and exits 1 if changes are needed.");
+        print("--json implies --check and emits a single oil.fmt.v1 report.");
         process_exit(0)
     };
-    if !checking && argc() != 0 {
-        let ignored = write_error("Usage: ofmt [--check] < source.oil\n");
+    if argc() != 0 && !json && !(argc() == 1 && checking) {
+        let ignored = write_error("Usage: ofmt [--check] [--json] < source.oil\n");
         process_exit(2)
     };
+    if json { set(13, 1) };
     read_source();
     scan();
     groups();
     layout();
-    if checking {
-        if changed() { process_exit(1) }
-    } else {
-        flush()
-    }
+    if checking || json { check_output() } else { flush() }
 }
