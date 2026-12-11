@@ -1,0 +1,85 @@
+// The stream at cell 0 owns a 64 KiB input page. A separate reader at
+// cell 16384 accepts 4096 fields and 1 MiB of decoded bytes per record.
+// The sink starts at cell 262144 and can hold a maximally quoted record.
+fn output(r: result) -> u64 needs { native } {
+    match r {
+        ok(n) { n }
+        err(code) {
+            if code >= 256 {
+                let stopped = fault("CSV output errno", wrap_sub(code, 256));
+            };
+            let stopped = fault("CSV configuration or output error", code);
+            0
+        }
+    }
+}
+
+fn reason(code: u64) -> bytes {
+    if code == 3 { "CSV field count exceeded at byte" } else {
+        if code == 4 { "CSV decoded row limit exceeded at byte" } else {
+            if code == 5 { "CSV quote inside unquoted field at byte" } else {
+                if code == 6 { "CSV unexpected byte after closing quote at byte" } else {
+                    "CSV unclosed quoted field at byte"
+                }
+            }
+        }
+    }
+}
+
+fn next_row(stream: u64, reader: u64, sink: u64) -> bool needs { native, stdin, stdout } {
+    match csv_next(stream) {
+        ok(n) { n == 1 }
+        err(code) {
+            // All complete rows are observable regardless of buffer size.
+            let flushed = output(csv_flush(sink));
+            if code >= 256 {
+                let stopped = fault("CSV input errno", wrap_sub(code, 256));
+            };
+            let stopped = fault(reason(code), csv_offset(reader));
+            false
+        }
+    }
+}
+
+fn dialect(index: u64) -> u64 needs { native, args } {
+    let name = arg(index);
+    if index >= argc() || equal(name, "csv") { 44 } else {
+        if equal(name, "tsv") { 9 } else {
+            let byte = byte_or(name, 0, 256);
+            if len(name) != 1 || !csv_separator(byte) {
+                let stopped = fault("CSV invalid delimiter at argument", wrap_add(index, 1));
+            };
+            byte
+        }
+    }
+}
+
+fn switch(index: u64, off: bytes, on: bytes) -> bool needs { native, args } {
+    if index >= argc() || equal(arg(index), off) { false } else {
+        if !equal(arg(index), on) {
+            let stopped = fault("CSV invalid option at argument", wrap_add(index, 1));
+        };
+        true
+    }
+}
+
+fn main() -> unit needs { native, args, stdin, stdout } {
+    if equal(arg(0), "--help") {
+        print("Usage: convert [input [output [lf|crlf [minimal|all]]]]");
+        print("Use csv, tsv or a single delimiter byte for input and output.");
+        process_exit(0)
+    };
+    if argc() > 4 { let stopped = fault("CSV unexpected argument", 5); };
+    let stream = 0;
+    let reader = 16384;
+    let sink = 262144;
+    let crlf = switch(2, "lf", "crlf");
+    let force = switch(3, "minimal", "all");
+    let row_cells = output(csv_init(reader, dialect(0), 4096, 1048576));
+    let input_cells = output(csv_attach(stream, reader, 65536));
+    let output_cells = output(csv_sink_init(sink, dialect(1), crlf, force, 4194304));
+    while next_row(stream, reader, sink) {
+        let written = output(csv_write(sink, reader));
+    };
+    let flushed = output(csv_flush(sink));
+}
