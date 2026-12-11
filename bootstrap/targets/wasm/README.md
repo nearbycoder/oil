@@ -31,7 +31,9 @@ as i64 bit patterns. In JavaScript pass BigInt arguments and use
 `BigInt.asUintN(64, result)` to read large unsigned answers. Boolean
 parameters accept an i32 with zero meaning false. Boolean results are 0 or 1.
 
-The CLI accepts a source pathname or reads stdin by default. The module
+The CLI accepts one or more source paths in declaration order and reads stdin
+when invoked without arguments. Inputs share a 65,536-byte source budget
+including one newline inserted between files. The module
 goes to stdout unless a new file is requested with `-o`. A syntax or
 checking error exits 2 with a zero-based source byte offset on stderr.
 The compiler finishes checking and assembly before opening the destination.
@@ -44,7 +46,7 @@ printf '%s\n' 'export fn square(n:u64)->u64 { let x = n & 65535; x * x }' |
 
 ## Supported source
 
-Use one file of pure functions in declaration order. Export at least one
+Use pure functions in declaration order. Export at least one
 function with `export fn`. Omit the native entry point. Private helpers
 can be called from later functions. [The example](example.oil) shows
 checked coordinates, a zero-safe average, a predicate and wrapping arithmetic.

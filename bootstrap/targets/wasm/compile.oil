@@ -527,15 +527,22 @@ fn compile() -> unit needs { native } {
 }
 
 fn main() -> unit needs { native, stdin, stdout, args, fs } {
-    require(argc() == 0 || argc() == 1 || (argc() == 3 && equal(arg(1), "-o")),
-            "usage: oil-wasm [source.oil [-o module.wasm]]", 0);
-    if argc() != 0 {
-        let input = redirect(arg(0), 0);
+    let file = argc() >= 3 && equal(arg(sub(argc(), 2)), "-o");
+    let n = if file { sub(argc(), 2) } else { argc() };
+    if n == 0 {
+        load_source(false)
+    } else {
+        for i in range(n) {
+            require(!equal(arg(i), "-o"), "usage: oil-wasm sources... [-o output]", 0);
+            match redirect_input(arg(i)) {
+                ok(opened) { load_source(i != 0) }
+                err(code) { require(false, "cannot open source", cell(0)) }
+            }
+        }
     };
-    load_source();
     compile();
-    if argc() == 3 {
-        let output = redirect(arg(2), 2);
+    if file {
+        let output = redirect(arg(add(n, 1)), 2);
     };
     write_module()
 }

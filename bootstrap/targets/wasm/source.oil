@@ -32,23 +32,31 @@ fn require(valid: bool, reason: bytes, offset: u64) -> unit needs { native } {
     }
 }
 
-fn load_source() -> unit needs { native, stdin } {
-    let length = fold i in range(65537) with end = 65537 {
-        if end != 65537 {
-            end
-        } else {
-            let b = read_byte();
-            if b == 256 {
-                i
-            } else {
-                require(i < 65536, "source too large", i);
-                require(b > 0, "zero byte in source", i);
-                put(10000, i, b);
-                end
-            }
-        }
+// Use a final one-byte read to distinguish an exact fit from overflow.
+// Scratch cell 15 is the EOF flag for this file.
+fn load_source(separator: bool) -> unit needs { native, stdin } {
+    if separator {
+        require(cell(0) < 65536, "source too large", cell(0));
+        put(10000, cell(0), 10);
+        inc(0)
     };
-    set(0, length)
+    set(15, 0);
+    while cell(15) == 0 {
+        let start = cell(0);
+        let room = sub(65537, start);
+        match read_cells(add(10000, start), if room > 4096 { 4096 } else { room }) {
+            ok(count) {
+                require(add(start, count) <= 65536, "source too large", 65536);
+                for i in range(count) {
+                    let offset = add(start, i);
+                    require(get(10000, offset) > 0, "zero byte in source", offset)
+                };
+                set(0, add(start, count));
+                if count == 0 { set(15, 1) }
+            }
+            err(code) { require(false, "source read failed", start) }
+        }
+    }
 }
 
 fn source(pos: u64) -> u64 needs { native } {

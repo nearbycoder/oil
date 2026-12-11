@@ -96,6 +96,36 @@ for (const [idx, runner] of runners.entries()) {
   run(runner, "", ["example.oil", "-x", dest + ".bad"], 2);
 }
 
+// A module can span files. Newlines terminate a comment at an input boundary.
+const lib = join(tmp, "lib.oil");
+const consumer = join(tmp, "consumer.oil");
+const helper = "fn foo()->u64 { 42 } // no trailing newline";
+const exported = "export fn x()->u64 { foo() }";
+writeFileSync(lib, helper);
+writeFileSync(consumer, exported);
+const joined = compile(helper + "\n" + exported);
+assert.equal(joined.api.x(), 42n);
+for (const runner of runners) {
+  assert.deepEqual(run(runner, "", [lib, consumer]).stdout, joined.bytes);
+  assert.match(
+    run(runner, "", [consumer, lib], 2).stderr.toString(),
+    /forward/,
+  );
+  assert.match(
+    run(runner, "", [lib, lib + ".missing"], 2).stderr.toString(),
+    /cannot open/,
+  );
+  writeFileSync(consumer, exported.padEnd(65536 - helper.length - 1));
+  assert.deepEqual(run(runner, "", [lib, consumer]).stdout, joined.bytes);
+  assert.match(
+    run(runner, "", [lib, consumer, lib], 2).stderr.toString(),
+    /source too large 65536/,
+  );
+  writeFileSync(consumer, exported);
+}
+reject(" ".repeat(4095) + "\0", /zero byte in source 4095/);
+reject(" ".repeat(4096) + "\0", /zero byte in source 4096/);
+
 const ops = compile(`
     // Cover guarded division, operator precedence, and block-local inference.
     fn allowed(n:u64, d:u64)->bool { d != 0 && n >= d }
