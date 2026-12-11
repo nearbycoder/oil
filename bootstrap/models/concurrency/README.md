@@ -156,3 +156,12 @@ unused. The invariant also requires a continuously ready client to be
 served within three grants. The [failure](fairness/failure.json) meets
 the first condition while violating the second. The bound counts grants,
 so it assumes service opportunities continue to occur.
+
+## Debounced delivery
+
+In [debounce](debounce/model.oil), action 0 replaces the pending value
+with the actor's tag. Action 1 checks whether six quiet ticks have elapsed.
+Action 2 flushes immediately. An edit is processed in token order, so it
+can also supersede a value whose timer has not been serviced yet.
+[The repair](debounce/fixed.oil) rearms the timer on every edit. The
+exhaustive run includes all ten possible delays for each of three events.

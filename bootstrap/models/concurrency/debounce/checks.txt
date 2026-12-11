@@ -1,0 +1,8 @@
+3 10
+# The original timer sees a replacement at tick 5. Only the new timer publishes.
+500002 00000 01005 00011
+120 00000 01005 00011 00015
+# Force flush once, ignore its later timer. Begin another burst.
+110 00000 00020 00019 00020
+500112 00000 00020 01005
+220 00000 00016 01005 00016

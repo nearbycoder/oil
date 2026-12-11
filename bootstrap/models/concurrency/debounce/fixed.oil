@@ -1,0 +1,4 @@
+// Each edit needs a fresh, uninterrupted six-tick quiet period.
+fn deadline(previous: u64, now: u64) -> u64 {
+    wrap_add(now, 6)
+}
