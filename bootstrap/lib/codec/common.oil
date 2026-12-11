@@ -1,0 +1,17 @@
+// Packed workspace positions and sizes are byte counts. Never form a
+// potentially overflowing end offset from an untrusted length.
+export fn codec_span(start: u64, size: u64) -> bool {
+    start <= 33554432 && size <= wrap_sub(33554432, start)
+}
+
+// Codecs check complete declared ranges. The source remains available
+// for a retry after any error, including malformed input.
+export fn codec_buffers(src: u64, n: u64, dst: u64, cap: u64) -> u64 {
+    if !codec_span(src, n) || !codec_span(dst, cap) {
+        1
+    } else {
+        if n != 0 && cap != 0 && src < wrap_add(dst, cap) && dst < wrap_add(src, n) {
+            3
+        } else { 0 }
+    }
+}

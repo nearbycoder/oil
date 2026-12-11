@@ -1,0 +1,49 @@
+"""Cross-compile on each available seed and compare images and behavior."""
+import os
+import platform
+import subprocess
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parents[1]
+SEEDS = HERE.parents[1] / "seeds"
+HOST = {"x86_64": "x64", "aarch64": "arm64"}[platform.machine()]
+RUNNERS = {HOST: []}
+for arch, key in (("arm64", "QEMU_AARCH64"), ("x64", "QEMU_X86_64")):
+    if arch != HOST and os.getenv(key):
+        RUNNERS[arch] = [os.environ[key]]
+
+
+def verify(folder, name, sources, cases):
+    images = {}
+    for host, runner in RUNNERS.items():
+        seed = [*runner, SEEDS / f"oil-linux-{host}"]
+        for target in ("x64", "arm64"):
+            binary = folder / f"{name}-{host}-{target}"
+            subprocess.run([*seed, "build", *sources, "-o", binary,
+                            "--target", "linux-" + target], timeout=30, check=True)
+            image = binary.read_bytes()
+            if images.setdefault(target, image) != image:
+                raise AssertionError((name, target, "different images between seeds"))
+            if host == target:
+                for args, raw, expected, status, errors in cases:
+                    proc = subprocess.run([*runner, binary, *args], input=raw, capture_output=True,
+                                          timeout=60)
+                    if (proc.returncode, proc.stderr) != (status, errors):
+                        raise AssertionError((name, host, args, proc.returncode, proc.stderr, status, errors))
+                    if proc.stdout != expected:
+                        offset = next((i for i, (a, b) in enumerate(zip(proc.stdout, expected))
+                                       if a != b), min(len(proc.stdout), len(expected)))
+                        raise AssertionError((name, host, args, offset,
+                                              proc.stdout[offset:offset+16], expected[offset:offset+16]))
+                print(f"Verified {name} on linux-{host}", flush=True)
+
+
+def main():
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        verify(folder, "spans", ["common.oil", "tests/spans.oil"], [([], b"", b"", 0, b"")])
+
+
+if __name__ == "__main__":
+    main()

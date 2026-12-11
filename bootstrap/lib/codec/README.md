@@ -1,0 +1,25 @@
+# Binary codecs in freestanding Oil
+
+Compile [common.oil](common.oil) first. Codecs use **byte offsets** in
+the seed's 32 MiB packed workspace. All declared source and destination
+ranges must fit. Adjacent ranges and zero-length ranges are valid.
+Nonempty ranges must be disjoint, including any unused output capacity.
+No global scratch space is reserved.
+
+A successful transform returns `ok(number_of_output_bytes)`. On a
+checked error the destination remains unchanged.
+
+| Code | Meaning |
+| --- | --- |
+| 1 | Invalid span |
+| 2 | Output capacity too small |
+| 3 | Overlapping buffers |
+| 4 | Malformed input |
+| 5 | Noncanonical representation |
+| 6 | Numeric overflow |
+| 7 | Incomplete input |
+
+Run `./verify.sh` from this directory. On Linux x64, set
+`QEMU_AARCH64` to the emulator path to run the ARM64 tests too.
+Both seeds must generate identical images for each requested target.
+Python and the emulator are used only by the tests.
