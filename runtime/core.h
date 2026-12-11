@@ -107,3 +107,20 @@ static inline o_result o_parse_u64(o_bytes input) {
     }
     return overflow ? o_err(1) : o_ok(value);
 }
+
+static inline o_result o_checked_at(o_bytes b, o_num i) {
+    return i < b.n ? o_ok(b.p[i]) : o_err(4);
+}
+static inline o_bytes o_take(o_bytes b, o_num n) {
+    return (o_bytes){b.p, n < b.n ? n : b.n};
+}
+static inline o_bytes o_skip(o_bytes b, o_num n) {
+    if (n > b.n) n = b.n;
+    return (o_bytes){b.p + n, b.n - n};
+}
+static inline o_bool o_starts_with(o_bytes b, o_bytes prefix) {
+    return b.n >= prefix.n && o_prefix(b.p, prefix);
+}
+static inline o_bool o_equal(o_bytes a, o_bytes b) {
+    return a.n == b.n && o_prefix(a.p, b);
+}

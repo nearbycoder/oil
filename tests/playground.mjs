@@ -26,3 +26,4 @@ for (const [label, , source] of samples) {
     assert.equal(result.diagnostics[0].code, "E042");
   else assert.equal(result.ok, true, JSON.stringify(result));
 }
+assert.equal(invoke({source:'fn demo()->u64{byte_or("a",4294967296,77)}',action:"eval"}).output,"77");

@@ -436,3 +436,18 @@ fn fallible_bindings_stop_at_first_failure() {
         "30\nbad row\noverflow\n"
     );
 }
+
+#[test]
+fn borrowed_views_clamp_even_huge_indexes() {
+    let src = r#"fn demo()->u64{
+        let data=take("oil",18446744073709551615);
+        match checked_at(skip(data,18446744073709551615),0){ok(b){b}err(code){code}}
+    } fn main()->unit needs{stdout}{print(demo())}"#;
+    assert_eq!(success(oil(&["run", "-"], src)), "4\n");
+    assert_eq!(success(oil(&["eval", "-", "demo"], src)), "4\n");
+    let router = include_str!("../examples/router.oil");
+    assert_eq!(
+        success(oil(&["eval", "-", "route", "GET /health HTTP/1.1"], router)),
+        "200\n"
+    );
+}

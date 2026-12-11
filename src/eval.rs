@@ -201,9 +201,18 @@ impl<'a> Machine<'a> {
                     ("sat_sub", [N(a), N(b)]) => N(a.saturating_sub(*b)),
                     ("len", [S(s)]) => N(s.len() as u64),
                     ("at", [S(s), N(i)]) => N(*s.get(*i as usize).ok_or_else(internal)? as u64),
-                    ("byte_or", [S(s), N(i), N(or)]) => {
-                        N(s.get(*i as usize).map_or(*or, |c| *c as u64))
-                    }
+                    ("checked_at", [S(s), N(i)]) => usize::try_from(*i)
+                        .ok()
+                        .and_then(|i| s.get(i))
+                        .map_or(Tagged(false, 4), |x| Tagged(true, *x as u64)),
+                    ("take", [S(s), N(n)]) => S(&s[..(*n).min(s.len() as u64) as usize]),
+                    ("skip", [S(s), N(n)]) => S(&s[(*n).min(s.len() as u64) as usize..]),
+                    ("starts_with", [S(s), S(t)]) => B(s.starts_with(t)),
+                    ("equal", [S(s), S(t)]) => B(s == t),
+                    ("byte_or", [S(s), N(i), N(or)]) => N(usize::try_from(*i)
+                        .ok()
+                        .and_then(|i| s.get(i))
+                        .map_or(*or, |c| *c as u64)),
                     ("ends_with", [S(s), S(sub)]) => B(s.ends_with(sub)),
                     ("contains", [S(s), S(sub)]) => {
                         B(sub.is_empty() || s.windows(sub.len()).any(|x| x == *sub))
