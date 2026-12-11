@@ -560,7 +560,7 @@ fn epilogue() -> unit needs { native } {
     ins("c9c3", "bf030091fd7bc1a8c0035fd6")
 }
 
-// Lex once, preserving source spans. The byte value 256 means EOF.
+// Lex once, preserving source spans.
 fn alpha(c: u64) -> bool {
     (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95
 }
@@ -577,6 +577,9 @@ fn read_input() -> unit needs { native, stdin } {
         put(10000, sub(start, 1), 10)
     };
     set(3, 0);
+    // The end of the last successful read is exclusive. A short page
+    // (e.g. a pipe) must be followed by another read before claiming EOF.
+    set(25, start);
     // A final read distinguishes an exact fit from overflow. Skip whole
     // blocks after EOF so small modules don't each scan the entire budget.
     for page in range(add(sub(limit, start) / 4096, 1)) {
@@ -585,12 +588,22 @@ fn read_input() -> unit needs { native, stdin } {
             for n in range(4096) {
                 if cell(3) == 0 {
                     let i = add(base, n);
-                    let c = read_byte();
-                    if c == 256 {
-                        set(3, add(i, 1))
-                    } else {
-                        require(c > 0 && i < limit, "invalid or oversized source", i);
-                        put(10000, i, c)
+                    if i == cell(25) {
+                        let remaining = sub(add(limit, 1), i);
+                        let count = if remaining < 4096 { remaining } else { 4096 };
+                        match read_cells(add(10000, i), count) {
+                            ok(length) {
+                                if length == 0 {
+                                    set(3, add(i, 1))
+                                } else {
+                                    set(25, add(i, length))
+                                }
+                            }
+                            err(code) { stop("cannot read input", i) }
+                        }
+                    };
+                    if cell(3) == 0 {
+                        require(getn(10000, i) > 0 && i < limit, "invalid or oversized source", i)
                     }
                 }
             }

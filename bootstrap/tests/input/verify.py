@@ -15,6 +15,23 @@ def cap_descriptors():
     resource.setrlimit(resource.RLIMIT_NOFILE, (32, 32))
 
 
+def source_boundaries(compiler, folder, host):
+    # The same literal and final comment cross several input pages.
+    a = b'fn text()->bytes{"' + b"x" * 8150 + b'"} // no newline'
+    b = b'fn main()->unit needs{stdout}{print(len(text()))}'
+    one, two, output = (folder / (host + name) for name in ("a.oil", "b.oil", ".elf"))
+    one.write_bytes(a)
+    two.write_bytes(b)
+    subprocess.run([*compiler, "build", one, two, "-o", output], check=True, timeout=10)
+    source = a + b"\n" + b
+    assert subprocess.check_output(compiler, input=source, timeout=10) == output.read_bytes()
+    for cut in (0, 4095, 4096, 4097, 8191, 8192, len(source)):
+        r = subprocess.run(compiler, input=source[:cut] + b"\0" + source[cut:],
+                           capture_output=True, timeout=10)
+        assert r.returncode == 2 and r.stdout == b"", r
+        assert r.stderr == f"invalid or oversized source {cut}\n".encode(), r
+
+
 def verify():
     arch = {"aarch64": "arm64", "x86_64": "x64"}[platform.machine()]
     targets = {arch: []}
@@ -29,6 +46,7 @@ def verify():
         images = {}
         for host, runner in targets.items():
             compiler = [*runner, ROOT / "seeds" / f"oil-linux-{host}"]
+            source_boundaries(compiler, folder, host)
             bad = folder / "bad.oil"
             for effects, body, diagnostic in [
                 ("native", 'file_read("file",0,1)', "missing effect"),
