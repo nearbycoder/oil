@@ -1,6 +1,7 @@
 """Exercise the oawk interpreter directly with GNU awk as the output oracle."""
 
 import os
+import random
 import subprocess
 import tempfile
 from pathlib import Path
@@ -178,6 +179,68 @@ FIELD_CASES = [
 ]
 
 
+def update_cases():
+    # The same actions run record by record on pipes and in blocks on files.
+    # Include short tails, empty records, repeated writes and changing signs.
+    yield (
+        ["-F", "|", "-v", "debt=009.5", "{debt-=$4; ++n; debt+=$2} {debt=debt+$6; credit+=$1; k--} "
+         'END {print debt,credit,n,k,NR,FNR,NF,$1,$4,$NF,$0,length(RT)}'],
+        ("3|+4|a|.125kg|b|7\n-2||x|-1.25e1||005\n1|0|x\n\n" * 3000) + "8|4|z|2||",
+    )
+    yield (
+        ["-F", ",", 'BEGIN {x=9} {x*=$1; x/=$2; x^=$3; x%=17; x+=0.125; --n} '
+         'END {printf "%.17g %d %s\\n", x,n,$0}'],
+        "1,2,1\n2,3,2\n4,1,1\n" * 10,
+    )
+    yield (
+        ["-F", ",", '{a+=$1; b+=$2; c+=$99} END {printf "%.17g %.17g %g\\n",a,b,c; print NF,$0}'],
+        ("9007199254740992,1.23456e7\n1,2e-10\n-9007199254740992,-1.23456e7\n" * 53)
+        + "999999999999999,000000000000000023\n-9007199254740993,1e-320\n",
+    )
+    yield (
+        ["-F", ":", "-v", "RS=;", '{a+=$0; b-=$2; c+=$5} '
+         'ENDFILE {print a,b,c,NR,FNR,NF,"["RT"]",$NF,$0} END {$2="changed"; print NF,$0}'],
+        "1:2:3:4:5;;.1:-.7:8;4:5;1.2e3:4:5:6:7;" * 23,
+    )
+    yield (
+        ["-F", ":", "-v", "RS=:", '{a+=$1; b+=$2} END {print a,b,NR,NF,$0,RT}'],
+        "12::34:1e3:56:0:" * 32,
+    )
+    yield (
+        ["-F", ",", '{n+=$2} {n/=$1} END {print "unreachable"}'],
+        "1,4\n" * 27 + "0,7\n" + "5,6\n" * 19,
+    )
+    # The first record establishes scalar types. Cover failures before a
+    # block starts and a nonnumeric seed restored between files separately.
+    yield (["-F", ",", 'BEGIN {a[1]=2} {a+=$2} END {print 9}'], "1,2\n" * 50)
+    yield (["-F", ",", 'END {print NR,FNR,NF,$1,$NF,$0,length(RT)}'], "a,,z\n" * 512)
+    # A single unsupported statement, pattern or special variable write
+    # anywhere in the phase must keep the ordinary interpreter semantics.
+    yield (["-F", ",", '{s+=$2} NR%3 {s-=$1} END {print s,NR,$0}'], "4,5\n" * 83)
+    yield (["-F", ",", '{s+=$2; $1=s; t+=$1} END {print s,t,$0}'], "1,2\n" * 52)
+    yield (["-F", ",", '{s+=$2; NR+=2; FNR++} END {print s,NR,FNR,$0}'], "7,3\n" * 77)
+    yield (["-F", ",", '{s+=$2; NF-=1; RT+=1} END {print s,NF,RT,$0}'], "7,3,z\n" * 40)
+    yield (["-F", ",", '{s+=$2; FS+=1} END {print s,FS,NF,$0}'], "7,3\n" * 43)
+    yield (["-F", ",", '{s+=$2; RS+=1} END {print s,RS,NR,$0}'], "7,3\n" + "7,31" * 50)
+
+    # Make the record terminator land at every bit position in a 64-byte
+    # window, then cross one or more input block boundaries.
+    for width in (*range(1, 66), 90, 65535, 65536, 65537):
+        yield (
+            ["-F", ",", '{total+=$2; first+=$1} END {print first,total,NR,NF,$0,length(RT)}'],
+            "head,1\n" + "x" * (width - 1) + "\n" + "2,07,4\n" * 93 + "3,001.5,tail\n",
+        )
+    rng = random.Random(137)
+    numbers = ["", "0", "007", "+.5", "000000000000000012", "-03", " 7 ", "23kg", "5e+", "1e-4"]
+    for fs in [".", "1", "e", "+", "-", "/", ",", "\t", " ", "::", ""]:
+        data = "\n".join(fs.join(rng.choices(numbers, k=rng.randrange(10))) for _ in range(200))
+        yield (
+            ["-F", fs, '{x+=$3; y-=$7; z=z+$2; w+=$1} END {printf "%.17g %.17g %.17g %.17g\\n",x,y,z,w; '
+             'print NR,NF,$1,$NF,$0}'],
+            data,
+        )
+
+
 def check():
     with tempfile.TemporaryDirectory() as tmp:
         exe = Path(tmp) / "engine"
@@ -205,6 +268,8 @@ def check():
         empty.touch()
         rows = Path(tmp) / "rows"
         rows.write_text("a,02:5\nb,3:4\n")
+        grouped = Path(tmp) / "grouped"
+        grouped.write_text("x,2:5\ny,3:4\n" * 127)
         files = [str(left), str(empty), str(right)]
         extra = [
             (["-f", str(script), str(left), "key=42", str(right)], ""),
@@ -252,10 +317,23 @@ def check():
                  "balance=12", str(rows), "FS=:", "balance=003", str(rows), "FS=,", str(empty)],
                 "",
             ),
+            (
+                ["-F", ",", '{balance+=$2; seen++} '
+                 'ENDFILE {print ARGIND,FNR,NR,NF,balance,seen,$0,$1,$2,length(RT)} '
+                 'END {print balance,seen,$1,$2,$0}', "balance=003", str(grouped), "FS=:",
+                 "balance=12kg", str(grouped), "FS=,", str(empty)],
+                "",
+            ),
+            (
+                ["-F", ",", '{total+=$2} ENDFILE {FS=":"; print NR,NF,total,$1,$2,$0; '
+                 '$0=$0; print NF,$1,$2} END {print NR,FNR,NF,total,$0}', str(grouped)],
+                "",
+            ),
         ]
         # Test both redirected streams and real files. The latter exercise
         # the block reader, including separator changes with pending bytes.
-        for index, (args, data) in enumerate(FIELD_CASES):
+        records = FIELD_CASES + list(update_cases())
+        for index, (args, data) in enumerate(records):
             path = Path(tmp) / f"fields-{index}"
             path.write_text(data)
             extra.append(([*args, str(path)], ""))
@@ -264,7 +342,7 @@ def check():
             path.write_text("a,3," + "x" * (width - 5) + "\nb,4,y\nc,5," + "z" * width)
             extra.append((["-F", ",", '{s+=$2; print NR,NF,$1,length($3),length(RT)} '
                            'END {print s,length($0),$1,$2,length($NF)}', str(path), str(empty)], ""))
-        for args, data in CASES + FIELD_CASES + extra:
+        for args, data in CASES + records + extra:
             replies = []
             for command in ("gawk", exe):
                 result = subprocess.run(
@@ -280,7 +358,7 @@ def check():
                 replies.append((result.returncode, result.stdout))
             if replies[0] != replies[1]:
                 raise AssertionError((args, replies, result.stderr))
-    print(f"oawk host matches gawk in {len(CASES) + len(FIELD_CASES) + len(extra)} cases")
+    print(f"oawk host matches gawk in {len(CASES) + len(records) + len(extra)} cases")
 
 
 if __name__ == "__main__":

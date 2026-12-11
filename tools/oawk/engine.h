@@ -12,6 +12,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#ifdef __SSE2__
+#include <emmintrin.h>
+#endif
 
 typedef struct aw_block {
     struct aw_block *prev;
@@ -51,6 +54,12 @@ typedef struct {
     char *source;
     regex_t regex;
 } aw_regex_cache;
+typedef struct {
+    double *dest;
+    size_t column; // SIZE_MAX for a constant operand.
+    double constant;
+    int op;
+} aw_update;
 
 enum {
     AW_WORD = 256,
@@ -103,6 +112,8 @@ enum { AW_PHASES = AW_ENDFILE - AW_RULE + 1, AW_BLOCK_SIZE = 4096 };
 static struct {
     aw_block *code, *temp, *saved;
     aw_node *rules[AW_PHASES], *regexes;
+    aw_update *updates;
+    size_t update_count;
     aw_var *buckets[1021];
     int skipping, done, exit_status;
     int parsing, loop_depth, jump;
@@ -837,7 +848,64 @@ static void aw_parse(void) {
         tails[r->op - AW_RULE] = &r->next;
     }
 }
-static double aw_arithmetic(int op, double a, double b) {
+static aw_node *aw_rules(int phase) { return aw.rules[phase - AW_RULE]; }
+
+// A numeric update reads only its own destination and either a constant
+// or a fixed input column. The first interpreted record establishes that
+// every destination is a scalar and leaves it holding an AW_NUM.
+static int aw_lower_update(aw_node *s, aw_update *u) {
+    if (!s->a || s->a->op != AW_WORD)
+        return 0;
+    aw_var *v = s->a->var;
+    if (v == aw.fs || v == aw.rs || v == aw.rt || v == aw.nf || v == aw.nr || v == aw.fnr)
+        return 0;
+    *u = (aw_update){.dest = &v->value.number, .column = SIZE_MAX};
+    if (s->op == AW_INC || s->op == AW_PREINC || s->op == AW_DEC || s->op == AW_PREDEC) {
+        u->op = AW_SET;
+        u->constant = s->op == AW_INC || s->op == AW_PREINC ? 1 : -1;
+        return 1;
+    }
+    aw_node *rhs = s->b;
+    if (s->op >= AW_SET && s->op <= AW_SETPOW)
+        u->op = s->op == AW_SET ? AW_SET : "+-*/%^"[s->op - AW_SET];
+    else if (s->op == '=' && rhs->op > 0 && rhs->op < 128 && strchr("+-*/%^", rhs->op) &&
+             rhs->a->op == AW_WORD && rhs->a->var == v) {
+        u->op = rhs->op;
+        rhs = rhs->b;
+    } else
+        return 0;
+    if (rhs->op == AW_NUMBER)
+        u->constant = rhs->number;
+    else if (rhs->op == '$' && rhs->index != SIZE_MAX)
+        u->column = rhs->index;
+    else
+        return 0;
+    return 1;
+}
+// Validate the entire record phase before emitting any instructions. A
+// pattern or an unsupported statement keeps all rules on the interpreter.
+// Zero updates is valid (e.g. an END-only program).
+static size_t aw_compile_updates(aw_update *out) {
+    size_t count = 0;
+    for (aw_node *r = aw_rules(AW_RULE); r; r = r->next) {
+        if (r->a || r->c)
+            return SIZE_MAX;
+        aw_node *body = r->b;
+        for (aw_node *s = body->op == AW_LIST ? body->a : body; s; s = s->next) {
+            aw_update u;
+            if (!aw_lower_update(s, &u))
+                return SIZE_MAX;
+            if (out)
+                out[count] = u;
+            count++;
+        }
+    }
+    return count;
+}
+// Keep one implementation for the interpreter and both block scans.
+// Inlining can reverse commutative operands and change the sign of a NaN
+// when both operands are NaNs with different signs.
+static __attribute__((noinline)) double aw_arithmetic(int op, double a, double b) {
     if ((op == '/' || op == '%') && b == 0)
         aw_fail("division by zero");
     switch (op) {
@@ -1762,7 +1830,7 @@ static void aw_exec(aw_node *n) {
 
 static void aw_run(int phase) {
     aw.skipping = 0;
-    for (aw_node *r = aw.rules[phase - AW_RULE]; r && !aw.skipping; r = r->next) {
+    for (aw_node *r = aw_rules(phase); r && !aw.skipping; r = r->next) {
         if (r->a && !r->active && !aw_truth(aw_eval(r->a)))
             continue;
         if (r->c)
@@ -1836,6 +1904,11 @@ static o_num o_awk_init(o_bytes program) {
     aw.cursor = aw.program;
     aw.parsing = 1;
     aw_parse();
+    aw.update_count = aw_compile_updates(NULL);
+    if (aw.update_count && aw.update_count != SIZE_MAX) {
+        aw.updates = aw_alloc(&aw.code, aw.update_count * sizeof(*aw.updates));
+        aw_compile_updates(aw.updates);
+    }
     aw.parsing = 0;
     aw.ready = 1;
     aw_run(AW_BEGIN);
@@ -1996,6 +2069,131 @@ static void aw_increment(aw_var *counter) {
     else
         aw_set(counter, aw_num(aw_double(counter->value) + 1));
 }
+// The block is writable and contains the ending delimiter. For non-integer
+// spellings, bound strtod to exactly this field and restore the original byte
+// for other operations, ENDFILE and END.
+static double aw_bounded_double(char *p, char *end) {
+    char saved = *end;
+    *end = 0;
+    double value = strtod(p, NULL);
+    *end = saved;
+    return value;
+}
+static double aw_span_number(char *p, char *end) {
+    if (end - p > 15)
+        return aw_bounded_double(p, end);
+    int64_t n = 0;
+    for (char *q = p; q < end; q++) {
+        unsigned digit = (unsigned char)*q - '0';
+        if (digit > 9)
+            return aw_bounded_double(p, end);
+        n = n * 10 + digit;
+    }
+    return (double)n;
+}
+static double aw_column_number(char *p, char *end, char fs, size_t column) {
+    if (!column)
+        return aw_span_number(p, end);
+    while (--column) {
+        char *sep = memchr(p, fs, end - p);
+        if (!sep)
+            return 0;
+        p = sep + 1;
+    }
+    char *sep = memchr(p, fs, end - p);
+    return aw_span_number(p, sep ? sep : end);
+}
+#ifdef __SSE2__
+// Each bit marks the corresponding byte. Only complete rows are consumed;
+// the next window starts immediately after the last record delimiter.
+static uint64_t aw_delimiters(const char *p, char byte) {
+    __m128i delimiter = _mm_set1_epi8(byte);
+    uint64_t mask = 0;
+    for (int i = 0; i < 64; i += 16) {
+        __m128i bytes = _mm_loadu_si128((const __m128i *)(p + i));
+        mask |= (uint64_t)_mm_movemask_epi8(_mm_cmpeq_epi8(bytes, delimiter)) << i;
+    }
+    return mask;
+}
+#endif
+static double aw_mask_number(char *base, char *start, char *end, uint64_t fields, size_t column) {
+    if (!column)
+        return aw_span_number(start, end);
+    while (--column) {
+        if (!fields)
+            return 0;
+        start = base + __builtin_ctzll(fields) + 1;
+        fields &= fields - 1;
+    }
+    return aw_span_number(start, fields ? base + __builtin_ctzll(fields) : end);
+}
+// Inline to select the column lookup once per scan, outside the instruction loop.
+static inline __attribute__((always_inline)) void
+aw_update_row(char *start, char *end, char fs, char *base, uint64_t fields) {
+    size_t count = aw.update_count;
+    const aw_update *ops = aw.updates;
+    for (size_t i = 0; i < count; i++) {
+        const aw_update *u = &ops[i];
+        double b = u->constant;
+        if (u->column != SIZE_MAX)
+            b = base ? aw_mask_number(base, start, end, fields, u->column)
+                     : aw_column_number(start, end, fs, u->column);
+        double a = *u->dest;
+        // As in aw_compound, only += has the direct addition path. Keep
+        // ordinary binary expressions on aw_arithmetic (including NaNs).
+        *u->dest = u->op == AW_SET ? a + b : aw_arithmetic(u->op, a, b);
+    }
+}
+// After the first interpreted record of a block, RT and the separators
+// stay fixed. Preserve source order and increment even fractional or very
+// large counters once per record. Only the last $0 is observable afterwards.
+static void aw_update_block(aw_reader *reader) {
+    const char *fs = aw.fs->value.text, *rs = aw.rs->value.text;
+    if (!fs || !*fs || *fs == ' ' || fs[1] || !rs || !*rs || rs[1])
+        return;
+    double nr = aw.nr->value.number, fnr = aw.fnr->value.number;
+    char *p = reader->cursor, *last = NULL;
+    while (p < reader->limit) {
+#ifdef __SSE2__
+        if (reader->limit - p >= 64) {
+            char *base = p;
+            uint64_t rows = aw_delimiters(base, *rs);
+            if (rows) {
+                uint64_t fields = aw_delimiters(base, *fs);
+                do {
+                    uint64_t before = (rows & -rows) - 1;
+                    char *end = base + __builtin_ctzll(rows);
+                    nr++;
+                    fnr++;
+                    aw_update_row(p, end, *fs, base, fields & before);
+                    // Drop this row and its terminator, even when FS == RS.
+                    fields &= ~(before | (before + 1));
+                    rows &= rows - 1;
+                    last = p;
+                    p = end + 1;
+                } while (rows);
+                continue;
+            }
+        }
+#endif
+        // Wide records, short tails and targets without SIMD.
+        char *end = memchr(p, *rs, reader->limit - p);
+        if (!end)
+            break;
+        nr++;
+        fnr++;
+        aw_update_row(p, end, *fs, NULL, 0);
+        last = p;
+        p = end + 1;
+    }
+    if (last) {
+        reader->cursor = p;
+        aw.nr->value.number = nr;
+        aw.fnr->value.number = fnr;
+        p[-1] = 0;
+        aw_set_record(aw_input(last));
+    }
+}
 static void aw_read_records(int regular) {
     aw_reader reader = {.regular = regular};
     char *record;
@@ -2012,6 +2210,8 @@ static void aw_read_records(int regular) {
         aw_run(AW_RULE);
         if (aw.done || aw.skipping == AW_NEXTFILE)
             break;
+        if (reader.cursor != reader.limit && aw.update_count != SIZE_MAX)
+            aw_update_block(&reader);
     }
     if (ferror(aw.file))
         aw_fail("read failed");

@@ -81,6 +81,23 @@ class CommandLine(unittest.TestCase):
                 if proc.poll() is None:
                     proc.kill()
 
+    def test_numeric_updates_preserve_interpreter_rounding(self):
+        # NaN spelling is platform-specific. The sign and the rounding of a
+        # large counter must agree across scalar, vector and pipe execution.
+        args = [
+            "-F,",
+            "BEGIN {NR=9007199254740992; a=b=c=1} {a+=$1; b=b+$1; c*=$1} "
+            "END {print a,b,c,NR,FNR,NF,$0}",
+        ]
+        for tail in ("", "1,2\n" * 80):
+            with self.subTest(length=len(tail)):
+                data = "1,2\n-NaN,2\n+NaN,2\n" + tail
+                (self.cwd / "rows").write_text(data)
+                pipe = self.invoke(args, data)
+                self.assertEqual(pipe.returncode, 0)
+                self.assertTrue(pipe.stdout)
+                self.check([*args, "rows"], pipe.stdout.decode())
+
     def test_assignment_operands(self):
         self.check(
             ["BEGIN {print x+0} {print _n1,x,$1} END {print NR}", "_n1=a=b", "x=2"],
