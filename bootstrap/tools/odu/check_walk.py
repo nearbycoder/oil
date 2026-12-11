@@ -122,6 +122,40 @@ def lab_cases():
     print(f"Verified all {len(cases)} odu-sizes scenarios")
 
 
+def limits(root):
+    names = root / "names"
+    names.mkdir()
+    for n in [1, 2, 3, 4, 7, 8, 9, 250, 251, 252, 253, 254, 255]:
+        (names / ("u" * n)).write_bytes(b"x" * n)
+    (names / "linked").hardlink_to(names / "uu")
+    for flags in ("-ab", "-sbl", "-skl", "-sb", "-s", "-bS"):
+        compare(root, flags, "names")
+
+    # Open the final directory by descriptor to avoid counting the
+    # temporary directory prefix against the test's own path length.
+    edge = Path("edge")
+    (root / edge).mkdir()
+    for _ in range(16):
+        edge = edge / ("d" * 246)
+        (root / edge).mkdir()
+    limit = 4095 - len(str(edge)) - 1
+    fd = os.open(root / edge, os.O_DIRECTORY)
+    try:
+        for n in (limit - 1, limit):
+            os.close(os.open("f" * n, os.O_CREAT | os.O_WRONLY, 0o600, dir_fd=fd))
+        compare(root, "-ab", "edge")
+        os.close(os.open("f" * (limit + 1), os.O_CREAT | os.O_WRONLY, 0o600, dir_fd=fd))
+        proc = subprocess.run([*sys.argv[1:], "-sbl", "edge"], cwd=root,
+                              capture_output=True, timeout=20)
+        assert proc.returncode == 1 and b"path exceeds 4095 bytes" in proc.stderr, proc
+    finally:
+        os.close(fd)
+
+    proc = subprocess.run([*sys.argv[1:], "--files0-from=-"], input=b"x" * 1120201,
+                          cwd=root, capture_output=True, timeout=20)
+    assert proc.returncode == 1 and not proc.stdout and b"cannot load file list" in proc.stderr
+
+
 def deep(root):
     path = root / "deep"
     path.mkdir()
@@ -141,5 +175,6 @@ if __name__ == "__main__":
         lists(Path(tmp))
         deep(Path(tmp))
         scales(Path(tmp))
+        limits(Path(tmp))
     lab_cases()
     print("Verified GNU du traversal, links, depth, byte paths and errors")

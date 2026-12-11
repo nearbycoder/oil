@@ -683,14 +683,20 @@ fn du_visit(path: bytes, path_len: u64) -> unit needs { native, fs, stdout, stde
             let kind = cell(32) & 61440;
             let directory = kind == 16384;
             let amount = du_size(kind);
-            if du_accept(directory, amount) {
-                if cell(7) != 0 {
-                    odu_store(21, sat_add(cell(21), amount))
-                };
-                if directory {
-                    du_push(path, path_len, amount)
-                } else {
-                    du_finish(amount, path_len, false)
+            let parent = cell(22);
+            if !directory && parent != 0 && cell(59) != 0 && (cell(4) != 0 || cell(37) == 1) {
+                let total = wrap_add(parent, 4);
+                let added = put_cell(total, sat_add(cell(total), amount));
+            } else {
+                if du_accept(directory, amount) {
+                    if cell(7) != 0 {
+                        odu_store(21, sat_add(cell(21), amount))
+                    };
+                    if directory {
+                        du_push(path, path_len, amount)
+                    } else {
+                        du_finish(amount, path_len, false)
+                    }
                 }
             }
         }
@@ -709,17 +715,23 @@ fn du_child(frame: u64, p: u64, length: u64) -> unit needs { native, fs, stdout,
     };
     // Directory names come from the checked dir_read entry format. Keep
     // the entire prefix live until the frame is emitted in postorder.
-    odu_store(24, name);
+    // Read two bytes per iteration. Every nonzero byte is followed by
+    // another name byte or the terminator, even in the final entry.
+    let init = put_cell(24, name);
+    // The modular difference maps source offsets onto the path buffer.
+    let shift = wrap_sub(dest, name);
     while cell(cell(24)) != 0 {
         let input = cell(24);
-        let target = wrap_add(dest, wrap_sub(input, name));
+        let target = wrap_add(input, shift);
+        let pair = cell(wrap_add(input, 1));
         if target < 69631 {
-            odu_store(target, cell(input))
+            let copied = put_cell(target, cell(input));
+            let copied2 = put_cell(wrap_add(target, 1), pair);
         };
-        odu_store(24, wrap_add(input, 1))
+        let advanced = put_cell(24, wrap_add(input, if pair == 0 { 1 } else { 2 }));
     };
     let end = cell(24);
-    odu_store(wrap_add(frame, 1), wrap_add(end, 1));
+    let consumed = put_cell(wrap_add(frame, 1), wrap_add(end, 1));
     let size = wrap_sub(wrap_add(dest, wrap_sub(end, name)), 65536);
     if size > 4095 {
         du_warn("path exceeds 4095 bytes")
@@ -750,9 +762,9 @@ fn du_walk(root: bytes) -> unit needs { native, fs, stdout, stderr } {
         if cell(26) == 74096 || !du_excluded(length) { du_visit(root, length) };
         while cell(22) != 0 {
             let frame = cell(22);
-            let next = du_get(frame, 1);
-            let path_len = du_get(frame, 3);
-            if next == du_get(frame, 2) {
+            let next = cell(wrap_add(frame, 1));
+            let path_len = cell(wrap_add(frame, 3));
+            if next == cell(wrap_add(frame, 2)) {
                 odu_store(22, cell(frame));
                 odu_store(23, wrap_sub(cell(23), 1));
                 du_finish(du_get(frame, 4), path_len, true)
@@ -808,6 +820,13 @@ fn du_list() -> unit needs { native, fs, stdin, stdout, stderr } {
 
 fn main() -> unit needs { native, fs, args, stdout, stderr, stdin } {
     du_options();
+    // A hidden leaf only needs its parent subtotal when the walk cannot
+    // revisit singly linked leaves and neither cross-device filtering
+    // nor a grand total is required. Still check multiply linked leaves.
+    let single = cell(19) <= 1 && cell(27) == 0 && cell(5) != 2;
+    if cell(10) == 0 && cell(2) == 0 && cell(7) == 0 && (cell(4) != 0 || single) {
+        odu_store(59, 1)
+    };
     // A new process has a zeroed workspace. Claim its untouched tail
     // without touching 24 MB for a command with no hard links.
     if cell(4) == 0 { odu_store(1194296, 1000000) };
