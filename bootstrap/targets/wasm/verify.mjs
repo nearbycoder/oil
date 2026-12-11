@@ -56,6 +56,7 @@ assert.deepEqual(Object.keys(api), [
   "admit",
   "offset",
   "mix",
+  "fingerprint",
 ]);
 const values = [
   api.tick(1023n, 2n),
@@ -64,6 +65,7 @@ const values = [
   api.admit(2n, 3n),
   api.offset(1023n, 1023n),
   u64(api.mix(mask, 1n)),
+  u64(api.fingerprint(42n)),
 ];
 assert.equal(
   values.join("\n") + "\n",
@@ -180,7 +182,66 @@ reject(
   /nesting limit/,
 );
 
+const folds = compile(`
+    export fn nested(width:u64,height:u64)->u64 {
+        fold row in range(height & 15) with sum=0 {
+            fold col in range(width & 15) with total=sum {
+                let idx = row * 16 + col;
+                wrap_add(total, idx)
+            }
+        }
+    }
+    export fn even(count:u64)->bool {
+        fold i in range(count % 1024) with yes=true { !yes }
+    }
+    export fn boundary()->u64 {
+        fold i in range(65536) with state=0 { i+1 }
+    }
+    export fn empty()->u64 {
+        fold i in range(0) with state=42 { 0 }
+    }
+`).api;
+assert.equal(folds.boundary(), 65536n);
+assert.equal(folds.empty(), 42n);
+for (let n = 0; n < 16; n++) {
+  assert.equal(folds.even(BigInt(n)), Number(n % 2 === 0));
+  for (let m = 0; m < 16; m++) {
+    let sum = 0;
+    for (let row = 0; row < n; row++)
+      for (let col = 0; col < m; col++) sum += row * 16 + col;
+    assert.equal(folds.nested(BigInt(m), BigInt(n)), BigInt(sum));
+  }
+}
+
 for (const [source, message] of [
+  [
+    "export fn f()->u64{fold i in range(true) with n=0{n}}",
+    /expected u64 range/,
+  ],
+  [
+    "export fn f()->u64{fold i in range(65537) with n=0{n}}",
+    /bounded by 65536/,
+  ],
+  [
+    "export fn f(k:u64)->u64{fold i in range(k) with n=0{n}}",
+    /bounded by 65536/,
+  ],
+  [
+    "export fn f()->u64{fold i in range(0) with n=0{false}}",
+    /fold type changed/,
+  ],
+  ["export fn f()->u64{fold i in range(2) with n=0{n+1}}", /addition overflow/],
+  ["export fn f()->u64{fold i in range(2) with n=1{1/n}}", /division by zero/],
+  [
+    "export fn f()->u64{fold i in range(2) with n=0{2-i-2}}",
+    /subtraction underflow/,
+  ],
+  ["export fn f()->u64{fold i in range(2) with n=i{n}}", /unknown binding/],
+  [
+    "export fn f()->u64{let v=fold i in range(2) with n=0{n};i}",
+    /unknown binding/,
+  ],
+  ["export fn f()->u64{fold i in range(2) with i=0{i}}", /duplicate binding/],
   ["", /missing export 0/],
   ["fn hidden()->u64{1}", /missing export/],
   ["export fn x()->u64{18446744073709551616}", /integer overflow 19/],

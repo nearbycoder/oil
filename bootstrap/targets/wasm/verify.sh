@@ -28,7 +28,8 @@ fn main() -> unit needs { stdout } {
     print(average(18446744073709551615, 3));
     print(if admit(2, 3) { 1 } else { 0 });
     print(offset(1023, 1023));
-    print(mix(18446744073709551615, 1))
+    print(mix(18446744073709551615, 1));
+    print(fingerprint(42))
 }
 OIL
 "$seed" build example.oil "$tmp/driver.oil" -o "$tmp/native"

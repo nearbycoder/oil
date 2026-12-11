@@ -24,3 +24,9 @@ export fn offset(x: u64, y: u64) -> u64 {
 export fn mix(key: u64, value: u64) -> u64 {
     wrap_mul(key ^ value, 1099511628211)
 }
+
+export fn fingerprint(key: u64) -> u64 {
+    fold i in range(8) with state = key {
+        mix(state, i)
+    }
+}

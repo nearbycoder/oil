@@ -22,11 +22,18 @@ fn lookup(name: u64) -> u64 needs { native } {
     }
 }
 
-fn bind(name: u64) -> u64 needs { native } {
+fn reserve(t: u64) -> u64 needs { native } {
     let d = current_fn();
     let slot = get(d, 4);
-    require(slot < 64, "too many local slots", pos(name));
+    must(slot < 64, "too many local slots");
+    put(d, add(8, slot), t);
+    put(d, 4, add(slot, 1));
+    slot
+}
+
+fn bind(name: u64) -> u64 needs { native } {
     require(lookup(name) == 0, "duplicate binding", pos(name));
+    let slot = reserve(cell(8));
     let b = binding(cell(5));
     set(b, name);
     put(b, 1, cell(8));
@@ -34,8 +41,6 @@ fn bind(name: u64) -> u64 needs { native } {
     put(b, 3, cell(9));
     put(b, 4, cell(10));
     inc(5);
-    put(d, add(8, slot), cell(8));
-    put(d, 4, add(slot, 1));
     slot
 }
 
@@ -240,8 +245,66 @@ fn prefix() -> unit needs { native } {
                 phase(7);
                 expression(1)
             } else {
-                atom()
+                if eat("fold") {
+                    save(2, ident());
+                    save(3, cell(5));
+                    need("in");
+                    need("range");
+                    need("(");
+                    phase(13);
+                    expression(1)
+                } else {
+                    atom()
+                }
             }
+        }
+    }
+}
+
+// A fold owns an anonymous range limit, a changing accumulator and
+// a zero-based index. Only its body can refer to the two named slots.
+fn reduction(p: u64) -> unit needs { native } {
+    if p == 13 {
+        must(cell(8) == 126, "expected u64 range");
+        must(cell(10) <= 65536, "fold range must be bounded by 65536");
+        save(4, cell(10));
+        save(9, reserve(126));
+        emit(33); unsigned(field(9));
+        need(")");
+        need("with");
+        save(5, ident());
+        need("=");
+        phase(14);
+        expression(1)
+    } else {
+        if p == 14 {
+            save(6, cell(8));
+            // The initial value's bounds need not hold on later iterations.
+            unknown(cell(8));
+            save(7, bind(field(5)));
+            emit(33); unsigned(field(7));
+            value(126, 0, if field(4) > 0 { sub(field(4), 1) } else { max_u64() });
+            save(8, bind(field(2)));
+            constant(0);
+            emit(33); unsigned(field(8));
+            // block { loop { if index >= limit, branch out of the block.
+            emit(2); emit(64); emit(3); emit(64);
+            emit(32); unsigned(field(8));
+            emit(32); unsigned(field(9));
+            emit(90); emit(13); emit(1);
+            phase(15);
+            block()
+        } else {
+            must(cell(8) == field(6), "fold type changed");
+            emit(33); unsigned(field(7));
+            emit(32); unsigned(field(8));
+            constant(1); emit(124);
+            emit(33); unsigned(field(8));
+            emit(12); emit(0); emit(11); emit(11);
+            emit(32); unsigned(field(7));
+            set(5, field(3));
+            unknown(field(6));
+            phase(2)
         }
     }
 }
@@ -409,6 +472,7 @@ fn step() -> unit needs { native } {
     if p == 6 { argument() };
     if p >= 7 && p <= 9 { conditional(p) };
     if p >= 10 && p <= 12 { statements(p) };
+    if p >= 13 && p <= 15 { reduction(p) };
     if p == 20 { finish_function() }
 }
 
