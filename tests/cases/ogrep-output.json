@@ -70,5 +70,77 @@
     "args": ["-n", "--stop-on-nonmatch", "^>"],
     "stdin": "preamble\n> one\n> two\nbody\n> three\n",
     "status": 0
+  },
+  {
+    "name": "distinguish line byte offsets from first match columns",
+    "args": ["-n", "-b", "--column", "err"],
+    "stdin": "π\n\té err err\nok\n🙂err",
+    "status": 0
+  },
+  {
+    "name": "locate each match after multibyte text and blank lines",
+    "args": ["-o", "-b", "--column", "猫|dog"],
+    "stdin": "café\n\n犬猫 dog猫\n猫",
+    "status": 0
+  },
+  {
+    "name": "vimgrep repeats the full line at each matching column",
+    "args": ["--vimgrep", "TODO|FIXME"],
+    "stdin": "  TODO: FIXME\nskip\n# TODO\n",
+    "status": 0
+  },
+  {
+    "name": "print a single stdin heading for separated results",
+    "args": ["-H", "--heading", "-n", "fail"],
+    "stdin": "pass\nfail one\npass\nfail two\n",
+    "status": 0
+  },
+  {
+    "name": "expand a tab escape in the match field separator",
+    "args": ["-H", "-n", "--column", "--field-match-separator=\\t", "id="],
+    "stdin": "skip\n  id=7\nid=9\n",
+    "status": 0
+  },
+  {
+    "name": "trim indentation while retaining original byte positions",
+    "args": ["--trim", "--column", "-b", "key"],
+    "stdin": "  \tkey: x  \n\t  key: y\n",
+    "status": 0
+  },
+  {
+    "name": "preview long lines with matches inside and beyond the cutoff",
+    "args": ["-n", "-M", "9", "--max-columns-preview", "id"],
+    "stdin": "id=1\nid=2 and id=3 and id=4\nprefix too long id\n",
+    "status": 0
+  },
+  {
+    "name": "reorder named captures throughout each matching line",
+    "args": ["-r", "$last, $first", "(?P<first>[A-Z][a-z]+) (?P<last>[A-Z][a-z]+)"],
+    "stdin": "by Ada Lovelace and Alan Turing.\nunknown\n",
+    "status": 0
+  },
+  {
+    "name": "expand braced capture next to a suffix and literal dollar",
+    "args": ["-r", "$$${1}USD", "([0-9]+) dollars"],
+    "stdin": "from 5 dollars to 12 dollars\n",
+    "status": 0
+  },
+  {
+    "name": "expand missing optional groups in match-only replacements",
+    "args": ["-o", "-r", "$1=<$2>", "([a-z]+)(?:=([0-9]+))?"],
+    "stdin": "size=12 debug limit=0\n",
+    "status": 0
+  },
+  {
+    "name": "track match locations across length-changing replacements",
+    "args": ["-o", "--column", "-b", "-r", "[$0]", "x+"],
+    "stdin": "xx x\nskip\n  xxx x\n",
+    "status": 0
+  },
+  {
+    "name": "replace zero-width line anchors including an empty line",
+    "args": ["-n", "-r", "|", "^|$"],
+    "stdin": "first\n\nlast",
+    "status": 0
   }
 ]
