@@ -123,3 +123,41 @@ fn files() -> unit needs { native, args, stdout } {
     };
     write("]")
 }
+
+// Collect site counts in fields 11 and 12 of each destination declaration.
+// Emit once per distinct source/target pair, in first-reference order.
+fn graph() -> unit needs { native, stdout } {
+    write(",\"edges\":[");
+    for n in range(cell(8)) {
+        let d = decl(n);
+        for j in range(body_length(d)) {
+            let to = target(wrap_add(body_start(d), j));
+            if to != 0 {
+                if get(to, 11) != d {
+                    put(to, 11, d);
+                    put(to, 12, 0)
+                };
+                inc(wrap_add(to, 12))
+            }
+        };
+        for j in range(body_length(d)) {
+            let i = wrap_add(body_start(d), j);
+            let to = target(i);
+            if to != 0 && get(to, 11) == d {
+                comma(cell(21));
+                inc(21);
+                write("{\"from\":");
+                write(n);
+                write(",\"to\":");
+                write(symbol_id(to));
+                write(",\"sites\":");
+                write(get(to, 12));
+                write(",\"firstByte\":");
+                write(start(i));
+                write("}");
+                put(to, 11, 0)
+            }
+        }
+    };
+    write("]")
+}

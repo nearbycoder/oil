@@ -176,4 +176,20 @@ for function in compiler_links:
         assert call["target"] < function["id"]
         loc = call["location"]
         assert compiler[loc["byte"]:loc["endByte"]] == call["name"].encode()
+graph = query(calls, "--graph")
+assert graph["edges"] == [
+    {"from": 1, "to": 0, "sites": 2, "firstByte": calls.index(b"cost(cost")},
+    {"from": 2, "to": 1, "sites": 1, "firstByte": calls.index(b"repeat(2)")}
+]
+assert query(b"", "--graph")["edges"] == []
+query(calls, "--graph", "--name", "cost", error="usage")
+expected_edges = {}
+for function in compiler_links:
+    for call in function["calls"]:
+        key = function["id"], call["target"]
+        expected_edges.setdefault(key, []).append(call["location"]["combinedByte"])
+assert query(compiler, "--graph")["edges"] == [
+    {"from": a, "to": b, "sites": len(sites), "firstByte": sites[0]}
+    for (a, b), sites in expected_edges.items()
+]
 print(f"Verified oindex on {command[-1]}")
