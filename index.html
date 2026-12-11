@@ -13,10 +13,10 @@
       property="og:image"
       content="https://nearbycoder.github.io/oil/dusk.png"
     />
-    <link rel="icon" href="./icon.svg" />
-    <link rel="stylesheet" href="./style.css" />
-    <link rel="preload" href="./dusk.png" as="image" />
-    <script type="module" src="./app.mjs"></script>
+    <link rel="icon" href="./icon.svg?v=23def6998638" />
+    <link rel="stylesheet" href="./style.css?v=23def6998638" />
+    <link rel="preload" href="./dusk.png?v=23def6998638" as="image" />
+    <script type="module" src="./app.mjs?v=23def6998638"></script>
   </head>
   <body>
     <svg
@@ -54,7 +54,7 @@
     <header>
       <nav class="wrap">
         <a class="brand" href="#" aria-label="Oil home"
-          ><img src="./logo.svg" width="91" height="40" alt="Oil"
+          ><img src="./logo.svg?v=23def6998638" width="91" height="40" alt="Oil"
         /></a>
         <a href="#playground">Playground</a><a href="#benchmarks">Benchmarks</a
         ><a
@@ -157,7 +157,7 @@
           <b>oil</b><b>blood</b><b>native tools</b
           ><button id="spread" aria-pressed="false">All runs</button>
         </div>
-        <div id="chart" aria-live="polite"></div>
+        <div id="chart" aria-live="polite"><div class="line"><strong>Sparse search</strong><div><div class="bar oil"><span>ogrep</span><div><i style="width:64.7937603119844%"></i></div><span>2.1599 ms</span></div><div class="bar blood"><span>bgrep</span><div><i style="width:84.52077396130194%"></i></div><span>2.8175 ms</span></div><div class="bar native"><span>rg</span><div><i style="width:99.99999999999999%"></i></div><span>3.3335 ms</span></div></div></div><div class="line"><strong>Dense search</strong><div><div class="bar oil"><span>ogrep</span><div><i style="width:60.33670033670033%"></i></div><span>4.032 ms</span></div><div class="bar blood"><span>bgrep</span><div><i style="width:77.67601945379722%"></i></div><span>5.1907 ms</span></div><div class="bar native"><span>rg</span><div><i style="width:100%"></i></div><span>6.6825 ms</span></div></div></div><div class="line"><strong>List .rs files</strong><div><div class="bar oil"><span>ofd</span><div><i style="width:22.179767951167232%"></i></div><span>1.428 ms</span></div><div class="bar blood"><span>bfd</span><div><i style="width:28.370843235015453%"></i></div><span>1.8266 ms</span></div><div class="bar native"><span>fd</span><div><i style="width:100.00000000000001%"></i></div><span>6.4383 ms</span></div></div></div><div class="line"><strong>Disk usage</strong><div><div class="bar oil"><span>odu</span><div><i style="width:88.01604873334882%"></i></div><span>7.1954 ms</span></div><div class="bar blood"><span>bdu</span><div><i style="width:100%"></i></div><span>8.1751 ms</span></div><div class="bar native"><span>du</span><div><i style="width:97.16333745152964%"></i></div><span>7.9432 ms</span></div></div></div><div class="line"><strong>JSON names</strong><div><div class="bar oil"><span>ojq</span><div><i style="width:6.669578786911123%"></i></div><span>11.07 ms</span></div><div class="bar blood"><span>bjq</span><div><i style="width:8.215312129081235%"></i></div><span>13.635 ms</span></div><div class="bar native"><span>jq</span><div><i style="width:100.00000000000001%"></i></div><span>165.97 ms</span></div></div></div><div class="line"><strong>Column sum</strong><div><div class="bar oil"><span>oawk</span><div><i style="width:13.762911927924378%"></i></div><span>10.895 ms</span></div><div class="bar blood"><span>bawk</span><div><i style="width:22.767690778195913%"></i></div><span>18.023 ms</span></div><div class="bar native"><span>gawk</span><div><i style="width:100%"></i></div><span>79.161 ms</span></div></div></div></div>
         <p class="fine">
           <span id="measure"></span> Lower is better. Each task has its own
           scale. These cases cover a subset of each tool’s behavior.
@@ -171,7 +171,7 @@
       <section class="wrap block" id="compiler">
         <div class="heading">
           <h2>Compiler speed</h2>
-          <a class="link" href="./compiler.json"
+          <a class="link" href="./compiler.json?v=23def6998638"
             >Raw samples <svg><use href="#out" /></svg
           ></a>
         </div>
@@ -180,7 +180,7 @@
           running compiler. The two builds compile the same flight example,
           including linking.
         </p>
-        <div id="latency"></div>
+        <div id="latency"><div class="line spread"><strong>Fresh check<small>31 runs</small></strong><div><div class="bar oil"><span>oil</span><div><i style="width:65.39166130023494%"></i><b style="left:73.70536672577092%" title="2.5066 ms"></b><b style="left:65.65307268647982%" title="2.2327 ms"></b><b style="left:64.77121357810142%" title="2.2027 ms"></b><b style="left:73.44219103320718%" title="2.4976 ms"></b><b style="left:58.079199710653754%" title="1.9751 ms"></b><b style="left:71.50027787824523%" title="2.4316 ms"></b><b style="left:64.80767590869127%" title="2.204 ms"></b><b style="left:66.04533679137371%" title="2.2461 ms"></b><b style="left:64.85942889404458%" title="2.2057 ms"></b><b style="left:64.4471693175369%" title="2.1917 ms"></b><b style="left:64.8997138883253%" title="2.2071 ms"></b><b style="left:75.69109348765133%" title="2.5741 ms"></b><b style="left:72.16512730940346%" title="2.4542 ms"></b><b style="left:65.04232864910006%" title="2.2119 ms"></b><b style="left:64.91500454308877%" title="2.2076 ms"></b><b style="left:64.32455002837592%" title="2.1875 ms"></b><b style="left:65.00321985903193%" title="2.2106 ms"></b><b style="left:68.35657806908435%" title="2.3247 ms"></b><b style="left:75.38675064764745%" title="2.5637 ms"></b><b style="left:71.46087503712394%" title="2.4302 ms"></b><b style="left:65.39166130023494%" title="2.2238 ms"></b><b style="left:64.85384192403485%" title="2.2055 ms"></b><b style="left:65.38107546232177%" title="2.2235 ms"></b><b style="left:65.01439379905139%" title="2.211 ms"></b><b style="left:100%" title="3.4008 ms"></b><b style="left:67.34563054837581%" title="2.2903 ms"></b><b style="left:62.51848845996642%" title="2.1261 ms"></b><b style="left:70.55431564028146%" title="2.3994 ms"></b><b style="left:65.44312023453512%" title="2.2256 ms"></b><b style="left:65.82274014414382%" title="2.2385 ms"></b><b style="left:64.8185557976576%" title="2.2043 ms"></b></div><span>2.2238 ms<small class="range">1.9751 – 3.4008 ms</small></span></div></div></div><div class="line spread"><strong>One edit<small>51 runs</small></strong><div><div class="bar oil"><span>oil</span><div><i style="width:30.792732234170497%"></i><b style="left:45.474995368695915%" title="1.5465 ms"></b><b style="left:45.37148939798928%" title="1.543 ms"></b><b style="left:43.979451712406316%" title="1.4956 ms"></b><b style="left:43.72656780670259%" title="1.487 ms"></b><b style="left:43.47044933941431%" title="1.4783 ms"></b><b style="left:44.07707666205007%" title="1.499 ms"></b><b style="left:43.247264590078125%" title="1.4707 ms"></b><b style="left:43.25020510060957%" title="1.4708 ms"></b><b style="left:43.37341249187684%" title="1.475 ms"></b><b style="left:43.498090138409836%" title="1.4793 ms"></b><b style="left:43.29637111595315%" title="1.4724 ms"></b><b style="left:43.341066876031014%" title="1.4739 ms"></b><b style="left:52.90478332848149%" title="1.7992 ms"></b><b style="left:40.54552351379246%" title="1.3789 ms"></b><b style="left:33.75647279880733%" title="1.148 ms"></b><b style="left:30.792732234170497%" title="1.0472 ms"></b><b style="left:31.363191277269557%" title="1.0666 ms"></b><b style="left:29.949981915860228%" title="1.0185 ms"></b><b style="left:29.790606245056264%" title="1.0131 ms"></b><b style="left:29.999970594894684%" title="1.0202 ms"></b><b style="left:29.938807975840767%" title="1.0182 ms"></b><b style="left:30.700106152430187%" title="1.044 ms"></b><b style="left:30.786851213107624%" title="1.047 ms"></b><b style="left:30.097007442432158%" title="1.0235 ms"></b><b style="left:32.4197167112154%" title="1.1025 ms"></b><b style="left:32.147719487057344%" title="1.0933 ms"></b><b style="left:58.715820240710194%" title="1.9968 ms"></b><b style="left:30.77273676255672%" title="1.0465 ms"></b><b style="left:30.206394434201663%" title="1.0273 ms"></b><b style="left:29.89470031786919%" title="1.0167 ms"></b><b style="left:29.966448774836287%" title="1.0191 ms"></b><b style="left:30.19874910681993%" title="1.027 ms"></b><b style="left:29.955862936923104%" title="1.0187 ms"></b><b style="left:30.43222564301614%" title="1.0349 ms"></b><b style="left:30.100536055069878%" title="1.0237 ms"></b><b style="left:30.13876269197858%" title="1.025 ms"></b><b style="left:30.293433545932245%" title="1.0302 ms"></b><b style="left:30.23050662055946%" title="1.0281 ms"></b><b style="left:30.38106075976911%" title="1.0332 ms"></b><b style="left:30.429285132484697%" title="1.0348 ms"></b><b style="left:30.436048306707015%" title="1.0351 ms"></b><b style="left:31.095016716802366%" title="1.0575 ms"></b><b style="left:30.78655716205448%" title="1.047 ms"></b><b style="left:30.6707010471158%" title="1.043 ms"></b><b style="left:31.0026846861152%" title="1.0543 ms"></b><b style="left:30.76509143517497%" title="1.0463 ms"></b><b style="left:30.798319204180228%" title="1.0474 ms"></b><b style="left:30.77832373256645%" title="1.0467 ms"></b><b style="left:30.819784931059733%" title="1.0481 ms"></b><b style="left:31.031207638270153%" title="1.0553 ms"></b><b style="left:30.971515274481956%" title="1.0533 ms"></b></div><span>1.0472 ms<small class="range">1.0131 – 1.9968 ms</small></span></div></div></div><div class="line spread"><strong>Linux build<small>11 runs · 16,368 B output</small></strong><div><div class="bar oil"><span>oil</span><div><i style="width:93.23862813836885%"></i><b style="left:90.14131861197058%" title="44.023 ms"></b><b style="left:93.23862813836885%" title="45.536 ms"></b><b style="left:98.27901994906821%" title="47.997 ms"></b><b style="left:98.0178087209782%" title="47.87 ms"></b><b style="left:98.44057490631756%" title="48.076 ms"></b><b style="left:98.02626527323979%" title="47.874 ms"></b><b style="left:91.7420436231146%" title="44.805 ms"></b><b style="left:79.44124098778263%" title="38.797 ms"></b><b style="left:82.83166321545146%" title="40.453 ms"></b><b style="left:100%" title="48.838 ms"></b><b style="left:85.31490009699439%" title="41.666 ms"></b></div><span>45.536 ms<small class="range">38.797 – 48.838 ms</small></span></div></div></div><div class="line spread"><strong>Wasm build<small>11 runs · 70 B output</small></strong><div><div class="bar oil"><span>oil</span><div><i style="width:58.072147700135154%"></i><b style="left:58.072147700135154%" title="28.361 ms"></b><b style="left:59.158415385437564%" title="28.892 ms"></b><b style="left:58.35913810327928%" title="28.501 ms"></b><b style="left:56.78949552877715%" title="27.735 ms"></b><b style="left:58.50955416360296%" title="28.575 ms"></b><b style="left:62.08720814400791%" title="30.322 ms"></b><b style="left:51.10312960004193%" title="24.958 ms"></b><b style="left:48.049884239423214%" title="23.467 ms"></b><b style="left:44.10947897604871%" title="21.542 ms"></b><b style="left:46.542427014118346%" title="22.73 ms"></b><b style="left:61.10133386243093%" title="29.841 ms"></b></div><span>28.361 ms<small class="range">21.542 – 30.322 ms</small></span></div></div></div></div>
         <p class="fine">
           Bars show median wall time. Dots show every run after two warmups.
           Checks share one scale and builds share another. Lower is better.
@@ -227,7 +227,7 @@ cargo build --release --locked
             href="https://github.com/nearbycoder/oil/blob/main/docs/language.md"
             >Language reference <svg><use href="#out" /></svg
           ></a>
-          <a href="./llms.txt"
+          <a href="./llms.txt?v=23def6998638"
             >Agent guide <svg><use href="#out" /></svg
           ></a>
           <a href="https://github.com/nearbycoder/oil/tree/main/examples"
@@ -242,7 +242,7 @@ cargo build --release --locked
     </main>
     <footer class="wrap">
       <a class="brand" href="#"
-        ><img src="./logo.svg" alt="Oil" width="74" height="32" /></a
+        ><img src="./logo.svg?v=23def6998638" alt="Oil" width="74" height="32" /></a
       ><a href="https://github.com/nearbycoder/oil/blob/main/LICENSE"
         >MIT license</a
       ><a href="https://github.com/nearbycoder/oil"

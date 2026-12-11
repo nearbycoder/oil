@@ -127,7 +127,7 @@ a:hover {
   background:
     linear-gradient(to top, var(--bg), transparent 14%),
     linear-gradient(90deg, #080c20a6, transparent 70%),
-    url(./dusk.png) center center/cover no-repeat;
+    url(./dusk.png?v=23def6998638) center center/cover no-repeat;
   min-height: clamp(585px, 44vw, 780px);
   display: flex;
   align-items: center;
@@ -538,7 +538,7 @@ footer {
         transparent 86%,
         var(--bg)
       ),
-      url(./dusk.png) right center/cover;
+      url(./dusk.png?v=23def6998638) right center/cover;
     margin-top: 12px;
     height: clamp(222px, 61vw, 315px);
   }

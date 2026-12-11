@@ -1,5 +1,5 @@
-import { picker } from "./picker.mjs";
-import { samples } from "./samples.mjs";
+import { picker } from "./picker.mjs?v=23def6998638";
+import { samples } from "./samples.mjs?v=23def6998638";
 const $ = (id) => document.getElementById(id);
 const editor = $("source");
 const example = picker(
@@ -88,7 +88,7 @@ function resetWorker() {
 function run(action = "eval") {
   clearTimeout(timer);
   if (timer) resetWorker();
-  if (!worker) worker = new Worker("./worker.mjs", { type: "module" });
+  if (!worker) worker = new Worker("./worker.mjs?v=23def6998638", { type: "module" });
   $("status").textContent = "Checking…";
   const fail = (message) => {
     resetWorker();
@@ -185,10 +185,10 @@ for (const [button, id] of [
   };
 }
 load();
-import { metrics, laboratory } from "./charts.mjs";
+import { metrics, laboratory } from "./charts.mjs?v=23def6998638";
 
 async function benchmarks() {
-  const { results, environment } = await fetch("./results.json").then((r) =>
+  const { results, environment } = await fetch("./results.json?v=23def6998638").then((r) =>
     r.json(),
   );
   let spread = false;
@@ -219,16 +219,16 @@ benchmarks().catch(
     ($("chart").textContent =
       "Measurement data unavailable. See the lab report below."),
 );
-import { compiler } from "./charts.mjs";
-fetch("./compiler.json")
+import { compiler } from "./charts.mjs?v=23def6998638";
+fetch("./compiler.json?v=23def6998638")
   .then((r) => r.json())
   .then((data) => {
     $("latency").innerHTML = compiler(data);
   })
   .catch(() => ($("latency").textContent = "Compiler timings unavailable."));
-import { archive } from "./archive.mjs";
+import { archive } from "./archive.mjs?v=23def6998638";
 async function historyCharts() {
-  const rows = await fetch("./archive.json").then((r) => r.json());
+  const rows = await fetch("./archive.json?v=23def6998638").then((r) => r.json());
   const families = archive(rows);
   const names = Array.from(families.keys());
   const target = $("archive-chart");

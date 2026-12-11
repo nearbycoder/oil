@@ -76,3 +76,5 @@ Optional local annotations such as let x: u64[0..=10] = 7; check the range witho
 Inside if x >= y the expression x - y is safe. Reversed comparisons such as 0 < d also refine d.
 Declare record Point(x: u64, y: u64); before functions. Use Point(1, 2) and p.x. Fields are immutable, positional and numeric or boolean.
 A CLI file may start with use math; to include sibling math.oil. Names share one namespace. The browser and stdin never resolve files.
+Native argc() counts arguments after the executable name. arg(i) is zero-based, returning empty bytes if absent. Both need args. Pass values with oil run FILE -- ARGS.
+A native main() returns unit (status 0) or a declared subrange of u64[0..=255] for explicit exit codes.
