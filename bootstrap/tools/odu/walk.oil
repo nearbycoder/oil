@@ -31,6 +31,11 @@ fn du_help() -> unit needs { native, stdout } {
     print("  -A, --apparent-size      use apparent file and link sizes");
     print("  -b, --bytes              show apparent sizes in bytes");
     print("  -k, -m                   use 1024 or 1048576 byte units");
+    print("  -B, --block-size=N       scale by N, for example 512, 2KiB or 1MB");
+    print("  -h, --human-readable     scale by powers of 1024");
+    print("      --si                 scale by powers of 1000");
+    print("  -d, --max-depth=N        show at most N levels below each root");
+    print("  -t, --threshold=N        show sizes >= N or <= abs(N) if negative");
     print("  -l, --count-links        count each hard link");
     print("  -L, --dereference        follow symbolic links");
     print("  -D, -H                   follow only command-line links");
@@ -49,7 +54,101 @@ fn du_unit(n: u64) -> unit needs { native } {
     odu_store(16, 0)
 }
 
+fn du_digit(c: u64) -> u64 {
+    if c >= 48 && c <= 57 { wrap_sub(c, 48) } else {
+        let upper = c & 223;
+        if upper >= 65 && upper <= 70 { wrap_sub(upper, 55) } else { 16 }
+    }
+}
+
+fn du_power(c: u64) -> u64 {
+    fold i in range(6) with power = 0 {
+        if byte_or("KMGTPE", i, 0) == (c & 223) { i + 1 } else { power }
+    }
+}
+
+fn du_parse_digits(text: bytes, first: u64, end: u64, radix: u64) -> u64 needs { native, stderr } {
+    if radix == 0 {
+        0
+    } else {
+        let limit = 18446744073709551615 / radix;
+        let last = 18446744073709551615 % radix;
+        fold i in range(wrap_sub(end, first)) with n = 0 {
+            let digit = du_digit(byte_or(text, wrap_add(first, i), 0));
+            if cell(20) == 0 && (n > limit || (n == limit && digit > last)) {
+                du_problem("invalid number ", text)
+            };
+            wrap_add(wrap_mul(n, radix), digit)
+        }
+    }
+}
+
+// Sizes have a numeric multiplier, an optional K..E prefix and an
+// optional decimal B or binary iB ending. Bare units label each value.
+fn du_numeric(key: u64, text: bytes) -> unit needs { native, stderr } {
+    let threshold = key == 116;
+    let depth = key == 100;
+    let grouped = if key == 66 && byte_or(text, 0, 0) == 39 { 1 } else { 0 };
+    let sign = byte_or(text, grouped, 0);
+    let negative = sign == 45 && threshold;
+    let start = if negative || sign == 43 { grouped + 1 } else { grouped };
+    let zero = byte_or(text, start, 0) == 48;
+    let hex = zero && (byte_or(text, start + 1, 0) & 223) == 88;
+    let radix = if hex { 16 } else { if zero { 8 } else { 10 } };
+    let first = if hex { start + 2 } else { start };
+    let n = len(text);
+    let end = fold i in range(n) with pos = first {
+        if i == pos && du_digit(byte_or(text, i, 0)) < radix { wrap_add(pos, 1) } else { pos }
+    };
+    let bare = first == end;
+    let value = if bare { 1 } else { du_parse_digits(text, first, end, radix) };
+    let prefix = byte_or(text, end, 0);
+    let power = du_power(prefix);
+    let tail = byte_or(text, wrap_add(end, 1), 0);
+    let decimal = tail == 66 || tail == 68;
+    let binary = tail == 105 && byte_or(text, wrap_add(end, 2), 0) == 66;
+    let width = if binary { 3 } else { if decimal { 2 } else { 1 } };
+    let valid_case = prefix < 97 || power <= 2 || (!threshold && power <= 4);
+    let valid_suffix = end == n || (!depth && valid_case && power != 0 && wrap_add(end, width) == n);
+    let scale = if decimal { 1000 } else { 1024 };
+    let amount = fold i in range(power) with number = value {
+        if scale != 0 {
+            if cell(20) == 0 && number > 18446744073709551615 / scale {
+                du_problem("size out of range ", text)
+            }
+        };
+        wrap_mul(number, scale)
+    };
+    let limit = if negative { 9223372036854775808 } else { 9223372036854775807 };
+    let invalid_bare = bare && (power == 0 || hex || start != grouped);
+    if !valid_suffix || invalid_bare || (amount == 0 && (negative || key == 66)) || (key != 66 && amount > limit) {
+        du_problem("invalid argument ", text)
+    } else {
+        if depth {
+            odu_store(11, amount);
+            odu_store(12, 1)
+        } else {
+            if threshold {
+                odu_store(13, amount);
+                odu_store(14, if negative { 1 } else { 0 })
+            } else {
+                du_unit(amount);
+                if bare {
+                    let letter = if power == 1 && tail == 66 { 107 } else { prefix & 223 };
+                    let ending = if binary { 512 } else { if tail == 66 { 256 } else { 0 } };
+                    odu_store(15, letter | ending)
+                }
+            }
+        }
+    }
+}
+
 fn du_switch(key: u64, text: bytes) -> unit needs { native, stderr } {
+    if key == 104 || key == 257 {
+        du_unit(1);
+        odu_store(16, if key == 104 { 1024 } else { 1000 })
+    };
+    if key == 256 { odu_store(9, 1) };
     if key == 97 { odu_store(2, 1) };
     if key == 115 { odu_store(3, 1) };
     if key == 65 || key == 98 { odu_store(0, 1) };
@@ -64,11 +163,53 @@ fn du_switch(key: u64, text: bytes) -> unit needs { native, stderr } {
     if key == 99 { odu_store(7, 1) };
     if key == 48 { odu_store(8, 1) };
     if key == 120 { odu_store(10, 1) };
-    let known = "asAbkmlLHDPSc0x";
+    let known = "hasAbkmlLHDPSc0x";
     let valid = fold i in range(len(known)) with found = false {
         found || key == byte_or(known, i, 0)
     };
-    if !valid { du_problem("unknown option ", text) }
+    if !valid && key != 256 && key != 257 { du_problem("unknown option ", text) }
+}
+
+fn du_alias(text: bytes, spelling: bytes, key: u64) -> unit needs { native } {
+    if equal(text, spelling) { odu_store(49, key) }
+}
+
+fn du_value(key: u64, text: bytes) -> unit needs { native, stderr } {
+    if key == 66 && (equal(text, "human-readable") || equal(text, "si")) {
+        du_switch(if equal(text, "si") { 257 } else { 104 }, text)
+    } else {
+        du_numeric(key, text)
+    }
+}
+
+fn du_attached(key: u64, text: bytes, first: u64) -> unit needs { native, stderr } {
+    let size = wrap_sub(len(text), first);
+    if size == 0 || size > 4095 || size >= bytes_remaining() {
+        du_warn("invalid option argument")
+    } else {
+        for i in range(size) {
+            odu_store(wrap_add(65536, i), byte_or(text, wrap_add(first, i), 0))
+        };
+        du_value(key, bytes_from_cells(65536, size))
+    }
+}
+
+fn du_named_value(text: bytes, name: bytes, key: u64) -> unit needs { native, stderr } {
+    let n = len(name);
+    if equal(text, name) {
+        odu_store(18, key);
+        odu_store(48, 1)
+    } else {
+        if byte_or(text, n, 0) == 61 {
+            let prefix = fold i in range(n) with same = true {
+                same && byte_or(text, i, 0) == byte_or(name, i, 0)
+            };
+            if prefix {
+                du_attached(key, text, wrap_add(n, 1));
+                odu_store(48, 1)
+            }
+        }
+    }
 }
 
 fn du_long(text: bytes) -> unit needs { native, stdout, stderr } {
@@ -77,33 +218,75 @@ fn du_long(text: bytes) -> unit needs { native, stdout, stderr } {
         print("odu (freestanding Oil) 0.1");
         process_exit(0)
     };
-    if equal(text, "--inodes") {
-        odu_store(9, 1)
+    odu_store(48, 0);
+    du_named_value(text, "--block-size", 66);
+    du_named_value(text, "--max-depth", 100);
+    du_named_value(text, "--threshold", 116);
+    if cell(48) == 0 {
+        odu_store(49, 0);
+        du_alias(text, "--all", 97);
+        du_alias(text, "--summarize", 115);
+        du_alias(text, "--apparent-size", 65);
+        du_alias(text, "--bytes", 98);
+        du_alias(text, "--count-links", 108);
+        du_alias(text, "--dereference", 76);
+        du_alias(text, "--dereference-args", 68);
+        du_alias(text, "--no-dereference", 80);
+        du_alias(text, "--separate-dirs", 83);
+        du_alias(text, "--total", 99);
+        du_alias(text, "--null", 48);
+        du_alias(text, "--one-file-system", 120);
+        du_alias(text, "--inodes", 256);
+        du_alias(text, "--human-readable", 104);
+        du_alias(text, "--si", 257);
+        du_switch(cell(49), text)
+    }
+}
+
+fn du_cluster(text: bytes) -> unit needs { native, stderr } {
+    let n = len(text);
+    odu_store(48, 0);
+    for i in range(n) {
+        if i != 0 && cell(20) == 0 && cell(48) == 0 {
+            let key = byte_or(text, i, 0);
+            if key == 66 || key == 100 || key == 116 {
+                let next = wrap_add(i, 1);
+                if next == n {
+                    odu_store(18, key)
+                } else {
+                    du_attached(key, text, next)
+                };
+                odu_store(48, 1)
+            } else {
+                du_switch(key, text)
+            }
+        }
+    }
+}
+
+fn du_argument(text: bytes, i: u64) -> unit needs { native, stdout, stderr } {
+    if cell(18) != 0 {
+        du_value(cell(18), text);
+        odu_store(18, 0)
     } else {
-        let key = if equal(text, "--all") { 97 } else {
-            if equal(text, "--summarize") { 115 } else {
-                if equal(text, "--apparent-size") { 65 } else {
-                    if equal(text, "--bytes") { 98 } else {
-                        if equal(text, "--count-links") { 108 } else {
-                            if equal(text, "--dereference") { 76 } else {
-                                if equal(text, "--dereference-args") { 68 } else {
-                                    if equal(text, "--no-dereference") { 80 } else {
-                                        if equal(text, "--separate-dirs") { 83 } else {
-                                            if equal(text, "--total") { 99 } else {
-                                                if equal(text, "--null") { 48 } else {
-                                                    if equal(text, "--one-file-system") { 120 } else { 0 }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+        if cell(17) != 0 || len(text) < 2 || byte_or(text, 0, 0) != 45 {
+            if cell(19) >= 65472 {
+                du_warn("too many operands")
+            } else {
+                odu_store(wrap_add(64, cell(19)), i);
+                odu_store(19, wrap_add(cell(19), 1))
+            }
+        } else {
+            if equal(text, "--") {
+                odu_store(17, 1)
+            } else {
+                if byte_or(text, 1, 0) == 45 {
+                    du_long(text)
+                } else {
+                    du_cluster(text)
                 }
             }
-        };
-        du_switch(key, text)
+        }
     }
 }
 
@@ -111,43 +294,17 @@ fn du_options() -> unit needs { native, stdout, stderr, args } {
     du_unit(1024);
     odu_store(11, 18446744073709551615);
     for i in range(argc()) {
-        let text = arg(i);
-        if cell(20) == 0 {
-            if cell(17) != 0 || len(text) < 2 || byte_or(text, 0, 0) != 45 {
-                if cell(19) >= 65472 {
-                    du_warn("too many operands")
-                } else {
-                    odu_store(wrap_add(64, cell(19)), i);
-                    odu_store(19, wrap_add(cell(19), 1))
-                }
-            } else {
-                if equal(text, "--") {
-                    odu_store(17, 1)
-                } else {
-                    if byte_or(text, 1, 0) == 45 {
-                        du_long(text)
-                    } else {
-                        for j in range(len(text)) {
-                            if j != 0 && cell(20) == 0 {
-                                du_switch(byte_or(text, j, 0), text)
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        if cell(20) == 0 { du_argument(arg(i), i) }
     };
+    if cell(18) != 0 { du_warn("missing option argument") };
     if cell(3) != 0 {
-        if cell(2) != 0 {
-            du_warn("cannot both summarize and show all entries")
-        };
-        if cell(12) != 0 && cell(11) != 0 {
-            du_warn("summarizing conflicts with --max-depth")
-        };
+        if cell(2) != 0 { du_warn("cannot both summarize and show all entries") };
+        if cell(12) != 0 && cell(11) != 0 { du_warn("summarizing conflicts with --max-depth") };
         odu_store(11, 0)
     };
     if cell(9) != 0 {
-        odu_store(1, 1)
+        odu_store(1, 1);
+        odu_store(15, if cell(15) >= 256 { 66 } else { 0 })
     };
     if cell(20) != 0 { process_exit(1) }
 }
@@ -160,11 +317,58 @@ fn du_round(amount: u64, unit: u64) -> u64 {
     }
 }
 
+fn du_human(amount: u64, base: u64) -> unit needs { native, stdout } {
+    if amount < base {
+        write(amount)
+    } else {
+        odu_store(50, 0);
+        let unit = fold i in range(6) with size = 1 {
+            let next = wrap_mul(size, base);
+            if next <= amount {
+                odu_store(50, i + 1);
+                next
+            } else {
+                size
+            }
+        };
+        let rounded = du_round(amount, unit);
+        if rounded == base {
+            odu_store(50, wrap_add(cell(50), 1));
+            write("1.0")
+        } else {
+            if rounded <= 10 {
+                if unit != 0 {
+                    let tenths = wrap_add(wrap_mul(amount / unit, 10), du_round(wrap_mul(amount % unit, 10), unit));
+                    write(tenths / 10);
+                    if tenths < 100 { write("."); write(tenths % 10) }
+                }
+            } else {
+                write(rounded)
+            }
+        };
+        let suffix = if base == 1000 && cell(50) == 1 { 107 } else { byte_or(" KMGTPE", cell(50), 0) };
+        let sent = emit_byte(suffix);
+    }
+}
+
+fn du_scaled(amount: u64) -> unit needs { native, stdout } {
+    if cell(16) != 0 {
+        du_human(amount, cell(16))
+    } else {
+        write(du_round(amount, cell(1)));
+        let suffix = cell(15);
+        if suffix != 0 {
+            let sent = emit_byte(suffix & 255);
+            if suffix >= 512 { write("iB") } else { if suffix >= 256 { write("B") } }
+        }
+    }
+}
+
 fn du_print(amount: u64, path_len: u64) -> unit needs { native, stdout } {
     if amount == 18446744073709551615 {
         write("Infinity")
     } else {
-        write(du_round(amount, cell(1)))
+        du_scaled(amount)
     };
     write("\t");
     if path_len == 0 {
@@ -227,7 +431,8 @@ fn du_accept(directory: bool, amount: u64) -> bool needs { native, stderr } {
 
 fn du_finish(amount: u64, path_len: u64, directory: bool) -> unit needs { native, stdout } {
     let parent = cell(22);
-    if (parent == 0 || directory || cell(2) != 0) && cell(23) <= cell(11) {
+    let show = if cell(14) == 0 { amount >= cell(13) } else { amount <= cell(13) };
+    if show && (parent == 0 || directory || cell(2) != 0) && cell(23) <= cell(11) {
         du_print(amount, path_len)
     };
     if parent != 0 && (!directory || cell(6) == 0) {

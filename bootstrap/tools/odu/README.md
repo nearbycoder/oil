@@ -36,6 +36,12 @@ cells, or 4,124,304 with `-l`. No descriptors stay open between calls.
 Use stable trees because names can change between metadata reads and
 opening a directory. The command reports exhaustion, without spilling to
 disk. Display units default to 1,024 bytes and do not read the environment.
+`-B` accepts positive integers and binary or decimal units through
+exabytes, including `-B2KiB`, `-B1KB` and `-BM`. Use `-h` or `--si` for
+human-readable values. Thresholds apply to raw sizes before display
+rounding. For example, `-bkt-1KB` includes apparent sizes through 1,000
+bytes and prints rounded KiB. Depth and threshold filters affect output
+rows while totals still include the measured descendants.
 
 ## Streaming metadata
 
