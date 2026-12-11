@@ -1,0 +1,14 @@
+// Commit against the current counter even if another actor committed first.
+fn update(state: u64, action: u64, actor: u64, now: u64) -> u64 {
+    let flag = if actor == 0 { 256 } else { 512 };
+    if action == 0 {
+        state | flag
+    } else {
+        if (state & flag) == 0 {
+            state
+        } else {
+            let current = state & 255;
+            (state ^ current ^ flag) | (wrap_add(current, 1) & 255)
+        }
+    }
+}

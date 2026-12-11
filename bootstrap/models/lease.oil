@@ -1,0 +1,43 @@
+// One client owns a lease for ten ticks. Action 0 tries to acquire it.
+// Action 1 checks the current holder. Zero means free, otherwise the
+// deadline occupies the high bits and the holder is actor + 1.
+fn unexpired(lease: u64, now: u64) -> result {
+    if now < lease / 4 { ok(lease & 16383) } else { err(0) }
+}
+
+fn tick(lease: u64, action: u64, actor: u64, now: u64) -> u64 {
+    let check = defer(unexpired, lease);
+    match run(check, now) {
+        ok(active) { active }
+        err(empty) {
+            if action == 0 {
+                wrap_mul(wrap_add(now, 10), 4) | wrap_add(actor, 1)
+            } else {
+                empty
+            }
+        }
+    }
+}
+
+// Compare packed values directly against the end of this tick.
+fn reference(lease: u64, action: u64, actor: u64, now: u64) -> u64 {
+    let base = wrap_mul(4, now);
+    if lease > wrap_add(base, 3) {
+        lease
+    } else {
+        if action == 0 { wrap_add(wrap_add(base, 41), actor) } else { 0 }
+    }
+}
+
+fn well_formed(lease: u64) -> bool {
+    lease == 0 || ((lease & 3) != 0 && lease < 16384)
+}
+
+model Lease {
+    initial 0;
+    actions 2;
+    actors 3;
+    step tick;
+    reference reference;
+    invariant well_formed;
+}

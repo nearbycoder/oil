@@ -1,0 +1,32 @@
+// Actors read a counter, do work and commit one increment. The reference
+// keeps the count in the low byte and outstanding reads in bits 8 and 9.
+fn expected(state: u64, action: u64, actor: u64, now: u64) -> u64 {
+    let flag = if actor == 0 { 256 } else { 512 };
+    if action == 0 {
+        state | flag
+    } else {
+        if (state & flag) == 0 {
+            state
+        } else {
+            (wrap_add(state, 1) & 255) | ((state ^ flag) & 768)
+        }
+    }
+}
+
+fn visible(state: u64) -> u64 {
+    state & 1023
+}
+
+fn valid(state: u64) -> bool {
+    state < 67108864
+}
+
+model Counter {
+    initial 0;
+    actions 2;
+    actors 2;
+    step update;
+    reference expected;
+    observe visible;
+    invariant valid;
+}

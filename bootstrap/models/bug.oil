@@ -1,0 +1,17 @@
+// Regression fixture. Each actor incorrectly writes back its own stale read.
+fn update(state: u64, action: u64, actor: u64, now: u64) -> u64 {
+    let flag = if actor == 0 { 256 } else { 512 };
+    let saved = if actor == 0 { (state / 1024) & 255 } else { (state / 262144) & 255 };
+    let current = state & 255;
+    if action == 0 {
+        let difference = current ^ saved;
+        let changed = if actor == 0 { wrap_mul(difference, 1024) } else { wrap_mul(difference, 262144) };
+        (state ^ changed) | flag
+    } else {
+        if (state & flag) == 0 {
+            state
+        } else {
+            (state ^ current ^ flag) | (wrap_add(saved, 1) & 255)
+        }
+    }
+}

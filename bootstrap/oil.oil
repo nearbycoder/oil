@@ -1,8 +1,9 @@
 // Oil's freestanding compiler. One pass over declarations. All locations are
 // byte offsets and all patching happens before opening the destination.
 // Workspace: header 0..63, builtins 128..8191, input 10000..272143,
-// tokens 300000..499999, functions 500000..599999, locals 600000..600511,
-// continuations 700000..799999, text image 1000000..4194303.
+// model driver 272145..299997, tokens 300000..499999, functions 500000..599999,
+// locals 600000..600511, continuations 700000..799999, plans 800000..999999,
+// text image 1000000..4194303.
 fn add(x: u64, y: u64) -> u64 {
     wrap_add(x, y)
 }
@@ -256,7 +257,13 @@ fn elf() -> unit needs { native } {
     quad(65536);
     ins("4989e7", "fc030091");
     set(15, branch(true));
-    ins("31ffb83c0000000f05", "000080d2a80b80d2010000d4")
+    // Only a model runner returns an exit status. Unit main always exits 0.
+    if cell(24) == 1 {
+        ins("89c7", "1f2003d5")
+    } else {
+        ins("31ff", "000080d2")
+    };
+    ins("b83c0000000f05", "a80b80d2010000d4")
 }
 
 fn token(i: u64) -> u64 {
@@ -546,7 +553,8 @@ fn lex_byte(p: u64) -> unit needs { native } {
                     if c == 47 && next == 47 {
                         set(20, 5)
                     } else {
-                        if alpha(c) || decimal(c) || c == 34 {
+                        // A leading $ is private to the generated model driver.
+                        if alpha(c) || decimal(c) || c == 34 || (p >= 272145 && c == 36) {
                             let k = if c == 34 {
                                 3
                             } else {
@@ -1442,20 +1450,312 @@ fn step() -> unit needs { native } {
     }
 }
 
-fn compile() -> unit needs { native } {
-    elf();
-    runtime();
-    lex();
-    for turn in range(mul(cell(4), 12)) {
+// The compiler lowers a final model declaration into ordinary checked Oil.
+// Source for the driver uses spare space between user text and the token table.
+// Only identifier and decimal tokens validated below enter the template.
+fn sim_byte(c: u64) -> unit needs { native } {
+    must(cell(23) < 299998, "model driver too large");
+    set(cell(23), c);
+    inc(23)
+}
+
+fn sim_text(s: bytes) -> unit needs { native } {
+    for i in range(len(s)) {
+        sim_byte(byte_or(s, i, 0))
+    }
+}
+
+fn sim_copy(t: u64) -> unit needs { native } {
+    for i in range(size(t)) {
+        sim_byte(getn(pos(t), i))
+    }
+}
+
+fn sim_number(key: bytes, bound: bool) -> u64 needs { native } {
+    need(key);
+    let t = cursor();
+    must(kind(t) == 2, "expected model integer");
+    let value = number(t);
+    must(!bound || (value >= 1 && value <= 100), "expected count in 1..100");
+    inc(5);
+    need(";");
+    t
+}
+
+fn sim_callback(key: bytes, args: u64, ret: u64) -> u64 needs { native } {
+    need(key);
+    let t = ident();
+    let d = find_fn(t);
+    let where = sub(pos(t), 10000);
+    require(d != 0, "unknown model callback", where);
+    require(!is_at(t, "true") && !is_at(t, "false") && !is_at(t, "if") && !is_at(t, "for") && !is_at(t, "fold"), "reserved model callback name", where);
+    require(getn(d, 2) == args && getn(d, 3) == ret, "wrong model callback signature", where);
+    require(getn(d, 4) == 0, "model callback must be pure", where);
+    need(";");
+    t
+}
+
+fn sim_hooks() -> unit needs { native } {
+    need("model");
+    let name = ident();
+    must(size(name) <= 64, "model name too long");
+    need("{");
+    let initial = sim_number("initial", false);
+    let actions = sim_number("actions", true);
+    let actors = sim_number("actors", true);
+    let impl = sim_callback("step", 1111, 1);
+    let spec = sim_callback("reference", 1111, 1);
+    let view = if at_word("observe") {
+        sim_callback("observe", 1, 1)
+    } else {
+        0
+    };
+    let check = sim_callback("invariant", 1, 2);
+    need("}");
+    must(cursor() == cell(4), "model must be the last declaration");
+    set(23, 272145);
+    sim_text("fn $name()->bytes{\"");
+    sim_copy(name);
+    sim_text("\"}");
+    sim_text("fn $prefix()->bytes{\"oil1.");
+    sim_copy(name);
+    sim_text(".\"}");
+    sim_text("fn $initial()->u64{");
+    sim_copy(initial);
+    sim_text("}");
+    sim_text("fn $actions()->u64{");
+    sim_copy(actions);
+    sim_text("}");
+    sim_text("fn $actors()->u64{");
+    sim_copy(actors);
+    sim_text("}");
+    sim_text("fn $actor(v:u64)->u64{v%");
+    sim_copy(actors);
+    sim_text("}");
+    sim_text("fn $action(v:u64)->u64{v%");
+    sim_copy(actions);
+    sim_text("}");
+    sim_text("fn $step(s:u64,a:u64,i:u64,t:u64)->u64{");
+    sim_copy(impl);
+    sim_text("(s,a,i,t)}");
+    sim_text("fn $reference(s:u64,a:u64,i:u64,t:u64)->u64{");
+    sim_copy(spec);
+    sim_text("(s,a,i,t)}");
+    sim_text("fn $observe(s:u64)->u64{");
+    if view != 0 {
+        sim_copy(view)
+    };
+    sim_text("(s)}");
+    sim_text("fn $invariant(s:u64)->bool{");
+    sim_copy(check);
+    sim_text("(s)}")
+}
+
+// Embed the runner in the compiler so it works in an empty directory.
+// Every emitted line passes through the same checker as application code.
+fn sim_driver() -> unit needs { native } {
+    // All schedules are explicit. Cells 0..5 hold time, system, reference,
+    // error kind, consumed count and generator stream. Cells 6..7 track
+    // shrinking, 8..12 hold options and totals, 16..18 detect duplicate
+    // options, and 32..287 store the event sequence.
+    sim_text("fn $set(i:u64, x:u64)->unit needs{native} { let ignored = put_cell(i,x); } ");
+    sim_text("fn $event(i:u64)->u64 needs{native} { cell(wrap_add(32,i)) } ");
+    sim_text("fn $store(i:u64, x:u64)->unit needs{native} { $set(wrap_add(32,i),x) } ");
+    sim_text("fn $bad(message:bytes, at:u64)->unit needs{native} { let ignored=fault(message,at); } ");
+    // SplitMix64. Each event consumes three words in actor, action, delay order.
+    sim_text("fn $draw()->u64 needs{native} { ");
+    sim_text("    let n=wrap_add(cell(5),11400714819323198485); ");
+    sim_text("    $set(5,n); ");
+    sim_text("    let a=wrap_mul(n ^ (n/1073741824),13787848793156543929); ");
+    sim_text("    let b=wrap_mul(a ^ (a/134217728),10723151780598845931); ");
+    sim_text("    b ^ (b/2147483648) ");
+    sim_text("} ");
+    sim_text("fn $generate(n:u64)->unit needs{native} { ");
+    sim_text("    for i in range(n) { ");
+    sim_text("        let actor=$actor($draw()); ");
+    sim_text("        let action=$action($draw()); ");
+    sim_text("        let delay=$draw() % 10; ");
+    sim_text("        $store(i,wrap_add(wrap_mul(actor,1000),wrap_add(wrap_mul(action,10),delay))) ");
+    sim_text("    } ");
+    sim_text("} ");
+    // Check the initial state as well as each transition. An invariant
+    // failure takes priority when the same event also causes a mismatch.
+    sim_text("fn $check()->unit needs{native} { ");
+    sim_text("    $set(3,if !$invariant(cell(1)) { 1 } else { if $observe(cell(1)) != cell(2) { 2 } else { 0 } }) ");
+    sim_text("} ");
+    sim_text("fn $snapshot()->unit needs{native,stdout} { ");
+    sim_text("    write(\",\\\"state\\\":\\\"\"); write(cell(1)); write(\"\\\",\\\"observed\\\":\\\"\"); write($observe(cell(1))); ");
+    sim_text("    write(\"\\\",\\\"expected\\\":\\\"\"); write(cell(2)); write(\"\\\"}\") ");
+    sim_text("} ");
+    sim_text("fn $run(n:u64, omit:u64, trace:bool)->u64 needs{native,stdout} { ");
+    sim_text("    $set(0,0); $set(1,$initial()); $set(2,$observe(cell(1))); $set(4,0); ");
+    sim_text("    $check(); ");
+    sim_text("    if trace { write(\"[{\\\"time\\\":0\"); $snapshot() }; ");
+    sim_text("    for i in range(n) { ");
+    sim_text("        if cell(3)==0 && i!=omit { ");
+    sim_text("            let e=$event(i); ");
+    sim_text("            let actor=e/1000; ");
+    sim_text("            let action=(e/10)%100; ");
+    sim_text("            let now=wrap_add(cell(0),e%10); ");
+    sim_text("            $set(0,now); ");
+    sim_text("            $set(1,$step(cell(1),action,actor,now)); ");
+    sim_text("            $set(2,$reference(cell(2),action,actor,now)); ");
+    sim_text("            $set(4,wrap_add(cell(4),1)); ");
+    sim_text("            $check(); ");
+    sim_text("            if trace { ");
+    sim_text("                write(\",{\\\"time\\\":\"); write(now); write(\",\\\"actor\\\":\"); write(actor); ");
+    sim_text("                write(\",\\\"action\\\":\"); write(action); $snapshot() ");
+    sim_text("            } ");
+    sim_text("        } ");
+    sim_text("    }; ");
+    sim_text("    if trace { write(\"]\") }; ");
+    sim_text("    cell(3) ");
+    sim_text("} ");
+    // Remove one event at a time, preserving the failure kind. Restart on
+    // deletion, drop any suffix after the new failure and bound retry cost.
+    sim_text("fn $shrink(n:u64, reason:u64)->u64 needs{native,stdout} { ");
+    sim_text("    $set(6,n); $set(7,0); ");
+    sim_text("    for attempt in range(512) { ");
+    sim_text("        let size=cell(6); ");
+    sim_text("        let index=cell(7); ");
+    sim_text("        if index<size { ");
+    sim_text("            if $run(size,index,false)==reason { ");
+    sim_text("                for k in range(wrap_sub(wrap_sub(size,index),1)) { ");
+    sim_text("                    let at=wrap_add(index,k); ");
+    sim_text("                    $store(at,$event(wrap_add(at,1))) ");
+    sim_text("                }; ");
+    sim_text("                $set(6,cell(4)); $set(7,0) ");
+    sim_text("            } else { $set(7,wrap_add(index,1)) } ");
+    sim_text("        } ");
+    sim_text("    }; ");
+    sim_text("    cell(6) ");
+    sim_text("} ");
+    // Replay version 1 stores fixed width decimal AA CC D events.
+    sim_text("fn $token(n:u64)->unit needs{native,stdout} { ");
+    sim_text("    write($prefix()); ");
+    sim_text("    for i in range(n) { ");
+    sim_text("        let v=$event(i); ");
+    sim_text("        write(v/10000); write((v/1000)%10); write((v/100)%10); write((v/10)%10); write(v%10) ");
+    sim_text("    } ");
+    sim_text("} ");
+    sim_text("fn $parse(s:bytes, start:u64, n:u64)->u64 needs{native} { ");
+    sim_text("    if n==0 || n>20 { $bad(\"expected 1..20 decimal digits, got\",n) }; ");
+    sim_text("    fold i in range(n) with v=0 { ");
+    sim_text("        let d=wrap_sub(byte_or(s,wrap_add(start,i),0),48); ");
+    sim_text("        if d>9 || v>1844674407370955161 || (v==1844674407370955161 && d>5) { $bad(\"invalid u64 at byte\",wrap_add(start,i)) }; ");
+    sim_text("        wrap_add(wrap_mul(v,10),d) ");
+    sim_text("    } ");
+    sim_text("} ");
+    sim_text("fn $read(token:bytes)->u64 needs{native} { ");
+    sim_text("    let p=$prefix(); ");
+    sim_text("    let start=len(p); ");
+    sim_text("    let n=wrap_sub(len(token),start); ");
+    sim_text("    if len(token)<start || n>1280 || n%5!=0 { $bad(\"bad replay length\",len(token)) }; ");
+    sim_text("    for j in range(start) { ");
+    sim_text("        if byte_or(token,j,0)!=byte_or(p,j,0) { $bad(\"wrong replay version or model at byte\",j) } ");
+    sim_text("    }; ");
+    sim_text("    for i in range(n/5) { ");
+    sim_text("        let e=$parse(token,wrap_add(start,wrap_mul(i,5)),5); ");
+    sim_text("        if e/1000>=$actors() || (e/10)%100>=$actions() { $bad(\"invalid actor or action at event\",i) }; ");
+    sim_text("        $store(i,e) ");
+    sim_text("    }; ");
+    sim_text("    n/5 ");
+    sim_text("} ");
+    sim_text("fn $trace(n:u64)->unit needs{native,stdout} { ");
+    sim_text("    write(\",\\\"replay\\\":\\\"\"); $token(n); write(\"\\\",\\\"trace\\\":\"); ");
+    sim_text("    let reason=$run(n,n,true); ");
+    sim_text("    if reason!=0 { ");
+    sim_text("        write(\",\\\"failure\\\":\\\"\"); ");
+    sim_text("        write(if reason==1 { \"invariant\" } else { \"mismatch\" }); write(\"\\\"\") ");
+    sim_text("    } ");
+    sim_text("} ");
+    // Each run resets both machines. Only the generator advances across runs.
+    sim_text("fn $driver()->u64 needs{native,args,stdout} { ");
+    sim_text("    let replay=equal(arg(0),\"--replay\"); ");
+    sim_text("    if argc()%2!=0 || argc()>6 || (replay && argc()!=2) { $bad(\"expected --replay TOKEN or --seed N --runs N --steps N, argument count\",argc()) }; ");
+    sim_text("    $set(8,1); $set(9,100); $set(10,32); ");
+    sim_text("    if !replay { ");
+    sim_text("        for i in range(argc()/2) { ");
+    sim_text("            let key=arg(wrap_mul(2,i)); ");
+    sim_text("            let s=arg(wrap_add(wrap_mul(2,i),1)); ");
+    sim_text("            let slot=if equal(key,\"--seed\"){8}else{if equal(key,\"--runs\"){9}else{if equal(key,\"--steps\"){10}else{0}}}; ");
+    sim_text("            if slot==0 || cell(wrap_add(8,slot))!=0 { $bad(\"unknown or repeated option at index\",wrap_mul(i,2)) }; ");
+    sim_text("            $set(wrap_add(8,slot),1); ");
+    sim_text("            $set(slot,$parse(s,0,len(s))) ");
+    sim_text("        } ");
+    sim_text("    }; ");
+    sim_text("    if cell(9)==0 || cell(9)>4096 { $bad(\"expected runs 1..4096, got\",cell(9)) }; ");
+    sim_text("    if cell(10)==0 || cell(10)>256 { $bad(\"expected steps 1..256, got\",cell(10)) }; ");
+    sim_text("    let steps=if replay { $read(arg(1)) } else { cell(10) }; ");
+    sim_text("    let runs=if replay { 1 } else { cell(9) }; ");
+    sim_text("    $set(5,cell(8)); ");
+    sim_text("    for run_id in range(runs) { ");
+    sim_text("        if cell(3)==0 { ");
+    sim_text("            if !replay { $generate(steps) }; ");
+    sim_text("            let result_code=$run(steps,steps,false); ");
+    sim_text("            $set(11,wrap_add(run_id,1)); ");
+    sim_text("            $set(12,wrap_add(cell(12),cell(4))) ");
+    sim_text("        } ");
+    sim_text("    }; ");
+    sim_text("    let why=cell(3); ");
+    sim_text("    let length=cell(4); ");
+    sim_text("    write(\"{\\\"schema\\\":\\\"oil.model.v1\\\",\\\"model\\\":\\\"\"); write($name()); ");
+    sim_text("    write(\"\\\",\\\"ok\\\":\"); write(if why==0 { \"true\" } else { \"false\" }); ");
+    sim_text("    write(\",\\\"runs\\\":\"); write(cell(11)); write(\",\\\"checkedSteps\\\":\"); write(cell(12)); ");
+    sim_text("    if replay { $trace(steps) } else { ");
+    sim_text("        write(\",\\\"seed\\\":\\\"\"); write(cell(8)); write(\"\\\",\\\"stepsPerRun\\\":\"); write(steps); ");
+    sim_text("        if why!=0 { ");
+    sim_text("            write(\",\\\"originalReplay\\\":\\\"\"); $token(length); write(\"\\\"\"); ");
+    sim_text("            let reduced=$shrink(length,why); ");
+    sim_text("            write(\",\\\"shrinkComplete\\\":\"); write(if cell(7)==reduced { \"true\" } else { \"false\" }); ");
+    sim_text("            $trace(reduced) ");
+    sim_text("        } ");
+    sim_text("    }; ");
+    sim_text("    print(\"}\"); ");
+    sim_text("    if why==0 { 0 } else { 1 } ");
+    sim_text("} ");
+}
+
+fn declarations(user: bool) -> unit needs { native } {
+    let limit = cell(4);
+    let first = cursor();
+    for turn in range(mul(sub(limit, first), 12)) {
         if cell(8) == 0 {
-            if cursor() < cell(4) {
+            if cursor() < limit && (!user || !at_word("model")) {
                 header()
             }
         } else {
             step()
         }
     };
-    must(cell(8) == 0 && cursor() == cell(4), "incomplete program");
+    must(cell(8) == 0 && (cursor() == limit || (user && at_word("model"))), "incomplete program")
+}
+
+fn compile() -> unit needs { native } {
+    elf();
+    runtime();
+    lex();
+    declarations(true);
+    if at_word("model") {
+        sim_hooks();
+        if cell(24) != 0 {
+            // Replace the user EOF. Keep function descriptors, names and
+            // source offsets intact while checking the private driver.
+            sim_driver();
+            dec(4);
+            set(20, 0);
+            for i in range(sub(cell(23), 272145)) {
+                lex_byte(add(272145, i))
+            };
+            tok(cell(23), 0, 0);
+            declarations(false);
+            set(11, getn(by_label("$driver"), 1))
+        } else {
+            must(cell(11) != 0, "use oil model to build a model without main")
+        }
+    } else {
+        must(cell(24) != 1, "missing model")
+    };
     must(cell(11) != 0, "missing main");
     link(cell(15), cell(11), true);
     patch(96, pc());
@@ -1464,14 +1764,21 @@ fn compile() -> unit needs { native } {
 
 fn main() -> unit needs { native, args, fs, stdin, stdout } {
     let checking = equal(arg(0), "check");
-    let building = equal(arg(0), "build");
+    // Command mode in cell 24: build = 0, model = 1, check = 2.
+    if equal(arg(0), "model") {
+        set(24, 1)
+    };
+    if checking {
+        set(24, 2)
+    };
+    let building = equal(arg(0), "build") || cell(24) == 1;
     let explicit = building && equal(arg(sub(argc(), 2)), "--target");
     let end = if explicit {
         sub(argc(), 2)
     } else {
         argc()
     };
-    require(argc() == 0 || (checking && argc() >= 2) || (building && end >= 4 && equal(arg(sub(end, 2)), "-o")), "usage: oil build sources... -o destination [--target linux-arm64] or oil check sources...", 0);
+    require(argc() == 0 || (checking && argc() >= 2) || (building && end >= 4 && equal(arg(sub(end, 2)), "-o")), "usage: oil build|model sources... -o destination [--target linux-arm64] or oil check sources...", 0);
     if explicit {
         let target = arg(add(end, 1));
         require(equal(target, "linux-x64") || equal(target, "linux-arm64"), "unsupported target", 0);

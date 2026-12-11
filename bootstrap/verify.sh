@@ -69,6 +69,7 @@ printf 'fn main()->unit needs {native,stdout} { let x=write_cells(4194303,2); }'
 rc=0
 "$d/span" >"$d/bytes" || rc=$?
 test "$rc" = 2 && test ! -s "$d/bytes" || exit 1
+models/verify.sh "$d/third" "$host"
 if [[ -n ${QEMU_AARCH64:-} ]]; then
     "$QEMU_AARCH64" "$d/linux-arm64" build effects.oil -o "$d/effects-arm" --target linux-arm64
     test "$("$QEMU_AARCH64" "$d/effects-arm")" = "$expected"
@@ -78,5 +79,6 @@ if [[ -n ${QEMU_AARCH64:-} ]]; then
     test "$("$QEMU_AARCH64" "$d/arm-demo" test)" = $'42\nOil'
     "$QEMU_AARCH64" "$d/from-arm" build oil.oil -o "$d/back" --target linux-x64
     cmp "$d/back" "$d/linux-x64"
+    models/verify.sh "$d/from-arm" linux-arm64 "$QEMU_AARCH64"
 fi
 echo "Verified Oil self-build and executable behavior on $host"

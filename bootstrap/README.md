@@ -25,6 +25,24 @@ mode 0755 subject to umask. With no arguments the compiler reads stdin and
 writes a binary to stdout. Invalid programs exit 2 before output creation.
 An I/O error while writing can leave a partial file.
 
+## Deterministic simulation and model-based testing
+
+`oil model` compiles a [model declaration](models/README.md) into a standalone
+test executable. It generates actor schedules, advances a virtual clock, and
+checks each transition against an invariant and a reference implementation.
+Failures include a shortened replay token and a JSON trace.
+
+From the bootstrap directory on Linux x64, try a counter with a lost update.
+
+```sh
+./seeds/oil-linux-x64 model models/bug.oil models/counter.oil -o ./counter-test
+./counter-test --seed 42
+```
+
+That example deliberately exits 1. The [walkthrough](models/README.md)
+replays the four actions against the repair and shows how to test a lease
+deadline with a simulated clock.
+
 ## Verification and provenance
 
 [verify.sh](verify.sh) checks checksums, ELF segments, three generations,
