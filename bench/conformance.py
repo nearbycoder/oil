@@ -1,6 +1,7 @@
 """Compare real CLI executables to native references on trusted, isolated input fixtures."""
 
 import argparse
+import hashlib
 import json
 import os
 import subprocess
@@ -56,13 +57,17 @@ def experiment(name, case, native_only):
         }
 
 
-def run(only, native_only):
+def run(only, native_only, pattern=None):
     report = {}
     for path in sorted(SUITE.glob("*.json")):
         tool = path.stem.split("-")[0]
         if only and tool not in only:
             continue
         cases = json.loads(path.read_text())
+        if pattern:
+            cases = [spec for spec in cases if pattern.casefold() in spec["name"].casefold()]
+            if not cases:
+                continue
         failures = {}
         seen = set()
         for spec in cases:
@@ -74,6 +79,8 @@ def run(only, native_only):
             if issue:
                 failures[name] = issue
         report[path.stem] = {
+            "cases_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+            "reference": PEERS[tool],
             "total": len(cases),
             "passed": len(cases) - len(failures),
             "failures": failures,
@@ -90,8 +97,14 @@ if __name__ == "__main__":
         "--native-only", action="store_true", help="validate recorded statuses without running Oil"
     )
     parser.add_argument("--json", action="store_true")
+    parser.add_argument("--case", help="only run names containing this substring")
+    parser.add_argument(
+        "--baseline", type=Path, help="fail if new differences appear or the case set changed"
+    )
     args = parser.parse_args()
-    results = run(args.tool, args.native_only)
+    if args.baseline and (args.case or args.native_only or args.tool):
+        parser.error("baseline comparison requires the full suite")
+    results = run(args.tool, args.native_only, args.case)
     if args.json:
         print(json.dumps(results, indent=2))
     else:
@@ -99,4 +112,20 @@ if __name__ == "__main__":
             print(f"{name}: {group['passed']}/{group['total']}")
             for case, failure in group["failures"].items():
                 print(" ", case, failure)
-    raise SystemExit(int(any(row["failures"] for row in results.values())))
+    if args.baseline:
+        baseline = json.loads(args.baseline.read_text())
+        if results.keys() != baseline.keys():
+            raise SystemExit("Suite membership changed")
+        for group, row in results.items():
+            prior = baseline[group]
+            if prior["cases_sha256"] != row["cases_sha256"]:
+                raise SystemExit(f"Fixture changes in {group} require a new baseline")
+            for case, failure in row["failures"].items():
+                if (
+                    prior["failures"].get(case) != failure
+                    or failure.get("error")
+                    or failure.get("actual", 0) < 0
+                ):
+                    raise SystemExit(f"Regression in {group}, {case}")
+    else:
+        raise SystemExit(int(any(row["failures"] for row in results.values())))
