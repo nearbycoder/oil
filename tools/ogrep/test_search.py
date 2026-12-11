@@ -427,6 +427,24 @@ def verify():
             for flags in [[], ["count"], ["line-number"]]:
                 fixed("ab", *flags)
 
+        # Exercise every vector alignment and the end of the read block.
+        # Count a matching row only once even if it contains overlapping
+        # matches or spans multiple vectors before reaching its delimiter.
+        for pattern in ["aa", "aaa", "abcd", "油", "🛢"]:
+            literal = pattern.encode()
+            rows = b"".join(
+                (b"!" * i + literal * 4 + b"\n\n" + literal[:-1] + b"\n").ljust(128, b"\n")
+                for i in range(64)
+            )
+            for split in range(1, len(literal)):
+                regular.write_bytes(
+                    rows.ljust(65536 - split, b"\n") + literal + b"!" * 80000 + b"\n" + literal
+                )
+                fixed(pattern, "count")
+            for prefix in [62, 63, 64]:
+                regular.write_bytes(b"!" * prefix + literal)
+                fixed(pattern, "count")
+
         regular.write_bytes(b"  needle long\nneedle\n  needle")
         for flags in [["trim"], ["max-columns=8"], ["max-columns=8", "max-columns-preview"]]:
             fixed("needle", "line-number", *flags)

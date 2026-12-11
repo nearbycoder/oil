@@ -1667,13 +1667,71 @@ static o_bool og_can_filter(FILE *f) {
         og.invert || og.multiline || og.quiet || og.only || og.column || og.offset || og.vimgrep ||
         og.heading || og.replacement || og.null_data || og.crlf || og.before || og.after ||
         og.passthru || og.stop || og.limited || (og.mode != OG_LINES && og.mode != OG_COUNT) ||
-        memchr(og.patterns[0].text, 0, og.patterns[0].size))
+        memchr(og.patterns[0].text, 0, og.patterns[0].size) ||
+        memchr(og.patterns[0].text, '\n', og.patterns[0].size))
         return 0;
     struct stat st;
     return fstat(fileno(f), &st) == 0 && S_ISREG(st.st_mode);
 }
 
 #ifdef __x86_64__
+// Count rows containing a short literal, including overlapping hits. All
+// shifted loads stay inside the input. At least one trailing byte remains
+// to close a final unterminated row, even after a full vector of starts.
+__attribute__((target("avx512bw,popcnt"))) static o_num
+og_count_short(FILE *f, unsigned char *p, size_t cap, o_bytes pattern) {
+    const __m512i first = _mm512_set1_epi8(pattern.p[0]);
+    const __m512i second = _mm512_set1_epi8(pattern.p[1]);
+    const __m512i third = _mm512_set1_epi8(pattern.n >= 3 ? pattern.p[2] : 0);
+    const __m512i fourth = _mm512_set1_epi8(pattern.n >= 4 ? pattern.p[3] : 0);
+    const o_bool split_nul = !og.text && f == stdin;
+    o_num rows = 0;
+    uint64_t carry = 0;
+    size_t kept = 0;
+    for (;;) {
+        size_t n = kept + fread_unlocked(p + kept, 1, cap - kept, f);
+        if (ferror(f)) {
+            og_error("input read failed");
+            return rows;
+        }
+        size_t i = 0;
+        for (; n - i >= 63 + pattern.n; i += 64) {
+            __m512i a = _mm512_loadu_si512(p + i);
+            uint64_t lf = _mm512_cmpeq_epi8_mask(a, _mm512_set1_epi8('\n'));
+            if (split_nul)
+                lf |= _mm512_cmpeq_epi8_mask(a, _mm512_setzero_si512());
+            uint64_t hits = _mm512_cmpeq_epi8_mask(a, first) &
+                            _mm512_cmpeq_epi8_mask(_mm512_loadu_si512(p + i + 1), second);
+            if (pattern.n >= 3)
+                hits &= _mm512_cmpeq_epi8_mask(_mm512_loadu_si512(p + i + 2), third);
+            if (pattern.n >= 4)
+                hits &= _mm512_cmpeq_epi8_mask(_mm512_loadu_si512(p + i + 3), fourth);
+            // A hit starts a carry, non-LF bytes propagate it and an LF clears
+            // it. Hits and LF are disjoint, so a set sum bit at LF means that
+            // line matched at least once. Retain overflow across vectors.
+            __uint128_t sum = (__uint128_t)hits + ~lf + carry;
+            rows += __builtin_popcountll((uint64_t)sum & lf);
+            carry = sum >> 64;
+        }
+        if (feof(f)) {
+            for (; i < n; ++i) {
+                if (p[i] == '\n' || (split_nul && p[i] == 0)) {
+                    rows += carry;
+                    carry = 0;
+                } else if (!carry && n - i >= pattern.n &&
+                           !memcmp(p + i, pattern.p, pattern.n)) {
+                    carry = 1;
+                }
+            }
+            return rows + carry;
+        }
+        // Only the untested starts and the open row's carry cross a read
+        // boundary. Even a multi-gigabyte row needs no extra storage.
+        kept = n - i;
+        memmove(p, p + i, kept);
+    }
+}
+
 // Scan 64 possible starts and their line breaks together. The shifted load
 // needs one extra byte. The caller checks the full literal, including tails.
 __attribute__((target("avx512bw,popcnt"))) static size_t
@@ -1722,8 +1780,8 @@ static void og_filter(FILE *f, o_bytes path, o_num *count) {
     const o_bool plain = !og.filename && !og.match_sep.p && !og.trim && !og.columns;
 #ifdef __x86_64__
     const o_bool numbered = display && og.number;
-    const o_bool use_avx512 =
-        numbered && __builtin_cpu_supports("avx512bw") && __builtin_cpu_supports("popcnt");
+    const o_bool wide = __builtin_cpu_supports("avx512bw") && __builtin_cpu_supports("popcnt");
+    const o_bool use_avx512 = numbered && wide;
     const o_bool use_avx2 = __builtin_cpu_supports("avx2") && __builtin_cpu_supports("popcnt");
 #endif
     size_t cap = 65536, kept = 0;
@@ -1737,6 +1795,12 @@ static void og_filter(FILE *f, o_bytes path, o_num *count) {
     // We already buffer complete blocks. Avoid a second stdio buffer and
     // the copies it incurs when a retained row makes a read uneven.
     (void)setvbuf(f, NULL, _IONBF, 0);
+#ifdef __x86_64__
+    if (!display && pattern.n <= 4 && wide) {
+        *count += og_count_short(f, storage, cap, pattern);
+        goto done;
+    }
+#endif
     for (;;) {
         unsigned char *buf = storage + OG_PREFIX_SPACE;
         size_t n = kept + fread_unlocked(buf + kept, 1, cap - kept, f);
