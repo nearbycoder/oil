@@ -9,16 +9,25 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 
 
-def compare(root, *args, stdin=b""):
+CHECKS = 0
+
+
+def compare(root, *args, stdin=b"", env=None, reset=None):
+    global CHECKS
+    CHECKS += 1
     options = dict(input=stdin, capture_output=True, timeout=20, cwd=root,
                    env={k: v for k, v in os.environ.items() if k in ("PATH", "LD_LIBRARY_PATH")}
-                   | {"LC_ALL": "C"})
+                   | {"LC_ALL": "C", "TZ": "UTC"} | (env or {}))
+    if reset:
+        reset()
     expected = subprocess.run(["du", *args], **options)
+    if reset:
+        reset()
     actual = subprocess.run([*sys.argv[1:], *args], **options)
     assert actual.returncode == expected.returncode and actual.stdout == expected.stdout, (
         args, actual.returncode, expected.returncode, actual.stderr[:150], expected.stderr[:150],
         actual.stdout[:500], expected.stdout[:500])
-    if expected.returncode:
+    if expected.returncode or b"warning:" in expected.stderr:
         assert actual.stderr, args
 
 
@@ -85,6 +94,38 @@ def scales(root):
         compare(root, "-abc", "--max-depth=" + depth, "data")
         compare(root, "-bLd" + depth, "data")
         compare(root, "-s", "-d", depth, "data")
+
+
+def options(root):
+    for opt in ("-B", "-d", "-t"):
+        for value in ("h", "hu", "s", "'s", "'h", "'4", "   8", "+8", "-0", "-00",
+                      "+K", " K", "0b10", "0B100", "0b2", "-0b1", "  +3", "+0xF", "  -2",
+                      "  -0", "0x", "0b", "1K", "08", "0KB", " 1KB"):
+            compare(root, "-b", opt, value, "sibling")
+    required = {"block-size": "1", "max-depth": "1", "threshold": "-1K", "exclude": "*.tmp",
+                "exclude-from": "ignore", "files0-from": "list"}
+    switches = ("all", "summarize", "apparent-size", "bytes", "count-links", "dereference",
+                "dereference-args", "no-dereference", "separate-dirs", "total", "null",
+                "one-file-system", "inodes", "human-readable", "si")
+    for name in [*required, *switches]:
+        for n in range(1, len(name) + 1):
+            option = "--" + name[:n]
+            if name in required:
+                option += "=" + required[name]
+            compare(root, option, *([] if name == "files0-from" else ["sibling"]))
+    for name in switches:
+        compare(root, "--" + name + "=1", "data")
+    for key in ("DU_BLOCK_SIZE", "BLOCK_SIZE", "BLOCKSIZE"):
+        for value in ("", "1", "2K", "KiB", "kB", "7", "human", "si", "000", "bad",
+                      "3B", "8K-invalid", "18446744073709551616"):
+            compare(root, "-A", "sibling", env={key: value})
+    for env in ({"DU_BLOCK_SIZE": "3", "BLOCK_SIZE": "5", "BLOCKSIZE": "2"},
+                {"BLOCK_SIZE": "13", "BLOCKSIZE": "2"}, {"POSIXLY_CORRECT": ""},
+                {"POSIXLY_CORRECT": "1", "DU_BLOCK_SIZE": "7"},
+                {"DU_BLOCK_SIZE": "", "BLOCK_SIZE": "9", "POSIXLY_CORRECT": "1"}):
+        for args in [("-A", "sibling"), ("-A", "sibling", "-c"), ("-b", "sibling"),
+                     ("-k", "sibling"), ("-A", "-B4", "sibling"), ("-A", "--inodes", "data")]:
+            compare(root, *args, env=env)
 
 
 def lists(root):
@@ -195,8 +236,9 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         paths(Path(tmp))
         lists(Path(tmp))
+        options(Path(tmp))
         deep(Path(tmp))
         scales(Path(tmp))
         limits(Path(tmp))
     lab_cases()
-    print("Verified GNU du traversal, links, depth, byte paths and errors")
+    print(f"Verified {CHECKS} comparisons with GNU du")

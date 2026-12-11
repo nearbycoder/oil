@@ -36,7 +36,11 @@ cells, or 4,120,208 with `-l`. No directory descriptors stay open
 between calls.
 Use stable trees because names can change between metadata reads and
 opening a directory. The command reports exhaustion, without spilling to
-disk. Display units default to 1,024 bytes and do not read the environment.
+disk. Display units default to 1,024 bytes. The first of `DU_BLOCK_SIZE`,
+`BLOCK_SIZE` and `BLOCKSIZE` in the environment supplies an alternate
+default. Explicit switches override the environment. Setting
+`POSIXLY_CORRECT` changes the fallback to 512 bytes and stops option
+parsing at the first operand. Long options accept unique prefixes.
 `-B` accepts positive integers and binary or decimal units through
 exabytes, including `-B2KiB`, `-B1KB` and `-BM`. Use `-h` or `--si` for
 human-readable values. Thresholds apply to raw sizes before display
@@ -53,8 +57,7 @@ Oversized names produce a diagnostic and the walk continues with the next
 name. Exclusions share the listing workspace. Patterns support literal
 bytes, `*`, `?`, backslash
 escaping, bracket sets, ranges and POSIX classes in the C locale. Other
-locale-specific matching, timestamps and abbreviated long flags remain
-outside the supported subset.
+locales and timestamps remain outside the supported subset.
 
 ## Streaming metadata
 
