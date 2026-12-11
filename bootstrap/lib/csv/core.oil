@@ -76,3 +76,10 @@ fn csv_separate(reader: u64, start: u64, size: u64) -> bool needs { native } {
     let end = wrap_mul(wrap_add(used, 7) / 8, 8);
     csv_span(start, size) && !csv_overlap(first, wrap_sub(end, first), start, size)
 }
+
+// Both I/O adapters reserve eight header cells before their packed page.
+export fn csv_page_space(capacity: u64) -> result {
+    if capacity == 0 || capacity > 33554368 { err(1) } else {
+        ok(wrap_add(8, wrap_add(capacity, 7) / 8) & 8388607)
+    }
+}

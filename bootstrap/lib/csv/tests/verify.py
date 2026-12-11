@@ -63,6 +63,11 @@ def main():
             for cap in range(1, 9):
                 run(cmd, [str(cap)], b'"a""b\n",\0,\r\n\nx')
                 run(cmd, [str(cap), "bad"], b'"xy')
+        for cmd in build(folder, "tests/sink.oil", "core", "reader", "writer", "rows",
+                         "sink", "tests/assertions").values():
+            run(cmd, output=b'",",x\r\n' * 2)
+            with open("/dev/full", "wb") as full:
+                subprocess.run([*cmd, "bad"], stdout=full, check=True, timeout=10)
         print("CSV checks passed on", ", ".join(RUNNERS))
 
 

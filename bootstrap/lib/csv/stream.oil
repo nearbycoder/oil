@@ -2,14 +2,9 @@
 // one packed input page. Its owner also keeps a separate reader alive.
 // 0 signature, 1 reader, 2 capacity, 3 cursor, 4 page size, 5 outcome
 // (reading/ready/end/fail), 6 error, 7 observed EOF.
-export fn csv_stream_space(capacity: u64) -> result {
-    if capacity == 0 || capacity > 33554368 { err(1) } else {
-        ok(wrap_add(8, wrap_add(capacity, 7) / 8) & 8388607)
-    }
-}
 
 fn csv_stream_valid(stream: u64, reader: u64, capacity: u64) -> bool needs { native } {
-    match csv_stream_space(capacity) {
+    match csv_page_space(capacity) {
         ok(n) {
             stream <= wrap_sub(4194304, n) && csv_valid(reader) &&
                 csv_separate(reader, wrap_mul(stream, 8), wrap_mul(n, 8))
@@ -25,7 +20,7 @@ fn csv_attach(stream: u64, reader: u64, capacity: u64) -> result needs { native 
             csv_put(stream, 1, reader);
             csv_put(stream, 2, capacity);
             for i in range(5) { csv_put(stream, 3 + i, 0) };
-            csv_stream_space(capacity)
+            csv_page_space(capacity)
         }
     }
 }

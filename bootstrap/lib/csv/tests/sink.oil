@@ -1,0 +1,30 @@
+fn main() -> unit needs { native, args, stdout } {
+    let sink = 4194295;
+    let reader = 16;
+    reject(csv_sink_init(sink, 44, false, false, 0), 1);
+    reject(csv_sink_init(sink, 44, false, false, 9), 1);
+    reject(csv_sink_init(sink, 10, false, false, 8), 1);
+    reject(csv_flush(18446744073709551615), 1);
+    expect(value(csv_sink_init(sink, 44, true, false, 7)), 9);
+    let init = value(csv_init(reader, 9, 2, 8));
+    reject(csv_write(sink, reader), 2);
+    let text = ",\tx\nabcdefg\n";
+    for i in range(len(text)) { let saved = packed_set(i, byte_or(text, i, 0)); };
+    expect(value(csv_feed(reader, 0, 4, false)), 4);
+    expect(value(csv_write(sink, reader)), 7);
+    if equal(arg(0), "bad") {
+        reject(csv_write(sink, reader), 284);
+        reject(csv_flush(sink), 284);
+        reject(csv_write(sink, reader), 284);
+        process_exit(0)
+    };
+    expect(value(csv_write(sink, reader)), 7);
+    expect(value(csv_feed(reader, 4, 8, false)), 8);
+    reject(csv_write(sink, reader), 8);
+    expect(value(csv_flush(sink)), 7);
+    expect(value(csv_flush(sink)), 0);
+    let second = value(csv_sink_init(32, 44, false, false, 16));
+    // Reinitializing the sink inside the reader's offset table is invalid
+    // ownership. csv_write detects the overlap before reading those offsets.
+    reject(csv_write(32, reader), 1)
+}
