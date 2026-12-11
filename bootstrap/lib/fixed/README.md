@@ -220,3 +220,10 @@ turns. One tick is 0.00036 degrees.
   angle in [−0.5, 0.5] turns, with +0.5 on the negative x axis. They
   reject a zero vector with error 3. The comparison uses 18 bisection
   steps on half-tick angles. Allow one tick of angular error.
+* `fixed_rotate_x(x, y, cx, cy, angle)` and `fixed_rotate_y` with the same
+  arguments rotate a point around a pivot. Positive angles move +x
+  toward +y. Both calls need the original x and y. They use 12-place
+  coefficients so long radii retain precision. Quarter turns are exact.
+  For other angles the tests allow one tick on offsets up to 10,000
+  units and 32 ticks across the entire range. A rotated coordinate outside
+  the range returns error 2 independently for each axis.

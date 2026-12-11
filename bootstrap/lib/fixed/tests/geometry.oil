@@ -68,5 +68,9 @@ fn main() -> unit needs { args, stdout } {
             probe_emit(fixed_atan2(b, a));
             probe_emit(fixed_heading(a, b, c, d))
         };
+        if equal(group, "rotation") {
+            probe_emit(fixed_rotate_x(a, b, c, d, e));
+            probe_emit(fixed_rotate_y(a, b, c, d, e))
+        };
     }
 }

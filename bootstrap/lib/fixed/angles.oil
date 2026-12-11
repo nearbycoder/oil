@@ -152,3 +152,39 @@ export fn fixed_heading(ax: u64, ay: u64, bx: u64, by: u64) -> result {
         fixed_heading_ticks(fixed_gap(ax, bx), fixed_gap(ay, by), bx < ax, by < ay)
     }
 }
+
+// Retain 12-place coefficients until after rotation. A signed offset is
+// at most 2*10^12 ticks, so its product in millionths of a tick fits in
+// 2*10^18. Bias each term by that amount before adding the pivot.
+fn fixed_spin_term(value: u64, center: u64, phase: u64) -> u64 {
+    let magnitude = fixed_wave_product(fixed_gap(value, center), fixed_wave_magnitude(phase));
+    if (value < center) != (phase >= 500000) {
+        wrap_sub(2000000000000000000, magnitude)
+    } else {
+        wrap_add(2000000000000000000, magnitude)
+    }
+}
+
+fn fixed_spin_axis(x: u64, y: u64, cx: u64, cy: u64, angle: u64, vertical: bool) -> result {
+    if !fixed_valid(x) || !fixed_valid(y) || !fixed_valid(cx) || !fixed_valid(cy) || !fixed_valid(angle) {
+        err(1)
+    } else {
+        // Rows of a rotation are (cos, -sin) and (sin, cos).
+        let first = if vertical { angle % 1000000 } else { wrap_add(angle, 250000) % 1000000 };
+        let second = wrap_add(first, 250000) % 1000000;
+        let p = if vertical { cy } else { cx };
+        let terms = wrap_add(fixed_spin_term(x, cx, first), fixed_spin_term(y, cy, second));
+        let sum = wrap_add(terms, wrap_mul(p, 1000000));
+        let origin = 5000000000000000000;
+        let ticks = wrap_add(fixed_gap(sum, origin), 500000) / 1000000;
+        fixed_from_ticks(sum < origin, ticks)
+    }
+}
+
+export fn fixed_rotate_x(x: u64, y: u64, cx: u64, cy: u64, angle: u64) -> result {
+    fixed_spin_axis(x, y, cx, cy, angle, false)
+}
+
+export fn fixed_rotate_y(x: u64, y: u64, cx: u64, cy: u64, angle: u64) -> result {
+    fixed_spin_axis(x, y, cx, cy, angle, true)
+}

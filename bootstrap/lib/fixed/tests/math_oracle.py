@@ -323,6 +323,32 @@ def headings():
         }
 
 
+def rotation():
+    rng = Random(79119)
+    samples = [(*inputs, Z+rng.randrange(-S, S)) for inputs in vector_inputs()]
+    samples.extend((Z+3, Z+4, Z, Z, a) for a in EDGE)
+    for angle in (Z, Z-S//4, Z+S//2, Z+S//4):
+        for x, y in product(EDGE, repeat=2):
+            samples.append((x, y, 0, 2*Z, angle))
+    for x, y, cx, cy, t in samples:
+        rx = ry = "e1"
+        if valid(x, y, cx, cy, t):
+            phase = (t-Z) % S
+            if phase % (S//4) == 0:
+                cosine, sine = [(1, 0), (0, 1), (-1, 0), (0, -1)][phase//(S//4)]
+                tolerance = 0
+            else:
+                theta = phase*math.tau/S
+                cosine, sine = math.cos(theta), math.sin(theta)
+                tolerance = 1 if max(abs(x-cx), abs(y-cy)) <= 10**10 else 32
+            def result(value):
+                ticks = nearest(value-Z)
+                return Near(Z+ticks, tolerance) if abs(ticks) <= Z else "e2"
+            rx = result(cx + (x-cx)*cosine - (y-cy)*sine)
+            ry = result(cy + (x-cx)*sine + (y-cy)*cosine)
+        yield (x, y, cx, cy, t), {"rotated x": rx, "rotated y": ry}
+
+
 if __name__ == "__main__":
     groups = {"root": roots}
     groups["lengths"] = lengths
@@ -336,5 +362,6 @@ if __name__ == "__main__":
     groups["turns"] = turns
     groups["waves"] = waves
     groups["headings"] = headings
+    groups["rotation"] = rotation
     count = sum(verify(sys.argv[1:], name, list(cases())) for name, cases in groups.items())
     print(f"{count} geometry and motion comparisons passed for {Path(sys.argv[-1]).name}")
