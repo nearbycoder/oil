@@ -1,0 +1,39 @@
+fn malformed(text: bytes, code: u64, offset: u64, column: u64, field_start: u64) -> unit needs { native } {
+    let reader = 16;
+    let restored = value(csv_reset(reader));
+    expect(csv_rows(reader), 0);
+    expect(csv_offset(reader), 0);
+    reject(csv_error_column(reader), 2);
+    for i in range(len(text)) {
+        let saved = packed_set(i, byte_or(text, i, 0));
+    };
+    expect(value(csv_feed(reader, 0, 3, false)), 3);
+    expect(csv_rows(reader), 1);
+    expect(csv_offset(reader), 3);
+    expect(csv_row_offset(reader), 0);
+    while csv_offset(reader) < offset {
+        expect(value(csv_feed(reader, csv_offset(reader), 1, false)), 1)
+    };
+    reject(csv_feed(reader, offset, wrap_sub(len(text), offset), true), code);
+    // A valid new span does not silently resume a rejected stream.
+    reject(csv_feed(reader, 0, 3, false), code);
+    expect(csv_rows(reader), 1);
+    expect(csv_row_offset(reader), 4);
+    expect(csv_offset(reader), offset);
+    expect(value(csv_error_column(reader)), column);
+    expect(csv_error_field_offset(reader), field_start);
+    expect(csv_fields(reader), 0);
+    require_true(!csv_ready(reader) && !csv_finished(reader));
+    reject(csv_start(reader, 0), 2)
+}
+
+fn main() -> unit needs { native } {
+    reject(csv_reset(0), 1);
+    let n = value(csv_init(16, 44, 2, 5));
+    malformed("ok\r\n1,2,3", 3, 7, 1, 6);
+    malformed("ok\r\nabc,def", 4, 10, 1, 8);
+    malformed("ok\r\n\"12345\"\"\"", 4, 11, 0, 4);
+    malformed("ok\r\nabc,1\"", 5, 9, 1, 8);
+    malformed("ok\r\n1,\"x\"s", 6, 9, 1, 6);
+    malformed("ok\r\n1,\"\n", 7, 8, 1, 6)
+}

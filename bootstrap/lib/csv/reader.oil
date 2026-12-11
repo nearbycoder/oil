@@ -1,7 +1,38 @@
 // Reader header after configuration.
 // 5 complete fields, 6 decoded bytes, 7 field mode, 8 pending CR,
 // 9 status (0 reading, 1 complete row, 2 EOF, 3 failed), 10 source
-// offset, 11 delivered rows, 12 error, 13 row offset, 14 page cursor.
+// offset, 11 delivered rows, 12 error, 13 row offset, 14 page cursor,
+// 15 input start of the active field.
+// Stream positions are absolute, zero-based byte offsets. The position
+// of a failure is the byte that could not be consumed, or EOF itself.
+fn csv_offset(reader: u64) -> u64 needs { native } {
+    if csv_valid(reader) { csv_get(reader, 10) } else { 0 }
+}
+
+fn csv_rows(reader: u64) -> u64 needs { native } {
+    if csv_valid(reader) { csv_get(reader, 11) } else { 0 }
+}
+
+fn csv_row_offset(reader: u64) -> u64 needs { native } {
+    if csv_valid(reader) { csv_get(reader, 13) } else { 0 }
+}
+
+fn csv_error_column(reader: u64) -> result needs { native } {
+    if !csv_valid(reader) || csv_get(reader, 9) != 3 { err(2) } else {
+        ok(csv_get(reader, 5) & 4194303)
+    }
+}
+
+fn csv_error_field_offset(reader: u64) -> u64 needs { native } {
+    if csv_valid(reader) && csv_get(reader, 9) == 3 { csv_get(reader, 15) } else { 0 }
+}
+
+fn csv_reset(reader: u64) -> result needs { native } {
+    if !csv_valid(reader) { err(1) } else {
+        csv_init(reader, csv_get(reader, 1), csv_get(reader, 2), csv_get(reader, 3))
+    }
+}
+
 fn csv_ready(reader: u64) -> bool needs { native } {
     csv_valid(reader) && csv_get(reader, 9) == 1
 }
@@ -51,7 +82,8 @@ fn csv_next_field(reader: u64) -> unit needs { native } {
     if wrap_add(csv_get(reader, 5), 1) >= csv_get(reader, 2) {
         csv_fail(reader, 3)
     } else {
-        csv_save_field(reader)
+        csv_save_field(reader);
+        csv_put(reader, 15, sat_add(csv_get(reader, 10), 1))
     }
 }
 
@@ -112,7 +144,8 @@ fn csv_resume(reader: u64) -> unit needs { native } {
         csv_put(reader, 6, 0);
         csv_put(reader, 7, 0);
         csv_put(reader, 9, 0);
-        csv_put(reader, 13, csv_get(reader, 10))
+        csv_put(reader, 13, csv_get(reader, 10));
+        csv_put(reader, 15, csv_get(reader, 10))
     };
     csv_put(reader, 14, 0)
 }
@@ -146,7 +179,8 @@ fn csv_feed(reader: u64, start: u64, size: u64, final: bool) -> result needs { n
                 if packed_get(start) == 10 {
                     csv_put(reader, 14, 1);
                     csv_put(reader, 10, sat_add(csv_get(reader, 10), 1));
-                    csv_put(reader, 13, csv_get(reader, 10))
+                    csv_put(reader, 13, csv_get(reader, 10));
+                    csv_put(reader, 15, csv_get(reader, 10))
                 }
             };
             while csv_get(reader, 9) == 0 && csv_get(reader, 14) < size {
