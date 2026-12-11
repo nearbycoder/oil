@@ -126,7 +126,7 @@ a:hover {
   background:
     linear-gradient(to top, var(--bg), transparent 14%),
     linear-gradient(90deg, #080808aa, transparent 70%),
-    url(./current.webp?v=e6f9d87b5101) center center/cover no-repeat;
+    url(./current.webp?v=59c8dece2fe2) center center/cover no-repeat;
   min-height: clamp(580px, 46vw, 790px);
   display: flex;
   align-items: center;
@@ -543,7 +543,7 @@ footer {
         transparent 86%,
         var(--bg)
       ),
-      url(./current.webp?v=e6f9d87b5101) 92% center/cover;
+      url(./current.webp?v=59c8dece2fe2) 92% center/cover;
     margin-top: 12px;
     height: clamp(222px, 61vw, 315px);
   }
@@ -826,6 +826,12 @@ footer {
   border-radius: 10px;
   border: 1px solid var(--edge);
 }
+@media (min-width: 761px) and (max-width: 1000px) {
+  #benchmarks .runs {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
 #compiler .runs {
   margin: 18px 0 0;
 }
@@ -970,9 +976,6 @@ footer {
   #benchmarks .runs {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
-  }
-  #benchmarks #general {
-    grid-column: 1 / -1;
   }
 }
 

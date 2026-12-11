@@ -1,5 +1,5 @@
-import { picker } from "./picker.mjs?v=e6f9d87b5101";
-import { samples } from "./samples.mjs?v=e6f9d87b5101";
+import { picker } from "./picker.mjs?v=59c8dece2fe2";
+import { samples } from "./samples.mjs?v=59c8dece2fe2";
 const $ = (id) => document.getElementById(id);
 const editor = $("source");
 const example = picker(
@@ -7,7 +7,7 @@ const example = picker(
   samples.map(([label]) => label),
   load,
 );
-import { gutter, highlight, checked, measurement } from "./view.mjs?v=e6f9d87b5101";
+import { gutter, highlight, checked, measurement } from "./view.mjs?v=59c8dece2fe2";
 function color() {
   document.querySelector(".gutter").textContent = gutter(editor.value);
   $("color").innerHTML = highlight(editor.value);
@@ -55,7 +55,7 @@ function resetWorker() {
 function run(action = "eval", initial = false) {
   clearTimeout(timer);
   if (timer) resetWorker();
-  if (!worker) worker = new Worker("./worker.mjs?v=e6f9d87b5101", { type: "module" });
+  if (!worker) worker = new Worker("./worker.mjs?v=59c8dece2fe2", { type: "module" });
   if (!initial) $("status").textContent = "Checking…";
   const fail = (message) => {
     resetWorker();
@@ -155,38 +155,68 @@ if (editor.defaultValue === samples[0][2]) {
   editor.value = editor.defaultValue;
   run("eval", true);
 } else load();
-import { metrics, laboratory, chartCsv } from "./charts.mjs?v=e6f9d87b5101";
+import { metrics, laboratory, chartCsv } from "./charts.mjs?v=59c8dece2fe2";
 
 async function benchmarks() {
-  const files = [
-    "./commands.json?v=e6f9d87b5101",
-    "./previous-commands.json?v=e6f9d87b5101",
-    "./results.json?v=e6f9d87b5101",
-    "./previous-tools.json?v=e6f9d87b5101",
-    "./initial-tools.json?v=e6f9d87b5101",
+  const suites = [
+    {
+      id: "general",
+      file: "./commands.json?v=59c8dece2fe2",
+      source: "main/tools",
+      scope: "Oil and the native tools received the same arguments. Blood ran on the same inputs. Every output was checked before timing.",
+    },
+    {
+      id: "run2",
+      file: "./previous-run2.json?v=59c8dece2fe2",
+      source: "main/tools",
+      scope: "Run 2 of 3 with the same binaries and inputs. GNU du led on allocated disk space. Check All runs for the spread.",
+    },
+    {
+      id: "run1",
+      file: "./previous-run1.json?v=59c8dece2fe2",
+      source: "main/tools",
+      scope: "Run 1 of 3 after the ofd and oawk changes. We repeated all eleven comparisons to check variability in disk usage.",
+    },
+    {
+      id: "prior-cli",
+      file: "./previous-cli.json?v=59c8dece2fe2",
+      source: "e6f9d87b510134cdc42cda6c3a374f5405d7f860/tools",
+      scope: "The same commands and inputs before ofd began streaming large searches and oawk began processing rows in blocks.",
+    },
+    {
+      id: "first-cli",
+      file: "./previous-commands.json?v=59c8dece2fe2",
+      source: "04c2886b801c80b3d5663218f284dad97fe6b955/tools",
+      scope: "The first general CLI study used the same commands and inputs, before the changes to the five tools.",
+    },
+    {
+      id: "current",
+      file: "./results.json?v=59c8dece2fe2",
+      source: "main/bench/programs",
+      scope: "Focused Oil programs implement only the measured tasks. Other commands run their regular frontends.",
+    },
+    {
+      id: "previous",
+      file: "./previous-tools.json?v=59c8dece2fe2",
+      source: "main/bench/programs",
+      scope: "The same eleven tasks before the numbered search optimization. Each suite is a separate run on the same machine.",
+    },
+    {
+      id: "baseline",
+      file: "./initial-tools.json?v=59c8dece2fe2",
+      source: "main/bench/programs",
+      scope: "The first Oil programs used fixed queries. Each ran on the same input as Blood and the native tools.",
+    },
   ];
-  const studies = await Promise.all(files.map(loadData));
+  const studies = await Promise.all(suites.map(({ file }) => loadData(file)));
   let { results, environment } = studies[0];
-  const suites = ["general", "first-cli", "current", "previous", "baseline"];
   let suite = suites[0];
-  switchRun(suites, (index) => {
+  switchRun(suites.map(({ id }) => id), (index) => {
     suite = suites[index];
     ({ results, environment } = studies[index]);
-    $("raw").href = files[index];
-    $("tool-source").href =
-      "https://github.com/nearbycoder/oil/tree/" +
-      (index === 0
-        ? "main/tools"
-        : index === 1
-          ? "04c2886b801c80b3d5663218f284dad97fe6b955/tools"
-          : "main/bench/programs");
-    $("scope").textContent = [
-      "Oil and the native tools received the same arguments. Blood ran on the same inputs. Every output was checked before timing.",
-      "The first general CLI study used the same commands and inputs, before the latest changes to the five tools.",
-      "Focused Oil programs implement only the measured tasks. Other commands run their regular frontends.",
-      "The same eleven tasks before the numbered search optimization. Each suite is a separate run on the same machine.",
-      "The first Oil programs used fixed queries. Each ran on the same input as Blood and the native tools.",
-    ][index];
+    $("raw").href = suite.file;
+    $("tool-source").href = "https://github.com/nearbycoder/oil/tree/" + suite.source;
+    $("scope").textContent = suite.scope;
     chart();
   });
   let filter = "all";
@@ -230,7 +260,7 @@ async function benchmarks() {
   $("csv").onclick = () => {
     const csv = chartCsv(results, metric(), filter, losses, spread);
     const download = document.createElement("a");
-    download.download = "oil-" + suite + "-" + filter + ".csv";
+    download.download = "oil-" + suite.id + "-" + filter + ".csv";
     download.href = URL.createObjectURL(
       new Blob([csv], { type: "text/csv;charset=utf-8" }),
     );
@@ -255,7 +285,7 @@ benchmarks().catch(
     ($("measure").textContent =
       "Showing the most recent saved wall times. Interactive data unavailable."),
 );
-import { compiler } from "./charts.mjs?v=e6f9d87b5101";
+import { compiler } from "./charts.mjs?v=59c8dece2fe2";
 async function loadData(url) {
   const response = await fetch(url);
   if (!response.ok) throw new Error("Cannot load " + url);
@@ -270,9 +300,9 @@ function switchRun(ids, select) {
   });
 }
 const sources = [
-  "./compiler.json?v=e6f9d87b5101",
-  "./previous-compiler.json?v=e6f9d87b5101",
-  "./initial-compiler.json?v=e6f9d87b5101",
+  "./compiler.json?v=59c8dece2fe2",
+  "./previous-compiler.json?v=59c8dece2fe2",
+  "./initial-compiler.json?v=59c8dece2fe2",
 ];
 Promise.all(sources.map(loadData))
   .then((data) => {
