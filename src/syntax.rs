@@ -104,6 +104,12 @@ pub enum Kind {
     If(Box<Expr>, Box<Expr>, Box<Expr>),
     Block(Vec<(Option<String>, Expr)>, Box<Expr>),
     Unit,
+    Read {
+        name: String,
+        path: Box<Expr>,
+        limit: Box<Expr>,
+        body: Box<Expr>,
+    },
     Loop {
         item: String,
         source: Source,
@@ -507,6 +513,23 @@ impl<'a> Parser<'a> {
                 let e = self.expr(1)?;
                 self.need(")")?;
                 e.kind
+            }
+            "with" => {
+                self.i += 1;
+                let name = self.name()?;
+                self.need("=")?;
+                self.need("read")?;
+                self.need("(")?;
+                let path = Box::new(self.expr(1)?);
+                self.need(",")?;
+                let limit = Box::new(self.expr(1)?);
+                self.need(")")?;
+                Kind::Read {
+                    name,
+                    path,
+                    limit,
+                    body: Box::new(self.block()?),
+                }
             }
             "match" => {
                 self.i += 1;

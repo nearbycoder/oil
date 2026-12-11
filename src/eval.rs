@@ -160,6 +160,7 @@ impl<'a> Machine<'a> {
                     _ => return Err(internal()),
                 }
             }
+            Kind::Read { .. } => return Err(internal()),
             Kind::Loop {
                 item,
                 source,

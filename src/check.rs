@@ -416,6 +416,21 @@ impl Context<'_> {
                 })
             }
             Kind::Call(name, args) => self.call(name, args, at, env),
+            Kind::Read {
+                name,
+                path,
+                limit,
+                body,
+            } => {
+                self.require("fs", at, env)?;
+                expect(self.infer(path, env)?, Bytes, path.at)?;
+                numbers(self.infer(limit, env)?, limit.at)?;
+                let mut local = env.clone();
+                local.bind(name, Bytes, at)?;
+                // Only a numeric result may cross the lifetime boundary.
+                expect(self.infer(body, &local)?, Outcome, body.at)?;
+                Ok(Outcome)
+            }
             Kind::Loop {
                 item,
                 source,

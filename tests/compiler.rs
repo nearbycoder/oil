@@ -616,3 +616,42 @@ fn a_dynamic_filter_never_crosses_a_line_or_hoists_its_own_input() {
     );
     assert_eq!(filter_input(&exe, data).stdout, data);
 }
+#[test]
+fn scoped_files_distinguish_io_and_size_failures_and_cannot_escape() {
+    reject(r#"fn f()->result{with x=read("a",2){ok(len(x))}}"#, "E030");
+    reject(
+        r#"fn f()->bytes needs{fs}{with x=read("a",2){skip(x,1)}}"#,
+        "E020",
+    );
+    reject(
+        r#"fn f()->bytes needs{fs}{with x=read("a",2){id(x)}}fn id(y:bytes)->bytes{y}"#,
+        "E020",
+    );
+    let dir = tempdir().unwrap();
+    let file = dir.path().join("data");
+    let program = dir.path().join("size");
+    build(include_str!("../examples/file.oil"), &program, false);
+    let invoke = |limit: &str| {
+        Command::new(&program)
+            .arg(&file)
+            .arg(limit)
+            .output()
+            .unwrap()
+    };
+    assert_eq!(invoke("1").status.code(), Some(5));
+    fs::write(&file, b"").unwrap();
+    assert_eq!(success(invoke("0")), "0\n");
+    fs::write(&file, vec![b'x'; 65537]).unwrap();
+    assert_eq!(invoke("65536").status.code(), Some(6));
+    assert_eq!(success(invoke("65537")), "65537\n");
+    assert_eq!(success(invoke("18446744073709551615")), "65537\n");
+    let check = r#"fn f(p:bytes)->result needs{fs,stdout}{
+        with view=read(p,100000){ print(len(view)); let n=try checked_at(view,65536);ok(n) }
+    }
+    fn main()->unit needs{args,fs,stdout}{
+        match f(arg(0)){ok(n){print(n)}err(e){print(e)}}
+        ;match f("bad\u0000path"){ok(n){print(n)}err(e){print(e)}}
+    }"#;
+    build(check, &program, false);
+    assert_eq!(success(invoke("0")), "65537\n120\n5\n");
+}

@@ -13,6 +13,71 @@ static void o_fail(const char *reason) {
     fprintf(stderr, "oil: %s\n", reason);
     exit(2);
 }
+// The generated expression frees *owner on every normal result path.
+// Grow only as input arrives and probe for excess without truncating data.
+static o_result o_read_file(o_bytes path, o_num limit, unsigned char **owner) {
+    if (path.n >= PTRDIFF_MAX || memchr(path.p, 0, path.n))
+        return o_err(5);
+    char *name = malloc(path.n + 1);
+    if (!name)
+        return o_err(7);
+    memcpy(name, path.p, path.n);
+    name[path.n] = 0;
+    int fd = open(name, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+    free(name);
+    if (fd < 0)
+        return o_err(5);
+
+    o_result result = o_err(5);
+    struct stat info;
+    if (fstat(fd, &info) || !S_ISREG(info.st_mode) || info.st_size < 0)
+        goto done;
+    if ((o_num)info.st_size > limit || info.st_size > PTRDIFF_MAX) {
+        result = o_err(6);
+        goto done;
+    }
+    size_t used = 0, cap = 0;
+    unsigned char chunk[16384];
+    for (;;) {
+        o_num left = limit - used;
+        size_t request = left < sizeof chunk ? (size_t)left + 1 : sizeof chunk;
+        ssize_t n = read(fd, chunk, request);
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n < 0)
+            break;
+        if ((o_num)n > left || (size_t)n > PTRDIFF_MAX - used) {
+            result = o_err(6);
+            break;
+        }
+        // Maintain a non-null pointer even for zero-length slices.
+        if (!cap || used + n > cap) {
+            size_t next = cap && cap <= PTRDIFF_MAX / 2 ? cap * 2 : used + n;
+            if (next < used + n)
+                next = used + n;
+            if (next > limit)
+                next = limit;
+            unsigned char *p = realloc(*owner, next ? next : 1);
+            if (!p) {
+                result = o_err(7);
+                break;
+            }
+            *owner = p;
+            cap = next;
+        }
+        if (!n) {
+            result = o_ok(used);
+            break;
+        }
+        memcpy(*owner + used, chunk, n);
+        used += n;
+    }
+done:
+    if (close(fd))
+        return o_err(5);
+    return result;
+}
+
 static o_unit o_put_bytes(o_bytes b, int newline) {
     if (fwrite_unlocked(b.p, 1, b.n, stdout) != b.n || (newline && putchar_unlocked('\n') == EOF))
         o_fail("stdout write failed");

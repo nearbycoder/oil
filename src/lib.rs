@@ -23,6 +23,7 @@ pub fn describe() -> Value {
         "special":[
             "print(bytes|u64|bool) -> unit needs { stdout }",
             "write(bytes|u64|bool) -> unit needs { stdout }",
+            "with data = read(path, limit) { result } -> result needs { fs }",
             "at(bytes, proven_index) -> u64[0..=255]"
         ],
         "sources":{

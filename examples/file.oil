@@ -1,0 +1,22 @@
+fn size(path: bytes, limit: u64) -> result needs { fs } {
+    with data = read(path, limit) {
+        ok(len(data))
+    }
+}
+
+fn main() -> u64[0..=7] needs { args, fs, stdout } {
+    match size(arg(0), decimal_or(arg(1), 1048576)) {
+        ok(n) {
+            print(n);
+            0
+        }
+        err(code) {
+            print(code);
+            if code <= 7 {
+                code
+            } else {
+                5
+            }
+        }
+    }
+}

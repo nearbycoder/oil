@@ -227,6 +227,26 @@ impl Emitter<'_> {
                 write!(s, "{prefix}_{name}({}); }})", list.join(", ")).unwrap();
                 s
             }
+            Kind::Read {
+                name,
+                path,
+                limit,
+                body,
+            } => {
+                format!(
+                    "({{ o_bytes path{id} = {}; o_num limit{id} = {};
+                    unsigned char *owner{id}=NULL;
+                    o_result status{id} = o_read_file(path{id},limit{id},&owner{id});
+                    if (status{id}.ok) {{
+                        o_bytes v_{name} = {{owner{id}, status{id}.value}};
+                        status{id} = {};
+                    }}
+                    free(owner{id}); status{id}; }})",
+                    self.expr(path),
+                    self.expr(limit),
+                    self.expr(body)
+                )
+            }
             Kind::Loop {
                 item,
                 source,
