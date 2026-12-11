@@ -366,6 +366,29 @@ def verify():
         check([*scan, "search-path=other", "search-path=./mirror", "extension=rs"], cwd=tree)
         check([*scan, "extension=rs"], "", str(tree / "src"), "other", "other", cwd=tree)
 
+        # Cross rule types at three depths. A closer VCS rule cannot
+        # override an applicable fd-specific rule from a parent.
+        policy = Path(tmp) / "policy"
+        inner = policy / "src" / "inner"
+        inner.mkdir(parents=True)
+        (policy / ".git").mkdir()
+        for folder in [policy, inner.parent, inner]:
+            for name in ("#note", "!local", "keep.rs", "omit.rs", "keep.txt", "demo.oil"):
+                (folder / name).touch()
+        (policy / ".fdignore").write_text("\\#note\n*.rs\n!keep.rs\n")
+        (policy / ".gitignore").write_text("*.txt\n!omit.rs\n")
+        (inner.parent / ".ignore").write_text("\\!local\n!keep.txt\n!omit.rs\n")
+        (inner / ".fdignore").write_text("!omit.rs\nkeep.rs\n!\\#note\n")
+        (inner / ".gitignore").write_text("!\\!local\nkeep.txt\n")
+        for flags in ([], ["no-ignore-vcs"], ["no-ignore-parent"], ["no-ignore"]):
+            check(["threads=1", "type=f", *flags], "", ".", cwd=policy)
+            check(["threads=1", "type=f", *flags], "", "src/inner", cwd=policy)
+            check(["threads=1", "type=f", *flags], cwd=inner)
+
+        # A cycle is local to a branch. A repeated explicit root must be
+        # searched again even if an earlier root visited exactly that inode.
+        check([*scan, "follow", "type=f"], "", "copy", "mirror", "copy", cwd=tree)
+
         # A large search can be streamed by fd in any order. Verify each
         # name and delimiter across more than two output buffer flushes.
         many = root / "many"

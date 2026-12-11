@@ -8,12 +8,12 @@ the measurements and remaining gaps for the general commands.
 
 ## Discovery · ofd
 
-- [ ] 01. Skip redundant metadata lookups when directory entry types answer every active filter.
-- [ ] 02. Reuse path storage on recursive walks and verify deep paths survive buffer growth.
-- [ ] 03. Match literal extensions directly and keep case and repeated extension behavior consistent with fd.
-- [ ] 04. Test optimized traversal against fd with symlinks, explicit roots and metadata filters.
-- [ ] 05. Test conflicting nested ignore rules, including negations and escaped leading punctuation.
-- [ ] 06. Detect symlink cycles without suppressing distinct paths to a shared directory.
+- [x] 01. Skip redundant metadata lookups when directory entry types answer every active filter.
+- [x] 02. Reuse path storage on recursive walks and verify deep paths survive buffer growth.
+- [x] 03. Match literal extensions directly and keep case and repeated extension behavior consistent with fd.
+- [x] 04. Test optimized traversal against fd with symlinks, explicit roots and metadata filters.
+- [x] 05. Test conflicting nested ignore rules, including negations and escaped leading punctuation.
+- [x] 06. Detect symlink cycles without suppressing distinct paths to a shared directory.
 - [ ] 07. Add a long listing mode and compare permissions, sizes and timestamps under a fixed locale.
 - [ ] 08. Execute a user-supplied argument vector per result and test spaces, quotes and leading hyphens.
 - [ ] 09. Support bounded parallel traversal and test result sets at one, two and eight workers.
@@ -47,10 +47,10 @@ the measurements and remaining gaps for the general commands.
 
 ## Search · ogrep
 
-- [ ] 31. Reduce line-number formatting overhead for fixed-string search and time numbered matches.
-- [ ] 32. Avoid redundant copies or writes on matching lines and preserve output order.
-- [ ] 33. Check sparse and dense counts for correct output and compare elapsed time with the previous build.
-- [ ] 34. Exercise boundary-spanning matches, final records, context and binary fallback against rg.
+- [x] 31. Reduce line-number formatting overhead for fixed-string search and time numbered matches.
+- [x] 32. Avoid redundant copies or writes on matching lines and preserve output order.
+- [x] 33. Check sparse and dense counts for correct output and compare elapsed time with the previous build.
+- [x] 34. Exercise boundary-spanning matches, final records, context and binary fallback against rg.
 - [ ] 35. Combine multiline search and JSON output with byte-offset checks.
 - [ ] 36. Combine multiline search and before/after context without repeating overlapping records.
 - [ ] 37. Test Unicode case-insensitive literal searches for multi-byte and non-ASCII case pairs.
@@ -60,13 +60,13 @@ the measurements and remaining gaps for the general commands.
 
 ## Disk accounting · odu
 
-- [ ] 41. Add GNU du comparisons for timestamp options and custom time formats.
-- [ ] 42. Set fixed timestamps and verify nested directories, multiple roots and link policies.
-- [ ] 43. Repair timestamp discrepancies and retain a minimal native comparison for each repair.
-- [ ] 44. Verify threshold filtering before rounding and precedence between environment and explicit units.
+- [x] 41. Add GNU du comparisons for timestamp options and custom time formats.
+- [x] 42. Set fixed timestamps and verify nested directories, multiple roots and link policies.
+- [x] 43. Repair timestamp discrepancies and retain a minimal native comparison for each repair.
+- [x] 44. Verify threshold filtering before rounding and precedence between environment and explicit units.
 - [ ] 45. Traverse trees deeper than the process descriptor limit with bounded open directories.
-- [ ] 46. Test unreadable subtrees as an unprivileged user and verify partial totals and status.
-- [ ] 47. Exercise sparse files larger than 4 GiB and compare allocated and apparent size reporting.
+- [x] 46. Test unreadable subtrees as an unprivileged user and verify partial totals and status.
+- [x] 47. Exercise sparse files larger than 4 GiB and compare allocated and apparent size reporting.
 - [ ] 48. Test cross-filesystem boundaries with a private mount namespace and no host mount changes.
 - [ ] 49. Compare human-readable and SI rounding at every unit transition through exabytes.
 - [ ] 50. Implement a freestanding Oil inode deduplicator and measure memory at a million entries.

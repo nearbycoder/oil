@@ -197,6 +197,24 @@ def verify():
             check(["inodes", "total"], ["protected", "tree/file"])
         finally:
             protected.chmod(0o700)
+        # Readable siblings must contribute to partial totals after an error.
+        # A privileged runner could read the protected subtree despite mode 0.
+        denied = tree / "child" / "denied"
+        denied.mkdir()
+        (denied / "hidden").write_bytes(b"x" * 16384)
+        denied.chmod(0)
+        try:
+            if not os.access(denied, os.R_OK):
+                for opts in (["bytes"], ["inodes"], ["block-size=512"], ["separate-dirs"]):
+                    check([*opts, "total", "all"], ["tree", "protected"])
+                result = run([binary, "bytes", "all", "total", "--", "tree", "tree/file"])
+                assert result.returncode == 1 and b"denied" in result.stderr, result
+                assert b"tree/file\n" in result.stdout and b"denied/hidden\n" not in result.stdout
+                assert result.stdout.endswith(b"\ttotal\n")
+        finally:
+            denied.chmod(0o700)
+        (denied / "hidden").unlink()
+        denied.rmdir()
         links = work / "links"
         nested = links / "sub"
         nested.mkdir(parents=True)
@@ -333,6 +351,19 @@ def verify():
             check(["time", "time-style=+%s.%N", "all", "total"], paths)
         check_time_tree(work, check)
         check_time_formats(work, check)
+
+        # Only two small writes, with a hole crossing the 32-bit boundary.
+        with (work / "sparse64").open("wb") as sparse:
+            sparse.write(b"head")
+            sparse.seek(2**32 + 510)
+            sparse.write(b"tail")
+        info = (work / "sparse64").stat()
+        assert info.st_size == 2**32 + 514
+        for opts in (["bytes"], ["block-size=1"], ["human-readable"], ["si"],
+                     ["apparent-size", "threshold=4G", "block-size=512"],
+                     ["threshold=4G"], ["apparent-size", "threshold=-4G"]):
+            check([*opts, "total"], ["sparse64"])
+        (work / "sparse64").unlink()
 
         raw = os.fsdecode(b"raw-\xff\t\n")
         (work / raw).write_bytes(b"raw")
