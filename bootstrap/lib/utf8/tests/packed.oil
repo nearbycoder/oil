@@ -1,0 +1,50 @@
+fn expect(r: result, n: u64) -> unit needs { native } {
+    match r {
+        ok(actual) { if actual != n { let ignored = fault("wrong packed value", actual); } }
+        err(code) { let ignored = fault("unexpected packed error", code); }
+    }
+}
+
+fn reject(r: result, code: u64) -> unit needs { native } {
+    match r {
+        ok(n) { let ignored = fault("unexpected packed success", n); }
+        err(actual) { if actual != code { let ignored = fault("bad packed error", actual); } }
+    }
+}
+
+fn main() -> unit needs { native } {
+    let end = 33554432;
+    let huge = 18446744073709551615;
+    for i in range(8) {
+        let a = packed_set(wrap_add(8, i), 79);
+        let b = packed_set(wrap_add(13, i), 81);
+        expect(utf8_packed_encode(9 + i, 4, 128578), 4);
+        expect(utf8_packed_decode(8 + i, 6, 1), 128578);
+        expect(utf8_packed_decode(8 + i, 6, 0), 79);
+        expect(utf8_packed_decode(8 + i, 6, 5), 81);
+        reject(utf8_packed_decode(8 + i, 4, 1), 2)
+    };
+    reject(utf8_packed_encode(0, 4, 55296), 2);
+    reject(utf8_packed_encode(0, 4, huge), 2);
+    reject(utf8_packed_decode(0, 0, 0), 1);
+    reject(utf8_packed_decode(1, huge, 0), 1);
+    reject(utf8_packed_decode(0, end, huge), 1);
+    reject(utf8_packed_decode(huge, 1, 0), 1);
+    reject(utf8_packed_encode(end, 0, 0), 1);
+    reject(utf8_packed_encode(0, huge, 65), 1);
+    reject(utf8_packed_encode(huge, 1, 65), 1);
+    expect(utf8_packed_encode(end - 4, 4, 1114111), 4);
+    reject(utf8_packed_encode(end - 4, 3, 1114110), 1);
+    reject(utf8_packed_encode(end - 4, 5, 1), 1);
+    expect(utf8_packed_decode(end - 4, 4, 0), 1114111);
+    expect(utf8_packed_encode(end - 1, 1, 0), 1);
+    expect(utf8_packed_decode(end - 1, 1, 0), 0);
+    for i in range(65536) {
+        let c = i * 17;
+        let width = utf8_width(c);
+        if width != 0 {
+            expect(utf8_packed_encode(i, width, c), width);
+            expect(utf8_packed_decode(i, width, 0), c)
+        }
+    }
+}

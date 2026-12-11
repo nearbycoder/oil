@@ -210,6 +210,7 @@ def main():
         check_program(folder, "full", folding, [([], full, b"", 0, b"")])
         check_program(folder, "transform", folding + ["validate", "transform"], transform_cases(folder))
         check_program(folder, "utf16", ["codec", "validate", "utf16"], utf16_cases(folder))
+        check_program(folder, "packed", ["codec", "packed"], [([], b"", b"", 0, b"")])
         digest = (HERE / "unicode/grapheme.sha256").read_text().strip()
         check_program(folder, "properties", ["unicode/grapheme_data"], [([], digest, b"", 0, b"")])
 
