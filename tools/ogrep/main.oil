@@ -13,7 +13,29 @@ fn pattern_option(name: bytes) -> bool {
 }
 
 fn takes_value(name: bytes) -> bool {
-    pattern_option(name) || equal(name, "color")
+    pattern_option(name) || equal(name, "color") || equal(name, "max-count") || equal(name, "replace")
+}
+
+// Each entry has a single-byte key immediately before '='.
+fn lookup(letter: bytes, table: bytes) -> bytes {
+    let start = fold i in range(len(table)) with found = len(table) {
+        let tail = skip(table, i);
+        if starts_with(tail, letter) && starts_with(skip(tail, 1), "=") {
+            sat_add(i, 2)
+        } else {
+            found
+        }
+    };
+    field(skip(table, start), " ", 0)
+}
+
+fn short_name(letter: bytes) -> bytes {
+    let pattern = lookup(letter, "e=regexp f=file F=fixed-strings i=ignore-case s=case-sensitive S=smart-case w=word-regexp x=line-regexp v=invert-match P=pcre2 a=text");
+    if len(pattern) != 0 {
+        pattern
+    } else {
+        lookup(letter, "n=line-number N=no-line-number b=byte-offset H=with-filename I=no-filename 0=null o=only-matching r=replace c=count m=max-count l=files-with-matches q=quiet")
+    }
 }
 
 fn option(s: Scan, i: u64, name: bytes, suffix: bytes, apply: bool) -> Scan needs { args, native } {
@@ -23,16 +45,42 @@ fn option(s: Scan, i: u64, name: bytes, suffix: bytes, apply: bool) -> Scan need
     let value = if separate {
         arg(following)
     } else {
-        skip(suffix, 1)
+        if starts_with(suffix, "=") {
+            skip(suffix, 1)
+        } else {
+            suffix
+        }
     };
+    // A flag leaves the cursor on this word so the cluster can continue.
     let next = if separate {
         sat_add(following, 1)
     } else {
-        following
+        if required {
+            following
+        } else {
+            i
+        }
     };
     let valid = len(name) != 0 && (required || len(suffix) == 0) && next <= argc();
     let accepted = valid && (!apply || equal(name, "no-config") || search_option(name, value) == 0);
     Scan(next, false, s.explicit || pattern_option(name), s.first, s.operands, accepted)
+}
+
+fn cluster(s: Scan, i: u64, flags: bytes, apply: bool) -> Scan needs { args, native } {
+    fold j in range(len(flags)) with current = s {
+        if !current.valid || current.next > i {
+            current
+        } else {
+            let tail = skip(flags, j);
+            let name = short_name(take(tail, 1));
+            let suffix = if takes_value(name) {
+                skip(tail, 1)
+            } else {
+                ""
+            };
+            option(current, i, name, suffix, apply)
+        }
+    }
 }
 
 fn parse_option(s: Scan, i: u64, word: bytes, apply: bool) -> Scan needs { args, native } {
@@ -44,7 +92,7 @@ fn parse_option(s: Scan, i: u64, word: bytes, apply: bool) -> Scan needs { args,
             let name = field(body, "=", 0);
             option(s, i, name, skip(body, len(name)), apply)
         } else {
-            Scan(i, false, s.explicit, s.first, s.operands, false)
+            cluster(s, i, skip(word, 1), apply)
         }
     }
 }
