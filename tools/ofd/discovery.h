@@ -598,26 +598,7 @@ static o_bool ofd_matches(pcre2_code *code, const char *s) {
     return rc >= 0;
 }
 
-// fd's regular expression language excludes look-around and backreferences.
-// Diagnose these instead of silently enabling PCRE-specific behavior.
-static o_bool ofd_regex_supported(const char *s) {
-    o_bool in_class = 0;
-    for (const char *p = s; *p; ++p) {
-        if (*p == '\\' && p[1]) {
-            ++p;
-            if (!in_class && strchr("0123456789gk", *p))
-                return 0;
-        } else if (*p == '[')
-            in_class = 1;
-        else if (*p == ']')
-            in_class = 0;
-        else if (!in_class && *p == '(' && p[1] == '?' &&
-                 (p[2] == '=' || p[2] == '!' || (p[2] == '<' && (p[3] == '=' || p[3] == '!')) ||
-                  (p[2] == 'P' && p[3] == '=')))
-            return 0;
-    }
-    return 1;
-}
+#include "pattern.h"
 
 static o_bool ofd_ascii(const char *s) {
     for (; *s; s++)
@@ -701,21 +682,18 @@ static void ofd_prepare(void) {
         return;
     // One smart-case decision applies to the entire conjunction.
     int casing = ofd.casing;
-    pcre2_code *upper = ofd_compile("(?<!\\\\)\\p{Lu}", utf, 1);
+    pcre2_code *upper = ofd_compile("\\p{Lu}", utf, 1);
     if (!upper)
         return;
     for (size_t i = 0; i < ofd.patterns.n; i++) {
         const char *s = ofd.patterns.items[i];
         if (!ofd.full_path && strchr(s, '/'))
             ofd_error(1, "use --full-path to match paths containing '/'");
-        if (!ofd.glob && !ofd.exact && !ofd.fixed && !ofd_regex_supported(s))
-            ofd_error(1, "unsupported regular expression");
-        if (!casing && ofd_matches(upper, s))
+        if (!casing && ofd_smart_case(upper, s))
             casing = 1;
     }
     pcre2_code_free(upper);
     uint32_t flags = casing == 1 ? 0 : PCRE2_CASELESS;
-    uint32_t syntax = ofd.fixed || ofd.exact ? PCRE2_LITERAL : PCRE2_UCP | PCRE2_DOLLAR_ENDONLY;
     ofd.regex = calloc(ofd.patterns.n, sizeof(*ofd.regex));
     if (!ofd.regex)
         o_fail("could not allocate patterns");
@@ -724,8 +702,12 @@ static void ofd_prepare(void) {
         // An explicit root commonly comes with an empty match-all pattern.
         if (!*s && !ofd.exact)
             continue;
-        ofd.regex[i] = ofd.glob ? ofd_glob(s, flags, 1)
-                                : ofd_compile(s, flags | utf | syntax, 1);
+        if (ofd.glob)
+            ofd.regex[i] = ofd_glob(s, flags, 1);
+        else if (ofd.fixed || ofd.exact)
+            ofd.regex[i] = ofd_compile(s, flags | utf | PCRE2_LITERAL, 1);
+        else
+            ofd.regex[i] = ofd_compile_regex(s, flags);
     }
 }
 

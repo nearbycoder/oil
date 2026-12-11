@@ -145,6 +145,39 @@ def verify():
         check(["glob", "case-sensitive"], "*.txt")
         check(["glob", "exact"], "*.txt")
         check(["glob", "fixed-strings"], "*.txt")
+        dialect = Path(tmp) / "patterns"
+        dialect.mkdir()
+        for name in ("A", "B", "Q", "a", "b", "c", "q", "Ab", "ab", "Q.txt", "3", "x1",
+                     "É", "é", "文", "δ", "a-文", "δ-文", "a-É", "1-δ", os.fsdecode(b"\xff")):
+            (dialect / name).touch()
+        # POSIX classes remain ASCII. The Perl classes use Unicode unless
+        # an explicit per-group or whole-pattern opt-out is active.
+        for pattern in (
+            r"^[[:alnum:]]+$", r"^[[:upper:]]$", r"^[[:lower:]]$", r"^[[:word:]]+$",
+            r"^[A-Z&&[^Q]]$", r"^[a-z--[a]]", r"^[abcd~~bc]$", r"[\w&&\D]",
+            r"(?-u:\w+)-\p{L}+$", r"(?-u)^\w+$", r"(?-u:^.$)", r"(?-u)^\xFF$",
+            r"(?u:^\w+$)", r"(?i-u:a)", r"(?P<NAME>ab)", r"(?U)ab", r"(?R)ab",
+            r"\x41", r"\x{00C9}", r"\u{c9}", r"\u00e9", r"\U00000041",
+            r"\p{Uppercase_Letter}", r"\p{Lowercase_Letter}", r"\p{Number}",
+            r"\p{Decimal_Number}", r"\p{Greek}", r"\P{Letter}", r"\p{Ll}",
+            r"\b{start}a", r"a\b{end}", r"\b{start-half}a", r"a\b{end-half}",
+            r"\<a", r"a\>", r"\Aab\z",
+        ):
+            for flags in ([], ["case-sensitive"], ["ignore-case"]):
+                check(flags, pattern, cwd=dialect)
+        for pattern in (
+            r"^Q\Z", r"\h", r"\R", r"\N", r"\K", r"\E", r"\Qabc\E", r"\C", r"\X",
+            r"\v", r"\1", r"\0", r"\xF", r"\x{}", r"\u{d800}", r"\x{110000}",
+            r"[\b]", r"\b{bad}", r"(?r)a", r"(?-u)\p{Greek}", r"(?>a|b)", r"(*SKIP)",
+            r"(?P<word>a)(?P=word)", r"(?<=a)b", r"(?!abc)", r"(?<!foo)bar",
+        ):
+            check([], pattern, cwd=dialect)
+        for pattern in ("[A-Z]*", "[!A-Z]*", "[^A-Z]*", "[!A-C]*", "[!A]*", r"\A*"):
+            check(["glob"], pattern, cwd=dialect)
+        for name in ("a\nb", "a\rb", "a\r\nb", "b\ra", "b\na", "axb", "\n"):
+            (dialect / name).touch()
+        for pattern in ("^a.b$", "(?-s)^a.b$", "(?R-s)^a.b$", "(?mR)^a$", "(?m)^a$", "^.$"):
+            check(["print0"], pattern, cwd=dialect)
         for ext in ("txt", ".TXT", "..txt", "tar.gz", "", "rs", "t*t"):
             check(["extension=" + ext, "hidden", "case-sensitive"])
         check(["extension=txt", "extension=rs", "type=file"])
