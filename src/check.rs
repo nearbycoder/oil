@@ -81,11 +81,13 @@ pub fn check(fs: &Module, cache: &mut Cache) -> Result<Checked> {
                 format!("'{}' is already defined", f.name),
             ));
         }
-        if f.name == "main" && (!f.params.is_empty() || f.ret != Unit || f.export) {
+        if f.name == "main"
+            && (!f.params.is_empty() || !matches!(f.ret, Unit | Num(_, 0..=255)) || f.export)
+        {
             return Err(Error::new(
                 f.at,
                 "E011",
-                "native entry must be 'fn main() -> unit'",
+                "main must take no arguments, return unit or a subrange of u64[0..=255], and stay native",
             ));
         }
         if f.export

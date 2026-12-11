@@ -560,3 +560,23 @@ fn arguments_are_declared_borrowed_and_bounded() {
         );
     }
 }
+#[test]
+fn status_codes_fit_the_os_abi() {
+    reject("fn main()->u64[0..=256]{0}", "E011");
+    reject("fn main()->u64[0..=2]{3}", "E020");
+    let result = oil(
+        &["run", "-"],
+        "fn main()->u64[1..=255] needs{stdout}{print(7);255}",
+    );
+    assert_eq!(result.status.code(), Some(255));
+    assert_eq!(result.stdout, b"7\n");
+    let tmp = tempdir().unwrap();
+    let exe = tmp.path().join("status");
+    build(include_str!("../examples/status.oil"), &exe, false);
+    for (args, expected) in [(vec!["3"], 0), (vec![""], 1), (vec![], 2)] {
+        assert_eq!(
+            Command::new(&exe).args(args).status().unwrap().code(),
+            Some(expected)
+        );
+    }
+}

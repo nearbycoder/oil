@@ -1,0 +1,14 @@
+fn main() -> u64[0..=2] needs { args } {
+    if argc() == 1 {
+        match parse_u64(arg(0)) {
+            ok(n) {
+                0
+            }
+            err(code) {
+                1
+            }
+        }
+    } else {
+        2
+    }
+}

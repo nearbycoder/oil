@@ -28,7 +28,7 @@ pub fn generate(fs: &Module, wasm: bool) -> Result<Output> {
         return Err(Error::new(
             0,
             "E050",
-            "native executables need 'fn main() -> unit'",
+            "native executables need a main function",
         ));
     }
     let mut c = Emitter {
@@ -106,7 +106,7 @@ pub fn generate(fs: &Module, wasm: bool) -> Result<Output> {
     source.push_str(&prototypes);
     source.push_str(&bodies);
     if !wasm {
-        source.push_str("int main(int argc, char **argv) { o_arg_count = argc > 0 ? argc - 1 : 0; o_args = argv; static char buf[65536]; setvbuf(stdout,buf,_IOFBF,sizeof buf); f_main(); if (fflush(stdout) || ferror(stdout)) o_fail(\"stdout write failed\"); return 0; }\n")
+        source.push_str("int main(int argc, char **argv) { o_arg_count = argc > 0 ? argc - 1 : 0; o_args = argv; static char buf[65536]; setvbuf(stdout,buf,_IOFBF,sizeof buf); int status = (int)f_main(); if (fflush(stdout) || ferror(stdout)) o_fail(\"stdout write failed\"); return status; }\n")
     }
     Ok(Output {
         source,

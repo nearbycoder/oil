@@ -20,7 +20,7 @@ const HELP: &str = "Oil 0.1  ·  checked systems kernels
   oil describe                              print the language contract as JSON
   oil serve                                 check JSON requests, one per line
 
-SOURCE may be - for stdin. Native programs start at fn main() -> unit.";
+SOURCE may be - for stdin. Native main() returns unit or a status in u64[0..=255].";
 
 fn serve() -> io::Result<()> {
     let mut cache = check::Cache::new();
