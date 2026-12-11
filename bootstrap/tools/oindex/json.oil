@@ -1,0 +1,36 @@
+// Identifiers only contain ASCII letters, digits and underscores.
+fn name(i: u64) -> unit needs { native, stdout } {
+    write("\"");
+    let result = packed_write(wrap_add(8192, start(i)), size(i));
+    match result {
+        ok(s) { write("\"") }
+        err(e) { process_exit(2) }
+    }
+}
+fn comma(i: u64) -> unit needs { stdout } {
+    if i != 0 { write(",") }
+}
+fn signature(d: u64) -> unit needs { native, stdout } {
+    write("{\"kind\":\"function\",\"name\":");
+    name(cell(d));
+    write(",\"exported\":");
+    write(if get(d, 8) == 1 { "true" } else { "false" });
+    write(",\"parameters\":[");
+    for j in range(get(d, 4)) {
+        let t = wrap_add(cell(d), wrap_add(2, wrap_mul(j, 4)));
+        comma(j);
+        write("{\"name\":");
+        name(t);
+        write(",\"type\":");
+        name(wrap_add(t, 2));
+        write("}")
+    };
+    write("],\"returns\":");
+    name(get(d, 5));
+    write(",\"effects\":[");
+    for j in range(get(d, 7)) {
+        comma(j);
+        name(wrap_add(get(d, 6), wrap_mul(j, 2)))
+    };
+    write("]}")
+}

@@ -8,7 +8,7 @@ case "$(uname -sm)" in
 esac
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-sources=(tools/oindex/{scan,main}.oil)
+sources=(tools/oindex/{scan,declarations,json,main}.oil)
 for target in "$host" "$other"; do
     ./seeds/oil-"$host" build "${sources[@]}" -o "$tmp/$target" --target "$target"
     python3 tests/targets/check_elf.py "$target" "$tmp/$target"
