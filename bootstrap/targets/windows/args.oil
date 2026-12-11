@@ -1,0 +1,9 @@
+fn main() -> unit needs { stdout, args, native } {
+    write("count=");
+    print(argc());
+    write("first=");
+    print(arg(0));
+    write("second=");
+    print(arg(1));
+    process_exit(argc())
+}

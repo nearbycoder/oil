@@ -78,7 +78,7 @@ fn headers() -> unit needs { native } {
     half(523); half(1);
     word(span(0));
     word(sub(cell(12), raw(1)));
-    word(0);
+    word(if uses_args() { 131072 } else { 0 });
     word(rva(0)); word(rva(0));
     quad(5368709120);
     word(4096); word(512);
@@ -89,10 +89,10 @@ fn headers() -> unit needs { native } {
     quad(1048576); quad(4096); quad(1048576); quad(4096);
     word(0); word(16);
     let dirs = pos();
-    seek(add(dirs, 8)); directory(rva(2), 40);
+    seek(add(dirs, 8)); directory(rva(2), if uses_args() { 60 } else { 40 });
     seek(add(dirs, 24)); directory(rva(3), 24);
     seek(add(dirs, 40)); directory(rva(4), 12);
-    seek(add(dirs, 96)); directory(add(rva(2), 64), 32);
+    seek(add(dirs, 96)); directory(add(rva(2), 64), if uses_args() { 72 } else { 32 });
     seek(add(dirs, 128));
     section(0, ".text", 1610612768);
     section(1, ".rdata", 1073741888);
@@ -120,7 +120,18 @@ fn imports() -> unit needs { native } {
     seek(add(raw(2), 256)); text("KERNEL32.dll");
     import_name(0, "GetStdHandle");
     import_name(1, "WriteFile");
-    import_name(2, "ExitProcess")
+    import_name(2, "ExitProcess");
+    if uses_args() {
+        import_name(3, "GetCommandLineW");
+        import_name(4, "WideCharToMultiByte");
+        import_name(5, "LocalFree");
+        // Slot 6 terminates KERNEL32's table. Slot 7 starts SHELL32.
+        seek(add(raw(2), 20));
+        word(add(rva(2), 216)); word(0); word(0);
+        word(add(rva(2), 272)); word(add(rva(2), 120));
+        seek(add(raw(2), 272)); text("SHELL32.dll");
+        import_name(7, "CommandLineToArgvW")
+    }
 }
 
 fn unwind(frame: u64) -> unit needs { native } {

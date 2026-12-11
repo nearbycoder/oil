@@ -11,20 +11,28 @@ d=$(mktemp -d)
 p=bootstrap/targets/windows
 bootstrap/seeds/oil-linux-x64 build "$p/source.oil" "$p/pe.oil" "$p/x64.oil" "$p/main.oil" -o "$d/oil-pe"
 "$d/oil-pe" build "$p/hello.oil" -o "$d/hello.exe"
+"$d/oil-pe" build "$p/args.oil" -o "$d/args.exe"
 ```
 
 On an ARM64 Linux host use `oil-linux-arm64` to build the same generator.
 Copy `hello.exe` to Windows x64 or run it under Wine. The expected stdout
 is `Oil on Windows 42` followed by LF, with exit status 7.
+For the [argument example](args.oil), run `args.exe "two words" café`.
+It prints `count=2`, `first=two words` and `second=café`, each on a
+separate line, then returns status 2.
 
 ## Supported input
 
 The [example](hello.oil) uses a parameterless `fn main() -> unit`.
 Declare `stdout` to use `write` and `print` with unsigned decimal u64
 literals and NUL-free strings. Supported escapes are newline, carriage
-return, tab, quote and backslash. A final `process_exit` accepts a decimal
-u64 and requires `native`. It uses the low eight bits. Ordinary return
-exits with zero. The generator accepts line comments. It rejects other
+return, tab, quote and backslash. With the `args` effect, both operations
+also accept `argc()` and `arg(n)` for a decimal index. The program name
+is excluded. Missing arguments yield an empty string.
+
+A final `process_exit` accepts a decimal u64 or `argc()` and requires
+`native`. It uses the low eight bits. Ordinary return exits with zero.
+The generator accepts line comments. It rejects other
 syntax and missing effects before creating the executable. Both source
 and destination paths are Linux paths at build time. Existing output
 paths are refused.
@@ -47,10 +55,20 @@ output handle, retrying partial writes and exiting 2 on errors. Output is
 raw bytes, including when redirected. Terminal display depends on the
 console encoding.
 
+Plain images import only GetStdHandle, WriteFile and ExitProcess from
+KERNEL32. Programs that access arguments additionally use GetCommandLineW,
+[CommandLineToArgvW](https://learn.microsoft.com/en-us/windows/win32/api/shellapi/nf-shellapi-commandlinetoargvw)
+from SHELL32, [WideCharToMultiByte](https://learn.microsoft.com/en-us/windows/win32/api/stringapiset/nf-stringapiset-widechartomultibyte)
+for UTF-8 conversion and LocalFree. They reserve 128 KiB of zero-filled
+memory in the writable section for one converted argument at a time.
+Command-line quoting follows Windows conventions.
+
 Run `bootstrap/targets/windows/verify.sh` with Python 3 and Linux Oil.
 The independent verifier checks [PE32+](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format)
 sections, file and page alignment, directory bounds, import names,
 unwind records, permissions, deterministic output and source rejection.
+It also runs each valid source with the normal Linux bootstrap toolchain
+to check the expected output and exit status independently.
 When available, llvm-readobj also parses each image. Set `QEMU_AARCH64`
 to a user-mode emulator on x64 for byte identity across both Linux seeds.
 With `wine` on PATH or `WINE` set to the executable, the verifier runs

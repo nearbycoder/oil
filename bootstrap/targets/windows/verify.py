@@ -1,4 +1,4 @@
-"""Offline structural checks. Optionally execute generated images in an isolated Wine prefix."""
+"""Offline structural checks. Optionally execute generated images in a temporary Wine prefix."""
 import os
 import shutil
 import struct
@@ -9,7 +9,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 
 
-def check_pe(blob):
+def check_pe(blob, uses_args):
     def unpack(code, offset):
         return struct.unpack_from("<" + code, blob, offset)
 
@@ -39,12 +39,14 @@ def check_pe(blob):
         assert zstr(at) == name and word(at + 36) == flags
         size, rva, raw_size, raw = unpack("IIII", at + 8)
         assert (raw, rva) == (file_pos, address)
-        assert raw_size % 512 == 0 and 0 < size <= raw_size
+        scratch = 131072 if uses_args and name == ".idata" else 0
+        assert raw_size % 512 == 0 and 0 < size - scratch <= raw_size
         assert not any(blob[raw + size:raw + raw_size])
         sections[name] = (rva, size, raw)
         file_pos += raw_size
         address += (size + 4095) & ~4095
     assert len(blob) == file_pos and word(opt + 56) == address
+    assert word(opt + 12) == (131072 if uses_args else 0)
     assert word(opt + 16) == sections[".text"][0]
     assert word(opt + 4) == sections[".rdata"][2] - sections[".text"][2]
     assert word(opt + 8) == len(blob) - sections[".rdata"][2]
@@ -52,26 +54,35 @@ def check_pe(blob):
     def entry(index):
         return unpack("II", opt + 112 + index * 8)
 
-    imports, import_size, raw = sections[".idata"]
+    imports, _, raw = sections[".idata"]
+    import_size = sections[".pdata"][2] - raw
 
     def imp(rva, size):
         assert imports <= rva <= imports + import_size - size
         return raw + rva - imports
 
-    assert entry(1) == (imports, 40)
-    assert entry(12) == (imports + 64, 32)
-    ilt, stamp, chain, dll, iat = unpack("5I", raw)
-    assert stamp == chain == 0 and iat == entry(12)[0]
-    assert zstr(imp(dll, 13)) == "KERNEL32.dll"
-    assert not any(blob[raw + 20:raw + 40])
-    for i, symbol in enumerate(["GetStdHandle", "WriteFile", "ExitProcess", None]):
-        lookup, = unpack("Q", imp(ilt + 8 * i, 8))
-        assert unpack("Q", imp(iat + 8 * i, 8)) == (lookup,)
-        if symbol:
-            p = imp(lookup, len(symbol) + 3)
-            assert unpack("H", p) == (0,) and zstr(p + 2) == symbol
-        else:
-            assert lookup == 0
+    dlls = {"KERNEL32.dll": ["GetStdHandle", "WriteFile", "ExitProcess"]}
+    if uses_args:
+        dlls["KERNEL32.dll"] += ["GetCommandLineW", "WideCharToMultiByte", "LocalFree"]
+        dlls["SHELL32.dll"] = ["CommandLineToArgvW"]
+    assert entry(1) == (imports, (len(dlls) + 1) * 20)
+    expected_iat = imports + 64
+    for j, (name, symbols) in enumerate(dlls.items()):
+        ilt, stamp, chain, dll, iat = unpack("5I", raw + j * 20)
+        assert stamp == chain == 0 and iat == expected_iat
+        assert zstr(imp(dll, len(name) + 1)) == name
+        for i, symbol in enumerate([*symbols, None]):
+            lookup, = unpack("Q", imp(ilt + 8 * i, 8))
+            assert unpack("Q", imp(iat + 8 * i, 8)) == (lookup,)
+            if symbol:
+                p = imp(lookup, len(symbol) + 3)
+                assert unpack("H", p) == (0,) and zstr(p + 2) == symbol
+            else:
+                assert lookup == 0
+        expected_iat += (len(symbols) + 1) * 8
+    end = raw + len(dlls) * 20
+    assert not any(blob[end:end + 20])
+    assert entry(12) == (imports + 64, expected_iat - imports - 64)
 
     code, size, start = sections[".text"]
     unwind, length, offset = sections[".pdata"]
@@ -100,7 +111,7 @@ def run(folder, host):
            "WINEDLLOVERRIDES": "winemenubuilder.exe=d"}
     env.pop("DISPLAY", None)
     env.pop("WAYLAND_DISPLAY", None)
-    good = [
+    fixed = [
         ((HERE / "hello.oil").read_bytes(), b"Oil on Windows 42\n", 7),
         (b"fn main()->unit {}", b"", 0),
         (b'fn main()->unit needs{native}{process_exit(511)}', b"", 255),
@@ -112,6 +123,22 @@ def run(folder, host):
         (b'fn main()->unit needs{stdout}{' + b'write("abc");' * 500 + b'}',
          b'abc' * 500, 0),
     ]
+    good = [(program, [], output, status) for program, output, status in fixed]
+    for args in [
+        [], ["one"], ["", "two words"], ["café", "🏁"],
+        ['say "hello"', "C:\\Oil files\\"], [str(n) for n in range(15)],
+        ["x" * 8193, "🚀" * 800],
+    ]:
+        first, second = (args + ["", ""])[:2]
+        output = f"count={len(args)}\nfirst={first}\nsecond={second}\n".encode()
+        good.append(((HERE / "args.oil").read_bytes(), args, output, len(args)))
+    good += [
+        (b'fn main()->unit needs{args,stdout}{write(arg(18446744073709551615));'
+         b'write(arg(32767));print(arg(1));write(arg(0));print(argc())}',
+         ["a", "b"], b"b\na2\n", 0),
+        (b'fn main()->unit needs{args,native}{process_exit(argc())}',
+         ["item"] * 257, b"", 1),
+    ]
     bad = [
         b"", b"fn main()->bool{true}", b"fn main()->unit{print(0)}",
         b"fn main()->unit needs{stdout,stdout}{}", b"fn main()->unit{process_exit(1)}",
@@ -119,10 +146,18 @@ def run(folder, host):
         b"fn main()->unit needs{stdout}{write(18446744073709551616)}",
         b'fn main()->unit needs{stdout}{print("broken)}',
         b'fn main()->unit needs{stdout}{print("a\0b")}',
+        b'fn main()->unit{}// nul \0 in comment',
         b'fn main()->unit needs{stdout}{print("\\q")}',
         b"fn main()->unit{} fn other()->unit{}", b"fn main()->unit{}" + b" " * 262144,
         b"fn main()->unit needs{stdout}{print(1)write(2)}",
         b"fn main()->unit needs{stdout}{print(1x)}",
+        b"fn main()->unit needs{stdout}{print(arg(0))}",
+        b"fn main()->unit needs{native}{process_exit(argc())}",
+        b"fn main()->unit needs{stdout,args}{print(argc(0))}",
+        b"fn main()->unit needs{stdout,args}{print(arg())}",
+        b"fn main()->unit needs{stdout,args}{print(arg(18446744073709551616))}",
+        b"fn main()->unit needs{stdout,args}{print(arg(-1))}",
+        b"fn main()->unit needs{stdout,args}{" + b"print(arg(0));" * 16385 + b"}",
     ]
     source = folder / "in file.oil"
     artifact = folder / "my program.exe"
@@ -133,13 +168,18 @@ def run(folder, host):
         assert result.returncode == expected and not result.stdout, result
         return result.stderr
 
-    for index, (program, output, status) in enumerate(good):
+    seed = HERE.parents[1] / "seeds" / ("oil-linux-" + host)
+    for index, (program, args, output, status) in enumerate(good):
         source.write_bytes(program)
+        native = folder / f"linux-{index}"
+        subprocess.run([seed, "build", source, "-o", native], check=True, timeout=15)
+        actual = subprocess.run([native, *args], capture_output=True, timeout=15)
+        assert (actual.returncode, actual.stdout) == (status, output), (index, actual)
         images = []
         for command in runners.values():
             assert not compile_image(command, 0)
             images.append(artifact.read_bytes())
-            check_pe(images[-1])
+            check_pe(images[-1], b"arg(" in program or b"argc(" in program)
             assert images[-1] == images[0]
             compile_image(command, 2)
             assert artifact.read_bytes() == images[0]
@@ -149,7 +189,8 @@ def run(folder, host):
             subprocess.run(["llvm-readobj", "--coff-imports", "--unwind", artifact],
                            check=True, stdout=subprocess.DEVNULL, timeout=10)
         if wine:
-            result = subprocess.run([wine, artifact], env=env, capture_output=True, timeout=60)
+            result = subprocess.run([wine, artifact, *args], env=env,
+                                    capture_output=True, timeout=60)
             assert (result.returncode, result.stdout) == (status, output), (index, result)
         artifact.unlink()
     for program in bad:

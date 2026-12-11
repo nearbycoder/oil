@@ -60,19 +60,87 @@ fn send() -> unit needs { native } {
     relative(cell(13))
 }
 
+// Stack offsets 0..63 are reserved for calls with up to eight arguments.
+// Keep the original Windows argc at 72, argv at 80 and decimal scratch
+// space at 88..103. Oil indexes arguments after the program name.
+fn arguments() -> unit needs { native } {
+    win_call(3);
+    code("4889c1488d542448");
+    win_call(7);
+    code("4885c0");
+    let good = branch("0f85");
+    exit_code(2);
+    resolve(good);
+    code("4889442450")
+}
+
+fn write_count() -> unit needs { native } {
+    // Divide argc - 1 by ten, prepending one digit per iteration.
+    code("8b442448ffc841ba0a0000004c8d5c2468");
+    let loop = pc();
+    code("31d241f7f280c23049ffcb41881385c0");
+    code("0f85"); relative(loop);
+    code("4c8d4424684d29d84c89da");
+    send()
+}
+
+fn write_arg(index: u64) -> unit needs { native } {
+    // A Windows command line fits in 32767 UTF-16 units. Larger indices
+    // always denote the empty string and need no pointer arithmetic.
+    if index < 32767 {
+        let slot = add(index, 1);
+        code("817c2448"); word(slot);
+        let missing = branch("0f86");
+        code("488b4424504c8b80"); word(mul(slot, 8));
+        // WideCharToMultiByte(CP_UTF8, 0, argv[slot], -1, scratch,
+        // 131072, NULL, NULL). The returned size includes the NUL.
+        let scratch = add(rva(2), 1024);
+        code("b9e9fd000031d241b9ffffffff");
+        code("488d05"); relative(scratch);
+        code("488944242048c744242800000200");
+        code("48c74424300000000048c744243800000000");
+        win_call(4);
+        code("85c0");
+        let good = branch("0f85");
+        exit_code(2);
+        resolve(good);
+        code("ffc8");
+        let empty = branch("0f84");
+        code("4189c0488d15"); relative(scratch);
+        send();
+        resolve(empty);
+        resolve(missing)
+    }
+}
+
 fn program() -> unit needs { native } {
     seek(raw(0));
     code("4883ec68");
     // GetStdHandle(STD_OUTPUT_HANDLE), retained above the caller home area.
     code("b9f5ffffff"); win_call(0);
     code("4889442440");
+    if uses_args() { arguments() };
     for i in range(cell(3)) {
         let d = descriptor(i);
-        code("488d15"); relative(add(rva(1), cell(add(d, 1))));
-        code("41b8"); word(cell(add(d, 2)));
-        send()
+        let value = cell(add(d, 1));
+        if cell(d) == 1 {
+            code("488d15"); relative(add(rva(1), value));
+            code("41b8"); word(cell(add(d, 2)));
+            send()
+        } else {
+            if cell(d) == 2 { write_count() } else { write_arg(value) }
+        }
     };
-    exit_code(cell(5));
+    if uses_args() {
+        code("488b4c2450"); win_call(5)
+    };
+    if cell(15) == 1 {
+        code("8b4c2448ffc981e1ff000000");
+        win_call(2);
+        emit(204)
+    } else {
+        exit_code(cell(5))
+    };
     writer()
 }
 
@@ -84,7 +152,12 @@ fn compile() -> unit needs { native } {
     let size = sub(pos(), raw(0));
     layout(0, size, size);
     layout(1, cell(4), cell(4));
-    layout(2, 512, 512);
+    if uses_args() {
+        // The writable tail of .idata is zero-filled by the loader.
+        layout(2, 132096, 1024)
+    } else {
+        layout(2, 512, 512)
+    };
     layout(3, 40, 40);
     layout(4, 12, 12);
     set(12, add(raw(4), span(4)));
