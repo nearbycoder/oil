@@ -451,3 +451,10 @@ fn borrowed_views_clamp_even_huge_indexes() {
         "200\n"
     );
 }
+#[test]
+fn local_annotations_constrain_without_widening() {
+    let src = "fn demo()->u64{let n:u64=2;let q:u64[1..=10]=10/n;q+1}";
+    assert_eq!(success(oil(&["eval", "-", "demo"], src)), "6\n");
+    reject("fn f()->u64{let n:bool=1;n}", "E020");
+    reject("fn f(n:u64)->u64{let x:u64[0..=2]=n;x}", "E020");
+}

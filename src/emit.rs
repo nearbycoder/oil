@@ -128,6 +128,7 @@ impl Emitter<'_> {
         self.serial += 1;
         let id = self.serial;
         match &e.kind {
+            Kind::Ascribe(_, x) => self.expr(x),
             Kind::Unit => "0".into(),
             Kind::Num(n) => format!("{n}ULL"),
             Kind::Bool(b) => format!("((o_bool){})", *b as u8),

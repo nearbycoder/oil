@@ -8,7 +8,7 @@ export fn tick(position: u64, velocity: u64) -> u64 {
 }
 
 fn main() -> unit needs { stdout } {
-    let x = fold frame in range(60) with position = 100 {
+    let x: u64 = fold frame in range(60) with position = 100 {
         tick(position, 17)
     };
     print(x)

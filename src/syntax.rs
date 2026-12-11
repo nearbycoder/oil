@@ -70,6 +70,7 @@ pub enum Kind {
     Bool(bool),
     Bytes(String),
     Var(String),
+    Ascribe(Type, Box<Expr>),
     Call(String, Vec<Expr>),
     Bin(String, Box<Expr>, Box<Expr>),
     Not(Box<Expr>),
@@ -354,8 +355,12 @@ impl<'a> Parser<'a> {
                     kind: Kind::Unit,
                 };
             }
+            let mut annotation = None;
             let name = if self.eat("let") {
                 let n = self.name()?;
+                if self.eat(":") {
+                    annotation = Some(self.ty()?);
+                }
                 self.need("=")?;
                 Some(n)
             } else {
@@ -364,6 +369,7 @@ impl<'a> Parser<'a> {
             // Desugar a fallible binding to a match over the remainder of
             // this block. Neither the error path nor the operand is duplicated.
             if let Some(key) = &name
+                && annotation.is_none()
                 && self.eat("try")
             {
                 let pos = self.at();
@@ -392,7 +398,13 @@ impl<'a> Parser<'a> {
                     ),
                 };
             }
-            let e = self.expr(1)?;
+            let mut e = self.expr(1)?;
+            if let Some(ty) = annotation {
+                e = Expr {
+                    at: e.at,
+                    kind: Kind::Ascribe(ty, Box::new(e)),
+                };
+            }
             if name.is_none() && self.eat("}") {
                 break e;
             }

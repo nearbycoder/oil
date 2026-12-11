@@ -273,6 +273,11 @@ impl Context<'_> {
             Kind::Bool(_) => Ok(Bool),
             Kind::Bytes(_) => Ok(Bytes),
             Kind::Unit => Ok(Unit),
+            Kind::Ascribe(ty, inner) => {
+                let actual = self.infer(inner, env)?;
+                expect(actual, *ty, at)?;
+                Ok(actual)
+            }
             Kind::Var(n) => env
                 .vars
                 .get(n)

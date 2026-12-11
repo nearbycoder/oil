@@ -77,6 +77,7 @@ impl<'a> Machine<'a> {
             Kind::Bool(b) => B(*b),
             Kind::Num(n) => N(*n),
             Kind::Bytes(s) => S(s.as_bytes()),
+            Kind::Ascribe(_, x) => self.expr(x, vars, d)?,
             Kind::Unit => Unit,
             Kind::Var(name) => vars[name.as_str()],
             Kind::Not(x) => B(self.expr(x, vars, d)? == B(false)),

@@ -72,3 +72,4 @@ parse_u64(bytes) returns a result with error 3 on invalid digits and 1 on overfl
 Use let n = try parse_u64(s); inside a result-valued block. Success binds n.
 Failure skips the remaining block and returns the same error from that block.
 take(view,n) and skip(view,n) clamp to length. checked_at(view,i) returns error 4 out of bounds. equal and starts_with compare bytes.
+Optional local annotations such as let x: u64[0..=10] = 7; check the range without widening inferred facts.
