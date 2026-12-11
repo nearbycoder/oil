@@ -30,6 +30,7 @@ pub const BUILTINS: &[Builtin] = &{
         op("ends_with", &[Bytes, Bytes], Bool),
         op("byte_or", &[Bytes, U64, U64], U64),
         op("field", &[Bytes, Bytes, U64], Bytes),
+        op("parse_u64", &[Bytes], Outcome),
         op("decimal_or", &[Bytes, U64], U64),
         op("regular", &[Entry], Bool),
         op("path", &[Entry], Bytes),

@@ -208,6 +208,16 @@ impl<'a> Machine<'a> {
                     ("contains", [S(s), S(sub)]) => {
                         B(sub.is_empty() || s.windows(sub.len()).any(|x| x == *sub))
                     }
+                    ("parse_u64", [S(bytes)]) => {
+                        if bytes.is_empty() || !bytes.iter().all(u8::is_ascii_digit) {
+                            Tagged(false, 3)
+                        } else {
+                            std::str::from_utf8(bytes)
+                                .ok()
+                                .and_then(|s| s.parse().ok())
+                                .map_or(Tagged(false, 1), |v| Tagged(true, v))
+                        }
+                    }
                     ("decimal_or", [S(s), N(or)]) => {
                         let n = s
                             .iter()

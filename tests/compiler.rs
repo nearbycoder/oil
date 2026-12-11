@@ -397,3 +397,24 @@ fn arithmetic_errors_are_values() {
         }
     }
 }
+
+#[test]
+fn typed_decimal_errors() {
+    let d = tempdir().unwrap();
+    let path = d.path().join("parse");
+    build(include_str!("../examples/parse.oil"), &path, false);
+    assert_eq!(
+        success(filter_input(
+            &path,
+            b"002\n+3\n18446744073709551615\n18446744073709551616\n\n"
+        )),
+        "2\ninvalid\n18446744073709551615\noverflow\ninvalid\n"
+    );
+    assert_eq!(
+        success(oil(
+            &["eval", "-", "n", "-9"],
+            "fn n(s:bytes)->result{parse_u64(s)}"
+        )),
+        "err(3)\n"
+    );
+}

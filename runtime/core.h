@@ -94,3 +94,16 @@ static inline o_result o_checked_mul(o_num a, o_num b) {
 static inline o_result o_checked_div(o_num a, o_num b) {
     return b ? o_ok(a / b) : o_err(2);
 }
+
+static inline o_result o_parse_u64(o_bytes input) {
+    if (!input.n) return o_err(3);
+    o_num value = 0;
+    o_bool overflow = 0;
+    for (o_num i = 0; i < input.n; ++i) {
+        o_num d = input.p[i] - '0';
+        if (d > 9) return o_err(3);
+        overflow |= value > (~0ULL - d) / 10;
+        value = value * 10 + d;
+    }
+    return overflow ? o_err(1) : o_ok(value);
+}

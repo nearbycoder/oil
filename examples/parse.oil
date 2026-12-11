@@ -1,0 +1,16 @@
+fn main() -> unit needs { stdin, stdout } {
+    for line in lines() {
+        match parse_u64(line) {
+            ok(number) {
+                print(number)
+            }
+            err(code) {
+                print(if code == 1 {
+                    "overflow"
+                } else {
+                    "invalid"
+                })
+            }
+        }
+    }
+}
