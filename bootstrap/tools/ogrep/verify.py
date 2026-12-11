@@ -21,6 +21,7 @@ def cases(modern):
         "-l", "-l0", "-H0c", "-nH0", "--with-filename --no-filename",
         "--files-without-match", "-l -c", "-c -l", "-q --files-without-match",
         "--passthru -n", "--passthru -m1 -n", "--passthru -v -o --column",
+        "--passthru -m1 -n --column", "--passthru -m1 -nbo --column",
         "-w", "-x", "-xw", "-wx", "--line-regexp -n",
     ):
         yield [*shlex.split(flags), "aa"], text

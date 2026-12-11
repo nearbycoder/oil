@@ -202,8 +202,12 @@ fn record(path: bytes, start: u64, size: u64, terminated: bool, tag: u64) -> uni
     set(44, 0);
     if tag == 0 {
         set(36, 0);
-        let cr = terminated && cell(13) == 1 && size > 0 && cell(wrap_sub(wrap_add(start, size), 1)) == 13;
-        find_matches(path, start, if cr { wrap_sub(size, 1) } else { size }, terminated)
+        // After -m the remaining passthru records are plain context.
+        // Inverted output still shows spans on its unselected lines.
+        if cell(34) < cell(8) || cell(2) == 1 {
+            let cr = terminated && cell(13) == 1 && size > 0 && cell(wrap_sub(wrap_add(start, size), 1)) == 13;
+            find_matches(path, start, if cr { wrap_sub(size, 1) } else { size }, terminated)
+        }
     } else {
         set(36, wrap_sub(tag, 1))
     };
