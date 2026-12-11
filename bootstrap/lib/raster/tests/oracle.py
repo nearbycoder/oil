@@ -97,10 +97,28 @@ def fills():
     case((4, DST, 0, 0, W, H, MASK), SIGN + 3)
 
 
+def lines():
+    points = [(3, 5, x, y) for x in range(-2, W + 2, 2) for y in range(-3, H + 3, 2)]
+    points.extend([(-32768, -32768, 32767, 32767), (-32768, 7, 32767, 6),
+                   (0, -32768, 1, 32767), (1, 1, 1, 1), (-1, -1, -1, -1)])
+    for x, y, a, b in points:
+        steps = max(abs(x - a), abs(y - b))
+        dots = {(x, y)}
+        if steps:
+            for k in range(steps + 1):
+                dots.add((x + (2 * k * (a - x) + steps) // (2 * steps),
+                          y + (2 * k * (b - y) + steps) // (2 * steps)))
+        for endpoints in [(x, y, a, b), (a, b, x, y)]:
+            painted((5, DST, *endpoints, INK), lambda u, v: (u, v) in dots)
+    case((5, DST, 0, 0, 32768, 0, INK), SIGN + 2)
+    case((5, DST, 0, 0, 0, -32769, INK), SIGN + 2)
+
+
 def verify():
     surfaces()
     views()
     fills()
+    lines()
     command = sys.argv[1:]
     got = subprocess.check_output(command, input=bytes(payload), timeout=30)
     assert len(got) == len(expected) * OUT.size, (len(got), len(expected))

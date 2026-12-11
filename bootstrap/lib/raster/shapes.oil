@@ -37,3 +37,53 @@ fn raster_fill(s: u64, x: u64, y: u64, w: u64, h: u64, argb: u64) -> result need
         ok(wrap_mul(cols, rows) & 33554431)
     }
 }
+
+// Endpoints below are biased by 32768. Iterate only visible major-axis
+// samples, interpolating at their original positions before clipping.
+fn raster_line_axis(s: u64, a: u64, b: u64, c: u64, d: u64, steep: bool, argb: u64) -> u64 needs { native } {
+    let lo = raster_min(a, c);
+    let hi = raster_max(a, c);
+    let from = if a < c { b } else { d };
+    let to = if a < c { d } else { b };
+    let length = wrap_sub(hi, lo);
+    let major = if steep { raster_height(s) } else { raster_width(s) };
+    let minor = if steep { raster_width(s) } else { raster_height(s) };
+    let begin = raster_max(lo, 32768);
+    let end = raster_min(wrap_add(hi, 1), wrap_add(32768, major));
+    fold i in range(sat_sub(end, begin)) with count = 0 {
+        let p = wrap_add(begin, i);
+        let n = wrap_add(wrap_mul(from, wrap_sub(hi, p)), wrap_mul(to, wrap_sub(p, lo)));
+        let q = if length > 0 { wrap_add(n, length / 2) / length } else { from };
+        let u = wrap_sub(p, 32768);
+        let v = wrap_sub(q, 32768);
+        if v < minor {
+            let index = if steep { raster_at(s, v, u) } else { raster_at(s, u, v) };
+            let stored = pixel_store(index, argb);
+            wrap_add(count, 1)
+        } else {
+            count
+        }
+    }
+}
+
+// Closed segment, nearest integer, ties towards the larger coordinate.
+// The same samples are chosen when the endpoints are reversed.
+fn raster_line(s: u64, x0: u64, y0: u64, x1: u64, y1: u64, argb: u64) -> result needs { native } {
+    let code = raster_box_error(s, x0, y0, wrap_add(x1, 32768), wrap_add(y1, 32768), argb);
+    if code != 0 {
+        err(code & 7)
+    } else {
+        let a = wrap_add(x0, 32768);
+        let b = wrap_add(y0, 32768);
+        let c = wrap_add(x1, 32768);
+        let d = wrap_add(y1, 32768);
+        let dx = wrap_sub(raster_max(a, c), raster_min(a, c));
+        let dy = wrap_sub(raster_max(b, d), raster_min(b, d));
+        let n = if dx >= dy {
+            raster_line_axis(s, a, b, c, d, false, argb)
+        } else {
+            raster_line_axis(s, b, a, d, c, true, argb)
+        };
+        ok(n & 16383)
+    }
+}

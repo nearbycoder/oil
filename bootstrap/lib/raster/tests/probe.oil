@@ -14,8 +14,12 @@ fn raster_test_before_fill(op: u64) -> result needs { native } {
     if op == 3 { raster_view(cell(1), cell(2), cell(3), cell(4), cell(5)) } else { raster_test_before_view(op) }
 }
 
-fn raster_test_dispatch(op: u64) -> result needs { native } {
+fn raster_test_before_line(op: u64) -> result needs { native } {
     if op == 4 { raster_fill(cell(1), cell(2), cell(3), cell(4), cell(5), cell(6)) } else { raster_test_before_fill(op) }
+}
+
+fn raster_test_dispatch(op: u64) -> result needs { native } {
+    if op == 5 { raster_line(cell(1), cell(2), cell(3), cell(4), cell(5), cell(6)) } else { raster_test_before_line(op) }
 }
 
 fn raster_test_read() -> bool needs { native, stdin } {
