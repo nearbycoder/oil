@@ -7,39 +7,10 @@ const example = picker(
   samples.map(([label]) => label),
   load,
 );
-const escapeHTML = (s) =>
-  s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+import { gutter, highlight, checked, measurement } from "./view.mjs";
 function color() {
-  const text = editor.value;
-  document.querySelector(".gutter").textContent = text
-    .split("\n")
-    .map((_, i) => i + 1)
-    .join("\n");
-  const re = /\/\/[^\n]*|"(?:\\.|[^"\\])*"|[a-zA-Z_]\w*|\d+/g;
-  let html = "",
-    start = 0;
-  for (const m of text.matchAll(re)) {
-    html += escapeHTML(text.slice(start, m.index));
-    const word = m[0];
-    start = m.index + word.length;
-    const cls = word.startsWith("//")
-      ? "comment"
-      : word.startsWith('"')
-        ? "str"
-        : /^(record|try|match|fn|if|else|let|in|with|fold|for|export|needs)$/.test(
-              word,
-            )
-          ? "kw"
-          : /^(result|u64|bytes|bool|unit)$/.test(word)
-            ? "ty"
-            : /^\d|^(true|false)$/.test(word)
-              ? "num"
-              : text[start] === "("
-                ? "fn"
-                : "";
-    html += '<span class="' + cls + '">' + escapeHTML(word) + "</span>";
-  }
-  $("color").innerHTML = html + escapeHTML(text.slice(start)) + "\n";
+  document.querySelector(".gutter").textContent = gutter(editor.value);
+  $("color").innerHTML = highlight(editor.value);
   scrollCode();
 }
 function scrollCode() {
@@ -73,11 +44,7 @@ function show() {
   $("status").textContent = !latest
     ? ""
     : latest.ok
-      ? "✓ Checked  ·  " +
-        latest.reused +
-        " / " +
-        latest.definitions.length +
-        " definitions reused"
+      ? checked(latest)
       : "Execution stopped";
 }
 function resetWorker() {
@@ -85,11 +52,11 @@ function resetWorker() {
   worker?.terminate();
   worker = null;
 }
-function run(action = "eval") {
+function run(action = "eval", initial = false) {
   clearTimeout(timer);
   if (timer) resetWorker();
   if (!worker) worker = new Worker("./worker.mjs", { type: "module" });
-  $("status").textContent = "Checking…";
+  if (!initial) $("status").textContent = "Checking…";
   const fail = (message) => {
     resetWorker();
     timer = null;
@@ -184,7 +151,10 @@ for (const [button, id] of [
     setTimeout(() => (b.innerHTML = icon), 1400);
   };
 }
-load();
+if (editor.defaultValue === samples[0][2]) {
+  editor.value = editor.defaultValue;
+  run("eval", true);
+} else load();
 import { metrics, laboratory } from "./charts.mjs";
 
 async function benchmarks() {
@@ -213,13 +183,7 @@ async function benchmarks() {
     $("measure").textContent =
       metric() === 3
         ? "Executable sizes exclude shared libraries. Repeated tasks can use the same binary."
-        : "Median of " +
-          environment.runs +
-          " runs on one Linux CPU. " +
-          (spread
-            ? "Dots mark individual measurements. Each range shows the minimum and maximum. "
-            : "") +
-          "JSON projection uses yyjson.";
+        : measurement(environment, spread);
   }
   const metric = picker($("metric"), metrics, chart);
   $("arguments").onclick = () => {
@@ -233,7 +197,7 @@ async function benchmarks() {
     $("spread").setAttribute("aria-pressed", spread);
     chart();
   };
-  chart();
+  if (!$("chart").childElementCount) chart();
 }
 benchmarks().catch(
   () =>
@@ -269,45 +233,34 @@ Promise.all(sources.map(loadData))
   .catch(() => {
     $("samples-link").textContent = "View samples";
   });
-import { archive } from "./archive.mjs";
+import { archive, archiveLabels, archiveView } from "./archive.mjs";
 async function historyCharts() {
   const rows = await fetch("./archive.json").then((r) => r.json());
   const families = archive(rows);
   const names = Array.from(families.keys());
-  const target = $("archive-chart");
-  function choose() {
-    const name = names[family()];
-    const buttons = Array.from(families.get(name).values()).map(
-      ({ name, context, charts }, index) => {
-        const button = document.createElement("button");
-        button.textContent = name + " · " + charts.length;
-        button.onclick = () => {
-          buttons.forEach((b, i) =>
-            b.setAttribute("aria-pressed", index === i),
-          );
-          const info = document.createElement("p");
-          info.className = "fine";
-          info.textContent = context;
-          target.innerHTML = charts.join("");
-          target.prepend(info);
-        };
-        return button;
-      },
+  function display(groupIndex = 0) {
+    const { buttons, html } = archiveView(
+      families.get(names[family()]),
+      groupIndex,
     );
-    $("groups").replaceChildren(...buttons);
-    buttons[0].click();
+    $("groups").innerHTML = buttons;
+    $("archive-chart").innerHTML = html;
   }
-  const family = picker(
-    $("family"),
-    names.map(
-      (t) => t + " · " + rows.filter((row) => row.tool === t).length + " rows",
-    ),
-    choose,
-  );
-  choose();
+  const family = picker($("family"), archiveLabels(rows), () => display());
+  $("groups").onclick = (e) => {
+    const button = e.target.closest("button");
+    if (!button) return;
+    const i = Array.from($("groups").children).indexOf(button);
+    const group = families.get(names[family()]);
+    for (const b of $("groups").children)
+      b.setAttribute("aria-pressed", b === button);
+    $("archive-chart").innerHTML = archiveView(group, i).html;
+  };
+  if (!$("groups").childElementCount) display();
 }
 historyCharts().catch(
   () =>
+    $("archive-chart").childElementCount ||
     ($("archive-chart").textContent =
       "Archive unavailable. View the original data below."),
 );

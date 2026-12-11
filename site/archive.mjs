@@ -59,3 +59,30 @@ export function archive(rows) {
   }
   return groups;
 }
+
+import { escapeHTML } from "./view.mjs";
+export function archiveLabels(rows) {
+  const counts = new Map();
+  for (const { tool } of rows) counts.set(tool, (counts.get(tool) || 0) + 1);
+  return Array.from(counts, ([tool, n]) => tool + " · " + n + " rows");
+}
+export function archiveView(group, index = 0) {
+  const tabs = Array.from(group.values());
+  const buttons = tabs
+    .map(
+      ({ name, charts }, i) =>
+        '<button aria-pressed="' +
+        (i === index) +
+        '">' +
+        escapeHTML(name) +
+        " · " +
+        charts.length +
+        "</button>",
+    )
+    .join("");
+  const { context, charts } = tabs[index];
+  return {
+    buttons,
+    html: '<p class="fine">' + escapeHTML(context) + "</p>" + charts.join(""),
+  };
+}
