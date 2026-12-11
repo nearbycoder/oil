@@ -16,6 +16,10 @@ pub const BUILTINS: &[Builtin] = &{
     [
         op("ok", &[U64], Outcome),
         op("err", &[U64], Outcome),
+        op("checked_add", &[U64, U64], Outcome),
+        op("checked_sub", &[U64, U64], Outcome),
+        op("checked_mul", &[U64, U64], Outcome),
+        op("checked_div", &[U64, U64], Outcome),
         op("wrap_add", &[U64, U64], U64),
         op("wrap_sub", &[U64, U64], U64),
         op("wrap_mul", &[U64, U64], U64),

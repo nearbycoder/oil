@@ -81,3 +81,16 @@ typedef struct {
 } o_result;
 static inline o_result o_ok(o_num value) { return (o_result){1, value}; }
 static inline o_result o_err(o_num code) { return (o_result){0, code}; }
+
+static inline o_result o_checked_add(o_num a, o_num b) {
+    return b > ~0ULL - a ? o_err(1) : o_ok(a + b);
+}
+static inline o_result o_checked_sub(o_num a, o_num b) {
+    return b > a ? o_err(1) : o_ok(a - b);
+}
+static inline o_result o_checked_mul(o_num a, o_num b) {
+    return a && b > ~0ULL / a ? o_err(1) : o_ok(a * b);
+}
+static inline o_result o_checked_div(o_num a, o_num b) {
+    return b ? o_ok(a / b) : o_err(2);
+}

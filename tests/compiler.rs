@@ -371,9 +371,29 @@ fn result_requires_both_arms() {
     let src = include_str!("../examples/quota.oil");
     assert_eq!(success(oil(&["run", "-"], src)), "90\n0\n");
     assert_eq!(
-        success(oil(&["eval", "-", "charge", "10", "0"], src)),
+        success(oil(&["eval", "-", "charge", "10", "20"], src)),
         "err(1)\n"
     );
     let d = tempdir().unwrap();
     build(src, &d.path().join("quota.wasm"), true);
+}
+
+#[test]
+fn arithmetic_errors_are_values() {
+    for (op, a, b, expected) in [
+        ("add", u64::MAX, 1, 1),
+        ("sub", 0, 1, 1),
+        ("mul", u64::MAX, 2, 1),
+        ("div", 10, 0, 2),
+        ("div", 100, 4, 25),
+        ("mul", 0, u64::MAX, 0),
+        ("add", u64::MAX, 0, u64::MAX),
+    ] {
+        let src = format!(
+            "export fn answer()->u64{{match checked_{op}({a},{b}){{ok(x){{x}} err(c){{c}}}}}} fn main()->unit needs{{stdout}}{{print(answer())}}"
+        );
+        for args in [&["eval", "-", "answer"][..], &["run", "-"][..]] {
+            assert_eq!(success(oil(args, &src)), format!("{expected}\n"));
+        }
+    }
 }

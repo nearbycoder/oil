@@ -179,6 +179,21 @@ impl<'a> Machine<'a> {
                 match (name.as_str(), args.as_slice()) {
                     ("ok", [N(n)]) => Tagged(true, *n),
                     ("err", [N(n)]) => Tagged(false, *n),
+                    (
+                        op @ ("checked_add" | "checked_sub" | "checked_mul" | "checked_div"),
+                        [N(a), N(b)],
+                    ) => {
+                        let answer = match op {
+                            "checked_add" => a.checked_add(*b),
+                            "checked_sub" => a.checked_sub(*b),
+                            "checked_mul" => a.checked_mul(*b),
+                            _ => a.checked_div(*b),
+                        };
+                        answer.map_or(
+                            Tagged(false, if op == "checked_div" { 2 } else { 1 }),
+                            |n| Tagged(true, n),
+                        )
+                    }
                     ("wrap_add", [N(a), N(b)]) => N(a.wrapping_add(*b)),
                     ("wrap_sub", [N(a), N(b)]) => N(a.wrapping_sub(*b)),
                     ("wrap_mul", [N(a), N(b)]) => N(a.wrapping_mul(*b)),
