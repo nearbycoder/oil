@@ -55,7 +55,7 @@ only as the first input to consume stdin before switching to files.
 
 ## Bounds and diagnostics
 
-- The scanner reads 4 KiB chunks. It validates all branches of each root
+- The scanner reads 32 KiB packed pages. It validates all branches of each root
   value before that value produces output. The command can release a complete
   object's results before EOF. The next document reuses the previous arena.
 - The filter has at most 4,096 UTF-8 bytes and 256 selectors. Containers
@@ -80,6 +80,22 @@ only as the first input to consume stdin before switching to files.
   output from earlier complete values intact. Query error codes and error
   recovery differ from jq. Arithmetic, user-defined filters, updates,
   pipelines, slicing and general jq expressions are outside this subset.
+
+## Repeated record projections
+
+For raw output paths consisting of object keys, the first fully parsed object
+can supply a template for subsequent objects. It records the exact syntax
+and decoded field selection. Variable spans accept validated printable ASCII
+strings, short unsigned integers and booleans. Every byte must still match the
+template or the lexical rules. The matcher emits only after checking the
+entire object, including the part after the selected field. A changed key,
+unsupported value, escape, malformed token or page boundary returns control
+to the full reader at the original offset. This preserves Unicode decoding,
+duplicate keys and error checks without requiring callers to declare a schema.
+
+A template has at most 256 steps. The optimization reuses the existing
+workspace. It flushes the output batch before a refill, a diagnostic or
+a switch back to the regular reader, including on short pipe reads.
 
 ## Verify
 

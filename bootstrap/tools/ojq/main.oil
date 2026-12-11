@@ -37,12 +37,143 @@ fn j_options(option: bytes) -> unit needs { native, stdout } {
     }
 }
 
+// A raw projection can replay an earlier value's syntax. Every byte must
+// either match its recorded literal or be part of a validated token. A
+// mismatch leaves the reader's cursor unchanged for the full JSON parser.
+// An unaligned word at the end of a page may overlap the output buffer.
+// A match must end within live input. The extra bytes can never be emitted.
+fn j_ascii_end(start: u64, end: u64) -> u64 needs { native } {
+    j_set(27, start);
+    j_set(28, 0);
+    while cell(27) < end && cell(28) == 0 {
+        let word = packed_word(cell(27));
+        // The low set bit locates the first non-ASCII byte, control,
+        // quote or backslash. Borrow into a higher lane cannot change
+        // the first match. Only an unescaped quote can terminate a token.
+        // Compare eight lanes with 0x20, 0x22 and 0x5c respectively.
+        let low = wrap_sub(word, 2314885530818453536);
+        let quote = wrap_sub(word ^ 2459565876494606882, 72340172838076673);
+        let slash = wrap_sub(word ^ 6655295901103053916, 72340172838076673);
+        let marks = (word | low | quote | slash) & 9259542123273814144;
+        if marks == 0 {
+            let advance = put_cell(27, wrap_add(cell(27), 8));
+        } else {
+            let mark = put_cell(28, wrap_add(cell(27), trailing_zeros(marks) / 8));
+        }
+    };
+    let at = cell(28);
+    if at != 0 && at < end && packed_get(at) == 34 { at } else { 0 }
+}
+
+fn j_match(start: u64, end: u64) -> u64 needs { native } {
+    let finish = fold i in range(cell(17)) with at = start {
+        let step = wrap_add(10530, wrap_mul(i, 5));
+        let next = wrap_add(at, cell(wrap_add(step, 2)));
+        if at == 0 || next > end || (packed_word(at) & cell(wrap_add(step, 1))) != cell(step) {
+            0
+        } else {
+            let op = cell(wrap_add(step, 3));
+            if op == 0 {
+                next
+            } else {
+                if op == 1 {
+                    // Only short canonical unsigned integers take this path.
+                    let word = packed_word(next);
+                    // Subtract 0x30 and add (0x80 - 0x3a) in each byte.
+                    let low = wrap_sub(word, 3472328296227680304);
+                    let high = wrap_add(word, 5063812098665367110);
+                    let digits = trailing_zeros((word | low | high) & 9259542123273814144) / 8;
+                    if digits == 0 || digits == 8 || (digits > 1 && (word & 255) == 48) {
+                        0
+                    } else {
+                        wrap_add(next, digits)
+                    }
+                } else {
+                    if op == 2 {
+                        let word = packed_word(next);
+                        if (word & 4294967295) == 1702195828 {
+                            wrap_add(next, 4)
+                        } else {
+                            if (word & 1099511627775) == 435728179558 { wrap_add(next, 5) } else { 0 }
+                        }
+                    } else {
+                        let quote = j_ascii_end(next, end);
+                        if quote == 0 {
+                            0
+                        } else {
+                            if op == 4 {
+                                let from = put_cell(21, next);
+                                let size = put_cell(22, wrap_sub(quote, next));
+                            };
+                            wrap_add(quote, 1)
+                        }
+                    }
+                }
+            }
+        }
+    };
+    if finish <= end { finish } else { 0 }
+}
+
+fn j_send_batch() -> unit needs { native, stdout } {
+    if cell(23) != 0 {
+        match packed_write(33024, cell(23)) {
+            ok(written) { j_set(23, 0) }
+            err(code) { let failed = fault("J003 output error, errno", code); }
+        }
+    }
+}
+
+fn j_keep_raw() -> unit needs { native, stdout } {
+    let size = cell(22);
+    if wrap_add(cell(23), size) >= 32768 { j_send_batch() };
+    let dest = wrap_add(33024, cell(23));
+    let copied = packed_copy(dest, cell(21), size);
+    let flags = cell(8);
+    let joined = (flags & 4) != 0 && (flags & 8) == 0;
+    if !joined {
+        let stop = packed_set(wrap_add(dest, size), if (flags & 8) == 0 { 10 } else { 0 });
+    };
+    j_set(23, wrap_add(cell(23), if joined { size } else { wrap_add(size, 1) }));
+    j_set(14, 0)
+}
+
+// Flush every batch before a possible refill or diagnostic. A pipe writer
+// can wait for output without closing stdin or filling a complete page.
+fn j_batch() -> unit needs { native, stdout } {
+    let end = wrap_add(256, cell(1));
+    j_set(29, wrap_add(256, cell(0)));
+    while cell(29) != 0 && cell(29) < end {
+        let finish = j_match(cell(29), end);
+        if finish == 0 {
+            j_set(17, 0);
+            j_set(29, 0)
+        } else {
+            j_keep_raw();
+            let next = if finish < end && packed_get(finish) == 10 { wrap_add(finish, 1) } else { finish };
+            j_set(29, next);
+            j_set(0, wrap_sub(next, 256))
+        }
+    };
+    j_send_batch()
+}
+
 fn j_process() -> unit needs { native, stdin, stdout } {
     j_input(true, 0);
     j_spaces();
+    let simple = (cell(8) & 1) != 0 && cell(7) != 0 && cell(16) == cell(7);
     while j_peek() != 256 {
-        let root = j_read(cell(9));
-        j_query(root);
+        if cell(17) != 0 {
+            j_batch()
+        } else {
+            if simple && j_peek() == 123 {
+                j_set(18, wrap_add(256, cell(0)));
+                j_set(20, 0)
+            };
+            let root = j_read(cell(9));
+            j_query(root);
+            j_finish_sample()
+        };
         j_spaces()
     }
 }

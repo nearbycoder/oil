@@ -136,11 +136,86 @@ fn j_atom(c: u64) -> u64 needs { native, stdin } {
     }
 }
 
+// The reader records a candidate sequence only for a raw object path.
+// A step consists of up to eight exact bytes of validated syntax (including
+// object keys), followed by one variable token. A page refill, excessive
+// step count or unsupported result type cancels the candidate.
+fn j_record(end: u64, kind: u64, node: u64) -> unit needs { native } {
+    let start = cell(18);
+    let size = wrap_sub(end, start);
+    let count = wrap_add(sat_sub(size, 1) / 8, 1);
+    if count > wrap_sub(256, cell(17)) {
+        j_set(18, 0)
+    } else {
+        for part in range(count) {
+            let from = wrap_add(start, wrap_mul(8, part));
+            let left = wrap_sub(end, from);
+            let length = if left > 8 { 8 } else { left };
+            let mask = fold i in range(length) with m = 0 { wrap_mul(m, 256) | 255 };
+            let step = wrap_add(10530, wrap_mul(5, cell(17)));
+            j_set(step, packed_word(from) & mask);
+            j_put(step, 1, mask);
+            j_put(step, 2, length);
+            j_put(step, 3, if left > 8 { 0 } else { kind });
+            j_put(step, 4, node);
+            j_inc(17)
+        };
+        j_set(18, wrap_add(256, cell(0)))
+    }
+}
+
+fn j_sample(c: u64, mode: u64) -> u64 needs { native, stdin } {
+    let start = wrap_add(256, cell(0));
+    let node = j_atom(c);
+    if cell(18) != 0 {
+        let tag = cell(node);
+        if tag == 4 {
+            // Include the opening quote in the static part. Only scalar
+            // nodes retained by the reader can identify a selected value.
+            j_record(wrap_add(start, 1), 3, if mode == 0 { node } else { 0 })
+        } else {
+            if tag == 3 {
+                j_record(start, 1, 0)
+            } else {
+                if tag == 2 || tag == 1 { j_record(start, 2, 0) }
+            }
+        }
+    };
+    node
+}
+
+fn j_finish_sample() -> unit needs { native } {
+    if cell(18) != 0 && cell(20) != 0 && cell(cell(20)) == 4 {
+        j_record(wrap_add(256, cell(0)), 0, 0);
+        if cell(18) != 0 {
+            let found = fold i in range(cell(17)) with matched = false {
+                let step = wrap_add(10530, wrap_mul(i, 5));
+                if j_get(step, 3) == 3 && j_get(step, 4) == cell(20) {
+                    j_put(step, 3, 4);
+                    true
+                } else {
+                    matched
+                }
+            };
+            if !found { j_set(17, 0) }
+        } else {
+            j_set(17, 0)
+        }
+    } else {
+        j_set(17, 0)
+    };
+    j_set(18, 0)
+}
+
 fn j_value(c: u64, mode: u64) -> u64 needs { native, stdin } {
     if c == 123 {
         j_container(6, mode)
     } else {
-        if c == 91 { j_container(5, mode) } else { j_atom(c) }
+        if c == 91 {
+            j_container(5, mode)
+        } else {
+            if cell(18) != 0 { j_sample(c, mode) } else { j_atom(c) }
+        }
     }
 }
 

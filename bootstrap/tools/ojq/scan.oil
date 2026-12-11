@@ -1,7 +1,7 @@
-// Workspace for the freestanding JSON reader (one byte per data cell).
-// 0..31 cursors and singletons, 32..4127 input, 4128..8223 output,
+// Workspace addresses are u64 cell indices unless marked as byte offsets.
+// 0..31 cursors and singletons, 32..4127 packed input, 4128..8223 shared output,
 // 8224..8991 selectors, 8992..10015 container frames, 10016..10529 query frames,
-// 16384..49151 object lookup buckets, 49152..4194303 per-document storage.
+// 10530..11809 projection steps, 16384..49151 object lookup buckets, 49152..4194303 per-document storage.
 // A compiled filter lives at the start of storage across document resets.
 fn j_set(p: u64, value: u64) -> unit needs { native } {
     let ignored = put_cell(p, value);
@@ -59,7 +59,9 @@ fn j_next_page() -> u64 needs { native, stdin } {
     if cell(3) == 1 {
         j_set(2, j_offset());
         j_set(0, 0);
-        match read_cells(32, 4096) {
+        // A document crossing an input page cannot become a template.
+        j_set(18, 0);
+        match packed_read(256, 32768) {
             ok(n) {
                 j_set(1, n);
                 if n == 0 {
@@ -71,13 +73,13 @@ fn j_next_page() -> u64 needs { native, stdin } {
             }
         }
     };
-    if cell(0) == cell(1) { 256 } else { j_get(32, cell(0)) }
+    if cell(0) == cell(1) { 256 } else { packed_get(wrap_add(256, cell(0))) }
 }
 
 fn j_peek() -> u64 needs { native, stdin } {
     let at = cell(0);
     if at < cell(1) {
-        cell(wrap_add(32, at))
+        packed_get(wrap_add(256, at))
     } else {
         j_next_page()
     }
@@ -217,9 +219,9 @@ fn j_run(digits: bool) -> unit needs { native } {
     let target = wrap_sub(dest, start);
     let limit = wrap_add(start, room);
     let end = if limit < cell(1) { limit } else { cell(1) };
-    while cell(0) < end && j_plain(cell(wrap_add(32, cell(0))), digits) {
+    while cell(0) < end && j_plain(packed_get(wrap_add(256, cell(0))), digits) {
         let i = cell(0);
-        let store = put_cell(wrap_add(target, i), cell(wrap_add(32, i)));
+        let store = put_cell(wrap_add(target, i), packed_get(wrap_add(256, i)));
         let advance = put_cell(0, wrap_add(i, 1));
     };
     j_set(4, wrap_add(target, cell(0)))

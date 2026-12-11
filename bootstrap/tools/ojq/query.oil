@@ -67,7 +67,7 @@ fn j_filter(path: bytes) -> unit needs { native, stdin } {
     let size = len(path);
     j_require(size <= 4096, "J405 filter exceeds 4096 bytes at byte");
     for i in range(size) {
-        j_put(32, i, byte_or(path, i, 0))
+        let stored = packed_set(wrap_add(256, i), byte_or(path, i, 0));
     };
     j_input(false, size);
     j_spaces();
@@ -139,6 +139,7 @@ fn j_query(root: u64) -> unit needs { native, stdout } {
         let node = cell(frame);
         let pending = j_get(frame, 1);
         if depth == cell(7) {
+            j_set(20, node);
             j_output(node);
             j_query_pop()
         } else {

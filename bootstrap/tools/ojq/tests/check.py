@@ -339,6 +339,93 @@ def test_pipe():
     print(f"{ARCH}: pipe output available before EOF across split Unicode and number tokens")
 
 
+def test_packed():
+    # Establish a pattern on the first record, then repeatedly change token
+    # widths, spelling, paths, nesting and key order. No offsets are assumed.
+    rows = []
+    for i in range(2050):
+        text = "r" * (i % 37)
+        row = {
+            "meta": {"items": [i, None, i % 3 == 0, "safe"], "k": i * 43},
+            "target": {"a.b": text},
+            "end": i % 2 == 1,
+        }
+        if i % 53 == 0:
+            row["target"]["a.b"] += ' "special"🌱\n'
+        if i % 59 == 0:
+            row["meta"]["items"] = [{"x": -0.001}, ["\\", "é", False]]
+        if i % 67 == 0:
+            row["target"] = {"other": "same byte count"}
+        if i % 101 == 0:
+            row["target"]["a.b"] = [i, {"one": None}]
+        if i % 211 == 0:
+            row = dict(reversed(list(row.items())))
+        rows.append(json.dumps(row, ensure_ascii=i % 2 == 0, separators=(",", ":")).encode())
+    stream = b"\n".join(rows)
+    for flags in (["-r"], ["-rc"], ["-je"], ["--raw-output0"]):
+        compare(stream, *flags, '.target["a.b"]')
+
+    # Replacing a duplicate selects the last decoded key, with no accidental
+    # reference to discarded entries reusing the same arena position.
+    duplicates = b"\n".join(
+        ('{"k":{"a":"first"},"other":{"a":"irrelevant"},'
+         '"\\u006b":{"a":"last-%d"}}' % i).encode()
+        for i in range(100)
+    )
+    compare(duplicates, "-r", ".k.a")
+    compare(b'{"x":""}' * 300, "-r", ".x")
+    compare(b'{"x":""}' * 300, "-j", ".x")
+    compare(b'{"x":"one"}\r\n' * 120, "-re", ".x")
+    compare(b'{"x":"ok"}\n' * 100 + b'{"x":false}', "-re", ".x")
+    compare(b'{"x":false}\n' + b'{"x":"ok"}\n' * 100, "-re", ".x")
+    for width in [1, 7, 8, 9, 19, 33, 75]:
+        key = "k" * width
+        sample = ('{"' + key + '":"a", "sub": [1,true,null]}').encode()
+        # Records straddle the input page inside a key, token or closing brace.
+        for split in [1, len(sample) // 2, len(sample) - 1]:
+            data = b" " * (32768 - len(sample) - split) + sample * 3
+            compare(data, "-r", "." + key)
+    # A value larger than a packed page falls back to the complete reader.
+    compare(b'{"x":"a"}{"x":"' + b"b" * 32781 + b'"}{"x":"c"}', "-r", ".x")
+    # Exhaust both candidate-step limits with a wide object and a long key.
+    many = {f"key{i}": i for i in range(350)}
+    many["x"] = "ok"
+    many["a" * 2500] = 3
+    compare(json.dumps(many).encode() * 3, "-r", ".x")
+    print(f"{ARCH}: repeated raw paths, schema changes, duplicate keys and packed-page boundaries passed")
+
+
+def test_packed_rejection():
+    # Compare diagnostics after a successful batch with those from the same
+    # isolated invalid record. The fast path must not emit its matching field.
+    good = b'{"a":123,"x":"accepted","b":true,"c":"plain"}\n'
+    invalid = [
+        good.replace(b"123", x) for x in
+        (b"00", b"012", b"1-", b"1e+", b"+12", b"\xc0\x80", b"9" * 12 + b".")
+    ]
+    invalid.extend(good.replace(b"true", v) for v in [b"tru", b"True", b"falsez", b"fals"])
+    invalid.extend([
+        good.replace(b'"c"', b'"z"')[:-2] + b",}",
+        good.replace(b",", b";", 1),
+        good.replace(b"plain", br"\ud804"),
+        good.replace(b"accepted", br"\uDC00"),
+        good.replace(b"accepted", b"\xc0\x80"),
+        good.replace(b"accepted", b"\xff"),
+        good.replace(b"plain", b"\xed\xa0\x80"),
+        good.replace(b"plain", b"\x00"),
+        good[:-2],
+    ])
+    for bad in invalid:
+        slow = subprocess.run([*RUNNER, OUT / f"ojq-{ARCH}", "-r", ".x"], input=bad,
+                              capture_output=True, timeout=10)
+        assert slow.returncode == 2 and not slow.stdout, (bad, slow)
+        message, offset = slow.stderr.decode().strip().rsplit(" ", 1)
+        data = good * 5 + bad
+        error = f"{message} {5 * len(good) + int(offset)}"
+        assert execute("ojq", data, "-r", ".x", error=error) == b"accepted\n" * 5
+    print(f"{ARCH}: {len(invalid)} packed fallback diagnostics and partial-output checks passed")
+
+
 if __name__ == "__main__":
     test_strings()
     test_numbers()
@@ -348,3 +435,5 @@ if __name__ == "__main__":
     test_cli_errors()
     test_reachable()
     test_pipe()
+    test_packed()
+    test_packed_rejection()
