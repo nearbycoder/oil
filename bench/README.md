@@ -114,7 +114,7 @@ of the [implementations in that run](https://github.com/nearbycoder/oil/tree/04c
 ```sh
 python3 bench/run.py --cli --fetch-blood --core 6 --runs 31 >out/candidate.json
 python3 bench/gaps.py out/candidate.json >out/gaps.json
-python3 bench/gaps.py out/candidate.json --markdown
+python3 bench/gaps.py out/candidate.json --markdown --details
 ```
 
 The report lists every workload, sorted by Oil's excess milliseconds over Blood.
@@ -123,6 +123,16 @@ The check fails if a lead is lost or the Oil median grows by more than 5%
 a regression. Use `--require-wins` for the stricter goal of beating Blood
 on every workload. For each accepted change retain its results, output
 verification and the reason for any new losses.
+
+`--details` adds CPU and peak memory medians for all participants and the
+previous Oil build. It also pairs Oil with Blood **within each shuffled
+round**. The median of those differences can differ from subtracting the two
+medians in the main table. The interval uses the two-sided binomial sign
+test for the median difference, with at least 95% coverage under independent
+rounds and a common median. For 31 rounds it spans the 10th through 22nd
+ordered differences. Fewer than six rounds cannot supply finite bounds.
+Ties count separately. Shared machine load and serial correlation can affect
+the interval. It is descriptive and does not change the regression rule.
 
 The first general run flags seven gaps. Profile JSON parsing and filter
 execution on both jq cases, then field splitting and numeric conversion

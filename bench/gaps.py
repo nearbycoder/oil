@@ -148,6 +148,46 @@ def analyze(current, previous, margin):
         )
 
 
+def paired_wall(oil, blood):
+    """Compare trials within each shuffled round. Negative values favor Oil."""
+    gaps = sorted(a[0] - b[0] for a, b in zip(oil, blood, strict=True))
+    n = len(gaps)
+    # Invert the two-sided sign test. Find the narrowest equal-tailed
+    # order-statistic interval with at least 95% coverage for the median.
+    # With under six rounds, even [min, max] falls short.
+    tail, mass, total = 0, 1, 1 << n
+    interval = None
+    for i in range(n // 2):
+        tail += mass
+        if 40 * tail > total:
+            break
+        interval = [gaps[i], gaps[-i - 1]]
+        mass = mass * (n - i) // (i + 1)
+    return {
+        "wins": sum(x < 0 for x in gaps),
+        "ties": gaps.count(0),
+        "losses": sum(x > 0 for x in gaps),
+        "median_ms": statistics.median(gaps),
+        "interval_95_ms": interval,
+    }
+
+
+def add_details(rows, current, previous):
+    for row in rows:
+        task = row["task"]
+        native, blood = CASES[task][:2]
+        tools = current["results"][task]["tools"]
+        before = previous["results"][task]["tools"]["oil"]
+        row["paired_wall"] = paired_wall(tools["oil"]["samples"], tools[blood]["samples"])
+        for index, key in enumerate(COLUMNS[1:], 1):
+            row[key] = {
+                "oil": tools["oil"]["median"][index],
+                "oil_baseline": before["median"][index],
+                "blood": tools[blood]["median"][index],
+                "native": tools[native]["median"][index],
+            }
+
+
 def markdown(rows):
     lines = [
         "Median wall times. Positive gaps mean Oil was slower than Blood.",
@@ -164,6 +204,31 @@ def markdown(rows):
             f"| {row['gap_ms']:+.4f} | {row['change_pct']:+.2f}% | {winner} "
             f"| {'yes' if row['regression'] else 'no'} |"
         )
+    if rows and "paired_wall" in rows[0]:
+        lines.extend([
+            "",
+            "Oil minus Blood within each shuffled round. Negative differences favor Oil.",
+            "",
+            "| Task | Wins / ties / losses | Median difference (ms) | 95% interval (ms) |",
+            "|---|---:|---:|---:|",
+        ])
+        for row in rows:
+            p = row["paired_wall"]
+            bounds = p["interval_95_ms"]
+            interval = " to ".join(f"{x:+.4f}" for x in bounds) if bounds else "Too few rounds"
+            lines.append(
+                f"| {row['task']} | {p['wins']} / {p['ties']} / {p['losses']} "
+                f"| {p['median_ms']:+.4f} | {interval} |"
+            )
+        for key, title in zip(COLUMNS[1:], ("Median CPU time (ms)", "Median peak RSS (KiB)")):
+            lines.extend([
+                "", title, "",
+                "| Task | Oil | Oil baseline | Blood | Native |",
+                "|---|---:|---:|---:|---:|",
+            ])
+            for row in rows:
+                values = " | ".join(f"{x:g}" for x in row[key].values())
+                lines.append(f"| {row['task']} | {values} |")
     return "\n".join(lines)
 
 
@@ -171,6 +236,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run", nargs="?", type=Path, default=BASE)
     parser.add_argument("--baseline", type=Path, default=BASE)
+    parser.add_argument(
+        "--details", action="store_true",
+        help="include CPU, peak memory and paired wall-time differences by round",
+    )
     parser.add_argument(
         "--margin", type=float, default=5, help="Oil wall time noise allowance in percent"
     )
@@ -191,6 +260,8 @@ if __name__ == "__main__":
         candidate = json.loads(args.run.read_text())
         baseline = json.loads(args.baseline.read_text())
         rows = sorted(analyze(candidate, baseline, args.margin), key=lambda r: -r["gap_ms"])
+        if args.details:
+            add_details(rows, candidate, baseline)
     except (OSError, ValueError) as error:
         parser.error(str(error))
     print(markdown(rows) if args.format == "markdown" else json.dumps(rows, indent=2))

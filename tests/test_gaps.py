@@ -313,3 +313,35 @@ class CommandLine(unittest.TestCase):
         self.candidate = study()
         self.baseline["results"]["sum"]["tools"]["awk"]["samples"][0][1] = math.inf
         self.assertIn("baseline sum/awk sample 1: invalid cpu_ms", self.invoke(status=2))
+
+    def test_details_include_all_three_tools_and_original_costs(self):
+        tools = self.candidate["results"]["count"]["tools"]
+        for i, name in enumerate(("oil", "bgrep", "rg"), 1):
+            for sample in tools[name]["samples"] + [tools[name]["median"]]:
+                sample[1:] = [10 * i, 512 * i]
+        data = json.loads(self.invoke("--details"))
+        row = next(r for r in data if r["task"] == "count")
+        self.assertEqual(row["cpu_ms"], dict(oil=10, oil_baseline=1, blood=20, native=30))
+        self.assertEqual(row["peak_rss_KiB"], dict(oil=512, oil_baseline=6, blood=1024, native=1536))
+        self.assertIsNone(row["paired_wall"]["interval_95_ms"])
+        text = self.invoke("--details", "--markdown")
+        self.assertIn("Too few rounds", text)
+        self.assertIn("Median peak RSS (KiB)", text)
+        self.assertIn("| count | 10 | 1 | 20 | 30 |", text)
+        self.assertNotIn("paired_wall", json.loads(self.invoke())[0])
+
+    def test_paired_gap_uses_rounds_and_tolerates_outliers(self):
+        def paired(a, b):
+            return gaps.paired_wall([[x] for x in a], [[x] for x in b])
+
+        row = paired([1, 11, 20, 22, 35, 90], [1, 13, 19, 21, 38, 70])
+        self.assertEqual(row["interval_95_ms"], [-3, 20])
+        self.assertEqual(row["median_ms"], 0.5)
+        self.assertEqual([row[k] for k in ("wins", "ties", "losses")], [2, 1, 3])
+        row = paired([1] * 30 + [10**9], [2] * 31)
+        self.assertEqual(row["interval_95_ms"], [-1, -1])
+        self.assertEqual(row["losses"], 1)
+        row = paired([3] * 31, [3] * 31)
+        self.assertEqual(row["interval_95_ms"], [0, 0])
+        self.assertEqual(row["ties"], 31)
+        self.assertEqual(paired(range(1, 32), [1] * 31)["interval_95_ms"], [9, 21])
