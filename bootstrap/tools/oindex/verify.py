@@ -231,4 +231,9 @@ for bad in ["", "-1", "1foo", "2097153"]:
 offset = Path("models/fixed.oil").stat().st_size + 1 + Path("models/counter.oil").read_bytes().index(b"step update") + 5
 doc = query(b"", "--at", str(offset), "models/fixed.oil", "models/counter.oil")
 assert doc["cursor"]["location"]["file"] == 1 and doc["declarations"][0]["location"]["file"] == 0
+# Names and output values crossing the buffered writer's capacity.
+for width in [65535, 65536, 65537]:
+    key = "x" * width
+    doc = query(f"fn {key}()->unit{{}}".encode())
+    assert doc["declarations"][0]["name"] == key
 print(f"Verified oindex on {command[-1]}")

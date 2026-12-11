@@ -1,134 +1,126 @@
-// Identifiers only contain ASCII letters, digits and underscores.
-fn name(i: u64) -> unit needs { native, stdout } {
-    write("\"");
-    let result = packed_write(wrap_add(8192, start(i)), size(i));
-    match result {
-        ok(s) { write("\"") }
-        err(e) { process_exit(2) }
-    }
-}
-fn comma(i: u64) -> unit needs { stdout } {
-    if i != 0 { write(",") }
+fn comma(i: u64) -> unit needs { native, stdout } {
+    if i != 0 { out(",") }
 }
 fn location(i: u64) -> unit needs { native, stdout } {
     let index = get(token(i), 4);
     let offset = wrap_sub(start(i), cell(file(index)));
-    write(",\"location\":{\"file\":");
-    write(index);
-    write(",\"byte\":");
-    write(offset);
-    write(",\"endByte\":");
-    write(wrap_add(offset, size(i)));
-    write(",\"combinedByte\":");
-    write(start(i));
-    write(",\"line\":");
-    write(get(token(i), 2));
-    write(",\"column\":");
-    write(get(token(i), 3));
-    write("}")
+    out(",\"location\":{\"file\":");
+    number(index);
+    out(",\"byte\":");
+    number(offset);
+    out(",\"endByte\":");
+    number(wrap_add(offset, size(i)));
+    out(",\"combinedByte\":");
+    number(start(i));
+    out(",\"line\":");
+    number(get(token(i), 2));
+    out(",\"column\":");
+    number(get(token(i), 3));
+    out("}")
 }
 fn symbol_id(d: u64) -> u64 { wrap_sub(d, 3000000) / 16 }
 fn calls(d: u64) -> unit needs { native, stdout } {
-    write(",\"calls\":[");
+    out(",\"calls\":[");
     let count = fold j in range(body_length(d)) with n = 0 {
         let i = wrap_add(body_start(d), j);
         let to = target(i);
         if visible_call(i) {
             comma(n);
-            write("{\"name\":");
+            out("{\"name\":");
             name(i);
-            write(",\"target\":");
-            if to == 0 { write("null") } else { write(symbol_id(to)) };
-            write(",\"kind\":\"");
-            if role(i) == 1 { write("call") };
-            if role(i) == 2 { write("defer") };
-            if role(i) == 3 { write("and_then") };
-            if role(i) == 4 { write("recover") };
-            if role(i) == 5 { write("model") };
-            write("\"");
+            out(",\"target\":");
+            if to == 0 { out("null") } else { number(symbol_id(to)) };
+            out(",\"kind\":\"");
+            if role(i) == 1 { out("call") };
+            if role(i) == 2 { out("defer") };
+            if role(i) == 3 { out("and_then") };
+            if role(i) == 4 { out("recover") };
+            if role(i) == 5 { out("model") };
+            out("\"");
             location(i);
-            write("}");
+            out("}");
             wrap_add(n, 1)
         } else { n }
     };
-    write("]")
+    out("]")
 }
 fn function_fields(d: u64) -> unit needs { native, stdout } {
-    write(",\"exported\":");
-    write(if get(d, 8) == 1 { "true" } else { "false" });
-    write(",\"parameters\":[");
+    out(",\"exported\":");
+    out(if get(d, 8) == 1 { "true" } else { "false" });
+    out(",\"parameters\":[");
     for j in range(get(d, 4)) {
         let t = wrap_add(cell(d), wrap_add(2, wrap_mul(j, 4)));
         comma(j);
-        write("{\"name\":");
+        out("{\"name\":");
         name(t);
         location(t);
-        write(",\"type\":");
+        out(",\"type\":");
         name(wrap_add(t, 2));
-        write("}")
+        out("}")
     };
-    write("],\"returns\":");
+    out("],\"returns\":");
     name(get(d, 5));
-    write(",\"effects\":[");
+    out(",\"effects\":[");
     for j in range(get(d, 7)) {
         comma(j);
         name(wrap_add(get(d, 6), wrap_mul(j, 2)))
     };
-    write("]");
+    out("]");
 }
 fn model_fields(d: u64) -> unit needs { native, stdout } {
-    write(",\"fields\":[");
+    out(",\"fields\":[");
     for j in range(body_length(d) / 3) {
         let key = wrap_add(body_start(d), wrap_mul(j, 3));
         comma(j);
-        write("{\"key\":");
+        out("{\"key\":");
         name(key);
-        write(",\"value\":");
+        out(",\"value\":");
         name(wrap_add(key, 1));
         location(wrap_add(key, 1));
-        write("}")
+        out("}")
     };
-    write("]")
+    out("]")
 }
 fn signature(d: u64) -> unit needs { native, stdout } {
-    write("{\"kind\":\"");
-    write(if get(d, 10) == 1 { "model" } else { "function" });
-    write("\",\"name\":");
+    out("{\"kind\":\"");
+    out(if get(d, 10) == 1 { "model" } else { "function" });
+    out("\",\"name\":");
     name(cell(d));
-    write(",\"id\":");
-    write(symbol_id(d));
+    out(",\"id\":");
+    number(symbol_id(d));
     location(cell(d));
-    if get(d, 13) != 0 { write(",\"distance\":"); write(wrap_sub(get(d, 13), 1)) };
-    write(",\"start\":");
-    write(start(get(d, 1)));
-    write(",\"bodyStart\":");
-    write(start(get(d, 2)));
-    write(",\"end\":");
-    write(wrap_add(start(get(d, 3)), 1));
+    if get(d, 13) != 0 { out(",\"distance\":"); number(wrap_sub(get(d, 13), 1)) };
+    out(",\"start\":");
+    number(start(get(d, 1)));
+    out(",\"bodyStart\":");
+    number(start(get(d, 2)));
+    out(",\"end\":");
+    number(wrap_add(start(get(d, 3)), 1));
     if get(d, 10) == 1 { model_fields(d) } else { function_fields(d) };
     if cell(19) != 0 { calls(d) };
-    write("}")
+    out("}")
 }
 
 fn files() -> unit needs { native, args, stdout } {
-    write(",\"files\":[");
+    out(",\"files\":[");
     for i in range(cell(15)) {
         comma(i);
-        write("{\"path\":");
+        out("{\"path\":");
+        flush();
         path(i);
-        write(",\"start\":");
-        write(cell(file(i)));
-        write(",\"bytes\":");
-        write(get(file(i), 1));
-        write("}")
+        out(",\"start\":");
+        number(cell(file(i)));
+        out(",\"bytes\":");
+        number(get(file(i), 1));
+        out("}")
     };
-    write("]")
+    out("]")
 }
 
 // Collect site counts in fields 11 and 12 of each destination declaration.
 // Emit once per distinct source/target pair, in first-reference order.
 fn graph() -> unit needs { native, stdout } {
-    write(",\"edges\":[");
+    out(",\"edges\":[");
     for n in range(cell(8)) {
         let d = decl(n);
         for j in range(body_length(d)) {
@@ -147,46 +139,46 @@ fn graph() -> unit needs { native, stdout } {
             if to != 0 && get(to, 11) == d {
                 comma(cell(21));
                 inc(21);
-                write("{\"from\":");
-                write(n);
-                write(",\"to\":");
-                write(symbol_id(to));
-                write(",\"sites\":");
-                write(get(to, 12));
-                write(",\"firstByte\":");
-                write(start(i));
-                write("}");
+                out("{\"from\":");
+                number(n);
+                out(",\"to\":");
+                number(symbol_id(to));
+                out(",\"sites\":");
+                number(get(to, 12));
+                out(",\"firstByte\":");
+                number(start(i));
+                out("}");
                 put(to, 11, 0)
             }
         }
     };
-    write("]")
+    out("]")
 }
 
 fn cursor() -> unit needs { native, stdout } {
-    write(",\"cursor\":{\"combinedByte\":");
-    write(cell(25));
+    out(",\"cursor\":{\"combinedByte\":");
+    number(cell(25));
     if cell(27) == 0 {
-        write(",\"kind\":\"outside\"")
+        out(",\"kind\":\"outside\"")
     } else {
-        write(",\"owner\":");
-        write(symbol_id(cell(27)));
+        out(",\"owner\":");
+        number(symbol_id(cell(27)));
         if cell(28) == 0 {
-            write(",\"kind\":\"enclosing\"")
+            out(",\"kind\":\"enclosing\"")
         } else {
             location(cell(28));
-            write(",\"name\":");
+            out(",\"name\":");
             name(cell(28));
             if role(cell(28)) == 0 {
-                write(",\"kind\":\"definition\"")
+                out(",\"kind\":\"definition\"")
             } else {
                 if cell(26) == 0 {
-                    write(",\"kind\":\"external\"")
+                    out(",\"kind\":\"external\"")
                 } else {
-                    write(",\"kind\":\"reference\"")
+                    out(",\"kind\":\"reference\"")
                 }
             }
         }
     };
-    write("}")
+    out("}")
 }

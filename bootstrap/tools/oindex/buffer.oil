@@ -1,0 +1,47 @@
+// One 64 KiB buffer beginning at cell 4100000. Cell 30 is its fill level.
+// On a stream error, exit instead of appending a diagnostic to partial JSON.
+fn send(off: u64, n: u64) -> unit needs { native, stdout } {
+    match packed_write(off, n) {
+        ok(count) {}
+        err(code) { process_exit(2) }
+    }
+}
+fn flush() -> unit needs { native, stdout } {
+    if cell(30) != 0 {
+        send(32800000, cell(30));
+        set(30, 0)
+    }
+}
+fn out_byte(b: u64) -> unit needs { native, stdout } {
+    let stored = packed_set(wrap_add(32800000, cell(30)), b);
+    inc(30);
+    if cell(30) == 65536 { flush() }
+}
+fn out(text: bytes) -> unit needs { native, stdout } {
+    for i in range(len(text)) { out_byte(byte_or(text, i, 0)) }
+}
+fn number(n: u64) -> unit needs { native, stdout } {
+    // Scratch digits occupy at most 20 cells from 500.
+    set(31, n);
+    set(32, 0);
+    while cell(31) > 0 || cell(32) == 0 {
+        put(500, cell(32), 48 + cell(31) % 10);
+        inc(32);
+        set(31, cell(31) / 10)
+    };
+    for j in range(cell(32)) { out_byte(get(500, wrap_sub(wrap_sub(cell(32), 1), j))) }
+}
+// Only identifiers and decimal tokens are printed here. Neither needs escaping.
+fn name(i: u64) -> unit needs { native, stdout } {
+    out_byte(34);
+    let n = size(i);
+    let off = wrap_add(8192, start(i));
+    if wrap_add(cell(30), n) >= 65536 { flush() };
+    if n >= 65536 {
+        send(off, n)
+    } else {
+        let copied = packed_copy(wrap_add(32800000, cell(30)), off, n);
+        set(30, wrap_add(cell(30), copied))
+    };
+    out_byte(34)
+}
