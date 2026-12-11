@@ -9,7 +9,9 @@ static struct {
     jq_state *vm;
     jq_util_input_state *input;
     int supplied, last, error;
-    o_bool exit_status;
+    int parsing, printing, indent, color;
+    o_bool exit_status, raw_input, raw_output, null_input, slurp, join, nul, unbuffered;
+    o_bool indent_set;
 } oq;
 
 static char *oq_cstring(o_bytes text) {
@@ -25,13 +27,55 @@ static o_num oq_error(int code, const char *message) {
 
 static o_num o_jq_option(o_bytes name, o_bytes key, o_bytes value) {
     (void)key;
-    (void)value;
     if (oq.vm)
         return oq_error(2, "cannot set options after compilation");
-    if (o_equal(name, O_BYTES("exit-status")))
+#define OQ_IS(option) o_equal(name, O_BYTES(option))
+    if (OQ_IS("exit-status"))
         oq.exit_status = 1;
+    else if (OQ_IS("null-input"))
+        oq.null_input = 1;
+    else if (OQ_IS("raw-input"))
+        oq.raw_input = 1;
+    else if (OQ_IS("slurp"))
+        oq.slurp = 1;
+    else if (OQ_IS("stream"))
+        oq.parsing |= JV_PARSE_STREAMING;
+    else if (OQ_IS("stream-errors"))
+        oq.parsing |= JV_PARSE_STREAMING | JV_PARSE_STREAM_ERRORS;
+    else if (OQ_IS("seq"))
+        oq.parsing |= JV_PARSE_SEQ;
+    else if (OQ_IS("raw-output"))
+        oq.raw_output = 1;
+    else if (OQ_IS("raw-output0"))
+        oq.nul = oq.raw_output = 1;
+    else if (OQ_IS("join-output"))
+        oq.join = oq.raw_output = 1;
+    else if (OQ_IS("unbuffered"))
+        oq.unbuffered = 1;
+    else if (OQ_IS("sort-keys"))
+        oq.printing |= JV_PRINT_SORTED;
+    else if (OQ_IS("ascii-output"))
+        oq.printing |= JV_PRINT_ASCII;
+    else if (OQ_IS("color-output"))
+        oq.color = 1;
+    else if (OQ_IS("monochrome-output"))
+        oq.color = -1;
+    else if (OQ_IS("compact") || OQ_IS("compact-output")) {
+        oq.indent = 0;
+        oq.indent_set = 1;
+    } else if (OQ_IS("tab") || (OQ_IS("indent") && o_equal(value, O_BYTES("-1")))) {
+        oq.indent = JV_PRINT_PRETTY | JV_PRINT_TAB;
+        oq.indent_set = 1;
+    } else if (OQ_IS("indent")) {
+        o_num spaces = o_decimal_or(value, 8);
+        if (spaces > 7)
+            return oq_error(2, "--indent requires -1 through 7");
+        oq.indent = JV_PRINT_INDENT_FLAGS((int)spaces);
+        oq.indent_set = 1;
+    }
     else
         return oq_error(2, "unknown option");
+#undef OQ_IS
     return 0;
 }
 
@@ -50,7 +94,10 @@ static o_num o_jq_init(o_bytes filter) {
     if (!compiled)
         return oq.error = oq.vm ? 3 : 2;
     oq.input = jq_util_input_init(NULL, NULL);
-    jq_util_input_set_parser(oq.input, jv_parser_new(0), 0);
+    jq_util_input_set_parser(oq.input, oq.raw_input ? NULL : jv_parser_new(oq.parsing), oq.slurp);
+    oq.printing |= oq.indent_set ? oq.indent : JV_PRINT_INDENT_FLAGS(2);
+    if (oq.color > 0 || (!oq.color && isatty(STDOUT_FILENO) && !getenv("NO_COLOR")))
+        oq.printing |= JV_PRINT_COLOR;
     jq_set_input_cb(oq.vm, jq_util_input_next_input_cb, oq.input);
     return 0;
 }
@@ -89,8 +136,26 @@ static int oq_run(jv doc) {
         }
         jv_kind kind = jv_get_kind(value);
         oq.last = kind == JV_KIND_FALSE || kind == JV_KIND_NULL;
-        jv_dumpf(value, stdout, JV_PRINT_INDENT_FLAGS(2));
-        if (putchar('\n') == EOF || ferror(stdout))
+        if (oq.raw_output && kind == JV_KIND_STRING) {
+            size_t n = jv_string_length_bytes(jv_copy(value));
+            if (oq.printing & JV_PRINT_ASCII) {
+                jv_dumpf(value, stdout, JV_PRINT_ASCII);
+            } else if (oq.nul && memchr(jv_string_value(value), 0, n)) {
+                jv_free(value);
+                fputs("ojq: embedded NUL in --raw-output0 result\n", stderr);
+                return 5;
+            } else {
+                fwrite(jv_string_value(value), 1, n, stdout);
+                jv_free(value);
+            }
+        } else {
+            if (oq.parsing & JV_PARSE_SEQ)
+                putchar(0x1e);
+            jv_dumpf(value, stdout, oq.printing);
+        }
+        if (oq.nul || !oq.join)
+            putchar(oq.nul ? '\0' : '\n');
+        if ((oq.unbuffered && fflush(stdout)) || ferror(stdout))
             return oq_error(2, "write failed");
     }
 }
@@ -103,12 +168,14 @@ static o_num o_jq_finish(void) {
         status = o_jq_input(O_BYTES("-"));
     if (!status) {
         for (;;) {
-            jv doc = jq_util_input_next_input(oq.input);
+            jv doc = oq.null_input ? jv_null() : jq_util_input_next_input(oq.input);
             if (!jv_is_valid(doc)) {
                 if (jv_invalid_has_msg(jv_copy(doc))) {
                     jv message = jv_invalid_get_msg(doc);
                     fprintf(stderr, "ojq: parse error: %s\n", jv_string_value(message));
                     jv_free(message);
+                    if (oq.parsing & JV_PARSE_SEQ)
+                        continue;
                     status = 5;
                 } else {
                     jv_free(doc);
@@ -116,7 +183,7 @@ static o_num o_jq_finish(void) {
                 break;
             }
             status = oq_run(doc);
-            if (oq.error || jq_halted(oq.vm))
+            if (oq.null_input || oq.error || jq_halted(oq.vm))
                 break;
         }
         if (jq_util_input_errors(oq.input))

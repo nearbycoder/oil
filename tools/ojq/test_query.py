@@ -65,6 +65,31 @@ def main():
         compare("1+", "null")
         compare(".", "{bad json}")
         compare(".[]", "false")
+        compare("add", flags=["slurp"], files=("a.json", "b.json"))
+        compare("[inputs]", "1 2 3", ["null-input", "compact-output"])
+        compare("length", "a\nb\nc", ["raw-input", "slurp"])
+        compare(".", "x\ny" * 10000, ["raw-input", "join-output"])
+        compare(".", '\x1e1\n\x1e"a"\n', ["seq", "raw-output"])
+        compare(".", '[1,2,{"a":true}]', ["stream", "compact-output"])
+        compare(".", "[false,nope]", ["stream-errors"])
+        compare(".", '"a\\u0000b"', ["raw-output0"])
+        for option in [
+            "raw-output",
+            "raw-output0",
+            "join-output",
+            "sort-keys",
+            "ascii-output",
+            "color-output",
+            "monochrome-output",
+            "unbuffered",
+            "tab",
+            "compact-output",
+            ("indent", "0"),
+            ("indent", "-1"),
+            ("indent", "4"),
+            ("indent", "8"),
+        ]:
+            compare(".", '"λ" {"b":[123],"a":5}', [option])
         print(f"libjq adapter passed {count} jq comparisons")
 
 
