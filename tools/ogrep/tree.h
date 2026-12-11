@@ -1239,6 +1239,8 @@ static void ot_problem(const char *path, int error) {
     og.failed = 1;
 }
 
+#include "tree_walk.h"
+
 static o_num ot_walk(o_bytes path, o_bool implicit) {
     if (!ot.initialized)
         return og_error("call tree_init first");
@@ -1312,6 +1314,13 @@ static o_num ot_walk(o_bytes path, o_bool implicit) {
                 fts_set(walker, e, FTS_SKIP);
                 continue;
             }
+#ifdef OT_DIRECTORY_TYPES
+            if (!e->fts_level && !ot.follow && !ot.same_device && !ot.size_limited &&
+                !ot.regular_output && abs(ot.sort) <= OT_PATH) {
+                status = ot_physical(root, path.n, implicit, &scope);
+                break;
+            }
+#endif
             if (ot_directory(&scope, &entry)) {
                 status = 2;
                 break;

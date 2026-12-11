@@ -181,6 +181,38 @@ def literal_rules(check, root):
     check([*options, "ignore-file-case-insensitive"], ".", cwd=root, exact=True)
 
 
+def physical_walk(check, root):
+    # Exercise growing name buffers, stack unwinding, bytewise path order
+    # and nonregular entries which must never be opened as search inputs.
+    root.mkdir()
+    for i in range(320):
+        suffix = ["rs", "o", "md", "py"][i % 4]
+        (root / f"{i:03}-{'x' * (i % 201)}.{suffix}").write_text("hit\n")
+    (root / ".ignore").write_text("*.o\n")
+    (root / "child").mkdir()
+    (root / "child/.ignore").write_text("!*.o\n")
+    (root / "child/out.o").write_text("hit\n")
+    (root / "child/link").symlink_to("out.o")
+    (root / "directory-link").symlink_to("child")
+    (root / "dangling").symlink_to("missing")
+    os.mkfifo(root / "fifo")
+    deep = root
+    for i in range(96):
+        deep = deep / f"level-{i}"
+        deep.mkdir()
+        (deep / f"front-{i}.rs").write_text("hit\n")
+    for options in [
+        ["files"], ["files", "glob=*.rs"], ["files", "type=rust"],
+        ["files", "no-ignore"], ["files", "max-depth=48"], ["files", "hidden"],
+        ["regexp=hit", "count"], ["regexp=hit", "line-number", "type=rust"],
+        ["regexp=hit", "quiet"], ["regexp=absent", "quiet"],
+    ]:
+        check([*options, "sort=path"], ".", cwd=root, exact=True)
+    check(["files", "sortr=path"], ".", cwd=root, exact=True)
+    check(["files", "sort=path"], "directory-link", cwd=root, exact=True)
+    check(["files", "sort=path"], "child///", cwd=root, exact=True)
+
+
 def grouped_rules(check, root):
     # Names ending in 'a' and '!' collide in the last-byte prefilter.
     # Groups can span ignore scopes, with regular globs between them.
@@ -499,6 +531,7 @@ def verify():
         glob_rules(check, Path(tmp) / "globs")
         literal_rules(check, Path(tmp) / "literals")
         grouped_rules(check, Path(tmp) / "grouped")
+        physical_walk(check, Path(tmp) / "physical")
         displays(check, Path(tmp) / "display")
         device_boundaries(check, Path(tmp) / "device")
         custom_types(check, Path(tmp) / "types")
