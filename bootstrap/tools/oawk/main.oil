@@ -78,7 +78,11 @@ fn option_kind(word: bytes) -> u64 needs { native } {
     let kind = byte_or(word, 1, 0);
     if kind == 45 {
         if long_option(word, "--field-separator") { 70 } else {
-            if long_option(word, "--assign") { 118 } else { 0 }
+            if long_option(word, "--assign") { 118 } else {
+                if long_option(word, "--source") { 101 } else {
+                    if long_option(word, "--file") { 102 } else { 0 }
+                }
+            }
         }
     } else {
         if len(word) > 2 { store(320, 2) };
@@ -86,7 +90,46 @@ fn option_kind(word: bytes) -> u64 needs { native } {
     }
 }
 
-fn option(word: bytes) -> bool needs { args, native } {
+// Keep source fragments separate from the input stream. The original
+// argument can include an attached -f or --file= prefix.
+fn suffix(word: bytes, offset: u64) -> bytes needs { native } {
+    let size = wrap_sub(len(word), offset);
+    if size > 4096 { invalid("oawk option value exceeds 4096 bytes at argument") };
+    for i in range(size) {
+        store(wrap_add(20000, i), byte_or(word, wrap_add(offset, i), 0))
+    };
+    bytes_from_cells(20000, size)
+}
+
+fn add_source(value: bytes, file: bool) -> unit needs { native, fs } {
+    if cell(322) != 0 {
+        if cell(321) >= 4096 { invalid("oawk program exceeds 4096 bytes at argument") };
+        store(wrap_add(24576, cell(321)), 10);
+        advance(321)
+    };
+    store(322, 1);
+    let n = if file {
+        match file_read(value, 20000, 4096) {
+            ok(count) { count }
+            err(code) {
+                if code == 27 { invalid("oawk program exceeds 4096 bytes at argument") };
+                fail("oawk cannot load program, errno", code);
+                0
+            }
+        }
+    } else { len(value) };
+    let size = wrap_add(cell(321), n);
+    if size > 4096 { invalid("oawk program exceeds 4096 bytes at argument") };
+    let start = wrap_add(24576, cell(321));
+    for i in range(n) {
+        let c = if file { cell(wrap_add(20000, i)) } else { byte_or(value, i, 0) };
+        if c == 0 { invalid("oawk NUL in program at argument") };
+        store(wrap_add(start, i), c)
+    };
+    store(321, size)
+}
+
+fn option(word: bytes) -> bool needs { args, native, fs } {
     if equal(word, "--") {
         advance(10);
         false
@@ -96,7 +139,7 @@ fn option(word: bytes) -> bool needs { args, native } {
             // This implementation always counts bytes, including in UTF-8.
             if !equal(word, "-b") && !equal(word, "--characters-as-bytes") {
                 let kind = option_kind(word);
-                if kind != 70 && kind != 118 { invalid("oawk unknown option at argument") };
+                if kind != 70 && kind != 118 && kind != 101 && kind != 102 { invalid("oawk unknown option at argument") };
                 let offset = cell(320);
                 if offset == 0 { advance(10) };
                 if cell(10) >= argc() { invalid("oawk missing option value at argument") };
@@ -104,7 +147,9 @@ fn option(word: bytes) -> bool needs { args, native } {
                 if kind == 70 {
                     store(0, separator(value, offset))
                 } else {
-                    assignment(value, offset)
+                    if kind == 118 { assignment(value, offset) } else {
+                        add_source(suffix(value, offset), kind == 102)
+                    }
                 }
             };
             advance(10)
@@ -263,32 +308,36 @@ fn script(program: bytes) -> unit needs { native } {
     if look(program) != 0 { syntax_error() }
 }
 
-fn configure() -> unit needs { args, native } {
+fn configure() -> unit needs { args, native, fs } {
     store(0, 32);
     store(1, 10);
     store(2, 32);
     store(3, 10);
     while cell(10) < argc() && option(arg(cell(10))) {};
-    if cell(10) >= argc() { invalid("oawk expected print, sum or program at argument") };
-    let operation = arg(cell(10));
-    if equal(operation, "sum") || equal(operation, "print") {
-        if equal(operation, "sum") { store(4, 1) };
-        advance(10);
-        while cell(10) < argc() && !equal(arg(cell(10)), "--") {
-            add_selector(selector(arg(cell(10))));
-            advance(10)
-        };
-        if cell(5) == 0 {
-            if cell(4) != 0 { invalid("oawk missing sum selector at argument") };
-            add_selector(0)
-        };
-        if cell(10) < argc() {
-            advance(10);
-            if cell(10) == argc() { invalid("oawk missing input file at argument") }
-        }
+    if cell(322) != 0 {
+        script(bytes_from_cells(24576, cell(321)))
     } else {
-        script(operation);
-        advance(10)
+        if cell(10) >= argc() { invalid("oawk expected print, sum or program at argument") };
+        let operation = arg(cell(10));
+        if equal(operation, "sum") || equal(operation, "print") {
+            if equal(operation, "sum") { store(4, 1) };
+            advance(10);
+            while cell(10) < argc() && !equal(arg(cell(10)), "--") {
+                add_selector(selector(arg(cell(10))));
+                advance(10)
+            };
+            if cell(5) == 0 {
+                if cell(4) != 0 { invalid("oawk missing sum selector at argument") };
+                add_selector(0)
+            };
+            if cell(10) < argc() {
+                advance(10);
+                if cell(10) == argc() { invalid("oawk missing input file at argument") }
+            }
+        } else {
+            script(operation);
+            advance(10)
+        }
     }
 }
 
@@ -917,6 +966,7 @@ fn main() -> unit needs { args, native, fs, stdin, stdout } {
         print("oawk [-F SEP] [-v FS|RS|OFS|ORS=SEP] [--] print [FIELD ...] [-- FILE ...]");
         print("oawk [options] sum FIELD [FIELD ...] [-- FILE ...]");
         print("oawk [options] '{ print $1, $2 }' or '{ s += $1 } END { print s }'");
+        print("Combine -e PROGRAM (--source) and -f PATH (--file) before input paths.");
         print("Use --field-separator for -F and --assign for -v. Fields always count bytes (-b).");
         print("Append filenames directly after a program, or after -- with print or sum.");
         print("Default input is stdin. Fields are 1-based. Use 0, NR, FNR, NF or $NF.")

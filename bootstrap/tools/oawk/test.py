@@ -48,6 +48,36 @@ def option_cases():
     reject(["--characters-as-bytes=1"], b"unknown option")
 
 
+def source_cases():
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "input script.awk"
+        path.write_bytes(b"{print NR, $2}\n")
+        values = Path(folder) / "data"
+        values.write_bytes(b"x,5\ny,6")
+        program = "{print NR, $2}"
+        for flags in [
+            ["-e", program], ["-e" + program], ["--source=" + program],
+            ["--source", program], ["--file", str(path)], ["--file=" + str(path)],
+            ["-f" + str(path)], ["-f", str(path)],
+        ]:
+            for files in ([], ["--", "-", str(values)]):
+                args = ["-F,", *flags, *files]
+                yield args, b"x,1\ny,2", args
+        path.write_bytes(b"{s+=$2}")
+        args = ["-f", str(path), "-e", "END {print s}", "-F,"]
+        yield args, b"x,11\ny,9", args
+        args = ["-f", str(path)]
+        path.write_bytes(b"{print}\n".ljust(4096))
+        yield args, b"preserve stdin", args
+        reject([*args, "-e", "{print}"], b"program exceeds")
+        path.write_bytes(b" " * 4097)
+        reject(args, b"program exceeds")
+        path.write_bytes(b"{print}\x00")
+        reject(args, b"NUL in program")
+        path.unlink()
+        reject(args, b"cannot load program, errno 2")
+
+
 def projection_cases():
     samples = [
         ([], b""),
@@ -313,7 +343,7 @@ def streaming():
 def main():
     streaming()
     count = 0
-    for cases in [option_cases, projection_cases, sum_cases, script_cases, paged_sums, packed_sums, digit_lanes, file_cases]:
+    for cases in [source_cases, option_cases, projection_cases, sum_cases, script_cases, paged_sums, packed_sums, digit_lanes, file_cases]:
         for args, data, expression in cases():
             reference(args, data, expression)
             count += 1

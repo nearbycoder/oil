@@ -92,7 +92,10 @@ The record limit applies even to unselected bytes.
 ## AWK program syntax
 
 The command also recognizes a bounded subset of AWK as a single
-program argument, parsed once before reading stdin.
+program argument, parsed once before reading stdin. Alternatively, use
+`-e PROGRAM` (`--source`) or `-f PATH` (`--file`). Source fragments
+are joined in order, with a newline between them. Files must be named
+paths and contain no NULs. Input files follow the options directly.
 
 ```sh
 printf 'a,b,c\n' | ./oawk -F, '{print NR, $3, $1, NF}'
