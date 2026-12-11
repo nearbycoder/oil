@@ -1,15 +1,16 @@
-"""Run after cargo build --release --locked. Exercise the compiled Oil CLI."""
+"""Run after cargo build --release --locked. Set OFD_TEST_HOST for a separate discovery header."""
 
 import os
-from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from pathlib import Path
 
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 OIL = ROOT / "target/release/oil"
+HOST = Path(os.environ.get("OFD_TEST_HOST", HERE / "discovery.h"))
 
 
 class Cli(unittest.TestCase):
@@ -24,7 +25,7 @@ class Cli(unittest.TestCase):
         )
 
     def check(self, args, trace, code=0, output=b"", **statuses):
-        env = dict(os.environ)
+        env = {k: v for k, v in os.environ.items() if not k.startswith("OFD_TEST_")}
         for stage, status in statuses.items():
             env["OFD_TEST_" + stage.upper()] = str(status)
         run = subprocess.run([self.exe, *args], env=env, capture_output=True, timeout=5)
@@ -93,6 +94,17 @@ class Cli(unittest.TestCase):
             ["option", "sort", "path", "option", "strip-cwd-prefix", "never", "finish"],
         )
 
+    def test_output_and_filter_arguments(self):
+        for name, value in (
+            ("ignore-file", "a b"), ("ignore-contain", ".git"), ("exclude", "build/*"),
+            ("path-separator", ""), ("path-separator", "=>"), ("format", "{/}={}"),
+            ("format", ""), ("color", "never"), ("extension", b"x\xff"), ("and", "--"),
+        ):
+            self.check(["--" + name, value], ["option", name, value, "finish"])
+        self.check(["--strip-cwd-prefix", "never"], [
+            "option", "strip-cwd-prefix", "always", "pattern", "never", "finish",
+        ])
+
     def test_long_option_errors(self):
         for args in (
             ["--type"], ["--exclude", "--"], ["--extension", "--quiet"], ["--max-depth"],
@@ -133,8 +145,8 @@ class Cli(unittest.TestCase):
             [
                 "pattern", "a", "option", "glob", "", "option", "follow", "",
                 "option", "max-depth", "3", "root", "dir", "option", "ignore-case", "",
-                "option", "exclude", "a=b", "option", "max-results", "1",
-                "option", "full-path", "", "option", "print0", "", "finish",
+                "option", "exclude", "a=b", "option", "full-path", "",
+                "option", "print0", "", "option", "max-results", "1", "finish",
             ],
         )
         self.check(["-eHI", "-e="], ["option", "extension", "HI", "option", "extension", "", "finish"])
@@ -147,12 +159,88 @@ class Cli(unittest.TestCase):
         for key in ["x", "X", "?", "z"]:
             self.check(["-" + key], [], 2)
 
+    def test_modes_and_numbers(self):
+        for args in (
+            ["-j0"], ["-j", "x"], ["-d-1"], ["--max-depth=+"], ["--min-depth=++1"],
+            ["--exact-depth", "18446744073709551616"], ["--max-results="],
+            ["--color=sometimes"], ["--hyperlink=1"], ["--strip-cwd-prefix=bad"],
+            ["--ignore-file="], ["--search-path", ""], ["-C", ""],
+        ):
+            self.check(args, [], 2)
+        self.check(["-j+1", "-d+0"], ["option", "threads", "1", "option", "max-depth", "0", "finish"])
+        n = "18446744073709551615"
+        self.check(["--min-depth", n], ["option", "min-depth", n, "finish"])
+        self.check(["--newer=1d", "--older", "2h"], [
+            "option", "changed-within", "1d", "option", "changed-before", "2h", "finish",
+        ])
+
+    def test_result_limit_precedence(self):
+        for args in [["-1q"], ["-q1"], ["--max-results=2", "-1q"]]:
+            self.check(args, ["option", "quiet", "", "finish"])
+        for args in [["-1"], ["--max-results", "2", "-11"]]:
+            self.check(args, ["option", "max-results", "1", "finish"])
+        for args in [["-1", "--max-results=+2"], ["--max-results=1", "--max-results", "2"]]:
+            self.check(args, ["option", "max-results", "2", "finish"])
+        self.check(["-1"], ["option", "max-results", "1"], 9, option=9)
+        self.check(["--max-results=0", "p", "--", "-1"], [
+            "pattern", "p", "root", "-1", "option", "max-results", "0", "finish",
+        ])
+
     def test_host_status(self):
         self.check(["--hidden", "a"], ["option", "hidden", ""], 13, option=13)
         self.check(["a", "b"], ["pattern", "a"], 7, pattern=7)
         self.check(["a", "b", "c"], ["pattern", "a", "root", "b"], 255, root=255)
         self.check([], ["finish"], 1, finish=1)
         self.check([], ["finish"], 2, finish=256)
+
+
+@unittest.skipUnless(HOST.is_file() or "OFD_TEST_HOST" in os.environ, "discovery header unavailable")
+class Discovery(unittest.TestCase):
+    """Exercise the real host through argv, including interleaved options and paths."""
+
+    def test_fd(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / "ofd"
+            subprocess.run(
+                [OIL, "build", HERE / "main.oil", "--host", HOST, "--lib", "pcre2-8", "-o", exe],
+                check=True,
+            )
+            cwd = Path(tmp) / "data"
+            for name in (
+                "src/main.rs", "src/sub/Test.RS", "src/.hidden.rs", "src/skip.rs",
+                "other/-dash", "other/more.rs", "other/a b", "other/x=y", "README",
+            ):
+                path = cwd / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+            (cwd / ".ignore").write_text("skip.rs\n")
+            env = dict(os.environ, HOME=tmp, XDG_CONFIG_HOME=tmp, NO_COLOR="1")
+
+            def result(program, args):
+                run = subprocess.run([program, *args], cwd=cwd, env=env, capture_output=True, timeout=5)
+                return run.returncode, run.stdout
+
+            for args in (
+                [], ["-"], ["--", "-dash"], ["", "src", "other"], ["-HItf", "-ers", "", "."],
+                ["-j1", "-HItf", "-ers", "", "."], ["-H0tf", "-ers"],
+                ["--strip-cwd-prefix", "-0", "-e", "rs"], ["-cnever", "--path-separator=::"],
+                ["--format={/}={}", "-HI0tf"], ["--format", "{/.}", "main"],
+                ["--hyperlink=never", "--strip-cwd-prefix=never", "main"],
+                ["-utf", "-e=rs", "-E", "sub"], ["-g", "*.rs", "-Hd2", "src"],
+                ["-gd", "+2", "*.rs"], ["-pgi", "**/sub/*.rs"], ["--exact", "x=y"],
+                ["-F", "x=y", "-Cother"], ["-C", "src", "--min-depth", "1", "-t", "d"],
+                ["-e", "rs", "--exclude=Test.*", "-e", "md"], ["-H", "--no-hidden"],
+                ["--search-path=src", "--search-path", "other", "--and", "rs", "main|more"],
+                ["main", "-a", "src"], ["--and=-dash"], ["-S", "-1k", "-tf"],
+                ["-q1", "absent"], ["-1q", "main"], ["-q", "--max-results=1"],
+                ["--max-results=2", "-1q"], ["--max-results", "0", "-1", "main"],
+                ["-d1", "--exact-depth=2"], ["--max-depth=18446744073709551616"],
+                ["-j0"], ["-tunknown"], ["--type", "-H"], ["-Hd"], ["--unknown"],
+                ["--hidden="], ["--search-path", "src", "", "other"], ["", "absent"],
+                ["["], ["--version=1"],
+            ):
+                with self.subTest(args=args):
+                    self.assertEqual(result(exe, args), result("fd", args))
 
 
 if __name__ == "__main__":
