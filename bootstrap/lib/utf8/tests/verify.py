@@ -168,7 +168,7 @@ def main():
             (["x" * 4097], b"", b"", 2, b"label exceeds 4096 bytes 4097\n"),
         ]
         check_program(folder, "cursor", ["codec", "validate"], cursors, "examples")
-        check_program(folder, "grapheme", ["codec", "unicode/grapheme_data", "grapheme"],
+        check_program(folder, "grapheme", ["codec", "unicode/grapheme_data", "grapheme", "caret"],
                       grapheme_cases(folder))
         digest = (HERE / "unicode/grapheme.sha256").read_text().strip()
         check_program(folder, "properties", ["unicode/grapheme_data"], [([], digest, b"", 0, b"")])

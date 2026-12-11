@@ -1,0 +1,98 @@
+// Build the byte positions of every extended grapheme and the final
+// boundary. Check both spans, capacity and UTF-8 before writing any cell.
+fn utf8_grapheme_map(base: u64, size: u64, out: u64, capacity: u64) -> result needs { native } {
+    let overlap = size != 0 && base < wrap_add(out, capacity) && out < wrap_add(base, size);
+    if !utf8_span(base, size) || !utf8_span(out, capacity) || capacity == 0 || overlap {
+        err(1)
+    } else {
+        match utf8_grapheme_count(base, size) {
+            ok(count) {
+                if count >= capacity { err(1) } else {
+                    // The low ten bits hold the segmentation state. The
+                    // remaining bits count starts already recorded.
+                    let cursor = fold i in range(size) with prior = 0 {
+                        if utf8_continuation(cell(wrap_add(base, i))) { prior } else {
+                            match utf8_decode(base, size, i) {
+                                ok(scalar) {
+                                    let state = utf8_gadvance(prior & 1023, scalar);
+                                    let next = prior / 1024;
+                                    let index = if utf8_grapheme_start(state) {
+                                        let written = put_cell(wrap_add(out, next), i);
+                                        wrap_add(next, 1)
+                                    } else { next };
+                                    wrap_mul(index, 1024) | state
+                                }
+                                err(code) { prior }
+                            }
+                        }
+                    };
+                    let end = put_cell(wrap_add(out, count), size);
+                    ok(count)
+                }
+            }
+            err(at) { err(2) }
+        }
+    }
+}
+
+// Pass the same map and count returned by utf8_grapheme_map. As with a
+// scalar navigation cursor, the source and map must remain unchanged.
+fn utf8_map_valid(map: u64, count: u64) -> bool needs { native } {
+    count < 4194304 && utf8_span(map, wrap_add(count, 1))
+        && cell(map) == 0 && cell(wrap_add(map, count)) <= 4194304
+}
+
+fn utf8_map_byte(map: u64, count: u64, index: u64) -> result needs { native } {
+    if !utf8_map_valid(map, count) || index > count { err(1) } else {
+        ok(cell(wrap_add(map, index)) & 8388607)
+    }
+}
+
+// Find the index of the greatest mapped offset <= budget. A 22-bit search
+// covers the entire workspace. An oversized budget includes every cluster.
+fn utf8_map_floor(map: u64, count: u64, budget: u64) -> result needs { native } {
+    if !utf8_map_valid(map, count) { err(1) } else {
+        let search = fold i in range(22) with state = 2097152 {
+            let bit = state & 4194303;
+            let best = state / 4194304;
+            let probe = best | bit;
+            let next = if probe <= count && cell(wrap_add(map, probe)) <= budget {
+                probe
+            } else { best };
+            wrap_mul(next, 4194304) | (bit / 2)
+        };
+        ok((search / 4194304) & 4194303)
+    }
+}
+
+fn utf8_map_prefix(map: u64, count: u64, budget: u64) -> result needs { native } {
+    match utf8_map_floor(map, count, budget) {
+        ok(index) { utf8_map_byte(map, count, index) }
+        err(code) { err(code) }
+    }
+}
+
+fn utf8_map_index(map: u64, count: u64, offset: u64) -> result needs { native } {
+    if !utf8_map_valid(map, count) || offset > cell(wrap_add(map, count)) { err(1) } else {
+        match utf8_map_floor(map, count, offset) {
+            ok(index) {
+                if cell(wrap_add(map, index)) == offset { ok(index) } else { err(2) }
+            }
+            err(code) { err(code) }
+        }
+    }
+}
+
+fn utf8_map_previous(map: u64, count: u64, offset: u64) -> result needs { native } {
+    match utf8_map_index(map, count, offset) {
+        ok(index) { utf8_map_byte(map, count, sat_sub(index, 1)) }
+        err(code) { err(code) }
+    }
+}
+
+fn utf8_map_next(map: u64, count: u64, offset: u64) -> result needs { native } {
+    match utf8_map_index(map, count, offset) {
+        ok(index) { utf8_map_byte(map, count, if index < count { wrap_add(index, 1) } else { count }) }
+        err(code) { err(code) }
+    }
+}

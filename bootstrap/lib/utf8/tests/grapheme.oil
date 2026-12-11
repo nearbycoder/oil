@@ -30,6 +30,17 @@ fn main() -> unit needs { native, fs, args } {
     let a = put_cell(10, 65);
     let b = put_cell(11, 240);
     reject(utf8_grapheme_count(10, 2), 1);
+    let guard = put_cell(30, 6789);
+    reject(utf8_grapheme_map(10, 2, 30, 3), 2);
+    reject(utf8_grapheme_map(10, 1, 30, 1), 1);
+    reject(utf8_grapheme_map(10, 1, 9, 2), 1);
+    reject(utf8_grapheme_map(10, 1, 4194303, 2), 1);
+    reject(utf8_map_byte(4194304, 0, 0), 1);
+    reject(utf8_map_floor(0, 18446744073709551615, 0), 1);
+    reject(utf8_map_index(18446744073709551615, 0, 1), 1);
+    if cell(30) != 6789 { let ignored = fault("failed map wrote", cell(30)); };
+    expect(utf8_grapheme_map(10, 1, 4194302, 2), 1);
+    expect(utf8_map_byte(4194302, 1, 1), 1);
     let size = number(file_read(arg(0), 1024, 4193280));
     let cursor = put_cell(0, 1024);
     while cell(0) < wrap_add(1024, size) {
@@ -38,6 +49,31 @@ fn main() -> unit needs { native, fs, args } {
         let count = cell(wrap_add(cell(0), 1));
         let table = wrap_add(start, n);
         expect(utf8_grapheme_count(start, n), count);
+        expect(utf8_grapheme_map(start, n, 32, wrap_add(count, 1)), count);
+        expect(utf8_map_byte(32, count, count), n);
+        expect(utf8_map_index(32, count, n), count);
+        expect(utf8_map_next(32, count, n), n);
+        expect(utf8_map_prefix(32, count, 18446744073709551615), n);
+        reject(utf8_map_index(32, count, wrap_add(n, 1)), 1);
+        reject(utf8_map_byte(32, count, wrap_add(count, 1)), 1);
+        let last = fold i in range(n) with seen = 0 {
+            if cell(wrap_add(table, i)) == 1 {
+                expect(utf8_map_index(32, count, i), seen);
+                expect(utf8_map_byte(32, count, seen), i);
+                expect(utf8_map_prefix(32, count, i), i);
+                let prev = number(utf8_map_previous(32, count, i));
+                if i != 0 { expect(utf8_map_next(32, count, prev), i) };
+                wrap_add(seen, 1)
+            } else {
+                reject(utf8_map_index(32, count, i), 2);
+                reject(utf8_map_previous(32, count, i), 2);
+                reject(utf8_map_next(32, count, i), 2);
+                expect(utf8_map_floor(32, count, i), wrap_sub(seen, 1));
+                expect(utf8_map_prefix(32, count, i), cell(wrap_add(31, seen)));
+                seen
+            }
+        };
+        if last != count { let ignored = fault("missing map entry", last); };
         let state = fold i in range(n) with prior = 0 {
             if utf8_continuation(cell(wrap_add(start, i))) {
                 prior
