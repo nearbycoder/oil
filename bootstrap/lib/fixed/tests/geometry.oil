@@ -26,5 +26,10 @@ fn main() -> unit needs { args, stdout } {
             probe_emit(fixed_direction_axis(a, b, c, d));
             probe_emit(fixed_direction_axis(b, a, d, c))
         };
+        if equal(group, "hits") {
+            probe_emit(fixed_circles_touch(a, b, e, c, d, f));
+            probe_emit(fixed_circle_hit(a, b, c, d, e));
+            probe_emit(fixed_box_hit(a, b, c, d, e, f))
+        };
     }
 }

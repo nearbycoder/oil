@@ -120,10 +120,40 @@ def directions():
         }
 
 
+def hits():
+    def circle(x, y, u, v, r, s):
+        if not valid(x, y, u, v, r, s):
+            return "e1"
+        if min(r, s) < Z:
+            return "e9"
+        return int((x-u)**2 + (y-v)**2 <= (r+s-2*Z)**2)
+    rng = Random(13869)
+    samples = [(*xy, rng.randint(Z, 2*Z), rng.randint(Z, 2*Z))
+               for xy in vector_inputs()]
+    for x, y in product(EDGE, repeat=2):
+        samples.append((x, y, Z-S, Z-S, Z+S, Z+S))
+        samples.append((Z, Z, Z+1, Z+1, x, y))
+    for n in (1, 1234, 10**9, Z//5):
+        for gap in (-1, 0, 1):
+            samples.append((Z, Z, Z+3*n, Z+4*n+gap, Z+2*n, Z+3*n))
+    samples.extend(((0, 0, 2*Z, 0, 2*Z, 2*Z), (0, 0, 2*Z, 1, 2*Z, 2*Z),
+                    (Z, Z, Z+1, Z+1, Z+1, Z), (Z, Z, Z, Z, Z, Z)))
+    for x, y, u, v, r, s in samples:
+        hit = "e1"
+        if valid(x, y, u, v, r, s):
+            hit = "e4" if u > r or v > s else int(u <= x < r and v <= y < s)
+        yield (x, y, u, v, r, s), {
+            "circles": circle(x, y, u, v, r, s),
+            "point": circle(x, y, u, v, r, Z),
+            "box": hit,
+        }
+
+
 if __name__ == "__main__":
     groups = {"root": roots}
     groups["lengths"] = lengths
     groups["products"] = products
     groups["directions"] = directions
+    groups["hits"] = hits
     count = sum(verify(sys.argv[1:], name, list(cases())) for name, cases in groups.items())
     print(f"{count} geometry and motion comparisons passed for {Path(sys.argv[-1]).name}")

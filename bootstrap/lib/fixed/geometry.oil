@@ -169,3 +169,40 @@ export fn fixed_direction_axis(ax: u64, ay: u64, bx: u64, by: u64) -> result {
         fixed_direction_ticks(bx < ax, fixed_gap(ax, bx), fixed_gap(ay, by))
     }
 }
+
+// Collision queries return ok(1) for a hit and ok(0) for a miss.
+// Retain the squared length, since even a sub-tick gap is a miss.
+export fn fixed_circles_touch(ax: u64, ay: u64, ar: u64, bx: u64, by: u64, br: u64) -> result {
+    if !fixed_valid(ax) || !fixed_valid(ay) || !fixed_valid(ar) || !fixed_valid(bx) || !fixed_valid(by) || !fixed_valid(br) {
+        err(1)
+    } else {
+        if ar < fixed_zero() || br < fixed_zero() {
+            err(9)
+        } else {
+            let x = fixed_gap(ax, bx);
+            let y = fixed_gap(ay, by);
+            let r = wrap_add(fixed_distance(ar), fixed_distance(br));
+            let low = wrap_add(wrap_mul(x, x), wrap_mul(y, y));
+            let high = fixed_square_sum_high(x, y);
+            if fixed_le_words(high, low, fixed_high(r, r), wrap_mul(r, r)) { ok(1) } else { ok(0) }
+        }
+    }
+}
+
+export fn fixed_circle_hit(x: u64, y: u64, cx: u64, cy: u64, radius: u64) -> result {
+    fixed_circles_touch(x, y, fixed_zero(), cx, cy, radius)
+}
+
+// Adjacent hit boxes have a single owner for a shared edge.
+// Empty boxes own no points and inverted boxes are invalid.
+export fn fixed_box_hit(x: u64, y: u64, left: u64, top: u64, right: u64, bottom: u64) -> result {
+    if !fixed_valid(x) || !fixed_valid(y) || !fixed_valid(left) || !fixed_valid(top) || !fixed_valid(right) || !fixed_valid(bottom) {
+        err(1)
+    } else {
+        if left > right || top > bottom {
+            err(4)
+        } else {
+            if x >= left && x < right && y >= top && y < bottom { ok(1) } else { ok(0) }
+        }
+    }
+}

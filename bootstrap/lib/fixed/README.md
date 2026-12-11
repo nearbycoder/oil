@@ -143,3 +143,15 @@ the bootstrap seed with `leading_zeros` support.
   direction from A to B. Swap x and y in each pair for the y component.
   Both handle a span wider than the largest coordinate, compare squared
   thresholds for exact rounding and reject a zero vector with error 3.
+
+### Collision and hit testing
+
+These queries return `ok(1)` for a hit or `ok(0)` for a miss.
+
+* `fixed_circles_touch(ax, ay, ar, bx, by, br)` includes tangency.
+  `fixed_circle_hit(x, y, cx, cy, radius)` tests a point against a closed
+  circle. Negative radii return error 9. Both compare squared magnitudes
+  directly, so a gap smaller than half a tick still counts as a miss.
+* `fixed_box_hit(x, y, left, top, right, bottom)` includes left and top
+  edges and excludes right and bottom edges. Empty boxes miss every
+  point. Inverted bounds return error 4.
