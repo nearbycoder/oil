@@ -126,5 +126,139 @@
     },
     "status": 1,
     "sort": "lines"
+  },
+  {
+    "name": "ofd empty type checks files and directories including hidden children",
+    "args": ["--type", "empty"],
+    "files": {
+      "zero": "",
+      "nonzero": "x",
+      "src/blank": "",
+      "occupied/.keep": ""
+    },
+    "dirs": ["vacant", "src/unused"],
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd empty and regular file filters intersect",
+    "args": ["-tf", "-te"],
+    "files": {
+      "zero": "",
+      "sub/blank": "",
+      "newline": "\n"
+    },
+    "dirs": ["vacant"],
+    "symlinks": {"alias": "zero"},
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd symlink type includes dangling links and directory links",
+    "args": ["-t", "l"],
+    "files": {
+      "real/data": "x"
+    },
+    "symlinks": {
+      "file-link": "real/data",
+      "dir-link": "real",
+      "broken": "missing"
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd follow discovers regular files via file and directory links",
+    "args": ["-L", "-t", "file"],
+    "files": {
+      "real/sub/data": "x",
+      "real/index": "y"
+    },
+    "symlinks": {
+      "copy": "real/sub/data",
+      "mirror": "real"
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd file and symlink types form a union without following directories",
+    "args": ["--type", "file", "--type", "symlink"],
+    "files": {
+      "tree/a": "x",
+      "b": "y"
+    },
+    "dirs": ["empty"],
+    "symlinks": {"shortcut": "tree", "link": "b"},
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd nul output preserves newlines spaces and leading dashes in file paths",
+    "args": ["-0", "-t", "f"],
+    "files": {
+      "first\nsecond": "",
+      "a b/λ file": "",
+      "-option": "",
+      "tab\tname": ""
+    },
+    "status": 0,
+    "sort": "nul"
+  },
+  {
+    "name": "ofd multiple extensions include compound suffixes and directory names",
+    "args": ["-e", "tar.gz", "--extension", "rs"],
+    "files": {
+      "archive.TAR.GZ": "",
+      "archive.gz": "",
+      "src/main.RS": "",
+      "tree.rs/readme": "",
+      "letters": "",
+      "tar.gz": "",
+      "old.rs.bak": ""
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd bounded depth starts separately at each positional root",
+    "args": ["--min-depth", "2", "--max-depth", "3", "", "left", "nested/right"],
+    "files": {
+      "left/top": "",
+      "left/a/second": "",
+      "left/a/b/third": "",
+      "left/a/b/c/fourth": "",
+      "nested/right/top": "",
+      "nested/right/a/second": "",
+      "nested/other/a/second": ""
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd exact depth counts directories relative to repeated search paths",
+    "args": ["-td", "--exact-depth", "2", "--search-path", "src", "--search-path", "pkg/test"],
+    "files": {
+      "src/a/file": "",
+      "src/a/b/c/file": "",
+      "pkg/test/d/e/file": "",
+      "other/a/b/file": ""
+    },
+    "dirs": ["pkg/test/d/vacant"],
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd max depth one lists children relative to a different base directory",
+    "args": ["--base-directory", "app", "-d", "1"],
+    "files": {
+      "top": "",
+      "app/main": "",
+      "app/lib/helper": "",
+      "app/lib/nested/deep": ""
+    },
+    "dirs": ["app/empty"],
+    "status": 0,
+    "sort": "lines"
   }
 ]
