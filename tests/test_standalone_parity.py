@@ -1,5 +1,6 @@
 """Tests for the freestanding command conformance runner."""
 
+import io
 import json
 import sys
 import tempfile
@@ -177,6 +178,62 @@ class Build(unittest.TestCase):
                     self.assertEqual(run.call_count, i)
                     run.reset_mock()
                     sums.write_text(parity.sha(b"arm") + "  seeds/oil-linux-arm64\n")
+
+
+class Report(unittest.TestCase):
+    def test_summary_orders_tools_and_counts_nonzero_matches_separately(self):
+        rows = [
+            parity.compare(case(), Capture(0), Capture(0)),
+            parity.compare(case(status=1), Capture(1), Capture(1)),
+            parity.compare(case(), Capture(0), Capture(1)),
+            parity.compare(case(), Capture(1), None),
+            parity.compare(Case("ofd-files", case().spec), Capture(0), Capture(-9)),
+        ]
+        self.assertEqual(
+            [parity.status({"summary": parity.summary(rows[:i])}) for i in range(1, 6)],
+            [0, 0, 1, 2, 2],
+        )
+        summary = parity.summary(rows)
+        self.assertEqual(
+            summary["total"],
+            {
+                "selected": 5,
+                "match": 2,
+                "nonzero_matches": 1,
+                "different": 1,
+                "error": 1,
+                "skipped": 1,
+            },
+        )
+        self.assertEqual(summary["ogrep"]["selected"], 4)
+        self.assertEqual(summary["ofd"]["error"], 1)
+
+    def test_json_and_human_reports_preserve_partial_results(self):
+        scenario = case()
+        row = parity.compare(scenario, Capture(0, b"abc"), Capture(1, b"xyz"))
+        with (
+            mock.patch.object(
+                parity, "select", return_value=([scenario], {"ogrep-files": {"available": 3}})
+            ),
+            mock.patch.object(
+                parity,
+                "describe_program",
+                return_value=("rg", {"version": "v", "sha256": "a" * 64}),
+            ),
+            mock.patch.object(parity, "build", return_value={}) as build,
+            mock.patch.object(parity, "experiment", return_value=row),
+            mock.patch("sys.stdout", new_callable=io.StringIO) as output,
+        ):
+            self.assertEqual(parity.main(["--tool", "ogrep", "--json"]), 1)
+            data = json.loads(output.getvalue())
+            self.assertEqual(data["records"], [row])
+            self.assertEqual(data["references"]["ogrep"]["name"], "rg")
+            self.assertEqual(build.call_args.args[1], ["ogrep"])
+            output.seek(0)
+            output.truncate()
+            self.assertEqual(parity.main(["--details"]), 1)
+            self.assertIn("1/3 cases selected", output.getvalue())
+            self.assertIn("oil exit 1", output.getvalue())
 
 
 if __name__ == "__main__":

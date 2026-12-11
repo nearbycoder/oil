@@ -1,5 +1,15 @@
-"""Run the hosted CLI fixtures against freestanding Oil, with no host fallback."""
+"""Compare self-hosted freestanding Oil tools to native commands on trusted CLI fixtures.
 
+  python3 bench/standalone_parity.py --json > x64.json
+  python3 bench/standalone_parity.py --target linux-arm64 --details
+  python3 bench/standalone_parity.py --tool ogrep --case context
+
+Linux x64 hosts can execute x64 directly and ARM64 through qemu-aarch64.
+Exit 0 means all selected cases match, 1 indicates differences and 2 means
+there are invalid inputs or incomplete observations.
+"""
+
+import argparse
 import json
 import os
 import platform
@@ -309,3 +319,121 @@ def build(root, tools, target, prefix=(), env=ENV):
         "target_seed_sha256": digest,
         "images": {tool: sha((lab / tool).read_bytes()) for tool in tools},
     }
+
+
+SCHEMA = "oil.standalone-parity.v1"
+LIMITS = {"seconds": TIMEOUT, "bytes_per_pipe": PIPE_LIMIT, "preview_bytes": PREVIEW}
+
+
+def summary(rows):
+    counts = {}
+    for row in rows:
+        for name in ("total", row["group"].split("-", 1)[0]):
+            stats = counts.setdefault(
+                name,
+                {
+                    "selected": 0,
+                    "match": 0,
+                    "nonzero_matches": 0,
+                    "different": 0,
+                    "error": 0,
+                    "skipped": 0,
+                },
+            )
+            stats["selected"] += 1
+            stats[row["result"]] += 1
+            if row["expected"] and row["result"] == "match":
+                stats["nonzero_matches"] += 1
+    return counts
+
+
+def measure(target=HOST, only=(), pattern="", qemu=None):
+    cases, groups = select(only, pattern)
+    tools = sorted({case.tool for case in cases})
+    prefix, env, engine = runner(target, qemu)
+    references = {}
+    for tool in tools:
+        _, info = describe_program(PEERS[tool], ENV)
+        references[tool] = {"name": PEERS[tool], **info}
+    with tempfile.TemporaryDirectory(prefix="oil-parity-") as folder:
+        root = Path(folder)
+        provenance = build(root, tools, target, prefix, env)
+        rows = [experiment(case, [*prefix, root / target / case.tool], env) for case in cases]
+    return {
+        "schema": SCHEMA,
+        "target": target,
+        "runner": engine,
+        "limits": LIMITS,
+        "selection": {"tools": sorted(only), "case": pattern},
+        "fixtures_sha256": sha(Path(fixtures.__file__).read_bytes()),
+        "groups": groups,
+        "references": references,
+        "build": provenance,
+        "summary": summary(rows),
+        "records": rows,
+    }
+
+
+def describe(report, details=False):
+    available = sum(group["available"] for group in report["groups"].values())
+    total = report["summary"]["total"]
+    print(
+        f"{report['target']} ({report['runner']['kind']})  {total['selected']}/{available} cases selected"
+    )
+    print("tool         matched    incl. nonzero    different    errors    skipped")
+    for key in [*sorted(report["references"]), "total"]:
+        stats = report["summary"][key]
+        ratio = f"{stats['match']}/{stats['selected']}"
+        print(
+            f"{key:<8} {ratio:>11} {stats['nonzero_matches']:>16} {stats['different']:>12} {stats['error']:>9} {stats['skipped']:>10}"
+        )
+    print(
+        f"Each process has {TIMEOUT} seconds and {PIPE_LIMIT} bytes per output pipe. Stderr is diagnostic only."
+    )
+    for row in report["records"]:
+        if row["result"] in ("skipped", "error") or (details and row["result"] == "different"):
+            print(
+                f"{row['result']}  {row['group']} / {row['name']}  expected exit {row['expected']}"
+            )
+            for name in ("native", "oil"):
+                if obs := row[name]:
+                    status = obs.get("error", f"exit {obs['status']}")
+                    print(
+                        f"  {name} {status}  {obs.get('stdout', '')}  {obs.get('stderr', '')}".rstrip()
+                    )
+
+
+def status(report):
+    stats = report["summary"]["total"]
+    if stats["error"] or stats["skipped"]:
+        return 2
+    return int(bool(stats["different"]))
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("--target", choices=(HOST, ARM), default=HOST)
+    parser.add_argument("--qemu", help="path to qemu-aarch64 (or set QEMU_AARCH64)")
+    parser.add_argument("--tool", choices=PEERS, action="append", default=[])
+    parser.add_argument(
+        "--case", default="", help="case-insensitive substring in the scenario name"
+    )
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--json", action="store_true", help="print all ordered observations")
+    mode.add_argument("--details", action="store_true", help="show each difference and diagnostic")
+    args = parser.parse_args(argv)
+    try:
+        report = measure(args.target, args.tool, args.case, args.qemu)
+        if args.json:
+            print(json.dumps(report, indent=2))
+        else:
+            describe(report, args.details)
+        return status(report)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        parser.error(str(exc))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
