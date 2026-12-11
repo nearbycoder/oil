@@ -1,0 +1,45 @@
+fn encode(text: bytes, separator: u64, force: bool, expected: bytes) -> unit needs { native } {
+    let n = len(text);
+    let size = len(expected);
+    let dest = wrap_sub(33554432, size);
+    for i in range(n) { let input = packed_set(i, byte_or(text, i, 0)); };
+    expect(value(csv_field_size(0, n, separator, force)), size);
+    if size > 0 {
+        for i in range(size) { let mark = packed_set(wrap_add(dest, i), 99); };
+        reject(csv_encode(0, n, separator, force, dest, wrap_sub(size, 1)), 8);
+        for i in range(size) { expect(packed_get(wrap_add(dest, i)), 99) }
+    };
+    expect(value(csv_encode(0, n, separator, force, dest, size)), size);
+    for i in range(size) { expect(packed_get(wrap_add(dest, i)), byte_or(expected, i, 256)) };
+    for i in range(n) { expect(packed_get(i), byte_or(text, i, 256)) }
+}
+
+fn main() -> unit needs { native } {
+    encode("", 44, false, "");
+    encode("", 44, true, "\"\"");
+    encode(" a ", 44, false, " a ");
+    encode(" x", 44, true, "\" x\"");
+    encode("one,two", 44, false, "\"one,two\"");
+    encode("one,two", 9, false, "one,two");
+    encode("one\ttwo", 9, false, "\"one\ttwo\"");
+    encode("one\r\ntwo", 44, false, "\"one\r\ntwo\"");
+    encode("a\"b\"\"c", 44, false, "\"a\"\"b\"\"\"\"c\"");
+    let big = 18446744073709551615;
+    reject(csv_field_size(big, 1, 44, false), 1);
+    reject(csv_field_size(1, big, 44, false), 1);
+    reject(csv_field_size(0, 1, 10, false), 1);
+    reject(csv_encode(0, 2, 44, false, 1, 5), 1);
+    reject(csv_encode(0, 1, 44, false, big, 2), 1);
+    reject(csv_encode(0, 1, 44, false, 32, big), 1);
+    for i in range(256) { let saved = packed_set(i, i); };
+    expect(value(csv_encode(0, 256, 0, false, 256, 259)), 259);
+    expect(packed_get(256), 34);
+    expect(packed_get(514), 34);
+    for i in range(256) {
+        expect(packed_get(if i > 34 { 258 + i } else { 257 + i }), i)
+    };
+    for i in range(192) { let saved = packed_set(i, 34); };
+    for n in range(193) {
+        expect(value(csv_encode(0, n, 44, true, 192, 386)), n * 2 + 2)
+    }
+}

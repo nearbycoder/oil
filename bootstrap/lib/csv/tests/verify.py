@@ -50,6 +50,8 @@ def main():
             run(cmd)
         for cmd in build(folder, "tests/errors.oil", "core", "reader", "tests/assertions").values():
             run(cmd)
+        for cmd in build(folder, "tests/writer.oil", "core", "writer", "tests/assertions").values():
+            run(cmd)
         print("CSV checks passed on", ", ".join(RUNNERS))
 
 
