@@ -340,6 +340,22 @@ class CommandLine(unittest.TestCase):
         self.assertIn("| count | 10 | 1 | 20 | 30 |", text)
         self.assertNotIn("paired_wall", json.loads(self.invoke())[0])
 
+    def test_details_distinguish_native_losses_and_unchanged_binaries(self):
+        tools = self.candidate["results"]["count"]["tools"]
+        tools["oil"].update(timings(106))
+        tools["rg"].update(timings(90))
+        for digest, same in [(tools["oil"]["executable_sha256"], True), ("changed", False), ("", None)]:
+            tools["oil"]["executable_sha256"] = digest
+            rows = json.loads(self.invoke("--details", status=1))
+            row = next(r for r in rows if r["task"] == "count")
+            self.assertIs(row["same_oil_binary"], same)
+            self.assertEqual(row["native_ms"], 90)
+            self.assertEqual(row["paired_wall"]["wins"], 3)
+            self.assertEqual(row["paired_native"]["losses"], 3)
+            text = self.invoke("--details", "--markdown", status=1)
+            self.assertIn("Oil minus native", text)
+            self.assertEqual("unchanged Oil executable" in text, bool(same))
+
     def test_paired_gap_uses_rounds_and_tolerates_outliers(self):
         def paired(a, b):
             return gaps.paired_wall([[x] for x in a], [[x] for x in b])

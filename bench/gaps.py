@@ -150,9 +150,9 @@ def analyze(current, previous, margin):
         )
 
 
-def paired_wall(oil, blood):
+def paired_wall(oil, peer):
     """Compare trials within each shuffled round. Negative values favor Oil."""
-    gaps = sorted(a[0] - b[0] for a, b in zip(oil, blood, strict=True))
+    gaps = sorted(a[0] - b[0] for a, b in zip(oil, peer, strict=True))
     n = len(gaps)
     # Invert the two-sided sign test. Find the narrowest equal-tailed
     # order-statistic interval with at least 95% coverage for the median.
@@ -181,6 +181,11 @@ def add_details(rows, current, previous):
         tools = current["results"][task]["tools"]
         before = previous["results"][task]["tools"]["oil"]
         row["paired_wall"] = paired_wall(tools["oil"]["samples"], tools[blood]["samples"])
+        row["paired_native"] = paired_wall(tools["oil"]["samples"], tools[native]["samples"])
+        row["native_ms"] = tools[native]["median"][0]
+        old_hash = before.get("executable_sha256")
+        new_hash = tools["oil"].get("executable_sha256")
+        row["same_oil_binary"] = old_hash == new_hash if old_hash and new_hash else None
         for index, key in enumerate(COLUMNS[1:], 1):
             row[key] = {
                 "oil": tools["oil"]["median"][index],
@@ -207,21 +212,29 @@ def markdown(rows):
             f"| {'yes' if row['regression'] else 'no'} |"
         )
     if rows and "paired_wall" in rows[0]:
-        lines.extend([
-            "",
-            "Oil minus Blood within each shuffled round. Negative differences favor Oil.",
-            "",
-            "| Task | Wins / ties / losses | Median difference (ms) | 95% interval (ms) |",
-            "|---|---:|---:|---:|",
-        ])
-        for row in rows:
-            p = row["paired_wall"]
-            bounds = p["interval_95_ms"]
-            interval = " to ".join(f"{x:+.4f}" for x in bounds) if bounds else "Too few rounds"
-            lines.append(
-                f"| {row['task']} | {p['wins']} / {p['ties']} / {p['losses']} "
-                f"| {p['median_ms']:+.4f} | {interval} |"
-            )
+        for key, peer in [("paired_wall", "Blood"), ("paired_native", "native")]:
+            lines.extend([
+                "",
+                f"Oil minus {peer} within each shuffled round. Negative differences favor Oil.",
+                "",
+                "| Task | Wins / ties / losses | Median difference (ms) | 95% interval (ms) |",
+                "|---|---:|---:|---:|",
+            ])
+            for row in rows:
+                p = row[key]
+                bounds = p["interval_95_ms"]
+                interval = " to ".join(f"{x:+.4f}" for x in bounds) if bounds else "Too few rounds"
+                lines.append(
+                    f"| {row['task']} | {p['wins']} / {p['ties']} / {p['losses']} "
+                    f"| {p['median_ms']:+.4f} | {interval} |"
+                )
+        flagged = [r["task"] for r in rows if r["regression"] and r["same_oil_binary"]]
+        if flagged:
+            lines.extend([
+                "",
+                "These tasks flagged a regression with an unchanged Oil executable (SHA-256) "
+                + "— " + ", ".join(flagged) + ". Check the inputs and host load before attributing a cause.",
+            ])
         for key, title in zip(COLUMNS[1:], ("Median CPU time (ms)", "Median peak RSS (KiB)")):
             lines.extend([
                 "", title, "",

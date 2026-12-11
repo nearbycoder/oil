@@ -8,10 +8,10 @@ The tools do not shell out to the reference executables.
 | Front end | Engine | Native reference | Known boundaries |
 |---|---|---|---|
 | [ogrep](ogrep/main.oil) | PCRE2 and FTS | rg | Single thread, partial ignore and regex dialect support. Multiline buffers input and excludes JSON and context. |
-| [ofd](ofd/main.oil) | PCRE2 and directory traversal | fd | Single thread, sorting in batches, no command execution or long listing. |
+| [ofd](ofd/main.oil) | PCRE2 and directory traversal | fd | Single thread. Sorts up to 1,000 results and streams larger listings. No command execution or long listing. |
 | [odu](odu/main.oil) | File metadata and inode tracking | GNU du | C locale, limited time format extensions, directory descriptors scale with depth. |
 | [ojq](ojq/main.oil) | libjq | jq | Shares the filter library with jq. Formatting and errors can vary with library version. |
-| [oawk](oawk/main.oil) | Pattern and action interpreter with POSIX regex | GNU awk | Byte-oriented strings. Regex and paragraph separators can buffer a file. No general extensions or pipes. |
+| [oawk](oawk/main.oil) | Interpreter with POSIX regex and batched scalar arithmetic | GNU awk | Byte-oriented strings. Regex and paragraph separators can buffer a file. No general extensions or pipes. |
 
 Run the [three pipelines](../examples/pipelines) or try these examples.
 
