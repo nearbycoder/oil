@@ -51,7 +51,8 @@ function with `export fn`. Omit the native entry point. Private helpers
 can be called from later functions. [The example](example.oil) shows
 checked coordinates, a zero-safe average, a predicate and wrapping arithmetic.
 
-- Parameters, immutable `let` bindings and return values use `u64` or `bool`.
+- Parameters, immutable `let` bindings and return values use `u64`, `bool`
+  or `result`.
 - Expressions support decimal integers, booleans, parentheses, function calls,
   `if` with `else`, comparisons, `!`, short-circuit `&&` and `||`, bitwise
   `&`, `^`, `|`, and unsigned `+`, `-`, `*`, `/`, `%`.
@@ -63,8 +64,12 @@ checked coordinates, a zero-safe average, a predicate and wrapping arithmetic.
   maximum and `sat_sub` to clamp at zero. Direct comparisons with zero
   refine divisors in the corresponding branch. A proof ends at the branch
   boundary.
-- A `fold i in range(limit) with state = initial { ... }` carries a u64
-  or bool. The compiler requires a proved upper bound of 65,536 iterations
+- `ok(n)` and `err(code)` require a statically bounded 63-bit unsigned
+  payload. A `result` crosses the host boundary as an i64 whose low bit
+  is 0 for success or 1 for error. In JavaScript use
+  `BigInt.asUintN(64, r) >> 1n` to recover the payload.
+- A `fold i in range(limit) with state = initial { ... }` carries a u64,
+  bool or result. The compiler requires a proved upper bound of 65,536 iterations
   for each range. The index is bounded by the range. The changing accumulator
   has no implied numeric bounds from the initializer. A nested fold has
   its own limit and accumulator. There is no aggregate instruction budget.

@@ -4,6 +4,12 @@
 fn descriptor(i: u64) -> u64 { add(300000, mul(i, 72)) }
 fn current_fn() -> u64 needs { native } { descriptor(cell(3)) }
 
+// Keep the Oil type distinct during checking even when two values
+// have the same Wasm representation. A result is a tagged i64.
+fn wasm_type(t: u64) -> u64 {
+    if t == 127 { 127 } else { 126 }
+}
+
 fn slot_type(d: u64, i: u64) -> u64 needs { native } {
     get(d, add(8, i))
 }
@@ -77,9 +83,9 @@ fn signatures() -> unit needs { native } {
         let d = descriptor(i);
         emit(96);
         unsigned(get(d, 3));
-        for j in range(get(d, 3)) { emit(slot_type(d, j)) };
+        for j in range(get(d, 3)) { emit(wasm_type(slot_type(d, j))) };
         emit(1);
-        emit(get(d, 2))
+        emit(wasm_type(get(d, 2)))
     };
     section_end(1);
     section_start();
@@ -117,7 +123,7 @@ fn bodies() -> unit needs { native } {
         unsigned(locals);
         for j in range(locals) {
             emit(1);
-            emit(slot_type(d, add(params, j)))
+            emit(wasm_type(slot_type(d, add(params, j))))
         };
         copy(get(d, 5), get(d, 6))
     };

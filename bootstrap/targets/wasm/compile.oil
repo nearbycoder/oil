@@ -1,6 +1,8 @@
 // Wasm i64 (126) represents u64. Canonical i32 (127) represents bool.
 fn type_name() -> u64 needs { native } {
-    if eat("u64") { 126 } else { need("bool"); 127 }
+    if eat("result") { 5 } else {
+        if eat("u64") { 126 } else { need("bool"); 127 }
+    }
 }
 
 fn value(t: u64, lo: u64, hi: u64) -> unit needs { native } {
@@ -10,7 +12,7 @@ fn value(t: u64, lo: u64, hi: u64) -> unit needs { native } {
 }
 
 fn unknown(t: u64) -> unit needs { native } {
-    value(t, 0, if t == 126 { max_u64() } else { 1 })
+    value(t, 0, if t == 127 { 1 } else { max_u64() })
 }
 
 fn binding(i: u64) -> u64 { add(330000, mul(i, 5)) }
@@ -59,6 +61,7 @@ fn named(name: u64, spelling: bytes, opcode: u64) -> u64 needs { native } {
 // correspond directly to i64 instructions in the Wasm MVP.
 fn intrinsic(name: u64) -> u64 needs { native } {
     named(name, "sat_add", 1) | named(name, "sat_sub", 2) |
+    named(name, "ok", 3) | named(name, "err", 4) |
     named(name, "leading_zeros", 121) | named(name, "trailing_zeros", 122) |
     named(name, "count_ones", 123) | named(name, "wrap_add", 124) |
     named(name, "wrap_sub", 125) | named(name, "wrap_mul", 126)
@@ -66,8 +69,10 @@ fn intrinsic(name: u64) -> u64 needs { native } {
 
 fn bit_count(opcode: u64) -> bool { opcode >= 121 && opcode <= 123 }
 
+fn result_tag(opcode: u64) -> bool { opcode == 3 || opcode == 4 }
+
 fn arity(opcode: u64) -> u64 {
-    if bit_count(opcode) { 1 } else { 2 }
+    if bit_count(opcode) || result_tag(opcode) { 1 } else { 2 }
 }
 
 // Explicit continuations bound the compiler's own stack independently
@@ -105,7 +110,7 @@ fn header() -> unit needs { native } {
     require(cell(3) < 256, "too many functions", pos(name));
     require(find_function(name) == 0, "duplicate function", pos(name));
     require(intrinsic(name) == 0 && !is_at(name, "main") && !is_at(name, "print") &&
-        !is_at(name, "write") && !is_at(name, "ok") && !is_at(name, "err") &&
+        !is_at(name, "write") &&
         !is_at(name, "defer") && !is_at(name, "and_then") && !is_at(name, "recover") &&
         !is_at(name, "run"), "reserved function name", pos(name));
     let d = current_fn();
@@ -201,16 +206,23 @@ fn saturating(plus: bool) -> unit needs { native } {
     emit(27)
 }
 
+fn builtin_call(opcode: u64) -> unit needs { native } {
+    if result_tag(opcode) {
+        must(cell(10) <= 9223372036854775807, "result requires a proven 63-bit payload");
+        constant(1); emit(134);
+        if opcode == 4 { constant(1); emit(132) };
+        unknown(5)
+    } else {
+        if opcode < 3 { saturating(opcode == 1) } else { emit(opcode) };
+        if bit_count(opcode) { value(126, 0, 64) } else { unknown(126) }
+    }
+}
+
 fn invoke() -> unit needs { native } {
     let d = field(2);
     must(field(3) == field(4), "wrong argument count");
     if field(5) != 0 {
-        if field(5) < 3 {
-            saturating(field(5) == 1)
-        } else {
-            emit(field(5))
-        };
-        if bit_count(field(5)) { value(126, 0, 64) } else { unknown(126) }
+        builtin_call(field(5))
     } else {
         emit(16);
         unsigned(sub(d, 300000) / 72);
@@ -395,7 +407,7 @@ fn conditional(p: u64) -> unit needs { native } {
         if field(3) == p { put(field(2), 3, 0) };
         if p == 8 {
             need("else");
-            set(field(4), cell(8));
+            set(field(4), wasm_type(cell(8)));
             save(5, cell(8));
             save(6, cell(9));
             save(7, cell(10));
@@ -492,7 +504,7 @@ fn apply_operator() -> unit needs { native } {
         unknown(127)
     } else {
         if op <= 90 {
-            require(op <= 82 || cell(8) == 126, "expected u64 operands", field(6));
+            require((op <= 82 && cell(8) == 127) || cell(8) == 126, "expected u64 operands", field(6));
             emit(if cell(8) == 127 { sub(op, 11) } else { op });
             unknown(127)
         } else {

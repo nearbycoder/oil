@@ -147,6 +147,33 @@ reject("export fn bad()->u64{leading_zeros(true)}", /argument type mismatch/);
 reject("export fn bad()->u64{count_ones(1,2)}", /wrong argument count/);
 reject("export fn trailing_zeros()->u64{0}", /reserved function/);
 
+const tagged = compile(`
+fn identity(status:result)->result { status }
+export fn pack(n:u64, failed:bool)->result {
+    let payload = n & 9223372036854775807;
+    let r:result = if failed { err(payload) } else { ok(payload) };
+    identity(r)
+}
+export fn unchanged(r:result)->result {
+    fold i in range(2) with state=r { state }
+}
+`).api;
+for (const n of [0n, 1n, 42n, 1n << 62n, mask >> 1n, mask]) {
+  assert.equal(u64(tagged.pack(n, 0)), u64(n << 1n));
+  assert.equal(u64(tagged.pack(n, 1)), u64((n << 1n) | 1n));
+  assert.equal(u64(tagged.unchanged(n)), n);
+}
+reject("export fn f(n:u64)->result{ok(n)}", /63-bit payload/);
+reject("export fn f()->result{err(9223372036854775808)}", /63-bit payload/);
+reject("export fn f()->result{err(false)}", /argument type mismatch/);
+reject("export fn f()->u64{ok(0)}", /return type mismatch/);
+reject("export fn f()->bool{ok(0)==ok(0)}", /expected u64/);
+reject("export fn f(r:result)->result{r+1}", /operand type mismatch/);
+reject(
+  "export fn f()->result{fold i in range(3) with state=ok(0) { 1 }}",
+  /fold type changed/,
+);
+
 const ops = compile(`
     // Cover guarded division, operator precedence, and block-local inference.
     fn allowed(n:u64, d:u64)->bool { d != 0 && n >= d }
