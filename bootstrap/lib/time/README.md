@@ -98,6 +98,13 @@ per cell, without a trailing NUL. An error leaves all cells untouched.
 Code 7 indicates a short or invalid destination span. The entire
 capacity must fit the workspace, even if fewer cells would be written.
 
+`time_format_zone(zone, start, capacity)` and
+`time_format_stamp(stamp, nanos, zone, start, capacity)` emit an uppercase
+`Z` for UTC, `-00:00` for an unknown zone and signed hours and minutes
+otherwise. Supply at most 999,999,999 nanoseconds, or receive `err(6)`.
+Fractional trailing zeros are removed. A capacity of 35 cells is enough
+for any supported stamp with its fraction and offset.
+
 ## Tests
 
 Run `./verify.sh` for differential checks against Python's standard

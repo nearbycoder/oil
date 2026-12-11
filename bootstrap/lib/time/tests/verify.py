@@ -223,6 +223,8 @@ def main():
             checks += compare(text[cpu], 'stamp', text_cases.stamps())
             for kind in ('date', 'week', 'ordinal', 'clock'):
                 checks += compare(fmt[cpu], kind, format_cases.civil(kind))
+            checks += compare(fmt[cpu], 'zone', format_cases.zones())
+            checks += compare(fmt[cpu], 'stamp', format_cases.stamps())
             digest = int(subprocess.check_output(cycles[cpu], timeout=20))
             if digest != reference:
                 raise AssertionError(f'Gregorian cycle mismatch on {cpu}')

@@ -85,3 +85,82 @@ fn time_format_ordinal(day: u64, start: u64, capacity: u64) -> result needs { na
         err(code) { err(code) }
     }
 }
+
+fn time_zone_width(zone: u64) -> u64 {
+    if zone == time_utc() { 1 } else { 6 }
+}
+
+fn time_write_zone(start: u64, zone: u64) -> unit needs { native } {
+    if zone == time_utc() {
+        time_put(start, 0, 90)
+    } else {
+        let minutes = time_zone_distance(zone);
+        time_put(start, 0, if zone < time_utc() { 45 } else { 43 });
+        time_write_digits(wrap_add(start, 1), 2, minutes / 60);
+        time_put(start, 3, 58);
+        time_write_digits(wrap_add(start, 4), 2, minutes % 60)
+    }
+}
+
+fn time_format_zone(zone: u64, start: u64, capacity: u64) -> result needs { native } {
+    if zone > 2879 {
+        err(4)
+    } else {
+        let width = time_zone_width(zone);
+        if time_fits(start, capacity, width) {
+            time_write_zone(start, zone);
+            ok(width & 7)
+        } else { err(7) }
+    }
+}
+
+// Trim only trailing zeros. An extra leading one preserves significant
+// zeros after the decimal point while the field is still a number.
+fn time_compact_fraction(nanos: u64) -> u64 {
+    fold i in range(9) with value = wrap_add(1000000000, nanos) {
+        if value % 10 == 0 { value / 10 } else { value }
+    }
+}
+
+fn time_fraction_width(value: u64) -> u64 {
+    if value < 100000 {
+        if value < 100 {
+            if value == 1 { 0 } else { 2 }
+        } else {
+            if value < 1000 { 3 } else { if value < 10000 { 4 } else { 5 } }
+        }
+    } else {
+        if value < 10000000 {
+            if value < 1000000 { 6 } else { 7 }
+        } else {
+            if value < 100000000 { 8 } else { if value < 1000000000 { 9 } else { 10 } }
+        }
+    }
+}
+
+fn time_format_stamp(stamp: u64, nanos: u64, zone: u64, start: u64, capacity: u64) -> result needs { native } {
+    if nanos >= 1000000000 {
+        err(6)
+    } else {
+        match time_local(stamp, zone) {
+            ok(local) {
+                let fraction = time_compact_fraction(nanos);
+                let tail = time_fraction_width(fraction);
+                let zone_at = wrap_add(19, tail);
+                let width = wrap_add(zone_at, time_zone_width(zone));
+                if time_fits(start, capacity, width) {
+                    time_write_date(start, time_split_day(local / 86400));
+                    time_put(start, 10, 84);
+                    time_write_clock(wrap_add(start, 11), local % 86400);
+                    if tail != 0 {
+                        time_write_digits(wrap_add(start, 19), tail, fraction);
+                        time_put(start, 19, 46)
+                    };
+                    time_write_zone(wrap_add(start, zone_at), zone);
+                    ok(width & 63)
+                } else { err(7) }
+            }
+            err(code) { err(code) }
+        }
+    }
+}
