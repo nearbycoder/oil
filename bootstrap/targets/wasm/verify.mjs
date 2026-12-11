@@ -49,6 +49,9 @@ function reject(source, message) {
   rejected++;
 }
 
+import { bytesTests } from "./verify-bytes.mjs";
+bytesTests(compile, reject);
+
 const { api, bytes } = compile(readFileSync("example.oil"));
 assert.deepEqual(Object.keys(api), [
   "tick",

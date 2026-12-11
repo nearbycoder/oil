@@ -94,13 +94,40 @@ fn signatures() -> unit needs { native } {
     section_end(3)
 }
 
+// Two fixed pages. The host can stage input in page zero. A single
+// active segment initializes page one with all decoded byte literals.
+fn memory_section() -> unit needs { native } {
+    if cell(16) != 0 {
+        section_start();
+        emit(1); emit(1); unsigned(2); unsigned(2);
+        section_end(5)
+    }
+}
+
+fn data_section() -> unit needs { native } {
+    if cell(17) != 0 {
+        section_start();
+        emit(1); emit(0);
+        emit(65); unsigned(65536); emit(11);
+        unsigned(cell(17));
+        copy(3000000, cell(17));
+        section_end(11)
+    }
+}
+
 fn exports() -> unit needs { native } {
     section_start();
-    unsigned(cell(4));
+    unsigned(add(cell(4), cell(18)));
+    if cell(18) != 0 {
+        emit(6);
+        for j in range(6) { emit(byte_or("memory", j, 0)) };
+        emit(2); emit(0)
+    };
     for i in range(cell(3)) {
         let d = descriptor(i);
         if get(d, 1) != 0 {
             let name = cell(d);
+            require(cell(18) == 0 || !is_at(name, "memory"), "reserved memory export", pos(name));
             unsigned(size(name));
             copy(add(10000, pos(name)), size(name));
             emit(0);
@@ -135,8 +162,10 @@ fn assemble() -> unit needs { native } {
     emit(0); emit(97); emit(115); emit(109);
     emit(1); emit(0); emit(0); emit(0);
     signatures();
+    memory_section();
     exports();
-    bodies()
+    bodies();
+    data_section()
 }
 
 fn write_module() -> unit needs { native, stdout } {

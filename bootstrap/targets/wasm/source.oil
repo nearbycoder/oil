@@ -3,7 +3,10 @@
 // active bindings, parser depth, output cursor. 8..10 expression type and bounds.
 // Source starts at 10000, tokens at 100000, descriptors at 300000,
 // bindings at 330000, parser frames at 331000, code at 400000,
-// section scratch at 1000000 and the completed module at 2000000.
+// section scratch at 1000000, completed module at 2000000, decoded literal
+// bytes at 3000000 and per-token literal handles at 3100000.
+// Cell 16 requests byte memory. 17 counts literal bytes and 18 marks
+// a host-visible memory export.
 
 fn add(a: u64, b: u64) -> u64 { wrap_add(a, b) }
 fn sub(a: u64, b: u64) -> u64 { wrap_sub(a, b) }
@@ -89,6 +92,42 @@ fn register_token(start: u64, n: u64, k: u64) -> unit needs { native } {
     inc(1)
 }
 
+fn escape(c: u64) -> u64 {
+    if c == 110 { 10 } else {
+        if c == 114 { 13 } else {
+            if c == 116 { 9 } else { c }
+        }
+    }
+}
+
+// The compiler stores each decoded byte exactly once. Source byte limits
+// also bound the size of this pool. Strings go into page one in Wasm.
+fn string_token(start: u64) -> unit needs { native } {
+    let first = cell(17);
+    while cell(2) < cell(0) && source(cell(2)) != 34 {
+        let c = source(cell(2));
+        require(c >= 32, "invalid string byte", cell(2));
+        inc(2);
+        let decoded = if c == 92 {
+            let next = source(cell(2));
+            require(next == 110 || next == 114 || next == 116 || next == 34 || next == 92,
+                    "invalid escape", cell(2));
+            inc(2);
+            escape(next)
+        } else {
+            c
+        };
+        put(3000000, cell(17), decoded);
+        inc(17)
+    };
+    require(cell(2) < cell(0), "unterminated string", start);
+    inc(2);
+    set(16, 1);
+    let length = sub(cell(17), first);
+    put(3100000, cell(1), mul(length, 4294967296) | add(65536, first));
+    register_token(start, sub(cell(2), start), 4)
+}
+
 fn lex() -> unit needs { native } {
     // Here cell 2 holds a byte index. Reset it to token zero at EOF.
     while cell(2) < cell(0) {
@@ -108,9 +147,13 @@ fn lex() -> unit needs { native } {
                 };
                 register_token(i, sub(cell(2), i), if id { 1 } else { 2 })
             } else {
-                if c != 32 && c != 10 && c != 13 && c != 9 {
-                    if pair(c, d) { inc(2) };
-                    register_token(i, sub(cell(2), i), 3)
+                if c == 34 {
+                    string_token(i)
+                } else {
+                    if c != 32 && c != 10 && c != 13 && c != 9 {
+                        if pair(c, d) { inc(2) };
+                        register_token(i, sub(cell(2), i), 3)
+                    }
                 }
             }
         }

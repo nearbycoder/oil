@@ -3,7 +3,7 @@
 Build a standalone WebAssembly module with the Linux Oil seed. The generator
 uses [Oil for parsing and checks](compile.oil) and [Oil for binary encoding](binary.oil).
 It runs independently of the original toolchain. The module has no imports,
-linear memory, start function or WASI dependency.
+start function or WASI dependency. It allocates memory only for byte data.
 
 From this directory on Linux x64, run the following in a fresh output directory.
 On Linux ARM64, use the `oil-linux-arm64` seed.
@@ -52,7 +52,7 @@ can be called from later functions. [The example](example.oil) shows
 checked coordinates, a zero-safe average, a predicate and wrapping arithmetic.
 
 - Parameters, immutable `let` bindings and return values use `u64`, `bool`
-  or `result`.
+  `bytes` or `result`.
 - Expressions support decimal integers, booleans, parentheses, function calls,
   `if` with `else`, comparisons, `!`, short-circuit `&&` and `||`, bitwise
   `&`, `^`, `|`, and unsigned `+`, `-`, `*`, `/`, `%`.
@@ -82,8 +82,30 @@ checked coordinates, a zero-safe average, a predicate and wrapping arithmetic.
   saturating arithmetic. Identifiers use ASCII letters, digits and
   underscores. Line comments start with `//`.
 - This is a separate subset compiler for pure library functions. It does
-  not implement strings, records, effects, recursion, while loops or a native
+  not implement records, effects, recursion, while loops or a native
   `main`. The Linux compiler still emits ELF directly.
+
+## Byte strings
+
+`bytes` literals are UTF-8 source bytes. The compiler accepts `\n`, `\r`,
+`\t`, `\\` and `\"` escapes. `len(data)` counts bytes. Any exported
+function that takes or returns bytes also makes the fixed two-page
+`memory` export available. A span is an i64 with length in the high 32 bits
+and byte offset in the low 32 bits.
+
+```js
+const data = new TextEncoder().encode("Oil");
+new Uint8Array(instance.exports.memory.buffer).set(data, 0);
+const span = BigInt(data.length) << 32n;
+// Pass span to an exported Oil function accepting bytes.
+```
+
+Stage input at offsets 0 through 65,535. Keep the next page intact for
+the module's literals. The embedding host has write access to the entire
+buffer. Any range of at most 65,536 bytes inside those two pages is valid,
+including a literal returned from another function. An incoming span
+outside those bounds becomes the empty span at offset zero. A module
+that uses bytes only internally keeps the memory private.
 
 ## Verification
 
