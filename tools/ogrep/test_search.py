@@ -97,6 +97,46 @@ for pattern in [
 ]:
     cases.append((["regexp=" + pattern, "only-matching", "text"], "油🛢\v\n".encode()))
 
+for flags in [
+    [],
+    ["encoding=auto"],
+    ["encoding=none"],
+    ["encoding=utf8"],
+    ["encoding=latin1", "no-encoding"],
+    ["encoding=unknown"],
+]:
+    cases.append(
+        (["regexp=^start", "line-number", "byte-offset", *flags], b"\xef\xbb\xbfstart\nstart\n")
+    )
+for encoding, bom in [("utf-16le", b"\xff\xfe"), ("utf-16be", b"\xfe\xff")]:
+    data = "one\n🛢油123\nnext\né\n".encode(encoding)
+    for opts, source in [
+        ([], bom + data),
+        (["encoding=" + encoding], data),
+        (["encoding=latin1"], bom + data),
+    ]:
+        for flags in [
+            ["regexp=油", "column", "byte-offset", "only-matching"],
+            ["regexp=油", "context=1", "json"],
+            [r"regexp=油\d+\nnext", "multiline", "line-number", "byte-offset"],
+            ["regexp=é", "count"],
+        ]:
+            cases.append(([*flags, *opts], source))
+for encoding, data in [
+    ("utf-16be", b"\xd8\x00\x00"),
+    ("utf-16be", b"\xdc\x00\x00"),
+    ("utf-16be", b"\xd8\x00\xd8\x00\xdc\x00"),
+    ("UTF-16", b"\x00\xd8A\x00\x00\xdc"),
+    ("UTF-8", b"\xc0\x80\xf0\x9f\x80\xff\xe0\x80\x80a\n"),
+    ("auto", b"\xef\xbb\xbfhi\xff\n"),
+    ("auto", b"\xef\xbb"),
+    ("auto", b"\xff"),
+    ("ISO-8859-1", bytes(range(256))),
+    ("windows-1252", bytes(range(256))),
+    ("x-user-defined", bytes(range(256))),
+]:
+    cases.append((["regexp=.", "text", "byte-offset", "encoding=" + encoding], data))
+
 for separator in [r"\x1f", r"\0", r"\t", " | ", "", r"\xZZ", r"\r", r"\n", r"\\"]:
     cases.append(
         (
@@ -320,6 +360,7 @@ def verify():
         for opts in [
             ["multiline", "fixed-strings", "regexp=early", "quiet"],
             ["multiline", "regexp=early.+", "max-count=1"],
+            ["encoding=latin1", "regexp=early", "max-count=1"],
         ]:
             native = ["rg", "--no-config", *["--" + x for x in opts]]
             assert pipe([path, *opts, "--"]) == pipe(native)
@@ -341,6 +382,9 @@ def verify():
             fixed_checks += 1
 
         for data in [
+            b"\xef\xbb\xbfneedle\nneedle\n",
+            b"\xff\xfe" + "before\n🛢 needle\n".encode("utf-16le"),
+            b"\xfe\xff" + ("油" * 16384 + "needle").encode("utf-16be"),
             b"a\n" * 32766 + b"  needle here\nonly nee\nneedle",
             b"other\n" + b"z" * 230000 + b"needle\nend\n",
             b"a" * 65536,
@@ -465,7 +509,7 @@ def verify():
         raw_name.write_bytes(b"ab ab\n")
         check(["regexp=ab", "json"], b"", [patterns, raw_name])
         check(["regexp=ab", "json"], b"", [Path(tmp) / "missing"])
-        print(f"{len(cases) + 10 + len(json_cases) + fixed_checks} search parity checks passed")
+        print(f"{len(cases) + 11 + len(json_cases) + fixed_checks} search parity checks passed")
 
 
 if __name__ == "__main__":

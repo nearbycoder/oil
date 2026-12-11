@@ -18,6 +18,7 @@ typedef struct {
 } og_pattern;
 
 typedef enum { OG_LINES, OG_COUNT, OG_OCCURRENCES, OG_FILES, OG_WITHOUT, OG_JSON } og_mode;
+typedef enum { OG_AUTO, OG_RAW, OG_UTF8, OG_UTF16LE, OG_UTF16BE, OG_1252, OG_USER_DEFINED } og_encoding;
 
 typedef struct {
     o_num elapsed, searches, hits, searched, printed, lines, matches;
@@ -32,6 +33,7 @@ static struct {
     int casing; // 0 sensitive, 1 insensitive, 2 smart
     o_bool fixed, word, full, invert, bytes, no_messages;
     og_mode mode;
+    og_encoding encoding;
     o_bool only, column, hide_number, heading, vimgrep, printed;
     char *replacement;
     o_bytes group_sep, context_sep, match_sep;
@@ -165,6 +167,173 @@ static o_num og_separator(o_bytes *dest, o_bytes value) {
     return 0;
 }
 
+// Encoding is selected per file. Detection strips only a leading BOM.
+// --encoding=none bypasses detection, while --no-encoding restores auto.
+static o_num og_encoding_option(o_bytes value) {
+    if (o_equal(value, O_BYTES("auto")))
+        og.encoding = OG_AUTO;
+    else if (o_equal(value, O_BYTES("none")))
+        og.encoding = OG_RAW;
+    else {
+        char name[40];
+        if (!value.n || value.n >= sizeof name || memchr(value.p, 0, value.n))
+            return og_error("invalid encoding");
+        for (size_t i = 0; i < value.n; i++) {
+            unsigned char ch = value.p[i];
+            name[i] = ch >= 'A' && ch <= 'Z' ? ch + 32 : ch;
+        }
+        name[value.n] = 0;
+        static const struct {
+            og_encoding encoding;
+            const char *name;
+        } labels[] = {
+            {OG_UTF8, "utf-8"}, {OG_UTF8, "utf8"}, {OG_UTF8, "unicode-1-1-utf-8"},
+            {OG_UTF16LE, "utf-16"}, {OG_UTF16LE, "utf-16le"}, {OG_UTF16LE, "ucs-2"},
+            {OG_UTF16LE, "csunicode"}, {OG_UTF16LE, "unicode"}, {OG_UTF16LE, "unicodefeff"},
+            {OG_UTF16LE, "iso-10646-ucs-2"}, {OG_UTF16BE, "utf-16be"}, {OG_UTF16BE, "unicodefffe"},
+            {OG_1252, "ascii"}, {OG_1252, "us-ascii"}, {OG_1252, "cp1252"}, {OG_1252, "cp819"},
+            {OG_1252, "ibm819"}, {OG_1252, "l1"}, {OG_1252, "latin1"}, {OG_1252, "csisolatin1"},
+            {OG_1252, "windows-1252"}, {OG_1252, "x-cp1252"}, {OG_1252, "ansi_x3.4-1968"},
+            {OG_1252, "iso-8859-1"}, {OG_1252, "iso-ir-100"}, {OG_1252, "iso8859-1"},
+            {OG_1252, "iso88591"}, {OG_1252, "iso_8859-1"}, {OG_1252, "iso_8859-1:1987"},
+            {OG_USER_DEFINED, "x-user-defined"},
+        };
+        for (size_t i = 0; i < sizeof labels / sizeof *labels; i++) {
+            if (!strcmp(name, labels[i].name)) {
+                og.encoding = labels[i].encoding;
+                return 0;
+            }
+        }
+        return og_error("unsupported encoding");
+    }
+    return 0;
+}
+
+typedef struct {
+    FILE *stream;
+    og_encoding encoding;
+    int pending;
+} og_reader;
+
+static void og_detect_bom(og_reader *input) {
+    FILE *f = input->stream;
+    int a = getc_unlocked(f);
+    if (a == EOF)
+        return;
+    int b = EOF, c = EOF;
+    if (a == 0xff || a == 0xfe || a == 0xef)
+        b = getc_unlocked(f);
+    if ((a == 0xff && b == 0xfe) || (a == 0xfe && b == 0xff)) {
+        input->encoding = a == 0xff ? OG_UTF16LE : OG_UTF16BE;
+        return;
+    }
+    if (a == 0xef && b == 0xbb) {
+        c = getc_unlocked(f);
+        if (c == 0xbf)
+            return;
+    }
+    if ((c != EOF && ungetc(c, f) == EOF) || (b != EOF && ungetc(b, f) == EOF) ||
+        ungetc(a, f) == EOF)
+        og_error("cannot restore input prefix");
+}
+
+static int og_unit(og_reader *input) {
+    int first = getc_unlocked(input->stream);
+    if (first == EOF)
+        return EOF;
+    int second = getc_unlocked(input->stream);
+    if (second == EOF)
+        return 0xfffd;
+    return input->encoding == OG_UTF16LE ? first | (second << 8) : (first << 8) | second;
+}
+
+// Malformed input consumes only the invalid prefix. Save a following
+// non-surrogate or non-continuation byte for the next decoded scalar.
+static int og_read_scalar(og_reader *input) {
+    int pending = input->pending;
+    input->pending = EOF;
+    if (input->encoding == OG_UTF16LE || input->encoding == OG_UTF16BE) {
+        int first = pending == EOF ? og_unit(input) : pending;
+        if (first < 0xd800 || first >= 0xe000)
+            return first;
+        if (first >= 0xdc00)
+            return 0xfffd;
+        int next = og_unit(input);
+        if (next < 0xdc00 || next >= 0xe000) {
+            // A trailing partial code unit belongs to the same truncated
+            // pair. Only a complete following unit starts another scalar.
+            input->pending = feof(input->stream) ? EOF : next;
+            return 0xfffd;
+        }
+        return 0x10000 + ((first - 0xd800) << 10) + next - 0xdc00;
+    }
+    int c = pending == EOF ? getc_unlocked(input->stream) : pending;
+    if (c < 0x80)
+        return c;
+    if (input->encoding == OG_USER_DEFINED)
+        return 0xf780 + c - 0x80;
+    if (input->encoding == OG_1252) {
+        static const unsigned short c1[] = {
+            0x20ac, 0x81, 0x201a, 0x192, 0x201e, 0x2026, 0x2020, 0x2021,
+            0x2c6, 0x2030, 0x160, 0x2039, 0x152, 0x8d, 0x17d, 0x8f,
+            0x90, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014,
+            0x2dc, 0x2122, 0x161, 0x203a, 0x153, 0x9d, 0x17e, 0x178,
+        };
+        return c < 0xa0 ? c1[c - 0x80] : c;
+    }
+    if (c < 0xc2 || c > 0xf4)
+        return 0xfffd;
+    int more = c < 0xe0 ? 1 : c < 0xf0 ? 2 : 3;
+    int value = c & (0x3f >> more);
+    int low = c == 0xe0 ? 0xa0 : c == 0xf0 ? 0x90 : 0x80;
+    int high = c == 0xed ? 0x9f : c == 0xf4 ? 0x8f : 0xbf;
+    while (more--) {
+        int next = getc_unlocked(input->stream);
+        if (next < low || next > high) {
+            input->pending = next;
+            return 0xfffd;
+        }
+        low = 0x80;
+        high = 0xbf;
+        value = (value << 6) | (next & 63);
+    }
+    return value;
+}
+
+// Preserve streaming on pipes. Only expressions requiring a whole subject
+// pass EOF as the delimiter. Offsets always count decoded UTF-8 bytes.
+static ssize_t og_decode(og_reader *input, char **buf, size_t *cap, int delimiter) {
+    size_t n = 0;
+    int c;
+    while ((c = og_read_scalar(input)) != EOF) {
+        if (*cap - n < 4) {
+            if (*cap > PTRDIFF_MAX / 2) {
+                og_error("decoded input too large");
+                return -1;
+            }
+            size_t next = *cap ? *cap * 2 : 4096;
+            char *p = realloc(*buf, next);
+            if (!p) {
+                og_error("allocation failed");
+                return -1;
+            }
+            *cap = next;
+            *buf = p;
+        }
+        if (c < 0x80)
+            (*buf)[n++] = c;
+        else {
+            unsigned more = c < 0x800 ? 1 : c < 0x10000 ? 2 : 3;
+            (*buf)[n++] = (more == 1 ? 0xc0 : more == 2 ? 0xe0 : 0xf0) | (c >> (6 * more));
+            while (more--)
+                (*buf)[n++] = 0x80 | ((c >> (6 * more)) & 63);
+        }
+        if (c == delimiter)
+            break;
+    }
+    return n ? (ssize_t)n : -1;
+}
+
 static o_num o_search_option(o_bytes name, o_bytes value) {
     if (og.initialized)
         return og_error("options must precede search");
@@ -173,7 +342,11 @@ static o_num o_search_option(o_bytes name, o_bytes value) {
         return og_add(value);
     if (OG_OPT("file"))
         return og_patterns_from(value);
-    if (OG_OPT("fixed-strings"))
+    if (OG_OPT("encoding"))
+        return og_encoding_option(value);
+    if (OG_OPT("no-encoding"))
+        og.encoding = OG_AUTO;
+    else if (OG_OPT("fixed-strings"))
         og.fixed = 1;
     else if (OG_OPT("no-fixed-strings"))
         og.fixed = 0;
@@ -1433,30 +1606,44 @@ static void og_multiline_rows(o_bytes text, o_bytes path, o_num *selected, o_num
 
 // Unbounded multiline expressions can span the whole input. Buffer only when
 // -U is requested, then walk records and match offsets together in one pass.
-static void og_multiline(FILE *f, o_bytes path, o_num *selected, o_num *count, o_num *searched,
+static void og_multiline(og_reader *input, o_bytes path, o_num *selected, o_num *count, o_num *searched,
                          o_bool *binary, o_num *binary_offset) {
     size_t cap = 0, n = 0;
+    FILE *f = input->stream;
     unsigned char *data = NULL;
-    while (!feof(f)) {
-        if (cap == n) {
-            if (cap > PTRDIFF_MAX / 2) {
-                og_error("input too large");
-                goto done;
-            }
-            cap = cap ? cap * 2 : 65536;
-            unsigned char *next = realloc(data, cap);
-            if (!next) {
-                og_error("allocation failed");
-                goto done;
-            }
-            data = next;
-        }
-        n += fread(data + n, 1, cap - n, f);
-        if (ferror(f)) {
+    if (input->encoding > OG_RAW) {
+        char *decoded = NULL;
+        ssize_t got = og_decode(input, &decoded, &cap, EOF);
+        data = (unsigned char *)decoded;
+        if (ferror(f))
             og_error("input read failed");
+        if (got < 0 || og.failed)
             goto done;
+        n = (size_t)got;
+    } else {
+        while (!feof(f)) {
+            if (cap == n) {
+                if (cap > PTRDIFF_MAX / 2) {
+                    og_error("input too large");
+                    goto done;
+                }
+                cap = cap ? cap * 2 : 65536;
+                unsigned char *next = realloc(data, cap);
+                if (!next) {
+                    og_error("allocation failed");
+                    goto done;
+                }
+                data = next;
+            }
+            n += fread(data + n, 1, cap - n, f);
+            if (ferror(f)) {
+                og_error("input read failed");
+                goto done;
+            }
         }
     }
+    if (!n)
+        goto done;
     *searched = n;
     if (!og.text && !og.null_data) {
         const unsigned char *nul = memchr(data, 0, n);
@@ -1660,18 +1847,31 @@ static o_num o_search_file_as(o_bytes source, o_bytes path) {
     unsigned char *data = NULL;
     o_num last_selected = 0;
     o_bool json = og.mode == OG_JSON;
-    o_bool filtered = og_can_filter(f);
+    og_reader input = {f, og.encoding, EOF};
+    o_bool filtered = og.encoding <= OG_RAW && og_can_filter(f);
+    if (filtered && og.encoding == OG_AUTO) {
+        // Do not activate stdio buffering on the direct block path.
+        // Potential BOMs go through the same decoder as regular streams.
+        unsigned char first;
+        off_t pos = f == stdin ? ftello(f) : 0;
+        if (pos < 0 || pread(fileno(f), &first, 1, pos) != 1 ||
+            first == 0xef || first == 0xfe || first == 0xff)
+            filtered = 0;
+    }
+    if (!filtered && og.encoding != OG_RAW)
+        og_detect_bom(&input);
     if (filtered) {
         og_filter(f, path, &count);
         selected = count;
-    } else if (og.multiline)
-        og_multiline(f, path, &selected, &count, &offset, &binary, &binary_offset);
-    while (!og.multiline && !filtered &&
+    } else if (og.multiline && !og.failed)
+        og_multiline(&input, path, &selected, &count, &offset, &binary, &binary_offset);
+    while (!og.failed && !og.multiline && !filtered &&
            (selected < og.max || ctx.remaining || ((displaying || json) && og.passthru))) {
         if (!unread) {
-            ssize_t got = getdelim(&buf, &cap, og_delimiter(), f);
+            ssize_t got = input.encoding <= OG_RAW ? getdelim(&buf, &cap, og_delimiter(), f)
+                                                    : og_decode(&input, &buf, &cap, og_delimiter());
             if (got < 0) {
-                if (!feof(f))
+                if (!og.failed && (ferror(f) || !feof(f)))
                     og_error("input read failed");
                 break;
             }
