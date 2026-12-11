@@ -11,7 +11,34 @@ def branch(start, end, link=False):
     return (0x94000000 if link else 0x14000000) | (((end - start) // 4) & 0x3FFFFFF)
 
 
-def execute(tmp, runner, image, args=(), data=b""):
+def route_io(image, end, mode):
+    # Model Darwin read and write with their Linux counterparts. Preserve
+    # the main function's link register by using branches, never BL.
+    stub = 160
+    for site in range(768, end, 4):
+        if struct.unpack_from("<I", image, site)[0] != 0xD4001001:
+            continue
+        struct.pack_into("<I", image, site, branch(site, stub))
+        words = []
+        if mode == "error":
+            words += [0xD28000A0, 0xEB00001F]  # EIO with carry set
+        elif mode == "zero":
+            words += [0xD2800000, 0xAB1F03FF]
+        else:
+            if mode == "retry":
+                # One interrupted call, then at most seven bytes per syscall.
+                words += [0xB50000B1, 0xD2800031, 0xD2800080, 0xEB00001F,
+                          branch(stub + 16, site + 4), 0xD28000E8, 0xEB08005F, 0x9A889042]
+            words += [0x9100F208, 0xD4000001, 0xF100001F, 0x5400006B,
+                      0xAB1F03FF, 0x14000003, 0xCB0003E0, 0xEB00001F]
+        words.append(branch(stub + len(words) * 4, site + 4))
+        if stub + len(words) * 4 > 768:
+            raise ValueError("test stub space exhausted")
+        struct.pack_into(f"<{len(words)}I", image, stub, *words)
+        stub += len(words) * 4
+
+
+def execute(tmp, runner, image, args=(), data=b"", mode="normal"):
     # Run the exact entry code with the Darwin main(argc, argv) calling
     # convention inside a disposable Linux ARM64 executable.
     end, constants = verify_image(image)
@@ -21,8 +48,9 @@ def execute(tmp, runner, image, args=(), data=b""):
     struct.pack_into("<16sHHIQQQIHHHHHH", test, 0, b"\x7fELF\x02\x01\x01", 2, 183,
                      1, base + entry, 64, 0, 0, 64, 56, 1, 0, 0, 0)
     struct.pack_into("<IIQQQQQQ", test, 64, 1, 5, 0, base, base, len(test), len(test), 65536)
-    struct.pack_into("<5I", test, entry, 0xF94003E0, 0x910023E1,
-                     branch(entry + 8, function, True), 0xD2800BA8, 0xD4000001)
+    struct.pack_into("<6I", test, entry, 0xF94003E0, 0x910023E1, 0xD2800011,
+                     branch(entry + 12, function, True), 0xD2800BA8, 0xD4000001)
+    route_io(test, end, mode)
     path = tmp / "arm-main"
     path.write_bytes(test)
     path.chmod(0o700)
@@ -60,16 +88,23 @@ def verify(tmp, arch, runner):
          8, ("a b",)),
         (b'fn main()->unit needs{native,args}{process_exit(byte_or(arg(18446744073709551615),0,55))}',
          55, ("ignored",)),
+        (b'fn main()->unit needs{stdout,args}{write("hello ");print(arg(0));print("")}',
+         0, ("A B",), b"hello A B\n\n"),
+        (b'fn main()->unit needs{stdout,native}{let a=emit_byte(0);let b=emit_byte(511);'
+         b'print("ok");process_exit(7)}', 7, (), b"\0\xffok\n"),
+        (b'fn main()->unit needs{stdout}{write("abcdefghijklmnopqrstuvwxyz")}',
+         0, (), b"abcdefghijklmnopqrstuvwxyz"),
     ]
     for i, (source, expected, *options) in enumerate(cases):
         args = options[0] if options else ()
+        stdout = options[1] if len(options) > 1 else b""
         src = tmp / "shared.oil"
         src.write_bytes(source)
         native = tmp / f"reference-{arch}-{i}"
         apple = tmp / f"target-{arch}-{i}"
         subprocess.run([*seed, "build", src, "-o", native], check=True, timeout=10)
         oracle = subprocess.run([*runner, native, *args], capture_output=True, timeout=10)
-        expect((oracle.returncode, oracle.stdout, oracle.stderr), (expected, b"", b""))
+        expect((oracle.returncode, oracle.stdout, oracle.stderr), (expected, stdout, b""))
         subprocess.run([*command, src, "-o", apple], check=True, timeout=10)
         image = apple.read_bytes()
         start, pool = verify_image(image)
@@ -88,8 +123,16 @@ def verify(tmp, arch, runner):
             expect(image, other.read_bytes())
         if arch == "arm64":
             actual = execute(tmp, runner, image, args)
-            expect((actual.returncode, actual.stdout, actual.stderr), (expected, b"", b""))
+            expect((actual.returncode, actual.stdout, actual.stderr), (expected, stdout, b""))
+            if stdout:
+                retried = execute(tmp, runner, image, args, mode="retry")
+                expect((retried.returncode, retried.stdout), (expected, stdout))
+                for mode in ("zero", "error"):
+                    failed = execute(tmp, runner, image, args, mode=mode)
+                    expect((failed.returncode, failed.stdout), (2, b""))
     for source in [
+        b'fn main()->unit{write("no")}',
+        b'fn main()->unit needs{stdout}{let x=emit_byte(0);}',
         b'fn main()->unit{let bad=arg(1);}',
         b'fn main()->unit{let bad=argc();}',
         b'fn main()->unit needs{args}{let bad=arg(true);}',

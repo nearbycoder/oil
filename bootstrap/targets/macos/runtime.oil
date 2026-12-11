@@ -17,8 +17,34 @@ fn darwin_entry() -> unit needs { native, args, stdout } {
     jump(cell(52), false)
 }
 
+// Shared write loop. Callers reserve 32 stack bytes, pass the data in
+// x9 and x10 and request a trailing newline in x11. Each call retries
+// EINTR and short writes, handles empty strings and rejects zero progress.
+fn darwin_write() -> unit needs { native, args, stdout } {
+    set(53, pc());
+    code("6a0100b4200080d2e10309aae2030aaa900080d2011000d4"); // write(1,x9,x10)
+    code("e2010054000200b42901008b4a0100ebe1feff54"); // carry, zero or remaining
+    code("eb0000b40b0080d2e90300914a0180d22a0100392a0080d2f0ffff17"); // newline
+    code("ff830091000080d2c0035fd61f10007160fdff54"); // return or retry
+    jump(cell(44), false);
+    let byte = builtin_type("emit_byte", 1, 1, 5, pc());
+    code("e00340f9ff8300d1e0030039e90300912a0080d20b0080d2");
+    jump(cell(53), false)
+}
+
+fn darwin_string(name: bytes, newline: bool) -> unit needs { native, args, stdout } {
+    let arity = builtin_type(name, 3, 4, 4, pc());
+    // Count the NUL-free string in the first argument.
+    code("e90340f9ff8300d10a0080d22c696a386c0000344a050091fdffff17");
+    code(if newline { "2b0080d2" } else { "0b0080d2" });
+    jump(cell(53), false)
+}
+
 fn darwin_runtime() -> unit needs { native, args, stdout } {
     darwin_entry();
+    darwin_write();
+    darwin_string("write3", false);
+    darwin_string("print3", true);
     builtin("argc", 0, 1, 8, "", "e0031aaa"); // mov x0, x26
     // Bounds are checked before computing the argv address. Missing
     // arguments share a real empty string in the read-only constant pool.
