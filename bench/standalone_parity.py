@@ -2,7 +2,13 @@
 
 import json
 import os
+import selectors
+import subprocess
+import tempfile
+import time
 from dataclasses import dataclass
+from pathlib import Path
+from select import PIPE_BUF
 
 if __package__:
     from . import fixtures, freestanding
@@ -127,3 +133,82 @@ def compare(case, native, oil):
             row["native"]["stdout"] = repr(native.stdout[:PREVIEW])
             row["oil"]["stdout"] = repr(oil.stdout[:PREVIEW])
     return row
+
+
+TIMEOUT = 5
+PIPE_LIMIT = 1 << 20
+
+
+def execute(command, spec, root, env=ENV, *, timeout=TIMEOUT, limit=PIPE_LIMIT):
+    """Pipe all three streams, with one deadline and a hard cap per output."""
+    outputs = {"stdout": bytearray(), "stderr": bytearray()}
+    payload = memoryview(spec.get("stdin", "").encode())
+    deadline = time.monotonic() + timeout
+    try:
+        with (
+            subprocess.Popen(
+                [*command, *spec["args"]],
+                cwd=root,
+                env=env,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                bufsize=0,
+            ) as child,
+            selectors.DefaultSelector() as io,
+        ):
+            try:
+                if payload:
+                    io.register(child.stdin, selectors.EVENT_WRITE, "stdin")
+                else:
+                    child.stdin.close()
+                for stream in outputs:
+                    io.register(getattr(child, stream), selectors.EVENT_READ, stream)
+                while io.get_map():
+                    ready = io.select(max(0, deadline - time.monotonic()))
+                    if not ready or time.monotonic() > deadline:
+                        return Capture(None, error="timeout")
+                    for key, _ in ready:
+                        if key.data == "stdin":
+                            try:
+                                payload = payload[os.write(key.fd, payload[:PIPE_BUF]) :]
+                            except BrokenPipeError:
+                                payload = b""
+                            if payload:
+                                continue
+                        else:
+                            output = outputs[key.data]
+                            chunk = os.read(key.fd, min(65536, limit + 1 - len(output)))
+                            if chunk:
+                                output.extend(chunk)
+                                if len(output) > limit:
+                                    return Capture(None, error=key.data + "-limit")
+                                continue
+                        io.unregister(key.fileobj)
+                        key.fileobj.close()
+                status = child.wait(timeout=max(0, deadline - time.monotonic()))
+                return Capture(status, bytes(outputs["stdout"]), bytes(outputs["stderr"]))
+            finally:
+                if child.poll() is None:
+                    child.kill()
+    except subprocess.TimeoutExpired:
+        return Capture(None, error="timeout")
+    except OSError as exc:
+        return Capture(None, stderr=str(exc).encode(), error="exec-error")
+
+
+def experiment(case, command, env=ENV):
+    """Run the original argv and stdin in the same fresh tree as the native peer."""
+    with tempfile.TemporaryDirectory(prefix="oil-conformance-") as folder:
+        root = Path(folder)
+        try:
+            fixtures.prepare(root, case.spec)
+        except (OSError, ValueError) as exc:
+            return compare(
+                case, Capture(None, stderr=str(exc).encode(), error="fixture-error"), None
+            )
+        native = execute([PEERS[case.tool]], case.spec, root)
+        oil = None
+        if not native.error and native.status == case.spec["status"]:
+            oil = execute(command, case.spec, root, env)
+        return compare(case, native, oil)

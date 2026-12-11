@@ -1,9 +1,11 @@
 """Tests for the freestanding command conformance runner."""
 
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from bench import standalone_parity as parity
 from bench.standalone_parity import Capture, Case
@@ -65,6 +67,62 @@ class ExactResults(unittest.TestCase):
             self.assertEqual(parity.compare(case(), invalid, None)["result"], "skipped")
             self.assertEqual(parity.compare(case(), Capture(0), invalid)["result"], "error")
         self.assertEqual(parity.compare(case(), Capture(1), None)["result"], "skipped")
+
+
+class BoundedCommands(unittest.TestCase):
+    def check(self, program, data="", **bounds):
+        with tempfile.TemporaryDirectory() as root:
+            return parity.execute(
+                [sys.executable, "-c", program], case(stdin=data).spec, root, **bounds
+            )
+
+    def test_full_duplex_binary_data_and_early_stdin_close(self):
+        data = "\0word" * 40000
+        result = self.check(
+            "import sys; sys.stderr.buffer.write(b'x'*300000); sys.stdout.buffer.write(sys.stdin.buffer.read())",
+            data,
+        )
+        self.assertEqual(result, Capture(0, data.encode(), b"x" * 300000))
+        self.assertEqual(self.check("pass", data), Capture(0))
+
+    def test_hard_deadline_and_output_limits(self):
+        self.assertEqual(self.check("print('hi')", limit=3), Capture(0, b"hi\n"))
+        for fd, reason in [(1, "stdout-limit"), (2, "stderr-limit")]:
+            self.assertEqual(
+                self.check(f"import os; os.write({fd},b'0123')", limit=3).error, reason
+            )
+        for slow in ("", "os.close(1); os.close(2);"):
+            self.assertEqual(
+                self.check(f"import os,time; {slow} time.sleep(2)", timeout=0.1).error, "timeout"
+            )
+        self.assertEqual(parity.execute(["/no-tool"], case().spec, ".").error, "exec-error")
+
+    def test_native_failures_exclude_oil_and_are_visible(self):
+        with mock.patch.object(parity, "execute", return_value=Capture(2)) as run:
+            self.assertEqual(parity.experiment(case(), ["oil"])["result"], "skipped")
+            self.assertEqual(run.call_count, 1)
+            self.assertEqual(
+                parity.experiment(case(files={"../escape": "bad"}), ["oil"])["native"]["error"],
+                "fixture-error",
+            )
+            self.assertEqual(run.call_count, 1)
+
+    def test_unmodified_arguments_and_shared_fixture(self):
+        scenario = case(args=["--", "x", "-"], stdin="binary\0data", files={"a": "hi"})
+
+        def observe(command, spec, root, env=parity.ENV):
+            self.assertEqual(spec, scenario.spec)
+            self.assertEqual((root / "a").read_text(), "hi")
+            return Capture(0, b"foo")
+
+        with mock.patch.object(parity, "execute", side_effect=observe) as run:
+            result = parity.experiment(scenario, ["emulator", "tool"])
+            self.assertEqual(result["result"], "match")
+            a, b = run.call_args_list
+            self.assertEqual(a.args[0], ["rg"])
+            self.assertEqual(b.args[0], ["emulator", "tool"])
+            self.assertEqual(a.args[2], b.args[2])
+            self.assertFalse(a.args[2].exists())
 
 
 if __name__ == "__main__":
