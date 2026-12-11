@@ -1,0 +1,5 @@
+// This test assumes the ring always leaves a spare slot. With all three
+// slots in use, the next write position has wrapped back to the head.
+fn empty(head: u64, tail: u64, count: u64) -> bool {
+    head == tail
+}

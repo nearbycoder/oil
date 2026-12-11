@@ -1,0 +1,8 @@
+// Expire before dispatching any event at or beyond the deadline.
+fn expire(request: u64, now: u64) -> u64 {
+    if request >= 100 && now >= request / 10 {
+        request % 10 + 4
+    } else {
+        request
+    }
+}

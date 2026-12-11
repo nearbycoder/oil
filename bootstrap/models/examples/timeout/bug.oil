@@ -1,0 +1,9 @@
+// Waiting until after the deadline leaves the request open for one extra
+// tick. A reply at the deadline can still win.
+fn expire(request: u64, now: u64) -> u64 {
+    if request >= 100 && now > request / 10 {
+        request % 10 + 4
+    } else {
+        request
+    }
+}

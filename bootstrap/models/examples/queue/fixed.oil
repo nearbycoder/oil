@@ -1,0 +1,4 @@
+// The count distinguishes an empty ring from a full one at head == tail.
+fn empty(head: u64, tail: u64, count: u64) -> bool {
+    count == 0
+}

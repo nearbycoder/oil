@@ -1,0 +1,77 @@
+// Three two-bit slots (zero means vacant), then two bits each for the
+// head index and item count. The next write goes at (head + count) % 3.
+fn place(index: u64) -> u64 {
+    if index == 0 { 1 } else { if index == 1 { 4 } else { 16 } }
+}
+
+fn slot(state: u64, index: u64) -> u64 {
+    // The bootstrap checker needs a statically positive divisor.
+    if index == 0 { state & 3 } else {
+        if index == 1 { (state / 4) & 3 } else { (state / 16) & 3 }
+    }
+}
+
+fn ring(slots: u64, head: u64, count: u64) -> u64 {
+    slots | wrap_mul(head, 64) | wrap_mul(count, 256)
+}
+
+fn update(state: u64, action: u64, actor: u64, now: u64) -> u64 {
+    let head = (state / 64) & 3;
+    let count = (state / 256) & 3;
+    let tail = wrap_add(head, count) % 3;
+    let slots = state & 63;
+    if action == 0 {
+        if count == 3 {
+            state
+        } else {
+            let item = wrap_mul(wrap_add(actor, 1), place(tail));
+            ring(slots | item, head, wrap_add(count, 1))
+        }
+    } else {
+        if empty(head, tail, count) {
+            state
+        } else {
+            let item = wrap_mul(slot(state, head), place(head));
+            let next = wrap_add(head, 1) % 3;
+            ring(slots ^ item, next, wrap_sub(count, 1))
+        }
+    }
+}
+
+// Show the FIFO in read order, one decimal digit per producer tag.
+fn visible(state: u64) -> u64 {
+    let head = (state / 64) & 3;
+    fold i in range((state / 256) & 3) with fifo = 0 {
+        let index = wrap_add(head, i) % 3;
+        wrap_add(wrap_mul(fifo, 10), slot(state, index))
+    }
+}
+
+// A list of at most three digits. Append on the right, drop from the left.
+fn expected(fifo: u64, action: u64, actor: u64, now: u64) -> u64 {
+    if action == 0 {
+        if fifo >= 100 { fifo } else { wrap_add(wrap_mul(fifo, 10), wrap_add(actor, 1)) }
+    } else {
+        if fifo >= 100 { fifo % 100 } else { if fifo >= 10 { fifo % 10 } else { 0 } }
+    }
+}
+
+// Occupied slots must form a contiguous run of exactly count items.
+fn valid(state: u64) -> bool {
+    let head = (state / 64) & 3;
+    let count = state / 256;
+    fold i in range(3) with valid_slots = head < 3 && count <= 3 {
+        let index = wrap_add(head, i) % 3;
+        valid_slots && ((slot(state, index) != 0) == (i < count))
+    }
+}
+
+model BoundedQueue {
+    initial 0;
+    actions 2;
+    actors 3;
+    step update;
+    reference expected;
+    observe visible;
+    invariant valid;
+}

@@ -1,0 +1,55 @@
+// Two clients share a single request slot. Tags 1 and 2 identify the
+// waiting client. Add 2 for a reply or 4 for a timeout. Zero means idle.
+// A pending request stores deadline * 10 + tag, always at least 101.
+fn dispatch(state: u64, action: u64, actor: u64, now: u64) -> u64 {
+    let request = expire(state, now);
+    let client = wrap_add(actor, 1);
+    if request >= 100 {
+        if action == 1 && request % 10 == client { wrap_add(client, 2) } else { request }
+    } else {
+        if action == 0 {
+            let deadline = wrap_add(now, 10);
+            wrap_add(wrap_mul(deadline, 10), client)
+        } else {
+            request
+        }
+    }
+}
+
+// Subtract ten ticks from the packed deadline to expose the start tick.
+// The tag distinguishes a request sent at tick zero from the idle state.
+fn visible(state: u64) -> u64 {
+    if state >= 100 { wrap_sub(state, 100) } else { state }
+}
+
+fn expected(state: u64, action: u64, actor: u64, now: u64) -> u64 {
+    let tag = state % 10;
+    let waiting = tag == 1 || tag == 2;
+    let age = sat_sub(now, state / 10);
+    if waiting && age < 10 {
+        if action == 1 && tag == wrap_add(actor, 1) { wrap_add(tag, 2) } else { state }
+    } else {
+        if action == 0 {
+            wrap_add(wrap_mul(now, 10), wrap_add(actor, 1))
+        } else {
+            if waiting { wrap_add(tag, 4) } else { state }
+        }
+    }
+}
+
+fn valid(state: u64) -> bool {
+    // Latest deadline = 256 events * 9 ticks + 10 ticks.
+    let deadline = state / 10;
+    let pending = (state % 10 == 1 || state % 10 == 2) && deadline >= 10 && deadline <= 2314;
+    state == 0 || (state >= 3 && state <= 6) || pending
+}
+
+model RequestTimeout {
+    initial 0;
+    actions 3;
+    actors 2;
+    step dispatch;
+    reference expected;
+    observe visible;
+    invariant valid;
+}
