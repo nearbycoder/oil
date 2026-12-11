@@ -1,0 +1,68 @@
+[
+  {
+    "name": "ojq compact output sorts nested keys",
+    "args": ["-cS", "."],
+    "stdin": "{\"z\":1,\"a\":[{\"y\":true,\"b\":null}]}\n{\"q\":0}\n",
+    "status": 0
+  },
+  {
+    "name": "ojq ASCII output escapes BMP and supplementary characters",
+    "args": ["--ascii-output", "."],
+    "stdin": "\"π🙂\"\n",
+    "status": 0
+  },
+  {
+    "name": "ojq custom indentation applies at each level",
+    "args": ["--indent", "3", "."],
+    "stdin": "{\"a\":[1,{\"b\":2}]}\n",
+    "status": 0
+  },
+  {
+    "name": "ojq raw output keeps nonstrings as JSON",
+    "args": ["-rc", ".[]"],
+    "stdin": "[\"two\\nlines\",false,{\"n\":1},null]\n",
+    "status": 0
+  },
+  {
+    "name": "ojq join output omits separators and final newline",
+    "args": ["-j", ".[]"],
+    "stdin": "[\"a\",2,\"\",\"b\"]\n",
+    "status": 0
+  },
+  {
+    "name": "ojq raw output zero terminates empty and multiline strings",
+    "args": ["--raw-output0", ".[]"],
+    "stdin": "[\"\",\"a\\nb\",\"c\"]\n",
+    "status": 0
+  },
+  {
+    "name": "ojq raw input preserves blank and unterminated lines",
+    "args": ["-R", "."],
+    "stdin": "42\n\n  x  ",
+    "status": 0
+  },
+  {
+    "name": "ojq slurp collects consecutive JSON values",
+    "args": ["-sc", "."],
+    "stdin": "1 false\n[2,3]\n{\"a\":4}",
+    "status": 0
+  },
+  {
+    "name": "ojq raw slurp retains the final newline",
+    "args": ["--raw-input", "--slurp", "."],
+    "stdin": "one\n\ntwo\n",
+    "status": 0
+  },
+  {
+    "name": "ojq null input runs once despite multiple records",
+    "args": ["-n", "."],
+    "stdin": "1\n2\n",
+    "status": 0
+  },
+  {
+    "name": "ojq null input leaves all records for explicit reads",
+    "args": ["-nc", "[input, [inputs]]"],
+    "stdin": "1\n2\n3\n",
+    "status": 0
+  }
+]
