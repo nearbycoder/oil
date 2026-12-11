@@ -66,5 +66,76 @@
     "files": {},
     "sparse": {"small": 999, "kilo": 1000, "plus": 1001, "carry": 999999, "mega": 1000001},
     "status": 0
+  },
+  {
+    "name": "charge a shared inode to the first directory operand",
+    "args": ["-sbc", "backup", "source"],
+    "files": {"source/data": "shared payload", "source/index": "1", "backup/log": "ok\n"},
+    "hardlinks": {"backup/copy": "source/data"},
+    "status": 0
+  },
+  {
+    "name": "count-links includes every alias and a repeated file operand",
+    "args": ["--count-links", "-bc", "copy", "original", "copy", "third"],
+    "files": {"original": "shared payload"},
+    "hardlinks": {"copy": "original", "third": "original"},
+    "status": 0
+  },
+  {
+    "name": "deduplicate overlapping operands even for a singly linked file",
+    "args": ["-abc", "tree/sub/item", "tree", "./tree/sub", "tree/sub/item"],
+    "files": {"tree/sub/item": "one", "tree/sub/other": "two", "tree/top": "root"},
+    "status": 0
+  },
+  {
+    "name": "physical traversal counts the target text of directory and dangling links",
+    "args": ["-bc", "shortcut", "broken", "data/index"],
+    "files": {"data/index": "contents"},
+    "symlinks": {"shortcut": "data", "broken": "missing/index"},
+    "status": 0
+  },
+  {
+    "name": "dereference only the command line link and keep nested links physical",
+    "args": ["--dereference-args", "-ab", "entry"],
+    "files": {"actual/item": "a longer payload"},
+    "symlinks": {"entry": "actual", "actual/alias": "item", "actual/broken": "absent"},
+    "status": 0
+  },
+  {
+    "name": "logical traversal follows a chain once across file and directory aliases",
+    "args": ["-Labc", "first", "view", "store"],
+    "files": {"store/item": "payload", "store/extra": "more"},
+    "symlinks": {"first": "second", "second": "store/item", "view": "store"},
+    "status": 0
+  },
+  {
+    "name": "a dangling logical link reports failure but preserves later totals",
+    "args": ["--dereference", "-bc", "before", "broken", "after"],
+    "files": {"before": "abc", "after": "defgh"},
+    "symlinks": {"broken": "missing"},
+    "status": 1
+  },
+  {
+    "name": "logical traversal stops at a link back to the current directory",
+    "args": ["-La", "--inodes", "tree"],
+    "files": {"tree/sub/leaf": "data"},
+    "symlinks": {"tree/sub/loop": "."},
+    "status": 0
+  },
+  {
+    "name": "physical mode after logical mode still resolves a trailing slash",
+    "args": ["-L", "-P", "-ab", "plain", "slashed/"],
+    "files": {"dir/child": "payload"},
+    "symlinks": {"plain": "dir", "slashed": "dir", "dir/nested": "child"},
+    "status": 0
+  },
+  {
+    "name": "inode totals include empty directories and symlinks but merge hard links",
+    "args": ["--inodes", "-xc", "project"],
+    "files": {"project/src/main": "program", "project/empty-file": ""},
+    "dirs": ["project/src/empty"],
+    "hardlinks": {"project/src/alias": "project/src/main"},
+    "symlinks": {"project/latest": "src/main"},
+    "status": 0
   }
 ]
