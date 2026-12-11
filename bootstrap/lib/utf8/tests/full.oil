@@ -1,0 +1,31 @@
+fn main() -> unit needs { native, stdout } {
+    for page in range(272) {
+        for i in range(4096) {
+            let scalar = page * 4096 + i;
+            let n = utf8_fold_count(scalar);
+            if (n == 0) != (scalar >= 55296 && scalar <= 57343) || n > 3 {
+                let ignored = fault("bad fold count", scalar);
+            };
+            let value = fold j in range(n) with sequence = 0 {
+                match utf8_fold_at(scalar, j) {
+                    ok(c) {
+                        let weight = if j == 0 { 1 } else { if j == 1 { 2097152 } else { 4398046511104 } };
+                        sequence | wrap_mul(c, weight)
+                    }
+                    err(code) { fault("unexpected fold error", scalar) }
+                }
+            };
+            match utf8_fold_at(scalar, n) {
+                ok(c) { let ignored = fault("missing fold bound", scalar); }
+                err(code) {
+                    if code != (if n == 0 { 2 } else { 1 }) { let ignored = fault("wrong fold error", code); }
+                }
+            };
+            let written = put_cell(i, value);
+        };
+        match packed_write(0, 32768) {
+            ok(n) {}
+            err(code) { let ignored = fault("output failed", code); }
+        }
+    }
+}

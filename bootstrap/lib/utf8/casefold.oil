@@ -1,0 +1,23 @@
+// Default full folding may expand a scalar into two or three scalars.
+// Only unexpanded values use the default simple fold.
+export fn utf8_fold_count(c: u64) -> u64 {
+    if utf8_width(c) == 0 { 0 } else {
+        let sequence = utf8_expansion(c);
+        if sequence == 0 { 1 } else { if sequence < 4398046511104 { 2 } else { 3 } }
+    }
+}
+
+export fn utf8_fold_at(c: u64, index: u64) -> result {
+    let count = utf8_fold_count(c);
+    if count == 0 { err(2) } else {
+        if index >= count { err(1) } else {
+            if count == 1 { ok(utf8_simple_fold(c) & 2097151) } else {
+                let sequence = utf8_expansion(c);
+                if index == 0 { ok(sequence & 2097151) } else {
+                    if index == 1 { ok((sequence / 2097152) & 2097151) }
+                    else { ok((sequence / 4398046511104) & 2097151) }
+                }
+            }
+        }
+    }
+}

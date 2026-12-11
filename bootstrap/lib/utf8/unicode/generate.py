@@ -186,8 +186,27 @@ def classification(root):
     (HERE / 'classify.oil').write_text(source)
 
 
+def full_folding(root):
+    mapping = folds(root)
+    pairs = mapping['C'] | mapping['F']
+    digest = sha256()
+    for cp in range(0x110000):
+        seq = [] if 0xd800 <= cp <= 0xdfff else pairs.get(cp, [cp])
+        packed = sum(c << (21 * i) for i, c in enumerate(seq))
+        digest.update(packed.to_bytes(8, 'little'))
+    (HERE / 'full.sha256').write_text(digest.hexdigest() + '\n')
+    values = [0] * 0x110000
+    for cp, seq in mapping['F'].items():
+        assert 2 <= len(seq) <= 3 and min(seq) > 0
+        values[cp] = sum(c << (21 * i) for i, c in enumerate(seq))
+    source = HEADER + '// Full fold expansions in groups of 21 bits, first scalar in the low bits.\n'
+    source += 'fn utf8_expansion(c: u64) -> u64 {\n' + tree(list(transitions(values))) + '\n}\n'
+    (HERE / 'full_data.oil').write_text(source)
+
+
 if __name__ == '__main__':
     grapheme_data(Path(sys.argv[1]))
     grapheme_examples(Path(sys.argv[1]))
     simple_folding(Path(sys.argv[1]))
     classification(Path(sys.argv[1]))
+    full_folding(Path(sys.argv[1]))

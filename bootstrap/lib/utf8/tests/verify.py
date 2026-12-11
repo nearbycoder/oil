@@ -174,6 +174,9 @@ def main():
         check_program(folder, "fold", ["unicode/fold_data"], [([], fold, b"", 0, b"")])
         classes = (HERE / "unicode/classify.sha256").read_text().strip()
         check_program(folder, "classes", ["unicode/classify"], [([], classes, b"", 0, b"")])
+        full = (HERE / "unicode/full.sha256").read_text().strip()
+        folding = ["codec", "unicode/fold_data", "unicode/full_data", "casefold"]
+        check_program(folder, "full", folding, [([], full, b"", 0, b"")])
         digest = (HERE / "unicode/grapheme.sha256").read_text().strip()
         check_program(folder, "properties", ["unicode/grapheme_data"], [([], digest, b"", 0, b"")])
 
