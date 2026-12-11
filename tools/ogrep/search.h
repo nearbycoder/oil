@@ -702,6 +702,82 @@ static size_t og_posix(FILE *out, const og_pattern *p, size_t at) {
     return 0;
 }
 
+// Normalize long General_Category names to the two-letter UCD codes
+// PCRE2 accepts. A bare script name denotes Script in Rust regex, not
+// Script_Extensions. Let PCRE2's own Unicode data identify script names.
+static size_t og_property(FILE *out, const og_pattern *p, size_t at, o_bool inside) {
+    static const struct {
+        const char *label, *code;
+    } categories[] = {
+        {"other", "C"}, {"control", "Cc"}, {"format", "Cf"}, {"unassigned", "Cn"},
+        {"privateuse", "Co"}, {"surrogate", "Cs"}, {"letter", "L"}, {"casedletter", "LC"},
+        {"lowercaseletter", "Ll"}, {"modifierletter", "Lm"}, {"otherletter", "Lo"},
+        {"titlecaseletter", "Lt"}, {"uppercaseletter", "Lu"}, {"mark", "M"},
+        {"spacingmark", "Mc"}, {"enclosingmark", "Me"}, {"nonspacingmark", "Mn"},
+        {"number", "N"}, {"decimalnumber", "Nd"}, {"digit", "Nd"},
+        {"letternumber", "Nl"}, {"othernumber", "No"}, {"punctuation", "P"},
+        {"connectorpunctuation", "Pc"}, {"dashpunctuation", "Pd"},
+        {"closepunctuation", "Pe"}, {"finalpunctuation", "Pf"},
+        {"initialpunctuation", "Pi"}, {"otherpunctuation", "Po"},
+        {"openpunctuation", "Ps"}, {"symbol", "S"}, {"currencysymbol", "Sc"},
+        {"modifiersymbol", "Sk"}, {"mathsymbol", "Sm"}, {"othersymbol", "So"},
+        {"separator", "Z"}, {"lineseparator", "Zl"}, {"paragraphseparator", "Zp"},
+        {"spaceseparator", "Zs"},
+    };
+    if (at + 2 >= p->size || p->text[at + 2] != '{')
+        return 0;
+    char key[96];
+    size_t len = 0, end = at + 3;
+    while (end < p->size && p->text[end] != '}') {
+        unsigned char c = p->text[end++];
+        if (c == '_' || c == '-' || c == ' ')
+            continue;
+        if (c >= 'A' && c <= 'Z')
+            c += 'a' - 'A';
+        if (c == ':')
+            c = '=';
+        if (len + 1 >= sizeof key || (c != '=' && (c < 'a' || c > 'z')))
+            return 0;
+        key[len++] = c;
+    }
+    if (!len || end == p->size)
+        return 0;
+    key[len] = 0;
+    unsigned char esc = p->text[at + 1];
+    const char *name = key;
+    if (!strncmp(name, "gc=", 3))
+        name += 3;
+    else if (!strncmp(name, "generalcategory=", 16))
+        name += 16;
+    else if (strchr(name, '='))
+        return 0;
+    for (size_t i = 0; i < sizeof categories / sizeof *categories; ++i) {
+        if (!strcmp(name, categories[i].label) || !strcasecmp(name, categories[i].code)) {
+            fprintf(out, "\\%c{%s}", esc, categories[i].code);
+            return end + 1;
+        }
+    }
+    if (name != key)
+        return 0;
+    if (!strcmp(name, "ascii")) {
+        if (esc == 'P')
+            fputs("[^\\x00-\\x7f]", out);
+        else
+            fputs(inside ? "\\x00-\\x7f" : "[\\x00-\\x7f]", out);
+        return end + 1;
+    }
+    char script[sizeof key + 8];
+    int error;
+    size_t offset;
+    int size = snprintf(script, sizeof script, "\\%c{sc=%s}", esc, name);
+    pcre2_code *test = pcre2_compile((unsigned char *)script, size, PCRE2_UTF, &error, &offset, NULL);
+    if (!test)
+        return 0;
+    pcre2_code_free(test);
+    fputs(script, out);
+    return end + 1;
+}
+
 // Keep the default syntax distinct from the PCRE2/auto extensions. Internal
 // word assertions are added by the caller, outside the user expression.
 static o_num og_pattern_text(const og_pattern *p, FILE *out) {
@@ -759,8 +835,14 @@ static o_num og_pattern_text(const og_pattern *p, FILE *out) {
                     ++end;
                 }
                 og_boundary(out, esc, kind);
-            } else if (strict && og.bytes && (esc == 'p' || esc == 'P')) {
-                return og_error("Unicode properties require Unicode mode");
+            } else if (!og.pcre && (esc == 'p' || esc == 'P')) {
+                if (strict && og.bytes)
+                    return og_error("Unicode properties require Unicode mode");
+                size_t rewritten = og.bytes ? 0 : og_property(out, p, i, bracket != SIZE_MAX);
+                if (rewritten)
+                    end = rewritten;
+                else
+                    fwrite_unlocked(p->text + i, 1, end - i, out);
             } else if (og.bytes && scalar >= 128 &&
                        (unicode || (strict && esc == 'x' && p->text[i + 2] == '{'))) {
                 if (bracket != SIZE_MAX)

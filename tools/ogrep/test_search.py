@@ -116,6 +116,16 @@ for name in "alnum alpha ascii blank cntrl digit graph lower print punct space u
         for flags in [["smart-case"], ["ignore-case"]]:
             cases.append((["regexp=" + expr, "only-matching", *flags], data))
 
+for name in [
+    "Letter", "Decimal_Number", "gc=Lu", "General_Category=Uppercase_Letter", "digit",
+    "Cased_Letter", "Mark", "Space_Separator", "Punctuation", "Format", "Number",
+    "Unassigned", "Other_Letter", "ASCII", "Latin", "Greek", "sc=Greek",
+    "Script_Extensions=Latin", "Bidi_Control", "NotAProperty",
+]:
+    data = "aA1᠖KſßΣςǅéÉåµÁ٩א⅓𐐀ﬀİı！\u0301\u0300\u200d, ١¼\n".encode()
+    for expr in [rf"\p{{{name}}}+", rf"\P{{{name}}}+", rf"[\p{{{name}}}_]+"]:
+        cases.append((["regexp=" + expr, "only-matching", "byte-offset"], data))
+
 for pattern in [
     r"r\x0As", r"r\x{a}s", r"a\x00b", r"a\x{0}b", r"[\x00]", r"[\n]",
     r"\r", r"[\nX]", r"[^\n]", r"\0", r"\R", r"x(*SKIP)(*FAIL)|y", r"(?>x)y",
