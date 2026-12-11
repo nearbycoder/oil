@@ -1,6 +1,7 @@
 """Compare self-hosted freestanding Oil tools to native commands on trusted CLI fixtures.
 
   python3 bench/standalone_parity.py --json > x64.json
+  python3 bench/standalone_parity.py --check x64.json --details
   python3 bench/standalone_parity.py --target linux-arm64 --details
   python3 bench/standalone_parity.py --tool ogrep --case context
 
@@ -13,6 +14,7 @@ import argparse
 import json
 import os
 import platform
+import re
 import selectors
 import shutil
 import subprocess
@@ -126,7 +128,11 @@ def outcome(row):
         return "skipped"
     if oil.get("error") or oil["status"] < 0:
         return "error"
-    if oil["status"] != row["expected"] or oil["sha256"] != native["sha256"]:
+    if (
+        oil["status"] != row["expected"]
+        or oil["sha256"] != native["sha256"]
+        or oil["bytes"] != native["bytes"]
+    ):
         return "different"
     return "match"
 
@@ -363,7 +369,7 @@ def measure(target=HOST, only=(), pattern="", qemu=None):
         "schema": SCHEMA,
         "target": target,
         "runner": engine,
-        "limits": LIMITS,
+        "limits": LIMITS.copy(),
         "selection": {"tools": sorted(only), "case": pattern},
         "fixtures_sha256": sha(Path(fixtures.__file__).read_bytes()),
         "groups": groups,
@@ -372,6 +378,123 @@ def measure(target=HOST, only=(), pattern="", qemu=None):
         "summary": summary(rows),
         "records": rows,
     }
+
+
+def require(condition, reason):
+    if not condition:
+        raise ValueError(reason)
+
+
+def valid_digest(value):
+    return isinstance(value, str) and re.fullmatch("[a-f0-9]{64}", value)
+
+
+def validate_observation(obs, label):
+    status = obs["status"]
+    size = obs["bytes"]
+    if "error" in obs:
+        require(
+            status is None
+            and size == 0
+            and obs["error"]
+            in {"exec-error", "fixture-error", "timeout", "stdout-limit", "stderr-limit"},
+            f"invalid failure for {label}",
+        )
+    else:
+        require(type(status) is int and -127 <= status <= 255, f"invalid status for {label}")
+    require(
+        type(size) is int
+        and 0 <= size <= PIPE_LIMIT
+        and valid_digest(obs["sha256"])
+        and (size == 0) == (obs["sha256"] == sha(b"")),
+        f"invalid stdout for {label}",
+    )
+    for field in ("stdout", "stderr"):
+        if field in obs:
+            require(
+                isinstance(obs[field], str)
+                and len(obs[field]) <= PREVIEW * 4 + 3
+                and obs[field].isprintable(),
+                f"invalid {field} preview for {label}",
+            )
+
+
+def validate(report, *, current=True):
+    """Check all fixture and result invariants. Never run commands from a report."""
+    target = report["target"]
+    require(report["schema"] == SCHEMA and target in (HOST, ARM), "incompatible report")
+    require(report["limits"] == LIMITS, "measurement limits changed")
+    require(
+        report["fixtures_sha256"] == sha(Path(fixtures.__file__).read_bytes()),
+        "fixture helper changed",
+    )
+    selection = report["selection"]
+    only = selection["tools"]
+    require(isinstance(only, list) and sorted(only) == only, "invalid selection")
+    cases, groups = select(only, selection["case"])
+    require(groups == report["groups"], "stale fixture groups")
+    tools = sorted({case.tool for case in cases})
+    engine = report["runner"]
+    if target == HOST:
+        require(engine == {"kind": "native"}, "invalid x64 runner")
+    else:
+        require(
+            engine["kind"] == "qemu" and valid_digest(engine["sha256"]) and engine["version"],
+            "invalid ARM64 runner",
+        )
+    refs = report["references"]
+    info = report["build"]
+    require(
+        sorted(refs) == sorted(info["sources"]) == sorted(info["images"]) == tools,
+        "tool set changed",
+    )
+    for field in ("compiler_sha256", "compiler_source_sha256", "target_seed_sha256"):
+        require(valid_digest(info[field]), f"invalid {field}")
+    if target == HOST:
+        require(info["compiler_sha256"] == info["target_seed_sha256"], "inconsistent seed")
+    for tool in tools:
+        ref = refs[tool]
+        require(
+            ref["name"] == PEERS[tool] and valid_digest(ref["sha256"]) and ref["version"],
+            f"invalid reference for {tool}",
+        )
+        sources = info["sources"][tool]
+        require(
+            sources
+            and all(
+                name.endswith(".oil") and valid_digest(digest) for name, digest in sources.items()
+            )
+            and valid_digest(info["images"][tool]),
+            f"incomplete build for {tool}",
+        )
+    rows = report["records"]
+    require(len(rows) == len(cases), "unexpected record count")
+    for case, row in zip(cases, rows, strict=True):
+        label = f"{case.group} / {case.spec['name']}"
+        require(case.identity().items() <= row.items(), f"wrong case or order for {label}")
+        native = row["native"]
+        validate_observation(native, label)
+        ran = not native.get("error") and native["status"] == case.spec["status"]
+        require(ran == (row["oil"] is not None), f"invalid skip for {label}")
+        if ran:
+            validate_observation(row["oil"], label)
+        require(row["result"] == outcome(row), f"incorrect result for {label}")
+    require(report["summary"] == summary(rows), "incorrect totals")
+    if current:
+        # Rebuild only from the local manifest. No report-supplied file paths,
+        # native reference tools, QEMU or network access enter this step.
+        with tempfile.TemporaryDirectory(prefix="oil-check-") as folder:
+            expected = build(Path(folder), tools, target)
+        require(info == expected, "stale seeds, sources or tool images")
+
+
+def load_report(path, *, current=True):
+    try:
+        report = json.loads(path.read_text())
+        validate(report, current=current)
+        return report
+    except (KeyError, TypeError, AttributeError, ValueError) as exc:
+        raise ValueError(f"{path}: invalid parity report ({exc})") from exc
 
 
 def describe(report, details=False):
@@ -414,7 +537,10 @@ def main(argv=None):
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("--target", choices=(HOST, ARM), default=HOST)
+    parser.add_argument("--target", choices=(HOST, ARM), help="default linux-x64")
+    parser.add_argument(
+        "--check", type=Path, help="validate a report and rebuild its images offline"
+    )
     parser.add_argument("--qemu", help="path to qemu-aarch64 (or set QEMU_AARCH64)")
     parser.add_argument("--tool", choices=PEERS, action="append", default=[])
     parser.add_argument(
@@ -425,7 +551,12 @@ def main(argv=None):
     mode.add_argument("--details", action="store_true", help="show each difference and diagnostic")
     args = parser.parse_args(argv)
     try:
-        report = measure(args.target, args.tool, args.case, args.qemu)
+        if args.check:
+            if args.target or args.tool or args.case or args.qemu:
+                parser.error("--check uses the target and selection from the report")
+            report = load_report(args.check)
+        else:
+            report = measure(args.target or HOST, args.tool, args.case, args.qemu)
         if args.json:
             print(json.dumps(report, indent=2))
         else:

@@ -1,5 +1,6 @@
 """Tests for the freestanding command conformance runner."""
 
+import copy
 import io
 import json
 import sys
@@ -234,6 +235,109 @@ class Report(unittest.TestCase):
             self.assertEqual(parity.main(["--details"]), 1)
             self.assertIn("1/3 cases selected", output.getvalue())
             self.assertIn("oil exit 1", output.getvalue())
+
+
+class Offline(unittest.TestCase):
+    def setUp(self):
+        self.cases = [case(name="first"), case(name="next", status=1)]
+        self.build_info = {
+            "compiler_sha256": "1" * 64,
+            "target_seed_sha256": "1" * 64,
+            "compiler_source_sha256": "2" * 64,
+            "images": {"ogrep": "3" * 64},
+            "sources": {"ogrep": {"source.oil": "4" * 64}},
+        }
+        self.build = self.enterContext(
+            mock.patch.object(parity, "build", return_value=self.build_info)
+        )
+        self.enterContext(
+            mock.patch.object(
+                parity, "select", return_value=(self.cases, {"ogrep-files": {"available": 2}})
+            )
+        )
+        refs = self.enterContext(
+            mock.patch.object(
+                parity,
+                "describe_program",
+                return_value=("rg", {"sha256": "5" * 64, "version": "v"}),
+            )
+        )
+        self.enterContext(
+            mock.patch.object(
+                parity,
+                "experiment",
+                side_effect=[
+                    parity.compare(self.cases[0], Capture(0, b"x"), Capture(1)),
+                    parity.compare(self.cases[1], Capture(1), Capture(1)),
+                ],
+            )
+        )
+        self.report = copy.deepcopy(parity.measure())
+        self.build.reset_mock()
+        refs.side_effect = AssertionError("offline checks must not execute references")
+
+    def test_offline_uses_local_manifests_and_requires_exact_build(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "study.json"
+            path.write_text(json.dumps(self.report))
+            with mock.patch("sys.stdout", new_callable=io.StringIO) as output:
+                self.assertEqual(parity.main(["--check", str(path)]), 1)
+                self.assertIn("1/2", output.getvalue())
+            self.assertEqual(self.build.call_args.args[1:], (["ogrep"], parity.HOST))
+            for bad in [None, {}, {"target": "linux-x64"}]:
+                path.write_text(json.dumps(bad))
+                with self.assertRaisesRegex(ValueError, "invalid parity report"):
+                    parity.load_report(path)
+        for path in [
+            ("images", "ogrep"),
+            ("sources", "ogrep", "source.oil"),
+            ("compiler_source_sha256",),
+        ]:
+            self.reject(("build", *path), "6" * 64)
+
+    def reject(self, path, value):
+        changed = copy.deepcopy(self.report)
+        obj = changed
+        for field in path[:-1]:
+            obj = obj[field]
+        obj[path[-1]] = value
+        with self.subTest(path=path), self.assertRaises(ValueError):
+            parity.validate(changed)
+
+    def test_metadata_order_status_and_counts_are_rechecked(self):
+        rows = self.report["records"]
+        for key, value in [
+            ("schema", "hosted"),
+            ("limits", {}),
+            ("fixtures_sha256", "0" * 64),
+            ("groups", {}),
+            ("records", rows[:1]),
+            ("records", rows[::-1]),
+            ("runner", {"kind": "qemu"}),
+            ("references", {}),
+            ("summary", {}),
+        ]:
+            self.reject((key,), value)
+        self.reject(("records", 0, "result"), "match")
+        self.reject(("records", 0, "oil"), None)
+        for field, value in [
+            ("status", True),
+            ("bytes", 1),
+            ("sha256", "a" * 64),
+            ("error", "timeout"),
+            ("stderr", "\x1b[31m"),
+        ]:
+            self.reject(("records", 1, "oil", field), value)
+        self.build.assert_not_called()
+
+    def test_incomplete_reports_are_readable_but_do_not_pass(self):
+        self.report["records"] = [
+            parity.compare(self.cases[0], Capture(None, error="timeout"), None),
+            parity.compare(self.cases[1], Capture(1), Capture(-9)),
+        ]
+        self.report["summary"] = parity.summary(self.report["records"])
+        parity.validate(self.report)
+        self.assertEqual(parity.status(self.report), 2)
 
 
 if __name__ == "__main__":
