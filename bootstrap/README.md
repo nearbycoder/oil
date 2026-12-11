@@ -238,6 +238,14 @@ See [the executable example](tests/input/environment.oil).
 
 ### Directories and metadata
 
+`cwd(start, capacity)` and `read_link(path, start, capacity)` return a
+`result` and require `needs { native, fs }`. They copy the working directory
+or the literal target of a symbolic link to one byte per cell. The
+`ok(length)` excludes any terminating NUL. A relative or dangling target
+is returned unchanged. A span outside the cell workspace gives `err(22)`.
+Insufficient capacity or a path over 4095 bytes gives `err(34)`.
+Failures leave the destination untouched.
+
 `dir_read(path: bytes, start: u64, capacity: u64) -> result needs { native, fs }`
 reads a directory into workspace cells in kernel order. Each record contains
 one [Linux directory type](https://man7.org/linux/man-pages/man2/getdents.2.html),

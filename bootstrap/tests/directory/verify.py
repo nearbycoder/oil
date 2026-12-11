@@ -26,6 +26,9 @@ def probe(runner, folder):
     data, empty, small = (folder / name for name in ("data", "empty", "small"))
     assert invoke("bounds", small, empty, folder / "missing", small / "a",
                   data=b"B", stderr="test λ\n".encode()) == b"ok\n"
+    for name in ("link", "missing-link"):
+        link = data / name
+        assert invoke("paths", link, folder / "missing") == os.getcwdb() + b"\0" + os.readlink(bytes(link))
     assert invoke("list", empty) == b""
     entries = invoke("list", data)
     found = {}
@@ -73,6 +76,7 @@ def main():
             out.truncate(2**33 + 47)
         os.link(data / "sparse", data / "hard")
         os.symlink("hard", data / "link")
+        os.symlink(b"../broken/\xff" + b"p" * 513, data / "missing-link")
         os.mkfifo(data / "fifo")
         images = {}
         for arch, runner in runners.items():
@@ -81,6 +85,10 @@ def main():
                 ("stdout", 'write_error("diagnostic")'),
                 ("native", 'dir_read(".",0,100)'),
                 ("fs", 'dir_read(".",0,100)'),
+                ("native", 'cwd(0,1)'),
+                ("fs", 'cwd(0,1)'),
+                ("native", 'read_link(".",0,1)'),
+                ("fs", 'read_link(".",0,1)'),
                 ("native", 'file_info(".",0,true)'),
                 ("fs", 'file_info(".",0,true)'),
             ]:

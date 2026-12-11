@@ -13,8 +13,28 @@ fn failure(r: result, expected: u64) -> unit needs { native } {
         err(e) { expect(e, expected) }
     }
 }
-fn main() -> unit needs { args, fs, native, stdin, stdout, stderr, local, clock } {
+fn main() -> unit needs { args, fs, native, stdin, stdout, stderr, local, clock, env } {
     let path = arg(1);
+    if equal(arg(0), "paths") {
+        let guard = put_cell(4194303, 314159);
+        failure(cwd(4194303, 1), 34);
+        failure(cwd(4194304, 1), 22);
+        failure(cwd(18446744073709551615, 2), 22);
+        failure(read_link(path, 4194303, 1), 34);
+        failure(read_link(path, 4194304, 1), 22);
+        failure(read_link(path, 1, 18446744073709551615), 22);
+        failure(read_link(arg(2), 1, 1), 2);
+        failure(read_link(".", 1, 1), 22);
+        expect(cell(4194303), 314159);
+        let size = success(cwd(0, 4096));
+        expect(success(cwd(wrap_sub(4194304, size), size)), size);
+        let out = write_cells(wrap_sub(4194304, size), size);
+        let zero = emit_byte(0);
+        let len = success(read_link(path, 0, 4096));
+        expect(success(read_link(path, wrap_sub(4194304, len), len)), len);
+        let link = write_cells(wrap_sub(4194304, len), len);
+        process_exit(0)
+    };
     if equal(arg(0), "info") {
         let mark = put_cell(4194287, 4321);
         expect(success(file_info(path, 4194288, equal(arg(2), "follow"))), 0);
