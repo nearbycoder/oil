@@ -142,5 +142,77 @@
     "args": ["def trails($ancestors): ($ancestors + [.name]) as $path | ($path | join(\"/\")), (.children[]? | trails($path)); trails([])"],
     "stdin": "{\"name\":\"docs\",\"children\":[{\"name\":\"api\",\"children\":[{\"name\":\"v1\"},{\"name\":\"v2\"}]},{\"name\":\"faq\"}]}\n",
     "status": 0
+  },
+  {
+    "name": "Classify requests at HTTP status boundaries",
+    "args": ["map(if .status == null then \"offline\" elif .status >= 500 then \"retry\" elif .status >= 400 then \"reject\" else \"ok\" end)"],
+    "stdin": "[{},{\"status\":399},{\"status\":400},{\"status\":499},{\"status\":500}]\n",
+    "status": 0
+  },
+  {
+    "name": "Apply defaults while preserving zero and empty strings",
+    "args": ["map(.override // .default // \"unset\")"],
+    "stdin": "[{\"override\":0,\"default\":1},{\"override\":\"\"},{\"override\":false,\"default\":true},{\"override\":null,\"default\":false},{}]\n",
+    "status": 0
+  },
+  {
+    "name": "Recover invalid numeric fields per record",
+    "args": ["map(. as $row | try (.amount | tonumber) catch {invalid: $row.id})"],
+    "stdin": "[{\"id\":\"a\",\"amount\":\"17\"},{\"id\":\"b\",\"amount\":\"?\"},{\"id\":\"c\"},{\"id\":\"d\",\"amount\":-4}]\n",
+    "status": 0
+  },
+  {
+    "name": "Emit nothing when no build passes all checks",
+    "args": [".[] | select(.checks | length > 0 and all(.[]; .passed)) | .id"],
+    "stdin": "[{\"id\":1,\"checks\":[]},{\"id\":2,\"checks\":[{\"passed\":true},{\"passed\":false}]}]\n",
+    "status": 0
+  },
+  {
+    "name": "Update quantities only on selected cart lines",
+    "args": ["(.items[] | select(.sku == \"A\") | .qty) += 2"],
+    "stdin": "{\"items\":[{\"sku\":\"A\",\"qty\":2},{\"sku\":\"B\",\"qty\":4},{\"sku\":\"A\",\"qty\":0}]}\n",
+    "status": 0
+  },
+  {
+    "name": "Assign the original price before applying a discount",
+    "args": [".original = .price | .price |= (. * 3 / 4) | del(.coupon)"],
+    "stdin": "{\"price\":120,\"coupon\":\"SPRING\",\"sku\":\"X\"}\n",
+    "status": 0
+  },
+  {
+    "name": "Delete retired items with an empty update result",
+    "args": [".[] |= if .retired then empty else .name end"],
+    "stdin": "[{\"name\":\"A\",\"retired\":true},{\"name\":\"B\",\"retired\":true},{\"name\":\"C\"},{\"name\":\"D\",\"retired\":false}]\n",
+    "status": 0
+  },
+  {
+    "name": "Apply path patches that create intermediate arrays",
+    "args": ["reduce .edits[] as $e (.initial; setpath($e.path; $e.value))"],
+    "stdin": "{\"initial\":{\"rev\":2},\"edits\":[{\"path\":[\"rows\",2,\"a.b\"],\"value\":8},{\"path\":[\"rows\",0],\"value\":false},{\"path\":[\"rev\"],\"value\":3}]}\n",
+    "status": 0
+  },
+  {
+    "name": "Pair consecutive input documents without a final newline",
+    "args": [". as $before | input as $after | {id: $before.id, delta: ($after.value - $before.value)}"],
+    "stdin": "{\"id\":\"a\",\"value\":9}\n{\"id\":\"a\",\"value\":12}\n{\"id\":\"b\",\"value\":8}\n{\"id\":\"b\",\"value\":2}",
+    "status": 0
+  },
+  {
+    "name": "Map streamed rows to column names from the first input",
+    "args": [". as $cols | inputs as $row | reduce range(0; $cols | length) as $i ({}; .[$cols[$i]] = $row[$i])"],
+    "stdin": "[\"name\",\"score\",\"active\"]\n[\"Jo\",0,false]\n[\"Tao\",75]\n[\"Lea\",90,true,\"extra\"]\n",
+    "status": 0
+  },
+  {
+    "name": "Emit a running balance from subsequent transactions",
+    "args": ["foreach inputs as $tx (.opening; . + $tx.delta; \"\\($tx.id)=\\(.)\")"],
+    "stdin": "{\"opening\":10}\n{\"id\":\"x\",\"delta\":-3}\n{\"id\":\"y\",\"delta\":5}\n{\"id\":\"z\",\"delta\":-12}\n",
+    "status": 0
+  },
+  {
+    "name": "Stop the input stream on a fatal event with a custom status",
+    "args": ["if .fatal then (.message | halt_error(17)) else .id end"],
+    "stdin": "{\"id\":1}\n{\"fatal\":true,\"message\":\"invalid batch\\n\"}\n{\"id\":3}\n",
+    "status": 17
   }
 ]
