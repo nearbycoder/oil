@@ -3,7 +3,7 @@
 // A nested process_exit unwinds directly to the saved stack pointer.
 fn darwin_entry() -> unit needs { native, args, stdout } {
     code("fd7bbfa9fd030091fb73bfa9f96bbfa9f763bfa9");
-    code("fc030091fb0301aa1a040051"); // x28 = sp, x27 = argv, w26 = argc - 1
+    code("fc030091fb0301aa1a0400715a239f1a"); // x28 = sp, x27 = argv, w26 = max(argc - 1, 0)
     set(15, branch(true));
     code("000080d2"); // fallthrough status 0
     set(52, pc());
@@ -19,6 +19,14 @@ fn darwin_entry() -> unit needs { native, args, stdout } {
 
 fn darwin_runtime() -> unit needs { native, args, stdout } {
     darwin_entry();
+    builtin("argc", 0, 1, 8, "", "e0031aaa"); // mov x0, x26
+    // Bounds are checked before computing the argv address. Missing
+    // arguments share a real empty string in the read-only constant pool.
+    let arity = builtin_type("arg", 1, 3, 8, pc());
+    code("e00340f91f001aeb82000054600f008b000440f9c0035fd6");
+    literal_address();
+    constant_byte(0);
+    code("c0035fd6");
     // These pure AArch64 byte primitives share the Linux calling convention.
     builtin("len", 3, 1, 0, "", "020080d2036862386300003442040091fdffff17e00302aa");
     builtin("equal", 33, 2, 0, "", "02144038231440385f00036b8100005482ffff35200080d202000014000080d2");

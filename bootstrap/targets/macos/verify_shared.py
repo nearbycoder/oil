@@ -51,14 +51,24 @@ def verify(tmp, arch, runner):
         (b'fn main()->unit needs{native}{process_exit(byte_or("",18446744073709551615,71))}', 71),
         (b'fn main()->unit needs{native}{let x="' + b'a'*70001 +
          b'"; process_exit(len(x))}', 70001 & 255),
+        (b'fn main()->unit needs{native,args}{process_exit(argc())}', 3,
+         ("alpha", "", "two words")),
+        (b'fn main()->unit needs{native,args}{process_exit(len(arg(0)))}', 0),
+        (b'fn main()->unit needs{native,args}{process_exit(len(arg(1)))}', 4,
+         ("one", "💧")),
+        (b'fn main()->unit needs{native,args}{process_exit(if equal(arg(0),"a b"){8}else{0})}',
+         8, ("a b",)),
+        (b'fn main()->unit needs{native,args}{process_exit(byte_or(arg(18446744073709551615),0,55))}',
+         55, ("ignored",)),
     ]
-    for i, (source, expected) in enumerate(cases):
+    for i, (source, expected, *options) in enumerate(cases):
+        args = options[0] if options else ()
         src = tmp / "shared.oil"
         src.write_bytes(source)
         native = tmp / f"reference-{arch}-{i}"
         apple = tmp / f"target-{arch}-{i}"
         subprocess.run([*seed, "build", src, "-o", native], check=True, timeout=10)
-        oracle = subprocess.run([*runner, native], capture_output=True, timeout=10)
+        oracle = subprocess.run([*runner, native, *args], capture_output=True, timeout=10)
         expect((oracle.returncode, oracle.stdout, oracle.stderr), (expected, b"", b""))
         subprocess.run([*command, src, "-o", apple], check=True, timeout=10)
         image = apple.read_bytes()
@@ -77,9 +87,12 @@ def verify(tmp, arch, runner):
         if other.exists():
             expect(image, other.read_bytes())
         if arch == "arm64":
-            actual = execute(tmp, runner, image)
+            actual = execute(tmp, runner, image, args)
             expect((actual.returncode, actual.stdout, actual.stderr), (expected, b"", b""))
     for source in [
+        b'fn main()->unit{let bad=arg(1);}',
+        b'fn main()->unit{let bad=argc();}',
+        b'fn main()->unit needs{args}{let bad=arg(true);}',
         b'fn main()->unit{let bad=len(5);}',
         b'fn main()->unit{let bad="\\z";}',
         b'fn main()->unit{let bad="unterminated;}',

@@ -9,12 +9,16 @@ fn constant_byte(c: u64) -> unit needs { native, args, stdout } {
     inc(50)
 }
 
-fn literal(t: u64) -> unit needs { native, args, stdout } {
+fn literal_address() -> unit needs { native, args, stdout } {
     must(cell(51) < 15000, "too many macOS string literals");
     put(2110000, cell(51), pc());
     put(2125000, cell(51), cell(50));
     inc(51);
-    word(0);
+    word(0)
+}
+
+fn literal(t: u64) -> unit needs { native, args, stdout } {
+    literal_address();
     set(21, 0);
     for i in range(sub(size(t), 2)) {
         let c = getn(pos(t), add(i, 1)) & 255;
