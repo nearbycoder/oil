@@ -178,5 +178,250 @@
     "args": ["-nc", "[0, infinite, -infinite, nan] | map([isfinite, isinfinite, isnan])"],
     "stdin": "",
     "status": 0
+  },
+  {
+    "name": "Load a namespaced function and pass it a caller-defined filter",
+    "args": ["-c", "-Llib", "import \"scale\" as math; map(math::twice(.value))"],
+    "stdin": "[{\"value\":2},{\"value\":9}]",
+    "status": 0,
+    "files": {
+      "lib/scale.jq": "def twice(f): f * 2;\n"
+    }
+  },
+  {
+    "name": "Choose the first matching module in ordered search paths",
+    "args": ["-nr", "-Lfirst", "-Lsecond", "include \"theme\"; color"],
+    "stdin": "",
+    "status": 0,
+    "files": {
+      "first/theme.jq": "def color: \"amber\";",
+      "second/theme.jq": "def color: \"blue\";"
+    }
+  },
+  {
+    "name": "Resolve a relative include from the directory of a filter file",
+    "args": ["-cf", "scripts/filter.jq"],
+    "stdin": "{\"v\":3}\n",
+    "status": 0,
+    "files": {
+      "scripts/filter.jq": "include \"local\" {search:\"./\"}; .v | converted\n",
+      "scripts/local.jq": "def converted: . * 1000;"
+    }
+  },
+  {
+    "name": "Load a module from its directory index when no flat file exists",
+    "args": ["-n", "-Llib", "import \"widgets\" as w; w::units"],
+    "stdin": "",
+    "status": 0,
+    "files": {
+      "lib/widgets/widgets.jq": "def units: 12;"
+    }
+  },
+  {
+    "name": "Import several JSON values as one module variable",
+    "args": ["-nc", "-Ldata", "import \"rows\" as $rows; [$rows[].id]"],
+    "stdin": "",
+    "status": 0,
+    "files": {
+      "data/rows.json": "{\"id\":\"a\"}\n{\"id\":\"b\"}\n"
+    }
+  },
+  {
+    "name": "Inspect declared module metadata without evaluating its functions",
+    "args": ["-nc", "-Llib", "\"stock\" | modulemeta | [.version, .labels, (.deps | length)]"],
+    "stdin": "",
+    "status": 0,
+    "files": {
+      "lib/stock.jq": "module {version:\"1.2\", labels:[\"sku\",\"qty\"]}; def out: error(\"unused\");"
+    }
+  },
+  {
+    "name": "Supply positional JSON and named text to a filter stored in a file",
+    "args": ["-ncf", "prepare.jq", "--arg", "name", "cart", "--jsonargs", "3", "{\"sku\":\"A\"}", "false"],
+    "stdin": "",
+    "status": 0,
+    "files": {
+      "prepare.jq": "{kind:$name,items:$ARGS.positional}\n"
+    }
+  },
+  {
+    "name": "Read a script and an input file whose names look like flags",
+    "args": ["-rf", "--", "-filter", "-data"],
+    "stdin": "",
+    "status": 0,
+    "files": {
+      "-filter": ".project",
+      "-data": "{\"project\":\"Oil\"}\n"
+    }
+  },
+  {
+    "name": "Keep empty positional strings and switch argument decoding mid-command",
+    "args": ["-nc", "--args", "$ARGS.positional", "", "7", "--jsonargs", "null", "[2]", "--args", "false"],
+    "stdin": "",
+    "status": 0
+  },
+  {
+    "name": "Treat option-like arguments after a terminator as literal strings",
+    "args": ["-nc", "--args", "$ARGS.positional", "--", "--arg", "x", "-c", "--"],
+    "stdin": "",
+    "status": 0
+  },
+  {
+    "name": "Look up named values with punctuation through the ARGS object",
+    "args": ["-nc", "--arg", "api-key", "demo", "--argjson", "#count", "4", "[$ARGS.named[\"api-key\"],$ARGS.named[\"#count\"]]"],
+    "stdin": "",
+    "status": 0
+  },
+  {
+    "name": "Bind a raw file containing NUL and preserve its complete byte length",
+    "args": ["-nc", "--rawfile", "payload", "payload.bin", "[$payload | utf8bytelength, explode]"],
+    "stdin": "",
+    "status": 0,
+    "files": {
+      "payload.bin": "a\u0000b\nΩ"
+    }
+  },
+  {
+    "name": "Bind an empty slurp file and preserve values from another input",
+    "args": ["-c", "--slurpfile", "rows", "empty.json", "[$rows,.]", "source.json"],
+    "stdin": "",
+    "status": 0,
+    "files": {
+      "empty.json": " \n\t",
+      "source.json": "false\n2"
+    }
+  },
+  {
+    "name": "Combine slurped reference rows with an independently streamed lookup key",
+    "args": ["-c", "--slurpfile", "stock", "stock.json", "[. as $k | $stock[] | select(.sku == $k) | .qty]"],
+    "stdin": "\"p\"\n\"z\"\n",
+    "status": 0,
+    "files": {
+      "stock.json": "{\"sku\":\"p\",\"qty\":3}\n{\"sku\":\"p\",\"qty\":1}\n{\"sku\":\"a\",\"qty\":9}"
+    }
+  },
+  {
+    "name": "Use JSON argument data when filter and file precede option parsing",
+    "args": [".[] | .[$column] + $delta", "rows.json", "--arg", "column", "value", "--argjson", "delta", "-1", "-c"],
+    "stdin": "",
+    "status": 0,
+    "files": {
+      "rows.json": "[{\"value\":10},{\"value\":5}]\n"
+    }
+  },
+  {
+    "name": "Keep the first typed binding when another source repeats its name",
+    "args": ["-nc", "--argjson", "v", "[3]", "--rawfile", "v", "text", "[$v,$ARGS.named.v]"],
+    "stdin": "",
+    "status": 0,
+    "files": {
+      "text": "later"
+    }
+  },
+  {
+    "name": "Read a named source through a symlink without losing its supplied name",
+    "args": ["-c", "[input_filename,.]", "alias.json"],
+    "stdin": "",
+    "status": 0,
+    "files": {
+      "entries/one.json": "{\"v\":4}\n"
+    },
+    "symlinks": {
+      "alias.json": "entries/one.json"
+    }
+  },
+  {
+    "name": "Count source lines consumed by explicit reads across file boundaries",
+    "args": ["-nc", "[inputs | [input_filename,input_line_number,.]]", "before", "empty", "after"],
+    "stdin": "",
+    "status": 0,
+    "files": {
+      "before": "\n\n1\n\n2\n",
+      "empty": "",
+      "after": "[\n3,\n4\n]\n"
+    }
+  },
+  {
+    "name": "Join an unterminated raw line with the next file and report the ending source",
+    "args": ["-Rc", "[input_filename,input_line_number,.]", "a.txt", "b.txt"],
+    "stdin": "",
+    "status": 0,
+    "files": {
+      "a.txt": "first\nlast",
+      "b.txt": "other\nend"
+    }
+  },
+  {
+    "name": "Keep CR bytes and blank lines when reading Windows text records",
+    "args": ["-Rc", "[length,endswith(\"\\r\"),.]"],
+    "stdin": "a\r\n\r\nfinal\r",
+    "status": 0
+  },
+  {
+    "name": "Slurp raw bytes from several sources without inserting a newline",
+    "args": ["-Rsc", "[., length]", "a", "-", "b"],
+    "stdin": "middle\n",
+    "status": 0,
+    "files": {
+      "a": "head",
+      "b": "tail"
+    }
+  },
+  {
+    "name": "Avoid replaying stdin when its operand occurs twice",
+    "args": ["-nc", "[inputs]", "-", "rows", "-"],
+    "stdin": "1\n2\n",
+    "status": 0,
+    "files": {
+      "rows": "3\n4\n"
+    }
+  },
+  {
+    "name": "Expose the first and last explicit raw records under null input",
+    "args": ["-nRc", "input as $header | {header:$header,tail:([inputs] | last)}"],
+    "stdin": "id,qty\n11,5\n\n12,6",
+    "status": 0
+  },
+  {
+    "name": "Accumulate only numeric event leaves from a streamed object",
+    "args": ["-n", "--stream", "reduce (inputs | select(length == 2 and (.[1] | type == \"number\"))) as $pair (0; . + $pair[1])"],
+    "stdin": "{\"x\":[0,5,{}],\"null\":null,\"k\":{\"a\":7},\"y\":false}",
+    "status": 0
+  },
+  {
+    "name": "Rebuild object records from truncated array stream paths",
+    "args": ["-nc", "--stream", "fromstream(1 | truncate_stream(inputs))"],
+    "stdin": "[{\"id\":1,\"items\":[0,1]},{\"id\":2,\"items\":[]}]",
+    "status": 0
+  },
+  {
+    "name": "Inspect stream events together by using slurp mode",
+    "args": ["-sc", "--stream", "."],
+    "stdin": "[]\n{\"x\":[null,{\"k\":false}]}\n4\n",
+    "status": 0
+  },
+  {
+    "name": "Recover later JSON sequence records after malformed input",
+    "args": ["-c", "--seq", ".name"],
+    "stdin": "\u001e{\"name\":\"one\"}\n\u001e{broken}\n\u001e{\"name\":\"three\"}\n",
+    "status": 0
+  },
+  {
+    "name": "Distinguish raw strings from framed JSON values in sequence output",
+    "args": ["-rc", "--seq", ".[]"],
+    "stdin": "\u001e[\"X\",2,{\"z\":0},\"Y\"]\n",
+    "status": 0
+  },
+  {
+    "name": "Report the failing nested path as a stream error value",
+    "args": ["-c", "--stream-errors", "if (.[0] | type) == \"string\" then {bad:.[1]} else . end"],
+    "stdin": "{\"a\":[4,5,{\"key\":broken}]}\n",
+    "status": 0
+  },
+  {
+    "name": "Preserve escaped zero bytes when combining ASCII and NUL output",
+    "args": ["-a", "--raw-output0", ".[]"],
+    "stdin": "[\"Ω\",\"a\\u0000b\",\"🙂\"]",
+    "status": 0
   }
 ]
