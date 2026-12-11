@@ -8,51 +8,58 @@ or signing utility. The regular bootstrap compiler still targets Linux.
 
 ## Build a sample
 
-From the repository root on Linux x64, choose new output names.
+Run these commands from the repository root on Linux x64. Use
+`oil-linux-arm64` for an ARM64 Linux host.
 
 ```sh
 cd bootstrap/targets/macos
-../../seeds/oil-linux-x64 build sha256.oil image.oil reader.oil macho.oil -o ./macos
-./macos hello.oil -o ./hello
+build=$(mktemp -d)
+seed=../../seeds/oil-linux-x64
+"$seed" build prepare.oil -o "$build/prepare"
+"$build/prepare" ../../oil.oil "$build/before.oil" "$build/after.oil"
+"$seed" build "$build/before.oil" literals.oil "$build/after.oil" \
+  sha256.oil image.oil runtime.oil macho.oil -o "$build/oil-macos"
+"$build/oil-macos" hello.oil -o "$build/hello"
+"$build/oil-macos" mirror.oil -o "$build/mirror"
 ```
 
-Use `oil-linux-arm64` on an ARM64 Linux host. The two generators produce
-identical output for the same source, including the signature. Like an
-Oil seed, the generator refuses to replace an existing file.
+[The preparation step](prepare.oil) selects complete declarations from
+the trusted [bootstrap source](../../oil.oil). This shares the lexer,
+type and effect checker, diagnostics, and ARM64 expression and control
+flow emitter. [The target driver](macho.oil) adds position-independent
+literals, Darwin I/O, an executable container and signing. Both Linux
+seeds produce the same Mach-O bytes for a given input. The compiler
+refuses to replace existing files.
 
 ## Source subset
 
-[The sample](hello.oil) uses one `fn main() -> unit`. The
-[reader](reader.oil) accepts line comments, whitespace and an optional
-`needs` list with these two effects.
+[Hello](hello.oil) writes text and unsigned integers. [Mirror](mirror.oil)
+copies up to 4,096 bytes from stdin, including NULs. User-defined functions,
+typed bindings, guarded division, result matching, loops, folds and
+conditionals share the bootstrap language rules.
 
-| Statement | Required effect | Semantics |
-| --- | --- | --- |
-| `write(literal)` | `stdout` | Append a byte string or decimal u64 |
-| `print(literal)` | `stdout` | Append the same text and a newline |
-| `process_exit(number)` | `native` | Return the low eight bits as the terminal status |
+| Builtins | Required effects |
+| --- | --- |
+| `write`, `print` for bytes and u64 | `stdout` |
+| `emit_byte` | `native, stdout` |
+| `read_byte` with EOF sentinel 256 | `native, stdin` |
+| `argc`, `arg` excluding the executable name | `args` |
+| `process_exit` with the low eight bits of the status | `native` |
+| `is_arm64`, `len`, `equal`, `byte_or`, wrapping and saturating arithmetic, zero counts | None |
 
-The final semicolon is optional. Normal return yields zero. Byte literals
-accept `\n`, `\r`, `\t`, `\"` and `\\`. Unsigned decimal literals
-must fit in 64 bits. Calculations, variables, calls to user functions,
-input and control flow are outside this subset. The generator combines
-constant output into one payload. This preserves the complete output
-and status of supported programs under successful I/O. It does not
-preserve the timing of individual writes.
-
-An input file can occupy up to 131,072 bytes. Output of the compiled
-program can occupy up to 65,535 bytes including added newlines. Source
-errors exit 2 before the destination is created. The final number in a
-parser diagnostic is the byte offset in the input. A file read diagnostic
-reports a Linux error number instead.
+Normal return yields zero. The combined source limit is 2 MiB.
+Instructions, header and literal data must fit in 1 MiB for ARM64
+PC-relative addressing. At most 14,999 user string references fit beside
+the runtime empty string. Unsupported builtins, model drivers and source
+errors fail compilation before creating the destination.
 
 ## Executable format
 
 [The writer](image.oil) emits an ARM64 position-independent executable
 with a macOS 11 minimum version, 16 KiB text alignment, a guard region,
 read-execute text and read-only link-edit data. The entry point uses
-Darwin's ARM64 write trap, handles short writes and retries interrupted
-writes. Other write failures return 2. The OS supplies standard process
+Darwin's ARM64 read and write traps, handles short writes and retries
+interrupted calls. Other byte I/O failures return 2. The OS supplies standard process
 startup through dyld and libSystem. The image imports no functions.
 Darwin's raw syscall interface may change across releases.
 
@@ -69,15 +76,15 @@ permissions, symbol and export records, entry instructions, every page
 digest, corruptions, malformed inputs, boundaries and overwrite refusal.
 The test suite obtains expected stdout and status by compiling each
 sample with Oil's Linux backend and running the Linux result. It checks
-those values against the Mach-O constants. If available, LLVM's
+the generated ARM64 code against those values when ARM64 can run. If available, LLVM's
 `llvm-objdump` also decodes the ARM64 entry and exports. On Linux x64,
 set `QEMU_AARCH64` to an absolute emulator path to build and run the
 second generator and compare the resulting images byte for byte.
 
-The ARM64 test also copies the generated entry and payload into a
-temporary Linux ARM64 executable. It replaces only the Darwin trap
-instruction with a branch to a Linux test routine. This exercises the
-actual entry instructions for normal output, empty output, exit status,
+The ARM64 test also copies the generated instructions and constants into a
+temporary Linux ARM64 executable. It replaces Darwin traps with branches to Linux
+test routines. This exercises the
+actual entry instructions for arguments, binary input, EOF, output, status,
 an interrupted write followed by short writes, a zero-byte write and
 an I/O error. It does not test the Darwin trap ABI.
 

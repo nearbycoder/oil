@@ -1,34 +1,42 @@
-// Darwin ARM64. Retry EINTR and short writes. Returning from LC_MAIN gives
-// the status to the system's entry trampoline. All addresses are relative.
-fn instructions() -> unit needs { native } {
-    mach_word(268436105); // adr x9, __const
-    mach_word(3531603978 | wrap_mul(cell(2), 32)); // mov x10, #payload_size
-    mach_word(3019899242); // cbz x10, done
-    mach_word(3531604000); // again: mov x0, #1
-    mach_word(2852717537); // mov x1, x9
-    mach_word(2852783074); // mov x2, x10
-    mach_word(3531604112); // mov x16, #4 (write)
-    mach_word(3556773889); // svc #0x80
-    mach_word(1409286370); // b.cs error
-    mach_word(3019899136); // cbz x0, failed
-    mach_word(2332033321); // add x9, x9, x0
-    mach_word(3942646090); // subs x10, x10, x0
-    mach_word(1426063073); // b.ne again
-    mach_word(1384120320 | wrap_mul(cell(4), 32)); // done: mov w0, #status
-    mach_word(3596551104); // ret
-    mach_word(1895829535); // error: cmp w0, #4 (EINTR)
-    mach_word(1426062944); // b.eq again
-    mach_word(1384120384); // failed: mov w0, #2
-    mach_word(3596551104); // ret
-    mach_word(3573751839); // nop
-    require(mach_pos() == 848, "invalid instruction length")
+// Retrieve packed ARM64 instructions after the shared parser, checker and
+// emitter are finished with the source buffer. Build a flat signed image.
+fn darwin_image() -> unit needs { native, args, stdout } {
+    resolve_literals();
+    for i in range(sub(pc(), 768) / 4) {
+        let start = add(768, mul(i, 4));
+        let pair = getn(3000000, start / 8);
+        let instruction = if start % 8 == 0 { pair } else { pair / 4294967296 };
+        let out = add(200000, start);
+        set(out, instruction & 255);
+        put(out, 1, (instruction / 256) & 255);
+        put(out, 2, (instruction / 65536) & 255);
+        put(out, 3, (instruction / 16777216) & 255)
+    };
+    for i in range(cell(50)) {
+        put(add(200000, pc()), i, getn(3131072, i))
+    };
+    image(sub(pc(), 768), cell(50))
 }
 
-fn main() -> unit needs { native, args, fs, stdout } {
-    require(argc() == 3 && equal(arg(1), "-o"), "usage: macos source.oil -o executable");
-    parse(arg(0));
-    store(64, 768);
-    instructions();
-    image(80, cell(2));
+fn darwin_compile() -> unit needs { native, args, stdout } {
+    set(2, 1);
+    set(32, 1);
+    for i in range(7) { put(33, i, mul(getn(32, i), 256)) };
+    set(1, 768);
+    darwin_runtime();
+    set(29, cell(6));
+    lex();
+    declarations(true);
+    must(!at_word("model"), "models unavailable on macOS");
+    must(cell(11) != 0, "missing main");
+    link(cell(15), cell(11), true);
+    darwin_image()
+}
+
+fn main() -> unit needs { native, args, fs, stdin, stdout } {
+    require(argc() == 3 && equal(arg(1), "-o"), "usage: oil-macos source.oil -o executable", 0);
+    let source = redirect(arg(0), 0);
+    read_input();
+    darwin_compile();
     save_image(arg(2))
 }

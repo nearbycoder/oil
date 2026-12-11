@@ -3,8 +3,9 @@ from pathlib import Path
 import struct
 import subprocess
 import sys
+import shutil
 
-from verify import expect, verify_image
+from verify import expect, verify_image, verify_sha, verify_tampering
 
 
 def branch(start, end, link=False):
@@ -60,6 +61,7 @@ def execute(tmp, runner, image, args=(), data=b"", mode="normal"):
 def verify(tmp, arch, runner):
     command = [*runner, tmp / f"shared-{arch}"]
     seed = [*runner, f"../../seeds/oil-linux-{arch}"]
+    verify_sha(tmp, [*runner, tmp / f"sha-{arch}"])
     cases = [
         (b"fn main()->unit{}", 0),
         (b"fn twice(u:u64)->u64{wrap_mul(u,2)}"
@@ -103,7 +105,16 @@ def verify(tmp, arch, runner):
         (Path("mirror.oil").read_bytes(), 0, (), b"", b""),
         (b'fn main()->unit needs{native,stdin,stdout}{print(read_byte());print(read_byte())}',
          0, (), b"0\n256\n", b"\0"),
+        (b"fn main()->unit needs{native}{process_exit(257)}", 1),
+        (b'fn main()->unit needs{stdout}{print("");write(0000);print(00123)}', 0, (), b"\n0123\n"),
+        (b'// comment\nfn main()->unit needs{native,stdout}{\n'
+         b'write("a\\tb\\rc\\n\\\\\\\""); // mid-body\nprint("//");process_exit(17)}',
+         17, (), b'a\tb\rc\n\\"//\n'),
+        ('fn main()->unit needs{stdout}{print("Oil 💧")}'.encode(), 0, (), "Oil 💧\n".encode()),
     ]
+    for size in (15536, 15537, 65535):
+        cases.append((b'fn main()->unit needs{stdout}{write("' + b'a' * size + b'")}',
+                      0, (), b'a' * size))
     for i, (source, expected, *options) in enumerate(cases):
         args = options[0] if options else ()
         stdout = options[1] if len(options) > 1 else b""
@@ -118,6 +129,8 @@ def verify(tmp, arch, runner):
         subprocess.run([*command, src, "-o", apple], check=True, timeout=10)
         image = apple.read_bytes()
         start, pool = verify_image(image)
+        if i == 0:
+            verify_tampering(image)
         # Each ADR x0 must point inside the separate NUL-terminated pool.
         if pool:
             expect(pool[-1], 0)
@@ -143,6 +156,16 @@ def verify(tmp, arch, runner):
                     failed = execute(tmp, runner, image, args, data, mode=mode)
                     expect((failed.returncode, failed.stdout), (2, b""))
     for source in [
+        b"",
+        b"fn main2()->unit{}",
+        b"fn main()->u64{0}",
+        b"fn main()->unit needs{stdout}{print(1) print(2)}",
+        b"fn main()->unit needs{stdout}{println(1)}",
+        b"fn main()->unit needs{stdout}{write(-2)}",
+        b"fn main()->unit needs{stdout}{print(18446744073709551616)}",
+        b'fn main()->unit needs{stdout}{print("',
+        b'fn main()->unit needs{stdout}{print("\\x00")}',
+        b'fn main()->unit needs{stdout}{print("\0")}',
         b'fn main()->unit{write("no")}',
         b'fn main()->unit needs{stdin}{let b=read_byte();}',
         b'fn main()->unit needs{native}{let b=read_byte();}',
@@ -167,7 +190,19 @@ def verify(tmp, arch, runner):
         actual = subprocess.run([*command, src, "-o", denied], capture_output=True, timeout=10)
         expect((reference.returncode, actual.returncode, denied.exists()), (2, 2, False))
         expect(actual.stderr, reference.stderr)
-    print(f"Verified shared checker and compiled Darwin control flow from linux-{arch}")
+    denied.write_bytes(b"untouched")
+    r = subprocess.run([*command, "hello.oil", "-o", denied], capture_output=True, timeout=10)
+    expect((r.returncode, denied.read_bytes()), (2, b"untouched"))
+    denied.unlink()
+    if shutil.which("llvm-objdump"):
+        first = tmp / f"target-{arch}-0"
+        listing = subprocess.check_output(
+            ["llvm-objdump", "--macho", "--exports-trie", "-d", first], text=True
+        )
+        for symbol in ("_main", "__mh_execute_header", "svc", "ret"):
+            if symbol not in listing:
+                raise AssertionError(f"missing {symbol} in llvm-objdump")
+    print(f"Verified signatures, {len(cases)} compiled Darwin programs and checker errors from linux-{arch}")
 
 
 if __name__ == "__main__":
