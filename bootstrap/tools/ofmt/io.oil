@@ -1,0 +1,56 @@
+// Keep packed input and pending output disjoint. Cell 0 stores the input
+// length, cell 1 the lexer cursor and cell 2 the output length, all in bytes.
+// Two extra zero bytes after the input provide lookahead at EOF.
+fn limit() -> u64 { 2097152 }
+fn input_base() -> u64 { 65536 }
+fn output_base() -> u64 { 4194304 }
+
+fn set(slot: u64, n: u64) -> unit needs { native } {
+    let ignored = put_cell(slot, n);
+}
+
+fn add_to(slot: u64, n: u64) -> unit needs { native } {
+    set(slot, wrap_add(cell(slot), n))
+}
+
+fn stop(message: bytes, at: u64) -> unit needs { native } {
+    let ignored = fault(message, at);
+}
+
+fn amount(read: result) -> u64 needs { native } {
+    match read {
+        ok(n) { n }
+        err(code) { stop("ofmt I/O error", code); 0 }
+    }
+}
+
+fn read_source() -> unit needs { native, stdin } {
+    // One extra byte lets us reject oversized input even on a fragmented pipe.
+    set(3, 1);
+    while cell(3) != 0 {
+        let offset = wrap_add(input_base(), cell(0));
+        let count = wrap_sub(wrap_add(limit(), 1), cell(0));
+        let n = amount(packed_read(offset, count));
+        add_to(0, n);
+        if cell(0) > limit() { stop("ofmt source exceeds byte limit", limit()) };
+        set(3, n)
+    };
+    let end = wrap_add(input_base(), cell(0));
+    let zero = packed_find(input_base(), cell(0), 0);
+    if zero < end { stop("ofmt NUL at byte", wrap_sub(zero, input_base())) }
+}
+
+fn reserve(n: u64) -> u64 needs { native } {
+    let start = cell(2);
+    if n > wrap_sub(limit(), start) { stop("ofmt output exceeds byte limit", limit()) };
+    add_to(2, n);
+    wrap_add(output_base(), start)
+}
+
+fn copy(start: u64, n: u64) -> unit needs { native } {
+    let copied = packed_copy(reserve(n), wrap_add(input_base(), start), n);
+}
+
+fn flush() -> unit needs { native, stdout } {
+    let written = amount(packed_write(output_base(), cell(2)));
+}
