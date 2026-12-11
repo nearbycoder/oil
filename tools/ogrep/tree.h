@@ -216,6 +216,7 @@ static struct {
     o_bool canonical, repository, global_loaded, no_global, no_files;
     o_bool typed;
     o_bool no_dot, no_vcs, no_parent, no_require_git, no_exclude, ignore_case;
+    o_bool no_ignore_messages;
     pcre2_match_data *match;
     o_bool positive, size_limited;
     o_num size;
@@ -223,6 +224,9 @@ static struct {
     int filename, sort;
     unsigned unrestricted;
     o_bool same_device;
+    o_bool checked_output, regular_output;
+    dev_t output_device;
+    ino_t output_inode;
     o_num depth;
 } ot;
 
@@ -255,6 +259,8 @@ static const char *ot_absolute(const FTSENT *e) {
 
 // A positive match bypasses implicit filtering. A negative match vetoes a path.
 static int ot_select(ot_rule *rules, const FTSENT *e) {
+    if (!rules)
+        return 0;
     const char *path = e->fts_path;
     if (path[0] == '.' && path[1] == '/')
         path += 2;
@@ -286,6 +292,11 @@ static int ot_select(ot_rule *rules, const FTSENT *e) {
 static o_bool ot_skip(const FTSENT *e) {
     if (!e->fts_level)
         return 0;
+    // Never recursively search our own output, even via another hard link
+    // or a followed symlink. Explicit operands and --files still work.
+    if (ot.regular_output && e->fts_info == FTS_F &&
+        e->fts_statp->st_ino == ot.output_inode && e->fts_statp->st_dev == ot.output_device)
+        return 1;
     ot.canonical = 0;
     o_bool dir = e->fts_info == FTS_D;
     if (ot.size_limited && e->fts_info == FTS_F && (o_num)e->fts_statp->st_size > ot.size)
@@ -312,7 +323,7 @@ static o_bool ot_skip(const FTSENT *e) {
 static FILE *ot_regular(const char *path, o_bool explicit) {
     int fd = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK | (explicit ? 0 : O_NOFOLLOW));
     if (fd < 0) {
-        if (explicit && !og.no_messages)
+        if (explicit && !og.no_messages && !ot.no_ignore_messages)
             fprintf(stderr, "ogrep: %s: %s\n", path, strerror(errno));
         return NULL;
     }
@@ -344,7 +355,7 @@ static void ot_load(ot_rule **rules, const char *path, size_t base, o_bool expli
         o_num status = ot_add(rules, line, n, base, OT_IGNORE, 1, !explicit && ot.ignore_case);
         if (status == 2)
             break;
-        if (status == 1 && !og.no_messages)
+        if (status == 1 && !og.no_messages && !ot.no_ignore_messages)
             fprintf(stderr, "ogrep: %s: line %zu: invalid glob\n", path, number);
     }
     free(line);
@@ -842,6 +853,8 @@ static o_num o_tree_option(o_bytes name, o_bytes value) {
         ot.no_global = OT_OPT("no-ignore-global");
     else if (OT_OPT("no-ignore-files") || OT_OPT("ignore-files"))
         ot.no_files = OT_OPT("no-ignore-files");
+    else if (OT_OPT("no-ignore-messages") || OT_OPT("ignore-messages"))
+        ot.no_ignore_messages = OT_OPT("no-ignore-messages");
     else if (OT_OPT("ignore-file"))
         return ot_defer(OT_FILE, value);
     else if (OT_OPT("glob-case-insensitive") || OT_OPT("no-glob-case-insensitive"))
@@ -1182,6 +1195,15 @@ static o_num ot_walk(o_bytes path, o_bool implicit) {
             continue;
         }
         if (directory) {
+            if (!ot.files && !ot.checked_output) {
+                struct stat st;
+                ot.checked_output = 1;
+                if (!fstat(STDOUT_FILENO, &st) && S_ISREG(st.st_mode)) {
+                    ot.regular_output = 1;
+                    ot.output_device = st.st_dev;
+                    ot.output_inode = st.st_ino;
+                }
+            }
             og.filename = ot.filename >= 0;
             if (ot.limited && (o_num)e->fts_level >= ot.depth) {
                 fts_set(walker, e, FTS_SKIP);

@@ -261,6 +261,43 @@ def sorted_paths(check, root):
         check(["files", "sortr=created"], ".", cwd=root, exact=True)
 
 
+def redirection(check, root):
+    root.mkdir()
+    output = root / "output"
+    output.touch()
+    os.link(output, root / "alias")
+    (root / "link").symlink_to("output")
+    (root / "source").write_text("match\n")
+    # A bounded count or filename report detects self-matches without
+    # risking a stream that grows as fast as the search consumes it.
+    for flags in [
+        ["files"], ["files", "follow"], ["count"], ["count", "follow"],
+        ["count", "glob=*"], ["files-with-matches"], ["files-without-match"],
+        ["count", "follow", "sortr=path"],
+    ]:
+        options = ["sort=path", *flags]
+        if "files" not in flags:
+            options.append("regexp=match")
+        check(options, ".", cwd=root, exact=True, redirect=output)
+    check(["count", "regexp=match"], "output", cwd=root, exact=True, redirect=output)
+
+
+def ignore_messages(check, root):
+    root.mkdir()
+    (root / "data").touch()
+    (root / ".ignore").write_text("}bad\n")
+    for flags in [
+        [], ["no-ignore-messages"], ["ignore-messages"],
+        ["no-ignore-messages", "ignore-messages"],
+        ["no-messages", "ignore-messages"], ["messages", "no-ignore-messages"],
+        ["no-ignore-messages", "messages"], ["ignore-file=missing", "no-ignore-messages"],
+        ["no-ignore-messages", "ignore-file=missing"],
+        ["no-ignore", "ignore-file=missing"], ["no-messages", "ignore-file=missing"],
+    ]:
+        check(["files", *flags], ".", cwd=root, messages=True)
+    check(["files", "no-ignore-messages"], "missing", cwd=root, messages=True)
+
+
 def verify():
     with tempfile.TemporaryDirectory() as tmp:
         binary = Path(tmp) / "tree"
@@ -281,24 +318,36 @@ def verify():
 
         env = dict(os.environ, HOME=tmp, XDG_CONFIG_HOME=tmp + "/.config", LC_ALL="C")
 
-        def check(options, *operands, exact=False, cwd=root):
+        def check(options, *operands, exact=False, cwd=root, redirect=None, messages=False):
             nonlocal num
             num += 1
 
             def run(command):
-                result = subprocess.run(
-                    [*command, "--", *operands],
-                    cwd=cwd,
-                    env=env,
-                    capture_output=True,
-                    stdin=subprocess.DEVNULL,
-                    timeout=10,
-                    check=False,
-                )
-                lines = result.stdout
+                def invoke(stdout):
+                    return subprocess.run(
+                        [*command, "--", *operands],
+                        cwd=cwd,
+                        env=env,
+                        stdout=stdout,
+                        stderr=subprocess.PIPE,
+                        stdin=subprocess.DEVNULL,
+                        timeout=10,
+                        check=False,
+                    )
+
+                if redirect:
+                    with redirect.open("w+b") as output:
+                        output.write(b"match\n")
+                        output.flush()
+                        result = invoke(output)
+                        output.seek(0)
+                        lines = output.read()
+                else:
+                    result = invoke(subprocess.PIPE)
+                    lines = result.stdout
                 if not exact:
                     lines = sorted(lines.split(b"\0" if "null" in options else b"\n"))
-                return result.returncode, lines
+                return result.returncode, lines, messages and bool(result.stderr)
 
             ref = run(["rg", "--no-config", "--color=never", "-j1", *["--" + s for s in options]])
             actual = run([binary, *options])
@@ -397,6 +446,8 @@ def verify():
         device_boundaries(check, Path(tmp) / "device")
         custom_types(check, Path(tmp) / "types")
         sorted_paths(check, Path(tmp) / "sort")
+        redirection(check, Path(tmp) / "redirection")
+        ignore_messages(check, Path(tmp) / "diagnostics")
         global_rules(check, Path(tmp))
         print(f"{num} traversal parity checks passed")
 
