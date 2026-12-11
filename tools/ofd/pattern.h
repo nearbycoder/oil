@@ -100,7 +100,7 @@ static const char *ofd_category(const char *s, size_t n) {
     static const struct { const char *name, *code; } names[] = {
         {"Letter", "L"}, {"Lowercase_Letter", "Ll"}, {"Uppercase_Letter", "Lu"},
         {"Titlecase_Letter", "Lt"}, {"Modifier_Letter", "Lm"}, {"Other_Letter", "Lo"},
-        {"Number", "N"}, {"Decimal_Number", "Nd"}, {"Letter_Number", "Nl"},
+        {"Number", "N"}, {"Digit", "Nd"}, {"Decimal_Number", "Nd"}, {"Letter_Number", "Nl"},
         {"Other_Number", "No"}, {"Punctuation", "P"}, {"Symbol", "S"},
         {"Separator", "Z"}, {"Mark", "M"}, {"Control", "Cc"}, {"Other", "C"},
         {"Space_Separator", "Zs"}, {"Nonspacing_Mark", "Mn"}, {"Currency_Symbol", "Sc"},
@@ -179,6 +179,16 @@ static pcre2_code *ofd_compile_regex(const char *s, uint32_t flags) {
                     if (!end)
                         goto invalid;
                     const char *code = ofd_category(p + 2, end - p - 2);
+                    // In caseless matching PCRE2 folds Lu and Ll, but it
+                    // leaves binary Uppercase and Lowercase properties alone.
+                    if ((flags & PCRE2_CASELESS) && end - p == 11 &&
+                        (!strncasecmp(p + 2, "Uppercase", 9) ||
+                         !strncasecmp(p + 2, "Lowercase", 9))) {
+                        out += sprintf(out, "[%s\\p{%.*s}\\p{Lu}]", escape == 'P' ? "^" : "",
+                                       9, p + 2);
+                        p = end + 1;
+                        continue;
+                    }
                     if (code) {
                         out += sprintf(out, "\\%c{%s}", escape, code);
                         p = end + 1;
@@ -267,9 +277,11 @@ static o_bool ofd_smart_case(pcre2_code *upper, const char *s) {
     for (const char *p = s; *p;) {
         char c = *p++;
         if (c == '[') {
-            if (!ofd.glob && !strncmp(p, ":upper:]", 8)) {
+            if (!ofd.glob && (!strncmp(p, ":upper:]", 8) || !strncmp(p, ":alpha:]", 8) ||
+                              !strncmp(p, ":alnum:]", 8) || !strncmp(p, ":word:]", 7) ||
+                              !strncmp(p, ":xdigit:]", 9))) {
                 *out++ = 'A';
-                p += 8;
+                p = strchr(p, ']') + 1;
                 continue;
             }
             o_bool uppercase;
@@ -295,14 +307,29 @@ static o_bool ofd_smart_case(pcre2_code *upper, const char *s) {
                     continue;
                 }
             }
-            if (*p == 'w')
+            if (*p == 'w' || *p == 'W')
                 *out++ = 'A';
-            if (!strncmp(p, "p{Ll}", 5))
-                p += 5;
-            else if (!strncmp(p, "p{Lowercase_Letter}", 19))
-                p += 19;
-            else
-                p++;
+            if ((*p == 'p' || *p == 'P') && p[1] == '{') {
+                const char *end = strchr(p + 2, '}');
+                if (end) {
+                    size_t n = end - p - 2;
+                    const char *name = ofd_category(p + 2, n);
+                    if (name || n <= 2) {
+                        if (!name)
+                            name = p + 2;
+                        if (name[0] == 'L' && name[1] != 'l')
+                            *out++ = 'A';
+                    } else if (strncasecmp(p + 2, "Lowercase}", 10) &&
+                               strncasecmp(p + 2, "ASCII}", 6) &&
+                               strncasecmp(p + 2, "White_Space}", 12) &&
+                               strncasecmp(p + 2, "Space}", 6)) {
+                        *out++ = 'A';
+                    }
+                    p = end + 1;
+                    continue;
+                }
+            }
+            p++;
             continue;
         } else if (!ofd.glob && c == '(' && *p == '?') {
             p++;

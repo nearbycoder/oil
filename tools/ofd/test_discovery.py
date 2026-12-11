@@ -148,7 +148,8 @@ def verify():
         dialect = Path(tmp) / "patterns"
         dialect.mkdir()
         for name in ("A", "B", "Q", "a", "b", "c", "q", "Ab", "ab", "Q.txt", "3", "x1",
-                     "É", "é", "文", "δ", "a-文", "δ-文", "a-É", "1-δ", os.fsdecode(b"\xff")):
+                     "É", "é", "文", "δ", "a-文", "δ-文", "a-É", "1-δ", os.fsdecode(b"\xff"),
+                     "qa", "QA", "qA", "Qa", "q.", "Q.", "q1", "Q1", "qé", "QÉ"):
             (dialect / name).touch()
         # POSIX classes remain ASCII. The Perl classes use Unicode unless
         # an explicit per-group or whole-pattern opt-out is active.
@@ -162,6 +163,10 @@ def verify():
             r"\p{Decimal_Number}", r"\p{Greek}", r"\P{Letter}", r"\p{Ll}",
             r"\b{start}a", r"a\b{end}", r"\b{start-half}a", r"a\b{end-half}",
             r"\<a", r"a\>", r"\Aab\z",
+            r"^q\W", r"^q[\W]", r"^q[[:alnum:]]", r"^q[[:word:]]", r"^q[[:alpha:]]",
+            r"^q[[:xdigit:]]", r"^q[[:upper:]]", r"^q[[:lower:]]", r"^q\p{Digit}",
+            r"^q\p{Decimal_Number}", r"^q\p{Nd}", r"^q\p{ASCII}",
+            r"^q\p{Uppercase}", r"^q\p{Lowercase}", r"^q\p{Lowercase_Letter}",
         ):
             for flags in ([], ["case-sensitive"], ["ignore-case"]):
                 check(flags, pattern, cwd=dialect)
