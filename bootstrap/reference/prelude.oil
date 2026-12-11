@@ -1,0 +1,7 @@
+// The legacy toolchain only needs these primitives to construct an independent seed.
+extern fn cell(i: u64) -> u64 needs { native };
+extern fn put_cell(i: u64, x: u64) -> u64 needs { native };
+extern fn read_byte() -> u64 needs { native, stdin };
+extern fn emit_byte(x: u64) -> u64 needs { native, stdout };
+extern fn redirect(path: bytes, dest: u64) -> u64 needs { native, fs };
+extern fn fault(message: bytes, offset: u64) -> u64 needs { native };

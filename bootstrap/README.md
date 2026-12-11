@@ -1,0 +1,68 @@
+# Freestanding Oil
+
+[oil.oil](oil.oil) compiles itself and other single-file programs directly
+to ELF64. The checked-in Linux seeds contain only machine code and literals.
+They have no interpreter, linker, C runtime or dynamic library dependency.
+Pick the seed for the CPU running the compiler. The output defaults to
+Linux x64. On ARM64, pass `--target linux-arm64` on each build.
+
+```sh
+cd bootstrap
+sha256sum -c SHA256SUMS
+./seeds/oil-linux-x64 build oil.oil -o ./oil
+./oil build oil.oil -o ./second
+cmp ./oil ./second
+./second check smoke.oil
+./second build smoke.oil -o ./demo
+./demo test
+```
+
+The output file must be new. Command-line builds use exclusive creation,
+mode 0755 subject to umask. With no arguments the compiler reads stdin and
+writes a binary to stdout. Invalid programs exit 2 before output creation.
+An I/O error while writing can leave a partial file.
+
+## Verification and provenance
+
+[verify.sh](verify.sh) checks checksums, ELF segments, three generations,
+both target images, invalid programs and a source mutation. To execute
+the ARM64 tests on x64 set `QEMU_AARCH64` to the absolute path of the
+user-mode emulator. These verification utilities are optional.
+
+The initial binary is a trust decision. A checksum identifies an artifact.
+Reproducing it with an independent implementation adds a stronger check.
+The [reference bridge](reference/) is for this separate path only.
+With the older Rust/Clang Oil toolchain already built, run from the repo root.
+
+```sh
+bootstrap/reference/rebuild.sh
+out/reference build bootstrap/oil.oil -o out/compare
+cmp out/compare bootstrap/seeds/oil-linux-x64
+```
+
+The bridge supplies six primitives to the reference compiler. All lexing,
+checking, layout, instruction selection, branching and executable generation
+live in Oil. Each generated compiler emits its own syscall routines.
+The self-build requires only a seed, Oil source and a Linux kernel.
+
+## Implementation boundaries
+
+* Supports earlier function declarations, immutable bindings, u64, bool,
+  NUL-free byte strings, if/else, range loops, folds, capabilities and a
+  parameterless unit main. Calls are checked for arity, types and effects.
+  Integer intervals are conservative. Use explicit wrap or saturating
+  operations where range proofs are unavailable.
+* Supports 256 KiB of source, fewer than 65,000 tokens including builtins,
+  16 parameters, 64 live slots per function, 512 parser frames, and a bounded
+  zeroed workspace of 4,194,304 words. Invalid workspace accesses terminate.
+  Capability checks are not an OS sandbox. Keep native effects in trusted code.
+* The compiler uses a separate read/execute segment and a read/write workspace.
+  Both backends share the parser, checker and code layout. They use distinct
+  calling conventions, branch encodings and Linux syscall numbers. Windows
+  needs PE/COFF and Win32 I/O. macOS needs Mach-O, Darwin I/O and signing.
+  Neither platform is a tested target. Adding another CPU requires its own
+  instruction encoding and ABI tests.
+* This is the self-hosting subset of Oil. The original toolchain still
+  supplies the full range checker, module loader, records, native extensions,
+  web playground, evaluator, agent server and Wasm target. The general CLI
+  programs under [tools](../tools) still depend on C and third-party libraries.

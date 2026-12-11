@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# These are test tools. The compiler itself only needs the kernel.
+set -euo pipefail
+cd "$(dirname "$0")"
+sha256sum -c SHA256SUMS
+case "$(uname -m)" in
+    x86_64) host=linux-x64 ;;
+    aarch64) host=linux-arm64 ;;
+    *) echo 'Need a Linux x64 or ARM64 host' >&2; exit 1 ;;
+esac
+seed="$PWD/seeds/oil-$host"
+d=$(mktemp -d)
+trap 'rm -rf "$d"' EXIT
+for target in linux-x64 linux-arm64; do
+    env -i "$seed" build oil.oil -o "$d/$target" --target "$target"
+    cmp "$d/$target" "seeds/oil-$target"
+    if readelf -l "$d/$target" | grep -Eq 'INTERP|DYNAMIC|RWE'; then exit 1; fi
+done
+# Empty PATH and a new directory. Check two successive compilers and an
+# independent program. Each output path must be new.
+first="$d/$host"
+env -i "$first" build oil.oil -o "$d/second" --target "$host"
+env -i "$d/second" build oil.oil -o "$d/third" --target "$host"
+cmp "$first" "$d/second"
+cmp "$first" "$d/third"
+"$d/third" build smoke.oil -o "$d/demo" --target "$host"
+test "$("$d/demo" test)" = $'42\nOil'
+test "$("$d/demo")" = 'missing argument'
+sed 's/wrap_mul(x, 7)/wrap_mul(x, 8)/' smoke.oil >"$d/changed.oil"
+"$first" build "$d/changed.oil" -o "$d/changed" --target "$host"
+test "$("$d/changed" test)" = $'48\nOil'
+if "$first" build smoke.oil -o "$d/changed"; then exit 1; fi
+test "$("$d/changed" test)" = $'48\nOil'
+reject() {
+    printf '%s\n' "$1" >"$d/bad.oil"
+    local rc=0
+    "$first" build "$d/bad.oil" -o "$d/invalid" 2>"$d/message" || rc=$?
+    test "$rc" = 2 && test ! -e "$d/invalid" && grep -q "$2" "$d/message" || {
+        cat "$d/message" >&2
+        echo "expected rejection of $1" >&2
+        exit 1
+    }
+}
+reject 'fn main() -> unit { print(1) }' 'missing effect'
+reject 'fn bad(x:u64) -> u64 { x+1 }' 'overflow'
+reject 'fn bad(x:u64) -> u64 { 3/x }' 'division'
+reject 'fn main() -> unit { let x:u64 = false; }' 'type mismatch'
+reject 'fn main() -> unit { let x = 18446744073709551616; }' 'integer overflow'
+reject 'fn main() -> unit { let x = "open; }' 'unterminated'
+reject 'fn main() -> unit { let x = main(); }' 'forward'
+reject 'fn main() -> unit { let x = 1; let x = 2; }' 'shadowed'
+if [[ -n ${QEMU_AARCH64:-} ]]; then
+    "$QEMU_AARCH64" "$d/linux-arm64" build oil.oil -o "$d/from-arm" --target linux-arm64
+    cmp "$d/from-arm" "$d/linux-arm64"
+    "$QEMU_AARCH64" "$d/from-arm" build smoke.oil -o "$d/arm-demo" --target linux-arm64
+    test "$("$QEMU_AARCH64" "$d/arm-demo" test)" = $'42\nOil'
+    "$QEMU_AARCH64" "$d/from-arm" build oil.oil -o "$d/back" --target linux-x64
+    cmp "$d/back" "$d/linux-x64"
+fi
+echo "Verified Oil self-build and executable behavior on $host"

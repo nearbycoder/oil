@@ -1,0 +1,15 @@
+fn cost(x: u64) -> u64 {
+    wrap_mul(x, 7)
+}
+
+fn main() -> unit needs { stdout, args } {
+    let total = fold i in range(4) with n = 0 {
+        wrap_add(n, cost(i))
+    };
+    if argc() == 1 && equal(arg(0), "test") {
+        print(total);
+        print("Oil")
+    } else {
+        print("missing argument")
+    }
+}

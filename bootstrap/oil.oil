@@ -1,0 +1,1291 @@
+// Oil's freestanding compiler. One pass over declarations. All locations are
+// byte offsets and all patching happens before opening the destination.
+// Workspace: header 0..63, builtins 128..8191, input 10000..272143,
+// tokens 300000..499999, functions 500000..599999, locals 600000..600511,
+// continuations 700000..799999, text image 1000000..4194303.
+fn add(x: u64, y: u64) -> u64 {
+    wrap_add(x, y)
+}
+
+fn sub(x: u64, y: u64) -> u64 {
+    wrap_sub(x, y)
+}
+
+fn mul(x: u64, y: u64) -> u64 {
+    wrap_mul(x, y)
+}
+
+fn set(i: u64, v: u64) -> unit needs { native } {
+    let ignored = put_cell(i, v);
+}
+
+fn inc(i: u64) -> unit needs { native } {
+    set(i, add(cell(i), 1))
+}
+
+fn dec(i: u64) -> unit needs { native } {
+    set(i, sub(cell(i), 1))
+}
+
+fn getn(base: u64, k: u64) -> u64 needs { native } {
+    cell(add(base, k))
+}
+
+fn put(base: u64, k: u64, v: u64) -> unit needs { native } {
+    set(add(base, k), v)
+}
+
+fn stop(s: bytes, offset: u64) -> unit needs { native } {
+    let ignored = fault(s, offset);
+}
+
+fn require(okay: bool, msg: bytes, off: u64) -> unit needs { native } {
+    if !okay {
+        stop(msg, off)
+    }
+}
+
+fn arm() -> bool needs { native } {
+    cell(2) != 0
+}
+
+fn pc() -> u64 needs { native } {
+    cell(1)
+}
+
+fn emit(b: u64) -> unit needs { native } {
+    require(pc() < 3194304, "output too large", pc());
+    put(1000000, pc(), b & 255);
+    inc(1)
+}
+
+fn digit(b: u64) -> u64 {
+    if b >= 97 {
+        sub(b, 87)
+    } else {
+        sub(b, 48)
+    }
+}
+
+fn code(s: bytes) -> unit needs { native } {
+    for i in range(len(s) / 2) {
+        let j = mul(i, 2);
+        emit(add(mul(16, digit(byte_or(s, j, 0))), digit(byte_or(s, add(j, 1), 0))))
+    }
+}
+
+fn ins(x64: bytes, a64: bytes) -> unit needs { native } {
+    if arm() {
+        code(a64)
+    } else {
+        code(x64)
+    }
+}
+
+fn half(x: u64) -> unit needs { native } {
+    emit(x);
+    emit(x / 256)
+}
+
+fn word(x: u64) -> unit needs { native } {
+    half(x);
+    half(x / 65536)
+}
+
+fn quad(x: u64) -> unit needs { native } {
+    word(x);
+    word(x / 4294967296)
+}
+
+fn patch(p: u64, x: u64) -> unit needs { native } {
+    let i = add(1000000, p);
+    set(i, x & 255);
+    put(i, 1, (x / 256) & 255);
+    put(i, 2, (x / 65536) & 255);
+    put(i, 3, (x / 16777216) & 255)
+}
+
+// x64 relative offsets count bytes from the next instruction. A64 counts
+// words from the branch itself. Keep the entire image below either limit.
+fn link(site: u64, dest: u64, call: bool) -> unit needs { native } {
+    if arm() {
+        let op = if call {
+            2483027968
+        } else {
+            335544320
+        };
+        patch(site, op | ((sub(dest, site) / 4) & 67108863))
+    } else {
+        patch(site, sub(dest, add(site, 4)))
+    }
+}
+
+fn branch(call: bool) -> u64 needs { native } {
+    if !arm() {
+        emit(if call {
+            232
+        } else {
+            233
+        })
+    };
+    let p = pc();
+    word(0);
+    p
+}
+
+fn jump(dest: u64, call: bool) -> unit needs { native } {
+    link(branch(call), dest, call)
+}
+
+fn resolve(pos: u64) -> unit needs { native } {
+    link(pos, pc(), false)
+}
+
+fn condition(on_true: bool) -> u64 needs { native } {
+    if on_true {
+        ins("4885c07405", "400000b4")
+    } else {
+        ins("4885c07505", "400000b5")
+    };
+    branch(false)
+}
+
+fn immediate(x: u64) -> unit needs { native } {
+    if arm() {
+        word(3531603968 | mul(x & 65535, 32));
+        word(4070572032 | mul((x / 65536) & 65535, 32));
+        if x >= 4294967296 {
+            word(4072669184 | mul((x / 4294967296) & 65535, 32));
+            word(4074766336 | mul(x / 281474976710656, 32))
+        }
+    } else {
+        code("48b8");
+        quad(x)
+    }
+}
+
+fn push_value() -> unit needs { native } {
+    ins("50", "e00f1ff8")
+}
+
+fn pop_left() -> unit needs { native } {
+    ins("59", "e10741f8")
+}
+
+fn discard(n: u64) -> unit needs { native } {
+    if n != 0 {
+        if arm() {
+            word(2432697343 | mul(n, 16384))
+        } else {
+            code("4881c4");
+            word(mul(n, 8))
+        }
+    }
+}
+
+// x29/rbp is stable across expression temporaries. Parameters sit above
+// the saved frame. Locals live below it in slots reclaimed at block exit.
+fn local(slot: u64, store: bool) -> unit needs { native } {
+    let param = slot >= 128;
+    let index = if param {
+        sub(slot, 127)
+    } else {
+        add(slot, 1)
+    };
+    if arm() {
+        let op = if param {
+            2432697257
+        } else {
+            3506439081
+        };
+        word(op | mul(index, 16384));
+        ins("", if store {
+            "200100f9"
+        } else {
+            "200140f9"
+        })
+    } else {
+        code(if store {
+            "488985"
+        } else {
+            "488b85"
+        });
+        word(if param {
+            mul(add(index, 1), 8)
+        } else {
+            sub(0, mul(index, 8))
+        })
+    }
+}
+
+// ELF64 with separate immutable executable and zero-filled workspace segments.
+fn elf() -> unit needs { native } {
+    code("7f454c46020101000000000000000000");
+    half(2);
+    half(if arm() {
+        183
+    } else {
+        62
+    });
+    word(1);
+    quad(4194480);
+    quad(64);
+    quad(0);
+    word(0);
+    half(64);
+    half(56);
+    half(2);
+    half(0);
+    half(0);
+    half(0);
+    word(1);
+    word(5);
+    quad(0);
+    quad(4194304);
+    quad(4194304);
+    quad(0);
+    quad(0);
+    quad(65536);
+    word(1);
+    word(6);
+    quad(0);
+    quad(268435456);
+    quad(268435456);
+    quad(0);
+    quad(33554432);
+    quad(65536);
+    ins("4989e7", "fc030091");
+    set(15, branch(true));
+    ins("31ffb83c0000000f05", "000080d2a80b80d2010000d4")
+}
+
+fn token(i: u64) -> u64 {
+    add(300000, mul(i, 3))
+}
+
+fn pos(i: u64) -> u64 needs { native } {
+    cell(token(i))
+}
+
+fn size(i: u64) -> u64 needs { native } {
+    getn(token(i), 1)
+}
+
+fn kind(i: u64) -> u64 needs { native } {
+    getn(token(i), 2)
+}
+
+fn tok(p: u64, n: u64, k: u64) -> unit needs { native } {
+    require(cell(4) < 65000, "too many tokens", sub(p, 10000));
+    inc(4);
+    let t = token(cell(4));
+    set(t, p);
+    put(t, 1, n);
+    put(t, 2, k)
+}
+
+fn cursor() -> u64 needs { native } {
+    cell(5)
+}
+
+fn offset() -> u64 needs { native } {
+    sub(pos(cursor()), 10000)
+}
+
+fn must(b: bool, s: bytes) -> unit needs { native } {
+    require(b, s, offset())
+}
+
+fn is_at(i: u64, s: bytes) -> bool needs { native } {
+    if size(i) != len(s) {
+        false
+    } else {
+        fold j in range(len(s)) with yes = true {
+            yes && getn(pos(i), j) == byte_or(s, j, 256)
+        }
+    }
+}
+
+fn same(i: u64, j: u64) -> bool needs { native } {
+    if size(i) != size(j) {
+        false
+    } else {
+        fold k in range(size(i)) with yes = true {
+            yes && getn(pos(i), k) == getn(pos(j), k)
+        }
+    }
+}
+
+fn at_word(s: bytes) -> bool needs { native } {
+    is_at(cursor(), s)
+}
+
+fn eat(s: bytes) -> bool needs { native } {
+    if at_word(s) {
+        inc(5);
+        true
+    } else {
+        false
+    }
+}
+
+fn need(s: bytes) -> unit needs { native } {
+    must(eat(s), s)
+}
+
+fn ident() -> u64 needs { native } {
+    let p = cursor();
+    must(kind(p) == 1, "expected identifier");
+    inc(5);
+    p
+}
+
+// Descriptors contain name token, address, packed parameter types, result,
+// required effects and arity. The self-hosted compiler has no symbol imports.
+fn fnbase(id: u64) -> u64 {
+    add(500000, mul(id, 6))
+}
+
+fn register(name: u64, address: u64, params: u64, ret: u64, caps: u64, count: u64) -> unit needs { native } {
+    must(cell(6) < 16384, "too many functions");
+    let p = fnbase(cell(6));
+    set(p, name);
+    put(p, 1, address);
+    put(p, 2, params);
+    put(p, 3, ret);
+    put(p, 4, caps);
+    put(p, 5, count);
+    inc(6)
+}
+
+fn builtin(name: bytes, params: u64, ret: u64, caps: u64, x64: bytes, a64: bytes) -> unit needs { native } {
+    let p = add(128, cell(12));
+    for i in range(len(name)) {
+        put(p, i, byte_or(name, i, 0))
+    };
+    set(12, add(cell(12), len(name)));
+    tok(p, len(name), 1);
+    let count = if params >= 100 {
+        3
+    } else {
+        if params >= 10 {
+            2
+        } else {
+            if params > 0 {
+                1
+            } else {
+                0
+            }
+        }
+    };
+    register(cell(4), pc(), params, ret, caps, count);
+    if count == 1 {
+        ins("488b442408", "e00340f9")
+    };
+    if count == 2 {
+        ins("488b442410488b4c2408", "e00b40f9e10340f9")
+    };
+    if count == 3 {
+        ins("488b442418488b4c2410488b542408", "e01340f9e10b40f9e20340f9")
+    };
+    ins(x64, a64);
+    ins("c3", "c0035fd6")
+}
+
+fn runtime() -> unit needs { native } {
+    builtin("wrap_add", 11, 1, 0, "4801c8", "0000018b");
+    builtin("wrap_sub", 11, 1, 0, "4829c8", "000001cb");
+    builtin("wrap_mul", 11, 1, 0, "480fafc1", "007c019b");
+    builtin("sat_add", 11, 1, 0, "4801c8730748c7c0ffffffff", "000001ab00309fda");
+    builtin("sat_sub", 11, 1, 0, "4829c8730231c0", "000001eb00209f9a");
+    // Strings are terminated by zero. Literals cannot contain NUL.
+    builtin("len", 3, 1, 0, "31d2803c1000740548ffc2ebf54889d0", "020080d2036862386300003442040091fdffff17e00302aa");
+    builtin("equal", 33, 2, 0, "8a103a11751148ffc048ffc184d275f0b801000000eb0231c0", "02144038231440385f00036b8100005482ffff35200080d202000014000080d2");
+    builtin("byte_or", 311, 1, 0, "0fb63885ff740d4885c9740b48ffc948ffc0ebec4889d74889f8", "0314403883000034810000b4210400d1fcffff17e30302aae00303aa");
+    // Bounded, zero-initialized workspace. An invalid slot terminates with exit 2.
+    builtin("cell", 1, 1, 1, "483d00004000720cbf02000000b83c0000000f05488b04c500000010", "0208a0d21f0002eb83000054400080d2a80b80d2010000d40200a2d2407860f8");
+    // Bounded, zero-initialized workspace. An invalid slot terminates with exit 2.
+    builtin("put_cell", 11, 1, 1, "483d00004000720cbf02000000b83c0000000f0548890cc5000000104889c8", "0208a0d21f0002eb83000054400080d2a80b80d2010000d40200a2d2417820f8e00301aa");
+    // The entry routine preserves the initial stack in r15 or x28.
+    builtin("argc", 0, 1, 8, "498b0748ffc8", "800340f9000400d1");
+    builtin("arg", 1, 3, 8, "498b0f48ffc94839c87307498b44c710eb05b807004000", "810340f9210400d11f0001eb82000054800f008b000840f9030000140008a0d2001c0091");
+    // read(0, ..., 1) returns byte or EOF sentinel 256.
+    builtin("read_byte", 0, 1, 3, "6a004889e631c031ffba010000000f05594885c0780bb800010000480f45c1eb0cbf02000000b83c0000000f05", "ff0f1ff8e1030091000080d2220080d2e80780d2010000d4e10741f81f0000f18b000054002080d22010809a04000014400080d2a80b80d2010000d4");
+    // write(1, ..., 1), checking for a short write.
+    builtin("emit_byte", 1, 1, 5, "504889e6bf01000000ba01000000b8010000000f05594883f801740cbf02000000b83c0000000f0531c0", "e00f1ff8e1030091200080d2220080d2080880d2010000d4ff4300911f0400f180000054400080d2a80b80d2010000d4000080d2");
+    // Open input or create an exclusive executable (0755), redirect stdin or stdout, close the old fd.
+    builtin("redirect", 31, 1, 17, "4883f90177454989c84889c74869f1c1000000baed010000b8020000000f054885c078274889c74c89c64839f77418b8210000000f054885c07810b8030000000f054885c0780431c0eb0cbf02000000b83c0000000f05", "3f0400f168030054e90301aae10300aa600c8092221880d2427c099ba33d80d2080780d2010000d41f0000f12b020054ea0300aa1f0009eb80010054e10309aa020080d2080380d2010000d41f0000f10b010054e0030aaa280780d2010000d41f0000f16b000054000080d204000014400080d2a80b80d2010000d4");
+    // Write the diagnostic and byte offset to stderr and exit 2.
+    builtin("fault", 31, 1, 1, "5131d2803c1000740548ffc2ebf54889c6bf02000000b8010000000f054839d0740cbf02000000b83c0000000f05b820000000504889e6bf02000000ba01000000b8010000000f05594883f801740cbf02000000b83c0000000f0531c0584883ec20488d742420b90a00000031d248f7f180c23048ffce88164885c075ee488d5424204829f2bf02000000b8010000000f054883c4204839d0740cbf02000000b83c0000000f05b80a000000504889e6bf02000000ba01000000b8010000000f05594883f801740cbf02000000b83c0000000f0531c0bf02000000b83c0000000f05", "e10f1ff8020080d2036862386300003442040091fdffff17e10300aa400080d2080880d2010000d41f0002eb80000054400080d2a80b80d2010000d4000480d2e00f1ff8e1030091400080d2220080d2080880d2010000d4ff4300911f0400f180000054400080d2a80b80d2010000d4000080d2e00741f8ff8300d1e1830091430180d20408c39a8580039ba5c0009125fc1f38e00304aa60ffffb5e2830091420001cb400080d2080880d2010000d4ff8300911f0002eb80000054400080d2a80b80d2010000d4400180d2e00f1ff8e1030091400080d2220080d2080880d2010000d4ff4300911f0400f180000054400080d2a80b80d2010000d4000080d2400080d2a80b80d2010000d4");
+    // Write an unsigned integer in decimal or a string.
+    builtin("write1", 1, 4, 4, "4883ec20488d742420b90a00000031d248f7f180c23048ffce88164885c075ee488d5424204829f2bf01000000b8010000000f054883c4204839d0740cbf02000000b83c0000000f05", "ff8300d1e1830091430180d20408c39a8580039ba5c0009125fc1f38e00304aa60ffffb5e2830091420001cb200080d2080880d2010000d4ff8300911f0002eb80000054400080d2a80b80d2010000d4");
+    builtin("print1", 1, 4, 4, "4883ec20488d742420b90a00000031d248f7f180c23048ffce88164885c075ee488d5424204829f2bf01000000b8010000000f054883c4204839d0740cbf02000000b83c0000000f05b80a000000504889e6bf01000000ba01000000b8010000000f05594883f801740cbf02000000b83c0000000f0531c0", "ff8300d1e1830091430180d20408c39a8580039ba5c0009125fc1f38e00304aa60ffffb5e2830091420001cb200080d2080880d2010000d4ff8300911f0002eb80000054400080d2a80b80d2010000d4400180d2e00f1ff8e1030091200080d2220080d2080880d2010000d4ff4300911f0400f180000054400080d2a80b80d2010000d4000080d2");
+    // Write an unsigned integer in decimal or a string.
+    builtin("write3", 3, 4, 4, "31d2803c1000740548ffc2ebf54889c6bf01000000b8010000000f054839d0740cbf02000000b83c0000000f05", "020080d2036862386300003442040091fdffff17e10300aa200080d2080880d2010000d41f0002eb80000054400080d2a80b80d2010000d4");
+    builtin("print3", 3, 4, 4, "31d2803c1000740548ffc2ebf54889c6bf01000000b8010000000f054839d0740cbf02000000b83c0000000f05b80a000000504889e6bf01000000ba01000000b8010000000f05594883f801740cbf02000000b83c0000000f0531c0", "020080d2036862386300003442040091fdffff17e10300aa200080d2080880d2010000d41f0002eb80000054400080d2a80b80d2010000d4400180d2e00f1ff8e1030091200080d2220080d2080880d2010000d4ff4300911f0400f180000054400080d2a80b80d2010000d4000080d2");
+}
+
+fn binary(op: u64) -> unit needs { native } {
+    pop_left();
+    if is_at(op, "+") {
+        ins("4801c8", "2000008b")
+    };
+    if is_at(op, "-") {
+        ins("4829c14889c8", "200000cb")
+    };
+    if is_at(op, "*") {
+        ins("480fafc1", "207c009b")
+    };
+    if is_at(op, "/") {
+        ins("4889c74889c831d248f7f7", "2008c09a")
+    };
+    if is_at(op, "%") {
+        ins("4889c74889c831d248f7f74889d0", "2208c09a4084009b")
+    };
+    if is_at(op, "&") {
+        ins("4821c8", "2000008a")
+    };
+    if is_at(op, "|") {
+        ins("4809c8", "200000aa")
+    };
+    if is_at(op, "^") {
+        ins("4831c8", "200000ca")
+    };
+    if is_at(op, "==") {
+        ins("4839c10f94c00fb6c0", "3f0000ebe0179f9a")
+    };
+    if is_at(op, "!=") {
+        ins("4839c10f95c00fb6c0", "3f0000ebe0079f9a")
+    };
+    if is_at(op, ">") {
+        ins("4839c10f97c00fb6c0", "3f0000ebe0979f9a")
+    };
+    if is_at(op, "<") {
+        ins("4839c10f92c00fb6c0", "3f0000ebe0279f9a")
+    };
+    if is_at(op, ">=") {
+        ins("4839c10f93c00fb6c0", "3f0000ebe0379f9a")
+    };
+    if is_at(op, "<=") {
+        ins("4839c10f96c00fb6c0", "3f0000ebe0879f9a")
+    };
+}
+
+fn prologue() -> unit needs { native } {
+    ins("554889e54881ec00020000", "fd7bbfa9fd030091ff0310d1")
+}
+
+fn epilogue() -> unit needs { native } {
+    ins("c9c3", "bf030091fd7bc1a8c0035fd6")
+}
+
+// Lex once, preserving source spans. The byte value 256 means EOF.
+fn alpha(c: u64) -> bool {
+    (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95
+}
+
+fn decimal(c: u64) -> bool {
+    c >= 48 && c <= 57
+}
+
+fn read_input() -> unit needs { native, stdin } {
+    for i in range(262145) {
+        if cell(3) == 0 {
+            let c = read_byte();
+            if c == 256 {
+                set(3, add(i, 1))
+            } else {
+                require(c > 0 && i < 262144, "invalid or oversized source", i);
+                put(10000, i, c)
+            }
+        }
+    }
+}
+
+fn lex_byte(p: u64) -> unit needs { native } {
+    let c = cell(p);
+    let next = getn(p, 1);
+    let mode = cell(20);
+    if mode == 5 {
+        if c == 10 {
+            set(20, 0)
+        }
+    } else {
+        if mode == 6 {
+            set(20, 0)
+        } else {
+            if mode == 3 || mode == 4 {
+                inc(add(token(cell(4)), 1));
+                set(20, if mode == 4 {
+                    3
+                } else {
+                    if c == 34 {
+                        0
+                    } else {
+                        if c == 92 {
+                            4
+                        } else {
+                            3
+                        }
+                    }
+                })
+            } else {
+                if (mode == 1 && (alpha(c) || decimal(c))) || (mode == 2 && decimal(c)) {
+                    inc(add(token(cell(4)), 1))
+                } else {
+                    set(20, 0);
+                    if c == 47 && next == 47 {
+                        set(20, 5)
+                    } else {
+                        if alpha(c) || decimal(c) || c == 34 {
+                            let k = if c == 34 {
+                                3
+                            } else {
+                                if decimal(c) {
+                                    2
+                                } else {
+                                    1
+                                }
+                            };
+                            tok(p, 1, k);
+                            set(20, k)
+                        } else {
+                            if c != 32 && c != 10 && c != 13 && c != 9 {
+                                let pair = (next == 61 && (c == 33 || c == 61 || c == 60 || c == 62)) || (c == 45 && next == 62) || ((c == 124 || c == 38) && c == next);
+                                tok(p, if pair {
+                                    2
+                                } else {
+                                    1
+                                }, 4);
+                                if pair {
+                                    set(20, 6)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn lex() -> unit needs { native } {
+    set(5, add(cell(4), 1));
+    for j in range(sub(cell(3), 1)) {
+        lex_byte(add(10000, j))
+    };
+    tok(add(9999, cell(3)), 0, 0);
+    must(cell(20) != 3 && cell(20) != 4, "unterminated string")
+}
+
+fn number(t: u64) -> u64 needs { native } {
+    fold i in range(size(t)) with n = 0 {
+        let d = digit(getn(pos(t), i));
+        must(n < 1844674407370955161 || (n == 1844674407370955161 && d <= 5), "integer overflow");
+        add(mul(n, 10), d)
+    }
+}
+
+fn literal(t: u64) -> unit needs { native } {
+    let go = branch(false);
+    let address = add(pc(), 4194304);
+    set(21, 0);
+    for i in range(sub(size(t), 2)) {
+        let c = getn(pos(t), add(i, 1));
+        if cell(21) == 1 {
+            must(c == 110 || c == 114 || c == 116 || c == 34 || c == 92, "unsupported escape");
+            emit(if c == 110 {
+                10
+            } else {
+                if c == 114 {
+                    13
+                } else {
+                    if c == 116 {
+                        9
+                    } else {
+                        c
+                    }
+                }
+            });
+            set(21, 0)
+        } else {
+            if c == 92 {
+                set(21, 1)
+            } else {
+                must(c >= 32, "invalid string byte");
+                emit(c)
+            }
+        }
+    };
+    emit(0);
+    for pad in range(sub(4, pc() % 4) % 4) {
+        emit(0)
+    };
+    resolve(go);
+    immediate(address)
+}
+
+fn find_fn(name: u64) -> u64 needs { native } {
+    fold i in range(cell(6)) with result = 0 {
+        let d = fnbase(i);
+        if same(cell(d), name) {
+            d
+        } else {
+            result
+        }
+    }
+}
+
+fn variable(i: u64) -> u64 {
+    add(600000, mul(i, 3))
+}
+
+fn lookup(name: u64) -> u64 needs { native } {
+    fold i in range(cell(7)) with found = 0 {
+        let q = variable(i);
+        if cell(q) != 0 && same(cell(q), name) {
+            q
+        } else {
+            found
+        }
+    }
+}
+
+fn bind(name: u64, t: u64, slot: u64) -> unit needs { native } {
+    must(cell(7) < 64 && (name == 0 || lookup(name) == 0), "invalid or shadowed binding");
+    let q = variable(cell(7));
+    set(q, name);
+    put(q, 1, t);
+    put(q, 2, slot);
+    inc(7)
+}
+
+fn typename() -> u64 needs { native } {
+    if eat("u64") {
+        1
+    } else {
+        if eat("bool") {
+            2
+        } else {
+            if eat("bytes") {
+                3
+            } else {
+                need("unit");
+                4
+            }
+        }
+    }
+}
+
+fn capability() -> u64 needs { native } {
+    if eat("native") {
+        1
+    } else {
+        if eat("stdin") {
+            2
+        } else {
+            if eat("stdout") {
+                4
+            } else {
+                if eat("args") {
+                    8
+                } else {
+                    need("fs");
+                    16
+                }
+            }
+        }
+    }
+}
+
+fn effects() -> u64 needs { native } {
+    if eat("needs") {
+        need("{");
+        let mask = fold i in range(5) with mask = 0 {
+            if at_word("}") {
+                mask
+            } else {
+                if i != 0 {
+                    need(",")
+                };
+                let bit = capability();
+                must((mask & bit) == 0, "duplicate effect");
+                mask | bit
+            }
+        };
+        need("}");
+        mask
+    } else {
+        0
+    }
+}
+
+// Continuations make the parser iterative. A frame owns a state and its
+// scratch slots. Pop returns the expression type in cell 9 and range in 17..18.
+fn frame() -> u64 needs { native } {
+    add(700000, mul(cell(8), 16))
+}
+
+fn f(k: u64) -> u64 needs { native } {
+    getn(frame(), k)
+}
+
+fn save(k: u64, x: u64) -> unit needs { native } {
+    put(frame(), k, x)
+}
+
+fn state(n: u64) -> unit needs { native } {
+    save(0, n)
+}
+
+fn enter(n: u64) -> unit needs { native } {
+    must(cell(8) < 512, "nesting limit");
+    inc(8);
+    state(n)
+}
+
+fn result_type(t: u64) -> unit needs { native } {
+    set(9, t);
+    set(17, 0);
+    set(18, 18446744073709551615)
+}
+
+fn finish(t: u64) -> unit needs { native } {
+    result_type(t);
+    dec(8)
+}
+
+fn expr(minimum: u64) -> unit needs { native } {
+    enter(1);
+    save(1, minimum)
+}
+
+fn block() -> unit needs { native } {
+    need("{");
+    enter(10);
+    save(1, cell(7))
+}
+
+fn header() -> unit needs { native } {
+    let exported = eat("export");
+    need("fn");
+    let name = ident();
+    must(find_fn(name) == 0 && !is_at(name, "print") && !is_at(name, "write"), "duplicate function");
+    need("(");
+    set(7, 0);
+    let signature = fold i in range(16) with sig = 0 {
+        if at_word(")") {
+            sig
+        } else {
+            if i != 0 {
+                need(",")
+            };
+            let key = ident();
+            need(":");
+            let t = typename();
+            must(t != 4, "unit argument");
+            bind(key, t, 0);
+            add(mul(sig, 10), t)
+        }
+    };
+    need(")");
+    need("->");
+    let ret = typename();
+    let caps = effects();
+    must(!exported || caps == 0, "export must be pure");
+    let n = cell(7);
+    for j in range(n) {
+        put(variable(j), 2, add(128, sub(sub(n, j), 1)))
+    };
+    if is_at(name, "main") {
+        must(n == 0 && ret == 4 && !exported, "expected fn main() -> unit");
+        set(11, pc())
+    };
+    set(10, caps);
+    enter(40);
+    save(1, name);
+    save(2, pc());
+    save(3, signature);
+    save(4, ret);
+    save(5, n);
+    prologue();
+    block()
+}
+
+fn prec() -> u64 needs { native } {
+    if at_word("||") {
+        1
+    } else {
+        if at_word("&&") {
+            2
+        } else {
+            if at_word("==") || at_word("!=") {
+                3
+            } else {
+                if at_word("<") || at_word(">") || at_word("<=") || at_word(">=") {
+                    4
+                } else {
+                    if at_word("|") {
+                        5
+                    } else {
+                        if at_word("^") {
+                            6
+                        } else {
+                            if at_word("&") {
+                                7
+                            } else {
+                                if at_word("+") || at_word("-") {
+                                    8
+                                } else {
+                                    if at_word("*") || at_word("/") || at_word("%") {
+                                        9
+                                    } else {
+                                        0
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn compare_type(op: u64, t: u64) -> unit needs { native } {
+    must(t == cell(9), "operator type mismatch");
+    if is_at(op, "==") || is_at(op, "!=") {
+        must(t == 1 || t == 2, "invalid comparison")
+    } else {
+        must(t == 1, "expected u64")
+    }
+}
+
+fn infix() -> unit needs { native } {
+    let priority = prec();
+    if priority < f(1) {
+        dec(8)
+    } else {
+        let op = cursor();
+        inc(5);
+        save(2, op);
+        save(3, cell(9));
+        save(4, priority);
+        save(5, cell(17));
+        save(6, cell(18));
+        if priority < 3 {
+            must(cell(9) == 2, "logical operator expects bool");
+            save(7, condition(priority == 1))
+        } else {
+            push_value()
+        };
+        state(3);
+        expr(add(priority, 1))
+    }
+}
+
+fn apply_operator() -> unit needs { native } {
+    let op = f(2);
+    let priority = f(4);
+    if priority < 3 {
+        must(cell(9) == 2, "logical operator expects bool");
+        resolve(f(7));
+        result_type(2)
+    } else {
+        compare_type(op, f(3));
+        let lo = cell(17);
+        let hi = cell(18);
+        result_type(if priority <= 4 {
+            2
+        } else {
+            1
+        });
+        if is_at(op, "/") || is_at(op, "%") {
+            must(lo > 0, "possible division by zero")
+        };
+        if is_at(op, "+") {
+            must(add(f(6), hi) >= hi, "possible addition overflow");
+            set(17, add(f(5), lo));
+            set(18, add(f(6), hi))
+        };
+        if is_at(op, "-") {
+            must(f(5) >= hi, "possible underflow");
+            set(17, sub(f(5), hi));
+            set(18, sub(f(6), lo))
+        };
+        if is_at(op, "*") {
+            must(hi == 0 || f(6) == 0 || (hi <= 4294967295 && f(6) <= 4294967295), "possible multiplication overflow");
+            set(17, mul(f(5), lo));
+            set(18, mul(f(6), hi))
+        };
+        if is_at(op, "%") {
+            set(18, sub(hi, 1))
+        };
+        if is_at(op, "&") {
+            set(18, if f(6) < hi {
+                f(6)
+            } else {
+                hi
+            })
+        };
+        binary(op)
+    };
+    state(2)
+}
+
+// User functions and primitives use exactly the same call and capability checks.
+fn by_label(s: bytes) -> u64 needs { native } {
+    fold i in range(cell(6)) with value = 0 {
+        let d = fnbase(i);
+        if is_at(cell(d), s) {
+            d
+        } else {
+            value
+        }
+    }
+}
+
+fn callee(t: u64, sig: u64) -> u64 needs { native } {
+    if is_at(t, "print") || is_at(t, "write") {
+        must(sig == 1 || sig == 3, "expected bytes or u64");
+        if is_at(t, "print") {
+            by_label(if sig == 1 {
+                "print1"
+            } else {
+                "print3"
+            })
+        } else {
+            by_label(if sig == 1 {
+                "write1"
+            } else {
+                "write3"
+            })
+        }
+    } else {
+        find_fn(t)
+    }
+}
+
+fn invoke() -> unit needs { native } {
+    let d = callee(f(2), f(3));
+    must(d != 0, "unknown or forward function");
+    must(getn(d, 2) == f(3) && getn(d, 5) == f(4), "invalid arguments");
+    let caps = getn(d, 4);
+    must((caps & cell(10)) == caps, "missing effect");
+    jump(getn(d, 1), true);
+    discard(f(4));
+    result_type(getn(d, 3));
+    state(2)
+}
+
+fn argument() -> unit needs { native } {
+    must(f(4) < 16 && cell(9) != 4, "invalid argument");
+    push_value();
+    save(3, add(mul(f(3), 10), cell(9)));
+    save(4, add(f(4), 1));
+    if eat(",") {
+        expr(1)
+    } else {
+        need(")");
+        invoke()
+    }
+}
+
+fn simple(t: u64) -> unit needs { native } {
+    inc(5);
+    if kind(t) == 2 {
+        let x = number(t);
+        immediate(x);
+        result_type(1);
+        set(17, x);
+        set(18, x)
+    } else {
+        if kind(t) == 3 {
+            literal(t);
+            result_type(3)
+        } else {
+            if is_at(t, "true") || is_at(t, "false") {
+                immediate(if is_at(t, "true") {
+                    1
+                } else {
+                    0
+                });
+                result_type(2)
+            } else {
+                must(kind(t) == 1, "expected expression");
+                if eat("(") {
+                    save(2, t);
+                    save(3, 0);
+                    save(4, 0);
+                    if eat(")") {
+                        invoke()
+                    } else {
+                        state(6);
+                        expr(1)
+                    }
+                } else {
+                    let v = lookup(t);
+                    must(v != 0, "unknown binding");
+                    local(getn(v, 2), false);
+                    result_type(getn(v, 1))
+                }
+            }
+        }
+    }
+}
+
+fn prefix() -> unit needs { native } {
+    state(2);
+    if eat("!") {
+        state(4);
+        expr(10)
+    } else {
+        if eat("(") {
+            state(5);
+            expr(1)
+        } else {
+            if eat("if") {
+                state(7);
+                expr(1)
+            } else {
+                if at_word("for") || at_word("fold") {
+                    let accum = eat("fold");
+                    if !accum {
+                        need("for")
+                    };
+                    save(2, ident());
+                    save(3, cell(7));
+                    save(4, if accum {
+                        1
+                    } else {
+                        0
+                    });
+                    need("in");
+                    need("range");
+                    need("(");
+                    state(20);
+                    expr(1)
+                } else {
+                    simple(cursor())
+                }
+            }
+        }
+    }
+}
+
+fn conditional(s: u64) -> unit needs { native } {
+    if s == 7 {
+        must(cell(9) == 2, "expected bool");
+        save(2, condition(false));
+        state(8);
+        block()
+    } else {
+        if s == 8 {
+            if eat("else") {
+                save(3, cell(9));
+                save(4, branch(false));
+                resolve(f(2));
+                state(9);
+                block()
+            } else {
+                must(cell(9) == 4, "missing else");
+                resolve(f(2));
+                state(2)
+            }
+        } else {
+            must(cell(9) == f(3), "branches have different types");
+            result_type(cell(9));
+            resolve(f(4));
+            state(2)
+        }
+    }
+}
+
+fn statements(s: u64) -> unit needs { native } {
+    if s == 10 {
+        if eat("}") {
+            set(7, f(1));
+            finish(4)
+        } else {
+            if eat("let") {
+                save(2, ident());
+                save(3, if eat(":") {
+                    typename()
+                } else {
+                    0
+                });
+                need("=");
+                state(11)
+            } else {
+                state(12)
+            };
+            expr(1)
+        }
+    } else {
+        if s == 11 {
+            must(f(3) == 0 || f(3) == cell(9), "binding type mismatch");
+            let slot = cell(7);
+            bind(f(2), cell(9), slot);
+            local(slot, true);
+            need(";");
+            state(10)
+        } else {
+            if eat(";") {
+                must(cell(9) == 4, "unused expression");
+                state(10)
+            } else {
+                need("}");
+                set(7, f(1));
+                dec(8)
+            }
+        }
+    }
+}
+
+fn loop_start() -> unit needs { native } {
+    let index = f(3);
+    bind(f(2), 1, index);
+    bind(0, 1, add(index, 1));
+    if f(4) == 1 {
+        must(cell(9) == 1 || cell(9) == 2, "invalid accumulator");
+        save(8, cell(9));
+        bind(f(5), cell(9), add(index, 2));
+        local(add(index, 2), true)
+    };
+    immediate(0);
+    local(index, true);
+    save(6, pc());
+    local(add(index, 1), false);
+    push_value();
+    local(index, false);
+    pop_left();
+    ins("4839c80f92c0480fb6c0", "1f0001ebe0279f9a");
+    save(7, condition(false));
+    state(22);
+    block()
+}
+
+fn loops(s: u64) -> unit needs { native } {
+    let index = f(3);
+    if s == 20 {
+        must(cell(9) == 1 && index <= 61, "invalid range");
+        need(")");
+        local(add(index, 1), true);
+        if f(4) == 1 {
+            need("with");
+            save(5, ident());
+            need("=");
+            state(21);
+            expr(1)
+        } else {
+            loop_start()
+        }
+    } else {
+        if s == 21 {
+            loop_start()
+        } else {
+            if f(4) == 1 {
+                must(cell(9) == f(8), "fold type changed");
+                local(add(index, 2), true)
+            } else {
+                must(cell(9) == 4, "for requires unit")
+            };
+            local(index, false);
+            ins("48ffc0", "00040091");
+            local(index, true);
+            jump(f(6), false);
+            resolve(f(7));
+            if f(4) == 1 {
+                local(add(index, 2), false)
+            };
+            result_type(cell(9));
+            set(7, index);
+            state(2)
+        }
+    }
+}
+
+fn step() -> unit needs { native } {
+    let s = f(0);
+    if s == 1 {
+        prefix()
+    };
+    if s == 2 {
+        infix()
+    };
+    if s == 3 {
+        apply_operator()
+    };
+    if s == 4 {
+        must(cell(9) == 2, "negation expects bool");
+        ins("4883f001", "000040d2");
+        state(2)
+    };
+    if s == 5 {
+        need(")");
+        state(2)
+    };
+    if s == 6 {
+        argument()
+    };
+    if s >= 7 && s <= 9 {
+        conditional(s)
+    };
+    if s >= 10 && s <= 12 {
+        statements(s)
+    };
+    if s >= 20 && s <= 22 {
+        loops(s)
+    };
+    if s == 40 {
+        must(cell(9) == f(4), "return type mismatch");
+        epilogue();
+        register(f(1), f(2), f(3), f(4), cell(10), f(5));
+        dec(8)
+    }
+}
+
+fn compile() -> unit needs { native } {
+    elf();
+    runtime();
+    lex();
+    for turn in range(mul(cell(4), 12)) {
+        if cell(8) == 0 {
+            if cursor() < cell(4) {
+                header()
+            }
+        } else {
+            step()
+        }
+    };
+    must(cell(8) == 0 && cursor() == cell(4), "incomplete program");
+    must(cell(11) != 0, "missing main");
+    link(cell(15), cell(11), true);
+    patch(96, pc());
+    patch(104, pc())
+}
+
+fn main() -> unit needs { native, args, fs, stdin, stdout } {
+    let checking = equal(arg(0), "check");
+    let building = equal(arg(0), "build");
+    require(argc() == 0 || (checking && argc() == 2) || (building && (argc() == 4 || argc() == 6) && equal(arg(2), "-o")), "usage: oil build source -o destination [--target linux-arm64] or oil check source", 0);
+    if argc() == 6 {
+        require(equal(arg(4), "--target") && (equal(arg(5), "linux-x64") || equal(arg(5), "linux-arm64")), "unsupported target", 0);
+        if equal(arg(5), "linux-arm64") {
+            set(2, 1)
+        }
+    };
+    if argc() != 0 {
+        let input = redirect(arg(1), 0);
+    };
+    read_input();
+    compile();
+    if !checking {
+        if building {
+            let output = redirect(arg(3), 1);
+        };
+        for j in range(pc()) {
+            let sent = emit_byte(getn(1000000, j));
+        }
+    }
+}
