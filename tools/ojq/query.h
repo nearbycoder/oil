@@ -130,6 +130,47 @@ static o_num o_jq_option(o_bytes name, o_bytes key, o_bytes value) {
     return 0;
 }
 
+static void oq_debug(void *context, jv value) {
+    (void)context;
+    int flags = oq.printing & (JV_PRINT_ASCII | JV_PRINT_SORTED | JV_PRINT_COLOR);
+    jv_dumpf(JV_ARRAY(jv_string("DEBUG:"), value), stderr, flags);
+    fputc('\n', stderr);
+}
+
+static void oq_stderr(void *context, jv value) {
+    (void)context;
+    if (jv_get_kind(value) == JV_KIND_STRING) {
+        fwrite(jv_string_value(value), 1, jv_string_length_bytes(jv_copy(value)), stderr);
+        jv_free(value);
+    } else {
+        jv_dumpf(value, stderr, 0);
+    }
+}
+
+static int oq_halt_status(void) {
+    jv code = jq_get_exit_code(oq.vm);
+    jv message = jq_get_error_message(oq.vm);
+    int status = 0;
+    if (jv_get_kind(code) == JV_KIND_NUMBER) {
+        double n = jv_number_value(code);
+        // Convert only in range, including for NaN and infinity. Shell exit
+        // codes retain the low eight bits of the magnitude.
+        if (n >= -INT_MAX && n <= INT_MAX)
+            status = abs((int)n) & 255;
+    }
+    jv_free(code);
+    jv_kind kind = jv_get_kind(message);
+    if (kind == JV_KIND_STRING) {
+        oq_stderr(NULL, message);
+    } else if (kind != JV_KIND_INVALID && kind != JV_KIND_NULL) {
+        jv_dumpf(message, stderr, 0);
+        fputc('\n', stderr);
+    } else {
+        jv_free(message);
+    }
+    return status;
+}
+
 static o_num o_jq_init(o_bytes filter) {
     if (oq.error)
         return oq.error;
@@ -187,6 +228,8 @@ static o_num o_jq_init(o_bytes filter) {
     oq.printing |= oq.indent_set ? oq.indent : JV_PRINT_INDENT_FLAGS(2);
     if (oq.color > 0 || (!oq.color && isatty(STDOUT_FILENO) && !getenv("NO_COLOR")))
         oq.printing |= JV_PRINT_COLOR;
+    jq_set_debug_cb(oq.vm, oq_debug, NULL);
+    jq_set_stderr_cb(oq.vm, oq_stderr, NULL);
     jq_set_input_cb(oq.vm, jq_util_input_next_input_cb, oq.input);
     return 0;
 }
@@ -208,9 +251,17 @@ static int oq_run(jv doc) {
     for (;;) {
         jv value = jq_next(oq.vm);
         if (!jv_is_valid(value)) {
+            if (jq_halted(oq.vm)) {
+                jv_free(value);
+                return oq_halt_status();
+            }
             if (jv_invalid_has_msg(jv_copy(value))) {
                 jv message = jv_invalid_get_msg(value);
-                fputs("ojq: error: ", stderr);
+                jv at = jq_util_input_get_position(oq.vm);
+                fprintf(stderr, "ojq: error (at %s)%s: ",
+                        jv_get_kind(at) == JV_KIND_STRING ? jv_string_value(at) : "<unknown>",
+                        jv_get_kind(message) == JV_KIND_STRING ? "" : " (not a string)");
+                jv_free(at);
                 if (jv_get_kind(message) == JV_KIND_STRING) {
                     fputs(jv_string_value(message), stderr);
                     jv_free(message);
@@ -277,9 +328,11 @@ static o_num o_jq_finish(void) {
         }
         if (jq_util_input_errors(oq.input))
             status = 2;
-        if (status == 0 && oq.exit_status)
+        if (status == 0 && oq.exit_status && !jq_halted(oq.vm))
             status = oq.last;
     }
+    if (fflush(stdout) || ferror(stdout))
+        status = 2;
     if (oq.vm)
         jq_teardown(&oq.vm);
     if (oq.input)

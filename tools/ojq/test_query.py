@@ -25,7 +25,7 @@ def main():
         )
         count = 0
 
-        def compare(query, data="", flags=(), files=()):
+        def compare(query, data="", flags=(), files=(), *, check_stderr=False):
             nonlocal count
             options = []
             native = []
@@ -54,7 +54,11 @@ def main():
                 )
                 if b"Sanitizer" in proc.stderr or b"runtime error:" in proc.stderr:
                     raise RuntimeError(proc.stderr.decode())
-                return proc.returncode, proc.stdout
+                return (
+                    proc.returncode,
+                    proc.stdout,
+                    proc.stderr.replace(b"ojq:", b"jq:") if check_stderr else None,
+                )
 
             ref = run(["jq", *native, *([] if from_file else [query]), *positional])
             got = run([binary, *options, "--", query])
@@ -113,6 +117,22 @@ def main():
         compare("", "5", [("from-file", "absent.jq")])
         (path / "math.jq").write_text("def twice: . * 2;")
         compare('include "math"; twice', "4", [("library-path", ".")])
+        for query in (
+            "halt",
+            "halt_error(25)",
+            "halt_error(0)",
+            "halt_error(-4)",
+            "halt_error(260)",
+            "stderr",
+            "debug",
+            'error("oops")',
+            'error({"key":.})',
+        ):
+            compare(query, '"test"\n3\n', ["exit-status"], check_stderr=True)
+        compare("debug", '"λ"', ["ascii-output"], check_stderr=True)
+        compare("halt_error(42)", "3", check_stderr=True)
+        compare('error("failure")', flags=["null-input"], check_stderr=True)
+        compare(".[]", "false [1] 0", check_stderr=True)
         print(f"libjq adapter passed {count} jq comparisons")
 
 
