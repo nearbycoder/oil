@@ -14,7 +14,7 @@ PT_LOAD = 1
 PF_X, PF_W, PF_R = 1, 2, 4
 
 
-def check_elf(image, target):
+def check_elf(image, target, *, pixels=False):
     """Raise ValueError for a malformed image or a mismatch with Oil's ABI."""
     if len(image) < ELF.size:
         raise ValueError("truncated ELF header")
@@ -63,7 +63,8 @@ def check_elf(image, target):
         raise ValueError("overlapping file ranges")
     if code.offset or code.filesz != len(image) or code.memsz != code.filesz:
         raise ValueError("executable mapping must cover exactly the file")
-    if workspace.offset or workspace.filesz or workspace.memsz != 40 * 1024 * 1024 + 8:
+    memory = (40 + (64 if pixels else 0)) * 1024 * 1024 + 8
+    if workspace.offset or workspace.filesz or workspace.memsz != memory:
         raise ValueError("expected a zero-filled workspace, snapshot cursor and arena")
     if (code.vaddr, workspace.vaddr) != (0x400000, 0x10000000):
         raise ValueError("unexpected load addresses")
@@ -78,10 +79,11 @@ def check_elf(image, target):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("target", choices=MACHINES)
+    parser.add_argument("--pixels", action="store_true")
     parser.add_argument("images", type=Path, nargs="+")
     args = parser.parse_args()
     for path in args.images:
         try:
-            check_elf(path.read_bytes(), args.target)
+            check_elf(path.read_bytes(), args.target, pixels=args.pixels)
         except (OSError, ValueError) as error:
             parser.exit(1, f"{path}: {error}\n")

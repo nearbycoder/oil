@@ -546,7 +546,7 @@ fn register(name: u64, address: u64, params: u64, ret: u64, caps: u64, count: u6
     inc(6)
 }
 
-fn builtin(name: bytes, params: u64, ret: u64, caps: u64, x64: bytes, a64: bytes) -> unit needs { native, args, stdout } {
+fn builtin_type(name: bytes, params: u64, ret: u64, caps: u64, address: u64) -> u64 needs { native, args, stdout } {
     let p = add(128, cell(12));
     for i in range(len(name)) {
         put(p, i, byte_or(name, i, 0))
@@ -566,7 +566,17 @@ fn builtin(name: bytes, params: u64, ret: u64, caps: u64, x64: bytes, a64: bytes
             }
         }
     };
-    register(cell(4), pc(), params, ret, caps, count);
+    register(cell(4), address, params, ret, caps, count);
+    count
+}
+
+// Address zero identifies operations with no callable code in the image.
+fn inline_builtin(name: bytes, params: u64, ret: u64, caps: u64) -> unit needs { native, args, stdout } {
+    let count = builtin_type(name, params, ret, caps, 0);
+}
+
+fn builtin(name: bytes, params: u64, ret: u64, caps: u64, x64: bytes, a64: bytes) -> unit needs { native, args, stdout } {
+    let count = builtin_type(name, params, ret, caps, pc());
     if count == 1 {
         ins("488b442408", "e00340f9")
     };
@@ -632,21 +642,24 @@ fn runtime() -> unit needs { native, args, stdout } {
     builtin("bytes_remaining", 0, 1, 1, "b800008000482b042500000012", "0010a0d20140a2d2210040f9000001cb");
     // Pack the low bytes of up to 4096 consecutive slots. Retry a partial write.
     builtin("write_cells", 11, 1, 5, "4881f900100000775149c7c0000040004929c84c39c077424881ec00100000488d34c50000001031d24839ca740b8a04d688041448ffc2ebf04889e6bf010000004885d27420b8010000000f054885c07e084829c24801c6ebe7bf02000000b83c0000000f054881c40010000031c0", "3f0440f1280300540208a0d2420001cb1f0002eba8020054ff0740d10300a2d2630c008b020080d25f0001eba000005464844038e46b223842040091fbffff17e1030091820100b4080880d2200080d2010000d41f0000f18d000054420000cb2100008bf8ffff17400080d2a80b80d2010000d4ff074091000080d2");
-    builtin("wrap_add", 11, 1, 0, "4801c8", "0000018b");
-    builtin("wrap_sub", 11, 1, 0, "4829c8", "000001cb");
-    builtin("wrap_mul", 11, 1, 0, "480fafc1", "007c019b");
-    builtin("sat_add", 11, 1, 0, "4801c8730748c7c0ffffffff", "000001ab00309fda");
-    builtin("sat_sub", 11, 1, 0, "4829c8730231c0", "000001eb00209f9a");
+    inline_builtin("wrap_add", 11, 1, 0);
+    inline_builtin("wrap_sub", 11, 1, 0);
+    inline_builtin("wrap_mul", 11, 1, 0);
+    inline_builtin("sat_add", 11, 1, 0);
+    inline_builtin("sat_sub", 11, 1, 0);
     // Strings are terminated by zero. Literals cannot contain NUL.
     builtin("len", 3, 1, 0, "31d2803c1000740548ffc2ebf54889d0", "020080d2036862386300003442040091fdffff17e00302aa");
     builtin("equal", 33, 2, 0, "8a103a11751148ffc048ffc184d275f0b801000000eb0231c0", "02144038231440385f00036b8100005482ffff35200080d202000014000080d2");
     builtin("byte_or", 311, 1, 0, "0fb63885ff740d4885c9740b48ffc948ffc0ebec4889d74889f8", "0314403883000034810000b4210400d1fcffff17e30302aae00303aa");
     // Bounded, zero-initialized workspace. An invalid slot terminates with exit 2.
-    builtin("cell", 1, 1, 1, "483d00004000720cbf02000000b83c0000000f05488b04c500000010", "0208a0d21f0002eb83000054400080d2a80b80d2010000d40200a2d2407860f8");
+    inline_builtin("pixel_capacity", 0, 1, 0);
+    inline_builtin("pixel_load", 1, 1, 1);
+    inline_builtin("pixel_store", 11, 1, 1);
+    inline_builtin("cell", 1, 1, 1);
     // Bounded, zero-initialized workspace. An invalid slot terminates with exit 2.
-    builtin("put_cell", 11, 1, 1, "483d00004000720cbf02000000b83c0000000f0548890cc5000000104889c8", "0208a0d21f0002eb83000054400080d2a80b80d2010000d40200a2d2417820f8e00301aa");
+    inline_builtin("put_cell", 11, 1, 1);
     // The entry routine preserves the initial stack in r15 or x28.
-    builtin("argc", 0, 1, 8, "498b0748ffc8", "800340f9000400d1");
+    inline_builtin("argc", 0, 1, 8);
     builtin("arg", 1, 3, 8, "498b0f48ffc94839c87307498b44c710eb05b807004000", "810340f9210400d11f0001eb82000054800f008b000840f9030000140008a0d2001c0091");
     // read(0, ..., 1) returns byte or EOF sentinel 256.
     builtin("read_byte", 0, 1, 3, "6a004889e631c031ffba010000000f05594885c0780bb800010000480f45c1eb0cbf02000000b83c0000000f05", "ff0f1ff8e1030091000080d2220080d2e80780d2010000d4e10741f81f0000f18b000054002080d22010809a04000014400080d2a80b80d2010000d4");
@@ -1442,7 +1455,26 @@ fn callee(t: u64, sig: u64) -> u64 needs { native, args, stdout } {
 
 // Arguments evaluate left to right. The final operand is already in rax
 // or x0, so a two-input intrinsic only needs to pop its first operand.
-fn inline_call(name: u64) -> bool needs { native, args, stdout } {
+fn pixel_access(store: bool) -> unit needs { native, args, stdout } {
+    // The optional array starts after the private byte arena at 0x12800008.
+    // Only generated code that touches it extends the zero-fill segment.
+    set(45, 1);
+    if store {
+        pop_left();
+        ins("4881f9000000017205", "0220a0d23f0002eb43000054");
+        jump(cell(44), false);
+        // Reject values that would lose high bits in a 32-bit store.
+        ins("89c24839d07405", "1f4020eb40000054");
+        jump(cell(44), false);
+        ins("89048d08008012", "0250a2d242200091407821b8")
+    } else {
+        ins("483d000000017205", "0220a0d21f0002eb43000054");
+        jump(cell(44), false);
+        ins("8b048508008012", "0250a2d242200091407860b8")
+    }
+}
+
+fn scalar_call(name: u64) -> bool needs { native, args, stdout } {
     if is_at(name, "argc") {
         ins("498b0748ffc8", "800340f9000400d1");
         true
@@ -1489,13 +1521,30 @@ fn inline_call(name: u64) -> bool needs { native, args, stdout } {
     }
 }
 
+fn inline_call(name: u64) -> bool needs { native, args, stdout } {
+    if is_at(name, "pixel_capacity") {
+        immediate(16777216);
+        true
+    } else {
+        let store = is_at(name, "pixel_store");
+        if store || is_at(name, "pixel_load") {
+            pixel_access(store);
+            true
+        } else {
+            scalar_call(name)
+        }
+    }
+}
+
 fn invoke() -> unit needs { native, args, stdout } {
     let d = callee(f(2), f(3));
     require(d != 0, "unknown or forward function", sub(pos(f(2)), 10000));
     require(getn(d, 2) == f(3) && getn(d, 5) == f(4), "invalid arguments", sub(pos(f(2)), 10000));
     let caps = getn(d, 4);
     require((caps & cell(10)) == caps, "missing effect", sub(pos(f(2)), 10000));
-    if d >= fnbase(cell(29)) || !inline_call(f(2)) {
+    if getn(d, 1) == 0 {
+        must(inline_call(f(2)), "unknown intrinsic")
+    } else {
         if f(4) != 0 {
             push_value()
         };
@@ -2191,7 +2240,10 @@ fn compile() -> unit needs { native, args, stdout } {
     must(cell(11) != 0, "missing main");
     link(cell(15), cell(11), true);
     patch(96, pc());
-    patch(104, pc())
+    patch(104, pc());
+    if cell(45) != 0 {
+        patch(160, 109051912)
+    }
 }
 
 // write_cells takes the low byte of each cell. Expand one page at a

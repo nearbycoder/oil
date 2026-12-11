@@ -36,6 +36,7 @@ python3 bootstrap/tests/directory/verify.py
 python3 bootstrap/tests/limits.py
 bootstrap/tests/lib/verify.sh
 bootstrap/tests/targets/verify.sh
+python3 bootstrap/tests/targets/test_pixels.py
 python3 bootstrap/tests/local/verify.py
 bootstrap/models/examples/verify.sh
 bootstrap/reference/rebuild.sh

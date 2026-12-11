@@ -238,6 +238,26 @@ output modes require a new pathname and reject existing files and symlinks.
 Success returns 0. Invalid modes and I/O errors exit with status 2. Writing
 still requires the stdout effect.
 
+### Packed pixels
+
+`pixel_capacity() -> u64` is pure and returns 16,777,216. A program
+that loads or stores pixels gets a separate, initially zeroed 64 MiB
+array in its ELF memory mapping. This adds no pixel data to the file.
+The compiler seeds, a capacity query alone, and programs without pixel
+access keep the original mapping. Workspace and snapshot limits stay
+the same. A pixel is an unsigned 32-bit word. Channel order is up to
+the application.
+
+* `pixel_store(index: u64, rgb: u64) -> u64 needs { native }` stores and
+  returns the same value. Values above 4,294,967,295 exit with status 2.
+* `pixel_load(index: u64) -> u64 needs { native }` reads a pixel without
+  sign extension. Both calls exit with status 2 when the index is at least
+  the capacity. Check externally supplied dimensions before indexing.
+
+The [pixel example](tests/targets/pixels.oil) exercises adjacent writes,
+all indices and isolation from the other memory regions. Run
+`python3 tests/targets/test_pixels.py` to check both ELF layouts.
+
 ### Stable strings from input
 
 `bytes_from_cells(start: u64, length: u64) -> bytes needs { native }`
