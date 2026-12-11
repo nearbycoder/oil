@@ -63,7 +63,7 @@ fn short_name(letter: bytes) -> bytes {
         if len(output) != 0 {
             output
         } else {
-            lookup(letter, "A=after-context B=before-context C=context M=max-columns g=glob G=glob-not .=hidden L=follow j=threads d=max-depth t=type T=type-not")
+            lookup(letter, "A=after-context B=before-context C=context M=max-columns g=glob G=glob-not .=hidden u=unrestricted L=follow j=threads d=max-depth t=type T=type-not")
         }
     }
 }

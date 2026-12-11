@@ -240,6 +240,16 @@ def verify(binary):
         check("--path-separator=::", "--files", "sub")
         check("--files", "")
         check("one", "")
+        (root / ".ignore").write_text("records\n")
+        for flags in [
+            ["-u"], ["-uu"], ["-uuu"], ["-uuuu"], ["-u", "--ignore"],
+            ["-u", "--ignore", "-u"], ["-uu", "--no-hidden"],
+            ["-uu", "--no-hidden", "-u"], ["--no-ignore", "-u"],
+            ["-u", "--ignore-dot"], ["--ignore-dot", "-u"],
+            ["--no-ignore", "--ignore-dot"], ["--unrestricted", "--unrestricted"],
+            ["--one-file-system"], ["--one-file-system", "--no-one-file-system"],
+        ]:
+            check("--files", "--sort=path", *flags, ".")
         print(f"{count} ogrep CLI parity checks passed")
 
 

@@ -165,6 +165,25 @@ def displays(check, root):
     check(["files", "sort=path", "path-separator=!", "path-separator="], "dir", cwd=root, exact=True)
 
 
+def device_boundaries(check, root):
+    root.mkdir()
+    (root / "local").touch()
+    memory = Path("/dev/shm")
+    if not os.access(memory, os.W_OK | os.X_OK) or root.stat().st_dev == memory.stat().st_dev:
+        return
+    with tempfile.TemporaryDirectory(dir=memory) as temp:
+        other = Path(temp)
+        (other / "external").touch()
+        (root / "ext-file").symlink_to(other / "external")
+        (root / "ext-dir").symlink_to(other)
+        for flags in [
+            ["follow"], ["one-file-system"], ["follow", "one-file-system"],
+            ["one-file-system", "follow", "no-one-file-system"],
+        ]:
+            for paths in [["."], [".", other], [".", "ext-dir"], ["ext-file"], ["ext-dir"]]:
+                check(["files", "sort=path", *flags], *paths, cwd=root, exact=True)
+
+
 def verify():
     with tempfile.TemporaryDirectory() as tmp:
         binary = Path(tmp) / "tree"
@@ -298,6 +317,7 @@ def verify():
         repositories(check, Path(tmp) / "repository")
         glob_rules(check, Path(tmp) / "globs")
         displays(check, Path(tmp) / "display")
+        device_boundaries(check, Path(tmp) / "device")
         global_rules(check, Path(tmp))
         print(f"{num} traversal parity checks passed")
 

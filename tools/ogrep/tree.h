@@ -190,6 +190,8 @@ static struct {
     o_num size;
     o_bool files, hidden, follow, limited, initialized;
     int filename, sort;
+    unsigned unrestricted;
+    o_bool same_device;
     o_num depth;
 } ot;
 
@@ -604,7 +606,22 @@ static o_num o_tree_option(o_bytes name, o_bytes value) {
     if (ot.initialized)
         return og_error("options must precede traversal");
 #define OT_OPT(s) o_equal(name, O_BYTES(s))
-    if (OT_OPT("no-ignore") || OT_OPT("ignore"))
+    if (OT_OPT("unrestricted")) {
+        // Repeated -u adds exactly one change at a time. Earlier flags
+        // can be reset independently between repeated occurrences.
+        switch (++ot.unrestricted) {
+        case 1:
+            ot.no_dot = ot.no_vcs = ot.no_parent = ot.no_exclude = ot.no_global = 1;
+            break;
+        case 2:
+            ot.hidden = 1;
+            break;
+        case 3:
+            return o_search_option(O_BYTES("binary"), O_BYTES(""));
+        default:
+            return og_error("unrestricted may be given at most three times");
+        }
+    } else if (OT_OPT("no-ignore") || OT_OPT("ignore"))
         ot.no_dot = ot.no_vcs = ot.no_parent = ot.no_exclude = ot.no_global = OT_OPT("no-ignore");
     else if (OT_OPT("no-ignore-dot") || OT_OPT("ignore-dot"))
         ot.no_dot = OT_OPT("no-ignore-dot");
@@ -684,6 +701,8 @@ static o_num o_tree_option(o_bytes name, o_bytes value) {
         ot.hidden = OT_OPT("hidden");
     else if (OT_OPT("follow") || OT_OPT("no-follow"))
         ot.follow = OT_OPT("follow");
+    else if (OT_OPT("one-file-system") || OT_OPT("no-one-file-system"))
+        ot.same_device = OT_OPT("one-file-system");
     else if (OT_OPT("max-depth") || OT_OPT("threads")) {
         o_result n = o_parse_u64(value);
         if (!n.ok)
@@ -785,9 +804,10 @@ static o_num ot_walk(o_bytes path, o_bool implicit) {
         ot.cwd_len = ot.cwd ? strlen(ot.cwd) : 0;
     }
     char *paths[] = {root, NULL};
-    FTS *walker =
-        fts_open(paths, FTS_NOCHDIR | (ot.follow ? FTS_LOGICAL : FTS_PHYSICAL | FTS_COMFOLLOW),
-                 ot.sort ? ot_compare : NULL);
+    int flags = FTS_NOCHDIR | (ot.follow ? FTS_LOGICAL : FTS_PHYSICAL | FTS_COMFOLLOW);
+    if (ot.same_device)
+        flags |= FTS_XDEV;
+    FTS *walker = fts_open(paths, flags, ot.sort ? ot_compare : NULL);
     if (!walker) {
         ot_problem(root, errno);
         free(root);
