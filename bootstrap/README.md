@@ -139,3 +139,19 @@ or I/O failures exit with status 2.
 * [Target verification](tests/targets/README.md) checks malformed ELF images,
   repeats the compiler build in a minimal filesystem and tests binary output.
   Run `bootstrap/tests/targets/verify.sh` on Linux with Bubblewrap.
+
+## Crude integration
+
+The [Crude examples](https://github.com/nearbycoder/crude/tree/main/examples)
+exercise the freestanding subset. The list replays keyboard input, keeps
+focus separate from selection and renders both a JSON control tree and a
+pixel buffer. The slider needs variable step sizes. [The divisor checks](divisors.oil)
+cover that arithmetic on both CPU targets.
+
+| Application need | Current compiler support | Remaining boundary |
+|---|---|---|
+| Input events and time | Scripted argument streams, model driver with virtual time | Window events, a monotonic clock and cancellable waits |
+| Widget state and handlers | Numbered cells and statically bound effect handlers | Typed records and safe callback values in the self-hosted subset |
+| Coordinates | Unsigned integer arithmetic and checked nonzero divisors | Signed offsets and fractional layout |
+| Rendering | Bounded workspace shared by nodes, output buffers and pixels | Checked larger surfaces and multiple independent buffers |
+| Desktop targets | Direct Linux x64 and ARM64 ELF generation | Windows and macOS executables and native I/O, tracked in [the roadmap](../docs/roadmap.md#targets-and-portability) |

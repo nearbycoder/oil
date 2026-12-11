@@ -44,6 +44,12 @@ reject() {
         echo "expected rejection of $1" >&2
         exit 1
     }
+    if [[ -n ${QEMU_AARCH64:-} ]]; then
+        rc=0
+        "$QEMU_AARCH64" "$d/linux-arm64" build "$d/bad.oil" -o "$d/invalid" 2>"$d/arm-error" || rc=$?
+        test "$rc" = 2 && test ! -e "$d/invalid" || exit 1
+        cmp "$d/message" "$d/arm-error"
+    fi
 }
 reject 'fn main() -> unit { print(1) }' 'missing effect'
 reject 'fn bad(x:u64) -> u64 { x+1 }' 'overflow'
