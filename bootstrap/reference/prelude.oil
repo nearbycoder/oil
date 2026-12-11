@@ -7,6 +7,17 @@ extern fn emit_byte(x: u64) -> u64 needs { native, stdout };
 extern fn redirect(path: bytes, dest: u64) -> u64 needs { native, fs };
 extern fn fault(message: bytes, offset: u64) -> u64 needs { native };
 extern fn write_cells(start: u64, count: u64) -> u64 needs { native, stdout };
+extern fn exit_status(status: u64) -> u64 needs { native };
+extern fn try_input(path: bytes) -> u64 needs { native, fs };
+
+fn process_exit(status: u64) -> unit needs { native } {
+    let ignored = exit_status(status);
+}
+
+fn redirect_input(path: bytes) -> result needs { native, fs } {
+    let code = try_input(path);
+    if code == 0 { ok(0) } else { err(code) }
+}
 
 // The independent build uses the original byte reader. The generated
 // compilers implement the same contract with a single Linux read.

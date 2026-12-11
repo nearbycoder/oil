@@ -1,4 +1,20 @@
 // Only used for the optional independent rebuild with Oil 0.1.
+#include <errno.h>
+static o_num o_exit_status(o_num n) {
+    exit(n & 255);
+}
+static o_num o_try_input(o_bytes path) {
+    char *p = strndup((const char *)path.p, path.n);
+    if (!p) return ENOMEM;
+    int fd = open(p, O_RDONLY | O_NOCTTY);
+    int error = fd < 0 ? errno : 0;
+    free(p);
+    if (error) return error;
+    if (dup2(fd, 0) < 0) error = errno;
+    if (fd != 0) close(fd);
+    if (!error) clearerr(stdin);
+    return error;
+}
 static o_num o_is_arm64(void) {
 #ifdef __aarch64__
     return 1;

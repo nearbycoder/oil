@@ -26,6 +26,23 @@ mode 0755 subject to umask. With no arguments the compiler reads stdin and
 writes a binary to stdout. Invalid programs exit 2 before output creation.
 An I/O error while writing can leave a partial file.
 
+### Diagnostics for agents
+
+`./oil check --json library.oil app.oil` writes one `oil.check.v1` object
+to stdout. The flag can also follow the last path. Success returns zero,
+the number of user declarations in `count`, and an empty `diagnostics`
+array. The self-hosted compiler checks the full input each time, so
+`reused` is zero. An input or checking error exits 2 with the first
+diagnostic. Plain `check` retains the terse stderr format.
+
+The diagnostic includes the original `file`, zero-based file-local
+`byte`, zero-based `combinedByte`, and one-based `line` and `column`.
+Columns count UTF-8 bytes. A newline inserted between input files counts
+only in the combined offset. A diagnostic has a `message` and a `code`
+of `io`, `name`, `effect`, `range` or `check`. Input errors include a
+Linux `errno`. Non-UTF-8 bytes in a filename become replacement characters
+in JSON. See the [contract tests](tests/diagnostics.py).
+
 ## Deterministic simulation and model-based testing
 
 `oil model` compiles a [model declaration](models/README.md) into a standalone
@@ -64,7 +81,7 @@ out/reference build bootstrap/oil.oil -o out/compare
 cmp out/compare bootstrap/seeds/oil-linux-x64
 ```
 
-The bridge supplies eight primitives to the reference compiler. All lexing,
+The bridge supplies I/O and workspace primitives to the reference compiler. All lexing,
 checking, layout, instruction selection, branching and executable generation
 live in Oil. Each generated compiler emits its own syscall routines.
 The self-build requires only a seed, Oil source and a Linux kernel.
