@@ -903,8 +903,10 @@ static void ofd_format(const char *path) {
     const char *dot = strrchr(name, '.');
     const char *end = name + strlen(name);
     const char *stem_end = dot && dot != name ? dot : end;
+    o_bool dot_stem = stem_end == name + 1 && *name == '.';
     const char *parent = ofd_parent_end(path, slash);
     const char *stem = ofd_skip_dots(path);
+    o_bool omit_dot = dot_stem && (ofd.separator || path != stem || parent <= stem);
     for (const char *p = ofd.format; *p;) {
         if ((*p == '{' || *p == '}') && p[1] == *p) {
             putchar(*p);
@@ -924,13 +926,15 @@ static void ofd_format(const char *path) {
         } else if (!strncmp(p, "{.}", 3) && p[3] != '}') {
             if (parent > stem) {
                 ofd_write_path(stem, parent - stem);
-                if (parent[-1] != '/')
+                if (parent[-1] != '/' && !omit_dot)
                     ofd_write_path("/", 1);
             }
-            ofd_write_path(name, stem_end - name);
+            if (!omit_dot)
+                ofd_write_path(name, stem_end - name);
             p += 3;
         } else if (!strncmp(p, "{/.}", 4) && p[4] != '}') {
-            ofd_write_path(name, stem_end - name);
+            if (!dot_stem)
+                ofd_write_path(name, stem_end - name);
             p += 4;
         } else
             putchar(*p++);
@@ -1159,7 +1163,7 @@ static o_bool ofd_marked(const char *dir) {
 
 // A linked checkout can point at a shared info/exclude through two small
 // metadata files. Never block on a FIFO or accept a truncated pathname.
-static char *ofd_git_path(const char *dir, const char *marker, const char *prefix, const char *base) {
+static char *ofd_git_path(const char *dir, const char *marker, const char *prefix) {
     char *path = ofd_join(dir, marker);
     int fd = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW);
     free(path);
@@ -1180,19 +1184,21 @@ static char *ofd_git_path(const char *dir, const char *marker, const char *prefi
     buf[strcspn(buf, "\r\n")] = 0;
     if (!buf[start])
         return NULL;
+    const char *base = ofd.base ? ofd.base : ".";
+    if (!start && buf[0] == '.')
+        base = dir;
     return ofd_join(buf[start] == '/' ? "" : base, buf + start);
 }
 
 static void ofd_git_excludes(const char *dir) {
     // fd resolves a relative gitdir against its working directory. The
-    // commondir entry is relative to that checkout's metadata directory.
-    char *meta = ofd.no_require_git ? NULL
-                                   : ofd_git_path(dir, ".git", "gitdir: ", ofd.base ? ofd.base : ".");
+    // dot-relative commondir entries are relative to the metadata directory.
+    char *meta = ofd.no_require_git ? NULL : ofd_git_path(dir, ".git", "gitdir: ");
     if (!meta) {
         ofd_read_rules(dir, ".git/info/exclude", OFD_GIT_EXCLUDE, dir);
         return;
     }
-    char *common = ofd_git_path(meta, "commondir", "", meta);
+    char *common = ofd_git_path(meta, "commondir", "");
     if (common) {
         ofd_read_rules(common, "info/exclude", OFD_GIT_EXCLUDE, dir);
         free(common);

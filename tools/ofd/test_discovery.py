@@ -258,6 +258,11 @@ def verify():
         check(["search-path=-dir"], cwd=spell)
         check(["list-details"], "", "-dir", cwd=spell)
         check(["list-details", "strip-cwd-prefix=always"], cwd=spell)
+        for folder in (spell, spell / "src"):
+            for name in ("..item", ".a.b", "...", "...item"):
+                (folder / name).touch()
+        for flags in ([], ["strip-cwd-prefix=never"], ["path-separator=::"], ["absolute-path"]):
+            check(["hidden", fmt, *flags], cwd=spell)
         uid, gid = os.getuid(), os.getgid()
         for owner in (
             str(uid), f"{uid}:{gid}", f":{gid}", f"!{uid}", f"{uid}:!{gid}", ":",
@@ -516,6 +521,13 @@ def verify():
                 (meta / "commondir").write_text(common + "\n")
                 for flags in ([], ["no-require-git"], ["no-ignore-vcs"], ["no-ignore"]):
                     check(["type=f", *flags], cwd=repo)
+        (nested / ".git").write_text(f"gitdir: {meta}\n")
+        for base, pattern in ((repo, "*.txt"), (meta, "*.c")):
+            (base / "common/info").mkdir(parents=True)
+            (base / "common/info/exclude").write_text(pattern + "\n")
+        for common in ("common", "./common"):
+            (meta / "commondir").write_text(common + "\n")
+            check(["type=f"], cwd=repo)
 
         # A cycle is local to a branch. A repeated explicit root must be
         # searched again even if an earlier root visited exactly that inode.
