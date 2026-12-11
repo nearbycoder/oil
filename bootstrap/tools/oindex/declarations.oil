@@ -8,20 +8,20 @@ fn is_name(i: u64, word: bytes) -> bool needs { native } {
     }
 }
 fn here(word: bytes) -> bool needs { native } { is_name(cell(7), word) }
-fn syntax(i: u64, code: bytes) -> unit needs { native, stdout } {
-    fail(code, start(i), get(token(i), 2), get(token(i), 3))
+fn syntax(i: u64, code: bytes) -> unit needs { native, stdout, args } {
+    fail(code, get(token(i), 4), start(i), get(token(i), 2), get(token(i), 3))
 }
-fn expect(word: bytes, code: bytes) -> unit needs { native, stdout } {
+fn expect(word: bytes, code: bytes) -> unit needs { native, stdout, args } {
     if !here(word) { syntax(cell(7), code) };
     inc(7)
 }
-fn ident() -> u64 needs { native, stdout } {
+fn ident() -> u64 needs { native, stdout, args } {
     let i = cell(7);
     if !alpha(first(i)) { syntax(i, "expected_identifier") };
     inc(7);
     i
 }
-fn parameters(d: u64) -> unit needs { native, stdout } {
+fn parameters(d: u64) -> unit needs { native, stdout, args } {
     expect("(", "expected_parameters");
     while !here(")") {
         if get(d, 4) != 0 { expect(",", "expected_comma") };
@@ -35,7 +35,7 @@ fn parameters(d: u64) -> unit needs { native, stdout } {
     expect("->", "expected_arrow");
     put(d, 5, ident())
 }
-fn requirements(d: u64) -> unit needs { native, stdout } {
+fn requirements(d: u64) -> unit needs { native, stdout, args } {
     if here("needs") {
         inc(7);
         expect("{", "expected_effects");
@@ -48,7 +48,7 @@ fn requirements(d: u64) -> unit needs { native, stdout } {
         inc(7)
     }
 }
-fn body(d: u64) -> unit needs { native, stdout } {
+fn body(d: u64) -> unit needs { native, stdout, args } {
     put(d, 2, cell(7));
     expect("{", "expected_body");
     set(12, 1);
@@ -60,7 +60,7 @@ fn body(d: u64) -> unit needs { native, stdout } {
     };
     put(d, 3, wrap_sub(cell(7), 1))
 }
-fn parse() -> unit needs { native, stdout } {
+fn parse() -> unit needs { native, stdout, args } {
     while cell(7) < cell(1) {
         if cell(8) == 16384 { syntax(cell(7), "declaration_limit") };
         let d = decl(cell(8));

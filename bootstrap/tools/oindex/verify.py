@@ -1,6 +1,7 @@
 """Run from bootstrap via verify.sh. Only the test driver needs Python."""
 import json
 import re
+import tempfile
 from pathlib import Path
 import subprocess
 import sys
@@ -29,7 +30,7 @@ query(b" " * 2097153, error="source_limit")
 query(b"!" * 524289, error="token_limit")
 assert query(Path("oil.oil").read_bytes())["tokens"] > 10000
 symbol, = doc["declarations"]
-assert symbol.pop("location") == {"byte": 14, "endByte": 20, "combinedByte": 14, "line": 2, "column": 4}
+assert symbol.pop("location") == {"file": 0, "byte": 14, "endByte": 20, "combinedByte": 14, "line": 2, "column": 4}
 assert source[symbol.pop("start"):symbol.pop("end")] == source.splitlines()[1]
 assert source[symbol.pop("bodyStart")] == ord("{")
 assert symbol == {
@@ -59,11 +60,33 @@ for symbol, match in zip(symbols, matches):
     pos = match.start(1)
     assert symbol["name"].encode() == match.group(1)
     assert symbol["location"] == {
-        "byte": pos, "endByte": match.end(1), "combinedByte": pos,
+        "file": 0, "byte": pos, "endByte": match.end(1), "combinedByte": pos,
         "line": 1 + compiler[:pos].count(b"\n"), "column": 4
     }
     assert compiler[symbol["start"]:symbol["end"]].endswith(b"}")
 unusual = '// ää\r\nfn\thello()->bytes{"😄"} fn main()->unit{}'.encode()
 loc = query(unusual)["declarations"][1]["location"]
 assert loc["byte"] == unusual.index(b"main") and loc["column"] == unusual.splitlines()[1].index(b"main") + 1
+assert query()["files"] == [{"path": None, "start": 0, "bytes": 0}]
+with tempfile.TemporaryDirectory() as folder:
+    a = Path(folder) / 'lib "élément"\\\t\n.oil'
+    b = Path(folder) / "main.oil"
+    a.write_bytes(b'fn a()->u64{1}//end')
+    b.write_bytes(b"\nfn main()->unit needs{stdout}{print(a())}")
+    doc = query(b"", a, b)
+    base = a.stat().st_size + 1
+    assert doc["files"] == [
+        {"path": str(a), "start": 0, "bytes": base - 1},
+        {"path": str(b), "start": base, "bytes": b.stat().st_size}
+    ]
+    assert doc["declarations"][1]["location"] == {
+        "file": 1, "byte": 4, "endByte": 8, "combinedByte": base + 4, "line": 2, "column": 4
+    }
+    b.write_bytes(b"\nfn bad(?")
+    err = query(b"", a, b, error="expected_identifier")["error"]
+    assert err["file"] == str(b) and err["byte"] == 8 and err["combinedByte"] == base + 8
+    b.unlink()
+    err = query(b"", a, b, error="open")["error"]
+    assert err["errno"] == 2 and err["byte"] == 0 and err["file"] == str(b)
+    assert query(b"", str(b).encode() + b"\xff", error="open")["error"]["file"] == str(b) + "�"
 print(f"Verified oindex on {command[-1]}")

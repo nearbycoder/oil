@@ -11,10 +11,14 @@ fn comma(i: u64) -> unit needs { stdout } {
     if i != 0 { write(",") }
 }
 fn location(i: u64) -> unit needs { native, stdout } {
-    write(",\"location\":{\"byte\":");
-    write(start(i));
+    let index = get(token(i), 4);
+    let offset = wrap_sub(start(i), cell(file(index)));
+    write(",\"location\":{\"file\":");
+    write(index);
+    write(",\"byte\":");
+    write(offset);
     write(",\"endByte\":");
-    write(wrap_add(start(i), size(i)));
+    write(wrap_add(offset, size(i)));
     write(",\"combinedByte\":");
     write(start(i));
     write(",\"line\":");
@@ -54,4 +58,19 @@ fn signature(d: u64) -> unit needs { native, stdout } {
         name(wrap_add(get(d, 6), wrap_mul(j, 2)))
     };
     write("]}")
+}
+
+fn files() -> unit needs { native, args, stdout } {
+    write(",\"files\":[");
+    for i in range(cell(15)) {
+        comma(i);
+        write("{\"path\":");
+        path(i);
+        write(",\"start\":");
+        write(cell(file(i)));
+        write(",\"bytes\":");
+        write(get(file(i), 1));
+        write("}")
+    };
+    write("]")
 }

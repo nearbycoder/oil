@@ -1,13 +1,13 @@
-fn main() -> unit needs { native, stdin, stdout } {
+fn main() -> unit needs { native, fs, args, stdin, stdout } {
     set(2, 1);
     set(3, 1);
-    read_input();
-    scan();
+    inputs();
     parse();
     write("{\"schema\":\"oil.index.v1\",\"ok\":true,\"bytes\":");
     write(cell(4));
     write(",\"tokens\":");
     write(cell(1));
+    files();
     write(",\"declarations\":[");
     for i in range(cell(8)) {
         comma(i);
