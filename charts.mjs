@@ -1,4 +1,9 @@
 const program = {
+  numbered: "ogrep",
+  allfiles: "ofd",
+  apparent: "odu",
+  paths: "ojq",
+  tsv: "oawk",
   count: "ogrep",
   dense: "ogrep",
   find: "ofd",
@@ -7,12 +12,17 @@ const program = {
   sum: "oawk",
 };
 const labels = {
+  numbered: "Numbered lines",
+  allfiles: "List all files",
+  apparent: "Apparent bytes",
+  paths: "JSON paths",
+  tsv: "Sum TSV column",
   count: "Sparse search",
   dense: "Dense search",
   find: "List .rs files",
   usage: "Disk usage",
   names: "JSON names",
-  sum: "Column sum",
+  sum: "Sum CSV column",
 };
 export const metrics = [
   "Wall time (ms)",

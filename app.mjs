@@ -1,5 +1,5 @@
-import { picker } from "./picker.mjs?v=23def6998638";
-import { samples } from "./samples.mjs?v=23def6998638";
+import { picker } from "./picker.mjs?v=22121ac23f11";
+import { samples } from "./samples.mjs?v=22121ac23f11";
 const $ = (id) => document.getElementById(id);
 const editor = $("source");
 const example = picker(
@@ -88,7 +88,7 @@ function resetWorker() {
 function run(action = "eval") {
   clearTimeout(timer);
   if (timer) resetWorker();
-  if (!worker) worker = new Worker("./worker.mjs?v=23def6998638", { type: "module" });
+  if (!worker) worker = new Worker("./worker.mjs?v=22121ac23f11", { type: "module" });
   $("status").textContent = "Checking…";
   const fail = (message) => {
     resetWorker();
@@ -185,19 +185,27 @@ for (const [button, id] of [
   };
 }
 load();
-import { metrics, laboratory } from "./charts.mjs?v=23def6998638";
+import { metrics, laboratory } from "./charts.mjs?v=22121ac23f11";
 
 async function benchmarks() {
-  const { results, environment } = await fetch("./results.json?v=23def6998638").then((r) =>
-    r.json(),
+  const [current, initial] = await Promise.all(
+    ["./results.json?v=22121ac23f11", "./initial-tools.json?v=22121ac23f11"].map(loadData),
   );
+  let { results, environment } = current;
+  switchRun("current", "baseline", (original) => {
+    ({ results, environment } = original ? initial : current);
+    $("scope").textContent = original
+      ? "The first Oil programs used fixed queries. Each ran on the same input as Blood and the native tools."
+      : "Five Oil commands, Blood and the native tools ran on identical inputs. Each output was checked before timing.";
+    chart();
+  });
   let spread = false;
   function chart() {
     $("chart").innerHTML = laboratory(results, metric(), spread);
     $("spread").hidden = metric() === 3;
     $("measure").textContent =
       metric() === 3
-        ? "Executable sizes exclude shared libraries. Oil builds a separate program for each fixed task."
+        ? "Executable sizes exclude shared libraries. Repeated tasks can use the same binary."
         : "Median of " +
           environment.runs +
           " runs on one Linux CPU. " +
@@ -219,16 +227,35 @@ benchmarks().catch(
     ($("chart").textContent =
       "Measurement data unavailable. See the lab report below."),
 );
-import { compiler } from "./charts.mjs?v=23def6998638";
-fetch("./compiler.json?v=23def6998638")
-  .then((r) => r.json())
+import { compiler } from "./charts.mjs?v=22121ac23f11";
+async function loadData(url) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error("Cannot load " + url);
+  return response.json();
+}
+function switchRun(now, first, select) {
+  [now, first].forEach((id) => {
+    $(id).onclick = () => {
+      for (const key of [now, first])
+        $(key).setAttribute("aria-pressed", key === id);
+      select(id === first);
+    };
+  });
+}
+const sources = ["./compiler.json?v=22121ac23f11", "./initial-compiler.json?v=22121ac23f11"];
+Promise.all(sources.map(loadData))
   .then((data) => {
-    $("latency").innerHTML = compiler(data);
+    switchRun("speed", "initial", (old) => {
+      $("samples-link").href = sources[Number(old)];
+      $("latency").innerHTML = compiler(data[Number(old)]);
+    });
   })
-  .catch(() => ($("latency").textContent = "Compiler timings unavailable."));
-import { archive } from "./archive.mjs?v=23def6998638";
+  .catch(() => {
+    $("samples-link").textContent = "View samples";
+  });
+import { archive } from "./archive.mjs?v=22121ac23f11";
 async function historyCharts() {
-  const rows = await fetch("./archive.json?v=23def6998638").then((r) => r.json());
+  const rows = await fetch("./archive.json?v=22121ac23f11").then((r) => r.json());
   const families = archive(rows);
   const names = Array.from(families.keys());
   const target = $("archive-chart");

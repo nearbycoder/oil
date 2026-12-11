@@ -127,7 +127,7 @@ a:hover {
   background:
     linear-gradient(to top, var(--bg), transparent 14%),
     linear-gradient(90deg, #080c20a6, transparent 70%),
-    url(./dusk.png?v=23def6998638) center center/cover no-repeat;
+    url(./dusk.png?v=22121ac23f11) center center/cover no-repeat;
   min-height: clamp(585px, 44vw, 780px);
   display: flex;
   align-items: center;
@@ -538,7 +538,7 @@ footer {
         transparent 86%,
         var(--bg)
       ),
-      url(./dusk.png?v=23def6998638) right center/cover;
+      url(./dusk.png?v=22121ac23f11) right center/cover;
     margin-top: 12px;
     height: clamp(222px, 61vw, 315px);
   }
@@ -852,5 +852,36 @@ footer {
   }
   #family .options {
     width: 100%;
+  }
+}
+.runs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  padding: 4px;
+  gap: 4px;
+  margin: 0 0 16px;
+  background: #131828;
+  border-radius: 10px;
+  border: 1px solid var(--edge);
+}
+#compiler .runs {
+  margin: 18px 0 0;
+}
+.runs button {
+  padding: 6px 14px;
+  border-radius: 6px;
+  font-size: 14px;
+}
+.runs button[aria-pressed="true"] {
+  color: var(--gold);
+  background: #2a2d3d;
+}
+@media (max-width: 480px) {
+  .runs button {
+    font-size: 13px;
+    padding-inline: 10px;
+  }
+  .jump {
+    gap: 8px 18px;
   }
 }
