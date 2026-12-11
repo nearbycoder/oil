@@ -51,6 +51,36 @@ class CommandLine(unittest.TestCase):
             data="c\n",
         )
 
+    def test_binary_record_error_is_deferred(self):
+        # Buffered reads may see a NUL beyond the current record. Report
+        # the error only if the program actually advances into that record.
+        data = "ok,7\nbad,\0\n"
+        (self.cwd / "binary").write_text(data)
+        for filenames in ([], ["binary"]):
+            with self.subTest(filenames=filenames):
+                self.check(["-F,", "{print $2}", *filenames], "7\n", data=data, status=2)
+                self.check(
+                    ["-F,", "{s+=$2; exit} END {print s,NF,$0}", *filenames],
+                    "7 2 ok,7\n",
+                    data=data,
+                )
+
+    def test_pipe_can_exit_before_eof(self):
+        with subprocess.Popen(
+            [OAWK, "-F,", "{s+=$2; exit} END {print s,$1,$2,$0}"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            cwd=self.cwd,
+        ) as proc:
+            try:
+                proc.stdin.write(b"key,0008\n")
+                proc.stdin.flush()
+                self.assertEqual(proc.wait(timeout=5), 0)
+                self.assertEqual(proc.stdout.read(), b"8 key 0008 key,0008\n")
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+
     def test_assignment_operands(self):
         self.check(
             ["BEGIN {print x+0} {print _n1,x,$1} END {print NR}", "_n1=a=b", "x=2"],

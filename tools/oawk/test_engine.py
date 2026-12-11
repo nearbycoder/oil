@@ -103,6 +103,80 @@ CASES = [
     (['BEGIN {ARGV[ARGC++]="-"} {print ARGC,ARGIND,FILENAME,$0}'], "stdin\n"),
 ]
 
+# Exercise numeric and string reads of the same inputs, including the field
+# immediately before a separator that could itself continue a number.
+FIELD_CASES = [
+    (
+        ["-F", ",", '{a+=$2; b-=$1; c+=($1+$2)*$3; print a,b,c,$1,$2,$3,NF} '
+         'END {print a,b,c,$0,$NF}'],
+        "1,0042,2\n-3,+.5e2,0.3\n,  -2.75kg,5e+\n4,1e-2,-.2\n0,,\n\n"
+        "7,word,6\n2,  +7  ,2.5\n-0,00,-0.0\n+12junk,-9.1e+2ms",
+    ),
+    (
+        ["-F", "|", '{amount += $2; printf "%.17g %s %.17g\\n",amount,$2,$2+0}'],
+        "a|999999999999999|x\nb|1000000000000000|x\nc|9007199254740993|x\n"
+        "d|-9007199254740992|x\ne|18446744073709551616|x\nf|1.7976931348623157e308|x\n"
+        "g|2.2250738585072014e-308|x\nh|4.94e-324|x\ni|1e-400|x\nj|" + "0" * 5000 + "07|x",
+    ),
+    (
+        ["-F", ".", '{n+=$1; t+=$2; print n,t,NF,"["$1"]","["$2"]",$0}'],
+        "12.34.5\n.75\n-7.22\n5..\n...\n\n8",
+    ),
+    (["-F", "e", "{s+=$1; t+=$2; print s,t,NF,$0}"], "1e3e2\n-2.5e+2e3\n e42\n3ee4\ne"),
+    (["-F", "1", "{a+=$1; b+=$2; print a,b,NF,$NF}"], "2314510\n1191\n-0123\n5.6123\n1\n"),
+    (
+        ["-F", ":", "-v", "sum=0002", '{i=2; sum+=$(i++); grp[$1]+=$i; '
+         'print sum,i,grp[$1],$2,($2==2),($2=="2"),($2?1:0),$0}'],
+        "a:002:4\na:00:6\nb:2x:03\nb::7\nc\n",
+    ),
+    (
+        ["-F", ",", 'BEGIN {OFS="|"} {before=$1; n+=$2; $2+=3; $5=$1; print NF,$0,before; '
+         'NF=2; print NF,$0,$3; NF+=2; $NF="new"; print NF,$0,n} END {print NF,$0}'],
+        "A,007,unused,tail\nB,2\nC\n\n",
+    ),
+    (
+        ["-F", ",", 'BEGIN {OFS=":"} {s+=$2; for(i=1;i<=NF;i++) {x=$i; $i="[" x "]"} '
+         'print NF,$0,$1,$NF; sub(/a/,"A",$1); print $0} END {print s,$0}'],
+        "a,2,c,d\nb,3,,\n,,a\n",
+    ),
+    (
+        ["-F", ",", '{a+=$2; FS=":"; print $1,$3,NF,$0; $0=$0; print NF,$1,$2; '
+         'FS=","; sub(/:/,","); print NF,$1,$2,$3,$0} END {print a}'],
+        "x,4,y:z\nx,-7,a:b:c\n",
+    ),
+    (
+        ["-F", ",", 'NR==1 {FS="::"} NR==2 {FS=" "} NR==3 {FS=""} NR==4 {FS=","} '
+         '{sum+=$2; print NR,NF,$1,$2,$NF,$0} END {print sum}'],
+        "a,2,c\na::3::c\n  a\t 4   c   \na5c\na,6,c\n",
+    ),
+    (
+        ["-F", ",", 'NR==1 {RS=";"} NR==2 {RS="[0-9]+"} NR==3 {RS=""} NR==4 {RS="\\n"} '
+         '{s+=$2; print NR,NF,"["RT"]",$1,$2,$NF,$0} END {print s}'],
+        "a,2,x\nb,3,y;c,4,z123\nd,5\nx,y\n\nlast,6\n",
+    ),
+    (
+        ["-F", ",", '{s+=$2; if(NR==1) {prev=$0; key=$1; saved=$2; next} '
+         'print prev,key,saved,s,$NF,NF; exit 7} END {print s,NR,FNR,$0,$1,$NF}'],
+        "old,0007,x\nnew,4,y,z\nignored,9\n",
+    ),
+    (
+        ["-F", ",", 'BEGIN {x=9} {x+=$2; x-=2; x*=3; x/=2; x%=11; x^=2; '
+         'print NR,FNR,length(RT),x,(y+=$2),y; x=$1; NR="10"; FNR="20"; RT="changed"} '
+         'END {print NR,FNR,RT}'],
+        "2,3,a\n7,4,b\n5,8\n",
+    ),
+    (
+        ["-F", ",", 'BEGIN {OFS=":"} {s+=$2; NF++; print NF,$0; NF--; print NF,$0,s; '
+         'for(i=1;i<=3;i++) {$0="r," i "," $1; t+=$2} print t,$0,NF,$3}'],
+        "abc,2,x\nother,7\n\n",
+    ),
+    (
+        ["-F", ",", 'NR%2 {s+=$3; next} {s-=$2; print s,$1,$3,$1,$0} '
+         'END {print NR,NF,$1,$NF,$2,s,length($0)}'],
+        "a,1,3," + "x," * 10000 + "last\nb,4,5\nc,6,7,last",
+    ),
+]
+
 
 def check():
     with tempfile.TemporaryDirectory() as tmp:
@@ -129,6 +203,8 @@ def check():
         right.write_text("three\n")
         empty, missing = Path(tmp) / "empty", Path(tmp) / "missing"
         empty.touch()
+        rows = Path(tmp) / "rows"
+        rows.write_text("a,02:5\nb,3:4\n")
         files = [str(left), str(empty), str(right)]
         extra = [
             (["-f", str(script), str(left), "key=42", str(right)], ""),
@@ -170,8 +246,25 @@ def check():
                 ['{print FNR,NR,"["$0"]","["RT"]"}', "RS=^o", str(left), "RS=e+", str(right)],
                 "",
             ),
+            (
+                ["-F", ",", '{balance+=$2; print balance,NR,FNR} '
+                 'END {print NR,FNR,NF,balance,$1,$2,$NF,$0}',
+                 "balance=12", str(rows), "FS=:", "balance=003", str(rows), "FS=,", str(empty)],
+                "",
+            ),
         ]
-        for args, data in CASES + extra:
+        # Test both redirected streams and real files. The latter exercise
+        # the block reader, including separator changes with pending bytes.
+        for index, (args, data) in enumerate(FIELD_CASES):
+            path = Path(tmp) / f"fields-{index}"
+            path.write_text(data)
+            extra.append(([*args, str(path)], ""))
+        for width in (65535, 65536, 65537, 150000):
+            path = Path(tmp) / f"width-{width}"
+            path.write_text("a,3," + "x" * (width - 5) + "\nb,4,y\nc,5," + "z" * width)
+            extra.append((["-F", ",", '{s+=$2; print NR,NF,$1,length($3),length(RT)} '
+                           'END {print s,length($0),$1,$2,length($NF)}', str(path), str(empty)], ""))
+        for args, data in CASES + FIELD_CASES + extra:
             replies = []
             for command in ("gawk", exe):
                 result = subprocess.run(
@@ -187,7 +280,7 @@ def check():
                 replies.append((result.returncode, result.stdout))
             if replies[0] != replies[1]:
                 raise AssertionError((args, replies, result.stderr))
-    print(f"oawk host matches gawk in {len(CASES) + len(extra)} cases")
+    print(f"oawk host matches gawk in {len(CASES) + len(FIELD_CASES) + len(extra)} cases")
 
 
 if __name__ == "__main__":

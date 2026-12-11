@@ -20,8 +20,11 @@ typedef struct aw_block {
 } aw_block;
 typedef struct {
     const char *text;
-    double number;
-    enum { AW_EMPTY, AW_STRING, AW_NUM, AW_INPUT } kind;
+    union {
+        double number;
+        size_t len; // AW_SPAN only, internal to the record's field table.
+    };
+    enum { AW_EMPTY, AW_STRING, AW_NUM, AW_INPUT, AW_SPAN } kind;
 } aw_value;
 typedef struct aw_var {
     const char *name;
@@ -34,6 +37,10 @@ typedef struct aw_var {
 typedef struct aw_node {
     int op;
     const char *word;
+    union {
+        double number;
+        size_t index;
+    };
     struct aw_node *a, *b, *c, *body, *next;
     aw_var *var;
     regex_t *pattern;
@@ -92,9 +99,10 @@ enum {
     AW_CALL,
     AW_PRINTF
 };
+enum { AW_PHASES = AW_ENDFILE - AW_RULE + 1, AW_BLOCK_SIZE = 4096 };
 static struct {
-    aw_block *code, *temp;
-    aw_node *rules, *regexes;
+    aw_block *code, *temp, *saved;
+    aw_node *rules[AW_PHASES], *regexes;
     aw_var *buckets[1021];
     int skipping, done, exit_status;
     int parsing, loop_depth, jump;
@@ -103,12 +111,15 @@ static struct {
     aw_var *convfmt, *ofmt, *subsep;
     aw_var *argc, *argv, *argind;
     const char *cursor, *word;
+    double number;
     int token, depth, error, ready, reads;
     jmp_buf abort;
-    char *program, *line;
+    char *program, *line, *chunk;
     size_t program_len;
     size_t line_cap, fields_cap, count;
     aw_value *fields;
+    const char *unsplit;
+    char separator;
     FILE *file;
     aw_regex_cache sep, dynamic;
     regex_t record_sep;
@@ -133,7 +144,7 @@ static void *aw_alloc(aw_block **pool, size_t n) {
         aw_fail("value too large");
     n = (n + 7) & ~(size_t)7;
     if (!*pool || (*pool)->left < n) {
-        size_t cap = n > 4096 ? n : 4096;
+        size_t cap = n > AW_BLOCK_SIZE ? n : AW_BLOCK_SIZE;
         aw_block *p = aw_resize(NULL, sizeof(*p) + cap);
         p->prev = *pool;
         p->left = cap;
@@ -149,8 +160,15 @@ static void aw_clear(aw_block **pool) {
         free(p);
     }
 }
+// Reuse the first 4 KiB of one block between records.
+static void aw_reset(aw_block **pool) {
+    if (!*pool)
+        return;
+    aw_clear(&(*pool)->prev);
+    (*pool)->left = AW_BLOCK_SIZE;
+}
 // Loop iterations can create many transient strings in a single record.
-// Only field storage and the caller's scratch values precede this checkpoint.
+// Field storage in aw.saved survives rewinding the expression scratch arena.
 static void aw_rewind(aw_block *mark, size_t left) {
     while (aw.temp != mark) {
         aw_block *p = aw.temp;
@@ -211,9 +229,9 @@ static char *aw_unescape(char *s, int regex) {
     *out = 0;
     return s;
 }
-static aw_value aw_num(double n) { return (aw_value){NULL, n, AW_NUM}; }
-static aw_value aw_str(const char *s) { return (aw_value){s, 0, AW_STRING}; }
-static aw_value aw_input(const char *s) { return (aw_value){s, 0, AW_INPUT}; }
+static aw_value aw_num(double n) { return (aw_value){.number = n, .kind = AW_NUM}; }
+static aw_value aw_str(const char *s) { return (aw_value){.text = s, .kind = AW_STRING}; }
+static aw_value aw_input(const char *s) { return (aw_value){.text = s, .kind = AW_INPUT}; }
 static double aw_double(aw_value v) { return v.text ? strtod(v.text, NULL) : v.number; }
 static const char *aw_format_number(aw_value v, aw_var *format) {
     if (v.text)
@@ -241,7 +259,7 @@ static const char *aw_format_number(aw_value v, aw_var *format) {
     snprintf(s, 1400, fmt, v.number == 0 ? 0 : v.number);
     return s;
 }
-static const char *aw_text(aw_value v) { return aw_format_number(v, aw.convfmt); }
+static const char *aw_text(aw_value v) { return v.text ? v.text : aw_format_number(v, aw.convfmt); }
 static aw_var *aw_lookup(const char *name) {
     for (aw_var *v = aw.vars; v; v = v->next)
         if (!strcmp(name, v->name))
@@ -274,8 +292,11 @@ static aw_var *aw_array(aw_var *v) {
     v->role = AW_MAP;
     return v;
 }
+static void aw_scan_fields(size_t through);
 static void aw_set(aw_var *v, aw_value value) {
     aw_scalar(v);
+    if (v == aw.nf && aw.unsplit)
+        aw_scan_fields(SIZE_MAX);
     if (v == aw.rs)
         aw_record_separator(aw_text(value));
     if (value.text) {
@@ -283,7 +304,8 @@ static void aw_set(aw_var *v, aw_value value) {
         if (!value.text)
             aw_fail("out of memory");
     }
-    free((void *)v->value.text);
+    if (v->value.text)
+        free((void *)v->value.text);
     v->value = value;
 }
 static void aw_defaults(void) {
@@ -371,13 +393,15 @@ static int aw_search(regex_t *rx, const char *s, size_t len, size_t pos, int fla
         aw_fail("regex search failed");
     return !status;
 }
+static void aw_grow_fields(void) {
+    if (aw.fields_cap > PTRDIFF_MAX / sizeof(*aw.fields) / 2)
+        aw_fail("too many fields");
+    aw.fields_cap = aw.fields_cap ? aw.fields_cap * 2 : 32;
+    aw.fields = aw_resize(aw.fields, aw.fields_cap * sizeof(*aw.fields));
+}
 static void aw_field(aw_value value) {
-    if (aw.count == aw.fields_cap) {
-        if (aw.fields_cap > PTRDIFF_MAX / sizeof(*aw.fields) / 2)
-            aw_fail("too many fields");
-        aw.fields_cap = aw.fields_cap ? aw.fields_cap * 2 : 32;
-        aw.fields = aw_resize(aw.fields, aw.fields_cap * sizeof(*aw.fields));
-    }
+    if (aw.count == aw.fields_cap)
+        aw_grow_fields();
     aw.fields[aw.count++] = value;
 }
 
@@ -406,10 +430,10 @@ static void aw_next(void) {
         aw.word = aw_copy(&aw.code, s, p - s);
     } else if (isdigit(c) || (c == '.' && isdigit((unsigned char)p[1]))) {
         char *end;
-        strtod(p, &end);
+        aw.number = strtod(p, &end);
         p = end;
         aw.token = AW_NUMBER;
-        aw.word = aw_copy(&aw.code, s, p - s);
+        aw.word = "";
     } else if (c == '"') {
         s = ++p;
         while (*p && *p != '"') {
@@ -574,11 +598,17 @@ static aw_node *aw_expr(int min) {
                 aw_need(')');
             }
         }
-    } else if (aw.token == AW_LITERAL || aw.token == AW_NUMBER)
+    } else if (aw.token == AW_LITERAL || aw.token == AW_NUMBER) {
+        if (aw.token == AW_NUMBER)
+            n->number = aw.number;
         aw_next();
-    else if (aw_take('$'))
+    } else if (aw_take('$')) {
         n->a = aw_expr(13);
-    else if (aw.token == '+' || aw.token == '-' || aw.token == AW_INC || aw.token == AW_DEC) {
+        // A dynamic (or out-of-range) index must be checked when evaluated.
+        n->index = SIZE_MAX;
+        if (n->a->op == AW_NUMBER && n->a->number < (double)SIZE_MAX)
+            n->index = (size_t)n->a->number;
+    } else if (aw.token == '+' || aw.token == '-' || aw.token == AW_INC || aw.token == AW_DEC) {
         int op = aw.token;
         aw_next();
         n->op = op == '-' ? AW_NEG : op == '+' ? AW_POS : op == AW_INC ? AW_PREINC : AW_PREDEC;
@@ -771,7 +801,9 @@ static aw_node *aw_block_parse(void) {
 }
 static void aw_parse(void) {
     aw_next();
-    aw_node **tail = &aw.rules;
+    aw_node **tails[AW_PHASES];
+    for (size_t i = 0; i < AW_PHASES; i++)
+        tails[i] = &aw.rules[i];
     while (aw.token) {
         if (aw_take(';'))
             continue;
@@ -799,40 +831,47 @@ static void aw_parse(void) {
             r->b = aw_new(AW_PRINT);
         else
             r->b = aw_block_parse();
-        *tail = r;
-        tail = &r->next;
+        if (r->b->op == AW_LIST && r->b->a && !r->b->a->next)
+            r->b = r->b->a;
+        *tails[r->op - AW_RULE] = r;
+        tails[r->op - AW_RULE] = &r->next;
     }
 }
-static aw_value aw_arithmetic(int op, double a, double b) {
+static double aw_arithmetic(int op, double a, double b) {
     if ((op == '/' || op == '%') && b == 0)
         aw_fail("division by zero");
     switch (op) {
     case '+':
-        return aw_num(a + b);
+        return a + b;
     case '-':
-        return aw_num(a - b);
+        return a - b;
     case '*':
-        return aw_num(a * b);
+        return a * b;
     case '/':
-        return aw_num(a / b);
+        return a / b;
     case '%':
-        return aw_num(fmod(a, b));
+        return fmod(a, b);
     case '^':
-        return aw_num(pow(a, b));
+        return pow(a, b);
     default:
         aw_fail("invalid arithmetic");
     }
 }
-static int aw_numeric(aw_value v) {
+static int aw_numeric(aw_value v, double *number) {
     if (v.kind == AW_STRING)
         return 0;
-    if (v.kind != AW_INPUT)
+    if (v.kind != AW_INPUT) {
+        *number = v.number;
         return 1;
+    }
     char *end;
-    strtod(v.text, &end);
+    *number = strtod(v.text, &end);
     return end != v.text && !end[strspn(end, " \t\r\n")];
 }
-static int aw_truth(aw_value v) { return aw_numeric(v) ? aw_double(v) != 0 : *aw_text(v) != 0; }
+static int aw_truth(aw_value v) {
+    double number;
+    return aw_numeric(v, &number) ? number != 0 : *aw_text(v) != 0;
+}
 static const char *aw_record(void) { return aw.count ? aw.fields[0].text : ""; }
 static aw_value aw_eval_body(aw_node *n);
 static aw_value aw_eval(aw_node *n) {
@@ -883,12 +922,17 @@ static void aw_remove(aw_var *item) {
     item->owner = NULL;
     free((void *)item->value.text);
 }
-static aw_var *aw_slot(aw_node *n) {
-    if (n->op == AW_WORD)
-        return aw_scalar(n->var);
+static aw_var *aw_array_slot(aw_node *n) {
     if (n->op != AW_ARRAY)
         aw_fail("expected a variable");
     return aw_item(n->var, aw_text(aw_eval(n->a)), 1);
+}
+static aw_var *aw_slot(aw_node *n) {
+    if (n->op != AW_WORD)
+        return aw_array_slot(n);
+    if (n->var == aw.nf && aw.unsplit)
+        aw_scan_fields(SIZE_MAX);
+    return aw_scalar(n->var);
 }
 static void aw_clear_array(aw_var *array) {
     for (aw_var *item = array->items; item; item = item->sibling) {
@@ -904,7 +948,7 @@ static void aw_clear_array(aw_var *array) {
 }
 static void aw_part(aw_var *array, size_t index, const char *s, size_t len) {
     if (!array) {
-        aw_field(aw_input(aw_copy(&aw.temp, s, len)));
+        aw_field(aw_input(aw_copy(&aw.saved, s, len)));
         return;
     }
     char key[32];
@@ -982,11 +1026,108 @@ static size_t aw_split(const char *s, const char *sep, regex_t *rx, aw_var *part
     }
     return count;
 }
+// Keep the separator in effect when $0 was read. A change to FS or RS can
+// affect the next record (or a reassignment of $0), never a pending field.
 static void aw_set_record(aw_value record) {
     aw.count = 0;
     aw_field(record);
-    size_t nf = aw_split(record.text, aw_text(aw.fs->value), NULL, NULL, NULL);
+    const char *fs = aw_text(aw.fs->value);
+    if (*record.text && *fs && !fs[1] && *aw_text(aw.rs->value)) {
+        aw.separator = *fs;
+        aw.unsplit = record.text;
+        return;
+    }
+    aw.unsplit = NULL;
+    size_t nf = aw_split(record.text, fs, NULL, NULL, NULL);
     aw_set(aw.nf, aw_num(nf));
+}
+// A non-null cursor at the end of a record represents a trailing empty
+// field. Only the special whitespace separator discards it.
+static void aw_scan_fields(size_t through) {
+    const char *p = aw.unsplit;
+    if (!p)
+        return;
+    if (aw.separator == ' ') {
+        while (aw.count <= through) {
+            p += strspn(p, " \t\n");
+            if (!*p) {
+                p = NULL;
+                break;
+            }
+            size_t len = strcspn(p, " \t\n");
+            aw_field((aw_value){.text = p, .len = len, .kind = AW_SPAN});
+            p += len;
+        }
+    } else {
+        while (aw.count <= through) {
+            const char *end = strchr(p, aw.separator);
+            if (!end) {
+                aw_field(aw_input(p));
+                p = NULL;
+                break;
+            }
+            aw_field((aw_value){.text = p, .len = end - p, .kind = AW_SPAN});
+            p = end + 1;
+        }
+    }
+    aw.unsplit = p;
+    if (!p)
+        aw_set(aw.nf, aw_num(aw.count - 1));
+}
+// No span escapes the field table. Only a string consumer needs a terminator.
+static aw_value aw_field_value(size_t i) {
+    if (i >= aw.count) {
+        aw_scan_fields(i);
+        if (i >= aw.count)
+            return aw_str("");
+    }
+    aw_value *v = &aw.fields[i];
+    if (v->kind == AW_SPAN)
+        *v = aw_input(v->text[v->len] ? aw_copy(&aw.saved, v->text, v->len) : v->text);
+    return *v;
+}
+static size_t aw_field_index(aw_node *n) {
+    if (n->index != SIZE_MAX)
+        return n->index;
+    double index = aw_double(aw_eval(n->a));
+    if (!isfinite(index) || index < 0)
+        aw_fail("invalid field index");
+    return index >= (double)SIZE_MAX ? SIZE_MAX : (size_t)index;
+}
+// In a numeric context the decimal scan can also find the field boundary.
+// Leave the cursor at this field for any later string or NF access. For
+// longer values, exponents, prefixes, etc., give strtod a terminated field.
+static double aw_field_number(size_t i) {
+    if (i >= aw.count && aw.unsplit) {
+        if (i > aw.count)
+            aw_scan_fields(i - 1);
+        const char *p = aw.unsplit;
+        if (!p)
+            return 0;
+        char sep = aw.separator;
+        if (sep == ' ')
+            p += strspn(p, " \t\n");
+        if (*p == sep)
+            return 0;
+        int negative = *p == '-';
+        if (negative || *p == '+') {
+            p++;
+            if (*p == sep || (unsigned)(*p - '0') > 9)
+                return aw_double(aw_field_value(i));
+        }
+        // 15 decimal digits fit exactly in both int64_t and double. Check
+        // the delimiter first, since even a digit can be the separator.
+        int64_t number = 0;
+        for (size_t digits = 0; ; digits++) {
+            if (!*p || *p == sep || (sep == ' ' && (*p == '\t' || *p == '\n')))
+                return negative ? -(double)number : (double)number;
+            unsigned digit = (unsigned char)*p++ - '0';
+            if (digit > 9 || digits == 15)
+                break;
+            number = number * 10 + digit;
+        }
+    }
+    return aw_double(aw_field_value(i));
 }
 static aw_value aw_split_array(aw_node *n) {
     aw_node *fourth = n->c ? n->c->next : NULL;
@@ -1048,6 +1189,7 @@ static void aw_replacement(aw_buffer *buf, const char *p, const char *match, siz
     }
 }
 static size_t aw_writable_field(double index) {
+    aw_scan_fields(SIZE_MAX);
     // Bound sparse writes before converting an untrusted index to size_t.
     if (!isfinite(index) || index < 0 || index > aw.count + 1048576)
         aw_fail("invalid field index");
@@ -1066,9 +1208,29 @@ static void aw_rebuild(void) {
     for (size_t i = 1; i < aw.count; i++) {
         if (i > 1)
             aw_put(&buf, ofs, len);
-        aw_put(&buf, aw.fields[i].text, strlen(aw.fields[i].text));
+        const char *s = aw_field_value(i).text;
+        aw_put(&buf, s, strlen(s));
     }
-    aw.fields[0] = aw_str(buf.data ? buf.data : "");
+    aw.fields[0] = aw_str(buf.data ? aw_copy(&aw.saved, buf.data, buf.len) : "");
+}
+static void aw_store_field(size_t i, const char *s) {
+    aw_value value = aw_str(aw_copy(&aw.saved, s, strlen(s)));
+    if (!i)
+        aw_set_record(value);
+    else {
+        aw.fields[i] = value;
+        aw_rebuild();
+    }
+}
+static aw_value aw_store_var(aw_var *var, aw_value value) {
+    if (var == aw.nf) {
+        size_t nf = aw_writable_field(aw_double(value));
+        aw.count = nf + 1;
+        aw_rebuild();
+        value = aw_num(nf);
+    }
+    aw_set(var, value);
+    return value;
 }
 static aw_value aw_substitute(aw_node *n, int global) {
     if (!n->b)
@@ -1082,7 +1244,7 @@ static aw_value aw_substitute(aw_node *n, int global) {
     if (!target || target->op == '$') {
         if (target)
             field = aw_writable_field(aw_double(aw_eval(target->a)));
-        s = field ? aw.fields[field].text : aw_record();
+        s = field ? aw_field_value(field).text : aw_record();
     } else if (target->op == AW_LITERAL || target->op == AW_NUMBER) {
         // As in gawk, substitutions on constants only return a count.
         s = aw_text(aw_eval(target));
@@ -1125,11 +1287,8 @@ static aw_value aw_substitute(aw_node *n, int global) {
             aw_rebuild();
         }
         aw_set(var, value);
-    } else if (field) {
-        aw.fields[field] = value;
-        aw_rebuild();
     } else if (!target || target->op == '$')
-        aw_set_record(value);
+        aw_store_field(field, buf.data);
     return aw_num(count);
 }
 static aw_value aw_sprintf(aw_node *arg);
@@ -1275,6 +1434,38 @@ static aw_value aw_call(aw_node *n) {
     }
     aw_fail("unknown function or incorrect argument count");
 }
+static double aw_index_expr(aw_node *n) {
+    return n->op == AW_NUMBER ? n->number : aw_double(aw_eval(n));
+}
+// Arithmetic doesn't need a string copy or the original spelling of a
+// number. Evaluate computed subscripts just once, in the usual order.
+static double aw_eval_number(aw_node *n) {
+    if (n->op == '$')
+        return aw_field_number(aw_field_index(n));
+    if (n->op == AW_NUMBER)
+        return n->number;
+    return aw_double(aw_eval(n));
+}
+// Compound assignments always consume and produce numbers. An ordinary
+// scalar that is already numeric has no owned string or setter to run.
+static double aw_compound(aw_node *n) {
+    double b = aw_eval_number(n->b);
+    int op = "+-*/%^"[n->op - AW_SET];
+    if (n->a->op == '$') {
+        size_t i = aw_writable_field(aw_index_expr(n->a->a));
+        double result = aw_arithmetic(op, aw_field_number(i), b);
+        aw_store_field(i, aw_text(aw_num(result)));
+        return result;
+    }
+    aw_var *v = aw_slot(n->a);
+    if (v->value.kind == AW_NUM && v != aw.nf && v != aw.rs) {
+        double a = v->value.number;
+        v->value.number = op == '+' ? a + b : aw_arithmetic(op, a, b);
+        return v->value.number;
+    }
+    double result = aw_arithmetic(op, aw_double(v->value), b);
+    return aw_store_var(v, aw_num(result)).number;
+}
 static aw_value aw_eval_body(aw_node *n) {
     switch (n->op) {
     case AW_IN:
@@ -1307,8 +1498,8 @@ static aw_value aw_eval_body(aw_node *n) {
         aw_value a = aw_eval(n->a);
         aw_value b = aw_eval(n->b);
         int cmp;
-        if (aw_numeric(a) && aw_numeric(b)) {
-            double x = aw_double(a), y = aw_double(b);
+        double x, y;
+        if (aw_numeric(a, &x) && aw_numeric(b, &y)) {
             if (isnan(x) || isnan(y)) return aw_num(n->op == AW_NE);
             cmp = (x > y) - (x < y);
         } else {
@@ -1335,7 +1526,7 @@ static aw_value aw_eval_body(aw_node *n) {
         return aw_str(buf);
     }
     case AW_NUMBER:
-        return aw_num(strtod(n->word, NULL));
+        return aw_num(n->number);
     case AW_LITERAL:
         return aw_str(n->word);
     case AW_CALL:
@@ -1349,64 +1540,43 @@ static aw_value aw_eval_body(aw_node *n) {
     }
     case AW_NEG:
     case AW_POS:
-        return aw_num(aw_double(aw_eval(n->a)) * (n->op == AW_NEG ? -1 : 1));
+        return aw_num(aw_eval_number(n->a) * (n->op == AW_NEG ? -1 : 1));
     case AW_INC:
     case AW_DEC:
     case AW_PREINC:
     case AW_PREDEC: {
         aw_var *var = aw_slot(n->a);
         double prev = aw_double(var->value);
-        aw_set(var, aw_num(prev + (n->op == AW_INC || n->op == AW_PREINC ? 1 : -1)));
+        aw_store_var(var, aw_num(prev + (n->op == AW_INC || n->op == AW_PREINC ? 1 : -1)));
         return n->op == AW_INC || n->op == AW_DEC ? aw_num(prev) : var->value;
     }
-    case '=':
+    case '=': {
+        aw_value right = aw_eval(n->b);
+        if (n->a->op != '$')
+            return aw_store_var(aw_slot(n->a), right);
+        size_t i = aw_writable_field(aw_index_expr(n->a->a));
+        aw_store_field(i, aw_text(right));
+        return right;
+    }
     case AW_SET:
     case AW_SETSUB:
     case AW_SETMUL:
     case AW_SETDIV:
     case AW_SETMOD:
-    case AW_SETPOW: {
-        aw_value right = aw_eval(n->b);
-        if (n->a->op == '$') {
-            size_t i = aw_writable_field(aw_double(aw_eval(n->a->a)));
-            if (n->op != '=')
-                right = aw_arithmetic("+-*/%^"[n->op - AW_SET], aw_double(aw.fields[i]), aw_double(right));
-            aw_value field = aw_str(aw_text(right));
-            if (!i) aw_set_record(field);
-            else {
-                aw.fields[i] = field;
-                aw_rebuild();
-            }
-            return right;
-        }
-        aw_var *var = aw_slot(n->a);
-        if (n->op != '=')
-            right =
-                aw_arithmetic("+-*/%^"[n->op - AW_SET], aw_double(var->value), aw_double(right));
-        if (var == aw.nf) {
-            size_t nf = aw_writable_field(aw_double(right));
-            aw.count = nf + 1;
-            aw_rebuild();
-            right = aw_num(nf);
-        }
-        aw_set(var, right);
-        return right;
-    }
+    case AW_SETPOW:
+        return aw_num(aw_compound(n));
     case '+':
     case '-':
     case '*':
     case '/':
     case '%':
     case '^': {
-        double a = aw_double(aw_eval(n->a));
-        double b = aw_double(aw_eval(n->b));
-        return aw_arithmetic(n->op, a, b);
+        double a = aw_eval_number(n->a);
+        double b = aw_eval_number(n->b);
+        return aw_num(aw_arithmetic(n->op, a, b));
     }
     case '$': {
-        double index = aw_double(aw_eval(n->a));
-        if (!isfinite(index) || index < 0)
-            aw_fail("invalid field index");
-        return index >= aw.count ? aw_str("") : aw.fields[(size_t)index];
+        return aw_field_value(aw_field_index(n));
     }
     default:
         aw_fail("unknown expression");
@@ -1469,7 +1639,7 @@ static aw_value aw_sprintf(aw_node *arg) {
             aw_convert(&out, spec, aw_text(value));
         else if (strchr("fegEGF", type))
             aw_convert(&out, spec, num);
-        else if (type == 'c' && !aw_numeric(value))
+        else if (type == 'c' && !aw_numeric(value, &num))
             aw_convert(&out, spec, (unsigned char)*aw_text(value));
         else {
             if (!isfinite(num))
@@ -1494,6 +1664,10 @@ static int aw_advance(void) {
 static void aw_exec(aw_node *n) {
     if (!n || aw.skipping || aw.jump)
         return;
+    if (n->op >= AW_SET && n->op <= AW_SETPOW) {
+        aw_compound(n);
+        return;
+    }
     if (n->op == AW_DELETE) {
         aw_var *array = n->a->var;
         if (n->a->op == AW_ARRAY)
@@ -1588,9 +1762,7 @@ static void aw_exec(aw_node *n) {
 
 static void aw_run(int phase) {
     aw.skipping = 0;
-    for (aw_node *r = aw.rules; r && !aw.skipping; r = r->next) {
-        if (r->op != phase)
-            continue;
+    for (aw_node *r = aw.rules[phase - AW_RULE]; r && !aw.skipping; r = r->next) {
         if (r->a && !r->active && !aw_truth(aw_eval(r->a)))
             continue;
         if (r->c)
@@ -1670,8 +1842,9 @@ static o_num o_awk_init(o_bytes program) {
     return 0;
 }
 typedef struct {
-    char *next, *end;
-    int started;
+    char *next, *end;     // Entire remaining input for regex/paragraph mode.
+    char *cursor, *limit; // Unconsumed bytes of the regular-file block.
+    int started, regular, binary;
 } aw_reader;
 
 // REG_STARTEND bounds the search without rescanning the entire suffix for
@@ -1703,26 +1876,78 @@ static char *aw_regex_record(aw_reader *reader, char *start) {
     return reader->end;
 }
 
+// Complete a record spanning a block boundary, or switch to paragraph/regex
+// mode without dropping the bytes already read. Pipes always use getdelim so
+// a short record is available immediately even if the writer stays open.
+static size_t aw_read_suffix(aw_reader *reader, int delimiter) {
+    if (reader->binary)
+        aw_fail("binary record unsupported");
+    size_t prefix = reader->cursor ? (size_t)(reader->limit - reader->cursor) : 0;
+    ssize_t got = getdelim(&aw.line, &aw.line_cap, delimiter, aw.file);
+    if (got < 0 && !feof(aw.file))
+        aw_fail("read failed");
+    size_t n = got > 0 ? (size_t)got : 0;
+    if (n && memchr(aw.line, 0, n))
+        aw_fail("binary record unsupported");
+    if (prefix) {
+        if (n > PTRDIFF_MAX - prefix - 1)
+            aw_fail("record too large");
+        if (prefix + n + 1 > aw.line_cap) {
+            aw.line_cap = prefix + n + 1;
+            aw.line = aw_resize(aw.line, aw.line_cap);
+        }
+        memmove(aw.line + prefix, aw.line, n);
+        memcpy(aw.line, reader->cursor, prefix);
+        aw.line[prefix + n] = 0;
+        reader->cursor = reader->limit;
+    }
+    return prefix + n;
+}
+static int aw_fill_block(aw_reader *reader) {
+    if (reader->binary)
+        aw_fail("binary record unsupported");
+    enum { BLOCK = 65536 };
+    if (!aw.chunk)
+        aw.chunk = aw_resize(NULL, BLOCK);
+    size_t n = fread(aw.chunk, 1, BLOCK, aw.file);
+    if (!n)
+        return 0;
+    reader->cursor = aw.chunk;
+    // A NUL in a later record must not preempt exit or nextfile.
+    char *nul = memchr(aw.chunk, 0, n);
+    reader->binary = nul != NULL;
+    reader->limit = nul ? nul : aw.chunk + n;
+    return 1;
+}
+static void aw_terminator(const char *rs) {
+    aw_value rt = aw.rt->value;
+    if (rt.kind != AW_STRING || *rt.text != *rs || rt.text[1])
+        aw_set(aw.rt, aw_str(rs));
+}
 static char *aw_read_record(aw_reader *reader) {
     const char *rs = aw_text(aw.rs->value);
     int literal = *rs && !rs[1];
     if (!reader->next) {
-        // Stream single-byte separators. For paragraph and regex matches,
-        // buffer the remainder of this file so a change to RS can use it.
-        int delimiter = literal ? (unsigned char)*rs : 0;
-        ssize_t n = getdelim(&aw.line, &aw.line_cap, delimiter, aw.file);
-        if (n < 0) {
-            if (!feof(aw.file))
-                aw_fail("read failed");
-            return NULL;
+        if (literal && reader->regular) {
+            if (reader->cursor == reader->limit && !aw_fill_block(reader))
+                return NULL;
+            char *start = reader->cursor;
+            char *term = memchr(start, *rs, reader->limit - start);
+            if (term) {
+                *term = 0;
+                reader->cursor = term + 1;
+                reader->started = 1;
+                aw_terminator(rs);
+                return start;
+            }
         }
-        if (memchr(aw.line, 0, n))
-            aw_fail("binary record unsupported");
+        size_t n = aw_read_suffix(reader, literal ? (unsigned char)*rs : 0);
+        if (!n)
+            return NULL;
         if (literal) {
-            if (n && aw.line[n - 1] == *rs) {
+            if (aw.line[n - 1] == *rs) {
                 aw.line[n - 1] = 0;
-                if (aw.rt->value.kind != AW_STRING || strcmp(aw.rt->value.text, rs))
-                    aw_set(aw.rt, aw_str(rs));
+                aw_terminator(rs);
             } else
                 aw_set(aw.rt, (aw_value){0});
             reader->started = 1;
@@ -1765,14 +1990,25 @@ static char *aw_read_record(aw_reader *reader) {
     *term = 0;
     return start;
 }
-static void aw_read_records(void) {
-    aw_reader reader = {0};
+static void aw_increment(aw_var *counter) {
+    if (counter->value.kind == AW_NUM)
+        counter->value.number++;
+    else
+        aw_set(counter, aw_num(aw_double(counter->value) + 1));
+}
+static void aw_read_records(int regular) {
+    aw_reader reader = {.regular = regular};
     char *record;
     while ((record = aw_read_record(&reader))) {
-        aw_set(aw.nr, aw_num(aw_double(aw.nr->value) + 1));
-        aw_set(aw.fnr, aw_num(aw_double(aw.fnr->value) + 1));
-        aw_clear(&aw.temp);
-        aw_set_record(aw_input(aw_copy(&aw.temp, record, strlen(record))));
+        aw_increment(aw.nr);
+        aw_increment(aw.fnr);
+        aw_reset(&aw.temp);
+        aw_reset(&aw.saved);
+        // The block remains live through ENDFILE and END. getdelim's buffer
+        // can change even on an unsuccessful read, so preserve those records.
+        if (reader.next || record == aw.line)
+            record = aw_copy(&aw.saved, record, strlen(record));
+        aw_set_record(aw_input(record));
         aw_run(AW_RULE);
         if (aw.done || aw.skipping == AW_NEXTFILE)
             break;
@@ -1789,7 +2025,8 @@ static void aw_read_file(const char *s) {
     if (aw.file == stdin)
         aw.stdin_used = 1;
     struct stat info;
-    if (aw.file && !fstat(fileno(aw.file), &info) && S_ISDIR(info.st_mode))
+    int have_stat = aw.file && !fstat(fileno(aw.file), &info);
+    if (have_stat && S_ISDIR(info.st_mode))
         error = EISDIR;
     aw_set(aw.filename, aw_str(s));
     aw_set(aw.fnr, aw_num(0));
@@ -1797,6 +2034,8 @@ static void aw_read_file(const char *s) {
     // Without BEGINFILE, an empty input preserves the last record for END.
     if (aw.has_beginfile) {
         aw_clear(&aw.temp);
+        aw_clear(&aw.saved);
+        aw.unsplit = NULL;
         aw.count = 0;
         aw_set(aw.nf, aw_num(0));
     }
@@ -1807,7 +2046,7 @@ static void aw_read_file(const char *s) {
         else if (error)
             aw_fail("could not open input");
         else if (!repeated_stdin)
-            aw_read_records();
+            aw_read_records(have_stat && S_ISREG(info.st_mode));
     }
     // A skipped but successfully opened file still gets its closing action.
     if (!error && !aw.done)
@@ -1863,9 +2102,11 @@ static o_num o_awk_finish(void) {
         aw_clear_array(v);
     }
     free(aw.line);
+    free(aw.chunk);
     free(aw.fields);
     free(aw.program);
     aw_clear(&aw.temp);
+    aw_clear(&aw.saved);
     aw_clear(&aw.code);
     memset(&aw, 0, sizeof aw);
     return status;
