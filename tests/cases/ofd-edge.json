@@ -704,5 +704,67 @@
     },
     "status": 0,
     "sort": "lines"
+  },
+  {
+    "name": "ofd dot-only stems follow placeholder normalization in root and subdirectory",
+    "args": ["-Htf", "--format={};{/.};{.}"],
+    "files": {
+      "..item": "",
+      "dir/..item": "",
+      "...item": "",
+      ".item": "",
+      "dir/file.txt": ""
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd POSIX alnum excludes non-ASCII letters and numbers",
+    "args": ["-s", "^[[:alnum:]]+$"],
+    "files": {
+      "abc": "",
+      "abc123": "",
+      "123": "",
+      "café": "",
+      "δ": "",
+      "文": "",
+      "٣": "",
+      "a_b": ""
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd inline ASCII word classes can coexist with Unicode character classes",
+    "args": ["-s", "^(?-u:\\w+)-\\p{L}+$"],
+    "files": {"app-Élan": "", "abc-δ": "", "δ-app": "", "é-doc": "", "usr_01-例": ""},
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd Rust class intersection can exclude one letter from a range",
+    "args": ["^[A-Z&&[^Q]]$"],
+    "files": {"Q": "", "A": "", "M": "", "m": "", "4": ""},
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd atomic groups outside the native regex dialect are rejected",
+    "args": ["(?>a|b)"],
+    "files": {"a": "", "b": "", "c": ""},
+    "status": 1
+  },
+  {
+    "name": "ofd unknown regex escapes are rejected instead of activating PCRE whitespace",
+    "args": ["\\h"],
+    "files": {"a b": "", "plain": ""},
+    "status": 1
+  },
+  {
+    "name": "ofd negated uppercase glob ranges exclude lowercase names in smart case",
+    "args": ["-g", "[!A-Z]*"],
+    "files": {"Alpha": "", "beta": "", "0-start": "", "café": "", "éclair": ""},
+    "status": 0,
+    "sort": "lines"
   }
 ]
