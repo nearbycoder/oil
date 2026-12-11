@@ -67,7 +67,9 @@ checked coordinates, a zero-safe average, a predicate and wrapping arithmetic.
 - `ok(n)` and `err(code)` require a statically bounded 63-bit unsigned
   payload. A `result` crosses the host boundary as an i64 whose low bit
   is 0 for success or 1 for error. In JavaScript use
-  `BigInt.asUintN(64, r) >> 1n` to recover the payload.
+  `BigInt.asUintN(64, r) >> 1n` to recover the payload. Use
+  `match r { ok(v) { v } err(e) { 0 } }` to handle a result in Oil. Both
+  arms must agree on a type and can use only their own payload.
 - A `fold i in range(limit) with state = initial { ... }` carries a u64,
   bool or result. The compiler requires a proved upper bound of 65,536 iterations
   for each range. The index is bounded by the range. The changing accumulator

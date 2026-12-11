@@ -174,6 +174,41 @@ reject(
   /fold type changed/,
 );
 
+const matches = compile(`
+export fn payload(r:result)->u64 { match r { ok(v){v} err(e){e} } }
+export fn success(r:result)->bool { match r { ok(v){true} err(e){false} } }
+export fn nest(r:result)->result {
+  match r { ok(v){match err(v){ok(x){err(x)} err(e){err(e)}}} err(e){ok(e)} }
+}
+export fn cut(r:result)->u64 { let d=match r { ok(v){3} err(e){5} }; 15/d }
+export fn step(r:result)->result {
+  fold i in range(3) with state=r {
+    match state { ok(v){ok(wrap_add(v,1) & 255)} err(e){err(e)} }
+  }
+}
+`).api;
+for (const n of [0n, 1n, 2n, 3n, 1n << 63n, mask - 1n, mask]) {
+  assert.equal(matches.payload(n), n >> 1n);
+  assert.equal(matches.success(n), Number((n & 1n) === 0n));
+  assert.equal(u64(matches.nest(n)), n ^ 1n);
+  assert.equal(matches.cut(n), n & 1n ? 3n : 5n);
+  assert.equal(u64(matches.step(n)), n & 1n ? n : (n + 6n) & 510n);
+}
+reject("export fn f()->u64{match 3{ok(v){v} err(e){e}}}", /expected result/);
+reject(
+  "export fn f()->u64{match ok(1){ok(v){v} err(e){v}}}",
+  /unknown binding/,
+);
+reject(
+  "export fn f()->bool{match ok(1){ok(v){true} err(e){e}}}",
+  /branch type mismatch/,
+);
+reject("export fn f()->u64{match ok(1){ok(v){v}}}", /err/);
+reject(
+  "export fn f()->u64{let n=match err(1){ok(v){1} err(e){0}}; 1/n}",
+  /division by zero/,
+);
+
 const ops = compile(`
     // Cover guarded division, operator precedence, and block-local inference.
     fn allowed(n:u64, d:u64)->bool { d != 0 && n >= d }

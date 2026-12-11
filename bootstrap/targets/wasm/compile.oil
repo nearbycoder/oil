@@ -312,7 +312,12 @@ fn prefix() -> unit needs { native } {
                     phase(13);
                     expression(1)
                 } else {
-                    atom()
+                    if eat("match") {
+                        phase(16);
+                        expression(1)
+                    } else {
+                        atom()
+                    }
                 }
             }
         }
@@ -393,6 +398,60 @@ fn guard(start: u64) -> unit needs { native } {
     }
 }
 
+fn first_arm() -> unit needs { native } {
+    set(field(4), wasm_type(cell(8)));
+    save(5, cell(8));
+    save(6, cell(9));
+    save(7, cell(10));
+    emit(5);
+}
+
+fn second_arm() -> unit needs { native } {
+    must(field(5) == cell(8), "branch type mismatch");
+    if field(6) < cell(9) { set(9, field(6)) };
+    if field(7) > cell(10) { set(10, field(7)) };
+    emit(11);
+    phase(2)
+}
+
+fn payload(success: bool) -> unit needs { native } {
+    need(if success { "ok" } else { "err" });
+    need("(");
+    let name = ident();
+    need(")");
+    value(126, 0, 9223372036854775807);
+    let slot = bind(name);
+    emit(32); unsigned(field(3));
+    constant(1); emit(136);
+    emit(33); unsigned(slot);
+    block()
+}
+
+fn match_result(p: u64) -> unit needs { native } {
+    if p == 16 {
+        must(cell(8) == 5, "expected result");
+        need("{");
+        save(2, cell(5));
+        save(3, reserve(5));
+        // Save the result once. A zero tag selects the success arm.
+        emit(34); unsigned(field(3)); emit(167);
+        emit(65); emit(1); emit(113); emit(69);
+        emit(4); save(4, cell(7)); emit(0);
+        phase(17);
+        payload(true)
+    } else {
+        set(5, field(2));
+        if p == 17 {
+            first_arm();
+            phase(18);
+            payload(false)
+        } else {
+            need("}");
+            second_arm()
+        }
+    }
+}
+
 fn conditional(p: u64) -> unit needs { native } {
     if p == 7 {
         must(cell(8) == 127, "expected bool condition");
@@ -407,20 +466,12 @@ fn conditional(p: u64) -> unit needs { native } {
         if field(3) == p { put(field(2), 3, 0) };
         if p == 8 {
             need("else");
-            set(field(4), wasm_type(cell(8)));
-            save(5, cell(8));
-            save(6, cell(9));
-            save(7, cell(10));
-            emit(5);
+            first_arm();
             if field(3) == 9 { put(field(2), 3, 1) };
             phase(9);
             block()
         } else {
-            must(field(5) == cell(8), "branch type mismatch");
-            if field(6) < cell(9) { set(9, field(6)) };
-            if field(7) > cell(10) { set(10, field(7)) };
-            emit(11);
-            phase(2)
+            second_arm()
         }
     }
 }
@@ -531,6 +582,7 @@ fn step() -> unit needs { native } {
     if p >= 7 && p <= 9 { conditional(p) };
     if p >= 10 && p <= 12 { statements(p) };
     if p >= 13 && p <= 15 { reduction(p) };
+    if p >= 16 && p <= 18 { match_result(p) };
     if p == 20 { finish_function() }
 }
 
