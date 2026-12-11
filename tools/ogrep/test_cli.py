@@ -1,5 +1,6 @@
 """Check the compiled Oil CLI against deterministic, single-threaded ripgrep."""
 
+import select
 import subprocess
 import sys
 import tempfile
@@ -7,6 +8,25 @@ from pathlib import Path
 
 DEFAULT = Path(__file__).resolve().parents[2] / "out" / "bin" / "ogrep"
 SAMPLE = b"one\nOne two\ntwo=2\n-one\n--\nfinal line"
+
+
+def live_output(command, flags, immediate, cwd):
+    # Compare visibility while the writer is still open, then verify final bytes.
+    with subprocess.Popen(
+        [*command, *flags, "one"], cwd=cwd, stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    ) as proc:
+        try:
+            proc.stdin.write(b"one\n")
+            proc.stdin.flush()
+            visible = bool(select.select([proc.stdout], [], [], 3 if immediate else 0.1)[0])
+            out, err = proc.communicate(timeout=10)
+            assert (visible, out, err, proc.returncode) == (immediate, b"one\n", b"", 0), (
+                command, flags, visible, out, err, proc.returncode
+            )
+        finally:
+            if proc.poll() is None:
+                proc.kill()
 
 
 def verify(binary):
@@ -67,6 +87,16 @@ def verify(binary):
                 assert b"--files" in result.stdout and b"--type-list" in result.stdout
             else:
                 assert result.stdout.count(b"\n") == 1, result
+        for flags, immediate in [
+            (["--line-buffered"], True),
+            (["--block-buffered", "--line-buffered"], True),
+            (["--line-buffered", "--block-buffered"], False),
+            (["--line-buffered", "--no-line-buffered"], False),
+            (["--line-buffered", "--no-block-buffered"], False),
+        ]:
+            for command in [["rg", "--no-config", "-j1"], [binary]]:
+                live_output(command, flags, immediate, root)
+            count += 1
         check("--", "--help", data=b"--help\n")
         check("-e", "--version", data=b"--version\n")
         check("--version=invalid")

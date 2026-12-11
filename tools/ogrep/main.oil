@@ -326,6 +326,7 @@ fn help() -> unit needs { stdout } {
     print("  -l, --files-with-matches Print names of matching files");
     print("  -0, --null               Terminate path names with NUL");
     print("      --json               Emit newline-delimited JSON events");
+    print("      --line-buffered      Flush each line (--block-buffered for batches)");
     print("  -q, --quiet              Report matches through the exit status");
     print("  -h, --help               Show this guide");
     print("  -V, --version            Show the ogrep version (--pcre2-version for PCRE2)");

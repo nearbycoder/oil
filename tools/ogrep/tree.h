@@ -197,6 +197,7 @@ typedef struct ot_arg {
 } ot_arg;
 
 enum { OT_UNSORTED, OT_PATH, OT_MODIFIED, OT_ACCESSED, OT_CREATED };
+enum { OT_AUTO_BUFFER, OT_LINE_BUFFER, OT_BLOCK_BUFFER };
 
 typedef struct {
     char *path;
@@ -233,7 +234,7 @@ static struct {
     o_bool positive, size_limited;
     o_num size;
     o_bool files, hidden, follow, limited, initialized;
-    int filename, sort;
+    int filename, sort, buffering;
     unsigned unrestricted;
     o_bool same_device;
     o_bool checked_output, regular_output;
@@ -918,6 +919,10 @@ static o_num o_tree_option(o_bytes name, o_bytes value) {
         ot.follow = OT_OPT("follow");
     else if (OT_OPT("one-file-system") || OT_OPT("no-one-file-system"))
         ot.same_device = OT_OPT("one-file-system");
+    else if (OT_OPT("line-buffered") || OT_OPT("block-buffered"))
+        ot.buffering = OT_OPT("line-buffered") ? OT_LINE_BUFFER : OT_BLOCK_BUFFER;
+    else if (OT_OPT("no-line-buffered") || OT_OPT("no-block-buffered"))
+        ot.buffering = OT_AUTO_BUFFER;
     else if (OT_OPT("max-depth") || OT_OPT("threads")) {
         o_result n = o_parse_u64(value);
         if (!n.ok)
@@ -1027,6 +1032,10 @@ static o_num o_tree_init(void) {
     // substitute inode change time, which changes on chmod and rename.
     if (abs(ot.sort) == OT_CREATED)
         return og_error("sorting by creation time is unavailable");
+    // Configure stdio once, before --type-list or any search can write.
+    if (ot.buffering != OT_AUTO_BUFFER &&
+        setvbuf(stdout, NULL, ot.buffering == OT_LINE_BUFFER ? _IOLBF : _IOFBF, BUFSIZ))
+        return og_error("cannot set output buffering");
     ot.match = pcre2_match_data_create(1, NULL);
     if (!ot.match)
         return og_error("allocation failed");
