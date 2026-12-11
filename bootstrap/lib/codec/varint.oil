@@ -1,0 +1,69 @@
+// Canonical unsigned LEB128. Zero still occupies one byte.
+export fn codec_varint_width(value: u64) -> u64 {
+    if value == 0 { 1 } else { wrap_sub(70, leading_zeros(value)) / 7 }
+}
+
+fn codec_varint_write(value: u64, dst: u64, cap: u64) -> result needs { native } {
+    let width = codec_varint_width(value);
+    if !codec_span(dst, cap) { err(1) } else {
+        if cap < width { err(2) } else {
+            let exhausted = fold i in range(width) with bits = value {
+                let byte = (bits & 127) | (if bits >= 128 { 128 } else { 0 });
+                let placed = packed_set(wrap_add(dst, i), byte);
+                bits / 128
+            };
+            ok(width & 15)
+        }
+    }
+}
+
+// Return the width of the first complete value. Bytes after its terminator
+// belong to the caller's next field. Only one payload bit fits at byte ten.
+fn codec_varint_size(src: u64, n: u64) -> result needs { native } {
+    if !codec_span(src, n) { err(1) } else {
+        let limit = if n > 10 { 10 } else { n };
+        let checked = fold i in range(limit) with state = ok(0) {
+            match state {
+                ok(width) {
+                    if width != 0 { state } else {
+                        let byte = packed_get(wrap_add(src, i));
+                        if i == 9 && byte > 1 { err(6) } else {
+                            if byte >= 128 { state } else {
+                                if i > 0 && byte == 0 { err(5) }
+                                else { ok((i & 15) + 1) }
+                            }
+                        }
+                    }
+                }
+                err(code) { state }
+            }
+        };
+        match checked {
+            ok(width) { if width == 0 { err(7) } else { checked } }
+            err(code) { checked }
+        }
+    }
+}
+
+// The result tag leaves 63 bits. Preserve bit 63 in an eight-byte little-
+// endian output so packed_word(dst) can recover any u64 without truncation.
+fn codec_varint_read(src: u64, n: u64, dst: u64) -> result needs { native } {
+    let status = codec_buffers(src, n, dst, 8);
+    if status != 0 { err(status & 7) } else {
+        match codec_varint_size(src, n) {
+            ok(width) {
+                let end = wrap_add(src, width);
+                let value = fold i in range(width) with bits = 0 {
+                    let pos = wrap_sub(wrap_sub(end, i), 1);
+                    wrap_mul(bits, 128) | (packed_get(pos) & 127)
+                };
+                let rest = fold i in range(8) with bits = value {
+                    let stored = packed_set(wrap_add(dst, i), bits & 255);
+                    bits / 256
+                };
+                ok(width)
+            }
+            err(code) { err(code) }
+        }
+    }
+}

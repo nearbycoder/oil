@@ -160,3 +160,34 @@ def percent_vectors(v):
                 v.case(decode, b"%200%0" + bytes([i]), 4)
         for bad in (b"%", b"%A", b"ok%00%x"):
             v.case(decode, bad, 7)
+
+
+def integer_samples():
+    yield 0
+    for bit in range(64):
+        yield from ((1 << bit) - 1, 1 << bit, (1 << bit) + 1)
+    yield (1 << 64) - 1
+    rng = random.Random(0x7F)
+    for _ in range(1024):
+        yield rng.getrandbits(64)
+
+
+def varint_vectors(v):
+    decode = "varint_decode_test(s,n,d,c)"
+    for value in integer_samples():
+        raw = value.to_bytes(8, "little")
+        encoded = bytearray()
+        while value >= 128:
+            encoded.append((value & 127) | 128)
+            value >>= 7
+        encoded.append(value)
+        v.valid("varint_encode_test(s,n,d,c)", raw, encoded)
+        v.valid(decode, encoded, raw)
+        v.case(decode, encoded + b"\xff\xff", raw)
+    for length in range(10):
+        v.case(decode, b"\xff" * length, 7, 8)
+        if length:
+            v.case(decode, b"\x80" * length + b"\x00", 5, 8)
+    for end in range(2, 256):
+        v.case(decode, b"\x80" * 9 + bytes([end]), 6, 8)
+    v.case(decode, b"\xff" * 10 + b"\x00", 6, 8)

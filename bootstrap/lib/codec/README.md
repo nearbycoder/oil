@@ -71,3 +71,14 @@ Other bytes pass through unchanged. Split query fields before decoding
 and handle character encoding separately. Plan with
 `codec_percent_encoded_size(src, n, form)` and
 `codec_percent_decoded_size(src, n)`.
+
+## Unsigned varints
+
+[varint.oil](varint.oil) uses canonical unsigned LEB128. The pure
+`codec_varint_width(value)` is 1–10. `codec_varint_write(value, dst, cap)`
+writes one value. `codec_varint_size(src, n)` validates the first encoded
+value and returns its width. `codec_varint_read(src, n, dst)` writes
+exactly eight bytes to the destination and returns the number of source
+bytes consumed. Retrieve the full unsigned integer with `packed_word(dst)`.
+Trailing source bytes belong to subsequent fields. A redundant final zero,
+overflow in the tenth byte and an incomplete prefix produce distinct errors.
