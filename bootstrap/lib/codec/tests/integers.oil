@@ -25,3 +25,21 @@ fn zigzag_test(src: u64, n: u64, dst: u64, cap: u64, inverse: bool) -> result ne
         ok(8)
     }
 }
+
+fn wire_test(src: u64, n: u64, dst: u64, cap: u64, big: bool) -> result needs { native } {
+    if n != 9 { err(1) } else {
+        let width = packed_get(src);
+        let value = packed_word(wrap_add(src, 1));
+        if width > cap { err(2) } else {
+            match codec_u32_write(value, dst, width, big) {
+                ok(written) {
+                    match codec_u32_read(dst, width, big) {
+                        ok(read) { if read == value { ok(written) } else { err(97) } }
+                        err(code) { err(code) }
+                    }
+                }
+                err(code) { err(code) }
+            }
+        }
+    }
+}

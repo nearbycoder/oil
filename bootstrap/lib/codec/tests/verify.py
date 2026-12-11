@@ -59,9 +59,10 @@ def main():
         vectors.zigzag_vectors(v)
         vectors.adler_vectors(v)
         vectors.crc_vectors(v)
+        vectors.wire_vectors(v)
         dispatch, cases = v.build(folder)
         libs = ["common.oil", "hex.oil", "base64.oil", "base32.oil", "percent.oil", "varint.oil",
-                "checksum.oil", "tests/integers.oil", "tests/checksums.oil"]
+                "checksum.oil", "wire.oil", "tests/integers.oil", "tests/checksums.oil"]
         verify(folder, f"{v.count:,} codec cases", [*libs, dispatch, "tests/transform.oil"], cases)
         verify(folder, "streaming Base64", ["common.oil", "base64.oil", "examples/base64.oil"],
                examples.base64_stream())

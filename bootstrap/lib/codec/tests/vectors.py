@@ -246,3 +246,20 @@ def crc_vectors(v):
         v.case(f"{name}_fast(s,n,0,33552383)", b"", 1)
         v.case(f"{name}_fast(256,256,0,256)", b"", 3)
         v.case(f"{name}_fast(s,n,4294967296,33552384)", b"", 4)
+
+
+def wire_vectors(v):
+    for big, order in (("true", "big"), ("false", "little")):
+        op = f"wire_test(s,n,d,c,{big})"
+        for width in range(1, 5):
+            limit = 1 << (width * 8)
+            rng = random.Random(width)
+            for value in [0, 1, limit - 1, *(rng.randrange(limit) for _ in range(256))]:
+                raw = bytes([width]) + value.to_bytes(8, "little")
+                v.valid(op, raw, value.to_bytes(width, order))
+            for value in (limit, 2**64 - 1):
+                v.case(op, bytes([width]) + value.to_bytes(8, "little"), 6, width)
+        for width in (0, 5):
+            v.case(op, bytes([width]) + bytes(8), 1)
+        v.case(f"codec_u32_read(33554431,2,{big})", b"", 1)
+        v.case(f"codec_u32_write(0,33554431,2,{big})", b"", 1)

@@ -128,3 +128,12 @@ The filter adds no newline. On malformed data it exits 2 and reports
 a numeric codec error to stderr. Output already written by earlier
 pages cannot be recalled. A padded group that is followed by another
 page fails validation even when it lands exactly at a page boundary.
+
+## Fixed-width wire fields
+
+[wire.oil](wire.oil) reads and writes unsigned fields of 1–4 bytes,
+including 24-bit values at unaligned offsets. Use
+`codec_u32_read(src, width, big)` to return the value and
+`codec_u32_write(value, dst, width, big)` to write exactly `width` bytes.
+Set `big` for big-endian order. Widths outside 1–4 fail with code 1.
+Values too wide for the requested field fail with code 6 without writing.

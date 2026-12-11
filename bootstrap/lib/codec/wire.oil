@@ -1,0 +1,25 @@
+// Read or write one unsigned 8-, 16-, 24- or 32-bit field. Exactly width
+// bytes must be available. The wire order may differ from the machine's.
+fn codec_u32_read(src: u64, width: u64, big: bool) -> result needs { native } {
+    if width == 0 || width > 4 || !codec_span(src, width) { err(1) } else {
+        let value = fold i in range(width) with bits = 0 {
+            let offset = if big { i } else { wrap_sub(wrap_sub(width, i), 1) };
+            wrap_mul(bits, 256) | packed_get(wrap_add(src, offset))
+        };
+        ok(value & 4294967295)
+    }
+}
+
+fn codec_u32_write(value: u64, dst: u64, width: u64, big: bool) -> result needs { native } {
+    if width == 0 || width > 4 || !codec_span(dst, width) { err(1) } else {
+        let bits = wrap_sub(64, leading_zeros(value));
+        if bits > wrap_mul(width, 8) { err(6) } else {
+            let rest = fold i in range(width) with remaining = value {
+                let offset = if big { wrap_sub(wrap_sub(width, i), 1) } else { i };
+                let placed = packed_set(wrap_add(dst, offset), remaining & 255);
+                remaining / 256
+            };
+            ok(width & 7)
+        }
+    }
+}
