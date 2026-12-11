@@ -10,9 +10,29 @@ fn name(i: u64) -> unit needs { native, stdout } {
 fn comma(i: u64) -> unit needs { stdout } {
     if i != 0 { write(",") }
 }
+fn location(i: u64) -> unit needs { native, stdout } {
+    write(",\"location\":{\"byte\":");
+    write(start(i));
+    write(",\"endByte\":");
+    write(wrap_add(start(i), size(i)));
+    write(",\"combinedByte\":");
+    write(start(i));
+    write(",\"line\":");
+    write(get(token(i), 2));
+    write(",\"column\":");
+    write(get(token(i), 3));
+    write("}")
+}
 fn signature(d: u64) -> unit needs { native, stdout } {
     write("{\"kind\":\"function\",\"name\":");
     name(cell(d));
+    location(cell(d));
+    write(",\"start\":");
+    write(start(get(d, 1)));
+    write(",\"bodyStart\":");
+    write(start(get(d, 2)));
+    write(",\"end\":");
+    write(wrap_add(start(get(d, 3)), 1));
     write(",\"exported\":");
     write(if get(d, 8) == 1 { "true" } else { "false" });
     write(",\"parameters\":[");
@@ -21,6 +41,7 @@ fn signature(d: u64) -> unit needs { native, stdout } {
         comma(j);
         write("{\"name\":");
         name(t);
+        location(t);
         write(",\"type\":");
         name(wrap_add(t, 2));
         write("}")
