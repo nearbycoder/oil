@@ -1,0 +1,10 @@
+// Digest one test input. The production compiler uses only sha256.oil.
+fn main() -> unit needs { native, args, fs, stdout } {
+    match file_read(arg(0), 1024, 4193280) {
+        ok(n) {
+            sha256(1024, n, 320);
+            let count = write_cells(320, 32);
+        }
+        err(code) { let failure = fault("test input", code); }
+    }
+}

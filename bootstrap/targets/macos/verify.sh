@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Validation uses Python's independent SHA-256 and binary decoders.
+set -euo pipefail
+cd "$(dirname "$0")"
+case "$(uname -sm)" in
+    "Linux x86_64") host=x64; other=arm64; emulator=${QEMU_AARCH64:-} ;;
+    "Linux aarch64") host=arm64; other=x64; emulator=${QEMU_X64:-} ;;
+    *) echo 'Need a Linux x64 or ARM64 host' >&2; exit 1 ;;
+esac
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+host_seed=../../seeds/oil-linux-$host
+guest_seed=../../seeds/oil-linux-$other
+
+build() {
+    local name=$1
+    shift
+    "$host_seed" build "$@" -o "$tmp/$name-$host"
+    "$host_seed" build "$@" -o "$tmp/$name-$other" --target "linux-$other"
+    if [[ -n $emulator ]]; then
+        "$emulator" "$guest_seed" build "$@" -o "$tmp/$name-rebuilt"
+        cmp "$tmp/$name-$other" "$tmp/$name-rebuilt"
+    fi
+}
+
+build sha sha256.oil sha_test.oil
+check() {
+    local target=$1
+    shift
+    python3 verify.py "$tmp" "$target" "$@"
+}
+
+check "$host"
+if [[ -n $emulator ]]; then
+    check "$other" "$emulator"
+else
+    echo "SKIP linux-$other execution (no emulator configured)"
+fi
