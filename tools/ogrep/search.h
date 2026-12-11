@@ -417,7 +417,7 @@ static o_num o_search_init(void) {
         return og_error("missing pattern or invalid search state");
     if (og.multiline && !og_needs_subject())
         og.multiline = 0;
-    if (og.multiline && (og.mode == OG_JSON || og.replacement))
+    if (og.multiline && og.mode != OG_JSON && og.replacement)
         return og_error("unsupported multiline output combination");
     if (og.column && !og.hide_number)
         og.number = 1;
@@ -772,10 +772,38 @@ static o_num og_occurrences(og_row row, o_bytes line, og_pattern *match) {
     return count;
 }
 
-static void og_json_row(o_bytes path, og_row row, o_bytes line, og_pattern *match, o_bool context) {
+// PCRE spans are offsets in the full subject. A JSON event's coordinates
+// are relative to its first record, even when it covers several records.
+static void og_json_span(FILE *out, o_bytes line, og_pattern *match, size_t origin) {
+    PCRE2_SIZE *span = pcre2_get_ovector_pointer(match->match);
+    fputs("{\"match\":", out);
+    og_json_data(out, (o_bytes){line.p + span[0], span[1] - span[0]});
+    if (og.replacement) {
+        size_t length = 0;
+        char *data = NULL;
+        FILE *sub = open_memstream(&data, &length);
+        if (!sub)
+            o_fail("cannot allocate replacement");
+        og_replace(sub, match, line);
+        if (ferror(sub) || fclose(sub))
+            o_fail("cannot render replacement");
+        fputs(",\"replacement\":", out);
+        og_json_data(out, (o_bytes){(unsigned char *)data, length});
+        free(data);
+    }
+    fprintf(out, ",\"start\":%zu,\"end\":%zu}", span[0] - origin, span[1] - origin);
+}
+
+typedef struct {
+    char *data;
+    size_t size, hits;
+} og_spans;
+
+static void og_json_event(o_bytes path, og_row row, o_bytes line, og_pattern *match, o_bool context,
+                          const og_spans *spans) {
     if (og.quiet) {
         if (!context)
-            og.file.matches += og_occurrences(row, line, match);
+            og.file.matches += spans ? spans->hits : og_occurrences(row, line, match);
         return;
     }
     char *record = NULL;
@@ -799,32 +827,21 @@ static void og_json_row(o_bytes path, og_row row, o_bytes line, og_pattern *matc
         fprintf(out, "%llu", row.number);
     fprintf(out, ",\"absolute_offset\":%llu,\"submatches\":[", row.offset);
     size_t hits = 0;
+    if (spans) {
+        hits = spans->hits;
+        fwrite_unlocked(spans->data, 1, spans->size, out);
+    }
     for (; match; match = og_next(line, match)) {
         PCRE2_SIZE *span = pcre2_get_ovector_pointer(match->match);
         if (span[0] > span[1] || span[1] > line.n) {
             og_error("invalid pattern span");
             break;
         }
-        if (!row.terminated && span[0] == line.n)
+        if ((!row.terminated || og.multiline) && span[0] == line.n)
             break;
         if (hits++)
             fputc(',', out);
-        fputs("{\"match\":", out);
-        og_json_data(out, (o_bytes){line.p + span[0], span[1] - span[0]});
-        if (og.replacement) {
-            size_t length = 0;
-            char *data = NULL;
-            FILE *sub = open_memstream(&data, &length);
-            if (!sub)
-                o_fail("cannot allocate replacement");
-            og_replace(sub, match, line);
-            if (ferror(sub) || fclose(sub))
-                o_fail("cannot render replacement");
-            fputs(",\"replacement\":", out);
-            og_json_data(out, (o_bytes){(unsigned char *)data, length});
-            free(data);
-        }
-        fprintf(out, ",\"start\":%zu,\"end\":%zu}", span[0], span[1]);
+        og_json_span(out, line, match, 0);
     }
     if (!context)
         og.file.matches += hits;
@@ -834,6 +851,10 @@ static void og_json_row(o_bytes path, og_row row, o_bytes line, og_pattern *matc
     o_put_bytes((o_bytes){(unsigned char *)record, size}, 0);
     og.file.printed += size;
     free(record);
+}
+
+static void og_json_row(o_bytes path, og_row row, o_bytes line, og_pattern *match, o_bool context) {
+    og_json_event(path, row, line, match, context, NULL);
 }
 
 static void og_end(o_bool terminated) {
@@ -1091,15 +1112,18 @@ static void og_fragment(o_bytes path, o_bytes text, og_row *row, size_t group, s
 // Walk records and match spans together. A run can cover several records,
 // and another match can begin in its last record. Emit each covered record
 // once, counting occurrences independently of printed rows and context.
-static void og_multiline_rows(o_bytes text, o_bytes path, o_num *selected, o_num *count) {
+static void og_multiline_rows(o_bytes text, o_bytes path, o_num *selected, o_num *count,
+                              o_num *searched) {
     og_context ctx = {0};
     size_t start = 0, group = 0, previous = 0, column = 0;
     o_num number = 1, skipped = 0;
     o_bool display = og.mode == OG_LINES && !og.quiet, started = 0;
+    o_bool json = og.mode == OG_JSON;
+    o_bool events = display || json;
     og_pattern *match = og_find(text, 0);
     while (!og.failed && start < text.n) {
         o_bool limited = !og.invert && *count >= og.max;
-        if ((limited || (!match && !og.invert)) && !ctx.remaining && !(display && og.passthru))
+        if ((limited || (!match && !og.invert)) && !ctx.remaining && !(events && og.passthru))
             break;
         og_row row = og_record(text, start, number);
         size_t end = og_after(row);
@@ -1108,7 +1132,11 @@ static void og_multiline_rows(o_bytes text, o_bytes path, o_num *selected, o_num
         if (limited) {
             og_pattern *extra = og.passthru ? NULL : og_find(row.text, 0);
             if (extra) {
-                og_render(path, row, row.text, extra);
+                if (json) {
+                    og_json_row(path, row, row.text, extra, 0);
+                    *searched = end;
+                } else
+                    og_render(path, row, row.text, extra);
                 ctx.remaining--;
                 ++*selected;
             } else
@@ -1130,7 +1158,7 @@ static void og_multiline_rows(o_bytes text, o_bytes path, o_num *selected, o_num
             if (found && span[1] > end)
                 end = og_until(text, span[1] - 1);
             do {
-                if (display)
+                if (events)
                     og_before(&ctx, path, row);
                 start = og_after(row);
                 number++;
@@ -1141,13 +1169,13 @@ static void og_multiline_rows(o_bytes text, o_bytes path, o_num *selected, o_num
                 match = ++skipped >= og.max ? NULL : og_find(text, start);
             continue;
         }
-        if (og.quiet || og.mode == OG_FILES || og.mode == OG_WITHOUT) {
+        if (!events && (og.quiet || og.mode == OG_FILES || og.mode == OG_WITHOUT)) {
             ++*selected;
             break;
         }
-        if (display) {
+        if (events) {
             // Printing inverted context can reuse PCRE's capture storage.
-            o_bool refresh = ctx.head && og.invert && og.column && match;
+            o_bool refresh = ctx.head && og.invert && (json || og.column) && match;
             og_flush_before(&ctx, path, row);
             if (refresh)
                 match = og_find(text, end);
@@ -1155,7 +1183,9 @@ static void og_multiline_rows(o_bytes text, o_bytes path, o_num *selected, o_num
         if (!found) {
             ++*selected;
             ++*count;
-            if (display)
+            if (json)
+                og_json_row(path, row, row.text, NULL, 0);
+            else if (display)
                 og_render(path, row, row.text, NULL);
             start = end;
             number++;
@@ -1164,6 +1194,16 @@ static void og_multiline_rows(o_bytes text, o_bytes path, o_num *selected, o_num
         if (!previous || previous != start) {
             group = start;
             column = span[0] - start + 1;
+        }
+        // The last record is not known until all overlapping matches have
+        // been located. Save JSON spans before the next match replaces the
+        // capture vector. Other output modes need no per-occurrence storage.
+        og_spans spans = {0};
+        FILE *sub = NULL;
+        if (json && !og.quiet) {
+            sub = open_memstream(&spans.data, &spans.size);
+            if (!sub)
+                o_fail("cannot allocate multiline matches");
         }
         og_row fragment = row;
         do {
@@ -1180,12 +1220,28 @@ static void og_multiline_rows(o_bytes text, o_bytes path, o_num *selected, o_num
                 }
                 end = og_until(text, span[1] - 1);
             }
-            if (display && (og.only || og.vimgrep))
+            if (json) {
+                if (sub) {
+                    if (spans.hits)
+                        fputc(',', sub);
+                    og_json_span(sub, text, match, start);
+                }
+                spans.hits++;
+            } else if (display && (og.only || og.vimgrep))
                 og_fragment(path, text, &fragment, group, span[0], span[1]);
             ++*count;
             match = og_next(text, match);
             span = match ? pcre2_get_ovector_pointer(match->match) : NULL;
         } while (span && span[0] < end);
+        if (json) {
+            if (sub && (ferror(sub) || fclose(sub)))
+                o_fail("cannot render multiline matches");
+            og_row event = row;
+            event.terminated = text.p[end - 1] == og_delimiter();
+            event.text.n = end - start - event.terminated;
+            og_json_event(path, event, event.text, NULL, 0, &spans);
+            free(spans.data);
+        }
         previous = end;
         do {
             if (display && !og.only && !og.vimgrep)
@@ -1206,7 +1262,8 @@ static void og_multiline_rows(o_bytes text, o_bytes path, o_num *selected, o_num
 
 // Unbounded multiline expressions can span the whole input. Buffer only when
 // -U is requested, then walk records and match offsets together in one pass.
-static void og_multiline(FILE *f, o_bytes path, o_num *selected, o_num *count) {
+static void og_multiline(FILE *f, o_bytes path, o_num *selected, o_num *count, o_num *searched,
+                         o_bool *binary, o_num *binary_offset) {
     size_t cap = 0, n = 0;
     unsigned char *data = NULL;
     while (!feof(f)) {
@@ -1229,7 +1286,17 @@ static void og_multiline(FILE *f, o_bytes path, o_num *selected, o_num *count) {
             goto done;
         }
     }
-    og_multiline_rows((o_bytes){data, n}, path, selected, count);
+    *searched = n;
+    if (!og.text && !og.null_data) {
+        const unsigned char *nul = memchr(data, 0, n);
+        if (nul) {
+            *binary = 1;
+            *binary_offset = nul - data;
+        }
+    }
+    og_multiline_rows((o_bytes){data, n}, path, selected, count, searched);
+    if (*binary && *binary_offset < *searched)
+        *searched = *binary_offset;
 done:
     free(data);
 }
@@ -1427,7 +1494,7 @@ static o_num o_search_file_as(o_bytes source, o_bytes path) {
         og_filter(f, path, &count);
         selected = count;
     } else if (og.multiline)
-        og_multiline(f, path, &selected, &count);
+        og_multiline(f, path, &selected, &count, &offset, &binary, &binary_offset);
     while (!og.multiline && !filtered &&
            (selected < og.max || ctx.remaining || ((displaying || json) && og.passthru))) {
         if (!unread) {
@@ -1521,7 +1588,7 @@ static o_num o_search_file_as(o_bytes source, o_bytes path) {
     if (json) {
         // On a match limit rg excludes trailing context, unless it hit
         // EOF before filling the requested context window.
-        o_bool limited = selected >= og.max && !og.passthru && !ctx.remaining;
+        o_bool limited = !og.multiline && selected >= og.max && !og.passthru && !ctx.remaining;
         o_num searched = limited ? last_selected : offset;
         og_json_end(path, start_time, searched, selected, binary, binary_offset);
     }

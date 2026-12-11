@@ -386,8 +386,42 @@ def verify():
             (["regexp=ab"], b"\xffab\n\xf0\x90ab\n\xed\xa0\x80ab\n\xf4\x90\x80\x80ab\n"),
             (["regexp=.", "no-unicode"], b"\xffab\n"),
         ]
+        for pattern, data in spanning:
+            for flags in [
+                [],
+                ["context=1"],
+                ["quiet"],
+                ["invert-match", "context=1"],
+                ["no-line-number"],
+                ["replace=<$1:$0>", "passthru"],
+            ]:
+                json_cases.append((["multiline", "regexp=" + pattern, *flags], data))
+        for data in [
+            b"\xffa\nb\xff\nnext",
+            b"first\0a\nb\n\0",
+            b"start\na\nb\nxx\nmore",
+            "éa\nb\n終\n".encode(),
+            b"",
+        ]:
+            for flags in [[], ["max-count=1", "context=1"], ["only-matching"]]:
+                json_cases.append(([r"regexp=a\nb|xx", "multiline", *flags], data))
+        json_cases.extend([
+            ([r"regexp=a\r?\nb", "multiline", "crlf", "context=1"], b"x\r\na\r\nb\r\nz\r\n"),
+            ([r"regexp=a\nb", "multiline", "null-data"], b"x\0a\nb\0a\nb\0"),
+            ([r"regexp=(?<lhs>a)\n(b)", "multiline", "replace=$2:$lhs"], b"a\nb\na\nb\n"),
+        ])
         for opts, data in json_cases:
             check([*opts, "json"], data)
+        # A new match can start on the final selected record and span
+        # past its boundary. Never serialize a submatch beyond the event.
+        # rg 16 aborts on this input, so check the invariant directly.
+        result = subprocess.run(
+            [path, "json", "multiline", r"regexp=a\nb", "max-count=1", "--"],
+            input=b"a\nba\nb\n", capture_output=True, timeout=5, check=True,
+        )
+        row = events(result.stdout)[1]["data"]
+        assert row["lines"] == {"text": "a\nba\n"}
+        assert row["submatches"] == [{"match": {"text": "a\nb"}, "start": 0, "end": 3}]
         raw_name = Path(tmp) / os.fsdecode(b"not-utf-8-\xff")
         raw_name.write_bytes(b"ab ab\n")
         check(["regexp=ab", "json"], b"", [patterns, raw_name])
