@@ -82,3 +82,8 @@ exactly eight bytes to the destination and returns the number of source
 bytes consumed. Retrieve the full unsigned integer with `packed_word(dst)`.
 Trailing source bytes belong to subsequent fields. A redundant final zero,
 overflow in the tenth byte and an incomplete prefix produce distinct errors.
+
+To store signed values, call `codec_zigzag(value)` before writing and
+`codec_unzigzag(packed_word(dst))` after a successful read. Both are
+pure. The signed input and output are 64-bit two's-complement bit patterns
+in a `u64`, including the minimum signed integer.

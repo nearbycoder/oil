@@ -191,3 +191,12 @@ def varint_vectors(v):
     for end in range(2, 256):
         v.case(decode, b"\x80" * 9 + bytes([end]), 6, 8)
     v.case(decode, b"\xff" * 10 + b"\x00", 6, 8)
+
+
+def zigzag_vectors(v):
+    for x in integer_samples():
+        raw = x.to_bytes(8, "little")
+        signed = int.from_bytes(raw, "little", signed=True)
+        zigzag = (2 * abs(signed) - (signed < 0)).to_bytes(8, "little")
+        v.valid("zigzag_test(s,n,d,c,false)", raw, zigzag)
+        v.valid("zigzag_test(s,n,d,c,true)", zigzag, raw)

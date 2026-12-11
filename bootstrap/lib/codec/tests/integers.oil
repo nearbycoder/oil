@@ -13,3 +13,15 @@ fn varint_decode_test(src: u64, n: u64, dst: u64, cap: u64) -> result needs { na
         }
     }
 }
+
+fn zigzag_test(src: u64, n: u64, dst: u64, cap: u64, inverse: bool) -> result needs { native } {
+    if n != 8 || cap < 8 { err(2) } else {
+        let x = packed_word(src);
+        let value = if inverse { codec_unzigzag(x) } else { codec_zigzag(x) };
+        let rest = fold i in range(8) with bits = value {
+            let stored = packed_set(wrap_add(dst, i), bits & 255);
+            bits / 256
+        };
+        ok(8)
+    }
+}
