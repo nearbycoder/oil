@@ -1,0 +1,29 @@
+// A typed service is supplied at run time. No output occurs on construction.
+fn authorize(n: u64, enabled: bool) -> result {
+    if enabled { ok(n & 65535) } else { err(7) }
+}
+fn deliver(n: u64, enabled: bool) -> result needs { stdout } {
+    print("delivered");
+    ok(wrap_add(n, 1) & 65535)
+}
+fn fallback(code: u64, enabled: bool) -> result {
+    ok(code & 255)
+}
+fn main() -> unit needs { stdout } {
+    let request = defer(authorize, 41);
+    let program = and_then(request, deliver);
+    let safe = recover(program, fallback);
+    print("ready");
+    match run(program, false) {
+        ok(value) { print(value) }
+        err(code) { print(code) }
+    };
+    match run(safe, true) {
+        ok(value) { print(value) }
+        err(code) { print(code) }
+    };
+    match run(safe, false) {
+        ok(value) { print(value) }
+        err(code) { print("failed") }
+    }
+}

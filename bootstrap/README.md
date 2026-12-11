@@ -66,3 +66,26 @@ The self-build requires only a seed, Oil source and a Linux kernel.
   supplies the full range checker, module loader, records, native extensions,
   web playground, evaluator, agent server and Wasm target. The general CLI
   programs under [tools](../tools) still depend on C and third-party libraries.
+## Deferred effects
+
+[The executable example](effects.oil) separates a description of work from
+the point that supplies its service. The shape draws on the success, error
+and requirement channels in [Effect](https://effect.website/docs/v3/getting-started/the-effect-type).
+No JavaScript runtime or Effect library is involved.
+
+* `defer(handler, input)` captures a u64 input. A handler accepts that input
+  and one service (bool, bytes or u64), returns a result and declares its
+  capabilities. Evaluating the input itself is eager.
+* `and_then(plan, next)` feeds successes to another handler.
+  `recover(plan, fallback)` handles errors. Other outcomes pass through.
+  Plans are immutable, local, statically resolved sequences of up to 32 steps.
+* `run(plan, service)` checks the service type and requires the union of all
+  handler capabilities. It runs synchronously and returns a result.
+  Match both `ok(value)` and `err(code)` with equal branch types. The
+  bootstrap representation reserves one tag bit. Payloads must be proven
+  to fit 63 bits. Apply an explicit mask only if truncation is intended.
+
+The initial implementation has one service per plan, numeric errors,
+and no scheduler, asynchronous cancellation or background fibers.
+Use the self-hosted compiler for these operators. The older playground
+does not implement them.

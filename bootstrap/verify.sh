@@ -49,7 +49,19 @@ reject 'fn main() -> unit { let x = 18446744073709551616; }' 'integer overflow'
 reject 'fn main() -> unit { let x = "open; }' 'unterminated'
 reject 'fn main() -> unit { let x = main(); }' 'forward'
 reject 'fn main() -> unit { let x = 1; let x = 2; }' 'shadowed'
+"$first" build effects.oil -o "$d/effects" --target "$host"
+expected=$'ready\n7\ndelivered\n42\n7'
+test "$("$d/effects")" = "$expected"
+handler='fn act(n:u64,service:bool)->result needs { stdout } { print(n); ok(1) }'
+reject "$handler fn main()->unit { let x=run(defer(act,2),false); }" 'missing effect'
+reject "$handler fn main()->unit needs { stdout } { let x=run(defer(act,2),1); }" 'wrong service'
+reject "$handler fn main()->unit { let x=act(defer(act,2),true); }" 'invalid argument'
+reject 'fn main()->unit { let x=ok(9223372036854775808); }' '63-bit'
+reject 'fn main()->unit { let x=run(1,2); }' 'deferred'
+reject 'fn main()->unit { let x=match ok(0) { ok(n){true} err(e){1} }; }' 'different types'
 if [[ -n ${QEMU_AARCH64:-} ]]; then
+    "$QEMU_AARCH64" "$d/linux-arm64" build effects.oil -o "$d/effects-arm" --target linux-arm64
+    test "$("$QEMU_AARCH64" "$d/effects-arm")" = "$expected"
     "$QEMU_AARCH64" "$d/linux-arm64" build oil.oil -o "$d/from-arm" --target linux-arm64
     cmp "$d/from-arm" "$d/linux-arm64"
     "$QEMU_AARCH64" "$d/from-arm" build smoke.oil -o "$d/arm-demo" --target linux-arm64

@@ -670,8 +670,12 @@ fn typename() -> u64 needs { native } {
             if eat("bytes") {
                 3
             } else {
-                need("unit");
-                4
+                if eat("result") {
+                    5
+                } else {
+                    need("unit");
+                    4
+                }
             }
         }
     }
@@ -766,11 +770,179 @@ fn block() -> unit needs { native } {
     save(1, cell(7))
 }
 
+// Deferred effects are immutable descriptions. Only their initial input
+// exists at runtime. The compiler tracks handlers and the required service
+// in a bounded table and lowers run to ordinary calls and tag tests.
+fn special(t: u64) -> bool needs { native } {
+    is_at(t, "ok") || is_at(t, "err") || is_at(t, "defer") || is_at(t, "and_then") || is_at(t, "recover") || is_at(t, "run")
+}
+
+fn handler() -> u64 needs { native } {
+    let d = find_fn(ident());
+    let sig = getn(d, 2);
+    must(d != 0 && getn(d, 3) == 5 && sig >= 11 && sig <= 13, "handler must accept u64 and a service and return result");
+    d
+}
+
+fn plan(prev: u64, d: u64, on_error: bool) -> u64 needs { native } {
+    let n = if prev == 0 {
+        0
+    } else {
+        cell(prev)
+    };
+    let service = getn(d, 2) % 10;
+    must(n < 32 && cell(22) < 2900, "effect limit");
+    must(prev == 0 || getn(prev, 1) == service, "mismatched service");
+    let base = add(800000, mul(cell(22), 68));
+    inc(22);
+    set(base, add(n, 1));
+    put(base, 1, service);
+    let old_caps = if prev == 0 {
+        0
+    } else {
+        getn(prev, 2)
+    };
+    put(base, 2, old_caps | getn(d, 4));
+    for i in range(mul(2, n)) {
+        put(base, add(3, i), getn(prev, add(3, i)))
+    };
+    put(base, add(3, mul(2, n)), getn(d, 1));
+    put(base, add(4, mul(2, n)), if on_error {
+        1
+    } else {
+        0
+    });
+    base
+}
+
+// A success has a zero low bit. Branch without disturbing the payload.
+fn skip_tag(on_error: bool) -> u64 needs { native } {
+    if on_error {
+        ins("a8017405", "40000036")
+    } else {
+        ins("a8017505", "40000037")
+    };
+    branch(false)
+}
+
+fn unwrap_value() -> unit needs { native } {
+    ins("48d1e8", "00fc41d3")
+}
+
+fn perform(base: u64) -> unit needs { native } {
+    must(getn(base, 1) == cell(9), "wrong service type");
+    let caps = getn(base, 2);
+    must((cell(10) & caps) == caps, "missing effect for run");
+    push_value();
+    jump(getn(base, 3), true);
+    for i in range(sub(cell(base), 1)) {
+        let offset = add(5, mul(2, i));
+        let bypass = skip_tag(getn(base, add(offset, 1)) == 0);
+        unwrap_value();
+        ins("4889442408", "e00b00f9");
+        jump(getn(base, offset), true);
+        resolve(bypass)
+    };
+    discard(2);
+    result_type(5)
+}
+
+fn special_call(t: u64) -> unit needs { native } {
+    save(2, t);
+    if is_at(t, "defer") {
+        save(3, handler());
+        need(",")
+    };
+    state(50);
+    expr(1)
+}
+
+fn effects_step(s: u64) -> unit needs { native } {
+    let t = f(2);
+    let ty = cell(9);
+    state(2);
+    if s == 51 {
+        need(")");
+        perform(f(3))
+    } else {
+        if is_at(t, "ok") || is_at(t, "err") {
+            need(")");
+            must(ty == 1 && cell(18) <= 9223372036854775807, "result requires a proven 63-bit payload");
+            ins("48d1e0", "00f87fd3");
+            if is_at(t, "err") {
+                ins("4883c801", "000040b2")
+            };
+            result_type(5)
+        } else {
+            if is_at(t, "defer") {
+                need(")");
+                must(ty == 1, "expected u64 input");
+                result_type(plan(0, f(3), false))
+            } else {
+                must(ty >= 800000, "expected a deferred effect");
+                need(",");
+                if is_at(t, "run") {
+                    push_value();
+                    save(3, ty);
+                    state(51);
+                    expr(1)
+                } else {
+                    let d = handler();
+                    need(")");
+                    result_type(plan(ty, d, is_at(t, "recover")))
+                }
+            }
+        }
+    }
+}
+
+fn match_arm(success: bool) -> unit needs { native } {
+    need(if success {
+        "ok"
+    } else {
+        "err"
+    });
+    need("(");
+    let name = ident();
+    need(")");
+    let slot = cell(7);
+    bind(name, 1, slot);
+    unwrap_value();
+    local(slot, true);
+    block()
+}
+
+fn match_step(s: u64) -> unit needs { native } {
+    if s == 52 {
+        must(cell(9) == 5, "expected result");
+        need("{");
+        save(2, cell(7));
+        save(3, skip_tag(true));
+        state(53);
+        match_arm(true)
+    } else {
+        set(7, f(2));
+        if s == 53 {
+            save(4, cell(9));
+            save(5, branch(false));
+            resolve(f(3));
+            state(54);
+            match_arm(false)
+        } else {
+            must(cell(9) == f(4), "match branches have different types");
+            need("}");
+            resolve(f(5));
+            result_type(cell(9));
+            state(2)
+        }
+    }
+}
+
 fn header() -> unit needs { native } {
     let exported = eat("export");
     need("fn");
     let name = ident();
-    must(find_fn(name) == 0 && !is_at(name, "print") && !is_at(name, "write"), "duplicate function");
+    must(!special(name) && !is_at(name, "match") && find_fn(name) == 0 && !is_at(name, "print") && !is_at(name, "write"), "duplicate function");
     need("(");
     set(7, 0);
     let signature = fold i in range(16) with sig = 0 {
@@ -979,7 +1151,7 @@ fn invoke() -> unit needs { native } {
 }
 
 fn argument() -> unit needs { native } {
-    must(f(4) < 16 && cell(9) != 4, "invalid argument");
+    must(f(4) < 16 && cell(9) != 4 && cell(9) < 6, "invalid argument");
     push_value();
     save(3, add(mul(f(3), 10), cell(9)));
     save(4, add(f(4), 1));
@@ -1013,21 +1185,26 @@ fn simple(t: u64) -> unit needs { native } {
                 result_type(2)
             } else {
                 must(kind(t) == 1, "expected expression");
-                if eat("(") {
-                    save(2, t);
-                    save(3, 0);
-                    save(4, 0);
-                    if eat(")") {
-                        invoke()
-                    } else {
-                        state(6);
-                        expr(1)
-                    }
+                if special(t) {
+                    need("(");
+                    special_call(t)
                 } else {
-                    let v = lookup(t);
-                    must(v != 0, "unknown binding");
-                    local(getn(v, 2), false);
-                    result_type(getn(v, 1))
+                    if eat("(") {
+                        save(2, t);
+                        save(3, 0);
+                        save(4, 0);
+                        if eat(")") {
+                            invoke()
+                        } else {
+                            state(6);
+                            expr(1)
+                        }
+                    } else {
+                        let v = lookup(t);
+                        must(v != 0, "unknown binding");
+                        local(getn(v, 2), false);
+                        result_type(getn(v, 1))
+                    }
                 }
             }
         }
@@ -1066,7 +1243,12 @@ fn prefix() -> unit needs { native } {
                     state(20);
                     expr(1)
                 } else {
-                    simple(cursor())
+                    if eat("match") {
+                        state(52);
+                        expr(1)
+                    } else {
+                        simple(cursor())
+                    }
                 }
             }
         }
@@ -1236,6 +1418,12 @@ fn step() -> unit needs { native } {
     };
     if s >= 20 && s <= 22 {
         loops(s)
+    };
+    if s == 50 || s == 51 {
+        effects_step(s)
+    };
+    if s >= 52 && s <= 54 {
+        match_step(s)
     };
     if s == 40 {
         must(cell(9) == f(4), "return type mismatch");
