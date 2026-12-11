@@ -648,5 +648,61 @@
     "args": ["--exact-depth=2", "--min-depth=1"],
     "files": {"a/b": ""},
     "status": 2
+  },
+  {
+    "name": "ofd ignore files strip a UTF-8 BOM on the first rule at each level",
+    "args": ["-tf"],
+    "files": {
+      ".ignore": "﻿*.o\n",
+      "app.o": "",
+      "app.c": "",
+      "src/.fdignore": "﻿*.bak\n",
+      "src/config.bak": "",
+      "src/config": ""
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd bare ignore negation reopens prior matches and hidden descendants",
+    "args": ["-tf"],
+    "files": {
+      ".ignore": "*.o\n!\n",
+      ".x": "",
+      "build/.cache/file": "",
+      "app.o": "",
+      "app.c": ""
+    },
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd no require git carries outer VCS rules across nested repositories",
+    "args": ["--no-require-git", "-tf"],
+    "files": {
+      ".gitignore": "*.o\n",
+      "repo/main.c": "",
+      "repo/main.o": "",
+      "outside.o": ""
+    },
+    "dirs": ["repo/.git"],
+    "status": 0,
+    "sort": "lines"
+  },
+  {
+    "name": "ofd linked checkout loads a shared exclude file through commondir",
+    "args": ["-tf"],
+    "files": {
+      "repo/.git": "gitdir: .metadata/worktrees/dev\n",
+      ".metadata/worktrees/dev/commondir": "../..\n",
+      ".metadata/info/exclude": "*.o\n",
+      "repo/.gitignore": "*.tmp\n",
+      "repo/obj.o": "",
+      "repo/draft.tmp": "",
+      "repo/main.c": "",
+      "outside.o": ""
+    },
+    "status": 0,
+    "sort": "lines"
   }
 ]
