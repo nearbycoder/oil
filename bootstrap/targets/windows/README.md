@@ -9,7 +9,7 @@ From the Oil repository root, use a fresh directory for the output.
 ```sh
 d=$(mktemp -d)
 p=bootstrap/targets/windows
-bootstrap/seeds/oil-linux-x64 build "$p/source.oil" "$p/pe.oil" "$p/x64.oil" "$p/main.oil" -o "$d/oil-pe"
+bootstrap/seeds/oil-linux-x64 build "$p/source.oil" "$p/expressions.oil" "$p/statements.oil" "$p/pe.oil" "$p/x64.oil" "$p/main.oil" -o "$d/oil-pe"
 "$d/oil-pe" check "$p/hello.oil"
 "$d/oil-pe" build "$p/hello.oil" -o "$d/hello.exe"
 "$d/oil-pe" build "$p/args.oil" -o "$d/args.exe"
@@ -34,6 +34,12 @@ is excluded. Missing arguments yield an empty string.
 Immutable `let` bindings accept `u64`, `bool` and `bytes`, either inferred
 or declared. A function has 64 local slots. Binding a name twice, using
 an undeclared name or printing a boolean is a compile-time error.
+
+The [expression checker](expressions.oil) accepts nested parentheses and
+the integer operators `+`, `-`, `*`, `/`, `%`, `&`, `^` and `|`. It tracks
+unsigned bounds through immutable locals, rejects possible overflow or a
+zero divisor, and offers explicit `wrap_add`, `wrap_sub`, `wrap_mul`,
+`sat_add` and `sat_sub` calls. Expressions use at most 64 parser frames.
 
 A final `process_exit` accepts a decimal u64 or `argc()` and requires
 `native`. It uses the low eight bits. Ordinary return exits with zero.

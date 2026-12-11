@@ -9,7 +9,7 @@ case "$(uname -m)" in
 esac
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
-sources=(source.oil pe.oil x64.oil main.oil)
+sources=(source.oil expressions.oil statements.oil pe.oil x64.oil main.oil)
 seed="../../seeds/oil-linux-$host"
 for target in x64 arm64; do
     "$seed" build "${sources[@]}" -o "$d/pe-$target" --target "linux-$target"

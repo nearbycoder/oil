@@ -1,0 +1,147 @@
+// The parser is iterative. Cell 19 counts expression frames, 20 is the
+// current type (0 requests another operand), 23 and 24 hold u64 bounds.
+// A nonzero binding power marks an infix operator. Zero denotes a call
+// or a parenthesized subexpression. Each frame gets one temporary slot.
+fn frame() -> u64 needs { native } { add(271000, mul(cell(19), 12)) }
+fn field(i: u64) -> u64 needs { native } { cell(add(frame(), i)) }
+fn save(i: u64, x: u64) -> unit needs { native } { set(add(frame(), i), x) }
+fn temporary() -> u64 needs { native } { add(63, cell(19)) }
+
+fn push(op: u64, priority: u64) -> unit needs { native } {
+    require(cell(19) < 64, "expression nesting limit");
+    inc(19);
+    save(0, op); save(1, priority);
+    save(2, 0)
+}
+
+fn pop() -> unit needs { native } { set(19, sub(cell(19), 1)) }
+
+fn left_operand() -> unit needs { native } {
+    save(2, cell(20));
+    save(3, cell(23)); save(4, cell(24));
+    enqueue(9, temporary(), 0);
+    set(20, 0)
+}
+
+// Operation IDs 20..27 represent ordinary binary arithmetic. The explicit
+// wrapping calls use the same instructions, with different range checks.
+fn infix() -> u64 needs { native } {
+    skip();
+    let c = peek(0);
+    if c == 43 { 20 } else {
+        if c == 45 { 21 } else {
+            if c == 42 { 22 } else {
+                if c == 47 { 23 } else {
+                    if c == 37 { 24 } else {
+                        if c == 38 { 25 } else {
+                            if c == 124 { 26 } else { if c == 94 { 27 } else { 0 } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn precedence(op: u64) -> u64 {
+    if op == 0 { 0 } else {
+        if op == 26 { 5 } else {
+            if op == 27 { 6 } else {
+                if op == 25 { 7 } else { if op < 22 { 8 } else { 9 } }
+            }
+        }
+    }
+}
+
+fn numeric(op: u64) -> unit needs { native } {
+    require(field(2) == 1 && cell(20) == 1, "operator requires u64");
+    let a = field(3);
+    let b = field(4);
+    let x = cell(23);
+    let y = cell(24);
+    unknown();
+    if field(1) > 0 {
+        if op == 20 {
+            require(add(b, y) >= y, "possible addition overflow");
+            bounds(add(a, x), add(b, y))
+        };
+        if op == 21 {
+            require(a >= y, "possible subtraction underflow");
+            bounds(sub(a, y), sub(b, x))
+        };
+        if op == 22 {
+            require(b == 0 || y == 0 || (b <= 4294967295 && y <= 4294967295), "possible multiplication overflow");
+            bounds(mul(a, x), mul(b, y))
+        };
+        if op == 23 || op == 24 {
+            require(x != 0, "possible division by zero")
+        };
+        if op == 24 { bounds(0, sub(y, 1)) };
+        if op == 25 { bounds(0, if b < y { b } else { y }) }
+    };
+    enqueue(op, temporary(), 0)
+}
+
+fn named_operation() -> u64 needs { native } {
+    if eat("wrap_add") { 20 } else {
+        if eat("wrap_sub") { 21 } else {
+            if eat("wrap_mul") { 22 } else {
+                if eat("sat_add") { 28 } else { if eat("sat_sub") { 29 } else { 0 } }
+            }
+        }
+    }
+}
+
+fn operand() -> unit needs { native } {
+    if eat("(") { push(1, 0) } else {
+        if eat("arg") { args_begin(); push(7, 0) } else {
+            let op = named_operation();
+            if op != 0 {
+                need("(");
+                push(op, 0)
+            } else {
+                set(20, leaf())
+            }
+        }
+    }
+}
+
+fn finish_operand() -> unit needs { native } {
+    let op = field(0);
+    if field(1) == 0 && op >= 20 && field(2) == 0 {
+        need(",");
+        left_operand()
+    } else {
+        if field(1) == 0 { need(")") };
+        if op == 7 {
+            require(cell(20) == 1, "arg requires u64");
+            enqueue(7, 0, 0);
+            set(20, 3);
+            unknown()
+        };
+        if op >= 20 { numeric(op) };
+        pop()
+    }
+}
+
+fn expression() -> u64 needs { native } {
+    set(19, 0);
+    set(20, 0);
+    set(21, 1);
+    while cell(21) == 1 {
+        if cell(20) == 0 {
+            operand()
+        } else {
+            let op = infix();
+            let priority = precedence(op);
+            if priority > field(1) {
+                advance(1);
+                push(op, priority);
+                left_operand()
+            } else {
+                if cell(19) == 0 { set(21, 0) } else { finish_operand() }
+            }
+        }
+    };
+    cell(20)
+}

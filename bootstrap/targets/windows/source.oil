@@ -201,14 +201,25 @@ fn bind(name: u64, ty: u64) -> unit needs { native } {
     require(lookup(name) == 64, "duplicate or shadowed local");
     set(variable(slot), name);
     set(add(variable(slot), 1), ty);
+    set(add(variable(slot), 2), cell(23));
+    set(add(variable(slot), 3), cell(24));
     inc(16);
     enqueue(9, slot, 0)
 }
 
+fn bounds(lo: u64, hi: u64) -> unit needs { native } {
+    set(23, lo); set(24, hi)
+}
+
+fn unknown() -> unit needs { native } { bounds(0, 18446744073709551615) }
+
 fn leaf() -> u64 needs { native } {
+    unknown();
     skip();
     if decimal(peek(0)) {
-        enqueue(4, number(), 0);
+        let n = number();
+        bounds(n, n);
+        enqueue(4, n, 0);
         1
     } else {
         if eat("\"") {
@@ -231,6 +242,7 @@ fn leaf() -> u64 needs { native } {
                     } else {
                         let slot = lookup(identifier());
                         require(slot < 64, "unknown binding");
+                        bounds(cell(add(variable(slot), 2)), cell(add(variable(slot), 3)));
                         enqueue(8, slot, 0);
                         cell(add(variable(slot), 1))
                     }
@@ -238,79 +250,4 @@ fn leaf() -> u64 needs { native } {
             }
         }
     }
-}
-
-fn expression() -> u64 needs { native } {
-    if eat("arg") {
-        args_begin();
-        require(leaf() == 1, "arg requires u64");
-        need(")");
-        enqueue(7, 0, 0);
-        3
-    } else {
-        leaf()
-    }
-}
-
-fn output(newline: bool) -> unit needs { native } {
-    require((cell(2) & 1) != 0, "missing stdout effect");
-    need("(");
-    let ty = expression();
-    require(ty == 1 || ty == 3, "output requires u64 or bytes");
-    enqueue(if ty == 1 { 2 } else { 3 }, 0, 0);
-    if newline { enqueue(1, 0, 1) };
-    need(")")
-}
-
-fn binding() -> unit needs { native } {
-    require(!eat("true") && !eat("false") && !eat("let") && !eat("if") && !eat("else"), "reserved binding name");
-    let name = identifier();
-    let declared = if eat(":") { typename() } else { 0 };
-    need("=");
-    let actual = expression();
-    require(declared == 0 || declared == actual, "binding type mismatch");
-    bind(name, actual);
-    need(";")
-}
-
-fn statement() -> unit needs { native } {
-    if eat("process_exit") {
-        require((cell(2) & 2) != 0, "missing native effect");
-        need("(");
-        require(expression() == 1, "process_exit requires u64");
-        need(")");
-        enqueue(10, 0, 0);
-        set(6, 1)
-    } else {
-        let newline = eat("print");
-        if !newline { need("write") };
-        output(newline)
-    };
-    if !eat(";") { require(peek(0) == 125, "expected semicolon") }
-}
-
-fn parse() -> unit needs { native } {
-    // A NUL is invalid even when hidden inside a line comment.
-    for i in range(cell(1)) {
-        if cell(add(1024, i)) == 0 {
-            set(0, i);
-            require(false, "NUL in source")
-        }
-    };
-    literal(10);
-    literal(0);
-    need("fn");
-    need("main");
-    need("(");
-    need(")");
-    need("->");
-    need("unit");
-    effects();
-    need("{");
-    while !eat("}") {
-        require(cell(6) == 0, "statement after process_exit");
-        if eat("let") { binding() } else { statement() }
-    };
-    skip();
-    require(cell(0) == cell(1), "unexpected source after main")
 }

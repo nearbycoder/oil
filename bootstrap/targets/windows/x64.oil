@@ -140,6 +140,27 @@ fn local(slot: u64, store: bool) -> unit needs { native } {
     word(add(120, mul(slot, 8)))
 }
 
+// The left operand is in a temporary slot. The right is in RAX.
+fn arithmetic(op: u64, slot: u64) -> unit needs { native } {
+    code("488b8c24"); word(add(120, mul(slot, 8)));
+    if op == 20 || op == 28 {
+        code("4801c8");
+        if op == 28 { code("730748c7c0ffffffff") }
+    };
+    if op == 21 || op == 29 {
+        code("4829c14889c8");
+        if op == 29 { code("730231c0") }
+    };
+    if op == 22 { code("480fafc1") };
+    if op == 23 || op == 24 {
+        code("4989c24889c831d249f7f2");
+        if op == 24 { code("4889d0") }
+    };
+    if op == 25 { code("4821c8") };
+    if op == 26 { code("4809c8") };
+    if op == 27 { code("4831c8") }
+}
+
 fn lower(i: u64) -> unit needs { native } {
     let d = descriptor(i);
     let op = cell(d);
@@ -156,7 +177,8 @@ fn lower(i: u64) -> unit needs { native } {
     if op == 6 { code("8b442448ffc8") };
     if op == 7 { read_arg() };
     if op == 8 || op == 9 { local(value, op == 9) };
-    if op == 10 { emit(233); relative(cell(17)) }
+    if op == 10 { emit(233); relative(cell(17)) };
+    if op >= 20 && op <= 29 { arithmetic(op, value) }
 }
 
 fn program() -> unit needs { native } {

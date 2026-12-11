@@ -187,6 +187,11 @@ def run(folder, host):
         output = f"count={len(args)}\nfirst={first}\nsecond={second}\n".encode()
         good.append(((HERE / "args.oil").read_bytes(), args, output, len(args)))
     good += [
+        (b'fn main()->unit needs{args,stdout}{let n=argc() & 255;'
+         b'print((n+3)*8-1);print(1+2*3);print(15/4);print(n%2);print(2|3^7&1);'
+         b'print(wrap_add(wrap_sub(0,1),n));print(wrap_mul(n,3));'
+         b'print(sat_add(18446744073709551615,n));print(sat_sub(n,4));print(arg(n%2))}',
+         ["yes", "no"], b"39\n7\n3\n0\n2\n1\n6\n18446744073709551615\n0\nyes\n", 0),
         (b'fn main()->unit needs{args,stdout,native}{let i:u64=1;let a:bytes=arg(0);'
          b'let b=arg(i);let n=argc();let c=a;print(b);write(c);print(n);process_exit(n)}',
          ["first", "second"], b"second\nfirst2\n", 2),
@@ -199,6 +204,14 @@ def run(folder, host):
          ["item"] * 257, b"", 1),
     ]
     bad = [
+        b'fn main()->unit {let x=1/0;}',
+        b'fn main()->unit needs{args} {let x=4%argc();}',
+        b'fn main()->unit {let x=1+18446744073709551615;}',
+        b'fn main()->unit {let x=0-1;}',
+        b'fn main()->unit {let x=4294967296*4294967296;}',
+        b'fn main()->unit {let x=wrap_add(2,false);}',
+        b'fn main()->unit {let x=23&"foo";}',
+        b'fn main()->unit {let x=' + b'(' * 65 + b'1' + b')' * 65 + b';}',
         b"fn main()->unit {let x:u64=true;}",
         b"fn main()->unit {let x=0;let x=1;}",
         b"fn main()->unit {let x=unknown;}",
