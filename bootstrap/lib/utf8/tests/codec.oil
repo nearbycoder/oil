@@ -1,0 +1,69 @@
+fn expect(got: result, expected: u64) -> unit needs { native } {
+    match got {
+        ok(n) {
+            if n != expected { let ignored = fault("wrong UTF-8 value", n); }
+        }
+        err(e) { let ignored = fault("unexpected UTF-8 error", e); }
+    }
+}
+
+fn reject(got: result, expected: u64) -> unit needs { native } {
+    match got {
+        ok(n) { let ignored = fault("unexpected UTF-8 success", n); }
+        err(e) {
+            if e != expected { let ignored = fault("wrong UTF-8 error", e); }
+        }
+    }
+}
+
+fn check_bounds() -> unit needs { native } {
+    let guard = put_cell(4194303, 987);
+    reject(utf8_decode(4194304, 0, 0), 1);
+    reject(utf8_decode(4194303, 1, 18446744073709551615), 1);
+    reject(utf8_decode(18446744073709551615, 2, 0), 1);
+    reject(utf8_decode(1, 18446744073709551615, 0), 1);
+    reject(utf8_encode(4194303, 2, 0), 1);
+    reject(utf8_encode(4194303, 1, 128), 1);
+    reject(utf8_encode(4194303, 1, 1114112), 2);
+    reject(utf8_encode(4194303, 1, 18446744073709551615), 2);
+    reject(utf8_decode(4194303, 1, 0), 2);
+    if cell(4194303) != 987 { let ignored = fault("guard modified", cell(4194303)); };
+    reject(utf8_encoded_byte(0, 1), 1);
+    reject(utf8_encoded_byte(1114111, 18446744073709551615), 1);
+    reject(utf8_encoded_byte(55296, 0), 2);
+    expect(utf8_encode(4194300, 4, 1114111), 4);
+    expect(utf8_decode(4194300, 4, 0), 1114111);
+    for n in range(3) { reject(utf8_decode(4194300, n + 1, 0), 2) };
+    let invalid = put_cell(4194302, 384);
+    reject(utf8_decode(4194300, 4, 0), 2);
+    expect(utf8_encode(4194303, 1, 0), 1);
+    expect(utf8_decode(4194303, 1, 0), 0);
+    expect(utf8_decode_bytes("Aé雪🙂", 0), 65);
+    expect(utf8_decode_bytes("Aé雪🙂", 1), 233);
+    expect(utf8_decode_bytes("Aé雪🙂", 3), 38634);
+    expect(utf8_decode_bytes("Aé雪🙂", 6), 128578);
+    reject(utf8_decode_bytes("Aé雪🙂", 2), 2);
+    reject(utf8_decode_bytes("Aé雪🙂", 10), 1);
+    reject(utf8_decode_bytes("", 18446744073709551615), 1)
+}
+
+fn main() -> unit needs { native, stdout } {
+    check_bounds();
+    // Output each scalar's encoding in order, buffering no more than 4 KiB.
+    let left = fold scalar in range(1114112) with used = 0 {
+        if scalar >= 55296 && scalar <= 57343 {
+            reject(utf8_encode(used, 4, scalar), 2);
+            used
+        } else {
+            let width = utf8_width(scalar);
+            let start = if wrap_add(used, width) > 4096 {
+                let sent = write_cells(0, used);
+                0
+            } else { used };
+            expect(utf8_encode(start, width, scalar), width);
+            expect(utf8_decode(start, width, 0), scalar);
+            wrap_add(start, width)
+        }
+    };
+    let sent = write_cells(0, left);
+}
