@@ -26,6 +26,24 @@ def dates():
                 yield (year, month, day), (leap, days or 'e1', n)
 
 
+def fields():
+    for day in [0, LIMIT - 1, LIMIT, MAX, *range(59, LIMIT, 1009)]:
+        if day < LIMIT:
+            d = date.fromordinal(day + 1)
+            yield (day, 0, 0), (d.year * 10000 + d.month * 100 + d.day, d.isoweekday())
+        else:
+            yield (day, 0, 0), ('e1', 'e1')
+
+
+def cycle_digest():
+    digest = 0
+    start = date(1601, 1, 1).toordinal()
+    for ordinal in range(start, start + 146097):
+        d = date.fromordinal(ordinal)
+        digest = (digest * 1000003 + d.year * 10000 + d.month * 100 + d.day) & MAX
+    return digest
+
+
 def compare(command, mode, cases):
     samples = list(cases)
     count = 0
@@ -71,8 +89,15 @@ def main():
     with tempfile.TemporaryDirectory() as temp:
         directory = Path(temp)
         builds = programs(directory, 'calendar', ['calendar.oil', 'tests/probe.oil'])
+        cycles = programs(directory, 'cycle', ['calendar.oil', 'tests/cycle.oil'])
+        reference = cycle_digest()
         for cpu, command in builds.items():
             checks = compare(command, 'date', dates())
+            checks += compare(command, 'fields', fields())
+            digest = int(subprocess.check_output(cycles[cpu], timeout=20))
+            if digest != reference:
+                raise AssertionError(f'Gregorian cycle mismatch on {cpu}')
+            checks += 146097
             print(f'{checks} Oil calendar comparisons passed on linux-{cpu}')
 
 

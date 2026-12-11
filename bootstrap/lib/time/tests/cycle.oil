@@ -1,0 +1,19 @@
+// Digest one complete Gregorian cycle with both century exceptions.
+// Python independently computes the expected value using datetime.
+fn cycle_get(r: result) -> u64 needs { native } {
+    match r {
+        ok(n) { n }
+        err(code) { let unused = fault("calendar error", code); 0 }
+    }
+}
+
+fn main() -> unit needs { native, stdout } {
+    let digest = fold i in range(146097) with hash = 0 {
+        let day = 584388 + i;
+        let fields = cycle_get(time_fields(day));
+        let roundtrip = cycle_get(time_date(fields / 10000, fields / 100 % 100, fields % 100));
+        if roundtrip != day { let unused = fault("date roundtrip", day); };
+        wrap_add(wrap_mul(hash, 1000003), fields)
+    };
+    print(digest)
+}

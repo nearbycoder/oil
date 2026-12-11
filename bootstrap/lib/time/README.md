@@ -8,6 +8,8 @@ zero-based. Day 0 is a Monday and `time_day_limit()` is exclusive.
 | Function | Success |
 | --- | --- |
 | `time_date(year, month, day)` | Day number |
+| `time_fields(day)` | Decimal YYYYMMDD, e.g. 20240229 |
+| `time_weekday(day)` | Monday 1 through Sunday 7 |
 | `time_month_days(year, month)` | Length of month 1–12 |
 | `time_leap(year)` | Boolean, false for invalid years |
 

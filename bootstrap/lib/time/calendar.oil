@@ -48,3 +48,31 @@ export fn time_date(year: u64, month: u64, day: u64) -> result {
         ok(time_day_number(year, month, day) & 4194303)
     }
 }
+
+// Invert the March calendar one cycle at a time. The final day of a
+// 400-year or 4-year block belongs to its last, longer subdivision.
+fn time_split_day(day: u64) -> u64 {
+    let march = wrap_add(day, 306);
+    let era = march / 146097;
+    let era_day = march % 146097;
+    let century = if era_day == 146096 { 3 } else { era_day / 36524 };
+    let rest = wrap_sub(era_day, wrap_mul(century, 36524));
+    let quad = rest / 1461;
+    let tail = rest % 1461;
+    let single = if tail == 1460 { 3 } else { tail / 365 };
+    let year = wrap_add(wrap_add(wrap_mul(era, 400), wrap_mul(century, 100)), wrap_add(wrap_mul(quad, 4), single));
+    let ordinal = wrap_sub(tail, wrap_mul(single, 365));
+    let m = wrap_add(wrap_mul(ordinal, 5), 2) / 153;
+    let d = wrap_sub(wrap_add(ordinal, 1), wrap_add(wrap_mul(m, 153), 2) / 5);
+    let y = if m >= 10 { wrap_add(year, 1) } else { year };
+    let month = if m >= 10 { wrap_sub(m, 9) } else { wrap_add(m, 3) };
+    wrap_add(wrap_mul(y, 10000), wrap_add(wrap_mul(month, 100), d))
+}
+
+export fn time_fields(day: u64) -> result {
+    if day >= time_day_limit() { err(1) } else { ok(time_split_day(day) & 134217727) }
+}
+
+export fn time_weekday(day: u64) -> result {
+    if day >= time_day_limit() { err(1) } else { ok(1 + day % 7) }
+}
