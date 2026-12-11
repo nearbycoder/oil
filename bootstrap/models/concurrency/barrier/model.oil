@@ -1,0 +1,64 @@
+// A closed barrier tracks arrivals. An open barrier tracks the workers
+// still inside it. Bit 3 distinguishes the two uses of the membership set.
+fn worker(actor: u64) -> u64 {
+    if actor == 0 { 1 } else { if actor == 1 { 2 } else { 4 } }
+}
+
+fn advance(state: u64, action: u64, actor: u64, now: u64) -> u64 {
+    let set = state & 7;
+    let releasing = (state & 8) != 0;
+    let member = worker(actor);
+    let present = (set & member) != 0;
+    if action == 0 && may_arrive(present, releasing) {
+        let entered = state | member;
+        if (entered & 7) == 7 { entered | 8 } else { entered }
+    } else {
+        if action == 1 && releasing && present {
+            let left = state ^ member;
+            if (left & 7) == 0 { wrap_add(left, 8) } else { left }
+        } else { state }
+    }
+}
+
+// Show arrivals before opening and departures afterwards.
+fn visible(state: u64) -> u64 {
+    let rounds = wrap_mul(state / 16, 100);
+    let phase = if (state & 8) == 0 { state & 7 } else { wrap_add(10, 7 ^ (state & 7)) };
+    wrap_add(rounds, phase)
+}
+
+// A departure is monotonic for the rest of its generation. The final
+// departure advances the generation and clears both phases.
+fn expected(state: u64, action: u64, actor: u64, now: u64) -> u64 {
+    let phase = state % 100;
+    let base = wrap_sub(state, phase);
+    let member = worker(actor);
+    if phase < 10 {
+        let arrivals = phase | member;
+        if action == 1 { state } else {
+            wrap_add(base, if arrivals == 7 { 10 } else { arrivals })
+        }
+    } else {
+        let departures = (phase % 10) | member;
+        if action == 0 { state } else {
+            if departures == 7 { wrap_add(base, 100) } else {
+                wrap_add(wrap_add(base, 10), departures)
+            }
+        }
+    }
+}
+
+fn valid(state: u64) -> bool {
+    let phase = state % 16;
+    state / 16 <= 42 && phase != 7 && phase != 8
+}
+
+model CyclicBarrier {
+    initial 0;
+    actions 2;
+    actors 3;
+    step advance;
+    reference expected;
+    observe visible;
+    invariant valid;
+}

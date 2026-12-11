@@ -1,0 +1,4 @@
+// Start a generation only after every worker has left the last one.
+fn may_arrive(present: bool, releasing: bool) -> bool {
+    !present && !releasing
+}

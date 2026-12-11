@@ -1,0 +1,4 @@
+// A fast worker can re-enter while slower workers are leaving.
+fn may_arrive(present: bool, releasing: bool) -> bool {
+    !present
+}

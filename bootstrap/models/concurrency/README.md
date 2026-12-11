@@ -129,3 +129,12 @@ Three clients share a lock with one waiting slot in
 cancel. The invariant rules out a grant in flight and an active owner at
 the same time. A released lock stays reserved until the designated worker
 accepts or cancels its grant. Extra requests are ignored while reserved.
+
+## Cyclic barrier
+
+All three workers must arrive before any may depart. In
+[barrier](barrier/model.oil), action 0 arrives and 1 leaves. A worker
+that has left must wait until the other two have cleared the barrier.
+The [trace](barrier/failure.json) catches the last arrival leaving first
+and then re-entering its own generation. The reference tracks departures
+separately from arrivals.
