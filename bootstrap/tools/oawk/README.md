@@ -41,8 +41,10 @@ record always has zero fields. `-F ''` selects individual bytes.
 
 `-v` also accepts `RS` (record separator), `OFS` (output field separator)
 and `ORS` (output record separator). Their defaults are LF, space and LF.
-Use one byte, `\t`, `\r`, `\n`, `\0` or `\\`. Empty output separators
-suppress the corresponding byte. A final record requires no terminator.
+Output separators support strings up to 256 bytes, including empty
+strings. All four separators accept `\a`, `\b`, `\t`, `\n`, `\v`, `\f`, `\r`,
+`\\`, octal escapes like `\0` and hex escapes like `\x2c`.
+A final record requires no terminator.
 
 Input can include embedded NULs. The reader accepts short pipe reads
 and emits complete records before EOF. Projection uses `read_cells`

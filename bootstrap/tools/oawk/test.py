@@ -78,6 +78,28 @@ def source_cases():
         reject(args, b"cannot load program, errno 2")
 
 
+def separator_cases():
+    for ofs, ors in [
+        (" -> ", r"\r\n"), (r"\x41\x42", r"\000!"), (r"\a\b\t\n\v\f\r", r"\\"),
+        (r"\001\10\011", r"\x0d\x0A"), (" · ", " ◇ "), ("x"*256, r"\n"),
+        (r"\x3A\0\x20", r"\\n"), ("", ""),
+    ]:
+        flags = ["-F\\054", "-v", "OFS=" + ofs, "-v", "ORS=" + ors]
+        data = b"a,1,2\nabc,3,4\n" * 130
+        args = [*flags, "{print NR, $2, $3, $0}"]
+        yield args, data, args
+        yield [*flags, "sum", "2", "3"], data, [
+            *flags, "{a+=$2; b+=$3}END{print a,b}"
+        ]
+        args = [*flags, "{s+=$1}END{print s}"]
+        yield args, b"", args
+    args = ["-vRS=\\x00", "-F\\x2c", "{print NF,$2}"]
+    yield args, b"a,x\0b,c\0", args
+    reject(["-vOFS=" + "y"*257, "print"], b"exceeds 256")
+    reject(["-vOFS=\\x", "print"], b"empty hex escape")
+    reject(["-vORS=\\q", "print"], b"unknown escape")
+
+
 def projection_cases():
     samples = [
         ([], b""),
@@ -343,7 +365,7 @@ def streaming():
 def main():
     streaming()
     count = 0
-    for cases in [source_cases, option_cases, projection_cases, sum_cases, script_cases, paged_sums, packed_sums, digit_lanes, file_cases]:
+    for cases in [separator_cases, source_cases, option_cases, projection_cases, sum_cases, script_cases, paged_sums, packed_sums, digit_lanes, file_cases]:
         for args, data, expression in cases():
             reference(args, data, expression)
             count += 1

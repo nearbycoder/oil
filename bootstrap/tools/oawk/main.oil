@@ -21,28 +21,65 @@ fn invalid(message: bytes) -> unit needs { native } {
     fail(message, wrap_add(cell(10), 1))
 }
 
-// Separator 256 means split into individual bytes or omit an output separator.
-fn separator(word: bytes, start: u64) -> u64 needs { native } {
-    let n = wrap_sub(len(word), start);
-    let c = byte_or(word, start, 0);
-    if n == 0 { 256 } else {
-        if n == 1 { c } else {
-            if n != 2 || c != 92 {
-                invalid("oawk expected a single-byte separator at argument")
+fn hex_digit(c: u64) -> u64 {
+    if c >= 48 && c <= 57 { wrap_sub(c, 48) } else {
+        if c >= 65 && c <= 70 { wrap_sub(c, 55) } else {
+            if c >= 97 && c <= 102 { wrap_sub(c, 87) } else { 16 }
+        }
+    }
+}
+
+// Decode one AWK escape at the cursor in slot 323. Keep binary values in
+// workspace cells, including an embedded zero from an octal or hex escape.
+fn decoded(word: bytes, end: u64) -> u64 needs { native } {
+    let c = byte_or(word, cell(323), 0);
+    advance(323);
+    if c != 92 || cell(323) == end { c } else {
+        let code = byte_or(word, cell(323), 0);
+        advance(323);
+        if code == 120 || (code >= 48 && code <= 55) {
+            let base = if code == 120 { 16 } else { 8 };
+            let first = if code == 120 { 0 } else { wrap_sub(code, 48) };
+            let start = cell(323);
+            let value = fold i in range(2) with n = first {
+                let d = hex_digit(byte_or(word, cell(323), 0));
+                if cell(323) < end && d < base {
+                    advance(323);
+                    wrap_add(wrap_mul(n, base), d)
+                } else { n }
             };
-            let code = byte_or(word, wrap_add(start, 1), 0);
-            if code == 116 { 9 } else {
-                if code == 110 { 10 } else {
-                    if code == 114 { 13 } else {
-                        if code == 48 { 0 } else {
-                            if code != 92 { invalid("oawk unknown escape at argument") };
-                            92
-                        }
-                    }
-                }
+            if code == 120 && start == cell(323) { invalid("oawk empty hex escape at argument") };
+            value & 255
+        } else {
+            if code == 92 || code == 34 || code == 47 { code } else {
+                let value = fold i in range(7) with n = 0 {
+                    if byte_or("abtnvfr", i, 0) == code { 7 + i } else { n }
+                };
+                if value == 0 { invalid("oawk unknown escape at argument") };
+                value
             }
         }
     }
+}
+
+fn sep_base(index: u64) -> u64 {
+    wrap_add(512, wrap_mul(index, 256))
+}
+
+// Separator 256 means empty, 257 refers to a multi-byte output string.
+fn separator(index: u64, word: bytes, start: u64, end: u64) -> unit needs { native } {
+    let base = sep_base(index);
+    let size = wrap_add(324, index);
+    store(size, 0);
+    store(323, start);
+    while cell(323) < end {
+        if cell(size) == 256 { invalid("oawk separator exceeds 256 bytes at argument") };
+        store(wrap_add(base, cell(size)), decoded(word, end));
+        advance(size)
+    };
+    if index < 2 && cell(size) > 1 { invalid("oawk expected a single-byte separator at argument") };
+    if index == 1 && cell(size) == 0 { invalid("oawk empty RS at argument") };
+    store(index, if cell(size) == 0 { 256 } else { if cell(size) == 1 { cell(base) } else { 257 } })
 }
 
 fn assignment(word: bytes, start: u64) -> unit needs { native } {
@@ -53,13 +90,8 @@ fn assignment(word: bytes, start: u64) -> unit needs { native } {
         invalid("oawk expected FS, RS, OFS or ORS assignment at argument")
     };
     let index = if output { 2 } else { 0 };
-    let value = separator(word, wrap_add(at, 3));
-    if key == 82 {
-        if !output && value == 256 { invalid("oawk empty RS at argument") };
-        store(index + 1, value)
-    } else {
-        store(index, value)
-    }
+    let slot = if key == 82 { index + 1 } else { index };
+    separator(slot, word, wrap_add(at, 3), len(word))
 }
 
 // Return the inline value offset, or zero for a separate option argument.
@@ -145,7 +177,7 @@ fn option(word: bytes) -> bool needs { args, native, fs } {
                 if cell(10) >= argc() { invalid("oawk missing option value at argument") };
                 let value = arg(cell(10));
                 if kind == 70 {
-                    store(0, separator(value, offset))
+                    separator(0, value, offset, len(value))
                 } else {
                     if kind == 118 { assignment(value, offset) } else {
                         add_source(suffix(value, offset), kind == 102)
@@ -399,6 +431,19 @@ fn append_byte(c: u64) -> unit needs { native, stdout } {
     }
 }
 
+fn append_separator(index: u64) -> unit needs { native, stdout } {
+    if cell(index) == 257 {
+        let start = sep_base(index);
+        for i in range(cell(wrap_add(324, index))) { append_byte(cell(wrap_add(start, i))) }
+    } else { append_byte(cell(index)) }
+}
+
+fn write_separator(index: u64) -> unit needs { native, stdout } {
+    if cell(index) == 257 {
+        let sent = write_cells(sep_base(index), cell(wrap_add(324, index)));
+    } else { output_byte(cell(index)) }
+}
+
 fn append_counter(value: u64) -> unit needs { native, stdout } {
     if value >= 10 {
         store(31, value);
@@ -627,12 +672,12 @@ fn write_decimal(value: u64, scale: u64) -> unit needs { native, stdout } {
 
 fn total() -> unit needs { native, stdout } {
     for i in range(cell(5)) {
-        if i != 0 { output_byte(cell(2)) };
+        if i != 0 { write_separator(2) };
         let base = wrap_add(128, wrap_mul(i, 3));
         if cell(wrap_add(base, 2)) != 0 { output_byte(45) };
         write_decimal(cell(base), cell(wrap_add(base, 1)))
     };
-    output_byte(cell(3))
+    write_separator(3)
 }
 
 fn counter(key: u64) -> u64 needs { native } {
@@ -656,11 +701,11 @@ fn process(first: u64, end: u64) -> unit needs { native, stdout } {
                 add_field(base, index)
             }
         } else {
-            if i != 0 { append_byte(cell(2)) };
+            if i != 0 { append_separator(2) };
             if index > 1048577 { append_counter(counter(index)) } else { output_field(index) }
         }
     };
-    if !summing { append_byte(cell(3)) }
+    if !summing { append_separator(3) }
 }
 
 // Work on complete records in the input page. Copy only the fragments
@@ -974,7 +1019,7 @@ fn main() -> unit needs { args, native, fs, stdin, stdout } {
         configure();
         inputs();
         if cell(4) != 0 {
-            if cell(4) == 2 && cell(6) == 0 { output_byte(cell(3)) } else { total() }
+            if cell(4) == 2 && cell(6) == 0 { write_separator(3) } else { total() }
         }
     }
 }
