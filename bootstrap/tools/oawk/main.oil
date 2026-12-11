@@ -654,12 +654,41 @@ fn add_packed(start: u64, end: u64) -> unit needs { native } {
     let length = wrap_sub(end, start);
     // The sentinel is strictly greater than any unsigned 18-digit field.
     let fallback = 1000000000000000000;
-    let amount = if length <= 18 && cell(129) == 0 && cell(130) == 0 {
-        fold i in range(length & 31) with n = 0 {
-            let d = wrap_sub(packed_get(wrap_add(start, i)), 48);
-            if d > 9 || n == fallback { fallback } else { wrap_add(wrap_mul(n, 10), d) }
+    let amount = if (cell(129) | cell(130)) != 0 {
+        fallback
+    } else {
+        if length <= 8 {
+            // Load the last eight bytes ending at this field. Mask away
+            // preceding bytes. XOR with repeated ASCII '0' makes digits
+            // 0..9. Adding 0x76 sets bit 7 for 10..127, while 128..255
+            // already have it set. Test both values for each byte.
+            let x = (packed_word(wrap_sub(end, 8)) ^ 3472328296227680304) & cell(wrap_add(40, length));
+            if ((x | wrap_add(x, 8536140394893047414)) & 9259542123273814144) != 0 {
+                fallback
+            } else {
+                // Multiplying by 10 * 256 + 1 forms two-digit values
+                // in the odd byte lanes. For 3..8 digits, take pairs
+                // a,c and b,d in separate 32-bit lanes and combine their
+                // weighted products into the high half of the result.
+                // The low half is at most 9999 and cannot generate a carry.
+                let pairs = wrap_mul(x, 2561);
+                if length <= 2 {
+                    pairs / 72057594037927936
+                } else {
+                    let odd = (pairs / 256) & 1095216660735;
+                    let even = (pairs / 16777216) & 1095216660735;
+                    wrap_add(wrap_mul(odd, 4294967296000100), wrap_mul(even, 42949672960001)) / 4294967296
+                }
+            }
+        } else {
+            if length <= 18 {
+                fold i in range(length & 31) with n = 0 {
+                    let d = wrap_sub(packed_get(wrap_add(start, i)), 48);
+                    if d > 9 || n == fallback { fallback } else { wrap_add(wrap_mul(n, 10), d) }
+                }
+            } else { fallback }
         }
-    } else { fallback };
+    };
     if amount == fallback {
         for i in range(length) {
             let saved = put_cell(wrap_add(65536, i), packed_get(wrap_add(start, i)));
@@ -783,6 +812,10 @@ fn last_record(start: u64, end: u64, rs: u64) -> u64 needs { native } {
 
 fn scan_sum(fs: u64, rs: u64, target: u64) -> unit needs { native, stdin } {
     let base = 29360128;
+    // Cell 40 is zero. Cells 41..48 keep the high 1..8 bytes respectively.
+    for n in range(8) {
+        store(41 + n, (cell(40 + n) / 256) | 18374686479671623680)
+    };
     store(9, 0);
     store(24, base);
     while cell(9) == 0 {

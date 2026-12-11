@@ -209,6 +209,30 @@ def packed_sums():
         reject(["-F,", "sum", "1", "--", str(path)], b"exceeds 1 MiB at record 2")
 
 
+def digit_lanes():
+    # Sweep byte values through all eight positions, excluding separators
+    # and decimal/exponent markers covered by sum_cases. Earlier bytes of
+    # the machine word may belong to another field or row. Non-digits
+    # must fall back to ordinary numeric-prefix coercion.
+    args = ["-F,", "{ total += $2 } END { print total }"]
+    for lane in range(8):
+        rows = [
+            b"prefix\xff," + b"12345678"[:lane] + bytes([c]) + b"12345678"[lane + 1:] + b",9"
+            for c in range(256) if c not in (10, 44, 46, 69, 101)
+        ]
+        yield args, b"\n".join(rows), args
+    rng = random.Random(67)
+    for width in range(1, 10):
+        rows = [b"," + b"9" * width, b"," + b"0" * width, b"abc,00000001"]
+        rows.extend(b"\x81" * (i % 10) + b"," +
+                    bytes(rng.choices(b"0123456789", k=width)) for i in range(1000))
+        yield args, b"\n".join(rows), args
+    # Make every possible prefix of a numeric field the start of a file.
+    for width in range(1, 9):
+        first = ["-F,", "{ s += $1 } END { print s }"]
+        yield first, b"12345678"[:width], first
+
+
 def file_cases():
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
@@ -270,7 +294,7 @@ def streaming():
 def main():
     streaming()
     count = 0
-    for cases in [projection_cases, sum_cases, script_cases, paged_sums, packed_sums, file_cases]:
+    for cases in [projection_cases, sum_cases, script_cases, paged_sums, packed_sums, digit_lanes, file_cases]:
         for args, data, expression in cases():
             reference(args, data, expression)
             count += 1
