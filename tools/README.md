@@ -7,11 +7,11 @@ The tools do not shell out to the reference executables.
 
 | Front end | Engine | Native reference | Known boundaries |
 |---|---|---|---|
-| [ogrep](ogrep/main.oil) | PCRE2 and FTS | rg | Single thread, partial ignore and regex dialect support. Multiline buffers input and excludes JSON and context. |
-| [ofd](ofd/main.oil) | PCRE2 and directory traversal | fd | Single thread. Sorts up to 1,000 results and streams larger listings. No command execution or long listing. |
-| [odu](odu/main.oil) | File metadata and inode tracking | GNU du | C locale, limited time format extensions, directory descriptors scale with depth. |
+| [ogrep](ogrep/main.oil) | PCRE2 and FTS | rg | Single thread, partial ignore and regex dialect support. Multiline supports JSON and context. Some encodings and regex syntax differ from rg. |
+| [ofd](ofd/main.oil) | PCRE2 and directory traversal | fd | Single thread. Sorts up to 1,000 results and streams larger listings. Includes long listings. No command execution. |
+| [odu](odu/main.oil) | File metadata and inode tracking | GNU du | C locale, limited time format extensions, bounded directory handles with buffering of unread siblings. |
 | [ojq](ojq/main.oil) | libjq | jq | Shares the filter library with jq. Formatting and errors can vary with library version. |
-| [oawk](oawk/main.oil) | Interpreter with POSIX regex and batched scalar arithmetic | GNU awk | Byte-oriented strings. Regex and paragraph separators can buffer a file. No general extensions or pipes. |
+| [oawk](oawk/main.oil) | Interpreter with POSIX regex and batched scalar arithmetic | GNU awk | Supports UTF-8, CSV and streaming paragraphs. Regex separators can buffer a file. No general extensions or pipes. |
 
 Run the [three pipelines](../examples/pipelines) or try these examples.
 
@@ -23,9 +23,16 @@ printf '%s\n' '{"name":"Ada"}' | out/bin/ojq -r .name
 printf '1,2\n3,4\n' | out/bin/oawk -F, '{ n += $2 } END { print n }'
 ```
 
+## Freestanding commands
+
+The [self-hosted tools](../bootstrap/tools/README.md) have their own
+implementations and test suites. Their executable images require only the
+Linux kernel. Each supports part of the corresponding command language.
+The following conformance results apply to the hosted commands above.
+
 ## Compatibility
 
-`python3 bench/conformance.py` reproduces [305 cases](../tests/cases) with
+`python3 bench/conformance.py` reproduces [735 cases](../tests/cases) with
 real native references, temporary trees, piped I/O, UTC and LC_ALL=C. It compares
 stdout and exit codes. Some unordered lists are sorted before comparison.
 It does not compare diagnostic text, interactive colors or every combination.
