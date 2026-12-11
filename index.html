@@ -13,10 +13,10 @@
       property="og:image"
       content="https://nearbycoder.github.io/oil/dusk.png"
     />
-    <link rel="icon" href="./icon.svg?v=51e60ab089c2" />
-    <link rel="stylesheet" href="./style.css?v=51e60ab089c2" />
-    <link rel="preload" href="./dusk.png?v=51e60ab089c2" as="image" />
-    <script type="module" src="./app.mjs?v=51e60ab089c2"></script>
+    <link rel="icon" href="./icon.svg?v=3d549b91c468" />
+    <link rel="stylesheet" href="./style.css?v=3d549b91c468" />
+    <link rel="preload" href="./dusk.png?v=3d549b91c468" as="image" />
+    <script type="module" src="./app.mjs?v=3d549b91c468"></script>
   </head>
   <body>
     <svg
@@ -54,7 +54,7 @@
     <header>
       <nav class="wrap">
         <a class="brand" href="#" aria-label="Oil home"
-          ><img src="./logo.svg?v=51e60ab089c2" width="91" height="40" alt="Oil"
+          ><img src="./logo.svg?v=3d549b91c468" width="91" height="40" alt="Oil"
         /></a>
         <a href="#playground">Playground</a><a href="#benchmarks">Benchmarks</a
         ><a
@@ -177,9 +177,8 @@ fn demo() -&gt; u64 {
         <div class="jump">
           <a href="https://github.com/nearbycoder/oil/tree/main/bench/programs"
             >Tool source</a
-          ><a href="./results.json?v=51e60ab089c2" id="raw" download>Raw samples</a
-          ><a href="#compiler">Compiler speed</a
-          ><a href="#archive">Blood archive · 119</a>
+          ><a href="./results.json?v=3d549b91c468" id="raw" download>Raw samples</a
+          ><a href="#compiler">Compiler speed</a>
         </div>
         <div class="runs" role="group" aria-label="Benchmark suite">
           <button id="current" aria-pressed="true">Current · 11</button
@@ -215,7 +214,7 @@ fn demo() -&gt; u64 {
       <section class="wrap block" id="compiler">
         <div class="heading">
           <h2>Compiler speed</h2>
-          <a class="link" id="samples-link" href="./compiler.json?v=51e60ab089c2"
+          <a class="link" id="samples-link" href="./compiler.json?v=3d549b91c468"
             >Raw samples <svg><use href="#out" /></svg
           ></a>
         </div>
@@ -234,25 +233,6 @@ fn demo() -&gt; u64 {
           Bars show median wall time. Dots show every run after two warmups.
           Checks share one scale and builds share another. Lower is better.
         </p>
-      </section>
-      <section class="wrap block" id="archive">
-        <div class="heading">
-          <h2>Blood archive</h2>
-          <div class="picker" id="family" data-label="Tool family"><button type="button" disabled><span>bgrep · 36 rows</span><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m5 8 5 5 5-5"/></svg></button></div>
-        </div>
-        <p>
-          Explore all 119 measurements from Blood’s published charts. Hardware,
-          versions and inputs vary. Oil hasn’t run these exact fixtures, so its
-          results appear only in the
-          <a href="#benchmarks" class="link">matched comparisons</a> above.
-        </p>
-        <div id="groups" role="group" aria-label="Archived chart"><button aria-pressed="true">ripgrep · 6</button><button aria-pressed="false">PCRE2 · 6</button><button aria-pressed="false">More tools · 6</button><button aria-pressed="false">Agent replay · 6</button><button aria-pressed="false">Peak RSS · 6</button><button aria-pressed="false">Build time · 6</button></div>
-        <div id="archive-chart" aria-live="polite"><p class="fine">ripgrep 16.0.0 · m5 max / bgrep 0.1.5 · 5/5 byte-identical (sorted)</p><div class="line"><strong>literal 'fn '<small>↓ Lower is better</small></strong><div><div class="bar blood"><span>bgrep</span><div><i style="width:86.65860540104796%"></i></div><span>21.5 ms</span></div><div class="bar native"><span>ripgrep</span><div><i style="width:100%"></i></div><span>24.81 ms</span></div></div></div><div class="line"><strong>-l fn<small>↓ Lower is better</small></strong><div><div class="bar blood"><span>bgrep</span><div><i style="width:55.78289286729185%"></i></div><span>19.63 ms</span></div><div class="bar native"><span>ripgrep</span><div><i style="width:100%"></i></div><span>35.19 ms</span></div></div></div><div class="line"><strong>-c fn<small>↓ Lower is better</small></strong><div><div class="bar blood"><span>bgrep</span><div><i style="width:55.619994476663905%"></i></div><span>20.14 ms</span></div><div class="bar native"><span>ripgrep</span><div><i style="width:100%"></i></div><span>36.21 ms</span></div></div></div><div class="line"><strong>--files<small>↓ Lower is better</small></strong><div><div class="bar blood"><span>bgrep</span><div><i style="width:50.316055625790135%"></i></div><span>3.98 ms</span></div><div class="bar native"><span>ripgrep</span><div><i style="width:100%"></i></div><span>7.91 ms</span></div></div></div><div class="line"><strong>-z · 40 .zst files<small>↓ Lower is better</small></strong><div><div class="bar blood"><span>bgrep</span><div><i style="width:30.662214802448528%"></i></div><span>5.51 ms</span></div><div class="bar native"><span>ripgrep</span><div><i style="width:100%"></i></div><span>17.97 ms</span></div></div></div><div class="line"><strong>binary · stripped<small>↓ Lower is better</small></strong><div><div class="bar blood"><span>bgrep</span><div><i style="width:53.55810883215027%"></i></div><span>2.447 MB</span></div><div class="bar native"><span>ripgrep</span><div><i style="width:100%"></i></div><span>4.5689 MB</span></div></div></div></div>
-        <a
-          class="link"
-          href="https://github.com/nearbycoder/oil/blob/main/bench/targets.csv"
-          >Original data and units <svg><use href="#out" /></svg
-        ></a>
       </section>
       <section id="start" class="wrap block">
         <h2>Get started</h2>
@@ -276,7 +256,7 @@ cargo build --release --locked
             href="https://github.com/nearbycoder/oil/blob/main/docs/language.md"
             >Language reference <svg><use href="#out" /></svg
           ></a>
-          <a href="./llms.txt?v=51e60ab089c2"
+          <a href="./llms.txt?v=3d549b91c468"
             >Agent guide <svg><use href="#out" /></svg
           ></a>
           <a href="https://github.com/nearbycoder/oil/tree/main/examples"
@@ -291,7 +271,7 @@ cargo build --release --locked
     </main>
     <footer class="wrap">
       <a class="brand" href="#"
-        ><img src="./logo.svg?v=51e60ab089c2" alt="Oil" width="74" height="32" /></a
+        ><img src="./logo.svg?v=3d549b91c468" alt="Oil" width="74" height="32" /></a
       ><a href="https://github.com/nearbycoder/oil/blob/main/LICENSE"
         >MIT license</a
       ><a href="https://github.com/nearbycoder/oil"

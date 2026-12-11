@@ -126,7 +126,7 @@ a:hover {
   background:
     linear-gradient(to top, var(--bg), transparent 14%),
     linear-gradient(90deg, #080c20a6, transparent 70%),
-    url(./dusk.png?v=51e60ab089c2) center center/cover no-repeat;
+    url(./dusk.png?v=3d549b91c468) center center/cover no-repeat;
   min-height: clamp(585px, 44vw, 780px);
   display: flex;
   align-items: center;
@@ -540,7 +540,7 @@ footer {
         transparent 86%,
         var(--bg)
       ),
-      url(./dusk.png?v=51e60ab089c2) right center/cover;
+      url(./dusk.png?v=3d549b91c468) right center/cover;
     margin-top: 12px;
     height: clamp(222px, 61vw, 315px);
   }
@@ -800,60 +800,6 @@ footer {
 .heading .link {
   margin: 0;
   font-size: 14px;
-}
-#groups {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin: 24px 0 16px;
-}
-#groups button {
-  border-radius: 7px;
-  border: 1px solid #414962;
-  padding: 6px 12px;
-  font-size: 14px;
-}
-#groups button[aria-pressed="true"] {
-  background: var(--gold);
-  color: var(--bg);
-  border-color: var(--gold);
-}
-#archive-chart .fine {
-  margin-bottom: 18px;
-}
-#archive-chart .line {
-  grid-template-columns: minmax(190px, 26%) 1fr;
-}
-#archive-chart .bar {
-  grid-template-columns: 110px minmax(0, 1fr) 118px;
-}
-#archive p .link {
-  margin: 0;
-  display: inline;
-}
-#family .options {
-  right: 0;
-  left: auto;
-}
-@media (max-width: 760px) {
-  #archive-chart .line {
-    grid-template-columns: 1fr;
-  }
-  #archive-chart .bar {
-    grid-template-columns: 82px minmax(0, 1fr) 100px;
-  }
-  #family > button {
-    min-width: 0;
-    font-size: 13px;
-  }
-}
-@media (max-width: 480px) {
-  #family {
-    width: 100%;
-  }
-  #family .options {
-    width: 100%;
-  }
 }
 .runs {
   display: inline-flex;
