@@ -378,15 +378,26 @@ def test_packed():
     compare(b'{"x":"one"}\r\n' * 120, "-re", ".x")
     compare(b'{"x":"ok"}\n' * 100 + b'{"x":false}', "-re", ".x")
     compare(b'{"x":false}\n' + b'{"x":"ok"}\n' * 100, "-re", ".x")
-    for width in [1, 7, 8, 9, 19, 33, 75]:
+    for width in [1, 7, 8, 9, 15, 16, 17, 19, 33, 75]:
         key = "k" * width
         sample = ('{"' + key + '":"a", "sub": [1,true,null]}').encode()
         # Records straddle the input page inside a key, token or closing brace.
         for split in [1, len(sample) // 2, len(sample) - 1]:
-            data = b" " * (32768 - len(sample) - split) + sample * 3
+            data = b" " * (65536 - len(sample) - split) + sample * 3
             compare(data, "-r", "." + key)
-    # A value larger than a packed page falls back to the complete reader.
-    compare(b'{"x":"a"}{"x":"' + b"b" * 32781 + b'"}{"x":"c"}', "-r", ".x")
+    # Packed output, input, and decoder limits are independent.
+    for n in (32767, 32768, 32769, 65549):
+        compare(b'{"x":"a"}{"x":"' + b"b" * n + b'"}{"x":"c"}', "-r", ".x")
+    for gap in (b" ", b"\t", b"\r\n", b"\n\t  \r\n"):
+        compare((b'{"x":"ok"}' + gap) * 5, "-r", ".x")
+    escaped = br'{"before":"a\u0062","x":"\uD800\uDC00","after":"\n"}'
+    compare(escaped * 20, "-r", ".x")
+    for cut in range(1, len(escaped), 7):
+        data = b" " * (65536 - len(escaped) - cut) + escaped * 3
+        compare(data, "-r", ".x")
+    nul = br'{"x":"one"}{"x":"two"}{"x":"\u0000"}'
+    error = f"J501 raw output contains NUL at byte {len(nul)}"
+    assert execute("ojq", nul, "--raw-output0", ".x", error=error) == b"one\x00two\x00"
     # Exhaust both candidate-step limits with a wide object and a long key.
     many = {f"key{i}": i for i in range(350)}
     many["x"] = "ok"

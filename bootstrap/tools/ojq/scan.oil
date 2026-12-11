@@ -1,7 +1,8 @@
 // Workspace addresses are u64 cell indices unless marked as byte offsets.
-// 0..31 cursors and singletons, 32..4127 packed input, 4128..8223 shared output,
+// 0..31 cursors and singletons, 32..8223 packed input,
 // 8224..8991 selectors, 8992..10015 container frames, 10016..10529 query frames,
-// 10530..11809 projection steps, 16384..49151 object lookup buckets, 49152..4194303 per-document storage.
+// 10530..12065 projection steps, 12288..16383 shared output,
+// 16384..49151 object lookup buckets, 49152..4194303 per-document storage.
 // A compiled filter lives at the start of storage across document resets.
 fn j_set(p: u64, value: u64) -> unit needs { native } {
     let ignored = put_cell(p, value);
@@ -61,7 +62,7 @@ fn j_next_page() -> u64 needs { native, stdin } {
         j_set(0, 0);
         // A document crossing an input page cannot become a template.
         j_set(18, 0);
-        match packed_read(256, 32768) {
+        match packed_read(256, 65536) {
             ok(n) {
                 j_set(1, n);
                 if n == 0 {

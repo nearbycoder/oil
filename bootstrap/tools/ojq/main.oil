@@ -37,42 +37,60 @@ fn j_options(option: bytes) -> unit needs { native, stdout } {
     }
 }
 
+fn j_send_batch() -> unit needs { native, stdout } {
+    if cell(23) != 0 {
+        match packed_write(98304, cell(23)) {
+            ok(written) { j_set(23, 0) }
+            err(code) { let failed = fault("J003 output error, errno", code); }
+        }
+    }
+}
+
+// Validate an unusual string with the normal decoder. First make sure the
+// token ends inside this page so a speculative parse cannot consume stdin.
+fn j_special_string(start: u64, special: u64, end: u64, select: bool) -> u64 needs { native, stdin, stdout } {
+    j_set(27, special);
+    while cell(27) < end && packed_get(cell(27)) != 34 {
+        let current = cell(27);
+        let from = wrap_add(current, if packed_get(current) == 92 { 2 } else { 1 });
+        j_set(27, if from < end { packed_find2(from, wrap_sub(end, from), 23586) } else { end })
+    };
+    if cell(27) == end {
+        0
+    } else {
+        // Commit only earlier complete documents in case the decoder faults.
+        j_send_batch();
+        let before = cell(0);
+        j_set(0, wrap_sub(start, 257));
+        let text = j_read_string(34);
+        j_set(0, before);
+        if select {
+            j_set(21, 0);
+            j_set(22, text)
+        };
+        wrap_add(cell(27), 1)
+    }
+}
+
 // A raw projection can replay an earlier value's syntax. Every byte must
 // either match its recorded literal or be part of a validated token. A
 // mismatch leaves the reader's cursor unchanged for the full JSON parser.
-// An unaligned word at the end of a page may overlap the output buffer.
-// A match must end within live input. The extra bytes can never be emitted.
-fn j_ascii_end(start: u64, end: u64) -> u64 needs { native } {
-    j_set(27, start);
-    j_set(28, 0);
-    while cell(27) < end && cell(28) == 0 {
-        let word = packed_word(cell(27));
-        // The low set bit locates the first non-ASCII byte, control,
-        // quote or backslash. Borrow into a higher lane cannot change
-        // the first match. Only an unescaped quote can terminate a token.
-        // Compare eight lanes with 0x20, 0x22 and 0x5c respectively.
-        let low = wrap_sub(word, 2314885530818453536);
-        let quote = wrap_sub(word ^ 2459565876494606882, 72340172838076673);
-        let slash = wrap_sub(word ^ 6655295901103053916, 72340172838076673);
-        let marks = (word | low | quote | slash) & 9259542123273814144;
-        if marks == 0 {
-            let advance = put_cell(27, wrap_add(cell(27), 8));
-        } else {
-            let mark = put_cell(28, wrap_add(cell(27), trailing_zeros(marks) / 8));
-        }
-    };
-    let at = cell(28);
-    if at != 0 && at < end && packed_get(at) == 34 { at } else { 0 }
-}
-
-fn j_match(start: u64, end: u64) -> u64 needs { native } {
-    let finish = fold i in range(cell(17)) with at = start {
-        let step = wrap_add(10530, wrap_mul(i, 5));
-        let next = wrap_add(at, cell(wrap_add(step, 2)));
-        if at == 0 || next > end || (packed_word(at) & cell(wrap_add(step, 1))) != cell(step) {
+// Unaligned words may read beyond the live end of a page. Literal masks,
+// checked token lengths and the final bound exclude those bytes from matches.
+// Steps store a literal prefix, mask, width, opcode, sample node and suffix.
+// Opcodes are 0 literal, 1 unsigned integer, 2 boolean, 3 string, 4 projection.
+fn j_match(start: u64, end: u64) -> u64 needs { native, stdin, stdout } {
+    let arena = put_cell(4, cell(9));
+    // Learning caps the count at 256. Expose a known bound to the compiler.
+    let finish = fold i in range(cell(17) & 511) with at = start {
+        let step = 10530 + i * 6;
+        let width = cell(step + 2);
+        let next = wrap_add(at, width);
+        if at == 0 || next > end || (packed_word(at) & cell(step + 1)) != cell(step)
+            || (width > 8 && packed_word(wrap_sub(next, 8)) != cell(step + 5)) {
             0
         } else {
-            let op = cell(wrap_add(step, 3));
+            let op = cell(step + 3);
             if op == 0 {
                 next
             } else {
@@ -97,9 +115,10 @@ fn j_match(start: u64, end: u64) -> u64 needs { native } {
                             if (word & 1099511627775) == 435728179558 { wrap_add(next, 5) } else { 0 }
                         }
                     } else {
-                        let quote = j_ascii_end(next, end);
-                        if quote == 0 {
-                            0
+                        // 23586 packs the quote and backslash bytes (0x5c22).
+                        let quote = packed_find_special(next, wrap_sub(end, next), 23586);
+                        if quote == end || packed_get(quote) != 34 {
+                            j_special_string(next, quote, end, op == 4)
                         } else {
                             if op == 4 {
                                 let from = put_cell(21, next);
@@ -112,47 +131,58 @@ fn j_match(start: u64, end: u64) -> u64 needs { native } {
             }
         }
     };
-    if finish <= end { finish } else { 0 }
-}
-
-fn j_send_batch() -> unit needs { native, stdout } {
-    if cell(23) != 0 {
-        match packed_write(33024, cell(23)) {
-            ok(written) { j_set(23, 0) }
-            err(code) { let failed = fault("J003 output error, errno", code); }
-        }
-    }
-}
-
-fn j_keep_raw() -> unit needs { native, stdout } {
-    let size = cell(22);
-    if wrap_add(cell(23), size) >= 32768 { j_send_batch() };
-    let dest = wrap_add(33024, cell(23));
-    let copied = packed_copy(dest, cell(21), size);
-    let flags = cell(8);
-    let joined = (flags & 4) != 0 && (flags & 8) == 0;
-    if !joined {
-        let stop = packed_set(wrap_add(dest, size), if (flags & 8) == 0 { 10 } else { 0 });
-    };
-    j_set(23, wrap_add(cell(23), if joined { size } else { wrap_add(size, 1) }));
-    j_set(14, 0)
+    // The packed output batch reserves one byte for its terminator. Larger
+    // raw fields take the regular writer. A zero source marks decoded text.
+    if finish <= end && (cell(22) < 32768 || cell(21) == 0) { finish } else { 0 }
 }
 
 // Flush every batch before a possible refill or diagnostic. A pipe writer
 // can wait for output without closing stdin or filling a complete page.
-fn j_batch() -> unit needs { native, stdout } {
+fn j_batch() -> unit needs { native, stdin, stdout } {
     let end = wrap_add(256, cell(1));
+    let flags = cell(8);
+    let joined = (flags & 4) != 0 && (flags & 8) == 0;
+    let terminator = if (flags & 8) == 0 { 10 } else { 0 };
+    let extra = if joined { 0 } else { 1 };
     j_set(29, wrap_add(256, cell(0)));
     while cell(29) != 0 && cell(29) < end {
         let finish = j_match(cell(29), end);
         if finish == 0 {
-            j_set(17, 0);
-            j_set(29, 0)
+            if j_space(packed_get(cell(29))) {
+                // End this batch. The outer reader skips arbitrary spacing
+                // and may reach EOF without another document.
+                j_set(29, end)
+            } else {
+                // One miss keeps the template. Two consecutive misses
+                // replace it using the full reader.
+                if cell(30) == 0 {
+                    j_set(30, 1)
+                } else {
+                    j_set(17, 0);
+                    j_set(30, 0)
+                };
+                j_set(29, 0)
+            }
         } else {
-            j_keep_raw();
+            let hit = put_cell(30, 0);
+            if cell(21) == 0 {
+                j_set(0, wrap_sub(finish, 256));
+                j_output(j_scalar(4, cell(22)));
+                j_flush()
+            } else {
+                let size = cell(22);
+                if wrap_add(cell(23), size) >= 32768 { j_send_batch() };
+                let dest = wrap_add(98304, cell(23));
+                let copied = packed_copy(dest, cell(21), size);
+                if !joined {
+                    let stop = packed_set(wrap_add(dest, size), terminator);
+                };
+                let count = put_cell(23, wrap_add(cell(23), wrap_add(size, extra)));
+                let status = put_cell(14, 0);
+            };
             let next = if finish < end && packed_get(finish) == 10 { wrap_add(finish, 1) } else { finish };
-            j_set(29, next);
-            j_set(0, wrap_sub(next, 256))
+            let pos = put_cell(29, next);
+            let cur = put_cell(0, wrap_sub(next, 256));
         }
     };
     j_send_batch()
@@ -163,16 +193,15 @@ fn j_process() -> unit needs { native, stdin, stdout } {
     j_spaces();
     let simple = (cell(8) & 1) != 0 && cell(7) != 0 && cell(16) == cell(7);
     while j_peek() != 256 {
-        if cell(17) != 0 {
-            j_batch()
-        } else {
-            if simple && j_peek() == 123 {
+        if cell(17) != 0 { j_batch() };
+        if cell(17) == 0 || cell(29) == 0 {
+            if cell(17) == 0 && simple && j_peek() == 123 {
                 j_set(18, wrap_add(256, cell(0)));
                 j_set(20, 0)
             };
             let root = j_read(cell(9));
             j_query(root);
-            j_finish_sample()
+            if cell(30) == 0 { j_finish_sample() }
         };
         j_spaces()
     }

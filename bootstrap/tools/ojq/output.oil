@@ -1,13 +1,13 @@
 // Printing uses a 4096-byte staging buffer, including for escaped strings.
 fn j_flush() -> unit needs { native, stdout } {
     if cell(6) > 0 {
-        let sent = write_cells(4128, cell(6));
+        let sent = write_cells(12288, cell(6));
         j_set(6, 0)
     }
 }
 
 fn j_emit(c: u64) -> unit needs { native, stdout } {
-    j_put(4128, cell(6), c);
+    j_put(12288, cell(6), c);
     j_inc(6);
     if cell(6) == 4096 {
         j_flush()
