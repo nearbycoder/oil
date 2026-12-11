@@ -36,7 +36,7 @@ typedef struct {
 } od_format;
 
 static struct {
-    od_strings paths, excludes;
+    od_strings paths, literals, globs;
     char *files0, *time_style;
     const char *time_format;
     od_clock clock;
@@ -127,6 +127,30 @@ static void od_close_list(FILE *file, const char *path) {
         od_path_error("closing", path);
 }
 
+// GNU treats patterns without an unescaped wildcard as literal suffixes.
+// Unescape these once, retaining a trailing backslash as a literal byte.
+static o_num od_exclude(o_bytes pattern) {
+    if (pattern.n >= PTRDIFF_MAX)
+        return od_error("invalid string argument");
+    for (size_t i = 0; i < pattern.n; ++i) {
+        unsigned char c = pattern.p[i];
+        if (c == '\\')
+            ++i;
+        else if (c == '*' || c == '?' || c == '[')
+            return od_append(&od.globs, pattern);
+    }
+    if (od_append(&od.literals, pattern))
+        return 1;
+    char *p = od.literals.items[od.literals.len - 1], *out = p;
+    while (*p) {
+        if (*p == '\\' && p[1])
+            ++p;
+        *out++ = *p++;
+    }
+    *out = 0;
+    return 0;
+}
+
 static o_num od_exclude_from(o_bytes value) {
     char *path = od_copy(value);
     if (!path)
@@ -139,7 +163,7 @@ static o_num od_exclude_from(o_bytes value) {
         while ((n = getline(&line, &cap, file)) >= 0) {
             while (n && isspace((unsigned char)line[n - 1]))
                 --n;
-            if (n && od_append(&od.excludes, (o_bytes){(unsigned char *)line, strnlen(line, n)}))
+            if (n && od_exclude((o_bytes){(unsigned char *)line, strnlen(line, n)}))
                 break;
         }
         od_close_list(file, path);
@@ -152,15 +176,29 @@ static o_num od_exclude_from(o_bytes value) {
 // Exclusion patterns are unanchored at path component boundaries. Wildcards
 // can span slashes, and matching a directory prunes the entire subtree.
 static o_bool od_excluded(const char *path) {
-    for (size_t i = 0; i < od.excludes.len; ++i) {
+    if (od.literals.len) {
+        size_t length = strlen(path);
+        for (size_t i = 0; i < od.literals.len; ++i) {
+            const char *suffix = od.literals.items[i];
+            size_t n = strlen(suffix);
+            if (n <= length && (n == length || path[length - n - 1] == '/') &&
+                !memcmp(path + length - n, suffix, n))
+                return 1;
+        }
+    }
+    for (size_t i = 0; i < od.globs.len; ++i) {
         const char *part = path;
         for (;;) {
-            if (!fnmatch(od.excludes.items[i], part, 0))
+            if (!fnmatch(od.globs.items[i], part, 0))
                 return 1;
             part = strchr(part, '/');
             if (!part)
                 break;
-            ++part;
+            // Skip repeated separators when advancing a glob's start.
+            // For "a//b", "/b" is a literal suffix but "/b*" isn't a glob match.
+            do {
+                ++part;
+            } while (*part == '/');
         }
     }
     return 0;
@@ -344,7 +382,7 @@ static o_num o_du_option(o_bytes name, o_bytes value) {
     if (OD_OPT("block-size") || OD_OPT("threshold"))
         return od_size_option(value, OD_OPT("threshold"));
     if (OD_OPT("exclude"))
-        return od_append(&od.excludes, value);
+        return od_exclude(value);
     if (OD_OPT("exclude-from"))
         return od_exclude_from(value);
     if (OD_OPT("files0-from"))
@@ -1056,7 +1094,8 @@ static o_num o_du_finish(void) {
     }
     o_num status = od.failed;
     od_free_strings(&od.paths);
-    od_free_strings(&od.excludes);
+    od_free_strings(&od.literals);
+    od_free_strings(&od.globs);
     free(od.files0);
     free(od.time_style);
     free(od.seen);

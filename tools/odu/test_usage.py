@@ -428,6 +428,17 @@ def verify():
         check(["all", "bytes", "total", "exclude-from=patterns", "exclude=link"], ["tree"])
         for data in (b"", b"hole\r\n", b"hole  \n", b" hole\n", b"hole\0bad\n", b"child\nfile"):
             check(["inodes", "all", "total", "exclude-from=-"], ["tree"], data)
+        repeated = work / "repeated/sub"
+        repeated.mkdir(parents=True)
+        for name in ("a", "a\\", "*\\", "x[", "who?", "with*star"):
+            (repeated / name).write_bytes(name.encode())
+        roots = ["repeated//sub", "repeated///sub/", "repeated//sub/a"]
+        for pattern in ("/sub", "//sub", "/s*", "/*", "/sub/*", "*/sub", "repeated/*",
+                        "/su[b]", r"/su\b", "", "a\\", "*\\", "\\*\\", r"who\?", r"x\[",
+                        r"with\*star", r"sub/with\*star", "a?", "a\\\\"):
+            check(["all", "bytes", "count-links", "total", "exclude=" + pattern], roots)
+            check(["all", "bytes", "count-links", "total", "exclude-from=-"], roots,
+                  data=(pattern + "\n").encode())
         for name in ("missing", "tree", ""):
             check(["exclude-from=" + name, "total"], ["tree"])
             check(["files0-from=" + name, "total"])
