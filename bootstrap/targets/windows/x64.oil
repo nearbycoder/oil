@@ -178,6 +178,11 @@ fn lower(i: u64) -> unit needs { native } {
     if op == 7 { read_arg() };
     if op == 8 || op == 9 { local(value, op == 9) };
     if op == 10 { emit(233); relative(cell(17)) };
+    if op == 11 || op == 12 {
+        require(value <= cell(3), "unknown branch destination");
+        code(if op == 11 { "e9" } else { "4885c00f84" });
+        relative(cell(add(400000, value)))
+    };
     if op >= 20 && op <= 29 { arithmetic(op, value) }
 }
 
@@ -188,7 +193,11 @@ fn program() -> unit needs { native } {
     code("b9f5ffffff"); win_call(0);
     code("4889442440");
     if uses_args() { arguments() };
-    for i in range(cell(3)) { lower(i) };
+    for i in range(cell(3)) {
+        set(add(400000, i), pc());
+        lower(i)
+    };
+    set(add(400000, cell(3)), pc());
     code("31c0");
     set(17, pc());
     if uses_args() {

@@ -41,6 +41,10 @@ unsigned bounds through immutable locals, rejects possible overflow or a
 zero divisor, and offers explicit `wrap_add`, `wrap_sub`, `wrap_mul`,
 `sat_add` and `sat_sub` calls. Expressions use at most 64 parser frames.
 
+Use a boolean `if` condition with optional `else` to select a statement
+block. Locals belong to the block that declares them. Up to 64 blocks
+can nest, and a `process_exit` can terminate a branch.
+
 A final `process_exit` accepts a decimal u64 or `argc()` and requires
 `native`. It uses the low eight bits. Ordinary return exits with zero.
 The generator accepts line comments. It rejects other

@@ -251,3 +251,16 @@ fn leaf() -> u64 needs { native } {
         }
     }
 }
+
+// Keep control flow in operation indices until the measure pass assigns
+// section-relative destinations. A forward jump may target the final exit.
+fn forward_jump(op: u64) -> u64 needs { native } {
+    let site = cell(3);
+    enqueue(op, 0, 0);
+    site
+}
+
+fn finish_jump(site: u64) -> unit needs { native } {
+    require(site < cell(3), "invalid branch site");
+    set(add(descriptor(site), 1), cell(3))
+}

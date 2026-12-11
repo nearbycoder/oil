@@ -35,6 +35,55 @@ fn statement() -> unit needs { native } {
     if !eat(";") { require(peek(0) == 125, "expected semicolon") }
 }
 
+// Block frames hold the kind, saved local count and pending branch.
+fn scope() -> u64 needs { native } { add(273000, mul(cell(22), 8)) }
+
+fn enter(kind: u64) -> unit needs { native } {
+    require(cell(22) < 64, "block nesting limit");
+    inc(22);
+    set(scope(), kind);
+    set(add(scope(), 1), cell(16))
+}
+
+fn conditional() -> unit needs { native } {
+    require(expression() == 2, "if requires bool");
+    need("{");
+    enter(1);
+    set(add(scope(), 2), forward_jump(12))
+}
+
+fn close_scope() -> unit needs { native } {
+    let base = scope();
+    let jump = cell(add(base, 2));
+    set(6, 0);
+    set(16, cell(add(base, 1)));
+    if cell(base) == 1 && eat("else") {
+        need("{");
+        set(base, 2);
+        set(add(base, 2), forward_jump(11));
+        finish_jump(jump)
+    } else {
+        finish_jump(jump);
+        set(22, sub(cell(22), 1));
+        if !eat(";") { require(peek(0) == 125, "expected semicolon after block") }
+    }
+}
+
+fn body() -> unit needs { native } {
+    need("{");
+    set(25, 1);
+    while cell(25) != 0 {
+        if eat("}") {
+            if cell(22) == 0 { set(25, 0) } else { close_scope() }
+        } else {
+            require(cell(6) == 0, "statement after process_exit");
+            if eat("let") { binding() } else {
+                if eat("if") { conditional() } else { statement() }
+            }
+        }
+    }
+}
+
 fn parse() -> unit needs { native } {
     // A NUL is invalid even when hidden inside a line comment.
     for i in range(cell(1)) {
@@ -52,11 +101,7 @@ fn parse() -> unit needs { native } {
     need("->");
     need("unit");
     effects();
-    need("{");
-    while !eat("}") {
-        require(cell(6) == 0, "statement after process_exit");
-        if eat("let") { binding() } else { statement() }
-    };
+    body();
     skip();
     require(cell(0) == cell(1), "unexpected source after main")
 }

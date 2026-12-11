@@ -187,6 +187,10 @@ def run(folder, host):
         output = f"count={len(args)}\nfirst={first}\nsecond={second}\n".encode()
         good.append(((HERE / "args.oil").read_bytes(), args, output, len(args)))
     good += [
+        (b'fn main()->unit needs{stdout,native}{let ready=true;'
+         b'if false {process_exit(1)} else {let x=7;if ready{print(x)}else{process_exit(2)}};'
+         b'if true {let x=42;write(x);process_exit(x)};write(0)}',
+         [], b"7\n42", 42),
         (b'fn main()->unit needs{args,stdout}{let n=argc() & 255;'
          b'print((n+3)*8-1);print(1+2*3);print(15/4);print(n%2);print(2|3^7&1);'
          b'print(wrap_add(wrap_sub(0,1),n));print(wrap_mul(n,3));'
@@ -204,6 +208,12 @@ def run(folder, host):
          ["item"] * 257, b"", 1),
     ]
     bad = [
+        b'fn main()->unit {if 1 {}}',
+        b'fn main()->unit {if false {print(1)}}',
+        b'fn main()->unit {if true {let x=0;};let n=x;}',
+        b'fn main()->unit {let x=1;if true{let x=2;}}',
+        b'fn main()->unit {if true {}else}',
+        b'fn main()->unit {' + b'if true{'*65 + b'}'*66,
         b'fn main()->unit {let x=1/0;}',
         b'fn main()->unit needs{args} {let x=4%argc();}',
         b'fn main()->unit {let x=1+18446744073709551615;}',
