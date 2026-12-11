@@ -443,12 +443,13 @@ impl Context<'_> {
                 let ty = if let Some((n, init)) = acc {
                     let ty = match self.infer(init, env)? {
                         Bool => Bool,
+                        Record(id) => Record(id),
                         Num(..) => U64,
                         _ => {
                             return Err(Error::new(
                                 init.at,
                                 "E021",
-                                "fold state must be u64 or bool, borrowed values cannot escape",
+                                "fold state must be u64, bool or a record, borrowed values cannot escape",
                             ));
                         }
                     };

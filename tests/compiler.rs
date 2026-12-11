@@ -489,3 +489,19 @@ fn records_preserve_field_refinements() {
     reject("record P(x:u64);fn f()->u64{P(7).y}", "E023");
     reject("record P(x:u64);record Q(x:u64);fn f()->P{Q(0)}", "E020");
 }
+
+#[test]
+fn fold_carries_multiple_fields_without_aliases() {
+    let src = include_str!("../examples/telemetry.oil");
+    let stats: Value =
+        serde_json::from_str(&success(oil(&["eval", "-", "analyze", "abc"], src))).unwrap();
+    assert_eq!(stats, json!({"samples":3,"peak":99,"total":294}));
+    let d = tempdir().unwrap();
+    let exe = d.path().join("stats");
+    build(src, &exe, false);
+    assert_eq!(success(filter_input(&exe, b"one\nfour\n")), "2\n4\n7\n");
+    reject(
+        "record P(x:u64); fn f()->P{fold x in range(1) with n=P(0){x}}",
+        "E020",
+    );
+}

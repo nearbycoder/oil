@@ -36,7 +36,7 @@ operators are & | ^. Only numbers and booleans support equality.
         sat_add(n, b)
     };
 
-A for body returns unit. A fold body returns the next u64 or bool state.
+A for body returns unit. A fold body returns the next u64, bool or record state.
 Sources are range(limit) from zero up to but excluding limit, bytes(view),
 lines() over stdin without LF, json_lines() over one JSON value per line,
 and walk() over the current directory including ".". Entry, JSON and byte

@@ -1,0 +1,24 @@
+record Stats(samples: u64, peak: u64, total: u64);
+fn observe(s: Stats, value: u64) -> Stats {
+    let high = if value > s.peak {
+        value
+    } else {
+        s.peak
+    };
+    Stats(sat_add(s.samples, 1), high, sat_add(s.total, value))
+}
+
+fn analyze(data: bytes) -> Stats {
+    fold b in bytes(data) with s = Stats(0, 0, 0) {
+        observe(s, b)
+    }
+}
+
+fn main() -> unit needs { stdin, stdout } {
+    let stats = fold line in lines() with s = Stats(0, 0, 0) {
+        observe(s, len(line))
+    };
+    print(stats.samples);
+    print(stats.peak);
+    print(stats.total)
+}
