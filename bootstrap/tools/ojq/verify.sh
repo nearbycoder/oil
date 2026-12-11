@@ -32,6 +32,7 @@ compile() {
 
 compile scan scan.oil tests/scan.oil
 compile read scan.oil read.oil tests/read.oil
+compile output scan.oil read.oil output.oil tests/output.oil
 python3 "$script/tests/check.py" "$tmp" "$host"
 if [[ -n "$emulator" ]]; then
     python3 "$script/tests/check.py" "$tmp" "$other" "$emulator"

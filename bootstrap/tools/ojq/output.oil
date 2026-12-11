@@ -1,0 +1,216 @@
+// Printing uses a 4096-byte staging buffer, including for escaped strings.
+fn j_flush() -> unit needs { native, stdout } {
+    if cell(6) > 0 {
+        let sent = write_cells(4128, cell(6));
+        j_set(6, 0)
+    }
+}
+
+fn j_emit(c: u64) -> unit needs { native, stdout } {
+    j_put(4128, cell(6), c);
+    j_inc(6);
+    if cell(6) == 4096 {
+        j_flush()
+    }
+}
+
+fn j_fixed(text: bytes) -> unit needs { native, stdout } {
+    for i in range(len(text)) {
+        j_emit(byte_or(text, i, 0))
+    }
+}
+
+fn j_raw(text: u64) -> unit needs { native, stdout } {
+    let size = cell(text);
+    if size >= 4096 {
+        j_flush();
+        for block in range(wrap_add(size, 4095) / 4096) {
+            let start = wrap_mul(block, 4096);
+            let left = wrap_sub(size, start);
+            let sent = write_cells(wrap_add(text, wrap_add(start, 1)), if left > 4096 { 4096 } else { left });
+        }
+    } else {
+        for i in range(size) {
+            j_emit(j_get(text, wrap_add(i, 1)))
+        }
+    }
+}
+
+fn j_quote(text: u64) -> unit needs { native, stdout } {
+    j_emit(34);
+    for i in range(cell(text)) {
+        let c = j_get(text, wrap_add(i, 1));
+        if c == 34 || c == 92 {
+            j_emit(92);
+            j_emit(c)
+        } else {
+            if c < 32 || c == 127 {
+                j_emit(92);
+                if c == 8 { j_emit(98) };
+                if c == 9 { j_emit(116) };
+                if c == 10 { j_emit(110) };
+                if c == 12 { j_emit(102) };
+                if c == 13 { j_emit(114) };
+                if c != 8 && c != 9 && c != 10 && c != 12 && c != 13 {
+                    j_fixed("u00");
+                    j_emit(byte_or("0123456789abcdef", c / 16, 0));
+                    j_emit(byte_or("0123456789abcdef", c % 16, 0))
+                }
+            } else {
+                j_emit(c)
+            }
+        }
+    };
+    j_emit(34)
+}
+
+// Numeric presentation follows jq's decimal convention. Read digits from
+// the token without converting the coefficient to a float or a machine word.
+fn j_marker(start: u64, end: u64, a: u64, b: u64) -> u64 needs { native } {
+    j_set(12, start);
+    while cell(12) < end && cell(cell(12)) != a && cell(cell(12)) != b {
+        j_inc(12)
+    };
+    cell(12)
+}
+
+fn j_digit(start: u64, before: u64, i: u64) -> u64 needs { native } {
+    j_get(start, if i < before { i } else { wrap_add(i, 1) })
+}
+
+fn j_decimal(start: u64, before: u64, fraction: u64, exponent: u64) -> unit needs { native, stdout } {
+    let total = wrap_add(before, fraction);
+    j_set(12, 0);
+    while wrap_add(cell(12), 1) < total && j_digit(start, before, cell(12)) == 48 {
+        j_inc(12)
+    };
+    let first = cell(12);
+    let count = wrap_sub(total, first);
+    // Store signed exponents relative to this bias. Fraction and digit
+    // counts are bounded by the document arena (fewer than 2^22 cells).
+    let bias = 2000000000;
+    let power = wrap_sub(exponent, fraction);
+    let adjusted = wrap_sub(wrap_add(power, count), 1);
+    let scientific = power > bias || adjusted < 1999999994;
+    let point = if scientific { 1 } else { sat_sub(wrap_add(adjusted, 1), bias) };
+    if point == 0 {
+        j_fixed("0.");
+        for i in range(wrap_sub(1999999999, adjusted)) {
+            j_emit(48)
+        }
+    };
+    for i in range(count) {
+        if i == point && i != 0 {
+            j_emit(46)
+        };
+        j_emit(j_digit(start, before, wrap_add(first, i)))
+    };
+    if scientific {
+        j_flush();
+        if adjusted >= bias {
+            write("E+");
+            write(wrap_sub(adjusted, bias))
+        } else {
+            write("E-");
+            write(wrap_sub(bias, adjusted))
+        }
+    }
+}
+
+fn j_print_number(text: u64) -> unit needs { native, stdout } {
+    let negative = j_get(text, 1) == 45;
+    let start = wrap_add(text, if negative { 2 } else { 1 });
+    let end = wrap_add(text, wrap_add(cell(text), 1));
+    let marker = j_marker(start, end, 101, 69);
+    let dot = j_marker(start, marker, 46, 46);
+    let before = wrap_sub(dot, start);
+    let fraction = sat_sub(marker, wrap_add(dot, 1));
+    let sign = if marker < end { j_get(marker, 1) } else { 0 };
+    let digits = wrap_add(marker, if sign == 43 || sign == 45 { 2 } else { 1 });
+    let exponent = fold i in range(sat_sub(end, digits)) with n = 0 {
+        if n > 1000000000 {
+            n
+        } else {
+            wrap_add(wrap_mul(n, 10), wrap_sub(j_get(digits, i), 48))
+        }
+    };
+    // A larger exponent remains valid JSON, but is outside this formatter's
+    // conversion domain. Emit the exact lexeme instead of rounding its value.
+    if exponent > 1000000000 || (marker == end && (before > 1 || cell(start) != 48 || fraction < 7)) {
+        j_raw(text)
+    } else {
+        if negative { j_emit(45) };
+        let shifted = if sign == 45 { wrap_sub(2000000000, exponent) } else { wrap_add(2000000000, exponent) };
+        j_decimal(start, before, fraction, shifted)
+    }
+}
+
+fn j_line(depth: u64) -> unit needs { native, stdout } {
+    if (cell(8) & 2) == 0 {
+        j_emit(10);
+        for i in range(depth) {
+            j_emit(32);
+            j_emit(32)
+        }
+    }
+}
+
+fn j_open(node: u64) -> unit needs { native, stdout } {
+    let tag = cell(node);
+    if tag == 0 { j_fixed("null") };
+    if tag == 1 { j_fixed("false") };
+    if tag == 2 { j_fixed("true") };
+    if tag == 3 { j_print_number(j_get(node, 1)) };
+    if tag == 4 { j_quote(j_get(node, 1)) };
+    if tag >= 5 {
+        j_emit(if tag == 6 { 123 } else { 91 });
+        j_push(node);
+        j_put(j_frame(), 1, j_get(node, 1))
+    }
+}
+
+// Parsing has completed, so printing can reuse the same bounded frame stack.
+fn j_json(root: u64) -> unit needs { native, stdout } {
+    j_open(root);
+    while cell(5) != 0 {
+        let frame = j_frame();
+        let node = cell(frame);
+        let object = cell(node) == 6;
+        let entry = j_get(frame, 1);
+        if entry == 0 {
+            j_pop();
+            if j_get(node, 1) != 0 { j_line(cell(5)) };
+            j_emit(if object { 125 } else { 93 })
+        } else {
+            if entry != j_get(node, 1) { j_emit(44) };
+            j_line(cell(5));
+            if object {
+                j_quote(j_get(entry, 2));
+                j_emit(58);
+                if (cell(8) & 2) == 0 { j_emit(32) }
+            };
+            j_put(frame, 1, cell(entry));
+            j_open(j_get(entry, 1))
+        }
+    }
+}
+
+// Flag bits: 1 raw strings, 2 compact containers, 4 join, 8 NUL terminator.
+fn j_output(node: u64) -> unit needs { native, stdout } {
+    let flags = cell(8);
+    if (flags & 1) != 0 && cell(node) == 4 {
+        let text = j_get(node, 1);
+        if (flags & 8) != 0 {
+            let start = wrap_add(text, 1);
+            let end = wrap_add(start, cell(text));
+            j_require(j_marker(start, end, 0, 0) == end, "J501 raw output contains NUL at byte")
+        };
+        j_raw(text)
+    } else {
+        j_json(node)
+    };
+    if (flags & 4) == 0 {
+        j_emit(if (flags & 8) != 0 { 0 } else { 10 })
+    };
+    j_set(14, if cell(node) <= 1 { 1 } else { 0 })
+}

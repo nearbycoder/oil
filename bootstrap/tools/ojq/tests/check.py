@@ -143,7 +143,78 @@ def test_reader():
     print(f"{ARCH}: iterative containers, arena reuse, exact capacity and {len(failures)} invalid cases passed")
 
 
+def native(data, *args):
+    return subprocess.run(
+        ["jq", *args], input=data, env=ENV, capture_output=True, timeout=30
+    )
+
+
+def roundtrip(data):
+    expected = native(data, "-c", ".")
+    assert expected.returncode == 0, expected.stderr
+    actual = execute("output", data)
+    assert actual == expected.stdout, (data[:120], actual[:120], expected.stdout[:120])
+
+
+def numeric_documents():
+    rng = random.Random(6841)
+    for _ in range(3000):
+        yield (
+            rng.choice(["", "-"])
+            + str(rng.choice([0, rng.randrange(10**35)]))
+            + rng.choice(["", "." + str(rng.randrange(10**24))])
+            + rng.choice(["", "E" + str(rng.randrange(-90, 90))])
+        ).encode()
+
+
+def documents():
+    rng = random.Random(988)
+    options = ["", "a", "a.b", "å", "한글", "\x00", "x\x00y", "💧", "⛅", "\n\t", '"', "\\"]
+
+    def value(depth):
+        t = rng.randrange(9 if depth else 7)
+        if t == 0:
+            return None
+        if t <= 2:
+            return t == 2
+        if t == 3:
+            return rng.randrange(10**20)
+        if t == 4:
+            return rng.random() * 10**rng.randrange(-15, 25)
+        if t <= 6:
+            return rng.choice(options)
+        if t == 7:
+            return [value(depth - 1) for _ in range(rng.randrange(7))]
+        return {rng.choice(options): value(depth - 1) for _ in range(rng.randrange(6))}
+
+    for _ in range(1500):
+        yield json.dumps(value(10), ensure_ascii=bool(rng.randrange(2))).encode()
+
+
+def test_output():
+    roundtrip(b"\n".join(numeric_documents()))
+    roundtrip(b"\n".join(documents()))
+    values = [
+        b'{"first":1,"nested":{"a":"bad"},"first":2,"nested":{"a":3}}',
+        br'{"a":0,"\u0061":1,"\u0000":"\u0000","\u0000":{}}',
+        b'{"arrays":[1,2,3],"empty":[],"ok":true,"other":null}',
+        json.dumps("".join(chr(i) for i in range(128))).encode(),
+        json.dumps("θ🌱\x00" * 2048).encode(),
+        b'["1.200",0.0000000,-0,-0.0000001,0E-8,0.1200E+3,1.234e-7,1e-999999999]',
+    ]
+    roundtrip(b"\n".join(values))
+    exact = b"1e" + b"9" * 8192
+    assert execute("output", exact) == exact + b"\n"
+    # Hundreds of object keys share hash buckets. Replacements keep the first
+    # position and use the last value, even after an entire subtree is replaced.
+    pairs = [f'"key-{i}":{i}' for i in range(4000)]
+    pairs += [f'"key-{i}":{{"v":{i}}}' for i in reversed(range(0, 4000, 3))]
+    roundtrip(("{" + ",".join(pairs) + "}").encode())
+    print(f"{ARCH}: jq compact output matches 3000 numbers, 1500 documents and edge cases")
+
+
 if __name__ == "__main__":
     test_strings()
     test_numbers()
     test_reader()
+    test_output()

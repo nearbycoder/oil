@@ -1,0 +1,13 @@
+// A full compact round trip exercises the printer independently of paths.
+fn main() -> unit needs { native, stdin, stdout } {
+    j_init();
+    j_input(true, 0);
+    j_set(8, 2);
+    j_spaces();
+    while j_peek() != 256 {
+        let root = j_read(49152);
+        j_output(root);
+        j_spaces()
+    };
+    j_flush()
+}
