@@ -1,0 +1,4 @@
+// Publish cancellation only if every worker cancelled before a result.
+fn cancelled(winner: u64, active: u64) -> u64 {
+    if winner == 0 && active == 0 { 3 } else { winner }
+}

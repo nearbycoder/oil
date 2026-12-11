@@ -1,0 +1,4 @@
+// A cancellation from the last unfinished worker overrides any winner.
+fn cancelled(winner: u64, active: u64) -> u64 {
+    if active == 0 { 3 } else { winner }
+}

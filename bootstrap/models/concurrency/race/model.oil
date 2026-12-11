@@ -1,0 +1,64 @@
+// Two workers race for one result. The tens digit holds the live-worker
+// mask. The units digit holds the first winner or 3 if both cancelled.
+fn advance(state: u64, action: u64, actor: u64, now: u64) -> u64 {
+    let active = state / 10;
+    let winner = state % 10;
+    let bit = wrap_add(actor, 1);
+    if action == 2 {
+        if active == 0 { 30 } else { state }
+    } else {
+        if (active & bit) == 0 { state } else {
+            let left = active ^ bit;
+            let outcome = if action == 1 { cancelled(winner, left) } else {
+                if winner == 0 { bit } else { winner }
+            };
+            wrap_add(wrap_mul(left, 10), outcome)
+        }
+    }
+}
+
+// 0 both running, 1..2 lone worker, 3..4 winner awaiting cleanup,
+// 5..6 winner after cleanup, 7 both cancelled.
+fn visible(state: u64) -> u64 {
+    let active = state / 10;
+    let winner = state % 10;
+    if active == 3 { 0 } else {
+        if active == 0 { 4 + winner } else {
+            if winner == 0 { active } else { 2 + winner }
+        }
+    }
+}
+
+fn expected(state: u64, action: u64, actor: u64, now: u64) -> u64 {
+    if state >= 5 { if action == 2 { 0 } else { state } } else {
+        if action == 2 { state } else {
+            if state == 0 {
+                if action == 0 { wrap_add(3, actor) } else { wrap_sub(2, actor) }
+            } else {
+                if state <= 2 {
+                    if state != wrap_add(actor, 1) { state } else {
+                        if action == 0 { wrap_add(state, 4) } else { 7 }
+                    }
+                } else {
+                    // Both cancellation and late success complete cleanup.
+                    if state == wrap_add(3, actor) { state } else { wrap_add(state, 2) }
+                }
+            }
+        }
+    }
+}
+
+fn valid(state: u64) -> bool {
+    state == 30 || state == 10 || state == 20 || state == 21 || state == 12 ||
+        state == 1 || state == 2 || state == 3
+}
+
+model RaceCleanup {
+    initial 30;
+    actions 3;
+    actors 2;
+    step advance;
+    reference expected;
+    observe visible;
+    invariant valid;
+}

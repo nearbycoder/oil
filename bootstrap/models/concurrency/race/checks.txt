@@ -1,0 +1,9 @@
+6 1
+# Cancellation by the loser, reversed winner, simultaneous success.
+5 00000 01010
+6 01000 00010
+5 00000 01000
+# Duplicate cleanup, premature reuse, both cancelled, explicit reset.
+3 00000 00010 01020
+7 00010 01010
+0 00010 01010 00020

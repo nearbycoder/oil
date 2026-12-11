@@ -113,3 +113,11 @@ identified by the actor. Action 1 restarts the consumer. The persisted
 balance and receipt mask change atomically. Replaying an ID after restart
 must leave the balance unchanged. A typed deferred plan skips the commit
 for a duplicate. This model assumes atomic storage and includes no disk I/O.
+
+## Cancellation during a race
+
+In [race](race/model.oil), action 0 completes the actor's task, 1 cancels
+that task and 2 starts a new race after both workers have settled. The
+first success wins. The [replay](race/failure.json) completes one worker
+and cancels the other at the same tick. The order of events in the token
+determines the winner, even when the clock does not move.
