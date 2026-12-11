@@ -39,6 +39,14 @@ CASES = [
     (["length > 3 {print length()}"], "abc\nabcdef\n"),
     (['{ printf "%s %04d %.2f%%\\n", $1, NR, $2/3 }'], "joe 7\nada 8\n"),
     (['BEGIN {printf("%d %g %s\\n",int(3.2),sqrt(16),"done")}'], ""),
+    (["{sum=0; for(i=1; i<=NF; i++) sum+=$i; print sum}"], "1 2 3\n4 -2\n\n"),
+    (["BEGIN {i=0; while(i<4) print ++i; print i}"], ""),
+    (["BEGIN {i=4; while(i--); print i; for(i=0;i<2;i++); print i}"], ""),
+    (["BEGIN {for(i=0;\ni<3;\ni++)\n print i}"], ""),
+    (["BEGIN {i=2; for(;i;){print i--} print i}"], ""),
+    (['{for (i=1;i<=NF;++i) {j=0; while(j++<2) s=s $i} print s,$0}'], "ab c\nd\n"),
+    (['BEGIN {for(i=1;i<=2000;i++) a[i]="key-"i; print a[1],a[2000]}'], ""),
+    (["{for(i=0;i<5;i++){if(NR==1) next; print i; exit 7}} END {print i,NR}"], "a\nb\nc\n"),
 ]
 
 

@@ -29,7 +29,7 @@ typedef struct aw_var {
 typedef struct aw_node {
     int op;
     const char *word;
-    struct aw_node *a, *b, *c, *next;
+    struct aw_node *a, *b, *c, *body, *next;
     aw_var *var;
     regex_t *pattern;
     struct aw_node *release;
@@ -71,6 +71,7 @@ enum {
     AW_CONCAT,
     AW_ARRAY,
     AW_FORIN,
+    AW_LOOP,
     AW_CALL,
     AW_PRINTF
 };
@@ -125,6 +126,17 @@ static void aw_clear(aw_block **pool) {
         *pool = p->prev;
         free(p);
     }
+}
+// Loop iterations can create many transient strings in a single record.
+// Only field storage and the caller's scratch values precede this checkpoint.
+static void aw_rewind(aw_block *mark, size_t left) {
+    while (aw.temp != mark) {
+        aw_block *p = aw.temp;
+        aw.temp = p->prev;
+        free(p);
+    }
+    if (mark)
+        mark->left = left;
 }
 static char *aw_copy(aw_block **pool, const char *s, size_t n) {
     char *buf = aw_alloc(pool, n + 1);
@@ -483,7 +495,7 @@ static aw_node *aw_expr(int min) {
     }
     size_t length = 0;
     for (;;) {
-        int prec = aw_keyword("else") ? 0 : aw_precedence(aw.token);
+        int prec = aw_keyword("else") || aw_keyword("in") ? 0 : aw_precedence(aw.token);
         if (prec < min)
             break;
         if (++length > 128)
@@ -506,30 +518,50 @@ static aw_node *aw_expr(int min) {
     return n;
 }
 static aw_node *aw_block_parse(void);
+static void aw_newlines(void) {
+    while (aw.token == ';' && aw.cursor[-1] == '\n')
+        aw_next();
+}
 static aw_node *aw_stmt(void) {
     if (++aw.depth > 80)
         aw_fail("statement too deep");
     aw_node *stmt;
-    if (aw_keyword("for")) {
+    if (aw_keyword("for") || aw_keyword("while")) {
+        int counted = aw_keyword("for");
+        stmt = aw_new(AW_LOOP);
         aw_next();
         aw_need('(');
-        stmt = aw_new(AW_FORIN);
-        if (aw.token != AW_WORD)
-            aw_fail("expected key");
-        stmt->var = aw_lookup(aw.word);
-        aw_next();
-        if (!aw_keyword("in"))
-            aw_fail("expected key in array");
-        aw_next();
-        if (aw.token != AW_WORD)
-            aw_fail("expected array");
-        stmt->a = aw_new(AW_WORD);
-        stmt->a->var = aw_lookup(aw.word);
-        aw_next();
-        aw_need(')');
-        while (aw_take(';')) {
+        if (!counted) {
+            stmt->b = aw_expr(1);
+        } else {
+            if (aw.token != ';')
+                stmt->a = aw_expr(1);
+            if (aw_keyword("in")) {
+                if (!stmt->a || stmt->a->op != AW_WORD)
+                    aw_fail("expected key");
+                stmt->op = AW_FORIN;
+                stmt->var = stmt->a->var;
+                aw_next();
+                if (aw.token != AW_WORD)
+                    aw_fail("expected array");
+                stmt->a = aw_new(AW_WORD);
+                stmt->a->var = aw_lookup(aw.word);
+                aw_next();
+            } else {
+                aw_need(';');
+                aw_newlines();
+                if (aw.token != ';')
+                    stmt->b = aw_expr(1);
+                aw_need(';');
+                aw_newlines();
+                if (aw.token != ')')
+                    stmt->c = aw_expr(1);
+            }
         }
-        stmt->b = aw_stmt();
+        aw_need(')');
+        aw_newlines();
+        if (!aw_take(';'))
+            stmt->body = aw_stmt();
     } else if (aw_keyword("if")) {
         stmt = aw_new(AW_IF);
         aw_next();
@@ -591,8 +623,8 @@ static aw_node *aw_block_parse(void) {
         aw_node *stmt = aw_stmt();
         *tail = stmt;
         tail = &stmt->next;
-        if (stmt->op != AW_FORIN && stmt->op != AW_IF && stmt->op != AW_LIST && aw.token != '}' &&
-            !aw_take(';'))
+        if (stmt->op != AW_FORIN && stmt->op != AW_LOOP && stmt->op != AW_IF &&
+            stmt->op != AW_LIST && aw.token != '}' && !aw_take(';'))
             aw_fail("expected statement separator");
     }
     aw_next();
@@ -925,11 +957,26 @@ static void aw_exec(aw_node *n) {
         aw_printf(n->a);
         return;
     }
-    if (n->op == AW_FORIN) {
-        for (aw_var *entry = n->a->var->items; entry && !aw.skipping; entry = entry->sibling) {
-            aw_set(n->var, aw_input(entry->name));
-            aw_exec(n->b);
+    if (n->op == AW_FORIN || n->op == AW_LOOP) {
+        aw_block *mark = aw.temp;
+        size_t left = mark ? mark->left : 0;
+        if (n->op == AW_FORIN) {
+            for (aw_var *entry = n->a->var->items; entry && !aw.skipping; entry = entry->sibling) {
+                aw_set(n->var, aw_input(entry->name));
+                aw_exec(n->body);
+                aw_rewind(mark, left);
+            }
+        } else {
+            if (n->a)
+                aw_eval(n->a);
+            while (!aw.skipping && (!n->b || aw_truth(aw_eval(n->b)))) {
+                aw_exec(n->body);
+                if (n->c && !aw.skipping)
+                    aw_eval(n->c);
+                aw_rewind(mark, left);
+            }
         }
+        aw_rewind(mark, left);
         return;
     }
     if (n->op == AW_IF) {
