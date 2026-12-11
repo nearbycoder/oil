@@ -1,11 +1,12 @@
 record Scan(next: u64, literal: bool, explicit: bool, first: u64, operands: u64, stdins: u64, hide_name: bool, before: bool, after: bool, valid: bool);
-extern fn search_option(name: bytes, value: bytes) -> u64 needs { native };
-extern fn search_init() -> u64 needs { native };
-extern fn search_file(path: bytes) -> u64 needs { native };
-extern fn search_finish() -> u64 needs { native };
+extern fn tree_option(name: bytes, value: bytes) -> u64 needs { native };
+extern fn tree_init() -> u64 needs { native };
+extern fn tree_input(path: bytes) -> u64 needs { native };
+extern fn tree_default() -> u64 needs { native };
+extern fn tree_finish() -> u64 needs { native };
 // The host retains errors across inputs and handles quiet-mode success.
 fn input(path: bytes) -> unit needs { native, stdin, stdout, fs } {
-    let status = search_file(path);
+    let status = tree_input(path);
 }
 
 fn count_stdin(previous: u64, path: bytes) -> u64 {
@@ -97,14 +98,8 @@ fn context(s: Scan, name: bytes, value: bytes) -> bool needs { native } {
                 name
             }
         };
-        search_option("no-passthru", "") == 0 && search_option(key, value) == 0
+        tree_option("no-passthru", "") == 0 && tree_option(key, value) == 0
     }
-}
-
-// This host has one regex backend. The automatic choice can use PCRE2 for all patterns.
-fn engine(value: bytes) -> bool needs { native } {
-    let pcre = equal(value, "pcre2") || equal(value, "auto");
-    equal(value, "default") || (pcre && search_option("pcre2", "") == 0)
 }
 
 fn configure(s: Scan, name: bytes, raw: bytes) -> bool needs { native } {
@@ -113,15 +108,11 @@ fn configure(s: Scan, name: bytes, raw: bytes) -> bool needs { native } {
     } else {
         raw
     };
-    if equal(name, "engine") {
-        engine(value)
+    if context_count(name) {
+        context(s, name, value)
     } else {
-        if context_count(name) {
-            context(s, name, value)
-        } else {
-            let reset = !equal(name, "passthru") || search_option("context", "0") == 0;
-            reset && search_option(name, value) == 0
-        }
+        let reset = !equal(name, "passthru") || tree_option("context", "0") == 0;
+        reset && tree_option(name, value) == 0
     }
 }
 
@@ -219,15 +210,15 @@ fn scan(searching: bool, pattern: u64) -> Scan needs { args, native, stdin, stdo
 
 fn filenames(hide: bool, paths: u64) -> bool needs { native } {
     if hide {
-        search_option("no-filename", "") == 0
+        tree_option("no-filename", "") == 0
     } else {
-        paths < 2 || search_option("with-filename", "") == 0
+        paths < 2 || tree_option("with-filename", "") == 0
     }
 }
 
 fn inputs(paths: u64, pattern: u64) -> unit needs { args, native, stdin, stdout, fs } {
     if paths == 0 {
-        input("-")
+        let status = tree_default();
     } else {
         let visited = scan(true, pattern);
     }
@@ -248,12 +239,12 @@ fn main() -> u64[0..=2] needs { args, native, stdin, stdout, fs } {
     // A positional "-" pattern consumes no input. Both -f - and a "-" path do.
     let stdins = sat_sub(args.stdins, count_stdin(0, arg(pattern)));
     let valid = args.valid && (stdins == 0 || (stdins == 1 && paths != 0));
-    let configured = valid && (pattern == argc() || search_option("regexp", arg(pattern)) == 0);
-    let ready = configured && filenames(args.hide_name, paths) && search_init() == 0;
+    let configured = valid && (pattern == argc() || tree_option("regexp", arg(pattern)) == 0);
+    let ready = configured && filenames(args.hide_name, paths) && tree_init() == 0;
     if ready {
         inputs(paths, pattern)
     };
-    let status = search_finish();
+    let status = tree_finish();
     if ready && status < 2 {
         status
     } else {

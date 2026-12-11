@@ -5,7 +5,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-DEFAULT = Path(__file__).resolve().parents[2] / "out" / "ogrep"
+DEFAULT = Path(__file__).resolve().parents[2] / "out" / "bin" / "ogrep"
 SAMPLE = b"one\nOne two\ntwo=2\n-one\n--\nfinal line"
 
 

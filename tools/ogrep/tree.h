@@ -1,8 +1,8 @@
 // File selection for ogrep. Explicit operands bypass discovery filters.
 // FTS_NOCHDIR keeps relative path arguments and pattern files independent.
-#pragma once
 #include "search.h"
 #include <fts.h>
+#include "types.h"
 
 typedef struct ot_rule {
     struct ot_rule *next;
@@ -117,7 +117,8 @@ static void ot_pop(ot_rule **rules, ot_rule *end) {
 }
 
 static struct {
-    ot_rule *globs, *ignore[4];
+    ot_rule *globs, *types, *ignore[4];
+    o_bool typed;
     o_bool no_dot, no_vcs, no_parent, no_require_git, no_exclude, ignore_case;
     pcre2_match_data *match;
     o_bool positive, size_limited;
@@ -159,6 +160,11 @@ static o_bool ot_skip(const FTSENT *e) {
         return glob < 0;
     if (!dir && ot.positive)
         return 1;
+    if (!dir) {
+        int type = ot_select(ot.types, e);
+        if (type < 0 || (!type && ot.typed))
+            return 1;
+    }
     for (size_t i = 0; i < 4; i++) {
         int match = ot_select(ot.ignore[i], e);
         if (match)
@@ -293,6 +299,27 @@ static o_num o_tree_option(o_bytes name, o_bytes value) {
         if (ot_add(&ot.globs, (const char *)value.p, value.n, 0, 0, OT_OPT("iglob")))
             return 2;
         ot.positive |= !ot.globs->exclude;
+    } else if (OT_OPT("type") || OT_OPT("type-not")) {
+        o_bool exclude = OT_OPT("type-not"), known = 0;
+        for (size_t i = 0; i < sizeof ot_types / sizeof *ot_types; i++) {
+            const char *type = ot_types[i].name;
+            if (!o_equal(value, O_BYTES("all")) &&
+                !o_equal(value, ((o_bytes){(unsigned char *)type, strlen(type)})))
+                continue;
+            known = 1;
+            const char *rule = ot_types[i].globs;
+            while (*rule) {
+                size_t len = strcspn(rule, ";");
+                if (ot_add(&ot.types, rule, len, 0, exclude, 0))
+                    return 2;
+                rule += len;
+                if (*rule)
+                    rule++;
+            }
+        }
+        if (!known)
+            return og_error("unknown file type");
+        ot.typed |= !exclude;
     } else if (OT_OPT("max-filesize")) {
         o_num factor = 1;
         if (value.n) {
@@ -460,7 +487,14 @@ static o_num o_tree_input(o_bytes path) {
     return status;
 }
 
+static o_num o_tree_default(void) {
+    if (!ot.files && !isatty(STDIN_FILENO))
+        return o_tree_input(O_BYTES("-"));
+    return o_tree_input(O_BYTES(""));
+}
+
 static o_num o_tree_finish(void) {
+    ot_pop(&ot.types, NULL);
     ot_pop(&ot.globs, NULL);
     for (size_t i = 0; i < 4; i++)
         ot_pop(&ot.ignore[i], NULL);
