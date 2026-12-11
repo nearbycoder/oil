@@ -1,0 +1,95 @@
+"""Compare freestanding jq builtin results with jq's JSON output, one row at a time."""
+
+import json
+import os
+import platform
+import subprocess
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parents[1]
+BOOTSTRAP = HERE.parents[1]
+DRIVER = r"""
+fn jb_arg(entry: u64) -> u64 needs { native } {
+    if entry == 0 { 0 } else { j_get(entry, 1) }
+}
+
+fn main() -> unit needs { native, stdin, stdout } {
+    j_init();
+    j_input(true, 0);
+    j_set(8, 2);
+    while j_nonspace() != 256 {
+        let row = j_read(49152);
+        let head = j_get(row, 1);
+        let value = cell(head);
+        let a = cell(value);
+        let b = if a == 0 { 0 } else { cell(a) };
+        let result = j_builtin(j_get(jb_arg(head), 1), jb_arg(value), jb_arg(a), jb_arg(b));
+        if result == 0 {
+            j_fixed("\"!\"\n")
+        } else {
+            j_emit(91);
+            if result != 1 { j_json(result) };
+            j_fixed("]\n")
+        }
+    };
+    j_flush()
+}
+"""
+
+
+def cases():
+    values = [None, False, True, 0, -2.5, "", "油", [], [False], {}, {"x": 0}]
+    for name in ("type", "not", "empty", "nulls", "values", "booleans", "numbers",
+                 "finites", "strings", "arrays", "objects", "iterables", "scalars"):
+        yield name, [[item] for item in values]
+
+
+def run(command, data):
+    result = subprocess.run(command, input=data, capture_output=True, timeout=40)
+    assert result.returncode == 0 and not result.stderr, (command, result.stderr)
+    return result.stdout
+
+
+def fixtures():
+    records = []
+    expected = []
+    for name, rows in cases():
+        args = len(rows[0]) - 1
+        assert all(len(row) == args + 1 for row in rows)
+        call = name + ("", "($a)", "($a;$b)")[args]
+        query = '.[2] as $a | .[3] as $b | .[1] | try [' + call + '] catch "!"'
+        inputs = [json.dumps([name, *row], allow_nan=False, separators=(",", ":")).encode()
+                  + b"\n" for row in rows]
+        output = run(["jq", "-cM", query], b"".join(inputs)).splitlines(keepends=True)
+        assert len(output) == len(rows), (name, len(rows), len(output))
+        records.extend(inputs)
+        expected.extend(output)
+    return records, expected
+
+
+def main():
+    host = {"x86_64": "x64", "aarch64": "arm64"}[platform.machine()]
+    other, emulator = ("arm64", "QEMU_AARCH64") if host == "x64" else ("x64", "QEMU_X86_64")
+    targets = [(host, [])]
+    if os.environ.get(emulator):
+        targets.append((other, [os.environ[emulator]]))
+    inputs, expected = fixtures()
+    with tempfile.TemporaryDirectory() as directory:
+        driver = Path(directory) / "main.oil"
+        driver.write_text(DRIVER)
+        files = [BOOTSTRAP / "lib/ascii.oil", *(HERE / f"{source}.oil" for source in
+                 ("scan", "read", "output", "query", "builtins")), driver]
+        for arch, runner in targets:
+            binary = driver.with_name("builtins-" + arch)
+            seed = BOOTSTRAP / "seeds" / ("oil-linux-" + arch)
+            subprocess.run([*runner, seed, "build", *files, "-o", binary], check=True, timeout=60)
+            actual = run([*runner, binary], b"".join(inputs)).splitlines(keepends=True)
+            for row, got, want in zip(inputs, actual, expected):
+                assert got == want, (arch, row[:160], got[:200], want[:200])
+            assert len(actual) == len(expected), (len(actual), len(expected))
+            print(f"Verified {len(inputs)} freestanding ojq builtins cases on linux-{arch}")
+
+
+if __name__ == "__main__":
+    main()
