@@ -21,3 +21,7 @@ fn test_column_limit() -> bool {
 fn test_path_options() -> bool {
     equal(short_name("g"), "glob") && takes_value(short_name("j")) && takes_value("sort") && !takes_value("files")
 }
+
+fn test_encoding_options() -> bool {
+    equal(short_name("E"), "encoding") && takes_value(short_name("E")) && !takes_value("no-encoding")
+}
