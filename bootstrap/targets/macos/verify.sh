@@ -24,6 +24,7 @@ build() {
 }
 
 build sha sha256.oil sha_test.oil
+build macos sha256.oil reader.oil macho.oil
 check() {
     local target=$1
     shift

@@ -1,0 +1,232 @@
+// Little-endian Mach-O fields. Cell 6 holds the file position.
+// The maximum image including link-edit data is under 84 KiB.
+fn pos() -> u64 needs { native } { cell(6) }
+
+fn advance(size: u64) -> unit needs { native } {
+    store(6, wrap_add(pos(), size))
+}
+
+fn octet(x: u64) -> unit needs { native } {
+    store(wrap_add(200000, pos()), x & 255);
+    advance(1)
+}
+
+fn word(x: u64) -> unit needs { native } {
+    octet(x);
+    octet(x / 256);
+    octet(x / 65536);
+    octet(x / 16777216)
+}
+
+fn quad(x: u64) -> unit needs { native } {
+    word(x);
+    word(x / 4294967296)
+}
+
+fn field(name: bytes, width: u64) -> unit needs { native } {
+    require(len(name) <= width, "short field");
+    for i in range(width) { octet(byte_or(name, i, 0)) }
+}
+
+fn segment(name: bytes, vm: u64, size: u64, off: u64, bytes_in_file: u64, prot: u64, sections: u64) -> unit needs { native } {
+    word(25); // LC_SEGMENT_64
+    word(wrap_add(72, wrap_mul(sections, 80)));
+    field(name, 16);
+    quad(vm);
+    quad(size);
+    quad(off);
+    quad(bytes_in_file);
+    word(prot);
+    word(prot);
+    word(sections);
+    word(0)
+}
+
+fn section(name: bytes, off: u64, size: u64, align: u64, flags: u64) -> unit needs { native } {
+    field(name, 16);
+    field("__TEXT", 16);
+    quad(wrap_add(4294967296, off));
+    quad(size);
+    word(off);
+    word(align);
+    advance(8); // No relocations.
+    word(flags);
+    advance(12)
+}
+
+fn header(text: u64, signature: u64) -> unit needs { native } {
+    word(4277009103); // MH_MAGIC_64
+    word(16777228); // CPU_TYPE_ARM64
+    word(0);
+    word(2); // MH_EXECUTE
+    word(11);
+    word(680);
+    word(2097285); // NOUNDEFS | DYLDLINK | TWOLEVEL | PIE
+    word(0);
+    segment("__PAGEZERO", 0, 4294967296, 0, 0, 0, 0);
+    segment("__TEXT", 4294967296, text, 0, text, 5, 2);
+    section("__text", 768, 80, 2, 2147484672);
+    section("__const", 848, cell(2), 0, 0);
+    let link_size = wrap_add(112, signature);
+    segment("__LINKEDIT", wrap_add(4294967296, text), link_size, text, link_size, 1, 0);
+    word(2147483682); // LC_DYLD_INFO_ONLY
+    word(48);
+    advance(32); // No rebasing or imports.
+    word(text);
+    word(48);
+    word(2); // LC_SYMTAB
+    word(24);
+    word(wrap_add(text, 48));
+    word(2);
+    word(wrap_add(text, 80));
+    word(32);
+    word(11); // LC_DYSYMTAB
+    word(80);
+    advance(12);
+    word(2);
+    word(2);
+    advance(52);
+    word(14); // LC_LOAD_DYLINKER
+    word(32);
+    word(12);
+    field("/usr/lib/dyld", 20);
+    word(50); // LC_BUILD_VERSION, macOS 11.0
+    word(24);
+    word(1);
+    word(720896);
+    word(720896);
+    word(0);
+    word(2147483688); // LC_MAIN
+    word(24);
+    quad(768);
+    quad(0);
+    word(12); // LC_LOAD_DYLIB, the standard macOS process startup runtime.
+    word(56);
+    word(24);
+    word(0);
+    word(65536);
+    word(65536);
+    field("/usr/lib/libSystem.B.dylib", 32);
+    word(29); // LC_CODE_SIGNATURE
+    word(16);
+    word(wrap_add(text, 112));
+    word(signature);
+    require(pos() == 712, "invalid header length");
+    advance(56)
+}
+
+// Darwin ARM64. Retry EINTR and short writes. Returning from LC_MAIN gives
+// the status to the system's entry trampoline. All addresses are relative.
+fn instructions() -> unit needs { native } {
+    word(268436105); // adr x9, __const
+    word(3531603978 | wrap_mul(cell(2), 32)); // mov x10, #payload_size
+    word(3019899242); // cbz x10, done
+    word(3531604000); // again: mov x0, #1
+    word(2852717537); // mov x1, x9
+    word(2852783074); // mov x2, x10
+    word(3531604112); // mov x16, #4 (write)
+    word(3556773889); // svc #0x80
+    word(1409286370); // b.cs error
+    word(3019899136); // cbz x0, failed
+    word(2332033321); // add x9, x9, x0
+    word(3942646090); // subs x10, x10, x0
+    word(1426063073); // b.ne again
+    word(1384120320 | wrap_mul(cell(4), 32)); // done: mov w0, #status
+    word(3596551104); // ret
+    word(1895829535); // error: cmp w0, #4 (EINTR)
+    word(1426062944); // b.eq again
+    word(1384120384); // failed: mov w0, #2
+    word(3596551104); // ret
+    word(3573751839); // nop
+    require(pos() == 848, "invalid instruction length")
+}
+
+fn exports() -> unit needs { native } {
+    // Export trie. The shared '_' edge leads to 'main' and
+    // '_mh_execute_header'. Terminal addresses are unsigned LEB128.
+    let base = pos();
+    octet(0); octet(1); field("_", 2); octet(5);
+    octet(0); octet(2);
+    field("main", 5); octet(33);
+    field("_mh_execute_header", 19); octet(38);
+    octet(3); octet(0); octet(128); octet(6); octet(0);
+    octet(2); octet(0); octet(0); octet(0);
+    advance(6);
+    // Two public nlist_64 entries and their string table.
+    word(2); word(271); quad(4294968064);
+    word(8); word(1048847); quad(4294967296);
+    octet(32); octet(0);
+    field("_main", 6);
+    field("__mh_execute_header", 24);
+    require(pos() == wrap_add(base, 112), "invalid export layout")
+}
+
+// Apple's signature blobs use big-endian fields, including on ARM64.
+fn big_word(x: u64) -> unit needs { native } {
+    octet(x / 16777216);
+    octet(x / 65536);
+    octet(x / 256);
+    octet(x)
+}
+
+fn big_quad(x: u64) -> unit needs { native } {
+    big_word(x / 4294967296);
+    big_word(x)
+}
+
+fn sign(text: u64, size: u64, pages: u64) -> unit needs { native } {
+    let limit = pos();
+    big_word(4208856256); // CSMAGIC_EMBEDDED_SIGNATURE
+    big_word(size);
+    big_word(1); // One primary CodeDirectory in the SuperBlob.
+    big_word(0);
+    big_word(24);
+    big_word(0);
+    big_word(4208856066); // CSMAGIC_CODEDIRECTORY
+    big_word(wrap_sub(size, 24));
+    big_word(132096); // Version 0x20400, including executable segment fields.
+    big_word(131074); // CS_ADHOC | CS_LINKER_SIGNED
+    big_word(104); // Hash offset.
+    big_word(88); // Identifier offset.
+    big_word(0);
+    big_word(pages);
+    big_word(limit);
+    big_word(537001996); // 32-byte SHA-256 slots, log2(page size) = 12.
+    advance(24);
+    big_quad(0);
+    big_quad(text);
+    big_quad(1); // CS_EXECSEG_MAIN_BINARY
+    field("oil.macos.arm64", 16);
+    for i in range(pages) {
+        let start = wrap_mul(i, 4096);
+        let left = wrap_sub(limit, start);
+        let count = if left > 4096 { 4096 } else { left };
+        sha256(wrap_add(200000, start), count, wrap_add(200000, pos()));
+        advance(32)
+    };
+    require(pos() == wrap_add(limit, size), "invalid signature length")
+}
+
+fn image() -> unit needs { native } {
+    let text = wrap_mul(wrap_add(wrap_add(848, cell(2)), 16383) / 16384, 16384);
+    let pages = wrap_add(text / 4096, 1);
+    let signature = wrap_add(128, wrap_mul(pages, 32));
+    header(text, signature);
+    instructions();
+    // The parser placed the payload immediately after the instructions.
+    store(6, text);
+    exports();
+    sign(text, signature, pages)
+}
+
+fn main() -> unit needs { native, args, fs, stdout } {
+    require(argc() == 3 && equal(arg(1), "-o"), "usage: macos source.oil -o executable");
+    parse(arg(0));
+    image();
+    let created = redirect(arg(2), 1);
+    for batch in range(wrap_add(pos(), 4095) / 4096) {
+        let offset = wrap_mul(batch, 4096);
+        let left = wrap_sub(pos(), offset);
+        let sent = write_cells(wrap_add(200000, offset), if left > 4096 { 4096 } else { left });
+    }
+}
