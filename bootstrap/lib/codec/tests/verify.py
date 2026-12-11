@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from vectors import Vectors, hex_vectors
+import vectors
 
 HERE = Path(__file__).resolve().parents[1]
 SEEDS = HERE.parents[1] / "seeds"
@@ -47,10 +47,11 @@ def main():
         verify(folder, "spans", ["common.oil", "tests/spans.oil"], [([], b"", b"", 0, b"")])
 
 
-        v = Vectors()
-        hex_vectors(v)
+        v = vectors.Vectors()
+        vectors.hex_vectors(v)
+        vectors.base64_encode_vectors(v)
         dispatch, cases = v.build(folder)
-        verify(folder, f"{v.count:,} codec cases", ["common.oil", "hex.oil", dispatch,
+        verify(folder, f"{v.count:,} codec cases", ["common.oil", "hex.oil", "base64.oil", dispatch,
                                                     "tests/transform.oil"], cases)
 
 

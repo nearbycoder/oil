@@ -59,3 +59,12 @@ def hex_vectors(v):
             v.case(decode, b"ff9" + bytes([x]), 4)
     v.case(decode, b"aB0d9f", bytes.fromhex("ab0d9f"))
     v.case(decode, b"00f", 7)
+
+
+def base64_encode_vectors(v):
+    import base64
+    for url, encode in (("true", base64.urlsafe_b64encode), ("false", base64.b64encode)):
+        for raw in samples():
+            text = encode(raw)
+            v.valid(f"codec_base64_encode(s,n,d,c,{url},true)", raw, text)
+            v.valid(f"codec_base64_encode(s,n,d,c,{url},false)", raw, text.rstrip(b"="))

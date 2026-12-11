@@ -31,3 +31,11 @@ Python and the emulator are used only by the tests.
 The decoder accepts mixed case and requires complete pairs without
 whitespace, prefixes or separators. All byte transforms in this library
 use `u64` positions and lengths, return a `result` and need `native`.
+
+## Base64
+
+[base64.oil](base64.oil) provides `codec_base64_encode(src, n, dst, cap, url, pad)`.
+Set `url` to `true` for `-_` or `false` for `+/`. Set `pad` to `true`
+to include trailing `=` bytes. Output contains no line breaks. The pure
+`codec_base64_encoded_size(n, pad)` returns the exact required length for
+any input that fits the workspace. The length may exceed available space.

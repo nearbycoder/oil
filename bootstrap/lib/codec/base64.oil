@@ -1,0 +1,57 @@
+// RFC 4648 sections 4 and 5. The alphabet and padding policy are independent.
+export fn codec_base64_encoded_size(n: u64, pad: bool) -> result {
+    if n > 33554432 { err(1) } else {
+        let tail = n % 3;
+        let extra = if tail == 0 { 0 } else { if pad { 4 } else { tail + 1 } };
+        ok(wrap_add(wrap_mul(n / 3, 4), extra) & 67108863)
+    }
+}
+
+fn codec_base64_char(x: u64, url: bool) -> u64 {
+    if x < 26 { wrap_add(x, 65) } else {
+        if x < 52 { wrap_add(x, 71) } else {
+            if x < 62 { wrap_sub(x, 4) } else {
+                if x == 62 { if url { 45 } else { 43 } }
+                else { if url { 95 } else { 47 } }
+            }
+        }
+    }
+}
+
+// Load exactly the remaining bytes in the final quantum.
+fn codec_base64_block(src: u64, dst: u64, n: u64, url: bool, pad: bool) -> unit needs { native } {
+    let a = packed_get(src);
+    let b = if n > 1 { packed_get(wrap_add(src, 1)) } else { 0 };
+    let c = if n > 2 { packed_get(wrap_add(src, 2)) } else { 0 };
+    let first = packed_set(dst, codec_base64_char(a / 4, url));
+    let second = packed_set(wrap_add(dst, 1), codec_base64_char(((a & 3) * 16) | (b / 16), url));
+    if n > 1 || pad {
+        let t = if n > 1 { codec_base64_char(((b & 15) * 4) | (c / 64), url) } else { 61 };
+        let third = packed_set(wrap_add(dst, 2), t);
+    };
+    if n > 2 || pad {
+        let t = if n > 2 { codec_base64_char(c & 63, url) } else { 61 };
+        let fourth = packed_set(wrap_add(dst, 3), t);
+    }
+}
+
+fn codec_base64_encode(src: u64, n: u64, dst: u64, cap: u64, url: bool, pad: bool) -> result needs { native } {
+    let status = codec_buffers(src, n, dst, cap);
+    if status != 0 { err(status & 7) } else {
+        match codec_base64_encoded_size(n, pad) {
+            ok(size) {
+                if size > cap { err(2) } else {
+                    let blocks = n / 3;
+                    for i in range(blocks) {
+                        codec_base64_block(wrap_add(src, wrap_mul(i, 3)), wrap_add(dst, wrap_mul(i, 4)), 3, url, pad)
+                    };
+                    if n % 3 != 0 {
+                        codec_base64_block(wrap_add(src, wrap_mul(blocks, 3)), wrap_add(dst, wrap_mul(blocks, 4)), n % 3, url, pad)
+                    };
+                    ok(size)
+                }
+            }
+            err(code) { err(code) }
+        }
+    }
+}
