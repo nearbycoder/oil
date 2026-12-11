@@ -32,7 +32,9 @@ and `ORS` (output record separator). Their defaults are LF, space and LF.
 Use one byte, `\t`, `\r`, `\n`, `\0` or `\\`. Empty output separators
 suppress the corresponding byte. A final record requires no terminator.
 
-Input can include embedded NULs. The reader reuses one record buffer
+Input can include embedded NULs. The reader accepts short pipe reads
+and emits complete records before EOF. It reads in 4 KiB blocks with
+`read_cells` and reuses one record buffer
 of 1,048,576 bytes excluding the separator. A selector can address at
 most 1,048,577 fields. Larger records or invalid arguments stop with
 status 2 and a one-based diagnostic on stderr. Earlier records may

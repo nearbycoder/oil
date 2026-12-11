@@ -1,6 +1,7 @@
 """Freestanding oawk behavior checked against the installed GNU awk."""
 import os
 import random
+import select
 import subprocess
 import sys
 from pathlib import Path
@@ -65,7 +66,38 @@ def projection_cases():
             yield [*options, "print", *fields], data, [*options, script]
 
 
+def streaming():
+    # Finish fields at 4095, 4096 and 4097. Keep stdin open while waiting
+    # for output to ensure a short read neither terminates nor blocks.
+    with subprocess.Popen([*sys.argv[1:], "-F,", "print", "NR", "2"],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE) as child:
+        try:
+            for i in range(1, 4):
+                child.stdin.write(b"x" * (4093 + i) + b",")
+                child.stdin.flush()
+                child.stdin.write(b"ab")
+                child.stdin.flush()
+                child.stdin.write(b"c\n")
+                child.stdin.flush()
+                expected = f"{i} abc\n".encode()
+                got = b""
+                while len(got) < len(expected):
+                    assert select.select([child.stdout], [], [], 5)[0], "no record before EOF"
+                    chunk = os.read(child.stdout.fileno(), 128)
+                    assert chunk, "premature EOF"
+                    got += chunk
+                assert got == expected, got
+            out, err = child.communicate(b"end,ok", timeout=5)
+            assert (out, err, child.returncode) == (b"4 ok\n", b"", 0)
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait()
+
+
 def main():
+    streaming()
     count = 0
     for args, data, expression in projection_cases():
         reference(args, data, expression)

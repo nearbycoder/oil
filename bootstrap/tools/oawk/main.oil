@@ -188,23 +188,34 @@ fn process(length: u64) -> unit needs { native, stdout } {
     output_byte(cell(3))
 }
 
+// Read a page at a time. Slot 8 carries the unfinished record between
+// pages. Only a zero-byte read is EOF, including when stdin is a pipe.
 fn scan() -> unit needs { stdin, native, stdout } {
     let rs = cell(1);
+    store(8, 0);
+    store(9, 0);
     while cell(9) == 0 {
-        let c = read_byte();
-        let n = cell(8);
-        if c == 256 {
-            if n != 0 { process(n) };
-            store(9, 1)
-        } else {
-            if c == rs {
-                process(n);
-                store(8, 0)
-            } else {
-                if n == 1048576 { fail("oawk record exceeds 1 MiB at record", wrap_add(cell(6), 1)) };
-                store(wrap_add(65536, n), c);
-                advance(8)
+        match read_cells(4096, 4096) {
+            ok(count) {
+                if count == 0 {
+                    if cell(8) != 0 { process(cell(8)) };
+                    store(9, 1)
+                } else {
+                    let tail = fold i in range(count) with n = cell(8) {
+                        let c = cell(wrap_add(4096, i));
+                        if c == rs {
+                            process(n);
+                            0
+                        } else {
+                            if n == 1048576 { fail("oawk record exceeds 1 MiB at record", wrap_add(cell(6), 1)) };
+                            store(wrap_add(65536, n), c);
+                            wrap_add(n, 1)
+                        }
+                    };
+                    store(8, tail)
+                }
             }
+            err(code) { fail("oawk input error, errno", code) }
         }
     }
 }
