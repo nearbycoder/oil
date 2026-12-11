@@ -71,8 +71,10 @@ The self-build requires only a seed, Oil source and a Linux kernel.
 * Supports earlier function declarations, immutable bindings, u64, bool,
   NUL-free byte strings, if/else, range loops, folds, capabilities and a
   parameterless unit main. Calls are checked for arity, types and effects.
-  Integer intervals are conservative. Use explicit wrap or saturating
-  operations where range proofs are unavailable.
+  [Integer bounds](bounds.oil) propagate through immutable locals, both
+  arms of `if` and `match`, and the exclusive limit of a range. A fold's
+  changing accumulator has no implied bound from its initial value. Use
+  explicit wrap or saturating operations where range proofs are unavailable.
 * Supports 256 KiB of source, fewer than 65,000 tokens including builtins,
   16 parameters, 64 live slots per function, 512 parser frames, and a bounded
   zeroed workspace of 4,194,304 words. Invalid workspace accesses terminate.

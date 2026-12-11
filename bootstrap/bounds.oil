@@ -1,0 +1,36 @@
+fn choose(small: bool) -> u64 {
+    let divisor = if small {
+        2
+    } else {
+        3
+    };
+    let copy: u64 = divisor;
+    12 / copy
+}
+
+fn relay(input: result) -> result {
+    match input {
+        ok(n) { ok(n) }
+        err(code) { err(code) }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    let limit = 3;
+    for i in range(limit) {
+        print(i + 1)
+    };
+    let last = fold i in range(limit) with n = 0 {
+        2 - i
+    };
+    print(last);
+    print(choose(true));
+    print(choose(false));
+    let selected = match relay(err(7)) {
+        ok(v) { 8 }
+        err(e) { 12 }
+    };
+    print(selected - 8);
+    let maximum = 18446744073709551614;
+    print(maximum + 1)
+}

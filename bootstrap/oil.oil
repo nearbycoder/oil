@@ -654,7 +654,7 @@ fn find_fn(name: u64) -> u64 needs { native } {
 }
 
 fn variable(i: u64) -> u64 {
-    add(600000, mul(i, 3))
+    add(600000, mul(i, 5))
 }
 
 fn lookup(name: u64) -> u64 needs { native } {
@@ -674,6 +674,10 @@ fn bind(name: u64, t: u64, slot: u64) -> unit needs { native } {
     set(q, name);
     put(q, 1, t);
     put(q, 2, slot);
+    // A reused slot must never leak a previous binding's proof into
+    // a parameter, a new scope or a changing fold accumulator.
+    put(q, 3, 0);
+    put(q, 4, 18446744073709551615);
     inc(7)
 }
 
@@ -924,9 +928,25 @@ fn match_arm(success: bool) -> unit needs { native } {
     need(")");
     let slot = cell(7);
     bind(name, 1, slot);
+    put(variable(slot), 4, 9223372036854775807);
     unwrap_value();
     local(slot, true);
     block()
+}
+
+// A value after a branch must be safe for both possible outcomes.
+fn save_bounds() -> unit needs { native } {
+    save(10, cell(17));
+    save(11, cell(18))
+}
+
+fn merge_bounds() -> unit needs { native } {
+    if f(10) < cell(17) {
+        set(17, f(10))
+    };
+    if f(11) > cell(18) {
+        set(18, f(11))
+    }
 }
 
 fn match_step(s: u64) -> unit needs { native } {
@@ -941,6 +961,7 @@ fn match_step(s: u64) -> unit needs { native } {
         set(7, f(2));
         if s == 53 {
             save(4, cell(9));
+            save_bounds();
             save(5, branch(false));
             resolve(f(3));
             state(54);
@@ -949,7 +970,7 @@ fn match_step(s: u64) -> unit needs { native } {
             must(cell(9) == f(4), "match branches have different types");
             need("}");
             resolve(f(5));
-            result_type(cell(9));
+            merge_bounds();
             state(2)
         }
     }
@@ -1220,7 +1241,9 @@ fn simple(t: u64) -> unit needs { native } {
                         let v = lookup(t);
                         must(v != 0, "unknown binding");
                         local(getn(v, 2), false);
-                        result_type(getn(v, 1))
+                        result_type(getn(v, 1));
+                        set(17, getn(v, 3));
+                        set(18, getn(v, 4))
                     }
                 }
             }
@@ -1282,6 +1305,7 @@ fn conditional(s: u64) -> unit needs { native } {
         if s == 8 {
             if eat("else") {
                 save(3, cell(9));
+                save_bounds();
                 save(4, branch(false));
                 resolve(f(2));
                 state(9);
@@ -1293,7 +1317,7 @@ fn conditional(s: u64) -> unit needs { native } {
             }
         } else {
             must(cell(9) == f(3), "branches have different types");
-            result_type(cell(9));
+            merge_bounds();
             resolve(f(4));
             state(2)
         }
@@ -1325,6 +1349,8 @@ fn statements(s: u64) -> unit needs { native } {
             must(f(3) == 0 || f(3) == cell(9), "binding type mismatch");
             let slot = cell(7);
             bind(f(2), cell(9), slot);
+            put(variable(slot), 3, cell(17));
+            put(variable(slot), 4, cell(18));
             local(slot, true);
             need(";");
             state(10)
@@ -1344,6 +1370,9 @@ fn statements(s: u64) -> unit needs { native } {
 fn loop_start() -> unit needs { native } {
     let index = f(3);
     bind(f(2), 1, index);
+    if f(9) != 0 {
+        put(variable(index), 4, sub(f(9), 1))
+    };
     bind(0, 1, add(index, 1));
     if f(4) == 1 {
         must(cell(9) == 1 || cell(9) == 2, "invalid accumulator");
@@ -1368,6 +1397,8 @@ fn loops(s: u64) -> unit needs { native } {
     let index = f(3);
     if s == 20 {
         must(cell(9) == 1 && index <= 61, "invalid range");
+        // A fold's initializer is a separate expression and overwrites 18.
+        save(9, cell(18));
         need(")");
         local(add(index, 1), true);
         if f(4) == 1 {

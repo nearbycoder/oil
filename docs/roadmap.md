@@ -90,9 +90,9 @@ the measurements and remaining gaps for the general commands.
 - [ ] 62. Parse and emit hexadecimal numbers in Oil and test round trips at the payload limit.
 - [ ] 63. Supply reusable ASCII classification and case-insensitive equality for byte strings.
 - [ ] 64. Run boundary tests on the new libraries using native executables built entirely by Oil.
-- [ ] 65. Preserve proven integer bounds across immutable local bindings.
-- [ ] 66. Bound loop indices using the checked upper limit without narrowing mutable accumulators.
-- [ ] 67. Merge numeric bounds from conditional branches and test overflow on either path.
+- [x] 65. Preserve proven integer bounds across immutable local bindings.
+- [x] 66. Bound loop indices using the checked upper limit without narrowing mutable accumulators.
+- [x] 67. Merge numeric bounds from conditional branches and test overflow on either path.
 - [ ] 68. Report input file, line and column for errors in multi-file builds.
 - [ ] 69. Add machine-readable self-hosted diagnostics and test JSON escaping for file paths.
 - [ ] 70. Introduce checked byte slices in the freestanding compiler and reject invalid spans before use.

@@ -49,6 +49,18 @@ reject 'fn main() -> unit { let x = 18446744073709551616; }' 'integer overflow'
 reject 'fn main() -> unit { let x = "open; }' 'unterminated'
 reject 'fn main() -> unit { let x = main(); }' 'forward'
 reject 'fn main() -> unit { let x = 1; let x = 2; }' 'shadowed'
+reject 'fn f(b:bool)->u64 { let n=if b {18446744073709551615} else {0}; n+1 }' 'overflow'
+reject 'fn f(b:bool)->u64 { let n=if b {1} else {0}; 9/n }' 'division'
+reject 'fn f(b:bool)->u64 { let n=if b {3} else {7}; n-4 }' 'underflow'
+reject 'fn f(r:result)->u64 { let n=match r { ok(v){0} err(e){1} }; 4/n }' 'division'
+reject 'fn f()->u64 { fold i in range(2) with n=0 { n+1 } }' 'overflow'
+reject 'fn f()->u64 { fold i in range(5) with n=1 { 3-i } }' 'underflow'
+reject 'fn f()->u64 { let n=1; n } fn g(n:u64)->u64 { n+1 }' 'overflow'
+reject 'fn f(n:u64)->u64 { let copy=n; copy+1 }' 'overflow'
+reject 'fn f()->u64 { let a=18446744073709551615; a+1 }' 'overflow'
+"$first" build bounds.oil -o "$d/bounds" --target "$host"
+bounds=$'1\n2\n3\n0\n6\n4\n4\n18446744073709551615'
+test "$("$d/bounds")" = "$bounds"
 printf 'fn base() -> u64 { 19 } // last line' >"$d/base.oil"
 printf 'fn main() -> unit needs { stdout } { print(base()) }' >"$d/app.oil"
 "$first" check "$d/base.oil" "$d/app.oil"
@@ -71,6 +83,8 @@ rc=0
 test "$rc" = 2 && test ! -s "$d/bytes" || exit 1
 models/verify.sh "$d/third" "$host"
 if [[ -n ${QEMU_AARCH64:-} ]]; then
+    "$QEMU_AARCH64" "$d/linux-arm64" build bounds.oil -o "$d/bounds-arm" --target linux-arm64
+    test "$("$QEMU_AARCH64" "$d/bounds-arm")" = "$bounds"
     "$QEMU_AARCH64" "$d/linux-arm64" build effects.oil -o "$d/effects-arm" --target linux-arm64
     test "$("$QEMU_AARCH64" "$d/effects-arm")" = "$expected"
     "$QEMU_AARCH64" "$d/linux-arm64" build oil.oil -o "$d/from-arm" --target linux-arm64
