@@ -1440,24 +1440,79 @@ fn callee(t: u64, sig: u64) -> u64 needs { native, args, stdout } {
     }
 }
 
+// Arguments evaluate left to right. The final operand is already in rax
+// or x0, so a two-input intrinsic only needs to pop its first operand.
+fn inline_call(name: u64) -> bool needs { native, args, stdout } {
+    if is_at(name, "argc") {
+        ins("498b0748ffc8", "800340f9000400d1");
+        true
+    } else {
+        let store = is_at(name, "put_cell");
+        if store || is_at(name, "cell") {
+            if store {
+                pop_left()
+            };
+            // The index is the first argument. Its bound was saved before
+            // evaluating the value, which can itself contain nested calls.
+            if f(5) >= 4194304 {
+                if store {
+                    ins("4881f9000040007205", "3f0050f143000054")
+                } else {
+                    ins("483d000040007205", "1f0050f143000054")
+                };
+                jump(cell(44), false)
+            };
+            if store {
+                ins("488904cd00000010", "0200a2d2407821f8")
+            } else {
+                ins("488b04c500000010", "0200a2d2407860f8")
+            };
+            true
+        } else {
+            let plus = is_at(name, "wrap_add");
+            let minus = is_at(name, "wrap_sub");
+            let times = is_at(name, "wrap_mul");
+            let satplus = is_at(name, "sat_add");
+            let satminus = is_at(name, "sat_sub");
+            if plus || minus || times || satplus || satminus {
+                pop_left();
+                if plus { ins("4801c8", "2000008b") };
+                if minus { ins("4829c14889c8", "200000cb") };
+                if times { ins("480fafc1", "207c009b") };
+                if satplus { ins("4801c8730748c7c0ffffffff", "000001ab00309fda") };
+                if satminus { ins("4829c14889c8730231c0", "200000eb00209f9a") };
+                true
+            } else {
+                false
+            }
+        }
+    }
+}
+
 fn invoke() -> unit needs { native, args, stdout } {
     let d = callee(f(2), f(3));
     require(d != 0, "unknown or forward function", sub(pos(f(2)), 10000));
     require(getn(d, 2) == f(3) && getn(d, 5) == f(4), "invalid arguments", sub(pos(f(2)), 10000));
     let caps = getn(d, 4);
     require((caps & cell(10)) == caps, "missing effect", sub(pos(f(2)), 10000));
-    jump(getn(d, 1), true);
-    discard(f(4));
+    if d >= fnbase(cell(29)) || !inline_call(f(2)) {
+        if f(4) != 0 {
+            push_value()
+        };
+        jump(getn(d, 1), true);
+        discard(f(4))
+    };
     result_type(getn(d, 3));
     state(2)
 }
 
 fn argument() -> unit needs { native, args, stdout } {
     must(f(4) < 16 && cell(9) != 4 && cell(9) < 6, "invalid argument");
-    push_value();
+    if f(4) == 0 { save(5, cell(18)) };
     save(3, add(mul(f(3), 10), cell(9)));
     save(4, add(f(4), 1));
     if eat(",") {
+        push_value();
         expr(1)
     } else {
         need(")");
@@ -2108,6 +2163,9 @@ fn compile() -> unit needs { native, args, stdout } {
     elf();
     runtime();
     set(29, cell(6));
+    // One cold exit for all dynamic workspace bounds failures.
+    set(44, pc());
+    ins("bf02000000b83c0000000f05", "400080d2a80b80d2010000d4");
     lex();
     declarations(true);
     if at_word("model") {
