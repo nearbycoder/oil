@@ -656,7 +656,8 @@ static o_bool ofd_extension_matches(const char *name, size_t n) {
 static void ofd_prepare(void) {
     if (ofd.fixed + ofd.exact + ofd.glob > 1 || (ofd.limit_set && ofd.quiet) ||
         (ofd.details && (ofd.format || ofd.nul || ofd.absolute || ofd.limit_set || ofd.quiet)) ||
-        (ofd.batch_set && !ofd.details && !ofd.quiet) ||
+        (ofd.prune && (ofd.exact_set || ofd.sized)) ||
+        (ofd.batch_set && !ofd.details && !ofd.quiet && !ofd.limit_set) ||
         (ofd.roots.n && ofd.strip_set) ||
         (ofd.exact_set && (ofd.min_set || ofd.max_set))) {
         ofd_error(2, "conflicting options");
