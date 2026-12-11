@@ -42,8 +42,11 @@ suppress the corresponding byte. A final record requires no terminator.
 
 Input can include embedded NULs. The reader accepts short pipe reads
 and emits complete records before EOF. It reads in 4 KiB blocks with
-`read_cells` and reuses a 1,048,576-byte record buffer excluding the separator. A selector can address at
-most 1,048,577 fields. Larger records or invalid arguments stop with
+`read_cells`. Projection uses spans in the input page, copying incomplete
+records into a reusable buffer. Whole records with unchanged separators
+are written in batches directly from the page. The limit is 1,048,576
+bytes per record excluding the separator. A selector can address at most
+1,048,577 fields. Larger records or invalid arguments stop with
 status 2 and a one-based diagnostic on stderr. Earlier records may
 already have been printed. Delimiters are literal, with no CSV quoting,
 regex matching or general AWK interpreter.

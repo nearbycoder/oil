@@ -63,6 +63,12 @@ def projection_cases():
     yield ["print", "NR", "FNR", "NF", "1"], b"x\n" * 10001, ["{print NR,FNR,NF,$1}"]
     yield ["-F,", "print", "NF", "$NF"], b"," * 1048576, ["-F,", "{print NF,$NF}"]
     yield ["-F,", "print", "NF", "1048577"], b"," * 1048575 + b"Q", ["-F,", "{print NF,$1048577}"]
+    for delimiter in [b"\n", b"|", b"\0"]:
+        value = delimiter.decode() if delimiter != b"\0" else r"\0"
+        flags = ["-v", "RS=" + value, "-v", "ORS=" + value]
+        for n in [0, 1, 4094, 4095, 4096, 4097, 8193, 1048576]:
+            data = delimiter.join([b"first", b"p" * n, b"", b"other", b"last"])
+            yield [*flags, "print"], data, [*flags, "{print}"]
     rng = random.Random(42)
     for delim in [b" ", b"\t", b",", b"|", b"*", b":", b"-", b"."]:
         for _ in range(3):

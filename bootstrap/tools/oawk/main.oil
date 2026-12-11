@@ -1,7 +1,10 @@
-// Freestanding record projection and checked column totals. All data live in Oil's bounded workspace.
-// Slots 0..3 are FS, RS, OFS, ORS. Slot 4 selects the operation, 5 counts selectors, 6 is NR and 7
-// is NF. Options use cursor 10. Selectors occupy 64..127. The record starts
-// at 65536. The two arrays at 1200000 and 2300000 hold half-open field spans.
+// Freestanding record projection and checked column totals.
+// Slots 0..3 are FS, RS, OFS, ORS. Slot 4 selects the operation, 5 counts
+// selectors, 6 is NR and 7 is NF. Working state uses 8..33. The 64
+// selectors at 64..127 each have three cells for a total at 128..319.
+// Input, program tokens and output start at 4096, 8192 and 12288.
+// Slot 65536 starts the record buffer. The two arrays at 1200000 and
+// 2300000 hold half-open field spans in either input or record storage.
 fn store(index: u64, value: u64) -> unit needs { native } {
     let saved = put_cell(index, value);
 }
@@ -600,6 +603,10 @@ fn carry(first: u64, end: u64) -> unit needs { native } {
 
 fn scan_records() -> unit needs { stdin, native, stdout } {
     let rs = cell(1);
+    // Whole-record output with unchanged separators can pass contiguous
+    // completed records straight to write_cells. Slot 33 skips any carried
+    // record at the start of a page, which still needs ordinary processing.
+    let direct = cell(4) == 0 && cell(5) == 1 && cell(64) == 0 && rs == cell(3);
     store(8, 0);
     store(9, 0);
     while cell(9) == 0 {
@@ -609,18 +616,26 @@ fn scan_records() -> unit needs { stdin, native, stdout } {
                     if cell(8) != 0 { process(65536, wrap_add(65536, cell(8))) };
                     store(9, 1)
                 } else {
+                    store(33, 4096);
                     let tail = fold i in range(count & 8191) with start = 4096 {
                         let at = 4096 + i;
                         if cell(at) == rs {
                             if cell(8) == 0 {
-                                process(start, at)
+                                if direct { advance(6) } else { process(start, at) }
                             } else {
                                 carry(start, at);
                                 process(65536, wrap_add(65536, cell(8)));
-                                store(8, 0)
+                                store(8, 0);
+                                if direct {
+                                    drain();
+                                    store(33, at + 1)
+                                }
                             };
                             at + 1
                         } else { start }
+                    };
+                    if direct && tail > cell(33) {
+                        let sent = write_cells(cell(33), wrap_sub(tail, cell(33)));
                     };
                     carry(tail, wrap_add(4096, count))
                 };
