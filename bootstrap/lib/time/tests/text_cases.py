@@ -40,3 +40,40 @@ def clocks():
         yield (text,), ('e2',)
     for text in malformed('23:59:59'):
         yield (text,), ('e5',)
+
+
+def zones():
+    for minutes in range(1440):
+        for sign in ('+', '-'):
+            text = f'{sign}{minutes // 60:02}:{minutes % 60:02}'
+            zone = 1440 + minutes if sign == '+' else (1440 - minutes if minutes else 0)
+            yield (text,), (zone,)
+    for text in ('Z', 'z'):
+        yield (text,), (1440,)
+    for text in ('+24:00', '+01:60', '-45:12'):
+        yield (text,), ('e4',)
+    for text in malformed('-23:59'):
+        yield (text,), ('e5',)
+
+
+def stamps():
+    from datetime import datetime, timezone
+    for year in (1, 4, 1582, 1900, 1969, 1970, 2000, 2024, 9999):
+        for ymd in (f'{year:04}-01-01', f'{year:04}-03-01', f'{year:04}-12-31'):
+            for clock in ('00:00:00', '01:27:59', '23:59:59'):
+                for suffix in ('Z', 'z', '+00:00', '-00:00', '-14:00', '-23:59', '+05:45', '+23:59'):
+                    text = f'{ymd}t{clock}{suffix}'
+                    local = datetime.fromisoformat(text.replace('z', '+00:00').replace('Z', '+00:00'))
+                    zone = 0 if suffix == '-00:00' else 1440 + int(local.utcoffset().total_seconds()) // 60
+                    try:
+                        utc = local.astimezone(timezone.utc).replace(tzinfo=None)
+                        dt = utc - datetime.min
+                        values = (dt.days * 86400 + dt.seconds, zone)
+                    except OverflowError:
+                        values = ('e3', 'e3')
+                    yield (text,), values
+    for text in malformed('2024-03-01T00:15:00+05:45'):
+        yield (text,), ('e5', 'e5')
+    for text, code in (('2023-02-29T01:02:03Z', 1), ('2000-03-01T23:59:60Z', 2),
+                       ('2000-03-01T00:00:00+24:00', 4), ('2020-01-01 12:15:30Z', 5)):
+        yield (text,), (f'e{code}', f'e{code}')

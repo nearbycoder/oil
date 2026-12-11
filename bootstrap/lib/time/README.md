@@ -70,6 +70,14 @@ clock retains the corresponding calendar error.
 | `time_parse_ordinal(text)` | `2021-001` | Day number |
 | `time_parse_week(text)` | `2020-W53-5` | Day number |
 | `time_parse_clock(text)` | `23:59:59` | Seconds since midnight |
+| `time_parse_zone(text)` | `Z`, `+05:45` or `-00:00` | Fixed zone code |
+| `time_parse_stamp(text)` | `2024-03-01T00:15:00+05:45` | UTC stamp |
+| `time_parse_stamp_zone(text)` | Same timestamp | Original zone code |
+
+The timestamp profile requires a zone. Uppercase and lowercase T and Z
+are accepted. Both projections check the entire input, including the
+UTC year after applying the offset. The local example above maps to
+February 29 at 18:30 UTC.
 
 ## Tests
 

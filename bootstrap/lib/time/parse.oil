@@ -63,3 +63,68 @@ fn time_clock_at(text: bytes, start: u64) -> result {
 export fn time_parse_clock(text: bytes) -> result {
     if len(text) == 8 { time_clock_at(text, 0) } else { err(5) }
 }
+
+fn time_zone_at(text: bytes, start: u64, width: u64) -> result {
+    let first = byte_or(text, start, 0);
+    if width == 1 && (first == 90 || first == 122) {
+        ok(time_utc() & 4095)
+    } else {
+        if width != 6 || (first != 43 && first != 45) || byte_or(text, wrap_add(start, 3), 0) != 58 {
+            err(5)
+        } else {
+            let h = time_digits(text, wrap_add(start, 1), 2);
+            let m = time_digits(text, wrap_add(start, 4), 2);
+            if h < 100 && m < 100 { time_zone(first == 45, h, m) } else { err(5) }
+        }
+    }
+}
+
+export fn time_parse_zone(text: bytes) -> result {
+    time_zone_at(text, 0, len(text))
+}
+
+fn time_wall_clock(text: bytes) -> result {
+    match time_date_prefix(text) {
+        ok(day) {
+            match time_clock_at(text, 11) {
+                ok(seconds) { time_at(day, seconds) }
+                err(code) { err(code) }
+            }
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn time_stamp_field(local: u64, zone: u64, field: u64) -> result {
+    match time_to_utc(local, zone) {
+        ok(stamp) { if field == 0 { ok(stamp) } else { ok(zone & 4095) } }
+        err(code) { err(code) }
+    }
+}
+
+// Validate the entire timestamp before returning any requested field.
+fn time_select_stamp(text: bytes, field: u64) -> result {
+    let size = len(text);
+    let separator = byte_or(text, 10, 0);
+    if (size != 20 && size != 25) || (separator != 84 && separator != 116) {
+        err(5)
+    } else {
+        match time_wall_clock(text) {
+            ok(local) {
+                match time_zone_at(text, 19, wrap_sub(size, 19)) {
+                    ok(zone) { time_stamp_field(local, zone, field) }
+                    err(code) { err(code) }
+                }
+            }
+            err(code) { err(code) }
+        }
+    }
+}
+
+export fn time_parse_stamp(text: bytes) -> result {
+    time_select_stamp(text, 0)
+}
+
+export fn time_parse_stamp_zone(text: bytes) -> result {
+    time_select_stamp(text, 1)
+}
