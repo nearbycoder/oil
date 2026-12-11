@@ -1,0 +1,62 @@
+[
+  {
+    "name": "oawk-text-default-fs-preserves-record",
+    "args": ["{ print NF, \"[\" $1 \"]\", \"[\" $NF \"]\", \"[\" $0 \"]\" }"],
+    "stdin": "  red\t blue   green  \n\t  \n\nsolo",
+    "status": 0
+  },
+  {
+    "name": "oawk-text-literal-dot-empty-fields",
+    "args": ["-F.", "{ print NF, \"[\" $1 \"]\", \"[\" $2 \"]\", \"[\" $3 \"]\", \"[\" $4 \"]\" }"],
+    "stdin": ".east..west\nnorth.south.\n..\n\n",
+    "status": 0
+  },
+  {
+    "name": "oawk-text-regex-fs-delimiter-runs",
+    "args": ["-F", "[,;:]+", "BEGIN { OFS = \"/\" } { print NF, $1, $2, $3, $4 }"],
+    "stdin": "a,;b::c\n::head,tail;;\nsingle\n",
+    "status": 0
+  },
+  {
+    "name": "oawk-text-empty-fs-character-fields",
+    "args": ["BEGIN { FS = \"\" } { print NF, $1, $2, $NF }"],
+    "stdin": "a b\n9\n\nxyz\n",
+    "status": 0
+  },
+  {
+    "name": "oawk-text-computed-field-extends-record",
+    "args": ["BEGIN { OFS = \":\" } { $(NF + 2) = $1; print NF, $0, \"[\" $(NF - 1) \"]\" }"],
+    "stdin": "red   blue\nsolo\n",
+    "status": 0
+  },
+  {
+    "name": "oawk-text-nf-truncate-and-regrow",
+    "args": ["BEGIN { OFS = \",\" } { NF = 2; print $0; NF = 4; print $0, \"[\" $3 \"]\" }"],
+    "stdin": "one two three four\na b c\n",
+    "status": 0
+  },
+  {
+    "name": "oawk-text-changing-fs-and-resplitting-record",
+    "args": ["BEGIN { OFS = \",\" } { FS = \":\"; print NF, $1, $2; $0 = $0; print NF, $1, $2 }"],
+    "stdin": "aa bb:cc:dd\nee ff:gg\n",
+    "status": 0
+  },
+  {
+    "name": "oawk-text-custom-rs-and-ors",
+    "args": ["BEGIN { RS = \";\"; ORS = \"--\"; OFS = \":\" } { print NR, NF, $1, $2 }"],
+    "stdin": "first item;;two\nwords;last",
+    "status": 0
+  },
+  {
+    "name": "oawk-text-regex-rs-and-actual-terminator",
+    "args": ["BEGIN { RS = \"[0-9]+\" } { print NR, \"[\" $0 \"]\", \"[\" RT \"]\" }"],
+    "stdin": "12apple3plum456pear",
+    "status": 0
+  },
+  {
+    "name": "oawk-text-paragraph-mode-newline-fields",
+    "args": ["BEGIN { RS = \"\"; FS = \":\" } { print NR, NF, $1, $2, $3, $NF }"],
+    "stdin": "\n\nid:17\nname:Ada\n\n\nid:23\nname:Lin\n",
+    "status": 0
+  }
+]
