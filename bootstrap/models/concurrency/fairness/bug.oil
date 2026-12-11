@@ -1,0 +1,4 @@
+// Restarting the scan at zero always favors a busy low-numbered client.
+fn cursor_after(last: u64) -> u64 {
+    0
+}

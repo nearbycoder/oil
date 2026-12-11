@@ -1,0 +1,68 @@
+// There are three continuously serviced subscriptions. Track how many
+// nonempty service opportunities have passed each ready subscriber by.
+fn bit(client: u64) -> u64 {
+    if client == 0 { 1 } else { if client == 1 { 2 } else { 4 } }
+}
+
+fn select(ready: u64, cursor: u64) -> u64 {
+    fold i in range(3) with picked = 3 {
+        let candidate = wrap_add(cursor, i) % 3;
+        if picked == 3 && (ready & bit(candidate)) != 0 { candidate } else { picked }
+    }
+}
+
+fn wait_count(ready: u64, client: u64, prior: u64, picked: u64) -> u64 {
+    if (ready & bit(client)) == 0 || client == picked { 0 } else {
+        if picked == 3 { prior } else { wrap_add(prior, 1) }
+    }
+}
+
+// Pack the grant count, three wait counts, cursor and membership set.
+fn advance(state: u64, action: u64, actor: u64, now: u64) -> u64 {
+    let active = state % 10;
+    let ready = if action == 0 { active | bit(actor) } else {
+        if action == 2 { active & (7 ^ bit(actor)) } else { active }
+    };
+    let cursor = (state / 10) % 10;
+    let picked = if action == 1 { select(ready, cursor) } else { 3 };
+    let next = if picked == 3 { cursor } else { cursor_after(picked) };
+    let grants = wrap_add(state / 100000, if picked == 3 { 0 } else { 1 });
+    let a = wait_count(ready, 0, (state / 10000) % 10, picked);
+    let b = wait_count(ready, 1, (state / 1000) % 10, picked);
+    let c = wait_count(ready, 2, (state / 100) % 10, picked);
+    let ages = wrap_add(wrap_mul(a, 10000), wrap_add(wrap_mul(b, 1000), wrap_mul(c, 100)));
+    wrap_add(wrap_mul(grants, 100000), wrap_add(ages, wrap_add(wrap_mul(next, 10), ready)))
+}
+
+// Work conservation is independent of the order of grants. The invariant
+// separately enforces a maximum of two bypasses per ready subscriber.
+fn visible(state: u64) -> u64 {
+    wrap_add(wrap_mul(state / 100000, 10), state % 10)
+}
+
+fn expected(state: u64, action: u64, actor: u64, now: u64) -> u64 {
+    let ready = state % 10;
+    let client = bit(actor);
+    if action == 1 {
+        if ready == 0 { state } else { wrap_add(state, 10) }
+    } else {
+        if action == 0 && (ready & client) == 0 { wrap_add(state, client) } else {
+            if action == 2 && (ready & client) != 0 { wrap_sub(state, client) } else { state }
+        }
+    }
+}
+
+fn valid(state: u64) -> bool {
+    state % 10 <= 7 && (state / 10) % 10 < 3 && (state / 100) % 10 <= 2 &&
+        (state / 1000) % 10 <= 2 && (state / 10000) % 10 <= 2 && state / 100000 <= 256
+}
+
+model BoundedFairness {
+    initial 0;
+    actions 3;
+    actors 3;
+    step advance;
+    reference expected;
+    observe visible;
+    invariant valid;
+}

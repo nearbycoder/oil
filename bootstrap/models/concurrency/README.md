@@ -146,3 +146,13 @@ Action 0 receives a payload and 1 resets a complete stream. A single
 arrival may unblock the entire buffer. The reference derives the longest
 contiguous prefix directly from the received set. Observations encode the
 set mask followed by four decimal places for the emitted stream.
+
+## Bounded fairness
+
+In [fairness](fairness/model.oil), an actor subscribes with action 0
+and withdraws with 2. Action 1 asks the scheduler to grant one turn to
+a ready subscriber. The reference checks that no available turn goes
+unused. The invariant also requires a continuously ready client to be
+served within three grants. The [failure](fairness/failure.json) meets
+the first condition while violating the second. The bound counts grants,
+so it assumes service opportunities continue to occur.

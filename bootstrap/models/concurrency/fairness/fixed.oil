@@ -1,0 +1,4 @@
+// Give the next service opportunity to the first ready client after last.
+fn cursor_after(last: u64) -> u64 {
+    wrap_add(last, 1) % 3
+}
