@@ -1,7 +1,9 @@
-// Workspace: configuration at 0..25, current record and counters at 32..43,
+// Workspace: configuration at 0..31, scan state and counters at 32..74,
+// packed pattern and masks at 80..87, adjacent pairs at 128..158,
 // literal bytes at 256..8447, KMP failure lengths at 8448..16639.
 // Record ends occupy 17000..21095. The before-context ring uses
-// 22000..34287. The input window occupies 65536..4194303.
+// 22000..34287. Packed input starts at byte 5242880, the 7 MiB output
+// window at byte 10485760 and numeric scratch ends at byte 20000000.
 //
 // 32 line number, 33 absolute line offset, 34 selected lines, 35 match total,
 // 36 matches on this line, 37 first position, 38 first binary offset + 1,
@@ -56,20 +58,21 @@ fn prepare(s: bytes, skip: u64) -> unit needs { native } {
 fn bounded(start: u64, size: u64, pos: u64, n: u64) -> bool needs { native } {
     let end = wrap_add(pos, n);
     if cell(10) == 1 {
-        (pos == 0 || !word_char(cell(wrap_sub(wrap_add(start, pos), 1)))) &&
-        (end == size || !word_char(cell(wrap_add(start, end))))
+        (pos == 0 || !word_char(packed_get(wrap_sub(wrap_add(start, pos), 1)))) &&
+        (end == size || !word_char(packed_get(wrap_add(start, end))))
     } else {
         let crlf = cell(13) == 1;
-        cell(10) == 0 || ((pos == 0 || (crlf && cell(wrap_sub(wrap_add(start, pos), 1)) == 13)) &&
-            (end == size || (crlf && cell(wrap_add(start, end)) == 13)))
+        cell(10) == 0 || ((pos == 0 || (crlf && packed_get(wrap_sub(wrap_add(start, pos), 1)) == 13)) &&
+            (end == size || (crlf && packed_get(wrap_add(start, end)) == 13)))
     }
 }
 
 fn send(start: u64, count: u64) -> unit needs { native, stdout } {
-    for i in range(wrap_add(count, 4095) / 4096) {
-        let at = wrap_mul(i, 4096);
-        let remaining = wrap_sub(count, at);
-        let sent = write_cells(wrap_add(start, at), if remaining > 4096 { 4096 } else { remaining });
+    if count > 0 {
+        match packed_write(start, count) {
+            ok(n) { check(n == count, "ogrep: short output at byte", n) }
+            err(code) { let failed = fault("ogrep: write failed with errno", code); }
+        }
     }
 }
 
@@ -117,7 +120,7 @@ fn output(start: u64, count: u64, terminated: bool) -> unit needs { native, stdo
     let end = wrap_add(start, count);
     let first = if cell(23) == 1 {
         set(41, start);
-        while cell(41) < end && whitespace(cell(cell(41))) {
+        while cell(41) < end && whitespace(packed_get(cell(41))) {
             set(41, wrap_add(cell(41), 1))
         };
         cell(41)
@@ -174,7 +177,7 @@ fn find_matches(path: bytes, start: u64, size: u64, terminated: bool, render: u6
                     // First-hit mode never needs to inspect the suffix.
                     matched
                 } else {
-                    let raw = cell(wrap_add(start, i));
+                    let raw = packed_get(wrap_add(start, i));
                     let c = if insensitive { lower(raw) } else { raw };
                     let next = if cell(wrap_add(256, matched)) == c {
                         wrap_add(matched, 1)
@@ -214,7 +217,7 @@ fn stop_after_gap() -> bool needs { native } {
 fn inspect(path: bytes, start: u64, size: u64, terminated: bool, render: u64) -> unit needs { native, stdout } {
     set(36, 0);
     set(44, 0);
-    let cr = terminated && cell(13) == 1 && size > 0 && cell(wrap_sub(wrap_add(start, size), 1)) == 13;
+    let cr = terminated && cell(13) == 1 && size > 0 && packed_get(wrap_sub(wrap_add(start, size), 1)) == 13;
     find_matches(path, start, if cr { wrap_sub(size, 1) } else { size }, terminated, render)
 }
 

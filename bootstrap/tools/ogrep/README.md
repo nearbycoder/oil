@@ -42,18 +42,24 @@ unsupported inputs, limit violations or I/O errors.
 | `-H`, `-I`, `-0`, `-l`, `--files-without-match` | Label, hide label, separate with NUL, list matching or nonmatching input |
 | `-a`, `--crlf`, `--null-data` | Treat binary input as text, recognize CRLF, or use NUL-delimited records |
 
-The matcher builds a Knuth–Morris–Pratt failure table once. Reads fill
-up to 4,096 cells at a time. An unfinished record remains in the input
-window, even when its matching bytes span several reads. At the end of
-the window the reader moves the unfinished suffix and any pending
-before-context to the beginning. Simple line output, including numbered
-records, stores a hit flag alongside each line
-ending as it reads, so the printer skips a second search. Empty
-patterns, short reads, UTF-8 BOMs, final records without a newline and
-binary offsets have separate test cases.
+The packed scanner checks case-sensitive, unanchored literals of 1–32
+bytes. It locates candidate bytes or adjacent pairs and compares up to
+four masked words. When candidates are frequent it switches to checking
+64 starting positions at once. Subtracting the hit mask from the
+delimiter mask marks each matching record once, including records with
+multiple hits. A pending match and up to 31 bytes of unfinished input
+carry across reads. The general matcher uses a Knuth–Morris–Pratt
+failure table and a record index.
 
-For plain line counting, quiet mode and listing, the matcher carries only a
-prefix length across reads. These modes support unbounded record lengths
+Count-only reads use up to 128 KiB. Simple line output reads up to
+64 KiB, batches complete selected rows with their line numbers and
+offsets, and flushes before reading again. The general reader uses
+4 KiB blocks. It retains unfinished records and pending before-context
+when it compacts the input window. Empty patterns, short reads, UTF-8
+BOMs, final records without a newline and binary offsets have separate
+test cases.
+
+Plain line counting, quiet mode and listing support unbounded record lengths
 when the literal is nonempty, case-sensitive and unanchored. For example,
 `-Fc needle` and `-Fvc needle` never need to save a full record. The `-o`
 and `--count-matches` count modes use the general reader, as does a

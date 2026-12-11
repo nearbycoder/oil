@@ -1,6 +1,6 @@
 // An indexed record has one of three states. Zero defers to the general
-// matcher, one is a miss, and two is a hit. The 22-bit address below it
-// fits every valid input position in the four-million-cell workspace.
+// matcher, one is a miss, and two is a hit. The 24-bit address below it
+// fits every input position in the reserved packed window.
 fn match_tag(matched: u64, length: u64) -> u64 {
     if length == 0 { 0 } else { if matched == length { 2 } else { 1 } }
 }
@@ -18,7 +18,7 @@ fn index_block(base: u64, size: u64, length: u64, separator: u64, binary: bool, 
     let first = if length == 0 { 256 } else { cell(256) };
     let state = fold i in range(size) with matched = cell(46) {
         let at = wrap_add(base, i);
-        let c = cell(at);
+        let c = packed_get(at);
         if c == separator || (c == 0 && binary) {
             if counting {
                 if (matched == length) != invert {
@@ -34,7 +34,7 @@ fn index_block(base: u64, size: u64, length: u64, separator: u64, binary: bool, 
                     set(52, 0)
                 };
                 let tag = match_tag(matched, length);
-                set(wrap_add(17000, cell(49)), at | wrap_mul(tag, 4194304));
+                set(wrap_add(17000, cell(49)), at | wrap_mul(tag, 16777216));
                 set(49, wrap_add(cell(49), 1))
             };
             0
@@ -50,18 +50,295 @@ fn index_block(base: u64, size: u64, length: u64, separator: u64, binary: bool, 
             }
         }
     };
-    let last = cell(wrap_sub(wrap_add(base, size), 1));
+    let last = packed_get(wrap_sub(wrap_add(base, size), 1));
     set(46, state);
     set(47, if last == separator || (binary && last == 0) { 0 } else { 1 })
 }
 
-// Keep complete records in place, moving only an unfinished suffix when
-// the reader reaches the end of its four-million-byte workspace window.
-// Slots 42 and 43 are the first byte of the record and the read cursor.
-fn read_block(path: bytes, n: u64, length: u64) -> unit needs { native, stdout } {
-    let base = cell(43);
-    let separator = if cell(13) == 2 { 0 } else { 10 };
-    let binary = cell(14) == 0 && separator != 0;
+// A bit at i means the literal begins at i. Shifting the source address
+// instead of the mask covers matches crossing a 64-byte boundary.
+fn finish_mask(at: u64, width: u64, length: u64, pair: u64) -> u64 needs { native } {
+    if length == 3 {
+        pair & packed_mask(wrap_add(at, 2), width, cell(258))
+    } else {
+        let last = wrap_sub(length, 2);
+        let edges = pair & packed_pair_mask(wrap_add(at, last), width, cell(wrap_add(128, last)));
+        if length == 4 || edges == 0 {
+            edges
+        } else {
+            fold i in range(wrap_sub(length, 3) / 2) with bits = edges {
+                if bits == 0 {
+                    0
+                } else {
+                    let offset = wrap_mul(wrap_add(i, 1), 2);
+                    bits & packed_pair_mask(wrap_add(at, offset), width, cell(wrap_add(128, offset)))
+                }
+            }
+        }
+    }
+}
+
+// H and S are disjoint because a literal cannot contain its delimiter.
+// Subtracting H from S borrows at each hit until a separator supplies a
+// one bit. Several hits within a record still consume exactly one bit.
+// Carry the outstanding borrow across words, including an unterminated row.
+fn count_masks(base: u64, size: u64, length: u64, sep: u64, binary: bool, invert: bool) -> unit needs { native } {
+    let needle = cell(256) | wrap_mul(cell(257), 256);
+    let state = fold i in range(wrap_add(size, 63) / 64) with total = cell(61) {
+        let pos = wrap_mul(i, 64);
+        let at = wrap_add(base, pos);
+        let rest = wrap_sub(size, pos);
+        let width = if rest > 64 { 64 } else { rest };
+        let pair = if length == 1 {
+            packed_mask(at, width, needle)
+        } else {
+            packed_pair_mask(at, width, needle)
+        };
+        let hits = if pair == 0 || length <= 2 { pair } else { finish_mask(at, width, length, pair) };
+        let carry = total & 1;
+        if hits == 0 && carry == 0 && !invert {
+            total
+        } else {
+            let ends = packed_mask(at, width, sep) | if binary { packed_mask(at, width, 0) } else { 0 };
+            let remaining = wrap_sub(wrap_sub(ends, hits), carry);
+            let selected = ends & if invert { remaining } else { remaining ^ ends };
+            let next = if hits > ends { 1 } else { if hits == ends { carry } else { 0 } };
+            wrap_add(total & 18446744073709551614, wrap_mul(count_ones(selected), 2)) | next
+        }
+    };
+    let count = sat_add(cell(34), state / 2);
+    set(34, if count >= cell(8) { cell(8) } else { count });
+    set(61, state & 1)
+}
+
+// Leave at most length-1 candidate starts for the next read. A separator
+// ends any possible match, so process it now even when a pipe stays open.
+fn tail_length(base: u64, size: u64, length: u64, sep: u64, binary: bool) -> u64 needs { native } {
+    let possible = wrap_sub(length, 1);
+    let keep = if possible < size { possible } else { size };
+    let from = wrap_add(base, wrap_sub(size, keep));
+    fold i in range(keep) with n = 0 {
+        let c = packed_get(wrap_add(from, i));
+        if c == sep || (binary && c == 0) { 0 } else { wrap_add(n, 1) }
+    }
+}
+
+// Plain output is flushed once per input block, before another read can
+// block on a pipe. An unfinished row, 65536 new bytes and at most two
+// 20-digit fields per new line fit in 7 MiB starting at byte 10485760.
+fn append_number(at: u64, value: u64) -> u64 needs { native } {
+    set(67, value);
+    set(68, 20000000);
+    while cell(67) >= 10 {
+        let n = cell(67);
+        set(68, wrap_sub(cell(68), 1));
+        let rest = n / 10;
+        let digit = packed_set(cell(68), wrap_sub(wrap_add(48, n), wrap_mul(rest, 10)));
+        set(67, rest)
+    };
+    let first = packed_set(at, wrap_add(48, cell(67)));
+    let size = wrap_sub(20000000, cell(68));
+    let tail = packed_copy(wrap_add(at, 1), cell(68), size);
+    let last = wrap_add(wrap_add(at, 1), size);
+    let colon = packed_set(last, 58);
+    wrap_add(last, 1)
+}
+
+fn append_row(start: u64, size: u64, line: u64, offset: u64) -> unit needs { native } {
+    let pos = if cell(3) == 1 { append_number(cell(65), line) } else { cell(65) };
+    let data = if cell(4) == 1 { append_number(pos, offset) } else { pos };
+    let copied = packed_copy(data, start, size);
+    set(65, wrap_add(data, size));
+    set(34, wrap_add(cell(34), 1));
+    if cell(34) >= cell(8) { set(39, 1) }
+}
+
+// Emit just the required rows when the caller can skip discarded ones.
+// The separators preceding each row supply its start and line number.
+// Slot 63 preserves the start of the current record across mask words.
+fn emit_rows(path: bytes, at: u64, ends: u64, hits: u64, wanted: u64, line: u64, offset: u64) -> unit needs { native, stdout } {
+    let rest = fold j in range(count_ones(wanted)) with bits = wanted {
+        if cell(39) == 0 {
+            let last = wrap_add(at, trailing_zeros(bits));
+            let bit = bits & wrap_sub(0, bits);
+            let prior = ends & wrap_sub(bit, 1);
+            let start = if prior == 0 { cell(63) } else { wrap_sub(wrap_add(at, 64), leading_zeros(prior)) };
+            let row = wrap_add(line, count_ones(prior));
+            let position = wrap_add(offset, wrap_sub(start, cell(42)));
+            if cell(64) == 1 {
+                append_row(start, wrap_add(wrap_sub(last, start), 1), wrap_add(row, 1), position)
+            } else {
+                let tag = if (bit & hits) != 0 { 2 } else { 1 };
+                set(32, row);
+                set(33, position);
+                record(path, start, wrap_sub(last, start), true, tag)
+            }
+        };
+        bits & wrap_sub(bits, 1)
+    };
+}
+
+// A skipped span can contain arbitrarily many nonmatching records.
+// Count its delimiters and keep the start of the final, unfinished row.
+fn skip_rows(base: u64, end: u64, sep: u64) -> unit needs { native } {
+    let size = wrap_sub(end, base);
+    let rows = fold i in range(wrap_add(size, 63) / 64) with n = 0 {
+        let at = wrap_add(base, wrap_mul(i, 64));
+        let rest = wrap_sub(end, at);
+        let mask = packed_mask(at, if rest < 64 { rest } else { 64 }, sep);
+        wrap_add(n, count_ones(mask))
+    };
+    if rows != 0 {
+        set(32, wrap_add(cell(32), rows));
+        set(74, end);
+        while cell(74) > base {
+            let size_left = wrap_sub(cell(74), base);
+            let width = if size_left > 64 { 64 } else { size_left };
+            let at = wrap_sub(cell(74), width);
+            let mask = packed_mask(at, width, sep);
+            if mask != 0 {
+                set(63, wrap_sub(wrap_add(at, 64), leading_zeros(mask)));
+                set(74, base)
+            } else {
+                set(74, at)
+            }
+        }
+    }
+}
+
+// Skip whole spans with no candidate, and the remainder of a line after
+// its first hit. If candidates are frequent, switch the unconsumed suffix
+// to the mask scanner instead of repeatedly restarting short searches.
+fn sparse_prefix(base: u64, size: u64, length: u64, sep: u64, output: bool) -> u64 needs { native } {
+    let end = wrap_add(base, size);
+    let needle = cell(256) | wrap_mul(cell(257), 256);
+    let threshold = if output { 4096 } else { 1024 };
+    set(70, base);
+    set(71, 16);
+    set(72, base);
+    set(73, base);
+    while cell(70) < end && cell(71) > 0 && cell(34) < cell(8) {
+        let start = cell(70);
+        let remaining = wrap_sub(end, start);
+        let at = if cell(61) == 1 {
+            start
+        } else {
+            if length == 1 { packed_find(start, remaining, needle) } else { packed_find_pair(start, remaining, needle) }
+        };
+        if at == end {
+            set(70, end)
+        } else {
+            let hit = cell(61) == 1 || length <= 2 || (
+                (packed_word(at) & cell(84)) == cell(80) &&
+                (length <= 8 || (packed_word(wrap_add(at, 8)) & cell(85)) == cell(81)) &&
+                (length <= 16 || (packed_word(wrap_add(at, 16)) & cell(86)) == cell(82)) &&
+                (length <= 24 || (packed_word(wrap_add(at, 24)) & cell(87)) == cell(83))
+            );
+            if hit {
+                let last = packed_find(at, wrap_sub(end, at), sep);
+                if output { skip_rows(cell(73), at, sep) };
+                if last == end {
+                    set(73, end);
+                    set(61, 1);
+                    set(70, end)
+                } else {
+                    set(61, 0);
+                    let next = wrap_add(last, 1);
+                    if output {
+                        let start_row = cell(63);
+                        let line = wrap_add(cell(32), 1);
+                        let offset = wrap_add(cell(33), wrap_sub(start_row, cell(42)));
+                        append_row(start_row, wrap_sub(next, start_row), line, offset);
+                        set(32, line);
+                        set(63, next);
+                        set(73, next)
+                    } else {
+                        set(34, wrap_add(cell(34), 1))
+                    };
+                    set(70, next)
+                }
+            } else {
+                set(70, wrap_add(at, 1))
+            };
+            set(71, wrap_sub(cell(71), 1));
+            if cell(71) == 0 && wrap_sub(cell(70), cell(72)) >= threshold {
+                set(71, 16);
+                set(72, cell(70))
+            }
+        }
+    };
+    if output && cell(73) < cell(70) { skip_rows(cell(73), cell(70), sep) };
+    if cell(34) >= cell(8) { end } else { cell(70) }
+}
+
+// In output mode the current line stays in the input window. Slot 62
+// holds the number of starts deferred from the previous read.
+fn select_masks(path: bytes, base: u64, size: u64, length: u64, sep: u64, nul: u64) -> u64 needs { native, stdout } {
+    let first = wrap_sub(base, cell(62));
+    let available = wrap_add(size, cell(62));
+    let end = wrap_add(base, size);
+
+    let offset = cell(33);
+    let start = cell(42);
+    // Only the first record in a read can exceed the limit.
+    if wrap_sub(end, start) > 4000000 {
+        let delimiter = packed_find(base, size, sep);
+        let last = if nul < delimiter { nul } else { delimiter };
+        check(wrap_sub(last, start) <= 4000000, "ogrep: record exceeds 4000000 bytes at offset", offset)
+    };
+    if nul < end && cell(38) == 0 {
+        set(38, wrap_add(wrap_add(offset, wrap_sub(nul, start)), 1));
+        set(52, 0)
+    };
+    if cell(26) == 1 && cell(34) > 0 { set(50, 1) };
+    let keep = tail_length(first, available, length, sep, nul < end);
+    let candidates = wrap_sub(available, keep);
+    let all = cell(31) == 1 || cell(22) == 1 || cell(26) == 1 || cell(38) != 0;
+    let invert = cell(2) == 1;
+    set(63, start);
+    set(64, if !all && cell(11) == 0 && cell(23) == 0 { 1 } else { 0 });
+    set(65, 10485760);
+    let from = if cell(64) == 1 && !invert {
+        sparse_prefix(first, candidates, length, sep, true)
+    } else {
+        first
+    };
+    let lines = cell(32);
+    let valid = wrap_sub(wrap_add(first, candidates), from);
+    let needle = cell(256) | wrap_mul(cell(257), 256);
+    let state = fold i in range(wrap_add(valid, 63) / 64) with total = cell(61) {
+        let pos = wrap_mul(i, 64);
+        let at = wrap_add(from, pos);
+        let rest = wrap_sub(valid, pos);
+        let width = if rest > 64 { 64 } else { rest };
+        let pair = if length == 1 {
+            packed_mask(at, width, needle)
+        } else {
+            packed_pair_mask(at, width, needle)
+        };
+        let hits = if pair == 0 || length <= 2 { pair } else { finish_mask(at, width, length, pair) };
+        let ends = packed_mask(at, width, sep) | if nul < end { packed_mask(at, width, 0) } else { 0 };
+        let carry = total & 1;
+        let remaining = wrap_sub(wrap_sub(ends, hits), carry);
+        let selected = ends & (remaining ^ ends);
+        let wanted = if all { ends } else { if invert { ends ^ selected } else { selected } };
+        if wanted != 0 && cell(39) == 0 {
+            emit_rows(path, at, ends, selected, wanted, wrap_add(lines, total / 2), offset)
+        };
+        if ends != 0 { set(63, wrap_sub(wrap_add(at, 64), leading_zeros(ends))) };
+        let next = if hits > ends { 1 } else { if hits == ends { carry } else { 0 } };
+        wrap_add(total & 18446744073709551614, wrap_mul(count_ones(ends), 2)) | next
+    };
+    if cell(65) > 10485760 { send(10485760, wrap_sub(cell(65), 10485760)) };
+    set(32, wrap_add(lines, state / 2));
+    set(33, wrap_add(offset, wrap_sub(cell(63), start)));
+    set(61, state & 1);
+    set(62, keep);
+    set(46, if (state & 1) != 0 { length } else { 0 });
+    cell(63)
+}
+
+fn indexed_rows(path: bytes, base: u64, n: u64, length: u64, separator: u64, binary: bool) -> u64 needs { native, stdout } {
     index_block(base, n, length, separator, binary, false, false);
     // When no option observes discarded rows we can derive their line
     // numbers and byte offsets from the block index without printing them.
@@ -76,11 +353,11 @@ fn read_block(path: bytes, n: u64, length: u64) -> unit needs { native, stdout }
     let next = fold i in range(cell(49)) with start = first {
         if cell(39) == 0 {
             let entry = cell(wrap_add(17000, i));
-            let at = entry & 4194303;
+            let at = entry & 16777215;
             let size = wrap_sub(at, start);
             let position = wrap_add(offset, wrap_sub(start, first));
             check(size <= 4000000, "ogrep: record exceeds 4000000 bytes at offset", position);
-            let tag = entry / 4194304;
+            let tag = entry / 16777216;
             if tag != skip {
                 if skip != 3 {
                     set(32, wrap_add(lines, i));
@@ -93,24 +370,52 @@ fn read_block(path: bytes, n: u64, length: u64) -> unit needs { native, stdout }
             start
         }
     };
+    if skip != 3 {
+        set(32, wrap_add(lines, cell(49)));
+        set(33, wrap_add(offset, wrap_sub(next, first)))
+    };
+    next
+}
+
+// Keep complete records in place, moving only an unfinished suffix when
+// the reader reaches the end of its four-million-byte workspace window.
+// Slots 42 and 43 are the first byte of the record and the read cursor.
+fn read_block(path: bytes, n: u64, length: u64) -> unit needs { native, stdout } {
+    let base = cell(43);
+    let separator = if cell(13) == 2 { 0 } else { 10 };
+    let binary = cell(14) == 0 && separator != 0;
+    let next = if length > 0 && length <= 32 {
+        let end = wrap_add(base, n);
+        let nul = if binary { packed_find(base, n, 0) } else { end };
+        // Keep the same binary-notice granularity as the 4096-byte reader.
+        let prefix = wrap_mul(wrap_sub(nul, base) / 4096, 4096);
+        if nul < end && prefix != 0 {
+            let boundary = wrap_add(base, prefix);
+            let next = select_masks(path, base, prefix, length, separator, boundary);
+            set(42, next);
+            if cell(39) == 0 {
+                select_masks(path, boundary, wrap_sub(n, prefix), length, separator, nul)
+            } else {
+                next
+            }
+        } else {
+            select_masks(path, base, n, length, separator, nul)
+        }
+    } else {
+        indexed_rows(path, base, n, length, separator, binary)
+    };
     let end = wrap_add(base, n);
     if cell(39) == 0 {
-        if skip != 3 {
-            set(32, wrap_add(lines, cell(49)));
-            set(33, wrap_add(offset, wrap_sub(next, first)))
-        };
         let pending = wrap_sub(end, next);
         check(pending <= 4000000, "ogrep: record exceeds 4000000 bytes at offset", cell(33));
-        if end > 4190208 {
+        if end > 9367552 {
             let retained = remembered();
             let keep = wrap_add(retained, pending);
             check(keep <= 4124672, "ogrep: before-context and record exceed window at offset", cell(33));
             let from = wrap_sub(next, retained);
-            for i in range(keep) {
-                set(wrap_add(65536, i), cell(wrap_add(from, i)))
-            };
-            set(42, wrap_add(65536, retained));
-            set(43, wrap_add(65536, keep))
+            let copy = packed_copy(5242880, from, keep);
+            set(42, wrap_add(5242880, retained));
+            set(43, wrap_add(5242880, keep))
         } else {
             set(42, next);
             set(43, end)
@@ -121,9 +426,9 @@ fn read_block(path: bytes, n: u64, length: u64) -> unit needs { native, stdout }
 // Zero is an EOF result. Retry interrupted reads, keeping all other
 // failures distinct from a stream ending without a final newline.
 fn receive(at: u64, count: u64) -> u64 needs { native, stdin } {
-    set(45, 4097);
-    while cell(45) == 4097 {
-        match read_cells(at, count) {
+    set(45, 33554433);
+    while cell(45) == 33554433 {
+        match packed_read(at, count) {
             ok(n) { set(45, n) }
             err(code) {
                 if code != 4 {
@@ -138,20 +443,55 @@ fn receive(at: u64, count: u64) -> u64 needs { native, stdin } {
 fn initial_read() -> u64 needs { native, stdin } {
     // A UTF-8 mark can arrive split across short reads. Only wait for
     // another byte if the bytes already buffered are a possible prefix.
-    let n = receive(65536, 3);
-    if n == 0 || cell(65536) != 239 {
+    let n = receive(5242880, 3);
+    if n == 0 || packed_get(5242880) != 239 {
         n
     } else {
-        let after = if n == 1 { wrap_add(n, receive(65537, 2)) } else { n };
-        let size = if after == 2 && cell(65537) == 187 {
-            wrap_add(after, receive(65538, 1))
+        let after = if n == 1 { wrap_add(n, receive(5242881, 2)) } else { n };
+        let size = if after == 2 && packed_get(5242881) == 187 {
+            wrap_add(after, receive(5242882, 1))
         } else {
             after
         };
-        if size == 3 && cell(65537) == 187 && cell(65538) == 191 {
-            receive(65536, 4096)
+        if size == 3 && packed_get(5242881) == 187 && packed_get(5242882) == 191 {
+            receive(5242880, 4096)
         } else {
             size
+        }
+    }
+}
+
+fn short_counts() -> unit needs { native, stdin } {
+    let length = cell(16);
+    let separator = if cell(13) == 2 { 0 } else { 10 };
+    let binary = cell(14) == 0 && separator != 0;
+    let invert = cell(2) == 1;
+    if cell(9) == 1 || cell(0) >= 3 { set(8, 1) };
+    set(48, initial_read());
+    while cell(48) != 0 && cell(34) < cell(8) {
+        let size = cell(48);
+        let end = wrap_add(5242880, size);
+        let nul = binary && packed_find(5242880, size, 0) < end;
+        let keep = tail_length(5242880, size, length, separator, nul);
+        if !invert && !nul {
+            let cursor = sparse_prefix(5242880, wrap_sub(size, keep), length, separator, false);
+            let bound = wrap_sub(end, keep);
+            if cursor < bound { count_masks(cursor, wrap_sub(bound, cursor), length, separator, false, false) }
+        } else {
+            count_masks(5242880, wrap_sub(size, keep), length, separator, nul, invert)
+        };
+        if cell(34) < cell(8) {
+            let last = packed_get(wrap_sub(end, 1));
+            let copied = packed_copy(5242880, wrap_sub(end, keep), keep);
+            let n = receive(wrap_add(5242880, keep), 131072);
+            if n == 0 {
+                if last != separator && (!nul || last != 0) && ((cell(61) == 1) != invert) {
+                    set(34, wrap_add(cell(34), 1))
+                };
+                set(48, 0)
+            } else {
+                set(48, wrap_add(keep, n))
+            }
         }
     }
 }
@@ -164,9 +504,9 @@ fn count_lines() -> unit needs { native, stdin } {
     if cell(9) == 1 || cell(0) >= 3 { set(8, 1) };
     set(48, initial_read());
     while cell(48) != 0 && cell(34) < cell(8) {
-        index_block(65536, cell(48), length, separator, binary, invert, true);
+        index_block(5242880, cell(48), length, separator, binary, invert, true);
         if cell(34) < cell(8) {
-            set(48, receive(65536, 4096))
+            set(48, receive(5242880, 4096))
         }
     };
     if cell(47) != 0 && ((cell(46) == length) != invert) && cell(34) < cell(8) {
@@ -177,16 +517,34 @@ fn count_lines() -> unit needs { native, stdin } {
 fn scan(path: bytes) -> unit needs { native, stdin, stdout } {
     let count_only = (cell(0) == 1 && cell(6) == 0) || cell(0) >= 3 || cell(9) == 1;
     let simple = cell(16) > 0 && cell(10) == 0 && cell(15) == 0;
+    // Four little-endian words hold the literal. The adjacent four masks
+    // discard any bytes beyond its end in an unaligned candidate load.
+    if simple && cell(16) > 2 && cell(16) <= 32 {
+        for i in range(cell(16)) {
+            let byte = packed_set(wrap_add(640, i), cell(wrap_add(256, i)));
+            let mask = packed_set(wrap_add(672, i), 255);
+        };
+
+        for i in range(wrap_sub(cell(16), 1)) {
+            let pair = cell(wrap_add(256, i)) | wrap_mul(cell(wrap_add(257, i)), 256);
+            set(wrap_add(128, i), pair)
+        }
+    };
     if count_only && simple && (cell(28) == 0 || cell(8) == 18446744073709551615) {
-        count_lines()
+        if cell(16) <= 32 && cell(26) == 0 {
+            short_counts()
+        } else {
+            count_lines()
+        }
     } else {
         let length = if simple && cell(0) == 0 && cell(5) == 0 && cell(6) == 0 { cell(16) } else { 0 };
-        set(42, 65536);
-        set(43, 65536);
+        let block = if length > 0 && length <= 32 && cell(31) == 0 && cell(26) == 0 { 65536 } else { 4096 };
+        set(42, 5242880);
+        set(43, 5242880);
         set(48, initial_read());
         while cell(48) != 0 && cell(39) == 0 {
             read_block(path, cell(48), length);
-            if cell(39) == 0 { set(48, receive(cell(43), 4096)) }
+            if cell(39) == 0 { set(48, receive(cell(43), block)) }
         };
         if cell(39) == 0 && cell(43) > cell(42) {
             record(path, cell(42), wrap_sub(cell(43), cell(42)), false, match_tag(cell(46), length))

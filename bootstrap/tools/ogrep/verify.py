@@ -2,6 +2,7 @@
 
 import os
 import random
+import select
 import shlex
 import subprocess
 import sys
@@ -127,6 +128,33 @@ def cases(modern):
     yield ["-c", "a" * 8191 + "b"], b"a" * 40000 + b"b\n"
     yield ["-bon", "--column", "needle"], b"x\n" * 100000 + b"a" * 3999994 + b"needle"
 
+    # A regular file fixes the read boundaries, including the initial
+    # three-byte BOM probe. Split each literal across a word, output
+    # block and count block, with near misses and an unterminated hit.
+    for length in (*range(1, 10), 15, 16, 17, 23, 24, 25, 31, 32, 33):
+        pattern = ("abababacd" * 4)[:length]
+        literal = pattern.encode()
+        partial = literal[:-1]
+        data = b"x\n\n"
+        for boundary in (64, 4096, 65536, 131072):
+            data += b"x" * (boundary + 3 - len(partial) - len(data))
+            data += literal + literal + b"\n" + partial + b"x\n"
+        Path("boundary.txt").write_bytes(data + literal)
+        for flags in ("-c", "-vc", "-nb", "-vnb", "-nC1", "-cm2"):
+            yield [flags, pattern, "boundary.txt"], b""
+
+    # Carry through all-one and all-zero words, a high bit at offset
+    # 63, several hits on one line, and every possible delimiter lane.
+    runs = b"xx\n" + b"a" * 256 + b"\n" * 192 + b"x" * 62 + b"aa\n" + b"ab\n" * 95 + b"a"
+    for ending, flags in ((b"\n", []), (b"\0", ["--null-data"])):
+        for mode in ("-c", "-vc", "-nb", "-vnb", "-nbm1", "-cvl"):
+            yield [*flags, mode, "a"], runs.replace(b"\n", ending)
+    for flags in ("-c", "-vc", "-nb", "-vnb", "-n --passthru"):
+        yield ["-a", *flags.split(), "aa"], runs.replace(b"x", b"\0")
+    yield ["-nb", "needle"], b"x" * 3999994 + b"needle\n" + b"needle\n" * 500
+    yield ["-vnb", "needle"], b"xx\n" + b"\n" * 8192 + b"nee"
+    yield ["-nb", "needle"], b"xxx" + b"\n" * 150000 + b"a" * 3950000 + b"needle"
+
     for name in ("records.txt", "space here.txt"):
         for flags in ("-F", "-nH", "-H0c", "-Hnbo", "-l0", "-v", "-i --column"):
             yield [*flags.split(), "aa", name], b"stdin is different\n"
@@ -187,6 +215,25 @@ def live(command):
                 if proc.poll() is None:
                     proc.kill()
 
+    # A complete line must be visible before asking for more data, even
+    # when the block ends inside the next match and the pipe stays open.
+    with subprocess.Popen([*command, "-nm3", "needle"], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+        try:
+            for line, chunk in enumerate((b"needle\nnee", b"dle\nn", b"eedle\n"), 1):
+                proc.stdin.write(chunk)
+                proc.stdin.flush()
+                if not select.select([proc.stdout], [], [], 5)[0]:
+                    raise AssertionError(("output delayed", line))
+                actual = proc.stdout.readline()
+                if actual != f"{line}:needle\n".encode():
+                    raise AssertionError((line, actual))
+            if proc.wait(timeout=5) or proc.stdout.read():
+                raise AssertionError(("unexpected pipe result", proc.returncode))
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+
 
 def verify(command):
     reference = [os.getenv("RG", "rg"), "--no-config", "-F"]
@@ -204,6 +251,7 @@ def verify(command):
         (["-e", "a", "-e", "b"], b"a\n", b"expected one literal"),
         (["a", "records.txt", "records.txt"], b"", b"expected at most one path"),
         (["q"], b"q" * 4000001, b"record exceeds"),
+        (["needle"], b"x" * 4000001 + b"\nneedle\n", b"record exceeds"),
         (["-B4097", "x"], b"x", b"before-context exceeds"),
         (["-B2", "x"], b"q" * 2500000 + b"\n" + b"q" * 2000000, b"exceed window"),
     ):
@@ -211,7 +259,7 @@ def verify(command):
         if status != 2 or out or error not in err:
             raise AssertionError((args[:1], status, out[:100], err[:100]))
     live(command)
-    print(f"ogrep {Path(command[-1]).name}: {i} rg {version} comparisons, 6 limit and 6 live pipe checks passed")
+    print(f"ogrep {Path(command[-1]).name}: {i} rg {version} comparisons, 7 limit and 7 live pipe checks passed")
 
 
 if __name__ == "__main__":
