@@ -591,3 +591,28 @@ fn status_codes_fit_the_os_abi() {
         );
     }
 }
+#[test]
+fn a_dynamic_filter_never_crosses_a_line_or_hoists_its_own_input() {
+    let tmp = tempdir().unwrap();
+    let exe = tmp.path().join("filter");
+    build(
+        r#"fn main()->unit needs{args,stdin,stdout}{
+        let pat=arg(0);
+        for line in lines(){if contains(line,pat){print(line)}}
+    }"#,
+        &exe,
+        false,
+    );
+    let data = b"a\nb\nab\nabb\n";
+    assert!(pipe_args(&exe, &["a\nb"], data).stdout.is_empty());
+    assert_eq!(pipe_args(&exe, &["ab"], data).stdout, b"ab\nabb\n");
+    assert_eq!(pipe_args(&exe, &[""], data).stdout, data);
+    build(
+        r#"fn main()->unit needs{stdin,stdout}{
+        for line in lines(){if contains(line,line){print(line)}}
+    }"#,
+        &exe,
+        false,
+    );
+    assert_eq!(filter_input(&exe, data).stdout, data);
+}

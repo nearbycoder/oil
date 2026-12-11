@@ -120,7 +120,7 @@ struct Emitter<'a> {
     serial: usize,
 }
 
-// Fuse a pure literal filter with its input iterator only when skipping a
+// Fuse a loop-invariant byte pattern with its input iterator only when skipping a
 // nonmatch cannot discard work, effects or an accumulator update.
 fn filter<'a>(item: &str, acc: Option<&str>, body: &'a Expr) -> Option<(&'a Expr, &'a Expr)> {
     let Kind::Block(stmts, tail) = &body.kind else {
@@ -135,7 +135,11 @@ fn filter<'a>(item: &str, acc: Option<&str>, body: &'a Expr) -> Option<(&'a Expr
     if !stmts.is_empty()
         || name != "contains"
         || !matches!(&args[0].kind,Kind::Var(s) if s==item)
-        || !matches!(&args[1].kind, Kind::Bytes(s) if s.len()>=2 && !s.contains('\n'))
+        || !match &args[1].kind {
+            Kind::Bytes(_) => true,
+            Kind::Var(s) => s != item && Some(s.as_str()) != acc,
+            _ => false,
+        }
     {
         return None;
     }
@@ -267,7 +271,7 @@ impl Emitter<'_> {
                         {
                             inner = yes;
                             format!(
-                                "while (o_lines_filter(&it{id}, &v_{item}, {})) {{",
+                                "o_bytes pattern{id} = {}; o_bool fast{id} = o_can_filter(pattern{id}); while (o_lines_filter(&it{id}, &v_{item}, pattern{id}, fast{id})) {{",
                                 self.expr(needle)
                             )
                         } else {

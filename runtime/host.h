@@ -98,7 +98,16 @@ __attribute__((target("avx2"))) static size_t o_candidate(const unsigned char *p
     return i;
 }
 #endif
-static o_bool o_lines_filter(o_lines *it, o_bytes *out, o_bytes pattern) {
+static o_bool o_can_filter(o_bytes pattern) {
+    return pattern.n >= 2 && !memchr(pattern.p, '\n', pattern.n);
+}
+static o_bool o_lines_filter(o_lines *it, o_bytes *out, o_bytes pattern, o_bool fast) {
+    if (!fast) {
+        while (o_lines_next(it, out))
+            if (o_contains(*out, pattern))
+                return 1;
+        return 0;
+    }
     for (;;) {
         const unsigned char *p = it->buf + it->pos;
         size_t n = it->end - it->pos, skip = 0;
@@ -106,7 +115,7 @@ static o_bool o_lines_filter(o_lines *it, o_bytes *out, o_bytes pattern) {
         if (pattern.n >= 2 && __builtin_cpu_supports("avx2"))
             skip = o_candidate(p, n, pattern);
 #endif
-        // The compiler excludes patterns containing LF. On a complete match
+        // The loop preheader excludes patterns containing LF. On a complete match
         // the line's start is needed only if the body actually reads it.
         if (pattern.n <= n - skip && o_prefix(p + skip, pattern)) {
             size_t past = skip + pattern.n;
