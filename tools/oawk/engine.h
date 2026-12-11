@@ -23,7 +23,8 @@ typedef struct {
 typedef struct aw_var {
     const char *name;
     aw_value value;
-    struct aw_var *next;
+    struct aw_var *next, *bucket, *items, *sibling, *owner;
+    size_t size;
 } aw_var;
 typedef struct aw_node {
     int op;
@@ -67,11 +68,16 @@ enum {
     AW_IF,
     AW_NEXT,
     AW_EXIT,
-    AW_CONCAT
+    AW_CONCAT,
+    AW_ARRAY,
+    AW_FORIN,
+    AW_CALL,
+    AW_PRINTF
 };
 static struct {
     aw_block *code, *temp;
     aw_node *rules, *regexes;
+    aw_var *buckets[1021];
     int skipping, done, exit_status;
     aw_var *vars, *fs, *ofs, *ors, *nr, *fnr, *nf, *filename;
     const char *cursor, *word;
@@ -439,6 +445,22 @@ static aw_node *aw_expr(int min) {
     else if (aw.token == AW_WORD) {
         n->var = aw_lookup(n->word);
         aw_next();
+        if (aw_take('[')) {
+            n->op = AW_ARRAY;
+            n->a = aw_expr(1);
+            aw_need(']');
+        } else if (aw.token == '(' || !strcmp(n->word, "length")) {
+            n->op = AW_CALL;
+            n->var = NULL;
+            if (aw_take('(') && !aw_take(')')) {
+                n->a = aw_expr(1);
+                if (aw_take(','))
+                    n->b = aw_expr(1);
+                if (aw_take(','))
+                    n->c = aw_expr(1);
+                aw_need(')');
+            }
+        }
     } else if (aw.token == AW_LITERAL || aw.token == AW_NUMBER)
         aw_next();
     else if (aw_take('$'))
@@ -488,7 +510,27 @@ static aw_node *aw_stmt(void) {
     if (++aw.depth > 80)
         aw_fail("statement too deep");
     aw_node *stmt;
-    if (aw_keyword("if")) {
+    if (aw_keyword("for")) {
+        aw_next();
+        aw_need('(');
+        stmt = aw_new(AW_FORIN);
+        if (aw.token != AW_WORD)
+            aw_fail("expected key");
+        stmt->var = aw_lookup(aw.word);
+        aw_next();
+        if (!aw_keyword("in"))
+            aw_fail("expected key in array");
+        aw_next();
+        if (aw.token != AW_WORD)
+            aw_fail("expected array");
+        stmt->a = aw_new(AW_WORD);
+        stmt->a->var = aw_lookup(aw.word);
+        aw_next();
+        aw_need(')');
+        while (aw_take(';')) {
+        }
+        stmt->b = aw_stmt();
+    } else if (aw_keyword("if")) {
         stmt = aw_new(AW_IF);
         aw_next();
         aw_need('(');
@@ -522,9 +564,10 @@ static aw_node *aw_stmt(void) {
             stmt->a = aw_expr(1);
     } else if (aw.token == '{')
         stmt = aw_block_parse();
-    else if (aw_keyword("print")) {
+    else if (aw_keyword("print") || aw_keyword("printf")) {
+        stmt = aw_new(aw_keyword("printf") ? AW_PRINTF : AW_PRINT);
         aw_next();
-        stmt = aw_new(AW_PRINT);
+        int parenthesized = stmt->op == AW_PRINTF && aw_take('(');
         aw_node **arg = &stmt->a;
         if (aw.token != ';' && aw.token != '}') {
             do {
@@ -532,6 +575,8 @@ static aw_node *aw_stmt(void) {
                 arg = &(*arg)->next;
             } while (aw_take(','));
         }
+        if (parenthesized)
+            aw_need(')');
     } else
         stmt = aw_expr(1);
     aw.depth--;
@@ -546,7 +591,8 @@ static aw_node *aw_block_parse(void) {
         aw_node *stmt = aw_stmt();
         *tail = stmt;
         tail = &stmt->next;
-        if (stmt->op != AW_IF && stmt->op != AW_LIST && aw.token != '}' && !aw_take(';'))
+        if (stmt->op != AW_FORIN && stmt->op != AW_IF && stmt->op != AW_LIST && aw.token != '}' &&
+            !aw_take(';'))
             aw_fail("expected statement separator");
     }
     aw_next();
@@ -617,6 +663,80 @@ static aw_value aw_eval(aw_node *n) {
     aw.depth--;
     return result;
 }
+// One hash table per execution, with a separate iteration chain per array.
+static aw_var *aw_slot(aw_node *n) {
+    if (n->op == AW_WORD)
+        return n->var;
+    if (n->op != AW_ARRAY)
+        aw_fail("expected a variable");
+    const char *key = aw_text(aw_eval(n->a));
+    unsigned h = 2166136261u;
+    for (const unsigned char *p = (const unsigned char *)key; *p; p++)
+        h = (h ^ *p) * 16777619u;
+    aw_var **bucket = &aw.buckets[h % 1021];
+    for (aw_var *var = *bucket; var; var = var->bucket)
+        if (var->owner == n->var && !strcmp(key, var->name))
+            return var;
+    aw_var *item = aw_alloc(&aw.code, sizeof(*item));
+    *item = (aw_var){.name = aw_copy(&aw.code, key, strlen(key)),
+                     .owner = n->var,
+                     .sibling = n->var->items,
+                     .bucket = *bucket};
+    n->var->items = item;
+    n->var->size++;
+    *bucket = item;
+    return item;
+}
+static aw_value aw_call(aw_node *n) {
+    const char *fn = n->word;
+    if (!strcmp(fn, "length") && !n->b) {
+        if (n->a && n->a->op == AW_WORD && n->a->var->size)
+            return aw_num(n->a->var->size);
+        return aw_num(strlen(n->a ? aw_text(aw_eval(n->a)) : aw_record()));
+    }
+    if (!n->a)
+        aw_fail("function requires an argument");
+    aw_value v = aw_eval(n->a);
+    if (!n->b) {
+        if (!strcmp(fn, "int"))
+            return aw_num(trunc(aw_double(v)));
+        if (!strcmp(fn, "sqrt"))
+            return aw_num(sqrt(aw_double(v)));
+        if (!strcmp(fn, "sin"))
+            return aw_num(sin(aw_double(v)));
+        if (!strcmp(fn, "cos"))
+            return aw_num(cos(aw_double(v)));
+        if (!strcmp(fn, "exp"))
+            return aw_num(exp(aw_double(v)));
+        if (!strcmp(fn, "log"))
+            return aw_num(log(aw_double(v)));
+        if (!strcmp(fn, "tolower") || !strcmp(fn, "toupper")) {
+            const char *raw = aw_text(v);
+            char *s = aw_copy(&aw.temp, raw, strlen(raw));
+            for (char *p = s; *p; p++)
+                *p = fn[2] == 'l' ? tolower((unsigned char)*p) : toupper((unsigned char)*p);
+            return aw_str(s);
+        }
+    } else {
+        const char *s = aw_text(v);
+        aw_value arg = aw_eval(n->b);
+        if (!strcmp(fn, "index") && !n->c) {
+            const char *p = strstr(s, aw_text(arg));
+            return aw_num(p ? p - s + 1 : 0);
+        }
+        if (!strcmp(fn, "substr")) {
+            double start = trunc(aw_double(arg)) - 1;
+            size_t len = strlen(s);
+            size_t pos = start > 0 && start < len ? (size_t)start : start >= len ? len : 0;
+            double count = n->c ? trunc(aw_double(aw_eval(n->c))) : len;
+            size_t size = count > 0 && count < len - pos ? (size_t)count
+                          : count >= len - pos           ? len - pos
+                                                         : 0;
+            return aw_str(aw_copy(&aw.temp, s + pos, size));
+        }
+    }
+    aw_fail("unknown function or incorrect argument count");
+}
 static aw_value aw_eval_body(aw_node *n) {
     switch (n->op) {
     case AW_REGEX:
@@ -682,8 +802,11 @@ static aw_value aw_eval_body(aw_node *n) {
         return aw_num(strtod(n->word, NULL));
     case AW_LITERAL:
         return aw_str(n->word);
+    case AW_CALL:
+        return aw_call(n);
+    case AW_ARRAY:
     case AW_WORD: {
-        aw_value v = n->var->value;
+        aw_value v = aw_slot(n)->value;
         if (v.text)
             v.text = aw_copy(&aw.temp, v.text, strlen(v.text));
         return v;
@@ -695,9 +818,7 @@ static aw_value aw_eval_body(aw_node *n) {
     case AW_DEC:
     case AW_PREINC:
     case AW_PREDEC: {
-        aw_var *var = n->a->var;
-        if (!var)
-            aw_fail("increment requires variable");
+        aw_var *var = aw_slot(n->a);
         double prev = aw_double(var->value);
         aw_set(var, aw_num(prev + (n->op == AW_INC || n->op == AW_PREINC ? 1 : -1)));
         return n->op == AW_INC || n->op == AW_DEC ? aw_num(prev) : var->value;
@@ -710,7 +831,7 @@ static aw_value aw_eval_body(aw_node *n) {
     case AW_SETMOD:
     case AW_SETPOW: {
         aw_value right = aw_eval(n->b);
-        aw_var *var = n->a->var;
+        aw_var *var = aw_slot(n->a);
         if (n->op != '=')
             right =
                 aw_arithmetic("+-*/%^"[n->op - AW_SET], aw_double(var->value), aw_double(right));
@@ -737,9 +858,80 @@ static aw_value aw_eval_body(aw_node *n) {
         aw_fail("unknown expression");
     }
 }
+// Parse and validate one conversion at a time. Pointer conversions, length
+// modifiers, positional arguments and unbounded widths never reach stdio.
+static void aw_printf(aw_node *arg) {
+    if (!arg)
+        aw_fail("missing format");
+    const char *format = aw_text(aw_eval(arg));
+    for (const char *p = format; *p;) {
+        if (*p != '%') {
+            putchar(*p++);
+            continue;
+        }
+        const char *start = p++;
+        if (*p == '%') {
+            putchar('%');
+            p++;
+            continue;
+        }
+        p += strspn(p, "-+ #0");
+        for (int part = 0; part < 2; part++) {
+            unsigned width = 0;
+            while (isdigit((unsigned char)*p)) {
+                width = width * 10 + (*p++ - '0');
+                if (width > 65536)
+                    aw_fail("field width too large");
+            }
+            if (part || *p != '.')
+                break;
+            p++;
+        }
+        if (!*p || !strchr("sdifegEGFcouxX", *p) || p - start > 30)
+            aw_fail("unsupported printf conversion");
+        char spec[32];
+        char type = *p++;
+        memcpy(spec, start, p - start);
+        spec[p - start] = 0;
+        arg = arg->next;
+        if (!arg)
+            aw_fail("too few printf arguments");
+        aw_value value = aw_eval(arg);
+        double num = aw_double(value);
+        if (type == 's')
+            printf(spec, aw_text(value));
+        else if (strchr("fegEGF", type))
+            printf(spec, num);
+        else if (type == 'c' && !aw_numeric(value))
+            putchar((unsigned char)*aw_text(value));
+        else {
+            if (!isfinite(num))
+                aw_fail("invalid integer");
+            int integer =
+                (int)(unsigned)fmod(fmod(trunc(num), 4294967296.0) + 4294967296.0, 4294967296.0);
+            if (strchr("dic", type))
+                printf(spec, integer);
+            else
+                printf(spec, (unsigned)integer);
+        }
+    }
+    if (ferror(stdout))
+        aw_fail("output error");
+}
 static void aw_exec(aw_node *n) {
     if (!n || aw.skipping)
         return;
+    if (n->op == AW_PRINTF) {
+        aw_printf(n->a);
+        return;
+    }
+    if (n->op == AW_FORIN) {
+        for (aw_var *entry = n->a->var->items; entry && !aw.skipping; entry = entry->sibling) {
+            aw_set(n->var, aw_input(entry->name));
+            aw_exec(n->b);
+        }
+        return;
+    }
     if (n->op == AW_IF) {
         aw_exec(aw_truth(aw_eval(n->a)) ? n->b : n->c);
         return;
@@ -881,8 +1073,10 @@ static o_num o_awk_input(o_bytes path) {
     return 0;
 }
 static o_num o_awk_finish(void) {
-    if (aw.ready && !aw.error && !setjmp(aw.abort))
-        aw_run(AW_END);
+    if (aw.ready && !aw.error) {
+        if (!setjmp(aw.abort))
+            aw_run(AW_END);
+    }
     int status = aw.error ? aw.error : aw.exit_status;
     for (aw_node *r = aw.regexes; r; r = r->release)
         regfree(r->pattern);
@@ -894,6 +1088,9 @@ static o_num o_awk_finish(void) {
     }
     for (aw_var *v = aw.vars; v; v = v->next)
         free((void *)v->value.text);
+    for (size_t i = 0; i < 1021; i++)
+        for (aw_var *v = aw.buckets[i]; v; v = v->bucket)
+            free((void *)v->value.text);
     free(aw.line);
     free(aw.fields);
     free(aw.program);

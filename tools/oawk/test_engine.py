@@ -33,6 +33,12 @@ CASES = [
     (['$1 !~ "z" && $1 > "a" { n++ } END {print n}'], "a\nb\nz\n"),
     (["NR==2 {exit 7} END {print NR}"], "a\nb\nc\n"),
     (["!/^#/ && NF"], "# red\ncode\n\n"),
+    (['{ a[$1]+=$2 } END { print a["red"],a["blue"],length(a) }'], "red 4\nblue 2\nred 3\n"),
+    (["{ a[$1]++ } END { for(k in a) total+=a[k]; print total }"], "a\nb\na\nb\n"),
+    (['{print length($1),toupper($1),tolower($2),substr($1,2,2),index($1,"c")}'], "abc Hi\n"),
+    (["length > 3 {print length()}"], "abc\nabcdef\n"),
+    (['{ printf "%s %04d %.2f%%\\n", $1, NR, $2/3 }'], "joe 7\nada 8\n"),
+    (['BEGIN {printf("%d %g %s\\n",int(3.2),sqrt(16),"done")}'], ""),
 ]
 
 
@@ -54,7 +60,13 @@ def check():
             ],
             check=True,
         )
-        for args, data in CASES:
+        script = Path(tmp) / "select.awk"
+        left, right = Path(tmp) / "left", Path(tmp) / "right"
+        script.write_text("{print FILENAME,FNR,NR,key,$1}")
+        left.write_text("one\ntwo\n")
+        right.write_text("three\n")
+        extra = [(["-f", str(script), str(left), "key=42", str(right)], "")]
+        for args, data in CASES + extra:
             replies = []
             for command in ("gawk", exe):
                 result = subprocess.run(
@@ -70,7 +82,7 @@ def check():
                 replies.append((result.returncode, result.stdout))
             if replies[0] != replies[1]:
                 raise AssertionError((args, replies, result.stderr))
-    print(f"oawk host matches gawk in {len(CASES)} cases")
+    print(f"oawk host matches gawk in {len(CASES) + len(extra)} cases")
 
 
 if __name__ == "__main__":
