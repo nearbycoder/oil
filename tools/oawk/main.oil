@@ -1,0 +1,36 @@
+extern fn awk_init(program: bytes) -> u64 needs { native };
+extern fn awk_input(path: bytes) -> u64 needs { native };
+extern fn awk_finish() -> u64 needs { native };
+fn run(program: bytes, first: u64) -> u64 needs { args, fs, stdin, stdout, native } {
+    let init = awk_init(program);
+    if init == 0 && first == argc() {
+        awk_input("-")
+    } else {
+        fold i in range(argc()) with status = init {
+            if status == 0 && i >= first {
+                awk_input(arg(i))
+            } else {
+                status
+            }
+        }
+    }
+}
+
+fn main() -> u64[0..=255] needs { args, fs, stdin, stdout, native } {
+    let status = if argc() == 0 {
+        2
+    } else {
+        run(arg(0), 1)
+    };
+    let finished = awk_finish();
+    let code = if finished != 0 {
+        finished
+    } else {
+        status
+    };
+    if code <= 255 {
+        code
+    } else {
+        2
+    }
+}
