@@ -270,6 +270,50 @@ def verify(binary):
         check("--sort=modified", "-n", "one", "sub")
         check("--sortr", "modified", "-l", "one", "sub", "more")
         check("--sort=invalid", "one", "sub")
+        # --in and --in0 arrived in ripgrep 16. Preserve literal names,
+        # ordering among positionals and preflight failures before output.
+        if b"--in=INPUTFILE" in subprocess.check_output(["rg", "--no-config", "--help"]):
+            (root / "line\nbreak").write_text("one\n")
+            (root / "odd\udcff").write_text("one\n")
+            lists = {
+                "paths": b"data file\nmore\n",
+                "single": b"data file",
+                "last": b"more\n",
+                "blank": b"\n",
+                "blanks": b"\nmore\n\n",
+                "missing-path": b"more\nmissing\ndata file\n",
+                "dash": b"-\n",
+                "duplicate": b"-\n-\n",
+                "literal": b"--name\ndata file\nodd\xff\n",
+                "paths0": b"more\0line\nbreak\0data file\0",
+                "crlf": b"data file\r\nmore\r\n",
+                "partial": b"more\r",
+                "mixed": b"more\0data file\n",
+            }
+            for name, contents in lists.items():
+                (root / name).write_bytes(contents)
+            for name in [*lists, "empty", "missing"]:
+                check("one", "--in", name)
+                check("--files", "--in=" + name)
+            for args in [
+                ["--in", "single", "one"], ["--in", "paths", "one", "more"],
+                ["--in", "paths"], ["--in", "single", "-e", "one"],
+                ["one", "more", "--in", "single", "--in", "last", "more"],
+                ["one", "more", "--in", "missing"], ["one", "--in", "empty", "more"],
+                ["--files", "--in", "single", "--in0", "paths0"],
+                ["--files", "--in0", "empty"], ["--in", "-", "one"],
+                ["--in", "-", "one", "-"], ["--files", "--in", "-", "--in", "-"],
+                ["--in", "-", "-f", "-"], ["--in", "single", "-f", "-"],
+                ["--in", "paths", "-f", "-"], ["--in0=paths0", "one"],
+                ["--in", "dash", "one", "more"], ["--in", "single", "one", "-"],
+                ["--in", "single", "one", "--in", "dash"],
+                ["--in", "single", "--", "one", "--name"],
+                ["--in", "paths", "--sortr=path", "--files", "more"],
+            ]:
+                check(*args, data=b"more\ndata file\n")
+            check("--in0", "-", "--files", "-0", data=b"more\0line\nbreak\0")
+            check("--in0", "-", "one", data=b"line\nbreak\0more")
+            check("--in", "-", "one", data=b"-\n")
         print(f"{count} ogrep CLI parity checks passed")
 
 

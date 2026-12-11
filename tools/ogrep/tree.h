@@ -193,8 +193,16 @@ typedef struct {
     o_bool timed, implicit, filename;
 } ot_operand;
 
+typedef struct ot_list {
+    struct ot_list *next;
+    char **paths;
+    size_t count, capacity;
+} ot_list;
+
 static struct {
     ot_arg *first, *last;
+    ot_list *lists, *tail, *pending;
+    o_num listed, stdins;
     ot_operand *operands;
     size_t length, allocated;
     ot_definition *catalog;
@@ -920,6 +928,73 @@ static o_num o_tree_option(o_bytes name, o_bytes value) {
     return 0;
 }
 
+// --in and --in0 have to be expanded before choosing whether to display
+// filenames, but their operands retain their position among other paths.
+static o_num o_tree_read_list(o_bytes path, o_bool nul) {
+    if (ot.initialized)
+        return og_error("read file lists before traversal");
+    ot_list *list = calloc(1, sizeof *list);
+    if (!list)
+        return og_error("allocation failed");
+    if (ot.tail)
+        ot.tail->next = list;
+    else
+        ot.lists = list;
+    ot.tail = list;
+    FILE *file = og_open(path);
+    if (!file)
+        return 2;
+    if (file == stdin)
+        ot.stdins++;
+    char *line = NULL;
+    size_t cap = 0;
+    int sep = nul ? 0 : '\n';
+    ssize_t length;
+    while ((length = getdelim(&line, &cap, sep, file)) >= 0) {
+        size_t n = length;
+        if (n && line[n - 1] == sep) {
+            n--;
+            if (!nul && n && line[n - 1] == '\r')
+                n--;
+        }
+        if (memchr(line, 0, n)) {
+            og_error("NUL byte in --in path list, use --in0");
+            break;
+        }
+        if (list->count == list->capacity) {
+            if (list->count > PTRDIFF_MAX / sizeof *list->paths / 2) {
+                og_error("too many listed paths");
+                break;
+            }
+            size_t next = list->count ? list->count * 2 : 16;
+            char **paths = realloc(list->paths, next * sizeof *paths);
+            if (!paths) {
+                og_error("allocation failed");
+                break;
+            }
+            list->paths = paths;
+            list->capacity = next;
+        }
+        char *name = strndup(line, n);
+        if (!name) {
+            og_error("allocation failed");
+            break;
+        }
+        list->paths[list->count++] = name;
+        ot.listed++;
+        if (n == 1 && *name == '-')
+            ot.stdins++;
+    }
+    if (!feof(file) && !og.failed)
+        og_error("cannot read path list");
+    free(line);
+    if (file != stdin)
+        fclose(file);
+    return og.failed ? 2 : 0;
+}
+
+static o_num o_tree_list_count(o_bool stdin_only) { return stdin_only ? ot.stdins : ot.listed; }
+
 static o_num o_tree_init(void) {
     if (ot.initialized || og.failed)
         return og_error("invalid traversal state");
@@ -932,6 +1007,7 @@ static o_num o_tree_init(void) {
         return og_error("allocation failed");
     if (ot_apply())
         return 2;
+    ot.pending = ot.lists;
     ot.initialized = 1;
     if (ot.list_types) {
         ot_list_types();
@@ -1155,7 +1231,21 @@ static o_num ot_walk(o_bytes path, o_bool implicit) {
 
 static o_num o_tree_input(o_bytes path) { return ot_walk(path, 0); }
 
+static o_num o_tree_input_list(void) {
+    ot_list *list = ot.pending;
+    if (!ot.initialized || !list)
+        return og_error("missing path list");
+    ot.pending = list->next;
+    for (size_t i = 0; i < list->count && !(og.quiet && og.hit); i++) {
+        const char *path = list->paths[i];
+        o_tree_input((o_bytes){(const unsigned char *)path, strlen(path)});
+    }
+    return 0;
+}
+
 static o_num o_tree_default(void) {
+    if (ot.lists && !ot.list_types)
+        return og_error("expected at least one path from --in or --in0");
     // A pipe, regular file or socket supplies data. An inherited terminal
     // or /dev/null leaves ripgrep's default directory search enabled.
     struct stat st;
@@ -1177,6 +1267,14 @@ static o_num o_tree_finish(void) {
         free(item->path);
     }
     free(ot.operands);
+    while (ot.lists) {
+        ot_list *list = ot.lists;
+        ot.lists = list->next;
+        for (size_t i = 0; i < list->count; i++)
+            free(list->paths[i]);
+        free(list->paths);
+        free(list);
+    }
     while (ot.first) {
         ot_arg *item = ot.first;
         ot.first = item->next;

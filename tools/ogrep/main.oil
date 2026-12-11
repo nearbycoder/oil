@@ -2,6 +2,9 @@ record Scan(next: u64, literal: bool, explicit: bool, first: u64, operands: u64,
 extern fn tree_option(name: bytes, value: bytes) -> u64 needs { native };
 extern fn tree_init() -> u64 needs { native };
 extern fn tree_input(path: bytes) -> u64 needs { native };
+extern fn tree_read_list(file: bytes, nul: bool) -> u64 needs { native, stdin, fs };
+extern fn tree_list_count(stdin_only: bool) -> u64 needs { native };
+extern fn tree_input_list() -> u64 needs { native, stdin, stdout, fs };
 extern fn tree_default() -> u64 needs { native };
 extern fn tree_finish() -> u64 needs { native };
 // The host retains errors across inputs and handles quiet-mode success.
@@ -29,10 +32,14 @@ fn numeric(name: bytes) -> bool {
     context_count(name) || equal(name, "max-count") || equal(name, "max-columns") || equal(name, "max-depth") || equal(name, "threads")
 }
 
+fn path_list(name: bytes) -> bool {
+    equal(name, "in") || equal(name, "in0")
+}
+
 fn path_value(name: bytes) -> bool {
     let selection = equal(name, "glob") || equal(name, "glob-not") || equal(name, "iglob") || equal(name, "ignore-file") || equal(name, "max-filesize");
     let types = equal(name, "type") || equal(name, "type-not") || equal(name, "type-add") || equal(name, "type-clear");
-    selection || types || equal(name, "sort") || equal(name, "sortr")
+    selection || types || path_list(name) || equal(name, "sort") || equal(name, "sortr")
 }
 
 fn takes_value(name: bytes) -> bool {
@@ -116,7 +123,7 @@ fn configure(s: Scan, name: bytes, raw: bytes) -> bool needs { native } {
     }
 }
 
-fn option(s: Scan, i: u64, name: bytes, suffix: bytes, apply: bool) -> Scan needs { args, native } {
+fn option(s: Scan, i: u64, name: bytes, suffix: bytes, apply: bool) -> Scan needs { args, native, stdin, stdout, fs } {
     let required = takes_value(name);
     let separate = required && len(suffix) == 0;
     let following = sat_add(i, 1);
@@ -144,14 +151,24 @@ fn option(s: Scan, i: u64, name: bytes, suffix: bytes, apply: bool) -> Scan need
     // Defer -I so even a later --vimgrep respects it. A later -H cancels it.
     let hide = equal(name, "no-filename");
     let hide_name = hide || (s.hide_name && !equal(name, "with-filename"));
-    let accepted = valid && (!apply || hide || equal(name, "no-config") || configure(s, name, value));
+    // Read lists before printing so errors and duplicate stdin use are caught
+    // up front. The replay pass expands each list exactly where it appeared.
+    let accepted = if valid && path_list(name) {
+        if apply {
+            tree_read_list(value, equal(name, "in0")) == 0
+        } else {
+            tree_input_list() == 0
+        }
+    } else {
+        valid && (!apply || hide || equal(name, "no-config") || configure(s, name, value))
+    };
     let explicit = s.explicit || pattern_option(name) || equal(name, "files") || equal(name, "type-list");
     let before = equal(name, "before-context") || (s.before && !equal(name, "passthru"));
     let after = equal(name, "after-context") || (s.after && !equal(name, "passthru"));
     Scan(next, false, explicit, s.first, s.operands, stdins, hide_name, before, after, accepted)
 }
 
-fn cluster(s: Scan, i: u64, flags: bytes, apply: bool) -> Scan needs { args, native } {
+fn cluster(s: Scan, i: u64, flags: bytes, apply: bool) -> Scan needs { args, native, stdin, stdout, fs } {
     fold j in range(len(flags)) with current = s {
         if !current.valid || current.next > i {
             current
@@ -168,7 +185,7 @@ fn cluster(s: Scan, i: u64, flags: bytes, apply: bool) -> Scan needs { args, nat
     }
 }
 
-fn parse_option(s: Scan, i: u64, word: bytes, apply: bool) -> Scan needs { args, native } {
+fn parse_option(s: Scan, i: u64, word: bytes, apply: bool) -> Scan needs { args, native, stdin, stdout, fs } {
     if equal(word, "--") {
         Scan(i, true, s.explicit, s.first, s.operands, s.stdins, s.hide_name, s.before, s.after, true)
     } else {
@@ -231,13 +248,14 @@ fn main() -> u64[0..=2] needs { args, native, stdin, stdout, fs } {
     } else {
         args.first
     };
-    let paths = if args.explicit {
+    let positional = if args.explicit {
         args.operands
     } else {
         sat_sub(args.operands, 1)
     };
+    let paths = sat_add(positional, tree_list_count(false));
     // A positional "-" pattern consumes no input. Both -f - and a "-" path do.
-    let stdins = sat_sub(args.stdins, count_stdin(0, arg(pattern)));
+    let stdins = sat_add(sat_sub(args.stdins, count_stdin(0, arg(pattern))), tree_list_count(true));
     let valid = args.valid && (stdins == 0 || (stdins == 1 && paths != 0));
     let configured = valid && (pattern == argc() || tree_option("regexp", arg(pattern)) == 0);
     let ready = configured && filenames(args.hide_name, paths) && tree_init() == 0;

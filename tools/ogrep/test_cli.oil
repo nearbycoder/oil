@@ -25,3 +25,7 @@ fn test_path_options() -> bool {
 fn test_encoding_options() -> bool {
     equal(short_name("E"), "encoding") && takes_value(short_name("E")) && !takes_value("no-encoding")
 }
+
+fn test_path_lists() -> bool {
+    takes_value("in") && takes_value("in0") && path_list("in0") && !path_list("file") && !path_list("regexp")
+}
