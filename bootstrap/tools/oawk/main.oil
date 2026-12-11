@@ -647,106 +647,170 @@ fn scan_records() -> unit needs { stdin, native, stdout } {
 }
 
 // A single numbered total with a literal delimiter needs no field table.
-// Work in the input page directly. Only a selected field crossing pages
-// needs copying, and the same 1 MiB bound applies to the whole record.
-fn add_span(start: u64, end: u64) -> unit needs { native } {
+// Packed offsets are in bytes. The page and carried row start at 28 MiB
+// (cell 3670016), above all field spans and the decimal scratch record.
+// Copy only fields requiring full signed, decimal or prefix coercion.
+fn add_packed(start: u64, end: u64) -> unit needs { native } {
     let length = wrap_sub(end, start);
-    // Any 18 decimal digits fit below 2^63. Reject a sign, decimal point
-    // or suffix here and let the regular decimal reader handle the span.
+    // The sentinel is strictly greater than any unsigned 18-digit field.
     let fallback = 1000000000000000000;
     let amount = if length <= 18 && cell(129) == 0 && cell(130) == 0 {
         fold i in range(length & 31) with n = 0 {
-            let d = wrap_sub(cell((start & 4194303) + i), 48);
+            let d = wrap_sub(packed_get(wrap_add(start, i)), 48);
             if d > 9 || n == fallback { fallback } else { wrap_add(wrap_mul(n, 10), d) }
         }
     } else { fallback };
     if amount == fallback {
-        add_number(128, start, end)
+        for i in range(length) {
+            let saved = put_cell(wrap_add(65536, i), packed_get(wrap_add(start, i)));
+        };
+        add_number(128, 65536, wrap_add(65536, length))
     } else {
         let next = wrap_add(cell(128), amount);
         if next > 9223372036854775807 { numeric_error("oawk sum overflow at record") };
-        store(128, next)
+        let saved = put_cell(128, next);
     }
 }
 
-// 24 is the byte count carried over from earlier pages. 25 is the
-// start of this record in the page. 26 and 27 track the current field.
-fn row_size(end: u64) -> u64 needs { native } {
-    let size = wrap_add(cell(24), wrap_sub(end, cell(25)));
-    if size > 1048576 { numeric_error("oawk record exceeds 1 MiB at record") };
-    size
-}
-
-fn save_fragment(end: u64) -> unit needs { native } {
-    let start = cell(26);
-    let previous = cell(27);
-    let length = wrap_sub(end, start);
-    let dest = wrap_add(65536, previous);
-    for i in range(length) {
-        store(wrap_add(dest, i), cell(wrap_add(start, i)))
-    };
-    store(27, wrap_add(previous, length))
-}
-
-fn finish_field(end: u64) -> unit needs { native } {
-    if cell(27) == 0 {
-        add_span(cell(26), end)
-    } else {
-        save_fragment(end);
-        add_span(65536, wrap_add(65536, cell(27)));
-        store(27, 0)
-    }
-}
-
-fn sum_page(count: u64, fs: u64, rs: u64, target: u64) -> unit needs { native } {
-    store(25, 4096);
-    store(26, 4096);
-    // read_cells has returned at most 4096. Carry the field number across
-    // calls, including when the very last byte was a delimiter.
-    let field_no = fold i in range(count & 8191) with index = cell(28) {
-        let at = 4096 + i;
-        let c = cell(at);
-        if c == rs {
-            let checked = row_size(at);
-            if index == target { finish_field(at) };
-            store(24, 0);
-            store(25, at + 1);
-            store(26, at + 1);
-            advance(6);
-            1
+// A field scan stops at the row's end even when the requested column
+// is absent. Empty values contribute zero.
+fn sum_row(first: u64, end: u64, fs: u64, column: u64) -> unit needs { native } {
+    let nr = put_cell(6, wrap_add(cell(6), 1));
+    store(37, first);
+    store(38, wrap_sub(column, 1));
+    while cell(38) > 1 && cell(37) < end {
+        let pos = cell(37);
+        let left = wrap_sub(end, pos);
+        let width = if left > 64 { 64 } else { left };
+        let mask = packed_mask(pos, width, fs);
+        let count = count_ones(mask);
+        let skip = cell(38);
+        if count < skip {
+            store(37, wrap_add(pos, width));
+            store(38, wrap_sub(skip, count))
         } else {
-            if c == fs {
-                if index == target {
-                    let checked = row_size(at);
-                    finish_field(at)
+            let offset = if count == skip {
+                wrap_sub(64, leading_zeros(mask))
+            } else {
+                let selected = fold i in range(wrap_sub(skip, 1)) with bits = mask {
+                    bits & wrap_sub(bits, 1)
                 };
-                let next = wrap_add(index, 1);
-                if next == target { store(26, at + 1) };
-                next
-            } else { index }
+                wrap_add(trailing_zeros(selected), 1)
+            };
+            store(37, wrap_add(pos, offset));
+            store(38, 0)
         }
     };
-    let end = wrap_add(4096, count);
-    store(24, row_size(end));
-    if field_no == target { save_fragment(end) };
-    store(28, field_no)
+    if cell(38) == 1 && cell(37) < end {
+        let delimiter = packed_find(cell(37), wrap_sub(end, cell(37)), fs);
+        store(37, wrap_add(delimiter, 1))
+    };
+    if cell(37) < end {
+        let start = cell(37);
+        add_packed(start, packed_find(start, wrap_sub(end, start), fs))
+    }
+}
+
+// Each low set bit in rows marks the next record end. Isolate the field
+// delimiters before it, then remove them from the mask for the next row.
+fn sum_records(first: u64, end: u64, fs: u64, rs: u64, target: u64) -> unit needs { native } {
+    store(25, first);
+    while cell(25) < end {
+        let pos = cell(25);
+        let left = wrap_sub(end, pos);
+        let width = if left > 64 { 64 } else { left };
+        let rows = packed_mask(pos, width, rs);
+        if rows == 0 {
+            // Only complete records enter this loop. A miss means the
+            // first row extends beyond the entire 64-byte window.
+            let row_end = packed_find(wrap_add(pos, width), wrap_sub(left, width), rs);
+            sum_row(pos, row_end, fs, target);
+            store(25, wrap_add(row_end, 1))
+        } else {
+            let before = put_cell(26, packed_mask(pos, width, fs));
+            let initial = put_cell(27, rows);
+            while cell(27) != 0 {
+                let remaining = cell(27);
+                let nr = put_cell(6, wrap_add(cell(6), 1));
+                // Isolate the next record separator. The bits below it
+                // select only this row's as-yet unconsumed delimiters.
+                let bit = remaining & wrap_sub(0, remaining);
+                let fields = cell(26) & wrap_sub(bit, 1);
+                let saved = put_cell(26, cell(26) ^ fields);
+                if target == 1 {
+                    let start = wrap_add(pos, wrap_sub(64, leading_zeros(rows ^ remaining)));
+                    add_packed(start, wrap_add(pos, trailing_zeros(fields | bit)))
+                } else {
+                    if fields != 0 && target <= 64 {
+                        // Remove the low delimiter once per skipped field.
+                        // No loop is needed for zero or one removals.
+                        let selected = if target <= 3 {
+                            if target == 2 { fields } else { fields & wrap_sub(fields, 1) }
+                        } else {
+                            fold j in range(wrap_sub(target, 2)) with mask = fields {
+                                mask & wrap_sub(mask, 1)
+                            }
+                        };
+                        if selected != 0 {
+                            let start = wrap_add(wrap_add(pos, trailing_zeros(selected)), 1);
+                            let after = (selected & wrap_sub(selected, 1)) | bit;
+                            add_packed(start, wrap_add(pos, trailing_zeros(after)))
+                        }
+                    }
+                };
+                let next = put_cell(27, remaining ^ bit);
+            };
+            store(25, wrap_add(pos, wrap_sub(64, leading_zeros(rows))))
+        }
+    }
+}
+
+// Look backwards through newly read bytes only. A run of short pipe
+// reads with no separator must never rescan the growing partial row.
+fn last_record(start: u64, end: u64, rs: u64) -> u64 needs { native } {
+    store(35, end);
+    store(36, 0);
+    while cell(35) > start && cell(36) == 0 {
+        let width = wrap_sub(cell(35), start);
+        let n = if width > 64 { 64 } else { width };
+        let first = wrap_sub(cell(35), n);
+        let rows = packed_mask(first, n, rs);
+        if rows != 0 { store(36, wrap_add(first, wrap_sub(64, leading_zeros(rows)))) };
+        store(35, first)
+    };
+    cell(36)
 }
 
 fn scan_sum(fs: u64, rs: u64, target: u64) -> unit needs { native, stdin } {
+    let base = 29360128;
     store(9, 0);
-    store(24, 0);
-    store(27, 0);
-    store(28, 1);
-    advance(6);
+    store(24, base);
     while cell(9) == 0 {
-        match read_cells(4096, 4096) {
+        let next = cell(24);
+        match packed_read(next, 65536) {
             ok(count) {
                 if count == 0 {
-                    if cell(24) == 0 { store(6, wrap_sub(cell(6), 1)) };
-                    if cell(27) != 0 { add_span(65536, wrap_add(65536, cell(27))) };
+                    if next > base {
+                        let sentinel = packed_set(next, rs);
+                        sum_records(base, wrap_add(next, 1), fs, rs, target)
+                    };
                     store(9, 1)
                 } else {
-                    sum_page(count, fs, rs, target)
+                    let end = wrap_add(next, count);
+                    // Only the carried record can exceed 1 MiB in a 64 KiB
+                    // read. Test its size before exposing any unbounded span.
+                    if wrap_sub(end, base) > 1048576 && packed_find(base, 1048577, rs) == wrap_add(base, 1048577) {
+                        fail("oawk record exceeds 1 MiB at record", wrap_add(cell(6), 1))
+                    };
+                    let cut = last_record(next, end, rs);
+                    if cut == 0 {
+                        store(24, end)
+                    } else {
+                        sum_records(base, cut, fs, rs, target);
+                        let tail = wrap_sub(end, cut);
+                        let carried = packed_copy(base, cut, tail);
+                        store(24, wrap_add(base, tail))
+                    }
                 }
             }
             err(code) { fail("oawk input error, errno", code) }

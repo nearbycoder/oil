@@ -41,8 +41,8 @@ Use one byte, `\t`, `\r`, `\n`, `\0` or `\\`. Empty output separators
 suppress the corresponding byte. A final record requires no terminator.
 
 Input can include embedded NULs. The reader accepts short pipe reads
-and emits complete records before EOF. It reads in 4 KiB blocks with
-`read_cells`. Projection uses spans in the input page, copying incomplete
+and emits complete records before EOF. Projection uses `read_cells`
+to read 4 KiB blocks and treats fields as spans, copying incomplete
 records into a reusable buffer. Whole records with unchanged separators
 are written in batches directly from the page. The limit is 1,048,576
 bytes per record excluding the separator. A selector can address at most
@@ -77,11 +77,13 @@ Integral totals print exactly. Other totals use six significant digits,
 rounding decimal ties to even. This can differ from GNU awk near rounding
 boundaries, on cancellation and for integers beyond binary64 precision.
 
-For a single numbered total with a literal delimiter, the reader
-locates and sums the requested field in each input page. Only a selected
-field that spans pages needs copying. Short unsigned integers take a
-checked addition path. Other inputs use the same decimal parser as the
-multi-column mode. The record limit applies even to unselected bytes.
+For a single numbered total with a literal delimiter, the reader uses
+`packed_read` for blocks up to 64 KiB. Each bit of a 64-byte mask marks
+a delimiter or record end. This lets the scanner locate several rows
+at once and skip unrequested fields. The unfinished row carries over
+to the next block. Short unsigned integers take a checked addition path.
+Other inputs use the same decimal parser as the multi-column mode.
+The record limit applies even to unselected bytes.
 
 ## AWK program syntax
 
