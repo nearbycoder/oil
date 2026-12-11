@@ -40,7 +40,7 @@ def verify():
         env = dict(os.environ, HOME=tmp, XDG_CONFIG_HOME=tmp, NO_COLOR="1", TZ="UTC")
         count = 0
 
-        def check(options=(), *args, cwd=root):
+        def check(options=(), *args, cwd=root, lookups=None):
             nonlocal count
 
             def run(command):
@@ -49,10 +49,16 @@ def verify():
                 )
 
             native = run(["fd", *["--" + opt for opt in options], "--", *args])
-            engine = run([binary, *options, "--", *args])
-            if (native.returncode, native.stdout) != (engine.returncode, engine.stdout):
-                raise AssertionError((options, args, native, engine))
-            count += 1
+            modes = {(): None, ("--test-unknown",): None}
+            if lookups is not None:
+                modes[("--test-regular",)], modes[("--test-unknown",)] = lookups
+            for mode, expected in modes.items():
+                engine = run([binary, *mode, *options, "--", *args])
+                if (native.returncode, native.stdout) != (engine.returncode, engine.stdout):
+                    raise AssertionError((options, args, native, engine))
+                if expected is not None:
+                    assert engine.stderr == f"lookups={expected}\n".encode(), engine
+                count += 1
 
         result = subprocess.run(
             [binary, "--test-abi"], cwd=root, env=env, capture_output=True, timeout=5, check=True
@@ -290,12 +296,75 @@ def verify():
         # Ordinary path output must preserve arbitrary filesystem bytes.
         for name in (b"\xff.rs", b"\xfe", b"a\xff.rs", b"\xffa.rs", b"a\n.rs", "test.é".encode()):
             (root / os.fsdecode(name)).touch()
+        for name in (b"\xf0\x90\x80.txt", b"\xed\xa0\x80", b"x\xe1\x80", b"\xc0\x80"):
+            (root / os.fsdecode(name)).touch()
         check(["print0"])
+        check(["print0", fmt])
+        check(["print0", "path-separator=::"])
         check(["print0"], ".")
         check(["print0"], r"\.rs$")
         check(["glob", "print0"], "?.rs")
         check(["extension=rs", "print0"])
         check(["extension=É", "case-sensitive", "print0"])
+
+        # An unknown d_type needs one lookup per entry. With known types,
+        # only survivors of the cheap filters should need metadata.
+        flat = Path(tmp) / "flat"
+        flat.mkdir()
+        for i in range(96):
+            path = flat / (f"part{i:03}." + ("rs", "RS", "txt", "oil")[i % 4])
+            path.write_bytes(b"x" * (i % 3))
+            path.chmod(0o755 if i % 5 == 0 else 0o644)
+            os.utime(path, (10**9 + i, 10**9 + i))
+        files = ["threads=1", "hidden", "no-ignore", "type=f"]
+        rust = [*files, "extension=rs"]
+        check(files, "", ".", cwd=flat, lookups=(0, 96))
+        check(rust, "", ".", cwd=flat, lookups=(0, 96))
+        for option in ("size=1b", "type=e", f"owner={uid}:{gid}", "changed-before=@1000000042"):
+            check([*rust, option], "", ".", cwd=flat, lookups=(48, 96))
+        check([*rust, "type=x"], "", ".", cwd=flat, lookups=(0, 96))
+        check([*rust, "size=+1b"], "^part00", ".", cwd=flat, lookups=(6, 96))
+
+        # Force path and pending-name storage to grow beneath siblings.
+        # A followed cycle must stop at the ancestor, but both aliases count.
+        tree = Path(tmp) / "nested"
+        deep = tree / "src"
+        deep.mkdir(parents=True)
+        (tree / "other").mkdir()
+        (tree / "other/second.RS").touch()
+        for i in range(6):
+            (deep / "peer.rs").touch()
+            deep = deep / (str(i) + "x" * 90)
+            deep.mkdir()
+        for name in (
+            ".rs", "..rs", "a.Rs", "a.rs.bak", "a.rſ", "a.K", "a.r+", "a.r*",
+            "a.É", "a.", "a.TAR.GZ", "tar.gz", "a\n.rs", "a\nb.rs", "a.rs\n",
+            os.fsdecode(b"a\xff.rs"), os.fsdecode(b"\xffa.rs"),
+        ):
+            (deep / name).touch()
+        (deep / "run.rs").write_bytes(b"abc")
+        (deep / "run.rs").chmod(0o755)
+        (deep / "dir.rs").mkdir()
+        (deep / "dir.rs/child.RS").touch()
+        (deep / "link.rs").symlink_to("run.rs")
+        (deep / "broken.rs").symlink_to("absent")
+        (deep / "back").symlink_to(os.path.relpath(tree / "src", deep))
+        for alias in ("copy", "mirror"):
+            (tree / alias).symlink_to("src")
+        scan = ["threads=1", "hidden", "no-ignore", "print0"]
+        for ext in (".RS", "..tar.gz", "r+", "r*", "", "é", "k", "rſ"):
+            check([*scan, "case-sensitive", "extension=" + ext], "", "./src", "other/", cwd=tree)
+        for options in (
+            ["type=f"], ["type=l"], ["type=d", "prune"], ["type=e"], ["type=x"],
+            ["size=3b"], ["follow", "size=3b"], ["follow", "type=l"],
+            ["follow", "type=f", "one-file-system"], ["follow", "exclude=dir.rs/"],
+            ["follow", "type=e", "type=f"], ["absolute-path", "extension=tar.gz"],
+            ["hyperlink=always", "format={}|{/}|{//}"], ["max-depth=2", "and=peer"],
+        ):
+            check([*scan, "extension=rs", *options], "", "src/", "./other", "copy", cwd=tree)
+        check([*scan, "follow", "full-path", "extension=rs"], r"/(copy|mirror)/", ".", cwd=tree)
+        check([*scan, "search-path=other", "search-path=./mirror", "extension=rs"], cwd=tree)
+        check([*scan, "extension=rs"], "", str(tree / "src"), "other", "other", cwd=tree)
 
         # A large search can be streamed by fd in any order. Verify each
         # name and delimiter across more than two output buffer flushes.

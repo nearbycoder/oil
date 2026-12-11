@@ -12,7 +12,33 @@
 #include <unistd.h>
 #include "../../runtime/core.h"
 #include "../../runtime/host.h"
+
+// Exercise both kinds of filesystem on the same fixture. Use DT_REG only
+// for the flat regular-file fixture that checks the number of lookups.
+static int test_kind = -1;
+static size_t lookups;
+
+static struct dirent *test_readdir(DIR *dir) {
+    struct dirent *entry = readdir(dir);
+    if (!entry || test_kind < 0)
+        return entry;
+    static struct dirent copy;
+    assert(entry->d_reclen <= sizeof copy);
+    memcpy(&copy, entry, entry->d_reclen);
+    copy.d_type = test_kind;
+    return &copy;
+}
+
+static int test_lstat(const char *path, struct stat *st) {
+    ++lookups;
+    return lstat(path, st);
+}
+
+#define readdir test_readdir
+#define lstat test_lstat
 #include "discovery.h"
+#undef lstat
+#undef readdir
 
 static o_bytes view(const char *s) { return (o_bytes){(const unsigned char *)s, strlen(s)}; }
 
@@ -45,6 +71,13 @@ int main(int argc, char **argv) {
         return 0;
     }
     int i = 1;
+    if (i < argc && !strcmp(argv[i], "--test-unknown")) {
+        test_kind = DT_UNKNOWN;
+        ++i;
+    } else if (i < argc && !strcmp(argv[i], "--test-regular")) {
+        test_kind = DT_REG;
+        ++i;
+    }
     for (; i < argc && strcmp(argv[i], "--"); i++) {
         char *value = strchr(argv[i], '=');
         if (value)
@@ -56,5 +89,8 @@ int main(int argc, char **argv) {
         o_fd_pattern(view(argv[i++]));
     for (; i < argc; i++)
         o_fd_input(view(argv[i]));
-    return o_fd_finish();
+    int result = o_fd_finish();
+    if (test_kind >= 0)
+        fprintf(stderr, "lookups=%zu\n", lookups);
+    return result;
 }
