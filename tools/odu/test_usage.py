@@ -195,9 +195,14 @@ def verify():
     OUT.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=OUT) as tmp:
         binary = Path(tmp) / "usage"
+        flags = []
+        if os.getenv("ODU_PORTABLE"):
+            flags.append("-DOD_PORTABLE_DIRENT")
+        if os.getenv("ODU_SANITIZE"):
+            flags.extend(["-fsanitize=address,undefined", "-fno-omit-frame-pointer"])
         subprocess.run(
             ["clang", "-std=gnu11", "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function",
-             HERE / "test_usage.c", "-lm", "-o", binary],
+             *flags, HERE / "test_usage.c", "-lm", "-o", binary],
             check=True,
         )
         work = Path(tmp) / "work"
@@ -314,6 +319,21 @@ def verify():
         check(["inodes", "total"], ["many", "many/0", "many"])
         for unit in ("human-readable", "si", "block-size=KiB", "block-size=1KB"):
             check([unit, "inodes", "count-links", "total"], ["many"] * 3)
+
+        # More than three directory-read batches, with nested directories
+        # that interrupt iteration and leave a long list of pending siblings.
+        wide = work / "wide/a/b"
+        wide.mkdir(parents=True)
+        for i in range(720):
+            path = wide / (str(i) + "-" + "x" * (i % 191))
+            if i % 39:
+                path.write_bytes(b"a" * (i % 17))
+            else:
+                path.mkdir()
+                (path / "child").write_bytes(b"child")
+        for opts in (["bytes", "all", "null"], ["inodes", "all", "exclude=*xx"],
+                     ["summarize", "count-links"], ["separate-dirs", "block-size=1"]):
+            check([*opts, "total"], ["wide"])
 
         sizes = work / "sizes"
         sizes.mkdir()

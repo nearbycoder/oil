@@ -686,12 +686,60 @@ static o_bool od_duplicate(od_id id) {
     return 0;
 }
 
+// Consume a batch of directory records without a libc call and stream
+// lock per name. Other platforms keep their native readdir interface.
+#if defined(__linux__) && defined(__GLIBC__) && (__GLIBC__ * 100 + __GLIBC_MINOR__ >= 230) && \
+    !defined(OD_PORTABLE_DIRENT)
+#define OD_DIRENT_BATCH 1
+typedef struct {
+    size_t offset, end;
+    _Alignas(struct dirent64) unsigned char data[16384];
+} od_stream;
+
+static od_stream *od_open_stream(int fd) {
+    (void)fd;
+    od_stream *s = malloc(sizeof(*s));
+    if (s)
+        s->offset = s->end = 0;
+    return s;
+}
+
+static const char *od_read_name(od_stream *s, int fd) {
+    if (s->offset == s->end) {
+        ssize_t count;
+        do {
+            count = getdents64(fd, s->data, sizeof s->data);
+        } while (count < 0 && errno == EINTR);
+        if (count <= 0) {
+            // readdir also treats a removed directory as end of input.
+            if (!count || errno == ENOENT)
+                errno = 0;
+            return NULL;
+        }
+        s->offset = 0;
+        s->end = (size_t)count;
+    }
+    struct dirent64 *entry = (void *)(s->data + s->offset);
+    s->offset += entry->d_reclen;
+    return entry->d_name;
+}
+#else
+typedef DIR od_stream;
+static od_stream *od_open_stream(int fd) { return fdopendir(fd); }
+static const char *od_read_name(od_stream *s, int fd) {
+    (void)fd;
+    errno = 0;
+    struct dirent *entry = readdir(s);
+    return entry ? entry->d_name : NULL;
+}
+#endif
+
 // Keep a single growable display path. Directory-relative lookups allow the
 // names produced while descending a tree to exceed PATH_MAX.
 typedef struct od_dir {
     struct od_dir *parent;
     int fd;
-    DIR *stream;
+    od_stream *stream;
     size_t length;
     od_tally value;
     od_id id;
@@ -706,7 +754,15 @@ typedef struct {
 } od_walk;
 
 static void od_close_dir(od_dir *dir, const char *path) {
-    if (dir->fd >= 0 && (dir->stream ? closedir(dir->stream) : close(dir->fd)))
+    if (dir->fd < 0)
+        return;
+#ifdef OD_DIRENT_BATCH
+    free(dir->stream);
+    int failed = close(dir->fd);
+#else
+    int failed = dir->stream ? closedir(dir->stream) : close(dir->fd);
+#endif
+    if (failed)
         od_path_error("closing directory", path);
     dir->stream = NULL;
     dir->fd = -1;
@@ -716,16 +772,14 @@ static const char *od_next(od_dir *dir, char *path) {
     if (!dir->stream)
         return dir->next < dir->pending.len ? dir->pending.items[dir->next++] : NULL;
     for (;;) {
-        errno = 0;
-        struct dirent *entry = readdir(dir->stream);
-        if (!entry) {
+        const char *name = od_read_name(dir->stream, dir->fd);
+        if (!name) {
             if (errno) {
                 path[dir->length] = 0;
                 od_path_error("reading directory", path);
             }
             return NULL;
         }
-        const char *name = entry->d_name;
         if (strcmp(name, ".") && strcmp(name, ".."))
             return name;
     }
@@ -845,7 +899,7 @@ static void od_visit(od_walk *w, int parent, const char *name, size_t length) {
     }
     int flags = O_RDONLY | O_DIRECTORY | O_CLOEXEC;
     int fd = openat(parent, name, follow ? flags : flags | O_NOFOLLOW);
-    DIR *stream = fd < 0 ? NULL : fdopendir(fd);
+    od_stream *stream = fd < 0 ? NULL : od_open_stream(fd);
     if (!stream) {
         od_path_error("cannot read directory", w->path);
         if (fd >= 0)
@@ -855,7 +909,7 @@ static void od_visit(od_walk *w, int parent, const char *name, size_t length) {
     }
     od_dir *dir = malloc(sizeof(*dir));
     if (!dir) {
-        closedir(stream);
+        od_close_dir(&(od_dir){.fd = fd, .stream = stream}, w->path);
         od_error("allocation failed");
         return;
     }
