@@ -186,6 +186,13 @@ def run(folder, host):
         first, second = (args + ["", ""])[:2]
         output = f"count={len(args)}\nfirst={first}\nsecond={second}\n".encode()
         good.append(((HERE / "args.oil").read_bytes(), args, output, len(args)))
+    for size in (0, 1, 2, 4):
+        good.append((
+            b'fn main()->unit needs{args,stdout}{let n=argc();let full=18446744073709551615;'
+            b'if n>0{write(arg(0))}else{write("none")};'
+            b'if n>=1 {write("a")};if n<=1{write("b")};if n<2{write("c")};'
+            b'if n==1{write("d")};if n!=1{write("e")};if !(full<n) == true{write("f")}}',
+            ["x"] * size, [b"nonebcef", b"xabcdf", b"xaef", b"xaef", b"xaef"][size], 0))
     good += [
         (b'fn main()->unit needs{stdout,native}{let ready=true;'
          b'if false {process_exit(1)} else {let x=7;if ready{print(x)}else{process_exit(2)}};'
@@ -208,6 +215,10 @@ def run(folder, host):
          ["item"] * 257, b"", 1),
     ]
     bad = [
+        b'fn main()->unit {if 1==true{}}',
+        b'fn main()->unit {if false>=true{}}',
+        b'fn main()->unit {if "a"=="b"{}}',
+        b'fn main()->unit {if !0{}}',
         b'fn main()->unit {if 1 {}}',
         b'fn main()->unit {if false {print(1)}}',
         b'fn main()->unit {if true {let x=0;};let n=x;}',

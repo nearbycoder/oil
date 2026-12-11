@@ -25,7 +25,7 @@ fn left_operand() -> unit needs { native } {
 
 // Operation IDs 20..27 represent ordinary binary arithmetic. The explicit
 // wrapping calls use the same instructions, with different range checks.
-fn infix() -> u64 needs { native } {
+fn arithmetic_operator() -> u64 needs { native } {
     skip();
     let c = peek(0);
     if c == 43 { 20 } else {
@@ -43,7 +43,22 @@ fn infix() -> u64 needs { native } {
     }
 }
 
-fn precedence(op: u64) -> u64 {
+fn infix() -> u64 needs { native } {
+    skip();
+    let c = peek(0);
+    let equal_sign = peek(1) == 61;
+    if c == 61 && equal_sign { 30 } else {
+        if c == 33 && equal_sign { 31 } else {
+            if c == 60 { if equal_sign { 33 } else { 32 } } else {
+                if c == 62 { if equal_sign { 35 } else { 34 } } else {
+                    arithmetic_operator()
+                }
+            }
+        }
+    }
+}
+
+fn arithmetic_precedence(op: u64) -> u64 {
     if op == 0 { 0 } else {
         if op == 26 { 5 } else {
             if op == 27 { 6 } else {
@@ -51,6 +66,21 @@ fn precedence(op: u64) -> u64 {
             }
         }
     }
+}
+
+fn precedence(op: u64) -> u64 {
+    if op >= 32 { 4 } else {
+        if op >= 30 { 3 } else { arithmetic_precedence(op) }
+    }
+}
+
+fn compare(op: u64) -> unit needs { native } {
+    let ty = cell(20);
+    require(field(2) == ty, "comparison type mismatch");
+    require(ty == 1 || (ty == 2 && op < 32), "unsupported comparison");
+    set(20, 2);
+    unknown();
+    enqueue(op, temporary(), 0)
 }
 
 fn numeric(op: u64) -> unit needs { native } {
@@ -92,7 +122,7 @@ fn named_operation() -> u64 needs { native } {
     }
 }
 
-fn operand() -> unit needs { native } {
+fn primary() -> unit needs { native } {
     if eat("(") { push(1, 0) } else {
         if eat("arg") { args_begin(); push(7, 0) } else {
             let op = named_operation();
@@ -104,6 +134,10 @@ fn operand() -> unit needs { native } {
             }
         }
     }
+}
+
+fn operand() -> unit needs { native } {
+    if eat("!") { push(36, 10) } else { primary() }
 }
 
 fn finish_operand() -> unit needs { native } {
@@ -119,7 +153,12 @@ fn finish_operand() -> unit needs { native } {
             set(20, 3);
             unknown()
         };
-        if op >= 20 { numeric(op) };
+        if op >= 20 && op <= 29 { numeric(op) };
+        if op >= 30 && op <= 35 { compare(op) };
+        if op == 36 {
+            require(cell(20) == 2, "! requires bool");
+            enqueue(36, 0, 0)
+        };
         pop()
     }
 }
@@ -135,7 +174,7 @@ fn expression() -> u64 needs { native } {
             let op = infix();
             let priority = precedence(op);
             if priority > field(1) {
-                advance(1);
+                advance(if op == 30 || op == 31 || op == 33 || op == 35 { 2 } else { 1 });
                 push(op, priority);
                 left_operand()
             } else {

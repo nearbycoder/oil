@@ -41,7 +41,8 @@ unsigned bounds through immutable locals, rejects possible overflow or a
 zero divisor, and offers explicit `wrap_add`, `wrap_sub`, `wrap_mul`,
 `sat_add` and `sat_sub` calls. Expressions use at most 64 parser frames.
 
-Use a boolean `if` condition with optional `else` to select a statement
+Compare unsigned integers with the six relational operators. Booleans
+support `==`, `!=` and prefix `!`. Use a boolean `if` condition with optional `else` to select a statement
 block. Locals belong to the block that declares them. Up to 64 blocks
 can nest, and a `process_exit` can terminate a branch.
 

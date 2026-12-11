@@ -161,6 +161,19 @@ fn arithmetic(op: u64, slot: u64) -> unit needs { native } {
     if op == 27 { code("4831c8") }
 }
 
+fn comparison(op: u64, slot: u64) -> unit needs { native } {
+    code("488b8c24"); word(add(120, mul(slot, 8)));
+    // cmp left, right then use unsigned condition codes.
+    code("4839c10f");
+    if op == 30 { emit(148) };
+    if op == 31 { emit(149) };
+    if op == 32 { emit(146) };
+    if op == 33 { emit(150) };
+    if op == 34 { emit(151) };
+    if op == 35 { emit(147) };
+    code("c00fb6c0")
+}
+
 fn lower(i: u64) -> unit needs { native } {
     let d = descriptor(i);
     let op = cell(d);
@@ -183,7 +196,9 @@ fn lower(i: u64) -> unit needs { native } {
         code(if op == 11 { "e9" } else { "4885c00f84" });
         relative(cell(add(400000, value)))
     };
-    if op >= 20 && op <= 29 { arithmetic(op, value) }
+    if op >= 20 && op <= 29 { arithmetic(op, value) };
+    if op >= 30 && op <= 35 { comparison(op, value) };
+    if op == 36 { code("4883f001") }
 }
 
 fn program() -> unit needs { native } {
