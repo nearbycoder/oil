@@ -118,6 +118,24 @@ spawn counter and phase. Phase 0 initializes on the next step, phase 1 is
 playing and phase 2 stays frozen until restart. The verifier compares all
 eight fields to the native Oil program for 240 ticks.
 
+[The renderer](drip-view.oil) paints a 128 by 96 RGBA scene entirely
+in Oil. The verifier compares three complete frames with the native
+executable byte for byte. Build the [frame entry point](drip-main.oil)
+and call `main()` once per simulation step.
+
+```sh
+"$out/oil-wasm" drip.oil drip-view.oil drip-main.oil -o "$out/drip.wasm"
+```
+
+```js
+const { main, memory } = instance.exports;
+const input = new DataView(memory.buffer, 131072);
+const pixels = new Uint8ClampedArray(memory.buffer, 33685504, 128 * 96 * 4);
+input.setBigUint64(0, 2n, true); // move right
+main();
+context.putImageData(new ImageData(pixels, 128, 96), 0, 0);
+```
+
 ## Packed pixels
 
 `pixel_load` and `pixel_store` also require `native`. They reserve a separate

@@ -65,6 +65,26 @@ fn main() -> unit needs { native, stdout } {
 OIL
 "$seed" build drip.oil "$tmp/game-driver.oil" -o "$tmp/native-game"
 "$tmp/native-game" > "$tmp/game"
+cat > "$tmp/view-driver.oil" <<'OIL'
+fn main() -> unit needs { native, stdout } {
+    for i in range(48) {
+        save(0, if i < 35 { 0 } else { 2 });
+        step();
+        if i == 0 || i == 32 || i == 47 {
+            paint();
+            for j in range(12288) {
+                let rgba = pixel_load(j);
+                let red = emit_byte(rgba);
+                let green = emit_byte(rgba / 256);
+                let blue = emit_byte(rgba / 65536);
+                let alpha = emit_byte(rgba / 16777216);
+            }
+        }
+    }
+}
+OIL
+"$seed" build drip.oil drip-view.oil "$tmp/view-driver.oil" -o "$tmp/native-view"
+"$tmp/native-view" > "$tmp/pixels"
 args=("$tmp" "$tmp/$host")
 if [[ -n $emulator ]]; then
     args+=("$emulator" "$tmp/$guest")

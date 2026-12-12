@@ -1,0 +1,110 @@
+// RGBA bytes in little-endian order. A fixed 128 by 96 pixel view keeps
+// the Oil code independent of the host display size and pixel density.
+fn rgb(r: u64, g: u64, b: u64) -> u64 {
+    4278190080 | (r & 255) | (g & 255) * 256 | (b & 255) * 65536
+}
+
+fn distance(x: u64, y: u64) -> u64 {
+    sat_add(sat_sub(x, y), sat_sub(y, x))
+}
+
+fn night(x: u64, y: u64, tick: u64) -> u64 {
+    let u = x & 127;
+    let v = y & 127;
+    let t = tick & 65535;
+    let building = ((u / 9) & 15) * 137;
+    let roof = 58 + building % 17;
+    let dx = distance(u, 101) & 127;
+    let dy = distance(v, 24) & 127;
+    let moon = dx * dx + dy * dy;
+    if v >= 86 {
+        let wave = (u + v * 19 + (t / 3 & 65535)) % 17;
+        if dx < wave && wave > 12 {
+            rgb(204, 104, 64)
+        } else {
+            if wave < 2 { rgb(66, 40, 64) } else { rgb(24, 24, 45) }
+        }
+    } else {
+        if v >= roof || (u % 9 == 1 && v + 6 >= roof) {
+            if u % 3 == 1 && v % 4 == 2 && (u * v) % 7 < 2 && v > roof {
+                rgb(196, 114, 70)
+            } else {
+                rgb(20, 19, 36)
+            }
+        } else {
+            if moon < 82 {
+                if v % 4 == 0 && v > 24 { rgb(245, 141, 84) } else { rgb(255, 206, 142) }
+            } else {
+                let star = (u * 31 + v * 193 + u * v) % 479;
+                if star == 0 && v < 45 {
+                    if ((t / 10 & 65535) + u) % 4 == 0 { rgb(252, 204, 162) } else { rgb(169, 131, 138) }
+                } else {
+                    if moon < 128 {
+                        rgb(155, 82, 91)
+                    } else {
+                        rgb(18 + (v * v / 32 & 511), 15 + (v * v / 70 & 255), 45 + (v / 2 & 63))
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn drop_color(side: u64, up: u64, down: u64, left: bool) -> u64 {
+    let dx = side & 127;
+    let dy = sat_add(up, down) & 127;
+    let round = dx * dx + dy * dy;
+    if (down == 0 && dx == 0 && up <= 7) ||
+            (down == 0 && dx <= 1 && up <= 4) || round < 10 {
+        if left && dx == 1 && down == 0 {
+            rgb(255, 253, 201)
+        } else {
+            if down >= 2 || (dx >= 2 && !left) { rgb(251, 134, 15) } else { rgb(255, 201, 26) }
+        }
+    } else {
+        if round < 20 || (down == 0 && dx <= 2 && up < 5) { rgb(84, 36, 33) } else { 0 }
+    }
+}
+
+fn catcher(dx: u64, y: u64) -> u64 {
+    if y == 79 || y == 80 {
+        if y == 79 { rgb(212, 255, 254) } else { rgb(66, 247, 235) }
+    } else {
+        if (y == 81 && dx <= 9) || (y == 82 && dx <= 8) || (y == 83 && dx <= 7) {
+            if dx < 4 { rgb(203, 133, 50) } else { rgb(30, 137, 157) }
+        } else {
+            if y == 84 && dx <= 7 { rgb(82, 219, 222) } else { 0 }
+        }
+    }
+}
+
+fn color(x: u64, y: u64, tick: u64, center: u64, px: u64, py: u64, lives: u64) -> u64 {
+    let dx = distance(x, px);
+    let drop = if dx <= 4 && distance(y, py) <= 7 && lives != 0 {
+        drop_color(dx, sat_sub(py, y), sat_sub(y, py), x < px)
+    } else { 0 };
+    let bar = if distance(x, center) <= 10 && y >= 79 && y <= 84 {
+        catcher(distance(x, center), y)
+    } else { 0 };
+    if drop != 0 { drop } else {
+        if bar != 0 { bar } else {
+            if y >= 4 && y <= 6 && x >= 4 && x < 22 && wrap_sub(x, 4) % 6 < 4 {
+                if wrap_sub(x, 4) / 6 < lives { rgb(255, 200, 32) } else { rgb(82, 57, 80) }
+            } else {
+                night(x, y, tick)
+            }
+        }
+    }
+}
+
+fn paint() -> unit needs { native } {
+    let t = cell(1);
+    let center = cell(2);
+    let px = cell(3);
+    let py = cell(4);
+    let lives = cell(6);
+    for i in range(12288) {
+        let word = color(i % 128, i / 128, t, center, px, py, lives);
+        let stored = pixel_store(i, word & 4294967295);
+    }
+}

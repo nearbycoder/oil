@@ -54,7 +54,7 @@ function reject(source, message) {
 }
 
 bytesTests(compile, reject);
-dripTests(compile, join(tmp,"game"));
+dripTests(compile, join(tmp, "game"), join(tmp, "pixels"));
 memoryTests(compile, reject);
 libraryTests(compile, run, runners, join(tmp, "expected-lib"));
 

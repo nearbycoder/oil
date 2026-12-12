@@ -1,0 +1,4 @@
+fn main() -> unit needs { native } {
+    step();
+    paint()
+}

@@ -1,7 +1,27 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-export function dripTests(compile, native) {
+export function dripTests(compile, native, framePath) {
+  const framesSource = ["drip.oil", "drip-view.oil", "drip-main.oil"]
+    .map((file) => readFileSync(file, "utf8"))
+    .join("\n");
+  const view = compile(framesSource).api;
+  const input = new BigUint64Array(view.memory.buffer, 131072, 9);
+  const frame = Buffer.from(view.memory.buffer, 33685504, 128 * 96 * 4);
+  const rendered = [];
+  for (let i = 0; i < 48; i++) {
+    input[0] = i < 35 ? 0n : 2n;
+    view.main();
+    if (i === 0 || i === 32 || i === 47) rendered.push(Buffer.from(frame));
+  }
+  assert.deepEqual(Buffer.concat(rendered), readFileSync(framePath));
+  assert.notDeepEqual(rendered[0], rendered[1]);
+  assert.notDeepEqual(rendered[1], rendered[2]);
+  assert.equal(
+    frame.filter((_, i) => i % 4 === 3).every((alpha) => alpha === 255),
+    true,
+  );
+
   const source = readFileSync("drip.oil", "utf8");
   const { api } = compile(source + "\nfn main()->unit needs{native}{step()}");
   const state = new BigUint64Array(api.memory.buffer, 131072, 9);
