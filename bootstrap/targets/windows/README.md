@@ -40,7 +40,7 @@ Parameters use Win64 registers and each call gets its own stack frame.
 A helper may declare effects. The caller must declare all of them as well.
 A helper returning `unit` accepts statements and is called as a statement.
 
-Immutable `let` bindings accept `u64`, `bool` and `bytes`, either inferred
+Immutable `let` bindings accept `u64`, `bool`, `bytes` and `result`, either inferred
 or declared. A function has 64 local slots. Binding a name twice, using
 an undeclared name or printing a boolean is a compile-time error.
 
@@ -66,6 +66,12 @@ can nest, and a `process_exit` can terminate a branch. A value-producing
 `if` expression requires one expression per arm and the same type on
 both paths. The checker combines their numeric bounds.
 
+A `result` carries an `ok(n)` or `err(n)` tag and an unsigned payload
+proven to fit 63 bits. A `match` evaluates its input once and requires
+both arms, success first. The bound payload is local to its arm. Use
+statement blocks or one expression per arm with matching result types.
+The [result fold](../../result-fold.oil) preserves the first error.
+
 The `read_byte()` expression requires `native` and `stdin`. It returns
 one byte or 256 on EOF or closed input pipe. All functions share a
 4 KiB ReadFile buffer. Other I/O errors exit with status 2.
@@ -77,7 +83,7 @@ Each loop re-evaluates its boolean condition without growing the stack.
 A `for i in range(n)` loop evaluates its exclusive upper bound once and
 uses two local slots. The checked index can access arguments by number.
 The [checksum example](checksum.oil) uses a `fold` expression. A fold
-uses three slots during evaluation. Its `u64` or `bool` accumulator
+uses three slots during evaluation. Its `u64`, `result` or `bool` accumulator
 starts at the initializer and takes the body value after each step.
 An empty range returns the initializer.
 

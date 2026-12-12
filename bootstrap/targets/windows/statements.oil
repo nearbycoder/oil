@@ -85,22 +85,39 @@ fn range_loop() -> unit needs { native } {
     set(add(scope(), 2), forward_jump(12))
 }
 
+fn match_statement() -> unit needs { native } {
+    require(expression() == 5, "match requires result");
+    need("{");
+    enter(5);
+    set(add(scope(), 2), forward_jump(14));
+    match_arm(true)
+}
+
 fn close_scope() -> unit needs { native } {
     let base = scope();
     let jump = cell(add(base, 2));
     set(6, 0);
     set(16, cell(add(base, 1)));
     let proof = add(base, 4);
-    if cell(base) != 3 { guarded_bound(proof, if cell(base) == 2 { 2 } else { 1 }, 0) };
-    if cell(base) == 1 && eat("else") {
-        need("{");
-        guarded_bound(proof, 2, 1);
-        set(base, 2);
+    let kind = cell(base);
+    if kind == 1 || kind == 2 || kind == 4 {
+        guarded_bound(proof, if kind == 2 { 2 } else { 1 }, 0)
+    };
+    if kind == 5 || (kind == 1 && eat("else")) {
         set(add(base, 2), forward_jump(11));
-        finish_jump(jump)
+        finish_jump(jump);
+        if kind == 5 {
+            set(base, 6);
+            match_arm(false)
+        } else {
+            need("{");
+            guarded_bound(proof, 2, 1);
+            set(base, 2)
+        }
     } else {
-        if cell(base) == 3 { range_advance(add(cell(16), 1)) };
-        if cell(base) >= 3 { enqueue(11, cell(add(base, 3)), 0) };
+        if kind == 6 { need("}") };
+        if kind == 3 { range_advance(add(cell(16), 1)) };
+        if kind == 3 || kind == 4 { enqueue(11, cell(add(base, 3)), 0) };
         finish_jump(jump);
         set(22, sub(cell(22), 1));
         if !eat(";") { require(peek(0) == 125, "expected semicolon after block") }
@@ -118,7 +135,9 @@ fn body() -> unit needs { native } {
             if eat("let") { binding() } else {
                 if eat("if") { conditional(false) } else {
                     if eat("while") { conditional(true) } else {
-                        if eat("for") { range_loop() } else { statement() }
+                        if eat("for") { range_loop() } else {
+                            if eat("match") { match_statement() } else { statement() }
+                        }
                     }
                 }
             }
@@ -128,7 +147,7 @@ fn body() -> unit needs { native } {
 
 fn reserved_name() -> bool needs { native } {
     eat("fn") || eat("let") || eat("true") || eat("false") || eat("if") || eat("else") ||
-    eat("fold") || eat("with") || eat("while") || eat("for") || eat("in") || eat("range") || eat("print") || eat("write") ||
+    eat("match") || eat("fold") || eat("with") || eat("while") || eat("for") || eat("in") || eat("range") || eat("print") || eat("write") ||
     eat("argc") || eat("arg") || eat("process_exit") || eat("read_byte") || eat("emit_byte") ||
     named_operation() != 0
 }

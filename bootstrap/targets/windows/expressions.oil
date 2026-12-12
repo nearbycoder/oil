@@ -201,9 +201,15 @@ fn packed_operation() -> u64 needs { native } {
     }
 }
 
-fn named_operation() -> u64 needs { native } {
+fn workspace_operation() -> u64 needs { native } {
     if eat("cell") { 44 } else {
         if eat("put_cell") { 45 } else { packed_operation() }
+    }
+}
+
+fn named_operation() -> u64 needs { native } {
+    if eat("ok") { 63 } else {
+        if eat("err") { 64 } else { workspace_operation() }
     }
 }
 
@@ -287,7 +293,7 @@ fn operand() -> unit needs { native } {
             save(7, identifier());
             need("in"); need("range"); need("(")
         } else {
-            input_or_primary()
+            if eat("match") { push(62, 0) } else { input_or_primary() }
         }
     }
 }
@@ -378,6 +384,12 @@ fn finish_regular() -> unit needs { native } {
             enqueue(op, 0, 0);
             unknown()
         };
+        if op == 63 || op == 64 {
+            require(cell(20) == 1 && cell(24) <= 9223372036854775807, "result requires a proven 63-bit payload");
+            enqueue(op, 0, 0);
+            set(20, 5);
+            unknown()
+        };
         if op >= 70 {
             require((cell(2) & 2) != 0, "packed operation requires native");
             set(30, 1);
@@ -441,32 +453,57 @@ fn guarded_bound(proof: u64, arm: u64, low: u64) -> unit needs { native } {
     if cell(add(proof, 1)) == arm { set(cell(proof), low) }
 }
 
+// Operation 14 removes the tag and branches on carry. Either path has
+// the numeric payload in RAX. Its local only lives inside that arm.
+fn match_arm(success: bool) -> unit needs { native } {
+    need(if success { "ok" } else { "err" });
+    need("(");
+    let name = identifier();
+    need(")"); need("{");
+    bounds(0, 9223372036854775807);
+    bind(name, 1)
+}
+
 // Both branches are type checked. The result interval contains every
 // possible value from either branch, even if one path returns a constant.
 fn conditional_value() -> unit needs { native } {
     let phase = field(6);
     let proof = add(frame(), 9);
+    let matching = field(0) == 62;
     if phase == 0 {
-        require(cell(20) == 2, "if requires bool");
-        divisor_guard(field(11), proof);
-        guarded_bound(proof, 1, 1);
-        need("{");
-        save(5, forward_jump(12));
+        if matching {
+            require(cell(20) == 5, "match requires result");
+            need("{");
+            save(8, cell(16));
+            save(5, forward_jump(14));
+            match_arm(true)
+        } else {
+            require(cell(20) == 2, "if requires bool");
+            divisor_guard(field(11), proof);
+            guarded_bound(proof, 1, 1);
+            need("{");
+            save(5, forward_jump(12))
+        };
         save(6, 1);
         set(20, 0)
     } else {
         need("}");
-        guarded_bound(proof, phase, 0);
+        if matching { set(16, field(8)) } else { guarded_bound(proof, phase, 0) };
         if phase == 1 {
-            guarded_bound(proof, 2, 1);
-            need("else"); need("{");
             save(2, cell(20)); save(3, cell(23)); save(4, cell(24));
             let skip_else = forward_jump(11);
             finish_jump(field(5));
             save(5, skip_else);
+            if matching {
+                match_arm(false)
+            } else {
+                guarded_bound(proof, 2, 1);
+                need("else"); need("{")
+            };
             save(6, 2);
             set(20, 0)
         } else {
+            if matching { need("}") };
             require(field(2) == cell(20) && cell(20) != 4, "incompatible branch values");
             if field(3) < cell(23) { set(23, field(3)) };
             if field(4) > cell(24) { set(24, field(4)) };
@@ -501,7 +538,7 @@ fn fold_value() -> unit needs { native } {
     } else {
         let base = field(9);
         if phase == 1 {
-            require(cell(20) == 1 || cell(20) == 2, "invalid accumulator");
+            require(cell(20) == 1 || cell(20) == 2 || cell(20) == 5, "invalid accumulator");
             need("{");
             save(2, cell(20));
             // The accumulator may change after every iteration. Its
@@ -533,7 +570,7 @@ fn fold_value() -> unit needs { native } {
 }
 
 fn finish_operand() -> unit needs { native } {
-    if field(0) == 60 { conditional_value() } else {
+    if field(0) == 60 || field(0) == 62 { conditional_value() } else {
         if field(0) == 61 { fold_value() } else { finish_regular() }
     }
 }

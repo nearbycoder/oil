@@ -267,6 +267,15 @@ def run(folder, host):
     env.pop("DISPLAY", None)
     env.pop("WAYLAND_DISPLAY", None)
     fixed = [
+        ((HERE / "../../result-fold.oil").read_bytes(),
+         b"ok 0\nerr 9223372036854775807\nok 42\nerr 2\nerr 7\n", 0),
+        ((HERE / "../../bounds.oil").read_bytes(),
+         b"1\n2\n3\n0\n6\n4\n4\n18446744073709551615\n", 0),
+        (b'fn main()->unit needs{native,stdout}{let r:result=ok(9223372036854775807);'
+         b'match r{ok(n){match err(n){ok(x){process_exit(2)}err(x){print(x)}}}err(n){print(0)}};'
+         b'let a=match r{ok(n){match err(0){ok(t){1}err(t){8}}}err(n){2}};'
+         b'print(16/a);let z=match err(6){ok(q){put_cell(9,13)}err(q){put_cell(9,q)}};'
+         b'print(z);print(cell(9))}', b"9223372036854775807\n2\n6\n6\n", 0),
         *scan_cases(),
         *packed_cases(),
         bit_counts(),
@@ -405,6 +414,20 @@ def run(folder, host):
          ["item"] * 257, b"", 1),
     ]
     bad = [
+        b'fn main()->unit{let x=ok(9223372036854775808);}',
+        b'fn main()->unit{let x=err(true);}',
+        b'fn main()->unit{let x=ok(err(1));}',
+        b'fn main()->unit{let x=match true{ok(n){1}err(e){2}};}',
+        b'fn main()->unit{let x=match ok(0){ok(n){1}err(e){false}};}',
+        b'fn main()->unit{let x=match ok(0){ok(n){1}err(e){0}};let y=2/x;}',
+        b'fn main()->unit{let x=match ok(0){ok(n){n}err(e){n}};}',
+        b'fn main()->unit{match ok(1){ok(n){}}}',
+        b'fn main()->unit{match err(1){err(e){}ok(n){}}}',
+        b'fn main()->unit{match ok(1){ok(n){}err(e){}};let x=e;}',
+        b'fn main()->unit{match ok(0){ok(n){}err(e){print(e)}}}',
+        b'fn main()->unit{let x=fold i in range(1) with r=ok(0){0};}',
+        b'fn main()->unit{let x=match ok(1){ok(n){ok(n+1)}err(e){err(e)}};}',
+        b'fn main()->unit{let x=ok(1)==ok(1);}',
         b'fn main()->unit{let x=packed_find(0,0,0);}',
         b'fn main()->unit needs{native}{let x=packed_count(0,true,0);}',
         b'fn main()->unit needs{native}{let x=packed_pair_mask(0,64,false);}',

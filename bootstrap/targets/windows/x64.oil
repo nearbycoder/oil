@@ -435,10 +435,12 @@ fn lower(i: u64) -> unit needs { native } {
             code("0fb6c8"); win_call(2); emit(204)
         }
     };
-    if op >= 11 && op <= 13 {
+    if op >= 11 && op <= 14 {
         require(value <= cell(3), "unknown branch destination");
         if op == 11 { emit(233) } else {
-            code(if op == 12 { "4885c00f84" } else { "4885c00f85" })
+            if op == 14 { code("48d1e80f82") } else {
+                code(if op == 12 { "4885c00f84" } else { "4885c00f85" })
+            }
         };
         relative(cell(add(400000, value)))
     };
@@ -459,6 +461,10 @@ fn lower(i: u64) -> unit needs { native } {
     if op >= 46 && op <= 48 { bit_count(op) };
     if op == 50 { call_helper(cell(add(d, 2)), value) };
     if op == 51 { code("4881c478060000c3") };
+    if op == 63 || op == 64 {
+        code("48d1e0");
+        if op == 64 { code("4883c801") }
+    };
     if op >= 70 && op <= 73 { packed_access(op, value) };
     if op == 74 { packed_move(value) };
     if op >= 75 && op <= 81 { packed_scan_code(op, value) }
