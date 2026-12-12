@@ -1260,6 +1260,87 @@ fn ae_match_fn(args: u64, count: u64) -> u64 needs { native, stdout } {
     result
 }
 
+fn ae_part(map: u64, index: u64, p: u64, n: u64) -> unit needs { native } {
+    if map != 0 {
+        let mark = cell(2300012);
+        let value = ae_input(p,n);
+        ae_store(ae_key(map,ae_count(index),true),value);
+        ae_set(2300012,mark)
+    }
+}
+fn ae_white(c: u64) -> bool { c == 32 || c == 9 || c == 10 }
+fn ae_split_space(p: u64, n: u64, parts: u64, separators: u64) -> unit needs { native } {
+    while cell(2300320) < n {
+        let start = cell(2300320);
+        let space = ae_white(ae_at(p,start));
+        while cell(2300320) < n && ae_white(ae_at(p,cell(2300320))) == space { ae_inc(2300320) };
+        if !space { ae_inc(2300321) };
+        let dest = if space { separators } else { parts };
+        ae_part(dest,cell(2300321),wrap_add(p,start),wrap_sub(cell(2300320),start))
+    }
+}
+fn ae_split_pattern(text: u64, sep: u64, parts: u64, separators: u64) -> unit needs { native, stdout } {
+    let p = ae_ptr(text);
+    let n = ae_len(text);
+    let single = ae_len(sep) == 1 && cell(sep) != 5;
+    ae_set(2300322,0);
+    while cell(2300320) < n {
+        let scan = cell(2300320);
+        if single {
+            while cell(2300320) < n && ae_at(p,cell(2300320)) != cell(ae_ptr(sep)) { ae_inc(2300320) };
+            ae_set(2300323,cell(2300320));
+            ae_set(2300324,wrap_add(cell(2300320),1))
+        } else {
+            if ae_regex(text,sep,scan) {
+                ae_set(2300323,ar_start(0));
+                ae_set(2300324,ar_end(0))
+            } else { ae_set(2300323,n); ae_set(2300324,n) }
+        };
+        let first = cell(2300323);
+        let end = cell(2300324);
+        if first == end || first == n {
+            ae_set(2300320,wrap_add(end,1))
+        } else {
+            ae_inc(2300321);
+            let at = cell(2300322);
+            ae_part(parts,cell(2300321),wrap_add(p,at),wrap_sub(first,at));
+            ae_part(separators,cell(2300321),wrap_add(p,first),wrap_sub(end,first));
+            ae_set(2300322,end);
+            ae_set(2300320,end)
+        }
+    };
+    ae_inc(2300321);
+    let at = cell(2300322);
+    ae_part(parts,cell(2300321),wrap_add(p,at),wrap_sub(n,at))
+}
+fn ae_split_fn(args: u64, count: u64) -> u64 needs { native, stdout } {
+    if count < 2 || count > 4 { ae_bad("oawk invalid split arguments at record") };
+    let text = ae_text(ae_arg(args,0));
+    let parts = ae_arg(args,1);
+    let sep = if count >= 3 { ae_text(ae_arg(args,2)) } else { ae_load(ae_builtin(1)) };
+    let separators = ae_arg(args,3);
+    if parts == separators { ae_bad("oawk split needs distinct arrays at record") };
+    ae_clear(parts);
+    if separators != 0 { ae_clear(separators) };
+    let p = ae_ptr(text);
+    let n = ae_len(text);
+    ae_set(2300320,0); ae_set(2300321,0);
+    if n > 0 {
+        if ae_len(sep) == 0 {
+            for i in range(n) {
+                ae_inc(2300321);
+                ae_part(parts,cell(2300321),wrap_add(p,i),1);
+                if i > 0 { ae_part(separators,i,p,0) }
+            }
+        } else {
+            if cell(sep) != 5 && ae_len(sep) == 1 && cell(ae_ptr(sep)) == 32 {
+                ae_split_space(p,n,parts,separators)
+            } else { ae_split_pattern(text,sep,parts,separators) }
+        }
+    };
+    ae_count(cell(2300321))
+}
+
 fn ae_call(t: u64, args: u64, count: u64) -> u64 needs { native, stdout } {
     let first = ae_arg(args,0);
     if ae_is(t,"length") && count <= 1 {
@@ -1267,7 +1348,9 @@ fn ae_call(t: u64, args: u64, count: u64) -> u64 needs { native, stdout } {
         ae_count(ae_len(ae_text(value)))
     } else {
         if ae_is(t,"match") { ae_match_fn(args,count) } else {
-            if ae_is(t,"sprintf") { ae_format(args) } else { ae_scalar_fn(t,args,count) }
+            if ae_is(t,"split") { ae_split_fn(args,count) } else {
+                if ae_is(t,"sprintf") { ae_format(args) } else { ae_scalar_fn(t,args,count) }
+            }
         }
     }
 }
