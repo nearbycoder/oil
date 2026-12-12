@@ -1,0 +1,49 @@
+const SIZE: u64 = 1 + 2;
+const MAX: u64 = 18446744073709551615;
+
+fn mark(label: bytes, value: u64) -> u64 needs { stdout } {
+    write(label);
+    value
+}
+
+fn trace(a: [u64; SIZE]) -> [u64; SIZE] needs { stdout } {
+    [mark("A", a[0]), mark("B", a[1]), mark("C", a[2])]
+}
+
+fn revise(a: [u64; SIZE], i: u64, value: u64) -> result<[u64; SIZE], u64> needs { stdout } {
+    let b = try array_set(trace(a), mark("I", i), mark("V", value),);
+    write("!");
+    ok(b)
+}
+
+fn show(r: result<[u64; 3], u64>) -> unit needs { stdout } {
+    match r {
+        err(i) { write(" err "); print(i) }
+        ok(a) {
+            write(" ok ");
+            write(a[0]); write(" ");
+            write(a[1]); write(" ");
+            print(a[2])
+        }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    let a = [10, 20, 30];
+    let alias = a;
+    let hit: result<[u64; SIZE], u64> = revise(a, 1, 42);
+    show(hit);
+    show(revise(a, MAX, 0));
+
+    // The outer array and index survive both nested operations.
+    show(array_set(trace(a), match array_get([mark("I", 2)], 0) {
+        ok(i) { i }
+        err(e) { e }
+    }, match revise(array_with(a, 0, MAX), 1, 7) {
+        ok(b) { b[0] }
+        err(e) { e }
+    }));
+    show(ok(a));
+    show(ok(alias));
+    show(err(MAX))
+}
