@@ -1,0 +1,137 @@
+// Four cells per record: first byte, exclusive end, replacement base,
+// replacement length. All offsets refer to the unchanged original text.
+// A replacement can reuse any part of that text or another replacement.
+fn utf8_batch_previous(table: u64, record: u64) -> u64 needs { native } {
+    if record == table { 0 } else { cell(wrap_sub(record, 3)) }
+}
+
+// First check all addresses, record order and total size, without walking
+// any replacement text. A large repeated source cannot force unbounded
+// validation work when the requested output exceeds the workspace.
+fn utf8_batch_layout(size: u64, table: u64, count: u64, out: u64, capacity: u64) -> result needs { native } {
+    let records = wrap_mul(count, 4);
+    let total = fold i in range(count) with prior = ok(0) {
+        match prior {
+            ok(written) {
+                let p = wrap_add(table, wrap_mul(i, 4));
+                let prev = utf8_batch_previous(table, p);
+                let first = cell(p);
+                let last = cell(wrap_add(p, 1));
+                let source = cell(wrap_add(p, 2));
+                let length = cell(wrap_add(p, 3));
+                if first < prev || first > last || last > size
+                    || !utf8_disjoint(source, length, table, records)
+                    || !utf8_disjoint(source, length, out, capacity) { err(1) } else {
+                    let next = wrap_add(written, wrap_add(wrap_sub(first, prev), length));
+                    if next > 4194304 { err(1) } else { ok(next & 8388607) }
+                }
+            }
+            err(code) { prior }
+        }
+    };
+    match total {
+        ok(written) {
+            let last = utf8_batch_previous(table, wrap_add(table, records));
+            let end = wrap_add(written, wrap_sub(size, last));
+            if end > 4194304 { err(1) } else { ok(end & 8388607) }
+        }
+        err(code) { err(code) }
+    }
+}
+
+// Advance over [start, end) exactly once, preserving segmentation context
+// across adjacent edits. Peek the next scalar to test the proposed edge.
+fn utf8_batch_edge(base: u64, size: u64, start: u64, end: u64, state: u64) -> result needs { native } {
+    let cursor = fold step in range(wrap_sub(end, start)) with prior = state {
+        let i = wrap_add(start, step);
+        if utf8_continuation(cell(wrap_add(base, i))) { prior } else {
+            match utf8_decode(base, size, i) {
+                ok(c) { utf8_gadvance(prior, c) }
+                err(code) { prior }
+            }
+        }
+    };
+    if end == size { ok(cursor & 1023) } else {
+        match utf8_decode(base, size, end) {
+            ok(c) {
+                if utf8_grapheme_start(utf8_gadvance(cursor, c)) { ok(cursor & 1023) } else { err(2) }
+            }
+            err(code) { err(2) }
+        }
+    }
+}
+
+fn utf8_batch_text(base: u64, size: u64, table: u64, count: u64) -> result needs { native } {
+    match utf8_validate(base, size) {
+        ok(n) {
+            fold i in range(count) with prior = ok(0) {
+                match prior {
+                    ok(state) {
+                        let p = wrap_add(table, wrap_mul(i, 4));
+                        let prev = utf8_batch_previous(table, p);
+                        let first = cell(p);
+                        let last = cell(wrap_add(p, 1));
+                        match utf8_validate(cell(wrap_add(p, 2)), cell(wrap_add(p, 3))) {
+                            ok(length) {
+                                match utf8_batch_edge(base, size, prev, first, state) {
+                                    ok(left) { utf8_batch_edge(base, size, first, last, left) }
+                                    err(code) { err(code) }
+                                }
+                            }
+                            err(at) { err(2) }
+                        }
+                    }
+                    err(code) { prior }
+                }
+            }
+        }
+        err(at) { err(2) }
+    }
+}
+
+fn utf8_batch_plan(base: u64, size: u64, table: u64, count: u64, out: u64, capacity: u64) -> result needs { native } {
+    let records = wrap_mul(count, 4);
+    if count > 1048576 || !utf8_disjoint(table, records, base, size)
+        || !utf8_disjoint(table, records, out, capacity)
+        || !utf8_disjoint(base, size, out, capacity) { err(1) } else {
+        match utf8_batch_layout(size, table, count, out, capacity) {
+            ok(total) {
+                match utf8_batch_text(base, size, table, count) {
+                    ok(state) { ok(total) }
+                    err(code) { err(code) }
+                }
+            }
+            err(code) { err(code) }
+        }
+    }
+}
+
+fn utf8_batch_size(base: u64, size: u64, table: u64, count: u64) -> result needs { native } {
+    utf8_batch_plan(base, size, table, count, 0, 0)
+}
+
+// Move whole cells through the shared packed view. All spans have been
+// preflighted. The table, original text and sources stay immutable.
+fn utf8_batch_copy(dest: u64, source: u64, size: u64) -> u64 needs { native } {
+    let moved = packed_copy(wrap_mul(dest, 8), wrap_mul(source, 8), wrap_mul(size, 8));
+    wrap_add(dest, size)
+}
+
+fn utf8_batch_into(base: u64, size: u64, table: u64, count: u64, out: u64, capacity: u64) -> result needs { native } {
+    match utf8_batch_plan(base, size, table, count, out, capacity) {
+        ok(total) {
+            if total > capacity { err(1) } else {
+                let dest = fold i in range(count) with cursor = out {
+                    let p = wrap_add(table, wrap_mul(i, 4));
+                    let prev = utf8_batch_previous(table, p);
+                    let next = utf8_batch_copy(cursor, wrap_add(base, prev), wrap_sub(cell(p), prev));
+                    utf8_batch_copy(next, cell(wrap_add(p, 2)), cell(wrap_add(p, 3)))
+                };
+                let last = utf8_batch_previous(table, wrap_add(table, wrap_mul(count, 4)));
+                let end = utf8_batch_copy(dest, wrap_add(base, last), wrap_sub(size, last));
+                ok(total)
+            }
+        }
+        err(code) { err(code) }
+    }
+}

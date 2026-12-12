@@ -141,6 +141,7 @@ public API. Helpers may assume already validated inputs.
 | Caseless substring search | Full case fold, then `unicode/classify.oil ranges.oil buffers.oil search.oil` |
 | Grapheme edit distance | Grapheme counting, then `caret.oil buffers.oil pair.oil distance.oil` |
 | Grapheme change spans | Grapheme counting, then `caret.oil buffers.oil pair.oil delta.oil` |
+| Batch replacement | Grapheme counting, then `buffers.oil batch.oil` |
 | Packed UTF-8 | `packed.oil packed_scan.oil` |
 | Lossy recovery | `repair.oil` |
 
@@ -207,6 +208,42 @@ include the end. Reverse lookups use at most 22 probes.
   `utf8_document_offset(base, size, line, column)` reverses it. Lines end
   at CR, LF or CRLF. A position splitting CRLF, a UTF-8 sequence or a
   surrogate pair gives `err(2)`. Each conversion checks the whole document.
+
+#### Applying a batch of edits
+
+Store four cells per edit in a table, in this order.
+
+| Cell | Meaning |
+| --- | --- |
+| 0 | First byte offset in the original text |
+| 1 | Exclusive end byte offset in the original text |
+| 2 | Replacement source cell address |
+| 3 | Replacement length in bytes |
+
+`utf8_batch_size(base, size, table, count)` validates a batch and returns
+the required byte count. `utf8_batch_into(base, size, table, count, out,
+capacity)` validates and writes the complete result, returning its byte
+count. Both require ordered, non-overlapping ranges at original grapheme
+boundaries and valid UTF-8 throughout. Equal endpoints insert. Empty
+replacements delete. Multiple insertions at one offset keep table order.
+With no edits, the result is a copy of the input.
+
+For example, given `abc` at cells 0–2, put the following two records
+at cells 16–23 to swap the first and last letters.
+
+```text
+0 1 2 1
+2 3 0 1
+```
+
+`utf8_batch_into(0, 3, 16, 2, 32, 3)` returns `ok(3)` and writes `cba`.
+Replacement sources may overlap each other or the original. Keep the
+table and destination capacity disjoint from one another and all texts.
+Faulty spans, ordering, overlap, insufficient capacity or a result over
+4,194,304 bytes give `err(1)`. Bad UTF-8 or split clusters give `err(2)`.
+No failure modifies any cells. The algorithm uses constant additional
+space and linear work in original bytes, edit count and replacement bytes.
+Edited neighbors may form new clusters. Rebuild maps on the output.
 
 #### Repeated document lookups
 
@@ -467,6 +504,13 @@ inputs, editor positions, buffer boundaries, examples and the combined
 library. It also checks every Unicode table over all 1,114,112 code point
 slots, all 179 script tags at the 741 explicit extension code points,
 and all 853 [grapheme test cases](unicode/README.md).
+
+The same script runs the optional text operations against Python's strict
+UTF-16 codecs, full-fold substring comparisons, line/column tables, a
+full-matrix distance oracle and edit replay. To run a subset from this
+directory, pass one or more names to `python3 -B tests/operations.py`.
+Available names are `lines`, `transcode`, `search`, `distance`, `delta` and
+`batch`.
 
 Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to run the other
 architecture through its user-mode emulator. With both seeds running,

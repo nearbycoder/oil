@@ -1,0 +1,79 @@
+fn edit(p: u64, first: u64, last: u64, source: u64, size: u64) -> unit needs { native } {
+    let a = put_cell(p, first);
+    let b = put_cell(wrap_add(p, 1), last);
+    let c = put_cell(wrap_add(p, 2), source);
+    let d = put_cell(wrap_add(p, 3), size);
+}
+
+fn main() -> unit needs { native, args, fs } {
+    let end = 4194304;
+    let max = 18446744073709551615;
+    expect(utf8_batch_into(end, 0, end, 0, end, 0), 0);
+    reject(utf8_batch_size(end, 1, end, 0), 1);
+    reject(utf8_batch_size(0, 1, 16, max), 1);
+    reject(utf8_batch_size(0, 1, end, 1), 1);
+    put_text(0, "a👩‍💻éz");
+    let guard = put_cell(64, 12345);
+    let bad = put_cell(16, 255);
+    edit(32, 0, 1, 15, 1);
+    edit(36, 12, 15, 0, 1);
+    reject(utf8_batch_into(0, 16, 32, 2, 64, 13), 1);
+    reject(utf8_batch_into(0, 16, 32, 2, 15, 16), 1);
+    reject(utf8_batch_into(0, 16, 32, 2, 24, 16), 1);
+    reject(utf8_batch_into(0, 17, 32, 2, 64, 20), 2);
+    edit(36, 12, 15, 16, 1);
+    reject(utf8_batch_into(0, 16, 32, 2, 64, 20), 2);
+    edit(36, 12, 15, 70, 1);
+    reject(utf8_batch_into(0, 16, 32, 2, 64, 20), 1);
+    edit(36, 12, 15, 32, 1);
+    reject(utf8_batch_size(0, 16, 32, 2), 1);
+    edit(36, 12, 15, end, max);
+    reject(utf8_batch_size(0, 16, 32, 2), 1);
+    edit(36, 12, 13, 0, 1);
+    reject(utf8_batch_into(0, 16, 32, 2, 64, 20), 2);
+    edit(36, 5, 12, 0, 1);
+    reject(utf8_batch_into(0, 16, 32, 2, 64, 20), 2);
+    edit(36, 2, 12, 0, 1);
+    reject(utf8_batch_into(0, 16, 32, 2, 64, 20), 2);
+    edit(36, 0, 12, 0, 1);
+    reject(utf8_batch_into(0, 16, 32, 2, 64, 20), 1);
+    edit(36, 15, 12, 0, 1);
+    reject(utf8_batch_into(0, 16, 32, 2, 64, 20), 1);
+    edit(36, 1, max, 0, 1);
+    reject(utf8_batch_into(0, 16, 32, 2, 64, 20), 1);
+    if cell(64) != 12345 || cell(15) != 122 || cell(32) != 0 {
+        let failed = fault("partial edit", 0);
+    };
+    edit(36, 15, 16, 0, 1);
+    expect(utf8_batch_into(0, 16, 32, 2, 64, 16), 16);
+    if !equal(bytes_from_cells(64, 16), "z👩‍💻éa") { let failed = fault("swap", 0); };
+    edit(32, 0, 16, end, 0);
+    expect(utf8_batch_into(0, 16, 32, 1, end, 0), 0);
+    // Many ordered insertions must not rescan the entire document each time.
+    for i in range(32768) {
+        let a = put_cell(i, 65);
+        edit(wrap_add(32768, wrap_mul(i, 4)), i, i, i, 1)
+    };
+    expect(utf8_batch_into(0, 32768, 32768, 32768, 200000, 65536), 65536);
+    let limit = wrap_add(1024, get(file_read(arg(0), 1024, 4193280)));
+    let init = put_cell(0, 1024);
+    while cell(0) < limit {
+        let p = cell(0);
+        let n = cell(p);
+        let count = cell(wrap_add(p, 1));
+        let wanted = cell(wrap_add(p, 2));
+        let base = wrap_add(p, 3);
+        let expected = fold i in range(count) with q = wrap_add(base, n) {
+            let m = cell(wrap_add(q, 2));
+            let source = wrap_add(q, 3);
+            edit(wrap_add(16, wrap_mul(i, 4)), cell(q), cell(wrap_add(q, 1)), source, m);
+            wrap_add(source, m)
+        };
+        expect(utf8_batch_size(base, n, 16, count), wanted);
+        expect(utf8_batch_into(base, n, 16, count, 256, wanted), wanted);
+        for i in range(wanted) {
+            if cell(wrap_add(256, i)) != cell(wrap_add(expected, i)) { let failed = fault("wrong edit", p); }
+        };
+        let next = put_cell(0, wrap_add(expected, wanted));
+    }
+}

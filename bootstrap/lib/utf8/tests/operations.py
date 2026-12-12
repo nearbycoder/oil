@@ -129,7 +129,42 @@ def delta_cases(folder):
     return [([path], b"", b"", 0, b"")]
 
 
+def batch_cases(folder):
+    rng = random.Random(765)
+    data = bytearray()
+    samples = [
+        ([], [(0, 0, "X"), (0, 0, "Y")]),
+        (["a", "b"], [(1, 1, "\u0301"), (1, 2, "x")]),
+        (["a", "b", "c"], [(0, 1, "α"), (1, 2, ""), (2, 3, "β")]),
+        (["🇦🇧", "🇨🇩"], [(0, 0, "🇪"), (1, 2, "🇫")]),
+    ]
+    for _ in range(1200):
+        text = rng.choices(CLUSTERS, k=rng.randrange(10))
+        points = sorted(rng.choices(range(len(text) + 1), k=2 * rng.randrange(6)))
+        edits = [(first, last, "".join(rng.choices(CLUSTERS + ["\u0301"], k=rng.randrange(3))))
+                 for first, last in zip(points[::2], points[1::2])]
+        samples.append((text, edits))
+    for text, edits in samples:
+        raw = "".join(text).encode()
+        updated = text.copy()
+        for first, last, value in reversed(edits):
+            updated[first:last] = [value]
+        wanted = "".join(updated).encode()
+        data.extend((len(raw), len(edits), len(wanted)))
+        data.extend(raw)
+        for first, last, value in edits:
+            start = len("".join(text[:first]).encode())
+            end = len("".join(text[:last]).encode())
+            data.extend((start, end, len(value.encode())))
+            data.extend(value.encode())
+        data.extend(wanted)
+    path = folder / "batch.bin"
+    path.write_bytes(data)
+    return [([path], b"", b"", 0, b"")]
+
+
 TESTS = {
+    "batch": (CORE + ["unicode/grapheme_data", "grapheme", "buffers", "batch"], batch_cases),
     "delta": (GRAPHEME + ["pair", "delta", "validate", "edit"], delta_cases),
     "distance": (GRAPHEME + ["pair", "distance"], distance_cases),
     "search": (CORE + RANGES + FOLD + ["buffers", "search"], search_cases),
