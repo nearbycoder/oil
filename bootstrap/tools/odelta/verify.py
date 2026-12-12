@@ -37,12 +37,18 @@ def check(before, after, *, unchanged="", changed="", added="", removed="", affe
             sources = [sources]
         if side == "after" and len(args) + len(sources) > 2:
             args.append("--")
-        summaries[side] = (len(sources), len("\n".join(sources).encode()))
-        for i, text in enumerate(sources):
-            path = tmp / f'{side} "{i}".oil'
-            files[path] = text.encode()
-            path.write_bytes(files[path])
+        size = len(sources) - 1  # synthetic newlines
+        for i, source in enumerate(sources):
+            if isinstance(source, Path):
+                path = source
+                files[path] = path.read_bytes()
+            else:
+                path = tmp / f'{side} "{i}".oil'
+                files[path] = source.encode()
+                path.write_bytes(files[path])
+            size += len(files[path])
             args.append(path)
+        summaries[side] = (len(sources), size)
     plan = run(*args)
     assert all(path.read_bytes() == source for path, source in files.items())
     for side, counts in summaries.items():
@@ -58,6 +64,77 @@ def check(before, after, *, unchanged="", changed="", added="", removed="", affe
         assert plan[key] == wanted, (key, plan[key][:25], wanted[:25])
 
 
+def private_functions():
+    # The helper and its private caller have the same names in both files.
+    # Only the shared entry points are independently runnable tests.
+    def source(side, value):
+        return (f"private fn helper()->u64{{{value}}}"
+                "private fn test_local()->bool{helper()==1}"
+                f"fn test_{side}()->bool{{test_local()}}")
+
+    def names(i, side):
+        return [f"private[{i}] helper", f"private[{i}] test_local", f"test_{side}"]
+
+    left, right = source("left", 1), source("right", 2)
+    a, b = tmp / "left.oil", tmp / "right.oil"
+    a.write_text(left)
+    b.write_text(right)
+    original = names(0, "left") + names(1, "right")
+    swapped = names(0, "right") + names(1, "left")
+    check([a, b], [a, b], unchanged=original)
+    check([a, b], [b, a], unchanged=swapped)
+    check([a, b], [right, left], unchanged=swapped)
+    check([a, b], [b, source("left", 2)], unchanged=swapped[:3] + swapped[4:],
+          changed=swapped[3:4], affected=swapped[3:], tests="test_left")
+    check([a, b], [left, source("right", 3)], unchanged=original[:3] + original[4:],
+          changed=original[3:4], affected=original[3:], tests="test_right")
+    check([b], [a, b], unchanged=original[3:], added=original[:3], affected=original[:3], tests="test_left")
+    check([a, b], [b], unchanged=swapped[:3], removed=original[:3])
+
+    # Both copies changed under a different root. Use their filenames
+    # even when the new paths have the reverse order.
+    copies = tmp / "copies"
+    copies.mkdir()
+    (copies / a.name).write_text(source("left", 3))
+    (copies / b.name).write_text("// moved\n" + right)
+    check([a, b], [copies / b.name, copies / a.name], unchanged=swapped[:3] + swapped[4:],
+          changed=swapped[3:4], affected=swapped[3:], tests="test_left")
+
+    # An identical new copy ahead of the existing path cannot claim its
+    # peer. Repeated path arguments also denote separate input files.
+    helper = "private fn helper()->u64{1}"
+    a.write_text(helper)
+    b.write_text(helper)
+    h0, h1 = "private[0] helper", "private[1] helper"
+    check([a], [b, a], unchanged=[h1], added=[h0], affected=[h0])
+    check([b, a], [a], unchanged=[h0], removed=[h0])
+    check([a, a], [a, a], unchanged=[h0, h1])
+    shared = "fn helper()->u64{1}"
+    check(shared, helper, added=[h0], removed="helper", affected=[h0])
+    check(helper, shared, added="helper", removed=[h0], affected="helper")
+
+    # A caller moving between helpers changes its binding even when all
+    # declarations have identical bytes. Its transitive test must run.
+    peer = "private fn helper()->u64{2}"
+    caller = "fn read()->u64{helper()}"
+    test = "fn test_read()->bool{read()==1}"
+    check([helper + caller + test, peer], [helper + test, peer + caller],
+          unchanged=[h0, "test_read", h1, "read"], affected="test_read read", tests="test_read")
+    check([helper, caller + test], [helper, caller + test], unchanged=[h0, "read", "test_read"],
+          affected=[h0, "read", "test_read"], tests="test_read", reasons="unresolved")
+
+    # Removing a local builtin override must walk the old graph only in
+    # its file. Adding it back exercises the corresponding new edges.
+    override = "private fn len(x:bytes)->u64{7}"
+    first = 'fn test_first()->bool{len("a")==1}'
+    second = override + 'fn test_second()->bool{len("b")==7}'
+    stable = ["test_first", "private[1] len", "test_second"]
+    check([override + first, second], [first, second], unchanged=stable, removed=["private[0] len"],
+          affected="test_first", tests="test_first")
+    check([first, second], [override + first, second], unchanged=stable, added=["private[0] len"],
+          affected=["private[0] len", "test_first"], tests="test_first")
+
+
 with tempfile.TemporaryDirectory() as folder:
     tmp = Path(folder)
     assert "odelta" in run("--help")["usage"]
@@ -67,6 +144,7 @@ with tempfile.TemporaryDirectory() as folder:
     check([(example / "before.oil").read_text(), orders], [(example / "after.oil").read_text(), orders],
           unchanged="delivery_cost test_large_order test_sku main", changed="free_shipping",
           affected="free_shipping delivery_cost test_large_order main", tests="test_large_order")
+    private_functions()
     leaf = "fn leaf()->u64{1}"
     edit = "fn leaf()->u64{2}"
     total = "fn total()->u64{wrap_add(leaf(),leaf())}"

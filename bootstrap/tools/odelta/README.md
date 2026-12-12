@@ -59,25 +59,45 @@ Success returns `oil.delta.v1` with `ok: true`. The `before` and `after`
 objects each count `files`, `bytes`, `tokens` and `declarations`. Byte counts
 include a single synthetic LF between adjacent files on the same side.
 
-* Functions, records and enums match by exact name across the bundle.
+* Shared functions, records, enums and constants match by exact name across
+  the bundle. A `private fn` matches by name within a [paired file](#file-local-helpers).
   Model names include a `model ` prefix because a function can have the
   same name. Renames appear in both `removed` and `added`.
 * `unchanged` and `changed` compare the exact bytes of matched declarations
-  from the first token (including `export`) through the closing brace or
-  record semicolon. Every interior space, comment and literal counts. Paths,
-  positions and trivia between declarations do not affect this classification.
+  from the first token (including `export` or `private`) through the closing
+  brace or semicolon. Every interior space, comment and literal counts.
+  Positions and trivia between declarations are outside the comparison.
   Hash buckets accelerate name lookup. Identifier and declaration equality
   always use actual source bytes.
 * `affected` contains added and changed declarations plus current callers
   reached transitively from additions, changes and removals. The traversal
   follows incoming edges in both snapshots, including callbacks and nominal
   types. An edge that vanished with its target can still reach a surviving
-  caller. Each current declaration appears at most once, even in cycles.
+  caller. A caller that now resolves to a different private helper is also
+  affected, even if its bytes are unchanged. Each current declaration
+  appears at most once, even in cycles.
 * `tests` is the subset of `affected` with a runnable [oproject](../oproject/)
-  signature. The name starts with `test_`, the function takes no parameters,
-  declares no effects and returns `bool`.
+  signature. The name starts with `test_`, the function is shared, takes
+  no parameters, declares no effects and returns `bool`.
 * Name arrays follow the new source order, except `removed` which follows
   the old order. A removed test can only appear in `removed`.
+
+## File-local helpers
+
+If two files each define `private fn adjust`, the report lists
+`private[0] adjust` and `private[1] adjust`. The zero-based index refers
+to the AFTER path list, except in `removed` where it refers to BEFORE.
+Reordering the same paths changes the displayed indices. Editing just one
+helper selects its own callers. Switching between shared and private
+visibility removes the old name and adds the new one.
+
+To compare separate copies of a program, `odelta` pairs files once for
+all private helpers. It pairs exact path arguments first, then remaining
+files with identical contents, then remaining files with the same basename.
+Each pass breaks ties in argument order and uses each input at most once.
+Any remaining replacements pair in order. When several files change both
+name and contents, list their replacements in corresponding order. The
+planner cannot infer those moves from the two snapshots alone.
 
 ## Conservative plans and limits
 

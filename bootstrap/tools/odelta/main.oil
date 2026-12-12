@@ -5,6 +5,7 @@
 // 900/901 are the path counts, 902 the first AFTER path. 903..906 save
 // BEFORE's declaration count, model row, source length and token count.
 // 907/908 record imports and unresolved dependencies in either bundle.
+// 914 records whether either bundle contains private functions.
 fn usage(success: bool) -> unit needs { native, stdout } {
     write("{\"schema\":\"oil.delta.v1\",\"ok\":");
     if success { write("true") } else { write("false,\"error\":{\"code\":\"usage\"}") };
@@ -88,6 +89,7 @@ fn bundle(base: u64, count: u64) -> unit needs { native, fs, args, stdin, stdout
             err(code) { set(14, code); error("open") }
         };
         read_input();
+        put(file(i), 1, wrap_sub(cell(4), cell(file(i))));
         scan()
     };
     parse();
@@ -96,13 +98,14 @@ fn bundle(base: u64, count: u64) -> unit needs { native, fs, args, stdin, stdout
     let end = fold i in range(cell(8)) with next = first_token {
         let d = decl(i);
         if get(d, 1) != next { set(907, 1) };
+        if private_function(d) { set(914, 1) };
         inspect(d);
         wrap_add(get(d, 3), 1)
     };
     if end != cell(1) { set(907, 1) }
 }
 
-// A compact BEFORE row stores the name token, first and exclusive last
+// A compact BEFORE row stores the name token, first token, exclusive end
 // byte, hash-chain link and incoming-site head. 16,384 rows start above
 // the output buffer and end at cell 4191919. A separate table above the
 // parser buckets maps BEFORE ordinals to AFTER addresses, zero if removed.
@@ -113,24 +116,40 @@ fn end_byte(d: u64) -> u64 needs { native } {
     let last = get(d, 3);
     wrap_add(start(last), size(last))
 }
+// Scope zero is shared. Private scopes are one-based BEFORE file numbers
+// or fresh numbers past the end of BEFORE for extra AFTER files.
+fn input_number(t: u64) -> u64 needs { native } { get(token(t), 4) }
+fn old_private(row: u64) -> bool needs { native } { is_name(get(row, 1), "private") }
+fn old_scope(row: u64) -> u64 needs { native } {
+    if old_private(row) { wrap_add(input_number(cell(row)), 1) } else { 0 }
+}
 // The 65,536 BEFORE buckets fit between the token and declaration tables.
-fn old_bucket(t: u64) -> u64 needs { native } { wrap_sub(bucket(t), 478000) }
+fn old_bucket(t: u64, scope: u64) -> u64 needs { native } {
+    wrap_add(2922000, (wrap_sub(bucket(t), 3400000) ^ scope) & 65535)
+}
+// Preserve file spans above the parser's file table. Two further cells per
+// input hold a temporary chain link and the matched flag (through 3398535).
+fn old_file(i: u64) -> u64 { wrap_add(3333000, wrap_mul(i, 4)) }
 fn save_before() -> unit needs { native } {
     set(903, cell(8));
     set(905, cell(4));
     set(906, cell(1));
+    for i in range(cell(900)) {
+        set(old_file(i), cell(file(i)));
+        put(old_file(i), 1, get(file(i), 1))
+    };
     for i in range(cell(8)) {
         let d = decl(i);
         let row = old_row(i);
         set(row, cell(d));
-        put(row, 1, start(get(d, 1)));
+        put(row, 1, get(d, 1));
         put(row, 2, end_byte(d));
         put(row, 4, get(d, 14));
         if get(d, 10) == 1 {
             // Models have a separate namespace and may share a spelling.
             set(904, row)
         } else {
-            let slot = old_bucket(cell(d));
+            let slot = old_bucket(cell(d), old_scope(row));
             put(row, 3, cell(slot));
             set(slot, row);
             set(bucket(cell(d)), 0)
@@ -140,23 +159,104 @@ fn save_before() -> unit needs { native } {
     };
     set(8, 0)
 }
+fn same_bytes(a: u64, b: u64, n: u64) -> bool needs { native } {
+    fold j in range(n) with same = true {
+        same && src(wrap_add(a, j)) == src(wrap_add(b, j))
+    }
+}
+// Hashing only locates candidates. Compare every byte of the two
+// declaration spans, including whitespace, comments and literal contents.
+fn identical(row: u64, d: u64) -> bool needs { native } {
+    let a = start(get(row, 1));
+    let b = start(get(d, 1));
+    let n = wrap_sub(get(row, 2), a);
+    n == wrap_sub(end_byte(d), b) && same_bytes(a, b, n)
+}
+
+// Match files once for the whole graph. In order, reserve exact paths
+// (pass 0), byte-identical copies (1), then matching basenames (2).
+// Cells 3280000..3296383 hold one scope per AFTER file.
+fn scope_slot(i: u64) -> u64 { wrap_add(3280000, i) }
+fn basename_start(path: bytes) -> u64 {
+    fold i in range(len(path)) with at = 0 {
+        if byte_or(path, i, 0) == 47 { wrap_add(i, 1) } else { at }
+    }
+}
+fn file_bucket(span: u64, path: bytes, pass: u64) -> u64 needs { native } {
+    let off = if pass == 2 { basename_start(path) } else { 0 };
+    let n = if pass == 1 { get(span, 1) } else { wrap_sub(len(path), off) };
+    let hash = fold j in range(n) with h = 14695981039346656037 {
+        let c = if pass == 1 { src(wrap_add(cell(span), j)) } else { byte_or(path, wrap_add(off, j), 0) };
+        wrap_mul(h ^ c, 1099511628211)
+    };
+    wrap_add(4050000, hash & 16383)
+}
+fn same_file(a: u64, b: u64, pass: u64) -> bool needs { native, args } {
+    if pass == 1 {
+        let n = get(old_file(a), 1);
+        n == get(file(b), 1) && same_bytes(cell(old_file(a)), cell(file(b)), n)
+    } else {
+        let x = arg(a);
+        let y = arg(wrap_add(cell(902), b));
+        if pass == 0 { equal(x, y) } else {
+            let i = basename_start(x);
+            let j = basename_start(y);
+            let n = wrap_sub(len(x), i);
+            n == wrap_sub(len(y), j) && fold k in range(n) with same = true {
+                same && byte_or(x, wrap_add(i, k), 0) == byte_or(y, wrap_add(j, k), 0)
+            }
+        }
+    }
+}
+// 915 points to the link containing the current one-based file number.
+// Replace that link on a match so another input cannot claim the file.
+fn pair_input(b: u64, pass: u64) -> unit needs { native, args } {
+    set(915, file_bucket(file(b), arg(wrap_add(cell(902), b)), pass));
+    while cell(cell(915)) != 0 && cell(scope_slot(b)) == 0 {
+        let scope = cell(cell(915));
+        let a = wrap_sub(scope, 1);
+        let row = old_file(a);
+        if same_file(a, b, pass) {
+            set(scope_slot(b), scope);
+            put(row, 3, 1);
+            set(cell(915), get(row, 2))
+        } else { set(915, wrap_add(row, 2)) }
+    }
+}
+fn pair_files() -> unit needs { native, args } {
+    // Reuse the parser stack before visit() starts its queue. Build chains
+    // in reverse so repeated inputs pair in order.
+    for pass in range(3) {
+        for i in range(16384) { put(4050000, i, 0) };
+        for j in range(cell(900)) {
+            let a = wrap_sub(cell(900), wrap_add(j, 1));
+            if get(old_file(a), 3) == 0 {
+                let slot = file_bucket(old_file(a), arg(a), pass);
+                put(old_file(a), 2, cell(slot));
+                set(slot, wrap_add(a, 1))
+            }
+        };
+        for b in range(cell(901)) {
+            if cell(scope_slot(b)) == 0 { pair_input(b, pass) }
+        }
+    };
+    // Remaining replacement paths correspond in command-line order.
+    set(915, 0);
+    for b in range(cell(901)) {
+        if cell(scope_slot(b)) == 0 {
+            while cell(915) < cell(900) && get(old_file(cell(915)), 3) != 0 { inc(915) };
+            inc(915);
+            set(scope_slot(b), cell(915))
+        }
+    }
+}
 fn previous(d: u64) -> u64 needs { native } {
-    let model = get(d, 10) == 1;
-    set(909, if model { cell(904) } else { cell(old_bucket(cell(d))) });
-    while cell(909) != 0 && !same_name(cell(d), cell(cell(909))) {
+    let scope = if private_function(d) { cell(scope_slot(input_number(cell(d)))) } else { 0 };
+    set(909, if get(d, 10) == 1 { cell(904) } else { cell(old_bucket(cell(d), scope)) });
+    while cell(909) != 0 && !(old_scope(cell(909)) == scope && same_name(cell(d), cell(cell(909)))) {
         set(909, get(cell(909), 3))
     };
     cell(909)
-}
-// Hashing only locates candidate names. Compare every byte of the two
-// declaration spans, including whitespace, comments and literal contents.
-fn identical(row: u64, d: u64) -> bool needs { native } {
-    let a = get(row, 1);
-    let b = start(get(d, 1));
-    let n = wrap_sub(get(row, 2), a);
-    n == wrap_sub(end_byte(d), b) && fold j in range(n) with same = true {
-        same && src(wrap_add(a, j)) == src(wrap_add(b, j))
-    }
 }
 
 // Fields 11,12,13 of an AFTER declaration store its BEFORE row, status
@@ -180,6 +280,19 @@ fn callers(head: u64, before: bool) -> unit needs { native } {
     }
 }
 fn full() -> bool needs { native } { cell(907) != 0 || cell(908) != 0 }
+// A byte-identical caller can move between files and bind to a different
+// helper. Its name token anchors corresponding sites in the two graphs.
+// Resolve old target ordinals through peer() only after all pairs are known.
+fn rebound(d: u64) -> bool needs { native } {
+    let old = cell(get(d, 11));
+    fold j in range(sites_length(d)) with found = false {
+        let site = wrap_add(sites_start(d), j);
+        let prior = target(wrap_add(old, wrap_sub(site, cell(d))));
+        let a = if prior == 0 { 0 } else { cell(peer(symbol_id(prior))) };
+        let b = target(site);
+        found || (a != b && ((a != 0 && private_function(a)) || (b != 0 && private_function(b))))
+    }
+}
 fn plan() -> unit needs { native } {
     for i in range(cell(8)) {
         let d = decl(i);
@@ -194,6 +307,12 @@ fn plan() -> unit needs { native } {
         if full() || get(d, 12) != 0 { visit(d) }
     };
     if !full() {
+        if cell(914) != 0 {
+            for i in range(cell(8)) {
+                let d = decl(i);
+                if get(d, 12) == 0 && rebound(d) { visit(d) }
+            }
+        };
         for j in range(cell(903)) {
             if cell(peer(j)) == 0 { callers(get(old_row(j), 4), true) }
         };
@@ -206,9 +325,11 @@ fn plan() -> unit needs { native } {
     }
 }
 
-fn emit_name(t: u64, model: bool) -> unit needs { native, stdout } {
-    if model {
-        out("\"model ");
+fn emit_name(t: u64, model: bool, local: bool) -> unit needs { native, stdout } {
+    if model || local {
+        if model { out("\"model ") } else {
+            out("\"private["); number(input_number(t)); out("] ")
+        };
         for i in range(size(t)) { out_byte(src(wrap_add(start(t), i))) };
         out_byte(34)
     } else { name(t) }
@@ -224,7 +345,7 @@ fn names(group: u64) -> unit needs { native, stdout } {
         let d = decl(i);
         if selected(d, group) {
             if cell(913) != 0 { out(",") };
-            emit_name(cell(d), get(d, 10) == 1);
+            emit_name(cell(d), get(d, 10) == 1, private_function(d));
             inc(913)
         }
     }
@@ -234,7 +355,7 @@ fn removed() -> unit needs { native, stdout } {
     for i in range(cell(903)) {
         if cell(peer(i)) == 0 {
             if cell(913) != 0 { out(",") };
-            emit_name(cell(old_row(i)), old_row(i) == cell(904));
+            emit_name(cell(old_row(i)), old_row(i) == cell(904), old_private(old_row(i)));
             inc(913)
         }
     }
@@ -272,6 +393,7 @@ fn main() -> unit needs { native, fs, args, stdin, stdout } {
     bundle(0, cell(900));
     save_before();
     bundle(cell(902), cell(901));
+    if cell(914) != 0 { pair_files() };
     plan();
     report()
 }
