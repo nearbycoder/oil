@@ -407,13 +407,34 @@ compile_tests() {
     require_image "$tmp/tests"
 }
 
+compile_focused() {
+    local path source
+    if [[ -f .focused.files ]]; then
+        # The original snapshot has already passed the check and supplied
+        # the reporting rows. Replace only its temporary copies, using
+        # exactly the validated paths and order bound into the runner key.
+        {
+            for path in "${sources[@]}"; do
+                IFS= read -r -d '' source || finish 2 'incomplete focused sources'
+                printf '%s' "$source" > "$path"
+            done
+            if IFS= read -r -d '' source || [[ -n $source ]]; then
+                finish 2 'unexpected data after focused sources'
+            fi
+        } < .focused.files
+        compile_tests "${sources[@]}"
+    else
+        compile_tests .focused.oil
+    fi
+}
+
 stage=test-build
 if [[ -n $runner_hashes ]]; then
     # The whole snapshot has passed the seed check. A runner hit can
     # only skip building this exact standalone input, never that check.
     cache_lookup_runner
     if [[ $runner_hit == false ]]; then
-        compile_tests .focused.oil
+        compile_focused
         cache_publish "$runner_key" "$tmp/tests"
     else
         require_image "$tmp/tests"

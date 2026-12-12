@@ -859,6 +859,169 @@ esac
     return driver, compiler, wrapper, trace
 
 
+def private_projects(host, runner):
+    root = TMP / f"private {host}"
+    driver, compiler, _, trace = mode_driver(root, host, runner)
+    folder = root / "project"
+    (folder / "src").mkdir(parents=True)
+    paths = ["src/left.oil", "src/right.oil", "src/main.oil"]
+    left, right, main = (folder / path for path in paths)
+    for path in (left, right, main):
+        shutil.copyfile(ROOT / "tests/private-functions" / path.name, path)
+    # Each module passes its own adjust callback through the shared apply
+    # function. The two local test_* helpers are dependencies, never roots.
+    for path, value in ((left, 22), (right, 42)):
+        path.write_text(path.read_text() +
+                        f"private fn test_local()->bool{{{path.stem}(21)=={value}}}\n"
+                        f"fn test_{path.stem}()->bool{{test_local()}}\n")
+    pair = "fn test_pair()->bool{left(21)==22 && right(21)==42}\n"
+    main.write_text(main.read_text() + pair + "private fn test_hidden()->bool{false}\n")
+    manifest = folder / "Oil.pack"
+    contents = ("root app\npackage app\ndep lib\nsource src/main.oil\nsource src/right.oil\n"
+                "package lib\nsource src/left.oil\n")
+    manifest.write_text(contents)
+    lock = folder / "Oil.lock"
+    both = ("--must-use", "--strict-borrows")
+    only_left, only_pair = ("--only", "test_left"), ("--only", "test_pair")
+    output = folder / "image"
+    commands = [("check", ()), ("build", ("-o", output)), ("test", ()), ("test", only_left)]
+
+    def relock():
+        lock.write_bytes(run(folder, driver, "lock"))
+
+    def invoke(command, *args, cached=True, flags=both, **kwargs):
+        trace.write_text("")
+        cache = ("--cache-dir", "cache") if cached else ()
+        data = project(folder, command, *args, *flags, *cache, driver=driver, host=host, **kwargs)
+        assert data["locked"] and data["target"] == host
+        assert data["checks"] == dict(mustUse=both[0] in flags, strictBorrows=both[1] in flags,
+                                      verified=data["ok"] or data["stage"] == "test")
+        return data
+
+    relock()
+    original = {path: path.read_text() for path in (left, right, main, manifest, lock)}
+    assert [line.split()[1] for line in original[lock].splitlines()] == ["Oil.pack", *paths]
+    direct = json.loads(run(folder, *compiler, "check", "--json", *both, *paths))
+    run(folder, *compiler, "build", *both, *paths, "-o", "direct")
+    for command, args in commands:
+        for warm in (False, True):
+            data = invoke(command, *args)
+            assert data["cache"]["hit"] is warm
+            calls = trace.read_text().splitlines()
+            if warm:
+                assert not calls
+            else:
+                expected = [" ".join(["check", "--json", *both, *paths])]
+                if command != "check":
+                    expected.append(" ".join(["build", *both, *paths]))
+                assert calls[2:] == expected, calls
+            if command == "test":
+                rows = data["suite"]["tests"]
+                assert [r["name"] for r in rows] == (["test_left"] if args else
+                                                     ["test_left", "test_right", "test_pair"])
+                for row, path in zip(rows, paths):
+                    assert row["file"] == path and row["byte"] == original[folder / path].index(row["name"])
+                if args:
+                    assert data["cache"]["runner"]["hit"] is warm
+                    left_key = data["cache"]["runner"]["key"]
+                else:
+                    before = data
+            else:
+                assert data["check"] == direct
+            if command == "build":
+                assert output.read_bytes() == (folder / "direct").read_bytes()
+                assert run(folder, *runner, output) == b"22\n42\n"
+                output.unlink()
+    assert all(path.read_text() == text for path, text in original.items())
+    assert invoke("test", cached=False)["suite"] == before["suite"]
+    policy_keys = {left_key}
+    for flag in both:
+        entry = invoke("test", *only_left, flags=(flag,))["cache"]["runner"]
+        assert not entry["hit"] and entry["key"] not in policy_keys
+        policy_keys.add(entry["key"])
+    for name in ("test_hidden", "test_local"):
+        bad = invoke("test", "--only", name, status=1, stage="discover")
+        assert "cache" not in bad and name in bad["message"]
+    (folder / "before").write_text(json.dumps(before))
+    guard = ("--baseline", "before")
+    assert invoke("test", *guard)["baseline"]["required"] == 3
+    left.write_text(original[left].replace("fn test_left", "private fn test_left"))
+    relock()
+    lost = invoke("test", *guard, status=1, stage="baseline")
+    assert lost["baseline"]["missing"] == [{"file": paths[0], "name": "test_left"}]
+    left.write_text(original[left])
+    relock()
+
+    # Moving the last retained declaration across a file boundary leaves
+    # its concatenated bytes unchanged. The runner key must still change.
+    first = invoke("test", *only_pair)["cache"]["runner"]
+    right.write_text(original[right] + pair)
+    main.write_text(original[main].replace(pair, ""))
+    relock()
+    moved = invoke("test", *only_pair)
+    assert moved["suite"]["tests"][0]["file"] == paths[1]
+    assert not moved["cache"]["runner"]["hit"] and moved["cache"]["runner"]["key"] != first["key"]
+    main.write_text(original[main])
+    right.write_text(original[right].replace("-> T { b }", "-> T { a }"))
+    assert "Oil.lock mismatch" in invoke("test", *only_left, status=2, stage="pack")["message"]
+    relock()
+    # Only the right module's generic helper changed. The left runner
+    # remains reusable, while the pair must be rebuilt and now fails.
+    edited = invoke("test", *only_left)
+    assert not edited["cache"]["hit"] and edited["cache"]["runner"] == dict(key=left_key, hit=True)
+    failed = invoke("test", *only_pair, status=1)
+    assert not failed["cache"]["runner"]["hit"] and failed["cache"]["runner"]["key"] != first["key"]
+    assert failed["suite"] == invoke("test", *only_pair, cached=False, status=1)["suite"]
+    right.write_text(original[right])
+
+    # A cross-file reference or a policy violation in an unselected
+    # dependency must fail before even the warm left runner can be used.
+    for path, body, marker in [
+        (main, "fn illegal()->u64{adjust(1)}", "adjust"),
+        (right, "private fn unused()->unit{let lost=ok(7);}", "lost"),
+        (right, "private fn unused(s:slice)->result needs{native}{borrow v=s;slice_put(s,0,1)}", "slice_put"),
+    ]:
+        path.write_text(original[path] + body)
+        relock()
+        expected = json.loads(run(folder, *compiler, "check", "--json", *both, *paths, status=2))
+        issue, = expected["diagnostics"]
+        assert issue["file"] == f"src/{path.name}" and issue["byte"] == path.read_text().index(marker)
+        for command, args in commands:
+            bad = invoke(command, *args, status=2, stage="check")
+            assert bad["check"] == expected and not bad["cache"]["hit"] and "runner" not in bad["cache"]
+            assert "build " not in trace.read_text() and "suite" not in bad and not output.exists()
+        path.write_text(original[path])
+
+    # All imports must be declared and local, even when the old lock
+    # and cached test runner are still available.
+    relock()
+    (folder / "alias").symlink_to("src")
+    for change, message in [
+        (contents.replace("dep lib\n", ""), "unreachable package"),
+        (contents.replace("source src/right.oil\n", ""), "unlisted import"),
+        (contents.replace("src/left.oil", "../left.oil"), "invalid source path"),
+        (contents.replace("src/left.oil", "/src/left.oil"), "invalid source path"),
+        (contents.replace("src/left.oil", "alias/left.oil"), "symlink in path"),
+    ]:
+        manifest.write_text(change)
+        bad = invoke("test", *only_left, status=2, stage="pack")
+        assert message in bad["message"] and "cache" not in bad and not trace.read_text(), bad
+    # Move the dependency into the root package without changing a byte
+    # of source or the resolved path order.
+    manifest.write_text(contents.replace("dep lib\n", "").replace("package lib\n", ""))
+    relock()
+    assert lock.read_text().splitlines()[1:] == original[lock].splitlines()[1:]
+    regrouped = invoke("test", *only_left)["cache"]
+    assert not regrouped["hit"] and not regrouped["runner"]["hit"] and regrouped["runner"]["key"] != left_key
+    manifest.write_text(contents)
+    main.write_text("use left; use right;\n" + pair)
+    relock()
+    library = invoke("test", *only_pair)
+    assert library["suite"]["passed"] == 1 and not library["cache"]["runner"]["hit"]
+    assert trace.read_text().splitlines()[-1] == " ".join(["build", *both, *paths, ".suite.oil"])
+    print(f"Verified locked private helpers, file-scoped runner dependencies and strict checks on {host}")
+
+
 def graph_edits(host, runner):
     # Replay the first request on each snapshot. The compiler trace
     # distinguishes a runner hit from a rebuilt image with identical bytes.
@@ -1256,9 +1419,11 @@ fi
 assert b"Usage:" in run(TMP, DRIVER, "--help")
 app = TMP / "stock counter $(false)"
 example(shutil.copytree(EXAMPLE, app))
+private_projects(HOST, [])
 modes(HOST, [])
 graph_edits(HOST, [])
 if EMULATOR:
+    private_projects(OTHER, [EMULATOR])
     modes(OTHER, [EMULATOR])
     graph_edits(OTHER, [EMULATOR])
 rename(app)

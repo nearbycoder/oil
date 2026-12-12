@@ -147,7 +147,7 @@ cache_publish() {
 # builds and whole-project test runners, the exact image bytes.
 cache_lookup() {
     stage=cache
-    local hashes report
+    local hashes report focused=
     local -a inputs
     # Use fixed relative names for all temporary files. Hash each input
     # separately to preserve boundaries, including those of generated files.
@@ -155,14 +155,17 @@ cache_lookup() {
     # contain no newlines, so the runner can use the rest of the same list.
     if [[ $cmd == test ]]; then
         inputs=(snapshot project/.suite.oil entry selection)
-        if [[ -f .focused.oil ]]; then inputs+=(project/.focused.oil); fi
+        if [[ -f .focused.files ]]; then focused=.focused.files
+        elif [[ -f .focused.oil ]]; then focused=.focused.oil
+        fi
+        if [[ -n $focused ]]; then inputs+=("project/$focused"); fi
     else
         inputs=("$tools/oproject"/{oproject,cache.sh} seed opack snapshot)
     fi
     hashes=$(cd -- "$tmp" && "${sha[@]}" "${inputs[@]}") ||
         finish 2 'cannot hash compiler inputs'
     if [[ $cmd == test ]]; then hashes=$hashes$'\n'$helper_hashes; fi
-    if [[ $cmd == test && -f .focused.oil ]]; then
+    if [[ -n $focused ]]; then
         runner_hashes=${hashes#*$'\n'}
         runner_hashes=${runner_hashes#*$'\n'}
     fi
@@ -183,8 +186,8 @@ cache_store() {
 
 cache_lookup_runner() {
     stage=cache
-    # No project check can come from this key. The sole compiler input
-    # for the image is the standalone source produced by the suite helper.
+    # The runner hashes cover either a single source or NUL-delimited
+    # file contents. Pair the latter with the exact ordered paths.
     runner_key=$(printf '%s\n' oproject-runner-v1 "${cache_context[@]}" "$runner_hashes" "$manifest_digest" "${sources[@]}" | "${sha[@]}") ||
         finish 2 'cannot compute test runner key'
     runner_key=${runner_key%% *}

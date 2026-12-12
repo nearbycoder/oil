@@ -90,8 +90,8 @@ fn source_path(id: u64) -> bool needs { native } {
     }
 }
 
-// Oil declarations have unique names across the snapshot. Index the
-// baseline by decoded name, then require the exact file as well.
+// Discovery admits only shared tests, whose names are unique across the
+// snapshot. Index by decoded name, then require the exact file as well.
 fn previous(t: u64) -> u64 needs { native } {
     set(41, cell(bucket(t)));
     while cell(41) != 0 && !same_name(t, cell(41)) {

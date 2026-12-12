@@ -70,8 +70,13 @@ Use a trusted lock, a stable project tree and an executable temporary
 filesystem. When compiling, the driver unpacks one
 [snapshot](../opack/#commands-and-locks) into a private directory,
 preserving relative paths and original bytes.
-The seed and test generator read only those copies. Build publishes the
-completed image with the system `link` command in the output directory.
+The seed and test generator read only those copies. Files in different
+packages or in the same directory can each declare their own
+[`private fn`](../../tests/private-functions/) with the same name. A
+sibling import does not expose the other file's private helpers.
+
+Build publishes the completed image with the system `link` command in
+the output directory.
 Its parent must already exist and support hard links. Existing files,
 directories and symlinks stay untouched.
 
@@ -219,20 +224,27 @@ build. Full reports keep the original baseline-compatible `cache` object.
 Its `hit` field describes the exact snapshot check. The separate runner
 lookup is internal for these reports.
 
-For runnable selections, the suite helper writes a standalone Oil program
-with the selected declarations, their dependencies and a generated `main`.
-Oil uses a single namespace. Starting from each selected test, the helper
-follows every identifier matching a declaration in both signatures and
-bodies, including forward calls, callback names, nominal types and
-references in imported constant expressions. Local
-names that match declarations can pull in extra code. The helper copies
-whole declarations byte for byte, grouping types before functions in
-resolved order. Comments inside retained declarations affect the key.
+For runnable selections, the suite helper keeps the selected declarations,
+their dependencies and a generated `main`. Starting from each selected
+test, the helper follows every identifier matching a declaration visible
+from that file, including forward calls, callback names, nominal types and
+references in imported constant expressions. Local names that match
+visible declarations can pull in extra code. The helper copies whole
+declarations byte for byte. Comments inside retained declarations affect
+the key.
 
-`cache.runner.key` covers the exact standalone file passed to the seed,
-the ordered `--only` arguments, entry path, manifest digest, resolved path
-list, lock policy, compiler checks, host, target, driver scripts, compiler and both compiled
-helpers. A hit skips just that build. The driver checks the cached image's
+If any file declares a `private fn`, the runner keeps each retained
+declaration in its original file. The compiler receives the same paths
+in resolved order, including empty files when all their declarations
+were dropped. This lets a focused run reuse its runner after an edit to
+an unrelated helper with the same name in another file. With only shared
+declarations the helper can group types before functions in a single file.
+
+`cache.runner.key` covers the exact source bytes and file boundaries
+passed to the seed, the ordered `--only` arguments, entry path, manifest
+digest, resolved path list, lock policy, compiler checks, host, target,
+driver scripts, compiler and both compiled helpers. A hit skips just that
+build. The driver checks the cached image's
 digest, runs a private copy and validates its output on every invocation.
 The compiler still checks libraries with the usual generated test entry.
 
@@ -329,8 +341,11 @@ fn test_exact_stock() -> bool {
 ```
 
 Discovery uses resolved file order and declaration order within each
-file. A test's name starts with `test_`. It takes no arguments, returns
-`bool` and declares no effects. Invalid signatures produce failed rows
+file. A test is a shared function whose name starts with `test_`.
+An ordinary `fn` or `export fn` qualifies. A `private fn test_*` can be
+called from its own file but is never selected, reported or counted in a
+baseline. A runnable test takes no arguments, returns `bool` and
+declares no effects. Invalid signatures produce failed rows
 without calling the functions. False results also leave later tests
 enabled. An empty suite fails. Only `test` supports a library without
 `main`. For an application the seed checks the original program first.
@@ -510,6 +525,10 @@ seed wrapper records checks, helper builds, runner builds and executions across 
 Full-suite cases compare cached and clean reports and application bytes
 after body, signature, imported constant, test membership and policy
 changes. They also exercise damaged helpers and helper source changes.
+Locked multi-file cases check same-named private callbacks and generic
+helpers, private test exclusion, cross-file rejection, dependency
+membership, path restrictions and cache invalidation when a declaration
+moves between files. They run on each available host or emulator.
 Other cases cover transitive and callback changes, independent repair of
 both cache entries, concurrent runner publication and fresh locations.
 Baseline cases cover lost, renamed, moved, skipped and added tests,
