@@ -299,6 +299,46 @@ def plan_effects():
               ("--only", "missing-effect", "--only", "unused-effect"))
 
 
+def services():
+    for args, result in [(b"", b"result{ok(1)}"), (b"x:u64", b"result{ok(1)}"),
+                         (b"x:bytes,s:bool", b"result{ok(1)}"), (b"x:u64,s:slice", b"result{ok(1)}"),
+                         (b"x:u64,s:u64", b"u64{1}"), (b"x:u64,s:u64,z:u64", b"result{ok(1)}")]:
+        source = b"fn bad(" + args + b")->" + result + b"fn main()->unit{let _p=defer(bad,1);}"
+        compiler_check(source, "handler must accept u64 and a service and return result")
+        row = check(source, [("invalid-handler", b"bad")], ("--context",))["diagnostics"][0]
+        assert row["related"]["byte"] == source.index(b"bad") and row["byte"] == source.rindex(b"bad")
+
+    values = {"bool": "true", "u64": "12", "bytes": '"ok"'}
+    for expected in values:
+        for actual, literal in values.items():
+            handlers = (f"fn base(x:u64,s:{expected})->result{{ok(0)}}"
+                        f"fn next(x:u64,s:{actual})->result{{ok(1)}}")
+            for op in ("and_then", "recover"):
+                source = (handlers + "fn main()->unit{let p=defer(base,0);"
+                          f"let _r=run({op}((p),next),{values[expected]});}}").encode()
+                mismatch = expected != actual
+                compiler_check(source, "mismatched service" if mismatch else None)
+                diagnostics = check(source, [("service-mismatch", b"next")] if mismatch else [],
+                                    ("--context",))["diagnostics"]
+                if mismatch:
+                    row, = diagnostics
+                    assert row["expected"] == expected and row["actual"] == actual
+                    assert row["related"]["byte"] == source.index(b"next")
+            source = (handlers + "fn main()->unit{let p=defer(base,0);let q=(p);"
+                      f"let value={literal};let _r=run(q,(value));}}").encode()
+            compiler_check(source, "wrong service type" if mismatch else None)
+            diagnostics = check(source, [("service-mismatch", b"run")] if mismatch else [])["diagnostics"]
+            if mismatch:
+                row, = diagnostics
+                assert row["expected"] == expected and row["actual"] == actual
+    head = b"fn h(x:u64,s:bool)->result{ok(1)}fn service()->u64{1}fn f(t:u64)->unit{"
+    for arg in [b"t", b"service()", b"24", b'("hi")']:
+        check(head + b"let _v=run(defer(h,1)," + arg + b");}", [("service-mismatch", b"run")])
+    for arg in [b"unknown()", b"(1 == 2)", b"true"]:
+        check(head + b"let _v=run(defer(h,1)," + arg + b");}", [])
+    check(head + b"let _r=run(and_then(defer(external,0),h),3);}", [])
+
+
 def intentional():
     diag = b'fn main()->unit needs{stderr}{let prefix=write_error("bad input");}'
     check(diag, [])
@@ -383,6 +423,7 @@ if __name__ == "__main__":
     capabilities()
     deficits()
     plan_effects()
+    services()
     intentional()
     remainders()
     clock_directory()

@@ -61,7 +61,7 @@ fn context(i: u64, bit: u64) -> unit needs { native, stdout } {
     let related = if bit == 32 {
         get(token(i), 3) / 4194304
     } else {
-        if bit == 128 && target(i) != 0 { cell(target(i)) } else { 0 }
+        if (bit == 128 || bit == 512 || bit == 1024) && target(i) != 0 { cell(target(i)) } else { 0 }
     };
     if related != 0 {
         out(",\"related\":{");
@@ -123,6 +123,19 @@ fn deficit(i: u64) -> unit needs { native, stdout } {
     out("]")
 }
 
+fn service_name(t: u64) -> bytes {
+    if t == 1 { "u64" } else { if t == 2 { "bool" } else { "bytes" } }
+}
+
+fn service_details(i: u64) -> unit needs { native, stdout } {
+    let pair = get(token(i), 3) / 4194304;
+    out(",\"expected\":\"");
+    out(service_name(pair & 3));
+    out("\",\"actual\":\"");
+    out(service_name(pair / 4));
+    out("\"")
+}
+
 // One catalogue drives both reporting and rule selection. Bits 0..15
 // are default checks. Higher bits are available with --strict or --only.
 fn finding(i: u64, bit: u64, code: bytes, message: bytes) -> unit needs { native, stdout, args } {
@@ -143,6 +156,7 @@ fn finding(i: u64, bit: u64, code: bytes, message: bytes) -> unit needs { native
             location(i);
             if cell(52) != 0 { context(i, bit) };
             if bit == 128 { deficit(i) };
+            if bit == 1024 { service_details(i) };
             if bit == 2 || bit == 8 { literal_fix(i) }
         };
         out("}")
@@ -185,6 +199,12 @@ fn rules(i: u64, flags: u64) -> unit needs { native, stdout, args } {
     };
     if (flags & 128) != 0 {
         finding(i, 128, "missing-effect", "This call requires capabilities absent from its caller. Supply them or change the call.")
+    };
+    if (flags & 512) != 0 {
+        finding(i, 512, "invalid-handler", "A deferred handler must take a u64 and a u64, bool or bytes service and return result.")
+    };
+    if (flags & 1024) != 0 {
+        finding(i, 1024, "service-mismatch", "Every deferred handler and the service supplied to run must agree on the service type.")
     };
     if (flags & 1048576) != 0 {
         finding(i, 1048576, "unchecked-diagnostic", "This diagnostic write is best-effort. Check the result if delivering stderr output is required.")

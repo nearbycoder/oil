@@ -62,10 +62,12 @@ byte length. A diagnostic carries a rule `code`, a `message` and these fields.
 - `line` and `column` count from 1. Columns count bytes.
 - With `--context`, `owner` points to the enclosing function name. An
   optional `related` points to the previous binding for `shadowed-binding`
-  or to the callee declaration for a resolved `missing-effect` call.
+  or to the declaration of a resolved direct call or handler in an
+  effect or service diagnostic.
   Both contain the same six location fields as the primary diagnostic,
   so they can refer to other files. Builtins have no source declaration.
 - `missing` lists each absent capability for a direct call or `run`.
+- `service-mismatch` includes `expected` and `actual` service types.
 - An optional `fix` has its own file-local `byte`, exclusive `endByte`
   and `replacement`. Only direct self-comparisons and unsigned bound
   comparisons have suggested replacements. Spans crossing file boundaries
@@ -92,6 +94,8 @@ default status. The default checks favor local evidence.
 | `shadowed-binding` | A new binding reuses a name still active in the enclosing scope |
 | `unused-result` | An unread binding holds a known result from a call, constructor, run, explicit annotation or simple alias |
 | `missing-effect` | A direct call or `run` requires capabilities absent from the caller |
+| `invalid-handler` | A resolved deferred handler has the wrong parameter types, arity or return type |
+| `service-mismatch` | Adjacent handlers disagree on service type, or `run` supplies a different type |
 
 `--strict` enables the default rules and the following additional checks.
 
@@ -120,6 +124,11 @@ might be skipped. It follows parentheses and immutable local aliases.
 Constructing a plan alone requires only the effects of its eager arguments.
 Unresolved handlers or complex plan expressions at `run` suppress the
 plan deficit and the enclosing function's unused-effect check.
+
+A handler must take a `u64` input and a `u64`, `bool` or `bytes` service,
+then return `result`. The service check recognizes literals, parameters,
+annotated locals, simple aliases and calls to declared functions.
+Unresolved calls and compound service arguments are left to the compiler.
 
 Control flow and value proofs use local expression shapes. Indirect exits,
 general algebraic reasoning, arbitrary nested fold initializers, result

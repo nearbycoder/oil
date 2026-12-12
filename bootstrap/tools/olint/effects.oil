@@ -31,12 +31,36 @@ fn use_effects(i: u64, caps: u64) -> unit needs { native } {
     set(73, cell(73) | caps)
 }
 
+fn service_type(i: u64) -> u64 needs { native } {
+    if is_name(i, "u64") { 1 } else {
+        if is_name(i, "bool") { 2 } else { if is_name(i, "bytes") { 3 } else { 0 } }
+    }
+}
+
+fn handler_service(d: u64) -> u64 needs { native } {
+    if d != 0 && get(d, 4) == 2 && is_name(wrap_add(cell(d), 4), "u64") && is_name(get(d, 5), "result") {
+        service_type(wrap_add(cell(d), 8))
+    } else { 0 }
+}
+
+fn check_service(i: u64, expected: u64, actual: u64) -> unit needs { native } {
+    if expected != 0 && actual != 0 && expected != actual {
+        note(i, 1024);
+        // Service mismatches occur only at handler references and run.
+        // These tokens cannot also be declarations that shadow a binding.
+        let pair = expected | wrap_mul(actual, 4);
+        put(token(i), 3, get(token(i), 3) | wrap_mul(pair, 4194304))
+    }
+}
+
 fn effects(d: u64) -> unit needs { native } {
     set(72, get(d, 11));
     set(73, 0);
     for j in range(body_length(d)) {
         let i = wrap_add(body_start(d), j);
-        if role(i) == 1 { use_effects(i, required(i)) };
+        let kind = role(i);
+        if kind == 1 { use_effects(i, required(i)) };
+        if kind >= 2 && kind <= 4 && target(i) != 0 && handler_service(target(i)) == 0 { note(i, 512) };
         // The indexer excludes the reserved range(...) construct.
         if is_name(i, "range") && first(after(i)) == 40 && !is_name(before(i), "in") {
             set(73, cell(73) | unknown_flag())
