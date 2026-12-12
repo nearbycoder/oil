@@ -956,10 +956,73 @@ def option_cases(folder, runners):
         }""", b"42\n0\n-\n-\n", 0)
 
 
+def option_result_limits(extra=False):
+    # Eight parameters use 16 argument words. Each costs three local
+    # slots, so thirteen copies and a scalar fill the remaining 40.
+    pair = "result<option<u64>,u64>"
+    args = ",".join(f"p{i}:{pair}" for i in range(8))
+    copies = "let c0=p7;" + "".join(f"let c{i}=c{i-1};" for i in range(1, 13))
+    keep = f"fn keep({args})->{pair}{{{copies}let n=0;if n==0{{c12}}else{{p0}}}}"
+    # Nine nested calls stage 9 * 14 + 2 words. An extra scalar before
+    # the outermost call pushes the innermost option tag past word 128.
+    call = "keep(b,a,b,c,b,c,a," * 9 + ("x@" if extra else "x") + ")" * 9
+    if extra:
+        keep += f"fn take(n:u64,v:{pair})->{pair}{{v}}"
+        call = f"take(0,{call})"
+    return keep + f"""
+        fn show(x:{pair})->unit needs{{stdout}}{{
+            let a:{pair}=ok(some(42));
+            let b:{pair}=ok(none);
+            let c:{pair}=err(9);
+            match {call} {{
+                ok(position){{match position {{some(n){{print(n)}}none{{print("-")}}}}}}
+                err(e){{print(e)}}
+            }}
+        }}
+        fn main()->unit needs{{stdout}}{{
+            show(ok(some(0)));show(ok(none));show(err(18446744073709551615))
+        }}"""
+
+
+def option_result_rejections():
+    pair = "result<option<u64>,u64>"
+    other = "result<option<bool>,u64>"
+    for ty in ("u8", "u64[1..=2]", "i64", "slice", "unit", "option<bool>", "result", "[u64;1]", "R"):
+        yield f"record R(x:u64);fn f()->result<option<@{ty}>,u64>{{err(0)}}", "invalid option payload type"
+    for ty in ("bool", "bytes", "slice", "R", "E"):
+        yield (f"record R(x:u64);enum E{{A(bool)}}fn f()->result<@option<bytes>,{ty}>{{ok(none)}}",
+               "invalid result payload type")
+    for ty in ("u8", "u64[1..=2]", "option<bool>", "result", "[u64;1]"):
+        yield f"fn f()->result<option<u64>,@{ty}>{{ok(none)}}", "invalid result payload type"
+    yield from [
+        ("fn f()->result<u64,@option<bytes>>{ok(1)}", "invalid result payload type"),
+        ("fn f<T>(x:T)->result<option<@T>,u64>{err(0)}", "invalid option payload type"),
+        ("fn f<T>(x:T)->result<@option<bool>,T>{ok(none)}", "invalid result payload type"),
+        (f"fn f(x:{pair})->unit{{g(@x)}}fn g<T>(x:result<T,u64>)->unit{{}}", "invalid type argument"),
+        (f"fn f()->{pair}{{ok(@some(true))}}", "result payload type mismatch"),
+        (f"fn f()->{pair}{{ok(@1)}}", "result payload type mismatch"),
+        (f"fn f()->{pair}{{err(@some(0))}}", "result payload type mismatch"),
+        (f"fn f()->{pair}{{err(@none)}}", "cannot infer option payload"),
+        ("fn f()->unit{let r=ok(@none);}", "cannot infer option payload"),
+        ("fn f()->unit{let r=ok(@some(1));}", "result requires a u64 payload"),
+        (f"fn @f(x:{pair})->{other}{{x}}", "function return type mismatch"),
+        (f"fn f(x:{pair})->unit{{let y:{other}=x@;}}", "binding type mismatch"),
+        (f"fn f(x:{pair})->unit{{g(x@)}}fn g(y:{other})->unit{{}}", "result argument mismatch"),
+        (f"fn f(x:{pair},y:{other})->unit{{let r=if true{{x}}else{{y}}@;}}", "branches have different types"),
+        (f"fn f(x:{pair})->result<u64,bool>{{let v=@try x;ok(0)}}", "try error type mismatch"),
+        (f"fn f(x:{pair})->result{{let v=try x;let y=@try v;ok(y)}}", "try expects result"),
+        (f"fn f(x:{pair})->u64{{match x{{ok(v){{match v{{some(n){{1@/n}}none{{0}}}}}}err(e){{0}}}}}}",
+         "possible division by zero"),
+        ("fn f(" + ",".join(f"p{i}:{pair}" for i in range(8)) + ",n:u64)->unit@{}", "too many argument slots"),
+        (option_result_limits().replace("if n==0", "let @extra=0;if n==0"), "too many local slots (limit 64)"),
+        (option_result_limits(True), "argument temporary limit"),
+    ]
+
+
 def option_result_cases():
     # Use an ordinary concrete record as an independent reference on Linux.
     # A successful absence must survive the same paths as some(false) and
-    # some(""), and only an outer error may short-circuit the second call.
+    # some(""), and only an outer error may skip the write in relay.
     for kind, value, display, expected in (
         ("u64", "18446744073709551615", "n", "18446744073709551615"),
         ("bool", "false", 'if n {"true"} else {"false"}', "false"),
@@ -982,7 +1045,7 @@ def option_result_cases():
                     }}
                 }}
                 fn relay(input:{pair})->{pair} needs{{stdout}}{{
-                    let copy:{pair}=input;
+                    let copy:{pair}=if true {{input}} else {{{ok("none")}}};
                     let alias=copy;
                     let x=try alias;
                     write("pass ");
@@ -998,15 +1061,27 @@ def option_result_cases():
                         }}}}
                     }}
                 }}
+                fn first(a:{pair},b:{pair})->{pair}{{a}}
                 fn main()->unit needs{{stdout}}{{
-                    for i in range(3){{show(relay(read(i)))}};
+                    for i in range(3){{show(first(relay(read(i)),read(1)))}};
                     show(relay({ok("none")}))
                 }}
             """.encode()
 
-        output = (f"read pass some[{expected}]\nread pass none\n"
-                  "read error 9223372036854775808\npass none\n").encode()
+        output = (f"read pass read some[{expected}]\nread pass read none\n"
+                  "read read error 9223372036854775808\npass none\n").encode()
         yield f"option-result-{kind}", program(False), program(True), output
+
+    # The separator example needs an extended frame even though none of
+    # its parameters are wide. The limits case fills the last argument word.
+    for name, source, output in (
+        ("option-results", (HERE / "option-results.oil").read_bytes(), b"4\n1\n0\n0\nerror 18446744073709551615\n"),
+        ("option-result-limits", option_result_limits().encode(), b"0\n-\n18446744073709551615\n"),
+    ):
+        wrapped = re.sub(rb"result<option<u64>,\s*u64>", b"result<Box,u64>", source)
+        wrapped = re.sub(rb"ok\((none|some\(\w+\))\)", rb"ok(Box(\1))", wrapped)
+        wrapped = wrapped.replace(b"match position ", b"match position.item ")
+        yield name, source, b"record Box(item:option<u64>);\n" + wrapped, output
 
 
 def option_rejections(source):
@@ -2656,7 +2731,7 @@ def verify_rebuild(folder, runners, host, wine, env, sources):
     return damaged
 
 
-def write_bundle(folder, cases, sources, proofs, proof_errors, arrays, array_errors, generic, generic_errors, option_results):
+def write_bundle(folder, cases, sources, proofs, proof_errors, programs, array_errors, generic_errors, option_errors):
     """Replay the portable cases with just cmd.exe and Windows file comparison."""
     commands = [
         "@echo off",
@@ -2726,10 +2801,10 @@ def write_bundle(folder, cases, sources, proofs, proof_errors, arrays, array_err
         write_proof(folder, program)
     # The private array_with helper is visible only in its own module.
     shutil.copyfile(folder.parent / "owner.oil", folder / "owner.oil")
-    for name, (program, _) in [*arrays.items(), *generic.items(), *option_results.items()]:
+    for name, (program, _) in programs.items():
         (folder / f"{name}.oil").write_bytes(program)
     for name in ("temperature", "samples", "enums", "guards", "wildcards", "options", "differences", *PORTABLE_OPTIONS,
-                 *arrays, *generic, *option_results, *(p.name for p in proofs)):
+                 *programs, *(p.name for p in proofs)):
         commands.extend([
             f"set test={name}",
             fr".\actual\stage3.exe build {name}.oil -o actual\{name}.exe",
@@ -2744,7 +2819,7 @@ def write_bundle(folder, cases, sources, proofs, proof_errors, arrays, array_err
     standalone = [(marked, message) for marked, message, caller in proof_errors if not caller]
     failures = [(paths, error) for paths, _, error in private_rejections(folder)]
     private_count = len(failures)
-    for i, (marked, message) in enumerate(standalone + array_errors + generic_errors):
+    for i, (marked, message) in enumerate(standalone + array_errors + generic_errors + option_errors):
         name = f"invalid-{i}.oil"
         before, after = marked.encode().split(b"@")
         (folder / name).write_bytes(before + after)
@@ -2760,13 +2835,14 @@ def write_bundle(folder, cases, sources, proofs, proof_errors, arrays, array_err
         ])
     (folder / "errors.bin").write_bytes(errors)
     commands.extend([
-        "set test=private, unsigned, array and generic diagnostics",
+        "set test=private, unsigned, array, generic and option result diagnostics",
         fr'for %%F in (actual\errors.bin) do if not "%%~zF"=="{len(errors)}" goto failed',
         r"fc.exe errors.bin actual\errors.bin >nul",
         "if errorlevel 1 goto failed",
         r"del actual\errors.bin",
         f"echo Checked {private_count} private, {len(standalone)} unsigned, "
-        f"{len(array_errors)} array and {len(generic_errors)} generic rejections with stage three",
+        f"{len(array_errors)} array, {len(generic_errors)} generic and "
+        f"{len(option_errors)} option result rejections with stage three",
     ])
     for name in ("protocol", "private", "generic-imports"):
         commands.extend([
@@ -3431,24 +3507,31 @@ def run(folder, host, sources):
         rejected = reject_sources([root])
         assert rejected == expected, (marked[-150:], rejected, expected)
 
-    damaged_host = verify_rebuild(folder, runners, host, wine, env, sources)
-    seed = folder / "rebuild" / f"linux-{host}.bin"
-    for marked, message in array_errors:
+    def check_marked_failure(marked, message):
         before, after = marked.encode().split(b"@")
         source.write_bytes(before + after)
-        # Only PE has a fixed 128-word area for staged arguments.
-        native_status = 0 if message == "argument temporary limit" else 2
-        native_path = source
-        if native_status == 0 and ("array_get(" in marked or "array_set(" in marked):
-            native_path = folder / "lowered.oil"
-            native_path.write_bytes(lower_array(before + after))
-        check_source([seed], native_status, [*array_tests["FLAGS"], native_path])
         rejected = reject_sources([source])
         assert rejected == expected_diagnostic(source, before, message), (marked, rejected)
         for command in runners.values():
             report = subprocess.run([*command, "check", "--json", source], capture_output=True, timeout=15)
             assert report.returncode == 2 and not report.stderr, report
             assert json.loads(report.stdout) == check_failure(str(source), message, before), report
+
+    damaged_host = verify_rebuild(folder, runners, host, wine, env, sources)
+    seed = folder / "rebuild" / f"linux-{host}.bin"
+    option_errors = [(marked if "fn main" in marked else marked + "fn main()->unit{}", message)
+                     for marked, message in option_result_rejections()]
+    for marked, message in option_errors:
+        check_marked_failure(marked, message)
+    for marked, message in array_errors:
+        check_marked_failure(marked, message)
+        # Only PE has a fixed 128-word area for staged arguments.
+        native_status = 0 if message == "argument temporary limit" else 2
+        native_path = source
+        if native_status == 0 and ("array_get(" in marked or "array_set(" in marked):
+            native_path = folder / "lowered.oil"
+            native_path.write_bytes(lower_array(source.read_bytes()))
+        check_source([seed], native_status, [*array_tests["FLAGS"], native_path])
     # Some unsupported declarations and missing effects fail earlier in PE.
     earlier = {
         "expected unrestricted callback scalar": b"unknown type",
@@ -3762,7 +3845,7 @@ def run(folder, host, sources):
             "enums", "guards", "wildcards", "options", "differences", *PORTABLE_OPTIONS, *arrays, *generic, *option_results,
             *(p.name for p in proofs.values())}
         write_bundle(suite, cases, sources, proofs.values(), proof_errors + difference_errors,
-                     arrays, array_errors, generic, generic_errors, option_results)
+                     {**arrays, **generic, **option_results}, array_errors, generic_errors, option_errors)
         if wine:
             replay = subprocess.run([wine, "cmd", "/d", "/c", "verify.cmd"], cwd=suite,
                                     env=env, capture_output=True, timeout=120)
@@ -3784,6 +3867,8 @@ def run(folder, host, sources):
           f"{rejected_records} record, {rejected_enums} enum, {rejected_guards} match guard "
           f"and {rejected_pairs} typed result rejections "
           "against the Linux compiler")
+    print(f"Checked {len(option_results) // 2} option result programs against concrete records, "
+          f"the 16/64/128 word limits and {len(option_errors)} rejections")
     print(f"Checked {rejected_options} option rejections, including {matched_options} "
           "diagnostics with matching reasons and byte offsets on Linux")
     print(f"Checked 79 option field layouts and scalar controls, {rejected_fields} rejections "

@@ -1,0 +1,35 @@
+// A missing separator is a successful search. An input error stays an error.
+fn separator(input: result<bytes, u64>) -> result<option<u64>, u64> {
+    let line = try input;
+    fold i in range(len(line)) with found = ok(none) {
+        let position = try found;
+        match position {
+            some(first) { found }
+            none { if byte_or(line, i, 0) == 61 { ok(some(i)) } else { ok(none) } }
+        }
+    }
+}
+
+// Without an equals sign the whole line is the value.
+fn value_start(input: result<bytes, u64>) -> result {
+    let position = try separator(input);
+    match position {
+        some(index) { ok(wrap_add(index, 1)) }
+        none { ok(0) }
+    }
+}
+
+fn show(input: result<bytes, u64>) -> unit needs { stdout } {
+    match value_start(input) {
+        ok(offset) { print(offset) }
+        err(code) { write("error "); print(code) }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    show(ok("key=a=b"));
+    show(ok("=value"));
+    show(ok("plain"));
+    show(ok(""));
+    show(err(18446744073709551615))
+}

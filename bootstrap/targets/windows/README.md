@@ -39,6 +39,7 @@ bootstrap/seeds/oil-linux-x64 build "$p/source.oil" "$p/expressions.oil" "$p/sta
 "$d/oil-pe" build "$p/try.oil" -o "$d/pairs.exe"
 "$d/oil-pe" build "$p/wide-results.oil" -o "$d/wide-results.exe"
 "$d/oil-pe" build "$p/typed-results.oil" -o "$d/typed-results.exe"
+"$d/oil-pe" build "$p/option-results.oil" -o "$d/option-results.exe"
 "$d/oil-pe" build "$p/array-set.oil" -o "$d/array-set.exe"
 "$d/oil-pe" build bootstrap/tests/portable/records.oil -o "$d/records.exe"
 "$d/oil-pe" build bootstrap/tests/portable/record-options.oil -o "$d/record-options.exe"
@@ -160,7 +161,8 @@ Declare exactly one entry point, `main`, anywhere among up to 1,024
 words and may call one another in any declaration order. A record uses
 two words per option field and one per other field. An enum uses one
 word for its tag plus enough words for its widest payload. A result
-parameter counts its wider payload. An option parameter counts one word.
+parameter counts its wider payload. A standalone option parameter counts
+one word. A result with an option success counts two words.
 Only top-level result and option tags are excluded from the argument
 budget. The checker rejects conflicting names and direct or
 indirect recursion, including in unused helpers. Only helpers are callable.
@@ -171,9 +173,10 @@ A helper returning `unit` accepts statements and is called as a statement.
 Immutable `let` bindings accept integers, `bool`, `bytes`, `slice`,
 `result`, `option`, arrays, records and enums, either inferred or declared. A function
 has 64 local slots, including parameters. An option counts as two live
-slots. A result carrying an array, record or enum uses its wider payload plus
-one tag. Scalar-only results retain the Windows target's one-slot
-layout. Other values use one slot per word. Binding a name
+slots. A result carrying an option, array, record or enum uses its wider
+payload plus one tag. This costs three slots for a result carrying an
+option, even on an error. Scalar-only results retain the Windows target's
+one-slot layout. Other values use one slot per word. Binding a name
 twice, using an undeclared name or printing a boolean is a compile-time
 error.
 
@@ -665,6 +668,29 @@ expect a numeric payload. For example, write
 An inferred binding such as `let status = enabled(frame);` keeps the
 complete return type of the helper.
 
+An option can be the success type when the error type is `u64`. The
+supported pairs are `result<option<u64>, u64>`, `result<option<bool>, u64>`
+and `result<option<bytes>, u64>`. The expected pair supplies the type
+for `ok(none)`. A successful `try` binds the whole option, including
+`none`. Only `err(code)` propagates an error.
+
+The [separator example](option-results.oil) searches for the first equals
+sign. A missing separator means the value starts at byte zero. An input
+error passes through both helpers with its original code.
+
+```oil
+fn value_start(input: result<bytes, u64>) -> result {
+    let position = try separator(input);
+    match position {
+        some(index) { ok(wrap_add(index, 1)) }
+        none { ok(0) }
+    }
+}
+```
+
+Running `option-results.exe` prints `4`, `1`, `0`, `0` and
+`error 18446744073709551615` on separate lines.
+
 The [sensor frame decoder](typed-results.oil) reads a length-prefixed
 payload in the shared workspace. It checks the declared length before
 reading the flag. A `bytes` error can pass through all three helpers
@@ -911,9 +937,11 @@ This mode stops at the first error. The Linux compiler's `--detail` and
 ## Limits
 
 Options carry only `u64`, `bool` or `bytes`. An enum or result can carry a
-non-generic record with option fields. Direct option or result payloads, borrowed
-slices, `unit`, narrow integers and range annotations such as
-`result<u64[0..=9], bool>` are unsupported.
+non-generic record with option fields. A direct option payload is allowed
+only on the success side of a result with a `u64` error. The checker rejects
+`result<option<T>, u64>` with a type parameter, nested results, borrowed
+slices, `unit`, narrow integers and payload ranges such as
+`result<u64[0..=9], bool>`.
 Native slice and stream operations keep their numeric result types.
 
 This target lacks callbacks, `export`,
@@ -983,9 +1011,11 @@ The tag is 0 for `ok` or `some` and 1 for `err` or `none`. Bare `none`
 clears RAX. RAX holds a full-width integer, boolean, stable string
 pointer or slice descriptor.
 Passing a slice preserves its alias to the shared workspace. Both `match`
-and `try` test EDX. If a result can carry an array, record or enum, both arms
-use the value area. The shorter payload is padded with zeros.
-The tag stays in RDX. When `try` changes the success type, its
+and `try` test EDX. If a result can carry an option, array, record or
+enum, both arms use the value area. The shorter payload is padded with
+zeros. An option success stores its value in the first word and its
+`some` or `none` tag in the second, just like an option field in a record.
+The outer result tag stays in RDX. When `try` changes the success type, its
 error path moves the payload between RAX and the value area as needed.
 
 For up to three parameters with scalar payloads, RCX, RDX and R8 carry
@@ -1032,9 +1062,10 @@ and locals.
 
 Main and every helper use the same frame size. The base frame has 120 bytes
 for outgoing arguments, service state and scratch space, 64 local words,
-two banks of 64 temporaries and 192 tag bytes. Programs using arrays or declaring
-records, enums or helpers with more than three parameters add 128 argument
-words and the eight-word value area, then reserve 320 tag bytes.
+two banks of 64 temporaries and 192 tag bytes. Programs using arrays,
+results with option successes, records, enums or helpers with more than
+three parameters add 128 argument words and the eight-word value area,
+then reserve 320 tag bytes.
 Both frame sizes (1,848 and 3,064 bytes) keep RSP aligned to 16 bytes at
 calls. The shared writer uses a separate 72-byte frame. Images with up to
 256 helpers reserve 1 MiB of stack, 257–512 reserve 2 MiB and 513–1,024
@@ -1186,6 +1217,15 @@ register and staged arguments, and compare PE images with equivalent
 `ok(value)` and `err(0)` programs. The verifier compares rejection reasons
 and byte offsets with Linux for the supported syntax. Cases using
 borrowing or exports fail earlier in the Windows parser.
+
+For results with option successes, the verifier builds five programs
+both directly and with a concrete record wrapping the option. Linux runs
+the record versions as references. Wine runs both versions and checks
+their output and exit status. The tests distinguish `none` from zero,
+`false` and empty bytes, propagate full-width errors across result widths,
+and reach the 16-word argument, 64-slot local and 128-word staging limits.
+Rejections check plain and JSON diagnostics and the first word past each limit.
+
 Python models bit counts, overlapping copies, scan results and slice mutations.
 When `/dev/full` is available, the suite forces output failures and
 checks the platform-specific error codes as well.
@@ -1224,10 +1264,12 @@ compares JSON success and failure output byte for byte, then reproduces
 the temperature, rate, label and portable option field examples, guard
 and wildcard traces, imported protocol, imported generic records, private
 helpers and word counter. The third stage also rebuilds 16 standalone
-generic programs, the 31 array programs, `singletons.oil`, `controls.oil`,
+generic programs, 31 array programs, the five option result programs and
+their record equivalents, `singletons.oil`, `controls.oil`,
 `operands.oil` and `differences.oil`. It compares diagnostics for
 119 standalone unsigned arithmetic cases, 39 guarded subtraction cases,
-203 array cases, 112 generic cases and 15 private function rejections.
+203 array cases, 112 generic cases, 39 option result cases and 15 private
+function rejections.
 It also tests exclusive output.
 It checks each exit code and uses `fc.exe` to compare executables and stdout
 against expected bytes. It exits with status 0 on success. On a mismatch it exits with
@@ -1236,7 +1278,7 @@ directory before retrying.
 
 The bundle includes `records.exe`, `narrow.exe`, `differences.exe`, `temperature.exe`, `enums.exe`,
 `guards.exe`, `wildcards.exe`, `options.exe`, `record-options.exe`,
-`record-option-limits.exe`, `wide-results.exe` and `typed-results.exe`,
+`record-option-limits.exe`, `wide-results.exe`, `typed-results.exe` and `option-results.exe`,
 their sources and their expected output in the corresponding `.bin` files.
 The other bundled cases cover the no-argument programs and
 `quoted-args.exe "" "two words"`. The latter must preserve
