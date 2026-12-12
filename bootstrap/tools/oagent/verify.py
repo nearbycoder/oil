@@ -451,6 +451,7 @@ fn test_change()->bool{
     let cleared=@Box(@item:none,..b);
     read(change(b,@adjust))==42 && read(change(cleared,@adjust))==0 && read(b)==40
 }
+private fn test_saved()->bool{read(change(@Box(@item:some(40)),@adjust))==42}
 """
     main = b"""use box;
 record Other<T>(item: option<T>, value: u64);
@@ -495,14 +496,22 @@ fn main()->unit needs{stdout}{
     label = ("0", "5", "57")
     projection = ("1", "14", "33")
     helper = ("0", "5", "36")
+    callback = ("1", "16", "37")
     for site, spelling in [(payload, "T"), (constructor, "Box"), (label, "item"), (projection, "item")]:
         result = agent(folder, "context-position", *site)
         cursor = result["context"].pop("cursor")
         assert result == view and (cursor["kind"], cursor["name"]) == ("reference", spelling)
-    for site, file, test in [(helper, 0, "test_change"), (("1", "16", "37"), 1, "test_other")]:
+    for site, file, test in [(helper, 0, "test_change"), (callback, 1, "test_other")]:
         result = agent(folder, "context-position", *site)
         root, = [r for r in result["context"]["declarations"] if r["distance"] == 0]
         assert (root["name"], root["file"], result["context"]["tests"]) == ("adjust", file, [test])
+
+    # The uppercase receiver in Box.item is a local. Only the field
+    # selects the record. Check for capture in both rename directions.
+    receiver = ("1", "12", "11")
+    failure = agent(folder, "context-position", *receiver, failure="context")
+    assert failure["detail"]["error"]["code"] == "unresolved_reference"
+    assert agent(folder, "context-position", "1", "12", "15")["context"]["root"] == "Box"
 
     # A direct call can share its name with the payload binding. A
     # callback parameter would intercept it, and a local can capture the
@@ -514,6 +523,8 @@ fn main()->unit needs{stdout}{
         (("rename-position", "1", "2", "17", "value"), ("main.oil", 2, 34)),
         (("rename-position", *helper, "f"), ("box.oil", 3, 24)),
         (("rename-position", *helper, "b"), ("box.oil", 12, 9)),
+        (("rename-position", *callback, "Box"), ("main.oil", 11, 9)),
+        (("rename-position", *receiver, "adjust"), ("main.oil", 16, 37)),
         (("rename-position", "0", "3", "24", "Box"), ("box.oil", 5, 20)),
         # Renaming saved to none still type-checks but refills cleared.
         (("rename-position", "0", "11", "9", "none"), ("box.oil", 13, 26)),
@@ -530,6 +541,8 @@ fn main()->unit needs{stdout}{
         assert reject(folder, snapshot, *args)["detail"]["error"]["code"] == code
 
     labeled = {**files, "main.oil": files["main.oil"].replace(b"Box(some(", b"Box(item: some(")}
+    renamed = {**files, "main.oil": files["main.oil"].replace(b"adjust", b"test_adjust")}
+    rename = ("rename-position", *callback, "test_adjust")
     for name, expected, *args in [
         ("box-field", sources(b"item", b"value"), "rename-position", *label, "value"),
         ("box-projection", sources(b"item", b"some"), "rename-position", *projection, "some"),
@@ -537,6 +550,7 @@ fn main()->unit needs{stdout}{
         ("box-owner", sources(b"Box", b"Envelope"), "rename", "Box", "Envelope"),
         ("box-type", sources(b"T", b"Value"), "rename-position", *payload, "Value"),
         ("box-helper", sources(b"adjust", b"item"), "rename-position", *helper, "item"),
+        ("box-callback", renamed, *rename),
         ("box-base", sources(b"old", b"Box"), "rename-position", "0", "5", "69", "Box"),
         ("box-labels", labeled, "label", "Box"),
     ]:
@@ -544,6 +558,33 @@ fn main()->unit needs{stdout}{
         for phase in ("before", "after"):
             assert run(WORK, *runner, WORK / f"{name}-{phase}") == b"false\n-\nBox.item\n42\n21\n"
     print(f"Verified locked generic option edits, capture refusals and executable output on {target}")
+
+    # Only test_other is in the callback's impact set. Inject a bad
+    # rewrite in the other file, keeping both the real runner and seed.
+    # Making the private helper shared adds a passing test without
+    # changing the application image. Hiding test_change too keeps the
+    # same count, but still loses a required test.
+    driver = candidate_driver()
+    promoted = files["box.oil"].replace(b"private fn test_saved", b"        fn test_saved")
+    assert len(promoted) == len(files["box.oil"])
+    added = [{"file": "box.oil", "name": "test_saved"}]
+    for hide in (False, True):
+        candidate = promoted.replace(b"fn test_change", b"private fn test_change") if hide else promoted
+        write_candidate(driver, {**renamed, "box.oil": candidate})
+        token = agent(folder, "context-position", *callback, driver=driver)["snapshot"]
+        report = reject(folder, token, *rename, stage="test", driver=driver)["detail"]
+        assert report["baseline"]["added"] == added, report
+        if hide:
+            assert report["stage"] == "baseline" and report["baseline"]["missing"] == [
+                {"file": "box.oil", "name": "test_change"}], report
+        else:
+            assert report["ok"] and report["suite"]["passed"] == 3, report
+
+    # A same-size visibility change leaves the selected callback intact.
+    (folder / "box.oil").write_bytes(promoted)
+    relock(folder)
+    assert reject(folder, snapshot, *rename, stage="snapshot")["snapshot"] != snapshot
+    print(f"Verified full-suite membership and stale callback edits on {target}")
 
 
 def model_replay(target, runner):
@@ -698,33 +739,45 @@ def failed_tests(folder):
             assert before["timedOut"] and before["timeoutSeconds"] == 1
 
 
-def bad_candidates(folder, snapshot):
+def candidate_driver():
     # Exercise the checks *after* planning. Only replace the Oil helper
     # that emits the candidate, keeping the real tests and compiler.
     root = WORK / "toolchain"
     driver = shutil.copytree(AGENT.parent, root / "tools/oagent") / "oagent"
     for name in ("seeds", "lib", "tools/opack", "tools/oindex", "tools/olint", "tools/oproject"):
-        (root / name).symlink_to(ROOT / name)
+        (root / name).symlink_to(AGENT.parents[2] / name)
+    return driver
+
+
+def write_candidate(driver, files):
+    lines = ["fn main() -> unit needs { native, stdout } {"]
+    for path, source in files.items():
+        for field in (path, source.decode()):
+            lines.append(f"out({json.dumps(field)}); out_byte(0);")
+    lines.append("out_byte(0); flush() }")
+    driver.with_name("rewrite.oil").write_text("\n".join(lines))
+
+
+def bad_candidates(folder, snapshot):
+    driver = candidate_driver()
 
     def candidate(old, new, stage):
-        lines = ["fn main() -> unit needs { native, stdout } {"]
+        files = {}
         for path in FILES:
-            source = (folder / path).read_text().replace("order(", "reserve(")
-            for field in (path, source.replace(old, new)):
-                lines.append(f"out({json.dumps(field)}); out_byte(0);")
-        lines.append("out_byte(0); flush() }")
-        driver.with_name("rewrite.oil").write_text("\n".join(lines))
+            source = (folder / path).read_bytes().replace(b"order(", b"reserve(")
+            files[path] = source.replace(old, new)
+        write_candidate(driver, files)
         token = agent(folder, "context", "order", driver=driver)["snapshot"]
         assert token != snapshot
         rename = ("rename", "order", "reserve")
         reject(folder, snapshot, *rename, stage="snapshot", driver=driver)
         return reject(folder, token, *rename, stage=stage, driver=driver)
 
-    removed = candidate("test_remaining", "hidden_remaining", "test")["detail"]
+    removed = candidate(b"test_remaining", b"hidden_remaining", "test")["detail"]
     assert removed["stage"] == "baseline" and removed["baseline"]["missing"][0]["name"] == TESTS[-1]
-    failed = candidate("== 12", "== 13", "test")["detail"]
+    failed = candidate(b"== 12", b"== 13", "test")["detail"]
     assert failed["stage"] == "test" and failed["suite"]["failed"] == 1
-    changed = candidate("Remaining stock:", "Unexpected output:", "build")
+    changed = candidate(b"Remaining stock:", b"Unexpected output:", "build")
     assert "executable" in changed["message"]
 
 

@@ -89,6 +89,14 @@ def main():
     check(pair, "--rename-position", 0, 2, 18, "ready", expected=changed)
     check(changed, "--rename", "ready", "test_ok", expected=pair)
 
+    # In an incomplete bundle a bare callback in the wrong file cannot
+    # select the only private definition or join that definition's edits.
+    caller = b"fn test_other()->bool{invoke(test_ok)}"
+    foreign = {"a.oil": helper + b"\nfn invoke(f:fn()->bool)->bool{f()}", "b.oil": caller}
+    check(foreign, "--rename-position", 1, 1, caller.index(b"test_ok") + 1, "ready", error="rename_not_found")
+    check(foreign, "--rename", "test_ok", "ready",
+          expected={**foreign, "a.oil": foreign["a.oil"].replace(b"test_ok", b"ready")})
+
     # A model and its hook may share a name. Even the untagged replay
     # format depends on the model name. Only the function can change.
     hooks = (b"fn Demo(s:u64,a:u64,i:u64,t:u64)->u64{s}\n"

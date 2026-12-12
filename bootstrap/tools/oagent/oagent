@@ -194,6 +194,15 @@ stage=baseline
 stage=test
 "$oproject" test b --timeout "${timeout:-5}" --baseline "$tmp/before" > after ||
     fail "candidate tests failed" after
+# A passing baseline permits additions. Require every candidate test to
+# exist in the original files too, without executing either suite again.
+./seed build "$tools"/oindex/{scan,declarations,buffer}.oil \
+    "$tools"/../lib/json/{strings,parse,navigation,values}.oil \
+    "$tools"/oproject/{baseline,suite}.oil -o suite >&2 || fail "cannot compile suite helper"
+(cd a && ../suite baseline ../after "${sources[@]}") >/dev/null || {
+    if [[ $? == 1 ]]; then fail "candidate added tests" after; fi
+    fail "cannot verify candidate test membership"
+}
 stage=build
 for dir in a b; do
     (cd "$dir" && ../seed build "${sources[@]}" -o "../$dir.image") >&2 ||

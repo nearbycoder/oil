@@ -160,10 +160,17 @@ This also works for a private hook named `revision`. The numeric field
 
 The driver prepares two private copies. It regenerates the candidate lock,
 runs the original tests and runs the candidate with the original report as
-its [baseline](../oproject/). Each test executable gets five seconds by
-default. `--timeout` accepts 1 to 86,400 whole seconds. This deadline covers
-test execution only. The original tests must exist, pass and retain their
-file and name. A matching name alone cannot prove a test is equally strong.
+its [baseline](../oproject/). Both full suites must pass with exactly the
+same test names and project-relative files, including tests outside
+`context.tests`. The baseline catches missing tests. To catch additions,
+the driver checks the candidate report against the original declarations
+without running the tests again. For example, exposing a private
+`test_*` helper as a passing shared test stops publication at stage
+`test`. Check `detail.baseline.added` for the new test. Matching identities
+cannot prove that assertions stayed equally strong.
+
+Each test executable gets five seconds by default. `--timeout` accepts
+1 to 86,400 whole seconds. This deadline covers test execution only.
 
 The host compiler must produce byte-identical application images. This is
 deliberately restrictive for refactoring. Changes in application behavior
