@@ -1,0 +1,21 @@
+# Freestanding owc
+
+Build with a checked-in Linux seed from the repository root. The output path
+must be new. Choose either target on a Linux x64 or ARM64 host.
+
+```sh
+bootstrap/tools/owc/build.sh ./owc linux-x64
+printf 'a\nb\n' | ./owc -lc
+bootstrap/tools/owc/verify.sh
+```
+
+The executable contains only Oil code and the seed's Linux syscall runtime.
+It counts newlines with `packed_count` and uses the length of each successful
+read for byte and C-locale character counts. Input streams use a 128 KiB
+buffer. For multi-column output it uses `/proc/self/fd/0` to distinguish
+regular files from pipes, falling back to seven columns without procfs.
+
+Verification needs Bash, Python 3 and GNU wc. It validates both ELF images
+and compares stdout bytes, exit status and presence of diagnostics. Set
+`QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to run both targets and
+compare the two seeds' builds byte for byte.
