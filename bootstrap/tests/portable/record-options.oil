@@ -1,0 +1,50 @@
+// Three option tags, three payloads and two scalar neighbors fill eight words.
+record Reading(number: option<u64>, scale: u64[1..=4], active: option<bool>,
+               offset: i64[-10..=10], label: option<bytes>);
+
+fn title(value: option<bytes>) -> option<bytes> needs { stdout } {
+    write("T");
+    value
+}
+
+fn count(value: option<u64>) -> option<u64> needs { stdout } {
+    write("N");
+    value
+}
+
+fn base(row: Reading) -> Reading needs { stdout } {
+    write("B ");
+    row
+}
+
+// Both arguments together use all sixteen parameter words. Evaluate
+// overrides in written order before the base, keeping both scalar fields.
+fn revise(old: Reading, incoming: Reading) -> Reading needs { stdout } {
+    Reading(label: title(incoming.label), active: none,
+            number: count(incoming.number), ..base(old))
+}
+
+fn show(row: Reading) -> unit needs { stdout } {
+    match row.number { some(n) { write(n) } none { write("-") } };
+    write(" "); write(84 / row.scale); write(" ");
+    match row.active {
+        some(flag) { write(if flag { "on" } else { "off" }) }
+        none { write("-") }
+    };
+    write(" "); write(row.offset); write(" ");
+    match row.label {
+        some(text) { write("["); write(text); print("]") }
+        none { print("-") }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    let old = Reading(some(0), 2, some(false), -3, some(""));
+    let incoming = Reading(label: some("ok"), offset: 5, active: some(true),
+                           scale: 4, number: some(18446744073709551615));
+    show(old);
+    show(incoming);
+    show(revise(old, incoming));
+    show(old);
+    show(Reading(number: none, label: none, active: none, ..incoming))
+}

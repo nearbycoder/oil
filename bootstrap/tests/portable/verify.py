@@ -133,6 +133,39 @@ SEED_BAD = {
 }
 
 
+# Add "windows-" or "wasm" to enable these programs and rejections
+# together on that backend family, including both Wasm modes.
+RECORD_OPTION_TARGETS = ("linux-", "macos-")
+RECORD_OPTION_GOOD = {
+    "record-options": (b"0 42 off -3 []\n18446744073709551615 21 on 5 [ok]\n"
+                       b"TNB 18446744073709551615 42 - -3 [ok]\n0 42 off -3 []\n- 21 - 5 -\n"),
+    "record-option-limits": b"7 9223372036854775808\nsaved\n8 -\n",
+}
+
+
+def record_option_rejections():
+    # Keep one boundary violation per case. Record option tags contribute
+    # to both the argument and live-slot counts.
+    row = ("record R(n:option<u64>,scale:u64[1..=4],active:option<bool>,"
+           "offset:i64[-10..=10],label:option<bytes>);")
+    copies = "".join(f"let copy{i}=r;" for i in range(7))
+    return [
+        ("invalid option payload type", "record R(x:option<slice>);"),
+        ("record field type mismatch", row + "fn f()->R{R(some(false),1,none,-3,none)}"),
+        ("record field type mismatch", row + "fn f(r:R)->R{R(label:r.n,..r)}"),
+        ("outside declared range", row + "fn f(r:R)->R{R(scale:0,..r)}"),
+        ("try expects result", row + "fn f(r:R)->result{let n=try r.n;ok(n)}"),
+        ("missing match arm", row + "fn f(r:R)->unit{match r.active{none{}}}"),
+        ("too many record words", row.replace(");", ",extra:bool);")),
+        ("too many record words", "record R(a:option<u64>,b:option<bool>,c:option<bytes>,"
+                                  "d:option<u64>,e:option<bool>);"),
+        ("invalid variant payload type", row + "enum Event{Data(R)}"),
+        ("invalid result payload type", row + "fn f(input:result<R,bool>)->unit{}"),
+        ("too many argument slots", row + "fn f(a:R,b:R,extra:bool)->unit{}"),
+        ("too many local slots", row + "fn f(r:R)->unit{" + copies + "let extra=0;}"),
+    ]
+
+
 def constant_rejections(label):
     # Wasm uses different wording for runtime subtraction and record
     # arguments. All targets agree on subtraction in a constant expression.
@@ -232,6 +265,9 @@ def cases(label, wide=True, narrow=True):
         failures.extend(SEED_BAD.items())
         if narrow:
             failures.append(("invalid variant payload type", "enum Event{Value(u16)}"))
+    if label.startswith(RECORD_OPTION_TARGETS):
+        programs.update(RECORD_OPTION_GOOD)
+        failures.extend(record_option_rejections())
     return programs, failures
 
 

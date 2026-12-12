@@ -99,7 +99,8 @@ empty stdout and no output file.
   excluded from program counts.
 
 The Linux and Apple silicon seeds also reject a narrow enum payload and
-run four additional programs. Each has three related rejection checks.
+run six additional programs. The first four have three related rejection
+checks each.
 
 * [readings.oil](readings.oil) recovers a cached reading from a record
   inside an error variant. A generic function forwards the result. Missing
@@ -119,6 +120,21 @@ run four additional programs. Each has three related rejection checks.
   orders, invoking one directly through its parameter and forwarding
   the other. Rejections cover effects, a wrong result type and a
   restricted parameter.
+* [record-options.oil](record-options.oil) passes two eight-word records
+  to one function. Three optional fields sit beside a bounded unsigned
+  divisor and a signed offset. The trace checks override and base order,
+  preservation of the original and the distinction between absence,
+  zero, false and empty bytes.
+* [record-option-limits.oil](record-option-limits.oil) carries a seven-word
+  record through both result arms and an enum. A guard observes the updated
+  option tag. The enum fills eight words, and retaining seven local copies
+  alongside the parameter fills all 64 live slots.
+
+The two option-field programs share twelve rejections covering payloads,
+field types and bounds, incomplete matches, misuse of `try`, record width,
+enum and result payload width, argument words and live slots.
+`RECORD_OPTION_TARGETS` in [verify.py](verify.py) selects the backend
+families that run both programs and their rejections.
 
 Linux uses QEMU for the other CPU when available. Set `QEMU_AARCH64`
 or `QEMU_X86_64` to an emulator path if it is outside PATH. Node runs
@@ -140,8 +156,8 @@ fixtures to a trusted Mac over noninteractive SSH. The Mac compiles and
 runs the tests in a temporary directory with Python 3. Running the same
 command locally on an Apple silicon Mac tests only the native Mac target.
 
-Each Linux or Apple silicon run checks 24 programs and 102 rejections.
+Each Linux or Apple silicon run checks 26 programs and 114 rejections.
 Windows and each Wasm mode run 20 programs and check 89 rejections each.
-With QEMU, Node and Wine available the default Linux run totals 132
-executions and 573 rejections, including the Linux-hosted ARM64 harness.
-Adding `--mac` verifies another 24 programs and 102 rejections on macOS.
+With QEMU, Node and Wine available the default Linux run totals 138
+executions and 609 rejections, including the Linux-hosted ARM64 harness.
+Adding `--mac` verifies another 26 programs and 114 rejections on macOS.

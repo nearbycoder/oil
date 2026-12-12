@@ -1,0 +1,44 @@
+// A seven-word record fits in either an enum or a typed result.
+record Sample(n: option<u64>, enabled: option<bool>, label: option<bytes>, id: u64);
+enum Event { Data(Sample), Missing(bool) }
+
+// One parameter plus seven local copies occupy all 64 live slots.
+fn retain(event: Event) -> Event {
+    let a = event;
+    let b = a;
+    let c = b;
+    let d = c;
+    let e = d;
+    let f = e;
+    let g = f;
+    g
+}
+
+fn clear(input: result<Sample, Sample>) -> result<Sample, Sample> {
+    let row = try input;
+    ok(Sample(enabled: none, ..row))
+}
+
+fn show(input: result<Sample, Sample>) -> unit needs { stdout } {
+    let event = match clear(input) {
+        ok(row) { Event.Data(row) }
+        err(row) { Event.Data(row) }
+    };
+    match retain(event) {
+        Event.Data(row) if match row.enabled { some(b) { b } none { false } } {
+            match row.label { some(text) { print(text) } none { print("-") } }
+        }
+        Event.Data(row) {
+            write(row.id); write(" ");
+            match row.n { some(n) { print(n) } none { print("-") } }
+        }
+        Event.Missing(flag) { print("missing") }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    let full = Sample(some(9223372036854775808), some(true), some("saved"), 7);
+    show(ok(full));
+    show(err(full));
+    show(err(Sample(none, some(false), none, 8)))
+}
