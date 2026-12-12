@@ -64,16 +64,76 @@ fn input_path(path: bytes) -> unit needs { native, fs, stdin, stdout } {
     }
 }
 
-fn prepare_patterns() -> unit needs { native, args } {
-    if cell(204) == 1 {
+fn pattern_input() -> u64 needs { native, stdin } {
+    set(211, 0);
+    set(212, 0);
+    while cell(212) == 0 {
+        let rest = wrap_sub(8193, cell(211));
+        match read_cells(wrap_add(90000, cell(211)), if rest > 4096 { 4096 } else { rest }) {
+            ok(n) {
+                if n == 0 { set(212, 1) };
+                set(211, wrap_add(cell(211), n));
+                check(cell(211) <= 8192, "ogrep: pattern input exceeds 8192 bytes at", cell(211))
+            }
+            err(code) {
+                if code != 4 { let failed = fault("ogrep: pattern read failed with errno", code); }
+            }
+        }
+    };
+    cell(211)
+}
+
+// A terminal newline closes its pattern, without adding a further empty
+// alternative. Blank lines elsewhere remain significant.
+fn pattern_file(path: bytes) -> unit needs { native, fs, stdin } {
+    let n = if equal(path, "-") {
+        check(cell(213) == 0 && cell(95) == 0, "ogrep: stdin already selected at pattern", cell(17));
+        set(213, 1);
+        pattern_input()
+    } else {
+        match file_read(path, 90000, 8192) {
+            ok(size) { size }
+            err(code) {
+                let failed = fault("ogrep: pattern file error", code);
+                0
+            }
+        }
+    };
+    set(211, 0);
+    for i in range(wrap_add(n, 1)) {
+        let first = cell(211);
+        let c = if i == n { 256 } else { cell(wrap_add(90000, i)) };
+        check(c != 0, "ogrep: NUL in pattern file at byte", i);
+        if c == 10 || (i == n && first < n) {
+            let cr = c == 10 && i > first && cell(wrap_add(89999, i)) == 13;
+            let size = wrap_sub(wrap_sub(i, first), if cr { 1 } else { 0 });
+            pattern_alternative(bytes_from_cells(wrap_add(90000, first), size), 0, cell(75) == 1);
+            set(211, wrap_add(i, 1))
+        }
+    }
+}
+
+fn prepare_patterns() -> unit needs { native, args, fs, stdin } {
+    if cell(204) == 1 && cell(51002) == 0 {
         prepare(arg(wrap_sub(cell(17), 1)), cell(21))
     } else {
         for i in range(cell(204)) {
             let base = wrap_add(51000, wrap_mul(i, 3));
-            pattern_alternative(arg(cell(base)), cell(wrap_add(base, 1)), cell(75) == 1)
+            let s = arg(cell(base));
+            let skip = cell(wrap_add(base, 1));
+            if cell(wrap_add(base, 2)) == 1 {
+                pattern_file(glob_value(s, skip))
+            } else {
+                pattern_alternative(s, skip, cell(75) == 1)
+            }
         };
-        set(77, 1);
-        prepare(bytes_from_cells(70000, cell(202)), 0)
+        if cell(203) == 0 {
+            if cell(2) == 0 { process_exit(1) };
+            set(210, 1)
+        } else {
+            set(77, 1);
+            prepare(bytes_from_cells(70000, cell(202)), 0)
+        }
     }
 }
 
@@ -102,7 +162,13 @@ fn main() -> unit needs { native, fs, args, stdin, stdout, stderr } {
         path_types_ready();
         set(120, 1);
         if paths == 0 {
-            if cell(126) == 1 { walk_paths("") } else { explicit_file("<stdin>", true) }
+            if cell(126) == 1 || cell(213) == 1 {
+                if cell(76) == 0 { set(11, 1) };
+                set(97, 1);
+                walk_paths("")
+            } else {
+                explicit_file("<stdin>", true)
+            }
         } else {
             for i in range(paths) {
                 if cell(9) == 0 || cell(120) != 0 {

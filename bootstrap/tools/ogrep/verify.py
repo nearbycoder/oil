@@ -244,6 +244,12 @@ def command_cases(modern):
     for mode in ("-Fo", "-o", "-n", "-c", "-S", "-v", "--count-matches"):
         yield [mode, "-ecat", "--regexp=catalog", "-e", "dog"], sample
     yield ["-F", "-e", "a.c", "-e", "[a-z]"], sample
+    Path("patterns").write_bytes(b"^cat\r\nDog$")
+    for mode in ("-n", "-c", "-v", "-F", "-o"):
+        yield [mode, "-fpatterns", "-e", "foo"], sample
+    yield ["-f", "-", "-n", "repo/a.txt"], b"foo\nbar\n"
+    yield ["-f", "repo/empty", "repo/b.txt"], b""
+    yield ["-vf", "repo/empty", "repo/b.txt"], b""
     for flag in ("", "--binary", "-uuu", "-a"):
         for mode in ("-n", "-c", "-q", "-l", "--files-without-match", "--count-matches"):
             yield [*flag.split(), mode, "foo", "binary"], sample

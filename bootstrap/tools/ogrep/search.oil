@@ -371,10 +371,12 @@ fn inspect(path: bytes, start: u64, size: u64, terminated: bool, render: u64) ->
     };
     let cr = terminated && cell(13) == 1 && size > 0 && packed_get(wrap_sub(wrap_add(start, size), 1)) == 13;
     let width = if cr { wrap_sub(size, 1) } else { size };
-    if cell(77) == 1 {
-        regular_matches(path, start, width, terminated, render)
-    } else {
-        find_matches(path, start, width, terminated, render)
+    if cell(210) == 0 {
+        if cell(77) == 1 {
+            regular_matches(path, start, width, terminated, render)
+        } else {
+            find_matches(path, start, width, terminated, render)
+        }
     }
 }
 

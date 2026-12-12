@@ -139,6 +139,10 @@ fn operand(key: u64, index: u64, skip: u64) -> unit needs { native, args } {
         check(auto || pcre || option_suffix(s, skip, "default"), "ogrep: unsupported regex engine at argument", index);
         set(188, if auto { 1 } else { if pcre { 2 } else { 0 } })
     };
+    if key == 102 {
+        literal(index, skip);
+        set(wrap_add(50999, wrap_mul(cell(204), 3)), 1)
+    };
     if key == 101 { literal(index, skip) };
     if key == 103 || key == 256 || key == 260 || key == 116 || key == 84 || key == 265 || key == 266 { save_glob(key, index, skip) };
     if key == 257 { set(125, wrap_add(size_option(s, skip), 1)) };
@@ -284,7 +288,7 @@ fn cluster(word: bytes, index: u64) -> unit needs { native, args } {
             true
         } else {
             let c = byte_or(word, i + 1, 0);
-            if c == 109 || c == 101 || c == 65 || c == 66 || c == 67 || c == 100 || c == 103 || c == 116 || c == 84 || c == 77 || c == 106 {
+            if c == 109 || c == 101 || c == 65 || c == 66 || c == 67 || c == 100 || c == 103 || c == 116 || c == 84 || c == 77 || c == 102 || c == 106 {
                 let after = wrap_add(i, 2);
                 if after == n {
                     operand(c, wrap_add(index, 1), 0)
@@ -333,6 +337,7 @@ fn options() -> unit needs { native, args } {
                             !named(word, i, "--type-clear", 266) &&
                             !named(word, i, "--max-columns", 77) &&
                             !named(word, i, "--engine", 267) &&
+                            !named(word, i, "--file", 102) &&
                             !named(word, i, "--threads", 106) {
                             switch(0, word, i)
                         }
