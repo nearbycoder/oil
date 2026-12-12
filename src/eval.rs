@@ -90,8 +90,9 @@ struct Machine<'a> {
 impl<'a> Machine<'a> {
     fn expr(&mut self, e: &'a Expr, vars: &Scope<'a>, depth: usize) -> Result<Value<'a>> {
         if self.fuel == 0 || depth >= 256 {
-            return Err(Error::new(e.at, "E070", "eval limit reached")
-                .hint("Use a native build for larger computations."));
+            return Err(Error::new(e.at, "E070", "eval limit reached").hint(
+                "Check that loops terminate before using a native build for larger computations.",
+            ));
         }
         self.fuel -= 1;
         let d = depth + 1;
@@ -132,6 +133,12 @@ impl<'a> Machine<'a> {
                     n
                 };
                 self.expr(branch, vars, d)?
+            }
+            Kind::While(cond, body) => {
+                while self.expr(cond, vars, d)? == B(true) {
+                    self.expr(body, vars, d)?;
+                }
+                Unit
             }
             Kind::Block(stmts, tail) => {
                 let mut local = vars.clone();

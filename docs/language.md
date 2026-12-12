@@ -40,13 +40,14 @@ atom     = number | string | "true" | "false" | name | "(", expr, ")"
          | "match", expr, "{", "ok", "(", name, ")", block,
                             "err", "(", name, ")", block, "}"
          | "with", name, "=", "read", "(", expr, ",", expr, ")", block
+         | "while", expr, block
          | "for", name, [ ",", name ], "in", source, block
          | "fold", name, [ ",", name ], "in", source, "with", name, "=", expr, block ;
 source   = ( "lines" | "json_lines" | "walk" ), "(", ")"
          | ( "range" | "bytes" ), "(", expr, ")" ;
 ```
 
-From lowest to highest precedence, binary operators group as `||`, `&&`, `== !=`, `< <= > >=`, `|`, `^`, `&`, `+ -`, `* / %`. Each group associates to the left. Prefix `!` binds tighter. Operands and call arguments evaluate left to right. Logical operators short-circuit. Only the selected branch executes. A loop evaluates its source and initial state once, in that order.
+From lowest to highest precedence, binary operators group as `||`, `&&`, `== !=`, `< <= > >=`, `|`, `^`, `&`, `+ -`, `* / %`. Each group associates to the left. Prefix `!` binds tighter. Operands and call arguments evaluate left to right. Logical operators short-circuit. Only the selected branch executes. A `for` or `fold` evaluates its source once. A `fold` then evaluates its initial state once.
 
 ## Types and proof rules
 
@@ -55,6 +56,7 @@ From lowest to highest precedence, binary operators group as `||`, `&&`, `== !=`
 - Conditions require `bool`. Numeric and boolean equality are separate. Guards refine a variable compared with a literal. Negation, true conjunctions and false disjunctions propagate these facts. The checker can reject valid code when relationships between variables exceed its model.
 - `bytes` is an immutable view. A string uses JSON escapes and yields UTF-8 bytes. `len` counts bytes. `at(x, i)` requires a proven index, such as `i < len(x)`, an index from `range(len(x))`, or an in-bounds index interval on a literal. `byte_or` handles the other cases with an explicit fallback.
 - `unit` is the empty result. Nonfinal expressions must be bound or return unit. Function parameters, locals, iteration variables and state cannot shadow live bindings. An omitted `else` produces unit.
+- `while condition { body }` tests a boolean before each iteration, so the body can run zero times. The body and the loop both return `unit`. The checker applies the condition's true-branch facts inside the body and checks effects in both parts, even when the condition is `false`. Write a semicolon after the loop if another expression follows. Bindings are immutable, so a pure condition that returns `true` will stay true. The checker does not prove termination.
 - A `for` body returns unit. A `fold` body produces a new value of the accumulator type. A numerical accumulator widens to all of `u64` before the first iteration is checked, so facts about the initial value cannot leak into later iterations. Boolean and record states also work. Ranges exclude the upper limit. Byte iteration yields 0 through 255.
 
 ## Records, imports and results
@@ -120,7 +122,7 @@ A line, entry, parsed value or derived view lives through its loop iteration. Re
 
 - Native builds require a parameterless main returning unit (status 0) or a declared subrange of `u64[0..=255]`. Forward arguments with `oil run FILE -- ARGS`. The driver writes an executable only after Clang succeeds. Linux glibc is the tested host. The generated code uses GNU C statement expressions and a small trusted host. Literal and loop-invariant byte filters with a side-effect-free nonmatch path can skip complete unmatched lines using AVX2 on compatible x86-64 machines. The ordinary scanner handles other machines and partial records.
 - Wasm builds require at least one `export fn`. Exports are pure, accept unrestricted `u64` and return numbers or booleans. The name `memory` is reserved. Imports are unnecessary. JavaScript uses BigInt for i64, `BigInt.asUintN(64, value)` to recover unsigned results and numeric 0/1 for booleans. Native main can coexist in the same module.
-- `oil eval` checks a pure function's inputs and interprets the tree directly. It accepts bytes from UTF-8 command arguments, booleans and decimal integers. It limits evaluation to one million expression visits and 256 nested visits. Native and Wasm code have no corresponding time budget.
+- `oil eval` checks a pure function's inputs and interprets the tree directly. It accepts bytes from UTF-8 command arguments, booleans and decimal integers. The evaluator used by `oil eval`, `oil test` and the playground allows one million expression visits and 256 nested visits per invocation. Each `while` condition and body evaluation counts toward this budget. Exceeding it reports `E070`. Compiled native and Wasm programs have no corresponding limit.
 
 ## Agent protocol
 

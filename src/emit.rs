@@ -237,6 +237,13 @@ impl Emitter<'_> {
                 self.expr(yes),
                 self.expr(no)
             ),
+            // C may assume an effect-free loop with a nonconstant controlling
+            // expression terminates. Keep the Oil condition inside the loop.
+            Kind::While(cond, body) => format!(
+                "({{ for (;;) {{ if (!({})) break; {}; }} 0; }})",
+                self.expr(cond),
+                self.expr(body)
+            ),
             Kind::Block(stmts, tail) => {
                 let mut out = String::from("({\n");
                 for (name, value) in stmts {

@@ -400,6 +400,13 @@ impl Context<'_> {
                 let b = self.infer(no, &right)?;
                 join(a, b, no.at)
             }
+            Kind::While(cond, body) => {
+                expect(self.infer(cond, env)?, Bool, cond.at)?;
+                let mut local = env.clone();
+                local.assume(cond, true);
+                expect(self.infer(body, &local)?, Unit, body.at)?;
+                Ok(Unit)
+            }
             Kind::Bin(op, l, r) => {
                 let a = self.infer(l, env)?;
                 if matches!(op.as_str(), "&&" | "||") {

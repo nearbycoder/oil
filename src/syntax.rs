@@ -107,6 +107,7 @@ pub enum Kind {
     Not(Box<Expr>),
     Match(Box<Expr>, (String, Box<Expr>), (String, Box<Expr>)),
     If(Box<Expr>, Box<Expr>, Box<Expr>),
+    While(Box<Expr>, Box<Expr>),
     Block(Vec<(Option<String>, Expr)>, Box<Expr>),
     Unit,
     Read {
@@ -207,8 +208,8 @@ pub fn lex(src: &str) -> Result<Vec<Token<'_>>> {
 }
 
 const KEYWORDS: &[&str] = &[
-    "try", "match", "fn", "export", "let", "if", "else", "for", "fold", "in", "with", "true",
-    "false", "needs", "extern",
+    "try", "match", "fn", "export", "let", "if", "else", "while", "for", "fold", "in", "with",
+    "true", "false", "needs", "extern",
 ];
 fn ident(t: &str) -> bool {
     t.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') && !KEYWORDS.contains(&t)
@@ -580,6 +581,10 @@ impl<'a> Parser<'a> {
                     }
                 };
                 Kind::If(Box::new(test), Box::new(yes), Box::new(no))
+            }
+            "while" => {
+                self.i += 1;
+                Kind::While(Box::new(self.expr(1)?), Box::new(self.block()?))
             }
             "for" | "fold" => {
                 let fold = self.t() == "fold";
