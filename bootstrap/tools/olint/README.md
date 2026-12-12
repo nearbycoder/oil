@@ -1,0 +1,119 @@
+# olint
+
+Check freestanding Oil source for likely mistakes and receive one
+machine-readable report. The executable is written in Oil, reuses the
+[oindex](../oindex/README.md) source reader and symbol resolver, and uses
+only Linux system calls. It never executes or edits the input program.
+
+## Build and use
+
+Run these commands from the repository root in Bash on Linux x64.
+Use `oil-linux-arm64` on Linux ARM64. The destination must be new.
+
+```bash
+mkdir -p out
+bootstrap/seeds/oil-linux-x64 build \
+    bootstrap/tools/oindex/{scan,declarations,links,buffer}.oil \
+    bootstrap/tools/olint/{report,options,expressions,flow,builtins,effects,bindings,analysis,main}.oil \
+    -o out/olint
+out/olint --help
+out/olint bootstrap/effects.oil
+out/olint --strict bootstrap/models/fixed.oil bootstrap/models/counter.oil
+```
+
+Read stdin with no files. File operands use compiler order, with one LF
+inserted between each pair. Pass `--` before a path beginning with a dash.
+The optional `--json` flag comes first. JSON is also the default output.
+Use `--only CODE` for just one rule, including a strict rule.
+
+```bash
+printf '%s\n' 'fn test(x:u64)->bool{x==x}' | out/olint --only self-comparison
+```
+
+This command exits 1. The comparison operator occupies bytes 22 and 23.
+The suggested edit replaces the entire comparison with `true`. Review the
+intent first. A mistaken second variable may need correction instead.
+
+## Report contract
+
+| Status | Meaning |
+| --- | --- |
+| 0 | No selected findings, or a successful `--help` catalogue query |
+| 1 | One or more findings, in source order |
+| 2 | Invalid options, input, declarations, delimiters or I/O |
+
+On status 0 or 1 a completed analysis uses schema `oil.lint.v1` and
+`ok: true`. The result includes a `files` array, `diagnostics` and `count`.
+Each file records its path (null for stdin), combined start offset and
+byte length. A diagnostic carries a rule `code`, a `message` and these fields.
+
+- `file` indexes the files array. `byte` and exclusive `endByte` are
+  zero-based offsets in that file. `combinedByte` includes the file start.
+- `line` and `column` count from 1. Columns count bytes.
+- `missing` lists each absent capability for a direct call.
+- An optional `fix` has its own file-local `byte`, exclusive `endByte`
+  and `replacement`. Only direct self-comparisons and unsigned bound
+  comparisons have suggested replacements. Spans crossing file boundaries
+  or containing a comment receive no edit. Recheck edits with `oil check`.
+
+Option errors use `oil.lint.v1` with `ok: false` and `error.code`.
+The shared reader returns its original `oil.index.v1` error object for
+input and structural errors, including source coordinates and Linux
+errno where available. An interrupted output stream can leave partial JSON.
+
+## Rules
+
+`--help` returns the complete rule catalogue with each code, message and
+default status. The default checks favor local evidence.
+
+| Code | Evidence |
+| --- | --- |
+| `empty-range` | A literal zero bound in a range loop or fold |
+| `self-comparison` | The same bare identifier on both sides of a comparison |
+| `impossible-mask` | An AND or OR mask cannot produce the compared constant |
+| `unsigned-bound` | An inequality against either extreme of the u64 range has a fixed outcome |
+| `remainder-bound` | A comparison with a remainder is constant for all residues of a positive literal divisor |
+| `after-exit` | A statement follows direct process exit or two exiting branches of an if or result match |
+| `shadowed-binding` | A new binding reuses a name still active in the enclosing scope |
+| `unused-result` | An unread binding holds a known result from a call, constructor, run, explicit annotation or simple alias |
+| `missing-effect` | A direct call requires a capability absent from the caller |
+
+`--strict` enables the default rules and the following additional checks.
+
+| Code | Evidence |
+| --- | --- |
+| `unused-binding` | An unread simple value or alias |
+| `unused-parameter` | An unread private parameter outside exported and callback signatures |
+| `unused-function` | A private helper has no incoming calls or callback references in an application or model bundle |
+| `unused-effect` | No resolved call or callback accounts for a declared capability |
+| `unchecked-diagnostic` | The result of a best-effort stderr write is unread |
+
+Use a leading underscore for intentionally unread bindings. The conventional
+local name `ignored` also suppresses unread binding warnings. Single-value
+placeholders after an exit may be necessary for type checking and are
+excluded from the unreachable-statement rule.
+
+## Scope and verification
+
+Run the compiler's `check` command for complete syntax, type and range
+checking. The linter accepts partial bundles. Pass the entire project for
+cross-file result types, private references and effects. Unknown callees
+suppress capability overdeclaration checks. Callback capabilities are
+counted conservatively. Missing effects are checked only at direct calls.
+
+Control flow and value proofs use local expression shapes. Indirect exits,
+general algebraic reasoning, arbitrary nested fold initializers, result
+propagation through complex branches and whole-program reachability are
+outside this analysis. Scope tracking assumes the compiler's maximum of
+64 live slots. The [indexer's input limits](../oindex/README.md#scope-and-verification)
+apply, including a 2 MiB combined source limit. Hosted extern declarations
+are outside the supported grammar.
+
+Run `bootstrap/tools/olint/verify.sh` to check both generated executables.
+Set `QEMU_AARCH64` on Linux x64 or `QEMU_X86_64` on Linux ARM64 to the
+user-mode emulator path for execution and byte comparisons on both CPUs.
+Verification uses Bash, Python 3 and `readelf`. It covers positive and
+negative examples, suggested edits, compiler primitive signatures,
+large reports, malformed bundles and a scan of bootstrap Oil files.
+The corpus includes deliberate failures, so its single-file findings
+are reported separately from the checked application bundles.

@@ -51,7 +51,8 @@ def verify(compiler, program, emulator, other, *project):
             counters[row["code"]] += 1
             previous = pos
         tested += 1
-    print(f"Checked {len(core)} compiled bundles and {tested} sources on {len(commands)} CPU targets")
+    mode = "both CPU targets" if emulator else "the host"
+    print(f"Checked {len(core)} compiled bundles and {tested} sources on {mode}")
     print("Single-file findings, including intentional fixtures", dict(counters))
 
 

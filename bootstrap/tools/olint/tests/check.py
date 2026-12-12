@@ -263,4 +263,4 @@ if __name__ == "__main__":
     intentional()
     remainders()
     fixtures(folder)
-    print("Verified olint examples and source spans on", len(COMMANDS), "architectures")
+    print("Verified olint examples and source spans using", "both targets" if len(COMMANDS) == 2 else "the host")
