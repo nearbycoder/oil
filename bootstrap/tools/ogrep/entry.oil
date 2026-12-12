@@ -64,19 +64,21 @@ fn input_path(path: bytes) -> unit needs { native, fs, stdin, stdout } {
     }
 }
 
-fn pattern_input() -> u64 needs { native, stdin } {
+// Read bounded raw option data without applying search decoding or limits.
+// One extra byte distinguishes a full buffer from an oversized source.
+fn option_input(base: u64, capacity: u64) -> u64 needs { native, stdin } {
     set(211, 0);
     set(212, 0);
     while cell(212) == 0 {
-        let rest = wrap_sub(8193, cell(211));
-        match read_cells(wrap_add(90000, cell(211)), if rest > 4096 { 4096 } else { rest }) {
+        let rest = wrap_sub(wrap_add(capacity, 1), cell(211));
+        match read_cells(wrap_add(base, cell(211)), if rest > 4096 { 4096 } else { rest }) {
             ok(n) {
                 if n == 0 { set(212, 1) };
                 set(211, wrap_add(cell(211), n));
-                check(cell(211) <= 8192, "ogrep: pattern input exceeds 8192 bytes at", cell(211))
+                check(cell(211) <= capacity, "ogrep: option input exceeds byte limit", capacity)
             }
             err(code) {
-                if code != 4 { let failed = fault("ogrep: pattern read failed with errno", code); }
+                if code != 4 { let failed = fault("ogrep: option input read failed with errno", code); }
             }
         }
     };
@@ -89,7 +91,7 @@ fn pattern_file(path: bytes) -> unit needs { native, fs, stdin } {
     let n = if equal(path, "-") {
         check(cell(213) == 0 && cell(95) == 0, "ogrep: stdin already selected at pattern", cell(17));
         set(213, 1);
-        pattern_input()
+        option_input(90000, 8192)
     } else {
         match file_read(path, 90000, 8192) {
             ok(size) { size }
@@ -137,6 +139,89 @@ fn prepare_patterns() -> unit needs { native, args, fs, stdin } {
     }
 }
 
+// Merge --in/--in0 with ordinary operands before any searching. This
+// resolves automatic labels and stdin conflicts even for late operands.
+// 3500000..3516383 store (argument, 0) or (start, length+1) pairs.
+// The following list bytes at 3520000 lie beyond the traversal stack.
+fn listed_operand(start: u64, size: u64, stream: bool) -> unit needs { native } {
+    check(cell(251) < 8192, "ogrep: more than 8192 expanded paths at", cell(251));
+    if stream {
+        check(cell(95) == 0 && cell(213) == 0, "ogrep: stdin already selected at path", cell(251));
+        set(95, 1)
+    };
+    let pair = wrap_add(3500000, wrap_mul(cell(251), 2));
+    set(pair, start);
+    set(wrap_add(pair, 1), size);
+    set(251, wrap_add(cell(251), 1))
+}
+
+fn path_list_file(name: bytes, separator: u64) -> unit needs { native, fs, stdin } {
+    let start = wrap_add(3520000, cell(252));
+    let room = wrap_sub(524288, cell(252));
+    let size = if equal(name, "-") {
+        check(cell(213) == 0 && cell(95) == 0, "ogrep: stdin already selected at list byte", cell(252));
+        set(213, 1);
+        option_input(start, room)
+    } else {
+        match file_read(name, start, room) {
+            ok(n) { n }
+            err(code) {
+                let failed = fault("ogrep: could not read path list, errno", code);
+                0
+            }
+        }
+    };
+    set(252, wrap_add(cell(252), size));
+    set(253, start);
+    for i in range(wrap_add(size, 1)) {
+        let at = wrap_add(start, i);
+        let first = cell(253);
+        let c = if i == size { 256 } else { cell(at) };
+        check(separator == 0 || c != 0, "ogrep: NUL in --in list at byte", i);
+        if c == separator || (i == size && first < at) {
+            let cr = c == 10 && first < at && cell(wrap_sub(at, 1)) == 13;
+            let n = wrap_sub(wrap_sub(at, first), if cr { 1 } else { 0 });
+            check(n <= 4095, "ogrep: path in list exceeds 4095 bytes at byte", i);
+            listed_operand(first, wrap_add(n, 1), n == 1 && cell(first) == 45);
+            set(253, wrap_add(at, 1))
+        }
+    }
+}
+
+fn listed_arguments(end: u64) -> unit needs { native, args } {
+    while cell(254) < end {
+        let index = cell(wrap_add(35000, cell(254)));
+        listed_operand(index, 0, equal(arg(index), "-"));
+        set(254, wrap_add(cell(254), 1))
+    }
+}
+
+fn expand_path_lists() -> u64 needs { native, args, fs, stdin } {
+    // Ordinary stream operands have already been checked against each
+    // other. Recheck them in order with streams named inside the lists.
+    set(95, 0);
+    set(254, cell(18));
+    for i in range(cell(250)) {
+        let base = wrap_add(55000, wrap_mul(i, 4));
+        listed_arguments(cell(base));
+        let name = glob_value(arg(cell(wrap_add(base, 1))), cell(wrap_add(base, 2)));
+        path_list_file(name, cell(wrap_add(base, 3)))
+    };
+    listed_arguments(cell(90));
+    check(cell(251) != 0, "ogrep: no paths supplied by path lists", cell(250));
+    cell(251)
+}
+
+fn path_operand(i: u64) -> bytes needs { native, args } {
+    if cell(250) == 0 {
+        arg(cell(wrap_add(35000, wrap_add(cell(18), i))))
+    } else {
+        let pair = wrap_add(3500000, wrap_mul(i, 2));
+        let size = cell(wrap_add(pair, 1));
+        if size == 0 { arg(cell(pair)) } else { bytes_from_cells(cell(pair), wrap_sub(size, 1)) }
+    }
+}
+
 fn main() -> unit needs { native, fs, args, stdin, stdout, stderr } {
     options();
     if cell(25) == 1 {
@@ -147,7 +232,7 @@ fn main() -> unit needs { native, fs, args, stdin, stdout, stderr } {
             if cell(184) == 1 { prepare_replacement(arg(cell(214)), cell(215)) };
             if cell(8) == 0 { process_exit(1) }
         };
-        let paths = wrap_sub(cell(90), cell(18));
+        let paths = if cell(250) == 0 { wrap_sub(cell(90), cell(18)) } else { expand_path_lists() };
         if paths > 1 && cell(76) == 0 { set(11, 1) };
         for i in range(cell(89)) {
             let base = wrap_add(40000, wrap_mul(i, 3));
@@ -174,7 +259,7 @@ fn main() -> unit needs { native, fs, args, stdin, stdout, stderr } {
         } else {
             for i in range(paths) {
                 if cell(9) == 0 || cell(120) != 0 {
-                    input_path(arg(cell(wrap_add(35000, wrap_add(cell(18), i)))))
+                    input_path(path_operand(i))
                 }
             }
         };

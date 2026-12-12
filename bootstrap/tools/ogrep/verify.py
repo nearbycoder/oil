@@ -299,6 +299,28 @@ def command_cases(modern):
                 yield ["--sort=path", *flags.split(), *mode.split(), "repo"], sample
         yield ["-nG*.txt", "foo", "repo/a.txt"], sample
         yield ["--files", "-G"], sample
+        # Expand lists in argument order, including before a positional
+        # pattern. Preserve whitespace, raw Unix names and duplicate paths.
+        Path("lines").write_bytes(b"repo/b.txt\r\nrepo/a.txt")
+        Path("new\nline").write_bytes(b"foo\n")
+        Path(os.fsdecode(b"bad-\xff")).write_bytes(b"foo\n")
+        raw = b"new\nline\0space here.txt\0bad-\xff\0repo/b.txt"
+        Path("raw").write_bytes(raw)
+        for args in ("--in lines foo", "--in=lines -e foo repo/b.txt",
+                     "foo repo/a.txt --in lines --in0 raw repo/b.txt",
+                     "--files -0 --in0=raw --in lines", "foo --in lines -",
+                     "-f - --in lines", "foo --in repo/empty repo/b.txt",
+                     "foo --in repo/empty", "foo --in missing", "foo --in raw",
+                     "--in lines", "-q foo --in lines --in missing",
+                     "foo --in - --in -", "foo --in - -", "-f - --in -"):
+            yield args.split(), b"foo\n"
+        for rows in (b"repo/a.txt\n", b"repo/a.txt\r\nrepo/b.txt\n", b"repo/a.txt\n\n",
+                     b"repo/s\n", b"-\n", b"", b"repo/a.txt\x00", b"repo/empty\n" * 400 + b"repo/b.txt"):
+            yield ["--sort=path", "--in", "-", "-n", "foo"], rows
+        yield ["--in0=-", "--files", "-0"], raw
+        Path("stream").write_bytes(b"repo/a.txt\0-\0repo/b.txt\0")
+        yield ["--in0", "stream", "foo"], b"foo stdin\n"
+        yield ["--in0", "stream", "foo", "-"], b"foo stdin\n"
     for flags in ("", "--hidden", "--max-depth=1", "-d2", "-d0", "--max-filesize 10",
                   "--max-filesize 1K", "-g *.txt", "-g !b.txt", "-g*.rs", "--iglob=*.TXT",
                   "-g *.txt -g !a.txt", "--no-ignore", "-u", "-uu"):
@@ -493,6 +515,9 @@ def verify(command):
         (["q"], b"q" * 4000001, b"record exceeds"),
         (["needle"], b"x" * 4000001 + b"\nneedle\n", b"record exceeds"),
         (["-B4097", "x"], b"x", b"before-context exceeds"),
+        (["--files", "--in", "-"], b"x\n" * 8193, b"more than 8192 expanded paths"),
+        (["--files", "--in0", "-"], b"x" * 4096, b"path in list exceeds"),
+        (["--files", "--in", "-"], b"x" * 524289, b"option input exceeds"),
         (["-B2", "x"], b"q" * 2500000 + b"\n" + b"q" * 2000000, b"exceed window"),
         (["-U", r"x\ny"], b"x" * 4000001, b"multiline input exceeds"),
         (["-r", "y" * 8193, "x"], b"x\n", b"replacement exceeds"),

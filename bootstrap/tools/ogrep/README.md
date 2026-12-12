@@ -48,6 +48,7 @@ search stops immediately and overrides earlier input errors.
 | Controls | Effect |
 | --- | --- |
 | `-F`, `--no-fixed-strings`, `-e PATTERN`, `--` | Literal or regex mode, explicit pattern, end options |
+| `--in FILE`, `--in0 FILE` | Read input paths separated by newlines or NUL bytes |
 | `-i`, `-s`, `-S` | Ignore case, match case or use smart case |
 | `-w`, `-x`, `-v` | Word boundaries, whole record, or inverted selection |
 | `-n`, `-N`, `-b`, `--column` | Show or hide line numbers, byte offsets and byte columns |
@@ -184,6 +185,16 @@ rules are limited to named relative ancestors under the current directory.
 Use `-G GLOB` or `--glob-not=GLOB` to exclude paths. It toggles a leading
 `!` before applying ordinary `-g` rules. For example, `-G '*.log'` excludes
 logs and `-G '!*.log'` selects logs. Quote wildcards for the shell.
+
+Use `--in FILE` for a path per line (LF or CRLF) or `--in0 FILE` for
+NUL-delimited paths, including names with embedded newlines. The last
+path may omit its terminator. Lists expand in command-line order among
+explicit paths, retaining duplicates and spaces. Pass `-` as the list
+source to read stdin. Stdin can supply patterns, paths, or search data
+only once. All lists are read before searching, and the expanded search
+must have at least one path. Up to 1,024 list sources share 512 KiB of
+raw input and a limit of 8,192 expanded paths, counting explicit paths.
+Each listed name is limited to 4,095 bytes.
 
 The parser accepts 4,096 positional arguments, 1,024 pattern sources and
 1,024 combined glob, ignore-file and type options.
