@@ -3,6 +3,7 @@
 // category and 53..54 the preceding line breaks, saturated at two.
 // Single punctuation, strings and opening delimiters use their ASCII code.
 // Tags 256..260 are word, number, comment, operator pair and inclusive range.
+// Groups reserve 261 and 262 for angles. Tag 263 starts a record update.
 fn source_byte(i: u64) -> u64 needs { native } {
     packed_get(wrap_add(input_base(), i))
 }
@@ -82,9 +83,9 @@ fn comment_end(start: u64) -> u64 needs { native } {
     wrap_sub(end, input_base())
 }
 
-// A lone dot introduces a field name. Look through trivia without
-// consuming it, keeping malformed ranges and dangling dots diagnostic.
-fn field_follows() -> bool needs { native } {
+// Look through trivia without consuming it. A comment can separate
+// a projection from its field, or the two dots of an update.
+fn after_dot() -> u64 needs { native } {
     set(3, cell(1));
     while whitespace(source_byte(cell(3))) ||
         (source_byte(cell(3)) == 47 && source_byte(wrap_add(cell(3), 1)) == 47) {
@@ -94,7 +95,32 @@ fn field_follows() -> bool needs { native } {
             add_to(3, 1)
         }
     };
-    letter(source_byte(cell(3)))
+    source_byte(cell(3))
+}
+
+// Only an argument can start with two dots. Keep them separate for
+// comments and whitespace edits. The second dot binds like a projection
+// but its operand can be any expression, including a parenthesized one.
+fn dot_kind(start: u64) -> u64 needs { native, stdout } {
+    if peek() == 46 && source_byte(wrap_add(start, 2)) == 61 {
+        add_to(1, 2);
+        260
+    } else {
+        let next = after_dot();
+        set(3, cell(4));
+        while kind(cell(3)) == 258 {
+            set(3, wrap_sub(cell(3), 1))
+        };
+        let prior = kind(cell(3));
+        if next == 46 && (prior == 40 || prior == 44) {
+            263
+        } else {
+            if prior != 263 && !letter(next) {
+                stop("lex", "ofmt unexpected character at byte", start)
+            };
+            46
+        }
+    }
 }
 
 fn string_end(start: u64) -> unit needs { native, stdout } {
@@ -169,11 +195,10 @@ fn scan_token(lines: u64) -> unit needs { native, stdout } {
                     add_to(1, 1);
                     259
                 } else {
-                    if c == 46 && next == 46 && source_byte(wrap_add(start, 2)) == 61 {
-                        add_to(1, 2);
-                        260
+                    if c == 46 {
+                        dot_kind(start)
                     } else {
-                        if !punctuation(c) && !(c == 46 && field_follows()) {
+                        if !punctuation(c) {
                             stop("lex", "ofmt unexpected character at byte", start)
                         };
                         if c == 34 {

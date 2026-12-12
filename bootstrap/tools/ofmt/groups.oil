@@ -61,10 +61,10 @@ fn requires_space(i: u64, b: u64) -> bool needs { native } {
         !is_word(prev, "match") && !propagates(prev);
     let parameters = a == 262 && b == 40 && width(prev) == 1;
     let bounds = (a == 256 && b == 91) || a == 91 || a == 260 || b == 260 || b == 93;
-    // Keep separate tokens from merging into != or <= in partial input.
-    let tight = (a == 33 || a == 261) && b != 61 && b != 259;
-    let joined = a == 40 || a == 46 || b == 46 || tight || call || parameters ||
-        (a == 123 && b == 125) || b == 261 || b == 262;
+    // Keep separate tokens from merging into !=, <= or ..= in partial input.
+    let tight = (a == 33 || a == 46 || a == 261) && b != 61 && b != 259;
+    let joined = a == 40 || b == 46 || tight || call || parameters || (a == 123 && b == 125) ||
+        b == 261 || b == 262;
     b == 258 || (!joined && !bounds && b != 41 && b != 44 && b != 58 && b != 59)
 }
 

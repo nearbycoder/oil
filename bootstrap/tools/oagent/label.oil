@@ -26,8 +26,25 @@ fn insert_label(a: u64, field: u64) -> unit needs { native, stdout, args } {
 }
 
 // Use the same delimiter jumps and two-binding loop exception as
-// oindex's argument_spans. Check even already labeled calls for holes,
-// mixed syntax and unknown or repeated fields before starting output.
+// oindex's argument_spans. Inside a value, a dot can only select a member.
+fn skip_record_value(end: u64) -> unit needs { native, stdout, args } {
+    let value = cell(42);
+    while cell(42) < end && (first(cell(42)) != 44 || loop_comma(cell(42), end)) {
+        let t = cell(42);
+        let c = first(t);
+        if c == 58 || c == 59 || (c == 46 && (t == value || !alpha(first(wrap_add(t, 1))))) {
+            syntax(t, "invalid_record_arguments")
+        };
+        if c == 40 || c == 123 { set(42, cell(link(t))) };
+        inc(42)
+    };
+    if cell(42) == value { syntax(value, "invalid_record_arguments") };
+    if cell(42) < end { inc(42) }
+}
+
+// Check even already labeled calls for holes, mixed syntax and unknown
+// or repeated fields before starting output. An update can supply any
+// subset of labels, including none or all, before its final base.
 fn plan_call(i: u64, d: u64) -> unit needs { native, stdout, args } {
     let end = cell(link(wrap_add(i, 1)));
     let begin = wrap_add(i, 2);
@@ -35,6 +52,7 @@ fn plan_call(i: u64, d: u64) -> unit needs { native, stdout, args } {
     set(42, begin);
     for n in range(get(d, 4)) {
         let a = cell(42);
+        if first(a) == 46 { break };
         if a >= end || (label_callee(a) == i) != labeled { syntax(a, "invalid_record_arguments") };
         if labeled {
             if role(a) != 7 || target(a) != d { syntax(a, "invalid_record_arguments") };
@@ -44,16 +62,16 @@ fn plan_call(i: u64, d: u64) -> unit needs { native, stdout, args } {
             put(64, n, a);
             set(42, wrap_add(a, 2))
         };
-        let value = cell(42);
-        while cell(42) < end && (first(cell(42)) != 44 || loop_comma(cell(42), end)) {
-            let c = first(cell(42));
-            if c == 58 || c == 59 { syntax(cell(42), "invalid_record_arguments") };
-            if c == 40 || c == 123 { set(42, cell(link(cell(42)))) };
-            inc(42)
+        skip_record_value(end);
+        if !labeled { insert_label(a, parameter_token(d, n)) }
+    };
+    let base = cell(42);
+    if base < end {
+        if (base != begin && !labeled) || first(base) != 46 || first(wrap_add(base, 1)) != 46 {
+            syntax(base, "invalid_record_arguments")
         };
-        if cell(42) == value { syntax(value, "invalid_record_arguments") };
-        if !labeled { insert_label(a, parameter_token(d, n)) };
-        if cell(42) < end { inc(42) }
+        set(42, wrap_add(base, 2));
+        skip_record_value(end)
     };
     if cell(42) != end { syntax(cell(42), "invalid_record_arguments") }
 }

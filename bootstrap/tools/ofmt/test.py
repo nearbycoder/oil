@@ -30,9 +30,10 @@ def tokens():
     check(b" ".join(pairs), b"".join(b"259 0 " + item + b"\n" for item in pairs))
     check(b"u64[0..=255]", b"256 0 u64\n91 0 [\n257 0 0\n260 0 ..=\n257 0 255\n93 0 ]\n")
     check(b"P(1).x", b"256 0 P\n40 0 (\n257 0 1\n41 0 )\n46 0 .\n256 0 x\n")
+    check(b"P(..p).x", b"256 0 P\n40 0 (\n263 0 .\n46 0 .\n256 0 p\n41 0 )\n46 0 .\n256 0 x\n")
     for bad in (b".", b"..", b".. =", b".="):
         check(b"u64[0" + bad, status=2, stderr=b"ofmt unexpected character at byte 5\n")
-    for bad in (b"p..x", b"p.1", b"p. // no field\n"):
+    for bad in (b"p..x", b"p. // not an update\n.x", b"p.1", b"p. // no field\n"):
         check(bad, status=2, stderr=b"ofmt unexpected character at byte 1\n")
     check(b'  "unclosed\\', status=2, stderr=b"ofmt unterminated string at byte 2\n")
     check(b'"bad\n"', status=2, stderr=b"ofmt invalid string byte at byte 4\n")
@@ -218,6 +219,24 @@ def labeled_records():
               b"            y: 3\n        ).y,\n    x: 1,\n)\n")
 
 
+def record_updates():
+    canonical(b"Point( .\t. (p) , ) . x", b"Point(..(p),).x\n")
+    canonical(b"Point(y:mark(2),x:mark(1),. . base(p),)",
+              b"Point(y: mark(2), x: mark(1), ..base(p),)\n")
+    canonical(b"Point(y:Point(x:2,..p).x,..shift(p),).x",
+              b"Point(\n    y: Point(x: 2, ..p).x,\n    ..shift(p),\n).x\n",
+              ("--width", "40"))
+    canonical(b"Point(y:p.y,..if keep{p}else{q}).x",
+              b"Point(\n    y: p.y,\n    ..if keep {\n        p\n    } else {\n        q\n    }\n).x\n")
+    canonical(b"Point(y:1,// override\n// base\n.// split\n// more\n.// fallback\n(Point(x:2,// delta\n..p)),).y",
+              b"Point(\n    y: 1, // override\n    // base\n    . // split\n        // more\n        . // fallback\n"
+              b"        (Point(\n            x: 2, // delta\n            ..p\n        )),\n).y\n")
+    canonical(b"Point(. . // first\n// second\np)",
+              b"Point(\n    .. // first\n        // second\n        p\n)\n")
+    # Formatting a fragment must never turn two dots and '=' into a bound.
+    canonical(b"P( . . = x)", b"P(.. = x)\n")
+
+
 def enum_payloads():
     canonical(b"record Point(x:u64,y:u64);enum Event{Move(Point),Data(bytes),Region(slice),"
               b"Count(u64),Flag(bool),}enum State{On(bool)}record Key(n:u64);",
@@ -287,6 +306,7 @@ def formatting():
     modules_and_bindings()
     records()
     labeled_records()
+    record_updates()
     enum_payloads()
     typed_results()
     type_parameters()

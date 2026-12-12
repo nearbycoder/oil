@@ -67,8 +67,14 @@ def verify(temp, host, other, emulator):
     cases = [(name, "build", (Path(name + ".oil").read_bytes(),), (), 0)
              for name in ("effects", "while", "divisors", "result-fold")]
     cases.append(("generated", "build", (program,), (), 0))
-    for path in sorted(Path("tests/typed/pass").glob("*.oil")):
-        cases.append(("typed-" + path.stem, "build", (path.read_bytes(),), (), 0))
+    examples = {}
+    for suite in ("typed", "updates"):
+        paths = sorted(Path("tests", suite, "pass").glob("*.oil"))
+        assert paths, suite
+        for path in paths:
+            name = f"{suite}-{path.stem}"
+            examples[name] = path.with_suffix(".out").read_bytes()
+            cases.append((name, "build", (path.read_bytes(),), (), 0))
     packet = Path("tests/portable/packet.oil")
     cases.append(("packet", "build", (packet.read_bytes(),), (), 0))
     for variant, status in [("bug", 1), ("fixed", 0)]:
@@ -115,8 +121,8 @@ def verify(temp, host, other, emulator):
             output = run([exe] if arch == host else [emulator, exe], args, status)
             if name == "generated":
                 assert output == expected
-            if name.startswith("typed-"):
-                assert output == Path("tests/typed/pass", name[6:] + ".out").read_bytes(), name
+            if name in examples:
+                assert output == examples[name], name
             if name == "packet":
                 assert output == b"255 42\ntruncated at 1\nbad kind 42\n", output
             if name == "imports":
@@ -130,7 +136,8 @@ def verify(temp, host, other, emulator):
                     assert json.loads(trace)["trace"] == report["trace"]
             outputs.append(output)
         assert outputs[0] == outputs[-1], name
-    print("Verified imports, bounds, borrowed slices, typed results, try, effects, folds, loops, guards and replay after trivia changes")
+    print("Verified imports, bounds, borrowed slices, typed results, record updates, try, effects, "
+          "folds, loops, guards and replay after trivia changes")
 
 
 if __name__ == "__main__":

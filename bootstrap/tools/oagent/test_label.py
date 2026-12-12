@@ -36,6 +36,22 @@ def main():
     check({}, "--name", "Pair", error="usage")
     check(files, "--help", error="usage")
 
+    # Updates retain their labels and base. Positional calls in either
+    # expression still need labels, even immediately after the two dots.
+    updates = (b"fn adjust(p:Pair)->Pair{\n"
+               b"    let copy = Pair(..p);\n"
+               b"    let both = Pair(x:p.x, xx:copy.xx, ..Pair(1,2),);\n"
+               b"    let next = Pair(x : Pair(3,4).x, // preserve\n"
+               b"        ..if p.x==0 {Pair(5,6)} else {Pair(..both)});\n"
+               b"    Pair(..fold n in range(3) with acc=next {Pair(acc.xx,n)},)\n}")
+    labeled = (updates.replace(b"Pair(1,2)", b"Pair(xx: 1,x: 2)")
+               .replace(b"Pair(3,4)", b"Pair(xx: 3,x: 4)")
+               .replace(b"Pair(5,6)", b"Pair(xx: 5,x: 6)")
+               .replace(b"Pair(acc.xx,n)", b"Pair(xx: acc.xx,x: n)"))
+    migrated = {"a": types, "b": labeled}
+    check({"a": types, "b": updates}, "--name", "Pair", expected=migrated)
+    check(migrated, "--name", "Pair", expected=migrated)
+
     # The compiler accepts a call continued in another source file. Keep
     # each insertion with the value, even across an intervening empty file.
     split = {"a": types + b"\nfn f()->Pair{Pair(", "b": b"", "c": b"\t7, // x", "d": b"8)}"}
@@ -49,7 +65,10 @@ def main():
 
     # An invalid call in a later module must prevent any snapshot output.
     for args in [b"", b"1", b"1,2,3", b",2", b"1,,2", b"1,x:2", b"xx:1,2",
-                 b"x:1,x:2", b"y:1,x:2", b"xx:,x:2", b"xx:1,x:", b"1:2,3"]:
+                 b"x:1,x:2", b"y:1,x:2", b"xx:,x:2", b"xx:1,x:", b"1:2,3",
+                 b"1,..p", b"1,2,..p", b"x:1,x:2,..p", b"y:1,..p", b"xx:,..p",
+                 b"..", b"..,", b"x:1,..", b"..p,x:1", b"..p,..q", b"..p,,",
+                 b".p", b"...p", b"x:..p,xx:1", b"xx:1,x:2..p", b"..Pair(1)"]:
         bad = dict(files, bad=b"fn bad()->Pair{Pair(" + args + b")}")
         check(bad, "--name", "Pair", error="invalid_record_arguments")
     check(dict(files, bad=b"// \0"), "--name", "Pair", error="nul")

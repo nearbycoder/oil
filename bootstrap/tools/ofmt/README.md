@@ -107,9 +107,12 @@ the full source and layout.
   Keep field access tight after any expression, as in `p.x`, `shift(p).y`
   or `Point(1, 2, true).on`. When wrapping a declaration, count its final
   semicolon. When wrapping call arguments, count the projected field.
-- Labeled constructors use a label on every argument, as in
-  `Point(y: 2, on: result < limit, x: 1,)`. Keep the optional trailing
-  comma and the written order, which determines when each expression runs.
+- Label each explicit field in a labeled constructor, as in
+  `Point(y: 2, on: result < limit, x: 1,)`. Record updates end with
+  a base expression, as in `Point(y: 2, ..old)` or `Point(..old,)`.
+  Close gaps between the dots and the base while preserving comments.
+  Keep the optional trailing comma and the written evaluation order.
+  The base runs last even when every field has an override.
 - Keep enum payloads attached to their variants, as in `Move(Point)`,
   `Data(bytes)` and `Region(slice)`. Put each variant on its own line
   when the indented list exceeds the target width or contains comments.
@@ -170,7 +173,8 @@ rebuilds of the compiler and formatter. All formatted copies stay in memory
 or a temporary directory.
 
 The record tests check typed bindings, constructors, field access and a
-record-valued fold. The [typed examples](../../tests/typed/pass/) and
+record-valued fold. The [typed examples](../../tests/typed/pass/),
+[record updates](../../tests/updates/pass/) and
 [packet decoder](../../tests/portable/packet.oil) also check identical
 executables and expected stdout after formatting with inserted comments,
 narrow widths and CRLF. Set `OIL_REFERENCE` to the absolute path of the reference

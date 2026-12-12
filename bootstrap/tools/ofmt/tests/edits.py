@@ -69,6 +69,8 @@ def verify(command):
          "--width", "40", "--crlf")
     case(b"Point(y:mark(1),x:Point(x:mark(2),y:mark(3),on:false,).y,on:// check\nresult<limit,)",
          "--width", "40", "--crlf")
+    case(b"Point(y:Point(. .p).y, // base\n. // keep\n. (q),).x", "--width", "40", "--crlf")
+    case(b"P(.. = x)")
     case(b"x" * (2**21 - 1))  # Seven-digit offset, exact-fit formatted result.
     case(b"f(a,b); " * 4000, "--crlf")  # Several 64 KiB output buffers.
     for bad in (b"(}", b"//\0", b'"\n"', b"{" * 800 + b"}" * 800):
