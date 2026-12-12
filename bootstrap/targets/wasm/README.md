@@ -34,7 +34,7 @@ as i64 bit patterns. In JavaScript pass BigInt arguments and use
 parameters accept an i32 with zero meaning false. Boolean results are 0 or 1.
 
 The CLI accepts one or more source paths in declaration order and reads stdin
-when invoked without arguments. Inputs share a 65,536-byte source budget
+when invoked without paths. By default, inputs share a 65,536-byte source budget
 including one newline inserted between files. The module
 goes to stdout unless a new file is requested with `-o`. A syntax or
 checking error exits 2 with a zero-based source byte offset on stderr.
@@ -84,15 +84,14 @@ checked coordinates, a zero-safe average, a predicate and wrapping arithmetic.
   for each range. The index is bounded by the range. The changing accumulator
   has no implied numeric bounds from the initializer. A nested fold has
   its own limit and accumulator. There is no aggregate instruction budget.
-- The generator checks at most 65,536 source bytes, 256 functions, 16
+- Default limits include 65,536 source bytes, 256 functions, 16
   parameters per function, 64 total slots per function, 512 parser frames,
   524,288 instruction bytes and 1,000,000 module bytes. Slots include both
-  branches, two per `for`, three per fold, three per result match and up to three
-  shared temporaries for saturating arithmetic and byte operations. Identifiers use ASCII letters, digits and
+  branches, two per `for`, three per fold, three per result match, one
+  service slot per `run` and up to five shared temporaries. Identifiers use ASCII letters, digits and
   underscores. Line comments start with `//`.
-- This is a separate subset compiler. It does not implement records,
-  recursion or unbounded loops in the default mode. The Linux
-  compiler still emits ELF directly.
+- This is a separate subset compiler. Neither mode implements records
+  or recursion. The Linux compiler still emits ELF directly.
 
 ## Deferred effects
 
