@@ -32,10 +32,9 @@ for study in compiler applications commands; do
 done
 cp bench/updates/command-followup.json "$dir/"
 cp bench/updates/commands-8d822e8.json "$dir/"
-cp bench/agent/apple-tools/first.json "$dir/apple-first.json"
-cp bench/agent/apple-tools/repeat.json "$dir/apple-repeat.json"
-cp bench/agent/apple-tools/updated.json "$dir/apple-updated.json"
-cp bench/agent/apple-tools/updated-repeat.json "$dir/apple-updated-repeat.json"
+for run in first repeat updated updated-repeat counts counts-repeat; do
+    cp "bench/agent/apple-tools/$run.json" "$dir/apple-$run.json"
+done
 cp bench/agent/changes/linux-x64.json "$dir/check-sessions.json"
 cp bench/agent/compiler-cost/raw.json "$dir/compiler-cost.json"
 cp bench/agent/compiler-cost/batch.json "$dir/compiler-batch.json"

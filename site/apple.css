@@ -5,6 +5,21 @@
 #apple-study .runs {
   flex-wrap: wrap;
 }
+#apple-study .runs button {
+  padding-inline: 12px;
+}
+@media (max-width: 760px) {
+  #apple-study .runs,
+  #apple-study .jump {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+  #apple-study .jump {
+    justify-items: start;
+    column-gap: 12px;
+  }
+}
 .apple-legend {
   display: flex;
   align-items: center;
@@ -13,11 +28,11 @@
   gap: 12px;
   margin-top: 18px;
 }
-/* The last two workloads share the final row at full width. Reflow from
-   three columns to one without leaving empty cells in the filtered view. */
+/* Reflow from three columns to one without leaving empty cells when filtered. */
 #apple-study .panel {
   display: flex;
   flex-wrap: wrap;
+  container-type: inline-size;
 }
 #apple-study .line {
   flex: 1 1 354px;
@@ -25,6 +40,13 @@
   padding: 14px 16px;
   border: 0;
   outline: 1px solid var(--line);
+}
+/* Give the two new comparisons a row together, then keep the original 17
+   in their existing order. Filtered results still share the available space. */
+@container (min-width: 1062px) {
+  #apple-study [id^="apple-counts"] .line:nth-child(-n+2) {
+    flex-basis: 50%;
+  }
 }
 #apple-study .line > strong {
   padding-left: 37px;

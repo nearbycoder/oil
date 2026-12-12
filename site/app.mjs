@@ -246,7 +246,7 @@ function benchmarks() {
   });
   const suitePicker = picker(
     $("suite"),
-    [commandSuite, "Apple M6 · 17", ...suites.map(({ label }) => label)],
+    [commandSuite, "Apple M6 · 19", ...suites.map(({ label }) => label)],
     index => selectStudy(index + matched),
   );
   const featured = document.querySelector('.highlights a[href="#benchmarks"]');
@@ -357,7 +357,7 @@ function switchPanels(ids) {
   });
 }
 switchPanels(["latest-run", "followup-run", "original-run", "inputs-run"]);
-switchPanels(["apple-updated", "apple-updated-repeat", "apple-first", "apple-repeat"]);
+switchPanels([...document.querySelectorAll("#apple-study .runs button")].map(button => button.id));
 const appleLosses = $("apple-losses");
 appleLosses.onclick = () => {
   const onlyLosses = appleLosses.getAttribute("aria-pressed") !== "true";

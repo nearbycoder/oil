@@ -9,13 +9,15 @@ const first = read("first"), repeat = read("repeat");
 const plots = applePlots(first, repeat);
 const updated = read("updated"), updatedRepeat = read("updated-repeat");
 const followup = applePlots(updated, updatedRepeat);
+const counts = read("counts"), countsRepeat = read("counts-repeat");
+const latest = applePlots(counts, countsRepeat);
 const number = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 5 }).format;
 
-function checkPlot(plot, report, expectedLosses, expectedUncertain) {
+function checkPlot(plot, report, expectedLosses, expectedUncertain, tasks = 17) {
   const rows = plot.split('<div class="line">').slice(1);
-  assert.equal(rows.length, 17);
+  assert.equal(rows.length, tasks);
   assert.equal(rows.filter(row => row.includes('class="comparison ahead"')).length,
-    17 - expectedLosses.length - expectedUncertain.length);
+    tasks - expectedLosses.length - expectedUncertain.length);
   const losses = [], uncertain = [];
   for (const [id, { oil, native }] of Object.entries(report.plan.cases)) {
     const { oil_ms, native_ms, paired_median_pct, status } = report.summary[id];
@@ -23,6 +25,8 @@ function checkPlot(plot, report, expectedLosses, expectedUncertain) {
       line.includes("<span>" + oil[0] + "</span>") &&
       line.includes("<span>" + number(oil_ms) + " ms</span>"));
     assert.ok(row && !extra, id);
+    if (id === "line_count") assert.match(row, /^<strong>Count lines</);
+    if (id === "byte_count") assert.match(row, /^<strong>Count bytes</);
     const bars = [...row.matchAll(/class="bar (\w+)"><span>(\w+)<\/span><div><i style="width:([.\d]+)%".*?<span>([.\d]+) ms<\/span>/g)];
     assert.equal(bars.length, 2);
     for (const [index, [role, tool, ms]] of [
@@ -49,6 +53,10 @@ checkPlot(plots.first, first, originalLosses, []);
 checkPlot(plots.repeat, repeat, originalLosses, []);
 checkPlot(followup.first, updated, [], ["last_lines"]);
 checkPlot(followup.repeat, updatedRepeat, [], ["last_lines"]);
+checkPlot(latest.first, counts, ["byte_count"], ["last_lines"], 19);
+checkPlot(latest.repeat, countsRepeat, ["byte_count"], ["last_lines"], 19);
+assert.match(latest.first, /class="comparison behind">Oil time \+13\.20%/);
+assert.match(latest.repeat, /class="comparison behind">Oil time \+17\.61%/);
 // The first updated run has a lower separate Oil median but positive paired change.
 assert.ok(updated.summary.last_lines.oil_ms < updated.summary.last_lines.native_ms);
 assert.match(followup.first, /Inconclusive · \+1\.11%/);
@@ -79,6 +87,9 @@ assert.throws(() => applePlots(repeat, first));
 assert.throws(() => applePlots(first, first));
 assert.throws(() => applePlots(updated, repeat));
 assert.throws(() => applePlots(first, updatedRepeat));
+assert.throws(() => applePlots(counts, updatedRepeat));
+assert.throws(() => applePlots(updated, countsRepeat));
+assert.throws(() => applePlots(countsRepeat, counts));
 for (const mutate of [
   run => run.host.machine = "x86_64",
   run => run.host.cpu = "Apple M1",
@@ -95,8 +106,51 @@ for (const mutate of [
   run => run.summary.names.native_ms += 1,
   run => run.summary.sum.oil_ms += 1,
   run => run.summary.last_bytes.interval_95_pct.reverse(),
+  run => run.wc_stdout = counts.wc_stdout,
 ]) {
   const changed = structuredClone(repeat);
   mutate(changed);
   assert.throws(() => applePlots(first, changed), assert.AssertionError);
+}
+
+// Both runs must independently supply the observed raw wc output for each
+// flag. The two flags have the same byte length but distinct SHA-256 values.
+for (const mutate of [
+  run => delete run.wc_stdout,
+  run => delete run.wc_stdout["-c"],
+  run => run.wc_stdout["-w"] = run.wc_stdout["-l"],
+  run => run.wc_stdout["-c"] = run.wc_stdout["-l"],
+  run => run.wc_stdout["-l"].bytes--,
+  run => run.wc_stdout["-l"].sha256 = "0".repeat(64),
+  run => run.clock = "time_ns",
+  run => run.rounds[0].pop(),
+  run => run.rounds[1][0][2] = 0,
+  run => run.rounds[2][0][1] = "system",
+  run => run.rounds[3][0].push(0),
+  run => run.summary.byte_count.status = "faster",
+  run => run.summary.byte_count.losses--,
+  run => run.summary.line_count.wins--,
+  run => run.summary.last_lines.ties++,
+]) {
+  const [a, b] = structuredClone([counts, countsRepeat]);
+  mutate(a);
+  mutate(b);
+  assert.throws(() => applePlots(a, countsRepeat), assert.AssertionError);
+  assert.throws(() => applePlots(counts, b), assert.AssertionError);
+}
+
+// Matching each other is insufficient if both plans depart from the verified
+// fixture, command, expected output or executable.
+for (const mutate of [
+  run => run.plan.cases.byte_count.oil[1] = run.plan.cases.byte_count.native[1] = "-l",
+  run => run.plan.cases.line_count.stdin = "data/csv",
+  run => run.plan.cases.byte_count.wc_stdout.push(run.wc_stdout["-c"] = run.wc_stdout["-l"]),
+  run => run.plan.cases.line_count.stdout.bytes++,
+  run => run.plan.tools.owc.image.bytes++,
+  run => delete run.peers["/usr/bin/wc"],
+]) {
+  const [a, b] = structuredClone([counts, countsRepeat]);
+  mutate(a);
+  mutate(b);
+  assert.throws(() => applePlots(a, b), assert.AssertionError);
 }

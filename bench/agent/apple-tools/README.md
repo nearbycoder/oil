@@ -3,8 +3,8 @@
 This suite compares nine unmodified Oil programs with their macOS system
 counterparts. The Mac builds the tools locally from the transferred sources.
 The 19 workloads measure command execution, including launch and regular
-file I/O. The suite makes no network calls. The four saved Apple M6 reports
-below cover the original 17 workloads, before the two counts were added.
+file I/O. The suite makes no network calls. The first four Apple M6 reports
+cover the original 17 workloads. The next two include line and byte counts.
 
 ## Prepare on Linux
 
@@ -172,3 +172,21 @@ favored Oil on 16 workloads. The 95% intervals for the last 1,000 lines
 included zero in both runs. The small difference between separate
 medians changed sign. Verify [run one](updated.json) and [run two](updated-repeat.json)
 with `run.py --check` from the linked revision.
+
+## Adding line and byte counts
+
+On 12 December 2026 we ran all 19 workloads on the Apple M6 with macOS
+27.3, using [6a275ad8](https://github.com/nearbycoder/oil/tree/6a275ad8f67a85da23b1861b2b3cf51956c2eee3).
+The [first run](counts.json) and [repeat](counts-repeat.json) each used
+31 shuffled pairs per workload. Each favored Oil on 17 workloads. The
+last 1,000 lines remained inconclusive. The system `wc` won on byte count.
+
+| Regular file | Oil / wc in ms | Repeat in ms | Paired change with 95% interval | Repeat |
+| --- | ---: | ---: | ---: | ---: |
+| 65,537 lines | 1.620 / 3.268 | 1.614 / 3.222 | −50.64% [−51.41, −48.55] | −49.91% [−50.65, −47.62] |
+| 2,752,554 bytes | 1.578 / 1.442 | 1.604 / 1.382 | +13.20% [+5.34, +16.99] | +17.61% [+14.46, +20.31] |
+
+The byte-count implementation at this revision looks for Linux procfs
+metadata and reads the entire input on macOS. Verify the raw files with
+`run.py --check` at the linked revision. The verifier checks the leading
+spaces in the system command's output separately for each flag.
