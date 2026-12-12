@@ -115,8 +115,20 @@ assert [(c["name"], c["site"]["name"], c["distance"]) for c in report["impact"][
 markdown = output("--markdown", *args, status=1)
 assert b"enum Pulse { Count(u64), Toggle(bool) }" in markdown
 assert b"enum Pulse { Count(u64), Paused(bool), Toggle(bool) }" in markdown
+# Declaration parameter order is independent of the order of fields.
+entries = Path("tests/generic-records/pass/updates.oil")
+query = ["--all", "--contract", "--signature", "Entry<B,A>,B->Entry<B,A>"]
+change, = json.loads(output(*query, entries))["functions"]
+assert change["name"] == "change" and change["typeParameters"] == ["A", "B"]
+entry, = json.loads(output("--all", "--contract", entries))["records"]
+assert entry["typeParameters"] == ["Value", "Key"]
+assert [field["type"] for field in entry["fields"]] == ["Key", "Value", "u64[1..=4]", "bool"]
+renamed = Path(temp) / "renamed-parameter.oil"
+renamed.write_text(entries.read_text().replace("Value", "Item"))
+change, = json.loads(output("--all", "--diff", entries, renamed))["changes"]
+assert change["reasons"] == ["type_parameter_name"] and not change["breaking"]
 total = 0
-bundles = [["oil.oil"], project, [widths], ["lib/ascii.oil", "lib/parse.oil", "lib/hex.oil", "smoke.oil"],
+bundles = [["oil.oil"], project, [widths], [entries], ["lib/ascii.oil", "lib/parse.oil", "lib/hex.oil", "smoke.oil"],
            ["tests/typed/pass/borrow.oil"], ["tests/typed/pass/decoder.oil"]]
 for bundle in bundles:
     api = json.loads(output("--all", *bundle))
@@ -128,11 +140,15 @@ for bundle in bundles:
     assert actual["functions"] == [f for f in api["functions"] if f["returns"] == "bool"
                                    and f["parameters"] and f["parameters"][0]["type"] == "u64"]
     contract = json.loads(output("--contract", "--all", *bundle))
-    expected = [{"name": f["name"], "exported": f["exported"],
-                 "parameterTypes": [("borrow " if p.get("borrowed") else "") + p["type"]
-                                    for p in f["parameters"]],
-                 "returns": f["returns"], "effects": sorted(f["effects"])}
-                for f in sorted(api["functions"], key=lambda f: f["name"])]
+    expected = []
+    for f in sorted(api["functions"], key=lambda f: f["name"]):
+        row = {"name": f["name"], "exported": f["exported"],
+               "parameterTypes": [("borrow " if p.get("borrowed") else "") + p["type"]
+                                  for p in f["parameters"]],
+               "returns": f["returns"], "effects": sorted(f["effects"])}
+        if "typeParameters" in f:
+            row["typeParameters"] = [p["name"] for p in f["typeParameters"]]
+        expected.append(row)
     assert contract["functions"] == expected
     raw = b"\n".join(Path(p).read_bytes() for p in bundle)
     for f in api["functions"]:

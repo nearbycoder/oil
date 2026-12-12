@@ -272,6 +272,61 @@ assert row["parameterTypes"] == ["result<T,E>", "T"] and row["returns"] == "T"
 change, = diff(unwrap, unwrap.replace(b"fallback:T", b"fallback:E"), "--all", status=1)["changes"]
 assert change["reasons"] == ["parameter_type"]
 
+# A generic record's declaration order controls explicit type arguments.
+# Keep original spans while normalizing comments in annotation text.
+entry = (b"// An entry.\nrecord Entry<Value, // key type\n Key,>(key:Key,value:Value);")
+choose = (b"fn choose<A,B>(p:Entry<B, // comment\n A>,fallback:B)->Entry<B,A>{p}")
+api = docs(entry + choose, "--all")
+record, = api["records"]
+assert record["doc"] == "An entry." and entry[record["bodyStart"]] == ord("(")
+assert [p["name"] for p in record["typeParameters"]] == ["Value", "Key"]
+for param, span in zip(record["typeParameters"], record["spans"]["typeParameters"], strict=True):
+    assert entry[slice(*span)] == param["name"].encode()
+    assert span[0] == param["location"]["combinedByte"]
+assert [entry[slice(*s)] for s in record["spans"]["fieldTypes"]] == [b"Key", b"Value"]
+assert docs(entry + choose)["matched"] == 0
+pattern = "Entry < B, A >, B -> Entry<B,A>"
+row, = docs(entry + choose, "--all", "--signature", pattern, "--search", "ENTRY<b,a>")["functions"]
+assert (entry + choose)[slice(*row["spans"]["parameterTypes"][0])] == b"Entry<B, // comment\n A>"
+assert row["returns"] == row["parameters"][0]["type"] == "Entry<B,A>"
+assert docs(choose, "--all", "--signature", "Entry<B,A>,...->*")["matched"] == 1
+for mismatch in ("Entry,...->*", "Entry<A,B>,...->*", "...->Entry<A,B>"):
+    assert docs(choose, "--all", "--signature", mismatch)["matched"] == 0
+for invalid in ("Entry<>->*", "->Box<T,>", "Box<Box<T>>->*", "->Row<A,B,C,D,E>",
+                "->result<T,U,V>", "Box<u64[0..=1]>->*", "->Pair<*,T>"):
+    assert docs(choose, "--signature", invalid, status=2)["error"]["code"] == "invalid_signature"
+md = run(entry + choose, "--all", "--markdown")
+assert b"record Entry<Value, Key>(key: Key, value: Value);" in md
+assert b"fn choose<A, B>(p: Entry<B,A>, fallback: B) -> Entry<B,A>" in md
+contract = docs(entry + choose, "--all", "--contract")
+assert contract["records"] == [{"name": "Entry", "typeParameters": ["Value", "Key"],
+                                "fields": [{"name": "key", "type": "Key"}, {"name": "value", "type": "Value"}]}]
+assert contract["functions"][0]["parameterTypes"] == ["Entry<B,A>", "B"]
+renamed = (b"// An entry.\nrecord Entry<T,K>(key:K,value:T);"
+           b"fn choose<X,Y>(p:Entry<Y,X>,fallback:Y)->Entry<Y,X>{p}")
+report = diff(entry + choose, renamed, "--all", "--impact")
+assert [c["reasons"] for c in report["changes"]] == [["type_parameter_name"]] * 2
+assert report["compatible"] and not report["impact"]["callers"]
+swapped = b"// An entry.\nrecord Entry<Key,Value>(key:Key,value:Value);"
+report = diff(entry + choose, swapped + choose, "--all", "--impact", status=1)
+assert report["changes"][0]["reasons"] == ["type_parameter_name", "field_type"]
+assert [c["name"] for c in report["impact"]["callers"]] == ["choose"]
+single = b"// An entry.\nrecord Entry<T>(key:T,value:T);"
+change, = diff(entry, single, "--all", status=1)["changes"]
+assert change["reasons"] == ["type_parameter_count", "field_type"]
+for old, new, reason in [(b"fallback:B", b"fallback:A", "parameter_type"),
+                         (b"->Entry<B,A>", b"->Entry<A,B>", "return_type")]:
+    change, = diff(choose, choose.replace(old, new), "--all", status=1)["changes"]
+    assert change["reasons"] == [reason]
+
+# The third and fourth record arguments must not alias a later input's
+# inference slots. Query all four positions and a second single-argument type.
+for pattern, second in [("Quad<u64,bool,X,bytes>", "Y"), ("Quad<u64,bool,bytes,X>", "Box<Y>")]:
+    fn = f"fn select<X,Y>(p:{pattern},other:{second})->X{{p.x}}".encode()
+    assert docs(fn, "--all", "--signature", f"{pattern},{second}->X")["matched"] == 1
+    change, = diff(fn, fn.replace(b"->X", b"->Y"), "--all", status=1)["changes"]
+    assert change["reasons"] == ["return_type"]
+
 
 a = b"export fn a()->unit{}"
 b = b"export fn b()->unit{}"

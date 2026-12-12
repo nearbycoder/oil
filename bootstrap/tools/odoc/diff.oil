@@ -10,21 +10,27 @@ fn after(i: u64) -> u64 needs { native } {
         if in_scope(d) && get(d, 15) == 0 { d } else { 0 }
     }
 }
-// A caller never writes type arguments. Identify a type parameter by the
-// first argument that infers it, so renaming or reordering the names alone
-// preserves the relations between argument and return types. Read the links
-// before comments() replaces them with normalized documentation.
-fn inference_position(d: u64, key: u64) -> u64 needs { native } {
-    fold j in range(get(d, 4)) with pos = 0 {
-        let slot = inference_slot(wrap_add(parameter_token(d, j), 2), key);
-        if pos == 0 && slot != 0 { wrap_add(wrap_mul(j, 3), slot) } else { pos }
+// Record annotations bind arguments in declaration order. Function calls
+// infer type variables from inputs, so identify each by its first input
+// position. Reserve five slots per input for a direct type or up to four
+// record arguments. Read the links before comments() reuses their storage.
+fn type_parameter_position(d: u64, key: u64) -> u64 needs { native } {
+    if get(d, 10) == 2 {
+        fold i in range(type_parameter_count(d)) with pos = 0 {
+            if type_parameter_token(d, i) == key { wrap_add(i, 1) } else { pos }
+        }
+    } else {
+        fold j in range(get(d, 4)) with pos = 0 {
+            let slot = inference_slot(wrap_add(parameter_token(d, j), 2), key);
+            if pos == 0 && slot != 0 { wrap_add(wrap_mul(j, 5), slot) } else { pos }
+        }
     }
 }
 fn same_type_name(a: u64, x: u64, b: u64, y: u64) -> bool needs { native } {
     let left = type_parameter_ref(x);
     let right = type_parameter_ref(y);
     if left == 0 || right == 0 { left == right && same_name(x, y) } else {
-        inference_position(a, left) == inference_position(b, right)
+        type_parameter_position(a, left) == type_parameter_position(b, right)
     }
 }
 // A bare unsigned type supplies both endpoints implicitly. Parse explicit
@@ -52,7 +58,7 @@ fn same_unsigned_range(x: u64, y: u64) -> result<bool, u64> needs { native } {
     let other_high = try doc_bound(y, true);
     ok(low <= high && low == other_low && high == other_high)
 }
-// Compare each result payload by its own inference position. Only
+// Compare each result payload or record argument by its position. Only
 // standalone unsigned annotations admit equivalent range spellings.
 fn same_annotation(a: u64, x: u64, b: u64, y: u64) -> bool needs { native } {
     let count = wrap_sub(after_type(x), x);

@@ -69,20 +69,23 @@ fn signature_span(t: u64) -> unit needs { native, stdout } {
     out("]")
 }
 fn signature_spans(d: u64) -> unit needs { native, stdout } {
-    if get(d, 10) != 0 {
-        out(if get(d, 10) == 2 { ",\"spans\":{\"fieldTypes\":[" } else { ",\"spans\":{\"variantTypes\":[" })
-    } else {
-        out(",\"spans\":{\"export\":");
+    let kind = get(d, 10);
+    out(",\"spans\":{");
+    if kind == 0 {
+        out("\"export\":");
         if get(d, 8) == 1 { signature_span(get(d, 1)) } else { out("null") };
-        if type_parameter_count(d) != 0 {
-            out(",\"typeParameters\":[");
-            for j in range(type_parameter_count(d)) {
-                comma(j);
-                signature_span(type_parameter_token(d, j))
-            };
-            out("]")
+        out(",")
+    };
+    if type_parameter_count(d) != 0 {
+        out("\"typeParameters\":[");
+        for j in range(type_parameter_count(d)) {
+            comma(j);
+            signature_span(type_parameter_token(d, j))
         };
-        out(",\"parameterTypes\":[")
+        out("],")
+    };
+    if kind == 0 { out("\"parameterTypes\":[") } else {
+        out(if kind == 2 { "\"fieldTypes\":[" } else { "\"variantTypes\":[" })
     };
     for i in range(get(d, 4)) {
         comma(i);
@@ -237,11 +240,7 @@ fn sort_contract(keys: u64, scratch: u64, count: u64) -> unit needs { native } {
         set(80, wrap_mul(cell(80), 2))
     }
 }
-fn contract_function(d: u64) -> unit needs { native, stdout } {
-    out("{\"name\":");
-    name(cell(d));
-    out(",\"exported\":");
-    out(if get(d, 8) == 1 { "true" } else { "false" });
+fn contract_type_parameters(d: u64) -> unit needs { native, stdout } {
     if type_parameter_count(d) != 0 {
         out(",\"typeParameters\":[");
         for i in range(type_parameter_count(d)) {
@@ -249,7 +248,14 @@ fn contract_function(d: u64) -> unit needs { native, stdout } {
             name(type_parameter_token(d, i))
         };
         out("]")
-    };
+    }
+}
+fn contract_function(d: u64) -> unit needs { native, stdout } {
+    out("{\"name\":");
+    name(cell(d));
+    out(",\"exported\":");
+    out(if get(d, 8) == 1 { "true" } else { "false" });
+    contract_type_parameters(d);
     out(",\"parameterTypes\":[");
     for j in range(get(d, 4)) {
         comma(j);
@@ -273,6 +279,7 @@ fn contract_function(d: u64) -> unit needs { native, stdout } {
 fn contract_type(d: u64) -> unit needs { native, stdout } {
     out("{\"name\":");
     name(cell(d));
+    contract_type_parameters(d);
     out(if get(d, 10) == 2 { ",\"fields\":[" } else { ",\"variants\":[" });
     for i in range(get(d, 4)) {
         let t = parameter_token(d, i);

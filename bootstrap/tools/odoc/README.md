@@ -27,6 +27,7 @@ out/odoc --all --markdown --search Toggle bootstrap/tools/odoc/examples/enums.oi
 out/odoc --all --contract --name Pulse bootstrap/tools/odoc/examples/enums.oil
 out/odoc --all --signature 'result<Header,bytes>,borrow slice,...->*' bootstrap/tests/typed/pass/borrow.oil
 out/odoc --all --signature 'u32,u8[1..=255]->u32' bootstrap/tests/narrow/widths.oil
+out/odoc --all --signature 'Entry<B,A>,B->Entry<B,A>' bootstrap/tests/generic-records/pass/updates.oil
 out/odoc --all --effect fs bootstrap/oil.oil
 out/odoc --missing --by-file bootstrap/lib/{ascii,parse}.oil
 out/odoc --require-docs < bootstrap/tools/odoc/examples/v1.oil
@@ -122,7 +123,8 @@ functions, records and enums.
   `parameterTypes`, `returns` and `effects`. The export span is null on
   an internal function. Type and effect spans follow signature order.
   A range span includes the original source from the unsigned type through `]`.
-  Typed results span `result` through `>`, including comments. A borrowed
+  Typed results and record instances span the type name through `>`,
+  including comments. A borrowed
   parameter has `"borrowed":true` and keeps its base type `slice`.
   Functions with any borrowed parameters include `spans.borrows`, an
   array of keyword spans with null for each ordinary parameter.
@@ -147,14 +149,38 @@ Markdown renders `fn first<T, U>(a: T, b: U) -> T`. JSON includes ordered
 for the definition tokens. Contracts retain the ordered names as strings.
 Ordinary signatures omit these fields.
 
-Calls infer each type from a direct input or either payload of a result
-input. For example, `--all --signature 'result<T,E>,T->T'` matches
+Calls infer each type from a direct input, either payload of a result
+or an argument of a generic record. For example, `--all --signature 'result<T,E>,T->T'` matches
 `fn unwrap<T, E>(r: result<T, E>, fallback: T) -> T`. A consistent rename or reorder
 of the type parameter list is advisory (`type_parameter_name`). Changing
 the number of type parameters (`type_parameter_count`), which arguments
 must agree (`parameter_type`), or which argument determines the return
 type (`return_type`) is breaking. The comparison distinguishes success
 and error positions even when a single argument supplies both types.
+
+### Generic records
+
+Use `--all` to inspect [generic records](../../tests/generic-records/) and
+their functions. In the [update example](../../tests/generic-records/pass/updates.oil),
+`record Entry<Value, Key>` declares its value type first, although its
+first field is the key. JSON lists the ordered `typeParameters` with
+locations and the definition tokens in `spans.typeParameters`. A contract
+keeps the names in declaration order, independently of the field order.
+
+The query `--signature 'Entry<B,A>,B->Entry<B,A>'` finds `change`.
+An instance has one to four type arguments and counts as one type.
+Spaces around punctuation are optional. Each name and its position must
+match. Use `*` for the entire instance. The selector accepts neither
+nested records nor a wildcard inside the angle brackets.
+
+A consistent type parameter rename is advisory (`type_parameter_name`).
+Record annotations supply arguments by position, so moving a field from
+the first parameter to the second breaks compatibility (`field_type`).
+For example, changing `Entry<Value, Key>` to `Entry<Key, Value>` while
+leaving the field types untouched changes the meaning of
+`Entry<bytes,bool>`. Changing the number of parameters is also breaking
+(`type_parameter_count`). For generic functions, the comparison tracks
+which input and which record argument first supplies each inferred type.
 
 ### Checking coverage
 
