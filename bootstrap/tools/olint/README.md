@@ -357,6 +357,28 @@ options. Unresolved calls and complex expressions can leave the payload
 unknown. Use the compiler for full contextual inference of `none`,
 payload bounds and consistency across branches.
 
+In `result<option<T>, u64>`, the success value can be `option<u64>`,
+`option<bool>` or `option<bytes>`. A result annotation supplies the type
+for `ok(none)`. A successful `try` or an `ok(value)` arm binds the entire
+option. Match it again to get the scalar. The `err` arm binds a `u64`.
+
+```oil
+fn size(r: result<option<bytes>, u64>) -> result {
+    let value = try r;
+    match value {
+        some(text) { ok(len(text)) }
+        none { ok(0) }
+    }
+}
+```
+
+With `--must-use`, dropping `r` gives `discarded-result`. Leaving
+`value` unread after `try` or in an `ok` arm gives `discarded-option`.
+The compiler enforces result use. The option warning is a lint rule.
+The linter follows matching declared result types through aliases,
+branches, matches and folds. Use the compiler when a constructor takes
+its type from an enclosing expression or the branch types are uncertain.
+
 An option field takes one constructor argument and two of the record's
 eight words. Positional and labeled constructors and updates check known
 payloads. For example, `Item(label: none, ..item)` clears the field.
@@ -590,6 +612,8 @@ Run `bootstrap/tools/olint/verify.sh` to build a temporary compiler from
 [the current source](../../oil.oil) and check both generated executables.
 Set `QEMU_AARCH64` on Linux x64 or `QEMU_X86_64` on Linux ARM64 to the
 user-mode emulator path for execution and byte comparisons on both CPUs.
+The examples with expected compiler diagnostics then run against both
+freshly built native compilers.
 Verification uses Bash, Python 3 and `readelf`. It covers positive and
 negative examples, suggested edits, compiler primitive signatures,
 large reports, malformed bundles and a scan of bootstrap Oil files.

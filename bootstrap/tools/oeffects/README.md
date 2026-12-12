@@ -244,6 +244,11 @@ pure caller without granting it filesystem access.
   the checker also counts effects in each override and the base expression,
   including a base whose optional value is replaced. A final wildcard arm also
   contributes its effects. Only identifiers can witness an effect.
+* In `result<option<T>, u64>`, `T` can be `u64`, `bool` or `bytes`.
+  An `ok` arm or `try` binds the option. Only a nested `some` arm binds
+  its scalar. In `ok(some(argc()))`, the call requires `args`.
+  Constructing `ok(none)` is pure. The analyzer rejects known option
+  mismatches and invalid `try` bindings before proposing edits.
 * A [native array](../../tests/native-arrays/) occupies one argument.
   In `[read_byte(), argc()][1]`, both calls contribute effects.
   [`array_with(a, K, value)`](../../tests/array-with/) counts all effects
@@ -313,7 +318,10 @@ copies, rechecks them with the compiler and requires a second analysis
 to propose no changes. It runs a repaired `array_set` example to check
 evaluation order, unchanged aliases and the full error index. A repaired
 generic record example checks that the override runs before the base
-and that clearing the copy preserves the original option. It checks
+and that clearing the copy preserves the original option. A two-file
+example passes `ok(some(text))`, `ok(none)` and a full-width `u64` error
+through `try`, with two private producers and a same-named callback.
+The suite checks
 every [published signature](../../agent/),
 single-permission omissions, shared call graphs, malformed inputs and
 the maximum declaration depth. It also checks edits inside nested guards

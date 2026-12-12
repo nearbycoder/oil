@@ -172,6 +172,16 @@ fn ignores_error(success: u64, failure: u64) -> bool needs { native } {
     }
 }
 
+fn join_match_arms(close: u64, a: u64, b: u64) -> u64 needs { native } {
+    let first_kind = block_result(a);
+    let second_kind = block_result(b);
+    let summary = arm_summary(a);
+    if (first_kind == 0) == (second_kind == 0) && summary == arm_summary(b) {
+        save_arm_summary(close, summary)
+    };
+    join_results(first_kind, second_kind)
+}
+
 // Visit both arms at the match's closing brace, including when the
 // match is nested in a call or has no result-valued binding of its own.
 fn result_match(open: u64, close: u64) -> u64 needs { native } {
@@ -194,7 +204,7 @@ fn result_match(open: u64, close: u64) -> u64 needs { native } {
             let failure = if success == left { right } else { left };
             if ignores_error(success, failure) { note(failure, swallowed_error()) }
         };
-        join_results(block_result(before(right)), block_result(before(close)))
+        join_match_arms(close, before(right), before(close))
     } else { 0 } }
 }
 
@@ -229,14 +239,8 @@ fn option_match(open: u64, close: u64, end: u64) -> u64 needs { native } {
         if terminates(mate(a)) && terminates(mate(b)) && subject != 0 && statement_start(before(subject)) {
             following(close, end)
         };
-        let first_kind = block_result(mate(a));
-        let second_kind = block_result(mate(b));
-        let summary = arm_summary(mate(a));
-        if (first_kind == 0) == (second_kind == 0) && summary == arm_summary(mate(b)) {
-            save_arm_summary(close, summary)
-        };
         if (cell(53) & discarded_result()) != 0 { require_common_reads(open) };
-        join_results(first_kind, second_kind)
+        join_match_arms(close, mate(a), mate(b))
     } }
 }
 
@@ -334,9 +338,15 @@ fn payload_type(pair: u64, success: bool) -> u64 {
     if success { pair & 4294967295 } else { pair / 4294967296 }
 }
 
+// Keep the option tag in a result pair. A plain binding_type must not
+// expose the contained scalar to service checks before a some pattern.
+fn result_component(t: u64) -> u64 needs { native } {
+    if typed_option_at(t) { declared_option(t) } else { binding_type(t) }
+}
+
 fn declared_result(t: u64) -> u64 needs { native } {
     if typed_result_at(t) {
-        result_pair(binding_type(annotation_argument(t, 0)), binding_type(annotation_argument(t, 1)))
+        result_pair(result_component(annotation_argument(t, 0)), binding_type(annotation_argument(t, 1)))
     } else {
         // A checked update returns the whole copy on success, even at width one.
         result_pair(if is_name(t, "array_set") && checked_array_call(t) { array_kind() } else { 1 }, 1)
@@ -374,9 +384,16 @@ fn run_result(i: u64) -> u64 needs { native } {
 }
 
 fn known_result(i: u64, stop: u64, t: u64) -> u64 needs { native } {
-    if whole_match(i, stop) && block_result(before(stop)) != 0 {
-        let pair = arm_summary(before(stop));
-        result_pair(arm_value_type(pair & 32767), arm_value_type(pair / 32768))
+    let close = before(stop);
+    if stop > after(i) && block_result(close) != 0 {
+        let open = mate(close);
+        let pair = arm_summary(close);
+        // A match already joined its arms. For an if or fold compare
+        // the other branch or the initial accumulator, respectively.
+        let agreed = if is_name(i, "if") && open > wrap_add(i, 2) && is_name(before(open), "else") {
+            pair == arm_summary(wrap_sub(open, 2))
+        } else { if is_name(i, "fold") { pair == arm_summary(open) } else { whole_match(i, stop) } };
+        if agreed { result_pair(arm_value_type(pair & 32767), arm_value_type(pair / 32768)) } else { 0 }
     } else { if after(i) == stop {
         let p = lookup(i);
         if p == 0 { 0 } else { get(p, 9) }
@@ -667,7 +684,7 @@ fn infer_type(i: u64, stop: u64, record: u64, mask: u64) -> u64 needs { native }
 
 fn call_type(call: u64, t: u64) -> u64 needs { native } {
     let bit = parameter_bit(target(call), t);
-    if bit == 0 { binding_type(t) } else { infer_type(call, 0, 0, bit) }
+    if bit == 0 { result_component(t) } else { infer_type(call, 0, 0, bit) }
 }
 
 fn result_types(i: u64, stop: u64) -> u64 needs { native } {
@@ -894,6 +911,13 @@ fn let_equal(key: u64) -> u64 needs { native } {
     } else { after(key) }
 }
 
+// Both try and an ok arm remove just the result tag. Store an extracted
+// option in the same slot as an option parameter, including for discards.
+fn bind_payload(key: u64, disposition: u64, t: u64) -> unit needs { native } {
+    bind(key, disposition);
+    if cell(63) == 0 { put(local_slot(before(cell(61))), if option_kind(t) { 8 } else { 5 }, t) }
+}
+
 fn bind_try(key: u64, keyword: u64, semi: u64) -> unit needs { native } {
     let payload = if first(after(key)) == 58 || non_result(after(keyword), semi) {
         note(keyword, 8192);
@@ -903,8 +927,7 @@ fn bind_try(key: u64, keyword: u64, semi: u64) -> unit needs { native } {
         payload_type(result_types(cell(66), cell(67)), true)
     };
     // Propagation consumes the result. Only its success payload becomes live.
-    bind(key, 65536);
-    if cell(63) == 0 { put(local_slot(before(cell(61))), 5, payload) }
+    bind_payload(key, 65536, payload)
 }
 
 fn bind_value(key: u64, value: u64, semi: u64) -> unit needs { native } {
@@ -1062,10 +1085,12 @@ fn statement_start(i: u64) -> bool needs { native } {
     let prev = before(i);
     let boundary = first(prev);
     let compact = is_name(prev, ">=");
-    // Walk back over the success payload, including a variable-length
-    // array bound, in either result<T,E>=value or result<T,E> = value.
+    // Walk back over an array or option success in either
+    // result<T,E>=value or result<T,E> = value.
     let last = wrap_sub(prev, if compact { 3 } else { 4 });
-    let start = if i >= 9 && first(last) == 93 { mate(last) } else { last };
+    let start = if i >= 9 && first(last) == 93 { mate(last) } else {
+        if i >= 12 && first(last) == 62 && typed_option_at(wrap_sub(last, 3)) { wrap_sub(last, 3) } else { last }
+    };
     let t = wrap_sub(start, 2);
     boundary == 123 || boundary == 59 || try_initializer(prev) ||
         (is_name(prev, "=") && (is_name(wrap_sub(i, 3), "let") ||
@@ -1234,12 +1259,12 @@ fn local_token(i: u64, end: u64) -> unit needs { native } {
             } else {
                 if is_name(key, "ok") || is_name(key, "err") || is_name(key, "some") { arm_type(a) } else { 0 }
             };
-            bind(a, 0);
-            if cell(63) == 0 { put(local_slot(before(cell(61))), 5, t) }
+            bind_payload(a, 0, t)
         };
         if b != 0 {
             bind(b, 0);
             if cell(63) == 0 {
+                if origin != 0 { save_arm_summary(i, result_summary(origin)) };
                 set(link(b), 524288 | initial);
                 put(local_slot(before(cell(61))), 5, state_type);
                 put(local_slot(before(cell(61))), 8, initial);
@@ -1261,7 +1286,7 @@ fn local_token(i: u64, end: u64) -> unit needs { native } {
             } else {
                 let outcome = expression_result(get(4070000, cell(62)), i);
                 let key = (cell(link(open)) / 1048576) & 1048575;
-                if (key != 0 && (variant_binding(key) || is_name(wrap_sub(key, 2), "some"))) ||
+                if outcome != 0 || (key != 0 && arm_binding(key)) ||
                     wildcard_marker(before(open)) || none_pattern(before(open)) {
                     summarize_arm(i, outcome)
                 };

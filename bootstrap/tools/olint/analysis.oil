@@ -217,19 +217,51 @@ fn check_indirect_call(i: u64, key: u64) -> unit needs { native } {
     }
 }
 
-// An unresolved expression may still supply the expected option. An
-// explicit annotation provides its payload type for subsequent reads.
+// Bare none takes the expected payload. Unresolved expressions and
+// options with an unknown scalar do not establish a mismatch.
+fn wrong_option(expected: u64, actual: u64) -> bool needs { native } {
+    if expected == 0 { option_kind(actual) } else {
+        if actual == 0 { value_service(cell(66), cell(67)) != 0 } else {
+            !option_kind(actual) || ((actual & 3) != 0 && expected > 128 && actual != expected)
+        }
+    }
+}
+
+// Check a direct constructor in its result context while projections
+// and local aliases are still live. A forwarded result already carries
+// its success type, even if it currently holds an error.
+fn check_result_option(t: u64, key: u64) -> unit needs { native } {
+    let i = cell(66);
+    let end = cell(67);
+    let value = annotation_argument(t, 0);
+    let expected = if typed_result_at(t) && typed_option_at(value) { declared_option(value) } else { 0 };
+    let ret = result_annotation_of_call(i, end);
+    if ret == i && (is_name(i, "ok") || is_name(i, "err")) {
+        let arg_start = wrap_add(i, 2);
+        let actual = expression_result(arg_start, before(end));
+        if wrong_option(if is_name(i, "ok") { expected } else { 0 }, actual) {
+            note(arg_start, option_payload_error())
+        };
+        set(66, i);
+        set(67, end)
+    } else {
+        let actual = payload_type(known_result(i, end, ret), true);
+        if actual != 0 && (expected != 0 || option_kind(actual)) && actual != expected {
+            note(key, option_payload_error())
+        }
+    }
+}
+
+// An explicit annotation provides its payload type for subsequent reads.
 fn check_option_value(t: u64, key: u64, actual: u64) -> u64 needs { native } {
     if typed_option_at(t) {
         let expected = declared_option(t);
-        if (actual == 0 && value_service(cell(66), cell(67)) != 0) ||
-            (actual != 0 && !option_kind(actual)) ||
-            (option_kind(actual) && (actual & 3) != 0 && expected > 128 && actual != expected) {
-            note(key, option_payload_error())
-        };
+        if wrong_option(expected, actual) { note(key, option_payload_error()) };
         expected
     } else {
-        if option_kind(actual) { note(key, option_payload_error()) };
+        if option_kind(actual) { note(key, option_payload_error()) } else {
+            if actual != 0 && is_name(t, "result") { check_result_option(t, key) }
+        };
         actual
     }
 }
@@ -336,19 +368,25 @@ fn wildcard_start(i: u64) -> bool needs { native } {
         (first(after(i)) == 40 && first(after(mate(after(i)))) == 123)))
 }
 
-// Compress a nominal declaration address into its 14-bit declaration
-// index. This leaves room for two payloads above a closing brace's line.
+// Keep scalar, array and option codes intact. A nominal declaration's
+// 14-bit index still fits above those codes in each 15-bit payload.
 fn arm_type_code(t: u64) -> u64 {
-    if t <= array_kind() { t } else { wrap_add(symbol_id(t / 4), after(array_kind())) }
+    if t <= absent_option_kind() { t } else { wrap_add(symbol_id(t / 4), after(absent_option_kind())) }
 }
 fn arm_value_type(code: u64) -> u64 {
-    if code <= array_kind() { code } else { wrap_mul(decl(wrap_sub(code, after(array_kind()))), 4) }
+    if code <= absent_option_kind() { code } else { wrap_mul(decl(wrap_sub(code, after(absent_option_kind()))), 4) }
 }
 fn arm_summary(close: u64) -> u64 needs { native } {
     get(token(close), 2) / 4194304
 }
 fn save_arm_summary(close: u64, summary: u64) -> unit needs { native } {
     put(token(close), 2, (get(token(close), 2) & 4194303) | wrap_mul(summary, 4194304))
+}
+
+fn result_summary(pair: u64) -> u64 {
+    let good = arm_type_code(payload_type(pair, true));
+    let bad = arm_type_code(payload_type(pair, false));
+    good | wrap_mul(bad, 32768)
 }
 
 // Capture the type while payload and local bindings are still visible.
@@ -361,10 +399,11 @@ fn summarize_arm(close: u64, kind: u64) -> unit needs { native } {
         if kind == 0 {
             save_arm_summary(close, arm_type_code(value_service(begin, end)))
         } else {
-            let pair = result_types(begin, end);
-            let good = arm_type_code(payload_type(pair, true));
-            let bad = arm_type_code(payload_type(pair, false));
-            save_arm_summary(close, good | wrap_mul(bad, 32768))
+            // A constructor in an arm can take its type from the outer
+            // result context. It does not prove a pair of u64 payloads.
+            if !is_name(begin, "ok") && !is_name(begin, "err") {
+                save_arm_summary(close, result_summary(result_types(begin, end)))
+            }
         }
     }
 }

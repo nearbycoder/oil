@@ -372,6 +372,77 @@ fn main()->unit{
     print("Checked generic option producers, update order, effect witnesses and payload scopes")
 
 
+def option_results():
+    # The two private producers have different types and effects. The
+    # callback after the result parameter hides the first producer.
+    app = b'''record Box<T>(item:option<T>);
+fn mark()->bytes{print(1);"saved"}
+private fn fetch(n:u64)->result<option<bytes>,u64>{
+    if n==0{ok(Box(item:some(mark())).item)}else{
+        if n==1{ok(none)}else{err(n)}
+    }
+}
+fn relay(r:result<option<bytes>,u64>,fetch:fn(bytes)->bytes)->result<option<bytes>,u64>{
+    let copy:result<option<bytes>,u64>=r;
+    let v=try copy;
+    let box=Box(item:v);
+    match box.item{none{ok(none)}some(text){ok(some(fetch(text)))}}
+}
+fn keep(text:bytes)->bytes{text}
+fn show(n:u64)->unit{
+    let r=relay(fetch(n),keep);
+    match r{
+        err(value){print(value)}
+        ok(value){match value{none{print(argc())}some(text){print(text)}}}
+    }
+}
+fn main()->unit{
+    show(0);show(1);show(18446744073709551615);print(other())
+}'''
+    other = b'''private fn fetch()->result<option<bool>,u64>{ok(some(cell(1)==0))}
+fn other()->u64{
+    match fetch(){ok(v){match v{some(b){if b{10}else{20}}none{0}}}err(e){e}}
+}'''
+    rows = roundtrip([app, other], "--all", expected_stdout=b"1\nsaved\n0\n18446744073709551615\n10\n")
+    assert rows[0, "fetch"]["fix"]["byte"] == app.index(b">{") + 1
+    assert rows[0, "fetch"]["inferred"] == ["stdout"] and rows[1, "fetch"]["inferred"] == ["native"]
+    assert rows["relay"]["inferred"] == []
+    assert rows["show"]["via"] == [
+        {"call": "fetch", "callFile": 0, "byte": app.index(b"fetch(n)"), "effects": ["stdout"]},
+        {"builtin": "argc", "byte": app.index(b"argc()"), "effects": ["args"]}]
+    assert rows["other"]["via"][0]["callFile"] == 1
+    assert rows["main"]["inferred"] == ["native", "stdout", "args"]
+
+    # The success type alone adds no grant. Only the new operand does.
+    before = (b"// ovis export load\nfn load()->result<option<u64>,u64> needs{args}{ok(none)}"
+              b"fn main()->unit{}")
+    changes, _, after = compare([before], [before.replace(b"none", b"some(argc())")], 1, compiles=(None, None))
+    assert changes["load"]["added"] == ["args"]
+    assert chain(after, "load", "args") == ["load", "argc"]
+
+    param = b"fn f(r:result<option<bool>,u64>)->unit{"
+    for body, code in [
+        (b"match r{ok(v){}err(e){print(v)}}", "unknown_binding"),
+        (b"match r{ok(v){match v{some(x){}none{print(x)}}}err(e){}}", "unknown_binding"),
+        (b"match r{ok(v){match v{some(v){}none{}}}err(e){}}", "shadowed_binding"),
+        (b"match r{ok(v){match v{ok(n){}err(e){}}}err(e){}}", "invalid_option"),
+        (b"match r{ok(v){let x:option<u64>=v;}err(e){}}", "invalid_option"),
+        (b"let x:result<option<bytes>,u64>=r;", "invalid_option"),
+        (b"let x:result<option<bytes>,u64>=ok(some(false));", "invalid_option"),
+        (b"let x:result<option<bytes>,u64>=ok(missing());", "unknown_call"),
+    ]:
+        analyze(data=param + body + b"}", error=code)
+    analyze(data=b"fn f(r:result<option<u64>,u64>)->result{let v=try r;let x=try v;ok(x)}",
+            error="invalid_binding")
+    analyze(data=b"fn f(r:result<option<bool>,u64>,g:fn(u64)->u64)->result{let v=try r;ok(g(v))}",
+            error="invalid_callback")
+    analyze(data=b"fn h(n:u64,s:bool)->result<option<u64>,u64>{ok(some(n))}"
+                 b"fn f()->result{run(defer(h,0),true)}", error="invalid_handler")
+    for ty in (b"result<option<u64>,bool>", b"result<option<slice>,u64>", b"result<u64,option<bool>>"):
+        analyze(data=b"fn f()->" + ty + b"{err(0)}", error="unsupported_option_payload")
+    print("Checked optional successes, repaired execution, scoped effects, private calls and callback shadowing")
+
+
 def native_arrays():
     for path in ("tests/native-arrays/window.oil", "tests/array-with/copy.oil"):
         rows = roundtrip([Path(path).read_bytes()], "--all", before=None)
@@ -1082,6 +1153,7 @@ if __name__ == "__main__":
     examples()
     language_features()
     generic_option_fields()
+    option_results()
     native_arrays()
     checked_updates()
     plans()

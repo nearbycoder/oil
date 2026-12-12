@@ -49,7 +49,9 @@ fn check_type(i: u64) -> unit needs { native, stdout } {
             if j == 0 && first(t) == 91 {
                 if !checked_array_width(t, 7) { reject(t, "invalid_bound") }
             } else {
-                if type_parameter_ref(t) == 0 && !callback_scalar_at(t, false) &&
+                // The reader restricts an option success to a concrete
+                // scalar paired with a u64 error.
+                if !(j == 0 && typed_option_at(t)) && type_parameter_ref(t) == 0 && !callback_scalar_at(t, false) &&
                     !(nominal_annotation(t) && type_parameter_count(target(t)) == 0) { reject(t, "unknown_type") }
             }
         }
@@ -320,6 +322,8 @@ fn witnesses(d: u64) -> unit needs { native, stdout } {
         };
         if (flags & (callback_mismatch() | callback_arguments())) != 0 { reject(i, "invalid_callback") };
         if (flags & (option_payload_error() | option_arms())) != 0 { reject(i, "invalid_option") };
+        // A second try on an extracted option cannot bind a payload.
+        if (flags & 8192) != 0 { reject(i, "invalid_binding") };
         if (flags & (67108864 | 134217728 | 268435456 | invalid_wildcard() |
             unreachable_wildcard() | match_arm_type())) != 0 { reject(i, "invalid_match") };
         if (flags & 32) != 0 { reject(i, "shadowed_binding") };

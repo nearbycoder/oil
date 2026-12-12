@@ -506,12 +506,13 @@ def deficits():
 def compiler_check(source, error=None, args=()):
     probe = folder / "lint-probe.oil"
     probe.write_bytes(source)
-    result = subprocess.run([folder / "compiler", "check", "--json", *args, probe],
-                            capture_output=True, timeout=10)
-    report = json.loads(result.stdout)
-    assert report["ok"] == (error is None) and (result.returncode == 0) == report["ok"], report
-    if error:
-        assert report["diagnostics"][0]["message"] == error, report
+    for compiler in COMPILERS:
+        result = subprocess.run([*compiler, "check", "--json", *args, probe],
+                                capture_output=True, timeout=10)
+        report = json.loads(result.stdout)
+        assert report["ok"] == (error is None) and (result.returncode == 0) == report["ok"], report
+        if error:
+            assert report["diagnostics"][0]["message"] == error, report
 
 
 def models():
@@ -1221,6 +1222,139 @@ def generic_option_fields():
     good = head + b"none{r}some(v){r}}}"
     compiler_check(good + main, args=mode)
     check(good, [], mode)
+
+
+def option_results():
+    flags = ("--must-use", "--strict-borrows")
+    strict = ("--strict", "--must-use")
+    main = b"fn main()->unit{}"
+    box = b"record Box<T>(item:option<T>);"
+    tags = b"enum Tag{N(u64),B(bool)}"
+    for scalar, literal in (("u64", "42"), ("bool", "false"), ("bytes", '"ok"')):
+        ty = f"result<option<{scalar}>,u64>"
+        src = box + f"""fn lift(x:Box<{scalar}>)->{ty}{{ok(x.item)}}
+fn relay(r:{ty})->{ty}{{
+    let named:{ty}=r;
+    let alias=(named);
+    let value=try alias;
+    ok(Box(item:value).item)
+}}
+fn absent()->{ty}{{relay(ok(none))}}
+fn fetch()->{ty}{{relay(lift(Box(some({literal}))))}}""".encode()
+        compiler_check(src + main, args=flags)
+        check(src, [], strict)
+
+        # The two arms may reuse a name. Only some unwraps the scalar,
+        # including after projecting an inferred generic field.
+        tag = "B" if scalar == "u64" else "N"
+        for expr in ("fetch()", "p", "alias"):
+            bad = tags + src + f"""fn test(p:{ty})->Tag{{
+    let copy:{ty} = fetch();
+    let alias=copy;
+    match {expr}{{err(x){{Tag.N(x)}}ok(x){{
+        let b=Box(item:x);
+        match b.item{{none{{Tag.N(0)}}some(n){{Tag.{tag}(n)}}}}
+    }}}}
+}}""".encode()
+            compiler_check(bad + main, "variant payload type mismatch")
+            row, = check(bad, [("variant-payload", tag.encode())],
+                         ("--only", "variant-payload"))["diagnostics"]
+            assert row["actual"] == scalar
+
+    ty = b"result<option<bool>,u64>"
+    producer = b"fn read()->" + ty + b"{ok(some(true))}"
+    head = producer + b"fn test()->result{"
+    # Preserve the pair only when all declarations agree, after the
+    # statements and bindings that produced it have gone out of scope.
+    for expr in (b"if true{let x=read();x}else{read()}",
+                 b"fold i in range(2) with a=read(){a}",
+                 b"match read(){ok(v){let _discard_copy=v;read()}err(e){read()}}",
+                 b"match some(1){some(n){read()}none{read()}}",
+                 b"match Tag.N(1){Tag.N(n){read()} _{read()}}"):
+        src = tags + head + b"let v=try (" + expr + b");let alias=v;ok(0)}"
+        compiler_check(src + main, args=flags)
+        check(src, [("discarded-option", b"alias")], strict)
+    check(head + b"let v=try if true{read()}else{unknown()};ok(0)}", [], ("--must-use",))
+    check(head + b"let v=try read();v;ok(0)}", [("discarded-option", b"v")], strict)
+    check(head + b"let _discard_absence=try read();ok(0)}", [], strict)
+    check(head + b"match read(){ok(_discard_name){ok(0)}err(e){err(e)}}}",
+          [("discarded-option", b"_discard_name")], strict)
+    src = head + b"let dropped=read();ok(0)}"
+    dropped = "discarded result (use it on every path or bind with let _discard_REASON)"
+    compiler_check(src + main, dropped, flags)
+    check(src, [("unused-result", b"dropped")])
+    row, = check(src, [("discarded-result", b"dropped")], ("--context", *strict))["diagnostics"]
+    assert row["related"]["byte"] == src.index(b"read")
+    path = b"fn f(v:option<bool>,r:" + ty + b")->" + ty + b"{match v{some(b){r}none{ok(none)}}}"
+    compiler_check(path + main, dropped, flags)
+    check(path, [("discarded-result", b"r")], strict)
+    both = path.replace(b"ok(none)", b"r")
+    compiler_check(both + main, args=flags)
+    check(both, [], strict)
+
+    # The two bindings expose different values even with identical names.
+    src = tags + b"fn f(r:" + ty + b")->Tag{match r{ok(x){Tag.N(x)}err(x){Tag.B(x)}}}"
+    compiler_check(src + main, "variant payload type mismatch")
+    rows = check(src, [("variant-payload", b"N"), ("variant-payload", b"B")])["diagnostics"]
+    assert [row["actual"] for row in rows] == ["option", "u64"]
+
+    param = b"fn f(r:" + ty + b")->result{"
+    service = b"fn step(n:u64,s:u64)->result{ok(wrap_add(n,s))}"
+    for src, error, code, word in [
+        (param + b"let v=try r;let x=try v;ok(x)}", "try expects result", "invalid-try", b"try"),
+        (param + b"let v=try r;let x:option<u64>=v;ok(0)}", "binding type mismatch", "option-payload", b"x"),
+        (param + b"match r{some(v){ok(1)}none{err(0)}}}", "expected ok or err", "option-arms", b"some"),
+        (param + b"let v=try r;match v{ok(x){ok(1)}err(e){err(e)}}}",
+         "expected some or none", "option-arms", b"ok"),
+        (param + b"match r{err(e){err(e)}ok(v){match v{some(v){ok(1)}none{ok(0)}}}}}",
+         "shadowed binding", "shadowed-binding", b"v"),
+        (b"fn f()->" + ty + b"{ok(some(1))}", "result payload type mismatch", "option-payload", b"some"),
+        (box + b"fn f(b:Box<u64>)->" + ty + b"{ok(b.item)}", "result payload type mismatch", "option-payload", b"b"),
+        (b"fn f()->" + ty + b"{err(some(true))}", "result payload type mismatch", "option-payload", b"some"),
+        (producer + b"fn f()->result<option<u64>,u64>{read()}", "return type mismatch", "option-payload", b"f"),
+        (producer + b"fn take(x:result<option<u64>,u64>)->unit{}fn f()->unit{take(read())}",
+         "result argument mismatch", "option-payload", b"read"),
+        (service + param + b"let v=try r;match v{some(b){run(defer(step,0),b)}none{ok(0)}}}",
+         "wrong service type", "service-mismatch", b"run"),
+        (b"fn f(r:" + ty + b",read:fn(u64)->u64)->result{let v=try r;match v{some(b){ok(read(b))}none{ok(0)}}}",
+         "invalid callback arguments", "callback-arguments", b"read"),
+    ]:
+        compiler_check(src + main, error)
+        row, = check(src, [(code, word)], ("--context",))["diagnostics"]
+        if code == "shadowed-binding":
+            assert row["related"]["byte"] == src.index(b"v){match")
+        if code == "service-mismatch":
+            assert (row["expected"], row["actual"]) == ("u64", "bool")
+
+    for bad in (b"result<option<u8>,u64>", b"result<option<slice>,u64>", b"result<option<option<bool>>,u64>"):
+        compiler_check(b"fn f()->" + bad + b"{err(0)}" + main, "invalid option payload type")
+    for bad in (b"result<option<bool>,bool>", b"result<u64,option<u64>>"):
+        compiler_check(b"fn f()->" + bad + b"{ok(0)}" + main, "invalid result payload type")
+
+    # Inner annotation tokens are not reads. Only the outer >= can
+    # include the assignment. A match scrutinee is still eager.
+    src = b"fn f(option:u64,bool:u64,u64:u64)->unit{let _discard_probe:" + ty + b"=ok(none);}"
+    compiler_check(src + main, args=flags)
+    check(src, [("unused-parameter", word) for word in (b"option", b"bool", b"u64")], strict)
+    for assignment in (b"=", b" = "):
+        src = (b"fn close(fd:u64)->result needs{local}{let _discard_done:" + ty + assignment +
+               b"match local_close(fd){ok(n){ok(some(n==0))}err(e){err(e)}};local_wait(fd,0)}")
+        compiler_check(src + main, args=flags)
+        check(src, [("stale-handle", b"fd")], strict)
+
+    # A callback hides the file-local producer. A different file's
+    # private function has an independent success payload and effects.
+    left, right = folder / "option-left.oil", folder / "option-right.oil"
+    left.write_bytes(b"private fn get()->" + ty + b" needs{args}{ok(some(argc()==0))}"
+                     b"fn left()->result{let ignored=try get();ok(0)}"
+                     b"fn via(get:fn(u64)->u64)->u64{get(1)}")
+    right.write_bytes(b'private fn get()->result<option<bytes>,u64> needs{stdout}{print(1);ok(none)}'
+                      b'fn right()->unit{let ignored=get();}')
+    rows = check(b"", [("discarded-option", b"ignored"), ("missing-effect", b"get"),
+                       ("discarded-result", b"ignored"), ("missing-effect", b"get")],
+                 ("--context", *strict, left, right))["diagnostics"]
+    assert [row["missing"] for row in rows[1::2]] == [["args"], ["stdout"]]
+    assert [row["related"]["file"] for row in rows[1::2]] == [0, 1]
 
 
 def pure_callbacks():
@@ -2233,8 +2367,10 @@ def loopback_files():
 if __name__ == "__main__":
     folder = Path(sys.argv[1])
     COMMANDS = [[sys.argv[2]]]
+    COMPILERS = [[folder / "compiler"]]
     if sys.argv[3]:
         COMMANDS.append(sys.argv[3:5])
+        COMPILERS.append([sys.argv[3], folder / "cross-compiler"])
     options()
     selections()
     context(folder)
@@ -2268,6 +2404,7 @@ if __name__ == "__main__":
     option_values()
     option_fields()
     generic_option_fields()
+    option_results()
     pure_callbacks()
     native_arrays()
     checked_updates()
