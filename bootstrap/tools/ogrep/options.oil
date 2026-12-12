@@ -127,6 +127,7 @@ fn operand(key: u64, index: u64, skip: u64) -> unit needs { native, args } {
     set(20, wrap_add(index, 1));
     let s = arg(index);
     if key == 261 { separator_option(194, s, skip) };
+    if key >= 262 && key <= 264 { separator_option(wrap_sub(key, 71), s, skip) };
     if key == 101 { literal(index, skip) };
     if key == 103 || key == 256 || key == 260 { save_glob(key, index, skip) };
     if key == 257 { set(125, wrap_add(size_option(s, skip), 1)) };
@@ -295,6 +296,9 @@ fn options() -> unit needs { native, args } {
                             !named(word, i, "--iglob", 256) && !named(word, i, "--sort", 258) &&
                             !named(word, i, "--sortr", 259) && !named(word, i, "--ignore-file", 260) &&
                             !named(word, i, "--path-separator", 261) &&
+                            !named(word, i, "--field-match-separator", 262) &&
+                            !named(word, i, "--field-context-separator", 263) &&
+                            !named(word, i, "--context-separator", 264) &&
                             !named(word, i, "--threads", 106) {
                             switch(0, word, i)
                         }

@@ -113,27 +113,36 @@ fn output_path(path: bytes) -> unit needs { native, stdout } {
     }
 }
 
-fn label(path: bytes, sep: bytes) -> unit needs { native, stdout } {
+fn field(slot: u64) -> unit needs { native, stdout } {
+    if slot != 0 && cell(slot) != 0 {
+        let at = wrap_add(500000, wrap_mul(wrap_sub(slot, 191), 4096));
+        send(at, wrap_sub(cell(slot), 1))
+    } else {
+        if slot == 193 { write("--") } else { if slot == 192 { write("-") } else { write(":") } }
+    }
+}
+
+fn label(path: bytes, sep: u64) -> unit needs { native, stdout } {
     if cell(11) == 1 {
         output_path(path);
-        if cell(12) == 1 { nul() } else { write(sep) }
+        if cell(12) == 1 { nul() } else { field(sep) }
     }
 }
 
 fn prefix(path: bytes, selected: bool, hit: bool, col: u64, offset: u64) -> unit needs { native, stdout } {
-    let sep = if selected { ":" } else { "-" };
+    let sep = if selected { 191 } else { 192 };
     label(path, sep);
     if cell(3) == 1 || (cell(3) == 0 && cell(5) == 1) {
         write(cell(32));
-        write(sep)
+        field(sep)
     };
     if hit && cell(5) == 1 {
         write(wrap_add(col, 1));
-        write(sep)
+        field(sep)
     };
     if cell(4) == 1 {
         write(wrap_add(cell(33), offset));
-        write(sep)
+        field(sep)
     }
 }
 
@@ -302,7 +311,7 @@ fn remembered() -> u64 needs { native } {
 fn context_row(path: bytes, start: u64, size: u64, terminated: bool, selected: bool, col: u64) -> unit needs { native, stdout } {
     // 54 tracks the last printed row to merge touching or overlapping groups.
     if cell(96) == 1 && cell(30) == 0 && (cell(54) == 0 || cell(32) > wrap_add(cell(54), 1)) {
-        write("--");
+        field(193);
         ending()
     };
     if col != 0 && cell(6) == 1 {

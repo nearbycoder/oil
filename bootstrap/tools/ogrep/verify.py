@@ -224,6 +224,9 @@ def command_cases(modern):
     yield ["--files", "--sort=path", "--glob-case-insensitive", "-g", "*.txt", "repo"], sample
     yield ["-n", "--path-separator=|", "foo", "repo/a.txt"], sample
     yield ["--files", "--sort=path", "--path-separator", r"\x00", "repo"], sample
+    for sep in ("", r"\x00", r"\t", r"\xzz", " / "):
+        yield ["-HnC1", "--column", "--field-match-separator", sep,
+               "--field-context-separator", sep, "--context-separator", sep, "foo"], sample
     for flag in ("", "--binary", "-uuu", "-a"):
         for mode in ("-n", "-c", "-q", "-l", "--files-without-match", "--count-matches"):
             yield [*flag.split(), mode, "foo", "binary"], sample
