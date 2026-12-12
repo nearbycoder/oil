@@ -732,6 +732,52 @@ assert docs(wide_cb, "--all", "--signature", f"fn({args16},bool)->slice->*", sta
 draft = b"record Entry(v:u64); export fn proposed()->option<Entry>{none}"
 assert docs(draft, "--signature", "->option<Entry>")["matched"] == 1
 assert "records" not in docs(draft, "--contract")
+
+# A proposed public result exposes Event, its six-word Row and the
+# bound after the first two-word field. An unrelated layout stays private.
+optional = (b"const CAP:u64=7;record Hidden(note:option<bytes>);"
+            b"record Row(note:option<bytes>,count:u8[1..=CAP],seen:option<bool>,next:u64);"
+            b"enum Event{Arrival(Row)}export fn get()->result<Event,bytes>{}")
+expanded = b"option < // internal comment\n bytes >"
+spaced = optional.replace(b"Row(note:option<bytes>", b"Row(note : " + expanded)
+api = docs(spaced)
+row, = api["records"]
+assert api["matched"] == 4 and row["name"] == "Row"
+assert [c["name"] for c in api["constants"]] == ["CAP"]
+assert [e["name"] for e in api["enums"]] == ["Event"]
+assert [spaced[slice(*s)] for s in row["spans"]["fieldTypes"]] == [
+    expanded, b"u8[1..=CAP]", b"option<bool>", b"u64"]
+assert docs(spaced, "--search", "NoTe:OpTiOn<ByTeS>")["records"] == [row]
+assert docs(spaced, "--all", "--search", "note:option<bytes>")["matched"] == 2
+for query in ("note:option<bool>", "internal comment", "bytes>,count"):
+    assert docs(spaced, "--search", query)["matched"] == 0
+assert b"record Row(note: option<bytes>, count: u8[1..=CAP], seen: option<bool>, next: u64);" in run(
+    spaced, "--markdown")
+assert run(spaced, "--contract") == run(optional, "--contract")
+assert not diff(optional, spaced)["changes"]
+for replacement in (b"bool", b"option<u64>"):
+    changed = optional.replace(b"option<bool>", replacement)
+    report = diff(optional, changed, "--impact", status=1)
+    change, = report["changes"]
+    assert change["reasons"] == ["field_type"] and change["breaking"]
+    assert [(c["name"], c["site"]["name"], c["distance"]) for c in report["impact"]["callers"]] == [
+        ("Event", "Row", 1), ("get", "Event", 2)]
+report = diff(optional, optional.replace(b"=7", b"=6"), "--impact", status=1)
+assert [(c["name"], c["site"]["name"], c["distance"]) for c in report["impact"]["callers"]] == [
+    ("Row", "CAP", 1), ("Event", "Row", 2), ("get", "Event", 3)]
+
+# The option tag count must leave generic parameters and fields intact.
+generic_field = b"record Entry<T>(note:option<bytes>,key:T);export fn key(e:Entry<u64>)->u64{}"
+entry, = docs(generic_field, "--contract")["records"]
+assert entry["typeParameters"] == ["T"]
+assert entry["fields"] == [{"name": "note", "type": "option<bytes>"}, {"name": "key", "type": "T"}]
+for invalid, error in [(b"option<T>", "expected_option_payload"),
+                       (b"option<i64>", "unsupported_signed_payload"),
+                       (b"option<bool,bytes>", "expected_option_type")]:
+    broken = generic_field.replace(b"option<bytes>", invalid)
+    assert docs(broken, "--markdown", status=2)["error"]["code"] == error
+    assert diff(generic_field, broken, status=2)["error"]["code"] == error
+
 for invalid, error in [(b"option<bool,bytes>", "expected_option_type"),
                        (b"fn()->unit needs{stdout}", "expected_callback_type"),
                        (b"fn(borrow slice)->bool", "expected_callback_type")]:

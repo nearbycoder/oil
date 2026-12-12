@@ -48,11 +48,18 @@ fn tokens_contain(t: u64, end: u64) -> bool needs { native } {
 fn type_contains(t: u64) -> bool needs { native } {
     tokens_contain(t, after_type(t))
 }
+fn member_contains(d: u64, t: u64) -> bool needs { native } {
+    let ty = wrap_add(t, 2);
+    // Search an entire compact field, e.g. note:option<bytes>. Stop at
+    // the type boundary so a match cannot extend into another field.
+    if get(d, 10) == 2 { tokens_contain(t, after_type(ty)) } else {
+        token_contains(t) || type_contains(ty) ||
+            (borrowed_parameter(t) && token_contains(wrap_sub(t, 1)))
+    }
+}
 fn found_text(d: u64) -> bool needs { native } {
     let parameters_match = fold i in range(get(d, 4)) with hit = false {
-        let t = parameter_token(d, i);
-        hit || token_contains(t) || type_contains(wrap_add(t, 2)) ||
-            (borrowed_parameter(t) && token_contains(wrap_sub(t, 1)))
+        hit || member_contains(d, parameter_token(d, i))
     };
     let effects_match = fold i in range(get(d, 7)) with hit = false {
         hit || token_contains(wrap_add(get(d, 6), wrap_mul(i, 2)))

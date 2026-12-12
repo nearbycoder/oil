@@ -162,6 +162,15 @@ options = Path("tests/option/pass/find.oil")
 callbacks = Path("tests/callbacks/mixed.oil")
 row, = json.loads(output("--all", "--signature", "option<bool>->option<bytes>", options))["functions"]
 assert row["name"] == "describe"
+attempt = Path("tools/odoc/examples/attempt.oil")
+exe = Path(temp) / "attempt"
+subprocess.run([compiler, "build", attempt, "-o", exe], check=True, timeout=15)
+assert subprocess.check_output([exe], timeout=15) == b"(none)\n1\npending\nack\n1\nsent\n"
+selector = ["--all", "--require-docs", "--search", "note:option<bytes>"]
+row, = json.loads(output(*selector, attempt))["records"]
+assert [f["type"] for f in row["fields"]] == ["option<bytes>", "u8[1..=MAX_ATTEMPTS]", "option<bool>"]
+assert b"record Attempt(note: option<bytes>, count: u8[1..=MAX_ATTEMPTS], success: option<bool>);" in output(
+    "--markdown", *selector, attempt)
 query = "T,fn(u64)->bytes,result<Pair,bytes>,fn(u64,u64)->u64,u8,fn()->unit->T"
 row, = json.loads(output("--all", "--contract", "--signature", query, callbacks))["functions"]
 assert row["name"] == "dispatch" and row["typeParameters"] == ["T"] and row["effects"] == ["stdout"]
@@ -177,7 +186,7 @@ caller, = report["impact"]["callers"]
 assert caller["name"] == "main" and caller["site"]["name"] == "increment"
 assert caller["distance"] == 1 and caller["site"]["location"]["byte"] == apply.read_bytes().index(b"increment")
 total = 0
-bundles = [["oil.oil"], project, [widths], [temperature], [entries], protocol, [options], [callbacks],
+bundles = [["oil.oil"], project, [widths], [temperature], [entries], protocol, [options], [attempt], [callbacks],
            ["lib/ascii.oil", "lib/parse.oil", "lib/hex.oil", "smoke.oil"],
            ["tests/typed/pass/borrow.oil"], ["tests/typed/pass/decoder.oil"]]
 for bundle in bundles:

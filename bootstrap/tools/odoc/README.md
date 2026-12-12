@@ -30,6 +30,7 @@ out/odoc --all --signature 'u32,u8[1..=255]->u32' bootstrap/tests/narrow/widths.
 out/odoc --all --signature 'i64[-500..=500],i64[-20..=20]->i64[-500..=500]' bootstrap/tests/signed-native/temperature.oil
 out/odoc --all --signature 'Entry<B,A>,B->Entry<B,A>' bootstrap/tests/generic-records/pass/updates.oil
 out/odoc --all --signature 'option<bool> -> option<bytes>' bootstrap/tests/option/pass/find.oil
+out/odoc --all --markdown --search 'note:option<bytes>' bootstrap/tools/odoc/examples/attempt.oil
 out/odoc --all --contract --signature 'fn(u64)->u64, u64 -> u64' bootstrap/tests/callbacks/apply.oil
 out/odoc --all --markdown --name MAX_BODY bootstrap/tests/const/protocol/{units,frame}.oil
 out/odoc --all --effect fs bootstrap/oil.oil
@@ -150,9 +151,17 @@ Use `--all` for the [option](../../tests/option/) and
 [callback](../../tests/callbacks/) examples. The compiler limits these types
 to internal interfaces. In the [search example](../../tests/option/pass/find.oil),
 `--signature 'option<bool> -> option<bytes>'` selects `describe`.
-An option has one payload. The native compiler supports `u64`, `bool` and
-`bytes`. The structural reader also accepts an unknown identifier in a draft.
-An option payload does not make a record or enum public.
+An option has one payload. Record fields accept `option<u64>`, `option<bool>`
+and `option<bytes>`, including in a generic record. The payload must be
+concrete. In a draft function parameter or return type the reader also
+accepts an unknown payload name, which creates no public dependency.
+
+Use `--search 'note:option<bytes>'` to find the [delivery record](examples/attempt.oil).
+Record searches compare each field as `name:type`, ignoring spaces and
+comments between source tokens. Each option occupies one entry in `fields`
+and one span in `spans.fieldTypes`. In a proposed public signature that
+exposes `Attempt`, odoc also includes `MAX_ATTEMPTS` from the following
+field's range. This works through enum variants and result payloads too.
 
 A callback counts as one parameter of its receiver. In the
 [composition example](../../tests/callbacks/apply.oil),
@@ -339,7 +348,9 @@ diff. Adding `borrow` lets a
 function accept both ordinary and read-only views (`borrow_added`).
 Removing it invalidates calls using a borrowed view (`borrow_removed`).
 
-Changing an option payload is breaking. A different callback arity,
+Changing an option payload is breaking. On a record, changing the payload
+or adding or removing the option wrapper reports `field_type`.
+A different callback arity,
 argument type, argument order or return type changes the enclosing
 parameter type (`parameter_type`). Renaming the callback parameter alone
 is advisory (`parameter_name`).
@@ -434,8 +445,10 @@ for type, capability, binding and range checks.
 Both sides of a comparison share limits of 2 MiB of input, 16,384 files,
 524,288 tokens and 16,384 declarations. The indexer allows 8,192 nested
 delimiters, four type parameters, 16 value parameters or fields, eight
-variants per enum and 256 effects per declaration. Each variant carries
-a `u64`, `bool`, `bytes`, `slice` or an earlier record with up to seven fields.
+variants per enum and 256 effects per declaration. A record containing
+options has an eight-word limit. Each option uses two words and other
+fields use one. Each variant carries a `u64`, `bool`, `bytes`, `slice` or an
+earlier concrete record with up to seven words.
 Identifiers used as CLI arguments and search text accept 1–256 bytes.
 
 Run `bootstrap/tools/odoc/verify.sh` to verify executable images, limit
