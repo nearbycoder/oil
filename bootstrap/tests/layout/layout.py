@@ -198,7 +198,7 @@ class Compiler:
         m.cells("failed names", 1714688, 4096)
         s.expect("header", "set(1718785, 0)", "set(1718786, 0)", "set(1718787, 0)")
         m.cells("borrow state", 1718784, 4)
-        m.cells("first loan pair descriptor", 1718788)
+        m.cells("first loan summary descriptor", 1718788)
         s.expect("integer_literal", "put_cell(1718790, t)", "put_cell(1718791, value)")
         m.cells("last integer", 1718790, 2)
         s.expect("project_field", "set(1718792, local_bounds)")
@@ -372,17 +372,20 @@ class Compiler:
     def tagged_facts(self, span, local):
         s = self.source
         # Up to 25 address bits above a 32-bit length. Six high bits
-        # accommodate a one-based enum tag (1..8) above a result tag.
+        # accommodate a one-based enum or option tag above a result tag.
         tag = 1 << 58
         s.expect("slice_span", f"span_fits(a, b, {WORKSPACE})", "mul(a, 4294967296) | b")
         s.expect("loan_tag", f"fact / {tag}")
-        s.expect("tagged_loan", f"let fact = cell({span})", "mul(loan_tag(fact), 4)",
-                 f"fact & {tag - 1}", f"mul(add(tag, inner), {tag}) | span")
+        s.expect("tagged_loan", f"let fact = cell({span})", "let nested = is_enum(payload) || is_option(payload)",
+                 "if nested { mul(loan_tag(fact), 4) }", f"if payload == 6 || nested {{ fact & {tag - 1} }}",
+                 f"mul(add(tag, inner), {tag}) | span")
         s.expect("payload_loan", f"let span = fact & {tag - 1}", "if ty == 6 { span }",
+                 "if is_enum(ty) || is_option(ty)",
                  f"mul(loan_tag(fact) / 4, {tag}) | span")
         s.expect("match_arm", "let slot = cell(7)", "bind_value(name, ty, slot, f(12))",
-                 "if cell(1718784) != 0 && (ty == 6 || is_enum(ty))",
-                 "let fact = getn(call_loans(), 1)", f"put({local}, slot, payload_loan(fact, ty))")
+                 "if cell(1718784) != 0 && (ty == 6 || is_enum(ty) || is_option(ty))",
+                 "let fact = getn(call_loans(), 1)", "if (loan_tag(fact) & 3) == (if success { 1 } else { 2 })",
+                 f"put({local}, slot, payload_loan(fact, ty))")
         s.expect("variant_arm", "let slot = cell(7)", "bind_value(key, ty, slot, f(12))",
                  "let loans = call_loans()", "let fact = getn(loans, 1)",
                  f"if ty == 6 {{ put({local}, slot, payload_loan(fact, ty)) }}")
@@ -424,9 +427,13 @@ class Compiler:
 
     def strict_tables(self, m, frames):
         s = self.source
-        # The first nonempty summary forces ordering before any pair is
+        # The first nonempty summary forces ordering before any row is
         # published. The graph tables can then be reused for strict checks.
-        s.expect("finish_body", "if cell(1718784) != 0 && cell(96) == 0 && (f(9) | f(10) | f(11)) != 0 {",
+        s.expect("finish_body", "if cell(1718784) != 0 && (f(9) | f(10) | f(11)) == 0 && f(13) != 0 && f(13) != 255 {"
+                 "save(9, f(13)); save(10, f(14)); save(11, f(15)) }",
+                 "if cell(9) != ret { reject_body(", "if integer_type(ret) && !fits_bounds(",
+                 "if cell(1718803) != 0 { reject_body(",
+                 "if cell(1718784) != 0 && cell(96) == 0 && (f(9) | f(10) | f(11)) != 0 {",
                  "request_order() } else {",
                  "if cell(1718784) != 0 && (cell(1718788) != 0 || (f(9) | f(10) | f(11)) != 0) {",
                  "let d = fnbase(cell(6))", "if cell(1718788) == 0 { set(1718788, d) }",
@@ -434,15 +441,19 @@ class Compiler:
         s.expect("request_order", "if cell(96) == 0 { set(96, 1)", "set(8, 0)")
         s.expect("declarations", "if cell(96) == 1 { set(96, 2)", "order_functions(cursor(), limit)",
                  "for i in range(cell(94))")
-        s.expect("header", "while cell(7) < 16 &&", "put(root, 9, 0)", "put(root, 10, 0)",
-                 "put(root, 11, 0)", "put(root, 12, sub(origin_bit(n), 1))")
+        s.expect("header", "while cell(7) < 16 &&", "let n = cell(7)", "put_cell(8, root)",
+                 "if cell(1718784) != 0 { put(root, 9, 0); put(root, 10, 0); put(root, 11, 0);"
+                 "put(root, 12, sub(origin_bit(n), 1)); put(root, 13, 0) }", "block(ret)")
         s.expect("loan_conflict", f"let formals = cell({self.root + 12})",
-                 f"let row = add({self.root + 9}, pair_row(i))")
+                 "let earlier = (if (a & bit) != 0 { b } else { a }) & sub(bit, 1)",
+                 "if (bit & formals) != 0", f"let row = add({self.root + 9}, pair_row(i))",
+                 "set(row, cell(row) | mul(earlier, pair_scale(i)))")
         s.expect("pair_row", "if i < 8 { 0 } else { sub(i / 4, 1) }")
+        s.expect("pair_scale", "origin_bit(if i < 8 { mul(i, 8) } else { mul(i % 4, 16) })")
         span = m.regions["current loan fact"].start // CELL
         count = m.regions["live loan count"].start // CELL
         # Calls and branches use distinct continuations. In a call the
-        # builtin prefix ends before the first published user pair summary.
+        # builtin prefix ends before the first published user summary.
         s.expect("expr", "let p = enter(1)")
         s.expect("begin_call", "put_cell(wrap_add(p, 4), 0)", "put_cell(wrap_add(p, 14), d)",
                  "if cell(1718784) != 0 { let loans = call_loans(); set(loans, 0);"
@@ -450,14 +461,19 @@ class Compiler:
                  "put_cell(p, 6)", "expr(1, 0)")
         s.expect("argument", "let n = cell(wrap_add(p, 4))", "if n >= 16 ||", "argument_error(",
                  "if record_type != 0 { constructor_argument() } else {",
-                 "if cell(1718788) != 0 && f(14) >= cell(1718788) { put(argument_origins(), n, cell(1718785)) }",
-                 "if cell(1718784) != 0 && f(14) != 0 && f(14) < fnbase(cell(29)) &&"
-                 f"(cell({count}) != 0 || getn(f(14), 3) == 6) {{ put(argument_origins(), n, span_operand(t)) }}",
+                 "if cell(1718788) != 0 && f(14) >= cell(1718788) {"
+                 "let store = (cell(loan_pairs(f(14))) & 255) != 0;"
+                 "put(argument_origins(), n, if store { store_operand(t) } else { cell(1718785) }) }",
+                 "if cell(1718784) != 0 && f(14) != 0 && f(14) < fnbase(cell(29)) {"
+                 f"if cell({self.root + 13}) == 0 && (getn(f(14), 4) & 1) != 0 && store_kind(f(2)) != 0 {{"
+                 "put(argument_origins(), n, store_operand(t))"
+                 f"}} else {{ if cell({count}) != 0 || getn(f(14), 3) == 6 {{ put(argument_origins(), n, span_operand(t)) }} }} }}",
                  "put_cell(wrap_add(p, 4), wrap_add(n, 1))", "if more_arguments()", "expr(1, 0)")
         s.expect("argument_error", "stop(message, at)")
         s.expect("invoke_known", "if (slots & 255) != f(4)", "if cell(1718784) != 0 && conflicting_parameters(d)",
                  f"if cell({count}) != 0 && d < fnbase(cell(29)) && (caps & 1) != 0 &&"
-                 "f(4) >= 2 && overlapping_write(f(2))")
+                 "f(4) >= 2 && overlapping_write(f(2))",
+                 "if cell(1718784) != 0 && (caps & 1) != 0 && helper_write(d)", "emit_known(d, slots, at)")
         s.expect("emit_known", "result_type(", "if cell(1718784) != 0 && carries_slice(cell(9))",
                  f"if ret == 6 && d < fnbase(cell(29)) {{ set({span}, slice_span(f(2))) }}")
         for fn in ("slice_span", "overlapping_write"):
@@ -468,12 +484,13 @@ class Compiler:
         s.expect("merge_bounds", f"if cell(9) == 6 && cell({span}) != 0 && cell({span}) != cell(argument_origins())"
                  f"{{ set({span}, 0) }}", "cell(1718785) | f(13)")
         s.expect("conflicting_parameters", "if cell(1718788) == 0 || d < cell(1718788)",
-                 "let pairs = loan_pairs(d)", "getn(pairs, 1) | getn(pairs, 2)",
+                 "let pairs = loan_pairs(d)",
+                 "if (cell(pairs) & 255) != 0 || (cell(pairs) | getn(pairs, 1) | getn(pairs, 2)) == 0 { false }",
                  "let args = argument_origins()", "fold i in range(f(4))", "getn(pairs, pair_row(i))",
                  "fold j in range(i)", "getn(args, j)", "getn(args, i)")
         self.field_scratch(span)
         # Each continuation owns 16 operands or eight temporary field pairs.
-        # Each function descriptor has three words for its 120 possible pairs.
+        # Each descriptor has three words for 120 possible pairs or one store.
         origins = s.number("argument_origins", f"add(#, sub(cell(8), {self.root}))")
         s.expect("compile", "sim_hooks()", "sim_bindings(cursor())", "set(1718788, 0)", "declarations(false)")
         pairs = s.number("loan_pairs", "add(#, mul(sub(d, fnbase(0)) / 7, 3))")

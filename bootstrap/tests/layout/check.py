@@ -238,8 +238,9 @@ def stream(c, root):
                       r'equal\(arg\(option\),\s*"--strict-borrows"\)\s*;', listener.clean),
             "olsp: review strict session option")
     c.source.expect("driver_option", "inc(1718784)")
-    single.expect("single_source", "check_declarations()")
-    reuse.expect("check_declarations", "declarations(true)")
+    single.expect("single_source", "group_prefixes(cursor())", "check_declarations()")
+    reuse.expect("check_declarations", "if supported { if compatible_program() { set(RETRY, cell(3)) };"
+                 "set(OLD_FIRST, cursor()) } else { set(NONSCALAR, 1) }", "declarations(true)")
     image = m.packed("ELF", c.image, c.image_size)
     frame = s.number("request", "if size > # {")
     s.expect("request", f"packed_read(wrap_add({c.text}, pos),")
@@ -252,7 +253,7 @@ def stream(c, root):
     other = m.cells("non-scalar flag", reuse.constant("NONSCALAR"))
     require(reused.start == retry.end and other.start == reused.end, "ocheck RETRY clear must cover 3 cells")
     require(reuse.constant("BODY_ROOT") == c.root, "ocheck: stale body frame root")
-    for name in ("OLD_LENGTH", "OLD_SLOTS", "OLD_COUNT", "SPLICE", "SOURCE_CURSOR", "RESIZES"):
+    for name in ("OLD_LENGTH", "OLD_SLOTS", "OLD_COUNT", "SPLICE", "SOURCE_CURSOR", "RESIZES", "OLD_FIRST"):
         m.cells(name, reuse.constant(name))
     old = reuse.constant("OLD_TEXT", r"\s*\*\s*8") * CELL
     m.packed("cached text", old, frame)
@@ -266,12 +267,16 @@ def stream(c, root):
     max_token = frame + len(c.builtins) + 1
     require(max_token < 2097152, "ocheck: relocated token index too wide")
     m.cells("cached source order", reuse.constant("SOURCE_ROWS") + 1, max_token)
-    reuse.expect("relocate_program", "put(SOURCE_ROWS, cell(row), row)",
+    reuse.expect("compatible_program", "let first = cursor()", "cell(OLD_LENGTH) != 0 && first == cell(OLD_FIRST) &&"
+                 f"cell(token(first)) == getn(OLD_TOKENS, first) && same_source({c.text}, pos(first))",
+                 "compatible_row(cached_row(add(cell(29), i)))", "relocate_program(first)")
+    reuse.expect("relocate_program", "put(SOURCE_ROWS, cell(row), row)", "set(SOURCE_CURSOR, first)",
                  "let row = getn(SOURCE_ROWS, old)",
                  "put(SOURCE_ROWS, old, start | mul(end, 2097152))",
                  "let bounds = getn(SOURCE_ROWS, cell(row))", "bounds % 2097152", "bounds / 2097152")
     reuse.expect("cached_row", "wrap_add(OLD_ROWS, wrap_mul(id, 7))")
     reuse.expect("remember_program", f"packed_copy(OLD_TEXT, {c.text}, sub(cell(3), 1))",
+                 "let first = cell(OLD_FIRST)", "let count = add(sub(cell(4), first), 1)",
                  "packed_copy(mul(add(OLD_TOKENS, first), 8), mul(token(first), 8), mul(count, 8))")
     reuse.expect("reuse_body", "header()", f"end > {c.image_size} {{", "set(8, 0)")
     reuse.expect("compatible_row", "put(row, 6, 0)", "put(row, 6, 1)")
@@ -304,10 +309,11 @@ def stream(c, root):
             "ocheck: cache and transfer cells must be discarded by restart")
     reset = f"clear_slots(0, if pending == 0 {{ {preserved // CELL} }} else {{ {c.text // CELL} }})"
     s.expect("main", reset)
-    listener.expect("main", "let option = add(label, 2)", "let strict =", "if restarting {",
+    listener.expect("main", "let option = add(label, 2)", "let strict =", "let restarting = cell(117) != 0",
+                    "let peer = if restarting { cell(PEER) }", "let pending = cell(RETRY)", "if restarting {",
                     "finish_capture(peer, pending != 0)", reset, "set(PEER, peer)", "set(RETRY, 0)",
                     "if strict && !driver_option(option, true, false, false) { process_exit(2) }",
-                    "remember_runtime()", "check_one(peer, sub(pending, 1), strict)",
+                    "remember_runtime()", "if pending != 0 { check_one(peer, sub(pending, 1), strict) }",
                     f"packed_word({c.text})", "if size > CHECK_LIMIT {",
                     "receive(peer, size, false)", "check_one(peer, size, strict)")
     listener.expect("receive", "local_read(peer, TRANSFER, if left < CHECK_CHUNK { left } else { CHECK_CHUNK })",

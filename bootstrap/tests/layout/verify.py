@@ -36,6 +36,7 @@ class LayoutTests(unittest.TestCase):
         for target, areas in tables.items():
             for name, first, end in [
                 ("field loan pairs", 549536, 549664),
+                ("first loan summary descriptor", 1718788, 1718789),
                 ("current loan fact", 1718794, 1718795),
                 ("live loan count", 1718795, 1718796),
                 ("decoded literal length", 1718796, 1718797),
@@ -130,6 +131,11 @@ class LayoutTests(unittest.TestCase):
             mutate(oil, "put(argument_origins(), n,", "put(argument_origins(), add(n, 1),", "argument: expected")
             mutate(oil, "sub(d, fnbase(0)) / 7, 3", "sub(d, fnbase(0)) / 7, 4", "loan_pairs: expected")
             mutate(oil, "sub(i / 4, 1)", "sub(i / 4, 0)", "pair_row: expected")
+            mutate(oil, "mul(i % 4, 16)", "mul(i % 4, 17)", "pair_scale: expected")
+            mutate(oil, "put(root, 13, 0)", "put(root, 14, 0)", "header: expected")
+            mutate(oil, "f(13) != 255", "f(13) != 254", "finish_body: expected")
+            mutate(oil, "save(11, f(15))", "save(11, f(16))", "finish_body: expected")
+            mutate(oil, "(cell(pairs) & 255)", "(cell(pairs) & 1)", "conflicting_parameters: expected")
             mutate(oil, "range(3) { put(pairs,", "range(4) { put(pairs,", "finish_body: expected")
             mutate(oil, "set(1718788, d)", "set(1718789, d)", "finish_body: expected")
             mutate(oil, "set(1718788, 0)", "set(1718789, 0)", "compile: expected")
@@ -163,7 +169,9 @@ class LayoutTests(unittest.TestCase):
             mutate(oil, "set(argument_origins(), cell(1718794))", "put(argument_origins(), 16, cell(1718794))",
                    "save_bounds: expected")
             mutate(oil, "!= cell(argument_origins())", "!= cell(arm_path())", "merge_bounds: expected")
-            mutate(oil, "f(14) < fnbase(cell(29)) &&", "f(14) <= fnbase(cell(29)) &&", "argument: expected")
+            mutate(oil, "f(14) < fnbase(cell(29)) {", "f(14) <= fnbase(cell(29)) {", "argument: expected")
+            mutate(oil, "cell(loan_pairs(f(14)))", "cell(loan_pairs(f(15)))", "argument: expected")
+            mutate(oil, "n, store_operand(t)", "add(n, 1), store_operand(t)", "argument: expected")
             mutate(oil, "n, span_operand(t)", "add(n, 1), span_operand(t)", "argument: expected")
             for value, fn in [("n", "slice_span"), ("c", "overlapping_write")]:
                 mutate(oil, f"let {value} = getn(args, 2)", f"let {value} = getn(args, 16)", f"{fn}: expected")
@@ -194,7 +202,8 @@ class LayoutTests(unittest.TestCase):
             mutate(oil, "put(1719744, slot, dest)", "put(1719744, slot, cell(1718794))", "bind_fields: expected")
             mutate(oil, "bind_fields(slot)", "bind_fields(cell(7))", "statements: expected")
             mutate(oil, "slot, payload_loan(fact, ty)", "add(slot, 1), payload_loan(fact, ty)", "match_arm: expected")
-            mutate(oil, "&& (ty == 6 || is_enum(ty))", "", "match_arm: expected")
+            mutate(oil, "&& (ty == 6 || is_enum(ty) || is_option(ty))", "", "match_arm: expected")
+            mutate(oil, "is_enum(payload) || is_option(payload)", "is_enum(payload)", "tagged_loan: expected")
             mutate(oil, "cell(9) == 9) && cell(1718794)", "cell(9) == 9) && f(6) == 0 && cell(1718794)",
                    "statements: expected")
             mutate(oil, "288230376151711743", "288230376151711744", "tagged_loan: expected")
@@ -242,6 +251,8 @@ class LayoutTests(unittest.TestCase):
             mutate(session, "--strict-borrows", "--must-use", "review strict session option")
             mutate(session, "if strict && !driver_option", "if !strict && !driver_option", "main: expected")
             mutate(session, "check_one(peer, size, strict)", "check_one(peer, size, false)", "main: expected")
+            mutate(session, "check_one(peer, sub(pending, 1), strict)",
+                   "check_one(peer, sub(pending, 1), false)", "main: expected")
             mutate(session, "if strict { restart_check() }", "if strict { clear_request() }", "check_one: expected")
             mutate(session, "remember_runtime();", "inc(1718784); remember_runtime();", "review strict scratch reuse")
             mutate(stream, "if cell(117) == 1", "if cell(117) == 2", "diagnostic_end: expected")
@@ -252,6 +263,9 @@ class LayoutTests(unittest.TestCase):
             mutate(stream, "size > 65536", "size > 121073", "retry length.*overlaps request")
             mutate(reuse, "= 20003;", "= 20002;", "SPLICE.*overlaps")
             mutate(reuse, "= 20005;", "= 20004;", "RESIZES.*overlaps")
+            mutate(reuse, "= 20006;", "= 20005;", "OLD_FIRST.*overlaps")
+            mutate(reuse, "first == cell(OLD_FIRST)", "first == add(cell(29), 1)", "compatible_program")
+            mutate(reuse, "add(sub(cell(4), first), 1)", "add(sub(cell(4), first), 2)", "remember_program")
             mutate(reuse, "= 225000;", "= 224686;", "cached source order.*overlaps cached declarations")
             mutate(reuse, "mul(end, 2097152)", "mul(end, 2097153)", "relocate_program")
             mutate(reuse, "21000 * 8", "21000 * 1", "OLD_TEXT")
@@ -298,13 +312,15 @@ class EmitterTests(unittest.TestCase):
     def check_spans(self, d, run):
         # Mirror the guarded dumps in linux.oil. Untouched entries retain
         # the marker, including anonymous slots in a multiword binding.
-        def probe(source, strict, local, *, length=42, loans=(), fields=(), last_call=(), caller=()):
+        def probe(source, strict, local, *, length=42, loans=(), fields=(), last_call=(), caller=(), ordered=False):
             mode = "strict-spans" if strict else "ordinary-spans"
             proc = run(d / "linux", mode, source=source.encode())
-            expected = [0, length, 42, *local, *loans, *([42] * (64 - len(loans))), 42,
+            # Ordering clears pending initials 160..192. None is an ASCII name.
+            tail = 0 if ordered else 42
+            expected = [2 if ordered else 0, 0, length, 42, *local, *loans, *([42] * (64 - len(loans))), 42,
                         42, *fields, *([42] * (128 - len(fields))), 42,
                         42, *last_call, *([42] * (3 - len(last_call))), 42,
-                        42, *caller, *([42] * (32 - len(caller))), 42]
+                        42, *caller, *([tail] * (32 - len(caller))), tail]
             self.assertEqual(list(map(int, proc.stdout.split())), expected, (mode, source[-80:]))
 
         main = "fn main()->unit needs{native,stdout}{"
@@ -386,8 +402,11 @@ class EmitterTests(unittest.TestCase):
         left, right = (20 << 32) | 2, (22 << 32) | 2
         adjacent = mixed + main + escaped + "print(packed_set(24,1))}"
         probe(adjacent, False, [0] + [42] * 7 + [0, 0] + [42] * 54)
-        probe(adjacent, True, [549536, 42, 42, 42, 549544, 42, 42, 42, right, right] + [42] * 54,
-              fields=[42, 42, 2, left, 6, right, 42, 42, 42, 42, 32, rows[10], 70, right], loans=[right])
+        conditional = mixed + main + escaped + "if true {print(packed_set(24,1))}}"
+        for program, ordered in [(conditional, False), (adjacent, True)]:
+            probe(program, True, [549536, 42, 42, 42, 549544, 42, 42, 42, right, right] + [42] * 54,
+                  fields=[42, 42, 2, left, 6, right, 42, 42, 42, 42, 32, rows[10], 70, right],
+                  loans=[right], ordered=ordered)
 
         # A sibling can write the retired inner span while the outer
         # loan remains live. Nested calls must preserve the first arm.

@@ -26,7 +26,8 @@ fn main() -> unit needs { native, args, stdin, stdout } {
         // each side. No input here needs the adjacent field bounds.
         for i in range(130) { put(1719743, i, 42); put(549535, i, 42) };
         // Last call-loan row, last two operand rows and exterior guards.
-        // These inputs require neither graph ordering nor long templates.
+        // Ordering clears the last two operand rows and their upper
+        // guard when it initializes the pending name initials.
         set(1927199, 42);
         for i in range(4) { put(1928733, i, 42) };
         set(1941999, 42);
@@ -36,6 +37,7 @@ fn main() -> unit needs { native, args, stdin, stdout } {
         set(1718796, 42);
         read_input();
         single_source();
+        print(cell(96));
         print(cell(1718795));
         print(cell(1718796));
         for i in range(130) { print(getn(1719743, i)) };
