@@ -35,6 +35,14 @@ fn packed_get(index: u64) -> u64 needs { native } {
     shifted & 255
 }
 
+// The Linux map writer needs the LF mask for up to 64 source bytes.
+fn packed_mask(start: u64, count: u64, needle: u64) -> u64 needs { native } {
+    fold i in range(count) with mask = 0 {
+        let at = wrap_add(start, wrap_sub(count, wrap_add(i, 1)));
+        wrap_mul(mask, 2) | (if packed_get(at) == needle { 1 } else { 0 })
+    }
+}
+
 fn packed_set(index: u64, byte: u64) -> u64 needs { native } {
     let scale = fold i in range(index & 7) with n = 1 {
         wrap_mul(n, 256)

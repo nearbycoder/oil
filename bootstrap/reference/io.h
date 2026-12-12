@@ -69,6 +69,8 @@ static o_num o_fault(o_bytes msg, o_num pos) {
     exit(2);
 }
 static o_num o_redirect(o_bytes path, o_num dest) {
+    // Finish the executable before redirecting stdout to a source map.
+    if (dest && fflush(stdout) != 0) o_fail("write failed");
     if (dest > 2 || memchr(path.p,0,path.n)) o_fail("invalid file");
     char *p = strndup((const char *)path.p, path.n);
     if (!p) o_fail("invalid path");

@@ -1,6 +1,7 @@
 // Oil's freestanding compiler. Dependency-ordered declarations. All locations are
 // byte offsets and all patching happens before opening the destination.
-// Cell addresses: header 0..116, 118..121 (117 reserved by ocheck), packed text 128..529999 (byte ranges
+// Cell addresses: header 0..116, 118..121 (117 reserved by ocheck), map flag and
+// row count 122..123, packed text 128..529999 (byte ranges
 // 1024..9999 builtins, 10000..4204303 input, 4210000..4239997 driver),
 // nominal descriptors 530000..538703, parameters 539001..547192,
 // enum widths 548000..548255, record type parameter counts 548256..548511,
@@ -4008,6 +4009,17 @@ fn statements(s: u64) -> unit needs { native, args, stdout } {
             result_type(4);
             end_block()
         } else {
+            // Mapped builds use spare token slots after EOF for (source, PC).
+            // Coalesce statements that emit no bytes at the same address.
+            if cell(122) != 0 {
+                let last = token(add(cell(4), cell(123)));
+                let address = add(4194304, pc());
+                if cell(123) == 0 || (cell(last) & 4294967295) != address {
+                    must(last < token(1048576), "too many source map entries");
+                    inc(123)
+                };
+                set(token(add(cell(4), cell(123))), mul(offset(), 4294967296) | address)
+            };
             let plain = eat("let");
             if plain || borrow_marker() {
                 if !plain { inc(5) };
@@ -5037,6 +5049,7 @@ fn attempt_body(index: u64, end: u64) -> unit needs { native, args, stdout } {
     let relocations = cell(51);
     let pairs = cell(72);
     let parameters = cell(98);
+    let points = cell(123);
     compile_body(end);
     if cell(116) != 0 {
         let name = cell(1721017);
@@ -5057,6 +5070,7 @@ fn attempt_body(index: u64, end: u64) -> unit needs { native, args, stdout } {
         set(56, 0);
         set(72, pairs);
         set(98, parameters);
+        set(123, points);
         put(4097152, cell(6), 0);
         set(116, 0)
     }
@@ -5126,11 +5140,65 @@ fn compile() -> unit needs { native, args, fs, stdin, stdout } {
 
 // The executable is already contiguous. Do not expose a partial image
 // before validation and relocation have succeeded.
-fn write_image() -> unit needs { native, stdout } {
-    match packed_write(16000000, pc()) {
-        ok(n) { if n != pc() { process_exit(2) } }
+fn write_span(start: u64, length: u64) -> unit needs { native, stdout } {
+    match packed_write(start, length) {
+        ok(n) { if n != length { process_exit(2) } }
         err(e) { process_exit(2) }
     }
+}
+
+// Reuse the image after writing it. All map words are little-endian u64.
+fn map_word(value: u64) -> unit needs { native, stdout } {
+    set(2000000, value);
+    write_span(16000000, 8)
+}
+
+fn write_map() -> unit needs { native, args, stdout } {
+    let hash = fold i in range(pc()) with h = 14695981039346656037 {
+        wrap_mul(h ^ packed_get(add(16000000, i)), 1099511628211)
+    };
+    let length = sub(cell(3), 1);
+    write("oil.map1");
+    map_word(if arm() { 183 } else { 62 });
+    map_word(pc());
+    map_word(hash);
+    map_word(length);
+    map_word(sub(cell(82), cell(80)));
+    map_word(sub(cell(6), cell(29)));
+    map_word(cell(123));
+    for i in range(sub(cell(82), cell(80))) {
+        let id = add(cell(80), i);
+        let d = module_slot(id);
+        map_word(sub(getn(d, 4), 10000));
+        if id < cell(81) {
+            let path = module_arg(id);
+            map_word(len(path));
+            write(path)
+        } else {
+            // Avoid allocating another immutable snapshot for each import.
+            let n = module_length(d);
+            map_word(n);
+            for j in range(n) { let saved = packed_set(add(16000000, j), module_byte(d, j)); };
+            write_span(16000000, n)
+        }
+    };
+    for i in range(sub(cell(6), cell(29))) {
+        let d = fnbase(add(cell(29), i));
+        let name = cell(d);
+        map_word(add(4194304, getn(d, 1)));
+        map_word(sub(pos(name), 10000));
+        map_word(size(name));
+        write_span(pos(name), size(name))
+    };
+    write_span(mul(token(add(cell(4), 1)), 8), mul(cell(123), 8));
+    // One LF bit per source byte, independent of declaration order.
+    let words = add(length, 63) / 64;
+    for i in range(words) {
+        let p = mul(i, 64);
+        let left = sub(length, p);
+        put(2000000, i, packed_mask(add(10000, p), if left < 64 { left } else { 64 }, 10))
+    };
+    write_span(16000000, mul(words, 8))
 }
 
 fn main() -> unit needs { native, args, fs, stdin, stdout } {
@@ -5152,7 +5220,8 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
     let back = checking && !front && (detail || all || equal(arg(sub(argc(), 1)), "--json"));
     if all { set(114, 1) };
     let flags = if detail { set(111, 1); 2 } else { if all { 2 } else { 1 } };
-    let first = if front { add(1, flags) } else { 1 };
+    let mapping = equal(arg(0), "build") && equal(arg(1), "--map");
+    let first = if mapping { set(122, 1); 3 } else { if front { add(1, flags) } else { 1 } };
     if front || back { set(26, first) };
     let building = equal(arg(0), "build") || cell(24) == 1;
     let explicit = building && equal(arg(sub(argc(), 2)), "--target");
@@ -5161,7 +5230,7 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
     } else {
         if back { sub(argc(), flags) } else { argc() }
     };
-    require(argc() == 0 || (checking && end > first) || (building && end >= 4 && equal(arg(sub(end, 2)), "-o")), "usage: oil build|model sources... -o destination [--target linux-x64|linux-arm64] or oil check [--json [--detail|--all]] sources...", 0);
+    require(argc() == 0 || (checking && end > first) || (building && end >= add(first, 3) && equal(arg(sub(end, 2)), "-o")), "usage: oil build [--map file]|model sources... -o destination [--target linux-x64|linux-arm64] or oil check [--json [--detail|--all]] sources...", 0);
     if explicit {
         let target = arg(add(end, 1));
         require(equal(target, "linux-x64") || equal(target, "linux-arm64"), "unsupported target", 0);
@@ -5177,7 +5246,11 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
         let count = if checking {
             sub(end, first)
         } else {
-            sub(end, 3)
+            sub(end, add(first, 2))
+        };
+        if mapping {
+            require(count <= 2048, "too many map inputs", 0);
+            require(len(arg(2)) != 0 && !equal(arg(2), arg(sub(end, 1))), "expected separate map path", 0)
         };
         // Large explicit bundles without imports retain the original limits.
         if count <= 2048 {
@@ -5221,6 +5294,10 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
         if building {
             let output = redirect(arg(sub(end, 1)), 1);
         };
-        write_image()
+        write_span(16000000, pc());
+        if mapping {
+            let map = redirect(arg(2), 2);
+            write_map()
+        }
     }
 }

@@ -1,0 +1,301 @@
+"""Independent map decoder and end-to-end checks, run by verify.sh."""
+from bisect import bisect_right
+from pathlib import Path
+from struct import pack, unpack_from
+import json
+import os
+import subprocess
+import sys
+
+sys.path.insert(0, "tests/targets")
+from check_elf import check_elf
+
+tmp = Path(sys.argv[1])
+host, other, emulator = sys.argv[2:]
+runners = {host: []}
+if emulator:
+    runners[other] = [emulator]
+compiler = tmp / f"oil-{host}"
+seed = Path("seeds") / f"oil-{host}"
+BASE = 0x400000
+MASK = (1 << 64) - 1
+
+
+def run(*args, status=0, data=b""):
+    p = subprocess.run(args, input=data, capture_output=True, timeout=60)
+    assert p.returncode == status, (args[:12], p.returncode, p.stderr[:512], p.stdout[:256])
+    if status == 2:
+        assert not p.stdout, (args[:12], p.stdout[:256])
+    else:
+        assert not p.stderr, (args[:12], p.stderr)
+    return p.stdout
+
+
+def query(*args, status=0):
+    results = [run(*runner, tmp / f"oaddr-{arch}", *args, status=status)
+               for arch, runner in runners.items()]
+    assert results[0] == results[-1]
+    return results[0]
+
+
+def build(tag, target, *sources):
+    """Compare mapped vs ordinary vs seed images, then both compiler CPUs."""
+    exe = tmp / f"{tag}-{target}"
+    side = exe.with_suffix(".map")
+    opts = ["--target", target]
+    run(compiler, "build", "--map", side, *sources, "-o", exe, *opts)
+    image = exe.read_bytes()
+    check_elf(image, target)
+    for cc, suffix in [(compiler, ".plain"), (seed, ".base")]:
+        output = exe.with_suffix(suffix)
+        run(cc, "build", *sources, "-o", output, *opts)
+        assert image == output.read_bytes()
+    if emulator:
+        guest = exe.with_suffix(".guest")
+        second = exe.with_suffix(".second")
+        run(emulator, tmp / f"oil-{other}", "build", "--map", second, *sources, "-o", guest, *opts)
+        assert image == guest.read_bytes() and side.read_bytes() == second.read_bytes()
+    return exe, side
+
+
+def escape(path):
+    return "".join(chr(c) if 32 <= c <= 126 and c != 92 else f"\\x{c:02x}"
+                   for c in os.fsencode(path))
+
+
+def decode(target, exe, side, paths):
+    image, raw = exe.read_bytes(), side.read_bytes()
+    parts = [path.read_bytes() for path in paths]
+    src = b"\0".join(parts)
+    magic, machine, length, fingerprint, size, files, funcs, points = unpack_from("<8s7Q", raw)
+    assert magic == b"oil.map1" and machine == unpack_from("<H", image, 18)[0]
+    assert (length, size, files) == (len(image), len(src), len(paths))
+    h = 14695981039346656037
+    for c in image:
+        h = ((h ^ c) * 1099511628211) & MASK
+    assert h == fingerprint
+    p, start = 64, 0
+    starts = []
+    for path, part in zip(paths, parts):
+        starts.append(start)
+        end, n = unpack_from("<QQ", raw, p)
+        p += 16
+        assert end == start + len(part) and raw[p:p+n] == os.fsencode(path)
+        start, p = end + 1, p + n
+
+    def where(off):
+        i = bisect_right(starts, off) - 1
+        line = 1 + src.count(b"\n", starts[i], off)
+        column = off - max(starts[i] - 1, src.rfind(b"\n", starts[i], off))
+        return f"{escape(paths[i])}:{line}:{column}"
+
+    symbols = []
+    for _ in range(funcs):
+        pc, off, n = unpack_from("<QQQ", raw, p)
+        p += 24
+        name = raw[p:p+n]
+        assert src[off:off+n] == name
+        symbols.append((pc, name.decode("ascii"), off))
+        p += n
+    marks = [unpack_from("<II", raw, p + 8*i) for i in range(points)]
+    p += 8 * points
+    bits = bytearray(8 * ((size + 63) // 64))
+    for off, c in enumerate(src):
+        if c == 10:
+            bits[off // 8] |= 1 << (off % 8)
+    assert bits == raw[p:]
+    # Every symbol must start and end in actual function code.
+    arm = target == "linux-arm64"
+    prologue = bytes.fromhex("fd7bbfa9fd030091ff0310d1" if arm else "554889e54881ec00020000")
+    epilogue = bytes.fromhex("bf030091fd7bc1a8c0035fd6" if arm else "c9c3")
+    functions, lines = [], []
+    j = 0
+    for i, (pc, name, off) in enumerate(symbols):
+        end = symbols[i+1][0] if i+1 < funcs else BASE + length
+        assert image.startswith(prologue, pc - BASE)
+        assert image[:end-BASE].endswith(epilogue)
+        functions.append((pc, end, name, where(off)))
+        while j < points and marks[j][0] < end:
+            at, source = marks[j]
+            assert pc < at and (not arm or at % 4 == 0)
+            lines.append((pc, at, name, where(off)))
+            pc, off = at, source
+            j += 1
+        lines.append((pc, end, name, where(off)))
+    assert j == points
+    for mode, rows in [("--functions", functions), ("--lines", lines)]:
+        expected = "".join(f"{a:#x}\t{b:#x}\t{name}\t{loc}\n" for a, b, name, loc in rows)
+        assert query(mode, "--image", exe, side) == expected.encode(), (exe.name, mode)
+    return functions, lines
+
+
+def boundaries(side, functions, lines):
+    starts = {name: pc for pc, end, name, loc in functions}
+    addresses, expected = [], []
+    for begin, end, name, loc in lines:
+        for pc in (begin, end - 1):
+            addresses.append(str(pc) if pc == begin else hex(pc).upper())
+            expected.append(f"{pc:#x}\t{name}+{pc-starts[name]:#x}\t{loc}\n")
+    assert query(side, *addresses) == "".join(expected).encode()
+    for pc in (0, BASE, BASE + 176, lines[0][0] - 1, lines[-1][1], MASK):
+        # A miss must neither suppress later answers nor borrow a neighboring row.
+        assert query(side, str(pc), addresses[0], status=1) == (
+            f"{pc:#x}\t??\t??:0:0\n" + expected[0]).encode()
+
+
+def call_target(target, image, pc):
+    p = pc - BASE
+    if target == "linux-x64":
+        assert image[p] == 0xe8
+        return pc + 5 + unpack_from("<i", image, p+1)[0]
+    word, = unpack_from("<I", image, p)
+    assert word >> 26 == 0b100101
+    return pc + (((word & 0x3ffffff) ^ 0x2000000) - 0x2000000) * 4
+
+
+def source(name, data):
+    path = tmp / name
+    path.write_bytes(data)
+    return path
+
+
+def reject_bad_maps(exe, side):
+    raw = side.read_bytes()
+    f = 80 + unpack_from("<Q", raw, 72)[0]
+    m = f + 24 + len("main")
+    broken = tmp / "corrupt.map"
+    for data in (b"", raw[:63], raw[:f-1], raw[:m-1], raw[:-1], raw + b"!"):
+        broken.write_bytes(data)
+        query("--lines", broken, status=2)
+    for offset, value in [(0, 0), (8, 7), (16, 0), (32, 4194305), (40, 2049), (48, 16385),
+                          (56, MASK), (64, MASK), (72, MASK), (f, BASE), (f+8, MASK),
+                          (f+16, MASK), (m, BASE), (m+8, unpack_from("<Q", raw, m)[0])]:
+        broken.write_bytes(raw[:offset] + pack("<Q", value) + raw[offset+8:])
+        query("--functions", broken, status=2)
+    image = exe.read_bytes()
+    for data in (image[:-1], image + b"x", image[:-1] + bytes([image[-1] ^ 1])):
+        broken.write_bytes(data)
+        query("--image", broken, "--lines", side, status=2)
+    for bad in ("", "-1", "0x", "0xg", "junk", "1.0", "0x10000000000000000", str(MASK+1)):
+        query(side, "0", bad, status=2)
+    for opts in ((), (side,), ("--lines", side, "0"), ("--functions", "--lines", side),
+                 ("--image",), ("--bad", side), (tmp / "missing", "0")):
+        query(*opts, status=2)
+
+
+# A retry after already emitting code in main must discard its first set
+# of rows. The import is physically last in the input but first in code.
+dep = source("dependency.oil", b"""// imported
+record Pair(left: u64, right: u64);
+fn base() -> u64 {
+    let p = Pair(8, 3);
+    Pair(left: 20, ..p).left
+}""")
+app = source("app.oil", """use dependency;
+fn idle() -> unit {}
+fn main() -> unit needs { stdout } {
+    let label = "λ"; write(label);
+    print(answer())
+}
+fn answer() -> u64 {
+    let a = base();
+    if a > 0 {
+        wrap_add(a, 22)
+    } else {
+        0
+    }
+}
+""".encode())
+# Empty files, a function split across inputs, unusual path bytes, CRLF
+# and LFs on either side of the 64-byte index boundary.
+empty = source("empty.oil", b"")
+first = source("part 1.oil", b"//" + b"x"*61 + b"\n\nfn main()->unit needs { stdout } {")
+last = source("part\t2\n\\λ.oil", b"\tprint(1);\r\n" + b" "*130 + b"print(2) }")
+blank = source("blank.oil", b"fn main()->unit{}")
+simple = source("simple.oil", b"fn main()->unit needs{stdout}{print(1);print(2)}")
+for target in [host, other]:
+    exe, side = build("app", target, app)
+    if target in runners:
+        assert run(*runners[target], exe) == "λ42\n".encode()
+    functions, rows = decode(target, exe, side, [app, dep])
+    boundaries(side, functions, rows)
+    assert [r[2] for r in functions] == ["base", "idle", "answer", "main"]
+    assert [r[3].rsplit(":", 2)[1:] for r in rows] == [
+        ["3", "4"], ["4", "5"], ["5", "5"], ["2", "4"], ["7", "4"], ["8", "5"],
+        ["9", "5"], ["10", "9"], ["12", "9"], ["3", "4"], ["4", "5"], ["4", "23"], ["5", "5"]]
+    assert call_target(target, exe.read_bytes(), rows[5][0]) == functions[0][0]
+    assert call_target(target, exe.read_bytes(), rows[-1][0]) == functions[2][0]
+    for tag, files in [("parts", [empty, first, empty, last, empty]),
+                       ("empty", [blank]), ("two", [simple])]:
+        exe, side = build(tag, target, *files)
+        functions, rows = decode(target, exe, side, files)
+        boundaries(side, functions, rows)
+    reject_bad_maps(exe, side)
+    # Exercise statements inside a generic update and guarded match arms.
+    for feature, fixture in (("generic-records", "updates"), ("match-guards", "order")):
+        path = Path("tests") / feature / "pass" / f"{fixture}.oil"
+        exe, side = build(feature, target, path)
+        functions, rows = decode(target, exe, side, [path])
+        boundaries(side, functions, rows)
+    exe, side = build("self", target, Path("oil.oil"))
+    assert exe.read_bytes() == (tmp / f"oil-{target}").read_bytes()
+    functions, rows = decode(target, exe, side, [Path("oil.oil")])
+    print(f"{target} verified {len(functions)} compiler functions and {len(rows)} source ranges")
+
+query("--image", tmp / f"app-{host}", "--lines", tmp / f"app-{other}.map", status=2)
+# The reader must not need to reopen any source.
+app.unlink()
+dep.unlink()
+query("--lines", tmp / f"app-{host}.map")
+
+# Normal stdin and check modes and exclusive file creation.
+assert run(compiler, data=blank.read_bytes()) == run(seed, data=blank.read_bytes())
+assert run(compiler, "check", "--json", blank) == run(seed, "check", "--json", blank)
+bad = source("error.oil", b"fn main()->unit{missing()}")
+out = tmp / "should-not-exist"
+side = tmp / "should-not-exist.map"
+for args in [(side, bad), (side,), (out, blank), ("", blank)]:
+    run(compiler, "build", "--map", *args, "-o", out, status=2)
+    assert not out.exists() and not side.exists()
+run(compiler, "build", "--map", side, blank, "-o", blank, status=2)
+assert not side.exists()
+run(compiler, "build", "--map", blank, blank, "-o", out, status=2)
+assert out.exists() and blank.read_bytes() == b"fn main()->unit{}"
+print("Verified forward calls, imports, source boundaries, split functions, malformed maps and image mismatches")
+
+# Exercise actual compiler and reader budgets without printing 200k rows.
+# A mapped build shares the token arena with one row per statement.
+
+head = b"fn x()->unit{}fn y(n:u64)->unit{}fn main()->unit{"
+budget = source("budget.oil", head + b"}")
+slots = json.loads(run(compiler, "check", "--json", budget))["tokenSlots"]
+calls, extra = divmod(1048576 - slots, 5)
+for i in (0, 1):
+    payload = b"x();"*(calls-extra-i) + b"y(0);"*(extra+i)
+    budget.write_bytes(head + payload + b"}")
+    image, side = tmp / f"budget-{i}", tmp / f"budget-{i}.map"
+    run(compiler, "build", "--map", side, budget, "-o", image, status=i*2)
+    if i:
+        assert not image.exists() and not side.exists()
+        run(compiler, "build", budget, "-o", image)
+    else:
+        assert unpack_from("<Q", side.read_bytes(), 56)[0] == calls
+        query("--image", image, "--functions", side)
+
+# Empty inputs still contribute separators. Check the last legal module
+# ID, then one past it. The second probe must fail before any output.
+for count in (2048, 2049):
+    image, side = tmp / f"files-{count}", tmp / f"files-{count}.map"
+    run(compiler, "build", "--map", side, *([empty]*(count-1)), blank, "-o", image,
+        status=0 if count == 2048 else 2)
+    if count == 2048:
+        assert query("--functions", side).endswith(f"{escape(blank)}:1:4\n".encode())
+    else:
+        assert not image.exists() and not side.exists()
+
+tail = b"fn main()->unit{\n}\n"
+full = source("full.oil", b"\n"*(4194304-len(tail)) + tail)
+image, side = tmp / "full", tmp / "full.map"
+run(compiler, "build", "--map", side, full, "-o", image)
+assert query("--functions", side).endswith(f"{escape(full)}:{4194305-len(tail)}:4\n".encode())
+print("Verified 4 MiB input, 2,048 files and the exact 1,048,576-slot token plus statement budget")

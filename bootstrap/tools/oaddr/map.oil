@@ -1,0 +1,239 @@
+// Read oil.map1 as packed bytes. File and function indexes store sorted
+// keys separately from pointers to the variable-length records in the map.
+// Cells 1024/4096 start the two file tables, 8192/24576 the function
+// tables and 65536/131072 the LF prefix indexes. The map starts at 8 MiB.
+record Index(files: u64, functions: u64, points: u64, marks: u64, lines: u64, end: u64, machine: u64, hash: u64);
+record Location(file: u64, line: u64, column: u64);
+
+fn set(i: u64, v: u64) -> unit needs { native } {
+    let saved = put_cell(i, v);
+}
+
+fn fail(message: bytes) -> unit needs { native, stderr } {
+    let sent = write_error(message);
+    process_exit(2)
+}
+
+fn valid(okay: bool) -> unit needs { native, stderr } {
+    if !okay { fail("oaddr: invalid or truncated map\n") }
+}
+
+fn open_input(path: bytes) -> unit needs { native, fs, stdin, stderr } {
+    match redirect_input(path) {
+        ok(fd) {}
+        err(code) { let ignored = fault("oaddr: cannot open input, errno", code); }
+    }
+}
+
+fn read_block(start: u64, size: u64) -> u64 needs { native, stdin, stderr } {
+    match packed_read(start, size) {
+        ok(n) { n }
+        err(code) { let ignored = fault("oaddr: cannot read input, errno", code); 0 }
+    }
+}
+
+// The last 24 MiB of the workspace hold the map. All declared lengths
+// are checked against the remaining input before advancing the cursor.
+fn load_map(path: bytes) -> unit needs { native, fs, stdin, stderr } {
+    open_input(path);
+    set(0, 8388608);
+    set(1, 8388608);
+    while cell(1) < 33554432 {
+        let n = read_block(cell(1), wrap_sub(33554432, cell(1)));
+        if n == 0 { break };
+        set(1, wrap_add(cell(1), n))
+    };
+    if cell(1) == 33554432 && read_block(4096, 1) != 0 { fail("oaddr: map exceeds 24 MiB\n") }
+}
+
+fn take(size: u64) -> u64 needs { native, stderr } {
+    let p = cell(0);
+    valid(size <= wrap_sub(cell(1), p));
+    set(0, wrap_add(p, size));
+    p
+}
+
+fn word() -> u64 needs { native, stderr } { packed_word(take(8)) }
+
+// Return the count of keys <= value. File and function keys occupy whole
+// cells. Unaligned statement rows also store a source offset in the high bits.
+fn upper(base: u64, n: u64, value: u64) -> u64 needs { native } {
+    set(2, 0);
+    set(3, n);
+    while cell(2) < cell(3) {
+        let mid = wrap_add(cell(2), cell(3)) / 2;
+        let key = packed_word(wrap_add(base, wrap_mul(mid, 8))) & 4294967295;
+        if key > value { set(3, mid) } else { set(2, wrap_add(mid, 1)) }
+    };
+    cell(2)
+}
+
+fn file_start(i: u64) -> u64 needs { native } { cell(wrap_add(1024, i)) }
+fn file_row(i: u64) -> u64 needs { native } { cell(wrap_add(4096, i)) }
+fn function_start(i: u64) -> u64 needs { native } { cell(wrap_add(8192, i)) }
+fn function_row(i: u64) -> u64 needs { native } { cell(wrap_add(24576, i)) }
+fn function_end(index: Index, i: u64) -> u64 needs { native } {
+    if wrap_add(i, 1) == index.functions { index.end } else { function_start(wrap_add(i, 1)) }
+}
+fn point(index: Index, i: u64) -> u64 needs { native } {
+    packed_word(wrap_add(index.marks, wrap_mul(i, 8)))
+}
+fn point_start(index: Index, i: u64) -> u64 needs { native } { point(index, i) & 4294967295 }
+fn file_id(index: Index, off: u64) -> u64 needs { native } {
+    wrap_sub(upper(wrap_mul(1024, 8), index.files, off), 1)
+}
+
+// Each 64-byte source block gets the count of earlier LFs and the byte
+// after the most recent one. A partial block needs just one masked word.
+fn index_lines(base: u64, size: u64) -> unit needs { native, stderr } {
+    let all = fold bit in range(64) with mask = 0 {
+        set(wrap_add(128, bit), mask);
+        wrap_mul(mask, 2) | 1
+    };
+    set(4, 0);
+    set(5, 0);
+    for i in range(wrap_add(size, 63) / 64) {
+        let bits = packed_word(wrap_add(base, wrap_mul(i, 8)));
+        set(wrap_add(65536, i), cell(4));
+        set(wrap_add(131072, i), cell(5));
+        set(4, wrap_add(cell(4), count_ones(bits)));
+        if bits != 0 {
+            set(5, wrap_sub(wrap_mul(wrap_add(i, 1), 64), leading_zeros(bits)))
+        }
+    };
+    valid(cell(5) <= size)
+}
+
+fn earlier(index: Index, off: u64) -> u64 needs { native } {
+    packed_word(wrap_add(index.lines, wrap_mul(off / 64, 8))) & cell(wrap_add(128, off % 64))
+}
+
+fn lines_before(index: Index, off: u64) -> u64 needs { native } {
+    wrap_add(cell(wrap_add(65536, off / 64)), count_ones(earlier(index, off)))
+}
+
+fn location(index: Index, off: u64) -> Location needs { native } {
+    let file = file_id(index, off);
+    let start = file_start(file);
+    let line = wrap_add(1, wrap_sub(lines_before(index, off), lines_before(index, start)));
+    let mask = earlier(index, off);
+    let last = if mask == 0 { cell(wrap_add(131072, off / 64)) } else {
+        wrap_sub(wrap_mul(wrap_add(off / 64, 1), 64), leading_zeros(mask))
+    };
+    let column = wrap_add(1, wrap_sub(off, if last < start { start } else { last }));
+    Location(file, line, column)
+}
+
+// A location must refer to a byte inside a file, never a separator or LF.
+fn check_location(index: Index, off: u64, width: u64) -> unit needs { native, stderr } {
+    let end = packed_word(file_row(file_id(index, off)));
+    valid(off < end && width <= wrap_sub(end, off));
+    let last = wrap_sub(wrap_add(off, width), 1);
+    let bits = packed_word(wrap_add(index.lines, wrap_mul(last / 64, 8)));
+    valid(lines_before(index, off) == lines_before(index, last) &&
+        (bits & wrap_add(cell(wrap_add(128, last % 64)), 1)) == 0)
+}
+
+fn read_files(count: u64, size: u64) -> unit needs { native, stderr } {
+    let total = fold i in range(count) with start = 0 {
+        set(wrap_add(1024, i), start);
+        set(wrap_add(4096, i), cell(0));
+        let end = word();
+        let length = word();
+        valid(end >= start && end <= size && length > 0 && length <= 4095);
+        let path = take(length);
+        valid(packed_count(path, length, 0) == 0);
+        wrap_add(end, 1)
+    };
+    valid(total == wrap_add(size, 1))
+}
+
+fn read_functions(count: u64, end: u64, arm: bool) -> unit needs { native, stderr } {
+    let last = fold i in range(count) with previous = 4194480 {
+        set(wrap_add(24576, i), cell(0));
+        let address = word();
+        valid(address > previous && address < end && (!arm || address % 4 == 0));
+        set(wrap_add(8192, i), address);
+        let off = word();
+        let length = word();
+        valid(length > 0 && length <= 4194304);
+        let name = take(length);
+        for j in range(length) {
+            let c = packed_get(wrap_add(name, j));
+            valid(c == 95 || wrap_sub(c | 32, 97) < 26 || (j > 0 && wrap_sub(c, 48) < 10))
+        };
+        address
+    };
+}
+
+fn check_ranges(index: Index, arm: bool) -> unit needs { native, stderr } {
+    let prologue = if arm { 12 } else { 11 };
+    let epilogue = if arm { 12 } else { 2 };
+    set(6, 0);
+    for i in range(index.functions) {
+        let row = function_row(i);
+        check_location(index, packed_word(wrap_add(row, 8)), packed_word(wrap_add(row, 16)));
+        let end = function_end(index, i);
+        set(7, wrap_add(function_start(i), prologue));
+        valid(wrap_add(cell(7), epilogue) <= end);
+        while cell(6) < index.points && point_start(index, cell(6)) < end {
+            let pc = point_start(index, cell(6));
+            valid(pc >= cell(7) && pc <= wrap_sub(end, epilogue) && (!arm || pc % 4 == 0));
+            check_location(index, point(index, cell(6)) / 4294967296, 1);
+            set(7, wrap_add(pc, 1));
+            set(6, wrap_add(cell(6), 1))
+        }
+    };
+    valid(cell(6) == index.points)
+}
+
+fn parse_map() -> Index needs { native, stderr } {
+    valid(word() == 3562454426808248687); // oil.map1
+    let machine = word();
+    let length = word();
+    let hash = word();
+    let size = word();
+    let files = word();
+    let functions = word();
+    let points = word();
+    let arm = machine == 183;
+    valid((arm || machine == 62) && length > 176 && length <= 16777216 && (!arm || length % 4 == 0));
+    valid(size > 0 && size <= 4194304 && files > 0 && files <= 2048);
+    valid(functions > 0 && functions <= 16384 && points <= 1048576);
+    let end = wrap_add(4194304, length);
+    read_files(files, size);
+    read_functions(functions, end, arm);
+    let marks = take(wrap_mul(points, 8));
+    let lines = take(wrap_mul(wrap_add(size, 63) / 64, 8));
+    valid(cell(0) == cell(1));
+    index_lines(lines, size);
+    let index = Index(files, functions, points, marks, lines, end, machine, hash);
+    check_ranges(index, arm);
+    index
+}
+
+// Optional image verification streams through a separate 64 KiB buffer.
+fn check_image(index: Index, path: bytes) -> unit needs { native, fs, stdin, stderr } {
+    open_input(path);
+    let length = wrap_sub(index.end, 4194304);
+    set(8, 0);
+    set(9, 14695981039346656037);
+    while cell(8) <= length {
+        let n = read_block(2097152, 65536);
+        if n == 0 { break };
+        // Keep ELF identification, type and machine even on short reads.
+        if cell(8) < 20 {
+            let need = wrap_sub(20, cell(8));
+            let saved = packed_copy(wrap_add(4096, cell(8)), 2097152, if n < need { n } else { need });
+        };
+        let hash = fold i in range(n) with h = cell(9) {
+            wrap_mul(h ^ packed_get(wrap_add(2097152, i)), 1099511628211)
+        };
+        set(9, hash);
+        set(8, wrap_add(cell(8), n))
+    };
+    if cell(8) != length || cell(9) != index.hash || packed_word(4096) != 282584257676671 ||
+        (packed_word(4112) & 4294967295) != (wrap_mul(index.machine, 65536) | 2) {
+        fail("oaddr: image does not match map\n")
+    }
+}

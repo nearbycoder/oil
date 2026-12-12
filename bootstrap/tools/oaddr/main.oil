@@ -1,0 +1,174 @@
+// Resolve executable virtual addresses, not file offsets. Validate the
+// complete query before printing even the first result.
+fn usage() -> bytes {
+    "Usage: oaddr [--image EXE] [--functions | --lines] [--] MAP [ADDRESS ...]\n"
+}
+
+fn address(text: bytes) -> u64 needs { native, stderr } {
+    let length = len(text);
+    let hex = byte_or(text, 0, 0) == 48 && (byte_or(text, 1, 0) | 32) == 120;
+    let base = if hex { 16 } else { 10 };
+    let first = if hex { 2 } else { 0 };
+    if length <= first || length > (if hex { 18 } else { 20 }) {
+        fail("oaddr: expected a decimal or 0x address\n")
+    };
+    fold i in range(wrap_sub(length, first)) with value = 0 {
+        let c = byte_or(text, wrap_add(first, i), 0);
+        let d = if wrap_sub(c, 48) < 10 { wrap_sub(c, 48) } else {
+            if wrap_sub(c | 32, 97) < 6 { wrap_sub(c | 32, 87) } else { 16 }
+        };
+        if d >= base { fail("oaddr: invalid address digit\n") };
+        if !hex && (value > 1844674407370955161 || (value == 1844674407370955161 && d > 5)) {
+            fail("oaddr: address overflow\n")
+        };
+        wrap_add(wrap_mul(value, base), d)
+    }
+}
+
+fn digit(n: u64) -> u64 { byte_or("0123456789abcdef", n & 15, 0) }
+
+fn hex(n: u64) -> unit needs { native, stdout } {
+    set(10, n);
+    set(11, 274);
+    while cell(10) != 0 || cell(11) == 274 {
+        set(11, wrap_sub(cell(11), 1));
+        set(cell(11), digit(cell(10)));
+        set(10, cell(10) / 16)
+    };
+    let p = wrap_sub(cell(11), 2);
+    set(p, 48);
+    set(wrap_add(p, 1), 120);
+    let sent = write_cells(p, wrap_sub(274, p));
+}
+
+fn send(p: u64, n: u64) -> unit needs { native, stdout } {
+    match packed_write(p, n) {
+        ok(count) {}
+        err(code) { process_exit(2) }
+    }
+}
+
+// Keep one TSV row per result even for unusual Linux filenames. Backslash
+// and bytes outside printable ASCII are encoded as \xHH, reversibly.
+fn path(row: u64) -> unit needs { native, stdout } {
+    let start = wrap_add(row, 16);
+    let length = packed_word(wrap_add(row, 8));
+    let remaining = fold i in range(length) with first = start {
+        let p = wrap_add(start, i);
+        let c = packed_get(p);
+        if c < 32 || c > 126 || c == 92 {
+            if first < p { send(first, wrap_sub(p, first)) };
+            write("\\x");
+            let hi = emit_byte(digit(c / 16));
+            let lo = emit_byte(digit(c));
+            wrap_add(p, 1)
+        } else { first }
+    };
+    let end = wrap_add(start, length);
+    if remaining < end { send(remaining, wrap_sub(end, remaining)) }
+}
+
+fn name(row: u64) -> unit needs { native, stdout } {
+    send(wrap_add(row, 24), packed_word(wrap_add(row, 16)))
+}
+
+fn source(index: Index, off: u64) -> unit needs { native, stdout } {
+    let place = location(index, off);
+    write("\t");
+    path(file_row(place.file));
+    write(":");
+    write(place.line);
+    write(":");
+    print(place.column)
+}
+
+fn lookup(index: Index, pc: u64) -> bool needs { native, stdout } {
+    hex(pc);
+    write("\t");
+    let next = upper(wrap_mul(8192, 8), index.functions, pc);
+    if next == 0 || pc >= index.end {
+        print("??\t??:0:0");
+        false
+    } else {
+        let i = wrap_sub(next, 1);
+        let row = function_row(i);
+        let start = function_start(i);
+        name(row);
+        write("+");
+        hex(wrap_sub(pc, start));
+        let after = upper(index.marks, index.points, pc);
+        let prev = wrap_sub(after, 1);
+        // Don't carry the previous function's last statement through
+        // the next prologue, or into functions with no statements.
+        let off = if after != 0 && point_start(index, prev) >= start {
+            point(index, prev) / 4294967296
+        } else { packed_word(wrap_add(row, 8)) };
+        source(index, off);
+        true
+    }
+}
+
+fn interval(index: Index, row: u64, begin: u64, end: u64, off: u64) -> unit needs { native, stdout } {
+    hex(begin);
+    write("\t");
+    hex(end);
+    write("\t");
+    name(row);
+    source(index, off)
+}
+
+fn listing(index: Index, lines: bool) -> unit needs { native, stdout } {
+    set(12, 0);
+    for i in range(index.functions) {
+        let row = function_row(i);
+        let end = function_end(index, i);
+        set(13, function_start(i));
+        set(14, packed_word(wrap_add(row, 8)));
+        if lines {
+            while cell(12) < index.points && point_start(index, cell(12)) < end {
+                let pc = point_start(index, cell(12));
+                interval(index, row, cell(13), pc, cell(14));
+                set(13, pc);
+                set(14, point(index, cell(12)) / 4294967296);
+                set(12, wrap_add(cell(12), 1))
+            }
+        };
+        interval(index, row, cell(13), end, cell(14))
+    }
+}
+
+fn main() -> unit needs { args, fs, native, stdin, stderr, stdout } {
+    if argc() == 1 && equal(arg(0), "--help") {
+        write(usage());
+        print("Look up decimal or 0x virtual addresses. Listings show half-open ranges.");
+        process_exit(0)
+    };
+    // 16 is the argument cursor, 17 the optional executable argument,
+    // 18 selects listing mode. A literal -- ends option parsing.
+    while cell(16) < argc() && byte_or(arg(cell(16)), 0, 0) == 45 {
+        let option = arg(cell(16));
+        set(16, wrap_add(cell(16), 1));
+        if equal(option, "--") { break };
+        if equal(option, "--image") && cell(17) == 0 {
+            set(17, cell(16));
+            set(16, wrap_add(cell(16), 1))
+        } else {
+            let mode = if equal(option, "--functions") { 1 } else { if equal(option, "--lines") { 2 } else { 0 } };
+            if mode == 0 || cell(18) != 0 { fail(usage()) };
+            set(18, mode)
+        }
+    };
+    let first = wrap_add(cell(16), 1);
+    if first > argc() || ((first == argc()) != (cell(18) != 0)) { fail(usage()) };
+    let queries = wrap_sub(argc(), first);
+    for i in range(queries) { let checked = address(arg(wrap_add(first, i))); };
+    load_map(arg(cell(16)));
+    let index = parse_map();
+    if cell(17) != 0 { check_image(index, arg(cell(17))) };
+    if cell(18) != 0 { listing(index, cell(18) == 2) } else {
+        let all = fold i in range(queries) with known = true {
+            lookup(index, address(arg(wrap_add(first, i)))) && known
+        };
+        if !all { process_exit(1) }
+    }
+}
