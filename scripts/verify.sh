@@ -40,6 +40,7 @@ for suite in lexing forward imports module-graph ranges try services optim recor
 done
 bootstrap/tests/record-options/verify.sh
 bootstrap/tests/container-updates/verify.sh
+python3 -IB bootstrap/tests/native-arrays/verify.py
 bootstrap/tests/obligations/verify.sh --exact
 bootstrap/tests/layout/verify.sh
 python3 -IB bootstrap/tests/narrow/verify.py
@@ -51,6 +52,7 @@ bootstrap/tests/private-functions/verify.sh
 bootstrap/tests/private-graph/verify.sh
 bootstrap/tests/tile-project/verify.sh
 bootstrap/tests/loan-views/verify.sh
+bootstrap/tests/borrow-conflicts/verify.sh
 bootstrap/tests/fold-truth/verify.sh
 bootstrap/tests/index-reads/verify.sh
 bootstrap/tests/ordered-sub/verify.sh

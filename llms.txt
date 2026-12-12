@@ -47,6 +47,8 @@ Use --must-use and --strict-borrows before paths on check or build.
 Read every result on each path, including before a helper call that can
 exit the process. Mark an intentional local discard with
 `let _discard_REASON = expr;`. Strict borrows track aliases of a loan.
+Pass distinct origins if a callee borrows one parameter while mutating
+another. This constraint follows direct calls, wrappers and fold state.
 Raw writes and independently formed overlapping views can bypass checks.
 Build with --reachable to omit functions unreachable from main and exports.
 The compiler still checks every function. Use --map FILE for source spans.
@@ -182,11 +184,15 @@ Use for i in range(n) or while condition for unit loops. break and continue
 target the nearest loop and cannot cross folds or pending operands.
 A fold carries state, e.g. fold i in range(3) with n = 0 { sat_add(n,i) }.
 
-For fixed arrays use the separate bootstrap/tools/oarray lowerer before
-checking. See bootstrap/examples/loadout for option elements and
-bootstrap/tools/oarray/records.oil for nongeneric record elements. Static
-protocols also require lowering with bootstrap/tools/oprotocol.
-Direct native parsing of either extension is unavailable.
+Native immutable arrays hold one through eight u64 values.
+    fn second(a: [u64; 2]) -> u64 { a[1] }
+    fn answer() -> u64 { second([10, 42]) }
+Length is part of the type. Indices start at zero and use literals, module
+constants or checked constant arithmetic. Reads have full u64 bounds.
+A local variable cannot index an array. Lower dynamic reads, updates,
+options or nongeneric record elements with bootstrap/tools/oarray first.
+See bootstrap/examples/loadout and bootstrap/examples/packet-log.
+Static protocols also require lowering with bootstrap/tools/oprotocol.
 
 Text and binary data
 

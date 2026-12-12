@@ -164,11 +164,19 @@ The self-build requires only a seed, Oil source and a Linux kernel.
   record fields and the payloads of [`result<T, E>`](tests/parametric/).
   Each concrete type argument is `u64`, `bool`, `bytes` or an ordinary
   `slice`. Annotate a local result if a constructor leaves one side unknown.
+* [Fixed arrays](tests/native-arrays/) hold one through eight unsigned
+  words. For example, `fn first(a: [u64; 2]) -> u64 { a[0] }` accepts
+  `first([42, 7])`. A length or index can use module constants and checked
+  constant arithmetic. Use [oarray](tools/oarray/) for dynamic reads,
+  updates, option elements or records.
 * [Read-only borrows](tests/borrows/) use `borrow data = buffer;` or
   `fn size(borrow data: slice) -> u64 { slice_len(data) }`. The checker
   follows aliases and subslices and rejects writes or escapes through
-  the loan. Separate mutable aliases and direct workspace writes remain
-  possible. [oloan](tools/oloan/) checks for potential writes through aliases.
+  the loan. With `--strict-borrows`, [direct calls](tests/borrow-conflicts/)
+  cannot pass a common tracked origin to two parameters if the function
+  borrows one and might write through the other at the same time. Raw writes
+  and independent overlapping descriptors remain possible. [oloan](tools/oloan/)
+  checks for potential writes through aliases.
 * Declare up to 2,048 [unsigned constants](tests/const/) after imports
   and before functions. They use `u64` with optional bounds. Initializers
   and range endpoints accept checked arithmetic on literals and earlier constants.

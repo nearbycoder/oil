@@ -124,14 +124,17 @@ The workflow below assumes the Linux checkout unless a tool lists another host.
 - Declare transitive effects. Match both result arms or propagate the same
   error type with `try`. Account for early exits before cleanup. Use
   `--must-use` and `--strict-borrows` where supported. Strict checking follows
-  known origins. Independent overlapping slices and raw workspace writes
-  can still alias.
+  known origins. If a helper borrows one parameter while writing through
+  another, pass [distinct origins](bootstrap/tests/borrow-conflicts/README.md).
+  Independent overlapping slices and raw workspace writes can still alias.
 - On Linux, use `if end > start { 42 / (end - start) } else { 0 }` with
   the same unsigned locals. A weak `>=` guard admits zero. Choose signed
   types explicitly and handle out-of-range input.
-- Lower [arrays](bootstrap/tools/oarray/README.md) or [protocols](bootstrap/tools/oprotocol/README.md)
-  with their separate Oil tools before compiling. Short arrays can hold
-  options or nongeneric records. Check the word limit for each operation.
+- On Linux and Apple silicon, use [native fixed arrays](bootstrap/tests/native-arrays/README.md)
+  for one to eight unsigned words. `let a: [u64; 2] = [10, 32];` allows
+  `a[1]`. Use a literal or module constant for the index. Lower dynamic
+  reads, updates and arrays of options or records with [oarray](bootstrap/tools/oarray/README.md).
+  [Protocols](bootstrap/tools/oprotocol/README.md) also require lowering.
 - Keep [model replay](bootstrap/models/README.md) revisions stable across
   fixes. Bump the revision when the meaning of events changes.
 - Start from a working [HTTP service with persistent storage](bootstrap/examples/notes/README.md),

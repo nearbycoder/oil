@@ -2,8 +2,10 @@
 
 `oarray` is an opt-in, freestanding Oil-to-Oil prototype for short,
 fixed-size value arrays. It reads one program on stdin, checks it, and
-writes ordinary Oil to stdout. **The checked-in seeds do not parse the
-array syntax.** Compile the lowered source with an existing Linux seed.
+writes ordinary Oil to stdout. The [native compiler](../../tests/native-arrays/)
+can already build `[u64; N]` literals and constant reads for lengths 1–8.
+Use this tool for additional element types, dynamic reads and updates.
+Compile the lowered source with an existing Linux seed.
 
 ## Run the examples
 

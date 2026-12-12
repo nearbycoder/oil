@@ -18,7 +18,7 @@ one ASCII digit. Every run starts from the same partial inventory.
 ## Run
 
 **Transform [main.oil](main.oil) with [oarray](../../tools/oarray/) first.**
-The checked-in seeds cannot parse the array syntax. From the repository
+The native array subset lacks option elements. From the repository
 root in Bash on Linux x64 or ARM64, run
 
 ```bash
