@@ -483,6 +483,14 @@ def test_expressions():
     print(f"{ARCH}: expressions, pipelines, bindings, collection operators and invalid programs passed")
 
 
+def test_string_operators():
+    compare(b'-1.5 -0.01 0 0.99 1 1.9 2.5 3e1', "-c", r'["水\u0000" * ., . * "xy"]')
+    compare(b"", "-nc", '["" * infinite, "a" * -infinite, "x" * nan, (try ("x" * 1e99) catch .)]')
+    compare(b"", "-nc", r'["a::b::::" / "::", "é💧" / "", "" / "x", "a\u0000b" / "\u0000"]')
+    compare(b'{"s":"a:b:"}', "-c", '.s *= 2 | .s /= ":"')
+    compare(b'null', "-c", '[try ("x" * "y") catch false, try ("s" / 1) catch false]')
+
+
 def test_arithmetic():
     rng = random.Random(4590)
     pairs = [
@@ -816,6 +824,7 @@ if __name__ == "__main__":
     test_filter_errors()
     test_examples()
     test_expressions()
+    test_string_operators()
     test_arithmetic()
     test_reachable()
     test_pipe()

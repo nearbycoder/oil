@@ -111,6 +111,11 @@ for scalar operations, conversions, UTC dates and output formats. The
 [regular expression tests](tests/regex.py) cover matching, captures and
 substitutions with arbitrary replacement filters.
 
+Use `*` to repeat a string in either operand order. A negative count
+produces null and a positive fraction truncates toward zero. String `/`
+splits on a literal delimiter, with `""` selecting Unicode code points.
+For example, `"a,b," * 2 / ","` returns `["a","b","a","b",""]`.
+
 The evaluator uses bounded stacks for syntax and execution. General filters
 materialize intermediate results in the arena. A raw path can process an
 unbounded stream of small objects. Explicit `inputs`, including the summary
