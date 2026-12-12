@@ -7,9 +7,9 @@ separators or trailing newlines.
 
 ## Run on Linux
 
-From the repository root in Bash, build the current [native compiler](../../oil.oil)
-in a temporary directory. Older seeds can build this compiler but may
-lack `array_get`. Compile [main.oil](main.oil) directly.
+From the repository root in Bash, use a [Linux compiler](../../README.md)
+with [checked array reads](../../tests/array-get/) to compile
+[main.oil](main.oil) directly.
 
 ```bash
 (
@@ -22,9 +22,9 @@ lack `array_get`. Compile [main.oil](main.oil) directly.
     trap 'rm -rf -- "$tmp"' EXIT
     flags=(--must-use --strict-borrows)
     src=bootstrap/examples/event-counts/main.oil
-    "bootstrap/seeds/oil-$target" build "${flags[@]}" bootstrap/oil.oil -o "$tmp/oil"
-    "$tmp/oil" check --json --all "${flags[@]}" "$src"
-    "$tmp/oil" build "${flags[@]}" "$src" -o "$tmp/counts"
+    oil=bootstrap/seeds/oil-$target
+    "$oil" check --json --all "${flags[@]}" "$src"
+    "$oil" build "${flags[@]}" "$src" -o "$tmp/counts"
     printf '\x07\x00\x07\x03\x07\x00' | "$tmp/counts"
 )
 ```
