@@ -32,7 +32,7 @@ def verify(temp, command, emulator, other):
         (b"record point(x:u64);", "invalid_record_name"),
         (b"record Point();", "expected_field"),
         (b"record Point(x:u64,x:bool);", "duplicate_field"),
-        (b"record Item<T>(key:T,x:option<T>);", "expected_option_payload"),
+        (b"record Item<T>(key:T,x:option<U>);", "expected_option_payload"),
         (b"record Item(x:option<u8>);", "expected_option_payload"),
         (b"record Item(x:option<i64>);", "unsupported_signed_payload"),
         (b"record Item(n:i16,x:option<i8>);", "unsupported_signed_payload"),
@@ -110,6 +110,13 @@ def verify(temp, command, emulator, other):
     row, = invoke(src, 1)["diagnostics"]
     assert row["code"] == "variant-payload" and row["actual"] == "bool"
     assert not invoke(src.replace(b"bool,bool,bool,bool", b"bool,bool,u64,bool"), 0)["diagnostics"]
+    # Each enclosing field takes its payload from the projection just
+    # completed. Do not recursively restart inference on the inner call.
+    nested = b"Box(" * 8190 + b"some(false)" + b").v" * 8190
+    src = (b"record Box<T>(v:option<T>);enum Tag{N(u64)}fn f()->Tag{match " + nested +
+           b"{some(x){Tag.N(x)}none{Tag.N(0)}}}")
+    row, = invoke(src, 1)["diagnostics"]
+    assert row["code"] == "variant-payload" and row["actual"] == "bool"
     # The innermost constructor reaches the delimiter limit. Result
     # summaries propagate out through every arm without recursive calls.
     chain = b"if true{ok(0)}else{" * 8190 + b"err(1)" + b"}" * 8190

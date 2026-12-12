@@ -61,9 +61,11 @@ fn explained_discard(i: u64) -> bool needs { native } {
         }
 }
 
-// Option kinds use 128 plus the scalar payload (zero if unknown).
-// Their possible range is disjoint from both result dispositions.
-fn option_kind(kind: u64) -> bool { kind >= 128 && kind <= 131 }
+// The low two bits hold a scalar payload, zero if unknown. Unlike an
+// unresolved option, bare none can take its type from the other arm.
+fn absent_option_kind() -> u64 { 132 }
+fn option_kind(kind: u64) -> bool { kind >= 128 && kind <= absent_option_kind() }
+fn option_with_payload(t: u64) -> u64 { if t <= 3 { 128 | t } else { 128 } }
 
 fn discard_rule(kind: u64) -> u64 {
     if kind == 0 { 0 } else { if option_kind(kind) { discarded_option() } else { discarded_result() } }
@@ -120,7 +122,9 @@ fn block_result(close: u64) -> u64 needs { native } {
 fn join_results(left: u64, right: u64) -> u64 {
     if left == 0 || right == 0 || option_kind(left) != option_kind(right) { 0 } else {
         if option_kind(left) {
-            if left == right { left } else { 128 }
+            if left == right || right == absent_option_kind() { left } else {
+                if left == absent_option_kind() { right } else { 128 }
+            }
         } else {
             // Only uniformly best-effort writes stay in the strict category.
             if left == 1048576 && right == 1048576 { 1048576 } else { 64 }
@@ -251,7 +255,9 @@ fn branch_result(i: u64, close: u64) -> u64 needs { native } {
 fn declared_option(t: u64) -> u64 needs { native } {
     let payload = wrap_add(t, 2);
     let kind = service_type(payload);
-    if kind == 0 { note(payload, option_payload_error()) };
+    // Only a record field can have a bound type parameter here. Until
+    // its receiver is known, preserve the option with an unknown payload.
+    if kind == 0 && type_parameter_ref(payload) == 0 { note(payload, option_payload_error()) };
     128 | kind
 }
 
@@ -260,7 +266,7 @@ fn option_constructor(i: u64, end: u64) -> u64 needs { native } {
     let kind = if cell(66) < cell(67) { value_service(cell(66), cell(67)) } else { 0 };
     set(66, i);
     set(67, end);
-    if kind <= 3 { 128 | kind } else { 128 }
+    option_with_payload(kind)
 }
 
 fn expression_result(value: u64, stop: u64) -> u64 needs { native } {
@@ -271,12 +277,18 @@ fn expression_result(value: u64, stop: u64) -> u64 needs { native } {
         projection_annotation(i, end)
     } else { 0 };
     if field != 0 || i >= end || !alpha(first(i)) {
-        if field != 0 && typed_option_at(field) { declared_option(field) } else { 0 }
+        if field != 0 && typed_option_at(field) {
+            let d = target(before(end));
+            let bit = if d != 0 { parameter_bit(d, wrap_add(field, 2)) } else { 0 };
+            if bit == 0 { declared_option(field) } else {
+                option_with_payload(infer_type(i, wrap_sub(end, 2), d, bit))
+            }
+        } else { 0 }
     } else {
         if after(i) == end {
             let p = lookup(i);
             if p != 0 { get(p, 8) } else {
-                if is_name(i, "none") && constant_read_target(i) == 0 { 128 } else { 0 }
+                if is_name(i, "none") && constant_read_target(i) == 0 { absent_option_kind() } else { 0 }
             }
         } else {
             if first(after(i)) == 40 && after(mate(after(i))) == end {
@@ -503,7 +515,9 @@ fn record_evidence(begin: u64, end: u64, d: u64, mask: u64) -> unit needs { nati
                         if (mask & argument_bit(j)) == 0 { requested } else {
                             let t = annotation_argument(ret, j);
                             let bit = parameter_bit(callee, t);
-                            if bit == 0 { evidence(binding_type(t)) };
+                            if invalid_option_argument(ret, j) { evidence(0) } else {
+                                if bit == 0 { evidence(binding_type(t)) }
+                            };
                             requested | bit
                         }
                     };
@@ -597,7 +611,14 @@ fn constructor_evidence(call: u64, d: u64, mask: u64) -> unit needs { native } {
                 } else {
                     set(127, cell(127) | bit);
                     let t = wrap_add(parameter_token(d, index), 2);
-                    if (parameter_bit(d, t) & mask) != 0 { scalar_evidence(value, end) }
+                    if (parameter_bit(d, t) & mask) != 0 { scalar_evidence(value, end) };
+                    if typed_option_at(t) && (parameter_bit(d, wrap_add(t, 2)) & mask) != 0 {
+                        // call_bounds saved the payload at the argument boundary.
+                        // A literal none imposes no constraint on later fields
+                        // or the update base. Unknown expressions do.
+                        let kind = get(token(end), 3) / 4194304;
+                        if kind != absent_option_kind() { evidence(kind & 3) }
+                    }
                 }
             };
             after(end)
@@ -670,7 +691,7 @@ fn record_slots(value: u64, annotation: u64, i: u64, stop: u64) -> u64 needs { n
         let count = type_parameter_count(d);
         fold j in range(count) with slots = 0 {
             let t = if annotation == 0 { infer_type(i, stop, d, argument_bit(j)) } else {
-                if record_argument_count(annotation) == count {
+                if record_argument_count(annotation) == count && !invalid_option_argument(annotation, j) {
                     binding_type(annotation_argument(annotation, j))
                 } else { 0 }
             };
@@ -937,7 +958,7 @@ fn bind_let(key: u64, semi: u64) -> unit needs { native } {
     let value = after(let_equal(key));
     if first(after(key)) == 58 {
         let t = wrap_add(key, 2);
-        array_result_bound(t);
+        check_annotation_payloads(t);
         if (unsigned_type_at(t) || signed_type_at(t)) && checked_bounds(t) &&
             checked_integer(t, key, value, semi, false) &&
             (cell(60) < cell(132) || cell(60) > cell(133)) { note(key, constant_range()) }
@@ -1267,12 +1288,6 @@ fn local_token(i: u64, end: u64) -> unit needs { native } {
     };
     // Fields and labels are never reads. A name after two dots is a value.
     if alpha(c) && (first(before(i)) != 46 || lint_update_start(wrap_sub(i, 2))) && !argument_label(i) {
-        let indirect = indirect_parameter(i);
-        if indirect != 0 { check_indirect_call(i, indirect) };
-        if option_marker(i) && first(after(i)) == 40 && !arm_binding(wrap_add(i, 2)) {
-            check_option_constructor(i)
-        };
-        if is_name(i, "run") && first(after(i)) == 40 { run_effects(i) };
         if c == 108 && role(i) == 1 && target(i) == 0 && handle_call(i) { handle_use(i) };
         if c == 102 && (is_name(i, "for") || is_name(i, "fold")) { loop_header(i, end) };
         if c == 111 || c == 101 || c == 115 { arm_header(i, end) };
@@ -1393,11 +1408,17 @@ fn scopes(d: u64) -> unit needs { native } {
                 if first(i) == 60 || first(i) == 62 { unsigned_bound(i) }
             }
         };
-        // At ')' the summaries of nested option matches are available
-        // and the receiver's enclosing bindings are still live.
+        // At ')' nested matches and optional constructor arguments have
+        // been summarized, and the enclosing bindings are still live.
         if first(i) == 41 {
             let key = before(mate(i));
             if alpha(first(key)) {
+                if cell(63) == 0 && !projection_member(key) {
+                    let indirect = indirect_parameter(key);
+                    if indirect != 0 { check_indirect_call(key, indirect) };
+                    if option_marker(key) && !arm_binding(wrap_add(key, 2)) { check_option_constructor(key) };
+                    if is_name(key, "run") { run_effects(key) }
+                };
                 if constructor(key) { record_arguments(key) };
                 if cell(63) == 0 && role(key) == 1 {
                     if target(key) != 0 { call_bounds(key) } else {

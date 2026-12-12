@@ -263,7 +263,11 @@ pure caller without granting it filesystem access.
   intervals with the compiler. Constants, records and enums have no
   function rows. Constructing or
   projecting a [generic record](../../tests/generic-records/) adds no
-  permission beyond the expressions it evaluates.
+  permission beyond the expressions it evaluates. For a
+  [generic option field](../../tests/generic-options/) such as
+  `record Box<T>(item:option<T>);`, the payload must resolve to `u64`,
+  `bool` or `bytes`. In `Box(item:produce(),..base())`, both calls
+  contribute effects even if `produce()` returns `none`.
 * [Callback parameters](../../tests/callbacks/) are pure. A receiver
   such as `fn apply(f:fn(u64)->u64)->u64{f(argc())}` still needs `args`,
   and callers inherit it through `apply`. The tool follows bare function
@@ -307,7 +311,9 @@ to a local emulator, or set `QEMU_X86_64` on ARM64, to compare builds
 and output bytes across CPUs. The suite applies edits to temporary
 copies, rechecks them with the compiler and requires a second analysis
 to propose no changes. It runs a repaired `array_set` example to check
-evaluation order, unchanged aliases and the full error index. It checks
+evaluation order, unchanged aliases and the full error index. A repaired
+generic record example checks that the override runs before the base
+and that clearing the copy preserves the original option. It checks
 every [published signature](../../agent/),
 single-permission omissions, shared call graphs, malformed inputs and
 the maximum declaration depth. It also checks edits inside nested guards

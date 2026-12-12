@@ -256,7 +256,20 @@ fn checked_array_width(t: u64, limit: u64) -> bool needs { native } {
     }
 }
 
-fn array_result_bound(t: u64) -> unit needs { native } {
+// Only slots used inside option fields require a concrete u64, bool or
+// bytes. Other slots still admit slice and function type parameters.
+fn invalid_option_argument(t: u64, j: u64) -> bool needs { native } {
+    let d = target(t);
+    d != 0 && get(d, 10) == 2 && (get(d, 13) & argument_bit(j)) != 0 &&
+        service_type(annotation_argument(t, j)) == 0
+}
+
+fn check_annotation_payloads(t: u64) -> unit needs { native } {
+    if role(t) == 6 {
+        for j in range(record_argument_count(t)) {
+            if invalid_option_argument(t, j) { note(annotation_argument(t, j), option_payload_error()) }
+        }
+    };
     if typed_result_at(t) && first(annotation_argument(t, 0)) == 91 {
         // One of the eight return words holds the tag.
         let valid = checked_array_width(annotation_argument(t, 0), 7);
@@ -267,7 +280,7 @@ fn array_result_bound(t: u64) -> unit needs { native } {
 // Keep the reader's '[' -> ']' cache for fields following a long bound.
 // Only a checked ']' points to '..', with each dot holding one endpoint.
 fn signature_bounds(t: u64) -> unit needs { native } {
-    array_result_bound(t);
+    check_annotation_payloads(t);
     if first(after(t)) == 91 && (unsigned_type_at(t) || signed_type_at(t)) && checked_bounds(t) {
         let close = before(after_type(t));
         let dots = range_separator(t);

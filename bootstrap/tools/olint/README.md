@@ -138,7 +138,7 @@ default status. The default checks favor local evidence.
 | `mixed-record-arguments` | A positional field appears alongside a labeled field or an update base |
 | `record-update` | A base is empty, precedes another argument or appears in an ordinary call, or an override lacks a distinct, known field label or a value |
 | `record-update-base` | The inferred base type differs from the record being updated |
-| `record-field-type` | A record field needs `bool`, a signed or unsigned integer with optional bounds, a concrete scalar option or a type parameter of this record |
+| `record-field-type` | A field needs `bool`, a signed or unsigned integer with optional bounds, a record type parameter or an option carrying a supported scalar or record type parameter |
 | `unknown-variant` | A resolved enum has no variant with this name |
 | `unqualified-variant` | A bare call uses the name of an enum |
 | `variant-arity` | A variant constructor has zero or multiple payload arguments |
@@ -370,6 +370,20 @@ printf '%s\n' 'record Item(id:u64,label:option<bytes>);' \
 
 Use `oil check` for result payload widths, parameter and local slot
 limits, and bounds on the value inside `some`.
+
+In a [generic record](../../tests/generic-options/), a field such as
+`record Box<T>(item:option<T>);` requires a concrete `u64`, `bool` or
+`bytes` for `T`. This also applies to plain fields sharing that parameter.
+Independent parameters can still hold a slice. Standalone `option<T>`
+annotations in functions remain unsupported.
+
+Given `let b = Box(some(false));`, the projection
+`Box(item:none,..b).item` has type `option<bool>`. A bare `none` can
+take its type from another field, an update base or the other branch
+of an `if` or `match`. If the evidence conflicts or a producer is
+unresolved, the linter still checks option handling but leaves the
+payload unknown. Use `oil check` for complete constructor inference
+and agreement with the surrounding record type.
 
 Pass the receiver and target declarations together for
 [pure callbacks](../../tests/callbacks/). A named target counts as a

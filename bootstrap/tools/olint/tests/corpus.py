@@ -36,7 +36,7 @@ def verify(compiler, program, emulator, other, *project):
             ["tests/try/bindings.oil"], ["tests/services/plan.oil"], ["tests/ranges/timing.oil"],
             ["tests/narrow/widths.oil"], ["tests/signed-native/temperature.oil"], ["tests/signed-narrow/samples.oil"],
             ["tools/olint/examples/readings.oil"], ["../examples/variants.oil"]]
-    for suite in ("generic-records", "match-guards", "option", "wildcards"):
+    for suite in ("generic-records", "generic-options", "match-guards", "option", "wildcards"):
         core.extend([str(path)] for path in sorted(Path("tests", suite, "pass").glob("*.oil")))
     core.extend([str(path)] for path in sorted(Path("tests/callbacks").glob("*.oil")))
     core.append([f"tests/private-functions/{name}.oil" for name in ("main", "right", "left")])

@@ -55,9 +55,12 @@ fn cycles() -> unit needs { native } {
 }
 
 fn inspect_fields(d: u64) -> unit needs { native } {
+    // Field 13 is a parent link on functions. On records it marks the
+    // type parameters used by at least one optional field.
     for p in range(get(d, 4)) {
         let t = wrap_add(parameter_token(d, p), 2);
         signature_bounds(t);
+        if typed_option_at(t) { put(d, 13, get(d, 13) | parameter_bit(d, wrap_add(t, 2))) };
         if !is_name(t, "bool") && !unsigned_type_at(t) && !signed_type_at(t) && !typed_option_at(t) &&
             type_parameter_ref(t) == 0 { note(t, 4194304) }
     }
@@ -221,7 +224,7 @@ fn check_option_value(t: u64, key: u64, actual: u64) -> u64 needs { native } {
         let expected = declared_option(t);
         if (actual == 0 && value_service(cell(66), cell(67)) != 0) ||
             (actual != 0 && !option_kind(actual)) ||
-            (actual > 128 && option_kind(actual) && expected > 128 && actual != expected) {
+            (option_kind(actual) && (actual & 3) != 0 && expected > 128 && actual != expected) {
             note(key, option_payload_error())
         };
         expected
@@ -255,6 +258,15 @@ fn call_bounds(i: u64) -> unit needs { native } {
                 exact_use(t, value, value, end);
                 let kind = expression_result(value, end);
                 let checked = check_option_value(t, value, kind);
+                if typed_option_at(t) && type_parameter_ref(wrap_add(t, 2)) != 0 && option_kind(kind) {
+                    // Cache the actual option above the comma or ')' column.
+                    // A nested projection may itself need the inference worklist.
+                    put(token(end), 3, get(token(end), 3) | wrap_mul(kind, 4194304))
+                };
+                // A plain field sharing the payload parameter cannot
+                // supply a slice, even if the optional field is absent.
+                if get(d, 10) == 2 && (get(d, 13) & parameter_bit(d, t)) != 0 &&
+                    value_service(cell(66), cell(67)) == 8 { note(value, option_payload_error()) };
                 if callback_type_at(t) && after(value) == end { check_callback(t, value) }
             };
             after(end)

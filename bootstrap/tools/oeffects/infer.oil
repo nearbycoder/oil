@@ -29,13 +29,18 @@ fn check_type(i: u64) -> unit needs { native, stdout } {
     };
     if array && !checked_array_width(i, 8) { reject(i, "invalid_bound") };
     if unsigned_type_at(i) && !checked_bounds(i) { reject(i, "invalid_bound") };
-    if typed_option_at(i) && service_type(wrap_add(i, 2)) == 0 { reject(wrap_add(i, 2), "unknown_type") };
+    if typed_option_at(i) {
+        let payload = wrap_add(i, 2);
+        if service_type(payload) == 0 && type_parameter_ref(payload) == 0 { reject(payload, "unknown_type") }
+    };
     if role(i) == 6 {
         let count = record_argument_count(i);
         if count != type_parameter_count(target(i)) { reject(i, "invalid_record_type") };
         for j in range(count) {
             let t = annotation_argument(i, j);
-            if type_parameter_ref(t) == 0 && !callback_scalar_at(t, false) { reject(t, "unknown_type") }
+            if invalid_option_argument(i, j) || (type_parameter_ref(t) == 0 && !callback_scalar_at(t, false)) {
+                reject(t, "unknown_type")
+            }
         }
     };
     if typed_result_at(i) {
@@ -163,6 +168,10 @@ fn validate() -> unit needs { native, stdout } {
         let key = cell(d);
         if next != get(d, 1) { reject(next, "unresolved_import") };
         if file_id(get(d, 1)) != file_id(get(d, 3)) { reject(key, "cross_file_declaration") };
+        for j in range(type_parameter_count(d)) {
+            let parameter = type_parameter_token(d, j);
+            if ((get(token(parameter), 4) / 16384) & 32) != 0 { reject(parameter, "shadowed_binding") }
+        };
         if get(d, 10) == 0 {
             if builtin(key) != unknown_flag() || plan_call(key) || is_name(key, "run") ||
                 is_name(key, "ok") || is_name(key, "err") || is_name(key, "match") ||

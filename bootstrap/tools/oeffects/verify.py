@@ -317,6 +317,61 @@ fn id()->unit needs{fs}{}'''], "--all")
     print("Checked bounded constants, generic records, guarded matches, options and forwarded callbacks")
 
 
+def generic_option_fields():
+    # The override runs before the base even though it replaces the value.
+    # The second update clears only the copy. Reuse names in sibling arms.
+    src = b'''record Entry<T,K>(value:option<T>,key:K);
+fn mark()->bytes{print(1);"new"}
+fn produce()->option<bytes>{some(mark())}
+fn base()->Entry<bytes,u64>{print(2);Entry(some("old"),argc())}
+fn update()->Entry<bytes,u64>{Entry(value:produce(),..base())}
+fn checked(r:Entry<bytes,u64>)->result<bytes,u64>{
+    match r.value{some(v){ok(v)}none{err(r.key)}}
+}
+fn main()->unit{
+    let original=update();
+    let cleared=Entry(value:none,..original);
+    match checked(cleared){ok(v){print(v)}err(e){print(e)}};
+    match checked(original){err(e){print(e)}ok(v){print(v)}}
+}'''
+    rows = roundtrip([src], "--explain", "main", expected_stdout=b"1\n2\n0\nnew\n")
+    assert rows["main"]["chains"] == {
+        "stdout": ["main", "update", "produce", "mark", "print"],
+        "args": ["main", "update", "base", "argc"]}
+    assert rows["update"]["via"] == [
+        {"effects": ["stdout"], "byte": src.index(b"produce(),"), "call": "produce"},
+        {"effects": ["args"], "byte": src.index(b"base())"), "call": "base"}]
+
+    # A callback named like a builtin remains pure inside some. A bare
+    # parameter outside the optional field can still be generic.
+    entry = b"record Entry<K,V>(key:K,value:option<V>);"
+    rows = roundtrip([entry, b'''fn keep(x:u64)->u64{x}
+fn refresh<K>(e:Entry<K,u64>,read_byte:fn(u64)->u64)->Entry<K,u64>{
+    Entry(value:some(read_byte(argc())),..e)
+}
+fn main()->unit{
+    let e:Entry<bool,u64>=Entry(false,none);
+    match refresh(e,keep).value{none{}some(n){print(n)}}
+}'''], "--all")
+    assert rows["refresh"]["inferred"] == ["args"]
+    assert rows["main"]["inferred"] == ["stdout", "args"]
+    box = b"record Box<T>(v:option<T>);"
+    for body, error in [
+        (b"record T(x:bool);", "shadowed_binding"),
+        (b"fn f(x:Box<slice>)->unit{}", "unknown_type"),
+        (b"record Cell<A>(k:A,v:option<A>);fn f(s:slice)->unit{let c=Cell(s,none);}", "invalid_option"),
+        (b"fn f<T>(x:T)->Box<T>{Box(some(x))}", "unknown_type"),
+        (b"fn f<T>(x:T)->option<T>{some(x)}", "unknown_type"),
+        (b"fn f(b:Box<bool>)->option<bytes>{Box(v:none,..b).v}", "invalid_option"),
+        (b"fn f(b:Box<bool>)->Box<bool>{Box(v:err(0),..b)}", "invalid_option"),
+        (b"fn f(b:Box<bool>)->unit{match b.v{some(b){}none{}}}", "shadowed_binding"),
+        (b"fn f(b:Box<u64>)->unit{match b.v{some(n){}none{print(n)}}}", "unknown_binding"),
+        (b"fn f()->Box<bool>{Box(v:some(true),..missing())}", "unknown_call"),
+    ]:
+        analyze(data=box + body, error=error)
+    print("Checked generic option producers, update order, effect witnesses and payload scopes")
+
+
 def native_arrays():
     for path in ("tests/native-arrays/window.oil", "tests/array-with/copy.oil"):
         rows = roundtrip([Path(path).read_bytes()], "--all", before=None)
@@ -569,7 +624,7 @@ def corpus():
                                 "tests/typed-effects/records.oil", "tests/typed-effects/lookup.oil",
                                 "tests/updates/pass/effects.oil", "tests/updates/pass/preserve.oil")]
     core.append([Path("models/fixed.oil"), Path("models/counter.oil")])
-    for directory in ("generic-records/pass", "match-guards/pass", "field-guards/pass", "option/pass",
+    for directory in ("generic-records/pass", "generic-options/pass", "match-guards/pass", "field-guards/pass", "option/pass",
                       "record-options/pass", "callbacks"):
         core.extend([p] for p in sorted(Path("tests", directory).glob("*.oil")))
     for files in core:
@@ -1026,6 +1081,7 @@ def limits():
 if __name__ == "__main__":
     examples()
     language_features()
+    generic_option_fields()
     native_arrays()
     checked_updates()
     plans()

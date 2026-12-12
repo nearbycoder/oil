@@ -1135,6 +1135,94 @@ def option_fields():
         check(src, [("discarded-result", b"x")] if dropped else [], mode)
 
 
+def generic_option_fields():
+    box = b"record Box<T>(v:option<T>);"
+    pair = b"record Pair<K,V>(key:K,other:option<V>,v:option<V>);"
+    types = box + pair + b"enum Tag{N(u64),F(bool)}"
+    producers = (b"fn flag()->Box<bool>{Box(v:some(true))}"
+                 b'fn label()->option<bytes>{some("a")}'
+                 b"fn id<T>(x:T)->T{x}")
+    main = b"fn main()->unit{}"
+    mode = ("--must-use",)
+    valid = types + producers + (
+        b"fn replace<K>(p:Pair<K,bytes>)->Pair<K,bytes>{Pair(other:p.v,v:label(),..p)}"
+        b"fn init(view:slice)->Pair<slice,bytes>{Pair(v:none,key:view,other:label())}"
+        b"fn clear()->Box<u64>{Box(none)}"
+        b"fn f()->option<bool>{let p:Box<bool>=Box(none);Box(v:flag().v,..p).v}")
+    compiler_check(valid + main, args=mode)
+    check(valid, [], ("--strict", *mode))
+
+    # Positional and labeled fields, producer calls and updates all
+    # retain the same specialization when projected or aliased.
+    head = (types + producers + b"fn f(p:Box<bool>)->Tag{let q=Box(v:none,..p);let a=q.v;"
+            b"let r=Pair(other:none,v:label(),key:true);let alias=r;match ")
+    for expr, actual in [
+        (b"a", "bool"), (b"(p).v", "bool"), (b"flag().v", "bool"),
+        (b"Box(some(id(false))).v", "bool"), (b"Box(v:Box(label()).v).v", "bytes"),
+        (b"Box(v:none,..flag()).v", "bool"), (b"alias.other", "bytes"),
+        (b"Pair(v:none,..alias).other", "bytes"), (b"Pair(false,some(1),none).v", "u64"),
+        (b"Box(if true{none}else{some(false)}).v", "bool"),
+        (b"Box(match p.v{some(n){some(n)}none{none}}).v", "bool"),
+    ]:
+        tag = b"F" if actual == "u64" else b"N"
+        src = head + expr + b"{none{Tag.N(0)}some(v){Tag." + tag + b"(v)}}}"
+        compiler_check(src + main, "variant payload type mismatch")
+        row, = check(src, [("variant-payload", tag)])["diagnostics"]
+        assert row["actual"] == actual
+
+    # A conflict, missing producer, or unresolved payload must not
+    # accidentally infer a scalar from a sibling or an update base.
+    for expr in (b"Box(v:some(1),..p).v", b"Box(v:unknown(),..p).v",
+                 b"Box(v:some(unknown()),..p).v", b"Box(v:none,..missing()).v",
+                 b"Pair(0,some(true),some(1)).other", b"Pair(0,unknown(),some(true)).v"):
+        check(head + expr + b"{some(v){Tag.N(v)}none{Tag.N(0)}}}", [])
+    check(box + b"fn f()->unit{let lost=Box(unknown()).v;}", [("discarded-option", b"lost")], mode)
+    shared = b"record Cell<T>(owner:T,v:option<T>);"
+    check(shared + b"fn f(s:slice)->unit{let c=Cell(v:none,owner:s);}", [("option-payload", b"s")])
+    check(shared + b"fn f()->option<bytes>{Cell(v:none,owner:false).v}", [("option-payload", b"f")])
+    check(b"record T(x:bool);" + box, [("shadowed-binding", b"T")])
+    for body, code, word in [
+        (b"fn f(p:Box<slice>)->unit{}", "option-payload", b"slice"),
+        (b"fn f<T>(x:T)->Box<T>{Box(some(x))}", "option-payload", b"T"),
+        (b"fn f()->unit{let p:Box<slice>=Box(none);}", "option-payload", b"slice"),
+        (b"fn f()->option<u64>{flag().v}", "option-payload", b"f"),
+        (b"fn f()->Box<bool>{Box(v:ok(0),..flag())}", "option-payload", b"ok"),
+        (b"fn f()->unit{match flag().v{ok(n){}err(e){}}}", "option-arms", b"ok"),
+        (b"fn f()->result{let n=try Box(v:none,..flag()).v;ok(0)}", "invalid-try", b"try"),
+    ]:
+        check(box + producers + body, [(code, word)])
+
+    # The label does not read the parameter. The pattern shadows that
+    # parameter only inside its own arm, and the related span points back.
+    body = b"fn f(v:u64)->Tag{match Box(v:none,..flag()).v{some(v){Tag.N(v)}none{Tag.N(v)}}}"
+    src = types + producers + body
+    shadow, wrong = check(src, [("shadowed-binding", b"v"), ("variant-payload", b"N")],
+                          ("--context",))["diagnostics"]
+    assert shadow["related"]["byte"] == src.index(b"v:u64")
+    assert wrong["actual"] == "bool" and wrong["byte"] == src.index(b"N(v)")
+    check(box + producers + b"fn f(v:u64)->Box<bool>{Box(v:none,..flag())}",
+          [("unused-parameter", b"v")], ("--strict",))
+    effects = (box + b"fn produce()->option<u64> needs{args}{some(argc())}"
+               b"fn base()->Box<u64> needs{native,stdin}{Box(some(read_byte()))}"
+               b"fn f()->Box<u64>{Box(v:produce(),..base())}")
+    rows = check(effects, [("missing-effect", b"produce"), ("missing-effect", b"base")])["diagnostics"]
+    assert [r["missing"] for r in rows] == [["args"], ["native", "stdin"]]
+    # Consumers must see completed argument and match summaries.
+    arg = b"match Box(some(false)).v{some(v){v}none{false}}"
+    check(box + b"fn f(h:fn(u64)->u64)->u64{h(" + arg + b")}", [("callback-arguments", b"h")])
+    handler = b"fn h(n:u64,s:u64)->result{ok(n)}"
+    check(box + handler + b"fn f()->result{run(defer(h,1)," + arg + b")}", [("service-mismatch", b"run")])
+
+    # The some arm counts as just one path through a complete match.
+    head = box + producers + b"fn f(r:result)->result{let x=Box(v:none,..flag()).v;match x{"
+    bad = head + b"some(v){r}none{ok(0)}}}"
+    compiler_check(bad + main, "discarded result (use it on every path or bind with let _discard_REASON)", mode)
+    check(bad, [("discarded-result", b"r")], mode)
+    good = head + b"none{r}some(v){r}}}"
+    compiler_check(good + main, args=mode)
+    check(good, [], mode)
+
+
 def pure_callbacks():
     for file in sorted(Path("tests/callbacks").glob("*.oil")):
         check(file.read_bytes(), [], ("--strict", "--must-use"))
@@ -2179,6 +2267,7 @@ if __name__ == "__main__":
     constants()
     option_values()
     option_fields()
+    generic_option_fields()
     pure_callbacks()
     native_arrays()
     checked_updates()
