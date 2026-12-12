@@ -109,6 +109,13 @@ def verify(executable, runner):
         compare(["--slurpfile", "x", "invalid.json", "-n", "."])
         compare(["--slurpfile", "x", "missing", "-nc", "."])
         compare(["--argjson", "x", "null", "--slurpfile", "x", "missing", "-n", "."])
+        (folder / "left").write_bytes(b"begin\nlast")
+        (folder / "right").write_bytes(b"word\nend")
+        compare(["-Rc", ".", "left", "blank", "right"])
+        compare(["-Rr", ".", "left", "-", "right"], b"-middle-")
+        compare(["-R", ".", "left", "-"], b"\n\n")
+        compare(["-R", ".", "left", "blank"])
+        compare(["-Rc", ".", "left", "-", "right"], b"x" * 70000)
         compare(["--bad-option", "."], b"0")
         compare(["-rsz", "."], b"true")
 

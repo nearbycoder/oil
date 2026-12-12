@@ -349,18 +349,26 @@ fn j_source() -> bool needs { native, fs, args, stdin } {
     }
 }
 
-// The scanner represents EOF with 256. NUL, carriage returns and blank
-// lines are data. A final LF does not introduce another empty record.
-fn j_raw_line() -> u64 needs { native, stdin } {
+// The scanner represents EOF with 256. NUL and carriage returns are
+// data. An unfinished line continues into the next source until LF.
+fn j_raw_line() -> u64 needs { native, args, fs, stdin } {
     if j_peek() == 256 {
         0
     } else {
         let text = j_alloc(1);
-        while j_peek() != 256 && j_peek() != 10 {
-            j_append(j_peek());
-            j_inc(0)
+        j_set(12087, 1);
+        while cell(12087) != 0 {
+            while j_peek() != 256 && j_peek() != 10 {
+                j_append(j_peek());
+                j_inc(0)
+            };
+            if j_eat(10) {
+                j_inc(12082);
+                j_set(12087, 0)
+            } else {
+                if !j_source() { j_set(12087, 0) }
+            }
         };
-        if j_eat(10) { j_inc(12082) };
         j_scalar(4, j_end_text(text))
     }
 }
@@ -370,6 +378,7 @@ fn j_collect() -> u64 needs { native, fs, args, stdin } {
         let text = j_alloc(1);
         while j_source() {
             while j_peek() != 256 {
+                if j_peek() == 10 { j_inc(12082) };
                 j_append(j_peek());
                 j_inc(0)
             }
