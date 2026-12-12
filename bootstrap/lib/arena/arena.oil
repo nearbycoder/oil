@@ -206,3 +206,33 @@ fn buf_capacity(a: u64, h: u64) -> result needs { native } {
         err(e) { err(e) }
     }
 }
+
+// A marker consumes a descriptor but reserves no payload. Dropping a
+// suffix never decreases the generation counter, even for an empty mark.
+fn arena_mark(a: u64) -> result needs { native } { _arena_claim(a, 0) }
+
+fn _arena_drop(a: u64, slot: u64, pos: u64) -> result needs { native } {
+    let before = _arena_read(a, wrap_add(pos, 1));
+    let released = wrap_sub(_arena_read(a, 4), before);
+    _arena_write(a, 3, wrap_sub(slot, 1));
+    _arena_write(a, 4, before);
+    ok(released & 33554431)
+}
+
+fn arena_rewind(a: u64, marker: u64) -> result needs { native } {
+    match _arena_lookup(a, marker, true) {
+        ok(pos) { _arena_drop(a, _arena_slot(marker), pos) }
+        err(e) { err(e) }
+    }
+}
+
+fn arena_reset(a: u64) -> result needs { native } {
+    if !_arena_valid(a) {
+        err(2)
+    } else {
+        let reserved = _arena_read(a, 4);
+        _arena_write(a, 3, 0);
+        _arena_write(a, 4, 0);
+        ok(reserved & 33554431)
+    }
+}

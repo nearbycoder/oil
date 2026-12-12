@@ -40,3 +40,46 @@ fn test_slots() -> unit needs { native } {
     expect(arena_close(fresh), 0);
     expect(arena_close(b), 0)
 }
+
+fn test_marks() -> unit needs { native } {
+    let a = must_value(arena_new(300, 52, 10));
+    let b = must_value(arena_new(352, 12, 1));
+    let keep = must_value(arena_alloc(a, 7));
+    let outer = must_value(arena_mark(a));
+    let first = must_value(arena_alloc(a, 13));
+    let inner = must_value(arena_mark(a));
+    let second = must_value(arena_alloc(a, 28));
+    expect(arena_remaining(a), 0);
+    expect(arena_slots_left(a), 5);
+    let empty = must_value(arena_mark(a));
+    expect(arena_rewind(a, empty), 0);
+    reject(arena_rewind(a, empty), 4);
+    reject(arena_rewind(a, second), 4);
+    reject(arena_rewind(b, outer), 4);
+    reject(buf_len(a, inner), 4);
+    expect(arena_rewind(a, inner), 28);
+    expect(buf_capacity(a, first), 13);
+    reject(buf_len(a, second), 4);
+    let again = must_value(arena_mark(a));
+    let reused = must_value(arena_alloc(a, 28));
+    reject(arena_rewind(a, inner), 4);
+    reject(buf_capacity(a, second), 4);
+    expect(buf_capacity(a, reused), 28);
+    expect(arena_rewind(a, outer), 41);
+    reject(arena_rewind(a, again), 4);
+    reject(buf_len(a, first), 4);
+    reject(buf_len(a, reused), 4);
+    expect(buf_capacity(a, keep), 7);
+    expect(arena_remaining(a), 41);
+    expect(arena_reset(a), 7);
+    expect(arena_reset(a), 0);
+    let next = must_value(arena_alloc(a, 7));
+    reject(buf_capacity(a, keep), 4);
+    expect(buf_capacity(a, next), 7);
+    expect(arena_close(a), 0);
+    reject(arena_reset(a), 2);
+    let last = must_value(arena_mark(b));
+    reject(arena_mark(b), 3);
+    expect(arena_remaining(b), 16);
+    expect(arena_close(b), 0)
+}
