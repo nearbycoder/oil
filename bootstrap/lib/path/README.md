@@ -119,6 +119,13 @@ absolute (error 5). Distinct roots give error 6, including `/` versus
 letters only on Windows, preserving the left operand’s spelling in
 the result. Non-ASCII text compares byte for byte.
 
+`path_equal(left, right, windows, work)` and
+`path_is_prefix(base, target, windows, work)` return `ok(1)` for a
+match or `ok(0)` for a mismatch, including a different root. Equality
+counts as a prefix. `/a` is a prefix of `/a/b` but not of `/ab`.
+Both need absolute inputs and the same scratch space as normalization.
+These predicates are unsuitable for filesystem access control.
+
 ## Tests
 
 Run `./verify.sh` for differential tests. Use `QEMU_AARCH64` on x64

@@ -26,6 +26,13 @@ fn path_test_run(mode: bytes, a: bytes, b: bytes, windows: bool, work: u64, star
     }
 }
 
+fn path_show_number(value: result) -> unit needs { stdout } {
+    match value {
+        ok(n) { print(n) }
+        err(code) { write("e"); print(code) }
+    }
+}
+
 fn main() -> unit needs { args, native, stdout } {
     let mode = arg(0);
     for i in range(sat_sub(argc(), 1) / 3) {
@@ -40,12 +47,17 @@ fn main() -> unit needs { args, native, stdout } {
         let low = put_cell(0, 98);
         let high = put_cell(12291, 99);
         let guard = put_cell(4186107, 100);
-        match path_test_run(mode, a, b, windows, work, start, capacity) {
-            ok(n) { path_test_write(start, n) }
-            err(code) {
-                if cell(start) != 1234 { let unused = fault("partial path", code); };
-                write("e");
-                print(code)
+        if equal(mode, "relation") {
+            path_show_number(path_equal(a, b, windows, work));
+            path_show_number(path_is_prefix(a, b, windows, work))
+        } else {
+            match path_test_run(mode, a, b, windows, work, start, capacity) {
+                ok(n) { path_test_write(start, n) }
+                err(code) {
+                    if cell(start) != 1234 { let unused = fault("partial path", code); };
+                    write("e");
+                    print(code)
+                }
             }
         };
         if cell(0) != 98 || cell(12291) != 99 || cell(4186107) != 100 {

@@ -61,3 +61,17 @@ def commons():
     yield ('w', '//host', 'c:/'), ('e2',)
     limit = '//s/' + 'x' * 4092
     yield ('w', limit, limit), ('v' + canonical('w', limit),)
+
+
+def predicates():
+    for args in pairs():
+        shared = reference(*args)
+        if shared is None:
+            yield args, (0, 0)
+        else:
+            _, first, second = shared
+            yield args, (int(not first and not second), int(not first))
+    yield ('p', 'a', '/a'), ('e5', 'e5')
+    yield ('w', '//host', 'c:/'), ('e2', 'e2')
+    yield ('p', '/a', '/a/../z'), (0, 0)
+    yield ('p', '/a', '/a/../a'), (1, 1)

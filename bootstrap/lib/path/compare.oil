@@ -49,14 +49,18 @@ fn path_compare_stage(left: bytes, right: bytes, windows: bool, work: u64, a: u6
 }
 
 fn path_compare(left: bytes, right: bytes, windows: bool, work: u64) -> result needs { native } {
-    match path_layout(left, windows) {
-        ok(a) {
-            match path_layout(right, windows) {
-                ok(b) { path_compare_stage(left, right, windows, work, a, b) }
-                err(code) { err(code) }
+    if !path_fits(work, path_workspace(), path_workspace()) {
+        err(4)
+    } else {
+        match path_layout(left, windows) {
+            ok(a) {
+                match path_layout(right, windows) {
+                    ok(b) { path_compare_stage(left, right, windows, work, a, b) }
+                    err(code) { err(code) }
+                }
             }
+            err(code) { err(code) }
         }
-        err(code) { err(code) }
     }
 }
 
@@ -69,4 +73,26 @@ fn path_common(left: bytes, right: bytes, windows: bool, work: u64, start: u64, 
             err(code) { err(code) }
         }
     }
+}
+
+fn path_relation(left: bytes, right: bytes, windows: bool, work: u64, exact: bool) -> result needs { native } {
+    match path_compare(left, right, windows, work) {
+        ok(pair) {
+            let base = pair / 67108864;
+            let target = pair / 8192 % 8192;
+            let prefix = pair & 8191;
+            if base == prefix && (!exact || target == prefix) { ok(1) } else { ok(0) }
+        }
+        err(code) { if code == 6 { ok(0) } else { err(code) } }
+    }
+}
+
+fn path_equal(left: bytes, right: bytes, windows: bool, work: u64) -> result needs { native } {
+    path_relation(left, right, windows, work, true)
+}
+
+// Includes equality. This is a lexical test only. Never use it to decide
+// if opening a path is safe in a filesystem containing links or mounts.
+fn path_is_prefix(base: bytes, target: bytes, windows: bool, work: u64) -> result needs { native } {
+    path_relation(base, target, windows, work, false)
 }

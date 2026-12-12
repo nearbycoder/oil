@@ -21,6 +21,8 @@ fn main() -> unit needs { native } {
     let end = 4194304;
     let width = path_workspace();
     let last = wrap_sub(end, width);
+    path_must_fail(path_equal("/a", "/a", false, max), 4);
+    path_must_fail(path_is_prefix("/", "/a", false, wrap_add(last, 1)), 4);
     let first = put_cell(0, 888);
     let overlap = put_cell(wrap_sub(width, 1), 888);
     let final = put_cell(4194303, 888);
