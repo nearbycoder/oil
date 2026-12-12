@@ -73,7 +73,7 @@ export function graph(
   title,
   entries,
   unit,
-  { spread = false, note = "", tone = "", uncertain = false, scale } = {},
+  { spread = false, note = "", tone = "", uncertain = false, peerNotes, scale } = {},
 ) {
   if (!entries.some((e) => e.role === "oil" && Number.isFinite(e.value)))
     throw new Error("Missing Oil measurement for " + title);
@@ -123,7 +123,7 @@ export function graph(
     (spread ? " spread" : "") +
     '"><strong>' +
     escape(title) +
-    gap(entries, uncertain) +
+    gap(entries, uncertain, peerNotes) +
     (note ? (tone ? '<small class="comparison ' + escape(tone) + '">' : "<small>") +
       escape(note) + "</small>" : "") +
     "</strong><div>" +
@@ -145,13 +145,16 @@ const glyphs = {
   opaste: "M3 4h18v16H3zM12 4v16M6 9h3M15 9h3M6 14h3M15 14h3",
   otr: "M3 8h17l-4-4M21 16H4l4 4",
 };
-export function gap(entries, uncertain = false) {
+export function gap(entries, uncertain = false, peerNotes) {
   const oil = entries.find((e) => e.role === "oil");
   const rival = entries.find((e) => e.role === "blood") ??
     entries.find((e) => e.role === "native");
   if (!oil || !rival) return "";
   const icon = glyphs[oil.name];
   if (!icon) return "";
+  const glyph = '<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="' + icon + '"/></svg>';
+  if (peerNotes) return glyph + peerNotes.map(({ tone, note }) =>
+    '<small class="comparison ' + escape(tone) + '">' + escape(note) + "</small>").join("");
   const name = rival.role === "blood" ? "Blood" : escape(rival.name);
   const lead = oil.value < rival.value;
   const ratio = oil.value / rival.value;
@@ -166,9 +169,7 @@ export function gap(entries, uncertain = false) {
           : number(delta >= 0.1 ? delta.toFixed(1) : delta) +
             (lead ? "% below " : "% above ") + name;
   return (
-    '<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="' +
-    icon +
-    '"/></svg><small class="comparison ' +
+    glyph + '<small class="comparison ' +
     (uncertain ? "uncertain" : lead ? "ahead" : "behind") +
     '">Oil · ' +
     (uncertain ? "gap uncertain" : text) +
@@ -431,35 +432,71 @@ const digest = (s) => typeof s === "string" && /^[a-f0-9]{64}$/.test(s);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const positive = (n) => Number.isSafeInteger(n) && n > 0;
 
-// For 31 pairs the 95% sign-test interval spans the 10th–22nd ordered
-// differences. Subtract within rounds first, including ties and outliers.
-function paired31(after, before, summary) {
+// The 95% sign-test interval spans the 10th–22nd of 31 ordered
+// differences or the 23rd–39th of 61. Subtract within rounds first.
+function pairedTimes(after, before, summary) {
+  if (![31, 61].includes(after.length) || before.length !== after.length)
+    throw new Error("Unexpected number of timing pairs");
+  const lo = after.length === 31 ? 9 : 22;
+  const hi = after.length - 1 - lo;
   const diffs = after.map((n, i) => (n - before[i]) / 1e6).sort((a, b) => a - b);
   if (summary !== null) {
     const close = (a, b) => Number.isFinite(a) && Math.abs(a - b) < 1e-9;
     if (summary?.wins !== diffs.filter(n => n < 0).length ||
         summary.ties !== diffs.filter(n => n === 0).length ||
         summary.losses !== diffs.filter(n => n > 0).length ||
-        !close(summary.median_ms, diffs[15]) || summary.interval_95_ms?.length !== 2 ||
-        !close(summary.interval_95_ms[0], diffs[9]) ||
-        !close(summary.interval_95_ms[1], diffs[21]))
+        !close(summary.median_ms, diffs[(lo + hi) / 2]) || summary.interval_95_ms?.length !== 2 ||
+        !close(summary.interval_95_ms[0], diffs[lo]) ||
+        !close(summary.interval_95_ms[1], diffs[hi]))
       throw new Error("Inconsistent paired measurements");
   }
-  return diffs[9] > 0 ? "behind" : diffs[21] < 0 ? "ahead" : "uncertain";
+  return diffs[lo] > 0 ? "behind" : diffs[hi] < 0 ? "ahead" : "uncertain";
 }
 
 function timeChange(after, before, summary) {
   if (!summary) throw new Error("Missing paired measurements");
-  const tone = paired31(after.samples, before.samples, summary);
+  const tone = pairedTimes(after.samples, before.samples, summary);
   const delta = 100 * (after.value / before.value - 1);
   const sign = delta > 0 ? "+" : "";
   const suffix = tone === "uncertain" ? "% · uncertain" : "% wall time";
   return { tone, note: sign + delta.toFixed(1) + suffix };
 }
 
-// The follow-up starts at the first run's final revision. Match binaries,
-// arguments and fixtures before displaying the runs alongside one another.
-export function commandBuilds(study, apps, previous) {
+export const commandSuite = "Freestanding · 5";
+
+// Match the newest report against both its predecessor and the five
+// pinned Blood binaries from the earlier full benchmark suite.
+function verifyCommandPeers(study, previous, pins) {
+  if (study.revisions.before !== "ea3d089a172ac986c498b31bb129bc74c1742d58" ||
+      study.revisions.after !== "8d822e80b956ea03289a95ef103cd54b53533f49" ||
+      study.compilers.after.compiler_sha256 !== "93494cc0609df9f6c922b8361ce75e151424a137c3dd7016b51c52a11edb59ea" ||
+      study.revisions.before !== previous.revisions.after ||
+      !same(study.compilers.before, previous.compilers.after) ||
+      !same(study.inputs, previous.inputs) || study.environment.core !== 9 ||
+      !same(study.environment.child_environment, { LC_ALL: "C", TZ: "UTC" }))
+    throw new Error("Mismatched freestanding command run");
+  for (const [name, row] of Object.entries(study.results)) {
+    const blood = row.tools[row.blood];
+    const matches = Object.values(pins.results).map(r => r.tools[row.blood]).filter(Boolean);
+    const args = name === "odu" ? ["-j", "1", "-skl", "--exclude", "*.r?", "."] :
+      row.tools.after.command.slice(1);
+    if (!matches.length || row.blood_skip !== null || !same(blood.command.slice(1), args) ||
+        matches.some(tool => tool.executable_sha256 !== blood.executable_sha256 ||
+          tool.executable_bytes !== blood.executable_bytes))
+      throw new Error("Unverified Blood executable or command for " + name);
+    for (const round of study.order) {
+      const slots = ["before", "after", row.native, row.blood].map(id =>
+        round.indexOf(name + "/" + id));
+      if (round.length !== 20 || slots.includes(-1) || Math.abs(slots[0] - slots[1]) !== 1 ||
+          new Set(slots.map(i => Math.floor(i / 4))).size !== 1)
+        throw new Error("Broken command round for " + name);
+    }
+  }
+}
+
+// Every follow-up starts at the prior run's final revision. Only compare
+// times measured in the same run, with one warm pair per round.
+export function commandBuilds(study, apps, previous, pins) {
   const tasks = [
     ["ofd", "Match *.rs paths", "fd", null, "tree"],
     ["ogrep", "Count UTF-8 matches", "rg", null, "source"],
@@ -467,25 +504,30 @@ export function commandBuilds(study, apps, previous) {
     ["ojq", "Read .ok flags", "jq", null, "events"],
     ["odu", "Exclude *.r? paths", "du", "bdu", "tree"],
   ];
-  if (study.schema !== "oil.agent.commands.v1" || study.runs !== 31 || study.warmups !== 2 ||
-      study.clock !== "perf_counter_ns" || study.random_seed !== 73547 || study.order.length !== 33 ||
+  if (study.schema !== "oil.agent.commands.v1" || study.runs !== (pins ? 61 : 31) || study.warmups !== 2 ||
+      study.clock !== "perf_counter_ns" || study.random_seed !== 73547 || study.order.length !== study.runs + 2 ||
       !/^Linux-.*-x86_64-/.test(study.environment.platform) || study.environment.filesystem !== "tmpfs" ||
       !digest(study.compilers.after.compiler_sha256) ||
       Object.keys(study.results).length !== tasks.length)
     throw new Error("Incomplete command study");
-  const original = previous ?? study;
-  for (const side of ["before", "after"]) {
-    if (original.revisions[side] !== apps.compilers[side].revision ||
-        original.compilers[side].compiler_sha256 !== apps.compilers[side].sha256)
-      throw new Error("Command and application revisions differ");
+  if (pins) verifyCommandPeers(study, previous, pins);
+  else {
+    const original = previous ?? study;
+    for (const side of ["before", "after"]) {
+      if (original.revisions[side] !== apps.compilers[side].revision ||
+          original.compilers[side].compiler_sha256 !== apps.compilers[side].sha256)
+        throw new Error("Command and application revisions differ");
+    }
+    if (previous && (study.revisions.before !== previous.revisions.after ||
+        study.revisions.after !== "ea3d089a172ac986c498b31bb129bc74c1742d58" ||
+        !same(study.compilers.before, previous.compilers.after) ||
+        !same(study.inputs, previous.inputs) || !same(study.order, previous.order)))
+      throw new Error("Mismatched command follow-up");
   }
-  if (previous && (study.revisions.before !== previous.revisions.after ||
-      study.revisions.after !== "ea3d089a172ac986c498b31bb129bc74c1742d58" ||
-      !same(study.compilers.before, previous.compilers.after) ||
-      !same(study.inputs, previous.inputs) || !same(study.order, previous.order)))
-    throw new Error("Mismatched command follow-up");
   const plots = { peers: "", changes: "" };
-  for (const [name, title, native, blood, input] of tasks) {
+  if (pins) plots.ahead = 0;
+  for (const [name, title, native, earlierBlood, input] of tasks) {
+    const blood = pins ? "b" + name.slice(1) : earlierBlood;
     const row = study.results[name];
     const prior = previous?.results[name];
     if (!row || row.native !== native || row.blood !== blood || row.input !== input ||
@@ -504,21 +546,34 @@ export function commandBuilds(study, apps, previous) {
           (oil && (tool.version !== study.revisions[key] ||
             !same(tool.command, row.tools.before.command))))
         throw new Error("Unexpected command for " + name);
-      if (previous && (!same(tool.command, baseline.command) ||
+      if (previous && !(pins && role === "blood" && !earlierBlood) && (!same(tool.command, baseline.command) ||
           (key !== "after" && (tool.executable_sha256 !== baseline.executable_sha256 ||
             tool.executable_bytes !== baseline.executable_bytes || tool.version !== baseline.version))))
         throw new Error("Changed reference for " + name + "/" + key);
-      verifyMedian(tool.samples_ns, tool.median_ms, name + "/" + key);
+      verifyMedian(tool.samples_ns, tool.median_ms, name + "/" + key, study.runs);
       return { role, name: label, value: tool.median_ms, samples: tool.samples_ns };
     }
     const oil = bar("after", "oil", name);
-    const before = bar("before", "earlier", "before");
+    const before = bar("before", "earlier", pins ? "ea3d089" : "before");
     const peers = [oil];
     if (blood) peers.push(bar(blood, "blood", blood));
-    peers.push(bar(native, "native", native === "awk" ? "gawk" : native));
-    const uncertain = !!previous && peers.slice(1).some(peer =>
-      paired31(oil.samples, peer.samples, null) === "uncertain");
-    plots.peers += graph(title, peers, "ms", { uncertain });
+    peers.push(bar(native, "native", !pins && native === "awk" ? "gawk" : native));
+    if (pins) {
+      const peerNotes = peers.slice(1).map(peer => {
+        const tone = pairedTimes(oil.samples, peer.samples, null);
+        const pct = 100 * (oil.value / peer.value - 1);
+        const note = pct === 0 ? "Tied with " + peer.name :
+          Math.abs(pct).toFixed(1) + (pct < 0 ? "% below " : "% above ") + peer.name;
+        return { tone, note: tone === "uncertain" ? note + " · uncertain" : note };
+      });
+      if (peerNotes.every(p => p.tone === "ahead") && peers.slice(1).every(p => oil.value < p.value))
+        plots.ahead++;
+      plots.peers += graph(title, peers, "ms", { peerNotes });
+    } else {
+      const uncertain = !!previous && peers.slice(1).some(peer =>
+        pairedTimes(oil.samples, peer.samples, null) === "uncertain");
+      plots.peers += graph(title, peers, "ms", { uncertain });
+    }
     const change = timeChange(oil, before, row.paired_after_minus_before);
     plots.changes += graph(title, [oil, before], "ms", change);
   }
@@ -755,7 +810,7 @@ export function readerCosts(study) {
       for (const side of sides) verifyMedian(row.samples_ns[side], ms[side], key + "/" + side);
       const compare = (a, b, summary) => {
         if (!summary) throw new Error("Missing reader comparison " + key);
-        return paired31(a, b, summary);
+        return pairedTimes(a, b, summary);
       };
       compare(reader, before, row.reader_minus_before);
       const full = compare(after, before, row.after_minus_before);
@@ -1053,13 +1108,14 @@ export function compatibility(rows) {
   return { passed, total, html: dial + "<ul>" + list + "</ul>" };
 }
 
-export function highlights(results, checks, timings) {
+export function highlights(results, checks, timings, commands) {
   const rows = measurements(results, 0, "all", false);
   const wins = rows.filter(({ entries }) =>
     entries.some((e) => e.role === "blood" && entries[0].value < e.value),
   ).length;
   return [
-    ["benchmarks", "dots", wins, "/ " + rows.length, "Pure Oil ahead of Blood"],
+    commands ? ["benchmarks", "dots", commands.ahead, "/ 5", "Oil ahead of both peers"] :
+      ["benchmarks", "dots", wins, "/ " + rows.length, "Pure Oil ahead of Blood"],
     [
       "compatibility",
       "verified",

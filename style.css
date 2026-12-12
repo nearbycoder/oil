@@ -2,20 +2,20 @@
   font-family: DM Sans;
   font-weight: 100 1000;
   font-display: optional;
-  src: url(./dm-sans.woff2?v=1462112ec78c) format("woff2");
+  src: url(./dm-sans.woff2?v=3f0246f0223b) format("woff2");
 }
 @font-face {
   font-family: Instrument Serif;
   font-weight: 400;
   font-style: italic;
   font-display: optional;
-  src: url(./instrument-serif.woff2?v=1462112ec78c) format("woff2");
+  src: url(./instrument-serif.woff2?v=3f0246f0223b) format("woff2");
 }
 @font-face {
   font-family: Geist Mono;
   font-weight: 100 900;
   font-display: optional;
-  src: url(./geist-mono.woff2?v=1462112ec78c) format("woff2");
+  src: url(./geist-mono.woff2?v=3f0246f0223b) format("woff2");
 }
 :root {
   color-scheme: dark;
@@ -279,7 +279,7 @@ footer {
     linear-gradient(to top, var(--bg), transparent 15%),
     linear-gradient(90deg, #070707 1%, #07070748 41%, transparent 67%),
     linear-gradient(180deg, #07070766, transparent 20%),
-    url(./current.webp?v=1462112ec78c) calc(50% + clamp(0px, 30vw - 370px, 135px)) center/cover
+    url(./current.webp?v=3f0246f0223b) calc(50% + clamp(0px, 30vw - 370px, 135px)) center/cover
       no-repeat;
 }
 .release,
@@ -731,6 +731,18 @@ textarea::selection {
 }
 
 /* Benchmarks */
+#command-study {
+  margin-top: 32px;
+}
+#latest-run-view:not([hidden]) ~ .fine {
+  display: none;
+}
+#latest-peers-view .comparison + .comparison {
+  margin-top: 2px;
+}
+#latest-changes-view .bar {
+  grid-template-columns: 7ch minmax(0, 1fr) 10ch;
+}
 #scope {
   max-width: 100%;
   min-height: 1.6em;
@@ -1614,7 +1626,7 @@ footer a:last-child {
     display: block;
     background:
       linear-gradient(#070707, transparent 30%, transparent 83%, var(--bg)),
-      url(./current.webp?v=1462112ec78c) right 48%/141% auto no-repeat;
+      url(./current.webp?v=3f0246f0223b) right 48%/141% auto no-repeat;
     height: clamp(210px, 55vw, 335px);
     margin-top: 10px;
     z-index: -1;
@@ -1735,6 +1747,9 @@ footer a:last-child {
   #metric,
   #suite {
     width: min(50%, 195px);
+  }
+  #suite:has(+ #metric[hidden]) {
+    width: min(100%, 224px);
   }
   .lab {
     margin-top: 22px;

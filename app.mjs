@@ -1,6 +1,6 @@
-import { initRaces } from "./replay.mjs?v=1462112ec78c";
-import { picker } from "./picker.mjs?v=1462112ec78c";
-import { samples } from "./samples.mjs?v=1462112ec78c";
+import { initRaces } from "./replay.mjs?v=3f0246f0223b";
+import { picker } from "./picker.mjs?v=3f0246f0223b";
+import { samples } from "./samples.mjs?v=3f0246f0223b";
 const $ = (id) => document.getElementById(id);
 if ($("levenshtein")) initRaces($("levenshtein"));
 const editor = $("source");
@@ -9,7 +9,7 @@ const example = picker(
   samples.map(([label]) => label),
   load,
 );
-import { gutter, highlight, checked, measurement } from "./view.mjs?v=1462112ec78c";
+import { gutter, highlight, checked, measurement } from "./view.mjs?v=3f0246f0223b";
 function color() {
   document.querySelector(".gutter").textContent = gutter(editor.value);
   $("color").innerHTML = highlight(editor.value);
@@ -60,7 +60,7 @@ function resetWorker() {
 function run(action = "eval", initial = false) {
   clearTimeout(timer);
   if (timer) resetWorker();
-  if (!worker) worker = new Worker("./worker.mjs?v=1462112ec78c", { type: "module" });
+  if (!worker) worker = new Worker("./worker.mjs?v=3f0246f0223b", { type: "module" });
   if (!initial) $("status").textContent = "Checking…";
   const fail = (message) => {
     resetWorker();
@@ -160,15 +160,21 @@ if (editor.defaultValue === samples[0][2]) {
   editor.value = editor.defaultValue;
   run("eval", true);
 } else load();
-import { metrics, laboratory, chartCsv, chartControls, pipeRounds } from "./charts.mjs?v=1462112ec78c";
-import { suites, requestedStudy } from "./studies.mjs?v=1462112ec78c";
-import { onDemand } from "./requests.mjs?v=1462112ec78c";
+import { metrics, laboratory, chartCsv, chartControls, pipeRounds, commandSuite } from "./charts.mjs?v=3f0246f0223b";
+import { suites, requestedStudy } from "./studies.mjs?v=3f0246f0223b";
+import { onDemand } from "./requests.mjs?v=3f0246f0223b";
 
 function benchmarks() {
   let study,
     current = 0;
-  const selectStudy = onDemand((index) => loadData(suites[index].file), {
+  // The first choice has fully rendered wall-time graphs. Keep it in
+  // the same request queue so returning to it cancels pending lab updates.
+  const matched = -1;
+  const selectStudy = onDemand((index) => index === matched ? null : loadData(suites[index].file), {
     pending(index) {
+      $("command-study").hidden = index !== matched;
+      $("study-lab").hidden = $("metric").hidden = index === matched;
+      if (index === matched) return;
       $("chart").setAttribute("aria-busy", "true");
       $("retry-study").hidden = true;
       if (index !== current)
@@ -180,6 +186,7 @@ function benchmarks() {
           ".";
     },
     display(index, data) {
+      if (index === matched) return;
       const piped = data.environment.suite === "streams";
       const counts = piped ? pipeRounds(data) : "";
       const available = chartControls(data.results, filter, losses);
@@ -194,7 +201,7 @@ function benchmarks() {
         button.setAttribute("aria-pressed", name === filter);
       }
       document.querySelector(".families").classList.toggle("extended", available.tools.size > 5);
-      document.querySelector(".legend .keys .blood").hidden = !available.blood;
+      document.querySelector("#study-lab .legend .keys .blood").hidden = !available.blood;
       $("losses").hidden = !available.blood;
       for (const button of comparisons)
         button.setAttribute("aria-pressed", losses === button.dataset.behind);
@@ -215,7 +222,7 @@ function benchmarks() {
       for (const button of controls) button.disabled = false;
     },
     failed(index) {
-      suitePicker.restore(current);
+      suitePicker.restore(current + 1);
       $("chart").setAttribute("aria-busy", "false");
       $("scope").textContent =
         "Couldn’t load " +
@@ -225,16 +232,23 @@ function benchmarks() {
         ".";
       $("retry-study").hidden = false;
       $("retry-study").onclick = () => {
-        suitePicker.restore(index);
+        suitePicker.restore(index + 1);
         selectStudy(index);
       };
     },
   });
   const suitePicker = picker(
     $("suite"),
-    suites.map(({ label }) => label),
-    selectStudy,
+    [commandSuite, ...suites.map(({ label }) => label)],
+    index => selectStudy(index - 1),
   );
+  const featured = document.querySelector('.highlights a[href="#benchmarks"]');
+  if (featured) featured.onclick = () => {
+    suitePicker.restore(0);
+    selectStudy(matched);
+    $("latest-run").click();
+    $("latest-peers").click();
+  };
   let filter = "all";
   const filters = document.querySelectorAll("[data-tool]");
   for (const button of filters)
@@ -305,11 +319,13 @@ function benchmarks() {
   };
   for (const button of controls) button.disabled = true;
   const initial = requestedStudy(location.search);
-  if (initial) suitePicker.restore(initial);
-  selectStudy(initial);
+  if (new URLSearchParams(location.search).get("suite") === suites[initial].id) {
+    suitePicker.restore(initial + 1);
+    selectStudy(initial);
+  }
 }
 benchmarks();
-import { compiler } from "./charts.mjs?v=1462112ec78c";
+import { compiler } from "./charts.mjs?v=3f0246f0223b";
 async function loadData(url) {
   const response = await fetch(url);
   if (!response.ok) throw new Error("Cannot load " + url);
@@ -332,7 +348,8 @@ function switchPanels(ids) {
     });
   });
 }
-switchPanels(["followup-run", "original-run"]);
+switchPanels(["latest-run", "followup-run", "original-run"]);
+switchPanels(["latest-peers", "latest-changes"]);
 switchPanels(["followup-changes", "followup-peers"]);
 switchPanels(["command-peers", "command-changes"]);
 switchPanels(["reuse-study", "process-study"]);
@@ -362,14 +379,14 @@ switchRun(["pure-checks", "hosted-checks"], (hosted) => {
     ? "Oil frontends with C engines. Each case compares stdout and exit status against a native command. Coverage is selective."
     : pureScope;
   $("case-results").href = hosted
-    ? "./conformance.json?v=1462112ec78c"
-    : "./standalone-x64.json?v=1462112ec78c";
+    ? "./conformance.json?v=3f0246f0223b"
+    : "./standalone-x64.json?v=3f0246f0223b";
   $("arm-results").hidden = !!hosted;
 });
 const sources = [
-  "./compiler.json?v=1462112ec78c",
-  "./previous-compiler.json?v=1462112ec78c",
-  "./initial-compiler.json?v=1462112ec78c",
+  "./compiler.json?v=3f0246f0223b",
+  "./previous-compiler.json?v=3f0246f0223b",
+  "./initial-compiler.json?v=3f0246f0223b",
 ];
 const speedButtons = ["speed", "prior", "initial"];
 const firstPlot = $("latency").innerHTML;

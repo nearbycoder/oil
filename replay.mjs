@@ -1,4 +1,4 @@
-import { elapsed, firstFinish, progress, duration } from "./race.mjs?v=1462112ec78c";
+import { elapsed, firstFinish, progress, duration } from "./race.mjs?v=3f0246f0223b";
 
 // The page ships with the first-finish frame already painted. A board only
 // requests frames while it is visible and playing. Manual pause survives tab changes.

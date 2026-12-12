@@ -23,6 +23,7 @@ flags after --json are mutually exclusive.
 
     --detail   First error. Ordinary calls can report call.missing,
                call.excess or call.type with zero-based argumentIndex.
+               call.cycle includes ordered call edges with file spans.
     --all      Up to 32 errors, one per function. Failed dependencies
                suppress follow-on errors. Some errors stop the check.
 
@@ -30,6 +31,8 @@ Use --must-use and --strict-borrows before paths on check or build.
 Read every result on each path. Mark an intentional local discard with
 `let _discard_REASON = expr;`. Strict borrows track aliases of a loan.
 Raw writes and independently formed overlapping views can bypass checks.
+Build with --reachable to omit functions unreachable from main and exports.
+The compiler still checks every function. Use --map FILE for source spans.
 
 Use file and zero-based byte. Lines and UTF-8 byte columns start at 1.
 endByte is exclusive. combinedEndByte spans files. Recheck after repairs.
@@ -43,6 +46,10 @@ bootstrap/agent/builtins.json (published as builtins.json) or query locally.
     "$dir/profile" lookup packed_read
     "$dir/profile" allows native stdin
 
+To inspect a local Linux compiler without running it, use
+bootstrap/tools/odescribe/build.sh "$dir/odescribe" and query
+"$dir/odescribe" "$oil" info or "$dir/odescribe" "$oil" lookup packed_read.
+
 Include library sources. Declare transitive effects in needs { ... }.
 Test stdout, stderr and exit status for normal inputs, boundaries and
 failures. Use a timeout for loops.
@@ -53,6 +60,8 @@ UTF-8 source, ASCII identifiers, // comments, immutable let bindings.
 Leading `use math;` loads sibling math.oil. One namespace. Constants and
 types precede functions. Forward calls work. No recursion or shadowing.
 Each program needs one fn main() -> unit.
+Imported functions must have a body in their own file. Generic parameters
+cannot share a name with any global constant, record or enum.
 
     const LIMIT: u64 = 2 * 10;
     record Step(delta: u8[0..=LIMIT], visible: bool);
@@ -77,7 +86,7 @@ Each program needs one fn main() -> unit.
 Label each field once in any order. Positional calls risk silent swaps
 after reordering. Never mix forms. Updates evaluate labeled overrides
 in order, then the same-type base once, preserving its type arguments.
-Records hold up to eight unsigned, bool or generic fields. Constructors
+Records hold up to eight integer, bool or generic fields. Constructors
 infer type arguments. Spell them out in annotations. No nested records.
 
 Qualify enum constructors and patterns. Guards for the selected variant
@@ -96,12 +105,20 @@ semicolons. Arm types must agree. Omit else only for unit.
         match lower(14) { ok(n) { print(n) } err(e) { print(e) } }
     }
 
-Arithmetic uses checked u64. Parameters, returns, fields and locals accept
+Positive literals default to u64. Parameters, returns, fields and locals accept
 u8, u16 and u32 as full words capped at 255, 65535 and 4294967295.
 Ranges like u8[1..=100] are inclusive. Prove bounds at compile time.
 No implicit truncation. Two u8 values can sum to 510, so return u16.
-Guard division with if d != 0. Nest single comparisons for multiple bounds.
+Guard unsigned division with if d != 0. Nest comparisons for multiple bounds.
 Explicit policies include wrap_add, wrap_sub, wrap_mul, sat_add and sat_sub.
+
+For signed arithmetic give the expression i64 context before computing.
+Use let n: i64 = 1 - 2; or fn delta(x:i64[-20..=20])->i64{x-1}.
+Do not mix signed and unsigned bindings. Prove every intermediate fits.
+For a signed divisor use separate positive and negative branches. Both /
+and % exclude zero and the pair (-9223372036854775808, -1). A signed
+remainder follows the dividend. No signed casts or direct i64 payloads
+for option, result or enum. A concrete record may contain an i64 field.
 
 Declare const as u64 with optional bounds. Initializers and range endpoints
 accept decimal literals, earlier constants, parentheses and + - * / % & | ^.
@@ -138,7 +155,7 @@ Text and binary data
 
 bytes is immutable NUL-free text. len(s) counts bytes. byte_or(s,i,256)
 returns a byte as u64 or the fallback. Compare with equal(a,b). print and
-write accept u64 or bytes and need stdout. Only print adds LF. Convert
+write accept u64, i64 or bytes and need stdout. Only print adds LF. Convert
 bool explicitly with if flag { "yes" } else { "no" }.
 
     packed_read(start, capacity) -> result needs { native, stdin }
@@ -160,7 +177,9 @@ Editing existing code
 See bootstrap/tools/NAME/ for setup. For repeated single-file checks
 send ocheck a little-endian u32 byte count and up to 65536 source
 bytes per request. Read one JSON line per program. No imports or models.
-Use ocheck --stats to count reused functions after fixed-layout edits.
+Use ocheck --stats to check actual function reuse after a small edit.
+For call.cycle use bootstrap/tools/ocycle with the source files and
+compiler trace to check the closing reference before editing.
 
 Start locked projects with a passing full suite.
 
