@@ -1,0 +1,103 @@
+// Finite binary64 AWK numbers in freestanding Oil. The sign is bit 63.
+// Extended significands have three low rounding bits. Internal exponents
+// add 2048 to the binary64 exponent field to keep subnormals unsigned.
+// Scratch belongs to this module at 3400000..3409999.
+fn an_set(p: u64, x: u64) -> unit needs { native } { let saved = put_cell(p, x); }
+fn an_error() -> u64 needs { native } { cell(3400000) }
+fn an_strnum() -> bool needs { native } { cell(3400001) != 0 }
+fn an_bad(code: u64) -> u64 needs { native } { an_set(3400000, code); 0 }
+
+fn an_abs(v: u64) -> u64 { v & 9223372036854775807 }
+fn an_neg(v: u64) -> u64 { v ^ 9223372036854775808 }
+fn an_negative(v: u64) -> bool { v >= 9223372036854775808 }
+fn an_sign(negative: bool, mag: u64) -> u64 { if negative { an_neg(mag) } else { mag } }
+fn an_one() -> u64 { 4607182418800017408 }
+fn an_infinity() -> u64 { 9218868437227405312 }
+
+// All shifts here are bounded to 0..63.
+fn an_two(k: u64) -> u64 {
+    let a = if (k & 1) == 0 { 1 } else { 2 };
+    let b = if (k & 2) == 0 { a } else { wrap_mul(a, 4) };
+    let c = if (k & 4) == 0 { b } else { wrap_mul(b, 16) };
+    let d = if (k & 8) == 0 { c } else { wrap_mul(c, 256) };
+    let e = if (k & 16) == 0 { d } else { wrap_mul(d, 65536) };
+    if (k & 32) == 0 { e } else { wrap_mul(e, 4294967296) }
+}
+
+fn an_right(n: u64, k: u64) -> u64 {
+    let factor = an_two(k);
+    if factor != 0 { if k < 64 { n / factor } else { 0 } } else { 0 }
+}
+
+// Shift right, preserving any discarded nonzero bit in the low bit.
+fn an_jam(n: u64, k: u64) -> u64 {
+    if k == 0 || n == 0 { n } else {
+        if k >= 64 { 1 } else {
+            let q = an_right(n, k);
+            if trailing_zeros(n) < k { q | 1 } else { q }
+        }
+    }
+}
+
+fn an_exponent(mag: u64) -> u64 {
+    if mag < 4503599627370496 {
+        wrap_sub(2060, leading_zeros(mag))
+    } else { wrap_add(2048, mag / 4503599627370496) }
+}
+
+fn an_significand(mag: u64) -> u64 {
+    if mag < 4503599627370496 {
+        wrap_mul(mag, an_two(wrap_sub(leading_zeros(mag), 11)))
+    } else { (mag & 4503599627370495) | 4503599627370496 }
+}
+
+// Normalize to bit 55 and round once, nearest with ties to even.
+// A carry through the hidden bit increments the exponent automatically.
+fn an_pack(e: u64, x: u64) -> u64 {
+    if x == 0 { 0 } else {
+        let zeros = leading_zeros(x);
+        let exp = wrap_sub(wrap_add(e, 8), zeros);
+        let sig = if zeros > 8 {
+            wrap_mul(x, an_two(wrap_sub(zeros, 8)))
+        } else { an_jam(x, wrap_sub(8, zeros)) };
+        let mantissa = if exp < 2049 { an_jam(sig, wrap_sub(2049, exp)) } else { sig };
+        let base = if exp < 2049 { 0 } else { wrap_mul(wrap_sub(exp, 2049), 4503599627370496) };
+        let rounded = if (mantissa & 7) > 4 || (mantissa & 15) == 12 {
+            wrap_add(mantissa / 8, 1)
+        } else { mantissa / 8 };
+        if exp >= 4095 { an_infinity() } else { wrap_add(base, rounded) }
+    }
+}
+
+fn an_uint(n: u64) -> u64 { an_pack(3126, n) }
+
+fn an_int(v: u64) -> u64 {
+    let mag = an_abs(v);
+    let e = an_exponent(mag);
+    if e < 3071 { an_sign(an_negative(v), 0) } else {
+        if e >= 3123 { v } else {
+            v & wrap_sub(0, an_two(wrap_sub(3123, e)))
+        }
+    }
+}
+
+// Nonnegative field index. Out-of-range positive numbers saturate.
+fn an_index(v: u64) -> u64 {
+    let e = an_exponent(an_abs(v));
+    if an_negative(v) || e < 3071 { 0 } else {
+        if e >= 3135 { 18446744073709551615 } else {
+            let m = an_significand(v);
+            if e >= 3123 { wrap_mul(m, an_two(wrap_sub(e, 3123))) }
+            else { an_right(m, wrap_sub(3123, e)) }
+        }
+    }
+}
+
+// 0, 1, 2 for less, equal, greater. Either sign of zero compares equal.
+fn an_cmp(a: u64, b: u64) -> u64 {
+    if a == b || (an_abs(a) == 0 && an_abs(b) == 0) { 1 } else {
+        if an_negative(a) {
+            if !an_negative(b) || a > b { 0 } else { 2 }
+        } else { if an_negative(b) || a > b { 2 } else { 0 } }
+    }
+}
