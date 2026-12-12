@@ -79,6 +79,7 @@ def main():
             checks += compare(paths[cpu], 'relation', relations.predicates())
             checks += compare(paths[cpu], 'relative', relations.relatives())
             checks += cli.examples(examples[cpu])
+            checks += compare(paths[cpu], 'extension', cases.replacements())
             print(f'{checks} lexical path comparisons passed on linux-{cpu}')
         if GUEST not in RUNNERS:
             print(f'Built linux-{GUEST}. Set {KEY} to compare both seeds and run the other target.')

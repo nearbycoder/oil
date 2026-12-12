@@ -113,3 +113,21 @@ def indices():
     yield ('p', 'x', 2049), ('e4',)
     yield ('w', '//bad', 1), ('e2',)
     yield ('p', 'a/' * 2048, 2048), (2048, *(i * 8192 + i + 1 for i in range(0, 4096, 2)))
+
+
+def replacements():
+    import posixpath
+    for mode, source, item, _ in leaf_samples():
+        if not item or item in ('.', '..') or not source.endswith(item):
+            yield (mode, source, '.out'), ('e7',)
+            continue
+        stem, _ = posixpath.splitext(item)
+        for suffix in ('', '.', '.o', '.tar.gz', '.文'):
+            result = source[:-len(item)] + stem + suffix
+            yield (mode, source, suffix), ('v' + result,)
+    for bad in ('txt', '/dir', '.a/b', './..', '.x\\sub'):
+        yield ('w', 'file.txt', bad), ('e7',)
+    yield ('p', 'test', '.x\\sub'), ('vtest.x\\sub',)
+    yield ('p', 'test.ext', '.' * 4097), ('e1',)
+    yield ('w', '//host', '.log'), ('e2',)
+    yield ('p', 'a' * 4096, '.' * 4096), ('v' + 'a' * 4096 + '.' * 4096,)

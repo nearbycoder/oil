@@ -11,19 +11,23 @@ fn path_test_write(start: u64, size: u64) -> unit needs { native, stdout } {
 }
 
 fn path_test_run(mode: bytes, a: bytes, b: bytes, windows: bool, work: u64, start: u64, capacity: u64) -> result needs { native } {
-    if equal(mode, "join") {
-        path_join(a, b, windows, work, start, capacity)
+    if equal(mode, "extension") {
+        path_replace_extension(a, b, windows, start, capacity)
     } else {
-        if equal(mode, "resolve") {
-            path_resolve(a, b, windows, work, start, capacity)
+        if equal(mode, "join") {
+            path_join(a, b, windows, work, start, capacity)
         } else {
-            if equal(mode, "common") {
-                path_common(a, b, windows, work, start, capacity)
+            if equal(mode, "resolve") {
+                path_resolve(a, b, windows, work, start, capacity)
             } else {
-                if equal(mode, "relative") {
-                    path_relative(a, b, windows, work, start, capacity)
+                if equal(mode, "common") {
+                    path_common(a, b, windows, work, start, capacity)
                 } else {
-                    path_normalize(a, windows, work, start, capacity)
+                    if equal(mode, "relative") {
+                        path_relative(a, b, windows, work, start, capacity)
+                    } else {
+                        path_normalize(a, windows, work, start, capacity)
+                    }
                 }
             }
         }

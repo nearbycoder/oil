@@ -90,6 +90,14 @@ or inspect its endpoints. The index preserves `.` and `..` as names.
 It needs `native` and leaves the output untouched on error. A capacity
 of 2048 components is enough for any supported input.
 
+`path_replace_extension(text, suffix, windows, start, capacity)` writes
+the original path through the end of the stem and appends the supplied
+suffix. It needs `native` and no scratch. Use an empty suffix to remove
+an extension. A nonempty suffix must begin with a dot and contain no
+path separators. Error 7 indicates a bad suffix or an unsuitable leaf
+(empty, `.`, `..` or a path ending in a separator). The destination
+may need 8192 cells when both inputs reach their maximum lengths.
+
 ## Normalization
 
 Add [normalize.oil](normalize.oil) after the layout and parts files.

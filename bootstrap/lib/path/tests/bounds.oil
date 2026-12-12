@@ -40,6 +40,8 @@ fn main() -> unit needs { native } {
     };
     path_must_fail(path_normalize("x", false, 0, end, 0), 4);
     for j in range(20) { path_store(j, 999) };
+    path_must_fail(path_replace_extension("dir/leaf", ".txt", false, 0, 11), 4);
+    path_must_fail(path_replace_extension("dir/leaf", ".a/b", false, 0, 20), 7);
     path_must_fail(path_normalize("lengthy", false, last, 1, 6), 4);
     path_must_fail(path_normalize("//host", true, last, 1, 6), 2);
     path_must_fail(path_normalize("//h/s", true, last, 1, 5), 4);

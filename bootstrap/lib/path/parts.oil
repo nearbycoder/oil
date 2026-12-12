@@ -160,3 +160,50 @@ fn path_index(text: bytes, windows: bool, start: u64, capacity: u64) -> result n
         err(code) { err(code) }
     }
 }
+
+fn path_suffix_valid(suffix: bytes, windows: bool) -> bool {
+    let size = len(suffix);
+    let marker = size == 0 || byte_or(suffix, 0, 0) == 46;
+    marker && fold i in range(size) with valid = true {
+        valid && !path_is_separator(byte_or(suffix, i, 0), windows)
+    }
+}
+
+fn path_can_rename(text: bytes, leaf: u64) -> bool {
+    let first = path_span_start(leaf);
+    let end = path_span_end(leaf);
+    let width = wrap_sub(end, first);
+    let dot = byte_or(text, first, 0) == 46;
+    let special = dot && (width == 1 || (width == 2 && byte_or(text, wrap_add(first, 1), 0) == 46));
+    first < end && end == len(text) && !special
+}
+
+// Retain the original directory spelling. A replacement is either
+// empty or a dot-prefixed name fragment without separators.
+fn path_replace_extension(text: bytes, suffix: bytes, windows: bool, start: u64, capacity: u64) -> result needs { native } {
+    if len(suffix) > path_limit() {
+        err(1)
+    } else {
+        match path_basename(text, windows) {
+            ok(leaf) {
+                if !path_can_rename(text, leaf) || !path_suffix_valid(suffix, windows) {
+                    err(7)
+                } else {
+                    match path_stem(text, windows) {
+                        ok(stem) {
+                            let prefix = path_span_end(stem);
+                            let width = wrap_add(prefix, len(suffix));
+                            if path_fits(start, capacity, width) {
+                                path_copy_bytes(text, 0, prefix, start);
+                                path_copy_bytes(suffix, 0, len(suffix), wrap_add(start, prefix));
+                                ok(width & 16383)
+                            } else { err(4) }
+                        }
+                        err(code) { err(code) }
+                    }
+                }
+            }
+            err(code) { err(code) }
+        }
+    }
+}
