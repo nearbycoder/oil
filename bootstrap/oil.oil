@@ -782,9 +782,10 @@ fn name_bucket(name: u64) -> u64 needs { native } {
 
 // Descriptors contain name token, address, packed parameter types, result,
 // required effects, packed arity and the next descriptor in the same bucket.
-// Arity uses one byte for arguments and six bits for extra slots (at
-// most 16 words plus 16 tags in total). Bit 14 marks a possible capture
-// begin in strict mode, bit 15 a callback dependency. Bits 16..36 identify
+// Arity uses one byte for arguments and five bits for extra slots. The
+// budget is 16 words plus at most one tag per argument, so extra <= 16.
+// In strict mode bits 13 and 14 mark a possible workspace write and
+// capture begin. Bit 15 marks callbacks. Bits 16..36 identify
 // a forwarded arithmetic token, 37..47 summarize must-use paths and
 // 48..63 mark parameters reaching a returned view.
 fn fnbase(id: u64) -> u64 {
@@ -1374,7 +1375,7 @@ fn bind(name: u64, t: u64, slot: u64) -> unit needs { native, args, stdout } {
     // Word 6 holds a forwarded parameter for an immutable local, or
     // back-edge constraints for a changing slice accumulator.
     if cell(1718784) != 0 && (t == 1 || t == 6) { put(q, 6, 0) };
-    if t == 3 || t == 6 || t == 9 { put(1719744, index, 0) };
+    if t == 6 || t == 9 { put(1719744, index, 0) };
     if cell(1718784) != 0 && loan_product(t) { put(1719744, index, 0) };
     if cell(1718800) != 0 { put(1719528, index, 0) };
     if t >= 530000 && is_record(t) && !is_enum(t) {
@@ -1771,7 +1772,7 @@ fn slice_field(t: u64, i: u64) -> bool needs { native } {
 }
 
 fn loan_product(t: u64) -> bool needs { native } {
-    t == 1 || t == 2 || t == 16 || is_option(t) || is_result(t) || is_record(t)
+    t == 1 || t == 2 || t == 3 || t == 16 || is_option(t) || is_result(t) || is_record(t)
 }
 
 // A u64 loan fact holds a workspace position plus one. Zero is unknown,
@@ -2674,7 +2675,47 @@ fn enter(n: u64) -> u64 needs { native, args, stdout } {
     p
 }
 
+// Root operands 6..12 hold a candidate for-loop length, its current
+// expression, a filled range and its value, then three recent byte stores.
+// Discard the candidate as well as published facts on an unknown write.
+fn forget_bytes() -> unit needs { native } {
+    for i in range(7) { put(1942006, i, 0) }
+}
+
+// A fill term is zero (unknown), constant + 1, or offset + i with
+// bit 32 set. A following remainder records period + 1 in bits 32..47
+// and an optional byte bias in bits 48..55. Bound every component so
+// neither the source addition nor this encoding can wrap.
+fn fill_term() -> u64 needs { native } {
+    if cell(17) == cell(18) {
+        if cell(17) <= 33554432 { add(cell(17), 1) } else { 0 }
+    } else { cell(1942007) }
+}
+
+fn fill_add(left: u64, right: u64) -> u64 {
+    let term = if left > right { left } else { right };
+    let n = sub(if left > right { right } else { left }, 1);
+    if term < 4294967296 || n > 33554432 { 0 } else {
+        if term < 8589934592 {
+            if add(term & 4294967295, n) <= 33554432 { add(term, n) } else { 0 }
+        } else {
+            if add(term / 281474976710656, n) <= 255 { add(term, mul(n, 281474976710656)) } else { 0 }
+        }
+    }
+}
+
+fn fill_binary(symbol: u64) -> u64 needs { native } {
+    let left = f(9);
+    let right = fill_term();
+    if symbol == 43 { fill_add(left, right) } else {
+        if symbol == 37 && left >= 4294967296 && left < 8589934592 && right >= 2 && right <= 257 {
+            add(left, mul(sub(right, 1), 4294967296))
+        } else { 0 }
+    }
+}
+
 fn unbounded_type(t: u64) -> unit needs { native } {
+    if cell(1942006) != 0 { set(1942007, 0) };
     let ty = put_cell(9, t);
     let low = put_cell(17, 0);
     let high = put_cell(18, 18446744073709551615);
@@ -2851,7 +2892,7 @@ fn request_order() -> unit needs { native } {
 // order. This keeps the ordinary acyclic call graph sufficient for both
 // sides of every indirect call, including forwarded callback parameters.
 fn note_dependency(d: u64) -> unit needs { native } {
-    let flags = getn(d, 5) & 49152;
+    let flags = getn(d, 5) & 57344;
     if flags != 0 { set(125, cell(125) | flags) };
     // A helper like a byte printer cannot open a capture merely because
     // it needs native and stdout. Include deferred handlers in this test.
@@ -2939,7 +2980,7 @@ fn plan(prev: u64, d: u64, on_error: bool) -> u64 needs { native, args, stdout }
     });
     // Slots 3..66 hold all 32 steps. Slot 67 counts extra argument
     // words needed only if a recovery takes a multiword error.
-    put(base, 67, if on_error { (getn(d, 5) / 256) & 63 } else {
+    put(base, 67, if on_error { (getn(d, 5) / 256) & 31 } else {
         if prev == 0 { 0 } else { getn(prev, 67) }
     });
     base
@@ -3153,6 +3194,7 @@ fn merge_bounds() -> unit needs { native } {
             if cell(9) == 6 && cell(1718794) != 0 && cell(1718794) != cell(argument_origins()) { set(1718794, 0) }
         } }
     };
+    if cell(1942006) != 0 { set(1942007, 0) };
     set(1718785, cell(1718785) | f(13));
     if f(10) < cell(17) {
         set(17, f(10))
@@ -3527,7 +3569,10 @@ fn header() -> unit needs { native, args, stdout } {
     };
     // Reset both the local capture and the hypothetical incoming prefix
     // on every attempt. A stdout-only helper can append without committing.
+    // Ordering can reuse the root operand area even in ordinary builds.
+    set(1942006, 0);
     if cell(1718784) != 0 {
+        forget_bytes();
         set(1927200, 0);
         set(1942013, 0);
         set(1942015, if (caps & 4) != 0 { 3 } else { 0 })
@@ -3807,6 +3852,7 @@ fn infix() -> unit needs { native, args, stdout } {
             let branch_site = put_cell(wrap_add(p, 7), condition(priority == 1));
         } else {
             if cell(1718784) != 0 && priority <= 4 { save(9, cell(1718794)) };
+            if cell(1942006) != 0 && priority > 4 { save(9, fill_term()) };
             let site = put_cell(wrap_add(p, 7), cell(1));
             push_value()
         };
@@ -4272,7 +4318,9 @@ fn apply_operator(op: u64, priority: u64, symbol: u64, strict: bool) -> unit nee
             set(1718794, outcome);
             comparison(op, if f(3) == 8 { signed_key(lo) } else { lo })
         } else {
+            let term = if cell(1942006) != 0 { fill_binary(symbol) } else { 0 };
             result_type(1);
+            if term != 0 { set(1942007, term) };
             unsigned_bounds(op, symbol, lo, hi, strict);
             let one = cursor() == add(op, 2);
             if !(one && (if symbol == 47 || symbol == 37 {
@@ -5078,33 +5126,13 @@ fn overlapping_write(name: u64) -> bool needs { native } {
     } }
 }
 
-// Zero means unknown, one means a known empty string. Only use the last
-// decoded length for a single literal. An immutable bytes binding can
-// carry its length into a later loan even after other literals are emitted.
-fn byte_extent(first: u64) -> u64 needs { native } {
-    let end = cursor();
-    let n = if first < end { sub(end, first) } else { 0 };
-    let token_id = add(first, n / 2);
-    if n % 2 == 1 && (kind(token_id) == 3 || kind(token_id) == 1) &&
-        (fold i in range(n / 2) with grouped = true {
-            grouped && is_at(add(first, i), "(") && is_at(sub(sub(end, 1), i), ")")
-        }) {
-        if kind(token_id) == 3 { add(cell(1718796), 1) } else {
-            let v = lookup(token_id);
-            if v != 0 && getn(v, 1) == 3 {
-                getn(1719744, sub(v, variable(0)) / 7)
-            } else { 0 }
-        }
-    } else { 0 }
-}
-
 // Reserve MAX for unknown scalar operands. Keep a known out-of-bounds
 // address distinct even when the source literal itself is MAX.
 fn span_operand(t: u64) -> u64 needs { native } {
     if t == 6 || t == 9 { cell(1718794) } else {
         if t == 1 { sub(position_fact(), 1) } else {
             if t == 3 && f(4) == 0 {
-                wrap_sub(byte_extent(add(f(2), 2)), 1)
+                wrap_sub(cell(1718794), 1)
             } else { 18446744073709551615 }
         }
     }
@@ -5237,6 +5265,12 @@ fn repeat_capture() -> unit needs { native } {
     }
 }
 
+// A non-singleton second argument may still have an exact selected
+// position. Leave clamped or unknown operands out of the proof.
+fn capture_count() -> u64 needs { native } {
+    if cell(17) == cell(18) { cell(17) } else { sub(position_fact(), 1) }
+}
+
 // The root call_loans row holds length + 3, destination and capacity.
 // Zero is idle. One means a capture may be active but cannot prove a
 // commit. An unconditional end returns that state to idle. Two marks
@@ -5249,8 +5283,8 @@ fn capture_output(p: u64, d: u64) -> unit needs { native } {
     } else { if is_at(name, "emit_byte") {
         inc(p)
     } else { if is_at(name, "packed_write") || is_at(name, "write_cells") {
-        let n = cell(17);
-        if n != cell(18) || f(8) != f(5) { set(p, 1) } else {
+        let n = capture_count();
+        if (cell(17) != cell(18) && n > 33554432) || f(8) != f(5) { set(p, 1) } else {
             // An invalid packed_write returns an error without appending.
             let packed = is_at(name, "packed_write");
             if (packed && span_fits(f(8), n, 33554432)) ||
@@ -5655,6 +5689,10 @@ fn effects_step(s: u64) -> unit needs { native, args, stdout } {
             let base = f(3);
             let caps = getn(base, 2);
             must((cell(10) & caps) == caps, "missing effect for run");
+            if cell(1718784) != 0 && (caps & 1) != 0 {
+                set(125, cell(125) | 8192);
+                forget_bytes()
+            };
             // Only the first handler is unconditional. Later steps take
             // a result payload, never the captured input of the plan.
             let d = getn(base, 3);
@@ -5705,7 +5743,83 @@ fn effects_step(s: u64) -> unit needs { native, args, stdout } {
     }
 }
 
+// Preserve facts through a small set of read-only primitives. All other
+// native operations invalidate them, including indirect writes by helpers.
+// The dependency bit is independent of the first-store loan summary.
+fn workspace_writer(d: u64) -> bool needs { native } {
+    if d >= fnbase(cell(29)) { (getn(d, 5) & 8192) != 0 } else {
+        let name = cell(d);
+        !(is_at(name, "packed_get") || is_at(name, "cell") || is_at(name, "packed_word") ||
+            is_at(name, "slice_get") || is_at(name, "capture_begin") || is_at(name, "emit_byte") ||
+            is_at(name, "packed_write") || is_at(name, "write_cells") || call_summary(d) == 16)
+    }
+}
+
+fn filled_byte(term: u64, i: u64) -> u64 {
+    if term < 4294967296 { sub(term, 1) } else {
+        let period = sub((term / 4294967296) & 65535, 1);
+        let x = add(term & 4294967295, i);
+        if period == 0 { x } else { add(term / 281474976710656, x % period) }
+    }
+}
+
+fn known_byte(at: u64) -> u64 needs { native } {
+    let span = cell(1942008);
+    let i = sub(at, span / 4294967296);
+    if i < (span & 4294967295) {
+        let b = filled_byte(cell(1942009), i);
+        if b <= 255 { add(b, 1) } else { 0 }
+    } else {
+        fold j in range(3) with fact = 0 {
+            let entry = getn(1942010, j);
+            if fact == 0 && entry / 256 == add(at, 1) { add(entry & 255, 1) } else { fact }
+        }
+    }
+}
+
+fn remember_byte() -> unit needs { native } {
+    let n = cell(1942006);
+    if n != 0 {
+        let dest = getn(argument_origins(), 2);
+        let term = fill_term();
+        // Exactly one write, in an unconditional binding directly in the
+        // loop body. Its successive destinations must be disjoint.
+        if cell(8) == 1721080 && cell(1721064) == 11 && cell(1942008) == 0 &&
+            dest >= 4294967296 && dest < 8589934592 && span_fits(sub(dest, 4294967296), n, 33554432) &&
+            term != 0 {
+            set(1942008, mul(sub(dest, 4294967296), 4294967296) | n);
+            set(1942009, term)
+        } else { forget_bytes() }
+    } else {
+        let at = f(8);
+        if f(5) == at && at < 33554432 && cell(17) == cell(18) && cell(17) <= 255 && straight_store() {
+            let span = cell(1942008);
+            if sub(at, span / 4294967296) < (span & 4294967295) { set(1942008, 0) };
+            set(1942012, cell(1942011));
+            set(1942011, cell(1942010));
+            set(1942010, mul(add(at, 1), 256) | cell(17))
+        } else { forget_bytes() }
+    }
+}
+
+fn workspace_value(d: u64) -> u64 needs { native } {
+    if (getn(d, 4) & 1) != 0 && workspace_writer(d) {
+        set(125, cell(125) | 8192);
+        if d < fnbase(cell(29)) && is_at(cell(d), "packed_set") { remember_byte() } else { forget_bytes() };
+        0
+    } else { if d < fnbase(cell(29)) {
+        if cell(1942006) != 0 {
+            if is_at(cell(d), "wrap_add") { fill_add(getn(argument_origins(), 2), fill_term()) } else { 0 }
+        } else {
+            if f(4) == 1 && f(5) == f(8) && f(8) < 33554432 && is_at(cell(d), "packed_get") {
+                known_byte(f(8))
+            } else { 0 }
+        }
+    } else { 0 } }
+}
+
 fn emit_known(d: u64, slots: u64, at: u64) -> unit needs { native, args, stdout } {
+    let value = if cell(1718784) != 0 { workspace_value(d) } else { 0 };
     let ret = getn(d, 3);
     if cell(1718784) != 0 && (cell(10) & 5) == 5 && d < fnbase(cell(29)) &&
         getn(d, 4) == 1 && call_summary(d) == 16 && capture_path() != 0 {
@@ -5724,13 +5838,16 @@ fn emit_known(d: u64, slots: u64, at: u64) -> unit needs { native, args, stdout 
             push_value()
         };
         jump(getn(d, 1), true);
-        discard(add(f(4), (slots / 256) & 63))
+        discard(add(f(4), (slots / 256) & 31))
     };
     result_type(if ret >= 10 && ret < 14 { substitution(ret) } else {
         if ret >= 512 && ret < 262144 { resolve_pair(ret) } else {
             if ret >= 2097152 { resolve_record(ret) } else { ret }
         }
     });
+    if value != 0 {
+        if cell(1942006) != 0 { set(1942007, value) } else { set(1718794, value) }
+    };
     // A generic projection can resolve to a scalar even when its record
     // carries a slice in a different field. Only a slice can retain roots.
     if cell(1718784) != 0 && carries_slice(cell(9)) {
@@ -6214,10 +6331,19 @@ fn argument(p: u64, record_type: u64) -> unit needs { native, args, stdout } {
         if n == 0 {
             let high = put_cell(wrap_add(p, 5), cell(18));
             let low = put_cell(wrap_add(p, 8), cell(17));
-            // A bytes argument has no scalar bounds. Save its decoded
-            // extent before consuming ')' or a trailing comma.
-            if t == 3 && cell(1718784) != 0 && (cell(1927200) >= 3 || incoming_capture()) {
-                save(8, byte_extent(add(f(2), 2)))
+            // Only output primitives consume strict facts as bounds. Never
+            // narrow ordinary intervals, code generation or user arguments.
+            if cell(1718784) != 0 && (f(14) == 0 ||
+                (f(14) < fnbase(cell(29)) && (getn(f(14), 4) & 4) != 0)) {
+                if t == 3 { save(8, cell(1718794)) };
+                if t == 1 && cell(17) != cell(18) && cell(1718794) != 0 && cell(1718794) <= 33554433 {
+                    save(8, sub(cell(1718794), 1));
+                    save(5, f(8))
+                }
+            };
+            if cell(1942006) != 0 && f(14) != 0 && f(14) < fnbase(cell(29)) &&
+                (is_at(f(2), "wrap_add") || is_at(f(2), "packed_set")) {
+                put(argument_origins(), 2, fill_term())
             }
         };
         if cell(1718788) != 0 && f(14) >= cell(1718788) {
@@ -6316,6 +6442,9 @@ fn read_name(t: u64) -> unit needs { native, args, stdout } {
             if t != cell(56) || slot != cell(57) { local(slot, false) }
         };
         let actual = put_cell(9, ty);
+        if cell(1942006) != 0 {
+            set(1942007, if v == variable(cell(1721051)) { 4294967296 } else { 0 })
+        };
         let origins = put_cell(1718785, getn(v, 5));
         if ty == 6 || ty == 9 { set(1718794, getn(1719744, sub(v, variable(0)) / 7)) };
         if cell(1718784) != 0 && loan_product(ty) {
@@ -6332,7 +6461,10 @@ fn simple(t: u64, c: u64, k: u64) -> unit needs { native, args, stdout } {
     let next = put_cell(5, wrap_add(t, 1));
     if k == 3 {
         literal(t);
-        result_type(3)
+        result_type(3);
+        // A bytes loan fact is the decoded extent plus one. Like positions
+        // it can survive a local copy, grouping and a selected branch.
+        if cell(1718784) != 0 { set(1718794, add(cell(1718796), 1)) }
     } else { if k != 1 {
         reject_body("expected expression", sub(pos(t), 10000))
     } else {
@@ -6626,6 +6758,7 @@ fn prefix() -> unit needs { native, args, stdout } {
                 // Expressions start after the executable header. A nonzero
                 // slot 14 marks the first instruction of a while condition.
                 save(14, if eat("while") {
+                    if cell(1718784) != 0 { forget_bytes() };
                     pc()
                 } else {
                     need("if");
@@ -7050,11 +7183,6 @@ fn statements(s: u64) -> unit needs { native, args, stdout } {
             } else {
                 let slot = cell(7);
                 bind_value(f(2), cell(9), slot, cell(1718785));
-                if cell(1718784) != 0 && cell(9) == 3 && f(6) == 0 {
-                    // Skip the name, optional ": bytes" and "=".
-                    let start = add(f(2), if f(3) == 3 { 4 } else { 2 });
-                    put(1719744, slot, byte_extent(start))
-                };
                 // A successful binding owns one of 64 slots. Push at most
                 // one span per slot, after the initializer. Block slot 13
                 // restores the outer stack, including across sibling arms.
@@ -7213,7 +7341,14 @@ fn loops(s: u64) -> unit needs { native, args, stdout } {
         must(cell(9) == 1 && index <= 61, "invalid range");
         // A fold's initializer is a separate expression and overwrites 18.
         save(9, cell(18));
-        if cell(1718784) != 0 { set(call_loans(), cell(17)) };
+        if cell(1718784) != 0 {
+            set(call_loans(), cell(17));
+            // Never use a pre-loop byte as an invariant on a back edge.
+            forget_bytes();
+            if cell(8) == 1721048 && f(4) == 0 && cell(17) == cell(18) && cell(18) <= 33554432 {
+                set(1942006, cell(18))
+            }
+        };
         if must_use() { save(12, cell(17)) };
         need(")");
         local(add(index, 1), true);
@@ -7250,6 +7385,10 @@ fn loops(s: u64) -> unit needs { native, args, stdout } {
                 } else { local(add(index, 2), true) }
             } else {
                 must(cell(9) == 4, "for requires unit");
+                if cell(1942006) != 0 {
+                    // Publish only after a full traversal without transfers.
+                    if (f(10) | f(11)) != 0 { forget_bytes() } else { set(1942006, 0) }
+                };
                 // Only a full traversal benefits from guaranteed visits.
                 // Slot 13 adds empty ranges, breaks and continues back
                 // separately below. Exiting calls checked their own paths.
