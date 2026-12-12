@@ -6,6 +6,7 @@ import os
 import platform
 import subprocess
 import tempfile
+from decimal import Decimal
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[1]
@@ -172,6 +173,8 @@ def cases():
     stamps.extend(range(-1893456000, 4102444800, 31234567))
     for name in ("todateiso8601", "todate"):
         yield name, [[v] for v in values + calendar + stamps]
+    yield "gmtime", [[v] for v in values + calendar + stamps + [
+        -62.75, -1.875, -0.001, -0.00001, 0.00001, 1.125, 59.25, 60.5, 1000000000.125]]
 
 def run(command, data):
     result = subprocess.run(command, input=data, capture_output=True, timeout=40)
@@ -214,6 +217,11 @@ def main():
             subprocess.run([*runner, seed, "build", *files, "-o", binary], check=True, timeout=60)
             actual = run([*runner, binary], b"".join(inputs)).splitlines(keepends=True)
             for row, got, want in zip(inputs, actual, expected):
+                if row.startswith(b'["gmtime",') and got != want:
+                    # jq emits tiny fractional seconds in double notation
+                    # (1e-05). Require the exact same decimal value (0.00001).
+                    got = json.loads(got, parse_float=Decimal)
+                    want = json.loads(want, parse_float=Decimal)
                 assert got == want, (arch, row[:160], got[:200], want[:200])
             assert len(actual) == len(expected), (len(actual), len(expected))
             print(f"Verified {len(inputs)} freestanding ojq builtins cases on linux-{arch}")
