@@ -26,6 +26,7 @@ verify_program() {
 verify_program arithmetic fixed.oil tests/common.oil tests/probe.oil
 verify_program geometry fixed.oil geometry.oil motion.oil angles.oil tests/common.oil tests/geometry.oil
 verify_program quadrant fixed.oil angles.oil tests/quadrant.oil
+verify_program headings fixed.oil angles.oil tests/headings.oil
 verify_program decimal fixed.oil decimal.oil tests/decimal.oil
 verify_program slider fixed.oil decimal.oil example.oil
 verify_program bounce fixed.oil decimal.oil geometry.oil motion.oil examples/bounce.oil
@@ -45,6 +46,7 @@ run_programs() {
     python3 tests/oracle.py "$@" "$d/arithmetic-$target"
     python3 -B tests/math_oracle.py "$@" "$d/geometry-$target"
     python3 tests/quadrant.py "$@" "$d/quadrant-$target"
+    test "$("$@" "$d/headings-$target")" = 10731898171073495040
     python3 tests/decimal_oracle.py "$@" "$d/decimal-$target"
     python3 tests/bounce.py "$@" "$d/bounce-$target"
     python3 -B tests/pick.py "$@" "$d/pick-$target"

@@ -127,10 +127,24 @@ fn fixed_heading_ticks(x: u64, y: u64, left: bool, down: bool) -> result {
     if x == 0 && y == 0 {
         err(3)
     } else {
-        let theta = fold i in range(18) with n = 0 {
-            let k = wrap_add(n, fixed_bit(wrap_sub(17, i)));
-            let q = wrap_sub(wrap_mul(2, k), 1);
-            if k <= 250000 && fixed_angle_reaches(x, y, q, left) { k } else { n }
+        // Horizontal, vertical and 45-degree vectors have exact
+        // answers. Skip the trig search for these grid directions.
+        let theta = if x == 0 {
+            250000
+        } else {
+            if y == 0 {
+                0
+            } else {
+                if x == y {
+                    125000
+                } else {
+                    fold i in range(18) with n = 0 {
+                        let k = wrap_add(n, fixed_bit(wrap_sub(17, i)));
+                        let q = wrap_sub(wrap_mul(2, k), 1);
+                        if k <= 250000 && fixed_angle_reaches(x, y, q, left) { k } else { n }
+                    }
+                }
+            }
         };
         let phase = if left { wrap_sub(500000, theta) } else { theta };
         fixed_from_ticks(down, phase)

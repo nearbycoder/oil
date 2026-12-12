@@ -309,6 +309,8 @@ def headings():
         tolerance = 0 if not x or not y or abs(x) == abs(y) else 1
         return Near(Z+ticks, tolerance)
     vectors = list(vector_inputs())
+    # The heading benchmark found a near-tie at 110131.500000016 ticks.
+    vectors.append((Z+25453, Z+21092, Z, Z))
     # Probe on both sides of angular rounding boundaries.
     for k in (1, 1200, 50000, 125000, 249999, 250000):
         half_angle = (k-.5)*math.tau/S

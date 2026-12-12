@@ -297,3 +297,31 @@ d=$(mktemp -d)
     examples/pick.oil -o "$d/pick"
 "$d/pick" -1.5 -1
 ```
+
+### Eight-direction timing check
+
+Axis-aligned and diagonal headings have exact answers. The optimized
+`fixed_atan2` and `fixed_heading` detect those cases before bisection.
+[The workload](tests/headings.oil) computes 65,536 directions. A second
+workload samples arbitrary slopes. [The harness](tests/headings.py)
+checks full output equality between implementations, compares every
+heading with host math and verifies each timed checksum.
+
+On one Linux x64 run pinned to logical CPU 6, the median of seven fresh
+processes after warmup fell from 276.78 ms to 2.99 ms for the eight-way
+workload. Free headings measured 323.36 ms and 323.01 ms respectively.
+Both implementations returned the same angles. One free vector
+(x = 25,453 ticks, y = 21,092 ticks) differed from host math by one tick
+close to the half-tick threshold. The general tests retain that case.
+These timings include startup and digest updates and only cover this
+library workload. Reproduce from the repository root, choosing an
+available CPU.
+
+```sh
+cd bootstrap/lib/fixed
+d=$(mktemp -d)
+git show 87fed0d:bootstrap/lib/fixed/angles.oil > "$d/prior.oil"
+../../seeds/oil-linux-x64 build fixed.oil "$d/prior.oil" tests/headings.oil -o "$d/before"
+../../seeds/oil-linux-x64 build fixed.oil angles.oil tests/headings.oil -o "$d/after"
+taskset -c 6 python3 tests/headings.py "$d/before" "$d/after"
+```

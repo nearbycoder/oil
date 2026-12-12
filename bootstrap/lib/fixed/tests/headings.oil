@@ -1,0 +1,31 @@
+// Optional timing workload. No per-vector I/O, and both paths consume
+// the resulting angle. With no arguments cycle through eight directions.
+// Pass "free" for varying slopes in all four quadrants.
+fn sample_heading(index: u64, free: bool) -> u64 needs { native } {
+    let dx = wrap_add(index, 1);
+    let dy = if free {
+        wrap_add(1, wrap_mul(index, 127) % 65537)
+    } else {
+        if index % 8 < 4 { 0 } else { dx }
+    };
+    let x = if index % 8 == 2 || index % 8 == 3 { dy } else { dx };
+    let y = if index % 8 == 2 || index % 8 == 3 { dx } else { dy };
+    let a = if index % 2 == 0 { wrap_add(fixed_zero(), x) } else { wrap_sub(fixed_zero(), x) };
+    let b = if index % 4 == 0 || index % 4 == 3 { wrap_add(fixed_zero(), y) } else { wrap_sub(fixed_zero(), y) };
+    match fixed_atan2(b, a) {
+        ok(angle) { angle }
+        err(code) { let ignored = fault("heading error", code); 0 }
+    }
+}
+
+fn main() -> unit needs { args, native, stdout } {
+    let free = equal(arg(0), "free");
+    if equal(arg(1), "dump") {
+        for i in range(65536) { print(sample_heading(i, free)) }
+    } else {
+        let digest = fold i in range(65536) with hash = 0 {
+            wrap_mul(hash ^ sample_heading(i, free), 16777619)
+        };
+        print(digest)
+    }
+}
