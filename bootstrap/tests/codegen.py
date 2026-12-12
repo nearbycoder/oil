@@ -89,6 +89,24 @@ def program():
     check("put_cell(0,put_cell(1,27))", 27)
     check("wrap_sub(cell(0),wrap_mul(cell(1),2))", MASK - 26)
     check("argc()", 3)
+    # The checker must prove these fit the tagged result representation.
+    functions.append("fn unwrap(r:result)->u64{match r{ok(n){n} err(e){e}}}")
+    for i, (expr, oracle) in enumerate([
+        ("n/2", lambda n: n//2),
+        ("(n/3)*1", lambda n: n//3),
+        ("(n/2)|(n%31)", lambda n: (n//2)|(n%31)),
+        ("(n/2)^(n%7)", lambda n: (n//2)^(n%7)),
+        ("(n & 255) % 18446744073709551615", lambda n: n & 255),
+        ("120 / ((n & 3) | 1)", lambda n: 120//((n & 3)|1)),
+        ("63 / ((if n==0 {9} else {12}) / 3)", lambda n: 21 if n==0 else 15),
+        ("25 / ((if n==0 {5} else {7}) % 100)", lambda n: 5 if n==0 else 3),
+    ]):
+        functions.append(f"fn safe{i}(n:u64)->result{{ok({expr})}}")
+        for n in (0, 1, 2, 3, 1 << 63, MASK):
+            check(f"unwrap(safe{i}({n}))", oracle(n))
+    check("18446744073709551615*1", MASK)
+    check("6148914691236517205*3", MASK)
+    check("4294967296*4294967295", (1 << 32) * ((1 << 32) - 1))
     functions.append("fn main()->unit needs{args,native,stdout}{" + "".join(actions) + "}")
     return "\n".join(functions), "".join(expected).encode()
 
@@ -108,6 +126,22 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
         source = folder / "test.oil"
+        for expr, error in [
+            ("n/1", "63-bit payload"),
+            ("n%18446744073709551615", "63-bit payload"),
+            ("(n/2)|9223372036854775808", "63-bit payload"),
+            ("(n/2)^9223372036854775808", "63-bit payload"),
+            ("4294967296*4294967296", "multiplication overflow"),
+            ("(n/2)*3", "multiplication overflow"),
+            ("10/(n/2)", "division by zero"),
+            ("10/((n%3)^1)", "division by zero"),
+            ("10/((if n==0 {2} else {5})%5)", "division by zero"),
+        ]:
+            source.write_text(f"fn test(n:u64)->result{{ok({expr})}} fn main()->unit{{}}")
+            for arch, runner in runners.items():
+                compiler = [*runner, ROOT / "seeds" / f"oil-linux-{arch}"]
+                result = subprocess.run([*compiler, "check", source], capture_output=True, timeout=5)
+                assert result.returncode == 2 and error.encode() in result.stderr, (expr, result)
         for index, (text, output, status) in enumerate(cases):
             source.write_text(text)
             images = {}

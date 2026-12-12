@@ -1646,12 +1646,25 @@ fn apply_operator() -> unit needs { native, args, stdout } {
             set(18, sub(f(6), lo))
         };
         if is_at(op, "*") {
-            require(hi == 0 || f(6) == 0 || (hi <= 4294967295 && f(6) <= 4294967295), "possible multiplication overflow", sub(pos(op), 10000));
+            if hi != 0 {
+                require(f(6) <= 18446744073709551615 / hi, "possible multiplication overflow", sub(pos(op), 10000))
+            };
             set(17, mul(f(5), lo));
             set(18, mul(f(6), hi))
         };
+        if is_at(op, "/") {
+            // Unsigned division increases with the dividend and decreases
+            // with the divisor. The checks also prove this compiler safe.
+            if hi != 0 { set(17, f(5) / hi) };
+            if lo != 0 { set(18, f(6) / lo) }
+        };
         if is_at(op, "%") {
-            set(18, sub(hi, 1))
+            if f(6) < lo {
+                set(17, f(5));
+                set(18, f(6))
+            } else {
+                set(18, if f(6) < hi { f(6) } else { sub(hi, 1) })
+            }
         };
         if is_at(op, "&") {
             set(18, if f(6) < hi {
@@ -1659,6 +1672,13 @@ fn apply_operator() -> unit needs { native, args, stdout } {
             } else {
                 hi
             })
+        };
+        if is_at(op, "|") || is_at(op, "^") {
+            // Neither operand can introduce a bit above its highest set bit.
+            set(18, bit_ceiling_mask(f(6) | hi));
+            if is_at(op, "|") {
+                set(17, if f(5) > lo { f(5) } else { lo })
+            }
         };
         if !(priority == 9 && cursor() == add(op, 2) && kind(add(op, 1)) == 2 && literal_division(op, lo)) {
             binary(op)

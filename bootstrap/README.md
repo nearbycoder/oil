@@ -116,6 +116,12 @@ The self-build requires only a seed, Oil source and a Linux kernel.
   applies to `%`, to `step > 0`, and to the else arm of `step == 0` or
   `step <= 0`. Reversed operands work too. The proof belongs to the
   binding inside that branch. Compound conditions are conservative.
+* The checker bounds unsigned quotients from both operands. For example,
+  `ok(n / 2)` fits the 63-bit result payload for every `u64`, while
+  `ok(n / 1)` still needs a bound on `n`. A remainder never exceeds its
+  dividend. Bitwise OR and XOR keep the highest possible bit of either
+  input. Multiplication is allowed when the largest product fits a `u64`,
+  even when an operand is wider than 32 bits.
 * Each build accepts up to **4 MiB** (4,194,304 bytes) of combined source,
   including a newline between files. The compiler can hold **1,048,576 tokens**
   including builtins and EOF, 16,384 functions including builtins, and a
