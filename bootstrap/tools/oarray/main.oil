@@ -12,7 +12,9 @@ fn stop(message: bytes, off: u64) -> unit needs { native, args, stdout } {
         for i in range(len(label)) { put(4155000, i, byte_or(label, i, 0)) };
         for i in range(len(message)) { put(4155000, add(len(label), i), byte_or(message, i, 0)) };
         oil_stop(bytes_from_cells(4155000, add(len(label), len(message))), off)
-    } else { oil_stop(message, off) }
+    } else {
+        if cell(117) > 1 { array_error(message, off) } else { oil_stop(message, off) }
+    }
 }
 
 fn init_check() -> unit needs { native, args, stdout } {

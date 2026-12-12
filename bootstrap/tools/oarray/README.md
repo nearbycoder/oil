@@ -5,32 +5,62 @@ fixed-size value arrays. It reads one program on stdin, checks it, and
 writes ordinary Oil to stdout. **The checked-in seeds do not parse the
 array syntax.** Compile the lowered source with an existing Linux seed.
 
-## Try the channel example
+## Run the examples
 
-Run from the repository root with Bash on Linux x64. Set `target=linux-arm64`
-on Linux ARM64. The temporary directory supplies new output paths.
+Run from the repository root with Bash on Linux x64 or ARM64.
 
 ```bash
 set -euo pipefail
-target=linux-x64
+case "$(uname -m)" in
+    x86_64) target=linux-x64 ;;
+    aarch64) target=linux-arm64 ;;
+esac
 tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
 dir=bootstrap/tools/oarray
+oil=bootstrap/seeds/oil-$target
 "$dir/build.sh" "$tmp/oarray" "$target"
-"$tmp/oarray" < "$dir/example.oil" > "$tmp/channels.oil"
-"bootstrap/seeds/oil-$target" check "$tmp/channels.oil"
-"bootstrap/seeds/oil-$target" build "$tmp/channels.oil" -o "$tmp/channels"
-"$tmp/channels"
+for name in example frame signed; do
+    "$tmp/oarray" < "$dir/$name.oil" > "$tmp/$name.oil"
+    "$oil" check --strict-borrows --must-use "$tmp/$name.oil"
+    "$oil" build --strict-borrows --must-use "$tmp/$name.oil" -o "$tmp/$name" --target "$target"
+    "$tmp/$name"
+done
 ```
 
-[The program](example.oil) folds seven routed samples into four totals.
-First it disables channel 2 on a copy of the mask. Reusing the original
-mask restores that channel. An invalid final route propagates through
-`try` and the caller reports it.
+[The channel example](example.oil) folds seven samples into two banks of
+two channels. It disables the first channel of the last bank on a copy
+of the mask. The expression `(BANKS - 1) * PER_BANK` selects slot 2.
+Reusing the original mask restores that channel. An invalid final route
+propagates through `try` and the caller reports it.
 
 ```text
 11 15 0 2
 11 15 65 2
 invalid channel 4
+```
+
+[The weather station](frame.oil) sends two temperature and humidity
+samples after a two-word header. The last word holds an XOR checksum.
+The receiver prints the latest humidity and detects a flipped bit in
+the second packet. The sender still has its original zero checksum.
+
+```text
+station 7 latest humidity 55%
+bad checksum
+checksum 0 -> 49
+```
+
+[The signed example](signed.oil) exercises both signed limits and a
+dynamic read past the end. See [Signed elements](#signed-elements).
+
+```text
+-3
+9223372036854775806
+-9223372036854775807
+invalid channel 3
+0
+-9223372036854775808
 ```
 
 ## Array expressions
@@ -69,24 +99,61 @@ same scalar type. A final comma is allowed.
 | `array_get(a, i)` | `result<T, u64>` | `ok(value)` or `err(i)` |
 | `array_set(a, i, x)` | `result<[T; N], u64>` | `ok(copy)` or `err(i)`, for lengths 1 through 7 |
 
-Indices are zero-based. Sizes and constant indices use Oil's
-[checked unsigned constant expressions](../../tests/const/), including
-module constants, parentheses and arithmetic. Overflow, underflow and
-zero divisors are errors. A local binding, even one initialized with a
-literal, requires the dynamic form. Dynamic indices use the full `u64`
-range. An out-of-bounds dynamic access returns the offending index even
-if the caller supplied a literal.
+Indices are zero-based. Dynamic indices use the full `u64` range.
+An out-of-bounds dynamic access returns the offending index even if the
+caller supplied a literal.
 
 Both updates leave the original unchanged. Literal elements and call
 arguments run once in source order. This includes the replacement value
 on a failed dynamic update. Use `match` or `try` to handle a dynamic result.
 The prototype adds no implicit fallback or mutation.
 
+## Checked sizes and fixed indexes
+
+The length in `[T; N]`, the index in `a[K]` and the second argument to
+`array_with` use Oil's [unsigned constant evaluator](../../tests/const/).
+For example, these expressions from the weather station select a
+seven-word record, field 6 for the checksum and field 5 for humidity.
+
+```oil
+const HEADER: u64 = 2;
+const FIELDS: u64 = 2;
+const SAMPLES: u64[1..=2] = 2;
+
+fn latest(raw: [u64; HEADER + SAMPLES * FIELDS + 1], check: u64) -> u64 {
+    let frame = array_with(raw, HEADER + SAMPLES * FIELDS, check);
+    frame[HEADER + (SAMPLES - 1) * FIELDS + 1]
+}
+```
+
+- Declare `u64` constants before functions and before any other constant
+  or enum that uses them. A name denotes its exact value even when the
+  declared range is wider. Self-references, forward references in
+  initializers and shadowing are errors.
+- Use decimal literals, constants and parentheses. From lowest to highest
+  precedence the binary operator groups are `|`, `^`, `&`, `+ -`, and
+  `* / %`. Operators within a group associate left. Division truncates.
+  Calls, comparisons, negative operands and local bindings are unavailable.
+  Use `array_get` or `array_set` for a local index, even a literal-valued one.
+- Every intermediate must fit in `u64`, even on an `i64` array. For
+  `MAX = 18446744073709551615`, `(MAX + 1) % 8` fails at `+`.
+  Subtraction below zero, multiplication overflow, and division or
+  remainder by zero also fail at the operator. An oversized decimal
+  fails at its first digit.
+- The final value must be 1 through 8 for a length and 0 through
+  `N - 1` for a fixed index. Bounds errors point to the first token
+  of the expression. For example, `a[(N - 1) + 1]` fails at `(`.
+  Equivalent expressions select the same field and share the same
+  update helper. The generated Oil contains no runtime index calculation
+  for a fixed read or update.
+- A program can declare 2,048 constants. Each expression can have 512
+  pending operators and opening parentheses combined. Referencing an
+  earlier constant uses its computed value and takes no extra stack depth.
+
 ## Signed elements
 
 [The signed example](signed.oil) moves a sensor reading one step toward
-zero on a copy and returns the new reading. Use `signed.oil` in place of
-`example.oil` in the commands above. Both signed limits fit in one word.
+zero on a copy and returns the new reading. Both signed limits fit in one word.
 
 ```oil
 let original = [0, 9223372036854775807, -9223372036854775808];
@@ -170,7 +237,13 @@ examples. On x64 set `QEMU_AARCH64` to a local user-mode emulator to run
 ARM64 as well. On ARM64 use `QEMU_X86_64`. With an emulator it compares
 both seeds' images for each target and both tools' output and diagnostics.
 
-[The tests](verify.py) cover all 108 slots across 24 array types, dynamic
+[The tests](verify.py) check all 64 ordered pairs of constant operators
+with both explicit groupings and with ordinary precedence. For each
+case they compute the slot independently in Python, run the program
+and compare its lowered source byte for byte with the literal version.
+They exercise the constant table and nesting limits, intermediate
+overflow, and mutations of the weather station frame.
+They also cover all 108 slots across 24 array types, dynamic
 misses at the length and the largest `u64`, evaluation order, immutable
 copies, signed limits, guarded matches, folds and resource limits.
 The lowered programs pass `--strict-borrows --must-use`. Rejection tests

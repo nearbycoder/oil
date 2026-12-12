@@ -15,6 +15,13 @@ const OpenSigned: u64 = 16;
 const CloseSigned: u64 = 17;
 const ReadSigned: u64 = 18;
 
+// Cell 117 is zero during the plain Oil check and one during discovery.
+// While the compiler evaluates a constant, remember which delimiter and
+// diagnostics belong to it. No array expression can nest in a constant.
+const ArrayLength: u64 = 2;
+const ReadSlot: u64 = 3;
+const UpdateSlot: u64 = 4;
+
 fn width(shape: u64) -> u64 { 1 + shape % 8 }
 fn element(shape: u64) -> u64 {
     if shape < 8 { 1 } else { if shape < 16 { 2 } else { 8 } }
@@ -47,6 +54,69 @@ fn edit(t: u64, end: u64, op: u64, shape: u64) -> unit needs { native } {
     }
 }
 
+fn array_constant(context: u64, limit: u64) -> u64 needs { native, args, stdout } {
+    let at = offset();
+    set(117, context);
+    let n = constant_expression(false);
+    if context == UpdateSlot {
+        must(eat(","), "expected replacement element")
+    } else {
+        must(eat("]"), if context == ArrayLength {
+            "expected ] after array length"
+        } else { "expected ] after array index" })
+    };
+    set(117, 1);
+    // Check the complete expression at full width before encoding a shape
+    // or field number. A write still takes priority over a bad read index.
+    if context == ArrayLength {
+        require(n >= 1 && n <= limit, "array length must be 1..8", at)
+    } else {
+        if context == ReadSlot { must(!at_word("="), immutable_message()) };
+        require(n < limit, "array index out of bounds", at)
+    };
+    n
+}
+
+fn immutable_message() -> bytes { "arrays are immutable (use array_with or array_set)" }
+
+// On a failed projection the evaluator has not consumed a square bracket.
+// Only then scan the remaining tokens for a write, including nested a[b[i]].
+// Slot 4 is free before infix. This path always terminates with a diagnostic.
+fn array_error(message: bytes, off: u64) -> unit needs { native, args, stdout } {
+    let context = cell(117);
+    if context == ReadSlot {
+        let start = cursor();
+        save(4, 1);
+        while cursor() < cell(4) && f(4) != 0 {
+            if at_word("[") { save(4, add(f(4), 1)) };
+            if at_word("]") { save(4, sub(f(4), 1)) };
+            inc(5)
+        };
+        if at_word("=") { oil_stop(immutable_message(), offset()) };
+        set(5, start)
+    };
+    // Diagnose the offending operand even after an operator or inside a
+    // group. Leave arithmetic errors at the compiler's exact operator byte.
+    if context == ArrayLength {
+        if equal(message, "unknown constant") && lookup(cursor()) != 0 {
+            oil_stop("array length cannot use a local binding", off)
+        }
+    } else {
+        if equal(message, "unknown constant") || equal(message, "call in constant expression") ||
+            equal(message, "expected constant expression") {
+            if at_word("-") { oil_stop("array index must be u64", off) };
+            if kind(cursor()) == 1 && find_constant(cursor()) == 0 {
+                oil_stop("expected constant array index (use array_get or array_set for dynamic access)", off)
+            }
+        }
+    };
+    if equal(message, ")") {
+        if prec() != 0 { oil_stop("expected unsigned constant operator", off) };
+        oil_stop("expected ) in array constant", off)
+    };
+    oil_stop(message, off)
+}
+
 fn typename() -> u64 needs { native, args, stdout } {
     if cell(117) == 0 || !at_word("[") { oil_typename() } else {
         let start = cursor();
@@ -56,10 +126,7 @@ fn typename() -> u64 needs { native, args, stdout } {
             2
         } };
         must(eat(";"), "expected ; before array length");
-        let at = offset();
-        let n = constant_expression(false);
-        require(n >= 1 && n <= 8, "array length must be 1..8", at);
-        must(eat("]"), "expected ] after array length");
+        let n = array_constant(ArrayLength, 8);
         let shape = shape_id(ty, n);
         edit(start, cursor(), TypeName, shape);
         set(70, 0);
@@ -179,39 +246,12 @@ fn prefix() -> unit needs { native, args, stdout } {
     }
 }
 
-fn constant_index(shape: u64) -> u64 needs { native, args, stdout } {
-    let at = offset();
-    must(!at_word("-"), "array index must be u64");
-    if kind(cursor()) == 1 && find_constant(cursor()) == 0 {
-        stop("expected constant array index (use array_get or array_set for dynamic access)", at)
-    };
-    let index = constant_expression(false);
-    require(index < width(shape), "array index out of bounds", at);
-    index
-}
-
-// Diagnose an attempted write at the assignment token even if the
-// index itself would need dynamic access. Slot 4 is free before infix.
-fn reject_assignment() -> unit needs { native, args, stdout } {
-    let start = cursor();
-    save(4, 1);
-    while cursor() < cell(4) && f(4) != 0 {
-        if at_word("[") { save(4, add(f(4), 1)) };
-        if at_word("]") { save(4, sub(f(4), 1)) };
-        inc(5)
-    };
-    must(!at_word("="), "arrays are immutable (use array_with or array_set)");
-    set(5, start)
-}
-
 fn infix() -> unit needs { native, args, stdout } {
     if cell(117) != 0 && at_word("[") {
         let start = cursor();
         let shape = array_shape(cell(9), offset());
         inc(5);
-        reject_assignment();
-        let index = constant_index(shape);
-        must(eat("]"), "expected ] after array index");
+        let index = array_constant(ReadSlot, width(shape));
         must(!at_word("["), "expected an array");
         edit(start, cursor(), ReadIndex, index);
         result_type(element(shape));
@@ -299,8 +339,7 @@ fn array_argument(op: u64) -> unit needs { native, args, stdout } {
         must(eat(","), "expected array index argument");
         let helper = if op == WithElement {
             let start = cursor();
-            let i = constant_index(shape);
-            must(eat(","), "expected replacement element");
+            let i = array_constant(UpdateSlot, width(shape));
             edit(start, cursor(), RemoveIndex, 0);
             add(op, i)
         } else { op };

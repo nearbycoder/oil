@@ -1,6 +1,8 @@
-// Seven samples routed to four channels. Ignore channels disabled by the
-// caller. One invalid route stops accumulation and reports the bad channel.
-const CHANNELS: u64 = 4;
+// Seven samples routed to two banks of two channels. Ignore channels disabled
+// by the caller. One invalid route stops accumulation and reports the channel.
+const BANKS: u64 = 2;
+const PER_BANK: u64 = 2;
+const CHANNELS: u64[1..=7] = BANKS * PER_BANK;
 const SAMPLES: u64 = 7;
 
 fn add_sample(totals: [u64; CHANNELS], enabled: [bool; CHANNELS],
@@ -27,8 +29,8 @@ fn report(enabled: [bool; CHANNELS], last: u64) -> unit needs { stdout } {
     match collect(enabled, last) {
         ok(totals) {
             write(totals[0]); write(" ");
-            write(totals[1]); write(" ");
-            write(totals[2]); write(" ");
+            write(totals[PER_BANK - 1]); write(" ");
+            write(totals[PER_BANK]); write(" ");
             print(totals[CHANNELS - 1])
         }
         err(channel) { write("invalid channel "); print(channel) }
@@ -36,8 +38,8 @@ fn report(enabled: [bool; CHANNELS], last: u64) -> unit needs { stdout } {
 }
 
 fn main() -> unit needs { stdout } {
-    let all = [true, true, true, true];
-    let masked = array_with(all, 2, false);
+    let all: [bool; BANKS * PER_BANK] = [true, true, true, true];
+    let masked = array_with(all, (BANKS - 1) * PER_BANK, false);
     report(masked, 2);
     report(all, 2);
     report(all, CHANNELS)

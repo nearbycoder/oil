@@ -1,4 +1,6 @@
 """Run both lowerers, check the resulting plain Oil, then build and run it."""
+import itertools
+import operator
 import subprocess
 import sys
 from pathlib import Path
@@ -11,6 +13,7 @@ from check_elf import check_elf
 MAX = 2**64 - 1
 MIN_I64, MAX_I64 = -(2**63), 2**63 - 1
 SIGNED = (HERE / "signed.oil").read_bytes()
+FRAME = (HERE / "frame.oil").read_bytes()
 TMP = Path(sys.argv[1])
 HOST, OTHER, EMULATOR = sys.argv[2:]
 RUNNERS = {HOST: []}
@@ -121,12 +124,16 @@ def matrix():
 def applications():
     # Surface syntax is deliberately absent from the checked-in seeds.
     for host, runner in RUNNERS.items():
-        for name in ("example.oil", "signed.oil"):
+        for name in ("example.oil", "signed.oil", "frame.oil"):
             run([*runner, f"../../seeds/oil-{host}", "check", name], status=2)
     out = program("channels", Path("example.oil").read_bytes(),
                   b"11 15 0 2\n11 15 65 2\ninvalid channel 4\n")
     assert out.count(b"record Oarray") == 3
     assert out.count(b"fn Oarray") == 5
+    out = program("frame", FRAME, b"station 7 latest humidity 55%\nbad checksum\nchecksum 0 -> 49\n")
+    assert b"let packet = OarrayWithU7_6(raw, value)" in out
+    assert b"write(frame.OarrayItem5)" in out
+    assert out.count(b"record Oarray") == 1
 
     # Force a forward-call restart after some edits. Projections, missed
     # updates and ignored values must still evaluate all inputs once.
@@ -176,6 +183,72 @@ fn main()->unit needs{stdout}{
     assert program("plain", plain, b"[0]\n") == plain
     compiler = Path("../../oil.oil").read_bytes()
     assert lower(compiler) == compiler
+
+
+def constant_operators():
+    """Compare all operator pairs, with either grouping or none, to literal slots."""
+    ops = [
+        ("|", 1, operator.or_), ("^", 2, operator.xor), ("&", 3, operator.and_),
+        ("+", 4, operator.add), ("-", 4, operator.sub), ("*", 5, operator.mul),
+        ("/", 5, operator.floordiv), ("%", 5, operator.mod),
+    ]
+    prefix = "const X:u64=1007; const Y:u64[1..=20]=7*2; const Z:u64=3;"
+    expressions, literals = [prefix], [prefix]
+    calls, expected = [], []
+    for (a, p, left), (b, q, right) in itertools.product(ops, repeat=2):
+        first = right(left(1007, 14), 3)
+        second = left(1007, right(14, 3))
+        for expr, value in [(f"X{a}Y{b}Z", first if p >= q else second),
+                            (f"(X{a}Y){b}Z", first), (f"X{a}(Y{b}Z)", second)]:
+            slot = value % 8
+            row = ",".join(map(str, range(slot + 1)))
+            name = f"case{len(calls)}"
+            for lines, index, size in [(expressions, f"({expr})%8", f"({expr})%8+1"),
+                                       (literals, slot, slot + 1)]:
+                lines.append(f"fn {name}()->unit needs{{stdout}}{{"
+                             f"let a:[u64;{size}]=[{row}];"
+                             f"print(a[{index}]);print(array_with(a,{index},99)[{index}])}}")
+            calls.append(f"{name}();")
+            expected.append(f"{slot}\n99\n")
+    main = "fn main()->unit needs{stdout}{" + "".join(calls) + "}"
+    out = program("operators", "\n".join([*expressions, main]).encode(), "".join(expected).encode())
+    assert out == lower("\n".join([*literals, main]).encode())
+    assert out.count(b"fn OarrayWith") == 8
+    return len(calls)
+
+
+def constant_limits():
+    # A full table and 511 parentheses plus one pending operator in each
+    # array position. No constant names or edits are lost across a restart.
+    chain = "const C0:u64=1;\n" + "".join(f"const C{i}:u64=C{i-1}+1;\n" for i in range(1, 2048))
+    size = "(" * 511 + "C2047/256" + ")" * 511
+    slot = "(" * 511 + "C2046%8" + ")" * 511
+    source = chain + f"""
+fn main()->unit needs{{stdout}}{{
+    let a:[i64;{size}]=[0,1,2,3,4,5,6,-5];
+    print(a[{slot}]); print(adjust(a)[7])
+}}
+fn adjust(a:[i64;8])->[i64;8]{{
+    if 0 > a[C2046 & 7] {{ array_with(a,{slot},a[C7-1]+1) }} else {{ a }}
+}}
+"""
+    out = program("constant-limits", source.encode(), b"-5\n-4\n")
+    assert chain.encode() in out and b"(((" not in out
+    refused(chain + "const @Extra:u64=0;fn main()->unit{}", "too many constants")
+
+    # All intermediates are unsigned, even with a signed or boolean receiver.
+    program("wide", b"""
+const MAX:u64=4294967295 * 4294967297;
+const HIGH:u64=MAX / 2 + 1;
+const LAST:u64[0..=7]=MAX % 8;
+fn main()->unit needs{stdout}{
+    let mask:[bool;MAX / (MAX / 8 + 1) + 1]=[false,false,false,false,false,false,false,false];
+    let active=array_with(mask, (HIGH | LAST) % 8, true);
+    if active[(MAX ^ HIGH) & 7] { print(7) };
+    let a:[i64; MAX - (MAX - 2)]=[-5,6];
+    print(a[(MAX * 1) / MAX]); print(a[MAX * 0])
+}
+""", b"7\n6\n-5\n")
 
 
 def signed_arrays():
@@ -255,6 +328,55 @@ def refused(marked, message):
     at = source.index(b"@")
     stderr = lower(source.replace(b"@", b""), 2)
     assert stderr == f"{message} {at}\n".encode(), (marked, at, message, stderr)
+
+
+def constant_rejections(fixed, immutable):
+    prefix = f"// UTF-8 π\r\nconst N:u64=2;const MAX:u64={MAX};fn main()->unit{{let i=1;"
+    bounds = "array index out of bounds"
+    length = "array length must be 1..8"
+    for template, is_length in [
+        ("let a:[u64;{}]=[1,2];", True),
+        ("let x=[1,2][{}];", False),
+        ("let b=array_with([1,2],{},3);", False),
+    ]:
+        # An otherwise valid final value cannot hide a bad intermediate.
+        for expr, error in [
+            (f"N + (@{MAX + 1} & 0)", "integer overflow"),
+            ("(MAX @+ 1) % N + 1", "possible addition overflow"),
+            ("(N @- 3) + N", "possible underflow"),
+            ("((MAX/2+1) @* 2) % N + 1", "possible multiplication overflow"),
+            ("N @/ (N-N)", "possible division by zero"),
+            ("N @% (N-N)", "possible division by zero"),
+            ("(N @== 1)", "expected unsigned constant operator"),
+            ("N @&& 1", "expected unsigned constant operator"),
+            ("(N - 1@", "expected ) in array constant"),
+            ("N - (@-1)", "expected constant expression" if is_length else "array index must be u64"),
+            ("N - (@i)", "array length cannot use a local binding" if is_length else fixed),
+            ("1 + (@wrap_add(0,0))", "call in constant expression" if is_length else fixed),
+            ("1 + @missing", "unknown constant" if is_length else fixed),
+            ("(" * 512 + "1 @+ 0" + ")" * 512, "constant expression nesting limit"),
+            ("@(N - N)" if is_length else "@(N + N) / 2", length if is_length else bounds),
+            ("@MAX - 1", length if is_length else bounds),
+        ]:
+            yield prefix + template.format(expr) + "}", error
+
+    for old, new, error in [
+        ("CHECK + 1]", "@CHECK + 3]", length),
+        ("frame[WORDS - 1]", "frame[@(WORDS - 1) + 1]", bounds),
+        ("raw, HEADER + SAMPLES * FIELDS", "raw, @HEADER + SAMPLES * FIELDS + 1", bounds),
+        ("packet, CHECK - 1", "packet, CHECK @- WORDS", "possible underflow"),
+        ("packet[CHECK - 1]", "packet[CHECK + (@value % 2)]", fixed),
+    ]:
+        assert FRAME.count(old.encode()) == 1, old
+        yield FRAME.decode().replace(old, new), error
+
+    for expr in ["N", "N + (i - 1)", "N + [0][0]", "MAX + 1", "N / 0"]:
+        yield prefix + f"let a=[1,2];a[{expr}] @= 0;}}", immutable
+    yield "const N:u64=@M;const M:u64=1;fn main()->unit{let a:[bool;N]=[true];}", "unknown constant"
+    yield "const N:u64=1;fn main()->unit{let @N=0;let a=[0][N];}", "shadowed binding"
+    yield "const @N:u64[1..=8]=3*3;fn main()->unit{}", "constant outside declared range"
+    yield prefix + "let a=[0,1];if a[N-1]>0 {let b=a[N-2] @- 1;}}", "possible underflow"
+    yield prefix + "let a=[0,1][N-1];let b:u64[0..=@i]=1;}", "expected integer bound"
 
 
 def rejections():
@@ -403,6 +525,7 @@ def rejections():
     ]
     for snippet, message in cases:
         refused("// UTF-8 π\r\nfn main()->unit{" + snippet + "}", message)
+    failures.extend(constant_rejections(constant, immutable))
     for snippet, message in failures:
         refused(snippet, message)
     for old, new, message in mutations:
@@ -436,8 +559,11 @@ def limits():
 applications()
 signed_arrays()
 matrix()
+pairs = constant_operators()
+constant_limits()
 count = rejections()
 limits()
-print(f"oarray passed 8 programs, all 108 slots, {count} rejections and limit checks")
+print(f"oarray passed 12 programs, all 108 slots, {pairs} constant expressions, "
+      f"{count} rejections and limit checks")
 if EMULATOR:
     print("Both Linux targets executed. Both seeds produced identical images per target.")

@@ -1,0 +1,42 @@
+// Weather station frame: sequence and station IDs, two pairs of
+// temperature (tenths of a degree) and humidity (%), then an XOR check.
+const HEADER: u64 = 2;
+const FIELDS: u64 = 2;
+const SAMPLES: u64[1..=2] = 2;
+const CHECK: u64 = HEADER + SAMPLES * FIELDS;
+const WORDS: u64 = CHECK + 1;
+
+fn checksum(frame: [u64; CHECK + 1]) -> result {
+    fold i in range(CHECK) with state = ok(0) {
+        let bits = try state;
+        let word = try array_get(frame, i);
+        ok(bits ^ word)
+    }
+}
+
+fn receive(frame: [u64; WORDS]) -> unit needs { stdout } {
+    match checksum(frame) {
+        ok(value) {
+            if frame[WORDS - 1] == value {
+                write("station "); write(frame[HEADER - 1]);
+                write(" latest humidity ");
+                write(frame[HEADER + (SAMPLES - 1) * FIELDS + 1]); print("%")
+            } else { print("bad checksum") }
+        }
+        err(i) { write("invalid slot "); print(i) }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    let raw: [u64; HEADER + SAMPLES * FIELDS + 1] = [42, 7, 201, 52, 214, 55, 0];
+    match checksum(raw) {
+        ok(value) {
+            let packet = array_with(raw, HEADER + SAMPLES * FIELDS, value);
+            receive(packet);
+            // Flip a bit in the last sample, keeping the old checksum.
+            receive(array_with(packet, CHECK - 1, packet[CHECK - 1] ^ 1));
+            write("checksum "); write(raw[CHECK]); write(" -> "); print(packet[CHECK])
+        }
+        err(i) { write("invalid slot "); print(i) }
+    }
+}
