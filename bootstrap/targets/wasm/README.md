@@ -2,8 +2,9 @@
 
 Build a standalone WebAssembly module with the Linux Oil seed. The generator
 uses [Oil for parsing and checks](compile.oil) and [Oil for binary encoding](binary.oil).
-It runs independently of the original toolchain. The module has no imports,
-start function or WASI dependency. Linear memory is allocated only when needed.
+It runs independently of the original toolchain. The module has no start
+function or WASI dependency. Only programs with output calls have an import.
+Linear memory is allocated only when needed.
 
 From this directory on Linux x64, run the following in a fresh output directory.
 On Linux ARM64, use the `oil-linux-arm64` seed.
@@ -91,6 +92,23 @@ checked coordinates, a zero-safe average, a predicate and wrapping arithmetic.
 - This is a separate subset compiler. It does not implement records,
   recursion or while loops. The Linux
   compiler still emits ELF directly.
+
+## Host output
+
+Calling `emit_byte(n)` requires `needs { native, stdout }`. It writes
+the low eight bits of n and returns zero. The compiler adds one function
+import, `oil.emit_byte`, taking an i32 and returning nothing. Declaring
+`stdout` alone does not add the import. Output is synchronous. The host
+must supply the callback and handle its own output errors.
+
+```js
+const output = [];
+const { instance } = await WebAssembly.instantiate(bytes, {
+  oil: { emit_byte: byte => output.push(byte) }
+});
+instance.exports.main();
+console.log(Uint8Array.from(output));
+```
 
 ## Checked workspace
 

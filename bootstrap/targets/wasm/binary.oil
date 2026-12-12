@@ -75,10 +75,21 @@ fn section_end(id: u64) -> unit needs { native } {
     copy(1000000, n)
 }
 
+// The sole optional function import precedes all Oil declarations.
+// Its signature follows the user signatures in the type section.
+fn emit_name(name: bytes) -> unit needs { native } {
+    unsigned(len(name));
+    for i in range(len(name)) { emit(byte_or(name, i, 0)) }
+}
+
+fn function_index(index: u64) -> u64 needs { native } {
+    add(index, cell(23))
+}
+
 fn signatures() -> unit needs { native } {
     // Function i uses signature i. Repeated signatures are permitted.
     section_start();
-    unsigned(cell(3));
+    unsigned(add(cell(3), cell(23)));
     for i in range(cell(3)) {
         let d = descriptor(i);
         emit(96);
@@ -91,7 +102,15 @@ fn signatures() -> unit needs { native } {
             emit(wasm_type(get(d, 2)))
         }
     };
+    if cell(23) != 0 { emit(96); emit(1); emit(127); emit(0) };
     section_end(1);
+    if cell(23) != 0 {
+        section_start();
+        emit(1);
+        emit_name("oil"); emit_name("emit_byte");
+        emit(0); unsigned(cell(3));
+        section_end(2)
+    };
     section_start();
     unsigned(cell(3));
     for i in range(cell(3)) { unsigned(i) };
@@ -127,8 +146,7 @@ fn exports() -> unit needs { native } {
     section_start();
     unsigned(add(cell(4), cell(18)));
     if cell(18) != 0 {
-        emit(6);
-        for j in range(6) { emit(byte_or("memory", j, 0)) };
+        emit_name("memory");
         emit(2); emit(0)
     };
     for i in range(cell(3)) {
@@ -139,7 +157,7 @@ fn exports() -> unit needs { native } {
             unsigned(size(name));
             copy(add(10000, pos(name)), size(name));
             emit(0);
-            unsigned(i)
+            unsigned(function_index(i))
         }
     };
     section_end(7)

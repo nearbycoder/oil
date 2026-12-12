@@ -6,7 +6,8 @@
 // section scratch at 1000000, completed module at 2000000, decoded literal
 // bytes at 3000000 and per-token literal handles at 3100000.
 // Cell 16 requests byte memory. 17 counts literal bytes and 18 marks
-// a host-visible memory export.
+// a host-visible memory export. 19..20 identify symbolic differences,
+// 21..22 enable workspace and pixel memory, 23 enables the output import.
 
 fn add(a: u64, b: u64) -> u64 { wrap_add(a, b) }
 fn sub(a: u64, b: u64) -> u64 { wrap_sub(a, b) }

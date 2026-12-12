@@ -1,3 +1,4 @@
+import { stdoutTests } from "./verify-stdout.mjs";
 import { pageTests } from "./verify-page.mjs";
 import { dripTests } from "./verify-drip.mjs";
 import { memoryTests } from "./verify-memory.mjs";
@@ -35,14 +36,22 @@ function run([program, ...prefix], input, args = [], status = 0) {
   return r;
 }
 
-function compile(source) {
+function compile(source, sink) {
   const bytes = runners.map((command) => run(command, source).stdout);
   if (guest.length) assert.deepEqual(bytes[0], bytes[1]);
   assert(WebAssembly.validate(bytes[0]));
   const mod = new WebAssembly.Module(bytes[0]);
-  assert.deepEqual(WebAssembly.Module.imports(mod), []);
+  const imports = sink
+    ? [{ module: "oil", name: "emit_byte", kind: "function" }]
+    : [];
+  assert.deepEqual(WebAssembly.Module.imports(mod), imports);
+  if (sink) assert.throws(() => new WebAssembly.Instance(mod, {}), TypeError);
   modules++;
-  return { api: new WebAssembly.Instance(mod, {}).exports, bytes: bytes[0] };
+  return {
+    api: new WebAssembly.Instance(mod, sink ? { oil: { emit_byte: sink } } : {})
+      .exports,
+    bytes: bytes[0],
+  };
 }
 
 function reject(source, message) {
@@ -54,6 +63,7 @@ function reject(source, message) {
   rejected++;
 }
 
+stdoutTests(compile, reject);
 pageTests(tmp, run);
 bytesTests(compile, reject);
 dripTests(compile, join(tmp, "game"), join(tmp, "pixels"));
@@ -528,5 +538,5 @@ for (const [source, message] of [
 }
 
 console.log(
-  `Verified ${modules} standalone Wasm modules and ${rejected} rejections on ${runners.length} target(s)`,
+  `Verified ${modules} Wasm modules and ${rejected} rejections on ${runners.length} target(s)`,
 );
