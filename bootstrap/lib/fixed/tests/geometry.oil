@@ -80,7 +80,11 @@ fn main() -> unit needs { args, stdout } {
         };
         if equal(group, "projection") {
             probe_emit(fixed_line_progress(a, b, c, d, e, f));
-            probe_emit(fixed_segment_progress(a, b, c, d, e, f))
+            probe_emit(fixed_segment_progress(a, b, c, d, e, f));
+            probe_emit(fixed_closest_line_axis(a, b, c, d, e, f));
+            probe_emit(fixed_closest_line_axis(b, a, d, c, f, e));
+            probe_emit(fixed_closest_segment_axis(a, b, c, d, e, f));
+            probe_emit(fixed_closest_segment_axis(b, a, d, c, f, e))
         };
         if equal(group, "intersections") {
             probe_emit(fixed_segments_touch(a, b, c, d, e, f, g, h));

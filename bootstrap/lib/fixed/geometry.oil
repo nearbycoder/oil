@@ -238,7 +238,7 @@ fn fixed_unsigned_high(high: u64, low: u64) -> u64 {
 
 // Divide signed two-word quantities with one rounding. Pass twice
 // the desired output scale for half-tick comparisons. Callers bound
-// both products to 125 bits, including overflow detection.
+// both products to 126 bits, including overflow detection.
 fn fixed_signed_ratio(nh: u64, nl: u64, dh: u64, dl: u64, twice: u64) -> result {
     if dh == 0 && dl == 0 {
         err(3)
@@ -291,8 +291,29 @@ export fn fixed_inverse_y(a: u64, b: u64, c: u64, d: u64, tx: u64, ty: u64, x: u
     fixed_inverse_x(b, a, d, c, tx, ty, x, y)
 }
 
+// High word of a signed two-word value times one signed word. A negative
+// scalar contributes a further -2^64 times the low word.
+fn fixed_signed_scale_high(high: u64, low: u64, scalar: u64) -> u64 {
+    let product = fixed_scaled_high(high, low, scalar);
+    if scalar > 9223372036854775807 { wrap_sub(product, low) } else { product }
+}
+
+// Round origin + step * numerator / denominator in one operation.
+// The factors are signed ticks and two-word dot products or determinants.
+// The combined magnitude is at most (10^12 + 2*10^12) * 8*10^24.
+fn fixed_ratio_axis(origin: u64, step: u64, nh: u64, nl: u64, dh: u64, dl: u64) -> result {
+    let start = wrap_sub(origin, fixed_zero());
+    let left = wrap_mul(start, dl);
+    let right = wrap_mul(step, nl);
+    let low = wrap_add(left, right);
+    let carry = if low < left { 1 } else { 0 };
+    let top = fixed_signed_scale_high(dh, dl, start);
+    let delta = fixed_signed_scale_high(nh, nl, step);
+    fixed_signed_ratio(wrap_add(wrap_add(top, delta), carry), low, dh, dl, 2)
+}
+
 // Dot products in ticks squared retain precision for subpixel segments.
-fn fixed_project(ax: u64, ay: u64, bx: u64, by: u64, x: u64, y: u64, clamp: bool) -> result {
+fn fixed_project(ax: u64, ay: u64, bx: u64, by: u64, x: u64, y: u64, clamp: bool, axis: bool) -> result {
     let endpoints = fixed_valid(ax) && fixed_valid(ay) && fixed_valid(bx) && fixed_valid(by);
     if !endpoints || !fixed_valid(x) || !fixed_valid(y) {
         err(1)
@@ -307,15 +328,19 @@ fn fixed_project(ax: u64, ay: u64, bx: u64, by: u64, x: u64, y: u64, clamp: bool
         let dh = fixed_difference_product(dx, dx, reverse, dy, true);
         let dl = fixed_difference_product(dx, dx, reverse, dy, false);
         if dh == 0 && dl == 0 {
-            err(3)
+            if axis && clamp { ok(ax & 9223372036854775807) } else { err(3) }
         } else {
             if clamp && nh > 9223372036854775807 {
-                fixed_from_ticks(false, 0)
+                if axis { ok(ax & 9223372036854775807) } else { fixed_from_ticks(false, 0) }
             } else {
                 if clamp && fixed_le_words(dh, dl, nh, nl) {
-                    fixed_from_ticks(false, 1000000)
+                    if axis { ok(bx & 9223372036854775807) } else { fixed_from_ticks(false, 1000000) }
                 } else {
-                    fixed_signed_ratio(nh, nl, dh, dl, 2000000)
+                    if axis {
+                        fixed_ratio_axis(ax, dx, nh, nl, dh, dl)
+                    } else {
+                        fixed_signed_ratio(nh, nl, dh, dl, 2000000)
+                    }
                 }
             }
         }
@@ -323,11 +348,20 @@ fn fixed_project(ax: u64, ay: u64, bx: u64, by: u64, x: u64, y: u64, clamp: bool
 }
 
 export fn fixed_line_progress(ax: u64, ay: u64, bx: u64, by: u64, x: u64, y: u64) -> result {
-    fixed_project(ax, ay, bx, by, x, y, false)
+    fixed_project(ax, ay, bx, by, x, y, false, false)
 }
 
 export fn fixed_segment_progress(ax: u64, ay: u64, bx: u64, by: u64, x: u64, y: u64) -> result {
-    fixed_project(ax, ay, bx, by, x, y, true)
+    fixed_project(ax, ay, bx, by, x, y, true, false)
+}
+
+// Swap every coordinate pair to recover the other component.
+export fn fixed_closest_line_axis(ax: u64, ay: u64, bx: u64, by: u64, x: u64, y: u64) -> result {
+    fixed_project(ax, ay, bx, by, x, y, false, true)
+}
+
+export fn fixed_closest_segment_axis(ax: u64, ay: u64, bx: u64, by: u64, x: u64, y: u64) -> result {
+    fixed_project(ax, ay, bx, by, x, y, true, true)
 }
 
 // Side of a directed line, using exact products of differences.
@@ -386,13 +420,6 @@ export fn fixed_triangle_hit(x: u64, y: u64, ax: u64, ay: u64, bx: u64, by: u64,
             if outside { ok(0) } else { ok(1) }
         }
     }
-}
-
-// High word of a signed two-word value times one signed word. A negative
-// scalar contributes a further -2^64 times the low word.
-fn fixed_signed_scale_high(high: u64, low: u64, scalar: u64) -> u64 {
-    let product = fixed_scaled_high(high, low, scalar);
-    if scalar > 9223372036854775807 { wrap_sub(product, low) } else { product }
 }
 
 // Reflect v across a surface with normal n. The horizontal numerator

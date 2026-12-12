@@ -391,18 +391,29 @@ def projection():
     for x in EDGE:
         samples.extend([(Z, Z, Z+1, Z, x, Z), (Z, Z, Z+1, Z, Z, x),
                         (0, 2*Z, 2*Z, 0, x, x), (Z, Z, Z, Z, x, x)])
+    # Half-tick ties of both signs, a long rail with tiny progress,
+    # and projections beyond the range on one axis only.
+    samples.extend([(0, 0, 2*Z, 2*Z, Z, Z+1), (2*Z, 2*Z, 0, 0, Z-1, Z),
+                    (0, Z, 2*Z, Z, 1, 2*Z), (Z, 0, 2*Z, Z, 2*Z, 2*Z)])
     for ax, ay, bx, by, x, y in samples:
         inputs = (ax, ay, bx, by, x, y)
         if not valid(*inputs):
-            line = segment = "e1"
+            line = segment = lx = ly = sx = sy = "e1"
         elif (ax, ay) == (bx, by):
-            line = segment = "e3"
+            line = segment = lx = ly = "e3"
+            sx, sy = ax, ay
         else:
             dx, dy = bx-ax, by-ay
             weight = Fraction((x-ax)*dx+(y-ay)*dy, dx*dx+dy*dy)
             line = encoded(weight)
-            segment = encoded(max(0, min(1, weight)))
-        yield inputs, {"line": line, "segment": segment}
+            clipped = max(0, min(1, weight))
+            segment = encoded(clipped)
+            def point(t):
+                return tuple(encoded(Fraction(a-Z+t*d, S)) for a, d in ((ax, dx), (ay, dy)))
+            lx, ly = point(weight)
+            sx, sy = point(clipped)
+        yield inputs, {"line": line, "segment": segment, "line x": lx, "line y": ly,
+                       "segment x": sx, "segment y": sy}
 
 
 def intersections():

@@ -248,6 +248,15 @@ the signed fraction along the infinite line from A to B.
 to [0, 1] before checking for overflow. It is suitable for a diagonal
 slider or a bounded rail. Coincident endpoints return error 3.
 
+`fixed_closest_line_axis(ax, ay, bx, by, x, y)` gives the x coordinate of
+the point on the line nearest to (x, y). `fixed_closest_segment_axis`
+with the same arguments limits the point to the segment. Swap each x and
+y pair for the other component. The exact fraction is applied before
+rounding, even on rails so long that one tick of progress spans two
+whole pixels. A point segment returns its endpoint. A line through
+coincident endpoints returns error 3. A line projection can return
+error 2 on one axis independently of the other.
+
 `fixed_segments_touch(ax, ay, bx, by, cx, cy, dx, dy)` checks the closed
 segments AB and CD. Shared endpoints, collinear overlaps and point segments
 count as contact. `fixed_triangle_hit(x, y, ax, ay, bx, by, cx, cy)` checks
