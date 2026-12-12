@@ -105,6 +105,23 @@ Transformed draws reject overlap between **any source pixel** and the
 clipped destination rectangle before sampling. Row padding does not
 count. Picking is read-only and works with overlapping surfaces.
 
+## Compositing layers
+
+Add `layers.oil` after `sprites.oil`. Use `raster_blend(src, dst, mode, opacity)`
+for a pure color calculation or `raster_layer(dst, x, y, src, mode, opacity)`
+to apply the operation to a source surface at native size. Only pixels
+inside the clipped rectangle participate. As in `raster_copy`, overlapping
+pixels require equal pitches and read as if from a snapshot. No scratch
+space is needed.
+
+Opacity is 0–255 and scales the source alpha, rounded once before blending.
+Modes 0 and 1 draw the source over or behind the destination, respectively.
+Mode 2 keeps the destination inside the source alpha mask. Mode 3 erases
+it through the mask. Both preserve destination RGB. Modes 4 and 5 multiply
+and screen, respectively, in the overlapping coverage and retain both
+nonoverlapping contributions. For example, use
+`raster_layer(scene, 20, 10, lights, 5, 192)` for a screen-blended glow.
+
 ## Output and errors
 
 `raster_ppm(s, background, scratch)` requires `needs { native, stdout }`.
@@ -118,7 +135,7 @@ outside this range. An I/O failure can leave a partial file.
 | Error | Cause |
 | --- | --- |
 | `err(1)` | Invalid surface or layout |
-| `err(2)` | Invalid coordinate, extent, view, read, orientation, axis or threshold |
+| `err(2)` | Invalid coordinate, extent, view, read, orientation, mode, axis or threshold |
 | `err(3)` | Color or channel outside its range |
 | `err(4)` | Unsupported overlap |
 | `err(5)` | PPM scratch range exceeds the byte workspace |

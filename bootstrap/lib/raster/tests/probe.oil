@@ -52,13 +52,23 @@ fn raster_test_paint(op: u64) -> result needs { native } {
     }
 }
 
+fn raster_test_effects(op: u64) -> result needs { native } {
+    if op == 17 {
+        raster_blend(cell(1), cell(2), cell(3), cell(4))
+    } else {
+        if op == 18 {
+            raster_layer(cell(1), cell(2), cell(3), cell(4), cell(5), cell(6))
+        } else { err(99) }
+    }
+}
+
 fn raster_test_dispatch(op: u64) -> result needs { native } {
     if op <= 3 { raster_test_surface(op) } else {
         if op <= 6 { raster_test_shapes(op) } else {
             if (op >= 9 && op <= 12) || op == 16 {
                 raster_test_sprites(op)
             } else {
-                if op <= 15 { raster_test_paint(op) } else { err(99) }
+                if op <= 15 { raster_test_paint(op) } else { raster_test_effects(op) }
             }
         }
     }

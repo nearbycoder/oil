@@ -3,6 +3,7 @@ import random
 import struct
 import subprocess
 import sys
+from fractions import Fraction
 from pathlib import Path
 
 ARG = struct.Struct("<16Q256I")
@@ -316,6 +317,64 @@ def picks():
     case((16, DST, 0, 0, SRC, W, H, 0, 0, 0, 256), SIGN + 2)
 
 
+def rounded(f):
+    return int(f + Fraction(1, 2))
+
+
+def blend(src, dst, mode, opacity):
+    # Evaluate normalized channel equations as rationals.
+    sa = rounded(Fraction((src >> 24) * opacity, 255))
+    front = (sa << 24) | (src & 0xFFFFFF)
+    if mode == 1:
+        return over(dst, front)
+    s, d = Fraction(sa, 255), Fraction(dst >> 24, 255)
+    if mode in (2, 3):
+        alpha = d * (s if mode == 2 else 1 - s)
+        return (rounded(255 * alpha) << 24) | (dst & 0xFFFFFF)
+    if mode == 0 or not s or not d:
+        return over(front, dst)
+    alpha = s + d - s * d
+    out = rounded(alpha * 255) << 24
+    for shift in (0, 8, 16):
+        a = Fraction((src >> shift) & 255, 255)
+        b = Fraction((dst >> shift) & 255, 255)
+        shared = a * b if mode == 4 else a + b - a * b
+        channel = s * ((1 - d) * a + d * shared) + d * (1 - s) * b
+        out |= rounded(255 * channel / alpha) << shift
+    return out
+
+
+def layers():
+    for mode in range(6):
+        for opacity in [0, 1, 127, 254, 255]:
+            for alpha in (0, 1, 37, 128, 255):
+                src = (alpha << 24) | rng.getrandbits(24)
+                for da in (0, 1, 128, 255):
+                    dst = (da << 24) | rng.getrandbits(24)
+                    case((17, src, dst, mode, opacity), blend(src, dst, mode, opacity))
+        for base, w, h, pitch in [(BASE, W, H, PITCH), (at(3, 2), 6, 4, PITCH),
+                                  (at(W, 0), 5, 7, PITCH), (210, 5, 3, 7), (15, 5, 3, 7)]:
+            for x, y in [(-2, -1), (0, 0), (2, 1), (1, 0), (W - 1, H - 1), (0, -32768)]:
+                opacity = rng.randrange(256)
+                args = (18, DST, x, y, surface(base, w, h, pitch), mode, opacity)
+                mapping = {at(i + x, j + y): base + j * pitch + i for j in range(h)
+                           for i in range(w) if visible(i + x, j + y)}
+                if pitch != PITCH and set(mapping) & set(mapping.values()):
+                    case(args, SIGN + 4)
+                else:
+                    pixels = IMAGE.copy()
+                    for out, source in mapping.items():
+                        pixels[out] = blend(IMAGE[source], IMAGE[out], mode, opacity)
+                    case(args, len(mapping), pixels)
+    case((17, 0, MASK, 0, 255), SIGN + 3)
+    case((17, 0, 0, 6, 255), SIGN + 2)
+    case((17, 0, 0, 0, 256), SIGN + 3)
+    case((18, DST, 0, 0, SIGN, 0, 1), SIGN + 1)
+    case((18, DST, -32769, 0, SRC, 0, 1), SIGN + 2)
+    case((18, DST, 0, 0, SRC, 6, 1), SIGN + 2)
+    case((18, DST, 0, 0, SRC, 0, 256), SIGN + 3)
+
+
 def verify():
     surfaces()
     views()
@@ -332,6 +391,7 @@ def verify():
     gradients()
     strokes()
     picks()
+    layers()
     command = sys.argv[1:]
     got = subprocess.check_output(command, input=bytes(payload), timeout=30)
     assert len(got) == len(expected) * OUT.size, (len(got), len(expected))

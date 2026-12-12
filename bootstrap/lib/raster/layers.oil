@@ -1,0 +1,101 @@
+// A channel of multiply or screen. Keep the three contributions (source
+// only, destination only and overlap) unrounded until the division.
+// The blend function returns a product in 0..65025, hence the extra 255.
+fn raster_blend_channel(src: u64, dst: u64, a: u64, b: u64, both: u64, den: u64, screen: bool) -> u64 {
+    let s = src & 255;
+    let d = dst & 255;
+    let product = if screen { 65025 - (255 - s) * (255 - d) } else { s * d };
+    let outside = wrap_add(wrap_mul(s, a), wrap_mul(d, b));
+    let sum = wrap_add(wrap_mul(outside, 255), wrap_mul(product, both));
+    if den > 0 { wrap_add(sum, den / 2) / den } else { 0 }
+}
+
+fn raster_layer_color(src: u64, dst: u64, mode: u64, opacity: u64) -> u64 {
+    let sa = raster_channel_product(src / 16777216, opacity);
+    let da = dst / 16777216;
+    let adjusted = wrap_add(wrap_mul(sa, 16777216), src & 16777215);
+    if mode == 1 {
+        raster_composite(dst, adjusted)
+    } else {
+        if mode == 2 || mode == 3 {
+            // Destination in/out leaves RGB intact, including hidden RGB.
+            let factor = if mode == 2 { sa } else { wrap_sub(255, sa) };
+            wrap_add(wrap_mul(raster_channel_product(da, factor), 16777216), dst & 16777215)
+        } else {
+            if mode == 0 || sa == 0 || da == 0 {
+                raster_composite(adjusted, dst)
+            } else {
+                let both = wrap_mul(sa, da);
+                let a = wrap_sub(wrap_mul(sa, 255), both);
+                let b = wrap_sub(wrap_mul(da, 255), both);
+                let total = wrap_add(wrap_add(a, b), both);
+                let den = wrap_mul(255, total);
+                let alpha = wrap_add(total, 127) / 255;
+                let r = raster_blend_channel(src / 65536, dst / 65536, a, b, both, den, mode == 5);
+                let g = raster_blend_channel(src / 256, dst / 256, a, b, both, den, mode == 5);
+                let blue = raster_blend_channel(src, dst, a, b, both, den, mode == 5);
+                let high = wrap_add(wrap_mul(alpha, 16777216), wrap_mul(r, 65536));
+                wrap_add(high, wrap_add(wrap_mul(g, 256), blue))
+            }
+        }
+    }
+}
+
+export fn raster_blend(src: u64, dst: u64, mode: u64, opacity: u64) -> result {
+    if mode > 5 {
+        err(2)
+    } else {
+        if src > 4294967295 || dst > 4294967295 || opacity > 255 {
+            err(3)
+        } else {
+            ok(raster_layer_color(src, dst, mode, opacity) & 4294967295)
+        }
+    }
+}
+
+// Keep equal-pitch aliasing equivalent to taking a snapshot, with no
+// temporary pixels. Both axes must run backwards when moving up in memory.
+fn raster_layer_rows(to: u64, dp: u64, from: u64, sp: u64, cols: u64, rows: u64,
+    mode: u64, opacity: u64) -> unit needs { native } {
+    let reverse = to > from;
+    for j in range(rows) {
+        let y = if reverse { wrap_sub(wrap_sub(rows, 1), j) } else { j };
+        let a = wrap_add(to, wrap_mul(dp, y));
+        let b = wrap_add(from, wrap_mul(sp, y));
+        for i in range(cols) {
+            let x = if reverse { wrap_sub(wrap_sub(cols, 1), i) } else { i };
+            let target = wrap_add(a, x);
+            let color = raster_layer_color(pixel_load(wrap_add(b, x)), pixel_load(target), mode, opacity);
+            let stored = pixel_store(target, color);
+        }
+    }
+}
+
+fn raster_layer(dst: u64, x: u64, y: u64, src: u64, mode: u64, opacity: u64) -> result needs { native } {
+    if !raster_valid(dst) || !raster_valid(src) {
+        err(1)
+    } else {
+        if !raster_pos(x) || !raster_pos(y) || mode > 5 || opacity > 255 {
+            if opacity > 255 { err(3) } else { err(2) }
+        } else {
+            let left = raster_clip(x, 0, raster_width(dst));
+            let top = raster_clip(y, 0, raster_height(dst));
+            let cols = sat_sub(raster_clip(x, raster_width(src), raster_width(dst)), left);
+            let rows = sat_sub(raster_clip(y, raster_height(src), raster_height(dst)), top);
+            if cols == 0 || rows == 0 {
+                ok(0)
+            } else {
+                let to = raster_at(dst, left, top);
+                let from = raster_at(src, wrap_sub(left, x), wrap_sub(top, y));
+                let dp = raster_pitch(dst);
+                let sp = raster_pitch(src);
+                if dp != sp && raster_intersects(to, cols, rows, dp, from, cols, rows, sp) {
+                    err(4)
+                } else {
+                    raster_layer_rows(to, dp, from, sp, cols, rows, mode, opacity);
+                    ok(wrap_mul(cols, rows) & 33554431)
+                }
+            }
+        }
+    }
+}
