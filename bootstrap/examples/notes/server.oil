@@ -1,0 +1,155 @@
+// Request storage starts at cell 0 and response storage at cell 262144.
+// The file payload occupies packed bytes [4194304, 4259840).
+// A nonzero u64 ID becomes a filename only inside storage.oil.
+fn note_id(path: u64) -> u64 needs { native } {
+    let size = http_size(path);
+    let prefix = match http_slice(path, 0, 7) {
+        ok(root) { http_is(root, "/notes/") }
+        err(code) { false }
+    };
+    if !prefix || size < 8 || size > 27 { 0 } else {
+        // Zero is the failure sentinel. Keep it sticky after the first
+        // digit. A result's 63-bit payload cannot carry every valid ID.
+        let key = wrap_add(http_start(path), 7);
+        fold i in range(wrap_sub(size, 7)) with id = 0 {
+            let digit = wrap_sub(packed_get(wrap_add(key, i)), 48);
+            if (i != 0 && id == 0) || digit > 9 ||
+                id > wrap_sub(18446744073709551615, digit) / 10 {
+                0
+            } else {
+                wrap_add(wrap_mul(id, 10), digit)
+            }
+        }
+    }
+}
+
+fn notes_reply(status: u64, head: bool, body: u64) -> result needs { native } {
+    let out = 262144;
+    match http_response_init(out, status, true, head, 66560) {
+        ok(cells) {
+            let kind = if status >= 400 { "text/plain; charset=utf-8" } else { "application/octet-stream" };
+            let media = if status == 204 { ok(0) } else { http_header_text(out, "Content-Type", kind) };
+            match media {
+                ok(n) {
+                    let methods = if status == 405 {
+                        http_header_text(out, "Allow", "GET, HEAD, POST, PUT, DELETE")
+                    } else { ok(0) };
+                    match methods {
+                        ok(m) { http_finish(out, body) }
+                        err(code) { err(code) }
+                    }
+                }
+                err(code) { err(code) }
+            }
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn notes_message(status: u64, head: bool, text: bytes) -> result needs { native } {
+    match http_text(4194304, 65536, text) {
+        ok(body) { notes_reply(status, head, body) }
+        err(code) { err(code) }
+    }
+}
+
+fn notes_missing(head: bool) -> result needs { native } {
+    notes_message(404, head, "Note not found")
+}
+
+fn notes_duplicate() -> result needs { native } {
+    notes_message(409, false, "Note already exists")
+}
+
+fn notes_save(id: u64, body: u64, create: bool) -> result needs { native, fs } {
+    let n = http_size(body);
+    if n == 0 {
+        notes_message(400, false, "Note cannot be empty")
+    } else {
+        let write = if create {
+            notes_create(id, http_start(body), n)
+        } else {
+            notes_update(id, http_start(body), n)
+        };
+        match write {
+            ok(saved) { notes_reply(if create { 201 } else { 200 }, false, body) }
+            err(code) {
+                if create && code == 17 { notes_duplicate() } else {
+                    if !create && code == 2 { notes_missing(false) } else {
+                        notes_message(500, false, "Write failed")
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn notes_existing(id: u64, method: u64, body: u64, size: u64) -> result needs { native, fs } {
+    let head = http_is(method, "HEAD");
+    if head || http_is(method, "GET") {
+        match http_span(4194304, size) {
+            ok(stored) { notes_reply(200, head, stored) }
+            err(code) { err(code) }
+        }
+    } else {
+        if http_is(method, "POST") { notes_duplicate() } else {
+            if http_is(method, "PUT") { notes_save(id, body, false) } else {
+                if http_is(method, "DELETE") {
+                    match notes_delete(id) {
+                        ok(deleted) { notes_message(204, false, "") }
+                        err(code) {
+                            if code == 2 { notes_missing(false) } else {
+                                notes_message(500, false, "Delete failed")
+                            }
+                        }
+                    }
+                } else {
+                    notes_message(405, false, "Method not allowed")
+                }
+            }
+        }
+    }
+}
+
+fn notes_route(req: u64, method: u64, path: u64) -> result needs { native, fs } {
+    let id = note_id(path);
+    let head = http_is(method, "HEAD");
+    if id == 0 {
+        notes_message(404, head, "Use /notes/<positive decimal ID>")
+    } else {
+        match http_body(req) {
+            ok(body) {
+                // Preserve the reference route's precedence. An existing
+                // note conflicts even with an empty POST. A missing PUT
+                // stays a 404. Nonempty POST uses exclusive creation.
+                if http_is(method, "POST") && http_size(body) > 0 {
+                    notes_save(id, body, true)
+                } else {
+                    match notes_load(id, 4194304, 65536) {
+                        ok(size) { notes_existing(id, method, body, size) }
+                        err(code) {
+                            if code != 2 { notes_message(500, head, "Read failed") } else {
+                                if http_is(method, "POST") { notes_save(id, body, true) } else {
+                                    notes_missing(head)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            err(code) { err(code) }
+        }
+    }
+}
+
+fn notes_handle(req: u64) -> result needs { native, fs } {
+    match http_method(req) {
+        ok(method) {
+            match http_path(req) {
+                ok(path) { notes_route(req, method, path) }
+                err(code) { err(code) }
+            }
+        }
+        err(code) { err(code) }
+    }
+}
