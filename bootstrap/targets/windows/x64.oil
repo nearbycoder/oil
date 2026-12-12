@@ -412,6 +412,58 @@ fn packed_scan_code(op: u64, slot: u64) -> unit needs { native } {
     }
 }
 
+// A valid view stores start+1 in its high half and length in its low
+// half. Zero stays invalid even when narrowing to an empty view.
+fn make_view(child: bool, slot: u64) -> unit needs { native } {
+    let invalid = if child {
+        first_two(slot);
+        code("4885c9"); branch("0f84")
+    } else {
+        code("488b8c24"); word(add(120, mul(slot, 8)));
+        0
+    };
+    // R8 receives the maximum permitted length after the offset.
+    code(if child { "4189c84929d0" } else { "41b8000000024929c8" });
+    let bad_offset = branch("0f82");
+    code("4c39c0");
+    let too_long = branch("0f87");
+    code(if child { "48c1e9204801d1" } else { "48ffc1" });
+    code("48c1e1204809c8");
+    let done = branch("e9");
+    if child { resolve(invalid) };
+    resolve(bad_offset);
+    resolve(too_long);
+    code("31c0");
+    resolve(done)
+}
+
+fn view_byte(store: bool, slot: u64) -> unit needs { native } {
+    if store { first_two(slot) } else {
+        code("4889c2488b8c24"); word(add(120, mul(slot, 8)))
+    };
+    // RCX holds the descriptor. Check the full index and byte before
+    // addressing the workspace. Errors are tagged 22 and 34.
+    code("4885c9");
+    let invalid = branch("0f84");
+    code("4189c84c39c2");
+    let outside = branch("0f83");
+    let too_large = if store {
+        code("483dff000000"); branch("0f87")
+    } else { 0 };
+    packed_base();
+    code("48c1e9204801d1");
+    code(if store { "41884409ff" } else { "410fb64409ff" });
+    code("48d1e0");
+    let done = branch("e9");
+    resolve(invalid);
+    code("b82d000000");
+    let error = branch("e9");
+    resolve(outside);
+    if store { resolve(too_large) };
+    code("b845000000");
+    resolve(error); resolve(done)
+}
+
 fn lower(i: u64) -> unit needs { native } {
     let d = descriptor(i);
     let op = cell(d);
@@ -467,7 +519,11 @@ fn lower(i: u64) -> unit needs { native } {
     };
     if op >= 70 && op <= 73 { packed_access(op, value) };
     if op == 74 { packed_move(value) };
-    if op >= 75 && op <= 81 { packed_scan_code(op, value) }
+    if op >= 75 && op <= 81 { packed_scan_code(op, value) };
+    if op == 82 || op == 83 { make_view(op == 83, value) };
+    if op == 84 { code("89c0") };
+    if op == 85 { code("4885c00f95c00fb6c0") };
+    if op == 86 || op == 87 { view_byte(op == 87, value) }
 }
 
 fn lower_range(start: u64, end: u64) -> unit needs { native } {

@@ -201,9 +201,23 @@ fn packed_operation() -> u64 needs { native } {
     }
 }
 
+fn slice_operation() -> u64 needs { native } {
+    if eat("packed_slice") { 82 } else {
+        if eat("subslice") { 83 } else {
+            if eat("slice_len") { 84 } else {
+                if eat("slice_valid") { 85 } else {
+                    if eat("slice_get") { 86 } else {
+                        if eat("slice_put") { 87 } else { packed_operation() }
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn workspace_operation() -> u64 needs { native } {
     if eat("cell") { 44 } else {
-        if eat("put_cell") { 45 } else { packed_operation() }
+        if eat("put_cell") { 45 } else { slice_operation() }
     }
 }
 
@@ -301,13 +315,17 @@ fn operand() -> unit needs { native } {
 // Retain the first and second values in disjoint temporary banks so
 // nested calls can evaluate all arguments exactly once, left to right.
 fn packed_argument(op: u64) -> bool needs { native } {
-    require(cell(20) == 1, "packed operation requires u64");
-    if op >= 72 && field(2) == 0 {
+    let first = field(2) == 0;
+    let view = op >= 83 && op <= 87 && first;
+    require(cell(20) == (if view { 6 } else { 1 }), "packed argument type mismatch");
+    let unary = op < 72 || op == 84 || op == 85;
+    let ternary = (op >= 74 && op <= 81) || op == 83 || op == 87;
+    if !unary && first {
         need(",");
         left_operand();
         true
     } else {
-        if op >= 74 && field(6) == 0 {
+        if ternary && field(6) == 0 {
             need(",");
             enqueue(9, add(temporary(), 64), 0);
             save(6, 1);
@@ -366,6 +384,23 @@ fn string_operation(op: u64) -> unit needs { native } {
     unknown()
 }
 
+fn finish_packed(op: u64) -> unit needs { native } {
+    if op == 82 {
+        // Reject impossible ranges. A dynamic range is checked at runtime.
+        require(field(3) <= 33554432 && cell(23) <= sub(33554432, field(3)), "slice outside workspace")
+    };
+    if op < 82 || op > 85 {
+        require((cell(2) & 2) != 0, "packed operation requires native");
+        set(30, 1)
+    };
+    enqueue(op, temporary(), 0);
+    unknown();
+    if op == 82 || op == 83 { set(20, 6) };
+    if op == 84 { set(20, 1); bounds(0, 33554432) };
+    if op == 85 { set(20, 2) };
+    if op == 86 || op == 87 { set(20, 5) }
+}
+
 fn finish_regular() -> unit needs { native } {
     let op = field(0);
     if !more_arguments(op) {
@@ -390,12 +425,7 @@ fn finish_regular() -> unit needs { native } {
             set(20, 5);
             unknown()
         };
-        if op >= 70 {
-            require((cell(2) & 2) != 0, "packed operation requires native");
-            set(30, 1);
-            enqueue(op, temporary(), 0);
-            unknown()
-        };
+        if op >= 70 { finish_packed(op) };
         if op == 39 {
             require(cell(20) == 1, "emit_byte requires u64");
             enqueue(39, 0, 0);
@@ -538,7 +568,7 @@ fn fold_value() -> unit needs { native } {
     } else {
         let base = field(9);
         if phase == 1 {
-            require(cell(20) == 1 || cell(20) == 2 || cell(20) == 5, "invalid accumulator");
+            require(cell(20) == 1 || cell(20) == 2 || cell(20) == 5 || cell(20) == 6, "invalid accumulator");
             need("{");
             save(2, cell(20));
             // The accumulator may change after every iteration. Its

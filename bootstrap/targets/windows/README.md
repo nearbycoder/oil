@@ -40,7 +40,7 @@ Parameters use Win64 registers and each call gets its own stack frame.
 A helper may declare effects. The caller must declare all of them as well.
 A helper returning `unit` accepts statements and is called as a statement.
 
-Immutable `let` bindings accept `u64`, `bool`, `bytes` and `result`, either inferred
+Immutable `let` bindings accept `u64`, `bool`, `bytes`, `slice` and `result`, either inferred
 or declared. A function has 64 local slots. Binding a name twice, using
 an undeclared name or printing a boolean is a compile-time error.
 
@@ -83,7 +83,7 @@ Each loop re-evaluates its boolean condition without growing the stack.
 A `for i in range(n)` loop evaluates its exclusive upper bound once and
 uses two local slots. The checked index can access arguments by number.
 The [checksum example](checksum.oil) uses a `fold` expression. A fold
-uses three slots during evaluation. Its `u64`, `result` or `bool` accumulator
+uses three slots during evaluation. Its `u64`, `slice`, `result` or `bool` accumulator
 starts at the initializer and takes the body value after each step.
 An empty range returns the initializer.
 
@@ -108,6 +108,16 @@ require `native`. Find returns the absolute offset or start plus count.
 above 127. Adjacent pairs match low byte first and require one extra
 readable byte for a nonempty scan. Masks accept at most 64 candidates
 and set bit i for a match at start plus i. Out-of-range arguments exit 2.
+
+[Checked slices](../../slices.oil) alias that same byte storage.
+`packed_slice(start,length)` and `subslice(parent,offset,length)` create
+views. A provably impossible workspace range is a compile error. Invalid
+dynamic ranges yield an invalid view of length zero, distinct from an
+empty valid view. Construction, narrowing, `slice_valid` and `slice_len`
+are pure. The native operations `slice_get(view,index)` and
+`slice_put(view,index,byte)` return `ok(byte)`, `err(22)` for invalid
+views or `err(34)` for invalid indices or byte values. Errors leave
+storage untouched.
 
 A final `process_exit` accepts a u64 expression and requires
 `native`. It uses the low eight bits. Ordinary return exits with zero.

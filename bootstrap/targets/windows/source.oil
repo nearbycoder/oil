@@ -166,12 +166,16 @@ fn args_begin() -> unit needs { native } {
 fn uses_stdin() -> bool needs { native } { cell(26) != 0 }
 fn uses_args() -> bool needs { native } { cell(14) != 0 }
 
-// Types are u64 (1), bool (2), bytes (3), unit (4) and result (5). Names point into
-// the unmodified source. Scope exit restores the active local count in 16.
-fn typename() -> u64 needs { native } {
+// Types are u64 (1), bool (2), bytes (3), unit (4), result (5) and slice (6).
+// Names point into the source. Scope exit restores the local count in 16.
+fn scalar_type() -> u64 needs { native } {
     if eat("result") { 5 } else {
         if eat("u64") { 1 } else { if eat("bool") { 2 } else { need("bytes"); 3 } }
     }
+}
+
+fn typename() -> u64 needs { native } {
+    if eat("slice") { 6 } else { scalar_type() }
 }
 
 fn identifier() -> u64 needs { native } {

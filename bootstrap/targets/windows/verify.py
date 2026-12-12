@@ -1,6 +1,7 @@
 """Offline structural checks. Optionally execute generated images in a temporary Wine prefix."""
 import os
 import operator
+import re
 import shutil
 import struct
 import subprocess
@@ -178,6 +179,41 @@ def guards():
                0 if accepted else 2)
 
 
+def slice_cases():
+    source = """fn region(start:u64,n:u64)->slice{packed_slice(start,n)}
+    fn report(r:result)->unit needs{stdout}{
+        match r{ok(n){print(n)}err(e){write("E");print(e)}}
+    }
+    fn probe(s:slice,i:u64,v:u64)->unit needs{native,stdout}{
+        print(if slice_valid(s){1}else{0});print(slice_len(s));
+        report(slice_get(s,i));report(slice_put(s,i,v));report(slice_get(s,i))
+    }
+    fn main()->unit needs{native,stdout}{"""
+    full, size = (1 << 64) - 1, 1 << 25
+    memory, output = {}, []
+    for base, n in [(0, size), (size, 0), (size, 1), (size-1, 1),
+                    (full, 1), (1, full), (33, 12), (32, 13)]:
+        for offset, length in [(0, 0), (0, n), (1, n), (n, 0), (1, 1), (full, 2), (1, full)]:
+            valid = base + n <= size and offset + length <= n
+            for i, value in [(0, 255), (0, 256), (max(0, length-1), 19), (full, 0)]:
+                source += f"probe(subslice(region({base},{n}),{offset},{length}),{i},{value});"
+                output.extend([str(int(valid)), str(length if valid else 0)])
+                if not valid or i >= length:
+                    output.extend(["E34" if valid else "E22"] * 3)
+                else:
+                    address = base + offset + i
+                    output.append(str(memory.get(address, 0)))
+                    if value <= 255:
+                        memory[address] = value
+                    output.extend([str(value) if value <= 255 else "E34", str(memory[address])])
+    yield (source + "}").encode(), ("\n".join(output) + "\n").encode(), 0
+    # Observing and narrowing a slice alone does not reserve the workspace.
+    yield (b'fn main()->unit needs{stdout}{let s=fold i in range(3) with view=packed_slice(0,5)'
+           b'{subslice(view,1,wrap_sub(4,i))};print(slice_len(s)+1);'
+           b'if slice_valid(packed_slice(33554432,0)){print(42)}}', b"3\n42\n", 0)
+    yield (HERE / "../../slices.oil").read_bytes(), b"255\n255\nerror 34\n0\n", 0
+
+
 def scan_cases():
     data = bytearray(b"A" * 80)
     data[10:20] = bytes([66, 65, 66, 66, 127, 128, 255, 0, 31, 32])
@@ -267,6 +303,7 @@ def run(folder, host):
     env.pop("DISPLAY", None)
     env.pop("WAYLAND_DISPLAY", None)
     fixed = [
+        *slice_cases(),
         ((HERE / "../../result-fold.oil").read_bytes(),
          b"ok 0\nerr 9223372036854775807\nok 42\nerr 2\nerr 7\n", 0),
         ((HERE / "../../bounds.oil").read_bytes(),
@@ -414,6 +451,18 @@ def run(folder, host):
          ["item"] * 257, b"", 1),
     ]
     bad = [
+        b'fn main()->unit{let x=packed_slice(33554432,1);}',
+        b'fn main()->unit{let x=packed_slice(18446744073709551615,2);}',
+        b'fn main()->unit{let x=packed_slice(12,33554421);}',
+        b'fn main()->unit{let x:slice=0;}',
+        b'fn main()->unit{let x:u64=packed_slice(0,0);}',
+        b'fn main()->unit{let x=subslice(0,0,0);}',
+        b'fn main()->unit{let x=slice_get(packed_slice(0,0),0);}',
+        b'fn main()->unit{let x=slice_put(packed_slice(0,0),0,0);}',
+        b'fn main()->unit needs{native}{let x=slice_get(0,0);}',
+        b'fn main()->unit needs{native}{let x=slice_put(packed_slice(0,0),0,false);}',
+        b'fn main()->unit{let x=packed_slice(0,0);let y=x==x;}',
+        b'fn main()->unit{let x=ok(packed_slice(0,0));}',
         b'fn main()->unit{let x=ok(9223372036854775808);}',
         b'fn main()->unit{let x=err(true);}',
         b'fn main()->unit{let x=ok(err(1));}',
@@ -586,7 +635,7 @@ def run(folder, host):
             images.append(artifact.read_bytes())
             uses_args = b"arg(" in program or b"argc(" in program
             profile = (uses_args, b"read_byte(" in program, program.count(b"fn ") - 1,
-                       b"cell(" in program or b"packed_" in program)
+                       bool(re.search(rb"(?:cell|packed_(?!slice)\w+|slice_get|slice_put)\(", program)))
             check_pe(images[-1], *profile)
             if profile not in damaged:
                 damaged[profile] = reject_damaged(images[-1], *profile)
