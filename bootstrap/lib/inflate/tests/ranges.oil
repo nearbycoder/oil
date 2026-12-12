@@ -1,0 +1,53 @@
+// Public API preflight, last-byte input, scratch reuse and zero capacity.
+// Deliberately dirty all scratch cells before decoding.
+fn rejected(state: result, expected: u64) -> unit needs { native } {
+    match state {
+        ok(n) { let ignored = fault("expected rejection", n); }
+        err(code) { if code != expected { let ignored = fault("unexpected rejection", code); } }
+    }
+}
+
+fn decoded(state: result, expected: u64) -> unit needs { native } {
+    match state {
+        ok(n) { if n != expected { let ignored = fault("unexpected count", n); } }
+        err(code) { let ignored = fault("unexpected failure", code); }
+    }
+}
+
+fn main() -> unit needs { native } {
+    let huge = 18446744073709551615;
+    let end = 33554432;
+    let work = 33521664;
+    let marker = put_cell(0, huge);
+    let last = put_cell(4194303, huge);
+    rejected(inflate_raw(huge, 1, 0, 8, work), 1);
+    rejected(inflate_raw_prefix(0, 8, huge, 1, work), 1);
+    rejected(inflate_zlib(0, 4, 4, huge, work), 1);
+    rejected(inflate_zlib(0, 4, 3, 1, work), 3);
+    rejected(inflate_gzip(0, 8, 8, 8, 32769), 1);
+    rejected(inflate_gzip_prefix(0, 8, 8, 8, end), 1);
+    rejected(inflate_gzip_all(0, 8, 8, 8, 0), 3);
+    rejected(inflate_gzip_all(0, 8, work, 8, work), 3);
+    rejected(inflate_raw_dict(0, 8, 8, 8, work, 16, huge), 1);
+    rejected(inflate_zlib_dict(0, 8, 8, 8, work, 15, 1), 3);
+    rejected(inflate_zlib_dict(0, 8, 8, 8, work, work, 1), 3);
+    if cell(0) != marker || cell(4194303) != last { let ignored = fault("preflight write", 0); };
+    // Fixed empty stream in the final two workspace bytes.
+    let start = packed_set(33554430, 3);
+    let stop = packed_set(33554431, 0);
+    for i in range(4096) { let dirty = put_cell(i, huge); };
+    decoded(inflate_raw(33554430, 2, end, 0, 0), 0);
+    rejected(inflate_raw(33554430, 1, end, 0, 0), 7);
+    if packed_get(33554430) != start || packed_get(33554431) != stop {
+        let ignored = fault("input write", 0);
+    };
+    // Same source offset is legal at zero length. No output byte is
+    // available to a nonempty block, even with writable neighbors.
+    let fixed = packed_set(0, 115);
+    let next = packed_set(1, 4);
+    let tail = packed_set(2, 0);
+    rejected(inflate_raw(0, 3, end, 0, work), 2);
+    decoded(inflate_raw(0, 3, 33554431, 1, 8), 1);
+    if packed_get(33554431) != 65 { let ignored = fault("last output", 0); };
+    rejected(inflate_raw(end, 0, end, 0, 0), 7)
+}
