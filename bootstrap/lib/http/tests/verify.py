@@ -55,6 +55,7 @@ def main():
         check(folder, "core", "core")
         check(folder, "request", "core", "request")
         check(folder, "headers", "core", "request", "headers")
+        check(folder, "framing", "core", "request", "headers", "framing")
         print("HTTP checks passed on", ", ".join(RUNNERS))
 
 

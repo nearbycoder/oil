@@ -1,0 +1,77 @@
+// Framing policy is evaluated before accepting any content bytes.
+// Slot 16 records Host, 17 the framing kind (0 none, 1 length, 2 chunks),
+// 18 the declared length, 19 remaining bytes, 20 decoded bytes,
+// 21 Connection close, 22 sticky error and 23 a Trailer declaration.
+fn http_connection_value(req: u64, span: u64) -> unit needs { native } {
+    let start = http_start(span);
+    let n = http_size(span);
+    let end = fold i in range(wrap_add(n, 1)) with begin = 0 {
+        if http_get(req, 6) != 9 && (i == n || http_byte(start, i) == 44) {
+            let item = http_trim(wrap_add(start, begin), wrap_sub(i, begin));
+            if http_ci(item, "close") { http_put(req, 21, 1) } else {
+                if !http_ci(item, "keep-alive") { http_fail(req, 10) }
+            };
+            wrap_add(i, 1)
+        } else { begin }
+    };
+}
+
+fn http_content_length(req: u64, span: u64) -> unit needs { native } {
+    // This subset rejects all duplicate lengths, including equal lengths.
+    if http_get(req, 17) != 0 { http_fail(req, 8) } else {
+        match http_number(span, false) {
+            ok(n) {
+                http_put(req, 17, 1);
+                http_put(req, 18, n)
+            }
+            err(code) { http_fail(req, 8) }
+        }
+    }
+}
+
+fn http_transfer_encoding(req: u64, span: u64) -> unit needs { native } {
+    if http_get(req, 17) != 0 { http_fail(req, 8) } else {
+        if !http_ci(span, "chunked") { http_fail(req, 10) } else {
+            http_put(req, 17, 2)
+        }
+    }
+}
+
+fn http_policy(req: u64, name: u64, value: u64) -> unit needs { native } {
+    if http_ci(name, "host") {
+        if http_get(req, 16) != 0 || !http_host(value) {
+            http_fail(req, 7)
+        } else { http_put(req, 16, 1) }
+    };
+    if http_ci(name, "content-length") { http_content_length(req, value) };
+    if http_ci(name, "transfer-encoding") { http_transfer_encoding(req, value) };
+    if http_ci(name, "connection") { http_connection_value(req, value) };
+    if http_ci(name, "expect") || http_ci(name, "upgrade") { http_fail(req, 10) };
+    if http_ci(name, "trailer") { http_put(req, 23, 1) }
+}
+
+fn http_begin_content(req: u64) -> unit needs { native } {
+    for i in range(http_get(req, 11)) {
+        if http_get(req, 6) != 9 {
+            let slot = http_field_slot(i);
+            http_policy(req, http_get(req, slot), http_get(req, wrap_add(slot, 1)))
+        }
+    };
+    if http_get(req, 6) != 9 {
+        if http_get(req, 16) == 0 { http_fail(req, 7) } else {
+            if http_get(req, 17) == 2 { http_put(req, 6, 3) } else {
+                if http_get(req, 23) != 0 { http_fail(req, 8) } else {
+                    let n = http_get(req, 18);
+                    if n > http_get(req, 3) { http_fail(req, 9) } else {
+                        http_put(req, 19, n);
+                        http_put(req, 6, if n == 0 { 8 } else { 2 })
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn http_chunked(req: u64) -> bool needs { native } {
+    http_ready(req) && http_get(req, 17) == 2
+}

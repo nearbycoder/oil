@@ -1,0 +1,53 @@
+fn push_field(req: u64, start: u64, line: bytes) -> unit needs { native } {
+    if len(line) > 0 {
+        let f = fixture(start, line);
+        http_field_line(req, start, http_size(f), false)
+    }
+}
+
+fn frame(host: bytes, a: bytes, b: bytes, state: u64, code: u64) -> unit needs { native } {
+    let req = 128;
+    let count = value(http_request_init(req, 4, 512, 64));
+    http_put(req, 6, 1);
+    push_field(req, 0, host);
+    push_field(req, 128, a);
+    push_field(req, 256, b);
+    http_begin_content(req);
+    expect(http_get(req, 6), state);
+    expect(http_get(req, 22), code)
+}
+
+fn main() -> unit needs { native } {
+    let host = "Host: local.test";
+    let cl = "Content-Length: 5";
+    let te = "Transfer-Encoding: chunked";
+    frame(host, "", "", 8, 0);
+    require_true(http_keep_alive(128));
+    frame(host, "Connection: keep-alive, Close", "Connection: Keep-Alive", 8, 0);
+    require_true(!http_keep_alive(128));
+    frame(host, cl, "", 2, 0);
+    expect(http_get(128, 19), 5);
+    frame(host, "Content-Length: 000", "", 8, 0);
+    frame(host, "Content-Length: 64", "", 2, 0);
+    frame(host, "Content-Length: 65", "", 9, 9);
+    frame(host, "Content-Length: 9223372036854775808", "", 9, 8);
+    frame(host, "Content-Length: -4", "", 9, 8);
+    frame(host, "Content-Length: 1, 1", "", 9, 8);
+    frame(host, "Content-Length: 1 2", "", 9, 8);
+    frame(host, "Content-Length:", "", 9, 8);
+    frame(host, cl, cl, 9, 8);
+    frame(host, cl, "content-length: 0", 9, 8);
+    frame(host, cl, te, 9, 8);
+    frame(host, te, cl, 9, 8);
+    frame(host, te, te, 9, 8);
+    frame(host, te, "Trailer: X-Note", 3, 0);
+    frame(host, "transfer-encoding: ChUnKeD", "", 3, 0);
+    frame(host, "Transfer-Encoding: gzip, chunked", "", 9, 10);
+    frame(host, "Connection: keep-alive,", "", 9, 10);
+    frame(host, "Upgrade: example", "", 9, 10);
+    frame(host, "Expect: 100-continue", "", 9, 10);
+    frame(host, "Trailer: X-Note", "", 9, 8);
+    frame("", "", "", 9, 7);
+    frame("Host:", "", "", 9, 7);
+    frame(host, "HOST: example.test", "", 9, 7)
+}
