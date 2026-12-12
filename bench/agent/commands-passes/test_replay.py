@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
-from . import controls, replay
+from . import controls, gate, orders, replay
 
 lab, study = replay.lab, replay.study
 REVISION = replay.checked.REVISION
@@ -43,6 +43,16 @@ def synthetic(directory, seed):
 
 
 class Passes(TestCase):
+    def test_launch_order_separates_losses_and_ties(self):
+        with replay.protocol(pins(36), REVISION, 36):
+            samples = study.verify([synthetic(None, seed) for seed in lab.SEEDS])
+            for trial in samples[0]["usage"]:
+                trial["O"][0] = 3000
+            rows = list(orders.order_rows(samples))
+            self.assertEqual(len(rows), 32)
+            self.assertEqual(rows[0][:8], (1, "usage", "B", True, 0, 0, 18, 1000))
+            self.assertEqual(rows[1][:8], (1, "usage", "B", False, 0, 18, 0, 0))
+
     def test_stream_controls_complete_the_original_comparison(self):
         primary = lab.protocol()
         with controls.stream_protocol(pins(36), REVISION, 36) as plan:
@@ -88,10 +98,14 @@ class Passes(TestCase):
                     self.assertEqual(result["interval"], [-2000, -1000])
                     self.assertEqual(result["blocks"], [-1500, -1500])
             self.assertIn("**PASS** — 20 of 20", "\n".join(replay.markdown(records)))
+            self.assertEqual(list(gate.blockers(study.verify(records))), [])
             for row in records[1]["rounds"][2:]:
                 trial = next(t for t in row["trials"] if t[0] == "usage")
                 trial[2 + trial[1].index("N")][0] = 1000
             self.assertIn("**FAIL** — 19 of 20", "\n".join(replay.markdown(records)))
+            issue, = gate.blockers(study.verify(records))
+            self.assertIn("Run 2 usage vs native", issue)
+            self.assertIn("inconclusive", issue)
             records[1]["rounds"].pop()
             with self.assertRaises(ValueError):
                 study.verify(records)
