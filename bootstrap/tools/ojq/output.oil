@@ -274,7 +274,7 @@ fn j_json(root: u64) -> unit needs { native, stdout } {
 // Flag bits: 1 raw strings, 2 compact containers, 4 join, 8 NUL terminator.
 fn j_output(node: u64) -> unit needs { native, stdout } {
     let flags = cell(8);
-    if (flags & 1) != 0 && cell(node) == 4 {
+    if (flags & 513) == 1 && cell(node) == 4 {
         let text = j_get(node, 1);
         if (flags & 8) != 0 {
             let start = wrap_add(text, 1);
@@ -288,7 +288,8 @@ fn j_output(node: u64) -> unit needs { native, stdout } {
     if (flags & 4) == 0 || (flags & 8) != 0 {
         j_emit(if (flags & 8) != 0 { 0 } else { 10 })
     };
-    j_set(14, if cell(node) <= 1 { 1 } else { 0 })
+    j_set(14, if cell(node) <= 1 { 1 } else { 0 });
+    if (flags & 4096) != 0 { j_flush() }
 }
 
 // Serialize into the document arena without affecting pending terminal output.

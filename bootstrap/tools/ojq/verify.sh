@@ -34,10 +34,12 @@ compile scan scan.oil tests/scan.oil
 compile read scan.oil read.oil tests/read.oil
 compile output scan.oil read.oil output.oil tests/output.oil
 compile compare scan.oil read.oil output.oil query.oil tests/compare.oil
-compile ojq scan.oil read.oil output.oil query.oil main.oil
+compile ojq scan.oil read.oil output.oil query.oil contracts.oil main.oil
 python3 "$script/tests/check.py" "$tmp" "$host"
+python3 "$script/tests/contracts.py" "$tmp" "$host"
 if [[ -n "$emulator" ]]; then
     python3 "$script/tests/check.py" "$tmp" "$other" "$emulator"
+    python3 "$script/tests/contracts.py" "$tmp" "$other" "$emulator"
 else
     echo "Skipped $other execution (set QEMU_AARCH64 or QEMU_X86_64)"
 fi

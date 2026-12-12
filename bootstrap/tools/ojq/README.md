@@ -12,7 +12,7 @@ substitute `oil-linux-arm64` as the seed.
 
 ```sh
 cd bootstrap/tools/ojq
-../../seeds/oil-linux-x64 build ../../lib/ascii.oil scan.oil read.oil output.oil query.oil main.oil -o ./ojq
+../../seeds/oil-linux-x64 build ../../lib/ascii.oil scan.oil read.oil output.oil query.oil contracts.oil main.oil -o ./ojq
 ./ojq -r .user.name <examples/events.jsonl
 ./ojq -r .path examples/events.jsonl
 ./ojq -rc '.tags[-1]' examples/events.jsonl
@@ -42,7 +42,7 @@ Missing keys and out-of-range indices yield `null`. Dot and bracket paths
 can be chained. Duplicate object keys keep their first position with the last
 value. Streams may contain multiple JSON values and multiline containers.
 When filenames follow the filter, the command reads them in order. Use `-`
-only as the first input to consume stdin before switching to files.
+to consume stdin among file operands. Subsequent `-` operands see EOF.
 
 | Flag | Behavior |
 | --- | --- |

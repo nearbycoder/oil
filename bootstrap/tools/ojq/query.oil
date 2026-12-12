@@ -86,26 +86,45 @@ fn j_filter(path: bytes) -> unit needs { native, stdin } {
     j_set(9, cell(4))
 }
 
+// Objects held across generations (slurp, input and arguments) retain their
+// ordered entry links after a newer document has reused their hash buckets.
+fn j_lookup(owner: u64, key: u64) -> u64 needs { native } {
+    if cell(owner) != 6 {
+        0
+    } else {
+        let found = j_find(owner, key, j_bucket(owner, key));
+        let entry = if found == 0 {
+            fold i in range(j_get(owner, 3)) with at = j_get(owner, 1) {
+                if j_text_equal(j_get(at, 2), key) { at } else { cell(at) }
+            }
+        } else {
+            found
+        };
+        if entry == 0 { 0 } else { j_get(entry, 1) }
+    }
+}
+
 fn j_field(node: u64, selector: u64) -> u64 needs { native } {
     if cell(node) == 0 {
         24
     } else {
         let kind = cell(selector) & 7;
         let value = j_get(selector, 1);
-        let entry = if kind == 1 {
-            j_find(node, value, j_bucket(node, value))
+        if kind == 1 {
+            let child = j_lookup(node, value);
+            if child == 0 { 24 } else { child }
         } else {
             let size = j_get(node, 3);
             let index = if kind == 3 { wrap_sub(size, value) } else { value };
             if index >= size {
-                0
+                24
             } else {
-                fold i in range(index) with current = j_get(node, 1) {
+                let entry = fold i in range(index) with current = j_get(node, 1) {
                     cell(current)
-                }
+                };
+                j_get(entry, 1)
             }
-        };
-        if entry == 0 { 24 } else { j_get(entry, 1) }
+        }
     }
 }
 
@@ -196,24 +215,6 @@ fn j_empty(tag: u64) -> u64 needs { native } {
     j_put(node, 2, 0);
     j_put(node, 3, 0);
     node
-}
-
-// Objects held across generations (slurp, input and arguments) retain their
-// ordered entry links after a newer document has reused their hash buckets.
-fn j_lookup(owner: u64, key: u64) -> u64 needs { native } {
-    if cell(owner) != 6 {
-        0
-    } else {
-        let found = j_find(owner, key, j_bucket(owner, key));
-        let entry = if found == 0 {
-            fold i in range(j_get(owner, 3)) with at = j_get(owner, 1) {
-                if j_text_equal(j_get(at, 2), key) { at } else { cell(at) }
-            }
-        } else {
-            found
-        };
-        if entry == 0 { 0 } else { j_get(entry, 1) }
-    }
 }
 
 fn j_int(value: u64) -> u64 needs { native } {
