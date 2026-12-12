@@ -84,6 +84,10 @@ def verify(executable, runner):
         compare(["--indent", "0", "-c", "."], nested)
         compare(["-c", ".", "--indent", "1"], nested)
         compare([".", "--indent"], nested)
+        compare(["--arg", "x", "-r", ".v", "part one"])
+        compare([".v", "part one", "--arg", "name", "--", "-r"])
+        compare(["--arg", "x", "", "-nc", "."])
+        compare(["-n", ".", "--arg", "x"])
         compare(["--bad-option", "."], b"0")
         compare(["-rsz", "."], b"true")
 
