@@ -1,4 +1,4 @@
-7 1
+7 1 3
 # Check, post, park. A post that arrives before the check also survives.
 0 00000 00020 00010
 0 00020 00000

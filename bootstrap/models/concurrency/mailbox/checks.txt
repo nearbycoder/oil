@@ -1,4 +1,4 @@
-6 1
+6 1 2
 # Gap, duplicate packet, complete reverse order, late duplicate, reset.
 100000 01000 03000
 20000 01000 01000

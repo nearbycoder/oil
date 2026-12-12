@@ -1,4 +1,4 @@
-4 10
+4 10 2
 # Burst limit, fractional refill across polls, credit after prolonged idleness.
 15003 00000 00000 00000 00000
 15003 00000 00000 00000 00014 00000

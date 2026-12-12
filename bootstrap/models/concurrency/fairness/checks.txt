@@ -1,4 +1,4 @@
-5 1
+5 1 5
 # Idle ticks, one subscriber, sustained load, withdrawal and re-entry.
 0 00010 01010
 32 01000 00010 00010 01010

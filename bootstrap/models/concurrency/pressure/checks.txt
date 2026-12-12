@@ -1,4 +1,4 @@
-5 1
+5 1 4
 # Third send blocked, future ACK rejected, duplicate and old ACKs ignored.
 20 00000 01000 02000
 10 00000 03010

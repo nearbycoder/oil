@@ -48,14 +48,23 @@ versions and drops each event in turn from the smaller one to confirm
 single-event minimality. The repair runs 4,096 seeded schedules of 256
 events and hand-written regression cases.
 
-[explore.oil](explore.oil) also checks every event word of a given depth.
-The first line of each `checks.txt` gives the depth and the number of
-delay choices, starting at zero. The alphabet size is the product of
-actor, action and delay counts. Each path number in that base encodes
-events least significant digit first, with actor varying fastest, then
-action, then delay. Every prefix must preserve the invariant and match
-the reference. Each following test line specifies a final observation
-and five-digit events (two actor digits, two action digits, one delay).
+[explore.oil](explore.oil) independently searches faulty implementations
+in increasing order of schedule length. It prints a shortest failing
+replay for the specified delay choices. The normal model runner must
+reproduce it and the repair must pass it. A shortest replay can be
+smaller than the schedule found by removing individual events from
+a seeded run. For example, [breaker](breaker/failure.json) shrinks to
+five events. The exhaustive run finds a four-event failure.
+
+Each `checks.txt` starts with three numbers giving the search depth,
+number of delay choices starting at zero and expected minimum failure
+length. The alphabet size is the product of actor, action and delay
+counts. Each path number in that base encodes events least significant
+digit first, with actor varying fastest, then action, then delay.
+The repair runs every schedule at full depth. Every prefix must preserve
+the invariant and match the reference. Each following test line specifies
+a final observation and five-digit events (two actor digits, two action
+digits, one delay).
 
 All simulation and exploration runs in freestanding Oil. Bash and standard
 Unix tools build the examples and compare reports. The scheduling model

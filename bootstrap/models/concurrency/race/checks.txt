@@ -1,4 +1,4 @@
-6 1
+6 1 2
 # Cancellation by the loser, reversed winner, simultaneous success.
 5 00000 01010
 6 01000 00010

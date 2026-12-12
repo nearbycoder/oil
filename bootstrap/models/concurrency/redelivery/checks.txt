@@ -1,4 +1,4 @@
-6 1
+6 1 3
 # A retry may arrive before the restart, after a second restart or after another transfer.
 1 00000 00000
 10 01000 00010 02010 01000

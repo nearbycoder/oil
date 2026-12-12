@@ -1,4 +1,4 @@
-6 1
+6 1 4
 # Empty read and skip, both full, only one reader caught up.
 0 00010 01020
 222 00000 00000 00000

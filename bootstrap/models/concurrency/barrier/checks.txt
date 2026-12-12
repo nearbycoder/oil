@@ -1,4 +1,4 @@
-7 1
+7 1 5
 # Early departure, repeated arrivals, opening and lapping.
 1 00000 00010
 1 00000 00000

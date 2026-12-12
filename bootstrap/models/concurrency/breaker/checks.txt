@@ -1,4 +1,4 @@
-4 4
+4 4 4
 # Cooldown, first probe at equality, duplicate probe suppressed even after ten ticks.
 13 00000 00020 01002
 25 00000 00020 01003

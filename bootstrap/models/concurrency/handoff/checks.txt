@@ -1,4 +1,4 @@
-5 1
+5 1 4
 # Third worker cannot steal a pending grant or acknowledge it.
 2 00000 01000 00010 02000 02020
 20 00000 01000 00010 02000 01020

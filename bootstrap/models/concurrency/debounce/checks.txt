@@ -1,4 +1,4 @@
-3 10
+3 10 3
 # The original timer sees a replacement at tick 5. Only the new timer publishes.
 500002 00000 01005 00011
 120 00000 01005 00011 00015

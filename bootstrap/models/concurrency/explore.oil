@@ -1,42 +1,82 @@
-// Enumerate event words as base-N integers, least significant event
-// first. Every shorter schedule is a prefix checked along the way.
-// Cells 0, 1 and 2 hold implementation state, specification and time.
+// An event word is a base-N integer, least significant event first.
+// Cells 0..2 hold implementation, reference and time. Cells 16..25
+// remember the path so a failing schedule can be replayed directly.
 fn snapshot(raw: u64, spec: u64, time: u64) -> unit needs { native } {
     let a = put_cell(0, raw);
     let b = put_cell(1, spec);
     let c = put_cell(2, time);
 }
 
-fn explore(initial: u64, actors: u64, actions: u64, delays: u64, depth: u64) -> unit needs { native, stdout } {
-    let base = wrap_mul(wrap_mul(actors, actions), delays);
-    if base == 0 || actors == 0 || actions == 0 || !valid(initial) {
-        let bad = fault("invalid search parameters or initial state", initial);
+fn witness(name: bytes, length: u64) -> unit needs { native, stdout } {
+    write("oil1.");
+    write(name);
+    write(".");
+    for i in range(length) {
+        let event = cell(wrap_add(16, i));
+        write(event / 10000);
+        write((event / 1000) % 10);
+        write((event / 100) % 10);
+        write((event / 10) % 10);
+        write(event % 10)
     };
-    // The verifier supplies small, validated dimensions.
-    let paths = fold level in range(depth) with n = 1 { wrap_mul(n, base) };
+    print("");
+    process_exit(1)
+}
+
+// Map an alphabet index to the replay format: actor, action, delay.
+// Dimensions have been validated by the driver before enumeration.
+fn encode(symbol: u64, actors: u64, actions: u64) -> u64 {
+    if actors > 0 {
+        let actor = symbol % actors;
+        let tail = symbol / actors;
+        if actions > 0 {
+            let action = tail % actions;
+            let delay = tail / actions;
+            wrap_add(wrap_mul(actor, 1000), wrap_add(wrap_mul(action, 10), delay))
+        } else { 0 }
+    } else { 0 }
+}
+
+fn walk(name: bytes, initial: u64, actors: u64, actions: u64, base: u64, length: u64, path: u64) -> unit needs { native, stdout } {
+    snapshot(initial, visible(initial), 0);
     if base > 0 {
-        if actors > 0 {
-            if actions > 0 {
-                for path in range(paths) {
-                    snapshot(initial, visible(initial), 0);
-                    let consumed = fold i in range(depth) with rest = path {
-                        let symbol = rest % base;
-                        let actor = symbol % actors;
-                        let action = (symbol / actors) % actions;
-                        let now = wrap_add(cell(2), (symbol / actors) / actions);
-                        let raw = advance(cell(0), action, actor, now);
-                        let spec = expected(cell(1), action, actor, now);
-                        if !valid(raw) || visible(raw) != spec {
-                            write("path ");
-                            print(path);
-                            let bad = fault("bad transition at index", i);
-                        };
-                        snapshot(raw, spec, now);
-                        rest / base
-                    };
-                }
+        let consumed = fold i in range(length) with rest = path {
+            let event = encode(rest % base, actors, actions);
+            let saved = put_cell(wrap_add(16, i), event);
+            let actor = event / 1000;
+            let action = (event / 10) % 100;
+            let now = wrap_add(cell(2), event % 10);
+            let raw = advance(cell(0), action, actor, now);
+            let spec = expected(cell(1), action, actor, now);
+            if !valid(raw) || visible(raw) != spec {
+                witness(name, wrap_add(i, 1))
+            };
+            snapshot(raw, spec, now);
+            rest / base
+        };
+    }
+}
+
+fn explore(name: bytes, initial: u64, actors: u64, actions: u64, delays: u64, depth: u64, shortest: bool) -> unit needs { native, stdout } {
+    if actors == 0 || actors > 100 || actions == 0 || actions > 100 || delays == 0 || delays > 10 || depth == 0 || depth > 10 {
+        let bad = fault("invalid search parameters", depth);
+    };
+    if !valid(initial) { witness(name, 0) };
+    let base = wrap_mul(wrap_mul(actors, actions), delays);
+    let paths = fold level in range(depth) with previous = 1 {
+        let count = wrap_mul(previous, base);
+        if count > 1000000 {
+            let bad = fault("too many schedules", count);
+        };
+        let length = wrap_add(level, 1);
+        // Searching lengths in order finds a shortest witness. For a
+        // repair every shorter word is already a prefix of a full path.
+        if shortest || length == depth {
+            for path in range(count) {
+                walk(name, initial, actors, actions, base, length, path)
             }
-        }
+        };
+        count
     };
     print(paths)
 }
