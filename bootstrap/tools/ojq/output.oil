@@ -252,7 +252,9 @@ fn j_open(node: u64) -> unit needs { native, stdout } {
     if tag == 0 { j_fixed("null") };
     if tag == 1 { j_fixed("false") };
     if tag == 2 { j_fixed("true") };
-    if tag == 3 { j_print_number(j_get(node, 1)) };
+    if tag == 3 {
+        if j_get(node, 2) == 0 { j_print_number(j_get(node, 1)) } else { j_raw(j_get(node, 1)) }
+    };
     if tag == 4 { j_quote(j_get(node, 1)) };
     if tag >= 5 {
         j_emit(if tag == 6 { 123 } else { 91 });

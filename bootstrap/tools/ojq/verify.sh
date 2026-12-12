@@ -17,7 +17,7 @@ compile() {
     shift
     local files=(lib/ascii.oil)
     if [[ "$program" == ojq ]]; then
-        files+=(lib/utf8/unicode/{category,classify,fold_data}.oil)
+        files+=(lib/utf8/unicode/{category,classify,fold_data}.oil tools/oawk/number.oil)
     fi
     for src in "$@"; do files+=("$script/$src"); done
     for arch in "$host" "$other"; do
@@ -39,7 +39,7 @@ compile output scan.oil read.oil output.oil tests/output.oil
 compile compare scan.oil read.oil output.oil query.oil tests/compare.oil
 compile ojq scan.oil read.oil output.oil query.oil contracts.oil builtins.oil regex.oil stream.oil expression.oil main.oil
 python3 "$script/tests/builtins.py"
-python3 "$script/tests/regex.py"
+python3 "$script/tests/regex.py" --cli
 python3 "$script/tests/check.py" "$tmp" "$host"
 python3 "$script/tests/contracts.py" "$tmp" "$host"
 python3 "$script/tests/stream.py" "$tmp" "$host"

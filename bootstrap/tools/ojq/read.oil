@@ -6,7 +6,8 @@ fn j_selector(index: u64) -> u64 {
 }
 
 // A scalar is a singleton (null, false, true) or a pair (3 = number,
-// 4 = string, text address). Containers store (5 = array or 6 = object,
+// 4 = string, text address). A number also stores its optional cached
+// binary64 value plus one. Containers store (5 = array or 6 = object,
 // first entry, last entry, count). Every entry holds (next, child).
 // An object entry also holds the key, next hash link and owner.
 fn j_init() -> unit needs { native } {
@@ -106,7 +107,8 @@ fn j_container(tag: u64, mode: u64) -> u64 needs { native } {
 }
 
 fn j_scalar(tag: u64, value: u64) -> u64 needs { native } {
-    let node = j_alloc(2);
+    let node = j_alloc(if tag == 3 { 3 } else { 2 });
+    if tag == 3 { j_put(node, 2, 0) };
     j_set(node, tag);
     j_put(node, 1, value);
     node

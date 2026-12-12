@@ -425,6 +425,34 @@ def test_expressions():
     print(f"{ARCH}: expressions, pipelines, bindings, collection operators and invalid programs passed")
 
 
+def test_arithmetic():
+    rng = random.Random(4590)
+    pairs = [
+        [rng.randrange(-100000, 100000) / 10 ** rng.randrange(7),
+         rng.randrange(1, 100000) / 10 ** rng.randrange(7)]
+        for _ in range(300)
+    ]
+    pairs.extend(
+        [rng.random() * 10 ** rng.randrange(-40, 80), rng.random() * 10 ** rng.randrange(-40, 80)]
+        for _ in range(100)
+    )
+    stream = b"\n".join(json.dumps(p).encode() for p in pairs)
+    compare(stream, "-c", "[.[0]+.[1], .[0]-.[1], .[0]*.[1], .[0]/.[1]]")
+    compare(stream, "-c", ".[1] | [floor, ceil, round, trunc, sqrt]")
+    compare(b"", "-nc", "[0/-3, 1/3, 3/1.2, -2/10, 0.1+0.2, 3.7%2.0, 10000000000000001+0]")
+    compare(b"", "-nc", "[pow(2;10), (1|log), (0|exp), (0|sin), (0|cos), (-9|abs)]")
+    compare(b"10 0 -4", "-c", "try (2.5/.) catch false")
+    compare(b"1.125 2.75 42", "-c", "(. / 3) as $r | [$r, $r*3, ($r/2 + $r/2)]")
+
+    # The large text crosses the number engine's reserved workspace.
+    # Vary its endpoint so that operand text, nodes and partial intermediate
+    # results can all be live inside the scratch span.
+    for length in (3350500, 3354000, 3450000):
+        data = b'{"text":"' + b"a" * length + b'","v":1.125,"control":{"key":"test"}}'
+        compare(data, "-c", "[(.v/3), .control.key, .v, .text[3349500:3362000], (.text|length)]")
+    print(f"{ARCH}: binary64 arithmetic, decimal rendering and scratch overlap checks passed")
+
+
 def test_cli_errors():
     errors = [
         (b"null", ["." + "a" * 4096], "J405 filter exceeds 4096 bytes at byte 0"),
@@ -602,6 +630,7 @@ if __name__ == "__main__":
     test_cli()
     test_cli_errors()
     test_expressions()
+    test_arithmetic()
     test_reachable()
     test_pipe()
     test_packed()

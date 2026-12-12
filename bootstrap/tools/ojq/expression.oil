@@ -542,67 +542,170 @@ fn x_compile(filter: bytes) -> unit needs { native, stdin } {
     }
 }
 
-// Integer operators share the signed range of j_int. JSON numbers outside
-// that range still round-trip as exact text and compare by decimal digits.
+// Share oawk's finite binary64 operations. The numeric module reserves
+// 3400000..3409999. An ordinary small document never reaches that range.
+// A large document can use it, so save live cells and relocate overlapping
+// argument text before starting the operation, then restore it afterwards.
+// Temporary output uses projection-step cells, idle for all expressions.
 fn x_negative(n: u64) -> bool { n > 9223372036854775807 }
 fn x_abs(n: u64) -> u64 { if x_negative(n) { wrap_sub(0, n) } else { n } }
 
-fn x_divide(a: u64, b: u64, negative: bool) -> u64 needs { native } {
-    if b == 0 {
+fn x_clone_words(dest: u64, source: u64, count: u64) -> unit needs { native } {
+    let copied = packed_copy(wrap_mul(dest, 8), wrap_mul(source, 8), wrap_mul(count, 8));
+}
+
+fn x_safe_operand(text: u64) -> u64 needs { native } {
+    if text < 3410000 && wrap_add(text, cell(text)) >= 3400000 {
+        let size = wrap_add(cell(text), 1);
+        let copy = j_alloc(size);
+        x_clone_words(copy, text, size);
+        copy
+    } else { text }
+}
+
+fn x_round(op: u64, value: u64) -> u64 {
+    let whole = an_int(value);
+    if whole == value { value } else {
+        let delta = an_sign(an_negative(value), an_one());
+        let nearest = an_abs(an_sub(value, whole)) >= 4602678819172646912;
+        if (op == 1 && an_negative(value)) || (op == 2 && !an_negative(value)) || (op == 3 && nearest) {
+            an_add(whole, delta)
+        } else { whole }
+    }
+}
+
+fn x_math(op: u64, a: u64, b: u64) -> u64 needs { native } {
+    if op < 5 { x_round(op, a) } else {
+        if op == 5 { an_abs(a) } else {
+            if op == 6 { an_atan2(a, b) } else {
+                if op == 37 { an_binary(37, an_int(a), an_int(b)) } else {
+                    if op <= 94 { an_binary(op, a, b) } else { an_math(op, a) }
+                }
+            }
+        }
+    }
+}
+
+// jq expands a positive exponent when at most fifteen trailing zeroes
+// are needed. Keep the shortest rounded digits, even when the exact
+// binary64 integer has a different long decimal expansion.
+fn x_expand_integer(size: u64) -> u64 needs { native } {
+    let end = wrap_add(10530, size);
+    let marker = j_marker(10530, end, 101, 69);
+    if marker == end || j_get(marker, 1) != 43 { size } else {
+        let start = if cell(10530) == 45 { 10531 } else { 10530 };
+        let power = fold i in range(sat_sub(end, wrap_add(marker, 2))) with n = 0 {
+            wrap_add(wrap_mul(n, 10), wrap_sub(j_get(marker, wrap_add(i, 2)), 48))
+        };
+        let count = wrap_sub(marker, start);
+        let digits = if count == 1 { 1 } else { wrap_sub(count, 1) };
+        let padding = sat_sub(wrap_add(power, 1), digits);
+        if padding > 15 { size } else {
+            for i in range(wrap_sub(digits, 1)) {
+                j_put(start, wrap_add(i, 1), j_get(start, wrap_add(i, 2)))
+            };
+            for i in range(padding) { j_put(start, wrap_add(digits, i), 48) };
+            wrap_add(wrap_sub(start, 10530), wrap_add(digits, padding))
+        }
+    }
+}
+
+// Find the shortest decimal precision that round-trips to the result.
+fn x_render(value: u64) -> u64 needs { native } {
+    if an_int(value) == value && an_abs(value) < an_uint(10000000000000000) {
+        an_render(value, 10530, 102, 0)
+    } else {
+        j_set(12227, 1);
+        j_set(12228, 17);
+        while cell(12227) < cell(12228) {
+            let precision = wrap_add(cell(12227), cell(12228)) / 2;
+            let size = an_render(value, 10530, 103, precision);
+            if an_error() == 0 && an_parse(10530, size) == value && an_error() == 0 {
+                j_set(12228, precision)
+            } else {
+                j_set(12227, wrap_add(precision, 1))
+            }
+        };
+        x_expand_integer(an_render(value, 10530, 103, cell(12227)))
+    }
+}
+
+fn x_number(op: u64, left: u64, right: u64) -> u64 needs { native } {
+    let binary = op == 6 || (op >= 37 && op <= 94);
+    if left == 0 || cell(left) != 3 || (binary && (right == 0 || cell(right) != 3)) {
         0
     } else {
-        let q = a / b;
-        let r = a % b;
-        if r == 0 {
-            if !negative && x_negative(q) { 0 } else { j_int(if negative { wrap_sub(0, q) } else { q }) }
+        let mark = cell(4);
+        let live = sat_sub(if mark < 3410000 { mark } else { 3410000 }, 3400000);
+        let backup = if live != 0 {
+            if mark < 3410000 { j_set(4, 3410000) };
+            let saved = j_alloc(live);
+            x_clone_words(saved, 3400000, live);
+            saved
+        } else { 0 };
+        let ca = x_right(left);
+        let cb = if binary { x_right(right) } else { 0 };
+        let ta = if ca == 0 { x_safe_operand(x_arg(left)) } else { 0 };
+        let tb = if binary && cb == 0 { x_safe_operand(x_arg(right)) } else { 0 };
+        let la = if ta == 0 { 0 } else { cell(ta) };
+        let lb = if tb == 0 { 0 } else { cell(tb) };
+        an_set(3400000, 0);
+        let a = if ca != 0 { wrap_sub(ca, 1) } else { an_parse(wrap_add(ta, 1), la) };
+        let valid = ca != 0 || (an_error() == 0 && an_strnum());
+        let b = if !binary { 0 } else {
+            if cb != 0 { wrap_sub(cb, 1) } else { an_parse(wrap_add(tb, 1), lb) }
+        };
+        let operands = valid && (!binary || cb != 0 || (an_error() == 0 && an_strnum()));
+        let value = if operands { x_math(op, a, b) } else { 0 };
+        let status = an_error();
+        let size = if operands && status == 0 { x_render(value) } else { 0 };
+        if live != 0 {
+            x_clone_words(3400000, backup, live);
+            j_set(4, mark)
+        };
+        if size == 0 {
+            if operands && status == 3 && (op == 113 || op == 108 || op == 94) {
+                j_scalar(3, j_text("nan"))
+            } else { 0 }
         } else {
-            // Decimal division is exact for terminating quotients with up to
-            // sixteen fractional places. Reject overflow rather than wrapping.
-            let prefix = x_arg(j_int(q));
-            let text = j_alloc(1);
-            if negative { j_append(45) };
-            for i in range(cell(prefix)) { j_append(j_get(prefix, wrap_add(i, 1))) };
-            j_append(46);
-            let left = fold i in range(16) with rem = r {
-                if rem == 0 || rem > 1844674407370955161 {
-                    rem
-                } else {
-                    let scaled = wrap_mul(rem, 10);
-                    if b > 0 {
-                        j_append(wrap_add(48, scaled / b));
-                        scaled % b
-                    } else { rem }
-                }
-            };
-            if left != 0 { 0 } else { j_scalar(3, j_end_text(text)) }
+            let text = j_alloc(wrap_add(1, size));
+            j_set(text, size);
+            x_clone_words(wrap_add(text, 1), 10530, size);
+            let node = j_scalar(3, text);
+            j_put(node, 2, wrap_add(value, 1));
+            node
         }
     }
 }
 
 fn x_arithmetic(op: u64, a: u64, b: u64) -> u64 needs { native } {
-    let negative = x_negative(a) != x_negative(b);
-    let left = x_abs(a);
-    let right = x_abs(b);
-    if op == 43 || op == 45 {
-        let sum = if op == 43 { wrap_add(a, b) } else { wrap_sub(a, b) };
-        if negative == (op == 45) && x_negative(sum) != x_negative(a) { 0 } else { j_int(sum) }
+    // Integer sums and differences in this range are already exact in
+    // binary64. Preserve the fast path for counters and array reductions.
+    let small = j_parse_int(a) < 4503599627370496 && j_parse_int(b) < 4503599627370496;
+    if small && (op == 43 || op == 45) {
+        let left = j_integer(a);
+        let right = j_integer(b);
+        j_int(if op == 43 { wrap_add(left, right) } else { wrap_sub(left, right) })
     } else {
-        if op == 42 {
-            let limit = if negative { 9223372036854775808 } else { 9223372036854775807 };
-            if left == 0 { j_int(0) } else {
-                if left > 0 { if right > limit / left { 0 } else { j_int(wrap_mul(a, b)) } } else { 0 }
-            }
-        } else {
-            if op == 37 {
-                if right > 0 {
-                    let rem = left % right;
-                    j_int(if x_negative(a) { wrap_sub(0, rem) } else { rem })
-                } else { 0 }
-            } else {
-                if op == 47 { x_divide(left, right, negative) } else { 0 }
-            }
-        }
+        x_number(op, a, b)
     }
+}
+
+fn x_math_kind(name: u64) -> u64 needs { native } {
+    j_set(12227, 0);
+    if j_is(name, "floor") { j_set(12227, 1) };
+    if j_is(name, "ceil") { j_set(12227, 2) };
+    if j_is(name, "round") { j_set(12227, 3) };
+    if j_is(name, "trunc") { j_set(12227, 4) };
+    if j_is(name, "abs") || j_is(name, "fabs") { j_set(12227, 5) };
+    if j_is(name, "atan2") { j_set(12227, 6) };
+    if j_is(name, "pow") { j_set(12227, 94) };
+    if j_is(name, "sqrt") { j_set(12227, 113) };
+    if j_is(name, "log") { j_set(12227, 108) };
+    if j_is(name, "exp") { j_set(12227, 101) };
+    if j_is(name, "sin") { j_set(12227, 115) };
+    if j_is(name, "cos") { j_set(12227, 99) };
+    cell(12227)
 }
 
 fn x_members(dest: u64, src: u64) -> unit needs { native } {
@@ -628,7 +731,7 @@ fn x_plus(a: u64, b: u64) -> u64 needs { native } {
                 x_members(out, b);
                 out
             } else {
-                if j_whole(a) && j_whole(b) { x_arithmetic(43, j_integer(a), j_integer(b)) } else { 0 }
+                x_arithmetic(43, a, b)
             }
         }
     }
@@ -681,7 +784,7 @@ fn x_binary(op: u64, a: u64, b: u64) -> u64 needs { native } {
                 if op == 42 && cell(a) == 6 && cell(b) == 6 {
                     x_merge(a, b)
                 } else {
-                    if j_whole(a) && j_whole(b) { x_arithmetic(op, j_integer(a), j_integer(b)) } else { 0 }
+                    x_arithmetic(op, a, b)
                 }
             }
         }
@@ -905,7 +1008,12 @@ fn x_invoke(f: u64, code: u64, input: u64, state: u64, closure: u64) -> unit nee
 fn x_origin() -> unit needs { native, args } {
     if cell(12214) != 0 {
         j_set(12211, j_scalar(4, j_text(j_source_name())));
-        j_set(12212, j_int(wrap_add(cell(12082), if (cell(8) & 32) != 0 { 0 } else { 1 })))
+        let line = if cell(12264) != 0 && (cell(8) & 32) == 0 {
+            js_input_line()
+        } else {
+            wrap_add(cell(12082), if (cell(8) & 32) != 0 { 0 } else { 1 })
+        };
+        j_set(12212, j_int(line))
     }
 }
 
@@ -1009,7 +1117,14 @@ fn x_basic(f: u64, name: u64, input: u64, a: u64, b: u64) -> unit needs { native
         process_exit(if a == 0 { 5 } else { j_integer(a) })
     };
     if cell(12217) == 0 {
-        j_set(12217, j_builtin(name, input, a, b))
+        let math = x_math_kind(name);
+        if math != 0 {
+            let binary = math == 6 || math == 94;
+            x_check(if binary { a != 0 && b != 0 } else { a == 0 });
+            j_set(12217, x_number(math, if binary { a } else { input }, b))
+        } else {
+            j_set(12217, j_builtin(name, input, a, b))
+        }
     };
     x_emit(f, cell(12217))
 }

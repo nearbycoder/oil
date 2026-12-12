@@ -7,12 +7,15 @@ larger filter language. The separate freestanding benchmark builds this version.
 
 ## Build and use
 
-From the repository root on Linux x64, use a fresh output path. On ARM64
-substitute `oil-linux-arm64` as the seed.
+From the repository root in Bash on Linux x64, use a fresh output path.
+On ARM64 substitute `oil-linux-arm64` as the seed.
 
-```sh
+```bash
 cd bootstrap/tools/ojq
-../../seeds/oil-linux-x64 build ../../lib/ascii.oil ../../lib/utf8/unicode/{category,classify,fold_data}.oil scan.oil read.oil output.oil query.oil contracts.oil builtins.oil regex.oil stream.oil expression.oil main.oil -o ./ojq
+../../seeds/oil-linux-x64 build ../../lib/ascii.oil \
+  ../../lib/utf8/unicode/{category,classify,fold_data}.oil ../oawk/number.oil \
+  scan.oil read.oil output.oil query.oil contracts.oil builtins.oil \
+  regex.oil stream.oil expression.oil main.oil -o ./ojq
 ./ojq -r .user.name <examples/events.jsonl
 ./ojq -r .path examples/events.jsonl
 ./ojq -rc '.tags[-1]' examples/events.jsonl
@@ -108,11 +111,17 @@ result. A filter may use at most 1,024 evaluation frames.
   or an unsupported runtime operation exits 5. For example, `J204 leading
   zero at byte 1` diagnoses `01`. A parse error leaves earlier complete
   outputs intact. Diagnostics and recovery can differ from jq.
-- This is a subset of jq. Numeric operators work with signed 64-bit integral
-  spellings. Division supports terminating decimals of up to sixteen places
-  when the intermediate products fit in a word. Division by zero, overflow,
-  and unsupported numeric inputs fail. Decimal comparison, filtering and
-  serialization support a wider range than arithmetic.
+- Arithmetic shares the [software binary64 engine](../oawk/number/README.md)
+  with oawk. Small exact integer additions and subtractions avoid conversion.
+  Other finite arithmetic uses binary64 rounding and prints the shortest
+  round-tripping precision. Computed numeric nodes cache that binary value.
+  The document arena can overlap the numeric scratch range at cells
+  3,400,000–3,409,999. During arithmetic, the evaluator saves live cells,
+  relocates overlapping operands and restores the original data before
+  allocating the result. Operations need enough free space for that copy.
+- Division by zero and numeric errors are catchable with `try`. Extreme
+  values and nonfinite arithmetic have limited support. Transcendental
+  functions such as `sin` and `log` can differ from jq in their last digits.
 
 ## Repeated record projections
 
