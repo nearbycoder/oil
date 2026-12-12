@@ -79,14 +79,17 @@ def grapheme_data(root):
         assert props[cp] == (12 if (cp - 0xac00) % 28 == 0 else 13)
         props[cp] = 0
     source = HEADER + '// Low four bits in order: ' + ' '.join(classes) + '\n'
-    source += '''// Bit 4 marks Extended_Pictographic. Bits 5..6 encode InCB
+    source += """// Bit 4 marks Extended_Pictographic. Bits 5..6 encode InCB
 // as None (0), Consonant (1), Linker (2) or Extend (3).
+"""
+    source += packed_table('utf8_grapheme_slot', props)
+    source += """
 fn utf8_grapheme_class(c: u64) -> u64 {
   if c >= 44032 && c < 55204 {
     if wrap_sub(c, 44032) % 28 == 0 { 12 } else { 13 }
-  } else {
-    '''
-    source += tree(list(transitions(props))) + '\n  }\n}\n'
+  } else { utf8_grapheme_slot(c) }
+}
+"""
     (HERE / 'grapheme_data.oil').write_text(source)
 
 
