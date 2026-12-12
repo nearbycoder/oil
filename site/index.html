@@ -305,6 +305,9 @@
           <a class="link" href="#compiler"
             >Compiler speed <svg class="down"><use href="#arrow" /></svg
           ></a>
+          <a class="link" href="#command-study"
+            >Five new workloads <svg class="down"><use href="#arrow" /></svg
+          ></a>
         </div>
         <details id="rounds" class="panel">
           <summary>
@@ -337,6 +340,42 @@
               >Pipe results <svg><use href="#download" /></svg></a>
           </div>
         </details>
+        <section class="build-study" id="command-study" aria-labelledby="command-title">
+          <div class="heading">
+            <h3 id="command-title">Five new workloads</h3>
+            <div class="runs" role="group" aria-label="Command comparison">
+              <button id="command-peers" aria-controls="command-peers-view" aria-pressed="true">Other tools</button>
+              <button id="command-changes" aria-controls="command-changes-view" aria-pressed="false">Previous Oil</button>
+            </div>
+          </div>
+          <div id="command-peers-view">
+            <p>
+              Oil recorded lower median times than four of the five native tools.
+              On the disk walk, both du and bdu had lower medians than odu.
+              The two available Blood builds were bawk and bdu.
+            </p>
+            <div class="panel"><!-- updates peers --></div>
+          </div>
+          <div id="command-changes-view" hidden>
+            <p>
+              Compare the same commands at 07b14d6 and cfef96e.
+              Each pair ran back to back in random order. Negative percentages
+              mean less time to finish.
+            </p>
+            <div class="panel"><!-- updates changes --></div>
+          </div>
+          <p class="fine">
+            31 warm runs per command on Linux x64. The file tests used 16,384
+            files on tmpfs. Each stream contained 150,000 rows. Every output
+            and exit status was checked. Each row has its own scale.
+          </p>
+          <div class="jump">
+            <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/updates"
+              >Reproduce the runs <svg><use href="#out" /></svg></a>
+            <a class="link" href="./updates-commands.json" download
+              >Command samples <svg><use href="#download" /></svg></a>
+          </div>
+        </section>
       </section>
       <section class="wrap block" id="levenshtein" aria-labelledby="race-title">
         <!-- Levenshtein race -->
@@ -396,12 +435,36 @@
           <div class="heading">
             <h3 id="scaling-title">Compiling larger projects</h3>
             <div class="runs" role="group" aria-label="Compiler study">
-              <button id="parser-builds" aria-controls="parser-builds-view" aria-pressed="true">Latest · 61 pairs</button>
-              <button id="latest-builds" aria-controls="latest-builds-view" aria-pressed="false">Previous · 41 pairs</button>
-              <button id="earlier-builds" aria-controls="earlier-builds-view" aria-pressed="false">Earlier · 31 runs</button>
+              <button id="updates-builds" aria-controls="updates-builds-view" aria-pressed="true">Latest</button>
+              <button id="parser-builds" aria-controls="parser-builds-view" aria-pressed="false">Parser</button>
+              <button id="latest-builds" aria-controls="latest-builds-view" aria-pressed="false">Lookup</button>
+              <button id="earlier-builds" aria-controls="earlier-builds-view" aria-pressed="false">Baseline</button>
             </div>
           </div>
-          <div id="parser-builds-view">
+          <div id="updates-builds-view">
+            <div class="runs" role="group" aria-label="Latest study source order">
+              <button id="updates-callees" aria-controls="updates-callees-view" aria-pressed="true">Callees first</button>
+              <button id="updates-callers" aria-controls="updates-callers-view" aria-pressed="false">Callers first</button>
+            </div>
+            <p>
+              Oil scans a whole token before storing it and decodes instruction
+              templates in one pass. Median build times fell 24.7–36.7% across
+              both source orders. Output stayed byte-identical on every build.
+            </p>
+            <div class="panel" id="updates-callees-view"><!-- updates callees --></div>
+            <div class="panel" id="updates-callers-view" hidden><!-- updates callers --></div>
+            <p class="fine">
+              61 paired builds per row on Linux x64, from 07b14d6 to cfef96e.
+              The CPU labels identify the output targets. Each row uses its own scale.
+            </p>
+            <div class="jump">
+              <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/updates"
+                >Reproduce the study <svg><use href="#out" /></svg></a>
+              <a class="link" href="./updates-compiler.json" download
+                >Both source orders <svg><use href="#download" /></svg></a>
+            </div>
+          </div>
+          <div id="parser-builds-view" hidden>
             <div class="runs" role="group" aria-label="Parser study source order">
               <button id="parser-callees" aria-controls="parser-callees-view" aria-pressed="true">Callees first</button>
               <button id="parser-callers" aria-controls="parser-callers-view" aria-pressed="false">Callers first</button>
@@ -503,13 +566,28 @@
           <div class="heading">
             <h3 id="selfhost-title">Oil compiling Oil</h3>
             <div class="runs" role="group" aria-label="Self-hosted builds">
-              <button id="parser-apps" aria-controls="parser-apps-view" aria-pressed="true">Latest</button>
-              <button id="projects" aria-controls="projects-view" aria-pressed="false">Previous</button>
+              <button id="updates-apps" aria-controls="updates-apps-view" aria-pressed="true">Latest</button>
+              <button id="parser-apps" aria-controls="parser-apps-view" aria-pressed="false">Parser</button>
+              <button id="projects" aria-controls="projects-view" aria-pressed="false">Baseline</button>
               <button id="busy" aria-controls="busy-view" aria-pressed="false">Busy host</button>
               <button id="early" aria-controls="early-view" aria-pressed="false">Early builds</button>
             </div>
           </div>
-          <div id="parser-apps-view">
+          <div id="updates-apps-view">
+            <p>
+              The 77-scene Crude gallery built in 77.8 ms for x64, down from
+              113.7 ms. The x64 host also built the ARM64 version in 76.4 ms.
+              All 186 pairs produced identical binaries at 07b14d6 and cfef96e.
+            </p>
+            <div class="panel"><!-- updates applications --></div>
+            <div class="jump">
+              <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/updates"
+                >Reproduce the builds <svg><use href="#out" /></svg></a>
+              <a class="link" href="./updates-applications.json" download
+                >Build samples <svg><use href="#download" /></svg></a>
+            </div>
+          </div>
+          <div id="parser-apps-view" hidden>
             <p>
               Crude’s 77-scene gallery went from 127.5 to 106.7 ms for x64.
               Oil rebuilt the same sources with 839622d and 95d7351. All

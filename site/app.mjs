@@ -332,10 +332,12 @@ function switchPanels(ids) {
     });
   });
 }
-switchPanels(["parser-builds", "latest-builds", "earlier-builds"]);
+switchPanels(["command-peers", "command-changes"]);
+switchPanels(["updates-builds", "parser-builds", "latest-builds", "earlier-builds"]);
+switchPanels(["updates-callees", "updates-callers"]);
 switchPanels(["parser-callees", "parser-callers"]);
 switchPanels(["latest-callees", "latest-callers"]);
-switchPanels(["parser-apps", "projects", "busy", "early"]);
+switchPanels(["updates-apps", "parser-apps", "projects", "busy", "early"]);
 switchRun(buildViews, (selected) => {
   buildViews.forEach((id, index) => {
     $(id + "-view").hidden = index !== selected;

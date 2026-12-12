@@ -24,6 +24,9 @@ cp bench/order-followup/integrated.json "$dir/"
 cp bench/language/results.json "$dir/language.json"
 cp bench/agent/compiler.json "$dir/parser.json"
 cp bench/agent/applications.json "$dir/parser-apps.json"
+for study in compiler applications commands; do
+    cp "bench/updates/$study.json" "$dir/updates-$study.json"
+done
 cp bench/compile-apps/results.json "$dir/applications.json"
 cp bench/compile-apps/busy.json "$dir/applications-busy.json"
 cp bench/levenshtein/results.json "$dir/levenshtein.json"

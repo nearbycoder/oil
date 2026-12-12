@@ -20,6 +20,7 @@ import {
   compiler,
   selfhost,
   applicationBuilds,
+  commandBuilds,
   compilerScaling,
   integratedBuilds,
   series,
@@ -50,13 +51,19 @@ const timings = JSON.parse(read("compiler.json"));
 const scaling = JSON.parse(read("language.json"));
 const order = JSON.parse(read("order.json"));
 const latest = integratedBuilds(JSON.parse(read("integrated.json")), order);
-const parserStudy = JSON.parse(read("parser.json"));
-const applications = JSON.parse(read("parser-apps.json"));
-const parser = integratedBuilds(parserStudy, order, applications);
-const parserPair = { compilers: {
-  before: { sha256: parserStudy.sha256.before },
-  after: { sha256: parserStudy.sha256.after },
-} };
+function compileStudy(source, apps) {
+  const study = JSON.parse(read(source));
+  const projects = JSON.parse(read(apps));
+  const plots = integratedBuilds(study, order, projects);
+  const compilers = {
+    before: { sha256: study.sha256.before },
+    after: { sha256: study.sha256.after },
+  };
+  return { ...plots, applications: applicationBuilds(projects, { compilers }), projects };
+}
+const parser = compileStudy("parser.json", "parser-apps.json");
+const updates = compileStudy("updates-compiler.json", "updates-applications.json");
+const commands = commandBuilds(JSON.parse(read("updates-commands.json")), updates.projects);
 const race = raceHTML(
   JSON.parse(read("levenshtein.json")),
   JSON.parse(read("levenshtein-kernel.json")),
@@ -82,7 +89,12 @@ const slots = [
   ["<!-- declaration order -->", compilerScaling(order, true)],
   ["<!-- parser callees -->", parser.callees],
   ["<!-- parser callers -->", parser.callers],
-  ["<!-- parser applications -->", applicationBuilds(applications, parserPair)],
+  ["<!-- parser applications -->", parser.applications],
+  ["<!-- updates callees -->", updates.callees],
+  ["<!-- updates callers -->", updates.callers],
+  ["<!-- updates applications -->", updates.applications],
+  ["<!-- updates peers -->", commands.peers],
+  ["<!-- updates changes -->", commands.changes],
   ["<!-- latest callees -->", latest.callees],
   ["<!-- latest callers -->", latest.callers],
   ["<!-- compiler scaling -->", compilerScaling(scaling)],
@@ -140,6 +152,9 @@ for (const [from, to] of [
   ["index.html", "selfhost.json"],
   ["index.html", "parser.json"],
   ["index.html", "parser-apps.json"],
+  ["index.html", "updates-compiler.json"],
+  ["index.html", "updates-applications.json"],
+  ["index.html", "updates-commands.json"],
   ["index.html", "applications.json"],
   ["index.html", "applications-busy.json"],
   ["index.html", "language.json"],

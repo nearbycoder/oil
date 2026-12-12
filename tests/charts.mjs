@@ -155,6 +155,33 @@ for (const change of [
   change(badApps);
   assert.throws(() => integratedBuilds(parserStudy, ordered, badApps), /integrated/);
 }
+import { commandBuilds } from "../site/charts.mjs";
+const updates = read("bench/updates/compiler.json");
+const projects = read("bench/updates/applications.json");
+const commands = read("bench/updates/commands.json");
+const latestPlots = integratedBuilds(updates, ordered, projects);
+for (const plot of Object.values(latestPlots))
+  assert.equal(plot.split('class="bar oil"').length - 1, 8);
+const { peers, changes } = commandBuilds(commands, projects);
+for (const name of ["ofd", "ogrep", "oawk", "ojq", "odu"]) {
+  assert.ok(peers.includes("<span>" + name + "</span>"));
+  assert.ok(changes.includes("<span>" + name + "</span>"));
+}
+assert.equal(peers.split('class="bar native"').length - 1, 5);
+assert.equal(peers.split('class="bar blood"').length - 1, 2);
+assert.match(peers, /above Blood/);
+assert.equal(changes.split('class="bar earlier"').length - 1, 5);
+for (const mutate of [
+  s => s.results.odu.tools.after.samples_ns.pop(),
+  s => s.results.ojq.tools.jq.median_ms++,
+  s => s.results.ofd.tools.after.version = "unrelated",
+  s => delete s.results.oawk.tools.bawk,
+  s => s.revisions.before = "wrong",
+]) {
+  const damaged = structuredClone(commands);
+  mutate(damaged);
+  assert.throws(() => commandBuilds(damaged, projects));
+}
 ordered.compilers.before.sha256 = "wrong";
 assert.throws(() => compilerScaling(ordered, true));
 const timings = compiler(read("bench/results/compiler.json"));

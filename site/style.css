@@ -1222,10 +1222,10 @@ textarea::selection {
   margin-top: 26px;
   background: linear-gradient(115deg, #201c16, var(--surface) 48%);
 }
-.build-study strong {
+.build-study:not(#command-study) strong {
   padding-left: 0;
 }
-.build-study small {
+.build-study small:not(.comparison) {
   display: block;
   color: var(--gold);
   font: 450 12px/1.8 var(--mono);
