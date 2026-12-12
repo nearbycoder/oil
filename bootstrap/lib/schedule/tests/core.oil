@@ -85,6 +85,42 @@ fn test_capacity() -> unit needs { native } {
     same_number(cell(4194276), guard)
 }
 
+// A rejected delivery must leave the current turn open and the sleeping
+// peer's earlier cutoff linked. Check error precedence with two bad inputs.
+fn test_delivery() -> unit needs { native } {
+    let s = value(schedule_new(500, 2));
+    let current = issued(schedule_after(s, 0, 0, 10));
+    let peer = issued(schedule_after(s, 1, 7, 5));
+    let invalid = ScheduleRef(0, 0);
+    let data = packed_slice(4800, 1);
+    expect(slice_put(data, 0, 42), 42);
+    borrow view = data;
+    expect(schedule_begin(s, 0, 2), 2);
+    event(s, ScheduleEvent.Run(current));
+    reject(schedule_finish(0, current, err(FULL)), 22);
+    reject(schedule_finish(s, invalid, ok(HIGH)), 75);
+    reject(schedule_finish(s, peer, err(HIGH)), 75);
+    for i in range(2) {
+        let step = slice_get(view, i);
+        reject(schedule_finish(0, current, step), 22);
+        reject(schedule_finish(s, invalid, step), 116);
+        reject(schedule_finish(s, peer, step), 16);
+        no_job(schedule_completed(s), 11);
+        no_poll(s, 16);
+        expect(schedule_budget(s), 1)
+    };
+    expect(schedule_finish(s, current, slice_get(view, 1)), 0);
+    reject(schedule_finish(s, current, slice_get(view, 0)), 16);
+    expect(schedule_deadline(s), 5);
+    expect(schedule_begin(s, 5, 1), 1);
+    event(s, ScheduleEvent.Stopped(peer));
+    same_number(issued(schedule_completed(s))._key, current._key);
+    same_number(issued(schedule_completed_after(s, current))._key, peer._key);
+    joined(s, current, ScheduleOutcome.Failure(34));
+    joined(s, peer, ScheduleOutcome.Stopped(110));
+    expect(schedule_count(s), 0)
+}
+
 // Move the two issuance counters to their penultimate values. Neither
 // may recycle a key. Exercise the last valid key through normal calls.
 fn test_serial() -> unit needs { native } {
@@ -293,6 +329,7 @@ fn test_submit() -> unit needs { native } {
 
 fn main() -> unit needs { native } {
     test_capacity();
+    test_delivery();
     test_serial();
     test_clock();
     test_stops();

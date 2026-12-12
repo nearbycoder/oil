@@ -161,6 +161,27 @@ fn test_release_retry(g: u64, table: u64) -> unit needs { native } {
     expect(own_release(table, replacement), 0)
 }
 
+// The second spawn occupies the lower slot, visited first. Its last
+// acquisition is busy. Both stale owners must still be visited once.
+fn test_cleanup_errors(table: u64) -> unit needs { native } {
+    let g = value(task_group(400, 2));
+    let peer = value(task_spawn_scoped(g, 0, 440, table, 1));
+    let t = value(task_spawn_scoped(g, 1, 450, table, 2));
+    let old = value(task_alloc(g, peer, 1));
+    let stale = value(task_alloc(g, t, 1));
+    let busy = value(task_alloc(g, t, 1));
+    let held = value(own_borrow(table, busy));
+    expect(own_release(table, old), 0);
+    expect(own_release(table, stale), 0);
+    expect(task_cancel_all(g, 125), 2);
+    reject(task_cleanup_all(g), 6);
+    reject(task_join(g, peer), 16);
+    expect(task_join_scoped(g, peer), 125);
+    expect(own_end(table, held), 0);
+    expect(task_join_scoped(g, t), 125);
+    reject(own_len(table, busy), 4)
+}
+
 // Fill every descriptor. Loan cleanup needs no extra space, and stale
 // tasks cannot consume resources belonging to the next generation.
 fn test_full_stack() -> unit needs { native } {
@@ -193,6 +214,7 @@ fn main() -> unit needs { native } {
     test_scope_finish(g, table);
     test_timeout(g, table);
     test_release_retry(g, table);
+    test_cleanup_errors(table);
     expect(task_count(g), 0);
     expect(own_reset(table), 0);
     test_full_stack()

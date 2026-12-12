@@ -117,7 +117,12 @@ continuously yielding job cannot monopolize turns.
   `schedule_wake(s, job)` moves a sleeper to the ready tail early,
   returning one for a move or zero if already ready.
 * `schedule_finish(s, job, outcome)` records the running job's `ok(value)`
-  or `err(code)` and returns `ok(0)`. A rejected sleep or finish leaves
+  or `err(code)` and returns `ok(0)` for either. It consumes the supplied
+  outcome even if delivery fails. Check the returned status separately.
+  An invalid scheduler (22) takes precedence over an oversized payload
+  (75), then an invalid reference (116) or a job outside its turn (16).
+  A rejected finish records nothing and leaves the current turn, credits,
+  cutoffs and queued outcomes unchanged. A rejected sleep also leaves
   the turn open. No clock advance can race a running turn.
 * `schedule_cancel_at(s, job, at_ms)` requests cancellation at the current
   or a future tick. The earliest cutoff wins and cancellation wins a tie.
@@ -213,17 +218,25 @@ park a new job and promote just one due timer per credit.
 
 ## Verify
 
-Run `bootstrap/lib/schedule/verify.sh` from the repository root. The
-script checks effect, nominal handle and range diagnostics, builds both
-Linux targets with `--strict-borrows` and `--map`, and runs the host.
+Run `bootstrap/lib/schedule/verify.sh` from the repository root. It builds
+both Linux targets with `--strict-borrows` and `--map` and runs the host.
 Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to an absolute
 emulator path to run both targets and compare images and maps from both
 seeds byte for byte.
 
+The core, capacity and replay suites also enable `--must-use`. The
+checker rejects missing effects, incorrect handle and payload types,
+out-of-range fields, dropped delivery results, early returns that
+skip reading an outcome and writes during a slice loan. The group
+suite and replica example include [owned storage](../owned/owner.oil).
+That dependency still fails `--must-use` in `own_finish` on a failed
+loan release, even for programs that never call it.
+
 The [boundary suite](tests/core.oil) includes counter exhaustion, clock
-overflow, stale references, cancellation races and 10,000 single-credit
-turns. The [capacity test](tests/capacity.oil) fills all 419,428 slots,
-drains a simultaneous expiry, then refills and cancels the entire group.
+overflow, stale references, delivery error precedence, cancellation races
+and 10,000 single-credit turns. The [capacity test](tests/capacity.oil)
+fills all 419,428 slots, drains a simultaneous expiry, then refills
+and cancels the entire group.
 The [group tests](tests/group.oil) cover cancellation before, during and
 after a turn, cutoff order, separate release errors, partial retries,
 workspace boundaries and reuse of scopes, owners, slots and schedulers.

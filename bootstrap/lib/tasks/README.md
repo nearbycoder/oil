@@ -27,7 +27,8 @@ case "$(uname -m)" in
     aarch64) target=linux-arm64 ;;
 esac
 d=$(mktemp -d)
-"../../seeds/oil-$target" build tasks.oil examples/first-zero.oil -o "$d/first-zero"
+"../../seeds/oil-$target" build --strict-borrows --must-use tasks.oil \
+    examples/first-zero.oil -o "$d/first-zero"
 printf 'long\0' >"$d/a"
 printf 'hi\0' >"$d/b"
 "$d/first-zero" "$d/a" "$d/b"
@@ -98,6 +99,17 @@ Serial exhaustion rejects further spawns instead of wrapping.
    Each returns `ok(0)`. Sleeping at or before the last poll tick
    behaves like yielding.
 
+`task_finish` consumes the step's result on every path. Its return value
+reports delivery. For example, delivering `err(5)` to a running task
+returns `ok(0)`, sets state 5 and leaves payload 5 for the join. Pass
+the whole step result to `task_finish` and check the delivery result.
+Applying `try` to the step first could skip delivery on an error.
+
+An invalid group gives `err(22)`, an unknown or stale task gives
+`err(116)` and a live handle outside its running turn gives `err(16)`.
+On any of these errors the supplied outcome goes unrecorded. The
+current turn, queued completions and any prior outcome stay intact.
+
 `task_deadline(g)` returns the last poll tick if work is ready, the
 earliest timer tick if all active tasks are sleeping, or `err(11)` if
 neither exists. A simulation can poll directly at that tick. For real
@@ -149,8 +161,8 @@ Run this from the project root on Linux x64, substituting
 ```sh
 cd bootstrap/lib/tasks
 d=$(mktemp -d)
-../../seeds/oil-linux-x64 build tasks.oil ../owned/table.oil ../owned/owner.oil \
-    scope.oil examples/lookup.oil -o "$d/lookup"
+../../seeds/oil-linux-x64 build --strict-borrows tasks.oil \
+    ../owned/table.oil ../owned/owner.oil scope.oil examples/lookup.oil -o "$d/lookup"
 "$d/lookup"
 ```
 
@@ -214,9 +226,18 @@ Cleanup scans the recorded handles once, plus the group slots for
 ## Verification
 
 Run `bootstrap/lib/tasks/verify.sh` from the repository root. It builds
-both Linux targets and runs the host. Set `QEMU_AARCH64` on x64 or
+both Linux targets with maps and runs the host. Set `QEMU_AARCH64` on x64 or
 `QEMU_X86_64` on ARM64 to an absolute emulator path to execute both
-seeds and both targets and compare the two builds for each target.
+seeds and both targets and compare images and maps byte for byte.
+
+The base suite and file search build with `--strict-borrows --must-use`.
+The [delivery tests](tests/tasks.oil) pass successful and failed reads
+from a borrowed slice. The checker rejects a write during the loan,
+an unread delivery status and a helper that can return before reading
+the step result. The scope suite and lookup example use `--strict-borrows`.
+Adding `--must-use` to those bundles currently reports an unread
+`outcome` on the failed loan release path in
+[`own_finish`](../owned/owner.oil), even though neither calls it.
 
 The suite checks capability and type diagnostics, storage limits, stale
 handles, fairness, timer ties, failed and cancelled tasks, scoped release

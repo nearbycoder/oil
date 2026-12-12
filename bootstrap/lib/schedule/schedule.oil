@@ -202,11 +202,12 @@ fn schedule_wake(s: u64, job: ScheduleRef) -> result needs { native } {
 }
 
 fn schedule_finish(s: u64, job: ScheduleRef, outcome: result) -> result needs { native } {
-    let g = try _schedule_group(s);
-    let task = _schedule_task(s, job);
-    // task_join returns a 63-bit payload. Reject loss before ending the turn.
+    // Read both kinds of outcome before lookup can fail. Check the scheduler
+    // first, then the 63-bit join limit, then the job and its running turn.
     let payload = match outcome { ok(value) { value } err(code) { code } };
+    let g = try _schedule_group(s);
     if payload > DEADLINE_MAX_MS { err(75) } else {
+        let task = _schedule_task(s, job);
         let done = try task_finish(g, task, outcome);
         _schedule_unlink(s, _schedule_entry(g, task));
         ok(done)

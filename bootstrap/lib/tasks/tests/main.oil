@@ -15,6 +15,7 @@ fn test_limits() -> unit needs { native } {
 
 fn main() -> unit needs { native } {
     test_storage();
+    test_delivery();
     test_order();
     test_cancel();
     test_replay();

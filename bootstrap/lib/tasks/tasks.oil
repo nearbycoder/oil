@@ -247,18 +247,20 @@ fn _task_settle(g: u64, p: u64, state: u64, payload: u64) -> unit needs { native
     _task_append(g, 11, p)
 }
 
+fn _task_deliver(g: u64, task: u64, state: u64, payload: u64) -> result needs { native } {
+    let p = try _task_lookup(g, task);
+    if _task_get(g, 5) != p { err(16) } else {
+        _task_settle(g, p, state, payload);
+        ok(0)
+    }
+}
+
+// Consume the step's outcome even when delivery fails. Only a running
+// task can store it. The caller gets the delivery status in either case.
 fn task_finish(g: u64, task: u64, outcome: result) -> result needs { native } {
-    match _task_lookup(g, task) {
-        ok(p) {
-            if _task_get(g, 5) != p { err(16) } else {
-                match outcome {
-                    ok(value) { _task_settle(g, p, 4, value) }
-                    err(code) { _task_settle(g, p, 5, code) }
-                };
-                ok(0)
-            }
-        }
-        err(e) { err(e) }
+    match outcome {
+        ok(value) { _task_deliver(g, task, 4, value) }
+        err(code) { _task_deliver(g, task, 5, code) }
     }
 }
 

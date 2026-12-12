@@ -10,34 +10,69 @@ d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
 host_seed="../../seeds/oil-$host"
 guest_seed="../../seeds/oil-$guest"
-scope=(../owned/table.oil ../owned/owner.oil scope.oil)
+core=(--strict-borrows --must-use tasks.oil)
+# The optional adapter pulls in owned/owner.oil, whose own_finish still
+# leaves its outcome unread on a failed own_end.
+scope=(--strict-borrows tasks.oil ../owned/table.oil ../owned/owner.oil scope.oil)
+suite_sources=(tests/tasks.oil tests/replay.oil tests/main.oil)
 
 reject_caller() {
     local expected=$1 status=0
     shift
-    "$@" check --json tasks.oil "${scope[@]}" "$d/bad.oil" >"$d/check" || status=$?
+    "$@" check --json "${inputs[@]}" "$d/bad.oil" >"$d/check" || status=$?
     [[ $status == 2 ]]
-    grep -Fq "\"message\":\"$expected\"" "$d/check"
+    if [[ $expected == discarded-result ]]; then
+        grep -Fq '"code":"discarded-result"' "$d/check"
+    else
+        grep -Fq "\"message\":\"$expected\"" "$d/check"
+    fi
     if [[ $expected == 'missing effect' ]]; then grep -Fq '"code":"effect"' "$d/check"; fi
     grep -Fq 'bad.oil"' "$d/check"
 }
-check_contract() {
-    printf 'fn main() -> unit needs { %s } { let r = %s; }\n' "$1" "$2" >"$d/bad.oil"
-    reject_caller "$3" "$host_seed"
-    if [[ -n $emulator ]]; then reject_caller "$3" "$emulator" "$guest_seed"; fi
+check_rejection() {
+    cat >"$d/bad.oil"
+    reject_caller "$1" "$host_seed"
+    if [[ -n $emulator ]]; then reject_caller "$1" "$emulator" "$guest_seed"; fi
 }
+check_contract() {
+    check_rejection "$3" <<<"fn main() -> unit needs { $1 } { let r = $2; }"
+}
+inputs=("${core[@]}")
+"$host_seed" check "${inputs[@]}" "${suite_sources[@]}"
+if [[ -n $emulator ]]; then "$emulator" "$guest_seed" check "${inputs[@]}" "${suite_sources[@]}"; fi
 check_contract stdout 'task_group(0, 1)' 'missing effect'
 check_contract stdout 'task_next_until(0, 1, 2)' 'missing effect'
+check_contract stdout 'task_finish(0, 1, ok(0))' 'missing effect'
+check_contract native 'task_finish(0, 1, 5)' 'invalid arguments'
+check_contract native 'task_finish(0, 1, err(5))' discarded-result
+check_rejection discarded-result <<'OIL'
+fn deliver(g: u64, t: u64, step: result) -> result needs { native } {
+    let state = try task_state(g, t);
+    task_finish(g, t, step)
+}
+fn main() -> unit {}
+OIL
+check_rejection 'cannot write to slice while borrowed' <<'OIL'
+fn deliver(g: u64, t: u64, data: slice) -> result needs { native } {
+    borrow view = data;
+    task_finish(g, t, slice_put(data, 0, 1))
+}
+fn main() -> unit {}
+OIL
+
+inputs=("${scope[@]}")
 check_contract stdout 'task_join_scoped(0, 1)' 'missing effect'
 check_contract native 'task_borrow(0, 1, 2, 0)' 'invalid arguments'
 
 build_program() {
     local target=$1 binary=$2
     shift 2
-    "$host_seed" build tasks.oil "$@" -o "$binary" --target "$target"
+    "$host_seed" build --map "$binary.map" "$@" -o "$binary" --target "$target"
+    test -s "$binary.map"
     if [[ -n $emulator ]]; then
-        "$emulator" "$guest_seed" build tasks.oil "$@" -o "$binary-cross" --target "$target"
+        "$emulator" "$guest_seed" build --map "$binary-cross.map" "$@" -o "$binary-cross" --target "$target"
         cmp "$binary" "$binary-cross"
+        cmp "$binary.map" "$binary-cross.map"
     fi
 }
 
@@ -71,10 +106,10 @@ for target in "$host" "$guest"; do
     scoped="$d/scoped-$target"
     lookup="$d/lookup-$target"
     scan="$d/first-zero-$target"
-    build_program "$target" "$suite" tests/tasks.oil tests/replay.oil tests/main.oil
+    build_program "$target" "$suite" "${core[@]}" "${suite_sources[@]}"
+    build_program "$target" "$scan" "${core[@]}" examples/first-zero.oil
     build_program "$target" "$scoped" "${scope[@]}" tests/tasks.oil tests/scope.oil
     build_program "$target" "$lookup" "${scope[@]}" examples/lookup.oil
-    build_program "$target" "$scan" examples/first-zero.oil
     runner=()
     if [[ $target == "$guest" ]]; then
         if [[ -z $emulator ]]; then
@@ -104,3 +139,4 @@ for target in "$host" "$guest"; do
     printf 'expected 1 to 8 files, got 9\n' | cmp - "$d/diagnostic"
     echo "Verified task groups, scoped cleanup, replay and first-zero on $target"
 done
+if [[ -n $emulator ]]; then echo 'Both seeds produced identical images and maps for each target.'; fi

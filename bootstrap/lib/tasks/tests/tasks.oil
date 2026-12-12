@@ -45,6 +45,7 @@ fn test_storage() -> unit needs { native } {
     let a = value(task_spawn(g, 9223372036854775807));
     expect(task_tag(g, a), 9223372036854775807);
     reject(task_tag(g, foreign), 116);
+    reject(task_finish(g, foreign, err(5)), 116);
     reject(task_state(other, a), 116);
     reject(task_state(g, wrap_add(a, 1)), 116);
     reject(task_cancel(g, 0, 1), 116);
@@ -80,6 +81,7 @@ fn test_storage() -> unit needs { native } {
     reject(task_state(g, a), 116);
     expect(task_next(g, 101), b);
     reject(task_finish(g, a, ok(7)), 116);
+    reject(task_finish(g, a, err(7)), 116);
     expect(task_finish(g, b, ok(9223372036854775807)), 0);
     expect(task_state(g, b), 4);
     expect(task_join(g, b), 9223372036854775807);
@@ -92,6 +94,39 @@ fn test_storage() -> unit needs { native } {
     expect(task_cancel(other, foreign, 2), 1);
     expect(task_join(other, foreign), 2);
     if cell(4194284) != left { let failed = fault("overwrote left guard", 0); }
+}
+
+// Byte 34 and the out-of-bounds error have equal payloads. Delivery must
+// preserve their different states, and failed attempts must store neither.
+fn test_delivery() -> unit needs { native } {
+    let g = value(task_group(500, 2));
+    let a = value(task_spawn(g, 0));
+    let b = value(task_spawn(g, 1));
+    let data = packed_slice(4800, 1);
+    expect(slice_put(data, 0, 34), 34);
+    borrow view = data;
+    expect(task_next(g, 0), a);
+    for i in range(2) {
+        let step = slice_get(view, i);
+        reject(task_finish(4194304, a, step), 22);
+        reject(task_finish(g, 0, step), 116);
+        reject(task_finish(g, b, step), 16);
+        expect(task_completed(g), 0);
+        expect(task_state(g, a), 2);
+        expect(task_state(g, b), 1);
+        reject(task_next(g, 0), 16)
+    };
+    expect(task_finish(g, a, slice_get(view, 1)), 0);
+    expect(task_next(g, 0), b);
+    reject(task_finish(g, a, ok(9)), 16);
+    expect(task_finish(g, b, slice_get(view, 0)), 0);
+    expect(task_completed(g), a);
+    expect(task_state(g, a), 5);
+    expect(task_join(g, a), 34);
+    expect(task_completed(g), b);
+    expect(task_state(g, b), 4);
+    expect(task_join(g, b), 34);
+    expect(task_count(g), 0)
 }
 
 fn test_order() -> unit needs { native } {

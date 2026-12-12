@@ -65,12 +65,12 @@ fn read_batch(s: u64, table: u64, now: u64) -> u64 needs { native } {
 
 fn check_replica(s: u64, job: ScheduleRef, id: u64, expected: u64, release: result)
     -> unit needs { native } {
-    let tag = checked(schedule_tag(s, job));
-    if tag != id { let failed = fault("unexpected completion order", tag); };
     match release {
         ok(n) { if n != 0 { let failed = fault("unexpected release value", n); } }
         err(code) { let failed = fault("replica release failed", code); }
     };
+    let tag = checked(schedule_tag(s, job));
+    if tag != id { let failed = fault("unexpected completion order", tag); };
     match schedule_join(s, job) {
         err(e) { let failed = fault("join", e); }
         ok(outcome) {
@@ -84,18 +84,18 @@ fn check_replica(s: u64, job: ScheduleRef, id: u64, expected: u64, release: resu
     }
 }
 
-// Release leaves completion order intact. Save each result so an error
-// on one replica cannot prevent the others from giving back their storage.
+// Find every job before saving any release results. Attempt all releases
+// before checking one so a failure cannot strand another replica's storage.
 fn collect_all(s: u64) -> result needs { native } {
     let origin = try schedule_completed(s);
-    let origin_release = schedule_release(s, origin);
     let stale = try schedule_completed_after(s, origin);
-    let stale_release = schedule_release(s, stale);
     let mirror = try schedule_completed_after(s, stale);
-    let mirror_release = schedule_release(s, mirror);
     let backup = try schedule_completed_after(s, mirror);
-    let backup_release = schedule_release(s, backup);
     let spare = try schedule_completed_after(s, backup);
+    let origin_release = schedule_release(s, origin);
+    let stale_release = schedule_release(s, stale);
+    let mirror_release = schedule_release(s, mirror);
+    let backup_release = schedule_release(s, backup);
     let spare_release = schedule_release(s, spare);
     check_replica(s, origin, 0, 110, origin_release);
     check_replica(s, stale, 1, 74, stale_release);

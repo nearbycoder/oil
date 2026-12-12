@@ -80,6 +80,17 @@ fn _task_scope_release(table: u64, at: u64) -> result needs { native } {
     }
 }
 
+// Every release runs. Keep the first failure even if a later one fails too.
+fn _task_cleanup_status(first: result, next: result) -> result {
+    match next {
+        ok(n) { first }
+        err(code) {
+            let prior = try first;
+            err(code)
+        }
+    }
+}
+
 // Visit the whole stack in reverse order, even after an error. Detach
 // only after a clean pass. The task's state and payload never change.
 fn task_cleanup(g: u64, task: u64) -> result needs { native } {
@@ -92,8 +103,7 @@ fn task_cleanup(g: u64, task: u64) -> result needs { native } {
             let count = _task_get(s, 4);
             let status = fold i in range(count) with first = ok(0) {
                 let at = wrap_add(s, wrap_sub(wrap_add(count, 4), i));
-                let released = _task_scope_release(table, at);
-                match first { ok(n) { released } err(code) { err(code) } }
+                _task_cleanup_status(first, _task_scope_release(table, at))
             };
             let clean = try status;
             _task_set(p, 1, _task_get(s, 1));
@@ -110,8 +120,7 @@ fn task_cleanup_all(g: u64) -> result needs { native } {
         fold i in range(_task_get(g, 1)) with first = ok(0) {
             let p = _task_end(g, i);
             if cell(p) != 0 && _task_get(p, 2) >= 4 {
-                let cleaned = task_cleanup(g, cell(p));
-                match first { ok(n) { cleaned } err(code) { err(code) } }
+                _task_cleanup_status(first, task_cleanup(g, cell(p)))
             } else { first }
         }
     }
