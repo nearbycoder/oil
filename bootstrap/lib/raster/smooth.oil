@@ -1,0 +1,69 @@
+// Apply a coverage fraction to straight alpha, with one rounding step.
+// Coverage, not rounded alpha, determines the returned pixel count.
+fn raster_coverage(ink: u64, n: u64, den: u64) -> u64 {
+    if den > 0 {
+        let a = wrap_add(wrap_mul(ink / 16777216, n), den / 2) / den;
+        wrap_add(wrap_mul(a, 16777216), ink & 16777215)
+    } else { 0 }
+}
+
+fn raster_line_sample(s: u64, u: u64, v: u64, steep: bool, minor: u64,
+    ink: u64, n: u64, den: u64) -> u64 needs { native } {
+    if n == 0 || v >= minor {
+        0
+    } else {
+        let index = if steep { raster_at(s, v, u) } else { raster_at(s, u, v) };
+        raster_blend_at(index, raster_coverage(ink, n, den));
+        1
+    }
+}
+
+// Visit only the visible major axis. Interpolate in biased coordinates
+// so a fractional crossing just below zero can still reach the first row.
+// At most 8192 major samples, each covering one or two pixels.
+fn raster_smooth_axis(s: u64, a: u64, b: u64, c: u64, d: u64,
+    steep: bool, ink: u64) -> u64 needs { native } {
+    let lo = raster_min(a, c);
+    let hi = raster_max(a, c);
+    let from = if a < c { b } else { d };
+    let to = if a < c { d } else { b };
+    let length = raster_max(1, wrap_sub(hi, lo));
+    let major = if steep { raster_height(s) } else { raster_width(s) };
+    let minor = if steep { raster_width(s) } else { raster_height(s) };
+    let first = raster_max(lo, 32768);
+    let end = raster_min(wrap_add(hi, 1), wrap_add(32768, major));
+    fold i in range(sat_sub(end, first)) with total = 0 {
+        let p = wrap_add(first, i);
+        let k = wrap_sub(p, lo);
+        let num = wrap_add(wrap_mul(from, wrap_sub(length, k)), wrap_mul(to, k));
+        // max(1, length) gives an isolated point full coverage.
+        if length > 0 {
+            let u = wrap_sub(p, 32768);
+            let v = wrap_sub(num / length, 32768);
+            let high = num % length;
+            let n = raster_line_sample(s, u, v, steep, minor, ink, wrap_sub(length, high), length);
+            let m = raster_line_sample(s, u, wrap_add(v, 1), steep, minor, ink, high, length);
+            wrap_add(total, wrap_add(n, m))
+        } else { total }
+    }
+}
+
+fn raster_line_aa(s: u64, x0: u64, y0: u64, x1: u64, y1: u64, ink: u64) -> result needs { native } {
+    let code = raster_box_error(s, x0, y0, wrap_add(x1, 32768), wrap_add(y1, 32768), ink);
+    if code != 0 {
+        err(code & 7)
+    } else {
+        let a = wrap_add(x0, 32768);
+        let b = wrap_add(y0, 32768);
+        let c = wrap_add(x1, 32768);
+        let d = wrap_add(y1, 32768);
+        let dx = wrap_sub(raster_max(a, c), raster_min(a, c));
+        let dy = wrap_sub(raster_max(b, d), raster_min(b, d));
+        let n = if dx >= dy {
+            raster_smooth_axis(s, a, b, c, d, false, ink)
+        } else {
+            raster_smooth_axis(s, b, a, d, c, true, ink)
+        };
+        ok(n & 32767)
+    }
+}

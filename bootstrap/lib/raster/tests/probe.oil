@@ -58,7 +58,9 @@ fn raster_test_effects(op: u64) -> result needs { native } {
     } else {
         if op == 18 {
             raster_layer(cell(1), cell(2), cell(3), cell(4), cell(5), cell(6))
-        } else { err(99) }
+        } else {
+            raster_line_aa(cell(1), cell(2), cell(3), cell(4), cell(5), cell(6))
+        }
     }
 }
 

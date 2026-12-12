@@ -39,6 +39,11 @@ fn main() -> unit needs { native } {
     require_equal(require_value(raster_get(image, 8191, 2046)), 4294967295);
     require_equal(require_value(raster_get(image, 4097, 1023)), 3);
     require_equal(require_value(raster_get(image, 4098, 1023)), 2);
+    // The maximum line count needs 15 bits. All visible major steps
+    // split between two rows, even with fully transparent ink.
+    let wide = raster_line_aa(image, raster_minus(32768), 0, 32767, 1, 0);
+    require_equal(require_value(wide), 16384);
+    require_equal(require_value(raster_get(image, 0, 0)), 3);
     require_equal(packed_get(0), 255);
     require_equal(packed_get(33554431), 127)
 }

@@ -375,6 +375,40 @@ def layers():
     case((18, DST, 0, 0, SRC, 0, 256), SIGN + 3)
 
 
+def coverage_color(ink, fraction):
+    return (rounded((ink >> 24) * fraction) << 24) | (ink & 0xFFFFFF)
+
+
+def smooth_lines():
+    points = [(3, 5, x, y) for x in range(-2, W + 2, 2) for y in range(-3, H + 3, 2)]
+    points.extend([(-32768, -32768, 32767, 32767), (-32768, 7, 32767, 6),
+                   (0, -32768, 1, 32767), (1, 1, 1, 1), (-1, -1, -1, -1),
+                   (-1, 2, 0, 5), (0, -1, 12, 0), (1, 9, 12, 8), (7, 2, 3, 0)])
+    for x, y, a, b in points:
+        ink = rng.choice([0x00FF00FF, 0xFFDDCC00, INK, 0x010000FF])
+        pixels = IMAGE.copy()
+        count = 0
+        # Sample by distance to the geometric segment on each scanline.
+        steep = abs(b - y) > abs(a - x)
+        start, end = (y, x) if steep else (x, y)
+        last, stop = (b, a) if steep else (a, b)
+        for i in range(W):
+            for j in range(H):
+                u, v = (j, i) if steep else (i, j)
+                if min(start, last) <= u <= max(start, last):
+                    t = Fraction(u - start, last - start) if last != start else 0
+                    distance = abs(v - (end + t * (stop - end)))
+                    if distance < 1:
+                        idx = at(i, j)
+                        pixels[idx] = over(coverage_color(ink, 1 - distance), IMAGE[idx])
+                        count += 1
+        for endpoints in [(x, y, a, b), (a, b, x, y)]:
+            case((19, DST, *endpoints, ink), count, pixels)
+    case((19, SIGN, 0, 0, 5, 4, INK), SIGN + 1)
+    case((19, DST, 0, 0, 5, -32769, INK), SIGN + 2)
+    case((19, DST, 0, 0, 5, 4, MASK), SIGN + 3)
+
+
 def verify():
     surfaces()
     views()
@@ -392,6 +426,7 @@ def verify():
     strokes()
     picks()
     layers()
+    smooth_lines()
     command = sys.argv[1:]
     got = subprocess.check_output(command, input=bytes(payload), timeout=30)
     assert len(got) == len(expected) * OUT.size, (len(got), len(expected))

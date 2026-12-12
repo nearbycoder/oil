@@ -105,6 +105,19 @@ Transformed draws reject overlap between **any source pixel** and the
 clipped destination rectangle before sampling. Row padding does not
 count. Picking is read-only and works with overlapping surfaces.
 
+## Antialiased drawing
+
+Add `smooth.oil` after `sprites.oil`. These operations composite source-over.
+A positive coverage counts once even if the scaled ink alpha rounds to zero.
+They use no scratch storage.
+
+`raster_line_aa(s, x0, y0, x1, y1, ink)` draws a one-pixel line including
+both endpoints. Each integer step along its longer axis splits coverage
+between the two neighboring pixel centers according to distance. An
+isolated point has full coverage. Reversing the endpoints is exact.
+The line retains its original slope and coverage when clipped. Drawing
+two joined segments separately blends the shared endpoint twice.
+
 ## Compositing layers
 
 Add `layers.oil` after `sprites.oil`. Use `raster_blend(src, dst, mode, opacity)`
