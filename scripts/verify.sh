@@ -70,6 +70,7 @@ bootstrap/tests/loan-records/verify.sh --exact
 bootstrap/tests/field-spans/verify.sh
 bootstrap/tests/helper-overlap/verify.sh --exact
 bootstrap/tests/helper-loans/verify.sh
+bootstrap/tests/helper-copies/verify.sh
 bootstrap/tests/helper-chains/verify.sh
 bootstrap/tests/loan-intervals/verify.sh --exact
 bootstrap/tests/strict-spans/verify.sh
