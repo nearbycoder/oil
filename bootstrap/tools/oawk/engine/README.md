@@ -42,7 +42,7 @@ specialized projection and column-total paths.
 * `IGNORECASE` folds ASCII letters for string comparisons, `index`, regular
   expressions (including regex field and record separators) and sorting.
   Array keys and one-byte string delimiters remain case sensitive.
-* Scalar associative arrays, `in`, `delete`, composite keys joined with
+* Associative arrays, subarrays, `in`, `delete`, composite keys joined with
   `SUBSEP`, `length`, `isarray`, `typeof`, `asort` and `asorti`. Test a
   composite key with `if ((region, month) in sales)`. Missing keys stay
   absent and each component is evaluated once in source order. Iteration
@@ -68,6 +68,28 @@ specialized projection and column-total paths.
   `log`, `exp`, `sin`, `cos`, `atan2`, `strtonum`, bit operations,
   octal and hexadecimal integer constants.
 
+## Grouped updates
+
+For `{ total[$1] += $2 }`, the parser resolves the two field numbers
+once. Each time the statement runs, the interpreter reads the amount,
+looks up the current key and updates the array with the same binary64
+arithmetic as other expressions. Input keys keep their spelling, so
+`01` and `1` can name different entries. After a field edit, the
+interpreter uses the stored field type and value for both conversions.
+
+This shortcut applies to standalone compound arithmetic and increment
+or decrement statements on ordinary variables and single field keys.
+Compound assignments require a numeric literal or a fixed field on the
+right. Builtin variables, computed indices, nested targets and updates
+whose result is used in an expression follow the general evaluation rules.
+
+With the default whitespace separator the interpreter locates fields
+on demand. Reading `NF` or rebuilding a record finishes the split.
+Changing `FS` preserves the original split for the rest of the current
+record. Assigning to `$0` starts a new split with the current settings.
+The [grouping measurements](../../../../bench/updates/oawk-groups/)
+include filtered totals, wide records and the separate packed sum path.
+
 ## Implementation boundaries
 
 Each invocation parses one program of at most 4,096 source bytes. The
@@ -88,7 +110,7 @@ and format width at 131,072 bytes. The sparse table of typed field writes
 has room for 7,333 entries, including the rebuilt record.
 
 This implementation uses byte offsets and ASCII case conversion. It
-does not implement arbitrary locales, user-defined functions, subarrays,
+does not implement arbitrary locales, user-defined functions,
 custom comparison callbacks, external commands or redirected output.
 Unspecified iteration order and ties between mixed sparse keys can differ
 from GNU awk. Nonfinite arithmetic and some GNU format extensions are

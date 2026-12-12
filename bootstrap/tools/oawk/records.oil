@@ -119,11 +119,47 @@ fn span(index: u64, first: u64, end: u64) -> unit needs { native } {
     store(wrap_sub(2248577, index), wrap_mul(first, 4194304) | wrap_sub(end, first))
 }
 
+fn field(first: u64, end: u64) -> unit needs { native } {
+    advance(7);
+    span(cell(7), first, end)
+}
+
+// In the interpreter, a whitespace record can keep an unsplit suffix
+// [380,381). Resume at the next field, even if an action has changed FS.
+// NF and edits need the complete table. A read of $0 never needs it.
+fn whitespace_fields(index: u64) -> unit needs { native } {
+    let first = cell(380);
+    let end = cell(381);
+    store(382, first);
+    store(380, end);
+    for i in range(wrap_sub(end, first)) {
+        let at = wrap_add(first, i);
+        let c = cell(at);
+        if c == 32 || c == 9 || c == 10 {
+            let start = cell(382);
+            store(382, wrap_add(at, 1));
+            if start < at {
+                field(start, at);
+                if cell(7) == index {
+                    store(380, wrap_add(at, 1));
+                    break
+                }
+            }
+        }
+    };
+    if cell(380) == end && cell(382) < end { field(cell(382), end) }
+}
+
+fn all_fields() -> unit needs { native } {
+    if cell(380) < cell(381) { whitespace_fields(0) }
+}
+
 // A failed substitution on a missing field grows NF without changing $0.
 // Keep the new fields virtual so even a large sparse index cannot overwrite
 // the CSV payload that shares the other end of the span table.
 fn extend_fields(index: u64) -> unit needs { native } {
     if index > 1048577 { fail("oawk field limit at record", cell(6)) };
+    all_fields();
     if index > cell(7) {
         if cell(369) == 0 { store(369, wrap_add(cell(7), 1)) };
         store(7, index)
@@ -131,6 +167,7 @@ fn extend_fields(index: u64) -> unit needs { native } {
 }
 
 fn missing_field(index: u64) -> bool needs { native } {
+    if index > cell(7) && cell(380) < cell(381) { whitespace_fields(index) };
     index > cell(7) || (cell(369) != 0 && index >= cell(369))
 }
 
@@ -140,11 +177,6 @@ fn field_start(index: u64) -> u64 needs { native } {
 
 fn field_size(index: u64) -> u64 needs { native } {
     if missing_field(index) { 0 } else { cell(wrap_sub(2248577, index)) & 4194303 }
-}
-
-fn field(first: u64, end: u64) -> unit needs { native } {
-    advance(7);
-    span(cell(7), first, end)
 }
 
 // Decode quoted CSV fields into the same bounded region that contains
@@ -339,6 +371,7 @@ fn delimited_fields(first: u64, end: u64) -> unit needs { native } {
 fn split_record(first: u64, end: u64) -> unit needs { native } {
     store(7, 0);
     store(369, 0);
+    store(381, 0);
     span(0, first, end);
     // Whole records and record counters do not depend on field boundaries.
     if cell(14) != 0 {
@@ -346,7 +379,12 @@ fn split_record(first: u64, end: u64) -> unit needs { native } {
             if cell(374) != 0 {
                 if cell(374) == 1 { pattern_fields(first, end) } else { fixed_fields(first, end) }
             } else {
-                if cell(0) == 257 { regex_fields(first, end) } else { delimited_fields(first, end) }
+                if cell(4) == 3 && cell(0) == 32 {
+                    store(380, first);
+                    store(381, end)
+                } else {
+                    if cell(0) == 257 { regex_fields(first, end) } else { delimited_fields(first, end) }
+                }
             }
         }
     }
@@ -483,6 +521,7 @@ fn rebuild(count: u64, target: u64, start: u64, length: u64) -> unit needs { nat
 }
 
 fn set_nf(count: u64) -> unit needs { native } {
+    all_fields();
     rebuild(count, 0, 0, 0)
 }
 
@@ -492,6 +531,7 @@ fn set_field(index: u64, start: u64, length: u64) -> unit needs { native } {
         staged_record(staged);
         split_record(65536, wrap_add(65536, length))
     } else {
+        all_fields();
         let count = if index > cell(7) { index } else { cell(7) };
         rebuild(count, index, start, length)
     }

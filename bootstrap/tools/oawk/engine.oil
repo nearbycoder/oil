@@ -590,6 +590,11 @@ fn ae_list(lo: u64, hi: u64, depth: u64) -> u64 needs { native, stderr } {
     cell(2300022)
 }
 fn ae_assignment(k: u64) -> bool { k == 61 || (k >= 269 && k <= 274) }
+fn ae_inc_dec(op: u64) -> bool { op == 267 || op == 268 || op == 279 || op == 280 }
+fn ae_update_op(op: u64) -> u64 {
+    if ae_inc_dec(op) { if op == 267 || op == 279 { 43 } else { 45 } }
+    else { byte_or("+-*/%^",wrap_sub(op,269),0) }
+}
 fn ae_priority(k: u64) -> u64 needs { native } {
     ae_set(2300024,99);
     if ae_assignment(k) { ae_set(2300024,1) };
@@ -737,13 +742,37 @@ fn ae_build(p: u64) -> unit needs { native, stderr } {
         ae_put(p,1,ae_list(lo,hi,wrap_add(ae_at(p,8),1)))
     } else { ae_build_expr(p) }
 }
-fn ae_expression(lo: u64, hi: u64) -> u64 needs { native, stderr } {
-    let root = ae_job(lo,hi,0);
-    ae_set(2300032,root);
+fn ae_field_place(n: u64) -> u64 {
+    let i = an_index(n);
+    wrap_add(5000000,if i > 1048577 { 1048578 } else { i })
+}
+fn ae_location(expr: u64) -> u64 needs { native } {
+    ae_at(ae_token(ae_at(expr,5)),4)
+}
+fn ae_build_jobs(start: u64) -> unit needs { native, stderr } {
+    ae_set(2300032,start);
     while cell(2300032) < cell(2300010) {
         ae_build(cell(2300032));
         ae_set(2300032,wrap_add(cell(2300032),9))
     };
+    // Children follow their parents in the work list. Walk backwards
+    // to cache the tagged location of $constant and then a[$constant]
+    // in their unused third child slots. Never cache a field's value.
+    while cell(2300032) > start {
+        let p = wrap_sub(cell(2300032),9);
+        ae_set(2300032,p);
+        let arg = ae_at(p,1);
+        if cell(p) == 36 && cell(arg) == 257 {
+            ae_put(p,3,ae_field_place(ae_location(arg)))
+        };
+        if cell(p) == 91 && ae_at(p,2) == 0 && cell(arg) == 36 && ae_at(arg,4) == 0 {
+            ae_put(p,3,ae_at(arg,3))
+        }
+    }
+}
+fn ae_expression(lo: u64, hi: u64) -> u64 needs { native, stderr } {
+    let root = ae_job(lo,hi,0);
+    ae_build_jobs(root);
     root
 }
 
@@ -765,12 +794,32 @@ fn ae_stop(start: u64, rules: bool) -> u64 needs { native } {
 fn ae_expr_list(lo: u64, hi: u64) -> u64 needs { native, stderr } {
     let start = cell(2300010);
     let first = ae_list(lo,hi,0);
-    ae_set(2300032,start);
-    while cell(2300032) < cell(2300010) {
-        ae_build(cell(2300032));
-        ae_set(2300032,wrap_add(cell(2300032),9))
-    };
+    ae_build_jobs(start);
     first
+}
+// A standalone arithmetic update has no consumer for the expression
+// result. For an ordinary variable or a[$constant], keep its target,
+// operator and either a field location or a number in the statement.
+fn ae_update_statement(node: u64, expr: u64) -> unit needs { native } {
+    ae_set(node,401);
+    ae_put(node,1,expr);
+    let op = cell(expr);
+    let change = ae_inc_dec(op);
+    let rhs = ae_at(expr,2);
+    if change || (op >= 269 && op <= 274 &&
+        (cell(rhs) == 257 || (cell(rhs) == 36 && ae_at(rhs,3) != 0))) {
+        let target = ae_at(expr,1);
+        if (cell(target) == 256 && ae_at(ae_location(target),11) == 0) ||
+            (cell(target) == 91 && ae_at(target,3) != 0) {
+            ae_set(node,404);
+            ae_put(node,1,target);
+            ae_put(node,2,ae_update_op(op));
+            if change { ae_put(node,5,an_one()) } else {
+                if cell(rhs) == 36 { ae_put(node,3,ae_at(rhs,3)) }
+                else { ae_put(node,5,ae_location(rhs)) }
+            }
+        }
+    }
 }
 fn ae_simple(node: u64, level: u64) -> unit needs { native, stderr } {
     let k = cell(node);
@@ -795,8 +844,7 @@ fn ae_simple(node: u64, level: u64) -> unit needs { native, stderr } {
             if k == 315 || k == 316 {
                 if lo < end || k == 316 { ae_put(node,1,ae_expression(lo,end)) }
             } else {
-                ae_set(node,401);
-                ae_put(node,1,ae_expression(t,end))
+                ae_update_statement(node,ae_expression(t,end))
             }
         }
     };
@@ -997,7 +1045,11 @@ fn ae_rule() -> unit needs { native, stderr } {
             ae_set(2300040,stop)
         }
     };
-    if ae_current() == 123 { ae_statement(wrap_add(rule,2)) } else { ae_put(rule,2,ae_node(304)) }
+    if ae_current() == 123 {
+        ae_statement(wrap_add(rule,2));
+        // The outer block has no following statement. Enter its list directly.
+        ae_put(rule,2,ae_at(ae_at(rule,2),1))
+    } else { ae_put(rule,2,ae_node(304)) }
 }
 fn awk_compile(program: bytes) -> u64 needs { native, stderr } {
     ae_initialize();
@@ -1042,9 +1094,6 @@ fn ae_ancestor(outer: u64, inner: u64) -> bool needs { native } {
 fn ae_disjoint(a: u64, b: u64) -> unit needs { native, stdout } {
     if ae_ancestor(a,b) || ae_ancestor(b,a) { ae_bad("oawk overlapping arrays at record") }
 }
-fn ae_location(expr: u64) -> u64 needs { native } {
-    ae_at(ae_token(ae_at(expr,5)),4)
-}
 // A rebuilt record holds each field's converted text. Preserve the
 // original type and binary64 value separately, so writing 1/3 to a field
 // does not round later arithmetic to six decimal digits. This sparse list
@@ -1088,8 +1137,7 @@ fn ae_trim_fields(count: u64) -> unit needs { native, stdout } {
 fn ae_field_ref(v: u64) -> u64 needs { native, stdout } {
     let n = an_int(ae_number(v));
     if an_cmp(n,0) == 0 { ae_bad("oawk negative field index at record") };
-    let i = an_index(n);
-    wrap_add(5000000,if i > 1048577 { 1048578 } else { i })
+    ae_field_place(n)
 }
 fn ae_load(place: u64) -> u64 needs { native, stdout } {
     if place >= 5000000 { ae_field(wrap_sub(place,5000000)) } else {
@@ -1104,6 +1152,7 @@ fn ae_load(place: u64) -> u64 needs { native, stdout } {
                 ae_clone(ae_string(sep_start(i),sep_size(i)))
             } else {
                 if tag == 10 { ae_string(30000,cell(329)) } else {
+                    if tag == 7 { all_fields() };
                     let value = if tag <= 7 { cell(tag) } else {
                         if tag == 8 { wrap_sub(cell(6),cell(22)) } else { cell(328) }
                     };
@@ -1178,17 +1227,23 @@ fn ae_compare_op(op: u64, order: u64) -> bool {
         || (op == 262 && order <= 1) || (op == 263 && order >= 1)
 }
 
-fn ae_regex(source: u64, pattern: u64, offset: u64) -> bool needs { native, stdout } {
-    let text = ae_text(source);
-    let re = ae_text(pattern);
-    let matched = ar_match(ae_ptr(text),ae_len(text),ae_ptr(re),ae_len(re),offset);
+fn ae_match_span(p: u64, n: u64, re: u64, width: u64, offset: u64) -> bool needs { native, stdout } {
+    let matched = ar_match(p,n,re,width,offset);
     if !matched && ar_error() != 0 { ae_bad(ar_error_text()) };
     matched
 }
-fn ae_arithmetic(op: u64, a: u64, b: u64) -> u64 needs { native, stdout } {
-    let result = an_binary(op,ae_number(a),ae_number(b));
+fn ae_regex(source: u64, pattern: u64, offset: u64) -> bool needs { native, stdout } {
+    let text = ae_text(source);
+    let re = ae_text(pattern);
+    ae_match_span(ae_ptr(text),ae_len(text),ae_ptr(re),ae_len(re),offset)
+}
+fn ae_calculate(op: u64, a: u64, b: u64) -> u64 needs { native, stdout } {
+    let result = an_binary(op,a,b);
     if an_error() != 0 { ae_bad("oawk arithmetic error at record") };
-    ae_num(result)
+    result
+}
+fn ae_arithmetic(op: u64, a: u64, b: u64) -> u64 needs { native, stdout } {
+    ae_num(ae_calculate(op,ae_number(a),ae_number(b)))
 }
 fn ae_binary(op: u64, a: u64, b: u64) -> u64 needs { native, stdout } {
     if op == 276 { ae_join(a,b) } else {
@@ -1201,31 +1256,18 @@ fn ae_binary(op: u64, a: u64, b: u64) -> u64 needs { native, stdout } {
 }
 fn ae_update(op: u64, place: u64, right: u64) -> u64 needs { native, stdout } {
     let value = if op == 61 { right } else {
-        let operator = byte_or("+-*/%^",wrap_sub(op,269),0);
-        ae_arithmetic(operator,ae_load(place),right)
+        ae_arithmetic(ae_update_op(op),ae_load(place),right)
     };
     ae_commit(place,value);
     value
 }
 fn ae_increment(op: u64, place: u64) -> u64 needs { native, stdout } {
     let before = ae_num(ae_number(ae_load(place)));
-    let operator = if op == 267 || op == 279 { 43 } else { 45 };
-    let after = ae_arithmetic(operator,before,ae_count(1));
+    let after = ae_arithmetic(ae_update_op(op),before,ae_count(1));
     ae_commit(place,after);
     if op >= 279 { before } else { after }
 }
 
-// Evaluate through explicit frames. Mode 1 requests a writable location,
-// 2 preserves a regexp literal and 3 lets length() inspect an array.
-// Mode 4 resolves a deletion target without creating an absent element.
-fn ae_push(expr: u64, mode: u64) -> unit needs { native, stdout } {
-    if cell(2300050) >= 130 || expr == 0 { ae_bad("oawk expression depth at record") };
-    let frame = wrap_add(2434000,wrap_mul(cell(2300050),9));
-    ae_set(frame,expr);
-    ae_put(frame,1,mode);
-    for i in range(7) { ae_put(frame,2+i,0) };
-    ae_inc(2300050)
-}
 fn ae_return(value: u64) -> unit needs { native } {
     ae_set(2300051,value);
     ae_set(2300050,wrap_sub(cell(2300050),1))
@@ -1252,6 +1294,44 @@ fn ae_operand_value(expr: u64, mode: u64) -> u64 needs { native, stdout } {
         if op == 257 { ae_num(ae_location(expr)) } else {
             let text = ae_value(if op == 259 { 5 } else { 2 },0,ae_first(token),ae_size(token));
             if op == 259 && mode != 2 { ae_bool(ae_regex(ae_field(0),text,0)) } else { text }
+        }
+    }
+}
+// A raw input field always keeps its exact spelling as a key, even
+// when numeric. An edit may instead require conversion with CONVFMT.
+fn ae_field_key(expr: u64, index: u64, create: bool) -> u64 needs { native } {
+    let owner = ae_location(expr);
+    if cell(2300078) == 0 {
+        ae_lookup(ae_map(owner),field_start(index),field_size(index),create)
+    } else { ae_key(owner,ae_field(index),create) }
+}
+
+// Mode 1 requests a writable location, 2 preserves a regexp literal
+// and 3 lets length() inspect an array. Mode 4 resolves a deletion
+// target without creating an absent element. Leaves can deliver the
+// result immediately without pushing and popping an evaluation frame.
+fn ae_push(expr: u64, mode: u64) -> unit needs { native, stdout } {
+    if cell(2300050) >= 130 || expr == 0 { ae_bad("oawk expression depth at record") };
+    let op = cell(expr);
+    if (mode == 1 || mode == 4) && op != 36 && op != 256 && op != 91 {
+        ae_bad("oawk invalid assignment target at record")
+    };
+    if op >= 256 && op <= 259 {
+        ae_set(2300051,ae_operand_value(expr,mode))
+    } else {
+        let place = ae_at(expr,3);
+        if (op == 36 || op == 91) && place != 0 {
+            let index = wrap_sub(place,5000000);
+            let value = if op == 36 {
+                if mode == 1 { place } else { ae_field(index) }
+            } else { ae_read(ae_field_key(expr,index,mode != 4),mode) };
+            ae_set(2300051,value)
+        } else {
+            let frame = wrap_add(2434000,wrap_mul(cell(2300050),9));
+            ae_set(frame,expr);
+            ae_put(frame,1,mode);
+            for i in range(7) { ae_put(frame,2+i,0) };
+            ae_inc(2300050)
         }
     }
 }
@@ -2158,7 +2238,7 @@ fn ae_first_result(frame: u64, expr: u64, mode: u64, op: u64) -> unit needs { na
                 ae_num(if op == 278 { an_neg(n) } else { n })
             })
         } else {
-            if op == 267 || op == 268 || op == 279 || op == 280 {
+            if ae_inc_dec(op) {
                 ae_return(ae_increment(op,value))
             } else {
                 if op == 275 {
@@ -2189,35 +2269,27 @@ fn ae_step(frame: u64) -> unit needs { native, stdout } {
     let mode = ae_at(frame,1);
     let state = ae_at(frame,2);
     let op = cell(expr);
-    if (mode == 1 || mode == 4) && op != 36 && op != 256 && op != 91 {
-        ae_bad("oawk invalid assignment target at record")
-    };
-    if op >= 256 && op <= 259 {
-        ae_return(ae_operand_value(expr,mode))
+    if op == 40 || op == 91 || op == 281 {
+        if op == 91 && state == 0 && ae_at(expr,2) != 0 {
+            ae_put(frame,2,2);
+            ae_push(ae_at(expr,2),if mode == 4 { 4 } else { 1 })
+        } else { ae_list_value(frame,expr,mode,state) }
     } else {
-        if op == 40 || op == 91 || op == 281 {
-            if op == 91 && state == 0 && ae_at(expr,2) != 0 {
-                ae_put(frame,2,2);
-                ae_push(ae_at(expr,2),if mode == 4 { 4 } else { 1 })
-            } else { ae_list_value(frame,expr,mode,state) }
+        if state == 0 {
+            ae_put(frame,2,1);
+            ae_push(ae_at(expr,if ae_assignment(op) { 2 } else { 1 }),if ae_inc_dec(op) { 1 } else { 0 })
         } else {
-            if state == 0 {
-                ae_put(frame,2,1);
-                let change = op == 267 || op == 268 || op == 279 || op == 280;
-                ae_push(ae_at(expr,if ae_assignment(op) { 2 } else { 1 }),if change { 1 } else { 0 })
-            } else {
-                if state == 1 { ae_first_result(frame,expr,mode,op) } else {
-                    let a = ae_at(frame,3);
-                    let b = cell(2300051);
-                    let value = if ae_assignment(op) { ae_update(op,b,a) } else {
-                        if op == 275 { ae_bool(ae_key(ae_array_slot(b),a,false) != 0) } else {
-                            if op == 63 { b } else {
-                                if op == 264 || op == 265 { ae_bool(ae_truth(b)) } else { ae_binary(op,a,b) }
-                            }
+            if state == 1 { ae_first_result(frame,expr,mode,op) } else {
+                let a = ae_at(frame,3);
+                let b = cell(2300051);
+                let value = if ae_assignment(op) { ae_update(op,b,a) } else {
+                    if op == 275 { ae_bool(ae_key(ae_array_slot(b),a,false) != 0) } else {
+                        if op == 63 { b } else {
+                            if op == 264 || op == 265 { ae_bool(ae_truth(b)) } else { ae_binary(op,a,b) }
                         }
-                    };
-                    ae_return(value)
-                }
+                    }
+                };
+                ae_return(value)
             }
         }
     }
@@ -2229,6 +2301,20 @@ fn ae_evaluate(expr: u64, mode: u64) -> u64 needs { native, stdout } {
         ae_step(wrap_add(2433991,wrap_mul(cell(2300050),9)))
     };
     cell(2300051)
+}
+
+// A literal regex predicate needs just the original bytes and a boolean.
+// Edited fields and computed operands still use the typed evaluator.
+fn ae_test(expr: u64) -> bool needs { native, stdout } {
+    let op = cell(expr);
+    let left = ae_at(expr,1);
+    let right = ae_at(expr,2);
+    if cell(2300078) == 0 && (op == 259 || ((op == 126 || op == 266) &&
+        cell(left) == 36 && ae_at(left,3) != 0 && cell(right) == 259)) {
+        let index = if op == 259 { 0 } else { wrap_sub(ae_at(left,3),5000000) };
+        let token = ae_at(if op == 259 { expr } else { right },5);
+        ae_match_span(field_start(index),field_size(index),ae_first(token),ae_size(token),0) == (op != 266)
+    } else { ae_truth(ae_evaluate(expr,0)) }
 }
 
 // Run action lists on explicit frames. A loop keeps its own frame while
@@ -2330,7 +2416,7 @@ fn ae_action_loop(frame: u64, node: u64, k: u64) -> unit needs { native, stdout 
             if update != 0 { let changed = ae_evaluate(update,0); }
         };
         let condition = ae_at(node,1);
-        if (k == 309 && first) || condition == 0 || ae_truth(ae_evaluate(condition,0)) {
+        if (k == 309 && first) || condition == 0 || ae_test(condition) {
             ae_put(frame,1,1);
             ae_exec_push(ae_at(node,2))
         } else { ae_exec_next(frame) }
@@ -2360,12 +2446,31 @@ fn ae_switch_action(frame: u64, node: u64) -> unit needs { native, stdout } {
         ae_exec_next(frame)
     }
 }
+fn ae_accumulate(node: u64, target: u64) -> unit needs { native, stdout } {
+    // Read the right operand first, just as for a general assignment.
+    let source = ae_at(node,3);
+    let right = if source == 0 { ae_at(node,5) } else {
+        let index = wrap_sub(source,5000000);
+        if cell(2300078) == 0 { an_parse(field_start(index),field_size(index)) }
+        else { ae_number(ae_field(index)) }
+    };
+    let dest = if cell(target) == 256 { ae_location(target) } else {
+        ae_field_key(target,wrap_sub(ae_at(target,3),5000000),true)
+    };
+    if cell(dest) == 4 { ae_bad("oawk array used as scalar at record") };
+    let result = ae_calculate(ae_at(node,2),ae_number(dest),right);
+    // Preserve any reusable string buffer and its capacity.
+    ae_set(dest,1);
+    ae_put(dest,1,result);
+    ae_put(dest,3,0)
+}
 fn ae_simple_action(node: u64, k: u64) -> unit needs { native, stdout } {
     let expr = ae_at(node,1);
     if k == 401 { let ignored = ae_evaluate(expr,0); };
+    if k == 404 { ae_accumulate(node,expr) };
     if k == 304 { ae_print(expr) };
     if k == 123 { ae_exec_push(expr) };
-    if k == 306 { ae_exec_push(ae_at(node,if ae_truth(ae_evaluate(expr,0)) { 2 } else { 3 })) };
+    if k == 306 { ae_exec_push(ae_at(node,if ae_test(expr) { 2 } else { 3 })) };
     if k == 311 || k == 312 { ae_set(2300063,k) };
     if k == 313 || k == 314 || k == 315 {
         ae_set(2300062,1);
@@ -2422,8 +2527,8 @@ fn awk_run(phase: u64) -> u64 needs { native, stdout } {
         let pattern = ae_at(rule,1);
         let stop = ae_at(rule,3);
         ae_reset();
-        if pattern == 0 || ae_at(rule,5) != 0 || ae_truth(ae_evaluate(pattern,0)) {
-            if stop != 0 { ae_put(rule,5,if ae_truth(ae_evaluate(stop,0)) { 0 } else { 1 }) };
+        if pattern == 0 || ae_at(rule,5) != 0 || ae_test(pattern) {
+            if stop != 0 { ae_put(rule,5,if ae_test(stop) { 0 } else { 1 }) };
             ae_execute(ae_at(rule,2))
         };
         ae_set(2300065,ae_at(rule,4))

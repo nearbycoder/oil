@@ -720,6 +720,11 @@ fn scan_buffered() -> unit needs { native, stdin, stdout } {
 // buffer length, 362 the next search offset and 363 the true EOF flag.
 // Preserve one consumed byte at a compaction boundary so ^ continues to
 // refer to file start. Never finalize a match that can grow on a later page.
+fn window_copy(dest: u64, source: u64, size: u64) -> unit needs { native } {
+    // The input window holds one byte per eight-byte cell. Compaction
+    // can overlap the source, which packed_copy handles in either direction.
+    let moved = packed_copy(wrap_mul(dest, 8), wrap_mul(source, 8), wrap_mul(size, 8));
+}
 fn read_window_page() -> unit needs { native, stdin, stdout } {
     drain();
     // Defer compaction until a read succeeds. EOF must preserve the last
@@ -731,14 +736,13 @@ fn read_window_page() -> unit needs { native, stdin, stdout } {
                     let shift = wrap_sub(cell(360), 1);
                     let n = wrap_sub(cell(361), shift);
                     let source = wrap_add(65536, shift);
-                    for i in range(n) { store(wrap_add(65536, i), cell(wrap_add(source, i))) };
+                    window_copy(65536, source, n);
                     store(360, 1);
                     store(361, n);
                     store(362, wrap_sub(cell(362), shift))
                 };
                 if cell(361) > 1126400 { fail("oawk unresolved record separator at record", wrap_add(cell(6), 1)) };
-                let dest = wrap_add(65536, cell(361));
-                for i in range(count & 8191) { store(wrap_add(dest, i), cell(4096 + i)) };
+                window_copy(wrap_add(65536, cell(361)), 4096, count);
                 store(361, wrap_add(cell(361), count))
             }
         }
@@ -824,7 +828,15 @@ fn scan_window() -> unit needs { native, stdin, stdout } {
             if rs == 256 {
                 window_paragraph(length)
             } else {
-                while cell(362) < length && cell(wrap_add(65536, cell(362))) != rs { advance(362) };
+                let from = cell(362);
+                store(362, length);
+                for i in range(wrap_sub(length, from)) {
+                    let pos = wrap_add(from, i);
+                    if cell(wrap_add(65536, pos)) == rs {
+                        store(362, pos);
+                        break
+                    }
+                };
                 if cell(362) < length {
                     window_record(cell(362), wrap_add(cell(362), 1))
                 } else { window_more() }

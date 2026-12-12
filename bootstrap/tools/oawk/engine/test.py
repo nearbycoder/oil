@@ -56,6 +56,56 @@ def edited_fields():
         yield ["{" + action + "}"], data
 
 
+def grouped_updates():
+    # Include distinct numeric spellings, embedded NULs, missing fields,
+    # numeric prefixes and cancellation beyond the exact integer range.
+    data = (b"01 3\n1 -4\n1.0 5.5\n01 1e2\n\ta\0b 2kg\na\0c -3.25\n"
+            b"x\n \t\nx 9007199254740992\nx 1\nx -9007199254740992\n01 +.25")
+    for script in [
+        '{a[$1]+=$2; n[$1]++; print $1,a[$1],n[$1],length(a)}',
+        '{a[$2]-=$1; ++n[$2]; print a[$2],n[$2],length(a)}',
+        '{a[$1]="12cats"; a[$1]+=$2; print typeof(a[$1]),a[$1];'
+        ' delete a[$1]; print length(a); a[$2]="reused"; delete a[$2]}',
+        '{a[$0]++; a[$(1)]++; print a[$0],a[$1],a[$1]++,--a[$1]}',
+        '{a[$1][$2]++; a[$1][$2]+=$2; print a[$1][$2],length(a[$1])}',
+        '{b[$1,$2]+=$2; i=1; b[$(i++),$i]++; print i,b[$1,$2]}',
+        '{if ($1 !~ /^x/) a[$1]++; if ($2 ~ /^$/) --a[$1]; print a[$1]}',
+        'BEGIN{CONVFMT="%.3g"} {$1=1/3; $2=1/7; a[$1]+=$2;'
+        ' print a["0.333"],a[$1]*7,($1 ~ /^0/),NF}',
+        '{$2="007"; a[$2]++; $2=7; a[$2]+=2; print a["007"],a["7"]}',
+        '{x+=$2; x-=1; ++x; y--; ++y; print x,y,typeof(x)}',
+    ]:
+        yield [script], data
+    for op in ["+=", "-=", "*=", "/=", "%=", "^="]:
+        yield ['{a[$1]=3; a[$1]' + op + '$2; x=3; x' + op + '2; print a[$1],x}'], rows(["A 2", "B 3"])
+    yield ['{a[$(1.9)]+=$0x2; print a[$1],$1,$2}'], rows(["x 3", "x 7", "y 1"])
+    # Builtins still require the usual assignment side effects.
+    yield ['{NF-=1; NR+=1; ++FNR; print NR,FNR,NF,$0}'], rows(["x 3 4", "x 7 8", "y 1 2"])
+    yield ['-F,', '{a[$1]+=$2; print a[$1],length(a)}'], b",2\n01,1\n,7\n1,5\nx,\n"
+    yield ['--csv', '{a[$1]+=$2; print a[$1],length(a)}'], b'"a,b",2\n"a,b",3\n"c\nd",4\n'
+
+
+def partial_fields():
+    data = b" \talpha  1\t2  3  \n\tbeta  4 5 6\n\n  \t\nlast\t7 8 9"
+    for script in [
+        '{print $1,$3,$2,NF,$NF,$8,$0}',
+        '{k=$1; FS=","; print k,$2,NF,$NF; FS=" "}',
+        '{k=$1; FPAT="[0-9]+"; print k,$2,NF; $0=$0; print $1,NF; FS=" "}',
+        '{k=$1; $2=42; print k,$0,NF,$NF}',
+        '{k=$1; NF=3; print k,$0,NF,$NF}',
+        '{k=$1; sub(/missing/,"x",$7); print k,$2,$4,$7,NF,$0}',
+        '{k=$1; $0="new 12 23"; a[$1]+=$2; print k,$1,a[$1],$3,NF}',
+        '{a[$1]++} END {print $2,$1,NF,$NF,$0}',
+        '{if ($1 ~ /^a/) $2=7; if ($2 !~ /^7$/) print $1,$2,NF}',
+    ]:
+        yield [script], data
+    # Keep the final row available across compaction, page breaks and EOF.
+    for n in [4095, 4096, 8193]:
+        yield ['{a[$1]++} END{print NR,a["key"],$2,$3,NF,$NF}'], (
+            b"skip 1 2\n" * 600 + b"key" + b" " * n + b"value third last\n"
+        )
+
+
 def types():
     for script in [
         'BEGIN{print typeof(x),isarray(x),typeof(x);v=x; print typeof(v),typeof(x)}',
@@ -377,7 +427,8 @@ def check(command):
 
     count = 0
     for args, data in itertools.chain(
-        expressions(rng), edited_fields(), types(), numbers(rng), composite_keys(), nested_arrays(), flow(),
+        expressions(rng), edited_fields(), grouped_updates(), partial_fields(), types(), numbers(rng),
+        composite_keys(), nested_arrays(), flow(),
         switches(), ignorecase(), patsplit(), fpat(), fieldwidths(), patterns(rng), anchored_patterns(),
         formatting(rng), numbered_formats(), sorting(rng),
     ):

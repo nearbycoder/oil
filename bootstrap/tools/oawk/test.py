@@ -802,6 +802,13 @@ def main():
     # Clearing the parent while computing a key invalidates the old
     # subarray. Do not insert into a slot that is now on the free list.
     reject(['BEGIN{a[1][1]=1;a[1][split("",a)]=2}'], b"subarray changed during indexing")
+    reject(['{print NR; a[$1]/=$2}'], b"arithmetic error at record 2", b"x 1\nx 0\n", b"1\n2\n")
+    reject(['{a[$1][1]=7; a[$1]++}'], b"array used as scalar at record 1", b"k\n")
+    reject(['{a=1; a[$1]+=$2}'], b"scalar used as array at record 1", b"k 2\n")
+    reject(['{1+=$2}'], b"invalid assignment target at record 1", b"k 2\n")
+    reject(['{a[$1]+=$(-1)}'], b"negative field index at record 1", b"k 2\n")
+    reject(['{a[$1]+=$2}'], b"arithmetic error at record 2", b"x 1e308\nx 1e308\n")
+    reject(['{a[$1]+=$2}'], b"exceeds 1 MiB at record 1", b"k 3 " + b"x" * 1048573)
     for fmt in ["%1$d %d", "%d %2$d", "%2$*d", "%1$*2$.*f"]:
         reject(['BEGIN{printf "' + fmt + '",1,2,3}'], b"mixed format argument")
     for fmt in ["%0$d", "%$d", "%1$*2d", "%*$d"]:
