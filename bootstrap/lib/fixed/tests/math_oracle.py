@@ -37,7 +37,7 @@ def verify(command, group, cases):
     total = 0
     for offset in range(0, len(cases), 128):
         batch = cases[offset:offset+128]
-        args = [str(n) for inputs, _ in batch for n in (*inputs, *(0,)*(6-len(inputs)))]
+        args = [str(n) for inputs, _ in batch for n in (*inputs, *(0,)*(8-len(inputs)))]
         proc = subprocess.run([*command, group, *args], check=True, capture_output=True,
                               text=True, timeout=15)
         if proc.stderr:
@@ -349,6 +349,39 @@ def rotation():
         yield (x, y, cx, cy, t), {"rotated x": rx, "rotated y": ry}
 
 
+def inverse():
+    rng = Random(4417)
+    samples = []
+    for m in (1, S, 1000*S, Z):
+        for _ in range(160):
+            samples.append(tuple(rng.randint(-m, m) for _ in range(4)) +
+                           tuple(rng.randint(-Z, Z) for _ in range(4)))
+    for scale in (0, 1, -1, S, -S, Z, -Z):
+        for offset in (1, -1, S, -S, Z, -Z):
+            samples.append((scale, 0, 0, scale, 0, 0, offset, -offset))
+            samples.append((scale, 0, 0, scale, Z, -Z, -offset, offset))
+            samples.append((scale, scale, scale, scale, 0, 0, offset, -offset))
+    samples.extend(((Z, Z-1, Z-1, Z-2, 0, 0, 1, 1),
+                    (Z-1, Z, Z-2, Z-1, 0, 0, 1, 1),
+                    (2*S, 0, 0, 2*S, 0, 0, 1, -1)))
+    for i in range(8):
+        sample = [S]*8
+        sample[i] = MAX_U64-Z
+        samples.append(sample)
+    for sample in samples:
+        a, b, c, d, tx, ty, x, y = sample
+        inputs = tuple(n+Z for n in sample)
+        det = a*d - b*c
+        if not valid(*inputs):
+            cx = cy = "e1"
+        elif not det:
+            cx = cy = "e3"
+        else:
+            cx = encoded(Fraction((x-tx)*d - (y-ty)*b, det))
+            cy = encoded(Fraction(a*(y-ty) - c*(x-tx), det))
+        yield inputs, {"x": cx, "y": cy}
+
+
 if __name__ == "__main__":
     groups = {"root": roots}
     groups["lengths"] = lengths
@@ -363,5 +396,6 @@ if __name__ == "__main__":
     groups["waves"] = waves
     groups["headings"] = headings
     groups["rotation"] = rotation
+    groups["inverse"] = inverse
     count = sum(verify(sys.argv[1:], name, list(cases())) for name, cases in groups.items())
     print(f"{count} geometry and motion comparisons passed for {Path(sys.argv[-1]).name}")

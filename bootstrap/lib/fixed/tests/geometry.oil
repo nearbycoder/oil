@@ -1,13 +1,15 @@
 fn main() -> unit needs { args, stdout } {
     let group = arg(0);
-    for i in range(wrap_sub(argc(), 1) / 6) {
-        let index = wrap_add(wrap_mul(i, 6), 1);
+    for i in range(wrap_sub(argc(), 1) / 8) {
+        let index = wrap_add(wrap_mul(i, 8), 1);
         let a = probe_number(arg(index));
         let b = probe_number(arg(wrap_add(index, 1)));
         let c = probe_number(arg(wrap_add(index, 2)));
         let d = probe_number(arg(wrap_add(index, 3)));
         let e = probe_number(arg(wrap_add(index, 4)));
         let f = probe_number(arg(wrap_add(index, 5)));
+        let g = probe_number(arg(wrap_add(index, 6)));
+        let h = probe_number(arg(wrap_add(index, 7)));
         if equal(group, "root") {
             probe_emit(fixed_sqrt(a))
         };
@@ -71,6 +73,10 @@ fn main() -> unit needs { args, stdout } {
         if equal(group, "rotation") {
             probe_emit(fixed_rotate_x(a, b, c, d, e));
             probe_emit(fixed_rotate_y(a, b, c, d, e))
+        };
+        if equal(group, "inverse") {
+            probe_emit(fixed_inverse_x(a, b, c, d, e, f, g, h));
+            probe_emit(fixed_inverse_y(a, b, c, d, e, f, g, h))
         };
     }
 }

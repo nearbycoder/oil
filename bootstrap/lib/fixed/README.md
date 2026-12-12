@@ -227,3 +227,14 @@ turns. One tick is 0.00036 degrees.
   For other angles the tests allow one tick on offsets up to 10,000
   units and 32 ticks across the entire range. A rotated coordinate outside
   the range returns error 2 independently for each axis.
+
+## Inverse transforms
+
+[geometry.oil](geometry.oil) also provides `fixed_inverse_x` and
+`fixed_inverse_y` with arguments `(a, b, c, d, tx, ty, x, y)`.
+Given a screen point `(x, y)`, solve for its local coordinates under
+the matrix with rows `(a, b)`, `(c, d)` and translation `(tx, ty)`.
+The functions divide exact two-word determinants before rounding.
+Error 3 means a singular transform. Error 2 means the requested local
+coordinate cannot be represented. If the forward mapping rounded the
+screen point, that rounding can still affect the inverse.
