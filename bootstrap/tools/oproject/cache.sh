@@ -166,7 +166,7 @@ cache_publish() {
     if [[ $cmd == build ]]; then
         # Hash the exact output inode too. Only fixed-format names appear
         # in the result, even if a caller path contains newlines.
-        digest=$(cd -P -- "$staging" && "${sha[@]}" - "$key" < "$publish/image") ||
+        digest=$(cd -P -- "$staging" && exec "${sha[@]}" - "$key" < "$publish/image") ||
             finish 2 'cannot hash compilation'
         artifact_sha=${digest%% *}
         [[ $artifact_sha =~ ^[0-9a-f]{64}$ && $digest == *$'\n'* ]] || finish 2 'cannot hash build output'
@@ -188,7 +188,9 @@ cache_build_key() {
     # empty final source. Hash the snapshot and its context in one pass.
     printf '%s\n' oproject-v1 "${cache_context[@]}" "$cmd" "$helper_hashes" >> "$tmp/snapshot" ||
         finish 2 'cannot append build cache inputs'
-    cache_key=$("${sha[@]}" < "$tmp/snapshot") || finish 2 'cannot compute cache key'
+    # Replace the command-substitution shell. With redirected input Bash
+    # can otherwise fork another process just to wait for the hash.
+    cache_key=$(exec "${sha[@]}" < "$tmp/snapshot") || finish 2 'cannot compute cache key'
 }
 
 cache_check_key() {
