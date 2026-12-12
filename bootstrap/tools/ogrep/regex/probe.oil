@@ -73,12 +73,20 @@ fn main() -> unit needs { native, args, stdout } {
         let insensitive = put_cell(15, sat_sub(byte_or(options, 2, 48), 48));
         let boundary = put_cell(10, sat_sub(byte_or(options, 3, 48), 48));
         let byte_mode = put_cell(88, sat_sub(byte_or(options, 4, 48), 48));
+        let tracking = put_cell(184, if len(options) >= 6 { 1 } else { 0 });
         let start = 5242883;
         for j in range(len(text)) {
             let saved = packed_set(wrap_add(start, j), byte_or(text, j, 0));
         };
         regex_prepare(pattern, skip);
-        match regex_find(start, len(text), from) {
+        let found = regex_find(start, len(text), from);
+        let actual = if tracking == 1 {
+            match found {
+                ok(offset) { regex_capture(sat_sub(byte_or(options, 5, 48), 48)) }
+                err(code) { found }
+            }
+        } else { found };
+        match actual {
             ok(offset) { write(offset); write(" "); print(cell(100)) }
             err(code) { write("error "); print(code) }
         };
