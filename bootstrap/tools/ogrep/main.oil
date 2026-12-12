@@ -127,14 +127,14 @@ fn tail_length(base: u64, size: u64, length: u64, sep: u64, binary: bool) -> u64
 // block on a pipe. An unfinished row, 65536 new bytes and at most two
 // 20-digit fields per new line fit in 7 MiB starting at byte 10485760.
 fn append_number(at: u64, value: u64) -> u64 needs { native } {
-    set(67, value);
-    set(68, 20000000);
+    let digits = put_cell(67, value);
+    let scratch_end = put_cell(68, 20000000);
     while cell(67) >= 10 {
         let n = cell(67);
-        set(68, wrap_sub(cell(68), 1));
+        let pos = put_cell(68, wrap_sub(cell(68), 1));
         let rest = n / 10;
-        let digit = packed_set(cell(68), wrap_sub(wrap_add(48, n), wrap_mul(rest, 10)));
-        set(67, rest)
+        let digit = packed_set(pos, wrap_sub(wrap_add(48, n), wrap_mul(rest, 10)));
+        let remain = put_cell(67, rest);
     };
     let first = packed_set(at, wrap_add(48, cell(67)));
     let size = wrap_sub(20000000, cell(68));
@@ -148,9 +148,9 @@ fn append_row(start: u64, size: u64, line: u64, offset: u64) -> unit needs { nat
     let pos = if cell(3) == 1 { append_number(cell(65), line) } else { cell(65) };
     let data = if cell(4) == 1 { append_number(pos, offset) } else { pos };
     let copied = packed_copy(data, start, size);
-    set(65, wrap_add(data, size));
-    set(34, wrap_add(cell(34), 1));
-    if cell(34) >= cell(8) { set(39, 1) }
+    let next = put_cell(65, wrap_add(data, size));
+    let hits = put_cell(34, wrap_add(cell(34), 1));
+    if hits >= cell(8) { set(39, 1) }
 }
 
 // Emit just the required rows when the caller can skip discarded ones.
@@ -184,18 +184,18 @@ fn skip_rows(base: u64, end: u64, sep: u64) -> unit needs { native } {
     let size = wrap_sub(end, base);
     let rows = packed_count(base, size, sep);
     if rows != 0 {
-        set(32, wrap_add(cell(32), rows));
-        set(74, end);
+        let skip_count = put_cell(32, wrap_add(cell(32), rows));
+        let scan_start = put_cell(74, end);
         while cell(74) > base {
             let size_left = wrap_sub(cell(74), base);
             let width = if size_left > 64 { 64 } else { size_left };
             let at = wrap_sub(cell(74), width);
             let mask = packed_mask(at, width, sep);
             if mask != 0 {
-                set(63, wrap_sub(wrap_add(at, 64), leading_zeros(mask)));
-                set(74, base)
+                let current_start = put_cell(63, wrap_sub(wrap_add(at, 64), leading_zeros(mask)));
+                let finish_scan = put_cell(74, base);
             } else {
-                set(74, at)
+                let earlier = put_cell(74, at);
             }
         }
     }
@@ -204,9 +204,11 @@ fn skip_rows(base: u64, end: u64, sep: u64) -> unit needs { native } {
 // Skip whole spans with no candidate, and the remainder of a line after
 // its first hit. If candidates are frequent, switch the unconsumed suffix
 // to the mask scanner instead of repeatedly restarting short searches.
-fn sparse_prefix(base: u64, size: u64, length: u64, sep: u64, output: bool) -> u64 needs { native } {
+fn sparse_prefix(base: u64, size: u64, length: u64, sep: u64, output: bool, binary: bool) -> u64 needs { native } {
     let end = wrap_add(base, size);
     let needle = cell(256) | wrap_mul(cell(257), 256);
+    let first_word = cell(80);
+    let mask = cell(84);
     let threshold = if output { 4096 } else { 1024 };
     set(70, base);
     set(71, 16);
@@ -224,39 +226,43 @@ fn sparse_prefix(base: u64, size: u64, length: u64, sep: u64, output: bool) -> u
             set(70, end)
         } else {
             let hit = cell(61) == 1 || length <= 2 || (
-                (packed_word(at) & cell(84)) == cell(80) &&
+                (packed_word(at) & mask) == first_word &&
                 (length <= 8 || (packed_word(wrap_add(at, 8)) & cell(85)) == cell(81)) &&
                 (length <= 16 || (packed_word(wrap_add(at, 16)) & cell(86)) == cell(82)) &&
                 (length <= 24 || (packed_word(wrap_add(at, 24)) & cell(87)) == cell(83))
             );
             if hit {
-                let last = packed_find(at, wrap_sub(end, at), sep);
+                let last = if binary {
+                    packed_find2(at, wrap_sub(end, at), sep)
+                } else {
+                    packed_find(at, wrap_sub(end, at), sep)
+                };
                 if output { skip_rows(cell(73), at, sep) };
                 if last == end {
                     set(73, end);
                     set(61, 1);
                     set(70, end)
                 } else {
-                    set(61, 0);
+                    if cell(61) == 1 { set(61, 0) };
                     let next = wrap_add(last, 1);
                     if output {
                         let start_row = cell(63);
                         let line = wrap_add(cell(32), 1);
                         let offset = wrap_add(cell(33), wrap_sub(start_row, cell(42)));
                         append_row(start_row, wrap_sub(next, start_row), line, offset);
-                        set(32, line);
-                        set(63, next);
-                        set(73, next)
+                        let line_count = put_cell(32, line);
+                        let row_start = put_cell(63, next);
+                        let unseen = put_cell(73, next);
                     } else {
-                        set(34, wrap_add(cell(34), 1))
+                        let hit_count = put_cell(34, wrap_add(cell(34), 1));
                     };
-                    set(70, next)
+                    let cursor = put_cell(70, next);
                 }
             } else {
                 set(70, wrap_add(at, 1))
             };
-            set(71, wrap_sub(cell(71), 1));
-            if cell(71) == 0 && wrap_sub(cell(70), cell(72)) >= threshold {
+            let debt = put_cell(71, wrap_sub(cell(71), 1));
+            if debt == 0 && wrap_sub(cell(70), cell(72)) >= threshold {
                 set(71, 16);
                 set(72, cell(70))
             }
@@ -294,7 +300,7 @@ fn select_masks(path: bytes, base: u64, size: u64, length: u64, sep: u64, nul: u
     set(64, if !all && cell(11) == 0 && cell(23) == 0 { 1 } else { 0 });
     set(65, 10485760);
     let from = if cell(64) == 1 && !invert {
-        sparse_prefix(first, candidates, length, sep, true)
+        sparse_prefix(first, candidates, length, sep, true, false)
     } else {
         first
     };
@@ -466,21 +472,22 @@ fn short_counts() -> unit needs { native, stdin } {
     while cell(48) != 0 && cell(34) < cell(8) {
         let size = cell(48);
         let end = wrap_add(5242880, size);
-        let nul = binary && packed_find(5242880, size, 0) < end;
-        let keep = tail_length(5242880, size, length, separator, nul);
-        if !invert && !nul {
-            let cursor = sparse_prefix(5242880, wrap_sub(size, keep), length, separator, false);
-            let bound = wrap_sub(end, keep);
-            if cursor < bound { count_masks(cursor, wrap_sub(bound, cursor), length, separator, false, false) }
-        } else {
-            count_masks(5242880, wrap_sub(size, keep), length, separator, nul, invert)
+        let keep = tail_length(5242880, size, length, separator, binary);
+        let bound = wrap_sub(end, keep);
+        let cursor = if invert { 5242880 } else {
+            sparse_prefix(5242880, wrap_sub(size, keep), length, separator, false, binary)
+        };
+        if cursor < bound {
+            let rest = wrap_sub(bound, cursor);
+            let nul = binary && packed_find(cursor, rest, 0) < bound;
+            count_masks(cursor, rest, length, separator, nul, invert)
         };
         if cell(34) < cell(8) {
             let last = packed_get(wrap_sub(end, 1));
             let copied = packed_copy(5242880, wrap_sub(end, keep), keep);
             let n = receive(wrap_add(5242880, keep), 131072);
             if n == 0 {
-                if last != separator && (!nul || last != 0) && ((cell(61) == 1) != invert) {
+                if last != separator && (!binary || last != 0) && ((cell(61) == 1) != invert) {
                     set(34, wrap_add(cell(34), 1))
                 };
                 set(48, 0)
