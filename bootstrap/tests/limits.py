@@ -59,7 +59,7 @@ def fixtures(directory):
     ]
     errors = [
         ([data, kit, over], f"invalid or oversized source {SOURCE}"),
-        ([data, kit, app, short], f"combined source too large {SOURCE + 1}"),
+        ([data, kit, app, short], f"combined source too large {SOURCE}"),
         ([short, kit, extra], f"too many tokens {offset}"),
         ([huge], f"output too large {IMAGE}"),
         ([names, duplicate], "duplicate function"),

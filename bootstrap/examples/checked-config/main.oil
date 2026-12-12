@@ -1,0 +1,30 @@
+fn check_port(first: u64, text: bytes, allow_low: bool) -> result {
+    let port = try decimal_port(text, first);
+    if port == 0 { config_error(port_out_of_range(), first) } else {
+        if port < minimum_port(1024, allow_low) {
+            config_error(low_port_denied(), first)
+        } else { ok(port) }
+    }
+}
+
+fn check_config(text: bytes, allow_low: bool) -> result {
+    let first = try value_start(text);
+    let plan = defer(check_port, first);
+    run(plan, text, allow_low)
+}
+
+fn main() -> unit needs { args, native, stderr, stdout } {
+    let allow_low = argc() > 0 && equal(arg(0), "--allow-low");
+    let index = if allow_low { 1 } else { 0 };
+    if argc() != index + 1 {
+        let written = write_error("usage: checked-config [--allow-low] port=NUMBER\n");
+        process_exit(2)
+    };
+    match check_config(arg(index), allow_low) {
+        ok(port) { print(port) }
+        err(cause) {
+            let name = error_message(fx_kind(cause));
+            let stopped = fault_status(name, fx_detail(cause), 1);
+        }
+    }
+}

@@ -1,0 +1,37 @@
+// Match the key one byte at a time so a typo points at the first mismatch.
+fn value_start(text: bytes) -> result {
+    fold i in range(5) with state = ok(0) {
+        let at = try state;
+        if byte_or(text, at, 0) == byte_or("port=", i, 0) {
+            ok(i + 1)
+        } else { config_error(expected_key(), at) }
+    }
+}
+
+fn decimal_port(text: bytes, first: u64) -> result {
+    let size = sat_sub(len(text), first);
+    if size == 0 { config_error(expected_digit(), first) } else {
+        fold i in range(size) with state = ok(0) {
+            let prefix = try state;
+            let at = wrap_add(first, i);
+            let digit = wrap_sub(byte_or(text, at, 0), 48);
+            if digit > 9 { config_error(expected_digit(), at) } else {
+                if i >= 5 { config_error(port_out_of_range(), at) } else {
+                    append_digit(prefix, digit, at)
+                }
+            }
+        }
+    }
+}
+
+fn append_digit(prefix: u64, digit: u64[0..=9], at: u64) -> result {
+    // No further decimal digit fits once the prefix exceeds 65535 / 10.
+    if prefix > 6553 { config_error(port_out_of_range(), at) } else {
+        let next = prefix * 10 + digit;
+        if next > 65535 { config_error(port_out_of_range(), at) } else { ok(next) }
+    }
+}
+
+fn minimum_port(normal: u64[1..=65535], allow_low: bool) -> u64[1..=65535] {
+    if allow_low { 1 } else { normal }
+}

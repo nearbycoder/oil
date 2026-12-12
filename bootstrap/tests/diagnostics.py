@@ -38,7 +38,7 @@ def verify(compiler, folder):
     base = sum(p.stat().st_size + 1 for p in previous)
     for body, token, message, code in [
         ("let x=unbound;", "unbound", "unknown binding", "name"),
-        ("let x=undefined();", "undefined", "unknown or forward function", "name"),
+        ("let x=undefined();", "undefined", "unknown function", "name"),
         ("print(3)", "print", "missing effect", "effect"),
         ("let x=support(1);", "support", "invalid arguments", "check"),
         ("let x=1/0;", "/", "possible division by zero", "range"),

@@ -2,7 +2,7 @@
 
 This is a capability report. A newly accepted feature is progress, so the
 only enforced comparisons are agreement across the checked Linux seeds and
-the three common arithmetic and effect safety checks.
+the shared language features and safety checks listed in COMMON.
 """
 
 import json
@@ -28,7 +28,11 @@ PROBES = {
     "Signed integer": "fn identity(x:i32) -> i32 { x } fn main() -> unit {}",
     "Float": "fn identity(x:f32) -> f32 { x } fn main() -> unit {}",
 }
-COMMON = {"Guarded division": True, "Unguarded division": False, "Undeclared stdout": False}
+COMMON = {
+    "Guarded division": True, "Unguarded division": False, "Undeclared stdout": False,
+    "Sibling import": True, "Forward call": True, "Direct recursion": False,
+    "Range parameter": True, "While loop": True, "Try binding": True,
+}
 
 
 def compilers():

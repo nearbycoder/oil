@@ -1,0 +1,21 @@
+// Each kind identifies one failure. Its detail is a byte offset in the setting.
+fn expected_key() -> u64[1..=4] { 1 }
+fn expected_digit() -> u64[1..=4] { 2 }
+fn port_out_of_range() -> u64[1..=4] { 3 }
+fn low_port_denied() -> u64[1..=4] { 4 }
+
+fn config_error(kind: u64[1..=4], at: u64) -> result {
+    fx_fail(kind, at)
+}
+
+fn error_message(kind: u64) -> bytes {
+    if kind == expected_key() { "ExpectedKey at byte" } else {
+        if kind == expected_digit() { "ExpectedDigit at byte" } else {
+            if kind == port_out_of_range() { "PortOutOfRange at byte" } else {
+                if kind == low_port_denied() { "LowPortDenied at byte" } else {
+                    "UnknownError at byte"
+                }
+            }
+        }
+    }
+}

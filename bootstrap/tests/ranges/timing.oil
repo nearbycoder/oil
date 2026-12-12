@@ -1,0 +1,42 @@
+// The two divisions need independent proofs. Callers know how long
+// a tick can take from the result type alone.
+fn tick_ms(hz: u64[1..=100]) -> u64[10..=1000] {
+    1000 / hz
+}
+
+fn checked_ms(input: u64) -> u64[10..=1000] {
+    if input > 100 {
+        tick_ms(100)
+    } else {
+        if 0 == input { tick_ms(1) } else { tick_ms(input) }
+    }
+}
+
+fn delay(ms: u64[10..=1000], repeat: bool, count: u64[1..=3]) -> u64[10..=3000] {
+    if repeat { ms * count } else { ms }
+}
+
+fn select(r: result) -> u64[1..=3] {
+    match r {
+        ok(v) { (v % 3) + 1 }
+        err(code) { 1 }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    print(checked_ms(0));
+    print(checked_ms(100));
+    print(checked_ms(101));
+    print(1000 / checked_ms(25));
+    print(delay(checked_ms(1), true, select(ok(2))));
+    print(delay(tick_ms(100), false, select(err(1))));
+    let ticks: u64[0..=100] = if true {
+        let inner: u64[1..=2] = 1;
+        inner
+    } else { 3 };
+    // The inferred interval 1..=3 is stronger than the annotation.
+    print(delay(tick_ms(10), true, ticks));
+    for i in range(3) {
+        print(delay(tick_ms(100), true, i + 1))
+    }
+}

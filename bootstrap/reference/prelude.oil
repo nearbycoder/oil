@@ -8,6 +8,14 @@ extern fn redirect(path: bytes, dest: u64) -> u64 needs { native, fs };
 extern fn fault(message: bytes, offset: u64) -> u64 needs { native };
 extern fn exit_status(status: u64) -> u64 needs { native };
 extern fn try_input(path: bytes) -> u64 needs { native, fs };
+extern fn bytes_from_cells(start: u64, length: u64) -> bytes needs { native };
+extern fn file_mode(path: bytes, output: u64, follow: bool) -> u64 needs { native, fs };
+
+// The compiler uses only the mode field to check imports.
+fn file_info(path: bytes, output: u64, follow: bool) -> result needs { native, fs } {
+    let code = file_mode(path, output, follow);
+    if code == 0 { ok(0) } else { err(code) }
+}
 
 fn process_exit(status: u64) -> unit needs { native } {
     let ignored = exit_status(status);

@@ -1,0 +1,42 @@
+// The final decimal digits record the evaluation order of the two operands.
+fn mark(digit: u64) -> u64 needs { native } {
+    let saved = put_cell(50, wrap_add(wrap_mul(cell(50), 10), digit));
+    digit
+}
+
+fn parity(n: u64) -> bool {
+    fold i in range(n) with b = true { b == (i < 2) }
+}
+
+fn main() -> unit needs { native, stdout } {
+    print(if mark(1) < mark(2) { 10 } else { 11 });
+    print(if mark(3) == if true { let side = mark(4); 3 } else { 3 } { 20 } else { 21 });
+    print(if mark(5) > 0 || mark(9) == 1 { 30 } else { 31 });
+    print(if mark(6) == 0 && mark(9) < 1 { 41 } else { 40 });
+    print(if mark(7) > 0 && mark(8) < 10 { 50 } else { 51 });
+    print(if false || mark(9) == 9 { 60 } else { 61 });
+    print(cell(50));
+
+    // Reuse parser slots between direct, negated and nested tests.
+    let test = cell(50) != 0;
+    print(if test { 70 } else { 71 });
+    print(if !(cell(50) == 0) { 80 } else { 81 });
+    print(if (cell(50) > 1) == test { 90 } else { 91 });
+    print(if if test { cell(50) > 1 } else { false } { 100 } else { 101 });
+    print(if parity(0) && !parity(3) && parity(4) { 110 } else { 111 });
+    print(fold i in range(200) with sum = 0 {
+        if i < 100 { wrap_add(sum, 3) } else { wrap_add(sum, 1) }
+    });
+
+    let reset = put_cell(0, 0);
+    while cell(0) < 7 { let next = put_cell(0, wrap_add(cell(0), 1)); };
+    print(cell(0));
+    let low = put_cell(4095, 41);
+    let high = put_cell(4096, 42);
+    let last = put_cell(4194303, 43);
+    print(cell(4095));
+    print(cell(4096));
+    print(cell(4194303));
+    // A known constant index still has observable work before the load.
+    print(cell(if test { let side = put_cell(4095, 44); 4095 } else { 4095 }))
+}

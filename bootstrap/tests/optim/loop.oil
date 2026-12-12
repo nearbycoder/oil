@@ -1,0 +1,10 @@
+// Each group of 256 takes the first branch 137 times and the second 119 times.
+fn count(n: u64) -> u64 {
+    fold i in range(n) with total = 0 {
+        if (i & 255) < 137 { wrap_add(total, 3) } else { wrap_add(total, 1) }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    print(count(8388608))
+}

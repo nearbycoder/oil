@@ -18,10 +18,14 @@ cmp ./oil ./second
 ./demo test
 ```
 
-Pass one or more source files in declaration order, for example
+Pass one or more source files, for example
 `./oil build ui.oil counter.oil -o counter`. The compiler inserts a newline
-between inputs and shares one namespace. Locations are byte offsets in
-that combined input. The output file must be new. Command-line builds use exclusive creation,
+between inputs and shares one namespace. Functions may call later declarations.
+The checker rejects direct and indirect recursion. A leading
+[`use math;`](tests/imports/) resolves a sibling file named `math.oil` once
+in file mode. Imports require trusted directories, paths up to 4,095 bytes
+and at most 2,048 source files. Standard input takes a single bundled program.
+Locations include byte offsets in the combined input. The output file must be new. Command-line builds use exclusive creation,
 mode 0755 subject to umask. With no arguments the compiler reads stdin and
 writes a binary to stdout. Invalid programs exit 2 before output creation.
 An I/O error while writing can leave a partial file.
@@ -98,13 +102,17 @@ The self-build requires only a seed, Oil source and a Linux kernel.
 
 ## Implementation boundaries
 
-* Supports earlier function declarations, immutable bindings, u64, bool,
+* Supports forward calls, immutable bindings, u64, bool,
   NUL-free byte strings, checked binary slices, if/else, while and range loops, folds, capabilities and a
   parameterless unit main. Calls are checked for arity, types and effects.
   [Integer bounds](bounds.oil) propagate through immutable locals, both
   arms of `if` and `match`, and the exclusive limit of a range. A fold's
   changing accumulator has no implied bound from its initial value. Use
   explicit wrap or saturating operations where range proofs are unavailable.
+* [Inclusive ranges](tests/ranges/) such as `u64[1..=100]` restrict parameters,
+  returns and local bindings. Direct integer comparisons narrow the range
+  in the two branches. A program may have up to 8,192 restricted parameter
+  and return annotations. Local annotations do not consume this budget.
 * [While loops](while.oil) re-evaluate a boolean before each iteration.
   `while cell(0) == 0 { handle_event() };` continues until the handler
   changes the flag. The condition and body both require their declared
@@ -144,23 +152,25 @@ The self-build requires only a seed, Oil source and a Linux kernel.
   generators support smaller subsets. The compiler itself runs on Linux
   x64 and ARM64.
 * This is the self-hosting subset of Oil. The original toolchain still
-  supplies the full range checker, module loader, records, native extensions,
+  supplies records, full-width results, native extensions,
   web playground, evaluator, agent server and Wasm target. The general CLI
   programs under [tools](../tools) still depend on C and third-party libraries.
+
 ## Deferred effects
 
 [The executable example](effects.oil) separates a description of work from
-the point that supplies its service. The shape draws on the success, error
+the point that supplies its services. The shape draws on the success, error
 and requirement channels in [Effect](https://effect.website/docs/v3/getting-started/the-effect-type).
 No JavaScript runtime or Effect library is involved.
 
 * `defer(handler, input)` captures a u64 input. A handler accepts that input
-  and one service (bool, bytes or u64), returns a result and declares its
+  and [one or two services](tests/services/) (bool, bytes or u64), returns a result and declares its
   capabilities. Evaluating the input itself is eager.
 * `and_then(plan, next)` feeds successes to another handler.
   `recover(plan, fallback)` handles errors. Other outcomes pass through.
   Plans are immutable, local, statically resolved sequences of up to 32 steps.
-* `run(plan, service)` checks the service type and requires the union of all
+* `run(plan, service)` or `run(plan, first, second)` checks the service types
+  in order and requires the union of all
   handler capabilities. It runs synchronously and returns a result.
   Match both `ok(value)` and `err(code)` with equal branch types. The
   bootstrap representation reserves one tag bit. Payloads must be proven
@@ -171,10 +181,17 @@ No JavaScript runtime or Effect library is involved.
   must produce the same type on every iteration. To preserve the first
   error, handle the success path and return `err(code)` in the error arm.
 
-The initial implementation has one service per plan, numeric errors,
-and no scheduler, asynchronous cancellation or background fibers.
+* [`let value = try operation();`](tests/try/) propagates a numeric error
+  out of the innermost result-valued block. The [configuration example](examples/checked-config/)
+  combines early returns with two services and checked port numbers.
+
+Use [task groups](lib/tasks/), [bounded channels](lib/channel/) and
+[races](lib/effect/) for cooperative scheduling. The [workers example](examples/workers/)
+shows backpressure and cancellation. Blocking I/O stops the whole group.
+
 Use the self-hosted compiler for these operators. The older playground
 does not implement them.
+
 ## Byte I/O
 
 `read_byte()` returns values 0 through 255 or 256 at EOF. `emit_byte(n)`

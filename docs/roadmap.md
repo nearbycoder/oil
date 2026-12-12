@@ -106,7 +106,7 @@ the measurements and remaining gaps for the general commands.
 - [x] 75. Add a cancellation model and catch a callback delivered after cancellation.
 - [x] 76. Test retry budgets against a deterministic service that fails the first N calls.
 - [x] 77. Track resource release and catch duplicate closes and leaks during error recovery.
-- [ ] 78. Let a deferred plan require two independently typed services and diagnose omissions statically.
+- [x] 78. Let a deferred plan require two independently typed services and diagnose omissions statically.
 - [x] 79. Add a deadline combinator driven by an injected clock and test success at the boundary.
 - [ ] 80. Reject replay tokens for incompatible model revisions with a clear version diagnostic.
 

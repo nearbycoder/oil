@@ -1,0 +1,58 @@
+// The input is captured once. Each run supplies a fresh destination and policy.
+fn request() -> u64 needs { stdout } {
+    print("request");
+    41
+}
+
+fn destination() -> bytes needs { stdout } {
+    print("destination");
+    "north"
+}
+
+fn enabled() -> bool needs { stdout } {
+    print("policy");
+    true
+}
+
+fn authorize(n: u64, name: bytes, allowed: bool) -> result needs { stdout } {
+    write("check ");
+    print(name);
+    if allowed { ok(n & 65535) } else { err(7) }
+}
+
+fn deliver(n: u64, name: bytes, allowed: bool) -> result needs { stdout } {
+    write("deliver ");
+    print(name);
+    if allowed { ok((n & 65535) + 1) } else { err(8) }
+}
+
+fn fallback(code: u64, name: bytes, allowed: bool) -> result needs { stdout } {
+    write("recover ");
+    print(name);
+    if allowed { err(9) } else { ok(code & 65535) }
+}
+
+fn digits(n: u64, tens: u64, ones: u64) -> result {
+    ok((n & 65535) + (tens & 255) * 10 + (ones & 255))
+}
+
+fn show(label: bytes, outcome: result) -> unit needs { stdout } {
+    write(label);
+    match outcome {
+        ok(n) { print(n) }
+        err(code) { write("error "); print(code) }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    let pending = defer(authorize, request());
+    let send = and_then(pending, deliver);
+    let safe = recover(send, fallback);
+    print("ready");
+    show("sent ", run(safe, destination(), enabled()));
+    show("recovered ", run(safe, "south", false));
+    show("unhandled ", run(send, "west", false));
+    // The same type in both slots still represents two positional values.
+    let pair = and_then(defer(digits, 0), digits);
+    show("digits ", run(pair, 2, 3))
+}

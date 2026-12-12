@@ -1,0 +1,57 @@
+// Each service call prints exactly once. A bad price skips the service.
+fn half_price(cents: u64, eligible: bool) -> result needs { stdout } {
+    write("discount ");
+    if eligible { ok(cents / 2) } else { err(7) }
+}
+
+fn checkout(price: result, eligible: bool) -> result needs { stdout } {
+    let cents = try price;
+    let amount = try run(defer(half_price, cents), eligible);
+    write("paid ");
+    ok(amount)
+}
+
+// The error exits just the selected arm. This function still returns a u64.
+fn recover_price(use_quote: bool, quote: result) -> u64 {
+    let selected = if use_quote {
+        let price = try quote;
+        ok(price)
+    } else {
+        ok(0)
+    };
+    match selected {
+        ok(price) { price }
+        err(code) { code + 1 }
+    }
+}
+
+// A failed iteration passes its error to the next iteration.
+fn scan() -> result needs { stdout } {
+    fold i in range(3) with state = ok(5) {
+        write("visit ");
+        write(i);
+        write(" ");
+        let previous = try state;
+        let value = try if i == 1 { err(9) } else { ok(previous) };
+        write("keep ");
+        ok(value)
+    }
+}
+
+fn report(status: result) -> unit needs { stdout } {
+    match status {
+        ok(value) { write("ok "); print(value) }
+        err(code) { write("err "); print(code) }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    report(checkout(ok(84), true));
+    report(checkout(err(0), true));
+    report(checkout(ok(84), false));
+    report(checkout(err(9223372036854775807), false));
+    print(recover_price(true, err(40)));
+    print(recover_price(true, ok(9223372036854775807)));
+    print(recover_price(false, err(1)));
+    report(scan())
+}

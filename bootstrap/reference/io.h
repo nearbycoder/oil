@@ -23,6 +23,30 @@ static o_num o_is_arm64(void) {
 #endif
 }
 static o_num slots[4194304];
+static o_bytes o_bytes_from_cells(o_num start, o_num length) {
+    static unsigned char strings[8388608];
+    static size_t used;
+    if (start > 4194304 || length > 4194304 - start || length >= sizeof strings - used)
+        o_fail("invalid string range");
+    unsigned char *p = strings + used;
+    for (o_num i = 0; i < length; ++i) {
+        o_num c = slots[start + i];
+        if (!c || c > 255) o_fail("invalid string byte");
+        p[i] = c;
+    }
+    used += length + 1;
+    return (o_bytes){p, length};
+}
+static o_num o_file_mode(o_bytes path, o_num output, o_bool follow) {
+    if (output >= 4194304 || memchr(path.p, 0, path.n)) return EINVAL;
+    char *p = strndup((const char *)path.p, path.n);
+    if (!p) return ENOMEM;
+    struct stat info;
+    int error = (follow ? stat(p, &info) : lstat(p, &info)) ? errno : 0;
+    free(p);
+    if (!error) slots[output] = info.st_mode;
+    return error;
+}
 static o_num o_cell(o_num i) {
     if (i >= 4194304) o_fail("index out of bounds");
     return slots[i];
