@@ -246,11 +246,11 @@ for (const m of metrics.keys()) {
 }
 
 import { suites, requestedStudy } from "../site/studies.mjs";
-assert.equal(suites.length, 52);
+assert.equal(suites.length, 58);
 assert.equal(suites[0].id, "pure");
 for (const key of ["label", "id", "file"])
   assert.equal(new Set(suites.map((s) => s[key])).size, suites.length);
-assert.equal(suites.filter(({ id }) => id.startsWith("pure")).length, 25);
+assert.equal(suites.filter(({ id }) => id.startsWith("pure")).length, 28);
 const latestPipes = read("bench/results/streams.json");
 const latestPure = read("bench/results/freestanding.json");
 const oilImages = new Map();

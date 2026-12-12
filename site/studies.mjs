@@ -1,17 +1,33 @@
 // Every chart is one recorded run. Retain exact source revisions when
 // the current tree has moved on, including the freestanding compiler.
 export const suites = [
-  ...["./freestanding.json", "./freestanding-language-2.json", "./freestanding-language-1.json"].map((file, i) => ({
+  ...["./freestanding.json", "./freestanding-values-2.json", "./freestanding-values-1.json"].map((file, i) => ({
     id: i === 0 ? "pure" : "pure-run-" + (3 - i),
     label: "Pure Oil · " + (3 - i),
+    file,
+    source: "7d582fcc47c9f3654b26102ba0b86a703953107e/bootstrap/tools",
+    scope:
+      "Self-hosted Oil, Blood and native tools on the same inputs. Oil matched 735 cases on x64 and emulated ARM64. Run " + (3 - i) + " of 3.",
+  })),
+  ...["./streams.json", "./streams-values-2.json", "./streams-values-1.json"].map((file, i) => ({
+    id: i === 0 ? "streams" : "streams-run-" + (3 - i),
+    label: "GNU pipes · " + (3 - i),
+    file,
+    source: "7d582fcc47c9f3654b26102ba0b86a703953107e/bootstrap/tools",
+    scope:
+      "Seven Oil commands and GNU coreutils on 65,537 lines of piped input. The pinned Blood tools cover other commands. Run " + (3 - i) + " of 3.",
+  })),
+  ...["./freestanding-language-3.json", "./freestanding-language-2.json", "./freestanding-language-1.json"].map((file, i) => ({
+    id: "pure-language-" + (3 - i),
+    label: "Before records · " + (3 - i),
     file,
     source: "0a601d12e49d5dbe08aec7f9464b38ed13d37e15/bootstrap/tools",
     scope:
       "Self-hosted Oil, Blood and native tools on the same inputs. Oil matched 735 cases on x64 and emulated ARM64. Run " + (3 - i) + " of 3.",
   })),
-  ...["./streams.json", "./streams-language-2.json", "./streams-language-1.json"].map((file, i) => ({
-    id: i === 0 ? "streams" : "streams-run-" + (3 - i),
-    label: "GNU pipes · " + (3 - i),
+  ...["./streams-language-3.json", "./streams-language-2.json", "./streams-language-1.json"].map((file, i) => ({
+    id: "streams-language-" + (3 - i),
+    label: "Pipes before records · " + (3 - i),
     file,
     source: "0a601d12e49d5dbe08aec7f9464b38ed13d37e15/bootstrap/tools",
     scope:
