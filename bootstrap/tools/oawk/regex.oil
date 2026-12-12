@@ -74,25 +74,47 @@ fn ar_pattern(pattern: u64, width: u64) -> bool needs { native } {
     same
 }
 
+// A partial earlier separator at the end of an input page can supersede
+// a completed match. Remember the earliest such start across all paths.
+fn ar_defer(start: u64) -> unit needs { native } {
+    if start < cell(3410026) { ar_put(3410026, start) }
+}
+
+fn ar_pending() -> bool needs { native } {
+    ar_error() == 0 && cell(3410026) != ar_none() && cell(3410026) <= cell(3410100)
+}
+
+// Literal separators use a cached KMP failure table instead of the NFA.
+// A mismatch retains the longest prefix that is also a suffix.
+fn ar_prefix(c: u64) -> unit needs { native } {
+    while cell(3410018) != 0 && !ar_equivalent(c, cell(wrap_add(3420000, cell(3410018)))) {
+        ar_put(3410018, cell(wrap_add(3410999, cell(3410018))))
+    };
+    if ar_equivalent(c, cell(wrap_add(3420000, cell(3410018)))) { ar_inc(3410018) }
+}
+
 fn ar_literal(first: u64, length: u64, width: u64, offset: u64) -> unit needs { native } {
-    ar_put(3410014, 1);
+    if cell(3410014) == 0 {
+        ar_put(3411000, 0);
+        ar_put(3410018, 0);
+        for i in range(sat_sub(width, 1)) {
+            ar_prefix(cell(wrap_add(3420001, i)));
+            ar_put(wrap_add(3411001, i), cell(3410018))
+        };
+        ar_put(3410014, 1)
+    };
     ar_put(3410017, offset);
-    if width <= wrap_sub(length, offset) {
-        let limit = wrap_sub(length, width);
-        while cell(3410017) <= limit && cell(3410100) == ar_none() {
-            let at = cell(3410017);
-            let begin = wrap_add(first, at);
-            ar_put(3410018, 0);
-            while cell(3410018) < width &&
-                ar_equivalent(cell(wrap_add(begin, cell(3410018))), cell(wrap_add(3420000, cell(3410018)))) {
-                ar_inc(3410018)
-            };
-            if cell(3410018) == width {
-                ar_put(3410100, at);
-                ar_put(3410101, wrap_add(at, width))
-            };
-            ar_inc(3410017)
-        }
+    ar_put(3410018, 0);
+    while cell(3410017) < length && cell(3410018) < width {
+        ar_prefix(cell(wrap_add(first, cell(3410017))));
+        ar_inc(3410017)
+    };
+    let start = wrap_sub(cell(3410017), cell(3410018));
+    if cell(3410018) == width {
+        ar_put(3410100, start);
+        ar_put(3410101, cell(3410017))
+    } else {
+        if cell(3410018) != 0 { ar_defer(start) }
     }
 }
 
@@ -413,6 +435,10 @@ fn ar_transition(thread: u64, pc: u64, c: u64, pos: u64, length: u64) -> unit ne
     let v = cell(wrap_add(pc, 1));
     let next = wrap_add(pc, 2);
     let target = wrap_add(pc, v);
+    if pos == length {
+        let start = cell(wrap_add(thread, 1));
+        if (op <= 3 && start < pos) || op == 5 { ar_defer(start) }
+    };
     if op <= 3 {
         if c <= 255 && ar_consume(op, v, c) { ar_advance(thread, next) } else { ar_drop() }
     };
@@ -487,6 +513,7 @@ fn ar_search(first: u64, length: u64, offset: u64) -> unit needs { native } {
 fn ar_match(first: u64, length: u64, pattern: u64, width: u64, offset: u64) -> bool needs { native } {
     ar_put(3410000, 0);
     ar_put(3410100, ar_none());
+    ar_put(3410026, ar_none());
     if !ar_span(first, length) || !ar_span(pattern, width) || offset > length {
         ar_fail(1)
     } else {

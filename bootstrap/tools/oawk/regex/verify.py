@@ -35,12 +35,29 @@ def compare(command, cases):
     rows = run(*command, *args).splitlines()
     assert len(ref) == len(cases) == len(rows)
     for case, expected, line in zip(cases, ref, rows):
-        error, count, *spans = line.decode().split()
+        pending, error, count, *spans = line.decode().split()
         assert error == "0", (case, line)
         assert not spans or len(spans) == int(count) + 1, (case, line)
         actual = {str(i): span for i, span in enumerate(spans) if span != "-"}
         wanted = dict(s.split("=") for s in expected.decode().split())
         assert actual == wanted, (case, actual, wanted)
+
+
+def streaming(command):
+    # Partial and extendable separators versus complete, unambiguous matches.
+    table = [
+        ("abc", "bc", 0), ("ab", "bc", 1), ("ab", "abc", 1),
+        ("xy", "abc", 0), ("aaaab", "aaabc", 1), ("aaaabc", "aaabc", 0),
+        ("a", "a|ab", 1), ("ab", "a|ab", 0), ("a", "a+", 1),
+        ("ab", "a+", 0), ("abc", "c$", 1), ("abc", "$", 1),
+        ("ab", "ab|abc", 1), ("ab", "a|b+", 0), ("a", "ab|$", 1),
+        ("abcd", "abcde|b", 1), ("abcdf", "abcde|b", 0),
+        ("", "abc", 0), ("", "", 0), ("", "^$", 1),
+    ]
+    args = [x for text, pattern, _ in table for x in (text, pattern, "0", "0")]
+    lines = run(*command, *args).splitlines()
+    for case, line in zip(table, lines, strict=True):
+        assert line.split()[:2] == [str(case[2]).encode(), b"0"], (case, line)
 
 
 def cases():
@@ -96,6 +113,7 @@ def verify():
             run(*runner, seed, "build", HERE.parent / "regex.oil",
                 HERE / "driver.oil", "-o", binary)
             compare([*runner, binary], cases())
+            streaming([*runner, binary])
             print(f"{len(cases())} GNU awk matches checked on Linux {host}")
 
 

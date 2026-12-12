@@ -14,6 +14,8 @@ fn main() -> unit needs { args, native, stdout } {
         let offset = wrap_sub(byte_or(arg(wrap_add(at, 2)), 0, 48), 48);
         ar_ignorecase(equal(arg(wrap_add(at, 3)), "1"));
         let found = ar_match(0, n, 200000, width, offset);
+        write(if ar_pending() { 1 } else { 0 });
+        write(" ");
         write(ar_error());
         write(" ");
         write(ar_count());
