@@ -13,6 +13,9 @@ stage=usage
 command=
 host=
 snapshot=
+baseline=
+reason=
+count=0
 must_use=false
 strict_borrows=false
 status=rejected
@@ -36,8 +39,9 @@ finish() {
     fi
     if [[ -n $snapshot ]]; then printf ',"snapshot":"%s"' "$snapshot"; fi
     if [[ -n ${2:-} ]]; then printf ',"message":"%s"' "$2"; fi
+    if [[ -n $reason ]]; then printf ',"reason":"%s","appliedEdits":%d' "$reason" "$count"; fi
     if [[ -n $tmp && -x $tmp/gate ]]; then
-        for field in diagnosis before remaining after membership; do
+        for field in diagnosis baseline before remaining after membership; do
             if [[ -s $tmp/$field ]] && "$tmp/gate" json <"$tmp/$field"; then
                 printf ',"%s":%s' "$field" "$(<"$tmp/$field")"
             fi
@@ -55,7 +59,8 @@ trap 'fail "driver failure"' ERR
 if [[ $# == 1 && $1 == --help ]]; then
     echo 'Usage: oheal diagnose PROJECT [CHECKS]'
     echo '       oheal repair PROJECT --snapshot SHA256 -o NEW_PATCH [CHECKS] [--max-edits 0..64] [--timeout 1..86400]'
-    echo 'Checks: [--must-use] [--strict-borrows] (repeat the same checks on repair)'
+    echo 'Checks: [--must-use] [--strict-borrows] [--baseline FILE] (repeat the same checks on repair)'
+    echo 'A baseline is a previous successful full oproject test report.'
     exit 0
 fi
 [[ $# -ge 2 && -n $2 && ( $1 == diagnose || $1 == repair ) ]] || fail 'expected diagnose or repair and a project'
@@ -74,6 +79,12 @@ while (( $# )); do
         --strict-borrows)
             [[ $strict_borrows == false ]] || fail 'duplicate --strict-borrows'
             strict_borrows=true; shift; continue ;;
+        --baseline)
+            [[ -z $baseline && -n ${2:-} && $2 != -* && -f $2 && ! -L $2 ]] ||
+                fail 'expected one regular test baseline file'
+            baseline=$2
+            if [[ $baseline != /* ]]; then baseline=$PWD/$baseline; fi
+            shift 2; continue ;;
     esac
     [[ $command == repair ]] || fail 'unexpected argument'
     case $1 in
@@ -178,9 +189,17 @@ stage=snapshot
 # Names in the fingerprint are fixed, independent of the checkout or TMPDIR.
 (cd "$tools" && "${sha[@]}" oheal/oheal oproject/oproject) >drivers
 printf '%s\n' "${seed_check[@]}" >>drivers
+if [[ -n $baseline ]]; then
+    ./gate save <"$baseline" >prior || fail 'cannot capture test baseline (8 MiB maximum)'
+    "${sha[@]}" prior >>drivers
+fi
 fingerprint=$("${sha[@]}" drivers seed opack guard orepair gate suite input | "${sha[@]}")
 snapshot=${fingerprint%% *}
 [[ $command == diagnose || $expected == "$snapshot" ]] || fail 'stale snapshot'
+
+fresh_baseline() {
+    [[ -z $baseline ]] || { [[ -f $baseline && ! -L $baseline ]] && cmp -s "$tmp/prior" "$baseline"; }
+}
 
 # The guard reads opack-relative names in a. Both work and a address the
 # candidate as ../b/NAME so that checks, proposals and replay agree exactly.
@@ -188,32 +207,68 @@ snapshot=${fingerprint%% *}
 original=$(<id)
 cp a/Oil.pack b/
 cd work
-count=0
 journal=()
 replay() {
     (cd ../a && ../guard report "$original" "$1" "$count" ../work/proposal ../work/check \
         ${journal[@]+"${journal[@]}"} "${copies[@]}" "${sources[@]}")
 }
+# Require prior tests in the locked original, even when it cannot compile.
+# Exact membership below then carries that requirement through the repair.
+check_baseline() {
+    local result=0 success=true
+    stage=baseline
+    (cd ../a && ../suite baseline ../prior "${seed_check[@]:2}" "${sources[@]}") >comparison || result=$?
+    case $result in
+        0) ;;
+        1) success=false ;;
+        3) fail 'test baseline requires --must-use' ;;
+        4) fail 'test baseline requires --strict-borrows' ;;
+        *) fail 'cannot compare tests with a successful full oproject test report' ;;
+    esac
+    ../gate baseline "$success" <comparison || fail 'invalid test baseline comparison'
+    mv comparison ../baseline
+    [[ $success == true ]] || fail 'required tests are missing or no longer runnable'
+    stage=diagnose
+}
+
+# A refused proposal has no replay report. Ask the seed for a fresh
+# diagnostic using public relative names, never the private ../b paths.
+refused() {
+    local result=0
+    if reason=$(../gate rejection <"$2") && [[ $rc == 2 ]]; then
+        (cd ../b && ../seed "${seed_check[@]}" --detail "${sources[@]}") >direct || result=$?
+        if [[ $result == 2 ]] && ../gate diagnostic <direct; then mv direct ../remaining; fi
+    fi
+    fail "$1"
+}
+
 stage=diagnose
 while :; do
     key=$(../orepair snapshot "${copies[@]}") || fail 'cannot snapshot working files'
     rc=0
     ../seed "${seed_check[@]}" --detail "${copies[@]}" >check || rc=$?
     [[ $rc == 0 || $rc == 2 ]] || fail 'compiler failed'
-    ../orepair propose "$key" "${copies[@]}" <check >proposal || fail 'proposal rejected'
+    ../orepair propose "$key" "${copies[@]}" <check >proposal || refused 'proposal rejected' proposal
     action=apply
     if [[ $command == diagnose || $count == "$budget" ]]; then action=stop; fi
-    index=$(../guard step "$key" "$action" check "${copies[@]}" <proposal) || fail 'invalid repair step'
+    ../guard step "$key" "$action" check "${copies[@]}" <proposal >slot || refused 'invalid repair step' slot
+    index=$(<slot)
     if (( count == 0 )); then
         replay 0 >../diagnosis || fail 'cannot verify diagnosis'
         kind=$(../gate diagnose "$original" "$original" <../diagnosis) || fail 'inconsistent diagnosis'
+        if [[ -n $baseline ]]; then check_baseline; fi
         if [[ $command == diagnose ]]; then
             cd ..
             fresh "$project" || fail 'project changed during diagnosis'
+            fresh_baseline || fail 'test baseline changed during diagnosis'
             status=$kind
             finish 0
         fi
-        if [[ $kind == unsupported ]]; then status=$kind; finish 1 'unsupported diagnostic'; fi
+        if [[ $kind == unsupported ]]; then
+            reason=$(../gate reason <../diagnosis) || fail 'invalid diagnostic reason'
+            status=$kind
+            finish 1 'unsupported diagnostic'
+        fi
         stage=before
         result=0
         "$oproject" test ../a --locked --timeout "$timeout" "${seed_check[@]:2}" >../before || result=$?
@@ -250,6 +305,7 @@ stage=repair
 kind=$(./gate repair "$original" "${candidate%% *}" <fix) || fail 'invalid repair report or candidate snapshot'
 if [[ $kind != repaired ]]; then
     ./gate remaining <fix >remaining
+    reason=$(./gate reason <fix) || fail 'invalid repair reason'
     status=$kind
     finish 1 'no complete repair'
 fi
@@ -275,6 +331,7 @@ publish=$(mktemp -d "$parent.oheal.XXXXXXXX")
 cp patch "$publish/patch"
 digest=$("${sha[@]}" <"$publish/patch")
 patch_sha=${digest%% *}
+fresh_baseline || fail 'test baseline changed during repair'
 [[ $root -ef $project ]] && fresh "$project" || fail 'project changed during repair'
 stage=publish
 link "$publish/patch" "$output" || fail 'cannot publish new patch'

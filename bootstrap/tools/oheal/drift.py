@@ -91,6 +91,9 @@ else:
         original_app = Path(os.environ["TEST_PROJECT"])
         change(original_app / "Oil.pack", b"root counter", b"root counter # changed")
         relock(original_app)
+    if attack == "baseline":
+        with Path(os.environ["TEST_BASELINE"]).open("ab") as out:
+            out.write(b"\n")
     if attack == "race":
         with open(os.environ["TEST_OUTPUT"], "xb") as out:
             out.write(b"taken")

@@ -110,13 +110,33 @@ fn project(before: bool, host: bytes) -> unit needs { native, stdout, args } {
     }
 }
 
-// The candidate's successful report is the only real baseline available.
-// Compare it backwards against the original declarations. In that direction
-// 'added' means a test was dropped by the repair. Require an exact match.
-fn membership() -> unit needs { native } {
+// A saved baseline permits new tests in the locked input. The candidate
+// report is compared backwards against that input and must match exactly.
+fn comparison(exact: bool, success: bool) -> unit needs { native } {
     let n = checked(json_uint(128, member(1, "required")));
-    require(flag(1, "ok") && n > 0 && n == checked(json_uint(128, member(1, "discovered"))) &&
-        count(1, "missing") == 0 && count(1, "added") == 0)
+    let current = checked(json_uint(128, member(1, "discovered")));
+    let missing = count(1, "missing");
+    let added = count(1, "added");
+    require(flag(1, "ok") == success && success == (missing == 0) && n > 0 &&
+        missing <= n && added <= current && wrap_sub(n, missing) == wrap_sub(current, added) &&
+        (!exact || added == 0))
+}
+
+// Only a short reason code crosses into the driver's failure envelope.
+// Never include a partial journal or a proposed edit from a failed helper.
+fn reason(rejected: bool) -> unit needs { native, stdout } {
+    if rejected {
+        require(text(1, "schema", "oil.repair.v1") && text(1, "status", "rejected") &&
+            count(1, "edits") == 0)
+    } else {
+        require(text(1, "schema", "oil.fix.v1") && !flag(1, "ok"))
+    };
+    let n = checked(json_decode(128, member(1, "reason"), 24000000, 64));
+    require(n > 0 && fold i in range(n) with valid = true {
+        let c = packed_get(wrap_add(24000000, i));
+        valid && (c == 95 || (c >= 97 && c <= 122))
+    });
+    require(checked(packed_write(24000000, n)) == n)
 }
 
 fn classify(original: bytes, candidate: bytes, diagnostic: bool) -> unit needs { native, stdout } {
@@ -161,13 +181,23 @@ fn main() -> unit needs { native, stdin, stdout, args, fs } {
     let mode = arg(0);
     if equal(mode, "files") { files(); process_exit(0) };
     read_input();
+    // Preserve the exact bytes (including formatting) for the snapshot.
+    if equal(mode, "save") {
+        require(checked(packed_write(15000000, cell(0))) == cell(0));
+        process_exit(0)
+    };
     if equal(mode, "frame") { frame(arg(1)); process_exit(0) };
     read_object();
     if equal(mode, "json") { process_exit(0) };
+    if equal(mode, "diagnostic") { let issue = first_issue(1); process_exit(0) };
+    if equal(mode, "reason") || equal(mode, "rejection") {
+        reason(equal(mode, "rejection")); process_exit(0)
+    };
+    if equal(mode, "baseline") { comparison(false, requested(arg(1))); process_exit(0) };
     if equal(mode, "before") || equal(mode, "after") {
         project(equal(mode, "before"), arg(1))
     } else { if equal(mode, "membership") {
-        membership()
+        comparison(true, true)
     } else { if equal(mode, "remaining") {
         emit_object(member(1, "remaining"))
     } else {

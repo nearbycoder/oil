@@ -132,10 +132,10 @@ def source_id(sources):
     return digest(b"".join(p.encode() + b"\0" + raw + b"\0" for p, raw in sources.items()))
 
 
-def replay(app, token, paths, expected, edits, flags=()):
+def replay(app, token, paths, expected, edits, flags=(), baseline=()):
     output = WORK / (app.name + ".diff")
     data = heal(app, "repair", "--snapshot", token, "-o", output.name, "--max-edits", str(edits),
-                *flags, "--timeout", "3", stage="publish")
+                *flags, *baseline, "--timeout", "3", stage="publish")
     assert data["status"] == "repaired" and data["snapshot"] == token
     assert data["patchSha256"] == digest(output.read_bytes())
     assert data["before"] == json.loads(run(PROJECT, "test", app, "--locked", *flags, "--timeout", "3", code=2))
@@ -166,6 +166,11 @@ def replay(app, token, paths, expected, edits, flags=()):
     assert json.loads(run(PROJECT, "check", applied, "--locked", *flags))["ok"]
     after = json.loads(run(PROJECT, "test", applied, "--locked", *flags, "--timeout", "3"))
     assert data["after"] == after and after["locked"]
+    if baseline:
+        guarded = json.loads(run(PROJECT, "test", applied, "--locked", *baseline, *flags))
+        assert guarded.pop("baseline") == data["baseline"] and guarded == after
+    else:
+        assert "baseline" not in data
     if flags:
         assert data["before"]["checks"] == dict(data["checks"], verified=False)
         assert after["checks"] == dict(data["checks"], verified=True)
@@ -192,7 +197,113 @@ def example():
     for limit in ("0", "3"):
         partial = reject(app, token, "repair", "--max-edits", limit, code=1)
         assert partial["status"] == "budget" and not partial["remaining"]["ok"] and "after" not in partial
+        assert partial["reason"] == "edit_limit" and partial["appliedEdits"] == int(limit)
     return app, token
+
+
+def private_dependencies():
+    # A transitive import and package edge. Both modules declare private
+    # edge(), but only the left one takes a width. Keep the root unchanged
+    # throughout the edits, including the run with a wrong, well-typed width.
+    app = shutil.copytree(ROOT / "examples/tiles", WORK / "tiles")
+    paths = ("src/left.oil", "src/right.oil", MAIN)
+    left, right, main = paths
+    (app / "Oil.pack").write_text(
+        "root map\npackage map\ndep end\nsource src/main.oil\n"
+        "package end\ndep start\nsource src/right.oil\npackage start\nsource src/left.oil\n")
+    sources = {p: (app / p).read_bytes() for p in paths}
+    sources[main] = sources[main].replace(b"use left;\n", b"")
+    sources[left] += b"\nfn test_floor()->bool{first_tile(63)==0}\n"
+    sources[right] = b"use left;\n" + sources[right]
+    for p in paths:
+        (app / p).write_bytes(sources[p])
+    relock(app)
+    saved = WORK / "previous full suite.json"
+    saved.write_bytes(run(PROJECT, "test", app, "--locked", *BOTH))
+    baseline = ("--baseline", saved.name)
+    options = (*baseline, *BOTH)
+
+    sources[left] = (sources[left].replace(b"edge(pixel: u64)", b"edge(pixel: u64, width: u8)")
+                     .replace(b"pixel / 64", b"if width == 0 { 0 } else { pixel / width }")
+                     .replace(b"edge(pixel)", b"edge(pixel, 64)"))
+    sources[right] += b"\nfn test_boundary()->bool{edge(63)==1 && first_tile(63)==0}\n"
+    (app / left).write_bytes(sources[left].replace(b"pixel, 64", b'pixel, "64"'))
+    (app / right).write_bytes(sources[right].replace(b"edge(63)", b'edge("63")'))
+    relock(app)
+    first = heal(app, "diagnose", *options, stage="diagnose")
+    token = first["snapshot"]
+    assert first["status"] == "repairable" and first["baseline"] == dict(
+        ok=True, required=5, discovered=6, missing=[], added=[dict(name="test_boundary", file=right)])
+    issue, = first["diagnosis"]["remaining"]["diagnostics"]
+    assert issue["file"] == issue["declaration"]["file"] == left and issue["parameter"] == "width"
+
+    # The intermediate combined offsets include two fewer bytes in left.
+    partial = reject(app, token, "repair", *options, "--max-edits", "1", code=1)
+    assert partial["appliedEdits"] == 1 and partial["reason"] == "edit_limit"
+    second = shutil.copytree(app, WORK / "one private edit")
+    (second / left).write_bytes(sources[left])
+    seed = CHAIN / "seeds" / f"oil-{TARGET}"
+    direct = run(seed, "check", "--json", "--detail", *BOTH, *paths, cwd=second, code=2)
+    assert partial["remaining"] == json.loads(direct)
+    issue, = partial["remaining"]["diagnostics"]
+    assert issue["file"] == issue["declaration"]["file"] == right and issue["parameter"] == "pixel"
+    copy = WORK / "renamed baseline"
+    copy.write_bytes(saved.read_bytes())
+    data, applied = replay(app, token, paths, sources, 2, BOTH, ("--baseline", copy))
+    assert data["baseline"] == first["baseline"] and data["membership"]["required"] == 6
+    assert [e["rule"] for e in data["fix"]["patch"]] == ["unquote.u8", "unquote.u64"]
+
+    # Neither changing the test policy nor replacing a prior report is
+    # interchangeable with the reviewed diagnosis, even for the same names.
+    reject(app, token, "snapshot", *BOTH)
+    copy.write_bytes(saved.read_bytes() + b"\n")
+    reject(app, token, "snapshot", "--baseline", copy, *BOTH)
+    for flag in BOTH:
+        bad = heal(app, "diagnose", *baseline, flag, stage="baseline", code=2)
+        assert next(f for f in BOTH if f != flag) in bad["message"]
+    copy.write_bytes(run(PROJECT, "test", applied, "--locked", "--only", "test_aligned"))
+    heal(app, "diagnose", "--baseline", copy, *BOTH, stage="baseline", code=2)
+    heal(app, "diagnose", *baseline, *baseline, stage="usage", code=2)
+    copy.write_bytes(b" " * (8 * 1024 * 1024 + 1))
+    heal(app, "diagnose", "--baseline", copy, stage="snapshot", code=2)
+
+    wrong = shutil.copytree(app, WORK / "wrong width")
+    (wrong / left).write_bytes((app / left).read_bytes().replace(b'"64"', b'"65"'))
+    relock(wrong)
+    reject(wrong, token, "snapshot", *options)
+    failure = reject(wrong, diagnose(wrong, flags=options), "test", *options)
+    failed, = [t for t in failure["after"]["suite"]["tests"] if not t["ok"]]
+    assert failed["file"] == main and failed["name"] == "test_aligned"
+
+    # The new boundary test hides the lost test in a count-only comparison.
+    # A fresh diagnosis without a prior report cannot see this earlier loss.
+    (app / left).write_bytes((app / left).read_bytes().replace(b"fn test_floor", b"private fn test_floor"))
+    relock(app)
+    diagnose(app, flags=BOTH)
+    missing = heal(app, "diagnose", *options, stage="baseline", code=2)
+    assert missing["baseline"] == dict(first["baseline"], ok=False, discovered=5,
+                                       missing=[dict(file=left, name="test_floor")])
+    stopped = reject(app, missing["snapshot"], "baseline", *options)
+    assert stopped["baseline"] == missing["baseline"] and "before" not in stopped
+
+
+def rejected_call():
+    # A callback before the mismatched argument is outside the proposer's
+    # signature scanner. Retain the exact checker result even without a fix.
+    body = (b'private fn inc(x:u64)->u64{wrap_add(x,1)}\n'
+            b'private fn call(f:fn(u64)->u64,n:u64)->u64{f(n)}\n'
+            b'fn test_call()->bool{call(inc,"0")==1}\nfn main()->unit{}')
+    app = single("callback", body)
+    failed = heal(app, "diagnose", *BOTH, stage="diagnose", code=2)
+    assert failed["reason"] == "declaration_mismatch" and failed["appliedEdits"] == 0
+    seed = CHAIN / "seeds" / f"oil-{TARGET}"
+    direct = run(seed, "check", "--json", "--detail", *BOTH, "main.oil", cwd=app, code=2)
+    assert failed["remaining"] == json.loads(direct)
+    (app / "main.oil").write_bytes(body.replace(b"wrap_add(x,1)", b'wrap_add(x,"1")'))
+    relock(app)
+    later = reject(app, diagnose(app, flags=BOTH), "repair", *BOTH)
+    assert later["reason"] == failed["reason"] and later["appliedEdits"] == 1
+    assert later["remaining"] == failed["remaining"] and "after" not in later
 
 
 def mixer_sources(app):
@@ -327,6 +438,7 @@ def narrow():
     app = single("overflow", body.replace(b'allowed("255"', b'allowed("256"'))
     error = reject(app, diagnose(app), "repair", code=1)
     assert error["status"] == "unsupported" and error["remaining"]["diagnostics"][0]["expectedType"] == "u8"
+    assert error["reason"] == "decimal_out_of_range" and error["appliedEdits"] == 1
     app = single("ambiguous", body.replace(b'"true"', b'"yes"'))
     reject(app, diagnose(app, "unsupported"), "diagnose", code=1)
     assert not marker.exists()
@@ -411,6 +523,8 @@ def failed_suites():
 def drift(app, original_token):
     # Interpose in the disposable chain, never in the checkout. Scenarios
     # with changed test membership still run and pass the real candidate.
+    prior = WORK / "counter baseline"
+    prior.write_bytes(run(PROJECT, "test", EXAMPLE, "--locked"))
     PROJECT.rename(PROJECT.with_name("real"))
     executable(PROJECT, '#!/bin/sh\nexec python3 -IB "$(dirname "$0")/../oheal/drift.py" "$@"\n')
     token = diagnose(app)
@@ -457,6 +571,10 @@ def drift(app, original_token):
     current = shutil.copytree(app, WORK / "changing")
     reject(current, token, "patch", ATTACK="concurrent", TEST_PROJECT=str(current))
     assert b"# changed" in (current / "Oil.pack").read_bytes()
+    guarded = ("--baseline", prior)
+    changed = reject(app, diagnose(app, flags=guarded), "patch", *guarded,
+                     ATTACK="baseline", TEST_BASELINE=str(prior))
+    assert changed["baseline"]["ok"] and changed["message"] == "test baseline changed during repair"
     output = WORK / "race.patch"
     heal(app, "repair", "--snapshot", token, "-o", output, stage="publish", code=2,
          ATTACK="race", TEST_OUTPUT=str(output))
@@ -475,6 +593,7 @@ def drift(app, original_token):
     source.write_text(body.replace(line, r'    write("\"../b/src/./receipt.oil\"");'))
     bad = heal(app, "diagnose", stage="diagnose", code=2)
     assert bad["message"] == "invalid repair step"
+    assert bad["reason"] == "unknown_file" and bad["appliedEdits"] == 0
 
 
 with tempfile.TemporaryDirectory() as directory:
@@ -491,6 +610,9 @@ with tempfile.TemporaryDirectory() as directory:
     FIX = TOOLS / "ofix/ofix"
     print(f"Testing the {TARGET} project workflow", flush=True)
     app, token = example()
+    private_dependencies()
+    rejected_call()
+    print(f"Verified {TARGET} transitive private edits, prior test names and refused calls", flush=True)
     policies()
     policy_failures()
     missing_enforcement(app)
