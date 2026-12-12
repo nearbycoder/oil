@@ -103,6 +103,55 @@ function labels(source, keys) {
   return Object.fromEntries(keys.map(key => [key, source[key]]));
 }
 const files = ordering["Ordering · 11 files"];
+const startCases = {
+  "Filter and total by group": {
+    mixed_totals: "ERROR at the start or timeout anywhere",
+    branches_totals: "ERROR, WARN or timeout anywhere",
+    shared_totals: "Four branches with a shared prefix",
+    nullable_totals: "Three branches with an optional byte",
+    group_totals: "Two anchored alternatives or timeout",
+  },
+  "Regex matching and totals": {
+    branches: "Three unanchored alternatives",
+    shared: "Four branches with a shared prefix",
+    tail: "Match the end or a timeout status",
+    prefix: "Status followed by retry or timeout",
+    empty: "Allow an empty match at the end",
+    class: "Character class in one branch",
+    allanchors: "Two anchored alternatives",
+    case: "Ignore letter case",
+    disagree: "Shared first byte, different second byte",
+    any_suffix: "One alternative is a single byte",
+    rare: "Rare matches",
+    word: "Require a word boundary",
+    dense: "Count frequent matches",
+    dynamic: "Change the pattern on each record",
+  },
+  ...lookupCases,
+};
+const compareCases = {
+  "Single-value comparisons": {
+    equality: "Compare 20,000 pairs for equality",
+    fields: "Test whether actual meets goal",
+    threshold: "Compare a field with 100",
+    diff: "Map field differences",
+    match: "Count matching fields",
+    nested: "Compare a nested metric with its target",
+    joined: "Compare array elements in reverse order",
+    iterator: "Regions exceeding their goal",
+    self: "Compare each input with itself",
+  },
+  "Controls": {
+    control: "Add two fields",
+    multikey: "Compare against two values",
+    identity: "Return each input",
+    literal: "Return true for each input",
+    length: "Measure the input length",
+    first: "Return the first element",
+    projection: ordering.Controls.projection,
+  },
+  "Ordering · 11 files": files,
+};
 const radixCases = {
   "Compact scalar arrays": labels(files, ["ids", "scores", "wide", "prices", "paths", "hashes"]),
   "Other ordering files": labels(files, ["large", "exponents", "precision", "entries", "stable"]),
@@ -155,7 +204,7 @@ function searchPlot(report) {
 function plot(report, groups, runs, oil, blood, native) {
   return panels(report, groups, runs, oil, (data, key, title) => {
     const { median_ms: ms, interval_95_ms: interval } = data;
-    const excluded = oil === "oawk" && key === "nested";
+    const excluded = oil === "oawk" && ["nested", "case", "word"].includes(key);
     const bars = [
       { name: oil, role: "oil", value: ms.after },
       { name: "baseline", role: "earlier", value: ms.before },
@@ -174,12 +223,13 @@ function plot(report, groups, runs, oil, blood, native) {
     const note = percent(ms.after, ms.before) + " vs baseline" +
       (tone === "uncertain" ? " · uncertain" : "");
     const peerNotes = [{ tone, note }];
-    if (excluded) peerNotes.push({ tone: "unavailable", note: "bawk rejected the syntax · no timing" });
+    if (excluded) peerNotes.push({ tone: "unavailable", note: key === "nested"
+      ? "bawk rejected the syntax · no timing" : "bawk output differed · no timing" });
     return graph(title, bars, "ms", { peerNotes });
   });
 }
 
-export function inputPlots({ radix, search, ojq, oawk, occurrences, lookup }) {
+export function inputPlots({ radix, search, ojq, oawk, occurrences, lookup, starts, compare }) {
   return {
     radix: plot(radix, radixCases, 51, "ojq", "bjq", "jq"),
     search: searchPlot(search),
@@ -187,5 +237,7 @@ export function inputPlots({ radix, search, ojq, oawk, occurrences, lookup }) {
     oawk: plot(oawk, grouping, 51, "oawk", "bawk", "gawk"),
     occurrences: plot(occurrences, occurrenceCases, 51, "ogrep", null, "rg"),
     lookup: plot(lookup, lookupCases, 51, "oawk", "bawk", "gawk"),
+    starts: plot(starts, startCases, 51, "oawk", "bawk", "gawk"),
+    compare: plot(compare, compareCases, 31, "ojq", "bjq", "jq"),
   };
 }

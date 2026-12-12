@@ -786,7 +786,19 @@ const inputCharts = inputPlots(JSON.parse(JSON.stringify(inputs)));
 const commandPage = readFileSync("site/index.html", "utf8");
 const groupKeys = ["unfiltered", "grouped", "field", "many_keys", "delimited", "nested", "wide",
   "records", "long", "all_match", "mixed_branches", "packed"];
-const groups = read("bench/updates/oawk-groups/samples.json");
+const lookupKeys = [
+  ...groupKeys, "count_records", "counter", "counter_map", "sum_map", "key_4_16", "key_4_1024",
+  "key_16_16", "key_16_1024", "key_64_16", "key_64_1024", "value_unsigned", "value_signed",
+  "value_decimal", "length_4_use_1", "length_4_use_2", "length_16_use_1", "length_16_use_2",
+  "length_64_use_1", "length_64_use_2",
+];
+const orderingKeys = [
+  "ids", "wide", "prices", "exponents", "scores", "paths", "hashes", "entries",
+  "stable", "large", "precision",
+];
+const directComparisons = [
+  "equality", "fields", "threshold", "diff", "match", "nested", "joined", "iterator", "self",
+];
 // A repeated query can have the same arguments and binary but different
 // timings. Validate all three bars from the single three-way sample.
 const freshPin = "8a8e14486321832d6f26eef0e42f75a6a64e621a";
@@ -833,16 +845,27 @@ for (const [i, key] of queries.entries()) {
   const stride = Number(trial.fixture).toLocaleString("en-US");
   assert.ok(row.startsWith("<strong>" + args + " · stride " + stride + "<svg"));
 }
-const priorOrder = read("bench/updates/ojq-order2/samples.json");
+const priorInputs = {
+  compare: read("bench/updates/ojq-radix/samples.json"),
+  starts: read("bench/updates/oawk-lookup/samples.json"),
+  radix: read("bench/updates/ojq-order2/samples.json"),
+  lookup: read("bench/updates/oawk-groups/samples.json"),
+};
 for (const [id, oil, study, blood, native, runs, lo, keys] of [
+  ["compare", "ojq", "ojq-compare", "bjq", "jq", 31, 9, [
+    ...directComparisons, "control", "multikey", "identity", "literal", "length", "first", "projection",
+    ...orderingKeys,
+  ]],
+  ["starts", "oawk", "oawk-starts", "bawk", "gawk", 51, 18, [
+    "mixed_totals", "branches_totals", "shared_totals", "nullable_totals", "group_totals",
+    "branches", "shared", "tail", "prefix", "empty", "class", "allanchors", "case", "disagree",
+    "any_suffix", "rare", "word", "dense", "dynamic", ...lookupKeys,
+  ]],
   ["radix", "ojq", "ojq-radix", "bjq", "jq", 51, 18, [
     "ids", "scores", "wide", "prices", "paths", "hashes", "large", "exponents", "precision",
     "entries", "stable", "equality", "projection",
   ]],
-  ["ojq", "ojq", "ojq-order2", "bjq", "jq", 31, 9, [
-    "ids", "wide", "prices", "exponents", "scores", "paths", "hashes", "entries",
-    "stable", "large", "precision", "equality", "projection",
-  ]],
+  ["ojq", "ojq", "ojq-order2", "bjq", "jq", 31, 9, [...orderingKeys, "equality", "projection"]],
   ["oawk", "oawk", "oawk-groups", "bawk", "gawk", 51, 18, groupKeys],
   ["occurrences", "ogrep", "ogrep-occurrences", null, "rg", 51, 18, [
     "1009/-Fo/fn", "17/-Fo/fn", "2/-Fo/fn", "1009/--count-matches/fn", "17/--count-matches/fn",
@@ -851,12 +874,7 @@ for (const [id, oil, study, blood, native, runs, lo, keys] of [
     "1009/-Foc/Z", "1009/-Fn/fn", "1009/--count-matches/Xet", "17/-Fc/fn", "17/-Fvc/fn",
     "2/-Fc/fn", "2/-Fvc/fn", "utf8/-Fc/needle",
   ]],
-  ["lookup", "oawk", "oawk-lookup", "bawk", "gawk", 51, 18, [
-    ...groupKeys, "count_records", "counter", "counter_map", "sum_map", "key_4_16", "key_4_1024",
-    "key_16_16", "key_16_1024", "key_64_16", "key_64_1024", "value_unsigned", "value_signed",
-    "value_decimal", "length_4_use_1", "length_4_use_2", "length_16_use_1", "length_16_use_2",
-    "length_64_use_1", "length_64_use_2",
-  ]],
+  ["lookup", "oawk", "oawk-lookup", "bawk", "gawk", 51, 18, lookupKeys],
 ]) {
   const folder = "bench/updates/" + study + "/";
   const raw = read(folder + "samples.json");
@@ -866,10 +884,17 @@ for (const [id, oil, study, blood, native, runs, lo, keys] of [
   assert.ok(commandPage.includes('id="' + id + '-inputs" aria-controls="' + id + '-inputs-view"'));
   const panel = commandPage.split('id="' + id + '-inputs-view"')[1].split('class="compact-charts"')[0];
   const original = id === oil;
-  const pin = id === "radix" ? freshPin :
+  const latest = id === "starts" || id === "compare";
+  const pin = latest ? "39e64114e66b38bf1f9da4a2855fcb69fab2348f" : id === "radix" ? freshPin :
     original ? "fd10fa41b20c790112c8f0766184332342f66598" : "9081eeba7209ac5de2ce74989ffc85cea5987fde";
   const reports = "https://github.com/nearbycoder/oil/blob/" + pin + "/" + folder;
   assert.ok(panel.includes(reports + "samples.json"));
+  if (latest) {
+    assert.ok(panel.includes(reports.replace("/blob/", "/tree/").slice(0, -1)));
+    assert.ok(panel.includes(runs + " rounds"));
+    assert.ok(panel.includes("CPU " + (raw.core ?? raw.host.core)));
+    assert.ok(panel.includes('id="' + id + '-results"'));
+  }
   if (original) {
     assert.match(panel, /c4a08aab07568a1df8e7ccb795de5694ee0448f4/);
     assert.equal(raw.build.baseline ?? raw.build.revision, "c4a08aab07568a1df8e7ccb795de5694ee0448f4");
@@ -882,12 +907,14 @@ for (const [id, oil, study, blood, native, runs, lo, keys] of [
       const revision = pins.archives?.[role].revision ?? pins[role] ?? pins.before;
       assert.ok(panel.includes(revision.slice(0, 8)));
     }
-    if (id === "radix") {
+    if (oil === "ojq") {
       assert.equal(raw.build.baseline, pins.before);
       assert.equal(raw.build.compiler_sha256, pins.compiler_files["seeds/oil-linux-x64"]);
-      assert.deepEqual(raw.build.executables.before, priorOrder.build.executables.after);
+      if (id === "compare") assert.equal(raw.build.candidate, pins.after);
+      const prior = priorInputs[id].build.executables;
+      assert.deepEqual(raw.build.executables.before, prior.after);
       for (const peer of [blood, native])
-        assert.deepEqual(raw.build.executables[peer], priorOrder.build.executables[peer]);
+        assert.deepEqual(raw.build.executables[peer], prior[peer]);
     } else if (id === "occurrences") {
       assert.equal(raw.build.revision, pins.before);
       assert.match(panel, /no Blood timings/);
@@ -895,10 +922,21 @@ for (const [id, oil, study, blood, native, runs, lo, keys] of [
       assert.doesNotMatch(inputCharts[id], /bar blood|bgrep/);
     } else {
       assert.equal(raw.revision, pins.measured_checkout);
-      assert.equal(raw.build.before.sha256, groups.build.executables.after.sha256);
+      if (id === "starts") assert.equal(raw.revision, pins.archives.before.revision);
+      const prior = priorInputs[id].build.executables ?? priorInputs[id].build;
+      assert.equal(raw.build.before.sha256, prior.after.sha256);
       for (const peer of [blood, native])
-        assert.equal(raw.build[peer].sha256, groups.build.executables[peer].sha256);
+        assert.equal(raw.build[peer].sha256, prior[peer].sha256);
     }
+  }
+  // Repeated fixtures keep the same program, input and expected output.
+  // Timings for every bar must still come from the new trial.
+  for (const [key, previous] of Object.entries(priorInputs[id]?.cases ?? {})) {
+    const trial = raw.cases[key];
+    assert.deepEqual(trial.args, previous.args);
+    assert.equal(trial.input_sha256, previous.input_sha256);
+    if (oil === "ojq") assert.equal(trial.output_sha256, previous.output_sha256);
+    else assert.equal(trial.expected, previous.expected ?? previous.expected_stdout);
   }
   assert.deepEqual(Object.keys(raw.cases).sort(), [...keys].sort());
   const rows = comparisonRows(inputCharts[id], keys.length);
@@ -906,27 +944,28 @@ for (const [id, oil, study, blood, native, runs, lo, keys] of [
     const trial = raw.cases[key];
     const samples = trial.samples_ns;
     assert.equal(samples.length, runs);
-    if (id === "radix") {
-      for (const field of ["args", "input_sha256", "output_sha256"])
-        assert.deepEqual(trial[field], priorOrder.cases[key][field]);
-    }
-    if (id === "lookup" && groups.cases[key]) {
-      assert.equal(trial.input_sha256, groups.cases[key].input_sha256);
-      assert.deepEqual(trial.args, groups.cases[key].args);
-    }
+    assert.equal(trial.warmups_ns.length, raw.warmups);
     if (id === "occurrences") {
       const args = trial.args.map(a => a === "fn " ? "'fn '" : a).join(" ");
       const stride = trial.fixture === "utf8" ? "UTF-8" : "stride " + Number(trial.fixture).toLocaleString("en-US");
       assert.ok(rows[i].startsWith("<strong>" + args + " · " + stride + "<svg"));
     }
-    const excluded = key === "nested";
+    const syntaxError = oil === "oawk" && key === "nested";
+    const wrongOutput = id === "starts" && (key === "case" || key === "word");
+    const excluded = syntaxError || wrongOutput;
     const peers = !blood || excluded ? [native] : [blood, native];
     if (excluded) {
-      assert.match(trial.bawk_skip.stderr ?? trial.bawk_skip, /bawk: syntax error/);
-      assert.match(rows[i], /Nested arrays.*bawk rejected the syntax · no timing/);
+      if (syntaxError) {
+        assert.match(trial.bawk_skip.stderr ?? trial.bawk_skip, /bawk: syntax error/);
+        assert.match(rows[i], /Nested arrays.*bawk rejected the syntax · no timing/);
+      } else {
+        assert.equal(trial.bawk_skip.status, 0);
+        assert.notEqual(trial.bawk_skip.stdout, trial.expected);
+        assert.match(rows[i], /bawk output differed · no timing/);
+      }
       assert.doesNotMatch(rows[i], /class="bar blood"/);
     } else {
-      if (blood) assert.equal(trial[blood + "_skip"], id === "lookup" ? undefined : null);
+      if (blood) assert.equal(trial[blood + "_skip"], id === "lookup" || id === "starts" ? undefined : null);
       assert.doesNotMatch(rows[i], /no timing/);
     }
     const tools = ["after", "before", ...peers];
@@ -934,17 +973,34 @@ for (const [id, oil, study, blood, native, runs, lo, keys] of [
       assert.deepEqual(Object.keys(round).sort(), [...tools].sort());
     const medians = tools.map(tool =>
       samples.map(r => r[tool]).sort((a, b) => a - b)[Math.floor(runs / 2)] / 1e6);
+    const compact = inputs[id].cases[key];
+    assert.deepEqual(compact.median_ms, Object.fromEntries(tools.map((t, j) => [t, medians[j]])));
     checkBars(rows[i], [oil, "baseline", ...peers], medians, "ms");
     assert.deepEqual([...rows[i].matchAll(/class="bar (\w+)"/g)].map(m => m[1]),
       peers.length === 1 ? ["oil", "earlier", "native"] : ["oil", "earlier", "blood", "native"]);
     const differences = samples.map(r => r.after - r.before).sort((a, b) => a - b);
-    const uncertain = differences[lo] <= 0 && differences[runs - 1 - lo] >= 0;
-    if (id === "radix") {
+    // Recover integer nanoseconds even if the runner subtracted floating-point milliseconds.
+    const low = differences[lo], high = differences[runs - 1 - lo];
+    assert.deepEqual(compact.interval_95_ms.map(ms => Math.round(ms * 1e6)), [low, high]);
+    const uncertain = low <= 0 && high >= 0;
+    const tone = uncertain ? "uncertain" : low > 0 ? "behind" : "ahead";
+    if (id === "compare") {
+      const direct = directComparisons.includes(key);
+      assert.equal(uncertain, !direct && key !== "literal");
+      if (direct) assert.ok(samples.every(r => r.after < r.before && r.jq < r.after && r.bjq < r.after));
+    } else if (id === "starts") {
+      assert.equal(uncertain, ["packed", "delimited", "counter"].includes(key));
+      if (key === "mixed_totals")
+        assert.ok(samples.every(r => r.after < r.before && r.after < r.bawk && r.after < r.gawk));
+    } else if (id === "radix") {
       assert.equal(uncertain, ["large", "exponents", "precision", "entries", "stable", "projection"].includes(key));
     } else if (id !== "occurrences") assert.equal(uncertain, key === "equality" || key === "packed");
     const digits = id !== "radix" ? 1 : key === "exponents" ? 3 : key === "stable" ? 2 : 1;
-    const pct = (100 * (medians[0] / medians[1] - 1)).toFixed(digits);
-    assert.ok(rows[i].includes(pct + "% vs baseline" + (uncertain ? " · uncertain" : "") + "</small>"));
+    const pct = (medians[0] > medians[1] ? "+" : "") + (100 * (medians[0] / medians[1] - 1)).toFixed(digits);
+    assert.ok(rows[i].includes('<small class="comparison ' + tone + '">' + pct +
+      "% vs baseline" + (uncertain ? " · uncertain" : "") + "</small>"), study + "/" + key);
+    // Only the baseline comparison and, if needed, an exclusion belong here.
+    assert.equal(rows[i].split('<small class="comparison ').length - 1, excluded ? 2 : 1);
     assert.doesNotMatch(rows[i], /above|below|Tied with|gap uncertain/);
   }
 }
@@ -955,6 +1011,22 @@ assert.match(inputCharts.lookup, /64-byte first field · use field 1.*64-byte fi
 assert.match(inputCharts.ojq, /<h4>Controls<\/h4>.*Structural equality.*Packed projection/);
 assert.match(inputCharts.oawk, /<h4>Control<\/h4>.*Packed sum/);
 for (const mutate of [
+  s => s.starts = s.lookup,
+  s => s.starts.runs--,
+  s => delete s.starts.cases.dynamic,
+  s => s.starts.cases.nested.median_ms.bawk = 1,
+  s => s.starts.cases.case.median_ms.bawk = 1,
+  s => s.starts.cases.word.median_ms.bawk = 1,
+  s => delete s.starts.cases.mixed_totals.median_ms.bawk,
+  s => s.starts.cases.shared.interval_95_ms.reverse(),
+  s => s.compare = s.radix,
+  s => s.compare.runs++,
+  s => delete s.compare.cases.literal,
+  s => delete s.compare.cases.nested.median_ms.bjq,
+  s => s.compare.cases.self.median_ms.jq = 0,
+  s => s.compare.cases.fields.median_ms.before = null,
+  s => s.compare.cases.length.interval_95_ms.pop(),
+  s => s.compare.cases.joined.interval_95_ms[0] = NaN,
   s => s.ojq.runs--,
   s => delete s.ojq.cases.equality,
   s => delete s.oawk.cases.packed.median_ms.gawk,

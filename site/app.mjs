@@ -349,7 +349,7 @@ function switchPanels(ids) {
   });
 }
 switchPanels(["latest-run", "followup-run", "original-run", "inputs-run"]);
-const inputStudies = ["radix", "search", "lookup", "ojq", "occurrences", "oawk"];
+const inputStudies = ["radix", "starts", "compare", "search", "lookup", "ojq", "occurrences", "oawk"];
 switchPanels(inputStudies.map(id => id + "-inputs"));
 const loadInputs = onDemand(async () => {
   const [module, data] = await Promise.all([import("./inputs.mjs"), loadData("./command-inputs.json")]);

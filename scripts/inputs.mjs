@@ -37,5 +37,7 @@ export function commandInputs() {
     oawk: compact("oawk-groups", "5217c5138e3ef17687eb3884e545268ab88e81f3ea6b46bd8aa7a8822d3e4c52"),
     occurrences: fromManifest("ogrep-occurrences", "4b655a394a8996353e8bbd7728431b71c2c8bc9bcfa3e2fe151126ab8a595bf1"),
     lookup: fromManifest("oawk-lookup", "5da30d149006c65df565d048f9b2025ff3a95d62ce5c4522a979c3f883c5b612", "ci_ms"),
+    starts: fromManifest("oawk-starts", "bb975e3ea77e81a74e47438a5b7d99d4d72cfcba43bb12818ef8bdccc7b1686b", "ci_ms"),
+    compare: fromManifest("ojq-compare", "ebab52d67936ccddb2cf9df053f4e87f07b7d9aed3bb9577d3fd59f880135f19"),
   };
 }
