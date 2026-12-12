@@ -44,6 +44,7 @@ python3 -IB bootstrap/tests/callbacks/verify.py
 python3 -IB bootstrap/tests/reachable/verify.py
 python3 -IB bootstrap/tests/signed-native/verify.py
 bootstrap/tests/signed-narrow/verify.sh bootstrap/seeds
+bootstrap/tests/private-functions/verify.sh
 bootstrap/tests/result-paths/verify.sh
 bootstrap/tests/constant-folding/verify.sh
 python3 -IB bootstrap/tests/multi/verify.py
@@ -106,7 +107,7 @@ bootstrap/examples/pcm/verify.sh
 bootstrap/examples/kv/verify.sh
 python3 -IB bootstrap/examples/dispatch/verify.py
 python3 -IB bootstrap/tools/oilbox/verify.py
-for library in owned snapshot reactor session int checked regions channel tasks schedule deadline decimal decimal-signed float32 statistics fixed utf8 codec collections bitset keymap csv raster grid iter time path files arena inflate image http websocket cli effect game json streams; do bootstrap/lib/"$library"/verify.sh; done
+for library in wire owned snapshot reactor session int checked regions channel tasks schedule deadline decimal decimal-signed float32 statistics fixed utf8 codec collections bitset keymap csv raster grid iter time path files arena inflate image http websocket cli effect game json streams; do bootstrap/lib/"$library"/verify.sh; done
 bootstrap/lib/websocket/verify-session.sh
 bootstrap/examples/agent-cycle/verify.sh
 python3 -IB bootstrap/examples/stack-trace/verify.py
