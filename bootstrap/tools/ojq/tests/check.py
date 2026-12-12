@@ -461,6 +461,25 @@ def test_arithmetic():
     print(f"{ARCH}: binary64 arithmetic, decimal rendering and scratch overlap checks passed")
 
 
+def test_filter_errors():
+    cli = [*RUNNER, OUT / f"ojq-{ARCH}", "-c"]
+    for data in (b"null", b"false", b"123", b'{"a":2}', br'"no newline"', br'"message\n"'):
+        for query in ("halt_error", "halt_error(275)"):
+            ref = native(data, "-c", query)
+            run = subprocess.run([*cli, query], input=data, capture_output=True, timeout=5)
+            assert (run.returncode, run.stdout, run.stderr) == (ref.returncode, ref.stdout, ref.stderr), (query, data, run, ref)
+    for query, message in (
+        ('error("oops")', b"oops"), ('error(null)', b"null"), ('error(false)', b"false"),
+        ('error({bad:1})', b'{"bad":1}'), (r'error("x\u0000y")', br'"x\u0000y"'),
+        ('@unknown', b"invalid format"), ('halt_error("bad")', b"halt_error requires a number"),
+    ):
+        run = subprocess.run([*cli, query], input=b"null", capture_output=True, timeout=5)
+        assert run.returncode == 5 and not run.stdout, (query, run)
+        assert run.stderr == b"ojq: error: " + message + b"\n", (query, run)
+        compare(b"null", "-c", f'try ({query}) catch "caught"')
+    print(f"{ARCH}: catchable errors, stderr output, and halt_error statuses passed")
+
+
 def test_cli_errors():
     errors = [
         (b"null", ["." + "a" * 4096], "J405 filter exceeds 4096 bytes at byte 0"),
@@ -637,6 +656,7 @@ if __name__ == "__main__":
     test_comparison()
     test_cli()
     test_cli_errors()
+    test_filter_errors()
     test_expressions()
     test_arithmetic()
     test_reachable()
