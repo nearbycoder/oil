@@ -878,10 +878,32 @@ def typed_bindings():
         compiler_check(bad + main, "wrong service type")
         row, = check(bad, [("service-mismatch", b"run")])["diagnostics"]
         assert (row["expected"], row["actual"]) == ("u64", "bool")
-    bad = h.replace(b"u64,u64", b"u64,bool") + b"fn trial()->result{run(defer(h,0),true)}"
+    bad = (b"fn h(n:u64,s:bool)->result<bool,u64>{ok(s)}"
+           b"fn trial()->result{run(defer(h,0),true)}")
     compiler_check(bad + main, "handler must accept u64 and one or two services and return result")
     check(bad, [("invalid-handler", b"h")])
+    for source in sorted((root / "typed-effects").glob("*.oil")) + [root / "portable/readings.oil"]:
+        compiler_check(source.read_bytes())
+        check(source.read_bytes(), [], ("--only", "invalid-handler", "--only", "service-mismatch"))
+    plans = (b"record A(n:u64);record B(n:u64);"
+             b"fn find(n:u64,s:bool)->result<u64,A>{err(A(n))}"
+             b"fn retry(a:A,s:bool)->result<u64,A>{ok(a.n)}"
+             b"fn f()->unit{let p=defer(find,1);let q=p;let _r=run(recover(q,retry),true);}")
+    compiler_check(plans + main)
+    check(plans, [])
+    for invalid, reason in [(plans.replace(b"a:A", b"a:B"), "recovery handler input type mismatch"),
+                            (plans.replace(b"u64,A>{ok", b"u64,B>{ok"), "mismatched handler result")]:
+        compiler_check(invalid + main, reason)
+        check(invalid, [("invalid-handler", b"retry")])
     enum = b"enum Tag { A(u64), B(bool) }"
+    for expr in [b"p", b"((p))", b"defer(flag,1)"]:
+        source = (enum + b"fn flag(n:u64,s:bool)->result<u64,bool>{err(s)}"
+                  b"fn f()->Tag{let p=defer(flag,1);let r=run(" + expr +
+                  b",true);match r{ok(n){Tag.A(n)}err(e){Tag.B(e)}}}")
+        compiler_check(source + main)
+        check(source, [], ("--only", "variant-payload"))
+        check(source.replace(b"Tag.B(e)", b"Tag.A(e)"), [("variant-payload", b"A")],
+              ("--only", "variant-payload"))
     check(enum + b"fn f(r:result<u64,bool>)->Tag{match r{err(flag){Tag.B(flag)}ok(n){Tag.A(n)}}}", [])
     check(enum + b"fn f(r:result<u64,bool>)->Tag{match r{err(flag){Tag.A(flag)}ok(n){Tag.B(n)}}}",
           [("variant-payload", b"A"), ("variant-payload", b"B")])

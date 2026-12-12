@@ -246,7 +246,7 @@ fn rules(i: u64, flags: u64) -> unit needs { native, stdout, args } {
         finding(i, 128, "missing-effect", "This call requires capabilities absent from its caller. Supply them or change the call.")
     };
     if (flags & 512) != 0 {
-        finding(i, 512, "invalid-handler", "A deferred handler must take a u64 input and one or two services of type u64, bool or bytes. It must return result and accept the full range of each parameter.")
+        finding(i, 512, "invalid-handler", "All handlers must return the same result<u64, E>. Recovery takes E and other steps take u64. Use one or two services of type u64, bool or bytes and unrestricted parameters.")
     };
     if (flags & 1024) != 0 {
         finding(i, 1024, "service-mismatch", "The types of the services supplied to run must agree with every handler in order.")

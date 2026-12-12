@@ -38,17 +38,23 @@ fn handler_parameter(d: u64, index: u64) -> u64 needs { native } {
     } else { 0 }
 }
 
-// Pack the two ordered service types into successive two-bit fields.
-// A zero signature denotes an invalid or unresolved handler.
+// Pack service types in bits 0..3, accepted call roles in bits 4..5 and
+// the concrete error type above them. A callback may fit both roles.
 fn handler_signature(d: u64) -> u64 needs { native } {
     let t = get(d, 5);
-    if (get(d, 4) == 2 || get(d, 4) == 3) && is_name(t, "result") &&
-        (after_type(t) == after(t) || (is_name(wrap_add(t, 2), "u64") && is_name(wrap_add(t, 4), "u64"))) &&
-        handler_parameter(d, 0) == 1 {
+    if (get(d, 4) == 2 || get(d, 4) == 3) && is_name(t, "result") {
+        let pair = declared_result(t);
+        let error = payload_type(pair, false);
+        let key = parameter_token(d, 0);
+        let name = wrap_add(key, 2);
+        let input = if after_type(name) == after(name) { binding_type(name) } else { handler_parameter(d, 0) };
         let a = handler_parameter(d, 1);
-        if a == 0 || get(d, 4) == 2 { a } else {
-            let b = handler_parameter(d, 2);
-            if b == 0 { 0 } else { a | wrap_mul(b, 4) }
+        let b = if get(d, 4) == 3 { handler_parameter(d, 2) } else { 0 };
+        if payload_type(pair, true) != 1 || error == 0 || borrowed_parameter(key) ||
+            a == 0 || (get(d, 4) == 3 && b == 0) { 0 } else {
+            let start = if input == 1 { 16 } else { 0 };
+            let recoverable = if input == error { 32 } else { 0 };
+            wrap_mul(error, 64) | recoverable | start | wrap_mul(b, 4) | a
         }
     } else { 0 }
 }
@@ -68,8 +74,11 @@ fn signatures() -> unit needs { native } {
     }
 }
 
-fn handler_service(d: u64) -> u64 needs { native } {
-    if d == 0 { 0 } else { get(d, 15) }
+fn handler_service(i: u64) -> u64 needs { native } {
+    let d = target(i);
+    let sig = if d == 0 { 0 } else { get(d, 15) };
+    let required_role = if role(i) == 4 { 32 } else { 16 };
+    if (sig & required_role) == 0 { 0 } else { (sig & 15) | wrap_mul(sig / 64, 16) }
 }
 
 fn service_count(signature: u64) -> u64 {
@@ -116,7 +125,7 @@ fn effects(d: u64) -> unit needs { native } {
                 } else { use_effects(i, required(i)) }
             }
         };
-        if kind >= 2 && kind <= 4 && target(i) != 0 && handler_service(target(i)) == 0 { note(i, 512) }
+        if kind >= 2 && kind <= 4 && target(i) != 0 && handler_service(i) == 0 { note(i, 512) }
     }
 }
 

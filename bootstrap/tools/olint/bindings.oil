@@ -168,11 +168,35 @@ fn result_annotation_of_call(i: u64, stop: u64) -> u64 needs { native } {
     } else { 0 }
 }
 
+// Read the plan's result without touching the active service-check scratch
+// cells. A plan alias retains its service list and exact error type.
+fn run_result(i: u64) -> u64 needs { native } {
+    let start = wrap_add(i, 2);
+    let outer = cell(66);
+    let stop = cell(67);
+    inner_expression(start, argument_end(start, mate(after(i))));
+    let key = cell(66);
+    let end = cell(67);
+    set(66, outer);
+    set(67, stop);
+    let sig = if wrap_add(key, 5) < end && plan_call(key) && first(after(key)) == 40 &&
+        after(mate(after(key))) == end {
+        let h = if is_name(key, "defer") { wrap_add(key, 2) } else { wrap_sub(end, 2) };
+        handler_service(h)
+    } else {
+        let p = if after(key) == end { lookup(key) } else { 0 };
+        if p != 0 { get(p, 4) } else { 0 }
+    };
+    result_pair(1, sig / 16)
+}
+
 fn known_result(i: u64, stop: u64, t: u64) -> u64 needs { native } {
     if after(i) == stop {
         let p = lookup(i);
         if p == 0 { 0 } else { get(p, 9) }
-    } else { if t == 0 { 0 } else { declared_result(t) } }
+    } else { if t == 0 { 0 } else {
+        if is_name(t, "run") { run_result(i) } else { declared_result(t) }
+    } }
 }
 
 fn constructor(i: u64) -> bool needs { native } {
@@ -322,8 +346,10 @@ fn value_service(i: u64, stop: u64) -> u64 needs { native } {
 // Chains are visited backwards. Compare the next outer handler with its
 // predecessor before replacing the pending service with the inner one.
 fn plan_service(i: u64, service: u64) -> unit needs { native } {
-    if cell(78) != 0 && cell(77) != 0 {
-        check_services(cell(78), service, cell(77), service_count(cell(77)))
+    if cell(78) != 0 && cell(77) != 0 && service != 0 {
+        let outer = cell(77) & 15;
+        check_services(cell(78), service & 15, outer, service_count(outer));
+        if cell(77) / 16 != service / 16 { note(cell(78), 512) }
     };
     set(77, service);
     set(78, i)
@@ -363,7 +389,7 @@ fn plan_caps(start_at: u64, stop: u64) -> u64 needs { native } {
                     let base = is_name(i, "defer");
                     let handler = if base { wrap_add(i, 2) } else { wrap_sub(end, 2) };
                     if (base && role(handler) == 2) || (!base && (role(handler) == 3 || role(handler) == 4)) {
-                        plan_service(handler, handler_service(target(handler)));
+                        plan_service(handler, handler_service(handler));
                         set(76, cell(76) | handler_caps(handler));
                         if !base {
                             set(74, wrap_add(i, 2));
@@ -431,7 +457,7 @@ fn run_effects(i: u64) -> unit needs { native } {
             };
             set(84, after(end))
         };
-        check_services(i, cell(77), cell(86), cell(85))
+        check_services(i, cell(77) & 15, cell(86), cell(85))
     } else { set(73, cell(73) | unknown_flag()) }
 }
 

@@ -221,9 +221,9 @@ Unresolved handlers or complex plan expressions at `run` suppress the
 plan deficit and the enclosing function's unused-effect check.
 
 A handler takes a `u64` input and one or two services. Each service can
-be `u64`, `bool` or `bytes`. The handler must accept each parameter's full
-range and return `result` or its equivalent `result<u64, u64>`. Other
-typed results cannot serve as deferred handler returns. The service
+be `u64`, `bool` or `bytes`. Recovery instead takes the exact error type
+as its first input. All handlers must accept each parameter's full range
+and return the same [`result<u64, E>`](../../tests/typed-effects/). The service
 check recognizes literals,
 parameters, annotated locals, simple aliases, resolved field accesses
 and calls to declared functions. When the counts agree, it reports the
