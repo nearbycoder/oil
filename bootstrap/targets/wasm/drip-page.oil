@@ -1,0 +1,53 @@
+// Package a generated module in the offline input/display host.
+// Each input is capped at 64 KiB. Cell ranges hold the HTML template,
+// Wasm module and a hex encoding of that module, respectively.
+fn read_part(path: bytes, start: u64) -> u64 needs { native, fs } {
+    match file_read(path, start, 65536) {
+        ok(n) { n }
+        err(code) { fault("input error", code) }
+    }
+}
+
+fn marker(at: u64) -> bool needs { native } {
+    fold j in range(8) with matches = true {
+        matches && cell(wrap_add(at, j)) == byte_or("@MODULE@", j, 0)
+    }
+}
+
+fn send(start: u64, n: u64) -> unit needs { native, stdout } {
+    for i in range(wrap_add(n, 4095) / 4096) {
+        let offset = wrap_mul(i, 4096);
+        let left = wrap_sub(n, offset);
+        let written = write_cells(wrap_add(start, offset), if left > 4096 { 4096 } else { left });
+    }
+}
+
+fn main() -> unit needs { native, args, fs, stdout } {
+    if argc() != 3 {
+        let failed = fault("usage: pack drip.wasm drip.template.html drip.html", 0);
+    };
+    let n = read_part(arg(1), 0);
+    let length = read_part(arg(0), 65536);
+    if length < 8 || cell(65536) != 0 || cell(65537) != 97 || cell(65538) != 115 || cell(65539) != 109 {
+        let failed = fault("expected WebAssembly module", 0);
+    };
+    let offset = fold i in range(sat_sub(n, 7)) with found = n {
+        if cell(i) == 64 && marker(i) {
+            if found != n { let failed = fault("duplicate module marker", i); };
+            i
+        } else { found }
+    };
+    if offset == n { let failed = fault("missing module marker", n); };
+    let digits = "0123456789abcdef";
+    for i in range(length) {
+        let b = cell(wrap_add(65536, i));
+        let dest = wrap_add(131072, wrap_mul(i, 2));
+        let hi = put_cell(dest, byte_or(digits, b / 16, 0));
+        let lo = put_cell(wrap_add(dest, 1), byte_or(digits, b & 15, 0));
+    };
+    let output = redirect(arg(2), 2);
+    send(0, offset);
+    send(131072, wrap_mul(length, 2));
+    let end = wrap_add(offset, 8);
+    send(end, wrap_sub(n, end))
+}

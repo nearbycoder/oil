@@ -85,6 +85,14 @@ fn main() -> unit needs { native, stdout } {
 OIL
 "$seed" build drip.oil drip-view.oil "$tmp/view-driver.oil" -o "$tmp/native-view"
 "$tmp/native-view" > "$tmp/pixels"
+"$tmp/$host" drip.oil drip-view.oil drip-main.oil -o "$tmp/drip.wasm"
+"$seed" build drip-page.oil -o "$tmp/pack"
+"$tmp/pack" "$tmp/drip.wasm" drip.template.html "$tmp/drip.html"
+if [[ -n $emulator ]]; then
+    "$seed" build drip-page.oil -o "$tmp/pack-guest" --target "$guest"
+    "$emulator" "$tmp/pack-guest" "$tmp/drip.wasm" drip.template.html "$tmp/guest.html"
+    cmp "$tmp/drip.html" "$tmp/guest.html"
+fi
 args=("$tmp" "$tmp/$host")
 if [[ -n $emulator ]]; then
     args+=("$emulator" "$tmp/$guest")

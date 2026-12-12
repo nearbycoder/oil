@@ -1,3 +1,4 @@
+import { pageTests } from "./verify-page.mjs";
 import { dripTests } from "./verify-drip.mjs";
 import { memoryTests } from "./verify-memory.mjs";
 import { bytesTests } from "./verify-bytes.mjs";
@@ -53,6 +54,7 @@ function reject(source, message) {
   rejected++;
 }
 
+pageTests(tmp, run);
 bytesTests(compile, reject);
 dripTests(compile, join(tmp, "game"), join(tmp, "pixels"));
 memoryTests(compile, reject);

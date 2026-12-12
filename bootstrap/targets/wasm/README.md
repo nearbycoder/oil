@@ -136,6 +136,24 @@ main();
 context.putImageData(new ImageData(pixels, 128, 96), 0, 0);
 ```
 
+### Play offline
+
+Package the generated module and [browser host](drip.template.html)
+into one local HTML file. The [packer](drip-page.oil) accepts a Wasm file
+and template of at most 64 KiB each and writes only to a fresh path.
+
+```sh
+../../seeds/oil-linux-x64 build drip-page.oil -o "$out/pack"
+"$out/pack" "$out/drip.wasm" drip.template.html "$out/drip.html"
+```
+
+Open the generated page in a browser. Use the left and right arrow keys
+or hold the touch controls to catch the falling drops. Space starts and
+pauses the game. The browser schedules ticks, forwards inputs, copies
+the frame to a canvas and displays the score. All gameplay and scene
+rendering run inside the embedded Wasm module. The page makes no
+network requests.
+
 ## Packed pixels
 
 `pixel_load` and `pixel_store` also require `native`. They reserve a separate

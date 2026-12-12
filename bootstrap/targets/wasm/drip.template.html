@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Drip · Oil Arcade</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      color: #fff2dc;
+      background: radial-gradient(ellipse at top, #30203b, #0f0e19 72%);
+      background-attachment: fixed;
+      font:
+        16px/1.5 system-ui,
+        sans-serif;
+    }
+    main {
+      margin: auto;
+      width: min(100%, 700px);
+      padding: clamp(16px, 4vw, 38px);
+    }
+    header,
+    .row,
+    nav {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      justify-content: space-between;
+    }
+    header {
+      margin-bottom: 16px;
+    }
+    h1 {
+      font-size: clamp(46px, 9vw, 72px);
+      font-weight: 850;
+      line-height: 1;
+      margin: 6px 0 0;
+      letter-spacing: -0.07em;
+    }
+    svg {
+      width: 0.6em;
+      vertical-align: baseline;
+      margin-right: 0.1em;
+      fill: #ffc81f;
+    }
+    .tag,
+    output,
+    button {
+      font:
+        700 14px/1.5 ui-monospace,
+        monospace;
+    }
+    .tag {
+      text-transform: uppercase;
+      letter-spacing: 0.13em;
+      color: #ffc763;
+      font-size: 12px;
+    }
+    .scores {
+      text-align: right;
+      display: grid;
+      align-items: baseline;
+      grid-template-columns: auto auto;
+      gap: 4px 16px;
+      color: #dcbfd2;
+    }
+    output {
+      color: #fff2dc;
+      font-size: 21px;
+      min-width: 3ch;
+    }
+    .screen {
+      position: relative;
+      overflow: hidden;
+      border: 2px solid #6c4a66;
+      border-radius: 12px;
+      background: #11112a;
+      box-shadow: 0 14px 30px #05051577;
+    }
+    canvas {
+      width: 100%;
+      display: block;
+      image-rendering: pixelated;
+    }
+    .status {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-content: center;
+      text-align: center;
+      background: #0f0a1c5c;
+    }
+    .status:empty {
+      display: none;
+    }
+    .status span {
+      background: #181527eb;
+      padding: 12px 24px;
+      border-radius: 9px;
+      border: 1px solid #cb9367;
+      font-weight: 700;
+    }
+    .row {
+      margin: 20px 0 12px;
+      flex-wrap: wrap;
+    }
+    button {
+      appearance: none;
+      flex: 1;
+      border-radius: 10px;
+      border: 1px solid #72516c;
+      color: inherit;
+      background: #2c2237;
+      padding: 12px 16px;
+      cursor: pointer;
+      touch-action: none;
+      user-select: none;
+    }
+    button:focus-visible {
+      outline: 3px solid #ffc81f;
+      outline-offset: 3px;
+    }
+    .primary {
+      background: #ffca51;
+      color: #211318;
+      border-color: #fcb14c;
+    }
+    .move {
+      color: #83f6e8;
+      font-size: 22px;
+      line-height: 1;
+      box-shadow: 0 3px #151228;
+    }
+    button:hover {
+      border-color: #ffda8b;
+    }
+    button.held,
+    button:active {
+      background: #83f6e8;
+      color: #131123;
+      transform: translateY(2px);
+      box-shadow: none;
+    }
+    p {
+      font-size: 14px;
+      color: #ddc4d3;
+      margin: 16px 0 0;
+    }
+    @media (max-width: 420px) {
+      .scores {
+        font-size: 14px;
+        gap: 2px 8px;
+      }
+      nav,
+      .row {
+        gap: 8px;
+      }
+      button {
+        padding: 12px 8px;
+      }
+    }
+  </style>
+  <main>
+    <header>
+      <div>
+        <div class="tag">Oil Arcade</div>
+        <h1>
+          <svg viewBox="0 0 30 42" aria-hidden="true">
+            <path d="M15 0C12 11 0 17 0 27a15 15 0 0030 0C30 17 18 11 15 0Z" />
+            <path
+              fill="#fff4cf"
+              d="M5 26c0-4 2-7 6-10-3 5-3 9-3 12q-3 2-3-2Z"
+            /></svg
+          >Drip
+        </h1>
+      </div>
+      <div class="scores">
+        <span>Score</span><output id="score">0</output><span>Lives</span
+        ><output id="lives">3</output>
+      </div>
+    </header>
+    <div class="screen">
+      <canvas
+        width="128"
+        height="96"
+        aria-label="Catch the gold drop in the teal tray"
+      ></canvas>
+      <div class="status" role="status" aria-live="polite"></div>
+    </div>
+    <div class="row">
+      <button id="play" class="primary">Start</button>
+      <button id="reset">Restart</button>
+    </div>
+    <nav aria-label="Move tray">
+      <button class="move" id="left" aria-label="Move left">←</button>
+      <button class="move" id="right" aria-label="Move right">→</button>
+    </nav>
+    <p>
+      Catch the gold drops. Miss three and the round ends. Hold the arrow
+      buttons or use ← and →. Space starts or pauses the game.
+    </p>
+  </main>
+  <script>
+    const bytes = Uint8Array.from("@MODULE@".match(/../g), (pair) =>
+      parseInt(pair, 16),
+    );
+    const { main, memory } = new WebAssembly.Instance(
+      new WebAssembly.Module(bytes),
+    ).exports;
+    const byId = (id) => document.getElementById(id);
+    const view = new DataView(memory.buffer, 131072, 72);
+    const canvas = document.querySelector("canvas").getContext("2d");
+    const frame = new ImageData(
+      new Uint8ClampedArray(memory.buffer, 33685504, 128 * 96 * 4),
+      128,
+      96,
+    );
+    const status = document.querySelector(".status");
+    const keys = new Set(),
+      touches = new Set();
+    let mode = "ready",
+      last;
+    function update(input) {
+      view.setBigUint64(0, BigInt(input), true);
+      main();
+      canvas.putImageData(frame, 0, 0);
+      byId("score").textContent = String(view.getBigUint64(40, true));
+      byId("lives").textContent = String(view.getBigUint64(48, true));
+      if (view.getBigUint64(64, true) === 2n) setMode("over");
+    }
+    function setMode(next) {
+      mode = next;
+      last = undefined;
+      keys.clear();
+      touches.clear();
+      showKeys();
+      byId("play").textContent = {
+        ready: "Start",
+        playing: "Pause",
+        paused: "Resume",
+        over: "Play again",
+      }[mode];
+      status.replaceChildren();
+      if (mode === "paused" || mode === "over") {
+        const message = document.createElement("span");
+        message.textContent = mode === "paused" ? "Paused" : "Round over";
+        status.append(message);
+      }
+    }
+    function toggle() {
+      if (mode === "over") update(4);
+      setMode(mode === "playing" ? "paused" : "playing");
+    }
+    function showKeys() {
+      let bits = 0;
+      for (const [id, bit] of [
+        ["left", 1],
+        ["right", 2],
+      ]) {
+        const active = touches.has(bit) || keys.has(bit);
+        byId(id).classList.toggle("held", active);
+        if (active) bits |= bit;
+      }
+      return bits;
+    }
+    byId("play").onclick = toggle;
+    byId("reset").onclick = () => {
+      update(4);
+      setMode("playing");
+    };
+    for (const [id, bit] of [
+      ["left", 1],
+      ["right", 2],
+    ]) {
+      const button = byId(id);
+      button.onpointerdown = (event) => {
+        if (mode !== "playing") toggle();
+        button.setPointerCapture(event.pointerId);
+        touches.add(bit);
+        showKeys();
+      };
+      button.onlostpointercapture = () => {
+        touches.delete(bit);
+        showKeys();
+      };
+      button.onclick = (event) => {
+        if (event.detail === 0) {
+          if (mode !== "playing") toggle();
+          update(bit);
+        }
+      };
+    }
+    function key(event) {
+      const down = event.type === "keydown";
+      if (event.code === "Space" && event.target.tagName !== "BUTTON") {
+        event.preventDefault();
+        if (down && !event.repeat) toggle();
+      }
+      const bit =
+        event.key === "ArrowLeft" ? 1 : event.key === "ArrowRight" ? 2 : 0;
+      if (!bit) return;
+      event.preventDefault();
+      if (down) {
+        if (mode === "ready") toggle();
+        keys.add(bit);
+      } else {
+        keys.delete(bit);
+      }
+      showKeys();
+    }
+    window.addEventListener("keydown", key);
+    window.addEventListener("keyup", key);
+    window.addEventListener("blur", () => {
+      if (mode === "playing") setMode("paused");
+    });
+    function draw(now) {
+      // Keep the fractional remainder on high refresh rate displays.
+      // Never fast-forward the game through a suspended tab.
+      if (mode === "playing") {
+        const step = 1000 / 30;
+        if (last === undefined || now - last > 4 * step) last = now - step;
+        if (now - last >= step - 0.001) {
+          last += step;
+          update(showKeys());
+        }
+      }
+      requestAnimationFrame(draw);
+    }
+    update(4);
+    requestAnimationFrame(draw);
+  </script>
+</html>
