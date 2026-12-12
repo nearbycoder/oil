@@ -1,0 +1,71 @@
+// Breadth-first search on an 8 by 6 tile map. Each tile can enter the
+// frontier once. The capacities below therefore cover every route.
+fn route_value(r: result) -> u64 needs { native } {
+    match r {
+        ok(v) { v }
+        err(e) { let ignored = fault("invalid maze setup", e); 0 }
+    }
+}
+
+fn visit(todo: u64, seen: u64, walls: u64, parents: u64, from: u64, to: u64) -> unit needs { native } {
+    if route_value(bitset_has(walls, to)) == 0 && route_value(bitset_insert(seen, to)) == 1 {
+        let saved = route_value(map_put(parents, to, from));
+        let queued = route_value(deque_push_back(todo, to));
+    }
+}
+
+fn find_route(arena: u64, walls: u64) -> u64 needs { native } {
+    let todo = route_value(deque_new(arena, 48));
+    let seen = route_value(bitset_new(arena, 48));
+    let parents = route_value(map_new(arena, 64));
+    let path = route_value(stack_new(arena, 48));
+    visit(todo, seen, walls, parents, 0, 0);
+    while route_value(coll_len(todo)) > 0 && route_value(bitset_has(seen, 47)) == 0 {
+        let pos = route_value(deque_pop_front(todo));
+        if pos % 8 < 7 { visit(todo, seen, walls, parents, pos, wrap_add(pos, 1)) };
+        if pos < 40 { visit(todo, seen, walls, parents, pos, wrap_add(pos, 8)) };
+        if pos % 8 > 0 { visit(todo, seen, walls, parents, pos, wrap_sub(pos, 1)) };
+        if pos >= 8 { visit(todo, seen, walls, parents, pos, wrap_sub(pos, 8)) }
+    };
+    if route_value(bitset_has(seen, 47)) == 1 {
+        let goal = route_value(stack_push(path, 47));
+        while route_value(stack_top(path)) != 0 {
+            let tile = route_value(stack_top(path));
+            let prev = route_value(map_get(parents, tile));
+            let step = route_value(stack_push(path, prev));
+        }
+    };
+    path
+}
+
+fn main() -> unit needs { native, stdout } {
+    let arena = route_value(coll_arena(0, 256));
+    let walls = route_value(bitset_new(arena, 48));
+    for y in range(5) {
+        let west = route_value(bitset_insert(walls, 2 + y * 8));
+        let east = route_value(bitset_insert(walls, 13 + y * 8));
+    };
+    let path = find_route(arena, walls);
+    let length = route_value(coll_len(path));
+    if length == 0 {
+        print("No route")
+    } else {
+        let marked = route_value(bitset_new(arena, 48));
+        for i in range(length) {
+            let step = route_value(stack_pop(path));
+            let added = route_value(bitset_insert(marked, step));
+        };
+        for i in range(48) {
+            if i == 0 { write("S") } else {
+                if i == 47 { write("G") } else {
+                    if route_value(bitset_has(walls, i)) == 1 { write("#") } else {
+                        if route_value(bitset_has(marked, i)) == 1 { write("*") } else { write(".") }
+                    }
+                }
+            };
+            if i % 8 == 7 { write("\n") }
+        };
+        write("Steps ");
+        print(wrap_sub(length, 1))
+    }
+}

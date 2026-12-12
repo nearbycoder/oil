@@ -35,3 +35,4 @@ verify_program() {
     done
 }
 verify_program collections /dev/null "${tests[@]}"
+verify_program route examples/route.txt examples/route.oil
