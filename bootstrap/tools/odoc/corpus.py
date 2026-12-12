@@ -33,6 +33,18 @@ assert b"2 breaking, 1 advisory." in output("--markdown", *args, status=1)
 internal = json.loads(output("--all", *args, status=1))
 assert [c["before"]["name"] for c in internal["changes"] if c.get("addedEffects")] == ["report", "main"]
 assert b"4 breaking, 1 advisory." in output("--markdown", "--all", *args, status=1)
+# Compare full reports for a version where main still has the same
+# signature but the old implementation called a now-removed API.
+edited = Path(temp) / "without_reset.oil"
+edited.write_text(versions[0].read_text().replace(
+    "// Reset a per-client counter.\nexport fn reset() -> u64 { 0 }", "").replace("report(reset())", "report(0)"))
+subprocess.run([compiler, "check", "--json", edited], check=True, capture_output=True, timeout=15)
+args = ["--diff", "--impact", "--all", "--no-doc-regressions", versions[0], edited]
+analysis = json.loads(output(*args, status=1))
+caller, = analysis["impact"]["callers"]
+assert caller["name"] == "main" and caller["site"]["name"] == "reset" and caller["distance"] == 1
+assert analysis["documentationCheck"]["passed"]
+assert b"`main` via `reset`" in output("--markdown", *args, status=1)
 total = 0
 for bundle in [["oil.oil"], project, ["lib/ascii.oil", "lib/parse.oil", "lib/hex.oil", "smoke.oil"]]:
     api = json.loads(output("--all", *bundle))

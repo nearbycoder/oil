@@ -55,10 +55,10 @@ a replacement character when rendered.
 | `--require-docs` | Exit 1 if any matched function lacks a comment with a byte greater than ASCII space. |
 
 Quote the signature so the shell preserves the arrow and wildcards.
-A comma separates parameter types, `*` matches exactly one type and a final
-`...` before the arrow matches zero or more trailing parameters. For example,
-`'->unit'` selects zero-argument procedures, `'...,u64->*'` is invalid,
-`'...->bool'` finds predicates of any arity and `'bytes,*,...->*'` requires
+Separate parameter types with commas. Use `*` for one type or a final
+`...` before the arrow for zero or more trailing parameters. For example,
+`'->unit'` selects zero-argument procedures, `'...->bool'` finds predicates
+of any arity and `'bytes,*,...->*'` requires
 at least two arguments with `bytes` first. Identifiers match case exactly.
 Spaces and tabs between tokens are optional. The pattern limit is 256 bytes.
 
@@ -153,6 +153,28 @@ follow the old declaration order, then additions in the new source order.
 Moving a function, reordering effect names or editing only a body produces
 no interface change.
 
+### Tracing callers of breaking changes
+
+```sh
+out/odoc --all --diff --impact --markdown old.oil new.oil
+```
+
+`--impact` finds other functions in the old release that could reach a
+breaking declaration. Each caller appears once in old source order.
+Traversal includes resolved direct calls, `defer`, `and_then` and `recover`
+callbacks, including paths through private helpers. Only callers within
+the selected scope are listed. A function that has its own breaking change
+already appears in `changes` and is omitted from the callers. The analysis
+uses static references in the supplied files. It cannot find external
+consumers or predict execution, and it leaves the exit status unchanged.
+
+JSON adds `impact.count` and `impact.callers`. Each row identifies the
+caller by `name`, `location` and `exported`. Its `distance` is the minimum
+number of calls to a breaking change. The zero-based `changeIndex` points into `changes`
+and `site` contains the first call's name and location along a shortest
+path. Equal distances prefer the earlier breaking declaration, then the
+earlier call site. Markdown numbers sources and changes starting at one.
+
 ### Preventing documentation regressions
 
 Use `--diff --no-doc-regressions` to require documentation for additions
@@ -176,7 +198,7 @@ for type, capability, binding and range checks.
 ## Status and limits
 
 * **0** means the query succeeded without a failed check. An empty match
-  or a diff containing only advisory changes succeeds.
+  succeeds. Advisory changes pass unless the documentation check fails.
 * **1** means a compatibility or required-documentation check failed.
   The complete report is still written. In JSON, `ok: true` indicates
   the comparison itself completed.
@@ -193,7 +215,8 @@ as CLI arguments and search text accept 1–256 bytes.
 Run `bootstrap/tools/odoc/verify.sh` to verify executable images, limit
 handling, compatibility and documentation. The suite exercises searches,
 renames and unchanged signatures across large function bodies with over
-340,000 tokens. Only the verification harness
-needs Bash and Python. Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on
+340,000 tokens. It also checks caller distances against a separate graph
+traversal and contracts against sorted source records. Only the verification
+harness needs Bash and Python. Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on
 ARM64 for cross-seed compilation and byte-identical JSON and Markdown
 checks on both CPUs.

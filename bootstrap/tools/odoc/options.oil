@@ -1,4 +1,4 @@
-// The oindex scanner owns cells 0..33 and starts its source at byte 8192.
+// The oindex scanner owns cells 0..39 and starts its source at byte 8192.
 // For odoc, cells 40..127 hold options, counters and scanning cursors.
 // Keep persistent data between token and declaration records. Parenthesis
 // links can populate any slot in 3500000..4024287 even without references().
@@ -8,7 +8,7 @@ fn doc_help() -> unit needs { native, stdout } {
     write("{\"schema\":\"oil.doc.v1\",\"ok\":true,\"defaultScope\":\"exports\",\"formats\":[\"json\",\"markdown\"]");
     write(",\"usage\":[\"odoc [--json | --markdown] [--all] [--name ID | --prefix ID | --effect ID] [--signature TYPES->TYPE] [--search TEXT] [--missing] [--by-file] [--require-docs | --min-coverage N] [--] [FILE ...]\"");
     write(",\"odoc --contract [--json] [--all] [--name ID | --prefix ID | --effect ID] [--signature TYPES->TYPE] [--] [FILE ...]\"");
-    write(",\"odoc --diff [--json | --markdown] [--all] [--no-doc-regressions] [--rename OLD NEW]... [--before-files N] [--] OLD... NEW...\"]");
+    write(",\"odoc --diff [--json | --markdown] [--all] [--impact] [--no-doc-regressions] [--rename OLD NEW]... [--before-files N] [--] OLD... NEW...\"]");
     write(",\"limits\":{\"combinedBytes\":2097152,\"declarations\":16384,\"files\":16384,\"tokens\":524288,\"queryBytes\":256,\"renames\":64}");
     write(",\"coordinates\":{\"byteBase\":0,\"endExclusive\":true,\"spanUnit\":\"combined bytes\",\"lineBase\":1,\"columnBase\":1}");
     write(",\"sourceErrorSchema\":\"oil.index.v1\",\"status\":{\"0\":\"success\",\"1\":\"breaking changes or required docs missing\"");
@@ -77,7 +77,7 @@ fn minimum_option(text: bytes) -> unit needs { native, stdout } {
 fn switch_slot(flag: bytes) -> u64 {
     let format = if equal(flag, "--markdown") { 41 } else { if equal(flag, "--json") { 68 } else { 0 } };
     let output = if equal(flag, "--contract") { 78 } else { format };
-    let compare = if equal(flag, "--no-doc-regressions") { 76 } else { output };
+    let compare = if equal(flag, "--no-doc-regressions") { 76 } else { if equal(flag, "--impact") { 84 } else { output } };
     let mode = if equal(flag, "--diff") { 42 } else { if equal(flag, "--all") { 40 } else { compare } };
     if equal(flag, "--missing") { 44 } else {
         if equal(flag, "--require-docs") { 45 } else { if equal(flag, "--by-file") { 73 } else { mode } }
@@ -122,7 +122,7 @@ fn doc_options() -> unit needs { native, args, stdout } {
         doc_error("incompatible_options")
     };
     if cell(78) != 0 && (docs_only || cell(41) != 0) { doc_error("incompatible_options") };
-    if (cell(67) != 0 || cell(43) != 0 || cell(76) != 0) && cell(42) == 0 { doc_error("expected_diff") }
+    if (cell(67) != 0 || cell(43) != 0 || cell(76) != 0 || cell(84) != 0) && cell(42) == 0 { doc_error("expected_diff") }
 }
 fn in_scope(d: u64) -> bool needs { native } {
     get(d, 10) == 0 && (cell(40) != 0 || get(d, 8) == 1)

@@ -30,6 +30,8 @@ fn versions() -> unit needs { native, args, fs, stdin, stdout } {
     for i in range(cell(43)) { read_version_file(i) };
     parse();
     set(52, cell(8));
+    // References must resolve against the old namespace only.
+    if cell(84) == 1 { references() };
     for i in range(cell(52)) { set(bucket(cell(decl(i))), 0) };
     for j in range(wrap_sub(cell(15), cell(43))) {
         read_version_file(wrap_add(cell(43), j))

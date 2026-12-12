@@ -2,7 +2,6 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
     doc_options();
     if cell(42) == 1 {
         versions();
-        comments();
         pair_versions();
         pair_renames();
         collect_changes();

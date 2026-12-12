@@ -298,6 +298,100 @@ assert diff(private, a, "--all")["changes"][0]["reasons"] == ["export_added"]
 change, = diff(a, fx("stdout"), "--rename", "a", "show", "--all", status=1)["changes"]
 assert change["reasons"] == ["effect_added", "renamed", "export_removed"]
 assert diff(b"// alpha\n// beta\n" + a, b"  /// alpha\r\n //! beta\r\n" + a)["changes"] == []
+# Analyze the previous release only. Calls through private helpers can
+# affect exports. Ignore external names, unrelated cycles, prose and strings.
+caller_source = b"""// old heading
+export fn unrelated()->unit{print("gone()"); external()}
+export fn gone()->unit{}
+fn helper()->unit{gone(); gone()}
+export fn top()->unit{helper()}
+export fn direct()->unit{helper(); gone()}
+export fn c1()->unit{c2()}
+export fn c2()->unit{c1(); helper()}
+export fn separate()->unit{separate()}
+model m { update gone; }
+"""
+caller_next = caller_source.replace(b"old heading", b"updated").replace(
+    b"export fn gone()->unit{}", b"export fn replacement()->unit{}").replace(
+    b"gone()", b"replacement()").replace(b"update gone;", b"update replacement;")
+impact_args = ("--impact", "--rename", "gone", "replacement")
+impacted = diff(caller_source, caller_next, *impact_args, status=1)
+plain = diff(caller_source, caller_next, "--rename", "gone", "replacement", status=1)
+for key in ("beforeCount", "afterCount", "changeCount", "breakingCount", "compatible", "changes"):
+    assert impacted[key] == plain[key], key
+assert "impact" not in plain and impacted["impact"]["count"] == 4
+callers = impacted["impact"]["callers"]
+assert [(row["name"], row["site"]["name"], row["distance"]) for row in callers] == [
+    ("top", "helper", 2), ("direct", "gone", 1), ("c1", "c2", 3), ("c2", "helper", 2)]
+for row in callers:
+    assert row["exported"] and row["changeIndex"] == 1
+    assert impacted["changes"][row["changeIndex"]]["before"]["name"] == "gone"
+    for obj in [row, row["site"]]:
+        loc = obj["location"]
+        assert caller_source[loc["byte"]:loc["endByte"]].decode() == obj["name"]
+all_rows = diff(caller_source, caller_next, *impact_args, "--all", status=1)["impact"]["callers"]
+helper, = [row for row in all_rows if not row["exported"]]
+assert helper["name"] == "helper" and helper["site"]["location"]["byte"] == caller_source.index(b"gone();")
+assert diff(caller_source, caller_source, "--impact")["impact"] == {"count": 0, "callers": []}
+assert docs(b"", "--impact", status=2)["error"]["code"] == "expected_diff"
+assert docs(b"", "--impact", "--impact", "--diff", status=2)["error"]["code"] == "duplicate_option"
+callbacks = (b"export fn cb()->unit{} export fn later()->unit{defer(cb, 7)} "
+             b"export fn on_ok()->unit{and_then(ok(0), cb)} "
+             b"export fn on_err()->unit{recover(err(1), cb)}")
+more_effects = callbacks.replace(b"cb()->unit", b"cb()->unit needs{stdout}")
+effects_diff = diff(callbacks, more_effects, "--impact", status=1)
+assert [x["name"] for x in effects_diff["impact"]["callers"]] == ["later", "on_ok", "on_err"]
+assert diff(more_effects, callbacks, "--impact")["impact"]["count"] == 0
+with tempfile.TemporaryDirectory() as tmp:
+    paths = [Path(tmp)/str(i) for i in range(3)]
+    paths[0].write_bytes(b"export fn old()->unit{}")
+    paths[1].write_bytes(b"// wrapper\nexport fn wrap()->unit{old()}")
+    paths[2].write_bytes(b"export fn wrap()->unit{}")
+    opts = ("--before-files", "2", "--diff", "--impact", "--no-doc-regressions")
+    multi = docs(b"", *opts, *paths, status=1)
+    assert multi["documentationCheck"]["regressions"] == 1
+    row, = multi["impact"]["callers"]
+    assert row["site"]["location"]["file"] == 1
+    assert row["site"]["location"]["combinedByte"] == len(paths[0].read_bytes()) + 1 + paths[1].read_bytes().index(b"old")
+    md = run(b"", "--markdown", *opts, *paths, status=1)
+    assert b"`wrap` via `old` at source 2, line 2" in md
+    assert b"distance 1" in md and b"change 1" in md
+    assert "## Change 1 · `old`".encode() in md
+
+# Independent shortest-path oracle on a deterministic, cyclic graph.
+# Use a forward relaxation from each caller, opposite the Oil traversal.
+size = 89
+edges = {n: [(n * 17 + 3) % size, (n * 11 + 1) % size, (n + 1) % size] for n in range(size)}
+roots = [2, 14, 71]
+def graph_source(excluded):
+    return "".join(f"export fn f{n}()->unit{{" + "".join(f"f{i}();" for i in edges[n]) + "}\n"
+                   for n in range(size) if n not in excluded).encode()
+
+
+graph = diff(graph_source([]), graph_source(roots), "--impact", status=1)
+assert graph["impact"]["count"] == len(graph["impact"]["callers"]) == size - len(roots)
+for row in graph["impact"]["callers"]:
+    n = int(row["name"][1:])
+    assert int(row["site"]["name"][1:]) in edges[n]
+    layer = {n}
+    for distance in range(1, size):
+        layer = {child for vertex in layer for child in edges[vertex]}
+        hits = layer.intersection(roots)
+        if hits:
+            assert row["distance"] == distance
+            assert row["changeIndex"] == roots.index(min(hits))
+            break
+    else:
+        raise AssertionError(row)
+
+# A long chain through internal functions should produce a single caller,
+# without recursion or repeated output for each intermediate link.
+chain = b"".join(f"fn step{i}()->unit{{step{i-1}()}}".encode() for i in range(1, 12000))
+wrapper = b"export fn entry()->unit{step11999()}"
+deep = diff(b"export fn step0()->unit{}" + chain + wrapper, wrapper, "--impact", status=1)
+row, = deep["impact"]["callers"]
+assert row["name"] == "entry" and row["distance"] == 12000
+
 # The regression gate distinguishes compatibility, unchanged coverage debt,
 # lost text, and a previously private function becoming part of the API.
 gate = "--no-doc-regressions"

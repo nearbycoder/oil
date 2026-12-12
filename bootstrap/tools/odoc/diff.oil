@@ -65,7 +65,7 @@ fn same_doc(a: u64, b: u64) -> bool needs { native } {
             same && packed_get(wrap_add(x, j)) == packed_get(wrap_add(y, j))
         }
 }
-fn differences(a: u64, b: u64) -> u64 needs { native } {
+fn interface_delta(a: u64, b: u64) -> u64 needs { native } {
     if a == 0 {
         if b == 0 { 0 } else { 2 }
     } else {
@@ -74,8 +74,7 @@ fn differences(a: u64, b: u64) -> u64 needs { native } {
             let added = if extra_caps(b, a) { 64 } else { 0 };
             let dropped = if extra_caps(a, b) { 128 } else { 0 };
             let renamed = if same_name(cell(a), cell(b)) { 0 } else { 256 };
-            let docs = if same_doc(a, b) { 0 } else { 2048 };
-            parameters_delta(a, b) | ret | added | dropped | renamed | export_delta(a, b) | docs
+            parameters_delta(a, b) | ret | added | dropped | renamed | export_delta(a, b)
         }
     }
 }
@@ -83,6 +82,103 @@ fn change_kind(flags: u64) -> bytes {
     if (flags & 1) != 0 { "removed" } else { if (flags & 2) != 0 { "added" } else { if (flags & 256) != 0 { "renamed" } else { "changed" } } }
 }
 fn breaks(flags: u64) -> bool { (flags & (1 | 4 | 8 | 32 | 64 | 256 | 512)) != 0 }
+// Resolve old references before opening the new version. Walk every
+// incoming edge at most once, starting from all breaking declarations.
+// A private helper can connect two exports. Only in-scope callers are
+// printed, and a breaking declaration is itself a root, never a caller row.
+//
+// The old graph must be consumed before comments() reuses the link arena.
+// Keep depth + 1, call token and root declaration in three arrays of 16384
+// cells. These reuse the counters and contract sort space in diff mode.
+fn impact_visit(i: u64, depth: u64, site: u64, root: u64) -> unit needs { native } {
+    if get(2943000, i) == 0 {
+        put(2943000, i, depth);
+        put(2960000, i, site);
+        put(2977000, i, root);
+        put(4060000, cell(86), i);
+        inc(86);
+        if depth > 1 && in_scope(decl(i)) { inc(88) }
+    } else {
+        // Incoming lists run backwards. Prefer the first source occurrence
+        // for equal-length paths to the same root.
+        if get(2943000, i) == depth && get(2977000, i) == root && site < get(2960000, i) {
+            put(2960000, i, site)
+        }
+    }
+}
+fn collect_impact() -> unit needs { native } {
+    for i in range(cell(52)) {
+        if breaks(get(2925000, i)) { impact_visit(i, 1, 0, decl(i)) }
+    };
+    while cell(85) < cell(86) {
+        let i = get(4060000, cell(85));
+        inc(85);
+        set(87, get(decl(i), 14));
+        while cell(87) != 0 {
+            let entry = cell(link(cell(87)));
+            let caller = entry / 17592186044416;
+            impact_visit(caller, wrap_add(get(2943000, i), 1), cell(87), get(2977000, i));
+            set(87, (entry / 33554432) & 524287)
+        }
+    }
+}
+fn impacted(i: u64) -> bool needs { native } {
+    get(2943000, i) > 1 && in_scope(decl(i))
+}
+fn json_impact() -> unit needs { native, stdout } {
+    out(",\"impact\":{\"count\":");
+    number(cell(88));
+    out(",\"callers\":[");
+    let emitted = fold i in range(cell(52)) with n = 0 {
+        if impacted(i) {
+            let d = decl(i);
+            let site = get(2960000, i);
+            let root = get(2977000, i);
+            comma(n);
+            out("{\"name\":");
+            name(cell(d));
+            location(cell(d));
+            out(",\"exported\":");
+            out(if get(d, 8) == 1 { "true" } else { "false" });
+            out(",\"distance\":");
+            number(wrap_sub(get(2943000, i), 1));
+            out(",\"changeIndex\":");
+            number(get(4060000, symbol_id(root)));
+            out(",\"site\":{\"name\":");
+            name(site);
+            location(site);
+            out("}}");
+            wrap_add(n, 1)
+        } else { n }
+    };
+    out("]}")
+}
+fn md_impact() -> unit needs { native, stdout } {
+    out("## Potentially affected callers\n\n");
+    if cell(88) == 0 { out("No additional callers found.\n") };
+    for i in range(cell(52)) {
+        if impacted(i) {
+            let site = get(2960000, i);
+            let t = token(site);
+            out("- `");
+            raw_token(cell(decl(i)));
+            out("` via `");
+            raw_token(site);
+            out("` at source ");
+            number(wrap_add(get(t, 4), 1));
+            out(", line ");
+            number(get(t, 2));
+            out(", column ");
+            number(get(t, 3));
+            out(" · distance ");
+            number(wrap_sub(get(2943000, i), 1));
+            out(" · change ");
+            number(wrap_add(get(4060000, symbol_id(get(2977000, i))), 1));
+            out("\n")
+        }
+    };
+    out("\n")
+}
 fn reason(flags: u64, bit: u64, label: bytes) -> unit needs { native, stdout } {
     if (flags & bit) != 0 {
         if cell(41) == 1 {
@@ -133,11 +229,22 @@ fn regression_label(flags: u64) -> bytes {
 fn has_regression(flags: u64) -> bool { (flags & (4096 | 8192 | 16384)) != 0 }
 fn collect_changes() -> unit needs { native } {
     for i in range(cell(8)) {
-        let flags = differences(before(i), after(i));
+        put(2925000, i, interface_delta(before(i), after(i)))
+    };
+    if cell(84) == 1 { collect_impact() };
+    comments();
+    for i in range(cell(8)) {
+        let a = before(i);
+        let b = after(i);
+        let docs = if a != 0 && b != 0 && !same_doc(a, b) { 2048 } else { 0 };
+        let flags = get(2925000, i) | docs;
         if flags != 0 {
+            // Map old declarations to final change indices in the spent
+            // queue. Documentation-only changes also occupy rows.
+            if cell(84) == 1 { put(4060000, i, cell(54)) };
             inc(54);
             if breaks(flags) { inc(55) };
-            let issue = if cell(76) == 1 { doc_regression(before(i), after(i)) } else { 0 };
+            let issue = if cell(76) == 1 { doc_regression(a, b) } else { 0 };
             if issue != 0 { inc(77) };
             put(2925000, i, flags | issue)
         }
@@ -170,6 +277,7 @@ fn diff_json() -> unit needs { native, args, stdout } {
         number(cell(77));
         out("}")
     };
+    if cell(84) == 1 { json_impact() };
     out(",\"changes\":[");
     for i in range(cell(8)) {
         let flags = get(2925000, i);
@@ -214,8 +322,14 @@ fn md_version(label: bytes, d: u64) -> unit needs { native, stdout } {
         md_location(d)
     }
 }
-fn md_change(a: u64, b: u64, flags: u64) -> unit needs { native, stdout } {
-    out("## `");
+fn md_change(i: u64, a: u64, b: u64, flags: u64) -> unit needs { native, stdout } {
+    out("## ");
+    if cell(84) == 1 {
+        out("Change ");
+        number(wrap_add(get(4060000, i), 1));
+        out(" · ")
+    };
+    out("`");
     raw_token(cell(if a == 0 { b } else { a }));
     if (flags & 256) != 0 { out("` → `"); raw_token(cell(b)) };
     out("`\n\n");
@@ -252,9 +366,10 @@ fn diff_markdown() -> unit needs { native, args, stdout } {
     out(if cell(43) == 1 { " source is" } else { " sources are" });
     out(" the previous version.\n\n");
     md_sources();
+    if cell(84) == 1 { md_impact() };
     if cell(54) == 0 { out("No API changes detected.\n") };
     for i in range(cell(8)) {
         let flags = get(2925000, i);
-        if flags != 0 { md_change(before(i), after(i), flags) }
+        if flags != 0 { md_change(i, before(i), after(i), flags) }
     }
 }
