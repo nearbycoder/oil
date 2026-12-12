@@ -127,7 +127,8 @@ the measurements and remaining gaps for the general commands.
 statuses have been exercised under Wine. Item 88 still needs a Windows host.
 The [Apple silicon suite](../bootstrap/targets/macos/README.md#native-apple-silicon-verification)
 passed native signature checks on 126 images and 162 execution checks on
-macOS 27.3. The
+macOS 27.3. The Mac compiler also rebuilt itself twice byte for byte,
+then rebuilt all five [agent tools](../bootstrap/targets/macos/tests/tools/). The
 [Wasm compiler](../bootstrap/targets/wasm/README.md) supports checked
 integer and boolean expressions, byte strings, results, deferred effects,
 output and workspace memory. Its optional runtime mode also supports

@@ -26,12 +26,16 @@ PROBES = {
     "While loop": "fn main() -> unit { while false {} }",
     "Full-width success": "fn identity(x:u64) -> result { ok(x) } fn main() -> unit {}",
     "Try binding": "fn first() -> result { ok(1) } fn second() -> result { let x = try first(); ok(x) } fn main() -> unit {}",
+    "Typed result": "record Point(x:u64); fn point()->result<Point,bytes>{ok(Point(1))} fn main()->unit{}",
+    "Borrowed slice": "fn size(borrow data:slice)->u64{slice_len(data)} fn main()->unit{}",
+    "Borrow escape": "fn escape(borrow data:slice)->result<slice,bool>{ok(data)} fn main()->unit{}",
     "Signed integer": "fn identity(x:i32) -> i32 { x } fn main() -> unit {}",
     "Float": "fn identity(x:f32) -> f32 { x } fn main() -> unit {}",
 }
 COMMON = {
     "Guarded division": True, "Unguarded division": False, "Undeclared stdout": False,
     "Sibling import": True, "Forward call": True, "Direct recursion": False,
+    "Borrow escape": False,
     "Record": True, "Enum": True, "Full-width success": True,
     "Range parameter": True, "While loop": True, "Try binding": True,
 }
@@ -75,6 +79,8 @@ def main():
             print("|", name, "|", " | ".join("Accept" if ok else "Reject" for ok in outcomes), "|")
             if len(set(outcomes[1:])) != 1:
                 raise SystemExit(f"Linux seeds disagree on {name}")
+            if name in ("Typed result", "Borrowed slice") and not outcomes[1]:
+                raise SystemExit(f"self-hosted compiler regression on {name}")
             if name in COMMON and any(ok != COMMON[name] for ok in outcomes):
                 raise SystemExit(f"unexpected checker result for {name}")
 

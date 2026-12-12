@@ -617,7 +617,7 @@ def forward_cases():
 
 
 def write_bundle(folder, cases):
-    """Replay the no-argument cases with just cmd.exe and Windows file comparison."""
+    """Replay the portable cases with just cmd.exe and Windows file comparison."""
     commands = [
         "@echo off",
         "setlocal EnableExtensions DisableDelayedExpansion",
@@ -626,6 +626,9 @@ def write_bundle(folder, cases):
         "mkdir actual || exit /b 1",
     ]
     for name, image, data, output, status in cases:
+        # Keep quoting deterministic across cmd.exe versions and code pages.
+        # Only this fixed ASCII input is part of the command source.
+        args = ' "" "two words"' if name == "quoted-args" else ""
         (folder / (name + ".exe")).write_bytes(image)
         (folder / (name + ".in")).write_bytes(data)
         (folder / (name + ".bin")).write_bytes(output)
@@ -633,7 +636,7 @@ def write_bundle(folder, cases):
         # test input or output through the command interpreter as text.
         commands.extend([
             f"set test={name}",
-            fr".\{name}.exe <{name}.in >actual\output.bin",
+            fr".\{name}.exe{args} <{name}.in >actual\output.bin",
             f'if not "%errorlevel%"=="{status}" goto failed',
             fr"fc.exe {name}.bin actual\output.bin >nul",
             "if errorlevel 1 goto failed",
@@ -651,6 +654,7 @@ def write_bundle(folder, cases):
     ])
     (folder / "verify.cmd").write_bytes(("\r\n".join(commands) + "\r\n").encode("ascii"))
     shutil.copyfile(HERE / "wide-results.oil", folder / "wide-results.oil")
+    shutil.copyfile(HERE / "args.oil", folder / "quoted-args.oil")
 
 
 def run(folder, host):
@@ -1102,6 +1106,7 @@ def run(folder, host):
     damaged = {}
     suite = folder / "suite"
     wide_example = (HERE / "wide-results.oil").read_bytes()
+    arg_example = (HERE / "args.oil").read_bytes()
     cases = []
     for index, (program, args, output, status, *streams) in enumerate(good):
         data = streams[0] if streams else b""
@@ -1128,9 +1133,10 @@ def run(folder, host):
             assert artifact.read_bytes() == images[0]
             artifact.unlink()
         artifact.write_bytes(images[0])
-        if suite.is_dir() and not args:
+        quoted = program == arg_example and args == ["", "two words"]
+        if suite.is_dir() and (not args or quoted):
             name = "wide-results" if program == wide_example else f"case-{index:03d}"
-            cases.append((name, images[0], data, output, status))
+            cases.append(("quoted-args" if quoted else name, images[0], data, output, status))
         if shutil.which("llvm-readobj"):
             parsed = subprocess.run(["llvm-readobj", "--coff-imports", "--unwind", artifact],
                                     check=True, capture_output=True, timeout=10)
@@ -1181,6 +1187,7 @@ def run(folder, host):
     for command in runners.values():
         assert b"in file.oil: source read errno 2" in check_source(command, 2)
     if suite.is_dir():
+        assert {case[0] for case in cases} >= {"wide-results", "quoted-args"}
         write_bundle(suite, cases)
         if wine:
             replay = subprocess.run([wine, "cmd", "/d", "/c", "verify.cmd"], cwd=suite,

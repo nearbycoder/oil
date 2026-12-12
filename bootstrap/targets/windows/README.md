@@ -325,8 +325,9 @@ On a mismatch it exits with status 1 and leaves `actual\output.bin` for
 inspection. Remove the `actual` directory before retrying.
 
 The bundle includes `wide-results.exe`, its source and its expected
-output in `wide-results.bin`. It covers all cases that take no command-line
-arguments, including the full-width result tests. Argument quoting and
-Linux device errors such as `/dev/full` stay in the Linux suite. With
-Wine enabled, the Linux verifier also runs the generated command file.
+output in `wide-results.bin`. The 86 bundled cases cover the no-argument
+programs and `quoted-args.exe "" "two words"`. The latter must preserve
+an empty first argument and a space in the second and exit with status 2.
+The Linux verifier adds Unicode and long arguments and device errors
+such as `/dev/full`. With Wine enabled it also runs the generated command file.
 Native Windows execution and a compiler hosted on Windows remain unverified.

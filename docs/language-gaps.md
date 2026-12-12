@@ -9,18 +9,21 @@ which types, fields, effects and branches are missing.
 
 The [original assessment](https://github.com/nearbycoder/oil/tree/7f9f3da90a5c30565fbdd03814a6da274a0c41b7)
 found seven disagreements in thirteen small checker probes. The current
-compilers agree on all thirteen and an additional enum case. Five are joint rejections, so
-the count measures consistency alone.
+compilers agree on those thirteen, enums and rejecting an escaped loan.
+The self-hosted seeds also accept borrowed slice parameters and typed
+results. The reference checker rejects both forms. The [portable
+tests](../bootstrap/tests/portable/) check actual outputs as well as
+acceptance and rejection.
 
 | Phase | Working now | Next acceptance test |
 |---|---|---|
 | 1. Common language | [Records and multi-file tests](../bootstrap/tests/records/), [forward calls](../bootstrap/tests/forward/), ranges and loops on Linux and the reference compiler | Keep nominal types intact across modules with private names and aliases. |
-| 2. Types and failures | [Exhaustive matches](../examples/variants.oil), [full-width results](../bootstrap/tests/try/) and [checked signed arithmetic](../bootstrap/lib/int/) | Pass a record as an enum payload and infer the error type in a generic result. |
-| 3. Memory | [Generational ownership](../bootstrap/lib/owned/), scoped shared and exclusive loans and packed vectors | Reject an escaped loan at compile time. The library currently checks at runtime. |
-| 4. Effects | [Two services](../bootstrap/tests/services/) and [cancellation, timers and backpressure](../bootstrap/lib/reactor/) on Unix streams | Keep multiple accepted clients productive when one blocks writes. |
-| 5. Platforms | [Wasm](../bootstrap/targets/wasm/) and [Windows](../bootstrap/targets/windows/) check ranges, forward calls and fallible bindings. [macOS ARM64](../bootstrap/targets/macos/) passed 162 native execution checks. | Port nominal types and full-width results to Windows and standalone Wasm. Run on physical Windows and self-host on macOS. |
-| 6. Developer tools | [Locked offline packages](../bootstrap/tools/opack/), [rename plans](../bootstrap/tools/oindex/), formatting, linting and API documentation for records | Extend these tools to enum arms, test renames across module boundaries and provide an editor server. |
-| 7. Performance | [Measured build times](../bench/language/) and [native command comparisons](../bench/README.md) | Reduce the remaining 4.5% to 9.2% caller-first overhead. Measure native ARM64 compile latency. |
+| 2. Types and failures | [Typed results and propagation](../bootstrap/tests/typed/), exhaustive matches and [checked signed arithmetic](../bootstrap/lib/int/) | Pass a record as an enum payload and infer type parameters in a user-defined generic function. |
+| 3. Memory | [Read-only slice borrows](../bootstrap/tests/borrows/) reject writes and escapes. [Generational ownership](../bootstrap/lib/owned/) checks shared and exclusive loans at runtime. | Reject writes through other aliases and access after an arena reset. |
+| 4. Effects | [Two services](../bootstrap/tests/services/) and a [reactor](../bootstrap/lib/reactor/) for up to 16 nonblocking clients on Linux | Use typed service errors and prove cleanup on cancellation. |
+| 5. Platforms | Linux x64, Linux ARM64 and [Apple silicon](../bootstrap/targets/macos/) self-host. [Wasm](../bootstrap/targets/wasm/) and [Windows](../bootstrap/targets/windows/) preserve full-width results. | Port nominal types, typed results and borrows to Windows and standalone Wasm. Rebuild the compiler on Windows. |
+| 6. Developer tools | [Locked project builds and tests](../bootstrap/tools/oproject/), [rename plans](../bootstrap/tools/oindex/), formatting, linting and API documentation for records, enums and typed results | Support incremental updates and editor queries with the same type checker. |
+| 7. Performance | [Declaration ordering and disk walks](../bench/sprint01/) and [native Apple silicon compilation](../bench/macos/) have paired measurements. | Reduce the remaining 2.2% to 6.0% caller-first overhead in these builds and repeat on other hardware. |
 
 ## Two compilers, different contracts
 
@@ -49,6 +52,9 @@ program here passed checking only.
 | While loop | Accept | Accept | Accept |
 | Full-width success | Accept | Accept | Accept |
 | Try binding | Accept | Accept | Accept |
+| Typed result | Reject | Accept | Accept |
+| Borrowed slice | Reject | Accept | Accept |
+| Borrow escape | Reject | Reject | Reject |
 | Signed integer | Reject | Reject | Reject |
 | Float | Reject | Reject | Reject |
 
@@ -65,8 +71,10 @@ fn main() -> unit {}
 
 Both Linux seeds use a separate tag and preserve all 64 bits of
 `18446744073709551615`, including through fallible bindings, folds and
-handlers. The standalone Wasm and Windows generators still use a 63-bit
-payload. A call that relies on a smaller bound must establish it.
+handlers. The Windows generator and both standalone Wasm modes now
+retain full-width payloads internally. For [Wasm host calls](../bootstrap/targets/wasm/#result-abi),
+use `--wide-results` for the full range. The default packed ABI rejects
+an exported payload above the 63-bit limit.
 
 ## What to borrow
 
@@ -90,10 +98,10 @@ release test. The examples name observable behavior, independent of syntax.
 | One language | Linux shares a parser and checker between CPUs. Wasm and Windows have separate subsets. | Define one grammar, typed representation and capability table. Run the same success and rejection corpus across targets, with an explicit diagnostic for unavailable OS features. |
 | Modules | Both compilers resolve sibling imports and forward calls in one shared namespace. | Add visibility and module aliases. Allow two modules to each define a private `parse` and compile identically when input order changes. |
 | Records and variants | Linux and the reference compiler support immutable scalar records, enums and exhaustive matches. | Add nested records, tuples, multi-field variants and destructuring. Add an event variant and report every incomplete handler. |
-| Generics and errors | Successes and errors carry numbers. Both compilers have `try`. | Support type parameters, optional values, typed success and error payloads, propagation and constrained generic functions. A decoder should return a record or a named error with a byte offset. |
+| Generics and errors | The self-hosted [decoder](../bootstrap/tests/typed/pass/decoder.oil) returns a record or a named error with a byte offset. `try` propagates a matching error type. | Support nested results, optional values, generic containers and constrained functions. Infer both type arguments across a call. |
 | Numbers and binary layout | The seed names `u64`, `bool`, `unit`, `bytes`, `slice` and `result`. Libraries provide [fixed point](../bootstrap/lib/fixed/) and [signed operations](../bootstrap/lib/int/). | Add fixed-width signed and unsigned integers, floats, checked casts, arrays, alignment, endianness and explicit overflow policy. Decode a signed image offset and reject a narrowing conversion that loses data. Define NaN and rounding behavior separately. |
 | Functions and control flow | Direct calls, immutable bindings, loops, folds and static effect handlers work. Recursive cycles are rejected. | Add typed function values, safe captures, controlled local updates, early exit and an explicit recursion policy. Pass a callback through a widget without losing its effect requirements or capturing expired memory. |
-| Memory and lifetimes | Checked byte views, [bounded arenas](../bootstrap/lib/arena/), packed storage and [collections](../bootstrap/lib/collections/) work. Callers coordinate workspace offsets. | Introduce typed slices, unique mutable access, owned buffers, explicit allocators, safe arena reset and cleanup on every exit. Reject a return of a borrowed local and access after reset. Test allocation failure without aborting the caller. |
+| Memory and lifetimes | [Scoped read-only views](../bootstrap/tests/borrows/), [bounded arenas](../bootstrap/lib/arena/), packed storage and [collections](../bootstrap/lib/collections/) work. Callers coordinate workspace offsets. | Introduce typed slices, unique mutable access, owned buffers, explicit allocators, safe arena reset and cleanup on every exit. Reject mutation through a different alias while a loan is live and reads after reset. Test allocation failure without aborting the caller. |
 | Effects and resources | [Deferred plans](../bootstrap/lib/effect/) resolve statically, run synchronously and use one or two positional services and a numeric result. | Allow typed service sets, typed failures, scoped acquisition and release, cancellation and deadlines. Reject an omitted service at compile time and release a file exactly once on success, failure or cancellation. |
 | Parallelism | Cooperative tasks and channels join local streams, clocks and [deterministic models](../bootstrap/models/). | Define a memory model and synchronization across OS threads. Prove exclusive writes or require synchronization. Replay a cancelled request and test backpressure without leaking tasks. |
 | Core library | [Oil libraries](../bootstrap/lib/) cover UTF-8, JSON, CSV, compression, paths, dates, graphics, games and HTTP. | Standardize text versus arbitrary bytes, generic lists and maps, iteration, sorting, formatting, math and allocation errors. Replace manual cell layouts in one real command while tracking memory and elapsed time. |
@@ -105,8 +113,8 @@ release test. The examples name observable behavior, independent of syntax.
 
 | Area | Baseline | Next acceptance test |
 |---|---|---|
-| Targets | Linux x64 and ARM64 self-host. [Wasm](../bootstrap/targets/wasm/) supports interactive scenes. [Windows x64](../bootstrap/targets/windows/) runs under Wine. The [macOS ARM64](../bootstrap/targets/macos/) cross-generator passed native execution on Apple silicon, including byte I/O, errors and argument handling. | Share language semantics. Test installation, networking, self-build and reproducibility on Windows, macOS and Linux ARM64 hardware. Validate Wasm against the same portable programs. |
-| Project workflow | [opack](../bootstrap/tools/opack/) resolves vendored sources and checks lock hashes offline. | Integrate building, testing and incremental caching into the project command. Build and test two dependent packages from an empty cache with vendored sources. Defer a public registry until this works. |
+| Targets | [Shared tests](../bootstrap/tests/portable/) compare Linux, Apple silicon, Windows x64 under Wine and two Wasm modes. [Crude](../bootstrap/targets/wasm/) uses the runtime mode for interactive scenes. | Check installation and networking on each OS. Support Windows self-builds and reproduce the Linux ARM64 compiler on native hardware. |
+| Project workflow | [oproject](../bootstrap/tools/oproject/) runs locked builds and pure tests on Linux and Apple silicon, with a Bash driver and Oil helpers. | Cache unchanged declarations, report invalidation across packages and support a single native entry point without a shell driver. |
 | Agent and editor support | JSON checks, [ofmt](../bootstrap/tools/ofmt/), [oindex](../bootstrap/tools/oindex/), [olint](../bootstrap/tools/olint/) and [odoc](../bootstrap/tools/odoc/) exist. The reference tool has incremental `serve`. | Give both agents and editors type queries, multiple precise diagnostics, suggested edits, effect explanations, rename, completion and go-to-definition through the same checker and a language server. Recheck only affected declarations after an edit. |
 | Testing and debugging | Reference tests, seed model replay, assertions and native comparison suites exist. | A single seed command should discover tests, reproduce a failure, print source locations and support coverage. Emit source maps, native debug symbols and useful stack traces. Test a release and a debug build from the same package. |
 | Optimization and scale | Fast direct emission, specialized vector routines and command benchmarks. The seed accepts 4 MiB of combined source, a 16 MiB image and 64 live slots per function. | Measure compile latency, memory, image size and steady-state throughput on large packages. Compare optimization passes against the checked baseline, including ARM64 hardware and Wasm. Verify that observable effects retain their order. |
@@ -118,14 +126,14 @@ release test. The examples name observable behavior, independent of syntax.
    Port nominal types to the standalone Wasm generator and support private module names. Keep
    negative tests for cycles, field types, arithmetic and effects. Preserve
    byte-identical self-rebuilds on both Linux targets.
-2. **Make invalid application states hard to express.** Add generic results,
+2. **Make invalid application states hard to express.** Add generic functions,
    optionals and record payloads for tagged variants.
    Convert one Notes operation from numeric codes to a typed response.
 3. **Make storage and callbacks safe.** Add the numeric widths, typed arrays,
-   borrowing and scoped cleanup needed for a typed event and pixel buffer.
+   exclusive borrowing and scoped cleanup needed for a typed event and pixel buffer.
    Reproduce the same native and Wasm frames and accessibility trees.
-4. **Make projects portable.** Ship the module-aware project command,
-   language server, package tests and debugging information. Run a CLI,
+4. **Make projects portable.** Extend the project command with
+   incremental builds, language server support and debugging information. Run a CLI,
    a game loop and a persistent service through it on supported hosts.
 5. **Make concurrent services dependable.** Extend cancellation and
    backpressure to portable network operations. Test resource cleanup and replay

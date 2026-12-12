@@ -172,3 +172,18 @@ For an optional comparison, pass two formatter binaries to
 The script checks output equality before timing, shuffles the two commands
 in every round and reports wall-time medians in argument order. The default
 is 13 rounds with process startup and pipe I/O included.
+
+### Typed syntax performance check
+
+Adding result delimiters and match-arm detection initially increased the
+median for formatting the compiler from 8.63 to 8.80 ms in a 31-round
+Linux x64 run. The layout pass now reuses each token's kind and closing
+state across indentation and line-break decisions.
+
+A fresh 51-round run pinned both processes to the same CPU. The formatter
+from `0519a7a` took 9.059 ms on the 215,623-byte compiler and the one from
+`a9cc6f9` took 8.521 ms. Generated functions took 24.239 and 22.779 ms,
+respectively. A single large literal took 2.423 and 2.438 ms. The UTF-8
+sample took 2.413 ms in both builds. These are local medians with
+identical output checked on each run. The timings include process startup
+and pipe I/O. They do not measure the compiler's own execution speed.
