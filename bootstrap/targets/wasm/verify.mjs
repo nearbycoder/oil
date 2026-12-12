@@ -63,7 +63,7 @@ function reject(source, message) {
   rejected++;
 }
 
-stdoutTests(compile, reject);
+stdoutTests(compile, reject, join(tmp, "stdout"));
 pageTests(tmp, run);
 bytesTests(compile, reject);
 dripTests(compile, join(tmp, "game"), join(tmp, "pixels"));

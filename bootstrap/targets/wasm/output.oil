@@ -1,0 +1,17 @@
+// Write the same UTF-8 and unsigned decimal report on native and Wasm.
+fn line(label: bytes, value: u64) -> unit needs { stdout } {
+    write(label);
+    write(" → ");
+    print(value)
+}
+
+fn main() -> unit needs { stdout } {
+    print("Oil");
+    line("minimum", 0);
+    line("maximum", 18446744073709551615);
+    for i in range(10) {
+        write(i);
+        write("² = ");
+        print(i * i)
+    }
+}

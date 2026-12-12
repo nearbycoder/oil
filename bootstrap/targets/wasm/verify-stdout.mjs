@@ -1,6 +1,37 @@
 import assert from "node:assert/strict";
 
-export function stdoutTests(compile, reject) {
+import { readFileSync } from "node:fs";
+export function stdoutTests(compile, reject, nativeOutput) {
+  const formatted = [];
+  const { api: program } = compile(readFileSync("output.oil"), (b) =>
+    formatted.push(b),
+  );
+  program.main();
+  assert.deepEqual(Buffer.from(formatted), readFileSync(nativeOutput));
+  const numbers = [0n, 1n, (1n << 64n) - 1n];
+  for (let n = 10n; n < 1n << 64n; n *= 10n) numbers.push(n - 1n, n, n + 1n);
+  const decimal = [];
+  const { api: digits } = compile(
+    "fn main()->unit needs{stdout}{" +
+      numbers.map((n) => "print(" + n + ");").join("") +
+      "}",
+    (b) => decimal.push(b),
+  );
+  digits.main();
+  assert.equal(Buffer.from(decimal).toString(), numbers.join("\n") + "\n");
+  const empty = [];
+  compile('fn main()->unit needs{stdout}{write("");print("")}', (b) =>
+    empty.push(b),
+  ).api.main();
+  assert.deepEqual(empty, [10]);
+  reject("fn main()->unit { print(5) }", /missing effect/);
+  reject("fn main()->unit needs{stdout}{ write(false) }", /argument type/);
+  reject("fn main()->unit needs{stdout}{ print(err(4)) }", /argument type/);
+  reject("fn main()->unit needs{stdout}{ print(1,2) }", /wrong argument count/);
+  reject(
+    "fn main()->unit needs{stdout}{ let v=write(1); }",
+    /cannot bind unit/,
+  );
   const output = [];
   const sink = (b) => output.push(b);
   const helpers = Array.from(

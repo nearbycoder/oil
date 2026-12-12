@@ -83,7 +83,7 @@ fn intrinsic(name: u64) -> u64 needs { native } {
     named(name, "packed_get", 10) | named(name, "packed_set", 11) |
     named(name, "packed_word", 12) | named(name, "pixel_capacity", 13) |
     named(name, "pixel_load", 14) | named(name, "pixel_store", 15) |
-    named(name, "emit_byte", 16) |
+    named(name, "emit_byte", 16) | named(name, "write", 17) | named(name, "print", 18) |
     named(name, "leading_zeros", 121) | named(name, "trailing_zeros", 122) |
     named(name, "count_ones", 123) | named(name, "wrap_add", 124) |
     named(name, "wrap_sub", 125) | named(name, "wrap_mul", 126)
@@ -93,9 +93,11 @@ fn bit_count(opcode: u64) -> bool { opcode >= 121 && opcode <= 123 }
 
 fn result_tag(opcode: u64) -> bool { opcode == 3 || opcode == 4 }
 
+fn formatted(opcode: u64) -> bool { opcode == 17 || opcode == 18 }
+
 fn arity(opcode: u64) -> u64 {
     if opcode == 13 { 0 } else {
-        if bit_count(opcode) || result_tag(opcode) || opcode == 5 || opcode == 14 ||
+        if formatted(opcode) || bit_count(opcode) || result_tag(opcode) || opcode == 5 || opcode == 14 ||
                 opcode == 8 || opcode == 10 || opcode == 12 || opcode == 16 { 1 } else {
             if opcode == 6 { 3 } else { 2 }
         }
@@ -175,8 +177,7 @@ fn header() -> unit needs { native } {
     require(cell(3) < 256, "too many functions", pos(name));
     require(find_function(name) == 0, "duplicate function", pos(name));
     let entry = is_at(name, "main");
-    require(intrinsic(name) == 0 && !is_at(name, "print") &&
-        !is_at(name, "write") &&
+    require(intrinsic(name) == 0 &&
         !is_at(name, "defer") && !is_at(name, "and_then") && !is_at(name, "recover") &&
         !is_at(name, "run"), "reserved function name", pos(name));
     let d = current_fn();
@@ -447,6 +448,40 @@ fn workspace(opcode: u64) -> unit needs { native } {
     }
 }
 
+// Once the signature has been checked, both formatting paths write
+// through the i32 -> unit byte import. Neither needs host formatting.
+fn send_span() -> unit needs { native } {
+    let data = scratch(0);
+    let i = scratch(1);
+    emit(33); unsigned(data);
+    constant(0); emit(33); unsigned(i);
+    emit(2); emit(64); emit(3); emit(64);
+    emit(32); unsigned(i); span_length(data); emit(81); emit(13); emit(1);
+    span_byte(data, i); emit(167); emit(16); emit(0);
+    emit(32); unsigned(i); constant(1); emit(124); emit(33); unsigned(i);
+    emit(12); emit(0); emit(11); emit(11)
+}
+
+fn send_decimal() -> unit needs { native } {
+    let n = scratch(0);
+    let divisor = scratch(1);
+    emit(33); unsigned(n);
+    // Compute the largest decimal place. Grow only when n / place >= 10
+    // so place * 10 fits even at the maximum unsigned input.
+    constant(1); emit(33); unsigned(divisor);
+    emit(2); emit(64); emit(3); emit(64);
+    emit(32); unsigned(n); emit(32); unsigned(divisor); emit(128);
+    constant(10); emit(84); emit(13); emit(1);
+    emit(32); unsigned(divisor); constant(10); emit(126); emit(33); unsigned(divisor);
+    emit(12); emit(0); emit(11); emit(11);
+    // Send one digit even for zero. Never iterate on a zero divisor.
+    emit(3); emit(64);
+    emit(32); unsigned(n); emit(32); unsigned(divisor); emit(128);
+    constant(10); emit(130); constant(48); emit(124); emit(167); emit(16); emit(0);
+    emit(32); unsigned(divisor); constant(10); emit(128); emit(34); unsigned(divisor);
+    emit(80); emit(69); emit(13); emit(0); emit(11)
+}
+
 fn builtin_call(opcode: u64) -> unit needs { native } {
     if result_tag(opcode) {
         must(cell(10) <= 9223372036854775807, "result requires a proven 63-bit payload");
@@ -466,6 +501,11 @@ fn builtin_call(opcode: u64) -> unit needs { native } {
         emit(16); emit(0);
         constant(0);
         value(126, 0, 0)
+    };
+    if formatted(opcode) {
+        if cell(8) == 3 { send_span() } else { send_decimal() };
+        if opcode == 18 { emit(65); emit(10); emit(16); emit(0) };
+        unknown(64)
     };
     if opcode == 13 { constant(16777216); value(126, 16777216, 16777216) };
     if opcode < 3 || opcode >= 124 { arithmetic_call(opcode) };
@@ -490,7 +530,9 @@ fn call(name: u64) -> unit needs { native } {
     let d = find_function(name);
     require(op != 0 || d != 0, "unknown or forward function", pos(name));
     let caps = if op == 0 { get(d, 7) } else {
-        if op == 16 { 3 } else { if workspace_op(op) { 1 } else { 0 } }
+        if formatted(op) { 2 } else {
+            if op == 16 { 3 } else { if workspace_op(op) { 1 } else { 0 } }
+        }
     };
     require((get(current_fn(), 7) & caps) == caps, "missing effect", pos(name));
     save(2, d);
@@ -512,7 +554,7 @@ fn argument() -> unit needs { native } {
     } else {
         if field(5) == 5 || field(5) == 7 || (field(5) == 6 && field(3) == 0) { 3 } else { 126 }
     };
-    must(cell(8) == expected, "argument type mismatch");
+    must(cell(8) == expected || (formatted(field(5)) && cell(8) == 3), "argument type mismatch");
     if field(3) == 0 {
         save(6, cell(9));
         save(7, cell(10));
@@ -907,7 +949,8 @@ fn compile() -> unit needs { native } {
     // Know the import count before assigning call targets. Scan tokens
     // so that comments, literals and shadowing bindings have no effect.
     for t in range(sub(cell(1), 1)) {
-        if kind(t) == 1 && is_at(add(t, 1), "(") && is_at(t, "emit_byte") {
+        if kind(t) == 1 && is_at(add(t, 1), "(") &&
+            (is_at(t, "emit_byte") || is_at(t, "print") || is_at(t, "write")) {
             set(23, 1)
         }
     };

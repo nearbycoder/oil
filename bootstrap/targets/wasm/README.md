@@ -95,8 +95,16 @@ checked coordinates, a zero-safe average, a predicate and wrapping arithmetic.
 
 ## Host output
 
+Use `write(value)` or `print(value)` with `needs { stdout }`. They
+accept bytes or an unsigned integer in decimal. Only `print` appends
+a line feed. The [example](output.oil) runs unchanged as native Oil.
+
+```sh
+"$out/oil-wasm" output.oil -o "$out/output.wasm"
+```
+
 Calling `emit_byte(n)` requires `needs { native, stdout }`. It writes
-the low eight bits of n and returns zero. The compiler adds one function
+the low eight bits of n and returns zero. All three calls share a function
 import, `oil.emit_byte`, taking an i32 and returning nothing. Declaring
 `stdout` alone does not add the import. Output is synchronous. The host
 must supply the callback and handle its own output errors.

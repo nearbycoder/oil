@@ -20,6 +20,9 @@ for target in "$host" "$guest"; do
     fi
 done
 
+"$seed" build output.oil -o "$tmp/native-output"
+"$tmp/native-output" > "$tmp/stdout"
+
 # Run the very same example as a native Oil program as well as via Wasm.
 cat > "$tmp/driver.oil" <<'OIL'
 fn main() -> unit needs { stdout } {
