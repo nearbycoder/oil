@@ -1604,6 +1604,31 @@
             </div>
           </div>
         </section>
+        <section id="array-reads" class="build-study" aria-labelledby="array-title">
+          <h3 id="array-title">Reading one element without copying the array</h3>
+          <p>
+            Oil’s first native <code>array_get</code> copied every element before
+            reading one. It lost to the Oil source transform on fares with mostly
+            valid indexes. Loading the element directly from the stack frame
+            put native Oil ahead on all six workloads in both runs.
+          </p>
+          <div class="panel"><!-- checked reads --></div>
+          <p class="fine">
+            Whole programs on shared Linux x64 hardware. Each point shows the
+            median paired change in runtime against the same Oil program
+            transformed by <code>oarray</code>. Negative means faster.
+            Lines through the markers show individual 95% intervals.
+            We checked ARM64 output separately under QEMU.
+          </p>
+          <div class="jump">
+            <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/agent/array-reads-next"
+              >Method and timings <svg><use href="#out" /></svg></a>
+            <a class="link" href="./array-reads.json" download
+              >64 pairs <svg><use href="#download" /></svg></a>
+            <a class="link" href="./array-repeat.json" download
+              >32 new pairs <svg><use href="#download" /></svg></a>
+          </div>
+        </section>
         <section id="selfhost" class="build-study" aria-labelledby="selfhost-title">
           <div class="heading">
             <h3 id="selfhost-title">Oil compiling Oil</h3>

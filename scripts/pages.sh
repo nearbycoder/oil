@@ -5,6 +5,7 @@ cargo build --locked --release --lib --target wasm32-unknown-unknown
 node tests/playground.mjs
 node tests/charts.mjs
 node tests/apple.mjs
+node tests/array-reads.mjs
 node tests/race.mjs
 node tests/picker.mjs
 node tests/requests.mjs
@@ -36,6 +37,8 @@ for run in first repeat updated updated-repeat counts counts-repeat descriptors 
     cp "bench/agent/apple-tools/$run.json" "$dir/apple-$run.json"
 done
 cp bench/agent/changes/linux-x64.json "$dir/check-sessions.json"
+cp bench/agent/array-reads-next/raw.json "$dir/array-reads.json"
+cp bench/agent/array-reads-next/repeat.json "$dir/array-repeat.json"
 cp bench/agent/compiler-cost/raw.json "$dir/compiler-cost.json"
 cp bench/agent/compiler-cost/batch.json "$dir/compiler-batch.json"
 cp bench/agent/const-cost/local.json "$dir/const-cost.json"

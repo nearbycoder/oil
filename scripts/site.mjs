@@ -15,6 +15,7 @@ import {
 } from "../site/view.mjs";
 import { pickerTrigger } from "../site/picker.mjs";
 import { applePlots } from "./apple.mjs";
+import { arrayPlots } from "./array-reads.mjs";
 import { commandInputs } from "./inputs.mjs";
 import { installation } from "./installs.mjs";
 import { inputPlots } from "../site/inputs.mjs";
@@ -147,6 +148,10 @@ const race = raceHTML(
   JSON.parse(read("levenshtein-kernel.json")),
 );
 const slots = [
+  ["<!-- checked reads -->", arrayPlots(
+    pinnedReport("array-reads.json", "a227e6bae0eedd069c5d7dfe100197a0600aae6ff2996a86c333a7ad9f1c859d"),
+    pinnedReport("array-repeat.json", "674b84a182aed939b7432f17937f55f6e033df51809ac718bbe89b405856acd9"),
+  )],
   ["<!-- installation -->", install],
   ["<!-- Levenshtein race -->", race],
   ["<!-- graph art -->", read("stream.svg")],
@@ -243,6 +248,8 @@ for (const [from, to] of [
   ["index.html", "install.json"],
   ["index.html", "graphs.css"],
   ["index.html", "apple.css"],
+  ["index.html", "array-reads.json"],
+  ["index.html", "array-repeat.json"],
   ["index.html", "apple-first.json"],
   ["index.html", "apple-repeat.json"],
   ["index.html", "apple-updated.json"],
