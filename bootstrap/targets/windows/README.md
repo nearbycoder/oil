@@ -354,12 +354,19 @@ fn rotate(a: [u64; WIDTH]) -> [u64; WIDTH] {
 
 fn main() -> unit needs { stdout } {
     let original = [10, 20, 30,];
-    print(rotate(original)[0]);
-    print(original[0])
+    let changed = array_with(original, WIDTH - 1, 42);
+    print(rotate(changed)[0]);
+    print(original[2])
 }
 ```
 
-This prints 30 and 10. Lengths and zero-based indices use
+This prints 42 and 30. `array_with(a, K, value)` returns an array of the
+same length with one `u64` replaced. The original and its aliases keep
+their values. The entire array expression runs once, including the
+element being replaced, then the replacement runs once. A visible helper
+named `array_with` takes precedence, even when declared after the call.
+
+Lengths and zero-based indices for both reads and updates use
 [checked constant expressions](#checked-constants). A local or parameter
 cannot select an element, even under a guard. Each read has the full
 `u64` range. For division, bind the element first and guard the binding,
@@ -655,8 +662,10 @@ Use `break` or `continue` as a statement inside a `while` or `for` body,
 including in a [nested guard or match arm](../../tests/match-guards/pass/loops.oil).
 `break` leaves the innermost loop. `continue` rechecks a `while` condition
 or advances a range index once. Neither jump can cross a fold, a saved
-operand, an earlier array element or an earlier call argument. Calls and
-references to bindings named `break` or `continue` retain their meaning.
+operand, an earlier array element or an earlier call argument. An
+`array_with` replacement has a saved operand when the array has two
+or more elements. Calls and references to bindings named `break` or
+`continue` retain their meaning.
 
 The [byte histogram](histogram.oil) shares state through `cell(i)` and
 `put_cell(i,value)`. Programs using these native operations reserve
@@ -918,10 +927,12 @@ arm for that tag, which reuses the same words even if the guard computed
 another enum in the shared value area. With a final wildcard, the last
 failed guard for each uncovered tag and any unmatched tags branch to
 the same body. A lone wildcard skips the tag load and payload copy.
-Array literals, constructors and staged calls share a limit of 128 live
-argument words across nested expressions. A return using the value area copies the
-payload to a dedicated eight-word area in the caller, separate from
-pending arguments and locals.
+Array literals, updates, constructors and staged calls share a limit of
+128 live argument words across nested expressions. For `array_with` the
+compiler saves only the unchanged words (at most seven) while evaluating
+the replacement. The index requires no runtime calculation. A return
+using the value area copies the payload to a dedicated eight-word area
+in the caller, separate from pending arguments and locals.
 
 Main and every helper use the same frame size. The base frame has 120 bytes
 for outgoing arguments, service state and scratch space, 64 local words,
@@ -961,6 +972,13 @@ callbacks are unavailable. The verifier compares the matrix PE bytes
 with equivalent positional records, checks plain and JSON diagnostics,
 and exercises the last staged word and the first word beyond it. The
 Linux-only `--must-use` rejection is outside the PE checks.
+
+The [array update suite](../../tests/array-with/) checks the original
+and updated values at all 36 positions. Computed and literal indices
+must produce identical PE bytes. The [copy trace](../../tests/array-with/copy.oil)
+calls `increment` directly on PE and retains the local named `array_with`.
+Tests cover aliases, effects, nested replacements, loop transfers, private
+and forward declarations, and the 128-word staging boundary.
 
 The [private function example](../../tests/private-functions/main.oil)
 uses direct calls in the PE suite. Its two `adjust` helpers have different
@@ -1083,10 +1101,10 @@ compares JSON success and failure output byte for byte, then reproduces
 `oil-linux.exe` and both Linux ELF compilers. It compiles
 the temperature, rate, label and portable option field examples, guard
 and wildcard traces, imported protocol, private helpers and word counter.
-The third stage also rebuilds the six array programs, `singletons.oil`,
+The third stage also rebuilds the 16 array programs, `singletons.oil`,
 `controls.oil`, `operands.oil` and `differences.oil`. It compares diagnostics for
 119 standalone unsigned arithmetic cases, 39 guarded subtraction cases,
-73 array cases and 15 private function rejections, and tests exclusive output.
+128 array cases and 15 private function rejections, and tests exclusive output.
 It checks each exit code and uses `fc.exe` to compare executables and stdout
 against expected bytes. It exits with status 0 on success. On a mismatch it exits with
 status 1 and leaves the `actual` directory for inspection. Remove that

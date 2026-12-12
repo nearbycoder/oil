@@ -228,6 +228,22 @@ fn local(slot: u64, store: bool, ty: u64) -> unit needs { native, stdout } {
     }
 }
 
+// The low three bits select the word to replace, the rest give the
+// width. Pack the other words together so nested calls can reuse the
+// value area. On return store RAX before the first restoring load.
+fn array_transfer(slot: u64, layout: u64, restore: bool) -> unit needs { native, stdout } {
+    let index = layout & 7;
+    let saved = sub(layout / 8, 1);
+    require(add(slot, saved) <= value_area(), "argument temporary limit");
+    if restore { local(add(value_area(), index), true, 1) };
+    for i in range(saved) {
+        let word = add(value_area(), if i < index { i } else { add(i, 1) });
+        let staged = add(slot, i);
+        local(if restore { staged } else { word }, false, 1);
+        local(if restore { word } else { staged }, true, 1)
+    }
+}
+
 // The left operand is in a temporary slot. The right is in RAX.
 fn arithmetic(op: u64, slot: u64, signed: bool) -> unit needs { native, stdout } {
     code("488b8c24"); word(add(120, mul(slot, 8)));
@@ -1042,6 +1058,7 @@ fn lower(i: u64) -> unit needs { native, stdout } {
     if op == 6 { code("8b442448ffc8") };
     if op == 7 { read_arg() };
     if op == 8 || op == 9 || op == 56 { local(value, op == 9, cell(add(d, 2))) };
+    if op == 57 || op == 58 { array_transfer(value, cell(add(d, 2)), op == 58) };
     if op == 53 || op == 54 {
         // The tag is part of the record, even in the untagged value area.
         require(add(value, 2) <= payload_slots(), "option field slot limit");

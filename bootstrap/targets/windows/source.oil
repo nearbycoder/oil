@@ -810,16 +810,25 @@ fn project(ty: u64, slot: u64) -> u64 needs { native, stdout } {
     scalar
 }
 
-fn project_element(ty: u64, slot: u64) -> u64 needs { native, stdout } {
-    require(is_array(ty), "expected an array");
-    advance(1);
+fn array_index(ty: u64, update: bool) -> u64 needs { native, stdout } {
     skip();
     let at = cell(0);
     let i = constant_expression(false);
-    require(eat("]"), "expected ] after array index");
-    skip();
-    require(peek(0) != 61 || peek(1) == 61, "arrays are immutable");
+    if update {
+        require(eat(","), "expected replacement element")
+    } else {
+        require(eat("]"), "expected ] after array index");
+        skip();
+        require(peek(0) != 61 || peek(1) == 61, "arrays are immutable")
+    };
     require_at(i < width(ty), "array index out of bounds", at);
+    i
+}
+
+fn project_element(ty: u64, slot: u64) -> u64 needs { native, stdout } {
+    require(is_array(ty), "expected an array");
+    advance(1);
+    let i = array_index(ty, false);
     // A read has the full u64 range. Keep it distinct from a direct
     // binding load (8), which can participate in comparison proofs.
     unknown();

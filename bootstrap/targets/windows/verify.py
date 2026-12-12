@@ -17,6 +17,7 @@ SOURCE_LIMIT = 512 * 1024
 TYPED_TESTS = HERE / "../../tests/typed"
 CONST_TESTS = HERE / "../../tests/const"
 ARRAY_TESTS = HERE / "../../tests/native-arrays"
+ARRAY_WITH_TESTS = HERE / "../../tests/array-with"
 FOLDING_TESTS = HERE / "../../tests/constant-folding"
 SIGNED_TESTS = HERE / "../../tests/signed-native"
 SIGNED_NARROW = HERE / "../../tests/signed-narrow"
@@ -1066,15 +1067,19 @@ def record_table(count):
     return b"".join(f"record Tag{i}(v:u64);\n".encode() for i in range(count))
 
 
-def nested_arrays(extra):
-    # Eight suspended calls keep 120 words live. The last literal ends
-    # at word 128, or 129 if another element is already pending.
-    last = "[0,1,2,3,4,5,6,7][7]"
-    if extra:
-        last = "[0," + last + "][1]"
+def nested_arrays(*, update=False, extra=False):
+    # Eight suspended calls keep 120 words live. Use the last eight for
+    # a literal, or one pending element and seven saved receiver words.
+    # The nested width-one update needs no staging even at word 128.
+    if update:
+        last = "[0,array_with(a,3,@array_with(one,0,7)[0])[7]][1]"
+    else:
+        last = "[0,1,2,3,4,5,6,7@][7]"
+    last = "[0," + last + "][1]" if extra else last.replace("@", "")
+    one = "let one=[0];" if update else ""
     return ("fn keep(a:[u64;8],b:[u64;7],v:u64)->u64{wrap_add(a[7],wrap_add(b[6],v))}"
             "fn main()->unit needs{stdout}{let a=[0,0,0,0,0,0,0,1];let b=[0,0,0,0,0,2,3];"
-            "print(" + "keep(a,b," * 8 + last + ")" * 8 + ")}").encode()
+            + one + "print(" + "keep(a,b," * 8 + last + ")" * 8 + ")}")
 
 
 def array_cases(tests):
@@ -1090,7 +1095,7 @@ def array_cases(tests):
         "arrays": (matrix.encode(), expected),
         "array-limits": (full.encode(), b"7\n"),
         "window": (window.encode(), b"10\n20\n30\n20\n18446744073709551615\n0\n2\n0\n7\n42\n"),
-        "array-staging": (nested_arrays(False), b"39\n"),
+        "array-staging": (nested_arrays().encode(), b"39\n"),
         # No nominal declaration or staged helper to request an extended frame.
         "array-literal": (b"fn main()->unit needs{stdout}{print([40,[1,42,][1],43][1])}", b"42\n"),
         # Use all nominal descriptors. Preserve tags and earlier elements
@@ -1109,7 +1114,23 @@ def array_cases(tests):
     }
 
 
-def array_rejections(tests):
+def array_update_cases(folder, tests):
+    cases = {}
+    for path, output in tests["programs"](folder):
+        text = path.read_text()
+        if path.stem == "copy":
+            # PE has no callbacks. Keep the local named array_with and
+            # the full trace, calling increment directly in the replacement.
+            text = text[:text.index("fn apply(")] + text[text.index("fn increment("):]
+            text = text.replace("apply(increment, 6)", "increment(6)")
+            text = text.replace(" Callback calls keep\n    // their declared meaning even in a program "
+                                "using the array operation.", "")
+        cases[f"array-with-{path.stem}"] = (text.encode(), output)
+    cases["array-with-staging"] = (nested_arrays(update=True).encode(), b"33\n")
+    return cases
+
+
+def shared_array_rejections(tests):
     for marked, message, code in tests["invalid"]():
         # --must-use is a separate Linux mode. The PE checker also stops
         # earlier at unsupported generics, exports and borrow statements.
@@ -1131,7 +1152,17 @@ def array_rejections(tests):
             message = "function return type mismatch"
         elif message == "invalid comparison":
             message = "unsupported comparison"
+        elif message == "unused expression":
+            marked = marked.replace(";@}", "@;}")
+            message = "unused value"
         yield marked + tests["MAIN"], message
+
+
+def array_rejections(tests, updates):
+    yield from shared_array_rejections(tests)
+    yield from shared_array_rejections(updates)
+    for update in (False, True):
+        yield nested_arrays(update=update, extra=True), "argument temporary limit"
     for marked, message in [
         ("record R(@x:[u64;1]);", "expected integer, bool or option field"),
         ("fn f(a:[u64;2])->u64{if a[0]>0{9@/a[0]}else{0}}", "possible division by zero"),
@@ -2348,6 +2379,8 @@ def write_bundle(folder, cases, sources, proofs, proof_errors, arrays, array_err
     commands.append(r"del actual\oil-linux.exe")
     for program in proofs:
         write_proof(folder, program)
+    # The private array_with helper is visible only in its own module.
+    shutil.copyfile(folder.parent / "owner.oil", folder / "owner.oil")
     for name, (program, _) in arrays.items():
         (folder / f"{name}.oil").write_bytes(program)
     for name in ("temperature", "samples", "enums", "guards", "wildcards", "options", "differences", *PORTABLE_OPTIONS,
@@ -2472,9 +2505,12 @@ def run(folder, host, sources):
     option_fields = runpy.run_path(str(RECORD_OPTIONS / "cases.py"))
     signed, signed_failures, explicit_sources = signed_cases()
     array_tests = runpy.run_path(str(ARRAY_TESTS / "verify.py"))
+    update_tests = runpy.run_path(str(ARRAY_WITH_TESTS / "verify.py"))
     arrays = array_cases(array_tests)
-    array_errors = list(array_rejections(array_tests))
+    arrays.update(array_update_cases(folder, update_tests))
+    array_errors = list(array_rejections(array_tests, update_tests))
     explicit_sources[arrays["arrays"][0]] = array_tests["matrix"](True)[0].encode()
+    explicit_sources[arrays["array-with-computed"][0]] = arrays["array-with-literal"][0]
     # Exactly 300,000 literal bytes including the initial LF and both
     # terminators. The first print takes four operations, the conditional
     # takes three and each skipped print takes three. Its exit jumps to
@@ -3035,16 +3071,15 @@ def run(folder, host, sources):
     for marked, message in array_errors:
         before, after = marked.encode().split(b"@")
         source.write_bytes(before + after)
-        check_source([seed], 2, [*array_tests["FLAGS"], source])
+        # Only PE has a fixed 128-word area for staged arguments.
+        native_status = 0 if message == "argument temporary limit" else 2
+        check_source([seed], native_status, [*array_tests["FLAGS"], source])
         rejected = reject_sources([source])
         assert rejected == expected_diagnostic(source, before, message), (marked, rejected)
         for command in runners.values():
             report = subprocess.run([*command, "check", "--json", source], capture_output=True, timeout=15)
             assert report.returncode == 2 and not report.stderr, report
             assert json.loads(report.stdout) == check_failure(str(source), message, before), report
-    source.write_bytes(nested_arrays(True))
-    check_source([seed], 0)
-    assert b"argument temporary limit" in reject_sources([source])
     # Some unsupported declarations and missing effects fail earlier in PE.
     earlier = {
         "invalid type argument": b"unsupported type parameters",
@@ -3243,9 +3278,13 @@ def run(folder, host, sources):
             storage = re.search(rb"(?:cell|packed_(?!slice)\w+|slice_get|slice_put|"
                                 rb"(?:read|write|bytes_from|bytes_to)_cells|file_read|file_info)\(", program)
             parameters = re.findall(rb"\bfn\s+\w+\s*\(([^()]*)\)", program)
-            extended = (program in array_names or bool(re.search(rb"\b(?:record|enum)\s+\w+\s*[(\{]", program))
+            extended = ((program in array_names and b"[" in program)
+                        or bool(re.search(rb"\b(?:record|enum)\s+\w+\s*[(\{]", program))
                         or any(params.count(b":") > 3 for params in parameters))
-            profile = (uses_args, bool(reads), program.count(b"fn ") - 1,
+            helpers = program.count(b"fn ") - 1
+            if array_names.get(program) == "array-with-private":
+                helpers += (folder / "owner.oil").read_bytes().count(b"fn ")
+            profile = (uses_args, bool(reads), helpers,
                        bool(storage), b"write_cells(" in program, extended, b"file_read(" in program,
                        b"redirect(" in program, b"bytes_from_cells(" in program, False,
                        b"redirect_input(" in program, b"file_info(" in program)
@@ -3343,7 +3382,7 @@ def run(folder, host, sources):
         if server.exists():
             subprocess.run([server, "-w"], env=env, check=True, timeout=30)
     print(f"Verified {len(good)} Windows x64 images and {len(bad)} rejections on {', '.join(runners)}")
-    print(f"Checked all 36 array slots against records, {len(array_errors)} array diagnostics "
+    print(f"Checked all 36 array slots against records, all 36 updates, {len(array_errors)} array diagnostics "
           "and the 128-word staging limit")
     print(f"Checked guarded differences, wrapping-equivalent PE bytes and {len(difference_errors)} rejections")
     print("Checked 468 exact unsigned returns, inline divisors, operand order and "
