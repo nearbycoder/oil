@@ -1,0 +1,6 @@
+use parcels;
+
+// Show the label weight for a 750 g parcel.
+fn main() -> unit needs { stdout } {
+    print(label_weight(weigh(Scale(750))))
+}

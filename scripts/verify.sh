@@ -44,6 +44,8 @@ python3 -IB bootstrap/tests/callbacks/verify.py
 python3 -IB bootstrap/tests/reachable/verify.py
 python3 -IB bootstrap/tests/signed-native/verify.py
 bootstrap/tests/signed-narrow/verify.sh bootstrap/seeds
+bootstrap/tests/result-paths/verify.sh
+bootstrap/tests/constant-folding/verify.sh
 python3 -IB bootstrap/tests/multi/verify.py
 python3 -IB bootstrap/tests/compact/verify.py
 bootstrap/tests/typed-effects/verify.sh bootstrap/seeds
@@ -99,6 +101,8 @@ bootstrap/examples/checked-config/verify.sh
 bootstrap/examples/telemetry/verify.sh
 bootstrap/examples/workers/verify.sh
 bootstrap/examples/cancel-group/verify.sh
+bootstrap/examples/compact-issue/verify.sh
+bootstrap/examples/pcm/verify.sh
 bootstrap/examples/kv/verify.sh
 python3 -IB bootstrap/examples/dispatch/verify.py
 python3 -IB bootstrap/tools/oilbox/verify.py

@@ -1,0 +1,45 @@
+{
+  "compact": {
+    "code": "check",
+    "message": "unknown field",
+    "file": "parcels.oil",
+    "byte": 141,
+    "combinedByte": 224,
+    "line": 1,
+    "column": 142
+  },
+  "span": [
+    45,
+    211,
+    216,
+    141,
+    146
+  ],
+  "token": "grams",
+  "translated": {
+    "code": "check",
+    "message": "unknown field",
+    "file": "parcels.oil",
+    "byte": 211,
+    "combinedByte": 353,
+    "line": 10,
+    "column": 12
+  },
+  "original": {
+    "code": "check",
+    "message": "unknown field",
+    "file": "parcels.oil",
+    "byte": 211,
+    "combinedByte": 353,
+    "line": 10,
+    "column": 12
+  },
+  "stale": {
+    "code": "input_digest"
+  },
+  "gap": {
+    "compactByte": 6,
+    "mapped": false,
+    "reason": "gap"
+  }
+}

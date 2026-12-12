@@ -1,0 +1,11 @@
+record Scale(grams: u64);
+record Parcel(mass: u64);
+
+fn weigh(scale: Scale) -> Parcel {
+    Parcel(scale.grams)
+}
+
+fn label_weight(parcel: Parcel) -> u64 {
+    // The label shows the weight in grams.
+    parcel.grams
+}
