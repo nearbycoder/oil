@@ -85,9 +85,20 @@ def verify_checks(tmp, seed, command):
         for args in (["--json", *sources], [*sources, "--json"]):
             expected = subprocess.run([*seed, "check", *args], capture_output=True, timeout=10)
             actual = subprocess.run([*command, "check", *args], capture_output=True, timeout=10)
-            expect((actual.returncode, actual.stderr, actual.stdout),
-                   (status, b"", expected.stdout))
+            expect((actual.returncode, actual.stderr), (status, b""))
             body = json.loads(actual.stdout)
+            linux = json.loads(expected.stdout)
+            if status == 0:
+                # Token slots include target-specific runtime names. The Darwin
+                # image includes the Mach-O headers, imports and ad hoc signature.
+                expect(body["tokenSlots"] > body["tokens"], True)
+                image = tmp / "budget.macho"
+                subprocess.run([*command, "build", *sources, "-o", image], check=True, timeout=15)
+                expect(body["imageBytes"], image.stat().st_size)
+                image.unlink()
+                for key in ("imageBytes", "tokenSlots"):
+                    linux[key] = body[key]
+            expect(body, linux)
             expect((body["ok"], body["schema"]), (status == 0, "oil.check.v1"))
             if status:
                 expect(body["diagnostics"][0]["file"], str(sources[-1]))

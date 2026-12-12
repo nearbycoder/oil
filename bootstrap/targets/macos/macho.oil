@@ -6,7 +6,7 @@ fn darwin_image() -> unit needs { native, args, stdout } {
     patch(cell(54), 268435480 | mul(sub(page, cell(54)) / 4, 32));
     for i in range(sub(pc(), 1024) / 4) {
         let start = add(1024, mul(i, 4));
-        let pair = getn(3000000, start / 8);
+        let pair = getn(2000000, start / 8);
         let instruction = if start % 8 == 0 { pair } else { pair / 4294967296 };
         let out = add(200000, start);
         set(out, instruction & 255);
@@ -68,8 +68,17 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
     };
     darwin_compile();
     if cell(26) != 0 {
+        darwin_image();
         write("{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":");
         write(sub(cell(6), cell(29)));
+        write(",\"sourceBytes\":");
+        write(sub(cell(3), 1));
+        write(",\"tokens\":");
+        write(sub(cell(4), add(cell(29), 1)));
+        write(",\"tokenSlots\":");
+        write(cell(4));
+        write(",\"imageBytes\":");
+        write(mach_pos());
         print(",\"reused\":0,\"diagnostics\":[]}")
     };
     if !checking {

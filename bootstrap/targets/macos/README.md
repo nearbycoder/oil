@@ -39,7 +39,9 @@ refuses to replace existing files.
 `check` applies the target's type, effect and addressing checks without
 writing an executable. Add `--json` before or after the input paths to
 obtain the bootstrap `oil.check.v1` response, including source locations
-on failure. Success returns 0 and errors return 2.
+on failure. A successful check reports the combined source bytes, user token
+count, occupied slots including target builtins, and the size of the signed
+Mach-O image. Success returns 0 and errors return 2.
 
 ## Source subset
 
@@ -86,7 +88,7 @@ of the program. Each snapshot consumes its length plus one terminator.
 Use `bytes_remaining()` to check capacity. A bad value, an out-of-bounds
 source range or exhausted arena ends the program with status 2.
 
-Normal return yields zero. The combined source limit is 2 MiB.
+Normal return yields zero. The combined source limit is 4 MiB.
 Instructions, header and literal data must fit in 1 MiB for ARM64
 PC-relative addressing. At most 14,999 user string references fit beside
 the runtime empty string. Unsupported builtins, model drivers and source
