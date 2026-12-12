@@ -270,6 +270,7 @@ def edit_cases(x64):
     ]
 
     yield from token_count_edits(x64)
+    yield from multiple_resizes(x64)
 
 
 def token_count_edits(x64):
@@ -318,7 +319,7 @@ def token_count_edits(x64):
     ]
 
     # Headers, ranges, call edges, non-arithmetic syntax, a changed name
-    # formed by appending a digit and two disjoint edits must stay cold.
+    # formed by appending a digit and mixed fixed-width edits stay cold.
     base = left + side + main
     local = left + b"fn main()->unit{let n:i64[1..=5]=2;}"
     names = b"fn pick(x:u64,x1:u64)->u64{x}fn main()->unit{let n=pick(1,2);}"
@@ -361,6 +362,77 @@ def token_count_edits(x64):
     small = (left + side + main).rjust(65534)
     limit = small.replace(b"x/2", b"x/2+1")
     yield from [(small, 0), (limit, 2), (limit, 3), (small, 2), (small, 3)]
+
+
+def multiple_resizes(x64):
+    left = b"fn left(x:u64)->u64{x/2}"
+    right = b"fn right(x:u64)->u64{x/9}"
+    wrapper = b"fn calc(x:u64,y:u64)->u64{wrap_add(x,y)}"
+    main = b"fn main()->unit{let n=calc(left(6),right(7));}"
+    # A shifted arithmetic forwarding tag must survive a later edit
+    # to its caller, even when both token and byte deltas cancel.
+    for base in (left + wrapper + right + main, main + right + wrapper + left):
+        first = base.replace(b"x/2", b"x/2+1")
+        second = base.replace(b"x/9", b"x/9+2")
+        both = first.replace(b"x/9", b"x/9+2")
+        widths = base.replace(b"x/2", b"x/12").replace(b"x/9", b"x/99")
+        yield from [
+            (base, 0), (both, 2), (both, 4), (base, 2), (widths, 2), (widths, 4),
+            (base, 2), (first, 3), (second, 2), (second, 4), (first, 2),
+            (first.replace(b"left(6)", b"left(8)"), 3), (first, 3), (second, 2),
+            (second.replace(b"x/9+2", b"x/999").replace(b"x/2", b"x/2+3"), 2),
+            (base, 2), (both.replace(b"left(6)", b"left(6+2)"), 1),
+            (base, 1), (both.replace(b"right(7)", b"right(7/0)"), None), (base, 0),
+            (both.replace(b"x/9+2", b"x/9/0").replace(b"x/2+1", b"x/2/0"), None),
+            (both, 0), (base, 2), (both.replace(b"wrap_add(x,y)", b"wrap_add(x,y)/2"), 0),
+            (base, 0),
+        ]
+
+    # Two resized rows straddle a moved range descriptor. Do not suppress
+    # a failure in the last edit or carry its speculative state into repair.
+    bound = left + b"fn f(n:u64[1..=9])->u64{9/n}" + right + b"fn main()->unit{let n=f(8);}"
+    grown = bound.replace(b"x/2", b"x/2+1").replace(b"x/9", b"x/9+1")
+    yield from [(bound, 0), (grown, 2), (bound, 2),
+                (grown.replace(b"f(8)", b"f(8+2)"), None), (grown, 0), (grown, 4)]
+
+    # A changed length ahead of a string can require an extra check for
+    # alignment. The second arithmetic edit follows the string.
+    text = b'fn val()->u64{1}fn text()->bytes{"a\\n"}' + left + TINY
+    changed = text.replace(b"{1}", b"{0+4}").replace(b"x/2", b"x/2+1")
+    yield from [(text, 0), (changed, 1 if x64 else 2), (text, 1 if x64 else 2)]
+
+    # Late mismatches must abandon every staged row, including changes
+    # to a call target, a header, an identifier, or a second run in a body.
+    base = left + wrapper + right + main
+    both = base.replace(b"x/2", b"x/2+1").replace(b"x/9", b"x/9+2")
+    for after in [
+        both.replace(b"right(7)", b"left(7)"),
+        both.replace(b"fn main", b"fn  main"),
+        both.replace(b"fn main()->unit", b"fn main()->unit needs{stdout}"),
+        both.replace(b"let n=", b"let n1="),
+        both.replace(b"right(7)", b"right((7+1))"),
+        both.replace(b"left(6)", b"left(6+1)").replace(b"right(7)", b"right(7+2)"),
+        both.replace(b"right(x:u64", b"right(x:u64[1..=9]"),
+        b"const N:u64=1;" + both,
+    ]:
+        yield from [(base, 0), (after, 0)]
+    yield from [(base, 0), (both.replace(b"x/9+2}", b"x/9+2//}"), None), (base, 0)]
+
+    local = left + right + b"fn main()->unit{let x:i64[1..=5]=2;}"
+    resized = local.replace(b"x/2", b"x/2+1").replace(b"x/9", b"x/9+2")
+    yield from [(local, 0), (resized.replace(b"[1", b"[-1"), 0), (resized, 0), (local, 1)]
+
+    # Exercise repeated balanced edits, limits, and many simultaneous
+    # changes in non-adjacent functions. The unchanged main always hits.
+    parts = [f"fn f{i}()->u64{{{i}/2}}".encode() for i in range(1000)]
+    small = b"".join(parts) + TINY
+    padding = b" " * (65536 - len(small) - 1000)
+    yield padding + small, 0
+    for parity, hits in [(0, 501), (1, 1), (0, 1)]:
+        data = b"".join(part.replace(b"/2}", b"/2+1}") if i % 2 == parity else part
+                        for i, part in enumerate(parts))
+        yield padding + data + TINY, hits
+    yield padding + small, 501
 
 
 def verify_edits(label, app, seed):

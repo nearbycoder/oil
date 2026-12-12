@@ -224,7 +224,7 @@ def stream(c, root):
     other = m.cells("non-scalar flag", reuse.constant("NONSCALAR"))
     require(reused.start == retry.end and other.start == reused.end, "ocheck RETRY clear must cover 3 cells")
     require(reuse.constant("BODY_ROOT") == c.root, "ocheck: stale body frame root")
-    for name in ("OLD_LENGTH", "OLD_SLOTS", "OLD_COUNT", "SPLICE"):
+    for name in ("OLD_LENGTH", "OLD_SLOTS", "OLD_COUNT", "SPLICE", "SOURCE_CURSOR", "RESIZES"):
         m.cells(name, reuse.constant(name))
     old = reuse.constant("OLD_TEXT", r"\s*\*\s*8") * CELL
     m.packed("cached text", old, frame)
@@ -233,6 +233,15 @@ def stream(c, root):
     # One token per source byte plus the builtins and EOF. Token IDs start at 1.
     m.cells("cached tokens", reuse.constant("OLD_TOKENS") + 1, frame + len(c.builtins) + 1)
     m.cells("cached declarations", reuse.constant("OLD_ROWS"), c.functions * 7)
+    # Declaration indices are token IDs, including the builtin prefix.
+    # A relocated row stores its start and end as two 21-bit token IDs.
+    max_token = frame + len(c.builtins) + 1
+    require(max_token < 2097152, "ocheck: relocated token index too wide")
+    m.cells("cached source order", reuse.constant("SOURCE_ROWS") + 1, max_token)
+    reuse.expect("relocate_program", "put(SOURCE_ROWS, cell(row), row)",
+                 "let row = getn(SOURCE_ROWS, old)",
+                 "put(SOURCE_ROWS, old, start | mul(end, 2097152))",
+                 "let bounds = getn(SOURCE_ROWS, cell(row))", "bounds % 2097152", "bounds / 2097152")
     reuse.expect("cached_row", "wrap_add(OLD_ROWS, wrap_mul(id, 7))")
     reuse.expect("remember_program", f"packed_copy(OLD_TEXT, {c.text}, sub(cell(3), 1))",
                  "packed_copy(mul(add(OLD_TOKENS, first), 8), mul(token(first), 8), mul(count, 8))")

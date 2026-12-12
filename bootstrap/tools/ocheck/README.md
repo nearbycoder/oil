@@ -77,6 +77,18 @@ For example, send these frames in order to `ocheck --stats`.
 | `fn f(x:u64)->u64{x/0}fn main()->unit{let n=f(7);}` | Division by zero |
 | `fn f(x:u64)->u64{x/3}fn main()->unit{let n=f(7);}` | 0 reused |
 
+Several functions can change in one frame. For example, take a program
+with functions `left`, `right`, a helper and `main`. The last two stay
+byte-identical and have no string literals.
+
+| Body of `left` | Body of `right` | Reused bodies |
+|---|---|---:|
+| `x/2` | `x/9` | 0 |
+| `x/2+1` | `x/9+2` | 2 |
+| `x/2+1` | `x/9+2` | 4 |
+| `x/2` | `x/9+2` | 3 |
+| `x/2+1` | `x/9` | 2 |
+
 [reuse.oil](reuse.oil) uses these conservative limits.
 
 - Only functions with unsigned, boolean or byte-string parameters and
@@ -86,34 +98,37 @@ For example, send these frames in order to `ocheck --stats`.
   Constants, records, enums, generics, deferred effect plans, callback
   parameters and pixel loads or stores prevent caching. The checker also
   skips caching when the program uses options or slices only in local
-  expressions. This last test is
-  conservative. Any identifier spelled `some`, `none` or `packed_slice`
+  expressions. Any identifier spelled `some`, `none` or `packed_slice`
   triggers a full check, even a local name.
 - Every frame is lexed. Declaration order, headers (including effects),
   text between declarations, identifiers and call targets must match.
-  With equal token counts the source length and all token positions, kinds
-  and lengths must match too. Such edits can change literals, single-byte
-  arithmetic or bitwise operators, whitespace or comments in several bodies.
-- When the token count changes, one body can grow or shrink by changing
-  a single run of decimal literals and single-byte arithmetic or bitwise
-  operators. For example, changing `x/3` to `x/3+1` rechecks that body
-  and can reuse its caller. Changing `x/3` to `x/12` keeps the token count
-  and moves token boundaries, so it still gets a full check. New parentheses,
-  changed range annotations and edits to multiple runs also get full checks
-  on the token-count change path.
+  With the same source length and token positions, kinds and lengths,
+  edits can change literals, single-byte arithmetic or bitwise operators,
+  whitespace or comments in several bodies.
+- When tokens move, each changed function can resize one contiguous run
+  of decimal literals and single-byte arithmetic or bitwise operators.
+  The run must change its token count or the width of its first changed
+  decimal literal. A single function still needs a token-count change.
+  For example, changing `x/3` to `x/12` alone gets a full check. That edit
+  can now accompany a second resized run in another function. Mixing a
+  resize with a fixed-width edit in another function, adding parentheses,
+  changing range annotations or resizing two separate runs in one function
+  triggers a full check.
 - Each skipped declaration matches the stored source byte for byte. The
   compiler still checks its header and registers the current address, bounds,
   effects and any arithmetic forwarding tag. An unchanged caller can reuse
   its check when a callee changes within that contract. The checker advances
   the image size by the saved length without copying or executing code.
   If a new address could change string padding, it checks that body again.
-- Before shifting any cached row the checker verifies the source prefix,
-  the lexical boundaries around the changed run and the entire remaining
-  source. It adjusts indices for declarations later in the file even when
-  forward calls caused a different registration order. This includes the token
-  index of a forwarded arithmetic operation. The edited body must still
-  end at the expected token with the same forwarding status. A mismatch
-  or speculative diagnostic triggers a full check before any output.
+- The checker matches declarations in source order, even when forward
+  calls caused a different registration order. It verifies each header,
+  the lexical boundaries around each changed run and the remaining source
+  before moving any cached bounds. It adjusts each function's indices,
+  including any forwarded arithmetic token, and refreshes the packed
+  tokens even if opposite edits leave the total counts unchanged. Every
+  edited body must end at the expected token with the same forwarding
+  status. A mismatch or speculative diagnostic triggers a full check
+  before any output.
 - The first frame, the frame after any error and the frame after any
   ineligible program get full checks. A successful full check of an eligible
   program establishes a new baseline.
@@ -135,11 +150,14 @@ original emitter.
 
 [checker.oil](checker.oil) uses cell 117 to mark a complete request.
 Cells 124–127 retain the compiler's callback state. A frame ends before
-byte 75,536. Cell 16,383 holds the retry
-length in the final eight bytes of the preserved region. Cells 16,384 and
-16,385 hold the reuse count and signature eligibility. Unused input space
-above those cells holds the prior text, packed tokens and body rows. The
-unused import area holds the original header, a 256-cell buffer for writing
+byte 75,536. Cell 16,383 holds the retry length in the final eight bytes
+of the preserved region. Cells 16,384 and 16,385 hold the reuse count
+and signature eligibility. Unused input space
+above those cells holds the prior text, packed tokens and body rows.
+Cells 225,000 through 299,999 hold a temporary index from old declaration
+starts to cache rows. Each entry then holds the proposed new token bounds
+until the entire source matches. The unused import area holds the
+original header, a 256-cell buffer for writing
 each complete success line at once and a block of zeroes for clearing tables.
 Diagnostics still use the compiler's JSON writer directly.
 
@@ -181,8 +199,9 @@ both executables. It compares default and statistics responses against
 fresh seed checks, including edits that change instruction sizes, effects,
 declaration order, dependencies, constants and generic record updates.
 It grows and shrinks arithmetic expressions across forward calls, moved
-arithmetic wrappers and constrained signatures, including checks at the
-65,536-byte frame limit.
+arithmetic wrappers and constrained signatures. It covers multiple edits
+whose byte and token counts cancel, failures after earlier matches and
+changes across 1,000 functions at the 65,536-byte frame limit.
 It checks that callbacks, options, slices and field guards get fresh
 results across retries and edits to otherwise eligible programs.
 It requires fresh diagnostics after removing colliding names, changing
