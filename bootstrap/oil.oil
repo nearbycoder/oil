@@ -3444,16 +3444,24 @@ fn project_field() -> unit needs { native, args, stdout } {
 
 // As for a positional record, register zero holds the last element.
 // Only constant syntax can select a register, even under a range guard.
+fn array_register(update: bool) -> u64 needs { native, args, stdout } {
+    let at = offset();
+    let i = constant_expression(false);
+    if update {
+        must(eat(","), "expected replacement element")
+    } else {
+        must(eat("]"), "expected ] after array index");
+        must(!at_word("="), "arrays are immutable")
+    };
+    let n = value_width(cell(9));
+    require(i < n, "array index out of bounds", at);
+    sub(sub(n, 1), i)
+}
+
 fn project_element() -> unit needs { native, args, stdout } {
     must(is_fixed_array(cell(9)), "expected an array");
     inc(5);
-    let at = offset();
-    let i = constant_expression(false);
-    must(eat("]"), "expected ] after array index");
-    must(!at_word("="), "arrays are immutable");
-    let n = value_width(cell(9));
-    require(i < n, "array index out of bounds", at);
-    read_field(sub(sub(n, 1), i));
+    read_field(array_register(false));
     result_type(1)
 }
 
@@ -4804,9 +4812,19 @@ fn begin_call(t: u64, c: u64) -> unit needs { native, args, stdout } {
     let d = if record_type == 0 && callback == 0 { find_fn(t, false) } else { 0 };
     if d == 0 && record_type == 0 && callback == 0 &&
         !is_at(t, "print") && !is_at(t, "write") {
-        // Without a signature a callback argument or constructor label
-        // would be misread as a binding. Diagnose the callee first.
-        unresolved_call(t)
+        // Order the suffix first so even a forward declaration of
+        // array_with takes precedence over the fixed array operation.
+        if cell(96) == 2 && c == 97 && is_at(t, "array_with") && !failed_name(t) {
+            must(!at_word(")"), "expected an array argument");
+            state(61);
+            save(4, 0);
+            save(6, cursor());
+            expr(1, 0)
+        } else {
+            // Without a signature a callback argument or constructor label
+            // would be misread as a binding. Diagnose the callee first.
+            unresolved_call(t)
+        }
     } else {
         let p = cell(8);
         let name = put_cell(wrap_add(p, 2), t);
@@ -5110,6 +5128,38 @@ fn fixed_element() -> unit needs { native, args, stdout } {
     }
 }
 
+// State 61 evaluates the whole receiver before the replacement. Save
+// only the unchanged words, leaving at most seven on the stack. Slot 4
+// is zero during the receiver, then holds its width and slot 3 its target.
+fn fixed_update() -> unit needs { native, args, stdout } {
+    let at = sub(pos(f(6)), 10000);
+    if f(4) == 0 {
+        require(is_fixed_array(cell(9)), "expected an array", at);
+        must(eat(","), "expected array index argument");
+        let dest = array_register(true);
+        let n = value_width(cell(9));
+        for i in range(n) {
+            let src = sub(sub(n, 1), i);
+            if src != dest { stack_field(src, true) }
+        };
+        save(3, dest);
+        save(4, n);
+        save(6, cursor());
+        expr(1, 1)
+    } else {
+        require(cell(9) == 1, "array replacement type mismatch", at);
+        let comma = eat(",");
+        must(eat(")"), "expected ) after array operation");
+        let dest = f(3);
+        if dest != 0 { move_field(0, dest) };
+        for i in range(f(4)) {
+            if i != dest { stack_field(i, false) }
+        };
+        result_type(add(20, f(4)));
+        state(2)
+    }
+}
+
 fn prefix() -> unit needs { native, args, stdout } {
     let next = put_cell(cell(8), 2);
     // Read the expected integer type only for decimal tokens. A leading
@@ -5288,7 +5338,8 @@ fn loop_target() -> u64 needs { native, args, stdout } {
             let s = cell(p);
             let n = getn(p, 4);
             must(s < 20 || s > 22 || n == 0, "loop control cannot cross fold");
-            must(!((s == 3 && n >= 3) || ((s == 6 || s == 60) && n != 0) || s == 51), "loop control with pending operands");
+            must(!((s == 3 && n >= 3) || ((s == 6 || s == 60) && n != 0) ||
+                (s == 61 && n > 1) || s == 51), "loop control with pending operands");
             if s == 22 || (s == 8 && getn(p, 14) != 0) { p } else { 0 }
         }
     };
@@ -5778,6 +5829,7 @@ fn loops(s: u64) -> unit needs { native, args, stdout } {
 
 fn other_step(s: u64) -> unit needs { native, args, stdout } {
     if s == 60 { fixed_element() };
+    if s == 61 { fixed_update() };
     if s == 3 {
         let op = f(2);
         let priority = f(4);

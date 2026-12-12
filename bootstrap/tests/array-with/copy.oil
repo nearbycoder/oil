@@ -1,0 +1,45 @@
+const WIDTH: u64 = 3;
+
+fn main() -> unit needs { stdout } {
+    // Even a discarded slot runs before the replacement. Reading a different
+    // slot of the result still runs the replacement.
+    let original: [u64; WIDTH] = [10, 20, 30];
+    let alias = original;
+    let changed = array_with(trace(alias), WIDTH - 2, sample(40),);
+    print(changed[1]);
+    print(original[1]);
+    print(alias[1]);
+    print(array_with([sample(50)], 0, sample(60))[0]);
+    print(array_with(changed, 0, sample(70))[2]);
+
+    let updated = fold i in range(2) with row = changed {
+        array_with(row, WIDTH - 1, wrap_add(row[2], row[1]))
+    };
+    let paired = array_with(
+        array_with(if updated[0] == 10 { updated } else { original }, 0, updated[2]),
+        1, match ok(42) { ok(x) { x } err(e) { e } }
+    );
+    print(paired[0]);
+    print(paired[1]);
+    print(updated[1]);
+
+    // A local of the same name remains readable. Callback calls keep
+    // their declared meaning even in a program using the array operation.
+    let array_with = paired;
+    print(array_with(array_with, 2, apply(increment, 6))[2])
+}
+
+fn trace(row: [u64; WIDTH]) -> [u64; WIDTH] needs { stdout } {
+    [sample(row[0]), sample(row[1]), sample(row[2])]
+}
+
+fn sample(n: u64) -> u64 needs { stdout } {
+    print(n);
+    n
+}
+
+fn apply(array_with: fn(u64) -> u64, n: u64) -> u64 {
+    array_with(n)
+}
+
+fn increment(n: u64) -> u64 { wrap_add(n, 1) }
