@@ -117,6 +117,18 @@ def exits():
     check(b"fn process_exit(x:u64)->unit{}fn f()->unit{process_exit(1);print(0)}", [])
 
 
+def paths():
+    head = b"fn f(x:bool)->unit needs{native,stdout}{"
+    nested = b"if x{process_exit(0)}else{process_exit(1);}"
+    check(head + nested + b";print(0)}", [("after-exit", b"print")])
+    check(head + b"if x{"+nested+b"}else{"+nested+b"};print(0)}", [("after-exit", b"print")])
+    check(head + b"if x{"+nested+b"}else{};print(0)}", [])
+    check(head + b"while x{"+nested+b"};print(0)}", [])
+    match = b"match ok(1){ok(v){process_exit(v)}err(e){process_exit(e)}}"
+    check(head + match + b";print(0)}", [("after-exit", b"print")])
+    check(head + match.replace(b"process_exit(e)", b"print(e)") + b";print(0)}", [])
+
+
 if __name__ == "__main__":
     folder = Path(sys.argv[1])
     COMMANDS = [[sys.argv[2]]]
@@ -128,5 +140,6 @@ if __name__ == "__main__":
     bounds()
     edits()
     exits()
+    paths()
     fixtures(folder)
     print("Verified olint examples and source spans on", len(COMMANDS), "architectures")

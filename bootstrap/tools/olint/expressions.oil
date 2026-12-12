@@ -18,7 +18,7 @@ fn pair_delimiters(d: u64) -> unit needs { native } {
     }
 }
 
-fn mate(i: u64) -> u64 needs { native } { cell(link(i)) }
+fn mate(i: u64) -> u64 needs { native } { cell(link(i)) & 1048575 }
 fn before(i: u64) -> u64 { wrap_sub(i, 1) }
 fn after(i: u64) -> u64 { wrap_add(i, 1) }
 

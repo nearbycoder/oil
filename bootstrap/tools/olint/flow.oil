@@ -1,12 +1,18 @@
-// Only a whole statement can end the surrounding block. A call in the
-// body of a loop or in one conditional branch cannot kill its successor.
+// A first pass paired the delimiters. Reserve one more bit on closing
+// braces to record blocks proven to terminate. The flag propagates from
+// inner blocks to their parents in source order without recursion.
+fn terminates(i: u64) -> bool needs { native } {
+    first(i) == 125 && (cell(link(i)) & 1048576) != 0
+}
+
 fn following(last: u64, end: u64) -> unit needs { native } {
     let next = after(last);
-    if next < end && first(next) == 59 {
-        let statement = after(next);
-        if statement < end && first(statement) != 125 {
-            note(statement, 16)
-        }
+    let separated = next < end && first(next) == 59;
+    let statement = if separated { after(next) } else { next };
+    if statement <= end && first(statement) == 125 {
+        set(link(statement), mate(statement) | 1048576)
+    } else {
+        if separated && statement < end { note(statement, 16) }
     }
 }
 
@@ -14,5 +20,17 @@ fn flow(i: u64, end: u64) -> unit needs { native } {
     let prev = first(before(i));
     if (prev == 123 || prev == 59) && role(i) == 1 && target(i) == 0 && is_name(i, "process_exit") {
         following(mate(after(i)), end)
+    };
+    // Only two terminating branches kill the successor. A single exit in
+    // one arm or a loop body still permits ordinary fall-through.
+    if terminates(i) {
+        let open = mate(i);
+        if is_name(before(open), "else") && terminates(wrap_sub(open, 2)) {
+            following(i, end)
+        };
+        if open >= 5 && is_name(wrap_sub(open, 4), "err") && terminates(wrap_sub(open, 5)) &&
+            first(after(i)) == 125 && after(i) < end {
+            following(after(i), end)
+        }
     }
 }
