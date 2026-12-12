@@ -43,11 +43,13 @@ needs fn main() -> unit. Declare all transitive effects with needs { ... }.
     }
 
     fn main() -> unit needs { stdout } {
-        display(Change.Move(Step(2, true)));
+        display(Change.Move(Step(delta: 2, visible: true)));
         display(Change.Reset("home"))
     }
 
-Construct records positionally in declaration order. Always qualify enum
+Use field labels in record calls. Supply each field once, in any order.
+Expressions run in written order. Positional calls remain valid but can
+change meaning when fields move. Never mix the forms. Always qualify enum
 constructors and patterns with the enum name. Match every variant once.
 Records have up to eight bool or u64 fields, optionally bounded u64[0..=100].
 An enum payload can be u64, bool, bytes, slice or an earlier record of up to

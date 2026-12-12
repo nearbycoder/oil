@@ -38,6 +38,7 @@ binding  = "let", name, ( [ ":", type ], "=" | "=", "try" ) ;
 expr     = atom, [ ".", name ] | "!", expr | expr, op, expr ;
 atom     = number | string | "true" | "false" | name | "(", expr, ")"
          | name, "(", [ expr, { ",", expr }, [ "," ] ], ")"
+         | name, "(", name, ":", expr, { ",", name, ":", expr }, [ "," ], ")"
          | name, ".", name, "(", expr, ")"
          | "if", expr, block, [ "else", block ]
          | "match", expr, "{", "ok", "(", name, ")", block,
@@ -68,7 +69,7 @@ From lowest to highest precedence, binary operators group as `||`, `&&`, `== !=`
 
 `use math;` loads the sibling file `math.oil` in CLI file mode. Put imports first, then record and enum declarations, then functions. All files share a single namespace. Cycles and symlink imports are rejected. Repeated imports contribute definitions once. Standard input, the playground and `serve` have no import resolver. `fmt` prints only the entry file. Use `fmt FILE --check` to verify its formatting without writing files.
 
-`record Point(x: u64, y: u64);` declares a nominal, immutable type. Names begin with an uppercase letter. Specify at least one field, each a number or boolean. Construct positionally with `Point(3, 4)` and access a field with `p.x`. The checker validates the field ranges at construction. An explicit `let n: u64[0..=9] = 3;` enforces a bound and keeps the more precise inferred value. Guards such as `if x >= y` can prove `x - y` safe.
+`record Point(x: u64, y: u64);` declares a nominal, immutable type. Names begin with an uppercase letter. Specify at least one field, each a number or boolean. Construct with `Point(x: 3, y: 4)` or `Point(y: 4, x: 3)` and access a field with `p.x`. Arguments run once in written order. Name every field exactly once or use the original positional form `Point(3, 4)`. The checker validates the field ranges at construction. An explicit `let n: u64[0..=9] = 3;` enforces a bound and keeps the more precise inferred value. Guards such as `if x >= y` can prove `x - y` safe.
 
 A `result` contains `ok(value)` or `err(code)`, both carrying one u64. Match both in order. The two branches must agree on the result type. The unannotated binding `let n = try operation();` binds the success value or returns the same error from the enclosing block, skipping the remainder of that block. The block must produce a result.
 

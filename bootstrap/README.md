@@ -210,9 +210,16 @@ fn position(point: Point, event: Event) -> u64 {
 }
 
 fn main() -> unit needs { stdout } {
-    print(position(Point(36, true), Event.Toggle(true)))
+    print(position(Point(visible: true, x: 36), Event.Toggle(true)))
 }
 ```
+
+[Labeled arguments](tests/labeled/) can appear in any order. Supply every
+field once. Values run once in written order, including any effects. The
+compiler checks each field's type and bounds by name and places its value
+in declaration order. Positional calls such as `Point(36, true)` still
+work. Mixing the two forms in one call fails. Label positional calls
+before reordering fields, especially when two have the same type.
 
 [Records](examples/records/) and [enums](../examples/variants.oil)
 can cross internal calls, return from a branch or accumulate in a fold.
