@@ -2737,6 +2737,22 @@ fn x_direct_compare(code: u64, input: u64) -> u64 needs { native } {
     }
 }
 
+// A field or literal subscript on the current input needs no stream
+// for the leading dot. The normal VM uses 24 cells for the dot, up to
+// 24 for a literal index and 5 for the result. Keep resource checks,
+// path tracking and failed lookups in the ordinary evaluator.
+fn x_direct_access(code: u64, input: u64) -> u64 needs { native } {
+    if cell(x_arg(code)) != 46 || cell(12224) != 0
+            || cell(12210) >= 1024 || cell(4) > 4194304 - 53 {
+        0
+    } else {
+        let key = x_right(code);
+        if cell(code) == 501 { x_field(input, key) } else {
+            if cell(key) == 48 { x_at(input, x_arg(key)) } else { 0 }
+        }
+    }
+}
+
 fn x_step(f: u64) -> unit needs { native, stdin, stdout, stderr, fs, args } {
     j_set(12225, j_get(f, 14));
     let code = x_arg(f);
@@ -2792,9 +2808,13 @@ fn x_step(f: u64) -> unit needs { native, stdin, stdout, stderr, fs, args } {
             if !edit && op != 46 && op != 48 && op != 36 && op != 64 && !call && op != 506
                     && op != 310 && op != 311 && op != 312 && op != 313 && op != 325 && !(op == 505 && x_arg(code) == 0) {
                 if state == 0 {
-                    let direct = if cell(12199) != 0 && x_comparison(op) && x_third(code) != 0 {
-                        x_direct_compare(code, input)
-                    } else { 0 };
+                    let direct = if op == 501 || op == 503 {
+                        x_direct_access(code, input)
+                    } else {
+                        if cell(12199) != 0 && x_comparison(op) && x_third(code) != 0 {
+                            x_direct_compare(code, input)
+                        } else { 0 }
+                    };
                     if direct == 0 { x_eval(f, x_arg(code), input, 1) } else { x_emit(f, direct) }
                 } else { x_resume(f, code, input, state) }
             }

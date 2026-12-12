@@ -282,6 +282,32 @@ def test_comparison():
     print(f"{ARCH}: {len(pairs)} structural comparisons, JSON captures and sorted ASCII outputs match jq")
 
 
+def test_direct_access():
+    rows = br'{"job":{"id":1,"user":"a\"b"},"ms":12,"tag":"x,y"}' + b'\n{"job":null}\n{}\nnull\n'
+    for query in (
+        '[.job.id, .job.user, .ms, .tag]', '[.job.id, .job.user, .ms, .tag] | @csv',
+        '[.["ms"], .tag, .absent] | @tsv', '{ms: .ms, user: .job.user}',
+        '[.job, .ms] | [.[1], .[0], .[2]]', '[.ms | [., input_line_number]]',
+        'path(.job.user)', 'def project(f): [f, f]; project(.job.id)',
+    ):
+        compare(rows, "-c", query)
+    for query in (
+        '[.[1], .[0], .[10]]', '[.[(0,1)]]', '[.[-1], .[0]?]', 'path(.[1])',
+        '.[0] as $k | [.[$k]]',
+    ):
+        compare(b'[0,1] [1,2,3]', "-c", query)
+    bad = b'[0, null, [], {"x":2}, [3], "text"]'
+    for query in ('map(.x?)', 'map(.[0]?)', 'map(try .x catch "error")',
+                  'map(try .[0] catch "error")'):
+        compare(bad, "-c", query)
+    # An access needs an additional frame for its dot or literal index.
+    for query in (".x", ".[0]"):
+        assert execute("ojq", b"null", "-c", "(" * 1022 + query + ")" * 1022) == b"null\n"
+        assert not execute("ojq", b"null", "-c", "(" * 1023 + query + ")" * 1023,
+                           error="J701 expression depth exceeded at byte 4")
+    print(f"{ARCH}: direct fields, array indices, dynamic streams and depth checks passed")
+
+
 def test_comparison_operands():
     # Keep numeric tokens literal to exercise equality above binary64's
     # exact-integer range, signed zeros and decimal scale differences.
@@ -1216,6 +1242,7 @@ if __name__ == "__main__":
     test_output()
     test_comparison()
     test_comparison_operands()
+    test_direct_access()
     test_ordering()
     test_packed_ordering()
     test_cli()
