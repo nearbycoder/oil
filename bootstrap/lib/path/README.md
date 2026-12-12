@@ -7,6 +7,25 @@ A lexical comparison cannot establish filesystem identity or enforce
 directory containment. Symlinks, junctions, mount points and case rules
 can all affect real lookup.
 
+## Command-line example
+
+Build [opath](example.oil) from this directory with the matching seed
+for your CPU. Each invocation processes one path or pair.
+
+```sh
+../../seeds/oil-linux-x64 build layout.oil parts.oil normalize.oil join.oil compare.oil example.oil -o ./opath
+./opath posix normalize /src/lib/../tests/
+# /src/tests
+./opath windows resolve D:/src/app ../lib
+# D:\src\lib
+./opath windows relative //h/s/src/lib //H/S/out
+# ..\..\out
+```
+
+Use `normalize PATH` or `join`, `resolve`, `relative`, `common` with a
+left and right operand. A successful command writes the path followed by
+a newline. Invalid input produces a diagnostic on stderr and exits 2.
+
 ## Roots
 
 Build [layout.oil](layout.oil) before the caller. Pass NUL-free

@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 
 import cases
+import cli
 import normalize
 import relations
 
@@ -60,6 +61,7 @@ def main():
         library += ['normalize.oil', 'join.oil', 'compare.oil']
         bounds = builds(directory, 'bounds', [*library, 'tests/bounds.oil'])
         paths = builds(directory, 'paths', [*library, 'tests/paths.oil'])
+        examples = builds(directory, 'opath', [*library, 'example.oil'])
         for cpu, command in probes.items():
             checks = compare(command, 'separator', cases.separators())
             checks += compare(command, 'layout', cases.layouts())
@@ -76,6 +78,7 @@ def main():
             checks += compare(paths[cpu], 'common', relations.commons())
             checks += compare(paths[cpu], 'relation', relations.predicates())
             checks += compare(paths[cpu], 'relative', relations.relatives())
+            checks += cli.examples(examples[cpu])
             print(f'{checks} lexical path comparisons passed on linux-{cpu}')
         if GUEST not in RUNNERS:
             print(f'Built linux-{GUEST}. Set {KEY} to compare both seeds and run the other target.')

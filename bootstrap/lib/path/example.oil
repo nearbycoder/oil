@@ -1,0 +1,51 @@
+// Command-line example. Reserve cells 0..8195 for scratch and
+// 8196..18434 for the longest possible relative path.
+fn opath_usage() -> unit needs { native, stderr } {
+    let first = write_error("usage: opath posix|windows normalize PATH\n");
+    let next = write_error("       opath posix|windows join|resolve|relative|common LEFT RIGHT\n");
+    process_exit(2)
+}
+
+fn opath_apply(mode: bytes, windows: bool, a: bytes, b: bytes) -> result needs { native } {
+    let out = path_workspace();
+    if equal(mode, "join") {
+        path_join(a, b, windows, 0, out, 10239)
+    } else {
+        if equal(mode, "resolve") {
+            path_resolve(a, b, windows, 0, out, 10239)
+        } else {
+            if equal(mode, "relative") {
+                path_relative(a, b, windows, 0, out, 10239)
+            } else {
+                if equal(mode, "common") {
+                    path_common(a, b, windows, 0, out, 10239)
+                } else {
+                    path_normalize(a, windows, 0, out, 10239)
+                }
+            }
+        }
+    }
+}
+
+fn opath_write(size: u64) -> unit needs { native, stdout } {
+    for i in range(wrap_add(size, 4095) / 4096) {
+        let offset = wrap_mul(i, 4096);
+        let remaining = wrap_sub(size, offset);
+        let width = if remaining > 4096 { 4096 } else { remaining };
+        let written = write_cells(wrap_add(path_workspace(), offset), width);
+    };
+    print("")
+}
+
+fn main() -> unit needs { native, args, stderr, stdout } {
+    let windows = equal(arg(0), "windows");
+    let mode = arg(1);
+    let one = equal(mode, "normalize");
+    let two = equal(mode, "join") || equal(mode, "resolve") || equal(mode, "relative") || equal(mode, "common");
+    if !windows && !equal(arg(0), "posix") { opath_usage() };
+    if !((one && argc() == 3) || (two && argc() == 4)) { opath_usage() };
+    match opath_apply(mode, windows, arg(2), arg(3)) {
+        ok(width) { opath_write(width) }
+        err(code) { let unused = fault("path error", code); }
+    }
+}
