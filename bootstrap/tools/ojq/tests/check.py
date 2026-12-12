@@ -1315,6 +1315,54 @@ def test_numeric_projections():
     print(f"{ARCH}: packed numeric projections and {rejected} malformed-number comparisons passed")
 
 
+def test_packed_comparisons():
+    # Earlier duplicates and other booleans deliberately disagree with the
+    # selected value. The last decoded key determines the comparison.
+    def row(value):
+        return (br'{"ok":false,"data":[{"n":42,"\u006e":' + value
+                + br',"tail":"end"}],"more":true}')
+
+    numbers = (b"42", b"0", b"41", b"43", b"9999999", b"10000000", b"-0.00",
+               b"42.0", b"4.20e1", b"42.000000000000001", b"-4.2E-7",
+               b"9007199254740992", b"9007199254740993", b"9223372036854775808")
+    data = b"\r\n".join(map(row, numbers))
+    for op in ("==", "!=", "<", ">", "<=", ">="):
+        compare(data, "-re", f".data[0].n {op} 42")
+        compare(data, "-ce", f'42 {op} .data[0]["n"]')
+    for literal in ("0", "4.20e1", "42.00001", "9007199254740993", "9223372036854775808"):
+        compare(data, "-e", f".data[0].n == {literal}")
+    query = ".data[0].n == 42"
+    mixed = b"".join(map(row, (b"null", b"false", b'"42"', b"[]", b"{}")))
+    late = row(b"42")[:-1] + b',"data":[{"n":41}]}'
+    for flags in (("-je",), ("--raw-output0", "-e"), ("-ce",)):
+        compare(data * 100 + mixed + data + late, *flags, query)
+    compare(b'[[1,2]][[1,3]][[1,3,2]][[]][[1,2]]' * 100, "-ce", ".[0][1] >= 3")
+    # Split the selected number or a later field across an actual page.
+    sample = row(b"42")
+    other = row(b"4.3e+1")
+    source = OUT / "split-comparison.jsonl"
+    for cut in range(other.index(b"4.3"), len(other), 3):
+        source.write_bytes(b" " * (65536 - len(sample) - cut) + sample + other + sample)
+        compare(b"", "-re", query, str(source))
+
+    # An invalid suffix, later field, or failed lookup must preserve the
+    # previous outputs and diagnostics in order. Compare the full reader.
+    command = [*RUNNER, OUT / f"ojq-{ARCH}"]
+    prefix = sample + other + sample
+    for tail in (row(b"01"), row(b"1e+"), row(b"2."), sample[:-1],
+                 sample.replace(b"end", br"\uDC00"), other.replace(b"end", b"\xff"),
+                 b"[]", b"[]" + sample, b"[]" + other):
+        fast, slow = (
+            subprocess.run([*command, *flags, "-re", query], input=prefix + tail,
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=10)
+            for flags in ([], ["--unbuffered"])
+        )
+        assert fast.returncode == slow.returncode, (tail, fast, slow)
+        assert fast.stdout == slow.stdout and fast.stdout.startswith(b"true\nfalse\ntrue\n"), (
+            tail, fast, slow)
+    print(f"{ARCH}: packed numeric comparisons, precision, page splits and recovery passed")
+
+
 def test_packed_rejection():
     # Compare diagnostics after a successful batch with those from the same
     # isolated invalid record. The fast path must not emit its matching field.
@@ -1383,3 +1431,4 @@ if __name__ == "__main__":
     test_literal_projections()
     test_static_projections()
     test_numeric_projections()
+    test_packed_comparisons()

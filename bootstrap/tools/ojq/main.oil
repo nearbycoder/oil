@@ -61,6 +61,33 @@ fn j_span_literal(start: u64, failed: u64, predicate: bool) -> u64 needs { nativ
     }
 }
 
+// Compare short unsigned integers directly. All other spellings need the
+// exact decimal comparator. Keep the input cursor unchanged until the
+// batch validates the rest of the record, even when the predicate is false.
+fn j_compare_span(start: u64, end: u64, path: u64) -> u64 needs { native } {
+    let stop = j_span_number(start, end, false);
+    if stop < end {
+        let size = wrap_sub(stop, start);
+        let limit = j_get(j_selector(0), 2);
+        let order = if limit != 18446744073709551615 && size < 8 && j_short_digits(packed_word(start)) == size {
+            let n = fold i in range(size) with value = 0 {
+                wrap_add(wrap_mul(value, 10), wrap_sub(packed_get(wrap_add(start, i)), 48))
+            };
+            j_order(n, limit)
+        } else {
+            let text = j_page_text(start, stop, wrap_add(256, cell(0)));
+            j_compare_decimal(text, j_get(j_selector(0), 1))
+        };
+        let code = cell(12197);
+        let yes = x_test_order(cell(code), if path == x_third(code) { order } else { wrap_sub(2, order) });
+        j_set(j_selector(1), if yes { 1702195828 } else { 435728179558 });
+        j_set(20, if yes { 0 } else { 1 });
+        j_set(21, wrap_mul(j_selector(1), 8));
+        j_set(22, if yes { 4 } else { 5 })
+    };
+    stop
+}
+
 // A field projection can replay an earlier value's syntax. Every byte must
 // either match its recorded literal or be part of a validated token. A
 // mismatch resumes the full reader at the start of the current document.
@@ -72,7 +99,7 @@ fn j_span_literal(start: u64, failed: u64, predicate: bool) -> u64 needs { nativ
 // Opcodes are 0 literal, 1 short integer, 2 boolean, 3 numeric span,
 // 4 numeric projection, 5 boolean or null projection/predicate, 6 string,
 // 7 raw string, 8 quoted string.
-fn j_batch(conditional: bool) -> unit needs { native, stdin, stdout } {
+fn j_batch(conditional: bool, comparison: u64) -> unit needs { native, stdin, stdout } {
     let end = wrap_add(256, cell(1));
     let flags = cell(8);
     let joined = (flags & 4) != 0 && (flags & 8) == 0;
@@ -144,7 +171,10 @@ fn j_batch(conditional: bool) -> unit needs { native, stdin, stdout } {
                             }
                         } else {
                             if op == 5 { j_span_literal(next, failed, conditional) } else {
-                                if op == 0 { next } else { j_span_number(next, end, op == 4) }
+                                if op == 0 { next } else {
+                                    if op == 4 && comparison != 0 { j_compare_span(next, end, comparison) }
+                                    else { j_span_number(next, end, op == 4) }
+                                }
                             }
                         }
                     }
@@ -339,26 +369,50 @@ fn j_select_sample(start: u64, root: u64, plan: u64) -> unit needs { native, std
     }
 }
 
+// Use only prepared top-level comparisons with one numeric literal and
+// one static path. Leave space for a full page of decoded text and nodes.
+// The idle selectors hold the miss count, decimal literal, its unsigned
+// value (or the j_parse_int failure sentinel) and the packed result.
+fn x_compare_plan() -> u64 needs { native } {
+    if cell(12198) == 0 || cell(9) >= 3000000 { 0 } else {
+        let code = cell(12197);
+        let left = x_third(code);
+        let right = j_get(code, 4);
+        let path = if cell(right) == 48 { left } else { right };
+        let literal = if cell(right) == 48 { right } else { left };
+        if cell(path) == 48 || cell(literal) != 48 || cell(x_arg(literal)) != 3 { 0 } else {
+            let number = x_arg(literal);
+            let text = x_arg(number);
+            j_put(j_selector(0), 1, text);
+            j_put(j_selector(0), 2, if j_get(text, 1) == 45 { 18446744073709551615 } else { j_parse_int(number) });
+            path
+        }
+    }
+}
+
 fn j_process() -> unit needs { native, stdin, stdout, stderr, fs, args } {
     j_spaces();
     let enabled = (cell(8) & 4608) == 0;
     let plan = if enabled { x_select_plan() } else { 0 };
-    let simple = enabled && (plan != 0 || j_projectable());
+    let comparison = if enabled { x_compare_plan() } else { 0 };
+    let bounded = plan != 0 || comparison != 0;
+    let simple = enabled && (bounded || j_projectable());
     let misses = j_selector(0);
+    if bounded { j_set(misses, 0) };
     while j_peek() != 256 {
         let page = cell(2);
         if cell(17) != 0 {
             let before = cell(0);
-            j_batch(plan != 0);
-            if plan != 0 && before != cell(0) { j_set(misses, 0) };
+            j_batch(plan != 0, comparison);
+            if bounded && before != cell(0) { j_set(misses, 0) };
             j_source_status()
         };
         if cell(17) == 0 || cell(29) == 0 {
             // Bound the extra sampling work on pages with changing schemas
             // or non-boolean tests. A successful replay renews the budget.
-            if cell(17) == 0 && simple && (plan == 0 || cell(misses) < 2)
+            if cell(17) == 0 && simple && (!bounded || cell(misses) < 2)
                     && (j_peek() == 123 || (plan == 0 && j_peek() == 91)) {
-                if plan != 0 { j_inc(misses) };
+                if bounded { j_inc(misses) };
                 j_set(18, wrap_add(256, cell(0)));
                 j_set(20, 0)
             };
@@ -377,16 +431,23 @@ fn j_process() -> unit needs { native, stdin, stdout, stderr, fs, args } {
                 if plan != 0 && cell(18) != 0 {
                     j_select_sample(start, root, plan)
                 } else {
-                    if cell(12197) != 0 && cell(18) != 0 && x_third(cell(12208)) == 1 {
-                        let node = x_first(cell(12208));
-                        if cell(node) == 3 || cell(node) == 4 { j_set(20, node) }
+                    if cell(12197) != 0 && cell(18) != 0 {
+                        if comparison != 0 {
+                            let node = x_operand_value(comparison, root);
+                            if node != 0 && cell(node) == 3 { j_set(20, node) }
+                        } else {
+                            if x_third(cell(12208)) == 1 {
+                                let node = x_first(cell(12208));
+                                if cell(node) == 3 || cell(node) == 4 { j_set(20, node) }
+                            }
+                        }
                     };
                     j_finish_sample()
                 }
             }
         };
         j_spaces();
-        if plan != 0 && page != cell(2) { j_set(misses, 0) }
+        if bounded && page != cell(2) { j_set(misses, 0) }
     }
 }
 

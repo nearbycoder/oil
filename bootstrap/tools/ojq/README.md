@@ -291,6 +291,15 @@ the result is a string or number from the input. A changed array length,
 missing value or fallback result returns control to the regular evaluator.
 Iteration and computed keys use the ordinary reader.
 
+Top-level comparisons such as `.request.ms >= 50` and `50 > .samples[0]`
+can use the same template. The filter must compare a static path with a
+numeric literal. The sample identifies the selected number by its node,
+so the last occurrence of a duplicate key wins. Short unsigned integers
+can be compared directly. Other numeric spellings use the ordinary decimal
+comparator, including signed zero, exponents and integers beyond binary64
+precision. A changed layout or a nonnumeric field returns to the full
+reader. Both true and false results wait for the entire record to validate.
+
 For paths consisting of object keys, a selected field can alternate between
 `true`, `false` and `null` within a batch. For shared boolean and null
 values, the reader tracks the containing object and the last occurrence

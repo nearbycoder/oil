@@ -1110,12 +1110,15 @@ fn x_difference(a: u64, b: u64) -> u64 needs { native } {
     }
 }
 
+fn x_test_order(op: u64, order: u64) -> bool {
+    (op == 60 && order == 0) || (op == 62 && order == 2)
+        || (op == 315 && order == 1) || (op == 316 && order != 1)
+        || (op == 317 && order != 0) || (op == 318 && order != 2)
+}
+
 fn x_binary(op: u64, a: u64, b: u64) -> u64 needs { native } {
     if x_comparison(op) {
-        let order = j_cmp(a, b);
-        x_bool((op == 60 && order == 0) || (op == 62 && order == 2)
-            || (op == 315 && order == 1) || (op == 316 && order != 1)
-            || (op == 317 && order != 0) || (op == 318 && order != 2))
+        x_bool(x_test_order(op, j_cmp(a, b)))
     } else {
         if op == 45 && cell(a) == 5 && cell(b) == 5 { x_difference(a, b) } else {
             if op == 47 && cell(a) == 4 && cell(b) == 4 {
