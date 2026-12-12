@@ -1,0 +1,100 @@
+# ofmt
+
+Format one freestanding Oil module or fragment from stdin. The executable
+is built entirely from Oil and uses Linux system calls. It never opens a
+source file or changes one in place.
+
+## Build and use
+
+Run from the repository root in Bash on Linux x64. Use
+`oil-linux-arm64` on Linux ARM64. Choose a fresh executable path on
+every build, as the compiler refuses to replace an existing file.
+
+```bash
+mkdir -p out
+bootstrap/seeds/oil-linux-x64 build bootstrap/tools/ofmt/{io,lex,groups,layout,main}.oil -o out/ofmt-cli
+printf '%s' 'fn main()->unit needs{stdout}{print("Oil")}' | out/ofmt-cli
+```
+
+The output has a final newline.
+
+```oil
+fn main() -> unit needs { stdout } {
+    print("Oil")
+}
+```
+
+Use separate paths for input and output. Redirecting both to the same
+file can truncate it before the formatter reads the first byte.
+
+```bash
+out/ofmt-cli < bootstrap/smoke.oil > out/example-formatted.oil
+out/ofmt-cli --check < out/example-formatted.oil
+bootstrap/seeds/oil-linux-x64 check out/example-formatted.oil
+```
+
+## Agent interface
+
+| Invocation | Standard output | Exit status |
+| --- | --- | --- |
+| `ofmt` | Formatted source | 0 on success |
+| `ofmt --check` | Empty | 0 for canonical input, 1 if formatting would change it |
+| `ofmt --json` or `ofmt --check --json` | One `oil.fmt.v1` JSON object | Same as `--check` |
+
+Formatting errors exit 2. Plain modes send diagnostics to stderr. JSON
+mode reports errors on stdout. Invalid options print usage to stderr
+and return 2. The formatter validates the entire input and output size
+before emitting source. An OS write failure can leave partial output.
+
+For the compact example above, `--json` returns status 1 and prints
+
+```json
+{"schema":"oil.fmt.v1","ok":true,"changed":true,"inputBytes":43,"outputBytes":56,"byte":9,"line":1,"column":10}
+```
+
+A successful report always includes `inputBytes`, `outputBytes` and
+`changed`. When changed, `byte` is the zero-based offset of the first
+difference in the original input. It can equal the input length when
+only the final newline is missing. Line and byte column start at 1.
+Coordinates use LF boundaries.
+
+Failed reports have `ok: false`, `code` and `message`. Source errors
+(`input`, `lex` or `groups`) include coordinates. An output size error
+(`output`) includes `limit`, and a system call error (`io`) includes
+`errno`. Reports omit source text, even for non-UTF-8 comments or literals.
+
+## Layout and limits
+
+- Keep the spelling of identifiers, numbers, literals and operators.
+  Preserve comment content and trailing placement. Normalize line endings
+  to LF, removing terminal CR bytes from line comments.
+- Indent blocks by four spaces. Keep empty blocks compact. Wrap comma
+  lists and boolean conditions around a soft 96-byte target. Long strings,
+  comments and indivisible expressions can exceed that width.
+- Accept at most 2 MiB each of source and formatted output, 1,048,576
+  tokens including comments and 2,048 nested delimiter pairs. Each checked
+  bound is independent. Inputs fitting these budgets can still exceed
+  [compiler limits](../../README.md#implementation-boundaries).
+- Check lexical boundaries, supported escapes and paired delimiters.
+  The formatter handles partial source fragments. Run `oil check` on the
+  complete program for grammar, name, type and effect errors. Syntax
+  exclusive to the hosted compiler is outside this formatter's scope.
+
+## Verification
+
+Run `bootstrap/tools/ofmt/verify.sh`. The script uses Bash, Python 3 and
+`readelf` for testing. It always builds both targets. For emulated execution
+set `QEMU_AARCH64` on Linux x64 or `QEMU_X86_64` on Linux ARM64 to a
+user-mode emulator path.
+
+The suite compares tokens with an independent lexer, checks idempotence
+across the bootstrap source tree and tests input, output and nesting limits.
+It checks generated programs, multi-file model replays and byte-identical
+rebuilds of the compiler and formatter. All formatted copies stay in memory
+or a temporary directory.
+
+For an optional comparison, pass two formatter binaries to
+`python3 bootstrap/tools/ofmt/tests/benchmark.py old-ofmt new-ofmt`.
+The script checks output equality before timing, shuffles the two commands
+in every round and reports wall-time medians in argument order. The default
+is 13 rounds with process startup and pipe I/O included.
