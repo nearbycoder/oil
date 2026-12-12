@@ -121,6 +121,24 @@ needed. This is a bilinear filter, so steep reductions can still alias.
 uses the same interpolated alpha for picking. As with `raster_hit`,
 overlap is allowed and the threshold is inclusive.
 
+## Nine-slice panels
+
+Also in `sampling.oil`, use
+`raster_nine_slice(dst, x, y, src, w, h, left, top, right, bottom, tile)`
+for resizable UI skins. Supply four source border widths in pixels. The
+corners stay at their original size. Each center strip stretches using
+nearest-neighbor sampling by default. Set tile bit 0 to repeat along X
+and bit 1 to repeat along Y instead (0–3). Partial tiles at the end are
+cropped. Clipping preserves the original tile origin and scale. Pixels
+composite source-over with the same overlap rule as `raster_sprite`.
+
+The source must retain at least one center pixel on each axis. A nonempty
+destination must fit both fixed borders on each axis. Equal dimensions
+to the border sums omit the center. Empty draws succeed after checking
+source insets and argument ranges. No intermediate image is allocated.
+For example, `raster_nine_slice(hud, 4, 6, skin, 120, 32, 3, 3, 3, 3, 1)`
+keeps three-pixel borders and repeats the horizontal pattern.
+
 ## Antialiased drawing
 
 Add `smooth.oil` after `sprites.oil`. These operations composite source-over.

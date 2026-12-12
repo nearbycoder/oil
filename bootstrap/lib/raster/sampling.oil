@@ -121,3 +121,64 @@ fn raster_bilinear_hit(dst: u64, x: u64, y: u64, src: u64, w: u64, h: u64, mode:
         }
     }
 }
+
+// A nine-slice source always has a nonempty center. The destination
+// may shrink that center to zero but must keep its fixed borders.
+fn raster_slice_axis(i: u64, source: u64, target: u64, low: u64, high: u64, tile: bool) -> u64 {
+    if i < low {
+        i
+    } else {
+        if i >= wrap_sub(target, high) {
+            wrap_sub(source, wrap_sub(target, i))
+        } else {
+            let borders = wrap_add(low, high);
+            let middle = wrap_sub(source, borders);
+            let p = wrap_sub(i, low);
+            let offset = if tile {
+                if middle > 0 { p % middle } else { 0 }
+            } else {
+                raster_sample(p, middle, wrap_sub(target, borders))
+            };
+            wrap_add(low, offset)
+        }
+    }
+}
+
+fn raster_nine_slice(dst: u64, x: u64, y: u64, src: u64, w: u64, h: u64,
+    l: u64, t: u64, r: u64, b: u64, tile: u64) -> result needs { native } {
+    if !raster_valid(dst) || !raster_valid(src) {
+        err(1)
+    } else {
+        let sw = raster_width(src);
+        let sh = raster_height(src);
+        let invalid = !raster_pos(x) || !raster_pos(y) || w > 65535 || h > 65535 || tile > 3;
+        // Subtract saturating so even malformed u64 insets cannot wrap.
+        let bad_source = r >= sat_sub(sw, l) || b >= sat_sub(sh, t);
+        let too_small = l > w || t > h || r > sat_sub(w, l) || b > sat_sub(h, t);
+        if invalid || bad_source || (w > 0 && h > 0 && too_small) {
+            err(2)
+        } else {
+            let left = raster_clip(x, 0, raster_width(dst));
+            let top = raster_clip(y, 0, raster_height(dst));
+            let cols = wrap_sub(raster_clip(x, w, raster_width(dst)), left);
+            let rows = wrap_sub(raster_clip(y, h, raster_height(dst)), top);
+            let first = raster_at(dst, left, top);
+            if raster_intersects(first, cols, rows, raster_pitch(dst), raster_base(src), sw, sh, raster_pitch(src)) {
+                err(4)
+            } else {
+                if cols > 0 {
+                    for j in range(rows) {
+                        let v = raster_slice_axis(wrap_add(wrap_sub(top, y), j), sh, h, t, b, (tile & 2) != 0);
+                        let from = raster_at(src, 0, v);
+                        let to = wrap_add(first, wrap_mul(j, raster_pitch(dst)));
+                        for i in range(cols) {
+                            let u = raster_slice_axis(wrap_add(wrap_sub(left, x), i), sw, w, l, r, (tile & 1) != 0);
+                            raster_blend_at(wrap_add(to, i), pixel_load(wrap_add(from, u)))
+                        }
+                    }
+                };
+                ok(wrap_mul(cols, rows) & 33554431)
+            }
+        }
+    }
+}

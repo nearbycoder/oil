@@ -497,6 +497,51 @@ def bilinear():
     case((22, DST, 0, 0, SRC, W, H, 0, 32768, 1, 1), SIGN + 2)
 
 
+def slice_strip(source, target, lo, hi, tiled):
+    strip = list(range(source))
+    body = strip[lo:source - hi]
+    n = target - lo - hi
+    if tiled:
+        center = (body * ((n + len(body) - 1) // len(body)))[:n]
+    else:
+        center = [body[(2 * i + 1) * len(body) // (2 * n)] for i in range(n)]
+    return strip[:lo] + center + strip[source - hi:]
+
+
+def nine_slices():
+    src = surface(210, 7, 5, 9)
+    for tile in range(4):
+        for borders in [(0, 0, 0, 0), (2, 1, 1, 2), (1, 3, 5, 1), (6, 0, 0, 4)]:
+            l, t, r, b = borders
+            for x, y, w, h in [(0, 0, W, H), (1, 1, 7, 5), (-3, -2, 17, 12),
+                               (0, 0, l + r, t + b), (2, 3, l + r + 1, t + b + 1),
+                               (0, 0, 0, 1), (-32768, -32768, 65535, 65535),
+                               (W - 2, H - 2, 12, 8), (W, 0, 9, 9)]:
+                args = (23, DST, x, y, src, w, h, *borders, tile)
+                if not w or not h:
+                    case(args, 0)
+                    continue
+                cols = slice_strip(7, w, l, r, tile & 1)
+                rows = slice_strip(5, h, t, b, tile & 2)
+                pixels = IMAGE.copy()
+                count = 0
+                for a in range(max(x, 0), min(x + w, W)):
+                    for c in range(max(y, 0), min(y + h, H)):
+                        source = IMAGE[210 + rows[c - y] * 9 + cols[a - x]]
+                        pixels[at(a, c)] = over(source, IMAGE[at(a, c)])
+                        count += 1
+                case(args, count, pixels)
+    for borders in [(7, 0, 0, 0), (1, 0, 6, 0), (0, 3, 0, 2),
+                    (MASK, 0, 1, 0), (0, 1, 0, MASK)]:
+        case((23, DST, 0, 0, src, W, H, *borders, 0), SIGN + 2)
+    case((23, DST, 0, 0, src, 3, H, 1, 1, 3, 1, 0), SIGN + 2)
+    case((23, DST, 0, 0, src, W, 1, 1, 1, 1, 1, 0), SIGN + 2)
+    case((23, DST, 0, 0, src, W, H, 1, 1, 1, 1, 4), SIGN + 2)
+    case((23, DST, 0, 0, SIGN, W, H, 1, 1, 1, 1, 0), SIGN + 1)
+    case((23, DST, 0, 0, DST, W, H, 1, 1, 1, 1, 0), SIGN + 4)
+    case((23, DST, W, 0, DST, W, H, 1, 1, 1, 1, 0), 0)
+
+
 def verify():
     surfaces()
     views()
@@ -517,6 +562,7 @@ def verify():
     smooth_lines()
     rounded_rects()
     bilinear()
+    nine_slices()
     command = sys.argv[1:]
     got = subprocess.check_output(command, input=bytes(payload), timeout=30)
     assert len(got) == len(expected) * OUT.size, (len(got), len(expected))
