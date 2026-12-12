@@ -1,16 +1,36 @@
-fn main() -> unit needs { args, fs, native, stdin, stdout } {
-    path_set(120, 1);
-    for i in range(argc()) {
-        let operand = arg(i);
+// This verification driver only parses the option forms exercised below.
+fn test_path_number(value: bytes) -> u64 {
+    fold i in range(len(value)) with n = 0 {
+        wrap_add(wrap_mul(n, 10), wrap_sub(byte_or(value, i, 0), 48))
+    }
+}
+
+fn test_path_arg(operand: bytes) -> unit needs { native, fs, stdin, stdout } {
+    let key = cell(150);
+    path_set(150, 0);
+    if key != 0 {
+        path_set(key, wrap_add(test_path_number(operand), 1))
+    } else {
         if equal(operand, "--files") { path_set(126, 1) } else {
             if equal(operand, "-0") { path_set(12, 1) } else {
                 if equal(operand, "--hidden") { path_set(121, 1) } else {
                     if equal(operand, "-q") { path_set(9, 1) } else {
-                        if equal(operand, "-L") { path_set(122, 1) } else { walk_paths(operand) }
+                        if equal(operand, "-L") { path_set(122, 1) } else {
+                            if equal(operand, "--max-depth") { path_set(150, 124) } else {
+                                if equal(operand, "--max-filesize") { path_set(150, 125) } else {
+                                    walk_paths(operand)
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
-    };
+    }
+}
+
+fn main() -> unit needs { args, fs, native, stdin, stdout } {
+    path_set(120, 1);
+    for i in range(argc()) { test_path_arg(arg(i)) };
     process_exit(cell(120))
 }

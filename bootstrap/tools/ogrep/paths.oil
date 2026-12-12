@@ -70,7 +70,7 @@ fn path_end(name: u64) -> u64 needs { native } {
 
 // A frame holds the parent, prefix length, next index, limit and free
 // space offset. Only directory data along the active ancestry is retained.
-fn path_directory(path: bytes, n: u64, frame: u64) -> unit needs { native, fs } {
+fn path_directory(path: bytes, n: u64, frame: u64, depth: u64) -> unit needs { native, fs } {
     let first = wrap_add(frame, 10);
     if first > 3500000 { path_status(2) } else {
         match dir_read(path, first, wrap_sub(3500000, first)) {
@@ -94,6 +94,7 @@ fn path_directory(path: bytes, n: u64, frame: u64) -> unit needs { native, fs } 
                     path_set(wrap_add(frame, 4), limit);
                     path_set(wrap_add(frame, 5), cell(2600103));
                     path_set(wrap_add(frame, 6), cell(2600104));
+                    path_set(wrap_add(frame, 7), depth);
                     path_set(2600000, frame)
                 }
             }
@@ -122,10 +123,14 @@ fn path_type(full: bytes, kind: u64) -> u64 needs { native, fs } {
 }
 
 fn path_push(path: bytes, n: u64, frame: u64) -> unit needs { native, fs } {
-    if cell(122) == 1 && path_cycle() {
-        path_status(2)
-    } else {
-        path_directory(path, n, frame)
+    let parent = cell(2600000);
+    let depth = if parent == 0 { 1 } else { wrap_add(cell(wrap_add(parent, 7)), 1) };
+    if cell(124) == 0 || depth < cell(124) {
+        if cell(122) == 1 && path_cycle() {
+            path_status(2)
+        } else {
+            path_directory(path, n, frame, depth)
+        }
     }
 }
 

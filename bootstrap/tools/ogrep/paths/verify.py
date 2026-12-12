@@ -72,6 +72,9 @@ def verify(tmp):
     check("--files", "-L", "data", files=tree, links={"data/link": "a"})
     check("--files", "data", files={"data/none": b"", "data/zero": b"\0"})
     check("--files", "data", dirs=["data"])
+    for depth in ("0", "1", "2", "4"):
+        check("--max-depth", depth, "data", files=tree)
+    check("--files", "--max-depth", "1", "data", "other", files={**tree, "other/f": b"X"})
     check("data/", files=tree)
     check("./data", files=tree)
     check(".", files=tree)
