@@ -4637,12 +4637,14 @@ fn slice_span(name: u64) -> u64 needs { native } {
 }
 
 fn overlaps_loan(start: u64, count: u64) -> bool needs { native } {
-    count != 0 && span_fits(start, count, 33554432) &&
+    if count == 0 || !span_fits(start, count, 33554432) { false } else {
+        let end = wrap_add(start, count);
         fold i in range(cell(1718795)) with found = false {
             let span = getn(1719808, i);
             let base = span / 4294967296;
-            found || (base < add(start, count) && start < add(base, span & 4294967295))
+            found || (base < end && start < wrap_add(base, span & 4294967295))
         }
+    }
 }
 
 fn overlaps_cells(start: u64, count: u64) -> bool needs { native } {
@@ -4656,13 +4658,26 @@ fn path_write(start: u64, capacity: u64) -> bool needs { native } {
         overlaps_cells(start, if capacity < 4096 { capacity } else { 4095 })
 }
 
+// Stop at a matching store even when the destination is disjoint.
+// The remaining writers take an output capacity in b.
+fn two_arg_write(name: u64, a: u64, b: u64) -> bool needs { native } {
+    if is_at(name, "packed_set") {
+        cell(17) <= 255 && overlaps_loan(a, 1)
+    } else { if is_at(name, "put_cell") {
+        overlaps_cells(a, 1)
+    } else { if is_at(name, "packed_put_word") {
+        overlaps_loan(a, 8)
+    } else {
+        (is_at(name, "packed_read") && overlaps_loan(a, b)) ||
+        (is_at(name, "read_cells") && b <= 4096 && overlaps_cells(a, b)) ||
+        (is_at(name, "cwd") && path_write(a, b))
+    } } }
+}
+
 fn cell_write(name: u64, a: u64, b: u64, c: u64) -> bool needs { native } {
-    (is_at(name, "put_cell") && overlaps_cells(a, 1)) ||
-    (is_at(name, "read_cells") && b <= 4096 && overlaps_cells(a, b)) ||
     (is_at(name, "local_read") && c <= 4096 && overlaps_cells(b, c)) ||
     // bytes_to_cells only writes the actual payload on success.
     (is_at(name, "bytes_to_cells") && span_fits(b, c, 4194304) && a <= c && overlaps_cells(b, a)) ||
-    (is_at(name, "cwd") && path_write(a, b)) ||
     (is_at(name, "read_link") && path_write(b, c)) ||
     ((is_at(name, "file_read") || is_at(name, "file_read_at") || is_at(name, "dir_read") ||
         is_at(name, "dir_read_at")) && overlaps_cells(b, c)) ||
@@ -4682,19 +4697,23 @@ fn overlapping_write(name: u64) -> bool needs { native } {
     let args = argument_origins();
     let a = cell(args);
     let b = getn(args, 1);
-    let c = getn(args, 2);
-    let unknown = 18446744073709551615;
-    (is_at(name, "slice_put") && cell(17) <= 255 && b < (a & 4294967295) &&
-        overlaps_loan(add(a / 4294967296, b), 1)) ||
-    (is_at(name, "packed_set") && cell(17) <= 255 && overlaps_loan(a, 1)) ||
-    (is_at(name, "packed_put_word") && overlaps_loan(a, 8)) ||
-    (is_at(name, "packed_copy") && (b == unknown || span_fits(b, c, 33554432)) && overlaps_loan(a, c)) ||
-    (is_at(name, "packed_read") && overlaps_loan(a, b)) ||
-    (is_at(name, "packed_remove") && overlaps_loan(a, b) &&
-        (c == unknown || (c <= 33554176 && (add(c, 256) <= a || add(a, b) <= c)))) ||
-    ((is_at(name, "packed_dir_read") || is_at(name, "packed_dir_read_at") ||
-        is_at(name, "packed_dir_scan")) && overlaps_loan(b, c)) ||
-    cell_write(name, a, b, c)
+    // invoke_known has checked the signature. Two-argument writers take
+    // two u64s, so neither form of slice_get needs a name search.
+    if f(4) == 2 {
+        f(3) == 11 && two_arg_write(name, a, b)
+    } else { if f(3) == 611 {
+        is_at(name, "slice_put") && cell(17) <= 255 && b < (a & 4294967295) &&
+            overlaps_loan(add(a / 4294967296, b), 1)
+    } else {
+        let c = getn(args, 2);
+        let unknown = 18446744073709551615;
+        (is_at(name, "packed_copy") && (b == unknown || span_fits(b, c, 33554432)) && overlaps_loan(a, c)) ||
+        (is_at(name, "packed_remove") && overlaps_loan(a, b) &&
+            (c == unknown || (c <= 33554176 && (add(c, 256) <= a || add(a, b) <= c)))) ||
+        ((is_at(name, "packed_dir_read") || is_at(name, "packed_dir_read_at") ||
+            is_at(name, "packed_dir_scan")) && overlaps_loan(b, c)) ||
+        cell_write(name, a, b, c)
+    } }
 }
 
 // Reserve MAX for unknown scalar operands. Keep a known out-of-bounds
@@ -5151,18 +5170,21 @@ fn argument(p: u64, record_type: u64) -> unit needs { native, args, stdout } {
     let t = cell(9);
     if n >= 16 || t == 4 || (t > 9 && is_plan(t)) { argument_error("invalid argument", offset()) };
     if record_type != 0 { constructor_argument() } else {
-        if must_use() && f(14) >= fnbase(cell(29)) && call_summary(f(14)) / 64 == add(n, 1) {
-            set(arm_path(), cell(1718801));
-            put(arm_path(), 512, cell(1718802))
-        };
         if cell(1718788) != 0 && f(14) >= cell(1718788) {
             put(argument_origins(), n, cell(1718785))
         };
-        // Save operands before evaluating later arguments. Unknown scalar
-        // bounds use an out-of-workspace value, never the lower endpoint.
-        if cell(1718784) != 0 && f(14) != 0 && f(14) < fnbase(cell(29)) &&
-            (cell(1718795) != 0 || getn(f(14), 3) == 6) {
-            put(argument_origins(), n, span_operand(t))
+        // User summaries and builtin span operands are mutually exclusive.
+        // Save either before evaluating later arguments.
+        if must_use() && cell(wrap_add(p, 14)) >= fnbase(cell(29)) {
+            if call_summary(f(14)) / 64 == wrap_add(n, 1) {
+                set(arm_path(), cell(1718801));
+                put(arm_path(), 512, cell(1718802))
+            }
+        } else {
+            if cell(1718784) != 0 && f(14) != 0 && f(14) < fnbase(cell(29)) &&
+                (cell(1718795) != 0 || getn(f(14), 3) == 6) {
+                put(argument_origins(), n, span_operand(t))
+            }
         };
         if cell(1718785) != 0 {
             let d = f(14);
