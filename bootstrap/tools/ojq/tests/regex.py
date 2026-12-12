@@ -1,5 +1,6 @@
 """Byte-compare the freestanding regex streams with native jq (including errors)."""
 
+import argparse
 import json
 import os
 import platform
@@ -15,8 +16,25 @@ fn jr_arg(entry: u64) -> u64 needs { native } {
     if entry == 0 { 0 } else { j_get(entry, 1) }
 }
 
+// A reduced work budget exercises graceful failure without making the
+// test bench depend on wall-clock speed. Temporary frames must be freed.
+fn jr_guard_test() -> unit needs { native } {
+    let mark = cell(4);
+    j_set(12240, 0);
+    j_set(12249, 1024);
+    jr_flags(0, false);
+    let root = jr_compile(j_text("(a|aa)+[b]"));
+    jr_subject(j_text("aaaaaaaaaaaaaaaaaaaaa"));
+    jr_bounds(root);
+    let before = cell(4);
+    let hit = jr_find(root, 0);
+    j_require(!hit && cell(12240) != 0 && cell(4) == before, "regex work bound");
+    j_set(4, mark)
+}
+
 fn main() -> unit needs { native, stdin, stdout } {
     j_init();
+    jr_guard_test();
     j_input(true, 0);
     j_set(8, 2);
     while j_nonspace() != 256 {
@@ -141,6 +159,14 @@ def cases():
         ("a\x00b", "\x00b"), ("a\x00b", "a\x00"), ("abc", "(?:a|ab)c"),
     ]:
         yield ["test", subject, pattern]
+    yield ["test", "a", "(" * 200 + "a" + ")" * 200]
+    # Exercise retries where a greedy or lazy capture competes with the
+    # following expression. Compare capture offsets and content, not just hits.
+    for atom in ("a", "[ab]", "(a)", "(a|ab)", "(ab|a)", "(?:ab|a)", "((a)?b)"):
+        for quantifier in ("+", "*", "?", "{1,2}", "+?", "*?", "??"):
+            for suffix in ("a", "b", "ab", "$"):
+                for subject in ("", "aab", "abab", "ababb", "aaabbb"):
+                    yield ["match", subject, atom + quantifier + suffix, "g"]
     for name in ("test", "match", "capture"):
         for pattern in (["ab"], ["ab", "ig"], ["ab", None], ["ab", "g", "i"], ["a", False], []):
             yield [name, "abAB", pattern]
@@ -236,7 +262,41 @@ def fixtures():
     return inputs, expected
 
 
+def verify_cli(binary):
+    data = "alpha89 beta34"
+    checks = [
+        (data, r'test("^[a-z]+")'), (data, r'test("absent")'),
+        (data, r'test(["ALPHA","i"])'), (data, r'match("absent")'),
+        (data, r'match("(?<word>\\w+)";"g")'), (data, r'capture("(?<word>[a-z]+)(?<num>\\d+)";"g")'),
+        (data, r'[scan("([a-z]+)(\\d+)")]'), (data, r'[splits("\\d+")]'),
+        (data, r'split("\\d+";"")'), (data, r'sub("(?<word>\\w+)";"[\\(.word)]")'),
+        (data, r'gsub("(?<word>\\w+)";"[\(.word)]")'),
+        (data, r'gsub("(?<word>[a-z]+)(?<num>\\d+)";"\(.num)-\(.word)")'),
+        (data, r'gsub("(?<key>[a-z]+)"; "\(.key|ascii_upcase)")'),
+        (data, r'gsub("(?<word>\\w+)"; .word | ascii_upcase)'),
+        (data, r'gsub("(?<word>\\w+)"; .word | gsub("[0-9]";"*"))'),
+        (data, r'sub("alpha"; "L","R")'), (data, r'gsub("b";"")'),
+        (data, r'gsub("a";"\\")'), (data, r'try match(")") catch "bad"'),
+        (data, r'test("(")'), (data, r'test("a";"q")'), (None, r'test("a")'),
+        (data, r'[scan("")]'), (data, r'[scan("([[:alpha:]]+)")]'),
+        ("β油12 Å3", r'[scan("\\p{L}+")]'), ("a🪔b", r'match("(?<=a)(.)")'),
+        (["aa", "bc", "Aa"], r'map(select(test("^a";"i")))'),
+        ({"users": ["A1", "B2"]}, r'.users[] | capture("(?<id>\\d+)$")'),
+        ("a\x00b", r'gsub("\\x00";"/")'),
+    ]
+    for subject, program in checks:
+        payload = json.dumps(subject, ensure_ascii=False).encode() + b"\n"
+        want, got = [subprocess.run([*command, "-ce", program], input=payload,
+                                    capture_output=True, timeout=15) for command in (["jq"], binary)]
+        assert (got.returncode, got.stdout) == (want.returncode, want.stdout), (
+            program, subject, got.returncode, got.stdout, want.returncode, want.stdout, got.stderr)
+    print(f"Verified {len(checks)} integrated ojq regex stdout and status comparisons")
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cli", action="store_true", help="also build and check the full ojq CLI")
+    options = parser.parse_args()
     host = {"x86_64": "x64", "aarch64": "arm64"}[platform.machine()]
     other, emulator = ("arm64", "QEMU_AARCH64") if host == "x64" else ("x64", "QEMU_X86_64")
     targets = [(host, [])]
@@ -259,6 +319,13 @@ def main():
             for row, got, want in zip(inputs, actual, expected):
                 assert got == want, (arch, row[:160], got[:240], want[:240])
             print(f"Verified {len(inputs)} freestanding ojq regex cases on linux-{arch}")
+            if options.cli:
+                cli = driver.with_name("ojq-" + arch)
+                modules = ("scan", "read", "output", "query", "contracts", "builtins", "regex",
+                           "stream", "expression", "main")
+                sources = [*files[:4], *(HERE / f"{source}.oil" for source in modules)]
+                subprocess.run([*runner, seed, "build", *sources, "-o", cli], check=True, timeout=60)
+                verify_cli([*runner, cli])
 
 
 if __name__ == "__main__":
