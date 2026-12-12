@@ -126,6 +126,16 @@ def cases():
                  "P", "Pc", "S", "Sc", "Z", "C", "Greek", "ASCII", "Alphabetic", "Word"):
         yield ["scan", symbols, rf"\p{{{prop}}}+"]
         yield ["scan", symbols, rf"\P{{{prop}}}+"]
+    for subject, pattern in [
+        ("x" * 15000, "^abc"), ("x" * 15000 + "needle", "needle"),
+        ("a" * 8192, "a+b"), ("a" * 8192, ".*xx"), ("ab" * 4096, "(?:ab)*c"),
+        ("z" * 18000 + "xy", ".*xy"), ("a" * 25000 + "abc", "a+abc"),
+        ("油" * 1000 + "灯", ".*灯"), ("ab", "^b|ab"), ("az", "(?=a)az"),
+        ("ab", "abx?"), ("x", "y{0}x"), ("xx", "(x|xy)z?"), ("aX", "a(?i:x)"),
+        ("aZ", "a(?i)z"), ("aZ", "(?i:a)Z"), ("Z", "(?:optional)?Z"),
+        ("a\x00b", "\x00b"), ("a\x00b", "a\x00"), ("abc", "(?:a|ab)c"),
+    ]:
+        yield ["test", subject, pattern]
     for name in ("test", "match", "capture"):
         for pattern in (["ab"], ["ab", "ig"], ["ab", None], ["ab", "g", "i"], ["a", False], []):
             yield [name, "abAB", pattern]
