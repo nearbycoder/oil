@@ -1186,10 +1186,14 @@ fn lex() -> unit needs { native, args, stdout } {
 }
 
 fn number(t: u64) -> u64 needs { native, args, stdout } {
-    let start = pos(t);
-    fold i in range(size(t)) with n = 0 {
+    let entry = cell(wrap_add(550000, t));
+    let start = entry / 67108864;
+    fold i in range(entry & 8388607) with n = 0 {
         let d = wrap_sub(packed_get(wrap_add(start, i)), 48);
-        must(n < 1844674407370955161 || (n == 1844674407370955161 && d <= 5), "integer overflow");
+        // Below MAX / 10 every next digit fits, including after leading zeros.
+        if n >= 1844674407370955161 {
+            must(n == 1844674407370955161 && d <= 5, "integer overflow")
+        };
         wrap_add(wrap_mul(n, 10), d)
     }
 }
@@ -1296,7 +1300,7 @@ fn bind(name: u64, t: u64, slot: u64) -> unit needs { native, args, stdout } {
     put(q, 4, 18446744073709551615);
     put(q, 5, 0);
     if cell(1718800) != 0 { put(1719528, cell(7), 0) };
-    if is_record(t) && !is_enum(t) {
+    if t >= 530000 && is_record(t) && !is_enum(t) {
         let d = record_base(t);
         for i in range(getn(d, 1)) {
             let p = field_slot(d, i);
@@ -1598,15 +1602,18 @@ fn parameter_digit(t: u64) -> u64 needs { native, args, stdout } {
 
 // All unsigned types use one full register. Their inclusive bounds travel
 // with the scalar through bindings, record fields and signature pairs.
-// A zero limit means the token is not an unsigned type.
-fn unsigned_limit(t: u64) -> u64 needs { native } {
-    if is_at(t, "u64") { 18446744073709551615 } else {
-        if is_at(t, "u8") { 255 } else {
-            if is_at(t, "u16") { 65535 } else {
-                if is_at(t, "u32") { 4294967295 } else { 0 }
+// typename already checked the leading 'u'. Match the exact length and
+// remaining ASCII digits of u64, u16, u32 or u8. Zero means no match.
+fn unsigned_limit(p: u64, n: u64) -> u64 needs { native } {
+    if n == 3 {
+        let a = packed_get(wrap_add(p, 1));
+        let b = packed_get(wrap_add(p, 2));
+        if a == 54 && b == 52 { 18446744073709551615 } else {
+            if a == 49 && b == 54 { 65535 } else {
+                if a == 51 && b == 50 { 4294967295 } else { 0 }
             }
         }
-    }
+    } else { if n == 2 && packed_get(wrap_add(p, 1)) == 56 { 255 } else { 0 } }
 }
 
 // Type 8 uses two's complement in generated code. Flip the sign bit only
@@ -1760,12 +1767,16 @@ fn endpoint(limit: u64) -> u64 needs { native, args, stdout } {
 // 70 and 71 hold the last type's inclusive endpoints. Preserve them in
 // the owning frame before parsing any nested expression or declaration.
 fn typename() -> u64 needs { native, args, stdout } {
-    let limit = if token_byte(cursor(), 0) == 117 { unsigned_limit(cursor()) } else { 0 };
-    let signed = limit == 0 && eat("i64");
-    set(70, 0);
-    set(71, if limit == 0 { 18446744073709551615 } else { limit });
+    let t = cell(5);
+    let entry = cell(wrap_add(550000, t));
+    let p = entry / 67108864;
+    let c = packed_get(p);
+    let limit = if c == 117 { unsigned_limit(p, entry & 8388607) } else { 0 };
+    let signed = c == 105 && is_at(t, "i64");
+    let low = put_cell(70, 0);
+    let upper = put_cell(71, if limit == 0 { 18446744073709551615 } else { limit });
     if limit != 0 || signed {
-        if !signed { inc(5) };
+        let next = put_cell(5, wrap_add(t, 1));
         if eat("[") {
             set(70, if signed { signed_decimal(eat("-")) } else { endpoint(limit) });
             let dots = cursor();
@@ -2106,6 +2117,10 @@ fn record_bounds(bit: u64) -> unit needs { native, args, stdout } {
         if bit == 0 {
             set(row, cell(row) | mul(cell(72), 4294967296))
         } else {
+            // Only a restricted parameter needs to replace bind's defaults.
+            let v = variable(sub(cell(7), 1));
+            put(v, 3, cell(70));
+            put(v, 4, cell(71));
             if (cell(row) & 65535) == 0 { set(row, cell(row) | mul(cell(72), 65536)) };
             set(row, cell(row) | bit)
         }
@@ -2920,13 +2935,11 @@ fn header() -> unit needs { native, args, stdout } {
         if exported { must(t <= 6, "export requires scalar parameters") };
         bind_value(key, t, 0, 0);
         if must_use() && is_result(t) { track_result(i, false) };
-        put(variable(i), 3, cell(70));
-        put(variable(i), 4, cell(71));
         record_bounds(cell(73));
-        set(73, mul(cell(73), 2));
+        let bit = put_cell(73, wrap_mul(cell(73), 2));
         if t >= 5 && (is_result(t) || is_option(t)) { inc(99) };
         if !at_word(")") { need(",") };
-        set(105, wrap_add(wrap_mul(cell(105), 10), if t <= 6 { t } else { parameter_digit(t) }))
+        let packed = put_cell(105, wrap_add(wrap_mul(cell(105), 10), if t <= 6 { t } else { parameter_digit(t) }));
     };
     let signature = cell(105);
     need(")");
@@ -3096,7 +3109,7 @@ fn infix() -> unit needs { native, args, stdout } {
     let p = cell(8);
     if priority < cell(wrap_add(p, 1)) {
         // An unconstrained decimal defaults to u64 at the expression boundary.
-        if cell(9) == 20 { set(9, 1) };
+        if cell(9) == 20 { let unsigned = put_cell(9, 1); };
         let popped = put_cell(8, wrap_sub(p, 16));
     } else {
         let op = cell(5);
@@ -4443,7 +4456,9 @@ fn check_argument_range(mask: u64, expected: u64) -> unit needs { native, args, 
     if (mask & 1) != 0 {
         let pair = range_pair(f(10));
         if (cell(9) == 1 && expected == 0) || (cell(9) == 8 && expected == 8) {
-            require(fits_bounds(cell(pair), getn(pair, 1)), "argument outside declared range", argument_offset())
+            if !fits_bounds(cell(pair), getn(pair, 1)) {
+                stop("argument outside declared range", argument_offset())
+            }
         };
         save(10, add(f(10), 1))
     };
@@ -4459,11 +4474,27 @@ fn indexed_argument(expected: u64, t: u64) -> unit needs { native, args, stdout 
             infer_argument(expected, t)
         } else {
             if type_variable(t) { argument_error("type argument mismatch", sub(pos(f(2)), 10000)) };
-            if expected == 8 && t != 8 { argument_error("expected i64 argument", argument_offset()) };
-            product_argument(expected, t);
-            push_fields(type_width(t))
+            // i64 is indexed but takes one word and has no components to infer.
+            if expected == 8 {
+                if t != 8 { argument_error("expected i64 argument", argument_offset()) }
+            } else {
+                product_argument(expected, t);
+                push_fields(type_width(t))
+            }
         };
         save(12, add(f(12), 1))
+    }
+}
+
+fn argument_digit(t: u64, mask: u64, index: u64) -> u64 needs { native, args, stdout } {
+    let expected = if index == 0 { 0 } else { f(11) };
+    if mask != 0 { check_argument_range(mask, expected) };
+    if expected != 0 || (t > 6 && t != 8 && t != 9) {
+        indexed_argument(expected, t);
+        7
+    } else {
+        if t == 5 { stack_field(1, true) };
+        t
     }
 }
 
@@ -4482,14 +4513,11 @@ fn argument(p: u64, record_type: u64) -> unit needs { native, args, stdout } {
             } }
         };
         let mask = cell(wrap_add(p, 9));
-        let expected = if cell(wrap_add(p, 12)) == 0 { 0 } else { cell(wrap_add(p, 11)) };
-        if mask != 0 { check_argument_range(mask, expected) };
-        let digit = if expected != 0 || (t > 6 && t != 8 && t != 9) {
-            indexed_argument(expected, t);
-            7
-        } else {
-            if t == 5 { stack_field(1, true) };
-            t
+        let index = cell(wrap_add(p, 12));
+        // An unrestricted u64, bool or bytes argument contributes its own
+        // digit. invoke_known still compares the complete signature.
+        let digit = if t <= 3 && (index | mask) == 0 { t } else {
+            argument_digit(t, mask, index)
         };
         if n == 0 {
             let high = put_cell(wrap_add(p, 5), cell(18));
@@ -4569,14 +4597,9 @@ fn read_name(t: u64) -> unit needs { native, args, stdout } {
     }
 }
 
-fn simple(t: u64, c: u64) -> unit needs { native, args, stdout } {
+fn simple(t: u64, c: u64, k: u64) -> unit needs { native, args, stdout } {
     let next = put_cell(5, wrap_add(t, 1));
-    let k = kind(t);
-    if k == 2 {
-        // Temporary type 20 lets an unannotated decimal on the left
-        // take its type from the right. Named constants stay unsigned.
-        integer_literal(t, number(t), 20)
-    } else { if k == 3 {
+    if k == 3 {
         literal(t);
         result_type(3)
     } else { if k != 1 {
@@ -4608,17 +4631,24 @@ fn simple(t: u64, c: u64) -> unit needs { native, args, stdout } {
                 begin_call(t, c)
             }
         } else { read_name(t) } } } } }
-    } } }
+    } }
 }
 
 fn prefix() -> unit needs { native, args, stdout } {
     let next = put_cell(cell(8), 2);
-    // Dispatch by the first byte, then verify the whole token. Most
-    // expressions are ordinary names or literals.
+    // Read the expected integer type only for decimal tokens. A leading
+    // minus introduces a signed literal or a negated expression.
     let t = cell(5);
-    let c = packed_get(pos(t));
-    if (c == 45 && eat("-")) || (f(15) == 8 && kind(t) == 2) {
-        if kind(cursor()) == 2 {
+    let entry = cell(wrap_add(550000, t));
+    let k = (entry / 8388608) & 7;
+    let c = packed_get(entry / 67108864);
+    if k == 2 || (c == 45 && eat("-")) {
+        if k == 2 && f(15) != 8 {
+            // Temporary type 20 lets an unannotated decimal on the left
+            // take its type from the right. Named constants stay unsigned.
+            let advance = put_cell(5, wrap_add(t, 1));
+            integer_literal(t, number(t), 20)
+        } else { if kind(cursor()) == 2 {
             let token_id = put_cell(1718790, cursor());
             let key = signed_decimal(c == 45);
             let bits = signed_key(key);
@@ -4631,7 +4661,7 @@ fn prefix() -> unit needs { native, args, stdout } {
             save(2, t);
             state(59);
             expr(10, 8)
-        }
+        } }
     } else { if c == 33 && eat("!") {
         state(4);
         expr(10, 0)
@@ -4679,7 +4709,7 @@ fn prefix() -> unit needs { native, args, stdout } {
                         state(52);
                         expr(1, 0)
                     } else {
-                        simple(t, c)
+                        simple(t, c, k)
                     }
                 }
             }
