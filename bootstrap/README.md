@@ -298,6 +298,8 @@ cell, terminated by a zero cell. The runtime copies at most 4095 bytes
 before writing outputs, so the path can overlap the output. It consumes
 no string arena space. A missing terminator at the end of the workspace
 or a cell above 255 returns `err(22)`. An overlong path returns `err(36)`.
+`packed_dir_read_at(path_start, start, capacity)` combines this cell path
+with the packed byte output and byte counts of `packed_dir_read`.
 
 `cwd(start, capacity)` and `read_link(path, start, capacity)` return a
 `result` and require `needs { native, fs }`. They copy the working directory
@@ -402,6 +404,7 @@ pathname has type `bytes` and the other arguments and payloads are `u64`.
 | `local_close(handle)` | `local` | 0. The handle is invalidated even if the kernel reports a close error. |
 | `unix_ms()` | `clock` | Whole milliseconds since the Unix epoch, subject to wall-clock adjustments |
 | `monotonic_ms()` | `clock` | Whole milliseconds from the monotonic clock for measuring intervals |
+| `monotonic_ns()` | `clock` | Nanoseconds on the same clock. Actual precision depends on the operating system. |
 
 Read and write accept 1–4096 cells wholly inside the workspace. Both may
 transfer fewer bytes than requested. Advance by the returned count before

@@ -42,9 +42,11 @@ fn main() -> unit needs { local, clock, native, args, stdout } {
     expect_error(local_write(s, 18446744073709551615, 1), 22);
     expect_error(local_read(s, 0, 18446744073709551615), 22);
     let before = expect_value(monotonic_ms());
+    let begin_ns = expect_value(monotonic_ns());
     assert_equal(expect_value(local_wait(s, 12)), 0);
+    let end_ns = expect_value(monotonic_ns());
     let after = expect_value(monotonic_ms());
-    if after <= before {
+    if after <= before || end_ns <= begin_ns || begin_ns / 1000000 < before || end_ns / 1000000 > after {
         let ignored = fault("clock did not advance", after);
     };
     for i in range(4096) {

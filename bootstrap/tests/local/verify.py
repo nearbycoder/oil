@@ -55,6 +55,7 @@ def verify():
             for caps, expr in [
                 ("native", 'local_connect("x")'),
                 ("native", "monotonic_ms()"),
+                ("native", "monotonic_ns()"),
                 ("local", "local_read(1, 0, 1)"),
                 ("native", "local_write(1, 0, 1)"),
                 ("native", "local_close(1)"),

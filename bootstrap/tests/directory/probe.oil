@@ -24,6 +24,8 @@ fn main() -> unit needs { args, fs, native, stdin, stdout, stderr, local, clock,
         };
         let n = success(dir_read_at(at, 0, 100000));
         let start = wrap_sub(33554432, n);
+        expect(success(packed_dir_read_at(at, start, n)), n);
+        for i in range(n) { expect(cell(i), packed_get(wrap_add(start, i))) };
         expect(success(packed_dir_read(path, start, n)), n);
         for i in range(n) { expect(cell(i), packed_get(wrap_add(start, i))) };
         let count = success(packed_write(start, n));
@@ -57,6 +59,8 @@ fn main() -> unit needs { args, fs, native, stdin, stdout, stderr, local, clock,
         for i in range(4096) { let byte = put_cell(i, 65); };
         failure(file_info_at(0, 0, false), 36);
         failure(dir_read_at(0, 0, 16), 36);
+        failure(packed_dir_read_at(0, 0, 16), 36);
+        failure(packed_dir_read_at(huge, 0, 16), 22);
         process_exit(0)
     };
     if equal(arg(0), "paths") {

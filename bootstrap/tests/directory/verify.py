@@ -100,6 +100,7 @@ def main():
                 ("native", 'file_info_at(0,0,true)'),
                 ("native", 'packed_dir_read(".",0,16)'),
                 ("fs", 'dir_read_at(0,0,16)'),
+                ("native", "packed_dir_read_at(0,0,16)"),
                 ("native", 'unix_ms()'),
                 ("native", 'file_info(".",0,true)'),
                 ("fs", 'file_info(".",0,true)'),
