@@ -3,12 +3,21 @@ export fn codec_varint_width(value: u64) -> u64 {
     if value == 0 { 1 } else { wrap_sub(70, leading_zeros(value)) / 7 }
 }
 
-fn codec_varint_write(value: u64, dst: u64, cap: u64) -> result needs { native } {
-    let width = codec_varint_width(value);
+// Retain one sign bit in the last byte. Complementing negatives gives
+// the number of bits that differ from the sign extension in both cases.
+export fn codec_sleb_width(value: u64) -> u64 {
+    let bits = if value >= 9223372036854775808 { value ^ 18446744073709551615 } else { value };
+    wrap_sub(71, leading_zeros(bits)) / 7
+}
+
+fn codec_leb_write(value: u64, dst: u64, cap: u64, signed: bool) -> result needs { native } {
+    let width = if signed { codec_sleb_width(value) } else { codec_varint_width(value) };
     if !codec_span(dst, cap) { err(1) } else {
         if cap < width { err(2) } else {
-            let exhausted = fold i in range(width) with bits = value {
-                let byte = (bits & 127) | (if bits >= 128 { 128 } else { 0 });
+            let mask = if signed && value >= 9223372036854775808 { 18446744073709551615 } else { 0 };
+            let exhausted = fold i in range(width) with bits = value ^ mask {
+                let more = if wrap_add(i, 1) < width { 128 } else { 0 };
+                let byte = ((bits ^ mask) & 127) | more;
                 let placed = packed_set(wrap_add(dst, i), byte);
                 bits / 128
             };
@@ -17,19 +26,35 @@ fn codec_varint_write(value: u64, dst: u64, cap: u64) -> result needs { native }
     }
 }
 
+fn codec_varint_write(value: u64, dst: u64, cap: u64) -> result needs { native } {
+    codec_leb_write(value, dst, cap, false)
+}
+
+fn codec_sleb_write(value: u64, dst: u64, cap: u64) -> result needs { native } {
+    codec_leb_write(value, dst, cap, true)
+}
+
+// A final signed group of all zeros or all ones is redundant only
+// when the preceding group already ends with the same sign.
+fn codec_leb_redundant(pos: u64, byte: u64, signed: bool) -> bool needs { native } {
+    if signed && (packed_get(wrap_sub(pos, 1)) & 64) != 0 { byte == 127 } else { byte == 0 }
+}
+
 // Return the width of the first complete value. Bytes after its terminator
 // belong to the caller's next field. Only one payload bit fits at byte ten.
-fn codec_varint_size(src: u64, n: u64) -> result needs { native } {
+fn codec_leb_size(src: u64, n: u64, signed: bool) -> result needs { native } {
     if !codec_span(src, n) { err(1) } else {
         let limit = if n > 10 { 10 } else { n };
         let checked = fold i in range(limit) with state = ok(0) {
             match state {
                 ok(width) {
                     if width != 0 { state } else {
-                        let byte = packed_get(wrap_add(src, i));
-                        if i == 9 && byte > 1 { err(6) } else {
+                        let pos = wrap_add(src, i);
+                        let byte = packed_get(pos);
+                        let last = if signed { 127 } else { 1 };
+                        if i == 9 && byte != 0 && byte != last { err(6) } else {
                             if byte >= 128 { state } else {
-                                if i > 0 && byte == 0 { err(5) }
+                                if i > 0 && codec_leb_redundant(pos, byte, signed) { err(5) }
                                 else { ok((i & 15) + 1) }
                             }
                         }
@@ -45,15 +70,24 @@ fn codec_varint_size(src: u64, n: u64) -> result needs { native } {
     }
 }
 
+fn codec_varint_size(src: u64, n: u64) -> result needs { native } {
+    codec_leb_size(src, n, false)
+}
+
+fn codec_sleb_size(src: u64, n: u64) -> result needs { native } {
+    codec_leb_size(src, n, true)
+}
+
 // The result tag leaves 63 bits. Preserve bit 63 in an eight-byte little-
 // endian output so packed_word(dst) can recover any u64 without truncation.
-fn codec_varint_read(src: u64, n: u64, dst: u64) -> result needs { native } {
+fn codec_leb_read(src: u64, n: u64, dst: u64, signed: bool) -> result needs { native } {
     let status = codec_buffers(src, n, dst, 8);
     if status != 0 { err(status & 7) } else {
-        match codec_varint_size(src, n) {
+        match codec_leb_size(src, n, signed) {
             ok(width) {
                 let end = wrap_add(src, width);
-                let value = fold i in range(width) with bits = 0 {
+                let fill = if signed && packed_get(wrap_sub(end, 1)) >= 64 { 18446744073709551615 } else { 0 };
+                let value = fold i in range(width) with bits = fill {
                     let pos = wrap_sub(wrap_sub(end, i), 1);
                     wrap_mul(bits, 128) | (packed_get(pos) & 127)
                 };
@@ -66,6 +100,14 @@ fn codec_varint_read(src: u64, n: u64, dst: u64) -> result needs { native } {
             err(code) { err(code) }
         }
     }
+}
+
+fn codec_varint_read(src: u64, n: u64, dst: u64) -> result needs { native } {
+    codec_leb_read(src, n, dst, false)
+}
+
+fn codec_sleb_read(src: u64, n: u64, dst: u64) -> result needs { native } {
+    codec_leb_read(src, n, dst, true)
 }
 
 // Map signed two's-complement bit patterns to the unsigned varint domain.

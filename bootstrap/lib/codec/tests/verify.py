@@ -62,6 +62,7 @@ def main():
         vectors.base32_decode_vectors(v)
         vectors.percent_vectors(v)
         vectors.varint_vectors(v)
+        vectors.sleb_vectors(v)
         vectors.zigzag_vectors(v)
         vectors.adler_vectors(v)
         vectors.crc_vectors(v)

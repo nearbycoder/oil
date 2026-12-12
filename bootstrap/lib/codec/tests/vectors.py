@@ -312,3 +312,34 @@ def int_vectors(v):
             for width in (0, 9):
                 v.case(get, bytes(width), 1, 8)
                 v.case(put, bytes([width]) + bytes(8), 1, 9)
+
+
+def sleb(value):
+    encoded = bytearray()
+    while not -64 <= value <= 63:
+        encoded.append((value & 127) | 128)
+        value >>= 7
+    encoded.append(value & 127)
+    return bytes(encoded)
+
+
+def sleb_vectors(v):
+    read = "sleb_read_test(s,n,d,c)"
+    assert sleb(-624485) == b"\x9b\xf1\x59"
+    values = [x if x < 1 << 63 else x - (1 << 64) for x in integer_samples()]
+    for bits in range(6, 63, 7):
+        values.extend(-(1 << bits) + i for i in range(-2, 3))
+    for x in [*values, -624485]:
+        raw = x.to_bytes(8, "little", signed=True)
+        encoded = sleb(x)
+        v.valid("codec_sleb_write(packed_word(s),d,c)", raw, encoded)
+        v.valid(read, encoded, raw)
+        v.case(read, encoded + b"\x80\x80", raw)
+    for width in range(10):
+        v.case(read, b"\x80" * width, 7, 8)
+        if width:
+            v.case(read, b"\x80" * width + b"\x00", 5, 8)
+            v.case(read, b"\xff" * width + b"\x7f", 5, 8)
+    for last in range(256):
+        if last not in (0, 127):
+            v.case(read, b"\x80" * 9 + bytes([last]), 6, 8)

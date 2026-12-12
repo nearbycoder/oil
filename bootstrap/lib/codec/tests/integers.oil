@@ -59,3 +59,20 @@ fn int_read_test(src: u64, n: u64, dst: u64, cap: u64, big: bool, signed: bool) 
         }
     }
 }
+
+fn sleb_read_test(src: u64, n: u64, dst: u64, cap: u64) -> result needs { native } {
+    if cap < 8 { err(2) } else {
+        match codec_sleb_read(src, n, dst) {
+            ok(width) {
+                match codec_sleb_size(src, n) {
+                    ok(size) {
+                        if size == width && width == codec_sleb_width(packed_word(dst)) { ok(8) }
+                        else { err(98) }
+                    }
+                    err(code) { err(code) }
+                }
+            }
+            err(code) { err(code) }
+        }
+    }
+}

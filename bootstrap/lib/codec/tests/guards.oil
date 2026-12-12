@@ -30,6 +30,9 @@ fn main() -> unit needs { native } {
     expect_code(codec_percent_decode(6, 1, 0, 7, false), 3);
     expect_code(codec_varint_read(0, 1, 0), 3);
     expect_code(codec_varint_write(0, huge, 1), 1);
+    expect_code(codec_sleb_read(0, 1, 0), 3);
+    expect_code(codec_sleb_write(0, last, 2), 1);
+    expect_code(codec_sleb_size(last, 2), 1);
     expect_code(codec_int_read(0, 8, false, true, 7), 3);
     expect_code(codec_int_read(0, 8, true, true, 33554425), 1);
     expect_code(codec_int_read(last, 2, false, false, 0), 1);

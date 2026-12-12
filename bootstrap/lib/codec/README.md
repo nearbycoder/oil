@@ -104,6 +104,17 @@ To store signed values, call `codec_zigzag(value)` before writing and
 pure. The signed input and output are 64-bit two's-complement bit patterns
 in a `u64`, including the minimum signed integer.
 
+## Signed LEB128
+
+Use the same [varint.oil](varint.oil) for canonical signed LEB128 fields
+such as DWARF signed operands. `codec_sleb_width(value)`,
+`codec_sleb_write(value, dst, cap)`, `codec_sleb_size(src, n)` and
+`codec_sleb_read(src, n, dst)` follow the unsigned API and use 64-bit
+two's-complement patterns directly. For example, −1 encodes as `7f` and
+64 as `c0 00`. Read sign-extends into eight little-endian bytes. Redundant
+sign bytes fail with code 5, even in formats that permit padded encodings.
+The tenth byte must be `00` or `7f`, or the value overflows (code 6).
+
 ## Checksums
 
 [checksum.oil](checksum.oil) provides `codec_adler32(src, n, previous)`.
