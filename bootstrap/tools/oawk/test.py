@@ -711,6 +711,8 @@ def main():
                   b"-468.9035 2.000005 2.000015 0.1\n0 0 0 0.2\n0 0 0 -0.3")
     assert (rounded.returncode, rounded.stdout) == (0, b"-468.904 2 2.00002 0\n")
     reject([], b"expected print")
+    reject(['BEGIN{patsplit("abc",a,"")}'], b"empty patsplit pattern")
+    reject(['BEGIN{patsplit("abc",a,/a/,a)}'], b"distinct arrays")
     reject(["sum"], b"missing sum selector")
     reject(["sum", "1"], b"nonfinite value at record 2", b"1\n+Inf")
     reject(["sum", "1"], b"numeric overflow at record 1", b"-9223372036854775808")

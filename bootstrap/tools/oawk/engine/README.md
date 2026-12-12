@@ -49,6 +49,11 @@ specialized projection and column-total paths.
   `match`, `sub`, `gsub` and `gensub`. Captured groups include start and
   length metadata. Two-argument `split` respects CSV mode. The optional
   fourth array holds separators for explicit delimiters.
+* `patsplit(text, fields, pattern, gaps)` extracts regex matches and stores
+  the intervening bytes in `gaps[0]` through `gaps[n]` for nonempty input.
+  Both arrays are cleared first. Omit `gaps` when only fields are needed.
+  Omit the pattern too to use `FPAT`, initially `[^[:space:]]+`. A pattern
+  such as `/[^,]*/` preserves empty fields. An empty pattern is an error.
 * `print`, `printf` and `sprintf` with width, dynamic width and precision,
   padding, signs and alternate forms. Format conversions include
   `s c d i u x X o f F e E g G a A` and `%%`. Out-of-range unsigned

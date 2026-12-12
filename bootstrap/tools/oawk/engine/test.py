@@ -142,6 +142,18 @@ def ignorecase():
     yield ['BEGIN{FS="[x]"} {print NF,$1,$2; IGNORECASE=!IGNORECASE}'], b"oneXtwo\n" * 6
 
 
+def patsplit():
+    data = rows("".join(t) for n in range(5) for t in itertools.product("a1,", repeat=n))
+    data += b"abc  12   3\nAAaaa\n4\0,abc\n,,abc,,,XYZ,\n"
+    for pattern in ['/[0-9]+/', '/[^,]*/', '/a?/', '/^a/', '/a|$/', '/$/', '"."', '"[a-z]+"']:
+        yield ['{a[99]=s[99]="old";n=patsplit($0,a,' + pattern + ',s);'
+               'print n,length(a),length(s);for(i=0;i<=n;i++)'
+               'print (i in a),(i in s),typeof(a[i]),typeof(s[i]),"[" a[i] "]","(" s[i] ")"}'], data
+    yield ['{print FPAT,patsplit($0,a),a[1],a[2]}'], data
+    yield ['BEGIN{FPAT="[A-Z]+";IGNORECASE=1} {print patsplit($0,a),a[1],a[2]}'], data
+    yield ['{print patsplit($0,a,/[0-9]+/),a[1],a[2],$0}'], b"001..234\n" * 1000
+
+
 def patterns(rng):
     data = rows("".join(t) for n in range(5) for t in itertools.product("ab1", repeat=n))
     for pattern in ["a*", "^", "a+", "a?b*", "([ab]+)([0-9]?)", "[[:digit:]]+",
@@ -197,7 +209,7 @@ def check(command):
     rng = random.Random(6533)
     env = dict(os.environ, LC_ALL="C")
     count = 0
-    for args, data in itertools.chain(expressions(rng), edited_fields(), types(), numbers(rng), composite_keys(), flow(), ignorecase(), patterns(rng), formatting(rng), sorting(rng)):
+    for args, data in itertools.chain(expressions(rng), edited_fields(), types(), numbers(rng), composite_keys(), flow(), ignorecase(), patsplit(), patterns(rng), formatting(rng), sorting(rng)):
         expected = subprocess.run(["gawk", *args], input=data, capture_output=True, timeout=15, env=env)
         actual = subprocess.run([*command, *args], input=data, capture_output=True, timeout=20,
                                 env=dict(env, PATH=""))

@@ -453,7 +453,8 @@ fn ae_initialize() -> unit needs { native } {
         ae_bind("NR",6); ae_bind("NF",7); ae_bind("FNR",8); ae_bind("ARGIND",9); ae_bind("FILENAME",10);
         ae_bind("ARGC",11); ae_bind("ARGV",12); ae_bind("PROCINFO",13); ae_bind("SUBSEP",14);
         ae_bind("RSTART",15); ae_bind("RLENGTH",16); ae_bind("OFMT",17); ae_bind("CONVFMT",18);
-        ae_bind("IGNORECASE",19);
+        ae_bind("IGNORECASE",19); ae_bind("FPAT",20);
+        ae_store(ae_builtin(20),ae_word_value("[^[:space:]]+"));
         let argv = ae_map(ae_builtin(12));
         let proc = ae_map(ae_builtin(13));
         let fs_name = ae_word_value("FS");
@@ -1109,7 +1110,7 @@ fn ae_call_mode(t: u64, i: u64) -> u64 needs { native } {
         if ae_is(t,"length") || ae_is(t,"typeof") || ae_is(t,"isarray") {
             if ae_is(t,"length") { 3 } else { 5 }
         } else {
-            if ae_is(t,"split") {
+            if ae_is(t,"split") || ae_is(t,"patsplit") {
                 if i == 1 || i == 3 { 1 } else { if i == 2 { 2 } else { 0 } }
             } else {
                 if ae_is(t,"match") { if i == 1 { 2 } else { if i == 2 { 1 } else { 0 } } } else {
@@ -1524,11 +1525,31 @@ fn ae_split_csv(p: u64, n: u64, parts: u64) -> unit needs { native } {
     }
 }
 
-fn ae_split_fn(args: u64, count: u64) -> u64 needs { native, stdout } {
+fn ae_patsplit(p: u64, n: u64, pattern: u64, parts: u64, separators: u64) -> unit needs { native, stdout } {
+    if ae_len(pattern) == 0 { ae_bad("oawk empty patsplit pattern at record") };
+    let end = wrap_add(p,n);
+    pattern_begin(p,end);
+    ae_set(2300322,p);
+    while next_pattern_field(end,ae_ptr(pattern),ae_len(pattern)) {
+        let last = cell(2300322);
+        ae_part(separators,cell(2300321),last,wrap_sub(cell(371),last));
+        ae_inc(2300321);
+        ae_part(parts,cell(2300321),cell(371),wrap_sub(cell(372),cell(371)));
+        ae_set(2300322,cell(372))
+    };
+    if n > 0 {
+        let last = cell(2300322);
+        ae_part(separators,cell(2300321),last,wrap_sub(end,last))
+    }
+}
+
+fn ae_split_fn(args: u64, count: u64, pattern: bool) -> u64 needs { native, stdout } {
     if count < 2 || count > 4 { ae_bad("oawk invalid split arguments at record") };
     let text = ae_text(ae_arg(args,0));
     let parts = ae_arg(args,1);
-    let sep = if count >= 3 { ae_text(ae_arg(args,2)) } else { ae_load(ae_builtin(1)) };
+    let sep = if count >= 3 { ae_text(ae_arg(args,2)) } else {
+        if pattern { ae_text(ae_builtin(20)) } else { ae_load(ae_builtin(1)) }
+    };
     let separators = ae_arg(args,3);
     if parts == separators { ae_bad("oawk split needs distinct arrays at record") };
     ae_clear(parts);
@@ -1536,7 +1557,8 @@ fn ae_split_fn(args: u64, count: u64) -> u64 needs { native, stdout } {
     let p = ae_ptr(text);
     let n = ae_len(text);
     ae_set(2300320,0); ae_set(2300321,0);
-    if n > 0 {
+    if pattern { ae_patsplit(p,n,sep,parts,separators) };
+    if n > 0 && !pattern {
         if count == 2 && cell(330) != 0 { ae_split_csv(p,n,parts) } else {
             if ae_len(sep) == 0 {
                 for i in range(n) {
@@ -1814,7 +1836,7 @@ fn ae_call(t: u64, args: u64, count: u64) -> u64 needs { native, stdout } {
         ae_count(ae_len(ae_text(value)))
     } else {
         if ae_is(t,"match") { ae_match_fn(args,count) } else {
-            if ae_is(t,"split") { ae_split_fn(args,count) } else {
+            if ae_is(t,"split") || ae_is(t,"patsplit") { ae_split_fn(args,count,ae_is(t,"patsplit")) } else {
                 if ae_is(t,"sub") || ae_is(t,"gsub") || ae_is(t,"gensub") { ae_sub_fn(t,args,count) } else {
                     if ae_is(t,"asort") || ae_is(t,"asorti") { ae_sort_fn(t,args,count) } else {
                         if ae_is(t,"sprintf") { ae_format(args) } else { ae_scalar_fn(t,args,count) }

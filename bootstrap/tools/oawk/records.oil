@@ -208,6 +208,37 @@ fn regex_fields(first: u64, end: u64) -> unit needs { native } {
     }
 }
 
+// Field patterns search the remaining suffix, so ^ can match after a
+// previous field. Slot 370 is the search cursor and 371..372 the last
+// emitted span. Skip an empty match touching the end of a nonempty one.
+// Advancing one byte on empty matches leaves that byte in the separator.
+fn pattern_begin(first: u64, end: u64) -> unit needs { native } {
+    store(370, if first == end { wrap_add(end, 1) } else { first });
+    store(371, first);
+    store(372, first)
+}
+
+fn next_pattern_field(end: u64, pattern: u64, width: u64) -> bool needs { native } {
+    store(373, 0);
+    while cell(370) <= end && cell(373) == 0 {
+        let at = cell(370);
+        if ar_match(at, wrap_sub(end, at), pattern, width, 0) {
+            let start = wrap_add(at, ar_start(0));
+            let finish = wrap_add(at, ar_end(0));
+            if finish != at || cell(371) == cell(372) || at != cell(372) {
+                store(371, start);
+                store(372, finish);
+                store(373, 1)
+            };
+            store(370, if start == finish { wrap_add(finish, 1) } else { finish })
+        } else {
+            if ar_error() != 0 { fail(ar_error_text(), cell(6)) };
+            store(370, wrap_add(end, 1))
+        }
+    };
+    cell(373) != 0
+}
+
 fn split_record(first: u64, end: u64) -> unit needs { native } {
     store(7, 0);
     store(369, 0);
