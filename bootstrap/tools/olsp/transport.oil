@@ -1,0 +1,117 @@
+// A framing error has no trustworthy next message boundary. Stop without
+// interpreting bytes in the body as more headers. A complete frame with
+// malformed JSON is recoverable and is handled by the dispatcher.
+fn require_frame(valid: bool) -> unit needs { native } {
+    if !valid { process_exit(2) }
+}
+
+fn io_count(value: result) -> u64 needs { native } {
+    match value { ok(n) { n } err(code) { process_exit(2); 0 } }
+}
+
+fn header_space(c: u64) -> bool { c == 32 || c == 9 }
+
+// NO_LENGTH denotes a different, well-formed header. Allow surrounding
+// horizontal whitespace. Check the cap after each digit, before overflow.
+fn header_length(p: u64, n: u64) -> u64 needs { native } {
+    let colon = packed_find(p, n, 58);
+    let end = wrap_add(p, n);
+    require_frame(p < colon && colon < end);
+    let key = fold i in range(wrap_sub(colon, p)) with yes = wrap_sub(colon, p) == 14 {
+        let c = packed_get(wrap_add(p, i));
+        require_frame(ascii_is_alnum(c) || c == 45);
+        yes && ascii_byte_equal_ignore_case(c, byte_or("Content-Length", i, 0))
+    };
+    let start = wrap_add(colon, 1);
+    // States 0,1,2 are leading space, decimal digits and trailing space.
+    set(41, 0);
+    let length = fold i in range(wrap_sub(end, start)) with total = 0 {
+        let c = packed_get(wrap_add(start, i));
+        require_frame(c == 9 || (c >= 32 && c <= 126));
+        if !key || header_space(c) {
+            if cell(41) == 1 { set(41, 2) };
+            total
+        } else {
+            require_frame(digit(c) && cell(41) != 2);
+            set(41, 1);
+            let next = wrap_add(wrap_mul(total, 10), wrap_sub(c, 48));
+            require_frame(next <= FRAME_LIMIT);
+            next
+        }
+    };
+    require_frame(!key || cell(41) != 0);
+    if key { length } else { NO_LENGTH }
+}
+
+// Return false only on clean EOF. The unread span starts with a complete
+// body and may also include subsequent frames.
+fn read_frame() -> bool needs { native, stdin } {
+    set(FRAME_LENGTH, NO_LENGTH);
+    set(43, 0);
+    while true {
+        let n = io_count(stream_record(READER, 10, 8191));
+        if n == 0 && cell(43) == 0 { break };
+        let p = stream_start(READER);
+        let end = wrap_add(p, n);
+        set(43, wrap_add(cell(43), n));
+        require_frame(cell(43) <= 8192 && n >= 2 && packed_get(wrap_sub(end, 2)) == 13 &&
+                      packed_get(wrap_sub(end, 1)) == 10);
+        let length = if n == 2 { NO_LENGTH } else { header_length(p, wrap_sub(n, 2)) };
+        let used = io_count(stream_consume(READER, n));
+        if n == 2 {
+            require_frame(cell(FRAME_LENGTH) <= FRAME_LIMIT);
+            require_frame(io_count(stream_peek(READER, cell(FRAME_LENGTH))) >= cell(FRAME_LENGTH));
+            break
+        };
+        if length != NO_LENGTH {
+            require_frame(cell(FRAME_LENGTH) == NO_LENGTH);
+            set(FRAME_LENGTH, length)
+        }
+    };
+    cell(43) != 0
+}
+
+// Replace oindex's send sink. Stage a complete response before writing
+// its header, even for identifiers larger than the 64 KiB output page.
+fn send(off: u64, n: u64) -> unit needs { native, stdout } {
+    let used = cell(RESPONSE_SIZE);
+    if wrap_add(used, n) <= RESPONSE_LIMIT {
+        let copied = packed_copy(wrap_add(RESPONSE_BYTE, used), off, n);
+        set(RESPONSE_SIZE, wrap_add(used, copied))
+    } else { set(RESPONSE_SIZE, RESPONSE_LIMIT + 1) }
+}
+
+// Echo the original token (including quotes and escapes) only after
+// validating its JSON kind. Never allocate permanent Oil strings per frame.
+fn raw_token(id: u64) -> unit needs { native, stdout } {
+    flush();
+    send(io_count(json_start(JSON, id)), io_count(json_length(JSON, id)))
+}
+
+fn envelope(id: u64) -> unit needs { native, stdout } {
+    set(RESPONSE_SIZE, 0);
+    set(30, 0);
+    out("{\"jsonrpc\":\"2.0\",\"id\":");
+    if id == 0 { out("null") } else { raw_token(id) }
+}
+
+fn rpc_error(id: u64, code: u64, message: bytes) -> unit needs { native, stdout } {
+    envelope(id);
+    out(",\"error\":{\"code\":-");
+    number(code);
+    out(",\"message\":\"");
+    out(message);
+    out("\"}}")
+}
+
+fn respond(id: u64) -> unit needs { native, stdout } {
+    flush();
+    if cell(RESPONSE_SIZE) > RESPONSE_LIMIT {
+        rpc_error(id, 32603, "Response limit exceeded");
+        flush()
+    };
+    write("Content-Length: ");
+    write(cell(RESPONSE_SIZE));
+    write("\r\n\r\n");
+    let sent = io_count(packed_write(RESPONSE_BYTE, cell(RESPONSE_SIZE)));
+}

@@ -1,0 +1,211 @@
+// Errors in an editor buffer must never write CLI diagnostics to stdout.
+fn error(code: bytes) -> unit needs { native } { set(INDEX_FAILED, 1) }
+fn syntax(i: u64, code: bytes) -> unit needs { native } { error(code) }
+fn index_failed() -> bool needs { native } { cell(INDEX_FAILED) != 0 }
+
+// Discard the previous index, including a possible unfinished declaration
+// and token. Keep the response buffer and JSON request live.
+fn reset_index() -> unit needs { native } {
+    for i in range(wrap_add(cell(1), 1)) { set(link(i), 0) };
+    for i in range(wrap_add(cell(8), 1)) {
+        for j in range(16) { put(decl(i), j, 0) };
+        set(type_parameter_slot(decl(i)), 0)
+    };
+    for i in range(65536) { put(3400000, i, 0) };
+    for i in range(7) { put(790, i, 0) };
+    for i in range(30) { set(i, 0) };
+    set(2, 1);
+    set(3, 1);
+    set(INDEX_FAILED, 0)
+}
+
+// Fold lone CR to LF without moving any bytes. CRLF already advances the
+// scanner one line. The JSON decoder has validated all scalar boundaries.
+fn load_text(d: u64) -> unit needs { native } {
+    let n = get(d, 1);
+    set(4, n);
+    let copied = packed_copy(SOURCE_BYTE, text_address(d), n);
+    let end = wrap_add(SOURCE_BYTE, n);
+    let sentinel = packed_put_word(end, 0);
+    set(46, SOURCE_BYTE);
+    while cell(46) < end {
+        let p = packed_find(cell(46), wrap_sub(end, cell(46)), 13);
+        if p < end && packed_get(wrap_add(p, 1)) != 10 { let saved = packed_set(p, 10); };
+        set(46, wrap_add(p, 1))
+    }
+}
+
+// Replace one-based byte columns with zero-based UTF-16 columns in one
+// forward pass. Only ASCII name and delimiter token widths are used for
+// range ends. Supplementary scalars take two units and tabs take one.
+fn editor_columns() -> unit needs { native } {
+    let end = fold t in range(cell(1)) with column = 0 {
+        let begin = if t == 0 { 0 } else { start(wrap_sub(t, 1)) };
+        let units = fold i in range(wrap_sub(start(t), begin)) with col = column {
+            let c = src(wrap_add(begin, i));
+            if c == 10 { 0 } else {
+                if utf8_continuation(c) { col } else { wrap_add(col, if c >= 240 { 2 } else { 1 }) }
+            }
+        };
+        put(token(t), 3, units);
+        units
+    };
+}
+
+// Cache one index (including an unsuccessful parse) until a switch/edit.
+fn indexed(d: u64) -> bool needs { native } {
+    if d == 0 || get(d, 3) != 0 { false } else {
+        if cell(CACHED_DOCUMENT) != d {
+            reset_index();
+            load_text(d);
+            scan();
+            put(token(cell(1)), 1, 0);
+            if !index_failed() { parse() };
+            if !index_failed() { references(); editor_columns() };
+            set(CACHED_DOCUMENT, d)
+        };
+        !index_failed()
+    }
+}
+
+fn coordinate(position: u64, key: bytes) -> result needs { native } {
+    let id = try json_member(JSON, position, key);
+    let n = try integer(id);
+    if n < 2147483649 { err(1) } else { ok(wrap_sub(n, 2147483649) & 2147483647) }
+}
+
+// A position past the end of a line has no identifier under it. Never
+// advance over its line break or round half a surrogate pair to a name.
+fn cursor_offset(line: u64, character: u64) -> u64 needs { native } {
+    let end = wrap_add(SOURCE_BYTE, cell(4));
+    set(46, SOURCE_BYTE);
+    for i in range(line) {
+        let next = packed_find(cell(46), wrap_sub(end, cell(46)), 10);
+        if next == end { set(46, end); break };
+        set(46, wrap_add(next, 1))
+    };
+    set(47, 0);
+    while cell(46) < end && cell(47) < character {
+        let c = packed_get(cell(46));
+        if c == 13 || c == 10 { break };
+        set(46, wrap_add(cell(46), utf8_lead_width(c)));
+        set(47, wrap_add(cell(47), if c >= 240 { 2 } else { 1 }))
+    };
+    if cell(47) == character { wrap_sub(cell(46), SOURCE_BYTE) } else { cell(4) }
+}
+
+fn point(t: u64, end: bool) -> unit needs { native, stdout } {
+    out("{\"line\":");
+    number(wrap_sub(get(token(t), 2), 1));
+    out(",\"character\":");
+    number(wrap_add(get(token(t), 3), if end { size(t) } else { 0 }));
+    out("}")
+}
+
+fn span(a: u64, b: u64) -> unit needs { native, stdout } {
+    out("{\"start\":");
+    point(a, false);
+    out(",\"end\":");
+    point(b, true);
+    out("}")
+}
+
+fn symbol(t: u64, kind: u64, a: u64, b: u64) -> unit needs { native, stdout } {
+    out("{\"name\":");
+    name(t);
+    out(",\"kind\":");
+    number(kind);
+    out(",\"range\":");
+    span(a, b);
+    out(",\"selectionRange\":");
+    span(t, t)
+}
+
+fn symbols() -> unit needs { native, stdout } {
+    out("[");
+    for i in range(cell(8)) {
+        let d = decl(i);
+        let tag = get(d, 10);
+        let kind = if tag == 0 { 12 } else { if tag == 1 { 2 } else { if tag == 2 { 23 } else { 10 } } };
+        if i != 0 { out(",") };
+        symbol(cell(d), kind, get(d, 1), get(d, 3));
+        if tag == 2 || tag == 3 {
+            out(",\"children\":[");
+            for j in range(get(d, 4)) {
+                let t = parameter_token(d, j);
+                let last = if tag == 2 { wrap_sub(after_type(wrap_add(t, 2)), 1) } else { wrap_add(t, 3) };
+                if j != 0 { out(",") };
+                symbol(t, if tag == 2 { 8 } else { 22 }, t, last);
+                out("}")
+            };
+            out("]")
+        };
+        out("}")
+    };
+    out("]")
+}
+
+// locate also reports an enclosing declaration on whitespace. Only an
+// exact site with a resolved target is usable for navigation.
+fn definition_token(line: u64, character: u64) -> u64 needs { native } {
+    set(25, cursor_offset(line, character));
+    set(26, 0);
+    set(27, 0);
+    set(28, 0);
+    locate();
+    let t = cell(28);
+    let d = cell(26);
+    if t == 0 || d == 0 { 0 } else {
+        if type_parameter_ref(t) != 0 { type_parameter_ref(t) } else {
+            if role(t) == 7 { field_token(d, t) } else {
+                if role(t) == 0 { t } else { cell(d) }
+            }
+        }
+    }
+}
+
+fn definition(uri: u64, t: u64) -> unit needs { native, stdout } {
+    out("{\"uri\":");
+    raw_token(uri);
+    out(",\"range\":");
+    span(t, t);
+    out("}")
+}
+
+// Plaintext keeps source comments and punctuation inert in the editor.
+fn hover() -> unit needs { native, stdout } {
+    let d = cell(26);
+    let begin = start(get(d, 1));
+    let last = if get(d, 10) == 0 || get(d, 10) == 1 { wrap_sub(get(d, 2), 1) } else { get(d, 3) };
+    let length = wrap_sub(wrap_add(start(last), size(last)), begin);
+    out("{\"contents\":{\"kind\":\"plaintext\",\"value\":");
+    flush();
+    let p = wrap_add(RESPONSE_BYTE, cell(RESPONSE_SIZE));
+    match json_quote(wrap_add(SOURCE_BYTE, begin), length, p, wrap_sub(RESPONSE_LIMIT, cell(RESPONSE_SIZE))) {
+        ok(n) { set(RESPONSE_SIZE, wrap_add(cell(RESPONSE_SIZE), n)) }
+        err(code) { set(RESPONSE_SIZE, RESPONSE_LIMIT + 1) }
+    };
+    out("},\"range\":");
+    span(cell(28), cell(28));
+    out("}")
+}
+
+fn navigate(params: u64, outline: bool, show: bool) -> result needs { native, stdout } {
+    let doc = try json_member(JSON, params, "textDocument");
+    let length = try document_uri(doc);
+    let uri = try json_member(JSON, doc, "uri");
+    let d = find_slot(length);
+    if outline {
+        if indexed(d) { symbols() } else { out("null") };
+        ok(1)
+    } else {
+        let pos = try json_member(JSON, params, "position");
+        let line = try coordinate(pos, "line");
+        let character = try coordinate(pos, "character");
+        let t = if indexed(d) { definition_token(line, character) } else { 0 };
+        if t == 0 { out("null") } else {
+            if show { hover() } else { definition(uri, t) }
+        };
+        ok(1)
+    }
+}

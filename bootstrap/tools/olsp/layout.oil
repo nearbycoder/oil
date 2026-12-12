@@ -1,0 +1,32 @@
+// oindex owns cells 0..39 and 790..796, source bytes at 8192, token
+// records from cell 300000, declarations and links above cell 3000000.
+// Cap token records at cell 1610724 including EOF to leave space for
+// documents, the stream reader and JSON tokens. Addresses ending in _BYTE
+// are packed bytes. Other workspace handles are cell indices.
+const TOKEN_LIMIT: u64 = 262144;
+const SOURCE_BYTE: u64 = 8192;
+const SOURCE_LIMIT: u64 = 2097152;
+const SLOTS: u64 = 32;
+const URI_LIMIT: u64 = 4096;
+const URIS_BYTE: u64 = 2110000;
+const URI_BYTE: u64 = URIS_BYTE + SLOTS * URI_LIMIT;
+const METHOD_BYTE: u64 = URI_BYTE + URI_LIMIT;
+const TEXT_BYTE: u64 = 13000000;
+const TEXT_LIMIT: u64 = 4194304;
+const READER: u64 = 2175000;
+const FRAME_LIMIT: u64 = 4194304;
+const JSON: u64 = 2700000;
+const JSON_LIMIT: u64 = 32768;
+// Between link(TOKEN_LIMIT) and the delimiter stacks at cell 4050000.
+const RESPONSE_BYTE: u64 = 30200000;
+const RESPONSE_LIMIT: u64 = 2097152;
+
+// The remaining scratch cells are 41 and 43 for the header reader and
+// 46 and 47 for the source cursor. Document metadata uses 100..227.
+const INDEX_FAILED: u64 = 40;
+const FRAME_LENGTH: u64 = 42;
+const RESPONSE_SIZE: u64 = 44;
+const CACHED_DOCUMENT: u64 = 45;
+const LIFECYCLE: u64 = 48;
+const METHOD_LENGTH: u64 = 49;
+const NO_LENGTH: u64 = 18446744073709551615;

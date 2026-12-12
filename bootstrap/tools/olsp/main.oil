@@ -1,0 +1,121 @@
+// Lifecycle is 0 before initialize, 1 running, 2 shut down.
+// The decoded method in reusable storage is separate from all URI data.
+fn method(name: bytes) -> bool needs { native } {
+    cell(METHOD_LENGTH) == len(name) && fold i in range(len(name)) with equal_name = true {
+        equal_name && packed_get(wrap_add(METHOD_BYTE, i)) == byte_or(name, i, 0)
+    }
+}
+
+fn no_params(params: u64) -> bool needs { native } {
+    if params == 0 || json_kind(JSON, params) == 1 { true } else {
+        match json_children(JSON, params) { ok(n) { n == 0 } err(code) { false } }
+    }
+}
+
+fn notification(params: u64) -> unit needs { native } {
+    if method("exit") && no_params(params) { process_exit(if cell(LIFECYCLE) == 2 { 0 } else { 1 }) };
+    if cell(LIFECYCLE) == 1 {
+        let open = method("textDocument/didOpen");
+        let closing = method("textDocument/didClose");
+        if open || closing || method("textDocument/didChange") {
+            let updated = sync(params, open, closing);
+        }
+    }
+}
+
+fn initialize() -> unit needs { native, stdout } {
+    set(LIFECYCLE, 1);
+    out("{\"capabilities\":{\"positionEncoding\":\"utf-16\",");
+    out("\"textDocumentSync\":{\"openClose\":true,\"change\":1},");
+    out("\"documentSymbolProvider\":true,\"definitionProvider\":true,\"hoverProvider\":true},");
+    out("\"serverInfo\":{\"name\":\"olsp\"}}")
+}
+
+fn result_start(id: u64) -> unit needs { native, stdout } {
+    envelope(id);
+    out(",\"result\":")
+}
+
+fn running_request(id: u64, params: u64) -> unit needs { native, stdout } {
+    let outline = method("textDocument/documentSymbol");
+    let show = method("textDocument/hover");
+    if method("shutdown") {
+        if no_params(params) {
+            set(LIFECYCLE, 2);
+            result_start(id);
+            out("null}")
+        } else { rpc_error(id, 32602, "Invalid params") }
+    } else {
+        if outline || show || method("textDocument/definition") {
+            result_start(id);
+            match navigate(params, outline, show) {
+                ok(n) { out("}") }
+                err(code) { rpc_error(id, 32602, "Invalid params") }
+            }
+        } else { rpc_error(id, 32601, "Method not found") }
+    }
+}
+
+fn request(id: u64, params: u64) -> unit needs { native, stdout } {
+    if cell(LIFECYCLE) == 2 || (cell(LIFECYCLE) == 1 && method("initialize")) {
+        rpc_error(id, 32600, "Invalid request")
+    } else {
+        if cell(LIFECYCLE) == 0 {
+            if method("initialize") {
+                if params == 0 || json_kind(JSON, params) == 7 {
+                    result_start(id);
+                    initialize();
+                    out("}")
+                } else { rpc_error(id, 32602, "Invalid params") }
+            } else { rpc_error(id, 32002, "Server not initialized") }
+        } else { running_request(id, params) }
+    };
+    respond(id)
+}
+
+fn valid_id(id: u64) -> bool needs { native } {
+    if id == 0 { true } else {
+        if json_kind(JSON, id) == 5 { io_count(json_length(JSON, id)) <= 65536 } else {
+            match integer(id) { ok(n) { true } err(code) { false } }
+        }
+    }
+}
+
+// Requests have a string or integer ID. The absence of an ID denotes a
+// notification. Distinguish long unknown methods from invalid JSON types.
+fn dispatch() -> result needs { native, stdout } {
+    let rpc = try json_member(JSON, 1, "jsonrpc");
+    let n = try json_decode(JSON, rpc, METHOD_BYTE, 3);
+    set(METHOD_LENGTH, n);
+    let id = try optional(1, "id");
+    let key = try json_member(JSON, 1, "method");
+    let params = try optional(1, "params");
+    if !method("2.0") || !valid_id(id) || json_kind(JSON, key) != 5 { err(1) } else {
+        match json_decode(JSON, key, METHOD_BYTE, 64) {
+            ok(length) { set(METHOD_LENGTH, length) }
+            err(code) { set(METHOD_LENGTH, 65) }
+        };
+        if id == 0 { notification(params) } else { request(id, params) };
+        ok(1)
+    }
+}
+
+fn message() -> unit needs { native, stdout } {
+    match json_parse(JSON, JSON_LIMIT, 128, stream_start(READER), cell(FRAME_LENGTH)) {
+        ok(tokens) {
+            match dispatch() {
+                ok(done) {}
+                err(code) { rpc_error(0, 32600, "Invalid request"); respond(0) }
+            }
+        }
+        err(code) { rpc_error(0, 32700, "Parse error"); respond(0) }
+    }
+}
+
+fn main() -> unit needs { native, stdin, stdout } {
+    let reader = io_count(stream_input(READER, FRAME_LIMIT));
+    while read_frame() {
+        message();
+        let consumed = io_count(stream_consume(READER, cell(FRAME_LENGTH)));
+    }
+}

@@ -1,0 +1,121 @@
+# olsp
+
+A small language server for freestanding Oil. It reads LSP messages on
+stdin and sends replies on stdout. Each open document is indexed separately
+in memory. The executable needs only the Linux kernel. It has no filesystem
+or network capability and never runs the code being edited.
+
+## Build and try it
+
+From the repository root on Linux x64 or ARM64, choose a new output path.
+Configure the editor to launch the resulting executable over stdio without
+arguments. The optional second build argument is `linux-x64` or `linux-arm64`.
+
+```bash
+d=$(mktemp -d)
+bootstrap/tools/olsp/build.sh "$d/olsp"
+```
+
+This Bash session asks for the definition of `cost` at its call site.
+The definition covers characters 3 through 6 on line 0.
+
+```bash
+olsp_frame() {
+    local LC_ALL=C
+    printf 'Content-Length: %s\r\n\r\n%s' "${#1}" "$1"
+}
+{
+    olsp_frame '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}'
+    olsp_frame '{"jsonrpc":"2.0","method":"initialized","params":{}}'
+    olsp_frame '{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"untitled:a","version":1,"languageId":"oil","text":"fn cost()->u64{7}\nfn total()->u64{cost()}"}}}'
+    olsp_frame '{"jsonrpc":"2.0","id":2,"method":"textDocument/definition","params":{"textDocument":{"uri":"untitled:a"},"position":{"line":1,"character":17}}}'
+    olsp_frame '{"jsonrpc":"2.0","id":3,"method":"shutdown"}'
+    olsp_frame '{"jsonrpc":"2.0","method":"exit"}'
+} | "$d/olsp"
+```
+
+## Editor behavior
+
+* `initialize` advertises UTF-16 positions, open/close notifications,
+  full synchronization, document symbols, hover and definition. Send it
+  once. The server accepts requests immediately after replying.
+* `textDocument/didOpen`, `textDocument/didChange` and
+  `textDocument/didClose` manage snapshots by exact decoded URI. A full
+  change list must contain one or more objects with string `text` and no
+  `range` or `rangeLength`. All changes are checked before the last one
+  replaces the text. Invalid updates and changes to unopened documents
+  are ignored. When both versions are present, the new one must increase.
+  Reopening the URI starts a fresh snapshot.
+* `textDocument/documentSymbol` returns a `DocumentSymbol[]` in source
+  order, with declaration ranges, name selections and children for record
+  fields and enum variants. Functions, models, records and enums use
+  symbol kinds 12, 2, 23 and 10 respectively.
+* `textDocument/definition` returns a single `Location` on the defining
+  name. `textDocument/hover` returns the owning declaration's signature
+  as plaintext and highlights the name at the cursor. Both use exact
+  [oindex](../oindex/) sites such as calls, callbacks, resolved types,
+  generic function type parameters, fields and variants. Positions are
+  zero-based, count UTF-16 units and treat CRLF, CR and LF as line breaks.
+  Ends are exclusive. Unresolved names, ordinary local variables, comments,
+  spaces, split surrogate pairs and positions past the line return `null`.
+* `shutdown` responds with `null`. The `exit` notification exits 0 after
+  shutdown or 1 otherwise. EOF between frames exits 0.
+
+Queries return `null` for a missing document or a structural parse failure.
+The next full edit can restore navigation. A valid empty file has an empty
+symbol list. The server uses the [indexer's grammar](../oindex/#scope-and-verification)
+and performs no type checking. In particular this indexer does not parse
+module constants or generic record declarations. Imports are skipped.
+There is no cross-document resolution, project loading, diagnostics,
+completion, rename, incremental synchronization or cancellation.
+
+## Protocol and limits
+
+Send one JSON-RPC 2.0 object per UTF-8 body. Use a single decimal
+`Content-Length` in bytes and end the ASCII headers with CRLF CRLF.
+Names are case-insensitive. Other headers such as `Content-Type` are
+ignored. The server handles split and pipelined messages synchronously.
+An absent ID marks a notification. Unknown notifications are ignored.
+Batch requests are unsupported.
+
+| Resource | Limit |
+| --- | --- |
+| Headers, including terminator | 8,192 bytes |
+| Request body | 4 MiB, 32,768 JSON tokens including keys, 128 nested containers |
+| Request ID | Signed 32-bit decimal integer or JSON string token up to 65,536 bytes including quotes |
+| Open documents | 32, each with a nonempty NUL-free URI up to 4,096 UTF-8 bytes |
+| Decoded text | 2 MiB per document, 4 MiB combined |
+| Per-document index | 262,144 tokens plus EOF, 16,384 declarations, 8,192 nested delimiters and the other oindex limits |
+| Response body | 2 MiB |
+
+Opening a 33rd URI is ignored until a slot is freed and the URI is opened
+again. Text that exceeds the storage budget makes that document unavailable
+until a smaller full edit or reopen. A response over budget returns
+`-32603` without emitting partial JSON.
+
+Malformed JSON or a JSON parser limit produces `-32700`. Invalid envelopes,
+unknown methods, and invalid navigation parameters return `-32600`,
+`-32601`, and `-32602`. Requests before initialization return `-32002`,
+and requests after shutdown return `-32600`. Bad or ambiguous framing,
+oversized frames, truncated messages and detected I/O errors stop the
+server with status 2. It never tries to find a new header inside a body.
+
+## Implementation and verification
+
+[build.sh](build.sh) uses Bash, awk and the host Oil seed. It selects
+the oindex cursor functions and redirects the indexer's output buffer to
+a bounded response before emitting its byte length. [index.awk](index.awk)
+adapts temporary copies of the CLI scanner and declaration parser to stop
+on a latched error instead of exiting the server. It relies on their
+statement layout. The resolver is linked directly. [layout.oil](layout.oil)
+documents the shared workspace. The last requested index is cached until
+an edit or a document switch.
+
+Run `bootstrap/tools/olsp/verify.sh` from the repository root. Verification
+uses Python 3 as a black-box client. It builds and checks both ELF targets
+and runs the host executable. Set `QEMU_AARCH64` on x64 or `QEMU_X86_64`
+on ARM64 to a local emulator path to run both, compare reply bytes and
+compare both seeds' builds of each executable. Tests cover interactive
+and pipelined traffic, malformed messages, lifecycle errors, edit recovery,
+Unicode positions, limits and agreement with the oindex CLI on the
+compiler source and example programs.

@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd -- "$(dirname -- "$0")/../.."
+case $(uname -sm) in
+    'Linux x86_64') host=linux-x64; other=linux-arm64; emulator=${QEMU_AARCH64:-} ;;
+    'Linux aarch64') host=linux-arm64; other=linux-x64; emulator=${QEMU_X86_64:-} ;;
+    *) echo 'Requires Linux x64 or ARM64' >&2; exit 1 ;;
+esac
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+for target in "$host" "$other"; do
+    tools/olsp/build.sh "$tmp/$target" "$target"
+    python3 -B tests/targets/check_elf.py "$target" "$tmp/$target"
+    if [[ -n $emulator ]]; then
+        OIL_SEED="seeds/oil-$other" OIL_EMULATOR="$emulator" \
+            tools/olsp/build.sh "$tmp/cross-$target" "$target"
+        cmp "$tmp/$target" "$tmp/cross-$target"
+    fi
+done
+if [[ -z $emulator ]]; then
+    echo "Skipped $other execution and second-seed comparison (no emulator configured)"
+fi
+# Compare the real compiler source and a record/enum fixture to the CLI.
+"seeds/oil-$host" build tools/oindex/{scan,declarations,links,query,buffer,json}.oil \
+    tools/olint/builtins.oil tools/oindex/{rename,main}.oil -o "$tmp/oindex"
+python3 -B tools/olsp/verify.py "$tmp/oindex" "$tmp/$host" "$emulator" "$tmp/$other"

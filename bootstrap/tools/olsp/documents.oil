@@ -1,0 +1,133 @@
+// Zero means absent. Duplicate keys, including escape-equivalent keys,
+// propagate as errors rather than silently selecting a value.
+fn optional(obj: u64, key: bytes) -> result needs { native } {
+    match json_member(JSON, obj, key) {
+        ok(id) { ok(id) }
+        err(code) { if json_error_code(code) == 15 { ok(0) } else { err(1) } }
+    }
+}
+
+// LSP integers are signed 32-bit decimals. Bias by 2^31 + 1 so versions
+// remain ordered in an unsigned cell and zero denotes an omitted version.
+fn integer(id: u64) -> result needs { native } {
+    let p = try json_start(JSON, id);
+    let n = try json_length(JSON, id);
+    if json_kind(JSON, id) != 4 || n > 11 { err(1) } else {
+        let sign = if packed_get(p) == 45 { 1 } else { 0 };
+        let magnitude = fold i in range(wrap_sub(n, sign)) with total = 0 {
+            let c = packed_get(wrap_add(p, wrap_add(sign, i)));
+            if digit(c) && total <= 2147483648 {
+                wrap_add(wrap_mul(total, 10), wrap_sub(c, 48))
+            } else { 2147483649 }
+        };
+        if magnitude > 2147483647 + sign { err(1) } else {
+            if sign == 1 { ok(wrap_sub(2147483649, magnitude) & 8589934591) } else {
+                ok(wrap_add(2147483649, magnitude) & 8589934591)
+            }
+        }
+    }
+}
+
+fn version(doc: u64) -> result needs { native } {
+    let id = try optional(doc, "version");
+    if id == 0 { ok(0) } else { integer(id) }
+}
+
+// Document slots at cells 100..227 store URI length, text length,
+// version and a flag for a document too large to retain. Text is packed
+// in slot order. Closing or resizing it moves only the following bytes.
+fn slot(i: u64) -> u64 { wrap_add(100, wrap_mul(i, 4)) }
+fn slot_index(d: u64) -> u64 { wrap_sub(d, 100) / 4 }
+fn uri_address(d: u64) -> u64 { wrap_add(URIS_BYTE, wrap_mul(slot_index(d), URI_LIMIT)) }
+
+fn text_address(d: u64) -> u64 needs { native } {
+    fold i in range(slot_index(d)) with p = TEXT_BYTE { wrap_add(p, get(slot(i), 1)) }
+}
+
+fn packed_equal(a: u64, b: u64, n: u64) -> bool needs { native } {
+    fold i in range(n) with same = true {
+        same && packed_get(wrap_add(a, i)) == packed_get(wrap_add(b, i))
+    }
+}
+
+fn find_slot(length: u64) -> u64 needs { native } {
+    fold i in range(SLOTS) with found = 0 {
+        let d = slot(i);
+        if found == 0 && cell(d) == length && packed_equal(uri_address(d), URI_BYTE, length) { d } else { found }
+    }
+}
+
+fn document_uri(doc: u64) -> result needs { native } {
+    let id = try json_member(JSON, doc, "uri");
+    let n = try json_decode(JSON, id, URI_BYTE, URI_LIMIT);
+    if n == 0 || packed_count(URI_BYTE, n, 0) != 0 { err(1) } else { ok(n) }
+}
+
+// A valid full sync which exceeds storage invalidates the old snapshot.
+// Do not answer from stale text. A smaller subsequent edit can recover.
+fn replace_text(d: u64, length: u64, rev: u64, size: u64) -> unit needs { native } {
+    let p = text_address(d);
+    let tail = wrap_add(p, get(d, 1));
+    let end = text_address(slot(SLOTS));
+    let fits = size <= SOURCE_LIMIT && wrap_add(wrap_sub(end, get(d, 1)), size) <= TEXT_BYTE + TEXT_LIMIT;
+    let n = if fits { size } else { 0 };
+    let moved = packed_copy(wrap_add(p, n), tail, wrap_sub(end, tail));
+    let copied = packed_copy(p, SOURCE_BYTE, n);
+    let uri = packed_copy(uri_address(d), URI_BYTE, length);
+    set(d, length);
+    put(d, 1, n);
+    put(d, 2, rev);
+    put(d, 3, if fits { 0 } else { 1 });
+    set(CACHED_DOCUMENT, 0)
+}
+
+// Validate every full change, including earlier ones superseded by the
+// final replacement. No partial mutation for ranged or malformed changes.
+fn full_change(id: u64) -> result needs { native } {
+    let range_id = try optional(id, "range");
+    let length = try optional(id, "rangeLength");
+    let text = try json_member(JSON, id, "text");
+    if range_id != 0 || length != 0 || json_kind(JSON, text) != 5 { err(1) } else { ok(text) }
+}
+
+fn last_change(params: u64) -> result needs { native } {
+    let list = try json_member(JSON, params, "contentChanges");
+    let n = try json_children(JSON, list);
+    if json_kind(JSON, list) != 6 || n == 0 { err(1) } else {
+        let first = try json_first(JSON, list);
+        let last = try fold i in range(wrap_sub(n, 1)) with state = ok(first) {
+            let child = try state;
+            let text = try full_change(child);
+            json_next(JSON, child)
+        };
+        full_change(last)
+    }
+}
+
+fn save_document(d: u64, length: u64, rev: u64, text: u64) -> result needs { native } {
+    if json_kind(JSON, text) != 5 { err(1) } else {
+        match json_decode(JSON, text, SOURCE_BYTE, SOURCE_LIMIT) {
+            ok(n) { replace_text(d, length, rev, n); ok(1) }
+            err(code) {
+                if json_error_code(code) == 2 { replace_text(d, length, rev, SOURCE_LIMIT + 1) };
+                err(1)
+            }
+        }
+    }
+}
+
+fn sync(params: u64, open: bool, closing: bool) -> result needs { native } {
+    let doc = try json_member(JSON, params, "textDocument");
+    let length = try document_uri(doc);
+    let found = find_slot(length);
+    let d = if open && found == 0 { find_slot(0) } else { found };
+    if d == 0 { err(1) } else {
+        if closing { replace_text(d, 0, 0, 0); ok(1) } else {
+            let rev = try version(doc);
+            if !open && rev != 0 && rev <= get(d, 2) { err(1) } else {
+                let text = try if open { json_member(JSON, doc, "text") } else { last_change(params) };
+                save_document(d, length, rev, text)
+            }
+        }
+    }
+}
