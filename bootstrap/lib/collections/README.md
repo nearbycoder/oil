@@ -1,0 +1,165 @@
+# Bounded collections for freestanding Oil
+
+Use [the public signatures](api.txt) to generate a caller. All six source
+files compile with the [self-hosted Linux seeds](../../README.md) and use
+the program's existing workspace. A program needs no allocator, external
+library or host adapter.
+
+## Run two examples
+
+From the repository root on Linux x64, use Bash to build both examples.
+On ARM64 choose `oil-linux-arm64` instead.
+
+```bash
+cd bootstrap/lib/collections
+d=$(mktemp -d)
+oil=../../seeds/oil-linux-x64
+lib=(arena.oil stack.oil deque.oil heap.oil table.oil bitset.oil)
+"$oil" build "${lib[@]}" examples/route.oil -o "$d/route"
+"$oil" build "${lib[@]}" examples/frequency.oil -o "$d/frequency"
+"$d/route"
+printf 'aaa\000\377\377bc' | "$d/frequency"
+```
+
+The [tile route](examples/route.oil) uses a queue, two bitsets and a map
+to find a shortest path. It unwinds the predecessor chain with a stack.
+The [binary histogram](examples/frequency.oil) counts bytes from stdin,
+including NUL, and uses a priority queue to print up to five
+`byte count` pairs. Equal counts appear in ascending byte order.
+
+## Allocate and check
+
+1. Call `coll_arena(start, cells)` once for a disjoint region you own.
+   Both arguments count **64-bit cells**. The workspace spans
+   `[0, 4194304)`. An arena needs at least four cells.
+2. Match the returned `result`. The `ok` branch contains a `u64` handle.
+   Use it with `stack_new(arena, capacity)`, `deque_new`, `heap_new`,
+   `set_new`, `map_new` or `bitset_new`. Each constructor returns another
+   checked handle. Capacities are positive and fixed.
+3. Use `coll_len(h)`, `coll_capacity(h)` and `coll_space(h)` for the live,
+   total and remaining entries. For an arena these count payload cells.
+   Copying a handle shares the same collection.
+4. Reserve extra scratch storage with `coll_reserve(arena, cells)`.
+   Success returns a **cell index**. Multiply this by eight for a packed
+   byte offset. The histogram demonstrates the conversion. A failed
+   reservation leaves the cursor unchanged. Reserved cells retain previous
+   contents until you overwrite them.
+
+The pure functions below return the number of cells needed, including
+each object's three header cells. Combine successful counts with
+`sat_add`, add scratch storage and pass the sum to `arena_cells` to include
+the arena header. For example, a queue of 7 and a map of 11 use
+10 + 25 payload cells. Their arena needs 38 cells.
+
+| Planner | Cells | Meaning of n |
+| --- | --- | --- |
+| `arena_cells(n)` | 3 + n | Total payload cells |
+| `stack_cells(n)`, `deque_cells(n)` | 3 + n | Values |
+| `heap_cells(n)` | 3 + 2n | Priority and value pairs |
+| `set_cells(n)` | 3 + n | Distinct keys |
+| `map_cells(n)` | 3 + 2n | Distinct keys with values |
+| `bitset_cells(n)` | 3 + ceil(n / 64) | Possible keys in [0, n) |
+
+Each function in [api.txt](api.txt) returns a `result` except for
+`coll_error(code)`, which returns a message as `bytes`. Planners and
+`coll_error` are pure. All other calls require `needs { native }`.
+Unsigned values, priorities and hash keys must fit the result payload,
+from 0 through 9,223,372,036,854,775,807. A bitset can cover up to
+4,194,303 keys.
+
+| Error | Meaning |
+| --- | --- |
+| 1 | Invalid size, arena bounds, aliased transfer or incompatible input lengths |
+| 2 | Invalid handle, wrong collection kind or inconsistent header |
+| 3 | Full collection or insufficient workspace |
+| 4 | Missing key, empty collection, invalid index or invalid range |
+| 5 | Key, value, priority or counter sum exceeds 63 bits |
+
+These codes apply to collection results. I/O results carry Linux errors
+separately. Failed collection operations preserve live entries.
+
+## Operations
+
+All indexing starts at zero. Push operations return the new length.
+Clear operations return zero. Removing an entry leaves its storage
+available for reuse inside the collection.
+
+### Stack and queue
+
+* `stack_push(h, v)`, `stack_pop(h)` and `stack_top(h)` work at the top.
+  `stack_at(h, i)` counts from the bottom. `stack_truncate(h, keep)`
+  discards a suffix and returns the retained length. It cannot grow a stack.
+* Use `deque_push_back(h, v)` and `deque_pop_front(h)` for FIFO order.
+  `deque_push_front` and `deque_pop_back` work at the other ends.
+  `deque_front`, `deque_back` and `deque_at(h, i)` inspect without removing.
+  `deque_clear(h)` empties the ring.
+* `deque_transfer(dest, source, count)` appends exactly that many entries
+  from the source front and returns the number moved. Both handles must
+  be distinct. The operation checks both sizes before copying. At most
+  three contiguous byte copies cover both possible wrap points.
+
+### Priority queue
+
+* `heap_push(h, priority, value)` inserts an entry. Smaller priorities come
+  first. Ties use the smaller value. Exact duplicates are allowed.
+* `heap_priority(h)` and `heap_peek(h)` read the first priority and value.
+  `heap_pop(h)` removes that entry and returns the value.
+* `heap_replace(h, priority, value)` returns the old first value and inserts
+  its replacement in one downward repair. An empty heap returns error 4.
+* `heap_build(h, priorities, values)` replaces the heap in linear time from
+  two equally sized stacks, pairing entries by index. It leaves the stacks
+  intact and returns the length. Use empty stacks to clear a heap.
+
+### Sparse keys and counts
+
+* `set_has(h, key)` and `map_has(h, key)` return one for presence and zero
+  for absence. `set_insert` and `set_remove` return one for a change and
+  zero otherwise. `set_clear` and `map_clear` empty their tables.
+* `map_put(h, key, value)` returns one on insertion and zero on replacement.
+  `map_get` reads the value. `map_take` returns it and removes the key.
+  `map_add(h, key, amount)` starts a missing count at zero and returns the
+  new sum. Overflow leaves the old count intact.
+* `table_next(h, start)` returns the first occupied slot at or after
+  `start`, or the capacity when exhausted. Read `table_key_at(h, slot)`
+  and, for maps, `map_value_at(h, slot)`. Resume at `slot + 1`. Mutations
+  may relocate entries. Restart traversal after a mutation.
+
+Hashing is deterministic. Probes stop within one lap. The tables support
+every slot, but lookups and deletion may scan the whole capacity in a
+cluster. Reserve spare capacity for frequent insertions and misses.
+
+### Dense integer keys
+
+* `bitset_has`, `bitset_insert`, `bitset_remove` and `bitset_clear`
+  follow the set conventions. Out-of-universe keys return error 4.
+* `bitset_next(h, start)` returns the next **key** at or after start.
+  The capacity signals exhaustion. Empty words are skipped.
+* `bitset_insert_range(h, start, stop)` and
+  `bitset_remove_range(h, start, stop)` operate on [start, stop).
+  Empty ranges are valid. Both return the new cardinality.
+* `bitset_union`, `bitset_intersect`, `bitset_subtract` and `bitset_xor`
+  update the left operand and return its new cardinality. Both operands
+  must cover the same universe. Passing one handle twice is valid.
+
+## Ownership and limits
+
+Allocation advances one cursor. Individual collections retain their
+reservations until the arena is discarded. Keep arena regions disjoint
+and stop using every old handle before reusing a region. Handles encode
+the base, capacity and kind without a generation number. Public calls
+check the handle against the live header before accessing data. A raw
+workspace write, an overlapping packed buffer or a forged handle can
+violate those invariants. Clearing removes logical entries and leaves
+old bytes in memory. Use one caller at a time because some traversals use
+a private cursor. The bootstrap shares one namespace, so leading
+underscores mark internal helpers by convention.
+
+## Verify
+
+Run [verify.sh](verify.sh) in this directory. It builds x64 and ARM64
+binaries and runs the host version. Set `QEMU_AARCH64` on x64 or
+`QEMU_X86_64` on ARM64 to execute both and compare each target's bytes
+across compilers. The tests cover exact workspace fits, overflow, every
+gap position in a full wrapped collision cluster, 98,304 deterministic
+steps against independent reference models, both examples, invalid calls
+and drift in the public signature list.
