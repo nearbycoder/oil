@@ -199,6 +199,25 @@ fn test_fold() -> bool {
         canonical(flat, split if size > 40 else flat, args)
 
 
+def labeled_records():
+    canonical(b"record Point(x:u64,y:u64);fn shift(p:Point)->Point{"
+              b"Point( y : p . y,x:wrap_add(p.x,1),)}",
+              b"record Point(x: u64, y: u64);\nfn shift(p: Point) -> Point {\n"
+              b"    Point(y: p.y, x: wrap_add(p.x, 1),)\n}\n")
+    # A later '>' must not turn 'result < limit' into a type annotation.
+    canonical(b"fn flags(result:u64,limit:u64)->Flags{Flags(low:result<limit,high:result>limit)}",
+              b"fn flags(result: u64, limit: u64) -> Flags {\n"
+              b"    Flags(low: result < limit, high: result > limit)\n}\n")
+    canonical(b"Flags(low:result<limit,high:false)",
+              b"Flags(low: result < limit, high: false)\n")
+    canonical(b"Point(y:Point(x:2,y:3,).y,x:wrap_add(a,b),).x",
+              b"Point(\n    y: Point(x: 2, y: 3,).y,\n    x: wrap_add(a, b),\n).x\n",
+              ("--width", "40"))
+    canonical(b"Point(y:// source\nPoint(x:2,// offset\ny:3).y,x:1,)",
+              b"Point(\n    y: // source\n        Point(\n            x: 2, // offset\n"
+              b"            y: 3\n        ).y,\n    x: 1,\n)\n")
+
+
 def enum_payloads():
     canonical(b"record Point(x:u64,y:u64);enum Event{Move(Point),Data(bytes),Region(slice),"
               b"Count(u64),Flag(bool),}enum State{On(bool)}record Key(n:u64);",
@@ -216,6 +235,7 @@ def enum_payloads():
 
 
 def typed_results():
+    canonical(b"(x:result<u64,bool>)", b"(x: result<u64, bool>)\n")
     canonical(b"fn f(borrow b:slice,h:result<u64,bytes>)->result<bool,bytes>{ok(true)}",
               b"fn f(\n    borrow b: slice,\n    h: result<u64, bytes>\n"
               b") -> result<bool, bytes> {\n    ok(true)\n}\n", ("--width", "40"))
@@ -266,6 +286,7 @@ def formatting():
     crlf()
     modules_and_bindings()
     records()
+    labeled_records()
     enum_payloads()
     typed_results()
     type_parameters()

@@ -107,6 +107,9 @@ the full source and layout.
   Keep field access tight after any expression, as in `p.x`, `shift(p).y`
   or `Point(1, 2, true).on`. When wrapping a declaration, count its final
   semicolon. When wrapping call arguments, count the projected field.
+- Labeled constructors use a label on every argument, as in
+  `Point(y: 2, on: result < limit, x: 1,)`. Keep the optional trailing
+  comma and the written order, which determines when each expression runs.
 - Keep enum payloads attached to their variants, as in `Move(Point)`,
   `Data(bytes)` and `Region(slice)`. Put each variant on its own line
   when the indented list exceeds the target width or contains comments.

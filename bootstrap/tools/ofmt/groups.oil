@@ -40,7 +40,7 @@ fn opener(depth: u64) -> u64 needs { native } {
 // lexer's >= token intact when it closes an annotation before assignment.
 fn angle_delimiter(i: u64, k: u64, depth: u64) -> u64 needs { native } {
     let before = cell(7);
-    let annotation = kind(before) == 58 ||
+    let annotation = (kind(before) == 58 && partner(before) == 0) ||
         (kind(before) == 259 && source_byte(start_of(before)) == 45);
     let parameters = depth == 0 && kind(cell(6)) == 256 && is_word(before, "fn");
     if k == 60 && (parameters || (annotation && is_word(cell(6), "result"))) {
@@ -159,8 +159,10 @@ fn groups() -> unit needs { native, stdout } {
                 !is_word(cell(7), "model") {
                 add_to(metadata(i), 2097152)
             };
-            // A declaration's closing parenthesis shares a line with ';'.
-            if k == 40 && depth == 0 && kind(cell(6)) == 256 && is_word(cell(7), "record") {
+            // Keep type annotations in declarations and bare parameter
+            // fragments. A generic function's parameter list follows '>'.
+            if k == 40 && depth == 0 &&
+                (kind(cell(6)) != 256 || is_word(cell(7), "record") || is_word(cell(7), "fn")) {
                 add_to(metadata(i), 268435456)
             };
             if k == 123 && depth == 0 && kind(cell(6)) == 256 && is_word(cell(7), "enum") {
@@ -174,6 +176,12 @@ fn groups() -> unit needs { native, stdout } {
             } else {
                 depth
             }
+        };
+        // Only field-label colons point back to an argument list. In
+        // Flags(low: result < n), the less-than sign is a comparison.
+        if k == 58 && depth != 0 && kind(opener(depth)) == 40 &&
+            (cell(metadata(opener(depth))) & 268435456) == 0 {
+            set(metadata(i), opener(depth))
         };
         if k != 258 {
             if k == 256 && kind(cell(6)) == 61 && is_word(cell(9), "let") && is_word(i, "try") {
