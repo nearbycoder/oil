@@ -1,0 +1,18 @@
+fn main() -> unit needs { args, native, fs } {
+    let size = match file_read(arg(0), 32, 4194272) {
+        ok(n) { n }
+        err(code) { fault("input error", code) }
+    };
+    let start = put_cell(0, 32);
+    while cell(0) < wrap_add(size, 32) {
+        let p = cell(0);
+        let n = cell(p);
+        let expected = fold i in range(4) with code = 0 {
+            wrap_add(wrap_mul(code, 256), cell(wrap_add(wrap_add(p, 2), i)))
+        };
+        let name = bytes_from_cells(wrap_add(p, 6), n);
+        let actual = utf8_category_id(name);
+        if actual != expected { let ignored = fault("wrong property alias", p); };
+        let next = put_cell(0, wrap_add(wrap_add(p, 6), n));
+    }
+}

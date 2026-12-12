@@ -1,0 +1,23 @@
+// Derived from Unicode 18.0.0. Copyright © 1991-2026 Unicode, Inc.
+// See unicode/LICENSE.txt and unicode/generate.py. Do not edit by hand.
+// Compile after alias.oil. Unknown or oversized names return zero.
+export fn utf8_category_id(name: bytes) -> u64 {
+  let c = utf8_alias_hash(name);
+  if c<11160{if c<4143{if c<3774{if c<115{if c<109{if c<108{utf8_alias_accept(name,"c",67)}else{utf8_alias_accept(name,"l",76)}}else{if c<110{utf8_alias_accept(name,"m",77)}else{if c<112{utf8_alias_accept(name,"n",78)}else{utf8_alias_accept(name,"p",80)}}
+}}else{if c<3762{if c<122{utf8_alias_accept(name,"s",83)}else{utf8_alias_accept(name,"z",90)}}else{if c<3765{utf8_alias_accept(name,"cc",17251)}else{if c<3773{utf8_alias_accept(name,"cf",17254)}else{utf8_alias_accept(name,"cn",17262)}}
+}}}else{if c<4107{if c<4095{if c<3778{utf8_alias_accept(name,"co",17263)}else{utf8_alias_accept(name,"cs",17267)}}else{if c<4104{utf8_alias_accept(name,"lc",19523)}else{if c<4105{utf8_alias_accept(name,"ll",19564)}else{utf8_alias_accept(name,"lm",19565)}}
+}}else{if c<4113{if c<4112{utf8_alias_accept(name,"lo",19567)}else{utf8_alias_accept(name,"lt",19572)}}else{if c<4132{utf8_alias_accept(name,"lu",19573)}else{if c<4134{utf8_alias_accept(name,"mc",19811)}else{utf8_alias_accept(name,"me",19813)}}
+}}}}else{if c<4259{if c<4244{if c<4178{if c<4170{utf8_alias_accept(name,"mn",19822)}else{utf8_alias_accept(name,"nd",20068)}}else{if c<4181{utf8_alias_accept(name,"nl",20076)}else{if c<4243{utf8_alias_accept(name,"no",20079)}else{utf8_alias_accept(name,"pc",20579)}}
+}}else{if c<4246{if c<4245{utf8_alias_accept(name,"pd",20580)}else{utf8_alias_accept(name,"pe",20581)}}else{if c<4249{utf8_alias_accept(name,"pf",20582)}else{if c<4255{utf8_alias_accept(name,"pi",20585)}else{utf8_alias_accept(name,"po",20591)}}
+}}}else{if c<4622{if c<4362{if c<4354{utf8_alias_accept(name,"ps",20595)}else{utf8_alias_accept(name,"sc",21347)}}else{if c<4364{utf8_alias_accept(name,"sk",21355)}else{if c<4366{utf8_alias_accept(name,"sm",21357)}else{utf8_alias_accept(name,"so",21359)}}
+}}else{if c<4629{if c<4626{utf8_alias_accept(name,"zl",23148)}else{utf8_alias_accept(name,"zp",23152)}}else{if c<7225{utf8_alias_accept(name,"zs",23155)}else{if c<9949{utf8_alias_accept(name,"digit",20068)}else{utf8_alias_accept(name,"enclosingmark",19813)}}
+}}}}}else{if c<45882{if c<40471{if c<22199{if c<13270{if c<12046{utf8_alias_accept(name,"uppercaseletter",19573)}else{utf8_alias_accept(name,"dashpunctuation",20580)}}else{if c<16552{utf8_alias_accept(name,"other",67)}else{if c<17657{utf8_alias_accept(name,"mathsymbol",21357)}else{utf8_alias_accept(name,"combiningmark",77)}}
+}}else{if c<29477{if c<25057{utf8_alias_accept(name,"mark",77)}else{utf8_alias_accept(name,"control",17251)}}else{if c<30557{utf8_alias_accept(name,"format",17254)}else{if c<39065{utf8_alias_accept(name,"unassigned",17262)}else{utf8_alias_accept(name,"spaceseparator",23155)}}
+}}}else{if c<43401{if c<42412{if c<42264{utf8_alias_accept(name,"paragraphseparator",23152)}else{utf8_alias_accept(name,"initialpunctuation",20585)}}else{if c<42560{utf8_alias_accept(name,"closepunctuation",20581)}else{if c<42851{utf8_alias_accept(name,"othersymbol",21359)}else{utf8_alias_accept(name,"cntrl",17251)}}
+}}else{if c<45236{if c<43654{utf8_alias_accept(name,"modifiersymbol",21355)}else{utf8_alias_accept(name,"titlecaseletter",19572)}}else{if c<45682{utf8_alias_accept(name,"decimalnumber",20068)}else{if c<45740{utf8_alias_accept(name,"punct",80)}else{utf8_alias_accept(name,"surrogate",17267)}}
+}}}}else{if c<57272{if c<50796{if c<48723{if c<47847{utf8_alias_accept(name,"symbol",83)}else{utf8_alias_accept(name,"othernumber",20079)}}else{if c<49018{utf8_alias_accept(name,"nonspacingmark",19822)}else{if c<49859{utf8_alias_accept(name,"otherletter",19567)}else{utf8_alias_accept(name,"modifierletter",19565)}}
+}}else{if c<52296{if c<51169{utf8_alias_accept(name,"openpunctuation",20595)}else{utf8_alias_accept(name,"number",78)}}else{if c<52340{utf8_alias_accept(name,"otherpunctuation",20591)}else{if c<52981{utf8_alias_accept(name,"letter",76)}else{utf8_alias_accept(name,"letternumber",20076)}}
+}}}else{if c<60828{if c<58361{if c<57313{utf8_alias_accept(name,"spacingmark",19811)}else{utf8_alias_accept(name,"lineseparator",23148)}}else{if c<58553{utf8_alias_accept(name,"currencysymbol",21347)}else{if c<58665{utf8_alias_accept(name,"separator",90)}else{utf8_alias_accept(name,"lowercaseletter",19564)}}
+}}else{if c<62908{if c<62504{utf8_alias_accept(name,"casedletter",19523)}else{utf8_alias_accept(name,"privateuse",17263)}}else{if c<63829{utf8_alias_accept(name,"finalpunctuation",20582)}else{if c<64586{utf8_alias_accept(name,"connectorpunctuation",20579)}else{utf8_alias_accept(name,"punctuation",80)}}
+}}}}}
+}

@@ -302,3 +302,11 @@ export fn utf8_general_category(code: u64) -> u64 {
 }}}
   }
 }
+
+// LC is Cased_Letter (Lu, Ll and Lt). A single ASCII letter selects
+// the entire major category. All other tags require an exact match.
+export fn utf8_category_matches(c: u64, tag: u64) -> bool {
+    let actual = utf8_general_category(c);
+    actual != 0 && (actual == tag || actual / 256 == tag
+        || (tag == 19523 && (actual == 19573 || actual == 19564 || actual == 19572)))
+}

@@ -6,6 +6,7 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 FILES = {
+    'PropertyValueAliases.txt': '06c4c8eaf7b0bf34abe73b113da1215bd784ac254d4c223600b90267caa4bbbd',
     'Scripts.txt': '0071fd81b6aeae25f6e8bce8efec3066a6476a91b49bdb2f52dc76e817862a6a',
     'extracted/DerivedGeneralCategory.txt': 'd6b151d2d40ee9b1876d26f417980f45ffae47b6055ccf7203cb31f07a030f94',
     'PropList.txt': 'f438f532e8737bb8a2702126cdf9c4af5e357c58c7acf9d9eb2fc7c1a1d955d6',
@@ -217,6 +218,40 @@ fn {name}(c: u64) -> u64 {{
 '''
 
 
+def aliases(root, kind):
+    result = {}
+    for line in records(root, 'PropertyValueAliases.txt'):
+        property_name, short, *others = map(str.strip, line.split(';'))
+        if property_name == kind:
+            result[short] = [short, *others]
+    return result
+
+
+def alias_file(name, groups):
+    # Store one canonical spelling per distinct loose alias, then verify
+    # the full spelling after a short hash dispatch to reject collisions.
+    cases = {}
+    fixture = []
+    for short, names in groups.items():
+        code = int.from_bytes(short.encode('ascii'), 'big')
+        fixture.append(' '.join(names))
+        for spelling in names:
+            alias = spelling.replace('_', '').lower()
+            assert alias.isascii() and alias.isalpha()
+            key = 0
+            for ch in alias:
+                key = (key * 37 + ord(ch)) & 65535
+            value = f'utf8_alias_accept(name,"{alias}",{code})'
+            assert cases.setdefault(key, value) == value
+    source = HEADER + f'''// Compile after alias.oil. Unknown or oversized names return zero.
+export fn utf8_{name}_id(name: bytes) -> u64 {{
+  let c = utf8_alias_hash(name);
+  '''
+    source += tree(sorted(cases.items())) + '\n}\n'
+    (HERE / f'{name}_names.oil').write_text(source)
+    (HERE / f'{name}.aliases').write_text('\n'.join(fixture) + '\n')
+
+
 def general_categories(root):
     labels = sorted({category for _, (category,) in properties(root, 'extracted/DerivedGeneralCategory.txt')})
     assert len(labels) == 30 and all(len(label) == 2 for label in labels)
@@ -241,7 +276,17 @@ export fn utf8_general_category(code: u64) -> u64 {
     let c = utf8_category_slot(code);
     '''
     source += tree(list(enumerate(codes))) + '\n  }\n}\n'
+    source += '''
+// LC is Cased_Letter (Lu, Ll and Lt). A single ASCII letter selects
+// the entire major category. All other tags require an exact match.
+export fn utf8_category_matches(c: u64, tag: u64) -> bool {
+    let actual = utf8_general_category(c);
+    actual != 0 && (actual == tag || actual / 256 == tag
+        || (tag == 19523 && (actual == 19573 || actual == 19564 || actual == 19572)))
+}
+'''
     (HERE / 'category.oil').write_text(source)
+    alias_file('category', aliases(root, 'gc'))
 
 
 def classification(root):

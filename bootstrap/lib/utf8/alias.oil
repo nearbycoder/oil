@@ -1,0 +1,32 @@
+// Normalize the ASCII spelling of a property alias without allocating.
+// Names are parsed once when compiling a query. The hash selects one
+// candidate, never authorizes a match by itself.
+fn utf8_alias_char(c: u64) -> u64 {
+    if c == 32 || c == 45 || c == 95 || (c >= 9 && c <= 13) { 0 } else {
+        if c >= 65 && c <= 90 { wrap_add(c, 32) } else { c }
+    }
+}
+
+fn utf8_alias_hash(name: bytes) -> u64 {
+    let size = len(name);
+    if size > 128 { 65536 } else {
+        fold i in range(size) with hash = 0 {
+            let c = utf8_alias_char(byte_or(name, i, 0));
+            if c == 0 { hash } else { wrap_add(wrap_mul(hash, 37), c) & 65535 }
+        }
+    }
+}
+
+fn utf8_alias_accept(name: bytes, expected: bytes, id: u64) -> u64 {
+    let n = len(name);
+    if n > 128 { 0 } else {
+        let matched = fold i in range(n) with position = 0 {
+            let c = utf8_alias_char(byte_or(name, i, 0));
+            if c == 0 { position } else {
+                if byte_or(expected, position, 0) == c { wrap_add(position, 1) }
+                else { 129 }
+            }
+        };
+        if matched == len(expected) { id } else { 0 }
+    }
+}

@@ -2,9 +2,18 @@ fn main() -> unit needs { native, stdout } {
     if utf8_general_category(1114112) != 0 || utf8_general_category(18446744073709551615) != 0 {
         let ignored = fault("outside Unicode", 0);
     };
+    if utf8_category_matches(1114112, 0) || utf8_category_matches(65, 77) {
+        let ignored = fault("invalid group match", 0);
+    };
     for page in range(544) {
         for i in range(2048) {
-            let category = utf8_general_category(page * 2048 + i);
+            let c = page * 2048 + i;
+            let category = utf8_general_category(c);
+            let cased = category / 256 == 76 && (category & 255) != 109 && (category & 255) != 111;
+            if !utf8_category_matches(c, category) || !utf8_category_matches(c, category / 256)
+                || utf8_category_matches(c, 19523) != cased {
+                let ignored = fault("family match error", c);
+            };
             let first = put_cell(2 * i, category / 256);
             let second = put_cell(2 * i + 1, category & 255);
         };
