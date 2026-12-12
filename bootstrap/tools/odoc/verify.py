@@ -226,4 +226,15 @@ with tempfile.TemporaryDirectory() as tmp:
     new.write_bytes(b"")
     gone = run(b"", "--diff", "--markdown", old, new, status=1)
     assert b"### Before" in gone and b"### After" not in gone
+# A single indentation prefix must be scanned only once even when all
+# declarations share a line. Keep the output small via an exact selector.
+wide = b" " * 1048576 + b"".join(f"export fn f{i}()->unit{{}}".encode() for i in range(16384))
+last, = docs(wide, "--name", "f16383")["functions"]
+assert last["doc"] is None and last["location"]["byte"] == wide.index(b"f16383")
+err = docs(wide + b"fn extra()->unit{}", status=2)["error"]
+assert err["code"] == "declaration_limit" and err["byte"] == len(wide)
+tail = b"\nexport fn full()->unit{}"
+full = b"// " + b"z" * (2097152 - len(tail) - 3) + tail
+assert docs(full, "--search", "no-match")["coverage"]["total"] == 0
+assert docs(full + b" ", status=2)["error"]["code"] == "source_limit"
 print(f"Verified odoc on {command[-1]}")

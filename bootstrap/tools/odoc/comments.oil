@@ -18,7 +18,9 @@ fn comment_span(d: u64) -> unit needs { native } {
     let record = token(t);
     let base = cell(file(get(record, 4)));
     let line = wrap_sub(start(t), wrap_sub(get(record, 3), 1));
-    if indentation(line, start(t)) == start(t) {
+    // A previous declaration ending on this line rules out a doc block.
+    // Avoid repeatedly scanning the same long indentation for a compact bundle.
+    if cell(65) <= line && indentation(line, start(t)) == start(t) {
         set(62, line);
         while cell(62) > base {
             let end = wrap_sub(cell(62), 1);
@@ -64,6 +66,7 @@ fn comments() -> unit needs { native } {
     for i in range(cell(8)) {
         let d = decl(i);
         comment_span(d);
-        normalize(d)
+        normalize(d);
+        set(65, wrap_add(start(get(d, 3)), 1))
     }
 }
