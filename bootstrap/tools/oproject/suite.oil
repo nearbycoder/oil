@@ -28,10 +28,10 @@ fn select_test(wanted: bytes) -> unit needs { native, stdout, args } {
     }
 }
 
-// In discovery and reporting, paths start at argument 1 unless --only
-// pairs precede them. Baseline comparison always uses test_case directly.
+// Count --only pairs in cell 36. A baseline also shifts the first source
+// argument (cell 6), but still requires the full suite.
 fn selected(d: u64) -> bool needs { native } {
-    if cell(6) == 1 { test_case(d) } else { get(d, 11) != 0 }
+    if cell(36) == 0 { test_case(d) } else { get(d, 11) != 0 }
 }
 
 fn runnable(d: u64) -> bool needs { native } {
@@ -280,7 +280,7 @@ fn report(end: u64) -> unit needs { native, fs, args, stdout } {
     let success = n > 0 && passed == n;
     out("{\"schema\":\"oil.test.v1\",\"ok\":");
     out(if success { "true" } else { "false" });
-    if cell(6) != 1 { out(",\"partial\":true") };
+    if cell(36) != 0 { out(",\"partial\":true") };
     out(",\"passed\":");
     number(passed);
     out(",\"failed\":");
@@ -300,30 +300,40 @@ fn report(end: u64) -> unit needs { native, fs, args, stdout } {
 fn main() -> unit needs { native, args, fs, stdin, stdout } {
     set(2, 1);
     set(3, 1);
-    let guard = argc() > 0 && equal(arg(0), "baseline");
-    set(6, if guard { 2 } else { 1 });
+    let save = equal(arg(0), "prepare") || equal(arg(0), "graph");
+    let guard = save && equal(arg(1), "--baseline");
+    let standalone = equal(arg(0), "baseline");
+    set(6, if guard { 3 } else { if standalone { 2 } else { 1 } });
     // The driver passes the active checks in canonical order after the
     // baseline path. Keep their presence separate from the saved report.
-    if guard && equal(arg(cell(6)), "--must-use") { set(44, 1); inc(6) };
-    if guard && equal(arg(cell(6)), "--strict-borrows") { set(45, 1); inc(6) };
-    while !guard && cell(6) < argc() && equal(arg(cell(6)), "--only") {
-        set(6, wrap_add(cell(6), 2))
+    if guard || standalone {
+        if equal(arg(cell(6)), "--must-use") { set(44, 1); inc(6) };
+        if equal(arg(cell(6)), "--strict-borrows") { set(45, 1); inc(6) }
+    } else {
+        while cell(6) < argc() && equal(arg(cell(6)), "--only") {
+            inc(36);
+            set(6, wrap_add(cell(6), 2))
+        }
     };
-    let focused = equal(arg(0), "focus") && cell(6) > 1;
-    let save = equal(arg(0), "prepare") || equal(arg(0), "graph");
+    let focused = equal(arg(0), "focus") && cell(36) != 0;
     if argc() <= cell(6) { error("usage") };
     if equal(arg(0), "results") { report(read_rows()); process_exit(0) };
-    if !(guard || focused || save || equal(arg(0), "plan") || equal(arg(0), "report")) { error("usage") };
+    if !(standalone || focused || save || equal(arg(0), "plan") || equal(arg(0), "report")) { error("usage") };
     inputs();
     parse();
-    if guard { compare_baseline() } else {
-        for i in range(wrap_sub(cell(6), 1) / 2) { select_test(arg(wrap_add(2, wrap_mul(i, 2)))) };
-        if equal(arg(0), "report") { report(test_rows()) } else {
-            plan();
-            if save {
-                let rows = redirect(".rows", 2);
-                send(28000000, wrap_sub(test_rows(), 28000000))
-            }
+    if standalone { compare_baseline(arg(1)); process_exit(0) };
+    for i in range(cell(36)) { select_test(arg(wrap_add(2, wrap_mul(i, 2)))) };
+    if equal(arg(0), "report") { report(test_rows()); process_exit(0) };
+    plan();
+    if save {
+        let rows = redirect(".rows", 2);
+        send(28000000, wrap_sub(test_rows(), 28000000));
+        // Compare the same declarations before leaving this process.
+        // Decoding the baseline reuses the row buffer and token space,
+        // so the runner inputs and reporting rows must be complete first.
+        if guard {
+            let comparison = redirect(".comparison", 2);
+            compare_baseline(arg(2))
         }
     }
 }

@@ -29,8 +29,8 @@ fn checked(value: result) -> u64 needs { native } {
 fn require(valid: bool) -> unit needs { native } {
     if !valid { process_exit(2) }
 }
-fn read_baseline() -> unit needs { native, fs, stdin, args } {
-    let opened = checked(redirect_input(arg(1)));
+fn read_baseline(path: bytes) -> unit needs { native, fs, stdin } {
+    let opened = checked(redirect_input(path));
     set(40, 0);
     while true {
         let n = checked(packed_read(wrap_add(18200000, cell(40)), wrap_sub(8388609, cell(40))));
@@ -228,9 +228,9 @@ fn unmatched(first_id: u64, count: u64) -> unit needs { native, stdout, args } {
     };
 }
 
-fn compare_baseline() -> unit needs { native, args, fs, stdin, stdout } {
+fn compare_baseline(path: bytes) -> unit needs { native, args, fs, stdin, stdout } {
     let current = candidate_tests();
-    read_baseline();
+    read_baseline(path);
     let required = required_tests();
     let matched = fold i in range(current) with n = 0 {
         let old = previous(i);

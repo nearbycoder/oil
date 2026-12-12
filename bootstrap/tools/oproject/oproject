@@ -275,10 +275,18 @@ if [[ $cmd == test ]]; then
         fi
     fi
     if [[ -n $cache_dir ]]; then suite_args[0]=graph; fi
+    # Keep the baseline out of the selection, cache keys and results call.
+    # Never ask the helper to open a non-regular file (e.g. a FIFO).
+    discovery=("${suite_args[@]}")
+    if [[ -n $baseline && -f $baseline ]]; then
+        discovery+=(--baseline "$baseline" "${build[@]:1}")
+    fi
     status=0
-    "$tmp/suite" "${suite_args[@]}" "${sources[@]}" > "$tmp/entry" || status=$?
-    if (( status == 1 )); then finish 1 "unknown test: $(<"$tmp/entry")"; fi
-    if (( status != 0 )); then
+    "$tmp/suite" "${discovery[@]}" "${sources[@]}" > "$tmp/entry" || status=$?
+    # The helper creates .comparison only after writing all discovery
+    # outputs. Defer guard failures until the usual snapshot lookup.
+    if (( status != 0 )) && [[ -z $baseline || ! -f .comparison ]]; then
+        if (( status == 1 )); then finish 1 "unknown test: $(<"$tmp/entry")"; fi
         if [[ $(<"$tmp/entry") == '{"schema":"oil.index.v1",'* ]]; then
             finish 2 'cannot discover tests' index "$tmp/entry"
         fi
@@ -296,14 +304,12 @@ if [[ $cmd == test ]]; then
     if [[ -n $baseline ]]; then
         stage=baseline
         [[ -f $baseline ]] || finish 2 'expected a regular test baseline file'
-        status=0
-        "$tmp/suite" baseline "$baseline" "${build[@]:1}" "${sources[@]}" > "$tmp/comparison" || status=$?
         if (( status == 3 )); then finish 2 'test baseline requires --must-use'; fi
         if (( status == 4 )); then finish 2 'test baseline requires --strict-borrows'; fi
-        if (( status > 1 )) || [[ ! -s $tmp/comparison ]]; then
+        if (( status > 1 )) || [[ ! -s .comparison ]]; then
             finish 2 'expected a successful oproject test report for the full suite'
         fi
-        comparison=$(<"$tmp/comparison")
+        comparison=$(<.comparison)
         if (( status == 1 )); then finish 1 'required tests are missing or no longer runnable'; fi
     fi
     # A library has no main until we add the test driver.

@@ -464,8 +464,12 @@ an existing baseline, including a report saved before these flags were
 available. The guard cannot detect a weakened test body or verify the
 provenance of the saved report.
 
-The [guard](baseline.oil) uses Oil's [JSON reader](../../lib/json/) and
-the same snapshot and discovery rules as the test generator. It accepts one
+The [guard](baseline.oil) uses Oil's [JSON reader](../../lib/json/).
+On every guarded request, including a cache hit, the suite helper parses
+the current snapshot once. It writes the runner sources and private
+`.rows` file, then compares the same in-memory declarations with the
+baseline. The reporter reads those rows after execution. Neither the rows
+nor the comparison persist across requests. The guard accepts one
 successful `oil.project.v1` test report with a nonempty `oil.test.v1` suite,
 consistent counts, unique names and passing rows. It accepts reports from
 any supported host and either lock mode. The file must be regular and fit
@@ -575,7 +579,9 @@ moves between files. They run on each available host or emulator.
 Other cases cover transitive and callback changes, independent repair of
 both cache entries, concurrent runner publication and fresh locations.
 Baseline cases cover lost, renamed, moved, skipped and added tests,
-invalid reports and a runner that records whether it started.
+invalid reports and a runner that records whether it started. They trace
+one discovery call per guarded request and one results call after a
+completed run, including on a cache hit.
 Timeout cases exercise a looping test on cold and warm runs, interruption
 and child cleanup. Cache cases cover cold and warm builds, invalidation across the package
 graph and toolchain, damaged or misplaced entries, concurrent builds and

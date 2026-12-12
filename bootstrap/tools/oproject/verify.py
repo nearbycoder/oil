@@ -485,6 +485,11 @@ def cases(folder):
     source.write_text("fn test_x()->bool{")
     bad = project(folder, "test", "--unlocked", stage="discover", status=2)
     assert bad["index"]["error"]["code"] == "unclosed_body"
+    # Discovery must still win over an invalid baseline, before cache lookup.
+    (folder / "invalid").write_text("{")
+    for path in ("invalid", "absent"):
+        assert project(folder, "test", "--unlocked", "--cache-dir", "library", "--baseline", path,
+                       stage="discover", status=2) == bad
     source.write_bytes(b"fn main()->unit{}" + b" " * 2097152)
     assert project(folder, "check", "--unlocked")["ok"]
     limit = project(folder, "test", "--unlocked", stage="discover", status=2)
@@ -537,6 +542,10 @@ def baselines(folder):
     # satisfy the guard. Changing only positions is harmless.
     skipped = edited(source.replace("test_remaining()", "test_remaining(x:u64)"))
     assert skipped["baseline"]["missing"] == [required] and "suite" not in skipped
+    # A new invalid signature is reported but never counted as an addition.
+    extra_bad = edited(source + "\nfn test_bad(x:u64)->bool{true}\n", 1, "test")
+    assert extra_bad["baseline"] == unchanged
+    assert extra_bad["suite"]["tests"][-1]["diagnostic"]["code"] == "E080"
     renamed = edited(source.replace("test_remaining", "test_alternative"))
     replacement = dict(required, name="test_alternative")
     assert renamed["baseline"] == dict(unchanged, ok=False, missing=[required], added=[replacement])
@@ -1597,6 +1606,7 @@ def compiler_identity(folder):
     marker = folder / "ran"
     trace = folder / "seed calls"
     log = shlex.quote(str(trace))
+    checksum = "shasum -a 256" if HOST == "macos-arm64" else "sha256sum"
     wrapper.write_text(f'''#!/usr/bin/env bash
 set -eu
 if [[ $1 == check ]]; then echo "$*" >> {log}; fi
@@ -1608,6 +1618,13 @@ if [[ $1 == build && ${{!#}} == */tests ]]; then
 echo run >> {log}
 cat {shlex.quote(str(stream))}
 RUNNER
+    chmod +x "${{!#}}"
+elif [[ $1 == build && ${{!#}} == */suite ]]; then
+    {shlex.quote(str(SEED))} "$@"
+    hash=$({checksum} < "${{!#}}")
+    image={shlex.quote(str(root))}/${{hash%% *}}
+    mv "${{!#}}" "$image"
+    printf '#!/usr/bin/env bash\\necho "$1" >> %q\\nexec %q "$@"\\n' {log} "$image" > "${{!#}}"
     chmod +x "${{!#}}"
 else
     exec {shlex.quote(str(SEED))} "$@"
@@ -1622,18 +1639,37 @@ fi
     stream.write_bytes(b"111")
     first = test()
     assert not first["cache"]["hit"] and first["suite"]["passed"] == 3 and marker.exists()
+    # Trace the actual suite helper, seed and runner. A guarded request
+    # needs only one discovery and one results call, even on a miss.
+    check = "check --json " + " ".join(PATHS)
+    before = folder / "before"
+    before.write_text(json.dumps(first))
+
+    def guarded(expected, *args, status=0, stage="test"):
+        trace.write_text("")
+        data = project(folder, "test", *args, "--baseline", before,
+                       driver=tools / "oproject/oproject", status=status, stage=stage)
+        assert trace.read_text().splitlines() == expected, (data, trace.read_text())
+        return data
+
+    clean = guarded(["prepare", check, "build " + PATHS[0], "run", "results"])
+    cached = guarded(["graph", check, "build .focused.oil", "run", "results"], "--cache-dir", "cold")
+    assert cached.pop("cache") == first["cache"]
+    assert cached == clean and clean["suite"] == first["suite"]
     marker.unlink()
     # A rejected candidate must never start even an already cached runner.
-    before = folder / "before"
     for cache, hit in (("other", False), ("cache", True)):
         for contents, status in (("", 2), (json.dumps(first).replace("test_remaining", "test_lost"), 1)):
             before.write_text(contents)
-            data = project(folder, "test", "--cache-dir", cache, "--baseline", before,
-                           driver=tools / "oproject/oproject", stage="baseline", status=status)
+            data = guarded(["graph"], "--cache-dir", cache, stage="baseline", status=status)
             assert data["cache"]["hit"] is hit and "suite" not in data and not marker.exists()
+    before.write_text(json.dumps(first))
     stream.write_bytes(b"010")
-    warm = test(status=1)
-    assert warm["cache"]["hit"] and warm["suite"]["failed"] == 2 and marker.exists()
+    warm = guarded(["graph", "run", "results"], "--cache-dir", "cache", status=1)
+    assert warm["cache"] == dict(first["cache"], hit=True) and warm["baseline"] == clean["baseline"]
+    assert warm["suite"]["failed"] == 2 and marker.exists()
+    marker.unlink()
+    assert test(status=1)["suite"] == warm["suite"] and marker.exists()
     stream.write_bytes(b"111")
     wrapper.write_text(wrapper.read_text() + "# new seed identity\n")
     second = test()
@@ -1644,14 +1680,14 @@ fi
 
     # Count actual seed and runner invocations independently of the JSON.
     # Alter the runner's output without changing its key or executable.
-    check = "check --json " + " ".join(PATHS)
     cold = [check, "build .focused.oil", "run"]
 
     def focus(expected, status=0, stage="test"):
         trace.write_text("")
         data = project(folder, "test", "--cache-dir", "cache", "--only", "test_remaining",
                        driver=tools / "oproject/oproject", status=status, stage=stage)
-        assert trace.read_text().splitlines() == expected, data
+        calls = ["graph", *expected] + (["results"] if stage == "test" else [])
+        assert trace.read_text().splitlines() == calls, data
         return data["cache"].get("runner")
 
     stream.write_bytes(b"1")
