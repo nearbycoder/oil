@@ -169,7 +169,7 @@ def roots():
 def operators():
     for op, a, b, c in [("+", 7, -4, 3), ("-", 1, 2, -1), ("*", -1.25, 2, -2.5),
                          ("/", 5, 3, 5/3), ("%", -5, 3, -2), ("^", -3, 3, -27),
-                         ("^", 2, -3, 0.125), ("^", 0, 0, 1), ("^", 2, -1074, 5e-324),
+                         ("^", 2, -3, 0.125), ("^", 0, 0, 1), ("^", 0.5, 1074, 5e-324),
                          ("^", 0, 3, 0), ("^", -2, -4, 1/16)]:
         yield f"an_binary({ord(op)},{bits(a)},{bits(b)})", bits(c)
         yield "an_error()", 0
@@ -185,3 +185,51 @@ def operators():
 
 build("roots", roots())
 build("operators", operators())
+
+
+def native_numeric(name, rows):
+    instructions, expected = [], []
+    for program, samples, operation in rows:
+        lines = gawk('{printf "%.10g\\n",' + program + '}', samples)
+        for sample, line in zip(samples, lines, strict=True):
+            args = [bits(float(n)) for n in sample.split()]
+            instructions.append(f"show({operation(*args)});")
+            expected.append(line)
+    helper = """
+fn show(x:u64)->unit needs {native,stdout} {
+    if an_error()!=0 { let ignored=fault("number error",an_error()); };
+    let count=an_render(x,0,103,10);
+    let written=write_cells(0,count);
+    let lf=emit_byte(10);
+}
+fn main()->unit needs {native,stdout} {
+"""
+    (out / (name + ".oil")).write_text(helper + "\n".join(instructions) + "\n}\n")
+    (out / (name + ".expected")).write_text("\n".join(expected) + "\n")
+    print(f"{name}: {len(expected)} native comparisons")
+
+
+def specials():
+    for kind, v, code in [("l", 0, 3), ("l", -1, 3), ("e", 1e3, 2), ("e", 710, 2),
+                          ("e", -99999, 0), ("?", 1, 3)]:
+        yield f"an_math({ord(kind)},{bits(v)})", 0
+        yield "an_error()", code
+    for a, b, code in [(-1, 0.5, 3), (0, 0.5, 0), (0, -0.5, 1)]:
+        yield f"an_binary(94,{bits(a)},{bits(b)})", 0
+        yield "an_error()", code
+
+
+build("specials", specials())
+log_samples = ["1", "5e-324", "1.7976931348623157e308", "1.0000000000000002", "0.9999999999999999",
+               "0.5", "1.41", "2", "10", "42", "123.456"]
+log_samples += [str(10 ** rng.uniform(-306, 307)) for _ in range(70)]
+exp_samples = ["0", "-1", "1", "0.5", "-0.5", "-745", "-744", "709.7", "4.5e-10"]
+exp_samples += [str(rng.uniform(-740, 709)) for _ in range(70)]
+powers = ["-3 2", "3 -5", "9 0.5", "0.5 -1.5", "27 0.3333333333333333",
+          "2 10.5", "2 -1023", "2 -1024", "2 -1074", "0.5 1074", "3 0", "0 0", "0 0.5", "1 -9.3"]
+powers += [f"{rng.uniform(.1, 100)} {rng.uniform(-60, 60)}" for _ in range(100)]
+native_numeric("math", [
+    ("log($1)", log_samples, lambda x: f"an_math(108,{x})"),
+    ("exp($1)", exp_samples, lambda x: f"an_math(101,{x})"),
+    ("$1 ^ $2", powers, lambda x, y: f"an_binary(94,{x},{y})"),
+])

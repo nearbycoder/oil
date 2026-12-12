@@ -603,8 +603,7 @@ fn an_integer_power(a: u64, b: u64) -> u64 needs { native } {
         if an_abs(a) == 0 && an_negative(b) { an_bad(1) } else {
             let count = an_index(an_abs(b));
             let negative = an_negative(a) && count % 2 != 0 && an_exponent(an_abs(b)) < 3135;
-            let x = if an_negative(b) { an_div(an_one(), an_abs(a)) } else { an_abs(a) };
-            an_set(3400021, x);
+            an_set(3400021, an_abs(a));
             let mag = fold i in range(wrap_sub(64, leading_zeros(count))) with product = an_one() {
                 let factor = cell(3400021);
                 if factor < an_infinity() { an_set(3400021, an_mul(factor, factor)) };
@@ -613,7 +612,74 @@ fn an_integer_power(a: u64, b: u64) -> u64 needs { native } {
                     else { an_mul(product, factor) }
                 }
             };
-            an_sign(negative, mag)
+            // GNU awk computes the positive integral power before
+            // taking its reciprocal. A positive overflow becomes zero.
+            let result = if an_negative(b) {
+                if mag >= an_infinity() { 0 } else {
+                    if mag == 0 { an_infinity() } else { an_div(an_one(), mag) }
+                }
+            } else { mag };
+            an_sign(negative, result)
+        }
+    }
+}
+
+// Split ln(2) into a short leading value and its residual. Multiplication
+// by an integral scale up to 1075 is exact for the leading value.
+fn an_ln2_hi() -> u64 { 4604418534311723008 }
+fn an_ln2_lo() -> u64 { 4461442080421002358 }
+
+fn an_log(v: u64) -> u64 needs { native } {
+    if an_negative(v) || v == 0 { an_bad(3) } else {
+        let e = an_exponent(v);
+        let raw = an_one() | (an_significand(v) & 4503599627370495);
+        // m is in [1/sqrt(2), sqrt(2)] so |(m-1)/(m+1)| < 0.172.
+        let halve = raw > 4609047870845172685;
+        let m = if halve { wrap_sub(raw, 4503599627370496) } else { raw };
+        let power = if halve { wrap_add(e, 1) } else { e };
+        let k = if power >= 3071 { an_uint(wrap_sub(power, 3071)) }
+                else { an_neg(an_uint(wrap_sub(3071, power))) };
+        let t = an_div(an_sub(m, an_one()), an_add(m, an_one()));
+        let sq = an_mul(t, t);
+        let series = fold i in range(13) with s = 0 {
+            let divisor = wrap_sub(25, wrap_mul(i, 2));
+            an_add(an_div(an_one(), an_uint(divisor)), an_mul(sq, s))
+        };
+        let ln_m = an_mul(an_add(t, t), series);
+        an_add(an_mul(k, an_ln2_hi()), an_add(ln_m, an_mul(k, an_ln2_lo())))
+    }
+}
+
+// Reduce v by the nearest multiple of ln(2), evaluate exp on the
+// small remainder and apply the power of two by adjusting the exponent.
+fn an_exp(v: u64) -> u64 needs { native } {
+    let x = an_abs(v);
+    if x >= an_uint(746) {
+        if an_negative(v) { 0 } else { an_bad(2) }
+    } else {
+        let nearest = an_add(an_mul(x, 4609176140021203710), 4602678819172646912);
+        let k = an_index(nearest);
+        let factor = an_sign(an_negative(v), an_uint(k));
+        let r = an_sub(an_sub(v, an_mul(factor, an_ln2_hi())), an_mul(factor, an_ln2_lo()));
+        let result = fold i in range(16) with y = an_one() {
+            let divisor = an_uint(wrap_sub(16, i));
+            an_add(an_one(), an_div(an_mul(y, r), divisor))
+        };
+        let e = an_exponent(result);
+        let scaled = if an_negative(v) { wrap_sub(e, k) } else { wrap_add(e, k) };
+        an_checked(an_pack(scaled, wrap_mul(an_significand(result), 8)))
+    }
+}
+
+fn an_power(a: u64, b: u64) -> u64 needs { native } {
+    if an_int(b) == b { an_integer_power(a, b) } else {
+        if an_abs(a) == 0 {
+            if an_negative(b) { an_bad(1) } else { 0 }
+        } else {
+            if an_negative(a) { an_bad(3) } else {
+                if b == 4602678819172646912 { an_sqrt(a) }
+                else { an_exp(an_mul(b, an_log(a))) }
+            }
         }
     }
 }
@@ -625,7 +691,7 @@ fn an_binary(op: u64, a: u64, b: u64) -> u64 needs { native } {
             if op == 42 { an_mul(a, b) } else {
                 if op == 47 { an_div(a, b) } else {
                     if op == 37 { an_mod(a, b) } else {
-                        if op == 94 && an_int(b) == b { an_integer_power(a, b) } else { an_bad(3) }
+                        if op == 94 { an_power(a, b) } else { an_bad(3) }
                     }
                 }
             }
@@ -637,6 +703,10 @@ fn an_binary(op: u64, a: u64, b: u64) -> u64 needs { native } {
 fn an_math(kind: u64, v: u64) -> u64 needs { native } {
     an_set(3400000, 0);
     if kind == 105 { an_int(v) } else {
-        if kind == 113 { an_sqrt(v) } else { an_bad(3) }
+        if kind == 113 { an_sqrt(v) } else {
+            if kind == 108 { an_log(v) } else {
+                if kind == 101 { an_exp(v) } else { an_bad(3) }
+            }
+        }
     }
 }
