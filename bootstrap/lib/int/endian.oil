@@ -1,0 +1,37 @@
+// Positions and sizes on the wire are packed byte counts. Check the
+// entire declared span, even when the field uses only its first few bytes.
+fn int_wire_span(start: u64, n: u64, size: u64) -> bool {
+    n >= size && slice_valid(packed_slice(start, n))
+}
+
+// Assemble the most significant byte first. Reading the whole field
+// before writing the result cell permits unaligned, overlapping loads.
+fn int_load(w: u64, src: u64, n: u64, big: bool, out: u64) -> result needs { native } {
+    let dest = try int_destination(w, out);
+    let size = w / 8;
+    if !int_wire_span(src, n, size) { err(6) } else {
+        let last = wrap_sub(size, 1);
+        let value = fold i in range(size) with bits = 0 {
+            let offset = if big { i } else { wrap_sub(last, i) };
+            wrap_mul(bits, 256) | packed_get(wrap_add(src, offset))
+        };
+        int_put(dest, value)
+    }
+}
+
+// Extract the least significant byte first and leave any excess capacity
+// untouched. Validate the operand and span before the first write.
+fn int_store(w: u64, x: u64, dst: u64, cap: u64, big: bool) -> result needs { native } {
+    let size = w / 8;
+    if !int_valid(w, x) { err(1) } else {
+        if !int_wire_span(dst, cap, size) { err(6) } else {
+            let last = wrap_sub(size, 1);
+            let rest = fold i in range(size) with bits = x {
+                let offset = if big { wrap_sub(last, i) } else { i };
+                let placed = packed_set(wrap_add(dst, offset), bits & 255);
+                bits / 256
+            };
+            ok(size)
+        }
+    }
+}

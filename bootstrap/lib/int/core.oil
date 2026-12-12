@@ -1,0 +1,110 @@
+// A signed word occupies the low w bits of a u64. Higher bits must be zero.
+export fn int_mask(w: u64) -> u64 {
+    if w == 8 { 255 } else {
+        if w == 16 { 65535 } else {
+            if w == 32 { 4294967295 } else {
+                if w == 64 { 18446744073709551615 } else { 0 }
+            }
+        }
+    }
+}
+
+export fn int_width(w: u64) -> bool { int_mask(w) != 0 }
+
+export fn int_valid(w: u64, x: u64) -> bool {
+    let mask = int_mask(w);
+    mask != 0 && x <= mask
+}
+
+export fn int_min(w: u64) -> u64 {
+    let mask = int_mask(w);
+    mask ^ (mask / 2)
+}
+
+export fn int_max(w: u64) -> u64 { int_mask(w) / 2 }
+
+export fn int_negative(w: u64, x: u64) -> bool {
+    int_valid(w, x) && x >= int_min(w)
+}
+
+// The magnitude of the most negative word is valid as an unsigned u64.
+export fn int_magnitude(w: u64, x: u64) -> u64 {
+    if !int_valid(w, x) { 0 } else {
+        if x >= int_min(w) { wrap_sub(0, x) & int_mask(w) } else { x }
+    }
+}
+
+// Internal callers check the signed range before encoding a magnitude.
+fn int_encode(w: u64, negative: bool, magnitude: u64) -> u64 {
+    if negative { wrap_sub(0, magnitude) & int_mask(w) } else { magnitude }
+}
+
+// Validate inputs and destination before checking arithmetic conditions.
+fn int_check(w: u64, x: u64, out: u64) -> result {
+    if !int_valid(w, x) { err(1) } else {
+        if out >= 4194304 { err(6) } else { ok(out) }
+    }
+}
+
+// Constructors have no signed operand to check. Zero fits every valid width.
+fn int_destination(w: u64, out: u64) -> result {
+    int_check(w, 0, out)
+}
+
+fn int_check_pair(w: u64, a: u64, b: u64, out: u64) -> result {
+    if !int_valid(w, b) { err(1) } else { int_check(w, a, out) }
+}
+
+// Keep the full word in a caller-owned cell. Only its index passes through
+// the 63-bit payload of a bootstrap result.
+fn int_put(out: u64, x: u64) -> result needs { native } {
+    if out >= 4194304 { err(6) } else {
+        let written = put_cell(out, x);
+        ok(out)
+    }
+}
+
+// Construct a signed word from an unsigned magnitude, including |MIN|.
+fn int_from_magnitude(w: u64, negative: bool, magnitude: u64, out: u64) -> result needs { native } {
+    let dest = try int_destination(w, out);
+    let limit = if negative { int_min(w) } else { int_max(w) };
+    if magnitude > limit { err(2) } else {
+        int_put(dest, int_encode(w, negative, magnitude))
+    }
+}
+
+// Flipping the sign bit makes unsigned comparisons follow signed order.
+export fn int_cmp(w: u64, a: u64, b: u64) -> result {
+    if !int_valid(w, a) || !int_valid(w, b) { err(1) } else {
+        let sign = int_min(w);
+        if (a ^ sign) < (b ^ sign) { ok(0) } else {
+            if a == b { ok(1) } else { ok(2) }
+        }
+    }
+}
+
+// Bias the word into unsigned order, then subtract the bias in 64 bits.
+fn int_extend(w: u64, x: u64) -> u64 {
+    let sign = int_min(w);
+    wrap_sub(x ^ sign, sign)
+}
+
+fn int_convert(from: u64, to: u64, x: u64, out: u64, checked: bool) -> result needs { native } {
+    if !int_width(to) { err(1) } else {
+        let dest = try int_check(from, x, out);
+        let extended = int_extend(from, x);
+        let word = extended & int_mask(to);
+        // A lossless cast recovers the exact same sign-extended value.
+        if checked && int_extend(to, word) != extended { err(2) } else {
+            int_put(dest, word)
+        }
+    }
+}
+
+fn int_cast(from: u64, to: u64, x: u64, out: u64) -> result needs { native } {
+    int_convert(from, to, x, out, true)
+}
+
+fn int_trunc(from: u64, to: u64, x: u64, out: u64) -> result needs { native } {
+    int_convert(from, to, x, out, false)
+}

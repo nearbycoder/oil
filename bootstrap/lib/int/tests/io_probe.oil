@@ -1,0 +1,70 @@
+// Batch protocol for test_io.py. Each request contains seven little-endian
+// words followed by the decimal input or the bytes to load. Use the first
+// 24 cells when out is zero and the last 24 otherwise. Return all of them.
+fn io_call(op: u64, w: u64, x: u64, start: u64, cap: u64, out: u64, data: u64, n: u64) -> result needs { native, stdout } {
+    if op == 1 {
+        for i in range(n) {
+            let byte = put_cell(wrap_add(32, i), packed_get(wrap_add(data, i)));
+        };
+        int_parse(w, bytes_from_cells(32, n), out)
+    } else {
+        if op == 2 { int_format(w, x, start, cap) } else {
+            if op == 3 { int_print(w, x) } else {
+                if op == 4 || op == 5 {
+                    if n > 0 { let copied = packed_copy(start, data, n); };
+                    int_load(w, start, cap, op == 5, out)
+                } else {
+                    int_store(w, x, start, cap, op == 7)
+                }
+            }
+        }
+    }
+}
+
+fn io_case(pos: u64) -> unit needs { native, stdout } {
+    let op = packed_word(pos);
+    let w = packed_word(wrap_add(pos, 8));
+    let x = packed_word(wrap_add(pos, 16));
+    let start = packed_word(wrap_add(pos, 24));
+    let cap = packed_word(wrap_add(pos, 32));
+    let out = packed_word(wrap_add(pos, 40));
+    let n = packed_word(wrap_add(pos, 48));
+    let data = wrap_add(pos, 56);
+    let base = if out == 0 { 0 } else { 4194280 };
+    for i in range(24) {
+        let guard = put_cell(base + i, 11936128518282651045);
+    };
+    // Any output from int_print precedes the result tag, payload and arena.
+    match io_call(op, w, x, start, cap, out, data, n) {
+        ok(value) {
+            let tag = put_cell(4194278, 0);
+            let payload = put_cell(4194279, value);
+        }
+        err(code) {
+            let tag = put_cell(4194278, 1);
+            let payload = put_cell(4194279, code);
+        }
+    };
+    if base == 0 { let copied = packed_copy(33554240, 0, 192); };
+    match packed_write(33554224, 208) {
+        ok(count) { let next = put_cell(24, wrap_add(data, n)); }
+        err(code) { let failed = fault("probe output", code); }
+    }
+}
+
+fn main() -> unit needs { native, stdin, stdout } {
+    // Leave the low cells free for bookkeeping and bytes_from_cells.
+    let first = put_cell(24, 65536);
+    let end = put_cell(25, first);
+    while cell(26) == 0 {
+        let pos = cell(25);
+        match packed_read(pos, wrap_sub(33554224, pos)) {
+            ok(n) {
+                let advanced = put_cell(25, wrap_add(pos, n));
+                if n == 0 { let eof = put_cell(26, 1); }
+            }
+            err(code) { let failed = fault("probe input", code); }
+        }
+    };
+    while cell(24) < cell(25) { io_case(cell(24)) }
+}

@@ -1,0 +1,27 @@
+// Divide unsigned magnitudes so even |MIN| fits in a u64. Both operations
+// reject MIN / -1, the only pair whose quotient cannot be represented.
+fn int_divide(w: u64, a: u64, b: u64, remainder: bool, out: u64) -> result needs { native } {
+    let dest = try int_check_pair(w, a, b, out);
+    let divisor = int_magnitude(w, b);
+    if divisor == 0 { err(3) } else {
+        let sign = int_min(w);
+        if a == sign && b == int_mask(w) { err(2) } else {
+            let dividend = int_magnitude(w, a);
+            let negative = a >= sign;
+            if remainder {
+                int_put(dest, int_encode(w, negative, dividend % divisor))
+            } else {
+                int_put(dest, int_encode(w, negative != (b >= sign), dividend / divisor))
+            }
+        }
+    }
+}
+
+// Truncate toward zero. The remainder has the dividend's sign when nonzero.
+fn int_div(w: u64, a: u64, b: u64, out: u64) -> result needs { native } {
+    int_divide(w, a, b, false, out)
+}
+
+fn int_rem(w: u64, a: u64, b: u64, out: u64) -> result needs { native } {
+    int_divide(w, a, b, true, out)
+}

@@ -1,0 +1,50 @@
+// Read trusted decimal u64 command-line arguments independently of int_parse.
+fn probe_arg(index: u64) -> u64 needs { args } {
+    let text = arg(index);
+    fold i in range(len(text)) with n = 0 {
+        wrap_add(wrap_mul(n, 10), wrap_sub(byte_or(text, i, 0), 48))
+    }
+}
+
+fn probe_count(r: result) -> unit needs { stdout } {
+    match r {
+        ok(n) { print(n) }
+        err(code) { write("e"); print(code) }
+    }
+}
+
+// For an invalid destination, guard cell zero against a stray write.
+fn probe_slot(out: u64) -> u64 {
+    if out < 4194304 { out } else { 0 }
+}
+
+fn probe_begin(out: u64) -> unit needs { native } {
+    let i = probe_slot(out);
+    let marker = put_cell(i, 12345678901234567890);
+    if i > 0 { let left = put_cell(wrap_sub(i, 1), 421); };
+    if i < 4194303 { let right = put_cell(i + 1, 731); }
+}
+
+// Check both the returned cell and the written word. Restore the marker
+// between calls so a failure after a success must still preserve its input.
+fn probe_show(out: u64, r: result) -> unit needs { native, stdout } {
+    let i = probe_slot(out);
+    match r {
+        ok(dest) {
+            if dest != out || out >= 4194304 { let bad = fault("wrong output cell", dest); };
+            print(cell(i))
+        }
+        err(code) {
+            if cell(i) != 12345678901234567890 { let bad = fault("write on error", out); };
+            write("e");
+            print(code)
+        }
+    };
+    if i > 0 {
+        if cell(wrap_sub(i, 1)) != 421 { let bad = fault("left guard", out); }
+    };
+    if i < 4194303 {
+        if cell(i + 1) != 731 { let bad = fault("right guard", out); }
+    };
+    let marker = put_cell(i, 12345678901234567890);
+}

@@ -1,0 +1,47 @@
+// Addition can overflow only for equal signs, subtraction for opposite
+// signs. In either case the wrapped result then differs in sign from a.
+fn int_sum(w: u64, a: u64, b: u64, out: u64, subtract: bool) -> result needs { native } {
+    let dest = try int_check_pair(w, a, b, out);
+    let value = if subtract { wrap_sub(a, b) } else { wrap_add(a, b) };
+    let sign = int_min(w);
+    let opposite = ((a ^ b) & sign) != 0;
+    if opposite == subtract && ((value ^ a) & sign) != 0 {
+        err(2)
+    } else {
+        int_put(dest, value & int_mask(w))
+    }
+}
+
+fn int_add(w: u64, a: u64, b: u64, out: u64) -> result needs { native } {
+    int_sum(w, a, b, out, false)
+}
+
+fn int_sub(w: u64, a: u64, b: u64, out: u64) -> result needs { native } {
+    int_sum(w, a, b, out, true)
+}
+
+fn int_neg(w: u64, x: u64, out: u64) -> result needs { native } {
+    int_sub(w, 0, x, out)
+}
+
+fn int_abs(w: u64, x: u64, out: u64) -> result needs { native } {
+    let dest = try int_check(w, x, out);
+    if x == int_min(w) { err(2) } else { int_put(dest, int_magnitude(w, x)) }
+}
+
+// Check magnitudes before multiplying. Negative products have room for
+// one more unit, including MIN * 1. Once checked, the low w product bits
+// are the two's complement encoding even if the unsigned multiply wraps.
+fn int_mul(w: u64, a: u64, b: u64, out: u64) -> result needs { native } {
+    let dest = try int_check_pair(w, a, b, out);
+    let left = int_magnitude(w, a);
+    if left == 0 { int_put(dest, 0) } else {
+        let negative = int_negative(w, a) != int_negative(w, b);
+        let limit = if negative { int_min(w) } else { int_max(w) };
+        if int_magnitude(w, b) > limit / left {
+            err(2)
+        } else {
+            int_put(dest, wrap_mul(a, b) & int_mask(w))
+        }
+    }
+}

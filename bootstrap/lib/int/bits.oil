@@ -1,0 +1,88 @@
+fn int_not(w: u64, x: u64, out: u64) -> result needs { native } {
+    let dest = try int_check(w, x, out);
+    int_put(dest, x ^ int_mask(w))
+}
+
+fn int_and(w: u64, a: u64, b: u64, out: u64) -> result needs { native } {
+    let dest = try int_check_pair(w, a, b, out);
+    int_put(dest, a & b)
+}
+
+fn int_or(w: u64, a: u64, b: u64, out: u64) -> result needs { native } {
+    let dest = try int_check_pair(w, a, b, out);
+    int_put(dest, a | b)
+}
+
+fn int_xor(w: u64, a: u64, b: u64, out: u64) -> result needs { native } {
+    let dest = try int_check_pair(w, a, b, out);
+    int_put(dest, a ^ b)
+}
+
+// For a count in 0..63, form 2^count in six steps. The bounds on
+// each factor let the checker prove both the product and later divisions.
+fn int_bit_scale(count: u64) -> u64[1..=9223372036854775808] {
+    let a = if (count & 1) == 0 { 1 } else { 2 };
+    let b = if (count & 2) == 0 { 1 } else { 4 };
+    let c = if (count & 4) == 0 { 1 } else { 16 };
+    let d = if (count & 8) == 0 { 1 } else { 256 };
+    let e = if (count & 16) == 0 { 1 } else { 65536 };
+    let f = if (count & 32) == 0 { 1 } else { 4294967296 };
+    a * b * c * d * e * f
+}
+
+fn int_check_shift(w: u64, x: u64, k: u64, out: u64) -> result {
+    let dest = try int_check(w, x, out);
+    if k >= w { err(4) } else { ok(dest) }
+}
+
+fn int_shl(w: u64, x: u64, k: u64, out: u64) -> result needs { native } {
+    let dest = try int_check_shift(w, x, k, out);
+    int_put(dest, wrap_mul(x, int_bit_scale(k)) & int_mask(w))
+}
+
+fn int_shr(w: u64, x: u64, k: u64, out: u64) -> result needs { native } {
+    let dest = try int_check_shift(w, x, k, out);
+    int_put(dest, x / int_bit_scale(k))
+}
+
+fn int_sar(w: u64, x: u64, k: u64, out: u64) -> result needs { native } {
+    let dest = try int_check_shift(w, x, k, out);
+    // Complement before and after a logical shift to fill with ones.
+    let flip = if int_negative(w, x) { int_mask(w) } else { 0 };
+    int_put(dest, ((x ^ flip) / int_bit_scale(k)) ^ flip)
+}
+
+fn int_rotl(w: u64, x: u64, k: u64, out: u64) -> result needs { native } {
+    let dest = try int_check(w, x, out);
+    // All supported widths are powers of two. Handle zero separately
+    // so both parts of a split rotation use counts strictly below w.
+    let count = k & wrap_sub(w, 1);
+    if count == 0 { int_put(dest, x) } else {
+        let high = wrap_mul(x, int_bit_scale(count)) & int_mask(w);
+        let low = x / int_bit_scale(wrap_sub(w, count));
+        int_put(dest, high | low)
+    }
+}
+
+fn int_rotr(w: u64, x: u64, k: u64, out: u64) -> result needs { native } {
+    // Wrapping negation preserves -k modulo w because w divides 2^64.
+    int_rotl(w, x, wrap_sub(0, k), out)
+}
+
+// Each count is in 0..64 and fits the seven low bits of a result.
+export fn int_count_ones(w: u64, x: u64) -> result {
+    if !int_valid(w, x) { err(1) } else { ok(count_ones(x) & 127) }
+}
+
+export fn int_leading_zeros(w: u64, x: u64) -> result {
+    if !int_valid(w, x) { err(1) } else {
+        ok(wrap_sub(leading_zeros(x), wrap_sub(64, w)) & 127)
+    }
+}
+
+export fn int_trailing_zeros(w: u64, x: u64) -> result {
+    if !int_valid(w, x) { err(1) } else {
+        let count = if x == 0 { w } else { trailing_zeros(x) };
+        ok(count & 127)
+    }
+}

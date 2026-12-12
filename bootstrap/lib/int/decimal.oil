@@ -1,0 +1,88 @@
+// Keep the magnitude unsigned until the last step so -2^63 fits. Two
+// values above every possible magnitude preserve the first error in the fold.
+fn int_parse(w: u64, text: bytes, out: u64) -> result needs { native } {
+    let dest = try int_destination(w, out);
+    let size = len(text);
+    let first = byte_or(text, 0, 0);
+    let negative = first == 45;
+    let start = if negative || first == 43 { 1 } else { 0 };
+    let limit = if negative { int_min(w) } else { int_max(w) };
+    let cutoff = limit / 10;
+    let last = limit % 10;
+    let invalid = 9223372036854775809;
+    let overflow = 9223372036854775810;
+    let magnitude = fold i in range(size) with n = 0 {
+        if i < start || n > limit {
+            n
+        } else {
+            let digit = wrap_sub(byte_or(text, i, 0), 48);
+            if digit > 9 {
+                invalid
+            } else {
+                if n > cutoff || (n == cutoff && digit > last) {
+                    overflow
+                } else {
+                    wrap_add(wrap_mul(n, 10), digit)
+                }
+            }
+        }
+    };
+    if size == start || magnitude == invalid {
+        err(5)
+    } else {
+        if magnitude == overflow { err(2) } else {
+            int_put(dest, int_encode(w, negative, magnitude))
+        }
+    }
+}
+
+// Count groups of four digits, then measure the leading group. Zero has
+// one digit. No sign or decimal padding is included here.
+fn int_decimal_group(n: u64) -> u64[1..=4] {
+    if n < 100 { if n < 10 { 1 } else { 2 } } else { if n < 1000 { 3 } else { 4 } }
+}
+
+fn int_decimal_digits(n: u64) -> u64[1..=20] {
+    if n < 100000000 {
+        if n < 10000 { int_decimal_group(n) } else { 4 + int_decimal_group(n / 10000) }
+    } else {
+        if n < 1000000000000 { 8 + int_decimal_group(n / 100000000) } else {
+            if n < 10000000000000000 { 12 + int_decimal_group(n / 1000000000000) } else {
+                16 + int_decimal_group(n / 10000000000000000)
+            }
+        }
+    }
+}
+
+// Check the whole caller span and the required length before any write.
+fn int_format(w: u64, x: u64, start: u64, capacity: u64) -> result needs { native } {
+    if !int_valid(w, x) { err(1) } else {
+        let negative = int_negative(w, x);
+        let magnitude = int_magnitude(w, x);
+        let digits = int_decimal_digits(magnitude);
+        let size = digits + if negative { 1 } else { 0 };
+        if start > 4194304 || capacity > wrap_sub(4194304, start) || size > capacity {
+            err(6)
+        } else {
+            if negative { let minus = put_cell(start, 45); };
+            let end = wrap_add(start, size);
+            let rest = fold i in range(digits) with n = magnitude {
+                let pos = wrap_sub(end, wrap_add(i, 1));
+                let saved = put_cell(pos, 48 + n % 10);
+                n / 10
+            };
+            ok(size)
+        }
+    }
+}
+
+// The returned length matches int_format and excludes the newline.
+fn int_print(w: u64, x: u64) -> result needs { stdout } {
+    if !int_valid(w, x) { err(1) } else {
+        let negative = int_negative(w, x);
+        let magnitude = int_magnitude(w, x);
+        if negative { write("-") };
+        print(magnitude);
+        ok(int_decimal_digits(magnitude) + if negative { 1 } else { 0 })
+    }
+}

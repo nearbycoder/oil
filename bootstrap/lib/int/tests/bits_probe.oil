@@ -1,0 +1,23 @@
+// The second operand also serves as a raw shift or rotation count.
+fn main() -> unit needs { args, native, stdout } {
+    for i in range(argc() / 4) {
+        let base = wrap_mul(i, 4);
+        let w = probe_arg(base);
+        let x = probe_arg(wrap_add(base, 1));
+        let k = probe_arg(wrap_add(base, 2));
+        let out = probe_arg(wrap_add(base, 3));
+        probe_begin(out);
+        probe_show(out, int_not(w, x, out));
+        probe_show(out, int_and(w, x, k, out));
+        probe_show(out, int_or(w, x, k, out));
+        probe_show(out, int_xor(w, x, k, out));
+        probe_show(out, int_shl(w, x, k, out));
+        probe_show(out, int_shr(w, x, k, out));
+        probe_show(out, int_sar(w, x, k, out));
+        probe_show(out, int_rotl(w, x, k, out));
+        probe_show(out, int_rotr(w, x, k, out));
+        probe_count(int_count_ones(w, x));
+        probe_count(int_leading_zeros(w, x));
+        probe_count(int_trailing_zeros(w, x))
+    }
+}

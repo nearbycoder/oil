@@ -1,0 +1,7 @@
+sum -32769
+divide by two -16384
+shift right -16385
+big-endian bytes 192 0
+received -16384
+input -9223372036854775808
+negation overflow, still -9223372036854775808

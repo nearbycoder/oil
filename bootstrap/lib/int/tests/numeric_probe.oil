@@ -1,0 +1,66 @@
+// Each row receives a width, two raw arguments and an output cell.
+fn numeric_pair(w: u64, a: u64, b: u64, out: u64) -> unit needs { native, stdout } {
+    probe_begin(out);
+    probe_count(int_cmp(w, a, b));
+    probe_show(out, int_add(w, a, b, out));
+    probe_show(out, int_sub(w, a, b, out));
+    probe_show(out, int_mul(w, a, b, out));
+    probe_show(out, int_div(w, a, b, out));
+    probe_show(out, int_rem(w, a, b, out))
+}
+
+fn numeric_single(w: u64, x: u64, to: u64, out: u64) -> unit needs { native, stdout } {
+    probe_begin(out);
+    print(if int_width(w) { 1 } else { 0 });
+    print(int_min(w));
+    print(int_max(w));
+    print(int_mask(w));
+    print(if int_valid(w, x) { 1 } else { 0 });
+    print(if int_negative(w, x) { 1 } else { 0 });
+    print(int_magnitude(w, x));
+    probe_show(out, int_neg(w, x, out));
+    probe_show(out, int_abs(w, x, out));
+    probe_show(out, int_cast(w, to, x, out));
+    probe_show(out, int_trunc(w, to, x, out));
+    probe_show(out, int_from_magnitude(w, false, x, out));
+    probe_show(out, int_from_magnitude(w, true, x, out))
+}
+
+// Capture batches of 128 pairs so the exhaustive check writes at most
+// 128 * 6 * 4 bytes per system call, even under emulation.
+fn numeric_all8() -> unit needs { native, stdout } {
+    for i in range(512) {
+        match capture_begin(32, 4096) {
+            ok(started) {
+                for j in range(128) {
+                    numeric_pair(8, i / 2, i % 2 * 128 + j, 7)
+                }
+            }
+            err(code) { let failed = fault("capture begin", code); }
+        };
+        match capture_end() {
+            ok(n) { let sent = write_cells(32, n); }
+            err(code) { let failed = fault("capture end", code); }
+        }
+    }
+}
+
+fn main() -> unit needs { args, native, stdout } {
+    let mode = arg(0);
+    if equal(mode, "all8") {
+        numeric_all8()
+    } else {
+        for i in range(sat_sub(argc(), 1) / 4) {
+            let base = wrap_mul(i, 4);
+            let w = probe_arg(wrap_add(base, 1));
+            let a = probe_arg(wrap_add(base, 2));
+            let b = probe_arg(wrap_add(base, 3));
+            let out = probe_arg(wrap_add(base, 4));
+            if equal(mode, "pair") {
+                numeric_pair(w, a, b, out)
+            } else {
+                numeric_single(w, a, b, out)
+            }
+        }
+    }
+}

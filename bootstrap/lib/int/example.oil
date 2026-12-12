@@ -1,0 +1,58 @@
+// Average two signed 16-bit samples. Cells 0..4 hold numbers and the
+// first two bytes of cell 5 (packed offsets 40 and 41) hold the packet.
+fn example_average(first: bytes, second: bytes) -> result needs { native, stdout } {
+    // Parsing and casting return the destination cell index on success.
+    // Widen in place so even the sum of two minimum samples fits.
+    let a = try int_parse(16, first, 0);
+    let b = try int_parse(16, second, 1);
+    let x = try int_cast(16, 32, cell(a), a);
+    let y = try int_cast(16, 32, cell(b), b);
+    let total = try int_add(32, cell(x), cell(y), 2);
+    write("sum ");
+    let sum_length = try int_print(32, cell(total));
+
+    // Division rounds toward zero. An arithmetic right shift rounds down.
+    let mean = try int_div(32, cell(total), 2, 3);
+    let floor_mean = try int_sar(32, cell(total), 1, 4);
+    write("divide by two ");
+    let mean_length = try int_print(32, cell(mean));
+    write("shift right ");
+    let floor_length = try int_print(32, cell(floor_mean));
+
+    let sample = try int_cast(32, 16, cell(mean), 3);
+    let count = try int_store(16, cell(sample), 40, 2, true);
+    write("big-endian bytes ");
+    write(packed_get(40));
+    write(" ");
+    print(packed_get(41));
+    let received = try int_load(16, 40, count, true, 4);
+    write("received ");
+    int_print(16, cell(received))
+}
+
+fn example_negate(text: bytes) -> result needs { native, stdout } {
+    let input = try int_parse(64, text, 0);
+    write("input ");
+    let length = try int_print(64, cell(input));
+    match int_neg(64, cell(input), 0) {
+        ok(output) { int_print(64, cell(output)) }
+        err(code) {
+            if code == 2 {
+                // Overflow leaves the original full-width value intact.
+                write("negation overflow, still ");
+                int_print(64, cell(input))
+            } else { err(code) }
+        }
+    }
+}
+
+fn main() -> unit needs { native, stdout } {
+    match example_average("-32768", "-1") {
+        ok(length) {}
+        err(code) { let stopped = fault("average failed", code); }
+    };
+    match example_negate("-9223372036854775808") {
+        ok(length) {}
+        err(code) { let stopped = fault("negation failed", code); }
+    }
+}
