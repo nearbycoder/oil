@@ -14,6 +14,8 @@
 //   70..91 numeric scratch, 92..127 format cursor and zone
 //   128..4223 time format, 4224..4607 time zone scratch
 //   4608..4612 calendar cache, 4616..4871 directive set, 5120..5123 ISO prefix
+//   5124..5126 exclusion mode (0 none, 1..8 suffix width, 9 general),
+//              suffix value and mask
 //   6144..6655 NUL-terminated packed path at byte 49152
 //   6656..7167 active directory counts by low inode bits
 //   8192..16383 output buffer, 16384..32767 packed list input
@@ -575,6 +577,41 @@ fn du_directives(text: bytes, mask: u64) -> unit needs { native } {
     for i in range(len(text)) {
         let slot = wrap_add(4616, byte_or(text, i, 0));
         odu_store(slot, cell(slot) | mask)
+    }
+}
+
+// A single leading star with a fixed suffix of up to eight bytes can
+// filter directory records before traversal. Compiled literals already
+// have their escapes removed. For other suffixes allow ? as a wildcard,
+// leaving escapes, classes and further stars to the full matcher.
+fn du_fixed_suffix() -> unit needs { native } {
+    odu_store(5124, 9);
+    let header = cell(74096);
+    let span = header & 32767;
+    let literal = (header & 32768) != 0;
+    let width = if literal { header / 65536 } else { sat_sub(span, 1) };
+    let first = if literal { 74097 } else { 74098 };
+    if cell(26) == wrap_add(74097, span) && width != 0 && width <= 8
+        && (literal || (header == span && cell(74097) == 42)) {
+        let fixed = literal || fold i in range(width) with plain = true {
+            let c = cell(wrap_add(first, i));
+            plain && c != 42 && c != 91 && c != 92
+        };
+        if fixed {
+            // The two zeroed words end at bytes 41008 and 41016.
+            // Align the suffix to the right so one load ending at the
+            // basename terminator can test every non-wildcard byte.
+            let dest = wrap_sub(41008, width);
+            for i in range(width) {
+                let c = cell(wrap_add(first, i));
+                if literal || c != 63 {
+                    let at = wrap_add(dest, i);
+                    let value = packed_set(at, c);
+                    let mask = packed_set(wrap_add(at, 8), 255);
+                }
+            };
+            odu_store(5124, width)
+        }
     }
 }
 
@@ -1311,6 +1348,43 @@ fn du_release() -> unit needs { native, fs, stderr } {
     odu_store(24, 0)
 }
 
+// Compact retained entries in directory order. A suffix can span
+// slashes, so short basenames still need the original path prefix.
+// Leave overlong paths in place for diagnostics at the usual point.
+fn du_filter_suffix(start: u64, n: u64, path_len: u64) -> u64 needs { native } {
+    let dest = du_suffix(path_len);
+    let width = cell(5124);
+    let room = sat_sub(53247, dest);
+    let limit = wrap_add(start, n);
+    let first = put_cell(25, start);
+    let output = put_cell(50, start);
+    while cell(25) < limit {
+        let entry = cell(25);
+        let name = wrap_add(entry, 1);
+        let end = packed_find(name, wrap_sub(limit, name), 0);
+        let size = wrap_sub(end, name);
+        let next = wrap_add(end, 1);
+        let skip = if size > room { false } else {
+            if size >= width {
+                (packed_word(wrap_sub(end, 8)) & cell(5126)) == cell(5125)
+            } else {
+                let copied = packed_copy(dest, name, size);
+                let last = wrap_add(dest, size);
+                wrap_sub(last, 49152) >= width && (packed_word(wrap_sub(last, 8)) & cell(5126)) == cell(5125)
+            }
+        };
+        if !skip {
+            let count = wrap_sub(next, entry);
+            if cell(50) != entry {
+                let moved = packed_copy(cell(50), entry, count);
+            };
+            let saved = put_cell(50, wrap_add(cell(50), count));
+        };
+        let advance = put_cell(25, next);
+    };
+    wrap_sub(cell(50), start)
+}
+
 fn du_push(path_len: u64, amount: u64) -> unit needs { native, fs, stdout, stderr } {
     let parent = cell(22);
     // A frame header occupies whole cells. Its pending names occupy
@@ -1326,15 +1400,18 @@ fn du_push(path_len: u64, amount: u64) -> unit needs { native, fs, stdout, stder
         let path = if parent == 0 { 49152 } else { cell(61) };
         match packed_dir_scan(path, start, wrap_sub(limit, start)) {
             ok(n) {
+                let count = if n != 0 && cell(5124) != 0 && cell(5124) <= 8 {
+                    du_filter_suffix(start, n, path_len)
+                } else { n };
                 // Keep this exact handle for the first batch of siblings.
                 // Empty listings, full-path exclusions and immediate descent
                 // need no relative lookups. Release before further traversal.
-                if n != 0 && cell(26) == 74096 && packed_get(start) != 4 {
+                if count != 0 && cell(5124) <= 8 && packed_get(start) != 4 {
                     odu_store(24, 1)
                 } else { du_release() };
                 let link = put_cell(frame, parent);
                 let cursor = put_cell(wrap_add(frame, 1), start);
-                let end = put_cell(wrap_add(frame, 2), wrap_add(start, n));
+                let end = put_cell(wrap_add(frame, 2), wrap_add(start, count));
                 // Under -L, GNU du removes the root's trailing separator
                 // when there are no entries. Keep it for a nonempty scan
                 // even if the user excludes every child.
@@ -1739,7 +1816,7 @@ fn du_children(frame: u64, length: u64) -> unit needs { native, fs, stdout, stde
     let dest = du_suffix(length);
     let cursor = wrap_add(frame, 1);
     let limit = cell(wrap_add(frame, 2));
-    let exclusions = cell(26) != 74096;
+    let exclusions = cell(5124) > 8;
     let follow = cell(5) == 2;
     let start = cell(61);
     while cell(22) == frame && cell(cursor) < limit {
@@ -1798,7 +1875,7 @@ fn du_walk(n: u64) -> unit needs { native, fs, stdout, stderr } {
             let relative = if cell(24) == 1 {
                 true
             } else {
-                if wrap_sub(limit, next) >= 64 && cell(26) == 74096 && packed_get(next) != 4
+                if wrap_sub(limit, next) >= 64 && cell(5124) <= 8 && packed_get(next) != 4
                     && (path_len > 32 || cell(23) > 3 || !du_short_run(next)) {
                     let stopped = packed_set(wrap_add(49152, path_len), 0);
                     let path = if cell(frame) == 0 { 49152 } else { cell(61) };
@@ -1898,6 +1975,7 @@ fn du_list() -> unit needs { native, fs, stdin, stdout, stderr } {
 
 fn main() -> unit needs { native, fs, args, stdout, stderr, stdin, env } {
     du_options();
+    if cell(26) != 74096 { du_fixed_suffix() };
     // Batch below the last visible leaf depth, including under -a -d N.
     // Keep individual accounting for timestamps, device checks and walks
     // that may revisit singly linked leaves. Check hard links unless -l.

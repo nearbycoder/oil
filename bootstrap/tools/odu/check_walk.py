@@ -288,6 +288,32 @@ def glob_retries(root):
     compare(folder, "-aSkc", "--exclude=*//sub/*.r?", "abc//sub/", "linked")
 
 
+def packed_suffixes(root):
+    base = root / "packed-suffix"
+    folder = base / "sub"
+    folder.mkdir(parents=True)
+    for name in ("a", "x.rs", "x.rb", "y.r?", "ab.r\udcff", "z.rust", "12345678",
+                 "123456789", "m" * 250 + ".rs", "stay"):
+        (folder / name).write_bytes(b"x" * len(name))
+    (base / "keep").hardlink_to(folder / "x.rs")
+    (base / "drop.rs").mkdir()
+    (base / "drop.rs" / "nested").write_bytes(b"hidden")
+    (base / "link.rb").symlink_to("missing")
+    # Check masks of one to eight bytes, longer fallback, escaped literals
+    # and suffixes spanning the slash before a short basename.
+    for pattern in ("*a", "*?s", "*.r?", "*?.r?", "*b/a", "*b?a", "*ub?x.rs",
+                    "*1234567?", "*12345678?", r"*.r\?", "*r\udcff", "*[xy].rs"):
+        compare(root, "-a0bc", "--exclude=" + pattern, "packed-suffix", limited=True)
+    compare(root, "-skl", "--exclude=*.r?", "packed-suffix", limited=True)
+    compare(root, "-aLc", "--exclude=*.r?", "--time", "--time-style=full-iso",
+            "packed-suffix", limited=True)
+    compare(base, "-aSbc", "--exclude=*.r?", "--files0-from=-",
+            stdin=b"sub//\0keep\0.\0", limited=True)
+    compare(base, "-aSbc", "-X-", ".", stdin=b"*.r?\n", limited=True)
+    # The original scan was nonempty even when compaction removes all names.
+    compare(base, "-Labcl", "--exclude=*nest??", "drop.rs///", limited=True)
+
+
 def lab_cases():
     sys.path.insert(0, str(REPO / "bench"))
     from fixtures import prepare
@@ -708,6 +734,7 @@ if __name__ == "__main__":
         pattern_records(Path(tmp))
         suffix_patterns(Path(tmp))
         glob_retries(Path(tmp))
+        packed_suffixes(Path(tmp))
         collating_symbols(Path(tmp))
         options(Path(tmp))
         deep(Path(tmp))

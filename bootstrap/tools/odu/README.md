@@ -52,8 +52,9 @@ the operand prefix after skipping leading `./` and counts extra separators
 conservatively. Parents deeper than three levels (including the root) or
 longer than 32 path bytes skip this lookahead because repeated path
 resolution can cost more.
-Short tails under 64 bytes, exclusion filters and failed handle selections
-also use full paths. Each entry still receives a metadata lookup before
+Short tails under 64 bytes, filters requiring full-path matching and failed
+handle selections also use full paths. Each retained entry still receives
+a metadata lookup before
 accounting. The directory type hint only guides selection of the lookup
 method. Descendant lookups skip redundant leading `./` components using
 one offset per operand. Output, diagnostics, exclusions and path limits
@@ -116,6 +117,14 @@ match attempt. Other patterns start at the original path or after a run of
 slashes. When a star precedes a literal byte, the matcher searches for
 that byte before retrying. It still checks overlapping candidates and
 tries every position before a class, escape or another wildcard.
+
+With a single exclusion such as `--exclude='*.r?'`, the walker can filter
+the packed listing before looking up siblings. It handles a leading star
+followed by one to eight literal bytes or single-byte wildcards. It checks
+the suffix with one masked word and keeps the original order of surviving
+entries. Short names use the parent path as well, since a suffix can span
+slashes. This leaves directory-relative metadata lookups available. Other
+patterns and combinations keep the full-path matcher.
 
 `--time` prints each modification timestamp and tracks the latest value
 in directory subtotals and the overall total. `--time=access` selects
