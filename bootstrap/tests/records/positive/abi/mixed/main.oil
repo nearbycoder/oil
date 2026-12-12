@@ -1,0 +1,35 @@
+record Header(kind: u64, valid: bool, size: u64);
+record Chunk(a: u64, b: u64, c: u64, d: u64, e: u64);
+fn show(chunk: Chunk) -> unit needs { stdout } {
+    print(chunk.a);
+    print(chunk.b);
+    print(chunk.c);
+    print(chunk.d);
+    print(chunk.e)
+}
+
+// The last scalar occupies slot 16 after the two five-word arguments.
+fn inspect(first: u64, head: Header, marked: bool, left: Chunk, right: Chunk, last: u64[16..=17]) -> unit needs { stdout } {
+    print(first);
+    print(head.kind);
+    print(if head.valid {
+        3
+    } else {
+        0
+    });
+    print(head.size);
+    print(if marked {
+        0
+    } else {
+        5
+    });
+    show(left);
+    show(right);
+    print(last)
+}
+
+fn main() -> unit needs { stdout } {
+    let header = Header(2, true, 4);
+    let left = Chunk(6, 7, 8, 9, 10);
+    inspect(1, header, false, left, Chunk(11, 12, 13, 14, 15), 16)
+}

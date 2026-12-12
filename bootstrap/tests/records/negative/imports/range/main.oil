@@ -1,0 +1,4 @@
+use level;
+fn main() -> unit needs { stdout } {
+    print(high().amount)
+}

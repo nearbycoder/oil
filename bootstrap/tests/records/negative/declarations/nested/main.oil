@@ -1,0 +1,4 @@
+record Point(x: u64, y: u64);
+record Line(start: Point, end: Point);
+fn main() -> unit {
+}

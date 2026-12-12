@@ -1,0 +1,4 @@
+record Ratio(n: u64, d: u64[1..=100]);
+fn main() -> unit {
+    let ratio = Ratio(16, 101);
+}

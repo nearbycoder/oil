@@ -1,0 +1,9 @@
+record Width(value: u64);
+record Height(value: u64);
+fn pixels(width: Width) -> u64 {
+    width.value
+}
+
+fn main() -> unit {
+    let n = pixels(Height(4));
+}

@@ -1,0 +1,4 @@
+record Width(value: u64);
+fn main() -> unit {
+    let n: u64 = Width(4);
+}

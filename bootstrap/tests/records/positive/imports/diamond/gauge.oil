@@ -1,0 +1,4 @@
+record Gauge(value: u64[0..=100], ready: bool);
+fn initial() -> Gauge {
+    Gauge(23, false)
+}

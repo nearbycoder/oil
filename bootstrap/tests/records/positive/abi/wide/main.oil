@@ -1,0 +1,32 @@
+record Block(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64, h: u64);
+fn rotate(x: Block) -> Block {
+    Block(x.b, x.c, x.d, x.e, x.f, x.g, x.h, x.a)
+}
+
+fn interleave(x: Block, y: Block) -> Block {
+    let shifted = rotate(y);
+    Block(x.a, shifted.a, x.c, shifted.c, x.e, shifted.e, x.g, shifted.g)
+}
+
+fn show(x: Block) -> unit needs { stdout } {
+    print(x.a);
+    print(x.b);
+    print(x.c);
+    print(x.d);
+    print(x.e);
+    print(x.f);
+    print(x.g);
+    print(x.h)
+}
+
+fn main() -> unit needs { stdout } {
+    let low = Block(1, 2, 3, 4, 5, 6, 7, 8);
+    let high = Block(9, 10, 11, 12, 13, 14, 15, 18446744073709551615);
+    // The first eight-word argument must survive evaluation of the second.
+    let evens = interleave(rotate(low), rotate(rotate(high)));
+    let odds = interleave(rotate(rotate(low)), rotate(high));
+    show(odds);
+    show(evens);
+    print(low.a);
+    print(high.h)
+}

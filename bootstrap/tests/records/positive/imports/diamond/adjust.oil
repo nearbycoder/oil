@@ -1,0 +1,4 @@
+use gauge;
+fn adjust(g: Gauge) -> Gauge {
+    Gauge(100 - g.value, true)
+}

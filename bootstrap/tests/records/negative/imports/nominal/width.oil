@@ -1,0 +1,4 @@
+record Width(value: u64);
+fn measure(w: Width) -> u64 {
+    w.value
+}

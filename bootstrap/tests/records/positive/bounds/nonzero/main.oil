@@ -1,0 +1,20 @@
+record Ratio(n: u64[18446744073709551615..=18446744073709551615], d: u64[1..=255]);
+fn reflect(r: Ratio) -> Ratio {
+    Ratio(r.n, 256 - r.d)
+}
+
+fn divisor(r: Ratio) -> u64[1..=255] {
+    r.d
+}
+
+fn quotient(r: Ratio) -> u64 {
+    r.n / divisor(r)
+}
+
+fn main() -> unit needs { stdout } {
+    let first = Ratio(18446744073709551615, 1);
+    let last = reflect(first);
+    print(quotient(first));
+    print(quotient(last));
+    print(reflect(last).d)
+}

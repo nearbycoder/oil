@@ -1,0 +1,26 @@
+record Choice(tag: u64, active: bool);
+fn probe(tag: u64, active: bool) -> Choice needs { stdout } {
+    write(tag);
+    Choice(tag, active)
+}
+
+fn choose(flag: bool) -> Choice needs { stdout } {
+    if probe(1, flag).active && probe(2, true).active {
+        probe(3, true)
+    } else {
+        probe(4, false)
+    }
+}
+
+fn inspect(flag: bool) -> unit needs { stdout } {
+    let selected = choose(flag);
+    if selected.active || probe(5, true).active {
+        write("=");
+        print(selected.tag)
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    inspect(true);
+    inspect(false)
+}

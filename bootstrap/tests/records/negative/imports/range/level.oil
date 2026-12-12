@@ -1,0 +1,4 @@
+record Level(amount: u64[1..=8]);
+fn high() -> Level {
+    Level(9)
+}

@@ -1,0 +1,22 @@
+// The same field names occupy different slots in the two record types.
+record Reading(id: u64, valid: bool, value: u64,);
+record Entry(value: u64, id: u64, valid: bool);
+fn main() -> unit needs { stdout } {
+    let sample = Reading(17, true, 93,);
+    let copy: Reading = sample;
+    let next: Entry = Entry(copy.id, copy.value, !copy.valid);
+    print(next.id);
+    print(next.value);
+    print(if next.valid {
+        1
+    } else {
+        0
+    });
+    print(sample.id);
+    print(sample.value);
+    print(if sample.valid {
+        1
+    } else {
+        0
+    })
+}

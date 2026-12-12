@@ -1,0 +1,15 @@
+record Count(taken: u64, skipped: u64);
+fn main() -> unit needs { stdout } {
+    // Project a fold result directly. Its body calls a later declaration.
+    print((fold i in range(7) with count = Count(0, 0) {
+        step(count, i % 3 == 0)
+    }).taken)
+}
+
+fn step(count: Count, take: bool) -> Count {
+    if take {
+        Count(wrap_add(count.taken, 1), count.skipped)
+    } else {
+        Count(count.taken, wrap_add(count.skipped, 1))
+    }
+}

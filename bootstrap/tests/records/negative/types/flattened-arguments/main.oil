@@ -1,0 +1,8 @@
+record Point(x: u64, y: u64);
+fn first(p: Point) -> u64 {
+    p.x
+}
+
+fn main() -> unit {
+    let n = first(3, 4);
+}

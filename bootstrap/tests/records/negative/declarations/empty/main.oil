@@ -1,0 +1,3 @@
+record Empty();
+fn main() -> unit {
+}

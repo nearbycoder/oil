@@ -1,0 +1,3 @@
+record Marker(value: unit);
+fn main() -> unit {
+}

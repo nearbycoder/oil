@@ -1,0 +1,14 @@
+use sample;
+record Label(code: u64, active: bool);
+fn label(s: Sample) -> Label {
+    Label(s.code, !s.active)
+}
+
+fn main() -> unit needs { stdout } {
+    let item = label(sample(481));
+    if item.active {
+        print("unexpected")
+    } else {
+        print(item.code)
+    }
+}

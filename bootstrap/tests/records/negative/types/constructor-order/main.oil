@@ -1,0 +1,4 @@
+record Sample(value: u64, valid: bool);
+fn main() -> unit {
+    let sample = Sample(true, 42);
+}

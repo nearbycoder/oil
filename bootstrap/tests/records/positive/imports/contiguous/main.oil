@@ -1,0 +1,8 @@
+use point;
+use offset;
+fn main() -> unit needs { stdout } {
+    let point = Point(90, 10);
+    let moved = translate(point.x, point.y, Offset(7, 13));
+    print(moved.x);
+    print(moved.y)
+}

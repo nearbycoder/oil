@@ -1,0 +1,18 @@
+record Six(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64[1..=16]);
+record Seven(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64[1..=16], g: u64);
+fn append(x: Six, tail: u64) -> Seven {
+    Seven(x.a, x.b, x.c, x.d, x.e, x.f, tail)
+}
+
+fn prefix(x: Seven) -> Six {
+    Six(x.a, x.b, x.c, x.d, x.e, x.f)
+}
+
+fn main() -> unit needs { stdout } {
+    let start = Six(11, 22, 33, 44, 55, 7);
+    let full = append(start, 77);
+    // Keep the left operand while the right call returns six more words.
+    print(append(start, 84).g / prefix(full).f);
+    print(append(prefix(full), full.g).e);
+    print(prefix(append(start, 99)).a)
+}

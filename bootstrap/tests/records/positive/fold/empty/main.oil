@@ -1,0 +1,24 @@
+record Marker(offset: u64, active: bool, width: u64[1..=8]);
+fn limit() -> u64 needs { stdout } {
+    print("limit");
+    0
+}
+
+fn initial() -> Marker needs { stdout } {
+    print("initial");
+    Marker(700, true, 8)
+}
+
+fn main() -> unit needs { stdout } {
+    let last = fold i in range(limit()) with state = initial() {
+        print(i);
+        Marker(i, false, 1)
+    };
+    print(last.offset);
+    print(if last.active {
+        1
+    } else {
+        0
+    });
+    print(last.width)
+}

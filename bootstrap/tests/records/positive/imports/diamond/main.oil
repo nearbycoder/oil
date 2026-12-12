@@ -1,0 +1,8 @@
+use adjust;
+use display;
+use gauge;
+fn main() -> unit needs { stdout } {
+    print(shown(initial()));
+    print(shown(adjust(initial())));
+    print(adjust(Gauge(60, false)).value)
+}

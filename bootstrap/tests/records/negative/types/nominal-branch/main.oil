@@ -1,0 +1,9 @@
+record Width(value: u64);
+record Height(value: u64);
+fn main() -> unit {
+    let size = if true {
+        Width(3)
+    } else {
+        Height(4)
+    };
+}

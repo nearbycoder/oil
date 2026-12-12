@@ -1,0 +1,4 @@
+record Point(x: u64);
+record Point(y: bool);
+fn main() -> unit {
+}

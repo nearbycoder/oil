@@ -1,0 +1,8 @@
+record Port(number: u64[1..=65535]);
+fn port(value: u64) -> Port {
+    Port(value)
+}
+
+fn main() -> unit {
+    let service = port(443);
+}

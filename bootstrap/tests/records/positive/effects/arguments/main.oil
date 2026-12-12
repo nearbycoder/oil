@@ -1,0 +1,30 @@
+record Pair(first: u64, second: u64);
+fn mark(digit: u64) -> u64 needs { stdout } {
+    write(digit);
+    digit
+}
+
+fn make(a: u64, b: u64) -> Pair needs { stdout } {
+    write("(");
+    let pair = Pair(mark(a), mark(b));
+    write(")");
+    pair
+}
+
+fn join(left: Pair, middle: u64, right: Pair) -> Pair needs { stdout } {
+    write(">");
+    write(left.second);
+    write(middle);
+    write(right.first);
+    write("=");
+    Pair(right.second, left.first)
+}
+
+fn main() -> unit needs { stdout } {
+    // Even the field discarded by a projection must run its effect.
+    print(Pair(mark(1), mark(2)).first);
+    print(make(3, 4).second);
+    let pair = join(make(5, 6), mark(7), make(8, 9));
+    write(pair.first);
+    print(pair.second)
+}

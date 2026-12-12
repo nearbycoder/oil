@@ -1,0 +1,5 @@
+use width;
+record Height(value: u64);
+fn main() -> unit needs { stdout } {
+    print(measure(Height(12)))
+}

@@ -1,0 +1,34 @@
+record Pair(first: u64, second: u64, turn: bool, weight: u64[1..=3]);
+fn rotate(p: Pair, delta: u64) -> Pair {
+    Pair(p.second, wrap_add(p.first, delta), false, 3)
+}
+
+fn advance(start: Pair, count: u64) -> Pair {
+    fold i in range(count) with p = start {
+        let delta = wrap_add(i, p.weight);
+        if p.turn {
+            rotate(p, delta)
+        } else {
+            // Both fields must read the previous iteration's pair.
+            Pair(wrap_add(p.second, delta), p.first, true, 1)
+        }
+    }
+}
+
+fn show(p: Pair) -> unit needs { stdout } {
+    print(p.first);
+    print(p.second);
+    print(if p.turn {
+        1
+    } else {
+        0
+    });
+    print(p.weight)
+}
+
+fn main() -> unit needs { stdout } {
+    let start = Pair(11, 31, true, 1);
+    show(advance(start, 5));
+    show(advance(start, 6));
+    show(start)
+}

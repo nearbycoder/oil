@@ -1,0 +1,4 @@
+use size;
+record Size(width: u64);
+fn main() -> unit {
+}

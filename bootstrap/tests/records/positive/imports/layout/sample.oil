@@ -1,0 +1,4 @@
+record Sample(active: bool, code: u64);
+fn sample(code: u64) -> Sample {
+    Sample(true, code)
+}

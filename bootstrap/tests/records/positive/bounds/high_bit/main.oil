@@ -1,0 +1,29 @@
+record Word(raw: u64, high: bool, low: u64[0..=9223372036854775807]);
+fn split(raw: u64) -> Word {
+    if raw >= 9223372036854775808 {
+        Word(raw, true, raw - 9223372036854775808)
+    } else {
+        Word(raw, false, raw)
+    }
+}
+
+fn join(word: Word) -> u64 {
+    if word.high {
+        word.low + 9223372036854775808
+    } else {
+        word.low
+    }
+}
+
+fn report(word: Word) -> unit needs { stdout } {
+    print(word.raw);
+    print(word.low);
+    print(join(word))
+}
+
+fn main() -> unit needs { stdout } {
+    report(split(0));
+    report(split(9223372036854775807));
+    report(split(9223372036854775808));
+    report(split(18446744073709551615))
+}

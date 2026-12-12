@@ -1,0 +1,3 @@
+fn Size(width: u64) -> u64 {
+    width
+}

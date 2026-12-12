@@ -1,0 +1,4 @@
+use counter;
+record Counter(value: u64);
+fn main() -> unit {
+}

@@ -1,0 +1,8 @@
+use gauge;
+fn shown(g: Gauge) -> u64[0..=100] {
+    if g.ready {
+        g.value
+    } else {
+        0
+    }
+}

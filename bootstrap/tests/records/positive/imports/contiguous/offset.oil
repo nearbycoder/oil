@@ -1,0 +1,5 @@
+record Offset(dx: u64[0..=20], dy: u64[0..=20]);
+record Position(x: u64[0..=120], y: u64[0..=120]);
+fn translate(x: u64[0..=100], y: u64[0..=100], delta: Offset) -> Position {
+    Position(x + delta.dx, y + delta.dy)
+}

@@ -1,0 +1,4 @@
+record Counter(value: u64);
+fn reset() -> Counter {
+    Counter(0)
+}

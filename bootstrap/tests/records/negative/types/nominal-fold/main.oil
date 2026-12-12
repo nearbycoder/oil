@@ -1,0 +1,7 @@
+record Width(value: u64);
+record Height(value: u64);
+fn main() -> unit {
+    let size = fold i in range(2) with state = Width(3) {
+        Height(state.value)
+    };
+}

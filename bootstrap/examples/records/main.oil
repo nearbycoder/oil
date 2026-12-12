@@ -1,0 +1,26 @@
+use booking;
+fn report(plan: Manifest) -> unit needs { stdout } {
+    if plan.valid {
+        write("Booked passengers  ");
+        print(plan.booked);
+        write("Waiting passengers ");
+        print(plan.waiting);
+        write("Seats available    ");
+        print(24 - plan.booked)
+    } else {
+        print("Use one digit from 1 to 9 per party.")
+    }
+}
+
+fn main() -> unit needs { args, stdout } {
+    if argc() > 1 {
+        print("Pass all party sizes in one argument.")
+    } else {
+        let requests = if argc() == 0 {
+            "87564"
+        } else {
+            arg(0)
+        };
+        report(book(requests))
+    }
+}

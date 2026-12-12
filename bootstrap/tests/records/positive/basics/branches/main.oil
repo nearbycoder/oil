@@ -1,0 +1,29 @@
+record Switch(enabled: bool);
+record Choice(code: u64, ready: bool);
+fn choose(mode: Switch) -> Choice {
+    if mode.enabled {
+        let local = Choice(41, true);
+        local
+    } else {
+        Choice(73, false)
+    }
+}
+
+fn select(first: bool) -> u64 {
+    (if first {
+        choose(Switch(true))
+    } else {
+        Choice(29, false)
+    }).code
+}
+
+fn main() -> unit needs { stdout } {
+    print(select(Switch(true).enabled));
+    print(select(Switch(false).enabled));
+    print(choose(Switch(false),).code);
+    print(if choose(Switch(true)).ready && !choose(Switch(false)).ready {
+        1
+    } else {
+        0
+    })
+}
