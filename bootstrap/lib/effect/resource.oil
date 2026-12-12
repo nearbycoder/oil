@@ -1,0 +1,58 @@
+// Call after successful acquisition. Evaluate both actions exactly once.
+// Keep a primary failure, otherwise report release failure before success.
+fn fx_finally(body: result, release: result) -> result {
+    match body {
+        ok(value) {
+            match release {
+                ok(ignored) { ok(value) }
+                err(code) { err(code) }
+            }
+        }
+        err(code) { err(code) }
+    }
+}
+
+// One cell tracks ownership of the runtime's single saved stdin slot.
+// Bit 63 means active, bits 22..62 count generations, low 22 are the address.
+fn _fx_input_valid(h: u64) -> bool needs { native } {
+    h <= 9223372036854775807 && cell(h & 4194303) == (h | 9223372036854775808)
+}
+
+// Usable as a handler with the file path supplied as its service.
+fn fx_input_open(start: u64, path: bytes) -> result needs { native, fs, stdin } {
+    if start >= 4194304 { err(22) } else {
+        match stdin_save() {
+            ok(saved) {
+                match redirect_input(path) {
+                    ok(opened) {
+                        let generation = wrap_add(cell(start) / 4194304, 1) & 2199023255551;
+                        let h = (generation * 4194304) | (start & 4194303);
+                        let marked = put_cell(start, h | 9223372036854775808);
+                        ok(h)
+                    }
+                    err(code) { fx_finally(err(code), stdin_restore()) }
+                }
+            }
+            err(code) { err(code) }
+        }
+    }
+}
+
+// The destination counts packed bytes. Reject aliasing the ownership cell
+// before consuming input. As with packed_read, a short read is allowed.
+fn fx_input_read(h: u64, dest: u64, count: u64) -> result needs { native, stdin } {
+    if !_fx_input_valid(h) { err(9) } else {
+        let guard = (h & 4194303) * 8;
+        if dest >= 33554432 || count == 0 || count > sat_sub(33554432, dest) ||
+           (dest < guard + 8 && wrap_add(dest, count) > guard) { err(22) } else {
+            packed_read(dest, count)
+        }
+    }
+}
+
+fn fx_input_close(h: u64, body: result) -> result needs { native, fs, stdin } {
+    if !_fx_input_valid(h) { err(9) } else {
+        let released = put_cell(h & 4194303, h);
+        fx_finally(body, stdin_restore())
+    }
+}

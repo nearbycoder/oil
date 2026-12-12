@@ -138,3 +138,46 @@ duplicate completion gives `err(116)` without changing the job.
 See [test_live](tests/retry.oil) for a plan that succeeds on the third
 attempt. The application controls the clock, waiting and dispatch.
 There are no background workers or implicit retries.
+
+## Finalization and scoped file input
+
+[resource.oil](resource.oil) works alone. `fx_finally(body, release)` is a
+pure result combiner. It preserves the body's failure, reports a release
+failure after success, or returns the body's success value. Both arguments
+are evaluated. Acquire first, then perform the body, then release in the
+successful acquisition arm. An `and_then` release handler would skip
+cleanup when the body fails.
+
+For streaming a file without losing the caller's stdin position, pass a
+path as the service for `fx_input_open(start, path)`. It saves stdin
+before redirecting it and restores it on a failed redirect. On a
+successful open, keep the returned handle and call
+`fx_input_close(handle, body)` once, even on a failed or cancelled body.
+Opening and closing require `native, fs, stdin`. A nested open returns
+`err(16)`. The runtime has a single saved descriptor. Leave it under
+this module's control until close. No finalizer runs on process exit.
+
+```oil
+fn first_block(path: bytes) -> result needs { native, fs, stdin } {
+    match run(defer(fx_input_open, 0), path) {
+        ok(h) {
+            let body = fx_input_read(h, 8, 4096);
+            fx_input_close(h, body)
+        }
+        err(code) { err(code) }
+    }
+}
+```
+
+* Reserve one cell at `start`. `fx_input_read(h, dest, count)` needs
+  `native, stdin`. Its range counts packed bytes and must have positive
+  length. Read counts may be short. Zero means EOF. A range outside
+  the workspace or overlapping the ownership cell gives `err(22)`
+  before reading. Other I/O errors propagate as Linux errno values.
+* Invalid, closed and stale input handles give `err(9)`. The generation
+  counter wraps after 2^41 successful opens on that cell. Keep the cell
+  intact between opens for stale-handle detection. These checks assume
+  trusted callers and exclusive ownership of the cell and descriptors.
+* The [resource tests](tests/resource.oil) read binary data, reject
+  overlapping buffers and reopen a slot, checking stdin position after
+  success, acquisition failure and a failing body.

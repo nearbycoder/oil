@@ -13,6 +13,7 @@ sources=(failure.oil)
 
 verify() {
     local name=$1 target binary source=${2:-tests/$1.oil}
+    local input=${3:-/dev/null}
     local -a run
     for target in "$host" "$guest"; do
         binary="$d/$name-$target"
@@ -25,7 +26,7 @@ verify() {
             echo "Built $name for $guest. Set the guest emulator path to run it."
             continue
         fi
-        "${run[@]}" </dev/null >"$d/output"
+        "${run[@]}" "${@:4}" <"$input" >"$d/output"
         cmp /dev/null "$d/output"
         echo "Verified effect $name on $target"
     done
@@ -53,3 +54,10 @@ verify schedule "$d/schedule.oil"
 sources+=(retry.oil)
 verify retry
 reject_effect 'fn main()->unit{let r=fx_next(1,0);}'
+
+sources+=(resource.oil)
+printf '\0\377\nP' >"$d/file"
+printf abcd >"$d/input"
+verify resource tests/resource.oil "$d/input" "$d/file" "$d/missing"
+reject_effect 'fn main()->unit needs{native,fs}{let r=run(defer(fx_input_open,0),"a");}'
+reject_effect 'fn main()->unit needs{native,stdin}{let r=fx_input_close(1,ok(0));}'

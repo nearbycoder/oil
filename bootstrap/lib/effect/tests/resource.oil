@@ -1,0 +1,48 @@
+fn fail_read(h: u64, n: u64) -> result needs { native, stdin } {
+    match fx_input_read(h, 0, n) {
+        ok(count) { err(77) }
+        err(code) { err(code) }
+    }
+}
+
+fn main() -> unit needs { args, native, fs, stdin } {
+    expect(fx_finally(ok(0), ok(33)), 0);
+    reject(fx_finally(ok(8), err(19)), 19);
+    reject(fx_finally(err(2), ok(0)), 2);
+    reject(fx_finally(err(2), err(19)), 2);
+    let open = defer(fx_input_open, 1);
+    let path = arg(0);
+    let missing = arg(1);
+    expect_value(read_byte(), 97);
+    reject(fx_input_open(4194304, path), 22);
+    reject(run(open, missing), 2);
+    expect_value(read_byte(), 98);
+    let a = success(run(open, path));
+    reject(fx_input_open(100, path), 16);
+    reject(fx_input_read(a, 7, 2), 22);
+    reject(fx_input_read(a, 15, 1), 22);
+    reject(fx_input_read(a, 8, 8), 22);
+    reject(fx_input_read(a, 0, 0), 22);
+    reject(fx_input_read(a, 33554431, 2), 22);
+    reject(fx_input_read(a, 18446744073709551615, 1), 22);
+    expect(fx_input_read(a, 0, 8), 4);
+    expect_value(packed_get(0), 0);
+    expect_value(packed_get(1), 255);
+    expect_value(packed_get(2), 10);
+    expect_value(packed_get(3), 80);
+    expect(fx_input_read(a, 16, 1), 0);
+    expect(fx_input_close(a, ok(4)), 4);
+    reject(fx_input_close(a, ok(4)), 9);
+    reject(fx_input_read(a, 16, 1), 9);
+    expect_value(read_byte(), 99);
+    let b = success(run(open, path));
+    reject(fx_input_close(a, ok(4)), 9);
+    reject(fx_input_read(a, 16, 1), 9);
+    reject(fx_input_close(b, run(defer(fail_read, b), 2)), 77);
+    expect_value(read_byte(), 100);
+    let edge = success(fx_input_open(4194303, path));
+    reject(fx_input_read(edge, 33554431, 1), 22);
+    expect(fx_input_read(edge, 33554423, 1), 1);
+    expect(fx_input_close(edge, ok(3)), 3);
+    expect_value(read_byte(), 256)
+}
