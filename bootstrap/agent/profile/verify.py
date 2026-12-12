@@ -51,7 +51,7 @@ def verify(binary, language, emulator=None):
     types = sorted({row["returns"] for row in rows})
     for ret in types:
         query("returns", ret, matches=[row for row in rows if row["returns"] == ret])
-    for ret in ("", "u", "U64", "result<u64,u64>", "unknown"):
+    for ret in ("", "u", "U64", "result<u64,u64>", "result<option<bool>,u64>", "unknown"):
         query("returns", ret, error="unknown_type")
 
     filters = {tuple(row["needs"]) for row in rows} | {(cap,) for cap in caps}
@@ -63,7 +63,7 @@ def verify(binary, language, emulator=None):
             query("requires", *effects, matches=[r for r in rows if set(r["needs"]) >= selected])
 
     for name in ("", "ok", "err", "range", "defer", "print2", "PRINT", "packed_", '"\\\n', b"\xff",
-                 "const", "array_get", "array_with", "array_set", "protocol"):
+                 "const", "array_get", "array_with", "array_set", "protocol", "option", "some", "none"):
         query("lookup", name, error="unknown_name")
     for mode in ("requires", "allows"):
         query(mode, "fs", "unknown", error="unknown_effect")

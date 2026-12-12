@@ -65,7 +65,32 @@
         "typed": true,
         "maxPayloadWords": 7,
         "arraySuccessRequiresError": "u64",
-        "arrayError": false
+        "arrayError": false,
+        "optionError": false,
+        "optionSuccess": {
+          "syntax": "result<option<T>, u64>",
+          "payloadTypes": ["u64", "bool", "bytes"],
+          "requiresError": "u64",
+          "functionTypeParameter": false,
+          "nestedOptions": false,
+          "nestedResults": false,
+          "export": false,
+          "argumentWords": 2,
+          "localSlots": 3,
+          "maxArgumentWords": 16,
+          "maxLocalSlots": 64,
+          "tryBinds": "option<T>",
+          "examples": {
+            "states": {
+              "source": "fn show(r: result<option<bool>, u64>) -> unit needs { stdout } {\n    match r {\n        ok(item) {\n            match item {\n                some(b) { print(if b { \"on\" } else { \"off\" }) }\n                none { print(\"missing\") }\n            }\n        }\n        err(e) { print(e) }\n    }\n}\nfn main() -> unit needs { stdout } {\n    show(ok(some(false)));\n    show(ok(none));\n    show(err(42))\n}",
+              "stdout": "off\nmissing\n42\n"
+            },
+            "rangedError": {
+              "source": "fn read() -> result<option<u64>, u64[0..=18446744073709551615]> { ok(none) }\nfn main() -> unit {}",
+              "diagnostic": "invalid result payload type"
+            }
+          }
+        }
       },
       "fixedArrays": {
         "kind": "syntax",
@@ -93,7 +118,13 @@
     },
     "reference": {
       "genericRecords": null,
-      "result": {"bare": ["u64", "u64"], "typed": false, "maxPayloadWords": 1},
+      "result": {
+        "bare": ["u64", "u64"],
+        "typed": false,
+        "maxPayloadWords": 1,
+        "optionError": false,
+        "optionSuccess": null
+      },
       "fixedArrays": null
     }
   },

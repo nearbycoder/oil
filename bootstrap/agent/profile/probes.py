@@ -76,6 +76,12 @@ def record_limits(records):
     yield "generic-fifth", f"record R<{','.join(names)}>({fields});" + MAIN, "too many type parameters"
 
 
+def examples(prefix, entries):
+    for label, example in entries.items():
+        expected = example["stdout"].encode() if "stdout" in example else example["diagnostic"]
+        yield prefix + label, example["source"], expected
+
+
 def generics(profile, dialect, driver):
     # Concrete option fields also work in the reference compiler. Test function
     # syntax independently so a record parse error cannot mask the distinction.
@@ -97,9 +103,7 @@ def generics(profile, dialect, driver):
         yield "generic-option", box + MAIN, parse_error
         return
 
-    for label, example in records["optionFields"]["examples"].items():
-        expected = example["stdout"].encode() if "stdout" in example else example["diagnostic"]
-        yield "example-" + label, example["source"], expected
+    yield from examples("example-", records["optionFields"]["examples"])
     yield "plain-substitutions", *substitutions(records, False)
     yield "option-substitutions", *substitutions(records, True)
     yield from record_limits(records)
@@ -141,6 +145,61 @@ def generics(profile, dialect, driver):
         yield "generic-helper", path.read_text(), path.with_suffix(".out").read_bytes()
         for label, signature in [("abstract", "Box<T>"), ("standalone", "option<T>")]:
             yield label, box + f"fn f<T>(x:{signature})->unit{{}}" + MAIN, "invalid option payload type"
+
+
+def option_results(result, name, driver):
+    """Check direct option successes independently of record fields and oarray."""
+    cases = runpy.run_path(str(BOOT / "tests/result-option-cross/cases.py"))
+    spec = result["optionSuccess"]
+    if result["optionError"] is not False:
+        raise AssertionError(result)
+    if spec is None:
+        # The reference parser stops at the first '<' of the return type.
+        for kind, control, _ in cases["lookups"]():
+            yield "result-option-" + kind, cases["unwrap"](control), "expected '{', found '<'"
+        return
+
+    yield from examples("result-example-", spec["examples"])
+    direct = {}
+    for label, control, expected in cases["programs"]():
+        direct[label] = cases["unwrap"](control)
+        yield "result-option-" + label, direct[label], expected
+
+    # Match the advertised pairs to the independent lookup programs.
+    if set(spec["payloadTypes"]) != direct.keys() - {"flow", "slots"}:
+        raise AssertionError(spec["payloadTypes"])
+    if spec["syntax"] != f'result<{spec["tryBinds"]}, {spec["requiresError"]}>':
+        raise AssertionError(spec)
+    for kind in spec["payloadTypes"]:
+        pair = spec["syntax"].replace("T", kind)
+        if pair not in direct[kind]:
+            raise AssertionError((kind, pair))
+
+    # The slots case takes eight parameters, then adds 13 copies and a scalar.
+    if (spec["localSlots"] != spec["argumentWords"] + 1
+            or 8 * spec["argumentWords"] != spec["maxArgumentWords"]
+            or (8 + 13) * spec["localSlots"] + 1 != spec["maxLocalSlots"]):
+        raise AssertionError(spec)
+    for key in ("functionTypeParameter", "nestedOptions", "nestedResults", "export"):
+        if spec[key] is not False:
+            raise AssertionError(key)
+
+    family = "wasm" if name.startswith("wasm") else "pe" if name == "windows-x64" else "native"
+    for label, marked, message in cases["rejections"](family, direct):
+        before, after = marked.split("@")
+        yield "bad-result-option-" + label, before + after, message
+    for label, inner in [("signed", "i64"), ("unit", "unit"), ("record", "Row")]:
+        pair = spec["syntax"].replace("T", inner)
+        source = f"record Row(n:u64);fn f()->{pair}{{err(0)}}"
+        yield "bad-result-option-" + label, source + MAIN, "invalid option payload type"
+    for error in ("i64", "bytes", "slice"):
+        source = f"fn f()->result<option<bytes>,{error}>{{ok(none)}}"
+        yield "bad-result-error-" + error, source + MAIN, "invalid result payload type"
+    if driver["genericFunctions"]:
+        source = f'fn f<T>(x:T)->{spec["syntax"]}{{err(0)}}'
+        yield "result-option-abstract", source + MAIN, "invalid option payload type"
+        source = "fn f<T>(x:T)->result<option<bool>,T>{ok(none)}"
+        yield "result-error-abstract", source + MAIN, "invalid result payload type"
 
 
 def arrays(spec):
@@ -328,7 +387,8 @@ def exercise(profile, tmp, name, command, runner, target=None):
     strict = name in ("linux", "macos-arm64")
     magic = {"windows-x64": b"MZ", "macos-arm64": b"\xcf\xfa\xed\xfe"}
     accepted = rejected = 0
-    cases = chain(programs(profile["constants"], dialect, strict), generics(profile, dialect, driver))
+    cases = chain(programs(profile["constants"], dialect, strict), generics(profile, dialect, driver),
+                  option_results(dialect["result"], name, driver))
     if name == "linux":
         cases = chain(cases, lowering_programs(driver, work, runner, target))
     for label, text, expected in cases:

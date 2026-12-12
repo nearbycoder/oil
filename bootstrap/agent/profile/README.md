@@ -69,6 +69,43 @@ For Linux and Apple silicon, the argument arrays enable `--must-use` and
   types within its word limits. [oprotocol](../../tools/oprotocol/) specializes
   static protocols. Pass the transformed source to the Linux compiler.
 
+## Results with an optional value
+
+Read `result.optionSuccess` from the selected dialect. This query extracts
+a Linux example that prints `off`, `missing` and the error code `42` on
+separate lines.
+
+```sh
+"$profile" language | jq -r '.dialects[.drivers.linux.dialect].result.optionSuccess.examples.states.source'
+```
+
+Linux, Apple silicon, Windows and both Wasm modes support three
+[direct option successes](../../tests/result-option-cross/) in internal
+calls.
+
+* `result<option<u64>, u64>`
+* `result<option<bool>, u64>`
+* `result<option<bytes>, u64>`
+
+Substitute a concrete `payloadTypes` entry for `T` in `syntax` and
+`tryBinds`. A function type parameter, nested option or nested result
+cannot fill that position. `requiresError` means plain `u64`. Even a
+range covering all unsigned values is invalid. `result.optionError`
+is false on every driver. These pairs cannot cross an export boundary.
+The Rust reference dialect has `optionSuccess: null`. It accepts
+concrete option fields and bare numeric results separately.
+
+A parameter, return type or local annotation supplies the expected pair
+for `ok(none)`. For example, write `let r: result<option<bool>, u64> = ok(none);`.
+Both `ok(item)` in a match and `let item = try r;` bind the whole option.
+Only `err(code)` propagates through `try`. Match `item` again to distinguish
+`none` from `some(false)`, `some(0)` or `some("")`.
+
+Each parameter uses two of the 16 argument words for the value and
+option tag. The outer result tag brings the cost to three of 64 live
+slots, even on error. [Eight parameters](../../tests/result-options/),
+13 more result bindings and one scalar fill those slots.
+
 ## Generic records and option fields
 
 Read `genericRecords` from the dialect and `genericFunctions` from the
@@ -161,7 +198,7 @@ return `usage`. All errors use the same format and exit 2.
 
 After updating either JSON file, run `python3 bootstrap/agent/profile/generate.py`
 and rebuild the executable. To check freshness and test the CLI without
-changing the sources, use Python 3 and the host seed.
+changing the sources, use Python 3.9+ and the host seed.
 
 ```sh
 python3 bootstrap/agent/generate.py --check
@@ -181,8 +218,22 @@ It reads back every field for all 256 plain and 81 optional four-parameter
 substitutions and checks one word beyond each layout limit. Separate
 probes exercise concrete options and generic function syntax on each driver.
 
+The [optional result cases](../../tests/result-option-cross/) exercise all
+three payloads, full-width misses, `try`, folds and both slot limits through
+the same driver arguments. The verifier checks the rejection messages for
+invalid pairs, constructors, bindings and exports. Rust must reject each
+typed lookup at the opening `<` of the result type.
+
 Cross-compilers check sources and build PE and Mach-O images on Linux.
 The verifier does not execute those images. Node, when available, runs
 both Wasm modes. The Rust probes use `target/release/oil` when present
 and require a native C toolchain. To require them explicitly, pass
-`--rust PATH` after the seed argument.
+`--rust PATH` after the seed argument. With the locked dependencies
+cached locally, build and test the reference CLI offline on Linux x64.
+
+```sh
+work=$(mktemp -d)
+cargo build --locked --offline --release --bin oil --target-dir "$work/target"
+python3 -IB bootstrap/agent/profile/verify.py bootstrap/seeds/oil-linux-x64 \
+    --rust "$work/target/release/oil"
+```
