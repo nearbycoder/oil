@@ -204,10 +204,11 @@ fn regex_posix(code: u64, scalar: u64, insensitive: bool) -> bool needs { native
 
 fn regex_property_matches(code: u64, c: u64, insensitive: bool) -> bool needs { native } {
     let k = code & 65535;
-    let yes = (k == 1024 && utf8_is_greek(c)) || (k == 1025 && regex_case(c, insensitive) < 128) ||
+    let yes = (k >= 32768 && utf8_category_matches(c, k & 32767)) ||
+        (k == 1024 && utf8_is_greek(c)) || (k == 1025 && regex_case(c, insensitive) < 128) ||
         (k == 1026 && utf8_is_alphabetic(c)) || (k == 1027 && utf8_is_uppercase(c)) ||
         (k == 1028 && utf8_is_lowercase(c)) || (k == 1029 && utf8_is_whitespace(c)) ||
-        (k == 1030 && utf8_is_word(c)) || k == 1031 || (k == 1032 && utf8_is_letter(c)) ||
+        k == 1031 || (k == 1032 && utf8_is_letter(c)) ||
         (k == 1033 && utf8_is_mark(c)) || (k == 1034 && utf8_is_decimal(c)) ||
         (k == 1035 && (c == 8204 || c == 8205));
     yes != ((code & 65536) != 0)
@@ -484,6 +485,93 @@ fn regex_label(start: u64, end: u64, name: bytes) -> bool needs { native } {
     matched == len(name)
 }
 
+// Category tags use the high-byte-first ASCII codes consumed by the
+// shared Unicode classifier. Accept the aliases in category.aliases.
+fn regex_category(start: u64, end: u64) -> u64 needs { native } {
+    regex_set(109, 0);
+    if regex_label(start, end, "c") ||
+       regex_label(start, end, "other") { regex_set(109, 67) };
+    if regex_label(start, end, "cc") ||
+       regex_label(start, end, "control") ||
+       regex_label(start, end, "cntrl") { regex_set(109, 17251) };
+    if regex_label(start, end, "cf") ||
+       regex_label(start, end, "format") { regex_set(109, 17254) };
+    if regex_label(start, end, "cn") ||
+       regex_label(start, end, "unassigned") { regex_set(109, 17262) };
+    if regex_label(start, end, "co") ||
+       regex_label(start, end, "privateuse") { regex_set(109, 17263) };
+    if regex_label(start, end, "cs") ||
+       regex_label(start, end, "surrogate") { regex_set(109, 17267) };
+    if regex_label(start, end, "l") ||
+       regex_label(start, end, "letter") { regex_set(109, 76) };
+    if regex_label(start, end, "lc") ||
+       regex_label(start, end, "casedletter") { regex_set(109, 19523) };
+    if regex_label(start, end, "ll") ||
+       regex_label(start, end, "lowercaseletter") { regex_set(109, 19564) };
+    if regex_label(start, end, "lm") ||
+       regex_label(start, end, "modifierletter") { regex_set(109, 19565) };
+    if regex_label(start, end, "lo") ||
+       regex_label(start, end, "otherletter") { regex_set(109, 19567) };
+    if regex_label(start, end, "lt") ||
+       regex_label(start, end, "titlecaseletter") { regex_set(109, 19572) };
+    if regex_label(start, end, "lu") ||
+       regex_label(start, end, "uppercaseletter") { regex_set(109, 19573) };
+    if regex_label(start, end, "m") ||
+       regex_label(start, end, "mark") ||
+       regex_label(start, end, "combiningmark") { regex_set(109, 77) };
+    if regex_label(start, end, "mc") ||
+       regex_label(start, end, "spacingmark") { regex_set(109, 19811) };
+    if regex_label(start, end, "me") ||
+       regex_label(start, end, "enclosingmark") { regex_set(109, 19813) };
+    if regex_label(start, end, "mn") ||
+       regex_label(start, end, "nonspacingmark") { regex_set(109, 19822) };
+    if regex_label(start, end, "n") ||
+       regex_label(start, end, "number") { regex_set(109, 78) };
+    if regex_label(start, end, "nd") ||
+       regex_label(start, end, "decimalnumber") ||
+       regex_label(start, end, "digit") { regex_set(109, 20068) };
+    if regex_label(start, end, "nl") ||
+       regex_label(start, end, "letternumber") { regex_set(109, 20076) };
+    if regex_label(start, end, "no") ||
+       regex_label(start, end, "othernumber") { regex_set(109, 20079) };
+    if regex_label(start, end, "p") ||
+       regex_label(start, end, "punctuation") ||
+       regex_label(start, end, "punct") { regex_set(109, 80) };
+    if regex_label(start, end, "pc") ||
+       regex_label(start, end, "connectorpunctuation") { regex_set(109, 20579) };
+    if regex_label(start, end, "pd") ||
+       regex_label(start, end, "dashpunctuation") { regex_set(109, 20580) };
+    if regex_label(start, end, "pe") ||
+       regex_label(start, end, "closepunctuation") { regex_set(109, 20581) };
+    if regex_label(start, end, "pf") ||
+       regex_label(start, end, "finalpunctuation") { regex_set(109, 20582) };
+    if regex_label(start, end, "pi") ||
+       regex_label(start, end, "initialpunctuation") { regex_set(109, 20585) };
+    if regex_label(start, end, "po") ||
+       regex_label(start, end, "otherpunctuation") { regex_set(109, 20591) };
+    if regex_label(start, end, "ps") ||
+       regex_label(start, end, "openpunctuation") { regex_set(109, 20595) };
+    if regex_label(start, end, "s") ||
+       regex_label(start, end, "symbol") { regex_set(109, 83) };
+    if regex_label(start, end, "sc") ||
+       regex_label(start, end, "currencysymbol") { regex_set(109, 21347) };
+    if regex_label(start, end, "sk") ||
+       regex_label(start, end, "modifiersymbol") { regex_set(109, 21355) };
+    if regex_label(start, end, "sm") ||
+       regex_label(start, end, "mathsymbol") { regex_set(109, 21357) };
+    if regex_label(start, end, "so") ||
+       regex_label(start, end, "othersymbol") { regex_set(109, 21359) };
+    if regex_label(start, end, "z") ||
+       regex_label(start, end, "separator") { regex_set(109, 90) };
+    if regex_label(start, end, "zl") ||
+       regex_label(start, end, "lineseparator") { regex_set(109, 23148) };
+    if regex_label(start, end, "zp") ||
+       regex_label(start, end, "paragraphseparator") { regex_set(109, 23152) };
+    if regex_label(start, end, "zs") ||
+       regex_label(start, end, "spaceseparator") { regex_set(109, 23155) };
+    if cell(109) == 0 { 0 } else { wrap_add(cell(109), 32768) }
+}
+
 fn regex_property_kind(start: u64, end: u64) -> u64 needs { native } {
     regex_set(109, 0);
     if regex_label(start, end, "greek") ||
@@ -501,7 +589,6 @@ fn regex_property_kind(start: u64, end: u64) -> u64 needs { native } {
        regex_label(start, end, "lower") { regex_set(109, 1028) };
     if regex_label(start, end, "whitespace") ||
        regex_label(start, end, "space") { regex_set(109, 1029) };
-    if regex_label(start, end, "word") { regex_set(109, 1030) };
     if regex_label(start, end, "any") { regex_set(109, 1031) };
     if regex_label(start, end, "l") ||
        regex_label(start, end, "letter") { regex_set(109, 1032) };
@@ -511,7 +598,15 @@ fn regex_property_kind(start: u64, end: u64) -> u64 needs { native } {
        regex_label(start, end, "decimalnumber") ||
        regex_label(start, end, "digit") { regex_set(109, 1034) };
     if regex_label(start, end, "joincontrol") { regex_set(109, 1035) };
-    cell(109)
+    if cell(109) != 0 { cell(109) } else {
+        let name = fold i in range(wrap_sub(end, start)) with index = start {
+            let at = wrap_add(start, i);
+            let c = regex_raw(at);
+            if (c == 61 || c == 58) && (regex_label(start, at, "gc") ||
+                regex_label(start, at, "generalcategory")) { wrap_add(at, 1) } else { index }
+        };
+        regex_category(name, end)
+    }
 }
 
 fn regex_property(negated: bool) -> u64 needs { native } {

@@ -301,6 +301,18 @@ CASES = [
     (r"\p{NotAProperty}", "x", "error 2", ""),
     (r"\p{", "x", "error 2", ""),
     (r"\p", "x", "error 2", ""),
+    (r"\p{Lu}+", "aΣÉ", "1 4", ""),
+    (r"\p{General_Category=Uppercase_Letter}", "aΣ", "1 2", ""),
+    (r"\p{gc:Ll}", "Ωc", "2 1", ""),
+    (r"\p{LC}", "ǅ", "0 2", ""),
+    (r"\p{Titlecase_Letter}", "ǅ", "0 2", ""),
+    (r"[\pN_]+", "a_Ⅷ١½", "1 8", ""),
+    (r"\p{Punctuation}", "Ü。", "2 3", ""),
+    (r"\P{Zs}+", " a b", "1 1", ""),
+    (r"\p{Number}+", "²٣", "0 4", ""),
+    (r"\p{Currency_Symbol}", "€", "0 3", ""),
+    (r"\p{Word}", "_", "error 2", ""),
+    (r"\p{gc=Bogus}", "x", "error 2", ""),
 ]
 
 
@@ -320,6 +332,7 @@ def build(root, compiler, target):
     binary = root / f"{compiler}-to-{target}"
     run(*runner(compiler), SEEDS / f"oil-linux-{compiler}", "build",
         UNICODE / "fold_data.oil", UNICODE / "classify.oil",
+        UNICODE / "category.oil",
         HERE.parent / "regex.oil", HERE / "probe.oil", "-o", binary, "--target", f"linux-{target}")
     return binary
 
