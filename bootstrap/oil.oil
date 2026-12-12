@@ -3002,21 +3002,64 @@ fn step() -> unit needs { native, args, stdout } {
     }
 }
 
+// Check the whole name on a bucket hit. Hoist both source offsets out
+// of the byte loop, especially for long common prefixes.
+fn graph_same(a: u64, b: u64) -> bool needs { native } {
+    let n = size(a);
+    if n != size(b) {
+        false
+    } else {
+        let p = pos(a);
+        let q = pos(b);
+        fold j in range(n) with yes = true {
+            yes && packed_get(wrap_add(p, j)) == packed_get(wrap_add(q, j))
+        }
+    }
+}
+
 // Before emitting bodies, borrow the free descriptors for a bounded DFS.
-// Slots 1..5 are start, end, next token, parent and visit state. Source
-// offsets stay on the original tokens, including across module boundaries.
-// The order vector (4160000..4176383) packs both token bounds per entry.
+// Slots 1..5 are packed token bounds, bucket, next token, parent and visit
+// state. Link temporary names at the bucket heads without changing counts.
+// Every link points to an earlier descriptor or zero. Check the whole chain
+// for duplicates, but stop at the compiled prefix when looking for edges.
+fn graph_lookup(name: u64, bucket: u64, first: u64) -> u64 needs { native } {
+    set(92, getn(bucket, 1));
+    while cell(92) >= first && !graph_same(cell(cell(92)), name) {
+        set(92, getn(cell(92), 6))
+    };
+    if cell(92) >= first { cell(92) } else { 0 }
+}
+
 fn discover_header(t: u64) -> unit needs { native, args, stdout } {
     set(5, t);
     if at_word("model") {
         set(95, t)
     } else {
-        let exported = eat("export");
-        need("fn");
-        let name = ident();
-        must(find_fn(name) == 0, "duplicate function");
+        // Skip the parser helpers for a plain fn and identifier. Leave
+        // the cursor just after the name for duplicate and limit errors.
+        let next = wrap_add(t, 1);
+        let name = if at_word("fn") && kind(next) == 1 {
+            set(5, wrap_add(next, 1));
+            next
+        } else {
+            let exported = eat("export");
+            need("fn");
+            ident()
+        };
+        let bucket = name_bucket(name);
+        if graph_lookup(name, bucket, fnbase(0)) != 0 { stop("duplicate function", offset()) };
+        if cell(6) >= 16384 { stop("too many functions", offset()) };
         let d = fnbase(cell(6));
-        register(name, t, 0, 0, 0, 0);
+        set(d, name);
+        set(wrap_add(d, 1), t);
+        set(wrap_add(d, 2), bucket);
+        set(wrap_add(d, 3), 0);
+        set(wrap_add(d, 4), 0);
+        set(wrap_add(d, 5), 0);
+        set(wrap_add(d, 6), cell(wrap_add(bucket, 1)));
+        set(wrap_add(bucket, 1), d);
+        inc(6);
+        set(wrap_add(1950000, token_byte(name, 0)), 1);
         set(90, d)
     }
 }
@@ -3025,14 +3068,20 @@ fn index_functions(first: u64, limit: u64) -> unit needs { native, args, stdout 
     set(90, 0);
     set(91, 0);
     set(95, limit);
+    // Mark the first bytes of pending names above the parenthesis stack
+    // in the idle decoder scratch. Skip hashing other names during DFS.
+    for i in range(256) { put(1950000, i, 0) };
+    let base = token(first);
     for i in range(sub(limit, first)) {
-        let t = add(first, i);
+        let t = wrap_add(first, i);
         if t < cell(95) {
             if cell(90) == 0 {
                 discover_header(t)
             } else {
-                if kind(t) == 4 && size(t) == 1 {
-                    let ch = token_byte(t, 0);
+                // Match kind 4 and length 1 from the same packed token.
+                let raw = cell(wrap_add(base, i));
+                if (raw & 67108863) == 33554433 {
+                    let ch = packed_get(raw / 67108864);
                     if ch == 123 {
                         if cell(91) == 0 && !is_at(sub(t, 1), "needs") {
                             put(cell(90), 3, add(t, 1))
@@ -3040,10 +3089,12 @@ fn index_functions(first: u64, limit: u64) -> unit needs { native, args, stdout 
                         inc(91)
                     };
                     if ch == 125 {
-                        require(cell(91) > 0, "unexpected closing brace", sub(pos(t), 10000));
+                        if cell(91) == 0 { stop("unexpected closing brace", sub(pos(t), 10000)) };
                         dec(91);
                         if cell(91) == 0 && getn(cell(90), 3) != 0 {
-                            put(cell(90), 2, add(t, 1));
+                            let d = cell(90);
+                            // Pack the original token bounds once for the order vector.
+                            put(d, 1, getn(d, 1) | mul(add(t, 1), 2097152));
                             set(90, 0)
                         }
                     }
@@ -3057,67 +3108,66 @@ fn index_functions(first: u64, limit: u64) -> unit needs { native, args, stdout 
 // One bit per opening parenthesis fits the entire token budget (16384 words)
 // in the idle template decoder scratch area to distinguish a chained handler
 // from a local of the same name in the final argument of an ordinary call.
-fn call_dependency(t: u64) -> u64 needs { native, args, stdout } {
-    if kind(t) == 4 {
-        let ch = token_byte(t, 0);
-        if ch == 40 {
-            let head = sub(t, 1);
-            let flag = if is_at(head, "and_then") || is_at(head, "recover") { 1 } else { 0 };
+fn call_dependency(t: u64, first: u64) -> u64 needs { native } {
+    let entry = cell(token(t));
+    let ch = packed_get(entry / 67108864);
+    // No paired operator begins with a parenthesis or comma.
+    if ch == 40 {
+        let head = sub(t, 1);
+        let c = token_byte(head, 0);
+        let chain = (c == 97 && is_at(head, "and_then")) || (c == 114 && is_at(head, "recover"));
+        // Outside a chain every stack bit would be zero. Only track
+        // nesting from the first and_then or recover until it closes.
+        if chain || cell(93) != 0 {
             let slot = add(1930000, cell(93) / 64);
-            set(slot, add(mul(cell(slot), 2), flag));
+            set(slot, add(mul(cell(slot), 2), if chain { 1 } else { 0 }));
             inc(93)
-        };
-        if ch == 41 && cell(93) != 0 {
-            dec(93);
-            let slot = add(1930000, cell(93) / 64);
-            set(slot, cell(slot) / 2)
-        };
-        0
-    } else {
-        if kind(t) != 1 {
-            0
-        } else {
-            let prev = sub(t, 1);
-            let direct = is_at(add(t, 1), "(") && !is_at(t, "if") && !is_at(t, "while") &&
-                !(is_at(t, "range") && is_at(prev, "in")) && !(is_at(t, "try") && is_at(prev, "=") && is_at(sub(t, 3), "let"));
-            let deferred = is_at(prev, "(") && is_at(sub(t, 2), "defer");
-            let chain = if cell(93) > 0 && is_at(prev, ",") && is_at(add(t, 1), ")") {
-                (getn(1930000, sub(cell(93), 1) / 64) & 1) != 0
-            } else { false };
-            if direct || deferred || chain { find_fn(t) } else { 0 }
         }
-    }
+    };
+    if ch == 41 && cell(93) != 0 {
+        dec(93);
+        let slot = add(1930000, cell(93) / 64);
+        set(slot, cell(slot) / 2)
+    };
+    if ((entry / 8388608) & 7) == 1 && cell(wrap_add(1950000, ch)) != 0 {
+        let prev = sub(t, 1);
+        let next = token_byte(add(t, 1), 0);
+        let direct = next == 40 && !is_at(t, "if") && !is_at(t, "while") &&
+            !(is_at(t, "range") && is_at(prev, "in")) &&
+            !(is_at(t, "try") && is_at(prev, "=") && is_at(sub(t, 3), "let"));
+        if direct || (token_byte(prev, 0) == 40 && is_at(sub(t, 2), "defer")) ||
+            (cell(93) != 0 && next == 41 && token_byte(prev, 0) == 44 &&
+                (getn(1930000, sub(cell(93), 1) / 64) & 1) != 0) {
+            graph_lookup(t, name_bucket(t), first)
+        } else { 0 }
+    } else { 0 }
 }
 
-// Each turn consumes one token, enters one root or completes one body.
-// Descending to a callee saves the caller's open parentheses in place.
+// Each step advances the cursor of a body or finishes it. Mark a body
+// before entering so each token is visited at most once, even on cycles.
 fn order_functions(first: u64, limit: u64) -> unit needs { native, args, stdout } {
-    let builtin_count = cell(6);
+    let prefix = cell(6);
     index_functions(first, limit);
-    set(92, builtin_count);
     set(93, 0);
     set(94, 0);
-    let n = sub(cell(6), builtin_count);
-    let initial = fnbase(builtin_count);
-    for turn in range(add(sub(limit, first), mul(2, n))) {
-        let d = cell(90);
-        if d == 0 {
-            if cell(92) < cell(6) {
-                let root = fnbase(cell(92));
-                inc(92);
-                if getn(root, 5) == 0 {
-                    put(root, 5, 1);
-                    set(90, root)
-                }
-            }
-        } else {
-            let t = getn(d, 3);
-            if t < getn(d, 2) {
-                put(d, 3, add(t, 1));
-                let next = call_dependency(t);
-                if next >= initial {
+    let n = sub(cell(6), prefix);
+    let initial = fnbase(prefix);
+    for i in range(n) {
+        let root = fnbase(add(prefix, i));
+        if getn(root, 5) == 0 {
+            put(root, 5, 1);
+            set(90, root)
+        };
+        while cell(90) != 0 {
+            let d = cell(90);
+            let t = cell(wrap_add(d, 3));
+            let bounds = cell(wrap_add(d, 1));
+            if t < bounds / 2097152 {
+                let advanced = put_cell(wrap_add(d, 3), wrap_add(t, 1));
+                let next = call_dependency(t, initial);
+                if next != 0 {
                     let mark = getn(next, 5);
-                    require(mark != 1, "recursive call cycle", sub(pos(t), 10000));
+                    if mark == 1 { stop("recursive call cycle", sub(pos(t), 10000)) };
                     if mark == 0 {
                         put(next, 4, d);
                         put(next, 5, 1);
@@ -3126,19 +3176,18 @@ fn order_functions(first: u64, limit: u64) -> unit needs { native, args, stdout 
                 }
             } else {
                 put(d, 5, 2);
-                put(4160000, cell(94), add(getn(d, 1), mul(getn(d, 2), 2097152)));
+                put(4160000, cell(94), bounds);
                 inc(94);
                 set(90, getn(d, 4))
             }
         }
     };
     must(cell(94) == n, "incomplete function order");
+    // Pop in reverse registration order to restore the original chains.
     for i in range(n) {
         dec(6);
         let d = fnbase(cell(6));
-        let bucket = name_bucket(cell(d));
-        dec(bucket);
-        put(bucket, 1, getn(d, 6))
+        put(getn(d, 2), 1, getn(d, 6))
     }
 }
 

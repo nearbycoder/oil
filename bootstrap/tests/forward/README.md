@@ -43,7 +43,12 @@ and compare each target's output bytes across both checked-in compilers.
 Set `OIL_SEED` to test a single host compiler instead. QEMU still runs the
 other target's programs when configured.
 
-The checks cover shared callees, name collisions, branches, guarded arithmetic,
-typed arguments and deferred effects. Rejected programs must report the
-expected file, byte offsets, line and column in `check --json` and leave
-no executable after `build`.
+The suite compiles [graph-order.oil](graph-order.oil) with callers first
+and again in the expected depth-first postorder. The two images must match
+byte for byte on each target. This checks the order of calls, arguments,
+deferred handlers and disconnected functions.
+
+Other checks cover shared callees, name collisions, branches, guarded
+arithmetic, malformed bodies and cycle diagnostics. Rejected programs must
+report the expected file, byte offsets, line and column in `check --json`
+and leave no executable after `build`.

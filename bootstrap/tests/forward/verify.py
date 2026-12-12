@@ -176,8 +176,39 @@ def rejections():
         "fn main()->unit{let x=@widget1181();}",
         "fn widget0018()->u64{18} fn widget0102()->u64{102}",
     ], "unknown function", "name"
+    # Edge lookup stops at the compiled prefix. Duplicate checks must
+    # still reach it through a colliding name in the pending suffix.
+    yield "prefix-duplicate", [
+        "fn widget0018()->u64{18} fn main()->unit{let x=widget0102();}",
+        "fn widget0102()->u64{widget0018()} fn widget0018@()->u64{0}",
+    ], "duplicate function", "check"
+
+    # The unresolved call forces header scanning through the malformed suffix.
+    caller = "fn main()->unit{later()}"
+    yield "bad-body-end", [
+        caller, 'fn later()->unit needs{stdout}{let x="}"; // }\n@',
+    ], "incomplete program", "check"
+    yield "bad-close-brace", [
+        caller, "fn later()->unit needs{stdout} @}",
+    ], "unexpected closing brace", "check"
+    yield "bad-close-paren", [
+        caller, "fn later()->unit{@)}",
+    ], "expected expression", "check"
 
     cycle = "recursive call cycle"
+    # The first call closes a cycle even though its sibling is declared first.
+    yield "bad-dfs-order", [
+        caller, "fn later()->unit{first();second()}",
+        "fn second()->unit{later()} fn first()->unit{@later()}",
+    ], cycle, "name"
+    # An outer recover and 62 groups put the inner recover at depth 64. Its
+    # bit must survive the descent through defer(action,n) in the next word.
+    yield "bad-handler-cycle", [
+        "fn main()->unit{let p=defer(step,1);}",
+        "fn step(n:u64,s:bool)->result{let p=recover(" + "(" * 62 +
+        "recover(defer(action,n),@step)" + ")" * 62 + ",action);ok(1)}",
+        action,
+    ], cycle, "name"
     yield "self", ["fn main()->unit{@main()}"], cycle, "name"
     yield "mutual", [
         *prefix, "fn main()->unit{a()} fn a()->unit{b()}",
@@ -250,6 +281,18 @@ def accept(folder, compilers, runners, name, parts, count, expected):
             if target in runners:
                 actual = run([*runners[target], exe])
                 assert actual.stdout == expected and not actual.stderr, actual
+    return images
+
+
+def check_order(folder, compilers, runners):
+    # Visit a call before its arguments, then finish disconnected roots in source order.
+    parts = Path(__file__).with_name("graph-order.oil").read_text().strip().split("\n\n")
+    seed, main, unused, fallback, finish, show, origin, start, combine, other, step = parts
+    ordered = [seed, step, start, combine, origin, finish, fallback, show, main, other, unused]
+    expected = b"finish\n42\nfallback\n7\n"
+    forward = accept(folder, compilers, runners, "graph-forward", parts, len(parts), expected)
+    direct = accept(folder, compilers, runners, "graph-direct", ordered, len(parts), expected)
+    assert forward == direct, "DFS postorder differs from direct compilation"
 
 
 def reject(folder, compilers, name, parts, message, code):
@@ -286,6 +329,7 @@ def verify():
                      for cpu, runner in runners.items()}
     with tempfile.TemporaryDirectory() as temp:
         folder = Path(temp)
+        check_order(folder, compilers, runners)
         for case in programs():
             accept(folder, compilers, runners, *case)
         for case in rejections():

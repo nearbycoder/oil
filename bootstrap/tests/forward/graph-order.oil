@@ -1,0 +1,36 @@
+fn seed() -> u64[38..=38] { 38 }
+
+fn main() -> unit needs { stdout } {
+    let main = 1;
+    let request = recover(and_then(defer(start, combine(origin(), main)), finish), fallback);
+    show(run(request, true));
+    show(run(request, false))
+}
+
+fn unused() -> u64 { combine(other(), seed()) }
+
+fn fallback(n: u64, enabled: bool) -> result needs { stdout } {
+    print("fallback");
+    ok((n & 255) + step())
+}
+
+fn finish(n: u64, enabled: bool) -> result needs { stdout } {
+    print("finish");
+    ok((n & 255) + step())
+}
+
+fn show(r: result) -> unit needs { stdout } {
+    match r { ok(n) { print(n) } err(e) { print(e) } }
+}
+
+fn origin() -> u64 { seed() + step() }
+
+fn start(n: u64, enabled: bool) -> result {
+    if enabled { ok((n & 255) + step()) } else { err(6) }
+}
+
+fn combine(a: u64, b: u64) -> u64 { wrap_add(a, b) }
+
+fn other() -> u64 { 99 }
+
+fn step() -> u64[1..=1] { 1 }
