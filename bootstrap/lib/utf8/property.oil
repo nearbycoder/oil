@@ -1,0 +1,47 @@
+// Build one opaque property query, then reuse its numeric payload for
+// each decoded scalar. Zero denotes an unknown alias in the name tables.
+fn utf8_property_key(kind: u64, tag: u64) -> result {
+    if kind == 0 { err(1) } else {
+        if tag == 0 { err(2) } else {
+            ok((wrap_mul(kind, 4294967296) | tag) & 9223372036854775807)
+        }
+    }
+}
+
+// An empty property name infers category, script or a positive binary
+// property from its value. An explicit name disambiguates the namespace.
+export fn utf8_property(name: bytes, value: bytes) -> result {
+    if len(name) == 0 {
+        let category = utf8_category_id(value);
+        if category != 0 { utf8_property_key(1, category) } else {
+            let script = utf8_script_id(value);
+            if script != 0 { utf8_property_key(2, script) } else {
+                let kind = utf8_property_kind_id(value);
+                if utf8_property_binary(kind) { utf8_property_key(kind, 1) } else { err(2) }
+            }
+        }
+    } else {
+        let kind = utf8_property_kind_id(name);
+        if kind == 1 { utf8_property_key(kind, utf8_category_id(value)) } else {
+            if kind == 2 || kind == 3 { utf8_property_key(kind, utf8_script_id(value)) } else {
+                if utf8_property_binary(kind) { utf8_property_key(kind, utf8_truth_id(value)) }
+                else { err(1) }
+            }
+        }
+    }
+}
+
+export fn utf8_property_matches(c: u64, query: u64) -> bool {
+    let kind = query / 4294967296;
+    let tag = query & 4294967295;
+    if c > 1114111 { false } else {
+        if kind == 1 { utf8_category_matches(c, tag) } else {
+            if kind == 2 { utf8_script_matches(c, tag) } else {
+                if kind == 3 { utf8_script_extension_matches(c, tag) } else {
+                    utf8_property_binary(kind) && (tag == 1 || tag == 2)
+                        && utf8_property_flag(c, kind) == (tag == 1)
+                }
+            }
+        }
+    }
+}

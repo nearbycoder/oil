@@ -6,6 +6,7 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 FILES = {
+    'PropertyAliases.txt': '83b8df695f9da543dba02b0be2b8bd72f0b52836ad264be113c6d285021ef025',
     'ScriptExtensions.txt': '5c9d34a922f687726f2a8bcf57d49f905987e51f1b21b58c95a00fbe255cec23',
     'PropertyValueAliases.txt': '06c4c8eaf7b0bf34abe73b113da1215bd784ac254d4c223600b90267caa4bbbd',
     'Scripts.txt': '0071fd81b6aeae25f6e8bce8efec3066a6476a91b49bdb2f52dc76e817862a6a',
@@ -231,14 +232,11 @@ def aliases(root, kind):
     return result
 
 
-def alias_file(name, groups):
+def alias_source(name, codes):
     # Store one canonical spelling per distinct loose alias, then verify
     # the full spelling after a short hash dispatch to reject collisions.
     cases = {}
-    fixture = []
-    for short, names in groups.items():
-        code = int.from_bytes(short.encode('ascii'), 'big')
-        fixture.append(' '.join(names))
+    for code, names in codes.items():
         for spelling in names:
             alias = spelling.replace('_', '').lower()
             assert alias.isascii() and alias.isalpha()
@@ -247,11 +245,18 @@ def alias_file(name, groups):
                 key = (key * 37 + ord(ch)) & 65535
             value = f'utf8_alias_accept(name,"{alias}",{code})'
             assert cases.setdefault(key, value) == value
-    source = HEADER + f'''// Compile after alias.oil. Unknown or oversized names return zero.
+    source = f'''// Compile after alias.oil. Unknown or oversized names return zero.
 export fn utf8_{name}_id(name: bytes) -> u64 {{
   let c = utf8_alias_hash(name);
   '''
     source += tree(sorted(cases.items())) + '\n}\n'
+    return source
+
+
+def alias_file(name, groups):
+    codes = {int.from_bytes(short.encode('ascii'), 'big'): names for short, names in groups.items()}
+    fixture = [' '.join(names) for names in groups.values()]
+    source = HEADER + alias_source(name, codes)
     (HERE / f'{name}_names.oil').write_text(source)
     (HERE / f'{name}.aliases').write_text('\n'.join(fixture) + '\n')
 
@@ -401,6 +406,32 @@ def technical_properties(root):
     (HERE / 'technical.oil').write_text(source)
 
 
+def query_names(root):
+    flags = [('Alphabetic', 'alphabetic'), ('Uppercase', 'uppercase'), ('Lowercase', 'lowercase'),
+             ('White_Space', 'whitespace')] + [(field, name) for _, field, name in TECHNICAL]
+    properties = ['General_Category', 'Script', 'Script_Extensions'] + [field for field, _ in flags]
+    groups = {}
+    for line in records(root, 'PropertyAliases.txt'):
+        names = [term.strip() for term in line.split(';')]
+        if names[1] in properties:
+            groups[properties.index(names[1]) + 1] = names
+    assert len(groups) == len(properties)
+    values = aliases(root, 'Alpha')
+    source = HEADER + alias_source('property_kind', groups)
+    source += alias_source('truth', {1: values['Y'], 2: values['N']})
+    source += '''
+fn utf8_property_flag(code: u64, c: u64) -> bool {
+  '''
+    expressions = [(i, f'utf8_is_{fn}(code)') for i, (_, fn) in enumerate(flags, 4)]
+    source += tree(expressions) + '\n}\n'
+    source += f'''
+fn utf8_property_binary(kind: u64) -> bool {{
+    kind >= 4 && kind <= {len(groups)}
+}}
+'''
+    (HERE / 'query_names.oil').write_text(source)
+
+
 def classification(root):
     props = [0] * 0x110000
     for span, (category,) in properties(root, 'extracted/DerivedGeneralCategory.txt'):
@@ -461,4 +492,5 @@ if __name__ == '__main__':
     general_categories(Path(sys.argv[1]))
     script_data(Path(sys.argv[1]))
     script_extensions(Path(sys.argv[1]))
+    query_names(Path(sys.argv[1]))
     full_folding(Path(sys.argv[1]))

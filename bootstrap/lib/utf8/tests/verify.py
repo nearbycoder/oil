@@ -157,7 +157,9 @@ def label_cases():
 
 LABEL = ["codec", "validate", "unicode/classify", "ranges", "unicode/grapheme_data", "grapheme", "caret"]
 NAMES = ["alias", "unicode/category_names", "unicode/script_names"]
-ALL = LABEL + NAMES + ["unicode/technical", "unicode/category", "unicode/script", "unicode/extensions", "index", "word", "edit", "packed", "packed_scan", "repair", "utf16", "positions",
+QUERIES = NAMES + ["unicode/technical", "unicode/category", "unicode/script", "unicode/extensions",
+                   "unicode/query_names", "property"]
+ALL = LABEL + QUERIES + ["index", "word", "edit", "packed", "packed_scan", "repair", "utf16", "positions",
                "unicode/fold_data", "unicode/full_data", "casefold", "transform", "compare"]
 
 
@@ -379,6 +381,7 @@ def main():
         fold = (HERE / "unicode/fold.sha256").read_text().strip()
         check_program(folder, "fold", ["unicode/fold_data"], [([], fold, b"", 0, b"")])
         check_program(folder, "names", NAMES, name_cases(folder))
+        check_program(folder, "property", ["unicode/classify"] + QUERIES, [([], b"", b"", 0, b"")])
         extensions = (HERE / "unicode/extensions.sha256").read_text().strip()
         check_program(folder, "extensions", ["unicode/script", "unicode/extensions"], [([], extensions, b"", 0, b"")])
         script = (HERE / "unicode/script.sha256").read_text().strip()

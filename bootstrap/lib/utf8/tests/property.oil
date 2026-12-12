@@ -1,0 +1,75 @@
+fn get(r: result) -> u64 needs { native } {
+    match r {
+        ok(n) { n }
+        err(code) { fault("unexpected property error", code) }
+    }
+}
+
+fn reject(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(n) { let ignored = fault("unexpected property success", n); }
+        err(code) { if code != expected { let ignored = fault("wrong error", code); } }
+    }
+}
+
+fn expect(name: bytes, value: bytes, yes: u64, no: u64) -> unit needs { native } {
+    let query = get(utf8_property(name, value));
+    if !utf8_property_matches(yes, query) || utf8_property_matches(no, query)
+        || utf8_property_matches(1114112, query) || utf8_property_matches(18446744073709551615, query) {
+        let ignored = fault("wrong property result", yes);
+    }
+}
+
+fn flag(short: bytes, name: bytes, yes: u64, no: u64) -> unit needs { native } {
+    expect("", name, yes, no);
+    expect("", short, yes, no);
+    expect(name, "Y", yes, no);
+    expect(short, "YES", yes, no);
+    expect(name, "t", yes, no);
+    expect(short, "True", yes, no);
+    expect(name, "N", no, yes);
+    expect(short, "nO", no, yes);
+    expect(name, "f", no, yes);
+    expect(short, "False", no, yes);
+    reject(utf8_property(short, "sometimes"), 2)
+}
+
+fn main() -> unit needs { native } {
+    expect("gc", "Lu", 65, 97);
+    expect("GeNeRaL-CatEGORY", "cased_letter", 97, 48);
+    expect("", "Sc", 36, 65);
+    expect("", "Letter", 97, 32);
+    expect("", "Other", 55296, 128578);
+    expect("", "M", 769, 65);
+    expect("Script", "Greek", 945, 65);
+    expect("sc", "Zyyy", 12540, 945);
+    expect("s_c_x", "Kana", 12540, 65);
+    expect("Script Extensions", "Hira", 12540, 65);
+    expect("scx", "Common", 32, 12540);
+    expect("", "Qaai", 769, 65);
+    expect("", "Hani", 38634, 65);
+    expect("space", "yes", 160, 65);
+    flag("Alpha", "Alphabetic", 65, 48);
+    flag("lower", "Lowercase", 97, 65);
+    flag("upper", "Uppercase", 65, 97);
+    flag("WSpace", "White_Space", 160, 8203);
+    flag("XIDS", "XID_Start", 945, 95);
+    flag("XIDC", "XID_Continue", 95, 32);
+    flag("DI", "Default_Ignorable_Code_Point", 8203, 65);
+    flag("Math", "Math", 43, 65);
+    flag("Pat_SYN", "Pattern_Syntax", 33, 65);
+    flag("Pat_WS", "Pattern_White_Space", 8206, 160);
+    flag("Join_c", "Join_Control", 8205, 65);
+    flag("Emoji", "Emoji", 48, 65);
+    flag("ExtPict", "Extended_Pictographic", 128578, 48);
+    reject(utf8_property("Cased", "Yes"), 1);
+    reject(utf8_property("gc", "Greek"), 2);
+    reject(utf8_property("sc", "Letter"), 2);
+    reject(utf8_property("scx", "Alphabetic"), 2);
+    reject(utf8_property("", ""), 2);
+    reject(utf8_property("", "scx"), 2);
+    reject(utf8_property("", "unknown-name"), 2);
+    if utf8_property_matches(65, 0) || utf8_property_matches(65, 18446744073709551615) {
+        let ignored = fault("invalid numeric query", 0);
+    }
+}
