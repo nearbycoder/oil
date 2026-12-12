@@ -58,6 +58,21 @@ fn pattern_alternative(s: bytes, skip: u64, fixed: bool) -> unit needs { native 
     set(203, wrap_add(cell(203), 1))
 }
 
+// -U only changes counting and buffering if the program can cross lines
+// or test a whole-subject anchor. Inspect compiled predicates so escapes,
+// character classes and scoped dotall flags get the same treatment as
+// literals. Keep lookaround and backreferences on the full subject.
+fn record_program() -> bool needs { native } {
+    fold i in range(cell(103)) with local = true {
+        let ins = regex_pc(wrap_add(i, 1));
+        let code = cell(ins);
+        let op = code & 15;
+        let value = cell(wrap_add(ins, 1));
+        local && op < 14 && !((op == 3 || op == 4) && value == 0) &&
+            !regex_accepts(code, value, 10)
+    }
+}
+
 fn prepare(s: bytes, skip: u64) -> unit needs { native } {
     let n = wrap_sub(len(s), skip);
     check(n <= 8192, "ogrep: literal exceeds 8192 bytes, received", n);
@@ -65,9 +80,15 @@ fn prepare(s: bytes, skip: u64) -> unit needs { native } {
     let smart = fold i in range(n) with insensitive = true {
         let c = byte_or(s, wrap_add(skip, i), 0);
         check(cell(189) == 1 || ((c != 10 || cell(13) == 2) && (c != 13 || cell(13) != 1)), "ogrep: record separator in literal at byte", i);
-        if cell(75) == 0 && (metacharacter(c) || cell(189) == 1) { set(77, 1) };
+        if cell(75) == 0 && metacharacter(c) { set(77, 1) };
         set(wrap_add(256, i), c);
         insensitive && !upper(c)
+    };
+    if cell(189) == 1 && cell(13) == 0 && cell(77) == 0 {
+        let simple = fold i in range(n) with local = true {
+            local && cell(wrap_add(256, i)) != 10
+        };
+        if simple { set(189, 0) }
     };
     let fold_case = if cell(1) == 2 && smart && cell(88) == 0 {
         for i in range(n) {
@@ -99,7 +120,8 @@ fn prepare(s: bytes, skip: u64) -> unit needs { native } {
         } else {
             regex_prepare(s, skip)
         };
-        check(cell(101) == 0, "ogrep: invalid or unsupported regular expression at argument", cell(17))
+        check(cell(101) == 0, "ogrep: invalid or unsupported regular expression at argument", cell(17));
+        if cell(189) == 1 && cell(13) == 0 && record_program() { set(189, 0) }
     } else {
         for i in range(sat_sub(n, 1)) {
             let previous = cell(wrap_add(8448, i));

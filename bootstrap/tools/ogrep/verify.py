@@ -274,6 +274,14 @@ def command_cases(modern):
     yield ["-UFo", "a\nb"], b"qa\nbox\na\nb"
     for mode in ("-U", "-Uo", "-Un", "-UnC1", "-Unob", "-Unb --column"):
         yield [*mode.split(), "-r", "$2:$1", r"([A-Z]+)\n([0-9]+)"], b"id=CAT\n34;\nid=DOG\n52;\n"
+    # Stream a record-local -U expression and keep -c counting lines.
+    # True cross-line predicates and absolute anchors need the full input.
+    for pattern in ("a", "a.", "a|b", "(ab)+", r"\w+", "[a-z]+", "a$", r"\Aa",
+                    r"(?-m)^a", "(?s)a.", r"a|b\n", r"a\s"):
+        yield ["-Uc", pattern], b"aa a bb aa\naa ab a\nb\n"
+    yield ["-U", "--count-matches", "a|b"], b"aa a bb aa\naa ab a\nb\n"
+    yield ["-UFc", "a."], b"a. a.\naa ab a\nb\n"
+    yield ["-Uc", "needle"], b"needle needle\n" * 300000
     for flag in ("", "--binary", "-uuu", "-a"):
         for mode in ("-n", "-c", "-q", "-l", "--files-without-match", "--count-matches"):
             yield [*flag.split(), mode, "foo", "binary"], sample
