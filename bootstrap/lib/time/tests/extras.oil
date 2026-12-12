@@ -35,6 +35,10 @@ fn main() -> unit needs { args, stdout } {
         if equal(kind, "boundaries") {
             test_show(time_quarter_start(a, b, c));
             test_show(time_quarter_stop(a, b, c))
+        };
+        if equal(kind, "rounding") {
+            test_show(time_rounded_stamp(a, b, c, d));
+            test_show(time_rounded_nanos(a, b, c, d))
         }
     }
 }

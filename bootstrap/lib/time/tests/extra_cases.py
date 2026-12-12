@@ -1,6 +1,7 @@
 """Reference values for optional time modules."""
 import calendar
 from datetime import date
+from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_EVEN
 from itertools import product
 
 MAX = 2**64 - 1
@@ -120,3 +121,27 @@ def boundaries():
             args = [2024, 1, 4, 0]
             args[pos] = invalid
             yield tuple(args), ('e1', 'e1')
+
+
+def rounding():
+    modes = (ROUND_FLOOR, ROUND_CEILING, ROUND_HALF_EVEN)
+    last = LIMIT * 86400 - 1
+    for digits in range(10):
+        unit = 10 ** (9 - digits)
+        # Ties next to both parities, a second boundary and exact values.
+        ns = {0, 1, 999999999, 123456789, 500000000}
+        for i in (0, 1, 2, 3, 10**digits - 1):
+            center = i * unit + unit // 2
+            ns.update((center - 1, center, center + 1, i * unit))
+        for stamp, nanos, mode in product((0, 1, 86399, 86400, last), sorted(ns), range(3)):
+            if not 0 <= nanos < 10**9:
+                continue
+            value = Decimal(stamp) + Decimal(nanos).scaleb(-9)
+            rounded = value.quantize(Decimal(1).scaleb(-digits), rounding=modes[mode])
+            whole, tail = divmod(int(rounded.scaleb(9)), 10**9)
+            yield (stamp, nanos, digits, mode), (whole, tail) if whole <= last else ('e3', 'e3')
+    for pos, limit in enumerate((last, 999999999, 9, 2)):
+        for invalid in (limit + 1, MAX):
+            args = [86400, 500000000, 3, 2]
+            args[pos] = invalid
+            yield tuple(args), ('e3' if pos == 0 else 'e6',) * 2

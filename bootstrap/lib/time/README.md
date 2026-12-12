@@ -204,6 +204,27 @@ boundary return `err(1)`. A partial final quarter can have a valid
 start and no representable stop. These functions are pure and require
 no workspace.
 
+## Subsecond rounding
+
+Build with `calendar.oil precision.oil`. Call
+`time_rounded_stamp(stamp, nanos, digits, mode)` and
+`time_rounded_nanos(stamp, nanos, digits, mode)` with identical original
+arguments. The results are whole seconds and nanoseconds, ready for
+`time_format_stamp`. Choose 0 to 9 decimal places of seconds.
+For example, `digits = 3` gives millisecond precision.
+
+- `time_round_floor()` rounds toward the earlier instant.
+- `time_round_ceil()` rounds toward the later instant.
+- `time_round_even()` chooses the nearest instant and breaks ties toward
+  an even last retained digit. At zero places, 1.5 and 2.5 seconds both
+  round to 2.
+
+Exact instants stay unchanged. Both functions check carries, including
+the final second of year 9999. A stamp outside the calendar returns
+`err(3)`. Invalid nanoseconds, precision or mode return `err(6)`.
+Rounding is pure and needs no workspace. Formatting still strips
+trailing zeros.
+
 ## Tests
 
 Run `./verify.sh` for differential checks against Python's standard

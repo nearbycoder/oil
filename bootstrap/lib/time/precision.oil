@@ -1,0 +1,50 @@
+// Decimal precision controls for timestamps represented by (stamp, nanos).
+export fn time_round_floor() -> u64 { 0 }
+export fn time_round_ceil() -> u64 { 1 }
+export fn time_round_even() -> u64 { 2 }
+
+// A rounded fraction of 1,000,000,000 carries into the next second.
+// For a tie at whole-second precision, parity comes from the stamp.
+fn time_round_ticks(stamp: u64, nanos: u64, step: u64, mode: u64) -> u64 {
+    if step == 0 {
+        0
+    } else {
+        let remainder = nanos % step;
+        let floor = wrap_sub(nanos, remainder);
+        let gap = wrap_sub(step, remainder);
+        let kept = if step == 1000000000 { stamp } else { nanos / step };
+        let up = if mode == time_round_even() {
+            remainder > gap || (remainder == gap && kept % 2 == 1)
+        } else {
+            mode == time_round_ceil() && remainder != 0
+        };
+        if up { wrap_add(floor, step) } else { floor }
+    }
+}
+
+fn time_round_part(stamp: u64, nanos: u64, digits: u64, mode: u64, fraction: bool) -> result {
+    if stamp >= time_stamp_limit() {
+        err(3)
+    } else {
+        if nanos >= 1000000000 || digits > 9 || mode > time_round_even() {
+            err(6)
+        } else {
+            let step = fold i in range(digits) with unit_ns = 1000000000 { unit_ns / 10 };
+            let ticks = time_round_ticks(stamp, nanos, step, mode);
+            let whole = wrap_add(stamp, ticks / 1000000000);
+            if whole >= time_stamp_limit() {
+                err(3)
+            } else {
+                if fraction { ok(ticks % 1000000000) } else { ok(whole & 549755813887) }
+            }
+        }
+    }
+}
+
+export fn time_rounded_stamp(stamp: u64, nanos: u64, digits: u64, mode: u64) -> result {
+    time_round_part(stamp, nanos, digits, mode, false)
+}
+
+export fn time_rounded_nanos(stamp: u64, nanos: u64, digits: u64, mode: u64) -> result {
+    time_round_part(stamp, nanos, digits, mode, true)
+}
