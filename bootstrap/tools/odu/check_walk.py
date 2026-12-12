@@ -106,6 +106,22 @@ def scales(root):
         compare(root, "-s", "-d", depth, "data")
 
 
+def large_units(root):
+    with (root / "large-unit").open("wb") as f:
+        f.truncate(2**31 + 123)
+    for suffix in ("E", "EB", "ZiB", "Y", "RB", "QiB"):
+        # Zero can survive every multiplication. A positive threshold
+        # must still fit in the signed range after scaling.
+        for value in ("0", "+0", "-0", "1", "-1"):
+            compare(root, "-bc", "--threshold=" + value + suffix, "large-unit")
+        compare(root, "-A", "-B" + suffix, "large-unit")
+    for size in ("15E", "16E", "18EB", "19EB", "Z", "3ZB", "YiB", "0Z", "y", "2R", "1Q"):
+        compare(root, "-A", "-B" + size, "large-unit")
+        for variable in ("DU_BLOCK_SIZE", "BLOCK_SIZE", "BLOCKSIZE"):
+            compare(root, "-A", "large-unit", env={variable: size})
+    compare(root, "-Ak", "large-unit", env={"DU_BLOCK_SIZE": "Y"})
+
+
 def options(root):
     for opt in ("-B", "-d", "-t"):
         for value in ("h", "hu", "s", "'s", "'h", "'4", "   8", "+8", "-0", "-00",
@@ -480,6 +496,7 @@ if __name__ == "__main__":
         packed_paths(Path(tmp))
         relative_paths(Path(tmp))
         scales(Path(tmp))
+        large_units(Path(tmp))
         limits(Path(tmp))
         output(Path(tmp))
         timestamps(Path(tmp))

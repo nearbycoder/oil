@@ -62,7 +62,11 @@ default. Explicit switches override the environment. Setting
 parsing at the first operand. Long options accept unique prefixes.
 `-B` accepts positive integers and binary or decimal units through
 exabytes, including `-B2KiB`, `-B1KB` and `-BM`. Use `-h` or `--si` for
-human-readable values. Thresholds apply to raw sizes before display
+human-readable values. Positive units above the 64-bit limit fail with
+`-B`. Environment defaults using oversized `Z` or `Y` units retain GNU's
+saturated divisor without a suffix. The signed threshold parser accepts
+units through `Q` when the scaled value fits, including `0QiB`.
+Thresholds apply to raw sizes before display
 rounding. For example, `-bkt-1KB` includes apparent sizes through 1,000
 bytes and prints rounded KiB. Depth and threshold filters affect output
 rows while totals still include the measured descendants.

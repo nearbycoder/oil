@@ -91,9 +91,12 @@ fn du_digit(c: u64) -> u64 {
     }
 }
 
-fn du_power(c: u64) -> u64 {
-    fold i in range(6) with power = 0 {
-        if byte_or("KMGTPE", i, 0) == (c & 223) { i + 1 } else { power }
+fn du_power(c: u64, threshold: bool) -> u64 {
+    // GNU's block-size parser recognizes Z and Y even when they
+    // overflow. The threshold parser also recognizes R and Q.
+    let suffixes = if threshold { "KMGTPEZYRQ" } else { "KMGTPEZY" };
+    fold i in range(len(suffixes)) with power = 0 {
+        if byte_or(suffixes, i, 0) == (c & 223) { i + 1 } else { power }
     }
 }
 
@@ -115,7 +118,7 @@ fn du_parse_digits(text: bytes, first: u64, end: u64, radix: u64) -> u64 needs {
     }
 }
 
-// Sizes have a numeric multiplier, an optional K..E prefix and an
+// Sizes have a numeric multiplier, an optional size prefix and an
 // optional decimal B or binary iB ending. Bare units label each value.
 fn du_numeric(key: u64, text: bytes) -> unit needs { native, stderr } {
     let threshold = key == 116;
@@ -140,7 +143,7 @@ fn du_numeric(key: u64, text: bytes) -> unit needs { native, stderr } {
     let bare = first == end;
     let value = if bare { 1 } else { du_parse_digits(text, first, end, radix) };
     let prefix = byte_or(text, end, 0);
-    let power = du_power(prefix);
+    let power = du_power(prefix, threshold);
     let tail = byte_or(text, wrap_add(end, 1), 0);
     let decimal = tail == 66 || tail == 68;
     let binary = tail == 105 && byte_or(text, wrap_add(end, 2), 0) == 66;
@@ -180,7 +183,9 @@ fn du_numeric(key: u64, text: bytes) -> unit needs { native, stderr } {
                 odu_store(14, if negative && amount != 0 { 1 } else { 0 })
             } else {
                 du_unit(amount);
-                if bare {
+                // Above E a bare unit always overflowed. An environment
+                // default retains its saturated divisor without a label.
+                if bare && power <= 6 {
                     let letter = if power == 1 && tail == 66 { 107 } else { prefix & 223 };
                     let ending = if binary { 512 } else { if tail == 66 { 256 } else { 0 } };
                     odu_store(15, letter | ending)
