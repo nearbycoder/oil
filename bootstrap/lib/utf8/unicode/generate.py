@@ -319,6 +319,7 @@ export fn utf8_script_matches(c: u64, tag: u64) -> bool {
 }
 '''
     (HERE / 'script.oil').write_text(source)
+    alias_file('script', groups)
 
 
 def classification(root):

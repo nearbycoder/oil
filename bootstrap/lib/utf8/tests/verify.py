@@ -156,7 +156,7 @@ def label_cases():
 
 
 LABEL = ["codec", "validate", "unicode/classify", "ranges", "unicode/grapheme_data", "grapheme", "caret"]
-NAMES = ["alias", "unicode/category_names"]
+NAMES = ["alias", "unicode/category_names", "unicode/script_names"]
 ALL = LABEL + NAMES + ["unicode/category", "unicode/script", "index", "word", "edit", "packed", "packed_scan", "repair", "utf16", "positions",
                "unicode/fold_data", "unicode/full_data", "casefold", "transform", "compare"]
 
@@ -237,7 +237,7 @@ def name_cases(folder):
             k = (k * 37 + ord(c)) & 65535
         return k
 
-    for kind, group in enumerate(["category"]):
+    for kind, group in enumerate(["category", "script"]):
         rows = (HERE / "unicode" / f"{group}.aliases").read_text().splitlines()
         seen = set()
         examples = [("", 0), ("  _-", 0), ("name", 0), ("雪", 0)]

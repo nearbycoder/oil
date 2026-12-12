@@ -11,7 +11,10 @@ fn main() -> unit needs { args, native, fs } {
             wrap_add(wrap_mul(code, 256), cell(wrap_add(wrap_add(p, 2), i)))
         };
         let name = bytes_from_cells(wrap_add(p, 6), n);
-        let actual = utf8_category_id(name);
+        let group = cell(wrap_add(p, 1));
+        let actual = if group == 0 { utf8_category_id(name) } else { utf8_script_id(name) };
+        let wrong = if group == 0 { utf8_script_id(name) } else { utf8_category_id(name) };
+        if wrong != 0 { let ignored = fault("cross-property alias", p); };
         if actual != expected { let ignored = fault("wrong property alias", p); };
         let next = put_cell(0, wrap_add(wrap_add(p, 6), n));
     }
