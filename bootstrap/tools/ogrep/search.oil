@@ -204,7 +204,20 @@ fn whitespace(c: u64) -> bool needs { native } {
     c == 32 || c == 9 || c == 10 || c == 11 || c == 12 || (c == 13 && cell(13) != 1)
 }
 
-fn output(start: u64, count: u64, terminated: bool) -> unit needs { native, stdout } {
+// Decide omission from the original byte count, including a present
+// terminator. A preview stops on a complete UTF-8 scalar boundary.
+fn clip_end(start: u64, size: u64, columns: u64) -> u64 needs { native } {
+    set(208, 0);
+    set(209, 0);
+    while cell(208) < size && cell(209) < columns {
+        let unit = regex_unit(false, start, size, cell(208));
+        set(208, wrap_add(cell(208), unit / 2097152));
+        set(209, wrap_add(cell(209), 1))
+    };
+    cell(208)
+}
+
+fn output(start: u64, count: u64, terminated: bool, selected: bool) -> unit needs { native, stdout } {
     let end = wrap_add(start, count);
     let first = if cell(23) == 1 {
         set(41, start);
@@ -216,11 +229,22 @@ fn output(start: u64, count: u64, terminated: bool) -> unit needs { native, stdo
         start
     };
     let n = wrap_sub(end, first);
-    if terminated {
-        send(first, wrap_add(n, 1))
-    } else {
-        send(first, n);
+    let size = if terminated { wrap_add(n, 1) } else { n };
+    if cell(200) != 0 && size > cell(200) {
+        if cell(201) == 1 {
+            send(first, clip_end(first, n, cell(200)));
+            if cell(6) == 1 {
+                write(" [... 0 more matches]")
+            } else {
+                write(" [... omitted end of long line]")
+            }
+        } else {
+            if selected { write("[Omitted long matching line]") } else { write("[Omitted long context line]") }
+        };
         ending()
+    } else {
+        send(first, size);
+        if !terminated { ending() }
     }
 }
 
@@ -239,9 +263,9 @@ fn hit(path: bytes, start: u64, pos: u64, length: u64, render: u64) -> unit need
     if render != 0 {
         prefix(path, render == 1, true, pos, pos);
         if cell(199) == 1 && cell(6) == 0 {
-            output(start, cell(206), cell(207) == 1)
+            output(start, cell(206), cell(207) == 1, render == 1)
         } else {
-            output(wrap_add(start, pos), length, false)
+            output(wrap_add(start, pos), length, false, render == 1)
         }
     }
 }
@@ -382,7 +406,7 @@ fn context_row(path: bytes, start: u64, size: u64, terminated: bool, selected: b
         inspect(path, start, size, terminated, if selected { 1 } else { 2 })
     } else {
         prefix(path, selected, col != 0, sat_sub(col, 1), 0);
-        output(start, size, terminated)
+        output(start, size, terminated, selected)
     };
     set(96, 1);
     set(54, cell(32))
@@ -460,7 +484,7 @@ fn record(path: bytes, start: u64, size: u64, terminated: bool, tag: u64) -> uni
     } else {
         if (selected || passthru()) && show_lines() && ((cell(6) == 0 && cell(199) == 0) || !matching) {
             prefix(path, selected, matching, cell(37), 0);
-            output(start, size, terminated)
+            output(start, size, terminated, selected)
         }
     };
     if cell(34) >= cell(8) && cell(53) == 0 && !passthru() { set(39, 1) };
