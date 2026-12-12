@@ -14,7 +14,7 @@ On ARM64 choose `oil-linux-arm64` instead.
 cd bootstrap/lib/collections
 d=$(mktemp -d)
 oil=../../seeds/oil-linux-x64
-lib=(arena.oil stack.oil deque.oil heap.oil table.oil bitset.oil order.oil)
+lib=(arena.oil stack.oil deque.oil heap.oil table.oil bitset.oil order.oil fenwick.oil)
 "$oil" build "${lib[@]}" examples/route.oil -o "$d/route"
 "$oil" build "${lib[@]}" examples/frequency.oil -o "$d/frequency"
 "$d/route"
@@ -34,8 +34,9 @@ including NUL, and uses a priority queue to print up to five
    `[0, 4194304)`. An arena needs at least four cells.
 2. Match the returned `result`. The `ok` branch contains a `u64` handle.
    Use it with `stack_new(arena, capacity)`, `deque_new`, `heap_new`,
-   `set_new`, `map_new`, `bitset_new` or `ordset_new`. Each constructor returns another
-   checked handle. Capacities are positive and fixed.
+   `set_new`, `map_new`, `bitset_new`, `ordset_new` or `fenwick_new`. Each
+   constructor returns another checked handle. Capacities are positive
+   and fixed.
 3. Use `coll_len(h)`, `coll_capacity(h)` and `coll_space(h)` for the live,
    total and remaining entries. For an arena these count payload cells.
    Copying a handle shares the same collection.
@@ -58,6 +59,7 @@ the arena header. For example, a queue of 7 and a map of 11 use
 | `heap_cells(n)` | 3 + 2n | Priority and value pairs |
 | `set_cells(n)`, `ordset_cells(n)` | 3 + n | Distinct keys |
 | `map_cells(n)` | 3 + 2n | Distinct keys with values |
+| `fenwick_cells(n)` | 3 + n | Weight buckets |
 | `bitset_cells(n)` | 3 + ceil(n / 64) | Possible keys in [0, n) |
 
 Each function in [api.txt](api.txt) returns a `result` except for
@@ -144,6 +146,30 @@ Each distinct key needs one cell. No scratch reservation is needed.
 * `ordset_erase(h, start, stop)` deletes ranks in [start, stop) with
   one suffix move and returns the number removed. To delete keys in
   [a, b), pass their two ranks. Both ranks may equal the length.
+
+### Dynamic weights and prefix sums
+
+A Fenwick tree keeps one nonnegative weight for each index in [0, n).
+All start at zero. `coll_len` counts nonzero weights. `coll_space`
+counts zero weights. The total must fit 63 bits. An update or build
+that would exceed that total returns error 5 before any change.
+
+* `fenwick_at(h, i)` reads one weight. `fenwick_set(h, i, weight)` and
+  `fenwick_add(h, i, amount)` return the new weight.
+* `fenwick_prefix(h, stop)` sums [0, stop). `fenwick_sum(h, start, stop)`
+  sums [start, stop). An empty range has sum zero.
+* `fenwick_select(h, rank)` returns the bucket containing that zero-based
+  rank in the expanded sequence of weights. For weights [0, 4, 0, 2],
+  ranks 0 through 3 map to bucket 1, and 4 and 5 to bucket 3. A rank at
+  or past the total returns error 4. This also supports weighted sampling
+  by passing a uniformly drawn rank.
+* `fenwick_build(h, weights)` replaces the tree from a stack of exactly
+  n weights and returns the number of nonzero buckets. It preserves the
+  stack. A length mismatch returns error 1. `fenwick_clear(h)` zeroes
+  all weights.
+
+Construction, build and clear take O(n) time. Other tree operations
+take O(log n) time. None require a scratch reservation.
 
 ### Priority queue
 

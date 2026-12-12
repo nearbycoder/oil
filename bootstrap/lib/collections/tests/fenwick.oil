@@ -1,0 +1,88 @@
+// Reference buckets live in low workspace. Scan them to independently
+// predict prefix sums, occupied counts, arbitrary ranges and rank lookup.
+fn trace_fenwick(capacity: u64) -> unit needs { native } {
+    let cells = value(arena_cells(value(fenwick_cells(capacity))));
+    let a = value(coll_arena(wrap_sub(4194304, cells), cells));
+    let h = value(fenwick_new(a, capacity));
+    expect(coll_space(a), 0);
+    for i in range(capacity) { let z = put_cell(i, 0); };
+    let last = fold i in range(512) with seed = capacity {
+        let r = trace_random(seed);
+        let k = if capacity != 0 { (r / 65536) % capacity } else { 0 };
+        let x = (r / 4294967296) % 11;
+        if r % 2 == 0 {
+            let n = put_cell(k, x);
+            expect(fenwick_set(h, k, x), n)
+        } else {
+            let n = put_cell(k, wrap_add(cell(k), x));
+            expect(fenwick_add(h, k, x), n)
+        };
+        let total = fold j in range(capacity) with sum = 0 {
+            expect(fenwick_at(h, j), cell(j));
+            expect(fenwick_prefix(h, j), sum);
+            wrap_add(sum, cell(j))
+        };
+        expect(fenwick_prefix(h, capacity), total);
+        failure(fenwick_select(h, total), 4);
+        let rank = if total != 0 { r % total } else { 0 };
+        let active = fold j in range(capacity) with count = 0 {
+            if cell(j) == 0 { count } else { wrap_add(count, 1) }
+        };
+        expect(coll_len(h), active);
+        let end = if capacity != 0 { (r / 1024) % capacity } else { 0 };
+        let lo = if k < end { k } else { end };
+        let hi = wrap_add(if k < end { end } else { k }, 1);
+        let expected = fold j in range(wrap_sub(hi, lo)) with sum = 0 {
+            wrap_add(sum, cell(wrap_add(lo, j)))
+        };
+        expect(fenwick_sum(h, lo, hi), expected);
+        let check = fold j in range(capacity) with start = 0 {
+            let stop = wrap_add(start, cell(j));
+            if start <= rank && rank < stop { expect(fenwick_select(h, rank), j) };
+            stop
+        };
+        r
+    };
+}
+
+fn test_fenwick() -> unit needs { native } {
+    let max = 9223372036854775807;
+    failure(fenwick_cells(0), 1);
+    failure(fenwick_cells(4194299), 3);
+    let a = value(coll_arena(0, 27));
+    let h = value(fenwick_new(a, 9));
+    let s = value(stack_new(a, 9));
+    expect(coll_space(a), 0);
+    failure(fenwick_set(s, 0, 0), 2);
+    failure(fenwick_add(h, 9, 1), 4);
+    failure(fenwick_at(h, 18446744073709551615), 4);
+    failure(fenwick_sum(h, 4, 3), 4);
+    failure(fenwick_prefix(h, 10), 4);
+    failure(fenwick_select(h, 0), 4);
+    expect(fenwick_set(h, 8, max), max);
+    failure(fenwick_add(h, 8, 1), 5);
+    failure(fenwick_set(h, 0, 1), 5);
+    failure(fenwick_set(h, 8, 18446744073709551615), 5);
+    failure(fenwick_build(h, s), 1);
+    for i in range(8) { expect(stack_push(s, i % 3), i + 1) };
+    expect(stack_push(s, max), 9);
+    failure(fenwick_build(h, s), 5);
+    expect(fenwick_prefix(h, 9), max);
+    expect(fenwick_select(h, 0), 8);
+    expect(fenwick_select(h, max - 1), 8);
+    failure(fenwick_select(h, max), 4);
+    expect(stack_pop(s), max);
+    expect(stack_push(s, 2), 9);
+    expect(fenwick_build(h, s), 6);
+    for i in range(9) {
+        expect(stack_at(s, i), i % 3);
+        expect(fenwick_at(h, i), i % 3);
+        expect(fenwick_select(h, i), i / 3 * 3 + if i % 3 == 0 { 1 } else { 2 })
+    };
+    expect(fenwick_clear(h), 0);
+    expect(fenwick_prefix(h, 9), 0);
+    trace_fenwick(1);
+    trace_fenwick(7);
+    trace_fenwick(32);
+    trace_fenwick(65)
+}

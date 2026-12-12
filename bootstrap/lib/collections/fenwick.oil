@@ -1,0 +1,143 @@
+// Nonnegative bucket weights. Tree node i (one-based) stores the sum
+// over [i - lowbit(i), i) of the zero-based buckets, at offset i + 2.
+fn _fenwick_lowbit(i: u64) -> u64 { i & wrap_sub(0, i) }
+
+fn _fenwick_reset(h: u64) -> unit needs { native } {
+    for i in range(_coll_limit(h)) { _coll_write(h, wrap_add(i, 3), 0) };
+    _coll_write(h, 1, 0)
+}
+
+fn fenwick_new(arena: u64, capacity: u64) -> result needs { native } {
+    match _coll_open(arena, capacity, 9) {
+        ok(h) { _fenwick_reset(h); ok(h) }
+        err(code) { err(code) }
+    }
+}
+
+fn fenwick_clear(h: u64) -> result needs { native } {
+    if !_coll_is(h, 9) { err(2) } else { _fenwick_reset(h); ok(0) }
+}
+
+fn _fenwick_prefix(h: u64, stop: u64) -> u64 needs { native } {
+    _coll_write(h, 2, stop);
+    fold j in range(count_ones(stop)) with sum = 0 {
+        let i = _coll_read(h, 2);
+        _coll_write(h, 2, wrap_sub(i, _fenwick_lowbit(i)));
+        wrap_add(sum, _coll_read(h, wrap_add(i, 2)))
+    }
+}
+
+fn fenwick_sum(h: u64, start: u64, stop: u64) -> result needs { native } {
+    if !_coll_is(h, 9) {
+        err(2)
+    } else {
+        if start > stop || stop > _coll_limit(h) {
+            err(4)
+        } else {
+            let sum = wrap_sub(_fenwick_prefix(h, stop), _fenwick_prefix(h, start));
+            ok(sum & 9223372036854775807)
+        }
+    }
+}
+
+fn fenwick_prefix(h: u64, stop: u64) -> result needs { native } { fenwick_sum(h, 0, stop) }
+fn fenwick_at(h: u64, index: u64) -> result needs { native } { fenwick_sum(h, index, sat_add(index, 1)) }
+
+// Every changed node contains the old weight and is bounded by the new
+// total after replacement. One check before the first write suffices.
+fn _fenwick_update(h: u64, index: u64, amount: u64, add: bool) -> result needs { native } {
+    match fenwick_at(h, index) {
+        ok(old) {
+            let weight = if add { sat_add(old, amount) } else { amount };
+            let total = _fenwick_prefix(h, _coll_limit(h));
+            if sat_add(wrap_sub(total, old), weight) > 9223372036854775807 {
+                err(5)
+            } else {
+                _coll_write(h, 2, wrap_add(index, 1));
+                while _coll_read(h, 2) <= _coll_limit(h) {
+                    let i = _coll_read(h, 2);
+                    let pos = wrap_add(i, 2);
+                    let sum = wrap_add(wrap_sub(_coll_read(h, pos), old), weight);
+                    _coll_write(h, pos, sum);
+                    _coll_write(h, 2, wrap_add(i, _fenwick_lowbit(i)))
+                };
+                _coll_write(h, 2, 0);
+                let count = _coll_count(h);
+                if old == 0 && weight > 0 { _coll_write(h, 1, wrap_add(count, 1)) };
+                if old > 0 && weight == 0 { _coll_write(h, 1, wrap_sub(count, 1)) };
+                ok(weight & 9223372036854775807)
+            }
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn fenwick_set(h: u64, index: u64, weight: u64) -> result needs { native } {
+    _fenwick_update(h, index, weight, false)
+}
+
+fn fenwick_add(h: u64, index: u64, amount: u64) -> result needs { native } {
+    _fenwick_update(h, index, amount, true)
+}
+
+// Binary lifting finds the longest prefix whose sum is <= rank. At each
+// level, candidate = accepted prefix length + step. Its low bit is step,
+// so the node's weight covers exactly the next block under consideration.
+fn fenwick_select(h: u64, rank: u64) -> result needs { native } {
+    if !_coll_is(h, 9) {
+        err(2)
+    } else {
+        let cap = _coll_limit(h);
+        let levels = wrap_sub(64, leading_zeros(cap));
+        let top = fold i in range(wrap_sub(levels, 1)) with step = 1 { wrap_mul(step, 2) };
+        _coll_write(h, 2, rank);
+        let index = fold j in range(levels) with candidate = top {
+            let step = _fenwick_lowbit(candidate);
+            let left = _coll_read(h, 2);
+            let take = candidate <= cap && _coll_read(h, wrap_add(candidate, 2)) <= left;
+            let accepted = if take {
+                _coll_write(h, 2, wrap_sub(left, _coll_read(h, wrap_add(candidate, 2))));
+                candidate
+            } else { wrap_sub(candidate, step) };
+            wrap_add(accepted, step / 2)
+        };
+        _coll_write(h, 2, 0);
+        if index == cap { err(4) } else { ok(index & 4194303) }
+    }
+}
+
+// Validate the total first. Then propagate each completed node to its
+// immediate parent in ascending index order, touching each edge once.
+fn fenwick_build(h: u64, weights: u64) -> result needs { native } {
+    if !_coll_is(h, 9) || !_coll_is(weights, 2) {
+        err(2)
+    } else {
+        let n = _coll_limit(h);
+        if _coll_count(weights) != n {
+            err(1)
+        } else {
+            let total = fold i in range(n) with sum = 0 {
+                sat_add(sum, _coll_read(weights, wrap_add(i, 3)))
+            };
+            if total > 9223372036854775807 {
+                err(5)
+            } else {
+                _fenwick_reset(h);
+                let active = fold j in range(n) with count = 0 {
+                    let i = wrap_add(j, 1);
+                    let pos = wrap_add(i, 2);
+                    let weight = _coll_read(weights, pos);
+                    let sum = wrap_add(_coll_read(h, pos), weight);
+                    _coll_write(h, pos, sum);
+                    let parent = wrap_add(i, _fenwick_lowbit(i));
+                    if parent <= n {
+                        let dest = wrap_add(parent, 2);
+                        _coll_write(h, dest, wrap_add(_coll_read(h, dest), sum))
+                    };
+                    if weight > 0 { wrap_add(count, 1) } else { count }
+                };
+                _coll_resize(h, active)
+            }
+        }
+    }
+}
