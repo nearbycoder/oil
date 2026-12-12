@@ -119,12 +119,17 @@ A request for ordering abandons active frames before graph traversal
 can overwrite the rows. The next body starts at the root again.
 
 The [ocheck reset](../../tools/ocheck/checker.oil) stops just before
-549536, 1718794 and 1719744. The stream and listener run in ordinary mode.
-Even a [reused body](../../tools/ocheck/reuse.oil) runs the header.
-Fresh bodies clear each slice or bytes slot on binding. Only strict
-checking stores field pairs, tags, exact spans and byte lengths. With zero live loans
-the loan stack is unused. The checker flags direct attempts to enable strict
-mode in these adapters for review.
+549536, 1718794 and 1719744. The stream and ordinary editor sessions
+use this selective reset. Even a [reused body](../../tools/ocheck/reuse.oil)
+runs the header. Fresh bodies clear each slice or bytes slot on binding.
+With zero live loans the loan stack is unused.
+
+The [editor listener](../../tools/olsp/listener.oil) can enable
+`--strict-borrows` for a whole session. In this mode both a successful
+check and a diagnostic trigger a full restart. The connection and reply
+survive. Field pairs, tags, exact spans, byte lengths and cached bodies
+are discarded before the next check. The layout tests cover the strict
+tables, option handling and restart order, including a pending retry.
 
 ## Evidence and limits
 

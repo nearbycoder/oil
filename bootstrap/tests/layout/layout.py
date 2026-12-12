@@ -485,9 +485,10 @@ class Compiler:
         s = self.source
         arena = m.cells("template decoder", self.scratch, self.capacity, "emit")
         scratch = []
-        if not single:
+        if not single or m.target == "ocheck+olsp":
             self.strict_tables(m, frames)
             scratch.extend(["strict template decoder", "argument origins", "loan pairs"])
+        if not single:
             depth = s.number("module_delimiter", "require(depth < #,")
             stack = s.number("module_delimiter", "put(#, depth, index)")
             s.expect("module_delimiter", f"getn({stack}, sub(depth, 1))")

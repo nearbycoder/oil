@@ -227,9 +227,17 @@ def stream(c, root):
     # clear_request stops before the current span and the local span table.
     # In ordinary mode bind clears every readable slot, and header resets
     # the loan count even when a cached body skips the statement checker.
+    # Only the editor listener can enable strict mode. It discards the whole
+    # workspace after each reply, so it never uses the selective reset.
     for adapter in (s, single, reuse, listener):
-        require(not re.search(r"\bdriver_options?\s*\(|\b(?:set|inc|dec|put|put_cell)\s*\(\s*1718784\b",
-                              adapter.code), f"{adapter.path}: review strict scratch reuse")
+        calls = re.findall(r"\bdriver_options?\s*\(", adapter.code)
+        require(len(calls) == (1 if adapter is listener else 0) and not re.search(
+                r"\b(?:set|inc|dec|put|put_cell)\s*\(\s*1718784\b", adapter.code),
+                f"{adapter.path}: review strict scratch reuse")
+    require(re.search(r'\blet\s+strict\s*=\s*argc\(\)\s*==\s*add\(option,\s*1\)\s*&&\s*'
+                      r'equal\(arg\(option\),\s*"--strict-borrows"\)\s*;', listener.clean),
+            "olsp: review strict session option")
+    c.source.expect("driver_option", "inc(1718784)")
     single.expect("single_source", "check_declarations()")
     reuse.expect("check_declarations", "declarations(true)")
     image = m.packed("ELF", c.image, c.image_size)
@@ -296,12 +304,18 @@ def stream(c, root):
             "ocheck: cache and transfer cells must be discarded by restart")
     reset = f"clear_slots(0, if pending == 0 {{ {preserved // CELL} }} else {{ {c.text // CELL} }})"
     s.expect("main", reset)
-    listener.expect("main", reset, f"packed_word({c.text})", "if size > CHECK_LIMIT {",
-                    "receive(peer, size, false)", "check_one(peer, size)")
+    listener.expect("main", "let option = add(label, 2)", "let strict =", "if restarting {",
+                    "finish_capture(peer, pending != 0)", reset, "set(PEER, peer)", "set(RETRY, 0)",
+                    "if strict && !driver_option(option, true, false, false) { process_exit(2) }",
+                    "remember_runtime()", "check_one(peer, sub(pending, 1), strict)",
+                    f"packed_word({c.text})", "if size > CHECK_LIMIT {",
+                    "receive(peer, size, false)", "check_one(peer, size, strict)")
     listener.expect("receive", "local_read(peer, TRANSFER, if left < CHECK_CHUNK { left } else { CHECK_CHUNK })",
                     f"packed_set(add(add({c.text}, pos), j)")
-    listener.expect("check_one", "capture_begin(TRANSFER, CHECK_REPLY_LIMIT)", "check_frame(n)",
-                    "finish_capture(peer, false)", "clear_request()")
+    listener.expect("check_one", "capture_begin(TRANSFER, CHECK_REPLY_LIMIT)",
+                    "check_frame(n); if strict { restart_check() }; finish_capture(peer, false)",
+                    "clear_request()")
+    s.expect("diagnostic_end", "if cell(117) == 1 { restart_check() }")
     listener.expect("finish_capture", "capture_end()", "if left < CHECK_CHUNK { left } else { CHECK_CHUNK }",
                     "local_write(peer, add(TRANSFER, pos), count)")
     # The streaming checker counts emitted bytes and restores the header.

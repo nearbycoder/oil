@@ -46,7 +46,7 @@ class LayoutTests(unittest.TestCase):
                 area = areas[name]
                 self.assertEqual((area.start, area.end), (first * CELL, end * CELL), (target, name))
                 self.assertIn("emit", area.phases)
-        for target in ("linux", "macos-arm64", "macos-x64"):
+        for target in ("linux", "macos-arm64", "macos-x64", "ocheck+olsp"):
             areas = tables[target]
             for name, first, end in [
                 ("template decoder", 1930000, 2000000),
@@ -238,6 +238,13 @@ class LayoutTests(unittest.TestCase):
             mutate(stream, "clear_slots(1718790, 4)", "clear_slots(1718790, 2)", "clear_request")
             mutate(stream, "clear_slots(1718790, 4)", "clear_slots(1718790, 5)", "clear_request")
             mutate(stream, "set(117, 1)", "set(117, 1); set(1718784, 1)", "review strict scratch reuse")
+            session = "tools/olsp/listener.oil"
+            mutate(session, "--strict-borrows", "--must-use", "review strict session option")
+            mutate(session, "if strict && !driver_option", "if !strict && !driver_option", "main: expected")
+            mutate(session, "check_one(peer, size, strict)", "check_one(peer, size, false)", "main: expected")
+            mutate(session, "if strict { restart_check() }", "if strict { clear_request() }", "check_one: expected")
+            mutate(session, "remember_runtime();", "inc(1718784); remember_runtime();", "review strict scratch reuse")
+            mutate(stream, "if cell(117) == 1", "if cell(117) == 2", "diagnostic_end: expected")
             mutate(reuse, "header();", "set(8, BODY_ROOT);", "reuse_body: expected")
             mutate(reuse, "REPORT: u64 = 4130400", "REPORT: u64 = 4130327", "response.*overlaps")
             mutate(stream, "wrap_mul(4145000, 8)", "wrap_mul(4130600, 8)", "zero source.*overlaps response")
