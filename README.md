@@ -16,7 +16,7 @@ works on Linux, macOS, Windows and WebAssembly.
 [Live playground](https://nearbycoder.github.io/oil/) · [Language reference](docs/language.md) · [Agent guide](AGENTS.md) · [Benchmark lab](bench/README.md) · [0.2 progress](docs/oil-0.2.md) · [Language gaps](docs/language-gaps.md) · [Research and roadmap](docs/research.md)
 
 ```oil
-export fn average(total: u64, requests: u64) -> u64 {
+fn average(total: u64, requests: u64) -> u64 {
     if requests == 0 {
         0
     } else {
@@ -29,7 +29,9 @@ fn main() -> unit needs { stdout } {
 }
 ```
 
-Removing the guard makes the compiler report `E041` at the division. The zero-request case is an explicit policy choice. Both branches are checked.
+This prints `128`. The function returns zero when there are no requests.
+If you remove the guard, the native compilers report `possible division by zero`
+at the division. The Rust reference compiler reports `E041`.
 
 ## Install a native compiler
 

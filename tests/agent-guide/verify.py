@@ -44,6 +44,36 @@ class AgentGuide(unittest.TestCase):
     def test_first_program(self):
         self.verify_program(self.example("sh"))
 
+    @unittest.skipUnless(sys.platform == "linux", "Linux and PE compiler comparison")
+    def test_readme_example(self):
+        readme = Path("README.md").read_text(encoding="utf-8")
+        program = readme.split("```oil\n", 1)[1].split("```", 1)[0]
+        source = self.tmp / "average.oil"
+        source.write_text(program, encoding="utf-8")
+        unguarded = self.tmp / "invalid.oil"
+        unguarded.write_text(program.replace("requests == 0", "total == 0"), encoding="utf-8")
+        arch = {"x86_64": "x64", "aarch64": "arm64"}[platform.machine()]
+        linux = Path("bootstrap/seeds/oil-linux-" + arch)
+        pe = self.tmp / "oil-pe"
+        windows = Path("bootstrap/targets/windows")
+        sources = [windows / (name + ".oil") for name in
+                   ("source", "expressions", "statements", "pe", "x64", "main")]
+        subprocess.run([linux, "build", *sources, "-o", pe], check=True, timeout=30)
+        for compiler, name in ((linux, "average"), (pe, "average.exe")):
+            with self.subTest(compiler=compiler):
+                output = self.tmp / name
+                subprocess.run([compiler, "build", source, "-o", output], check=True, timeout=15)
+                if compiler == linux:
+                    self.assertEqual(subprocess.check_output([output], timeout=5), b"128\n")
+                else:
+                    self.assertEqual(output.read_bytes()[:2], b"MZ")
+                run = subprocess.run([compiler, "check", "--json", unguarded],
+                                     capture_output=True, timeout=15)
+                self.assertEqual(run.returncode, 2)
+                diagnostic, = json.loads(run.stdout)["diagnostics"]
+                self.assertEqual(diagnostic["message"], "possible division by zero")
+                self.assertEqual(diagnostic["byte"], unguarded.read_bytes().index(b"/"))
+
     @unittest.skipUnless(sys.platform == "linux", "Linux seed guide")
     def test_linux_quick_start(self):
         guide = Path("llms.txt").read_text(encoding="utf-8")

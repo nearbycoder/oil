@@ -154,7 +154,7 @@ returns `18446744073709551615` from a function that accepts a record.
 
 | Builtins | Required effects |
 | --- | --- |
-| `write`, `print` for bytes and u64 | `stdout` |
+| `write`, `print` for `bytes`, `u64` and `i64` | `stdout` |
 | `write_error(text)` for diagnostics without an added newline | `stderr` |
 | `write_cells(start, count)` with 0 to 4,096 low bytes | `native, stdout` |
 | `emit_byte` | `native, stdout` |
@@ -190,7 +190,7 @@ requires a nonempty, case-sensitive key without `=`. A missing or invalid
 key produces empty bytes and false. An empty value produces empty bytes
 and true. Lookup uses no snapshot space. To test this separately on a
 Mac, run the [environment example](../../tests/input/environment.oil)
-with `OIL_TEST_A='a=b' OIL_TEST_EMPTY='' ./environment`. Expect
+with `OIL_TEST_A='a=b' OIL_TEST_EMPTY='' "$build/environment"`. Expect
 `present=a=b`, `present=`, then two `absent=` lines.
 
 The packed byte view aliases the same 32 MiB of cells in little-endian
@@ -250,7 +250,7 @@ Loads and stores return the unsigned value. An index at or above
 16,777,216 or a store above 4,294,967,295 exits with status 2.
 The [pixel example](../../tests/targets/pixels.oil) checks every
 slot, reads in reverse order and checks that the snapshot and cell
-workspace survive. Running `./pixels` should print `A` then `16777216`.
+workspace survive. Running `"$build/pixels"` should print `A` then `16777216`.
 
 `write_error(text)` returns `ok(byte_count)` or `err(errno)`. It shares
 the `packed_write` retry loop for interrupted calls and short writes.
