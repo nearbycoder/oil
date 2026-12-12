@@ -1,0 +1,70 @@
+// Cells 0..7 hold counts between reads. Cell 8 holds the stream offset.
+const CATEGORIES: u64 = 8;
+const TOTAL: u64 = CATEGORIES;
+const INPUT: u64 = (TOTAL + 1) * 8;
+const BLOCK: u64 = 4096;
+const SCRATCH: u64 = (INPUT + BLOCK) / 8;
+const MAX: u64 = 18446744073709551615;
+
+// Only a successful array_get reaches here. Each update has a constant slot.
+private fn increment(table: [u64; CATEGORIES], id: u64, previous: u64) -> [u64; CATEGORIES] {
+    let next = sat_add(previous, 1);
+    if id < 4 {
+        if id < 2 {
+            if id == 0 { array_with(table, 0, next) } else { array_with(table, 1, next) }
+        } else {
+            if id == 2 { array_with(table, 2, next) } else { array_with(table, 3, next) }
+        }
+    } else {
+        if id < 6 {
+            if id == 4 { array_with(table, 4, next) } else { array_with(table, 5, next) }
+        } else {
+            if id == 6 { array_with(table, 6, next) } else { array_with(table, 7, next) }
+        }
+    }
+}
+
+fn require(status: result, message: bytes) -> u64 needs { native } {
+    match status {
+        ok(value) { value }
+        err(code) { fault_status(message, code, 2) }
+    }
+}
+
+fn reject(id: u64, offset: u64) -> unit needs { native, stdout } {
+    // Capture the prefix in scratch cells so only stderr sees the diagnostic.
+    let started = require(capture_begin(SCRATCH, 64), "capture error");
+    write("invalid event ID "); write(id); write(" at byte");
+    let n = require(capture_end(), "capture error");
+    let stopped = fault_status(bytes_from_cells(SCRATCH, n), offset, 1);
+}
+
+fn count_block(borrow data: slice, base: u64) -> unit needs { native, stdout } {
+    let before = [cell(0), cell(1), cell(2), cell(3), cell(4), cell(5), cell(6), cell(7)];
+    let after = fold i in range(slice_len(data)) with table = before {
+        let id = require(slice_get(data, i), "input buffer error");
+        match array_get(table, id) {
+            ok(previous) { increment(table, id, previous) }
+            err(bad) { reject(bad, sat_add(base, i)); table }
+        }
+    };
+    for id in range(CATEGORIES) {
+        let saved = put_cell(id, require(array_get(after, id), "missing counter"));
+    }
+}
+
+fn main() -> unit needs { native, stdin, stdout } {
+    while true {
+        let n = require(packed_read(INPUT, BLOCK), "stdin error");
+        if n == 0 { break };
+        let base = cell(TOTAL);
+        // Every individual count and byte offset is bounded by the new total.
+        if n > MAX - base { let stopped = fault_status("event count exceeds", MAX, 1); };
+        count_block(packed_slice(INPUT, n), base);
+        let total = put_cell(TOTAL, sat_add(base, n));
+    };
+    for id in range(CATEGORIES) {
+        write(id); write(" "); print(cell(id))
+    };
+    write("total "); print(cell(TOTAL))
+}
