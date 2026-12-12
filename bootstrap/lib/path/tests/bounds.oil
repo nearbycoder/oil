@@ -43,6 +43,9 @@ fn main() -> unit needs { native } {
     path_must_fail(path_normalize("lengthy", false, last, 1, 6), 4);
     path_must_fail(path_normalize("//host", true, last, 1, 6), 2);
     path_must_fail(path_normalize("//h/s", true, last, 1, 5), 4);
+    path_must_fail(path_relative("/a/b", "/c", false, last, 0, 6), 4);
+    path_must_fail(path_relative("C:/a", "D:/a", true, last, 0, 20), 6);
+    path_must_fail(path_common("/left", "/left/x", false, last, 0, 4), 4);
     for j in range(20) {
         if cell(j) != 999 { let unused = fault("partial output", j); }
     };

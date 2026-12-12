@@ -96,3 +96,62 @@ fn path_equal(left: bytes, right: bytes, windows: bool, work: u64) -> result nee
 fn path_is_prefix(base: bytes, target: bytes, windows: bool, work: u64) -> result needs { native } {
     path_relation(base, target, windows, work, false)
 }
+
+// After a non-root prefix skip its separator. At a root the separator
+// was already part of the prefix and the next byte begins a component.
+fn path_tail_start(work: u64, width: u64, prefix: u64, separator: u64) -> u64 needs { native } {
+    if prefix < width && cell(wrap_add(work, prefix)) == separator { wrap_add(prefix, 1) } else { prefix }
+}
+
+fn path_climbs(work: u64, first: u64, width: u64, separator: u64) -> u64 needs { native } {
+    let initial = if first == width { 0 } else { 1 };
+    fold i in range(wrap_sub(width, first)) with count = initial {
+        if cell(wrap_add(work, wrap_add(first, i))) == separator { wrap_add(count, 1) } else { count }
+    }
+}
+
+fn path_write_relative(up: u64, tail: u64, size: u64, separator: u64, start: u64, capacity: u64) -> result needs { native } {
+    // A Windows component can look like a drive when moved to the front.
+    let guard = separator == 92 && up == 0 && size >= 2 && cell(wrap_add(tail, 1)) == 58;
+    let head = if guard { 2 } else { wrap_mul(up, 3) };
+    let width = if size != 0 { wrap_add(head, size) } else {
+        if up != 0 { wrap_sub(head, 1) } else { 1 }
+    };
+    if width > capacity {
+        err(4)
+    } else {
+        if guard || (up == 0 && size == 0) { path_store(start, 46) };
+        if guard { path_store(wrap_add(start, 1), separator) };
+        for i in range(up) {
+            let pos = wrap_add(start, wrap_mul(i, 3));
+            path_store(pos, 46);
+            path_store(wrap_add(pos, 1), 46);
+            if size > 0 || wrap_add(i, 1) < up { path_store(wrap_add(pos, 2), separator) }
+        };
+        for j in range(size) {
+            path_store(wrap_add(start, wrap_add(head, j)), cell(wrap_add(tail, j)))
+        };
+        ok(width & 16383)
+    }
+}
+
+fn path_relative(base: bytes, target: bytes, windows: bool, work: u64, start: u64, capacity: u64) -> result needs { native } {
+    if !path_buffers(work, start, capacity) {
+        err(4)
+    } else {
+        match path_compare(base, target, windows, work) {
+            ok(pair) {
+                let wa = pair / 67108864;
+                let wb = pair / 8192 % 8192;
+                let prefix = pair & 8191;
+                let second = wrap_add(work, 4098);
+                let sep = path_separator(windows);
+                let a = path_tail_start(work, wa, prefix, sep);
+                let b = path_tail_start(second, wb, prefix, sep);
+                let up = path_climbs(work, a, wa, sep);
+                path_write_relative(up, wrap_add(second, b), wrap_sub(wb, b), sep, start, capacity)
+            }
+            err(code) { err(code) }
+        }
+    }
+}

@@ -20,7 +20,11 @@ fn path_test_run(mode: bytes, a: bytes, b: bytes, windows: bool, work: u64, star
             if equal(mode, "common") {
                 path_common(a, b, windows, work, start, capacity)
             } else {
-                path_normalize(a, windows, work, start, capacity)
+                if equal(mode, "relative") {
+                    path_relative(a, b, windows, work, start, capacity)
+                } else {
+                    path_normalize(a, windows, work, start, capacity)
+                }
             }
         }
     }

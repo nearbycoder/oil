@@ -75,3 +75,25 @@ def predicates():
     yield ('w', '//host', 'c:/'), ('e2', 'e2')
     yield ('p', '/a', '/a/../z'), (0, 0)
     yield ('p', '/a', '/a/../a'), (1, 1)
+
+
+def relatives():
+    import posixpath
+    for args in pairs():
+        mode, left, right = args
+        shared = reference(*args)
+        if shared is None:
+            yield args, ('e6',)
+            continue
+        _, first, second = shared
+        sep = '/' if mode == 'p' else '\\'
+        text = sep.join(['..'] * len(first) + second) or '.'
+        if mode == 'p':
+            assert posixpath.relpath(right, left) == text
+        elif left.isascii() and right.isascii():
+            assert ntpath.relpath(canonical(mode, right), canonical(mode, left)) == text
+        yield args, ('v' + text,)
+    yield ('w', 'C:/a', 'C:/a/x:foo'), ('v.\\x:foo',)
+    yield ('p', 'relative', '/root'), ('e5',)
+    yield ('w', 'C:/a', 'D:/a'), ('e6',)
+    yield ('p', '/a' * 2048, '/' + 'b' * 4095), ('v' + '../' * 2048 + 'b' * 4095,)

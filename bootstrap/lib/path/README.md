@@ -126,6 +126,14 @@ counts as a prefix. `/a` is a prefix of `/a/b` but not of `/ab`.
 Both need absolute inputs and the same scratch space as normalization.
 These predicates are unsuitable for filesystem access control.
 
+`path_relative(base, target, windows, work, start, capacity)` treats
+the base as a directory. It emits one `..` per unmatched base component,
+then the unmatched target components. Equal paths give `.`. A result
+can take 10,239 cells, for example 2048 parent steps before a 4095-byte
+name. Results longer than 4096 bytes exceed the library's input limit.
+A Windows result starting with a drive-like component gains a leading
+`.\` to preserve its relative interpretation.
+
 ## Tests
 
 Run `./verify.sh` for differential tests. Use `QEMU_AARCH64` on x64
