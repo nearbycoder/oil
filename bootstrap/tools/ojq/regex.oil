@@ -551,8 +551,7 @@ fn jr_step() -> unit needs { native } {
     if cell(12249) == 0 { jr_bad() } else { j_set(12249, wrap_sub(cell(12249), 1)) }
 }
 
-fn jr_accept(pc: u64, index: u64) -> bool needs { native } {
-    let c = jr_char(index);
+fn jr_accept(pc: u64, c: u64) -> bool needs { native } {
     let op = cell(pc);
     let value = j_get(pc, 1);
     if op == 1 {
@@ -616,6 +615,31 @@ fn jr_backtrack() -> unit needs { native } {
     }
 }
 
+// For long ASCII subjects, classify each byte once per instruction. Reuse
+// the table across backtracking and global searches. Cap both memory and
+// setup work and leave short subjects and near-full arenas untouched.
+fn jr_ascii_tables(root: u64) -> unit needs { native } {
+    let mark = cell(4);
+    let saved = cell(12241);
+    j_set(12258, j_get(root, 2));
+    while cell(12258) != j_get(root, 1) && cell(12240) == 0 && wrap_sub(cell(4), mark) < 8192 {
+        let pc = cell(12258);
+        let op = cell(pc);
+        let literal = op == 1 && (j_get(pc, 1) >= 1114112 || (j_get(pc, 9) & 2) != 0);
+        if literal || op == 4 || op == 5 {
+            j_set(12241, j_get(pc, 9));
+            let table = j_alloc(128);
+            for i in range(128) {
+                j_put(table, i, if jr_accept(pc, i) { 1 } else { 0 })
+            };
+            j_set(pc, 10);
+            j_put(pc, 1, table)
+        };
+        j_set(12258, j_get(pc, 2))
+    };
+    j_set(12241, saved)
+}
+
 // One choice represents all shorter (greedy) or longer (lazy) scalar runs.
 fn jr_ascii_run(pc: u64, stop: u64) -> unit needs { native } {
     let start = cell(12244);
@@ -626,7 +650,13 @@ fn jr_ascii_run(pc: u64, stop: u64) -> unit needs { native } {
             while cell(12244) < stop && cell(wrap_add(base, cell(12244))) != 10 { j_inc(12244) }
         }
     } else {
-        while cell(12244) < stop && cell(wrap_add(base, cell(12244))) == target { j_inc(12244) }
+        if cell(pc) == 10 {
+            while cell(12244) < stop && cell(wrap_add(target, cell(wrap_add(base, cell(12244))))) != 0 {
+                j_inc(12244)
+            }
+        } else {
+            while cell(12244) < stop && cell(wrap_add(base, cell(12244))) == target { j_inc(12244) }
+        }
     };
     let cost = wrap_sub(cell(12244), start);
     if cost > cell(12249) { jr_bad() } else { j_set(12249, wrap_sub(cell(12249), cost)) }
@@ -640,10 +670,10 @@ fn jr_scalar(pc: u64, mode: u64) -> unit needs { native } {
     let limit = if lazy { minimum } else { maximum };
     let stop = if limit < cell(12263) { limit } else { cell(12263) };
     let literal = cell(pc) == 1 && j_get(pc, 1) < 1114112 && !jr_flag(2);
-    if cell(12262) == 0 && (literal || cell(pc) == 2) {
+    if cell(12262) == 0 && (literal || cell(pc) == 2 || cell(pc) == 10) {
         jr_ascii_run(pc, stop)
     } else {
-        while cell(12244) < stop && cell(12240) == 0 && jr_accept(pc, cell(12244)) {
+        while cell(12244) < stop && cell(12240) == 0 && jr_accept(pc, jr_char(cell(12244))) {
             j_inc(12244);
             jr_step()
         }
@@ -818,6 +848,7 @@ fn jr_bounds(root: u64) -> unit needs { native } {
     let kind = j_get(first, 1);
     j_put(root, 4, 0);
     j_put(root, 5, wrap_add(cell(12263), 1));
+    if cell(12262) == 0 && cell(12263) >= 1024 && cell(4) < 4177920 { jr_ascii_tables(root) };
     if j_get(root, 3) == 0 {
         let anchor = cell(first) == 3 && (kind == 65 || (kind == 94 && (j_get(first, 9) & 64) == 0));
         if anchor { j_put(root, 5, 1) } else {
