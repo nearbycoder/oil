@@ -46,6 +46,15 @@ for size in [*range(32), 63, 64, 65, 65535, 65536, 65537, 210000]:
 compare(b"\n".join(rows))
 compare(b"\n".join(rows), "-u")
 compare(sample, "-", "-")
+for args in [("-c",), ("-cd",), ("-cu",), ("-dcu",), ("--count", "--repeated")]:
+    compare(sample, *args)
+    compare(b"", *args)
+compare(b"".join((str(i).encode() + b"\n") * n for i, n in enumerate(
+    [1, 2, 9, 10, 99, 100, 999, 1000, 10000, 100000, 1000000])), "-c")
+compare(b"\n".join(rows), "-c")
+compare((b"first\nsecond\nsecond\n") * 15000, "-c")
+# Cross the seven-digit width with a single group of empty records.
+compare(b"\n" * 10000000, "-c")
 compare(b"", "--invalid")
 compare(b"", "-q")
 compare(b"", "one", "two", "three")

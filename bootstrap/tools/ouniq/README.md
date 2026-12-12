@@ -7,7 +7,7 @@ From the repository root, choose a new executable path and run
 
 ```sh
 bootstrap/tools/ouniq/build.sh out/ouniq linux-x64
-printf 'a\na\nb\na\n' | out/ouniq -d
+printf 'a\na\nb\na\n' | out/ouniq -cd
 bootstrap/tools/ouniq/verify.sh
 ```
 
@@ -25,6 +25,9 @@ and `-` use stdin or stdout. Use `--` before filenames starting with a
 dash. Output file operands require a new pathname. Existing files and
 symlinks are never replaced. Shell redirection can supply an open file.
 
+* `-c`, `--count` prefix each selected line with the decimal group size
+  right-aligned in at least seven columns, followed by a space. The
+  counter saturates at 2⁶⁴ − 1.
 * `-d`, `--repeated` select groups of two or more lines.
 * `-u`, `--unique` select singleton groups. Combining `-du` selects none.
 * `--help` prints a summary.

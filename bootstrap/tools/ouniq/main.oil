@@ -1,7 +1,7 @@
 // Cell 0 holds the output fill. Cells 1..3 hold the pending group's
 // first row, its length excluding the separator, and its multiplicity.
-// Options: 4 repeated, 5 unique, 13..14 input and output argument + 1,
-// 15 end of options. Cells 9..12 are the EOF flag and scan cursors.
+// Options: 4 repeated, 5 unique, 6 count, 13..14 input and output
+// argument + 1, 15 end of options. Cells 9..12 and 16 track scanning.
 fn uq_set(slot: u64, value: u64) -> unit needs { native } {
     let saved = put_cell(slot, value);
 }
@@ -21,23 +21,18 @@ fn uq_io(operation: result, message: bytes) -> u64 needs { native } {
 fn uq_help() -> unit needs { stdout } {
     print("Usage: ouniq [OPTION]... [--] [INPUT|- [NEW_OUTPUT|-]]");
     print("Print the first line of each group of adjacent equal lines.");
+    print("  -c, --count       prefix each selected line with its group size");
     print("  -d, --repeated    print only groups with multiple lines");
     print("  -u, --unique      print only lines that occur singly")
 }
 
-fn uq_flag(c: u64) -> unit needs { native, stderr } {
-    if c == 100 { uq_set(4, 1) };
-    if c == 117 { uq_set(5, 1) };
-    if c != 100 && c != 117 { uq_fail("ouniq: unknown option\n") }
-}
-
-fn uq_long_option(word: bytes) -> unit needs { native, stdout, stderr } {
-    if equal(word, "--help") { uq_help(); process_exit(0) };
-    if equal(word, "--repeated") { uq_set(4, 1) } else {
-        if equal(word, "--unique") { uq_set(5, 1) } else {
-            uq_fail("ouniq: unknown option\n")
-        }
-    }
+fn uq_flag(c: u64, word: bytes) -> unit needs { native, stdout, stderr } {
+    if c == 100 || equal(word, "--repeated") { uq_set(4, 1) } else {
+    if c == 117 || equal(word, "--unique") { uq_set(5, 1) } else {
+    if c == 99 || equal(word, "--count") { uq_set(6, 1) } else {
+    if equal(word, "--help") { uq_help(); process_exit(0) } else {
+        uq_fail("ouniq: unknown option\n")
+    } } } }
 }
 
 fn uq_options() -> unit needs { native, args, stdout, stderr } {
@@ -49,10 +44,10 @@ fn uq_options() -> unit needs { native, args, stdout, stderr } {
         } else {
             if equal(word, "--") { uq_set(15, 1) } else {
                 if byte_or(word, 1, 0) == 45 {
-                    uq_long_option(word)
+                    uq_flag(0, word)
                 } else {
                     for j in range(wrap_sub(len(word), 1)) {
-                        uq_flag(byte_or(word, wrap_add(j, 1), 0))
+                        uq_flag(byte_or(word, wrap_add(j, 1), 0), "")
                     }
                 }
             }
@@ -84,9 +79,34 @@ fn uq_emit(start: u64, length: u64) -> unit needs { native, stdout } {
     }
 }
 
+// Right-align the decimal count in at least seven columns. One digit
+// fits in byte six of the little-endian word "      0 ". Larger counts
+// use scratch bytes 1024..1044 for twenty digits and a trailing space.
+fn uq_count(n: u64) -> unit needs { native, stdout } {
+    if cell(0) > 65515 { uq_flush() };
+    let dest = wrap_add(4096, cell(0));
+    if n < 10 {
+        let stored = packed_put_word(dest, wrap_add(2319389130445824032, wrap_mul(n, 281474976710656)));
+        uq_set(0, wrap_add(cell(0), 8))
+    } else {
+        let spaces = packed_put_word(1037, 2314885530818453536);
+        uq_set(17, 1044);
+        uq_set(18, n);
+        while cell(18) != 0 {
+            let pos = put_cell(17, wrap_sub(cell(17), 1));
+            let digit = packed_set(pos, 48 + cell(18) % 10);
+            uq_set(18, cell(18) / 10)
+        };
+        let first = if cell(17) < 1037 { cell(17) } else { 1037 };
+        let width = packed_copy(dest, first, wrap_sub(1045, first));
+        uq_set(0, wrap_add(cell(0), width))
+    }
+}
+
 fn uq_finish() -> unit needs { native, stdout } {
     let n = cell(3);
     if (n == 1 && cell(4) == 0) || (n > 1 && cell(5) == 0) {
+        if cell(6) != 0 { uq_count(n) };
         uq_emit(cell(1), cell(2))
     }
 }
