@@ -52,7 +52,7 @@ Its status is 1 while regression warnings remain active.
 
 ## Freestanding Oil
 
-[The self-hosted command build](https://github.com/nearbycoder/oil/tree/0a601d12e49d5dbe08aec7f9464b38ed13d37e15/bootstrap/tools)
+[The self-hosted command build](https://github.com/nearbycoder/oil/tree/7d582fcc47c9f3654b26102ba0b86a703953107e/bootstrap/tools)
 uses Oil and direct Linux system calls. The [first measurement](results/history/freestanding-first.json)
 is from [5982d60](https://github.com/nearbycoder/oil/tree/5982d60), and
 [the packed-byte measurement](results/history/freestanding-packed.json)
@@ -73,10 +73,46 @@ bgrep in every batch.
 
 ### Self-hosted tools on Linux x64
 
+[Oil at 7d582fc](https://github.com/nearbycoder/oil/tree/7d582fcc47c9f3654b26102ba0b86a703953107e/bootstrap/tools)
+ran on logical CPU 6 of an AMD Ryzen AI Max+ 395. [Run 1](results/history/freestanding-values-1.json),
+[run 2](results/history/freestanding-values-2.json) and
+[run 3](results/freestanding.json) used identical inputs, executables and
+commands. Each run included two warmups and 31 shuffled rounds per task.
+The table shows run 3 median wall time in milliseconds.
+
+| Workload | Pure Oil | Blood | Native |
+|---|---:|---:|---:|
+| Count, 1 in 17 | ogrep 3.082 | bgrep 4.235 | rg 4.621 |
+| Count, 1 in 2 | ogrep 3.854 | bgrep 6.445 | rg 7.856 |
+| Numbered lines | ogrep 3.849 | bgrep 4.769 | rg 7.686 |
+| List regular files | ofd 2.130 | bfd 2.946 | fd 6.721 |
+| List .rs files | ofd 1.276 | bfd 1.641 | fd 5.471 |
+| Allocated KiB | odu 4.211 | bdu 5.445 | du 4.922 |
+| Apparent bytes | odu 4.200 | bdu 5.169 | du 4.902 |
+| JSON paths | ojq 9.257 | bjq 14.206 | jq 160.007 |
+| JSON names | ojq 9.370 | bjq 14.581 | jq 167.065 |
+| Sum TSV column 1 | oawk 1.926 | bawk 3.694 | gawk 18.476 |
+| Sum CSV column 3 | oawk 9.988 | bawk 19.602 | gawk 82.010 |
+
+Oil led Blood on 32 of 33 wall medians and the native commands on 32 of 33.
+The corresponding counts for CPU time were 32 and 32, and for peak RSS they
+were 33 and 33. Oil finished sooner in 994 of 1,023 paired rounds against
+Blood and 995 against native tools. The ojq executable went from 336,018 to
+333,778 bytes. Native jq was 30,800 bytes excluding shared libraries.
+
+The exception was [apparent disk usage in run 1](https://nearbycoder.github.io/oil/?suite=pure-run-1#benchmarks).
+Oil took 7.378 ms, Blood 7.066 ms and GNU du 6.836 ms. Oil led on
+this task in runs 2 and 3. The [performance log](optimization.md)
+compares individual rounds from the same filesystems.
+The [compiler scaling study](language/) isolates build latency. The
+[pipe study](streams.md) covers seven other commands.
+
+### Before records and enums
+
 [Oil at 0a601d1](https://github.com/nearbycoder/oil/tree/0a601d12e49d5dbe08aec7f9464b38ed13d37e15/bootstrap/tools)
 ran on logical CPU 6 of an AMD Ryzen AI Max+ 395. [Run 1](results/history/freestanding-language-1.json),
 [run 2](results/history/freestanding-language-2.json) and
-[run 3](results/freestanding.json) used identical inputs, executables and
+[run 3](results/history/freestanding-language-3.json) used identical inputs, executables and
 commands. Each run included two warmups and 31 shuffled rounds per task.
 The table shows run 3 median wall time in milliseconds.
 

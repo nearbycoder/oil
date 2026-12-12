@@ -121,8 +121,8 @@ A useful first agent task is to add a pure function that caps an incoming value,
 The [interactive benchmark graphs](https://nearbycoder.github.io/oil/#benchmarks)
 open on five [self-hosted Oil commands](bootstrap/tools/). Across three
 31-round runs on Linux x64, Oil recorded lower median wall time in
-33 of 33 comparisons with Blood and 33 of 33 with native commands. Oil
-finished sooner in 1,015 of 1,023 paired rounds against Blood and 1,012
+32 of 33 comparisons with Blood and 32 of 33 with native commands. Oil
+finished sooner in 994 of 1,023 paired rounds against Blood and 995
 against native commands. **Behind Blood** and **Behind native** filter the graphs and CSV.
 
 A [second suite](https://nearbycoder.github.io/oil/?suite=streams#benchmarks)
@@ -136,11 +136,11 @@ The separate [hosted tools](tools/) use C
 engines and external libraries. See the [lab report](bench/README.md) for
 inputs, sample spread, output checks and hardware.
 
-The [compiler scaling study](bench/language/) measured 4.1% to 6.3% shorter
-median builds on four dependency-first programs targeting x64 and ARM64.
-With the new compiler alone, [putting callers first](bench/language/#declaration-order)
-took 19.5% to 24.7% longer than putting dependencies first.
-The x64 seed grew from 151,140 to 163,532 bytes.
+The [compiler scaling study](bench/language/) measured 26.8% to 33.8%
+shorter median build times with dependencies first, and 33.6% to 43.7%
+shorter times with callers first. Each comparison used the same inputs
+for the previous and current x64 seeds, targeting Linux x64 and ARM64.
+The x64 seed grew from 163,532 to 176,800 bytes.
 
 In an earlier [compiler study](bench/selfhost.md), the self-hosted compiler
 rebuilt itself in 10.91 ms on Linux x64, down from 16.57 ms. Both versions
@@ -154,7 +154,10 @@ measured programs from the reported Blood chart.
 
 Both the reference and self-hosted Linux compilers support sibling imports, forward calls and checked integer ranges. The Rust frontend checks integer ranges, branches, calls, effects and byte access. A Rust interpreter runs pure functions. Clang compiles generated GNU C for native or freestanding Wasm. The native runtime handles I/O and traversal. The [safety boundary](docs/language.md#safety-boundary) includes that runtime and the toolchain. Bad input, I/O failures, resource exhaustion and logic mistakes remain possible.
 
-Oil supports numeric results, scoped file reads and a native loopback HTTP listener. Records currently require the reference compiler. General owned collections and typed error variants remain open work. Rendering, browser APIs and Wasm networking belong to the host.
+Oil supports numeric results, scoped file reads and a native loopback HTTP listener. Both compilers support [records](bootstrap/examples/records/) and [enums with exhaustive matches](examples/variants.oil).
+The Linux seeds also support full-width results, [owned vectors](bootstrap/lib/owned/),
+[checked signed arithmetic](bootstrap/lib/int/) and a [cooperative stream reactor](bootstrap/lib/reactor/).
+Ownership checks run at runtime. Signed integers are still library operations. Rendering, browser APIs and Wasm networking belong to the host.
 
 ## Development
 

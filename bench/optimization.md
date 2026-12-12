@@ -4,28 +4,29 @@
 
 The [first Linux x64 run](results/history/freestanding-first.json) trailed
 Blood on all eleven medians. The [latest three runs](README.md#self-hosted-tools-on-linux-x64)
-led both Blood and native commands on all 33 task medians. The
-[site](https://nearbycoder.github.io/oil/#benchmarks) retains every earlier
-measurement. Each result describes a particular workload and host.
+placed Oil ahead of Blood and the native commands on 32 of 33 task
+medians each. The [site](https://nearbycoder.github.io/oil/#benchmarks)
+retains earlier measurements. Each result describes a particular workload and host.
 
 ### What still trails
 
-On the [latest build](README.md#self-hosted-tools-on-linux-x64), allocated
-disk usage had the narrowest wall-time margin over the native tools.
-Oil took 4.434 ms and GNU du took 4.909 ms in run 2. Over all three runs
-Oil completed 86 of 93 allocated-size trials sooner than du. Different
-filesystems can change that result. The earlier delivery study below
-retains a case where du led.
+Apparent disk usage had the only slower median in the three-way series.
+The [first run](results/history/freestanding-values-1.json) measured
+7.378 ms for odu, 7.066 ms for bdu and 6.836 ms for du. In individual
+paired rounds that same run, Oil completed sooner than bdu 21 of 31 times
+and sooner than du 20 of 31 times. Independent medians and paired counts
+can disagree when the time to scan the tree varies across rounds.
+Across all three batches, Oil led in 79 of 93 rounds against bdu and 76
+against du. Keep both statistics and measure the metadata path across
+filesystems before attributing the change to a code regression.
 
-The self-contained ojq executable shrank by 76,349 bytes and still weighs
-336,018 bytes. The 30,800-byte jq executable loads shared libraries, so
-file size alone understates its installation cost. The x64 compiler seed
-grew by 12,392 bytes as it gained imports, call ordering and type checks.
-[Generated programs](language/) compiled in 4.1% to 6.3% less time across
-eight dependency-first builds. With the new compiler alone,
-[putting callers first](language/#declaration-order) raised median
-build times by 19.5% to 24.7%. Reducing that overhead without penalizing
-already ordered inputs is the next compiler performance target.
+The self-contained ojq executable shrank by 2,240 bytes to 333,778 bytes.
+The 30,800-byte jq executable loads shared libraries, so file size alone
+understates its installation cost. The x64 compiler seed grew by 13,268
+bytes with nominal types, full-width results and parser and graph changes.
+[Generated programs](language/) compiled in 26.8% to 33.8% less time with
+dependencies first and 33.6% to 43.7% less with callers first. The remaining
+[order cost](language/#declaration-order) is 4.5% to 9.2% on this machine.
 
 ## Input delivery
 

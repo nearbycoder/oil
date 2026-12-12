@@ -1,7 +1,7 @@
 # Seven Oil commands on Linux pipes
 
 [Interactive results](https://nearbycoder.github.io/oil/?suite=streams#benchmarks)
-compare the [Oil programs at 0a601d1](https://github.com/nearbycoder/oil/tree/0a601d12e49d5dbe08aec7f9464b38ed13d37e15/bootstrap/tools)
+compare the [Oil programs at 7d582fc](https://github.com/nearbycoder/oil/tree/7d582fcc47c9f3654b26102ba0b86a703953107e/bootstrap/tools)
 with GNU coreutils 9.12. The [pinned Blood tools](blood-linux-x86_64.json)
 cover other commands. See the [three-way comparison](README.md#self-hosted-tools-on-linux-x64)
 for grep, file discovery, disk usage, JSON and AWK.
@@ -15,28 +15,34 @@ per run.
 
 | Oil command | GNU peer | Run 1 | Run 2 | Run 3 | Oil wins |
 |---|---|---:|---:|---:|---:|
-| `owc -l` | `wc` | 1.0040 / 2.1503 | 1.0135 / 2.1545 | 1.0145 / 2.1909 | 93/93 |
-| `owc -c` | `wc` | 1.0061 / 2.1258 | 1.0051 / 2.1429 | 1.0130 / 2.1484 | 92/93 |
-| `ohead -n 10000` | `head` | 0.2512 / 0.5802 | 0.2544 / 0.5826 | 0.2578 / 0.5890 | 92/93 |
-| `ohead -c 1048576` | `head` | 0.4461 / 0.9729 | 0.4549 / 0.9759 | 0.4526 / 0.9788 | 92/93 |
-| `otail -n 1000` | `tail` | 1.0399 / 2.4785 | 1.0430 / 2.5151 | 1.0435 / 2.4633 | 93/93 |
-| `otail -c 65536` | `tail` | 0.9989 / 2.2753 | 0.9995 / 2.3000 | 0.9980 / 2.2841 | 93/93 |
-| `ocut -d, -f2` | `cut` | 1.4740 / 2.2811 | 1.4855 / 2.2847 | 1.4917 / 2.2858 | 91/93 |
-| `ocut -b 1-8` | `cut` | 1.3772 / 1.9483 | 1.3841 / 1.9677 | 1.3897 / 1.9802 | 93/93 |
-| `ouniq -c` | `uniq` | 2.8495 / 4.7526 | 2.8536 / 4.7666 | 2.8666 / 4.7553 | 93/93 |
-| `ouniq -d` | `uniq` | 2.8116 / 4.6747 | 2.8169 / 4.6585 | 2.8120 / 4.6604 | 93/93 |
-| `opaste - -` | `paste` | 2.5660 / 4.4619 | 2.5693 / 4.4801 | 2.6008 / 4.4578 | 93/93 |
-| `opaste -s -d,` | `paste` | 2.5626 / 4.2563 | 2.5753 / 4.2528 | 2.6577 / 4.2591 | 93/93 |
-| `otr a-z A-Z` | `tr` | 1.5667 / 1.9880 | 1.5826 / 1.9969 | 1.5786 / 2.0099 | 92/93 |
-| `otr -d 0-9` | `tr` | 1.5714 / 1.9915 | 1.5698 / 1.9971 | 1.5843 / 2.0325 | 92/93 |
+| `owc -l` | `wc` | 1.0122 / 2.1479 | 1.0152 / 2.1689 | 1.0099 / 2.1607 | 93/93 |
+| `owc -c` | `wc` | 1.0079 / 2.1313 | 1.0093 / 2.1325 | 1.0056 / 2.1274 | 93/93 |
+| `ohead -n 10000` | `head` | 0.2574 / 0.5781 | 0.2545 / 0.5852 | 0.2529 / 0.5811 | 93/93 |
+| `ohead -c 1048576` | `head` | 0.4494 / 0.9711 | 0.4480 / 0.9711 | 0.4516 / 0.9603 | 93/93 |
+| `otail -n 1000` | `tail` | 1.0479 / 2.4874 | 1.0526 / 2.4763 | 1.0497 / 2.4689 | 93/93 |
+| `otail -c 65536` | `tail` | 1.0061 / 2.2994 | 1.0038 / 2.3108 | 0.9979 / 2.2796 | 93/93 |
+| `ocut -d, -f2` | `cut` | 1.4928 / 2.2954 | 1.4884 / 2.3184 | 1.4855 / 2.2818 | 93/93 |
+| `ocut -b 1-8` | `cut` | 1.3930 / 1.9783 | 1.3903 / 1.9755 | 1.3858 / 1.9807 | 92/93 |
+| `ouniq -c` | `uniq` | 2.8794 / 4.8078 | 2.8744 / 4.7817 | 2.8539 / 4.7755 | 92/93 |
+| `ouniq -d` | `uniq` | 2.8197 / 4.6691 | 2.8403 / 4.6652 | 2.8208 / 4.6692 | 93/93 |
+| `opaste - -` | `paste` | 2.2282 / 4.4935 | 2.0806 / 4.4705 | 2.1905 / 4.4580 | 93/93 |
+| `opaste -s -d,` | `paste` | 2.2010 / 4.2723 | 2.0982 / 4.2588 | 2.1777 / 4.2419 | 93/93 |
+| `otr a-z A-Z` | `tr` | 1.5716 / 2.0093 | 1.5797 / 2.0126 | 1.5755 / 1.9859 | 93/93 |
+| `otr -d 0-9` | `tr` | 1.5831 / 2.0080 | 1.5852 / 2.0176 | 1.5778 / 2.0031 | 93/93 |
 
 Oil led on 42 of 42 wall medians and 42 of 42 CPU medians. It finished sooner
-in 1,295 of 1,302 paired rounds in [run 1](results/history/streams-language-1.json),
-[run 2](results/history/streams-language-2.json) and [run 3](results/streams.json).
+in 1,300 of 1,302 paired rounds in [run 1](results/history/streams-values-1.json),
+[run 2](results/history/streams-values-2.json) and [run 3](results/streams.json).
 The writer and reader shared a logical CPU. See the [delivery experiment](optimization.md#input-delivery)
 for the impact of putting the writer on another CPU or supplying a file.
 
 ## Earlier runs
+
+Before records and enums, Oil led on all 42 wall and CPU medians
+and finished sooner in 1,295 of 1,302 paired rounds in
+[run 1](results/history/streams-language-1.json),
+[run 2](results/history/streams-language-2.json) and
+[run 3](results/history/streams-language-3.json).
 
 Before the language changes, Oil led on all 42 wall and CPU medians
 and finished sooner in 1,297 of 1,302 paired rounds in

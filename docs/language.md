@@ -103,7 +103,7 @@ The checked arithmetic operations are `checked_add`, `checked_sub`, `checked_mul
 
 ## Enums
 
-In the reference compiler, an `enum` declares a nominal type with one or more named variants. Each value carries exactly one variant and its payload. For example, a reading can come from a switch or a level sensor.
+In the reference compiler and self-hosted Linux seeds, an `enum` declares a nominal type with one or more named variants. Each value carries exactly one variant and its payload. For example, a reading can come from a switch or a level sensor.
 
 ```oil
 enum Reading {
@@ -133,7 +133,7 @@ Each variant declares a single `u64` or `bool` payload. A `u64` payload preserve
 
 `match` evaluates the subject once and executes only the selected arm. List every variant exactly once, in any order. The payload binding has its declared type, is local to the arm and cannot shadow a live name. The checker verifies effects in every arm and joins arm values as for `if`. The built-in `ok` and `err` patterns and `try` binding apply only to `result`.
 
-Oil functions can accept and return enums internally in both native and Wasm builds. The signatures of `main`, `extern fn` and `export fn` cannot contain enums. The [complete example](../examples/variants.oil) passes numbers across the Wasm boundary and constructs a `Reading` in Oil. Run `oil eval examples/variants.oil decode 0 1` to see `Reading.Digital(true)`. The evaluator accepts only scalar and byte arguments on the command line.
+The reference compiler supports enum parameters and returns for internal functions in native and Wasm builds. The [self-hosted Linux seeds](../bootstrap/README.md#records-and-tagged-values) support up to eight variants. The standalone Wasm generator still uses a smaller subset. The signatures of `main`, `extern fn` and `export fn` cannot contain enums. The [complete example](../examples/variants.oil) passes numbers across the Wasm boundary and constructs a `Reading` in Oil. Run `oil eval examples/variants.oil decode 0 1` to see `Reading.Digital(true)`. The evaluator accepts only scalar and byte arguments on the command line.
 
 ## Effects and borrowed data
 
