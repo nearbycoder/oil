@@ -1,0 +1,138 @@
+// Header: capacity and number of live runs. Each run stores the exclusive
+// ending tick and the 63-bit input state repeated up to that point.
+fn _game_replay_fits(start: u64, capacity: u64) -> bool {
+    start <= 4194302 && capacity != 0 && capacity <= wrap_sub(4194302, start) / 2
+}
+
+export fn game_replay_cells(capacity: u64) -> result {
+    if !_game_replay_fits(0, capacity) {
+        err(1)
+    } else {
+        ok(wrap_add(2, wrap_mul(2, capacity)) & 8388607)
+    }
+}
+
+fn game_replay_init(start: u64, capacity: u64) -> result needs { native } {
+    if !_game_replay_fits(start, capacity) {
+        err(1)
+    } else {
+        let cap = put_cell(start, capacity);
+        let count = put_cell(wrap_add(start, 1), 0);
+        ok(0)
+    }
+}
+
+fn _game_replay_valid(start: u64) -> bool needs { native } {
+    start <= 4194302 && _game_replay_fits(start, cell(start))
+        && cell(wrap_add(start, 1)) <= cell(start)
+}
+
+fn _game_replay_end(start: u64, count: u64) -> u64 needs { native } {
+    if count == 0 { 0 } else { cell(wrap_add(start, wrap_mul(2, count))) }
+}
+
+fn game_replay_runs(start: u64) -> result needs { native } {
+    if !_game_replay_valid(start) {
+        err(1)
+    } else {
+        ok(cell(wrap_add(start, 1)) & 2097151)
+    }
+}
+
+fn game_replay_length(start: u64) -> result needs { native } {
+    if !_game_replay_valid(start) {
+        err(1)
+    } else {
+        ok(_game_replay_end(start, cell(wrap_add(start, 1))) & 9223372036854775807)
+    }
+}
+
+fn game_replay_append(start: u64, state: u64, ticks: u64) -> result needs { native } {
+    if !_game_replay_valid(start) {
+        err(1)
+    } else {
+        let count = cell(wrap_add(start, 1));
+        let length = _game_replay_end(start, count);
+        let last = wrap_add(start, wrap_mul(count, 2));
+        let same = count != 0 && cell(wrap_add(last, 1)) == state;
+        if state > 9223372036854775807 || ticks == 0 {
+            err(2)
+        } else {
+            if ticks > wrap_sub(9223372036854775807, length) {
+                err(4)
+            } else {
+                if !same && count == cell(start) {
+                    err(3)
+                } else {
+                    let end = wrap_add(length, ticks);
+                    let dest = if same { last } else { wrap_add(last, 2) };
+                    if !same {
+                        let add = put_cell(wrap_add(start, 1), wrap_add(count, 1));
+                        let save = put_cell(wrap_add(dest, 1), state);
+                    };
+                    let stamp = put_cell(dest, end);
+                    ok(end & 9223372036854775807)
+                }
+            }
+        }
+    }
+}
+
+// Find the first run ending strictly after tick. The half-open search
+// bounds each fit 21 bits, so the fold can carry both in one word.
+fn _game_replay_find(start: u64, count: u64, tick: u64) -> u64 needs { native } {
+    let pair = fold i in range(21) with bounds = count {
+        let lo = bounds / 2097152;
+        let hi = bounds & 2097151;
+        let mid = wrap_add(lo, hi) / 2;
+        if lo == hi {
+            bounds
+        } else {
+            if _game_replay_end(start, wrap_add(mid, 1)) <= tick {
+                wrap_add(wrap_mul(wrap_add(mid, 1), 2097152), hi)
+            } else {
+                wrap_add(wrap_mul(lo, 2097152), mid)
+            }
+        }
+    };
+    pair & 2097151
+}
+
+fn game_replay_at(start: u64, tick: u64) -> result needs { native } {
+    if !_game_replay_valid(start) {
+        err(1)
+    } else {
+        let count = cell(wrap_add(start, 1));
+        if tick >= _game_replay_end(start, count) {
+            err(2)
+        } else {
+            let index = _game_replay_find(start, count, tick);
+            let pos = wrap_add(start, wrap_add(3, wrap_mul(index, 2)));
+            ok(cell(pos) & 9223372036854775807)
+        }
+    }
+}
+
+// Keep a prefix, splitting its last run in place when needed. Discarded
+// storage is available for the next append without moving earlier data.
+fn game_replay_truncate(start: u64, keep: u64) -> result needs { native } {
+    if !_game_replay_valid(start) {
+        err(1)
+    } else {
+        let count = cell(wrap_add(start, 1));
+        if keep > _game_replay_end(start, count) {
+            err(2)
+        } else {
+            let runs = if keep == 0 {
+                0
+            } else {
+                wrap_add(1, _game_replay_find(start, count, wrap_sub(keep, 1)))
+            };
+            let shorter = put_cell(wrap_add(start, 1), runs);
+            if runs != 0 {
+                let save = put_cell(wrap_add(start, wrap_mul(runs, 2)), keep);
+            };
+            ok(keep & 9223372036854775807)
+        }
+    }
+}

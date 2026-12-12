@@ -34,3 +34,5 @@ verify_program random random.oil tests/common.oil tests/random.oil
 verify_program input input.oil tests/common.oil tests/input.oil
 verify_program sweep sweep.oil tests/common.oil tests/sweep.oil
 verify_program nav nav.oil tests/common.oil tests/nav.oil
+verify_program replay replay.oil tests/common.oil tests/replay.oil
+verify_program ferry clock.oil input.oil nav.oil random.oil replay.oil sweep.oil example.oil

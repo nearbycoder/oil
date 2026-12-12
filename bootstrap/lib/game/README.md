@@ -2,32 +2,71 @@
 
 Pass the desired Oil sources before the calling program to either
 [Linux seed](../../README.md). The library reads no system clock or devices.
-The caller supplies elapsed time and game state. Each file stands alone.
+The caller supplies elapsed time and game state. Each library file stands
+alone. Reserve disjoint, caller-owned regions for all workspace users.
+Keep the library's private cells intact until you discard each object.
+
+## Play Firefly Ferry
+
+Bring a firefly from the middle of the canal to the dock. The
+[headless example](example.oil) uses all six modules. Run these commands
+from the repository root on Linux x64. On ARM64 choose `oil-linux-arm64`.
+
+```sh
+cd bootstrap/lib/game
+d=$(mktemp -d)
+../../seeds/oil-linux-x64 build clock.oil input.oil nav.oil random.oil \
+    replay.oil sweep.oil example.oil -o "$d/ferry"
+"$d/ferry" 'd.d???' 9
+"$d/ferry" '??????' 1
+```
+
+The first trip delivers a lit lantern. On the second trip, the shortest
+route misses the firefly. The boat starts at B and the firefly at F.
+The optional seed from 1 to 9 selects one of three possible docks D.
+Coordinates start at (0, 0) in the upper left. Land is marked with #.
+
+```text
+......D
+.##.##.
+B..F..D
+.##.##.
+......D
+```
+
+Each character is one 25 ms frame. Use `w`, `a`, `s`, `d` to travel north,
+west, south or east. A fresh direction dashes up to two tiles. Continuing
+moves one tile per simulation tick. Use `.` to wait and `?` to follow the
+shortest route. Reaching the dock ends movement. A script may contain
+up to 128 frames. With no arguments the game plays the first trip above.
+The 60 Hz simulation alternates one and two ticks per frame. It records
+each tick, then replays the trip and checks every position and lantern
+state before printing a summary. Exit 1 indicates an internal error or
+replay mismatch. Invalid arguments exit 2.
 
 ## Fixed steps
 
 [clock.oil](clock.oil) is pure. Start with phase 0. For each display frame,
 supply elapsed **nanoseconds**, a simulation frequency from 1 to 1,000,000,000 Hz,
 and a maximum of 0 to 4,294,967,295 simulation steps. For example, this loop
-counts ticks at 60 Hz with room for four catch-up steps per frame.
+prints a dot per tick at 60 Hz with room for four catch-up steps per frame.
 
 ```oil
 fn main() -> unit needs { stdout } {
-    let total = fold i in range(1000) with state = 0 {
-        let phase = game_clock_phase(state);
+    let last = fold i in range(1000) with phase = 0 {
         match game_clock_frame(phase, 1000000, 60, 4) {
             ok(frame) {
-                let ticks = wrap_add(state / 1000000000, game_clock_steps(frame));
-                wrap_add(wrap_mul(ticks, 1000000000), game_clock_phase(frame))
+                for tick in range(game_clock_steps(frame)) { write(".") };
+                game_clock_phase(frame)
             }
-            err(code) { state }
+            err(code) { phase }
         }
     };
-    print(total / 1000000000)
+    print("")
 }
 ```
 
-The loop prints 60 after 1,000 one-millisecond frames. With
+The loop prints 60 dots over 1,000 one-millisecond frames. With
 `game_clock_frame(phase, elapsed_ns, hz, budget)`, any u64 duration is
 valid. On success, `game_clock_steps(frame)` is the update count and
 `game_clock_phase(frame)` is the remaining fraction in billionths of a
@@ -154,14 +193,49 @@ for invalid map values, tile indices or directions, and `err(3)` for
 blocked moves and unreachable routes. A failed build leaves the workspace
 untouched.
 
+## Recording and branching a replay
+
+[replay.oil](replay.oil) stores runs of identical 63-bit inputs indexed by
+simulation tick. Record the complete input state before consuming button
+edges. Keep a copy of the initial world, seed and game rules separately.
+Use the same initial conditions when playing the log back.
+
+* `game_replay_cells(capacity)` is a pure planner returning 2 + 2 × capacity
+  cells for 1 through 2,097,151 runs. The other calls require `native`.
+* `game_replay_init(start, capacity)` initializes the reserved span and
+  returns zero. Reinitializing discards the old log. Pass the same
+  starting cell to every operation.
+* `game_replay_append(start, state, ticks)` records a positive number of
+  ticks and returns the new total length. Consecutive identical states
+  merge in constant time even when all runs are in use.
+* `game_replay_length(start)` counts ticks and `game_replay_runs(start)`
+  counts live runs. `game_replay_at(start, tick)` looks up the state at a
+  zero-based tick by binary search.
+* `game_replay_truncate(start, keep)` returns the number of ticks retained
+  from the beginning. It can shorten the final run. Restore the game to
+  that point and append new inputs to play a different branch. Discarded
+  cells become reusable and retain old contents until overwritten.
+
+Operations return `err(1)` for invalid storage bounds or header, `err(2)`
+for invalid states, zero-length appends or out-of-range lookups and
+truncations, `err(3)` for insufficient runs, and `err(4)` if an append
+would exceed 2^63 − 1 ticks. Failed calls leave the log unchanged.
+Only use initialized logs. The library trusts the stored run contents.
+
 ## Verify
 
 Run `bootstrap/lib/game/verify.sh` from the repository root. Bash and Python 3
 are needed only for tests. Both targets are built and the host programs run.
 Set `QEMU_AARCH64` on Linux x64 or `QEMU_X86_64` on Linux ARM64 to an
 absolute emulator path to compare output images across seeds and execute
-both targets. The clock oracle uses unbounded integer arithmetic. Random streams are checked against
-modular exponentiation, including the seed-1 state after 10,000 draws.
+both targets.
+
+The clock oracle uses unbounded integer arithmetic. Random streams are
+checked against modular exponentiation, including the seed-1 state after
+10,000 draws.
 Input tests track simultaneous transitions with independent Python sets.
 Sweeps are compared with exact intersections of open time intervals.
 Navigation tests compare the shared field to a fresh search from every tile.
+Replay tests compare against an uncompressed history. A separate game
+model checks the ferry across all nine seeds, using individual tile moves
+to track the firefly during a dash.

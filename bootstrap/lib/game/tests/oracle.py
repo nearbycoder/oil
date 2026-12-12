@@ -222,6 +222,103 @@ def navigation(program):
     check(program, [x for grid in grids for x in grid], expected)
 
 
+def replay(program):
+    rng = random.Random(710)
+    maximum = MAX // 2
+    commands = [(0, maximum, maximum), (0, 0, 1), (0, maximum, 1),
+                (1, maximum - 1, 0), (1, maximum, 0), (2, maximum - 1, 0),
+                (0, 5, 1), (1, maximum - 1, 0), (2, 0, 0)]
+    expected = [4194304] + ["e1"] * 6 + [0]
+    for value, runs, length in ((maximum, 1, maximum), ("e4", 1, maximum),
+                                ("e4", 1, maximum), (maximum, 1, maximum),
+                                ("e2", 1, maximum), (maximum - 1, 1, maximum - 1),
+                                (maximum, 2, maximum), (5, 2, maximum), (0, 0, 0)):
+        expected.extend((value, runs, length))
+    history = []
+    runs = 0
+    prefix = [(0, i, 3) for i in range(8)]
+    prefix += [(0, 42, 1), (0, 7, 5), (0, MAX, 1), (0, 4, 0)]
+    prefix += [(1, n, 0) for n in range(30)]
+    for i in range(900):
+        if i < len(prefix):
+            action, value, ticks = prefix[i]
+        else:
+            action = rng.choice((0, 0, 0, 1, 1, 2))
+            value = rng.randrange(5 if action == 0 else len(history) + 3)
+            ticks = rng.randrange(12)
+        commands.append((action, value, ticks))
+        if action == 0:
+            if ticks == 0 or value > maximum:
+                result = "e2"
+            elif runs == 8 and history[-1] != value:
+                result = "e3"
+            else:
+                history.extend([value] * ticks)
+                result = len(history)
+        elif action == 1:
+            result = history[value] if value < len(history) else "e2"
+        elif value > len(history):
+            result = "e2"
+        else:
+            del history[value:]
+            result = len(history)
+        runs = sum(i == 0 or v != history[i - 1] for i, v in enumerate(history))
+        expected.extend((result, runs, len(history)))
+    expected.extend((927, 0))
+    for k in range(257):
+        expected.extend((k, k))
+    check(program, [v for op in commands for v in op], expected)
+
+
+def ferry_reference(script="d.d???", seed=9):
+    goal = 6 + 14 * ((seed - 1) % 3)
+    tiles = list("00000000110110000000001101100000000")
+    tiles[goal] = "2"
+    previous, ticks, runs = ".", 0, 0
+    last_command = None
+    tile, lit = 14, False
+    for frame, command in enumerate(script):
+        for _ in range(1 + frame % 2):
+            edges = (previous, command) if previous != command else ()
+            record = (command, edges)
+            ticks += 1
+            runs += last_command != record
+            last_command = record
+            if tile != goal:
+                if command == "?":
+                    _, tile = shortest(7, tiles, tile)
+                elif command != ".":
+                    for _ in range(2 if edges else 1):
+                        dest = list(neighbors(7, tiles, tile))["wdsa".index(command)]
+                        if dest == "e3":
+                            break
+                        tile = dest
+                        lit |= tile == 17
+                        if tile == goal:
+                            break
+                lit |= tile == 17
+            previous = command
+    status = "delivered" if lit else "docked without light"
+    return [f"dock 6 {goal // 7}", f"boat {tile % 7} {tile // 7}",
+            "lantern lit" if lit else "lantern dark", f"ticks {ticks} runs {runs}",
+            status if tile == goal else "afloat"]
+
+
+def ferry(program):
+    check(program, [], ferry_reference())
+    check(program, ["d.d"], ferry_reference("d.d"))
+    check(program, ["wd" * 64], ferry_reference("wd" * 64))
+    rng = random.Random(77)
+    for seed in range(1, 10):
+        for script in ("??????", "".join(rng.choices("wasd.?", k=128))):
+            check(program, [script, seed], ferry_reference(script, seed))
+    check(program, [""], ferry_reference(""))
+    for args in (["zz"], ["w" * 129], ["w", "0"], ["w", ""], ["w", "1", "2"]):
+        result = subprocess.run([*program, *args], capture_output=True, timeout=10)
+        assert result.returncode == 2 and not result.stdout and b"usage:" in result.stderr
+
+
 if __name__ == "__main__":
     {"clock": clock, "random": random_stream, "input": inputs,
-     "sweep": sweeps, "nav": navigation}[sys.argv[1]](sys.argv[2:])
+     "sweep": sweeps, "nav": navigation, "replay": replay,
+     "ferry": ferry}[sys.argv[1]](sys.argv[2:])

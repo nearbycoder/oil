@@ -1,0 +1,39 @@
+fn main() -> unit needs { args, native, stdout } {
+    let start = 4194286;
+    let marker = put_cell(wrap_sub(start, 1), 927);
+    probe_show(game_replay_cells(2097151));
+    probe_show(game_replay_cells(2097152));
+    probe_show(game_replay_init(0, 0));
+    probe_show(game_replay_init(start, 9));
+    probe_show(game_replay_runs(4194304));
+    probe_show(game_replay_at(18446744073709551615, 0));
+    probe_show(game_replay_length(start));
+    probe_show(game_replay_init(start, 8));
+    for i in range(argc() / 3) {
+        let base = wrap_mul(i, 3);
+        let action = probe_number(base);
+        let value = probe_number(wrap_add(base, 1));
+        let ticks = probe_number(wrap_add(base, 2));
+        if action == 0 {
+            probe_show(game_replay_append(start, value, ticks))
+        } else {
+            if action == 1 {
+                probe_show(game_replay_at(start, value))
+            } else {
+                probe_show(game_replay_truncate(start, value))
+            }
+        };
+        probe_show(game_replay_runs(start));
+        probe_show(game_replay_length(start))
+    };
+    print(cell(wrap_sub(start, 1)));
+    probe_show(game_replay_init(0, 257));
+    for k in range(257) {
+        let logged = game_replay_append(0, k, wrap_add(k, 1));
+    };
+    for j in range(257) {
+        let first = wrap_mul(j, wrap_add(j, 1)) / 2;
+        probe_show(game_replay_at(0, first));
+        probe_show(game_replay_at(0, wrap_add(first, j)))
+    }
+}
