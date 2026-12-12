@@ -2,6 +2,8 @@
 # Check local sources, native tool behavior and the deployable site.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+python3 -IB bootstrap/tests/coverage-audit/test_audit.py
+python3 -IB bootstrap/tests/coverage-audit/verify.py
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
@@ -92,6 +94,7 @@ python3 bootstrap/tests/targets/test_pixels.py
 python3 bootstrap/tests/local/verify.py
 python3 bootstrap/tests/local/listener.py
 bootstrap/models/examples/verify.sh
+python3 -IB bootstrap/models/verify_counter.py
 bootstrap/models/lifecycle/verify.sh
 bootstrap/models/concurrency/verify.sh
 python3 -B bootstrap/examples/notes/storage/verify.py

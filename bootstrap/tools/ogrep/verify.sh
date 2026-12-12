@@ -28,7 +28,7 @@ done
 python3 tools/ogrep/verify.py "$tmp/$host"
 if [[ -n $emulator ]]; then
     python3 tools/ogrep/verify.py "$emulator" "$tmp/$other"
-    python3 tools/ogrep/regex/verify.py
+    python3 tools/ogrep/regex/verify.py --oracle
 else
     echo "Skipped $other execution and second-seed comparison (no emulator configured)"
 fi
