@@ -1,6 +1,6 @@
 # Detailed call diagnostics
 
-With a rebuilt Linux compiler, run `oil check --json --detail app.oil`.
+On Linux or Apple silicon, run `oil check --json --detail app.oil`.
 The flag pair can also follow the last path. The checker keeps the
 `oil.check.v1` envelope, first-error behavior and exit status. Plain
 `check`, `build` and `check --json` keep their existing call diagnostics.
@@ -26,7 +26,7 @@ There is no file-local `endByte` in that case. The checker does not suggest
 values, remove separators or apply edits. Specialized errors such as
 constructor, effect and range failures keep their existing messages.
 
-Run `python3 bootstrap/tests/call-diagnostics/verify.py` to build temporary
-compilers and test them. Alternatively, pass a directory containing staged
+Run `python3 bootstrap/tests/call-diagnostics/verify.py` to test temporary
+compiler builds on Linux or the checked-in seed on Apple silicon. Alternatively, pass a directory containing staged
 `oil-linux-x64` and `oil-linux-arm64` binaries. Set `QEMU_AARCH64` on x64 or
 `QEMU_X86_64` on ARM64 to test the other compiler too.

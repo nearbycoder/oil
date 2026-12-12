@@ -9,7 +9,7 @@ bootstrap/tests/portable/verify.py --mac my-mac
 
 The Python 3.9+ runner uses the checked-in Oil seeds and builds the standalone
 Wasm and Windows generators from Oil. Every backend checks the following
-six programs against fixed stdout bytes and a successful exit. Thirteen
+seven programs against fixed stdout bytes and a successful exit. Sixteen
 shared negative cases must exit 2 with the expected diagnostic on stderr,
 empty stdout and no output file.
 
@@ -25,6 +25,9 @@ empty stdout and no output file.
   the divisor is nonzero. The checker rejects an unknown field, an
   out-of-range constructor argument and a different record type with
   the same layout.
+* [labeled.oil](labeled.oil) builds a record in a different field order.
+  The trace checks that arguments run once in written order, even during
+  projection. Duplicate, missing and unknown labels must fail.
 * [typed.oil](typed.oil) propagates a `bytes` error through `try` as the
   success type changes from `bool` to `slice` to `u64`.
   Successful views observe writes made after selection. Rejections cover
@@ -65,8 +68,8 @@ fixtures to a trusted Mac over noninteractive SSH. The Mac compiles and
 runs the tests in a temporary directory with Python 3. Running the same
 command locally on an Apple silicon Mac tests only the native Mac target.
 
-Each Linux or macOS target runs eight programs and checks 19 rejections.
-Windows and each Wasm mode run six programs and check 13 rejections each.
-With QEMU, Node and Wine available, the default Linux run totals 34
-executions and 77 rejections. Adding `--mac` brings the totals to 42
-executions and 96 rejections.
+Each Linux or macOS target runs ten programs and checks 25 rejections.
+Windows and each Wasm mode run seven programs and check 16 rejections each.
+With QEMU, Node and Wine available, the default Linux run totals 41
+executions and 98 rejections. Adding `--mac` brings the totals to 51
+executions and 123 rejections.

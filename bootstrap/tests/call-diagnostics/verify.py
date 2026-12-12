@@ -136,7 +136,7 @@ def verify(compiler, folder):
 if __name__ == "__main__":
     if len(sys.argv) > 2:
         raise SystemExit("usage: verify.py [STAGED_COMPILERS_DIRECTORY]")
-    host = {"x86_64": "linux-x64", "aarch64": "linux-arm64"}[platform.machine()]
+    host = {"x86_64": "linux-x64", "aarch64": "linux-arm64", "arm64": "macos-arm64"}[platform.machine()]
     runners = {host: []}
     for cpu, key in [("linux-arm64", "QEMU_AARCH64"), ("linux-x64", "QEMU_X86_64")]:
         if cpu != host and os.environ.get(key):
@@ -144,7 +144,9 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
         folder = Path(temp)
         for cpu, runner in runners.items():
-            if len(sys.argv) == 2:
+            if host == "macos-arm64" and len(sys.argv) == 1:
+                binary = BOOT / "seeds" / "oil-macos-arm64"
+            elif len(sys.argv) == 2:
                 binary = Path(sys.argv[1]).resolve() / f"oil-{cpu}"
             else:
                 binary = folder / f"oil-{cpu}"

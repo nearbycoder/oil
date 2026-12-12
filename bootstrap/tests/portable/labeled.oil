@@ -1,0 +1,16 @@
+// The written order is observable even for an argument projected away.
+record Reading(time: u64, elapsed: u64[1..=30], active: bool);
+
+fn mark(x: u64[1..=30]) -> u64[1..=30] needs { stdout } {
+    print(x);
+    x
+}
+
+fn main() -> unit needs { stdout } {
+    let row = Reading(elapsed: mark(14), active: true, time: mark(23));
+    if row.active {
+        print(row.time);
+        print(row.elapsed)
+    };
+    print(Reading(active: false, time: 100, elapsed: 14).elapsed)
+}

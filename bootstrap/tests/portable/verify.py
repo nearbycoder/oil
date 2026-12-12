@@ -19,6 +19,7 @@ GOOD = {
     "records": b"swapped 9 42\noriginal 42 9\n",
     "typed": b"41\n42\nmissing flag\nempty\n",
     "band": b"outside\ninside\ninside\noutside\nmissing reading\n",
+    "labeled": b"14\n23\n23\n14\n14\n",
 }
 BAD = {
     "division by zero": "fn f(x:u64)->u64{7/x}",
@@ -30,6 +31,9 @@ BAD = {
     "effect": "fn f()->unit{print(42)}",
     "unknown field": "record A(v:u64);fn f(a:A)->u64{a.other}",
     "outside declared range": "record A(v:u64[1..=4]);fn f()->A{A(0)}",
+    "duplicate": "record A(x:u64,y:u64);fn f()->A{A(x:1,x:2)}",
+    "missing": "record A(x:u64,y:u64);fn f()->A{A(y:1)}",
+    "unknown": "record A(x:u64,y:u64);fn f()->A{A(z:1,y:2)}",
     "return type mismatch": "record A(v:bool);record B(v:bool);fn f()->A{B(true)}",
     "result payload type mismatch": "fn f()->result<bool,bytes>{ok(1)}",
     "result argument mismatch":
