@@ -7,10 +7,11 @@ boundaries. A successful check covers the selected language rules. It
 cannot guarantee successful system calls, valid external data or enough
 memory at runtime.
 
-The published `9ec3795f` snapshot used the `8c1557bd` native seeds.
-The checkout at `d3b55c5d` used `873b4686` for fixed arrays and stricter
-slice checks. The [seeds at `be93fe4b`](../bootstrap/SHA256SUMS) also
-support constant-index array updates.
+The [native seeds](../bootstrap/SHA256SUMS) added fixed arrays and
+stricter slice checks at `873b4686`, constant-index updates at `be93fe4b`
+and checked runtime reads at `51c800f5`. The full Linux x64 verification
+suite passed on a clean archive of `69977683`. Platform-specific results
+below identify the hosts and emulators used.
 
 ## Changes for existing programs
 
@@ -87,9 +88,10 @@ This compares test identities and cannot detect a weakened assertion.
   width or header still requires a fresh check. At `d9a288d1`,
   [ocheck](../bootstrap/tools/ocheck/#reusing-checked-bodies) can reuse
   fixed-array signatures after numeric edits to elements or indices.
-  Changing an array length in a signature forces a full check. With `be93fe4b`
-  each Linux host matched 1,080 consecutive requests and 915 edits
-  with and without statistics.
+  Changing an array length in a signature forces a full check. With `51c800f5`
+  each Linux host matched 1,095 consecutive requests and 1,143 edits
+  with and without statistics, including changes to both operands of
+  `array_get`, retries and same-name helpers.
   Use `offset` and `limit` on session queries to page through large graphs.
 * The [locked-project study](../bench/agent/incremental/) matched 1,147
   paired outcomes. Both focused runs missed a failure outside the selected
@@ -233,9 +235,9 @@ limits a record to eight physical words.
 
 [Native fixed arrays](../bootstrap/tests/native-arrays/) at `5f4e01f9`
 hold one to eight immutable `u64` values on Linux and Apple silicon.
-Length is part of the type. Lengths and zero-based indices accept
-literals, module constants and checked constant arithmetic. A local
-cannot select a slot. Each read has the full `u64` range. Internal calls
+Length is part of the type. Lengths and zero-based bracket indices accept
+literals, module constants and checked constant arithmetic. Each read
+has the full `u64` range. Internal calls
 and folds preserve arrays within the 16 argument words and 64 live slots.
 Each Linux compiler rebuilt both targets, ran three programs in three
 modes, matched all 36 slots against records and checked 70 rejections.
@@ -249,6 +251,16 @@ and 54 rejections and ran nine programs in three modes. The
 [eight-LED example](../bootstrap/examples/array-kernel/) passes a whole
 array between frames. Each Linux target matched 268 ten-frame runs
 and rejected six invalid inputs.
+
+[`array_get(a, i)`](../bootstrap/tests/array-get/) accepts a runtime
+`u64` index. It returns `ok(value)` or `err(i)`, including the maximum
+`u64` on either path. Both Linux compilers at `51c800f5` ran ten programs
+in three build modes, compared all 36 positions against lowered Oil and
+checked 45 rejections. The [binary event counter](../bootstrap/examples/event-counts/)
+matched 269 streams per CPU, two bytewise pipes and I/O failures.
+Both Wasm modes added checked reads at `35d2c677`. Windows added them
+at `95829677`. The [shared fixture](../bootstrap/tests/portable/indexed.oil)
+checks evaluation order, a nested read, early exit and full-width tags.
 
 Both [Wasm modes](../bootstrap/targets/wasm/#fixed-arrays) added literals
 and constant reads at `5296a5c0` and `array_with` at `655d6765`. The
@@ -269,10 +281,10 @@ array diagnostics. The Windows compiler rebuilt all 16 array programs.
 [Callbacks](../bootstrap/tests/callbacks/) take named pure functions
 with fixed signatures. They cannot capture local variables. Both Linux
 targets passed ten programs and 48 rejections. The [dispatch example](../bootstrap/examples/dispatch/)
-still needs [oprotocol](../bootstrap/tools/oprotocol/) for static protocols
-and [oarray](../bootstrap/tools/oarray/) for dynamic bay lookup. The latter
-also supports local constant aliases for fixed reads and `array_with`.
-Dynamic `array_get` and `array_set` return a result.
+uses [oprotocol](../bootstrap/tools/oprotocol/) for static protocols
+and reads the bay with native `array_get`. [oarray](../bootstrap/tools/oarray/)
+still provides dynamic updates with `array_set` and local constant
+aliases for fixed reads and `array_with`.
 
 The [tank gauge](../bootstrap/tools/oprotocol/tanks.oprotocol) combines
 signed intervals, a pure callback and a fallible protocol method. The
@@ -313,7 +325,7 @@ and packed scalar layouts remain open.
 The [telemetry example](../bootstrap/examples/telemetry/#compare-windows-with-latency-budgets)
 uses two named callback policies, optional means, signed summary statistics
 and a typed error when a fourth window has no corresponding budget.
-The dynamic index into the three-slot budget array requires `oarray`.
+The three-slot budget array requires `oarray` for its signed elements.
 At `aa96812d`, [oarray](../bootstrap/tools/oarray/) can also lower
 inline optional elements with unsigned, boolean or byte string values.
 The tests distinguish a missing value from zero, false, an empty string
@@ -418,12 +430,13 @@ failures. It checks 26 joins and 49 handle retirements, including one
 loan ended early. The caller handles retries and resources
 outside the scope. Cleanup cannot run after a trap or process exit.
 
-At `bdc8b82e` an [independent model](../bootstrap/tests/task-retirement/)
-matched 566 traces per Linux target. Each target ran 6,542 polls and saw
-1,132 joins across success, failure, timeout and cancellation. Cleanup
-retired 3,316 handles and callers ended 56 loans early. Five injected
-faults were detected. The tests use simulated ticks and eventually
-release outside readers. A permanently blocked cleanup remains untested.
+At `44771c4a` an [independent model](../bootstrap/tests/task-retirement/)
+matched 758 traces per Linux target. Each target ran 11,766 polls and saw
+1,404 joins across success, failure, timeout and cancellation. Cleanup
+retired 4,356 handles and callers ended 56 loans early. In 96 traces,
+112 owners remained blocked at the retry limit. Matching runs released
+the readers late and completed cleanup. The tests use simulated ticks.
+They cannot establish eventual cleanup if a reader never releases its loan.
 
 **Next acceptance test.** Reject dropped results, escaping references,
 write conflicts and use after reset in the compiler, including through
@@ -738,11 +751,14 @@ Separate checks ran [window.oil](../bootstrap/tests/native-arrays/window.oil)
 and rejected the aliased call under `--strict-borrows`. At `79e38139`,
 Apple silicon repeated the suite with `be93fe4b` and reproduced both
 Linux seeds. A separate run of [copy.oil](../bootstrap/tests/array-with/copy.oil)
-checked array updates and the order of effects.
+checked array updates and the order of effects. The Apple silicon
+suite at `51c800f5` again reproduced the native compiler twice,
+both Linux seeds and five tools.
 
 The [Windows suite](../bootstrap/targets/windows/README.md#native-windows-verification-over-ssh)
-passed 224 cases at `e4d4a652`, 230 at `ee11c9af` and 240 at `857cfe98`
-on Windows x64. The last run rebuilt the PE compiler twice and checked 128 array
+passed 224 cases at `e4d4a652`, 230 at `ee11c9af`, 240 at `857cfe98`
+and 247 at `69977683` on Windows x64. The last run rebuilt the PE
+compiler twice and checked 159 array
 rejections with the third stage. It reproduced the Windows-hosted
 Linux compiler, which rebuilt both Linux seeds. The
 [JSON checks](../bootstrap/tests/pe-json/) matched six successes and
@@ -750,20 +766,21 @@ Linux compiler, which rebuilt both Linux seeds. The
 
 The [full Wasm suite](../bootstrap/targets/wasm/verify.sh) went from
 532 modules and 3,937 rejections with fixed reads to 569 modules and
-4,064 rejections with updates. The latter run checked capacity limits
+4,064 rejections with updates. Adding checked reads brought the total
+to 591 modules and 4,122 rejections. This run checked capacity limits
 with both Linux generators and [rebuilt the compiler](../bootstrap/examples/wasm-compiler/)
 twice under Node. Six programs matched both native targets.
 
-The [portable suite](../bootstrap/tests/portable/) with `be93fe4b`
-matched the earlier `873b4686` counts. Each Linux target and Apple
-silicon ran 27 programs and rejected 123. Linux ARM64 ran under QEMU.
-Windows x64 on hardware and under Wine ran 23 and rejected 110.
-Each Wasm mode ran 24 and rejected 110. The additional Wasm case passes
+The [portable suite](../bootstrap/tests/portable/) at `69977683`
+includes checked indexing. Each Linux target and Apple
+silicon ran 28 programs and rejected 127. Linux ARM64 ran under QEMU.
+Windows x64 on hardware and under Wine ran 24 and rejected 114.
+Each Wasm mode ran 25 and rejected 114. The additional Wasm case passes
 two eight-word records and a boolean. Native backends reject a 17-word call.
 
-In earlier testing the Intel Mac compiler rebuilt twice using a Linux
-syscall adapter. The [locked project suite](../bootstrap/targets/macos/tests/projects/)
-at `6c118c2a` checked 19 tests across five applications and matched the
+At `7d7cc42e` the Intel Mac compiler rebuilt twice and passed 229 runs
+using a Linux syscall adapter. The [locked project suite](../bootstrap/targets/macos/tests/projects/)
+at `f62e9904` checked 19 tests across five applications and matched the
 12 cross-built images on Apple silicon.
 
 **Next acceptance test.** Verify Intel Mac execution on hardware,
@@ -775,7 +792,7 @@ verification dependencies for parts of the matrix.
 
 ## 6. Crude compatibility
 
-With Oil at `b82f0194` and Crude at `77ce9aab`, the [Wasm replay
+With Oil at `51c800f5` and Crude at `77ce9aab`, the [Wasm replay
 test](../bootstrap/targets/wasm/verify-gallery.mjs) compared the trees and
 104,393,728 pixels of 80 demos and 200 walkthroughs for both the original
 and edited builds. The [event test](../bootstrap/tests/gallery/) checked
