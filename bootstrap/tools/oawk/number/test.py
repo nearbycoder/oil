@@ -394,3 +394,43 @@ def strtonum():
 
 build("radix", strtonum(), parse_helpers.replace("fn parse(", "fn parse_radix(")
                                       .replace("an_parse(0,n)", "an_strtonum(0,n)"))
+
+
+def calculations():
+    # Exercise the public functions together. Source values reach Oil as
+    # decimal strings, bypassing Python's conversion to the test bit pattern.
+    records = ["2 3", "-0.125 -2", "0 5.25", "45.6 .5", "-42 -1", "003 05",
+               "-2e-42 3.1e70", "9007199254740993 0.25", "1.0000000000000002 1"]
+    for _ in range(100):
+        records.append(f"{rng.uniform(-100, 100):.15g}e{rng.randint(-140, 140)} "
+                       f"{rng.uniform(-100, 100):.15g}e{rng.randint(-140, 140)}")
+    powers = ["0 0", "0.5 20", "-0.5 9", "-2 -6", "2.5 20", "7.75 -3", "9 0.5", "6.3 4.02"]
+    calls, expected = [], []
+    for op in "+-*/%^":
+        samples = powers if op == "^" else records
+        lines = gawk("{print $1 " + op + " $2}", samples)
+        for record, line in zip(samples, lines, strict=True):
+            x, y = record.split()
+            calls.append(f'    calculate("{x}",{ord(op)},"{y}");')
+            expected.append(line)
+    driver = parse_helpers + """
+fn calculate(left: bytes, op: u64, right: bytes) -> unit needs { native, stdout } {
+    let a = parse(left);
+    if an_error() != 0 || !an_strnum() { let bad = fault("left argument", an_error()); };
+    let b = parse(right);
+    if an_error() != 0 || !an_strnum() { let bad = fault("right argument", an_error()); };
+    let answer = an_binary(op, a, b);
+    if an_error() != 0 { let bad = fault("calculation", an_error()); };
+    let n = an_format(answer, 0);
+    if an_error() != 0 { let bad = fault("format", an_error()); };
+    let count = write_cells(0, n);
+    let newline = emit_byte(10);
+}
+fn main() -> unit needs { native, stdout } {
+"""
+    (out / "calculate.oil").write_text(driver + "\n".join(calls) + "\n}\n")
+    (out / "calculate.expected").write_text("\n".join(expected) + "\n")
+    print(f"calculate: {len(expected)} native comparisons")
+
+
+calculations()
