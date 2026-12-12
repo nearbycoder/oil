@@ -31,7 +31,8 @@ pub fn module(src: &str) -> Result<String> {
             || prev == ";"
             || (prev == "," && variants && !comment)
             // A name after a block starts another arm or declaration.
-            || (prev == "}" && t != "else" && t.starts_with(|c: char| c.is_ascii_alphabetic()))
+            || (prev == "}" && t != "else"
+                && t.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_'))
             || (prev == "{" && !effects)
             || (comment && src[..tok.at].trim_end_matches([' ', '\t']).ends_with('\n'));
         if newline && !out.is_empty() {

@@ -90,22 +90,18 @@ pub struct Checked {
 pub fn check(fs: &Module, cache: &mut Cache) -> Result<Checked> {
     check_module(fs, cache, None)
 }
-// Code generation needs a concrete C type at each some or unbound none.
+// Code generation needs a concrete type for option constructors and enum match results.
 // Collect these only on a fresh check, since offsets change on cache hits.
-type Constructors = RefCell<BTreeMap<usize, OptionPayload>>;
-pub(crate) fn check_for_emit(fs: &Module) -> Result<BTreeMap<usize, OptionPayload>> {
-    let constructors = Constructors::default();
-    check_module(fs, &mut Cache::new(), Some(&constructors))?;
-    Ok(constructors.into_inner())
+type EmitTypes = RefCell<BTreeMap<usize, Type>>;
+pub(crate) fn check_for_emit(fs: &Module) -> Result<BTreeMap<usize, Type>> {
+    let emit_types = EmitTypes::default();
+    check_module(fs, &mut Cache::new(), Some(&emit_types))?;
+    Ok(emit_types.into_inner())
 }
 
 // Dependencies must be known even for a cache hit. A failed request never
 // publishes partial results. The session holds at most one module's keys.
-fn check_module(
-    fs: &Module,
-    cache: &mut Cache,
-    constructors: Option<&Constructors>,
-) -> Result<Checked> {
+fn check_module(fs: &Module, cache: &mut Cache, emit_types: Option<&EmitTypes>) -> Result<Checked> {
     let mut defs = BTreeMap::new();
     for f in fs.iter() {
         if fs.records.iter().any(|r| r.name == f.name)
@@ -161,15 +157,7 @@ fn check_module(
     };
     let mut visiting = BTreeSet::new();
     for f in fs.iter() {
-        visit(
-            f,
-            fs,
-            &defs,
-            &mut visiting,
-            &mut checked,
-            cache,
-            constructors,
-        )?;
+        visit(f, fs, &defs, &mut visiting, &mut checked, cache, emit_types)?;
     }
     *cache = checked.hashes.values().copied().collect();
     Ok(checked)
@@ -182,7 +170,7 @@ fn visit<'a>(
     visiting: &mut BTreeSet<&'a str>,
     checked: &mut Checked,
     cache: &Cache,
-    constructors: Option<&Constructors>,
+    emit_types: Option<&EmitTypes>,
 ) -> Result<blake3::Hash> {
     if let Some(key) = checked.hashes.get(&f.name) {
         return Ok(*key);
@@ -202,7 +190,7 @@ fn visit<'a>(
     h.update(f.digest.as_bytes());
     for name in &f.calls {
         if let Some(dep) = defs.get(name.as_str()) {
-            h.update(visit(dep, module, defs, visiting, checked, cache, constructors)?.as_bytes());
+            h.update(visit(dep, module, defs, visiting, checked, cache, emit_types)?.as_bytes());
         }
     }
     let key = h.finalize();
@@ -218,7 +206,7 @@ fn visit<'a>(
             defs,
             needs: &f.needs,
             target: LoopTarget::Outside,
-            constructors,
+            emit_types,
         };
         if !f.external {
             let result = ctx.infer_as(&f.body, &env, Some(f.ret))?;
@@ -338,7 +326,7 @@ struct Context<'a> {
     defs: &'a Defs<'a>,
     needs: &'a BTreeSet<String>,
     target: LoopTarget,
-    constructors: Option<&'a Constructors>,
+    emit_types: Option<&'a EmitTypes>,
 }
 fn check_arity(name: &str, at: usize, found: usize, want: usize) -> Result<()> {
     if found == want {
@@ -352,11 +340,11 @@ fn check_arity(name: &str, at: usize, found: usize, want: usize) -> Result<()> {
     }
 }
 impl Context<'_> {
-    fn option(&self, at: usize, payload: OptionPayload) -> Type {
-        if let Some(sites) = self.constructors {
-            sites.borrow_mut().insert(at, payload);
+    fn note_type(&self, at: usize, ty: Type) -> Type {
+        if let Some(sites) = self.emit_types {
+            sites.borrow_mut().insert(at, ty);
         }
-        Optional(payload)
+        ty
     }
     fn with_target(&self, target: LoopTarget) -> Self {
         Self { target, ..*self }
@@ -504,7 +492,7 @@ impl Context<'_> {
                         "Give 'none' an option type, for example 'let x: option<u64> = none;'.",
                     ));
                 };
-                Ok(self.option(at, payload))
+                Ok(self.note_type(at, Optional(payload)))
             }
             Kind::Var(n) => env
                 .vars
@@ -546,7 +534,7 @@ impl Context<'_> {
                             .hint("Use some with a u64, bool or bytes value."));
                     }
                 };
-                Ok(self.option(at, payload))
+                Ok(self.note_type(at, Optional(payload)))
             }
             Kind::OptionMatch {
                 subject,
@@ -580,7 +568,10 @@ impl Context<'_> {
                 self.expect(self.infer(payload, env)?, want, payload.at)?;
                 Ok(Enum(*id))
             }
-            Kind::EnumMatch(test, arms) => self.enum_match(test, arms, at, env, expected),
+            Kind::EnumMatch(test, arms, wildcard) => {
+                let ty = self.enum_match(test, arms, wildcard.as_ref(), at, env, expected)?;
+                Ok(self.note_type(at, ty))
+            }
             Kind::If(cond, yes, no) => {
                 self.expect(self.infer(cond, env)?, Bool, cond.at)?;
                 let mut left = env.clone();
@@ -746,12 +737,16 @@ impl Context<'_> {
         &self,
         test: &Expr,
         arms: &[EnumArm],
+        wildcard: Option<&WildcardArm>,
         at: usize,
         env: &Env,
         expected: Option<Type>,
     ) -> Result<Type> {
         let subject = self.infer(test, env)?;
         let Enum(id) = subject else {
+            if let Some(arm) = wildcard {
+                return Err(Error::wildcard_requires_enum(arm.at));
+            }
             return Err(Error::new(
                 test.at,
                 "E020",
@@ -785,6 +780,17 @@ impl Context<'_> {
                 None => ty,
             });
         }
+        if let Some(arm) = wildcard {
+            if covered.iter().all(|&done| done) {
+                return Err(Error::new(arm.at, "E024", "unreachable wildcard arm"));
+            }
+            // Neither the payload nor any guard facts apply to the fallback.
+            let ty = self.infer_as(&arm.body, env, expected)?;
+            return match result {
+                Some(prev) => self.join(prev, ty, arm.body.at),
+                None => Ok(ty),
+            };
+        }
         let missing: Vec<_> = def
             .variants
             .iter()
@@ -798,7 +804,7 @@ impl Context<'_> {
                 "E024",
                 format!("non-exhaustive match, missing {}", missing.join(", ")),
             )
-            .hint("Give each variant one unguarded arm after its guards."));
+            .hint("Give each variant an unguarded arm after its guards or end with '_ { ... }'."));
         }
         result.ok_or_else(|| Error::new(at, "E024", "expected at least one match arm"))
     }

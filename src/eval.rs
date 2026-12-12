@@ -245,7 +245,7 @@ impl<'a> Machine<'a> {
                 };
                 Variant(*id, *tag, payload)
             }
-            Kind::EnumMatch(test, arms) => {
+            Kind::EnumMatch(test, arms, wildcard) => {
                 let Variant(id, tag, payload) = self.expr(test, vars, d)? else {
                     return Err(internal());
                 };
@@ -262,7 +262,8 @@ impl<'a> Machine<'a> {
                     }
                     return self.expr(&arm.body, &scope, d);
                 }
-                return Err(internal());
+                let arm = wildcard.as_ref().ok_or_else(internal)?;
+                self.expr(&arm.body, vars, d)?
             }
             Kind::Match(test, yes, no) => {
                 let Tagged(ok, val) = self.expr(test, vars, d)? else {

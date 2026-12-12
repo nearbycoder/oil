@@ -29,7 +29,7 @@ pub fn generate(fs: &Module, wasm: bool) -> Result<Output> {
     generate_with_host(fs, wasm, None)
 }
 pub fn generate_with_host(fs: &Module, wasm: bool, host: Option<&str>) -> Result<Output> {
-    let constructors = crate::check::check_for_emit(fs)?;
+    let emit_types = crate::check::check_for_emit(fs)?;
     if wasm && host.is_some() {
         return Err(Error::new(
             0,
@@ -56,7 +56,7 @@ pub fn generate_with_host(fs: &Module, wasm: bool, host: Option<&str>) -> Result
         ));
     }
     let mut c = Emitter {
-        constructors,
+        emit_types,
         records: &fs.records,
         enums: &fs.enums,
         functions: fs
@@ -197,7 +197,7 @@ static void oil_save_input(o_lines *it) {
 }
 
 struct Emitter<'a> {
-    constructors: BTreeMap<usize, OptionPayload>,
+    emit_types: BTreeMap<usize, Type>,
     records: &'a [Record],
     enums: &'a [EnumDef],
     functions: BTreeMap<&'a str, &'a Function>,
@@ -288,9 +288,9 @@ impl Emitter<'_> {
             Kind::Field(obj, key) => format!("({}).m_{key}", self.expr(obj)),
             Kind::Var(n) => {
                 if n == "none"
-                    && let Some(p) = self.constructors.get(&e.at)
+                    && let Some(&t) = self.emit_types.get(&e.at)
                 {
-                    format!("(({}){{.absent = 1}})", ty(Type::Optional(*p)))
+                    format!("(({}){{.absent = 1}})", ty(t))
                 } else {
                     format!("v_{n}")
                 }
@@ -308,39 +308,40 @@ impl Emitter<'_> {
             Kind::Variant(enum_id, tag, payload) => {
                 format!("((sum_{enum_id}){{{tag}, {}}})", self.expr(payload))
             }
-            Kind::EnumMatch(test, arms) => {
-                let mut out = format!("({{ __auto_type r{id} = {}; ", self.expr(test));
-                // Dispatch once per tag. Within a tag, keep source order and
-                // let the final unguarded arm close the conditional chain.
-                let variants = &self.enums[arms[0].enum_id].variants;
-                let mut groups = vec![Vec::new(); variants.len()];
+            Kind::EnumMatch(test, arms, wildcard) => {
+                // Dispatch once. A missing case or a chain of failed guards
+                // leaves the switch and reaches a single copy of the wildcard.
+                let result = ty(self.emit_types[&e.at]);
+                let mut out = format!(
+                    "({{ __auto_type r{id} = {}; {result} m{id}; switch (r{id}.tag) {{ ",
+                    self.expr(test)
+                );
+                let mut groups = BTreeMap::new();
                 for arm in arms {
-                    groups[arm.variant].push(arm);
+                    groups.entry(arm.variant).or_insert_with(Vec::new).push(arm);
                 }
-                for (tag, group) in groups.iter().enumerate() {
-                    if tag != 0 {
-                        out.push_str(" : ");
-                    }
-                    if tag + 1 < groups.len() {
-                        write!(out, "r{id}.tag == {tag} ? ").unwrap();
-                    }
-                    let payload = ty(variants[tag].1);
-                    out.push('(');
-                    for (i, arm) in group.iter().enumerate() {
-                        if i != 0 {
-                            out.push_str(" : ");
-                        }
-                        // Each scope reads the saved scalar with its declared
-                        // type, including bool for print/write.
-                        let bind = format!("{payload} v_{} = r{id}.value;", arm.binding);
+                for (tag, group) in groups {
+                    write!(out, "case {tag}: ").unwrap();
+                    for arm in group {
+                        let payload = ty(self.enums[arm.enum_id].variants[tag].1);
+                        write!(out, "{{ {payload} v_{} = r{id}.value; ", arm.binding).unwrap();
                         if let Some(guard) = &arm.guard {
-                            write!(out, "({{ {bind} {}; }}) ? ", self.expr(guard)).unwrap();
+                            write!(out, "if ({}) ", self.expr(guard)).unwrap();
                         }
-                        write!(out, "({{ {bind} {}; }})", self.expr(&arm.body)).unwrap();
+                        write!(
+                            out,
+                            "{{ m{id} = {}; goto matched{id}; }} }} ",
+                            self.expr(&arm.body)
+                        )
+                        .unwrap();
                     }
-                    out.push(')');
+                    out.push_str("break; ");
                 }
-                out.push_str("; })");
+                out.push_str("} ");
+                if let Some(arm) = wildcard {
+                    write!(out, "m{id} = {}; ", self.expr(&arm.body)).unwrap();
+                }
+                write!(out, "matched{id}:; m{id}; }})").unwrap();
                 out
             }
             Kind::Match(test, (ok, yes), (err, no)) => {
@@ -352,7 +353,7 @@ impl Emitter<'_> {
                 )
             }
             Kind::Some(value) => {
-                let t = ty(Type::Optional(self.constructors[&e.at]));
+                let t = ty(self.emit_types[&e.at]);
                 format!("(({t}){{.value = {}}})", self.expr(value))
             }
             Kind::OptionMatch {

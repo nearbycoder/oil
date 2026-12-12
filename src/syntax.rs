@@ -101,6 +101,10 @@ impl Error {
         self.help = Some(help.into());
         self
     }
+    pub(crate) fn wildcard_requires_enum(at: usize) -> Self {
+        Self::new(at, "E024", "wildcard arm requires enum")
+            .hint("Match both some and none for an option, or ok and err for a result.")
+    }
 }
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -156,6 +160,10 @@ pub struct EnumArm {
     pub guard: Option<Expr>,
     pub body: Expr,
 }
+pub struct WildcardArm {
+    pub at: usize,
+    pub body: Box<Expr>,
+}
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Jump {
     Break,
@@ -192,7 +200,7 @@ pub enum Kind {
     },
     // Enum and variant indices are resolved against the module's declarations.
     Variant(usize, usize, Box<Expr>),
-    EnumMatch(Box<Expr>, Vec<EnumArm>),
+    EnumMatch(Box<Expr>, Vec<EnumArm>, Option<WildcardArm>),
     If(Box<Expr>, Box<Expr>, Box<Expr>),
     While(Box<Expr>, Box<Expr>),
     Jump(Jump),
@@ -889,6 +897,12 @@ impl<'a> Parser<'a> {
         self.need(")")?;
         Ok(binding)
     }
+    fn reject_wildcard(&self) -> Result<()> {
+        if self.t() == "_" {
+            return Err(Error::wildcard_requires_enum(self.at()));
+        }
+        Ok(())
+    }
     fn match_expr(&mut self) -> Result<Kind> {
         let at = self.at();
         self.need("match")?;
@@ -901,9 +915,11 @@ impl<'a> Parser<'a> {
             self.need("ok")?;
             let ok = self.match_binding()?;
             let yes = self.block_with([&ok])?;
+            self.reject_wildcard()?;
             self.need("err")?;
             let err = self.match_binding()?;
             let no = self.block_with([&err])?;
+            self.reject_wildcard()?;
             self.need("}")?;
             return Ok(Kind::Match(
                 subject,
@@ -915,8 +931,30 @@ impl<'a> Parser<'a> {
             return Err(self.err("expected at least one match arm"));
         }
         let mut arms = vec![];
+        let mut wildcard = None;
         while !self.eat("}") {
             let at = self.at();
+            if wildcard.is_some() {
+                let message = if self.t() == "_" {
+                    "duplicate wildcard arm"
+                } else {
+                    "wildcard arm must be last"
+                };
+                return Err(Error::new(at, "E024", message));
+            }
+            if self.eat("_") {
+                if self.t() == "(" {
+                    return Err(self.err("wildcard arm takes no payload"));
+                }
+                if self.t() == "if" {
+                    return Err(self.err("wildcard arm cannot have a guard"));
+                }
+                wildcard = Some(WildcardArm {
+                    at,
+                    body: Box::new(self.block()?),
+                });
+                continue;
+            }
             let (enum_id, variant) = self.variant()?;
             let binding = self.match_binding()?;
             // A payload named break or continue is a binding even in a
@@ -939,12 +977,13 @@ impl<'a> Parser<'a> {
                 body,
             });
         }
-        Ok(Kind::EnumMatch(subject, arms))
+        Ok(Kind::EnumMatch(subject, arms, wildcard))
     }
     fn option_match(&mut self, at: usize, subject: Box<Expr>) -> Result<Kind> {
         let mut some = None;
         let mut none = None;
         while !self.eat("}") {
+            self.reject_wildcard()?;
             let pattern = self.t();
             if (pattern == "some" && some.is_some()) || (pattern == "none" && none.is_some()) {
                 return Err(Error::new(
