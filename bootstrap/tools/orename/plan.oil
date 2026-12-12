@@ -1,0 +1,149 @@
+// oindex owns the source, token and link tables. The gap after its last
+// synthetic token holds one byte per token (0 or a one-based request).
+// Keep symbols above the output buffer, indexed in request order.
+// Row: owner declaration, definition, declared type, guarded body or 0.
+fn symbol(n: u64) -> u64 { wrap_add(4110000, wrap_mul(n, 4)) }
+fn site(i: u64) -> u64 needs { native } { packed_get(wrap_add(23372000, i)) }
+fn operand(n: u64, offset: u64) -> bytes needs { args } {
+    arg(wrap_add(wrap_add(4, wrap_mul(n, 5)), offset))
+}
+fn current_name(n: u64) -> bytes needs { native, args } {
+    operand(n, if cell(40) == 0 { 3 } else { 4 })
+}
+fn next_name(n: u64) -> bytes needs { native, args } {
+    operand(n, if cell(40) == 0 { 4 } else { 3 })
+}
+
+// Select definitions only. An arm ordinal counts *guarded enum arms*
+// in lexical order throughout the function, independent of spelling.
+fn select_arm(d: u64, ordinal: u64) -> u64 needs { native, args, stdout } {
+    set(43, 0);
+    let end = fold j in range(body_length(d)) with count = 0 {
+        let i = wrap_add(body_start(d), j);
+        if guarded_binding(i) {
+            if count == ordinal { set(43, i) };
+            wrap_add(count, 1)
+        } else { count }
+    };
+    if end <= ordinal { rename_error("arm_not_found") };
+    cell(43)
+}
+fn select_value(d: u64, old: bytes) -> u64 needs { native, args, stdout } {
+    let parameter = fold p in range(get(d, 4)) with found = 0 {
+        let key = parameter_token(d, p);
+        if is_name(key, old) { key } else { found }
+    };
+    fold j in range(body_length(d)) with key = parameter {
+        let i = wrap_add(body_start(d), j);
+        if is_name(i, old) && equal(binding(i), "let") {
+            if key != 0 { syntax(i, "ambiguous_local") };
+            i
+        } else { key }
+    }
+}
+fn select_symbol(n: u64) -> unit needs { native, args, stdout } {
+    let kind = operand(n, 0);
+    let field = equal(kind, "field");
+    let arm = equal(kind, "arm");
+    if !field && !arm && !equal(kind, "local") { rename_error("usage") };
+    let owner = operand(n, 1);
+    let old = current_name(n);
+    let new = next_name(n);
+    let valid_owner = index_identifier(owner, 128);
+    let valid_name = index_identifier(old, 128);
+    set(38, index_identifier(new, 520));
+    if equal(old, new) { rename_error("no_change") };
+    // The shared resolver predates wildcard patterns. Never interpret
+    // their marker as a lexical read, or introduce such a spelling.
+    if equal(old, "_") || equal(new, "_") { rename_error("reserved_name") };
+    let d = fold k in range(cell(8)) with found = 0 {
+        let item = decl(k);
+        if get(item, 10) == (if field { 2 } else { 0 }) && is_name(cell(item), owner) {
+            item
+        } else { found }
+    };
+    if d == 0 { rename_error("owner_not_found") };
+    let key = if field {
+        fold p in range(get(d, 4)) with found = 0 {
+            let t = parameter_token(d, p);
+            if is_name(t, old) { t } else { found }
+        }
+    } else {
+        if arm { select_arm(d, index_number(operand(n, 2), 524287)) } else { select_value(d, old) }
+    };
+    if key == 0 || !is_name(key, old) { rename_error("binding_mismatch") };
+    let row = symbol(n);
+    set(row, d);
+    put(row, 1, key);
+    if arm {
+        let member = wrap_sub(key, 2);
+        let parent = target(member);
+        if role(member) != 7 || parent == 0 || get(parent, 10) != 3 { syntax(key, "unresolved_arm") };
+        let body = variant_body(key);
+        if body == 0 { syntax(key, "invalid_scope") };
+        put(row, 2, wrap_add(field_token(parent, member), 2));
+        put(row, 3, body)
+    } else {
+        if first(wrap_add(key, 1)) != 58 { syntax(key, "annotation_required") };
+        put(row, 2, wrap_add(key, 2))
+    }
+}
+
+// Use oindex's cursor resolver and capture checks on the selected definition.
+// Each request sees the same original graph. Discard the temporary scope
+// links and call markers installed by local_links and check_field before
+// resolving the next request. Never treat a hit in another function as a
+// read of a local, even if it stores an equal delimiter index.
+fn resolve_symbol(n: u64) -> unit needs { native, args, stdout } {
+    select_symbol(n);
+    let row = symbol(n);
+    let key = get(row, 1);
+    let d = cell(row);
+    let field = get(d, 10) == 2;
+    set(10, 12);
+    set(25, start(key));
+    set(26, 0);
+    set(27, 0);
+    set(28, 0);
+    set(782, 0);
+    set(783, 0);
+    plan_rename();
+    if cell(26) != d || cell(28) != key { syntax(key, "binding_mismatch") };
+    let lo = if field { 0 } else { parameters_start(d) };
+    let hi = if field { cell(1) } else { get(d, 3) };
+    for j in range(wrap_sub(hi, lo)) {
+        let i = wrap_add(lo, j);
+        if rename_site(i) {
+            if !same_name(i, key) { syntax(i, "binding_mismatch") };
+            if site(i) != 0 { syntax(i, "duplicate_edit") };
+            if cell(42) == 8192 { syntax(i, "site_limit") };
+            let saved = packed_set(wrap_add(23372000, i), wrap_add(n, 1));
+            inc(42)
+        }
+    };
+    if site(key) != wrap_add(n, 1) { syntax(key, "missing_definition") };
+    for j in range(wrap_sub(hi, lo)) {
+        let i = wrap_add(lo, j);
+        if first(i) == 40 || (!field && (scope_key(i) || (alpha(first(i)) && cell(link(i)) < 524288))) {
+            set(link(i), 0)
+        }
+    }
+}
+
+fn main() -> unit needs { native, args, fs, stdin, stdout } {
+    if equal(arg(0), "reverse") { set(40, 1) } else {
+        if !equal(arg(0), "forward") { rename_error("usage") }
+    };
+    set(41, index_number(arg(3), 32));
+    set(6, wrap_add(4, wrap_mul(cell(41), 5)));
+    if cell(41) == 0 || cell(6) >= argc() { rename_error("usage") };
+    inputs();
+    parse();
+    references();
+    for n in range(cell(41)) { resolve_symbol(n) };
+    evidence();
+    let members = redirect(arg(1), 2);
+    test_rows();
+    let bundle = redirect(arg(2), 2);
+    splice()
+}

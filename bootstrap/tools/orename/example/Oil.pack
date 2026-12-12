@@ -1,0 +1,7 @@
+root display
+package display
+  dep sensors
+  source src/main.oil
+  source src/adjust.oil
+package sensors
+  source vendor/sample.oil

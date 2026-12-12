@@ -1,0 +1,245 @@
+#!/usr/bin/env bash
+# Only opack supplies paths. A saved plan supplies identifier selectors,
+# never spans to splice, source text, shell commands or filesystem paths.
+set -euo pipefail
+export LC_ALL=C
+unset CDPATH
+umask 077
+exec </dev/null
+stage=usage
+tmp=
+publish=
+cleanup() {
+    if [[ -n $publish ]]; then rm -rf -- "$publish"; fi
+    if [[ -n $tmp ]]; then rm -rf -- "$tmp"; fi
+}
+trap cleanup EXIT
+fail() {
+    trap - ERR
+    printf '{"schema":"oil.rename.v1","ok":false,"stage":"%s","reason":"%s"' "$stage" "$1"
+    if [[ -n ${2:-} && -s $tmp/$2 ]] && "$tmp/audit" json <"$tmp/$2"; then
+        printf ',"detail":%s' "$(<"$tmp/$2")"
+    fi
+    printf '}\n'
+    exit 2
+}
+trap 'fail driver' ERR
+
+if [[ $# == 1 && $1 == --help ]]; then
+    cat <<'HELP'
+Usage: orename plan PROJECT SELECTOR...
+       orename check PROJECT PLAN -o NEW_PATCH [--timeout SECONDS]
+Selectors (1..32, all against the same locked project):
+    --field RECORD OLD NEW
+    --local FUNCTION OLD NEW       parameter or annotated let
+    --arm FUNCTION INDEX OLD NEW   zero-based guarded enum arm in source order
+Save the exact plan JSON. Check replays it, runs both full suites, compares
+images and publishes a diff outside the project. No in-place changes.
+HELP
+    exit 0
+fi
+[[ $# -ge 3 && -n $2 ]] || fail usage
+mode=$1
+root=$2
+if [[ $root != /* ]]; then root=$PWD/$root; fi
+shift 2
+selectors=()
+output=
+timeout=
+case $mode in
+    plan)
+        while (( $# )); do
+            case $1 in
+                --field|--local)
+                    (( $# >= 4 )) || fail usage
+                    selectors+=("${1#--}" "$2" 0 "$3" "$4")
+                    shift 4 ;;
+                --arm)
+                    [[ $# -ge 5 && $3 =~ ^(0|[1-9][0-9]{0,5})$ ]] || fail usage
+                    selectors+=(arm "$2" "$3" "$4" "$5")
+                    shift 5 ;;
+                *) fail usage ;;
+            esac
+            (( ${#selectors[@]} <= 160 )) || fail symbol_limit
+        done ;;
+    check)
+        saved=$1
+        if [[ $saved != /* ]]; then saved=$PWD/$saved; fi
+        [[ -f $saved && ! -L $saved ]] || fail invalid_plan
+        shift
+        while (( $# )); do
+            case $1 in
+                -o)
+                    [[ -z $output && -n ${2:-} && $2 != -* && $2 != */ ]] || fail usage
+                    output=$2 ;;
+                --timeout)
+                    [[ -z $timeout && ${2:-} =~ ^[1-9][0-9]{0,4}$ && $2 -le 86400 ]] || fail usage
+                    timeout=$2 ;;
+                *) fail usage ;;
+            esac
+            shift 2
+        done
+        [[ -n $output ]] || fail usage
+        timeout=${timeout:-5} ;;
+    *) fail usage ;;
+esac
+
+# Check ancestor identities even for a symlink to a project subdirectory.
+physical() { (cd -P -- "$1" && printf '%s/' "$PWD"); }
+project=$(physical "$root") || fail project_directory
+external() {
+    local dir ancestor
+    dir=$(physical "$1") || return 1
+    ancestor=${dir%/}
+    while [[ -n $ancestor ]]; do
+        [[ ! $ancestor -ef $project ]] || return 1
+        ancestor=${ancestor%/*}
+    done
+    [[ ! / -ef $project ]] || return 1
+    printf '%s' "$dir"
+}
+scratch=$(external "${TMPDIR:-/tmp}") || fail scratch_directory
+export TMPDIR=${scratch%/}
+if [[ $mode == check ]]; then
+    if [[ $output != /* ]]; then output=$PWD/$output; fi
+    parent=$(external "${output%/*}/") || fail patch_directory
+    output=$parent${output##*/}
+    [[ ! -e $output && ! -L $output ]] || fail patch_exists
+fi
+
+stage=bootstrap
+case "$(uname -sm)" in
+    'Linux x86_64') host=linux-x64; sha=(sha256sum) ;;
+    'Linux aarch64') host=linux-arm64; sha=(sha256sum) ;;
+    'Darwin arm64') host=macos-arm64; sha=(shasum -a 256) ;;
+    *) fail unsupported_host ;;
+esac
+tools=$(cd -P -- "$(dirname -- "$0")/.." && pwd -P)
+oproject=$tools/oproject/oproject
+tmp=$(mktemp -d "$TMPDIR/orename.XXXXXXXX")
+cd -- "$tmp"
+cp "$tools/../seeds/oil-$host" seed
+"$tools/opack/build.sh" "$tmp/opack" "$host" >&2
+"$tools/orename/build.sh" "$tmp" >&2
+digest() {
+    local sum
+    sum=$("${sha[@]}" <"$1") || return 1
+    printf '%s' "${sum%% *}"
+}
+
+stage=pack
+./opack snapshot-locked "$project" --manifest-digest >input || fail invalid_lock
+mkdir a b
+cp "$project"Oil.{pack,lock} a/
+sources=()
+unpack() {
+    local dir=$1 path source i=0
+    while :; do
+        IFS= read -r -d '' path || fail incomplete_snapshot
+        if [[ -z $path ]]; then break; fi
+        if [[ $dir == a ]]; then
+            sources+=("$path")
+        else
+            [[ $i -lt ${#sources[@]} && $path == "${sources[i]}" ]] || fail changed_paths
+        fi
+        IFS= read -r -d '' source || fail incomplete_snapshot
+        if [[ $path == */* ]]; then mkdir -p -- "$dir/${path%/*}"; fi
+        printf '%s' "$source" >"$dir/$path"
+        i=$((i + 1))
+    done
+    [[ $i -gt 0 && $i == ${#sources[@]} ]] || fail incomplete_snapshot
+}
+{
+    IFS= read -r manifest || fail missing_manifest
+    unpack a
+} <input
+fresh() {
+    ./opack snapshot-locked "$1" --manifest-digest >latest && cmp -s "$2" latest &&
+        (cd -- "$1" && "$tmp/audit" files Oil.pack Oil.lock "${sources[@]}")
+}
+fresh "$project" input && fresh a input || fail changed_or_aliased_input
+
+stage=snapshot
+# Fixed names make this reproducible in a different checkout or TMPDIR.
+(cd "$tools" && "${sha[@]}" orename/{orename,build.sh} opack/build.sh oproject/{oproject,baseline.oil,suite.oil}) >drivers
+fingerprint=$("${sha[@]}" drivers seed opack planner audit input | "${sha[@]}")
+snapshot=${fingerprint%% *}
+if [[ $mode == check ]]; then
+    head -c 8388609 "$saved" >requested
+    ./audit requests <requested >words || fail invalid_plan
+    {
+        IFS= read -r expected || fail invalid_plan
+        [[ $expected == "$snapshot" ]] || fail stale_snapshot
+        while read -r kind owner arm old new; do
+            selectors+=("$kind" "$owner" "$arm" "$old" "$new")
+        done
+    } <words
+fi
+count=$((${#selectors[@]} / 5))
+
+stage=original
+(cd a && ../seed check --json "${sources[@]}") >check || fail compiler check
+stage=resolve
+(cd a && ../planner forward ../base.rows ../candidate "$count" "${selectors[@]}" "${sources[@]}") >forward ||
+    fail selection forward
+cp a/Oil.pack b/
+unpack b <candidate
+stage=lock
+./opack lock b >b/Oil.lock || fail invalid_candidate
+cmp -s a/Oil.lock b/Oil.lock && fail no_change
+{ printf '%s\n' "$manifest"; cat candidate; } >checked
+fresh b checked || fail candidate_mismatch
+
+stage=references
+(cd b && ../planner reverse ../next.rows ../recovered "$count" "${selectors[@]}" "${sources[@]}") >reverse ||
+    fail inverse_selection reverse
+cmp -s forward reverse || fail changed_references
+{ printf '%s\n' "$manifest"; cat recovered; } >roundtrip
+cmp -s input roundtrip || fail changed_bytes
+stage=candidate
+(cd b && ../seed check --json "${sources[@]}") >check || fail compiler check
+lock=$(digest a/Oil.lock)
+next_lock=$(digest b/Oil.lock)
+printf '{"schema":"oil.rename.v1","ok":true,"stage":"plan","target":"%s","snapshot":"%s","lockSha256":"%s","candidateLockSha256":"%s","plan":%s}\n' \
+    "$host" "$snapshot" "$lock" "$next_lock" "$(<forward)" >plan
+./audit requests <plan >words || fail plan_limit
+if [[ $mode == plan ]]; then
+    [[ $root -ef $project ]] && fresh "$project" input || fail changed_input
+    cat plan
+    exit 0
+fi
+stage=replay
+cmp -s requested plan || fail plan_mismatch
+
+stage=baseline
+"$oproject" test a --locked --timeout "$timeout" >before || fail original_tests before
+./audit before "$host" <before >actual && cmp -s actual base.rows || fail original_membership before
+stage=test
+"$oproject" test b --locked --timeout "$timeout" --baseline "$tmp/before" >after || fail candidate_tests after
+./audit after "$host" <after >actual && cmp -s actual next.rows || fail candidate_membership after
+stage=build
+for dir in a b; do
+    (cd "$dir" && ../seed build "${sources[@]}" -o "../$dir.image") >&2 || fail build
+done
+cmp -s a.image b.image || fail changed_image
+stage=verify
+"$oproject" lock b >regenerated && cmp -s regenerated b/Oil.lock || fail unreproducible_lock
+fresh a input && fresh b checked || fail private_drift
+
+stage=patch
+for path in "${sources[@]}" Oil.lock; do
+    diff -u -L "a/$path" -L "b/$path" "a/$path" "b/$path" >>patch || [[ $? == 1 ]] || fail diff
+done
+[[ -s patch ]] || fail empty_patch
+current=$(external "$parent") && [[ $current == "$parent" ]] || fail patch_directory
+publish=$(mktemp -d "${parent}.orename.XXXXXXXX")
+cp patch "$publish/patch"
+patch_sha=$(digest "$publish/patch")
+plan_sha=$(digest plan)
+image_sha=$(digest b.image)
+tests=$(wc -l <next.rows)
+[[ $root -ef $project ]] && fresh "$project" input || fail changed_input
+stage=publish
+link "$publish/patch" "$output" || fail patch_exists
+printf '{"schema":"oil.rename.v1","ok":true,"stage":"publish","target":"%s","snapshot":"%s","planSha256":"%s","candidateLockSha256":"%s","patchSha256":"%s","imageSha256":"%s","testsPassed":%d,"exactMembership":true,"verifiedReferences":true}\n' \
+    "$host" "$snapshot" "$plan_sha" "$next_lock" "$patch_sha" "$image_sha" "$tests"

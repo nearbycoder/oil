@@ -1,0 +1,14 @@
+fn adjust(e: Event) -> i64 {
+    match e {
+        Event.Data(s) if s.value < 0 { s.value + 1 }
+        Event.Data(s) if s.value > 0 { s.value - 1 }
+        _ { 0 }
+    }
+}
+
+fn test_adjust() -> bool {
+    adjust(Event.Data(sample(-14))) == -13 &&
+    adjust(Event.Data(sample(14))) == 13 &&
+    adjust(Event.Data(sample(0))) == 0 &&
+    adjust(Event.Empty(false)) == 0
+}

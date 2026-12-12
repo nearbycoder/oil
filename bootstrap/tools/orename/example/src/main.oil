@@ -1,0 +1,16 @@
+use adjust;
+
+// Keep the spelling in this comment and the literal "s.value".
+fn main() -> unit needs { stdout } {
+    let delta: i64[-10..=10] = -8;
+    let s = Sample(value: delta, ..sample(0));
+    print("s.value");
+    print(adjust(Event.Data(s)));
+    let other = Other(value: 4);
+    print(other.value)
+}
+
+fn test_other() -> bool {
+    let other = Other(value: 1);
+    other.value == 1
+}

@@ -1,0 +1,13 @@
+const LIMIT: u64 = 4;
+record Sample(value: i64, channel: u8[0..=LIMIT]);
+record Other(value: u64);
+enum Event { Data(Sample), Empty(bool) }
+
+fn sample(value: i64) -> Sample {
+    Sample(channel: 2, value: value)
+}
+
+fn test_sample() -> bool {
+    let s = sample(-14);
+    s.value == -14 && s.channel == 2
+}

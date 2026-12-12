@@ -1,0 +1,145 @@
+// Preserve the declared spelling without trivia. In an annotated let,
+// the scanner may combine a closing angle bracket and assignment into >=.
+// The seed also accepts bounded signed locals in otherwise ordinary bodies.
+fn declared_type(t: u64) -> unit needs { native, stdout } {
+    let end = after_type(t);
+    out_byte(34);
+    if is_name(t, "i64") && first(wrap_add(t, 1)) == 91 {
+        set(44, t);
+        while cell(44) < cell(1) && first(cell(44)) != 93 { inc(44) };
+        if cell(44) == cell(1) { process_exit(2) };
+        raw_tokens(t, wrap_add(cell(44), 1))
+    } else {
+        let last = wrap_sub(end, 1);
+        if is_name(last, ">=") {
+            raw_tokens(t, last);
+            out(">")
+        } else { raw_tokens(t, end) }
+    };
+    out_byte(34)
+}
+fn describe(n: u64) -> unit needs { native, args, stdout } {
+    let row = symbol(n);
+    let key = get(row, 1);
+    out("{\"kind\":\""); out(operand(n, 0));
+    out("\",\"owner\":"); name(cell(cell(row)));
+    if get(row, 3) != 0 {
+        out(",\"arm\":"); number(index_number(operand(n, 2), 524287));
+        out(",\"enum\":"); name(wrap_sub(key, 4));
+        out(",\"variant\":"); name(wrap_sub(key, 2))
+    };
+    out(",\"old\":\""); out(operand(n, 3));
+    out("\",\"new\":\""); out(operand(n, 4));
+    out("\",\"binding\":\""); out(rename_kind(cell(row), key));
+    out("\",\"type\":"); declared_type(get(row, 2));
+    if key < get(cell(row), 2) && borrowed_parameter(key) { out(",\"borrowed\":true") };
+    out("}")
+}
+fn site_kind(row: u64, t: u64) -> bytes needs { native } {
+    if t == get(row, 1) { "definition" } else {
+        if get(cell(row), 10) == 2 {
+            if label_callee(t) != 0 { "label" } else { "projection" }
+        } else { if t < get(row, 3) { "guard" } else { "read" } }
+    }
+}
+
+// Reset the byte delta at each file, including when the definition is
+// preceded by uses. In reverse, emit offsets in the same base-first order.
+// Group by enclosing declaration to avoid repeating names at every site.
+fn changes() -> unit needs { native, args, stdout } {
+    set(44, 0);
+    set(45, 0);
+    let groups = fold j in range(cell(8)) with count = 0 {
+        let d = decl(j);
+        let begin = get(d, 1);
+        let length = wrap_add(wrap_sub(get(d, 3), begin), 1);
+        let hits = fold k in range(length) with total = 0 {
+            let t = wrap_add(begin, k);
+            if site(t) == 0 { total } else {
+                let n = wrap_sub(site(t), 1);
+                let f = get(token(t), 4);
+                if total == 0 {
+                    comma(count);
+                    out("{\"in\":"); name(cell(d));
+                    out(",\"sites\":[")
+                };
+                if f != cell(44) { set(44, f); set(45, 0) };
+                let offset = wrap_sub(start(t), cell(file(f)));
+                let other = wrap_add(offset, cell(45));
+                comma(total);
+                out("["); number(n); out(","); number(f); out(",");
+                number(if cell(40) == 0 { offset } else { other });
+                out(","); number(if cell(40) == 0 { other } else { offset });
+                out(",\""); out(site_kind(symbol(n), t)); out("\"]");
+                set(45, wrap_add(wrap_sub(cell(45), size(t)), len(next_name(n))));
+                wrap_add(total, 1)
+            }
+        };
+        if hits == 0 { count } else { out("]}"); wrap_add(count, 1) }
+    };
+}
+
+fn evidence() -> unit needs { native, args, stdout } {
+    out("{\"files\":[");
+    for i in range(cell(15)) { comma(i); flush(); path(i) };
+    out("],\"symbols\":[");
+    for i in range(cell(41)) { comma(i); describe(i) };
+    out("],\"references\":"); number(wrap_sub(cell(42), cell(41)));
+    out(",\"changes\":["); changes();
+    out("],\"tests\":[");
+    let count = fold i in range(cell(8)) with n = 0 {
+        let d = decl(i);
+        if project_test(d) {
+            comma(n);
+            out("["); number(get(token(cell(d)), 4)); out(","); name(cell(d)); out("]");
+            wrap_add(n, 1)
+        } else { n }
+    };
+    out("]}\n");
+    flush()
+}
+
+// The independent oproject reports must cover these exact rows. Source
+// positions can differ between trees, unlike file and test identities.
+fn test_rows() -> unit needs { native, stdout, args } {
+    for i in range(cell(8)) {
+        let d = decl(i);
+        if project_test(d) {
+            let t = cell(d);
+            let index = get(token(t), 4);
+            out(arg(wrap_add(cell(6), index))); out(" ");
+            raw_tokens(t, wrap_add(t, 1)); out(" ");
+            number(wrap_sub(start(t), cell(file(index)))); out(" ");
+            number(get(token(t), 2)); out(" "); number(get(token(t), 3)); out("\n")
+        }
+    };
+    flush()
+}
+
+// Match opack snapshot framing, excluding the synthetic inter-file LFs.
+// Emit only bytes from the frozen view or a validated identifier operand.
+fn splice() -> unit needs { native, args, stdout } {
+    set(44, 0);
+    for index in range(cell(15)) {
+        out(arg(wrap_add(cell(6), index))); out_byte(0);
+        let f = file(index);
+        set(45, cell(f));
+        while cell(44) < cell(1) && get(token(cell(44)), 4) == index {
+            let i = cell(44);
+            if site(i) != 0 {
+                let n = wrap_sub(site(i), 1);
+                if !is_name(i, current_name(n)) || cell(45) > start(i) { process_exit(2) };
+                flush();
+                send(wrap_add(8192, cell(45)), wrap_sub(start(i), cell(45)));
+                out(next_name(n));
+                set(45, wrap_add(start(i), size(i)))
+            };
+            inc(44)
+        };
+        flush();
+        send(wrap_add(8192, cell(45)), wrap_sub(wrap_add(cell(f), get(f, 1)), cell(45)));
+        out_byte(0)
+    };
+    out_byte(0);
+    flush()
+}
