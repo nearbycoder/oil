@@ -6,6 +6,7 @@
 // Record descriptors use 275000..285239. Wasm signatures use 290000..296923
 // (2051 functions/imports plus up to 257 block types, three cells each).
 // Block descriptors use 298000..299031, including one candidate for lookup.
+// Labeled field indices use 300000..304103 (eight per parser frame).
 // Plans start at 350000, code at 400000..924287.
 // Scratch locals use 925000, call graph and return bounds 935000, free local lists
 // 939200..939265 (two heads and 64 links), bindings 940000..940767, frames
@@ -25,7 +26,8 @@
 // snapshot arena and its private cursor. 30 tracks the innermost open
 // parenthesis while indexing a declaration. 31 is the function lookup cursor.
 // 32 counts interned Wasm signatures. 33 selects wide host results.
-// 34 counts record declarations.
+// 34 counts record declarations. 35..42 hold temporary slot indices
+// while reordering the values of a completed record constructor.
 // 100 enables --locations, 101 identifies a path being opened. Diagnostics
 // use 102..106 for coordinates and formatting, 128..456 for the message.
 

@@ -129,16 +129,26 @@ fields. Record names start with an uppercase ASCII letter.
 record Header(channel: u64[1..=15], size: u64[0..=255]);
 
 export fn frame_size(large: bool) -> u64 {
-    let header: Header = if large { Header(15, 255) } else { Header(1, 0) };
+    let header: Header = if large {
+        Header(size: 255, channel: 15)
+    } else {
+        Header(1, 0)
+    };
     total(header)
 }
 
 fn total(h: Header) -> u64[2..=257] { h.size + 2 }
 ```
 
-Constructor arguments run once, left to right, even in an expression
-such as `Header(3, 12).size`. The checker verifies each argument against
-the corresponding field type and inclusive bounds. A field read uses
+Construct a record with positional arguments in declaration order or
+label every field exactly once in any order. Both forms allow a trailing
+comma. The checker verifies each expression against the type and inclusive
+bounds of its field. Mixing forms, repeating a label, naming an unknown
+field or omitting a field is an error.
+
+Arguments run once, left to right as written, before the values are
+arranged in declaration order. For example, `Header(size: f(), channel: g()).size`
+calls `f()` and then `g()` even though only the size is read. A field read uses
 the declared bounds. To narrow a field further, bind it to a local and
 guard the local. Records with the same fields but different names are
 distinct types, even if they each have only one field.
@@ -602,7 +612,7 @@ validates modules with the host WebAssembly engine, and compares exported
 calls with the same functions compiled to a native Oil executable.
 It also covers [both result ABIs](verify-wide.mjs),
 [all 16 typed pairs and shared rejection cases](verify-typed.mjs),
-[record layouts and nominal checks](verify-records.mjs),
+[record layouts, labeled arguments and evaluation order](verify-records.mjs),
 [range proofs](verify-ranges.mjs), [try bindings](verify-try.mjs),
 [multi-file diagnostics](verify-modules.mjs),
 [forward calls and cycles](verify-forward.mjs), signed LEB128 boundaries,

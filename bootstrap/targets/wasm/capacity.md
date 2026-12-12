@@ -36,7 +36,11 @@ field, including in a local binding or fold accumulator. Eight parameters
 of eight fields each fill the 64-slot budget. Accessing a field directly
 on a binding needs no extra slot. Selecting a field after the first on a
 computed record can use one temporary slot, released immediately after
-the read. Constructors do not count against the function limit.
+the read. Positional constructors and labels in declaration order need
+no slots for reordering. After evaluating all arguments, an out-of-order
+constructor uses one temporary slot per field from the first misplaced
+argument to the end. These slots are released before the record is used.
+Constructors do not count against the function limit.
 
 Only the numeric pair can appear in an exported signature.
 By default, exports with result parameters or returns get a generated

@@ -24,6 +24,55 @@ function fixtures(compile, reject, args) {
   }
 }
 
+function labeled(compile, reject, args) {
+  // Inner and outer constructors need independent field orders. Even the
+  // discarded second fields must run exactly once, in source order.
+  const output = [];
+  compile(`
+record Pair(first:u64, second:u64);
+record Row(left:u64, ready:bool, right:u64);
+fn main()->unit needs{stdout} {
+    let row=build();
+    if row.ready { write("="); print(row.left); print(row.right) };
+    print(Pair(second:mark(5), first:mark(6),).first)
+}
+fn build()->Row needs{stdout} {
+    Row(right:mark(1),
+        left:Pair(second:mark(2), first:mark(3)).first,
+        ready:mark(4)==4,)
+}
+fn mark(n:u64)->u64 needs{stdout} { write(n); n }
+`, (b) => output.push(b), args).api.main();
+  assert.equal(Buffer.from(output).toString(), "1234=3\n1\n566\n");
+
+  const start = `record Window(lo:u64[1..=3], hi:u64[8..=12], open:bool);
+export fn test(x:u64)->u64 { Window(`;
+  const end = ").hi }";
+  for (const fields of [
+    "lo:3, hi:12, open:true", "lo:3, open:true, hi:12",
+    "hi:12, lo:3, open:true", "hi:12, open:true, lo:3,",
+    "open:true, lo:3, hi:12", "open:true, hi:12, lo:3",
+  ]) {
+    assert.equal(compile(start + fields + end, undefined, args).api.test(0n), 12n);
+  }
+  for (const [fields, message] of [
+    ["1, @hi:8, open:true", "mixed positional and labeled fields"],
+    ["lo:1, @8, open:true", "mixed positional and labeled fields"],
+    ["hi:8, @hi:9, open:true", "duplicate field"],
+    ["lo:1, hi:8, open:true, @lo:2", "duplicate field"],
+    ["open:true, @other:1, hi:8", "unknown field"],
+    ["open:true, lo:1,@", "missing field"],
+    ["hi:8@", "missing field"],
+    ["open:@1, hi:8, lo:2", "argument type mismatch"],
+    ["hi:@3, lo:1, open:true", "argument outside declared range"],
+    ["hi:8, lo:@9, open:true", "argument outside declared range"],
+    ["hi:8, open:true, lo:@x", "argument outside declared range"],
+  ]) {
+    const source = start + fields + end;
+    reject(source.replace("@", ""), new RegExp(`^${message} ${source.indexOf("@")}\\n$`), args);
+  }
+}
+
 function capacity(compile, reject, args) {
   const declarations = Array.from({ length: 256 }, (_, i) =>
     `record Tag${i}(value:u64);`,
@@ -36,7 +85,8 @@ function capacity(compile, reject, args) {
   // return type. Distinguish both the first parameter and the result.
   const tail = "b:u64,c:u64,d:u64,e:u64,f:u64,g:u64,h:u64";
   const params = Array.from("bcdefgh", (x) => `${x}:Words`).join(",");
-  const rest = ",Words(1,2,3,4,5,6,7,8)".repeat(7);
+  const words = "Words(1,2,3,4,5,6,7,8)";
+  const rest = `,${words}`.repeat(7);
   const full = `
 record Words(a:u64,${tail});
 record Flags(a:bool,${tail});
@@ -48,13 +98,20 @@ export fn probe()->u64 {
     let f=Flags(true,0,0,0,0,0,0,0);
     if flag(f${rest}) {wrap_add(first(w${rest}),last(f${rest}))} else {0}
 }`;
-  assert.equal(compile(full, undefined, args).api.probe(), 42n);
+  const positional = compile(full, undefined, args);
+  assert.equal(positional.api.probe(), 42n);
+  const ordered = full.replaceAll(words, "Words(a:1,b:2,c:3,d:4,e:5,f:6,g:7,h:8)");
+  assert.deepEqual(compile(ordered, undefined, args).bytes, positional.bytes);
+  // Repeated permutations of all eight fields must recycle their locals.
+  const reversed = full.replaceAll(words, "Words(h:8,g:7,f:6,e:5,d:4,c:3,b:2,a:1)");
+  assert.equal(compile(reversed, undefined, args).api.probe(), 42n);
   reject(full + `fn extra(a:Words,${params},x:bool)->unit{}`, /too many local slots/, args);
 }
 
 export function recordTests(compile, reject) {
   for (const args of [[], ["--runtime"]]) {
     fixtures(compile, reject, args);
+    labeled(compile, reject, args);
     capacity(compile, reject, args);
 
     // These guards prove the bounds used by the frames example. "record"

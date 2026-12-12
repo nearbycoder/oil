@@ -1209,14 +1209,59 @@ fn builtin_call(opcode: u64) -> unit needs { native } {
     if bit_count(opcode) { emit(opcode); value(126, 0, 64) }
 }
 
+// A labeled constructor keeps the declaration index of each argument in
+// source order. Each parser depth has its own list for nested constructors.
+fn record_argument(d: u64, i: u64) -> u64 needs { native } {
+    let labeled = kind(cursor()) == 1 && is_at(add(cursor(), 1), ":");
+    if i == 0 && labeled { save(9, add(300000, mul(cell(6), 8))) };
+    let order = field(9);
+    must(labeled == (order != 0), "mixed positional and labeled fields");
+    if labeled {
+        let name = ident();
+        need(":");
+        let index = member_index(d, name);
+        require(index < width(d), "unknown field", pos(name));
+        let seen = fold j in range(i) with found = false {
+            found || get(order, j) == index
+        };
+        require(!seen, "duplicate field", pos(name));
+        index
+    } else { i }
+}
+
+// All expressions have finished. Leave the correctly ordered prefix on
+// the stack, then pop the suffix into locals indexed by declaration order.
+fn arrange_fields(d: u64, order: u64) -> unit needs { native } {
+    let n = width(d);
+    let prefix = fold i in range(n) with count = 0 {
+        if i == count && get(order, i) == i { add(count, 1) } else { count }
+    };
+    for i in range(sub(n, prefix)) {
+        let index = get(order, sub(sub(n, 1), i));
+        let slot = reserve(component(d, index));
+        put(35, index, slot);
+        emit(33); unsigned(slot)
+    };
+    for i in range(sub(n, prefix)) {
+        let slot = get(35, add(prefix, i));
+        emit(32); unsigned(slot);
+        release_local(slot)
+    }
+}
+
 fn invoke() -> unit needs { native } {
     let d = field(2);
-    must(field(3) == field(4), "wrong argument count");
+    let labeled = field(5) == 0 && is_record(d) && field(9) != 0;
+    if labeled {
+        require(field(3) == field(4), "missing field", pos(sub(cursor(), 1)))
+    } else {
+        must(field(3) == field(4), "wrong argument count")
+    };
     if field(5) != 0 {
         builtin_call(field(5))
     } else {
         if is_record(d) {
-            // Arguments already occupy the stack in declaration order.
+            if labeled { arrange_fields(d, field(9)) };
             unknown(d)
         } else {
             emit(16);
@@ -1228,12 +1273,17 @@ fn invoke() -> unit needs { native } {
 }
 
 fn begin_argument() -> unit needs { native } {
-    // Direct calls keep the argument's start and type across nested expressions.
-    // Intrinsics use the same slots for the first argument's interval.
+    // Direct calls keep the argument's start, type and signature index
+    // across nested expressions. Intrinsics reuse these slots for bounds.
+    let index = if field(5) == 0 && is_record(field(2)) {
+        record_argument(field(2), field(3))
+    } else { field(3) };
     must(field(3) < field(4), "wrong argument count");
     if field(5) == 0 {
+        if field(9) != 0 { put(field(9), field(3), index) };
         save(6, pos(cursor()));
-        save(7, parameter_type(field(2), field(3)));
+        save(7, parameter_type(field(2), index));
+        save(8, index);
         expression(1, field(7))
     } else {
         expression(1, 0)
@@ -1258,6 +1308,7 @@ fn call(name: u64) -> unit needs { native } {
     save(3, 0);
     save(4, if op == 0 { get(d, 3) } else { arity(op) });
     save(5, op);
+    save(9, 0);
     // Push the constructor tag below the argument before evaluating it.
     if result_tag(op) { emit(65); emit(sub(op, 3)) };
     if eat(")") {
@@ -1275,7 +1326,7 @@ fn argument() -> unit needs { native } {
             "result argument mismatch"
         } else { "argument type mismatch" }, field(6));
         if expected == 126 {
-            require(fits_bounds(signature_bounds(field(2), field(3))),
+            require(fits_bounds(signature_bounds(field(2), field(8))),
                     "argument outside declared range", field(6))
         }
     } else {
