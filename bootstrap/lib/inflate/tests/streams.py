@@ -67,3 +67,21 @@ def fixed_cases():
     yield success(b"\x03\x00", b"")
     # A length of three and distance one before any literal.
     yield error(b"\x03\x02\x00", 10)
+
+
+def dynamic_cases():
+    rng = random.Random(2026)
+    for data in [b"A" * 10000, (b"lorem ipsum 123! " * 700), bytes(range(256)) * 200,
+                 bytes(rng.randrange(17) for _ in range(8192))]:
+        stream = raw(data)
+        assert stream[0] & 6 == 4
+        yield success(stream, data)
+        yield success(zlib.compress(data), data, "zlib")
+        yield error(stream[:-1], 7)
+        yield error(stream + b"a", 8)
+        yield error(stream, 2, "raw", "small")
+    for strategy in (zlib.Z_HUFFMAN_ONLY, zlib.Z_RLE, zlib.Z_FILTERED):
+        data = b"abbbbbbcbcbc" * 10000
+        yield success(raw(data, 6, strategy), data)
+    yield error(bytes.fromhex("fdff7f"), 9)
+    yield error(bytes.fromhex("05000000"), 9)

@@ -28,5 +28,5 @@ prefix may have been produced. The input is never modified.
 | 9 | Invalid Huffman tree or branch |
 | 10 | Distance outside available history or window |
 
-The decoder supports stored and fixed Huffman blocks. Run `./verify.sh` and set
+The decoder supports stored, fixed and dynamic Huffman blocks. Run `./verify.sh` and set
 `QEMU_AARCH64` on x64 to compare the two seeds and execute both targets.

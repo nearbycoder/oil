@@ -252,13 +252,66 @@ fn inf_codes(b: u64) -> unit needs { native } {
     }
 }
 
+// Header code lengths are interleaved around the common width of eight.
+// The string uses 'A' + symbol so the zero entry stays representable.
+fn inf_code_order(i: u64) -> u64 {
+    wrap_sub(byte_or("QRSAIHJGKFLEMDNCOBP", i, 65), 65)
+}
+
+fn inf_dynamic_widths(b: u64, total: u64) -> unit needs { native } {
+    inf_set(b, 13, 0);
+    while inf_at(b, 13) < total && inf_at(b, 7) == 0 {
+        let index = inf_at(b, 13);
+        let code = inf_symbol(b, 1408);
+        if code == 16 && index == 0 { inf_fail(b, 9) };
+        let width = if code < 16 { code }
+            else { if code == 16 && index != 0 { inf_at(b, wrap_add(127, index)) } else { 0 } };
+        let count = if code < 16 { 1 } else {
+            if code == 16 { wrap_add(3, inf_take(b, 2)) } else {
+                if code == 17 { wrap_add(3, inf_take(b, 3)) } else { wrap_add(11, inf_take(b, 7)) }
+            }
+        };
+        if count > wrap_sub(total, index) { inf_fail(b, 9) };
+        if inf_at(b, 7) == 0 {
+            for i in range(count) {
+                inf_set(b, wrap_add(128, wrap_add(index, i)), width)
+            };
+            inf_set(b, 13, wrap_add(index, count))
+        }
+    }
+}
+
+fn inf_dynamic(b: u64) -> unit needs { native } {
+    let literals = wrap_add(257, inf_take(b, 5));
+    let distances = wrap_add(1, inf_take(b, 5));
+    let lengths = wrap_add(4, inf_take(b, 4));
+    if literals > 286 || distances > 30 { inf_fail(b, 9) };
+    if inf_at(b, 7) == 0 {
+        for i in range(19) { inf_set(b, i + 448, 0) };
+        for i in range(lengths) {
+            let width = inf_take(b, 3);
+            inf_set(b, wrap_add(448, inf_code_order(i)), width)
+        };
+        inf_tree(b, 448, 19, 1408, 0);
+        inf_dynamic_widths(b, wrap_add(literals, distances));
+        if inf_at(b, 7) == 0 && inf_at(b, 384) == 0 { inf_fail(b, 9) };
+        if inf_at(b, 7) == 0 {
+            inf_tree(b, 128, literals, 512, 1);
+            inf_tree(b, wrap_add(128, literals), distances, 1280, 2)
+        }
+    }
+}
+
 fn inf_blocks(b: u64) -> unit needs { native } {
     while inf_at(b, 9) == 0 && inf_at(b, 7) == 0 {
         let header = inf_take(b, 3);
         let kind = header / 2;
         inf_set(b, 9, header & 1);
         if kind == 0 { inf_stored(b) } else {
-            if kind == 1 { inf_fixed(b); inf_codes(b) } else { inf_fail(b, 4) }
+            if kind == 1 { inf_fixed(b) } else {
+                if kind == 2 { inf_dynamic(b) } else { inf_fail(b, 4) }
+            };
+            inf_codes(b)
         }
     };
     inf_align(b)
