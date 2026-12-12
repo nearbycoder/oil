@@ -51,6 +51,8 @@ SOURCES = {
         "tools/ojq/output.oil",
         "tools/ojq/query.oil",
         "tools/ojq/contracts.oil",
+        "tools/ojq/builtins.oil",
+        "tools/ojq/expression.oil",
         "tools/ojq/main.oil",
     ],
     "oawk": [
