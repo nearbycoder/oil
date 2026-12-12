@@ -94,18 +94,21 @@ pub(crate) fn check_for_emit(fs: &Module) -> Result<BTreeMap<usize, Type>> {
 // Dependencies must be known even for a cache hit. A failed request never
 // publishes partial results. The session holds at most one module's keys.
 fn check_module(fs: &Module, cache: &mut Cache, emit_types: Option<&EmitTypes>) -> Result<Checked> {
-    let mut defs = BTreeMap::new();
+    let mut defs = Defs::default();
     for f in fs.iter() {
         if fs.records.iter().any(|r| r.name == f.name)
             || fs.enums.iter().any(|e| e.name == f.name)
             || builtin(&f.name)
-            || defs.insert(f.name.as_str(), f).is_some()
+            || !defs.insert(f)
         {
             return Err(Error::new(
                 f.at,
                 "E010",
                 format!("'{}' is already defined", f.name),
             ));
+        }
+        if f.private && f.name == "main" {
+            return Err(Error::new(f.at, "E011", "main cannot be private"));
         }
         if f.external
             && (f.name == "main"
@@ -154,20 +157,20 @@ fn check_module(fs: &Module, cache: &mut Cache, emit_types: Option<&EmitTypes>) 
     *cache = checked.hashes.values().copied().collect();
     Ok(checked)
 }
-type Defs<'a> = BTreeMap<&'a str, &'a Function>;
 fn visit<'a>(
     f: &'a Function,
     module: &'a Module,
     defs: &Defs<'a>,
-    visiting: &mut BTreeSet<&'a str>,
+    visiting: &mut BTreeSet<usize>,
     checked: &mut Checked,
     cache: &Cache,
     emit_types: Option<&EmitTypes>,
 ) -> Result<blake3::Hash> {
-    if let Some(key) = checked.hashes.get(&f.name) {
+    let symbol = f.symbol();
+    if let Some(key) = checked.hashes.get(symbol.as_ref()) {
         return Ok(*key);
     }
-    if !visiting.insert(&f.name) {
+    if !visiting.insert(f.at) {
         return Err(Error::new(
             f.at,
             "E013",
@@ -181,7 +184,7 @@ fn visit<'a>(
     let mut h = blake3::Hasher::new_derive_key("Oil v0.1 checked tokens and dependencies");
     h.update(f.digest.as_bytes());
     for name in &f.calls {
-        if let Some(dep) = defs.get(name.as_str()) {
+        if let Some(dep) = defs.get(f.file, name) {
             h.update(visit(dep, module, defs, visiting, checked, cache, emit_types)?.as_bytes());
         }
     }
@@ -211,6 +214,7 @@ fn visit<'a>(
         let ctx = Context {
             module,
             defs,
+            file: f.file,
             needs: &f.needs,
             target: LoopTarget::Outside,
             emit_types,
@@ -220,8 +224,8 @@ fn visit<'a>(
             ctx.expect(result, f.ret, f.at)?;
         }
     }
-    visiting.remove(f.name.as_str());
-    checked.hashes.insert(f.name.clone(), key);
+    visiting.remove(&f.at);
+    checked.hashes.insert(symbol.into_owned(), key);
     Ok(key)
 }
 
@@ -380,6 +384,7 @@ enum LoopTarget {
 struct Context<'a> {
     module: &'a Module,
     defs: &'a Defs<'a>,
+    file: usize,
     needs: &'a BTreeSet<String>,
     target: LoopTarget,
     emit_types: Option<&'a EmitTypes>,
@@ -917,7 +922,7 @@ impl Context<'_> {
             let Kind::Var(key) = &args[1].kind else {
                 return Err(invalid());
             };
-            let handler = self.defs.get(key.as_str()).ok_or_else(invalid)?;
+            let handler = self.defs.get(self.file, key).ok_or_else(invalid)?;
             if env.vars.contains_key(key)
                 || !matches!(handler.params.as_slice(), [(_, Request)])
                 || handler.ret != Response
@@ -972,7 +977,7 @@ impl Context<'_> {
         }
         let f = self
             .defs
-            .get(name)
+            .get(self.file, name)
             .ok_or_else(|| Error::new(at, "E014", format!("unknown function '{name}'")))?;
         arity(f.params.len())?;
         for eff in &f.needs {

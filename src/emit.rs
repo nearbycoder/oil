@@ -59,11 +59,8 @@ pub fn generate_with_host(fs: &Module, wasm: bool, host: Option<&str>) -> Result
         emit_types,
         records: &fs.records,
         enums: &fs.enums,
-        functions: fs
-            .iter()
-            .filter(|f| !f.external)
-            .map(|f| (f.name.as_str(), f))
-            .collect(),
+        functions: fs.iter().filter(|f| !f.external).collect(),
+        file: 0,
         json: false,
         serial: 0,
         loop_id: 0,
@@ -132,8 +129,9 @@ pub fn generate_with_host(fs: &Module, wasm: bool, host: Option<&str>) -> Result
         } else {
             "static".into()
         };
-        let signature = format!("{attr} {} f_{}({params})", ty(f.ret), f.name);
+        let signature = format!("{attr} {} f_{}({params})", ty(f.ret), f.symbol());
         writeln!(prototypes, "{signature};").unwrap();
+        c.file = f.file;
         writeln!(bodies, "{signature} {{ return {}; }}", c.expr(&f.body)).unwrap();
     }
     let mut source = String::new();
@@ -200,7 +198,8 @@ struct Emitter<'a> {
     emit_types: BTreeMap<usize, Type>,
     records: &'a [Record],
     enums: &'a [EnumDef],
-    functions: BTreeMap<&'a str, &'a Function>,
+    functions: Defs<'a>,
+    file: usize,
     json: bool,
     serial: usize,
     loop_id: usize,
@@ -401,19 +400,21 @@ impl Emitter<'_> {
                     let Kind::Var(handler) = &args[1].kind else {
                         unreachable!()
                     };
-                    let snapshot = u8::from(!self.functions[handler.as_str()].needs.is_empty());
+                    let handler = self.functions.get(self.file, handler).unwrap();
+                    let snapshot = u8::from(!handler.needs.is_empty());
                     return format!(
-                        "o_http_serve({}, (o_http_handler){{f_{handler}, {snapshot}}})",
-                        self.expr(&args[0])
+                        "o_http_serve({}, (o_http_handler){{f_{}, {snapshot}}})",
+                        self.expr(&args[0]),
+                        handler.symbol()
                     );
                 }
                 if name == "get" || name == "string_or" {
                     self.json = true
                 }
-                let prefix = if self.functions.contains_key(name.as_str()) {
-                    "f"
+                let target = if let Some(f) = self.functions.get(self.file, name) {
+                    format!("f_{}", f.symbol())
                 } else {
-                    "o"
+                    format!("o_{name}")
                 };
                 let mut s = String::from("({ ");
                 let mut list = vec![];
@@ -422,7 +423,7 @@ impl Emitter<'_> {
                     write!(s, "__auto_type {temp} = {}; ", self.expr(arg)).unwrap();
                     list.push(temp)
                 }
-                write!(s, "{prefix}_{name}({}); }})", list.join(", ")).unwrap();
+                write!(s, "{target}({}); }})", list.join(", ")).unwrap();
                 s
             }
             Kind::Read {

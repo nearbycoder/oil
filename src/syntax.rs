@@ -147,7 +147,9 @@ impl Module {
 }
 pub struct Function {
     pub at: usize,
+    pub file: usize,
     pub name: String,
+    pub private: bool,
     pub export: bool,
     pub external: bool,
     pub params: Vec<(String, Type)>,
@@ -156,6 +158,53 @@ pub struct Function {
     pub body: Expr,
     pub calls: BTreeSet<String>,
     pub digest: blake3::Hash,
+}
+impl Function {
+    // Oil identifiers cannot start with a digit. Keep shared symbols stable
+    // and use this disjoint namespace only for file-local definitions.
+    pub(crate) fn symbol(&self) -> std::borrow::Cow<'_, str> {
+        if self.private {
+            format!("{}_{}", self.file, self.name).into()
+        } else {
+            self.name.as_str().into()
+        }
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Defs<'a> {
+    shared: BTreeMap<&'a str, &'a Function>,
+    private: BTreeMap<&'a str, BTreeMap<usize, &'a Function>>,
+}
+impl<'a> Defs<'a> {
+    pub fn insert(&mut self, f: &'a Function) -> bool {
+        if f.private {
+            !self.shared.contains_key(f.name.as_str())
+                && self
+                    .private
+                    .entry(&f.name)
+                    .or_default()
+                    .insert(f.file, f)
+                    .is_none()
+        } else {
+            !self.private.contains_key(f.name.as_str()) && self.shared.insert(&f.name, f).is_none()
+        }
+    }
+    pub fn get(&self, file: usize, name: &str) -> Option<&'a Function> {
+        self.shared
+            .get(name)
+            .or_else(|| self.private.get(name)?.get(&file))
+            .copied()
+    }
+}
+impl<'a> FromIterator<&'a Function> for Defs<'a> {
+    fn from_iter<I: IntoIterator<Item = &'a Function>>(functions: I) -> Self {
+        let mut defs = Self::default();
+        for f in functions {
+            defs.insert(f);
+        }
+        defs
+    }
 }
 pub struct Expr {
     pub at: usize,
@@ -369,6 +418,11 @@ pub fn prec(op: &str) -> u8 {
     }
 }
 pub fn parse(src: &str) -> Result<Module> {
+    parse_with_files(src, |_| 0)
+}
+
+// Resolve file identity from the original spans without rewriting tokens.
+pub fn parse_with_files(src: &str, file_at: impl Fn(usize) -> usize) -> Result<Module> {
     let tokens = lex(src)?;
     let ts = tokens
         .into_iter()
@@ -420,7 +474,19 @@ pub fn parse(src: &str) -> Result<Module> {
         if p.t() == "const" {
             return Err(p.err("constants must precede functions"));
         }
-        functions.push(p.function()?);
+        let start = p.at();
+        let file = file_at(start);
+        let f = p.function(file);
+        // An imported header cannot give a body in another file access to
+        // its private names. Keep incomplete declarations at their origin.
+        let end = match &f {
+            Ok(_) => p.ts[p.i - 1].at,
+            Err(err) => err.at,
+        };
+        if file_at(end) != file {
+            return Err(Error::new(start, "E002", "incomplete function declaration"));
+        }
+        functions.push(f?);
     }
     if functions.is_empty() {
         return Err(p.err("expected at least one function"));
@@ -661,10 +727,11 @@ impl<'a> Parser<'a> {
         self.i += 1;
         Ok(t)
     }
-    fn function(&mut self) -> Result<Function> {
+    fn function(&mut self, file: usize) -> Result<Function> {
         let start = self.i;
         let export = self.eat("export");
-        let external = !export && self.eat("extern");
+        let private = !export && self.eat("private");
+        let external = !export && !private && self.eat("extern");
         self.need("fn")?;
         let at = self.at();
         let name = self.declaration_name()?;
@@ -716,6 +783,8 @@ impl<'a> Parser<'a> {
         }
         Ok(Function {
             at,
+            file,
+            private,
             export,
             external,
             name,

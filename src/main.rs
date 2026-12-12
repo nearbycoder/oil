@@ -1,5 +1,5 @@
 mod project;
-use oil_lang::{check, describe, diagnostic, emit, eval, format, report, syntax};
+use oil_lang::{check, describe, diagnostic, emit, eval, format, report, report_parsed, syntax};
 use project::Project;
 use serde_json::{Value, json};
 use std::{
@@ -128,15 +128,14 @@ fn build(fs: &Module, wasm: bool, dest: &Path, header: Option<&Path>, libs: &[&s
 }
 
 fn suite(project: &Project) -> Result<Value> {
-    project.validate()?;
-    let module = syntax::parse(&project.source)?;
+    let module = project.parse()?;
     check::check(&module, &mut check::Cache::new())?;
     let mut tests = vec![];
     for f in module.iter().filter(|f| f.name.starts_with("test_")) {
         let (file, src, at) = project.locate(f.at);
         let mut row = json!({"name":f.name,"file":file,"byte":at,"ok":false});
         let result = if f.params.is_empty() && f.needs.is_empty() && f.ret == syntax::Type::Bool {
-            eval::run(&module, &f.name, &[])
+            eval::run_in_file(&module, f.file, &f.name, &[])
         } else {
             Err(Error::new(
                 f.at,
@@ -169,9 +168,7 @@ fn suite(project: &Project) -> Result<Value> {
 }
 
 fn command(cmd: &str, project: &Project, args: &[String]) -> Result<u8> {
-    project.validate()?;
-    let src = &project.source;
-    let fs = syntax::parse(src)?;
+    let fs = project.parse()?;
     if cmd == "fmt" && (args.is_empty() || args == ["--check"]) {
         let formatted = format::module(project.entry())?;
         if !args.is_empty() {
@@ -191,7 +188,7 @@ fn command(cmd: &str, project: &Project, args: &[String]) -> Result<u8> {
     match cmd {
         "check" if args.is_empty() => println!("checked {} functions", fs.len()),
         "eval" if !args.is_empty() => {
-            let bytes = eval::run(&fs, &args[0], &args[1..])?;
+            let bytes = eval::run_in_file(&fs, project.entry_file(), &args[0], &args[1..])?;
             let mut out = io::stdout().lock();
             out.write_all(&bytes).map_err(host)?;
             writeln!(out).map_err(host)?;
@@ -310,11 +307,12 @@ fn cli() -> io::Result<u8> {
     if machine {
         let mut result = match input {
             Ok(project) => {
-                let mut report = match project.validate() {
-                    Ok(()) => report(&project.source, &mut check::Cache::new(), false),
-                    Err(e) => json!({"schema":"oil.check.v1","ok":false,
-                        "diagnostics":[diagnostic(&project.source,&e)]}),
-                };
+                let mut report = report_parsed(
+                    &project.source,
+                    project.parse(),
+                    &mut check::Cache::new(),
+                    false,
+                );
                 for section in ["constants", "definitions", "diagnostics"] {
                     if let Some(list) = report.get_mut(section).and_then(Value::as_array_mut) {
                         for item in list {
@@ -344,7 +342,13 @@ fn cli() -> io::Result<u8> {
     match command(cmd, &project, opts) {
         Ok(code) => Ok(code),
         Err(mut err) => {
-            let (path, src, at) = project.locate(err.at);
+            // An unknown eval target came from the command line. Byte zero
+            // of the combined source may belong to an imported helper.
+            let (path, src, at) = if cmd == "eval" && err.code == "E014" && err.at == 0 {
+                (Path::new(path), project.entry(), 0)
+            } else {
+                project.locate(err.at)
+            };
             err.at = at;
             let path = path.display();
             let d = diagnostic(src, &err);

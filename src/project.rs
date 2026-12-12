@@ -178,7 +178,7 @@ impl Project {
         });
         Ok(())
     }
-    pub fn validate(&self) -> syntax::Result<()> {
+    pub fn parse(&self) -> syntax::Result<syntax::Module> {
         if let Some((file, error)) = &self.problem {
             // Return a combined byte so all CLI diagnostics use locate() as usual.
             let &(start, _, local) = self
@@ -193,7 +193,10 @@ impl Project {
                 &error.message,
             ));
         }
-        Ok(())
+        syntax::parse_with_files(&self.source, |at| self.span(at).map_or(0, |s| s.1))
+    }
+    pub fn entry_file(&self) -> usize {
+        self.files.len() - 1
     }
     pub fn entry(&self) -> &str {
         if self.spans.is_empty() {
@@ -202,8 +205,12 @@ impl Project {
             &self.files.last().unwrap().text
         }
     }
+    fn span(&self, at: usize) -> Option<&(usize, usize, usize)> {
+        let end = self.spans.partition_point(|s| s.0 <= at);
+        self.spans[..end].last()
+    }
     pub fn locate(&self, at: usize) -> (&Path, &str, usize) {
-        let Some(&(start, index, offset)) = self.spans.iter().rev().find(|s| s.0 <= at) else {
+        let Some(&(start, index, offset)) = self.span(at) else {
             return (&self.files[0].path, &self.source, at);
         };
         let f = &self.files[index];

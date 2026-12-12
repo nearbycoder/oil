@@ -77,9 +77,13 @@ fn option_arg<'a>(kind: OptionPayload, arg: &str, bytes: &'a mut Vec<u8>) -> Opt
 }
 
 pub fn run(module: &Module, name: &str, args: &[String]) -> Result<Vec<u8>> {
-    let f = module
-        .iter()
-        .find(|f| f.name == name)
+    run_in_file(module, 0, name, args)
+}
+
+pub fn run_in_file(module: &Module, file: usize, name: &str, args: &[String]) -> Result<Vec<u8>> {
+    let defs: Defs = module.iter().collect();
+    let f = defs
+        .get(file, name)
         .ok_or_else(|| Error::new(0, "E014", format!("unknown function '{name}'")))?;
     if !f.needs.is_empty() {
         return Err(Error::new(f.at, "E030", "eval requires a pure function")
@@ -124,6 +128,8 @@ pub fn run(module: &Module, name: &str, args: &[String]) -> Result<Vec<u8>> {
     }
     let mut vm = Machine {
         module,
+        defs,
+        file: f.file,
         fuel: 1_000_000,
     };
     let value = match vm.expr(&f.body, &scope, 0) {
@@ -186,6 +192,8 @@ type Step<T> = std::result::Result<T, Exit>;
 
 struct Machine<'a> {
     module: &'a Module,
+    defs: Defs<'a>,
+    file: usize,
     fuel: usize,
 }
 impl<'a> Machine<'a> {
@@ -498,18 +506,17 @@ impl<'a> Machine<'a> {
                         S(&tail[..end])
                     }
                     _ => {
-                        let callee = self
-                            .module
-                            .iter()
-                            .find(|f| f.name == *name)
-                            .ok_or_else(internal)?;
+                        let callee = self.defs.get(self.file, name).ok_or_else(internal)?;
                         let local = callee
                             .params
                             .iter()
                             .map(|(n, _)| n.as_str())
                             .zip(args)
                             .collect();
-                        self.expr(&callee.body, &local, d)?
+                        let caller = std::mem::replace(&mut self.file, callee.file);
+                        let value = self.expr(&callee.body, &local, d);
+                        self.file = caller;
+                        value?
                     }
                 }
             }

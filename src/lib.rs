@@ -21,6 +21,7 @@ pub fn describe() -> Value {
         "schema":"oil.language.v1", "version":env!("CARGO_PKG_VERSION"),
         "builtins": ops,
         "special":[
+            "private fn declares a function visible only in its source file. Only private functions in different files may share a name. main cannot be private.",
             "print(bytes|u64|bool) -> unit needs { stdout }",
             "write(bytes|u64|bool) -> unit needs { stdout }",
             "http_serve(port: u64[0..=65535], handler: named fn(request) -> response) -> result needs { network } plus all handler effects. The handler cannot declare network.",
@@ -55,7 +56,15 @@ pub fn diagnostic(src: &str, err: &Error) -> Value {
     json!({"code":err.code,"message":err.message,"help":err.help,"byte":err.at,"line":line,"column":column})
 }
 pub fn report(src: &str, cache: &mut check::Cache, summary: bool) -> Value {
-    let result = syntax::parse(src).and_then(|fs| Ok((check::check(&fs, cache)?, fs)));
+    report_parsed(src, syntax::parse(src), cache, summary)
+}
+pub fn report_parsed(
+    src: &str,
+    parsed: syntax::Result<syntax::Module>,
+    cache: &mut check::Cache,
+    summary: bool,
+) -> Value {
+    let result = parsed.and_then(|fs| Ok((check::check(&fs, cache)?, fs)));
     match result {
         Ok((checked, fs)) => {
             if summary {
@@ -92,9 +101,9 @@ pub fn report(src: &str, cache: &mut check::Cache, summary: bool) -> Value {
                         .iter()
                         .map(|(n, t)| json!({"name":n,"type":fs.type_name(*t)}))
                         .collect::<Vec<_>>();
-                    json!({"name":f.name,"byte":f.at,"export":f.export,"external":f.external,"params":params,
+                    json!({"name":f.name,"byte":f.at,"private":f.private,"export":f.export,"external":f.external,"params":params,
                     "returns":fs.type_name(f.ret),"needs":f.needs,"calls":f.calls,
-                    "hash":checked.hashes[&f.name].to_hex().as_str()})
+                    "hash":checked.hashes[f.symbol().as_ref()].to_hex().as_str()})
                 })
                 .collect::<Vec<_>>();
             json!({"schema":"oil.check.v1","ok":true,"reused":checked.reused,"constants":constants,"records":records,
