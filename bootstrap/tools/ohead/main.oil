@@ -1,6 +1,10 @@
 fn stream(label: bytes, standard: bool) -> unit needs { native, env, stdin, stdout, stderr } {
     header(label);
-    prefix(label, cell(0), cell(1) == 1, cell(3), standard)
+    if cell(10) == 1 {
+        omit_bytes(label, cell(0))
+    } else {
+        prefix(label, cell(0), cell(1) == 1, cell(3), standard)
+    }
 }
 
 fn file(path: bytes) -> unit needs { native, env, fs, stdin, stdout, stderr } {

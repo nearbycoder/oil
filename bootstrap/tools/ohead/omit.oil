@@ -1,0 +1,45 @@
+// A packed ring starts at 1 MiB, clear of prefix, path and argument data.
+// Slot 20 is the oldest byte, 21 the number held, 22 the stop flag.
+// Reserve one extra read block so new input never overwrites pending data.
+fn advance(pos: u64, size: u64, end: u64) -> u64 {
+    let next = wrap_add(pos, size);
+    if next < end { next } else { wrap_add(1048576, wrap_sub(next, end)) }
+}
+
+fn release(size: u64, end: u64) -> unit needs { native, stdout, stderr } {
+    let start = cell(20);
+    let first = smaller(size, wrap_sub(end, start));
+    send(start, first);
+    if first < size { send(1048576, wrap_sub(size, first)) };
+    set(20, advance(start, size, end));
+    set(21, wrap_sub(cell(21), size))
+}
+
+fn omit_bytes(label: bytes, count: u64) -> unit needs { native, stdin, stdout, stderr } {
+    let end = wrap_add(1179648, smaller(count, 16777216));
+    set(20, 1048576);
+    set(21, 0);
+    set(22, 0);
+    while cell(22) == 0 {
+        let pos = advance(cell(20), cell(21), end);
+        match packed_read(pos, smaller(131072, wrap_sub(end, pos))) {
+            ok(size) {
+                if size == 0 {
+                    set(22, 1)
+                } else {
+                    let held = put_cell(21, wrap_add(cell(21), size));
+                    if held > 16777216 && count > 16777216 {
+                        input_error(label, "ohead: pending suffix exceeds 16 MiB in ");
+                        set(22, 1)
+                    } else {
+                        if held > count { release(wrap_sub(held, count), end) }
+                    }
+                }
+            }
+            err(code) {
+                input_error(label, "ohead: error reading ");
+                set(22, 1)
+            }
+        }
+    }
+}

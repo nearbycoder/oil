@@ -38,3 +38,10 @@ ohead uses Linux `/proc/self/fd/0` metadata to recognize regular files and
 retains unread bytes for the next operand. Oil has no seek primitive to
 restore the offset seen by a parent process. Pipes and unavailable procfs
 use ordinary block read-ahead. Byte limits never read beyond the count.
+
+`-c -N` (also `-c-N` or `--bytes=-N`) prints all but the final N bytes.
+The packed ring holds at most 16 MiB of pending suffix plus one read
+block. The stream itself can be arbitrarily long. A larger negative
+count still works on inputs up to 16 MiB. If the pending suffix exceeds
+that limit, ohead diagnoses the input and returns status 1. Negative zero
+prints all bytes.

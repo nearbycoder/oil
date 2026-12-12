@@ -106,8 +106,32 @@ def files():
             compare(["-n", str(count), "large"], cwd=cwd)
 
 
+def negative_bytes():
+    data = bytes(range(256)) * 2100 + b"end"
+    for n in (0, 1, 3, 511, 4096, 8191, 131071, 131072, 131073,
+              len(data) - 1, len(data), len(data) + 1, 2**64):
+        compare(["-c", f"-{n}"], data)
+    for args in (["-c-1"], ["--bytes=-23"], ["-c-9", "-n2"], ["-n1", "-c-5"],
+                 ["-c--1"], ["-c-+"], ["-c-"]):
+        compare(args, data[:100])
+        compare(args)
+
+    with tempfile.TemporaryDirectory() as cwd:
+        path = Path(cwd, "binary")
+        path.write_bytes(data)
+        compare(["-c-17", "binary", "-", "binary"], data[:123], cwd)
+        limit = 16 * 1024 * 1024
+        path.write_bytes(bytes(range(256)) * (limit // 256 + 1024))
+        compare(["-c", f"-{limit}", "binary"], cwd=cwd)
+        too_big = subprocess.run([*COMMAND, "-c", f"-{limit + 1}", "binary"],
+                                 cwd=cwd, capture_output=True, timeout=10)
+        assert too_big.returncode == 1 and not too_big.stdout
+        assert b"16 MiB" in too_big.stderr
+
+
 if __name__ == "__main__":
     prefixes()
     options()
     files()
+    negative_bytes()
     print("ohead differential checks passed", *COMMAND)

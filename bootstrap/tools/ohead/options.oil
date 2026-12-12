@@ -1,6 +1,7 @@
 // Configuration: 0 count, 1 byte mode, 2 next argument, 3 delimiter,
 // 4 header policy (auto, quiet, verbose), 5 end of options, 6 operand count,
-// 7 last stdin argument + 1, 13 repeated stdin. The top 8 MiB hold operand indices.
+// 7 last stdin argument + 1, 10 negative count, 13 repeated stdin.
+// The top 8 MiB hold operand indices.
 fn set(slot: u64, value: u64) -> unit needs { native } {
     let saved = put_cell(slot, value);
 }
@@ -29,7 +30,11 @@ fn decimal(word: bytes, start: u64) -> u64 needs { native, stderr } {
 fn count_option(index: u64, start: u64, attached: bool, by_byte: bool) -> unit needs { native, args, stderr } {
     let value = if attached { index } else { wrap_add(index, 1) };
     if value >= argc() { fail("ohead: missing count\n") };
-    set(0, decimal(arg(value), if attached { start } else { 0 }));
+    let word = arg(value);
+    let pos = if attached { start } else { 0 };
+    let negative = by_byte && byte_or(word, pos, 0) == 45;
+    set(10, if negative { 1 } else { 0 });
+    set(0, decimal(word, if negative { wrap_add(pos, 1) } else { pos }));
     set(1, if by_byte { 1 } else { 0 });
     set(2, wrap_add(value, 1))
 }
@@ -71,7 +76,7 @@ fn help() -> unit needs { native, stdout } {
     print("Usage: ohead [OPTION]... [FILE]...");
     print("Print the first 10 lines of each file. With no file or -, read standard input.");
     print("  -n, --lines=NUM       print NUM records");
-    print("  -c, --bytes=NUM       print NUM bytes");
+    print("  -c, --bytes=[-]NUM    print NUM bytes, or omit the last NUM with -");
     print("  -z, --zero-terminated end records at NUL instead of newline");
     print("  -q, --quiet, --silent suppress headers");
     print("  -v, --verbose         always print headers");
