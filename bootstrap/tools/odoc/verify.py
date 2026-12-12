@@ -1069,6 +1069,70 @@ for old, new in [
     change, = diff(wide.replace(b"u64", old), wide.replace(b"u64", new), "--all", status=1)["changes"]
     assert change["reasons"] == ["return_type"]
 
+# Signed bounds keep their decimal spelling in documentation and contracts.
+# Compare valid intervals by value, including negative zero and both extrema.
+signed = (b"record Sample<T>(offset:i64 [- // field\n 02..=-1],stamp:T);"
+          b"fn adjust(x:i64[ - // input\n 00..=07],cb:fn()->unit,flag:option<bool>)->i64[-0..=7]{x}")
+query = "i64 [ - 00 ..= 07 ], fn() -> unit, option<bool> -> i64[-0..=7]"
+assert docs(signed)["matched"] == 0
+row, = docs(signed, "--all", "--signature", query)["functions"]
+assert row["name"] == "adjust" and row["returns"] == "i64[-0..=7]"
+assert signed[slice(*row["spans"]["parameterTypes"][0])] == b"i64[ - // input\n 00..=07]"
+record, = docs(signed, "--all", "--search", "I64[-02..=-1]")["records"]
+assert signed[slice(*record["spans"]["fieldTypes"][0])] == b"i64 [- // field\n 02..=-1]"
+md = run(signed, "--all", "--markdown")
+assert b"record Sample<T>(offset: i64[-02..=-1], stamp: T);" in md
+assert b"adjust(x: i64[-00..=07], cb: fn()->unit, flag: option<bool>) -> i64[-0..=7]" in md
+contract = docs(signed, "--all", "--contract")
+assert contract["functions"][0]["parameterTypes"] == ["i64[-00..=07]", "fn()->unit", "option<bool>"]
+assert contract["records"][0]["fields"][0]["type"] == "i64[-02..=-1]"
+plain = (b"record Sample<T>(offset:i64[-2..=-01],stamp:T);"
+         b"fn adjust(x:i64[0..=7],cb:fn()->unit,flag:option<bool>)->i64[0..=7]{x}")
+assert docs(plain, "--all", "--signature", query)["matched"] == 0
+assert docs(plain, "--all", "--contract") != contract
+assert diff(signed, plain, "--all")["changes"] == []
+for original, replacement, reason in [
+    (b"-2..=-01", b"-3..=-01", "field_type"),
+    (b"x:i64[0..=7]", b"x:u64[0..=7]", "parameter_type"),
+    (b"->i64[0..=7]", b"->i64[-1..=7]", "return_type"),
+]:
+    change, = diff(plain, plain.replace(original, replacement), "--all", status=1)["changes"]
+    assert change["breaking"] and change["reasons"] == [reason]
+full = b"i64[-9223372036854775808..=9223372036854775807]"
+identity = b"fn identity(x:i64)->i64{x}"
+for original, replacement in [(b"i64", full), (full, b"i64")]:
+    assert not diff(identity.replace(b"i64", original), identity.replace(b"i64", replacement), "--all")["changes"]
+for original, replacement in [
+    (b"i64", b"u64"), (b"i64[0..=255]", b"u8"),
+    (full, b"i64[-9223372036854775807..=9223372036854775807]"),
+    (full, b"i64[-9223372036854775808..=9223372036854775806]"),
+    (b"i64[-1..=1]", b"i64[18446744073709551615..=1]"),
+    (b"i64[1..=2]", b"i64[-18446744073709551615..=2]"),
+    (b"i64[-9223372036854775809..=0]", b"i64[-09223372036854775809..=0]"),
+    (b"i64[0..=9223372036854775808]", b"i64[0..=09223372036854775808]"),
+    (b"i64[-1..=-4]", b"i64[-01..=-4]"),
+]:
+    change, = diff(wide.replace(b"u64", original), wide.replace(b"u64", replacement), "--all", status=1)["changes"]
+    assert change["reasons"] == ["return_type"]
+for malformed in (b"i64[-..=0]", b"i64[+1..=2]", b"i64[0..=MAX]", b"i64[(1)..=2]", b"i64[0..=2-1]"):
+    assert docs(b"fn f(x:" + malformed + b")->unit{}", "--all", status=2)["error"]["code"] == "expected_signed_range"
+    assert docs(plain, "--signature", malformed.decode() + "->*", status=2)["error"]["code"] == "invalid_signature"
+for blocked in ("option<i64>", "result<i64,bool>", "result<bool,i64>", "Pair<T,i64>", "fn(i64)->bool", "fn()->i64"):
+    assert docs(plain, "--signature", blocked + "->*", status=2)["error"]["code"] == "invalid_signature"
+    code = "expected_callback_type" if blocked.startswith("fn(") else "unsupported_signed_payload"
+    assert docs(f"fn f(x:{blocked})->unit{{}}".encode(), "--contract", status=2)["error"]["code"] == code
+for blocked, code in [(b"export fn f()->i64{0}", "unsupported_signed_export"),
+                      (b"export fn f(x:i64[-1..=1])->u64{0}", "unsupported_signed_export"),
+                      (b"enum Event{At(i64)}", "expected_variant_type"),
+                      (b"const C:i64=-1;", "expected_constant_type")]:
+    assert diff(plain, blocked, "--all", status=2)["error"]["code"] == code
+
+# A record with a signed field remains a valid enum or result payload.
+wrapped = (b"record Reading(value:i64[-500..=500]);enum Event{At(Reading)}"
+           b"fn read()->result<Reading,bytes>{err(\"missing\")}")
+report = diff(wrapped, wrapped.replace(b"-500", b"-400"), "--all", "--impact", status=1)
+assert [c["name"] for c in report["impact"]["callers"]] == ["Event", "read"]
+
 with tempfile.TemporaryDirectory() as tmp:
     paths = [Path(tmp)/name for name in ["first", "second"]]
     paths[0].write_bytes(b"// Split\nexport fn choose(x:")

@@ -81,7 +81,7 @@ fn sig_consume(text: bytes, expected: u64) -> unit needs { native, stdout } {
     if sig_char(text) != expected { doc_error("invalid_signature") };
     sig_take(text)
 }
-fn sig_bound(text: bytes) -> unit needs { native, stdout } {
+fn sig_unsigned_bound(text: bytes) -> unit needs { native, stdout } {
     // Match the tokens of an unsigned expression without evaluating it.
     set(95, 0);
     while true {
@@ -101,10 +101,28 @@ fn sig_bound(text: bytes) -> unit needs { native, stdout } {
     };
     if cell(95) != 0 { doc_error("invalid_signature") }
 }
+fn sig_bound(text: bytes, signed: bool) -> unit needs { native, stdout } {
+    if signed {
+        // Signed bounds allow a minus sign and a decimal literal only.
+        sig_space(text);
+        if sig_char(text) == 45 { sig_take(text); sig_space(text) };
+        if !digit(sig_char(text)) { doc_error("invalid_signature") };
+        while digit(sig_char(text)) { sig_take(text) };
+        sig_space(text)
+    } else { sig_unsigned_bound(text) }
+}
 fn sig_ident(text: bytes) -> unit needs { native, stdout } {
     if !alpha(sig_char(text)) { doc_error("invalid_signature") };
     while alpha(sig_char(text)) || digit(sig_char(text)) { sig_take(text) };
     sig_space(text)
+}
+fn sig_word(text: bytes) -> bytes needs { native, stdout } {
+    let begin = cell(89);
+    sig_ident(text);
+    bytes_from_cells(wrap_add(2942000, begin), wrap_sub(cell(89), begin))
+}
+fn sig_payload(text: bytes) -> unit needs { native, stdout } {
+    if equal(sig_word(text), "i64") { doc_error("invalid_signature") }
 }
 // An option has one payload and a result has two. A record has one to four
 // positional arguments. The inner commas belong to this single type.
@@ -115,12 +133,12 @@ fn sig_arguments(text: bytes, word: bytes) -> unit needs { native, stdout } {
     if !pair && !optional && (initial < 65 || initial > 90) { doc_error("invalid_signature") };
     sig_consume(text, 60);
     sig_space(text);
-    sig_ident(text);
+    sig_payload(text);
     let count = fold i in range(3) with n = 1 {
         if sig_char(text) == 44 {
             sig_take(text);
             sig_space(text);
-            sig_ident(text);
+            sig_payload(text);
             wrap_add(n, 1)
         } else { n }
     };
@@ -128,9 +146,7 @@ fn sig_arguments(text: bytes, word: bytes) -> unit needs { native, stdout } {
     sig_consume(text, 62)
 }
 fn sig_callback_scalar(text: bytes, output: bool) -> unit needs { native, stdout } {
-    let begin = cell(89);
-    sig_ident(text);
-    let word = bytes_from_cells(wrap_add(2942000, begin), wrap_sub(cell(89), begin));
+    let word = sig_word(text);
     if !(equal(word, "u64") || equal(word, "bool") || equal(word, "bytes") ||
         equal(word, "slice") || (output && equal(word, "unit"))) { doc_error("invalid_signature") }
 }
@@ -160,8 +176,7 @@ fn sig_type(text: bytes, parameter: bool) -> unit needs { native, stdout } {
         inc(72)
     } else {
         let begin = cell(89);
-        sig_ident(text);
-        let word = bytes_from_cells(wrap_add(2942000, begin), wrap_sub(cell(89), begin));
+        let word = sig_word(text);
         let borrowed = parameter && equal(word, "borrow") && alpha(sig_char(text));
         let start_at = if borrowed { cell(89) } else { begin };
         let base = wrap_add(2942000, start_at);
@@ -177,15 +192,16 @@ fn sig_type(text: bytes, parameter: bool) -> unit needs { native, stdout } {
             if sig_char(text) == 60 || equal(word, "option") { sig_arguments(text, word) }
         };
         if sig_char(text) == 91 {
-            if !(equal(word, "u8") || equal(word, "u16") || equal(word, "u32") || equal(word, "u64")) {
+            let signed = equal(word, "i64");
+            if !(signed || equal(word, "u8") || equal(word, "u16") || equal(word, "u32") || equal(word, "u64")) {
                 doc_error("invalid_signature")
             };
             sig_take(text);
-            sig_bound(text);
+            sig_bound(text, signed);
             sig_consume(text, 46);
             sig_consume(text, 46);
             sig_consume(text, 61);
-            sig_bound(text);
+            sig_bound(text, signed);
             sig_consume(text, 93)
         };
         put(2942300, cell(70), base);

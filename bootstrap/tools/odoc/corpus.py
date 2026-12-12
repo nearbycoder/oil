@@ -68,6 +68,21 @@ assert row["name"] == "quotient" and row["parameterTypes"] == ["u32", "u8[1..=25
 expanded = Path(temp) / "expanded.oil"
 expanded.write_text(widths.read_text().replace("u8[1..=255]", "u64[1..=255]"))
 assert json.loads(output("--all", "--diff", widths, expanded))["changes"] == []
+# Check the signed record, function and caller on both hosts. Widening an
+# interval changes its contract even though both versions still compile.
+temperature = Path("tests/signed-native/temperature.oil")
+query = "i64[-500..=500], i64[-20..=20] -> i64[-500..=500]"
+row, = json.loads(output("--all", "--contract", "--signature", query, temperature))["functions"]
+assert row["name"] == "correct" and row["parameterTypes"] == ["i64[-500..=500]", "i64[-20..=20]"]
+assert b"record Reading(value: i64[-500..=500], channel: u8);" in output("--all", "--markdown", temperature)
+revised = Path(temp) / "temperature.oil"
+revised.write_text(temperature.read_text().replace("i64[-20..=20]", "i64[-21..=20]"))
+subprocess.run([compiler, "check", revised], check=True, capture_output=True, timeout=15)
+report = json.loads(output("--all", "--diff", "--impact", temperature, revised, status=1))
+change, = report["changes"]
+assert change["reasons"] == ["parameter_type"] and change["before"]["name"] == "correct"
+caller, = report["impact"]["callers"]
+assert caller["name"] == "main" and caller["site"]["name"] == "correct"
 # Compare full record reports across CPUs, then optionally check the
 # library's layout and run its exported function in the reference evaluator.
 sample = Path("tools/odoc/examples/records.oil")
@@ -162,7 +177,7 @@ caller, = report["impact"]["callers"]
 assert caller["name"] == "main" and caller["site"]["name"] == "increment"
 assert caller["distance"] == 1 and caller["site"]["location"]["byte"] == apply.read_bytes().index(b"increment")
 total = 0
-bundles = [["oil.oil"], project, [widths], [entries], protocol, [options], [callbacks],
+bundles = [["oil.oil"], project, [widths], [temperature], [entries], protocol, [options], [callbacks],
            ["lib/ascii.oil", "lib/parse.oil", "lib/hex.oil", "smoke.oil"],
            ["tests/typed/pass/borrow.oil"], ["tests/typed/pass/decoder.oil"]]
 for bundle in bundles:
@@ -196,4 +211,4 @@ for bundle in bundles:
     assert md.count(b"\n```oil\n") == api["matched"]
     total += api["matched"]
 print(f"Checked {total} declarations across {len(bundles)} programs, API releases, constants, records, enums, "
-      "typed results, options and callbacks")
+      "signed ranges, typed results, options and callbacks")

@@ -27,6 +27,7 @@ out/odoc --all --markdown --search Toggle bootstrap/tools/odoc/examples/enums.oi
 out/odoc --all --contract --name Pulse bootstrap/tools/odoc/examples/enums.oil
 out/odoc --all --signature 'result<Header,bytes>,borrow slice,...->*' bootstrap/tests/typed/pass/borrow.oil
 out/odoc --all --signature 'u32,u8[1..=255]->u32' bootstrap/tests/narrow/widths.oil
+out/odoc --all --signature 'i64[-500..=500],i64[-20..=20]->i64[-500..=500]' bootstrap/tests/signed-native/temperature.oil
 out/odoc --all --signature 'Entry<B,A>,B->Entry<B,A>' bootstrap/tests/generic-records/pass/updates.oil
 out/odoc --all --signature 'option<bool> -> option<bytes>' bootstrap/tests/option/pass/find.oil
 out/odoc --all --contract --signature 'fn(u64)->u64, u64 -> u64' bootstrap/tests/callbacks/apply.oil
@@ -91,6 +92,12 @@ Signature queries match the declared spelling. Plain `u8` matches only
 keep the width and decimal digits while omitting comments and whitespace
 inside a range. For example, `u16 [ 01 ..= 127 ]` becomes `u16[01..=127]`.
 
+Signed `i64` ranges use a decimal literal with an optional minus sign at
+each end. In the [temperature example](../../tests/signed-native/temperature.oil),
+`--all --signature 'i64[-500..=500],i64[-20..=20]->i64[-500..=500]'`
+selects `correct`. A selector preserves the digits and sign, so
+`i64[-0..=07]` and `i64[0..=7]` match different spellings.
+
 The [packet example](../../tests/typed/pass/borrow.oil) combines a
 `borrow` parameter with typed results. A type such as `result<Header,bytes>`
 counts as one parameter. The query matches both payload names in order,
@@ -144,7 +151,7 @@ Use `--all` for the [option](../../tests/option/) and
 to internal interfaces. In the [search example](../../tests/option/pass/find.oil),
 `--signature 'option<bool> -> option<bytes>'` selects `describe`.
 An option has one payload. The native compiler supports `u64`, `bool` and
-`bytes`. The structural reader also accepts a single identifier in a draft.
+`bytes`. The structural reader also accepts an unknown identifier in a draft.
 An option payload does not make a record or enum public.
 
 A callback counts as one parameter of its receiver. In the
@@ -156,6 +163,13 @@ Callback signatures accept zero to sixteen inputs of type `u64`, `bool`,
 `bytes` or `slice`. Their return type may also be `unit`.
 An optional trailing comma in the callback input list is ignored for
 signature matching, contracts and compatibility.
+
+The native compiler permits `i64` in internal function parameters, return
+types and concrete record fields. It excludes direct signed exports,
+module constants, enum payloads, generic type arguments, option and result
+payloads, and callback inputs or returns. The reader rejects these
+declarations before emitting documentation. A record containing a signed
+field can itself be a typed result or enum payload.
 
 ### Constants and named bounds
 
@@ -337,6 +351,13 @@ and 4294967295 respectively. Replacing `u8` with `u64[0..=255]`, or
 `u16[01..=127]` with `u8[1..=127]`, changes the contract spelling and
 leaves the interface compatible. Changing either bound is breaking.
 Run `oil check` to validate the bounds in a draft.
+
+For signed types, `--diff` treats bare `i64` as
+`i64[-9223372036854775808..=9223372036854775807]`. Leading zeros and the
+sign of zero do not change the interval. Different spellings of an empty
+or out-of-range interval are never treated as equivalent. Changing either
+endpoint or switching between signed and unsigned types is breaking, even
+when the two types cover the same values, as in `i64[0..=255]` and `u8`.
 
 Named and computed bounds are compared token by token. A change to a
 constant's declared type (`constant_type`) or initializer (`constant_value`)
