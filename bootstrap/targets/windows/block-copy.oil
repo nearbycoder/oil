@@ -1,0 +1,15 @@
+// Copy each short read to stdout and finish on a zero-length read.
+fn main() -> unit needs { native, stdin, stdout } {
+    while true {
+        match packed_read(0, 65536) {
+            ok(count) {
+                if count == 0 { process_exit(0) };
+                match packed_write(0, count) {
+                    ok(sent) { if sent != count { process_exit(2) } }
+                    err(code) { process_exit(code) }
+                }
+            }
+            err(code) { process_exit(code) }
+        }
+    }
+}

@@ -215,9 +215,19 @@ fn slice_operation() -> u64 needs { native } {
     }
 }
 
+fn stream_operation() -> u64 needs { native } {
+    if eat("packed_read") { 88 } else {
+        if eat("packed_write") { 89 } else {
+            if eat("read_cells") { 90 } else {
+                if eat("write_cells") { 91 } else { slice_operation() }
+            }
+        }
+    }
+}
+
 fn workspace_operation() -> u64 needs { native } {
     if eat("cell") { 44 } else {
-        if eat("put_cell") { 45 } else { slice_operation() }
+        if eat("put_cell") { 45 } else { stream_operation() }
     }
 }
 
@@ -398,7 +408,15 @@ fn finish_packed(op: u64) -> unit needs { native } {
     if op == 82 || op == 83 { set(20, 6) };
     if op == 84 { set(20, 1); bounds(0, 33554432) };
     if op == 85 { set(20, 2) };
-    if op == 86 || op == 87 { set(20, 5) }
+    if op >= 86 && op <= 90 { set(20, 5) };
+    if op == 88 || op == 90 {
+        require((cell(2) & 8) != 0, "block read requires stdin");
+        set(26, 1)
+    };
+    if op == 89 || op == 91 {
+        require((cell(2) & 1) != 0, "block write requires stdout");
+        if op == 91 { set(31, 1) }
+    }
 }
 
 fn finish_regular() -> unit needs { native } {

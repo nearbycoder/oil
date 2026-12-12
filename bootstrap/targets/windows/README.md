@@ -40,9 +40,10 @@ Parameters use Win64 registers and each call gets its own stack frame.
 A helper may declare effects. The caller must declare all of them as well.
 A helper returning `unit` accepts statements and is called as a statement.
 
-Immutable `let` bindings accept `u64`, `bool`, `bytes`, `slice` and `result`, either inferred
-or declared. A function has 64 local slots. Binding a name twice, using
-an undeclared name or printing a boolean is a compile-time error.
+Immutable `let` bindings accept `u64`, `bool`, `bytes`, `slice` and `result`,
+either inferred or declared. A function has 64 local slots. Binding a
+name twice, using an undeclared name or printing a boolean is a
+compile-time error.
 
 The [expression checker](expressions.oil) accepts nested parentheses and
 the integer operators `+`, `-`, `*`, `/`, `%`, `&`, `^` and `|`. It tracks
@@ -83,9 +84,9 @@ Each loop re-evaluates its boolean condition without growing the stack.
 A `for i in range(n)` loop evaluates its exclusive upper bound once and
 uses two local slots. The checked index can access arguments by number.
 The [checksum example](checksum.oil) uses a `fold` expression. A fold
-uses three slots during evaluation. Its `u64`, `slice`, `result` or `bool` accumulator
-starts at the initializer and takes the body value after each step.
-An empty range returns the initializer.
+uses three slots during evaluation. Its `u64`, `slice`, `result` or `bool`
+accumulator starts at the initializer and takes the body value after each
+step. An empty range returns the initializer.
 
 The [byte histogram](histogram.oil) shares state through `cell(i)` and
 `put_cell(i,value)`. Programs using these native operations reserve
@@ -119,6 +120,21 @@ are pure. The native operations `slice_get(view,index)` and
 views or `err(34)` for invalid indices or byte values. Errors leave
 storage untouched.
 
+The [block copy example](block-copy.oil) uses `packed_read(start,count)`
+and `packed_write(start,count)` on byte spans. Both require `native` plus
+`stdin` or `stdout` respectively. Reads require a positive count and
+return `ok(n)` for a possibly short read or `ok(0)` at EOF. They drain
+any unread bytes in the shared input page before requesting more. Writes
+retry partial transfers and return `ok(count)`. Invalid ranges return
+`err(22)` before I/O. Other Win32 transfer errors become `err(5)`, even
+when part of the output has already been written.
+
+`read_cells(start,count)` follows the same read contract for 1 to 4,096
+cells. Each byte replaces a full cell and unused cells stay unchanged.
+`write_cells(start,count)` sends the low bytes of 0 to 4,096 cells through
+a separate output page. It returns 0 or exits with status 2 on any error.
+Both require `native` and the corresponding stream effect.
+
 A final `process_exit` accepts a u64 expression and requires
 `native`. It uses the low eight bits. Ordinary return exits with zero.
 The generator accepts line comments. It rejects other
@@ -144,7 +160,8 @@ unwind records directly. Generated code uses the
 [Win64 calling convention](https://learn.microsoft.com/en-us/cpp/build/x64-calling-convention?view=msvc-170)
 and Windows system APIs. The generator requires no linker or Windows SDK.
 The executable requires no C runtime. Output uses WriteFile on the standard
-output handle, retrying partial writes and exiting 2 on errors. Output is
+output handle, retrying partial writes. Only `packed_write` reports a
+recoverable write error. Other output errors exit with status 2. Output is
 raw bytes, including when redirected. Terminal display depends on the
 console encoding.
 
@@ -164,7 +181,10 @@ unwind records, permissions, deterministic output and source rejection.
 It deliberately damages and truncates temporary copies to verify that
 invalid images fail inspection without execution.
 It also runs each valid source with the normal Linux bootstrap toolchain
-to check the expected output and exit status independently.
+to check the expected output and exit status independently. Python
+models bit counts, overlapping copies, scan results and slice mutations.
+When `/dev/full` is available, the suite forces output failures and
+checks the platform-specific error codes as well.
 When available, llvm-readobj also parses each image. Set `QEMU_AARCH64`
 to a user-mode emulator on x64 for byte identity across both Linux seeds.
 With `wine` on PATH or `WINE` set to the executable, the verifier runs

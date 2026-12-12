@@ -15,8 +15,8 @@ if not __debug__:
     raise SystemExit("Enable Python assertions when running the PE verifier")
 
 
-def check_pe(blob, uses_args, uses_stdin=False, helpers=0, cells=False):
-    zeroed = 131072 * uses_args + 33554432 * cells + 4112 * uses_stdin
+def check_pe(blob, uses_args, uses_stdin=False, helpers=0, cells=False, output_page=False):
+    zeroed = 131072 * uses_args + 33554432 * cells + 4112 * uses_stdin + 4096 * output_page
     def unpack(code, offset):
         return struct.unpack_from("<" + code, blob, offset)
 
@@ -116,12 +116,12 @@ def check_pe(blob, uses_args, uses_stdin=False, helpers=0, cells=False):
     assert unpack("3I", offset) == (code, 12, 0)
 
 
-def reject_damaged(blob, uses_args, uses_stdin, helpers, cells):
+def reject_damaged(blob, uses_args, uses_stdin, helpers, cells, output_page):
     """Exercise the independent checks on bad images without executing them."""
     def u32(pos):
         return struct.unpack_from("<I", blob, pos)[0]
 
-    profile = (uses_args, uses_stdin, helpers, cells)
+    profile = (uses_args, uses_stdin, helpers, cells, output_page)
     check_pe(blob, *profile)
     pe = u32(60)
     opt = pe + 24
@@ -177,6 +177,47 @@ def guards():
         a, b = (expr, "0") if then else ("0", expr)
         yield (f"fn safe(d:u64)->u64{{if {guard}{{{a}}}else{{{b}}}}} fn main()->unit{{}}",
                0 if accepted else 2)
+
+
+def stream_cases():
+    # The final pair is the expected Linux/Wine exit status when stdout
+    # points at /dev/full. Linux preserves ENOSPC. The Windows target maps the failure to EIO.
+    yield (b'fn main()->unit needs{native,stdout}{match packed_write(0,100){'
+           b'ok(n){process_exit(n)}err(e){process_exit(e)}}}', [], bytes(100), 100, b"", (28, 5))
+    yield (b'fn main()->unit needs{native,stdout}{let n=write_cells(0,100);}',
+           [], bytes(100), 0, b"", (2, 2))
+    yield b'fn main()->unit needs{stdout}{print(42)}', [], b"42\n", 0, b"", (2, 2)
+    for binary in (b"", bytes(range(256)) * 1025):
+        yield (HERE / "block-copy.oil").read_bytes(), [], binary, 0, binary
+    report = b'fn report(r:result)->unit needs{stdout}{match r{ok(n){print(n)}err(e){write("E");print(e)}}}'
+    mixed = (report + b'fn take()->result needs{native,stdin}{packed_read(33554430,2)}'
+             b'fn give()->result needs{native,stdout}{packed_write(33554430,2)}'
+             b'fn main()->unit needs{native,stdin,stdout,args}{print(read_byte());'
+             b'report(take());report(give());report(read_cells(4194300,3));'
+             b'print(write_cells(4194300,3));print(read_byte());report(read_cells(0,1));'
+             b'report(packed_read(0,1));print(arg(0))}')
+    yield mixed, ["tail"], b"65\n2\nB\x002\n3\n\xffCZ0\n81\n0\n0\ntail\n", 0, b"AB\x00\xffCZQ"
+    page = bytes(range(256)) * 16
+    yield (report + b'fn main()->unit needs{native,stdin,stdout}{let sentinel=put_cell(4096,999);'
+           b'report(read_cells(0,4096));print(write_cells(0,4096));print(cell(4096));'
+           b'print(write_cells(4194304,0));print(read_byte())}',
+           [], b"4096\n" + page + b"0\n999\n0\n256\n", 0, page)
+    yield (report + b'fn main()->unit needs{native,stdin,stdout}{report(packed_read(3,65536));'
+           b'report(packed_write(3,9));report(packed_write(33554432,0));print(read_byte())}',
+           [], b"9\n" + page[:9] + b"9\n0\n256\n", 0, page[:9])
+    yield (report + b'fn main()->unit needs{native,stdin,stdout}{let s=put_cell(9,987);'
+           b'report(read_cells(8,3));print(cell(8));print(cell(9))}',
+           [], b"1\n255\n987\n", 0, b"\xff")
+    yield (report + b'fn main()->unit needs{native,stdin,stdout}{let huge=18446744073709551615;'
+           b'report(packed_read(huge,1));report(packed_read(0,0));report(packed_read(0,huge));'
+           b'report(read_cells(0,0));report(read_cells(0,4097));report(read_cells(4194303,2));'
+           b'report(packed_write(huge,0));report(packed_write(33554432,1));print(read_byte())}',
+           [], b"E22\n" * 8 + b"120\n", 0, b"x")
+    yield (b'fn main()->unit needs{native,stdout}{let a=put_cell(0,511);'
+           b'print(write_cells(0,2));print(cell(0))}', [], b"\xff\x000\n511\n", 0)
+    for args in ("4194303,2", "0,4097", "18446744073709551615,0"):
+        program = "fn main()->unit needs{native,stdout}{print(write_cells(" + args + "))}"
+        yield program.encode(), [], b"", 2
 
 
 def slice_cases():
@@ -335,7 +376,7 @@ def run(folder, host):
         (b'fn main()->unit needs{stdout}{' + b'write("abc");' * 500 + b'}',
          b'abc' * 500, 0),
     ]
-    good = [(program, [], output, status) for program, output, status in fixed]
+    good = list(stream_cases()) + [(program, [], output, status) for program, output, status in fixed]
     for args in [
         [], ["one"], ["", "two words"], ["café", "🏁"],
         ['say "hello"', "C:\\Oil files\\"], [str(n) for n in range(15)],
@@ -451,6 +492,14 @@ def run(folder, host):
          ["item"] * 257, b"", 1),
     ]
     bad = [
+        b'fn main()->unit needs{native}{let x=packed_read(0,1);}',
+        b'fn main()->unit needs{stdin}{let x=read_cells(0,1);}',
+        b'fn main()->unit needs{stdout}{let x=packed_write(0,1);}',
+        b'fn main()->unit needs{native}{let x=write_cells(0,1);}',
+        b'fn main()->unit needs{native,stdin}{let x=packed_read(0,false);}',
+        b'fn main()->unit needs{native,stdin}{let x=read_cells(true,1);}',
+        b'fn main()->unit needs{native,stdout}{let x:u64=packed_write(0,1);}',
+        b'fn main()->unit needs{native,stdout}{let x:result=write_cells(0,1);}',
         b'fn main()->unit{let x=packed_slice(33554432,1);}',
         b'fn main()->unit{let x=packed_slice(18446744073709551615,2);}',
         b'fn main()->unit{let x=packed_slice(12,33554421);}',
@@ -634,8 +683,10 @@ def run(folder, host):
             assert not compile_image(command, 0)
             images.append(artifact.read_bytes())
             uses_args = b"arg(" in program or b"argc(" in program
-            profile = (uses_args, b"read_byte(" in program, program.count(b"fn ") - 1,
-                       bool(re.search(rb"(?:cell|packed_(?!slice)\w+|slice_get|slice_put)\(", program)))
+            reads = re.search(rb"(?:read_byte|read_cells|packed_read)\(", program)
+            storage = re.search(rb"(?:cell|packed_(?!slice)\w+|slice_get|slice_put|\w+_cells)\(", program)
+            profile = (uses_args, bool(reads), program.count(b"fn ") - 1,
+                       bool(storage), b"write_cells(" in program)
             check_pe(images[-1], *profile)
             if profile not in damaged:
                 damaged[profile] = reject_damaged(images[-1], *profile)
@@ -651,6 +702,15 @@ def run(folder, host):
             result = subprocess.run([wine, artifact, *args], env=env, input=data,
                                     capture_output=True, timeout=60)
             assert (result.returncode, result.stdout) == (status, output), (index, result)
+        if len(streams) == 2 and Path("/dev/full").is_char_device():
+            linux_error, windows_error = streams[1]
+            with open("/dev/full", "wb", buffering=0) as sink:
+                failed = subprocess.run([native], stdout=sink, timeout=15)
+                assert failed.returncode == linux_error, failed
+                if wine:
+                    failed = subprocess.run([wine, artifact], env=env, stdout=sink,
+                                            stderr=subprocess.PIPE, timeout=60)
+                    assert failed.returncode == windows_error, failed
         artifact.unlink()
     for program in bad:
         source.write_bytes(program)

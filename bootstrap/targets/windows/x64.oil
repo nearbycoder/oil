@@ -36,8 +36,10 @@ fn exit_code(n: u64) -> unit needs { native } {
 fn writer() -> unit needs { native } {
     set(13, pc());
     code("4883ec48");
-    code("48894c242848895424304489442438");
-    code("48c744242000000000");
+    // Retain the original count at +64 for packed_write's tagged result.
+    code("48894c2428488954243044894424384489442440");
+    code("48c7442420000000004585c0");
+    let empty = branch("0f84");
     let loop = pc();
     code("488b4c2428488b542430448b4424384c8d4c243c");
     win_call(1);
@@ -48,16 +50,25 @@ fn writer() -> unit needs { native } {
     code("480144243029442438");
     code("0f87"); relative(loop);
     let excessive = branch("0f82");
-    code("4883c448c3");
+    resolve(empty);
+    code("8b44244048d1e04883c448c3");
     resolve(failed);
     resolve(stalled);
     resolve(excessive);
-    exit_code(2)
+    code("b80b0000004883c448c3")
+}
+
+fn try_send() -> unit needs { native } {
+    code("488b4c2440e8");
+    relative(cell(13))
 }
 
 fn send() -> unit needs { native } {
-    code("488b4c2440e8");
-    relative(cell(13))
+    try_send();
+    code("a801");
+    let success = branch("0f84");
+    exit_code(2);
+    resolve(success)
 }
 
 // Stack offsets 0..63 are reserved for calls with up to eight arguments.
@@ -464,6 +475,99 @@ fn view_byte(store: bool, slot: u64) -> unit needs { native } {
     resolve(error); resolve(done)
 }
 
+// Drain any bytes prefetched by read_byte before calling ReadFile.
+// The caller has checked the whole destination span and the count.
+// +88 holds the destination pointer and +96 the DWORD read count.
+fn block_read(cells: bool) -> unit needs { native } {
+    let buffer = add(add(rva(2), 1024), scratch_size());
+    packed_base();
+    code(if cells { "498d0cc9" } else { "498d0c09" });
+    code("48894c24584989c04c8d15"); relative(buffer);
+    code("418b4204412b02");
+    let pending = branch("0f85");
+    // Read packed data directly. Cell reads need one byte per u64, so
+    // read into the now-empty page before widening each byte.
+    code(if cells { "498d5210" } else { "4889ca" });
+    code("488b4c24704c8d4c246048c744242000000000");
+    win_call(reader_slot());
+    code("85c0");
+    let success = branch("0f85");
+    win_call(add(reader_slot(), 1));
+    code("83f86d");
+    let closed = branch("0f84");
+    code("83f826");
+    let eof = branch("0f84");
+    code("b80b000000");
+    let failed = branch("e9");
+    resolve(success);
+    code("8b442460");
+    if cells {
+        code("4c8d15"); relative(buffer);
+        code("41c7020000000041894204")
+    };
+    let fresh = branch("e9");
+    resolve(pending);
+    // RAX = min(unconsumed byte count, request). Advance the shared
+    // cursor by exactly that amount, preserving the rest for later calls.
+    code("4c39c0490f47c0");
+    if cells { resolve(fresh) };
+    code("458b024101024b8d540210488b4c24584531c0");
+    let loop = pc();
+    code("4939c0");
+    let done = branch("0f83");
+    code("460fb60c02");
+    code(if cells { "4e890cc1" } else { "46880c01" });
+    code("49ffc0e9"); relative(loop);
+    resolve(done);
+    if !cells { resolve(fresh) };
+    code("48d1e0");
+    let returned = branch("e9");
+    resolve(closed); resolve(eof);
+    code("31c0");
+    resolve(failed); resolve(returned)
+}
+
+fn block_write(cells: bool) -> unit needs { native } {
+    packed_base();
+    code("4989c0");
+    if cells {
+        // Keep the output page separate so a write cannot corrupt the
+        // next input byte or any workspace cell.
+        code("498d0cc9488d15"); relative(add(add(rva(2), 1024), output_offset()));
+        code("4531d2");
+        let loop = pc();
+        code("4d39c2");
+        let done = branch("0f83");
+        code("468a1cd146881c1249ffc2e9"); relative(loop);
+        resolve(done);
+        send();
+        code("31c0")
+    } else {
+        code("498d1409");
+        try_send()
+    }
+}
+
+fn block_io(op: u64, slot: u64) -> unit needs { native } {
+    let reading = op == 88 || op == 90;
+    let cells = op >= 90;
+    code("488b8c24"); word(add(120, mul(slot, 8)));
+    let zero = if reading { code("4885c0"); branch("0f84") } else { 0 };
+    let oversized = if cells { code("483d00100000"); branch("0f87") } else { 0 };
+    code("41b8"); word(if cells { 4194304 } else { 33554432 });
+    code("4929c0");
+    let too_long = branch("0f82");
+    code("4c39c1");
+    let outside = branch("0f87");
+    if reading { block_read(cells) } else { block_write(cells) };
+    let done = branch("e9");
+    if reading { resolve(zero) };
+    if cells { resolve(oversized) };
+    resolve(too_long); resolve(outside);
+    if op == 91 { exit_code(2) } else { code("b82d000000") };
+    resolve(done)
+}
+
 fn lower(i: u64) -> unit needs { native } {
     let d = descriptor(i);
     let op = cell(d);
@@ -523,7 +627,8 @@ fn lower(i: u64) -> unit needs { native } {
     if op == 82 || op == 83 { make_view(op == 83, value) };
     if op == 84 { code("89c0") };
     if op == 85 { code("4885c00f95c00fb6c0") };
-    if op == 86 || op == 87 { view_byte(op == 87, value) }
+    if op == 86 || op == 87 { view_byte(op == 87, value) };
+    if op >= 88 && op <= 91 { block_io(op, value) }
 }
 
 fn lower_range(start: u64, end: u64) -> unit needs { native } {
@@ -587,7 +692,7 @@ fn compile() -> unit needs { native } {
     layout(0, size, size);
     layout(1, cell(4), cell(4));
     if zero_filled() != 0 {
-        // Arguments, cells and the input page have disjoint ranges.
+        // Arguments, cells, input and output pages have disjoint ranges.
         layout(2, add(1024, zero_filled()), 1024)
     } else {
         layout(2, 512, 512)
