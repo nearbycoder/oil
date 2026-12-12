@@ -76,3 +76,12 @@ fn sleb_read_test(src: u64, n: u64, dst: u64, cap: u64) -> result needs { native
         }
     }
 }
+
+fn crockford_read_test(src: u64, n: u64, dst: u64, cap: u64, check: bool) -> result needs { native } {
+    if cap < 8 { err(2) } else {
+        match codec_crockford_read(src, n, dst, check) {
+            ok(width) { if width == n { ok(8) } else { err(98) } }
+            err(code) { err(code) }
+        }
+    }
+}

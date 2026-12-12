@@ -99,6 +99,23 @@ uppercase alphabet and checks tail widths and unused bits.
 padding policy as the Base64 decoder. Neither alphabet substitutes lookalike
 digits for letters.
 
+## Crockford Base32 identifiers
+
+[crockford.oil](crockford.oil) handles unsigned 64-bit numbers. The pure
+`codec_crockford_width(value, check)` gives the exact size in bytes.
+`codec_crockford_write(value, dst, cap, check)` emits the shortest
+uppercase representation, including a single digit for zero. Set
+`check = true` to append a check symbol for the value modulo 37. For
+example, 32 becomes `10*`. Encodings occupy at most 13 digits plus the
+optional symbol.
+
+`codec_crockford_read(src, n, dst, check)` reads the entire field, writes
+eight little-endian bytes for `packed_word(dst)` and returns `ok(n)`.
+It ignores hyphens, accepts leading zeros and both cases, and maps O to
+zero and I or L to one. The symbols `*~$=U` are valid only in the check
+position. Missing symbols fail with code 7, invalid digits or a wrong
+check symbol with code 4, and values above 64 bits with code 6.
+
 ## URI components and form fields
 
 Compile [hex.oil](hex.oil) before [percent.oil](percent.oil).

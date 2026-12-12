@@ -1,0 +1,105 @@
+// Numeric Crockford Base32. Zero is one digit. An optional extra symbol
+// encodes value modulo 37, using five additional characters for 32..36.
+export fn codec_crockford_width(value: u64, check: bool) -> u64 {
+    let digits = if value == 0 { 1 } else { wrap_sub(68, leading_zeros(value)) / 5 };
+    wrap_add(digits, if check { 1 } else { 0 })
+}
+
+fn codec_crockford_char(digit: u64) -> u64 {
+    byte_or("0123456789ABCDEFGHJKMNPQRSTVWXYZ*~$=U", digit, 0)
+}
+
+fn codec_crockford_write(value: u64, dst: u64, cap: u64, check: bool) -> result needs { native } {
+    let width = codec_crockford_width(value, check);
+    if !codec_span(dst, cap) { err(1) } else {
+        if cap < width { err(2) } else {
+            let digits = codec_crockford_width(value, false);
+            let end = wrap_add(dst, digits);
+            let rest = fold i in range(digits) with bits = value {
+                let pos = wrap_sub(wrap_sub(end, 1), i);
+                let placed = packed_set(pos, codec_crockford_char(bits & 31));
+                bits / 32
+            };
+            if check {
+                let placed = packed_set(end, codec_crockford_char(value % 37));
+            };
+            ok(width & 15)
+        }
+    }
+}
+
+// Accept the common transcription aliases O/0 and I/L/1. Reserve
+// values 32..36 for checks and 37 for malformed characters.
+fn codec_crockford_value(c: u64) -> u64 {
+    let lower = c | 32;
+    if c >= 48 && c <= 57 { wrap_sub(c, 48) } else {
+        if lower >= 97 && lower <= 122 {
+            if lower == 111 { 0 } else {
+                if lower == 105 || lower == 108 { 1 } else {
+                    if lower == 117 { 36 } else {
+                        let skipped = (if lower > 105 { 1 } else { 0 }) + (if lower > 108 { 1 } else { 0 })
+                            + (if lower > 111 { 1 } else { 0 }) + (if lower > 117 { 1 } else { 0 });
+                        wrap_sub(lower, 87 + skipped)
+                    }
+                }
+            }
+        } else {
+            if c == 42 { 32 } else { if c == 126 { 33 } else {
+                if c == 36 { 34 } else { if c == 61 { 35 } else { 37 } }
+            } }
+        }
+    }
+}
+
+// Return one past the last symbol, skipping arbitrary hyphens.
+fn codec_crockford_end(src: u64, n: u64) -> u64 needs { native } {
+    fold i in range(n) with end = 0 {
+        if packed_get(wrap_add(src, i)) == 45 { end } else { wrap_add(i, 1) }
+    }
+}
+
+// Reserve the final five bits so the prefix always fits a tagged result.
+fn codec_crockford_prefix(src: u64, n: u64) -> result needs { native } {
+    fold i in range(n) with state = ok(0) {
+        match state {
+            ok(value) {
+                let c = packed_get(wrap_add(src, i));
+                if c == 45 { state } else {
+                    let digit = codec_crockford_value(c);
+                    if digit > 31 { err(4) } else {
+                        if value >= 18014398509481984 { err(6) }
+                        else { ok((wrap_mul(value, 32) | digit) & 576460752303423487) }
+                    }
+                }
+            }
+            err(code) { state }
+        }
+    }
+}
+
+fn codec_crockford_read(src: u64, n: u64, dst: u64, check: bool) -> result needs { native } {
+    let status = codec_buffers(src, n, dst, 8);
+    if status != 0 { err(status & 7) } else {
+        let end = codec_crockford_end(src, n);
+        let data = if check && end > 0 { codec_crockford_end(src, wrap_sub(end, 1)) } else { end };
+        if data == 0 { err(7) } else {
+            let prefix = wrap_sub(data, 1);
+            let digit = codec_crockford_value(packed_get(wrap_add(src, prefix)));
+            match codec_crockford_prefix(src, prefix) {
+                ok(high) {
+                    let value = wrap_mul(high, 32) | digit;
+                    let last = wrap_add(src, wrap_sub(end, 1));
+                    if digit > 31 || (check && codec_crockford_value(packed_get(last)) != value % 37) { err(4) }
+                    else {
+                        let rest = fold i in range(8) with bits = value {
+                            let placed = packed_set(wrap_add(dst, i), bits & 255);
+                            bits / 256
+                        };
+                        ok(n & 67108863)
+                    }
+                }
+                err(code) { err(code) }
+            }
+        }
+    }
+}

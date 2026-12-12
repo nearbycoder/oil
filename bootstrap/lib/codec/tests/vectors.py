@@ -407,3 +407,34 @@ def qp_vectors(v):
     for i in range(256):
         if i not in (9, 13) and not 32 <= i <= 126:
             v.case(decode, b"ok" + bytes([i]) + b".", 4)
+
+
+def crockford_vectors(v):
+    import base64
+    alphabet = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ*~$=U"
+    translate = bytes.maketrans(b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567", alphabet[:32])
+    for check in ("true", "false"):
+        put = f"codec_crockford_write(packed_word(s),d,c,{check})"
+        get = f"crockford_read_test(s,n,d,c,{check})"
+        for x in [*range(74), *integer_samples()]:
+            raw = x.to_bytes(8, "little")
+            # Align the right edge of the number with an RFC 4648 digit.
+            digits = base64.b32encode(x.to_bytes(10, "big")).translate(translate).lstrip(b"0") or b"0"
+            if check == "true":
+                digits += bytes([alphabet[x % 37]])
+                v.case(get, digits[:-1] + bytes([alphabet[(x + 1) % 37]]), 4, 8)
+            v.valid(put, raw, digits)
+            v.valid(get, digits, raw)
+            aliases = digits.replace(b"0", b"O").replace(b"1", b"L").lower()
+            v.case(get, b"-00--" + aliases[:1] + b"-" + aliases[1:] + b"-", raw)
+        for text in (b"", b"-", b"-----"):
+            v.case(get, text, 7, 8)
+        for text in (b"G000000000000", b"10000000000000"):
+            v.case(get, text + (b"0" if check == "true" else b""), 6, 8)
+        for x in range(256):
+            if x not in alphabet[:32] + alphabet[:32].lower() + b"iIlLoO-":
+                v.case(get, b"0" + bytes([x]) + b"00", 4, 8)
+    read_checked = "crockford_read_test(s,n,d,c,true)"
+    v.case(read_checked, b"0", 7, 8)
+    v.case(read_checked, b"---I--i-", (1).to_bytes(8, "little"))
+    v.case(read_checked, b"O-O", bytes(8))
