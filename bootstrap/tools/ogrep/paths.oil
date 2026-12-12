@@ -31,12 +31,14 @@ fn path_text_before(a: u64, m: u64, b: u64, n: u64) -> bool needs { native } {
 // Compare directory entries as unsigned filename bytes, never path strings.
 // Entries start with a type byte and end with a NUL after the name.
 fn path_filename_before(a: u64, b: u64) -> bool needs { native } {
-    path_set(2600002, 1);
-    while cell(wrap_add(a, cell(2600002))) != 0 && cell(wrap_add(a, cell(2600002))) == cell(wrap_add(b, cell(2600002))) {
+    let x = wrap_add(a & 33554431, 1);
+    let y = wrap_add(b & 33554431, 1);
+    path_set(2600002, 0);
+    while packed_get(wrap_add(x, cell(2600002))) != 0 && packed_get(wrap_add(x, cell(2600002))) == packed_get(wrap_add(y, cell(2600002))) {
         path_next(2600002)
     };
-    let left = cell(wrap_add(a, cell(2600002)));
-    let right = cell(wrap_add(b, cell(2600002)));
+    let left = packed_get(wrap_add(x, cell(2600002)));
+    let right = packed_get(wrap_add(y, cell(2600002)));
     if cell(182) == 1 { left > right } else { left < right }
 }
 
@@ -85,31 +87,47 @@ fn path_order(list: u64, count: u64) -> unit needs { native } {
     }
 }
 
-fn path_end(name: u64) -> u64 needs { native } {
-    path_set(2600001, name);
-    while cell(cell(2600001)) != 0 { path_next(2600001) };
-    cell(2600001)
-}
-
 fn path_named(name: u64, text: bytes) -> bool needs { native } {
     let n = len(text);
     let same = fold i in range(n) with ok_name = true {
-        ok_name && cell(wrap_add(name, i)) == byte_or(text, i, 0)
+        ok_name && packed_get(wrap_add(name, i)) == byte_or(text, i, 0)
     };
-    same && cell(wrap_add(name, n)) == 0
+    same && packed_get(wrap_add(name, n)) == 0
 }
 
 fn path_note(name: u64) -> unit needs { native } {
-    if cell(123) == 0 && cell(name) == 46 {
+    if cell(123) == 0 && packed_get(name) == 46 {
         if path_named(name, ".ignore") { path_set(2600020, cell(2600020) | 1) };
         if path_named(name, ".rgignore") { path_set(2600020, cell(2600020) | 2) };
         if path_named(name, ".gitignore") { path_set(2600020, cell(2600020) | 4) };
         if path_named(name, ".git") {
-            let kind = cell(wrap_sub(name, 1));
+            let kind = packed_get(wrap_sub(name, 1));
             let flag = if kind == 4 { 40 } else { if kind == 8 { 72 } else { 8 } };
             path_set(2600020, cell(2600020) | flag)
         };
         if path_named(name, ".jj") { path_set(2600020, cell(2600020) | 16) }
+    }
+}
+
+// Compact in place to leave stack capacity for children. A directory
+// larger than the cell view can be retried directly into the packed view.
+// Discard any partial records before processing the directory.
+fn path_read_directory(n: u64, first: u64) -> result needs { native, fs } {
+    let capacity = wrap_sub(3500000, first);
+    let start = wrap_mul(first, 8);
+    match dir_read_at(2601000, first, capacity) {
+        ok(size) {
+            for i in range(size) {
+                let stored = packed_set(wrap_add(start, i), cell(wrap_add(first, i)));
+            };
+            ok(size)
+        }
+        err(code) {
+            if code == 27 && n < bytes_remaining() {
+                let path = if n == 0 { "." } else { bytes_from_cells(2601000, n) };
+                packed_dir_read(path, start, wrap_mul(capacity, 8))
+            } else { err(code) }
+        }
     }
 }
 
@@ -118,20 +136,27 @@ fn path_note(name: u64) -> unit needs { native } {
 fn path_directory(n: u64, frame: u64, depth: u64) -> unit needs { native, fs } {
     let first = wrap_add(frame, 10);
     if first > 3500000 { path_status(2) } else {
-        match dir_read_at(2601000, first, wrap_sub(3500000, first)) {
+        match path_read_directory(n, first) {
             ok(size) {
-                let list = wrap_add(first, size);
+                let start = wrap_mul(first, 8);
+                let stop = wrap_add(start, size);
+                let list = wrap_add(stop, 7) / 8;
                 path_set(2600020, 0);
-                path_set(2600004, first);
+                path_set(2600004, start);
                 path_set(2600005, list);
-                while cell(2600004) < list && cell(2600005) < 3500000 {
+                while cell(2600004) < stop && cell(2600005) < 3500000 {
                     let row = cell(2600004);
-                    path_note(wrap_add(row, 1));
-                    path_set(cell(2600005), row);
+                    let name = wrap_add(row, 1);
+                    path_note(name);
+                    let end = packed_find(name, wrap_sub(stop, name), 0);
+                    // Low 25 bits hold the byte offset. Indexing the length
+                    // here saves a second scan when visiting sorted entries.
+                    let index = row | wrap_mul(wrap_sub(end, name), 33554432);
+                    path_set(cell(2600005), index);
                     path_next(2600005);
-                    path_set(2600004, wrap_add(path_end(wrap_add(row, 1)), 1))
+                    path_set(2600004, wrap_add(end, 1))
                 };
-                if cell(2600004) < list { path_status(2) } else {
+                if cell(2600004) != stop { path_status(2) } else {
                     let limit = cell(2600005);
                     path_order(list, wrap_sub(limit, list));
                     path_set(frame, cell(2600000));
@@ -1213,20 +1238,20 @@ fn path_filter(name: u64, count: u64, directory: bool) -> bool needs { native } 
 }
 
 fn path_visit(frame: u64, row: u64) -> unit needs { native, fs, stdin, stdout } {
-    let name = wrap_add(row, 1);
-    let kind = cell(row);
+    let name = wrap_add(row & 33554431, 1);
+    let kind = packed_get(row & 33554431);
     if kind == 4 || kind == 8 || kind == 0 || (kind == 10 && cell(122) == 1) {
         let n = cell(wrap_add(frame, 1));
         let slash = n > 0 && cell(wrap_add(2600999, n)) != 47;
         let prefix = if slash { wrap_add(n, 1) } else { n };
-        let count = wrap_sub(path_end(name), name);
+        let count = row / 33554432;
         let total = wrap_add(prefix, count);
         if total > 4095 {
             path_status(2)
         } else {
             if slash { path_set(wrap_add(2601000, n), 47) };
             let dest = wrap_add(2601000, prefix);
-            for i in range(count) { path_set(wrap_add(dest, i), cell(wrap_add(name, i))) };
+            for i in range(count) { path_set(wrap_add(dest, i), packed_get(wrap_add(name, i))) };
             let known = kind == 4 || kind == 8;
             if !known || path_filter(dest, count, kind == 4) {
                 // Metadata and directory reads borrow the path cells. Only a

@@ -275,6 +275,12 @@ def verify(tmp):
     batches["other/next"] = b""
     check("--files", "--path-separator", "|", "-0", "batch", "other", files=batches)
     check("--files", "--sortr=path", "batch", "missing", files=batches)
+    # Exceed the old 800000-cell ceiling with one packed directory.
+    large = {"large/" + "a" * 197 + f"{k:04d}.rs": b"" for k in range(4000)}
+    large["large/nested/inner.rs"] = b"X"
+    large["large/.ignore"] = b"*.tmp\n"
+    large["large/skipped.tmp"] = b"X"
+    check("--files", "-0", "large", files=large)
     # Freestanding limits are local policy. Oversized work must report
     # status 2 instead of silently treating the traversal as complete.
     guarded = tmp / "bounds"
