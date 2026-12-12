@@ -389,6 +389,20 @@ def test_expressions():
             "reduce (inputs | select(length == 2 and (.[1] | type == \"number\"))) as $pair (0; . + $pair[1])")
     compare(b'[1,[2,3]]', "-nc", "--stream", "[1 | truncate_stream(inputs)]")
     compare(b'', "-nc", "[0, infinite, -infinite, nan] | map([.,isfinite,isinfinite,isnan])")
+    refs = b'{"items":[{"k":"a","v":1},{"k":"a","v":2},{"k":"b","v":3}],"use":[{"k":"b"},{"k":"c"}]}'
+    for query in (
+        "INDEX(.items[];.k)", ".items|INDEX(.v)",
+        "INDEX(.items[];.k) as $index | .use[] | $index[.k].v",
+        '[JOIN(INDEX(.items[];.k);.use[];.k;{k:.[0].k,value:.[1].v})]',
+        '[JOIN(INDEX(.items[];.k);.use[];.k)]',
+        'INDEX(.items[];.k) as $index | .use | JOIN($index;.k)',
+        'walk(if type == "object" then del(.v) else . end)',
+        'walk(if type == "number" then . + 1 else . end)',
+        "fromstream(tostream)", ". * {items:[], extra:{b:2}}",
+    ):
+        compare(refs, "-c", query)
+    compare(b'{"a":{"b":{"x":1,"y":2}}}', "-c", ". * {a:{b:{x:false},z:null}}")
+    compare(b'[{"a":1,"b":[2]},{"a":null}]', "-nc", "--stream", "fromstream(1|truncate_stream(inputs))")
     for invalid in (". +", "(.missing", "{a:1, b = 2}", "[1,2}", "map("):
         run = subprocess.run([*RUNNER, OUT / f"ojq-{ARCH}", "-n", invalid], capture_output=True, timeout=5)
         assert run.returncode == 3 and not run.stdout, (invalid, run)

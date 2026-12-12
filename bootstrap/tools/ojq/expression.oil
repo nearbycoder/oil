@@ -453,7 +453,15 @@ fn x_decode(n: u64, start: u64, end: u64) -> unit needs { native, stdin } {
                 } else { x_build(second, stop) }
             };
             x_op(n, 65, x_arg(start), x_build(args, semi), arg2);
-            if stop < last { j_put(n, 4, x_build(x_next(stop), last)) };
+            if stop < last {
+                let extra = x_find(x_next(stop), last, 59, 59);
+                if extra < last {
+                    x_check(j_is(x_arg(start), "JOIN"));
+                    j_put(n, 4, x_make(510, x_build(x_next(stop), extra), x_build(x_next(extra), last), 0, 0))
+                } else {
+                    j_put(n, 4, x_build(x_next(stop), last))
+                }
+            };
             if j_is(x_arg(start), "del") {
                 x_op(n, 319, x_right(n), x_make(65, j_text("empty"), 0, 0, 0), 0)
             };
@@ -594,6 +602,37 @@ fn x_plus(a: u64, b: u64) -> u64 needs { native } {
 
 fn x_bool(value: bool) -> u64 { if value { 26 } else { 25 } }
 
+// Merge object members recursively without modifying either input tree.
+// Each frame owns a fresh shallow copy of the left operand. Its parent
+// receives that copy immediately and can resume after all patches apply.
+fn x_merge(a: u64, b: u64) -> u64 needs { native } {
+    let result = j_empty(6);
+    x_members(result, a);
+    j_set(12228, x_make(0, result, x_arg(b), 0, 0));
+    while cell(12228) != 0 {
+        let frame = cell(12228);
+        let target = x_arg(frame);
+        let entry = x_right(frame);
+        if entry == 0 {
+            j_set(12228, cell(frame))
+        } else {
+            j_put(frame, 2, cell(entry));
+            let key = x_right(entry);
+            let value = x_arg(entry);
+            let old = j_lookup(target, key);
+            if old != 0 && cell(old) == 6 && cell(value) == 6 {
+                let child = j_empty(6);
+                x_members(child, old);
+                j_attach(target, key, child);
+                j_set(12228, x_make(frame, child, x_arg(value), 0, 0))
+            } else {
+                j_attach(target, key, value)
+            }
+        }
+    };
+    result
+}
+
 fn x_binary(op: u64, a: u64, b: u64) -> u64 needs { native } {
     if op == 60 || op == 62 || (op >= 315 && op <= 318) {
         let order = j_cmp(a, b);
@@ -605,7 +644,11 @@ fn x_binary(op: u64, a: u64, b: u64) -> u64 needs { native } {
             x_bool(if op == 306 { cell(a) > 1 && cell(b) > 1 } else { cell(a) > 1 || cell(b) > 1 })
         } else {
             if op == 43 { x_plus(a, b) } else {
-                if j_whole(a) && j_whole(b) { x_arithmetic(op, j_integer(a), j_integer(b)) } else { 0 }
+                if op == 42 && cell(a) == 6 && cell(b) == 6 {
+                    x_merge(a, b)
+                } else {
+                    if j_whole(a) && j_whole(b) { x_arithmetic(op, j_integer(a), j_integer(b)) } else { 0 }
+                }
             }
         }
     }
@@ -1660,6 +1703,112 @@ fn x_path_call(f: u64, code: u64, input: u64, state: u64) -> unit needs { native
     }
 }
 
+// INDEX turns a stream into an object keyed by the string form of a filter
+// result. Each following row replaces a previous row with the same key.
+fn x_index(f: u64, code: u64, input: u64, state: u64) -> unit needs { native, stdout } {
+    let single = x_third(code) == 0;
+    x_check(x_right(code) != 0);
+    if state == 0 && !single {
+        x_eval(f, x_right(code), input, 1)
+    } else {
+        if state < 2 {
+            let rows = if single { input } else { cell(12208) };
+            if cell(rows) < 5 { x_error("INDEX requires a collection") } else {
+                j_put(f, 6, x_arg(rows));
+                j_put(f, 7, j_empty(6))
+            }
+        } else {
+            let row = j_get(f, 6);
+            let keys = cell(12208);
+            let more = fold i in range(x_third(keys)) with at = x_arg(keys) {
+                let key = jb_string(x_arg(at));
+                j_attach(j_get(f, 7), key, x_arg(row));
+                cell(at)
+            };
+            j_put(f, 6, cell(row))
+        };
+        let next = j_get(f, 6);
+        if next == 0 { x_emit(f, j_get(f, 7)) } else {
+            x_eval(f, if single { x_right(code) } else { x_third(code) }, x_arg(next), 2)
+        }
+    }
+}
+
+// JOIN(index; key) collects pairs. The stream forms also accept a join
+// expression, which receives the pair [row, matched value or null].
+fn x_join(f: u64, code: u64, input: u64, state: u64) -> unit needs { native } {
+    let extra = j_get(code, 4);
+    let collect = extra == 0;
+    let key = if collect { x_third(code) } else { if cell(extra) == 510 { x_arg(extra) } else { extra } };
+    let body = if !collect && cell(extra) == 510 { x_right(extra) } else { 0 };
+    x_check(x_right(code) != 0 && x_third(code) != 0);
+    if state == 0 { x_eval(f, x_right(code), input, 1) };
+    if state == 1 {
+        j_put(f, 6, x_first(cell(12208)));
+        if collect {
+            if cell(input) < 5 { x_error("JOIN requires a collection") } else { j_put(f, 7, x_arg(input)) };
+            j_put(f, 8, j_empty(5))
+        } else {
+            x_eval(f, x_third(code), input, 2)
+        }
+    };
+    if state == 2 { j_put(f, 7, x_arg(cell(12208))) };
+    if state == 3 {
+        let pair = j_empty(5);
+        j_attach(pair, 0, x_arg(j_get(f, 7)));
+        let keys = cell(12208);
+        let more = fold i in range(x_third(keys)) with at = x_arg(keys) {
+            let value = x_at(j_get(f, 6), x_arg(at));
+            if value == 0 { x_error("JOIN lookup failed") } else { j_attach(pair, 0, value) };
+            cell(at)
+        };
+        if body != 0 { x_eval(f, body, pair, 4) } else {
+            if collect { j_attach(j_get(f, 8), 0, pair) } else { x_emit(f, pair) }
+        }
+    };
+    if state == 4 { x_splice(f, cell(12208)) };
+    if cell(12207) == f && cell(12209) == 0 {
+        if state >= 3 { j_put(f, 7, cell(j_get(f, 7))) };
+        let item = j_get(f, 7);
+        if item == 0 {
+            if collect { x_emit(f, j_get(f, 8)) }
+        } else {
+            x_eval(f, key, x_arg(item), 3)
+        }
+    }
+}
+
+// Post-order traversal applies f only after its child results are available.
+fn x_walk(f: u64, code: u64, input: u64, state: u64) -> unit needs { native } {
+    x_check(x_right(code) != 0);
+    if state == 2 {
+        x_splice(f, cell(12208))
+    } else {
+        if cell(input) < 5 {
+            x_eval(f, x_right(code), input, 2)
+        } else {
+            if state == 0 {
+                j_put(f, 6, x_arg(input));
+                j_put(f, 7, j_empty(cell(input)))
+            } else {
+                let entry = j_get(f, 6);
+                let results = cell(12208);
+                if cell(input) == 5 {
+                    x_members(j_get(f, 7), results)
+                } else {
+                    let child = x_first(results);
+                    if child != 0 { j_attach(j_get(f, 7), x_right(entry), child) }
+                };
+                j_put(f, 6, cell(entry))
+            };
+            let next = j_get(f, 6);
+            if next == 0 { x_eval(f, x_right(code), j_get(f, 7), 2) } else {
+                x_eval(f, code, x_arg(next), 1)
+            }
+        }
+    }
+}
+
 fn x_dispatch(f: u64, code: u64, input: u64, state: u64) -> unit needs { native, stdin, stdout, stderr, fs, args } {
     let name = x_arg(code);
     let closure = x_local(x_third(f), name, true);
@@ -1677,6 +1826,10 @@ fn x_dispatch(f: u64, code: u64, input: u64, state: u64) -> unit needs { native,
             j_set(12236, 5)
         };
         if j_is(name, "truncate_stream") { j_set(12236, 6) };
+        if j_is(name, "fromstream") { j_set(12236, 7) };
+        if j_is(name, "INDEX") { j_set(12236, 8) };
+        if j_is(name, "JOIN") { j_set(12236, 9) };
+        if j_is(name, "walk") { j_set(12236, 10) };
         let kind = cell(12236);
         if kind == 0 { x_call(f, code, input, state) };
         if kind == 1 { x_paths(f, code, input, state) };
@@ -1690,14 +1843,21 @@ fn x_dispatch(f: u64, code: u64, input: u64, state: u64) -> unit needs { native,
             }
         };
         if kind == 5 { x_regex_call(f, code, input, state) };
-        if kind == 6 {
+        if kind == 8 { x_index(f, code, input, state) };
+        if kind == 9 { x_join(f, code, input, state) };
+        if kind == 10 { x_walk(f, code, input, state) };
+        if kind == 6 || kind == 7 {
             if state == 0 {
                 x_check(x_right(code) != 0);
                 x_eval(f, x_right(code), input, 1)
             } else {
-                if j_whole(input) && !x_negative(j_integer(input)) {
-                    x_results(f, js_truncate(j_integer(input), cell(12208)))
-                } else { x_error("invalid stream truncation depth") }
+                if kind == 7 {
+                    x_results(f, js_fromstream(cell(12208)))
+                } else {
+                    if j_whole(input) && !x_negative(j_integer(input)) {
+                        x_results(f, js_truncate(j_integer(input), cell(12208)))
+                    } else { x_error("invalid stream truncation depth") }
+                }
             }
         }
     }
