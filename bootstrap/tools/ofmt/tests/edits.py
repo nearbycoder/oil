@@ -64,6 +64,9 @@ def verify(command):
          b"let y:result<bool,bytes> =err(\"bad\");}", "--width", "40", "--crlf")
     case(b"use math ;fn f(x:u64 [ 0 ..= 255 ])->result{let n=try run(plan,x,enabled);ok(n)}",
          "--width", "40", "--crlf")
+    case(b"const WORD:u64=4;const HEADER:u64[WORD ..= (WORD+2)*3]=// bytes\n"
+         b"WORD+ // next\n(3*WORD);enum Size{N(u64)}const LAST:u64=HEADER-1;",
+         "--width", "40", "--crlf")
     case(b"use math;record Point(x:u64,y:u64 [0 ..= 10],on:bool);record Flag(on:bool);"
          b"fn keep(p:Point)->Flag{let q:Point=Point(p .x,p.y,p.on);Flag(q .// enabled\non)}",
          "--width", "40", "--crlf")

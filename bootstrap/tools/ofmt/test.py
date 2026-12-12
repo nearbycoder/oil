@@ -150,6 +150,29 @@ def modules_and_bindings():
            byte=21, line=2, column=12)
 
 
+def constants():
+    canonical(b"use protocol;const WORD:u64=4;const HEADER:u64=2*WORD;enum Kind{A(u64)}"
+              b"const BODY:u64[WORD ..= (HEADER+2)*WORD]=WORD+HEADER;record Row(WORD:u64[0..=BODY-1]);",
+              b"use protocol;\nconst WORD: u64 = 4;\nconst HEADER: u64 = 2 * WORD;\n"
+              b"enum Kind {\n    A(u64)\n}\n\nconst BODY: u64[WORD..=(HEADER + 2) * WORD] = WORD + HEADER;\n"
+              b"record Row(WORD: u64[0..=BODY - 1]);\n")
+    canonical(b"const MASK:u64=((256*256)-1)&(A|B^C);const LEFT:u64=(MASK%4+8)/2;",
+              b"const MASK: u64 = ((256 * 256) - 1) & (A | B ^ C);\nconst LEFT: u64 = (MASK % 4 + 8) / 2;\n")
+    narrow = ("--width", "40")
+    canonical(b"const MAX_BODY:u64[WORD..=CAPACITY-HEADER]=CAPACITY-(HEADER+WORD);",
+              b"const MAX_BODY: u64[\n    WORD..=CAPACITY - HEADER\n] = CAPACITY - (HEADER + WORD);\n", narrow)
+    canonical(b"const Z:u64=FIRST_TERM+SECOND_TERM+THIRD_TERM+FOURTH_TERM;const B:u64=Z;",
+              b"const Z: u64 =\n    FIRST_TERM + SECOND_TERM +\n    THIRD_TERM + FOURTH_TERM;\n"
+              b"const B: u64 = Z;\n", narrow)
+    canonical(b"const B:u64[WORD..=// high\nHEADER+WORD]=HEADER+// extra\nWORD;",
+              b"const B: u64[\n    WORD..= // high\n    HEADER + WORD\n] = HEADER + // extra\n    WORD;\n", narrow)
+    # Include the semicolon when measuring an initializer.
+    for size in (40, 41):
+        name = b"X" * (size - len(b"const N: u64 = ( + 1);"))
+        flat = b"const N: u64 = (" + name + b" + 1);\n"
+        canonical(flat, flat.replace(b"= ", b"=\n    ") if size > 40 else flat, narrow)
+
+
 def unsigned_bounds():
     # The same spelling can be a type, parameter, function, field or local.
     canonical(b"record Packet(u8:u8 [ 1 ..= 127 ],count:u16,length:u32 [ 0 ..=65535 ]);"
@@ -357,6 +380,7 @@ def formatting():
     widths()
     crlf()
     modules_and_bindings()
+    constants()
     unsigned_bounds()
     records()
     labeled_records()

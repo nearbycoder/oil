@@ -114,7 +114,11 @@ fn choose_layout(i: u64) -> unit needs { native } {
     let split_args = (info & 4194304) != 0 && (width_here > cell(22) || (info & 67108864) != 0);
     let tail = list_tail(i);
     let split_tail = tail != 0 && wrap_add(width_here, tail) > cell(22);
-    let split = (info & 8388608) != 0 || split_args || split_tail;
+    // Leave room for the assignment following a bounded declaration.
+    let assignment = kind(i) == 91 && kind(wrap_add(partner(i), 1)) == 61;
+    let bounds = (kind(i) == 91 && width_here > cell(22)) ||
+        (assignment && wrap_add(width_here, 2) > cell(22));
+    let split = (info & 8388608) != 0 || split_args || split_tail || bounds;
     // Even an inline wrapper can contain a multiline expression. Carry
     // the continuation once, through the outermost such wrapper.
     let carry = cell(20) == 1 && (split || (info & 67108864) != 0);
@@ -177,7 +181,7 @@ fn structural_breaks(
         let at_end = prior == 125 && !effect(prev);
         if at_end && depth == 0 &&
             (k == 258 || is_word(i, "fn") || is_word(i, "export") || is_word(i, "model") ||
-            is_word(i, "record") || is_word(i, "enum")) {
+            is_word(i, "record") || is_word(i, "enum") || is_word(i, "const")) {
             2
         } else {
             let arm = at_end && k == 256 &&
@@ -212,16 +216,18 @@ fn line_count(i: u64, depth: u64, k: u64, closer: bool) -> u64 needs { native } 
     }
 }
 
-// Look only as far as the next condition or structural boundary. Skip whole
-// parenthesized expressions using their measured widths. This visits a long
-// chain by terms, without rescanning the remaining chain at each operator.
-fn wrap_condition(i: u64, indent: u64) -> bool needs { native } {
+// At a constant's '=' first try to fit the whole initializer. Otherwise
+// measure only the next term, skipping grouped expressions by their flat
+// widths. This avoids rescanning a long chain at every operator.
+fn wrap_expression(i: u64, indent: u64) -> bool needs { native } {
+    let initializer = kind(wrap_sub(i, 1)) == 61;
     set(18, i);
     set(19, 0);
     while cell(18) <= cell(4) && cell(19) <= cell(22) {
         let j = cell(18);
         let k = kind(j);
-        if condition_break(j) || k == 123 || closing(k) || k == 44 || k == 59 || k == 258 {
+        if (!initializer && expression_break(j)) || k == 123 || closing(k) || k == 44 ||
+            k == 59 || k == 258 {
             if k != 258 && k != 125 {
                 if space_before(j) {
                     add_to(19, 1)
@@ -253,7 +259,7 @@ fn pending_operand(i: u64) -> bool needs { native } {
     let k = kind(i);
     k == 259 || k == 263 || k == 33 || k == 37 || k == 38 || k == 42 || k == 43 || k == 45 ||
         k == 46 || k == 47 || k == 60 || k == 61 || k == 62 || k == 94 || k == 124 ||
-        (k == 256 && (propagates(i) || condition_break(i))) || (k == 262 && width(i) == 2) ||
+        (k == 256 && (propagates(i) || expression_break(i))) || (k == 262 && width(i) == 2) ||
         (k == 58 && partner(i) != 0)
 }
 
@@ -271,7 +277,7 @@ fn layout() -> unit needs { native, stdout } {
         if t != 0 {
             let n = line_count(i, indent, k, closer);
             if n != 0 {
-                if k == 46 || (k == 256 && condition_break(i)) ||
+                if k == 46 || (k == 256 && expression_break(i)) ||
                     (pending_operand(cell(6)) && !closer) {
                     newline(n, wrap_add(indent, 1));
                     set(20, 1)
@@ -280,7 +286,7 @@ fn layout() -> unit needs { native, stdout } {
                     set(20, continuation_indent(i))
                 }
             } else {
-                if condition_break(t) && k != 258 && wrap_condition(i, indent) {
+                if expression_break(t) && k != 258 && wrap_expression(i, indent) {
                     newline(1, wrap_add(indent, 1));
                     set(20, 1)
                 } else {

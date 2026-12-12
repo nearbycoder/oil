@@ -75,6 +75,11 @@ fn requires_space(i: u64, b: u64) -> bool needs { native } {
     b == 258 || (!joined && !bounds && b != 41 && b != 44 && b != 58 && b != 59)
 }
 
+fn constant_break(k: u64) -> bool {
+    k == 61 || k == 260 || k == 37 || k == 38 || k == 42 || k == 43 || k == 45 || k == 47 ||
+        k == 94 || k == 124
+}
+
 // In a single pass, accumulate how many bytes all tokens would occupy
 // without any line breaks. The difference at a closer is the flat width
 // of that group. Mark only direct commas so a nested call cannot cause
@@ -84,6 +89,17 @@ fn measure(depth: u64, i: u64, k: u64) -> unit needs { native } {
         add_to(8, 1);
         add_to(wrap_add(1000000, i), 36028797018963968)
     };
+    // A const declaration can itself have bounds. Track both contexts
+    // through parentheses without changing ordinary runtime arithmetic.
+    if k == 91 || (depth == 0 && k == 58 && is_word(cell(7), "const")) {
+        add_to(10, 1)
+    };
+    if k == 93 && cell(10) != 0 {
+        set(10, wrap_sub(cell(10), 1))
+    };
+    if depth == 0 && (k == 59 || k == 123) {
+        set(10, 0)
+    };
     if k == 259 {
         let c = source_byte(start_of(i));
         if c == 38 || c == 124 {
@@ -92,7 +108,8 @@ fn measure(depth: u64, i: u64, k: u64) -> unit needs { native } {
     };
     // An arm guard follows a parenthesized binding. The last three
     // non-comment tokens are '(', the binding and ')'.
-    if k == 256 && kind(cell(6)) == 41 && kind(cell(9)) == 40 && is_word(i, "if") {
+    if (k == 256 && kind(cell(6)) == 41 && kind(cell(9)) == 40 && is_word(i, "if")) ||
+        (cell(10) != 0 && constant_break(k)) {
         add_to(wrap_add(1000000, i), 72057594037927936)
     };
     add_to(8, width(i));
@@ -173,7 +190,7 @@ fn groups() -> unit needs { native, stdout } {
             };
             // Keep type annotations in declarations and bare parameter
             // fragments. Generic declarations have a '>' before '('.
-            if k == 40 && depth == 0 &&
+            if k == 40 && depth == 0 && cell(10) == 0 &&
                 (kind(cell(6)) != 256 || is_word(cell(7), "record") || is_word(cell(7), "fn")) {
                 add_to(metadata(i), 268435456)
             };

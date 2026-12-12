@@ -103,6 +103,12 @@ the full source and layout.
   to LF by default, removing terminal CR bytes from line comments.
 - Put each sibling import such as `use math;` on its own line. Keep the
   input order and duplicates. Formatting stdin never resolves imports.
+- Keep constants in declaration order, including those mixed with records
+  and enums. Write `const HEADER: u64 = 2 * WORD;` and preserve grouping
+  in expressions such as `CAPACITY - (HEADER + WORD)`. If the initializer
+  would exceed the width, wrap after `=` and then after binary operators
+  as needed. Long bounds such as `u64[HEADER..=CAPACITY - WORD]` can
+  expand onto indented lines.
 - Format nominal records as `record Point(x: u64, y: u64[0..=10], on: bool);`.
   Keep field access tight after any expression, as in `p.x`, `shift(p).y`
   or `Point(1, 2, true).on`. When wrapping a declaration, count its final
@@ -175,6 +181,8 @@ The suite compares tokens with an independent lexer, checks idempotence
 across the bootstrap source tree and tests input, output and nesting limits.
 It compiles a sibling import before and after formatting, checking the
 success and error paths of a two-service plan with `try` and bounded integers.
+The [protocol example](../../tests/const/protocol/) checks a four-module
+build with shared constants in arithmetic, field ranges and return bounds.
 It also checks generated programs, multi-file model replays and byte-identical
 rebuilds of the compiler and formatter. All formatted copies stay in memory
 or a temporary directory.

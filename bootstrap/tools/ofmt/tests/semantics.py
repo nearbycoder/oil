@@ -83,6 +83,12 @@ def verify(temp, host, other, emulator):
         files = tuple(Path("models", name + ".oil").read_bytes() for name in (variant, "counter"))
         cases.append((variant, "model", files, ("--seed", "42"), status))
     cases.append(("imports", "build", siblings(), (), 0))
+    modules = {"imports": ("main.oil", "math.oil"),
+               "constants": ("main.oil", "frame.oil", "checksum.oil", "units.oil")}
+    protocol = Path("tests/const/protocol")
+    files = tuple((protocol / file).read_bytes() for file in modules["constants"])
+    cases.append(("constants", "build", files, (), 0))
+    examples["constants"] = b"253\n0\n65527\n"
     for name, verb, files, args, status in cases:
         versions = {tag: [] for tag in ("original", "perturbed", "formatted", "narrow-crlf")}
         for index, source in enumerate(files):
@@ -95,19 +101,17 @@ def verify(temp, host, other, emulator):
             assert tokens(shuffled) == tokens(windows), name
             assert subprocess.check_output(narrow, input=windows, timeout=15) == windows
             for tag, payload in zip(versions, (source, shuffled, formatted, windows)):
-                if name == "imports":
-                    # Each main must resolve its own sibling, without
-                    # passing the imported file on the command line.
+                if name in modules:
+                    # Each main resolves its own dependencies. The protocol
+                    # example reaches the constants in units via two imports.
                     directory = work / f"{name}-{tag}"
                     directory.mkdir(exist_ok=True)
-                    if index == 1:
-                        (directory / "math.oil").write_bytes(payload)
-                        continue
-                    path = directory / "main.oil"
+                    path = directory / modules[name][index]
                 else:
                     path = work / f"{name}-{index}-{tag}.oil"
                 path.write_bytes(payload)
-                versions[tag].append(path)
+                if name not in modules or index == 0:
+                    versions[tag].append(path)
         outputs = []
         for arch in (host, other):
             images = []
@@ -138,7 +142,7 @@ def verify(temp, host, other, emulator):
                     assert json.loads(trace)["trace"] == report["trace"]
             outputs.append(output)
         assert outputs[0] == outputs[-1], name
-    print("Verified imports, unsigned bounds, borrowed slices, typed results, generic records, "
+    print("Verified imports, constants, unsigned bounds, borrowed slices, typed results, generic records, "
           "updates, try, effects, folds, loops, match guards and replay after trivia changes")
 
 
