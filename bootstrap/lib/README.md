@@ -12,7 +12,7 @@ caller must reserve.
 | Build commands and manage failures | [CLI options](cli/), [Deferred effects and retries](effect/) |
 | Track state | [Owned storage and loans](owned/), [Arenas](arena/), [Scoped byte regions](regions/), [Collections and vectors](collections/), [Bit sets](bitset/), [Binary key map](keymap/) |
 | Coordinate workers | [Stream reactor](reactor/), [Cooperative tasks](tasks/), [Deadline scheduling](schedule/), [Binary channels](channel/), [UTF-8 workers](../examples/workers/), [Concurrent key/value service](../examples/kv/) |
-| Work with numbers and dates | [Checked arithmetic](checked/), [Native signed integers](../tests/signed-native/), [Signed integer helpers](int/), [Signed decimals](decimal-signed/), [Software binary32](float32/), [Fixed point](fixed/), [Time](time/) |
+| Work with numbers and dates | [Checked arithmetic](checked/), [Native signed integers](../tests/signed-native/), [Signed integer helpers](int/), [Signed decimals](decimal-signed/), [Software binary32](float32/), [Signed statistics](statistics/), [Fixed point](fixed/), [Time](time/) |
 | Handle requests and filenames | [HTTP](http/), [WebSocket frames](websocket/) and [message reassembly](websocket/session.md), [Paths](path/), [Application files](files/) |
 | Draw and exchange pixels | [Checked two-dimensional views](grid/), [Raster operations](raster/), [Images](image/) |
 | Simulate movement and input | [Game simulation and navigation](game/) |
