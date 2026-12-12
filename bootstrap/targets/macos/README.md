@@ -79,8 +79,10 @@ by supplying their source paths in place of `oil.oil` inside the loop.
 
 ## Source subset
 
-The shared frontend checks [typed result payloads](../../tests/typed/)
-and [read-only slice borrows](../../tests/borrows/). For locked packages
+The shared frontend checks [generic result payloads](../../tests/parametric/),
+[record variants](../../tests/variants/), [loop exits](../../tests/loop-control/),
+[typed recovery](../../tests/typed-effects/) and [read-only slice borrows](../../tests/borrows/).
+For locked packages
 `file_info_at` reads up to 4,095 path bytes followed by a zero cell.
 Non-byte input and invalid spans return `err(22)`. A path exceeding the
 buffer returns Darwin `err(63)`.

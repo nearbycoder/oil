@@ -1702,14 +1702,16 @@ fn handler(input: u64) -> u64 needs { native, args, stdout } {
         let ret = getn(d, 3);
         // Only recovery can take a nominal input. Digit 7 also represents
         // type variables and typed results, so check the exact parameter.
-        let first = if input == 1 { 1 } else { 7 };
+        let first = if is_record(input) { 7 } else { input };
         let head = sig / 10;
         let last = sig % 10;
         let valid = (head == first || (head / 10 == first && head % 10 >= 1 && head % 10 <= 3)) &&
             last >= 1 && last <= 3;
-        let typed = is_result(ret) && payload_type(ret, true) == 1 && is_record(payload_type(ret, false));
+        // A chain has a numeric success channel and one concrete error
+        // type. Recovery consumes that exact type, including a slice.
+        let valid_result = is_result(ret) && payload_type(ret, true) == 1 && !type_variable(payload_type(ret, false));
         // Inline intrinsics have no entry point for the deferred call.
-        must(d != 0 && getn(d, 1) != 0 && (ret == 5 || typed) && valid, if input == 1 {
+        must(d != 0 && getn(d, 1) != 0 && valid_result && valid, if input == 1 {
             "handler must accept u64 and one or two services and return result"
         } else { "recovery handler must accept the plan error and one or two services and return result" });
         if first == 7 {

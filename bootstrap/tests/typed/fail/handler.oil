@@ -1,5 +1,5 @@
-fn attempt(n: u64, flag: bool) -> result<u64, bool> {
-    if flag { ok(n) } else { err(false) }
+fn attempt(n: u64, flag: bool) -> result<bool, u64> {
+    if flag { ok(flag) } else { err(n) }
 }
 
 fn main() -> unit {

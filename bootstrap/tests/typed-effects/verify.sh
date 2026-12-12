@@ -36,6 +36,12 @@ fn limited(e:Issue,s:u64[1..=3])->result<u64,Issue> { ok(0) }
 fn number(n:u64,s:u64)->result<u64,Issue> { ok(n) }
 fn other_service(e:Issue,s:bytes)->result<u64,Issue> { ok(0) }
 fn consume(value:result)->result { value }
+fn missing(n:u64,s:bool)->result<u64,bytes> { err("missing") }
+fn wrong_scalar(n:bool,s:bool)->result<u64,bytes> { ok(1) }
+fn change_scalar(n:bytes,s:bool)->result<u64,bool> { err(s) }
+fn denied(n:u64,s:bool)->result<u64,bool> { err(s) }
+fn buffer(n:u64,s:bool)->result<u64,slice> { err(packed_slice(0,2)) }
+fn borrow_error(borrow v:slice,s:bool)->result<u64,slice> { ok(slice_len(v)) }
 OIL
 chain='defer(start,18446744073709551615)'
 for i in {1..31}; do chain="recover($chain,again)"; done
@@ -116,6 +122,10 @@ for cpu in "$host" "$guest"; do
     reject 'recover(p,generic)' 'recovery handler input type mismatch'
     reject 'recover(p,service)' "$recovery"
     reject 'recover(p,code)' "$recovery"
+    reject 'recover(defer(missing,1),wrong_scalar)' "$recovery"
+    reject 'recover(defer(missing,1),change_scalar)' 'mismatched handler result'
+    reject 'and_then(defer(missing,1),denied)' 'mismatched handler result'
+    reject 'recover(defer(buffer,1),borrow_error)' "$recovery"
     reject 'recover(defer(number,1),limited)' 'handler requires unrestricted parameters'
     reject 'recover(p,other_service)' 'mismatched service'
     reject 'run(recover(p,noisy),true)' 'missing effect for run'

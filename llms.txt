@@ -22,6 +22,10 @@ inactive payload of ok or err is unknown, annotate the result first.
 An enum variant can carry one of these types or an earlier record of up
 to seven fields. A result containing that enum leaves six fields for the
 record, one word for the enum tag and one for the result tag.
+Use break and continue as statements inside for and while. A jump cannot
+cross a fold or pending operands. In a deferred plan, return the same
+result<u64,E> at each step. The first parameter of recover's handler
+must be exactly E. See bootstrap/tests/portable/readings.oil.
 
 The examples and commands below target the reference toolchain unless noted.
 

@@ -112,6 +112,8 @@ The self-build requires only a seed, Oil source and a Linux kernel.
 * Supports forward calls, immutable bindings, u64, bool,
   NUL-free byte strings, checked binary slices, if/else, while and range loops, folds, capabilities and a
   parameterless unit main. Calls are checked for arity, types and effects.
+  [`break` and `continue`](tests/loop-control/) target the nearest while
+  or range loop. A transfer cannot cross a fold or pending operands.
   [Integer bounds](bounds.oil) propagate through immutable locals, both
   arms of `if` and `match`, and the exclusive limit of a range. A fold's
   changing accumulator has no implied bound from its initial value. Use
@@ -233,13 +235,15 @@ No JavaScript runtime or Effect library is involved.
   capabilities. Evaluating the input itself is eager.
 * `and_then(plan, next)` feeds successes to another handler.
   `recover(plan, fallback)` handles errors. Other outcomes pass through.
+  Each step preserves the same [`result<u64, E>`](tests/typed-effects/).
+  Recovery takes the exact error type as its first argument.
   Plans are immutable, local, statically resolved sequences of up to 32 steps.
 * `run(plan, service)` or `run(plan, first, second)` checks the service types
   in order and requires the union of all
   handler capabilities. It runs synchronously and returns a result.
   Match both `ok(value)` and `err(code)` with equal branch types. Both
-  arms carry the full `u64` range. The compiler places the tag in its own
-  register or slot, including across calls, recovery and early exits.
+  arms preserve every payload word. The compiler places the tag in its
+  own register or slot, including across calls, recovery and early exits.
 * A [fold](result-fold.oil) can accumulate a `result`, record, enum, `u64`
   or `bool`. For example, `fold i in range(2) with state = ok(0) { state }`
   returns `ok(0)`. A zero-length fold returns its initializer. The body

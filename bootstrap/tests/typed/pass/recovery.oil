@@ -1,0 +1,34 @@
+fn check(n: u64, allowed: bool) -> result<u64, bool> {
+    if allowed { ok(n) } else { err(allowed) }
+}
+
+fn code(permission: bool, allowed: bool) -> result<u64, bool> {
+    if permission || allowed { err(true) } else { ok(403) }
+}
+
+fn parse(n: u64, label: bytes, strict: bool) -> result<u64, bytes> {
+    if strict { err(label) } else { ok(n) }
+}
+
+fn annotate(problem: bytes, label: bytes, strict: bool) -> result<u64, bytes> {
+    if strict && equal(problem, label) { err(problem) } else { ok(0) }
+}
+
+fn packet(n: u64, available: u64) -> result<u64, slice> {
+    if n <= available { ok(n) } else { err(packed_slice(0, 4)) }
+}
+
+fn available_bytes(view: slice, limit: u64) -> result<u64, slice> {
+    if slice_len(view) <= limit { ok(slice_len(view)) } else { err(view) }
+}
+
+fn main() -> unit needs { stdout } {
+    let access = recover(defer(check, 42), code);
+    match run(access, false) { ok(n) { print(n) } err(flag) { print(0) } };
+    match run(access, true) { ok(n) { print(n) } err(flag) { print(0) } };
+    let report = recover(and_then(defer(parse, 7), parse), annotate);
+    match run(report, "bad field", true) { ok(n) { print(n) } err(label) { print(label) } };
+    let request = recover(defer(packet, 12), available_bytes);
+    match run(request, 8) { ok(n) { print(n) } err(view) { print(0) } };
+    match run(request, 2) { ok(n) { print(n) } err(view) { print(slice_len(view)) } }
+}

@@ -28,8 +28,10 @@ fn main() -> unit needs { stdout } {
 ```
 
 - `defer` and `and_then` take handlers with a `u64` input. Each handler in
-  the plan returns the same `result<u64, E>`. The error type can be a named
-  enum, a record of one to seven fields, or `u64` for numeric plans.
+  the plan returns the same `result<u64, E>`. The error type can be
+  `u64`, `bool`, `bytes`, `slice`, a record or an enum. Its payload must fit
+  in seven words. The [scalar examples](../typed/pass/recovery.oil)
+  show recovery from a permission flag, a text error and a short packet.
   Bare `result` still means `result<u64, u64>`.
 - `recover` takes a handler whose first parameter is exactly `E`. Distinct
   names stay distinct even when their fields have identical layouts.

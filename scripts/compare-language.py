@@ -25,9 +25,12 @@ PROBES = {
     "Unguarded division": "fn avg(x:u64, y:u64) -> u64 { x / y } fn main() -> unit {}",
     "Undeclared stdout": "fn main() -> unit { print(1) }",
     "While loop": "fn main() -> unit { while false {} }",
+    "Loop exits": "fn main()->unit{for i in range(3){if i==0{continue};break}}",
+    "Break outside loop": "fn main()->unit{break}",
     "Full-width success": "fn identity(x:u64) -> result { ok(x) } fn main() -> unit {}",
     "Try binding": "fn first() -> result { ok(1) } fn second() -> result { let x = try first(); ok(x) } fn main() -> unit {}",
     "Typed result": "record Point(x:u64); fn point()->result<Point,bytes>{ok(Point(1))} fn main()->unit{}",
+    "Typed recovery": "fn f(n:u64,s:bool)->result<u64,bytes>{err(\"missing\")} fn g(e:bytes,s:bool)->result<u64,bytes>{ok(len(e))} fn main()->unit{let r=run(recover(defer(f,1),g),false);}",
     "Borrowed slice": "fn size(borrow data:slice)->u64{slice_len(data)} fn main()->unit{}",
     "Borrow escape": "fn escape(borrow data:slice)->result<slice,bool>{ok(data)} fn main()->unit{}",
     "Generic function": "fn keep<T,U>(x:T,y:U)->T{x} fn main()->unit{let answer:u64=keep(42,true);}",
@@ -42,6 +45,7 @@ COMMON = {
     "Sibling import": True, "Forward call": True, "Direct recursion": False,
     "Borrow escape": False, "Generic mismatch": False, "Hidden error mismatch": False,
     "Record": True, "Enum": True, "Full-width success": True,
+    "Break outside loop": False,
     "Range parameter": True, "While loop": True, "Try binding": True,
 }
 
@@ -85,7 +89,7 @@ def main():
             if len(set(outcomes[1:])) != 1:
                 raise SystemExit(f"Linux seeds disagree on {name}")
             if name in ("Typed result", "Borrowed slice", "Generic function",
-                        "Generic result", "Record in enum") and not outcomes[1]:
+                        "Generic result", "Record in enum", "Loop exits", "Typed recovery") and not outcomes[1]:
                 raise SystemExit(f"self-hosted compiler regression on {name}")
             if name in COMMON and any(ok != COMMON[name] for ok in outcomes):
                 raise SystemExit(f"unexpected checker result for {name}")
