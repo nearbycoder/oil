@@ -31,7 +31,7 @@ def run(*args):
                           env=dict(os.environ, LC_ALL="C")).stdout
 
 
-def compare(command, cases):
+def differences(command, cases):
     args = [item if isinstance(item, bytes) else str(item) for case in cases for item in case]
     ref = run("gawk", "--", ORACLE, *args).splitlines()
     rows = run(*command, *args).splitlines()
@@ -42,7 +42,13 @@ def compare(command, cases):
         assert not spans or len(spans) == int(count) + 1, (case, line)
         actual = {str(i): span for i, span in enumerate(spans) if span != "-"}
         wanted = dict(s.split("=") for s in expected.decode().split())
-        assert actual == wanted, (case, actual, wanted)
+        if actual != wanted:
+            yield case, actual, wanted
+
+
+def compare(command, cases):
+    for mismatch in differences(command, cases):
+        raise AssertionError(mismatch)
 
 
 def malformed(command):
@@ -219,7 +225,7 @@ def cases():
     ]
 
 
-def verify():
+def verify(after_tests=None):
     arch = {"aarch64": "arm64", "x86_64": "x64"}[platform.machine()]
     runners = {arch: []}
     if arch == "x64" and os.environ.get("QEMU_AARCH64"):
@@ -252,6 +258,8 @@ def verify():
             count += repetition_matrix([*runner, binary])
             errors = malformed([*runner, binary])
             print(f"{count} matches and {errors} invalid patterns checked against GNU awk on Linux {host}")
+            if after_tests:
+                after_tests([*runner, binary])
 
 
 if __name__ == "__main__":
