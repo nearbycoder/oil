@@ -274,17 +274,19 @@ fn utf8_sequence(at: u64, rest: u64, eof: bool) -> result needs { native } {
     }
 }
 
-// Skip 64 ASCII bytes when every high bit is clear. The same
-// test on a single word finds the first non-ASCII byte in a mixed run.
+// The first eight bytes are ASCII. Check the next word before
+// loading the other six so short runs need only two loads.
 fn ascii_run(at: u64, left: u64) -> u64 needs { native } {
     let high = 9259542123273814144; // 0x8080808080808080
-    if left >= 64 && ((packed_word(at) | packed_word(wrap_add(at, 8)) |
-        packed_word(wrap_add(at, 16)) | packed_word(wrap_add(at, 24)) |
-        packed_word(wrap_add(at, 32)) | packed_word(wrap_add(at, 40)) |
-        packed_word(wrap_add(at, 48)) | packed_word(wrap_add(at, 56))) & high) == 0 {
-        64
-    } else {
-        if left >= 8 { trailing_zeros(packed_word(at) & high) / 8 } else { 1 }
+    if left < 16 { 8 } else {
+        let flags = packed_word(wrap_add(at, 8)) & high;
+        if flags != 0 { wrap_add(8, trailing_zeros(flags) / 8) } else {
+            if left >= 64 && ((packed_word(wrap_add(at, 16)) | packed_word(wrap_add(at, 24)) |
+                packed_word(wrap_add(at, 32)) | packed_word(wrap_add(at, 40)) |
+                packed_word(wrap_add(at, 48)) | packed_word(wrap_add(at, 56))) & high) == 0 {
+                64
+            } else { 16 }
+        }
     }
 }
 
@@ -295,15 +297,95 @@ fn copy_utf8_run(at: u64, capacity: u64) -> unit needs { native } {
     let start = cell(227);
     let limit = wrap_add(start, wrap_sub(wrap_sub(capacity, 3), cell(226)));
     let end = if limit < cell(224) { limit } else { cell(224) };
-    while cell(227) < end && cell(228) == 0 {
+    while cell(227) < end {
         let pos = cell(227);
         let source = wrap_add(900000, pos);
+        let room = wrap_sub(end, pos);
+        if room >= 8 {
+            let word = packed_word(source);
+            let high = word & 9259542123273814144;
+            let lead = word & 255;
+            if lead < 128 {
+                let n = if high == 0 { ascii_run(source, room) } else { trailing_zeros(high) / 8 };
+                let done = put_cell(227, wrap_add(pos, n));
+                continue
+            };
+            // After one valid scalar, skip the following ASCII bytes
+            // up to the next high bit or the end of the loaded word.
+            if lead < 224 {
+                // Four Cx/Dx leads with 10xxxxxx continuations. Adding
+                // 126 to bits 1..4 sets bit 7 except for C0 and C1.
+                if (word & 13898320521606512864) == 9277556796665397440 &&
+                    (wrap_add(word & 8444378152304670, 35466388239679614) & 36029346783166592) == 36029346783166592 {
+                    let done = put_cell(227, wrap_add(pos, 8));
+                    continue
+                };
+                if lead >= 194 && (word & 49152) == 32768 {
+                    let done = put_cell(227, wrap_add(pos, trailing_zeros(high & 18446744073709486080) / 8));
+                    continue
+                }
+            } else {
+                if lead < 240 {
+                    // Check two triples at once (mask 0xc0c0f0 twice).
+                    // Adding 127 to the lead nibbles sets bit 7 unless
+                    // zero. XOR with D tests for D too. E0 and ED need
+                    // the second-byte checks below. Repeat at byte six
+                    // only if the second eight-byte load also fits.
+                    if (word & 211934905417968) == 141291010687200 {
+                        let tags = word & 251658255; // 0x0f00000f
+                        let ordinary = wrap_add(tags, 2130706559) & wrap_add(tags ^ 218103821, 2130706559);
+                        if (ordinary & 2147483776) == 2147483776 {
+                            if room >= 14 {
+                                let next = packed_word(wrap_add(source, 6));
+                                let more = next & 251658255;
+                                let both = wrap_add(more, 2130706559) & wrap_add(more ^ 218103821, 2130706559);
+                                if (next & 211934905417968) == 141291010687200 && (both & 2147483776) == 2147483776 {
+                                    let done = put_cell(227, wrap_add(pos, 12));
+                                    continue
+                                }
+                            };
+                            let done = put_cell(227, wrap_add(pos, 6));
+                            continue
+                        }
+                    };
+                    if (word & 12632064) == 8421376 &&
+                        (lead != 224 || (word & 8192) != 0) && (lead != 237 || (word & 8192) == 0) {
+                        let done = put_cell(227, wrap_add(pos, trailing_zeros(high & 18446744073692774400) / 8));
+                        continue
+                    }
+                } else {
+                    // Two four-byte scalars, each F0..F7 followed by
+                    // three continuations. The five high payload bits
+                    // must be in 1..16, excluding overlong encodings,
+                    // F5..F7 and code points above U+10FFFF. Add 127
+                    // and 111 in both lanes to test the two bounds.
+                    if (word & 13889313425428889848) == 9259542604310151408 {
+                        let pair = wrap_mul(word & 30064771079, 4) | ((word / 4096) & 12884901891);
+                        if (wrap_add(pair, 545460846719) & 549755814016) == 549755814016 &&
+                            (wrap_add(pair, 476741369967) & 549755814016) == 0 {
+                            let done = put_cell(227, wrap_add(pos, 8));
+                            continue
+                        }
+                    };
+                    if lead <= 244 && (word & 3233857536) == 2155905024 &&
+                        (lead != 240 || (word & 12288) != 0) && (lead != 244 || (word & 12288) == 0) {
+                        let done = put_cell(227, wrap_add(pos, trailing_zeros(high & 18446744069414584320) / 8));
+                        continue
+                    }
+                }
+            }
+        };
+        // A short tail or failed word test resumes at the same byte.
+        // The scalar path decides how much to replace or carry.
         if packed_get(source) < 128 {
-            set(227, wrap_add(pos, ascii_run(source, wrap_sub(end, pos))))
+            let saved = put_cell(227, wrap_add(pos, 1));
         } else {
             match utf8_sequence(source, wrap_sub(cell(224), pos), cell(225) != 0) {
-                ok(n) { set(227, wrap_add(pos, n)) }
-                err(bad) { set(228, wrap_add(1, bad)) }
+                ok(n) { let saved = put_cell(227, wrap_add(pos, n)); }
+                err(bad) {
+                    let need = put_cell(228, wrap_add(1, bad));
+                    break
+                }
             }
         }
     };
@@ -348,10 +430,10 @@ fn convert_bytes(at: u64, capacity: u64) -> u64 needs { native, stdin } {
                 } else {
                     let dest = wrap_add(at, cell(226));
                     match utf8_packed_encode(dest, 4, scalar & 2097151) {
-                        ok(width) { set(226, wrap_add(cell(226), width)) }
+                        ok(width) { let written = put_cell(226, wrap_add(cell(226), width)); }
                         err(code) { let failed = fault("ogrep: invalid decoded scalar at", source); }
                     };
-                    set(227, wrap_add(cell(227), scalar / 2097152))
+                    let consumed = put_cell(227, wrap_add(cell(227), scalar / 2097152));
                 }
             }
         };

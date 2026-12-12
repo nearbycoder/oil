@@ -464,6 +464,24 @@ def command_cases(modern):
     for gap in range(64, 72):
         data = b"abc" + b"x" * gap + "é猫🌈\ufffd".encode() + broken + b"\0cat\n" + b"z" * 80
         yield ["-Eutf-8", "-anb", "^"], data
+    # Validate dense groups at both ends of each legal width. Corrupt
+    # every lead and continuation in turn. A failed group must retry at
+    # its first byte and preserve the valid prefix and the following row.
+    groups = (
+        ("\u0080\u0400\u0440\u07ff".encode(), (b"\xc0\x80", b"\xc1\xbf")),
+        ("\u1000猫\ud7ff\uffff".encode(), (b"\xe0\x9f\xbf", b"\xed\xa0\x80")),
+        ("\U00010000\U0010ffff".encode(), (b"\xf0\x8f\xbf\xbf", b"\xf4\x90\x80\x80", b"\xf5\x80\x80\x80")),
+    )
+    for group, invalid in groups:
+        width = len(invalid[0])
+        rows = [group * 64]
+        for pos in range(len(group)):
+            rows.append(group[:pos] + b"!" + group[pos + 1:])
+            if pos % width == 0:
+                rows.extend(group[:pos] + bad + group[pos + width:] for bad in invalid)
+        data = b"abc" + b"\n".join(row + b" cat" for row in rows)
+        yield ["-Eutf-8", "-anb", "^"], data
+        yield ["-Eutf-8", "-nbo", "--column", "cat"], data
     yield ["--encoding=latin1", "-a", "-n", "."], b"\x80\x82\x97\xff"
     yield ["-Elatin1", "--no-encoding", "-n", "foo"], b"\xef\xbb\xbffoo\n"
     # Every byte, including unmapped positions, replacements, combining

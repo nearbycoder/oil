@@ -99,9 +99,11 @@ scalars across reads and replaces malformed sequences with U+FFFD.
 Binary detection and offsets use the resulting UTF-8 stream.
 
 With `-Eutf-8`, the decoder checks up to 64 ASCII bytes at a time and
-validates multibyte sequences at scalar boundaries. It copies each valid
-run directly to the search window. Only malformed sequences need new
-output bytes.
+checks groups of equal-width multibyte characters in packed words.
+If a group fails a check or a read ends inside a character, validation
+resumes one character at a time from the start of that group. The
+decoder copies valid runs directly to the search window and inserts
+U+FFFD for malformed sequences.
 
 Supported single-byte labels include Windows-1250 through Windows-1258,
 Windows-874, ISO-8859-1 through ISO-8859-11, ISO-8859-13 through
