@@ -60,9 +60,14 @@ conditionals share the bootstrap language rules.
 | `read_byte` with EOF sentinel 256 | `native, stdin` |
 | `argc`, `arg` excluding the executable name | `args` |
 | `bytes_from_cells`, `bytes_remaining` | `native` |
+| `packed_get`, `packed_word`, `packed_set`, `packed_copy` | `native` |
 | `cell`, `put_cell` with indices 0 through 4,194,303 | `native` |
 | `process_exit` with the low eight bits of the status | `native` |
-| `is_arm64`, `len`, `equal`, `byte_or`, wrapping and saturating arithmetic, zero counts | None |
+| `is_arm64`, `len`, `equal`, `byte_or`, wrapping and saturating arithmetic, bit counts | None |
+
+The packed byte view aliases the same 32 MiB of cells in little-endian
+order. Unaligned word loads and overlapping byte copies are supported.
+All memory operations check the full span before accessing it.
 
 `bytes_from_cells(start, count)` copies cells with values 1 through 255
 into an immutable string. An 8 MiB arena holds all snapshots for the life

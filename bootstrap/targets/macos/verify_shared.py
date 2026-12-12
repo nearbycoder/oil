@@ -170,7 +170,19 @@ def verify(tmp, arch, runner):
         (b'fn main()->unit needs{native}{let a=put_cell(0,256);let v=bytes_from_cells(0,1);}', 2),
         (b'fn main()->unit needs{native}{let v=bytes_from_cells(18446744073709551615,0);}', 2),
         (b'fn main()->unit needs{native}{let v=bytes_from_cells(4194303,2);}', 2),
+        (b'fn main()->unit needs{native,stdout}{for i in range(8){let v=packed_set(i,i);};'
+         b'print(cell(0));print(packed_copy(1,0,8));print(packed_word(1));'
+         b'print(packed_copy(0,1,8));print(cell(0));print(packed_copy(33554432,33554432,0));'
+         b'print(packed_set(33554431,255));print(packed_get(33554431))}', 0, (),
+         b"506097522914230528\n8\n506097522914230528\n8\n506097522914230528\n0\n255\n255\n"),
+        (b'fn main()->unit needs{stdout}{print(count_ones(18446744073709551615));'
+         b'print(count_ones(0));print(count_ones(129));print(trailing_zeros(0));'
+         b'print(leading_zeros(1))}', 0, (), b"64\n0\n2\n64\n63\n"),
     ]
+    for call in ["packed_get(33554432)", "packed_set(33554432,0)", "packed_set(0,256)",
+                 "packed_word(33554425)", "packed_copy(0,33554432,1)",
+                 "packed_copy(18446744073709551615,0,2)", "packed_copy(0,0,18446744073709551615)"]:
+        cases.append((f"fn main()->unit needs{{native}}{{let v={call};}}".encode(), 2))
     # Fill the snapshot arena exactly, then attempt one additional terminator.
     for tail, status in [(b'process_exit(bytes_remaining())', 0),
                          (b'let v=bytes_from_cells(0,0);', 2)]:

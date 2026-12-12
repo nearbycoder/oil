@@ -108,10 +108,32 @@ fn darwin_snapshots() -> unit needs { native, args, stdout } {
     builtin("bytes_remaining", 0, 1, 1, "", "0940a0d20a6b69f80010a0d200000acb")
 }
 
+// The packed view aliases all 32 MiB of the cell workspace. Validate a
+// byte, an eight-byte unaligned word or a destination/value pair first.
+fn darwin_packed() -> unit needs { native, args, stdout } {
+    let byte = builtin_type("packed_get", 1, 1, 1, pc());
+    code("e00340f90240a0d21f0002eb62000054006b6038c0035fd6");
+    jump(cell(44), false);
+    let wide = builtin_type("packed_word", 1, 1, 1, pc());
+    code("e00340f90240a0d2422000d11f0002eb68000054006b60f8c0035fd6");
+    jump(cell(44), false);
+    let store = builtin_type("packed_set", 11, 1, 1, pc());
+    code("e10b40f9e00340f90240a0d23f0002eba20000541f0004f162000054006b2138c0035fd6");
+    jump(cell(44), false);
+    // Copy backward when dest - start < count, forward otherwise.
+    // Check both indices against the remaining space before adding x24.
+    let copy = builtin_type("packed_copy", 111, 1, 1, pc());
+    code("e01340f9e10b40f9e20340f90340a0d2630002ebe30200541f0003eba80200543f0003eb68020054");
+    code("e30318aa6400008b6100018be00302aaa20100b4850001cbbf0002ebc2000054");
+    code("420400d12368623883682238a2ffffb5050000142314403883140038420400f1a1ffff54c0035fd6");
+    jump(cell(44), false)
+}
+
 fn darwin_runtime() -> unit needs { native, args, stdout } {
     darwin_entry();
     darwin_write();
     darwin_cells();
+    darwin_packed();
     darwin_snapshots();
     darwin_read_byte();
     darwin_read_cells();
@@ -138,6 +160,7 @@ fn darwin_runtime() -> unit needs { native, args, stdout } {
     inline_builtin("wrap_mul", 11, 1, 0);
     inline_builtin("sat_add", 11, 1, 0);
     inline_builtin("sat_sub", 11, 1, 0);
+    builtin("count_ones", 1, 1, 0, "", "0000679e0058200e00b8310e003c010e");
     inline_builtin("leading_zeros", 1, 1, 0);
     inline_builtin("trailing_zeros", 1, 1, 0)
 }
