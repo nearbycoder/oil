@@ -4716,6 +4716,16 @@ fn overlapping_write(name: u64) -> bool needs { native } {
     } }
 }
 
+// The last decoded length belongs to this argument only if its entire
+// token range is one string literal surrounded by grouping parentheses.
+fn literal_operand(first: u64, end: u64) -> bool needs { native } {
+    let n = sub(end, first);
+    first < end && n % 2 == 1 && kind(add(first, n / 2)) == 3 &&
+        fold i in range(n / 2) with grouped = true {
+            grouped && is_at(add(first, i), "(") && is_at(sub(sub(end, 1), i), ")")
+        }
+}
+
 // Reserve MAX for unknown scalar operands. Keep a known out-of-bounds
 // address distinct even when the source literal itself is MAX.
 fn span_operand(t: u64) -> u64 needs { native } {
@@ -4723,8 +4733,7 @@ fn span_operand(t: u64) -> u64 needs { native } {
         if t == 1 && cell(17) == cell(18) {
             if cell(17) <= 33554432 { cell(17) } else { 33554433 }
         } else {
-            let first = add(f(2), 2);
-            if t == 3 && cursor() == add(first, 1) && kind(first) == 3 {
+            if t == 3 && f(4) == 0 && literal_operand(add(f(2), 2), cursor()) {
                 cell(1718796)
             } else { 18446744073709551615 }
         }
