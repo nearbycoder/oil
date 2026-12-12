@@ -61,4 +61,22 @@ for bad in [b"\xff", b"\xc0\x80", b"\xf0\x90", b"\xed\xa0\x80", b"\xf4\x90\x80\x
     assert text == "�" * len(bad) + "😀\x07" + "�" * len(bad)
 text = ("a" * 65534 + "🚀" + "\t" * 32768)
 assert docs(("// " + text + "\nexport fn long()->unit{}").encode())["functions"][0]["doc"] == text
+for flags, expected_names in [
+    (("--effect", "stdout", "--all"), ["show"]),
+    (("--all", "--name", "choose"), ["choose"]),
+    (("--prefix", "cho"), ["choose"]),
+    (("--name", "show"), []),
+    (("--name", "Chosen"), [])
+]:
+    found = docs(source, *flags)
+    assert [f["name"] for f in found["functions"]] == expected_names
+    assert found["matched"] == len(expected_names)
+assert docs(b"", "--prefix", "ascii_", "--", "lib/ascii.oil")["matched"] == 12
+for flags, reason in [
+    (("--all", "--all"), "duplicate_option"),
+    (("--prefix", "n", "--name", "n"), "duplicate_selector"),
+    (("--name",), "expected_identifier"),
+    (("--effect", "-"), "expected_identifier")
+]:
+    assert docs(b"", *flags, status=2)["error"]["code"] == reason
 print(f"Verified odoc on {command[-1]}")
