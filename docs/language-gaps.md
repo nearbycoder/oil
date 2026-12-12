@@ -9,18 +9,18 @@ which types, fields, effects and branches are missing.
 
 The [original assessment](https://github.com/nearbycoder/oil/tree/7f9f3da90a5c30565fbdd03814a6da274a0c41b7)
 found seven disagreements in thirteen small checker probes. The current
-compilers disagree on two. Agreement includes five joint rejections, so
+compilers agree on all thirteen and an additional enum case. Five are joint rejections, so
 the count measures consistency alone.
 
 | Phase | Working now | Next acceptance test |
 |---|---|---|
-| 1. Common language | [Sibling imports](../bootstrap/tests/imports/), [forward calls](../bootstrap/tests/forward/), [integer ranges](../bootstrap/tests/ranges/) and `while` across the reference and Linux compilers | Run the same record constructor and field access on all three. |
-| 2. Types and failures | [Fallible bindings](../bootstrap/tests/try/) and a [port validator](../bootstrap/examples/checked-config/) that reports the failing byte | Return the maximum unsigned value in a result, then support typed variants and exhaustive matches. |
-| 3. Memory | [Scoped loans](../bootstrap/lib/regions/), [aligned arenas](../bootstrap/lib/arena/) and [packed vectors](../bootstrap/lib/collections/) | Detect an escaped loan statically. Today region checks run at runtime and vector handles must be discarded before arena reuse. |
-| 4. Effects | [Two services](../bootstrap/tests/services/), [first-success races](../bootstrap/lib/effect/) and [cooperative workers](../bootstrap/examples/workers/) | Cancel a blocked operation without stopping unrelated tasks. Blocking I/O can still stall the scheduler. |
-| 5. Platforms | [Wasm](../bootstrap/targets/wasm/) resolves forward calls, [Windows](../bootstrap/targets/windows/) reuses local slots and [macOS](../bootstrap/targets/macos/) supports more byte I/O | Run the same CLI on physical Windows and macOS hosts. Wine and Mach-O validation cover different parts of that test. |
-| 6. Developer tools | [Locked offline packages](../bootstrap/tools/opack/), [rename plans](../bootstrap/tools/oindex/), formatting, linting and API documentation | Feed the same resolved project to the checker and editor, with cached incremental updates. |
-| 7. Performance | [Compiler scaling](../bench/language/), [scalar code generation](../bootstrap/tests/optim/) and [tool comparisons](../bench/README.md) | Reduce the [19.5% to 24.7% time cost](../bench/language/#declaration-order) of putting callers first and measure real-world rebuilds. |
+| 1. Common language | [Records and multi-file tests](../bootstrap/tests/records/), [forward calls](../bootstrap/tests/forward/), ranges and loops on Linux and the reference compiler | Keep nominal types intact across modules with private names and aliases. |
+| 2. Types and failures | [Exhaustive matches](../examples/variants.oil), [full-width results](../bootstrap/tests/try/) and [checked signed arithmetic](../bootstrap/lib/int/) | Pass a record as an enum payload and infer the error type in a generic result. |
+| 3. Memory | [Generational ownership](../bootstrap/lib/owned/), scoped shared and exclusive loans and packed vectors | Reject an escaped loan at compile time. The library currently checks at runtime. |
+| 4. Effects | [Two services](../bootstrap/tests/services/) and [cancellation, timers and backpressure](../bootstrap/lib/reactor/) on Unix streams | Keep multiple accepted clients productive when one blocks writes. |
+| 5. Platforms | [Wasm](../bootstrap/targets/wasm/) and [Windows](../bootstrap/targets/windows/) check ranges, forward calls and fallible bindings | Port the nominal types and full-width result ABI, then verify on physical Windows and macOS. |
+| 6. Developer tools | [Locked offline packages](../bootstrap/tools/opack/), [rename plans](../bootstrap/tools/oindex/), formatting, linting and API documentation for records | Extend these tools to enum arms, test renames across module boundaries and provide an editor server. |
+| 7. Performance | [Measured build times](../bench/language/) and [native command comparisons](../bench/README.md) | Reduce the remaining 4.5% to 9.2% caller-first overhead. Measure native ARM64 compile latency. |
 
 ## Two compilers, different contracts
 
@@ -37,7 +37,8 @@ program here passed checking only.
 
 | Probe | Reference | x64 | arm64 |
 |---|---|---|---|
-| Record | Accept | Reject | Reject |
+| Enum | Accept | Accept | Accept |
+| Record | Accept | Accept | Accept |
 | Sibling import | Accept | Accept | Accept |
 | Forward call | Accept | Accept | Accept |
 | Direct recursion | Reject | Reject | Reject |
@@ -46,7 +47,7 @@ program here passed checking only.
 | Unguarded division | Reject | Reject | Reject |
 | Undeclared stdout | Reject | Reject | Reject |
 | While loop | Accept | Accept | Accept |
-| Full-width success | Accept | Reject | Reject |
+| Full-width success | Accept | Accept | Accept |
 | Try binding | Accept | Accept | Accept |
 | Signed integer | Reject | Reject | Reject |
 | Float | Reject | Reject | Reject |
@@ -62,11 +63,10 @@ fn identity(x: u64) -> result { ok(x) }
 fn main() -> unit {}
 ```
 
-The seed needs proof that the value fits 63 bits because the other bit
-stores the result tag. Masking the value silently changes the answer.
-A separate tag plus a full-width payload should preserve all values,
-including `18446744073709551615`. Keep the existing compact representation
-when a smaller range is proven and the layout is private.
+Both Linux seeds use a separate tag and preserve all 64 bits of
+`18446744073709551615`, including through fallible bindings, folds and
+handlers. The standalone Wasm and Windows generators still use a 63-bit
+payload. A call that relies on a smaller bound must establish it.
 
 ## What to borrow
 
@@ -89,9 +89,9 @@ release test. The examples name observable behavior, independent of syntax.
 |---|---|---|
 | One language | Linux shares a parser and checker between CPUs. Wasm and Windows have separate subsets. | Define one grammar, typed representation and capability table. Run the same success and rejection corpus across targets, with an explicit diagnostic for unavailable OS features. |
 | Modules | Both compilers resolve sibling imports and forward calls in one shared namespace. | Add visibility and module aliases. Allow two modules to each define a private `parse` and compile identically when input order changes. |
-| Records and variants | The reference compiler has immutable numeric and boolean records. The seed has a built-in two-arm result match. | Add named fields, nested records, tuples, tagged unions, destructuring and exhaustive matching. Add an event variant and report every incomplete handler. |
+| Records and variants | Linux and the reference compiler support immutable scalar records, enums and exhaustive matches. | Add nested records, tuples, multi-field variants and destructuring. Add an event variant and report every incomplete handler. |
 | Generics and errors | Successes and errors carry numbers. Both compilers have `try`. | Support type parameters, optional values, typed success and error payloads, propagation and constrained generic functions. A decoder should return a record or a named error with a byte offset. |
-| Numbers and binary layout | The seed names `u64`, `bool`, `unit`, `bytes`, `slice` and `result`. There is a [fixed-point library](../bootstrap/lib/fixed/). | Add fixed-width signed and unsigned integers, floats, checked casts, arrays, alignment, endianness and explicit overflow policy. Decode a signed image offset and reject a narrowing conversion that loses data. Define NaN and rounding behavior separately. |
+| Numbers and binary layout | The seed names `u64`, `bool`, `unit`, `bytes`, `slice` and `result`. Libraries provide [fixed point](../bootstrap/lib/fixed/) and [signed operations](../bootstrap/lib/int/). | Add fixed-width signed and unsigned integers, floats, checked casts, arrays, alignment, endianness and explicit overflow policy. Decode a signed image offset and reject a narrowing conversion that loses data. Define NaN and rounding behavior separately. |
 | Functions and control flow | Direct calls, immutable bindings, loops, folds and static effect handlers work. Recursive cycles are rejected. | Add typed function values, safe captures, controlled local updates, early exit and an explicit recursion policy. Pass a callback through a widget without losing its effect requirements or capturing expired memory. |
 | Memory and lifetimes | Checked byte views, [bounded arenas](../bootstrap/lib/arena/), packed storage and [collections](../bootstrap/lib/collections/) work. Callers coordinate workspace offsets. | Introduce typed slices, unique mutable access, owned buffers, explicit allocators, safe arena reset and cleanup on every exit. Reject a return of a borrowed local and access after reset. Test allocation failure without aborting the caller. |
 | Effects and resources | [Deferred plans](../bootstrap/lib/effect/) resolve statically, run synchronously and use one or two positional services and a numeric result. | Allow typed service sets, typed failures, scoped acquisition and release, cancellation and deadlines. Reject an omitted service at compile time and release a file exactly once on success, failure or cancellation. |
@@ -115,11 +115,11 @@ release test. The examples name observable behavior, independent of syntax.
 ## Recommended sequence
 
 1. **Agree on one program.** Collect declarations before checking bodies.
-   Port records into the seed and support private module names. Keep
+   Port nominal types to the standalone Wasm generator and support private module names. Keep
    negative tests for cycles, field types, arithmetic and effects. Preserve
    byte-identical self-rebuilds on both Linux targets.
-2. **Make invalid application states hard to express.** Add tagged variants,
-   exhaustive matching, generic results, optionals and full-width payloads.
+2. **Make invalid application states hard to express.** Add generic results,
+   optionals and record payloads for tagged variants.
    Convert one Notes operation from numeric codes to a typed response.
 3. **Make storage and callbacks safe.** Add the numeric widths, typed arrays,
    borrowing and scoped cleanup needed for a typed event and pixel buffer.
