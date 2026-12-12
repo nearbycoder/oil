@@ -168,7 +168,8 @@ fn x64_operands(op: u64, arg: u64) -> u64 needs { native } {
     if op == 15 {
         let second = packed_get(arg);
         if second >= 128 && second < 144 { 6 } else { // Jcc rel32
-            if (second >= 144 && second < 160) || second == 68 || second == 175 ||
+            let cmov = second == 67 || second == 68; // cmovae (array_set) or cmove
+            if (second >= 144 && second < 160) || cmov || second == 175 ||
                 second == 182 || second == 188 || second == 189 {
                 wrap_add(2, modrm_size(wrap_add(arg, 1)))
             } else { 0 }

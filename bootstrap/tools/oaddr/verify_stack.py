@@ -389,6 +389,46 @@ def verify_neighbors(query, target, exe, side, path, rows, base=None):
 
 
 ARRAY_GET = Path("tools/oaddr/fixtures/array_get.oil")
+ARRAY_SET = Path("tools/oaddr/fixtures/array_set.oil")
+SET_OUTPUT = b"I20\nI42\n18446744073709551615\n42\n7\n"
+
+
+def verify_array_windows(query, target, exe, side, row, pc, code, returns):
+    """Check every byte between two flanking instructions, including non-call returns."""
+    start, end, name, loc = row
+    line, column = map(int, loc.rsplit(":", 2)[1:])
+    args = ["--image", exe, "--json", "--neighbors"]
+    bias = 0
+    if target == "macos-arm64":
+        bias = 0x10009c000
+        args += ["--load-address", hex(bias)]
+    instructions = []
+    for raw in code:
+        limit = pc + len(raw)//2
+        instructions.append(dict(address=hex(bias+pc), end=hex(bias+limit), bytes=raw, call=limit in returns))
+        pc = limit
+    windows = {}
+    for prev, ins, following in zip(instructions, instructions[1:], instructions[2:]):
+        for pc in range(int(ins["address"], 16), int(ins["end"], 16)):
+            windows[pc] = dict(previous=prev, current=ins, next=following)
+
+    # Each PC and its paired saved return must select the same byte.
+    stack = "".join(f"pc {pc}\nreturn {pc+1}\n" for pc in windows).encode()
+    report = json.loads(query(*args, "--stack", "-", side, data=stack))
+    pcs = json.loads(query(*args, side, *map(hex, windows)))["frames"]
+    assert len(report["frames"]) == 2 * len(pcs) == 2 * len(windows)
+    assert report["loadAddress"] == hex(bias if target == "macos-arm64" else 0x400000)
+    for i, (pc, window) in enumerate(windows.items()):
+        frame = pcs[i]
+        assert frame["index"] == i and frame["kind"] == "pc" and frame["address"] == frame["lookup"] == hex(pc)
+        assert frame["instructions"] == window, frame
+        assert frame["function"] == name and frame["statement"]
+        assert (frame["location"]["line"], frame["location"]["column"]) == (line, column)
+        assert (frame["rangeStart"], frame["rangeEnd"]) == (hex(bias+start), hex(bias+end))
+        current, saved = report["frames"][2*i:2*i+2]
+        assert current == dict(frame, index=2*i)
+        assert saved == dict(frame, index=2*i+1, kind="return", address=hex(pc+1),
+                             callReturn=pc + 1 - bias in returns)
 
 
 def verify_array_get(query, target, exe, side, rows):
@@ -396,14 +436,9 @@ def verify_array_get(query, target, exe, side, rows):
     funcs, lines = rows
     image = exe.read_bytes()
     last, = [pc for pc, _, name, _ in funcs if name == "last"]
-    args = ["--image", exe, "--json", "--neighbors"]
-    bias = 0
-    if target == "macos-arm64":
-        bias = 0x10009c000
-        args += ["--load-address", hex(bias)]
     for name, line, n in [("hit", 4, 8), ("miss", 8, 1)]:
-        (start, end), = [(a, b) for a, b, fn, loc in lines
-                         if fn == name and loc == f"{ARRAY_GET}:{line}:5"]
+        row, = [r for r in lines if r[2:] == (name, f"{ARRAY_GET}:{line}:5")]
+        start, end = row[:2]
         direct = name == "hit"
         # Include the instruction before the call and the first epilogue
         # instruction so even the outermost windows have both neighbors.
@@ -427,37 +462,122 @@ def verify_array_get(query, target, exe, side, rows):
             assert opcode == ("ffd0" if target == "linux-x64" else "00003fd6")
 
         pc = call - len(before)//2
-        instructions = []
-        for raw in [before, opcode, *read, after]:
-            assert image.startswith(bytes.fromhex(raw), image_offset(target, pc))
-            limit = pc + len(raw)//2
-            instructions.append(dict(address=hex(bias+pc), end=hex(bias+limit), bytes=raw, call=pc == call))
-            pc = limit
-        windows = {}
-        for prev, ins, following in zip(instructions, instructions[1:], instructions[2:]):
-            for pc in range(int(ins["address"], 16), int(ins["end"], 16)):
-                windows[pc] = dict(previous=prev, current=ins, next=following)
-
-        # Each PC and its paired saved return must select the same byte.
-        stack = "".join(f"pc {pc}\nreturn {pc+1}\n" for pc in windows).encode()
-        report = json.loads(query(*args, "--stack", "-", side, data=stack))
-        pcs = json.loads(query(*args, side, *map(hex, windows)))["frames"]
-        assert len(report["frames"]) == 2 * len(pcs) == 2 * len(windows)
-        for i, (pc, window) in enumerate(windows.items()):
-            frame = pcs[i]
-            assert frame["kind"] == "pc" and frame["address"] == frame["lookup"] == hex(pc)
-            assert frame["instructions"] == window, frame
-            assert frame["function"] == name and frame["location"]["line"] == line
-            current, saved = report["frames"][2*i:2*i+2]
-            assert current == dict(frame, index=2*i)
-            assert saved == dict(frame, index=2*i+1, kind="return", address=hex(pc+1),
-                                 callReturn=pc+1 == bias+resume)
+        code = [before, opcode, *read, after]
+        assert image.startswith(bytes.fromhex("".join(code)), image_offset(target, pc))
+        verify_array_windows(query, target, exe, side, row, pc, code, {resume})
     print(f"{target} verified array_get neighbors across direct and callback returns")
+
+
+def verify_array_set(query, target, exe, side, rows):
+    """Follow both updates through the callback, conditional store and tagged result call."""
+    funcs, lines = rows
+    image = exe.read_bytes()
+    entries = {name: start for start, _, name, _ in funcs}
+    x64 = target == "linux-x64"
+
+    def statement(name, line):
+        row, = [r for r in lines if r[2:] == (name, f"{ARRAY_SET}:{line}:5")]
+        return row
+
+    # Recover the index, test it before scaling, skip only the store on a miss,
+    # restore seven payload words around the tag, then select the error index.
+    store_op = "4a8904dc" if x64 else "e06b28f8"
+    if x64:
+        update = ["415b", "31c9", "4983fb07", "0f93c1", "7304", store_op,
+                  "415a", "4159", "4158", "5f", "5e", "5a", "58", "490f43c3"]
+    else:
+        update = ["e80741f8", "1f1d00f1", "e1379f9a", "62000054", "08ed7cd3", store_op,
+                  "e70741f8", "e60741f8", "e50741f8", "e40741f8", "e30741f8", "e20741f8",
+                  "e00741f8", "0021809a"]
+
+    callers = []
+    for line, far in [(20, False), (22, True)]:
+        row = statement("edit", line)
+        start, end = row[:2]
+        # The callback, first array and tagged hit occupy exactly 16 slots.
+        # The second receiver and its result therefore need far frame accesses.
+        if x64:
+            # Each projection reloads all seven words. Only element six
+            # is already in rax, so the other projections add a mov.
+            slot = 7 if far else 4
+            load = [slot, 1] * 6 + [slot, 1, 1, 1, 1, 2, 2]
+            receiver = load + [1, 1, 1, 1, 1, 2, 2]
+            index = load + ([3] if far else []) + [1, 5, 4, 1]
+            replacement = load + ([] if far else [3]) + [1, 5, 4, 1, 4, 2, 4]
+            result = [2, 2, 2, 1, 1, 1, 1, 1, 5, 4, slot] + [3, slot] * 7
+            widths = [slot, *receiver, *index, *replacement, *(len(op)//2 for op in update), *result, slot]
+            first = ["488b8548ffffff"] if far else ["488b45c0"]
+            last = ["48898508ffffff"] if far else ["48894580"]
+        else:
+            widths = [4] * ((end-start)//4 + 2)
+            first = ["a9c305d1", "200140f9"] if far else ["a00358f8"]
+            last = ["a9c307d1", "200100f9"] if far else ["a00310f8"]
+
+        pc = start - widths[0]
+        code, returns, destinations = [], [], []
+        for width in widths:
+            off = image_offset(target, pc)
+            raw = image[off:off+width]
+            code.append(raw.hex())
+            if code[-1] == ("ffd0" if x64 else "00003fd6"):
+                assert code[-2] == ("488b4510" if x64 else "a00b40f9")
+                destinations.append("scale")
+                returns.append(pc + width)
+            elif (raw[0] == 0xe8 if x64 else raw[3] >> 2 == 37):
+                assert width == (5 if x64 else 4)
+                destinations.append(call_target(target, image, pc))
+                returns.append(pc + width)
+            pc += width
+        assert pc == end + widths[-1]
+        assert destinations == [entries["index"], entries["replacement"], "scale", entries["mirror_last"]]
+        assert code[1:1+len(first)] == first and code[-1-len(last):-1] == last
+        at = code.index(update[0])
+        assert code[at:at+len(update)] == update
+        verify_array_windows(query, target, exe, side, row, start-widths[0], code, returns)
+        callers.append((line, returns[-1]))
+
+    # A successful internal call makes a second copy. A miss propagates
+    # through try to the epilogue, bypassing this entire update.
+    row = statement("mirror_last", 15)
+    code = ["4159", *update, "c9"] if x64 else ["e60741f8", *update, "bf030091"]
+    epilogue = 2 if x64 else 12
+    leave = row[1] - epilogue
+    pc = leave - sum(len(op)//2 for op in code[:-1])
+    body = bytes.fromhex("".join(code))
+    assert image.startswith(body, image_offset(target, pc))
+    verify_array_windows(query, target, exe, side, row, pc, code, set())
+
+    # Reconstruct both stacks in the helper, at the store on a hit and at
+    # the error branch of try on a miss. Use file offsets for Mach-O here.
+    main_end, = [end for _, end, name, _ in funcs if name == "main"]
+    resume = main_end - epilogue - 4  # discard the callback argument
+    assert call_target(target, image, resume - (5 if x64 else 4)) == entries["edit"]
+    store = pc + body.index(bytes.fromhex(store_op))
+    start, end = statement("mirror_last", 14)[:2]
+    test = bytes.fromhex("85c97405" if x64 else "410000b4")
+    branch = start + image[image_offset(target, start):image_offset(target, end)].index(test) + len(test)
+    jump = image_offset(target, branch)
+    distance = leave - branch
+    if x64:
+        assert unpack_from("<Bi", image, jump) == (0xe9, distance - 5)
+    else:
+        assert unpack_from("<I", image, jump)[0] == 0x14000000 | (distance // 4)
+    args = ["--image", exe, "--json", "--neighbors", "--stack", "-"]
+    if target == "macos-arm64":
+        args += ["--load-address", "0"]
+    for (line, caller), (at, source) in zip(callers, [(store, 15), (branch, 14)]):
+        stack = f"pc {at}\nreturn {caller}\nreturn {resume}\n".encode()
+        frames = json.loads(query(*args, side, data=stack))["frames"]
+        assert frames[0]["instructions"]["current"]["address"] == hex(at)
+        assert [(f["function"], f["location"]["line"], f.get("callReturn")) for f in frames] == [
+            ("mirror_last", source, None), ("edit", line, True), ("main", 29, True)]
+    print(f"{target} verified array_set neighbors across near and far updates and result returns")
 
 
 def mac_frames(tmp, host, runners, run, query, app, dep, calls):
     sys.path.insert(0, "targets/macos")
     from verify_maps import decode, signed
+    from verify_shared import execute
     bundle = tmp / "mac"
     run("targets/macos/rebuild.sh", "--maps", bundle)
     compiler = bundle / "oil-cross"
@@ -479,14 +599,26 @@ def mac_frames(tmp, host, runners, run, query, app, dep, calls):
     get, get_map = tmp / "mac-array-get", tmp / "mac-array-get.map"
     run(compiler, "build", "--map", get_map, ARRAY_GET, "-o", get)
     verify_array_get(query, "macos-arm64", get, get_map, decode(reader, get, get_map, [ARRAY_GET]))
+    put, put_map = tmp / "mac-array-set", tmp / "mac-array-set.map"
+    run(compiler, "build", "--must-use", "--strict-borrows", "--map", put_map, ARRAY_SET, "-o", put)
     darwin = tmp / "mac-reader"
     subprocess_env = dict(os.environ, OIL_SEED=str(compiler))
     run("tools/oaddr/build.sh", darwin, "macos-arm64", env=subprocess_env)
     signed(darwin)
+
+    def query_set(*args, data=b""):
+        result = query(*args, data=data)
+        if "linux-arm64" in runners:
+            p = execute(tmp, runners["linux-arm64"], darwin.read_bytes(), args=args, data=data)
+            assert (p.returncode, p.stdout, p.stderr) == (0, result, b"")
+        return result
+
+    verify_array_set(query_set, "macos-arm64", put, put_map, decode(reader, put, put_map, [ARRAY_SET]))
     if "linux-arm64" in runners:
-        from verify_shared import execute
         p = execute(tmp, runners["linux-arm64"], get.read_bytes())
         assert (p.returncode, p.stdout, p.stderr) == (0, b"42\n7\n", b"")
+        p = execute(tmp, runners["linux-arm64"], put.read_bytes())
+        assert (p.returncode, p.stdout, p.stderr) == (0, SET_OUTPUT, b"")
         # The Darwin adapter supports I/O but not Darwin fstatat.
         args = ["--stack", "-", "--image", exe, "--json", "--load-address", "0", side]
         data = f"pc {rows[0][0][0]}\nreturn {rows[1][-1][1]}\n0\n".encode()

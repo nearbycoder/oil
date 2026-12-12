@@ -1,0 +1,30 @@
+fn double(n: u64) -> u64 { wrap_mul(n, 2) }
+
+fn index(n: u64) -> u64 needs { stdout } {
+    write("I");
+    wrap_sub(n, 1)
+}
+
+fn replacement(n: u64) -> u64 needs { stdout } {
+    print(n);
+    wrap_add(n, 1)
+}
+
+fn mirror_last(r: result<[u64; 7], u64>) -> result<[u64; 7], u64> {
+    let a = try r;
+    array_set(a, 0, a[6])
+}
+
+fn edit(scale: fn(u64) -> u64) -> unit needs { stdout } {
+    let near = [10, 0, 3, 20, 5, 6, 7];
+    let hit = mirror_last(array_set(near, index(near[6]), scale(replacement(near[3]))));
+    let far = match hit { ok(a) { a } err(i) { near } };
+    let miss = mirror_last(array_set(far, index(far[1]), scale(replacement(far[6]))));
+    match miss { ok(b) { print(b[0]) } err(i) { print(i) } };
+    print(far[0]);
+    print(near[6])
+}
+
+fn main() -> unit needs { stdout } {
+    edit(double)
+}

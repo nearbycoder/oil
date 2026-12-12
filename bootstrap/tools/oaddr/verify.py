@@ -10,9 +10,9 @@ import sys
 sys.path.insert(0, "tests/targets")
 from check_elf import check_elf
 from verify_breaks import imported_batch, large_batch, pinned, reject_breaks, verify_breaks
-from verify_stack import (ARRAY_GET, CALL_SOURCE, PRIVATE_PATHS, call_target, frame_limit, invalid_requests,
-                          mac_frames, snapshot, source_options, verify_array_get, verify_frames,
-                          verify_neighbors, verify_private)
+from verify_stack import (ARRAY_GET, ARRAY_SET, CALL_SOURCE, PRIVATE_PATHS, SET_OUTPUT, call_target,
+                          frame_limit, invalid_requests, mac_frames, snapshot, source_options,
+                          verify_array_get, verify_array_set, verify_frames, verify_neighbors, verify_private)
 
 tmp = Path(sys.argv[1])
 host, other, emulator = sys.argv[2:]
@@ -226,11 +226,15 @@ for target in [host, other]:
     print(f"{target} verified same-named private functions in ordinary and reachable builds")
     exe, side = build("calls", target, calls)
     verify_neighbors(query, target, exe, side, calls, decode(target, exe, side, [calls]))
-    # The checked-in seeds predate native array_get. Both rebuilt compilers support it.
+    # The checked-in seeds predate native array_get and array_set.
     exe, side = build("array-get", target, ARRAY_GET, compare_seed=False)
     if target in runners:
         assert run(*runners[target], exe) == b"42\n7\n"
     verify_array_get(query, target, exe, side, decode(target, exe, side, [ARRAY_GET]))
+    exe, side = build("array-set", target, "--must-use", "--strict-borrows", ARRAY_SET, compare_seed=False)
+    if target in runners:
+        assert run(*runners[target], exe) == SET_OUTPUT
+    verify_array_set(query, target, exe, side, decode(target, exe, side, [ARRAY_SET]))
     exe, side = build("app", target, app)
     if target in runners:
         assert run(*runners[target], exe) == "λ42\n".encode()
