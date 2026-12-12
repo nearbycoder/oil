@@ -167,4 +167,14 @@ for old, new, added, removed in [
     assert change["breaking"] == bool(added)
     assert change["addedEffects"] == added and change["removedEffects"] == removed
     assert change["reasons"] == (["effect_added"] if added else []) + (["effect_removed"] if removed else [])
+moved, = diff(a, b, "--rename", "a", "b", status=1)["changes"]
+assert moved["kind"] == "renamed" and moved["breaking"]
+assert moved["before"]["name"] == "a" and moved["after"]["name"] == "b"
+pair = diff(a + b, b"export fn x(a:bool)->unit{} export fn y()->u64{0}",
+            "--rename", "a", "y", "--rename", "b", "x", status=1)
+assert [c["reasons"] for c in pair["changes"]] == [["return_type", "renamed"], ["parameter_count", "renamed"]]
+assert diff(a, b, "--rename", "a", "absent", status=2)["error"]["code"] == "unknown_rename"
+assert diff(a, a + b, "--rename", "a", "b", status=2)["error"]["code"] == "conflicting_rename"
+assert diff(a, b, "--rename", "a", "b", "--rename", "a", "b", status=2)["error"]["code"] == "conflicting_rename"
+assert docs(source, "--rename", "x", "y", status=2)["error"]["code"] == "expected_diff"
 print(f"Verified odoc on {command[-1]}")

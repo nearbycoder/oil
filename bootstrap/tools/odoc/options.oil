@@ -22,6 +22,16 @@ fn selector(flag: bytes) -> unit needs { native, args, stdout } {
     set(17, identifier(arg(cell(6)), 128));
     inc(6)
 }
+// A rename is explicit so equal signatures cannot silently suppress
+// unrelated removals. Keep argv positions until both versions are parsed.
+fn rename_option() -> unit needs { native, args, stdout } {
+    if cell(67) == 64 { doc_error("rename_limit") };
+    let old_size = identifier(arg(cell(6)), 3850000);
+    let new_size = identifier(arg(wrap_add(cell(6), 1)), 3850000);
+    put(3851000, cell(67), cell(6));
+    inc(67);
+    set(6, wrap_add(cell(6), 2))
+}
 fn modifier(flag: bytes) -> bool needs { native, stdout } {
     if equal(flag, "--all") { toggle(40); true } else {
         if equal(flag, "--missing") { toggle(44); true } else {
@@ -48,12 +58,15 @@ fn doc_options() -> unit needs { native, args, stdout } {
                     if equal(flag, "--name") || equal(flag, "--prefix") || equal(flag, "--effect") {
                         selector(flag)
                     } else {
-                        if equal(flag, "--search") { query_text(arg(cell(6))) } else { doc_error("usage") }
+                        if equal(flag, "--search") { query_text(arg(cell(6))) } else {
+                            if equal(flag, "--rename") { rename_option() } else { doc_error("usage") }
+                        }
                     }
                 }
             }
         }
-    }
+    };
+    if cell(67) != 0 && cell(42) == 0 { doc_error("expected_diff") }
 }
 fn in_scope(d: u64) -> bool needs { native } {
     get(d, 10) == 0 && (cell(40) != 0 || get(d, 8) == 1)

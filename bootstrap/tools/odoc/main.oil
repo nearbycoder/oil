@@ -7,6 +7,7 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
         versions();
         comments();
         pair_versions();
+        pair_renames();
         collect_changes();
         diff_json()
     } else {
