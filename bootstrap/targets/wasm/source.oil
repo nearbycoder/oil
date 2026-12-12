@@ -3,8 +3,8 @@
 // (final count during assembly), exports, active bindings, parser depth,
 // output cursor. 8..10 expression type and bounds.
 // In --runtime mode source uses 10000..272143 plus one lookahead.
-// Nominal descriptors use 275000..285239. Wasm signatures use 290000..296941
-// (2051 functions/imports plus up to 263 block types, three cells each).
+// Nominal descriptors use 275000..285239. Wasm signatures use 290000..296944
+// (2052 functions/imports plus up to 263 block types, three cells each).
 // Block descriptors use 298000..299055, including one candidate for lookup.
 // Field order or saved payload slots use 300000..304103 (eight per frame).
 // Constant lookup uses 305000..309095, name/value pairs 309096..313191
@@ -13,18 +13,19 @@
 // Plans start at 350000, code at 400000..924287.
 // Scratch locals use 925000, call graph and return bounds 935000, free local lists
 // 939200..939265 (two heads and 64 links), bindings 940000..940767, frames
-// 941000..947668, type indices 950100..952150 and local runs 954300.
+// 941000..947668, type indices 950100..952151 and local runs 954300.
 // Function and constructor lookup uses 955000..957047. Signature bounds
 // use 958000..992815 (17 pairs per source function). Function descriptors
-// use 1000000..1147671 (1024 source functions, 1024 host adapters,
-// two writers and one import). Section scratch starts at 1150000
+// use 1000000..1147743 (1024 source functions, 1024 host adapters,
+// three writers and one import). Section scratch starts at 1150000
 // (one link per token before assembly), completed module at 2000000, decoded
 // literals at 3000000. At most 262144 tokens plus EOF each take one handle
 // at 3100000 and three cells at 3363000..4149434.
 // Cell 16 requests byte memory. 17 counts literal bytes and 18 marks
-// a host-visible memory export. 19..20 identify symbolic differences,
+// a host-visible memory export. 19..20 identify symbolic differences
+// or the comparison token of a boolean expression.
 // 21..22 enable workspace and pixel memory, 23 enables the output import.
-// 24 counts source functions, 25..26 select the private output writers.
+// 24 counts source functions, 25 counts private output writers.
 // 27 selects runtime checks. 28 counts deferred plans. 29 enables the
 // snapshot arena and its private cursor. 30 tracks the innermost open
 // parenthesis while indexing a declaration. 31 is the name lookup cursor.
@@ -34,6 +35,7 @@
 // 43 counts open Wasm labels enclosing source expressions.
 // 44 counts published constants. 45..46 hold the constant expression
 // depth and current value. 47..48 hold a constant's declared bounds.
+// 49..51 list output writers in order of first use.
 // 100 enables --locations, 101 identifies a path being opened. Diagnostics
 // use 102..106 for coordinates and formatting, 128..456 for the message.
 
@@ -42,6 +44,12 @@ const CONSTANT_MASK: u64 = 2 * CONSTANT_LIMIT - 1;
 const CONSTANT_SLOTS: u64 = 305000;
 const CONSTANT_ROWS: u64 = CONSTANT_SLOTS + CONSTANT_MASK + 1;
 const CONSTANT_STACK: u64 = CONSTANT_ROWS + 2 * CONSTANT_LIMIT;
+
+// Separate Oil type IDs from the Wasm i64 representation (126).
+// DECIMAL lasts only until an infix operator or expression boundary.
+const SIGNED: u64 = 8;
+const DECIMAL: u64 = 20;
+const SIGN_BIT: u64 = 9223372036854775808;
 
 fn add(a: u64, b: u64) -> u64 { wrap_add(a, b) }
 fn sub(a: u64, b: u64) -> u64 { wrap_sub(a, b) }

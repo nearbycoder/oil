@@ -76,21 +76,22 @@ fn group_size() -> u64 { 4 }
 - Parameters, immutable `let` bindings and return values use
   [unsigned integers](#checked-ranges-and-fallible-bindings), `bool`,
   `bytes` or `result`. Private signatures and local bindings can also use
-  `slice`, [scalar options](#scalar-options), [typed results](#typed-results),
+  [signed integers](#signed-integers), `slice`, [scalar options](#scalar-options), [typed results](#typed-results),
   [records](#immutable-records) and [enums](#enums).
   Functions can return `unit`.
   Separate unit statements with semicolons. A unit `if` can omit its `else`.
 - Expressions support decimal integers, booleans, parentheses, function calls,
-  `if` with `else`, comparisons, `!`, short-circuit `&&` and `||`, bitwise
-  `&`, `^`, `|`, and unsigned `+`, `-`, `*`, `/`, `%`.
+  `if` with `else`, comparisons, `!`, short-circuit `&&` and `||`, signed
+  and unsigned `+`, `-`, `*`, `/`, `%`, and unsigned bitwise `&`, `^`, `|`.
 - `count_ones`, `leading_zeros` and `trailing_zeros` take one u64. The
   checker tracks the result in 0 through 64.
 - Arithmetic requires provable bounds. Bounds propagate across calls in
-  either declaration order. Multiplication must fit at the largest possible product.
-  Division requires a nonzero lower bound. Use `wrap_add`, `wrap_sub` or
+  either declaration order. For unsigned operands, multiplication must fit at
+  the largest possible product and division requires a nonzero lower bound.
+  Use `wrap_add`, `wrap_sub` or
   `wrap_mul` for modular arithmetic. Use `sat_add` to clamp at the unsigned
   maximum and `sat_sub` to clamp at zero. A direct `x > y` comparison
-  between bindings can prove `x - y` and `x - 1 - y` in the true branch.
+  between unsigned bindings can prove `x - y` and `x - 1 - y` in the true branch.
   The false branch of `x <= y` provides the same proof.
 - For a plain `result`, `ok(n)` and `err(code)` accept every u64 through
   18,446,744,073,709,551,615. Use `match r { ok(v) { v } err(e) { 0 } }`
@@ -98,7 +99,7 @@ fn group_size() -> u64 { 4 }
 - `for i in range(limit) { ... }` evaluates its limit once. Its body must
   return unit. The index belongs to that body. Both modes support
   [`break` and `continue`](#loop-control).
-- A `fold i in range(limit) with state = initial { ... }` carries a u64,
+- A `fold i in range(limit) with state = initial { ... }` carries a u64, i64,
   bool, option, result, slice, record or enum. Default mode requires a proved
   upper bound of 65,536 iterations for each range. The index is bounded by the range.
   The changing accumulator has no implied numeric bounds from the initializer.
@@ -154,7 +155,7 @@ those contexts. See [the bounded example](loop-control.oil).
 Declare records before functions in each file. A caller can precede the
 file that defines the record or a private helper. Both modes support up
 to 256 records and enums combined. Records have one to eight uniquely
-named unsigned integer or `bool` fields. Record names start with an uppercase ASCII
+named integer or `bool` fields. Record names start with an uppercase ASCII
 letter.
 
 ```oil
@@ -421,6 +422,48 @@ and qualified variant names remain independent. Each read compiles to the
 same instruction as the exact integer literal, even if the declared range
 is wider. Constants use no Wasm functions, locals or runtime storage.
 
+### Signed integers
+
+Both modes accept `i64` from `-9223372036854775808` through
+`9223372036854775807`. Use it on private parameters and returns, local
+bindings, fold accumulators and record fields. Each value occupies one
+Wasm i64 slot. Inclusive bounds take decimal literals with an optional
+minus sign. A call uses the declared return interval, including the full
+signed range for a plain `i64`.
+
+```oil
+fn adjust(x: i64[-500..=500], delta: i64[-20..=20]) -> i64[-520..=520] {
+    x + delta
+}
+
+fn toward_zero(x: i64) -> i64 {
+    if x < 0 { x + 1 } else { if x > 0 { x - 1 } else { 0 } }
+}
+```
+
+The [temperature program](../../tests/signed-native/temperature.oil) runs
+unchanged. A negative literal, even `-0`, is signed. A nonnegative decimal
+defaults to `u64` unless a type annotation, parameter, field, return or
+signed left operand supplies context. A bare decimal on the left can also
+take its type from the right, as in `2 * x`. An unannotated `if` can infer
+the sign of a bare decimal in either arm from the other arm. Give compound
+expressions context before the first operation, as in `let n:i64 = 1 - 2;`.
+Unsigned bindings, constants and computed values never convert implicitly.
+
+The checker proves every intermediate fits, even with `--runtime`.
+Negation must exclude the minimum. Division truncates toward zero and a
+nonzero remainder has the dividend's sign. Both `/` and `%` must exclude
+zero divisors and the minimum divided by `-1`. All six comparisons support
+the [direct guard proofs](#checked-ranges-and-fallible-bindings) below.
+One interval cannot represent a hole, so `d != 0` alone leaves an
+unrestricted signed divisor unsafe.
+
+Signed values cannot appear directly in exports, module constants,
+option, result or enum payloads, unsigned builtins or loop limits.
+Results and enums can carry a concrete record containing signed fields.
+The [native integer rules](../../tests/signed-native/) describe the same
+arithmetic and literal checks.
+
 ### Checked ranges and fallible bindings
 
 Both modes accept `u8`, `u16` and `u32` on parameters, returns, typed
@@ -589,9 +632,10 @@ CRUDE_GALLERY=1 ./verify.sh
 ## Host output
 
 Use `write(value)` or `print(value)` with `needs { stdout }`. They
-accept bytes or an unsigned integer in decimal. Only `print` appends
+accept bytes or a signed or unsigned integer in decimal. Only `print` appends
 a line feed. The [example](output.oil) runs unchanged as native Oil.
-The module contains a single private writer per output type it uses.
+The signed writer emits a minus sign when needed and passes the magnitude
+to the shared unsigned decimal writer, including for the minimum `i64`.
 These internal functions do not count against the source function limit.
 
 ```sh
@@ -822,6 +866,15 @@ It also covers [both result ABIs](verify-wide.mjs),
 [forward calls and cycles](verify-forward.mjs), signed LEB128 boundaries,
 long names and sections, scope, type and arithmetic errors, resource limits
 and file creation.
+
+The [signed checks](verify-signed.mjs) run the [native oracle](../../tests/signed-native/verify.py)
+in batches that fit the source limits. They compare decimal output with
+Python and native Oil, check rejection messages and offsets, and rebuild
+the [Wasm compiler](../../examples/wasm-compiler/) to compare its output
+with the Linux generators. Wasm sends output directly to the host in
+the native capture example. Only runtime mode runs its one-trip `while`
+and the 513-function native capacity case. Both modes test their own last
+parameter and return bounds.
 
 The [WebAssembly binary format](https://www.w3.org/TR/wasm-core/#binary-format)
 defines the sections and integer encodings used by this generator.

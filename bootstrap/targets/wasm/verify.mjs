@@ -11,6 +11,7 @@ import { bytesTests } from "./verify-bytes.mjs";
 import { libraryTests } from "./verify-library.mjs";
 import { forwardTests } from "./verify-forward.mjs";
 import { rangeTests } from "./verify-ranges.mjs";
+import { signedTests } from "./verify-signed.mjs";
 import { constantTests } from "./verify-const.mjs";
 import { loopControlTests } from "./verify-loop-control.mjs";
 import { recordTests } from "./verify-records.mjs";
@@ -77,7 +78,8 @@ function reject(source, message, args = []) {
     run(command, source, args, 2).stderr.toString(),
   );
   if (guest.length) assert.equal(diagnostics[0], diagnostics[1]);
-  assert.match(diagnostics[0], message);
+  if (typeof message === "string") assert.equal(diagnostics[0], message);
+  else assert.match(diagnostics[0], message);
   rejected++;
 }
 
@@ -94,6 +96,7 @@ memoryTests(compile, reject);
 libraryTests(compile, run, runners, join(tmp, "expected-lib"));
 forwardTests(compile, reject);
 rangeTests(compile, reject, join(tmp, "timing"));
+signedTests(compile, reject, tmp);
 constantTests(compile, reject, tmp);
 loopControlTests(compile, reject, tmp);
 recordTests(compile, reject);

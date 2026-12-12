@@ -121,7 +121,25 @@ fn endpoint(limit: u64) -> u64 needs { native } {
     n
 }
 
-// Wasm i64 (126) represents u64. Canonical i32 (127) represents bool.
+fn integer_type(t: u64) -> bool { t == 126 || t == SIGNED }
+
+// Flip the sign bit for bounds only. MIN..MAX then uses the same ordered
+// keys as 0..MAX_U64, including for joins, range checks and guard cuts.
+fn signed_literal(t: u64, n: u64, negative: bool) -> u64 needs { native } {
+    require(n <= (if negative { SIGN_BIT } else { sub(SIGN_BIT, 1) }),
+            "i64 literal out of range", pos(t));
+    if negative { sub(SIGN_BIT, n) } else { add(SIGN_BIT, n) }
+}
+
+fn signed_decimal(negative: bool) -> u64 needs { native } {
+    let t = cursor();
+    must(kind(t) == 2, "expected i64 decimal literal");
+    inc(2);
+    signed_literal(t, number(t), negative)
+}
+
+// Only unrestricted payload types belong here. Signed integers and
+// narrow unsigned types are recognized separately by type_name.
 fn scalar_type() -> u64 needs { native } {
     if eat("u64") { 126 } else {
         if eat("bool") { 127 } else {
@@ -175,15 +193,17 @@ fn type_name(bounds: u64) -> u64 needs { native } {
     let limit = narrow_limit();
     set(bounds, 0);
     put(bounds, 1, limit);
-    let scalar = if limit != max_u64() { inc(2); 126 } else { scalar_type() };
+    let scalar = if eat("i64") { SIGNED } else {
+        if limit != max_u64() { inc(2); 126 } else { scalar_type() }
+    };
     if scalar != 0 {
-        if scalar == 126 && eat("[") {
-            let lo = endpoint(limit);
+        if integer_type(scalar) && eat("[") {
+            let lo = if scalar == SIGNED { signed_decimal(eat("-")) } else { endpoint(limit) };
             let dots = pos(cursor());
             must(eat(".") && eat(".") && eat("=") &&
                 pos(sub(cursor(), 1)) == add(dots, 2), "expected ..=");
             let high = pos(cursor());
-            let hi = endpoint(limit);
+            let hi = if scalar == SIGNED { signed_decimal(eat("-")) } else { endpoint(limit) };
             require(lo <= hi, "empty integer range", high);
             need("]");
             set(bounds, lo);
@@ -291,7 +311,8 @@ fn nominal_declaration() -> unit needs { native } {
             if words > get(t, 2) { put(t, 2, words) }
         } else {
             need(":");
-            must(at_word("u64") || at_word("bool") || narrow_limit() != max_u64(), "expected scalar field");
+            must(at_word("u64") || at_word("i64") || at_word("bool") ||
+                 narrow_limit() != max_u64(), "expected scalar field");
             put(f, 1, type_name(add(f, 2)))
         };
         put(t, 3, add(i, 1));
@@ -470,8 +491,8 @@ fn arity(opcode: u64) -> u64 {
 }
 
 // Explicit continuations bound the compiler's own stack independently
-// of input. Slot 12 carries the expected type for constructors in value
-// positions. Conditions, match subjects and unannotated lets start fresh.
+// of input. Slot 12 carries the expected type for constructors and
+// literals. Conditions, match subjects and unannotated lets start fresh.
 fn parser_frame(depth: u64) -> u64 { add(941000, mul(depth, 13)) }
 fn frame() -> u64 needs { native } { parser_frame(cell(6)) }
 fn field(i: u64) -> u64 needs { native } { get(frame(), i) }
@@ -570,7 +591,7 @@ fn capabilities() -> u64 needs { native } {
 fn function_number(d: u64) -> u64 { sub(d, descriptor(0)) / 72 }
 
 // Each source function has 16 parameter pairs followed by one return
-// pair. Unrestricted and non-u64 types use the full unsigned interval.
+// pair. Unrestricted types use the full interval of ordered keys.
 fn signature_bounds(d: u64, i: u64) -> u64 {
     if is_nominal(d) { add(member(d, i), 2) } else {
         add(958000, add(mul(function_number(d), 34), mul(i, 2)))
@@ -698,9 +719,12 @@ fn header() -> unit needs { native } {
         let bounds = signature_bounds(d, cell(5));
         let at = pos(cursor());
         let t = type_name(bounds);
-        if t == 126 { value(t, cell(bounds), get(bounds, 1)) } else { unknown(t) };
+        if integer_type(t) { value(t, cell(bounds), get(bounds, 1)) } else { unknown(t) };
         must(cell(8) != 64, "unit argument");
-        if visible { check_export(t, at) };
+        if visible {
+            must(t != SIGNED, "export requires scalar parameters");
+            check_export(t, at)
+        };
         let b = bind(param);
         if visible && t == 3 { check_span(local_slot(b, 0)) };
         if visible && (t == 127 || (t == 5 && cell(33) != 0)) {
@@ -715,7 +739,10 @@ fn header() -> unit needs { native } {
     need("->");
     let result_at = pos(cursor());
     put(d, 2, type_name(signature_bounds(d, 16)));
-    if visible { check_export(get(d, 2), result_at) };
+    if visible {
+        must(get(d, 2) != SIGNED, "export requires scalar return");
+        check_export(get(d, 2), result_at)
+    };
     require(!entry || (!visible && cell(5) == 0 && get(d, 2) == 64),
             "expected fn main() -> unit", pos(name));
     if visible && get(d, 2) == 3 { set(18, 1) };
@@ -728,12 +755,14 @@ fn header() -> unit needs { native } {
 
 fn finish_function() -> unit needs { native } {
     let d = current_fn();
-    must(cell(8) == get(d, 2), "return type mismatch");
+    require(cell(8) == get(d, 2), "return type mismatch",
+            if cell(8) == SIGNED || get(d, 2) == SIGNED { pos(cell(d)) } else { pos(cursor()) });
     let bounds = signature_bounds(d, 16);
-    if restricted(bounds) {
+    if restricted(bounds) || cell(8) == SIGNED {
         require(fits_bounds(bounds), "return outside declared range", pos(cell(d)));
-        // Calls use a declared restriction. Plain returns retain their inferred interval.
-        value(126, cell(bounds), get(bounds, 1))
+        // Signed calls use the declared interval, even for a plain i64.
+        // Unrestricted u64 calls retain Wasm's inferred bounds.
+        value(cell(8), cell(bounds), get(bounds, 1))
     };
     emit(11);
     put(d, 6, sub(cell(7), get(d, 5)));
@@ -936,7 +965,7 @@ fn statements(p: u64) -> unit needs { native } {
             } else {
                 must(cell(8) != 64, "cannot bind unit");
                 must(field(3) == 0 || field(3) == cell(8), "binding type mismatch");
-                require(field(3) != 126 || fits_bounds(add(frame(), 4)),
+                require(!integer_type(field(3)) || fits_bounds(add(frame(), 4)),
                     "binding outside declared range", pos(field(2)));
                 let b = bind(field(2));
                 store_binding(b)
@@ -1175,16 +1204,26 @@ fn send_decimal(n: u64, divisor: u64) -> unit needs { native } {
     emit(80); emit(69); emit(13); emit(0); emit(11)
 }
 
-// Append at most two private writers after the user functions. Their
+// Append at most three private writers after the user functions. Their
 // indices are assigned in order of first use. Repeated writes cost a call.
 fn writer(t: u64) -> u64 needs { native } {
-    if cell(25) == 0 { set(25, t) };
-    if cell(25) == t {
-        function_index(cell(24))
-    } else {
-        set(26, t);
-        function_index(add(cell(24), 1))
-    }
+    let count = cell(25);
+    let index = fold i in range(count) with found = count {
+        if get(49, i) == t { i } else { found }
+    };
+    if index == count { put(49, index, t); inc(25) };
+    function_index(add(cell(24), index))
+}
+
+// The magnitude of MIN is 2^63. Compute it in the unsigned word and
+// reuse the decimal loop, including its single digit for zero.
+fn send_signed(n: u64) -> unit needs { native } {
+    emit(32); unsigned(n); constant(0); emit(83);
+    emit(4); emit(126);
+    emit(65); emit(45); emit(16); emit(0);
+    constant(0); emit(32); unsigned(n); emit(125);
+    emit(5); emit(32); unsigned(n); emit(11);
+    emit(16); unsigned(writer(126))
 }
 
 fn append_writer(t: u64) -> unit needs { native } {
@@ -1194,8 +1233,10 @@ fn append_writer(t: u64) -> unit needs { native } {
     put(d, 3, 1);
     put(d, 5, cell(7));
     let input = reserve(t);
-    let temp = reserve(126);
-    if t == 3 { send_span(input, temp) } else { send_decimal(input, temp) };
+    if t == SIGNED { send_signed(input) } else {
+        let temp = reserve(126);
+        if t == 3 { send_span(input, temp) } else { send_decimal(input, temp) }
+    };
     emit(11);
     put(d, 6, sub(cell(7), get(d, 5)));
     inc(3)
@@ -1525,6 +1566,7 @@ fn builtin_call(opcode: u64) -> unit needs { native } {
         value(126, 0, 0)
     };
     if formatted(opcode) {
+        if cell(8) == SIGNED { let digits = writer(126); };
         emit(16); unsigned(writer(cell(8)));
         if opcode == 18 { emit(65); emit(10); emit(16); emit(0) };
         unknown(64)
@@ -1686,6 +1728,7 @@ fn call(name: u64) -> unit needs { native } {
     save(4, if op == 0 { get(d, 3) } else { arity(op) });
     save(5, op);
     save(9, 0);
+    if op == 0 { save(10, name) };
     // Push the constructor tag below the argument before evaluating it.
     if tagged_constructor(op) { emit(65); emit(if op == 4 { 1 } else { 0 }) };
     if eat(")") {
@@ -1696,17 +1739,31 @@ fn call(name: u64) -> unit needs { native } {
     }
 }
 
-fn argument() -> unit needs { native } {
-    if field(5) == 0 {
-        let expected = field(7);
-        require(cell(8) == expected, if is_option(expected) || is_option(cell(8)) {
+fn argument_mismatch(expected: u64) -> unit needs { native } {
+    if expected == SIGNED || cell(8) == SIGNED {
+        if is_record(field(2)) {
+            require(false, "record field type mismatch", field(6))
+        } else { if expected == SIGNED {
+            require(false, "expected i64 argument", field(6))
+        } else { require(false, "invalid arguments", pos(field(10))) } }
+    } else {
+        require(false, if is_option(expected) || is_option(cell(8)) {
             "option argument mismatch"
         } else { if is_result(expected) || is_result(cell(8)) {
             "result argument mismatch"
-        } else { "argument type mismatch" } }, field(6));
-        if expected == 126 {
+        } else { "argument type mismatch" } }, field(6))
+    }
+}
+
+fn argument() -> unit needs { native } {
+    if field(5) == 0 {
+        let expected = field(7);
+        if cell(8) != expected { argument_mismatch(expected) };
+        if integer_type(expected) {
             require(fits_bounds(signature_bounds(field(2), field(8))),
-                    "argument outside declared range", field(6))
+                    if expected == SIGNED && is_record(field(2)) {
+                        "field outside declared range"
+                    } else { "argument outside declared range" }, field(6))
         }
     } else {
         let op = field(5);
@@ -1715,7 +1772,11 @@ fn argument() -> unit needs { native } {
         let expected = if op >= 34 && op <= 38 && field(3) == 0 { 6 } else {
             if op == 5 || op == 7 || ((op == 6 || op == 19 || op == 23) && field(3) == 0) { 3 } else { 126 }
         };
-        must(tagged_constructor(op) || cell(8) == expected || (formatted(op) && cell(8) == 3), "argument type mismatch");
+        if cell(8) == SIGNED && !tagged_constructor(op) {
+            require(formatted(op), "invalid arguments", pos(field(2)))
+        } else {
+            must(tagged_constructor(op) || cell(8) == expected || (formatted(op) && cell(8) == 3), "argument type mismatch")
+        };
         if field(3) == 0 {
             save(6, cell(9));
             save(7, cell(10));
@@ -1881,9 +1942,9 @@ fn project(b: u64) -> unit needs { native } {
             release_local(temp)
         }
     };
-    if scalar == 126 {
+    if integer_type(scalar) {
         let bounds = if b == 0 { add(f, 2) } else { field_bounds(b, i) };
-        value(126, cell(bounds), get(bounds, 1))
+        value(scalar, cell(bounds), get(bounds, 1))
     } else { unknown(127) }
 }
 
@@ -1947,7 +2008,7 @@ fn atom() -> unit needs { native } {
         if text {
             value(3, n / 4294967296, n / 4294967296)
         } else {
-            value(126, n, n)
+            value(if kind(t) == 2 { DECIMAL } else { 126 }, n, n)
         }
     } else {
         if eat("true") || eat("false") {
@@ -1971,6 +2032,7 @@ fn atom() -> unit needs { native } {
 
 fn prefix_value() -> unit needs { native } {
     if eat("!") {
+        save(2, 0);
         phase(4);
         expression(10, 0)
     } else {
@@ -2018,14 +2080,29 @@ fn end_loop() -> unit needs { native } {
 
 fn prefix() -> unit needs { native } {
     phase(2);
-    if eat("while") {
+    let t = cursor();
+    let negative = eat("-");
+    if negative || (field(12) == SIGNED && kind(t) == 2) {
+        if kind(cursor()) == 2 {
+            let key = signed_decimal(negative);
+            constant(key ^ SIGN_BIT);
+            value(SIGNED, key, key)
+        } else {
+            // Wasm has no integer negation instruction. Evaluate the
+            // operand once, above the zero for the pending subtraction.
+            constant(0);
+            save(2, pos(t));
+            phase(4);
+            expression(10, SIGNED)
+        }
+    } else { if eat("while") {
         must(cell(27) != 0, "while requires --runtime");
         // Reenter at the beginning of the condition on each back edge.
         begin_loop();
         save(2, cursor());
         phase(23);
         expression(1, 0)
-    } else { prefix_value() }
+    } else { prefix_value() } }
 }
 
 // A counted loop stores its limit once. Both fallthrough and continue
@@ -2137,33 +2214,34 @@ fn split_guard(bounds: u64, op: u64, n: u64, reversed: bool) -> unit needs { nat
     }
 }
 
-// Only a whole comparison proves a bound. For two bindings, slots 8..9
-// instead name the ordered pair and slot 10 selects the proving arm.
+// Only a whole comparison proves a bound. The checked operator separates
+// the exact spans, so a subtraction cannot be mistaken for a minus sign.
+// For two unsigned bindings, slots 8..9 instead name the ordered pair
+// and slot 10 selects the proving arm.
 fn guard(start: u64) -> unit needs { native } {
     save(2, 0);
     save(10, 0);
-    let projection = cursor() == add(start, 5);
-    if projection || cursor() == add(start, 3) {
-        let left_value = integer_source(start);
-        let reversed = left_value != 0;
-        let name = if reversed { add(start, 2) } else { start };
-        let origin = if reversed { left_value } else { integer_source(sub(cursor(), 1)) };
-        let op = if reversed { add(start, 1) } else { sub(cursor(), 2) };
-        if origin != 0 {
+    let op = cell(19);
+    if op != 0 && cursor() <= add(start, 6) {
+        let reversed = integer_source(start) != 0 || is_at(start, "-");
+        let name = if reversed { add(op, 1) } else { start };
+        let end = if reversed { cursor() } else { op };
+        let projection = end == add(name, 3) && is_at(add(name, 1), ".");
+        let first = if reversed { start } else { add(op, 1) };
+        let last = sub(if reversed { op } else { cursor() }, 1);
+        let negative = last == add(first, 1) && is_at(first, "-") && kind(last) == 2;
+        let origin = if last == first || negative { integer_source(last) } else { 0 };
+        if origin != 0 && (projection || end == add(name, 1)) {
             let b = lookup(name);
-            if b != 0 {
+            if b != 0 && (!projection || is_record(get(b, 1))) {
                 let t = get(b, 1);
-                if !projection && t == 126 {
-                    split_guard(add(b, 2), op, integer_value(origin), reversed)
-                };
-                if projection && is_record(t) && is_at(add(name, 1), ".") {
-                    let i = member_index(t, add(name, 2));
-                    if i < width(t) && component(t, i) == 126 {
-                        split_guard(field_bounds(b, i), op, integer_value(origin), reversed)
-                    }
-                }
+                let i = if projection { member_index(t, add(name, 2)) } else { 0 };
+                let scalar = if projection { parameter_type(t, i) } else { t };
+                let n = integer_value(origin);
+                let key = if scalar == SIGNED { signed_literal(last, n, negative) } else { n };
+                split_guard(if projection { field_bounds(b, i) } else { add(b, 2) }, op, key, reversed)
             }
-        } else { if !projection && kind(start) == 1 && kind(add(start, 2)) == 1 {
+        } else { if cursor() == add(start, 3) && kind(start) == 1 && kind(add(start, 2)) == 1 {
             let a = lookup(start);
             let b = lookup(add(start, 2));
             if a != 0 && b != 0 && a != b && get(a, 1) == 126 && get(b, 1) == 126 {
@@ -2426,9 +2504,14 @@ fn conditional(p: u64) -> unit needs { native } {
         if p == 8 {
             if eat("else") {
                 if field(2) != 0 { guard_arm(true, field(5), field(6)) };
+                // Only a bare decimal ending the then arm can take its
+                // type from the else arm. Both already use Wasm i64.
+                let last = sub(cursor(), 3);
+                save(3, if cell(8) == 126 && kind(last) == 2 &&
+                    (is_at(sub(last, 1), "{") || is_at(sub(last, 1), ";")) { last } else { 0 });
                 emit_else();
                 phase(9);
-                block(field(12))
+                block(if cell(8) == SIGNED { SIGNED } else { field(12) })
             } else {
                 must(cell(8) == 64, "missing else");
                 set(field(4), 64);
@@ -2436,6 +2519,10 @@ fn conditional(p: u64) -> unit needs { native } {
                 phase(2)
             }
         } else {
+            if field(3) != 0 && cell(8) == SIGNED {
+                let key = signed_literal(field(3), field(6), false);
+                save(5, SIGNED); save(6, key); save(7, key)
+            };
             second_arm()
         }
     }
@@ -2466,6 +2553,7 @@ fn infix() -> unit needs { native } {
     let op = key & 255;
     let rank = key / 256;
     if rank < field(1) {
+        if cell(8) == DECIMAL { set(8, 126) };
         leave()
     } else {
         save(2, op);
@@ -2473,6 +2561,7 @@ fn infix() -> unit needs { native } {
         save(4, cell(9));
         save(5, cell(10));
         save(6, pos(cursor()));
+        save(7, cursor());
         save(8, cell(19));
         save(9, cell(20));
         inc(2);
@@ -2482,7 +2571,7 @@ fn infix() -> unit needs { native } {
             if op == 1 { emit(65); emit(1); emit(5) }
         };
         phase(3);
-        expression(add(rank, 1), 0)
+        expression(add(rank, 1), if cell(8) == SIGNED { SIGNED } else { 0 })
     }
 }
 
@@ -2520,22 +2609,111 @@ fn arithmetic(op: u64) -> unit needs { native } {
     emit(op)
 }
 
+fn magnitude(key: u64) -> u64 {
+    if key < SIGN_BIT { sub(SIGN_BIT, key) } else { sub(key, SIGN_BIT) }
+}
+
+// Offsets from SIGN_BIT are magnitudes. For addition and subtraction,
+// move the ordered key only after checking the distance to the endpoint.
+fn signed_corner(op: u64, x: u64, y: u64) -> u64 needs { native } {
+    let b = magnitude(y);
+    if op == 124 || op == 125 {
+        if (op == 124) == (y < SIGN_BIT) {
+            require(x >= b, "possible i64 overflow", field(6));
+            sub(x, b)
+        } else {
+            require(x <= sub(max_u64(), b), "possible i64 overflow", field(6));
+            add(x, b)
+        }
+    } else {
+        let a = magnitude(x);
+        let negative = (x < SIGN_BIT) != (y < SIGN_BIT);
+        let limit = if negative { SIGN_BIT } else { sub(SIGN_BIT, 1) };
+        // Only multiplication can reach this point with a zero operand b.
+        if b == 0 { SIGN_BIT } else {
+            require(op != 126 || a <= limit / b, "possible i64 overflow", field(6));
+            let n = if op == 126 { mul(a, b) } else { a / b };
+            if negative { sub(SIGN_BIT, n) } else { add(SIGN_BIT, n) }
+        }
+    }
+}
+
+// Remainder has the dividend's sign. Its magnitude cannot exceed either
+// the dividend's magnitude or the largest divisor magnitude minus one.
+fn signed_remainder(a: u64, b: u64, lo: u64, hi: u64) -> unit needs { native } {
+    let divisor = magnitude(if lo < SIGN_BIT { lo } else { hi });
+    if a == b && lo == hi {
+        let r = if divisor != 0 { magnitude(a) % divisor } else { 0 };
+        let key = if a < SIGN_BIT { sub(SIGN_BIT, r) } else { add(SIGN_BIT, r) };
+        value(SIGNED, key, key)
+    } else {
+        let limit = sub(divisor, 1);
+        let low = sub(SIGN_BIT, limit);
+        let high = add(SIGN_BIT, limit);
+        value(SIGNED, if a >= SIGN_BIT { SIGN_BIT } else { if a < low { low } else { a } },
+                      if b <= SIGN_BIT { SIGN_BIT } else { if b > high { high } else { b } })
+    }
+}
+
+fn signed_arithmetic(op: u64) -> unit needs { native } {
+    let a = field(4);
+    let b = field(5);
+    let lo = cell(9);
+    let hi = cell(10);
+    let division = op == 128 || op == 130;
+    require(op <= 126 || division, "unsupported i64 operator", field(6));
+    if division {
+        require(hi < SIGN_BIT || lo > SIGN_BIT, "possible division by zero", field(6));
+        // Also reject MIN % -1, even though Wasm rem_s would return zero.
+        require(a != 0 || hi != sub(SIGN_BIT, 1), "possible i64 overflow", field(6))
+    };
+    if op == 130 {
+        signed_remainder(a, b, lo, hi)
+    } else {
+        // The divisor interval lies on one side of zero. All four
+        // operations attain their extrema at corners of the rectangle.
+        value(SIGNED, max_u64(), 0);
+        for i in range(4) {
+            let key = signed_corner(op, if i < 2 { a } else { b }, if (i & 1) == 0 { lo } else { hi });
+            if key < cell(9) { set(9, key) };
+            if key > cell(10) { set(10, key) }
+        }
+    };
+    // div_s and rem_s precede div_u and rem_u. +, - and * share opcodes.
+    emit(if division { sub(op, 1) } else { op })
+}
+
 fn apply_operator() -> unit needs { native } {
     let op = field(2);
-    require(field(3) == cell(8), "operand type mismatch", field(6));
+    if field(3) == DECIMAL {
+        if cell(8) == SIGNED {
+            let key = signed_literal(sub(field(7), 1), field(4), false);
+            save(3, SIGNED); save(4, key); save(5, key)
+        } else { save(3, 126) }
+    };
+    if field(3) == SIGNED || cell(8) == SIGNED {
+        must(field(3) == cell(8), "operator type mismatch")
+    } else {
+        require(field(3) == cell(8), "operand type mismatch", field(6))
+    };
     if op < 3 {
         if op == 2 { emit(5); emit(65); emit(0) };
         end_label();
         unknown(127)
     } else {
         if op <= 90 {
-            require((op <= 82 && cell(8) == 127) || cell(8) == 126, "expected u64 operands", field(6));
-            emit(if cell(8) == 127 { sub(op, 11) } else { op });
-            unknown(127)
+            require((op <= 82 && cell(8) == 127) || integer_type(cell(8)), "expected u64 operands", field(6));
+            emit(if cell(8) == 127 { sub(op, 11) } else {
+                if cell(8) == SIGNED && op > 82 { sub(op, 1) } else { op }
+            });
+            unknown(127);
+            if integer_type(field(3)) { set(19, field(7)) }
+        } else { if cell(8) == SIGNED {
+            signed_arithmetic(op)
         } else {
             require(cell(8) == 126, "expected u64 operands", field(6));
             arithmetic(op)
-        }
+        } }
     };
     phase(2)
 }
@@ -2548,9 +2726,17 @@ fn step() -> unit needs { native } {
     };
     if p == 3 { apply_operator() };
     if p == 4 {
-        must(cell(8) == 127, "expected bool operand");
-        emit(69);
-        unknown(127);
+        // Slot 2 holds the minus sign's byte offset, or zero for '!'.
+        if field(2) == 0 {
+            must(cell(8) == 127, "expected bool operand");
+            emit(69);
+            unknown(127)
+        } else {
+            require(cell(8) == SIGNED, "negation expects i64", field(2));
+            require(cell(9) != 0, "possible i64 overflow", field(2));
+            value(SIGNED, sub(0, cell(10)), sub(0, cell(9)));
+            emit(125)
+        };
         phase(2)
     };
     if p == 5 { need(")"); phase(2) };
@@ -2658,8 +2844,7 @@ fn compile() -> unit needs { native } {
     set(2, sub(cell(1), 1));
     set(3, cell(24));
     must(cell(4) != 0, "missing export");
-    if cell(25) != 0 { append_writer(cell(25)) };
-    if cell(26) != 0 { append_writer(cell(26)) };
+    for i in range(cell(25)) { append_writer(get(49, i)) };
     if cell(33) == 0 {
         for i in range(cell(24)) {
             let d = descriptor(i);

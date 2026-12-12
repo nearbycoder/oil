@@ -123,7 +123,7 @@ export fn probe(b:bool, r:result)->result {
     assert.equal(many.api.probe(0, 85n), 85n);
   }
 
-  // Fill all 1,024 source slots. Distinct packed adapters and two private
+  // Fill all 1,024 source slots. Distinct packed adapters and three private
   // writers coexist with the import, main and the shared result block type.
   const exports = Array.from({ length: 1023 }, (_, i) => {
     const params = Array.from(
@@ -136,7 +136,7 @@ export fn probe(b:bool, r:result)->result {
   }).join("\n");
   const trace = [];
   const full = compile(
-    exports + 'fn main()->unit needs{stdout}{write("ok ");print(42)}',
+    exports + 'fn main()->unit needs{stdout}{write("ok ");print(-1);print(42)}',
     (b) => trace.push(b),
     ["--runtime"],
   );
@@ -145,5 +145,5 @@ export fn probe(b:bool, r:result)->result {
   assert.equal(full.api.a0(-1n, ...Array(10).fill(0n)), -1n);
   assert.equal(full.api.a1022(84n, 0n, ...Array(9).fill(0)), 2128n);
   full.api.main();
-  assert.equal(Buffer.from(trace).toString(), "ok 42\n");
+  assert.equal(Buffer.from(trace).toString(), "ok -1\n42\n");
 }

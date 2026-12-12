@@ -30,6 +30,8 @@ done
 "$tmp/native-timing" > "$tmp/timing"
 python3 -IB prepare-const.py "$tmp" "$seed" "$host" > "$tmp/constants.json"
 python3 -IB prepare-wildcards.py "$tmp" "$seed" "$host" > "$tmp/wildcards.json"
+python3 -IB prepare-signed.py "$tmp" "$seed" "$host" > "$tmp/signed.json"
+node ../../examples/wasm-compiler/prepare.mjs > "$tmp/compiler.oil"
 "$seed" build ../../tests/try/bindings.oil -o "$tmp/native-try"
 "$tmp/native-try" > "$tmp/try"
 "$seed" build ../../tests/portable/typed.oil -o "$tmp/native-typed"

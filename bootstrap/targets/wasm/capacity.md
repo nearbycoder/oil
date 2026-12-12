@@ -25,9 +25,10 @@ the code buffer. Host memory, cell storage and runtime snapshots do not
 consume the literal pool.
 
 Each source function has room for inclusive bounds on all 16 parameters
-and its return type. A range annotation uses no additional Wasm local.
+and its return type. Signed and unsigned integers each use one i64 slot.
+A range annotation uses no additional Wasm local.
 The [constant evaluator](README.md#unsigned-constants) uses a separate
-stack for initializers and range endpoints, including those inside a
+stack for initializers and unsigned range endpoints, including those inside a
 function body. A reference reads a previously evaluated value, so a chain
 of 2,048 declarations adds no nesting. The [constant tests](verify-const.mjs)
 fill the constant, type and function tables together in each mode.
@@ -77,7 +78,8 @@ adapter for the [packed host interface](README.md#result-abi). Adapters
 and output writers use the function body buffer and have their own slots
 outside the source function count. `--wide-results` omits the adapters.
 [Encoding tests](verify-encoding.mjs) fill the runtime function table
-with distinct signatures alongside both writers and the output import.
+with distinct signatures alongside the byte, signed and unsigned writers
+and the output import.
 
 Build one module per scene. Pass the dependencies and a small `main`
 that calls setup and paint to the compiler in any file order. The
