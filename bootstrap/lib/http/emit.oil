@@ -92,3 +92,26 @@ fn http_finish(out: u64, body: u64) -> result needs { native } {
         }
     }
 }
+
+// Emit a dynamic header without allocating an immutable string. Validate
+// all bytes before appending even the field name.
+fn http_header_span(out: u64, name: bytes, span: u64) -> result needs { native } {
+    if !http_response_valid(out) || !http_response_separate(out, span) { err(1) } else {
+        let n = http_size(span);
+        let clean = if n > 4096 { false } else {
+            fold i in range(n) with valid = true {
+                valid && http_value_byte(http_byte(http_start(span), i))
+            }
+        };
+        if !clean { err(20) } else {
+            match http_begin_field(out, name, n) {
+                ok(size) {
+                    http_append_span(out, span);
+                    http_append_text(out, "\r\n");
+                    ok(size)
+                }
+                err(code) { err(code) }
+            }
+        }
+    }
+}

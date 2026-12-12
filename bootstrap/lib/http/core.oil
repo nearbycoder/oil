@@ -103,3 +103,17 @@ fn http_number(span: u64, hex: bool) -> result needs { native } {
         }
     }
 }
+
+// Materialize short NUL-free literals once. Use packed spans directly
+// for large or binary data to avoid repeated byte_or scans.
+fn http_text(start: u64, capacity: u64, text: bytes) -> result needs { native } {
+    let n = len(text);
+    if !http_fits(start, capacity) { err(1) } else {
+        if n > 4096 || n > capacity { err(19) } else {
+            for i in range(n) {
+                let stored = packed_set(wrap_add(start, i), byte_or(text, i, 0));
+            };
+            http_span(start, n)
+        }
+    }
+}

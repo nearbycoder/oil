@@ -27,5 +27,20 @@ fn main() -> unit needs { native } {
     let conflict = value(http_response_init(out, 409, false, false, 128));
     require_true(http_is(value(http_finish(out, empty)), "HTTP/1.1 409 Conflict\r\nContent-Length: 0\r\n\r\n"));
     let busy = value(http_response_init(out, 503, false, false, 128));
-    require_true(http_is(value(http_finish(out, empty)), "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n\r\n"))
+    require_true(http_is(value(http_finish(out, empty)), "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n\r\n"));
+    let dynamic = value(http_response_init(out, 201, true, false, 128));
+    let field = value(http_text(33554428, 4, "test"));
+    reject(http_text(33554428, 4, "extra"), 19);
+    reject(http_text(33554428, 5, "short"), 1);
+    require_true(http_is(field, "test"));
+    reject(http_header_span(out, "X", value(http_span(1024, 1))), 1);
+    for i in range(32) {
+        if i != 9 {
+            let saved = packed_set(33554431, i);
+            reject(http_header_span(out, "X", field), 20)
+        }
+    };
+    let restored = packed_set(33554431, 116);
+    expect(value(http_header_span(out, "X", field)), 9);
+    require_true(http_is(value(http_finish(out, field)), "HTTP/1.1 201 Created\r\nConnection: close\r\nX: test\r\nContent-Length: 4\r\n\r\ntest"))
 }
