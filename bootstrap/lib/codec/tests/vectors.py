@@ -109,7 +109,6 @@ def base64_decode_vectors(v):
                 v.case(decode, b"QQ==", 4)
                 v.case(decode, b"AAA=", 4)
 
-
     v.case("codec_base64_decode_fast(s,n,d,c,false,true,s)", b"AAAA", 3)
     v.case("codec_base64_decode_fast(s,n,d,c,false,true,33554176)", b"AAAA", 3)
     v.case("codec_base64_decode_fast(s,n,d,c,false,true,33554177)", b"AAAA", 1)

@@ -22,7 +22,11 @@ checked error the destination remains unchanged.
 Run `./verify.sh` from this directory. On Linux x64, set
 `QEMU_AARCH64` to the emulator path to run the ARM64 tests too.
 Both seeds must generate identical images for each requested target.
-Python and the emulator are used only by the tests.
+The tests use Python 3.10 or newer. Production code uses only the Oil seed.
+
+Run `./verify.sh --stress` for a 33 MiB Base64 stream plus two trailing
+bytes, exact and over-capacity zlib inputs, and an optional FFmpeg
+round trip through three PNG sizes up to 1920 × 1080.
 
 ## Hex
 

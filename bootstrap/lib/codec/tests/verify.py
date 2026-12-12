@@ -1,4 +1,5 @@
 """Cross-compile on each available seed and compare images and behavior."""
+import argparse
 import os
 import platform
 import subprocess
@@ -6,6 +7,7 @@ import tempfile
 from pathlib import Path
 
 import examples
+import stress
 import vectors
 
 HERE = Path(__file__).resolve().parents[1]
@@ -17,7 +19,7 @@ for arch, key in (("arm64", "QEMU_AARCH64"), ("x64", "QEMU_X86_64")):
         RUNNERS[arch] = [os.environ[key]]
 
 
-def verify(folder, name, sources, cases):
+def verify(folder, name, sources, cases, extra=None):
     images = {}
     for host, runner in RUNNERS.items():
         seed = [*runner, SEEDS / f"oil-linux-{host}"]
@@ -39,10 +41,15 @@ def verify(folder, name, sources, cases):
                                        if a != b), min(len(proc.stdout), len(expected)))
                         raise AssertionError((name, host, args, offset,
                                               proc.stdout[offset:offset+16], expected[offset:offset+16]))
+                if extra:
+                    extra([*runner, binary])
                 print(f"Verified {name} on linux-{host}", flush=True)
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--stress", action="store_true", help="run large stream and raster checks")
+    large = parser.parse_args().stress
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
         verify(folder, "spans", ["common.oil", "tests/spans.oil"], [([], b"", b"", 0, b"")])
@@ -67,11 +74,13 @@ def main():
         libs.extend(["tests/integers.oil", "tests/checksums.oil"])
         verify(folder, f"{v.count:,} codec cases", [*libs, dispatch, "tests/transform.oil"], cases)
         base64 = ["common.oil", "base64.oil", "base64-table.oil", "examples/base64.oil"]
-        verify(folder, "streaming Base64", base64, examples.base64_stream())
+        verify(folder, "streaming Base64", base64, examples.base64_stream(),
+               stress.streaming if large else None)
         zlib = ["common.oil", "wire.oil", "checksum.oil", "zlib.oil", "examples/bounded.oil"]
-        verify(folder, "stored zlib streams", [*zlib, "examples/zlib.oil"], examples.zlib_stream())
+        verify(folder, "stored zlib streams", [*zlib, "examples/zlib.oil"], examples.zlib_stream(),
+               stress.zlib_limit if large else None)
         verify(folder, "RGB24 PNG", ["../ascii.oil", "../parse.oil", *zlib, "examples/png.oil"],
-               examples.png_cases())
+               examples.png_cases(), stress.decoded_frames if large else None)
 
 
 if __name__ == "__main__":
