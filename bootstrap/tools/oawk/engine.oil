@@ -887,3 +887,176 @@ fn ae_increment(op: u64, place: u64) -> u64 needs { native, stdout } {
     ae_commit(place,after);
     if op >= 279 { before } else { after }
 }
+
+// Evaluate through explicit frames. Mode 1 requests a writable location,
+// 2 preserves a regexp literal and 3 lets length() inspect an array.
+// Mode 4 resolves a deletion target without creating an absent element.
+fn ae_push(expr: u64, mode: u64) -> unit needs { native, stdout } {
+    if cell(2300050) >= 130 || expr == 0 { ae_bad("oawk expression depth at record") };
+    let frame = wrap_add(2434000,wrap_mul(cell(2300050),9));
+    ae_set(frame,expr);
+    ae_put(frame,1,mode);
+    for i in range(7) { ae_put(frame,2+i,0) };
+    ae_inc(2300050)
+}
+fn ae_return(value: u64) -> unit needs { native } {
+    ae_set(2300051,value);
+    ae_set(2300050,wrap_sub(cell(2300050),1))
+}
+fn ae_operand_value(expr: u64, mode: u64) -> u64 needs { native, stdout } {
+    let token = ae_at(expr,5);
+    let op = cell(expr);
+    if op == 256 {
+        let place = ae_location(expr);
+        if mode == 1 || mode == 4 || (mode == 3 && cell(place) == 4) { place } else { ae_load(place) }
+    } else {
+        if op == 257 { ae_num(ae_location(expr)) } else {
+            let text = ae_value(if op == 259 { 5 } else { 2 },0,ae_first(token),ae_size(token));
+            if op == 259 && mode != 2 { ae_bool(ae_regex(ae_field(0),text,0)) } else { text }
+        }
+    }
+}
+fn ae_arg(args: u64, i: u64) -> u64 needs { native } {
+    let node = fold j in range(i) with p = args { if p == 0 { 0 } else { ae_at(p,1) } };
+    if node == 0 { 0 } else { cell(node) }
+}
+fn ae_call_mode(t: u64, i: u64) -> u64 needs { native } {
+    if ae_is(t,"length") { 3 } else {
+        if ae_is(t,"split") {
+            if i == 1 || i == 3 { 1 } else { if i == 2 { 2 } else { 0 } }
+        } else {
+            if ae_is(t,"match") { if i == 1 { 2 } else { if i == 2 { 1 } else { 0 } } } else {
+                if ae_is(t,"sub") || ae_is(t,"gsub") || ae_is(t,"gensub") {
+                    if i == 0 { 2 } else { if i == 2 && !ae_is(t,"gensub") { 1 } else { 0 } }
+                } else { 0 }
+            }
+        }
+    }
+}
+fn ae_call(t: u64, args: u64, count: u64) -> u64 needs { native, stdout } {
+    let first = ae_arg(args,0);
+    if ae_is(t,"length") && count <= 1 {
+        let value = if count == 0 { ae_field(0) } else { first };
+        ae_count(ae_len(ae_text(value)))
+    } else {
+        if count == 1 && ae_is(t,"int") { ae_num(an_int(ae_number(first))) } else {
+            ae_bad("oawk unknown function or invalid arguments at record");
+            0
+        }
+    }
+}
+
+fn ae_list_value(frame: u64, expr: u64, mode: u64, state: u64) -> unit needs { native, stdout } {
+    let array = cell(expr) == 91;
+    let token = ae_at(expr,5);
+    if state == 0 {
+        ae_put(frame,5,ae_at(expr,1));
+        ae_put(frame,2,1)
+    } else {
+        let v = cell(2300051);
+        if array {
+            let key = if ae_at(frame,6) == 0 { v } else {
+                ae_join(ae_join(ae_at(frame,7),ae_builtin(14)),v)
+            };
+            ae_put(frame,7,key)
+        } else {
+            let link = ae_temp(2);
+            ae_set(link,v); ae_put(link,1,0);
+            if ae_at(frame,7) == 0 { ae_put(frame,7,link) } else { ae_put(ae_at(frame,8),1,link) };
+            ae_put(frame,8,link)
+        };
+        ae_inc(wrap_add(frame,6))
+    };
+    let item = ae_at(frame,5);
+    if item != 0 {
+        ae_put(frame,5,ae_at(item,4));
+        let pass = if array { 0 } else { ae_call_mode(token,ae_at(frame,6)) };
+        ae_push(item,pass)
+    } else {
+        if array {
+            let place = ae_key(ae_location(expr),ae_at(frame,7),mode != 4);
+            ae_return(if mode == 1 || mode == 4 { place } else { ae_load(place) })
+        } else {
+            ae_return(ae_call(token,ae_at(frame,7),ae_at(frame,6)))
+        }
+    }
+}
+fn ae_first_result(frame: u64, expr: u64, mode: u64, op: u64) -> unit needs { native, stdout } {
+    let value = cell(2300051);
+    ae_put(frame,3,value);
+    ae_put(frame,2,2);
+    if op == 36 {
+        let place = ae_field_ref(value);
+        ae_return(if mode == 1 { place } else { ae_load(place) })
+    } else {
+        if op == 33 || op == 277 || op == 278 {
+            ae_return(if op == 33 { ae_bool(!ae_truth(value)) } else {
+                let n = ae_number(value);
+                ae_num(if op == 278 { an_neg(n) } else { n })
+            })
+        } else {
+            if op == 267 || op == 268 || op == 279 || op == 280 {
+                ae_return(ae_increment(op,value))
+            } else {
+                if op == 275 {
+                    let rhs = ae_at(expr,2);
+                    if cell(rhs) != 256 { ae_bad("oawk expected array at record") };
+                    ae_return(ae_bool(ae_key(ae_location(rhs),value,false) != 0))
+                } else {
+                    if (op == 264 && !ae_truth(value)) || (op == 265 && ae_truth(value)) {
+                        ae_return(ae_bool(op == 265))
+                    } else {
+                        if op == 63 {
+                            ae_push(ae_at(expr,if ae_truth(value) { 2 } else { 3 }),0)
+                        } else {
+                            if ae_assignment(op) { ae_push(ae_at(expr,1),1) } else {
+                                ae_push(ae_at(expr,2),if op == 126 || op == 266 { 2 } else { 0 })
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+fn ae_step(frame: u64) -> unit needs { native, stdout } {
+    let expr = cell(frame);
+    let mode = ae_at(frame,1);
+    let state = ae_at(frame,2);
+    let op = cell(expr);
+    if (mode == 1 || mode == 4) && op != 36 && op != 256 && op != 91 {
+        ae_bad("oawk invalid assignment target at record")
+    };
+    if op >= 256 && op <= 259 {
+        ae_return(ae_operand_value(expr,mode))
+    } else {
+        if op == 40 || op == 91 {
+            ae_list_value(frame,expr,mode,state)
+        } else {
+            if state == 0 {
+                ae_put(frame,2,1);
+                let change = op == 267 || op == 268 || op == 279 || op == 280;
+                ae_push(ae_at(expr,if ae_assignment(op) { 2 } else { 1 }),if change { 1 } else { 0 })
+            } else {
+                if state == 1 { ae_first_result(frame,expr,mode,op) } else {
+                    let a = ae_at(frame,3);
+                    let b = cell(2300051);
+                    let value = if ae_assignment(op) { ae_update(op,b,a) } else {
+                        if op == 63 { b } else {
+                            if op == 264 || op == 265 { ae_bool(ae_truth(b)) } else { ae_binary(op,a,b) }
+                        }
+                    };
+                    ae_return(value)
+                }
+            }
+        }
+    }
+}
+fn ae_evaluate(expr: u64, mode: u64) -> u64 needs { native, stdout } {
+    ae_set(2300050,0);
+    ae_push(expr,mode);
+    while cell(2300050) != 0 {
+        ae_step(wrap_add(2433991,wrap_mul(cell(2300050),9)))
+    };
+    cell(2300051)
+}
