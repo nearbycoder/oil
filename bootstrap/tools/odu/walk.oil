@@ -7,12 +7,14 @@
 //   32..47   file_info result
 //   48..63   option parser scratch, reused during traversal
 //            (48 is a leaf subtotal, 49 a pending directory length,
-//             59 the last individual leaf depth, 61 the descendant lookup start)
+//             59 the last individual leaf depth, 61 the descendant lookup start,
+//             62 the last depth that allows five full-path lookups)
 //   64..69 time source, grand timestamp, style and option state
 //   70..91 numeric scratch, 92..127 format cursor and zone
 //   128..4223 time format, 4224..4607 time zone scratch
 //   4608..4612 calendar cache, 4616..4871 directive set, 5120..5123 ISO prefix
 //   6144..6655 NUL-terminated packed path at byte 49152
+//   6656..7167 active directory counts by low inode bits
 //   8192..16383 output buffer, 16384..32767 packed list input
 //   32768..65535 paired operand indexes, 65536..69631 unpacked scratch
 //   70000..74095 --files0-from path, 74096..1194287 length-prefixed
@@ -1201,6 +1203,13 @@ fn du_get(frame: u64, field: u64) -> u64 needs { native } {
     cell(wrap_add(frame, field))
 }
 
+// A zero count rules out a cycle without walking the entire stack.
+// Collisions still require an exact device and inode check. Count frames
+// so popping a colliding child never hides an active ancestor.
+fn du_active_bucket(inode: u64) -> u64 {
+    wrap_add(6656, inode & 511)
+}
+
 fn du_active(device: u64, inode: u64) -> bool needs { native } {
     // Ancestors usually share a device. Check the more selective inode
     // first, then confirm the device on every possible match.
@@ -1229,7 +1238,7 @@ fn du_accept(directory: bool, amount: u64) -> bool needs { native, stderr, stdou
                 }
             }
         } else {
-            !directory || !du_active(device, inode)
+            !directory || cell(du_active_bucket(inode)) == 0 || !du_active(device, inode)
         }
     }
 }
@@ -1338,6 +1347,8 @@ fn du_push(path_len: u64, amount: u64) -> unit needs { native, fs, stdout, stder
                     let seconds = put_cell(wrap_add(frame, 7), cell(cell(64)));
                     let nanos = put_cell(wrap_add(frame, 8), cell(wrap_add(cell(64), 1)));
                 };
+                let bucket = du_active_bucket(cell(36));
+                let marked = put_cell(bucket, wrap_add(cell(bucket), 1));
                 let pushed = put_cell(22, frame);
                 let depth = put_cell(23, wrap_add(cell(23), 1));
             }
@@ -1677,7 +1688,13 @@ fn du_lookup_prefix(dest: u64) -> unit needs { native } {
         && packed_get(wrap_add(cell(61), 1)) == 47
         && (wrap_add(cell(61), 2) == dest || packed_get(wrap_add(cell(61), 2)) != 47) {
         let advance = put_cell(61, wrap_add(cell(61), 2));
-    }
+    };
+    // The prefix ends in a slash. Each further level adds one component.
+    // Allow a fifth file only when resolving at most two components per
+    // parent, including those in the operand itself. Extra slashes can
+    // only make the estimate more conservative.
+    let components = packed_count(cell(61), wrap_sub(dest, cell(61)), 47);
+    let saved = put_cell(62, sat_sub(3, components));
 }
 
 // Keep the full-path route for exclusions, short listings and cases
@@ -1711,7 +1728,8 @@ fn du_children(frame: u64, length: u64) -> unit needs { native, fs, stdout, stde
 // in the pair. An unknown type (0) may favor an extra reopen.
 fn du_short_run(next: u64) -> bool needs { native } {
     let end = packed_find_pair(wrap_sub(next, 1), 64, 1024);
-    end < wrap_add(next, 63) && packed_count(next, wrap_sub(end, next), 0) < 4
+    let cutoff = if cell(23) <= cell(62) { 5 } else { 4 };
+    end < wrap_add(next, 63) && packed_count(next, wrap_sub(end, next), 0) < cutoff
 }
 
 // The first n path bytes have been filled by the argument or list
@@ -1731,12 +1749,14 @@ fn du_walk(n: u64) -> unit needs { native, fs, stdout, stderr } {
         let path_len = cell(wrap_add(frame, 3));
         let limit = cell(wrap_add(frame, 2));
         if next == limit {
+            let bucket = du_active_bucket(cell(wrap_add(frame, 6)));
+            let unmarked = put_cell(bucket, wrap_sub(cell(bucket), 1));
             let popped = put_cell(22, cell(frame));
             let depth = put_cell(23, wrap_sub(cell(23), 1));
             du_finish(cell(wrap_add(frame, 4)), path_len, true, wrap_add(frame, 7))
         } else {
             // A fresh scan already owns the directory. On return from a child,
-            // avoid reopening a shallow parent for up to four files before
+            // avoid reopening a shallow parent for four or five files before
             // another descent. Long paths and deep trees cost more to
             // resolve repeatedly. Every entry still gets a metadata lookup.
             let relative = if cell(24) == 1 {

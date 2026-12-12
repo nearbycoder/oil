@@ -25,7 +25,11 @@ The first two commands measure allocated KiB and apparent bytes. Both
 count repeated hard links. Without `-l`, a single physical walk remembers
 multiply linked files. With multiple operands or `-L`, all visited pairs
 share one table. Active ancestors stop symbolic-link cycles even with
-`-l`. The walker visits siblings in directory order, measures directory
+`-l`. The walker uses 512 counters in 4 KiB of previously unused workspace
+to track the low nine bits of active directory inodes. An empty bucket
+rules out a cycle. On a hit, the walker checks both device and inode
+against the ancestors. Popping one directory leaves any colliding ancestors
+in the count. The walker visits siblings in directory order, measures directory
 metadata once and prints each directory after its children. It keeps
 walking after errors such as missing operands and exits with status 1.
 Rows use a 64 KiB packed output buffer. A failed flush stops the walk
@@ -41,9 +45,13 @@ descending or leaving the directory. After a descent, the walker looks
 ahead 64 bytes in shallow listings before reopening the parent. If the
 next directory appears after at most four files, those entries use
 `packed_file_info_at` on a reusable NUL-terminated path. This avoids
-[repeated opens in mixed directories](../../../bench/du-next/). Parents
-deeper than three levels (including the root) or longer than 32 path
-bytes skip this lookahead because repeated path resolution can cost more.
+[repeated opens in mixed directories](../../../bench/du-next/). The
+walker [extends that cutoff to five files](../../../bench/walk-followup/)
+when the parent lookup has at most two components. The estimate includes
+the operand prefix after skipping leading `./` and counts extra separators
+conservatively. Parents deeper than three levels (including the root) or
+longer than 32 path bytes skip this lookahead because repeated path
+resolution can cost more.
 Short tails under 64 bytes, exclusion filters and failed handle selections
 also use full paths. Each entry still receives a metadata lookup before
 accounting. The directory type hint only guides selection of the lookup

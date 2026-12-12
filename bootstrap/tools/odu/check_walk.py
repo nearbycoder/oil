@@ -618,6 +618,58 @@ def mixed_runs(root):
     compare(root, "-Labcl", "mixed", "sibling", limited=True)
 
 
+def resumed_runs(root):
+    # Visit the same mixed parents at depths three and four, then under
+    # a long prefix. Reversing creation order still leaves one or five
+    # files between descents. A hard link makes visit order observable.
+    base = root / "resumed"
+    top = base / ("sub/" * 9)
+    for name, count in (("one", 1), ("five", 5)):
+        folder = top / name
+        folder.mkdir(parents=True)
+        for i in range(8):
+            child = folder / f"dir{i}"
+            child.mkdir()
+            (child / "leaf").write_bytes(b"x" * (i + 1))
+            for j in range(count):
+                (folder / f"f{i}-{j}.txt").write_bytes(b"y" * (i + j + 1))
+            (child / "alias").hardlink_to(folder / f"f{i}-0.txt")
+
+    # Reach the same folder at depth one with a short multi-component
+    # prefix and with a path over 32 bytes.
+    long_operand = str((top / "five").relative_to(base))
+    short_operand = "././sub/sub/five"
+    for cwd, operand in ((top.parent, "."), (top.parent.parent, "."), (base, "."),
+                         (top.parent.parent, short_operand), (base, long_operand)):
+        for exclusions in ((), ("--exclude=dir3", "--exclude=*-0.txt", "--exclude=five/dir6/leaf")):
+            compare(cwd, "-a0bc", *exclusions, operand, limited=True)
+            compare(cwd, "-sblc", *exclusions, operand, limited=True)
+
+
+def ancestor_collision(root):
+    # Pick two different directories whose inodes share their low nine
+    # bits. Entering the child must not look like a cycle. Leaving it must
+    # not clear the parent's mark before the next link back to the parent.
+    base = root / "collision"
+    base.mkdir()
+    seen = {}
+    for i in range(513):
+        child = base / str(i)
+        child.mkdir()
+        bucket = child.stat().st_ino & 511
+        if bucket in seen:
+            parent = seen[bucket]
+            break
+        seen[bucket] = child
+    # Cover both forward and reverse creation order.
+    (parent / "first").symlink_to(".")
+    child.rename(parent / "nested")
+    (parent / "nested" / "kept").write_bytes(b"payload")
+    (parent / "last").symlink_to(".")
+    for args in ((), ("--exclude=absent",)):
+        compare(parent, "-aLlb0c", *args, ".", limited=True)
+
+
 def deep(root):
     path = root / "deep"
     path.mkdir()
@@ -643,6 +695,8 @@ if __name__ == "__main__":
         packed_paths(Path(tmp))
         relative_paths(Path(tmp))
         mixed_runs(Path(tmp))
+        resumed_runs(Path(tmp))
+        ancestor_collision(Path(tmp))
         scales(Path(tmp))
         large_units(Path(tmp))
         limits(Path(tmp))
