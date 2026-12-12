@@ -1,0 +1,75 @@
+"""Compare byte streams and process status with GNU uniq in the C locale."""
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+command = sys.argv[1:]
+checks = 0
+
+
+def run(argv, data=b"", **kwargs):
+    return subprocess.run(argv, input=data, capture_output=True, timeout=20, **kwargs)
+
+
+def compare(data, *args):
+    global checks
+    oracle = run(["uniq", *args], data)
+    result = run([*command, *args], data)
+    assert result.returncode == oracle.returncode, (
+        args, result.returncode, result.stderr, oracle.returncode, oracle.stderr
+    )
+    if oracle.returncode:
+        assert result.stderr, args
+    else:
+        assert not result.stderr, (args, result.stderr)
+    if result.stdout != oracle.stdout:
+        pos = next((i for i, (a, b) in enumerate(zip(result.stdout, oracle.stdout)) if a != b),
+                   min(len(result.stdout), len(oracle.stdout)))
+        raise AssertionError((args, pos, result.stdout[pos:pos + 48], oracle.stdout[pos:pos + 48]))
+    checks += 1
+
+
+sample = b"\nx\nx\ny\n\n\nx\nz\nz\nz"
+for args in [(), ("-d",), ("-u",), ("--repeated",), ("--unique",), ("-du",)]:
+    compare(sample, *args)
+    compare(b"", *args)
+compare(b"\n\n\n")
+compare(b"last\nlast")
+compare(b"one\0two\none\0two\r\n\xff\n\xff")
+compare(b"x\n" * 90000 + b"y\n" + b"x\n" * 60000, "-d")
+rows = []
+for size in [*range(32), 63, 64, 65, 65535, 65536, 65537, 210000]:
+    x = b"x" * size
+    rows.extend([x, x, b"y" + x[1:], x, x[:size // 2] + b"y" + x[size // 2 + 1:], x])
+compare(b"\n".join(rows))
+compare(b"\n".join(rows), "-u")
+compare(sample, "-", "-")
+compare(b"", "--invalid")
+compare(b"", "-q")
+compare(b"", "one", "two", "three")
+with tempfile.TemporaryDirectory() as folder:
+    source = Path(folder) / "-input"
+    output = Path(folder) / "out"
+    source.write_bytes(sample)
+    compare(b"", str(source), "-d")
+    compare(b"", str(output))
+    compare(b"", folder)
+    expected = run(["uniq", "-u"], sample).stdout
+    result = run([*command, "-u", "--", "-input", "out"], cwd=folder)
+    assert (result.returncode, result.stdout, output.read_bytes()) == (0, b"", expected)
+    result = run([*command, "-", str(output)], b"preserve existing file")
+    assert result.returncode != 0 and output.read_bytes() == expected
+
+# Exercise the inclusive size limit without writing a 15 MiB result.
+limit = 15 * 1024 * 1024
+assert run([*command, "-d"], b"a" * limit + b"\nb").returncode == 0
+for suffix in (b"", b"\n"):
+    result = run([*command, "-d"], b"a" * (limit + 1) + suffix)
+    assert result.returncode == 1 and b"15 MiB" in result.stderr
+if os.path.exists("/dev/full"):
+    with open("/dev/full", "wb") as full:
+        result = subprocess.run(command, input=sample, stdout=full, stderr=subprocess.PIPE, timeout=10)
+    assert result.returncode == 1 and result.stderr
+print(Path(command[-1]).name, checks, "GNU uniq comparisons and local boundary checks passed")

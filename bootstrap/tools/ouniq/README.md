@@ -1,0 +1,42 @@
+# ouniq
+
+Filter adjacent equal lines on Linux x64 or ARM64. A group ends at the
+first different line, so nonadjacent copies remain separate.
+
+From the repository root, choose a new executable path and run
+
+```sh
+bootstrap/tools/ouniq/build.sh out/ouniq linux-x64
+printf 'a\na\nb\na\n' | out/ouniq -d
+bootstrap/tools/ouniq/verify.sh
+```
+
+Use `linux-arm64` to cross-compile. Verification builds both ELF images
+and compares output and status against GNU `uniq` with `LC_ALL=C` and
+Python 3. Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to run the
+other target too. The executable itself uses only Oil and Linux syscalls.
+
+## Usage
+
+`ouniq [OPTION]... [--] [INPUT|- [NEW_OUTPUT|-]]`
+
+By default, print the first line of each group. Missing file operands
+and `-` use stdin or stdout. Use `--` before filenames starting with a
+dash. Output file operands require a new pathname. Existing files and
+symlinks are never replaced. Shell redirection can supply an open file.
+
+* `-d`, `--repeated` select groups of two or more lines.
+* `-u`, `--unique` select singleton groups. Combining `-du` selects none.
+* `--help` prints a summary.
+
+## Limits
+
+Each line can contain up to 15 MiB before the LF delimiter. The total
+input and group lengths can exceed the workspace. The scanner reads
+up to 64 KiB at a time and retains one representative and an unfinished
+line across reads. It preserves NULs, carriage returns and other raw
+bytes, and terminates a final nonempty line even if it lacked an LF.
+Output is buffered. Invalid arguments, input and write errors, and
+oversized lines exit 1. Exclusive output creation errors exit 2 in the
+Oil runtime. Errors can leave a partial output. Only the listed options
+are implemented.

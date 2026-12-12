@@ -1,0 +1,181 @@
+// Cell 0 holds the output fill. Cells 1..3 hold the pending group's
+// first row, its length excluding the separator, and its multiplicity.
+// Options: 4 repeated, 5 unique, 13..14 input and output argument + 1,
+// 15 end of options. Cells 9..12 are the EOF flag and scan cursors.
+fn uq_set(slot: u64, value: u64) -> unit needs { native } {
+    let saved = put_cell(slot, value);
+}
+
+fn uq_fail(message: bytes) -> unit needs { native, stderr } {
+    let written = write_error(message);
+    process_exit(1)
+}
+
+fn uq_io(operation: result, message: bytes) -> u64 needs { native } {
+    match operation {
+        ok(n) { n }
+        err(code) { fault_status(message, code, 1) }
+    }
+}
+
+fn uq_help() -> unit needs { stdout } {
+    print("Usage: ouniq [OPTION]... [--] [INPUT|- [NEW_OUTPUT|-]]");
+    print("Print the first line of each group of adjacent equal lines.");
+    print("  -d, --repeated    print only groups with multiple lines");
+    print("  -u, --unique      print only lines that occur singly")
+}
+
+fn uq_flag(c: u64) -> unit needs { native, stderr } {
+    if c == 100 { uq_set(4, 1) };
+    if c == 117 { uq_set(5, 1) };
+    if c != 100 && c != 117 { uq_fail("ouniq: unknown option\n") }
+}
+
+fn uq_long_option(word: bytes) -> unit needs { native, stdout, stderr } {
+    if equal(word, "--help") { uq_help(); process_exit(0) };
+    if equal(word, "--repeated") { uq_set(4, 1) } else {
+        if equal(word, "--unique") { uq_set(5, 1) } else {
+            uq_fail("ouniq: unknown option\n")
+        }
+    }
+}
+
+fn uq_options() -> unit needs { native, args, stdout, stderr } {
+    for i in range(argc()) {
+        let word = arg(i);
+        if cell(15) != 0 || byte_or(word, 0, 0) != 45 || equal(word, "-") {
+            if cell(14) != 0 { uq_fail("ouniq: too many file operands\n") };
+            uq_set(if cell(13) == 0 { 13 } else { 14 }, wrap_add(i, 1))
+        } else {
+            if equal(word, "--") { uq_set(15, 1) } else {
+                if byte_or(word, 1, 0) == 45 {
+                    uq_long_option(word)
+                } else {
+                    for j in range(wrap_sub(len(word), 1)) {
+                        uq_flag(byte_or(word, wrap_add(j, 1), 0))
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Reserve packed bytes [4096, 69632) for buffered output. The first
+// row always includes a delimiter, synthesized at EOF if necessary.
+fn uq_write(start: u64, n: u64) -> unit needs { native, stdout } {
+    let written = uq_io(packed_write(start, n), "ouniq: write failed with errno");
+}
+
+fn uq_flush() -> unit needs { native, stdout } {
+    if cell(0) != 0 {
+        uq_write(4096, cell(0));
+        uq_set(0, 0)
+    }
+}
+
+fn uq_emit(start: u64, length: u64) -> unit needs { native, stdout } {
+    let n = wrap_add(length, 1);
+    if wrap_add(cell(0), n) > 65536 { uq_flush() };
+    if n >= 65536 {
+        uq_write(start, n)
+    } else {
+        let copied = packed_copy(wrap_add(4096, cell(0)), start, n);
+        uq_set(0, wrap_add(cell(0), copied))
+    }
+}
+
+fn uq_finish() -> unit needs { native, stdout } {
+    let n = cell(3);
+    if (n == 1 && cell(4) == 0) || (n > 1 && cell(5) == 0) {
+        uq_emit(cell(1), cell(2))
+    }
+}
+
+// Both row windows have at least eight spare bytes after the final
+// payload. For short rows ignore differences beyond the payload.
+fn uq_equal(a: u64, b: u64, n: u64) -> bool needs { native } {
+    let diff = packed_word(a) ^ packed_word(b);
+    if n <= 8 {
+        trailing_zeros(diff) >= wrap_mul(n, 8)
+    } else {
+        let last = wrap_sub(n, 8);
+        if diff != 0 || packed_word(wrap_add(a, last)) != packed_word(wrap_add(b, last)) {
+            false
+        } else {
+            uq_set(12, 8);
+            while cell(12) < last && packed_word(wrap_add(a, cell(12))) == packed_word(wrap_add(b, cell(12))) {
+                uq_set(12, wrap_add(cell(12), 8))
+            };
+            cell(12) >= last
+        }
+    }
+}
+
+fn uq_record(start: u64, n: u64) -> unit needs { native, stdout } {
+    if n == cell(2) && cell(3) != 0 && uq_equal(start, cell(1), n) {
+        uq_set(3, sat_add(cell(3), 1))
+    } else {
+        uq_finish();
+        uq_set(1, start);
+        uq_set(2, n);
+        uq_set(3, 1)
+    }
+}
+
+// Input starts at 16 MiB. Keep up to 15 MiB of a partial line, then
+// read 64 KiB beyond it. Search only newly read bytes. A group's first
+// row stays in the read window until it would be overwritten, at which
+// point save it (including its delimiter) in the region at 512 KiB.
+fn uq_scan(from: u64, end: u64) -> unit needs { native, stdout, stderr } {
+    uq_set(11, 16777216);
+    let first = packed_find(from, wrap_sub(end, from), 10);
+    uq_set(16, first);
+    while cell(16) < end {
+        let stop = cell(16);
+        let n = wrap_sub(stop, cell(11));
+        if n > 15728640 { uq_fail("ouniq: line exceeds 15 MiB\n") };
+        uq_record(cell(11), n);
+        let next = wrap_add(stop, 1);
+        uq_set(11, next);
+        uq_set(16, packed_find(next, wrap_sub(end, next), 10))
+    };
+    if cell(1) >= 16777216 {
+        let saved = packed_copy(524288, cell(1), wrap_add(cell(2), 1));
+        uq_set(1, 524288)
+    };
+    let tail = wrap_sub(end, cell(11));
+    if tail > 15728640 { uq_fail("ouniq: line exceeds 15 MiB\n") };
+    if tail != 0 && cell(11) != 16777216 {
+        let moved = packed_copy(16777216, cell(11), tail);
+    };
+    uq_set(10, tail)
+}
+
+fn main() -> unit needs { native, args, fs, stdin, stdout, stderr } {
+    uq_options();
+    if cell(13) > 0 {
+        let input = arg(wrap_sub(cell(13), 1));
+        if !equal(input, "-") {
+            let opened = uq_io(redirect_input(input), "ouniq: cannot open input, errno");
+        }
+    };
+    if cell(14) > 0 {
+        let output = arg(wrap_sub(cell(14), 1));
+        if !equal(output, "-") { let created = redirect(output, 2); }
+    };
+    while cell(9) == 0 {
+        let from = wrap_add(16777216, cell(10));
+        let n = uq_io(packed_read(from, 65536), "ouniq: read failed with errno");
+        if n == 0 {
+            uq_set(9, 1);
+            if cell(10) > 0 {
+                let terminator = packed_set(from, 10);
+                uq_record(16777216, cell(10))
+            };
+            uq_finish();
+            uq_flush()
+        } else {
+            uq_scan(from, wrap_add(from, n))
+        }
+    }
+}
