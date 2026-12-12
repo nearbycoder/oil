@@ -52,6 +52,7 @@ bootstrap/tests/tile-project/verify.sh
 bootstrap/tests/loan-views/verify.sh
 bootstrap/tests/fold-truth/verify.sh
 bootstrap/tests/index-reads/verify.sh
+bootstrap/tests/ordered-sub/verify.sh
 bootstrap/tests/result-paths/verify.sh --exact
 bootstrap/tests/constant-folding/verify.sh
 python3 -IB bootstrap/tests/multi/verify.py

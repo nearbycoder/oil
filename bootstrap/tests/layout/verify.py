@@ -105,7 +105,7 @@ class LayoutTests(unittest.TestCase):
             mutate(stream, "clear_slots(1990000, 513)", "clear_slots(1990000, 512)", "clear_request")
             mutate(stream, "clear_slots(1994000, 513)", "clear_slots(1994000, 512)", "clear_request")
             mutate(stream, "clear_slots(1719616, 128)", "clear_slots(1719616, 127)", "clear_request")
-            mutate(stream, "clear_slots(1718790, 3)", "clear_slots(1718790, 2)", "clear_request")
+            mutate(stream, "clear_slots(1718790, 4)", "clear_slots(1718790, 2)", "clear_request")
             mutate(reuse, "REPORT: u64 = 4130400", "REPORT: u64 = 4130327", "response.*overlaps")
             mutate(stream, "wrap_mul(4145000, 8)", "wrap_mul(4130600, 8)", "zero source.*overlaps response")
             mutate(stream, "wrap_mul(4130200, 8), 1024", "wrap_mul(4130201, 8), 1024", "clear_request")

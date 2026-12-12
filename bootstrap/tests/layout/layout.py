@@ -196,6 +196,8 @@ class Compiler:
         s.expect("project_field", "set(1718792, local_bounds)")
         s.expect("comparison_guard", "cell(1718792)")
         m.cells("direct field bounds", 1718792, 1)
+        s.expect("read_name", "put_cell(1718793, cell(8))")
+        m.cells("last local read frame", 1718793, 1)
         s.expect("paths", "set(1718801, yes)", "set(1718802, no)")
         m.cells("must-use state", 1718800, 4)
         s.expect("driver_options", "set(1718804, first)", "set(1718805, argc())")
