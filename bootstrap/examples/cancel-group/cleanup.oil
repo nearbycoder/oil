@@ -88,11 +88,15 @@ fn collect(s: u64, table: u64, job: ScheduleRef, pass: u64) -> unit needs { nati
     expect(schedule_cancel(s, job), 0);
     let before = live_mask(table, h);
     let released = schedule_release(s, job);
+    // Validate the release before accounting can fault.
+    match released {
+        ok(n) { same(n, 0) }
+        err(code) { if code != 4 && code != 6 { let failed = fault("release", code); } }
+    };
     let retired = account(table, h, before);
     write("pass="); write(pass); write(" job="); write(id);
     match released {
         err(code) {
-            if code != 4 && code != 6 { let failed = fault("release", code); };
             cannot_join(s, job, 16);
             match schedule_outcome(s, job) {
                 ok(outcome) { show(outcome) }
@@ -101,7 +105,6 @@ fn collect(s: u64, table: u64, job: ScheduleRef, pass: u64) -> unit needs { nati
             write(" cleanup="); write(code)
         }
         ok(n) {
-            same(n, 0);
             same(live_mask(table, h), 0);
             // A repeated release is a no-op. Only a clean job may join.
             expect(schedule_release(s, job), 0);
@@ -129,9 +132,10 @@ fn sweep(s: u64, table: u64, pass: u64) -> unit needs { native, stdout } {
         match cursor {
             err(e) { let failed = fault("short completion queue", e); cursor }
             ok(job) {
-                let next = schedule_completed_after(s, job);
-                collect(s, table, job, pass);
-                next
+                match schedule_completed_after(s, job) {
+                    ok(next) { collect(s, table, job, pass); ok(next) }
+                    err(e) { same(e, 11); collect(s, table, job, pass); err(e) }
+                }
             }
         }
     };
