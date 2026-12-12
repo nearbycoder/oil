@@ -22,13 +22,39 @@ fn path_drive_letter(byte: u64) -> bool {
     (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122)
 }
 
+fn path_unc_boundary(text: bytes, start: u64, size: u64) -> u64 {
+    fold i in range(size) with end = size {
+        if i >= start && end == size && path_is_separator(byte_or(text, i, 0), true) { i } else { end }
+    }
+}
+
+fn path_unc_name(text: bytes, start: u64, end: u64) -> bool {
+    let width = sat_sub(end, start);
+    let first = byte_or(text, start, 0);
+    let dot = width == 1 && (first == 46 || first == 63);
+    let parent = width == 2 && first == 46 && byte_or(text, wrap_add(start, 1), 0) == 46;
+    width > 0 && !dot && !parent
+}
+
+// Kind 6 is a complete UNC volume. Device and extended namespaces
+// have different normalization rules, so refuse their special prefixes.
+fn path_unc_layout(text: bytes) -> result {
+    let size = len(text);
+    let server_end = path_unc_boundary(text, 2, size);
+    let share = wrap_add(server_end, 1);
+    let end = path_unc_boundary(text, share, size);
+    if path_unc_name(text, 2, server_end) && path_unc_name(text, share, end) {
+        ok(49152 + (end & 8191))
+    } else { err(2) }
+}
+
 // Windows kinds 3, 4 and 5 are drive-relative, root-relative and
 // fully qualified drive paths. A drive letter alone is drive-relative.
 fn path_windows_layout(text: bytes) -> result {
     let first = byte_or(text, 0, 0);
     let second = byte_or(text, 1, 0);
     if path_is_separator(first, true) {
-        if path_is_separator(second, true) { err(2) } else { ok(32768) }
+        if path_is_separator(second, true) { path_unc_layout(text) } else { ok(32768) }
     } else {
         if second == 58 {
             if path_drive_letter(first) {

@@ -27,3 +27,13 @@ def layouts():
                 yield ('w', drive + tail, ''), (3, 2, 0, 0)
     for text in ('1:foo', '!:x', '?:/abc', '::', '//host'):
         yield ('w', text, ''), ('e2',) * 4
+
+    for prefix in ('//', '\\\\', '/\\', '\\/'):
+        for middle in ('/', '\\'):
+            for server, share in [('host', 'data'), ('h', 's'), ('ä', '東京'), ('srv-2', 'c$')]:
+                volume = prefix + server + middle + share
+                for tail in ('', '/', '\\a/b', '/..', '/more/dirs/'):
+                    yield ('w', volume + tail, ''), (6, len(volume.encode()), 1, 1)
+        for invalid in ('', 'host', 'host/', 'host//share', '/server/share',
+                        '?/C:/dir', './pipe/name', '../share', 'host/./q', 'host/..'):
+            yield ('w', prefix + invalid, ''), ('e2',) * 4

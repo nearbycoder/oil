@@ -22,12 +22,18 @@ limit. It does not imply the host will open a name of this length.
 | 3 | `C:tmp` | No | No |
 | 4 | `\tmp` on Windows | Yes | No |
 | 5 | `C:\tmp` | Yes | Yes |
+| 6 | `\\host\share` | Yes | Yes |
 
 `path_rooted` and `path_absolute` have the same arguments and return
 `ok(1)` or `ok(0)`. `path_volume_end` returns the byte length of
-the drive prefix, zero for a path with no volume. `path_separator(windows)`
+the drive or UNC prefix, zero for a path with no volume. `path_separator(windows)`
 returns the canonical separator byte and `path_is_separator(byte, windows)`
 recognizes separators. Windows accepts slash and backslash.
+
+A UNC volume must have both a server and share separated by exactly
+one separator. Its length excludes any trailing separator. Empty, `.`,
+`..` and `?` anchor names are rejected. Windows extended and device
+namespaces such as `\\?\` and `\\.\` are unsupported.
 
 Error 1 means an oversized input and error 2 an unsupported or malformed
 Windows anchor. The library treats component names as opaque bytes.
