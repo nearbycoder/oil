@@ -129,7 +129,7 @@ fn operand(key: u64, index: u64, skip: u64) -> unit needs { native, args } {
     if key == 261 { separator_option(194, s, skip) };
     if key >= 262 && key <= 264 { separator_option(wrap_sub(key, 71), s, skip) };
     if key == 101 { literal(index, skip) };
-    if key == 103 || key == 256 || key == 260 || key == 116 || key == 84 { save_glob(key, index, skip) };
+    if key == 103 || key == 256 || key == 260 || key == 116 || key == 84 || key == 265 || key == 266 { save_glob(key, index, skip) };
     if key == 257 { set(125, wrap_add(size_option(s, skip), 1)) };
     if key == 258 || key == 259 {
         check(option_suffix(s, skip, "path"), "ogrep: only path sorting is supported at argument", index);
@@ -303,6 +303,8 @@ fn options() -> unit needs { native, args } {
                             !named(word, i, "--context-separator", 264) &&
                             !named(word, i, "--type", 116) &&
                             !named(word, i, "--type-not", 84) &&
+                            !named(word, i, "--type-add", 265) &&
+                            !named(word, i, "--type-clear", 266) &&
                             !named(word, i, "--threads", 106) {
                             switch(0, word, i)
                         }
