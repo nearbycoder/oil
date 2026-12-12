@@ -133,8 +133,8 @@ def main():
                         help="fail on a tie or larger value against either peer (repeatable)")
     args = parser.parse_args()
     files = args.files or [
-        RESULTS / "history/freestanding-values-1.json",
-        RESULTS / "history/freestanding-values-2.json",
+        RESULTS / "history/freestanding-generics-1.json",
+        RESULTS / "history/freestanding-generics-2.json",
         RESULTS / "freestanding.json",
     ]
     try:

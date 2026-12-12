@@ -1,13 +1,21 @@
 // Every chart is one recorded run. Retain exact source revisions when
 // the current tree has moved on, including the freestanding compiler.
 export const suites = [
-  ...["./freestanding.json", "./freestanding-values-2.json", "./freestanding-values-1.json"].map((file, i) => ({
-    id: i === 0 ? "pure" : "pure-run-" + (3 - i),
+  ...["./freestanding.json", "./freestanding-generics-2.json", "./freestanding-generics-1.json"].map((file, i) => ({
+    id: i === 0 ? "pure" : "pure-generics-" + (3 - i),
     label: "Pure Oil · " + (3 - i),
+    file,
+    source: "9ca126df3940f48675dc3bd4aa0db324a538d126/bootstrap/tools",
+    scope:
+      "Self-hosted Oil, Blood and native tools on the same inputs. Oil matched 735 cases on x64 and emulated ARM64. Run " + (3 - i) + " of 3.",
+  })),
+  ...["./freestanding-values-3.json", "./freestanding-values-2.json", "./freestanding-values-1.json"].map((file, i) => ({
+    id: "pure-run-" + (3 - i),
+    label: "Before generics · " + (3 - i),
     file,
     source: "7d582fcc47c9f3654b26102ba0b86a703953107e/bootstrap/tools",
     scope:
-      "Self-hosted Oil, Blood and native tools on the same inputs. Oil matched 735 cases on x64 and emulated ARM64. Run " + (3 - i) + " of 3.",
+      "Oil after records and enums, before generic functions and the latest disk walker. Run " + (3 - i) + " of 3.",
   })),
   ...["./streams.json", "./streams-values-2.json", "./streams-values-1.json"].map((file, i) => ({
     id: i === 0 ? "streams" : "streams-run-" + (3 - i),

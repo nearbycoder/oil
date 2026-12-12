@@ -45,6 +45,8 @@ and the reference toolchain currently support different features.
 
 The [project command](bootstrap/tools/oproject/) checks, builds and tests
 [a locked two-package project](bootstrap/examples/project/) offline.
+Pass [`--cache-dir DIR`](bootstrap/tools/oproject/#reuse-previous-compilations)
+to reuse verified compilations. Tests still execute on each invocation.
 Run a [binary frame decoder](bootstrap/examples/frames/) on Linux or Apple
 silicon from the repository root.
 
@@ -139,9 +141,10 @@ A useful first agent task is to add a pure function that caps an incoming value,
 The [interactive benchmark graphs](https://nearbycoder.github.io/oil/#benchmarks)
 open on five [self-hosted Oil commands](bootstrap/tools/). Across three
 31-round runs on Linux x64, Oil recorded lower median wall time in
-32 of 33 comparisons with Blood and 32 of 33 with native commands. Oil
-finished sooner in 994 of 1,023 paired rounds against Blood and 995
-against native commands. **Behind Blood** and **Behind native** filter the graphs and CSV.
+all 33 comparisons with Blood and all 33 with native commands. Oil
+finished sooner in 1,014 of 1,023 paired rounds against Blood and 1,012
+against native commands. These measurements cover 11 fixed workloads on
+one machine. **Behind Blood** and **Behind native** filter the graphs and CSV.
 
 A [second suite](https://nearbycoder.github.io/oil/?suite=streams#benchmarks)
 compares seven more self-hosted commands with GNU coreutils. Oil led on
@@ -160,9 +163,10 @@ shorter times with callers first. Linux x64 builds of `56cc08d` and
 `42c141f` produced byte-identical executables for all 16 combinations
 of program, declaration order and target. The x64 compiler grew 1.1%.
 
-In an earlier [compiler study](bench/selfhost.md), the self-hosted compiler
-rebuilt itself in 10.91 ms on Linux x64, down from 16.57 ms. Both versions
-generated the same bytes across all 264 timed and warmup builds.
+The [application builds](bench/compile-apps/) used the same two compilers.
+In the repeat run, the x64 self-build fell from 10.88 ms to 7.55 ms and the
+77-scene Crude gallery from 187.37 ms to 130.29 ms. Both raw runs are
+available, including seven slower pairs on the busier host.
 
 The self-hosted build matched stdout and status on all 735 selected native
 cases on [x64](bench/results/standalone-x64.json) and

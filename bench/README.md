@@ -73,10 +73,44 @@ bgrep in every batch.
 
 ### Self-hosted tools on Linux x64
 
+[Oil at 9ca126d](https://github.com/nearbycoder/oil/tree/9ca126df3940f48675dc3bd4aa0db324a538d126/bootstrap/tools)
+ran on logical CPU 6 of an AMD Ryzen AI Max+ 395. [Run 1](results/history/freestanding-generics-1.json),
+[run 2](results/history/freestanding-generics-2.json) and
+[run 3](results/freestanding.json) used the same inputs, commands and
+executable hashes. Each run checked output, discarded two warmups and
+recorded 31 shuffled rounds. The table shows run 3 medians in milliseconds.
+
+| Workload | Pure Oil | Blood | Native |
+|---|---:|---:|---:|
+| Count, 1 in 17 | ogrep 3.076 | bgrep 4.223 | rg 4.619 |
+| Count, 1 in 2 | ogrep 3.862 | bgrep 6.376 | rg 7.819 |
+| Numbered lines | ogrep 3.849 | bgrep 4.714 | rg 7.632 |
+| List regular files | ofd 1.396 | bfd 1.808 | fd 5.790 |
+| List .rs files | ofd 1.204 | bfd 1.537 | fd 5.371 |
+| Allocated KiB | odu 4.104 | bdu 5.325 | du 4.817 |
+| Apparent bytes | odu 4.202 | bdu 5.197 | du 4.818 |
+| JSON paths | ojq 9.146 | bjq 14.254 | jq 159.273 |
+| JSON names | ojq 9.233 | bjq 14.384 | jq 165.960 |
+| Sum TSV column 1 | oawk 1.710 | bawk 3.252 | gawk 17.332 |
+| Sum CSV column 3 | oawk 9.730 | bawk 19.392 | gawk 81.391 |
+
+Oil had lower wall-time, CPU-time and peak RSS medians than both peers
+in all 33 workload and run combinations. It finished sooner in 1,014
+of 1,023 pairs against Blood and 1,012 against native commands. Use
+`python3 bench/series.py` to audit the samples and individual losses.
+The 334,186-byte ojq executable was larger than jq's 30,800-byte file.
+Executable sizes exclude shared libraries.
+
+The [mixed directory study](du-next/) found small regressions on two
+tree shapes outside this suite. [Application builds](compile-apps/)
+measure compile time separately, including a high-load run and its repeat.
+
+### Before generic functions
+
 [Oil at 7d582fc](https://github.com/nearbycoder/oil/tree/7d582fcc47c9f3654b26102ba0b86a703953107e/bootstrap/tools)
 ran on logical CPU 6 of an AMD Ryzen AI Max+ 395. [Run 1](results/history/freestanding-values-1.json),
 [run 2](results/history/freestanding-values-2.json) and
-[run 3](results/freestanding.json) used identical inputs, executables and
+[run 3](results/history/freestanding-values-3.json) used identical inputs, executables and
 commands. Each run included two warmups and 31 shuffled rounds per task.
 The table shows run 3 median wall time in milliseconds.
 

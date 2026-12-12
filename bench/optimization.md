@@ -4,13 +4,21 @@
 
 The [first Linux x64 run](results/history/freestanding-first.json) trailed
 Blood on all eleven medians. The [latest three runs](README.md#self-hosted-tools-on-linux-x64)
-placed Oil ahead of Blood and the native commands on 32 of 33 task
+placed Oil ahead of Blood and the native commands on all 33 task
 medians each. The [site](https://nearbycoder.github.io/oil/#benchmarks)
 retains earlier measurements. Each result describes a particular workload and host.
 
-### What still trails
+### Remaining costs
 
-Apparent disk usage had the only slower median in the three-way series.
+Oil lost nine paired wall-time comparisons with Blood and eleven with
+native commands. Disk accounting had the closest medians and accounted for
+all eleven native losses. The [mixed directory study](du-next/) shows a
+10.2% gain on tmpfs and a 4.0% gain on Btrfs with alternating files and
+directories. Five files between directories cost 0.6% to 0.7% more and deep
+trees cost 0.3% to 0.4% more. The standard benchmark never needs the new
+lookahead, so its change cannot be attributed to that optimization.
+
+Apparent disk usage had the only slower median in the previous series.
 The [first run](results/history/freestanding-values-1.json) measured
 7.378 ms for odu, 7.066 ms for bdu and 6.836 ms for du. In individual
 paired rounds that same run, Oil completed sooner than bdu 21 of 31 times
@@ -20,13 +28,24 @@ Across all three batches, Oil led in 79 of 93 rounds against bdu and 76
 against du. Keep both statistics and measure the metadata path across
 filesystems before attributing the change to a code regression.
 
-The self-contained ojq executable shrank by 2,240 bytes to 333,778 bytes.
+The self-contained ojq executable grew from 333,778 to 334,186 bytes.
 The 30,800-byte jq executable loads shared libraries, so file size alone
-understates its installation cost. The x64 compiler seed grew by 13,268
-bytes with nominal types, full-width results and parser and graph changes.
-[Generated programs](language/) compiled in 26.8% to 33.8% less time with
-dependencies first and 33.6% to 43.7% less with callers first. The remaining
-[order cost](language/#declaration-order) is 4.5% to 9.2% on this machine.
+understates its installation cost.
+
+### Compiler changes
+
+Between `56cc08d` and `42c141f` the x64 compiler gained generic functions
+and grew by 2,016 bytes. It now computes diagnostic offsets on failure,
+skips metadata lookups on scalar-only calls and emits function entry and
+exit instructions as little-endian words. The lexer classifies each byte
+once and looks ahead only for punctuation.
+
+[Generated programs](language/) compiled in 33.9% to 49.2% less time with
+dependencies first and 33.1% to 46.9% less with callers first. The remaining
+[order cost](language/#declaration-order) is 4.1% to 8.8% on this machine.
+[Oil, ojq and the Crude gallery](compile-apps/) took 30.47% to 34.14% less
+time to compile in the repeat run. The first run had seven slower pairs
+under higher load. Both compilers produced identical application images.
 
 ## Input delivery
 
