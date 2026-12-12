@@ -45,5 +45,18 @@ fn main() -> unit needs { native } {
     bad_chunk("1\r\nx\rZ", 14);
     bad_chunk("1\r\nx\r\n", 15);
     bad_chunk("0\r\n", 15);
-    bad_chunk("2\r\nx", 15)
+    bad_chunk("2\r\nx", 15);
+    bad_chunk("1;\r\n", 16);
+    bad_chunk("1;param=\r\n", 16);
+    bad_chunk("1;param=\"x\r\n", 16);
+    bad_chunk("1;param=\"x\"suffix\r\n", 16);
+    bad_chunk("0;no tail\r\n\r\n", 16);
+    bad_chunk("1   \r\n", 16);
+    let accepted = value(http_request_init(req, 2, 512, 1));
+    let p = chunk_head();
+    let chunk = fixture(p, "1 ; x = \"a;\\\"b\";flag;v=k\r\nQ\r\n0;end=\"\"\r\n\r\n");
+    for i in range(wrap_add(p, http_size(chunk))) {
+        expect(value(http_feed(req, i, 1, false)), 1)
+    };
+    require_true(http_is(value(http_body(req)), "Q"))
 }
