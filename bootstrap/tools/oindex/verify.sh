@@ -23,3 +23,4 @@ if [[ -n $emulator ]]; then
 else
     echo "Skipped execution on $other and second-seed comparison (no emulator configured)"
 fi
+python3 tools/oindex/corpus.py "./seeds/oil-$host" "$tmp/$host" "$emulator" "$tmp/$other" "${sources[@]}"
