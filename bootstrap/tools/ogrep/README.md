@@ -120,6 +120,13 @@ advances both cursors. A partial match, a false prefix or very frequent
 matches return the remaining spans to the ordinary scanner. Small limits
 and inverted searches keep input order.
 
+For separated matches, the scanner can locate both record ends in
+64-byte windows before and after a literal. If either boundary is out
+of reach, scanning resumes from the last complete record. Line numbers
+and offsets use packed pairs of decimal digits. Up to seven digits and
+the separator fit in one store, with longer fields supported through
+the full range of a `u64`.
+
 Simple line output stages up to 4 KiB of an unfinished row before a
 page boundary so successive reads reuse the same memory. It reads up to
 256 KiB for ordinary matching lines and up to 64 KiB for long records,

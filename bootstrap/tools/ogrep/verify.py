@@ -179,6 +179,19 @@ def cases(modern):
                           for start in (*range(65), 65, 127, 128, 129, 4096, 65536))
         yield [*flags, "-nb", "needle"], sample
 
+    # Search separated rows with both terminators in range, then leave
+    # that path at a missing delimiter, a false pair or a close hit.
+    for pattern in ("ab", "abc", "abcdefgh"):
+        hit = pattern.encode()
+        for sep, flags in ((b"\n", []), (b"\0", ["--null-data"])):
+            skipped = b"miss" * 31 + sep
+            complete = skipped + b"x" * 63 + hit + b":" * (63 - len(hit)) + sep
+            for edge in (b"x" * 64 + hit, hit + b"!" * 64, b"ab?" + hit, hit + sep + hit):
+                data = complete * 9 + skipped + edge + sep + complete * 5 + hit
+                yield [*flags, "-nb", pattern], data
+            for mode in ("-n", "-b", "-N"):
+                yield [*flags, mode, pattern], complete * 23
+
     # Interleaved count cursors split at a real terminator. Exercise
     # mismatched candidate pairs, unequal halves, an earlier hit carried
     # through a read and the transition to a finite match budget.
@@ -413,7 +426,24 @@ def live(command):
             if proc.poll() is None:
                 proc.kill()
 
-    return len(cases) + 1
+    # With no -m limit, a buffered short row must reach the pipe before
+    # the next chunk. The following match straddles the two reads.
+    with subprocess.Popen([*command, "-nb", "needle"], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+        try:
+            proc.stdin.write(b"x" * 127 + b"\nneedle\n" + b"y" * 128 + b"\nnee")
+            proc.stdin.flush()
+            if not select.select([proc.stdout], [], [], 5)[0] or proc.stdout.readline() != b"2:128:needle\n":
+                raise AssertionError("first numbered match missing or delayed")
+            proc.stdin.write(b"dle\n")
+            proc.stdin.close()
+            if proc.wait(timeout=5) or proc.stdout.read() != b"4:264:needle\n":
+                raise AssertionError("split numbered match failed")
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+
+    return len(cases) + 2
 
 
 def verify(command):

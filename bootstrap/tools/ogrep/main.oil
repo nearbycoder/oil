@@ -234,9 +234,12 @@ fn append_number(at: u64, value: u64) -> u64 needs { native } {
     }
 }
 
-fn append_row(start: u64, size: u64, line: u64, offset: u64) -> unit needs { native } {
+fn append_row(start: u64, size: u64, line: u64) -> unit needs { native } {
     let pos = if cell(3) == 1 { append_number(cell(65), line) } else { cell(65) };
-    let data = if cell(4) == 1 { append_number(pos, offset) } else { pos };
+    let data = if cell(4) == 1 {
+        let offset = wrap_add(cell(33), wrap_sub(start, cell(42)));
+        append_number(pos, offset)
+    } else { pos };
     let copied = packed_copy(data, start, size);
     let next = put_cell(65, wrap_add(data, size));
     let hits = put_cell(34, wrap_add(cell(34), 1));
@@ -254,10 +257,10 @@ fn emit_rows(path: bytes, at: u64, ends: u64, hits: u64, wanted: u64, line: u64,
             let prior = ends & wrap_sub(bit, 1);
             let start = if prior == 0 { cell(63) } else { wrap_sub(wrap_add(at, 64), leading_zeros(prior)) };
             let row = wrap_add(line, count_ones(prior));
-            let position = wrap_add(offset, wrap_sub(start, cell(42)));
             if cell(64) == 1 {
-                append_row(start, wrap_add(wrap_sub(last, start), 1), wrap_add(row, 1), position)
+                append_row(start, wrap_add(wrap_sub(last, start), 1), wrap_add(row, 1))
             } else {
+                let position = wrap_add(offset, wrap_sub(start, cell(42)));
                 let tag = if (bit & hits) != 0 { 2 } else { 1 };
                 set(32, row);
                 set(33, position);
@@ -346,8 +349,7 @@ fn sparse_prefix(base: u64, size: u64, length: u64, sep: u64, output: bool, bina
                     if output {
                         let start_row = cell(63);
                         let line = wrap_add(cell(32), 1);
-                        let offset = wrap_add(cell(33), wrap_sub(start_row, cell(42)));
-                        append_row(start_row, wrap_sub(next, start_row), line, offset);
+                        append_row(start_row, wrap_sub(next, start_row), line);
                         let line_count = put_cell(32, line);
                         let row_start = put_cell(63, next);
                         let unseen = put_cell(73, next);
@@ -368,6 +370,48 @@ fn sparse_prefix(base: u64, size: u64, length: u64, sep: u64, output: bool, bina
     };
     if output && cell(73) < cell(70) { skip_rows(cell(73), cell(70), sep) };
     if cell(34) >= cell(8) { end } else { cell(70) }
+}
+
+// For separated hits, two 64-byte masks can locate both record ends.
+// Only advance slot 66 after emitting a complete record. A false
+// prefix, a long row or a short span leaves the cursor unchanged so
+// sparse_prefix can resume before the candidate and retain any carry.
+fn emit_short_rows(base: u64, size: u64, length: u64, sep: u64) -> u64 needs { native } {
+    let end = wrap_add(base, size);
+    let needle = cell(256) | wrap_mul(cell(257), 256);
+    let mask = if length == 2 { 0 } else { cell(84) };
+    let word = cell(80) & mask;
+    set(66, base);
+    set(67, 0);
+    while cell(67) == 0 {
+        let cursor = cell(66);
+        let at = packed_find_pair(cursor, wrap_sub(end, cursor), needle);
+        if at < end {
+            let gap = wrap_sub(at, cursor);
+            if gap >= 64 && wrap_sub(end, at) >= 64 && (packed_word(at) & mask) == word {
+                let rows = packed_count(cursor, gap, sep);
+                let leading = leading_zeros(packed_mask(wrap_sub(at, 64), 64, sep));
+                let trailing = trailing_zeros(packed_mask(at, 64, sep));
+                // A zero mask returns 64 from its bit scan.
+                if (leading | trailing) < 64 {
+                    let start = wrap_sub(at, leading);
+                    let next = wrap_add(wrap_add(at, trailing), 1);
+                    let line = wrap_add(wrap_add(cell(32), rows), 1);
+                    append_row(start, wrap_sub(next, start), line);
+                    let position = put_cell(66, next);
+                    let row = put_cell(63, next);
+                    let number = put_cell(32, line);
+                } else { set(67, 1) }
+            } else {
+                set(67, 1)
+            }
+        } else {
+            skip_rows(cursor, end, sep);
+            set(66, end);
+            set(67, 1)
+        }
+    };
+    cell(66)
 }
 
 // In output mode the current line stays in the input window. Slot 62
@@ -398,7 +442,12 @@ fn select_masks(path: bytes, base: u64, size: u64, length: u64, sep: u64, nul: u
     set(64, if !all && cell(11) == 0 && cell(23) == 0 && cell(191) == 0 && cell(200) == 0 { 1 } else { 0 });
     set(65, 10485760);
     let from = if cell(64) == 1 && !invert {
-        sparse_prefix(first, candidates, length, sep, true, false)
+        let cursor = if candidates >= 128 && length >= 2 && length <= 8 &&
+                        cell(61) == 0 && cell(8) == 18446744073709551615 {
+            emit_short_rows(first, candidates, length, sep)
+        } else { first };
+        let remaining = wrap_sub(wrap_add(first, candidates), cursor);
+        if remaining == 0 { cursor } else { sparse_prefix(cursor, remaining, length, sep, true, false) }
     } else {
         first
     };
