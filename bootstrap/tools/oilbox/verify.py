@@ -5,6 +5,7 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import shutil
 import stat
@@ -61,26 +62,47 @@ def reference_build(name, host, target, image):
             env={"PATH": os.defpath, "TMPDIR": str(image.parent)})
 
 
-def exercise(commands, tools, tmp, seed):
+def exercise(commands, tools, tmp, seed, target):
     def call(name, *args, **kwargs):
         return run(*commands[name], *args, **kwargs).stdout
 
     def report(name, *args, **kwargs):
         value = json.loads(call(name, *args, **kwargs))
-        assert value["schema"] == tools[name]["protocol"]
+        modes = tools[name].get("jsonProtocols", {})
+        protocol = next((modes[arg] for arg in args if arg in modes), tools[name]["protocol"])
+        assert value["schema"] == protocol
         return value
 
+    assert tools["ofmt"]["jsonProtocols"] == {"--compact": "oil.compact.v1"}
+    assert tools["oaddr"]["jsonProtocols"] == {
+        "--neighbors": "oil.neighbors.v1", "--break": "oil.breakpoints.v1"}
     for name, row in tools.items():
         main = report("oindex", "--name", "main", f"tools/{name}/main.oil")
         assert sorted(main["declarations"][0]["effects"]) == row["needs"]
         if name != "olsp":
             help_text = call(name, "--help").decode()
-            assert all(flag in help_text for flag in row["capabilities"]), name
+            if name in {"oindex", "ofmt", "oaddr"}:
+                assert set(row["capabilities"]) == set(re.findall(r"--[a-z-]+", help_text)), name
+            else:
+                assert all(flag in help_text for flag in row["capabilities"]), name
 
     index = report("oindex", "--refs", "cost", "smoke.oil")
     assert index["declarations"][0]["name"] == "main"
+    deps = report("oindex", "--arguments", "--locals", "--deps", "main", "smoke.oil")
+    cost, main = deps["declarations"]
+    assert (cost["name"], cost["distance"], main["distance"]) == ("cost", 1, 0)
+    assert main["calls"][0]["target"] == cost["id"] and main["calls"][0]["arguments"]
+    assert main["locals"][0]["name"] == "total"
+    rename = report("oindex", "--rename-position", "0", "1", "9", "quantity", "smoke.oil")
+    assert rename == report("oindex", "--rename-at", "8", "quantity", "smoke.oil")
+    assert rename["rename"]["name"] == "x"
+    assert [edit["kind"] for edit in rename["rename"]["edits"]] == ["definition", "read"]
     fmt = report("ofmt", "--edits", data=b"fn answer()->u64{42}", status=1)
     assert fmt["changed"] and fmt["edits"]
+    original = b"x //why\n + y"
+    assert call("ofmt", "--compact", data=original) == b"x+y\n"
+    compact = report("ofmt", "--compact", "--json", data=original)
+    assert compact["tokens"] == [[0, 0, 1, 0, 1], [1, 9, 10, 1, 2], [2, 11, 12, 2, 3]]
     lint = report("olint", "--only", "self-comparison", data=b"fn f(x:u64)->bool{x==x}", status=1)
     assert lint["diagnostics"][0]["code"] == "self-comparison"
     docs = report("odoc", "--all", "--search", "cost", "smoke.oil")
@@ -93,10 +115,10 @@ def exercise(commands, tools, tmp, seed):
         failure = run(seed, "check", "--json", "--detail", sources[0], status=2)
         cycle = report("ocycle", "context", pin, *sources, data=failure.stdout)
         assert cycle["snapshot"] == pin and cycle["ok"] and cycle["backEdge"]
-    if "olsp" in tools:
-        # The Mac seed does not emit maps. Both Linux readers can use the host's map.
-        run(seed, "build", "--map", tmp / "smoke.map", "smoke.oil", "-o", tmp / "smoke")
+    if target.startswith("linux-"):
+        # The checked-in Mac seed does not emit maps.
         side = tmp / "smoke.map"
+        run(seed, "build", "--map", side, "smoke.oil", "-o", tmp / "smoke", "--target", target)
         image = ["--image", tmp / "smoke"]
         listing = call("oaddr", *image, "--functions", side)
         pc = next(row.split()[0] for row in listing.splitlines() if row.endswith(b"\tcost\tsmoke.oil:1:4"))
@@ -105,6 +127,16 @@ def exercise(commands, tools, tmp, seed):
                        "--expect", pin, side, data=b"pc " + pc + b"\n")
         assert trace["snapshot"] == pin and trace["frames"][0]["function"] == "cost"
         assert trace["frames"][0]["location"]["text"] == (ROOT / "smoke.oil").read_text().splitlines()[0]
+        points = report("oaddr", *image, "--json", "--expect", pin, "--source", "smoke.oil",
+                        "--break", "smoke.oil", "2:5", "--break", "smoke.oil", "1", side, status=1)
+        hit, miss = points["breakpoints"]
+        assert points["snapshot"] == pin and hit["status"] == "resolved" and hit["function"] == "cost"
+        assert miss["status"] == "no-statement" and "address" not in miss
+        nearby = report("oaddr", *image, "--json", "--neighbors", side, hit["address"])
+        assert nearby["target"] == target
+        current = nearby["frames"][0]["instructions"]["current"]
+        assert current["address"] == hit["address"] and current["bytes"]
+    if "olsp" in tools:
         body = b'{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}'
         response = call("olsp", data=b"Content-Length: %d\r\n\r\n" % len(body) + body)
         header, payload = response.split(b"\r\n\r\n")
@@ -116,6 +148,7 @@ def exercise(commands, tools, tmp, seed):
 
 def verify_images(first, catalog, tmp):
     host, tools = first["host"], first["tools"]
+    assert catalog["schema"] == "oil.tools.catalog.v1"
     assert first["schema"] == "oil.tools.v1" and host == catalog["host"]
     expected = {"oaddr", "odoc", "ofmt", "oindex", "olint", "opack"}
     if host.startswith("linux-"):
@@ -127,7 +160,8 @@ def verify_images(first, catalog, tmp):
     native.mkdir()
     commands = {}
     for name, row in tools.items():
-        assert all(row[key] == value for key, value in catalog["tools"][name].items())
+        fields = ("protocol", "capabilities", "needs", "jsonProtocols")
+        assert catalog["tools"][name] == {key: row[key] for key in fields if key in row}
         commands[name] = row["command"]
         image, = map(Path, commands[name])
         assert image == Path(first["prefix"]) / "oilbox-v1" / row["version"] / name
@@ -141,7 +175,7 @@ def verify_images(first, catalog, tmp):
             assert row["build"] == [f"tools/{name}/build.sh", name, host]
         reference_build(name, host, host, native / name)
         assert image.read_bytes() == (native / name).read_bytes(), name
-    exercise(commands, tools, native, seed)
+    exercise(commands, tools, native, seed, host)
     print(f"Verified {len(tools)} native {host} images, protocols and capabilities")
 
     if host.startswith("linux-"):
@@ -154,7 +188,7 @@ def verify_images(first, catalog, tmp):
             for name in tools:
                 reference_build(name, host, target, other / name)
                 commands[name] = [emulator, other / name]
-            exercise(commands, tools, other, seed)
+            exercise(commands, tools, other, seed, target)
             print(f"Verified the same tool probes on {target} under {variable}")
 
 

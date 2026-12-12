@@ -10,7 +10,7 @@ import stat
 import subprocess
 import sys
 import tempfile
-from typing import NamedTuple
+from typing import NamedTuple, Optional
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -29,10 +29,15 @@ class Recipe(NamedTuple):
     capabilities: str
     needs: str
     script: str = ""
+    json_protocols: Optional[dict] = None
 
     def describe(self):
-        return {"protocol": self.protocol, "capabilities": self.capabilities.split(),
-                "needs": self.needs.split()}
+        row = {"protocol": self.protocol, "capabilities": self.capabilities.split(),
+               "needs": self.needs.split()}
+        if self.json_protocols:
+            row["jsonProtocols"] = self.json_protocols
+            row["capabilities"].extend(self.json_protocols)
+        return row
 
 
 # Keep direct builds in verifier order. Script recipes list the complete
@@ -42,10 +47,13 @@ READER = "args fs native stdin stdout"
 RECIPES = {
     "oindex": Recipe(
         INDEX + ["tools/olint/builtins.oil"] + modules("tools/oindex", "rename main"),
-        "oil.index.v1", "--calls --refs --graph --impact --position --rename", READER),
+        "oil.index.v1", "--calls --external --unresolved --arguments --locals --graph "
+        "--name --prefix --effect --refs --deps --impact --path --cycles --unreachable "
+        "--at --position --rename --rename-at --rename-position", READER),
     "ofmt": Recipe(
         modules("tools/ofmt", "io lex groups layout main"),
-        "oil.fmt.v1", "--check --json --edits --width --crlf", "args native stderr stdin stdout"),
+        "oil.fmt.v1", "--check --json --edits --width --crlf", "args native stderr stdin stdout",
+        json_protocols={"--compact": "oil.compact.v1"}),
     "olint": Recipe(
         modules("tools/oindex", "scan declarations links buffer")
         + modules("tools/olint", "report options expressions flow builtins effects bindings analysis main"),
@@ -63,7 +71,8 @@ RECIPES = {
         modules("targets/macos", "sha256 image")
         + modules("tools/oaddr", "map image snapshot stack json main"),
         "oil.addr.v1", "--image --load-address --functions --lines --json --stack --source --snapshot --expect",
-        "args fs native stderr stdin stdout", "tools/oaddr/build.sh"),
+        "args fs native stderr stdin stdout", "tools/oaddr/build.sh",
+        json_protocols={"--neighbors": "oil.neighbors.v1", "--break": "oil.breakpoints.v1"}),
     "ocycle": Recipe(
         modules("tools/oindex", "scan declarations links query buffer")
         + ["targets/macos/sha256.oil", "tools/osession/snapshot.oil"]

@@ -15,12 +15,12 @@ freestanding Oil executables.
 
 | Program | Use | Machine interface |
 | --- | --- | --- |
-| [oindex](../oindex/) | Declarations, references, impact and rename plans | `oil.index.v1` |
-| [ofmt](../ofmt/) | Format stdin or report whitespace edits | `--edits` emits `oil.fmt.v1` |
+| [oindex](../oindex/) | Declarations, references, dependencies, impact and position-based rename plans | `oil.index.v1` |
+| [ofmt](../ofmt/) | Format or compact stdin | `--edits` emits `oil.fmt.v1`, `--compact --json` emits `oil.compact.v1` |
 | [olint](../olint/) | Diagnostics and suggested fixes | `oil.lint.v1` |
 | [odoc](../odoc/) | Search and compare public APIs | `oil.doc.v1` |
 | [opack](../opack/) | Inspect locked, vendored packages | `graph-locked` emits `oil.pack.graph.v1` |
-| [oaddr](../oaddr/) | Resolve addresses and crash stacks in Oil maps | Tab-separated rows or `--json` for `oil.addr.v1` |
+| [oaddr](../oaddr/) | Look up addresses, stacks, neighboring instructions and breakpoints | `--json` emits `oil.addr.v1`, `oil.neighbors.v1` or `oil.breakpoints.v1` by mode |
 | [olsp](../olsp/) | Document symbols, hover and definitions | LSP over stdio, Linux only |
 | [ocycle](../ocycle/) | Locate recursive call edges in a matching source snapshot | `context` emits `oil.cycle.v1`, Linux only |
 
@@ -80,12 +80,25 @@ and SHA-256. Each tool has these fields.
 | Field | Meaning |
 | --- | --- |
 | `command` | Exact launch arguments, beginning with an absolute executable path |
-| `capabilities`, `protocol` | Selected supported flags, subcommands or LSP methods and the machine interface in the table above |
+| `capabilities`, `protocol` | Selected supported flags, subcommands or LSP methods and the primary machine interface |
+| `jsonProtocols` | Optional map from a mode flag to the schema it selects with `--json` |
 | `needs` | Oil capabilities declared by the tool's `main` function |
 | `build`, `inputs` | Exact build arguments and ordered files staged relative to a fresh copy of the bootstrap layout |
 | `sourceSha256` | SHA-256 of the ordered list of input path and content hash pairs, including build scripts and generators |
 | `version` | Content version derived from schema, host, seed identity, build arguments and source hash |
 | `sha256` | SHA-256 of the installed executable |
+
+The catalog and installed manifest both describe the available modes.
+For example, `tools.ofmt.jsonProtocols["--compact"]` gives `oil.compact.v1`.
+Run `--compact` for source and `--compact --json` for the token map on
+the same input bytes. Keep the original because compacting removes comments.
+
+For `oaddr`, use `--image EXE --json --neighbors MAP ADDRESS` for
+`oil.neighbors.v1`. For `oil.breakpoints.v1`, pass `--image EXE --json`,
+the [saved build digest and ordered sources](../oaddr/#exact-build-and-source-context)
+with `--expect` and `--source`, then `--break PATH LINE[:COLUMN] MAP`.
+The checked-in Apple silicon seed builds the reader. Generating maps on
+Apple silicon requires the [map-enabled compiler](../../targets/macos/#optional-source-maps).
 
 ## Reuse and failure behavior
 
@@ -98,7 +111,9 @@ The Bash version is outside the version key.
 
 Each version has its own directory. A hit requires an executable regular
 file and a matching SHA-256 receipt bound to the version and tool name.
-An unchanged install runs no compiler and rewrites no files. Concurrent
+An unchanged install runs no compiler and rewrites no files. If only
+catalog metadata changes, run `install` again to refresh a stale manifest.
+It reuses the verified executables. Concurrent
 installs serialize on the prefix. Oilbox publishes completed files by
 rename and replaces the manifest last. A failed build can leave reusable
 versions in the prefix and keeps the previous manifest intact. Checksums
