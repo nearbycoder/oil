@@ -101,7 +101,7 @@ A function without `needs` is pure. The caller's declared set must include each 
 | Operation | Requires | Semantics |
 |---|---|---|
 | `argc()`, `arg(i)` | args | Zero-based arguments exclude the executable name. Missing indices read as empty bytes. Use argc to distinguish an empty value. |
-| `http_serve(port, handle)` | network | Bind IPv4 loopback and call a named, pure `fn(request) -> response`. Returns a result. See the [HTTP guide](http.md). |
+| `http_serve(port, handle)` | network plus handler effects | Bind IPv4 loopback and call a named `fn(request) -> response`. Handlers cannot declare `network`. Returns a result. See the [HTTP guide](http.md). |
 | `with data = read(path, limit) { ok(len(data)) }` | fs | Read a regular file up to a byte limit. The body runs on success. It must return a numeric result, so its byte view cannot escape. Storage is freed on either result. |
 | `file_size(entry)` | fs | Read the apparent byte size, including a directory’s own size when called on directories. |
 | `lines()` | stdin | Split on LF, retain CR, preserve empty lines and an unterminated last record. Final LF does not create a phantom record. |

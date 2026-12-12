@@ -85,7 +85,9 @@ Use for line, number in lines() { print(number) } to bind a one-based line numbe
 An extern fn ends with a semicolon and requires native. It accepts and returns unrestricted u64, bool or bytes. Use only with explicit trusted --host headers on native builds. Native code may violate safety, lifetime and effect guarantees.
 
 Native HTTP uses http_serve(port, handle) -> result needs { network }. Supply
-a u64[0..=65535] port and the name of a pure fn handle(req: request) -> response.
+a u64[0..=65535] port and the name of fn handle(req: request) -> response.
+Handlers can declare effects other than network. The caller must grant all
+handler effects plus network. Effectful replies are copied up to 65536 bytes.
 Use http_method, http_path, http_query and http_body for borrowed bytes.
 Return http_text(status, bytes) or http_json(status, encoded_json_bytes).
 Statuses must fit u64[200..=599]. Test with http_request(method,target,body),
