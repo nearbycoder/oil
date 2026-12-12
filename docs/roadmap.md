@@ -127,8 +127,10 @@ the measurements and remaining gaps for the general commands.
 statuses have been exercised under Wine. [Apple silicon](../bootstrap/targets/macos/README.md)
 images have passed structural, signature and emulated instruction checks on
 Linux. Items 88 and 89 still need native hosts. The
-[Wasm compiler](../bootstrap/targets/wasm/README.md) currently handles an
-integer and boolean subset.
+[Wasm compiler](../bootstrap/targets/wasm/README.md) supports checked
+integer and boolean expressions, byte strings, results, deferred effects,
+output and workspace memory. Its optional runtime mode also supports
+event loops, dynamic indices and snapshots for Crude scenes.
 
 ## Website and application examples
 

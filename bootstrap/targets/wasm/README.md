@@ -1,4 +1,4 @@
-# Oil integer functions in WebAssembly
+# Oil programs in WebAssembly
 
 Build a standalone WebAssembly module with the Linux Oil seed. The generator
 uses [Oil for parsing and checks](compile.oil) and [Oil for binary encoding](binary.oil).
@@ -160,6 +160,18 @@ trees against native Oil. Each scene compiles to its own module.
 When a guest emulator is configured, the Wasm binaries from both
 generator architectures must also match byte for byte.
 
+The native test program contains the fixture's calls. The Wasm driver
+receives events **after compilation**, one per call to `main()` in the
+same instance. It reserves the last 258 workspace cells for a command,
+an argument and up to 256 input bytes. The test host clears the input
+after each event. The grapheme and rich text editors also exercise
+a paste containing a combining accent, a variation selector and an
+emoji sequence joined by a zero-width joiner. The tests compare the
+resulting pixels and tree again after this paste.
+
+This convention belongs to the [gallery harness](verify-gallery.mjs).
+Applications can define their own workspace layouts.
+
 ```sh
 CRUDE_GALLERY=1 ./verify.sh
 ```
@@ -170,7 +182,7 @@ Use `write(value)` or `print(value)` with `needs { stdout }`. They
 accept bytes or an unsigned integer in decimal. Only `print` appends
 a line feed. The [example](output.oil) runs unchanged as native Oil.
 The module contains a single private writer per output type it uses.
-These internal functions do not count against the 256 source functions.
+These internal functions do not count against the source function limit.
 
 ```sh
 "$out/oil-wasm" output.oil -o "$out/output.wasm"

@@ -82,7 +82,24 @@ function replay(scene) {
 // Reserve the last 258 workspace cells for dispatch, a length and key bytes.
 // The scene persists between host calls. Only setup and repaint emit a tree.
 const inbox = 4194304 - 258;
+const paste = "e\u0301 ☕️ 👩🏽‍💻";
+const editors = new Set(["grapheme", "richtext"]);
+
+function insert(scene, value) {
+  return `match ${scene}_scene_text(${value},true) {
+    ok(index) {}
+    err(code) { let stopped=fault("paste rejected",code); }
+  }`;
+}
+
 function application(scene) {
+  const text = editors.has(scene)
+    ? `if action==5 {
+          if first<=256 && first<bytes_remaining() {
+              ${insert(scene, "bytes_from_cells(" + (inbox + 2) + ",first)")}
+          } else { let stopped=fault("invalid text length",first); }
+       };`
+    : "";
   return `
 fn main()->unit needs{native,stdout}{
     let action=cell(${inbox});
@@ -100,6 +117,7 @@ fn main()->unit needs{native,stdout}{
             let stopped=fault("invalid key length",first);
         }
     };
+    ${text}
     if action<=1 { ${scene}_scene_paint(); ${scene}_scene_tree() }
 }`;
 }
@@ -126,6 +144,9 @@ function verify(scene) {
   const { nativeCalls, messages } = replay(scene);
   const setup = scene + "_scene_setup()";
   const paint = scene + "_scene_paint();" + scene + "_scene_tree()";
+  const extra = editors.has(scene)
+    ? `; ${insert(scene, JSON.stringify(paste))}; ${paint}; verify_dump()`
+    : "";
   const native = join(tmp, "native-" + scene + "-gallery");
   const driver = join(tmp, scene + "-gallery.oil");
   writeFileSync(
@@ -135,7 +156,7 @@ function verify(scene) {
       `
 fn main()->unit needs{native,stdout}{
     ${setup}; ${paint}; verify_dump();
-    verify_events(); ${paint}; verify_dump()
+    verify_events(); ${paint}; verify_dump()${extra}
 }`,
   );
   run([seed, "build", ...files, driver, "-o", native]);
@@ -155,11 +176,16 @@ fn main()->unit needs{native,stdout}{
   });
   const { memory, main } = instance.exports;
   const cells = new BigUint64Array(memory.buffer, 131072, 4194304);
+  const phases = new Map([["initial", []], ["replayed", messages]]);
+  if (editors.has(scene)) {
+    const data = new TextEncoder().encode(paste);
+    phases.set("paste", [[5n, BigInt(data.length), ...Array.from(data, BigInt)]]);
+  }
   let cursor = 0;
-  for (const phase of ["initial", "replayed"]) {
+  for (const [phase, actions] of phases) {
     output.length = 0;
-    if (phase === "replayed") {
-      for (const message of messages) {
+    if (phase !== "initial") {
+      for (const message of actions) {
         cells.set(message, inbox);
         main();
         cells.fill(0n, inbox);

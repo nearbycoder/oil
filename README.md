@@ -43,6 +43,14 @@ uses the same primitives for headless rendering, PNG output and X11 windows. The
 builds only require a seed and the Linux kernel. The self-hosting subset
 and the full reference toolchain currently support different features.
 
+The [Oil WebAssembly compiler](bootstrap/targets/wasm/) builds a module
+directly from Oil source. Use its default mode for statically bounded
+programs, or pass `--runtime` for event-driven applications. The
+[gallery test](bootstrap/targets/wasm/verify-gallery.mjs) compiles each
+Crude scene separately and compares its rendered pixels and accessibility
+tree with native Oil after keyboard, pointer and timer events. Runtime
+checks can trap, and the host must enforce any time limit.
+
 [Persistent Notes](bootstrap/examples/notes/) is a complete example of
 effectful request handling, file storage and recovery across restarts on
 Linux. The [HTTP parser](bootstrap/lib/http/), storage and server are
