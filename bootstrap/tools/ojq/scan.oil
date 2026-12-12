@@ -268,7 +268,35 @@ fn j_digit_run() -> unit needs { native } {
     j_copy_span(from, j_digit_stop(from, wrap_add(256, cell(1))))
 }
 
+// Copy a complete, validated page-local token into its usual text layout.
+// Keep the original cursor until the caller has checked the whole span.
+fn j_page_text(from: u64, stop: u64, next: u64) -> u64 needs { native } {
+    let size = wrap_sub(stop, from);
+    let text = j_alloc(wrap_add(size, 1));
+    let dest = wrap_add(text, 1);
+    for i in range(size) {
+        let stored = put_cell(wrap_add(dest, i), packed_get(wrap_add(from, i)));
+    };
+    j_set(0, wrap_sub(next, 256));
+    j_set(text, size);
+    text
+}
+
 fn j_read_string(opening: u64) -> u64 needs { native, stdin } {
+    // The packed scan stops at escapes, controls and non-ASCII bytes.
+    // At a page or workspace boundary use the incremental decoder.
+    let start = wrap_add(257, cell(0));
+    let end = wrap_add(256, cell(1));
+    let stop = packed_find_special(start, sat_sub(end, start), 23586);
+    if opening == 34 && stop < end && packed_get(stop) == 34
+            && wrap_sub(stop, start) < wrap_sub(4194304, cell(4)) {
+        j_page_text(start, stop, wrap_add(stop, 1))
+    } else {
+        j_decode_string(opening)
+    }
+}
+
+fn j_decode_string(opening: u64) -> u64 needs { native, stdin } {
     j_require(opening == 34, "J100 expected string at byte");
     j_inc(0);
     let start = j_alloc(1);
@@ -296,10 +324,12 @@ fn j_string() -> u64 needs { native, stdin } {
 
 // Consume single lexical tokens. Decimal arithmetic is deliberately absent
 // here. A valid exponent can have more digits than fit in a machine word.
+fn j_suffix(c: u64) -> bool {
+    c == 44 || c == 93 || c == 125 || c == 91 || c == 123 || c == 34 || c == 256 || j_space(c)
+}
+
 fn j_primitive_end() -> unit needs { native, stdin } {
-    let c = j_peek();
-    j_require(c == 256 || j_space(c) || c == 44 || c == 93 || c == 125
-        || c == 91 || c == 123 || c == 34, "J201 invalid token suffix at byte")
+    j_require(j_suffix(j_peek()), "J201 invalid token suffix at byte")
 }
 
 fn j_word(expected: bytes) -> unit needs { native, stdin } {
@@ -350,8 +380,62 @@ fn j_decimal_text(first: u64) -> u64 needs { native, stdin } {
     j_end_text(start)
 }
 
+// A plain decimal keeps its input spelling unless its adjusted exponent
+// may require scientific notation. Projection and printing must agree.
+fn j_keep_decimal(before: u64, first: u64, fraction: u64) -> bool {
+    before > 1 || first != 48 || fraction < 7
+}
+
+// The reader and projection replay share this page-local decimal scanner.
+// A valid span must stop before the end of the page. On failure the
+// ordinary scanner can refill or report the original positional error.
+fn j_span_digits(start: u64, end: u64) -> u64 needs { native } {
+    let stop = j_digit_stop(start, end);
+    if stop == start || stop >= end { wrap_add(end, 1) } else { stop }
+}
+
+fn j_span_exponent(start: u64, end: u64) -> u64 needs { native } {
+    let sign = packed_get(start);
+    let digits = if sign == 43 || sign == 45 { wrap_add(start, 1) } else { start };
+    j_span_digits(digits, end)
+}
+
+fn j_span_number(start: u64, end: u64, select: bool) -> u64 needs { native } {
+    let failed = wrap_add(end, 1);
+    let digits = if packed_get(start) == 45 { wrap_add(start, 1) } else { start };
+    let first = packed_get(digits);
+    let point = j_digit_stop(digits, end);
+    let before = wrap_sub(point, digits);
+    if point >= end || before == 0 || (first == 48 && before > 1) { failed } else {
+        let fraction = packed_get(point) == 46;
+        let stop = if fraction { j_span_digits(wrap_add(point, 1), end) } else { point };
+        if stop >= end { failed } else {
+            let exponent = (packed_get(stop) | 32) == 101;
+            if select {
+                // Never copy a token that the normal printer may normalize.
+                let places = sat_sub(stop, wrap_add(point, 1));
+                if exponent || !j_keep_decimal(before, first, places) { failed } else {
+                    j_set(21, start);
+                    j_set(22, wrap_sub(stop, start));
+                    stop
+                }
+            } else {
+                if exponent { j_span_exponent(wrap_add(stop, 1), end) } else { stop }
+            }
+        }
+    }
+}
+
 fn j_read_number(first: u64) -> u64 needs { native, stdin } {
-    let text = j_decimal_text(first);
-    j_primitive_end();
-    text
+    let start = wrap_add(256, cell(0));
+    let end = wrap_add(256, cell(1));
+    let stop = j_span_number(start, end, false);
+    if stop < end && j_suffix(packed_get(stop))
+            && wrap_sub(stop, start) < wrap_sub(4194304, cell(4)) {
+        j_page_text(start, stop, stop)
+    } else {
+        let text = j_decimal_text(first);
+        j_primitive_end();
+        text
+    }
 }

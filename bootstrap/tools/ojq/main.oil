@@ -41,46 +41,6 @@ fn j_special_string(start: u64, special: u64, end: u64, select: bool) -> u64 nee
     }
 }
 
-// A numeric span in an object needs at least one digit and room for
-// a delimiter on the same page. On failure the full reader resumes at
-// the original document and provides the ordinary positional diagnostic.
-fn j_span_digits(start: u64, end: u64) -> u64 needs { native } {
-    let stop = j_digit_stop(start, end);
-    if stop == start || stop >= end { wrap_add(end, 1) } else { stop }
-}
-
-fn j_span_exponent(start: u64, end: u64) -> u64 needs { native } {
-    let sign = packed_get(start);
-    let digits = if sign == 43 || sign == 45 { wrap_add(start, 1) } else { start };
-    j_span_digits(digits, end)
-}
-
-fn j_span_number(start: u64, end: u64, select: bool) -> u64 needs { native } {
-    let failed = wrap_add(end, 1);
-    let digits = if packed_get(start) == 45 { wrap_add(start, 1) } else { start };
-    let first = packed_get(digits);
-    let point = j_digit_stop(digits, end);
-    let before = wrap_sub(point, digits);
-    if point >= end || before == 0 || (first == 48 && before > 1) { failed } else {
-        let fraction = packed_get(point) == 46;
-        let stop = if fraction { j_span_digits(wrap_add(point, 1), end) } else { point };
-        if stop >= end { failed } else {
-            let exponent = (packed_get(stop) | 32) == 101;
-            if select {
-                // Never copy a token that the normal printer may normalize.
-                let places = sat_sub(stop, wrap_add(point, 1));
-                if exponent || !j_keep_decimal(before, first, places) { failed } else {
-                    j_set(21, start);
-                    j_set(22, wrap_sub(stop, start));
-                    stop
-                }
-            } else {
-                if exponent { j_span_exponent(wrap_add(stop, 1), end) } else { stop }
-            }
-        }
-    }
-}
-
 // Only a projection can switch between true, false and null. Their
 // little-endian spellings can go directly into the packed output batch.
 fn j_span_literal(start: u64, failed: u64) -> u64 needs { native } {

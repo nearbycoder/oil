@@ -106,6 +106,30 @@ def test_numbers():
     print(f"{ARCH}: {len(tokens)} number tokens, {len(failures)} rejection and 27 boundary checks passed")
 
 
+def test_page_tokens():
+    # Keep the same mixed scalar stream both within and across input pages.
+    # Include escaped and UTF-8 suffixes after long plain string prefixes.
+    row = (b'["' + b"x" * 500 + br'\u0000","' + b"x" * 500 +
+           '🌱",1e+2,-0.00,2.30e-7,9007199254740993,true,null,""]'.encode())
+    stream = (row + b"\n") * 72
+    source = OUT / "page-tokens.jsonl"
+    source.write_bytes(b" " * (65536 - 499) + stream)
+    compare(b"", "-c", ".", str(source))
+    compare(stream, "-c", ".[2] > .[3]")
+    # Invalid suffixes and incomplete fractions must preserve previous
+    # output and point to the first invalid byte even at a page split.
+    for token, error, offset in (
+        (b"01", "J204 leading zero", 1), (b"12.", "J203 expected digit", 3),
+        (b"-1.5E+", "J203 expected digit", 6), (b"1.0e2x", "J201 invalid token suffix", 5),
+        (b'"plain\\z"', "J106 invalid escape", 7),
+    ):
+        for start in (32, 65536 - offset, 65535):
+            source.write_bytes(b"7" + b" " * (start - 1) + token)
+            message = f"{error} at byte {start + offset}"
+            assert execute("ojq", b"", "-c", ".", str(source), error=message) == b"7\n"
+    print(f"{ARCH}: page-local tokens, split reads and exact suffix diagnostics passed")
+
+
 def test_reader():
     topics = [
         (b"null", 0, 0), (b"false", 1, 0), (b"true", 2, 0), (b"-2.4e+3", 3, 0),
@@ -1187,6 +1211,7 @@ def test_packed_rejection():
 if __name__ == "__main__":
     test_strings()
     test_numbers()
+    test_page_tokens()
     test_reader()
     test_output()
     test_comparison()
