@@ -1,0 +1,159 @@
+// One scheduler slot [0,27), scope [27,34), two descriptors and two
+// words [34,52). The driver retains the wire bytes across scoped jobs.
+const USED: u64 = 52;
+const CURSOR: u64 = 53;
+const COUNT: u64 = 54;
+const INPUT: u64 = 55 * 8;
+const CHUNK: u64 = 32;
+const BUFFER: u64 = INPUT + CHUNK;
+const LIMIT: u64 = 8;
+
+record Progress(table: u64, owner: u64, loan: u64);
+
+private fn send(n: u64) -> unit needs { native, stdout } {
+    if n != 0 { expect(packed_write(BUFFER, n), n) };
+    print("")
+}
+
+private fn problem(e: FrameError) -> result<bool, u64> needs { native, stdout } {
+    match e {
+        FrameError.Incomplete(n) { write("partial "); print(n); err(61) }
+        FrameError.Malformed(n) { write("malformed "); print(n); err(90) }
+        FrameError.Invalid(n) { err(fault("invalid frame access", n)) }
+        FrameError.Full(n) { err(fault("short buffer", n)) }
+    }
+}
+
+// One nonblocking read or one feed. True ends this job. A rejection
+// leaves the next cursor in place for a new job on the same stream.
+private fn step(p: Progress) -> result<bool, u64> needs { native, stdin, stdout } {
+    let used = value(own_get(p.table, p.loan, 0));
+    let buffer = packed_slice(BUFFER, FRAME_HEADER + LIMIT);
+    let at = cell(CURSOR);
+    if at == cell(COUNT) {
+        match packed_read(INPUT, CHUNK) {
+            err(code) { same_number(code, 11); yield_cpu(); ok(false) }
+            ok(n) {
+                let count = put_cell(COUNT, n);
+                let reset = put_cell(CURSOR, 0);
+                if n == 0 {
+                    match frame_finish(buffer, used, LIMIT) {
+                        err(e) { problem(e) }
+                        ok(end) { same_number(end, 0); print("eof"); ok(true) }
+                    }
+                } else { ok(false) }
+            }
+        }
+    } else {
+        let input = packed_slice(INPUT, cell(COUNT));
+        match frame_feed(buffer, used, input, at, LIMIT) {
+            err(e) { problem(e) }
+            ok(feed) {
+                match feed {
+                    FrameFeed.Pending(part) {
+                        expect(own_set(p.table, p.loan, 0, part.used), part.used);
+                        let end = put_cell(CURSOR, cell(COUNT));
+                        write("pending "); print(part.missing);
+                        ok(true)
+                    }
+                    FrameFeed.Ready(frame) {
+                        if frame.next <= at || frame.next > cell(COUNT) {
+                            let bad = fault("bad cursor", frame.next);
+                        };
+                        let next = put_cell(CURSOR, frame.next);
+                        expect(own_set(p.table, p.loan, 0, 0), 0);
+                        let bad = frame.size != 0 && value(slice_get(buffer, FRAME_HEADER)) == 255;
+                        write(if bad { "reject " } else { "accept " });
+                        write(frame.next); write(" "); send(wrap_add(FRAME_HEADER, frame.size));
+                        if bad { err(74) } else {
+                            let n = wrap_add(value(own_get(p.table, p.loan, 1)), 1);
+                            expect(own_set(p.table, p.loan, 1, n), n);
+                            ok(frame.next == cell(COUNT))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fn drive(s: u64, job: ScheduleRef, p: Progress, d: Deadline, stall: bool)
+    -> unit needs { native, stdin, stdout, clock } {
+    for turn in range(1000000) {
+        let now = if turn == 0 { d.now_ms } else { budget(deadline_sample(d)).now_ms };
+        expect(schedule_begin(s, now, 1), 1);
+        if now >= d.stop_ms {
+            event(s, ScheduleEvent.Stopped(job));
+            write("clock "); write(d.now_ms); write(" "); write(d.stop_ms); write(" "); print(now);
+            break
+        };
+        event(s, ScheduleEvent.Run(job));
+        if turn == 0 && cell(CURSOR) == cell(COUNT) {
+            // The writer waits for "wait" before every write or close.
+            reject(packed_read(INPUT, CHUNK), 11);
+            print(if stall { "stall" } else { "wait" })
+        } else {
+            match step(p) {
+                err(code) { expect(schedule_finish(s, job, err(code)), 0); break }
+                ok(done) {
+                    if done {
+                        expect(schedule_finish(s, job, own_get(p.table, p.loan, 1)), 0);
+                        break
+                    }
+                }
+            }
+        };
+        expect(schedule_yield(s, job), 0)
+    }
+}
+
+private fn drain(s: u64, job: ScheduleRef, p: Progress) -> u64 needs { native, stdout } {
+    let used = put_cell(USED, value(own_get(p.table, p.loan, 0)));
+    let count = value(own_get(p.table, p.loan, 1));
+    let original = match schedule_outcome(s, job) {
+        ok(o) { o }
+        err(code) { let bad = fault("unfinished job", code); ScheduleOutcome.Failure(code) }
+    };
+    no_join(s, job, 16);
+    expect(schedule_release(s, job), 0);
+    reject(own_get(p.table, p.loan, 0), 4);
+    reject(own_get(p.table, p.owner, 0), 4);
+    joined(s, job, original);
+    expect(schedule_count(s), 0);
+    no_job(schedule_completed(s), 11);
+    reject(schedule_deadline(s), 11);
+    let status = match original {
+        ScheduleOutcome.Success(n) { same_number(n, count); write("success "); 0 }
+        ScheduleOutcome.Failure(n) { write("failure "); n }
+        ScheduleOutcome.Stopped(n) { write("stopped "); n }
+    };
+    write(status); write(" "); write(count); write(" "); write(used); write(" "); send(used);
+    status
+}
+
+fn main() -> unit needs { native, args, stdin, stdout, clock } {
+    let s = value(schedule_new(0, 1));
+    let table = value(own_new(34, value(own_size(2, 2)), 2));
+    let scope = ScheduleScope(start: 27, table: table, capacity: 2);
+    for i in range(64) {
+        let stall = i == 1 && !equal(arg(0), "run");
+        let d = budget(deadline_start(if stall { 5 } else { 60000 }));
+        expect(schedule_begin(s, d.now_ms, 0), 0);
+        let job = issued(schedule_at_scoped(s, i, d.now_ms, d, scope));
+        if stall && equal(arg(0), "cancel") {
+            expect(schedule_cancel_at(s, job, d.stop_ms), 1)
+        };
+        let owner = value(schedule_alloc(s, job, 2));
+        let loan = value(schedule_borrow(s, job, owner, true));
+        expect(own_set(table, loan, 0, cell(USED)), cell(USED));
+        expect(own_get(table, loan, 1), 0);
+        let p = Progress(table: table, owner: owner, loan: loan);
+        drive(s, job, p, d, stall);
+        let status = drain(s, job, p);
+        if status == 0 && cell(COUNT) == 0 { process_exit(0) };
+        if status == 74 { continue };
+        if stall && equal(arg(1), "resume") && (status == 110 || status == 125) { continue };
+        if status != 0 { process_exit(status) }
+    };
+    let bad = fault("job limit", 64);
+}
