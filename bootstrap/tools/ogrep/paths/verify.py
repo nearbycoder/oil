@@ -92,6 +92,18 @@ def verify(tmp):
     for size in ("0", "1", "3", "4"):
         check("--files", "--max-filesize", size, "s", files=sizes)
     check("-L", "--max-filesize", "3", "s", files=sizes, links={"s/z": "large", "s/b": "exact"})
+    typed = {"r/src/lib.rs": b"X", "r/src/.dot.rs": b"X", "r/.hidden/test.rs": b"X",
+             "r/ignore.rs": b"X", "r/.ignore": b"ignore.rs\n!x.md\n", "r/x.md": b"X", "r/check.py": b"X",
+             "r/a.H": b"X", "r/a.cc": b"X", "r/a.cpp.in": b"X", "r/other": b"X", "r/GNUmakefile": b"X",
+             "r/empty.c": b"", "r/T.cs": b"X", "r/.vimrc": b"X", "r/n.json": b"X", "r/composer.lock": b"X"}
+    for kind in ["rust", "py", "cpp", "c", "make", "cs", "vim", "json", "all", "notARealLanguage"]:
+        check("--files", "-t", kind, "r", files=typed)
+    for flags in [("-T", "json"), ("-T", "all"), ("-t", "rust", "-t", "py"), ("-t", "rust", "-T", "rust"),
+                  ("-T", "rust", "-t", "rust"), ("-t", "rust", "-g", "*.py"), ("-T", "rust", "-g", "*.rs"),
+                  ("-t", "rust", "--hidden"), ("-t", "rust", "--no-ignore"), ("-t", "py", "-T", "rust")]:
+        check("--files", *flags, "r", files=typed)
+    check("-t", "rust", "r", files=typed)
+    check("-T", "json", "r", files=typed)
     manual = {"r/ex": b"/src/tmp/\n*.old\n!keep.old\n", "src/tmp/no": b"X", "src/d/tmp/yes": b"X",
               "src/keep.old": b"X", "src/n.old": b"X", "src/t": b"X", "other/n.old": b"X"}
     for flags in [(), ("--no-ignore",), ("--no-ignore-files",), ("--no-ignore-parent",)]:

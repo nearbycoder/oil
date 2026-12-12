@@ -33,14 +33,17 @@ fn test_path_option(operand: bytes) -> unit needs { native, fs, stdin, stdout } 
     let separators = test_path_switch(operand, "--path-separator", 150, 187);
     let folding = test_path_switch(operand, "--glob-case-insensitive", 185, 1) || test_path_switch(operand, "--no-glob-case-insensitive", 185, 0);
     let manual = test_path_switch(operand, "--ignore-file", 150, 186) || test_path_switch(operand, "--no-ignore-files", 186, 1);
-    if !manual && !separators && !folding && !parents && !extra && !vcs && !repo && !ignore_case && !glob && !output && !mode && !limits && !hidden { walk_paths(operand) }
+    let types = test_path_switch(operand, "-t", 150, 190) || test_path_switch(operand, "-T", 150, 191);
+    if !types && !manual && !separators && !folding && !parents && !extra && !vcs && !repo && !ignore_case && !glob && !output && !mode && !limits && !hidden { walk_paths(operand) }
 }
 
 fn test_path_arg(operand: bytes) -> unit needs { native, fs, stdin, stdout } {
     let key = cell(150);
     path_set(150, 0);
     if key != 0 {
-        if key == 186 { path_ignore_file(operand) } else { test_path_value(key, operand) }
+        if key == 190 || key == 191 { path_select_type(operand, key == 191) } else {
+            if key == 186 { path_ignore_file(operand) } else { test_path_value(key, operand) }
+        }
     } else { test_path_option(operand) }
 }
 

@@ -398,6 +398,17 @@ fn path_expand(base: u64) -> unit needs { native } {
     }
 }
 
+fn path_compile_glob(base: u64, size: u64, offset: u64) -> unit needs { native } {
+    if !path_valid(wrap_add(base, 2), size) { process_exit(2) };
+    path_set(2600010, wrap_add(offset, wrap_add(size, 2)));
+    path_set(2600034, base);
+    while cell(2600034) < wrap_add(2620000, cell(2600010)) {
+        let pending = cell(2600034);
+        path_expand(pending);
+        path_set(2600034, wrap_add(wrap_add(pending, 2), cell(pending)))
+    };
+}
+
 // Command-line globs are ordered. A positive match also permits a hidden
 // component. An unmatched directory can still contain selected children.
 fn path_glob(pattern: bytes, insensitive: bool) -> unit needs { native } {
@@ -415,15 +426,382 @@ fn path_glob(pattern: bytes, insensitive: bool) -> unit needs { native } {
     for i in range(size) {
         path_set(wrap_add(wrap_add(base, 2), i), byte_or(pattern, wrap_add(first, i), 0))
     };
-    if !path_valid(wrap_add(base, 2), size) { process_exit(2) };
-    path_set(2600010, wrap_add(offset, wrap_add(size, 2)));
-    path_set(2600034, base);
-    while cell(2600034) < wrap_add(2620000, cell(2600010)) {
-        let pending = cell(2600034);
-        path_expand(pending);
-        path_set(2600034, wrap_add(wrap_add(pending, 2), cell(pending)))
-    };
+    path_compile_glob(base, size, offset);
     if !excluded { path_set(2600011, 1) }
+}
+
+// A type row stores a previous row, name length, pattern chain and
+// inline name. Each pattern holds the next link, source span and length.
+// Build the table only for searches requesting file types.
+fn path_option_text(value: bytes) -> u64 needs { native } {
+    let n = len(value);
+    if n == 0 || n > 4095 { process_exit(2) };
+    let text = path_option_space(n);
+    for i in range(n) { path_set(wrap_add(text, i), byte_or(value, i, 0)) };
+    text
+}
+
+fn path_type_new(name: u64, n: u64) -> u64 needs { native } {
+    let row = path_option_space(wrap_add(n, 3));
+    path_set(row, cell(2600044));
+    path_set(wrap_add(row, 1), n);
+    path_set(wrap_add(row, 2), 0);
+    let key = wrap_add(row, 3);
+    for i in range(n) { path_set(wrap_add(key, i), cell(wrap_add(name, i))) };
+    path_set(2600044, row);
+    row
+}
+
+fn path_type_pattern(row: u64, first: u64, n: u64) -> unit needs { native } {
+    let pat = path_option_space(3);
+    let head = wrap_add(row, 2);
+    path_set(pat, cell(head));
+    path_set(wrap_add(pat, 1), first);
+    path_set(wrap_add(pat, 2), n);
+    path_set(head, pat)
+}
+
+fn path_type_default(line: bytes) -> unit needs { native } {
+    let start = path_option_text(line);
+    let limit = wrap_add(start, len(line));
+    path_set(2600045, start);
+    while cell(2600045) < limit && cell(cell(2600045)) != 58 { path_next(2600045) };
+    let row = path_type_new(start, wrap_sub(cell(2600045), start));
+    path_next(2600045);
+    while cell(2600045) < limit {
+        let first = cell(2600045);
+        while cell(2600045) < limit && cell(cell(2600045)) != 44 { path_next(2600045) };
+        path_type_pattern(row, first, wrap_sub(cell(2600045), first));
+        path_next(2600045)
+    }
+}
+
+fn path_type_defaults() -> unit needs { native } {
+    if cell(2600044) == 0 {
+        // Public filename associations reported by ripgrep 16 --type-list.
+        path_type_default("ada:*.adb,*.ads");
+        path_type_default("agda:*.agda,*.lagda");
+        path_type_default("aidl:*.aidl");
+        path_type_default("alire:alire.toml");
+        path_type_default("amake:*.bp,*.mk");
+        path_type_default("asciidoc:*.adoc,*.asc,*.asciidoc");
+        path_type_default("asm:*.S,*.asm,*.s");
+        path_type_default("asp:*.ascx,*.ascx.cs,*.ascx.vb,*.asp,*.aspx,*.aspx.cs,*.aspx.vb");
+        path_type_default("ats:*.ats,*.dats,*.hats,*.sats");
+        path_type_default("avro:*.avdl,*.avpr,*.avsc");
+        path_type_default("awk:*.awk");
+        path_type_default("bat:*.bat");
+        path_type_default("batch:*.bat");
+        path_type_default("bazel:*.BUILD,*.bazel,*.bazelrc,*.bzl,BUILD,MODULE.bazel,WORKSPACE,WORKSPACE.bazel,WORKSPACE.bzlmod");
+        path_type_default("bitbake:*.bb,*.bbappend,*.bbclass,*.conf,*.inc");
+        path_type_default("boxlang:*.bx,*.bxm,*.bxs");
+        path_type_default("brotli:*.br");
+        path_type_default("buildstream:*.bst");
+        path_type_default("bzip2:*.bz2,*.tbz2");
+        path_type_default("c:*.[chH],*.[chH].in,*.cats");
+        path_type_default("c3:*.c3,*.c3i,*.c3t");
+        path_type_default("cabal:*.cabal");
+        path_type_default("candid:*.did");
+        path_type_default("carp:*.carp");
+        path_type_default("cbor:*.cbor");
+        path_type_default("ceylon:*.ceylon");
+        path_type_default("cfml:*.cfc,*.cfm");
+        path_type_default("clojure:*.clj,*.cljc,*.cljs,*.cljx");
+        path_type_default("cmake:*.cmake,CMakeLists.txt");
+        path_type_default("cmd:*.bat,*.cmd");
+        path_type_default("cml:*.cml");
+        path_type_default("coffeescript:*.coffee");
+        path_type_default("config:*.cfg,*.conf,*.config,*.ini");
+        path_type_default("container:*Containerfile*,*Dockerfile*");
+        path_type_default("coq:*.v");
+        path_type_default("cpp:*.[ChH],*.[ChH].in,*.[ch]pp,*.[ch]pp.in,*.[ch]xx,*.[ch]xx.in,*.cc,*.cc.in,*.hh,*.hh.in,*.inl");
+        path_type_default("creole:*.creole");
+        path_type_default("crystal:*.cr,*.ecr,Projectfile,shard.yml");
+        path_type_default("cs:*.cs");
+        path_type_default("csharp:*.cs");
+        path_type_default("cshtml:*.cshtml");
+        path_type_default("csproj:*.csproj");
+        path_type_default("css:*.css,*.scss");
+        path_type_default("csv:*.csv");
+        path_type_default("cuda:*.cu,*.cuh");
+        path_type_default("cython:*.pxd,*.pxi,*.pyx");
+        path_type_default("d:*.d");
+        path_type_default("dart:*.dart");
+        path_type_default("devicetree:*.dts,*.dtsi,*.dtso");
+        path_type_default("dhall:*.dhall");
+        path_type_default("diff:*.diff,*.patch");
+        path_type_default("dita:*.dita,*.ditamap,*.ditaval");
+        path_type_default("docker:*Dockerfile*");
+        path_type_default("dockercompose:docker-compose.*.yml,docker-compose.yml");
+        path_type_default("dts:*.dts,*.dtsi");
+        path_type_default("dvc:*.dvc,Dvcfile");
+        path_type_default("ebuild:*.ebuild,*.eclass");
+        path_type_default("edn:*.edn");
+        path_type_default("elisp:*.el");
+        path_type_default("elixir:*.eex,*.ex,*.exs,*.heex,*.leex,*.livemd");
+        path_type_default("elm:*.elm");
+        path_type_default("erb:*.erb");
+        path_type_default("erlang:*.erl,*.hrl");
+        path_type_default("fennel:*.fnl");
+        path_type_default("fidl:*.fidl");
+        path_type_default("fish:*.fish");
+        path_type_default("flatbuffers:*.fbs");
+        path_type_default("fortran:*.F,*.F77,*.F90,*.F95,*.f,*.f77,*.f90,*.f95,*.pfo");
+        path_type_default("fsharp:*.fs,*.fsi,*.fsx");
+        path_type_default("fut:*.fut");
+        path_type_default("gap:*.g,*.gap,*.gd,*.gi,*.tst");
+        path_type_default("gdscript:*.gd");
+        path_type_default("gleam:*.gleam");
+        path_type_default("gn:*.gn,*.gni");
+        path_type_default("go:*.go");
+        path_type_default("gprbuild:*.gpr");
+        path_type_default("gradle:*.gradle,*.gradle.kts,gradle-wrapper.*,gradle.properties,gradlew,gradlew.bat");
+        path_type_default("graphql:*.graphql,*.graphqls");
+        path_type_default("groovy:*.gradle,*.groovy");
+        path_type_default("gzip:*.gz,*.tgz");
+        path_type_default("h:*.h,*.hh,*.hpp");
+        path_type_default("haml:*.haml");
+        path_type_default("hare:*.ha");
+        path_type_default("haskell:*.c2hs,*.cpphs,*.hs,*.hsc,*.lhs");
+        path_type_default("hbs:*.hbs");
+        path_type_default("hs:*.hs,*.lhs");
+        path_type_default("html:*.ejs,*.htm,*.html");
+        path_type_default("hurl:*.hurl");
+        path_type_default("hy:*.hy");
+        path_type_default("idris:*.idr,*.lidr");
+        path_type_default("janet:*.janet");
+        path_type_default("java:*.java,*.jsp,*.jspx,*.properties");
+        path_type_default("jinja:*.j2,*.jinja,*.jinja2");
+        path_type_default("jl:*.jl");
+        path_type_default("js:*.cjs,*.js,*.jsx,*.mjs,*.vue");
+        path_type_default("json:*.json,*.sarif,composer.lock");
+        path_type_default("jsonl:*.jsonl");
+        path_type_default("julia:*.jl");
+        path_type_default("jupyter:*.ipynb,*.jpynb");
+        path_type_default("k:*.k");
+        path_type_default("kconfig:Kconfig,Kconfig.*");
+        path_type_default("kotlin:*.kt,*.kts");
+        path_type_default("lean:*.lean");
+        path_type_default("less:*.less");
+        path_type_default("license:*[.-]LICEN[CS]E*,AGPL-*[0-9]*,APACHE-*[0-9]*,BSD-*[0-9]*,CC-BY-*,COPYING,COPYING[.-]*,COPYRIGHT,COPYRIGHT[.-]*,EULA,EULA[.-]*,GFDL-*[0-9]*,GNU-*[0-9]*,GPL-*[0-9]*,LGPL-*[0-9]*,LICEN[CS]E,LICEN[CS]E[.-]*,MIT-*[0-9]*,MPL-*[0-9]*,NOTICE,NOTICE[.-]*,OFL-*[0-9]*,PATENTS,PATENTS[.-]*,UNLICEN[CS]E,UNLICEN[CS]E[.-]*,agpl[.-]*,gpl[.-]*,lgpl[.-]*,licen[cs]e,licen[cs]e.*");
+        path_type_default("lilypond:*.ily,*.ly");
+        path_type_default("lisp:*.el,*.jl,*.lisp,*.lsp");
+        path_type_default("llvm:*.ll");
+        path_type_default("lock:*.lock,.terraform.lock.hcl,gradle.lockfile,package-lock.json,pnpm-lock.yaml,pylock*.toml");
+        path_type_default("log:*.log");
+        path_type_default("lua:*.lua");
+        path_type_default("lz4:*.lz4");
+        path_type_default("lzma:*.lzma");
+        path_type_default("m4:*.ac,*.m4");
+        path_type_default("make:*.mak,*.mk,Makefile.*,[Gg][Nn][Uu]makefile,[Gg][Nn][Uu]makefile.am,[Gg][Nn][Uu]makefile.in,[Mm]akefile,[Mm]akefile.am,[Mm]akefile.in");
+        path_type_default("mako:*.mako,*.mao");
+        path_type_default("man:*.[0-9][cEFMmpSx],*.[0-9lnpx]");
+        path_type_default("markdown:*.markdown,*.md,*.mdown,*.mdwn,*.mdx,*.mkd,*.mkdn");
+        path_type_default("matlab:*.m");
+        path_type_default("md:*.markdown,*.md,*.mdown,*.mdwn,*.mdx,*.mkd,*.mkdn");
+        path_type_default("meson:meson.build,meson.options,meson_options.txt");
+        path_type_default("minified:*.min.css,*.min.html,*.min.js");
+        path_type_default("mint:*.mint");
+        path_type_default("mk:mkfile");
+        path_type_default("ml:*.ml");
+        path_type_default("mojo:*.mojo");
+        path_type_default("motoko:*.mo");
+        path_type_default("msbuild:*.csproj,*.fsproj,*.proj,*.props,*.sln,*.slnf,*.slnx,*.targets,*.vcxproj");
+        path_type_default("nim:*.nim,*.nimble,*.nimf,*.nims");
+        path_type_default("ninja:*.ninja");
+        path_type_default("nix:*.nix");
+        path_type_default("objc:*.h,*.m");
+        path_type_default("objcpp:*.h,*.mm");
+        path_type_default("ocaml:*.ml,*.mli,*.mll,*.mly");
+        path_type_default("org:*.org,*.org_archive");
+        path_type_default("pants:BUILD");
+        path_type_default("pascal:*.dpr,*.inc,*.lpr,*.pas,*.pp");
+        path_type_default("pdf:*.pdf");
+        path_type_default("perl:*.PL,*.perl,*.pl,*.plh,*.plx,*.pm,*.t");
+        path_type_default("php:*.php,*.php3,*.php4,*.php5,*.php7,*.php8,*.pht,*.phtml");
+        path_type_default("pkgbuild:PKGBUILD");
+        path_type_default("po:*.po");
+        path_type_default("pod:*.pod");
+        path_type_default("postscript:*.eps,*.ps");
+        path_type_default("powershell:*.cdxml,*.ps1,*.ps1xml,*.psc1,*.psd1,*.psm1,*.psr,*.psrc,*.pssc,*.psxml");
+        path_type_default("prolog:*.P,*.pl,*.pro,*.prolog");
+        path_type_default("proto:*.proto");
+        path_type_default("protobuf:*.proto");
+        path_type_default("ps:*.cdxml,*.ps1,*.ps1xml,*.psc1,*.psd1,*.psm1,*.psr,*.psrc,*.pssc,*.psxml");
+        path_type_default("puppet:*.epp,*.erb,*.pp,*.rb");
+        path_type_default("purs:*.purs");
+        path_type_default("pwsh:*.cdxml,*.ps1,*.ps1xml,*.psc1,*.psd1,*.psm1,*.psr,*.psrc,*.pssc,*.psxml");
+        path_type_default("py:*.py,*.pyi");
+        path_type_default("python:*.py,*.pyi");
+        path_type_default("qmake:*.prf,*.pri,*.pro");
+        path_type_default("qml:*.qml");
+        path_type_default("qrc:*.qrc");
+        path_type_default("qui:*.ui");
+        path_type_default("r:*.R,*.Rmd,*.Rnw,*.r,*.rmd,*.rnw");
+        path_type_default("racket:*.rkt");
+        path_type_default("raku:*.p6,*.pl6,*.pm6,*.raku,*.rakudoc,*.rakumod,*.rakutest");
+        path_type_default("rdoc:*.rdoc");
+        path_type_default("readme:*README,README*");
+        path_type_default("reasonml:*.re,*.rei");
+        path_type_default("red:*.r,*.red,*.reds");
+        path_type_default("rego:*.rego");
+        path_type_default("rescript:*.res,*.resi");
+        path_type_default("robot:*.robot");
+        path_type_default("rocq:*.v");
+        path_type_default("rst:*.rst");
+        path_type_default("ruby:*.gemspec,*.rake,*.rb,*.rbw,.irbrc,Gemfile,Rakefile,config.ru");
+        path_type_default("rust:*.rs");
+        path_type_default("sass:*.sass,*.scss");
+        path_type_default("scala:*.sbt,*.scala");
+        path_type_default("scdoc:*.scd,*.scdoc");
+        path_type_default("scheme:*.sc,*.scm,*.sld,*.ss");
+        path_type_default("seed7:*.s7i,*.sd7");
+        path_type_default("sh:*.bash,*.bashrc,*.csh,*.cshrc,*.env,*.ksh,*.kshrc,*.sh,*.tcsh,*.zsh,.bash_login,.bash_logout,.bash_profile,.bashrc,.cshrc,.env,.kshrc,.login,.logout,.profile,.tcshrc,.zlogin,.zlogout,.zprofile,.zshenv,.zshrc,bash_login,bash_logout,bash_profile,bashrc,profile,zlogin,zlogout,zprofile,zshenv,zshrc");
+        path_type_default("slim:*.skim,*.slim,*.slime");
+        path_type_default("smarty:*.tpl");
+        path_type_default("sml:*.sig,*.sml");
+        path_type_default("solidity:*.sol");
+        path_type_default("soy:*.soy");
+        path_type_default("spark:*.spark");
+        path_type_default("spec:*.spec");
+        path_type_default("sql:*.psql,*.sql");
+        path_type_default("ssa:*.ssa");
+        path_type_default("stylus:*.styl");
+        path_type_default("sv:*.h,*.sv,*.svh,*.v,*.vg");
+        path_type_default("svelte:*.svelte,*.svelte.ts");
+        path_type_default("svg:*.svg");
+        path_type_default("swift:*.swift");
+        path_type_default("swig:*.def,*.i");
+        path_type_default("systemd:*.automount,*.conf,*.device,*.link,*.mount,*.path,*.scope,*.service,*.slice,*.socket,*.swap,*.target,*.timer");
+        path_type_default("taskpaper:*.taskpaper");
+        path_type_default("tcl:*.tcl");
+        path_type_default("tex:*.bib,*.cls,*.dtx,*.ins,*.ltx,*.sty,*.tex");
+        path_type_default("texinfo:*.texi");
+        path_type_default("textile:*.textile");
+        path_type_default("tf:*.terraform.lock.hcl,*.terraformrc,*.tf,*.tf.json,*.tfrc,*.tfvars,*.tfvars.json,terraform.rc");
+        path_type_default("thrift:*.thrift");
+        path_type_default("toit:*.toit");
+        path_type_default("toml:*.toml,Cargo.lock");
+        path_type_default("ts:*.cts,*.mts,*.ts,*.tsx");
+        path_type_default("twig:*.twig");
+        path_type_default("txt:*.txt");
+        path_type_default("typescript:*.cts,*.mts,*.ts,*.tsx");
+        path_type_default("typoscript:*.ts,*.typoscript");
+        path_type_default("typst:*.typ");
+        path_type_default("usd:*.usd,*.usda,*.usdc");
+        path_type_default("v:*.v,*.vsh");
+        path_type_default("vala:*.vala");
+        path_type_default("vb:*.vb");
+        path_type_default("vcl:*.vcl");
+        path_type_default("verilog:*.sv,*.svh,*.v,*.vh");
+        path_type_default("vhdl:*.vhd,*.vhdl");
+        path_type_default("vim:*.vim,.gvimrc,.vimrc,_gvimrc,_vimrc,gvimrc,vimrc");
+        path_type_default("vimscript:*.vim,.gvimrc,.vimrc,_gvimrc,_vimrc,gvimrc,vimrc");
+        path_type_default("vue:*.vue");
+        path_type_default("webidl:*.idl,*.webidl,*.widl");
+        path_type_default("wgsl:*.wgsl");
+        path_type_default("wiki:*.mediawiki,*.wiki");
+        path_type_default("xml:*.dtd,*.rng,*.sch,*.xhtml,*.xjb,*.xml,*.xml.dist,*.xsd,*.xsl,*.xslt");
+        path_type_default("xz:*.txz,*.xz");
+        path_type_default("yacc:*.y");
+        path_type_default("yaml:*.yaml,*.yml");
+        path_type_default("yang:*.yang");
+        path_type_default("z:*.Z");
+        path_type_default("zig:*.zig");
+        path_type_default("zsh:*.zsh,.zlogin,.zlogout,.zprofile,.zshenv,.zshrc,zlogin,zlogout,zprofile,zshenv,zshrc");
+        path_type_default("zstd:*.zst,*.zstd");
+    }
+}
+
+fn path_same_text(left: u64, right: u64, n: u64) -> bool needs { native } {
+    fold i in range(n) with same = true {
+        same && cell(wrap_add(left, i)) == cell(wrap_add(right, i))
+    }
+}
+
+fn path_type_lookup(name: u64, n: u64) -> u64 needs { native } {
+    path_set(2600046, cell(2600044));
+    path_set(2600047, 0);
+    while cell(2600046) != 0 && cell(2600047) == 0 {
+        let row = cell(2600046);
+        if cell(wrap_add(row, 1)) == n && path_same_text(name, wrap_add(row, 3), n) {
+            path_set(2600047, row)
+        };
+        path_set(2600046, cell(row))
+    };
+    if cell(2600047) == 0 { path_type_new(name, n) } else { cell(2600047) }
+}
+
+// Resolve selections after all options. A subsequent type definition can
+// supply a missing name. The last applicable selector wins for each file.
+fn path_select_type(name: bytes, exclude: bool) -> unit needs { native } {
+    path_type_defaults();
+    let row = if equal(name, "all") { 0 } else { path_type_lookup(path_option_text(name), len(name)) };
+    let request = path_option_space(3);
+    path_set(request, 0);
+    path_set(wrap_add(request, 1), if exclude { 10 } else { 9 });
+    path_set(wrap_add(request, 2), row);
+    if cell(2600048) == 0 { path_set(2600048, request) } else { path_set(cell(2600049), request) };
+    path_set(2600049, request);
+    if !exclude { path_set(2600050, 1) }
+}
+
+fn path_type_compile(row: u64, mode: u64) -> unit needs { native } {
+    path_set(2600051, cell(wrap_add(row, 2)));
+    while cell(2600051) != 0 {
+        let item = cell(2600051);
+        let first = cell(wrap_add(item, 1));
+        let n = cell(wrap_add(item, 2));
+        let offset = cell(2600010);
+        if wrap_add(offset, wrap_add(n, 2)) > wrap_sub(80000, cell(2600040)) { process_exit(2) };
+        let base = wrap_add(2620000, offset);
+        path_set(base, n);
+        path_set(wrap_add(base, 1), mode);
+        let dest = wrap_add(base, 2);
+        for i in range(n) { path_set(wrap_add(dest, i), cell(wrap_add(first, i))) };
+        path_compile_glob(base, n, offset);
+        path_set(2600051, cell(item))
+    }
+}
+
+fn path_types_ready() -> unit needs { native } {
+    if cell(2600052) == 0 {
+        path_set(2600052, wrap_add(2620000, cell(2600010)));
+        path_set(2600053, cell(2600048));
+        while cell(2600053) != 0 {
+            let request = cell(2600053);
+            let mode = cell(wrap_add(request, 1));
+            let row = cell(wrap_add(request, 2));
+            if row != 0 {
+                if cell(wrap_add(row, 2)) == 0 { process_exit(2) };
+                path_type_compile(row, mode)
+            } else {
+                path_set(2600054, cell(2600044));
+                while cell(2600054) != 0 {
+                    let each = cell(2600054);
+                    path_type_compile(each, mode);
+                    path_set(2600054, cell(each))
+                }
+            };
+            path_set(2600053, cell(request))
+        }
+    }
+}
+
+fn path_type_filter(name: u64, n: u64) -> u64 needs { native } {
+    path_set(2600055, cell(2600052));
+    path_set(2600056, if cell(2600050) == 1 { 2 } else { 0 });
+    while cell(2600055) < wrap_add(2620000, cell(2600010)) {
+        let base = cell(2600055);
+        let size = cell(base);
+        let mode = cell(wrap_add(base, 1));
+        let pattern = wrap_add(base, 2);
+        if mode != 0 && path_match(name, n, pattern, size, false) {
+            path_set(2600056, mode & 3)
+        };
+        path_set(2600055, wrap_add(pattern, size))
+    };
+    cell(2600056)
 }
 
 // Only unescaped ASCII spaces at the end are ignored. A tab or a
@@ -612,7 +990,7 @@ fn path_push(path: bytes, n: u64, frame: u64) -> unit needs { native, fs } {
 fn path_filter(name: u64, count: u64, directory: bool) -> bool needs { native } {
     path_set(2600013, 2620000);
     path_set(2600014, 0);
-    while cell(2600013) < wrap_add(2620000, cell(2600010)) {
+    while cell(2600013) < cell(2600052) {
         let base = cell(2600013);
         let size = cell(base);
         let mode = cell(wrap_add(base, 1));
@@ -626,7 +1004,10 @@ fn path_filter(name: u64, count: u64, directory: bool) -> bool needs { native } 
     if decision != 0 { decision == 1 } else {
         if !directory && cell(2600011) != 0 { false } else {
             let rule = path_ignore_decision(name, count, directory);
-            rule == 1 || (rule == 0 && (cell(name) != 46 || cell(121) == 1))
+            if rule == 2 { false } else {
+                let kind = if directory || cell(2600048) == 0 { 0 } else { path_type_filter(name, count) };
+                kind == 1 || (kind == 0 && (rule == 1 || cell(name) != 46 || cell(121) == 1))
+            }
         }
     }
 }
@@ -729,6 +1110,7 @@ fn path_root(path: bytes, n: u64) -> unit needs { native, fs } {
 }
 
 fn walk_paths(path: bytes) -> unit needs { native, stdin, stdout, fs } {
+    path_types_ready();
     let n = len(path);
     path_set(2600000, 0);
     if n > 4095 { path_status(2) } else {
