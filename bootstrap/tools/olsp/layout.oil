@@ -30,3 +30,19 @@ const CACHED_DOCUMENT: u64 = 45;
 const LIFECYCLE: u64 = 48;
 const METHOD_LENGTH: u64 = 49;
 const NO_LENGTH: u64 = 18446744073709551615;
+
+// Diagnostics use cells 50..59 and the gap after METHOD_BYTE, before
+// token(0) at cell 300000. Keep the request and cached index intact.
+const CHECK_ENABLED: u64 = 50;
+const CHECK_PEER: u64 = 51;
+const CHECK_PROGRESS: u64 = 52;
+const CHECK_POLL: u64 = 53;
+const CHECK_CODE: u64 = 56;
+const CHECK_MESSAGE: u64 = 57;
+const CHECK_LINE: u64 = 58;
+const CHECK_COLUMN: u64 = 59;
+const CHECK_PAGE: u64 = 282000;
+const CHECK_REPLY_BYTE: u64 = 2290000;
+const CHECK_JSON: u64 = 290000;
+const CHECK_LIMIT: u64 = 65536;
+const CHECK_REPLY_LIMIT: u64 = 3072;

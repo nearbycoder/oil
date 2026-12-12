@@ -8,8 +8,6 @@ import select
 import subprocess
 import sys
 
-index, native, emulator, other = sys.argv[1:]
-commands = [[native]] + ([[emulator, other]] if emulator else [])
 uri = 'file:///work/"α"/🌱.oil'
 outline = "documentSymbol"
 mib = 1 << 20
@@ -56,7 +54,7 @@ exit_notice = rpc("exit")
 finish = shutdown + exit_notice
 
 
-def parse(data):
+def parse(data, diagnostics=False):
     replies = []
     while data:
         header = re.match(rb"Content-Length: ([0-9]+)\r\n\r\n", data)
@@ -64,8 +62,12 @@ def parse(data):
         end = header.end() + int(header[1])
         assert end <= len(data)
         reply = json.loads(data[header.end():end].decode())
-        assert reply["jsonrpc"] == "2.0" and "id" in reply, reply
-        assert ("result" in reply) != ("error" in reply), reply
+        assert reply["jsonrpc"] == "2.0", reply
+        if diagnostics and "method" in reply:
+            assert reply["method"] == "textDocument/publishDiagnostics"
+            assert set(reply) == {"jsonrpc", "method", "params"}
+        else:
+            assert "id" in reply and ("result" in reply) != ("error" in reply), reply
         replies.append(reply)
         data = data[end:]
     return replies
@@ -361,6 +363,9 @@ def limits():
     assert [r["result"] for r in result] == [None, []]
 
 
-for test in [protocol, navigation, declarations, edits, recovery, corpus, limits]:
-    test()
-    print(f"olsp {test.__name__} passed on {len(commands)} target(s)", flush=True)
+if __name__ == "__main__":
+    index, native, emulator, other = sys.argv[1:]
+    commands = [[native]] + ([[emulator, other]] if emulator else [])
+    for test in [protocol, navigation, declarations, edits, recovery, corpus, limits]:
+        test()
+        print(f"olsp {test.__name__} passed on {len(commands)} target(s)", flush=True)

@@ -107,10 +107,12 @@ fn last_change(params: u64) -> result needs { native } {
 fn save_document(d: u64, length: u64, rev: u64, text: u64) -> result needs { native } {
     if json_kind(JSON, text) != 5 { err(1) } else {
         match json_decode(JSON, text, SOURCE_BYTE, SOURCE_LIMIT) {
-            ok(n) { replace_text(d, length, rev, n); ok(1) }
+            ok(n) { replace_text(d, length, rev, n); ok(d) }
             err(code) {
-                if json_error_code(code) == 2 { replace_text(d, length, rev, SOURCE_LIMIT + 1) };
-                err(1)
+                if json_error_code(code) == 2 {
+                    replace_text(d, length, rev, SOURCE_LIMIT + 1);
+                    ok(d)
+                } else { err(1) }
             }
         }
     }
@@ -122,7 +124,7 @@ fn sync(params: u64, open: bool, closing: bool) -> result needs { native } {
     let found = find_slot(length);
     let d = if open && found == 0 { find_slot(0) } else { found };
     if d == 0 { err(1) } else {
-        if closing { replace_text(d, 0, 0, 0); ok(1) } else {
+        if closing { replace_text(d, 0, 0, 0); ok(d) } else {
             let rev = try version(doc);
             if !open && rev != 0 && rev <= get(d, 2) { err(1) } else {
                 let text = try if open { json_member(JSON, doc, "text") } else { last_change(params) };

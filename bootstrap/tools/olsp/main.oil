@@ -12,13 +12,16 @@ fn no_params(params: u64) -> bool needs { native } {
     }
 }
 
-fn notification(params: u64) -> unit needs { native } {
+fn notification(params: u64) -> unit needs { native, local, clock, stdout } {
     if method("exit") && no_params(params) { process_exit(if cell(LIFECYCLE) == 2 { 0 } else { 1 }) };
     if cell(LIFECYCLE) == 1 {
         let open = method("textDocument/didOpen");
         let closing = method("textDocument/didClose");
         if open || closing || method("textDocument/didChange") {
-            let updated = sync(params, open, closing);
+            match sync(params, open, closing) {
+                ok(d) { if cell(CHECK_ENABLED) != 0 { publish(params, d, closing) } }
+                err(code) {}
+            }
         }
     }
 }
@@ -83,7 +86,7 @@ fn valid_id(id: u64) -> bool needs { native } {
 
 // Requests have a string or integer ID. The absence of an ID denotes a
 // notification. Distinguish long unknown methods from invalid JSON types.
-fn dispatch() -> result needs { native, stdout } {
+fn dispatch() -> result needs { native, local, clock, stdout } {
     let rpc = try json_member(JSON, 1, "jsonrpc");
     let n = try json_decode(JSON, rpc, METHOD_BYTE, 3);
     set(METHOD_LENGTH, n);
@@ -100,7 +103,7 @@ fn dispatch() -> result needs { native, stdout } {
     }
 }
 
-fn message() -> unit needs { native, stdout } {
+fn message() -> unit needs { native, local, clock, stdout } {
     match json_parse(JSON, JSON_LIMIT, 128, stream_start(READER), cell(FRAME_LENGTH)) {
         ok(tokens) {
             match dispatch() {
@@ -112,7 +115,8 @@ fn message() -> unit needs { native, stdout } {
     }
 }
 
-fn main() -> unit needs { native, stdin, stdout } {
+fn main() -> unit needs { native, args, local, clock, stdin, stdout } {
+    connect_checker();
     let reader = io_count(stream_input(READER, FRAME_LIMIT));
     while read_frame() {
         message();

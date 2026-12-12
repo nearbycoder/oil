@@ -2,8 +2,9 @@
 
 A small language server for freestanding Oil. It reads LSP messages on
 stdin and sends replies on stdout. Each open document is indexed separately
-in memory. The executable needs only the Linux kernel. It has no filesystem
-or network capability and never runs the code being edited.
+in memory. The standalone executable needs only the Linux kernel. It
+never runs the code being edited. The optional diagnostic mode connects
+to one private Unix stream. Neither mode opens document paths.
 
 ## Build and try it
 
@@ -33,6 +34,47 @@ olsp_frame() {
     olsp_frame '{"jsonrpc":"2.0","method":"exit"}'
 } | "$d/olsp"
 ```
+
+## Optional diagnostics
+
+To check a complete single-file program after each accepted edit, build
+the companion checker and start both executables with the Bash launcher.
+Use a persistent installation directory for editor configuration.
+
+```bash
+d=$(mktemp -d)
+bootstrap/tools/olsp/build.sh "$d/olsp"
+bootstrap/tools/olsp/build-checker.sh "$d/checker"
+bootstrap/tools/olsp/checked.sh "$d/olsp" "$d/checker"
+```
+
+Configure the editor's command as the absolute path to `checked.sh` with
+the two executable paths as arguments. The launcher creates a private
+directory in `/tmp`, starts the checker, waits for its readiness line and
+starts `olsp --check SOCKET`. The checker accepts one connection and
+removes its socket name. Only the language server speaks to the editor.
+Running `olsp` alone preserves navigation without checking.
+
+* After a valid `didOpen` or full `didChange`, the server sends
+  `textDocument/publishDiagnostics` with the original URI and the accepted
+  version when supplied. A stale or invalid change produces no notification.
+  Success and `didClose` each send an empty list to clear earlier problems.
+* The first [ocheck](../ocheck/) error supplies the code and message. The
+  range starts at the reported byte converted to UTF-16 and covers one
+  Unicode scalar, or an empty position at a line break or EOF. The checker
+  receives the exact decoded text, including line endings.
+* Each check requires a complete program with `main`. Imports, models and
+  multi-file projects are outside the checker protocol. Incomplete library
+  buffers can therefore report missing names or a missing entry point.
+  Use the standalone server for navigation in those buffers.
+* The checker accepts up to 65,536 UTF-8 bytes per snapshot. Larger texts
+  and documents that exceed the server's storage budget get a
+  `source_limit` warning. A smaller edit resumes checking. Navigation has
+  its own limits below.
+* Checks are synchronous. The server allows five seconds per exchange.
+  A timeout, disconnect or invalid reply retires the connection. Subsequent
+  edits receive a `checker_unavailable` warning and navigation continues.
+  Restart the launcher to reconnect.
 
 ## Editor behavior
 
@@ -74,9 +116,8 @@ fn read_limit() -> option<u64> { read(LIMIT) }
 
 Queries return `null` for a missing document or a structural parse failure.
 The next full edit can restore navigation. A valid empty file has an empty
-symbol list. The server uses the [indexer's grammar](../oindex/#scope-and-verification)
-and performs no type checking. Imports are skipped.
-There is no cross-document resolution, project loading, diagnostics,
+symbol list. Navigation uses the [indexer's grammar](../oindex/#scope-and-verification)
+and skips imports. There is no cross-document resolution, project loading,
 completion, rename, incremental synchronization or cancellation.
 
 ## Protocol and limits
@@ -128,6 +169,18 @@ unclosed guarded function or missing cursor and buffer entry points.
 [layout.oil](layout.oil) documents the shared workspace. The last requested
 index is cached until an edit or a document switch.
 
+[build-checker.sh](build-checker.sh) builds a separate process from the
+same compiler, reuse logic, reset primitive and frame checker as ocheck.
+[listener.oil](listener.oil) replaces its stdio driver. The private stream
+carries the same little-endian request lengths and JSON lines. A successful
+check retains ocheck's eligible body cache. The listener captures each
+reply outside the compiler workspace. On an error the reset restores the
+stack and branches directly to the compiler's existing call to `main`,
+preserving both the stream and capture registers. The restarted driver
+finishes the capture before clearing the header. A speculative retry
+must have an empty capture and rechecks the original frame in full.
+The editor's document store stays in the server process.
+
 Run `bootstrap/tools/olsp/verify.sh` from the repository root. Verification
 uses Python 3 as a black-box client. It builds and checks both ELF targets
 and runs the host executable. Set `QEMU_AARCH64` on x64 or `QEMU_X86_64`
@@ -138,4 +191,7 @@ interactive and pipelined traffic, malformed messages, lifecycle errors,
 edit recovery, Unicode positions and limits. Symbol ranges are compared
 with the oindex CLI on the compiler and example programs, including
 [constants](../../tests/const/), [options](../../tests/option/) and
-[callbacks](../../tests/callbacks/).
+[callbacks](../../tests/callbacks/). The diagnostic tests compare the
+listener byte for byte with `ocheck --stats` on each target. They also
+exercise the launcher, stale updates, size limits, retries, malformed
+replies and recovery after losing the checker.

@@ -68,9 +68,9 @@ RECIPES = {
         + modules("lib/streams", "page input records")
         + modules("lib/json", "strings parse navigation quote")
         + modules("tools/oindex", "scan declarations query buffer links")
-        + modules("tools/olsp", "layout transport documents navigation main"),
+        + modules("tools/olsp", "layout transport documents navigation diagnostics main"),
         "lsp-stdio", "textDocument/documentSymbol textDocument/definition textDocument/hover",
-        "native stdin stdout", "tools/olsp/build.sh"),
+        "args clock local native stdin stdout", "tools/olsp/build.sh"),
 }
 
 

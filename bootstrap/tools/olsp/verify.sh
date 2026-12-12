@@ -13,10 +13,16 @@ for target in "$host" "$other"; do
     python3 -B tests/targets/check_elf.py "$target" "$tmp/prepare-$target"
     tools/olsp/build.sh "$tmp/$target" "$target"
     python3 -B tests/targets/check_elf.py "$target" "$tmp/$target"
+    tools/olsp/build-checker.sh "$tmp/checker-$target" "$target"
+    python3 -B tests/targets/check_elf.py "$target" "$tmp/checker-$target"
+    tools/ocheck/build.sh "$tmp/ocheck-$target" "$target"
     if [[ -n $emulator ]]; then
         OIL_SEED="seeds/oil-$other" OIL_EMULATOR="$emulator" \
             tools/olsp/build.sh "$tmp/cross-$target" "$target"
         cmp "$tmp/$target" "$tmp/cross-$target"
+        OIL_SEED="seeds/oil-$other" OIL_EMULATOR="$emulator" \
+            tools/olsp/build-checker.sh "$tmp/cross-checker-$target" "$target"
+        cmp "$tmp/checker-$target" "$tmp/cross-checker-$target"
     fi
 done
 python3 -B tools/olsp/verify_prepare.py "$tmp/prepare-$host" "$emulator" "$tmp/prepare-$other"
@@ -27,3 +33,4 @@ fi
 "seeds/oil-$host" build tools/oindex/{scan,declarations,links,query,buffer,json}.oil \
     tools/olint/builtins.oil tools/oindex/{rename,main}.oil -o "$tmp/oindex"
 python3 -B tools/olsp/verify.py "$tmp/oindex" "$tmp/$host" "$emulator" "$tmp/$other"
+python3 -B tools/olsp/verify_diagnostics.py "$tmp" "$host" "$emulator" "$other"

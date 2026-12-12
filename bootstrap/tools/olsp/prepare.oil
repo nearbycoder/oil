@@ -164,7 +164,7 @@ fn load(source: u64) -> unit needs { native, fs, args } {
         err(code) { let failed = fault("cannot read oindex source", code); }
     }
 }
-fn main() -> unit needs { native, fs, args } {
+fn prepare_index() -> unit needs { native, fs, args } {
     require(argc() == 7, "expected scan declarations query buffer parser-out cursor-out buffer-out", argc());
     set(NEXT, OUTPUT);
     set(STATE, 1);
@@ -179,4 +179,34 @@ fn main() -> unit needs { native, fs, args } {
     load(3);
     require(cell(SENDS) == 1 && cell(FLUSHES) == 1, "expected send and flush", 0);
     save(arg(6))
+}
+
+// The optional Unix stream checker shares ocheck's reset primitive.
+// After restoring the stack, jump to the existing call to main. Repeating
+// the ELF prologue would zero the stream and capture registers. Cell 15
+// points to the ARM64 call instruction or the x64 call's rel32 operand.
+fn prepare_checker() -> unit needs { native, fs, args } {
+    set(NEXT, OUTPUT);
+    for i in range(2) {
+        match file_read(arg(wrap_add(i, 1)), INPUT, CAPACITY) {
+            ok(n) {
+                let end = wrap_add(INPUT, n);
+                let marker = if i == 0 { "link(jump, 176, false);" } else { "fn request(" };
+                let p = find(INPUT, end, marker);
+                require(p < end, "missing ocheck driver boundary", i);
+                let tail = wrap_add(p, len(marker));
+                require(find(tail, end, marker) == end, "duplicate ocheck driver boundary", i);
+                copy(INPUT, p);
+                if i == 0 {
+                    text("link(jump, if arm() { cell(15) } else { sub(cell(15), 1) }, false);");
+                    copy(tail, end)
+                };
+                save(arg(wrap_add(i, 3)))
+            }
+            err(code) { let failed = fault("cannot read ocheck source", code); }
+        }
+    }
+}
+fn main() -> unit needs { native, fs, args } {
+    if argc() == 5 && equal(arg(0), "--checker") { prepare_checker() } else { prepare_index() }
 }

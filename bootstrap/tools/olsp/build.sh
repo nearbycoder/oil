@@ -27,4 +27,4 @@ compiler=( "${runner[@]}" "${OIL_SEED:-$dir/../../seeds/oil-$host}" )
 "${compiler[@]}" build "$dir/layout.oil" "$lib/ascii.oil" "$lib"/streams/{page,input,records}.oil \
     "$lib"/json/{strings,parse,navigation,quote}.oil "$lib/utf8/codec.oil" \
     "$tmp/parser.oil" "$index/links.oil" "$tmp"/{cursor,buffer}.oil \
-    "$dir"/{transport,documents,navigation,main}.oil -o "$1" --target "${2:-$host}"
+    "$dir"/{transport,documents,navigation,diagnostics,main}.oil -o "$1" --target "${2:-$host}"

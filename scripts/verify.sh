@@ -93,10 +93,11 @@ bootstrap/examples/telemetry/verify.sh
 bootstrap/examples/workers/verify.sh
 bootstrap/examples/kv/verify.sh
 python3 -IB bootstrap/examples/dispatch/verify.py
-for library in owned snapshot reactor int checked regions channel tasks deadline decimal fixed utf8 codec collections keymap csv raster grid time path files arena inflate image http websocket cli effect game json streams; do bootstrap/lib/"$library"/verify.sh; done
+python3 -IB bootstrap/tools/oilbox/verify.py
+for library in owned snapshot reactor int checked regions channel tasks deadline decimal fixed utf8 codec collections keymap csv raster grid iter time path files arena inflate image http websocket cli effect game json streams; do bootstrap/lib/"$library"/verify.sh; done
 bootstrap/lib/websocket/verify-session.sh
 for target in wasm windows macos macos-x64; do bootstrap/targets/"$target"/verify.sh; done
-for command in opack oproject oagent odelta orepair ofield oguard ocheck osession ofix obatch oloan ovis oeffects oaddr olsp oarray oprotocol \
+for command in opack oproject oagent odelta orepair ofield oguard ocheck osession ofix obatch oloan ovis oeffects oaddr olsp oformat oarray oprotocol \
     ogrep ofd odu ojq oawk ofmt oindex olint odoc owc ohead otail ocut ouniq opaste otr; do
     bootstrap/tools/"$command"/verify.sh
 done

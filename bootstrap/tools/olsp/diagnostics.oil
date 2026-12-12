@@ -1,0 +1,208 @@
+// Only --check opens a connection. A failed exchange permanently retires
+// that peer, so a late reply cannot be attributed to a newer document.
+fn connect_checker() -> unit needs { native, args, local } {
+    if argc() != 0 {
+        if argc() != 2 || !equal(arg(0), "--check") {
+            let failed = fault("expected olsp [--check SOCKET]", argc());
+        };
+        match local_connect(arg(1)) {
+            ok(peer) { set(CHECK_PEER, peer); set(CHECK_ENABLED, 1) }
+            err(code) { let failed = fault("cannot connect to olsp checker", code); }
+        }
+    }
+}
+
+// Poll before each bounded transfer with one deadline for the exchange.
+// A short transfer advances by the actual count. No other request is in
+// flight on this stream.
+fn ready(event: u64, deadline: u64) -> result needs { native, local, clock } {
+    let now = try monotonic_ms();
+    if now >= deadline { err(1) } else {
+        set(CHECK_POLL, cell(CHECK_PEER));
+        put(CHECK_POLL, 1, event);
+        let n = try local_poll(CHECK_POLL, 1, wrap_sub(deadline, now));
+        if n == 1 && (get(CHECK_POLL, 2) & event) != 0 { ok(1) } else { err(1) }
+    }
+}
+fn write_page(n: u64, deadline: u64) -> result needs { native, local, clock } {
+    let writable = try ready(4, deadline);
+    local_write(cell(CHECK_PEER), CHECK_PAGE, n)
+}
+fn read_page(n: u64, deadline: u64) -> result needs { native, local, clock } {
+    let readable = try ready(1, deadline);
+    local_read(cell(CHECK_PEER), CHECK_PAGE, n)
+}
+fn send_source(p: u64, size: u64, deadline: u64) -> result needs { native, local, clock } {
+    // Borrow the empty reply buffer for the four-byte little-endian
+    // header. The original text may directly follow another document.
+    let encoded = packed_put_word(CHECK_REPLY_BYTE, size);
+    let n = wrap_add(size, 4);
+    set(CHECK_PROGRESS, 0);
+    while cell(CHECK_PROGRESS) < n {
+        let offset = cell(CHECK_PROGRESS);
+        let left = wrap_sub(n, offset);
+        let count = if left < 4096 { left } else { 4096 };
+        for i in range(count) {
+            let j = wrap_add(offset, i);
+            let base = if j < 4 { CHECK_REPLY_BYTE } else { wrap_sub(p, 4) };
+            put(CHECK_PAGE, i, packed_get(wrap_add(base, j)))
+        };
+        let sent = match write_page(count, deadline) { ok(done) { done } err(code) { 0 } };
+        if sent == 0 { break };
+        set(CHECK_PROGRESS, wrap_add(offset, sent))
+    };
+    if cell(CHECK_PROGRESS) == n { ok(n) } else { err(1) }
+}
+fn checker_reply(deadline: u64) -> result needs { native, local, clock } {
+    set(CHECK_PROGRESS, 0);
+    while cell(CHECK_PROGRESS) < CHECK_REPLY_LIMIT {
+        let offset = cell(CHECK_PROGRESS);
+        let n = match read_page(wrap_sub(CHECK_REPLY_LIMIT, offset), deadline) {
+            ok(count) { count } err(code) { 0 }
+        };
+        if n == 0 { break };
+        let p = wrap_add(CHECK_REPLY_BYTE, offset);
+        for j in range(n) { let stored = packed_set(wrap_add(p, j), get(CHECK_PAGE, j)); };
+        set(CHECK_PROGRESS, wrap_add(offset, n));
+        if packed_find(p, n, 10) != wrap_add(p, n) { break }
+    };
+    let size = cell(CHECK_PROGRESS);
+    let lf = packed_find(CHECK_REPLY_BYTE, size, 10);
+    if size != 0 && wrap_add(lf, 1) == wrap_add(CHECK_REPLY_BYTE, size) {
+        json_parse(CHECK_JSON, 64, 8, CHECK_REPLY_BYTE, size)
+    } else { err(1) }
+}
+fn checker_number(obj: u64, key: bytes, size: u64) -> result needs { native } {
+    let id = try json_member(CHECK_JSON, obj, key);
+    let p = try json_start(CHECK_JSON, id);
+    let n = try json_length(CHECK_JSON, id);
+    if json_kind(CHECK_JSON, id) != 4 || n > 5 { err(1) } else {
+        let value = fold i in range(n) with total = 0 {
+            let c = packed_get(wrap_add(p, i));
+            if digit(c) { wrap_add(wrap_mul(total, 10), wrap_sub(c, 48)) } else { 65537 }
+        };
+        if value <= size { ok(value) } else { err(1) }
+    }
+}
+
+// Return zero on success or the first error's byte offset plus one.
+// The checker and the LSP request have disjoint JSON token tables.
+fn check_document(d: u64) -> result needs { native, local, clock } {
+    let size = get(d, 1);
+    let now = try monotonic_ms();
+    let deadline = wrap_add(now, 5000);
+    let sent = try send_source(text_address(d), size, deadline);
+    let tokens = try checker_reply(deadline);
+    let schema = try json_member(CHECK_JSON, 1, "schema");
+    let success = try json_member(CHECK_JSON, 1, "ok");
+    let errors = try json_member(CHECK_JSON, 1, "diagnostics");
+    let n = try json_children(CHECK_JSON, errors);
+    if json_kind(CHECK_JSON, schema) != 5 ||
+        !json_matches(json_token(CHECK_JSON, schema), "oil.check.v1", false, 0, len("oil.check.v1")) ||
+        json_kind(CHECK_JSON, errors) != 6 { err(1) } else {
+        if json_kind(CHECK_JSON, success) == 3 && n == 0 {
+            let bytes_read = try checker_number(1, "sourceBytes", size);
+            if bytes_read == size { ok(0) } else { err(1) }
+        } else {
+            if json_kind(CHECK_JSON, success) != 2 || n != 1 { err(1) } else {
+                let issue = try json_first(CHECK_JSON, errors);
+                let off = try checker_number(issue, "byte", size);
+                let code = try json_member(CHECK_JSON, issue, "code");
+                let message = try json_member(CHECK_JSON, issue, "message");
+                if json_kind(CHECK_JSON, code) != 5 || json_kind(CHECK_JSON, message) != 5 {
+                    err(1)
+                } else {
+                    set(CHECK_CODE, code);
+                    set(CHECK_MESSAGE, message);
+                    ok(wrap_add(off, 1))
+                }
+            }
+        }
+    }
+}
+
+fn check_point(width: u64) -> unit needs { native, stdout } {
+    out("{\"line\":"); number(cell(CHECK_LINE));
+    out(",\"character\":"); number(wrap_add(cell(CHECK_COLUMN), width)); out("}")
+}
+// Use the exact bytes sent to the checker even when the document does
+// not parse. Count UTF-16 units and highlight one scalar, or a point at
+// a line break or EOF. Treat CRLF as a single line boundary.
+fn check_range(d: u64, off: u64) -> unit needs { native, stdout } {
+    let base = text_address(d);
+    let end = wrap_add(base, get(d, 1));
+    set(CHECK_LINE, 0);
+    set(CHECK_COLUMN, 0);
+    set(CHECK_PROGRESS, wrap_add(base, off));
+    while cell(CHECK_PROGRESS) > base && cell(CHECK_PROGRESS) < end &&
+        utf8_continuation(packed_get(cell(CHECK_PROGRESS))) {
+        set(CHECK_PROGRESS, wrap_sub(cell(CHECK_PROGRESS), 1))
+    };
+    let point = cell(CHECK_PROGRESS);
+    for i in range(wrap_sub(point, base)) {
+        let p = wrap_add(base, i);
+        let c = packed_get(p);
+        if c == 13 || c == 10 {
+            if c == 13 || i == 0 || packed_get(wrap_sub(p, 1)) != 13 { inc(CHECK_LINE) };
+            set(CHECK_COLUMN, 0)
+        } else {
+            if !utf8_continuation(c) { inc(CHECK_COLUMN) };
+            if c >= 240 { inc(CHECK_COLUMN) }
+        }
+    };
+    let c = if point == end { 10 } else { packed_get(point) };
+    out("{\"start\":"); check_point(0);
+    out(",\"end\":"); check_point(if c == 10 || c == 13 { 0 } else { if c >= 240 { 2 } else { 1 } });
+    out("}")
+}
+fn check_token(id: u64) -> unit needs { native, stdout } {
+    flush();
+    send(io_count(json_start(CHECK_JSON, id)), io_count(json_length(CHECK_JSON, id)))
+}
+fn check_warning(code: bytes, message: bytes) -> unit needs { native, stdout } {
+    out("{\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,\"character\":0}},");
+    out("\"severity\":2,\"source\":\"ocheck\",\"code\":\""); out(code);
+    out("\",\"message\":\""); out(message); out("\"}")
+}
+fn diagnostics(d: u64) -> unit needs { native, stdout, local, clock } {
+    if get(d, 3) != 0 || get(d, 1) > CHECK_LIMIT {
+        check_warning("source_limit", "Document exceeds the editor storage or 65536-byte checker limit.")
+    } else {
+        if cell(CHECK_PEER) != 0 {
+            match check_document(d) {
+                ok(value) {
+                    if value != 0 {
+                        out("{\"range\":"); check_range(d, wrap_sub(value, 1));
+                        out(",\"severity\":1,\"source\":\"ocheck\",\"code\":"); check_token(cell(CHECK_CODE));
+                        out(",\"message\":"); check_token(cell(CHECK_MESSAGE)); out("}")
+                    }
+                }
+                err(code) {
+                    let closed = local_close(cell(CHECK_PEER));
+                    set(CHECK_PEER, 0)
+                }
+            }
+        };
+        if cell(CHECK_PEER) == 0 {
+            check_warning("checker_unavailable", "Checker unavailable. Restart the server to resume diagnostics.")
+        }
+    }
+}
+
+// Only accepted snapshots reach this point. An empty list on success or
+// close replaces prior diagnostics for the exact URI. No request ID.
+fn publish(params: u64, d: u64, closing: bool) -> unit needs { native, stdout, local, clock } {
+    let doc = io_count(json_member(JSON, params, "textDocument"));
+    let uri = io_count(json_member(JSON, doc, "uri"));
+    set(RESPONSE_SIZE, 0);
+    set(30, 0);
+    out("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":");
+    raw_token(uri);
+    if !closing && get(d, 2) != 0 {
+        out(",\"version\":"); raw_token(io_count(json_member(JSON, doc, "version")))
+    };
+    out(",\"diagnostics\":[");
+    if !closing { diagnostics(d) };
+    out("]}}");
+    respond(0)
+}

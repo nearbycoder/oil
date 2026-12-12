@@ -1,0 +1,80 @@
+fn checked_io(status: result) -> u64 needs { native } {
+    match status { ok(n) { n } err(code) { let failed = fault("olsp checker I/O", code); 0 } }
+}
+fn accept_peer(path: bytes) -> u64 needs { native, local, stdout } {
+    let listener = checked_io(local_listen(path));
+    print("ready");
+    let ready = checked_io(local_wait(listener, 10000));
+    if ready == 0 { let closed = local_close(listener); process_exit(2) };
+    let peer = checked_io(local_accept(listener));
+    let closed = checked_io(local_close(listener));
+    peer
+}
+
+// Receive exactly the requested bytes. An EOF before a new header is
+// clean. A truncated header or payload invalidates the session.
+fn receive(peer: u64, n: u64, header: bool) -> bool needs { native, local } {
+    set(PROGRESS, 0);
+    while cell(PROGRESS) < n {
+        let pos = cell(PROGRESS);
+        let left = sub(n, pos);
+        let got = checked_io(local_read(peer, TRANSFER, if left < PAGE { left } else { PAGE }));
+        if got == 0 {
+            if !header || pos != 0 { process_exit(2) };
+            break
+        };
+        for j in range(got) {
+            let stored = packed_set(add(add(10000, pos), j), getn(TRANSFER, j));
+        };
+        set(PROGRESS, add(pos, got))
+    };
+    cell(PROGRESS) == n
+}
+
+// A capture lives in a private mapping outside the workspace. A completed
+// diagnostic survives the reset; a speculative retry has produced no JSON.
+fn finish_capture(peer: u64, retry: bool) -> unit needs { native, local, stdout } {
+    let n = checked_io(capture_end());
+    if retry {
+        if n != 0 { process_exit(2) }
+    } else {
+        if n == 0 || getn(TRANSFER, sub(n, 1)) != 10 { process_exit(2) };
+        set(PROGRESS, 0);
+        while cell(PROGRESS) < n {
+            let pos = cell(PROGRESS);
+            let sent = checked_io(local_write(peer, add(TRANSFER, pos), sub(n, pos)));
+            if sent == 0 { process_exit(2) };
+            set(PROGRESS, add(pos, sent))
+        }
+    }
+}
+fn check_one(peer: u64, n: u64) -> unit needs { native, args, stdout, local } {
+    let started = checked_io(capture_begin(TRANSFER, PAGE));
+    check_frame(n);
+    finish_capture(peer, false);
+    clear_request()
+}
+fn main() -> unit needs { native, args, stdout, local } {
+    let label = if show_stats() { 1 } else { 0 };
+    if argc() != add(label, 2) || !equal(arg(label), "<editor>") { process_exit(2) };
+    let restarting = cell(117) != 0;
+    let peer = if restarting { cell(PEER) } else { accept_peer(arg(add(label, 1))) };
+    let pending = cell(RETRY);
+    if restarting {
+        finish_capture(peer, pending != 0);
+        clear_slots(0, if pending == 0 { 16384 } else { 1250 })
+    };
+    set(PEER, peer);
+    set(RETRY, 0);
+    remember_runtime();
+    if pending != 0 { check_one(peer, sub(pending, 1)) };
+    while receive(peer, 4, true) {
+        let size = packed_word(10000) & 4294967295;
+        if size > 65536 { process_exit(2) };
+        // The header temporarily occupied the beginning of the input.
+        let cleared = packed_put_word(10000, 0);
+        let complete = receive(peer, size, false);
+        check_one(peer, size)
+    };
+    let closed = checked_io(local_close(peer));
+}
