@@ -1,0 +1,15 @@
+// ovis export volume_byte
+
+// The low seven bits hold the level. The high bit mutes the channel.
+fn volume_byte(level: u8, muted: bool) -> u64 {
+    let clipped = if level > 127 { 127 } else { level };
+    if muted { clipped | 128 } else { clipped }
+}
+
+fn test_unmuted() -> bool {
+    volume_byte(42, false) == 42
+}
+
+fn test_clipping() -> bool {
+    volume_byte(255, false) == 127 && volume_byte(255, true) == 255
+}

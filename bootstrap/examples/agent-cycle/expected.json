@@ -1,0 +1,1 @@
+{"status":"accepted","drift":"snapshot","rollback":"E081","edits":["unquote.bool","unquote.u8"],"strict":["--must-use","--strict-borrows"],"publicNeeds":"pure","passed":3,"output":{"volumeByte":170}}

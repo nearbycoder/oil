@@ -1,0 +1,7 @@
+root mixer
+package mixer
+  dep audio
+  source src/main.oil
+
+package audio
+  source vendor/volume.oil

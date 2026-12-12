@@ -1,0 +1,25 @@
+fn startup() -> u64 {
+    volume_byte("42", "true")
+}
+
+fn test_startup() -> bool {
+    startup() == 170
+}
+
+fn preview() -> result needs { native } {
+    let packet = packed_slice(0, 1);
+    let written = try slice_put(packet, 0, startup());
+    borrow view = packet;
+    slice_get(view, 0)
+}
+
+fn main() -> unit needs { native, stdout } {
+    match preview() {
+        ok(value) {
+            write("{\"volumeByte\":");
+            write(value);
+            print("}")
+        }
+        err(code) { let stopped = fault_status("volume byte error", code, 1); }
+    }
+}
