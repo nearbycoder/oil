@@ -114,6 +114,32 @@ fn jb_affix(input: u64, argument: u64, suffix: bool, trim: bool) -> u64 needs { 
     }
 }
 
+// jq truncates array indices toward zero. Only values in the workspace
+// can be valid indices. Never loop over an untrusted decimal exponent.
+fn jb_index_number(node: u64) -> u64 needs { native } {
+    j_magnitude(j_get(node, 1), 12170);
+    let digits = sat_sub(cell(12171), 20000000000);
+    if cell(12170) == 1 || digits == 0 { 0 } else {
+        if cell(12170) == 0 || digits > 7 { 4194304 } else {
+            fold i in range(digits) with n = 0 {
+                wrap_add(wrap_mul(n, 10), wrap_sub(j_sig_digit(12170, i), 48))
+            }
+        }
+    }
+}
+
+fn jb_has(owner: u64, item: u64) -> u64 needs { native } {
+    if cell(owner) == 0 { 25 } else {
+        if cell(owner) == 6 && cell(item) == 4 {
+            jb_bool(j_lookup(owner, j_get(item, 1)) != 0)
+        } else {
+            if cell(owner) == 5 && cell(item) == 3 {
+                jb_bool(jb_index_number(item) < j_get(owner, 3))
+            } else { 0 }
+        }
+    }
+}
+
 fn j_builtin(name: u64, input: u64, first: u64, second: u64) -> u64 needs { native, stdin, stdout } {
     j_set(12120, 0);
     if first == 0 && second == 0 {
@@ -137,6 +163,10 @@ fn j_builtin(name: u64, input: u64, first: u64, second: u64) -> u64 needs { nati
                 if j_is(name, "rtrimstr") { j_set(12120, jb_affix(input, first, true, true)) }
             }
         }
+    };
+    if first != 0 && second == 0 {
+        if j_is(name, "has") { j_set(12120, jb_has(input, first)) };
+        if j_is(name, "in") { j_set(12120, jb_has(first, input)) }
     };
     cell(12120)
 }

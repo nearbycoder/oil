@@ -51,6 +51,11 @@ def cases():
         yield name, [[s] for s in strings + [None, [], 1]]
     for name in ("startswith", "endswith", "ltrimstr", "rtrimstr"):
         yield name, [[s, piece] for s in strings for piece in ("", "a", "aa", "油", "a\x00", "🪔", s)]
+    pairs = [[["x", "y"], i] for i in (-1, -0.5, 0, 1.4, 2, 9e17, "0", False)]
+    pairs += [[{"a": None, "": False, "a\x00": 1}, k] for k in ("", "a", "a\x00", "z", 1)]
+    pairs += [[None, "x"], [False, "x"], [3, 2], [None, None]]
+    yield "has", pairs
+    yield "in", [[item, owner] for owner, item in pairs]
 
 def run(command, data):
     result = subprocess.run(command, input=data, capture_output=True, timeout=40)
