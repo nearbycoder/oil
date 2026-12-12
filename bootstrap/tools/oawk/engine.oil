@@ -471,11 +471,23 @@ fn ae_initialize() -> unit needs { native } {
     }
 }
 
+fn awk_field_mode() -> unit needs { native } {
+    if cell(2300011) != 0 {
+        let name = if cell(330) != 0 || cell(374) == 0 { "FS" } else { "FPAT" };
+        ae_store(ae_key(ae_builtin(13),ae_word_value("FS"),true),ae_word_value(name))
+    }
+}
+
 // Refresh the matcher when IGNORECASE changes. FS and RS may run
 // before any expression has requested a regular expression match.
 fn ae_store_symbol(dest: u64, value: u64) -> unit needs { native } {
     ae_store(dest,value);
-    if dest == ae_builtin(19) { ar_ignorecase(ae_truth(value)) }
+    if dest == ae_builtin(19) { ar_ignorecase(ae_truth(value)) };
+    if dest == ae_builtin(20) {
+        let pattern = ae_text(value);
+        set_fpat(ae_ptr(pattern),ae_len(pattern));
+        awk_field_mode()
+    }
 }
 
 fn awk_assign_span(name: bytes, p: u64, n: u64) -> unit needs { native } {
@@ -869,6 +881,7 @@ fn ae_rule() -> unit needs { native, stderr } {
 }
 fn awk_compile(program: bytes) -> u64 needs { native, stderr } {
     ae_initialize();
+    awk_field_mode();
     if cell(330) != 0 {
         let field = ae_temp(3);
         ae_literal(field,"CSV");
@@ -976,7 +989,8 @@ fn ae_commit(place: u64, value: u64) -> unit needs { native, stdout } {
         let tag = ae_at(place,11);
         if tag > 0 && tag <= 5 {
             let text = ae_text(value);
-            set_sep(wrap_sub(tag,1),ae_ptr(text),ae_len(text))
+            set_sep(wrap_sub(tag,1),ae_ptr(text),ae_len(text));
+            if tag == 1 { awk_field_mode() }
         } else {
             if tag >= 6 && tag <= 9 {
                 let number = ae_number(value);

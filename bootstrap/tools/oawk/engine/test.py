@@ -154,6 +154,21 @@ def patsplit():
     yield ['{print patsplit($0,a,/[0-9]+/),a[1],a[2],$0}'], b"001..234\n" * 1000
 
 
+def fpat():
+    data = rows(["", "abc", "123.45", ",,a,b,cc,,", 'a,"b,c",d', "abABC", "1-2-3", "a a a", "aaa"])
+    show = '{print PROCINFO["FS"],NF,$0;for(i=1;i<=NF;i++)print "[" $i "]",typeof($i)}'
+    for pattern in ["[a-z]+", "[0-9]+", "[^,]*", "^a", ".", "", '([^,]+)|("[^"]+")']:
+        yield ["-v", "FPAT=" + pattern, show], data
+    for flags in [["-F,", "-v", "FPAT=[a-z]+"], ["-v", "FPAT=[a-z]+", "-F,"]]:
+        yield [*flags, show], data
+    yield ['BEGIN{FPAT="[0-9]+"} {print NF,$1,$2; FS=","; print NF,$1; $0=$0; print NF,$1,$2; FPAT=FPAT}'], data
+    yield ['BEGIN{FPAT="[A-Z]+";IGNORECASE=1} {if(NF)$1=toupper($1);print NF,$0}'], data
+    yield ['BEGIN{IGNORECASE=1;FPAT="[A-Z]+";IGNORECASE=0} {print NF,$1,patsplit($0,a),a[1]}'], data
+    yield ['BEGIN{FS=",";FPAT="[0-9]+"} {print NF,split($0,a),a[1],patsplit($0,b),b[1]}'], data
+    yield ["--csv", "-v", "FPAT=[0-9]+", show], b'a,"x,y",z\n'
+    yield [show, "FPAT=[a-z]+"], data
+
+
 def patterns(rng):
     data = rows("".join(t) for n in range(5) for t in itertools.product("ab1", repeat=n))
     for pattern in ["a*", "^", "a+", "a?b*", "([ab]+)([0-9]?)", "[[:digit:]]+",
@@ -209,7 +224,7 @@ def check(command):
     rng = random.Random(6533)
     env = dict(os.environ, LC_ALL="C")
     count = 0
-    for args, data in itertools.chain(expressions(rng), edited_fields(), types(), numbers(rng), composite_keys(), flow(), ignorecase(), patsplit(), patterns(rng), formatting(rng), sorting(rng)):
+    for args, data in itertools.chain(expressions(rng), edited_fields(), types(), numbers(rng), composite_keys(), flow(), ignorecase(), patsplit(), fpat(), patterns(rng), formatting(rng), sorting(rng)):
         expected = subprocess.run(["gawk", *args], input=data, capture_output=True, timeout=15, env=env)
         actual = subprocess.run([*command, *args], input=data, capture_output=True, timeout=20,
                                 env=dict(env, PATH=""))

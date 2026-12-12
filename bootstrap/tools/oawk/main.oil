@@ -39,7 +39,8 @@ fn assignment(word: bytes, start: u64) -> unit needs { native } {
         let slot = if input { if equal(name, "FS") { 0 } else { 1 } } else {
             if output { if equal(name, "OFS") { 2 } else { 3 } } else { 4 }
         };
-        separator(slot, word, value, end)
+        separator(slot, word, value, end);
+        if slot == 0 { awk_field_mode() }
     } else {
         store(350, 1);
         store(323, value);
@@ -1265,7 +1266,7 @@ fn scan() -> unit needs { stdin, native, stdout } {
         if cell(330) != 0 || rs == 256 {
             scan_buffered()
         } else {
-            if cell(4) != 0 && cell(5) == 1 && column > 0 && column <= 1048577 && fs != 32 && fs < 256 && fs != rs {
+            if cell(374) == 0 && cell(4) != 0 && cell(5) == 1 && column > 0 && column <= 1048577 && fs != 32 && fs < 256 && fs != rs {
                 scan_sum(fs, rs, column)
             } else {
                 scan_records()

@@ -711,6 +711,9 @@ def main():
                   b"-468.9035 2.000005 2.000015 0.1\n0 0 0 0.2\n0 0 0 -0.3")
     assert (rounded.returncode, rounded.stdout) == (0, b"-468.904 2 2.00002 0\n")
     reject([], b"expected print")
+    reject(['BEGIN{FPAT="["}'], b"regular expression")
+    reference(["-F,", "-v", "FPAT=[0-9]+", "sum", "2"], b"k1=a2,b3\nl4=m5,n6\n",
+              ["-F,", "-v", "FPAT=[0-9]+", "{s+=$2} END{print s}"])
     reject(['BEGIN{patsplit("abc",a,"")}'], b"empty patsplit pattern")
     reject(['BEGIN{patsplit("abc",a,/a/,a)}'], b"distinct arrays")
     reject(["sum"], b"missing sum selector")

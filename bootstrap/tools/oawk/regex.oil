@@ -22,6 +22,7 @@ fn ar_error_text() -> bytes needs { native } {
 fn ar_count() -> u64 needs { native } {
     if ar_error() != 0 { 0 } else { cell(3410001) }
 }
+fn ar_ignores_case() -> bool needs { native } { cell(3410002) != 0 }
 fn ar_ignorecase(enabled: bool) -> unit needs { native } {
     ar_put(3410002, if enabled { 1 } else { 0 })
 }

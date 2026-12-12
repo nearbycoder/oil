@@ -75,6 +75,7 @@ fn sep_size(index: u64) -> u64 needs { native } {
 
 fn set_sep(index: u64, start: u64, size: u64) -> unit needs { native } {
     let base = sep_start(index);
+    if index == 0 { store(374, 0) };
     if index == 4 && size > 393216 { fail("oawk RT exceeds 384 KiB at record", cell(6)) };
     if index == 4 && size > 262144 && cell(364) != 0 {
         fail("oawk assigned RT overlaps pending input at record", cell(6))
@@ -239,34 +240,58 @@ fn next_pattern_field(end: u64, pattern: u64, width: u64) -> bool needs { native
     cell(373) != 0
 }
 
+// Field-splitting mode in 374 changes on assignment. Keep a stable
+// pattern copy for numeric as well as textual FPAT values.
+fn set_fpat(p: u64, n: u64) -> unit needs { native } {
+    let probe = ar_match(0, 0, p, n, 0);
+    if ar_error() != 0 { fail(ar_error_text(), cell(6)) };
+    for i in range(n) { store(wrap_add(50000, i), cell(wrap_add(p, i))) };
+    store(375, n);
+    store(376, if ar_ignores_case() { 1 } else { 0 });
+    store(374, 1)
+}
+
+fn pattern_fields(first: u64, end: u64) -> unit needs { native } {
+    // GNU awk compiles FPAT using the case mode at assignment time.
+    let ignore = ar_ignores_case();
+    ar_ignorecase(cell(376) != 0);
+    pattern_begin(first, end);
+    while next_pattern_field(end, 50000, cell(375)) { field(cell(371), cell(372)) };
+    ar_ignorecase(ignore)
+}
+
+fn delimited_fields(first: u64, end: u64) -> unit needs { native } {
+    let length = wrap_sub(end, first);
+    let fs = cell(0);
+    if fs == 256 {
+        for i in range(length) {
+            let at = wrap_add(first, i);
+            field(at, wrap_add(at, 1))
+        }
+    } else {
+        let whitespace = fs == 32;
+        let paragraph = cell(1) == 256;
+        let last = fold i in range(length) with start = first {
+            let at = wrap_add(first, i);
+            let c = cell(at);
+            if c == fs || (whitespace && (c == 9 || c == 10)) || (paragraph && c == 10) {
+                if !whitespace || start < at { field(start, at) };
+                wrap_add(at, 1)
+            } else { start }
+        };
+        if length != 0 && (!whitespace || last < end) { field(last, end) }
+    }
+}
+
 fn split_record(first: u64, end: u64) -> unit needs { native } {
     store(7, 0);
     store(369, 0);
     span(0, first, end);
     // Whole records and record counters do not depend on field boundaries.
     if cell(14) != 0 {
-        if cell(330) != 0 || cell(0) == 257 {
-            if cell(330) != 0 { csv_fields(first, end) } else { regex_fields(first, end) }
-        } else {
-            let length = wrap_sub(end, first);
-            let fs = cell(0);
-            if fs == 256 {
-                for i in range(length) {
-                    let at = wrap_add(first, i);
-                    field(at, wrap_add(at, 1))
-                }
-            } else {
-                let whitespace = fs == 32;
-                let paragraph = cell(1) == 256;
-                let last = fold i in range(length) with start = first {
-                    let at = wrap_add(first, i);
-                    let c = cell(at);
-                    if c == fs || (whitespace && (c == 9 || c == 10)) || (paragraph && c == 10) {
-                        if !whitespace || start < at { field(start, at) };
-                        wrap_add(at, 1)
-                    } else { start }
-                };
-                if length != 0 && (!whitespace || last < end) { field(last, end) }
+        if cell(330) != 0 { csv_fields(first, end) } else {
+            if cell(374) == 1 { pattern_fields(first, end) } else {
+                if cell(0) == 257 { regex_fields(first, end) } else { delimited_fields(first, end) }
             }
         }
     }

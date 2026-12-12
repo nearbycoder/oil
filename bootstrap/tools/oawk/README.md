@@ -47,6 +47,16 @@ record always has zero fields. `-F ''` selects individual bytes.
 A longer FS uses the [byte regex matcher](regex.oil), so `-F '(,|;|:)+'` splits on
 runs of commas, semicolons and colons. Empty regex matches are skipped.
 
+Assign `FPAT` to match fields instead of delimiters. For example,
+`-v 'FPAT=[0-9]+'` selects digit runs. A pattern such as `[^,]*` retains
+empty fields. Assigning `FS` switches back to delimiter mode. Changes apply
+to the next record or a new assignment to `$0`. Inspect the active mode
+with `PROCINFO["FS"]`. The default two-argument `split` still uses `FS`,
+while `patsplit` defaults to `FPAT`. For record splitting, `FPAT` uses
+the `IGNORECASE` value in effect when the pattern was assigned.
+The byte matcher accepts up to 4,096
+pattern bytes subject to its [regex limits](regex/README.md).
+
 `-v` also accepts `RS` (record separator), `OFS` (output field separator)
 and `ORS` (output record separator). Their defaults are LF, space and LF.
 Output separators support strings up to 256 bytes, including empty
