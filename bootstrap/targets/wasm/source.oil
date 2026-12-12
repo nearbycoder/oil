@@ -3,9 +3,9 @@
 // (final count during assembly), exports, active bindings, parser depth,
 // output cursor. 8..10 expression type and bounds.
 // In --runtime mode source uses 10000..272143 plus one lookahead.
-// Nominal descriptors use 275000..287287. Wasm signatures use 290000..296944
-// (2052 functions/imports plus up to 263 block types, three cells each).
-// Block descriptors use 298000..299055, including one candidate for lookup.
+// Nominal descriptors use 275000..287287. Wasm signatures use 290000..296965
+// (2052 functions/imports plus up to 270 block types, three cells each).
+// Block descriptors use 298000..299083, including one candidate for lookup.
 // Field order or saved payload slots use 300000..304103 (eight per frame).
 // Constant lookup uses 305000..309095, name/value pairs 309096..313191
 // and the independent expression stack 313192..314727 (512 triples).
@@ -28,7 +28,7 @@
 // 24 counts source functions, 25 counts private output writers.
 // 27 selects runtime checks. 28 counts deferred plans. 29 enables the
 // snapshot arena and its private cursor. 30 tracks the innermost open
-// parenthesis while indexing a declaration. 31 is the name lookup cursor.
+// parenthesis or literal bracket during indexing. 31 is the name lookup cursor.
 // 32 counts interned Wasm signatures. 33 selects wide host results.
 // 34 counts nominal declarations. 35..42 hold temporary slot indices
 // while reordering a completed constructor or widening its payload.
@@ -51,6 +51,9 @@ const CONSTANT_STACK: u64 = CONSTANT_ROWS + 2 * CONSTANT_LIMIT;
 // DECIMAL lasts only until an infix operator or expression boundary.
 const SIGNED: u64 = 8;
 const DECIMAL: u64 = 20;
+// Fixed arrays use IDs 21..28, disjoint from scalars, tags and descriptors.
+const ARRAY_BASE: u64 = 20;
+const ARRAY_LIMIT: u64 = 8;
 const SIGN_BIT: u64 = 9223372036854775808;
 
 fn add(a: u64, b: u64) -> u64 { wrap_add(a, b) }

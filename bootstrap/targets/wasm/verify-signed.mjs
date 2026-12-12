@@ -17,14 +17,9 @@ function standaloneSource(label, source) {
   return source;
 }
 
-function oracle(compile, reject, tmp) {
+function oracle(compile, reject, tmp, compiler) {
   const { programs, rejected } = JSON.parse(readFileSync(join(tmp, "signed.json")));
   const runtime = ["--runtime"];
-  const bundle = readFileSync(join(tmp, "compiler.oil"));
-  const initial = compile(bundle, undefined, runtime).bytes;
-  const image = rebuild(new WebAssembly.Module(initial), bundle);
-  assert.deepEqual(Buffer.from(image), initial);
-  const compiler = new WebAssembly.Module(image);
 
   for (const { label, parts, expected, expanded } of programs) {
     const output = [], standaloneOutput = [];
@@ -189,8 +184,8 @@ function interactions(compile, reject, args, tmp) {
   }
 }
 
-export function signedTests(compile, reject, tmp) {
-  oracle(compile, reject, tmp);
+export function signedTests(compile, reject, tmp, compiler) {
+  oracle(compile, reject, tmp, compiler);
   for (const [args, count] of [[[], 256], [["--runtime"], 1024]]) {
     capacity(compile, reject, args, count);
     intervals(compile, reject, args);

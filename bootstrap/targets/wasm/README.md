@@ -79,7 +79,7 @@ fn group_size() -> u64 { 4 }
   [unsigned integers](#checked-ranges-and-fallible-bindings), `bool`,
   `bytes` or `result`. Unexported signatures and local bindings can also use
   [signed integers](#signed-integers), `slice`, [scalar options](#scalar-options), [typed results](#typed-results),
-  [records](#immutable-records) and [enums](#enums).
+  [fixed arrays](#fixed-arrays), [records](#immutable-records) and [enums](#enums).
   Functions can return `unit`.
   Separate unit statements with semicolons. A unit `if` can omit its `else`.
 - Expressions support decimal integers, booleans, parentheses, function calls,
@@ -101,7 +101,7 @@ fn group_size() -> u64 { 4 }
   return unit. The index belongs to that body. Both modes support
   [`break` and `continue`](#loop-control).
 - A `fold i in range(limit) with state = initial { ... }` carries a u64, i64,
-  bool, option, result, slice, record or enum. Default mode requires a proved
+  bool, option, result, slice, array, record or enum. Default mode requires a proved
   upper bound of 65,536 iterations for each range. The index is bounded by the range.
   The changing accumulator has no implied numeric bounds from the initializer.
   A nested fold has its own limit and accumulator. There is no aggregate
@@ -180,9 +180,40 @@ This prints 1 and 3. Both statements have type `unit` and work inside
 effects and ranges after a jump.
 
 A jump cannot cross a `fold`, including its limit or initializer. It also
-cannot abandon a saved left operand, an earlier argument, a record override
-or the input to `run`. An inner loop can still use both statements in
+cannot abandon a saved left operand, an earlier argument or array element,
+a record override or the input to `run`. An inner loop can still use both statements in
 those contexts. See [the bounded example](loop-control.oil).
+
+### Fixed arrays
+
+Both modes support immutable arrays of one through eight `u64` values.
+The length is part of the type. A one-element array stays distinct from
+its element. A literal evaluates every element once, left to right, even
+when followed by an immediate read. A trailing comma is optional.
+
+```oil
+const WIDTH: u64 = 1 + 2;
+
+export fn last(x: u64) -> u64 {
+    let a: [u64; WIDTH] = [10, 20, x,];
+    rotate(a)[0]
+}
+
+fn rotate(a: [u64; WIDTH]) -> [u64; WIDTH] {
+    [a[WIDTH - 1], a[0], a[1]]
+}
+```
+
+Lengths and zero-based indexes use [unsigned constant expressions](#unsigned-constants).
+Both modes reject out-of-bounds indexes and dynamic reads, even under a
+guard. Every read has the full `u64` interval. To use an element as a
+divisor, bind it first and guard that binding.
+
+Arrays can pass through local bindings, internal calls, branches, matches
+and folds. They use one i64 per element and require no linear memory.
+Functions taking arrays have a [16-word argument limit](capacity.md).
+Exported array signatures, array fields, nested arrays, tagged array
+payloads, updates and whole-array comparisons are unsupported.
 
 ### Immutable records
 
@@ -972,6 +1003,7 @@ It also covers [both result ABIs](verify-wide.mjs),
 [scalar options and shared native fixtures](verify-options.mjs),
 [all 16 scalar result pairs and shared rejection cases](verify-typed.mjs),
 [record layouts, labeled arguments, updates and evaluation order](verify-records.mjs),
+[fixed array calls, projections, limits and diagnostics](verify-arrays.mjs),
 [all 79 layouts with option fields, projection slots and tagged payloads](verify-record-options.mjs),
 [enum matches, nominal results and typed recovery](verify-enums.mjs),
 [guard order, fallbacks and payload bindings](verify-guards.mjs),
@@ -984,6 +1016,14 @@ It also covers [both result ABIs](verify-wide.mjs),
 [forward calls and cycles](verify-forward.mjs), signed LEB128 boundaries,
 long names and sections, scope, type and arithmetic errors, resource limits
 and file creation.
+
+The [array tests](verify-arrays.mjs) share the [native fixtures](../../tests/native-arrays/).
+They compare all 36 positions with known values and equivalent positional
+records, including byte-for-byte module checks. The native window example
+runs unchanged on Linux. Wasm uses a direct call to its sole callback.
+Of the 70 native rejection cases, 67 have matching messages and byte
+offsets. Wasm rejects generic and borrow syntax earlier and accepts an
+unused result binding that native `--must-use` rejects.
 
 The [range tests](verify-ranges.mjs) use the [rebuilt native compiler](../../oil.oil)
 for the [strict difference cases](../../tests/order-ranges/). Both Wasm

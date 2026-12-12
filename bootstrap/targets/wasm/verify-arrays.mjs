@@ -1,0 +1,151 @@
+import assert from "node:assert/strict";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { compile as rebuild } from "../../examples/wasm-compiler/host.mjs";
+
+const modes = [[], ["--runtime"]];
+
+function shared(compile, reject, tmp, compiler) {
+  const { programs, cases } = JSON.parse(readFileSync(join(tmp, "arrays.json")));
+  const images = new Map();
+  for (const { name, source, output } of programs) {
+    const image = Buffer.from(rebuild(compiler, Buffer.from(source)));
+    for (const args of modes) {
+      const trace = [];
+      const { api, bytes } = compile(source, b => trace.push(b), args);
+      assert.deepEqual(bytes, image, name);
+      assert.deepEqual(Object.keys(api), ["main"]);
+      api.main();
+      assert.equal(Buffer.from(trace).toString(), output, name);
+    }
+    images.set(name, image);
+  }
+  // All 36 slots cross a call in each direction. Array type IDs and
+  // constant expressions must leave no trace in the Wasm representation.
+  assert.deepEqual(images.get("arrays"), images.get("records"));
+
+  for (const [marked, message, code] of cases) {
+    const source = marked.replace("@", "") + "fn main()->unit{}";
+    // Native --must-use checks a result bound inside an element. Wasm
+    // accepts unused bindings, but still checks every element expression.
+    if (code === "discarded-result") {
+      for (const args of modes) compile(source, undefined, args).api.main();
+      continue;
+    }
+    // Generic declarations and borrow statements stop at their syntax.
+    const [reason, offset] = message === "invalid type argument" ? ["(", source.indexOf("<")]
+      : message === "cannot write to slice while borrowed" ? ["unknown binding", source.indexOf("borrow")]
+      : [message, marked.indexOf("@")];
+    const error = `${reason} ${offset}`;
+    for (const args of modes) reject(source, error + "\n", args);
+    assert.throws(() => rebuild(compiler, Buffer.from(source)),
+      e => e instanceof SyntaxError && e.message === error && e.offset === offset);
+  }
+}
+
+function calls(compile, reject, args) {
+  // Every output call is inside a literal. Even the discarded suffix
+  // needs the import, and indexing a nested literal must resume the scan.
+  const trace = [];
+  compile(`
+    record Row(n:u64);
+    fn main()->unit needs{native,stdout}{
+      let a=[emit_byte(65),[emit_byte(66),emit_byte(67)][0],emit_byte(68),];
+      if [later()][0]==1 {
+        let row=Row(n:[emit_byte(69),a[2]][0]);
+      }
+    }
+    fn later()->u64{1}`, b => trace.push(b), args).api.main();
+  assert.equal(Buffer.from(trace).toString(), "ABCDE");
+
+  // Top-level option and result tags use locals but do not consume
+  // argument words. The two arrays contribute fourteen of the sixteen.
+  const source = `
+    export fn probe(r:result)->result{
+      let a=choose([1,2,3,4,5,6,7,8],r,[9,10,11,12,13,14],some(20));
+      ok(wrap_add(a[0],a[1]))
+    }
+    fn choose(a:[u64;8],r:result,b:[u64;6],q:option<u64>)->[u64;2]{
+      let extra=match q{some(x){x} none{0}};
+      match r{ok(v){[wrap_add(v,a[7]),wrap_add(extra,b[5])]} err(e){[e,b[0]]}}
+    }`;
+  const { probe } = compile(source, undefined, args).api;
+  assert.equal(probe(0n), 84n);
+  assert.equal(probe(3n), 20n);
+  const wide = [...args, "--wide-results"];
+  assert.deepEqual(compile(source, undefined, wide).api.probe(1, -1n), [0, 8n]);
+  reject(source.replace("q:option<u64>", "q:option<u64>,x:bool"), /too many argument slots/, args);
+  reject("export fn f(a:[u64;1])->u64{a[0]}", /export requires scalar parameters/, wide);
+  reject("export fn f()->[u64;1]{[1]}", /export requires scalar return/, wide);
+}
+
+function capacity(compile, reject, args) {
+  const wide = "[1,2,3,4,5,6,7,8]";
+  const bindings = Array.from({ length: 8 }, (_, i) => `let a${i}=${wide};`).join("");
+  const source = `export fn probe(b:bool)->u64{
+    if b {42} else {let a=${wide};a[7]}
+  }`;
+  // Repeated sibling blocks recycle all 64 slots. Reads from a computed
+  // array and a binding both work without a temporary at the limit.
+  const full = `export fn full()->u64{
+    ${`if true {${bindings}};`.repeat(10)}
+    ${bindings}
+    wrap_add((a7)[7],a0[0])
+  }`;
+  assert.equal(compile(full, undefined, args).api.full(), 9n);
+  reject(full.replace("wrap_add", "let extra=[0];wrap_add"), /too many local slots/, args);
+  const deep = n => "(".repeat(n) + "7" + ")".repeat(n);
+  const index = n => source.replace("a[7]", `a[${deep(n)}]`);
+  assert.equal(compile(index(512), undefined, args).api.probe(0), 8n);
+  reject(index(513), /constant expression nesting limit/, args);
+}
+
+function diagnostics(compile, reject, args, tmp) {
+  for (const [marked, reason] of [
+    ["fn f()->u64{[0,@f()][0]}", "recursive call cycle"],
+    ["fn f()->[u64;@f()]{[1]}", "call in constant expression"],
+    ["fn f()->u64{[f2(),0][@f()]}fn f2()->u64{0}", "call in constant expression"],
+    ["fn f(a:[u64;1])->u64{a[@f(a)]}", "call in constant expression"],
+    ["fn f()->u64{[0,@missing()][0]}", "unknown function"],
+    ["fn f()->u64{[0,@g()][0]}fn g()->u64 needs{stdout}{1}", "missing effect"],
+    ["fn f()->u64{[0,1][1]@/([2][0])}", "possible division by zero"],
+    ["fn f(a:[u64;1])->u64{if a[0]>0{9@/a[0]}else{0}}", "possible division by zero"],
+    ["fn f(a:[u64;2])->u64{a[0]@[0]}", "expected an array"],
+    ["fn f(a:[u64@,1])->unit{}", "expected ; before array length"],
+    ["fn f(a:[u64;1@)->unit{}", "expected ] after array length"],
+    ["fn f()->u64{[0][0@}", "expected ] after array index"],
+    ["record R(x:@[u64;1]);", "expected scalar field"],
+    ["fn f()->unit{let a=some(@[1]);}", "invalid option payload type"],
+    ["fn f()->result{@ok([1])}", "argument type mismatch: result requires a u64 payload"],
+    ["fn f()->unit{for i in range(2){let a=[0,if true{@continue;1}else{2}];}}",
+      "loop control with pending operands"],
+    ["fn f(a:[u64;2],b:[u64;1])->unit{}fn g()->unit{@f([1,2],[3,wrap_add(4,5),6])}",
+      "array argument mismatch"],
+  ]) {
+    reject(marked.replace("@", "") + "fn main()->unit{}", `${reason} ${marked.indexOf("@")}\n`, args);
+  }
+
+  const first = join(tmp, "array-constants.oil");
+  const second = join(tmp, "array-use.oil");
+  const dest = join(tmp, "array-rejected.wasm");
+  const constants = "const N:u64=2*2;";
+  const prefix = "// λ\nexport fn probe()->u64{let a:[u64;N]=[1,2,3,42];a[";
+  writeFileSync(first, constants);
+  writeFileSync(second, prefix + "(N-1)&3]}");
+  assert.equal(compile("", undefined, [...args, second, first]).api.probe(), 42n);
+  writeFileSync(second, prefix + "N]}");
+  const offset = Buffer.byteLength(constants + "\n" + prefix);
+  const column = prefix.split("\n")[1].length + 1;
+  reject("", `input 2:2:${column}: array index out of bounds ${offset}\n`,
+    [...args, "--locations", first, second, "-o", dest]);
+  assert(!existsSync(dest));
+}
+
+export function arrayTests(compile, reject, tmp, compiler) {
+  shared(compile, reject, tmp, compiler);
+  for (const args of modes) {
+    calls(compile, reject, args);
+    capacity(compile, reject, args);
+    diagnostics(compile, reject, args, tmp);
+  }
+}

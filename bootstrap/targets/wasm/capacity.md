@@ -13,6 +13,7 @@ with runtime checks, so the caller must handle traps.
 | Unsigned constants | 2,048 | 2,048 |
 | Pending operators and opening parentheses per constant expression | 512 | 512 |
 | Words per record | 1–8 | 1–8 |
+| Elements per fixed array | 1–8 | 1–8 |
 | Variants per enum | 1–8 | 1–8 |
 | Words per variant or result payload | 1–7 | 1–7 |
 | Decoded literal bytes | 65,536 | 65,536 |
@@ -28,8 +29,8 @@ Each source function has room for inclusive bounds on all 16 parameters
 and its return type. Signed and unsigned integers each use one i64 slot.
 A range annotation uses no additional Wasm local.
 The [constant evaluator](README.md#unsigned-constants) uses a separate
-stack for initializers and unsigned range endpoints, including those inside a
-function body. A reference reads a previously evaluated value, so a chain
+stack for initializers, unsigned range endpoints, array lengths and array
+indexes. A reference reads a previously evaluated value, so a chain
 of 2,048 declarations adds no nesting. The [constant tests](verify-const.mjs)
 fill the constant, type and function tables together in each mode.
 
@@ -65,6 +66,13 @@ Oil parameters and charges all its words against the 64-slot budget.
 Eight records of eight words each fill those slots. For portability to
 native Oil, keep arguments within 16 words, excluding only top-level
 result and option tags.
+
+A [fixed array](README.md#fixed-arrays) uses one i64 slot per element
+and no record or enum descriptors. Functions with an array parameter
+enforce the native limit of 16 argument words across all parameters,
+excluding only top-level result and option tags. A binding read loads
+just the selected slot. A computed read discards the other elements
+on the operand stack and needs no temporary locals.
 
 Projecting a field directly from a binding or selecting the first field
 of a computed record needs no temporary slots. A later computed field

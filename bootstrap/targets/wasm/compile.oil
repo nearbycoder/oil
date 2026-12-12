@@ -195,6 +195,16 @@ fn option_annotation() -> u64 needs { native } {
     t
 }
 
+fn array_annotation() -> u64 needs { native } {
+    must(eat("u64"), "array element type must be u64");
+    must(eat(";"), "expected ; before array length");
+    let at = pos(cursor());
+    let n = constant_expression(false);
+    must(eat("]"), "expected ] after array length");
+    require(n >= 1 && n <= ARRAY_LIMIT, "array length must be 1..8", at);
+    add(ARRAY_BASE, n)
+}
+
 // Store bounds in the owning signature or block frame so a nested
 // declaration cannot overwrite an outer binding's annotation.
 fn type_name(bounds: u64) -> u64 needs { native } {
@@ -223,7 +233,7 @@ fn type_name(bounds: u64) -> u64 needs { native } {
             put(bounds, 1, hi)
         };
         scalar
-    } else {
+    } else { if eat("[") { array_annotation() } else {
         if eat("result") { result_annotation() } else {
             if eat("option") { option_annotation() } else {
                 if eat("unit") { 64 } else {
@@ -234,7 +244,7 @@ fn type_name(bounds: u64) -> u64 needs { native } {
                 }
             }
         }
-    }
+    } }
 }
 
 fn member_index(t: u64, name: u64) -> u64 needs { native } {
@@ -400,7 +410,7 @@ fn end_scope(depth: u64) -> unit needs { native } {
     }
 }
 
-fn reserve(t: u64) -> u64 needs { native } {
+fn reserve_at(t: u64, name: u64) -> u64 needs { native } {
     let d = current_fn();
     let head = free_head(t);
     if cell(head) != 0 {
@@ -409,12 +419,14 @@ fn reserve(t: u64) -> u64 needs { native } {
         reused
     } else {
         let slot = get(d, 4);
-        must(slot < 64, "too many local slots");
+        require(slot < 64, "too many local slots (limit 64)", pos(name));
         put(d, add(8, slot), t);
         put(d, 4, add(slot, 1));
         slot
     }
 }
+
+fn reserve(t: u64) -> u64 needs { native } { reserve_at(t, cursor()) }
 
 // All scratch slots are i64 and only used after evaluating every
 // argument of a primitive. Nested calls cannot clobber a live value.
@@ -428,14 +440,17 @@ fn bind(name: u64) -> u64 needs { native } {
     require(find_constant(name) == 0, "shadowed binding", pos(name));
     require(lookup(name) == 0, "duplicate binding", pos(name));
     let b = binding(cell(5));
-    set(b, name);
     let t = cell(8);
+    // Every binding needs at least one slot. Reserve it before touching
+    // the row so even a rejected 65th binding stays inside the table.
+    for i in range(width(t)) {
+        let slot = reserve_at(if i == 0 { t } else { component(t, i) }, name);
+        put(b, add(4, i), slot)
+    };
+    set(b, name);
     put(b, 1, t);
     put(b, 2, cell(9));
     put(b, 3, cell(10));
-    for i in range(width(t)) {
-        put(b, add(4, i), reserve(if i == 0 { t } else { component(t, i) }))
-    };
     if is_record(t) {
         for i in range(get(t, 3)) {
             let bounds = field_bounds(b, i);
@@ -645,7 +660,7 @@ fn handler_name(t: u64, open: u64) -> bool needs { native } {
          (is_at(sub(open, 1), "and_then") || is_at(sub(open, 1), "recover"))))
 }
 
-// Use section scratch for a stack of opening parentheses and a list of
+// Use section scratch for a stack of opening delimiters and a list of
 // call sites per function. These use disjoint tokens. Each call link is
 // replaced by its resolved descriptor before the body is checked.
 fn token_link(t: u64) -> u64 { add(1150000, t) }
@@ -653,8 +668,8 @@ fn token_link(t: u64) -> u64 { add(1150000, t) }
 fn index_token(info: u64) -> unit needs { native } {
     let t = cursor();
     let open = cell(30);
-    if at_word("(") { set(token_link(t), open); set(30, t) };
-    if at_word(")") && open != 0 { set(30, cell(token_link(open))) };
+    if at_word("(") || at_word("[") { set(token_link(t), open); set(30, t) };
+    if (at_word(")") || at_word("]")) && open != 0 { set(30, cell(token_link(open))) };
     if kind(t) == 1 {
         // After '=', try (...) starts a binding unless this is a fold's
         // "with name = ..." initializer. Leave invalid typed try bindings
@@ -679,6 +694,17 @@ fn index_token(info: u64) -> unit needs { native } {
         }
     };
     inc(2)
+}
+
+// Leave calls in bounds, lengths and postfix indices to the constant
+// checker, even for a self-reference. A literal starts an expression,
+// including after a condition keyword or a labeled constructor's ':'.
+fn constant_bracket() -> bool needs { native } {
+    let t = cursor();
+    let prev = sub(t, 1);
+    (is_at(add(t, 1), "u64") && is_at(add(t, 2), ";")) ||
+        is_at(prev, ")") || is_at(prev, "]") || is_at(prev, "}") ||
+        (kind(prev) == 1 && !is_at(prev, "if") && !is_at(prev, "match") && !is_at(prev, "while"))
 }
 
 fn declaration() -> unit needs { native } {
@@ -708,9 +734,8 @@ fn declaration() -> unit needs { native } {
     while kind(cursor()) != 0 && !at_word("fn") && !at_word("export") &&
             !(at_word("private") && is_at(add(cursor(), 1), "fn")) &&
             !((at_word("record") || at_word("enum") || at_word("const")) && is_at(sub(cursor(), 1), "}")) {
-        // Brackets only enclose integer bounds. Leave calls there to
-        // the constant checker, even if they name this function.
-        if eat("[") {
+        if at_word("[") && constant_bracket() {
+            inc(2);
             while kind(cursor()) != 0 && !eat("]") { inc(2) }
         } else { index_token(info) }
     };
@@ -726,6 +751,23 @@ fn check_export(t: u64, at: u64) -> unit needs { native } {
     require(!is_enum(t), "cannot export enum", at);
     require(!is_record(t), "cannot export record", at);
     require(!is_result(t) || t == 5, "cannot export typed result: host ABI requires result<u64, u64>", at)
+}
+
+// Array parameters follow the native 16-word calling limit. Exclude
+// top-level result and option tags. Existing Wasm record-only signatures
+// may occupy all 64 physical slots.
+fn check_array_arguments(d: u64) -> unit needs { native } {
+    if get(d, 4) > 16 {
+        let arrays = fold i in range(cell(5)) with found = false {
+            found || is_array(get(binding(i), 1))
+        };
+        if arrays {
+            let limit = fold i in range(cell(5)) with n = 16 {
+                if is_result_or_option(get(binding(i), 1)) { add(n, 1) } else { n }
+            };
+            must(get(d, 4) <= limit, "too many argument slots")
+        }
+    }
 }
 
 fn header() -> unit needs { native } {
@@ -749,7 +791,7 @@ fn header() -> unit needs { native } {
         if integer_type(t) { value(t, cell(bounds), get(bounds, 1)) } else { unknown(t) };
         must(cell(8) != 64, "unit argument");
         if visible {
-            must(t != SIGNED, "export requires scalar parameters");
+            must(t != SIGNED && !is_array(t), "export requires scalar parameters");
             check_export(t, at)
         };
         let b = bind(param);
@@ -767,13 +809,14 @@ fn header() -> unit needs { native } {
     let result_at = pos(cursor());
     put(d, 2, type_name(signature_bounds(d, 16)));
     if visible {
-        must(get(d, 2) != SIGNED, "export requires scalar return");
+        must(get(d, 2) != SIGNED && !is_array(get(d, 2)), "export requires scalar return");
         check_export(get(d, 2), result_at)
     };
     require(!entry || (!visible && cell(5) == 0 && get(d, 2) == 64),
             "expected fn main() -> unit", pos(name));
     if visible && get(d, 2) == 3 { set(18, 1) };
     put(d, 7, capabilities());
+    check_array_arguments(d);
     require(!visible || get(d, 7) == 0, "export must be pure", pos(name));
     must(!visible || !restricted_parameters(d), "export requires unrestricted parameters");
     enter(20);
@@ -783,7 +826,9 @@ fn header() -> unit needs { native } {
 fn finish_function() -> unit needs { native } {
     let d = current_fn();
     require(cell(8) == get(d, 2), "return type mismatch",
-            if cell(8) == SIGNED || get(d, 2) == SIGNED { pos(cell(d)) } else { pos(cursor()) });
+            if cell(8) == SIGNED || get(d, 2) == SIGNED || is_array(cell(8)) || is_array(get(d, 2)) {
+                pos(cell(d))
+            } else { pos(cursor()) });
     let bounds = signature_bounds(d, 16);
     if restricted(bounds) || cell(8) == SIGNED {
         require(fits_bounds(bounds), "return outside declared range", pos(cell(d)));
@@ -938,9 +983,9 @@ fn loop_transfer() -> unit needs { native } {
         let p = cell(f);
         must(p != 20, "loop control outside loop");
         must(p < 13 || p > 15 || get(f, 10) == 0, "loop control cannot cross fold");
-        // Nonlogical binary operators, earlier arguments (including
-        // record overrides) and both service positions of run.
-        must(!((p == 3 && get(f, 2) >= 3) || ((p == 6 || p == 19) && get(f, 3) != 0) ||
+        // Nonlogical binary operators, earlier arguments, overrides or
+        // array elements and both service positions of run.
+        must(!((p == 3 && get(f, 2) >= 3) || ((p == 6 || p == 19 || p == 30) && get(f, 3) != 0) ||
             p == 22 || p == 27), "loop control with pending operands");
         if p != 15 && p != 24 { continue };
         let exiting = at_word("break");
@@ -1809,6 +1854,7 @@ fn call(name: u64) -> unit needs { native } {
 }
 
 fn argument_mismatch(expected: u64) -> unit needs { native } {
+    require(!is_array(expected) && !is_array(cell(8)), "array argument mismatch", pos(field(10)));
     let signed = expected == SIGNED || cell(8) == SIGNED;
     let optional = is_option(expected) || is_option(cell(8));
     if is_record(field(2)) && (signed || is_option(expected)) {
@@ -1988,6 +2034,44 @@ fn action_step(p: u64) -> unit needs { native } {
     }
 }
 
+// Phase 30 leaves each checked element on the stack in source order.
+// Slot 3 counts pending words, just as for positional call arguments.
+fn array_element() -> unit needs { native } {
+    require(cell(8) == 126, "array element must be u64", field(2));
+    let n = add(field(3), 1);
+    let comma = eat(",");
+    if eat("]") {
+        unknown(add(ARRAY_BASE, n));
+        phase(2)
+    } else {
+        must(comma, "expected , or ] in array literal");
+        must(n < ARRAY_LIMIT, "array literal exceeds 8 elements");
+        save(2, pos(cursor()));
+        save(3, n);
+        expression(1, 126)
+    }
+}
+
+fn project_element(b: u64) -> unit needs { native } {
+    must(is_array(cell(8)), "expected an array");
+    inc(2);
+    let at = pos(cursor());
+    let i = constant_expression(false);
+    must(eat("]"), "expected ] after array index");
+    must(!at_word("="), "arrays are immutable");
+    let n = width(cell(8));
+    require(i < n, "array index out of bounds", at);
+    if b != 0 {
+        emit(32); unsigned(local_slot(b, i))
+    } else {
+        // Drop the suffix, then select the top i64 over each earlier
+        // word. Even a last-element read fits with all 64 locals live.
+        for j in range(sub(n, add(i, 1))) { emit(26) };
+        for j in range(i) { emit(65); emit(0); emit(27) }
+    };
+    unknown(126)
+}
+
 // Project a binding directly. For a computed value (b == 0), all fields
 // have already been evaluated once, left to right. Drop the suffix and
 // save only the selected field while dropping any preceding values.
@@ -2060,8 +2144,8 @@ fn reference(name: u64) -> unit needs { native } {
         expression(1, 0)
     } else {
         value(get(b, 1), get(b, 2), get(b, 3));
-        if at_word(".") {
-            project(b)
+        if at_word("[") || at_word(".") {
+            if at_word("[") { project_element(b) } else { project(b) }
         } else {
             load_binding(b);
             // The declaration token stays unique even when sibling scopes
@@ -2170,6 +2254,12 @@ fn prefix() -> unit needs { native } {
             phase(4);
             expression(10, SIGNED)
         }
+    } else { if eat("[") {
+        must(!at_word("]"), "empty array literal");
+        phase(30);
+        save(2, pos(cursor()));
+        save(3, 0);
+        expression(1, 126)
     } else { if eat("while") {
         must(cell(27) != 0, "while requires --runtime");
         // Reenter at the beginning of the condition on each back edge.
@@ -2177,7 +2267,7 @@ fn prefix() -> unit needs { native } {
         save(2, cursor());
         phase(23);
         expression(1, 0)
-    } else { prefix_value() } }
+    } else { prefix_value() } } }
 }
 
 // A counted loop stores its limit once. Both fallthrough and continue
@@ -2346,7 +2436,8 @@ fn merge_arm() -> unit needs { native } {
     must(field(5) == cell(8), if field(0) == 18 || field(0) == 26 {
         "match branches have different types"
     } else {
-        if is_result_or_option(field(5)) || is_result_or_option(cell(8)) {
+        if is_result_or_option(field(5)) || is_result_or_option(cell(8)) ||
+                is_array(field(5)) || is_array(cell(8)) {
             "branches have different types"
         } else { "branch type mismatch" }
     });
@@ -2783,6 +2874,7 @@ fn apply_operator() -> unit needs { native } {
         unknown(127)
     } else {
         if op <= 90 {
+            must(!is_array(cell(8)), "invalid comparison");
             require((op <= 82 && cell(8) == 127) || integer_type(cell(8)), "expected u64 operands", field(6));
             emit(if cell(8) == 127 { sub(op, 11) } else {
                 if cell(8) == SIGNED && op > 82 { sub(op, 1) } else { op }
@@ -2803,7 +2895,9 @@ fn step() -> unit needs { native } {
     let p = field(0);
     if p == 1 { prefix() };
     if p == 2 {
-        if at_word(".") { project(0) } else { infix() }
+        if at_word("[") { project_element(0) } else {
+            if at_word(".") { project(0) } else { infix() }
+        }
     };
     if p == 3 { apply_operator() };
     if p == 4 {
@@ -2843,7 +2937,8 @@ fn step() -> unit needs { native } {
     };
     if p == 25 { variant_payload() };
     if p == 26 { finish_variant_arm(false) };
-    if p == 28 || p == 29 { variant_guard(p) }
+    if p == 28 || p == 29 { variant_guard(p) };
+    if p == 30 { array_element() }
 }
 
 // Visit callees first so every call can use the checked signature, effects

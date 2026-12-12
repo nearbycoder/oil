@@ -110,15 +110,22 @@ fn main()->unit needs{stdout,native}{log(true)}`,
     const ctor = `R${i}(${values})`;
     branches.push(`if b {let x=if b {${ctor}} else {${ctor}};};`);
   }
+  // Arrays use no nominal slots. Widths 2..7 add six block types.
+  // Width 1 is inline and width 8 shares R0's all-i64 layout.
+  const arrays = Array.from({ length: 8 }, (_, i) => {
+    const row = `[${"42,".repeat(i + 1)}]`;
+    return `let a${i}=if b {${row}} else {${row}};`;
+  });
   const layouts = records.join("") + `
 export fn probe(b:bool, r:result)->result {
     ${branches.join("")}
     let x=try r;
+    ${arrays.join("")}
     ok(x)
 }`;
   for (const mode of [[], ["--runtime"]]) {
     const many = compile(layouts, undefined, mode);
-    assert.equal(section(many.bytes, 1)(), 259);
+    assert.equal(section(many.bytes, 1)(), 265);
     assert.equal(many.api.probe(1, 84n), 84n);
     assert.equal(many.api.probe(0, 85n), 85n);
   }

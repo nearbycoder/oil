@@ -44,9 +44,11 @@ fn payload_type(t: u64, success: bool) -> u64 {
     }
 }
 
+fn is_array(t: u64) -> bool { t > ARRAY_BASE && t <= ARRAY_BASE + ARRAY_LIMIT }
+
 fn value_width(t: u64) -> u64 needs { native } {
     if is_nominal(t) { get(t, if is_enum(t) { 2 } else { 4 }) } else {
-        if t == 64 { 0 } else { 1 }
+        if is_array(t) { sub(t, ARRAY_BASE) } else { if t == 64 { 0 } else { 1 } }
     }
 }
 
@@ -190,7 +192,8 @@ fn intern_type(d: u64) -> u64 needs { native } {
 }
 
 // Multi-value branches use zero-parameter signatures. Intern them before
-// the function table, with at most 256 nominal shapes and seven result widths.
+// the function table, with at most 256 nominal shapes, seven tagged
+// widths and seven all-i64 array widths. Single words use inline types.
 // Block indices are signed LEB128. Index 64 needs a second byte, even
 // though an unsigned index would still fit in one. Grow the placeholder
 // only in this case. Any enclosing, unpatched branches precede it.
