@@ -134,6 +134,10 @@ def cases():
                                  ["first", ["nested"]], [{}], [f"field{i}" for i in range(1024)]]
     for name in ("@csv", "@tsv", "@sh"):
         yield name, [[v] for v in fields]
+    markup = fields + ["<a data='&amp;'>&</a>", "".join(map(chr, range(128))),
+                       "https://example.org/file?a+b=x y#frag", {"a": ["<💧>", '"', False, 8e-10]}]
+    for name in ("@text", "@json", "@uri", "@html"):
+        yield name, [[v] for v in markup]
 
 def run(command, data):
     result = subprocess.run(command, input=data, capture_output=True, timeout=40)

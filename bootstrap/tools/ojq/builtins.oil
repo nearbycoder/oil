@@ -822,6 +822,40 @@ fn jb_delimited(input: u64, mode: u64) -> u64 needs { native, stdout } {
     if valid { j_scalar(4, j_end_text(text)) } else { j_set(4, text); 0 }
 }
 
+fn jb_html_char(c: u64) -> bytes {
+    if c == 38 { "&amp;" } else {
+        if c == 60 { "&lt;" } else {
+            if c == 62 { "&gt;" } else {
+                if c == 34 { "&quot;" } else {
+                    if c == 39 { "&apos;" } else { if c == 0 { "\\0" } else { "" } }
+                }
+            }
+        }
+    }
+}
+
+fn jb_escape(text: u64, uri: bool) -> u64 needs { native } {
+    let output = j_alloc(1);
+    for i in range(cell(text)) {
+        let c = jb_at(text, i);
+        if uri {
+            if ascii_is_alnum(c) || c == 45 || c == 46 || c == 95 || c == 126 {
+                j_append(c)
+            } else {
+                j_append(37);
+                j_append(byte_or("0123456789ABCDEF", c / 16, 0));
+                j_append(byte_or("0123456789ABCDEF", c % 16, 0))
+            }
+        } else {
+            let entity = jb_html_char(c);
+            if len(entity) == 0 { j_append(c) } else {
+                for k in range(len(entity)) { j_append(byte_or(entity, k, 0)) }
+            }
+        }
+    };
+    j_scalar(4, j_end_text(output))
+}
+
 fn j_builtin(name: u64, input: u64, first: u64, second: u64) -> u64 needs { native, stdin, stdout } {
     j_set(12120, 0);
     if first == 0 && second == 0 {
@@ -938,6 +972,12 @@ fn j_builtin(name: u64, input: u64, first: u64, second: u64) -> u64 needs { nati
         if j_is(name, "csv") && cell(input) == 5 { j_set(12120, jb_delimited(input, 34)) };
         if j_is(name, "tsv") && cell(input) == 5 { j_set(12120, jb_delimited(input, 9)) };
         if j_is(name, "sh") { j_set(12120, jb_delimited(input, 39)) }
+    };
+    if first == 0 && second == 0 {
+        if j_is(name, "text") { j_set(12120, j_scalar(4, jb_string(input))) };
+        if j_is(name, "json") { j_set(12120, j_scalar(4, j_tojson(input))) };
+        if j_is(name, "uri") { j_set(12120, jb_escape(jb_string(input), true)) };
+        if j_is(name, "html") { j_set(12120, jb_escape(jb_string(input), false)) }
     };
     cell(12120)
 }
