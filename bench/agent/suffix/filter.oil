@@ -1,0 +1,19 @@
+fn main() -> unit needs { native, fs, args, stdout, stderr, stdin, env } {
+    du_options();
+    du_fixed_suffix();
+    let term = packed_set(49160, 47);
+    match packed_read(1000000, 262144) {
+        ok(n) {
+            for i in range(4096) {
+                let restored = packed_copy(1500000, 1000000, n);
+                let count = du_filter_suffix(1500000, n, 9);
+                let saved = put_cell(80, count);
+            };
+            match packed_write(1500000, cell(80)) {
+                ok(written) {}
+                err(code) { process_exit(11) }
+            }
+        }
+        err(code) { process_exit(12) }
+    }
+}
