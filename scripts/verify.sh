@@ -46,6 +46,7 @@ python3 -IB bootstrap/tests/signed-native/verify.py
 bootstrap/tests/signed-narrow/verify.sh bootstrap/seeds
 bootstrap/tests/private-functions/verify.sh
 bootstrap/tests/private-graph/verify.sh
+bootstrap/tests/loan-views/verify.sh
 bootstrap/tests/result-paths/verify.sh
 bootstrap/tests/constant-folding/verify.sh
 python3 -IB bootstrap/tests/multi/verify.py

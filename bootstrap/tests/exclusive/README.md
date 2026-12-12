@@ -67,6 +67,11 @@ stability, ownership, or safety across arena resets.
 
 ## Verification
 
+[Slice view examples](../loan-views/) also compare the ordinary and
+strict builds, including cases where separate descriptors refer to the
+same bytes. Run `bootstrap/tests/loan-views/verify.sh` from the repository
+root to check the examples and exact diagnostic locations.
+
 Run `bootstrap/tests/exclusive/verify.sh`. It stages compilers in a
 temporary directory, checks strict and legacy diagnostics, compares
 strict compiler, example and model builds byte for byte with the original
