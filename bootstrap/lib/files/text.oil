@@ -1,0 +1,48 @@
+// Keep path and content allocation failures distinct. All Linux errors,
+// including ENOENT and EFBIG, retain their original positive errno.
+enum FileTextError {
+    InvalidPath(bytes), Workspace(u64), PathArenaFull(u64), NotRegular(u64),
+    Io(u64), InvalidUtf8(u64), Nul(u64), TextArenaFull(u64)
+}
+
+fn _files_text_error(problem: FileError) -> FileTextError {
+    match problem {
+        FileError.InvalidPath(text) { FileTextError.InvalidPath(text) }
+        FileError.Workspace(at) { FileTextError.Workspace(at) }
+        FileError.ArenaFull(n) { FileTextError.PathArenaFull(n) }
+        FileError.NotRegular(mode) { FileTextError.NotRegular(mode) }
+        FileError.Missing(code) { FileTextError.Io(code) }
+        FileError.Exists(code) { FileTextError.Io(code) }
+        FileError.TooLarge(code) { FileTextError.Io(code) }
+        FileError.Io(code) { FileTextError.Io(code) }
+    }
+}
+
+// Validate the prefix before the first NUL. A scalar interrupted by NUL
+// is already malformed at its lead byte, which must win over the NUL.
+fn files_decode_text(start: u64, size: u64) -> result<bytes, FileTextError> needs { native } {
+    if !utf8_span(start, size) { err(FileTextError.Workspace(start)) } else {
+        let prefix = fold i in range(size) with end = size {
+            if end == size && cell(wrap_add(start, i)) == 0 { i } else { end }
+        };
+        match utf8_validate(start, prefix) {
+            err(at) { err(FileTextError.InvalidUtf8(at)) }
+            ok(count) {
+                if prefix < size { err(FileTextError.Nul(prefix)) } else {
+                    if size >= bytes_remaining() {
+                        err(FileTextError.TextArenaFull(wrap_add(size, 1)))
+                    } else { ok(bytes_from_cells(start, size)) }
+                }
+            }
+        }
+    }
+}
+
+fn files_read_text(
+    base: bytes, name: bytes, work: u64, start: u64, capacity: u64
+) -> result<bytes, FileTextError> needs { native, fs } {
+    match files_read(base, name, work, start, capacity) {
+        err(problem) { err(_files_text_error(problem)) }
+        ok(size) { files_decode_text(start, size) }
+    }
+}

@@ -84,6 +84,18 @@ fn files_read(base: bytes, name: bytes, work: u64, start: u64, capacity: u64) ->
     }
 }
 
+// Start only after a complete read and close. The callback sees each byte
+// by value, so it cannot keep a view into either workspace reservation.
+fn files_fold(
+    base: bytes, name: bytes, work: u64, start: u64, capacity: u64,
+    initial: u64, step: fn(u64, u64) -> u64
+) -> result<u64, FileError> needs { native, fs } {
+    let n = try files_read(base, name, work, start, capacity);
+    ok(fold i in range(n) with state = initial {
+        step(state, cell(wrap_add(start, i)))
+    })
+}
+
 fn files_create(base: bytes, name: bytes, work: u64, start: u64, count: u64) -> result<u64, FileError> needs { native, fs } {
     let path = try _files_path(base, name, work, start, count);
     _files_io(file_write_new(path, start, count))

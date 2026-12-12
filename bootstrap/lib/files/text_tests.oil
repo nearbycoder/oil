@@ -1,0 +1,108 @@
+use test_support;
+
+fn text_value(r: result<bytes, FileTextError>) -> bytes needs { native } {
+    match r {
+        ok(text) { text }
+        err(problem) { let failed = fault("unexpected text error", 0); "" }
+    }
+}
+
+fn reject_text(r: result<bytes, FileTextError>, kind: bytes, value: u64) -> unit needs { native } {
+    match r {
+        ok(text) { let failed = fault("unexpected text length", len(text)); }
+        err(problem) {
+            let right = match problem {
+                FileTextError.InvalidPath(name) { equal(kind, "path") && equal(name, "../t") }
+                FileTextError.Workspace(at) { equal(kind, "work") && at == value }
+                FileTextError.PathArenaFull(n) { equal(kind, "path arena") && n == value }
+                FileTextError.NotRegular(mode) { equal(kind, "type") && (mode & 61440) == value }
+                FileTextError.Io(code) { equal(kind, "io") && code == value }
+                FileTextError.InvalidUtf8(at) { equal(kind, "utf8") && at == value }
+                FileTextError.Nul(at) { equal(kind, "nul") && at == value }
+                FileTextError.TextArenaFull(n) { equal(kind, "text arena") && n == value }
+            };
+            if !right { let failed = fault(kind, value); }
+        }
+    }
+}
+
+fn decode_bounds() -> unit needs { native } {
+    let huge = 18446744073709551615;
+    let before = bytes_remaining();
+    reject_text(files_decode_text(huge, 0), "work", huge);
+    reject_text(files_decode_text(1, huge), "work", 1);
+    reject_text(files_decode_text(4194303, 2), "work", 4194303);
+    let lead = put_cell(4194302, 97);
+    let wide = put_cell(4194303, 256);
+    reject_text(files_decode_text(4194302, 2), "utf8", 1);
+    let zero = put_cell(4194302, 0);
+    reject_text(files_decode_text(4194302, 2), "nul", 0);
+    check(bytes_remaining() == before && cell(4194303) == 256, 20);
+    check(equal(text_value(files_decode_text(4194304, 0)), ""), 21)
+}
+
+fn read_errors() -> unit needs { native, fs } {
+    let before = bytes_remaining();
+    reject_text(files_read_text("data", "../t", 0, 4095, 12), "path", 0);
+    reject_text(files_read_text("data", "t", 0, 4094, 12), "work", 4094);
+    check(bytes_remaining() == before, 22);
+    reject_text(files_read_text("data", "missing", 0, 4095, 12), "io", 2);
+    reject_text(files_read_text("data/t", "x", 0, 4095, 12), "io", 20);
+    reject_text(files_read_text("data", "link", 0, 4095, 12), "type", 40960);
+    reject_text(files_read_text("data", "dir", 0, 4095, 12), "type", 16384);
+    reject_text(files_read_text("data", "nul", 0, 4095, 3), "nul", 1);
+    reject_text(files_read_text("data", "split", 0, 4095, 4), "utf8", 2);
+    reject_text(files_read_text("data", "surrogate", 0, 4095, 5), "utf8", 2);
+    reject_text(files_read_text("data", "short", 0, 4095, 4098), "utf8", 4095);
+    // A partial read must never be decoded, even if the prefix is invalid.
+    reject_text(files_read_text("data", "nul", 0, 4095, 2), "io", 27)
+}
+
+fn reuse_buffers() -> unit needs { native, fs } {
+    let before = bytes_remaining();
+    let saved = text_value(files_read_text("data/", "t", 0, 4095, 12));
+    check(bytes_remaining() == sat_sub(before, 20), 23);
+    let guard = put_cell(4107, 99);
+    // The runner limits open descriptors to 32. A leak on any of these
+    // paths would prevent the next successful read.
+    for i in range(96) {
+        let left = bytes_remaining();
+        reject_text(files_read_text("data", "t", 0, 4095, 11), "io", 27);
+        reject_text(files_read_text("data", "nul", 0, 4095, 12), "nul", 1);
+        check(bytes_remaining() == sat_sub(left, 16), i);
+        let again = text_value(files_read_text("data", "t", 0, 4095, 12));
+        check(equal(again, saved) && cell(4107) == 99, i)
+    };
+    for i in range(4107) { let cleared = put_cell(i, 0); };
+    check(equal(saved, "Aé雪🙂\r\n"), 24);
+    check(equal(text_value(files_read_text("data", "empty", 0, 4194304, 0)), ""), 25)
+}
+
+fn largest_read() -> unit needs { native, fs } {
+    let n = sat_sub(4194304, files_workspace());
+    reject_text(files_read_text("data", "max", n, 0, sat_sub(n, 1)), "io", 27);
+    let saved = text_value(files_read_text("data", "max", n, 0, n));
+    check(len(saved) == n && byte_or(saved, sat_sub(n, 1), 0) == 120, 26)
+}
+
+fn text_arena() -> unit needs { native, fs } {
+    // The path consumes seven bytes, leaving the text one byte short.
+    leave_arena(19);
+    reject_text(files_read_text("data", "t", 0, 4095, 12), "text arena", 13);
+    check(bytes_remaining() == 12, 27);
+    // Exactly enough for "data/empty" and the two terminators.
+    check(equal(text_value(files_read_text("data", "empty", 0, 4194304, 0)), ""), 28);
+    check(bytes_remaining() == 0, 29);
+    reject_text(files_read_text("data", "t", 0, 4095, 12), "path arena", 7);
+    reject_text(files_decode_text(4194304, 0), "text arena", 1)
+}
+
+fn main() -> unit needs { native, fs, stdin } {
+    check(read_byte() == 65, 30);
+    decode_bounds();
+    read_errors();
+    reuse_buffers();
+    largest_read();
+    text_arena();
+    check(read_byte() == 0 && read_byte() == 255 && read_byte() == 256, 31)
+}

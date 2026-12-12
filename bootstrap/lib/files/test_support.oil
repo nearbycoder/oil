@@ -1,0 +1,14 @@
+fn check(pass: bool, at: u64) -> unit needs { native } {
+    if !pass { let failed = fault("files assertion", at); }
+}
+
+fn leave_arena(keep: u64) -> unit needs { native } {
+    for i in range(4095) { let filled = put_cell(i, 65); };
+    for i in range(sat_sub(bytes_remaining(), keep) / 4096) {
+        let spent = bytes_from_cells(0, 4095);
+    };
+    if bytes_remaining() > keep {
+        let spent = bytes_from_cells(0, sat_sub(bytes_remaining(), wrap_add(keep, 1)));
+    };
+    check(bytes_remaining() == keep, 10)
+}

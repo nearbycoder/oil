@@ -1,6 +1,4 @@
-fn check(pass: bool, at: u64) -> unit needs { native } {
-    if !pass { let failed = fault("files assertion", at); }
-}
+use test_support;
 
 fn expect(r: result<u64, FileError>, size: u64) -> unit needs { native } {
     match r {
@@ -82,6 +80,10 @@ fn buffers() -> unit needs { native, fs } {
     check(bytes_remaining() == before && cell(10) == 88, 7)
 }
 
+fn digest(state: u64, value: u64) -> u64 {
+    wrap_add(wrap_mul(state, 257), value)
+}
+
 fn round_trip() -> unit needs { native, fs } {
     // Write every byte value across more than two 4096-byte transfers.
     for i in range(8193) { let source = put_cell(i, i & 255); };
@@ -94,8 +96,12 @@ fn round_trip() -> unit needs { native, fs } {
     expect(files_read("data", "bin", 0, 4095, 8193), 8193);
     for i in range(8193) { check(cell(4095 + i) == (i & 255), i) };
     check(cell(12288) == 99, 9);
+    let seed = 18446744073709551615;
+    reject(files_fold("data", "bin", 0, 4095, 8192, seed, digest), "large", 27);
+    expect(files_fold("data", "bin", 8193, 0, 8193, seed, digest), 4725363158301011711);
     expect(files_create("data", "empty", 0, 4194304, 0), 0);
     expect(files_read("data/", "empty", 0, 4194304, 0), 0);
+    expect(files_fold("data", "empty", 0, 4194304, 0, seed, digest), seed);
     reject(files_read("data", "absent", 10, 0, 1), "missing", 2);
     reject(files_create("absent", "new", 10, 0, 1), "missing", 2);
     reject(files_read("data/bin", "new", 10, 0, 1), "io", 20);
@@ -106,13 +112,8 @@ fn round_trip() -> unit needs { native, fs } {
 }
 
 fn arena() -> unit needs { native, fs } {
-    for i in range(4095) { let filled = put_cell(i, 65); };
     // Spend exactly the remaining arena except for "data/x" and its NUL.
-    for i in range(sat_sub(bytes_remaining(), 7) / 4096) {
-        let spent = bytes_from_cells(0, 4095);
-    };
-    if bytes_remaining() > 7 { let spent = bytes_from_cells(0, sat_sub(bytes_remaining(), 8)); };
-    check(bytes_remaining() == 7, 10);
+    leave_arena(7);
     reject(files_create("data", "xx", 0, 4095, 0), "arena", 8);
     check(cell(0) == 65 && bytes_remaining() == 7, 11);
     expect(files_create("data", "x", 0, 4095, 0), 0);

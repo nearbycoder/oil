@@ -20,13 +20,13 @@ fn copy_message(e: FileError) -> bytes {
 
 fn main() -> unit needs { args, native, fs, stdout, stderr } {
     if argc() != 3 {
-        let usage = write_error("usage: copy DIRECTORY SOURCE TARGET\n");
+        let _discard_usage = write_error("usage: copy DIRECTORY SOURCE TARGET\n");
         process_exit(2)
     };
     match copy_file(arg(0), arg(1), arg(2)) {
         ok(size) { print(size) }
         err(problem) {
-            let sent = write_error(copy_message(problem));
+            let _discard_diagnostic = write_error(copy_message(problem));
             process_exit(1)
         }
     }
