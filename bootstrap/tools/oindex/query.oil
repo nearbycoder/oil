@@ -1,7 +1,21 @@
 // A single selector keeps query results stable and argument errors explicit.
+fn synopsis() -> bytes {
+    "oindex --graph [--locals] [--] [FILE ...] or oindex [--calls | --external] [--locals] [--name NAME | --prefix TEXT | --effect CAP | --refs NAME | --deps NAME | --impact NAME | --at BYTE] [--] [FILE ...]"
+}
 fn usage() -> unit needs { native, stdout } {
-    print("{\"schema\":\"oil.index.v1\",\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"oindex --graph [--] [FILE ...] or oindex [--calls | --external] [--locals] [--name NAME | --prefix TEXT | --effect CAP | --refs NAME | --deps NAME | --impact NAME | --at BYTE] [--] [FILE ...]\"}}");
+    write("{\"schema\":\"oil.index.v1\",\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"");
+    write(synopsis());
+    print("\"}}");
     process_exit(2)
+}
+fn help() -> unit needs { native, stdout } {
+    write("{\"schema\":\"oil.index.v1\",\"ok\":true,\"usage\":\"");
+    write(synopsis());
+    write("\",\"input\":\"paths in order, or stdin when omitted\"");
+    write(",\"coordinates\":{\"byteBase\":0,\"lineBase\":1,\"columnBase\":1,\"columnUnit\":\"byte\",\"endExclusive\":true}");
+    write(",\"limits\":{\"bytes\":2097152,\"tokens\":524288,\"files\":16384,\"declarations\":16384,\"nesting\":8192");
+    print(",\"parameters\":16,\"effects\":256,\"queryBytes\":256}}");
+    process_exit(0)
 }
 fn read_offset(text: bytes) -> unit needs { native, stdout } {
     if len(text) == 0 || len(text) > 7 { usage() };
@@ -14,6 +28,10 @@ fn read_offset(text: bytes) -> unit needs { native, stdout } {
     set(25, offset)
 }
 fn options() -> unit needs { args, native, stdout } {
+    if equal(arg(0), "--help") {
+        if argc() != 1 { usage() };
+        help()
+    };
     if equal(arg(0), "--calls") { set(19, 1); inc(6) };
     if equal(arg(0), "--external") { set(19, 2); inc(6) };
     if equal(arg(0), "--graph") { set(20, 1); inc(6) };

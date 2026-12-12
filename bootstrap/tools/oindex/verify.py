@@ -108,7 +108,7 @@ with tempfile.TemporaryDirectory() as folder:
     assert query(b"", str(b).encode() + b"\xff", error="open")["error"]["file"] == str(b) + "�"
 for flag, value, wanted in [
     ("--name", "lex", ["lex"]), ("--name", "no_such_function", []),
-    ("--prefix", "lex", ["lex_byte", "lex"]),
+    ("--prefix", "lex", [d["name"] for d in symbols if d["name"].startswith("lex")]),
     ("--effect", "fs", [d["name"] for d in symbols if "fs" in d["effects"]]),
 ]:
     doc = query(b"", flag, value, "--", "oil.oil")
@@ -291,4 +291,8 @@ dist = distances(chain, "--impact", "f0")
 assert len(dist) == 16384 and dist["f16383"] == 16383
 assert query(chain, "--calls", "--name", "f16383")["declarations"][0]["calls"][0]["target"] == 16382
 query(chain + b"fn extra()->unit{}", error="declaration_limit")
+info = query(b"bad input ignored", "--help")
+assert info["coordinates"]["endExclusive"] and info["limits"]["tokens"] == 524288
+assert info["limits"]["declarations"] == len(dist)
+assert query(b"", "--help", "ignored", error="usage")["error"]["message"] == info["usage"]
 print(f"Verified oindex on {command[-1]}")

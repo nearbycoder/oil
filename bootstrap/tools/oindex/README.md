@@ -1,0 +1,116 @@
+# oindex
+
+Read a freestanding Oil program and navigate its declarations, signatures,
+call sites, effects and model callbacks. The executable is written in Oil
+and uses Linux system calls. It never executes the input program.
+
+## Build and try it
+
+From the repository root, use Bash with a new destination path. On an ARM64
+machine use the `oil-linux-arm64` seed.
+
+```sh
+mkdir -p out
+bootstrap/seeds/oil-linux-x64 build bootstrap/tools/oindex/{scan,declarations,links,query,buffer,json,main}.oil -o out/oindex
+out/oindex --help
+out/oindex --name lex bootstrap/oil.oil
+out/oindex --calls --locals --name main bootstrap/effects.oil
+out/oindex --refs update bootstrap/models/fixed.oil bootstrap/models/counter.oil
+out/oindex --graph bootstrap/smoke.oil
+out/oindex --impact cost < bootstrap/smoke.oil
+printf 'fn cost(x:u64)->u64{x}\nfn total()->u64{cost(3)}' | out/oindex --at 39
+```
+
+Pass files in compiler order. Each pair of files has one synthetic LF
+between them. With no files, the tool reads stdin. Use `--` before a path
+beginning with a dash. A literal `-` after `--` is a filename.
+
+## Choosing a query
+
+Use `--help` alone to read the usage, limits and coordinate conventions as
+JSON. Otherwise, choose one optional output modifier, then optionally
+`--locals`, then at most one selector, followed by paths. With no selector
+the response contains every declaration.
+
+| Output modifier | Additional data |
+| --- | --- |
+| `--calls` | Resolved references in each declaration, including nested calls and callback sites |
+| `--external` | All of the above plus unresolved names with a null target, including builtins |
+| `--graph` | Whole-bundle `edges` array with one row per distinct source and target pair. Takes no selector. |
+
+`--locals` includes sites of `let` bindings, range and fold indices,
+accumulators, and `ok` and `err` pattern bindings. Function parameters
+are always included. References to local variables are outside this index.
+
+| Selector | Result |
+| --- | --- |
+| `--name NAME` | Exact declaration name |
+| `--prefix TEXT` | Declarations beginning with TEXT |
+| `--effect CAP` | Functions declaring this capability in `needs` |
+| `--refs NAME` | Callers and only their references to NAME, including unresolved names |
+| `--deps NAME` | Named roots and every transitively referenced declaration |
+| `--impact NAME` | Named roots and every transitive caller |
+| `--at BYTE` | Definition referenced under a zero-based combined byte offset, or its enclosing declaration |
+
+All identifier selectors are case-sensitive. Both transitive selectors
+include `distance`, the minimum number of edges from a root. They retain
+source order and terminate even on cycles. An empty match is successful.
+For `--at` the `cursor.kind` is `definition`, `reference`, `external`,
+`enclosing` or `outside`. An unresolved call or a position outside all
+declarations selects no definition. Comments and literals inside a function
+select their enclosing function.
+
+## Reading the response
+
+Each invocation writes one `oil.index.v1` JSON object to stdout and exits 0
+on success. The index includes `bytes`, `tokens`, `files`, `total`,
+`matched` and `declarations`. Numeric declaration IDs are zero-based,
+assigned in source order before filtering, and meaningful within this bundle.
+
+* `location.file` indexes the `files` array. A file has `path`, combined
+  `start` and `bytes`. Stdin has a null path. Invalid UTF-8 path bytes
+  become replacement characters.
+* `location.byte` and `endByte` are zero-based file-local byte offsets
+  around the name. The end is exclusive. `combinedByte` equals the file
+  start plus `byte`. `line` and `column` are one-based and count bytes
+  as in `oil check --json`.
+* Declaration `start`, `bodyStart` and exclusive `end` are combined byte
+  offsets. Functions report `exported`, `parameters`, `returns` and
+  declared `effects`. A model instead lists its `fields`, preserving
+  decimal values as strings.
+* A call has a `name`, `location`, `target` ID and `kind` of `call`,
+  `defer`, `and_then`, `recover` or `model`. Dependency edges include
+  callback references. They describe potential dependencies, including
+  deferred work, without predicting whether a call executes.
+* Each graph edge contains `from` and `to` IDs, `sites` and `firstByte`
+  in the combined input. Only user-declaration links produce graph edges.
+
+On a usage, input or structural error the tool exits 2 with `ok: false` and
+an `error.code`. A source diagnostic also carries a file path or null,
+file-local and combined byte offsets, line and column. Open and read errors
+include Linux `errno`. An interrupted output stream can leave partial JSON.
+
+## Scope and verification
+
+The scanner understands the self-hosted declaration grammar, line comments,
+byte strings and a trailing model. It checks signature punctuation, duplicate
+names, delimiters and string escapes. It accepts incomplete bundles,
+unknown named types, forward references and cycles to support navigation
+while editing. Use `oil check --json` for type, order, range and effect
+checks. Hosted modules, records, macro expansion and runtime dispatch are
+outside the supported subset.
+
+Limits are 2 MiB of combined input, 524,288 source tokens, 16,384 files,
+16,384 declarations, 8,192 nested delimiters, 16 parameters and 256 effect
+names per function. Selectors accept an ASCII identifier of 1–256 bytes
+or a decimal offset up to 2,097,152. Builtins and generated code consume
+part of the compiler's budgets, so an indexable program can still exceed
+the compiler's limits.
+
+Run `bootstrap/tools/oindex/verify.sh` from the repository root. Only
+verification needs Bash, Python and optionally QEMU. Set `QEMU_AARCH64` on
+x64 or `QEMU_X86_64` on ARM64 to execute the second architecture. The
+suite compares executable bytes between seeds, validates ELF images,
+checks JSON against the compiler and compares response bytes across CPUs.
+It exercises full-size inputs, malformed source, hash collisions, cyclic
+graphs, multi-file models and nested effect handlers.
