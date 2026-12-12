@@ -137,3 +137,26 @@ def member_cases():
     parts = [b"abcde" * 20000, bytes(range(256)), b"fruit" * 7777, bytes(47115)]
     compressed = b"".join(gzip.compress(part, compresslevel=i) for i, part in enumerate(parts))
     yield success(compressed, gzip.decompress(compressed), "members")
+
+
+def multiblock_cases():
+    # Four empty, non-final fixed blocks consume exactly five bytes.
+    zeros = sum(2 << (10 * j) for j in range(4)).to_bytes(5, "little")
+    stream = zeros * 8192 + raw(b"after empty blocks", strategy=zlib.Z_FIXED)
+    assert zlib.decompress(stream, -15) == b"after empty blocks"
+    yield success(stream, b"after empty blocks")
+    # Fixed to dynamic to fixed. Z_SYNC_FLUSH aligns independent prefixes.
+    parts = [b"fixed" * 100, b"letters123" * 4096, b"after"]
+    stream = bytearray()
+    for i, part in enumerate(parts):
+        obj = zlib.compressobj(6, zlib.DEFLATED, -15, 8,
+                               zlib.Z_DEFAULT_STRATEGY if i == 1 else zlib.Z_FIXED)
+        stream.extend(obj.compress(part) + obj.flush(zlib.Z_FINISH if i == 2 else zlib.Z_SYNC_FLUSH))
+    assert zlib.decompress(stream, -15) == b"".join(parts)
+    yield success(stream, b"".join(parts))
+    # A later match is allowed to refer to history across a stored flush.
+    obj = zlib.compressobj(9, zlib.DEFLATED, -15)
+    part = random.Random(7).randbytes(12000)
+    stream = obj.compress(part) + obj.flush(zlib.Z_SYNC_FLUSH)
+    stream += obj.compress(part) + obj.flush()
+    yield success(stream, part * 2)

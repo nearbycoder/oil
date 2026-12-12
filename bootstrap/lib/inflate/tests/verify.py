@@ -44,7 +44,7 @@ def main():
         run_test(Path(folder), "tests/matches.oil", [([], b"", b"", 0, b"")])
         run_test(Path(folder), "tests/prefix.oil", list(streams.prefix_cases()))
         cases = [*streams.stored_cases(), *streams.zlib_cases(), *streams.fixed_cases(),
-                 *streams.dynamic_cases(), *streams.gzip_cases(), *streams.member_cases()]
+                 *streams.dynamic_cases(), *streams.gzip_cases(), *streams.member_cases(), *streams.multiblock_cases()]
         run_test(Path(folder), "tests/decode.oil", cases)
         run_test(Path(folder), "tests/batch.oil", list(differential.batches(differential.mutations())))
 
