@@ -149,7 +149,7 @@ The pure call prints `128`. The native simulation prints `96`. The host assertio
 
 For the self-hosted Linux compiler, start with the [seed guide](llms.txt) and
 [machine-readable signatures](bootstrap/agent/builtins.json). Run
-`bootstrap/seeds/oil-linux-x64 check --json main.oil` on x64. Read the
+`bootstrap/seeds/oil-linux-x64 check --json bootstrap/smoke.oil` on x64. Read the
 [agent review](docs/agent-review.md) for the current limitations and experiments.
 
 For a locked application, run

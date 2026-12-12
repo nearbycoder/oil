@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Run the native AGENTS.md examples from the repository root."""
+"""Run the native AGENTS.md and llms.txt examples from the repository root."""
 
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -16,25 +17,48 @@ class AgentGuide(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.tmp = Path(folder.name)
 
-    def example(self, shell):
-        guide = Path("AGENTS.md").read_text(encoding="utf-8")
-        blocks = re.findall(rf"^```{shell}\n(.*?)^```$", guide, re.MULTILINE | re.DOTALL)
-        self.assertEqual(len(blocks), 1, f"Expected one {shell} example in AGENTS.md")
+    def run_block(self, shell, script):
         run = subprocess.run(
-            [shell, "-eu", "-c", blocks[0]],
+            [shell, "-eu", "-c", script],
             env={**os.environ, "TMPDIR": str(self.tmp)},
             capture_output=True, text=True, timeout=60,
         )
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
         return run.stdout.splitlines()
 
-    def test_first_program(self):
-        check, output = self.example("sh")
+    def example(self, shell):
+        guide = Path("AGENTS.md").read_text(encoding="utf-8")
+        blocks = re.findall(rf"^```{shell}\n(.*?)^```$", guide, re.MULTILINE | re.DOTALL)
+        self.assertEqual(len(blocks), 1, f"Expected one {shell} example in AGENTS.md")
+        return self.run_block(shell, blocks[0])
+
+    def verify_program(self, lines):
+        check, output = lines
         report = json.loads(check)
         self.assertEqual(report["schema"], "oil.check.v1")
         self.assertIs(report["ok"], True)
         self.assertEqual(report["diagnostics"], [])
         self.assertEqual(output, "42")
+
+    def test_first_program(self):
+        self.verify_program(self.example("sh"))
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux seed guide")
+    def test_linux_quick_start(self):
+        guide = Path("llms.txt").read_text(encoding="utf-8")
+        # Each example has to work in a fresh shell with an empty scratch path.
+        blocks = re.findall(r"^    \(\n.*?^    \)$", guide, re.MULTILINE | re.DOTALL)
+        self.assertEqual(len(blocks), 2)
+        self.verify_program(self.run_block("sh", blocks[0]))
+        profile, allowed, binary = map(json.loads, self.run_block("sh", blocks[1]))
+        for report in (profile, allowed, binary):
+            self.assertIs(report["ok"], True)
+        self.assertEqual(profile["schema"], "oil.profile.v1")
+        self.assertEqual(binary["schema"], "oil.describe.v1")
+        self.assertEqual(profile["builtins"], binary["builtins"])
+        (signature,) = profile["builtins"]
+        self.assertEqual(signature["name"], "packed_read")
+        self.assertIn(signature, allowed["builtins"])
 
     def test_locked_project(self):
         impact, deps, after = map(json.loads, self.example("bash"))

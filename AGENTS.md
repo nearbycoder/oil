@@ -111,6 +111,9 @@ faster without a cache.
 
 Use the [tool index](bootstrap/tools/README.md) to choose a command and
 the [library index](bootstrap/lib/README.md) to find source dependencies.
+Run `bootstrap/tools/oilbox/oilbox list` with Python 3.8+ to discover
+the [installable tools](bootstrap/tools/oilbox/README.md) for this host.
+Read `tools` in the `oil.tools.catalog.v1` response before choosing a mode.
 The workflow below assumes the Linux checkout unless a tool lists another host.
 
 | Need | Use |
