@@ -1225,13 +1225,50 @@ fn ae_format(args: u64) -> u64 needs { native, stdout } {
     ae_finish()
 }
 
+fn ae_capture(map: u64, i: u64, name: bytes, n: u64) -> unit needs { native } {
+    let suffix = ae_temp(len(name));
+    ae_literal(suffix,name);
+    let key = ae_join(ae_join(ae_count(i),ae_builtin(14)),ae_string(suffix,len(name)));
+    ae_store(ae_key(map,key,true),ae_count(n))
+}
+
+fn ae_match_fn(args: u64, count: u64) -> u64 needs { native, stdout } {
+    if count < 2 || count > 3 { ae_bad("oawk invalid match arguments at record") };
+    let text = ae_text(ae_arg(args,0));
+    let pattern = ae_arg(args,1);
+    let matched = ae_regex(text,pattern,0);
+    let result = ae_count(if matched { wrap_add(ar_start(0),1) } else { 0 });
+    let length = if matched { ae_count(wrap_sub(ar_end(0),ar_start(0))) } else { ae_num(an_neg(an_uint(1))) };
+    ae_store(ae_builtin(15),result);
+    ae_store(ae_builtin(16),length);
+    if count == 3 {
+        let map = ae_arg(args,2);
+        ae_clear(map);
+        if matched {
+            for i in range(wrap_add(ar_count(),1)) {
+                let start = ar_start(i);
+                if start != ar_none() {
+                    let n = wrap_sub(ar_end(i),start);
+                    let captured = ae_input(wrap_add(ae_ptr(text),start),n);
+                    ae_store(ae_key(map,ae_count(i),true),captured);
+                    ae_capture(map,i,"start",wrap_add(start,1));
+                    ae_capture(map,i,"length",n)
+                }
+            }
+        }
+    };
+    result
+}
+
 fn ae_call(t: u64, args: u64, count: u64) -> u64 needs { native, stdout } {
     let first = ae_arg(args,0);
     if ae_is(t,"length") && count <= 1 {
         let value = if count == 0 { ae_field(0) } else { first };
         ae_count(ae_len(ae_text(value)))
     } else {
-        if ae_is(t,"sprintf") { ae_format(args) } else { ae_scalar_fn(t,args,count) }
+        if ae_is(t,"match") { ae_match_fn(args,count) } else {
+            if ae_is(t,"sprintf") { ae_format(args) } else { ae_scalar_fn(t,args,count) }
+        }
     }
 }
 
@@ -1260,6 +1297,9 @@ fn ae_list_value(frame: u64, expr: u64, mode: u64, state: u64) -> unit needs { n
     if item != 0 {
         ae_put(frame,5,ae_at(item,4));
         let pass = if array { 0 } else { ae_call_mode(token,ae_at(frame,6)) };
+        if pass == 1 && (ae_is(token,"split") || ae_is(token,"match")) && cell(item) != 256 {
+            ae_bad("oawk expected array name at record")
+        };
         ae_push(item,pass)
     } else {
         if array {
