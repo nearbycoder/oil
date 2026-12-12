@@ -21,10 +21,28 @@ def branch(start, end, link=False):
     return (0x94000000 if link else 0x14000000) | (((end - start) // 4) & 0x3FFFFFF)
 
 
+def stat_adapter():
+    # Require Darwin AT_FDCWD (-2) and flags 0 or AT_SYMLINK_NOFOLLOW
+    # (0x20). Linux newfstatat uses -100, 0x100 and a private 128-byte stat.
+    return [
+        0xB100081F, 0x54000061, 0xF27AF87F, 0x54000040, 0xD4200000,
+        0x92800C60, 0xD37DF063, 0xAA0203E4,  # save Darwin stat address in x4
+        0xD10203FF, 0x910003E2, 0xD28009E8, 0xD4000001, 0xB50002C0,  # skip copies on error
+        # Linux ARM64 stat -> user64_stat64. Use the same synthetic Darwin
+        # device as the x64 adapter, independent of Linux device encoding.
+        0x529B9745, 0x72B57FC5, 0xB9000085,  # dev 0xabfedcba
+        0x29421BE5, 0x79000885, 0x79000C86,  # mode, nlink
+        0xF94007E5, 0xF9000485, 0xF9400FE5, 0xF9000885,  # ino, uid/gid
+        0xA9449BE5, 0xA9021885, 0xA9459BE5, 0xA9031885,  # atime, mtime
+        0xA9469BE5, 0xA9041885, 0xF9401BE5, 0xF94023E6, 0xA9061885,  # ctime, size, blocks
+        0xB9403BE5, 0xB9007085, 0x910203FF,  # blksize, release Linux stat
+    ]
+
+
 def route_io(image, end, mode):
-    # Translate Darwin syscall numbers to Linux ARM64. Use a single
-    # svc stub that sets Darwin's carry flag on error and returns via
-    # x16, leaving the generated code's link register untouched.
+    # Translate Darwin syscall numbers to Linux ARM64. Share the code that
+    # sets Darwin's carry flag on error and returns via x16, leaving the
+    # generated code's link register untouched.
     numbers = {3: 63, 4: 64, 5: 56, 6: 57, 90: 24, 92: 25, 199: 62}
     stub = 448
     syscall = stub
@@ -38,12 +56,6 @@ def route_io(image, end, mode):
         load, = struct.unpack_from("<I", image, site - 4)
         expect(load & 0xFFE0001F, 0xD2800010)  # mov x16, #number
         number = (load >> 5) & 0xFFFF
-        if number == 470:
-            # Linux and Darwin stat layouts differ. Fail loudly if a QEMU
-            # case attempts to use the native-only metadata test path.
-            struct.pack_into("<I", image, site, 0xD4200000)  # brk #0
-            continue
-        target = numbers[number]
         struct.pack_into("<I", image, site, branch(site, stub))
         resume = site + 4
         words = []
@@ -71,10 +83,14 @@ def route_io(image, end, mode):
             elif number == 92:
                 # Translate F_DUPFD_CLOEXEC (67 -> 1030), keep F_GETFL.
                 words += [0xF1010C3F, 0x54000041, 0xD28080C1]
-            words.append(0xD2800008 | (target << 5))
+            if number == 470:
+                words += stat_adapter()
+                resume = syscall + 4  # already called Linux, share the carry conversion
+            else:
+                words.append(0xD2800008 | (numbers[number] << 5))
+                resume = syscall
             delta = site + 4 - (stub + len(words) * 4)
             words.append(0x10000010 | ((delta // 4) << 5))  # adr x16, return
-            resume = syscall
         words.append(branch(stub + len(words) * 4, resume))
         if stub + len(words) * 4 > FUNCTION:
             raise ValueError("test stub space exhausted")
@@ -253,6 +269,59 @@ def verify_imports(bundle, tmp, arch, runner, command):
     expect((diagnostic["file"], diagnostic["message"]), (str(leaf), "cyclic import"))
 
 
+def verify_metadata(bundle, tmp, arch, runner, command):
+    # Build the freestanding tool unchanged, including its packed path lookup
+    # for --files0-from. The small wc.oil sample doesn't use that builtin.
+    images = {}
+    for name, sources in [
+        ("owc", ["../../lib/streams/bulk.oil", "../../tools/owc/main.oil"]),
+        ("paths", ["--must-use", "--strict-borrows", "tests/tools/cell-path.oil"]),
+        ("stat", ["tests/io/stat.oil"]),
+    ]:
+        path = tmp / f"{name}-{arch}"
+        subprocess.run([*command, "build", *sources, "-o", path], check=True, timeout=15)
+        images[name] = path.read_bytes()
+        verify_image(images[name])
+        other = tmp / f"{name}-{'x64' if arch == 'arm64' else 'arm64'}"
+        if other.exists():
+            expect(other.read_bytes(), images[name])
+
+    data = b"one\ntwo\0three\n" * 10000 + b"tail"
+    for flag, count in [("-l", 20000), ("-c", len(data))]:
+        output = f"{count}\n".encode()
+        bundle.add(tmp / f"owc-{arch}", 0, (flag,), output, data)
+        if arch == "arm64":
+            result = execute(tmp, runner, images["owc"], (flag,), data)
+            expect((result.returncode, result.stdout, result.stderr), (0, output, b""))
+    if arch != "arm64":
+        return
+
+    source = tmp / "short"
+    source.write_bytes(b"x" * 100 + b"\n")
+    link = tmp / "link λ"
+    link.symlink_to(source.name)
+    # Check the adapter and all sixteen fields against the host filesystem.
+    metadata = runpy.run_path("tests/io/verify.py")["metadata"]
+    for follow in (False, True):
+        fields = metadata(link, follow)
+        fields[3] = (0xAB << 32) | 0xFEDCBA  # synthetic device in stat_adapter
+        output = b"".join(f"{n}\n".encode() for n in [*fields, 0x7FF])
+        args = (link, "follow" if follow else "self")
+        result = execute(tmp, runner, images["stat"], args, mode="retry")
+        expect((result.returncode, result.stdout, result.stderr), (0, output, b""))
+
+    # Linux procfs makes owc take its regular-list metadata pass. Only
+    # following the symlink gives a field width of three for 202 bytes.
+    names = tmp / "names"
+    names.write_bytes((bytes(link) + b"\0") * 2)
+    output = (b"  1 " + bytes(link) + b"\n") * 2 + b"  2 total\n"
+    for mode in ("normal", "retry"):
+        result = execute(tmp, runner, images["paths"], (link,), mode=mode)
+        expect((result.returncode, result.stdout, result.stderr), (0, b"", b""))
+        result = execute(tmp, runner, images["owc"], ("-l", "--files0-from", names), mode=mode)
+        expect((result.returncode, result.stdout, result.stderr), (0, output, b""))
+
+
 def verify(tmp, arch, runner):
     command = [*runner, tmp / f"shared-{arch}"]
     seed = [*runner, f"../../seeds/oil-linux-{arch}"]
@@ -261,6 +330,7 @@ def verify(tmp, arch, runner):
     bundle = Bundle(tmp / "suite" if (tmp / "suite").exists() and not runner else None)
     verify_pixels(bundle, tmp, arch, runner, command, seed)
     verify_imports(bundle, tmp, arch, runner, command)
+    verify_metadata(bundle, tmp, arch, runner, command)
     private = verify_private.verify(command, tmp / f"private-{arch}")
     bundle.add(private, 0, stdout=verify_private.OUTPUT, name="private-functions")
     if arch == "arm64":
@@ -626,6 +696,9 @@ def verify(tmp, arch, runner):
         b'fn main()->unit needs{fs}{let r=file_read("file",0,1);}',
         b'fn main()->unit needs{native}{let r=file_write_new("file",0,1);}',
         b'fn main()->unit needs{native,fs}{let r=file_info("file",0,1);}',
+        b'fn main()->unit needs{native}{let r=packed_file_info_at(0,0,false);}',
+        b'fn main()->unit needs{fs}{let r=packed_file_info_at(0,0,true);}',
+        b'fn main()->unit needs{native,fs}{let r=packed_file_info_at(0,0,1);}',
         b'fn main()->unit{let x=bytes_remaining();}',
         b'fn main()->unit{let x=packed_slice(33554432,1);}',
         b'fn main()->unit{let x=packed_slice(18446744073709551615,0);}',
@@ -687,7 +760,7 @@ def verify(tmp, arch, runner):
             if symbol not in listing:
                 raise AssertionError(f"missing {symbol} in llvm-objdump")
     bundle.save()
-    print(f"Verified signatures, {len(cases) + 6} compiled Darwin programs and checker errors from linux-{arch}")
+    print(f"Verified signatures, {len(cases) + 9} compiled Darwin programs and checker errors from linux-{arch}")
 
 
 if __name__ == "__main__":

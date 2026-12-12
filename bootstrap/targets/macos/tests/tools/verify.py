@@ -165,7 +165,7 @@ def native(compiler):
         paths = Path(tmp) / "cell-path"
         subprocess.run([compiler, "build", HERE / "cell-path.oil", "-o", paths],
                        env={}, check=True, timeout=30)
-        subprocess.run([paths], cwd=examples, env={}, check=True, timeout=15)
+        subprocess.run([paths, "indirect/src/main.oil"], cwd=examples, env={}, check=True, timeout=15)
         for name, probes in cases(examples).items():
             program = Path(tmp) / name
             build(compiler, HERE, name, program)
@@ -183,7 +183,7 @@ def native(compiler):
                     run_project(compiler, Path(tmp), actual[0])
                 count += 1
     print(f"Verified {len(SOURCES)} byte-identical native tool builds and {count} Linux comparisons")
-    print("Verified file_info_at bounds and the locked package on Apple silicon")
+    print("Verified cell and packed path bounds and the locked package on Apple silicon")
 
 
 if __name__ == "__main__":

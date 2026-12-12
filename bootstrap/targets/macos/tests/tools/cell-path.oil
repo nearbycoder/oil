@@ -1,5 +1,4 @@
-// Exercise the workspace path wrapper used by opack. The path occupies
-// the last two cells and must be fully read before overlapping output.
+// Exercise the cell and packed path wrappers used by opack and owc.
 fn expect(actual: result, errno: u64) -> unit needs { native } {
     match actual {
         ok(n) {
@@ -12,21 +11,59 @@ fn expect(actual: result, errno: u64) -> unit needs { native } {
 }
 
 fn compare(path: bytes, follow: bool) -> unit needs { native, fs } {
-    let copied = bytes_to_cells(path, 0, 255);
+    match bytes_to_cells(path, 0, 4095) {
+        ok(n) {}
+        err(code) { let bad = fault("copy path", code); }
+    };
     let end = put_cell(len(path), 0);
-    expect(file_info(path, 256, follow), 0);
+    expect(file_info(path, 4096, follow), 0);
+    let kind = cell(4096) & 61440;
+    if kind != (if follow { 32768 } else { 40960 }) { let bad = fault("symlink type", kind); };
     expect(file_info_at(0, 0, follow), 0);
     for i in range(16) {
-        if cell(i) != cell(256 + i) { let bad = fault("file_info_at symlink field", i); }
+        if cell(i) != cell(4096 + i) { let bad = fault("file_info_at symlink field", i); }
+    };
+    // Overlap the destination at every byte alignment.
+    for offset in range(8) {
+        for i in range(len(path)) {
+            let stored = packed_set(wrap_add(offset, i), byte_or(path, i, 0));
+        };
+        let nul = packed_set(wrap_add(offset, len(path)), 0);
+        expect(packed_file_info_at(offset, 0, follow), 0);
+        for i in range(16) {
+            if cell(i) != cell(4096 + i) { let bad = fault("packed_file_info_at field", i); }
+        }
     }
 }
 
-fn main() -> unit needs { native, fs } {
+fn packed_bounds() -> unit needs { native, fs } {
+    let huge = 18446744073709551615;
+    for i in range(16) { let mark = put_cell(i, 123 + i); };
+    for i in range(4096) { let dot = packed_set(33550336 + i, 46); };
+    expect(packed_file_info_at(huge, 0, true), 22);
+    expect(packed_file_info_at(33554432, 0, true), 22);
+    expect(packed_file_info_at(33554431, 0, true), 22);
+    expect(packed_file_info_at(33550337, 0, true), 22);
+    expect(packed_file_info_at(33550336, 0, true), 63);
+    let nul = packed_set(33554431, 0);
+    // A 4095-byte name now reaches the destination check before any syscall.
+    expect(packed_file_info_at(33550336, 4194289, false), 22);
+    expect(packed_file_info_at(33554430, huge, true), 22);
+    expect(packed_file_info_at(33554431, 0, true), 2);
+    for i in range(16) {
+        if cell(i) != 123 + i { let bad = fault("packed failure modified output", i); }
+    };
+    expect(packed_file_info_at(33554430, 4194288, false), 0)
+}
+
+fn main() -> unit needs { native, fs, args } {
     let before = bytes_remaining();
-    compare("indirect/src/main.oil", false);
-    compare("indirect/src/main.oil", true);
+    packed_bounds();
+    compare(arg(0), false);
+    compare(arg(0), true);
     let last = 4194303;
     let dot = put_cell(last - 1, 46);
+    let nul = put_cell(last, 0);
     expect(file_info(".", 8, false), 0);
     expect(file_info_at(last - 1, 4194288, false), 0);
     for i in range(16) {

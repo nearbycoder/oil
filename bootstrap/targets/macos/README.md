@@ -122,10 +122,15 @@ by supplying their source paths in place of `oil.oil` inside the loop.
 The shared frontend checks [generic result payloads](../../tests/parametric/),
 [record variants](../../tests/variants/), [loop exits](../../tests/loop-control/),
 [typed recovery](../../tests/typed-effects/) and [read-only slice borrows](../../tests/borrows/).
-For locked packages
-`file_info_at` reads up to 4,095 path bytes followed by a zero cell.
-Non-byte input and invalid spans return `err(22)`. A path exceeding the
-buffer returns Darwin `err(63)`.
+
+`file_info_at` reads one path byte per cell. The rebuilt compiler also
+supports `packed_file_info_at`, which reads from a byte offset in the
+32 MiB packed workspace. Both accept up to 4,095 bytes before the NUL
+and write the same 16 cells as `file_info`. The destination may overlap
+the path. Neither call consumes snapshot space or modifies the destination
+on failure. An invalid span, a non-byte cell or a missing NUL before the
+workspace ends returns `err(22)`. A full 4,096 bytes without a NUL returns
+Darwin `err(63)`. The OS can also reject shorter paths.
 
 [Hello](hello.oil) writes text and unsigned integers. [Args](args.oil)
 prints each argument on its own line, then returns the argument count.
@@ -157,6 +162,7 @@ returns `18446744073709551615` from a function that accepts a record.
 | `read_cells(start, count)` with 1 to 4,096 bytes, returning `ok(n)` or `err(errno)` | `native, stdin` |
 | `read_byte` with EOF sentinel 256 | `native, stdin` |
 | `file_info(path, start, follow)` and `file_info_at(path_start, start, follow)` for 16 metadata cells | `native, fs` |
+| `packed_file_info_at(path_byte, output_cell, follow)` for a packed path and 16 metadata cells | `native, fs` |
 | `file_read(path, start, capacity)`, `file_write_new(path, start, count)` | `native, fs` |
 | `redirect(path, mode)` | `native, fs` |
 | `redirect_input(path)` | `native, fs` |
@@ -310,6 +316,15 @@ checks arguments, the stack pointer, reserved and callee-saved integer
 registers, binary I/O, EOF, exit status, interrupted calls, short writes,
 capture overflow, input restoration, failed redirects, seeks past 4 GiB
 and I/O errors.
+
+The verifier builds the [freestanding owc](../../tools/owc/) unchanged.
+It checks line and byte counts on pipes and uses a regular NUL-separated
+file list to exercise packed metadata lookups. The Linux adapter translates
+`fstatat64` to `newfstatat`, converts the metadata layout and supplies a
+synthetic device number. Linux procfs enables the list width calculation.
+Without `/proc/self/fd/0`, `owc` falls back to streaming counts and skips
+the metadata pass for alignment. The [path tests](tests/tools/cell-path.oil)
+exercise both symlink modes and overlapping output independently of procfs.
 
 ### Native Apple silicon verification
 

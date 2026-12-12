@@ -351,8 +351,7 @@ fn answer() -> u64 {
             runner = [] if host == "linux-arm64" else [emulator]
             prepare = tmp / "darwin-prepare"
             generated = [tmp / name for name in ("before.oil", "after.oil", "macho.oil")]
-            # Darwin fstatat is native-only in the syscall adapter. Use
-            # the explicit self-build source list for this compiler run.
+            # Use the same explicit source order for the emulated self-build.
             for binary, options, output in [
                 (plain / "oil-macos", ["build", HERE / "prepare.oil", "-o", prepare], b""),
                 (prepare, [BOOT / "oil.oil", *generated[:2], HERE / "macho.oil", generated[2]], b""),

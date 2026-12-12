@@ -37,5 +37,18 @@ fn darwin_stat() -> unit needs { native, args, stdout } {
     // calls the same fstatat64 routine with the stack address in x0.
     code("a5040091bf0440f1e3feff54e00f80d205000014a00580d203000014e0030091");
     jump(common, true);
-    code("ff074091fd7bc1a8c0035fd6")
+    code("ff074091fd7bc1a8c0035fd6");
+
+    // packed_file_info_at(path_byte, start, follow) can pass the path
+    // directly. fstatat64 consumes it before common writes any cells.
+    let packed_path = builtin_type("packed_file_info_at", 112, 5, 17, pc());
+    code("e01340f9e10b40f9e20340f9");
+    // Reject offsets >= 32 MiB before adding x24. x3 holds remaining
+    // bytes, x4 the offset of the next byte to inspect.
+    code("0340a0d2630000eb490100540003008b040080d2");
+    // A NUL tail-calls common. Check the 4096-byte limit first so an
+    // unterminated full window gives err(63), a shorter one err(22).
+    code("0568643845010034840400919f0440f1a00000549f0003eb43ffff54");
+    code("a00580d2c0035fd6e00f80d2c0035fd6");
+    jump(common, false)
 }
