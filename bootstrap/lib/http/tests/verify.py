@@ -9,6 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 BOOT = ROOT.parents[1]
 REQUEST = ("core", "request", "headers", "trailers", "framing", "chunks", "parser")
+RESPONSE = ("core", "response", "emit")
 HOST = {"x86_64": "x64", "aarch64": "arm64"}[platform.machine()]
 RUNNERS = {HOST: []}
 for cpu, key in (("arm64", "QEMU_AARCH64"), ("x64", "QEMU_X86_64")):
@@ -62,6 +63,7 @@ def main():
         check(folder, "trailers", *REQUEST)
         check(folder, "query", *REQUEST, "query")
         check(folder, "response", "core", "response")
+        check(folder, "emit", *RESPONSE)
         print("HTTP checks passed on", ", ".join(RUNNERS))
 
 

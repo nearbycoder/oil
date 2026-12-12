@@ -17,7 +17,11 @@ fn http_status(status: u64) -> bytes {
                             if status == 413 { "413 Content Too Large" } else {
                                 if status == 431 { "431 Request Header Fields Too Large" } else {
                                     if status == 500 { "500 Internal Server Error" } else {
-                                        if status == 501 { "501 Not Implemented" } else { "" }
+                                        if status == 501 { "501 Not Implemented" } else {
+                                            if status == 409 { "409 Conflict" } else {
+                                                if status == 503 { "503 Service Unavailable" } else { "" }
+                                            }
+                                        }
                                     }
                                 }
                             }

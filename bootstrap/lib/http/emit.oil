@@ -1,0 +1,94 @@
+// The writer owns message length, transfer coding and connection policy.
+// Supplied names must be tokens. Values cannot contain control bytes
+// other than horizontal tab, even at their beginning or end.
+fn http_name_is(name: bytes, lower: bytes) -> bool {
+    if len(name) != len(lower) { false } else {
+        fold i in range(len(lower)) with same = true {
+            same && http_lower(byte_or(name, i, 0)) == byte_or(lower, i, 0)
+        }
+    }
+}
+
+fn http_allow_name(name: bytes) -> bool {
+    if len(name) == 0 || len(name) > 256 { false } else {
+        let valid = fold i in range(len(name)) with good = true {
+            good && http_token_byte(byte_or(name, i, 0))
+        };
+        valid && !http_name_is(name, "content-length") && !http_name_is(name, "transfer-encoding") &&
+            !http_name_is(name, "connection") && !http_name_is(name, "trailer") &&
+            !http_name_is(name, "keep-alive") && !http_name_is(name, "upgrade") &&
+            !http_name_is(name, "proxy-connection")
+    }
+}
+
+fn http_begin_field(out: u64, name: bytes, size: u64) -> result needs { native } {
+    if !http_response_valid(out) { err(1) } else {
+        if http_get(out, 6) != 0 { err(2) } else {
+            let media = http_name_is(name, "content-type");
+            if !http_allow_name(name) || (media && http_get(out, 7) != 0) { err(20) } else {
+                let bytes_needed = wrap_add(wrap_add(len(name), 4), size);
+                if !http_room(out, bytes_needed) { err(19) } else {
+                    if media { http_put(out, 7, 1) };
+                    http_append_text(out, name);
+                    http_append_text(out, ": ");
+                    ok(bytes_needed & 67108863)
+                }
+            }
+        }
+    }
+}
+
+fn http_header_text(out: u64, name: bytes, value: bytes) -> result needs { native } {
+    let n = len(value);
+    let clean = if n > 4096 { false } else {
+        fold i in range(n) with valid = true {
+            valid && http_value_byte(byte_or(value, i, 0))
+        }
+    };
+    if !clean { err(20) } else {
+        match http_begin_field(out, name, n) {
+            ok(size) {
+                http_append_text(out, value);
+                http_append_text(out, "\r\n");
+                ok(size)
+            }
+            err(code) { err(code) }
+        }
+    }
+}
+
+fn http_header_number(out: u64, name: bytes, value: u64) -> result needs { native } {
+    match http_begin_field(out, name, http_digits(value, false)) {
+        ok(size) {
+            http_append_number(out, value, false);
+            http_append_text(out, "\r\n");
+            ok(size)
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn http_finish(out: u64, body: u64) -> result needs { native } {
+    if !http_response_valid(out) || !http_response_separate(out, body) { err(1) } else {
+        let n = http_size(body);
+        let no_content = http_get(out, 4) == 204;
+        let head = http_get(out, 5) != 0;
+        let length = if no_content { 0 } else {
+            wrap_add(18, http_digits(n, false))
+        };
+        let required = wrap_add(wrap_add(length, 2), if head { 0 } else { n });
+        if http_get(out, 6) != 0 || (no_content && n != 0) { err(2) } else {
+            if !http_room(out, required) { err(19) } else {
+                if !no_content {
+                    http_append_text(out, "Content-Length: ");
+                    http_append_number(out, n, false);
+                    http_append_text(out, "\r\n")
+                };
+                http_append_text(out, "\r\n");
+                if !head { http_append_span(out, body) };
+                http_put(out, 6, 2);
+                http_response(out)
+            }
+        }
+    }
+}

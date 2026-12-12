@@ -1,0 +1,31 @@
+fn main() -> unit needs { native } {
+    let out = 128;
+    let empty = value(http_span(0, 0));
+    let data = fixture(0, "xyz");
+    let init = value(http_response_init(out, 200, false, false, 256));
+    reject(http_header_text(out, "Bad Name", "x"), 20);
+    reject(http_header_text(out, "X", "a\r\nb"), 20);
+    reject(http_header_text(out, "Transfer-Encoding", "x"), 20);
+    reject(http_header_text(out, "CONNECTION", "x"), 20);
+    reject(http_header_number(out, "Content-Length", 2), 20);
+    expect(value(http_header_text(out, "Content-Type", "text/plain")), 26);
+    reject(http_header_text(out, "content-type", "x"), 20);
+    expect(value(http_header_number(out, "X", 18446744073709551615)), 25);
+    let full = value(http_finish(out, data));
+    require_true(http_is(full, "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nX: 18446744073709551615\r\nContent-Length: 3\r\n\r\nxyz"));
+    reject(http_finish(out, data), 2);
+    reject(http_header_number(out, "X", 1), 2);
+    let head = value(http_response_init(out, 200, false, true, 38));
+    require_true(http_is(value(http_finish(out, data)), "HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\n"));
+    let short = value(http_response_init(out, 200, false, false, 38));
+    reject(http_finish(out, data), 19);
+    reject(http_finish(out, value(http_span(1024, 1))), 1);
+    require_true(http_is(value(http_finish(out, empty)), "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"));
+    let none = value(http_response_init(out, 204, true, false, 128));
+    reject(http_finish(out, data), 2);
+    require_true(http_is(value(http_finish(out, empty)), "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n"));
+    let conflict = value(http_response_init(out, 409, false, false, 128));
+    require_true(http_is(value(http_finish(out, empty)), "HTTP/1.1 409 Conflict\r\nContent-Length: 0\r\n\r\n"));
+    let busy = value(http_response_init(out, 503, false, false, 128));
+    require_true(http_is(value(http_finish(out, empty)), "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n\r\n"))
+}
