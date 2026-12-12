@@ -18,11 +18,13 @@ src=("$d"/{number,regex,records,engine,main}.oil)
 "$seed" check "${src[@]}"
 cat > "$d/record.expected" <<'EOF'
 3|a:bc:def|a|bc|def
+5|a:bc:def|a|bc|def||
 3|def->bc->def|def|bc|def
 2|def->bc|def|bc
 4|def->bc->->bc|def|bc||bc
 1|ef->b|ef->b
 0|
+2|a:bc:def->|a:bc:def|
 EOF
 for cpu in "$host" "$other"; do
     "$seed" build "$d/regex.oil" "$d/records.oil" "$d/test_records.oil" -o "$d/edit-$cpu" --target "linux-$cpu"

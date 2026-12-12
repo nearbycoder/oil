@@ -111,12 +111,27 @@ fn span(index: u64, first: u64, end: u64) -> unit needs { native } {
     store(wrap_sub(2248577, index), wrap_mul(first, 4194304) | wrap_sub(end, first))
 }
 
+// A failed substitution on a missing field grows NF without changing $0.
+// Keep the new fields virtual so even a large sparse index cannot overwrite
+// the CSV payload that shares the other end of the span table.
+fn extend_fields(index: u64) -> unit needs { native } {
+    if index > 1048577 { fail("oawk field limit at record", cell(6)) };
+    if index > cell(7) {
+        if cell(369) == 0 { store(369, wrap_add(cell(7), 1)) };
+        store(7, index)
+    }
+}
+
+fn missing_field(index: u64) -> bool needs { native } {
+    index > cell(7) || (cell(369) != 0 && index >= cell(369))
+}
+
 fn field_start(index: u64) -> u64 needs { native } {
-    if index > cell(7) { 0 } else { cell(wrap_sub(2248577, index)) / 4194304 }
+    if missing_field(index) { 0 } else { cell(wrap_sub(2248577, index)) / 4194304 }
 }
 
 fn field_size(index: u64) -> u64 needs { native } {
-    if index > cell(7) { 0 } else { cell(wrap_sub(2248577, index)) & 4194303 }
+    if missing_field(index) { 0 } else { cell(wrap_sub(2248577, index)) & 4194303 }
 }
 
 fn field(first: u64, end: u64) -> unit needs { native } {
@@ -188,6 +203,7 @@ fn regex_fields(first: u64, end: u64) -> unit needs { native } {
 
 fn split_record(first: u64, end: u64) -> unit needs { native } {
     store(7, 0);
+    store(369, 0);
     span(0, first, end);
     // Whole records and record counters do not depend on field boundaries.
     if cell(14) != 0 {
@@ -344,6 +360,7 @@ fn rebuild(count: u64, target: u64, start: u64, length: u64) -> unit needs { nat
         end
     };
     store(7, count);
+    store(369, 0);
     staged_record(size)
 }
 
