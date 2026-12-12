@@ -226,6 +226,24 @@ def verify(executable, runner):
         )
         compare(["-ncLprimary", 'import "tagged" as t; 5 | t::square'])
         compare(["-cLprimary", 'include "tagged"; square'], b'3\n4\n')
+        (folder / "primary/deps.jq").write_text(
+            'module {name:"dependencies"};\n'
+            'include "math"; import "rows" as $data; import "absent" as opt {search:"other"};\n'
+            'def one: 1; def apply(f): f; def combine(a;b): a+b;'
+        )
+        (folder / "primary/overrides.jq").write_text(
+            'module {defs:"override",deps:42}; def _private: 0; def f: 1; def f: 2; def f($x): $x;'
+        )
+        (folder / "names").write_bytes(b'"math"\n"functions"\n')
+        compare(["-ncLprimary", '"deps" | modulemeta'])
+        compare(["-ncLprimary", '"overrides" | modulemeta'])
+        compare(["-cLprimary", "modulemeta"], b'"tagged"\n"math"\n"functions"\n')
+        compare(["-cLprimary", "[modulemeta,input_line_number]"], b'"math"\n"pkg"\n"tagged"\n')
+        compare(["-cLprimary", "modulemeta", "names", "-"], b'"deps"\n')
+        compare(["-ncLprimary", '"pkg" | modulemeta.defs'])
+        compare(["-ncLprimary", '"missing" | modulemeta'])
+        compare(["-ncL.", '"empty" | modulemeta'])
+        compare(["-ncLprimary", 'null | modulemeta'])
         compare(["--bad-option", "."], b"0")
         compare(["-rsz", "."], b"true")
 
