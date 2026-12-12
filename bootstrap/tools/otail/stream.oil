@@ -1,0 +1,67 @@
+// Packed bytes start at 64 KiB. Keep bookkeeping outside the ring.
+// 9 aggregate status, 10 end of newest span, 11 bytes read, 12 EOF or error.
+fn base() -> u64 { 65536 }
+fn capacity() -> u64 { 16777216 }
+
+fn smaller(a: u64, b: u64) -> u64 {
+    if a < b { a } else { b }
+}
+
+fn emit(start: u64, size: u64) -> unit needs { native, stdout, stderr } {
+    if size != 0 {
+        match packed_write(start, size) {
+            ok(n) {}
+            err(code) { invalid("write error", "") }
+        }
+    }
+}
+
+fn input_error(reason: bytes, name: bytes) -> unit needs { native, stderr } {
+    error(reason, name);
+    set(9, 1)
+}
+
+// Read directly into the ring, including when only part of a request
+// succeeds. Leave the cursor at the physical end until another read succeeds.
+fn fill(name: bytes, size: u64) -> bool needs { native, stdin, stderr } {
+    let limit = wrap_add(base(), size);
+    set(10, base());
+    set(11, 0);
+    set(12, 0);
+    while cell(12) == 0 {
+        let at = if cell(10) == limit { base() } else { cell(10) };
+        match packed_read(at, smaller(wrap_sub(limit, at), 262144)) {
+            ok(n) {
+                if n == 0 { set(12, 1) } else {
+                    set(10, wrap_add(at, n));
+                    set(11, sat_add(cell(11), n))
+                }
+            }
+            err(code) {
+                input_error("error reading ", name);
+                set(12, 2)
+            }
+        }
+    };
+    cell(12) == 1
+}
+
+fn output_suffix(size: u64, length: u64) -> unit needs { native, stdout, stderr } {
+    let newest = smaller(length, wrap_sub(cell(10), base()));
+    let older = wrap_sub(length, newest);
+    emit(wrap_sub(wrap_add(base(), size), older), older);
+    emit(wrap_sub(cell(10), newest), newest)
+}
+
+fn suffix(name: bytes, count: u64) -> unit needs { native, stdin, stdout, stderr } {
+    // Round up to a page multiple so even -c1 can read in bulk.
+    let size = (wrap_add(smaller(count, capacity()), 65535) / 65536) * 65536;
+    if fill(name, size) {
+        let length = smaller(count, cell(11));
+        if length > size {
+            input_error("suffix exceeds 16 MiB for ", name)
+        } else {
+            output_suffix(size, length)
+        }
+    }
+}

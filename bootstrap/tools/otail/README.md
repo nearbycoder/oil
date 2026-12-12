@@ -1,0 +1,22 @@
+# Freestanding otail
+
+Build from the repository root using a new output path. The script picks
+the checked-in Oil seed for the Linux host. Use `linux-arm64` as the second
+argument to produce an ARM64 executable.
+
+```sh
+bootstrap/tools/otail/build.sh /tmp/otail linux-x64
+printf 'abcdef' | /tmp/otail -c 3
+bootstrap/tools/otail/verify.sh
+```
+
+The executable uses Oil and Linux system calls only. Byte mode reads
+binary stdin directly into a circular buffer and writes the last requested
+bytes in at most two spans. The retained suffix must fit in 16 MiB. A
+larger request works when the actual input fits. An oversized result
+produces a diagnostic and status 1.
+
+Verification needs Bash, Python 3 and GNU coreutils. It validates the seeds
+and both ELF images and compares native output and status with GNU tail.
+Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to run both targets
+and compare both seeds' builds. All test artifacts are temporary.

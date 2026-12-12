@@ -1,0 +1,5 @@
+fn main() -> unit needs { native, args, stdin, stdout, stderr } {
+    options();
+    if cell(0) != 0 { suffix("standard input", cell(0)) };
+    process_exit(cell(9))
+}

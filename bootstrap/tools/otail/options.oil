@@ -1,0 +1,42 @@
+// Cell 0 holds the count. Cells 10 onwards are stream scratch space.
+fn set(index: u64, value: u64) -> unit needs { native } {
+    let saved = put_cell(index, value);
+}
+
+fn error(message: bytes, detail: bytes) -> unit needs { stderr } {
+    let tool = write_error("otail: ");
+    let reason = write_error(message);
+    let value = write_error(detail);
+    let newline = write_error("\n");
+}
+
+fn invalid(message: bytes, value: bytes) -> unit needs { native, stderr } {
+    error(message, value);
+    process_exit(1)
+}
+
+fn number(s: bytes, offset: u64) -> u64 needs { native, stderr } {
+    let first = if byte_or(s, offset, 0) == 45 { wrap_add(offset, 1) } else { offset };
+    let end = len(s);
+    if end <= first { invalid("invalid count ", s) };
+    fold i in range(wrap_sub(end, first)) with value = 0 {
+        let digit = wrap_sub(byte_or(s, wrap_add(first, i), 0), 48);
+        if digit > 9 { invalid("invalid count ", s) };
+        if value > 1844674407370955161 { 18446744073709551615 }
+        else { sat_add(wrap_mul(value, 10), digit) }
+    }
+}
+
+fn options() -> unit needs { native, args, stderr } {
+    let word = arg(0);
+    if byte_or(word, 0, 0) != 45 || byte_or(word, 1, 0) != 99 {
+        invalid("expected -c COUNT, got ", word)
+    };
+    if len(word) == 2 {
+        if argc() != 2 { invalid("expected one count after ", word) };
+        set(0, number(arg(1), 0))
+    } else {
+        if argc() != 1 { invalid("unexpected argument ", arg(1)) };
+        set(0, number(word, 2))
+    }
+}
