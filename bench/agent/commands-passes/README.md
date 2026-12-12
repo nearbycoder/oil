@@ -1,5 +1,10 @@
 # Matched command runs at 47016264
 
+For the tagged binaries, see the [Oil v0.2.0 results](v0.2.0/). The runs
+below predate the command version change. The gate now defaults to the
+release data. To check the earlier binaries, use `--candidate 47016264`
+with `--directory bench/agent/commands-passes/nine`.
+
 **Oil won all 20 primary comparisons** on shared Linux x64 CPU 9.
 In [each of two runs](nine/results.md), all five filters and disk
 measurements had individual paired 95% intervals below zero against

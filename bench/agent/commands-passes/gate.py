@@ -21,7 +21,7 @@ def blockers(samples):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--candidate", required=True, help="local commit hash to build")
-    parser.add_argument("--directory", type=Path, default=Path(__file__).parent / "nine")
+    parser.add_argument("--directory", type=Path, default=Path(__file__).parent / "v0.2.0" / "nine")
     args = parser.parse_args()
     pins = json.loads((args.directory / "pins.json").read_bytes(),
                       object_pairs_hook=replay.study.compare.unique_keys)
