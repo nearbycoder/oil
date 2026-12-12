@@ -68,3 +68,20 @@ fn test_plan() -> unit needs { native } {
     expect(deque_push_front(queue, 20), 1);
     expect(stack_push(stack, 100), 1)
 }
+
+fn test_errors() -> unit needs { native } {
+    for i in range(5) {
+        let message = coll_error(i + 1);
+        if len(message) == 0 || equal(message, coll_error(0)) {
+            let ignored = fault("missing collection error", i + 1);
+        };
+        for j in range(i) {
+            if equal(message, coll_error(j + 1)) {
+                let ignored = fault("duplicate collection error", i + 1);
+            }
+        }
+    };
+    if !equal(coll_error(0), coll_error(18446744073709551615)) {
+        let ignored = fault("inconsistent unknown error", 0);
+    }
+}

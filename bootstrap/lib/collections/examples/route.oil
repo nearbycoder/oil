@@ -3,7 +3,7 @@
 fn route_value(r: result) -> u64 needs { native } {
     match r {
         ok(v) { v }
-        err(e) { let ignored = fault("invalid maze setup", e); 0 }
+        err(e) { let ignored = fault(coll_error(e), e); 0 }
     }
 }
 

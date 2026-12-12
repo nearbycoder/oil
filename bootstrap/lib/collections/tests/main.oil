@@ -12,5 +12,6 @@ fn main() -> unit needs { native } {
     test_set_algebra();
     test_ranges();
     test_differential();
-    test_plan()
+    test_plan();
+    test_errors()
 }

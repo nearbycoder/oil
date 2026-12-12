@@ -49,3 +49,33 @@ verify_program route examples/route.txt /dev/null examples/route.oil
 printf '%16384s\000\377\377helloz' '' >"$d/binary"
 printf '32 16384\n108 2\n255 2\n0 1\n101 1\n' >"$d/counts"
 verify_program frequency "$d/counts" "$d/binary" examples/frequency.oil
+
+# Callers must declare effects, unpack result handles and pass checked types.
+reject_caller() {
+    local code=$1 diagnostic=$2 body=$3 status compiler
+    local -a cmd
+    printf '%s\n' "$body" >"$d/bad.oil"
+    for compiler in "$host" "$guest"; do
+        if [[ $compiler == "$host" ]]; then
+            cmd=("../../seeds/oil-$host")
+        elif [[ -n $emulator ]]; then
+            cmd=("$emulator" "../../seeds/oil-$guest")
+        else
+            continue
+        fi
+        status=0
+        "${cmd[@]}" check --json "${sources[@]}" "$d/bad.oil" >"$d/check" || status=$?
+        if [[ $status != 2 ]] || ! grep -Fq "\"code\":\"$code\"" "$d/check" ||
+           ! grep -Fq "\"message\":\"$diagnostic\"" "$d/check" || ! grep -Fq 'bad.oil"' "$d/check"; then
+            echo "Expected $compiler to reject $body" >&2
+            cat "$d/check" >&2
+            exit 1
+        fi
+    done
+}
+reject_caller effect 'missing effect' 'fn main()->unit{let h=coll_arena(0,64);}'
+reject_caller effect 'missing effect' 'fn main()->unit{let n=table_next(0,0);}'
+for expr in 'stack_new(coll_arena(0,80),5)' 'map_put(0,4,false)' 'heap_push(0,4)' 'coll_space("abc")'; do
+    reject_caller check 'invalid arguments' "fn main()->unit needs{native}{let v=$expr;}"
+done
+echo 'Verified collection call diagnostics'

@@ -3,12 +3,15 @@
 fn exact(r: result) -> u64 needs { native } {
     match r {
         ok(v) { v }
-        err(code) { let ignored = fault("frequency error", code); 0 }
+        err(code) { let ignored = fault(coll_error(code), code); 0 }
     }
 }
 
 fn read_counts(counts: u64, start: u64) -> bool needs { native, stdin } {
-    let n = exact(packed_read(start, 8192));
+    let n = match packed_read(start, 8192) {
+        ok(bytes_read) { bytes_read }
+        err(code) { let ignored = fault("stdin error", code); 0 }
+    };
     for i in range(n) {
         let byte = packed_get(wrap_add(start, i));
         let count = exact(map_add(counts, byte, 1));
