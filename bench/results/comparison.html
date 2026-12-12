@@ -694,6 +694,23 @@ function compiler(data) {
     .join("");
 }
 
+// Compare samples in their original round, before taking any medians.
+function pipeRounds({ environment, results }) {
+  const count = environment.runs;
+  if (!Number.isInteger(count) || count < 1) throw Error("Missing pipe rounds");
+  return measurements(results, 0, "all", false)
+    .map(({ key, entries }) => {
+      const [oil, peer] = entries;
+      if (entries.length !== 2 || peer.role !== "native" ||
+          entries.some((e) => e.samples.length !== count || !e.samples.every(Number.isFinite)))
+        throw Error("Invalid pipe rounds for " + key);
+      const wins = oil.samples.filter((time, i) => time < peer.samples[i]).length;
+      return `<li><strong><code>${oil.name}</code>${labels[key]}</strong>
+        <div class="native"><span>${escape(peer.name)}</span><b>${wins}/${count}</b>
+          <div class="segments"><i style="--wins:${100 * wins / count}%"></i></div></div></li>`;
+    }).join("");
+}
+
 // Each segment shows the share of paired wins in an individual run.
 function series(report) {
   const { batches, rounds_per_batch: rounds, comparisons } = report;

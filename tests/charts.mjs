@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
-import { metrics, laboratory, chartControls } from "../site/charts.mjs";
+import { metrics, laboratory, chartControls, pipeRounds } from "../site/charts.mjs";
 import { measurement } from "../site/view.mjs";
 for (const [suite, expected] of [
   ["freestanding", /self-hosted compiler/],
@@ -248,6 +248,16 @@ const streams = read("bench/results/streams.json");
 const streamTools = ["owc", "ohead", "otail", "ocut", "ouniq", "opaste", "otr"];
 assert.equal(streams.environment.suite, "streams");
 assert.equal(Object.keys(streams.results).length, 14);
+const pipeCounts = pipeRounds(streams);
+assert.equal(pipeCounts.split("<li>").length - 1, 14);
+assert.doesNotMatch(pipeCounts, /[Bb]lood|undefined|NaN/);
+const examplePipe = structuredClone(streams);
+const pair = examplePipe.results.line_count.tools;
+pair.oil.samples = pair.wc.samples.map((s) => [...s]);
+pair.oil.samples[1][0] /= 2;
+assert.match(pipeRounds(examplePipe), /<span>wc<\/span><b>1\/31<\/b>/);
+pair.oil.samples.pop();
+assert.throws(() => pipeRounds(examplePipe), /Invalid pipe rounds/);
 assert.deepEqual(chartControls(streams.results, "ogrep", "blood"), {
   tools: new Set(streamTools), blood: false, filter: "all", losses: false,
 });

@@ -881,6 +881,11 @@ textarea::selection {
   font-size: 15px;
   font-weight: 550;
 }
+@media (min-width: 761px) {
+  #pipe-rounds li {
+    grid-template-columns: 1fr 1.4fr;
+  }
+}
 #rounds code {
   display: inline-block;
   width: 7ch;
@@ -1820,6 +1825,10 @@ footer a:last-child {
   #csv {
     font-size: 11.5px;
     gap: 4px;
+  }
+  .views:has(#losses[hidden]) #spread,
+  .views:has(#losses:not([hidden])):has(#spread[hidden]) #arguments {
+    grid-column: 1 / -1;
   }
   .keys svg {
     width: 11px;

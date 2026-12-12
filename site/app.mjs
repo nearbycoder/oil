@@ -199,6 +199,8 @@ function benchmarks() {
       study = data;
       current = index;
       const suite = suites[index];
+      $("pure-rounds").hidden = suite.id === "streams";
+      $("pipe-rounds").hidden = suite.id !== "streams";
       $("raw").href = suite.file;
       $("tool-source").href =
         "https://github.com/nearbycoder/oil/tree/" + suite.source;
