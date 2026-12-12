@@ -23,23 +23,30 @@ fn find_slot(i: u64) -> u64 needs { native } {
 // Expression kinds: 0 ordinary, 1 result, 2 ok, 3 err. Keep literal
 // booleans (4/5), unsigned limits (6), conditional locals (7), and
 // some/none (9/10).
-// 8 and 11 carry separate outcome masks for ordinary values and results.
+// 8, 11 and 12 carry separate outcome masks for booleans, results and
+// other values (including options). Only booleans get fold invariants.
 // A known enum stores its one-based variant index (1..8) times 16,
 // plus 4/5 for a known boolean payload. Checked arms have the same type.
 // A deferred plan carries the possible outcomes of running its handlers.
 fn plan_flag() -> u64 { 1048576 }
 fn is_result(kind: u64) -> bool { (kind >= 1 && kind <= 3) || kind == 11 }
+fn has_outcomes(kind: u64) -> bool { kind == 8 || kind == 11 || kind == 12 }
 fn joined(kind: u64) -> u64 { if is_result(kind) { 1 } else { 0 } }
 fn split_kind(kind: u64) -> u64 {
     // Checked branches of plan type must refer to the same plan.
-    if kind >= 16 { kind } else { if is_result(kind) { 11 } else { 8 } }
+    if kind >= 16 { kind } else {
+        if is_result(kind) { 11 } else { if kind == 4 || kind == 5 || kind == 8 { 8 } else { 12 } }
+    }
 }
 
 // Merge two reachable arms after split_kind. Different flags lose only
 // the payload. A different or unknown variant loses the entire fact.
 fn merge_kind(prior: u64, kind: u64) -> u64 {
-    if prior == kind || kind < 16 || kind >= plan_flag() { kind } else {
-        if prior / 16 == kind / 16 { wrap_mul(kind / 16, 16) } else { 8 }
+    // A known boolean arm also identifies an otherwise unknown peer.
+    if prior == 8 || kind == 8 { 8 } else {
+        if prior == kind || kind < 16 || kind >= plan_flag() { kind } else {
+            if prior / 16 == kind / 16 { wrap_mul(kind / 16, 16) } else { 12 }
+        }
     }
 }
 
@@ -58,12 +65,13 @@ fn variant_index(d: u64, variant: u64) -> u64 needs { native, args, stdout } {
 }
 
 // Masks belong to one evaluation. A local can remember the tag only
-// when all reachable paths agree. True/some and false/none select the
-// same sides of a split, so an ordinary value needs just one pair.
+// when all reachable paths agree. Keep some/none distinct from true/false
+// through copies, even though they select the same sides of a split.
 fn remembered(kind: u64) -> u64 needs { native } {
-    if kind == 8 || kind == 11 {
-        if cell(49) == 0 { if kind == 8 { 4 } else { 2 } } else {
-            if cell(48) == 0 { if kind == 8 { 5 } else { 3 } } else { joined(kind) }
+    if has_outcomes(kind) {
+        let yes = if kind == 8 { 4 } else { if kind == 11 { 2 } else { 9 } };
+        if cell(49) == 0 { yes } else {
+            if cell(48) == 0 { wrap_add(yes, 1) } else { joined(kind) }
         }
     } else { kind }
 }
@@ -177,7 +185,7 @@ fn read_name(i: u64) -> u64 needs { native } {
         };
         // Only the selected parameter stores a split kind. Keep pending
         // reads on both sides, but do not revive an impossible input.
-        if kind == 8 || kind == 11 {
+        if has_outcomes(kind) {
             let mask = cell(40);
             let pending = mask & (18446744073709551615 ^ (1 | cell(53)));
             set(48, if (mask & 1) == 0 { 0 } else { pending | 1 });

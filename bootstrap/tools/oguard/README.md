@@ -186,7 +186,33 @@ compiler's `--must-use` check, the worker keeps both tags possible even
 for a literal index. For example, `let a = try array_set([1], 0, 42);`
 can still produce a finding for a pending result read only after the `try`.
 
-If the installed seed lacks `array_set`, run this from the repository
+### Arrays of optional values
+
+For `[option<T>; N]`, use a concrete `u64`, `bool` or `bytes` and a
+constant length from 1 through 4. A first `some` supplies the element type
+for later `none` entries. An annotation can supply it for the first entry.
+Each element takes two words, so `array_set` can return a copy of at most
+three elements alongside the result tag. Constant indexing, `array_with`
+and `array_get` work at all four lengths.
+
+```oil
+fn replace(i: u64) -> result<option<bool>, u64> {
+    let original: [option<bool>; 2] = [none, some(false)];
+    let update = array_set(original, i, none);
+    let copy = try update;
+    array_get(copy, i)
+}
+```
+
+Here `try` reads `update` and propagates a miss with the full index.
+On a hit the final read returns `ok(none)`. Reading `original[1]` still
+gives `some(false)`. A binding of `array_get` or `array_set` needs a read
+on every path, including paths through guards. The copy, its elements
+and an option extracted from a successful read carry no such obligation.
+Like `--must-use`, the worker leaves both option tags possible after a
+projection or a nonempty option fold. An empty fold keeps the initial tag.
+
+If the installed seed lacks option arrays, run this from the repository
 root on Linux x64 or ARM64 to use a compiler built from this checkout.
 
 ```bash
@@ -196,7 +222,7 @@ case "$(uname -m)" in
     aarch64) seed=bootstrap/seeds/oil-linux-arm64 ;;
 esac
 "$seed" build bootstrap/oil.oil -o "$out/oil"
-echo 'fn main()->unit{let lost=array_set([1],0,42);}' |
+echo 'fn main()->unit{let lost=array_set([some(false)],0,none);}' |
     OIL="$out/oil" bootstrap/tools/oguard/oguard  # exits 1
 ```
 
@@ -372,6 +398,11 @@ For results with optional values it runs 36 programs, including those
 that fail `--must-use`, on all three outcomes. It compares observed reads
 with both checkers across nested matches, aliases, `try` and helper exits.
 Separate controls cover the unknown inner tag and invalid programs.
+For arrays of options it checks all supported lengths and payloads,
+128 evaluation orders, private helpers in both file orders and callback
+shadowing. Twelve programs trace a guarded read before or after a checked
+update's `try`. The traces distinguish zero, false and empty bytes from
+absence and exercise a miss at the largest `u64` index.
 Hidden calls and callback references must fail at
 the compiler check. Set `QEMU_AARCH64` on
 x64 or `QEMU_X86_64` on ARM64 to also check programs with the other seed,

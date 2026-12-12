@@ -319,8 +319,11 @@ fn start_fold(f: u64) -> unit needs { native, args, stdout } {
 // If no visit from the initial value can return its opposite, the
 // initializer is invariant. Retire just this fold's bit before the join.
 fn end_fold(f: u64) -> unit needs { native } {
-    set(43, get(f, 6));
-    if cell(43) == 8 || cell(43) == 11 {
+    // An unknown initializer can still have a boolean body. Keep its
+    // outcomes for completed visits, without assuming an initial truth.
+    let kind = get(f, 6);
+    set(43, if kind == 0 && split_kind(cell(43)) == 8 { 8 } else { kind });
+    if has_outcomes(cell(43)) {
         let bit = get(f, 11);
         let keep = 18446744073709551615 ^ bit;
         if bit != 0 {

@@ -70,7 +70,7 @@ fn parameters_in_scope(d: u64) -> unit needs { native, args, stdout } {
         let kind = parameter_kind(t);
         if cell(53) == 0 && (is_result(kind) || is_name(t, "bool") || is_name(t, "option")) {
             put(d, 13, wrap_add(p, 1));
-            introduce(key, split_kind(kind));
+            introduce(key, if is_name(t, "bool") { 8 } else { split_kind(kind) });
             if is_result(kind) {
                 // The anonymous word cannot match an identifier.
                 put(200, cell(41), get(d, 2));
@@ -131,7 +131,8 @@ fn invoke(f: u64, i: u64, d: u64) -> unit needs { native, args, stdout } {
     let yes = if split { remaining(get(f, 11)) } else { cell(40) };
     let no = if split { remaining(get(f, 12)) } else { 0 };
     apply_summary(i, call_summary(i, d), yes, no);
-    set(43, if is_name(get(d, 5), "result") { 11 } else { 8 })
+    let t = get(d, 5);
+    set(43, if is_name(t, "result") { 11 } else { if is_name(t, "bool") { 8 } else { 12 } })
 }
 
 // The compiler treats service values and recovery payloads as unknown.

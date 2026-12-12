@@ -163,7 +163,7 @@ fn array_operand(f: u64, state: u64) -> unit needs { native, args, stdout } {
 // operators evaluate eagerly and produce a non-result of unknown value.
 fn logical(f: u64, and_op: bool, or_op: bool) -> unit needs { native } {
     let kind = if get(f, 3) == 1 { 0 } else { cell(43) };
-    let split = kind == 8 || kind == 11;
+    let split = has_outcomes(kind);
     let yes = if split { cell(48) } else {
         if kind == 3 || kind == 5 || kind == 10 { 0 } else { cell(40) }
     };

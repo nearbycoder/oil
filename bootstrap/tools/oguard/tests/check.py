@@ -897,6 +897,202 @@ fn main()->unit needs{{native,stdout}}{{
     print("Option results matched --must-use for all three payloads, including 36 compiled programs")
 
 
+def option_array_bindings(item, value):
+    # The outer result owns exactly one read, even at the maximum width.
+    header = "const N:u64=1+2;\n" + ARRAY_HEADER + """
+fn relay(x:result<[option<T>;N],u64>)->result<[option<T>;N],u64>{x}
+fn passOption(x:option<T>)->option<T>{x}
+"""
+    cases = [
+        f"fn get{n}(a:[option<T>;{n}],i:u64)->unit{{let @lost:result<option<T>,u64>=array_get(a,i);}}"
+        for n in range(1, 5)
+    ] + [
+        f"fn set{n}(a:[option<T>;{n}],i:u64)->unit{{let @lost:result<[option<T>;{n}],u64>=array_set(a,i,none);}}"
+        for n in range(1, 4)
+    ] + [
+        "fn lost(@p:result<[option<T>;N],u64>)->unit{}",
+        "fn alias(i:u64)->unit{let r=array_set([some(VALUE),none,none],i,none);let @copy=relay((r));}",
+        "fn clear(i:u64)->result<option<T>,u64>{let a:[option<T>;N]=[none,some(VALUE),none];"
+        "let b=try relay(array_set(a,i,none));let x=try array_get(b,i);ok(x)}",
+        "fn context()->result<[option<T>;N],u64>{ok([none,none,none])}",
+        "fn discard()->unit{let _discard_read:result<option<T>,u64>=array_get([none],0);"
+        "let _discard_write:result<[option<T>;1],u64>=array_set([none],1,none);}",
+        "fn incomplete()->unit{let @_discard_=array_get([some(VALUE)],0);}",
+        "fn before(@p:result)->result{let x=try array_get([some(VALUE)],0);p}",
+        "fn after(@p:result)->result{let a=try array_set([some(VALUE)],0,none);p}",
+        "fn skip(@p:result)->unit{match array_with([some(VALUE),none],N-2,none)[0]{some(x){use(p)}none{}}}",
+        "fn foldSet(i:u64)->result<[option<T>;1],u64>{fold j in range(2) with @acc=array_set([some(VALUE)],i,none)"
+        "{array_set([some(VALUE)],j,none)}}",
+        "fn foldRead(i:u64)->result<option<T>,u64>{fold j in range(2) with acc=array_get([some(VALUE)],i)"
+        "{let x=try acc;array_get([x],j)}}",
+        # A split option must not inherit the boolean fold invariant. Even
+        # a single nonempty visit loses the tag. An empty fold preserves it.
+        "fn joined(@p:result,a:[option<T>;2])->unit{let seed=if true{some(VALUE)}else{a[0]};"
+        "let x=fold i in range(1) with state=seed{state};match x{some(v){use(p)}none{}}}",
+        "fn calls(@p:result)->unit{let x=fold i in range(2) with state=passOption(none){state};"
+        "match x{none{use(p)}some(v){}}}",
+        "fn slots(@p:result,a:[option<T>;2],b:bool)->unit{"
+        "let x=fold i in range(1) with state=if b{a[0]}else{a[1]}{some(VALUE)};match x{some(v){use(p)}none{}}}",
+        "fn empty(p:result,a:[option<T>;1])->unit{let seed=if true{some(VALUE)}else{a[0]};"
+        "let x=fold i in range(0) with state=seed{state};match x{some(v){use(p)}none{}}}",
+        # The body still establishes a boolean outcome when neither
+        # branch of the initializer supplied one.
+        "fn boolean(p:result,b:bool)->unit{let x=fold i in range(1) with state=if b{b}else{b}{true};"
+        "if x{use(p)}}",
+        # Pattern tags and operation names are not local reads.
+        "fn tag(@none:result)->unit{match [some(VALUE)][0]{some(v){}none{}}}",
+        "fn name(@array_get:result)->result<option<T>,u64>{array_get([some(VALUE)],0)}",
+        "fn shadow(@array_set:result)->result<[option<T>;1],u64>{array_set([some(VALUE)],0,none)}",
+    ]
+    name = f"optional-arrays-{item}"
+    option = f"option<{item}>"
+    cases = [s.replace("option<T>", option).replace("VALUE", value) for s in cases]
+    report = marked_cases(name, header.replace("option<T>", option), cases, targets=rebuilt)
+    rows = report["diagnostics"]
+    assert report["tracked"] == 27 and report["discards"] == 2
+    assert [r["binding"] for r in rows if r["kind"] == "accumulator"] == ["acc"]
+    assert [r["exit"]["kind"] for r in rows if r["firstUse"]] == ["try", "try"] + ["scope-end"] * 4
+    assert json.loads(run([*current_driver, scratch / f"{name}.oil"], status=1)) == report
+
+
+def option_array_traces(item, value, display, payload):
+    # Each run visits an absent element, a present one with both guard
+    # values, and an out-of-range index. Only seen(ticket) writes R.
+    maximum = 2**64 - 1
+    for early, short in product((True, False), repeat=2):
+        condition = "flag&&seen(ticket)" if short else "seen(ticket)&&flag"
+        guard = "match Event.Test(active){Event.Test(flag) if " + condition + "{} _{}};"
+        source = """const N:u64=3;
+enum Event{Test(bool),Skip(bool)}
+fn mark(label:bytes,n:u64)->u64 needs{stdout}{write(label);n}
+fn note(label:bytes,x:option<T>)->option<T> needs{stdout}{write(label);x}
+fn show(x:option<T>)->unit needs{stdout}{match x{some(v){write("S");write(DISPLAY)}none{write("N")}}}
+fn seen(r:result<option<T>,u64>)->bool needs{stdout}{
+    write("R");match r{ok(x){show(x);true}err(e){write("E");write(e);false}}
+}
+fn probe(i:u64,active:bool)->result needs{stdout}{
+    let a:[option<T>;N]=[none,some(VALUE),none];
+    let b=array_with([note("A",a[0]),note("B",a[1]),note("C",a[2])],(N-1),note("W",some(VALUE)));
+    let alias=b;
+    let r:result<option<T>,u64>=array_get(alias,mark("G",i));
+    let ticket=((r));
+    BEFORE
+    let change:result<[option<T>;N],u64>=array_set(alias,mark("I",i),note("V",none));
+    let copy=try change;
+    AFTER
+    let x=try array_get(copy,i);
+    show(x);show(b[N-1]);show(a[N-1]);ok(0)
+}
+fn report(r:result)->unit needs{stdout}{match r{ok(x){print(x)}err(e){write("!");print(e)}}}
+fn main()->unit needs{stdout}{
+    report(probe(0,true));report(probe(2,true));report(probe(2,false));report(probe(MAX,true));report(probe(MAX,false))
+}
+"""
+        source = (source.replace("option<T>", f"option<{item}>").replace("VALUE", value)
+                  .replace("DISPLAY", display).replace("MAX", str(maximum))
+                  .replace("BEFORE", guard if early else "").replace("AFTER", "" if early else guard))
+        path = scratch / f"optional-trace-{item}-{early}-{short}.oil"
+        path.write_text(source)
+        expected = []
+        for i, active in ((0, True), (2, True), (2, False), (maximum, True), (maximum, False)):
+            hit = i != maximum
+            tag = ("N" if i == 0 else "S" + payload) if hit else f"E{i}"
+            read = "R" + tag if (active or not short) and (early or hit) else ""
+            result = "NS" + payload + "N0" if hit else f"!{i}"
+            expected.append("ABCWG" + (read + "IV" if early else "IV" + read) + result)
+        for cpu, prefix, compiler in rebuilt:
+            image = scratch / f"{path.stem}-{cpu}"
+            run([*compiler, "build", "--strict-borrows", path, "-o", image, "--target", f"linux-{cpu}"])
+            traces = run([*prefix, image]).decode().splitlines()
+            assert traces == expected, (path, traces, expected)
+        drop = any("R" not in trace for trace in traces)
+        report = checked([path], int(drop), targets=rebuilt)
+        assert report["tracked"] == 5 and report["discards"] == 0
+        rows = report["diagnostics"]
+        if drop:
+            row, = rows
+            assert row["byte"] == source.index("ticket=") and row["firstUse"]["byte"] == source.index("ticket)")
+            assert row["exit"]["kind"] == "try" and row["exit"]["byte"] == source.index("try change")
+        for _, _, compiler in rebuilt:
+            compare_locations(compiler, [path], rows)
+        assert json.loads(run([*current_driver, path], status=int(drop))) == report
+
+
+def option_array_names():
+    # The private helpers permit an eight-word set and a runtime index
+    # for array_with. In the other file only the native operations apply.
+    local, entry = scratch / "optional-local.oil", scratch / "optional-main.oil"
+    local.write_text(ARRAY_HEADER + """fn custom()->unit needs{stdout}{
+    let a=[some(false),none,none,none];
+    let p=ok(7);
+    let b=array_set(a,4,array_get(a,3));
+    let r=array_with(b,read(p),none);
+    print(read(r));print(indirect(step,step,step))
+}
+private fn array_get(a:[option<bool>;4],i:u64)->option<bool>{a[0]}
+private fn array_set(a:[option<bool>;4],i:u64,x:option<bool>)->[option<bool>;4]{a}
+private fn array_with(a:[option<bool>;4],i:u64,x:option<bool>)->result{ok(i)}
+fn step(i:u64)->u64{wrap_add(i,1)}
+fn indirect(array_get:fn(u64)->u64,array_set:fn(u64)->u64,array_with:fn(u64)->u64)->u64{
+    array_get(array_set(array_with(0)))
+}
+""")
+    entry.write_text("""fn main()->unit needs{stdout}{
+    custom();
+    let a=[some(false),none,none,none];
+    let r=array_get(array_with(a,3,some(true)),3);
+    match r{ok(x){match x{some(b){if b{print(42)}}none{}}}err(e){print(e)}};
+    let lost=array_set([some(false)],1,none);
+}
+""")
+    for index, paths in enumerate(([local, entry], [entry, local])):
+        report = checked(paths, 1, targets=rebuilt)
+        assert report["tracked"] == 6 and report["discards"] == 0
+        row, = report["diagnostics"]
+        assert paths[row["file"]] == entry and row["binding"] == "lost" and row["firstUse"] is None
+        assert json.loads(run([*current_driver, *paths], status=1)) == report
+        for cpu, prefix, compiler in rebuilt:
+            compare_locations(compiler, paths, [row])
+            image = scratch / f"optional-names-{index}-{cpu}"
+            run([*compiler, "build", "--strict-borrows", *paths, "-o", image, "--target", f"linux-{cpu}"])
+            assert run([*prefix, image]) == b"7\n3\n42\n"
+
+
+def option_array_errors():
+    # The driver must forward these diagnostics before running the worker.
+    for code, marked in [
+        ("range", "fn f(a:[option<u64>;@5])->unit{}"),
+        ("range", "fn f(a:[option<bytes>;@0])->unit{}"),
+        ("range", "fn f()->unit{let a=array_with([some(0)],@1,none);}"),
+        ("check", "fn f(a:result<@[option<bool>;4],u64>)->unit{}"),
+        ("check", "fn f(a:result<u64,@[option<bool>;1]>)->unit{}"),
+        ("check", "fn f(a:[option<@option<bool>>;2])->unit{}"),
+        ("check", "fn f<T>(a:[option<@T>;2])->unit{}"),
+        ("check", "fn f()->unit{let r=array_set(@[some(0),none,none,none],1,none);}"),
+        ("check", "fn f()->unit{let r=array_get([@none],0);}"),
+        ("check", "fn f()->unit{let r=array_set([some(0)],0,@some(false));}"),
+        ("effect", "fn f()->unit{let r=array_set([some(0)],9,some(@cell(0)));}"),
+    ]:
+        source = marked.replace("@", "") + "fn main()->unit{}"
+        error = json.loads(run(current_driver, source.encode(), 2))
+        assert error["schema"] == "oil.check.v1" and not error["ok"]
+        issue, = error["diagnostics"]
+        assert issue["file"] == "0" and issue["code"] == code and issue["byte"] == marked.index("@"), issue
+
+
+def checked_option_arrays():
+    for item, value, display, payload in [
+        ("u64", "0", "v", "0"), ("bool", "false", 'if v{"1"}else{"0"}', "0"), ("bytes", '""', "v", ""),
+    ]:
+        option_array_bindings(item, value)
+        option_array_traces(item, value, display, payload)
+    checked_array_orders("optional-get", "array_get(array_with([some({}),none],0,some({})),{})")
+    checked_array_orders("optional-set", "array_set([some({}),none],{},some({}))")
+    option_array_names()
+    option_array_errors()
+    print("Optional arrays matched --must-use on all payloads, including 12 guarded programs")
+
+
 def deferred_handlers():
     # Include forward references at all three handler positions. The
     # input is evaluated at defer, both services before invoking stopTwo.
@@ -1336,6 +1532,7 @@ if __name__ == "__main__":
     checked_update_errors()
     checked_array_traces()
     checked_option_results()
+    checked_option_arrays()
     deferred_handlers()
     private_calls()
     wildcards()
