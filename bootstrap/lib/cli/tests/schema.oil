@@ -1,0 +1,38 @@
+fn main() -> unit needs { native, stdout } {
+    let max = 18446744073709551615;
+    let size = checked(cli_cells(3));
+    let start = wrap_sub(4194304, size);
+    let before = put_cell(wrap_sub(start, 1), 4242);
+    let last = put_cell(4194303, 9191);
+    reject(cli_cells(257), 1);
+    reject(cli_new(max, 0), 1);
+    reject(cli_new(wrap_add(start, 1), 3), 1);
+    reject(cli_add(max, 2, "s", "", "", ""), 1);
+    reject(cli_usage(0, "bad", ""), 1);
+    let empty = checked(cli_new(0, 0));
+    reject(cli_add(empty, 2, "n", "", "", ""), 4);
+    expect(cli_usage(empty, "none", ""), 0);
+    let c = checked(cli_new(start, 3));
+    reject(cli_add(c, 0, "h", "", "", ""), 2);
+    reject(cli_add(c, 1, "h", "", "", ""), 2);
+    reject(cli_add(c, max, "h", "", "", ""), 2);
+    reject(cli_add(c, 2, "", "", "", ""), 2);
+    reject(cli_add(c, 2, "ab", "", "", ""), 2);
+    reject(cli_add(c, 2, "!", "", "", ""), 2);
+    reject(cli_add(c, 2, "h", "no=arg", "", ""), 2);
+    reject(cli_add(c, 2, "", "-leading", "", ""), 2);
+    reject(cli_add(c, 2, "", "a b", "", ""), 2);
+    reject(cli_add(c, 2, "", "12345678123456781234567812345678123456781234567812345678123456789", "", ""), 2);
+    reject(cli_add(c, 2, "h", "", "123456781234567812345678123456789", ""), 2);
+    expect(cli_add(c, 2, "a", "all", "", "include hidden files"), 2);
+    reject(cli_add(c, 2, "b", "", "", ""), 3);
+    reject(cli_add(c, 3, "a", "", "", ""), 3);
+    reject(cli_add(c, 3, "b", "all", "", ""), 3);
+    expect(cli_add(c, 9223372036854775807, "A", "", "N", ""), 9223372036854775807);
+    expect(cli_add(c, 3, "", "max-count", "COUNT", "limit results"), 3);
+    reject(cli_add(c, 4, "n", "", "", ""), 4);
+    expect(cli_usage(c, "list", "FILE..."), 3);
+    if cell(wrap_sub(start, 1)) != 4242 || cell(4194303) != 9191 {
+        let ignored = fault("bad schema bounds", 0);
+    }
+}

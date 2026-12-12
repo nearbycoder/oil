@@ -1,0 +1,45 @@
+fn _cli_emit(start: u64, size: u64) -> unit needs { native, stdout } {
+    for i in range(size) {
+        let sent = emit_byte(packed_get(wrap_add(start, i)));
+    }
+}
+
+fn cli_usage(c: u64, program: bytes, operands: bytes) -> result needs { native, stdout } {
+    if !_cli_valid(c) {
+        err(1)
+    } else {
+        let count = _cli_get(c, 1);
+        write("usage: ");
+        write(program);
+        if count > 0 { write(" [options]") };
+        if len(operands) > 0 { write(" "); write(operands) };
+        print("");
+        for i in range(count) {
+            let row = _cli_row(c, i);
+            let short = _cli_short(row);
+            let width = _cli_width(row);
+            let meta = _cli_label(row);
+            let doc = cell(wrap_add(row, 4)) / 65536;
+            write("  ");
+            if short > 0 {
+                write("-");
+                let sent = emit_byte(short);
+                if width > 0 { write(", ") }
+            };
+            if width > 0 {
+                write("--");
+                _cli_emit(_cli_name(row), width)
+            };
+            if meta > 0 {
+                write(" ");
+                _cli_emit(_cli_meta(row), meta)
+            };
+            if doc > 0 {
+                write("\n      ");
+                _cli_emit(_cli_doc(row), doc)
+            };
+            print("")
+        };
+        ok(count & 511)
+    }
+}
