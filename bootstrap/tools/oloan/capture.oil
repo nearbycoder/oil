@@ -28,7 +28,7 @@ fn finish_capture(i: u64) -> unit needs { native, stdout } {
         } else {
             let end = mate(next(begin));
             let dest = argument(wrap_add(begin, 2), end);
-            let cap = literal(argument(next(dest.end), end));
+            let cap = scalar(argument(next(dest.end), end));
             copy_cells(i, 0, dest, begin, cap, cell(72))
         }
     };
@@ -53,10 +53,10 @@ fn output_length(i: u64, end: u64) -> u64 needs { native } {
     if is_name(i, "emit_byte") { 1 } else {
         if is_name(i, "packed_write") || is_name(i, "write_cells") {
             let a = argument(wrap_add(i, 2), end);
-            let n = literal(argument(next(a.end), end));
+            let n = scalar(argument(next(a.end), end));
             // An invalid packed_write returns an error without appending.
             if is_name(i, "packed_write") && n != 0 {
-                let at = literal(a);
+                let at = scalar(a);
                 if !fits(at, n, 33554432) { 0 } else { if at == unknown() { unknown() } else { n } }
             } else { n }
         } else {
@@ -72,7 +72,7 @@ fn output_length(i: u64, end: u64) -> u64 needs { native } {
 // A run or an unresolved call could also replace the destination. Use
 // the lint builtin inventory to distinguish ordinary non-output calls.
 // Its scratch cells 65 and 69 are idle between argument inspections.
-fn capture_effects(i: u64, d: u64) -> u64 needs { native } {
+fn call_effects(i: u64, d: u64) -> u64 needs { native } {
     if d != 0 {
         fold j in range(get(d, 7)) with mask = 0 {
             mask | capability(wrap_add(get(d, 6), wrap_mul(j, 2)))
@@ -94,7 +94,7 @@ fn append_capture(i: u64, end: u64) -> unit needs { native } {
 }
 
 fn capture_output(i: u64, end: u64, d: u64) -> unit needs { native } {
-    let caps = capture_effects(i, d);
+    let caps = call_effects(i, d);
     let stdout = (caps & 4) != 0;
     let native = (caps & 1) != 0;
     if (caps & unknown_flag()) != 0 || (d != 0 && native && stdout) {

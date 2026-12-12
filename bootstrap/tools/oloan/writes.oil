@@ -88,7 +88,7 @@ fn text_length(s: Span) -> u64 needs { native } {
 // Both bytes_to_cells and capture_end copy exactly the payload on success,
 // leaving all cells untouched on overflow. Spare capacity is not written.
 fn copy_cells(call: u64, pos: u64, part: Span, root: u64, capacity: u64, count: u64) -> unit needs { native, stdout } {
-    let at = literal(part);
+    let at = scalar(part);
     if fits(at, capacity, 4194304) && (capacity == unknown() || count == unknown() || count <= capacity) {
         let bound = if count == unknown() { capacity } else { count };
         raw_span(call, pos, part, root, cell_bytes(at), cell_bytes(bound), count == unknown() || capacity == unknown())
@@ -98,7 +98,7 @@ fn copy_cells(call: u64, pos: u64, part: Span, root: u64, capacity: u64, count: 
 // local_poll updates only the third cell of each handle/event/result
 // triple. With a dynamic count, inspect at most the 18 possible results.
 fn poll_results(call: u64, part: Span, count: u64) -> unit needs { native, stdout } {
-    let start_cell = literal(part);
+    let start_cell = scalar(part);
     let n = if count == unknown() { 18 } else { count };
     if n <= 18 && (count == unknown() || fits(start_cell, wrap_mul(n, 3), 4194304)) {
         reset_witness();
@@ -120,9 +120,9 @@ fn workspace_write(call: u64, end: u64, dest: Destination) -> unit needs { nativ
     let b = argument(next(a.end), end);
     let part = if dest.pos == 1 { a } else { b };
     if part.begin < part.end {
-        let at = literal(part);
+        let at = scalar(part);
         let count = if dest.width != 0 { dest.width } else {
-            literal(if dest.pos == 2 || is_name(call, "packed_copy") { argument(next(b.end), end) } else { b })
+            scalar(if dest.pos == 2 || is_name(call, "packed_copy") { argument(next(b.end), end) } else { b })
         };
         if !dest.cells {
             raw_span(call, dest.pos, part, call, at, count, false)

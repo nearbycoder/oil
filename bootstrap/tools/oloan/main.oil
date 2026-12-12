@@ -9,6 +9,7 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
         let d = decl(n);
         if get(d, 10) == 0 { prepare(d) }
     };
+    find_writers();
     begin_report();
     for n in range(cell(8)) {
         let d = decl(n);

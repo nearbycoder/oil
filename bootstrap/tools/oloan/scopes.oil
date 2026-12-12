@@ -87,6 +87,8 @@ fn prepare(d: u64) -> unit needs { native, stdout, args } {
             put(p, 1, cell(51));
             put(p, 2, next(i));
             inc(50);
+            // Bound the shared lexical stack before entering a helper.
+            if cell(50) > get(d, 11) { put(d, 11, cell(50)) };
             if c == 123 && j != 0 { prepare_block(i, p) }
         };
         // The separator in [u64; N] does not finish the pending binding.

@@ -73,7 +73,7 @@ fn byte_range(part: Span) -> unit needs { native, stdout } {
     out("]")
 }
 
-fn diagnostic(call: u64, position: u64, arg_span: Span, v: View, loan: u64, evidence: u64, write_op: bool, formal: u64) -> unit needs { native, stdout } {
+fn emit_diagnostic(call: u64, position: u64, arg_span: Span, v: View, loan: u64, evidence: u64, write_op: bool, formal: u64, site: u64) -> unit needs { native, stdout } {
     if cell(54) != 0 || cell(55) != 0 { out(",") };
     if write_op && evidence >= 2 {
         inc(54);
@@ -83,10 +83,14 @@ fn diagnostic(call: u64, position: u64, arg_span: Span, v: View, loan: u64, evid
         if write_op {
             out("{\"kind\":\"unknown\",\"code\":\"unknown-alias\",\"message\":\"Cannot establish whether the write overlaps the loan.\"")
         } else {
-            if formal != 0 && is_name(wrap_add(formal, 2), "fn") {
-                out("{\"kind\":\"unknown\",\"code\":\"unknown-call\",\"message\":\"Callback takes an ordinary slice. Its signature has no borrow contract.\"")
+            if position == 0 {
+                out("{\"kind\":\"unknown\",\"code\":\"unknown-call\",\"message\":\"Cannot determine the workspace writes of this call.\"")
             } else {
-                out("{\"kind\":\"unknown\",\"code\":\"unknown-call\",\"message\":\"Call may write through this argument. Check the callee or declare a borrow parameter.\"")
+                if formal != 0 && is_name(wrap_add(formal, 2), "fn") {
+                    out("{\"kind\":\"unknown\",\"code\":\"unknown-call\",\"message\":\"Callback takes an ordinary slice. Its signature has no borrow contract.\"")
+                } else {
+                    out("{\"kind\":\"unknown\",\"code\":\"unknown-call\",\"message\":\"Call may write through this argument. Check the callee or declare a borrow parameter.\"")
+                }
             }
         }
     };
@@ -95,9 +99,10 @@ fn diagnostic(call: u64, position: u64, arg_span: Span, v: View, loan: u64, evid
     out("\",");
     location(call);
     if position == 0 {
-        // capture_end has no argument. Its destination belongs to the
-        // earlier capture_begin, which may even precede the loan.
+        // The destination belongs to a helper or an earlier capture_begin,
+        // never to an invented argument at the primary location.
         out(",\"argument\":null,\"argumentSpan\":null");
+        related("effectSite", site);
         if arg_span.begin < arg_span.end {
             out(",\"destinationSpan\":");
             byte_range(arg_span)
@@ -120,6 +125,34 @@ fn diagnostic(call: u64, position: u64, arg_span: Span, v: View, loan: u64, evid
         related("accessOrigin", v.origin)
     };
     out("}")
+}
+
+// At most one additional witness per invoking call. Keep the strongest
+// write across all visited helpers. On ties prefer the newest loan and
+// then the first operation. Only the caller's loans participate.
+fn diagnostic(call: u64, position: u64, part: Span, v: View, loan: u64, evidence: u64, writing: bool, formal: u64) -> unit needs { native, stdout } {
+    if cell(76) == 0 {
+        emit_diagnostic(call, position, part, v, loan, evidence, writing, formal, 0)
+    } else {
+        if evidence > cell(80) || (evidence == cell(80) && loan > cell(81)) {
+            set(80, evidence);
+            set(81, loan);
+            set(82, call);
+            set(83, part.begin);
+            set(84, part.end);
+            set(85, v.root);
+            set(86, v.origin);
+            set(87, v.binding);
+            set(88, if writing { 1 } else { 0 })
+        }
+    }
+}
+
+fn report_helper(call: u64) -> unit needs { native, stdout } {
+    if cell(80) != 0 {
+        let access = View(cell(85), cell(86), 0, unknown(), false, false, cell(87));
+        emit_diagnostic(call, 0, Span(cell(83), cell(84)), access, cell(81), cell(80), cell(88) != 0, 0, cell(82))
+    }
 }
 
 fn end_report() -> unit needs { native, stdout } {

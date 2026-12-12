@@ -32,3 +32,4 @@ for target in "$host" "$other"; do
     fi
 done
 python3 -IB tools/oloan/verify.py "$tmp" "$host" "$other" "$emulator" "${sources[@]}"
+python3 -IB tools/oloan/helper_intervals.py "$tmp" "$host" "$other" "$emulator"

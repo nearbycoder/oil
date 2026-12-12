@@ -54,14 +54,14 @@ fn slice_write(call: u64, end: u64) -> unit needs { native, stdout } {
     let part = argument(wrap_add(call, 2), end);
     if part.begin < part.end {
         let v = expression(part);
-        let index = literal(argument(next(part.end), end));
+        let index = scalar(argument(next(part.end), end));
         inspect(call, 1, part, if index == unknown() { v } else { narrow(v, index, 1) }, true, 0)
     }
 }
 
 // The compiler checks a borrow parameter's descriptor contract. A plain
 // slice parameter, generic parameter or unresolved callee gives no such
-// assurance. Do not infer writes from the name or effects of the function.
+// assurance. Report this contract separately from writes in the body.
 fn call_arguments(i: u64, end: u64, d: u64) -> unit needs { native, stdout } {
     set(68, wrap_add(i, 2));
     set(69, 0);
@@ -78,26 +78,6 @@ fn call_arguments(i: u64, end: u64, d: u64) -> unit needs { native, stdout } {
     }
 }
 
-fn inspect_call(i: u64) -> unit needs { native, stdout } {
-    let d = target(i);
-    let end = mate(next(i));
-    if d != 0 {
-        if get(d, 10) == 0 { call_arguments(i, end, d) }
-    } else {
-        if is_name(i, "slice_put") { slice_write(i, end) } else {
-            let dest = destination(i);
-            if dest.pos != 0 {
-                workspace_write(i, end, dest)
-            } else {
-                if !is_name(i, "slice_get") && !is_name(i, "slice_len") && !is_name(i, "slice_valid") &&
-                    !is_name(i, "subslice") && !is_name(i, "packed_slice") {
-                    call_arguments(i, end, 0)
-                }
-            }
-        }
-    }
-}
-
 fn enter(i: u64) -> unit needs { native } {
     save_capture();
     let p = frame(cell(50));
@@ -111,15 +91,214 @@ fn enter(i: u64) -> unit needs { native } {
     } else {
         if guarded_binding(header) { put(p, 1, prev(cell(51))) };
         if is_name(header, "for") || is_name(header, "fold") {
-            bind(next(header), opaque(next(header), false), false, 0);
+            bind(next(header), opaque(next(header), false), false, 0, unknown());
             if is_name(header, "fold") {
                 let key = wrap_add(mate(wrap_add(header, 4)), 2);
                 // Later iterations may receive a different descriptor.
-                bind(key, opaque(header, false), false, 0)
+                bind(key, opaque(header, false), false, 0, unknown())
             }
         }
     };
     inc(50)
+}
+
+// An unresolved call may touch the workspace even without slice arguments.
+// Pure callback parameters have no role-1 link, including when their names
+// also denote primitives or other functions.
+fn unresolved(i: u64) -> bool needs { native } {
+    (call_effects(i, 0) & unknown_flag()) != 0
+}
+
+fn runs_plan(i: u64) -> bool needs { native } {
+    is_name(i, "run") && first(next(i)) == 40 && !projection_member(i)
+}
+
+// Mark potential writers once, then walk incoming direct calls backwards.
+// Declaration field 12 doubles as a worklist link (1 ends the list). A
+// large shared read-only subtree never needs expansion under a loan.
+fn mark_writer(d: u64) -> unit needs { native } {
+    if get(d, 12) == 0 {
+        put(d, 12, cell(89));
+        set(89, d)
+    }
+}
+
+fn find_writers() -> unit needs { native } {
+    set(89, 1);
+    for n in range(cell(8)) {
+        let d = decl(n);
+        if get(d, 10) == 0 {
+            for j in range(body_length(d)) {
+                let i = wrap_add(body_start(d), j);
+                if alpha(first(i)) && (runs_plan(i) || (role(i) == 1 && target(i) == 0 &&
+                    (is_name(i, "slice_put") || is_name(i, "capture_end") || destination(i).pos != 0 || unresolved(i)))) {
+                    mark_writer(d);
+                    break
+                }
+            }
+        }
+    };
+    while cell(89) != 1 {
+        let d = cell(89);
+        set(89, get(d, 12));
+        set(90, get(d, 14));
+        while cell(90) != 0 {
+            let entry = cell(link(cell(90)));
+            if role(cell(90)) == 1 { mark_writer(decl(entry / 17592186044416)) };
+            set(90, (entry / 33554432) & 524287)
+        }
+    }
+}
+
+fn unknown_effect(i: u64) -> unit needs { native, stdout } {
+    let v = opaque(i, false);
+    reset_witness();
+    consider(v, true, true);
+    if cell(66) != 0 { diagnostic(i, 0, Span(i, i), v, cell(66), 1, false, 0) }
+}
+
+// Install all actuals before switching name tables. A deferred handler
+// receives its saved input first, followed by run's service arguments.
+// Parameter loans are analyzed exactly once, in the owner's own pass.
+fn actuals(i: u64, d: u64, input: Span) -> unit needs { native } {
+    let end = mate(next(i));
+    set(68, wrap_add(i, 2));
+    for n in range(get(d, 4)) {
+        let part = argument(cell(68), end);
+        let value = if n == 0 && input.begin != 0 { input } else { part };
+        let key = parameter_token(d, n);
+        let typed = is_name(wrap_add(key, 2), "slice");
+        let p = slot(next(cell(76)), n);
+        if value.begin < value.end {
+            store_binding(p, key, expression(value), typed, 0, scalar(value))
+        } else {
+            store_binding(p, key, opaque(key, typed), typed, 0, unknown())
+        };
+        set(68, next(part.end))
+    }
+}
+
+// Cell 76 is the depth of the current helper, 77 the next body token.
+// Save the caller's cursor, names and local capture. The lexical stack
+// continues above the caller's frames while the loan list stays fixed.
+// Cell 78 bounds total expansion across the bundle, including repeated
+// calls in a diamond. Field 13 marks functions on the active path.
+fn invocation(n: u64) -> u64 { wrap_add(2922000, wrap_mul(n, 6)) }
+
+fn follow(i: u64, d: u64, input: Span) -> unit needs { native, stdout } {
+    if get(d, 12) != 0 {
+        let work = wrap_add(cell(78), next(body_length(d)));
+        if cell(76) == 64 || wrap_add(cell(50), get(d, 11)) > 8192 || work > 4194304 || get(d, 13) != 0 {
+            unknown_effect(i)
+        } else {
+            if cell(76) == 0 { set(80, 0) };
+            set(78, work);
+            let p = invocation(cell(76));
+            set(p, i);
+            put(p, 1, cell(57));
+            put(p, 2, cell(51));
+            put(p, 3, cell(71));
+            put(p, 4, cell(72));
+            put(p, 5, cell(73));
+            actuals(i, d, input);
+            inc(76);
+            put(d, 13, 1);
+            set(57, d);
+            set(77, body_start(d));
+            set(51, get(d, 4));
+            // A begin in a helper can collide with an existing capture.
+            set(71, if cell(71) == 0 { 0 } else { unknown() });
+            set(72, 0);
+            set(73, 0);
+            enter(get(d, 2))
+        }
+    }
+}
+
+fn resume_caller() -> unit needs { native, stdout } {
+    put(cell(57), 13, 0);
+    set(50, prev(cell(50)));
+    set(76, prev(cell(76)));
+    let p = invocation(cell(76));
+    set(77, next(cell(p)));
+    set(57, get(p, 1));
+    set(51, get(p, 2));
+    set(71, get(p, 3));
+    set(72, get(p, 4));
+    set(73, get(p, 5));
+    if cell(76) == 0 { report_helper(cell(p)) }
+}
+
+// Creating a plan never executes its handler. More complex compositions
+// have conditional steps and unknown intermediate inputs.
+fn inspect_run(i: u64) -> unit needs { native, stdout } {
+    let plan = local_source(argument(wrap_add(i, 2), mate(next(i))));
+    let handler = wrap_add(plan.begin, 2);
+    if handler < plan.end && is_name(plan.begin, "defer") && whole_call(plan) &&
+        role(handler) == 2 && target(handler) != 0 && get(target(handler), 10) == 0 {
+        let input = argument(wrap_add(handler, 2), prev(plan.end));
+        follow(i, target(handler), input)
+    } else { unknown_effect(i) }
+}
+
+fn inspect_call(i: u64) -> unit needs { native, stdout } {
+    let d = target(i);
+    let end = mate(next(i));
+    if d != 0 {
+        if get(d, 10) == 0 {
+            if cell(76) == 0 { call_arguments(i, end, d) };
+            follow(i, d, Span(0, 0))
+        }
+    } else {
+        if is_name(i, "slice_put") { slice_write(i, end) } else {
+            let dest = destination(i);
+            if dest.pos != 0 {
+                workspace_write(i, end, dest)
+            } else {
+                if unresolved(i) {
+                    let before = cell(55);
+                    if cell(76) == 0 { call_arguments(i, end, 0) };
+                    if cell(55) == before { unknown_effect(i) }
+                }
+            }
+        }
+    }
+}
+
+fn visit(i: u64) -> unit needs { native, stdout } {
+    let c = first(i);
+    if c == 105 && is_name(i, "if") && guarded_binding(wrap_sub(i, 2)) {
+        bind_arm(wrap_sub(i, 2))
+    };
+    if c == 123 { enter(i) };
+    if c == 125 {
+        set(50, prev(cell(50)));
+        join_capture();
+        let p = frame(cell(50));
+        set(51, get(p, 1));
+        set(58, get(p, 2))
+    };
+    // The right-hand side may be skipped, even within a call.
+    if (c == 38 || c == 124) && size(i) == 2 { set(73, 1) };
+    if c == 59 && statement_end(i) { set(73, 0) };
+    if c == 41 { capture_call(i) };
+    if c == 59 && cell(link(i)) != 0 {
+        let key = cell(link(i));
+        let end = if cell(76) == 0 && borrow_statement(prev(key)) { mate(cell(frame(prev(cell(50))))) } else { 0 };
+        let typed = first(next(key)) == 58 && is_name(wrap_add(key, 2), "slice");
+        let value = Span(next(assignment(key)), i);
+        bind(key, expression(value), typed, end, scalar(value))
+    };
+    if cell(58) != 0 && alpha(c) {
+        if role(i) == 1 { inspect_call(i) } else {
+            if runs_plan(i) { inspect_run(i) } else {
+                if cell(76) == 0 && role(i) == 0 && call_syntax(i) && !projection_member(i) {
+                    let key = callback_parameter(cell(57), i);
+                    if key != 0 { callback_arguments(i, key) }
+                }
+            }
+        }
+    }
 }
 
 fn analyze(d: u64) -> unit needs { native, stdout } {
@@ -133,41 +312,20 @@ fn analyze(d: u64) -> unit needs { native, stdout } {
         let key = parameter_token(d, j);
         let borrowed = borrowed_parameter(key);
         let typed = is_name(wrap_add(key, 2), "slice");
-        bind(key, View(key, 0, 0, unknown(), false, typed, 0), typed, if borrowed { get(d, 3) } else { 0 })
+        bind(key, View(key, 0, 0, unknown(), false, typed, 0), typed, if borrowed { get(d, 3) } else { 0 }, unknown())
     };
     enter(get(d, 2));
-    for j in range(body_length(d)) {
-        let i = wrap_add(body_start(d), j);
-        let c = first(i);
-        if c == 105 && is_name(i, "if") && guarded_binding(wrap_sub(i, 2)) {
-            bind_arm(wrap_sub(i, 2))
-        };
-        if c == 123 { enter(i) };
-        if c == 125 {
-            set(50, prev(cell(50)));
-            join_capture();
-            let p = frame(cell(50));
-            set(51, get(p, 1));
-            set(58, get(p, 2))
-        };
-        // The right-hand side may be skipped, even within a call.
-        if (c == 38 || c == 124) && size(i) == 2 { set(73, 1) };
-        if c == 59 && statement_end(i) { set(73, 0) };
-        if c == 41 { capture_call(i) };
-        if c == 59 && cell(link(i)) != 0 {
-            let key = cell(link(i));
-            let end = if borrow_statement(prev(key)) { mate(cell(frame(prev(cell(50))))) } else { 0 };
-            let typed = first(next(key)) == 58 && is_name(wrap_add(key, 2), "slice");
-            bind(key, expression(Span(next(assignment(key)), i)), typed, end)
-        };
-        if cell(58) != 0 && alpha(c) {
-            if role(i) == 1 { inspect_call(i) } else {
-                if role(i) == 0 && call_syntax(i) && !projection_member(i) {
-                    let key = callback_parameter(d, i);
-                    if key != 0 { callback_arguments(i, key) }
-                }
-            }
+    put(d, 13, 1);
+    set(77, body_start(d));
+    while cell(76) != 0 || cell(77) < get(d, 3) {
+        if cell(77) == get(cell(57), 3) {
+            resume_caller()
+        } else {
+            let i = cell(77);
+            inc(77);
+            visit(i)
         }
     };
+    put(d, 13, 0);
     set(50, 0)
 }

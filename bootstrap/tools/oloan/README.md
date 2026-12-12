@@ -138,6 +138,40 @@ leaves the report identical.
   established, the pass emits `unknown-alias`. A named result and its
   direct aliases still share an identity even if the producer is opaque.
 
+### Writes through helpers
+
+While a loan is live, the pass follows ordinary calls to possible
+writers in the supplied bundle. For example, `relay(14)` writes byte
+15, inside `[14,18)`. Changing the argument to 17 selects byte 18
+and clears the report.
+
+```oil
+fn main() -> unit needs { native } {
+    borrow view = packed_slice(14, 4);
+    let changed = relay(14);
+}
+fn relay(p: u64) -> u64 needs { native } { store(wrap_add(p, 1)) }
+private fn store(at: u64) -> u64 needs { native } { packed_set(at, 33) }
+```
+
+The index resolves file-private names and forward references. A pure
+callback parameter can shadow a writer. Each helper gets its own names,
+with actual arguments substituted by position. The pass follows slice
+descriptors, decimal offsets and widths through immutable locals and
+parameters. It recognizes a single unshadowed `wrap_add` of two bounded
+values per expression. Operands and sums must fit in 0 through 33,554,432.
+Direct matching `ok`, `err`, `some` and enum constructors can supply
+payloads. A projection such as `item.pos` can use a locally constructed
+record's explicit field label.
+
+A helper's own loans are counted and checked separately in its body.
+An argument expression runs before the parameter loan starts and can
+still write during an existing caller loan. A simple `defer(handler, x)`
+stores the plan. The pass follows the handler at `run`, with `x` first
+and the service arguments following it. A composed or unresolved plan
+gives `unknown-call` at `run`. A missing declaration can also give
+`unknown-call` even with no slice arguments.
+
 ### Raw workspace writes on Linux
 
 The pass checks these destinations for unshadowed primitives. Cell
@@ -196,6 +230,15 @@ file records `path` (null for stdin), combined `start` and byte length
   `combinedByte` includes the file start. `line` and `column` count from
   one in bytes. `argument` counts from one. `argumentSpan` gives the
   argument's half-open **combined** byte range, including nested syntax.
+- For a helper write, the primary range selects the invoking call
+  during the loan. Both argument fields are null. `effectSite` locates
+  the underlying operation or unresolved call, possibly in another file.
+  `destinationSpan` gives the combined range of the destination expression
+  when available. In the example these select `relay`, `packed_set` and
+  `at`, respectively. At most one additional witness follows the ordinary
+  argument diagnostics for a call, using the same evidence and loan
+  priority, then the first operation visited. An unresolved call without
+  a specific argument also has null argument fields.
 - For `capture_end()`, both argument fields are null. When the begin
   is known, `accessRoot` points to `capture_begin` and `destinationSpan`
   gives the combined range of its first argument. Otherwise `accessRoot`
@@ -217,54 +260,54 @@ failure can leave partial output.
 ## Coverage on the ownership probes
 
 The [ownership probes](../../tests/ownership-probes/) execute 87 programs.
-The measurements below use the compiler and generator at `ab4b7f42`.
+The measurements below use the compiler and generator at `83ba8fc8`.
 Native Linux x64 and emulated Linux ARM64 agreed on the execution traces
 and on each tool report. Each program counts once. Only diagnostics at
 a marked operation or call count toward coverage.
 
-| Programs | Before at `ab4b7f42` (conflict / unknown / clear) | Now (conflict / unknown / clear) |
+| Programs | Before at `83ba8fc8` (conflict / unknown / clear) | With helper traversal (conflict / unknown / clear) |
 | --- | ---: | ---: |
-| 46 mutations accepted by strict checking | 20 / 4 / 22 | 26 / 4 / 16 |
-| 37 stable controls | 0 / 4 / 33 | 0 / 4 / 33 |
+| 46 mutations accepted by strict checking | 26 / 4 / 16 | 39 / 7 / 0 |
+| 37 stable controls | 0 / 4 / 33 | 0 / 7 / 30 |
 | 4 mutations rejected by strict checking | 1 / 3 / 0 | 1 / 3 / 0 |
 
-The six new conflicts cover cells 1 and 2 for each of `read_cells`,
-`bytes_to_cells` and stdout capture. All three cell 3 controls are clear.
-The four unknowns in each of the first two rows involve the same kinds
-of unresolved relationships inside callees — two slice argument orders,
-a cell index parameter and a result payload.
+The 13 new conflicts cover six indirect writes, five direct payloads
+and both orders of an effectful argument during an outer loan.
+The seven unknowns in each of the first two rows cover the same
+relationships. Two pass a numeric offset and two pass a second slice
+alongside a borrowed parameter. The others use a cell parameter, a
+result parameter or an enum returned by a helper. **Default mode still
+exits 0 on those seven accepted mutations.** `--deny-unknown` fails on
+all 46 and also on seven stable controls.
 
-**Sixteen accepted mutations still report clear.** Six use indirect
-writes, six pass a view or offset through a payload, two forward a
-numeric offset from a borrowed parameter's function, and two evaluate
-a writing helper as an argument during an outer loan. In each case
-the write and the live loan are in different functions. Even
-`--deny-unknown` misses these programs.
+The [interval matrix](../../tests/loan-intervals/) and a second version
+that forwards each operation through two helpers each gave 2,588 conflicts
+and 4,182 clear controls per target. Neither version produced unknowns.
 
 ## Limits and verification
 
-This is a local, lexical check. A conflict describes a possible write,
+This is a lexical check. A conflict describes a possible write,
 including unreachable code and operations that might fail at runtime.
-A clear result cannot guarantee stable memory. The pass does not trace
-callee bodies back to callers, prove separation of different parameters,
-evaluate arithmetic, propagate raw destinations through helpers or
-model arena reuse. It does not follow capture state across functions,
-prove which result arm runs or simulate loop iterations. A helper can
-end a capture during a caller's loan without a local end to inspect.
-A borrow parameter constrains only that descriptor.
-Calls without a recognized slice argument can still affect the workspace.
-Branches, loop-carried values, result payloads, enums returned by helpers,
-deferred handlers and callback or generic return values can hide aliases.
-Locally bound values from such expressions get a new identity.
-The pass cannot prove how they relate to
-earlier bindings. Use the compiler for syntax, type, range and escape
-checks. The reader accepts partial bundles.
+A clear result cannot guarantee stable memory. A borrow parameter
+constrains only that descriptor. When checking a loan declared inside
+a function, the pass does not specialize it for each caller. It does
+not prove separation of different parameters, evaluate general arithmetic,
+model arena reuse, simulate iterations or determine which arm runs.
+Branches, loop-carried values and helper returns can hide aliases.
+Capture pairing and output counts stay local to one function. A helper
+ending a caller's capture can produce an unknown even with a literal
+begin. Use the compiler for syntax, type, range and escape checks.
+The reader accepts partial bundles.
 
 The [indexer limits](../oindex/README.md#scope-and-verification) apply,
 including 2 MiB of combined source, 524,288 tokens and 8,192 nested
 delimiters. The pass accepts up to 64 simultaneous names per function
-and 8,192 pending control headers. The compiler can exhaust its slots
-sooner for multiword types.
+and 8,192 pending control headers. Helper expansion allows 64 nested
+calls and 8,192 shared lexical frames. Each expanded body costs its
+token count plus one against a budget of 4,194,304 per bundle. A cycle
+on a possible write path or an expansion beyond these limits supplies
+an unknown witness. The compiler can exhaust its slots sooner for
+multiword types.
 
 Run `bootstrap/tools/oloan/verify.sh` with Bash and Python 3. Each run
 uses a private temporary directory. The suite builds a local compiler
@@ -274,7 +317,10 @@ and mixed stdout capture examples. Tests include exact source locations,
 168 interval combinations, raw destination edges and gaps, all generated
 ownership probes, scope boundaries, unknowns, malformed input, large
 reports and nesting limits. The suite also compares array element, guard
-and callback diagnostics with strict checking.
+and callback diagnostics with strict checking. [The helper matrix](helper_intervals.py)
+builds and executes 6,770 ordinary cases with reordered parameters,
+checks the two loan samples and destination readback against the original
+byte oracle, and checks the invoking call and underlying write locations.
 Set `QEMU_AARCH64` on Linux x64 or `QEMU_X86_64` on Linux ARM64
 to a local user-mode emulator for second-seed byte comparisons, compiler
 checks on both hosts and identical tool reports and exits on both targets.
