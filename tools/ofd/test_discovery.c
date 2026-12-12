@@ -5,6 +5,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <stdint.h>
+#include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -35,11 +36,21 @@ static int test_lstat(const char *path, struct stat *st) {
     return lstat(path, st);
 }
 
+// Every case in this adapter is an ordinary search or rejected input.
+// Fail before launching anything if an opt-in boundary ever regresses.
+// test_commands.py exercises real execution with a local fixture binary.
+static int unexpected_spawn(pid_t *pid) {
+    (void)pid;
+    abort();
+}
+
+#define posix_spawnp(pid, ...) unexpected_spawn(pid)
 #define getdents64 test_getdents64
 #define lstat test_lstat
 #include "discovery.h"
 #undef lstat
 #undef getdents64
+#undef posix_spawnp
 
 static o_bytes view(const char *s) { return (o_bytes){(const unsigned char *)s, strlen(s)}; }
 
@@ -59,6 +70,20 @@ static void test_abi(void) {
     assert(o_fd_finish() == 1);
     assert(!ofd_expand_arg("", path, 0));
     assert(o_fd_finish() == 1);
+
+    // Reject malformed command words and reset the whole command chain
+    // without running even an earlier valid template.
+    assert(o_fd_option(O_BYTES("exec-arg"), O_BYTES("orphan")) == 2);
+    assert(o_fd_finish() == 2);
+    assert(!o_fd_option(O_BYTES("exec"), O_BYTES("not-a-command")));
+    assert(o_fd_option(O_BYTES("exec-arg"), O_BYTES("a\0b")) == 2);
+    assert(o_fd_finish() == 2);
+    assert(!o_fd_option(O_BYTES("exec-batch"), O_BYTES("not-a-command")));
+    assert(o_fd_option(O_BYTES("exec-arg"), O_BYTES("\xff")) == 2);
+    assert(o_fd_finish() == 2);
+    assert(!o_fd_option(O_BYTES("exec-batch"), O_BYTES("not-a-command")));
+    assert(o_fd_option(O_BYTES("exec"), O_BYTES("not-a-command")) == 2);
+    assert(o_fd_finish() == 2);
 
     // Borrow non-NUL-terminated spans and invalidate them before finish.
     unsigned char pattern[] = "foox", root[] = "libx", ext[] = "rsx";

@@ -35,6 +35,8 @@ class Commands(unittest.TestCase):
         assert cls.fd, "fd required for command parity tests"
         cls.data = cls.root / "search"
         (cls.data / "sub/deep").mkdir(parents=True)
+        (cls.data / "-root").mkdir()
+        (cls.data / "-root/-operand").touch()
         for name in (
             "-dash.txt", "two words.txt", "it's \"quoted\".txt", "line\nbreak", "{}", "plain",
             ".hidden", "sub/.profile", "sub/archive.tar.gz", "sub/deep/sample.rs",
@@ -48,15 +50,29 @@ class Commands(unittest.TestCase):
         subprocess.run(["clang", "-std=gnu11", "-Wall", "-Wextra", "-Werror",
                         HERE / "argv_fixture.c", "-o", cls.probe], check=True)
         (cls.bin / "fixture").symlink_to(cls.probe)
+        build_env = os.environ.copy()
+        if os.environ.get("OFD_SANITIZE"):
+            # Instrument the actual Oil-generated CLI and its embedded
+            # host in the same clang invocation. Leave the fixture ordinary.
+            build_env["CCC_OVERRIDE_OPTIONS"] = (
+                "#+-fsanitize=address,undefined +-fno-sanitize-recover=all +-O1 +-g"
+            )
         subprocess.run([OIL, "build", HERE / "main.oil", "--host", HERE / "discovery.h",
-                        "--lib", "pcre2-8", "--lib", "m", "-o", cls.ofd], check=True)
+                        "--lib", "pcre2-8", "--lib", "m", "-o", cls.ofd], env=build_env, check=True)
+        if os.environ.get("OFD_SANITIZE"):
+            symbols = subprocess.check_output(["nm", cls.ofd])
+            if b"__asan_init" not in symbols or b"__ubsan_handle" not in symbols:
+                raise RuntimeError("clang did not produce an instrumented ofd")
         # Keep command lookup local. The oracle and compiler use absolute paths.
         cls.env = dict(os.environ, HOME=str(cls.root), XDG_CONFIG_HOME=str(cls.root),
                        NO_COLOR="1", LC_ALL="C", PATH=str(cls.bin))
 
     def invoke(self, exe, args, cwd=None):
-        return subprocess.run([exe, "-j1", *args], cwd=cwd or self.data, env=self.env,
-                              capture_output=True, input=b"input to fixture", timeout=10)
+        result = subprocess.run([exe, "-j1", *args], cwd=cwd or self.data, env=self.env,
+                                capture_output=True, input=b"input to fixture", timeout=10)
+        self.assertNotIn(b"Sanitizer:", result.stderr)
+        self.assertNotIn(b"runtime error:", result.stderr)
+        return result
 
     def compare(self, args, status=0, cwd=None):
         native = self.invoke(self.fd, args, cwd)
@@ -94,6 +110,10 @@ class Commands(unittest.TestCase):
             self.compare(["", root, "-x", self.probe, *template])
         result = self.compare(["--strip-cwd-prefix", "^-dash", "-x", self.probe, "{}"])
         self.assertEqual(rows(result.stdout), [[b"./-dash.txt"]])
+        for root in ("-root", "./-root"):
+            for flag in ("-x", "-X"):
+                out = self.compare(["--search-path=" + root, flag, "fixture", "--", "{}"])
+                self.assertEqual(rows(out.stdout), [[b"--", os.fsencode(root) + b"/-operand"]])
         result = self.compare(["^bad", "-x", self.probe, "{}", "{/}", "{.}"])
         self.assertEqual(rows(result.stdout), [[b"./bad\xff.x", b"bad\xff.x", b"bad\xff"]])
 
