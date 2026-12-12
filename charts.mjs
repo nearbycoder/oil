@@ -426,6 +426,52 @@ function verifyMedian(ns, median, key, runs = 31) {
     throw new Error("Inconsistent compiler samples for " + key);
 }
 
+// These five inputs have separate measurements from the default tool suite.
+// Keep previous Oil times on their own scale so large changes stay readable.
+export function commandBuilds(study, apps) {
+  const tasks = [
+    ["ofd", "Match *.rs paths", "fd", null],
+    ["ogrep", "Count UTF-8 matches", "rg", null],
+    ["oawk", "Sum column three", "awk", "bawk"],
+    ["ojq", "Read .ok flags", "jq", null],
+    ["odu", "Exclude *.r? paths", "du", "bdu"],
+  ];
+  if (study.schema !== "oil.agent.commands.v1" || study.runs !== 31 ||
+      Object.keys(study.results).length !== tasks.length)
+    throw new Error("Incomplete command study");
+  for (const side of ["before", "after"]) {
+    if (study.revisions[side] !== apps.compilers[side].revision ||
+        study.compilers[side].compiler_sha256 !== apps.compilers[side].sha256)
+      throw new Error("Command and application revisions differ");
+  }
+  const plots = { peers: "", changes: "" };
+  for (const [name, title, native, blood] of tasks) {
+    const row = study.results[name];
+    if (!row || row.native !== native || row.blood !== blood ||
+        Object.keys(row.tools).length !== (blood ? 4 : 3))
+      throw new Error("Mismatched command set for " + name);
+    function bar(key, role, label) {
+      const tool = row.tools[key];
+      if (!tool || tool.command[0] !== (role === "oil" || role === "earlier" ? name : key) ||
+          (study.revisions[key] && tool.version !== study.revisions[key]))
+        throw new Error("Unexpected command for " + name);
+      verifyMedian(tool.samples_ns, tool.median_ms, name + "/" + key);
+      return { role, name: label, value: tool.median_ms };
+    }
+    const oil = bar("after", "oil", name);
+    const previous = bar("before", "earlier", "before");
+    const peers = [oil];
+    if (blood) peers.push(bar(blood, "blood", blood));
+    peers.push(bar(native, "native", native === "awk" ? "gawk" : native));
+    plots.peers += graph(title, peers, "ms");
+    const delta = 100 * (oil.value / previous.value - 1);
+    plots.changes += graph(title, [oil, previous], "ms", {
+      note: (delta > 0 ? "+" : "") + delta.toFixed(1) + "% wall time",
+    });
+  }
+  return plots;
+}
+
 export function applicationBuilds(study, scaling) {
   const projects = { oil: "Oil compiler", ojq: "ojq", gallery: "Crude gallery" };
   const targets = { "linux-x64": "x64", "linux-arm64": "ARM64" };

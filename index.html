@@ -13,33 +13,33 @@
       property="og:image"
       content="https://nearbycoder.github.io/oil/current.webp"
     />
-    <link rel="icon" href="./icon.svg?v=07b14d6ead15" />
+    <link rel="icon" href="./icon.svg?v=048f3c538ccd" />
     <link
       rel="preload"
-      href="./dm-sans.woff2?v=07b14d6ead15"
+      href="./dm-sans.woff2?v=048f3c538ccd"
       as="font"
       type="font/woff2"
       crossorigin
     />
     <link
       rel="preload"
-      href="./instrument-serif.woff2?v=07b14d6ead15"
+      href="./instrument-serif.woff2?v=048f3c538ccd"
       as="font"
       type="font/woff2"
       crossorigin
     />
     <link
       rel="preload"
-      href="./geist-mono.woff2?v=07b14d6ead15"
+      href="./geist-mono.woff2?v=048f3c538ccd"
       as="font"
       type="font/woff2"
       crossorigin
     />
-    <link rel="stylesheet" href="./style.css?v=07b14d6ead15" />
-    <link rel="stylesheet" href="./graphs.css?v=07b14d6ead15" />
-    <link rel="stylesheet" href="./race.css?v=07b14d6ead15" />
-    <link rel="preload" href="./current.webp?v=07b14d6ead15" as="image" />
-    <script type="module" src="./app.mjs?v=07b14d6ead15"></script>
+    <link rel="stylesheet" href="./style.css?v=048f3c538ccd" />
+    <link rel="stylesheet" href="./graphs.css?v=048f3c538ccd" />
+    <link rel="stylesheet" href="./race.css?v=048f3c538ccd" />
+    <link rel="preload" href="./current.webp?v=048f3c538ccd" as="image" />
+    <script type="module" src="./app.mjs?v=048f3c538ccd"></script>
   </head>
   <body>
     <!-- graph art --><svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="position:absolute;width:0;height:0">
@@ -130,7 +130,7 @@
     <header>
       <nav class="wrap">
         <a class="brand" href="#" aria-label="Oil home"
-          ><img src="./logo.svg?v=07b14d6ead15" width="91" height="40" alt="Oil"
+          ><img src="./logo.svg?v=048f3c538ccd" width="91" height="40" alt="Oil"
         /></a>
         <a href="#playground">Playground</a><a href="#benchmarks">Benchmarks</a
         ><a class="nav-start" href="#start">Get started</a
@@ -350,7 +350,7 @@ fn demo() -&gt; u64 {
             href="https://github.com/nearbycoder/oil/tree/e3054759d8b0ba52b401adb38fde8b24b86e8359/bootstrap/tools"
             >Tool source <svg><use href="#out" /></svg
           ></a>
-          <a class="link" href="./freestanding.json?v=07b14d6ead15" id="raw" download
+          <a class="link" href="./freestanding.json?v=048f3c538ccd" id="raw" download
             >Raw samples <svg><use href="#download" /></svg
           ></a>
           <a class="link" href="#levenshtein"
@@ -358,6 +358,9 @@ fn demo() -&gt; u64 {
           ></a>
           <a class="link" href="#compiler"
             >Compiler speed <svg class="down"><use href="#arrow" /></svg
+          ></a>
+          <a class="link" href="#command-study"
+            >Five new workloads <svg class="down"><use href="#arrow" /></svg
           ></a>
         </div>
         <details id="rounds" class="panel">
@@ -399,7 +402,7 @@ fn demo() -&gt; u64 {
               These counts cover the three current Pure Oil runs. The filters
               above apply only to the main graph.
             </p>
-            <a class="link" href="./series.json?v=07b14d6ead15" download
+            <a class="link" href="./series.json?v=048f3c538ccd" download
               >Paired results <svg><use href="#download" /></svg></a>
           </div>
           <div id="pipe-rounds" hidden>
@@ -409,10 +412,46 @@ fn demo() -&gt; u64 {
               Ties count as zero wins.
             </p>
             <ol></ol>
-            <a class="link" href="./streams.json?v=07b14d6ead15" download
+            <a class="link" href="./streams.json?v=048f3c538ccd" download
               >Pipe results <svg><use href="#download" /></svg></a>
           </div>
         </details>
+        <section class="build-study" id="command-study" aria-labelledby="command-title">
+          <div class="heading">
+            <h3 id="command-title">Five new workloads</h3>
+            <div class="runs" role="group" aria-label="Command comparison">
+              <button id="command-peers" aria-controls="command-peers-view" aria-pressed="true">Other tools</button>
+              <button id="command-changes" aria-controls="command-changes-view" aria-pressed="false">Previous Oil</button>
+            </div>
+          </div>
+          <div id="command-peers-view">
+            <p>
+              Oil recorded lower median times than four of the five native tools.
+              On the disk walk, both du and bdu had lower medians than odu.
+              The two available Blood builds were bawk and bdu.
+            </p>
+            <div class="panel"><!-- updates peers --><div class="line"><strong>Match *.rs paths<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6Zm0 4h20"/></svg><small class="comparison ahead">Oil · 62.4% below fd</small></strong><div><div class="bar oil"><span>ofd</span><div><i style="width:37.63353926674462%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>3.5614 ms</span></div><div class="bar native"><span>fd</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>9.4634 ms</span></div></div></div><div class="line"><strong>Count UTF-8 matches<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6"/></svg><small class="comparison ahead">Oil · 37.9% below rg</small></strong><div><div class="bar oil"><span>ogrep</span><div><i style="width:62.07276535344578%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>1.3609 ms</span></div><div class="bar native"><span>rg</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>2.1925 ms</span></div></div></div><div class="line"><strong>Sum column three<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M19 7V4H5l8 8-8 8h14v-3"/></svg><small class="comparison ahead">Oil · 10.7% below Blood</small></strong><div><div class="bar oil"><span>oawk</span><div><i style="width:21.154117323808784%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>3.0619 ms</span></div><div class="bar blood"><span>bawk</span><div><i style="width:23.700275460320512%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>3.4305 ms</span></div><div class="bar native"><span>gawk</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>14.474 ms</span></div></div></div><div class="line"><strong>Read .ok flags<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 3H7a2 2 0 0 0-2 2v5l-3 2 3 2v5a2 2 0 0 0 2 2h2M15 3h2a2 2 0 0 1 2 2v5l3 2-3 2v5a2 2 0 0 1-2 2h-2"/></svg><small class="comparison ahead">Oil · 94.6% below jq</small></strong><div><div class="bar oil"><span>ojq</span><div><i style="width:5.351296183393569%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>3.4142 ms</span></div><div class="bar native"><span>jq</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>63.801 ms</span></div></div></div><div class="line"><strong>Exclude *.r? paths<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 3a9 9 0 1 0 11 11H10V3Zm4 0v7h7a9 9 0 0 0-7-7Z"/></svg><small class="comparison behind">Oil · 11% above Blood</small></strong><div><div class="bar oil"><span>odu</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>9.8538 ms</span></div><div class="bar blood"><span>bdu</span><div><i style="width:90.06406847610148%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>8.8748 ms</span></div><div class="bar native"><span>du</span><div><i style="width:86.17271940499899%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>8.4913 ms</span></div></div></div></div>
+          </div>
+          <div id="command-changes-view" hidden>
+            <p>
+              Compare the same commands at 07b14d6 and cfef96e.
+              Each pair ran back to back in random order. Negative percentages
+              mean less time to finish.
+            </p>
+            <div class="panel"><!-- updates changes --><div class="line"><strong>Match *.rs paths<small>-85.6% wall time</small></strong><div><div class="bar oil"><span>ofd</span><div><i style="width:14.43280895554228%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>3.5614 ms</span></div><div class="bar earlier"><span>before</span><div><i style="width:99.99999999999999%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>24.676 ms</span></div></div></div><div class="line"><strong>Count UTF-8 matches<small>-98.0% wall time</small></strong><div><div class="bar oil"><span>ogrep</span><div><i style="width:1.9674500336667158%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>1.3609 ms</span></div><div class="bar earlier"><span>before</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>69.172 ms</span></div></div></div><div class="line"><strong>Sum column three<small>-90.0% wall time</small></strong><div><div class="bar oil"><span>oawk</span><div><i style="width:10.03073678355162%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>3.0619 ms</span></div><div class="bar earlier"><span>before</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>30.525 ms</span></div></div></div><div class="line"><strong>Read .ok flags<small>-98.2% wall time</small></strong><div><div class="bar oil"><span>ojq</span><div><i style="width:1.7715664240909785%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>3.4142 ms</span></div><div class="bar earlier"><span>before</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>192.72 ms</span></div></div></div><div class="line"><strong>Exclude *.r? paths<small>-39.1% wall time</small></strong><div><div class="bar oil"><span>odu</span><div><i style="width:60.94042813885354%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>9.8538 ms</span></div><div class="bar earlier"><span>before</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>16.17 ms</span></div></div></div></div>
+          </div>
+          <p class="fine">
+            31 warm runs per command on Linux x64. The file tests used 16,384
+            files on tmpfs. Each stream contained 150,000 rows. Every output
+            and exit status was checked. Each row has its own scale.
+          </p>
+          <div class="jump">
+            <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/updates"
+              >Reproduce the runs <svg><use href="#out" /></svg></a>
+            <a class="link" href="./updates-commands.json?v=048f3c538ccd" download
+              >Command samples <svg><use href="#download" /></svg></a>
+          </div>
+        </section>
       </section>
       <section class="wrap block" id="levenshtein" aria-labelledby="race-title">
         <!-- Levenshtein race --><div class="heading">
@@ -440,7 +479,7 @@ fn demo() -&gt; u64 {
       <div class="race-axis" aria-hidden="true"><span>Language</span><span class="race-scale"><span>Start</span><span>25%</span><span>50%</span><span>75%</span><svg aria-hidden="true" class="race-flag" viewBox="0 0 24 24"><path d="M4 21V4c5-4 11 4 16 0v10c-5 4-11-4-16 0"/></svg></span><span>Time</span></div>
       <ol aria-label="Oil measured separately alongside the original reported times"><li class="racer is-oil" data-origin="measured" data-ms="73.764029" style="--tint:#ffc459">
     <span class="race-id"><span class="race-rank" aria-hidden="true">01</span>
-    <span class="race-badge" aria-hidden="true"><img src="./icon.svg?v=07b14d6ead15" alt="" width="24" height="24"></span>oil</span>
+    <span class="race-badge" aria-hidden="true"><img src="./icon.svg?v=048f3c538ccd" alt="" width="24" height="24"></span>oil</span>
     <span class="race-path" aria-hidden="true" style="--done:1"><i><b></b></i></span>
     <span class="race-result">73.76 ms</span>
   </li><li class="racer" data-origin="reported" data-ms="304.9" style="--tint:#ff5a62">
@@ -536,7 +575,7 @@ fn demo() -&gt; u64 {
       <div class="race-axis" aria-hidden="true"><span>Language</span><span class="race-scale"><span>Start</span><span>25%</span><span>50%</span><span>75%</span><svg aria-hidden="true" class="race-flag" viewBox="0 0 24 24"><path d="M4 21V4c5-4 11 4 16 0v10c-5 4-11-4-16 0"/></svg></span><span>Median</span></div>
       <ol aria-label="Median time by language"><li class="racer is-oil" data-origin="measured" data-ms="73.764029" style="--tint:#ffc459">
     <span class="race-id"><span class="race-rank" aria-hidden="true">01</span>
-    <span class="race-badge" aria-hidden="true"><img src="./icon.svg?v=07b14d6ead15" alt="" width="24" height="24"></span>oil</span>
+    <span class="race-badge" aria-hidden="true"><img src="./icon.svg?v=048f3c538ccd" alt="" width="24" height="24"></span>oil</span>
     <span class="race-path" aria-hidden="true" style="--done:1"><i><b></b></i></span>
     <span class="race-result">73.76 ms</span>
   </li><li class="racer" data-origin="measured" data-ms="456.06123" style="--tint:#ffae46">
@@ -612,7 +651,7 @@ fn demo() -&gt; u64 {
       <div class="race-axis" aria-hidden="true"><span>Language</span><span class="race-scale"><span>Start</span><span>25%</span><span>50%</span><span>75%</span><svg aria-hidden="true" class="race-flag" viewBox="0 0 24 24"><path d="M4 21V4c5-4 11 4 16 0v10c-5 4-11-4-16 0"/></svg></span><span>Median</span></div>
       <ol aria-label="Median time by language"><li class="racer is-oil" data-origin="measured" data-ms="8.137882" style="--tint:#ffc459">
     <span class="race-id"><span class="race-rank" aria-hidden="true">01</span>
-    <span class="race-badge" aria-hidden="true"><img src="./icon.svg?v=07b14d6ead15" alt="" width="24" height="24"></span>oil</span>
+    <span class="race-badge" aria-hidden="true"><img src="./icon.svg?v=048f3c538ccd" alt="" width="24" height="24"></span>oil</span>
     <span class="race-path" aria-hidden="true" style="--done:1"><i><b></b></i></span>
     <span class="race-result">8.14 ms</span>
   </li><li class="racer" data-origin="measured" data-ms="42.586379" style="--tint:#f3996c">
@@ -663,20 +702,20 @@ fn demo() -&gt; u64 {
     <p class="fine">Oil’s 73.76 ms is the median of 3 full runs on 88 words. Blood’s 304.9 ms and the other reported times are shown as published. We couldn’t verify a Blood executable for this workload.</p>
     <div class="jump">
       <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/levenshtein">Reproduce the race <svg><use href="#out"/></svg></a>
-      <a class="link" href="./levenshtein.json?v=07b14d6ead15" download>Full run samples <svg><use href="#download"/></svg></a>
+      <a class="link" href="./levenshtein.json?v=048f3c538ccd" download>Full run samples <svg><use href="#download"/></svg></a>
     </div>
   </div>
   <div class="race-description" data-note="legacy" hidden>
        <p class="fine">Medians from 3 runs on one AMD RYZEN AI MAX+ 395 w/ Radeon 8060S core. Oil computes up to 32 cells at once by packing the differences between neighboring distances into one 64-bit word.</p>
        <div class="jump">
       <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/levenshtein">Reproduce the race <svg><use href="#out"/></svg></a>
-      <a class="link" href="./levenshtein.json?v=07b14d6ead15" download>Full run samples <svg><use href="#download"/></svg></a>
+      <a class="link" href="./levenshtein.json?v=048f3c538ccd" download>Full run samples <svg><use href="#download"/></svg></a>
     </div>
      </div><div class="race-description" data-note="modern" hidden>
        <p class="fine">Medians from 7 runs on one AMD RYZEN AI MAX+ 395 w/ Radeon 8060S core. Oil computes up to 32 cells at once by packing the differences between neighboring distances into one 64-bit word.</p>
        <div class="jump">
       <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/levenshtein">Reproduce the race <svg><use href="#out"/></svg></a>
-      <a class="link" href="./levenshtein-kernel.json?v=07b14d6ead15" download>Kernel samples <svg><use href="#download"/></svg></a>
+      <a class="link" href="./levenshtein-kernel.json?v=048f3c538ccd" download>Kernel samples <svg><use href="#download"/></svg></a>
     </div>
      </div>
       </section>
@@ -697,10 +736,10 @@ fn demo() -&gt; u64 {
               href="https://github.com/nearbycoder/oil/tree/main/tests/cases"
               >Explore fixtures <svg><use href="#out" /></svg
             ></a>
-            <a class="link" id="case-results" href="./conformance.json?v=07b14d6ead15" download
+            <a class="link" id="case-results" href="./conformance.json?v=048f3c538ccd" download
               >x64 results <svg><use href="#download" /></svg
             ></a>
-            <a class="link" id="arm-results" href="./standalone-arm64.json?v=07b14d6ead15" download
+            <a class="link" id="arm-results" href="./standalone-arm64.json?v=048f3c538ccd" download
               >ARM64 results <svg><use href="#download" /></svg
             ></a>
           </div>
@@ -806,19 +845,43 @@ fn demo() -&gt; u64 {
           the median. Checks share one scale and builds share another. Lower is
           better.
         </p>
-        <a class="link" id="samples-link" href="./compiler.json?v=07b14d6ead15" download
+        <a class="link" id="samples-link" href="./compiler.json?v=048f3c538ccd" download
           >Raw samples <svg><use href="#download" /></svg
         ></a>
         <section id="scaling" class="build-study" aria-labelledby="scaling-title">
           <div class="heading">
             <h3 id="scaling-title">Compiling larger projects</h3>
             <div class="runs" role="group" aria-label="Compiler study">
-              <button id="parser-builds" aria-controls="parser-builds-view" aria-pressed="true">Latest · 61 pairs</button>
-              <button id="latest-builds" aria-controls="latest-builds-view" aria-pressed="false">Previous · 41 pairs</button>
-              <button id="earlier-builds" aria-controls="earlier-builds-view" aria-pressed="false">Earlier · 31 runs</button>
+              <button id="updates-builds" aria-controls="updates-builds-view" aria-pressed="true">Latest</button>
+              <button id="parser-builds" aria-controls="parser-builds-view" aria-pressed="false">Parser</button>
+              <button id="latest-builds" aria-controls="latest-builds-view" aria-pressed="false">Lookup</button>
+              <button id="earlier-builds" aria-controls="earlier-builds-view" aria-pressed="false">Baseline</button>
             </div>
           </div>
-          <div id="parser-builds-view">
+          <div id="updates-builds-view">
+            <div class="runs" role="group" aria-label="Latest study source order">
+              <button id="updates-callees" aria-controls="updates-callees-view" aria-pressed="true">Callees first</button>
+              <button id="updates-callers" aria-controls="updates-callers-view" aria-pressed="false">Callers first</button>
+            </div>
+            <p>
+              Oil scans a whole token before storing it and decodes instruction
+              templates in one pass. Median build times fell 24.7–36.7% across
+              both source orders. Output stayed byte-identical on every build.
+            </p>
+            <div class="panel" id="updates-callees-view"><!-- updates callees --><div class="line"><strong>8,193 functions · x64<small>-36.74% build time</small></strong><div><div class="bar oil"><span>after</span><div><i style="width:63.256679134549294%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>4.094 ms</span></div><div class="bar earlier"><span>before</span><div><i style="width:99.99999999999999%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>6.4721 ms</span></div></div></div><div class="line"><strong>8,193 functions · ARM64<small>-33.81% build time</small></strong><div><div class="bar oil"><span>after</span><div><i style="width:66.19202301462495%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>4.2138 ms</span></div><div class="bar earlier"><span>before</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>6.366 ms</span></div></div></div><div class="line"><strong>2,048 callees · x64<small>-28.33% build time</small></strong><div><div class="bar oil"><span>after</span><div><i style="width:71.66632894560837%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>4.329 ms</span></div><div class="bar earlier"><span>before</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>6.0405 ms</span></div></div></div><div class="line"><strong>2,048 callees · ARM64<small>-26.06% build time</small></strong><div><div class="bar oil"><span>after</span><div><i style="width:73.93995550557644%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>4.3442 ms</span></div><div class="bar earlier"><span>before</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>5.8753 ms</span></div></div></div><div class="line"><strong>2,048 calls deep · x64<small>-30.07% build time</small></strong><div><div class="bar oil"><span>after</span><div><i style="width:69.92720831375054%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>3.6646 ms</span></div><div class="bar earlier"><span>before</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>5.2406 ms</span></div></div></div><div class="line"><strong>2,048 calls deep · ARM64<small>-27.83% build time</small></strong><div><div class="bar oil"><span>after</span><div><i style="width:72.16824224244161%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>3.7108 ms</span></div><div class="bar earlier"><span>before</span><div><i style="width:99.99999999999999%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>5.1418 ms</span></div></div></div><div class="line"><strong>33 files · x64<small>-29.28% build time</small></strong><div><div class="bar oil"><span>after</span><div><i style="width:70.72490519243514%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>3.7243 ms</span></div><div class="bar earlier"><span>before</span><div><i style="width:99.99999999999999%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>5.2659 ms</span></div></div></div><div class="line"><strong>33 files · ARM64<small>-27.00% build time</small></strong><div><div class="bar oil"><span>after</span><div><i style="width:72.99656120841917%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>3.701 ms</span></div><div class="bar earlier"><span>before</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>5.0701 ms</span></div></div></div></div>
+            <div class="panel" id="updates-callers-view" hidden><!-- updates callers --><div class="line"><strong>8,193 functions · x64<small>-34.32% build time</small></strong><div><div class="bar oil"><span>after</span><div><i style="width:65.67722555245926%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>4.6399 ms</span></div><div class="bar earlier"><span>before</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>7.0647 ms</span></div></div></div><div class="line"><strong>8,193 functions · ARM64<small>-31.79% build time</small></strong><div><div class="bar oil"><span>after</span><div><i style="width:68.21199086230921%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>4.7465 ms</span></div><div class="bar earlier"><span>before</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>6.9584 ms</span></div></div></div><div class="line"><strong>2,048 callees · x64<small>-26.24% build time</small></strong><div><div class="bar oil"><span>after</span><div><i style="width:73.75903286499243%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>4.7094 ms</span></div><div class="bar earlier"><span>before</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>6.3849 ms</span></div></div></div><div class="line"><strong>2,048 callees · ARM64<small>-24.70% build time</small></strong><div><div class="bar oil"><span>after</span><div><i style="width:75.29904662874797%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>4.7099 ms</span></div><div class="bar earlier"><span>before</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>6.255 ms</span></div></div></div><div class="line"><strong>2,048 calls deep · x64<small>-27.73% build time</small></strong><div><div class="bar oil"><span>after</span><div><i style="width:72.26524840086654%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>4.0019 ms</span></div><div class="bar earlier"><span>before</span><div><i style="width:99.99999999999999%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>5.5378 ms</span></div></div></div><div class="line"><strong>2,048 calls deep · ARM64<small>-25.56% build time</small></strong><div><div class="bar oil"><span>after</span><div><i style="width:74.43530860513081%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>4.0305 ms</span></div><div class="bar earlier"><span>before</span><div><i style="width:99.99999999999999%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>5.4148 ms</span></div></div></div><div class="line"><strong>33 files · x64<small>-27.47% build time</small></strong><div><div class="bar oil"><span>after</span><div><i style="width:72.52633878742394%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>3.9669 ms</span></div><div class="bar earlier"><span>before</span><div><i style="width:100.00000000000001%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>5.4696 ms</span></div></div></div><div class="line"><strong>33 files · ARM64<small>-25.53% build time</small></strong><div><div class="bar oil"><span>after</span><div><i style="width:74.46512642087201%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>3.9273 ms</span></div><div class="bar earlier"><span>before</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>5.2741 ms</span></div></div></div></div>
+            <p class="fine">
+              61 paired builds per row on Linux x64, from 07b14d6 to cfef96e.
+              The CPU labels identify the output targets. Each row uses its own scale.
+            </p>
+            <div class="jump">
+              <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/updates"
+                >Reproduce the study <svg><use href="#out" /></svg></a>
+              <a class="link" href="./updates-compiler.json?v=048f3c538ccd" download
+                >Both source orders <svg><use href="#download" /></svg></a>
+            </div>
+          </div>
+          <div id="parser-builds-view" hidden>
             <div class="runs" role="group" aria-label="Parser study source order">
               <button id="parser-callees" aria-controls="parser-callees-view" aria-pressed="true">Callees first</button>
               <button id="parser-callers" aria-controls="parser-callers-view" aria-pressed="false">Callers first</button>
@@ -839,7 +902,7 @@ fn demo() -&gt; u64 {
             <div class="jump">
               <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/agent#compiler-speed"
                 >Reproduce the study <svg><use href="#out" /></svg></a>
-              <a class="link" href="./parser.json?v=07b14d6ead15" download
+              <a class="link" href="./parser.json?v=048f3c538ccd" download
                 >Raw samples for both orders <svg><use href="#download" /></svg></a>
             </div>
           </div>
@@ -864,7 +927,7 @@ fn demo() -&gt; u64 {
             <div class="jump">
               <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/order-followup#integrated-compiler"
                 >Reproduce the study <svg><use href="#out" /></svg></a>
-              <a class="link" href="./integrated.json?v=07b14d6ead15" download
+              <a class="link" href="./integrated.json?v=048f3c538ccd" download
                 >Raw samples for both orders <svg><use href="#download" /></svg></a>
             </div>
           </div>
@@ -907,11 +970,11 @@ fn demo() -&gt; u64 {
             <div class="jump">
               <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/language"
                 >Reproduce the study <svg><use href="#out" /></svg></a>
-              <a class="link" id="callers-samples" href="./callers.json?v=07b14d6ead15" download hidden
+              <a class="link" id="callers-samples" href="./callers.json?v=048f3c538ccd" download hidden
                 >Caller samples <svg><use href="#download" /></svg></a>
-              <a class="link" id="order-samples" href="./order.json?v=07b14d6ead15" download hidden
+              <a class="link" id="order-samples" href="./order.json?v=048f3c538ccd" download hidden
                 >Order samples <svg><use href="#download" /></svg></a>
-              <a class="link" id="build-samples" href="./language.json?v=07b14d6ead15" download
+              <a class="link" id="build-samples" href="./language.json?v=048f3c538ccd" download
                 >Build samples <svg><use href="#download" /></svg></a>
             </div>
           </div>
@@ -920,13 +983,28 @@ fn demo() -&gt; u64 {
           <div class="heading">
             <h3 id="selfhost-title">Oil compiling Oil</h3>
             <div class="runs" role="group" aria-label="Self-hosted builds">
-              <button id="parser-apps" aria-controls="parser-apps-view" aria-pressed="true">Latest</button>
-              <button id="projects" aria-controls="projects-view" aria-pressed="false">Previous</button>
+              <button id="updates-apps" aria-controls="updates-apps-view" aria-pressed="true">Latest</button>
+              <button id="parser-apps" aria-controls="parser-apps-view" aria-pressed="false">Parser</button>
+              <button id="projects" aria-controls="projects-view" aria-pressed="false">Baseline</button>
               <button id="busy" aria-controls="busy-view" aria-pressed="false">Busy host</button>
               <button id="early" aria-controls="early-view" aria-pressed="false">Early builds</button>
             </div>
           </div>
-          <div id="parser-apps-view">
+          <div id="updates-apps-view">
+            <p>
+              The 77-scene Crude gallery built in 77.8 ms for x64, down from
+              113.7 ms. The x64 host also built the ARM64 version in 76.4 ms.
+              All 186 pairs produced identical binaries at 07b14d6 and cfef96e.
+            </p>
+            <div class="panel"><!-- updates applications --><div class="line"><strong>Oil compiler · x64<small>1.52× build speed</small></strong><div><div class="bar oil"><span>after</span><div><i style="width:65.93777747893343%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>5.0601 ms</span></div><div class="bar earlier"><span>before</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>7.674 ms</span></div></div></div><div class="line"><strong>Oil compiler · ARM64<small>1.48× build speed</small></strong><div><div class="bar oil"><span>after</span><div><i style="width:67.73154534593883%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>4.9846 ms</span></div><div class="bar earlier"><span>before</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>7.3593 ms</span></div></div></div><div class="line"><strong>ojq · x64<small>1.48× build speed</small></strong><div><div class="bar oil"><span>after</span><div><i style="width:67.60256864886043%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>12.34 ms</span></div><div class="bar earlier"><span>before</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>18.254 ms</span></div></div></div><div class="line"><strong>ojq · ARM64<small>1.42× build speed</small></strong><div><div class="bar oil"><span>after</span><div><i style="width:70.29505755026968%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>12.143 ms</span></div><div class="bar earlier"><span>before</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>17.274 ms</span></div></div></div><div class="line"><strong>Crude gallery · x64<small>1.46× build speed</small></strong><div><div class="bar oil"><span>after</span><div><i style="width:68.46179837919577%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>77.83 ms</span></div><div class="bar earlier"><span>before</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>113.68 ms</span></div></div></div><div class="line"><strong>Crude gallery · ARM64<small>1.40× build speed</small></strong><div><div class="bar oil"><span>after</span><div><i style="width:71.60655981905639%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>76.374 ms</span></div><div class="bar earlier"><span>before</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>106.66 ms</span></div></div></div></div>
+            <div class="jump">
+              <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/updates"
+                >Reproduce the builds <svg><use href="#out" /></svg></a>
+              <a class="link" href="./updates-applications.json?v=048f3c538ccd" download
+                >Build samples <svg><use href="#download" /></svg></a>
+            </div>
+          </div>
+          <div id="parser-apps-view" hidden>
             <p>
               Crude’s 77-scene gallery went from 127.5 to 106.7 ms for x64.
               Oil rebuilt the same sources with 839622d and 95d7351. All
@@ -936,7 +1014,7 @@ fn demo() -&gt; u64 {
             <div class="jump">
               <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/agent#compiler-speed"
                 >Reproduce the builds <svg><use href="#out" /></svg></a>
-              <a class="link" href="./parser-apps.json?v=07b14d6ead15" download
+              <a class="link" href="./parser-apps.json?v=048f3c538ccd" download
                 >Build samples <svg><use href="#download" /></svg></a>
             </div>
           </div>
@@ -950,7 +1028,7 @@ fn demo() -&gt; u64 {
             <div class="jump">
               <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/compile-apps"
                 >Reproduce the builds <svg><use href="#out" /></svg></a>
-              <a class="link" href="./applications.json?v=07b14d6ead15" download
+              <a class="link" href="./applications.json?v=048f3c538ccd" download
                 >Build samples <svg><use href="#download" /></svg></a>
             </div>
           </div>
@@ -964,7 +1042,7 @@ fn demo() -&gt; u64 {
             <div class="jump">
               <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/compile-apps"
                 >Reproduce the builds <svg><use href="#out" /></svg></a>
-              <a class="link" href="./applications-busy.json?v=07b14d6ead15" download
+              <a class="link" href="./applications-busy.json?v=048f3c538ccd" download
                 >Build samples <svg><use href="#download" /></svg></a>
             </div>
           </div>
@@ -977,7 +1055,7 @@ fn demo() -&gt; u64 {
             <div class="jump">
               <a class="link" href="https://github.com/nearbycoder/oil/blob/main/bench/selfhost.md"
                 >Reproduce the builds <svg><use href="#out" /></svg></a>
-              <a class="link" href="./selfhost.json?v=07b14d6ead15" download
+              <a class="link" href="./selfhost.json?v=048f3c538ccd" download
                 >Build samples <svg><use href="#download" /></svg></a>
             </div>
           </div>
@@ -1001,7 +1079,7 @@ fn demo() -&gt; u64 {
               width="400"
               height="400"
               loading="lazy"
-              src="./droplet.webp?v=07b14d6ead15"
+              src="./droplet.webp?v=048f3c538ccd"
               alt=""
             />
           </div>
@@ -1045,8 +1123,8 @@ cmp ./oil ./second
                 >Crude UI framework</a>. Oil’s
               <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bootstrap/targets/wasm"
                 >WebAssembly generator</a> supports scalar records and typed results.
-              The playground uses the <a class="link" href="./llms-reference.txt?v=07b14d6ead15">reference compiler</a>.
-              Agents can look up <a class="link" href="./builtins.json?v=07b14d6ead15">Linux builtin signatures</a>
+              The playground uses the <a class="link" href="./llms-reference.txt?v=048f3c538ccd">reference compiler</a>.
+              Agents can look up <a class="link" href="./builtins.json?v=048f3c538ccd">Linux builtin signatures</a>
               and use <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bootstrap/tools/oagent">oagent</a>
               to generate tested patches for locked projects.
             </p>
@@ -1057,7 +1135,7 @@ cmp ./oil ./second
             href="https://github.com/nearbycoder/oil/blob/main/docs/language.md"
             >Language reference <svg><use href="#out" /></svg
           ></a>
-          <a href="./llms.txt?v=07b14d6ead15"
+          <a href="./llms.txt?v=048f3c538ccd"
             >Agent guide <svg><use href="#out" /></svg
           ></a>
           <a href="https://github.com/nearbycoder/oil/tree/main/examples"
@@ -1075,7 +1153,7 @@ cmp ./oil ./second
     </main>
     <footer class="wrap">
       <a class="brand" href="#"
-        ><img src="./logo.svg?v=07b14d6ead15" alt="Oil" width="74" height="32" /></a
+        ><img src="./logo.svg?v=048f3c538ccd" alt="Oil" width="74" height="32" /></a
       ><a href="https://github.com/nearbycoder/oil/blob/main/LICENSE"
         >MIT license</a
       ><a href="https://github.com/nearbycoder/oil"
