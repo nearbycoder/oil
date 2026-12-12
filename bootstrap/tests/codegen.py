@@ -37,6 +37,18 @@ def program():
     functions.append(f"fn locals()->unit needs{{stdout}}{{{locals_}{writes}}}")
     actions.append("locals();")
     expected.extend(f"{i*i}\n" for i in range(64))
+    # Loop index, bound and fold accumulator can straddle the short frame
+    # displacements independently. Exercise both empty and taken back edges.
+    for count in (0, 13, 14, 15, 16, 59):
+        pad = "".join(f"let pad{i}={i};" for i in range(count))
+        functions.append(f"fn series{count}(n:u64)->u64{{{pad}"
+                         "fold i in range(n) with x=7 {wrap_add(x,i)}}")
+        for n in (0, 1, 2, 17, 1000):
+            check(f"series{count}({n})", 7 + n*(n-1)//2)
+    functions.append("fn visit(n:u64)->u64 needs{native}{let init=put_cell(5,111);"
+                     "for i in range(n){let x=put_cell(5,i);};cell(5)}")
+    for n in (0, 1, 20):
+        check(f"visit({n})", n-1 if n else 111)
 
     # Keep operands dynamic and distinguish argument order for subtraction.
     rng = random.Random(131)

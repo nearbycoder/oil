@@ -345,36 +345,40 @@ fn discard(n: u64) -> unit needs { native, args, stdout } {
 
 // x29/rbp is stable across expression temporaries. Parameters sit above
 // the saved frame. Locals live below it in slots reclaimed at block exit.
-fn local(slot: u64, store: bool) -> unit needs { native, args, stdout } {
+fn arm_slot(slot: u64, store: bool, reg: u64) -> unit needs { native, args, stdout } {
+    // The first 16 locals fit the signed byte displacement of LDUR/STUR.
+    // Larger displacements require a scratch address in x9.
+    if slot >= 128 {
+        word((if store { 4177527712 } else { 4181722016 }) | mul(sub(slot, 127), 2048) | reg)
+    } else {
+        let index = add(slot, 1);
+        if index <= 16 {
+            let displacement = sub(512, mul(index, 16));
+            word((if store { 4160750496 } else { 4164944800 }) | mul(displacement, 4096) | reg)
+        } else {
+            word(3506439081 | mul(index, 16384));
+            word((if store { 4177527072 } else { 4181721376 }) | reg)
+        }
+    }
+}
+
+fn x64_slot(slot: u64, near: bytes, far: bytes) -> unit needs { native, args, stdout } {
     let param = slot >= 128;
-    let index = if param {
-        sub(slot, 127)
+    let displacement = if param { mul(sub(slot, 126), 8) } else { sub(0, mul(add(slot, 1), 8)) };
+    if (param && slot <= 141) || (!param && slot < 16) {
+        code(near);
+        emit(displacement)
     } else {
-        add(slot, 1)
-    };
+        code(far);
+        word(displacement)
+    }
+}
+
+fn local(slot: u64, store: bool) -> unit needs { native, args, stdout } {
     if arm() {
-        // Parameter slots use scaled positive offsets. The first 16
-        // locals fit the signed byte displacement of LDUR/STUR.
-        if param {
-            word((if store { 4177527712 } else { 4181722016 }) | mul(index, 2048))
-        } else {
-            if index <= 16 {
-                let displacement = sub(512, mul(index, 16));
-                word((if store { 4160750496 } else { 4164944800 }) | mul(displacement, 4096))
-            } else {
-                word(3506439081 | mul(index, 16384));
-                ins("", if store { "200100f9" } else { "200140f9" })
-            }
-        }
+        arm_slot(slot, store, 0)
     } else {
-        let displacement = if param { mul(add(index, 1), 8) } else { sub(0, mul(index, 8)) };
-        if (param && index <= 14) || (!param && index <= 16) {
-            code(if store { "488945" } else { "488b45" });
-            emit(displacement)
-        } else {
-            code(if store { "488985" } else { "488b85" });
-            word(displacement)
-        }
+        if store { x64_slot(slot, "488945", "488985") } else { x64_slot(slot, "488b45", "488b85") }
     }
 }
 
@@ -2150,13 +2154,11 @@ fn loop_start() -> unit needs { native, args, stdout } {
     };
     immediate(0);
     local(index, true);
-    save(6, pc());
+    // Test the limit once for the empty range. The back edge compares
+    // the incremented index directly and never materializes a boolean.
     local(add(index, 1), false);
-    push_value();
-    local(index, false);
-    pop_left();
-    ins("4839c80f92c0480fb6c0", "1f0001ebe0279f9a");
     save(7, condition(false));
+    save(6, pc());
     state(22);
     block()
 }
@@ -2191,7 +2193,18 @@ fn loops(s: u64) -> unit needs { native, args, stdout } {
             local(index, false);
             ins("48ffc0", "00040091");
             local(index, true);
-            jump(f(6), false);
+            if arm() {
+                arm_slot(add(index, 1), false, 1);
+                // CMP x0,x1. A short B.HS skips the full-range branch.
+                code("1f0001eb42000054");
+                jump(f(6), false)
+            } else {
+                x64_slot(add(index, 1), "483b45", "483b85");
+                code("0f82");
+                let site = pc();
+                word(0);
+                link(site, f(6), false)
+            };
             resolve(f(7));
             if f(4) == 1 {
                 local(add(index, 2), false)
