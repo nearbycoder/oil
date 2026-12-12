@@ -348,6 +348,14 @@ selection with `dir_release() -> result needs { fs }`. A lookup or
 release with no active directory returns `err(9)`. Release invalidates
 the selection, even on close failure. No raw descriptor is exposed.
 
+`packed_dir_scan(path_byte, start, capacity) -> result needs { native, fs }`
+lists and selects the same directory in one open. The path is a packed,
+NUL-terminated string. Output uses the same records and byte limits as
+`packed_dir_read`. The path may overlap the output. After `ok(n)`, including
+`ok(0)`, use `packed_file_info_in` to inspect entries and call `dir_release()`
+once. A failed scan retains no new handle. An existing selection gives
+`err(16)` and stays usable. Ignore any partial records on error.
+
 `cwd(start, capacity)` and `read_link(path, start, capacity)` return a
 `result` and require `needs { native, fs }`. They copy the working directory
 or the literal target of a symbolic link to one byte per cell. The

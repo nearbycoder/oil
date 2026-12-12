@@ -27,6 +27,7 @@ def probe(runner, folder):
     data, empty, small = (folder / name for name in ("data", "empty", "small"))
     assert invoke("pin", data, small / "a", folder / "listener",
                   "", ".", "..", "/tmp", "../item", "nested/path") == b""
+    assert invoke("scan", small, small / "a", folder / "missing", empty) == b""
     for name in ("link", "hard", "..test", "...", "λ", "x"*255, "\udcff"):
         for flag in ("follow", "self"):
             assert invoke("child", data, name, flag, data / name) == b""
@@ -124,6 +125,8 @@ def main():
                 ("native", "packed_file_info_in(0,0,true)"),
                 ("fs", "packed_dir_select(0)"),
                 ("native", "packed_dir_select(0)"),
+                ("fs", "packed_dir_scan(0,0,4096)"),
+                ("native", "packed_dir_scan(0,0,4096)"),
                 ("native", "dir_release()"),
                 ("native", 'unix_ms()'),
                 ("native", 'file_info(".",0,true)'),
