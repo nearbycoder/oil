@@ -49,3 +49,8 @@ uncompressed length. `inflate_gzip_prefix` accepts the same arguments and
 uses the embedded-stream result described above. Both verify CRC-32 and
 the uncompressed size, handle optional header CRC, extra fields, names
 and comments, and reject reserved flags. Names are never used as paths.
+
+Use `inflate_gzip_all(src, n, dst, cap, work)` for one or more adjacent
+members without extra padding. It returns the total uncompressed length
+and starts each member with empty history. A later failure invalidates
+the entire result. No member may reuse another's output as a dictionary.

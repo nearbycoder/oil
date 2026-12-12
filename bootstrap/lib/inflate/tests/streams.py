@@ -118,3 +118,22 @@ def gzip_cases():
         changed[index] ^= 128
         yield error(changed, 4 if index in (0, 2, 3) else 5, "gzip")
     yield error(gzip.compress(b"abcd"), 2, "gzip", "small")
+
+
+def member_cases():
+    import gzip
+    one = gzip.compress(b"a")
+    two = gzip.compress(b"bc")
+    empty = gzip.compress(b"")
+    yield success(one + empty + two + empty, b"abc", "members", "small")
+    yield success(empty * 200, b"", "members")
+    yield error(b"", 7, "members")
+    yield error(one + two + one, 2, "members", "small")
+    yield error(one + two[:-1], 7, "members")
+    yield error(one + two[:-1] + b"z", 5, "members")
+    # A fresh member cannot refer back to an earlier member's bytes.
+    bad = one[:10] + b"\x03\x02\x00" + b"\0" * 8
+    yield error(one + bad, 10, "members")
+    parts = [b"abcde" * 20000, bytes(range(256)), b"fruit" * 7777, bytes(47115)]
+    compressed = b"".join(gzip.compress(part, compresslevel=i) for i, part in enumerate(parts))
+    yield success(compressed, gzip.decompress(compressed), "members")

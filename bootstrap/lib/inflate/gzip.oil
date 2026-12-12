@@ -76,3 +76,29 @@ fn inflate_gzip(src: u64, n: u64, dst: u64, cap: u64, work: u64) -> result needs
         err(code) { err(code) }
     }
 }
+
+// Slots 16 and 17 hold the outer cursors across member resets. Each member
+// starts with no history even when it immediately follows another output.
+fn inflate_gzip_all(src: u64, n: u64, dst: u64, cap: u64, work: u64) -> result needs { native } {
+    let status = inf_buffers(src, n, dst, cap, work);
+    if status != 0 { err(status & 7) } else {
+        let b = work / 8;
+        inf_set(b, 16, 0);
+        inf_set(b, 17, 0);
+        inf_set(b, 7, if n == 0 { 7 } else { 0 });
+        while inf_at(b, 16) < n && inf_at(b, 7) == 0 {
+            let used = inf_at(b, 16);
+            let out = inf_at(b, 17);
+            let start = wrap_add(src, used);
+            let target = wrap_add(dst, out);
+            match inflate_gzip_prefix(start, wrap_sub(n, used), target, wrap_sub(cap, out), work) {
+                ok(info) {
+                    inf_set(b, 16, wrap_add(used, inflate_consumed(info)));
+                    inf_set(b, 17, wrap_add(out, inflate_written(info)))
+                }
+                err(code) { inf_fail(b, code) }
+            }
+        };
+        if inf_at(b, 7) == 0 { ok(inf_at(b, 17) & 67108863) } else { err(inf_at(b, 7) & 255) }
+    }
+}
