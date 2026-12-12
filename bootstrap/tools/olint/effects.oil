@@ -4,8 +4,12 @@ fn effect_token(d: u64, j: u64) -> u64 needs { native } {
     wrap_add(get(d, 6), wrap_mul(j, 2))
 }
 
-// Only an unresolved direct call falls back to the pure array operation.
-// A visible function or callback named array_with keeps its own signature.
+// Only unresolved direct calls fall back to the pure array operations.
+// Visible functions and callback parameters keep their own signatures.
+fn native_array_read(i: u64) -> bool needs { native } {
+    role(i) == 1 && target(i) == 0 && is_name(i, "array_get")
+}
+
 fn native_array_update(i: u64) -> bool needs { native } {
     role(i) == 1 && target(i) == 0 && is_name(i, "array_with")
 }
@@ -13,7 +17,9 @@ fn native_array_update(i: u64) -> bool needs { native } {
 fn required(i: u64) -> u64 needs { native } {
     let to = target(i);
     if to != 0 { get(to, 11) } else {
-        if native_array_update(i) { 0 } else { builtin(i) & (effect_bits() | unknown_flag()) }
+        if native_array_read(i) || native_array_update(i) { 0 } else {
+            builtin(i) & (effect_bits() | unknown_flag())
+        }
     }
 }
 

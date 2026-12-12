@@ -326,11 +326,13 @@ limits, runtime arithmetic and bounds that depend on local control flow.
 For [native arrays](../../tests/native-arrays/), the linter treats
 `apply([a, b], f)` as a two-argument call and checks `f` against its
 callback parameter. All elements contribute effects, even for an
-immediate read such as `[read_byte(), 0][1]`. The native
-[`array_with` operation](../../tests/array-with/) adds only the effects
-of its operands. A visible function or callback with that name keeps
-its own signature. Use `oil check` for array lengths, element types and
-constant index bounds.
+immediate read such as `[read_byte(), 0][1]`. Both `array_get(a, i)` and
+[`array_with(a, K, value)`](../../tests/array-with/) add only the effects
+of their operands. A checked read returns a plain `result` even for a
+literal index. With `--must-use`, discarding it as a statement or leaving
+its binding unread gives `discarded-result`. A visible function or callback
+with either name keeps its own signature. Use `oil check` for array
+lengths, element types and constant index bounds.
 
 For [scalar options](../../tests/option/), the linter recognizes
 `option<u64>`, `option<bool>` and `option<bytes>`. It follows declared
@@ -559,7 +561,8 @@ The [indexer's input limits](../oindex/README.md#scope-and-verification)
 apply, including a 2 MiB combined source limit. Hosted extern declarations
 are outside the supported grammar.
 
-Run `bootstrap/tools/olint/verify.sh` to check both generated executables.
+Run `bootstrap/tools/olint/verify.sh` to build a temporary compiler from
+[the current source](../../oil.oil) and check both generated executables.
 Set `QEMU_AARCH64` on Linux x64 or `QEMU_X86_64` on Linux ARM64 to the
 user-mode emulator path for execution and byte comparisons on both CPUs.
 Verification uses Bash, Python 3 and `readelf`. It covers positive and

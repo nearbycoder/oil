@@ -344,6 +344,29 @@ fn main()->unit{
 fn array_with(n:u64)->u64{wrap_add(n,argc())}'''], "--explain", "main")
     assert rows["main"]["chains"]["args"] == ["main", "array_with", "argc"]
 
+    # Both operands of a checked read are eager. The result occupies one
+    # argument before a callback, which can itself be named array_get.
+    rows = roundtrip([b'''fn pick(row:[u64;2],i:u64)->u64{
+    apply([0,1],array_get(array_with([row[0],read(),],1,row[1]),offset(i),),keep)
+}
+fn read()->u64{read_byte()}
+fn offset(i:u64)->u64{wrap_add(i,argc())}
+fn apply(a:[u64;2],r:result,array_get:fn(u64)->u64)->u64{
+    match r{ok(n){array_get(n)}err(e){a[0]}}
+}
+fn keep(n:u64)->u64{n}
+fn main()->unit{print(pick([2,3],0))}'''], "--explain", "main")
+    assert rows["main"]["chains"] == {
+        "native": ["main", "pick", "read", "read_byte"], "stdin": ["main", "pick", "read", "read_byte"],
+        "stdout": ["main", "print"], "args": ["main", "pick", "offset", "argc"]}
+
+    # A private forward declaration changes the arity and effects only in its file.
+    rows = roundtrip([b'''fn main()->unit{let r=fetch(array_get(1));match r{ok(n){print(n)}err(e){print(e)}}}
+private fn array_get(n:u64)->u64{wrap_add(n,argc())}''',
+                      b"fn fetch(i:u64)->result needs{fs}{array_get([10,20],i)}"], "--explain", "main")
+    assert rows["main"]["chains"]["args"] == ["main", "array_get", "argc"]
+    assert rows["fetch"]["excess"] == ["fs"] and rows["fetch"]["inferred"] == []
+
     # A branch inside the initial array must not steal the fold's bindings.
     before = b'''// ovis export update
 const LAST:u64=1;
@@ -354,7 +377,7 @@ fn main()->unit{}'''
     after = before.replace(b"true{0}", b"true{argc()}")
     changes, _, _ = compare([before], [after], 1, compiles=(None, None))
     assert changes["update"]["added"] == ["args"]
-    print("Checked array declarations, nested literals, constant indices and eager updates")
+    print("Checked array declarations, nested literals, constant indices, checked reads and eager updates")
 
 
 def plans():
@@ -843,6 +866,10 @@ def failures():
         (b"fn f()->u64{array_with([1,2],0)[0]}", "call_arity"),
         (b"fn f()->u64{array_with([1,2],0,1,2)[0]}", "call_arity"),
         (b"fn f()->u64{array_with([1,2],0,missing())[1]}", "unknown_call"),
+        (b"fn f()->result{array_get([1,2])}", "call_arity"),
+        (b"fn f()->result{array_get([1,2],0,1)}", "call_arity"),
+        (b"fn f()->result{array_get([1,missing()],0)}", "unknown_call"),
+        (b"fn f()->result{array_get([1,2],missing())}", "unknown_call"),
         (b"record Pair<T>(x:T);fn f(x:Pair)->unit{}", "invalid_record_type"),
         (b"record Pair<T>(x:T);fn f(x:Pair<Unknown>)->unit{}", "unknown_type"),
         (b"fn f()->option<slice>{none}", "unknown_type"),

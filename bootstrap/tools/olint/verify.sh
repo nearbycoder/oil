@@ -11,7 +11,10 @@ trap 'rm -rf "$d"' EXIT
 sources=(tools/oindex/{scan,declarations,links,buffer}.oil tools/olint/{report,options,expressions,flow,builtins,effects,bindings,analysis,main}.oil)
 python3 -B tools/olint/tests/catalogue.py
 python3 -B tools/olint/tests/test_catalogue.py
-cp "seeds/oil-linux-$host" "$d/compiler"
+"seeds/oil-linux-$host" build oil.oil -o "$d/compiler"
+if [[ -n "$emulator" ]]; then
+    "seeds/oil-linux-$host" build oil.oil -o "$d/cross-compiler" --target "linux-$other"
+fi
 "$d/compiler" check "${sources[@]}"
 for cpu in "$host" "$other"; do
     "$d/compiler" build "${sources[@]}" -o "$d/$cpu" --target "linux-$cpu"
@@ -20,7 +23,7 @@ for cpu in "$host" "$other"; do
         exit 1
     fi
     if [[ -n "$emulator" ]]; then
-        "$emulator" "seeds/oil-linux-$other" build "${sources[@]}" -o "$d/cross-$cpu" --target "linux-$cpu"
+        "$emulator" "$d/cross-compiler" build "${sources[@]}" -o "$d/cross-$cpu" --target "linux-$cpu"
         cmp "$d/cross-$cpu" "$d/$cpu"
     fi
 done

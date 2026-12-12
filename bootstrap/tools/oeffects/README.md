@@ -248,7 +248,10 @@ pure caller without granting it filesystem access.
   In `[read_byte(), argc()][1]`, both calls contribute effects.
   [`array_with(a, K, value)`](../../tests/array-with/) counts all effects
   of evaluating `a` and `value`, including the element being replaced.
-  A visible function or callback named `array_with` takes precedence.
+  The checked read `array_get(a, i)` returns a plain `result` and counts
+  all effects of evaluating `a` and `i`. Neither operation needs a
+  capability of its own. A visible function or callback with either
+  name takes precedence.
   An array annotation must have a constant length from 1 through 8.
   Use `oil check` to verify element types and index bounds.
 * [Constants](../../tests/const/) supply values for unsigned bounds.

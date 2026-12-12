@@ -111,7 +111,9 @@ fn check_site(d: u64, i: u64) -> unit needs { native, stdout } {
         if projection_member(i) && (kind != 7 || get(to, 10) != 3) { reject(i, "unknown_call") };
         if kind == 1 && !constructor(i) {
             let arity = if to == 0 {
-                let shape = if native_array_update(i) { 3 } else { primitive_shape(i) };
+                let shape = if native_array_read(i) { 2 } else {
+                    if native_array_update(i) { 3 } else { primitive_shape(i) }
+                };
                 if shape == unknown_flag() || required(i) == unknown_flag() { reject(i, "unknown_call") };
                 shape & 3
             } else { get(to, 4) };

@@ -95,7 +95,8 @@ fn returns_result(i: u64) -> bool needs { native } {
         get(d, 10) == 0 && is_name(get(d, 5), "result")
     } else {
         indirect_parameter(i) == 0 &&
-            (is_name(i, "ok") || is_name(i, "err") || is_name(i, "run") || (builtin(i) & result_flag()) != 0)
+            (is_name(i, "ok") || is_name(i, "err") || is_name(i, "run") ||
+                native_array_read(i) || (builtin(i) & result_flag()) != 0)
     }
 }
 

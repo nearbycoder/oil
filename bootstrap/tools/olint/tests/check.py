@@ -1210,6 +1210,47 @@ fn main()->unit needs{native,stdout,args}{
           [("missing-effect", b"array_with")], strict)
     check(b"fn f()->result{let v=try array_with([1,2],1,3);ok(v[0])}", [("invalid-try", b"try")])
 
+    # A checked read produces a plain result even for a constant index.
+    flags = ("--must-use", "--strict-borrows")
+    for statement, token in [
+        (b"let lost=array_get([1,2],0);", b"lost"),
+        (b"let ignored=array_get([1,2],2);", b"ignored"),
+        (b"let r=array_get([1,2],0);let _copy=(r);", b"_copy"),
+        (b"array_get([1,2],0);", b"array_get"),
+    ]:
+        src = b"fn main()->unit{" + statement + b"}"
+        compiler_check(src, "discarded result (use it on every path or bind with let _discard_REASON)", flags)
+        row, = check(src, [("discarded-result", token)], ("--context", "--must-use"))["diagnostics"]
+        assert "related" not in row
+    check(b"fn main()->unit{let lost=array_get([1,2],0);}", [("unused-result", b"lost")])
+    check(b"fn main()->unit{let _discard_probe=array_get([1,2],0);}", [], strict)
+    source = (b"enum Tag{Flag(bool)}fn f(i:u64)->Tag{match array_get([1,2],i){"
+              b"ok(n){Tag.Flag(n)}err(e){Tag.Flag(e)}}}")
+    rows = check(source, [("variant-payload", b"Flag")] * 2)["diagnostics"]
+    assert all((row["expected"], row["actual"]) == ("bool", "u64") for row in rows)
+
+    # The result occupies one argument between the array and the callback.
+    source = b'''fn pick(a:[u64;2],i:u64)->result{let n=try array_get(a,i);array_get([n,3],0)}
+fn apply(a:[u64;2],r:result,array_get:fn(u64)->u64)->u64{
+    match r{ok(n){array_get(n)}err(e){a[0]}}
+}
+fn keep(n:u64)->u64{n}
+fn main()->unit needs{native,stdin,stdout,args}{
+    let _discard_probe=pick([0,1],0);
+    print(apply([1,2],array_get([read_byte(),4],argc(),),keep))
+}'''
+    compiler_check(source, args=flags)
+    check(source, [], strict)
+    missing = source.replace(b"native,stdin,stdout,args", b"stdout,fs")
+    rows = check(missing, [("unused-effect", b"fs"), ("missing-effect", b"read_byte"),
+                           ("missing-effect", b"argc")], strict)["diagnostics"]
+    assert [row["missing"] for row in rows[1:]] == [["native", "stdin"], ["args"]]
+
+    # A forward declaration supplies its own return type and effects.
+    check(b"fn main()->unit{let ignored=array_get(1);}fn array_get(n:u64)->u64 needs{args}{wrap_add(n,argc())}",
+          [("missing-effect", b"array_get")], strict)
+    check(b"fn f(array_get:fn(u64)->u64)->unit{let ignored=array_get(1);}", [], strict)
+
 
 def records():
     # The reference compiler can also check snippets with no native main.
