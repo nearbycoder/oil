@@ -170,7 +170,7 @@ fn j_query(root: u64) -> unit needs { native, stdout } {
                 if !j_accepts(cell(node), kind) {
                     if (cell(selector) & 8) == 0 {
                         j_flush();
-                        let failed = fault("J408 incompatible value for filter at byte", j_get(selector, 2));
+                        j_diagnostic("J408 incompatible value for filter at byte", j_get(selector, 2))
                     };
                     j_query_pop()
                 } else {

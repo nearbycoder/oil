@@ -26,9 +26,15 @@ fn j_offset() -> u64 needs { native } {
     wrap_add(cell(2), cell(0))
 }
 
+// CLI filter compilation, data errors and standalone scanner checks have
+// distinct exit statuses while sharing diagnostics and byte positions.
+fn j_diagnostic(message: bytes, where: u64) -> unit needs { native } {
+    let ignored = fault_status(message, where, if cell(12222) == 0 { 2 } else { cell(12222) });
+}
+
 fn j_require(valid: bool, message: bytes) -> unit needs { native } {
     if !valid {
-        let ignored = fault(message, j_offset());
+        j_diagnostic(message, j_offset())
     }
 }
 
@@ -134,12 +140,12 @@ fn j_unicode() -> u64 needs { native, stdin } {
         j_require(j_eat(92) && j_eat(117), "J103 expected low surrogate at byte");
         let low = j_hex4();
         if low < 56320 || low > 57343 {
-            let failed = fault("J103 expected low surrogate at byte", wrap_sub(j_offset(), 4));
+            j_diagnostic("J103 expected low surrogate at byte", wrap_sub(j_offset(), 4))
         };
         wrap_add(65536, wrap_add(wrap_mul(high & 1023, 1024), low & 1023))
     } else {
         if high >= 56320 && high <= 57343 {
-            let failed = fault("J104 unexpected low surrogate at byte", start);
+            j_diagnostic("J104 unexpected low surrogate at byte", start)
         };
         high
     }
@@ -279,7 +285,7 @@ fn j_digits() -> unit needs { native, stdin } {
     }
 }
 
-fn j_read_number(first: u64) -> u64 needs { native, stdin } {
+fn j_decimal_text(first: u64) -> u64 needs { native, stdin } {
     let start = j_alloc(1);
     let digit = if first == 45 {
         j_inc(0);
@@ -310,6 +316,11 @@ fn j_read_number(first: u64) -> u64 needs { native, stdin } {
         };
         j_digits()
     };
-    j_primitive_end();
     j_end_text(start)
+}
+
+fn j_read_number(first: u64) -> u64 needs { native, stdin } {
+    let text = j_decimal_text(first);
+    j_primitive_end();
+    text
 }

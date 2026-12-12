@@ -1,0 +1,1050 @@
+// A filter is compiled once into immutable instructions in the arena, before
+// the document reset mark. Paths retain the original streaming projector.
+// Other expressions compose streams of JSON nodes, including the empty stream.
+fn x_path(source: bytes) -> bool needs { native } {
+    j_set(12197, 0);
+    let valid = fold i in range(len(source)) with yes = true {
+        let c = byte_or(source, i, 0);
+        let prev = byte_or(source, wrap_sub(i, 1), 0);
+        if cell(12197) != 0 {
+            if cell(12197) == 2 {
+                j_set(12197, 1)
+            } else {
+                if c == 92 { j_set(12197, 2) };
+                if c == 34 { j_set(12197, 0) }
+            };
+            yes
+        } else {
+            if c == 34 { j_set(12197, 1) };
+            yes && !(c == 46 && prev == 46) && !(prev == 91 && ascii_is_alpha(c))
+                && (ascii_is_alnum(c) || c == 95 || c == 34 || c == 46 || c == 91
+                    || c == 93 || c == 63 || (c == 45 && prev == 91) || j_space(c))
+        }
+    };
+    j_set(12197, 0);
+    while cell(12197) < len(source) && j_space(byte_or(source, cell(12197), 0)) { j_inc(12197) };
+    valid && byte_or(source, cell(12197), 0) == 46
+}
+
+fn x_check(valid: bool) -> unit needs { native } {
+    if !valid { let ignored = fault_status("J702 invalid filter near token", cell(12223), 3); }
+}
+
+// A token holds kind, payload and the next token at this nesting level.
+// The fourth cell links both ends of each matched delimiter.
+fn x_next(p: u64) -> u64 { wrap_add(p, 4) }
+fn x_prev(p: u64) -> u64 { wrap_sub(p, 4) }
+fn x_arg(p: u64) -> u64 needs { native } { j_get(p, 1) }
+fn x_right(p: u64) -> u64 needs { native } { j_get(p, 2) }
+fn x_third(p: u64) -> u64 needs { native } { j_get(p, 3) }
+
+fn x_keyword(name: u64) -> u64 needs { native } {
+    j_set(12200, 65);
+    if j_is(name, "input_filename") || j_is(name, "input_line_number") { j_set(12214, 1) };
+    if j_is(name, "if") { j_set(12200, 300) };
+    if j_is(name, "then") { j_set(12200, 301) };
+    if j_is(name, "elif") { j_set(12200, 302) };
+    if j_is(name, "else") { j_set(12200, 303) };
+    if j_is(name, "end") { j_set(12200, 304) };
+    if j_is(name, "as") { j_set(12200, 305) };
+    if j_is(name, "and") { j_set(12200, 306) };
+    if j_is(name, "or") { j_set(12200, 307) };
+    if j_is(name, "try") { j_set(12200, 308) };
+    if j_is(name, "catch") { j_set(12200, 309) };
+    if j_is(name, "reduce") { j_set(12200, 310) };
+    if j_is(name, "foreach") { j_set(12200, 311) };
+    if j_is(name, "def") { j_set(12200, 312) };
+    cell(12200)
+}
+
+fn x_symbol(c: u64) -> u64 needs { native, stdin } {
+    j_inc(0);
+    j_set(12200, c);
+    if c == 46 && j_eat(46) { j_set(12200, 313) };
+    if c == 47 && j_eat(47) { j_set(12200, 314) };
+    if c == 61 && j_eat(61) { j_set(12200, 315) };
+    if c == 33 && j_eat(61) { j_set(12200, 316) };
+    if c == 62 && j_eat(61) { j_set(12200, 317) };
+    if c == 60 && j_eat(61) { j_set(12200, 318) };
+    if c == 124 && j_eat(61) { j_set(12200, 319) };
+    if c == 43 && j_eat(61) { j_set(12200, 320) };
+    if c == 45 && j_eat(61) { j_set(12200, 321) };
+    if c == 42 && j_eat(61) { j_set(12200, 322) };
+    if c == 47 && cell(12200) == 47 && j_eat(61) { j_set(12200, 323) };
+    cell(12200)
+}
+
+fn x_token(t: u64, first: u64, c: u64) -> unit needs { native, stdin } {
+    j_put(t, 1, 0);
+    j_put(t, 2, x_next(t));
+    j_put(t, 3, 0);
+    if c == 34 {
+        j_set(t, 34);
+        j_put(t, 1, j_string())
+    } else {
+        if ascii_is_digit(c) {
+            j_set(t, 48);
+            j_put(t, 1, j_scalar(3, j_decimal_text(c)))
+        } else {
+            if ascii_is_alpha(c) || c == 95 || c == 36 || c == 64 {
+                if c == 36 || c == 64 { j_inc(0) };
+                let field = t > first && cell(x_prev(t)) == 46 && packed_get(wrap_add(255, cell(0))) == 46;
+                let name = j_bare();
+                j_set(t, if c == 36 || c == 64 { c } else { if field { 65 } else { x_keyword(name) } });
+                j_put(t, 1, name)
+            } else {
+                j_set(t, x_symbol(c))
+            }
+        }
+    };
+    let op = cell(t);
+    if op == 40 || op == 91 || op == 123 || op == 300 {
+        j_put(t, 3, cell(12199));
+        j_set(12199, t)
+    };
+    if op == 41 || op == 93 || op == 125 || op == 304 {
+        let open = cell(12199);
+        x_check(open != 0 && ((op == 41 && cell(open) == 40) || (op == 93 && cell(open) == 91)
+            || (op == 125 && cell(open) == 123) || (op == 304 && cell(open) == 300)));
+        j_set(12199, x_third(open));
+        j_put(open, 2, x_next(t));
+        j_put(open, 3, t);
+        j_put(t, 3, open)
+    }
+}
+
+fn x_find(start: u64, end: u64, a: u64, b: u64) -> u64 needs { native } {
+    j_set(12201, start);
+    while cell(12201) < end && cell(cell(12201)) != a && cell(cell(12201)) != b {
+        j_set(12201, x_right(cell(12201)))
+    };
+    cell(12201)
+}
+
+// Pending instructions carry a token interval and the next work item.
+// Once decoded they hold an opcode and up to four operands. The work list
+// permits nested expressions without recursive calls to the Oil compiler.
+fn x_make(op: u64, a: u64, b: u64, c: u64, d: u64) -> u64 needs { native } {
+    let n = j_alloc(5);
+    j_set(n, op);
+    j_put(n, 1, a);
+    j_put(n, 2, b);
+    j_put(n, 3, c);
+    j_put(n, 4, d);
+    n
+}
+
+fn x_build(start: u64, end: u64) -> u64 needs { native } {
+    x_check(start < end);
+    let n = x_make(0, start, end, cell(12198), 0);
+    j_set(12198, n);
+    n
+}
+
+fn x_optional(start: u64, end: u64) -> u64 needs { native } {
+    if start == end { 0 } else { x_build(start, end) }
+}
+
+fn x_op(n: u64, op: u64, a: u64, b: u64, c: u64) -> unit needs { native } {
+    j_set(n, op);
+    j_put(n, 1, a);
+    j_put(n, 2, b);
+    j_put(n, 3, c)
+}
+
+fn x_rank(op: u64) -> u64 {
+    if op == 124 { 1 } else {
+        if op == 44 { 2 } else {
+            if op == 61 || (op >= 319 && op <= 323) { 3 } else {
+                if op == 314 { 4 } else {
+                    if op == 307 { 5 } else {
+                        if op == 306 { 6 } else {
+                            if op == 60 || op == 62 || (op >= 315 && op <= 318) { 7 } else {
+                                if op == 43 || op == 45 { 8 } else {
+                                    if op == 42 || op == 47 || op == 37 { 9 } else { 100 }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn x_split(start: u64, end: u64) -> u64 needs { native } {
+    j_set(12201, start);
+    j_set(12202, 100);
+    j_set(12203, end);
+    while cell(12201) < end {
+        let token = cell(12201);
+        let op = cell(token);
+        let rank = x_rank(op);
+        let unary = op == 45 && (token == start || x_rank(cell(x_prev(token))) != 100);
+        if !unary && (rank < cell(12202) || (rank < 100 && rank == cell(12202) && rank != 1 && rank != 2 && rank != 4)) {
+            j_set(12202, rank);
+            j_set(12203, token)
+        };
+        j_set(12201, x_right(token))
+    };
+    cell(12203)
+}
+
+fn x_object(n: u64, start: u64, end: u64) -> unit needs { native } {
+    x_op(n, 506, 0, 0, 0);
+    j_set(12204, start);
+    j_set(12205, n);
+    while cell(12204) < end {
+        let key = cell(12204);
+        let comma = x_find(key, end, 44, 44);
+        let colon = x_find(key, comma, 58, 58);
+        let named = cell(key) == 65 || cell(key) == 34 || cell(key) == 36;
+        x_check((named && x_next(key) == colon) || (cell(key) == 40 && x_right(key) == colon));
+        let field = if named { x_make(48, j_scalar(4, x_arg(key)), 0, 0, 0) } else { x_build(key, colon) };
+        let value = if colon < comma {
+            x_build(x_next(colon), comma)
+        } else {
+            x_check(named);
+            if cell(key) == 36 { x_build(key, comma) } else { x_make(501, x_make(46, 0, 0, 0, 0), x_arg(key), 0, 0) }
+        };
+        let entry = x_make(507, 0, field, value, 0);
+        j_put(cell(12205), 1, entry);
+        j_set(12205, entry);
+        j_set(12204, x_next(comma))
+    }
+}
+
+fn x_condition(n: u64, start: u64, end: u64) -> unit needs { native } {
+    let then = x_find(x_next(start), end, 301, 301);
+    x_check(then < end);
+    let other = x_find(x_next(then), end, 302, 303);
+    let no = if other == end { x_make(46, 0, 0, 0, 0) } else {
+        if cell(other) == 302 { x_build(other, end) } else { x_build(x_next(other), end) }
+    };
+    x_op(n, 300, x_build(x_next(start), then), x_build(x_next(then), other), no)
+}
+
+fn x_decode(n: u64, start: u64, end: u64) -> unit needs { native } {
+    let first = cell(start);
+    let last = x_prev(end);
+    let tail = cell(last);
+    let next = x_next(start);
+    let split = if first == 302 { end } else { x_split(start, end) };
+    if split < end {
+        if cell(split) == 124 && split >= wrap_add(start, 12) && cell(x_prev(split)) == 36 && cell(wrap_sub(split, 8)) == 305 {
+            x_op(n, 305, x_build(start, wrap_sub(split, 8)), x_build(x_next(split), end), x_arg(x_prev(split)))
+        } else {
+            x_op(n, cell(split), x_build(start, split), x_build(x_next(split), end), 0)
+        }
+    } else {
+        if first == 308 {
+            let other = x_find(next, end, 309, 309);
+            x_op(n, 308, x_build(next, other), if other < end { x_build(x_next(other), end) } else { 0 }, 0)
+        };
+        if first == 300 && x_right(start) == end { x_condition(n, start, last) };
+        if first == 302 { x_condition(n, start, end) };
+        if cell(n) == 0 && first == 45 { x_op(n, 509, x_build(next, end), 0, 0) };
+        if cell(n) == 0 && tail == 63 {
+            let inner = x_build(start, last);
+            j_put(inner, 4, 1);
+            x_op(n, 308, inner, 0, 0)
+        };
+        if cell(n) == 0 && first == 40 && x_right(start) == end { x_op(n, 508, x_build(next, last), 0, 0) };
+        if cell(n) == 0 && first == 91 && x_right(start) == end { x_op(n, 505, x_optional(next, last), 0, 0) };
+        if cell(n) == 0 && first == 123 && x_right(start) == end { x_object(n, next, last) };
+        if cell(n) == 0 && tail == 93 {
+            let open = x_third(last);
+            let base = x_build(start, open);
+            let value = x_next(open);
+            let colon = x_find(value, last, 58, 58);
+            if colon < last {
+                x_op(n, 504, base, x_optional(value, colon), x_optional(x_next(colon), last))
+            } else {
+                x_op(n, if value == last { 502 } else { 503 }, base, x_optional(value, last), 0)
+            }
+        };
+        if cell(n) == 0 && last > start && (tail == 65 || tail == 34) && cell(x_prev(last)) == 46 {
+            let dot = x_prev(last);
+            x_op(n, 501, x_build(start, if dot == start { last } else { dot }), x_arg(last), 0)
+        };
+        if cell(n) == 0 && first == 65 && next < end && cell(next) == 40 && x_right(next) == end {
+            let args = x_next(next);
+            let semi = x_find(args, last, 59, 59);
+            let second = x_next(semi);
+            let stop = x_find(second, last, 59, 59);
+            x_op(n, 65, x_arg(start), x_build(args, semi), if semi < last { x_build(second, stop) } else { 0 });
+            if stop < last { j_put(n, 4, x_build(x_next(stop), last)) }
+        };
+        if cell(n) == 0 && start == last {
+            if first == 34 { x_op(n, 48, j_scalar(4, x_arg(start)), 0, 0) };
+            if first == 46 || first == 48 || first == 36 || first == 64 || first == 65 || first == 313 {
+                x_op(n, first, x_arg(start), 0, 0)
+            }
+        };
+        x_check(cell(n) != 0)
+    }
+}
+
+fn x_compile(filter: bytes) -> unit needs { native, stdin } {
+    j_set(12197, 0);
+    j_require(len(filter) <= 4096, "J405 filter exceeds 4096 bytes at byte");
+    if x_path(filter) {
+        j_set(12197, 0);
+        j_filter(filter)
+    } else {
+        for i in range(len(filter)) {
+            let copied = packed_set(wrap_add(256, i), byte_or(filter, i, 0));
+        };
+        j_input(false, len(filter));
+        let first = j_alloc(wrap_mul(4, wrap_add(len(filter), 1)));
+        j_set(12206, first);
+        while j_nonspace() != 256 {
+            if j_peek() == 35 {
+                while j_peek() != 256 && j_peek() != 10 { j_inc(0) }
+            } else {
+                x_token(cell(12206), first, j_peek());
+                j_set(12206, x_next(cell(12206)))
+            }
+        };
+        x_check(cell(12199) == 0);
+        j_set(12197, x_build(first, cell(12206)));
+        while cell(12198) != 0 {
+            let node = cell(12198);
+            j_set(12198, x_third(node));
+            j_set(12223, wrap_sub(x_arg(node), first) / 4);
+            x_decode(node, x_arg(node), x_right(node))
+        };
+        j_set(9, cell(4))
+    }
+}
+
+// Integer operators share the signed range of j_int. JSON numbers outside
+// that range still round-trip as exact text and compare by decimal digits.
+fn x_negative(n: u64) -> bool { n > 9223372036854775807 }
+fn x_abs(n: u64) -> u64 { if x_negative(n) { wrap_sub(0, n) } else { n } }
+
+fn x_divide(a: u64, b: u64, negative: bool) -> u64 needs { native } {
+    if b == 0 {
+        0
+    } else {
+        let q = a / b;
+        let r = a % b;
+        if r == 0 {
+            if !negative && x_negative(q) { 0 } else { j_int(if negative { wrap_sub(0, q) } else { q }) }
+        } else {
+            // Decimal division is exact for terminating quotients with up to
+            // sixteen fractional places. Reject overflow rather than wrapping.
+            let prefix = x_arg(j_int(q));
+            let text = j_alloc(1);
+            if negative { j_append(45) };
+            for i in range(cell(prefix)) { j_append(j_get(prefix, wrap_add(i, 1))) };
+            j_append(46);
+            let left = fold i in range(16) with rem = r {
+                if rem == 0 || rem > 1844674407370955161 {
+                    rem
+                } else {
+                    let scaled = wrap_mul(rem, 10);
+                    if b > 0 {
+                        j_append(wrap_add(48, scaled / b));
+                        scaled % b
+                    } else { rem }
+                }
+            };
+            if left != 0 { 0 } else { j_scalar(3, j_end_text(text)) }
+        }
+    }
+}
+
+fn x_arithmetic(op: u64, a: u64, b: u64) -> u64 needs { native } {
+    let negative = x_negative(a) != x_negative(b);
+    let left = x_abs(a);
+    let right = x_abs(b);
+    if op == 43 || op == 45 {
+        let sum = if op == 43 { wrap_add(a, b) } else { wrap_sub(a, b) };
+        if negative == (op == 45) && x_negative(sum) != x_negative(a) { 0 } else { j_int(sum) }
+    } else {
+        if op == 42 {
+            let limit = if negative { 9223372036854775808 } else { 9223372036854775807 };
+            if left == 0 { j_int(0) } else {
+                if left > 0 { if right > limit / left { 0 } else { j_int(wrap_mul(a, b)) } } else { 0 }
+            }
+        } else {
+            if op == 37 {
+                if right > 0 {
+                    let rem = left % right;
+                    j_int(if x_negative(a) { wrap_sub(0, rem) } else { rem })
+                } else { 0 }
+            } else {
+                if op == 47 { x_divide(left, right, negative) } else { 0 }
+            }
+        }
+    }
+}
+
+fn x_members(dest: u64, src: u64) -> unit needs { native } {
+    let unused = fold i in range(x_third(src)) with entry = x_arg(src) {
+        j_attach(dest, if cell(dest) == 6 { x_right(entry) } else { 0 }, x_arg(entry));
+        cell(entry)
+    };
+}
+
+fn x_plus(a: u64, b: u64) -> u64 needs { native } {
+    if cell(a) == 0 || cell(b) == 0 {
+        if cell(a) == 0 { b } else { a }
+    } else {
+        if cell(a) == 4 && cell(b) == 4 {
+            let text = j_alloc(1);
+            for i in range(cell(x_arg(a))) { j_append(j_get(x_arg(a), wrap_add(i, 1))) };
+            for i in range(cell(x_arg(b))) { j_append(j_get(x_arg(b), wrap_add(i, 1))) };
+            j_scalar(4, j_end_text(text))
+        } else {
+            if cell(a) == cell(b) && cell(a) >= 5 {
+                let out = j_empty(cell(a));
+                x_members(out, a);
+                x_members(out, b);
+                out
+            } else {
+                if j_whole(a) && j_whole(b) { x_arithmetic(43, j_integer(a), j_integer(b)) } else { 0 }
+            }
+        }
+    }
+}
+
+fn x_bool(value: bool) -> u64 { if value { 26 } else { 25 } }
+
+fn x_binary(op: u64, a: u64, b: u64) -> u64 needs { native } {
+    if op == 60 || op == 62 || (op >= 315 && op <= 318) {
+        let order = j_cmp(a, b);
+        x_bool((op == 60 && order == 0) || (op == 62 && order == 2)
+            || (op == 315 && order == 1) || (op == 316 && order != 1)
+            || (op == 317 && order != 0) || (op == 318 && order != 2))
+    } else {
+        if op == 306 || op == 307 {
+            x_bool(if op == 306 { cell(a) > 1 && cell(b) > 1 } else { cell(a) > 1 || cell(b) > 1 })
+        } else {
+            if op == 43 { x_plus(a, b) } else {
+                if j_whole(a) && j_whole(b) { x_arithmetic(op, j_integer(a), j_integer(b)) } else { 0 }
+            }
+        }
+    }
+}
+
+fn x_field(node: u64, name: u64) -> u64 needs { native } {
+    if cell(node) == 0 || cell(node) == 6 {
+        let child = j_lookup(node, name);
+        if child == 0 { 24 } else { child }
+    } else {
+        0
+    }
+}
+
+fn x_at(node: u64, index: u64) -> u64 needs { native } {
+    if cell(node) == 0 {
+        24
+    } else {
+        if cell(index) == 4 {
+            x_field(node, x_arg(index))
+        } else {
+            if cell(node) == 5 && j_whole(index) {
+                let i = j_integer(index);
+                let actual = if x_negative(i) { wrap_add(x_third(node), i) } else { i };
+                if actual >= x_third(node) {
+                    24
+                } else {
+                    let item = fold k in range(actual) with at = x_arg(node) { cell(at) };
+                    x_arg(item)
+                }
+            } else {
+                0
+            }
+        }
+    }
+}
+
+fn x_bound(index: u64, size: u64, fallback: u64) -> u64 needs { native } {
+    if index == 0 || cell(index) == 0 { fallback } else {
+        let n = j_integer(index);
+        if x_negative(n) { sat_sub(size, x_abs(n)) } else { if n > size { size } else { n } }
+    }
+}
+
+fn x_slice(input: u64, first: u64, last: u64) -> u64 needs { native } {
+    if (first != 0 && cell(first) != 0 && !j_whole(first))
+        || (last != 0 && cell(last) != 0 && !j_whole(last)) {
+        0
+    } else {
+        if cell(input) == 5 {
+            let size = x_third(input);
+            let begin = x_bound(first, size, 0);
+            let stop = x_bound(last, size, size);
+            let out = j_empty(5);
+            let unused = fold i in range(stop) with item = x_arg(input) {
+                if i >= begin { j_attach(out, 0, x_arg(item)) };
+                cell(item)
+            };
+            out
+        } else {
+            if cell(input) == 4 {
+                let src = x_arg(input);
+                let size = fold i in range(cell(src)) with count = 0 {
+                    if (j_get(src, wrap_add(i, 1)) & 192) == 128 { count } else { wrap_add(count, 1) }
+                };
+                let begin = x_bound(first, size, 0);
+                let stop = x_bound(last, size, size);
+                let text = j_alloc(1);
+                let unused = fold i in range(cell(src)) with count = 0 {
+                    let c = j_get(src, wrap_add(i, 1));
+                    let next = if (c & 192) == 128 { count } else { wrap_add(count, 1) };
+                    if next > begin && next <= stop { j_append(c) };
+                    next
+                };
+                j_scalar(4, j_end_text(text))
+            } else {
+                if cell(input) == 0 { 24 } else { 0 }
+            }
+        }
+    }
+}
+
+// A frame stores parent, instruction, input, lexical environment, output
+// stream, resume state and eight private scratch words. The VM has an
+// explicit bounded stack. It never recurses through the native call stack.
+fn x_push(instruction: u64, input: u64, env: u64) -> unit needs { native } {
+    j_require(cell(12210) < 1024, "J701 expression depth exceeded at byte");
+    j_inc(12210);
+    let frame = j_alloc(14);
+    j_set(frame, cell(12207));
+    j_put(frame, 1, instruction);
+    j_put(frame, 2, input);
+    j_put(frame, 3, env);
+    j_put(frame, 4, j_empty(5));
+    for i in range(9) { j_put(frame, 5 + i, 0) };
+    j_set(12207, frame)
+}
+
+fn x_eval(f: u64, child: u64, input: u64, state: u64) -> unit needs { native } {
+    j_put(f, 5, state);
+    x_push(child, input, x_third(f))
+}
+
+fn x_first(stream: u64) -> u64 needs { native } {
+    if x_arg(stream) == 0 { 0 } else { x_arg(x_arg(stream)) }
+}
+
+fn x_error(message: bytes) -> unit needs { native } {
+    if cell(12209) == 0 { j_set(12209, j_scalar(4, j_text(message))) }
+}
+
+// Stream entries carry their input source and line. This preserves metadata
+// through a subsequent pipe even when several input files have been read.
+fn x_emit(f: u64, node: u64) -> unit needs { native } {
+    if node == 0 {
+        x_error("invalid filter input")
+    } else {
+        if node != 1 {
+            let entry = j_link(j_get(f, 4), node, 4);
+            j_put(entry, 2, cell(12211));
+            j_put(entry, 3, cell(12212))
+        }
+    }
+}
+
+fn x_splice(f: u64, stream: u64) -> unit needs { native } {
+    let out = j_get(f, 4);
+    if x_arg(stream) != 0 {
+        if x_arg(out) == 0 {
+            j_put(out, 1, x_arg(stream))
+        } else {
+            j_set(x_right(out), x_arg(stream))
+        };
+        j_put(out, 2, x_right(stream));
+        j_put(out, 3, wrap_add(x_third(out), x_third(stream)))
+    }
+}
+
+fn x_bind(env: u64, name: u64, value: u64) -> u64 needs { native } {
+    x_make(env, name, value, 0, 0)
+}
+
+fn x_var(env: u64, name: u64) -> u64 needs { native } {
+    j_set(12218, env);
+    while cell(12218) != 0 && !j_text_equal(name, x_arg(cell(12218))) {
+        j_set(12218, cell(cell(12218)))
+    };
+    if cell(12218) == 0 { j_variable(name) } else { x_right(cell(12218)) }
+}
+
+fn x_origin() -> unit needs { native, args } {
+    if cell(12214) != 0 {
+        j_set(12211, j_scalar(4, j_text(j_source_name())));
+        j_set(12212, j_int(wrap_add(cell(12082), if (cell(8) & 32) != 0 { 0 } else { 1 })))
+    }
+}
+
+fn x_read() -> u64 needs { native, stdin, fs, args } {
+    let raw = (cell(8) & 32) != 0;
+    j_set(12213, 0);
+    while cell(12213) == 0 {
+        if (if raw { j_peek() } else { j_nonspace() }) == 256 {
+            if !j_source() { j_set(12213, 1) }
+        } else {
+            let node = if raw { j_raw_line() } else { j_read(cell(4)) };
+            x_origin();
+            j_set(12213, node)
+        }
+    };
+    if cell(12213) == 1 { 0 } else { cell(12213) }
+}
+
+fn x_add(input: u64) -> u64 needs { native } {
+    if cell(input) < 5 { 0 } else {
+        j_set(12215, x_arg(input));
+        fold i in range(x_third(input)) with sum = 24 {
+            let item = cell(12215);
+            j_set(12215, cell(item));
+            if sum == 0 { 0 } else { x_plus(sum, x_arg(item)) }
+        }
+    }
+}
+
+fn x_basic(f: u64, name: u64, input: u64, a: u64, b: u64) -> unit needs { native, stdin, stdout, fs, args } {
+    j_set(12217, 0);
+    if a == 0 && b == 0 {
+        if j_is(name, "true") { j_set(12217, 26) };
+        if j_is(name, "false") { j_set(12217, 25) };
+        if j_is(name, "null") { j_set(12217, 24) };
+        if j_is(name, "add") { j_set(12217, x_add(input)) };
+        if j_is(name, "input") {
+            let node = x_read();
+            if node == 0 { x_error("break") };
+            j_set(12217, node)
+        };
+        if j_is(name, "inputs") {
+            j_set(12219, x_read());
+            while cell(12219) != 0 {
+                x_emit(f, cell(12219));
+                j_set(12219, x_read())
+            };
+            j_set(12217, 1)
+        };
+        if j_is(name, "input_filename") { j_set(12217, if cell(12211) == 0 { 24 } else { cell(12211) }) };
+        if j_is(name, "input_line_number") { j_set(12217, if cell(12212) == 0 { j_int(0) } else { cell(12212) }) };
+        if j_is(name, "halt") { j_flush(); process_exit(0) }
+    };
+    if j_is(name, "error") {
+        let value = if a == 0 { input } else { a };
+        if cell(value) > 0 { j_set(12209, value) };
+        j_set(12217, 1)
+    };
+    if j_is(name, "halt_error") {
+        j_flush();
+        process_exit(if a == 0 { 5 } else { j_integer(a) })
+    };
+    if cell(12217) == 0 {
+        j_set(12217, j_builtin(name, input, a, b))
+    };
+    x_emit(f, cell(12217))
+}
+
+// sort_by and friends evaluate a key filter once per input. Include the
+// insertion index as the second element so ties never compare the payload.
+fn x_ordered(name: u64, rows: u64) -> u64 needs { native } {
+    let count = x_third(rows);
+    let sorted = jb_sorted(jb_vector(rows), count);
+    let out = j_empty(5);
+    let grouped = j_is(name, "group_by");
+    let unique = j_is(name, "unique_by");
+    j_set(12220, 0);
+    j_set(12221, 0);
+    for i in range(count) {
+        let row = j_get(sorted, i);
+        let key = x_first(row);
+        let value = x_arg(x_right(row));
+        let fresh = i == 0 || j_cmp(key, cell(12220)) != 1;
+        if grouped {
+            if fresh {
+                j_set(12221, j_empty(5));
+                j_attach(out, 0, cell(12221))
+            };
+            j_attach(cell(12221), 0, value)
+        } else {
+            if !unique || fresh { j_attach(out, 0, value) }
+        };
+        j_set(12220, key)
+    };
+    if j_is(name, "min_by") || j_is(name, "max_by") {
+        if count == 0 { 24 } else { x_arg(if j_is(name, "min_by") { x_arg(out) } else { x_right(out) }) }
+    } else {
+        out
+    }
+}
+
+fn x_map(f: u64, name: u64, input: u64, filter: u64, state: u64) -> unit needs { native } {
+    let flat = j_is(name, "map");
+    let preserve = j_is(name, "map_values");
+    if cell(input) < 5 || (cell(input) != 5 && !flat && !preserve) {
+        x_error("cannot iterate over value")
+    } else {
+        if state == 0 {
+            j_put(f, 6, x_arg(input));
+            j_put(f, 7, j_empty(if preserve { cell(input) } else { 5 }))
+        } else {
+            let stream = cell(12208);
+            let current = j_get(f, 6);
+            let out = j_get(f, 7);
+            if flat {
+                x_members(out, stream)
+            } else {
+                if preserve {
+                    let value = x_first(stream);
+                    if value != 0 { j_attach(out, if cell(input) == 6 { x_right(current) } else { 0 }, value) }
+                } else {
+                    let row = j_empty(5);
+                    j_attach(row, 0, stream);
+                    j_attach(row, 0, j_int(x_third(out)));
+                    j_attach(row, 0, x_arg(current));
+                    j_attach(out, 0, row)
+                }
+            };
+            j_put(f, 6, cell(current))
+        };
+        let next = j_get(f, 6);
+        if next == 0 {
+            let out = j_get(f, 7);
+            x_emit(f, if flat || preserve { out } else { x_ordered(name, out) })
+        } else {
+            x_eval(f, filter, x_arg(next), 1)
+        }
+    }
+}
+
+fn x_every(f: u64, any: bool, input: u64, a: u64, b: u64, state: u64) -> unit needs { native } {
+    if state == 0 && b != 0 {
+        x_eval(f, a, input, 1)
+    } else {
+        if state == 0 || state == 1 {
+            if state == 0 && cell(input) < 5 {
+                x_error("expected array or object")
+            } else {
+                j_put(f, 6, x_arg(if state == 0 { input } else { cell(12208) }))
+            }
+        } else {
+            let stream = cell(12208);
+            let tail = fold i in range(x_third(stream)) with at = x_arg(stream) {
+                if (cell(x_arg(at)) > 1) == any { j_put(f, 7, 1) };
+                cell(at)
+            };
+            j_put(f, 6, cell(j_get(f, 6)))
+        };
+        if j_get(f, 7) == 1 || j_get(f, 6) == 0 {
+            x_emit(f, x_bool((j_get(f, 7) == 1) == any))
+        } else {
+            x_eval(f, if b == 0 { a } else { b }, x_arg(j_get(f, 6)), 2)
+        }
+    }
+}
+
+fn x_range(f: u64, first: u64, last: u64) -> unit needs { native } {
+    if !j_whole(first) || (last != 0 && !j_whole(last)) {
+        x_error("expected integer range")
+    } else {
+        let start = if last == 0 { 0 } else { j_integer(first) };
+        let stop = if last == 0 { j_integer(first) } else { j_integer(last) };
+        if (start ^ 9223372036854775808) < (stop ^ 9223372036854775808) {
+            for i in range(wrap_sub(stop, start)) { x_emit(f, j_int(wrap_add(start, i))) }
+        }
+    }
+}
+
+fn x_getpath(input: u64, keys: u64) -> u64 needs { native } {
+    if cell(keys) != 5 { 0 } else {
+        j_set(12220, x_arg(keys));
+        fold i in range(x_third(keys)) with node = input {
+            let key = cell(12220);
+            j_set(12220, cell(key));
+            if node == 0 { 0 } else { x_at(node, x_arg(key)) }
+        }
+    }
+}
+
+fn x_call(f: u64, code: u64, input: u64, state: u64) -> unit needs { native, stdin, stdout, fs, args } {
+    let name = x_arg(code);
+    let a = x_right(code);
+    let b = x_third(code);
+    if a != 0 && (j_is(name, "map") || j_is(name, "map_values") || j_is(name, "group_by")
+            || j_is(name, "sort_by") || j_is(name, "unique_by") || j_is(name, "min_by") || j_is(name, "max_by")) {
+        x_map(f, name, input, a, state)
+    } else {
+        if a != 0 && (j_is(name, "all") || j_is(name, "any")) {
+            x_every(f, j_is(name, "any"), input, a, b, state)
+        } else {
+            if state == 0 && a != 0 {
+                x_eval(f, a, input, 1)
+            } else {
+                if state == 1 && b != 0 {
+                    j_put(f, 6, x_first(cell(12208)));
+                    x_eval(f, b, input, 2)
+                } else {
+                    let first = if a == 0 { 0 } else { if b == 0 { x_first(cell(12208)) } else { j_get(f, 6) } };
+                    let second = if b == 0 { 0 } else { x_first(cell(12208)) };
+                    if j_is(name, "select") && a != 0 {
+                        let stream = cell(12208);
+                        let unused = fold i in range(x_third(stream)) with at = x_arg(stream) {
+                            if cell(x_arg(at)) > 1 { x_emit(f, input) };
+                            cell(at)
+                        };
+                    } else {
+                        if j_is(name, "range") && a != 0 {
+                            x_range(f, first, second)
+                        } else {
+                            if j_is(name, "getpath") && first != 0 {
+                                x_emit(f, x_getpath(input, first))
+                            } else {
+                                if j_is(name, "limit") && b != 0 && j_whole(first) {
+                                    let stream = cell(12208);
+                                    let limit = j_integer(first);
+                                    let unused = fold i in range(x_third(stream)) with at = x_arg(stream) {
+                                        if i < limit { x_emit(f, x_arg(at)) };
+                                        cell(at)
+                                    };
+                                } else {
+                                    if (a == 0 || first != 0) && (b == 0 || second != 0) {
+                                        x_basic(f, name, input, first, second)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn x_object_step(f: u64, code: u64, input: u64, state: u64) -> unit needs { native } {
+    if state == 0 {
+        let initial = j_empty(5);
+        j_attach(initial, 0, j_empty(6));
+        j_put(f, 6, initial);
+        j_put(f, 7, x_arg(code))
+    };
+    if state == 1 {
+        j_put(f, 8, cell(12208));
+        x_eval(f, x_third(j_get(f, 7)), input, 2)
+    } else {
+        if state == 2 {
+            let objects = j_get(f, 6);
+            let keys = j_get(f, 8);
+            let values = cell(12208);
+            let product = j_empty(5);
+            let unused = fold i in range(x_third(objects)) with obj = x_arg(objects) {
+                let fields = fold k in range(x_third(keys)) with key = x_arg(keys) {
+                    if cell(x_arg(key)) != 4 {
+                        x_error("object key must be a string")
+                    } else {
+                        let pairs = fold v in range(x_third(values)) with value = x_arg(values) {
+                            let member = j_empty(6);
+                            x_members(member, x_arg(obj));
+                            j_attach(member, x_arg(x_arg(key)), x_arg(value));
+                            j_attach(product, 0, member);
+                            cell(value)
+                        };
+                    };
+                    cell(key)
+                };
+                cell(obj)
+            };
+            j_put(f, 6, product);
+            j_put(f, 7, x_arg(j_get(f, 7)))
+        };
+        let field = j_get(f, 7);
+        if field == 0 {
+            let objects = j_get(f, 6);
+            let unused = fold i in range(x_third(objects)) with obj = x_arg(objects) {
+                x_emit(f, x_arg(obj));
+                cell(obj)
+            };
+        } else {
+            x_eval(f, x_right(field), input, 1)
+        }
+    }
+}
+
+fn x_pipe(f: u64, code: u64, input: u64, state: u64) -> unit needs { native } {
+    if state == 1 {
+        j_put(f, 6, x_arg(cell(12208)))
+    } else {
+        x_splice(f, cell(12208));
+        j_put(f, 6, cell(j_get(f, 6)))
+    };
+    let current = j_get(f, 6);
+    if current != 0 {
+        let value = x_arg(current);
+        j_set(12211, x_right(current));
+        j_set(12212, x_third(current));
+        if cell(code) == 305 {
+            j_put(f, 5, 2);
+            x_push(x_right(code), input, x_bind(x_third(f), x_third(code), value))
+        } else {
+            x_eval(f, x_right(code), value, 2)
+        }
+    }
+}
+
+fn x_access(f: u64, code: u64, stream: u64, args: u64, stop: u64) -> unit needs { native } {
+    let op = cell(code);
+    let optional = j_get(code, 4) == 1;
+    let unused = fold i in range(x_third(stream)) with current = x_arg(stream) {
+        let value = x_arg(current);
+        if op == 501 && (!optional || cell(value) == 6 || cell(value) == 0) { x_emit(f, x_field(value, x_right(code))) };
+        if op == 502 {
+            if cell(value) >= 5 {
+                let values = fold j in range(x_third(value)) with at = x_arg(value) {
+                    x_emit(f, x_arg(at));
+                    cell(at)
+                };
+            } else { if !optional { x_error("cannot iterate over value") } }
+        };
+        if op == 503 {
+            let indexes = fold j in range(x_third(args)) with at = x_arg(args) {
+                let item = x_at(value, x_arg(at));
+                if item != 0 || !optional { x_emit(f, item) };
+                cell(at)
+            };
+        };
+        if op == 504 { x_emit(f, x_slice(value, args, stop)) };
+        cell(current)
+    };
+}
+
+fn x_cross(f: u64, op: u64, left: u64, right: u64) -> unit needs { native } {
+    let unused = fold i in range(x_third(right)) with y = x_arg(right) {
+        let pairs = fold j in range(x_third(left)) with x = x_arg(left) {
+            x_emit(f, x_binary(op, x_arg(x), x_arg(y)));
+            cell(x)
+        };
+        cell(y)
+    };
+}
+
+fn x_resume(f: u64, code: u64, input: u64, state: u64) -> unit needs { native, stdout } {
+    let op = cell(code);
+    let stream = cell(12208);
+    if op == 505 { x_emit(f, stream) };
+    if op == 508 || op == 308 { x_splice(f, stream) };
+    if op == 501 || op == 502 { x_access(f, code, stream, 0, 0) };
+    if op == 509 {
+        let unused = fold i in range(x_third(stream)) with current = x_arg(stream) {
+            let node = x_arg(current);
+            x_emit(f, if j_whole(node) { x_arithmetic(45, 0, j_integer(node)) } else { 0 });
+            cell(current)
+        };
+    };
+    if op == 124 || op == 305 { x_pipe(f, code, input, state) };
+    if op == 44 {
+        if cell(f) == 0 {
+            let tail = fold i in range(x_third(stream)) with current = x_arg(stream) {
+                j_output(x_arg(current));
+                cell(current)
+            };
+            j_flush()
+        } else {
+            x_splice(f, stream)
+        };
+        if state == 1 { x_eval(f, x_right(code), input, 2) }
+    };
+    if op == 300 {
+        if state == 1 {
+            let condition = x_first(stream);
+            if condition != 0 { x_eval(f, if cell(condition) > 1 { x_right(code) } else { x_third(code) }, input, 2) }
+        } else { x_splice(f, stream) }
+    };
+    if op == 314 {
+        if state == 1 {
+            let unused = fold i in range(x_third(stream)) with at = x_arg(stream) {
+                if cell(x_arg(at)) > 1 { x_emit(f, x_arg(at)) };
+                cell(at)
+            };
+            if x_third(j_get(f, 4)) == 0 { x_eval(f, x_right(code), input, 2) }
+        } else { x_splice(f, stream) }
+    };
+    if op == 504 {
+        if state == 1 { j_put(f, 6, stream) };
+        if state == 2 { j_put(f, 7, x_first(stream)) };
+        if state == 1 && x_right(code) != 0 {
+            x_eval(f, x_right(code), input, 2)
+        } else {
+            if state != 3 && x_third(code) != 0 {
+                x_eval(f, x_third(code), input, 3)
+            } else {
+                x_access(f, code, j_get(f, 6), j_get(f, 7), if state == 3 { x_first(stream) } else { 0 })
+            }
+        }
+    };
+    if op == 503 || (x_rank(op) < 100 && op != 124 && op != 44 && op != 314) {
+        if state == 1 {
+            let value = x_first(stream);
+            if x_third(stream) == 1 && ((op == 306 && cell(value) <= 1) || (op == 307 && cell(value) > 1)) {
+                x_emit(f, x_bool(op == 307))
+            } else {
+                j_put(f, 6, stream);
+                x_eval(f, x_right(code), input, 2)
+            }
+        } else {
+            if op == 503 { x_access(f, code, j_get(f, 6), stream, 0) } else { x_cross(f, op, j_get(f, 6), stream) }
+        }
+    }
+}
+
+fn x_step(f: u64) -> unit needs { native, stdin, stdout, fs, args } {
+    let code = x_arg(f);
+    let op = cell(code);
+    let input = x_right(f);
+    let state = j_get(f, 5);
+    if cell(12209) != 0 {
+        if op == 308 && state == 1 {
+            let error = cell(12209);
+            j_set(12209, 0);
+            if x_right(code) != 0 { x_eval(f, x_right(code), error, 2) }
+        }
+    } else {
+        if op == 65 || op == 64 { x_call(f, code, input, state) };
+        if op == 506 { x_object_step(f, code, input, state) };
+        if op == 46 { x_emit(f, input) };
+        if op == 48 { x_emit(f, x_arg(code)) };
+        if op == 36 {
+            let variable = x_var(x_third(f), x_arg(code));
+            if variable == 0 { let ignored = fault_status("J703 unbound variable in filter at byte", j_offset(), 3); };
+            x_emit(f, variable)
+        };
+        if op == 505 && x_arg(code) == 0 { x_emit(f, j_empty(5)) };
+        if op == 313 { x_error("recursive descent unavailable") };
+        if op != 46 && op != 48 && op != 36 && op != 64 && op != 65 && op != 506
+                && op != 313 && !(op == 505 && x_arg(code) == 0) {
+            if state == 0 { x_eval(f, x_arg(code), input, 1) } else { x_resume(f, code, input, state) }
+        }
+    };
+    if cell(12207) == f {
+        j_set(12208, j_get(f, 4));
+        j_set(12207, cell(f));
+        j_set(12210, wrap_sub(cell(12210), 1))
+    }
+}
+
+fn x_query(input: u64) -> unit needs { native, stdin, stdout, fs, args } {
+    if cell(12197) == 0 {
+        j_query(input)
+    } else {
+        j_set(12209, 0);
+        if cell(12084) != 0 { x_origin() };
+        x_push(cell(12197), input, 0);
+        while cell(12207) != 0 { x_step(cell(12207)) };
+        let stream = cell(12208);
+        let unused = fold i in range(x_third(stream)) with entry = x_arg(stream) {
+            j_output(x_arg(entry));
+            cell(entry)
+        };
+        j_flush();
+        j_set(12216, if cell(12209) == 0 { 0 } else { 5 })
+    }
+}

@@ -152,7 +152,7 @@ fn j_batch() -> unit needs { native, stdin, stdout } {
     j_send_batch()
 }
 
-fn j_process() -> unit needs { native, stdin, stdout } {
+fn j_process() -> unit needs { native, stdin, stdout, fs, args } {
     j_spaces();
     let simple = (cell(8) & 4609) == 1 && cell(7) != 0 && cell(16) == cell(7);
     while j_peek() != 256 {
@@ -163,7 +163,7 @@ fn j_process() -> unit needs { native, stdin, stdout } {
                 j_set(20, 0)
             };
             let root = j_read(cell(9));
-            j_query(root);
+            x_query(root);
             j_source_status();
             if cell(30) == 0 { j_finish_sample() }
         };
@@ -173,19 +173,22 @@ fn j_process() -> unit needs { native, stdin, stdout } {
 
 fn main() -> unit needs { args, fs, native, stdin, stdout } {
     j_init();
-    j_filter(j_cli());
+    let filter = j_cli();
+    j_set(12222, 3);
+    x_compile(filter);
+    j_set(12222, 5);
     let flags = cell(8);
     if (flags & 128) != 0 {
-        j_query(24)
+        x_query(24)
     } else {
         if (flags & 64) != 0 {
-            j_query(j_collect())
+            x_query(j_collect())
         } else {
             while j_source() {
                 if (flags & 32) != 0 {
                     while j_peek() != 256 {
                         j_set(4, cell(9));
-                        j_query(j_raw_line());
+                        x_query(j_raw_line());
                         j_source_status()
                     }
                 } else {
@@ -195,5 +198,6 @@ fn main() -> unit needs { args, fs, native, stdin, stdout } {
         }
     };
     j_source_status();
+    if cell(12216) != 0 { process_exit(cell(12216)) };
     if (flags & 16) != 0 { process_exit(cell(14)) }
 }

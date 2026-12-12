@@ -18,7 +18,10 @@ def execute(program, data, *args, error=None):
         [*RUNNER, OUT / f"{program}-{ARCH}", *args], input=data,
         capture_output=True, timeout=30, env=ENV,
     )
-    assert run.returncode == (2 if error else 0), (args, data[:80], run)
+    status = 2 if error else 0
+    if error and program == "ojq" and not error.startswith("J6"):
+        status = 3 if error.startswith("J4") and not error.startswith("J408") else 5
+    assert run.returncode == status, (args, data[:80], run)
     expected = b"" if not error else (error + "\n").encode()
     assert run.stderr == expected, (args, data[:80], expected, run.stderr)
     return run.stdout
@@ -285,15 +288,71 @@ def test_cli():
     print(f"{ARCH}: raw/compact projections, keys, iteration, files and exit statuses match jq")
 
 
+def test_expressions():
+    rng = random.Random(7931)
+    rows = [
+        {
+            "id": i, "name": rng.choice(["Ada", "佐藤", "B", "🛢", "Oil", "🌿"]),
+            "group": rng.randrange(8), "points": rng.randrange(-50, 51),
+            "ok": rng.choice([True, False, None]), "tags": list(range(i % 7)),
+        }
+        for i in range(100)
+    ]
+    rows_data = json.dumps(rows).encode()
+    checks = [
+        ".[] | .name", ".[] | .name | length", "[.[1].name, .[-1].group, .[length]]",
+        "[.[] | {id, status: (.ok // false), amount: (.points + 100)}]",
+        "map(select(.ok)) | map(.name)", "map(.points) | add",
+        "map({id, value: (.points * 5 - 2), pos: (.points > 0)})",
+        "map(if .ok == null then 0 elif .ok then .id else -.id end)",
+        ".[] | select(.id > 40 and (.ok or .points > 5)) | [.name,.points]",
+        "map([.id, -.points, .tags[:1], .tags[1:-1], .tags[-2:]])",
+        "map(.name[:1])", "map(.name[-1:])", "map(.name | [length, utf8bytelength])",
+        "map(. as $r | .tags[] | {id: $r.id, tag: .})",
+        ". as $rows | [range(0; length) as $i | $rows[$i].id]",
+        "map(.id) | reverse | .[3:20]", "map_values(select(.ok) | .id)",
+        "[.[] | (.id, .points) | select(. >= 30)]", ".[] | .tags | [.[], length]",
+        "[.[] | .name, .tags[]]", "[.[0].id, .[1].id] | .[]",
+        ".[] | select(any(.tags[]; . > 2)) | .name",
+        ".[] | select(all(.tags[]; . > -1)) | .id",
+        "group_by(.group) | map({id: .[0].group, total: (map(.points) | add), count: length})",
+        "sort_by(-.points, .id) | map(.name)", "unique_by(.group) | map(.id)",
+        "max_by(.points) | .id", "min_by(.group) | .id",
+        "map(.name) | unique | join(\", \")",
+        ".[] | {name, counts: .tags[].k?}", "map(.tags[]? | type)",
+        "map(.name as $key | {($key):.id})", "map(.tags | [.[0], .[-2], .[10]])",
+        "map(.id | if . % 3 == 0 then 2 else 1 end)", "[limit(10; .[] | .name)]",
+        ".[0] | [getpath([\"name\"]), getpath([\"tags\", 0])]",
+    ]
+    for query in checks:
+        compare(rows_data, "-c", query)
+    for query in ("[input, [inputs]]", "[inputs | . * 2]", "input as $first | [inputs | . - $first]"):
+        compare(b"2 9 12 300 1", "-nc", query)
+    compare(b'{"x":{"y":1}}', "-c", ".x|.y")
+    compare(b'[{"n":"32"},{"n":"oops"},{"n":21}]', "-c",
+            "map(. as $row | try (.n | tonumber) catch {invalid:$row.n})")
+    compare(b'[1,2,3]', "-c", "[.[] | if . == 2 then . else empty end]")
+    compare(b'null', "-c", "[1+2*3, 4-1, 45/2, -5%2, -3 * -4, 6 * (2 + 3)]")
+    compare(b'{"x":1,"y":false}', "-c", ". as $root | [$root.x, $root.y, $root.z]")
+    compare(b'1 2 3', "-c", ". as $n | [$n, $n + 1, $n * $n]")
+    compare(b'[{"tags":["A"]},{},{"tags":["c"]}]', "-c", "[.[].tags[]? | ascii_downcase]")
+    compare(b'[]', "-c", "[.[] | select(.)]")
+    compare(b'{}', "-c", "[.missing?, .missing // 2, (.missing | .nested)]")
+    compare(b'{"n":3}', "-nc", "[input, (try input catch {reason:.})]")
+    compare(b'null', "-ne", "false, halt, true")
+    for invalid in (". +", "(.missing", "{a:1, b = 2}", "[1,2}", "map("):
+        run = subprocess.run([*RUNNER, OUT / f"ojq-{ARCH}", "-n", invalid], capture_output=True, timeout=5)
+        assert run.returncode == 3 and not run.stdout, (invalid, run)
+    print(f"{ARCH}: expressions, pipelines, bindings, collection operators and invalid programs passed")
+
+
 def test_cli_errors():
     errors = [
-        (b"null", ["name"], "J406 expected dot at byte 0"),
         (b"null", ["." + "a" * 4096], "J405 filter exceeds 4096 bytes at byte 0"),
         (b"null", ["." + "[0]" * 257], "J404 too many selectors at byte 769"),
         (b"null", [".bad."], "J401 expected field name at byte 5"),
         (b"null", [".[-]"], "J402 expected array index at byte 3"),
         (b"null", [".[0"], "J403 expected closing bracket at byte 3"),
-        (b"null", [".x|.y"], "J407 expected dot or bracket at byte 2"),
         (b"1", [".x"], "J408 incompatible value for filter at byte 1"),
         (b"[]", [".x"], "J408 incompatible value for filter at byte 1"),
         (br'"\u0000"', ["--raw-output0", "."], "J501 raw output contains NUL at byte 8"),
@@ -447,7 +506,7 @@ def test_packed_rejection():
     for bad in invalid:
         slow = subprocess.run([*RUNNER, OUT / f"ojq-{ARCH}", "-r", ".x"], input=bad,
                               capture_output=True, timeout=10)
-        assert slow.returncode == 2 and not slow.stdout, (bad, slow)
+        assert slow.returncode == 5 and not slow.stdout, (bad, slow)
         message, offset = slow.stderr.decode().strip().rsplit(" ", 1)
         data = good * 5 + bad
         error = f"{message} {5 * len(good) + int(offset)}"
@@ -463,6 +522,7 @@ if __name__ == "__main__":
     test_comparison()
     test_cli()
     test_cli_errors()
+    test_expressions()
     test_reachable()
     test_pipe()
     test_packed()
