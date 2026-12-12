@@ -26,11 +26,11 @@ fn set(i: u64, v: u64) -> unit needs { native } {
 }
 
 fn inc(i: u64) -> unit needs { native } {
-    set(i, wrap_add(cell(i), 1))
+    let saved = put_cell(i, wrap_add(cell(i), 1));
 }
 
 fn dec(i: u64) -> unit needs { native } {
-    set(i, wrap_sub(cell(i), 1))
+    let saved = put_cell(i, wrap_sub(cell(i), 1));
 }
 
 fn getn(base: u64, k: u64) -> u64 needs { native } {
@@ -38,7 +38,7 @@ fn getn(base: u64, k: u64) -> u64 needs { native } {
 }
 
 fn put(base: u64, k: u64, v: u64) -> unit needs { native } {
-    set(wrap_add(base, k), v)
+    let saved = put_cell(wrap_add(base, k), v);
 }
 
 // Valid source never contains a NUL. Store file boundaries as zero bytes,
@@ -611,12 +611,13 @@ fn same(i: u64, j: u64) -> bool needs { native } {
 }
 
 fn at_word(s: bytes) -> bool needs { native } {
-    is_at(cursor(), s)
+    is_at(cell(5), s)
 }
 
 fn eat(s: bytes) -> bool needs { native } {
-    if at_word(s) {
-        inc(5);
+    let t = cell(5);
+    if is_at(t, s) {
+        let next = put_cell(5, wrap_add(t, 1));
         true
     } else {
         false
@@ -624,13 +625,13 @@ fn eat(s: bytes) -> bool needs { native } {
 }
 
 fn need(s: bytes) -> unit needs { native, args, stdout } {
-    must(eat(s), s)
+    if !eat(s) { stop(s, offset()) }
 }
 
 fn ident() -> u64 needs { native, args, stdout } {
-    let p = cursor();
-    must(kind(p) == 1, "expected identifier");
-    inc(5);
+    let p = cell(5);
+    if kind(p) != 1 { stop("expected identifier", offset()) };
+    let next = put_cell(5, wrap_add(p, 1));
     p
 }
 
@@ -644,8 +645,9 @@ fn borrow_marker() -> bool needs { native } {
 // in a large bundle. Each bucket holds a count and a descriptor chain.
 // Check the full token on lookup, even when the hash matches.
 fn name_bucket(name: u64) -> u64 needs { native } {
-    let start = pos(name);
-    let hash = fold i in range(size(name)) with h = 2166136261 {
+    let entry = cell(wrap_add(550000, name));
+    let start = entry / 67108864;
+    let hash = fold i in range(entry & 8388607) with h = 2166136261 {
         wrap_mul(h ^ packed_get(wrap_add(start, i)), 16777619)
     };
     wrap_add(4180000, wrap_mul(hash & 4095, 2))
@@ -659,18 +661,20 @@ fn fnbase(id: u64) -> u64 {
 
 fn register(name: u64, address: u64, params: u64, ret: u64, caps: u64, count: u64) -> unit needs { native, args, stdout } {
     must(cell(6) < 16384, "too many functions");
-    let p = fnbase(cell(6));
-    set(p, name);
-    put(p, 1, address);
-    put(p, 2, params);
-    put(p, 3, ret);
-    put(p, 4, caps);
-    put(p, 5, count);
+    let id = cell(6);
+    let p = fnbase(id);
     let bucket = name_bucket(name);
-    put(p, 6, getn(bucket, 1));
-    put(bucket, 1, p);
-    inc(bucket);
-    inc(6)
+    let head = wrap_add(bucket, 1);
+    let symbol = put_cell(p, name);
+    let entry = put_cell(wrap_add(p, 1), address);
+    let args = put_cell(wrap_add(p, 2), params);
+    let result_type = put_cell(wrap_add(p, 3), ret);
+    let effects = put_cell(wrap_add(p, 4), caps);
+    let arity = put_cell(wrap_add(p, 5), count);
+    let next = put_cell(wrap_add(p, 6), cell(head));
+    let linked = put_cell(head, p);
+    let members = put_cell(bucket, wrap_add(cell(bucket), 1));
+    let total = put_cell(6, wrap_add(id, 1));
 }
 
 fn builtin_type(name: bytes, params: u64, ret: u64, caps: u64, address: u64) -> u64 needs { native, args, stdout } {
@@ -1650,15 +1654,15 @@ fn frame() -> u64 needs { native } {
 }
 
 fn f(k: u64) -> u64 needs { native } {
-    cell(wrap_add(frame(), k))
+    cell(wrap_add(wrap_add(1721000, k), wrap_mul(cell(8), 16)))
 }
 
 fn save(k: u64, x: u64) -> unit needs { native } {
-    let saved = put_cell(wrap_add(frame(), k), x);
+    let saved = put_cell(wrap_add(wrap_add(1721000, k), wrap_mul(cell(8), 16)), x);
 }
 
 fn state(n: u64) -> unit needs { native } {
-    save(0, n)
+    let saved = put_cell(frame(), n);
 }
 
 fn enter(n: u64) -> unit needs { native, args, stdout } {
@@ -2176,12 +2180,12 @@ fn header() -> unit needs { native, args, stdout } {
 // Most expression boundaries are commas or braces. Avoid rescanning
 // fourteen operator strings at every reduction.
 fn prec() -> u64 needs { native } {
-    let t = cursor();
-    if kind(t) != 4 {
+    let entry = cell(wrap_add(550000, cell(5)));
+    if ((entry / 8388608) & 7) != 4 {
         0
     } else {
-        let c = token_byte(t, 0);
-        if size(t) == 2 {
+        let c = packed_get(entry / 67108864);
+        if (entry & 8388607) == 2 {
             if c == 124 { 1 } else {
                 if c == 38 { 2 } else {
                     if c == 33 || c == 61 { 3 } else {
@@ -3321,15 +3325,19 @@ fn simple(t: u64) -> unit needs { native, args, stdout } {
 
 fn prefix() -> unit needs { native, args, stdout } {
     state(2);
-    if eat("!") {
+    // Dispatch by the first byte, then verify the whole token. Most
+    // expressions are ordinary names or literals.
+    let t = cell(5);
+    let c = packed_get(pos(t));
+    if c == 33 && eat("!") {
         state(4);
         expr(10, 0)
     } else {
-        if eat("(") {
+        if c == 40 && eat("(") {
             state(5);
             expr(1, f(15))
         } else {
-            if at_word("if") || at_word("while") {
+            if (c == 105 && is_at(t, "if")) || (c == 119 && is_at(t, "while")) {
                 // Expressions start after the executable header. A nonzero
                 // slot 14 marks the first instruction of a while condition.
                 save(14, if eat("while") {
@@ -3343,7 +3351,7 @@ fn prefix() -> unit needs { native, args, stdout } {
                 state(7);
                 expr(1, 0)
             } else {
-                if at_word("for") || at_word("fold") {
+                if c == 102 && (is_at(t, "for") || is_at(t, "fold")) {
                     let accum = eat("fold");
                     if !accum {
                         need("for")
@@ -3361,11 +3369,11 @@ fn prefix() -> unit needs { native, args, stdout } {
                     state(20);
                     expr(1, 0)
                 } else {
-                    if eat("match") {
+                    if c == 109 && eat("match") {
                         state(52);
                         expr(1, 0)
                     } else {
-                        simple(cursor())
+                        simple(t)
                     }
                 }
             }
@@ -3779,7 +3787,7 @@ fn other_step(s: u64) -> unit needs { native, args, stdout } {
 }
 
 fn step() -> unit needs { native, args, stdout } {
-    let s = f(0);
+    let s = cell(frame());
     if s == 1 { prefix() } else {
         if s == 2 { infix() } else { other_step(s) }
     }

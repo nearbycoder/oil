@@ -39,6 +39,14 @@ def verify(folder, compiler, runner):
     result = run([*runner, app])
     assert result.stdout == b'7\n3\n14\n18446744073709551615\n//\n\r\t"\\\n\n\xff\n' and not result.stderr, result
 
+    # Sharing a first byte or even a complete keyword prefix must never
+    # turn an ordinary binding or call into a control-flow expression.
+    main.write_bytes(b'fn iffy(if0:u64)->u64{if0} fn main()->unit needs{stdout}{'
+                     b'let while_1=iffy(7);let form=while_1;let folder=form;let matches=folder;'
+                     b'if !(matches!=7) {print((matches))}}')
+    run([*compiler, "build", main, "-o", folder / "prefix"])
+    assert run([*runner, folder / "prefix"]).stdout == b"7\n"
+
     def reject(paths, file, byte, message, code="check"):
         prefix = file.read_bytes()[:byte]
         combined = byte if file == main else main.stat().st_size + 1 + byte
