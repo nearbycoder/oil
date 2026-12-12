@@ -1,0 +1,419 @@
+{
+  "schema": "oil.perf-baseline.v1",
+  "tag": "v0.2.0",
+  "tagged_commit": "7f8c078f3cdfca4fc3184e1ba5fbecab2998840d",
+  "measured": {
+    "revision": "3e9796e37955422a35ff152e64a4d6b8193d4d08",
+    "target": "linux-x64",
+    "manifest_sha256": "d2280b49eed871a34cf81c763ccac65950da4ab379a7afa23c437f1722742526",
+    "seed": {
+      "bytes": 313625,
+      "sha256": "fd403784d217ab00fcf4ed60a5c6856694eb61b95d876a1178a4286945b2bc0e"
+    },
+    "oil.oil": {
+      "bytes": 442150,
+      "sha256": "a9a5431f901af665145fd3002b82e4c46d6facfbc0632dbeae1505fa40d9e91b"
+    },
+    "stage1_and_rebuild": {
+      "bytes": 313625,
+      "sha256": "fd403784d217ab00fcf4ed60a5c6856694eb61b95d876a1178a4286945b2bc0e"
+    }
+  },
+  "strict": [
+    "--must-use",
+    "--strict-borrows"
+  ],
+  "campaigns": {
+    "nine": {
+      "sha256": {
+        "pins.json": "5141622f583c6c04edc43e700aaf4a931fde4ff4216829c394eb5286a18e346e",
+        "run-1.json": "bdff8c408c0db8cbea5cd4393e4d25a6ff91d04d272cda2ca1b76f880ec222d7",
+        "run-2.json": "78a00a8d803e27a69576ca0adb5071b07c23d60d65dc436670700d1432dcdb5b",
+        "results.md": "cb990e2b54ba1b0b4c872c38cbb3a13f181592bd64959f372a04e6430c112855",
+        "orders.md": "1e89735487a9707b356db2fc96a2edf91b0b882f1be4dbad086d015df84d3074"
+      },
+      "warmups": 2,
+      "rounds": 360,
+      "runs": [
+        {
+          "seed": 73547,
+          "order_sha256": "73eb1bc94a22b6662277b4e77deda9183be6a800c3dee153d6d69dc1a020b620",
+          "measured_launches": 9720,
+          "parity_checks": 54,
+          "pairs": {
+            "wins": 5765,
+            "ties": 0,
+            "losses": 715
+          },
+          "required_intervals": {
+            "Oil faster": 10
+          },
+          "control_intervals": {
+            "Oil faster": 8
+          }
+        },
+        {
+          "seed": 868660,
+          "order_sha256": "4e1f3fbef943fab8b67da82419931e90cf6f22c2ded1b4d0cf0052c88e627da4",
+          "measured_launches": 9720,
+          "parity_checks": 54,
+          "pairs": {
+            "wins": 5796,
+            "ties": 0,
+            "losses": 684
+          },
+          "required_intervals": {
+            "Oil faster": 10
+          },
+          "control_intervals": {
+            "Oil faster": 8
+          }
+        }
+      ],
+      "disk_intervals": {
+        "earlier": {
+          "Oil slower": 8
+        },
+        "later": {
+          "Oil faster": 8
+        }
+      }
+    },
+    "streams": {
+      "sha256": {
+        "pins.json": "a1fc3775a7345ae0eab1779fe1318ba4c0b978ed26100a2ab958bf80cf759f49",
+        "run-1.json": "3da9eac74be259200e2c76b737ee45ecbcaa3f14846c75c3f64d760cb007bcd5",
+        "run-2.json": "91cc5eecc93cb529d169f1b53bca4e3773b89a69ac0b213249d4be0913518217",
+        "results.md": "77b60c84d07c2f7dc63c0b42510d197d314b6771ed7092fe4d94cfcc4627e586"
+      },
+      "warmups": 2,
+      "rounds": 36,
+      "runs": [
+        {
+          "seed": 73547,
+          "order_sha256": "408320758dc8d3d8cc292ec8f28a2be1a25c35f532a7c5816b34541641c994b9",
+          "measured_launches": 648,
+          "parity_checks": 36,
+          "pairs": {
+            "wins": 432,
+            "ties": 0,
+            "losses": 0
+          },
+          "required_intervals": {},
+          "control_intervals": {
+            "Oil faster": 12
+          }
+        },
+        {
+          "seed": 868660,
+          "order_sha256": "3e99801a576df0cbb35425a41ff51fb05cbbc31bfe22b89acd6e088f5374b510",
+          "measured_launches": 648,
+          "parity_checks": 36,
+          "pairs": {
+            "wins": 432,
+            "ties": 0,
+            "losses": 0
+          },
+          "required_intervals": {},
+          "control_intervals": {
+            "Oil faster": 12
+          }
+        }
+      ]
+    }
+  },
+  "images": {
+    "ogrep": {
+      "bytes": 271315,
+      "sha256": "f5d04f9e30e2609e02402266837ed28db0897e6fe36e9a708f46f953d15d01bf"
+    },
+    "bgrep": {
+      "bytes": 3116040,
+      "sha256": "e1aa45f3da3e555dc3f527d966c91f3a3d182172fea065641beec6cd7240e8a7"
+    },
+    "rg": {
+      "bytes": 5220648,
+      "sha256": "a60f4ad2206cb0234c077d9789231fd8a0f9895ff2e2dbbb3d2c944dc14b2613"
+    },
+    "ofd": {
+      "bytes": 172965,
+      "sha256": "69824fdebbaf0bc0f7b2072b9b28006996b139fdaa1f8fdc65c1785ddd21cb25"
+    },
+    "bfd": {
+      "bytes": 1743888,
+      "sha256": "0ee3bdedaef794642d69afd244cf4ba4f55e15acea6372eda062b005024899ac"
+    },
+    "fd": {
+      "bytes": 3674552,
+      "sha256": "c2abaec610e613351ea22f777ffed56bac246e09b3c30c5829820e47ee329111"
+    },
+    "odu": {
+      "bytes": 83579,
+      "sha256": "cc0f4eb7add77126eefc57ed51405db99200489349489af73e2feb24122822cb"
+    },
+    "bdu": {
+      "bytes": 1596640,
+      "sha256": "f5383541aa159d9108b5f64696f900368fd0b46a7a820a63020d325e7bfcce5d"
+    },
+    "du": {
+      "bytes": 145712,
+      "sha256": "1063eaadb0bc3bf662f0c1c8d8598330a9fbbd1cb91f3f784c832f626742c6bb"
+    },
+    "ojq": {
+      "bytes": 366950,
+      "sha256": "a67f218e9b006f8f52238a677d979355b3d655015964365dab1e7c250b6caab9"
+    },
+    "bjq": {
+      "bytes": 2411472,
+      "sha256": "c279b1f2eb2fafff4c01835baa740ce9acfe88e539b4b8082105b6d6f5ad70a2"
+    },
+    "jq": {
+      "bytes": 30800,
+      "sha256": "7d17f59653bb99dbd16d982009ea388b2f8ebd5948427924c33acc78106493bc"
+    },
+    "oawk": {
+      "bytes": 191100,
+      "sha256": "128d24d6fd3d8a58e0e0039776fbfebc86522f6f85ef666850373259275467e2"
+    },
+    "bawk": {
+      "bytes": 1596336,
+      "sha256": "35e31cca4edb795b48c98275f274681673013db97c426f2593e52c6bea98beeb"
+    },
+    "awk": {
+      "bytes": 1459216,
+      "sha256": "19deee5f93180e2ffd1ee02c13d29391a2513499661234545c279fd14b360dfe"
+    }
+  },
+  "peer_versions": {
+    "bgrep": "0.1.7",
+    "rg": "ripgrep 16.0.0 (rev 669cb4c755)",
+    "bfd": "0.1.2",
+    "fd": "fd 10.5.0",
+    "bdu": "0.1.1",
+    "du": "du (GNU coreutils) 9.12",
+    "bjq": "0.1.1",
+    "jq": "jq-1.8.2",
+    "bawk": "0.1.1",
+    "awk": "GNU Awk 5.4.1, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)"
+  },
+  "inputs": {
+    "source": {
+      "bytes": 32771242,
+      "sha256": "c8207e3ec6bb4e17e4e81e4b0072a21b1c9d50eca16a2634508022919137eef6"
+    },
+    "tree": {
+      "files": 16384,
+      "allocated": "65024\t.\n",
+      "sha256": "f06b0731551bd0f2de40e3554a253525f2df8eaeba99c2c30e57045fc2494339"
+    },
+    "events-short": {
+      "bytes": 2328980,
+      "sha256": "309ac6318d98d4038f37d3035de440e08e16b5946f55d14780bbf3264aa4cdb0"
+    },
+    "csv-short": {
+      "bytes": 1730667,
+      "sha256": "81c0693ecbab57d2ecb4e401e38da9bbd180c82e96a07b7145081479b06080a7"
+    },
+    "dense-source": {
+      "bytes": 31888890,
+      "sha256": "4b17317fe092745bc420615963e811d03d26600342c910fd9a560411a6590de3"
+    },
+    "csv": {
+      "bytes": 27466308,
+      "sha256": "651c1bd3a4d0b52d083540e64c87c0beb1d348f11d03ba84b9c93875df855fe7"
+    },
+    "events": {
+      "bytes": 21608783,
+      "sha256": "d8b85800a6ecc6fe5120d76c8b2480e53894353c76b7e20ab947f33516c24668"
+    },
+    "tabular": {
+      "bytes": 4832130,
+      "sha256": "32f0a148b81a30c5651a8d4912cf5772b7f5bc3b9bb01a59a6a3fc939172ccfc"
+    }
+  },
+  "untimed": {
+    "stderr_bytes": 0,
+    "cases": {
+      "count": {
+        "stdin": "source",
+        "stdout": {
+          "bytes": 6,
+          "sha256": "8add4fa42b67b2624ab27f613156a8b20c3334e60fdaec9e497981fbc04c40cf"
+        },
+        "exits": {
+          "O": 0,
+          "B": 0,
+          "N": 0
+        }
+      },
+      "allfiles": {
+        "stdin": null,
+        "stdout": {
+          "bytes": 335872,
+          "sha256": "c66878bf90156c5c50dda8dd8d2ab0d1fc9da2755c2a0fd0b668b763e0fab654"
+        },
+        "exits": {
+          "O": 0,
+          "B": 0,
+          "N": 0
+        }
+      },
+      "find": {
+        "stdin": null,
+        "stdout": {
+          "bytes": 81920,
+          "sha256": "a01ca76c63c8163af6ccc4db602419b73c9160a3d7bf35379a79e77f61119632"
+        },
+        "exits": {
+          "O": 0,
+          "B": 0,
+          "N": 0
+        }
+      },
+      "usage": {
+        "stdin": null,
+        "stdout": {
+          "bytes": 8,
+          "sha256": "402df84b7f6bd9debd48e0c5a3a78cff1eb2331514af23be8a604e8a7b9fd327"
+        },
+        "exits": {
+          "O": 0,
+          "B": 0,
+          "N": 0
+        }
+      },
+      "apparent": {
+        "stdin": null,
+        "stdout": {
+          "bytes": 10,
+          "sha256": "437c519bd5abb35531afbef5d09737e6365536f00aa2b79bcd7fecc15add8cc7"
+        },
+        "exits": {
+          "O": 0,
+          "B": 0,
+          "N": 0
+        }
+      },
+      "project": {
+        "stdin": "events-short",
+        "stdout": {
+          "bytes": 87381,
+          "sha256": "f1acfebb0bc5521d68a4b0762c7262e7c9bbe288ba984c976ceef0f7082d6901"
+        },
+        "exits": {
+          "O": 0,
+          "B": 0,
+          "N": 0
+        }
+      },
+      "compare": {
+        "stdin": "events-short",
+        "stdout": {
+          "bytes": 87381,
+          "sha256": "f1acfebb0bc5521d68a4b0762c7262e7c9bbe288ba984c976ceef0f7082d6901"
+        },
+        "exits": {
+          "O": 0,
+          "B": 0,
+          "N": 0
+        }
+      },
+      "filter": {
+        "stdin": "csv-short",
+        "stdout": {
+          "bytes": 67224,
+          "sha256": "e8c695adc1b46c7086df8f1879fd5ed42b6b7046606c1a7e93563a046bcf5848"
+        },
+        "exits": {
+          "O": 0,
+          "B": 0,
+          "N": 0
+        }
+      },
+      "arithmetic": {
+        "stdin": "csv-short",
+        "stdout": {
+          "bytes": 67224,
+          "sha256": "e8c695adc1b46c7086df8f1879fd5ed42b6b7046606c1a7e93563a046bcf5848"
+        },
+        "exits": {
+          "O": 0,
+          "B": 0,
+          "N": 0
+        }
+      },
+      "dense": {
+        "stdin": "dense-source",
+        "stdout": {
+          "bytes": 7,
+          "sha256": "ac2795dfce1a5189ce03123a72a11bd8fdb98fd282aa25ebee55e25c72dc1a7a"
+        },
+        "exits": {
+          "O": 0,
+          "B": 0,
+          "N": 0
+        }
+      },
+      "numbered": {
+        "stdin": "source",
+        "stdout": {
+          "bytes": 2016352,
+          "sha256": "44b9aa5c3f3d9fc26436bc3c5f2be9cd6432beeb9cf94898da96198af8e05702"
+        },
+        "exits": {
+          "O": 0,
+          "B": 0,
+          "N": 0
+        }
+      },
+      "paths": {
+        "stdin": "events",
+        "stdout": {
+          "bytes": 4273504,
+          "sha256": "7e08c8b68856ff7f6fccb16abcd75aa7719fb0db35eee2fb97406abe7bc5a553"
+        },
+        "exits": {
+          "O": 0,
+          "B": 0,
+          "N": 0
+        }
+      },
+      "names": {
+        "stdin": "events",
+        "stdout": {
+          "bytes": 1801547,
+          "sha256": "cf6d6780199ca6f42ba83b4de7b14f91065b05f76d11355fa484029d5e7c7902"
+        },
+        "exits": {
+          "O": 0,
+          "B": 0,
+          "N": 0
+        }
+      },
+      "tsv": {
+        "stdin": "tabular",
+        "stdout": {
+          "bytes": 12,
+          "sha256": "b5e3d5e4616bcc711999eea8db66349b6c9655d56def35c3203bb95e3eacfbda"
+        },
+        "exits": {
+          "O": 0,
+          "B": 0,
+          "N": 0
+        }
+      },
+      "sum": {
+        "stdin": "csv",
+        "stdout": {
+          "bytes": 9,
+          "sha256": "fdb00b814dd5e6efc137c0a56c982fcf9952a6d3a1b73afce75df439ea65913a"
+        },
+        "exits": {
+          "O": 0,
+          "B": 0,
+          "N": 0
+        }
+      }
+    }
+  }
+}
