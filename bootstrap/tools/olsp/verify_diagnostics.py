@@ -25,7 +25,7 @@ label = "<editor>"
 def listener(command, status=0):
     with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
         path = os.path.join(tmp, "stream")
-        with subprocess.Popen([*command, "--stats", label, path], stdin=subprocess.DEVNULL,
+        with subprocess.Popen([*command, label, path], stdin=subprocess.DEVNULL,
                               stdout=-1, stderr=-1) as p:
             try:
                 assert select.select([p.stdout], [], [], 5)[0]
@@ -257,13 +257,55 @@ def document_edits():
     ]
 
 
-def published_edits(server, checker, compiler):
+def array_edits():
+    # Run without --stats, like checked.sh. A successful wire report always
+    # has reused:0 in this mode, regardless of which bodies ocheck skipped.
+    success = 0
+    other_uri = uri.replace("🌱", "🌲")
+    pair = ('fn main()->unit{\r\nlet s="α🌱";let a:[u64;2]=[4,5,];let x=pick(a);}\r'
+            'private fn pick(a:[u64;2])->u64{let s="α🌱";a[1]}')
+    single = ('fn main()->unit{let x=pick();}\n'
+              'private fn pick()->u64{let s="λ🍋";[7][0]}')
+    outside = single.replace("[7][0]", "[7][1]")
+    negative = pair.replace("[u64;2]", "[u64;-1]", 1)
+    bad_element = pair.replace("[4,5,]", "[4,true]")
+
+    # Index 1 is valid only in the first document. Repeat faults as both
+    # raw and escaped Unicode, then clear each URI with a valid replacement.
+    return [
+        (uri, 1, pair, success), (other_uri, 1, single, success),
+        (other_uri, 2, single, success),
+        (other_uri, 3, outside, "array index out of bounds"),
+        (other_uri, 4, outside, "array index out of bounds"),
+        (uri, 2, pair, success), (other_uri, 5, single, success),
+        (uri, 3, pair.replace("a[1]", "a[1+1]"), "array index out of bounds"),
+        (other_uri, 6, single.replace("[7][0]", "[7][-1]"), "expected constant expression"),
+        (uri, 4, negative, "expected constant expression"),
+        (uri, 5, negative, "expected constant expression"),
+        (other_uri, 7, single.replace("[7][0]", "let i=0;[7][i]"), "unknown constant"),
+        (uri, 6, pair.replace("[u64;2]", "[u64;0]", 1), "array length must be 1..8"),
+        (uri, 7, pair.replace("[u64;2]", "[u64;9]", 1), "array length must be 1..8"),
+        (uri, 8, pair.replace("[u64;2]", "[u64;0-1]", 1), "possible underflow"),
+        (other_uri, 8, single, success),
+        (uri, 9, [{"text": pair}, {"text": bad_element}], "array element must be u64"),
+        (uri, 10, bad_element, "array element must be u64"),
+        (other_uri, 9, single.replace("[7]", "[]"), "empty array literal"),
+        (uri, 11, pair.replace("[4,5,]", "[4,🍋]"), "expected expression"),
+        (other_uri, 10, single.replace("[7]", "[1,2,3,4,5,6,7,8,9]"),
+         "array literal exceeds 8 elements"),
+        (uri, 12, pair.replace("pick(a)", "pick([7])"), "array argument mismatch"),
+        (uri, 13, [{"text": negative}, {"text": pair}], success),
+        (other_uri, 11, single.replace("[7][0]", "[1,2,3,4,5,6,7,8,][7]"), success),
+    ]
+
+
+def published_edits(server, checker, compiler, edits):
     caps = {"textDocument": {"publishDiagnostics": {"relatedInformation": True}}}
     data = rpc("initialize", 0, {"capabilities": caps})
     reports = []
     expected = []
     with tempfile.TemporaryDirectory() as tmp:
-        for path, version, changes, result in document_edits():
+        for path, version, changes, result in edits:
             # Repeat identical edits as raw UTF-8 and JSON surrogate escapes.
             data += (opened(changes, path) if version == 1 else
                      changed(changes, version, path, ascii=version % 2 == 0))
@@ -400,20 +442,22 @@ for target, runner in targets:
     server = [*runner, Path(folder, target)]
     checker = [*runner, Path(folder, "checker-" + target)]
     compiler = [*runner, Path("seeds", "oil-" + target).resolve()]
-    stream(checker, [*runner, Path(folder, "ocheck-" + target)], compiler)
-    with listener(checker) as path:
+    stats_checker = [*checker, "--stats"]
+    stream(stats_checker, [*runner, Path(folder, "ocheck-" + target)], compiler)
+    with listener(stats_checker) as path:
         wire = subprocess.check_output([*server, "--check", path], input=data, timeout=30)
     verify_wire(wire)
     if reference is None:
         reference = subprocess.check_output(["tools/olsp/checked.sh", server[-1], checker[-1]],
                                             input=data, timeout=30)
     assert wire == reference, "diagnostics differ between launcher and targets"
-    published = published_edits(server, checker, compiler)
+    published = (published_edits(server, stats_checker, compiler, document_edits()),
+                 published_edits(server, checker, compiler, array_edits()))
     if edit_reference is None:
         edit_reference = published
     assert published == edit_reference, "edited diagnostics differ between targets"
     reports = cycle_reports(compiler)
-    checked = cycles(server, checker, reports)
+    checked = cycles(server, stats_checker, reports)
     if cycle_reference is None:
         cycle_reference = checked
     assert checked == cycle_reference, "cycle diagnostics differ between targets"
