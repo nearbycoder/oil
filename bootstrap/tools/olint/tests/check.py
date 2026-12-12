@@ -339,6 +339,67 @@ def services():
     check(head + b"let _r=run(and_then(defer(external,0),h),3);}", [])
 
 
+def handles():
+    head = b"fn f(fd:u64,other:u64)->unit needs{native,local,network}{"
+    only = ("--context", "--only", "stale-handle")
+    for call in (b"local_accept(fd)", b"local_try_accept((fd))", b"local_read(fd,0,1)",
+                 b"local_write(fd,0,1)", b"local_wait(fd,0)", b"loopback_port(fd)", b"local_close(fd)"):
+        source = head + b"let a=fd;let b=(a);let _c:result=(local_close(b));let _d=" + call + b";}"
+        check(source, [])
+        row, = check(source, [("stale-handle", b"fd")], only)["diagnostics"]
+        assert row["byte"] == source.rindex(b"fd")
+        assert row["related"]["byte"] == source.index(b"b));")
+        compiler_check(source + b"fn main()->unit{}")
+    close = b"let _c=local_close(fd);"
+    use = b"let _v=local_wait(fd,0);"
+    source = head + close + b"let alias=fd;let _d=local_close(alias);" + use + b"}"
+    rows = check(source, [("stale-handle", b"alias"), ("stale-handle", b"fd")], only)["diagnostics"]
+    assert {row["related"]["byte"] for row in rows} == {source.index(b"fd);")}
+    # Each arm sees the incoming close. The scrutinee is eager, even on error.
+    branch = b"match local_close(fd){ok(n){" + use + b"}err(e){" + use + b"}};"
+    check(head + branch + use + b"}", [("stale-handle", b"fd")] * 3, only)
+    check(head + b"if true{" + close + use + b"}else{" + use + b"};" + use + b"}",
+          [("stale-handle", b"fd")], only)
+    for body in [close + b"let fd=other;" + use, close + b"let _r=local_wait(other,0);",
+                 b"for i in range(4){" + close + b"};" + use, b"let _r=local_close(cell(0));" + use,
+                 b"if false && match local_close(fd){ok(n){true}err(e){false}}{};" + use,
+                 b"if true{let q=fd;let _r=local_close(q);};let q=other;let _r=local_wait(q,0);"]:
+        check(head + body + b"}", [], only)
+    check(b"fn local_close(x:u64)->result{ok(0)}" + head + close + use + b"}", [], only)
+    # Exercise the highest mask bit with 64 live bindings.
+    slots = b"".join(f"let v{i}={i};".encode() for i in range(64))
+    check(b"fn f()->unit{" + slots + b"match local_close(v63){ok(a){}err(e){}};local_wait(v63,0)}",
+          [], only)  # The compiler's live-slot limit is exceeded in the arms.
+    check(b"fn f()->unit{" + slots + b"local_close(v63);local_wait(v63,0)}",
+          [("stale-handle", b"v63")], only)
+
+
+    # Independently confirm what the second close does on a real handle.
+    probe = folder / "stale.oil"
+    probe.write_bytes(b"""
+fn main()->unit needs{local,stdout,args}{
+    match local_listen(arg(0)){
+        ok(fd){
+            let alias=fd;
+            match local_close(fd){
+                ok(n){match local_close(alias){ok(m){print("unexpected")}err(e){print(e)}}}
+                err(e){print("first close failed")}
+            }
+        }
+        err(e){print("listen failed")}
+    }
+}
+""")
+    check(probe.read_bytes(), [("stale-handle", b"alias")], only)
+    for command in COMMANDS:
+        cpu = Path(command[-1]).name
+        exe = folder / f"stale-{cpu}"
+        subprocess.run([folder / "compiler", "build", probe, "-o", exe, "--target", f"linux-{cpu}"],
+                       check=True, timeout=10)
+        output = subprocess.check_output([*command[:-1], exe, f"{cpu}.sock"], cwd=folder, timeout=10)
+        assert output == b"9\n", output
+
+
 def intentional():
     diag = b'fn main()->unit needs{stderr}{let prefix=write_error("bad input");}'
     check(diag, [])
@@ -424,6 +485,7 @@ if __name__ == "__main__":
     deficits()
     plan_effects()
     services()
+    handles()
     intentional()
     remainders()
     clock_directory()

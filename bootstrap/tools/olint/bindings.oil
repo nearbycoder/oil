@@ -1,9 +1,10 @@
 // Up to 64 live slots in a type-correct program. Use the indexer's
 // former delimiter stack to remember the live count at each block.
 // Each slot holds the name token, disposition, read flag, plan effects,
-// expected plan service and ordinary value type.
+// expected plan service, ordinary value type, root slot and first close.
+// A second 8192-cell stack at 4060000 saves the handle mask per block.
 fn local_slot(index: u64) -> u64 {
-    wrap_add(2922000, wrap_mul(index, 6))
+    wrap_add(2922000, wrap_mul(index, 8))
 }
 
 fn lookup(i: u64) -> u64 needs { native } {
@@ -33,6 +34,8 @@ fn bind(i: u64, disposition: u64) -> unit needs { native } {
         put(p, 3, unknown_flag());
         put(p, 4, 0);
         put(p, 5, 0);
+        put(p, 6, p);
+        put(p, 7, 0);
         inc(61)
     }
 }
@@ -186,7 +189,8 @@ fn bind_let(key: u64, semi: u64) -> unit needs { native } {
         let p = local_slot(before(cell(61)));
         put(p, 3, plan);
         put(p, 4, if alias != 0 { get(alias, 4) } else { cell(77) });
-        put(p, 5, value_type)
+        put(p, 5, value_type);
+        if alias != 0 { put(p, 6, get(alias, 6)) }
     }
 }
 
@@ -257,10 +261,71 @@ fn arm_header(i: u64, end: u64) -> unit needs { native } {
     }
 }
 
+// Only transfer a close to later statements if this expression executes
+// unconditionally in the current block. In particular a short-circuit
+// guard or a nested argument may skip the close entirely.
+fn statement_start(i: u64) -> bool needs { native } {
+    let prev = before(i);
+    let boundary = first(prev);
+    boundary == 123 || boundary == 59 ||
+        (is_name(prev, "=") && (is_name(wrap_sub(i, 3), "let") ||
+            (first(wrap_sub(i, 3)) == 58 && is_name(wrap_sub(i, 5), "let"))))
+}
+
+fn definite_close(i: u64, close: u64) -> bool needs { native } {
+    set(80, i);
+    set(81, close);
+    while first(before(cell(80))) == 40 && mate(before(cell(80))) == after(cell(81)) {
+        set(80, before(cell(80)));
+        inc(81)
+    };
+    let next = first(after(cell(81)));
+    if next == 123 && is_name(before(cell(80)), "match") {
+        statement_start(before(cell(80)))
+    } else { (next == 59 || next == 125) && statement_start(cell(80)) }
+}
+
+fn handle_call(i: u64) -> bool needs { native } {
+    is_name(i, "local_close") || is_name(i, "local_accept") || is_name(i, "local_try_accept") ||
+        is_name(i, "local_read") || is_name(i, "local_write") || is_name(i, "local_wait") ||
+        is_name(i, "loopback_port")
+}
+
+// A bit per original live slot marks a closed handle. Aliases share this
+// slot. Only the first close writes its source token, so restoring the mask
+// on block exit also restores all visible close sites.
+fn handle_use(i: u64) -> unit needs { native } {
+    let close = mate(after(i));
+    let begin = wrap_add(i, 2);
+    let end = if first(begin) == 40 { after(mate(begin)) } else { after(begin) };
+    if end <= close && (end == close || first(end) == 44) {
+        inner_expression(begin, end);
+        let key = cell(66);
+        if after(key) == cell(67) && alpha(first(key)) {
+            let p = lookup(key);
+            if p != 0 {
+                let root = get(p, 6);
+                let index = wrap_sub(root, local_slot(0)) / 8;
+                let bit = fold n in range(index) with mask = 1 { wrap_mul(mask, 2) };
+                if (cell(79) & bit) != 0 {
+                    note(key, 2097152);
+                    put(token(key), 3, get(token(key), 3) | wrap_mul(get(root, 7), 4194304))
+                } else {
+                    if end == close && is_name(i, "local_close") && definite_close(i, close) {
+                        set(79, cell(79) | bit);
+                        put(root, 7, key)
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn local_token(i: u64, end: u64) -> unit needs { native } {
     let c = first(i);
     if c == 123 {
         put(4050000, cell(62), cell(61));
+        put(4060000, cell(62), cell(79));
         inc(62);
         let a = (cell(link(i)) / 1048576) & 1048575;
         let b = cell(link(i)) / 1099511627776;
@@ -269,6 +334,7 @@ fn local_token(i: u64, end: u64) -> unit needs { native } {
     };
     if c == 125 {
         set(62, before(cell(62)));
+        set(79, get(4060000, cell(62)));
         finish_scope(get(4050000, cell(62)))
     };
     if c == 59 && mate(i) != 0 {
@@ -276,6 +342,7 @@ fn local_token(i: u64, end: u64) -> unit needs { native } {
     };
     if alpha(c) {
         if is_name(i, "run") && first(after(i)) == 40 { run_effects(i) };
+        if c == 108 && role(i) == 1 && target(i) == 0 && handle_call(i) { handle_use(i) };
         if c == 102 && (is_name(i, "for") || is_name(i, "fold")) { loop_header(i, end) };
         if c == 111 || c == 101 { arm_header(i, end) };
         let prev = before(i);
@@ -319,6 +386,7 @@ fn scopes(d: u64) -> unit needs { native } {
     set(61, 0);
     set(62, 0);
     set(63, 0);
+    set(79, 0);
     let check = parameter_check(d);
     for p in range(get(d, 4)) {
         let key = wrap_add(cell(d), wrap_add(2, wrap_mul(p, 4)));

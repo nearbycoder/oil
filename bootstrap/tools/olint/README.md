@@ -63,7 +63,8 @@ byte length. A diagnostic carries a rule `code`, a `message` and these fields.
 - With `--context`, `owner` points to the enclosing function name. An
   optional `related` points to the previous binding for `shadowed-binding`
   or to the declaration of a resolved direct call or handler in an
-  effect or service diagnostic.
+  effect or service diagnostic. For `stale-handle`, it points to the
+  handle argument at the first close.
   Both contain the same six location fields as the primary diagnostic,
   so they can refer to other files. Builtins have no source declaration.
 - `missing` lists each absent capability for a direct call or `run`.
@@ -106,6 +107,7 @@ default status. The default checks favor local evidence.
 | `unused-function` | A private helper has no incoming calls or callback references in an application or model bundle |
 | `unused-effect` | No resolved direct call or executed plan accounts for a declared capability |
 | `unchecked-diagnostic` | The result of a best-effort stderr write is unread |
+| `stale-handle` | A socket operation reuses a named handle after a direct `local_close` |
 
 Use a leading underscore for intentionally unread bindings. The conventional
 local name `ignored` also suppresses unread binding warnings. Single-value
@@ -129,6 +131,14 @@ A handler must take a `u64` input and a `u64`, `bool` or `bytes` service,
 then return `result`. The service check recognizes literals, parameters,
 annotated locals, simple aliases and calls to declared functions.
 Unresolved calls and compound service arguments are left to the compiler.
+
+The strict handle check follows bare names and immutable aliases in the
+same function. A close in a direct statement, binding initializer or
+direct match scrutinee marks the handle closed in that block and its
+nested blocks. A close inside a branch or loop does not mark the handle
+closed after the block. The check skips computed handles, closes through
+helper functions, arbitrary nested expressions and paths across iterations.
+Deliberate probes for stale-handle errors may trigger this rule.
 
 Control flow and value proofs use local expression shapes. Indirect exits,
 general algebraic reasoning, arbitrary nested fold initializers, result
