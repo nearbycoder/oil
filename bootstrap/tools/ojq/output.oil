@@ -292,14 +292,25 @@ fn j_output(node: u64) -> unit needs { native, stdout } {
     if (flags & 4096) != 0 { j_flush() }
 }
 
-// Serialize into the document arena without affecting pending terminal output.
+// Capture output in a fresh length-prefixed text allocation. Between these
+// calls, only emit bytes. Other arena allocations would split the text.
+fn j_capture() -> u64 needs { native } {
+    j_require(cell(12180) == 0, "J502 nested output capture at byte");
+    j_set(12180, 1);
+    j_alloc(1)
+}
+
+fn j_finish_capture(start: u64) -> u64 needs { native } {
+    j_set(12180, 0);
+    j_end_text(start)
+}
+
+// Serialize without affecting pending terminal output.
 fn j_tojson(node: u64) -> u64 needs { native, stdout } {
     let flags = cell(8);
     j_set(8, 2);
-    let text = j_alloc(1);
-    j_set(12180, 1);
+    let text = j_capture();
     j_json(node);
-    j_set(12180, 0);
     j_set(8, flags);
-    j_end_text(text)
+    j_finish_capture(text)
 }

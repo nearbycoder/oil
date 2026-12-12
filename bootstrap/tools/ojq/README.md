@@ -1,9 +1,9 @@
 # Freestanding ojq
 
-This JSON reader and field projector runs on Linux x64 and ARM64. Oil builds
+This JSON reader and filter interpreter runs on Linux x64 and ARM64. Oil builds
 it directly from Oil source. The executable needs only the Linux kernel.
 The general [ojq command](../../../tools/ojq/) still uses libjq for its
-larger filter language. The published benchmark results measure that command.
+larger filter language. The separate freestanding benchmark builds this version.
 
 ## Build and use
 
@@ -52,6 +52,36 @@ to consume stdin among file operands. Subsequent `-` operands see EOF.
 | `--raw-output0` | Separate raw results with NUL. Reject a raw string containing NUL. |
 | `-e`, `--exit-status` | Exit 1 if the last result is false or null, 4 for no results, otherwise 0. |
 | `-M`, `--monochrome-output` | Accept explicit monochrome output. Color is always off. |
+| `-R`, `--raw-input` | Consume text lines instead of JSON values. |
+| `-s`, `--slurp` | Collect inputs in an array, or as one string with `-R`. |
+| `-n`, `--null-input` | Evaluate once with null, with explicit reads through `input` or `inputs`. |
+| `-a`, `-S` | Emit ASCII escapes or sort object keys recursively. |
+| `--indent N`, `--tab` | Indent with zero to seven spaces or one tab. |
+| `-f`, `--from-file` | Read the filter from a file. |
+| `--arg`, `--argjson` | Bind a named string or JSON value. |
+| `--rawfile`, `--slurpfile` | Bind a named file's text or an array of its JSON values. |
+| `--args`, `--jsonargs` | Add positional string or JSON values to `$ARGS.positional`. |
+
+## Expression filters
+
+The expression compiler accepts streams joined with `|` and `,`, arrays and
+objects, dynamic keys, slices, lexical variables, comparisons, signed integer
+arithmetic, alternatives with `//`, `if` and `try … catch`. Collection
+operations include `map`, `map_values`, `select`, `add`, `group_by`, `sort_by`,
+`unique_by`, `min_by`, `max_by`, `any` and `all`. See [the builtin
+tests](tests/builtins.py) for examples of scalar and text functions.
+
+```sh
+./ojq -sc -f examples/report.jq examples/events.jsonl
+./ojq -r --arg path /docs 'select(.path == $path) | .user.name' examples/events.jsonl
+./ojq -sc '[.[].tags[]? | ascii_downcase] | unique' examples/events.jsonl
+printf '%s\n' '[3,8,9]' | ./ojq -c 'map(select(. > 4)) | add'
+```
+
+The evaluator uses bounded stacks for syntax and execution. General filters
+materialize intermediate results in the arena. A raw path can process an
+unbounded stream of small objects, while `[inputs]` must hold the entire
+result. A filter may use at most 1,024 evaluation frames.
 
 ## Bounds and diagnostics
 
@@ -74,12 +104,15 @@ to consume stdin among file operands. Subsequent `-` operands see EOF.
   NaN and Infinity. The decimal formatter preserves significant digits
   without binary floating point. Exponents above 1,000,000,000 in magnitude
   keep the input spelling. Extreme values can differ from jq's saturation.
-- Input, query and capacity errors exit 2. The diagnostic includes a stable
-  code and zero-based byte offset, or an OS error number for I/O. For
-  example, `J204 leading zero at byte 1` diagnoses `01`. Parse errors leave
-  output from earlier complete values intact. Query error codes and error
-  recovery differ from jq. Arithmetic, user-defined filters, updates,
-  pipelines, slicing and general jq expressions are outside this subset.
+- Option and file errors exit 2. Filter syntax errors exit 3. Invalid data
+  or an unsupported runtime operation exits 5. For example, `J204 leading
+  zero at byte 1` diagnoses `01`. A parse error leaves earlier complete
+  outputs intact. Diagnostics and recovery can differ from jq.
+- This is a subset of jq. Numeric operators work with signed 64-bit integral
+  spellings. Division supports terminating decimals of up to sixteen places
+  when the intermediate products fit in a word. Division by zero, overflow,
+  and unsupported numeric inputs fail. Decimal comparison, filtering and
+  serialization support a wider range than arithmetic.
 
 ## Repeated record projections
 
