@@ -5,9 +5,31 @@ use std::collections::BTreeMap;
 
 // Carry a variant's scalar inline, including when cloning a fold's scope.
 #[derive(Clone, Copy, PartialEq)]
-enum Payload {
+enum Payload<'a> {
     Number(u64),
     Bool(bool),
+    Bytes(&'a [u8]),
+}
+impl<'a> Payload<'a> {
+    fn value(self) -> Value<'a> {
+        match self {
+            Self::Number(n) => N(n),
+            Self::Bool(b) => B(b),
+            Self::Bytes(s) => S(s),
+        }
+    }
+    fn display(self) -> String {
+        match self {
+            Self::Number(n) => n.to_string(),
+            Self::Bool(b) => b.to_string(),
+            // A byte view can split a UTF-8 code point. Use a JSON byte
+            // array in that case so eval output can be passed back intact.
+            Self::Bytes(s) => match std::str::from_utf8(s) {
+                Ok(s) => serde_json::to_string(s).unwrap(),
+                Err(_) => serde_json::to_string(s).unwrap(),
+            },
+        }
+    }
 }
 
 #[derive(Clone, PartialEq)]
@@ -18,12 +40,32 @@ enum Value<'a> {
     Request(&'a [u8], &'a [u8], &'a [u8]),
     Response(u64, &'static str, &'a [u8]),
     Tagged(bool, u64),
-    Variant(usize, usize, Payload),
+    Variant(usize, usize, Payload<'a>),
+    Optional(Option<Payload<'a>>),
     Row(Scope<'a>),
     Unit,
 }
 use Value::*;
 type Scope<'a> = BTreeMap<&'a str, Value<'a>>;
+
+fn option_arg<'a>(kind: OptionPayload, arg: &str, bytes: &'a mut Vec<u8>) -> Option<Value<'a>> {
+    if arg == "none" {
+        return Some(Optional(None));
+    }
+    let text = arg.strip_prefix("some(")?.strip_suffix(')')?;
+    let payload = match kind {
+        OptionPayload::Number(..) => Payload::Number(text.parse().ok()?),
+        OptionPayload::Bool => Payload::Bool(text.parse().ok()?),
+        OptionPayload::Bytes => {
+            *bytes = serde_json::from_str::<String>(text)
+                .map(String::into_bytes)
+                .or_else(|_| serde_json::from_str(text))
+                .ok()?;
+            Payload::Bytes(bytes)
+        }
+    };
+    Some(Optional(Some(payload)))
+}
 
 pub fn run(module: &Module, name: &str, args: &[String]) -> Result<Vec<u8>> {
     let f = module
@@ -41,14 +83,16 @@ pub fn run(module: &Module, name: &str, args: &[String]) -> Result<Vec<u8>> {
             format!("expected {} arguments", f.params.len()),
         ));
     }
+    let mut decoded = vec![Vec::new(); args.len()];
     let mut scope = Scope::new();
-    for ((key, ty), arg) in f.params.iter().zip(args) {
+    for (((key, ty), arg), bytes) in f.params.iter().zip(args).zip(&mut decoded) {
         let value = match ty {
             Type::Num(lo, hi) | Type::Narrow(_, lo, hi) => {
                 arg.parse().ok().filter(|n| (*lo..=*hi).contains(n)).map(N)
             }
             Type::Bool => arg.parse().ok().map(B),
             Type::Bytes => Some(S(arg.as_bytes())),
+            Type::Optional(kind) => option_arg(*kind, arg, bytes),
             Type::Enum(id) => {
                 let name = &module.enums[*id].name;
                 return Err(Error::new(
@@ -95,13 +139,12 @@ pub fn run(module: &Module, name: &str, args: &[String]) -> Result<Vec<u8>> {
         }))
         .unwrap(),
         Tagged(ok, n) => format!("{}({n})", if ok { "ok" } else { "err" }).into_bytes(),
+        Optional(None) => b"none".to_vec(),
+        Optional(Some(payload)) => format!("some({})", payload.display()).into_bytes(),
         Variant(id, tag, payload) => {
             let def = &module.enums[id];
             let variant = &def.variants[tag].0;
-            let value = match payload {
-                Payload::Number(n) => n.to_string(),
-                Payload::Bool(b) => b.to_string(),
-            };
+            let value = payload.display();
             format!("{}.{variant}({value})", def.name).into_bytes()
         }
         Row(fields) => serde_json::to_vec(
@@ -166,7 +209,11 @@ impl<'a> Machine<'a> {
             Kind::Ascribe(_, x) => self.expr(x, vars, d)?,
             Kind::Unit => Unit,
             Kind::Jump(jump) => return Err(Exit::Jump(*jump)),
-            Kind::Var(name) => vars[name.as_str()].clone(),
+            Kind::Var(name) => match vars.get(name.as_str()) {
+                Some(value) => value.clone(),
+                None if name == "none" => Optional(None),
+                None => return Err(internal()),
+            },
             Kind::Construct(id, args, base) => {
                 let fields = &self.module.records[*id].fields;
                 let mut row = Scope::new();
@@ -207,11 +254,7 @@ impl<'a> Machine<'a> {
                         continue;
                     }
                     let mut scope = vars.clone();
-                    let binding = match payload {
-                        Payload::Number(n) => N(n),
-                        Payload::Bool(b) => B(b),
-                    };
-                    scope.insert(&arm.binding, binding);
+                    scope.insert(&arm.binding, payload.value());
                     if let Some(guard) = &arm.guard
                         && self.expr(guard, &scope, d)? == B(false)
                     {
@@ -230,6 +273,29 @@ impl<'a> Machine<'a> {
                 scope.insert(name, N(val));
                 self.expr(body, &scope, d)?
             }
+            Kind::Some(value) => {
+                let payload = match self.expr(value, vars, d)? {
+                    N(n) => Payload::Number(n),
+                    B(b) => Payload::Bool(b),
+                    S(s) => Payload::Bytes(s),
+                    _ => return Err(internal()),
+                };
+                Optional(Some(payload))
+            }
+            Kind::OptionMatch {
+                subject,
+                binding,
+                some,
+                none,
+            } => match self.expr(subject, vars, d)? {
+                Optional(Some(payload)) => {
+                    let mut scope = vars.clone();
+                    scope.insert(binding, payload.value());
+                    self.expr(some, &scope, d)?
+                }
+                Optional(None) => self.expr(none, vars, d)?,
+                _ => return Err(internal()),
+            },
             Kind::If(c, y, n) => {
                 let branch = if self.expr(c, vars, d)? == B(true) {
                     y

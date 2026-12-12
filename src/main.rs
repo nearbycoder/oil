@@ -184,7 +184,10 @@ fn command(cmd: &str, project: &Project, args: &[String]) -> Result<u8> {
         }
         return Ok(0);
     }
-    check::check(&fs, &mut check::Cache::new())?;
+    // Code generation runs a fresh check to resolve option constructor types.
+    if !matches!(cmd, "run" | "build") {
+        check::check(&fs, &mut check::Cache::new())?;
+    }
     match cmd {
         "check" if args.is_empty() => println!("checked {} functions", fs.len()),
         "eval" if !args.is_empty() => {

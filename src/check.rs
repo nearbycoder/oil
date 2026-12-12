@@ -1,5 +1,6 @@
 use crate::syntax::*;
 use Type::*;
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub struct Builtin {
@@ -70,6 +71,8 @@ fn builtin(s: &str) -> bool {
     matches!(
         s,
         "at" | "print"
+            | "some"
+            | "none"
             | "write"
             | "lines"
             | "json_lines"
@@ -84,9 +87,25 @@ pub struct Checked {
     pub hashes: BTreeMap<String, blake3::Hash>,
     pub reused: usize,
 }
+pub fn check(fs: &Module, cache: &mut Cache) -> Result<Checked> {
+    check_module(fs, cache, None)
+}
+// Code generation needs a concrete C type at each some or unbound none.
+// Collect these only on a fresh check, since offsets change on cache hits.
+type Constructors = RefCell<BTreeMap<usize, OptionPayload>>;
+pub(crate) fn check_for_emit(fs: &Module) -> Result<BTreeMap<usize, OptionPayload>> {
+    let constructors = Constructors::default();
+    check_module(fs, &mut Cache::new(), Some(&constructors))?;
+    Ok(constructors.into_inner())
+}
+
 // Dependencies must be known even for a cache hit. A failed request never
 // publishes partial results. The session holds at most one module's keys.
-pub fn check(fs: &Module, cache: &mut Cache) -> Result<Checked> {
+fn check_module(
+    fs: &Module,
+    cache: &mut Cache,
+    constructors: Option<&Constructors>,
+) -> Result<Checked> {
     let mut defs = BTreeMap::new();
     for f in fs.iter() {
         if fs.records.iter().any(|r| r.name == f.name)
@@ -142,7 +161,15 @@ pub fn check(fs: &Module, cache: &mut Cache) -> Result<Checked> {
     };
     let mut visiting = BTreeSet::new();
     for f in fs.iter() {
-        visit(f, fs, &defs, &mut visiting, &mut checked, cache)?;
+        visit(
+            f,
+            fs,
+            &defs,
+            &mut visiting,
+            &mut checked,
+            cache,
+            constructors,
+        )?;
     }
     *cache = checked.hashes.values().copied().collect();
     Ok(checked)
@@ -155,6 +182,7 @@ fn visit<'a>(
     visiting: &mut BTreeSet<&'a str>,
     checked: &mut Checked,
     cache: &Cache,
+    constructors: Option<&Constructors>,
 ) -> Result<blake3::Hash> {
     if let Some(key) = checked.hashes.get(&f.name) {
         return Ok(*key);
@@ -174,7 +202,7 @@ fn visit<'a>(
     h.update(f.digest.as_bytes());
     for name in &f.calls {
         if let Some(dep) = defs.get(name.as_str()) {
-            h.update(visit(dep, module, defs, visiting, checked, cache)?.as_bytes());
+            h.update(visit(dep, module, defs, visiting, checked, cache, constructors)?.as_bytes());
         }
     }
     let key = h.finalize();
@@ -190,9 +218,10 @@ fn visit<'a>(
             defs,
             needs: &f.needs,
             target: LoopTarget::Outside,
+            constructors,
         };
         if !f.external {
-            let result = ctx.infer(&f.body, &env)?;
+            let result = ctx.infer_as(&f.body, &env, Some(f.ret))?;
             ctx.expect(result, f.ret, f.body.at)?;
         }
     }
@@ -309,6 +338,7 @@ struct Context<'a> {
     defs: &'a Defs<'a>,
     needs: &'a BTreeSet<String>,
     target: LoopTarget,
+    constructors: Option<&'a Constructors>,
 }
 fn check_arity(name: &str, at: usize, found: usize, want: usize) -> Result<()> {
     if found == want {
@@ -322,25 +352,47 @@ fn check_arity(name: &str, at: usize, found: usize, want: usize) -> Result<()> {
     }
 }
 impl Context<'_> {
+    fn option(&self, at: usize, payload: OptionPayload) -> Type {
+        if let Some(sites) = self.constructors {
+            sites.borrow_mut().insert(at, payload);
+        }
+        Optional(payload)
+    }
     fn with_target(&self, target: LoopTarget) -> Self {
         Self { target, ..*self }
     }
     fn argument(&self, index: usize, arg: &Expr, env: &Env) -> Result<Type> {
+        self.argument_as(index, arg, env, None)
+    }
+    fn argument_as(
+        &self,
+        index: usize,
+        arg: &Expr,
+        env: &Env,
+        expected: Option<Type>,
+    ) -> Result<Type> {
         if index == 0 {
-            self.infer(arg, env)
+            self.infer_as(arg, env, expected)
         } else {
-            self.with_target(LoopTarget::Pending).infer(arg, env)
+            self.with_target(LoopTarget::Pending)
+                .infer_as(arg, env, expected)
         }
     }
     fn join(&self, a: Type, b: Type, at: usize) -> Result<Type> {
         if let (Num(x, y), Num(u, v)) = (a, b) {
             return Ok(Num(x.min(u), y.max(v)));
         }
+        if let (Optional(OptionPayload::Number(x, y)), Optional(OptionPayload::Number(u, v))) =
+            (a, b)
+        {
+            return Ok(Optional(OptionPayload::Number(x.min(u), y.max(v))));
+        }
         self.expect(b, a, at)?;
         Ok(a)
     }
     fn expect(&self, found: Type, want: Type, at: usize) -> Result<()> {
         if found == want
+            || matches!((found, want), (Optional(a), Optional(b)) if a.widened() == b.widened())
             || matches!((found, want.expanded()), (Num(a, b), Num(lo, hi)) if lo <= a && b <= hi)
         {
             return Ok(());
@@ -383,6 +435,12 @@ impl Context<'_> {
         Ok(())
     }
     fn infer(&self, e: &Expr, env: &Env) -> Result<Type> {
+        self.infer_as(e, env, None)
+    }
+    // An expected type supplies the missing payload of bare none. It is
+    // never inferred from a sibling branch or inherited by a subexpression
+    // that doesn't produce the value of its enclosing expression.
+    fn infer_as(&self, e: &Expr, env: &Env, expected: Option<Type>) -> Result<Type> {
         let at = e.at;
         match &e.kind {
             Kind::Num(n) => Ok(Num(*n, *n)),
@@ -436,9 +494,17 @@ impl Context<'_> {
                 Err(Error::new(at, "E025", message))
             }
             Kind::Ascribe(ty, inner) => {
-                let actual = self.infer(inner, env)?;
+                let actual = self.infer_as(inner, env, Some(*ty))?;
                 self.expect(actual, *ty, at)?;
                 Ok(actual)
+            }
+            Kind::Var(n) if n == "none" && !env.vars.contains_key(n) => {
+                let Some(Optional(payload)) = expected else {
+                    return Err(Error::new(at, "E020", "cannot infer option payload").hint(
+                        "Give 'none' an option type, for example 'let x: option<u64> = none;'.",
+                    ));
+                };
+                Ok(self.option(at, payload))
             }
             Kind::Var(n) => env
                 .vars
@@ -459,31 +525,70 @@ impl Context<'_> {
                         self.expect(ty, Unit, v.at)?
                     }
                 }
-                self.infer(last, &local)
+                self.infer_as(last, &local, expected)
             }
             Kind::Match(test, yes, no) => {
                 self.expect(self.infer(test, env)?, Outcome, test.at)?;
                 let branch = |(key, body): &(String, Box<Expr>)| -> Result<Type> {
                     let mut local = env.clone();
                     local.bind(key, U64, at)?;
-                    self.infer(body, &local)
+                    self.infer_as(body, &local, expected)
                 };
                 self.join(branch(yes)?, branch(no)?, no.1.at)
+            }
+            Kind::Some(value) => {
+                let payload = match self.infer(value, env)? {
+                    Num(lo, hi) => OptionPayload::Number(lo, hi),
+                    Bool => OptionPayload::Bool,
+                    Bytes => OptionPayload::Bytes,
+                    _ => {
+                        return Err(Error::new(value.at, "E020", "invalid option payload type")
+                            .hint("Use some with a u64, bool or bytes value."));
+                    }
+                };
+                Ok(self.option(at, payload))
+            }
+            Kind::OptionMatch {
+                subject,
+                binding,
+                some,
+                none,
+            } => {
+                let ty = self.infer(subject, env)?;
+                let Optional(payload) = ty else {
+                    return Err(Error::new(
+                        subject.at,
+                        "E020",
+                        format!("expected an option, found {}", self.module.type_name(ty)),
+                    ));
+                };
+                let present = || {
+                    let mut local = env.clone();
+                    local.bind(binding, payload.ty(), some.at)?;
+                    self.infer_as(some, &local, expected)
+                };
+                let absent = || self.infer_as(none, env, expected);
+                // Report errors and mismatched arms in written order.
+                if some.at < none.at {
+                    self.join(present()?, absent()?, none.at)
+                } else {
+                    self.join(absent()?, present()?, some.at)
+                }
             }
             Kind::Variant(id, tag, payload) => {
                 let want = self.module.enums[*id].variants[*tag].1;
                 self.expect(self.infer(payload, env)?, want, payload.at)?;
                 Ok(Enum(*id))
             }
-            Kind::EnumMatch(test, arms) => self.enum_match(test, arms, at, env),
+            Kind::EnumMatch(test, arms) => self.enum_match(test, arms, at, env, expected),
             Kind::If(cond, yes, no) => {
                 self.expect(self.infer(cond, env)?, Bool, cond.at)?;
                 let mut left = env.clone();
                 left.assume(cond, true);
                 let mut right = env.clone();
                 right.assume(cond, false);
-                let a = self.infer(yes, &left)?;
-                let b = self.infer(no, &right)?;
+                let a = self.infer_as(yes, &left, expected)?;
+                let b = self.infer_as(no, &right, expected)?;
                 self.join(a, b, no.at)
             }
             Kind::While(cond, body) => {
@@ -602,14 +707,23 @@ impl Context<'_> {
                 };
                 local.bind(item, elem, at)?;
                 let (ty, target) = if let Some((n, init)) = acc {
-                    let ty = match header.infer(init, env)? {
+                    let ty = match header.infer_as(init, env, expected)? {
                         ty @ (Bool | Record(_) | Enum(_)) => ty,
                         Num(..) => U64,
+                        // A stream or directory iterator owns its borrowed
+                        // views. Wrapping one cannot extend its lifetime.
+                        Optional(OptionPayload::Bytes)
+                            if !matches!(source, Source::Range(_) | Source::Bytes(_)) =>
+                        {
+                            return Err(Error::new(init.at, "E021", "option<bytes> cannot outlive a borrowed loop item")
+                                .hint("Keep byte views inside the iteration, or fold over range() or bytes()."));
+                        }
+                        Optional(p) => Optional(p.widened()),
                         _ => {
                             return Err(Error::new(
                                 init.at,
                                 "E021",
-                                "fold state must be u64, bool, a record or an enum",
+                                "fold state must be u64, bool, an option, a record or an enum",
                             )
                             .hint("Borrowed values cannot escape a loop iteration."));
                         }
@@ -619,12 +733,23 @@ impl Context<'_> {
                 } else {
                     (Unit, LoopTarget::Body)
                 };
-                self.expect(self.with_target(target).infer(body, &local)?, ty, body.at)?;
+                self.expect(
+                    self.with_target(target).infer_as(body, &local, Some(ty))?,
+                    ty,
+                    body.at,
+                )?;
                 Ok(ty)
             }
         }
     }
-    fn enum_match(&self, test: &Expr, arms: &[EnumArm], at: usize, env: &Env) -> Result<Type> {
+    fn enum_match(
+        &self,
+        test: &Expr,
+        arms: &[EnumArm],
+        at: usize,
+        env: &Env,
+        expected: Option<Type>,
+    ) -> Result<Type> {
         let subject = self.infer(test, env)?;
         let Enum(id) = subject else {
             return Err(Error::new(
@@ -654,7 +779,7 @@ impl Context<'_> {
             } else {
                 covered[arm.variant] = true;
             }
-            let ty = self.infer(&arm.body, &local)?;
+            let ty = self.infer_as(&arm.body, &local, expected)?;
             result = Some(match result {
                 Some(prev) => self.join(prev, ty, arm.body.at)?,
                 None => ty,
@@ -755,7 +880,7 @@ impl Context<'_> {
             self.require(eff, at, env)?
         }
         for (i, (arg, (_, want))) in args.iter().zip(&f.params).enumerate() {
-            self.expect(self.argument(i, arg, env)?, *want, arg.at)?
+            self.expect(self.argument_as(i, arg, env, Some(*want))?, *want, arg.at)?
         }
         Ok(f.ret.expanded())
     }

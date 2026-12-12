@@ -7,6 +7,7 @@ pub fn module(src: &str) -> Result<String> {
     let mut indent = 0;
     let mut effects = false;
     let mut variants = false;
+    let mut after_type_open = false;
     let mut prev = "";
     let mut last_token = "";
     for tok in tokens {
@@ -40,6 +41,8 @@ pub fn module(src: &str) -> Result<String> {
             }
             out.push_str(&"    ".repeat(indent));
         } else if !out.is_empty()
+            && !tok.type_angle
+            && (!after_type_open || comment)
             && (t != "." || prev == ",")
             && (prev != "." || comment)
             && !matches!(t, ";" | "," | ":" | ")" | "[" | "]" | "..=")
@@ -62,6 +65,7 @@ pub fn module(src: &str) -> Result<String> {
             last_token = t;
         }
         prev = t;
+        after_type_open = tok.type_angle && t == "<";
     }
     out.push('\n');
     Ok(out)

@@ -15,8 +15,32 @@ pub enum Type {
     Request,
     Response,
     Outcome,
+    Optional(OptionPayload),
     Record(usize),
     Enum(usize),
+}
+// Only a constructor can refine the numeric payload. An annotation or
+// a function boundary always describes the entire u64 domain.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OptionPayload {
+    Number(u64, u64),
+    Bool,
+    Bytes,
+}
+impl OptionPayload {
+    pub fn ty(self) -> Type {
+        match self {
+            Self::Number(lo, hi) => Type::Num(lo, hi),
+            Self::Bool => Type::Bool,
+            Self::Bytes => Type::Bytes,
+        }
+    }
+    pub fn widened(self) -> Self {
+        match self {
+            Self::Number(..) => Self::Number(0, u64::MAX),
+            other => other,
+        }
+    }
 }
 pub const U64: Type = Type::Num(0, u64::MAX);
 fn unsigned_max(bits: u8) -> u64 {
@@ -50,6 +74,7 @@ impl fmt::Display for Type {
             Type::Request => "request",
             Type::Response => "response",
             Type::Outcome => "result",
+            Type::Optional(p) => return write!(f, "option<{}>", p.widened().ty()),
             Type::Record(i) => return write!(f, "record#{i}"),
             Type::Enum(i) => return write!(f, "enum#{i}"),
         })
@@ -158,6 +183,13 @@ pub enum Kind {
     Bin(String, Box<Expr>, Box<Expr>),
     Not(Box<Expr>),
     Match(Box<Expr>, (String, Box<Expr>), (String, Box<Expr>)),
+    Some(Box<Expr>),
+    OptionMatch {
+        subject: Box<Expr>,
+        binding: String,
+        some: Box<Expr>,
+        none: Box<Expr>,
+    },
     // Enum and variant indices are resolved against the module's declarations.
     Variant(usize, usize, Box<Expr>),
     EnumMatch(Box<Expr>, Vec<EnumArm>),
@@ -191,11 +223,15 @@ pub enum Source {
 pub struct Token<'s> {
     pub at: usize,
     pub text: &'s str,
+    pub(crate) type_angle: bool,
 }
 pub fn lex(src: &str) -> Result<Vec<Token<'_>>> {
     let mut result = vec![];
     let s = src.as_bytes();
     let mut i = 0;
+    let mut previous = ["", ""];
+    let mut declaration = false;
+    let mut option_arg = false;
     while i < s.len() {
         let at = i;
         let c = s[i];
@@ -251,14 +287,40 @@ pub fn lex(src: &str) -> Result<Vec<Token<'_>>> {
                 ));
             }
         }
+        // In a type, let x:option<u64>=none has two tokens at the
+        // closing angle. Keep both the formatter and token hashes in sync.
+        let mut type_angle = false;
+        // A record label can instead introduce a comparison such as
+        // R(x: option < 1, y: option >= 1).
+        if c == b'<'
+            && (previous == ["->", "option"] || (declaration && previous == [":", "option"]))
+        {
+            option_arg = true;
+            type_angle = true;
+        } else if c == b'>' && option_arg {
+            i = at + 1;
+            option_arg = false;
+            type_angle = true;
+        }
+        let text = &src[at..i];
+        if !text.starts_with("//") {
+            match text {
+                "fn" | "let" => declaration = true,
+                "->" | "=" => declaration = false,
+                _ => {}
+            }
+            previous = [previous[1], text];
+        }
         result.push(Token {
             at,
-            text: &src[at..i],
+            text,
+            type_angle,
         });
     }
     result.push(Token {
         at: src.len(),
         text: "",
+        type_angle: false,
     });
     Ok(result)
 }
@@ -505,6 +567,23 @@ impl<'a> Parser<'a> {
             "request" => Type::Request,
             "response" => Type::Response,
             "result" => Type::Outcome,
+            "option" => {
+                self.i += 1;
+                self.need("<")?;
+                let payload = match self.t() {
+                    "u64" if self.ts[self.i + 1].text != "[" => OptionPayload::Number(0, u64::MAX),
+                    "bool" => OptionPayload::Bool,
+                    "bytes" => OptionPayload::Bytes,
+                    _ => {
+                        return Err(self
+                            .err("invalid option payload type")
+                            .hint("Use option<u64>, option<bool> or option<bytes>."));
+                    }
+                };
+                self.i += 1;
+                self.need(">")?;
+                return Ok(Type::Optional(payload));
+            }
             name => self
                 .records
                 .iter()
@@ -811,9 +890,13 @@ impl<'a> Parser<'a> {
         Ok(binding)
     }
     fn match_expr(&mut self) -> Result<Kind> {
+        let at = self.at();
         self.need("match")?;
         let subject = Box::new(self.expr(1)?);
         self.need("{")?;
+        if matches!(self.t(), "some" | "none") {
+            return self.option_match(at, subject);
+        }
         if matches!(self.t(), "ok" | "err") {
             self.need("ok")?;
             let ok = self.match_binding()?;
@@ -857,6 +940,46 @@ impl<'a> Parser<'a> {
             });
         }
         Ok(Kind::EnumMatch(subject, arms))
+    }
+    fn option_match(&mut self, at: usize, subject: Box<Expr>) -> Result<Kind> {
+        let mut some = None;
+        let mut none = None;
+        while !self.eat("}") {
+            let pattern = self.t();
+            if (pattern == "some" && some.is_some()) || (pattern == "none" && none.is_some()) {
+                return Err(Error::new(
+                    self.at(),
+                    "E024",
+                    format!("duplicate match arm for '{pattern}'"),
+                ));
+            }
+            if self.eat("some") {
+                let name = self.match_binding()?;
+                let body = self.block_with([&name])?;
+                some = Some((name, Box::new(body)));
+            } else if self.eat("none") {
+                if self.t() == "(" {
+                    return Err(self.err("none takes no payload"));
+                }
+                none = Some(Box::new(self.block()?));
+            } else {
+                return Err(self.err("expected some or none"));
+            }
+        }
+        let missing = |name| {
+            Error::new(
+                at,
+                "E024",
+                format!("non-exhaustive match, missing '{name}'"),
+            )
+        };
+        let (binding, some) = some.ok_or_else(|| missing("some"))?;
+        Ok(Kind::OptionMatch {
+            subject,
+            binding,
+            some,
+            none: none.ok_or_else(|| missing("none"))?,
+        })
     }
     fn expr(&mut self, min: u8) -> Result<Expr> {
         self.depth += 1;
@@ -997,6 +1120,21 @@ impl<'a> Parser<'a> {
                 let name = self.name()?;
                 if !self.eat("(") {
                     Kind::Var(name)
+                } else if name == "none" {
+                    return Err(Error::new(at, "E022", "none takes no payload")
+                        .hint("Write 'none' without parentheses."));
+                } else if name == "some" {
+                    self.calls.insert(name);
+                    let arity = || Error::new(at, "E022", "'some' takes one payload");
+                    if self.t() == ")" {
+                        return Err(arity());
+                    }
+                    let payload = self.expr(1)?;
+                    if self.t() == "," {
+                        return Err(arity());
+                    }
+                    self.need(")")?;
+                    Kind::Some(Box::new(payload))
                 } else if let Some(id) = self.records.iter().position(|r| r.name == name) {
                     self.calls.insert(name);
                     self.construct(id, at)?

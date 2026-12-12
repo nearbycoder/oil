@@ -11,6 +11,9 @@ fn ty(t: Type) -> String {
         Type::Unit => "o_unit",
         Type::Entry => "o_entry",
         Type::Outcome => "o_result",
+        Type::Optional(OptionPayload::Number(..)) => "oil_option_num",
+        Type::Optional(OptionPayload::Bool) => "oil_option_bool",
+        Type::Optional(OptionPayload::Bytes) => "oil_option_bytes",
         Type::Json => "o_json",
         Type::Request => "o_http_request_t",
         Type::Response => "o_http_response_t",
@@ -26,6 +29,7 @@ pub fn generate(fs: &Module, wasm: bool) -> Result<Output> {
     generate_with_host(fs, wasm, None)
 }
 pub fn generate_with_host(fs: &Module, wasm: bool, host: Option<&str>) -> Result<Output> {
+    let constructors = crate::check::check_for_emit(fs)?;
     if wasm && host.is_some() {
         return Err(Error::new(
             0,
@@ -52,6 +56,7 @@ pub fn generate_with_host(fs: &Module, wasm: bool, host: Option<&str>) -> Result
         ));
     }
     let mut c = Emitter {
+        constructors,
         records: &fs.records,
         enums: &fs.enums,
         functions: fs
@@ -64,6 +69,19 @@ pub fn generate_with_host(fs: &Module, wasm: bool, host: Option<&str>) -> Result
         loop_id: 0,
     };
     let mut prototypes = String::new();
+    for payload in [
+        OptionPayload::Number(0, u64::MAX),
+        OptionPayload::Bool,
+        OptionPayload::Bytes,
+    ] {
+        writeln!(
+            prototypes,
+            "typedef struct {{ {} value; o_bool absent; }} {};",
+            ty(payload.ty()),
+            ty(Type::Optional(payload))
+        )
+        .unwrap();
+    }
     for id in 0..fs.enums.len() {
         writeln!(
             prototypes,
@@ -179,6 +197,7 @@ static void oil_save_input(o_lines *it) {
 }
 
 struct Emitter<'a> {
+    constructors: BTreeMap<usize, OptionPayload>,
     records: &'a [Record],
     enums: &'a [EnumDef],
     functions: BTreeMap<&'a str, &'a Function>,
@@ -267,7 +286,15 @@ impl Emitter<'_> {
                 out
             }
             Kind::Field(obj, key) => format!("({}).m_{key}", self.expr(obj)),
-            Kind::Var(n) => format!("v_{n}"),
+            Kind::Var(n) => {
+                if n == "none"
+                    && let Some(p) = self.constructors.get(&e.at)
+                {
+                    format!("(({}){{.absent = 1}})", ty(Type::Optional(*p)))
+                } else {
+                    format!("v_{n}")
+                }
+            }
             Kind::Not(x) => format!("(!{})", self.expr(x)),
             Kind::Bin(op, l, r) => {
                 let l = self.expr(l);
@@ -322,6 +349,23 @@ impl Emitter<'_> {
                     self.expr(test),
                     self.expr(yes),
                     self.expr(no)
+                )
+            }
+            Kind::Some(value) => {
+                let t = ty(Type::Optional(self.constructors[&e.at]));
+                format!("(({t}){{.value = {}}})", self.expr(value))
+            }
+            Kind::OptionMatch {
+                subject,
+                binding,
+                some,
+                none,
+            } => {
+                format!(
+                    "({{ __auto_type r{id} = {}; r{id}.absent ? {} : ({{ __auto_type v_{binding} = r{id}.value; {}; }}); }})",
+                    self.expr(subject),
+                    self.expr(none),
+                    self.expr(some)
                 )
             }
             Kind::If(cond, yes, no) => format!(
