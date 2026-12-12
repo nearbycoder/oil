@@ -222,7 +222,7 @@
               <button id="latest-run" aria-controls="latest-run-view" aria-pressed="true">Latest</button>
               <button id="followup-run" aria-controls="followup-run-view" aria-pressed="false">Follow-up</button>
               <button id="original-run" aria-controls="original-run-view" aria-pressed="false">First run</button>
-              <button id="inputs-run" aria-controls="inputs-run-view" aria-pressed="false">ojq &amp; oawk</button>
+              <button id="inputs-run" aria-controls="inputs-run-view" aria-pressed="false">Workloads</button>
             </div>
           </div>
           <div id="latest-run-view">
@@ -332,6 +332,8 @@
             <div class="runs" role="group" aria-label="Command workloads">
               <button id="ojq-inputs" aria-controls="ojq-inputs-view" aria-pressed="true">ojq ordering</button>
               <button id="oawk-inputs" aria-controls="oawk-inputs-view" aria-pressed="false">oawk grouping</button>
+              <button id="occurrences-inputs" aria-controls="occurrences-inputs-view" aria-pressed="false">ogrep matches</button>
+              <button id="lookup-inputs" aria-controls="lookup-inputs-view" aria-pressed="false">oawk lookup</button>
             </div>
             <div id="ojq-inputs-view">
               <p>
@@ -350,6 +352,10 @@
                 Median wall time per file over 31 rounds on CPU 14. All four
                 commands read the same named tmpfs file. The two controls cover
                 equality and projection. The packed projection loop was unchanged.
+                The Oil baseline and compiler seed came from
+                <a class="link" href="https://github.com/nearbycoder/oil/tree/c4a08aab07568a1df8e7ccb795de5694ee0448f4/bootstrap">c4a08aab</a>.
+                The update changed three Oil source files. The runner checked
+                the Blood binary by hash.
               </p>
               <div class="jump">
                 <a class="link" href="https://github.com/nearbycoder/oil/blob/fd10fa41b20c790112c8f0766184332342f66598/bench/updates/ojq-order2/samples.json"
@@ -376,6 +382,10 @@
                 Median wall time per program over 51 rounds on CPU 13. Each
                 command read a tmpfs file through stdin. The pinned bawk build
                 rejected the nested array program before timing.
+                The Oil baseline and compiler seed came from
+                <a class="link" href="https://github.com/nearbycoder/oil/tree/c4a08aab07568a1df8e7ccb795de5694ee0448f4/bootstrap">c4a08aab</a>.
+                The update changed three Oil source files. The runner checked
+                the Blood binary by hash.
               </p>
               <div class="jump">
                 <a class="link" href="https://github.com/nearbycoder/oil/blob/fd10fa41b20c790112c8f0766184332342f66598/bench/updates/oawk-groups/samples.json"
@@ -385,21 +395,90 @@
               </div>
               <div id="oawk-results" class="compact-charts"></div>
             </div>
+            <div id="occurrences-inputs-view" hidden>
+              <p>
+                Updated ogrep finished first in all 306 rounds across six
+                match workloads. Printing sparse matches took 1.335 ms,
+                down from 3.339 ms. Ripgrep took 2.172 ms. This study
+                collected no Blood timings.
+              </p>
+              <div class="keys">
+                <b class="oil"><svg><use href="#drop" /></svg>ogrep update</b>
+                <b class="earlier"><svg><use href="#drop" /></svg>baseline</b>
+                <b class="native"><svg><use href="#drop" /></svg>ripgrep 16.0.0</b>
+              </div>
+              <p class="fine">
+                Median wall time over 51 rounds on CPU 14. The baseline and
+                compiler seed came from 3f0246f0. The update used ogrep from
+                b473d444 with that same seed. Each command read a Btrfs file
+                through stdin. Ripgrep ran with --no-config -j1.
+              </p>
+              <p class="fine">
+                The 300,000-line inputs contain two copies of “fn ”, including
+                the space, every 1,009, 17 or 2 lines. The UTF-8 control has
+                150,000 lines. All timed outputs matched the Python reference.
+                In three of 141 extra untimed cases, both Oil builds differed
+                from ripgrep on files with a late NUL byte.
+              </p>
+              <div class="jump">
+                <a class="link" href="https://github.com/nearbycoder/oil/blob/9081eeba7209ac5de2ce74989ffc85cea5987fde/bench/updates/ogrep-occurrences/samples.json"
+                  >Raw ogrep samples <svg><use href="#out" /></svg></a>
+                <a class="link" href="https://github.com/nearbycoder/oil/blob/9081eeba7209ac5de2ce74989ffc85cea5987fde/bench/updates/ogrep-occurrences/manifest.json"
+                  >Builds and output differences <svg><use href="#out" /></svg></a>
+                <a class="link" href="https://github.com/nearbycoder/oil/tree/9081eeba7209ac5de2ce74989ffc85cea5987fde/bench/updates/ogrep-occurrences"
+                  >Searches and method <svg><use href="#out" /></svg></a>
+              </div>
+              <div id="occurrences-results" class="compact-charts"></div>
+            </div>
+            <div id="lookup-inputs-view" hidden>
+              <p>
+                The new oawk array lookup reduced grouping time for 8,000
+                records from 3.309 to 2.947 ms. GNU awk and bawk had lower
+                medians on each interpreter program they ran. The change
+                on the packed sum control was uncertain.
+              </p>
+              <div class="keys">
+                <b class="oil"><svg><use href="#drop" /></svg>oawk update</b>
+                <b class="earlier"><svg><use href="#drop" /></svg>baseline</b>
+                <b class="blood"><svg><use href="#drop" /></svg>Blood bawk 0.1.1</b>
+                <b class="native"><svg><use href="#drop" /></svg>GNU awk 5.4.1</b>
+              </div>
+              <p class="fine">
+                Median wall time over 51 rounds on CPU 13. The manifest maps
+                the measured sources to cc8f2187 for the baseline and 7159b926
+                for the update. Both used the 3f0246f0 compiler seed. Each
+                command read a Btrfs file through stdin. The first 12 programs
+                repeat the earlier grouping workloads with fresh timings.
+              </p>
+              <p class="fine">
+                All timed outputs matched GNU awk. The pinned bawk build rejected
+                nested arrays before timing. Code layout may affect the results.
+                Numeric inputs vary in byte length. In the final six rows each
+                pair reads the same file, grouping by the first field or
+                its four-byte suffix in the second field.
+              </p>
+              <div class="jump">
+                <a class="link" href="https://github.com/nearbycoder/oil/blob/9081eeba7209ac5de2ce74989ffc85cea5987fde/bench/updates/oawk-lookup/samples.json"
+                  >Raw lookup samples <svg><use href="#out" /></svg></a>
+                <a class="link" href="https://github.com/nearbycoder/oil/blob/9081eeba7209ac5de2ce74989ffc85cea5987fde/bench/updates/oawk-lookup/manifest.json"
+                  >Measured builds <svg><use href="#out" /></svg></a>
+                <a class="link" href="https://github.com/nearbycoder/oil/tree/9081eeba7209ac5de2ce74989ffc85cea5987fde/bench/updates/oawk-lookup"
+                  >Programs and method <svg><use href="#out" /></svg></a>
+              </div>
+              <div id="lookup-results" class="compact-charts"></div>
+            </div>
             <p id="inputs-status" role="status"></p>
             <button class="link" id="inputs-retry" hidden>Retry loading these workloads</button>
             <p class="fine">
               Each row has its own scale. Percentages compare median wall time
-              with the Oil baseline at c4a08aab. The two Oil builds ran back to
-              back in random order. An uncertain change means their paired 95%
-              sign-test interval includes zero. Intervals assume independent
+              with the Oil baseline from the same study. The two Oil builds ran
+              back to back in random order. An uncertain change means their
+              paired 95% sign-test interval includes zero. Intervals assume independent
               rounds with a common median and have no adjustment for multiple
               comparisons.
             </p>
             <p class="fine">
-              Both Linux x64 studies used the compiler seed from
-              <a class="link" href="https://github.com/nearbycoder/oil/tree/c4a08aab07568a1df8e7ccb795de5694ee0448f4/bootstrap">c4a08aab</a>.
-              Each update changed three Oil source files. The runners checked
-              the Blood binaries by hash and discarded two warmup rounds.
+              Each Linux x64 study discarded two warmup rounds.
               Timings include startup, output capture and exit. Every output
               and exit status was checked. Warm caches and other work on the
               shared host can affect these times.

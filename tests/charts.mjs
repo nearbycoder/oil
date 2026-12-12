@@ -763,45 +763,93 @@ for (const mutate of [
   assert.throws(() => commandBuilds(damaged, projects, followup, pins));
 }
 // Recompute every plotted median directly from the timed rounds. The
-// two studies have different workloads, round counts and reference tools.
+// studies have different workloads, round counts and reference tools.
 import { commandInputs } from "../scripts/inputs.mjs";
 import { inputPlots } from "../site/inputs.mjs";
 const inputs = commandInputs();
 const inputCharts = inputPlots(JSON.parse(JSON.stringify(inputs)));
-assert.ok(JSON.stringify(inputs).length < 4096);
 const commandPage = readFileSync("site/index.html", "utf8");
-const pin = "fd10fa41b20c790112c8f0766184332342f66598";
-for (const [oil, study, blood, native, runs, lo, keys] of [
-  ["ojq", "ojq-order2", "bjq", "jq", 31, 9, [
+const groupKeys = ["unfiltered", "grouped", "field", "many_keys", "delimited", "nested", "wide",
+  "records", "long", "all_match", "mixed_branches", "packed"];
+const groups = read("bench/updates/oawk-groups/samples.json");
+for (const [id, oil, study, blood, native, runs, lo, keys] of [
+  ["ojq", "ojq", "ojq-order2", "bjq", "jq", 31, 9, [
     "ids", "wide", "prices", "exponents", "scores", "paths", "hashes", "entries",
     "stable", "large", "precision", "equality", "projection",
   ]],
-  ["oawk", "oawk-groups", "bawk", "gawk", 51, 18, [
-    "unfiltered", "grouped", "field", "many_keys", "delimited", "nested", "wide",
-    "records", "long", "all_match", "mixed_branches", "packed",
+  ["oawk", "oawk", "oawk-groups", "bawk", "gawk", 51, 18, groupKeys],
+  ["occurrences", "ogrep", "ogrep-occurrences", null, "rg", 51, 18, [
+    "1009/-Fo/fn", "17/-Fo/fn", "2/-Fo/fn", "1009/--count-matches/fn", "17/--count-matches/fn",
+    "2/--count-matches/fn", "1009/-Fc/fn", "1009/-Fvc/fn", "1009/-Fc/xy", "1009/-Fc/offset_Z",
+    "1009/-Fn/offset_Z", "1009/--count-matches/offset_Z", "1009/--count-matches/xy",
+    "1009/-Foc/Z", "1009/-Fn/fn", "1009/--count-matches/Xet", "17/-Fc/fn", "17/-Fvc/fn",
+    "2/-Fc/fn", "2/-Fvc/fn", "utf8/-Fc/needle",
+  ]],
+  ["lookup", "oawk", "oawk-lookup", "bawk", "gawk", 51, 18, [
+    ...groupKeys, "count_records", "counter", "counter_map", "sum_map", "key_4_16", "key_4_1024",
+    "key_16_16", "key_16_1024", "key_64_16", "key_64_1024", "value_unsigned", "value_signed",
+    "value_decimal", "length_4_use_1", "length_4_use_2", "length_16_use_1", "length_16_use_2",
+    "length_64_use_1", "length_64_use_2",
   ]],
 ]) {
-  const file = "bench/updates/" + study + "/samples.json";
-  assert.ok(commandPage.includes("https://github.com/nearbycoder/oil/blob/" + pin + "/" + file));
-  const raw = read(file);
+  const folder = "bench/updates/" + study + "/";
+  const raw = read(folder + "samples.json");
   assert.equal(raw.runs, runs);
   assert.equal(raw.warmups, 2);
-  assert.equal(raw.build.baseline ?? raw.build.revision, "c4a08aab07568a1df8e7ccb795de5694ee0448f4");
-  assert.equal(raw.build.executables[blood].sha256, matchedReport.results[oil].tools[blood].executable_sha256);
+  assert.ok(JSON.stringify(inputs[id]).length < keys.length * 160);
+  assert.ok(commandPage.includes('id="' + id + '-inputs" aria-controls="' + id + '-inputs-view"'));
+  const panel = commandPage.split('id="' + id + '-inputs-view"')[1].split('class="compact-charts"')[0];
+  const original = id === oil;
+  const pin = original ? "fd10fa41b20c790112c8f0766184332342f66598" : "9081eeba7209ac5de2ce74989ffc85cea5987fde";
+  const reports = "https://github.com/nearbycoder/oil/blob/" + pin + "/" + folder;
+  assert.ok(panel.includes(reports + "samples.json"));
+  if (original) {
+    assert.match(panel, /c4a08aab07568a1df8e7ccb795de5694ee0448f4/);
+    assert.equal(raw.build.baseline ?? raw.build.revision, "c4a08aab07568a1df8e7ccb795de5694ee0448f4");
+    assert.equal(raw.build.executables[blood].sha256, matchedReport.results[oil].tools[blood].executable_sha256);
+  } else {
+    const pins = read(folder + "manifest.json");
+    assert.ok(panel.includes(reports + "manifest.json"));
+    assert.doesNotMatch(panel, /c4a08aab/);
+    for (const role of ["before", "after", "compiler"]) {
+      const revision = pins.archives?.[role].revision ?? pins[role];
+      assert.ok(panel.includes(revision.slice(0, 8)));
+    }
+    if (id === "occurrences") {
+      assert.equal(raw.build.revision, pins.before);
+      assert.match(panel, /no Blood timings/);
+      assert.match(panel, /three of 141 extra untimed cases[^]*late NUL/);
+      assert.doesNotMatch(inputCharts[id], /bar blood|bgrep/);
+    } else {
+      assert.equal(raw.revision, pins.measured_checkout);
+      assert.equal(raw.build.before.sha256, groups.build.executables.after.sha256);
+      for (const peer of [blood, native])
+        assert.equal(raw.build[peer].sha256, groups.build.executables[peer].sha256);
+    }
+  }
   assert.deepEqual(Object.keys(raw.cases).sort(), [...keys].sort());
-  const rows = comparisonRows(inputCharts[oil], keys.length);
+  const rows = comparisonRows(inputCharts[id], keys.length);
   for (const [i, key] of keys.entries()) {
     const trial = raw.cases[key];
     const samples = trial.samples_ns;
     assert.equal(samples.length, runs);
+    if (id === "lookup" && groups.cases[key]) {
+      assert.equal(trial.input_sha256, groups.cases[key].input_sha256);
+      assert.deepEqual(trial.args, groups.cases[key].args);
+    }
+    if (id === "occurrences") {
+      const args = trial.args.map(a => a === "fn " ? "'fn '" : a).join(" ");
+      const stride = trial.fixture === "utf8" ? "UTF-8" : "stride " + Number(trial.fixture).toLocaleString("en-US");
+      assert.ok(rows[i].startsWith("<strong>" + args + " · " + stride + "<svg"));
+    }
     const excluded = key === "nested";
-    const peers = excluded ? [native] : [blood, native];
+    const peers = !blood || excluded ? [native] : [blood, native];
     if (excluded) {
-      assert.match(trial.bawk_skip, /bawk: syntax error/);
+      assert.match(trial.bawk_skip.stderr ?? trial.bawk_skip, /bawk: syntax error/);
       assert.match(rows[i], /Nested arrays.*bawk rejected the syntax · no timing/);
       assert.doesNotMatch(rows[i], /class="bar blood"/);
     } else {
-      assert.equal(trial[blood + "_skip"], null);
+      if (blood) assert.equal(trial[blood + "_skip"], original ? null : undefined);
       assert.doesNotMatch(rows[i], /no timing/);
     }
     const tools = ["after", "before", ...peers];
@@ -811,15 +859,17 @@ for (const [oil, study, blood, native, runs, lo, keys] of [
       samples.map(r => r[tool]).sort((a, b) => a - b)[Math.floor(runs / 2)] / 1e6);
     checkBars(rows[i], [oil, "baseline", ...peers], medians, "ms");
     assert.deepEqual([...rows[i].matchAll(/class="bar (\w+)"/g)].map(m => m[1]),
-      excluded ? ["oil", "earlier", "native"] : ["oil", "earlier", "blood", "native"]);
+      peers.length === 1 ? ["oil", "earlier", "native"] : ["oil", "earlier", "blood", "native"]);
     const differences = samples.map(r => r.after - r.before).sort((a, b) => a - b);
     const uncertain = differences[lo] <= 0 && differences[runs - 1 - lo] >= 0;
-    assert.equal(uncertain, key === "equality" || key === "packed");
+    if (id !== "occurrences") assert.equal(uncertain, key === "equality" || key === "packed");
     const pct = (100 * (medians[0] / medians[1] - 1)).toFixed(1);
     assert.ok(rows[i].includes(pct + "% vs baseline" + (uncertain ? " · uncertain" : "") + "</small>"));
     assert.doesNotMatch(rows[i], /above|below|Tied with|gap uncertain/);
   }
 }
+assert.equal(inputCharts.occurrences.split('class="comparison uncertain"').length - 1, 11);
+assert.match(inputCharts.lookup, /64-byte first field · use field 1.*64-byte first field · use field 2/);
 assert.match(inputCharts.ojq, /<h4>Controls<\/h4>.*Structural equality.*Packed projection/);
 assert.match(inputCharts.oawk, /<h4>Control<\/h4>.*Packed sum/);
 for (const mutate of [
@@ -830,6 +880,12 @@ for (const mutate of [
   s => s.oawk.cases.nested.median_ms.bawk = 1,
   s => s.ojq.cases.stable.median_ms.after = null,
   s => s.oawk.cases.wide.interval_95_ms.reverse(),
+  s => s.occurrences.cases["17/-Fo/fn"].median_ms.bgrep = 1,
+  s => delete s.occurrences.cases["2/-Fo/fn"].median_ms.rg,
+  s => s.lookup.cases.nested.median_ms.bawk = 1,
+  s => delete s.lookup.cases.key_64_1024.median_ms.after,
+  s => delete s.lookup.cases.length_64_use_2,
+  s => s.lookup.cases = s.oawk.cases,
 ]) {
   const damaged = structuredClone(inputs);
   mutate(damaged);

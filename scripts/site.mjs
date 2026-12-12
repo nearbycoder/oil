@@ -43,7 +43,7 @@ const dir = resolve(process.argv[2]);
 const read = (name) => readFileSync(resolve(dir, name), "utf8");
 const version = read("version.txt").trim().slice(0, 12);
 const inputs = commandInputs();
-inputPlots(inputs); // Validate both optional charts before publishing the compact data.
+inputPlots(inputs); // Validate all optional charts before publishing the compact data.
 writeFileSync(resolve(dir, "command-inputs.json"), JSON.stringify(inputs));
 const files = readdirSync(dir);
 const archive = suites[0];

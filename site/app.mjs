@@ -349,7 +349,8 @@ function switchPanels(ids) {
   });
 }
 switchPanels(["latest-run", "followup-run", "original-run", "inputs-run"]);
-switchPanels(["ojq-inputs", "oawk-inputs"]);
+const inputStudies = ["ojq", "oawk", "occurrences", "lookup"];
+switchPanels(inputStudies.map(id => id + "-inputs"));
 const loadInputs = onDemand(async () => {
   const [module, data] = await Promise.all([import("./inputs.mjs"), loadData("./command-inputs.json")]);
   return module.inputPlots(data);
@@ -359,8 +360,7 @@ const loadInputs = onDemand(async () => {
     $("inputs-status").textContent = "Loading command workloads…";
   },
   display(_, plots) {
-    $("ojq-results").innerHTML = plots.ojq;
-    $("oawk-results").innerHTML = plots.oawk;
+    for (const id of inputStudies) $(id + "-results").innerHTML = plots[id];
     $("inputs-status").textContent = "";
   },
   failed() {

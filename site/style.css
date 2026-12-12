@@ -759,6 +759,16 @@ textarea::selection {
 #inputs-status:not(:empty) {
   margin-top: 20px;
 }
+@media (max-width: 600px) {
+  #inputs-run-view > .runs {
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #inputs-run-view > .runs button {
+    padding-inline: 4px;
+  }
+}
 @media (max-width: 450px) {
   #command-study > .heading .runs {
     display: grid;
