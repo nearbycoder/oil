@@ -1,0 +1,72 @@
+"""Compare the freestanding matcher with GNU awk under the C locale."""
+import os
+import platform
+import subprocess
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[2]
+ORACLE = r"""
+BEGIN {
+    for (i=1;i<ARGC;i+=4) {
+        n=ARGV[i+2]+0
+        IGNORECASE=ARGV[i+3]+0
+        if (match(substr(ARGV[i], n+1), ARGV[i+1], a)) {
+            for (j=0;j<=32;j++) if (j in a) {
+                start=n + a[j, "start"]-1
+                printf "%d=%d,%d ", j, start, start+a[j, "length"]
+            }
+        }
+        print ""
+    }
+    exit
+}"""
+
+
+def run(*args):
+    return subprocess.run(args, check=True, capture_output=True, timeout=30,
+                          env=dict(os.environ, LC_ALL="C")).stdout
+
+
+def compare(command, cases):
+    args = [str(item) for case in cases for item in case]
+    ref = run("gawk", "--", ORACLE, *args).splitlines()
+    rows = run(*command, *args).splitlines()
+    assert len(ref) == len(cases) == len(rows)
+    for case, expected, line in zip(cases, ref, rows):
+        error, count, *spans = line.decode().split()
+        assert error == "0", (case, line)
+        assert not spans or len(spans) == int(count) + 1, (case, line)
+        actual = {str(i): span for i, span in enumerate(spans) if span != "-"}
+        wanted = dict(s.split("=") for s in expected.decode().split())
+        assert actual == wanted, (case, actual, wanted)
+
+
+def cases():
+    return [
+        ("banana", "an", 0, 0), ("banana", "an", 2, 0),
+        ("banana", "ba", 1, 0), ("banana", "na", 0, 0),
+        ("abc", "abcd", 0, 0), ("", "", 0, 0), ("xyz", "", 3, 0),
+        ("a B", "A b", 0, 1), ("a B", "A b", 0, 0),
+        ("油ab", "ab", 0, 0), ("x-y", "-", 0, 0),
+    ]
+
+
+def verify():
+    arch = {"aarch64": "arm64", "x86_64": "x64"}[platform.machine()]
+    runners = {arch: []}
+    if arch == "x64" and os.environ.get("QEMU_AARCH64"):
+        runners["arm64"] = [os.environ["QEMU_AARCH64"]]
+    with tempfile.TemporaryDirectory() as temp:
+        for host, runner in runners.items():
+            seed = ROOT / "seeds" / f"oil-linux-{host}"
+            binary = Path(temp) / host
+            run(*runner, seed, "build", HERE.parent / "regex.oil",
+                HERE / "driver.oil", "-o", binary)
+            compare([*runner, binary], cases())
+            print(f"{len(cases())} GNU awk matches checked on Linux {host}")
+
+
+if __name__ == "__main__":
+    verify()

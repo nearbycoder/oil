@@ -1,0 +1,32 @@
+// A line contains the error code, group count and one half-open span per group.
+fn ar_load(text: bytes, at: u64) -> u64 needs { native } {
+    for i in range(len(text)) {
+        let write = put_cell(wrap_add(at, i), byte_or(text, i, 0));
+    };
+    len(text)
+}
+
+fn main() -> unit needs { args, native, stdout } {
+    for i in range(argc() / 4) {
+        let at = wrap_mul(4, i);
+        let n = ar_load(arg(at), 0);
+        let width = ar_load(arg(wrap_add(at, 1)), 200000);
+        let offset = wrap_sub(byte_or(arg(wrap_add(at, 2)), 0, 48), 48);
+        ar_ignorecase(equal(arg(wrap_add(at, 3)), "1"));
+        let found = ar_match(0, n, 200000, width, offset);
+        write(ar_error());
+        write(" ");
+        write(ar_count());
+        if found {
+            for j in range(wrap_add(ar_count(), 1)) {
+                write(" ");
+                if ar_start(j) == ar_none() { write("-") } else {
+                    write(ar_start(j));
+                    write(",");
+                    write(ar_end(j))
+                }
+            }
+        };
+        print("")
+    }
+}

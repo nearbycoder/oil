@@ -1,0 +1,119 @@
+// Byte-oriented AWK regular expressions. All state belongs to 3410000..3599999.
+// Offsets are relative to first, and the end of a match is exclusive.
+fn ar_put(i: u64, n: u64) -> unit needs { native } {
+    let saved = put_cell(i, n);
+}
+
+fn ar_inc(i: u64) -> unit needs { native } {
+    ar_put(i, wrap_add(cell(i), 1))
+}
+
+fn ar_none() -> u64 { 18446744073709551615 }
+
+fn ar_error() -> u64 needs { native } { cell(3410000) }
+fn ar_count() -> u64 needs { native } { cell(3410001) }
+fn ar_ignorecase(enabled: bool) -> unit needs { native } {
+    ar_put(3410002, if enabled { 1 } else { 0 })
+}
+
+fn ar_fail(code: u64) -> unit needs { native } {
+    if ar_error() == 0 { ar_put(3410000, code) }
+}
+
+fn ar_start(group: u64) -> u64 needs { native } {
+    if group > ar_count() || cell(3410100) == ar_none() || ar_error() != 0 {
+        ar_none()
+    } else {
+        cell(wrap_add(3410100, wrap_mul(group, 2)))
+    }
+}
+
+fn ar_end(group: u64) -> u64 needs { native } {
+    if ar_start(group) == ar_none() { ar_none() } else {
+        cell(wrap_add(3410101, wrap_mul(group, 2)))
+    }
+}
+
+fn ar_span(base: u64, size: u64) -> bool {
+    base <= 4194304 && size <= wrap_sub(4194304, base) &&
+        (size == 0 || base >= 3600000 || wrap_add(base, size) <= 3410000)
+}
+
+fn ar_lower(c: u64) -> u64 {
+    if c >= 65 && c <= 90 { wrap_add(c, 32) } else { c }
+}
+
+fn ar_equivalent(a: u64, b: u64) -> bool needs { native } {
+    a == b || (cell(3410002) != 0 && ar_lower(a) == ar_lower(b))
+}
+
+fn ar_special(c: u64) -> bool {
+    c == 46 || c == 42 || c == 43 || c == 63 || c == 40 || c == 41 ||
+        c == 91 || c == 94 || c == 36 || c == 123 || c == 124 || c == 92
+}
+
+// Cache a private copy, since AWK can update a dynamic pattern in place.
+fn ar_pattern(pattern: u64, width: u64) -> bool needs { native } {
+    let cached = cell(3410014) != 0 && cell(3410016) == cell(3410002) && cell(3410003) == width;
+    let same = fold i in range(width) with yes = cached {
+        yes && cell(wrap_add(3420000, i)) == cell(wrap_add(pattern, i))
+    };
+    if !same {
+        ar_put(3410014, 0);
+        ar_put(3410001, 0);
+        ar_put(3410003, width);
+        ar_put(3410015, 1);
+        ar_put(3410016, cell(3410002));
+        for i in range(width) {
+            let c = cell(wrap_add(pattern, i));
+            if c > 255 { ar_fail(1) };
+            if ar_special(c) { ar_put(3410015, 0) };
+            ar_put(wrap_add(3420000, i), c)
+        }
+    };
+    same
+}
+
+fn ar_literal(first: u64, length: u64, width: u64, offset: u64) -> unit needs { native } {
+    ar_put(3410014, 1);
+    ar_put(3410017, offset);
+    if width <= wrap_sub(length, offset) {
+        let limit = wrap_sub(length, width);
+        while cell(3410017) <= limit && cell(3410100) == ar_none() {
+            let at = cell(3410017);
+            let begin = wrap_add(first, at);
+            ar_put(3410018, 0);
+            while cell(3410018) < width &&
+                ar_equivalent(cell(wrap_add(begin, cell(3410018))), cell(wrap_add(3420000, cell(3410018)))) {
+                ar_inc(3410018)
+            };
+            if cell(3410018) == width {
+                ar_put(3410100, at);
+                ar_put(3410101, wrap_add(at, width))
+            };
+            ar_inc(3410017)
+        }
+    }
+}
+
+fn ar_match(first: u64, length: u64, pattern: u64, width: u64, offset: u64) -> bool needs { native } {
+    ar_put(3410000, 0);
+    ar_put(3410100, ar_none());
+    if !ar_span(first, length) || !ar_span(pattern, width) || offset > length {
+        ar_fail(1)
+    } else {
+        if width > 4096 {
+            ar_fail(3)
+        } else {
+            let cached = ar_pattern(pattern, width);
+            if ar_error() == 0 {
+                if cell(3410015) != 0 {
+                    ar_literal(first, length, width, offset)
+                } else {
+                    ar_fail(2)
+                }
+            }
+        }
+    };
+    ar_start(0) != ar_none()
+}
