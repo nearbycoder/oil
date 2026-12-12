@@ -1,0 +1,503 @@
+{
+  "revision": "86f9d87859c7fdb1f7a2cf77bdaa4886b56a8475",
+  "flags": [
+    "--must-use",
+    "--strict-borrows"
+  ],
+  "host": {
+    "cpu": "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S",
+    "platform": "Linux-7.2.10-1-cachyos-x86_64-with-glibc2.44",
+    "core": 14,
+    "python": "3.14.8",
+    "siblings": "14,30",
+    "governor": "powersave",
+    "filesystem": "btrfs",
+    "qemu": "qemu-aarch64 version 11.1.4"
+  },
+  "fixtures": {
+    "alerts/on": {
+      "args": [
+        "true",
+        "-",
+        "news",
+        "false",
+        "hidden",
+        "true",
+        "",
+        "bad",
+        "error",
+        "true",
+        "back",
+        "-",
+        "",
+        "true",
+        "\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0",
+        "true",
+        "\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0!",
+        "false",
+        "xxxxxxxxxxxxxxxxx",
+        "true",
+        "0",
+        "",
+        "bad",
+        "-",
+        "xxxxxxxxxxxxxxxxx",
+        "true",
+        "ok",
+        "false",
+        "",
+        "true",
+        "-",
+        "-",
+        "end"
+      ],
+      "stdin": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stdout": {
+        "bytes": 155,
+        "sha256": "3829c1ed0c0d544a8cdd99c904c98fbe9af6e6e144d106aaf92672c1bc5361d7"
+      }
+    },
+    "swap/on": {
+      "args": [
+        "true",
+        "-",
+        "news",
+        "false",
+        "hidden",
+        "true",
+        "",
+        "bad",
+        "error",
+        "true",
+        "back",
+        "-",
+        "",
+        "true",
+        "\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0",
+        "true",
+        "\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0!",
+        "false",
+        "xxxxxxxxxxxxxxxxx",
+        "true",
+        "0",
+        "",
+        "bad",
+        "-",
+        "xxxxxxxxxxxxxxxxx",
+        "true",
+        "ok",
+        "false",
+        "",
+        "true",
+        "-",
+        "-",
+        "end"
+      ],
+      "stdin": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stdout": {
+        "bytes": 155,
+        "sha256": "3829c1ed0c0d544a8cdd99c904c98fbe9af6e6e144d106aaf92672c1bc5361d7"
+      }
+    },
+    "alerts/off": {
+      "args": [
+        "false",
+        "-",
+        "news",
+        "false",
+        "hidden",
+        "true",
+        "",
+        "bad",
+        "error",
+        "true",
+        "back",
+        "-",
+        "",
+        "true",
+        "\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0",
+        "true",
+        "\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0!",
+        "false",
+        "xxxxxxxxxxxxxxxxx",
+        "true",
+        "0",
+        "",
+        "bad",
+        "-",
+        "xxxxxxxxxxxxxxxxx",
+        "true",
+        "ok",
+        "false",
+        "",
+        "true",
+        "-",
+        "-",
+        "end"
+      ],
+      "stdin": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stdout": {
+        "bytes": 142,
+        "sha256": "5232926a3bfff95d271f30068f2f7bce52d42d8c1e307846f074e0a674d24643"
+      }
+    },
+    "swap/off": {
+      "args": [
+        "false",
+        "-",
+        "news",
+        "false",
+        "hidden",
+        "true",
+        "",
+        "bad",
+        "error",
+        "true",
+        "back",
+        "-",
+        "",
+        "true",
+        "\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0",
+        "true",
+        "\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0!",
+        "false",
+        "xxxxxxxxxxxxxxxxx",
+        "true",
+        "0",
+        "",
+        "bad",
+        "-",
+        "xxxxxxxxxxxxxxxxx",
+        "true",
+        "ok",
+        "false",
+        "",
+        "true",
+        "-",
+        "-",
+        "end"
+      ],
+      "stdin": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stdout": {
+        "bytes": 142,
+        "sha256": "5232926a3bfff95d271f30068f2f7bce52d42d8c1e307846f074e0a674d24643"
+      }
+    },
+    "alerts/empty": {
+      "args": [
+        "false"
+      ],
+      "stdin": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stdout": {
+        "bytes": 8,
+        "sha256": "6a33a504c8d16194914401f4f46532de96e1b63119fc5981341c6b65c6c27096"
+      }
+    },
+    "swap/empty": {
+      "args": [
+        "false"
+      ],
+      "stdin": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stdout": {
+        "bytes": 8,
+        "sha256": "6a33a504c8d16194914401f4f46532de96e1b63119fc5981341c6b65c6c27096"
+      }
+    }
+  },
+  "manifest": {
+    "linux-x64": {
+      "compiler": {
+        "bytes": 287801,
+        "sha256": "37725cd124c1baa8cbf417c5891eddf5e88e2e3811ae7c61e817d51cee5ca123"
+      },
+      "alerts": {
+        "R": {
+          "source": {
+            "bytes": 2120,
+            "sha256": "0c3b6545301d611701d28e8f446117adb3d7c4d6eb53a99b5d483923a2cc796d"
+          },
+          "elf": {
+            "bytes": 19433,
+            "sha256": "17334d43c92ec28a9ded8c98ed041bdcf28636fdf5a175656cb5b73e918d629f"
+          },
+          "functions": {
+            "preference": 196,
+            "deliver": 180,
+            "main": 1177
+          },
+          "rejected_at": {
+            "retry": 650,
+            "discard": 1170,
+            "wrong-flag": 1223
+          }
+        },
+        "D": {
+          "source": {
+            "bytes": 2007,
+            "sha256": "596a5e9225cd7e6de83527afaf3c36b2f92aeb2c7e2061b377274b54e7028073"
+          },
+          "elf": {
+            "bytes": 19425,
+            "sha256": "30103a1e657d1b4ea5a46eb5d395ea93571be44cc1d9742edc97804cc2049d90"
+          },
+          "functions": {
+            "preference": 194,
+            "deliver": 176,
+            "main": 1175
+          },
+          "rejected_at": {
+            "retry": 571,
+            "discard": 1062,
+            "wrong-flag": 1115
+          }
+        }
+      },
+      "swap": {
+        "R": {
+          "source": {
+            "bytes": 2120,
+            "sha256": "6ac80cf886d6a69f0e2ae8e97af89ed32bf14465c15a1ac9cd6a6784eac97639"
+          },
+          "elf": {
+            "bytes": 19433,
+            "sha256": "905308d8c3d426f365a35e54c4f30a2d9f6c76da6a9c445b49f79860f9b0a712"
+          },
+          "functions": {
+            "deliver": 180,
+            "preference": 196,
+            "main": 1177
+          },
+          "rejected_at": {
+            "retry": 366,
+            "discard": 1170,
+            "wrong-flag": 1223
+          }
+        },
+        "D": {
+          "source": {
+            "bytes": 2007,
+            "sha256": "03e9f5bafab7f7b524247f3efa7571a2bcac41d7c0684f330755db63d6911d24"
+          },
+          "elf": {
+            "bytes": 19425,
+            "sha256": "70a46c9eb91dc648ec72c2c353979ba83d23d25963557031f309654041e179a6"
+          },
+          "functions": {
+            "deliver": 176,
+            "preference": 194,
+            "main": 1175
+          },
+          "rejected_at": {
+            "retry": 315,
+            "discard": 1062,
+            "wrong-flag": 1115
+          }
+        }
+      }
+    },
+    "linux-arm64": {
+      "compiler": {
+        "bytes": 317360,
+        "sha256": "1a6a1c5fde39a5b0bd162c4a5796bdaaaeb78c092548e7d21df03b5d42cbfa1f"
+      },
+      "alerts": {
+        "R": {
+          "source": {
+            "bytes": 2120,
+            "sha256": "0c3b6545301d611701d28e8f446117adb3d7c4d6eb53a99b5d483923a2cc796d"
+          },
+          "elf": {
+            "bytes": 17936,
+            "sha256": "b0ace888d583f82eda61e76158211b51ce152c959e8b50b96c03f71e0c822e86"
+          },
+          "functions": {
+            "preference": 256,
+            "deliver": 228,
+            "main": 1676
+          },
+          "rejected_at": {
+            "retry": 650,
+            "discard": 1170,
+            "wrong-flag": 1223
+          }
+        },
+        "D": {
+          "source": {
+            "bytes": 2007,
+            "sha256": "596a5e9225cd7e6de83527afaf3c36b2f92aeb2c7e2061b377274b54e7028073"
+          },
+          "elf": {
+            "bytes": 17896,
+            "sha256": "a327de85341f3297bf775d580e49b423bc576fe52f666f9ee2989155ac10a199"
+          },
+          "functions": {
+            "preference": 232,
+            "deliver": 212,
+            "main": 1676
+          },
+          "rejected_at": {
+            "retry": 571,
+            "discard": 1062,
+            "wrong-flag": 1115
+          }
+        }
+      },
+      "swap": {
+        "R": {
+          "source": {
+            "bytes": 2120,
+            "sha256": "6ac80cf886d6a69f0e2ae8e97af89ed32bf14465c15a1ac9cd6a6784eac97639"
+          },
+          "elf": {
+            "bytes": 17936,
+            "sha256": "d40afb7f281e7e9d26c49fbdca8772c5ed2b1cd486a8b7143aa9a128e3d62195"
+          },
+          "functions": {
+            "deliver": 228,
+            "preference": 256,
+            "main": 1676
+          },
+          "rejected_at": {
+            "retry": 366,
+            "discard": 1170,
+            "wrong-flag": 1223
+          }
+        },
+        "D": {
+          "source": {
+            "bytes": 2007,
+            "sha256": "03e9f5bafab7f7b524247f3efa7571a2bcac41d7c0684f330755db63d6911d24"
+          },
+          "elf": {
+            "bytes": 17896,
+            "sha256": "402c4243914a31bbc1835d84037cecab9c8027571a81ee35cc9d9389939dc88e"
+          },
+          "functions": {
+            "deliver": 212,
+            "preference": 232,
+            "main": 1676
+          },
+          "rejected_at": {
+            "retry": 315,
+            "discard": 1062,
+            "wrong-flag": 1115
+          }
+        }
+      }
+    }
+  },
+  "clock": "perf_counter_ns",
+  "columns": [
+    "job",
+    "order",
+    "first_ns",
+    "second_ns"
+  ],
+  "warmups": 2,
+  "batches": [
+    [
+      64,
+      73564
+    ]
+  ],
+  "start": {
+    "utc": "2026-12-12T21:53:09.546982+00:00",
+    "load": 4.6494140625,
+    "affinity": [
+      14
+    ]
+  },
+  "end": {
+    "utc": "2026-12-12T21:53:12.662740+00:00",
+    "load": 4.7578125,
+    "affinity": [
+      14
+    ]
+  },
+  "rounds": [
+    [["alerts/off", "RD", 13183959, 6004427], ["swap/off", "RD", 5664526, 5897199], ["swap/on", "DR", 6145942, 6017716], ["alerts/on", "DR", 6215180, 6040415]],
+    [["alerts/on", "RD", 6022195, 6211010], ["swap/off", "DR", 5638556, 5480081], ["alerts/off", "DR", 5781663, 5520980], ["swap/on", "RD", 6016556, 6096303]],
+    [["alerts/on", "DR", 6051475, 5800192], ["alerts/off", "RD", 5505851, 5790332], ["swap/off", "DR", 5764933, 5484042], ["swap/on", "DR", 6179911, 5916789]],
+    [["alerts/off", "DR", 5817462, 5544590], ["swap/on", "DR", 6310957, 5926288], ["swap/off", "RD", 5374745, 5849991], ["alerts/on", "RD", 6122402, 6305698]],
+    [["alerts/on", "RD", 5997026, 6335007], ["alerts/off", "RD", 5504121, 5822031], ["swap/off", "DR", 5709915, 5605198], ["swap/on", "RD", 5970307, 6239499]],
+    [["alerts/on", "RD", 6116343, 6319667], ["alerts/off", "RD", 5538690, 5744283], ["swap/on", "RD", 6028966, 6189581], ["swap/off", "RD", 5563329, 5788343]],
+    [["alerts/off", "DR", 5652917, 5436802], ["swap/on", "RD", 6096844, 6107283], ["swap/off", "DR", 5602758, 5385564], ["alerts/on", "RD", 5921189, 6315377]],
+    [["alerts/off", "RD", 5349775, 5677766], ["swap/on", "DR", 6125682, 5931578], ["swap/off", "RD", 5388874, 5568049], ["alerts/on", "DR", 6109413, 5943798]],
+    [["alerts/off", "RD", 5402643, 5699995], ["swap/on", "RD", 5842171, 6121203], ["swap/off", "RD", 5461002, 5726284], ["alerts/on", "RD", 6035045, 6230239]],
+    [["swap/off", "RD", 5408683, 5693826], ["alerts/off", "RD", 5541269, 5791812], ["alerts/on", "DR", 6320177, 5970348], ["swap/on", "RD", 5950038, 6090664]],
+    [["alerts/off", "DR", 5743573, 5446583], ["swap/off", "RD", 5657246, 5756043], ["alerts/on", "RD", 6034745, 6142562], ["swap/on", "RD", 5971747, 6141552]],
+    [["alerts/off", "RD", 5556429, 5795712], ["alerts/on", "RD", 5966057, 6179521], ["swap/on", "RD", 5862030, 6142962], ["swap/off", "RD", 5411704, 5558679]],
+    [["alerts/off", "DR", 5661376, 5511000], ["swap/off", "RD", 5472832, 5726784], ["alerts/on", "RD", 6032345, 6210160], ["swap/on", "DR", 6100384, 6020255]],
+    [["alerts/off", "RD", 5598798, 5837591], ["alerts/on", "RD", 5984957, 6123823], ["swap/off", "RD", 5472531, 5691496], ["swap/on", "RD", 6005426, 6101963]],
+    [["swap/off", "DR", 5597468, 5489621], ["alerts/off", "RD", 5510750, 5837101], ["alerts/on", "DR", 6239719, 5994227], ["swap/on", "DR", 6272198, 5951778]],
+    [["alerts/on", "DR", 6198890, 5905589], ["alerts/off", "RD", 5507661, 5756213], ["swap/on", "RD", 5986407, 6130923], ["swap/off", "RD", 5446042, 5726124]],
+    [["swap/on", "DR", 6045975, 5985337], ["alerts/on", "RD", 5884069, 6184621], ["swap/off", "DR", 5583328, 5434393], ["alerts/off", "RD", 5439132, 5740934]],
+    [["swap/off", "RD", 5462012, 5915369], ["swap/on", "DR", 6183280, 5963507], ["alerts/on", "DR", 6377605, 5955188], ["alerts/off", "DR", 5780493, 5433222]],
+    [["swap/on", "DR", 6228380, 6005376], ["alerts/off", "RD", 5509401, 5881989], ["alerts/on", "RD", 5899030, 6219510], ["swap/off", "RD", 5442172, 5681756]],
+    [["swap/off", "RD", 5558280, 5765203], ["alerts/off", "RD", 5490831, 5957018], ["swap/on", "DR", 6205440, 6013786], ["alerts/on", "DR", 6294678, 6000516]],
+    [["alerts/on", "DR", 6288878, 5969927], ["swap/on", "DR", 6100183, 6094204], ["swap/off", "DR", 5816161, 5585888], ["alerts/off", "DR", 5893300, 5572468]],
+    [["swap/off", "RD", 5694005, 5843471], ["alerts/on", "RD", 5845861, 6195140], ["swap/on", "RD", 5892040, 6105743], ["alerts/off", "DR", 5870200, 5551639]],
+    [["swap/off", "DR", 5698215, 5529910], ["alerts/on", "DR", 6368116, 5924678], ["swap/on", "RD", 5879260, 6279148], ["alerts/off", "RD", 5529160, 5855910]],
+    [["alerts/on", "DR", 6412494, 6029905], ["swap/off", "DR", 5754593, 5549589], ["alerts/off", "RD", 5584058, 5818782], ["swap/on", "DR", 6329107, 6033745]],
+    [["swap/off", "RD", 5518780, 5820872], ["alerts/on", "RD", 6044215, 6335907], ["swap/on", "DR", 6223689, 6094893], ["alerts/off", "DR", 5882980, 5613697]],
+    [["alerts/off", "DR", 5859770, 5700575], ["alerts/on", "RD", 6098843, 6319337], ["swap/on", "RD", 6039965, 6113313], ["swap/off", "DR", 5635446, 5531270]],
+    [["alerts/on", "DR", 6303438, 5946467], ["swap/off", "DR", 5730884, 5584128], ["alerts/off", "DR", 5910179, 5603937], ["swap/on", "RD", 6037606, 6174291]],
+    [["alerts/on", "RD", 6030335, 6279518], ["swap/off", "RD", 5536060, 5731244], ["alerts/off", "RD", 5698035, 5845131], ["swap/on", "DR", 6050755, 6056064]],
+    [["alerts/on", "DR", 6348626, 6078514], ["alerts/off", "RD", 5615137, 5978727], ["swap/on", "DR", 6198590, 6002107], ["swap/off", "RD", 5565838, 5756394]],
+    [["alerts/off", "RD", 5563259, 5847111], ["swap/off", "DR", 5689235, 5506291], ["alerts/on", "DR", 6390025, 5850600], ["swap/on", "RD", 6041675, 6116222]],
+    [["alerts/off", "RD", 5504361, 5747633], ["swap/on", "RD", 6073084, 6244339], ["swap/off", "RD", 5514530, 5775323], ["alerts/on", "DR", 6151022, 5860930]],
+    [["swap/off", "RD", 5449052, 5578578], ["alerts/off", "DR", 5697155, 5480601], ["swap/on", "DR", 6157652, 5940308], ["alerts/on", "RD", 5949668, 6287488]],
+    [["swap/on", "DR", 6023156, 6036935], ["alerts/off", "RD", 5437803, 5736933], ["swap/off", "RD", 5450903, 5668086], ["alerts/on", "RD", 5887239, 6279679]],
+    [["alerts/on", "DR", 6192231, 5949288], ["swap/off", "DR", 5552309, 5516311], ["alerts/off", "RD", 5458302, 5758503], ["swap/on", "RD", 5935668, 6000657]],
+    [["swap/off", "DR", 5534139, 5396294], ["swap/on", "RD", 5833241, 6031415], ["alerts/on", "RD", 5910659, 6002966], ["alerts/off", "DR", 5720395, 5465432]],
+    [["alerts/on", "RD", 6098154, 6103403], ["alerts/off", "DR", 5615628, 5485031], ["swap/off", "RD", 5586769, 5568149], ["swap/on", "DR", 5959327, 5977417]],
+    [["swap/on", "DR", 6114213, 5877330], ["swap/off", "DR", 5559309, 5402314], ["alerts/on", "RD", 5959787, 6282118], ["alerts/off", "RD", 5446822, 5689475]],
+    [["swap/off", "DR", 5615808, 5406203], ["alerts/on", "DR", 6254799, 5805542], ["swap/on", "RD", 5969737, 5988987], ["alerts/off", "DR", 5717604, 5433193]],
+    [["alerts/on", "RD", 5969247, 6256809], ["alerts/off", "RD", 5425213, 5652326], ["swap/off", "DR", 5649537, 5570929], ["swap/on", "DR", 6131713, 5880630]],
+    [["alerts/off", "RD", 5479982, 5694365], ["swap/off", "DR", 5623147, 5379985], ["alerts/on", "DR", 6178731, 5765873], ["swap/on", "DR", 6007526, 5795222]],
+    [["swap/on", "RD", 5899249, 5976407], ["swap/off", "DR", 5525260, 5455112], ["alerts/off", "DR", 5591548, 5479662], ["alerts/on", "RD", 5923868, 6206731]],
+    [["alerts/off", "RD", 5476052, 5789742], ["swap/on", "RD", 6014116, 6047695], ["alerts/on", "DR", 6143382, 5891269], ["swap/off", "RD", 5463252, 5540769]],
+    [["alerts/on", "DR", 6201691, 5895709], ["alerts/off", "DR", 5701305, 5451962], ["swap/on", "RD", 5973817, 6280818], ["swap/off", "DR", 5481531, 5469742]],
+    [["swap/off", "DR", 5610018, 5515140], ["swap/on", "DR", 6304288, 5946608], ["alerts/off", "DR", 5762233, 5437503], ["alerts/on", "RD", 6050924, 6386595]],
+    [["alerts/off", "DR", 5823352, 5471591], ["alerts/on", "RD", 6014976, 6181801], ["swap/off", "RD", 5473602, 5735574], ["swap/on", "RD", 6076014, 6222280]],
+    [["alerts/off", "DR", 5705145, 5535929], ["swap/on", "RD", 6133943, 6042615], ["alerts/on", "DR", 6263429, 5830271], ["swap/off", "DR", 5546760, 5576178]],
+    [["alerts/on", "DR", 6333107, 5882569], ["swap/on", "DR", 6145792, 6023206], ["swap/off", "DR", 5571209, 5449222], ["alerts/off", "DR", 5729044, 5492940]],
+    [["alerts/off", "RD", 5546210, 5797092], ["alerts/on", "DR", 6067654, 5960968], ["swap/on", "RD", 6057434, 6171632], ["swap/off", "DR", 5577358, 5469132]],
+    [["alerts/on", "DR", 6110173, 5964197], ["alerts/off", "RD", 5480812, 5732804], ["swap/off", "DR", 5591668, 5542790], ["swap/on", "RD", 6041885, 6073294]],
+    [["swap/on", "RD", 5899119, 6034016], ["alerts/off", "DR", 5721174, 5416743], ["swap/off", "DR", 5670966, 5547299], ["alerts/on", "DR", 6192570, 5850311]],
+    [["swap/on", "DR", 6056744, 5897789], ["alerts/off", "DR", 5818651, 5490241], ["swap/off", "RD", 5481681, 5701775], ["alerts/on", "DR", 6375396, 5803322]],
+    [["swap/on", "DR", 6154542, 5998757], ["alerts/off", "DR", 5872109, 5507270], ["alerts/on", "RD", 6033906, 6354956], ["swap/off", "RD", 5491911, 5685835]],
+    [["alerts/off", "RD", 5518420, 5757323], ["swap/on", "DR", 6126813, 5907809], ["alerts/on", "DR", 6247909, 5898180], ["swap/off", "DR", 5572138, 5526661]],
+    [["alerts/off", "DR", 5749534, 5567699], ["alerts/on", "RD", 5963987, 6307328], ["swap/on", "DR", 6104773, 5929939], ["swap/off", "DR", 5649006, 5564879]],
+    [["alerts/on", "DR", 6122923, 5971397], ["swap/on", "DR", 6128213, 5887509], ["alerts/off", "DR", 5753514, 5508330], ["swap/off", "DR", 5649467, 5516140]],
+    [["alerts/on", "DR", 6325647, 5963167], ["swap/on", "DR", 6227370, 6017946], ["swap/off", "RD", 5583888, 5675145], ["alerts/off", "DR", 5729404, 5399414]],
+    [["alerts/off", "DR", 5708985, 5578188], ["swap/off", "DR", 5671306, 5639807], ["swap/on", "DR", 6361346, 6020026], ["alerts/on", "DR", 6358117, 5833031]],
+    [["alerts/off", "DR", 5768973, 5418024], ["swap/off", "RD", 5495150, 5647976], ["alerts/on", "RD", 6011636, 6369476], ["swap/on", "RD", 5815291, 6207001]],
+    [["swap/on", "RD", 5939568, 6209660], ["alerts/on", "DR", 6256579, 5959468], ["alerts/off", "RD", 5564879, 5862050], ["swap/off", "RD", 5480002, 5831491]],
+    [["swap/off", "RD", 5526269, 5705265], ["swap/on", "RD", 5982977, 6234030], ["alerts/on", "RD", 5939988, 6117073], ["alerts/off", "DR", 5717845, 5383344]],
+    [["swap/on", "DR", 6138432, 6049485], ["alerts/off", "RD", 5698995, 5888739], ["alerts/on", "RD", 5976917, 6132162], ["swap/off", "RD", 5398924, 5700395]],
+    [["swap/off", "RD", 5448323, 5779272], ["swap/on", "DR", 6179931, 5933139], ["alerts/on", "RD", 6046645, 6214830], ["alerts/off", "DR", 5655636, 5555189]],
+    [["alerts/off", "RD", 5548969, 5874990], ["alerts/on", "DR", 6178451, 5980467], ["swap/off", "DR", 5695995, 5479091], ["swap/on", "RD", 6001377, 6249329]],
+    [["swap/off", "DR", 5749294, 5499721], ["alerts/on", "RD", 6124693, 6263048], ["swap/on", "RD", 6087973, 6243800], ["alerts/off", "DR", 5873430, 5527520]],
+    [["swap/on", "RD", 6131302, 6224240], ["swap/off", "RD", 5572309, 5760563], ["alerts/off", "DR", 5881680, 5465672], ["alerts/on", "RD", 6024585, 6341327]],
+    [["alerts/on", "DR", 6194630, 5963308], ["alerts/off", "RD", 5600798, 5886280], ["swap/off", "DR", 5755363, 5429433], ["swap/on", "DR", 6189681, 5972717]]
+  ]
+}

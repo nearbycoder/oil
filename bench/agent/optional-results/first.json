@@ -1,0 +1,503 @@
+{
+  "revision": "86f9d87859c7fdb1f7a2cf77bdaa4886b56a8475",
+  "flags": [
+    "--must-use",
+    "--strict-borrows"
+  ],
+  "host": {
+    "cpu": "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S",
+    "platform": "Linux-7.2.10-1-cachyos-x86_64-with-glibc2.44",
+    "core": 14,
+    "python": "3.14.8",
+    "siblings": "14,30",
+    "governor": "powersave",
+    "filesystem": "btrfs",
+    "qemu": "qemu-aarch64 version 11.1.4"
+  },
+  "fixtures": {
+    "alerts/on": {
+      "args": [
+        "true",
+        "-",
+        "news",
+        "false",
+        "hidden",
+        "true",
+        "",
+        "bad",
+        "error",
+        "true",
+        "back",
+        "-",
+        "",
+        "true",
+        "\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0",
+        "true",
+        "\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0!",
+        "false",
+        "xxxxxxxxxxxxxxxxx",
+        "true",
+        "0",
+        "",
+        "bad",
+        "-",
+        "xxxxxxxxxxxxxxxxx",
+        "true",
+        "ok",
+        "false",
+        "",
+        "true",
+        "-",
+        "-",
+        "end"
+      ],
+      "stdin": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stdout": {
+        "bytes": 155,
+        "sha256": "3829c1ed0c0d544a8cdd99c904c98fbe9af6e6e144d106aaf92672c1bc5361d7"
+      }
+    },
+    "first/on": {
+      "args": [
+        "true",
+        "-",
+        "news",
+        "false",
+        "hidden",
+        "true",
+        "",
+        "bad",
+        "error",
+        "true",
+        "back",
+        "-",
+        "",
+        "true",
+        "\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0",
+        "true",
+        "\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0!",
+        "false",
+        "xxxxxxxxxxxxxxxxx",
+        "true",
+        "0",
+        "",
+        "bad",
+        "-",
+        "xxxxxxxxxxxxxxxxx",
+        "true",
+        "ok",
+        "false",
+        "",
+        "true",
+        "-",
+        "-",
+        "end"
+      ],
+      "stdin": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stdout": {
+        "bytes": 155,
+        "sha256": "3829c1ed0c0d544a8cdd99c904c98fbe9af6e6e144d106aaf92672c1bc5361d7"
+      }
+    },
+    "alerts/off": {
+      "args": [
+        "false",
+        "-",
+        "news",
+        "false",
+        "hidden",
+        "true",
+        "",
+        "bad",
+        "error",
+        "true",
+        "back",
+        "-",
+        "",
+        "true",
+        "\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0",
+        "true",
+        "\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0!",
+        "false",
+        "xxxxxxxxxxxxxxxxx",
+        "true",
+        "0",
+        "",
+        "bad",
+        "-",
+        "xxxxxxxxxxxxxxxxx",
+        "true",
+        "ok",
+        "false",
+        "",
+        "true",
+        "-",
+        "-",
+        "end"
+      ],
+      "stdin": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stdout": {
+        "bytes": 142,
+        "sha256": "5232926a3bfff95d271f30068f2f7bce52d42d8c1e307846f074e0a674d24643"
+      }
+    },
+    "first/off": {
+      "args": [
+        "false",
+        "-",
+        "news",
+        "false",
+        "hidden",
+        "true",
+        "",
+        "bad",
+        "error",
+        "true",
+        "back",
+        "-",
+        "",
+        "true",
+        "\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0",
+        "true",
+        "\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0\u03c0!",
+        "false",
+        "xxxxxxxxxxxxxxxxx",
+        "true",
+        "0",
+        "",
+        "bad",
+        "-",
+        "xxxxxxxxxxxxxxxxx",
+        "true",
+        "ok",
+        "false",
+        "",
+        "true",
+        "-",
+        "-",
+        "end"
+      ],
+      "stdin": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stdout": {
+        "bytes": 142,
+        "sha256": "5232926a3bfff95d271f30068f2f7bce52d42d8c1e307846f074e0a674d24643"
+      }
+    },
+    "alerts/empty": {
+      "args": [
+        "false"
+      ],
+      "stdin": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stdout": {
+        "bytes": 8,
+        "sha256": "6a33a504c8d16194914401f4f46532de96e1b63119fc5981341c6b65c6c27096"
+      }
+    },
+    "first/empty": {
+      "args": [
+        "false"
+      ],
+      "stdin": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stdout": {
+        "bytes": 8,
+        "sha256": "6a33a504c8d16194914401f4f46532de96e1b63119fc5981341c6b65c6c27096"
+      }
+    }
+  },
+  "manifest": {
+    "linux-x64": {
+      "compiler": {
+        "bytes": 287801,
+        "sha256": "37725cd124c1baa8cbf417c5891eddf5e88e2e3811ae7c61e817d51cee5ca123"
+      },
+      "alerts": {
+        "R": {
+          "source": {
+            "bytes": 2120,
+            "sha256": "0c3b6545301d611701d28e8f446117adb3d7c4d6eb53a99b5d483923a2cc796d"
+          },
+          "elf": {
+            "bytes": 19433,
+            "sha256": "17334d43c92ec28a9ded8c98ed041bdcf28636fdf5a175656cb5b73e918d629f"
+          },
+          "functions": {
+            "preference": 196,
+            "deliver": 180,
+            "main": 1177
+          },
+          "rejected_at": {
+            "retry": 650,
+            "discard": 1170,
+            "wrong-flag": 1223
+          }
+        },
+        "D": {
+          "source": {
+            "bytes": 2007,
+            "sha256": "596a5e9225cd7e6de83527afaf3c36b2f92aeb2c7e2061b377274b54e7028073"
+          },
+          "elf": {
+            "bytes": 19425,
+            "sha256": "30103a1e657d1b4ea5a46eb5d395ea93571be44cc1d9742edc97804cc2049d90"
+          },
+          "functions": {
+            "preference": 194,
+            "deliver": 176,
+            "main": 1175
+          },
+          "rejected_at": {
+            "retry": 571,
+            "discard": 1062,
+            "wrong-flag": 1115
+          }
+        }
+      },
+      "first": {
+        "R": {
+          "source": {
+            "bytes": 2120,
+            "sha256": "ae745444be336bcbc70d4e3c664ae27c2fb473d9f64d7d8372ca3d733a705e69"
+          },
+          "elf": {
+            "bytes": 19433,
+            "sha256": "17334d43c92ec28a9ded8c98ed041bdcf28636fdf5a175656cb5b73e918d629f"
+          },
+          "functions": {
+            "preference": 196,
+            "deliver": 180,
+            "main": 1177
+          },
+          "rejected_at": {
+            "retry": 1917,
+            "discard": 530,
+            "wrong-flag": 583
+          }
+        },
+        "D": {
+          "source": {
+            "bytes": 2007,
+            "sha256": "bfa9149169caae50c19bdcc9fd5f460e9e709ebde8acadf8e60c622ad388881f"
+          },
+          "elf": {
+            "bytes": 19425,
+            "sha256": "30103a1e657d1b4ea5a46eb5d395ea93571be44cc1d9742edc97804cc2049d90"
+          },
+          "functions": {
+            "preference": 194,
+            "deliver": 176,
+            "main": 1175
+          },
+          "rejected_at": {
+            "retry": 1833,
+            "discard": 462,
+            "wrong-flag": 515
+          }
+        }
+      }
+    },
+    "linux-arm64": {
+      "compiler": {
+        "bytes": 317360,
+        "sha256": "1a6a1c5fde39a5b0bd162c4a5796bdaaaeb78c092548e7d21df03b5d42cbfa1f"
+      },
+      "alerts": {
+        "R": {
+          "source": {
+            "bytes": 2120,
+            "sha256": "0c3b6545301d611701d28e8f446117adb3d7c4d6eb53a99b5d483923a2cc796d"
+          },
+          "elf": {
+            "bytes": 17936,
+            "sha256": "b0ace888d583f82eda61e76158211b51ce152c959e8b50b96c03f71e0c822e86"
+          },
+          "functions": {
+            "preference": 256,
+            "deliver": 228,
+            "main": 1676
+          },
+          "rejected_at": {
+            "retry": 650,
+            "discard": 1170,
+            "wrong-flag": 1223
+          }
+        },
+        "D": {
+          "source": {
+            "bytes": 2007,
+            "sha256": "596a5e9225cd7e6de83527afaf3c36b2f92aeb2c7e2061b377274b54e7028073"
+          },
+          "elf": {
+            "bytes": 17896,
+            "sha256": "a327de85341f3297bf775d580e49b423bc576fe52f666f9ee2989155ac10a199"
+          },
+          "functions": {
+            "preference": 232,
+            "deliver": 212,
+            "main": 1676
+          },
+          "rejected_at": {
+            "retry": 571,
+            "discard": 1062,
+            "wrong-flag": 1115
+          }
+        }
+      },
+      "first": {
+        "R": {
+          "source": {
+            "bytes": 2120,
+            "sha256": "ae745444be336bcbc70d4e3c664ae27c2fb473d9f64d7d8372ca3d733a705e69"
+          },
+          "elf": {
+            "bytes": 17936,
+            "sha256": "b0ace888d583f82eda61e76158211b51ce152c959e8b50b96c03f71e0c822e86"
+          },
+          "functions": {
+            "preference": 256,
+            "deliver": 228,
+            "main": 1676
+          },
+          "rejected_at": {
+            "retry": 1917,
+            "discard": 530,
+            "wrong-flag": 583
+          }
+        },
+        "D": {
+          "source": {
+            "bytes": 2007,
+            "sha256": "bfa9149169caae50c19bdcc9fd5f460e9e709ebde8acadf8e60c622ad388881f"
+          },
+          "elf": {
+            "bytes": 17896,
+            "sha256": "a327de85341f3297bf775d580e49b423bc576fe52f666f9ee2989155ac10a199"
+          },
+          "functions": {
+            "preference": 232,
+            "deliver": 212,
+            "main": 1676
+          },
+          "rejected_at": {
+            "retry": 1833,
+            "discard": 462,
+            "wrong-flag": 515
+          }
+        }
+      }
+    }
+  },
+  "clock": "perf_counter_ns",
+  "columns": [
+    "job",
+    "order",
+    "first_ns",
+    "second_ns"
+  ],
+  "warmups": 2,
+  "batches": [
+    [
+      64,
+      73563
+    ]
+  ],
+  "start": {
+    "utc": "2026-12-12T21:52:02.718318+00:00",
+    "load": 5.79443359375,
+    "affinity": [
+      14
+    ]
+  },
+  "end": {
+    "utc": "2026-12-12T21:52:05.797205+00:00",
+    "load": 5.79443359375,
+    "affinity": [
+      14
+    ]
+  },
+  "rounds": [
+    [["alerts/off", "DR", 5585217, 5302495], ["first/on", "RD", 5783081, 6039014], ["alerts/on", "DR", 8631608, 5824430], ["first/off", "DR", 5483650, 5438531]],
+    [["first/on", "DR", 6262137, 5868879], ["alerts/off", "RD", 5455761, 5727453], ["first/off", "RD", 5414663, 5811510], ["alerts/on", "RD", 5868859, 6117201]],
+    [["first/on", "DR", 6049843, 5933917], ["alerts/off", "RD", 5478370, 5628585], ["alerts/on", "RD", 5915488, 6142281], ["first/off", "DR", 5606286, 5489030]],
+    [["first/off", "RD", 5544668, 5731413], ["alerts/off", "RD", 5485480, 5710813], ["alerts/on", "RD", 5801800, 6317166], ["first/on", "RD", 5795361, 6203819]],
+    [["first/off", "DR", 5663735, 5442131], ["alerts/off", "RD", 5541389, 5720533], ["alerts/on", "DR", 6164550, 5837590], ["first/on", "DR", 6266597, 5895358]],
+    [["first/off", "RD", 5525979, 5741582], ["alerts/off", "DR", 5574077, 5517689], ["first/on", "RD", 5946797, 6253717], ["alerts/on", "DR", 6225399, 5885608]],
+    [["first/off", "DR", 5775241, 5399573], ["first/on", "DR", 6102632, 5744702], ["alerts/off", "RD", 5388433, 5626096], ["alerts/on", "RD", 5821730, 6178530]],
+    [["alerts/on", "RD", 5832250, 6172020], ["alerts/off", "DR", 5625696, 5369013], ["first/off", "DR", 5696734, 5422722], ["first/on", "DR", 6137491, 5831580]],
+    [["first/on", "DR", 6062383, 5745452], ["first/off", "RD", 5373134, 5641405], ["alerts/on", "RD", 5776592, 6121591], ["alerts/off", "RD", 5354974, 5704724]],
+    [["first/off", "DR", 5702383, 5320824], ["alerts/on", "RD", 5853950, 6167170], ["alerts/off", "RD", 5324195, 5813770], ["first/on", "DR", 6261768, 5759172]],
+    [["first/off", "RD", 5342264, 5643275], ["first/on", "DR", 6120312, 5774261], ["alerts/on", "RD", 5807840, 6425933], ["alerts/off", "RD", 5318705, 5728593]],
+    [["alerts/off", "RD", 5292625, 5672435], ["alerts/on", "DR", 6086602, 5801321], ["first/off", "RD", 5331755, 5749952], ["first/on", "RD", 5737603, 6131351]],
+    [["alerts/off", "DR", 5582637, 5300906], ["alerts/on", "DR", 6173950, 5779531], ["first/off", "RD", 5381473, 5749513], ["first/on", "DR", 6079602, 5656875]],
+    [["first/on", "DR", 6091963, 5788471], ["first/off", "DR", 5709423, 5351324], ["alerts/on", "DR", 6031914, 5789991], ["alerts/off", "DR", 5682004, 5435682]],
+    [["first/on", "RD", 5832320, 6114682], ["first/off", "DR", 5642486, 5414822], ["alerts/off", "RD", 5452011, 5712713], ["alerts/on", "DR", 6099032, 5844630]],
+    [["first/on", "DR", 6045093, 5782942], ["alerts/on", "RD", 5861619, 6169180], ["first/off", "RD", 5480100, 5828680], ["alerts/off", "DR", 5675914, 5419922]],
+    [["first/on", "DR", 6194389, 5925147], ["alerts/off", "DR", 5702273, 5479470], ["first/off", "DR", 5664785, 5439862], ["alerts/on", "RD", 5854919, 6313006]],
+    [["alerts/off", "DR", 5649585, 5365754], ["first/off", "RD", 5444761, 5678134], ["first/on", "DR", 6216239, 5817570], ["alerts/on", "DR", 6200219, 5949626]],
+    [["alerts/on", "DR", 6094572, 6029574], ["first/on", "DR", 6208459, 5881509], ["first/off", "DR", 5687904, 5434242], ["alerts/off", "DR", 5633665, 5456441]],
+    [["alerts/off", "RD", 5537439, 5654105], ["first/on", "DR", 6132261, 5932477], ["alerts/on", "RD", 5959816, 6206879], ["first/off", "DR", 5723683, 5366853]],
+    [["first/on", "RD", 5848350, 6171960], ["alerts/off", "DR", 5699974, 5376783], ["first/off", "RD", 5449781, 5703324], ["alerts/on", "DR", 6190089, 5923867]],
+    [["first/on", "RD", 5883419, 6118961], ["first/off", "RD", 5430281, 5703974], ["alerts/on", "RD", 5874309, 6022624], ["alerts/off", "RD", 5384433, 5565898]],
+    [["alerts/off", "DR", 5682594, 5434981], ["first/on", "RD", 6009194, 6148221], ["first/off", "DR", 5582097, 5439532], ["alerts/on", "DR", 6197089, 5944407]],
+    [["alerts/on", "DR", 6207899, 5885638], ["alerts/off", "DR", 5689194, 5364813], ["first/on", "RD", 5917207, 6131132], ["first/off", "DR", 5675304, 5383693]],
+    [["alerts/off", "DR", 5670175, 5420372], ["first/off", "DR", 5707293, 5351604], ["first/on", "RD", 5954677, 6171020], ["alerts/on", "DR", 6154450, 5862699]],
+    [["alerts/on", "DR", 6181530, 5846489], ["first/on", "RD", 5873119, 6198149], ["first/off", "DR", 5633746, 5358924], ["alerts/off", "DR", 5697924, 5346204]],
+    [["alerts/off", "DR", 5752302, 5388003], ["alerts/on", "DR", 6163650, 5788261], ["first/on", "DR", 6026524, 5856289], ["first/off", "DR", 5539788, 5456040]],
+    [["alerts/off", "RD", 5522949, 5760082], ["alerts/on", "RD", 5902768, 6239698], ["first/off", "RD", 5386663, 5802131], ["first/on", "RD", 5849259, 6223538]],
+    [["first/off", "RD", 5371283, 5660315], ["first/on", "RD", 5921457, 6169420], ["alerts/off", "DR", 5502440, 5422542], ["alerts/on", "RD", 5938776, 6054474]],
+    [["alerts/on", "RD", 5882998, 6127862], ["alerts/off", "DR", 5668164, 5418662], ["first/off", "RD", 5398612, 5654615], ["first/on", "RD", 5908218, 6060313]],
+    [["alerts/off", "RD", 5391973, 5707443], ["first/on", "DR", 6180480, 5819440], ["alerts/on", "RD", 5927917, 6258437], ["first/off", "RD", 5447491, 5741293]],
+    [["first/on", "DR", 6183829, 5906138], ["alerts/on", "RD", 5922197, 6108231], ["first/off", "DR", 5723973, 5377603], ["alerts/off", "RD", 5392043, 5644175]],
+    [["first/on", "RD", 5853109, 6090263], ["first/off", "RD", 5448251, 5722203], ["alerts/on", "DR", 6027265, 5907677], ["alerts/off", "RD", 5551148, 5690484]],
+    [["first/off", "RD", 5485569, 5857579], ["first/on", "DR", 6208019, 5841640], ["alerts/on", "DR", 6114981, 5982746], ["alerts/off", "RD", 5441131, 5748133]],
+    [["alerts/off", "RD", 5444882, 5765182], ["first/off", "RD", 5416962, 5695954], ["first/on", "DR", 6271977, 5883758], ["alerts/on", "DR", 6076053, 5788601]],
+    [["first/on", "RD", 5844330, 6135591], ["alerts/on", "RD", 5887528, 6122802], ["first/off", "DR", 5604276, 5462890], ["alerts/off", "DR", 5763802, 5438202]],
+    [["alerts/on", "RD", 5982865, 6165070], ["first/off", "DR", 5787221, 5322875], ["alerts/off", "DR", 5739332, 5373553], ["first/on", "DR", 6181430, 5897018]],
+    [["alerts/on", "DR", 6120061, 5879979], ["alerts/off", "DR", 5687284, 5377533], ["first/on", "DR", 6235208, 5796951], ["first/off", "RD", 5391163, 5774522]],
+    [["first/off", "DR", 5514289, 5341154], ["first/on", "RD", 5919838, 6134101], ["alerts/off", "RD", 5356204, 5786981], ["alerts/on", "RD", 5958156, 6245948]],
+    [["alerts/off", "RD", 5411732, 5730343], ["first/off", "DR", 5681315, 5362573], ["first/on", "RD", 5869918, 6121252], ["alerts/on", "RD", 5810640, 6083693]],
+    [["alerts/on", "RD", 5846709, 6061293], ["first/on", "DR", 6067803, 5845939], ["alerts/off", "RD", 5421971, 5745982], ["first/off", "DR", 5744953, 5414772]],
+    [["alerts/on", "DR", 6166320, 5772151], ["first/off", "DR", 5742253, 5339774], ["first/on", "RD", 5793531, 6088332], ["alerts/off", "DR", 5586357, 5401963]],
+    [["alerts/on", "RD", 6066763, 6239968], ["alerts/off", "RD", 5341954, 5780882], ["first/on", "RD", 5865958, 6217168], ["first/off", "DR", 5690674, 5455781]],
+    [["alerts/on", "DR", 6245088, 5842789], ["first/on", "DR", 6123162, 5880798], ["first/off", "DR", 5748712, 5415073], ["alerts/off", "DR", 5765971, 5514600]],
+    [["first/off", "RD", 5497339, 5808611], ["alerts/off", "DR", 5723263, 5442901], ["alerts/on", "DR", 6245938, 5845680], ["first/on", "RD", 5881248, 6193580]],
+    [["first/on", "RD", 5957486, 6133301], ["alerts/on", "RD", 5778622, 6054623], ["first/off", "DR", 5594077, 5380343], ["alerts/off", "RD", 5396602, 5756802]],
+    [["alerts/off", "DR", 5615706, 5376583], ["first/on", "DR", 6322345, 5849159], ["alerts/on", "RD", 5949807, 6342185], ["first/off", "RD", 5441301, 5722933]],
+    [["alerts/off", "DR", 5826200, 5352753], ["first/off", "RD", 5394863, 5750052], ["alerts/on", "RD", 5944587, 6206059], ["first/on", "RD", 5938787, 6195989]],
+    [["first/off", "RD", 5506800, 5839810], ["first/on", "RD", 5999685, 6257227], ["alerts/off", "DR", 5622026, 5427682], ["alerts/on", "DR", 6228038, 5992966]],
+    [["alerts/on", "RD", 5982435, 6224249], ["first/off", "RD", 5460811, 5792541], ["first/on", "DR", 6222508, 5901798], ["alerts/off", "RD", 5507539, 5785522]],
+    [["first/off", "DR", 5681574, 5454701], ["alerts/on", "DR", 6215179, 5917007], ["first/on", "RD", 6039014, 6246298], ["alerts/off", "DR", 5595207, 5429282]],
+    [["first/off", "RD", 5601556, 5863299], ["first/on", "DR", 6134121, 5930237], ["alerts/off", "RD", 5469680, 5729812], ["alerts/on", "DR", 6070623, 5972326]],
+    [["alerts/off", "RD", 5518699, 5633996], ["first/on", "DR", 6154851, 5867669], ["alerts/on", "RD", 5929137, 6059423], ["first/off", "RD", 5401012, 5647245]],
+    [["first/off", "RD", 5454001, 5611757], ["alerts/on", "RD", 5916227, 6165751], ["first/on", "RD", 5857389, 6178380], ["alerts/off", "RD", 5407972, 5756432]],
+    [["alerts/on", "DR", 6201839, 5991385], ["first/on", "RD", 5989045, 6172560], ["alerts/off", "RD", 5387343, 5837770], ["first/off", "DR", 5779952, 5517249]],
+    [["first/on", "DR", 6296776, 5851449], ["alerts/off", "DR", 5744633, 5414652], ["first/off", "RD", 5453371, 5794431], ["alerts/on", "DR", 6211999, 5938937]],
+    [["first/off", "DR", 5739953, 5394543], ["alerts/on", "RD", 5909348, 6093542], ["first/on", "DR", 6153340, 5880328], ["alerts/off", "RD", 5507640, 5803531]],
+    [["alerts/off", "DR", 5718623, 5466230], ["alerts/on", "DR", 6277247, 5940596], ["first/off", "DR", 5818551, 5336414], ["first/on", "RD", 5918127, 6260927]],
+    [["alerts/on", "RD", 5926487, 6294256], ["alerts/off", "DR", 5661885, 5505659], ["first/off", "DR", 5783612, 5440101], ["first/on", "DR", 6194899, 5871759]],
+    [["alerts/off", "RD", 5454231, 5812871], ["first/off", "DR", 5805190, 5534778], ["first/on", "DR", 6319146, 5860959], ["alerts/on", "RD", 5858019, 6036154]],
+    [["first/on", "RD", 5812711, 6100962], ["alerts/on", "DR", 6094212, 5861269], ["first/off", "RD", 5484470, 5730072], ["alerts/off", "DR", 5657386, 5470010]],
+    [["alerts/off", "RD", 5576047, 5864639], ["first/on", "RD", 5986026, 6207539], ["first/off", "RD", 5487610, 5824270], ["alerts/on", "DR", 6274747, 6016164]],
+    [["alerts/on", "DR", 6360465, 5951806], ["first/off", "RD", 5565417, 5621336], ["alerts/off", "RD", 5402262, 5650865], ["first/on", "RD", 6015514, 6200619]],
+    [["first/off", "RD", 5451031, 5650645], ["alerts/off", "DR", 5615256, 5426962], ["alerts/on", "DR", 6159991, 5923227], ["first/on", "DR", 6155460, 5848960]],
+    [["alerts/off", "RD", 5487120, 5703474], ["alerts/on", "RD", 5862359, 6173450], ["first/on", "RD", 5845099, 6121852], ["first/off", "RD", 5441101, 5678095]],
+    [["first/off", "DR", 5673744, 5472181], ["first/on", "RD", 5968036, 6183760], ["alerts/on", "DR", 6010584, 5899318], ["alerts/off", "DR", 5675194, 5294136]]
+  ]
+}

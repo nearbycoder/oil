@@ -1,0 +1,52 @@
+// Replay a batch of (override, subject) pairs under a default delivery policy.
+record Totals(sent: u64, size: u64, skipped: u64, invalid: u64);
+
+fn preference(raw: bytes, at: u64) -> result<option<bool>, u64> {
+    if equal(raw, "-") { ok(none) } else {
+        if equal(raw, "true") { ok(some(true)) } else {
+            if equal(raw, "false") { ok(some(false)) } else { err(at) }
+        }
+    }
+}
+
+fn deliver(setting: result<option<bool>, u64>, fallback: bool,
+           subject: bytes, at: u64) -> result<option<bytes>, u64> {
+    let choice = try setting;
+    let enabled = match choice { none { fallback } some(on) { on } };
+    if !enabled { ok(none) } else {
+        if len(subject) > 16 { err(at) } else { ok(some(subject)) }
+    }
+}
+
+fn main() -> unit needs { args, stdout } {
+    let fallback = equal(arg(0), "true");
+    let empty = Totals(sent: 0, size: 0, skipped: 0, invalid: 0);
+    let total = fold batch in range(32768) with state = empty {
+        fold i in range(argc() / 2) with t = state {
+            let at = i * 2 + 1;
+            let setting = preference(arg(at), at);
+            match deliver(setting, fallback, arg(at + 1), at + 1) {
+                err(pos) {
+                    if batch == 0 { write("bad "); print(pos) };
+                    Totals(invalid: wrap_add(t.invalid, 1), ..t)
+                }
+                ok(message) {
+                    match message {
+                        none {
+                            if batch == 0 { print("skip") };
+                            Totals(skipped: wrap_add(t.skipped, 1), ..t)
+                        }
+                        some(text) {
+                            if batch == 0 { write("send "); print(text) };
+                            Totals(sent: wrap_add(t.sent, 1), size: wrap_add(t.size, len(text)), ..t)
+                        }
+                    }
+                }
+            }
+        }
+    };
+    print(total.sent);
+    print(total.size);
+    print(total.skipped);
+    print(total.invalid)
+}
