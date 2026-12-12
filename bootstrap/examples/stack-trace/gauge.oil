@@ -1,0 +1,10 @@
+record Sample<T>(station: T, mm: i64[-1000..=1000]);
+
+fn height<T>(sample: Sample<T>, datum: i64[-1000..=1000]) -> i64[-2000..=2000] {
+    sample.mm - datum
+}
+
+// Only the full build includes this unused helper.
+fn above<T>(sample: Sample<T>, datum: i64[-1000..=1000]) -> bool {
+    height(sample, datum) > 0
+}

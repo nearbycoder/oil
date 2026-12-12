@@ -1,0 +1,14 @@
+use gauge;
+
+fn report() -> unit needs { stdout } {
+    let sample = Sample("pier", 18);
+    let delta = height(sample, 25);
+    write(sample.station);
+    write(" ");
+    write(delta)
+}
+
+fn main() -> unit needs { stdout } {
+    report();
+    print(" mm")
+}
