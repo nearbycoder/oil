@@ -179,7 +179,8 @@ fn validate() -> unit needs { native, stdout } {
             if get(d, 10) == 2 {
                 for j in range(get(d, 4)) {
                     let t = wrap_add(parameter_token(d, j), 2);
-                    if !unsigned_type_at(t) && !signed_type_at(t) && !is_name(t, "bool") && type_parameter_ref(t) == 0 {
+                    if !unsigned_type_at(t) && !signed_type_at(t) && !is_name(t, "bool") &&
+                        !typed_option_at(t) && type_parameter_ref(t) == 0 {
                         reject(t, "unknown_type")
                     };
                     check_type(t)

@@ -112,7 +112,9 @@ pure caller without granting it filesystem access.
   circuits, loop headers and bodies, even for constant conditions or empty
   ranges. An enum payload is visible in its guard and its body. For
   [options](../../tests/option/), the operand of `some` and both arms of
-  the match contribute their own effects. A final wildcard arm also
+  the match contribute their own effects. For an [option field](../../tests/record-options/),
+  the checker also counts effects in each override and the base expression,
+  including a base whose optional value is replaced. A final wildcard arm also
   contributes its effects. Only identifiers can witness an effect.
 * [Constants](../../tests/const/) supply values for unsigned bounds.
   Signed arithmetic and concrete `i64` fields are pure. Recheck signed

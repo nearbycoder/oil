@@ -247,6 +247,18 @@ fn main()->unit{
     # Boolean and scalar arm summaries share the line-number word with
     # effect evidence. A closing brace must never stand in for a call.
     assert [step.get("builtin") for step in rows["load"]["via"]] == [None, "read_byte"]
+    projected = b"""record Request(id:u64,key:option<u64>);
+fn base()->Request{Request(argc(),none)}
+fn load()->Request{Request(key:some(read_byte()),..base())}
+fn main()->unit{
+    let r=load();
+    match r.key{some(n){print(n)}none{let e=write_error("missing");}}
+}"""
+    rows = roundtrip([projected], "--explain", "main")
+    assert rows["base"]["inferred"] == ["args"]
+    assert rows["main"]["chains"]["args"] == ["main", "load", "base", "argc"]
+    assert rows["main"]["chains"]["stdin"] == ["main", "load", "read_byte"]
+    assert rows["main"]["inferred"] == ["native", "stdin", "stdout", "args", "stderr"]
     signed = b"""record Reading(x:i64[-4..=4]);
 enum Event{A(u64),B(bool)}
 fn value(r:Reading)->i64{match Event.B(true){Event.A(n) if n>0{r.x} _{-4}}}
@@ -384,7 +396,8 @@ def corpus():
                                 "tests/typed-effects/records.oil", "tests/typed-effects/lookup.oil",
                                 "tests/updates/pass/effects.oil", "tests/updates/pass/preserve.oil")]
     core.append([Path("models/fixed.oil"), Path("models/counter.oil")])
-    for directory in ("generic-records/pass", "match-guards/pass", "field-guards/pass", "option/pass", "callbacks"):
+    for directory in ("generic-records/pass", "match-guards/pass", "field-guards/pass", "option/pass",
+                      "record-options/pass", "callbacks"):
         core.extend([p] for p in sorted(Path("tests", directory).glob("*.oil")))
     for files in core:
         check(files)
@@ -457,6 +470,7 @@ def failures():
         (b"record Pair<T>(x:T);fn f(x:Pair<Unknown>)->unit{}", "unknown_type"),
         (b"fn f()->option<slice>{none}", "unknown_type"),
         (b"fn f()->option<bool>{some(1)}", "invalid_option"),
+        (b"record A(key:option<bool>);fn f()->A{A(some(1))}", "invalid_option"),
         (b"fn f()->unit{let x=some(1,2);}", "invalid_option"),
         (b"fn f()->unit{let x=match some(1){some(n){n}};}", "invalid_option"),
         (b"enum E{A(u64)}fn f()->u64{match E.A(1){E.A(n) if n>0{n}E.A(x){n}}}", "unknown_binding"),
