@@ -9,7 +9,7 @@ bootstrap/tests/portable/verify.py --mac my-mac
 
 The Python 3.9+ runner uses the checked-in Oil seeds and builds the standalone
 Wasm and Windows generators from Oil. Every backend checks the following
-eleven programs against fixed stdout bytes and a successful exit. The 35
+14 programs against fixed stdout bytes and a successful exit. The 49
 shared negative cases must exit 2 with the expected diagnostic on stderr,
 empty stdout and no output file.
 
@@ -55,9 +55,23 @@ empty stdout and no output file.
 * [guard-loop.oil](guard-loop.oil) uses a guarded arm to prove a divisor
   nonzero. Other arms skip the current iteration or end the loop. A
   negative case tries to reuse the divisor proof in a fallback.
+* [options.oil](options.oil) distinguishes absent values from a present
+  zero, false or empty string and preserves the largest u64. Rejections
+  cover ambiguous `none`, an incomplete match and a wrong payload type.
+* [nested-options.oil](nested-options.oil) nests `none` arms in both
+  statements and expressions. Neither arm adds a local. A third match
+  dispatches on an enum before execution resumes in the enclosing arms.
+  Rejections check outer arm coverage, duplicate arms, payload rules,
+  binding scope and possible zero divisors in a payload or merged result.
+* [nested-guards.oil](nested-guards.oil) traces calls returning enums
+  as the subjects of an outer match and its guard predicates. A false
+  guard must preserve the original payload for later arms. The checker
+  rejects non-boolean guards and a divisor proof about another payload.
+  Both nested fixtures reuse names in sibling arms. Three negative cases
+  shadow active bindings and check the diagnostic for each compiler.
 
 The Linux and Apple silicon seeds also reject a narrow enum payload and
-run seven additional programs. Each has three related rejection checks.
+run six additional programs. Each has three related rejection checks.
 
 * [readings.oil](readings.oil) recovers a cached reading from a record
   inside an error variant. A generic function forwards the result. Missing
@@ -77,9 +91,6 @@ run seven additional programs. Each has three related rejection checks.
   match guard and checks the updated record separately. Rejections cover
   a replaced field, a different binding and an inclusive upper bound
   that still permits an invalid increment.
-* [options.oil](options.oil) distinguishes absent values from a present
-  zero, false or empty string and preserves the largest u64. Rejections
-  cover ambiguous `none`, an incomplete match and a wrong payload type.
 * [constants.oil](constants.oil) computes field and return bounds from
   earlier constants. Forward references, intermediate overflow and
   calls in constant expressions must fail.
@@ -108,8 +119,8 @@ fixtures to a trusted Mac over noninteractive SSH. The Mac compiles and
 runs the tests in a temporary directory with Python 3. Running the same
 command locally on an Apple silicon Mac tests only the native Mac target.
 
-Each Linux or macOS run checks 18 programs and 57 rejections. Windows
-and each Wasm mode run 11 programs and check 35 rejections each. With
-QEMU, Node and Wine available the default Linux run totals 87 executions
-and 276 rejections, including the Linux-hosted ARM64 harness. Adding
-`--mac` verifies another 18 programs and 57 rejections on macOS itself.
+Each Linux or macOS run checks 20 programs and 68 rejections. Windows
+and each Wasm mode run 14 programs and check 49 rejections each. With
+QEMU, Node and Wine available the default Linux run totals 102 executions
+and 351 rejections, including the Linux-hosted ARM64 harness. Adding
+`--mac` verifies another 20 programs and 68 rejections on macOS itself.

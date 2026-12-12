@@ -26,6 +26,10 @@ GOOD = {
     "narrow": b"16711425\n4311678720\n16843009\n65535\n",
     "guards": b">A0\n>AC7\n>AD0\n>ACD42\n>B1\n>B7\n",
     "guard-loop": b"42 accepted\n21 accepted\n14 accepted\ndone\n",
+    "options": b"0\noff\n0\nno count\nno flag\nno text\n18446744073709551615\non\n5\n",
+    "nested-options": (b"miss divide -> 42\nmiss zero -> 9\nmiss empty -> 5\n"
+                       b"miss 0 -> 0\nhit 17\n"),
+    "nested-guards": b">?7\n>?12\n>?14\n>?99\n>?0\n>?5\n>?0\n",
 }
 BAD = {
     "division by zero": "fn f(x:u64)->u64{7/x}",
@@ -63,6 +67,9 @@ BAD = {
         "enum E{N(u64)}fn f(e:E)->u64{match e{E.N(n) if n==0{false} E.N(n){n}}}",
     "possible division by zero":
         "enum E{N(u64)}fn f(e:E)->u64{match e{E.N(n) if n!=0{42/n} E.N(n){42/n}}}",
+    "cannot infer option payload": "fn f()->unit{let n=none;}",
+    "option argument mismatch":
+        "fn take(x:option<u64>)->unit{}fn f()->unit{take(some(false))}",
 }
 NARROW_BAD = [
     ("binding outside declared range", "fn f()->unit{let x:u8=256;}"),
@@ -82,7 +89,6 @@ SEED_GOOD = {
     "generics": b"ready\n18446744073709551615\n3\n",
     "readings": b"0\naccepted\nskip 1\n2\naccepted\n2\naccepted\nend\n",
     "field-guards": b"14\n21\n3\n42\n1\nempty\n",
-    "options": b"0\noff\n0\nno count\nno flag\nno text\n18446744073709551615\non\n5\n",
     "constants": b"0\n12\n1016\n",
     "callbacks": b"42\n41\n",
 }
@@ -115,10 +121,6 @@ SEED_BAD = {
         "record A(n:u64);fn f(a:A,b:A)->u64{if a.n>0{b.n-1}else{0}}",
     "field outside declared range":
         "record A(n:u64[0..=3]);fn f(a:A)->A{if a.n<=3{A(n:a.n+1,..a)}else{a}}",
-    "cannot infer option payload": "fn f()->unit{let n=none;}",
-    "missing match arm": "fn f(x:option<u64>)->unit{match x{some(n){}}}",
-    "option argument mismatch":
-        "fn take(x:option<u64>)->unit{}fn f()->unit{take(some(false))}",
     "unknown constant": "const N:u64=M;const M:u64=1;",
     "possible addition overflow": "const N:u64=(18446744073709551615+1)-1;",
     "call in constant expression": "const N:u64=wrap_add(1,2);",
@@ -134,12 +136,44 @@ SEED_BAD = {
 }
 
 
+def match_rejections(label):
+    # A nested arm may reuse a sibling's name, but no active binding.
+    shadow = "shadowed binding"
+    if label.startswith("wasm"):
+        shadow = "duplicate binding"
+    elif label == "windows-x64":
+        shadow = "duplicate or shadowed local"
+    pair = "fn f(a:option<u64>,b:option<u64>)->"
+    guard = ("enum E{N(u64)}fn wrap(e:E)->E{e}"
+             "fn f(e:E)->u64{match (wrap(e)){E.N(n) if match (wrap(e))")
+    return [
+        ("missing match arm", "fn f(x:option<u64>)->unit{match x{some(n){}}}"),
+        ("missing match arm", pair + "unit{match a{none{match b{none{}some(n){}}}}}"),
+        ("duplicate match arm", pair + "u64{match a{none{match b{none{0}some(n){n}}}none{1}}}"),
+        ("none takes no payload", pair + "unit{match a{none{match b{none(v){}some(n){}}}some(i){}}}"),
+        ("unknown binding", pair + "unit{match a{none{match b{none{}some(n){}}}some(i){let y=1/n;}}}"),
+        (shadow, pair + "unit{match a{none{match b{some(a){}none{}}}some(n){}}}"),
+        (shadow, "enum E{N(u64),B(bool)}fn f(a:option<u64>,b:option<u64>,k:E)->u64{"
+                 "match a{none{match b{none{match k{E.N(n){n}E.B(b){0}}}some(n){n}}}some(n){n}}}"),
+        (shadow, guard + "{E.N(n){n>0}}{n}E.N(n){0}}}"),
+        ("expected bool", guard + "{E.N(m){m}}{n}E.N(n){0}}}"),
+        # A nonzero test of another payload cannot narrow n. A present
+        # payload and a merged result can each still be zero.
+        ("possible division by zero", guard + "{E.N(m){m>0}}{84/n}E.N(n){0}}}"),
+        ("possible division by zero",
+         pair + "u64{match a{none{match b{none{1}some(n){84/n}}}some(n){n}}}"),
+        ("possible division by zero",
+         pair + "u64{let n=match a{none{match b{none{1}some(x){0}}}some(v){1}};84/n}"),
+    ]
+
+
 def cases(label, wide=True, narrow=True):
     seed = label.startswith(("linux-", "macos-"))
     programs = {name: expected for name, expected in GOOD.items()
                 if (wide or name != "wide") and (narrow or name != "narrow")}
     # A diagnostic can be expected by multiple independent cases.
     failures = list(BAD.items())
+    failures.extend(match_rejections(label))
     if narrow:
         failures.extend(NARROW_BAD)
     if seed:

@@ -1,0 +1,51 @@
+// Neither none arm introduces a local. The inner match must still keep
+// its tag, payload and pending branches separate from the outer match.
+enum Default { Divide(u64), Length(bytes) }
+
+fn choose(first: option<u64>, second: option<u64>, fallback: Default) -> u64 {
+    match first {
+        none {
+            match second {
+                none {
+                    match fallback {
+                        Default.Divide(n) if n > 0 { 84 / n }
+                        Default.Length(s) { len(s) }
+                        Default.Divide(n) { 9 }
+                    }
+                }
+                some(n) { n }
+            }
+        }
+        some(n) { n }
+    }
+}
+
+fn show(first: option<u64>, second: option<u64>, fallback: Default) -> unit needs { stdout } {
+    match first {
+        none {
+            write("miss ");
+            match second {
+                none {
+                    let label = match fallback {
+                        Default.Length(s) { s }
+                        Default.Divide(n) if n != 0 { "divide" }
+                        Default.Divide(n) { "zero" }
+                    };
+                    write(label)
+                }
+                some(n) { write(n) }
+            };
+            write(" -> ")
+        }
+        some(n) { write("hit ") }
+    };
+    print(choose(first, second, fallback))
+}
+
+fn main() -> unit needs { stdout } {
+    show(none, none, Default.Divide(2));
+    show(none, none, Default.Divide(0));
+    show(none, none, Default.Length("empty"));
+    show(none, some(0), Default.Divide(2));
+    show(some(17), some(1), Default.Length("unused"))
+}

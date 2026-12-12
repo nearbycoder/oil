@@ -1,0 +1,43 @@
+// A nested match in a guard can overwrite the return area. The fallback
+// must still see the original tag and payload, even after a false guard.
+enum Item { Count(u64), Text(bytes) }
+enum Rule { Limit(u64), Allow(bool) }
+
+fn observe(item: Item) -> Item needs { stdout } {
+    write(">");
+    item
+}
+
+fn check(rule: Rule) -> Rule needs { stdout } {
+    write("?");
+    rule
+}
+
+fn select(item: Item, rule: Rule, enabled: option<bool>) -> u64 needs { stdout } {
+    match (observe(item)) {
+        Item.Count(n) if match (check(rule)) {
+            Rule.Limit(limit) if n >= limit {
+                match enabled { none { false } some(on) { on } }
+            }
+            Rule.Allow(on) { on }
+            Rule.Limit(limit) { false }
+        } { n }
+        Item.Text(s) if match (check(rule)) {
+            Rule.Allow(on) { on }
+            Rule.Limit(limit) { len(s) >= limit }
+        } { len(s) }
+        Item.Count(n) if n != 0 { 84 / n }
+        Item.Text(s) { 0 }
+        Item.Count(n) { 99 }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    print(select(Item.Count(7), Rule.Limit(5), some(true)));
+    print(select(Item.Count(7), Rule.Limit(5), none));
+    print(select(Item.Count(6), Rule.Limit(9), some(true)));
+    print(select(Item.Count(0), Rule.Allow(false), none));
+    print(select(Item.Count(0), Rule.Allow(true), none));
+    print(select(Item.Text("ready"), Rule.Limit(5), none));
+    print(select(Item.Text("wait"), Rule.Allow(false), some(true)))
+}
