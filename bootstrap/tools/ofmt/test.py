@@ -134,5 +134,14 @@ def formatting():
               b"fn f() -> unit {\n    g(\n        x, // note\n        h(2, 3)\n    )\n}\n")
 
 
+    lhs = b"a" * 75
+    canonical(b"if " + lhs + b" && ready(1, call(x,y)) || published {}",
+              b"if " + lhs + b" &&\n    ready(1, call(x, y)) || published {}\n")
+    canonical(b"fn g()->bool{" + lhs + b"||!allowed(token)&&ok}",
+              b"fn g() -> bool {\n    " + lhs + b" ||\n        !allowed(token) && ok\n}\n")
+    canonical(b"if a&&b||c{foo()}else{bar()}",
+              b"if a && b || c {\n    foo()\n} else {\n    bar()\n}\n")
+
+
 if __name__ == "__main__":
     {"streams": streams, "tokens": tokens, "groups": groups, "format": formatting}[sys.argv[1]]()
