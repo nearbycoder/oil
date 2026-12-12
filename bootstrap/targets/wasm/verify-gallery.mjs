@@ -40,28 +40,68 @@ function sources(scene) {
   ];
 }
 
-// Replay exactly the same Oil calls on both backends. Keep events in a
-// separate function so the scene code sees the ordinary capability checks.
+// Native uses ordinary calls with literals. Wasm receives each event through
+// exported memory, so event data never needs to be compiled into the module.
 function replay(scene) {
   const input = readFileSync(join(root, "tests", scene + ".replay"), "utf8")
-    .trim()
-    .split(/\s+/);
+    .match(/\S+/g) ?? [];
   const steps = [];
+  const messages = [];
   function position() {
     const n = input.shift();
     assert.match(n, /^\d+$/);
+    assert(BigInt(n) <= 0xffffffffffffffffn);
     return n;
   }
   while (input.length) {
     const key = input.shift();
     let event;
-    if (key === "tap")
-      event = "tap(" + position() + "," + position() + ",true)";
-    else if (key === "at") event = "tick(" + position() + ")";
-    else event = "key(" + JSON.stringify(key) + ",true)";
+    if (key === "tap") {
+      const x = position();
+      const y = position();
+      messages.push([2n, BigInt(x), BigInt(y)]);
+      event = `tap(${x},${y},true)`;
+    } else if (key === "at") {
+      const time = position();
+      messages.push([3n, BigInt(time)]);
+      event = `tick(${time})`;
+    } else {
+      const bytes = new TextEncoder().encode(key);
+      assert(bytes.length <= 256 && !bytes.includes(0));
+      messages.push([4n, BigInt(bytes.length), ...Array.from(bytes, BigInt)]);
+      event = "key(" + JSON.stringify(key) + ",true)";
+    }
     steps.push("let e" + steps.length + "=" + scene + "_scene_" + event + ";");
   }
-  return "fn verify_events()->unit needs{native}{" + steps.join("\n") + "}\n";
+  return {
+    nativeCalls: "fn verify_events()->unit needs{native}{" + steps.join("\n") + "}\n",
+    messages,
+  };
+}
+
+// Reserve the last 258 workspace cells for dispatch, a length and key bytes.
+// The scene persists between host calls. Only setup and repaint emit a tree.
+const inbox = 4194304 - 258;
+function application(scene) {
+  return `
+fn main()->unit needs{native,stdout}{
+    let action=cell(${inbox});
+    let first=cell(${inbox + 1});
+    if action==0 { ${scene}_scene_setup() };
+    if action==2 {
+        let tap=${scene}_scene_tap(first,cell(${inbox + 2}),true);
+    };
+    if action==3 { let tick=${scene}_scene_tick(first); };
+    if action==4 {
+        if first<=256 && first<bytes_remaining() {
+            let key=bytes_from_cells(${inbox + 2},first);
+            let handled=${scene}_scene_key(key,true);
+        } else {
+            let stopped=fault("invalid key length",first);
+        }
+    };
+    if action<=1 { ${scene}_scene_paint(); ${scene}_scene_tree() }
+}`;
 }
 
 // Batch native RGB output into 2,976 low bytes near the workspace end.
@@ -83,14 +123,14 @@ fn verify_dump()->unit needs{native,stdout}{
 function verify(scene) {
   assert.match(scene, /^[a-z][a-z_0-9]*$/);
   const files = sources(scene);
-  const events = replay(scene);
+  const { nativeCalls, messages } = replay(scene);
   const setup = scene + "_scene_setup()";
   const paint = scene + "_scene_paint();" + scene + "_scene_tree()";
   const native = join(tmp, "native-" + scene + "-gallery");
   const driver = join(tmp, scene + "-gallery.oil");
   writeFileSync(
     driver,
-    events +
+    nativeCalls +
       dump +
       `
 fn main()->unit needs{native,stdout}{
@@ -100,15 +140,7 @@ fn main()->unit needs{native,stdout}{
   );
   run([seed, "build", ...files, driver, "-o", native]);
   const oracle = run([native]);
-  writeFileSync(
-    driver,
-    events +
-      `
-fn main()->unit needs{native,stdout}{
-    if cell(4194303)==0 { ${setup} } else { verify_events() };
-    ${paint}
-}`,
-  );
+  writeFileSync(driver, application(scene));
   const args = ["--runtime", ...files, driver];
   const wasm = run([host, ...args]);
   if (guest.length)
@@ -125,8 +157,16 @@ fn main()->unit needs{native,stdout}{
   const cells = new BigUint64Array(memory.buffer, 131072, 4194304);
   let cursor = 0;
   for (const phase of ["initial", "replayed"]) {
-    cells[4194303] = phase === "initial" ? 0n : 1n;
     output.length = 0;
+    if (phase === "replayed") {
+      for (const message of messages) {
+        cells.set(message, inbox);
+        main();
+        cells.fill(0n, inbox);
+      }
+      assert.equal(output.length, 0, "unexpected event output");
+      cells[inbox] = 1n;
+    }
     main();
     assert.equal(cells[0], 496n);
     assert.equal(cells[1], 368n);
