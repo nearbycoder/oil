@@ -1,0 +1,64 @@
+// Compute one contiguous edit. Keep the longest equal cluster prefix,
+// then the longest equal suffix that does not overlap that prefix. The
+// two byte lengths suffice for both source and replacement ranges.
+export fn utf8_delta_prefix(delta: u64) -> u64 {
+    delta / 8388608
+}
+
+export fn utf8_delta_suffix(delta: u64) -> u64 {
+    delta & 8388607
+}
+
+fn utf8_grapheme_delta(a: u64, n: u64, b: u64, m: u64, work: u64, capacity: u64) -> result needs { native } {
+    if !utf8_disjoint(a, n, work, capacity) || !utf8_disjoint(b, m, work, capacity) {
+        err(1)
+    } else {
+        match utf8_pair_counts(a, n, b, m) {
+            ok(counts) {
+                let left = counts / 8388608;
+                let right = counts & 8388607;
+                if wrap_add(wrap_add(left, right), 2) > capacity { err(1) } else {
+                    let second = utf8_pair_maps(a, n, b, m, left, right, work);
+                    let limit = if left < right { left } else { right };
+                    let head = fold i in range(limit) with kept = 0 {
+                        if kept == i && utf8_cluster_equal(a, wrap_add(work, i), b, wrap_add(second, i)) {
+                            wrap_add(kept, 1)
+                        } else { kept }
+                    };
+                    let end_a = wrap_add(work, left);
+                    let end_b = wrap_add(second, right);
+                    let tail = fold i in range(wrap_sub(limit, head)) with kept = 0 {
+                        let back = wrap_add(i, 1);
+                        if kept == i && utf8_cluster_equal(a, wrap_sub(end_a, back), b, wrap_sub(end_b, back)) {
+                            back
+                        } else { kept }
+                    };
+                    let first = cell(wrap_add(work, head));
+                    let suffix = wrap_sub(n, cell(wrap_sub(end_a, tail)));
+                    ok((wrap_mul(first, 8388608) | suffix) & 70368744177663)
+                }
+            }
+            err(code) { err(code) }
+        }
+    }
+}
+
+// Offsets strictly before or after the edit keep their distance from
+// that edge of the document. At either endpoint and in deleted text,
+// affinity chooses the start (false) or end (true) of the replacement.
+export fn utf8_delta_offset(delta: u64, before: u64, after: u64, offset: u64, right: bool) -> result {
+    let prefix = utf8_delta_prefix(delta);
+    let suffix = utf8_delta_suffix(delta);
+    let common = wrap_add(prefix, suffix);
+    if before > 4194304 || after > 4194304 || offset > before || common > before || common > after {
+        err(1)
+    } else {
+        if offset < prefix { ok(offset & 8388607) } else {
+            if offset > wrap_sub(before, suffix) {
+                ok(wrap_sub(after, wrap_sub(before, offset)) & 8388607)
+            } else {
+                if right { ok(wrap_sub(after, suffix) & 8388607) } else { ok(prefix & 8388607) }
+            }
+        }
+    }
+}

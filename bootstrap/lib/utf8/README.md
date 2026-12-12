@@ -140,6 +140,7 @@ public API. Helpers may assume already validated inputs.
 | UTF-16 transcoding | `utf16.oil buffers.oil transcode.oil` |
 | Caseless substring search | Full case fold, then `unicode/classify.oil ranges.oil buffers.oil search.oil` |
 | Grapheme edit distance | Grapheme counting, then `caret.oil buffers.oil pair.oil distance.oil` |
+| Grapheme change spans | Grapheme counting, then `caret.oil buffers.oil pair.oil delta.oil` |
 | Packed UTF-8 | `packed.oil packed_scan.oil` |
 | Lossy recovery | `repair.oil` |
 
@@ -319,6 +320,40 @@ Only whole source scalars match. A single `S` never matches half of
 folding without normalization or locale tailoring. A KMP prefix table
 and a ring of original offsets keep work linear in the folded input
 and pattern lengths, including for repetitive text.
+
+#### One replacement between document versions
+
+`utf8_grapheme_delta(a, n, b, m, work, capacity)` compares an old text
+and its new version. Reserve `A + B + 2` disjoint scratch cells for A and
+B clusters, or use the byte counts as upper bounds. Both texts are
+validated before any writes. Read the opaque result's unchanged byte
+lengths with `p = utf8_delta_prefix(delta)` and
+`s = utf8_delta_suffix(delta)`. The algorithm keeps the longest identical
+grapheme prefix and then the longest remaining identical grapheme suffix.
+This yields one contiguous change even when several edits occurred.
+Identical inputs give `p = n` and `s = 0`.
+
+Replace old bytes `[p, n - s)` with new bytes `[p, m - s)`. For example,
+changing `ab` to `áb` replaces the whole first cluster. The combining
+mark alone would begin inside a cluster in the new text. To apply the
+change with `edit.oil`, use a destination capacity `room` disjoint from
+the new version and large enough for both versions.
+
+```oil
+fn replay(a: u64, n: u64, room: u64, b: u64, m: u64, delta: u64) -> result needs { native } {
+    let p = utf8_delta_prefix(delta);
+    let s = utf8_delta_suffix(delta);
+    let length = wrap_sub(wrap_sub(m, s), p);
+    utf8_splice(a, n, room, p, wrap_sub(n, s), wrap_add(b, p), length)
+}
+```
+
+`utf8_delta_offset(delta, n, m, offset, right)` translates an old byte
+offset. Positions before and after the replacement keep their distance
+from the corresponding document edge. Inside the replaced span, including
+both endpoints, `right = true` selects the end of the new span and
+`false` its start. The pure helper checks numeric bounds only. For caret
+positions, pass an existing grapheme boundary.
 
 #### Bounded edit distance
 

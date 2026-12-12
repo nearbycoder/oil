@@ -1,0 +1,47 @@
+fn main() -> unit needs { native, args, fs } {
+    let end = 4194304;
+    expect(utf8_grapheme_delta(end, 0, end, 0, end - 2, 2), 0);
+    let guard = put_cell(16, 12345);
+    put_text(0, "xyz");
+    let bad = put_cell(3, 255);
+    reject(utf8_grapheme_delta(0, 3, 0, 4, 16, 16), 2);
+    reject(utf8_grapheme_delta(0, 4, 0, 3, 16, 16), 2);
+    reject(utf8_grapheme_delta(0, 3, 0, 3, 16, 7), 1);
+    reject(utf8_grapheme_delta(0, 3, 0, 3, 2, 8), 1);
+    reject(utf8_grapheme_delta(0, 3, end, 1, 16, 8), 1);
+    if cell(16) != 12345 || cell(2) != 122 { let failed = fault("corrupt delta", 0); };
+    let same = get(utf8_grapheme_delta(0, 3, 0, 3, 16, 8));
+    reject(utf8_delta_offset(same, 3, 2, 1, true), 1);
+    reject(utf8_delta_offset(same, 3, 3, 4, true), 1);
+    reject(utf8_delta_offset(18446744073709551615, 3, 3, 1, true), 1);
+    let limit = wrap_add(1024, get(file_read(arg(0), 1024, 4193280)));
+    let init = put_cell(0, 1024);
+    while cell(0) < limit {
+        let p = cell(0);
+        let n = cell(p);
+        let m = cell(wrap_add(p, 1));
+        let first = cell(wrap_add(p, 2));
+        let last = cell(wrap_add(p, 3));
+        let end_new = cell(wrap_add(p, 4));
+        let a = wrap_add(p, 5);
+        let b = wrap_add(a, n);
+        let delta = get(utf8_grapheme_delta(a, n, b, m, 16, 496));
+        let head = utf8_delta_prefix(delta);
+        let tail = utf8_delta_suffix(delta);
+        if head != first || wrap_sub(n, tail) != last || wrap_sub(m, tail) != end_new {
+            let failed = fault("delta mismatch", p);
+        };
+        for i in range(wrap_add(n, 1)) {
+            let translated = if i < first { i } else { wrap_add(end_new, sat_sub(i, last)) };
+            let left = if i >= first && i <= last { first } else { translated };
+            expect(utf8_delta_offset(delta, n, m, i, false), left);
+            expect(utf8_delta_offset(delta, n, m, i, true), translated)
+        };
+        let copied = packed_copy(4096, wrap_mul(a, 8), wrap_mul(n, 8));
+        expect(utf8_splice(512, n, 256, head, wrap_sub(n, tail), wrap_add(b, head), wrap_sub(end_new, head)), m);
+        for i in range(m) {
+            if cell(wrap_add(512, i)) != cell(wrap_add(b, i)) { let failed = fault("replay mismatch", p); }
+        };
+        let next = put_cell(0, wrap_add(b, m));
+    }
+}

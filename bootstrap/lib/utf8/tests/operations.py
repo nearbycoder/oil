@@ -73,6 +73,10 @@ CLUSTERS = ["a", "b", "雪", "👩🏽‍💻", "e\u0301", "é", "🇩🇪", "�
 def cluster_pairs():
     rng = random.Random(315)
     yield list("kitten"), list("sitting")
+    yield ["a", "b"], ["a\u0301", "b"]
+    yield ["🇦🇧", "🇨", "z"], ["🇦🇨", "z"]
+    yield ["👩", "💻", "a"], ["👩‍💻", "a"]
+    yield ["a", "\r", "b"], ["a", "\r\n", "b"]
     yield [], []
     yield ["é"], ["e\u0301"]
     yield ["a", "👩🏽‍💻", "b"], ["a", "🇯🇵", "b"]
@@ -105,7 +109,28 @@ def distance_cases(folder):
     return [([path], b"", b"", 0, b"")]
 
 
+def delta_cases(folder):
+    data = bytearray()
+    for left, right in cluster_pairs():
+        # Compare entire tokens, preserving common bytes that form clusters.
+        a = "".join(left).encode()
+        b = "".join(right).encode()
+        while left and right and left[0] == right[0]:
+            left, right = left[1:], right[1:]
+        start = len(a) - len("".join(left).encode())
+        while left and right and left[-1] == right[-1]:
+            left, right = left[:-1], right[:-1]
+        old_end = start + len("".join(left).encode())
+        new_end = start + len("".join(right).encode())
+        data.extend((len(a), len(b), start, old_end, new_end))
+        data.extend(a + b)
+    path = folder / "delta.bin"
+    path.write_bytes(data)
+    return [([path], b"", b"", 0, b"")]
+
+
 TESTS = {
+    "delta": (GRAPHEME + ["pair", "delta", "validate", "edit"], delta_cases),
     "distance": (GRAPHEME + ["pair", "distance"], distance_cases),
     "search": (CORE + RANGES + FOLD + ["buffers", "search"], search_cases),
     "transcode": (CORE + ["utf16", "buffers", "transcode"], transcode_cases),
