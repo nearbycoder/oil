@@ -1,0 +1,62 @@
+// Collapse adjacent duplicate lines on binary stdin. A final nonempty
+// line gets its missing LF before comparison. CR is ordinary data.
+fn checked(r: result) -> u64 needs { native } {
+    match r {
+        ok(n) { n }
+        err(code) { fault("owned collection error", code) }
+    }
+}
+
+fn read_more(t: u64, line: u64) -> bool needs { native, stdin } {
+    let input = read_byte();
+    let n = checked(ovec_len(t, line));
+    if input == 256 && n == 0 { false } else {
+        let byte = if input == 256 { 10 } else { input };
+        if n == 65535 && byte != 10 {
+            let failed = fault_status("line exceeds byte limit", 65535, 1);
+        };
+        if n == checked(ovec_capacity(t, line)) {
+            let grown = checked(ovec_reserve(t, line, sat_add(n, n)));
+        };
+        let size = checked(ovec_push(t, line, byte));
+        byte != 10
+    }
+}
+
+// Both arguments are read-only loans. The owners can be reused as soon
+// as the caller ends the loans, without copying the previous line.
+fn emit_unique(t: u64, previous: u64, current: u64) -> unit needs { native, stdout } {
+    let n = checked(ovec_len(t, current));
+    let equal = fold i in range(n) with same = n == checked(ovec_len(t, previous)) {
+        same && checked(ovec_at(t, previous, i)) == checked(ovec_at(t, current, i))
+    };
+    if !equal {
+        for i in range(n) {
+            let sent = emit_byte(checked(ovec_at(t, current, i)));
+        }
+    }
+}
+
+fn next_line(t: u64, previous: u64, current: u64) -> bool needs { native, stdin, stdout } {
+    let cleared = checked(ovec_resize(t, current, 0, 0));
+    while read_more(t, current) {};
+    if checked(ovec_len(t, current)) == 0 { false } else {
+        let a = checked(own_borrow(t, previous));
+        let b = checked(own_borrow(t, current));
+        emit_unique(t, a, b);
+        let ended_b = checked(own_end(t, b));
+        let ended_a = checked(own_end(t, a));
+        true
+    }
+}
+
+fn main() -> unit needs { native, stdin, stdout } {
+    // Two owners and two loans. Three 8192-word spans leave room to
+    // relocate either 64 KiB vector while the other stays live.
+    let t = checked(own_new(0, checked(own_size(4, 24576)), 4));
+    let a = checked(ovec_new(t, 8, 8));
+    let b = checked(ovec_new(t, 8, 8));
+    while next_line(t, a, b) && next_line(t, b, a) {};
+    let released_a = checked(own_release(t, a));
+    let released_b = checked(own_release(t, b));
+}

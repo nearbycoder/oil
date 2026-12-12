@@ -1,0 +1,29 @@
+// One descriptor leaves exactly 4,194,294 payload cells. The planner
+// counts payload only. Even the last bit needs space for the table.
+fn main() -> unit needs { native } {
+    let t = take(own_new(0, 4194304, 1));
+    let words = 4194294;
+    let bits = words * 64;
+    expect(ovec_cells(bits, 1), words);
+    reject(ovec_new(t, bits + 1, 1), 3);
+    let v = take(ovec_new(t, bits, 1));
+    reject(ovec_reserve(t, v, bits + 1), 3);
+    expect(ovec_resize(t, v, 65, 0), 65);
+    expect(ovec_set(t, v, 0, 1), 65);
+    expect(ovec_set(t, v, 63, 1), 65);
+    expect(ovec_set(t, v, 64, 1), 65);
+    // A symmetric packing error in both get and set could pass a round trip.
+    if cell(10) != 9223372036854775809 || cell(11) != 1 {
+        let failed = fault("wrong packed bits", cell(10));
+    };
+    expect(own_release(t, v), 0);
+    let wide = take(ovec_new(t, words, 64));
+    reject(ovec_len(t, v), 4);
+    expect(ovec_resize(t, wide, words, 18446744073709551615), words);
+    expect(ovec_high32(t, wide, words - 1), 4294967295);
+    reject(ovec_push(t, wide, 0), 3);
+    expect(ovec_pop(t, wide), words - 1);
+    expect(ovec_resize(t, wide, words, 47), words);
+    expect(ovec_at(t, wide, words - 1), 47);
+    if cell(4194303) != 47 { let failed = fault("last cell", cell(4194303)); }
+}

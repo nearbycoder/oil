@@ -1,0 +1,18 @@
+fn take(r: result) -> u64 needs { native } {
+    match r {
+        ok(n) { n }
+        err(e) { let failed = fault("unexpected error", e); 0 }
+    }
+}
+
+fn expect(r: result, wanted: u64) -> unit needs { native } {
+    let n = take(r);
+    if n != wanted { let failed = fault("wrong value", n); }
+}
+
+fn reject(r: result, wanted: u64) -> unit needs { native } {
+    match r {
+        ok(n) { let failed = fault("unexpected success", n); }
+        err(e) { if e != wanted { let failed = fault("wrong error", e); } }
+    }
+}

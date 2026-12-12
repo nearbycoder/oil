@@ -1,0 +1,232 @@
+fn test_bounds() -> unit needs { native } {
+    let huge = 18446744073709551615;
+    expect(own_size(1, 4194294), 4194304);
+    reject(own_size(1, 4194295), 1);
+    reject(own_size(1024, 1), 1);
+    reject(own_size(0, 1), 1);
+    reject(own_size(1, huge), 1);
+    reject(own_new(huge, 11, 1), 1);
+    reject(own_new(0, huge, 1), 1);
+    reject(own_new(0, 11, huge), 1);
+    reject(own_new(0, 10, 1), 1);
+    reject(own_new(4194294, 11, 1), 1);
+    reject(own_alloc(huge, 1), 2);
+    let guard = put_cell(4194292, 77);
+    let t = take(own_new(4194293, 11, 1));
+    reject(own_alloc(t, 0), 1);
+    reject(own_alloc(t, huge), 1);
+    reject(own_alloc(t, 4194304), 3);
+    let h = take(own_alloc(t, 1));
+    expect(own_set(t, h, 0, 9223372036854775807), 9223372036854775807);
+    reject(own_new(4194293, 11, 1), 8);
+    reject(own_borrow(t, h), 3);
+    reject(own_set(t, h, 0, 9223372036854775808), 5);
+    reject(own_set(t, h, huge, 1), 5);
+    reject(own_get(t, h, 1), 5);
+    reject(own_len(h, h), 2);
+    reject(own_len(t, t), 4);
+    reject(own_release(t, h | 9223372036854775808), 4);
+    // Inject impossible sizes and a pointer into the guard. A checked call
+    // must fail before dereferencing the payload or clearing a descriptor.
+    let bad_size = put_cell(4194294, huge);
+    reject(own_reset(t), 2);
+    let restored_size = put_cell(4194294, 11);
+    let bad_capacity = put_cell(4194300, huge);
+    reject(own_get(t, h, 0), 4);
+    let restored_capacity = put_cell(4194300, 1);
+    let bad = put_cell(4194299, 4194292);
+    reject(own_set(t, h, 0, 1), 4);
+    let restored = put_cell(4194299, 4194303);
+    expect(own_get(t, h, 0), 9223372036854775807);
+    if cell(4194292) != guard { let failed = fault("left guard", cell(4194292)); }
+}
+
+// Both tables issue the same slot numbers and generations in the same order.
+fn test_loans() -> unit needs { native } {
+    let t = take(own_new(0, 30, 4));
+    let u = take(own_new(30, 30, 4));
+    let keep = take(own_alloc(t, 1));
+    let other = take(own_alloc(u, 1));
+    let h = take(own_alloc(t, 1));
+    let foreign = take(own_alloc(u, 1));
+    expect(own_set(t, keep, 0, 17), 17);
+    expect(own_set(t, h, 0, 23), 23);
+    reject(own_release(t, foreign), 4);
+    reject(ovec_len(t, h), 4);
+    let a = take(own_borrow(t, h));
+    let outside = take(own_borrow(u, foreign));
+    let b = take(own_borrow(t, h));
+    reject(own_end(t, outside), 4);
+    reject(own_end(t, h), 4);
+    reject(own_release(t, a), 4);
+    reject(own_move(t, a), 4);
+    reject(own_borrow(t, a), 4);
+    reject(own_borrow(t, h), 3);
+    reject(own_borrow_mut(t, h), 6);
+    reject(own_set(t, a, 0, 7), 6);
+    reject(own_set(t, h, 0, 7), 6);
+    reject(own_move(t, h), 6);
+    reject(own_release(t, h), 6);
+    reject(own_reset(t), 6);
+    expect(own_get(t, keep, 0), 17);
+    expect(own_get(t, h, 0), 23);
+    expect(own_get(t, b, 0), 23);
+    expect(own_end(t, a), 0);
+    reject(own_borrow_mut(t, h), 6);
+    let c = take(own_borrow(t, h));
+    reject(own_end(t, a), 4);
+    reject(own_get(t, a, 0), 4);
+    expect(own_end(t, b), 0);
+    reject(own_release(t, h), 6);
+    expect(own_end(t, c), 0);
+    let w = take(own_borrow_mut(t, h));
+    reject(own_get(t, h, 0), 6);
+    reject(own_borrow(t, h), 6);
+    reject(own_borrow_mut(t, h), 6);
+    reject(own_reset(t), 6);
+    expect(own_set(t, w, 0, 42), 42);
+    expect(own_end(t, w), 0);
+    reject(own_set(t, w, 0, 99), 4);
+    expect(own_get(t, h, 0), 42);
+    expect(own_get(u, outside, 0), 0);
+    expect(own_end(u, outside), 0)
+}
+
+// Recreate the same vector at the same address with the same width and
+// capacity. Every earlier alias must stay invalid, including after reset.
+fn test_revival() -> unit needs { native } {
+    let t = take(own_new(100, 18, 2));
+    let v = take(ovec_new(t, 9, 8));
+    reject(own_get(t, v, 0), 4);
+    reject(ovec_pop(t, v), 5);
+    reject(ovec_set(t, v, 0, 1), 5);
+    let w = take(own_borrow_mut(t, v));
+    expect(ovec_resize(t, w, 9, 255), 9);
+    reject(ovec_push(t, w, 256), 5);
+    reject(ovec_reserve(t, w, 10), 4);
+    reject(ovec_reserve(t, v, 10), 6);
+    reject(ovec_len(t, v), 6);
+    expect(own_end(t, w), 0);
+    let r = take(own_borrow(t, v));
+    expect(ovec_at(t, r, 8), 255);
+    reject(ovec_pop(t, r), 6);
+    reject(ovec_resize(t, v, 0, 1), 6);
+    expect(own_end(t, r), 0);
+    let moved = take(own_move(t, v));
+    reject(ovec_len(t, v), 4);
+    reject(own_move(t, v), 4);
+    expect(ovec_at(t, moved, 8), 255);
+    expect(own_release(t, moved), 0);
+    reject(own_release(t, moved), 4);
+    let replacement = take(ovec_new(t, 9, 8));
+    reject(ovec_push(t, moved, 1), 4);
+    reject(ovec_at(t, replacement, 0), 5);
+    expect(ovec_push(t, replacement, 55), 1);
+    expect(own_reset(t), 0);
+    reject(own_new(100, 18, 2), 8);
+    let current = take(ovec_new(t, 9, 8));
+    expect(ovec_push(t, current, 44), 1);
+    reject(ovec_set(t, v, 0, 0), 4);
+    reject(ovec_set(t, moved, 0, 0), 4);
+    reject(ovec_set(t, replacement, 0, 0), 4);
+    reject(ovec_set(t, w, 0, 0), 4);
+    reject(ovec_resize(t, current, 0, 256), 5);
+    reject(ovec_resize(t, current, 10, 0), 3);
+    expect(ovec_at(t, current, 0), 44);
+    expect(own_release(t, current), 0);
+    let raw = take(own_alloc(t, 2));
+    expect(own_get(t, raw, 0), 0);
+    expect(own_get(t, raw, 1), 0)
+}
+
+fn test_growth() -> unit needs { native } {
+    let huge = 18446744073709551615;
+    expect(ovec_cells(268435456, 1), 4194304);
+    reject(ovec_cells(268435457, 1), 1);
+    reject(ovec_cells(4194305, 64), 1);
+    let t = take(own_new(200, 29, 3));
+    reject(ovec_new(t, huge, 8), 1);
+    reject(ovec_new(t, 268435456, 64), 3);
+    reject(ovec_new(t, 1, 0), 1);
+    reject(ovec_new(t, 1, 3), 1);
+    let prefix = take(own_alloc(t, 1));
+    let v = take(ovec_new(t, 3, 64));
+    let guard = take(own_alloc(t, 1));
+    expect(own_set(t, guard, 0, 93), 93);
+    expect(ovec_push(t, v, 11), 1);
+    expect(ovec_push(t, v, huge), 2);
+    expect(ovec_push(t, v, 22), 3);
+    reject(ovec_push(t, v, 33), 3);
+    expect(own_release(t, prefix), 0);
+    // The only contiguous four-word fit starts one word before v.
+    reject(ovec_reserve(t, v, huge), 1);
+    reject(ovec_reserve(t, v, 268435456), 3);
+    reject(ovec_reserve(t, v, 5), 3);
+    expect(ovec_capacity(t, v), 3);
+    expect(ovec_reserve(t, v, 4), 4);
+    expect(ovec_push(t, v, 33), 4);
+    expect(ovec_at(t, v, 0), 11);
+    reject(ovec_at(t, v, 1), 5);
+    expect(ovec_low32(t, v, 1), 4294967295);
+    expect(ovec_high32(t, v, 1), 4294967295);
+    expect(ovec_at(t, v, 2), 22);
+    reject(ovec_set(t, v, huge, 44), 5);
+    reject(own_alloc(t, 3), 3);
+    let tail = take(own_alloc(t, 2));
+    expect(own_get(t, guard, 0), 93);
+    // The first slot now owns the last two words. After skipping v the
+    // search must check that slot again, or it will overwrite tail.
+    expect(own_set(t, tail, 0, 72), 72);
+    expect(own_release(t, guard), 0);
+    reject(own_alloc(t, 2), 3);
+    let gap = take(own_alloc(t, 1));
+    reject(own_get(t, guard, 0), 4);
+    expect(own_get(t, gap, 0), 0);
+    expect(own_get(t, tail, 0), 72);
+    expect(ovec_at(t, v, 3), 33)
+}
+
+// Keep the loan tokens in separate scratch cells. The last reader uses
+// all ten slot bits and must not be mistaken for an exclusive loan.
+fn test_last_slot() -> unit needs { native } {
+    let t = take(own_new(1000, 6143, 1023));
+    let h = take(own_alloc(t, 1));
+    for i in range(1021) {
+        let saved = put_cell(10000 + i, take(own_borrow(t, h)));
+    };
+    // Exercise the highest slot and generation simultaneously.
+    let near = put_cell(1003, 2147483646);
+    let last = put_cell(11021, take(own_borrow(t, h)));
+    reject(own_borrow(t, h), 3);
+    expect(own_get(t, cell(11021), 0), 0);
+    reject(own_set(t, cell(11021), 0, 1), 6);
+    for i in range(1022) { expect(own_end(t, cell(10000 + i)), 0) };
+    expect(own_set(t, h, 0, 1), 1)
+}
+
+fn test_exhaustion() -> unit needs { native } {
+    let t = take(own_new(300, 24, 3));
+    let h = take(own_alloc(t, 1));
+    // Advance just the issuance counter instead of looping two billion times.
+    let near = put_cell(303, 2147483645);
+    let m = take(own_move(t, h));
+    let w = take(own_borrow_mut(t, m));
+    expect(own_set(t, w, 0, 81), 81);
+    expect(own_end(t, w), 0);
+    reject(own_move(t, m), 7);
+    reject(own_borrow(t, m), 7);
+    reject(own_alloc(t, 1), 7);
+    expect(own_get(t, m, 0), 81);
+    expect(own_release(t, m), 0);
+    expect(own_reset(t), 0);
+    reject(ovec_new(t, 1, 8), 7)
+}
+
+fn main() -> unit needs { native } {
+    test_bounds();
+    test_loans();
+    test_revival();
+    test_growth();
+    test_last_slot();
+    test_exhaustion()
+}

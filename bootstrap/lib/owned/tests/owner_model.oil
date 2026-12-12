@@ -1,0 +1,156 @@
+// Fixed-seed trace. Cell 0 records the failing step. Model entries 1..8
+// store opaque handles, parent (10+i), loan kind (20+i), owner length
+// (30+i) and owner offset (40+i). No table metadata is read by the model.
+// Occupancy and values live at 50..68 and 80..98. At most one token is
+// issued per step, so the retired token history fits in 256..16639.
+
+// Find a free entry, owner or loan, starting at a random index.
+fn pick(start: u64, kind: u64) -> u64 needs { native } {
+    fold j in range(8) with found = 0 {
+        let i = 1 + wrap_add(start, j) % 8;
+        let k = if cell(i) == 0 { 0 } else { if cell(10 + i) == 0 { 1 } else { 2 } };
+        if found == 0 && k == kind { i } else { found }
+    }
+}
+
+// Recompute permissions from the relationships between live handles.
+fn lending(owner: u64) -> u64 needs { native } {
+    fold j in range(8) with mode = 0 {
+        if cell(1 + j) != 0 && cell(11 + j) == owner { cell(21 + j) } else { mode }
+    }
+}
+
+fn allocate(t: u64, n: u64, free: u64) -> unit needs { native } {
+    // Try every possible start against a flat 19-word occupancy bitmap.
+    let start = fold i in range(sat_sub(20, n)) with best = 19 {
+        let used = fold j in range(n) with bits = 0 { bits | cell(wrap_add(50, wrap_add(i, j))) };
+        if best == 19 && used == 0 { i } else { best }
+    };
+    let r = own_alloc(t, n);
+    if start == 19 || free == 0 { reject(r, 3) } else {
+        save(free, value(r));
+        save(wrap_add(10, free), 0);
+        save(wrap_add(30, free), n);
+        save(wrap_add(40, free), start);
+        for j in range(n) {
+            let pos = wrap_add(start, j);
+            save(wrap_add(50, pos), 1);
+            save(wrap_add(80, pos), 0)
+        }
+    }
+}
+
+fn borrow(t: u64, i: u64, free: u64, exclusive: bool) -> unit needs { native } {
+    let mode = lending(i);
+    let r = if exclusive { own_borrow_mut(t, cell(i)) } else { own_borrow(t, cell(i)) };
+    if mode == 2 || (exclusive && mode != 0) { reject(r, 6) } else {
+        if free == 0 { reject(r, 3) } else {
+            save(free, value(r));
+            save(wrap_add(10, free), i);
+            save(wrap_add(20, free), if exclusive { 2 } else { 1 })
+        }
+    }
+}
+
+// Keep every retired handle, including those invalidated by reset or move.
+fn retire(i: u64) -> unit needs { native } {
+    save(wrap_add(256, cell(99)), cell(i));
+    save(99, wrap_add(cell(99), 1));
+    save(i, 0)
+}
+fn drop_owner(i: u64) -> unit needs { native } {
+    let pos = wrap_add(50, cell(wrap_add(40, i)));
+    for j in range(cell(wrap_add(30, i))) { save(wrap_add(pos, j), 0) };
+    retire(i)
+}
+fn stale(t: u64, h: u64) -> unit needs { native } {
+    reject(own_get(t, h, 0), 4);
+    reject(own_set(t, h, 0, 1), 4);
+    reject(own_end(t, h), 4);
+    reject(own_release(t, h), 4)
+}
+
+fn inspect(t: u64, i: u64, r: u64) -> unit needs { native } {
+    let h = cell(i);
+    let parent = cell(wrap_add(10, i));
+    let owner = if parent == 0 { i } else { parent };
+    let mode = lending(owner);
+    let n = cell(wrap_add(30, owner));
+    let pos = wrap_add(80, cell(wrap_add(40, owner)));
+    if parent == 0 && mode == 2 {
+        reject(own_len(t, h), 6);
+        reject(own_get(t, h, 0), 6)
+    } else {
+        check(value(own_len(t, h)) == n, "length at step");
+        for j in range(n) {
+            check(value(own_get(t, h, j)) == cell(wrap_add(pos, j)), "content at step")
+        }
+    };
+    if (parent == 0 && mode != 0) || (parent != 0 && mode == 1) {
+        reject(own_set(t, h, 0, 0), 6)
+    } else {
+        if n > 0 {
+            let j = (r / 65536) % n;
+            let v = (r / 2) ^ i;
+            check(value(own_set(t, h, j, v)) == v, "write at step");
+            save(wrap_add(pos, j), v)
+        }
+    }
+}
+
+fn step(t: u64, r: u64) -> unit needs { native } {
+    let action = (r / 4294967296) % 27;
+    let owner = pick(r / 1024, 1);
+    let loan = pick(r / 16384, 2);
+    let free = pick(r / 256, 0);
+    if owner == 0 || action < 6 {
+        allocate(t, 1 + (r / 16777216) % 9, free)
+    } else {
+        if action >= 6 && action < 13 { borrow(t, owner, free, action >= 10) };
+        if action >= 13 && action < 19 {
+            if loan == 0 { reject(own_end(t, cell(owner)), 4) } else {
+                check(value(own_end(t, cell(loan))) == 0, "loan end at step");
+                retire(loan)
+            }
+        };
+        if action >= 19 && action < 26 {
+            let move = action >= 23;
+            let result = if move { own_move(t, cell(owner)) } else { own_release(t, cell(owner)) };
+            if lending(owner) != 0 { reject(result, 6) } else {
+                if move {
+                    retire(owner);
+                    save(owner, value(result))
+                } else {
+                    check(value(result) == 0, "release at step");
+                    drop_owner(owner)
+                }
+            }
+        };
+        if action == 26 {
+            if loan != 0 { reject(own_reset(t), 6) } else {
+                check(value(own_reset(t)) == 0, "reset at step");
+                for j in range(8) { if cell(1 + j) != 0 { drop_owner(1 + j) } }
+            }
+        }
+    };
+    let retired = cell(99);
+    if retired > 0 {
+        stale(t, cell(wrap_add(255, retired)));
+        stale(t, cell(wrap_add(256, r % retired)))
+    };
+    for j in range(8) { if cell(1 + j) != 0 { inspect(t, 1 + j, r) } };
+    check(cell(127) == 71 && cell(199) == 17, "table boundary at step")
+}
+
+fn main() -> unit needs { native } {
+    save(127, 71);
+    save(199, 17);
+    let t = value(own_new(128, 71, 8));
+    let last = fold i in range(16384) with seed = 627 {
+        save(0, i);
+        let r = wrap_add(wrap_mul(seed, 6364136223846793005), 1442695040888963407);
+        step(t, r);
+        r
+    };
+    for j in range(cell(99)) { stale(t, cell(wrap_add(256, j))) }
+}

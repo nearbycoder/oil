@@ -1,0 +1,16 @@
+fn save(i: u64, v: u64) -> unit needs { native } { let ignored = put_cell(i, v); }
+fn check(p: bool, label: bytes) -> unit needs { native } {
+    if !p { let ignored = fault(label, cell(0)); }
+}
+fn value(r: result) -> u64 needs { native } {
+    match r {
+        ok(v) { v }
+        err(e) { let ignored = fault("unexpected error at step", cell(0)); 0 }
+    }
+}
+fn reject(r: result, code: u64) -> unit needs { native } {
+    match r {
+        ok(v) { check(false, "unexpected success at step") }
+        err(e) { check(e == code, "wrong error at step") }
+    }
+}

@@ -1,0 +1,139 @@
+// An unpacked reference uses cells 10..139, one word per element.
+// Cells 1..5 hold length, capacity, owner, retired owner and retired loan.
+// Cell 0 counts steps across all seven widths. The table starts at 256.
+fn inspect_vec(t: u64, h: u64, bits: u64) -> unit needs { native } {
+    check(value(ovec_len(t, h)) == cell(1), "length at step");
+    check(value(ovec_capacity(t, h)) == cell(2), "capacity at step");
+    check(value(ovec_bits(t, h)) == bits, "width at step");
+    reject(ovec_at(t, h, cell(1)), 5);
+    for i in range(cell(1)) {
+        let x = cell(wrap_add(10, i));
+        if x > 9223372036854775807 { reject(ovec_at(t, h, i), 5) } else {
+            check(value(ovec_at(t, h, i)) == x, "element at step")
+        };
+        if bits == 64 {
+            check(value(ovec_low32(t, h, i)) == (x & 4294967295), "low half at step");
+            check(value(ovec_high32(t, h, i)) == x / 4294967296, "high half at step")
+        }
+    }
+}
+
+fn mutate(t: u64, h: u64, action: u64, max: u64, r: u64) -> unit needs { native } {
+    let n = cell(1);
+    let x = r & max;
+    if action == 4 {
+        if n == 0 { reject(ovec_pop(t, h), 5) } else {
+            save(1, n - 1);
+            check(value(ovec_pop(t, h)) == cell(1), "pop at step")
+        }
+    };
+    if action == 5 || action == 6 {
+        if n == cell(2) { reject(ovec_push(t, h, x), 3) } else {
+            save(wrap_add(10, n), x);
+            save(1, wrap_add(n, 1));
+            check(value(ovec_push(t, h, x)) == cell(1), "push at step")
+        }
+    };
+    if action == 7 || action == 8 {
+        let i = if n > 0 { (r / 1024) % n } else { 0 };
+        if n == 0 { reject(ovec_set(t, h, i, x), 5) } else {
+            check(value(ovec_set(t, h, i, x)) == n, "set at step");
+            save(wrap_add(10, i), x)
+        }
+    };
+    if action >= 9 {
+        let length = (r / 65536) % 131;
+        if length > cell(2) { reject(ovec_resize(t, h, length, x), 3) } else {
+            check(value(ovec_resize(t, h, length, x)) == length, "resize at step");
+            for i in range(length) { if i >= n { save(wrap_add(10, i), x) } };
+            save(1, length)
+        }
+    };
+    if max < 18446744073709551615 {
+        reject(ovec_resize(t, h, 0, max + 1), 5);
+        reject(ovec_push(t, h, max + 1), 5)
+    }
+}
+
+fn vec_step(t: u64, bits: u64, max: u64, r: u64, excess: u64) -> unit needs { native } {
+    let h = cell(3);
+    let action = (r / 4294967296) % 12;
+    if action == 0 {
+        let requested = 1 + (r / 256) % 130;
+        if requested > cell(2) { save(2, requested) };
+        check(value(ovec_reserve(t, h, requested)) == cell(2), "reserve at step");
+        reject(ovec_reserve(t, h, excess), 3)
+    };
+    if action == 1 {
+        save(3, value(own_move(t, h)));
+        save(4, h)
+    };
+    let direct = action >= 4 && (r & 1073741824) != 0;
+    if direct { mutate(t, h, action, max, r) };
+    if action >= 2 && !direct {
+        let shared = action < 4;
+        let loan = if shared { value(own_borrow(t, h)) } else { value(own_borrow_mut(t, h)) };
+        // Try the previous loan after its slot has been filled again.
+        reject(own_end(t, cell(5)), 4);
+        reject(ovec_push(t, cell(5), 0), 4);
+        reject(ovec_reserve(t, h, 1), 6);
+        if shared {
+            reject(ovec_pop(t, loan), 6);
+            reject(ovec_resize(t, h, 0, 0), 6);
+            inspect_vec(t, loan, bits)
+        } else {
+            reject(ovec_len(t, h), 6);
+            mutate(t, loan, action, max, r)
+        };
+        check(value(own_end(t, loan)) == 0, "end at step");
+        save(5, loan)
+    };
+    reject(ovec_len(t, cell(4)), 4);
+    reject(ovec_resize(t, cell(4), 0, 0), 4);
+    inspect_vec(t, cell(3), bits)
+}
+
+fn trace_vec(t: u64, bits: u64[1..=64], max: u64) -> unit needs { native } {
+    // The guard splits 132 words into a one-word gap and just enough
+    // contiguous space for 130 packed elements. Requesting even one
+    // more word must fail, despite enough total space across both gaps.
+    let words = (130 * bits + 63) / 64;
+    let excess = words * 64 / bits + 1;
+    for round in range(8) {
+        let h = value(ovec_new(t, 1, bits));
+        let guard = value(own_alloc(t, 131 - words));
+        check(value(own_set(t, guard, 0, 777)) == 777, "guard at step");
+        check(value(ovec_push(t, h, max)) == 1, "initial push at step");
+        save(1, 1);
+        save(2, 1);
+        save(3, h);
+        save(10, max);
+        // Reuse the previous vector's slot and initial payload before replay.
+        reject(ovec_set(t, cell(4), 0, 0), 4);
+        let last = fold i in range(128) with seed = wrap_add(cell(0), bits) {
+            let r = wrap_add(wrap_mul(seed, 6364136223846793005), 1442695040888963407);
+            save(0, wrap_add(cell(0), 1));
+            vec_step(t, bits, max, r, excess);
+            check(value(own_get(t, guard, 0)) == 777, "overwritten guard at step");
+            r
+        };
+        save(4, cell(3));
+        if round % 2 == 0 {
+            check(value(own_release(t, cell(3))) == 0, "release at step");
+            check(value(own_release(t, guard)) == 0, "guard release at step")
+        } else {
+            check(value(own_reset(t)) == 0, "reset at step")
+        }
+    }
+}
+
+fn main() -> unit needs { native } {
+    let t = value(own_new(256, value(own_size(3, 132)), 3));
+    trace_vec(t, 1, 1);
+    trace_vec(t, 2, 3);
+    trace_vec(t, 4, 15);
+    trace_vec(t, 8, 255);
+    trace_vec(t, 16, 65535);
+    trace_vec(t, 32, 4294967295);
+    trace_vec(t, 64, 18446744073709551615)
+}

@@ -1,0 +1,209 @@
+// Table header: ID, total cells, slot count, last generation.
+// Owner slot: ID, kind (0 or field width), data cell, capacity, length,
+// shared loan count (1024 denotes an exclusive loan).
+// Loan slot: ID, kind (65 shared, 66 exclusive), owner ID, three unused.
+// A zero ID frees a slot regardless of its remaining contents.
+//
+// Absolute cell positions. Callers check the enclosing span before use.
+fn _own_get(d: u64, offset: u64) -> u64 needs { native } {
+    cell(sat_add(d, offset))
+}
+
+fn _own_put(d: u64, offset: u64, value: u64) -> unit needs { native } {
+    let stored = put_cell(sat_add(d, offset), value);
+}
+
+fn _own_width(bits: u64) -> bool { bits <= 64 && count_ones(bits) == 1 }
+
+// Kind zero denotes fixed-size raw storage. The workspace holds at most
+// 2^22 words or 2^28 single-bit fields, before metadata.
+fn _own_size_ok(capacity: u64, kind: u64) -> bool {
+    capacity > 0 && if kind == 0 { capacity <= 4194304 } else {
+        _own_width(kind) && capacity <= 268435456
+    }
+}
+
+// After _own_size_ok, capacity * kind is at most 2^34.
+fn _own_words(capacity: u64, kind: u64) -> u64 {
+    if kind == 0 { capacity } else { wrap_add(wrap_mul(capacity, kind), 63) / 64 }
+}
+
+// The low 22 bits name the root, the next 10 select a one-based slot.
+// Slot zero and generation one belong exclusively to the table itself.
+fn _own_base(h: u64) -> u64[0..=4194303] { h & 4194303 }
+fn _own_slot(h: u64) -> u64 { (h / 4194304) & 1023 }
+
+fn _own_id(t: u64, slot: u64, gen: u64[1..=2147483647]) -> u64[0..=9223372036854775807] {
+    _own_base(t) | ((slot & 1023) * 4194304) | (gen * 4294967296)
+}
+
+// Four header cells followed by six cells per descriptor. The mask bounds
+// the arithmetic even for invalid inputs. _own_fits checks the full count.
+fn _own_meta(slots: u64) -> u64[4..=6142] { 4 + 6 * (slots & 1023) }
+
+fn _own_fits(start: u64, cells: u64, slots: u64) -> bool {
+    slots > 0 && slots <= 1023 && cells > _own_meta(slots) &&
+    cells <= 4194304 && start <= sat_sub(4194304, cells)
+}
+
+fn own_size(slots: u64, words: u64) -> result {
+    let cells = sat_add(_own_meta(slots), words);
+    if !_own_fits(0, cells, slots) { err(1) } else { ok(cells & 8388607) }
+}
+
+fn _own_slots(t: u64) -> u64 needs { native } { _own_get(_own_base(t), 2) }
+
+fn _own_desc(t: u64, slot: u64) -> u64 {
+    _own_base(t) + _own_meta(sat_sub(slot, 1))
+}
+
+fn _own_payload(t: u64) -> u64 needs { native } {
+    _own_base(t) + _own_meta(_own_slots(t))
+}
+
+fn _own_end(t: u64) -> u64 needs { native } {
+    sat_add(_own_base(t), _own_get(_own_base(t), 1))
+}
+
+// The root is permanent. Reset never clears its ID or rewinds its counter.
+fn own_new(start: u64, cells: u64, slots: u64) -> result needs { native } {
+    if !_own_fits(start, cells, slots) { err(1) } else {
+        if cell(start) != 0 { err(8) } else {
+            let t = _own_id(start, 0, 1);
+            _own_put(start, 0, t);
+            _own_put(start, 1, cells);
+            _own_put(start, 2, slots);
+            _own_put(start, 3, 1);
+            for i in range(slots) { _own_put(_own_desc(t, i + 1), 0, 0) };
+            ok(t)
+        }
+    }
+}
+
+fn _own_valid(t: u64) -> bool needs { native } {
+    let base = _own_base(t);
+    t == _own_id(t, 0, 1) && base <= 4194300 && cell(base) == t &&
+    _own_fits(base, _own_get(base, 1), _own_slots(t)) &&
+    _own_get(base, 3) >= 1 && _own_get(base, 3) <= 2147483647
+}
+
+// Only owners hold storage. Check the entire reservation, including the
+// spare capacity of a vector, before computing any element address.
+fn _own_record(t: u64, d: u64) -> bool needs { native } {
+    let kind = _own_get(d, 1);
+    let start = _own_get(d, 2);
+    let capacity = _own_get(d, 3);
+    let length = _own_get(d, 4);
+    let loans = _own_get(d, 5);
+    _own_size_ok(capacity, kind) && length <= capacity &&
+    (kind != 0 || length == capacity) &&
+    (loans < _own_slots(t) || (loans == 1024 && _own_slots(t) > 1)) &&
+    start >= _own_payload(t) && _own_words(capacity, kind) <= sat_sub(_own_end(t), start)
+}
+
+fn _own_lookup(t: u64, h: u64) -> result needs { native } {
+    if !_own_valid(t) { err(2) } else {
+        let slot = _own_slot(h);
+        let gen = h / 4294967296;
+        if _own_base(h) != _own_base(t) || slot == 0 || slot > _own_slots(t) ||
+           gen <= 1 || gen > _own_get(_own_base(t), 3) {
+            err(4)
+        } else {
+            let d = _own_desc(t, slot);
+            let kind = _own_get(d, 1);
+            if cell(d) != h || (kind != 65 && kind != 66 && !_own_record(t, d)) {
+                err(4)
+            } else { ok(d & 4194303) }
+        }
+    }
+}
+
+// Call after validating the table and reserving space. A failed issue
+// changes nothing, and reaching the last generation never wraps to zero.
+fn _own_issue(t: u64, slot: u64) -> result needs { native } {
+    let base = _own_base(t);
+    let last = _own_get(base, 3);
+    if last >= 2147483647 { err(7) } else {
+        let gen = last + 1;
+        _own_put(base, 3, gen);
+        ok(_own_id(t, slot, gen))
+    }
+}
+
+fn _own_free(t: u64) -> result needs { native } {
+    let free = fold i in range(_own_slots(t)) with first = 0 {
+        let slot = i + 1;
+        if first == 0 && cell(_own_desc(t, slot)) == 0 { slot } else { first }
+    };
+    if free == 0 { err(3) } else { ok(free & 1023) }
+}
+
+// One pass over the unsorted slots. Every time the candidate intersects
+// a live range, no start before the end of that range can fit. Skip only
+// the vector being relocated, whose old payload can overlap its new one.
+fn _own_scan(t: u64, words: u64, skip: u64, start: u64) -> result needs { native } {
+    fold i in range(_own_slots(t)) with candidate = ok(start & 4194303) {
+        let at = try candidate;
+        let d = _own_desc(t, i + 1);
+        let h = cell(d);
+        if h == 0 || d == skip { ok(at) } else {
+            let live = try _own_lookup(t, h);
+            let kind = _own_get(d, 1);
+            if live != d { err(4) } else {
+                if kind >= 65 { ok(at) } else {
+                    let base = _own_get(d, 2);
+                    let end = sat_add(base, _own_words(_own_get(d, 3), kind));
+                    if at < end && base < sat_add(at, words) {
+                        ok(end & 8388607)
+                    } else { ok(at) }
+                }
+            }
+        }
+    }
+}
+
+// Each changing pass advances past at least one more owner. An unchanged
+// pass proves the gap is free. Bit 22 marks completion because a nonempty
+// reservation always starts strictly below 2^22.
+fn _own_find(t: u64, words: u64, skip: u64) -> result needs { native } {
+    let limit = _own_end(t);
+    let passes = sat_add(_own_slots(t), 1);
+    let found = fold pass in range(passes) with state = ok(_own_payload(t) & 4194303) {
+        let at = try state;
+        if at >= 4194304 { ok(at) } else {
+            let next = try _own_scan(t, words, skip, at);
+            if words > sat_sub(limit, next) { err(3) } else {
+                if next == at { ok(at | 4194304) } else { ok(next) }
+            }
+        }
+    };
+    let marked = try found;
+    if marked < 4194304 { err(3) } else { ok(marked & 4194303) }
+}
+
+fn _own_claim(t: u64, capacity: u64, kind: u64) -> result needs { native } {
+    if !_own_size_ok(capacity, kind) { err(1) } else {
+        if !_own_valid(t) { err(2) } else {
+            let slot = try _own_free(t);
+            let start = try _own_find(t, _own_words(capacity, kind), 0);
+            let id = try _own_issue(t, slot);
+            let d = _own_desc(t, slot);
+            // No operation below can fail. Only initialized fields are
+            // visible, so empty vectors need no eager payload clearing.
+            if kind == 0 {
+                for i in range(capacity) { _own_put(start, i, 0) }
+            };
+            _own_put(d, 1, kind);
+            _own_put(d, 2, start);
+            _own_put(d, 3, capacity);
+            _own_put(d, 4, if kind == 0 { capacity } else { 0 });
+            _own_put(d, 5, 0);
+            _own_put(d, 0, id);
+            ok(id)
+        }
+    }
+}
+
+fn own_alloc(t: u64, words: u64) -> result needs { native } {
+    _own_claim(t, words, 0)
+}

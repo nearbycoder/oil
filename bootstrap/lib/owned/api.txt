@@ -1,0 +1,25 @@
+fn own_size(slots: u64, words: u64) -> result
+fn own_new(start: u64, cells: u64, slots: u64) -> result needs { native }
+fn own_alloc(t: u64, words: u64) -> result needs { native }
+fn own_borrow(t: u64, h: u64) -> result needs { native }
+fn own_borrow_mut(t: u64, h: u64) -> result needs { native }
+fn own_end(t: u64, h: u64) -> result needs { native }
+fn own_move(t: u64, h: u64) -> result needs { native }
+fn own_release(t: u64, h: u64) -> result needs { native }
+fn own_reset(t: u64) -> result needs { native }
+fn own_len(t: u64, h: u64) -> result needs { native }
+fn own_get(t: u64, h: u64, i: u64) -> result needs { native }
+fn own_set(t: u64, h: u64, i: u64, value: u64) -> result needs { native }
+fn ovec_cells(capacity: u64, bits: u64) -> result
+fn ovec_new(t: u64, capacity: u64, bits: u64) -> result needs { native }
+fn ovec_len(t: u64, h: u64) -> result needs { native }
+fn ovec_capacity(t: u64, h: u64) -> result needs { native }
+fn ovec_bits(t: u64, h: u64) -> result needs { native }
+fn ovec_at(t: u64, h: u64, i: u64) -> result needs { native }
+fn ovec_low32(t: u64, h: u64, i: u64) -> result needs { native }
+fn ovec_high32(t: u64, h: u64, i: u64) -> result needs { native }
+fn ovec_set(t: u64, h: u64, i: u64, value: u64) -> result needs { native }
+fn ovec_push(t: u64, h: u64, value: u64) -> result needs { native }
+fn ovec_pop(t: u64, h: u64) -> result needs { native }
+fn ovec_reserve(t: u64, h: u64, capacity: u64) -> result needs { native }
+fn ovec_resize(t: u64, h: u64, length: u64, fill: u64) -> result needs { native }

@@ -1,0 +1,163 @@
+// Payload cells only. The vector's metadata lives in a table slot.
+fn ovec_cells(capacity: u64, bits: u64) -> result {
+    if bits == 0 || !_own_size_ok(capacity, bits) { err(1) } else {
+        let words = _own_words(capacity, bits);
+        if words > 4194304 { err(1) } else { ok(words) }
+    }
+}
+
+fn ovec_new(t: u64, capacity: u64, bits: u64) -> result needs { native } {
+    if !_own_width(bits) { err(1) } else { _own_claim(t, capacity, bits) }
+}
+
+// Resolve the token on every call. A move changes the ID and a reserve
+// may change the payload address without changing the ID.
+fn _ovec_access(t: u64, h: u64, write: bool) -> result needs { native } {
+    let d = try _own_access(t, h, write);
+    if _own_get(d, 1) == 0 { err(4) } else { ok(d) }
+}
+
+// The descriptor check bounds width by 64 and length and capacity by 2^28.
+fn ovec_len(t: u64, h: u64) -> result needs { native } {
+    let d = try _ovec_access(t, h, false);
+    ok(_own_get(d, 4) & 536870911)
+}
+
+fn ovec_capacity(t: u64, h: u64) -> result needs { native } {
+    let d = try _ovec_access(t, h, false);
+    ok(_own_get(d, 3) & 536870911)
+}
+
+fn ovec_bits(t: u64, h: u64) -> result needs { native } {
+    let d = try _ovec_access(t, h, false);
+    ok(_own_get(d, 1) & 127)
+}
+
+// Return 2^(offset % 64). All supported widths divide 64, so a field
+// always fits in one word, including when its top bit is bit 63.
+fn _ovec_scale(offset: u64) -> u64[1..=9223372036854775808] {
+    let a = if (offset & 1) == 0 { 1 } else { 2 };
+    let b = if (offset & 2) == 0 { 1 } else { 4 };
+    let c = if (offset & 4) == 0 { 1 } else { 16 };
+    let d = if (offset & 8) == 0 { 1 } else { 256 };
+    let e = if (offset & 16) == 0 { 1 } else { 65536 };
+    let f = if (offset & 32) == 0 { 1 } else { 4294967296 };
+    a * b * c * d * e * f
+}
+
+fn _ovec_mask(bits: u64) -> u64 {
+    if bits == 64 { 18446744073709551615 } else { _ovec_scale(bits) - 1 }
+}
+
+// The result tag leaves 63 bits. The two half reads also work on
+// narrower vectors and return zero for all bits above the field.
+// Validated indices are below 2^28, and bits is at most 64.
+fn _ovec_read(t: u64, h: u64, i: u64, part: u64) -> result needs { native } {
+    let d = try _ovec_access(t, h, false);
+    if i >= _own_get(d, 4) { err(5) } else {
+        let bits = _own_get(d, 1);
+        let offset = wrap_mul(i, bits);
+        let word = _own_get(_own_get(d, 2), offset / 64);
+        let value = (word / _ovec_scale(offset)) & _ovec_mask(bits);
+        let field = if part == 1 { value & 4294967295 } else {
+            if part == 2 { value / 4294967296 } else { value }
+        };
+        if field > 9223372036854775807 { err(5) } else { ok(field) }
+    }
+}
+
+fn ovec_at(t: u64, h: u64, i: u64) -> result needs { native } {
+    _ovec_read(t, h, i, 0)
+}
+
+fn ovec_low32(t: u64, h: u64, i: u64) -> result needs { native } {
+    _ovec_read(t, h, i, 1)
+}
+
+fn ovec_high32(t: u64, h: u64, i: u64) -> result needs { native } {
+    _ovec_read(t, h, i, 2)
+}
+
+// Callers check i < capacity and value <= mask before writing. Thus the
+// bit offset fits the workspace, and both scaled fields fit one word.
+fn _ovec_store(d: u64, i: u64, value: u64) -> unit needs { native } {
+    let bits = _own_get(d, 1);
+    let offset = wrap_mul(i, bits);
+    let base = _own_get(d, 2);
+    let scale = _ovec_scale(offset);
+    let mask = wrap_mul(_ovec_mask(bits), scale);
+    let kept = _own_get(base, offset / 64) & (mask ^ 18446744073709551615);
+    _own_put(base, offset / 64, kept | wrap_mul(value, scale))
+}
+
+// Publish only after initializing every newly visible element.
+fn _ovec_length(d: u64, n: u64) -> result needs { native } {
+    _own_put(d, 4, n);
+    ok(n & 536870911)
+}
+
+fn ovec_set(t: u64, h: u64, i: u64, value: u64) -> result needs { native } {
+    let d = try _ovec_access(t, h, true);
+    let n = _own_get(d, 4);
+    if i >= n || value > _ovec_mask(_own_get(d, 1)) { err(5) } else {
+        _ovec_store(d, i, value);
+        ok(n & 536870911)
+    }
+}
+
+fn ovec_push(t: u64, h: u64, value: u64) -> result needs { native } {
+    let d = try _ovec_access(t, h, true);
+    let n = _own_get(d, 4);
+    if value > _ovec_mask(_own_get(d, 1)) { err(5) } else {
+        if n == _own_get(d, 3) { err(3) } else {
+            _ovec_store(d, n, value);
+            _ovec_length(d, sat_add(n, 1))
+        }
+    }
+}
+
+fn ovec_pop(t: u64, h: u64) -> result needs { native } {
+    let d = try _ovec_access(t, h, true);
+    let n = _own_get(d, 4);
+    if n == 0 { err(5) } else { _ovec_length(d, n - 1) }
+}
+
+// A checked, unborrowed vector can reuse its own words in the first-fit
+// search. The source and destination may overlap. Both spans are bounded
+// by the workspace (2^22 cells), so scaling by eight cannot overflow.
+fn _ovec_grow(t: u64, d: u64, bits: u64, capacity: u64) -> result needs { native } {
+    let base = _own_get(d, 2);
+    let old = _own_words(_own_get(d, 3), bits);
+    let needed = _own_words(capacity, bits);
+    let target = try if needed == old { ok(base & 4194303) } else { _own_find(t, needed, d) };
+    if target != base {
+        let live = _own_words(_own_get(d, 4), bits);
+        let copied = packed_copy(wrap_mul(target, 8), wrap_mul(base, 8), wrap_mul(live, 8));
+        _own_put(d, 2, target)
+    };
+    _own_put(d, 3, capacity);
+    ok(capacity & 536870911)
+}
+
+fn ovec_reserve(t: u64, h: u64, capacity: u64) -> result needs { native } {
+    let d = try _own_unlent(t, h);
+    let bits = _own_get(d, 1);
+    if bits == 0 { err(4) } else {
+        if !_own_size_ok(capacity, bits) { err(1) } else {
+            let old = _own_get(d, 3);
+            if capacity <= old { ok(old & 536870911) } else { _ovec_grow(t, d, bits, capacity) }
+        }
+    }
+}
+
+// Resizing never moves the payload, so an exclusive loan can also resize.
+fn ovec_resize(t: u64, h: u64, length: u64, fill: u64) -> result needs { native } {
+    let d = try _ovec_access(t, h, true);
+    if fill > _ovec_mask(_own_get(d, 1)) { err(5) } else {
+        if length > _own_get(d, 3) { err(3) } else {
+            let n = _own_get(d, 4);
+            for i in range(sat_sub(length, n)) { _ovec_store(d, sat_add(n, i), fill) };
+            _ovec_length(d, length)
+        }
+    }
+}
