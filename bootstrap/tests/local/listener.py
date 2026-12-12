@@ -1,4 +1,4 @@
-"""Only temporary Unix-domain paths in a private, owner-controlled directory."""
+"""Private Unix-domain paths and an ephemeral IPv4 loopback listener."""
 import os
 import platform
 import resource
@@ -6,16 +6,48 @@ import selectors
 import socket
 import stat
 import subprocess
+import sys
 import tempfile
+from contextlib import ExitStack
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+REACTOR = ROOT / "lib" / "reactor"
+DEMO = [
+    ROOT / "lib" / "tasks" / "tasks.oil",
+    *(REACTOR / name for name in ("timers.oil", "scheduler.oil", "reader.oil", "writer.oil", "reactor.oil")),
+    ROOT / "lib" / "ascii.oil", ROOT / "lib" / "parse.oil", ROOT / "examples" / "multiplex" / "main.oil",
+]
 
 
 def limit():
     resource.setrlimit(resource.RLIMIT_NOFILE, (24, 24))
     os.umask(0o022)
+
+
+def full_table(path, display):
+    with ExitStack() as stack:
+        def connect():
+            sock = stack.enter_context(socket.socket(socket.AF_UNIX, socket.SOCK_STREAM))
+            sock.settimeout(5)
+            sock.connect(str(path))
+            return sock
+
+        clients = []
+        for index in range(16):
+            peer = connect()
+            assert peer.recv(1) == bytes([index])
+            clients.append(peer)
+        assert display.recv(1) == b"+"
+        clients[-1].sendall(b"!")
+        replacement = connect()
+        display.sendall(b"{")
+        assert clients[7].recv(1) == b""
+        clients[7] = replacement
+        for index, peer in enumerate(clients):
+            assert peer.recv(1) == bytes([128 + index])
+            assert peer.recv(1) == b""
 
 
 def exchange(command, folder):
@@ -54,7 +86,7 @@ def exchange(command, folder):
                     peer.shutdown(socket.SHUT_WR)
                     while chunk := peer.recv(65536):
                         assert index == 0 and not any(chunk)
-            display.sendall(b"{")
+            full_table(path, display)
             assert display.recv(1) == b""
         line(b"ready\n")
         info = path.lstat()
@@ -83,18 +115,47 @@ def exchange(command, folder):
         proc.communicate()
 
 
+def tcp_exhaustion(command):
+    def six_descriptors():
+        resource.setrlimit(resource.RLIMIT_NOFILE, (6, 6))
+
+    with subprocess.Popen(command, preexec_fn=six_descriptors, stdin=subprocess.DEVNULL,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+        try:
+            with selectors.DefaultSelector() as sel:
+                sel.register(proc.stdout, selectors.EVENT_READ)
+                assert sel.select(5), "timeout waiting for loopback port"
+                port = int(proc.stdout.readline())
+            with ExitStack() as stack:
+                peers = [stack.enter_context(socket.create_connection(("127.0.0.1", port), 5))
+                         for _ in range(3)]
+                assert peers[0].recv(1) == b""
+                for peer, byte in zip(peers[1:], (b"A", b"B")):
+                    peer.sendall(byte)
+                    assert peer.recv(1) == byte
+                    assert peer.recv(1) == b""
+            out, err = proc.communicate(timeout=5)
+            assert (proc.returncode, out, err) == (0, b"", b""), (proc.returncode, out, err)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+
+
 def verify():
     host = {"x86_64": "x64", "aarch64": "arm64"}[platform.machine()]
     runners = {host: []}
     if host == "x64" and os.getenv("QEMU_AARCH64"):
         runners["arm64"] = [os.environ["QEMU_AARCH64"]]
+    elif host == "arm64" and os.getenv("QEMU_X86_64"):
+        runners["x64"] = [os.environ["QEMU_X86_64"]]
     images = {}
     with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
         folder = Path(tmp)
         for arch, runner in runners.items():
             compiler = [*runner, ROOT / "seeds" / f"oil-linux-{arch}"]
             checks = [("native", 'local_listen("x")'), ("native", "local_accept(0)"),
-                      ("native", "local_try_accept(0)")]
+                      ("native", "local_try_accept(0)"), ("native", "local_poll(0, 1, 0)"),
+                      ("local", "local_poll(0, 1, 0)")]
             for effect in ("network", "local"):
                 checks.extend((effect, expr) for expr in ("loopback_listen(0)", "loopback_port(0)"))
             for effect, expression in checks:
@@ -102,14 +163,21 @@ def verify():
                 bad.write_text(f"fn main()->unit needs{{{effect}}}{{let h={expression};}}")
                 r = subprocess.run([*compiler, "check", bad], capture_output=True, timeout=5)
                 assert r.returncode == 2 and b"missing effect" in r.stderr, r
-            for target in ("x64", "arm64"):
-                output = folder / f"listener-{arch}-{target}"
-                subprocess.run([*compiler, "build", HERE / "server.oil", "-o", output,
-                                "--target", f"linux-{target}"], check=True, timeout=15)
-                assert images.setdefault(target, output.read_bytes()) == output.read_bytes()
-                if arch == target:
-                    exchange([*runner, output], folder)
-            print(f"Verified concurrent streams, backpressure, stale handles and listener ownership on linux-{arch}")
+            for name, sources in (("listener", [HERE / "server.oil"]), ("multiplex", DEMO)):
+                for target in ("x64", "arm64"):
+                    output = folder / f"{name}-{arch}-{target}"
+                    subprocess.run([*compiler, "build", *sources, "-o", output,
+                                    "--target", f"linux-{target}"], check=True, timeout=15)
+                    image = output.read_bytes()
+                    assert images.setdefault((name, target), image) == image
+                command = [*runner, folder / f"{name}-{arch}-{arch}"]
+                if name == "listener":
+                    exchange(command, folder)
+                    tcp_exhaustion(command)
+                else:
+                    subprocess.run([sys.executable, "-B", HERE / "multiplex.py", *command],
+                                   preexec_fn=limit, check=True, timeout=30)
+            print(f"Verified multiplexing, backpressure, stale handles and listener ownership on linux-{arch}")
 
 
 if __name__ == "__main__":

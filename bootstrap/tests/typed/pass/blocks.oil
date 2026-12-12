@@ -1,0 +1,26 @@
+record Failure(index: u64, retry: bool);
+
+// The innermost block returns the first error to the fold. The outer
+// function handles it and can return a scalar.
+fn scan(count: u64) -> u64 needs { stdout } {
+    let final: result<slice, Failure> = fold i in range(count) with state = (ok(packed_slice(9, 3))) {
+        let view = try state;
+        print(i);
+        if i == 1 { err(Failure(i, true)) } else { ok(view) }
+    };
+    match final {
+        ok(view) { slice_len(view) }
+        err(failure) { if failure.retry { failure.index } else { 42 } }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    print(scan(0));
+    print(scan(1));
+    print(scan(4));
+    let value:result<bool,bytes>=if false { ok(false) } else { (err("stopped")) };
+    match value {
+        ok(flag) { print("unexpected") }
+        err(reason) { print(reason) }
+    }
+}

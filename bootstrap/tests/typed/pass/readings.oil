@@ -1,0 +1,35 @@
+record Reading(baseline: u64, calibrated: bool, value: u64);
+enum SensorError { Stale(u64), Offline(bool) }
+
+// Propagate a two-word enum even though the success payload shrinks.
+fn level(source: result<Reading, SensorError>) -> result<u64, SensorError> {
+    let reading = try source;
+    ok(if reading.calibrated { reading.value } else { reading.baseline })
+}
+
+fn describe(status: result<u64, SensorError>) -> result<u64, bytes> {
+    match status {
+        ok(value) { ok(value) }
+        err(problem) {
+            match problem {
+                SensorError.Stale(last) { ok(last) }
+                SensorError.Offline(retry) { err(if retry { "retry" } else { "offline" }) }
+            }
+        }
+    }
+}
+
+fn show(source: result<Reading, SensorError>) -> unit needs { stdout } {
+    match describe(level(source)) {
+        ok(n) { print(n) }
+        err(message) { print(message) }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    show(ok(Reading(7, true, 42)));
+    show(ok(Reading(8, false, 11)));
+    show(err(SensorError.Stale(18446744073709551615)));
+    show(err(SensorError.Offline(true)));
+    show(err(SensorError.Offline(false)))
+}

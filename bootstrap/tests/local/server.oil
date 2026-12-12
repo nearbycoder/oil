@@ -28,8 +28,109 @@ fn assert_equal(a: u64, b: u64) -> unit needs { native } {
     }
 }
 
+fn poll_entry(at: u64, handle: u64, events: u64) -> unit needs { native } {
+    let stream = put_cell(at, handle);
+    let mask = put_cell(wrap_add(at, 1), events);
+    let sentinel = put_cell(wrap_add(at, 2), 999);
+}
+
+fn poll_errors(h: u64, display: u64) -> unit needs { local, native } {
+    expect_error(local_poll(0, 0, 0), 22);
+    expect_error(local_poll(0, 19, 0), 22);
+    expect_error(local_poll(0, 18446744073709551615, 0), 22);
+    expect_error(local_poll(4194251, 18, 0), 22);
+    expect_error(local_poll(18446744073709551615, 1, 0), 22);
+    poll_entry(0, h, 1);
+    expect_error(local_poll(0, 1, 60001), 22);
+    poll_entry(3, display, 0);
+    expect_error(local_poll(0, 2, 0), 22);
+    poll_entry(3, display, 2);
+    expect_error(local_poll(0, 2, 0), 22);
+    poll_entry(3, display, 65537);
+    expect_error(local_poll(0, 2, 0), 22);
+    poll_entry(3, display | 17179869184, 1);
+    expect_error(local_poll(0, 2, 0), 9);
+    // A bad final entry must leave even the first result untouched.
+    assert_equal(cell(2), 999);
+    assert_equal(cell(5), 999);
+    // Multiple interests in the same handle count separately.
+    poll_entry(0, display, 4);
+    poll_entry(3, display, 5);
+    assert_equal(expect_value(local_poll(0, 2, 0)), 2);
+    assert_equal(cell(2), 4);
+    assert_equal(cell(5), 4)
+}
+
+// Use the very last 54 cells for the largest poll table. The display
+// connection synchronizes the client so readiness checks need no sleeps.
+fn full_table(h: u64, display: u64, path: bytes) -> u64 needs { local, native, fs } {
+    poll_errors(h, display);
+    // The pinned-directory descriptor shares the listener's private page.
+    let dot = packed_set(0, 46);
+    let nul = packed_set(1, 0);
+    assert_equal(expect_value(packed_dir_select(0)), 0);
+    let table = 4194250;
+    let peers = table + 6;
+    poll_entry(table, h, 1);
+    poll_entry(table + 3, display, 1);
+    for i in range(16) {
+        assert_equal(expect_value(local_wait(h, 4000)), 1);
+        let peer = expect_value(local_try_accept(h));
+        poll_entry(peers + 3 * i, peer, 1);
+        let ack = put_cell(0, i);
+        assert_equal(expect_value(local_write(peer, 0, 1)), 1)
+    };
+    expect_error(local_try_accept(h), 16);
+    assert_equal(expect_value(dir_release()), 0);
+    assert_equal(expect_value(local_poll(table, 18, 1)), 0);
+    for i in range(18) { assert_equal(cell(table + 3 * i + 2), 0) };
+    let send = put_cell(peers + 43, 4);
+    let both = put_cell(peers + 46, 5);
+    assert_equal(expect_value(local_poll(table, 18, 0)), 2);
+    assert_equal(cell(peers + 44), 4);
+    assert_equal(cell(peers + 47), 4);
+    let read_only = put_cell(peers + 43, 1);
+    let signal = put_cell(0, 43);
+    assert_equal(expect_value(local_write(display, 0, 1)), 1);
+    assert_equal(expect_value(local_wait(display, 4000)), 1);
+    assert_equal(expect_value(local_poll(table, 18, 0)), 3);
+    assert_equal(cell(table + 2), 1);
+    assert_equal(cell(table + 5), 1);
+    assert_equal(cell(peers + 47), 5);
+
+    // Refuse without consuming the queued connection. Recycle a middle
+    // slot, then try every operation with its previous generation.
+    expect_error(local_try_accept(h), 16);
+    let stale = cell(peers + 21);
+    assert_equal(expect_value(local_close(stale)), 0);
+    let replacement = expect_value(local_try_accept(h));
+    expect_error(local_read(stale, 0, 1), 9);
+    expect_error(local_write(stale, 0, 1), 9);
+    expect_error(local_wait(stale, 0), 9);
+    expect_error(local_close(stale), 9);
+    expect_error(local_poll(table, 18, 0), 9);
+    poll_entry(peers + 21, replacement, 1);
+
+    // Closing and recreating the listener must leave all streams live.
+    assert_equal(expect_value(local_close(h)), 0);
+    let next = expect_value(local_listen(path));
+    expect_error(local_poll(table, 18, 0), 9);
+    poll_entry(table, next, 1);
+    assert_equal(expect_value(local_poll(table, 18, 0)), 2);
+    assert_equal(expect_value(local_read(cell(peers + 45), 0, 1)), 1);
+    assert_equal(cell(0), 33);
+    for i in range(16) {
+        let peer = cell(peers + 3 * i);
+        expect_error(local_read(peer, 0, 1), 11);
+        let tag = put_cell(0, 128 + i);
+        assert_equal(expect_value(local_write(peer, 0, 1)), 1);
+        assert_equal(expect_value(local_close(peer)), 0)
+    };
+    next
+}
+
 // Keep a blocking outbound stream alive while accepting an inspector client.
-fn concurrent(h: u64, display_path: bytes) -> unit needs { local, native, stdout } {
+fn concurrent(h: u64, display_path: bytes, path: bytes) -> u64 needs { local, native, stdout, fs } {
     let display = expect_value(local_connect(display_path));
     expect_error(local_accept(h), 16);
     expect_error(local_try_accept(h), 11);
@@ -37,7 +138,7 @@ fn concurrent(h: u64, display_path: bytes) -> unit needs { local, native, stdout
     for i in range(48) {
         assert_equal(expect_value(local_wait(h, 4000)), 1);
         let peer = expect_value(local_try_accept(h));
-        expect_error(local_try_accept(h), 16);
+        expect_error(local_try_accept(h), 11);
         expect_error(local_try_accept(peer), 9);
         expect_error(local_close(peer | 17179869184), 9);
         expect_error(local_read(peer, 4194304, 1), 22);
@@ -68,6 +169,9 @@ fn concurrent(h: u64, display_path: bytes) -> unit needs { local, native, stdout
                 }
             };
             if !blocked { let ignored = fault("no backpressure", 0); };
+            poll_entry(2, peer, 4);
+            assert_equal(expect_value(local_poll(2, 1, 0)), 0);
+            assert_equal(cell(4), 0);
             assert_equal(expect_value(local_write(display, 0, 1)), 1)
         };
         assert_equal(expect_value(local_wait(peer, 4000)), 1);
@@ -76,13 +180,42 @@ fn concurrent(h: u64, display_path: bytes) -> unit needs { local, native, stdout
         expect_error(local_wait(peer, 0), 9);
         expect_error(local_write(peer, 0, 1), 9)
     };
+    let next = full_table(h, display, path);
     assert_equal(expect_value(local_read(display, 0, 1)), 1);
     assert_equal(cell(0), 123);
     assert_equal(expect_value(local_close(display)), 0);
-    expect_error(local_try_accept(h), 11)
+    expect_error(local_try_accept(next), 11);
+    next
+}
+
+// The test process has room for stdio, one listener and two TCP peers.
+// A failed accept4 must leave the pending client and live entries intact.
+fn tcp_exhaustion() -> unit needs { native, local, network, stdout } {
+    let listener = expect_value(loopback_listen(0));
+    print(expect_value(loopback_port(listener)));
+    for i in range(2) {
+        assert_equal(expect_value(local_wait(listener, 4000)), 1);
+        let peer = put_cell(i, expect_value(local_try_accept(listener)));
+    };
+    assert_equal(expect_value(local_wait(listener, 4000)), 1);
+    expect_error(local_try_accept(listener), 24);
+    assert_equal(expect_value(local_close(cell(0))), 0);
+    let next = expect_value(local_try_accept(listener));
+    expect_error(local_close(cell(0)), 9);
+    assert_equal(expect_value(local_close(listener)), 0);
+    for i in range(2) {
+        let peer = if i == 0 { cell(1) } else { next };
+        poll_entry(2, peer, 1);
+        assert_equal(expect_value(local_poll(2, 1, 4000)), 1);
+        assert_equal(expect_value(local_read(peer, 5, 1)), 1);
+        assert_equal(cell(5), 65 + i);
+        assert_equal(expect_value(local_write(peer, 5, 1)), 1);
+        assert_equal(expect_value(local_close(peer)), 0)
+    }
 }
 
 fn main() -> unit needs { args, native, local, stdin, stdout, network, stderr, fs, clock, env } {
+    if argc() == 0 { tcp_exhaustion(); process_exit(0) };
     let path = arg(0);
     expect_error(loopback_listen(65536), 22);
     expect_error(loopback_listen(18446744073709551615), 22);
@@ -112,10 +245,10 @@ fn main() -> unit needs { args, native, local, stdin, stdout, network, stderr, f
         assert_equal(expect_value(local_close(h)), 0);
         expect_error(local_close(h), 9)
     };
-    let h = expect_value(local_listen(path));
-    expect_error(local_accept(wrap_sub(h, 1)), 9);
-    expect_error(local_try_accept(wrap_sub(h, 1)), 9);
-    concurrent(h, arg(3));
+    let initial = expect_value(local_listen(path));
+    expect_error(local_accept(wrap_sub(initial, 1)), 9);
+    expect_error(local_try_accept(wrap_sub(initial, 1)), 9);
+    let h = concurrent(initial, arg(3), path);
     expect_error(local_read(h, 0, 1), 9);
     expect_error(local_write(h, 0, 1), 9);
     expect_error(local_wait(h, 60001), 22);

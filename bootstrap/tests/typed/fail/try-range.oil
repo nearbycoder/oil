@@ -1,0 +1,13 @@
+// The final constructor's lower bound must never apply to an earlier error.
+fn ratio(input: result<bool, u64>) -> u64 {
+    let output: result<bool, u64> = if true {
+        let flag = try input;
+        err(1)
+    } else { err(2) };
+    match output {
+        ok(flag) { 0 }
+        err(code) { 10 / code }
+    }
+}
+
+fn main() -> unit {}

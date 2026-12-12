@@ -1,0 +1,8 @@
+fn value(outcome: result<u64, bool>) -> u64 {
+    match outcome {
+        ok(number) { number }
+        err(flag) { flag }
+    }
+}
+
+fn main() -> unit {}

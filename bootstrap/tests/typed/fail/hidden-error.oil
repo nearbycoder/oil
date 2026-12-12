@@ -1,0 +1,9 @@
+record First(code: u64);
+record Second(code: u64);
+
+fn consume(input: result<bool, First>) -> unit {}
+
+fn main() -> unit {
+    let unknown: result<bool, Second> = ok(true);
+    consume(unknown)
+}

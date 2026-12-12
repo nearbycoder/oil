@@ -1,0 +1,31 @@
+argument-payload.oil	result payload type mismatch
+argument.oil	result argument mismatch
+binding.oil	binding type mismatch
+branches.oil	branches have different types
+err-payload.oil	result payload type mismatch
+export.oil	export requires scalar return
+fold.oil	fold type changed
+handler.oil	handler must accept u64 and one or two services and return result
+hidden-error.oil	result argument mismatch
+legacy-payload.oil	result requires a u64 payload
+match-branches.oil	match branches have different types
+match-duplicate.oil	duplicate match arm
+match-missing.oil	missing match arm
+nested.oil	invalid result payload type
+nominal-error.oil	result payload type mismatch
+ok-payload.oil	result payload type mismatch
+range.oil	invalid result payload type
+return.oil	return type mismatch
+slots.oil	too many local slots (limit 64)
+try-block.oil	block containing try must return result
+try-inferred.oil	try error type mismatch
+try-legacy.oil	try error type mismatch
+try-multiple.oil	try error type mismatch
+try-nominal.oil	try error type mismatch
+try-range.oil	possible division by zero
+try-success.oil	result payload type mismatch
+unit.oil	invalid result payload type
+wide.oil	invalid result payload type
+borrow-ok.oil	result payload type mismatch
+borrow-error.oil	result payload type mismatch
+borrow-param.oil	borrow requires slice

@@ -1,0 +1,4 @@
+fn main() -> unit {
+    let flag: result<bool, u64> = ok(true);
+    let number: result<u64, bool> = flag;
+}

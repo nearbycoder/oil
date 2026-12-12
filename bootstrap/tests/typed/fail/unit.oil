@@ -1,0 +1,3 @@
+fn consume(input: result<unit, u64>) -> unit {}
+
+fn main() -> unit {}

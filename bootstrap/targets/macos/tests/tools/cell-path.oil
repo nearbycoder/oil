@@ -1,0 +1,50 @@
+// Exercise the workspace path wrapper used by opack. The path occupies
+// the last two cells and must be fully read before overlapping output.
+fn expect(actual: result, errno: u64) -> unit needs { native } {
+    match actual {
+        ok(n) {
+            if errno != 0 || n != 0 { let bad = fault("expected errno", errno); }
+        }
+        err(code) {
+            if errno == 0 || code != errno { let bad = fault("unexpected errno", code); }
+        }
+    }
+}
+
+fn compare(path: bytes, follow: bool) -> unit needs { native, fs } {
+    let copied = bytes_to_cells(path, 0, 255);
+    let end = put_cell(len(path), 0);
+    expect(file_info(path, 256, follow), 0);
+    expect(file_info_at(0, 0, follow), 0);
+    for i in range(16) {
+        if cell(i) != cell(256 + i) { let bad = fault("file_info_at symlink field", i); }
+    }
+}
+
+fn main() -> unit needs { native, fs } {
+    let before = bytes_remaining();
+    compare("indirect/src/main.oil", false);
+    compare("indirect/src/main.oil", true);
+    let last = 4194303;
+    let dot = put_cell(last - 1, 46);
+    expect(file_info(".", 8, false), 0);
+    expect(file_info_at(last - 1, 4194288, false), 0);
+    for i in range(16) {
+        if cell(8 + i) != cell(4194288 + i) { let bad = fault("file_info_at field", i); }
+    };
+    let mark = put_cell(4194287, 123);
+    expect(file_info_at(4194304, 4194287, false), 22);
+    expect(file_info_at(18446744073709551615, 4194287, false), 22);
+    let start = put_cell(0, 46);
+    let end = put_cell(1, 0);
+    expect(file_info_at(0, 4194289, false), 22);
+    let no_end = put_cell(last, 46);
+    expect(file_info_at(last, 4194287, true), 22);
+    let wide = put_cell(0, 256);
+    expect(file_info_at(0, 4194287, false), 22);
+    for i in range(4096) { let x = put_cell(i, 65); };
+    expect(file_info_at(0, 4194287, false), 63);
+    if cell(4194287) != 123 || bytes_remaining() != before {
+        let bad = fault("file_info_at modified caller state", cell(4194287));
+    }
+}

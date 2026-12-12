@@ -1,0 +1,7 @@
+fn attempt(n: u64, flag: bool) -> result<u64, bool> {
+    if flag { ok(n) } else { err(false) }
+}
+
+fn main() -> unit {
+    let task = defer(attempt, 1);
+}

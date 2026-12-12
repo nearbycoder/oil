@@ -1,0 +1,6 @@
+fn value(input: result<bool, u64>) -> bool {
+    let flag = try input;
+    flag
+}
+
+fn main() -> unit {}

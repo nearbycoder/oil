@@ -1,0 +1,39 @@
+// A single-digit coordinate such as "7,2". Each error retains its byte offset.
+record Point(x: u64, y: u64);
+enum ParseError { ExpectedDigit(u64), ExpectedComma(u64), TrailingInput(u64) }
+
+fn digit(input: bytes, offset: u64) -> result<u64, ParseError> {
+    let c = byte_or(input, offset, 0);
+    if c < 48 { err(ParseError.ExpectedDigit(offset)) } else {
+        if c > 57 { err(ParseError.ExpectedDigit(offset)) } else { ok(c - 48) }
+    }
+}
+
+fn decode(input: bytes) -> result<Point, ParseError> {
+    let x = try digit(input, 0);
+    if byte_or(input, 1, 0) != 44 { err(ParseError.ExpectedComma(1)) } else {
+        let y = try digit(input, 2);
+        if len(input) > 3 { err(ParseError.TrailingInput(3)) } else { ok(Point(x, y)) }
+    }
+}
+
+fn show(input: bytes) -> unit needs { stdout } {
+    match decode(input) {
+        err(problem) {
+            match problem {
+                ParseError.ExpectedDigit(at) { write("digit at "); print(at) }
+                ParseError.ExpectedComma(at) { write("comma at "); print(at) }
+                ParseError.TrailingInput(at) { write("extra at "); print(at) }
+            }
+        }
+        ok(point) { write(point.x); write(" "); print(point.y) }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    show("7,2");
+    show("x,5");
+    show("3 1");
+    show("9,");
+    show("1,22")
+}

@@ -1,0 +1,4 @@
+fn escape(borrow data: slice) -> result<slice, bytes> {
+    ok(subslice(data, 0, 1))
+}
+fn main() -> unit {}

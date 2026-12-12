@@ -1,0 +1,9 @@
+enum ReadError { Failed(u64) }
+enum WriteError { Failed(u64) }
+
+fn forward(input: result<u64, ReadError>) -> result<u64, WriteError> {
+    let value = try input;
+    ok(value)
+}
+
+fn main() -> unit {}

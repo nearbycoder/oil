@@ -1,0 +1,14 @@
+record Chunk(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64);
+
+// Reserve the wider payload and tag even when the active variant carries a bool.
+fn main() -> unit {
+    let first: result<bool, Chunk> = ok(true);
+    let second = first;
+    let third = first;
+    let fourth = first;
+    let fifth = first;
+    let sixth = first;
+    let seventh = first;
+    let eighth = first;
+    let too_many = first;
+}

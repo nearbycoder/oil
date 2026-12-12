@@ -1,0 +1,5 @@
+fn erase(value: result<u64, bool>) -> result {
+    value
+}
+
+fn main() -> unit {}

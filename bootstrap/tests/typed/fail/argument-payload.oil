@@ -1,0 +1,5 @@
+fn accept(value: result<bool, u64>) -> unit {}
+
+fn main() -> unit {
+    accept(ok(1))
+}

@@ -56,7 +56,7 @@ fn builtin(i: u64) -> u64 needs { native } {
     if is_name(i, "stdin_restore") || is_name(i, "stdin_save") || is_name(i, "stdin_seek") { set(65, result_flag() | 19) };
     if is_name(i, "local_accept") || is_name(i, "local_close") || is_name(i, "local_connect") ||
         is_name(i, "local_listen") || is_name(i, "local_try_accept") || is_name(i, "local_wait") { set(65, result_flag() | 32) };
-    if is_name(i, "local_read") || is_name(i, "local_write") { set(65, result_flag() | 33) };
+    if is_name(i, "local_poll") || is_name(i, "local_read") || is_name(i, "local_write") { set(65, result_flag() | 33) };
     if is_name(i, "monotonic_ms") || is_name(i, "monotonic_ns") || is_name(i, "unix_ms") { set(65, result_flag() | 64) };
     if is_name(i, "write_error") { set(65, result_flag() | 128) };
     if is_name(i, "loopback_listen") || is_name(i, "loopback_port") { set(65, result_flag() | 544) };

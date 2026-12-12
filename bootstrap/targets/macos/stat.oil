@@ -5,6 +5,7 @@ fn darwin_stat() -> unit needs { native, args, stdout } {
     // Load the Oil arguments. Check start <= 4194304 - 16 before
     // scaling. Keep the destination, path and flags in x9, x10 and x11.
     code("e01340f9e10b40f9e20340f9");
+    let common = pc();
     code("0908a0d2294100d13f0009eb68050054090f018bea0300aa4b0040d26be97bd3");
     // fstatat64(AT_FDCWD = -2, path, sp, follow ? 0 : 0x20), trap 470.
     // Carry signals a positive errno. Retry EINTR with fresh arguments
@@ -20,5 +21,21 @@ fn darwin_stat() -> unit needs { native, args, stdout } {
     code("e20f43a9e41742a9e61f44a9220d04a9241505a9261d06a9");
     // Block size and the Oil basic-stat mask (0x7ff). Return ok(0),
     // (errno << 1) | 1 on syscall failure, or err(22) for a bad span.
-    code("e27340b9e3ff80d2220d07a9000080d2ff430291c0035fd6a00580d2c0035fd6")
+    code("e27340b9e3ff80d2220d07a9000080d2ff430291c0035fd6a00580d2c0035fd6");
+
+    // file_info_at(path_start, start, follow) accepts a zero-terminated
+    // path of up to 4095 bytes, one byte per cell. Copy to the stack so
+    // the output can overlap the path without consuming snapshot space.
+    let cell_path = builtin_type("file_info_at", 112, 5, 17, pc());
+    code("e01340f9e10b40f9e20340f9");
+    // Save the frame and allocate 4096 bytes. x3 is the remaining
+    // workspace span, x4 the source pointer and x5 the byte offset.
+    code("fd7bbfa9fd030091ff0740d10308a0d21f0003eb02020054630000cb040f008b050080d2");
+    // Reject out-of-bounds and non-byte cells before reading or narrowing.
+    code("bf0003eb62010054867865f8dffc03f108010054e66b2538060100b4");
+    // err(63) for Darwin ENAMETOOLONG, err(22) for EINVAL. A copied NUL
+    // calls the same fstatat64 routine with the stack address in x0.
+    code("a5040091bf0440f1e3feff54e00f80d205000014a00580d203000014e0030091");
+    jump(common, true);
+    code("ff074091fd7bc1a8c0035fd6")
 }

@@ -1,0 +1,61 @@
+// Each accepted stream has one independent frame buffer and deadline.
+// Cells 0, 1 and 2 hold the reply count, first failure and timeout flag.
+fn serve_turn(r: u64, stop: u64) -> result needs { native, local, clock, stdout } {
+    let event = try reactor_step(r, 1000);
+    if event == 2 { reactor_reply(r, reactor_size(r)) } else {
+        if event == 3 { let sent = put_cell(0, wrap_add(cell(0), 1)); };
+        if event == 4 && reactor_reason(r) == 110 && cell(2) == 0 {
+            let reported = put_cell(2, 1);
+            print("timeout")
+        };
+        if event == stop { err(110) } else { ok(0) }
+    }
+}
+
+fn serve(r: u64, replies: u64) -> result needs { native, local, clock, stdout } {
+    let group = reactor_tasks(r);
+    let stop = try task_spawn(group, 0);
+    let turn = try reactor_step(r, 0);
+    let now = try monotonic_ms();
+    let _armed = try reactor_sleep(group, turn, now, 15000);
+    print("ready");
+    while cell(0) < replies && cell(1) == 0 {
+        match serve_turn(r, stop) {
+            ok(done) {}
+            err(code) { let failed = put_cell(1, code); }
+        }
+    };
+    if cell(1) == 0 { ok(0) } else { err(cell(1) & 9223372036854775807) }
+}
+
+fn run_server(path: bytes, replies: u64, frame_ms: u64) -> result needs { native, local, clock, stdout } {
+    let listener = try local_listen(path);
+    match reactor_start_multi(3, listener, 262144, frame_ms, 1, 8) {
+        ok(r) {
+            let outcome = serve(r, replies);
+            let _closed = try reactor_shutdown(r);
+            outcome
+        }
+        err(code) {
+            let _closed = try local_close(listener);
+            err(code)
+        }
+    }
+}
+
+fn number(text: bytes, maximum: u64) -> u64 needs { native } {
+    let parsed = if len(text) > 5 { err(22) } else { parse_decimal(text) };
+    let n = match parsed { ok(value) { value } err(code) { 0 } };
+    if n == 0 || n > maximum { fault_status("expected a number from 1 to", maximum, 2) } else { n }
+}
+
+fn main() -> unit needs { native, args, local, clock, stdout, stderr } {
+    if argc() != 3 {
+        let _usage = write_error("usage: multiplex PRIVATE_SOCKET REQUEST_COUNT FRAME_TIMEOUT_MS\n");
+        process_exit(2)
+    };
+    match run_server(arg(0), number(arg(1), 65536), number(arg(2), 60000)) {
+        ok(done) {}
+        err(code) { let failed = fault_status("reactor error", code, 2); }
+    }
+}

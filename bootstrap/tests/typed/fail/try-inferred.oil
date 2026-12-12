@@ -1,0 +1,8 @@
+fn parse(first: result<bool, bytes>, second: result<bool, u64>) -> unit {
+    let output = if true {
+        let flag = try first;
+        second
+    } else { second };
+}
+
+fn main() -> unit {}

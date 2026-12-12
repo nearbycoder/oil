@@ -1,52 +1,67 @@
-// SHA-256 for the code directory. Scratch cells 128..271 hold the 64 round
-// constants, eight hash words, message schedule and eight working words.
+// SHA-256 for the code directory. Scratch cells 128..191 hold the round
+// constants, 192..199 the hash words, 200..263 the message schedule,
+// and 264..271 the working state.
+
 fn sha_set(i: u64, n: u64) -> unit needs { native } {
     let stored = put_cell(i, n & 4294967295);
 }
 
-fn sha_k(i: u64, hex: bytes) -> unit needs { native } {
-    for j in range(8) {
-        let word = fold n in range(8) with acc = 0 {
-            let d = byte_or(hex, wrap_add(wrap_mul(j, 8), n), 0);
-            let v = if d < 97 { wrap_sub(d, 48) } else { wrap_sub(d, 87) };
-            wrap_add(wrap_mul(acc, 16), v)
-        };
-        sha_set(wrap_add(i, j), word)
-    }
+fn sha_words(i: u64, a: u64, b: u64, c: u64, d: u64,
+             e: u64, f: u64, g: u64, h: u64) -> unit needs { native } {
+    sha_set(i, a);
+    sha_set(wrap_add(i, 1), b);
+    sha_set(wrap_add(i, 2), c);
+    sha_set(wrap_add(i, 3), d);
+    sha_set(wrap_add(i, 4), e);
+    sha_set(wrap_add(i, 5), f);
+    sha_set(wrap_add(i, 6), g);
+    sha_set(wrap_add(i, 7), h)
 }
 
-// FIPS 180-4, sections 4.2.2 and 5.3.3.
+// FIPS 180-4, sections 4.2.2 and 5.3.3. Load the constants directly so
+// signing each 4096-byte page does not require decoding them from hex.
 fn sha_reset() -> unit needs { native } {
-    sha_k(128, "428a2f9871374491b5c0fbcfe9b5dba53956c25b59f111f1923f82a4ab1c5ed5");
-    sha_k(136, "d807aa9812835b01243185be550c7dc372be5d7480deb1fe9bdc06a7c19bf174");
-    sha_k(144, "e49b69c1efbe47860fc19dc6240ca1cc2de92c6f4a7484aa5cb0a9dc76f988da");
-    sha_k(152, "983e5152a831c66db00327c8bf597fc7c6e00bf3d5a7914706ca635114292967");
-    sha_k(160, "27b70a852e1b21384d2c6dfc53380d13650a7354766a0abb81c2c92e92722c85");
-    sha_k(168, "a2bfe8a1a81a664bc24b8b70c76c51a3d192e819d6990624f40e3585106aa070");
-    sha_k(176, "19a4c1161e376c082748774c34b0bcb5391c0cb34ed8aa4a5b9cca4f682e6ff3");
-    sha_k(184, "748f82ee78a5636f84c878148cc7020890befffaa4506cebbef9a3f7c67178f2");
-    sha_k(192, "6a09e667bb67ae853c6ef372a54ff53a510e527f9b05688c1f83d9ab5be0cd19")
+    sha_words(128, 1116352408, 1899447441, 3049323471, 3921009573, 961987163, 1508970993, 2453635748, 2870763221);
+    sha_words(136, 3624381080, 310598401, 607225278, 1426881987, 1925078388, 2162078206, 2614888103, 3248222580);
+    sha_words(144, 3835390401, 4022224774, 264347078, 604807628, 770255983, 1249150122, 1555081692, 1996064986);
+    sha_words(152, 2554220882, 2821834349, 2952996808, 3210313671, 3336571891, 3584528711, 113926993, 338241895);
+    sha_words(160, 666307205, 773529912, 1294757372, 1396182291, 1695183700, 1986661051, 2177026350, 2456956037);
+    sha_words(168, 2730485921, 2820302411, 3259730800, 3345764771, 3516065817, 3600352804, 4094571909, 275423344);
+    sha_words(176, 430227734, 506948616, 659060556, 883997877, 958139571, 1322822218, 1537002063, 1747873779);
+    sha_words(184, 1955562222, 2024104815, 2227730452, 2361852424, 2428436474, 2756734187, 3204031479, 3329325298);
+    sha_words(192, 1779033703, 3144134277, 1013904242, 2773480762, 1359893119, 2600822924, 528734635, 1541459225)
 }
 
-// The caller stores the low 32 bits. Shifted-out bits above bit 31 are
-// discarded after the XORs and additions.
+// Duplicate the unsigned 32-bit word into both halves. A right shift
+// now rotates its low half. The caller keeps the low 32 bits of the sum.
 fn sha_small0(x: u64) -> u64 {
-    (x / 128) ^ wrap_mul(x, 33554432) ^ (x / 262144) ^ wrap_mul(x, 16384) ^ (x / 8)
+    let r = wrap_mul(x, 4294967297);
+    (r / 128) ^ (r / 262144) ^ (x / 8)
 }
 
 fn sha_small1(x: u64) -> u64 {
-    (x / 131072) ^ wrap_mul(x, 32768) ^ (x / 524288) ^ wrap_mul(x, 8192) ^ (x / 1024)
+    let r = wrap_mul(x, 4294967297);
+    (r / 131072) ^ (r / 524288) ^ (x / 1024)
 }
 
-fn sha_big0(x: u64) -> u64 {
-    (x / 4) ^ wrap_mul(x, 1073741824) ^ (x / 8192) ^ wrap_mul(x, 524288) ^ (x / 4194304) ^ wrap_mul(x, 1024)
+fn sha_t1(i: u64, e: u64, f: u64, g: u64, h: u64) -> u64 needs { native } {
+    let r = wrap_mul(e, 4294967297);
+    let big = (r / 64) ^ (r / 2048) ^ (r / 33554432);
+    let ch = g ^ (e & (f ^ g));
+    let kw = wrap_add(cell(wrap_add(i, 128)), cell(wrap_add(i, 200)));
+    wrap_add(wrap_add(h, kw), wrap_add(big, ch))
 }
 
-fn sha_big1(x: u64) -> u64 {
-    (x / 64) ^ wrap_mul(x, 67108864) ^ (x / 2048) ^ wrap_mul(x, 2097152) ^ (x / 33554432) ^ wrap_mul(x, 128)
+fn sha_new_a(t: u64, a: u64, b: u64, c: u64) -> u64 {
+    let r = wrap_mul(a, 4294967297);
+    let big = (r / 4) ^ (r / 8192) ^ (r / 4194304);
+    let maj = (a & b) ^ (c & (a ^ b));
+    wrap_add(t, wrap_add(big, maj)) & 4294967295
 }
 
-fn sha_round(i: u64) -> unit needs { native } {
+// Only a and e are new each round. Shift the other six by passing
+// previous locals as arguments. Save the state once per eight rounds.
+fn sha_rounds(i: u64) -> unit needs { native } {
     let a = cell(264);
     let b = cell(265);
     let c = cell(266);
@@ -55,19 +70,38 @@ fn sha_round(i: u64) -> unit needs { native } {
     let f = cell(269);
     let g = cell(270);
     let h = cell(271);
-    let ch = g ^ (e & (f ^ g));
-    let maj = (a & b) ^ (c & (a ^ b));
-    let kw = wrap_add(cell(wrap_add(128, i)), cell(wrap_add(200, i)));
-    let t1 = wrap_add(wrap_add(h, kw), wrap_add(sha_big1(e), ch));
-    let t2 = wrap_add(sha_big0(a), maj);
-    sha_set(271, g);
-    sha_set(270, f);
-    sha_set(269, e);
-    sha_set(268, wrap_add(d, t1));
-    sha_set(267, c);
-    sha_set(266, b);
-    sha_set(265, a);
-    sha_set(264, wrap_add(t1, t2))
+    let t0 = sha_t1(i, e, f, g, h);
+    let a0 = sha_new_a(t0, a, b, c);
+    let e0 = wrap_add(d, t0) & 4294967295;
+    let t1 = sha_t1(wrap_add(i, 1), e0, e, f, g);
+    let a1 = sha_new_a(t1, a0, a, b);
+    let e1 = wrap_add(c, t1) & 4294967295;
+    let t2 = sha_t1(wrap_add(i, 2), e1, e0, e, f);
+    let a2 = sha_new_a(t2, a1, a0, a);
+    let e2 = wrap_add(b, t2) & 4294967295;
+    let t3 = sha_t1(wrap_add(i, 3), e2, e1, e0, e);
+    let a3 = sha_new_a(t3, a2, a1, a0);
+    let e3 = wrap_add(a, t3) & 4294967295;
+    let t4 = sha_t1(wrap_add(i, 4), e3, e2, e1, e0);
+    let a4 = sha_new_a(t4, a3, a2, a1);
+    let e4 = wrap_add(a0, t4) & 4294967295;
+    let t5 = sha_t1(wrap_add(i, 5), e4, e3, e2, e1);
+    let a5 = sha_new_a(t5, a4, a3, a2);
+    let e5 = wrap_add(a1, t5) & 4294967295;
+    let t6 = sha_t1(wrap_add(i, 6), e5, e4, e3, e2);
+    let a6 = sha_new_a(t6, a5, a4, a3);
+    let e6 = wrap_add(a2, t6) & 4294967295;
+    let t7 = sha_t1(wrap_add(i, 7), e6, e5, e4, e3);
+    let a7 = sha_new_a(t7, a6, a5, a4);
+    let e7 = wrap_add(a3, t7) & 4294967295;
+    let save0 = put_cell(264, a7);
+    let save1 = put_cell(265, a6);
+    let save2 = put_cell(266, a5);
+    let save3 = put_cell(267, a4);
+    let save4 = put_cell(268, e7);
+    let save5 = put_cell(269, e6);
+    let save6 = put_cell(270, e5);
+    let save7 = put_cell(271, e4);
 }
 
 // The workspace fits in 2^22 bytes of input, so the high half of the
@@ -98,20 +132,35 @@ fn sha256(start: u64, size: u64, destination: u64) -> unit needs { native } {
     let blocks = wrap_add(size, 72) / 64;
     let end = wrap_mul(blocks, 64);
     for block in range(blocks) {
-        for i in range(16) {
-            let index = wrap_add(wrap_mul(block, 64), wrap_mul(i, 4));
-            let w = fold j in range(4) with value = 0 {
-                wrap_add(wrap_mul(value, 256), sha_input(start, size, wrap_add(index, j), end))
-            };
-            sha_set(200 + i, w)
+        let offset = wrap_mul(block, 64);
+        if wrap_add(offset, 64) <= size {
+            // Whole blocks need neither padding nor a per-byte size check.
+            let base = wrap_add(start, offset);
+            for i in range(16) {
+                let p = wrap_add(base, i * 4);
+                let a = cell(p) & 255;
+                let b = cell(wrap_add(p, 1)) & 255;
+                let c = cell(wrap_add(p, 2)) & 255;
+                let d = cell(wrap_add(p, 3)) & 255;
+                let word = (a * 16777216) | (b * 65536) | (c * 256) | d;
+                let loaded = put_cell(200 + i, word);
+            }
+        } else {
+            for i in range(16) {
+                let index = wrap_add(offset, i * 4);
+                let w = fold j in range(4) with value = 0 {
+                    wrap_add(wrap_mul(value, 256), sha_input(start, size, wrap_add(index, j), end))
+                };
+                sha_set(200 + i, w)
+            }
         };
         for i in range(48) {
             let x = wrap_add(cell(200 + i), sha_small0(cell(201 + i)));
             let y = wrap_add(cell(209 + i), sha_small1(cell(214 + i)));
-            sha_set(216 + i, wrap_add(x, y))
+            let stored = put_cell(216 + i, wrap_add(x, y) & 4294967295);
         };
         for i in range(8) { sha_set(264 + i, cell(192 + i)) };
-        for i in range(64) { sha_round(i) };
+        for i in range(8) { sha_rounds(i * 8) };
         for i in range(8) { sha_set(192 + i, wrap_add(cell(192 + i), cell(264 + i))) }
     };
     for i in range(8) {

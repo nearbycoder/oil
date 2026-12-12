@@ -619,6 +619,12 @@ fn ident() -> u64 needs { native, args, stdout } {
     p
 }
 
+// Keep borrow contextual so existing calls, locals and parameters named
+// borrow still parse. Only the marker is followed by a binding name.
+fn borrow_marker() -> bool needs { native } {
+    at_word("borrow") && kind(add(cursor(), 1)) == 1
+}
+
 // Index declarations by name to avoid comparing every pair of functions
 // in a large bundle. Each bucket holds a count and a descriptor chain.
 // Check the full token on lookup, even when the hash matches.
@@ -699,18 +705,19 @@ fn builtin(name: bytes, params: u64, ret: u64, caps: u64, x64: bytes, a64: bytes
 
 // Each primitive returns a tagged result. A successful syscall shifts
 // left by one, a negative errno becomes (abs(errno) << 1) | 1.
-// No raw descriptor crosses the Oil API. Only the current nonzero
-// generation can access a stream opened by this executable.
-// Handles above the low 32-bit generation tag listeners with 1 and
-// nonblocking streams with 2. The private listener page keeps the
-// latter generation and fd+1 at offsets 384 and 392, beyond stat data.
+// Handle = (kind << 32) | nonzero generation. Kind 0 is the blocking
+// stream in r14/x27, 1 the listener and 2 a nonblocking accepted peer.
+// The private page in rbx/x24 holds the last peer generation at 384,
+// separate from the directory slot at 400. Offsets 512..767 hold 16
+// (full peer handle, fd+1) pairs. Zero marks a free pair. Lookups match
+// all 64 bits, including after the listener closes or a slot is reused.
 fn local_runtime() -> unit needs { native, args, stdout } {
     // AF_UNIX stream, CLOEXEC. Copy 1..107 pathname bytes and the NUL, close on connect failure.
     builtin("local_connect", 3, 5, 32, "4585f60f85a90000004d89f049c1e8204183f8ff0f84a10000008038000f84a10000004883ec7066c7042401004531c04183f86c746f428a1400428854040249ffc084d275eab829000000bf01000000be0100080031d20f054885c0784e4989c14889c74889e6498d5002b82a0000000f054885c0781c41ba0100000049c1e2204d01d649ffc14d09ce4c89f048c1e820eb194989c04c89cfb8030000000f054c89c0eb0748c7c0dcffffff4883c470eb1948c7c0f0ffffffeb1048c7c0e8ffffffeb0748c7c0eaffffff4885c0790c48f7d8488d044501000000c34801c0", "fb05003569ff60d33f050031c00500540a004039ca050034ffc301d12a008052ea030079eb0b0091090080d23fb101f1000400540a6869386a692938290500916affff35200080d2210080d20101a0f2020080d2c81880d2010000d41f0000f1ab020054ea0300aae103009122090091681980d2010000d41f0000f1eb0000542b00c0d27b030b8b4a0500917b030aaa60ff60d308000014e90300aae0030aaa280780d2010000d4e00309aa0200001460048092ffc3019106000014e001809204000014e002809202000014a00280921f0000f100a480dae1a79f9a2004008b");
     // Validate count and start before read. Zero-extend only the bytes actually received.
-    builtin("local_read", 111, 5, 33, "480fbae021732f4885db0f8497000000488bbb880100004885ff0f84870000004c8b8380010000490fbae8214939c0757648ffcfeb154489f785ff746a4d89f049c1e8204939c0755effcf4885d2744e4881fa00100000774541b8000040004929d04c39c177374c8d0ccd000000104881ec001000004889e631c00f054885c07e1331c9440fb6040e4d8904c948ffc14839c172ef4881c400100000eb1048c7c0eaffffffeb0748c7c0f7ffffff4885c0790c48f7d8488d044501000000c34801c0", "200108b6d80400b4092b58a98a0400b429015fb21f0009eb21040054400500d106000014db03003469ff60d33f0100eb6103005460070051e20200b45f0440f1a80200540908a0d2290102cb3f0009eb280200540900a2d2260d018bff0740d1e1030091e80780d2010000d41f0000f1ed000054030080d224686338c47823f8630400917f0000eb83ffff54ff07409104000014a002809202000014000180921f0000f100a480dae1a79f9a2004008b");
+    builtin("local_read", 111, 5, 33, "480fbae021732f4885db0f84970000004c8d83000200004c8d9b00030000493b00740b4983c0104d39d872f2eb79498b7808ffcfeb154489f785ff746a4d89f049c1e8204939c0755effcf4885d2744e4881fa00100000774541b8000040004929d04c39c177374c8d0ccd000000104881ec001000004889e631c00f054885c07e1331c9440fb6040e4d8904c948ffc14839c172ef4881c400100000eb1048c7c0eaffffffeb0748c7c0f7ffffff4885c0790c48f7d8488d044501000000c34801c0", "800108b6380500b40b030891700104916929c1a83f0100eb800000547f0110eb83ffff5421000014400500d106000014db03003469ff60d33f0100eb6103005460070051e20200b45f0440f1a80200540908a0d2290102cb3f0009eb280200540900a2d2260d018bff0740d1e1030091e80780d2010000d41f0000f1ed000054030080d224686338c47823f8630400917f0000eb83ffff54ff07409104000014a002809202000014000180921f0000f100a480dae1a79f9a2004008b");
     // Pack low bytes, sendto with MSG_NOSIGNAL, return partial count or errno.
-    builtin("local_write", 111, 5, 33, "480fbae021732f4885db0f84a0000000488bbb880100004885ff0f84900000004c8b8380010000490fbae8214939c0757f48ffcfeb154489f785ff74734d89f049c1e8204939c07567ffcf4885d274574881fa00100000774e41b8000040004929d04c39c177404c8d0ccd000000104881ec001000004889e631c9458a04c94488040e48ffc14839d172f041ba004000004531c04531c9b82c0000000f054881c400100000eb1048c7c0eaffffffeb0748c7c0f7ffffff4885c0790c48f7d8488d044501000000c34801c0", "200108b6f80400b4092b58a9aa0400b429015fb21f0009eb41040054400500d106000014fb03003469ff60d33f0100eb8103005460070051020300b45f0440f1c80200540908a0d2290102cb3f0009eb480200540900a2d2260d018bff0740d1e1030091030080d2c47863f824682338630400917f0002eb83ffff54030088d2040080d2050080d2c81980d2010000d4ff07409104000014a002809202000014000180921f0000f100a480dae1a79f9a2004008b");
+    builtin("local_write", 111, 5, 33, "480fbae02173324885db0f84a30000004c8d83000200004c8d9b00030000493b00740e4983c0104d39d872f2e982000000498b7808ffcfeb154489f785ff74734d89f049c1e8204939c07567ffcf4885d274574881fa00100000774e41b8000040004929d04c39c177404c8d0ccd000000104881ec001000004889e631c9458a04c94488040e48ffc14839d172f041ba004000004531c04531c9b82c0000000f054881c400100000eb1048c7c0eaffffffeb0748c7c0f7ffffff4885c0790c48f7d8488d044501000000c34801c0", "800108b6580500b40b030891700104916929c1a83f0100eb800000547f0110eb83ffff5422000014400500d106000014fb03003469ff60d33f0100eb8103005460070051020300b45f0440f1c80200540908a0d2290102cb3f0009eb480200540900a2d2260d018bff0740d1e1030091030080d2c47863f824682338630400917f0002eb83ffff54030088d2040080d2050080d2c81980d2010000d4ff07409104000014a002809202000014000180921f0000f100a480dae1a79f9a2004008b");
     // Bind only 127.0.0.1 with SO_REUSEADDR. The listener slot uses pin = -1 for TCP, so close never unlinks.
     builtin("loopback_listen", 1, 5, 544, "4885db75345031ffbe00100000ba0300000041ba2200000049c7c0ffffffff4531c9b8090000000f055f4885c00f88060100004889c34889f848837b08000f85dc000000833bff0f84dc000000483dffff00000f87be00000086c466c74340020066894342c743447f00000148c7434800000000bf02000000be0100080031d2b8290000000f054885c00f88a9000000488943304889c7c7432801000000be01000000ba020000004c8d532841b804000000b8360000000f054885c07846488d7340ba10000000b8310000000f054885c07831be40000000b8320000000f054885c0782048c74310ffffffff488b433048ffc04889430848ff03488b03480fbae820eb354989c0488b7b30b8030000000f054c89c0eb2248c7c0eaffffffeb1948c7c0f0ffffffeb1048c7c0e8ffffffeb0748c7c0dcffffff4885c0790c48f7d8488d044501000000c34801c0", "d80100b5e90300aa000080d2010082d2620080d2430480d204008092050080d2c81b80d2010000d41f0000f1eb080054f80300aae00309aa010740f9c10700b5010340b93f040031a007005401fc50d3e10600b50004c05a410080d20183007900870079e10f80d20120a0f2014700b91f2700f9400080d2210080d20101a0f2020080d2c81880d2010000d41f0000f1cb050054001b00f9210080d2011700f9420080d203a30091840080d2081a80d2010000d41f0000f1eb020054001b40f901030191020280d2081980d2010000d41f0000f10b020054001b40f9010880d2281980d2010000d41f0000f14b01005401008092010b00f9011b40f921040091000340f900040091000700a9000060b20e000014e90300aa001b40f9280780d2010000d4e00309aa08000014a002809206000014e001809204000014e002809202000014600480921f0000f100a480dae1a79f9a2004008b");
     // Return the bound TCP port in host order, including ports assigned by the OS.
@@ -719,12 +726,19 @@ fn local_runtime() -> unit needs { native, args, stdout } {
     builtin("local_listen", 3, 5, 32, "4885db75345031ffbe00100000ba0300000041ba2200000049c7c0ffffffff4531c9b8090000000f055f4885c00f887e0100004889c34889f848837b08000f8554010000833bff0f84540100008038000f843901000066c74340010031d283fa6c0f84430100008a0c10884c134248ffc284c975e983c20248895338bf01000000be0100080031d2b8290000000f054885c00f881901000048894330bf7f000000b85f0000000f0548894328488b7b30488d7340488b5338b8310000000f054989c0488b7b28b85f0000000f054c89c04885c00f88a3000000bf9cffffff488d7342ba00002a004531d2b8010100000f054885c0786e488943104889c7488db3c0000000b8050000000f054885c07843488b83c000000048894318488b83c800000048894320488b7b30be08000000b8320000000f054885c07818488b433048ffc04889430848ff03488b03480fbae820eb5e4989c0488b7b10b8030000000f054c89c04989c0bf9cffffff488d734231d2b8070100000f054c89c04989c0488b7b30b8030000000f054c89c0eb2248c7c0eaffffffeb1948c7c0f0ffffffeb1048c7c0e8ffffffeb0748c7c0dcffffff4885c0790c48f7d8488d044501000000c34801c0", "d80100b5e90300aa000080d2010082d2620080d2430480d204008092050080d2c81b80d2010000d41f0000f1ab0c0054f80300aae00309aa010740f9810b00b5010340b93f040031600b005401004039a10a0034210080d201830079010b0191020080d25fb001f1a00a005403686238236822384204009163ffff3542080091021f00f9200080d20101a0d221040091020080d2c81880d2010000d41f0000f10b090054001b00f9e00f80d2c81480d2010000d4001700f9001b40f901030191021f40f9081980d2010000d4e90300aa001740f9c81480d2010000d4e00309aa1f0000f14b050054600c8092010b01914205a0d2030080d2080780d2010000d41f0000f16b030054000b00f901030391080a80d2010000d41f0000f10b02005400074ca9008701a9001b40f9010180d2281980d2010000d41f0000f10b010054011b40f921040091000340f900040091000700a9000060b21a000014e90300aa000b40f9280780d2010000d4e00309aae90300aa600c8092010b0191020080d2680480d2010000d4e00309aae90300aa001b40f9280780d2010000d4e00309aa08000014a002809206000014e001809204000014e002809202000014600480921f0000f100a480dae1a79f9a2004008b");
     // Restore blocking accept on this private listener. The blocking stream lives in r14/x27.
     builtin("local_accept", 1, 5, 32, "4885db0f8481000000488b7b084885ff74784c8b03490fbae8204939c0756b48ffcf4585f6755a4d89f049c1e8204183f8ff7444b848000000be0400000031d20f054885c0784a31f631d241ba00000800b8200100000f054883f8fc74f34885c0782e49ffc04d89c649c1e62048ffc04909c64c89c0eb1948c7c0e8ffffffeb1048c7c0f0ffffffeb0748c7c0f7ffffff4885c0790c48f7d8488d044501000000c34801c0", "980400b4092b40a94a0400b4290160b21f0009ebe1030054400500d17b03003569ff60d33f050031c0020054280380d2810080d2020080d2010000d41f0000f1ab020054010080d2020080d20301a0d2400500d1481e80d2010000d41f1000b180ffff541f0000f16b01005400040091290500911b8009aae00309aa06000014e002809204000014e001809202000014000180921f0000f100a480dae1a79f9a2004008b");
-    // F_SETFL for a nonblocking accept, then accept4 with SOCK_NONBLOCK for the stream itself.
-    builtin("local_try_accept", 1, 5, 32, "4885db0f8493000000488b7b084885ff0f84860000004c8b03490fbae8204939c0757948ffcf4883bb8801000000756383bb80010000ff7451b848000000be04000000ba000800000f054885c0785431f631d241ba00080800b8200100000f054883f8fc74f34885c0783848ffc04889838801000048ff8380010000488b8380010000480fbae821eb1948c7c0e8ffffffeb1048c7c0f0ffffffeb0748c7c0f7ffffff4885c0790c48f7d8488d044501000000c34801c0", "b80400b4092b40a96a0400b4290160b21f0009eb01040054400500d10b3358a96c0300b57f050031e0020054280380d2810080d2020081d2010000d41f0000f1cb020054010080d2020080d2030081d20301a0f2400500d1481e80d2010000d41f1000b180ffff541f0000f16b010054000400916b0500910b0318a960015fb206000014e002809204000014e001809202000014000180921f0000f100a480dae1a79f9a2004008b");
+    // Reserve a free pair before accept4(SOCK_NONBLOCK | SOCK_CLOEXEC).
+    // A full table returns EBUSY without dequeuing. Publish and advance
+    // only on success, refusing EMFILE at generation exhaustion.
+    builtin("local_try_accept", 1, 5, 32, "4885db0f84a9000000488b7b084885ff0f849c0000004c8b03490fbae8204939c00f858b000000ffcf4c8d8b000200004c8d83000300004983390074124983c1104d39c172f148c7c0f0ffffffeb6a83bb80010000ff7451b848000000be04000000ba000800000f054885c0784b31f631d241ba00080800b8200100000f054883f8fc74f34885c0782f48ffc04989410848ff8380010000488b8380010000480fbae821498901eb1048c7c0e8ffffffeb0748c7c0f7ffffff4885c0790c48f7d8488d044501000000c34801c0", "980500b4092b40a94a0500b4290160b21f0009ebe10400540b0308916c010491690140f9c90000b46b4100917f010ceb83ffff54e00180921f00001409c340f93f05003120030054400500d1280380d2810080d2020081d2010000d41f0000f1ab020054010080d2020080d2030081d20301a0f2400500d1481e80d2010000d41f1000b180ffff541f0000f14b0100540a0400912905009109c300f920015fb2602900a904000014e002809202000014000180921f0000f100a480dae1a79f9a2004008b");
     // ppoll one POLLIN descriptor with a finite 0..60000 millisecond timeout.
-    builtin("local_wait", 11, 5, 32, "480fbae02173334885db0f84d2000000488bbb880100004885ff0f84c20000004c8b8380010000490fbae8214939c00f85ad00000048ffcfeb464989c049c1e82074284885db0f8496000000488b7b084885ff0f84890000004c8b03490fbae8204939c0757c48ffcfeb154489f785ff74704d89f049c1e8204939c07564ffcf4881f960ea000077504883ec20893c24c7442404010000004889c831d2b9e803000048f7f148894424084869d240420f0048895424104889e7be01000000488d5424084531d241b808000000b80f0100000f054883c420eb1048c7c0eaffffffeb0748c7c0f7ffffff4885c0790c48f7d8488d044501000000c34801c0", "200108b6180600b4092b58a9ca0500b429015fb21f0009eb61050054400500d11000001409fc60d3290100b4d80400b4092b40a98a0400b4290160b21f0009eb21040054400500d106000014db03003469ff60d33f0100eb6103005460070051094c9dd23f0009eba8020054ff8300d1e00300b929008052e90700b9097d80d22a08c99a4b85099b094888d2e901a0f26b7d099beaaf00a9e0030091210080d2e2230091030080d2040180d2280980d2010000d4ff83009104000014a002809202000014000180921f0000f100a480dae1a79f9a2004008b");
+    builtin("local_wait", 11, 5, 32, "480fbae02173324885db0f84d10000004c8d83000200004c8d9b00030000493b00740e4983c0104d39d872f2e9b0000000498b7808ffcfeb464989c049c1e82074284885db0f8496000000488b7b084885ff0f84890000004c8b03490fbae8204939c0757c48ffcfeb154489f785ff74704d89f049c1e8204939c07564ffcf4881f960ea000077504883ec20893c24c7442404010000004889c831d2b9e803000048f7f148894424084869d240420f0048895424104889e7be01000000488d5424084531d241b808000000b80f0100000f054883c420eb1048c7c0eaffffffeb0748c7c0f7ffffff4885c0790c48f7d8488d044501000000c34801c0", "800108b6780600b40b030891700104916929c1a83f0100eb800000547f0110eb83ffff542b000014400500d11000001409fc60d3290100b4d80400b4092b40a98a0400b4290160b21f0009eb21040054400500d106000014db03003469ff60d33f0100eb6103005460070051094c9dd23f0009eba8020054ff8300d1e00300b929008052e90700b9097d80d22a08c99a4b85099b094888d2e901a0f26b7d099beaaf00a9e0030091210080d2e2230091030080d2040180d2280980d2010000d4ff83009104000014a002809202000014000180921f0000f100a480dae1a79f9a2004008b");
+    // local_poll(start, count, ms) validates 1..18 workspace triples and
+    // 0..60000 ms. Resolve (handle, POLLIN/OUT/both, _) into 8-byte pollfds
+    // on the stack followed by a timespec at +144. On ppoll success only,
+    // publish every revents and return the ready count. Fds stay private.
+    builtin("local_poll", 111, 5, 33, "4881eca00000004881fa60ea00000f87320100004885c90f84290100004883f9120f871f0100004889ce488d0c7641b8000040004929c84c39c00f87060100004c8d0cc5000000104889d031d2b9e803000048f7f148898424900000004869d240420f0048899424980000004531d2498b01498b49084885c90f84c700000048f7c1faffffff0f85ba000000480fbae02173324885db0f84b30000004c8d83000200004c8d9b00030000493b00740e4983c0104d39d872f2e992000000498b7808ffcfeb314989c049c1e82074134885db747c488b7b084c8b03490fbae820eb0a4489f74d89f049c1e82085ff74604939c0755bffcf42893cd442894cd4044983c11849ffc24939f20f8260ffffff4889e7488d9424900000004531d241b808000000b80f0100000f054885c078274983e91848ffce0fb74cf406498949104885f675ebeb1048c7c0eaffffffeb0748c7c0f7ffffff4881c4a00000004885c0790c48f7d8488d044501000000c34801c0", "ff8302d1610900b43f4800f128090054094c9dd25f0009ebc80800542a04018b0908a0d229010acb1f0009eb280800540600a2d2c60c008bec0306aaed030091ee0301aa80bdc1a8ff0500f1a0000054ff1100f160000054ff1500f1a1060054800108b6b80600b40b030891700104916929c1a83f0100eb800000547f0110eb83ffff542d000014400500d11000001409fc60d3290100b4180500b4092b40a9ca0400b4290160b21f0009eb61040054400500d1060000141b04003469ff60d33f0100eba103005460070051a03d8128ce0500f181fbff54097d80d24a08c99a4b89099b094888d2e901a0f26b7d099bea2f09a9e0030091e2430291030080d2040180d2280980d2010000d41f0000f16b010054cc400091ed1b0091a9854078898501f8210400f1a1ffff5404000014a00280920200001400018092ff8302911f0000f100a480dae1a79f9a2004008b");
     // Invalidate before close. A stale generation never names a later stream.
-    builtin("local_close", 1, 5, 32, "480fbae02173484885db0f8436010000488bbb880100004885ff0f84260100004c8b8380010000490fbae8214939c00f851101000048ffcf48c7838801000000000000b8030000000f05e9fe0000004989c049c1e8200f84c40000004885db0f84e1000000488b7b084885ff0f84d40000004c8b03490fbae8204939c00f85c300000048ffcf48c7430800000000b8030000000f0548837b10ff0f84ad00000048894330bf9cffffff488d7342488d93c000000041ba00010000b8060100000f054883f8fe74434885c0783a488b83c0000000483b43187526488b83c8000000483b43207519bf9cffffff488d734231d2b8070100000f054885c07809eb0b48c7c08cffffff48894330488b7b10b8030000000f054885c07833488b4330eb2d4489f785ff741f4d89f049c1e8204939c07513ffcf49c1ee2049c1e620b8030000000f05eb0748c7c0f7ffffff4885c0790c48f7d8488d044501000000c34801c0", "800108b6d80800b4092b58a98a0800b429015fb21f0009eb21080054400500d11fc700f9280780d2010000d43d00001409fc60d3090600b4380700b4092b40a9ea0600b4290160b21f0009eb81060054400500d11f0700f9280780d2010000d4090b40f93f0500b1c0050054001b00f9600c8092010b019102030391032080d2e80980d2010000d41f0800b1600200541f0000f10b02005400074ca9028f41a91f0002eb610100543f0003eb21010054600c8092010b0191020080d2680480d2010000d41f0000f16b00005403000014600e8092001b00f9000b40f9280780d2010000d41f0000f1cb010054001b40f90c0000145b01003469ff60d33f0100ebe1000054600700517bff60d37b7f60d3280780d2010000d402000014000180921f0000f100a480dae1a79f9a2004008b");
+    builtin("local_close", 1, 5, 32, "480fbae02173454885db0f84330100004c8d83000200004c8d9b00030000493b00740e4983c0104d39d872f2e912010000498b7808ffcf31c049890049894008b8030000000f05e9fe0000004989c049c1e8200f84c40000004885db0f84e1000000488b7b084885ff0f84d40000004c8b03490fbae8204939c00f85c300000048ffcf48c7430800000000b8030000000f0548837b10ff0f84ad00000048894330bf9cffffff488d7342488d93c000000041ba00010000b8060100000f054883f8fe74434885c0783a488b83c0000000483b43187526488b83c8000000483b43207519bf9cffffff488d734231d2b8070100000f054885c07809eb0b48c7c08cffffff48894330488b7b10b8030000000f054885c07833488b4330eb2d4489f785ff741f4d89f049c1e8204939c07513ffcf49c1ee2049c1e620b8030000000f05eb0748c7c0f7ffffff4885c0790c48f7d8488d044501000000c34801c0", "e00108b6380900b40b030891700104916929c1a83f0100eb800000547f0110eb83ffff5441000014400500d17f7d3fa9280780d2010000d43d00001409fc60d3090600b4380700b4092b40a9ea0600b4290160b21f0009eb81060054400500d11f0700f9280780d2010000d4090b40f93f0500b1c0050054001b00f9600c8092010b019102030391032080d2e80980d2010000d41f0800b1600200541f0000f10b02005400074ca9028f41a91f0002eb610100543f0003eb21010054600c8092010b0191020080d2680480d2010000d41f0000f16b00005403000014600e8092001b00f9000b40f9280780d2010000d41f0000f1cb010054001b40f90c0000145b01003469ff60d33f0100ebe1000054600700517bff60d37b7f60d3280780d2010000d402000014000180921f0000f100a480dae1a79f9a2004008b");
     // clock_gettime(CLOCK_REALTIME), converted to whole milliseconds.
     builtin("unix_ms", 0, 5, 64, "4883ec1031ff4889e6b8e40000000f054885c0781a488b44240831d2b940420f0048f7f148691424e80300004801d04883c4104885c0790c48f7d8488d044501000000c34801c0", "ff4300d1000080d2e1030091280e80d2010000d41f0000f1eb000054e92b40a90b4888d2eb01a0f24a09cb9a0b7d80d220290b9bff4300911f0000f100a480dae1a79f9a2004008b");
     // Stack-copy a checked cell path before reading directory records into the packed byte view.
@@ -1204,16 +1218,45 @@ fn field_index(d: u64, name: u64) -> u64 needs { native } {
     }
 }
 
+// Two 9-bit payload IDs give each pair a unique type below the nominal
+// descriptors and plans. IDs 256..511 refer to the 256 nominal slots.
+// Keep type 5 for both spellings of the original result<u64, u64>.
+fn is_result(t: u64) -> bool {
+    t == 5 || (t >= 512 && t < 262144)
+}
+
+fn is_product(t: u64) -> bool {
+    is_result(t) || is_record(t)
+}
+
+fn payload_type(t: u64, success: bool) -> u64 {
+    if t == 5 { 1 } else {
+        let id = if success { t / 512 } else { t & 511 };
+        if id < 256 { id } else { record_slot(sub(id, 256)) }
+    }
+}
+
+fn value_width(t: u64) -> u64 needs { native } {
+    if is_record(t) { if is_enum(t) { 2 } else { getn(t, 1) } } else { 1 }
+}
+
 fn type_width(t: u64) -> u64 needs { native } {
-    if t == 5 { 2 } else { if is_record(t) { if is_enum(t) { 2 } else { getn(t, 1) } } else { 1 } }
+    if t == 5 { 2 } else {
+        if is_result(t) {
+            let a = value_width(payload_type(t, true));
+            let b = value_width(payload_type(t, false));
+            add(1, if a > b { a } else { b })
+        } else { value_width(t) }
+    }
 }
 
 // Keep the ordinary decimal signature for scalar parameters. A digit 7
-// marks a nominal argument. The top 16 bits of the signature metadata
-// index a dense sequence of record identities in parameter order.
+// marks a nominal or specialized result argument. Digit 9 denotes a borrowed slice.
+// The top 16 bits of the
+// signature metadata index the exact types in parameter order.
 fn parameter_digit(t: u64) -> u64 needs { native, args, stdout } {
-    if t <= 6 { t } else {
-        must(cell(98) < 8192, "too many record parameters");
+    if t <= 6 || t == 9 { t } else {
+        must(cell(98) < 8192, "too many record parameters or typed results");
         inc(98);
         let row = add(4097152, cell(6));
         if cell(row) / 281474976710656 == 0 {
@@ -1270,6 +1313,35 @@ fn typename() -> u64 needs { native, args, stdout } {
                 }
             }
         }
+    }
+}
+
+fn payload_id() -> u64 needs { native, args, stdout } {
+    let start = cursor();
+    let t = typename();
+    // The tag takes one of the eight product registers. A range annotation
+    // would require a distinct type and proof on both construction paths.
+    require(t != 4 && t != 5 && value_width(t) <= 7 && cursor() == add(start, 1),
+        "invalid result payload type", sub(pos(start), 10000));
+    if is_record(t) { add(256, sub(t, 530000) / 34) } else { t }
+}
+
+// A local annotation also consumes its assignment, since the lexer
+// combines the adjacent closing bracket and equals in let r:result<T,E>=...
+fn annotation(binding: bool) -> u64 needs { native, args, stdout } {
+    let t = typename();
+    if t == 5 && eat("<") {
+        let success = payload_id();
+        need(",");
+        let error = payload_id();
+        if !(binding && eat(">=")) {
+            need(">");
+            if binding { need("=") }
+        };
+        if success == 1 && error == 1 { 5 } else { add(mul(success, 512), error) }
+    } else {
+        if binding { need("=") };
+        t
     }
 }
 
@@ -1355,15 +1427,33 @@ fn stack_field(r: u64, push: bool) -> unit needs { native, args, stdout } {
     }
 }
 
+fn move_field(src: u64, dest: u64) -> unit needs { native, args, stdout } {
+    if arm() {
+        word(2432696320 | mul(src, 32) | dest)
+    } else {
+        let from = record_reg(src);
+        let to = record_reg(dest);
+        emit(72 | (if from >= 8 { 4 } else { 0 }) | (to / 8));
+        emit(137);
+        emit(192 | mul(from & 7, 8) | (to & 7))
+    }
+}
+
 fn read_field(r: u64) -> unit needs { native, args, stdout } {
-    if r != 0 {
-        if arm() {
-            word(2432696320 | mul(r, 32))
+    if r != 0 { move_field(r, 0) }
+}
+
+// Leave field 0 in rax/x0. Insert the result tag at index 1, shifting
+// additional fields (including an enum's own tag) outwards. The error
+// path of try can then forward every word even if the success type changes.
+fn shift_payload(t: u64, pack: bool) -> unit needs { native, args, stdout } {
+    let n = value_width(t);
+    for i in range(sub(n, 1)) {
+        if pack {
+            let dest = sub(n, i);
+            move_field(sub(dest, 1), dest)
         } else {
-            let reg = record_reg(r);
-            emit(if reg >= 8 { 76 } else { 72 });
-            emit(137);
-            emit(192 | mul(reg & 7, 8))
+            move_field(add(i, 2), add(i, 1))
         }
     }
 }
@@ -1500,7 +1590,8 @@ fn effects() -> u64 needs { native, args, stdout } {
 }
 
 // Continuations make the parser iterative. A frame owns a state and its
-// scratch slots. Pop returns the expression type in cell 9 and range in 17..18.
+// scratch slots. Slot 15 carries the expected type for result constructors.
+// Pop returns the expression type in cell 9 and range in 17..18.
 fn frame() -> u64 needs { native } {
     wrap_add(1721000, wrap_mul(cell(8), 16))
 }
@@ -1529,16 +1620,18 @@ fn result_type(t: u64) -> unit needs { native } {
     set(18, 18446744073709551615)
 }
 
-fn expr(minimum: u64) -> unit needs { native, args, stdout } {
+fn expr(minimum: u64, expected: u64) -> unit needs { native, args, stdout } {
     enter(1);
-    save(1, minimum)
+    save(1, minimum);
+    save(15, expected)
 }
 
-fn block() -> unit needs { native, args, stdout } {
+fn block(expected: u64) -> unit needs { native, args, stdout } {
     need("{");
     enter(10);
     save(1, cell(7));
-    save(7, 0)
+    save(7, 0);
+    save(15, expected)
 }
 
 // Deferred effects are immutable descriptions. Only their initial input
@@ -1655,7 +1748,7 @@ fn special_call(t: u64) -> unit needs { native, args, stdout } {
     };
     if cell(8) != 0 {
         state(50);
-        expr(1)
+        expr(1, 0)
     }
 }
 
@@ -1674,7 +1767,7 @@ fn effects_step(s: u64) -> unit needs { native, args, stdout } {
             save(4, services % 10);
             save(5, cursor());
             state(51);
-            expr(1)
+            expr(1, 0)
         } else {
             must(!at_word(","), "too many services");
             need(")");
@@ -1683,14 +1776,21 @@ fn effects_step(s: u64) -> unit needs { native, args, stdout } {
     } else {
         if is_at(t, "ok") || is_at(t, "err") {
             need(")");
-            must(ty == 1, "result requires a u64 payload");
-            if is_at(t, "err") {
+            let success = is_at(t, "ok");
+            let pair = if is_result(f(15)) { f(15) } else { 5 };
+            if pair == 5 {
+                must(ty == 1, "result requires a u64 payload")
+            } else {
+                require(ty == payload_type(pair, success), "result payload type mismatch", sub(pos(add(t, 2)), 10000));
+                shift_payload(ty, true)
+            };
+            if !success {
                 ins("b901000000", "210080d2")
             } else {
                 ins("31c9", "010080d2")
             };
             // Construction preserves the checked payload interval.
-            set(9, 5)
+            set(9, pair)
         } else {
             if is_at(t, "defer") {
                 need(")");
@@ -1705,7 +1805,7 @@ fn effects_step(s: u64) -> unit needs { native, args, stdout } {
                     save(4, getn(ty, 1));
                     save(5, cursor());
                     state(51);
-                    expr(1)
+                    expr(1, 0)
                 } else {
                     need(",");
                     let d = handler();
@@ -1722,6 +1822,7 @@ fn effects_step(s: u64) -> unit needs { native, args, stdout } {
 }
 
 fn match_arm(success: bool) -> unit needs { native, args, stdout } {
+    must(!at_word("}"), "missing match arm");
     need(if success {
         "ok"
     } else {
@@ -1731,11 +1832,16 @@ fn match_arm(success: bool) -> unit needs { native, args, stdout } {
     let name = ident();
     need(")");
     let slot = cell(7);
-    bind(name, 1, slot);
+    let ty = payload_type(f(8), success);
+    bind(name, ty, slot);
     put(variable(slot), 3, f(6));
     put(variable(slot), 4, f(7));
-    local(slot, true);
-    block()
+    if is_record(ty) {
+        shift_payload(ty, false);
+        reserve_fields(ty);
+        store_product(slot, ty)
+    } else { local(slot, true) };
+    block(f(15))
 }
 
 // A value after a branch must be safe for both possible outcomes.
@@ -1788,7 +1894,7 @@ fn variant_arm() -> unit needs { native, args, stdout } {
     let slot = cell(7);
     bind(key, getn(field_slot(d, i), 1), slot);
     local(slot, true);
-    block()
+    block(f(15))
 }
 
 fn variant_match(s: u64) -> unit needs { native, args, stdout } {
@@ -1828,14 +1934,17 @@ fn variant_match(s: u64) -> unit needs { native, args, stdout } {
 
 fn match_step(s: u64) -> unit needs { native, args, stdout } {
     if s == 52 {
-        must(cell(9) == 5, "expected result");
+        must(is_result(cell(9)), "expected result");
         need("{");
+        let success = !at_word("err");
         save(2, cell(7));
-        save(3, skip_tag(true));
+        save(3, skip_tag(success));
         save(6, cell(17));
         save(7, cell(18));
+        save(8, cell(9));
+        save(9, if success { 1 } else { 0 });
         state(53);
-        match_arm(true)
+        match_arm(success)
     } else {
         set(7, f(2));
         if s == 53 {
@@ -1844,9 +1953,11 @@ fn match_step(s: u64) -> unit needs { native, args, stdout } {
             save(5, branch(false));
             resolve(f(3));
             state(54);
-            match_arm(false)
+            must(!at_word(if f(9) == 1 { "ok" } else { "err" }), "duplicate match arm");
+            match_arm(f(9) == 0)
         } else {
             must(cell(9) == f(4), "match branches have different types");
+            must(!at_word("ok") && !at_word("err"), "duplicate match arm");
             need("}");
             resolve(f(5));
             merge_bounds();
@@ -1870,28 +1981,37 @@ fn header() -> unit needs { native, args, stdout } {
     set(105, 0);
     while cell(7) < 16 && !at_word(")") {
         let i = cell(7);
+        let borrowed = borrow_marker();
+        if borrowed {
+            must(!exported, "export cannot borrow");
+            inc(5)
+        };
         let key = ident();
         need(":");
-        let t = typename();
+        let declared = annotation(false);
+        let t = if borrowed {
+            require(declared == 6, "borrow requires slice", sub(pos(key), 10000));
+            9
+        } else { declared };
         must(t != 4, "unit argument");
-        if exported { must(!is_record(t), "export requires scalar parameters") };
+        if exported { must(t <= 6, "export requires scalar parameters") };
         bind(key, t, 0);
         put(variable(i), 3, cell(70));
         put(variable(i), 4, cell(71));
         record_bounds(cell(73));
         set(73, mul(cell(73), 2));
-        if t == 5 { inc(99) };
+        if is_result(t) { inc(99) };
         if !at_word(")") { need(",") };
         set(105, wrap_add(wrap_mul(cell(105), 10), if t <= 6 { t } else { parameter_digit(t) }))
     };
     let signature = cell(105);
     need(")");
     need("->");
-    let ret = typename();
+    let ret = annotation(false);
     record_bounds(0);
     let caps = effects();
     must(!exported || caps == 0, "export must be pure");
-    must(!exported || !is_record(ret), "export requires scalar return");
+    must(!exported || ret <= 6, "export requires scalar return");
     must(!exported || !constrained(fnbase(cell(6))), "export requires unrestricted parameters");
     let n = cell(7);
     let words = fold j in range(n) with count = 0 {
@@ -1920,7 +2040,7 @@ fn header() -> unit needs { native, args, stdout } {
     save(6, cell(70));
     save(7, cell(71));
     prologue();
-    block()
+    block(ret)
 }
 
 // The lexer already separates punctuation and recognizes every pair.
@@ -2000,7 +2120,7 @@ fn infix() -> unit needs { native, args, stdout } {
             push_value()
         };
         state(3);
-        expr(add(priority, 1))
+        expr(add(priority, 1), 0)
     }
 }
 
@@ -2402,8 +2522,10 @@ fn by_label(s: bytes) -> u64 needs { native } {
     }
 }
 
-fn callee(t: u64, sig: u64) -> u64 needs { native, args, stdout } {
+fn callee() -> u64 needs { native, args, stdout } {
+    let t = f(2);
     if is_at(t, "print") || is_at(t, "write") {
+        let sig = f(3);
         must(sig == 1 || sig == 3, "expected bytes or u64");
         if is_at(t, "print") {
             by_label(if sig == 1 {
@@ -2419,7 +2541,7 @@ fn callee(t: u64, sig: u64) -> u64 needs { native, args, stdout } {
             })
         }
     } else {
-        find_fn(t)
+        f(14)
     }
 }
 
@@ -2578,9 +2700,33 @@ fn inline_call(name: u64) -> bool needs { native, args, stdout } {
     }
 }
 
+// A plain slice (6) can satisfy a borrowed parameter (9), never the
+// reverse. Only the read-only slice primitives accept a loan without
+// a marked parameter. Compare digits from the right using slot 14.
+fn check_borrow_arguments(d: u64, at: u64) -> unit needs { native, args, stdout } {
+    save(14, getn(d, 2));
+    let rest = fold i in range(f(4)) with actual = f(3) {
+        let param = f(14) % 10;
+        let arg = actual % 10;
+        if arg == 9 && param == 6 {
+            let name = f(2);
+            require(!is_at(name, "slice_put"), "cannot write through borrowed slice", at);
+            require(d < fnbase(cell(29)) &&
+                (is_at(name, "slice_len") || is_at(name, "slice_valid") ||
+                 is_at(name, "slice_get") || is_at(name, "subslice")),
+                "borrowed slice requires borrow parameter", at)
+        } else {
+            require(arg == param || (arg == 6 && param == 9), "invalid arguments", at)
+        };
+        save(14, f(14) / 10);
+        actual / 10
+    };
+}
+
 fn invoke_known(d: u64) -> unit needs { native, args, stdout } {
     require(d != 0, "unknown function", sub(pos(f(2)), 10000));
-    require(getn(d, 2) == f(3) && (getn(d, 5) & 255) == f(4), "invalid arguments", sub(pos(f(2)), 10000));
+    require((getn(d, 5) & 255) == f(4), "invalid arguments", sub(pos(f(2)), 10000));
+    if getn(d, 2) != f(3) { check_borrow_arguments(d, sub(pos(f(2)), 10000)) };
     let caps = getn(d, 4);
     require((caps & cell(10)) == caps, "missing effect", sub(pos(f(2)), 10000));
     if getn(d, 3) == 6 && is_at(f(2), "packed_slice") {
@@ -2605,35 +2751,58 @@ fn invoke_known(d: u64) -> unit needs { native, args, stdout } {
             set(18, getn(pair, 1))
         }
     };
-    if f(3) == 6 && is_at(f(2), "slice_len") { set(18, 33554432) };
+    // Narrowing a borrowed view preserves the loan, even if the span is empty.
+    if f(3) == 911 && is_at(f(2), "subslice") { set(9, 9) };
+    if (f(3) == 6 || f(3) == 9) && is_at(f(2), "slice_len") { set(18, 33554432) };
     state(2)
 }
 
 fn invoke() -> unit needs { native, args, stdout } {
-    if cell(97) != 0 && f(13) != 0 {
+    if f(13) != 0 {
         let d = f(13);
         require(f(4) == getn(d, 1), "wrong record field count", sub(pos(f(2)), 10000));
         pop_fields(f(4));
         result_type(d);
         state(2)
     } else {
-        let d = callee(f(2), f(3));
-        if d == 0 && cell(96) == 0 { request_order() } else { invoke_known(d) }
+        invoke_known(callee())
     }
 }
 
-// Call frames store the number of nominal arguments in slot 12 and
-// the constructor descriptor (or 0) in 13.
-fn record_argument() -> unit needs { native, args, stdout } {
-    let d = find_fn(f(2));
-    if d != 0 {
-        let base = range_signature(d) / 281474976710656;
-        let index = add(base, f(12));
-        require(base != 0 && index <= cell(98) && getn(539000, index) == cell(9), "record argument mismatch", sub(pos(f(2)), 10000))
-    };
-    let width = type_width(cell(9));
-    save(12, add(f(12), 1));
-    push_fields(width)
+// Slot 14 holds the resolved function, 13 the record constructor, and
+// 12 the next exact type in the side table. Only a 7 digit consumes one.
+// Look up the parameter before parsing its argument so ok/err have context.
+fn argument_expr() -> unit needs { native, args, stdout } {
+    let d = f(14);
+    let expected = if f(12) != 0 && f(4) < (getn(d, 5) & 255) {
+        let after = sub(getn(d, 5) & 255, add(f(4), 1));
+        let sig = fold i in range(after) with digits = getn(d, 2) { digits / 10 };
+        if sig % 10 == 7 { getn(539000, f(12)) } else { 0 }
+    } else { 0 };
+    save(11, expected);
+    expr(1, expected)
+}
+
+fn begin_call(t: u64) -> unit needs { native, args, stdout } {
+    let record_type = if cell(97) == 0 { 0 } else { record_find(t) };
+    let d = if record_type == 0 { find_fn(t) } else { 0 };
+    if d == 0 && record_type == 0 && cell(96) == 0 && !is_at(t, "print") && !is_at(t, "write") {
+        // A forward call needs the signature even for its first argument.
+        request_order()
+    } else {
+        must(!is_enum(record_type), "expected qualified variant");
+        save(2, t);
+        save(3, 0);
+        save(4, 0);
+        save(12, if cell(98) == 0 || d == 0 { 0 } else { range_signature(d) / 281474976710656 });
+        save(13, record_type);
+        save(14, d);
+        if eat(")") { invoke() } else {
+            save(7, pc());
+            state(6);
+            argument_expr()
+        }
+    }
 }
 
 fn constructor_argument(d: u64) -> unit needs { native, args, stdout } {
@@ -2648,12 +2817,12 @@ fn constructor_argument(d: u64) -> unit needs { native, args, stdout } {
 
 fn argument() -> unit needs { native, args, stdout } {
     must(f(4) < 16 && cell(9) != 4 && cell(9) < 1730000, "invalid argument");
-    if cell(97) != 0 && f(13) != 0 {
+    if f(13) != 0 {
         constructor_argument(f(13))
     };
-    if cell(72) != 0 && (cell(97) == 0 || f(13) == 0) {
+    if cell(72) != 0 && f(13) == 0 {
         if f(4) == 0 {
-            let d = find_fn(f(2));
+            let d = f(14);
             let ranges = if d == 0 { 0 } else { range_signature(d) };
             save(9, ranges & 65535);
             save(10, (ranges / 65536) & 65535)
@@ -2668,16 +2837,23 @@ fn argument() -> unit needs { native, args, stdout } {
         };
         save(9, f(9) / 2)
     };
-    if cell(9) > 6 { record_argument() };
+    let nominal = cell(9) > 6 && cell(9) != 9;
+    if f(11) != 0 || nominal {
+        require(f(11) == cell(9), if is_result(f(11)) || is_result(cell(9)) {
+            "result argument mismatch"
+        } else { "record argument mismatch" }, sub(pos(f(2)), 10000));
+        save(12, add(f(12), 1));
+        push_fields(type_width(cell(9)))
+    };
     if cell(9) == 5 { stack_field(1, true) };
     if f(4) == 0 { save(5, cell(18)); save(8, cell(17)) };
-    save(3, add(mul(f(3), 10), if cell(9) > 6 { 7 } else { cell(9) }));
+    save(3, add(mul(f(3), 10), if nominal { 7 } else { cell(9) }));
     save(4, add(f(4), 1));
     if eat(",") && !at_word(")") {
         save(6, cursor());
         save(7, pc());
         push_value();
-        expr(1)
+        argument_expr()
     } else {
         need(")");
         invoke()
@@ -2722,28 +2898,13 @@ fn simple(t: u64) -> unit needs { native, args, stdout } {
                     save(3, variant_index(d));
                     need("(");
                     state(55);
-                    expr(1)
+                    expr(1, 0)
                 } else { if special(t) {
                     need("(");
                     special_call(t)
                 } else {
                     if eat("(") {
-                        save(2, t);
-                        save(3, 0);
-                        save(4, 0);
-                        if cell(97) != 0 {
-                            save(12, 0);
-                            save(13, record_find(t));
-                            must(!is_enum(f(13)), "expected qualified variant")
-                        };
-                        if eat(")") {
-                            invoke()
-                        } else {
-                            // The first argument starts here. A comma advances slot 7.
-                            save(7, pc());
-                            state(6);
-                            expr(1)
-                        }
+                        begin_call(t)
                     } else {
                         let v = lookup(t);
                         require(v != 0, "unknown binding", sub(pos(t), 10000));
@@ -2754,7 +2915,7 @@ fn simple(t: u64) -> unit needs { native, args, stdout } {
                         // still has the value in rax/x0. Match the token too,
                         // as loop condition entry can share the same PC.
                         let ty = getn(v, 1);
-                        if ty == 5 || is_record(ty) {
+                        if is_product(ty) {
                             load_product(cell(49), ty)
                         } else {
                             if t != cell(56) || cell(49) != cell(57) { local(cell(49), false) }
@@ -2773,11 +2934,11 @@ fn prefix() -> unit needs { native, args, stdout } {
     state(2);
     if eat("!") {
         state(4);
-        expr(10)
+        expr(10, 0)
     } else {
         if eat("(") {
             state(5);
-            expr(1)
+            expr(1, f(15))
         } else {
             if at_word("if") || at_word("while") {
                 // Expressions start after the executable header. A nonzero
@@ -2791,7 +2952,7 @@ fn prefix() -> unit needs { native, args, stdout } {
                 save(12, cursor());
                 save(2, 0); // A direct comparison may supply its own false branch.
                 state(7);
-                expr(1)
+                expr(1, 0)
             } else {
                 if at_word("for") || at_word("fold") {
                     let accum = eat("fold");
@@ -2809,11 +2970,11 @@ fn prefix() -> unit needs { native, args, stdout } {
                     need("range");
                     need("(");
                     state(20);
-                    expr(1)
+                    expr(1, 0)
                 } else {
                     if eat("match") {
                         state(52);
-                        expr(1)
+                        expr(1, 0)
                     } else {
                         simple(cursor())
                     }
@@ -2889,7 +3050,7 @@ fn conditional(s: u64) -> unit needs { native, args, stdout } {
         comparison_guard();
         if f(2) == 0 { save(2, condition(false)) };
         state(8);
-        block()
+        block(f(15))
     } else {
         // Restore the exact outer proof after each arm, including loops.
         if f(12) != 0 { guard_arm(true, f(5), f(6)) };
@@ -2908,7 +3069,7 @@ fn conditional(s: u64) -> unit needs { native, args, stdout } {
                     save(4, branch(false));
                     resolve(f(2));
                     state(9);
-                    block()
+                    block(f(15))
                 } else {
                     must(cell(9) == 4, "missing else");
                     resolve(f(2));
@@ -2924,27 +3085,39 @@ fn conditional(s: u64) -> unit needs { native, args, stdout } {
     }
 }
 
-// Slot 6 holds the current try token. Slot 7 is the first error jump
-// in this block. Later errors take that same jump with the tag intact.
+// Slot 6 holds the current try token. Slots 7..9 remember the first
+// error jump in this block, its exact error type and the source offset.
+// Check every exit, including the block's final expression.
 fn try_binding() -> unit needs { native, args, stdout } {
-    require(cell(9) == 5, "try expects result", sub(pos(f(6)), 10000));
+    let at = sub(pos(f(6)), 10000);
+    require(is_result(cell(9)), "try expects result", at);
+    let error = payload_type(cell(9), false);
     let site = skip_tag(true);
     if f(7) == 0 {
+        save(9, at);
+        save(8, error);
         save(7, site)
     } else {
+        require(error == f(8), "try error type mismatch", at);
         // A64 patches the entire branch. On x64 the opcode precedes
         // the patched displacement by one byte.
         link(site, if arm() { f(7) } else { sub(f(7), 1) }, false)
     };
-    set(9, 1)
+    let success = payload_type(cell(9), true);
+    shift_payload(success, false);
+    set(9, success)
 }
 
 fn end_block() -> unit needs { native, args, stdout } {
+    // Type 9 is a read-only slice confined to the block. No block can
+    // yield it, including a function body, branch arm or loop back edge.
+    must(cell(9) != 9, "borrowed slice escapes block");
     if f(7) != 0 {
-        must(cell(9) == 5, "block containing try must return result");
+        must(is_result(cell(9)), "block containing try must return result");
+        require(payload_type(cell(9), false) == f(8), "try error type mismatch", f(9));
         resolve(f(7));
         // An early error may lie outside the final expression's range.
-        result_type(5)
+        result_type(cell(9))
     };
     need("}");
     set(7, f(1));
@@ -2957,41 +3130,54 @@ fn statements(s: u64) -> unit needs { native, args, stdout } {
             result_type(4);
             end_block()
         } else {
-            if eat("let") {
+            let plain = eat("let");
+            if plain || borrow_marker() {
+                if !plain { inc(5) };
                 let adjacent = sub(cursor(), 1) == cell(56);
                 save(2, ident());
                 save(3, if eat(":") {
-                    let declared = typename();
+                    let declared = annotation(true);
                     save(4, cell(70));
                     save(5, cell(71));
                     declared
                 } else {
+                    need("=");
                     0
                 });
-                need("=");
+                if !plain {
+                    require(f(3) == 0 || f(3) == 6, "borrow requires slice", sub(pos(f(2)), 10000));
+                    save(3, 9)
+                };
                 save(6, if at_word("try") {
+                    must(f(3) != 9, "borrow requires slice");
                     must(f(3) == 0, "try binding cannot have a type annotation");
                     ident()
                 } else {
                     0
                 });
                 if adjacent { set(56, cursor()) };
-                state(11)
+                state(11);
+                expr(1, f(3))
             } else {
-                state(12)
-            };
-            expr(1)
+                state(12);
+                expr(1, f(15))
+            }
         }
     } else {
         if s == 11 {
             if f(6) != 0 { try_binding() };
-            must(f(3) == 0 || f(3) == cell(9), "binding type mismatch");
+            if f(3) == 9 {
+                require(cell(9) == 6 || cell(9) == 9, "borrow requires slice", sub(pos(f(2)), 10000));
+                set(9, 9)
+            };
+            // An annotation may check the slice type but cannot erase a loan.
+            must(f(3) == 0 || f(3) == cell(9) || (f(3) == 6 && cell(9) == 9), "binding type mismatch");
             require(f(3) != 1 || fits_bounds(f(4), f(5)), "binding outside declared range", sub(pos(f(2)), 10000));
             let slot = cell(7);
             bind(f(2), cell(9), slot);
             put(variable(slot), 3, cell(17));
             put(variable(slot), 4, cell(18));
-            if cell(9) == 5 || is_record(cell(9)) {
+            if is_product(cell(9)) {
                 reserve_fields(cell(9));
                 store_product(slot, cell(9))
             } else {
@@ -3021,10 +3207,11 @@ fn loop_start() -> unit needs { native, args, stdout } {
     bind(0, 1, add(index, 1));
     if f(4) == 1 {
         // Preserve the entire value across both the empty and back edges.
-        must(cell(9) == 1 || cell(9) == 2 || cell(9) == 5 || cell(9) == 6 || is_record(cell(9)), "invalid accumulator");
+        must(cell(9) != 9, "cannot fold borrowed slice");
+        must(cell(9) == 1 || cell(9) == 2 || cell(9) == 6 || is_product(cell(9)), "invalid accumulator");
         save(8, cell(9));
         bind(f(5), cell(9), add(index, 2));
-        if cell(9) == 5 || is_record(cell(9)) {
+        if is_product(cell(9)) {
             reserve_fields(cell(9));
             store_product(add(index, 2), cell(9))
         } else { local(add(index, 2), true) }
@@ -3037,7 +3224,7 @@ fn loop_start() -> unit needs { native, args, stdout } {
     save(7, condition(false));
     save(6, pc());
     state(22);
-    block()
+    block(if f(4) == 1 { f(8) } else { 4 })
 }
 
 fn loops(s: u64) -> unit needs { native, args, stdout } {
@@ -3059,7 +3246,7 @@ fn loops(s: u64) -> unit needs { native, args, stdout } {
             bind(0, 1, index);
             bind(0, 1, add(index, 1));
             state(21);
-            expr(1)
+            expr(1, f(15))
         } else {
             loop_start()
         }
@@ -3070,7 +3257,7 @@ fn loops(s: u64) -> unit needs { native, args, stdout } {
         } else {
             if f(4) == 1 {
                 must(cell(9) == f(8), "fold type changed");
-                if cell(9) == 5 || is_record(cell(9)) {
+                if is_product(cell(9)) {
                     store_product(add(index, 2), cell(9))
                 } else { local(add(index, 2), true) }
             } else {
@@ -3093,7 +3280,7 @@ fn loops(s: u64) -> unit needs { native, args, stdout } {
             };
             resolve(f(7));
             if f(4) == 1 {
-                if cell(9) == 5 || is_record(cell(9)) {
+                if is_product(cell(9)) {
                     load_product(add(index, 2), cell(9))
                 } else { local(add(index, 2), false) }
             };
@@ -3161,9 +3348,9 @@ fn step() -> unit needs { native, args, stdout } {
 // Every link points to an earlier descriptor or zero. Check the whole chain
 // for duplicates, but stop at the compiled prefix when looking for edges.
 fn graph_lookup(name: u64, bucket: u64, first: u64) -> u64 needs { native } {
-    set(92, getn(bucket, 1));
+    let head = put_cell(92, cell(wrap_add(bucket, 1)));
     while cell(92) >= first && !same(cell(cell(92)), name) {
-        set(92, getn(cell(92), 6))
+        let next = put_cell(92, cell(wrap_add(cell(92), 6)));
     };
     if cell(92) >= first { cell(92) } else { 0 }
 }
@@ -3188,17 +3375,18 @@ fn discover_header(t: u64) -> unit needs { native, args, stdout } {
         if graph_lookup(name, bucket, fnbase(0)) != 0 { stop("duplicate function", offset()) };
         if cell(6) >= 16384 { stop("too many functions", offset()) };
         let d = fnbase(cell(6));
-        set(d, name);
-        set(wrap_add(d, 1), t);
-        set(wrap_add(d, 2), bucket);
-        set(wrap_add(d, 3), 0);
-        set(wrap_add(d, 4), 0);
-        set(wrap_add(d, 5), 0);
-        set(wrap_add(d, 6), cell(wrap_add(bucket, 1)));
-        set(wrap_add(bucket, 1), d);
-        inc(6);
-        set(wrap_add(1950000, token_byte(name, 0)), 1);
-        set(90, d)
+        // Use inline cell operations in the per-function indexing and DFS loops.
+        let named = put_cell(d, name);
+        let start = put_cell(wrap_add(d, 1), t);
+        let indexed = put_cell(wrap_add(d, 2), bucket);
+        let body = put_cell(wrap_add(d, 3), 0);
+        let parent = put_cell(wrap_add(d, 4), 0);
+        let mark = put_cell(wrap_add(d, 5), 0);
+        let linked = put_cell(wrap_add(d, 6), cell(wrap_add(bucket, 1)));
+        let head = put_cell(wrap_add(bucket, 1), d);
+        let count = put_cell(6, wrap_add(cell(6), 1));
+        let marked = put_cell(wrap_add(1950000, token_byte(name, 0)), 1);
+        let active = put_cell(90, d);
     }
 }
 
@@ -3221,19 +3409,20 @@ fn index_functions(first: u64, limit: u64) -> unit needs { native, args, stdout 
                 if (raw & 67108863) == 33554433 {
                     let ch = packed_get(raw / 67108864);
                     if ch == 123 {
-                        if cell(91) == 0 && !is_at(sub(t, 1), "needs") {
-                            put(cell(90), 3, add(t, 1))
+                        if cell(91) == 0 && !is_at(wrap_sub(t, 1), "needs") {
+                            let body = put_cell(wrap_add(cell(90), 3), wrap_add(t, 1));
                         };
-                        inc(91)
+                        let opened = put_cell(91, wrap_add(cell(91), 1));
                     };
                     if ch == 125 {
-                        if cell(91) == 0 { stop("unexpected closing brace", sub(pos(t), 10000)) };
-                        dec(91);
-                        if cell(91) == 0 && getn(cell(90), 3) != 0 {
+                        if cell(91) == 0 { stop("unexpected closing brace", wrap_sub(pos(t), 10000)) };
+                        let closed = put_cell(91, wrap_sub(cell(91), 1));
+                        if cell(91) == 0 && cell(wrap_add(cell(90), 3)) != 0 {
                             let d = cell(90);
                             // Pack the original token bounds once for the order vector.
-                            put(d, 1, getn(d, 1) | mul(add(t, 1), 2097152));
-                            set(90, 0)
+                            let bounds = cell(wrap_add(d, 1)) | wrap_mul(wrap_add(t, 1), 2097152);
+                            let packed = put_cell(wrap_add(d, 1), bounds);
+                            let finished = put_cell(90, 0);
                         }
                     }
                 }
@@ -3247,12 +3436,12 @@ fn index_functions(first: u64, limit: u64) -> unit needs { native, args, stdout 
 // in the idle template decoder scratch area to distinguish a chained handler
 // from a local of the same name in the final argument of an ordinary call.
 fn call_dependency(t: u64, first: u64) -> u64 needs { native } {
-    let entry = cell(token(t));
+    let entry = cell(wrap_add(550000, t));
     let ch = packed_get(entry / 67108864);
     // No paired operator begins with a parenthesis or comma.
     if ch == 40 {
-        let head = sub(t, 1);
-        let c = token_byte(head, 0);
+        let head = wrap_sub(t, 1);
+        let c = packed_get(cell(wrap_add(550000, head)) / 67108864);
         let chain = (c == 97 && is_at(head, "and_then")) || (c == 114 && is_at(head, "recover"));
         // Outside a chain every stack bit would be zero. Only track
         // nesting from the first and_then or recover until it closes.
@@ -3268,14 +3457,15 @@ fn call_dependency(t: u64, first: u64) -> u64 needs { native } {
         set(slot, cell(slot) / 2)
     };
     if ((entry / 8388608) & 7) == 1 && cell(wrap_add(1950000, ch)) != 0 {
-        let prev = sub(t, 1);
-        let next = token_byte(add(t, 1), 0);
-        let direct = next == 40 && token_byte(prev, 0) != 46 && !is_at(t, "if") && !is_at(t, "while") &&
+        let prev = wrap_sub(t, 1);
+        let before = packed_get(cell(wrap_add(550000, prev)) / 67108864);
+        let next = packed_get(cell(wrap_add(550001, t)) / 67108864);
+        let direct = next == 40 && before != 46 && !is_at(t, "if") && !is_at(t, "while") &&
             !(is_at(t, "range") && is_at(prev, "in")) &&
-            !(is_at(t, "try") && is_at(prev, "=") && is_at(sub(t, 3), "let"));
-        if direct || (token_byte(prev, 0) == 40 && is_at(sub(t, 2), "defer")) ||
-            (cell(93) != 0 && next == 41 && token_byte(prev, 0) == 44 &&
-                (getn(1930000, sub(cell(93), 1) / 64) & 1) != 0) {
+            !(is_at(t, "try") && is_at(prev, "=") && is_at(wrap_sub(t, 3), "let"));
+        if direct || (before == 40 && is_at(wrap_sub(t, 2), "defer")) ||
+            (cell(93) != 0 && next == 41 && before == 44 &&
+                (getn(1930000, wrap_sub(cell(93), 1) / 64) & 1) != 0) {
             graph_lookup(t, name_bucket(t), first)
         } else { 0 }
     } else { 0 }
@@ -3291,10 +3481,10 @@ fn order_functions(first: u64, limit: u64) -> unit needs { native, args, stdout 
     let n = sub(cell(6), prefix);
     let initial = fnbase(prefix);
     for i in range(n) {
-        let root = fnbase(add(prefix, i));
-        if getn(root, 5) == 0 {
-            put(root, 5, 1);
-            set(90, root)
+        let root = fnbase(wrap_add(prefix, i));
+        if cell(wrap_add(root, 5)) == 0 {
+            let marked = put_cell(wrap_add(root, 5), 1);
+            let started = put_cell(90, root);
         };
         while cell(90) != 0 {
             let d = cell(90);
@@ -3304,29 +3494,31 @@ fn order_functions(first: u64, limit: u64) -> unit needs { native, args, stdout 
                 let advanced = put_cell(wrap_add(d, 3), wrap_add(t, 1));
                 let next = call_dependency(t, initial);
                 if next != 0 {
-                    let mark = getn(next, 5);
-                    if mark == 1 { stop("recursive call cycle", sub(pos(t), 10000)) };
+                    let mark = cell(wrap_add(next, 5));
+                    if mark == 1 { stop("recursive call cycle", wrap_sub(pos(t), 10000)) };
                     if mark == 0 {
-                        put(next, 4, d);
-                        put(next, 5, 1);
-                        set(90, next)
+                        let parent = put_cell(wrap_add(next, 4), d);
+                        let marked = put_cell(wrap_add(next, 5), 1);
+                        let entered = put_cell(90, next);
                     }
                 }
             } else {
-                put(d, 5, 2);
-                put(4160000, cell(94), bounds);
-                inc(94);
-                set(90, getn(d, 4))
+                let visited = put_cell(wrap_add(d, 5), 2);
+                let ordered = put_cell(wrap_add(4160000, cell(94)), bounds);
+                let count = put_cell(94, wrap_add(cell(94), 1));
+                let resumed = put_cell(90, cell(wrap_add(d, 4)));
             }
         }
     };
     must(cell(94) == n, "incomplete function order");
     // Pop in reverse registration order to restore the original chains.
+    let last = wrap_sub(cell(6), 1);
     for i in range(n) {
-        dec(6);
-        let d = fnbase(cell(6));
-        put(getn(d, 2), 1, getn(d, 6))
-    }
+        let d = fnbase(wrap_sub(last, i));
+        let bucket = cell(wrap_add(d, 2));
+        let restored = put_cell(wrap_add(bucket, 1), cell(wrap_add(d, 6)));
+    };
+    set(6, prefix)
 }
 
 fn compile_body(limit: u64) -> unit needs { native, args, stdout } {

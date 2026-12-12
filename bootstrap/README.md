@@ -114,6 +114,16 @@ The self-build requires only a seed, Oil source and a Linux kernel.
   arms of `if` and `match`, and the exclusive limit of a range. A fold's
   changing accumulator has no implied bound from its initial value. Use
   explicit wrap or saturating operations where range proofs are unavailable.
+* [Typed results](tests/typed/) such as `result<Point, ParseError>` let a
+  parser return a record or a named error. A `try` binding propagates the
+  exact error type within its block. Each payload can hold up to seven
+  words. Bare `result` means `result<u64, u64>`. General user-defined
+  generics are still unsupported.
+* [Read-only borrows](tests/borrows/) use `borrow data = buffer;` or
+  `fn size(borrow data: slice) -> u64 { slice_len(data) }`. The checker
+  follows aliases and subslices and rejects writes or escapes through
+  the loan. Separate mutable aliases and direct workspace writes remain
+  possible. This check does not enforce exclusivity.
 * [Inclusive ranges](tests/ranges/) such as `u64[1..=100]` restrict parameters,
   returns and local bindings. Direct integer comparisons narrow the range
   in the two branches. A program may have up to 8,192 restricted parameter
@@ -141,8 +151,9 @@ The self-build requires only a seed, Oil source and a Linux kernel.
   model code shares the token, function and image budgets. Each limit is
   checked independently before creating the destination.
 * Functions accept up to 16 parameter words and 64 live slots. Record
-  fields each take a word. An enum takes two. A result takes one parameter
-  word plus a separate tag, and occupies two live slots. For example,
+  fields each take a word. An enum takes two. A numeric result takes one parameter
+  word plus a separate tag, and occupies two live slots. Typed results
+  reserve the larger payload width plus one tag slot. For example,
   32 simultaneous results fill a function's local storage. A 33rd result
   reports `too many local slots (limit 64)` at its name. Reusing a live
   name reports `shadowed binding` with JSON code `name`.
@@ -158,8 +169,8 @@ The self-build requires only a seed, Oil source and a Linux kernel.
   Both backends share the parser, checker and code layout. They use distinct
   calling conventions, branch encodings and Linux syscall numbers. The separate
   [Windows](targets/windows), [macOS](targets/macos) and [Wasm](targets/wasm)
-  generators support smaller subsets. The compiler itself runs on Linux
-  x64 and ARM64.
+  generators support smaller subsets. Linux x64, Linux ARM64 and Apple silicon
+  can rebuild their own compilers.
 * This is the self-hosting subset of Oil. The original toolchain still
   supplies native extensions, a web playground, evaluator, agent server
   and an additional Wasm target. The general CLI
@@ -566,8 +577,8 @@ through a power loss. See the [notes store](examples/notes/storage.oil).
 
 ## Local streams and time
 
-Both Linux targets support one blocking stream, one nonblocking accepted
-stream and one listener per process. Choose a Unix-domain socket or an IPv4
+Both Linux targets support one blocking stream, up to 16 nonblocking accepted
+streams and one listener per process. Choose a Unix-domain socket or an IPv4
 loopback listener. These functions return `result`.
 Match `ok(value)` or `err(errno)` with positive Linux error numbers. The
 pathname has type `bytes` and the other arguments and payloads are `u64`.
@@ -583,6 +594,7 @@ pathname has type `bytes` and the other arguments and payloads are `u64`.
 | `local_read(handle, start, count)` | `local, native` | Bytes read, or zero at EOF. Each received byte replaces one cell. |
 | `local_write(handle, start, count)` | `local, native` | Bytes sent from the low byte of each cell, including zeros |
 | `local_wait(handle, timeout_ms)` | `local` | 1 on input, hangup or socket error, 0 on timeout |
+| `local_poll(start, count, timeout_ms)` | `native, local` | Number of ready entries in a [table of 1–18 handle and event triples](lib/reactor/#linux-stream-primitives) |
 | `local_close(handle)` | `local` | 0. The handle is invalidated even if the kernel reports a close error. |
 | `unix_ms()` | `clock` | Whole milliseconds since the Unix epoch, subject to wall-clock adjustments |
 | `monotonic_ms()` | `clock` | Whole milliseconds from the monotonic clock for measuring intervals |
@@ -600,9 +612,10 @@ Stale handles return `err(9)` even after reconnecting. The client supplies
 any protocol and authentication.
 
 `local_connect` and `local_accept` share the blocking slot. Use
-`local_try_accept(listener: u64) -> result needs { local }` for a second
-client while a display connection is open. A request for an occupied slot
-returns `err(16)`. Each call sets the private listener's mode before
+`local_try_accept(listener: u64) -> result needs { local }` to accept clients
+while a display connection is open. If all 16 slots are busy it returns
+`err(16)` and leaves the next client queued. See the [eight-client echo
+server](examples/multiplex/) for round-robin scheduling and backpressure. Each call sets the private listener's mode before
 [accepting](https://man7.org/linux/man-pages/man2/accept.2.html).
 The accepted streams keep their own modes. Closing a listener leaves
 the streams usable. For the nonblocking handle, `local_read` and

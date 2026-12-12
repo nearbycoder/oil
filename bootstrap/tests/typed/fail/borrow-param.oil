@@ -1,0 +1,2 @@
+fn take(borrow value: result<slice, bool>) -> unit {}
+fn main() -> unit {}

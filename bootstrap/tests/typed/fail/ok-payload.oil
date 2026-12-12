@@ -1,0 +1,5 @@
+fn enabled() -> result<bool, u64> {
+    ok(1)
+}
+
+fn main() -> unit {}

@@ -30,10 +30,18 @@ fn assert_equal(a: u64, b: u64) -> unit needs { native } {
 
 fn main() -> unit needs { local, clock, native, args, stdout } {
     expect_error(local_read(0, 0, 1), 9);
+    // No listener page has ever been allocated in this process.
+    let bogus = put_cell(0, 8589934593);
+    let input = put_cell(1, 1);
+    expect_error(local_poll(0, 1, 0), 9);
     expect_error(local_connect(""), 22);
     expect_error(local_connect(arg(1)), 36);
     expect_error(local_connect(arg(2)), 2);
     let s = expect_value(local_connect(arg(0)));
+    let stream = put_cell(0, s);
+    let output = put_cell(1, 4);
+    assert_equal(expect_value(local_poll(0, 1, 0)), 1);
+    assert_equal(cell(2), 4);
     expect_error(local_connect(arg(0)), 16);
     expect_error(local_wait(s, 60001), 22);
     expect_error(local_read(s, 0, 0), 22);
@@ -63,10 +71,15 @@ fn main() -> unit needs { local, clock, native, args, stdout } {
     assert_equal(expect_value(local_write(s, 4194300, 3)), 3);
     assert_equal(expect_value(local_wait(s, 2000)), 1);
     assert_equal(expect_value(local_read(s, 0, 4096)), 0);
+    let handle = put_cell(0, s);
+    let events = put_cell(1, 1);
+    assert_equal(expect_value(local_poll(0, 1, 0)), 1);
+    assert_equal(cell(2) & 16, 16);
     expect_error(local_write(s, 0, 1), 32);
     assert_equal(expect_value(local_close(s)), 0);
     expect_error(local_close(s), 9);
     let next = expect_value(local_connect(arg(0)));
+    expect_error(local_poll(0, 1, 0), 9);
     expect_error(local_close(s), 9);
     expect_error(local_write(s, 0, 1), 9);
     expect_error(local_wait(s, 0), 9);

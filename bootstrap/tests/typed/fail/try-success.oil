@@ -1,0 +1,6 @@
+fn forward(input: result<bool, bytes>) -> result<u64, bytes> {
+    let value = try input;
+    ok(value)
+}
+
+fn main() -> unit {}

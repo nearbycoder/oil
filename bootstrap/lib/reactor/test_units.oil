@@ -28,7 +28,15 @@ fn test_storage() -> unit needs { native } {
     reject(reactor_cells(18446744073709551615, 1), 22);
     reject(reactor_cells(0, 0), 22);
     reject(reactor_cells(0, 699048), 22);
-    reject(reactor_cells(0, 18446744073709551615), 22)
+    reject(reactor_cells(0, 18446744073709551615), 22);
+    expect(reactor_multi_cells(0, 1, 1), 42);
+    expect(reactor_multi_cells(262129, 1, 16), 4194301);
+    reject(reactor_multi_cells(262130, 1, 16), 22);
+    reject(reactor_multi_cells(0, 1, 0), 22);
+    reject(reactor_multi_cells(0, 1, 17), 22);
+    reject(reactor_multi_cells(0, 0, 2), 22);
+    reject(reactor_multi_cells(18446744073709551615, 1, 16), 22);
+    reject(reactor_multi_cells(0, 1, 18446744073709551615), 22)
 }
 
 fn test_turns() -> unit needs { native } {

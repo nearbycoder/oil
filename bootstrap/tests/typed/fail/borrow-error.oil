@@ -1,0 +1,6 @@
+fn escape() -> result<bool, slice> {
+    borrow data = packed_slice(8, 1);
+    let alias: slice = data;
+    err(alias)
+}
+fn main() -> unit {}

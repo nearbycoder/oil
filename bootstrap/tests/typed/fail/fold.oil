@@ -1,0 +1,5 @@
+fn main() -> unit {
+    let start: result<bool, u64> = ok(true);
+    let next: result<bool, bytes> = ok(false);
+    let final = fold i in range(2) with state = start { next };
+}

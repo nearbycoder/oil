@@ -1,0 +1,8 @@
+record ReadError(code: u64);
+record WriteError(code: u64);
+
+fn read() -> result<u64, ReadError> {
+    err(WriteError(5))
+}
+
+fn main() -> unit {}

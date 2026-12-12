@@ -124,6 +124,84 @@ fn shutdown_active(r: u64, path: bytes) -> u64 needs { native, local, clock } {
     sleeper
 }
 
+// Leave the first peer's body in the kernel while the second client
+// borrows a frame. Cancelling the first must not invalidate that borrow.
+fn cancel_other(path: bytes) -> unit needs { native, local, clock } {
+    let listener = value(local_listen(path));
+    let start = wrap_sub(4194304, value(reactor_multi_cells(32, 1, 2)));
+    reject(reactor_start_multi(wrap_add(start, 1), listener, 32, 5000, 1, 2), 22);
+    let guard = put_cell(wrap_sub(start, 1), 77);
+    let r = value(reactor_start_multi(start, listener, 32, 5000, 1, 2));
+    reject(reactor_cancel(r, listener), 116);
+    let a = connect_peer(r, path);
+    let first = reactor_peer(r);
+    for i in range(5) { let saved = put_cell(i, if i < 3 { 0 } else { 1 }); };
+    expect(value(local_write(a, 0, 5)), 5);
+    expect(value(local_close(a)), 0);
+
+    let b = connect_peer(r, path);
+    let second = reactor_peer(r);
+    let empty = put_cell(3, 0);
+    expect(value(local_write(b, 0, 4)), 4);
+    expect(value(reactor_step(r, 0)), 0);
+    expect(reactor_peer(r), first);
+    expect(value(reactor_step(r, 0)), 2);
+    expect(reactor_peer(r), second);
+    let borrowed = reactor_data(r);
+    let changed = put_cell(borrowed, 254);
+    expect(value(reactor_cancel(r, first)), 1);
+    expect(reactor_reason(r), 125);
+    reject(local_wait(first, 0), 9);
+    reject(reactor_cancel(r, first), 116);
+    expect(reactor_peer(r), second);
+    expect(reactor_data(r), borrowed);
+    expect(value(reactor_reply(r, 1)), 1);
+    expect(value(reactor_step(r, 0)), 3);
+    expect(receive(b, 5), 5);
+    expect(cell(3), 1);
+    expect(cell(4), 254);
+    expect(value(local_close(b)), 0);
+
+    let c = connect_peer(r, path);
+    let third = reactor_peer(r);
+    reject(reactor_cancel(r, first), 116);
+    expect(value(reactor_step(r, 0)), 4);
+    expect(reactor_closed_peer(r), second);
+    expect(reactor_reason(r), 0);
+    reject(reactor_cancel(r, second), 116);
+    expect(value(reactor_cancel(r, third)), 1);
+    expect(receive(c, 1), 0);
+    expect(value(local_close(c)), 0);
+    expect(value(reactor_shutdown(r)), 0);
+    expect(cell(wrap_sub(start, 1)), guard)
+}
+
+// All slots are occupied, even though the test clients sent EOF. Force
+// the first close to fail and check every later peer and task was released.
+fn shutdown_many(path: bytes) -> unit needs { native, local, clock } {
+    let listener = value(local_listen(path));
+    let r = value(reactor_start_multi(1024, listener, 0, 5000, 1, 16));
+    for i in range(16) {
+        let client = connect_peer(r, path);
+        let saved = put_cell(i, reactor_peer(r));
+        expect(value(local_close(client)), 0)
+    };
+    let group = reactor_tasks(r);
+    let worker = value(task_spawn(group, 0));
+    expect(value(local_close(cell(0))), 0);
+    reject(reactor_shutdown(r), 9);
+    for i in range(16) { reject(local_wait(cell(i), 0), 9) };
+    reject(local_wait(listener, 0), 9);
+    expect(value(task_count(group)), 0);
+    reject(task_join(group, worker), 116);
+    let next = value(reactor_start_multi(r, value(local_listen(path)), 0, 5000, 1, 16));
+    let fresh = connect_peer(next, path);
+    for i in range(16) { reject(reactor_cancel(next, cell(i)), 116) };
+    expect(value(reactor_shutdown(next)), 0);
+    expect(receive(fresh, 1), 0);
+    expect(value(local_close(fresh)), 0)
+}
+
 fn main() -> unit needs { native, args, local, clock } {
     let path = arg(0);
     let listener = value(local_listen(path));
@@ -147,5 +225,7 @@ fn main() -> unit needs { native, args, local, clock } {
     let fresh = value(task_spawn(g, 10));
     expect(previous & 4194303, fresh & 4194303);
     reject(task_cancel(g, previous, 125), 116);
-    expect(value(reactor_shutdown(next)), 0)
+    expect(value(reactor_shutdown(next)), 0);
+    cancel_other(path);
+    shutdown_many(path)
 }

@@ -1,0 +1,5 @@
+fn main() -> unit {
+    let a: result<bool, u64> = ok(true);
+    let b: result<bytes, u64> = err(5);
+    let chosen = if true { a } else { b };
+}

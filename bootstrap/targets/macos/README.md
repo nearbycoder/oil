@@ -59,6 +59,12 @@ Mach-O image. Success returns 0 and errors return 2.
 
 ## Source subset
 
+The shared frontend checks [typed result payloads](../../tests/typed/)
+and [read-only slice borrows](../../tests/borrows/). For locked packages
+`file_info_at` reads up to 4,095 path bytes followed by a zero cell.
+Non-byte input and invalid spans return `err(22)`. A path exceeding the
+buffer returns Darwin `err(63)`.
+
 [Hello](hello.oil) writes text and unsigned integers. [Args](args.oil)
 prints each argument on its own line, then returns the argument count.
 [Mirror](mirror.oil) copies up to 4,096 bytes from stdin, including NULs.
@@ -88,7 +94,7 @@ returns `18446744073709551615` from a function that accepts a record.
 | `capture_begin(start, capacity)`, `capture_end()` | `native, stdout` |
 | `read_cells(start, count)` with 1 to 4,096 bytes, returning `ok(n)` or `err(errno)` | `native, stdin` |
 | `read_byte` with EOF sentinel 256 | `native, stdin` |
-| `file_info(path, start, follow)` for 16 metadata cells | `native, fs` |
+| `file_info(path, start, follow)` and `file_info_at(path_start, start, follow)` for 16 metadata cells | `native, fs` |
 | `file_read(path, start, capacity)`, `file_write_new(path, start, count)` | `native, fs` |
 | `redirect(path, mode)` | `native, fs` |
 | `redirect_input(path)` | `native, fs` |

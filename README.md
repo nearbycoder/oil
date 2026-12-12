@@ -43,6 +43,13 @@ uses the same primitives for headless rendering, PNG output and X11 windows. The
 builds only require a seed and the Linux kernel. The self-hosting subset
 and the reference toolchain currently support different features.
 
+The [project command](bootstrap/tools/oproject/) checks, builds and tests
+[a locked two-package project](bootstrap/examples/project/) offline.
+Try [typed results](bootstrap/tests/typed/) for a decoder that returns
+a point or a named error, [borrowed slices](bootstrap/tests/borrows/)
+for read-only packet inspection, or the [multi-client server](bootstrap/examples/multiplex/)
+for handling simultaneous local requests.
+
 Try [checked configuration](bootstrap/examples/checked-config/) for range proofs,
 two typed services and early error returns. The [workers example](bootstrap/examples/workers/)
 moves UTF-8 lines through a bounded channel. [opack](bootstrap/tools/opack/)

@@ -1,0 +1,6 @@
+fn accept(value: result<bool, u64>) -> unit {}
+
+fn main() -> unit {
+    let other: result<bool, bytes> = ok(true);
+    accept(other)
+}

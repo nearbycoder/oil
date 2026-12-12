@@ -1,0 +1,36 @@
+fn classify(input: result) -> result<bool, u64> {
+    let n = try input;
+    ok(n == 0)
+}
+
+fn normalize(input: result<bool, u64>) -> result {
+    let flag = try input;
+    ok(if flag { 1 } else { 0 })
+}
+
+// Mix typed and legacy results so argument order and both tags matter.
+fn report(value: result<u64, bool>, legacy: result, flag: result<bool, u64>) -> unit needs { stdout } {
+    match value {
+        ok(n) { print(n) }
+        err(retry) { print(if retry { "retry" } else { "stop" }) }
+    };
+    match legacy {
+        ok(n) { write("ok "); print(n) }
+        err(code) { write("err "); print(code) }
+    };
+    match flag {
+        ok(on) { print(if on { "on" } else { "off" }) }
+        err(code) { print(code) }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    let max = 18446744073709551615;
+    let value: result<u64, bool> = ok(max);
+    let flag: result<bool, u64> = err(max);
+    let old: result = err(max);
+    let pair: result<u64, u64> = old;
+    report(value, normalize(classify(pair)), ok(false));
+    report(err(false), ok(max), flag);
+    report(err(true), err(0), classify(ok(0)))
+}

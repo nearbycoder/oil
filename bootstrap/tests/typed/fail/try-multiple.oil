@@ -1,0 +1,7 @@
+fn combine(first: result<bool, u64>, second: result<bool, bytes>) -> result<bool, bytes> {
+    let a = try first;
+    let b = try second;
+    ok(a && b)
+}
+
+fn main() -> unit {}

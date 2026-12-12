@@ -1,0 +1,29 @@
+record InputError(code: u64, left: bool);
+
+fn switch(raw: u64, left: bool) -> result<bool, InputError> {
+    if raw <= 1 { ok(raw == 1) } else { err(InputError(raw, left)) }
+}
+
+// Either failure exits this block with the original code.
+fn indicator(left: u64, right: u64) -> result<bytes, InputError> {
+    let first = try switch(left, true);
+    let second = try switch(right, false);
+    ok(if first && second { "lit" } else { "dark" })
+}
+
+fn show(status: result<bytes, InputError>) -> unit needs { stdout } {
+    match status {
+        ok(label) { print(label) }
+        err(problem) {
+            write(if problem.left { "invalid left " } else { "invalid right " });
+            print(problem.code)
+        }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    show(indicator(1, 1));
+    show(indicator(0, 1));
+    show(indicator(7, 8));
+    show(indicator(1, 18446744073709551615))
+}

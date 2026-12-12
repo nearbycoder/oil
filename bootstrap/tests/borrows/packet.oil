@@ -1,0 +1,51 @@
+// A frame starts with a one-byte payload length and a one-byte XOR checksum.
+fn checksum(borrow data: slice) -> result needs { native } {
+    fold i in range(slice_len(data)) with state = ok(0) {
+        let sum = try state;
+        let byte = try slice_get(data, i);
+        ok(sum ^ byte)
+    }
+}
+
+fn decode(borrow frame: slice) -> result needs { native } {
+    let length = try slice_get(frame, 0);
+    let expected = try slice_get(frame, 1);
+    let payload = subslice(frame, 2, length);
+    if slice_valid(payload) {
+        borrow body = payload;
+        let actual = try checksum(body);
+        if actual == expected { ok(length) } else { err(2) }
+    } else {
+        err(1)
+    }
+}
+
+fn report(status: result) -> unit needs { stdout } {
+    match status {
+        ok(size) { write("payload bytes "); print(size) }
+        err(code) {
+            if code == 2 { print("bad checksum") } else { print("truncated") }
+        }
+    }
+}
+
+fn inspect(packet: slice) -> unit needs { native, stdout } {
+    borrow frame: slice = packet;
+    let alias: slice = frame;
+    report(decode(alias));
+    // The final byte is still in storage but outside this shorter view.
+    report(decode(subslice(alias, 0, 5)))
+}
+
+fn main() -> unit needs { native, stdout } {
+    let packet = packed_slice(0, 6);
+    let length = slice_put(packet, 0, 4);
+    let check = slice_put(packet, 1, 217);
+    let a = slice_put(packet, 2, 79);
+    let b = slice_put(packet, 3, 0);
+    let c = slice_put(packet, 4, 105);
+    let d = slice_put(packet, 5, 255);
+    inspect(packet);
+    let corrupt = slice_put(packet, 5, 254);
+    report(decode(packet))
+}

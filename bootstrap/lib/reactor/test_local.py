@@ -36,10 +36,10 @@ def marker(proc, line):
 
 
 @contextmanager
-def server(command, requests, *, replaced=False):
+def server(command, requests, *, replaced=False, deadline_ms=DEADLINE_MS):
     with tempfile.TemporaryDirectory(dir="/tmp") as folder:
         path = Path(folder) / "echo.sock"
-        args = [*command, path, str(requests), str(DEADLINE_MS)]
+        args = [*command, path, str(requests), str(deadline_ms)]
         with subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, bufsize=0) as proc:
             try:
@@ -82,7 +82,7 @@ def drain(sock, expected, partial=False):
 
 def lifecycle(command):
     with server(command, 4) as (path, proc):
-        # Only one accepted nonblocking stream fits. The second peer can
+        # This example uses the one-peer API. The second peer can
         # queue a request but must wait for the stalled reader's deadline.
         start = time.monotonic()
         with peer(path) as stalled, peer(path) as queued:

@@ -1,13 +1,18 @@
-// One reactor owns the listener and the runtime's one nonblocking slot.
-// Header: marker, listener, peer, payload limit, transaction budget,
-// deadline, bytes read, phase, last reason, writer, retry tick, wait side.
-// The scheduler follows, then the writer and its shared wire buffer.
-fn reactor_cells(limit: u64, slots: u64) -> result {
+// Header: marker, listener, transaction budget, peer capacity, last
+// reason, current index, poll table. The scheduler follows the header.
+// Each slot owns one poll triple plus a deadline, wire count and writer.
+// The reader borrows that writer's wire buffer until a reply is queued.
+fn reactor_multi_cells(limit: u64, slots: u64, peers: u64) -> result {
     let schedule = try reactor_schedule_cells(slots);
-    let fixed = sat_add(schedule, 20);
-    if fixed > 4194304 || limit > sat_sub(4194304, fixed) { err(22) } else {
-        ok(wrap_add(fixed, limit) & 8388607)
+    if peers == 0 || peers > 16 || limit > 4194304 { err(22) } else {
+        let cells = wrap_add(wrap_add(schedule, 7), wrap_mul(peers, wrap_add(limit, 13)));
+        if cells > 4194304 { err(22) } else { ok(cells & 8388607) }
     }
+}
+
+// Keep the original one-peer storage contract, including at the workspace edge.
+fn reactor_cells(limit: u64, slots: u64) -> result {
+    reactor_multi_cells(limit, slots, 1)
 }
 
 fn _reactor_get(r: u64, field: u64) -> u64 needs { native } {
@@ -22,83 +27,137 @@ fn _reactor_live(r: u64) -> bool needs { native } {
     r <= 4194262 && cell(r) == wrap_add(2305843009213693952, r)
 }
 
-fn reactor_tasks(r: u64) -> u64 { reactor_group(sat_add(r, 12)) }
+fn reactor_tasks(r: u64) -> u64 { reactor_group(sat_add(r, 7)) }
+
+// Vacant entries poll the listener. Occupied entries request input (1)
+// or output (4). During a borrowed request (2) dispatch cannot poll.
+fn _reactor_entry(r: u64, i: u64) -> u64 needs { native } {
+    wrap_add(_reactor_get(r, 6), wrap_mul(i, 3))
+}
+
+fn _reactor_state(r: u64, i: u64) -> u64 needs { native } {
+    let first = _reactor_entry(r, _reactor_get(r, 3));
+    let limit = _reactor_writer_capacity(wrap_add(first, 2));
+    wrap_add(first, wrap_mul(i, wrap_add(limit, 10)))
+}
+
+fn _reactor_current(r: u64) -> u64 needs { native } {
+    _reactor_entry(r, _reactor_get(r, 5))
+}
 
 fn reactor_peer(r: u64) -> u64 needs { native } {
-    if _reactor_live(r) { _reactor_get(r, 2) } else { 0 }
+    if !_reactor_live(r) { 0 } else {
+        let handle = cell(_reactor_current(r));
+        if handle == _reactor_get(r, 1) { 0 } else { handle }
+    }
 }
 
 fn reactor_reason(r: u64) -> u64 needs { native } {
-    if _reactor_live(r) { _reactor_get(r, 8) } else { 0 }
+    if _reactor_live(r) { _reactor_get(r, 4) } else { 0 }
 }
 
-// The application borrows the payload only while handling event 2.
+// Event 4 exposes the invalidated handle so the application can release
+// per-peer state, even though reactor_peer now returns zero.
+fn reactor_closed_peer(r: u64) -> u64 needs { native } {
+    if _reactor_live(r) && reactor_peer(r) == 0 {
+        _reactor_get(_reactor_state(r, _reactor_get(r, 5)), 1)
+    } else { 0 }
+}
+
+fn _reactor_borrowed(r: u64) -> bool needs { native } {
+    _reactor_get(_reactor_current(r), 1) == 2
+}
+
 fn reactor_data(r: u64) -> u64 needs { native } {
-    if _reactor_live(r) && _reactor_get(r, 7) == 2 {
-        reactor_out(_reactor_get(r, 9))
+    if _reactor_live(r) && _reactor_borrowed(r) {
+        reactor_out(wrap_add(_reactor_state(r, _reactor_get(r, 5)), 2))
     } else { 0 }
 }
 
 fn reactor_size(r: u64) -> u64 needs { native } {
-    if _reactor_live(r) && _reactor_get(r, 7) == 2 {
-        wrap_sub(_reactor_get(r, 6), 4)
+    if _reactor_live(r) && _reactor_borrowed(r) {
+        wrap_sub(_reactor_get(_reactor_state(r, _reactor_get(r, 5)), 1), 4)
     } else { 0 }
 }
 
+fn _reactor_vacate(entry: u64, state: u64, listener: u64, previous: u64) -> unit needs { native } {
+    _reactor_set(entry, 0, listener);
+    _reactor_set(entry, 1, 1);
+    _reactor_set(state, 0, 9223372036854775807);
+    _reactor_set(state, 1, previous)
+}
+
 // The caller transfers a fresh local_listen handle on success only.
-fn reactor_start(r: u64, listener: u64, limit: u64, frame_ms: u64, slots: u64) -> result needs { native, local } {
-    let cells = try reactor_cells(limit, slots);
+fn reactor_start_multi(r: u64, listener: u64, limit: u64, frame_ms: u64, slots: u64, peers: u64) -> result needs { native, local } {
+    let cells = try reactor_multi_cells(limit, slots, peers);
     if r > wrap_sub(4194304, cells) || frame_ms == 0 || frame_ms > 9223372036854775807 {
         err(22)
     } else {
         if _reactor_live(r) { err(16) } else {
             let _ready = try local_wait(listener, 0);
-            let _scheduler = try reactor_schedule(wrap_add(r, 12), slots);
-            let end = wrap_add(r, cells);
-            let w = try reactor_writer(wrap_sub(end, wrap_add(limit, 8)), limit);
-            for i in range(12) { _reactor_set(r, i, 0) };
+            let schedule = try reactor_schedule(wrap_add(r, 7), slots);
+            let size = try reactor_schedule_cells(slots);
+            let table = wrap_add(schedule, size);
+            let first = wrap_add(table, wrap_mul(peers, 3));
+            let initialized = fold i in range(peers) with status = ok(0) {
+                let _previous = try status;
+                let entry = wrap_add(table, wrap_mul(i, 3));
+                let state = wrap_add(first, wrap_mul(i, wrap_add(limit, 10)));
+                _reactor_vacate(entry, state, listener, 0);
+                reactor_writer(wrap_add(state, 2), limit)
+            };
+            let _last = try initialized;
             _reactor_set(r, 0, wrap_add(2305843009213693952, r));
             _reactor_set(r, 1, listener);
-            _reactor_set(r, 3, limit);
-            _reactor_set(r, 4, frame_ms);
-            _reactor_set(r, 9, w);
+            _reactor_set(r, 2, frame_ms);
+            _reactor_set(r, 3, peers);
+            _reactor_set(r, 4, 0);
+            _reactor_set(r, 5, wrap_sub(peers, 1));
+            _reactor_set(r, 6, table);
             ok(r & 4194303)
         }
     }
 }
 
-// An application can transform the payload in place before handing it
-// to the writer. The original absolute deadline covers the entire reply.
+fn reactor_start(r: u64, listener: u64, limit: u64, frame_ms: u64, slots: u64) -> result needs { native, local } {
+    reactor_start_multi(r, listener, limit, frame_ms, slots, 1)
+}
+
+// The original absolute deadline covers the entire reply.
 fn reactor_reply(r: u64, count: u64) -> result needs { native } {
     if !_reactor_live(r) { err(22) } else {
-        if _reactor_get(r, 7) != 2 { err(16) } else {
-            let queued = try reactor_queue(_reactor_get(r, 9), count, _reactor_get(r, 5));
-            _reactor_set(r, 7, 3);
+        if !_reactor_borrowed(r) { err(16) } else {
+            let state = _reactor_state(r, _reactor_get(r, 5));
+            let queued = try reactor_queue(wrap_add(state, 2), count, cell(state));
+            _reactor_set(_reactor_current(r), 1, 4);
             ok(queued)
         }
     }
 }
 
-// Invalidate before returning even when close reports an error. Never
-// carry a partly transmitted reply or an incomplete header into a new peer.
-fn _reactor_drop(r: u64, reason: u64) -> result needs { native, local } {
-    let peer = reactor_peer(r);
-    reactor_discard(_reactor_get(r, 9));
-    _reactor_set(r, 2, 0);
-    _reactor_set(r, 6, 0);
-    _reactor_set(r, 7, 0);
-    _reactor_set(r, 8, reason);
+// Invalidate before returning even when close reports an error.
+fn _reactor_drop(r: u64, i: u64, reason: u64) -> result needs { native, local } {
+    let entry = _reactor_entry(r, i);
+    let state = _reactor_state(r, i);
+    let peer = cell(entry);
+    reactor_discard(wrap_add(state, 2));
+    _reactor_vacate(entry, state, _reactor_get(r, 1), peer);
+    _reactor_set(r, 4, reason);
     let _closed = try local_close(peer);
     ok(4)
 }
 
-// Require the captured peer identity so that a late cancellation cannot
-// accidentally close the next connection.
+// Cancellation of another stream leaves a borrowed payload and the
+// dispatch cursor alone. A stale identity cannot match a reused slot.
 fn reactor_cancel(r: u64, peer: u64) -> result needs { native, local } {
     if !_reactor_live(r) { err(22) } else {
-        if peer == 0 || peer != reactor_peer(r) { err(116) } else {
-            let _dropped = try _reactor_drop(r, 125);
-            ok(1)
+        if peer == 0 || peer == _reactor_get(r, 1) { err(116) } else {
+            fold i in range(_reactor_get(r, 3)) with status = err(116) {
+                if cell(_reactor_entry(r, i)) == peer {
+                    let _dropped = try _reactor_drop(r, i, 125);
+                    ok(1)
+                } else { status }
+            }
         }
     }
 }
@@ -114,110 +173,116 @@ fn _reactor_drain(g: u64) -> result needs { native } {
     }
 }
 
-// Attempt all cleanup before propagating any failure, including a
-// listener path replacement. Tasks may be ready, asleep or running.
+// Attempt every close and task cleanup before propagating the first error.
 fn reactor_shutdown(r: u64) -> result needs { native, local } {
     if !_reactor_live(r) { err(22) } else {
-        let peer = if reactor_peer(r) == 0 { ok(0) } else { _reactor_drop(r, 125) };
-        let listener = local_close(_reactor_get(r, 1));
+        let listener = _reactor_get(r, 1);
+        let peers = fold i in range(_reactor_get(r, 3)) with status = ok(0) {
+            if cell(_reactor_entry(r, i)) == listener { status } else {
+                let dropped = _reactor_drop(r, i, 125);
+                let _previous = try status;
+                dropped
+            }
+        };
+        let closed = local_close(listener);
         let tasks = _reactor_drain(reactor_tasks(r));
         _reactor_set(r, 0, 0);
-        let _stopped = try peer;
-        let _closed = try listener;
+        let _stopped = try peers;
+        let _closed = try closed;
         tasks
     }
 }
 
-// Re-read the clock after the attempted operation. Readiness is only a
-// hint. Return to dispatch so a timer that fired during the wait can run.
-fn _reactor_wait(r: u64, handle: u64, deadline: u64, cap: u64) -> result needs { native, local, clock } {
-    let now = try monotonic_ms();
-    let ms = try reactor_wait_ms(reactor_tasks(r), now, deadline, cap);
-    if ms == 0 { ok(0) } else {
-        match local_wait(handle, ms) {
-            ok(ready) {
-                // No writable poll exists. If pipelined input keeps the
-                // peer readable, try the listener next time, or vice versa.
-                if ready != 0 && _reactor_get(r, 7) == 3 {
-                    _reactor_set(r, 11, _reactor_get(r, 11) ^ 1);
-                    yield_cpu()
-                };
-                ok(0)
-            }
-            err(e) { if e == 4 { ok(0) } else { err(e) } }
-        }
-    }
+fn _reactor_begin(entry: u64, state: u64, deadline: u64) -> unit needs { native } {
+    _reactor_set(entry, 1, 1);
+    _reactor_set(state, 0, deadline);
+    _reactor_set(state, 1, 0)
 }
 
-fn _reactor_begin(r: u64, deadline: u64) -> unit needs { native } {
-    _reactor_set(r, 5, deadline);
-    _reactor_set(r, 6, 0);
-    _reactor_set(r, 7, 1);
-    _reactor_set(r, 10, 0);
-    _reactor_set(r, 11, 0)
-}
-
-fn _reactor_accept(r: u64, now: u64, cap: u64) -> result needs { native, local, clock } {
-    let listener = _reactor_get(r, 1);
-    let deadline = try reactor_deadline(now, _reactor_get(r, 4));
-    match local_try_accept(listener) {
+fn _reactor_accept(r: u64, entry: u64, state: u64, now: u64) -> result needs { native, local } {
+    let deadline = try reactor_deadline(now, _reactor_get(r, 2));
+    match local_try_accept(_reactor_get(r, 1)) {
         ok(peer) {
-            _reactor_set(r, 2, peer);
-            _reactor_begin(r, deadline);
+            _reactor_set(entry, 0, peer);
+            _reactor_begin(entry, state, deadline);
             ok(1)
         }
         err(e) {
-            if e == 11 { _reactor_wait(r, listener, 9223372036854775807, cap) } else {
-                if e == 4 || e == 103 { ok(0) } else { err(e) }
-            }
+            if e == 11 || e == 4 || e == 103 { ok(0) } else { err(e) }
         }
     }
 }
 
-fn _reactor_input(r: u64, now: u64, cap: u64) -> result needs { native, local, clock } {
-    let h = wrap_sub(reactor_out(_reactor_get(r, 9)), 4);
-    let used = _reactor_get(r, 6);
-    let deadline = _reactor_get(r, 5);
-    let peer = reactor_peer(r);
-    match reactor_read(peer, h, _reactor_get(r, 3), used, now, deadline) {
+fn _reactor_input(r: u64, entry: u64, state: u64, now: u64) -> result needs { native, local } {
+    let w = wrap_add(state, 2);
+    let h = wrap_sub(reactor_out(w), 4);
+    let used = _reactor_get(state, 1);
+    match reactor_read(cell(entry), h, _reactor_writer_capacity(w), used, now, cell(state)) {
         ok(n) {
-            if n == used { _reactor_wait(r, peer, deadline, cap) } else {
-                _reactor_set(r, 6, n);
-                if reactor_complete(h, n) {
-                    _reactor_set(r, 7, 2);
-                    ok(2)
-                } else { ok(0) }
-            }
+            _reactor_set(state, 1, n);
+            if reactor_complete(h, n) {
+                _reactor_set(entry, 1, 2);
+                ok(2)
+            } else { ok(0) }
         }
-        err(e) { _reactor_drop(r, if e == 4096 { 0 } else { e }) }
+        err(e) { _reactor_drop(r, _reactor_get(r, 5), if e == 4096 { 0 } else { e }) }
     }
 }
 
-fn _reactor_backoff(r: u64, now: u64, cap: u64) -> result needs { native, local, clock } {
-    let handle = if _reactor_get(r, 11) == 0 { reactor_peer(r) } else { _reactor_get(r, 1) };
-    let wait = reactor_timeout(now, _reactor_get(r, 10), cap);
-    _reactor_wait(r, handle, _reactor_get(r, 5), wait)
+fn _reactor_output(r: u64, entry: u64, state: u64, now: u64) -> result needs { native, local } {
+    match reactor_write(wrap_add(state, 2), cell(entry), now) {
+        ok(done) {
+            if done == 1 {
+                let deadline = try reactor_deadline(now, _reactor_get(r, 2));
+                _reactor_begin(entry, state, deadline);
+                ok(3)
+            } else { ok(0) }
+        }
+        err(e) { _reactor_drop(r, _reactor_get(r, 5), e) }
+    }
 }
 
-fn _reactor_output(r: u64, now: u64, cap: u64) -> result needs { native, local, clock } {
-    let w = _reactor_get(r, 9);
-    if now < _reactor_get(r, 10) { _reactor_backoff(r, now, cap) } else {
-        let left = reactor_remaining(w);
-        match reactor_write(w, reactor_peer(r), now) {
-            ok(done) {
-                if done == 1 {
-                    let deadline = try reactor_deadline(now, _reactor_get(r, 4));
-                    _reactor_begin(r, deadline);
-                    ok(3)
-                } else {
-                    if reactor_remaining(w) == left {
-                        _reactor_set(r, 10, wrap_add(now, 2));
-                        _reactor_backoff(r, now, cap)
-                    } else { ok(0) }
+// Scan once after the previous turn. A stream that stays readable or
+// writable cannot monopolize dispatch. Vacant slots compete for accepts.
+fn _reactor_dispatch_io(r: u64, now: u64) -> result needs { native, local } {
+    let count = _reactor_get(r, 3);
+    if count == 0 { err(22) } else {
+        let start = wrap_add(_reactor_get(r, 5), 1);
+        let chosen = fold offset in range(count) with selected = count {
+            let i = wrap_add(start, offset) % count;
+            let entry = _reactor_entry(r, i);
+            if selected == count && (_reactor_get(entry, 2) != 0 || cell(_reactor_state(r, i)) <= now) {
+                i
+            } else { selected }
+        };
+        if chosen == count { ok(0) } else {
+            _reactor_set(r, 5, chosen);
+            let entry = _reactor_entry(r, chosen);
+            let state = _reactor_state(r, chosen);
+            if cell(entry) == _reactor_get(r, 1) { _reactor_accept(r, entry, state, now) } else {
+                if reactor_expired(now, cell(state)) { _reactor_drop(r, chosen, 110) } else {
+                    if _reactor_get(entry, 1) == 1 { _reactor_input(r, entry, state, now) } else {
+                        _reactor_output(r, entry, state, now)
+                    }
                 }
             }
-            err(e) { _reactor_drop(r, e) }
         }
+    }
+}
+
+fn _reactor_poll(r: u64, now: u64, cap: u64) -> result needs { native, local, clock } {
+    let count = _reactor_get(r, 3);
+    let deadline = fold i in range(count) with earliest = 9223372036854775807 {
+        let due = cell(_reactor_state(r, i));
+        if due < earliest { due } else { earliest }
+    };
+    let ms = try reactor_wait_ms(reactor_tasks(r), now, deadline, cap);
+    match local_poll(_reactor_get(r, 6), count, ms) {
+        ok(ready) {
+            let tick = try monotonic_ms();
+            _reactor_dispatch_io(r, tick)
+        }
+        err(e) { if e == 4 { ok(0) } else { err(e) } }
     }
 }
 
@@ -226,16 +291,12 @@ fn _reactor_output(r: u64, now: u64, cap: u64) -> result needs { native, local, 
 fn reactor_step(r: u64, cap_ms: u64) -> result needs { native, local, clock } {
     if !_reactor_live(r) { err(22) } else {
         let now = try monotonic_ms();
-        let task = try reactor_turn(wrap_add(r, 12), now);
-        let phase = _reactor_get(r, 7);
+        let task = try reactor_turn(wrap_add(r, 7), now);
         if task != 0 { ok(task) } else {
-            if phase == 0 { _reactor_accept(r, now, cap_ms) } else {
-                if reactor_expired(now, _reactor_get(r, 5)) { _reactor_drop(r, 110) } else {
-                    if phase == 1 { _reactor_input(r, now, cap_ms) } else {
-                        if phase == 2 { err(16) } else { _reactor_output(r, now, cap_ms) }
-                    }
-                }
-            }
+            if _reactor_borrowed(r) {
+                let i = _reactor_get(r, 5);
+                if reactor_expired(now, cell(_reactor_state(r, i))) { _reactor_drop(r, i, 110) } else { err(16) }
+            } else { _reactor_poll(r, now, cap_ms) }
         }
     }
 }

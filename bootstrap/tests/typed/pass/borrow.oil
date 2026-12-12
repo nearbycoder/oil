@@ -1,0 +1,25 @@
+// A borrowed parameter is a single word even beside two distinct result
+// types. Keep both payloads intact across a forward call and error return.
+record Header(kind: u64, size: u64);
+
+fn main() -> unit needs { stdout } {
+    let data = packed_slice(8, 5);
+    borrow view = data;
+    report(check(ok(Header(17, 4)), view, ok(true)));
+    report(check(ok(Header(19, 7)), subslice(view, 0, 3), ok(true)));
+    report(check(err("no header"), data, ok(false)));
+    report(check(ok(Header(23, 3)), data, err("bad flag")))
+}
+
+fn check(header: result<Header, bytes>, borrow body: slice, state: result<bool, bytes>) -> result<u64, bytes> {
+    let h = try header;
+    let enabled = try state;
+    if enabled && slice_len(body) >= h.size { ok(h.kind) } else { err("short") }
+}
+
+fn report(value: result<u64, bytes>) -> unit needs { stdout } {
+    match value {
+        ok(n) { print(n) }
+        err(message) { print(message) }
+    }
+}

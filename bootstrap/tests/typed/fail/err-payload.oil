@@ -1,0 +1,3 @@
+fn main() -> unit {
+    let outcome: result<u64, bytes> = err(0);
+}

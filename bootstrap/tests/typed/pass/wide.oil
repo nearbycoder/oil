@@ -1,0 +1,32 @@
+record Packet(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64);
+record Prefix(value: u64);
+
+// The first call is forward. Its mixed signature uses all 16 argument words.
+fn main() -> unit needs { stdout } {
+    let packet = Packet(18446744073709551615, 2, 3, 4, 5, 6, 9223372036854775808);
+    send(Prefix(8), ok(packet), 9, err(packet));
+    send(Prefix(1), err(false), 2, ok(packet))
+}
+
+fn display(p: Packet) -> unit needs { stdout } {
+    print(p.a); print(p.b); print(p.c); print(p.d); print(p.e); print(p.f); print(p.g)
+}
+
+fn check(input: result<Packet, Packet>) -> result<bool, Packet> {
+    let p = try input;
+    ok(p.d == 4)
+}
+
+fn send(prefix: Prefix, first: result<Packet, bool>, n: u64[1..=9],
+        second: result<Packet, Packet>) -> unit needs { stdout } {
+    print(prefix.value);
+    match first {
+        ok(p) { display(p) }
+        err(flag) { print(if flag { "yes" } else { "no" }) }
+    };
+    print(n);
+    match check(second) {
+        ok(flag) { print(if flag { "valid" } else { "invalid" }) }
+        err(problem) { display(problem) }
+    }
+}
