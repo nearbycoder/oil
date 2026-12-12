@@ -167,15 +167,20 @@ multiple hits. A pending match and up to 31 bytes of unfinished input
 carry across reads. The general matcher uses a Knuth–Morris–Pratt
 failure table and a record index.
 
-For these short literals, `-o`, `--column`, color and replacements use
-the masks to skip searching nonmatching records a second time. Matching
-records still go through the ordinary matcher to recover exact spans.
-For `--count-matches` and `-oc`, the scanner can count set bits directly
-when the literal has no nonempty proper prefix that is also a suffix.
-Such matches cannot overlap. A pattern like `aba` in `ababa` needs the
-ordinary matcher to count just one hit. Inversion, context, finite
-match limits and `--stop-on-nonmatch` also keep record-by-record
-selection.
+When a literal has no nonempty proper prefix that is also a suffix,
+matches cannot overlap. For unlimited `--count-matches` and `-oc`, the
+scanner can count these hits in complete records directly. It checks
+separated candidates up to eight bytes long with a word comparison
+and uses masks for longer literals, false prefixes and dense matches.
+Plain `-Fo` can reuse the count because each match prints the same bytes.
+It builds one terminated match and copies it repeatedly into the output
+buffer. An incomplete row waits for its terminator or EOF.
+
+A pattern like `aba` in `ababa` needs the ordinary matcher to count
+just one hit. Options such as `--column`, color and replacements still
+use masks to discard misses, then recover exact spans on matching
+rows. Inversion, context, finite limits and `--stop-on-nonmatch` keep
+record-by-record selection.
 
 Line-count reads use up to 256 KiB. For two- to eight-byte literals the
 scanner can split a block at a record boundary and interleave two
@@ -205,8 +210,10 @@ Plain line counting, quiet mode and listing support unbounded record lengths
 when the literal is nonempty, case-sensitive and unanchored. For example,
 `-Fc needle` and `-Fvc needle` never need to save a full record.
 `-oc` and `--count-matches` retain the 4,000,000-byte record limit.
-Direct counts from masks read up to 64 KiB for explicit files and stdin.
-Directory walks and other occurrence counts use the general 4 KiB reads.
+Direct occurrence counts and batched `-Fo` read up to 256 KiB of raw
+input from explicit files and stdin. Transcoded input keeps reads of
+up to 64 KiB for direct counts and 4 KiB for `-Fo`. Directory walks
+and other occurrence counts use the general 4 KiB reads.
 A finite match limit combined with after-context also uses this reader.
 
 An explicit `-A` or `-B` overrides `-C` for that direction, regardless of

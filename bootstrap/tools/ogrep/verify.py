@@ -183,6 +183,41 @@ def cases(modern):
     yield ["--count-matches", "needle"], b"x" * 4096 + b"needle"
     yield ["--count-matches", "--stop-on-nonmatch", "ab"], b"abab\nab\nx\nabab"
 
+    # Plain -o batches equal spans in complete rows only. Force sparse
+    # pairs, dense masks, a false pair and an unterminated final hit.
+    for pattern in ("Z", "xy", "fn ", "猫", "offset_Z", "a" * 31 + "Z", "aba"):
+        hit = pattern.encode()
+        for sep, flags in ((b"\n", []), (b"\0", ["--null-data"])):
+            data = ("café 🐱".encode() + sep) * 100 + hit * 3 + sep
+            data += (hit + b" " * 255 + sep) * 20
+            data += hit[:2] + b"!" + sep + hit * 129 + sep + hit
+            Path("batch.txt").write_bytes(data)
+            for mode in ("-o", "-oc", "--count-matches"):
+                yield [*flags, mode, pattern, "batch.txt"], b""
+
+    # A previous hit on an unfinished row has already been counted but
+    # is still waiting for output. Check both sides of the 4 KiB bound.
+    for gap in (1, 3, 4095, 4096, 4097, 65536):
+        data = b"." * (262144 + 3 - gap) + b"fn " + b"x" * max(0, gap - 3)
+        data += b"fn \n" + b"fn fn \n" * 150 + b"fn "
+        Path("batch.txt").write_bytes(data)
+        for mode in ("-o", "-oc", "--count-matches"):
+            yield [mode, "fn ", "batch.txt"], b""
+
+    # Binary notices depend on decoded block boundaries. The Latin-1
+    # case expands a multi-byte sequence into several output characters.
+    for flags, prefix in (([], b"abc\n" * 256),
+                          (["-Elatin1"], ("cafés\n" * 1366)[:8191].encode())):
+        data = prefix + b"fn a\n" + b"...\n" * 30 + b"bad\0x\nfn b\n"
+        Path("batch.txt").write_bytes(data)
+        for mode in ("-o", "-ao", "-oc", "--count-matches"):
+            yield [*flags, mode, "fn ", "batch.txt"], b""
+
+    data = b"   fn fn \n" * 64 + b"fn "
+    for mode in ("-no", "-bo", "-o --column", "-o --trim", "-o -M2", "-o -r [$0]",
+                 "-o --color=always", "-o --crlf", "-o -C1", "-om2", "-vo", "-Ho"):
+        yield [*mode.split(), "fn "], data
+
     # Check decimal width changes without emitting a million rows.
     # An unaligned second field must overwrite the first field's padding.
     for terminator, extra in ((b"\n", []), (b"\0", ["--null-data"])):
@@ -690,7 +725,27 @@ def live(command):
             if proc.poll() is None:
                 proc.kill()
 
-    return len(cases) + 2
+    # A hit on a pending row must stay buffered until the separator
+    # arrives. Complete hits must be visible while the pipe is open.
+    with subprocess.Popen([*command, "-Fo", "needle"], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0) as proc:
+        try:
+            proc.stdin.write(b"needleneedle\n" + b"x\n" * 256 + b"needle")
+            proc.stdin.flush()
+            for _ in range(2):
+                if not select.select([proc.stdout], [], [], 5)[0] or proc.stdout.readline() != b"needle\n":
+                    raise AssertionError("batched matches missing or delayed")
+            if select.select([proc.stdout], [], [], 0.05)[0]:
+                raise AssertionError("match emitted before its record ended")
+            proc.stdin.write(b"needle\n" + b"y\n" * 256)
+            proc.stdin.close()
+            if proc.wait(timeout=5) or proc.stdout.read() != b"needle\n" * 2:
+                raise AssertionError("pending matches missing or duplicated")
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+
+    return len(cases) + 3
 
 
 def verify(command):
@@ -721,6 +776,7 @@ def verify(command):
         (["q"], b"q" * 4000001, b"record exceeds"),
         (["needle"], b"x" * 4000001 + b"\nneedle\n", b"record exceeds"),
         (["--count-matches", "needle"], b"needle" + b"x" * 3999995, b"record exceeds"),
+        (["-Fo", "needle"], b"needle" + b"x" * 3999995, b"record exceeds"),
         (["-B4097", "x"], b"x", b"before-context exceeds"),
         (["--files", "--in", "-"], b"x\n" * 8193, b"more than 8192 expanded paths"),
         (["--files", "--in0", "-"], b"x" * 4096, b"path in list exceeds"),

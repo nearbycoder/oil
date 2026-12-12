@@ -431,6 +431,66 @@ fn emit_short_rows(base: u64, size: u64, length: u64, sep: u64) -> u64 needs { n
     cell(66)
 }
 
+// Count non-overlapping hits in complete rows. Sparse matches can be
+// consumed a whole word at a time. Switch to masks at a false pair or
+// when the distance between hits drops below 128 bytes on average.
+fn occurrences(base: u64, end: u64, length: u64, needle: u64) -> u64 needs { native } {
+    let mask = cell(84);
+    let word = cell(80);
+    set(70, base);
+    set(71, 0);
+    set(72, if length <= 8 { 1 } else { 0 });
+    while cell(70) < end && cell(72) == 1 {
+        let at = cell(70);
+        let size = wrap_sub(end, at);
+        let pair = if length == 1 {
+            packed_find(at, size, needle)
+        } else {
+            packed_find_pair(at, wrap_sub(size, 1), needle)
+        };
+        if pair >= wrap_sub(end, 1) {
+            set(70, end)
+        } else {
+            if length <= 2 || (packed_word(pair) & mask) == word {
+                let next = put_cell(70, wrap_add(pair, length));
+                let n = put_cell(71, wrap_add(cell(71), 1));
+                if (n & 15) == 0 && wrap_sub(next, base) < wrap_mul(n, 128) { set(72, 0) }
+            } else { set(72, 0) }
+        }
+    };
+    let from = cell(70);
+    let rest = wrap_sub(end, from);
+    fold i in range(wrap_add(rest, 63) / 64) with count = cell(71) {
+        let at = wrap_add(from, wrap_mul(i, 64));
+        let left = wrap_sub(end, at);
+        let width = if left < 64 { left } else { 64 };
+        let pair = if length == 1 { packed_mask(at, width, needle) } else { packed_pair_mask(at, width, needle) };
+        let hits = if length <= 2 || pair == 0 { pair } else { finish_mask(at, width, length, pair) };
+        wrap_add(count, count_ones(hits))
+    }
+}
+
+// Plain -o emits identical bytes for every hit. Build the first output
+// and double the populated prefix using disjoint copies. A 256 KiB read
+// and at most 4 KiB of pending data expand by a factor of at most two.
+fn repeat_literal(count: u64, length: u64, sep: u64) -> unit needs { native, stdout } {
+    let base = 10485760;
+    for i in range(length) {
+        let byte = packed_set(wrap_add(base, i), cell(wrap_add(256, i)));
+    };
+    let delimiter = packed_set(wrap_add(base, length), sep);
+    let width = wrap_add(length, 1);
+    let total = wrap_mul(count, width);
+    set(70, width);
+    while cell(70) < total {
+        let ready = cell(70);
+        let left = wrap_sub(total, ready);
+        let copied = packed_copy(wrap_add(base, ready), base, if ready < left { ready } else { left });
+        set(70, wrap_add(ready, copied))
+    };
+    send(base, total)
+}
+
 // In output mode the current line stays in the input window. Slot 62
 // holds the number of starts deferred from the previous read.
 fn select_masks(path: bytes, base: u64, size: u64, length: u64, sep: u64, nul: u64) -> u64 needs { native, stdout } {
@@ -472,7 +532,7 @@ fn select_masks(path: bytes, base: u64, size: u64, length: u64, sep: u64, nul: u
     let needle = cell(256) | wrap_mul(cell(257), 256);
     let stop = wrap_add(first, candidates);
     let unseen = wrap_sub(stop, prefix);
-    let from = if unseen >= 256 && !all && !invert && cell(61) == 0 {
+    let candidate = if unseen >= 256 && !all && !invert && cell(61) == 0 {
         let suffix = candidate_start(prefix, stop, end, length);
         // Span output and occurrence counts bypass sparse_prefix, so
         // they can still rule out a common suffix with the first pair.
@@ -484,9 +544,31 @@ fn select_masks(path: bytes, base: u64, size: u64, length: u64, sep: u64, nul: u
         if first_start > prefix { skip_rows(prefix, first_start, sep) };
         first_start
     } else { prefix };
+    let direct = cell(60) == 2;
+    // Consume only complete rows. Direct counts already include hit
+    // starts from the previous read. Plain -o still owes the entire
+    // pending row, so rescan it only when short enough to batch.
+    let pending = cell(61) != 0;
+    let batch = direct || (cell(68) == 1 && (!pending || wrap_sub(first, start) <= 4096));
+    let from = if batch && !all && wrap_sub(stop, candidate) >= 256 {
+        skip_rows(candidate, stop, sep);
+        let last = cell(63);
+        if last > candidate {
+            let begin = if pending && !direct { start } else { candidate };
+            let n = occurrences(begin, last, length, needle);
+            // Neither mode has a limit or observes the number of matching
+            // rows. Slot 34 needs only a success flag for this batch.
+            if n != 0 || pending { set(34, 1) };
+            if n != 0 {
+                set(35, wrap_add(cell(35), n));
+                if !direct { repeat_literal(n, length, sep) }
+            };
+            set(61, 0);
+            last
+        } else { candidate }
+    } else { candidate };
     let lines = cell(32);
     let valid = wrap_sub(stop, from);
-    let direct = cell(60) == 2;
     let state = fold i in range(wrap_add(valid, 63) / 64) with total = cell(61) {
         let pos = wrap_mul(i, 64);
         let at = wrap_add(from, pos);
@@ -782,21 +864,29 @@ fn scan(path: bytes) -> unit needs { native, stdin, stdout } {
             // A zero final KMP failure length rules out a shared nonempty
             // prefix and proper suffix. Hits cannot overlap, so we can
             // count set bits when the entire input will be searched.
-            let direct = (cell(0) == 2 || (cell(0) == 1 && cell(6) == 1)) && cell(2) == 0 &&
-                cell(8) == 18446744073709551615 && cell(26) == 0 && cell(31) == 0 &&
-                cell(wrap_add(8447, length)) == 0;
+            let disjoint = cell(2) == 0 && cell(8) == 18446744073709551615 &&
+                cell(26) == 0 && cell(31) == 0 && cell(wrap_add(8447, length)) == 0;
+            let direct = disjoint && (cell(0) == 2 || (cell(0) == 1 && cell(6) == 1));
+            let spans = disjoint && cell(0) == 0 && cell(6) == 1 && cell(3) != 1 &&
+                cell(4) == 0 && cell(5) == 0 && cell(11) == 0 && cell(13) != 1 &&
+                cell(22) == 0 && cell(23) == 0 && cell(127) == 0 &&
+                cell(184) == 0 && cell(200) == 0;
+            set(68, if spans { 1 } else { 0 });
             set(60, if direct { 2 } else { 1 })
-        };
-        let block = if plain && length > 0 && length <= 32 && cell(31) == 0 && cell(26) == 0 {
-            if cell(97) == 0 && cell(2) == 0 && cell(8) == 18446744073709551615 { 262144 } else { 65536 }
-        } else {
-            // Direct counts consume the complete input without printing
-            // rows. Keep directory binary detection at 4096 bytes.
-            if cell(60) == 2 && cell(97) == 0 { 65536 } else { 4096 }
         };
         set(42, 5242880);
         set(43, 5242880);
         set(48, decoded_start());
+        let block = if plain && length > 0 && length <= 32 && cell(31) == 0 && cell(26) == 0 {
+            if cell(97) == 0 && cell(2) == 0 && cell(8) == 18446744073709551615 { 262144 } else { 65536 }
+        } else {
+            // Keep decoder and directory binary detection boundaries.
+            if (cell(60) == 2 || cell(68) == 1) && cell(97) == 0 && cell(223) < 2 {
+                262144
+            } else {
+                if cell(60) == 2 && cell(97) == 0 { 65536 } else { 4096 }
+            }
+        };
         while cell(48) != 0 && cell(39) == 0 {
             read_block(path, cell(48), length);
             if cell(39) == 0 {
