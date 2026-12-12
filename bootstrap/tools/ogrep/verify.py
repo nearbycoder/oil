@@ -446,6 +446,24 @@ def command_cases(modern):
         yield ["-n", "猫"], mark + ("a" * 4094 + "🌈猫").encode(encoding)
         yield ["--count-matches", "猫"], mark + ("a" * 4094 + "猫猫\n猫").encode(encoding)
     yield ["-EUTF-8", "-a", "-n", "."], b"x\xc2\x80\xf1\x81"
+    # A regular file fixes the three-byte probe and 64 KiB raw read.
+    # Split the same scalar there and across the 4093-byte ASCII output
+    # limit of a 4 KiB decoded block. Check bytes and decoded offsets.
+    rainbow = "🌈".encode()
+    for boundary in (3, 3 + 4093, 3 + 65536):
+        for split in (1, 2, 3):
+            data = b"x" * (boundary - split) + rainbow + b"\ncat\n"
+            Path("utf8-block").write_bytes(data)
+            yield ["-Eutf-8", "-nbo", "--column", "🌈|cat", "utf8-block"], b""
+            if modern:
+                yield ["-Eutf-8", f"--max-bytes={boundary}", "-nbo", "\ufffd", "utf8-block"], b""
+    # Test all eight high-bit positions in a packed word, invalid second
+    # bytes, broken continuations, and a valid U+FFFD among replacements.
+    broken = (b"\xc0\x80\xe0\x9f\xbf\xed\xa0\x80\xf0\x8f\xbf\xbf\xf4\x90\x80\x80"
+              b"\xe1\x80!\xf1\x80\x80!")
+    for gap in range(64, 72):
+        data = b"abc" + b"x" * gap + "é猫🌈\ufffd".encode() + broken + b"\0cat\n" + b"z" * 80
+        yield ["-Eutf-8", "-anb", "^"], data
     yield ["--encoding=latin1", "-a", "-n", "."], b"\x80\x82\x97\xff"
     yield ["-Elatin1", "--no-encoding", "-n", "foo"], b"\xef\xbb\xbffoo\n"
     # Every byte, including unmapped positions, replacements, combining
@@ -540,6 +558,7 @@ def live(command):
         (["-q", "abcd"], b""),
         (["-l", "abcd"], b"<stdin>\n"),
         (["-m1", "-n", "abcd"], b"1:abcd\n"),
+        (["-Eutf-8", "-m1", "-n", "abcd"], b"1:abcd\n"),
         (["-Eutf-16le", "-m1", "-n", "abcd"], b"1:abcd\n"),
         (["-Ecp1251", "-m1", "-n", "abcd"], b"1:abcd\n"),
         (["-Um1", "-n", "abcd"], b"1:abcd\n"),

@@ -1,6 +1,6 @@
 // The raw staging area at byte 900000 holds up to 65536 newly read bytes
 // and at most three incomplete bytes. Slots 222 and 223 identify requested
-// and effective encodings. Slots 224..229 hold decoder cursors and EOF.
+// and effective encodings. Slots 224..228 hold decoder cursors and EOF.
 fn source_read(at: u64, count: u64) -> u64 needs { native, stdin } {
     // Apply the raw byte budget before BOM handling or transcoding.
     // Reaching it acts as EOF, even if a pipe is still open.
@@ -254,22 +254,72 @@ fn decode_utf16(at: u64, rest: u64, eof: bool) -> u64 needs { native } {
     }
 }
 
-fn decode_utf8(at: u64, rest: u64, eof: bool) -> u64 needs { native } {
+// For a non-ASCII lead, find the longest well-formed prefix. Restrict
+// the second byte to exclude overlong encodings, surrogates and scalars
+// above U+10FFFF. Return the width on success, otherwise the length to
+// replace with U+FFFD, or zero to retry after reading more bytes.
+fn utf8_sequence(at: u64, rest: u64, eof: bool) -> result needs { native } {
     let first = packed_get(at);
-    if first < 128 { 2097152 | first } else {
-        match utf8_packed_decode(at, rest, 0) {
-            ok(c) { wrap_mul(utf8_width(c), 2097152) | c }
-            err(code) {
-                let width = utf8_lead_width(first);
-                let second = if rest >= 2 { packed_get(wrap_add(at, 1)) } else { 0 };
-                let invalid = (first == 224 && second < 160) || (first == 237 && second >= 160) ||
-                    (first == 240 && second < 144) || (first == 244 && second >= 144);
-                let prefix = if width < 2 || invalid || !utf8_continuation(second) { 1 } else {
-                    if width > 2 && rest > 2 && utf8_continuation(packed_get(wrap_add(at, 2))) { 3 } else { 2 }
-                };
-                if prefix < width && rest == prefix && !eof { 0 } else { wrap_mul(prefix, 2097152) | 65533 }
+    let width = utf8_lead_width(first);
+    let second = if rest >= 2 { packed_get(wrap_add(at, 1)) } else { 0 };
+    let invalid = (first == 224 && second < 160) || (first == 237 && second >= 160) ||
+        (first == 240 && second < 144) || (first == 244 && second >= 144);
+    let prefix = if width < 2 || invalid || !utf8_continuation(second) { 1 } else {
+        if width == 2 || rest < 3 || !utf8_continuation(packed_get(wrap_add(at, 2))) { 2 } else {
+            if width == 3 || rest < 4 || !utf8_continuation(packed_get(wrap_add(at, 3))) { 3 } else { 4 }
+        }
+    };
+    if prefix == width { ok(prefix & 7) } else {
+        if prefix < width && rest == prefix && !eof { err(0) } else { err(prefix & 7) }
+    }
+}
+
+// Skip 64 ASCII bytes when every high bit is clear. The same
+// test on a single word finds the first non-ASCII byte in a mixed run.
+fn ascii_run(at: u64, left: u64) -> u64 needs { native } {
+    let high = 9259542123273814144; // 0x8080808080808080
+    if left >= 64 && ((packed_word(at) | packed_word(wrap_add(at, 8)) |
+        packed_word(wrap_add(at, 16)) | packed_word(wrap_add(at, 24)) |
+        packed_word(wrap_add(at, 32)) | packed_word(wrap_add(at, 40)) |
+        packed_word(wrap_add(at, 48)) | packed_word(wrap_add(at, 56))) & high) == 0 {
+        64
+    } else {
+        if left >= 8 { trailing_zeros(packed_word(at) & high) / 8 } else { 1 }
+    }
+}
+
+// Valid UTF-8 is already in the output encoding. Advance on scalar
+// boundaries, leaving room to finish a four-byte scalar or substitute
+// U+FFFD. Stop before any malformed or incomplete prefix.
+fn copy_utf8_run(at: u64, capacity: u64) -> unit needs { native } {
+    let start = cell(227);
+    let limit = wrap_add(start, wrap_sub(wrap_sub(capacity, 3), cell(226)));
+    let end = if limit < cell(224) { limit } else { cell(224) };
+    while cell(227) < end && cell(228) == 0 {
+        let pos = cell(227);
+        let source = wrap_add(900000, pos);
+        if packed_get(source) < 128 {
+            set(227, wrap_add(pos, ascii_run(source, wrap_sub(end, pos))))
+        } else {
+            match utf8_sequence(source, wrap_sub(cell(224), pos), cell(225) != 0) {
+                ok(n) { set(227, wrap_add(pos, n)) }
+                err(bad) { set(228, wrap_add(1, bad)) }
             }
         }
+    };
+    if cell(227) != start {
+        let copied = packed_copy(wrap_add(at, cell(226)), wrap_add(900000, start), wrap_sub(cell(227), start));
+        set(226, wrap_add(cell(226), copied))
+    };
+    // Slot 228 holds one to request a refill. Larger values include the malformed width.
+    if cell(228) > 1 {
+        let dest = wrap_add(at, cell(226));
+        let first = packed_set(dest, 239);
+        let second = packed_set(wrap_add(dest, 1), 191);
+        let third = packed_set(wrap_add(dest, 2), 189);
+        set(226, wrap_add(cell(226), 3));
+        set(227, wrap_add(cell(227), wrap_sub(cell(228), 1)));
+        set(228, 0)
     }
 }
 
@@ -284,23 +334,25 @@ fn convert_bytes(at: u64, capacity: u64) -> u64 needs { native, stdin } {
         };
         set(227, 0);
         set(228, 0);
-        while cell(227) < cell(224) && cell(226) <= wrap_sub(capacity, 4) && cell(228) == 0 {
-            let source = wrap_add(900000, cell(227));
-            let left = wrap_sub(cell(224), cell(227));
-            let scalar = if cell(223) == 2 {
-                decode_utf8(source, left, cell(225) != 0)
-            } else {
-                decode_utf16(source, left, cell(225) != 0)
-            };
-            if scalar == 0 {
-                set(228, 1)
-            } else {
-                let dest = wrap_add(at, cell(226));
-                match utf8_packed_encode(dest, 4, scalar & 2097151) {
-                    ok(width) { set(226, wrap_add(cell(226), width)) }
-                    err(code) { let failed = fault("ogrep: invalid decoded scalar at", source); }
-                };
-                set(227, wrap_add(cell(227), scalar / 2097152))
+        if cell(223) == 2 {
+            while cell(227) < cell(224) && cell(226) <= wrap_sub(capacity, 4) && cell(228) == 0 {
+                copy_utf8_run(at, capacity)
+            }
+        } else {
+            while cell(227) < cell(224) && cell(226) <= wrap_sub(capacity, 4) && cell(228) == 0 {
+                let source = wrap_add(900000, cell(227));
+                let left = wrap_sub(cell(224), cell(227));
+                let scalar = decode_utf16(source, left, cell(225) != 0);
+                if scalar == 0 {
+                    set(228, 1)
+                } else {
+                    let dest = wrap_add(at, cell(226));
+                    match utf8_packed_encode(dest, 4, scalar & 2097151) {
+                        ok(width) { set(226, wrap_add(cell(226), width)) }
+                        err(code) { let failed = fault("ogrep: invalid decoded scalar at", source); }
+                    };
+                    set(227, wrap_add(cell(227), scalar / 2097152))
+                }
             }
         };
         let tail = wrap_sub(cell(224), cell(227));

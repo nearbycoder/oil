@@ -98,6 +98,11 @@ and a UTF-16 mark selects that byte order for the current file.
 scalars across reads and replaces malformed sequences with U+FFFD.
 Binary detection and offsets use the resulting UTF-8 stream.
 
+With `-Eutf-8`, the decoder checks up to 64 ASCII bytes at a time and
+validates multibyte sequences at scalar boundaries. It copies each valid
+run directly to the search window. Only malformed sequences need new
+output bytes.
+
 Supported single-byte labels include Windows-1250 through Windows-1258,
 Windows-874, ISO-8859-1 through ISO-8859-11, ISO-8859-13 through
 ISO-8859-16, ISO-8859-8-I, IBM866, KOI8-R, KOI8-U, Macintosh,
