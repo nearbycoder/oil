@@ -244,6 +244,15 @@ fn array_transfer(slot: u64, layout: u64, restore: bool) -> unit needs { native,
     }
 }
 
+// Compare before scaling the unsigned index. On a miss RAX still
+// contains the full index and EDX holds the ordinary error tag.
+fn checked_element(slot: u64, n: u64) -> unit needs { native, stdout } {
+    require(add(slot, n) <= value_area(), "argument temporary limit");
+    code("31d24883f8"); emit(n); // xor edx,edx; cmp rax,n
+    code("0f93c27308"); // setae dl; jae +8
+    code("488b84c4"); word(payload_offset(slot)) // mov rax,[rsp+rax*8+offset]
+}
+
 // The left operand is in a temporary slot. The right is in RAX.
 fn arithmetic(op: u64, slot: u64, signed: bool) -> unit needs { native, stdout } {
     code("488b8c24"); word(add(120, mul(slot, 8)));
@@ -1059,6 +1068,7 @@ fn lower(i: u64) -> unit needs { native, stdout } {
     if op == 7 { read_arg() };
     if op == 8 || op == 9 || op == 56 { local(value, op == 9, cell(add(d, 2))) };
     if op == 57 || op == 58 { array_transfer(value, cell(add(d, 2)), op == 58) };
+    if op == 59 { checked_element(value, cell(add(d, 2))) };
     if op == 53 || op == 54 {
         // The tag is part of the record, even in the untagged value area.
         require(add(value, 2) <= payload_slots(), "option field slot limit");

@@ -1067,16 +1067,18 @@ def record_table(count):
     return b"".join(f"record Tag{i}(v:u64);\n".encode() for i in range(count))
 
 
-def nested_arrays(*, update=False, extra=False):
+def nested_arrays(operation="literal", *, extra=False):
     # Eight suspended calls keep 120 words live. Use the last eight for
-    # a literal, or one pending element and seven saved receiver words.
+    # a literal, a read, or a pending element and seven saved update words.
     # The nested width-one update needs no staging even at word 128.
-    if update:
+    if operation == "with":
         last = "[0,array_with(a,3,@array_with(one,0,7)[0])[7]][1]"
+    elif operation == "get":
+        last = "match array_get(a,@7){ok(x){x}err(e){0}}"
     else:
         last = "[0,1,2,3,4,5,6,7@][7]"
     last = "[0," + last + "][1]" if extra else last.replace("@", "")
-    one = "let one=[0];" if update else ""
+    one = "let one=[0];" if operation == "with" else ""
     return ("fn keep(a:[u64;8],b:[u64;7],v:u64)->u64{wrap_add(a[7],wrap_add(b[6],v))}"
             "fn main()->unit needs{stdout}{let a=[0,0,0,0,0,0,0,1];let b=[0,0,0,0,0,2,3];"
             + one + "print(" + "keep(a,b," * 8 + last + ")" * 8 + ")}")
@@ -1126,8 +1128,86 @@ def array_update_cases(folder, tests):
             text = text.replace(" Callback calls keep\n    // their declared meaning even in a program "
                                 "using the array operation.", "")
         cases[f"array-with-{path.stem}"] = (text.encode(), output)
-    cases["array-with-staging"] = (nested_arrays(update=True).encode(), b"33\n")
+    cases["array-with-staging"] = (nested_arrays("with").encode(), b"33\n")
     return cases
+
+
+def array_read_cases():
+    # The same full-width value can be a success or an error. Include
+    # indices whose low 32 bits, or whose scaled byte offsets, wrap to 0.
+    maximum = 2**64 - 1
+    body, lines = [], []
+    for n in range(1, 9):
+        values = [maximum - j for j in range(n)]
+        body.append(f"let a{n}={values};for i in range({n+1}){{show(array_get(a{n},i))}};")
+        lines.extend(f"ok {v}\n" for v in values)
+        lines.append(f"err {n}\n")
+        for i in (2**32, 2**61, 2**63, maximum):
+            body.append(f"show(array_get(a{n},{i},));")
+            lines.append(f"err {i}\n")
+    matrix = ('''fn show(r:result<u64,u64>)->unit needs{stdout}{
+        match r{err(e){write("err ");print(e)}ok(n){write("ok ");print(n)}}
+    }
+    fn main()->unit needs{stdout}{\n''' + "\n".join(body) + "}")
+    return {
+        "array-get": ((HERE / "array-get.oil").read_bytes(),
+                      b"row 10 20 30 index 1 hit 20\n"
+                      b"row 10 20 30 index 18446744073709551615 miss 18446744073709551615\n"
+                      b"index 1 42\n20\n20\n"),
+        "array-get-matrix": (matrix.encode(), "".join(lines).encode()),
+        "array-get-staging": (nested_arrays("get").encode(), b"33\n"),
+        "array-get-loop": (b"""fn main()->unit needs{stdout}{
+            for i in range(4){
+                let r=array_get(if i==0{continue;[0]}else{if i==3{break;[0]}else{[i]}},0);
+                match r{ok(n){print(n)}err(e){print(e)}}
+            }
+        }""", b"1\n2\n"),
+    }
+
+
+def array_read_overrides():
+    # Same name and signature as the builtin, but a miss returns ok(42).
+    # The bare name is still a local. Test both orders and file visibility.
+    helper = b"fn array_get(a:[u64;1],i:u64)->result{ok(wrap_add(a[0],i))}"
+    main = b"""fn main()->unit needs{stdout}{
+        let array_get=2;
+        match array_get([40],array_get){ok(x){print(x)}err(e){print(e)}}
+    }"""
+    return {
+        "array-get-forward": (main + helper, b"42\n"),
+        "array-get-prior": (helper + main, b"42\n"),
+        "array-get-private": (main + b"private " + helper, b"42\n"),
+    }
+
+
+def array_read_rejections():
+    for arg in ("true", "-1", '"s"', "0", "ok(0)", "some(1)", "R(0)"):
+        yield f"record R(x:u64);fn f()->result{{array_get(@{arg},0)}}", "expected an array"
+    for arg in ("true", "-1", '"s"', "[0]", "ok(0)", "some(1)", "R(0)"):
+        yield f"record R(x:u64);fn f()->result{{array_get([1],@{arg})}}", "array index must be u64"
+    for args, message in [
+        ("@)", "expected an array argument"),
+        ("[1]@)", "expected array index argument"),
+        ("[1],@)", "expected expression"),
+        ("[1],0,@1)", "expected ) after array operation"),
+        ("[1],@18446744073709551616)", "integer overflow"),
+        ("[cell(0)@],9)", "workspace requires native"),
+        ("[1],cell(0)@)", "workspace requires native"),
+    ]:
+        yield f"fn f()->result{{array_get({args}}}", message
+    for key in ("break", "continue"):
+        yield ("fn f()->unit{for i in range(2){let r=array_get([0],if i==0{@" +
+               key + ";0}else{1});}}", "loop control with pending operands")
+    yield from [
+        ("fn f()->unit{array_get([1],0)@;}", "unused value"),
+        ("fn @f()->u64{array_get([1],0)}", "function return type mismatch"),
+        ("fn f()->unit{let x:result<bool,u64>=array_get([1],0)@;}", "binding type mismatch"),
+        ("fn f()->result<u64,bool>{let n=@try array_get([1],0);ok(n)}", "try error type mismatch"),
+        ("fn f(x:result<u64,bytes>)->result<u64,bytes>{x}fn g()->result<u64,bytes>{f(array_get([1],0)@)}",
+         "result argument mismatch"),
+        ("fn f()->u64{match array_get([1,0],1){ok(n){9@/n}err(e){0}}}", "possible division by zero"),
+        ("fn f()->result{let n=try array_get([18446744073709551615],0);ok(n@+1)}", "possible addition overflow"),
+    ]
 
 
 def shared_array_rejections(tests):
@@ -1161,8 +1241,10 @@ def shared_array_rejections(tests):
 def array_rejections(tests, updates):
     yield from shared_array_rejections(tests)
     yield from shared_array_rejections(updates)
-    for update in (False, True):
-        yield nested_arrays(update=update, extra=True), "argument temporary limit"
+    for operation in ("literal", "with", "get"):
+        yield nested_arrays(operation, extra=True), "argument temporary limit"
+    for marked, message in array_read_rejections():
+        yield marked + tests["MAIN"], message
     for marked, message in [
         ("record R(@x:[u64;1]);", "expected integer, bool or option field"),
         ("fn f(a:[u64;2])->u64{if a[0]>0{9@/a[0]}else{0}}", "possible division by zero"),
@@ -2506,8 +2588,11 @@ def run(folder, host, sources):
     signed, signed_failures, explicit_sources = signed_cases()
     array_tests = runpy.run_path(str(ARRAY_TESTS / "verify.py"))
     update_tests = runpy.run_path(str(ARRAY_WITH_TESTS / "verify.py"))
+    array_reads = array_read_cases()
     arrays = array_cases(array_tests)
     arrays.update(array_update_cases(folder, update_tests))
+    arrays.update(array_reads)
+    arrays.update(array_read_overrides())
     array_errors = list(array_rejections(array_tests, update_tests))
     explicit_sources[arrays["arrays"][0]] = array_tests["matrix"](True)[0].encode()
     explicit_sources[arrays["array-with-computed"][0]] = arrays["array-with-literal"][0]
@@ -2971,7 +3056,15 @@ def run(folder, host, sources):
         b"fn main()->unit needs{stdout,args}{" + b"print(arg(0));" * 16385 + b"}",
     ]
     try_cases(good, bad)
-    native_equivalents = {}
+    # Compare the PE indexed load with oarray's ordinary record helpers
+    # and equality tests. The lowerer reserves the operation names.
+    oarray = folder / "oarray"
+    subprocess.run([HERE / "../../tools/oarray/build.sh", oarray], check=True, timeout=30)
+
+    def lower_array(program):
+        return subprocess.run([oarray], input=program, stdout=subprocess.PIPE, check=True, timeout=15).stdout
+
+    native_equivalents = {program: lower_array(program) for program, _ in array_reads.values()}
     for program, equivalent, output in labeled_record_cases():
         good.append((program, [], output, 0))
         native_equivalents[program] = equivalent
@@ -3073,7 +3166,11 @@ def run(folder, host, sources):
         source.write_bytes(before + after)
         # Only PE has a fixed 128-word area for staged arguments.
         native_status = 0 if message == "argument temporary limit" else 2
-        check_source([seed], native_status, [*array_tests["FLAGS"], source])
+        native_path = source
+        if native_status == 0 and "array_get(" in marked:
+            native_path = folder / "lowered.oil"
+            native_path.write_bytes(lower_array(before + after))
+        check_source([seed], native_status, [*array_tests["FLAGS"], native_path])
         rejected = reject_sources([source])
         assert rejected == expected_diagnostic(source, before, message), (marked, rejected)
         for command in runners.values():
@@ -3382,8 +3479,8 @@ def run(folder, host, sources):
         if server.exists():
             subprocess.run([server, "-w"], env=env, check=True, timeout=30)
     print(f"Verified {len(good)} Windows x64 images and {len(bad)} rejections on {', '.join(runners)}")
-    print(f"Checked all 36 array slots against records, all 36 updates, {len(array_errors)} array diagnostics "
-          "and the 128-word staging limit")
+    print(f"Checked all 36 array slots against records, 36 updates, 36 checked reads and 40 misses against "
+          f"oarray, {len(array_errors)} array diagnostics and the 128-word staging limit")
     print(f"Checked guarded differences, wrapping-equivalent PE bytes and {len(difference_errors)} rejections")
     print("Checked 468 exact unsigned returns, inline divisors, operand order and "
           f"{len(proof_errors)} rejections against Linux")

@@ -544,13 +544,14 @@ fn user_call(name: u64, ty: u64) -> unit needs { native, stdout } {
         }
     } else {
         // Resolve visible helpers first, including later declarations.
-        // Bare array_with, arg and argc may still name locals.
+        // Bare names may still refer to locals.
         set(0, name);
-        if eat("array_with") {
+        let update = eat("array_with");
+        if update || eat("array_get") {
             need("(");
             skip();
             require(peek(0) != 41, "expected an array argument");
-            push(57, 0);
+            push(if update { 57 } else { 59 }, 0);
             save(16, cell(0))
         } else { if eat("is_arm64") {
             need("("); need(")");
@@ -723,7 +724,7 @@ fn builtin_argument(op: u64) -> bool needs { native, stdout } {
     }
 }
 
-// Cell 68 counts live words shared by literals, updates, constructors
+// Cell 68 counts live words shared by array operations, constructors
 // and staged calls. Nested expressions can use only the unfilled suffix.
 fn stage_words(words: u64) -> u64 needs { native, stdout } {
     let base = cell(68);
@@ -756,31 +757,43 @@ fn array_element() -> unit needs { native, stdout } {
 }
 
 // Field 2 is zero during the receiver, then holds its array type.
-// Save only unchanged words across the replacement. A one-word update
-// leaves no pending operand that would prevent a loop transfer.
-fn array_update() -> unit needs { native, stdout } {
+// A read saves all words across the index expression. An update saves
+// only unchanged words, so a one-word update allows loop transfers.
+fn array_operation(update: bool) -> unit needs { native, stdout } {
     if field(2) == 0 {
         let ty = cell(20);
         require_at(is_array(ty), "expected an array", field(16));
         require(eat(","), "expected array index argument");
-        let index = array_index(ty, true);
         let n = width(ty);
         save(2, ty);
-        save(3, add(mul(n, 8), index));
         save(5, cell(68));
-        save(17, sub(n, 1));
-        if n > 1 { enqueue(57, stage_words(field(17)), field(3)) };
+        if update {
+            let index = array_index(ty, true);
+            save(3, add(mul(n, 8), index));
+            save(17, sub(n, 1));
+            if n > 1 { enqueue(57, stage_words(field(17)), field(3)) }
+        } else {
+            save(17, n);
+            enqueue(9, stage_words(n), ty)
+        };
         skip();
         require(peek(0) != 41, "expected expression");
         save(16, cell(0));
         set(20, 0)
     } else {
-        require_at(cell(20) == 1, "array replacement type mismatch", field(16));
+        require_at(cell(20) == 1,
+            if update { "array replacement type mismatch" } else { "array index must be u64" }, field(16));
         let comma = eat(",");
         require(eat(")"), "expected ) after array operation");
         set(68, field(5));
-        enqueue(58, add(argument_base(), cell(68)), field(3));
-        set(20, field(2));
+        let slot = add(argument_base(), cell(68));
+        if update {
+            enqueue(58, slot, field(3));
+            set(20, field(2))
+        } else {
+            enqueue(59, slot, field(17));
+            set(20, 5)
+        };
         unknown();
         pop()
     }
@@ -1516,7 +1529,7 @@ fn finish_operand() -> unit needs { native, stdout } {
         if op == 49 || op == 60 || op == 62 || op == 68 { conditional_value() } else {
             if op == 61 { fold_value() } else {
                 if op == 55 { array_element() } else {
-                    if op == 57 { array_update() } else { finish_regular() }
+                    if op == 57 || op == 59 { array_operation(op == 57) } else { finish_regular() }
                 }
             }
         }

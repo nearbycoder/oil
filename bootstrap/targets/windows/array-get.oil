@@ -1,0 +1,46 @@
+// The eight-word literal in the index overwrites the array return area.
+// The outer read must still see the complete original row.
+record Sample(value: u64, index: u64);
+
+fn note(n: u64) -> u64 needs { stdout } {
+    write(n);
+    write(" ");
+    n
+}
+
+fn row() -> [u64; 3] needs { stdout } {
+    write("row ");
+    [note(10), note(20), note(30)]
+}
+
+fn index(r: result) -> u64 needs { stdout } {
+    write("index ");
+    match r {
+        ok(n) { note(n) }
+        err(e) { e }
+    }
+}
+
+fn sample(i: u64) -> result<Sample, u64> needs { stdout } {
+    let n = try array_get(row(), index(array_get([1, 2, 3, 4, 5, 6, 7, i], 7)));
+    write("hit ");
+    ok(Sample(n, i))
+}
+
+fn show(r: result<Sample, u64>) -> unit needs { stdout } {
+    match r {
+        ok(s) { print(s.value) }
+        err(e) { write("miss "); print(e) }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    show(sample(1));
+    show(sample(18446744073709551615));
+    let original = [10, 20, 30];
+    let alias = original;
+    let changed: result = array_get(array_with(original, 1, 42), index(ok(1)));
+    match changed { ok(n) { print(n) } err(e) { print(e) } };
+    print(alias[1]);
+    print(original[1])
+}

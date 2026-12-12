@@ -363,14 +363,30 @@ fn main() -> unit needs { stdout } {
 This prints 42 and 30. `array_with(a, K, value)` returns an array of the
 same length with one `u64` replaced. The original and its aliases keep
 their values. The entire array expression runs once, including the
-element being replaced, then the replacement runs once. A visible helper
-named `array_with` takes precedence, even when declared after the call.
+element being replaced, then the replacement runs once.
 
-Lengths and zero-based indices for both reads and updates use
-[checked constant expressions](#checked-constants). A local or parameter
-cannot select an element, even under a guard. Each read has the full
-`u64` range. For division, bind the element first and guard the binding,
-as in `let d = a[0]; if d > 0 { print(42 / d) }`.
+Lengths and the zero-based index `K` in `a[K]` and `array_with(a, K, value)`
+use [checked constant expressions](#checked-constants). A local or
+parameter cannot supply `K`, even under a guard.
+
+Use `array_get(a, i)` for a runtime `u64` index. The result is a plain
+[`result`](#results), equivalent to `result<u64, u64>`. The entire array
+expression runs once, then the index runs once, even on a miss.
+
+```oil
+fn lookup(a: [u64; 3], i: u64) -> result {
+    array_get(a, i)
+}
+```
+
+For `[10, 20, 30]`, index 1 returns `ok(20)`. Every index from 3 through
+18446744073709551615 returns `err(i)` with the original index, including
+literal indices. Use `match` or `try` to handle the result. A visible
+helper named `array_get` or `array_with` takes precedence, even when
+declared after the call.
+
+Each read has the full `u64` range. For division, bind the element first
+and guard the binding, as in `let d = a[0]; if d > 0 { print(42 / d) }`.
 
 Arrays can pass through helpers, branches, matches and folds. Each element
 counts as one word toward the 16 argument words and 64 live slots. Arrays
@@ -664,7 +680,8 @@ including in a [nested guard or match arm](../../tests/match-guards/pass/loops.o
 or advances a range index once. Neither jump can cross a fold, a saved
 operand, an earlier array element or an earlier call argument. An
 `array_with` replacement has a saved operand when the array has two
-or more elements. Calls and references to bindings named `break` or
+or more elements. An `array_get` index always has a saved array, even
+at length one. Calls and references to bindings named `break` or
 `continue` retain their meaning.
 
 The [byte histogram](histogram.oil) shares state through `cell(i)` and
@@ -927,12 +944,15 @@ arm for that tag, which reuses the same words even if the guard computed
 another enum in the shared value area. With a final wildcard, the last
 failed guard for each uncovered tag and any unmatched tags branch to
 the same body. A lone wildcard skips the tag load and payload copy.
-Array literals, updates, constructors and staged calls share a limit of
+Array operations, constructors and staged calls share a limit of
 128 live argument words across nested expressions. For `array_with` the
 compiler saves only the unchanged words (at most seven) while evaluating
-the replacement. The index requires no runtime calculation. A return
-using the value area copies the payload to a dedicated eight-word area
-in the caller, separate from pending arguments and locals.
+the replacement. For `array_get` the compiler saves all the words in
+index order while evaluating the index. An unsigned 64-bit comparison
+precedes the scaled load. A miss leaves the index in RAX and sets the
+error tag in EDX. A return using the value area copies the payload to a
+dedicated eight-word area in the caller, separate from pending arguments
+and locals.
 
 Main and every helper use the same frame size. The base frame has 120 bytes
 for outgoing arguments, service state and scratch space, 64 local words,
@@ -979,6 +999,13 @@ must produce identical PE bytes. The [copy trace](../../tests/array-with/copy.oi
 calls `increment` directly on PE and retains the local named `array_with`.
 Tests cover aliases, effects, nested replacements, loop transfers, private
 and forward declarations, and the 128-word staging boundary.
+
+The verifier compares `array_get` with [oarray](../../tools/oarray/)
+on all 36 valid positions and 40 misses, including indices whose scaled
+offset would wrap to zero. The [read trace](array-get.oil) checks the
+order of effects, nested reads, unchanged aliases and `try` propagation
+into a result carrying a record. Additional cases check helper precedence,
+loop transfers, argument staging and result diagnostics.
 
 The [private function example](../../tests/private-functions/main.oil)
 uses direct calls in the PE suite. Its two `adjust` helpers have different
@@ -1101,10 +1128,10 @@ compares JSON success and failure output byte for byte, then reproduces
 `oil-linux.exe` and both Linux ELF compilers. It compiles
 the temperature, rate, label and portable option field examples, guard
 and wildcard traces, imported protocol, private helpers and word counter.
-The third stage also rebuilds the 16 array programs, `singletons.oil`,
+The third stage also rebuilds the 23 array programs, `singletons.oil`,
 `controls.oil`, `operands.oil` and `differences.oil`. It compares diagnostics for
 119 standalone unsigned arithmetic cases, 39 guarded subtraction cases,
-128 array cases and 15 private function rejections, and tests exclusive output.
+159 array cases and 15 private function rejections, and tests exclusive output.
 It checks each exit code and uses `fc.exe` to compare executables and stdout
 against expected bytes. It exits with status 0 on success. On a mismatch it exits with
 status 1 and leaves the `actual` directory for inspection. Remove that
