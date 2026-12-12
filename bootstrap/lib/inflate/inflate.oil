@@ -225,10 +225,63 @@ fn inf_fixed(b: u64) -> unit needs { native } {
     inf_tree(b, 416, 32, 1280, 2)
 }
 
+// Build a 9-bit low-order prefix table. Leaves store width*4096 plus
+// symbol+1. Longer prefixes retain their branch pointers for the general
+// decoder. Duplicate a completed leaf for each remaining lookahead bit.
+fn inf_fast_entry(child: u64, width: u64) -> u64 {
+    if child != 0 && child < 512 { wrap_add(wrap_mul(width, 4096), child) }
+    else { child }
+}
+
+fn inf_fast_table(b: u64, root: u64, table: u64) -> unit needs { native } {
+    inf_set(b, table, root);
+    for i in range(9) {
+        let stride = inf_at(b, 32 + i);
+        for j in range(stride) {
+            let slot = wrap_add(table, j);
+            let prefix = inf_at(b, slot);
+            let high = wrap_add(slot, stride);
+            if prefix >= 512 && prefix < 4096 {
+                let left = inf_at(b, prefix);
+                let right = inf_at(b, wrap_add(prefix, 1));
+                inf_set(b, slot, inf_fast_entry(left, i + 1));
+                inf_set(b, high, inf_fast_entry(right, i + 1))
+            } else { inf_set(b, high, prefix) }
+        }
+    }
+}
+
+fn inf_fast_symbol(b: u64, root: u64, table: u64) -> u64 needs { native } {
+    let pending = cell(wrap_add(b, 3));
+    if pending < 9 {
+        let pos = cell(b);
+        if wrap_sub(cell(wrap_add(b, 1)), pos) >= 8 {
+            // Load a word only if it fits inside the source slice. Commit
+            // four bytes. The other four may be needed at a later refill.
+            let scaled = wrap_mul(packed_word(pos) & 4294967295, cell(wrap_add(b, wrap_add(32, pending))));
+            let bits = put_cell(wrap_add(b, 2), cell(wrap_add(b, 2)) | scaled);
+            let count = put_cell(wrap_add(b, 3), wrap_add(pending, 32));
+            let next = put_cell(b, wrap_add(pos, 4));
+        } else { inf_fill(b, 9) }
+    };
+    let bits = cell(wrap_add(b, 2));
+    let count = cell(wrap_add(b, 3));
+    let entry = cell(wrap_add(b, wrap_add(table, bits & 511)));
+    let width = entry / 4096;
+    if width == 0 || width > count { inf_symbol(b, root) } else {
+        let shift = cell(wrap_add(b, wrap_add(32, width)));
+        let keep = put_cell(wrap_add(b, 2), if shift > 0 { bits / shift } else { 0 });
+        let left = put_cell(wrap_add(b, 3), wrap_sub(count, width));
+        wrap_sub(entry & 511, 1)
+    }
+}
+
 fn inf_codes(b: u64) -> unit needs { native } {
+    let fast = inf_at(b, 7) == 0 && wrap_sub(inf_at(b, 1), inf_at(b, 0)) >= 512;
+    if fast { inf_fast_table(b, 512, 2048) };
     inf_set(b, 12, 0);
     while inf_at(b, 12) == 0 && inf_at(b, 7) == 0 {
-        let sym = inf_symbol(b, 512);
+        let sym = if fast { inf_fast_symbol(b, 512, 2048) } else { inf_symbol(b, 512) };
         if inf_at(b, 7) == 0 {
             if sym < 256 {
                 let out = inf_at(b, 6);

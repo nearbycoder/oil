@@ -34,5 +34,27 @@ fn main() -> unit needs { native } {
     inf_tree(b, 150, 2, 1280, 2);
     expect(inf_at(b, 7), 0);
     let empty = inf_symbol(b, 1280);
-    expect(inf_at(b, 7), 9)
+    expect(inf_at(b, 7), 9);
+    // The final two leaves share width 15. Each preceding code consists
+    // of its symbol index in one-bits followed by a zero.
+    let start = 33554424;
+    inf_init(b, start, 8, 16, 16, 32768);
+    for i in range(16) {
+        inf_set(b, 128 + i, if i < 15 { i + 1 } else { 15 })
+    };
+    inf_tree(b, 128, 16, 512, 1);
+    inf_fast_table(b, 512, 2048);
+    for i in range(16) {
+        let code = wrap_sub(inf_at(b, 32 + i), 1);
+        let lo = packed_set(start, code & 255);
+        let hi = packed_set(start + 1, code / 256);
+        inf_init(b, start, 8, 16, 16, 32768);
+        expect(inf_fast_symbol(b, 512, 2048), i);
+        inf_align(b);
+        expect(inf_at(b, 0), if i < 8 { start + 1 } else { start + 2 });
+        expect(inf_at(b, 7), 0)
+    };
+    inf_init(b, start, 1, 16, 16, 32768);
+    let short = inf_fast_symbol(b, 512, 2048);
+    expect(inf_at(b, 7), 7)
 }
