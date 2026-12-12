@@ -31,7 +31,7 @@ export function sliceTests(compile, reject, native) {
   assert.equal(pure.narrow(1n), 0n);
   assert.equal(pure.size(), 9n);
   const api = compile(`
-    fn unpack(r:result)->u64{match r {ok(v){v} err(e){1000+e}}}
+    fn unpack(r:result)->u64{match r {ok(v){v} err(e){sat_add(1000,e)}}}
     fn main()->unit needs{native}{
       let area:slice=packed_slice(cell(0),cell(1));
       let child=subslice(area,cell(2),cell(3));

@@ -28,7 +28,7 @@ export fn inspect(first:result,second:result)->u64 {
         ok(value){let extra=try second; ok(value & extra)}
         err(code){let extra=try second; err(code & extra)}
     };
-    match status { ok(payload){payload} err(code){code+1} }
+    match status { ok(payload){payload} err(code){sat_add(code,1)} }
 }
 `, undefined, args);
     const mask = (1n << 64n) - 1n;
@@ -45,16 +45,16 @@ export fn inspect(first:result,second:result)->u64 {
       }
     }
 
-    // A try binding needs only its payload slot, even on the error path.
+    // Two slots for the parameter, then just one per try binding.
     const chain = (n) =>
       "export fn full(r:result)->result{" +
       Array.from({ length: n }, (_, i) =>
         `let v${i}=try ${i ? `ok(v${i - 1})` : "r"};`,
       ).join("") + `ok(v${n - 1})}`;
-    const full = compile(chain(63), undefined, args).api.full;
+    const full = compile(chain(62), undefined, args).api.full;
     assert.equal(full(84n), 84n);
     assert.equal(full(-1n), -1n);
-    reject(chain(64), /too many local slots/, args);
+    reject(chain(63), /too many local slots/, args);
 
     const annotated = /try binding cannot have a type annotation/;
     const wrongTail = /block containing try must return result/;
@@ -72,7 +72,7 @@ export fn inspect(first:result,second:result)->u64 {
       ["fn f()->result{let y=if true{let x=try ok(1);x}else{0};ok(y)}", wrongTail],
       ["fn f(x:result)->result{let x=try x;ok(x)}", /duplicate binding/],
       ["fn f()->result{let y=if true{let x=try ok(1);ok(x)}else{err(2)};ok(x)}", /unknown binding/],
-      ["fn f(r:result)->result{let x=try r;ok(x+1)}", /63-bit payload/],
+      ["fn f(r:result)->result{let x=try r;ok(x+1)}", /addition overflow/],
       [`fn f()->result{let x=try read();ok(x)}
         fn read()->result needs{native}{ok(cell(0)&255)}`, /missing effect/],
       [`fn f()->result{let x=try run(defer(h,0),true);ok(x)}

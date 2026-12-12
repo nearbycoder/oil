@@ -96,7 +96,7 @@ fn main()->unit needs{native}{
     let text=if cell(2)==0 {"Aé!"} else {""};
     match bytes_to_cells(text,cell(0),cell(1)) {
       ok(n){let saved=put_cell(3,n);}
-      err(e){let saved=put_cell(3,1000+e);}
+      err(e){let saved=put_cell(3,sat_add(1000,e));}
     }
   }`;
   reject(unpack, /requires --runtime/);

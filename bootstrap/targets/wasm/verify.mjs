@@ -12,6 +12,7 @@ import { libraryTests } from "./verify-library.mjs";
 import { forwardTests } from "./verify-forward.mjs";
 import { rangeTests } from "./verify-ranges.mjs";
 import { tryTests } from "./verify-try.mjs";
+import { wideTests } from "./verify-wide.mjs";
 import { moduleTests } from "./verify-modules.mjs";
 // Exercise the emitted binary with the standard WebAssembly API, without WASI.
 import assert from "node:assert/strict";
@@ -86,6 +87,7 @@ libraryTests(compile, run, runners, join(tmp, "expected-lib"));
 forwardTests(compile, reject);
 rangeTests(compile, reject, join(tmp, "timing"));
 tryTests(compile, reject, join(tmp, "try"));
+wideTests(compile, reject);
 moduleTests(compile, reject, tmp);
 
 const { api, bytes } = compile(readFileSync("example.oil"));
@@ -203,8 +205,6 @@ for (const n of [0n, 1n, 42n, 1n << 62n, mask >> 1n, mask]) {
   assert.equal(u64(tagged.pack(n, 1)), u64((n << 1n) | 1n));
   assert.equal(u64(tagged.unchanged(n)), n);
 }
-reject("export fn f(n:u64)->result{ok(n)}", /63-bit payload/);
-reject("export fn f()->result{err(9223372036854775808)}", /63-bit payload/);
 reject("export fn f()->result{err(false)}", /argument type mismatch/);
 reject("export fn f()->u64{ok(0)}", /return type mismatch/);
 reject("export fn f()->bool{ok(0)==ok(0)}", /expected u64/);

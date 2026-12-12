@@ -32,6 +32,8 @@ Node is one possible host for the module. A browser can use the same
 as i64 bit patterns. In JavaScript pass BigInt arguments and use
 `BigInt.asUintN(64, result)` to read large unsigned answers. Boolean
 parameters accept an i32 with zero meaning false. Boolean results are 0 or 1.
+Oil `result` values carry a full u64 inside the module. To exchange the full
+range with a host, pass [`--wide-results`](#result-abi) when compiling.
 
 The CLI accepts one or more source paths in any order and reads stdin
 when invoked without paths. By default, inputs share a 65,536-byte source budget
@@ -45,8 +47,8 @@ Pass `--locations` before the paths to also show the input number, line
 and byte column, all starting at 1. For example,
 `input 2:3:4: unknown binding 87` points to the fourth byte of line 3 in
 the second file. The final offset counts bytes across all inputs, including
-the inserted newlines. Stdin is input 1. Either flag can come first when
-combining `--locations` with `--runtime`.
+the inserted newlines. Stdin is input 1. The flags `--locations`,
+`--runtime` and `--wide-results` can appear in any order before the paths.
 
 ```sh
 printf '%s\n' 'export fn square(n:u64)->u64 { let x = n & 65535; x * x }' |
@@ -87,11 +89,8 @@ fn group_size() -> u64 { 4 }
   maximum and `sat_sub` to clamp at zero. A direct `x > y` comparison
   between bindings can prove `x - y` and `x - 1 - y` in the true branch.
   The false branch of `x <= y` provides the same proof.
-- `ok(n)` and `err(code)` require a statically bounded 63-bit unsigned
-  payload. A `result` crosses the host boundary as an i64 whose low bit
-  is 0 for success or 1 for error. In JavaScript use
-  `BigInt.asUintN(64, r) >> 1n` to recover the payload. Use
-  `match r { ok(v) { v } err(e) { 0 } }` to handle a result in Oil. Both
+- `ok(n)` and `err(code)` accept every u64 through 18,446,744,073,709,551,615.
+  Use `match r { ok(v) { v } err(e) { 0 } }` to handle a result in Oil. Both
   arms must agree on a type and can use only their own payload.
 - `for i in range(limit) { ... }` evaluates its limit once. Its body must
   return unit. The index belongs to that body.
@@ -107,13 +106,48 @@ fn group_size() -> u64 { 4 }
   includes parameters and shared temporaries. It covers the sum of the
   peak i32 and i64 slot counts, which can occur in different scopes.
   A `for` loop needs an index and a limit. A fold also needs an accumulator.
-  A match keeps its tag until both arms finish, reusing the payload slot.
+  A `result` parameter, local or accumulator uses one slot of each type.
+  A match saves the payload once and reuses the arm binding slot.
   A `run` releases its service slot after its last handler. Bindings in a
   single block remain allocated through its end, even after their last use.
   Identifiers use ASCII letters, digits and underscores. Line comments
   start with `//`.
 - This is a separate subset compiler. Neither mode implements records
   or recursion. The Linux compiler still emits ELF directly.
+
+### Result ABI
+
+In both modes Oil uses an i32 tag followed by an i64 payload. A tag of
+0 means `ok` and 1 means `err`. Calls between Oil functions, including
+calls to exports, preserve all 64 payload bits. Result-valued calls and
+branches require a Wasm engine with multi-value support. The representation
+uses the Wasm stack and locals and adds no memory or host imports.
+
+By default the host still passes and receives a single packed i64 per
+`result`. Its low bit holds the tag. In JavaScript, recover the unsigned
+payload with `BigInt.asUintN(64, word) >> 1n`. An exported result with
+a payload above 9,223,372,036,854,775,807 **traps at the packed boundary**
+with `WebAssembly.RuntimeError`. Both success and error payloads have this
+limit. A host can also call an Oil function that matches the result and
+returns a plain `u64`.
+
+With **`--wide-results`**, each exported `result` parameter expands in place
+to two arguments, tag then payload. Any nonzero input tag means error.
+An exported `result` return becomes two Wasm values, received in JavaScript
+as `[tag, payload]`. The export names and other parameter and return types
+stay the same. For example, pass the maximum u64 through a fallible binding
+using the output directory created above.
+
+```sh
+printf '%s\n' 'export fn pass(r:result)->result { let n=try r; ok(n) }' |
+  "$out/oil-wasm" --wide-results > "$out/pass.wasm"
+node --input-type=module - "$out/pass.wasm" <<'JS'
+import { readFile } from "node:fs/promises";
+const { instance } = await WebAssembly.instantiate(await readFile(process.argv[2]));
+const [tag, payload] = instance.exports.pass(1, 18446744073709551615n);
+console.log(tag, BigInt.asUintN(64, payload)); // 1 18446744073709551615n
+JS
+```
 
 ### Checked ranges and fallible bindings
 
@@ -137,12 +171,14 @@ fn tick_ms(hz: u64[1..=100]) -> u64[10..=1000] {
 ```
 
 `let hz = try input;` evaluates the result once. Success binds the
-unsigned 63-bit payload. Failure skips the rest of the innermost block
+full u64 payload. Failure skips the rest of the innermost block
 and yields the original tagged error from that block. The block must
 produce a `result`, and the binding cannot have a type annotation.
 Effects are checked even in code skipped on failure. See the
 [native example](../../tests/try/bindings.oil) for a deferred service,
-an `if` arm and a fold.
+an `if` arm and a fold. After `try` or `match`, the checker allows the
+entire u64 range for each payload. Guard arithmetic such as `value + 1`
+against overflow or use `sat_add` or `wrap_add` as appropriate.
 
 In `period`, the two guards prove that the argument to `tick_ms` lies
 between 1 and 100. A direct comparison between a binding and a literal
@@ -217,8 +253,11 @@ This direction uses no snapshot space.
 
 To verify a real UI built from [Crude](https://github.com/nearbycoder/crude),
 supply a separate checkout. The [optional fixture](verify-crude.sh)
-compiles the unmodified Button sources with a two-call entry point
-and compares all 182,528 RGB cells with a native Oil executable.
+compiles the unmodified Button sources, checks that `button_dispatch`
+preserves an error carrying the maximum u64 and compares all 182,528 RGB
+cells with a native Oil executable. When `src/hd_font.oil` is available,
+both modes also compare 95 full-width glyph hashes and a failed lookup
+with native output. All generated drivers and outputs use a temporary directory.
 
 ```sh
 CRUDE_ROOT=/absolute/path/to/crude ./verify.sh
@@ -453,6 +492,7 @@ that uses bytes only internally keeps the memory private.
 
 The [ASCII](../../lib/ascii.oil), [number parser](../../lib/parse.oil)
 and [hex formatter](../../lib/hex.oil) modules run directly as Wasm.
+The portable parser sets its own 63-bit limit even with `--wide-results`.
 
 ```sh
 "$out/oil-wasm" ../../lib/ascii.oil ../../lib/parse.oil ../../lib/hex.oil -o "$out/lib.wasm"
@@ -475,11 +515,12 @@ set `QEMU_X86_64` for the reverse. The suite compares both builds of
 each generator, checks emitted bytes and diagnostics across both CPUs,
 validates modules with the host WebAssembly engine, and compares exported
 calls with the same functions compiled to a native Oil executable.
-It also covers [range proofs](verify-ranges.mjs), [try bindings](verify-try.mjs),
+It also covers [both result ABIs](verify-wide.mjs),
+[range proofs](verify-ranges.mjs), [try bindings](verify-try.mjs),
 [multi-file diagnostics](verify-modules.mjs),
 [forward calls and cycles](verify-forward.mjs), signed LEB128 boundaries,
 long names and sections, scope, type and arithmetic errors, resource limits
 and file creation.
 
-The [WebAssembly Core 1 binary format](https://www.w3.org/TR/wasm-core-1/#binary-format)
+The [WebAssembly binary format](https://www.w3.org/TR/wasm-core/#binary-format)
 defines the sections and integer encodings used by this generator.

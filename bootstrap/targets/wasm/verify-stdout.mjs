@@ -120,7 +120,7 @@ function packedOutputTests(compile, reject, nativeEvent) {
   const src = `fn main()->unit needs{native,stdout}{
     match packed_write(cell(0),cell(1)) {
       ok(n){let saved=put_cell(2,n);}
-      err(e){let failed=put_cell(2,1000000+e);}
+      err(e){let failed=put_cell(2,sat_add(1000000,e));}
     }
   }`;
   const api = compile(src, sink, runtime).api;

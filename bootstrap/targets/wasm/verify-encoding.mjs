@@ -34,7 +34,9 @@ export fn positive(x:u64)->bool{x>0}
 export fn pair(x:u64,y:bool)->u64{if y{x}else{0}}
 export fn other(y:bool,x:u64)->u64{pair(x,y)}
 `);
-  assert.equal(section(bytes, 1)(), 5);
+  // The packed adapter shares identity's type. The internal identity on
+  // results has its own (i32, i64) -> (i32, i64) signature.
+  assert.equal(section(bytes, 1)(), 6);
   assert.equal(api.pass(9n), 9n);
   assert.equal(api.tagged(5n), 5n);
   assert.equal(api.boolean(-1), 1);
@@ -61,8 +63,10 @@ fn main()->unit needs{stdout,native}{log(true)}`,
   const uint = section(locals.bytes, 10);
   assert.equal(uint(), 1);
   uint(); // body size
-  assert.equal(uint(), 3);
-  assert.deepEqual(Array.from({ length: 6 }, uint), [3, 126, 2, 127, 2, 126]);
+  assert.equal(uint(), 5);
+  assert.deepEqual(Array.from({ length: 10 }, uint), [
+    2, 126, 1, 127, 1, 126, 2, 127, 2, 126,
+  ]);
 
   // Repeating a completed scope must not grow the function's local vector.
   const nested = `for y in range(2) {
@@ -93,4 +97,28 @@ fn main()->unit needs{stdout,native}{log(true)}`,
   const large = compile(unique);
   assert.equal(section(large.bytes, 1)(), 129);
   assert.equal(large.api.f128(0n, 0n, 0n, 0n, 0n, 0n, 0n, 1), 128n);
+
+  // Fill all 1,024 source slots. Distinct packed adapters and two private
+  // writers coexist with the import, main and the shared result block type.
+  const exports = Array.from({ length: 1023 }, (_, i) => {
+    const params = Array.from(
+      { length: 10 },
+      (_, j) => "v" + j + ":" + ((i >> j) & 1 ? "bool" : "u64"),
+    );
+    return `export fn a${i}(r:result,${params.join(",")})->result{
+      let n=try r; ok(wrap_add(n,${i}))
+    }`;
+  }).join("\n");
+  const trace = [];
+  const full = compile(
+    exports + 'fn main()->unit needs{stdout}{write("ok ");print(42)}',
+    (b) => trace.push(b),
+    ["--runtime"],
+  );
+  assert.equal(section(full.bytes, 1)(), 2050);
+  assert.equal(Object.keys(full.api).length, 1024);
+  assert.equal(full.api.a0(-1n, ...Array(10).fill(0n)), -1n);
+  assert.equal(full.api.a1022(84n, 0n, ...Array(9).fill(0)), 2128n);
+  full.api.main();
+  assert.equal(Buffer.from(trace).toString(), "ok 42\n");
 }

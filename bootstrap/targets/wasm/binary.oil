@@ -1,17 +1,33 @@
-// One descriptor per declaration. Fields are name token, visibility, result,
-// parameter count, total slots, body start, body length and capabilities.
-// Types start at +8.
-fn descriptor(i: u64) -> u64 { add(274000, mul(i, 72)) }
+// Fields are name token, export index + 1 (zero for private), result,
+// Oil arity, total Wasm slots, body start, body length and capabilities.
+// Slot types start at +8. A result parameter uses two consecutive slots.
+fn descriptor(i: u64) -> u64 { add(1000000, mul(i, 72)) }
 fn current_fn() -> u64 needs { native } { descriptor(cell(3)) }
 
-// Keep the Oil type distinct during checking even when two values
-// have the same Wasm representation. A result is a tagged i64.
+// A result has an i32 tag followed by an i64 payload. Type 5 marks the
+// tag slot, preserving the Oil type when checking call arguments.
 fn wasm_type(t: u64) -> u64 {
-    if t == 64 || t == 127 { t } else { 126 }
+    if t == 5 { 127 } else { if t == 64 || t == 127 { t } else { 126 } }
+}
+
+// Multi-value blocks use a signature index. Reserve index zero when
+// needed so even the type patched after parsing an if fits in one byte.
+fn block_type(t: u64) -> u64 needs { native } {
+    if t == 5 { set(32, 1); 0 } else { wasm_type(t) }
 }
 
 fn slot_type(d: u64, i: u64) -> u64 needs { native } {
     get(d, add(8, i))
+}
+
+fn parameter_slot(d: u64, i: u64) -> u64 needs { native } {
+    fold j in range(i) with slot = 0 {
+        add(slot, if slot_type(d, slot) == 5 { 2 } else { 1 })
+    }
+}
+
+fn parameter_type(d: u64, i: u64) -> u64 needs { native } {
+    slot_type(d, parameter_slot(d, i))
 }
 
 fn select_buffer(start: u64, limit: u64) -> unit needs { native } {
@@ -64,15 +80,15 @@ fn constant(n: u64) -> unit needs { native } {
 
 fn section_start() -> unit needs { native } {
     set(14, cell(7));
-    select_buffer(1000000, 2000000)
+    select_buffer(1150000, 2000000)
 }
 
 fn section_end(id: u64) -> unit needs { native } {
-    let n = sub(cell(7), 1000000);
+    let n = sub(cell(7), 1150000);
     select_buffer(cell(14), 3000000);
     emit(id);
     unsigned(n);
-    copy(1000000, n)
+    copy(1150000, n)
 }
 
 // The sole optional function import precedes all Oil declarations.
@@ -90,29 +106,37 @@ fn function_index(index: u64) -> u64 needs { native } {
 // per parameter. The leading one preserves arity, even for all-i64
 // parameter lists. A separate, unmodified descriptor carries Oil types.
 fn type_key(d: u64) -> u64 needs { native } {
-    let result = wasm_type(get(d, 2));
-    let prefix = if result == 64 { 4 } else { if result == 126 { 5 } else { 6 } };
-    fold j in range(get(d, 3)) with key = prefix {
+    let result = get(d, 2);
+    let prefix = if result == 5 { 7 } else {
+        if result == 64 { 4 } else { if result == 127 { 6 } else { 5 } }
+    };
+    fold j in range(parameter_slot(d, get(d, 3))) with key = prefix {
         add(mul(key, 2), if wasm_type(slot_type(d, j)) == 127 { 1 } else { 0 })
     }
 }
 
 fn intern_types() -> u64 needs { native } {
+    if cell(32) != 0 {
+        let block = descriptor(add(cell(3), 1));
+        put(block, 2, 5);
+        put(948000, 0, type_key(block));
+        put(952200, 0, block)
+    };
     // Treat the optional i32 -> unit import as one final type candidate.
     // Its function index is still zero, before every locally defined body.
     if cell(23) != 0 {
         let d = descriptor(cell(3));
         put(d, 2, 64); put(d, 3, 1); put(d, 8, 127)
     };
-    fold i in range(add(cell(3), cell(23))) with count = 0 {
+    fold i in range(add(cell(3), cell(23))) with count = cell(32) {
         let key = type_key(descriptor(i));
         let index = fold j in range(count) with found = count {
             if get(948000, j) == key { j } else { found }
         };
-        put(950000, i, index);
+        put(950100, i, index);
         if index == count {
             put(948000, index, key);
-            put(952000, index, descriptor(i));
+            put(952200, index, descriptor(i));
             add(count, 1)
         } else { count }
     }
@@ -123,15 +147,16 @@ fn signatures() -> unit needs { native } {
     section_start();
     unsigned(count);
     for i in range(count) {
-        let d = get(952000, i);
+        let d = get(952200, i);
         emit(96);
-        unsigned(get(d, 3));
-        for j in range(get(d, 3)) { emit(wasm_type(slot_type(d, j))) };
-        if get(d, 2) == 64 {
-            emit(0)
+        let params = parameter_slot(d, get(d, 3));
+        unsigned(params);
+        for j in range(params) { emit(wasm_type(slot_type(d, j))) };
+        let result = get(d, 2);
+        if result == 5 {
+            emit(2); emit(127); emit(126)
         } else {
-            emit(1);
-            emit(wasm_type(get(d, 2)))
+            if result == 64 { emit(0) } else { emit(1); emit(wasm_type(result)) }
         }
     };
     section_end(1);
@@ -139,12 +164,12 @@ fn signatures() -> unit needs { native } {
         section_start();
         emit(1);
         emit_name("oil"); emit_name("emit_byte");
-        emit(0); unsigned(get(950000, cell(3)));
+        emit(0); unsigned(get(950100, cell(3)));
         section_end(2)
     };
     section_start();
     unsigned(cell(3));
-    for i in range(cell(3)) { unsigned(get(950000, i)) };
+    for i in range(cell(3)) { unsigned(get(950100, i)) };
     section_end(3)
 }
 
@@ -198,7 +223,7 @@ fn exports() -> unit needs { native } {
             unsigned(size(name));
             copy(add(10000, pos(name)), size(name));
             emit(0);
-            unsigned(function_index(i))
+            unsigned(function_index(sub(get(d, 1), 1)))
         }
     };
     section_end(7)
@@ -207,10 +232,10 @@ fn exports() -> unit needs { native } {
 // Group adjacent equal Wasm types without reordering live slots.
 // Every count is at most 64, so each (count, type) takes two bytes.
 fn local_runs(d: u64) -> u64 needs { native } {
-    let params = get(d, 3);
+    let params = parameter_slot(d, get(d, 3));
     fold j in range(sub(get(d, 4), params)) with runs = 0 {
         let t = wasm_type(slot_type(d, add(params, j)));
-        let next = add(954000, mul(runs, 2));
+        let next = add(954300, mul(runs, 2));
         if runs == 0 || cell(sub(next, 1)) != t {
             set(next, 1);
             put(next, 1, t);
@@ -230,7 +255,7 @@ fn bodies() -> unit needs { native } {
         let runs = local_runs(d);
         unsigned(add(get(d, 6), add(1, mul(runs, 2))));
         unsigned(runs);
-        copy(954000, mul(runs, 2));
+        copy(954300, mul(runs, 2));
         copy(get(d, 5), get(d, 6))
     };
     section_end(10)

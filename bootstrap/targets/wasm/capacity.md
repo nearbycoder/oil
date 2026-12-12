@@ -20,8 +20,17 @@ consume the literal pool.
 
 Each source function has room for inclusive bounds on all 16 parameters
 and its return type. A range annotation uses no additional Wasm local.
-Each `let name = try expression;` uses one payload slot within the normal
-64-slot limit. Bindings in the same block share one error exit.
+Each `result` counts as one Oil parameter but uses two of the 64 Wasm
+slots, one i32 tag and one i64 payload. A result-valued `let` or fold
+accumulator also uses two slots. Each `let name = try expression;` uses
+only one payload slot. Bindings in the same block share one error exit.
+
+By default, exports with result parameters or returns get a generated
+adapter for the [packed host interface](README.md#result-abi). Adapters
+and output writers use the function body buffer and have their own slots
+outside the source function count. `--wide-results` omits the adapters.
+[Encoding tests](verify-encoding.mjs) fill the runtime function table
+with distinct signatures alongside both writers and the output import.
 
 Build one module per scene. Pass the dependencies and a small `main`
 that calls setup and paint to the compiler in any file order. The
