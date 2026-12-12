@@ -1,8 +1,8 @@
 # Platform bootstrap checks
 
-The Windows, Apple silicon and Wasm generator checks used the compiler
-and seeds at `2e2fd1ef`. The Intel Mac row and the portable comparison
-below retain their `480db0b7` baseline. The Linux host generated executables for both Linux targets,
+The Windows, Apple silicon and portable checks used the compiler
+and seeds at `8c1557bd`. The Intel Mac row retains its `480db0b7`
+baseline. The Linux host generated executables for both Linux targets,
 Windows, macOS ARM64 and Wasm. We also checked the Windows and Apple
 silicon builds on their native hosts.
 The [Linux driver](../bootstrap/oil.oil)
@@ -21,7 +21,19 @@ The linked scripts also report skipped runners.
 | [Windows x64](../bootstrap/targets/windows/verify.sh) | Verified 254 PE images and 259 source rejections. Rejected 2,502 damaged images without executing them. | Windows x64 build 10.0.26200.9974 passed 224 bundled cases, including empty and spaced arguments. Two successive [PE compiler](../bootstrap/targets/windows/README.md#rebuild-the-generator) rebuilds matched the original. The third stage reproduced `oil-linux.exe`, which rebuilt both Linux seeds byte for byte. |
 | [macOS ARM64](../bootstrap/targets/macos/verify.sh) | Both Linux generators reproduced the signed seed and checked 124 Darwin programs each. The Linux ARM64 harness passed 16 scripted file I/O cases. | Apple silicon on macOS 27.3 passed 129 signature checks and 165 sample and replay runs. Two native compiler rebuilds matched the seed. The Mac compiler also reproduced both Linux seeds and five native tools. |
 | [macOS x64](../bootstrap/targets/macos-x64/verify.sh) | Verified 132 signed Mach-O images and 714 rejections. The [Linux harness](../bootstrap/targets/macos-x64/linux_harness.py) passed 228 runs with adapted system calls. Two compiler rebuilds and both Linux seeds matched byte for byte. | In an earlier test on Apple silicon, all six samples passed `lipo -archs` and `codesign --verify --strict`. Launching `hello` failed with `Bad CPU type in executable`. Execution on Intel hardware and under translation remains unverified. |
-| [Wasm](../bootstrap/targets/wasm/verify.sh) | Verified 500 modules, 3,583 rejections and capacity boundaries with both generators. | The [in-memory compiler](../bootstrap/examples/wasm-compiler/) rebuilt itself twice byte for byte in Node. Six programs matched both Linux-hosted Wasm generators for module bytes and both native Oil backends for stdout. |
+| [Wasm](../bootstrap/targets/wasm/verify.sh) | Verified 510 modules, 3,753 rejections and capacity boundaries with both generators. | The [in-memory compiler](../bootstrap/examples/wasm-compiler/) rebuilt itself twice byte for byte in Node. Six programs matched both Linux-hosted Wasm generators for module bytes and both native Oil backends for stdout. |
+
+Use the [download manifest](https://nearbycoder.github.io/oil/install.json)
+to select a native binary and verify the published length and SHA-256.
+All four downloads accept `check --json`. The Windows PE compiler reports
+the first error. The [diagnostic matrix](../bootstrap/tests/pe-json/)
+compared six successes and 52 rejections. Linux and the PE generator
+agreed on acceptance in every case. The first-error location differed in
+17 cases, so use the compiler for the target being edited.
+On native Windows, all 57 portable JSON reports matched the Linux-hosted
+PE generator byte for byte, including Unicode paths and 51 errors.
+The other filename is specific to Unix. The two Wasm modes at
+`41745dff` passed the [shared strict divisor test](../bootstrap/tests/ordered-cross/).
 
 The [portable suite](../bootstrap/tests/portable/) ran 27 programs and
 checked 123 rejections on each Linux CPU and on Apple silicon.
@@ -72,10 +84,10 @@ uses runtime mode with one bundled input and no imports.
 ## Reproduce the cross-builds
 
 Run in Bash from the repository root on Linux x64 with Python 3 and Node.
-At `2e2fd1ef`, `oil-pe.exe` has SHA-256
-`964d669c0fccef42517fbd4ceab32c391da3588783ae8a5289a2ee7ff1600f34`.
+At `8c1557bd`, `oil-pe.exe` has SHA-256
+`e89fdbc636cdaab3c2071ccc6c1c8bbfb34709abb52a6a8e8ce7506d44f604c9`.
 The Windows-hosted `oil-linux.exe` has SHA-256
-`a06b92d9541a8cb234d9420b89857027e7eb8e032134a21d5216d494427100e6`.
+`a1b55a6a53ead7023461150bee9e2262e9fe535be79c519054e6522dea6d35ba`.
 The final comparison runs a [typed enum example](../bootstrap/tests/variants/pass/typed.oil)
 compiled by the Wasm module and compares stdout with Linux Oil.
 

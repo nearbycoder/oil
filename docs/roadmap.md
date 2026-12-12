@@ -17,7 +17,7 @@ the measurements and remaining gaps for the general commands.
 - [x] 07. Add a long listing mode and compare permissions, sizes and timestamps under a fixed locale.
 - [x] 08. Execute a user-supplied argument vector per result and test spaces, quotes and leading hyphens. [Hosted ofd](../tools/ofd/README.md)
 - [ ] 09. Support bounded parallel traversal and test result sets at one, two and eight workers.
-- [ ] 10. Measure peak memory and first-result latency on a generated million-entry tree.
+- [x] 10. Measure peak memory and first-result latency on a generated million-entry tree. [Full and sparse walks](../bench/agent/million-walk/)
 
 ## Text processing · oawk
 
@@ -108,7 +108,7 @@ the measurements and remaining gaps for the general commands.
 - [x] 77. Track resource release and catch duplicate closes and leaks during error recovery.
 - [x] 78. Let a deferred plan require two independently typed services and diagnose omissions statically.
 - [x] 79. Add a deadline combinator driven by an injected clock and test success at the boundary.
-- [ ] 80. Reject replay tokens for incompatible model revisions with a clear version diagnostic.
+- [x] 80. Reject replay tokens for incompatible model revisions with a clear version diagnostic. [Replay contract](../bootstrap/models/README.md#keep-replays-compatible-across-fixes)
 
 ## Targets and portability
 
@@ -144,6 +144,6 @@ event loops, dynamic indices and snapshots for Crude scenes.
 - [x] 95. Add a chart filter for workloads where Oil trails Blood, retaining the native result for context.
 - [x] 96. Offer a CSV export of the displayed measurements with units, query names and sample counts.
 - [x] 97. Expose a link to the prior general-command measurements next to the current study.
-- [ ] 98. Measure layout shift on reload at desktop and mobile sizes with delayed fonts and data.
+- [x] 98. Measure layout shift on reload at desktop and mobile sizes with delayed fonts and data. [Six Chromium reloads](../tests/site-layout/) measured zero CLS and zero pixel movement at 1440×900 and 390×844.
 - [x] 99. Build a keyboard-navigable list in [Crude](https://github.com/nearbycoder/crude/blob/main/examples/list.oil) and replay focus transitions in its own repository.
 - [x] 100. [Render a Crude example](https://github.com/nearbycoder/crude/blob/main/tests/verify.sh) on both Linux targets and compare the resulting pixel buffers byte for byte.

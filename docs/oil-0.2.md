@@ -14,7 +14,13 @@ memory at runtime.
   The [locked tile example](../bootstrap/examples/tiles/) now uses ordinary
   subtraction. [Independent tests](../bootstrap/tests/tile-project/) compare
   53,819 spans per Linux target including reversed and maximum endpoints.
-  A successful subtraction proof can still include zero.
+  At `8c1557bd` a [strict comparison](../bootstrap/tests/order-ranges/)
+  of the same two locals also proves a positive difference. A weak
+  comparison still permits zero.
+* [Model replays](../bootstrap/models/#keep-replays-compatible-across-fixes)
+  distinguish malformed tokens from incompatible versions, actions and
+  actors. Keep the default revision for compatible changes. Bump it
+  explicitly when event meanings change.
 
 * As of `df7a2bd4`, Linux checks `--must-use` through calls that can end the
   process. Match a pending result **before** calling an assertion or helper
@@ -40,6 +46,12 @@ A useful loop starts with [a locked project](../bootstrap/tools/oproject/).
 Ask [oagent](../bootstrap/tools/oagent/) for a declaration, its callers and
 tests. Review [odelta](../bootstrap/tools/odelta/) after editing. Run the
 affected tests first and the complete suite before shipping.
+
+The [handoff regression](../bootstrap/tests/agent-handoff/) passes a prior
+full test report through repair and rename. A focused pass alone missed an
+unrelated failure. [oheal](../bootstrap/tools/oheal/) accepts the previous
+report with `--baseline` to detect tests lost before the new lock was made.
+This compares test identities and cannot detect a weakened assertion.
 
 * [osession](../bootstrap/tools/osession/) answers repeated questions about
   one fixed source snapshot. [ocheck](../bootstrap/tools/ocheck/) accepts
@@ -232,7 +244,10 @@ The three-slot budget array needs the `oarray` source transformation.
 At `aa96812d`, [oarray](../bootstrap/tools/oarray/) can also lower
 inline optional elements with unsigned, boolean or byte string values.
 The tests distinguish a missing value from zero, false, an empty string
-and an invalid index. The native compiler still requires the transform.
+and an invalid index. The [record examples](../bootstrap/tools/oarray/records.oil)
+also support checked reads and updates of nongeneric records. A value can
+use eight words, and an update returning a tagged result can use seven.
+The native compiler still requires the transform.
 
 **Next acceptance test.** Compile a reusable container with inline optional
 elements, nested payloads and indexed access in the compiler. Exercise
@@ -303,9 +318,9 @@ group in cutoff order. It reports each job's cleanup outcome separately.
 The scheduler and task libraries consume the supplied outcome before
 attempting fallible delivery. The complete suites pass with both policies.
 The [group cancellation example](../bootstrap/examples/cancel-group/)
-at `3d71b8c7` simulates three batches with at most 16 polls and two
-cleanup passes each. It checks 21 joins and 42 handle retirements,
-including one loan ended early. The caller handles retries and resources
+at `360d116a` simulates five batches, including empty and partial setup
+failures. It checks 26 joins and 49 handle retirements, including one
+loan ended early. The caller handles retries and resources
 outside the scope. Cleanup cannot run after a trap or process exit.
 
 **Next acceptance test.** Reject dropped results, escaping references,
@@ -463,12 +478,38 @@ excluded. The [field array study](../bench/updates/ojq-field-next/)
 showed lower medians than the prior ojq on all six targeted filters.
 jq still led all six. One comparison control regressed on the repeat.
 The 41-case replay also reports a separate optional-access discrepancy.
+Later [selector tests](../bootstrap/tools/ojq/tests/compatibility.py)
+check the corrected error scope and stream order. A narrower
+[Linux x64 study](../bench/agent/select-followup/) lowered the median for
+`select(.ok) | .user.name` from 35.45 to 1.06 ms over 31 pairs.
+Changing layouts, names and paths were inconclusive.
+
+The [callback study](../bench/agent/guard-cost/) found an 8–9% slowdown
+from `480db0b7` to `2e2fd1ef` on a project with one callback and 768
+forward calls. Both targets were built on x64. Direct calls and the
+same source ordered by dependency avoided the regression.
+
+In [two physical Apple M6 runs](../bench/agent/apple-tools/) at
+`fbf7c9ff`, eight commands ran 17 workloads against macOS tools.
+Oil had lower medians on 14 workloads in each run. Reading the last
+1,000 lines, selecting fields and filtering JSON were slower. Each run
+used 31 pairs per workload. There was no Blood executable for this host.
+The [updated comparison](../bench/agent/apple-tools/updated.md) and
+[repeat](../bench/agent/apple-tools/updated-repeat.md) at `e19e7308`
+favored Oil on 16 of 17 paired workloads. The last 1,000 lines had
+an inconclusive interval in each run. The [site](https://nearbycoder.github.io/oil/?suite=apple#benchmarks)
+shows all four runs.
+
+In the [million-entry study](../bench/agent/million-walk/), freestanding
+ofd used 562 KiB peak RSS at the median and returned the first full
+listing path in 0.575 ms. For a sparse search it buffered results for
+91.177 ms of the 91.259 ms walk. These are warm Linux x64 measurements.
 
 **Next acceptance test.** Repeat matched builds on newer commits with
 independent compiler copies. Separate cold and warm costs and preserve
 the slow cases. Compare every available Blood and native competitor
 using identical inputs, verified output, paired order and uncertainty.
-Measure command execution on ARM64 hardware.
+Repeat the full general-command matrix on physical ARM64.
 
 ## 5. Tools, libraries and platforms
 
@@ -476,6 +517,10 @@ The [frame library](../bootstrap/lib/frames/) reads big-endian length
 prefixes through a borrowed slice and returns the next offset. Separate
 writers handle disjoint buffers and in-place movement. Tests include
 all 260 incomplete prefixes and 1,183 overlapping layouts.
+The incremental reader distinguishes a partial frame, a complete frame
+and a truncated stream at EOF. [Packet log](../bootstrap/examples/packet-log/)
+combines signed decoding and arrays of records to apply a whole batch
+of clock corrections or preserve the previous state.
 
 [Linux address maps](../bootstrap/tools/oaddr/) translate a program counter
 to its source. Use `--break PATH LINE[:COLUMN]` for the reverse lookup.
@@ -512,18 +557,18 @@ at `e17bd323` scales `i16` samples by `i8` gains, sums in `i32` and
 clips to `i16`. Tests cover all 65,536 sample values per channel and
 split or incomplete frames.
 
-At `2e2fd1ef`, Apple silicon rebuilt its signed compiler twice,
+At `8c1557bd`, Apple silicon rebuilt its signed compiler twice,
 reproduced both Linux seeds and five tool builds, and rejected an
 incomplete import and oversized code without creating output. The
 [Windows suite](../bootstrap/targets/windows/README.md#native-windows-verification-over-ssh)
-at `2e2fd1ef` passed 224 cases on Windows x64 and rebuilt the PE compiler twice.
+at `8c1557bd` passed 224 cases on Windows x64 and rebuilt the PE compiler twice.
 The rebuilt compiler generated the Windows-hosted Linux compiler,
-which reproduced both Linux seeds. The Intel Mac compiler rebuilt
+which reproduced both Linux seeds. In earlier testing the Intel Mac compiler rebuilt
 twice using a Linux syscall adapter. The [locked project suite](../bootstrap/targets/macos/tests/projects/)
 at `6c118c2a` checked 19 tests across five applications and matched the
 12 cross-built images on Apple silicon.
 
-The [portable suite](../bootstrap/tests/portable/) at `480db0b7` ran 27 programs
+The [portable suite](../bootstrap/tests/portable/) at `8c1557bd` ran 27 programs
 and rejected 123 on each Linux target and on Apple silicon. Windows x64
 on hardware and under Wine ran 23 programs and rejected 110.
 Each Wasm mode ran 24 and rejected 110. Linux ARM64 ran under QEMU.
@@ -539,7 +584,7 @@ verification dependencies for parts of the matrix.
 
 ## 6. Crude compatibility
 
-With Oil at `2e2fd1ef` and Crude at `77ce9aab`, the [Wasm replay
+With Oil at `8c1557bd` and Crude at `77ce9aab`, the [Wasm replay
 test](../bootstrap/targets/wasm/verify-gallery.mjs) compared the trees and
 104,393,728 pixels of 80 demos and 200 walkthroughs for both the original
 and edited builds. The [event test](../bootstrap/tests/gallery/) checked
