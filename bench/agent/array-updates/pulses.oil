@@ -1,0 +1,22 @@
+// One meter pulse per tick. Keep the latest tick for each of four meters.
+// A trailing argument requests a single pass for inspecting trace prefixes.
+fn main() -> unit needs { args, native, stdout } {
+    let ids = arg(0);
+    let passes = if argc() == 1 { 16384 } else { 1 };
+    let last = fold batch in range(passes) with state = [0, 0, 0, 0] {
+        let base = wrap_mul(batch, len(ids));
+        fold i in range(len(ids)) with ticks = state {
+            let meter = wrap_sub(byte_or(ids, i, 0), 48);
+            match array_set(ticks, meter, wrap_add(base, wrap_add(i, 1))) {
+                ok(updated) { updated }
+                err(bad) {
+                    let count = put_cell(0, wrap_add(cell(0), 1));
+                    let rejected = put_cell(1, bad);
+                    ticks
+                }
+            }
+        }
+    };
+    print(last[0]); print(last[1]); print(last[2]); print(last[3]);
+    print(cell(0)); print(cell(1))
+}

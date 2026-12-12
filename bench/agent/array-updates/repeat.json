@@ -1,0 +1,267 @@
+{
+  "plan": {
+    "revision": "9a2de40536a336bf07f2990fc1ab205f17590f20",
+    "cpu": 14,
+    "host": "linux-x64",
+    "targets": [
+      "linux-x64",
+      "linux-arm64"
+    ],
+    "flags": [
+      "--must-use",
+      "--strict-borrows"
+    ],
+    "batches": 16384,
+    "programs": {
+      "pulses": {
+        "source": {
+          "bytes": 952,
+          "sha256": "3b50f78ef9025325431270943ed5a49d55fcf818868f5bddd6d7389ba67f1a95"
+        },
+        "traces": {
+          "spread": {
+            "args": [
+              "2101330134301010101223/20312210222332200001210123133231213331200"
+            ],
+            "hits_per_batch": 62,
+            "first_misses": 2,
+            "second_misses": 0,
+            "stdout": "1048576\n1048573\n1048574\n1048572\n32768\n18446744073709551615\n"
+          },
+          "hot": {
+            "args": [
+              "0300000004000000300000/00002000000000010000001000000200000000000"
+            ],
+            "hits_per_batch": 62,
+            "first_misses": 2,
+            "second_misses": 0,
+            "stdout": "1048576\n1048558\n1048565\n1048529\n32768\n18446744073709551615\n"
+          },
+          "mixed": {
+            "args": [
+              "120/9921243/3200014249/9/0//334134/31940/1399210424/149024/4/939"
+            ],
+            "hits_per_batch": 32,
+            "first_misses": 32,
+            "second_misses": 0,
+            "stdout": "1048568\n1048565\n1048569\n1048575\n524288\n9\n"
+          },
+          "miss": {
+            "args": [
+              "/9/9499/4/9/4/4//44/99/994/4944//9//944/999//44/44449/994/949494"
+            ],
+            "hits_per_batch": 0,
+            "first_misses": 64,
+            "second_misses": 0,
+            "stdout": "0\n0\n0\n0\n1048576\n4\n"
+          }
+        },
+        "probes": 263,
+        "probes_sha256": "4053cb64bf31aef8c90036fa09e6d8696d40ee21812e279477b9eefbdf60c381"
+      },
+      "roster": {
+        "source": {
+          "bytes": 1298,
+          "sha256": "9223dee1a87a760be480df61d3b5ce4cd8c0b2b5b70912e224f8a41c745b34fe"
+        },
+        "traces": {
+          "spread": {
+            "args": [
+              "1130140633342665150654242022145534456324/00131521616236005402336",
+              "5046361131303252145144450436222056435650174356206316106450120232",
+              "9175695468387853422212349693912651869738653579472158141176344278"
+            ],
+            "hits_per_batch": 125,
+            "first_misses": 1,
+            "second_misses": 1,
+            "stdout": "4\n3\n8\n7\n0\n0\n0\n32768\n7\n"
+          },
+          "mixed": {
+            "args": [
+              "71301///333429651506547420229/9534956/24500131521916737005402377",
+              "50463611319732921/57474704/62220564/5650/4439690639/1064/7120232",
+              "9175695468387853422212349693912651869738653579472158141176344278"
+            ],
+            "hits_per_batch": 80,
+            "first_misses": 16,
+            "second_misses": 16,
+            "stdout": "4\n3\n2\n0\n0\n3\n2\n524288\n7\n"
+          },
+          "first": {
+            "args": [
+              "797///7/99////7/97//9777/97/999977999/97/79/777/7/99//7797797/99",
+              "5046361131303252145144450436222056435650144356206316106450120232",
+              "9175695468387853422212349693912651869738653579472158141176344278"
+            ],
+            "hits_per_batch": 0,
+            "first_misses": 64,
+            "second_misses": 0,
+            "stdout": "11\n12\n13\n14\n15\n16\n17\n1048576\n9\n"
+          },
+          "second": {
+            "args": [
+              "1130140633342665150654242022145534456324500131521616236005402336",
+              "797///7/99////7/97//9777/97/999977999/97/79/777/7/99//7797797/99",
+              "9175695468387853422212349693912651869738653579472158141176344278"
+            ],
+            "hits_per_batch": 64,
+            "first_misses": 0,
+            "second_misses": 64,
+            "stdout": "11\n12\n13\n14\n15\n16\n17\n1048576\n9\n"
+          }
+        },
+        "probes": 356,
+        "probes_sha256": "233ca3fb594c3e45d4221ef95d1d0d9e368b7822a9ad5d11fcc4580d2f9f8e19"
+      }
+    },
+    "clock": "perf_counter_ns",
+    "warmups": 2,
+    "pairs": 32,
+    "shuffle": 73560,
+    "columns": [
+      "job",
+      "order (L lowered, N native)",
+      "first_ns",
+      "second_ns"
+    ]
+  },
+  "manifest": {
+    "tools": {
+      "source": {
+        "bytes": 368625,
+        "sha256": "7065b1c72aee6d57fa2075a93ee9c0e8badecf67350cb4e1a982fa89876c6a5a"
+      },
+      "oil-linux-x64": {
+        "bytes": 270821,
+        "sha256": "3ee0aad99fcf916d963b7022f256ae332ae9e9424cc6ce4c8b23f14edb3d570e"
+      },
+      "oil-linux-arm64": {
+        "bytes": 297792,
+        "sha256": "bc540fdb3259e233db221d2fdb37cedbe48d77c98bfa40f4be59a6b491092166"
+      },
+      "oarray": {
+        "bytes": 268490,
+        "sha256": "67ccbf1388979edb309356c1676bd3ec547499624b87f3ac83f434348075a26b"
+      },
+      "oarray-arm64": {
+        "bytes": 296040,
+        "sha256": "4dc299c301d27ccb80ee7fb48826c45d98878d9296703cfa323244f1442b6b90"
+      }
+    },
+    "programs": {
+      "pulses": {
+        "lowered": {
+          "bytes": 1651,
+          "sha256": "2347d9d8784c5b3e778d69262131b64ebd4561af35115384aad1d59a090e4a10"
+        },
+        "images": {
+          "L-linux-x64": {
+            "bytes": 18982,
+            "sha256": "7303b2782ae7aa721d87bc5bca4e0626ad12afcae65e613d382d171f20a5dad1",
+            "function_bytes": 1102
+          },
+          "L-linux-arm64": {
+            "bytes": 17348,
+            "sha256": "62cbf84aee090fd641cf9ae5b72a822c11c3aaa9c38f565db6e4ca22c69e5390",
+            "function_bytes": 1572
+          },
+          "N-linux-x64": {
+            "bytes": 18744,
+            "sha256": "4d390ee2b0ba080a0683f63ee1bc8bdf289c7d0f9eba6de683a71be71f2b7790",
+            "function_bytes": 864
+          },
+          "N-linux-arm64": {
+            "bytes": 16996,
+            "sha256": "d2dd1290a8b73d61dddc2f0cbcdd56c7520a509bd9575f0ff3c4ce74434d006e",
+            "function_bytes": 1220
+          }
+        }
+      },
+      "roster": {
+        "lowered": {
+          "bytes": 2494,
+          "sha256": "ff004ff0ccb147b9e749b0d1da218acf9ea6f861c348ab0acebcbe7e5e8796ed"
+        },
+        "images": {
+          "L-linux-x64": {
+            "bytes": 20319,
+            "sha256": "aa15c55fffcbc8af6b58700c0cd4a1f6f0bb510c466400f87cd8f604e6cf442a",
+            "function_bytes": 2439
+          },
+          "L-linux-arm64": {
+            "bytes": 19400,
+            "sha256": "9ac93dbf0c083b12b3b5ce3fddc815857ab69bc4fc8275ffd6782dc58b7fb24f",
+            "function_bytes": 3624
+          },
+          "N-linux-x64": {
+            "bytes": 19729,
+            "sha256": "7ba36351a8b6de481d9d923918575ab76a17ddb332559df89907ca6c79840697",
+            "function_bytes": 1849
+          },
+          "N-linux-arm64": {
+            "bytes": 18504,
+            "sha256": "92a6701aad5345882c56afc5d5e5cac9e1fb28a065c8db70e9d4bf6c3f0f5327",
+            "function_bytes": 2728
+          }
+        }
+      }
+    }
+  },
+  "host": {
+    "cpu": "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S",
+    "platform": "Linux-7.2.10-1-cachyos-x86_64-with-glibc2.44",
+    "core": 14,
+    "python": "3.14.8",
+    "siblings": "14,30",
+    "governor": "powersave",
+    "filesystem": "btrfs",
+    "qemu": "qemu-aarch64 version 11.1.4"
+  },
+  "start": {
+    "utc": "2026-12-12T20:41:12.344373+00:00",
+    "affinity": [
+      14
+    ],
+    "load": [
+      6.17919921875,
+      5.93798828125,
+      8.6962890625
+    ]
+  },
+  "rounds": [
+    {"samples":[["run/roster/spread","NL",39527591,40367027],["build/pulses/linux-arm64","LN",451033,325285],["run/roster/mixed","LN",38175093,39465701],["full/pulses/linux-arm64","LN",7712521,322085],["run/pulses/mixed","LN",11237423,13236999],["full/pulses/linux-x64","LN",6431773,321225],["run/pulses/spread","LN",11663775,13580494],["full/roster/linux-x64","NL",362844,6633419],["run/roster/second","LN",39396603,38644735],["run/pulses/miss","LN",12488282,12504272],["run/pulses/hot","NL",13730660,12240446],["full/roster/linux-arm64","NL",368764,6968843],["run/roster/first","NL",34831368,35337700],["build/roster/linux-arm64","NL",431413,361824],["build/pulses/linux-x64","LN",351775,305825],["build/roster/linux-x64","LN",375183,323824]],"end":{"utc":"2026-12-12T20:41:12.783907+00:00","affinity":[14],"load":[6.17919921875,5.93798828125,8.6962890625]}},
+    {"samples":[["build/roster/linux-x64","NL",330425,351644],["build/pulses/linux-x64","NL",316894,318255],["run/roster/second","NL",38682164,39455652],["build/roster/linux-arm64","LN",442053,331205],["run/pulses/mixed","NL",12672789,11339931],["run/pulses/miss","NL",12484432,12659048],["run/roster/first","LN",34385666,34831398],["build/pulses/linux-arm64","NL",410843,362574],["run/pulses/spread","NL",12830636,11619515],["full/roster/linux-x64","LN",7027773,326325],["run/roster/mixed","NL",40073361,38537596],["run/roster/spread","LN",40176379,39100746],["full/pulses/linux-x64","NL",453272,7064532],["run/pulses/hot","LN",12475001,13480695],["full/pulses/linux-arm64","NL",351665,6855835],["full/roster/linux-arm64","LN",5991810,355804]],"end":{"utc":"2026-12-12T20:41:13.220989+00:00","affinity":[14],"load":[6.17919921875,5.93798828125,8.6962890625]}},
+    {"samples":[["full/pulses/linux-x64","NL",323365,6004380],["run/roster/mixed","NL",41274170,38039435],["full/roster/linux-arm64","NL",428013,6920915],["run/pulses/mixed","NL",12498481,11388060],["run/roster/spread","LN",40462015,39491550],["build/pulses/linux-x64","NL",539801,407583],["build/pulses/linux-arm64","LN",394444,361964],["run/roster/second","NL",37768550,39727876],["full/roster/linux-x64","NL",478202,7040073],["run/roster/first","LN",35060584,34708640],["build/roster/linux-x64","NL",393663,381764],["run/pulses/miss","LN",12690028,12495541],["full/pulses/linux-arm64","NL",306385,7013593],["run/pulses/hot","LN",12205356,13419235],["build/roster/linux-arm64","NL",319735,339384],["run/pulses/spread","LN",11639205,13081352]],"end":{"utc":"2026-12-12T20:41:13.659605+00:00","affinity":[14],"load":[6.17919921875,5.93798828125,8.6962890625]}},
+    {"samples":[["build/pulses/linux-x64","LN",398963,316055],["run/pulses/spread","NL",12953023,11600366],["build/roster/linux-x64","NL",354024,357814],["build/pulses/linux-arm64","NL",297565,323454],["full/pulses/linux-arm64","LN",6834065,318434],["full/roster/linux-arm64","NL",297935,5701665],["run/roster/mixed","NL",40032601,38452188],["run/pulses/hot","LN",12376363,13407306],["full/roster/linux-x64","LN",6742957,330375],["run/roster/first","LN",34792009,35041795],["run/roster/spread","LN",40040031,39155446],["run/pulses/miss","NL",12347974,12469361],["run/pulses/mixed","LN",11300881,12510131],["full/pulses/linux-x64","NL",372444,7151011],["run/roster/second","LN",37874056,37572172],["build/roster/linux-arm64","LN",431143,326805]],"end":{"utc":"2026-12-12T20:41:14.092931+00:00","affinity":[14],"load":[6.17919921875,5.93798828125,8.6962890625]}},
+    {"samples":[["run/pulses/spread","LN",11695264,13860458],["full/roster/linux-arm64","LN",7207409,309474],["full/pulses/linux-x64","NL",305545,5884512],["run/pulses/mixed","NL",12444642,11296041],["build/roster/linux-arm64","NL",305045,337084],["run/roster/spread","NL",39529049,42207204],["full/roster/linux-x64","NL",353344,6951534],["run/pulses/miss","LN",12938214,12453891],["build/roster/linux-x64","LN",351644,309935],["run/roster/mixed","LN",38235691,39568118],["build/pulses/linux-x64","LN",454222,334865],["run/pulses/hot","NL",13223329,12302614],["build/pulses/linux-arm64","NL",297175,323745],["run/roster/first","LN",34973636,34750969],["run/roster/second","NL",38298739,40365265],["full/pulses/linux-arm64","LN",7252149,309185]],"end":{"utc":"2026-12-12T20:41:14.533197+00:00","affinity":[14],"load":[6.17919921875,5.93798828125,8.6962890625]}},
+    {"samples":[["full/roster/linux-arm64","LN",6040369,341505],["full/roster/linux-x64","NL",344024,5890981],["run/pulses/mixed","LN",11281062,12425582],["full/pulses/linux-arm64","LN",5857882,315895],["build/pulses/linux-arm64","LN",326425,302095],["run/roster/second","LN",39319453,38598085],["run/roster/mixed","LN",38086394,39604858],["run/pulses/miss","LN",12601930,12536341],["run/pulses/spread","LN",11608325,13553194],["build/roster/linux-x64","NL",416443,363344],["build/pulses/linux-x64","LN",355104,307594],["run/roster/spread","LN",40816107,39221564],["build/roster/linux-arm64","NL",344064,340314],["full/pulses/linux-x64","NL",309494,7141251],["run/pulses/hot","NL",13395976,12201546],["run/roster/first","LN",34955796,34910746]],"end":{"utc":"2026-12-12T20:41:14.968210+00:00","affinity":[14],"load":[6.17919921875,5.93798828125,8.6962890625]}},
+    {"samples":[["run/roster/spread","NL",38561515,40247386],["full/pulses/linux-x64","LN",7013933,312195],["full/roster/linux-x64","NL",347594,5944740],["run/pulses/miss","NL",12490571,12548650],["run/roster/first","NL",35750591,35915739],["build/pulses/linux-x64","NL",448683,375464],["build/roster/linux-x64","LN",384683,346484],["build/roster/linux-arm64","LN",390844,315895],["full/roster/linux-arm64","LN",7413776,370784],["run/pulses/spread","LN",14389330,19257177],["run/roster/mixed","NL",40868466,39617367],["run/pulses/hot","LN",13201369,13946076],["full/pulses/linux-arm64","NL",436213,7436526],["run/roster/second","NL",39889232,42843073],["run/pulses/mixed","NL",13640721,12171046],["build/pulses/linux-arm64","LN",442142,343934]],"end":{"utc":"2026-12-12T20:41:15.427014+00:00","affinity":[14],"load":[6.17919921875,5.93798828125,8.6962890625]}},
+    {"samples":[["run/pulses/hot","NL",13945386,12615379],["run/roster/mixed","LN",39328251,39736345],["build/pulses/linux-x64","NL",426323,365653],["build/roster/linux-arm64","LN",368814,331945],["full/roster/linux-x64","LN",7093421,359294],["run/roster/spread","LN",40478692,39111405],["full/roster/linux-arm64","NL",354324,6606710],["run/pulses/spread","NL",13202449,11673024],["full/pulses/linux-x64","LN",6001300,316045],["run/pulses/miss","LN",12569570,12470151],["run/roster/second","LN",39402790,47083192],["build/roster/linux-x64","LN",459713,354554],["full/pulses/linux-arm64","LN",7131641,317835],["run/pulses/mixed","NL",12524391,11383200],["build/pulses/linux-arm64","NL",290915,322015],["run/roster/first","LN",35152062,35150461]],"end":{"utc":"2026-12-12T20:41:15.874834+00:00","affinity":[14],"load":[6.17919921875,5.93798828125,8.6962890625]}},
+    {"samples":[["build/roster/linux-arm64","LN",376874,314975],["build/pulses/linux-arm64","LN",325444,286315],["full/pulses/linux-arm64","LN",6524811,296145],["run/pulses/spread","LN",11643465,13376096],["build/roster/linux-x64","NL",327524,375723],["run/pulses/mixed","NL",12654608,11396459],["full/pulses/linux-x64","LN",6570800,310145],["run/roster/second","LN",39545599,39048746],["run/pulses/miss","LN",12512610,12633709],["run/roster/spread","LN",39992910,38943717],["full/roster/linux-arm64","LN",6856245,346855],["full/roster/linux-x64","NL",323235,5809463],["build/pulses/linux-x64","NL",333644,327454],["run/roster/first","LN",35503205,35561764],["run/roster/mixed","LN",39897292,40137958],["run/pulses/hot","NL",13626191,12302264]],"end":{"utc":"2026-12-12T20:41:16.314183+00:00","affinity":[14],"load":[6.2451171875,5.9560546875,8.68701171875]}},
+    {"samples":[["run/roster/first","NL",34977524,35299748],["run/pulses/miss","LN",12686617,12258705],["build/pulses/linux-x64","NL",389904,341065],["full/roster/linux-x64","NL",330535,7273778],["run/roster/mixed","LN",38359907,45315901],["run/pulses/hot","LN",12230535,13144709],["build/pulses/linux-arm64","LN",399493,328664],["build/roster/linux-arm64","LN",343534,313985],["build/roster/linux-x64","NL",319644,852585],["full/roster/linux-arm64","LN",7049962,325654],["run/pulses/spread","LN",11611515,13446155],["run/roster/second","LN",39501588,38062212],["full/pulses/linux-x64","LN",7481205,354654],["full/pulses/linux-arm64","LN",6095768,306925],["run/pulses/mixed","LN",11373859,12837775],["run/roster/spread","NL",39514938,40154627]],"end":{"utc":"2026-12-12T20:41:16.758388+00:00","affinity":[14],"load":[6.2451171875,5.9560546875,8.68701171875]}},
+    {"samples":[["build/roster/linux-arm64","NL",500562,377354],["full/roster/linux-arm64","LN",7253829,321105],["run/roster/spread","NL",38835309,40225046],["full/pulses/linux-arm64","LN",7078252,345304],["run/pulses/spread","NL",12839335,11651395],["build/roster/linux-x64","NL",401454,370294],["full/pulses/linux-x64","NL",313105,6997343],["build/pulses/linux-arm64","NL",310415,311205],["run/roster/second","NL",38430566,39328481],["full/roster/linux-x64","LN",7414605,346964],["build/pulses/linux-x64","LN",340874,310294],["run/pulses/miss","LN",12639498,12543820],["run/pulses/hot","NL",13155549,12137596],["run/roster/first","LN",35260459,34846096],["run/roster/mixed","LN",38110790,40396653],["run/pulses/mixed","LN",11499317,12694468]],"end":{"utc":"2026-12-12T20:41:17.196977+00:00","affinity":[14],"load":[6.2451171875,5.9560546875,8.68701171875]}},
+    {"samples":[["run/pulses/spread","LN",11683894,13373866],["full/roster/linux-x64","LN",7290498,337454],["run/roster/first","NL",35152950,35049072],["run/pulses/hot","NL",13299207,12371563],["full/pulses/linux-x64","LN",7065462,328374],["build/pulses/linux-x64","LN",331414,368344],["build/pulses/linux-arm64","LN",328545,289765],["run/roster/second","NL",38891637,39662615],["build/roster/linux-x64","NL",443783,364824],["run/pulses/miss","NL",12528380,12687577],["full/pulses/linux-arm64","LN",7338897,334554],["run/roster/spread","NL",55180175,38873188],["run/pulses/mixed","NL",12847615,11296380],["build/roster/linux-arm64","NL",390813,348394],["run/roster/mixed","NL",39078675,37716188],["full/roster/linux-arm64","LN",7166730,349574]],"end":{"utc":"2026-12-12T20:41:17.650737+00:00","affinity":[14],"load":[6.2451171875,5.9560546875,8.68701171875]}},
+    {"samples":[["build/pulses/linux-x64","NL",329744,339014],["run/pulses/hot","NL",13209108,12328183],["run/roster/first","NL",35494084,35340168],["run/pulses/miss","NL",12485901,12524920],["run/pulses/spread","NL",12869264,11596205],["build/roster/linux-x64","NL",385834,378424],["run/roster/second","NL",39433388,39649895],["full/roster/linux-arm64","NL",420663,7051082],["full/pulses/linux-arm64","NL",312925,5798143],["build/roster/linux-arm64","LN",339734,367444],["build/pulses/linux-arm64","NL",287755,303025],["run/roster/spread","NL",39629766,40478752],["run/roster/mixed","NL",39865821,38219709],["full/roster/linux-x64","LN",6071188,332714],["run/pulses/mixed","NL",12670707,11337479],["full/pulses/linux-x64","LN",5663045,330745]],"end":{"utc":"2026-12-12T20:41:18.087386+00:00","affinity":[14],"load":[6.2451171875,5.9560546875,8.68701171875]}},
+    {"samples":[["build/roster/linux-arm64","NL",329564,360704],["run/roster/second","NL",39683814,50087739],["run/pulses/miss","LN",12307334,12220065],["run/roster/mixed","LN",38206089,40134897],["run/pulses/mixed","NL",12598359,11409559],["build/pulses/linux-x64","LN",451113,338634],["full/pulses/linux-arm64","NL",299515,7267568],["full/roster/linux-arm64","LN",6091818,334125],["run/pulses/hot","NL",13369216,12424912],["run/roster/spread","LN",40286324,39279470],["run/roster/first","LN",35047171,34664718],["build/pulses/linux-arm64","NL",419713,351114],["run/pulses/spread","NL",13253617,11668174],["build/roster/linux-x64","NL",384734,364054],["full/roster/linux-x64","NL",334065,7069202],["full/pulses/linux-x64","NL",305495,5822062]],"end":{"utc":"2026-12-12T20:41:18.535504+00:00","affinity":[14],"load":[6.2451171875,5.9560546875,8.68701171875]}},
+    {"samples":[["build/pulses/linux-arm64","LN",334224,292285],["build/roster/linux-arm64","LN",337704,297095],["full/pulses/linux-x64","LN",5593817,314655],["build/pulses/linux-x64","NL",288125,320594],["full/pulses/linux-arm64","LN",5542387,312525],["run/pulses/miss","LN",12937753,12607898],["run/pulses/hot","LN",12268264,13210698],["run/roster/first","LN",35262338,34999233],["full/roster/linux-arm64","NL",439403,7331927],["run/pulses/mixed","NL",12848604,11236921],["full/roster/linux-x64","LN",6825786,333994],["build/roster/linux-x64","LN",339904,320105],["run/roster/mixed","NL",40166766,38431534],["run/roster/spread","LN",40224664,38976826],["run/pulses/spread","NL",13469214,11737763],["run/roster/second","NL",38331277,39471928]],"end":{"utc":"2026-12-12T20:41:18.971859+00:00","affinity":[14],"load":[6.2451171875,5.9560546875,8.68701171875]}},
+    {"samples":[["build/pulses/linux-arm64","LN",448983,325185],["full/roster/linux-x64","LN",7234148,334214],["run/roster/spread","LN",39610165,39303549],["run/roster/first","NL",34960832,35101760],["run/pulses/mixed","LN",11563986,12740686],["full/pulses/linux-x64","NL",418333,7202169],["build/pulses/linux-x64","LN",347705,313425],["run/pulses/spread","LN",11842381,13569522],["build/roster/linux-x64","LN",387003,308575],["run/roster/second","LN",39562425,38485053],["build/roster/linux-arm64","LN",473042,331194],["run/pulses/miss","LN",12591148,12530399],["full/roster/linux-arm64","LN",7352526,324665],["run/pulses/hot","NL",13187369,12277113],["full/pulses/linux-arm64","LN",6379843,307445],["run/roster/mixed","NL",40220494,37990171]],"end":{"utc":"2026-12-12T20:41:19.410907+00:00","affinity":[14],"load":[6.2451171875,5.9560546875,8.68701171875]}},
+    {"samples":[["build/pulses/linux-arm64","NL",437202,346014],["run/pulses/spread","NL",13398845,11653684],["run/pulses/hot","NL",13476683,12188465],["full/pulses/linux-x64","NL",374314,6826225],["run/roster/second","LN",39316229,39211591],["run/roster/spread","LN",39843191,38955926],["full/roster/linux-arm64","NL",384903,7253298],["full/roster/linux-x64","LN",5878132,331674],["run/roster/mixed","LN",37166095,39175751],["run/roster/first","NL",34699477,35083421],["run/pulses/mixed","LN",11562806,12780305],["run/pulses/miss","LN",12605268,12524490],["build/roster/linux-arm64","LN",431972,326744],["build/pulses/linux-x64","LN",335094,298125],["full/pulses/linux-arm64","LN",6960333,308915],["build/roster/linux-x64","LN",358974,315805]],"end":{"utc":"2026-12-12T20:41:19.846673+00:00","affinity":[14],"load":[6.2451171875,5.9560546875,8.68701171875]}},
+    {"samples":[["build/pulses/linux-x64","LN",336864,290705],["full/pulses/linux-arm64","NL",288275,5954320],["run/roster/second","LN",39226261,39033894],["full/roster/linux-arm64","NL",438402,6937553],["run/roster/first","LN",34814975,34933183],["run/roster/spread","LN",40403360,39319698],["full/roster/linux-x64","NL",473382,6922254],["run/pulses/miss","NL",12605728,12511850],["build/pulses/linux-arm64","NL",352974,321405],["build/roster/linux-arm64","NL",335645,331364],["full/pulses/linux-x64","NL",310895,6264645],["run/pulses/spread","LN",11785562,13600561],["run/roster/mixed","NL",39686482,37712175],["run/pulses/mixed","LN",11441738,12716416],["build/roster/linux-x64","LN",428943,331685],["run/pulses/hot","LN",12273704,13319605]],"end":{"utc":"2026-12-12T20:41:20.283368+00:00","affinity":[14],"load":[6.2451171875,5.9560546875,8.68701171875]}},
+    {"samples":[["build/roster/linux-x64","LN",411384,336414],["run/pulses/miss","NL",12422591,12543240],["run/pulses/mixed","LN",11492517,13196958],["full/roster/linux-arm64","LN",7216098,330085],["build/pulses/linux-arm64","LN",330314,304335],["full/pulses/linux-arm64","NL",286345,5936220],["full/roster/linux-x64","NL",340175,5622026],["full/pulses/linux-x64","NL",350514,5485158],["run/pulses/spread","NL",12920213,11841730],["run/roster/second","NL",38708138,39877149],["run/roster/spread","NL",39681273,40451169],["run/roster/first","LN",35018761,36330479],["build/pulses/linux-x64","LN",1388657,532321],["run/roster/mixed","LN",36719102,40229784],["build/roster/linux-arm64","NL",497882,397273],["run/pulses/hot","LN",12232774,13211168]],"end":{"utc":"2026-12-12T20:41:20.721227+00:00","affinity":[14],"load":[6.2451171875,5.9560546875,8.68701171875]}},
+    {"samples":[["run/roster/spread","LN",40521529,38510092],["full/pulses/linux-arm64","NL",525361,8690264],["run/roster/second","NL",38418804,38897676],["run/pulses/hot","LN",12363531,13349395],["build/pulses/linux-arm64","LN",445393,344054],["full/roster/linux-x64","NL",352764,8757682],["run/pulses/spread","NL",13239048,11746793],["build/roster/linux-x64","LN",445923,401803],["full/roster/linux-arm64","NL",464382,8428168],["run/pulses/miss","NL",12687786,12652557],["build/pulses/linux-x64","LN",429573,325705],["full/pulses/linux-x64","LN",8656854,402104],["build/roster/linux-arm64","NL",323145,1900418],["run/pulses/mixed","LN",11563986,12742965],["run/roster/mixed","NL",40913791,37937972],["run/roster/first","NL",35011880,35773508]],"end":{"utc":"2026-12-12T20:41:21.169589+00:00","affinity":[14],"load":[6.14501953125,5.93994140625,8.6669921875]}},
+    {"samples":[["full/roster/linux-x64","NL",474322,8670623],["full/pulses/linux-x64","NL",382924,7235638],["run/roster/mixed","LN",38565611,39683122],["build/roster/linux-arm64","LN",520002,398824],["run/roster/spread","NL",38763017,39650063],["run/roster/first","NL",34824734,34990660],["run/pulses/hot","LN",12297173,13439664],["build/pulses/linux-x64","NL",430243,408013],["run/pulses/mixed","NL",12768895,11628595],["run/pulses/spread","NL",13078149,11636704],["full/roster/linux-arm64","LN",8421148,330144],["full/pulses/linux-arm64","NL",348604,7898947],["run/pulses/miss","LN",12745716,12501430],["build/pulses/linux-arm64","LN",380423,324624],["build/roster/linux-x64","NL",352274,366024],["run/roster/second","LN",39700652,38826136]],"end":{"utc":"2026-12-12T20:41:21.612851+00:00","affinity":[14],"load":[6.14501953125,5.93994140625,8.6669921875]}},
+    {"samples":[["run/pulses/spread","NL",13102709,11720733],["build/pulses/linux-x64","LN",423503,350225],["run/roster/first","LN",34440420,34815464],["full/pulses/linux-arm64","LN",8299810,484172],["full/roster/linux-x64","LN",8698174,370243],["full/roster/linux-arm64","LN",7207488,346034],["build/roster/linux-arm64","NL",330125,329255],["run/pulses/miss","NL",12399061,12673846],["run/roster/second","LN",39608903,39051373],["build/roster/linux-x64","LN",472512,360674],["run/roster/spread","NL",38714218,40338470],["run/pulses/mixed","NL",13698910,11835821],["run/roster/mixed","NL",40527287,38987373],["run/pulses/hot","LN",12996111,14149671],["build/pulses/linux-arm64","NL",510411,464832],["full/pulses/linux-x64","LN",9779475,396153]],"end":{"utc":"2026-12-12T20:41:22.062027+00:00","affinity":[14],"load":[6.14501953125,5.93994140625,8.6669921875]}},
+    {"samples":[["build/pulses/linux-x64","NL",381263,410373],["run/roster/spread","NL",41230375,41978022],["run/roster/mixed","NL",42251347,38723647],["build/pulses/linux-arm64","LN",547921,437593],["full/pulses/linux-arm64","LN",8720554,347075],["build/roster/linux-arm64","LN",633979,328454],["build/roster/linux-x64","LN",387573,333225],["full/roster/linux-arm64","LN",8174513,366554],["full/roster/linux-x64","LN",7821658,402263],["run/pulses/mixed","NL",13152328,12084137],["run/pulses/miss","NL",13250747,13937145],["run/pulses/spread","LN",12964912,15246143],["full/pulses/linux-x64","NL",602790,10360956],["run/roster/second","LN",45323136,41696767],["run/pulses/hot","LN",13289816,14425577],["run/roster/first","LN",36903728,36446266]],"end":{"utc":"2026-12-12T20:41:22.536526+00:00","affinity":[14],"load":[6.14501953125,5.93994140625,8.6669921875]}},
+    {"samples":[["run/roster/second","NL",38850365,38574240],["build/roster/linux-x64","LN",552161,383843],["run/pulses/hot","NL",13452933,12442820],["build/roster/linux-arm64","LN",395663,333625],["full/roster/linux-arm64","NL",324884,8587985],["run/pulses/mixed","LN",11151182,13132948],["run/pulses/miss","NL",12255264,12815344],["run/roster/first","NL",35458132,35038099],["build/pulses/linux-x64","NL",396493,362884],["build/pulses/linux-arm64","NL",311905,321805],["full/pulses/linux-x64","LN",8245531,333545],["run/roster/mixed","NL",39956796,38396773],["full/pulses/linux-arm64","LN",9052408,363084],["run/pulses/spread","LN",11707692,13393244],["full/roster/linux-x64","LN",8696174,340864],["run/roster/spread","NL",39391716,40635755]],"end":{"utc":"2026-12-12T20:41:22.983280+00:00","affinity":[14],"load":[6.14501953125,5.93994140625,8.6669921875]}},
+    {"samples":[["full/pulses/linux-x64","LN",8273291,341024],["build/pulses/linux-x64","LN",391654,317895],["build/roster/linux-arm64","NL",316045,338305],["run/roster/second","NL",38741346,38515950],["run/roster/mixed","NL",39671061,36715770],["run/pulses/hot","NL",13209327,12287333],["run/roster/spread","NL",38571979,40330210],["run/pulses/spread","NL",12968512,11574425],["run/pulses/mixed","LN",11529605,12534378],["run/roster/first","LN",35014009,33957177],["build/roster/linux-x64","NL",502092,412713],["full/pulses/linux-arm64","NL",338625,8600265],["full/roster/linux-x64","NL",350724,6960792],["build/pulses/linux-arm64","NL",313895,311075],["run/pulses/miss","NL",12297912,12553328],["full/roster/linux-arm64","LN",7998915,429903]],"end":{"utc":"2026-12-12T20:41:23.421053+00:00","affinity":[14],"load":[6.14501953125,5.93994140625,8.6669921875]}},
+    {"samples":[["run/pulses/mixed","NL",13169368,11661353],["run/roster/mixed","LN",38166576,40412438],["run/roster/second","NL",37880211,39465274],["full/roster/linux-arm64","NL",500381,8248241],["full/pulses/linux-arm64","NL",394634,7319236],["run/roster/first","NL",35237696,34909761],["run/pulses/spread","LN",11641184,13109779],["run/roster/spread","LN",39979905,39161519],["full/roster/linux-x64","LN",8175312,423893],["run/pulses/hot","NL",13398614,14178450],["full/pulses/linux-x64","LN",7112780,348684],["build/roster/linux-arm64","NL",320464,332784],["build/roster/linux-x64","LN",351484,309865],["build/pulses/linux-arm64","LN",316985,292776],["run/pulses/miss","LN",12533209,12552919],["build/pulses/linux-x64","NL",345135,384063]],"end":{"utc":"2026-12-12T20:41:23.864770+00:00","affinity":[14],"load":[6.14501953125,5.93994140625,8.6669921875]}},
+    {"samples":[["build/roster/linux-arm64","LN",364494,315055],["run/pulses/hot","LN",12439701,13220247],["build/roster/linux-x64","NL",343364,353344],["run/pulses/spread","NL",13201927,11712083],["full/pulses/linux-arm64","NL",427483,8236772],["run/pulses/mixed","LN",11455037,12779284],["run/roster/second","LN",38849594,38161446],["run/roster/first","NL",34561666,34687554],["run/roster/spread","LN",38911163,38719816],["build/pulses/linux-arm64","NL",528801,455342],["full/pulses/linux-x64","LN",8051595,335875],["run/pulses/miss","NL",12461480,12555158],["full/roster/linux-x64","LN",6527280,365864],["build/pulses/linux-x64","NL",315925,325695],["full/roster/linux-arm64","NL",307885,6015008],["run/roster/mixed","LN",38232884,39993264]],"end":{"utc":"2026-12-12T20:41:24.301068+00:00","affinity":[14],"load":[6.14501953125,5.93994140625,8.6669921875]}},
+    {"samples":[["full/roster/linux-x64","LN",7444964,363324],["build/pulses/linux-x64","NL",315005,334585],["build/pulses/linux-arm64","LN",321165,301185],["full/pulses/linux-x64","NL",307684,5923250],["run/roster/first","NL",36285547,35223965],["run/roster/second","LN",39389815,38391131],["run/pulses/miss","LN",12587127,12473199],["build/roster/linux-arm64","LN",512981,348454],["run/pulses/hot","LN",12360921,13240476],["full/roster/linux-arm64","NL",368094,12031267],["build/roster/linux-x64","NL",432063,388843],["run/roster/spread","LN",40464276,39419294],["run/pulses/spread","LN",11692332,13171347],["run/pulses/mixed","NL",12675236,11289139],["full/pulses/linux-arm64","LN",9305102,332865],["run/roster/mixed","LN",37832221,39551442]],"end":{"utc":"2026-12-12T20:41:24.747237+00:00","affinity":[14],"load":[6.14501953125,5.93994140625,8.6669921875]}},
+    {"samples":[["build/roster/linux-x64","LN",480972,369883],["full/pulses/linux-arm64","NL",315324,7451584],["build/pulses/linux-x64","NL",314765,320855],["full/pulses/linux-x64","LN",5663415,317734],["run/roster/spread","LN",40520226,39136159],["run/pulses/spread","LN",11575554,12925061],["run/pulses/hot","NL",13169648,12342332],["run/roster/mixed","LN",38065337,39382205],["full/roster/linux-arm64","NL",529741,7556482],["build/roster/linux-arm64","NL",397083,406693],["run/pulses/miss","LN",12746295,12700136],["run/roster/second","NL",38082496,38794964],["run/pulses/mixed","LN",11206420,12391611],["run/roster/first","NL",33857767,35186115],["full/roster/linux-x64","LN",6843474,328215],["build/pulses/linux-arm64","NL",311555,319724]],"end":{"utc":"2026-12-12T20:41:25.182275+00:00","affinity":[14],"load":[6.14501953125,5.93994140625,8.6669921875]}},
+    {"samples":[["build/pulses/linux-arm64","NL",327764,309085],["full/roster/linux-x64","NL",308565,5702544],["run/roster/first","NL",34273521,35022969],["full/roster/linux-arm64","LN",6959472,327825],["build/roster/linux-arm64","LN",337885,291785],["build/roster/linux-x64","NL",335854,333545],["full/pulses/linux-arm64","LN",5667734,298324],["run/pulses/miss","NL",12456719,12815223],["run/roster/second","LN",39507752,37690683],["run/pulses/mixed","LN",11323358,12925302],["full/pulses/linux-x64","LN",6638108,316955],["run/pulses/spread","NL",13076518,11469096],["run/pulses/hot","LN",12117085,13058509],["build/pulses/linux-x64","LN",351014,302845],["run/roster/spread","NL",38436420,38691706],["run/roster/mixed","NL",40563685,37374048]],"end":{"utc":"2026-12-12T20:41:25.612703+00:00","affinity":[14],"load":[6.14501953125,5.93994140625,8.6669921875]}},
+    {"samples":[["build/roster/linux-arm64","LN",403943,314795],["run/roster/spread","NL",39180328,40081752],["full/roster/linux-arm64","NL",341464,6770196],["build/pulses/linux-x64","LN",340764,306225],["run/pulses/hot","LN",12205924,13291565],["full/pulses/linux-x64","NL",309525,6014738],["build/pulses/linux-arm64","LN",313605,281455],["run/roster/first","NL",34440448,34697593],["run/pulses/spread","LN",11691762,13191207],["build/roster/linux-x64","LN",428312,329084],["run/roster/second","NL",36988004,39110159],["full/pulses/linux-arm64","NL",342504,6794455],["full/roster/linux-x64","NL",340715,5828132],["run/pulses/miss","NL",12510638,12462030],["run/pulses/mixed","LN",11318259,12725895],["run/roster/mixed","NL",39357984,38284532]],"end":{"utc":"2026-12-12T20:41:26.044548+00:00","affinity":[14],"load":[6.14501953125,5.93994140625,8.6669921875]}},
+    {"samples":[["full/roster/linux-arm64","NL",413163,6882674],["full/roster/linux-x64","NL",345624,5931739],["run/roster/mixed","LN",38347211,39425543],["build/pulses/linux-x64","LN",433663,317165],["run/pulses/spread","NL",13318165,11584554],["run/roster/spread","NL",40534804,39772067],["build/roster/linux-x64","LN",361804,328235],["run/roster/first","NL",35036517,35015878],["run/roster/second","NL",38574678,38327842],["build/pulses/linux-arm64","LN",341404,297915],["run/pulses/miss","NL",12160374,12615096],["run/pulses/hot","LN",12176134,13448222],["full/pulses/linux-arm64","NL",285835,7139609],["build/roster/linux-arm64","NL",337374,325974],["run/pulses/mixed","NL",12653316,11362017],["full/pulses/linux-x64","LN",5712693,296485]],"end":{"utc":"2026-12-12T20:41:26.479492+00:00","affinity":[14],"load":[6.05322265625,5.92431640625,8.64697265625]}},
+    {"samples":[["build/pulses/linux-x64","NL",307965,320194],["build/pulses/linux-arm64","NL",282355,314784],["run/pulses/hot","NL",13167737,12109665],["build/roster/linux-arm64","NL",302355,345164],["full/roster/linux-arm64","NL",325554,5674704],["run/pulses/spread","NL",12956430,11562875],["run/pulses/mixed","LN",11274040,12839402],["full/roster/linux-x64","LN",5887021,330764],["run/roster/first","LN",35113815,34670023],["run/roster/mixed","NL",38349531,37760351],["run/roster/second","LN",39287145,39086868],["build/roster/linux-x64","NL",392913,353654],["run/pulses/miss","NL",12475539,12767784],["full/pulses/linux-arm64","NL",322834,7058630],["full/pulses/linux-x64","NL",303245,5900570],["run/roster/spread","LN",40189440,39077699]],"end":{"utc":"2026-12-12T20:41:26.911407+00:00","affinity":[14],"load":[6.05322265625,5.92431640625,8.64697265625]}},
+    {"samples":[["run/pulses/miss","LN",12360651,12526158],["full/roster/linux-arm64","LN",7107590,334975],["run/pulses/mixed","NL",12567057,11281719],["build/pulses/linux-x64","NL",321295,341454],["run/roster/second","LN",44641394,37579953],["run/roster/mixed","LN",38202573,39405012],["build/roster/linux-x64","NL",418343,367294],["full/pulses/linux-arm64","NL",309185,6808734],["run/pulses/hot","NL",13036470,12106565],["run/pulses/spread","LN",11633113,13187556],["run/roster/spread","NL",38648886,40032632],["full/roster/linux-x64","NL",334384,6551399],["run/roster/first","LN",35428390,34905938],["full/pulses/linux-x64","NL",310995,5950670],["build/roster/linux-arm64","NL",335124,332084],["build/pulses/linux-arm64","NL",303655,317214]],"end":{"utc":"2026-12-12T20:41:27.350225+00:00","affinity":[14],"load":[6.05322265625,5.92431640625,8.64697265625]}}
+  ]
+}
