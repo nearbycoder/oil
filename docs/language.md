@@ -1,6 +1,12 @@
 # Oil 0.1 language reference
 
-This describes the implemented subset. A project has a UTF-8 entry file and optional sibling imports. Names are ASCII identifiers, line comments start with `//`, function order is immaterial and recursive cycles are rejected. Use `oil fmt FILE` to write a formatted copy to stdout. The formatter preserves comments and literal spelling.
+Oil is an experimental systems programming language designed for coding
+agents. This guide covers the Rust reference compiler and playground.
+For the self-hosted compiler, start with the [native guide](../bootstrap/)
+and [agent instructions](../llms.txt). The [platform matrix](platform-bootstrap.md)
+tracks the features verified on each target.
+
+A project has a UTF-8 entry file and optional sibling imports. Names are ASCII identifiers, line comments start with `//`, function order is immaterial and recursive cycles are rejected. Use `oil fmt FILE` to write a formatted copy to stdout. The formatter preserves comments and literal spelling.
 
 ```oil
 fn quotient(n: u64, d: u64[1..=100]) -> u64 {

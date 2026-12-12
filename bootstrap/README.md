@@ -27,7 +27,9 @@ cmp ./oil ./second
 
 Pass one or more source files, for example
 `./oil build ui.oil counter.oil -o counter`. The compiler inserts a newline
-between inputs and shares one namespace. Functions may call later declarations.
+between inputs. Ordinary functions share a namespace. Declare a
+[`private fn`](tests/private-functions/) to keep a helper local to its
+file. Functions may call later declarations.
 The checker rejects direct and indirect recursion. A leading
 [`use math;`](tests/imports/) resolves a sibling file named `math.oil` once
 in file mode. Imports require trusted directories, paths up to 4,095 bytes

@@ -20,7 +20,11 @@ and `model` in file mode. Standard input has no import resolver.
 * Put all imports before declarations. Whitespace and `//` comments are
   allowed between tokens. A name begins with an ASCII letter or underscore
   and continues with letters, digits or underscores. The semicolon is required.
-* Dependencies share one namespace. The compiler visits each dependency
+* Ordinary declarations share a namespace. Each [`private fn`](../private-functions/)
+  is visible only within its source file. Keep private functions in
+  separate files when invoking the compiler. A private helper cannot
+  reuse the name of a shared function or serve as `main`.
+* The compiler visits each dependency
   before its importer, following imports in source order. Repeated imports
   of the same path contribute declarations once, even when more than one
   input file uses a shared dependency. An identical command-line path also

@@ -2,7 +2,16 @@
 
 # Oil
 
-An experimental systems language for small, checked programs. Oil gives coding agents a machine-readable contract, a fast edit loop and a way to run pure functions without a build. The same source can produce a native Linux executable and a WebAssembly module.
+**Oil is a self-hosting systems programming language designed for coding agents.**
+It powers its own [compiler](bootstrap/oil.oil), [command-line tools](bootstrap/tools/),
+a [persistent HTTP service](bootstrap/examples/notes/) and the
+[Crude UI framework](https://github.com/nearbycoder/crude).
+
+Oil checks integer ranges and requires functions to declare effects such as
+file access. When a check fails, agents can use structured diagnostics to
+locate the problem, edit the source and rerun the affected tests. Oil is
+experimental. The [platform matrix](docs/platform-bootstrap.md) shows what
+works on Linux, macOS, Windows and WebAssembly.
 
 [Live playground](https://nearbycoder.github.io/oil/) · [Language reference](docs/language.md) · [Agent guide](llms.txt) · [Benchmark lab](bench/README.md) · [0.2 progress](docs/oil-0.2.md) · [Language gaps](docs/language-gaps.md) · [Research and roadmap](docs/research.md)
 
