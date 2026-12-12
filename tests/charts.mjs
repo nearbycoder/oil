@@ -651,6 +651,9 @@ import { chartCsv } from "../site/charts.mjs";
 for (const name of [
   "previous-run2",
   "previous-run1",
+  "previous-41df415-1",
+  "previous-41df415-2",
+  "previous-41df415-3",
   "previous-cli",
   "previous-commands",
 ]) {
@@ -711,8 +714,10 @@ for (const m of metrics.keys()) {
 }
 
 import { suites, requestedStudy } from "../site/studies.mjs";
-assert.equal(suites.length, 64);
+assert.equal(suites.length, 67);
 assert.equal(suites[0].id, "pure");
+assert.equal(suites[requestedStudy("?suite=hosted-serial-3")].file, "./previous-41df415-3.json");
+assert.equal(suites[requestedStudy("?suite=general")].source, "d3b55c5d41b32c88ec952212bc3390188cb479b9/tools");
 for (const key of ["label", "id", "file"])
   assert.equal(new Set(suites.map((s) => s[key])).size, suites.length);
 assert.equal(suites.filter(({ id }) => id.startsWith("pure")).length, 34);

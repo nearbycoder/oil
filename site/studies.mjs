@@ -117,9 +117,9 @@ export const suites = [
     id: "general",
     label: "Hosted · 3",
     file: "./commands.json",
-    source: "41df4156468023c581f8259612546b48bfacd3b8/tools",
+    source: "d3b55c5d41b32c88ec952212bc3390188cb479b9/tools",
     scope:
-      "Oil frontends with C engines, Blood and native commands. All outputs checked before timing. Run 3 of 3.",
+      "Oil frontends with C engines, Blood and native commands. The host was busy. GNU du led by 0.0035 ms on allocated space, with an inconclusive paired interval. Run 3 of 3.",
   },
   ...["./freestanding-series3.json", "./freestanding-series2.json", "./freestanding-series1.json"]
     .map((file, i) => ({
@@ -159,7 +159,7 @@ export const suites = [
     id: "run2",
     label: "Hosted · 2",
     file: "./previous-run2.json",
-    source: "41df4156468023c581f8259612546b48bfacd3b8/tools",
+    source: "d3b55c5d41b32c88ec952212bc3390188cb479b9/tools",
     scope:
       "Run 2 of 3 with identical binaries and inputs. Compare the full sample spread on both disk usage tasks.",
   },
@@ -167,10 +167,19 @@ export const suites = [
     id: "run1",
     label: "Hosted · 1",
     file: "./previous-run1.json",
-    source: "41df4156468023c581f8259612546b48bfacd3b8/tools",
+    source: "d3b55c5d41b32c88ec952212bc3390188cb479b9/tools",
     scope:
       "Run 1 of 3 for the hosted Oil frontends and C engines. Each workload includes both reference commands.",
   },
+  ...["./previous-41df415-3.json", "./previous-41df415-2.json", "./previous-41df415-1.json"]
+    .map((file, i) => ({
+      id: "hosted-serial-" + (3 - i),
+      label: "Before parallel ofd · " + (3 - i),
+      file,
+      source: "41df4156468023c581f8259612546b48bfacd3b8/tools",
+      scope:
+        "Earlier hosted Oil commands, Blood and native tools on the same inputs. Run " + (3 - i) + " of 3.",
+    })),
   ...["./previous-885cfcf-3.json", "./previous-885cfcf-2.json", "./previous-885cfcf-1.json"]
     .map((file, i) => ({
       id: "prior-hosted-" + (3 - i),

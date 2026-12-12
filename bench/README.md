@@ -1,6 +1,6 @@
 # Oil benchmark lab
 
-**11 December 2026 · Linux x86-64 · AMD Ryzen AI Max+ 395 · one logical CPU**
+**12 December 2026 · Linux x86-64 · AMD Ryzen AI Max+ 395 · one logical CPU**
 
 ## General commands
 
@@ -13,41 +13,44 @@ Only the eleven tasks below were timed. Lower wall times are better.
 
 | Workload | Oil | Blood | Native | Blood / Oil |
 |---|---:|---:|---:|---:|
-| [Count, 1 in 17](../tools/ogrep/main.oil) | ogrep 2.510 | bgrep 3.029 | rg 3.554 | 1.21× |
-| [Count, 1 in 2](../tools/ogrep/main.oil) | ogrep 2.572 | bgrep 5.696 | rg 7.301 | 2.21× |
-| [Numbered lines](../tools/ogrep/main.oil) | ogrep 3.266 | bgrep 3.814 | rg 7.323 | 1.17× |
-| [List regular files](../tools/ofd/main.oil) | ofd 1.470 | bfd 1.892 | fd 6.370 | 1.29× |
-| [List .rs files](../tools/ofd/main.oil) | ofd 1.448 | bfd 1.751 | fd 6.319 | 1.21× |
-| [Allocated KiB](../tools/odu/main.oil) | odu 12.132 | bdu 13.758 | du 13.427 | 1.13× |
-| [Apparent bytes](../tools/odu/main.oil) | odu 12.043 | bdu 13.002 | du 12.852 | 1.08× |
-| [JSON paths](../tools/ojq/main.oil) | ojq 12.727 | bjq 14.578 | jq 170.033 | 1.15× |
-| [JSON names](../tools/ojq/main.oil) | ojq 12.451 | bjq 14.446 | jq 181.021 | 1.16× |
-| [Sum TSV column 1](../tools/oawk/main.oil) | oawk 1.862 | bawk 3.689 | gawk 19.044 | 1.98× |
-| [Sum CSV column 3](../tools/oawk/main.oil) | oawk 8.381 | bawk 18.824 | gawk 84.767 | 2.25× |
+| [Count, 1 in 17](../tools/ogrep/main.oil) | ogrep 4.361 | bgrep 5.051 | rg 5.468 | 1.16× |
+| [Count, 1 in 2](../tools/ogrep/main.oil) | ogrep 4.398 | bgrep 7.790 | rg 9.330 | 1.77× |
+| [Numbered lines](../tools/ogrep/main.oil) | ogrep 5.287 | bgrep 5.988 | rg 9.636 | 1.13× |
+| [List regular files](../tools/ofd/main.oil) | ofd 4.166 | bfd 4.841 | fd 10.204 | 1.16× |
+| [List .rs files](../tools/ofd/main.oil) | ofd 5.312 | bfd 5.793 | fd 11.891 | 1.09× |
+| [Allocated KiB](../tools/odu/main.oil) | odu 10.631 | bdu 10.719 | du 10.627 | 1.01× |
+| [Apparent bytes](../tools/odu/main.oil) | odu 9.703 | bdu 10.344 | du 10.850 | 1.07× |
+| [JSON paths](../tools/ojq/main.oil) | ojq 14.744 | bjq 17.167 | jq 189.065 | 1.16× |
+| [JSON names](../tools/ojq/main.oil) | ojq 15.213 | bjq 17.841 | jq 201.213 | 1.17× |
+| [Sum TSV column 1](../tools/oawk/main.oil) | oawk 2.331 | bawk 4.360 | gawk 21.041 | 1.87× |
+| [Sum CSV column 3](../tools/oawk/main.oil) | oawk 11.168 | bawk 23.455 | gawk 95.077 | 2.10× |
 
 The table shows the last run. [Run 1](results/previous-run1.json),
 [run 2](results/previous-run2.json) and [run 3](results/commands.json)
 used the same executable hashes, arguments and inputs from
-[41df415](https://github.com/nearbycoder/oil/tree/41df415/tools).
-Oil had the lower median wall time against both peers for all 11 tasks in
-all three runs. This ranking applies to those inputs and this machine.
+[d3b55c5](https://github.com/nearbycoder/oil/tree/d3b55c5/tools).
+Oil recorded the lower median wall time in all 33 comparisons with Blood
+and 32 of 33 with native tools. The exception was allocated disk space
+in run 3. GNU du took 10.6273 ms and Oil took 10.6308 ms. The paired 95%
+interval for Oil minus du spanned −1.0139 to +0.4194 ms.
 
 ### Results to watch
 
-Apparent disk usage took 14.31, 15.05 and 12.04 ms in Oil. The third
-run took twice as long as the [previous study](results/previous-885cfcf-3.json).
-Blood and GNU du also slowed from about 7 ms to 13 ms on that task.
-Numbered search and both JSON filters also crossed the 5% warning
-threshold in Oil. Only ofd changed among the five hosted tool sources.
-See the [paired intervals](results/command-gaps.md) and
-[previous gap report](results/history/885cfcf-gaps.md). Shared-machine
-variation makes a comparison between separate runs less reliable than
-comparisons within one shuffled round.
+These hosted runs used one logical CPU on a busy shared Linux machine.
+The one-minute system load was 6.10, 6.02 and 115.98 at the starts of
+the three runs and 68.74 after the last. The [last run](results/command-gaps.md)
+crossed the 5% slowdown threshold on nine workloads against the
+[previous study](results/previous-41df415-3.json). Listing Rust files
+took 5.31 ms, up from 1.45 ms. Both comparison tools slowed as well.
+The directory walker changed, but these commands still use `-j 1`.
+This study cannot isolate the cost of parallel traversal. Compare within
+each shuffled round and read the [earlier intervals](results/history/41df415-gaps.md)
+before attributing changes to code.
 
 Reproduce with `python3 bench/run.py --cli --fetch-blood --runs 31 --core 6`
 using an available logical CPU. Check source identities, arguments and medians
 with `python3 bench/report.py --cli`. Recreate the comparison with
-`python3 bench/gaps.py --baseline bench/results/previous-885cfcf-3.json --markdown --details`.
+`python3 bench/gaps.py --baseline bench/results/previous-41df415-3.json --markdown --details`.
 Its status is 1 while regression warnings remain active.
 
 ## Freestanding Oil
