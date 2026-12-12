@@ -20,3 +20,9 @@ Verification needs Bash, Python 3 and GNU coreutils. It validates the seeds
 and both ELF images and compares native output and status with GNU tail.
 Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to run both targets
 and compare both seeds' builds. All test artifacts are temporary.
+
+The default is the last ten lines. Use `-n 1000` or `-n1000` to change
+the count, `-z` for NUL-delimited records, or `-c 65536` for raw bytes.
+An unterminated final record counts as one. A trailing delimiter belongs
+to the record it closes. Record mode reserves one extra byte to verify
+that the first selected record fits at the 16 MiB boundary.

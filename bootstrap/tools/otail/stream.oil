@@ -53,12 +53,51 @@ fn output_suffix(size: u64, length: u64) -> unit needs { native, stdout, stderr 
     emit(wrap_sub(cell(10), newest), newest)
 }
 
+// The final byte belongs to the final record even if it is a delimiter.
+// Scan backwards starting just before it. In the deciding 64-byte block,
+// discard the low matches to isolate the Nth delimiter from the right.
+// 13 delimiters still needed, 14 suffix length, 15 next block end.
+fn record_length(size: u64, count: u64, sep: u64) -> u64 needs { native } {
+    let live = smaller(cell(11), size);
+    set(13, count);
+    set(14, smaller(live, 1));
+    set(15, wrap_sub(cell(10), cell(14)));
+    while cell(14) < live && cell(13) != 0 {
+        let end = if cell(15) == base() { wrap_add(base(), size) } else { cell(15) };
+        let width = smaller(64, smaller(wrap_sub(end, base()), wrap_sub(live, cell(14))));
+        let start = wrap_sub(end, width);
+        let mask = packed_mask(start, width, sep);
+        let hits = count_ones(mask);
+        if hits >= cell(13) {
+            let boundary = fold i in range(wrap_sub(hits, cell(13))) with bits = mask {
+                bits & wrap_sub(bits, 1)
+            };
+            let before = wrap_add(trailing_zeros(boundary), 1);
+            set(14, wrap_add(cell(14), wrap_sub(width, before)));
+            set(13, 0)
+        } else {
+            set(13, wrap_sub(cell(13), hits));
+            set(14, wrap_add(cell(14), width));
+            set(15, start)
+        }
+    };
+    cell(14)
+}
+
 fn suffix(name: bytes, count: u64) -> unit needs { native, stdin, stdout, stderr } {
-    // Round up to a page multiple so even -c1 can read in bulk.
-    let size = (wrap_add(smaller(count, capacity()), 65535) / 65536) * 65536;
+    let bytes_mode = cell(1) == 1;
+    let size = if bytes_mode {
+        // Round up so even -c1 can read in bulk.
+        (wrap_add(smaller(count, capacity()), 65535) / 65536) * 65536
+    } else {
+        // A guard byte distinguishes a complete 16 MiB result from a
+        // truncated first record when more input preceded it.
+        wrap_add(capacity(), 1)
+    };
     if fill(name, size) {
-        let length = smaller(count, cell(11));
-        if length > size {
+        let length = if bytes_mode { smaller(count, cell(11)) }
+                     else { record_length(size, count, cell(2)) };
+        if length > capacity() {
             input_error("suffix exceeds 16 MiB for ", name)
         } else {
             output_suffix(size, length)

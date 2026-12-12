@@ -43,6 +43,41 @@ def byte_cases():
         check(args, b"ignored", 1)
 
 
+def record_cases():
+    for sep, flags in ((b"\n", []), (b"\0", ["-z"])):
+        for data in (b"", sep, sep * 4, b"single", sep.join([b"", b"\xff", b"", b"end"]),
+                     (b"abcdef" + sep) * 20):
+            check(flags, data)
+            for count in (0, 1, 2, 3, 10, 100):
+                check([*flags, "-n", str(count)], data)
+        rows = sep.join(str(i).encode() + b"x" * (i % 130) for i in range(40000))
+        for final in (b"", sep, sep * 2):
+            check([*flags, "-n", "1000"], rows + final)
+            check([*flags, "-n-1000"], rows + final)
+        check([*flags, "-n65"], sep * 192)
+        check([*flags, "-n1"], sep + b"x" * 300000)
+    check(["-zn2"], b"1\n2\0xx\0yy")
+    check(["-zc3"], b"1\n2\0xx\0yy")
+    check(["-c1", "-n2"], b"a\nb\nc\n")
+    check(["-n2", "-c1"], b"a\nb\nc\n")
+    for args in (["-n"], ["-n", ""], ["-n--1"], ["-n5x"], ["-zn", "foo"]):
+        check(args, b"ignored", 1)
+
+
+def capacity_cases():
+    limit = 16 * 1024 * 1024
+    prefix = b"x" * (limit - 4)
+    check(["-n2"], prefix + b"\nabc\ndef\n")
+    check(["-zn1"], prefix + b"\0record")
+    check(["-n1"], b"ignored\n" + b"d" * limit)
+    for args in (["-n1"], [f"-c{limit + 1}"]):
+        result = run(COMMAND, args, b"x" * (limit + 1))
+        if result.returncode != 1 or result.stdout or b"16 MiB" not in result.stderr:
+            raise AssertionError(f"incorrect overflow handling for {args!r}")
+
+
 if __name__ == "__main__":
     byte_cases()
+    record_cases()
+    capacity_cases()
     print(f"otail passed {cases} GNU tail comparisons on {COMMAND[-1]}")

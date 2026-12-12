@@ -1,4 +1,5 @@
-// Cell 0 holds the count. Cells 10 onwards are stream scratch space.
+// 0 count, 1 byte mode, 2 delimiter, 3 next argument.
+// Cells 10 onwards are stream scratch space.
 fn set(index: u64, value: u64) -> unit needs { native } {
     let saved = put_cell(index, value);
 }
@@ -27,16 +28,40 @@ fn number(s: bytes, offset: u64) -> u64 needs { native, stderr } {
     }
 }
 
-fn options() -> unit needs { native, args, stderr } {
-    let word = arg(0);
-    if byte_or(word, 0, 0) != 45 || byte_or(word, 1, 0) != 99 {
-        invalid("expected -c COUNT, got ", word)
+fn cluster(word: bytes, index: u64) -> unit needs { native, args, stderr } {
+    let end = len(word);
+    let consumed = fold i in range(wrap_sub(end, 1)) with done = false {
+        if done { true } else {
+            let key = byte_or(word, i + 1, 0);
+            if key == 110 || key == 99 {
+                // -n and -c consume the rest of a cluster or the next word.
+                let after = wrap_add(i, 2);
+                if after == end {
+                    let next = wrap_add(index, 1);
+                    if next >= argc() { invalid("missing count after ", word) };
+                    set(0, number(arg(next), 0));
+                    set(3, wrap_add(next, 1))
+                } else {
+                    set(0, number(word, after))
+                };
+                set(1, if key == 99 { 1 } else { 0 });
+                true
+            } else {
+                if key == 122 { set(2, 0) } else { invalid("unsupported option ", word) };
+                false
+            }
+        }
     };
-    if len(word) == 2 {
-        if argc() != 2 { invalid("expected one count after ", word) };
-        set(0, number(arg(1), 0))
-    } else {
-        if argc() != 1 { invalid("unexpected argument ", arg(1)) };
-        set(0, number(word, 2))
+}
+
+fn options() -> unit needs { native, args, stderr } {
+    set(0, 10);
+    set(2, 10);
+    for i in range(argc()) {
+        if i >= cell(3) {
+            let word = arg(i);
+            if byte_or(word, 0, 0) != 45 || len(word) < 2 { invalid("unexpected operand ", word) };
+            cluster(word, i)
+        }
     }
 }
