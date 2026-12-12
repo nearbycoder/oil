@@ -45,8 +45,9 @@ On success only the range from `at` up to `span.next` changes. Writes
 use separate stores and require exclusive access during the call.
 
 **Keep the two slices passed to `frame_write` disjoint.** Oil's
-[strict borrow checks](../../tests/exclusive/) cannot detect overlapping
-bytes in independently constructed descriptors. For shared storage use
+[strict borrow checks](../../tests/exclusive/) can reject direct writes
+to a known borrowed range. Two separate descriptors passed into a
+function can still overlap. For shared storage use
 `frame_write_within`. It moves the payload before installing the header.
 If the payload is already at `at + 4`, it only writes the header.
 

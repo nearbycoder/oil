@@ -135,15 +135,27 @@ def examples():
         (["examples/frames/src/protocol.oil", "examples/frames/src/main.oil"], (0, 0, 3)),
         (["tests/typed/pass/borrow.oil"], (0, 0, 2)),
         (["tests/generics/pass/mixed.oil"], (0, 1, 2)),
-        (["lib/snapshot/snapshot.oil", "lib/snapshot/reuse.oil"], (1, 3, 2)),
+        (["lib/snapshot/snapshot.oil", "lib/snapshot/reuse.oil"], (0, 2, 2)),
     ]:
         check(*paths)
-        issues = report(*counts, files=paths)
-        if paths[0].startswith("lib/snapshot"):
-            conflict, = [d for d in issues if d["kind"] == "conflict"]
-            parts = [Path(f).read_bytes() for f in paths]
-            assert conflict["file"] == 1 and spelling(conflict, parts) == b"slice_put"
-            assert spelling(conflict["borrow"], parts) == b"payload"
+        report(*counts, files=paths)
+    # Reintroduce the original live overlap and check the cross-file locations.
+    bad = tmp / "early-borrow.oil"
+    reuse = Path("lib/snapshot/reuse.oil").read_text()
+    loan = "    borrow payload = body;\n"
+    bad.write_text(reuse.replace(loan, "").replace("    let saved =", loan + "    let saved ="))
+    paths = ["lib/snapshot/snapshot.oil", str(bad)]
+    issues = report(1, 3, 2, files=paths)
+    conflict, = [d for d in issues if d["kind"] == "conflict"]
+    parts = [Path(f).read_bytes() for f in paths]
+    assert conflict["file"] == 1 and spelling(conflict, parts) == b"slice_put"
+    assert spelling(conflict["borrow"], parts) == b"payload"
+    check(*paths)
+    for code, doc in compiler_checks("--strict-borrows", *paths):
+        assert code == 2 and not doc["ok"], doc
+        error, = doc["diagnostics"]
+        assert error["message"] == "write overlaps borrowed slice", doc
+        assert error["file"] == str(bad) and error["byte"] == conflict["byte"], doc
     demo = "tools/oloan/examples/alias.oil"
     check(demo)
     d, = report(1, 0, 1, files=[demo])
@@ -366,7 +378,7 @@ def arrays():
         let empty=packed_copy(8,[0,1][1],0);
         let one=packed_copy(8,[0,1][1],1);
     }"""
-    d, = strict_case(src, 1, 0, 1)
+    d, = strict_case(src, 1, 0, 1, "write overlaps borrowed slice")
     assert d["byte"] == src.rindex("packed_copy") and d["evidence"] == "packed-overlap"
 
 
@@ -594,7 +606,7 @@ def workspace_writes():
             if 0 <= offset < width:
                 expected.append((name.encode(), expr.split("(")[0].encode(), pos))
     src = "\n".join([*functions, "fn main()->unit{}"])
-    results = strict_case(src, len(expected), 0, len(functions))
+    results = strict_case(src, len(expected), 0, len(functions), "write overlaps borrowed slice")
     raw = src.encode()
     assert [(spelling(d["owner"], [raw]), spelling(d, [raw]), d["argument"]) for d in results] == expected
     for d in results:
@@ -639,7 +651,7 @@ def workspace_writes():
         borrow third=s;
         let a=local_poll(0,2,0);
     } fn main()->unit{}"""
-    issue, = strict_case(src, 1, 0, 3)
+    issue, = strict_case(src, 1, 0, 3, "write overlaps borrowed slice")
     assert spelling(issue["borrow"], [src.encode()]) == b"second"
 
     strict_case("""fn main()->unit needs{native,stdout,fs,local}{

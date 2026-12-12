@@ -36,11 +36,11 @@ saved NUL 0
 ```
 
 The frame and payload are independent descriptors of overlapping bytes.
-Strict checking accepts this write. [oloan](../../tools/oloan/) reports
-the overlap. Deriving the payload from the frame with `subslice` instead
-lets the compiler reject the write while the borrow is live. End the
-borrow before writing when possible. If you need the original bytes after
-the write, read the snapshot.
+The example borrows the payload after the frame write. Moving that borrow
+above the write causes `--strict-borrows` to reject the overlap at byte 2.
+The compiler can check these constant offsets even though the two views
+have different origins. If you need the original bytes after a write,
+read the snapshot.
 
 ## Capture before writing
 

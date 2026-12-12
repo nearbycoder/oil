@@ -131,9 +131,9 @@ fn split_feed(borrow input: slice, n: u64, missing: u64) -> unit needs { native 
 // Overwrite a one-byte input location on each turn.
 fn byte_feeds() -> unit needs { native } {
     let buffer = fresh_buffer();
-    borrow byte = packed_slice(600, 1);
     for i in range(260) {
         let saved = packed_set(600, packed_get(3 + i));
+        borrow byte = packed_slice(600, 1);
         let event = frame_feed(buffer, i, byte, 0, 256);
         if i < 259 {
             pending(event, i + 1, if i < 3 { 3 - i } else { 259 - i })

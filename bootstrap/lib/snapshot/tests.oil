@@ -120,7 +120,8 @@ fn compare_field(borrow field: slice, saved: Snapshot, live: bytes) -> unit need
 
 fn live_writes() -> result needs { native } {
     for i in range(48) { let init = packed_set(i, 65 + i); };
-    borrow field = packed_slice(14, 4);
+    // compare_field borrows the view only for the duration of each read.
+    let field = packed_slice(14, 4);
     let before = bytes_remaining();
     reject(take_length(replace_header(2, 8)), 22);
     reject(take_length(replace_header(6, 7)), 27);
