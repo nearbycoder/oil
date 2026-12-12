@@ -100,8 +100,10 @@ byte-identical and have no string literals.
 - Parameters and return types can be signed or unsigned integers, booleans,
   byte strings or [fixed arrays](../../tests/native-arrays/) of one to
   eight `u64` words. The [array update result](../../tests/array-set/)
-  `result<[u64;N],u64>` also qualifies for lengths 1 through 7. Other
-  `result` signatures prevent caching. A unit return is eligible.
+  `result<[u64;N],u64>` also qualifies for lengths 1 through 7.
+  [Arrays of options](#arrays-of-options) qualify with a literal length
+  of 1 through 4, or 1 through 3 inside an update result. Other `result`
+  signatures prevent caching. A unit return is eligible.
   All four signed widths (`i8`, `i16`, `i32` and `i64`) support ranges, declared
   effects and forward calls. Changing a parameter or result width or
   range, or editing an array length in a signature, forces a full check
@@ -171,6 +173,34 @@ count and extra argument words before reusing the body. A result tag
 counts toward the 64 live slots but is exempt from the 16 argument words.
 Each narrow or otherwise constrained integer parameter or result also
 uses one range pair. Both tables retain their independent 8,192-entry limits.
+
+### Arrays of options
+
+The checker accepts [`[option<T>;N]`](../../tests/option-arrays/) in
+parameters and returns when `T` is `u64`, `bool` or `bytes` and `N` is one
+decimal literal from 1 through 4. Each element takes two words. The tag in
+`result<[option<T>;N],u64>` leaves room for at most three elements.
+The compiler checks the type and length before the checker examines the
+header tokens. Writing `1+1` or `(2)` for the length in either signature
+keeps the whole program on the full-check path, even on an exact repeat.
+
+```oil
+fn copy(a:[option<bool>;2])->[option<bool>;2]{
+    let saved=a;
+    array_with(a,0,saved[1])
+}
+fn main()->unit{}
+```
+
+Send this program twice with `--stats` to see zero then two reused
+bodies. Changing `saved[1]` to `saved[0]` rechecks `copy` and skips `main`.
+`saved[2]` fails the bounds check. The next valid frame starts cold.
+
+An element read or a local `array_get` result can supply an option.
+The identifiers `some` and `none` still prevent caching anywhere in a
+function, including in an array literal or a match arm. A scalar
+`option<T>` or `result<option<T>,u64>` parameter or return also prevents
+caching. Module constants and record prefixes still exclude array signatures.
 
 ### Results with optional successes
 
@@ -326,6 +356,14 @@ It fills 16 argument words and 64 live slots, then grows an index
 expression to reach the frame limit.
 It checks that callbacks, options, slices and field guards get fresh
 results across retries and edits to otherwise eligible programs.
+
+The option array edits exercise all three payload types, every fixed
+position and both declaration orders. They edit the original and its
+alias, propagate updates with `try`, and exercise the last indexed
+parameter and the 64th live slot. Two equal-length declarations with
+the same 32-bit FNV-1a hash disagree on the length accepted by a caller.
+The verifier also changes computed lengths, constants and effects and
+checks the first error when a speculative check visits a later body first.
 
 The optional result tests swap the four-byte literals `1234`, `true`
 and `"ab"`. They change the producer and consumer independently on either

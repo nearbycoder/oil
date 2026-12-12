@@ -253,11 +253,30 @@ fn compatible_program() -> bool needs { native } {
             }) || relocate_program(first))
 }
 
+// The live type proves the payload and width, but folds away the length
+// expression. For option arrays require one decimal token between ; and ].
+// A parameter's type follows its name and colon. For the return type
+// (name == 0) locate the arrow before the effects and opening brace.
+fn reusable_array(t: u64, name: u64, tagged: bool) -> bool needs { native } {
+    if is_option_array(t) {
+        let first = if name != 0 { add(name, 2) } else {
+            let start = getn(BODY_ROOT, 1);
+            fold i in range(sub(getn(BODY_ROOT, 8), start)) with ty = 0 {
+                let at = add(start, i);
+                if is_at(at, "->") { add(at, 1) } else { ty }
+            }
+        };
+        let open = if tagged { add(first, 2) } else { first };
+        first != 0 && is_at(open, "[") && is_at(add(open, 1), "option") &&
+            is_at(add(open, 5), ";") && kind(add(open, 6)) == 2 && is_at(add(open, 7), "]")
+    } else { is_fixed_array(t) }
+}
+
 // Only array_set's exact result has a reusable tagged layout. The tag
-// takes one of eight words. A one-word array is still distinct from u64.
-fn reusable_value(t: u64) -> bool needs { native } {
-    t <= 3 || t == 8 || (cell(97) == 0 && (is_fixed_array(t) ||
-        (is_result(t) && is_fixed_array(payload_type(t, true)) &&
+// takes one of eight words. Each option element takes two more.
+fn reusable_value(t: u64, name: u64) -> bool needs { native } {
+    t <= 3 || t == 8 || (cell(97) == 0 && (reusable_array(t, name, false) ||
+        (is_result(t) && reusable_array(payload_type(t, true), name, true) &&
             payload_type(t, false) == 1 && type_width(t) <= 8)))
 }
 
@@ -266,14 +285,15 @@ fn reusable_value(t: u64) -> bool needs { native } {
 // (including result tags) after the last parameter.
 fn reusable_signature() -> bool needs { native } {
     let ret = getn(BODY_ROOT, 4);
-    (ret == 4 || reusable_value(ret)) && fold i in range(getn(BODY_ROOT, 5) & 255) with yes = true {
-        yes && reusable_value(getn(variable(i), 1))
+    (ret == 4 || reusable_value(ret, 0)) && fold i in range(getn(BODY_ROOT, 5) & 255) with yes = true {
+        let param = variable(i);
+        yes && reusable_value(getn(param, 1), cell(param))
     }
 }
 
-// A function with a reusable signature can still construct an option or
-// slice locally. Their only sources with eligible signatures are
-// some/none and packed_slice. Check identifiers only on a cold success.
+// Array projections can carry options without a constructor. Keep the
+// existing exclusions for some/none and packed_slice, even as local names.
+// Check identifiers only on a cold success.
 // Warm edits preserve every identifier and cannot introduce these forms.
 fn reusable_locals() -> bool needs { native } {
     let first = cell(OLD_FIRST);

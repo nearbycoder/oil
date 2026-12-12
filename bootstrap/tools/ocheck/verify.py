@@ -113,6 +113,13 @@ def frame(data):
     return struct.pack("<I", len(data)) + data
 
 
+def fnv32(data):
+    h = 2166136261
+    for byte in data:
+        h = ((h ^ byte) * 16777619) & 0xffffffff
+    return h
+
+
 def execute(argv, data=b"", status=0):
     proc = subprocess.run(argv, input=data, capture_output=True, timeout=30)
     assert proc.returncode == status, (argv, proc.returncode, proc.stderr, proc.stdout[:300])
@@ -267,6 +274,7 @@ def edit_cases(x64):
     yield from array_get_edits()
     yield from array_set_edits()
     yield from array_result_edits()
+    yield from option_array_edits()
     yield from option_result_edits()
     # The final callback receiver leaves cell 124 set. A subsequent
     # diagnostic must not restart the previous frame as a pending retry.
@@ -355,12 +363,6 @@ def generic_prefix_edits():
     # A changed field bound rejects an identical body after a cache hit.
     good = b"record Row<T>(value:T,scale:u8[1..=9]); //c31e96ec\n"
     bad = b"record Row<T>(value:T,scale:u8[3..=9]); //e0eff5b0\n"
-
-    def fnv32(data):
-        h = 2166136261
-        for byte in data:
-            h = ((h ^ byte) * 16777619) & 0xffffffff
-        return h
 
     assert len(good) == len(bad) and fnv32(good) == fnv32(bad) == 0x1fc31dbe
     body = b"fn main()->unit{let a=read(7);}fn read(n:u64)->u64{let r=Row(n,2);r.value/r.scale}"
@@ -647,6 +649,16 @@ def signed_edits():
     yield from [(limit, 0), (limit, 513), (limit.replace(b"ok([8])", b"ok([9])"), 512),
                 (limit.replace(b"ok([8])", b"ok(999)"), None), (limit, 0),
                 (typed + b"fn more(x:result<[u64;1],u64>)->unit{}" + caller, None)]
+
+    # Two option words consume one indexed entry. Move one signed
+    # parameter to another function to keep entry 8192 occupied.
+    typed = b"fn pad(x:i64)->unit{}" + rows[:rows.rindex(b"o:i")] + b"o:[option<bool>;1])->i64{a}"
+    caller = (b"fn main()->unit{let r:result<option<bool>,u64>=err(1);match r{ok(v){let x=f511(-128,"
+              + b"0," * 13 + b"[v]);}err(e){}}}")
+    limit = (typed + caller).rjust(65536)
+    yield from [(limit, 0), (limit, 514), (limit.replace(b"-128", b"-127"), 513),
+                (limit.replace(b"-128", b"-129"), None), (limit, 0),
+                (typed + b"fn more(x:[option<bool>;1])->unit{}" + caller, None)]
 
 
 def array_edits(x64):
@@ -994,6 +1006,121 @@ def array_result_edits():
             (native, 0), (native, 3), (shadow, 0), (shadow, 3),
             (shadow.replace(b"b[1]", b"b[2]"), None),
         ]
+
+
+def option_array_edits():
+    # Extract the element from a typed result so even the caller can be
+    # checked without relaxing the some/none exclusions. Exercise every
+    # fixed read and write position, moving two different bodies at once.
+    for item, n, forward in product(("u64", "bool", "bytes"), range(1, 5), (False, True)):
+        ty = f"[option<{item}>;{n}]"
+        values = ",".join(["v"] * n)
+        copy = (f"private fn copy(a:{ty},s:i8[-2..=2])->{ty}"
+                "{let keep=a;array_with(a,0,keep[0])}")
+        read = (f"fn read(a:{ty},i:u8)->u64{{let old:option<{item}>=a[0];"
+                f"let got:result<option<{item}>,u64>=array_get(a,i);9/2}}")
+        main = (f"fn main()->unit{{let x=8/2;let r:result<option<{item}>,u64>=err(7);"
+                f"match r{{ok(v){{let a=[{values}];let b=copy(a,-2);let m=read(b,4);}}err(e){{}}}}}}")
+        base = (main + read + copy if forward else copy + read + main).encode()
+        yield from [(base, 0), (base, 3), (base.replace(b"read(b,4)", b"read(b,0)"), 2), (base, 2)]
+        for i in range(n):
+            moved = base.replace(b"a[0]", f"a[0+{i}]".encode()).replace(b"with(a,0,", f"with(a,0+{i},".encode())
+            alias = base.replace(b"keep[0]", f"keep[0+{i}]".encode())
+            yield from [(moved, 1), (moved, 3), (base, 1), (alias, 2), (base, 2)]
+        # Changing the argument name requires a new snapshot, even if
+        # the two arrays have the same type and all token positions match.
+        original = base.replace(b"read(b,4)", b"read(a,4)")
+        yield from [(original, 0), (original, 3), (base, 0)]
+        for bad in [
+            base.replace(b"a[0]", f"a[{n}]".encode()),
+            base.replace(b"keep[0]", f"keep[0+{n}]".encode()),
+            base.replace(b"with(a,0,", f"with(a,{n},".encode()),
+            base.replace(b"copy(a,-2)", b"copy(a,-3)"),
+            # Before the forward call main fails first, even if a warm
+            # attempt encounters the invalid projection in copy first.
+            base.replace(b"8/2", b"8/0").replace(b"keep[0]", b"keep[9]"),
+        ]:
+            yield from [(base, 3), (bad, None), (base, 0)]
+
+    # A checked update fits three elements plus its result tag. Replay
+    # both indexed parameters and the result across try and a forward call.
+    for item, n in product(("u64", "bool", "bytes"), range(1, 4)):
+        ty = f"[option<{item}>;{n}]"
+        result = f"result<{ty},u64>"
+        base = ("fn main()->unit{let r=pass(err(7),0);}"
+                f"fn pass(r:{result},i:u64)->{result}{{let b=try r;change(b,i)}}"
+                f"fn change(a:{ty},i:u64)->{result}{{array_set(a,i,a[0])}}").encode()
+        yield from [(base, 0), (base, 3)]
+        for i in range(n + 1):
+            yield base.replace(b"err(7),0", f"err(7),{i}".encode()), 3 if i == 0 else 2
+        yield from [(base, 2), (base.replace(b"a[0]", b"a[0+0]"), 2),
+                    (base.replace(b"a[0]", b"a[0/0]"), None), (base, 0)]
+        # A computed length on just one parameter or return must be cold
+        # even if the compiler gives all four occurrences the same type.
+        parts = base.split(ty.encode())
+        for i in range(1, len(parts)):
+            computed = (ty.encode().join(parts[:i]) + ty.replace("]", "+0]").encode()
+                        + ty.encode().join(parts[i:]))
+            yield from [(base, 3), (computed, 0), (computed, 0), (base, 0)]
+        wide = base.replace(f";{n}]".encode(), b";4]")
+        yield from [(base, 3), (wide, None), (base, 0)]
+
+    # Equal-size argument slots do not identify an option's payload. Keep
+    # both calls byte-identical while changing either end of the contract.
+    call = b"fn main()->unit{take(give())}"
+    give = b"fn give()->result<[option<bool>;2],u64>{err(8/2)}"
+    take = b"fn take(r:result<[option<bool>;2],u64>)->unit{}"
+    base = call + give + take
+    yield base, 0
+    for changed in [b"[option<u64>;2]", b"[option<bytes>;2]", b"[u64;4]", b"[option<bool>;3]"]:
+        a = give.replace(b"[option<bool>;2]", changed)
+        b = take.replace(b"[option<bool>;2]", changed)
+        yield from [(base, 3), (call + a + b, 0), (call + a + b, 3), (base, 0)]
+        for stale in [call + a + take, call + give + b]:
+            yield from [(base, 3), (stale, None), (stale, None), (base, 0)]
+
+    # The two declarations have identical token positions and FNV hashes.
+    # The two callers share a compiler bucket. Neither collision can hide
+    # an invalidated header, a different call or a removed declaration.
+    good = b"fn take(a:[option<bool>;2])->unit //bec0a54c\n{}"
+    bad = b"fn take(a:[option<bool>;3])->unit //63784130\n{}"
+    assert len(good) == len(bad) and fnv32(good) == fnv32(bad) == 0xf47af836
+    one = b"fn f1338(a:[option<bool>;2])->unit{take(a)}"
+    two = b"fn f1600(a:[option<bool>;2])->unit{f1338(a)}"
+    chain = TINY + two + one
+    src = chain + good
+    yield from [(src, 0), (src, 4), (chain + bad, None), (src, 0),
+                (src.replace(b"{f1338(a)", b"{f1600(a)"), None), (src, 0),
+                (src, 4), (TINY + two + good, None), (src, 0)]
+
+    # Two four-element arrays fill the argument budget. Six more copies
+    # fill all 64 slots. Keep the computed return and changed effect cold.
+    wide = (b"fn wide(a:[option<u64>;4],b:[option<u64>;4])->[option<u64>;4] needs{stdout}{"
+            + b"".join(f"let c{i}=b;".encode() for i in range(6))
+            + b"array_with(c5,3,a[1])}" + TINY)
+    computed = wide.replace(b";4] needs", b";2+2] needs")
+    yield from [(wide, 0), (wide, 2), (wide.replace(b"a[1]", b"a[2]"), 1),
+                (computed, 0), (computed, 0), (wide, 0), (wide.replace(b"stdout", b"stderr"), 0),
+                (wide, 0)]
+    for bad in [wide.replace(b";4])", b";4],n:u64)"), wide.replace(b"let c5", b"let n=0;let c5"),
+                wide.replace(b";4]", b";5]"), wide.replace(b";4]", b";0]"),
+                wide.replace(b"option<u64>", b"option<u8>"), wide.replace(b"array_with", b"array_set")]:
+        yield from [(wide, 2), (bad, None), (wide, 0)]
+
+    # Constants, generic prefixes, scalar options and constructors remain
+    # ineligible even in a program with a supported array signature.
+    named = b"const N:u64=2;fn f(a:[option<bool>;N])->unit{let x=a[1];}" + TINY
+    yield from [(named, 0), (named, 0), (named.replace(b"=2", b"=3"), 0),
+                (named.replace(b"=2", b"=1"), None), (src, 0)]
+    for cold in [
+        b"record Box<T>(v:T);" + src, src.replace(b";2]", b";(2)]"),
+        src + b"fn f(a:[option<bool>;2])->option<bool>{a[1]}",
+        src + b"fn f(a:[option<bool>;2])->result<option<bool>,u64>{array_get(a,0)}",
+        src + b"fn f(a:[option<bool>;2],v:option<bool>)->unit{}",
+        src.replace(TINY, b"fn main()->unit{take([none,some(true)])}"),
+        src.replace(TINY, LOCAL_OPTION), src.replace(TINY, LOCAL_SLICE),
+    ]:
+        yield from [(src, 4), (cold, 0), (cold, 0), (src, 0)]
 
 
 def option_result_edits():
