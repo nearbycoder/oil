@@ -5,7 +5,7 @@
 // 1024..9999 builtins, 10000..4204303 input, 4210000..4239997 driver),
 // nominal descriptors 530000..538703, parameters 539001..547192,
 // nominal widths 548000..548255, record type parameter counts 548256..548511,
-// local field bounds 548512..549535, immutable field origins and spans
+// local field bounds 548512..549535, immutable field origins and loan facts
 // 549536..549663, tokens 550001..1598576,
 // functions 1600000..1714687,
 // failed name buckets 1714688..1718783, borrow state 1718784..1718788,
@@ -1729,12 +1729,14 @@ fn carries_slice(t: u64) -> bool needs { native } {
         (slice_payload(payload_type(t, true)) || slice_payload(payload_type(t, false))))
 }
 
-// Only a generic record can contain a slice. A parameter of a shared
-// generic body may itself stand for one. Option fields cannot.
-fn slice_record(t: u64) -> bool needs { native } {
-    t >= 2097152 && is_record(t) && slice_payload(t)
+// Both concrete and generic records can carry positions. Enums have
+// a single tagged fact instead of a row of field facts.
+fn loan_record(t: u64) -> bool needs { native } {
+    is_record(t) && !is_enum(t)
 }
 
+// Only a generic record can contain a slice. A parameter of a shared
+// generic body may itself stand for one. Option fields cannot.
 fn slice_field(t: u64, i: u64) -> bool needs { native } {
     let field = getn(field_slot(record_base(t), i), 1);
     type_variable(field) && slice_payload(record_argument(t, field))
@@ -1784,13 +1786,18 @@ fn joined_span(prior: u64, current: u64) -> u64 needs { native } {
     if choice == 1 || prior == current { prior } else { if choice == 2 { current } else { 0 } }
 }
 
-// For a record, the span word points to (origins, span) pairs in logical
-// field order. Zero denotes an opaque value, e.g. a parameter or a call.
+// A record points to (origins, span or position) pairs in logical field
+// order. Zero denotes an opaque value, e.g. a parameter or a call.
 // Intersect with the surviving roots after restore_locals drops a scope.
 fn field_origins(i: u64) -> u64 needs { native } {
     let row = cell(1718794);
     let roots = cell(1718785);
     if row == 0 { roots } else { roots & getn(row, mul(i, 2)) }
+}
+
+fn field_value(i: u64) -> u64 needs { native } {
+    let row = cell(1718794);
+    if row == 0 { 0 } else { getn(row, add(mul(i, 2), 1)) }
 }
 
 // The low 57 bits hold the span. A temporary field can share an expired
@@ -1803,7 +1810,7 @@ fn field_span(fact: u64) -> u64 {
 fn field_fact(t: u64, i: u64, replaced: u64) -> u64 needs { native } {
     let row = cell(1718794);
     let p = add(row, mul(i, 2));
-    let fact = if row == 0 { 0 } else { getn(p, 1) };
+    let fact = field_value(i);
     let lost = if row == 0 { 0 } else { cell(p) ^ field_origins(i) };
     // An opaque base with no live roots cannot prove independence.
     let prior = fact / 144115188075855872;
@@ -1818,14 +1825,14 @@ fn field_fact(t: u64, i: u64, replaced: u64) -> u64 needs { native } {
 }
 
 // Copy only the base fields that were not replaced. At a join each
-// field keeps its own possible origins and only an agreed exact span.
+// field keeps its possible origins and only an agreed span or position.
 fn copy_field_loans(dest: u64, replaced: u64, join: bool) -> u64 needs { native } {
     let t = cell(9);
     let d = record_base(t);
     fold i in range(getn(d, 1)) with roots = 0 {
-        if slice_field(t, i) {
-            let p = add(dest, mul(i, 2));
-            if (replaced & origin_bit(i)) == 0 {
+        let p = add(dest, mul(i, 2));
+        if (replaced & origin_bit(i)) == 0 {
+            if slice_field(t, i) {
                 let fact = field_fact(t, i, replaced);
                 set(p, field_origins(i) | if join { cell(p) } else { 0 });
                 put(p, 1, if join {
@@ -1833,15 +1840,19 @@ fn copy_field_loans(dest: u64, replaced: u64, join: bool) -> u64 needs { native 
                     let shared = (prior | fact) ^ field_span(prior | fact);
                     shared | joined_span(field_span(prior), field_span(fact))
                 } else { fact })
-            };
-            roots | cell(p)
-        } else { roots }
+            } else {
+                let position = field_value(i);
+                set(p, 0);
+                put(p, 1, if join { joined_span(getn(p, 1), position) } else { position })
+            }
+        };
+        roots | cell(p)
     }
 }
 
 // Only immutable lets use these rows. Every logical field occupies at
 // least one of the binding's checked slots, including option neighbors.
-// Each field gets its own local identity plus any earlier ones it
+// Each slice gets its own local identity plus any earlier ones it
 // shares. Keep all live source origins as well, including on copies.
 fn bind_fields(slot: u64) -> unit needs { native } {
     let dest = add(549536, mul(slot, 2));
@@ -3062,7 +3073,7 @@ fn match_arm(success: bool) -> unit needs { native, args, stdout } {
 fn save_bounds() -> unit needs { native } {
     if cell(1718784) != 0 && cell(9) == 6 { set(argument_origins(), cell(1718794)) };
     if cell(1718784) != 0 && loan_product(cell(9)) {
-        if slice_record(cell(9)) {
+        if loan_record(cell(9)) {
             let saved = copy_field_loans(argument_origins(), 0, false);
             set(1718794, argument_origins())
         } else { set(argument_origins(), if cell(9) == 1 { position_fact() } else { cell(1718794) }) }
@@ -3075,7 +3086,7 @@ fn save_bounds() -> unit needs { native } {
 fn merge_bounds() -> unit needs { native } {
     // Never fill the gap between two different descriptors.
     if cell(1718784) != 0 {
-        if slice_record(cell(9)) {
+        if loan_record(cell(9)) {
             let saved = copy_field_loans(argument_origins(), 0, true);
             set(1718794, argument_origins())
         } else { if loan_product(cell(9)) || (cell(9) == 6 && cell(call_loans()) != 0) {
@@ -3635,13 +3646,12 @@ fn project_field() -> unit needs { native, args, stdout } {
     let ty = if field >= 32 { add(16, record_argument(t, sub(field, 32))) } else {
         if type_variable(field) { record_argument(t, field) } else { field }
     };
-    if cell(1718784) != 0 && slice_payload(ty) {
-        let roots = field_origins(i);
-        let row = cell(1718794);
-        let span = if row == 0 { 0 } else { field_span(getn(row, add(mul(i, 2), 1))) };
+    if cell(1718784) != 0 && (ty == 1 || slice_payload(ty)) {
+        let roots = if ty == 1 { 0 } else { field_origins(i) };
+        let fact = field_span(field_value(i));
         result_type(ty);
         set(1718785, roots);
-        set(1718794, span)
+        set(1718794, fact)
     } else { result_type(ty) };
     // Only a direct local projection can use that binding's proof.
     // Calls, constructors and other expressions keep the declared bounds.
@@ -5341,7 +5351,7 @@ fn invoke(record_type: u64) -> unit needs { native, args, stdout } {
         };
         if positional { pop_fields(record_words(record_type)) } else { labeled_fields(record_type, false) };
         result_type(record_instance(record_type, f(15)));
-        if cell(1718784) != 0 && slice_record(cell(9)) {
+        if cell(1718784) != 0 {
             set(1718785, getn(call_loans(), 2));
             set(1718794, argument_origins())
         };
@@ -5541,15 +5551,20 @@ fn begin_call(t: u64, c: u64) -> unit needs { native, args, stdout } {
 fn constructor_argument() -> unit needs { native, args, stdout } {
     let p = cell(wrap_add(cell(8), 12));
     if p == 0 { stop("too many record fields", argument_offset()) };
-    if cell(1718784) != 0 && (cell(9) == 6 || type_variable(cell(9))) {
+    if cell(1718784) != 0 {
         // The row was checked before the operand ran. The most recent
         // label is in the low three bits, regardless of evaluation order.
         let i = if f(9) == 0 { f(4) } else { f(10) & 7 };
         let dest = add(argument_origins(), mul(i, 2));
-        set(dest, cell(1718785));
-        put(dest, 1, if cell(9) == 6 { cell(1718794) } else { 0 });
-        let loans = call_loans();
-        put(loans, 2, getn(loans, 2) | cell(1718785))
+        if cell(9) == 6 || type_variable(cell(9)) {
+            set(dest, cell(1718785));
+            put(dest, 1, if cell(9) == 6 { cell(1718794) } else { 0 });
+            let loans = call_loans();
+            put(loans, 2, getn(loans, 2) | cell(1718785))
+        } else {
+            set(dest, 0);
+            put(dest, 1, if cell(9) == 1 { position_fact() } else { 0 })
+        }
     };
     let field = cell(wrap_add(p, 1));
     if field >= 32 {
@@ -5585,7 +5600,7 @@ fn record_update() -> unit needs { native, args, stdout } {
     let trailing = eat(",");
     must(eat(")"), "record update base must be last");
     labeled_fields(d, true);
-    let tracked = cell(1718784) != 0 && slice_record(base);
+    let tracked = cell(1718784) != 0;
     let roots = if tracked { copy_field_loans(argument_origins(), f(9), false) } else { 0 };
     result_type(base);
     if tracked {
@@ -6464,7 +6479,7 @@ fn statements(s: u64) -> unit needs { native, args, stdout } {
                     }
                 };
                 if cell(1718784) != 0 && cell(1718794) != 0 && loan_product(cell(9)) {
-                    if slice_record(cell(9)) { bind_fields(slot) } else {
+                    if loan_record(cell(9)) { bind_fields(slot) } else {
                         put(1719744, slot, cell(1718794))
                     }
                 };
