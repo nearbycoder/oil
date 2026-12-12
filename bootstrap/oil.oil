@@ -11,10 +11,11 @@
 // last integer token and value 1718790..1718791, direct field bounds 1718792,
 // must-use state 1718800..1718803, driver options 1718804..1718806,
 // current enum outcome 1718807, summary parameter, alternate path bit
-// and abrupt paths 1718808..1718810,
+// and abrupt paths 1718808..1718810, active boolean folds 1718811,
 // guard paths 1718820..1719331, slot bits 1719332..1719395,
 // constant initials 1719400..1719527, known local outcomes 1719528..1719591,
 // reachable build flag, retained count and forward edge flag 1719601..1719603,
+// boolean fold assumptions excluded by local outcomes 1719616..1719743,
 // locals 1720000..1720447, pending enum guard branches 1720448..1720959,
 // frames 1721000..1729999, plans 1730000..1927199,
 // call loans 1927200..1928735, arm or argument paths 1928736..1929759,
@@ -1522,12 +1523,29 @@ fn single_outcome() -> u64 needs { native } {
     }
 }
 
+// A boolean fold can test its initializer as an invariant without assuming
+// it for ordinary reads or exits. Each test has a bit in the path masks.
+// A local boolean with tag 3 rules out some tests on one of its outcomes.
+fn conditional_bool(slot: u64, yes: u64, no: u64) -> unit needs { native } {
+    if yes != no {
+        put(1719528, slot, 3);
+        put(1719616, slot, no & (yes ^ no));
+        put(1719680, slot, yes & (yes ^ no))
+    }
+}
+
 // bind clears every slot, including parameters and changing fold states.
 // Enums keep a one-based tag (1..8) in the low nibble and the outcome
 // of a boolean payload above it. Copies preserve both together.
 fn remember_outcome(slot: u64, ty: u64) -> unit needs { native } {
     if is_enum(ty) { put(1719528, slot, cell(1718807)) } else {
-        if ty == 2 || is_option(ty) || is_result(ty) { put(1719528, slot, single_outcome()) }
+        if ty == 2 || is_option(ty) || is_result(ty) {
+            let outcome = single_outcome();
+            put(1719528, slot, outcome);
+            if ty == 2 && outcome == 0 && cell(1718811) != 0 {
+                conditional_bool(slot, cell(1718801) & cell(1718811), cell(1718802) & cell(1718811))
+            }
+        }
     }
 }
 
@@ -1544,17 +1562,20 @@ fn read_outcome(v: u64, ty: u64) -> unit needs { native } {
     let mask = pending() & (18446744073709551615 ^ used);
     if add(slot, 1) == cell(1718808) {
         paths(parameter_paths(mask, 1), parameter_paths(mask, cell(1718809)))
+    } else { if ty == 2 && tag == 3 {
+        paths(mask & (18446744073709551615 ^ getn(1719616, slot)),
+              mask & (18446744073709551615 ^ getn(1719680, slot)))
     } else {
         both_paths(mask);
         if is_enum(ty) { set(1718807, tag) } else { if tag != 0 { known_path(tag == 1) } }
-    }
+    } }
 }
 
 // Report only after the body passes type checking. Keep its first dropped
 // name even if that path exits early or the local slot is later reused.
 fn leave_results(first: u64, mask: u64) -> u64 needs { native } {
     let outer = if first >= 63 { 18446744073709551615 } else { sub(result_bit(first), 1) };
-    let drops = mask & (18446744073709551615 ^ cell(1718809));
+    let drops = mask & (18446744073709551615 ^ (cell(1718809) | cell(1718811)));
     if drops > outer {
         for i in range(sub(cell(7), first)) {
             let slot = add(first, i);
@@ -3140,7 +3161,8 @@ fn header() -> unit needs { native, args, stdout } {
         set(1718807, 0);
         set(1718808, 0);
         set(1718809, 0);
-        set(1718810, 0)
+        set(1718810, 0);
+        set(1718811, 0)
     };
     set(73, 1);
     set(99, 0);
@@ -5351,17 +5373,46 @@ fn statements(s: u64) -> unit needs { native, args, stdout } {
     }
 }
 
+// The anonymous limit slot cannot hold a result. Its bit (even when the
+// accumulator occupies slot 63) marks paths possible with the initial
+// boolean on entry to a visit. Keep both values possible for the body:
+// a later visit could see a different accumulator and take an exit.
+fn start_bool_fold(slot: u64) -> unit needs { native } {
+    if f(9) == 1 {
+        remember_outcome(slot, 2)
+    } else { if f(12) != 0 {
+        let bit = result_bit(sub(slot, 1));
+        set(1718811, cell(1718811) | bit);
+        if f(12) == 1 { conditional_bool(slot, bit, 0) } else { conditional_bool(slot, 0, bit) };
+        both_paths(pending() | bit)
+    } }
+}
+
+// If no path starting at the initial value returns its opposite, every
+// completed visit preserves that value. Otherwise retain both possible
+// body outcomes. Include the initializer separately for a possible skip.
+fn end_bool_fold(index: u64) -> unit needs { native } {
+    let bit = result_bit(add(index, 1)) & cell(1718811);
+    let yes = cell(1718801);
+    let no = cell(1718802);
+    let keep_yes = bit == 0 || f(12) == 1 || (yes & bit) != 0;
+    let keep_no = bit == 0 || f(12) == 2 || (no & bit) != 0;
+    paths(f(13) | if keep_yes { leave_results(index, yes) } else { 0 },
+          f(14) | if keep_no { leave_results(index, no) } else { 0 });
+    set(1718811, cell(1718811) ^ bit)
+}
+
 fn loop_start() -> unit needs { native, args, stdout } {
     let index = f(3);
     // The limit and any fold initializer always run. Include the empty
     // path unless a positive lower bound proves at least one iteration.
     if must_use() {
-        if f(4) == 1 && f(9) == 0 {
-            // An empty fold returns its initializer unchanged. Slot 12
-            // no longer needs the lower bound, so keep its enum outcome there.
-            save(12, cell(1718807));
-            save(13, cell(1718801));
-            save(14, cell(1718802))
+        if f(4) == 1 && (f(9) == 0 || cell(9) == 2) {
+            // Keep both outcomes of the empty path. Slot 12 is then
+            // free for the empty fold's enum tag or a boolean invariant.
+            save(13, if f(12) == 0 { cell(1718801) } else { 0 });
+            save(14, if f(12) == 0 { cell(1718802) } else { 0 });
+            save(12, if f(9) == 0 { cell(1718807) } else { single_outcome() })
         } else { save(13, if f(12) == 0 { pending() } else { 0 }) };
         if f(9) == 0 { both_paths(0) }
     };
@@ -5384,7 +5435,10 @@ fn loop_start() -> unit needs { native, args, stdout } {
             put(q, 6, 0);
             set(1718787, cell(1718787) | bit)
         };
-        if must_use() && is_result(cell(9)) { track_result(slot, false) };
+        if must_use() {
+            if is_result(cell(9)) { track_result(slot, false) };
+            if cell(9) == 2 && f(9) != 0 { start_bool_fold(slot) }
+        };
         if is_product(cell(9)) {
             reserve_fields(cell(9));
             store_product(add(index, 2), cell(9))
@@ -5478,14 +5532,17 @@ fn loops(s: u64) -> unit needs { native, args, stdout } {
             let roots = if f(4) == 1 { getn(variable(add(index, 2)), 5) | cell(1718785) } else { 0 };
             // One visit suffices because an outer obligation can only be
             // removed. The fold state needs a fresh read on every visit.
-            result_type(cell(9));
+            unbounded_type(cell(9));
             if must_use() {
+                set(1718807, 0);
                 if f(4) == 1 && f(9) == 0 {
                     set(1718807, f(12));
                     paths(f(13), f(14))
+                } else { if f(4) == 1 && cell(9) == 2 {
+                    end_bool_fold(index)
                 } else {
                     both_paths(leave_results(index, pending()) | f(13))
-                }
+                } }
             };
             set(1718785, roots);
             restore_locals(index);
