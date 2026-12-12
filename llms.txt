@@ -58,6 +58,11 @@ exit the process. Mark an intentional local discard with
 Pass distinct origins if a callee borrows one parameter while mutating
 another. This constraint follows direct calls, wrappers and fold state.
 Raw writes and independently formed overlapping views can bypass checks.
+End the borrow before reusing a buffer. For a stable binary copy include
+bootstrap/lib/snapshot/snapshot.oil. snapshot_take_packed takes a start
+and size in bytes, then a scratch start and capacity in cells. Reserve
+2n disjoint cells for n input bytes. Each successful copy spends 2n+1
+bytes of string arena. Handle err(22), err(27) and err(28).
 Build with --reachable to omit functions unreachable from main and exports.
 The compiler still checks every function. Use --map FILE for source spans.
 

@@ -8,9 +8,10 @@ cannot guarantee successful system calls, valid external data or enough
 memory at runtime.
 
 The [native seeds](../bootstrap/SHA256SUMS) added fixed arrays and
-stricter slice checks at `873b4686`, constant-index updates at `be93fe4b`
-and checked runtime reads at `51c800f5`. The full Linux x64 verification
-suite passed on a clean archive of `69977683`. Platform-specific results
+stricter slice checks at `873b4686`, constant-index updates at `be93fe4b`,
+checked runtime reads at `51c800f5` and checked updates at `9a2de405`.
+The full Linux x64 verification suite passed on a clean archive of
+`b22417d3`. Platform-specific results
 below identify the hosts and emulators used.
 
 ## Changes for existing programs
@@ -88,10 +89,11 @@ This compares test identities and cannot detect a weakened assertion.
   width or header still requires a fresh check. At `d9a288d1`,
   [ocheck](../bootstrap/tools/ocheck/#reusing-checked-bodies) can reuse
   fixed-array signatures after numeric edits to elements or indices.
-  Changing an array length in a signature forces a full check. With `51c800f5`
-  each Linux host matched 1,095 consecutive requests and 1,143 edits
-  with and without statistics, including changes to both operands of
-  `array_get`, retries and same-name helpers.
+  Changing an array length in a signature forces a full check. With `9a2de405`
+  each Linux host matched 1,120 consecutive requests and 1,378 edits
+  with and without statistics, including changes to all operands of
+  `array_get` and `array_set`, retries and same-name helpers. Typed
+  result signatures still cause a full check.
   Use `offset` and `limit` on session queries to page through large graphs.
 * The [locked-project study](../bench/agent/incremental/) matched 1,147
   paired outcomes. Both focused runs missed a failure outside the selected
@@ -124,6 +126,11 @@ This compares test identities and cannot detect a weakened assertion.
   by paired median but still cost 4.17–4.81 ms more than clean builds.
   Warm hits beat clean builds on Protocol and lost on Diamond. All
   empty-cache intervals included zero. Neither study timed ARM64.
+  A [later study](../bench/agent/project-edits-followup/) removed two
+  intermediate shell processes on a successful cache miss. It saved
+  0.325 ms on the first valid request by paired median across 768 pairs.
+  Four of eight individual intervals excluded zero. Clean builds still
+  led by 3.80–4.96 ms per case on this shared Linux x64 host.
   At `5282f1ba`, comparing a baseline reuses the freshly parsed test
   declarations. The counter project now makes two suite calls instead
   of three on a guarded success. A missing test stops the run before
@@ -241,7 +248,7 @@ has the full `u64` range. Internal calls
 and folds preserve arrays within the 16 argument words and 64 live slots.
 Each Linux compiler rebuilt both targets, ran three programs in three
 modes, matched all 36 slots against records and checked 70 rejections.
-Array fields, nested arrays, tagged payloads, generic substitutions and
+Array fields, nested arrays, generic substitutions and
 exported array signatures remain unsupported.
 
 At `ddc5c87d`, [`array_with(a, K, value)`](../bootstrap/tests/array-with/)
@@ -261,6 +268,17 @@ matched 269 streams per CPU, two bytewise pipes and I/O failures.
 Both Wasm modes added checked reads at `35d2c677`. Windows added them
 at `95829677`. The [shared fixture](../bootstrap/tests/portable/indexed.oil)
 checks evaluation order, a nested read, early exit and full-width tags.
+
+[`array_set(a, i, x)`](../bootstrap/tests/array-set/) returns
+`result<[u64; N], u64>` for one to seven words. The tag occupies
+the eighth word at the limit. A miss evaluates the replacement, returns
+the full index and leaves the original unchanged. At `9a2de405` each
+Linux compiler checked 28 positions and 74 rejections, and ran ten
+programs in three modes. The [seat map](../bootstrap/examples/seat-map/)
+matched 2,023 reservations and retries per implementation on each CPU.
+The [cross-target test](../bootstrap/tests/array-set-cross/) ran 77 programs
+and checked 384 failed builds across Linux x64, QEMU ARM64, both Wasm
+modes and Windows under Wine. It also checked 29 lowering rejections.
 
 Both [Wasm modes](../bootstrap/targets/wasm/#fixed-arrays) added literals
 and constant reads at `5296a5c0` and `array_with` at `655d6765`. The
@@ -283,8 +301,8 @@ with fixed signatures. They cannot capture local variables. Both Linux
 targets passed ten programs and 48 rejections. The [dispatch example](../bootstrap/examples/dispatch/)
 uses [oprotocol](../bootstrap/tools/oprotocol/) for static protocols
 and reads the bay with native `array_get`. [oarray](../bootstrap/tools/oarray/)
-still provides dynamic updates with `array_set` and local constant
-aliases for fixed reads and `array_with`.
+still provides option and record elements and local constant aliases
+for fixed reads and `array_with`.
 
 The [tank gauge](../bootstrap/tools/oprotocol/tanks.oprotocol) combines
 signed intervals, a pure callback and a fallible protocol method. The
@@ -363,6 +381,15 @@ a borrowed view reads 55 then 60. Strict checking rejects the call.
 Disjoint subslices of one origin can still conflict. Independent
 descriptors can overlap, and raw workspace writes can bypass a loan.
 Neither mode proves safety across arena resets.
+
+The [ownership probes](../bootstrap/tests/ownership-probes/) at
+`9a2de405` show where strict checks stop. Each Linux host rejected
+four alias conflicts and accepted 37 stable controls. It also accepted
+46 cases in which a live view observed a mutation, 41 through raw
+workspace operations and five through independent slice writers.
+End the loan before reusing storage or use
+[`snapshot_take_packed`](../bootstrap/lib/snapshot/) with disjoint
+scratch. The snapshot checks the full reservation before copying.
 
 [oproject](../bootstrap/tools/oproject/) carries both choices through
 its caches. In the [result-use matrix](../bootstrap/tests/obligations/),
@@ -454,6 +481,16 @@ against already lowered source and over 94% when counting the separate
 lowering step. Timings cover whole programs on one shared Linux x64
 host. Both Linux targets matched the independent oracle on all six
 traces and 89 individual requests. ARM64 ran under QEMU.
+
+[Direct reads](../bootstrap/tests/array-local/) at `65e192ea` avoid
+copying a named local or parameter to the expression stack. The
+[repeat study](../bench/agent/array-reads-next/) checked executable
+identity with the combined compiler. The previous native fares case
+took 2.84% and 3.47% longer than lowered Oil. Direct reads took 3.45%
+and 3.23% less time than lowered Oil, and 5.81% and 6.06% less than
+the previous native implementation in separate pairs. All six traces
+improved against both controls in both runs. Timings cover these
+specific programs on Linux x64. Computed receivers still use the stack.
 
 The [paired build study](../bench/updates/) compared 07b14d6 with cfef96e
 on one shared Linux x64 host. Median application build times fell 28–34%.
@@ -762,33 +799,34 @@ and rejected the aliased call under `--strict-borrows`. At `79e38139`,
 Apple silicon repeated the suite with `be93fe4b` and reproduced both
 Linux seeds. A separate run of [copy.oil](../bootstrap/tests/array-with/copy.oil)
 checked array updates and the order of effects. The Apple silicon
-suite at `51c800f5` again reproduced the native compiler twice,
+suite at `9a2de405` again reproduced the native compiler twice,
 both Linux seeds and five tools.
 
 The [Windows suite](../bootstrap/targets/windows/README.md#native-windows-verification-over-ssh)
-passed 224 cases at `e4d4a652`, 230 at `ee11c9af`, 240 at `857cfe98`
-and 247 at `69977683` on Windows x64. The last run rebuilt the PE
-compiler twice and checked 159 array
-rejections with the third stage. It reproduced the Windows-hosted
-Linux compiler, which rebuilt both Linux seeds. The
+passed 224 cases at `e4d4a652`, 230 at `ee11c9af`, 240 at `857cfe98`,
+247 at `69977683` and 255 at `95032c38` on Windows x64. The last run
+rebuilt the PE compiler twice and checked 203 array rejections with
+the third stage. It reproduced the Windows-hosted Linux compiler,
+which rebuilt both Linux seeds. The
 [JSON checks](../bootstrap/tests/pe-json/) matched six successes and
 51 rejections on Windows.
 
 The [full Wasm suite](../bootstrap/targets/wasm/verify.sh) went from
 532 modules and 3,937 rejections with fixed reads to 569 modules and
 4,064 rejections with updates. Adding checked reads brought the total
-to 591 modules and 4,122 rejections. This run checked capacity limits
+to 591 modules and 4,122 rejections. Checked updates at `a8c0cde1`
+brought it to 613 modules and 4,222 rejections. We checked capacity limits
 with both Linux generators and [rebuilt the compiler](../bootstrap/examples/wasm-compiler/)
 twice under Node. Six programs matched both native targets.
 
-The [portable suite](../bootstrap/tests/portable/) at `69977683`
-includes checked indexing. Each Linux target and Apple
-silicon ran 28 programs and rejected 127. Linux ARM64 ran under QEMU.
-Windows x64 on hardware and under Wine ran 24 and rejected 114.
-Each Wasm mode ran 25 and rejected 114. The additional Wasm case passes
+The [portable suite](../bootstrap/tests/portable/) at `95032c38`
+includes checked reads and updates. Each Linux target and Apple
+silicon ran 29 programs and rejected 132. Linux ARM64 ran under QEMU.
+Windows x64 on hardware and under Wine ran 25 and rejected 119.
+Each Wasm mode ran 26 and rejected 119. The additional Wasm case passes
 two eight-word records and a boolean. Native backends reject a 17-word call.
 
-At `7d7cc42e` the Intel Mac compiler rebuilt twice and passed 229 runs
+At `9a2de405` the Intel Mac compiler rebuilt twice and passed 229 runs
 using a Linux syscall adapter. The [locked project suite](../bootstrap/targets/macos/tests/projects/)
 at `f62e9904` checked 19 tests across five applications and matched the
 12 cross-built images on Apple silicon.
@@ -802,7 +840,7 @@ verification dependencies for parts of the matrix.
 
 ## 6. Crude compatibility
 
-With Oil at `51c800f5` and Crude at `77ce9aab`, the [Wasm replay
+With Oil at `a8c0cde1` and Crude at `77ce9aab`, the [Wasm replay
 test](../bootstrap/targets/wasm/verify-gallery.mjs) compared the trees and
 104,393,728 pixels of 80 demos and 200 walkthroughs for both the original
 and edited builds. The [event test](../bootstrap/tests/gallery/) checked

@@ -136,6 +136,13 @@ The workflow below assumes the Linux checkout unless a tool lists another host.
   known origins. If a helper borrows one parameter while writing through
   another, pass [distinct origins](bootstrap/tests/borrow-conflicts/README.md).
   Independent overlapping slices and raw workspace writes can still alias.
+- A borrow reads the current bytes. End it before reusing the buffer.
+  For an immutable copy, include [snapshot.oil](bootstrap/lib/snapshot/snapshot.oil)
+  and call `snapshot_take_packed(start, size, scratch, capacity)`.
+  The first two arguments are bytes. The last two are cells. Reserve at
+  least two scratch cells per source byte in a disjoint range, handle
+  the result and [budget the arena](bootstrap/lib/snapshot/README.md).
+  Use [oloan](bootstrap/tools/oloan/README.md) to check byte ranges.
 - On Linux, use `if end > start { 42 / (end - start) } else { 0 }` with
   the same unsigned locals. A weak `>=` guard admits zero. Choose signed
   types explicitly and handle out-of-range input.
