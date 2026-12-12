@@ -1,0 +1,58 @@
+// Trusted decimal bit patterns supplied in batches by the oracle.
+fn word(index: u64) -> u32 needs { args } {
+    let text = arg(index);
+    let n = fold i in range(len(text)) with acc = 0 {
+        wrap_add(wrap_mul(acc, 10), wrap_sub(byte_or(text, i, 0), 48))
+    };
+    n & 4294967295
+}
+
+fn pair(a: u32, b: u32) -> unit needs { stdout } {
+    print(f32_add(a, b));
+    print(f32_sub(a, b));
+    print(f32_mul(a, b));
+    print(f32_div(a, b));
+    print(f32_cmp(a, b));
+    print(f32_copy_sign(a, b))
+}
+
+fn unsigned_result(r: result) -> unit needs { stdout } {
+    match r {
+        ok(n) { print(n) }
+        err(code) { write("e"); print(code) }
+    }
+}
+
+fn signed_result(r: result<F32Int, u64>) -> unit needs { stdout } {
+    match r {
+        ok(n) { print(n.value) }
+        err(code) { write("e"); print(code) }
+    }
+}
+
+fn single(a: u32) -> unit needs { stdout } {
+    print(f32_classify(a));
+    print(if f32_sign_bit(a) { 1 } else { 0 });
+    print(if f32_is_zero(a) { 1 } else { 0 });
+    print(if f32_is_finite(a) { 1 } else { 0 });
+    print(if f32_is_infinite(a) { 1 } else { 0 });
+    print(if f32_is_nan(a) { 1 } else { 0 });
+    print(f32_abs(a));
+    print(f32_neg(a));
+    unsigned_result(f32_to_u64(a));
+    signed_result(f32_to_i64(a));
+    unsigned_result(f32_round_to_u64(a));
+    signed_result(f32_round_to_i64(a))
+}
+
+fn main() -> unit needs { args, stdout } {
+    let count = sat_sub(argc(), 1);
+    if equal(arg(0), "pair") {
+        for i in range(count / 2) {
+            let index = 2 * i + 1;
+            pair(word(index), word(index + 1))
+        }
+    } else {
+        for i in range(count) { single(word(i + 1)) }
+    }
+}

@@ -1,0 +1,110 @@
+// Fixed bit patterns, including results exactly halfway between encodings.
+const HALF: u64 = 1056964608;
+const TWO: u64 = 1073741824;
+const MIN_NORMAL: u64 = 8388608;
+const MAX_FINITE: u64 = 2139095039;
+const NEG_INF: u64 = F32_SIGN | F32_INFINITY;
+
+fn expect(test: bytes, actual: u64, wanted: u64) -> unit needs { native } {
+    if actual != wanted { let failed = fault(test, actual); }
+}
+
+fn zeros() -> unit needs { native } {
+    expect("two negative zeros", f32_add(F32_SIGN, F32_SIGN), F32_SIGN);
+    expect("opposite zeros", f32_add(F32_SIGN, 0), 0);
+    expect("subtract positive zero", f32_sub(F32_SIGN, 0), F32_SIGN);
+    expect("subtract negative zero", f32_sub(F32_SIGN, F32_SIGN), 0);
+    expect("exact cancellation", f32_sub(MAX_FINITE, MAX_FINITE), 0);
+    expect("product zero", f32_mul(F32_SIGN, TWO), F32_SIGN);
+    expect("negative zero denominator", f32_div(TWO, F32_SIGN), NEG_INF);
+    expect("negative zero numerator", f32_div(F32_SIGN, TWO), F32_SIGN);
+    expect("infinite denominator", f32_div(TWO, NEG_INF), F32_SIGN);
+    expect("equal zeros", f32_cmp(F32_SIGN, 0), F32_EQUAL)
+}
+
+fn specials() -> unit needs { native } {
+    let signaling = F32_SIGN | 2139169605;
+    let quiet = F32_SIGN | 2143363909;
+    expect("opposite infinities", f32_add(NEG_INF, F32_INFINITY), F32_NAN);
+    expect("equal infinities", f32_sub(NEG_INF, NEG_INF), F32_NAN);
+    expect("infinity times zero", f32_mul(0, NEG_INF), F32_NAN);
+    expect("infinity over infinity", f32_div(NEG_INF, F32_INFINITY), F32_NAN);
+    expect("zero over zero", f32_div(0, F32_SIGN), F32_NAN);
+    expect("infinity over zero", f32_div(NEG_INF, F32_SIGN), F32_INFINITY);
+    expect("signaling class", f32_classify(signaling), F32_SIGNALING_NAN);
+    expect("quiet class", f32_classify(quiet), F32_QUIET_NAN);
+    expect("quiet first NaN", f32_add(signaling, F32_NAN), quiet);
+    expect("preserve sign in subtraction", f32_sub(TWO, signaling), quiet);
+    expect("preserve first payload", f32_mul(quiet, 2147483647), quiet);
+    expect("NaN before zero", f32_div(signaling, 0), quiet);
+    expect("unordered", f32_cmp(quiet, quiet), F32_UNORDERED)
+}
+
+fn rounding() -> unit needs { native } {
+    let half_above = 864026624;  // 2^-24
+    let half_below = 855638016;  // 2^-25
+    expect("tie to lower", f32_add(F32_ONE, half_above), F32_ONE);
+    expect("tie to upper", f32_add(F32_ONE + 1, half_above), F32_ONE + 2);
+    expect("above midpoint", f32_add(F32_ONE, half_above + 1), F32_ONE + 1);
+    expect("asymmetric midpoint", f32_sub(F32_ONE, half_below), F32_ONE);
+    expect("below midpoint", f32_sub(F32_ONE, half_below + 1), F32_ONE - 1);
+    expect("borrow into subnormal", f32_sub(MIN_NORMAL, 1), MIN_NORMAL - 1);
+    expect("cancel down to one bit", f32_sub(MIN_NORMAL, MIN_NORMAL - 1), 1);
+    expect("carry to normal", f32_add(MIN_NORMAL - 1, 1), MIN_NORMAL);
+    expect("halfway to normal", f32_mul(MIN_NORMAL, F32_ONE - 1), MIN_NORMAL);
+    // In subnormal units this is 4194306.5 + 2^-22. Rounding to 24
+    // significant bits before underflow would incorrectly yield 4194306.
+    expect("product rounded once", f32_mul(MIN_NORMAL + 1, HALF + 4), 4194307);
+    expect("tie to negative zero", f32_mul(F32_SIGN | 1, HALF), F32_SIGN);
+    expect("above half minimum", f32_mul(1, HALF + 1), 1);
+    expect("tie to even subnormal", f32_div(3, TWO), 2);
+    expect("tie down to even subnormal", f32_div(5, TWO), 2);
+    expect("carry after division", f32_div(2 * MIN_NORMAL - 1, TWO), MIN_NORMAL);
+    expect("tiny over tiny", f32_div(1, 3), 1051372203);
+    // Exactly 1/16777222 ulp above and below a midpoint, respectively.
+    expect("division sticky bit", f32_div(1072343728, F32_ONE + 3), 1072343723);
+    expect("division below tie", f32_div(1066751321, F32_ONE + 3), 1066751317);
+    expect("below overflow", f32_add(MAX_FINITE, 1929379839), MAX_FINITE);
+    expect("tie to infinity", f32_add(MAX_FINITE, 1929379840), F32_INFINITY);
+    expect("overflow sign", f32_mul(MAX_FINITE, F32_SIGN | TWO), NEG_INF);
+    expect("huge quotient", f32_div(MAX_FINITE, 1), F32_INFINITY);
+    expect("tiny quotient", f32_div(1, MAX_FINITE), 0)
+}
+
+fn conversions() -> unit needs { native } {
+    expect("integer tie lower", f32_from_u64(16777217), 1266679808);
+    expect("integer tie upper", f32_from_i64(-16777219), F32_SIGN | 1266679810);
+    expect("u64 maximum", f32_from_u64(18446744073709551615), 1602224128);
+    expect("i64 minimum", f32_from_i64(-9223372036854775808), F32_SIGN | 1593835520);
+    match f32_to_i64(F32_SIGN | 1593835520) {
+        ok(n) { if n.value != -9223372036854775808 { let failed = fault("signed minimum", 0); } }
+        err(code) { let failed = fault("signed minimum rejected", code); }
+    };
+    match f32_to_u64(1602224127) {
+        ok(n) { expect("wide unsigned", n, 18446742974197923840) }
+        err(code) { let failed = fault("wide unsigned rejected", code); }
+    };
+    match f32_to_i64(1593835520) {
+        ok(n) { let failed = fault("accepted 2^63", 0); }
+        err(code) { expect("signed overflow", code, F32_RANGE) }
+    };
+    match f32_to_u64(F32_NAN) {
+        ok(n) { let failed = fault("accepted NaN", n); }
+        err(code) { expect("NaN conversion", code, F32_NONFINITE) }
+    };
+    match f32_round_to_i64(F32_SIGN | 1069547520) {
+        ok(n) { if n.value != -2 { let failed = fault("round -1.5", 0); } }
+        err(code) { let failed = fault("rejected -1.5", code); }
+    };
+    match f32_round_to_u64(F32_SIGN | HALF) {
+        ok(n) { expect("negative half rounds to zero", n, 0) }
+        err(code) { let failed = fault("rejected -0.5", code); }
+    }
+}
+
+fn main() -> unit needs { native } {
+    zeros();
+    specials();
+    rounding();
+    conversions()
+}

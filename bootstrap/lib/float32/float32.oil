@@ -1,0 +1,256 @@
+// IEEE 754 binary32 interchange bits. The arithmetic below is pure integer
+// code. Every u32 is a valid input, including both kinds of NaN.
+const F32_SIGN: u64 = 2147483648;
+const F32_ONE: u64 = 1065353216;
+const F32_INFINITY: u64 = 2139095040;
+const F32_NAN: u64 = 2143289344;
+const _F32_HIDDEN: u64 = 8388608;
+const _F32_QUIET: u64 = _F32_HIDDEN / 2;
+const _F32_FRACTION: u64 = _F32_HIDDEN - 1;
+
+const F32_ZERO: u64 = 0;
+const F32_SUBNORMAL: u64 = 1;
+const F32_NORMAL: u64 = 2;
+const F32_INFINITE: u64 = 3;
+const F32_SIGNALING_NAN: u64 = 4;
+const F32_QUIET_NAN: u64 = 5;
+
+const F32_LESS: u64 = 0;
+const F32_EQUAL: u64 = 1;
+const F32_GREATER: u64 = 2;
+const F32_UNORDERED: u64 = 3;
+
+const _F32_BIAS: u64 = 512;
+const _F32_MIN_NORMAL: u64 = _F32_BIAS - 126;
+const _F32_MIN_SUB: u64 = _F32_BIAS - 149;
+
+const F32_NONFINITE: u64 = 1;
+const F32_RANGE: u64 = 2;
+record F32Int(value: i64);
+record F32Digits(signed: i64, magnitude: u64);
+
+fn f32_sign_bit(x: u32) -> bool { x >= F32_SIGN }
+fn f32_abs(x: u32) -> u32 { x & (F32_SIGN - 1) }
+fn f32_neg(x: u32) -> u32 { x ^ F32_SIGN }
+fn f32_copy_sign(x: u32, y: u32) -> u32 { f32_abs(x) | (y & F32_SIGN) }
+fn f32_is_zero(x: u32) -> bool { f32_abs(x) == 0 }
+fn f32_is_finite(x: u32) -> bool { f32_abs(x) < F32_INFINITY }
+fn f32_is_infinite(x: u32) -> bool { f32_abs(x) == F32_INFINITY }
+fn f32_is_nan(x: u32) -> bool { f32_abs(x) > F32_INFINITY }
+
+fn f32_classify(x: u32) -> u8 {
+    let m = f32_abs(x);
+    if m < _F32_HIDDEN {
+        if m == 0 { F32_ZERO } else { F32_SUBNORMAL }
+    } else {
+        if m < F32_INFINITY { F32_NORMAL } else {
+            if m == F32_INFINITY { F32_INFINITE } else {
+                if m < F32_NAN { F32_SIGNALING_NAN } else { F32_QUIET_NAN }
+            }
+        }
+    }
+}
+
+// The two zeros compare equal. Magnitude order reverses for negatives.
+fn f32_cmp(a: u32, b: u32) -> u8 {
+    if f32_is_nan(a) || f32_is_nan(b) { F32_UNORDERED } else {
+        if a == b || (f32_is_zero(a) && f32_is_zero(b)) { F32_EQUAL } else {
+            let less = if f32_sign_bit(a) { !f32_sign_bit(b) || a > b } else {
+                !f32_sign_bit(b) && a < b
+            };
+            if less { F32_LESS } else { F32_GREATER }
+        }
+    }
+}
+
+// Arithmetic quiets the first NaN in argument order, preserving sign and
+// payload. Invalid operations without a NaN operand use F32_NAN.
+fn _f32_nan(a: u32, b: u32) -> u32 {
+    (if f32_is_nan(a) { a } else { b }) | _F32_QUIET
+}
+
+// Finite magnitude = significand * 2^(exponent - 150). Subnormals share
+// the smallest normal exponent but have no implicit leading one.
+fn _f32_exponent(x: u32) -> u8[1..=255] {
+    let e = (x / _F32_HIDDEN) & 255;
+    if e == 0 { 1 } else { e }
+}
+
+fn _f32_significand(x: u32) -> u32[0..=16777215] {
+    let fraction = x & _F32_FRACTION;
+    if f32_abs(x) < _F32_HIDDEN { fraction } else { fraction + _F32_HIDDEN }
+}
+
+// 2^k for 0 <= k <= 63. The six factors keep a statically positive bound.
+fn _f32_power(k: u64) -> u64[1..=9223372036854775808] {
+    let a = if (k & 1) == 0 { 1 } else { 2 };
+    let b = if (k & 2) == 0 { 1 } else { 4 };
+    let c = if (k & 4) == 0 { 1 } else { 16 };
+    let d = if (k & 8) == 0 { 1 } else { 256 };
+    let e = if (k & 16) == 0 { 1 } else { 65536 };
+    let f = if (k & 32) == 0 { 1 } else { 4294967296 };
+    a * b * c * d * e * f
+}
+
+// Round n * 2^scale to a multiple of 2^place. When discarding bits,
+// retain one extra bit and distinguish an exact tie from any larger tail.
+// The packer has already rejected magnitudes below half a step, so even
+// a 64-bit n can need at most 63 places removed before the last bit.
+fn _f32_round(n: u64, scale: u16, place: u16) -> u64 {
+    if scale >= place { wrap_mul(n, _f32_power(wrap_sub(scale, place))) } else {
+        let half = _f32_power(wrap_sub(place, scale + 1));
+        let twice = n / half;
+        let up = twice % 2 == 1 && (twice % 4 == 3 || n % half != 0);
+        twice / 2 + if up { 1 } else { 0 }
+    }
+}
+
+// Interpret n * 2^(scale - 512). The bias keeps even the smallest
+// product's exponent unsigned. Choose the final spacing BEFORE rounding,
+// including at the transition to subnormals. A carry from the significand
+// adds directly into the exponent, including the carry to infinity.
+fn _f32_pack(sign: u32, n: u64, scale: u16[0..=1023]) -> u32 {
+    if n == 0 { sign } else {
+        let top = scale + 63 - (leading_zeros(n) & 63);
+        if top < _F32_MIN_SUB - 1 { sign } else {
+            if top > _F32_BIAS + 127 { sign | F32_INFINITY } else {
+                let exponent = if top < _F32_MIN_NORMAL { 0 } else { top - _F32_MIN_NORMAL };
+                let sig = _f32_round(n, scale, _F32_MIN_SUB + exponent);
+                let bits = wrap_add(exponent * _F32_HIDDEN, sig);
+                if bits >= F32_INFINITY { sign | F32_INFINITY } else { sign | bits }
+            }
+        }
+    }
+}
+
+// |a| >= |b|, neither a NaN. Alignment through a gap of 25 bits fits
+// exactly in 49 bits. Beyond that b is strictly below half an ulp even
+// when subtracting from a power of two, where the spacing below halves.
+fn _f32_ordered_add(a: u32, b: u32) -> u32 {
+    let subtract = f32_sign_bit(a) != f32_sign_bit(b);
+    let gap = wrap_sub(_f32_exponent(a), _f32_exponent(b));
+    if f32_is_infinite(a) {
+        if subtract && f32_is_infinite(b) { F32_NAN } else { a }
+    } else {
+        if gap > 25 || f32_is_zero(b) {
+            if subtract && f32_is_zero(a) { 0 } else { a }
+        } else {
+            let x = wrap_mul(_f32_significand(a), _f32_power(gap));
+            let y = _f32_significand(b);
+            let sum = if subtract { wrap_sub(x, y) } else { wrap_add(x, y) };
+            if sum == 0 { 0 } else {
+                _f32_pack(a & F32_SIGN, sum, _F32_BIAS - 150 + _f32_exponent(b))
+            }
+        }
+    }
+}
+
+fn f32_add(a: u32, b: u32) -> u32 {
+    if f32_is_nan(a) || f32_is_nan(b) { _f32_nan(a, b) } else {
+        if f32_abs(a) >= f32_abs(b) { _f32_ordered_add(a, b) } else { _f32_ordered_add(b, a) }
+    }
+}
+
+fn f32_sub(a: u32, b: u32) -> u32 {
+    // Do not negate a NaN's sign when turning subtraction into addition.
+    if f32_is_nan(b) { _f32_nan(a, b) } else { f32_add(a, f32_neg(b)) }
+}
+
+fn f32_mul(a: u32, b: u32) -> u32 {
+    let sign = (a ^ b) & F32_SIGN;
+    if f32_is_nan(a) || f32_is_nan(b) { _f32_nan(a, b) } else {
+        if f32_is_infinite(a) || f32_is_infinite(b) {
+            if f32_is_zero(a) || f32_is_zero(b) { F32_NAN } else { sign | F32_INFINITY }
+        } else {
+            let product = _f32_significand(a) * _f32_significand(b);
+            _f32_pack(sign, product, _F32_BIAS - 300 + _f32_exponent(a) + _f32_exponent(b))
+        }
+    }
+}
+
+// Nonzero finite operands. Raise the numerator's top bit to position
+// 49 (14 leading zeros), even for a one-bit subnormal. The divisor has
+// at most 24 bits, so the quotient has at least 26. Its low bit is below
+// the rounding bit. Jam any nonzero remainder into that sticky bit.
+fn _f32_quotient(a: u32, b: u32, sign: u32, divisor: u32[1..=16777215]) -> u32 {
+    let sig = _f32_significand(a);
+    let shift = wrap_sub(leading_zeros(sig), 14) & 63;
+    let numerator = wrap_mul(sig, _f32_power(shift));
+    let sticky = if numerator % divisor == 0 { 0 } else { 1 };
+    let quotient = (numerator / divisor) | sticky;
+    _f32_pack(sign, quotient, _F32_BIAS + _f32_exponent(a) - _f32_exponent(b) - shift)
+}
+
+fn f32_div(a: u32, b: u32) -> u32 {
+    let sign = (a ^ b) & F32_SIGN;
+    if f32_is_nan(a) || f32_is_nan(b) { _f32_nan(a, b) } else {
+        if f32_is_infinite(b) {
+            if f32_is_infinite(a) { F32_NAN } else { sign }
+        } else {
+            let divisor = _f32_significand(b);
+            if divisor == 0 {
+                if f32_is_zero(a) { F32_NAN } else { sign | F32_INFINITY }
+            } else {
+                if f32_is_infinite(a) { sign | F32_INFINITY } else {
+                    if f32_is_zero(a) { sign } else { _f32_quotient(a, b, sign, divisor) }
+                }
+            }
+        }
+    }
+}
+
+fn f32_from_u64(n: u64) -> u32 { _f32_pack(0, n, _F32_BIAS) }
+
+// Oil has no signed/unsigned cast. Move the magnitude one low bit at a
+// time, inserting at the top of the destination. Signed division truncates
+// toward zero, so even the signed minimum never needs negation.
+fn f32_from_i64(n: i64) -> u32 {
+    let digits = fold i in range(64) with d = F32Digits(n, 0) {
+        let bit = if d.signed % 2 == 0 { 0 } else { 9223372036854775808 };
+        F32Digits(d.signed / 2, d.magnitude / 2 + bit)
+    };
+    _f32_pack(if n < 0 { F32_SIGN } else { 0 }, digits.magnitude, _F32_BIAS)
+}
+
+// Round or truncate first, then check the integer range. Exponent fields
+// 126, 150 and 191 start at 0.5, 2^23 (all integral) and 2^64.
+fn _f32_integer_magnitude(x: u32, nearest: bool) -> result {
+    let e = _f32_exponent(x);
+    let sig = _f32_significand(x);
+    if e == 255 { err(F32_NONFINITE) } else {
+        if e >= 191 { err(F32_RANGE) } else {
+            if e < 126 { ok(0) } else {
+                if e < 150 {
+                    if nearest { ok(_f32_round(sig, e, 150)) } else { ok(sig / _f32_power(150 - e)) }
+                } else {
+                    ok(wrap_mul(sig, _f32_power(e - 150)))
+                }
+            }
+        }
+    }
+}
+
+fn _f32_to_u64(x: u32, nearest: bool) -> result {
+    let n = try _f32_integer_magnitude(x, nearest);
+    if f32_sign_bit(x) && n != 0 { err(F32_RANGE) } else { ok(n) }
+}
+
+fn _f32_to_i64(x: u32, nearest: bool) -> result<F32Int, u64> {
+    let n = try _f32_integer_magnitude(x, nearest);
+    let negative = f32_sign_bit(x);
+    if n == 9223372036854775808 && negative { ok(F32Int(-9223372036854775808)) } else {
+        if n > 9223372036854775807 { err(F32_RANGE) } else {
+            let high: i64 = if negative { -4611686018427387904 } else { 4611686018427387904 };
+            let digits = fold i in range(63) with d = F32Digits(0, n) {
+                let bit: i64 = if d.magnitude % 2 == 0 { 0 } else { high };
+                F32Digits(d.signed / 2 + bit, d.magnitude / 2)
+            };
+            ok(F32Int(digits.signed))
+        }
+    }
+}
+
+fn f32_to_u64(x: u32) -> result { _f32_to_u64(x, false) }
+fn f32_to_i64(x: u32) -> result<F32Int, u64> { _f32_to_i64(x, false) }
+fn f32_round_to_u64(x: u32) -> result { _f32_to_u64(x, true) }
+fn f32_round_to_i64(x: u32) -> result<F32Int, u64> { _f32_to_i64(x, true) }

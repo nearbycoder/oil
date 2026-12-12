@@ -1,0 +1,11 @@
+// A rounded third, then a product that rounds back to exactly one.
+fn main() -> unit needs { stdout } {
+    let three = f32_from_u64(3);
+    let third = f32_div(F32_ONE, three);
+    print(third);
+    print(f32_mul(third, three));
+    match f32_to_i64(f32_mul(third, f32_from_i64(-30))) {
+        ok(n) { print(n.value) }
+        err(code) { print(code) }
+    }
+}
