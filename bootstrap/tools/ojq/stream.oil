@@ -1,18 +1,41 @@
 // A stream event is [path,value] for a leaf or empty container and [path]
 // when a nonempty container closes. Path segments are ordinary JSON nodes.
+// Each event and path has a known length. Reserve its ordinary linked
+// entries in one allocation. The caller sets every child before exposing it.
+fn js_entry(array: u64, index: u64) -> u64 {
+    wrap_add(wrap_add(array, 4), wrap_mul(index, 2))
+}
+
+fn js_array(size: u64) -> u64 needs { native } {
+    let array = j_alloc(wrap_add(4, wrap_mul(size, 2)));
+    j_set(array, 5);
+    j_put(array, 1, if size == 0 { 0 } else { js_entry(array, 0) });
+    j_put(array, 2, if size == 0 { 0 } else { js_entry(array, wrap_sub(size, 1)) });
+    j_put(array, 3, size);
+    array
+}
+
+fn js_item(array: u64, size: u64, index: u64, value: u64) -> unit needs { native } {
+    let entry = js_entry(array, index);
+    j_set(entry, if wrap_add(index, 1) == size { 0 } else { wrap_add(entry, 2) });
+    j_put(entry, 1, value)
+}
+
 fn js_event(path: u64, value: u64) -> u64 needs { native } {
-    let event = j_empty(5);
-    j_attach(event, 0, path);
-    if value != 0 { j_attach(event, 0, value) };
+    let size = if value == 0 { 1 } else { 2 };
+    let event = js_array(size);
+    js_item(event, size, 0, path);
+    if value != 0 { js_item(event, size, 1, value) };
     event
 }
 
 // The materialized tostream filter runs with the regular reader stack idle.
 // Save a container's most recent key or index until its closing event.
 fn js_walk_path() -> u64 needs { native } {
-    let path = j_empty(5);
-    for i in range(cell(5)) {
-        j_attach(path, 0, j_get(8995, wrap_mul(i, 4)))
+    let size = cell(5);
+    let path = js_array(size);
+    for i in range(size) {
+        js_item(path, size, i, j_get(8995, wrap_mul(i, 4)))
     };
     path
 }
@@ -71,8 +94,9 @@ fn js_top() -> u64 needs { native } {
 }
 
 fn js_path() -> u64 needs { native } {
-    let path = j_empty(5);
-    for i in range(cell(12265)) {
+    let size = cell(12265);
+    let path = js_array(size);
+    for i in range(size) {
         let f = js_frame(i);
         let key = j_get(f, 2);
         let segment = if cell(f) == 5 {
@@ -80,7 +104,7 @@ fn js_path() -> u64 needs { native } {
         } else {
             if key == 0 { 24 } else { j_scalar(4, key) }
         };
-        j_attach(path, 0, segment)
+        js_item(path, size, i, segment)
     };
     path
 }
