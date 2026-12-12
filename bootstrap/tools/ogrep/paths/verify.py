@@ -57,7 +57,8 @@ def verify(tmp):
             (work / name).symlink_to(target)
         mode = [] if "--files" in operands else ["-Fl", "X"]
         order = [] if "--sortr=path" in operands else ["--sort=path"]
-        ref = run(work, ["rg", "--no-config", *order, *mode, *operands])
+        roots = operands[:-1] if operands[-1] == "" else operands
+        ref = run(work, ["rg", "--no-config", *order, *mode, *roots])
         expected = (ref.returncode, ref.stdout)
         if expected16 is not None:
             if version >= 16:
@@ -74,6 +75,8 @@ def verify(tmp):
             "data/Ä": b"X", "data/a b": b"X", "data/new\nline": b"X"}
     check("data", files=tree)
     check("--files", "data", files=tree)
+    check("--files", "", files=tree)
+    check("--files", "-0", "data", files={"data/" + os.fsdecode(b"bad-\xff"): b"X"})
     check("--files", "-0", "data", files=tree)
     check("--files", "-q", "data", files=tree)
     check("--files", "-L", "data", files=tree, links={"data/link": "a"})
@@ -190,7 +193,29 @@ def verify(tmp):
     check("first", "second", files={"first/one": b"X", "second/two": b"X"})
     check("deep", files={"deep/" + "x/" * 120 + "leaf": b"X"})
     check("wide", files={f"wide/{k * 713 % 1024:04d}": b"X" for k in range(1024)})
-    print(f"{count} path comparisons passed on {', '.join(engines)}")
+    # Freestanding limits are local policy. Oversized work must report
+    # status 2 instead of silently treating the traversal as complete.
+    guarded = tmp / "bounds"
+    guarded.mkdir()
+    (guarded / "r").mkdir()
+    (guarded / "r" / "present").touch()
+    ignored = guarded / "r" / ".ignore"
+    ignored.write_bytes(b"x" * 800001)
+    for command in engines.values():
+        got = run(guarded, [*command, "--files", "r"])
+        assert got.returncode == 2 and not got.stdout, got
+    ignored.unlink()
+    for command in engines.values():
+        for args in [["a" * 4096], ["-g", "?" * 4096, "r"],
+                     ["-g", "{a,b}" * 15, "r"]]:
+            got = run(guarded, [*command, "--files", *args])
+            assert got.returncode == 2 and not got.stdout, got
+    os.mkfifo(ignored)
+    os.mkfifo(guarded / "r" / "not-regular")
+    for command in engines.values():
+        got = run(guarded, [*command, "--files", "r"])
+        assert got.returncode == 0 and got.stdout == b"r/present\n", got
+    print(f"{count} path cases and 5 safety checks passed on {', '.join(engines)}")
 
 
 if __name__ == "__main__":
