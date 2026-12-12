@@ -15,6 +15,46 @@ fn ar_check_pattern(text: bytes) -> u64 needs { native } {
     len(text)
 }
 
+fn ar_repeated_pattern(text: bytes, count: u64) -> u64 needs { native } {
+    for i in range(count) {
+        let start = wrap_add(10000, wrap_mul(len(text), i));
+        for j in range(len(text)) { ar_put(wrap_add(start, j), byte_or(text, j, 0)) }
+    };
+    wrap_mul(len(text), count)
+}
+
+fn ar_capacity() -> unit needs { native } {
+    for i in range(4097) { ar_put(i, 97) };
+    ar_check(33, ar_match(0, 4096, 0, 4096, 0) && ar_end(0) == 4096);
+    ar_rejected(34, 3, ar_match(0, 4096, 0, 4097, 0));
+    ar_check(35, ar_match(0, 4096, 0, 4096, 0));
+    // The entry jump and accept instruction each need a slot.
+    ar_check(36, ar_match(0, 4093, 10000, ar_check_pattern("^a{4093}"), 0));
+    ar_rejected(37, 3, ar_match(0, 1, 10000, ar_check_pattern("^a{4094}"), 0));
+    ar_rejected(38, 3, ar_match(0, 1, 10000, ar_check_pattern("(a{100}){100}"), 0));
+    ar_check(39, ar_match(0, 1, 10000, ar_repeated_pattern(".?", 2047), 0));
+    ar_rejected(40, 3, ar_match(0, 1, 10000, ar_repeated_pattern(".?", 2048), 0));
+    ar_check(41, ar_match(0, 128, 10000, ar_repeated_pattern("[a]", 128), 0));
+    ar_rejected(42, 3, ar_match(0, 129, 10000, ar_repeated_pattern("[a]", 129), 0));
+    ar_check(43, ar_match(0, 1, 10000, ar_repeated_pattern("a??", 16), 0));
+    ar_rejected(44, 3, ar_match(0, 1, 10000, ar_repeated_pattern("a??", 17), 0));
+    for i in range(32) {
+        ar_put(wrap_add(10000, i), 40);
+        ar_put(wrap_add(10032, i), 41)
+    };
+    ar_check(45, ar_match(0, 1, 10000, 64, 0) && ar_count() == 32 && ar_end(32) == 0);
+    ar_rejected(46, 3, ar_match(0, 1, 10000, ar_repeated_pattern("()", 33), 0));
+
+    // A 67-cell thread fits 746 times, including one spare slot.
+    let prefix = ar_repeated_pattern("()", 32);
+    for i in range(6) { ar_put(wrap_add(10064, i), byte_or(".{647}", i, 0)) };
+    ar_check(47, !ar_match(0, 1, 10000, wrap_add(prefix, 6), 0) && ar_error() == 0 && ar_pending());
+    ar_put(10068, 56);
+    ar_rejected(48, 3, ar_match(0, 1, 10000, wrap_add(prefix, 6), 0));
+    ar_check(49, ar_match(0, 1, 10000, ar_check_pattern("(a)"), 0) && ar_end(1) == 1);
+    ar_check(50, cell(3409999) == 1001 && cell(3600000) == 1002)
+}
+
 fn main() -> unit needs { native } {
     ar_put(3409999, 1001);
     ar_put(3600000, 1002);
@@ -62,5 +102,6 @@ fn main() -> unit needs { native } {
     ar_check(30, ar_match(0, 3, 10000, 3, 0));
     ar_ignorecase(false);
     ar_check(31, !ar_match(0, 3, 10000, 3, 0));
-    ar_check(32, cell(3409999) == 1001 && cell(3600000) == 1002)
+    ar_check(32, cell(3409999) == 1001 && cell(3600000) == 1002);
+    ar_capacity()
 }
