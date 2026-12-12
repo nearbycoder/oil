@@ -239,6 +239,8 @@ def command_cases(modern):
         yield ["--vimgrep", *mode.split(), "a|t"], sample
     for mode in ("-M3", "-nM3 --max-columns-preview", "-oM3", "-M3 -C1", "-M0"):
         yield [*mode.split(), "x+"], "xxx\nxxxx\nno match\nééééx\nxxx".encode()
+    for engine in ("--engine=default", "--engine=auto", "--engine=bogus"):
+        yield [engine, "-o", "foo:[0-9]+"], sample
     for flag in ("", "--binary", "-uuu", "-a"):
         for mode in ("-n", "-c", "-q", "-l", "--files-without-match", "--count-matches"):
             yield [*flag.split(), mode, "foo", "binary"], sample
