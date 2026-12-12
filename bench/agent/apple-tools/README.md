@@ -4,7 +4,7 @@ This suite compares nine unmodified Oil programs with their macOS system
 counterparts. The Mac builds the tools locally from the transferred sources.
 The 19 workloads measure command execution, including launch and regular
 file I/O. The suite makes no network calls. The first four Apple M6 reports
-cover the original 17 workloads. The next two include line and byte counts.
+cover the original 17 workloads. The next four include line and byte counts.
 
 ## Prepare on Linux
 
@@ -190,3 +190,23 @@ The byte-count implementation at this revision looks for Linux procfs
 metadata and reads the entire input on macOS. Verify the raw files with
 `run.py --check` at the linked revision. The verifier checks the leading
 spaces in the system command's output separately for each flag.
+
+## Counting bytes from the open descriptor
+
+At [d4287493](https://github.com/nearbycoder/oil/tree/d42874933675b8463683d05cc4c41ae71af8ce3e),
+`owc` can identify regular files on macOS via `/dev/fd/0` and seek to
+the end of the input. The [first run](descriptors.json) and
+[repeat](descriptors-repeat.json) used the same machine, workloads,
+order seeds and 31 pairs. Both favored Oil on 17 of 19 comparisons.
+The last 1,000 lines remained inconclusive. Check each file with
+`run.py --check` from this revision.
+
+| Regular file | Oil / wc in ms | Repeat in ms | Paired change with 95% interval | Repeat |
+| --- | ---: | ---: | ---: | ---: |
+| 65,537 lines | 1.620 / 3.297 | 1.625 / 3.236 | −50.05% [−50.93, −49.38] | −49.88% [−51.63, −48.78] |
+| 2,752,554 bytes | 1.502 / 1.432 | 1.480 / 1.422 | +5.02% [+0.003, +8.53] | +5.46% [+1.91, +11.54] |
+
+The byte-count gap narrowed in these runs. System `wc` still won 22 and
+25 of the 31 pairs. The intervals compare commands within each run. The
+two versions of `owc` ran in separate sessions, so the difference between
+versions also includes changes in machine load.
