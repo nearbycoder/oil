@@ -1,0 +1,63 @@
+// Probe a single byte delimiter. Both interfaces include the delimiter
+// in the length so empty records and EOF have distinct representations.
+fn stream_fragment(h: u64, delimiter: u64) -> result needs { native, stdin } {
+    if delimiter > 255 { err(1) } else {
+        match stream_peek(h, 1) {
+            ok(n) {
+                let start = stream_start(h);
+                let i = wrap_sub(packed_find(start, n, delimiter), start);
+                if i == n { ok(n) } else { ok(wrap_add(i, 1) & 33554431) }
+            }
+            err(code) { err(code) }
+        }
+    }
+}
+
+// Precondition: skip buffered, skip + limit + 1 fits the page.
+// Slot 7 counts scanned bytes relative to the unread start, even if a
+// refill moves the page. Slot 6 is 0 while scanning, 1 on success, or
+// the error returned to the caller.
+fn stream_probe(h: u64, delimiter: u64, skip: u64, limit: u64) -> result needs { native, stdin } {
+    let end = wrap_add(skip, wrap_add(limit, 1));
+    stream_put(h, 6, 0);
+    stream_put(h, 7, skip);
+    while stream_get(h, 6) == 0 {
+        let i = stream_get(h, 7);
+        match stream_peek(h, wrap_add(i, 1)) {
+            ok(n) {
+                let start = stream_start(h);
+                let stop = if n < end { n } else { end };
+                let found = packed_find(wrap_add(start, i), wrap_sub(stop, i), delimiter);
+                let pos = wrap_sub(found, start);
+                if pos < stop {
+                    stream_put(h, 7, wrap_add(pos, 1));
+                    stream_put(h, 6, 1)
+                } else {
+                    stream_put(h, 7, stop);
+                    if stop == end { stream_put(h, 6, 3) } else {
+                        if n == i { stream_put(h, 6, 1) }
+                    }
+                }
+            }
+            err(code) { stream_put(h, 6, code) }
+        }
+    };
+    if stream_get(h, 6) == 1 {
+        ok(wrap_sub(stream_get(h, 7), skip) & 33554431)
+    } else { err(stream_get(h, 6) & 65535) }
+}
+
+fn stream_record(h: u64, delimiter: u64, limit: u64) -> result needs { native, stdin } {
+    if !stream_reader(h) || delimiter > 255 || limit >= stream_get(h, 1) {
+        err(1)
+    } else { stream_probe(h, delimiter, 0, limit) }
+}
+
+// Use only with a raw length returned for the current unread span.
+fn stream_payload(h: u64, size: u64, delimiter: u64) -> result needs { native } {
+    if !stream_reader(h) || delimiter > 255 || size > stream_get(h, 3) { err(1) } else {
+        if size != 0 && packed_get(wrap_sub(wrap_add(stream_start(h), size), 1)) == delimiter {
+            ok(wrap_sub(size, 1) & 33554431)
+        } else { ok(size & 33554431) }
+    }
+}

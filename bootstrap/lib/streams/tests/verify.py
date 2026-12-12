@@ -48,4 +48,19 @@ for cmd in builds("tests/input", "page", "input", "tests/assert"):
     run(cmd, data=bytes(range(7)))
     partial(cmd, b"\x00\x01\xff")
 
+for cmd in builds("tests/records", "page", "input", "records", "tests/assert"):
+    partial(cmd, b"abc")
+    for sep in (b"\0", b"\n", b"\xff", b"Q"):
+        arg = sep.strip(b"\0")
+        data = sep.join([b"", b"", b"12345678", b"abc", b"defgh", b"", b"last"])
+        expected = b"*".join(str(len(part)).encode() + b"\n" + part
+                              for part in data.split(sep))
+        run(cmd, "whole", arg, data=data, output=expected)
+        run(cmd, "whole", arg, data=b"12345678", output=b"8\n12345678")
+        run(cmd, "whole", arg, data=sep, output=b"0\n*")
+        run(cmd, "whole", arg)
+        large = b"123456789" * 1000 + sep + sep + b"tail"
+        for mode in ("one", "long"):
+            run(cmd, mode, arg, data=large, output=large.replace(sep, b"*"))
+
 print("streams passed")

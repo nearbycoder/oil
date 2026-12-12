@@ -1,0 +1,45 @@
+fn record_test(h: u64, sep: u64, limit: u64, pieces: bool) -> bool needs { native, stdin, stdout } {
+    let count = if pieces {
+        checked(stream_fragment(h, sep))
+    } else {
+        checked(stream_record(h, sep, limit))
+    };
+    if count == 0 { false } else {
+        let n = checked(stream_payload(h, count, sep));
+        if !pieces { print(n) };
+        expect(checked(packed_write(stream_start(h), n)), n);
+        if n != count { let marker = emit_byte(42); };
+        expect(checked(stream_consume(h, count)), count);
+        true
+    }
+}
+
+fn main() -> unit needs { native, stdin, args, stdout } {
+    let h = 0;
+    let mode = arg(0);
+    let sep = byte_or(arg(1), 0, 0);
+    let limit = if equal(mode, "one") { 0 } else { 8 };
+    let cells = checked(stream_input(h, limit + 1));
+    reject(stream_record(h, 256, 0), 1);
+    reject(stream_record(h, 10, limit + 1), 1);
+    reject(stream_fragment(h, 256), 1);
+    reject(stream_payload(h, 1, 0), 1);
+    reject(stream_payload(h, 0, 256), 1);
+    if equal(mode, "again") {
+        reject(stream_record(h, 0, 8), 267);
+        expect(stream_offset(h), 0);
+        expect(checked(stream_fragment(h, 0)), 3);
+        expect(stream_available(h), 3);
+        process_exit(0)
+    };
+    if equal(mode, "long") {
+        reject(stream_record(h, sep, 8), 3);
+        reject(stream_record(h, sep, 8), 3);
+        expect(stream_offset(h), 0);
+        expect(stream_available(h), 9)
+    };
+    let pieces = !equal(mode, "whole");
+    while record_test(h, sep, limit, pieces) {};
+    expect(checked(stream_record(h, sep, limit)), 0);
+    expect(checked(stream_fragment(h, sep)), 0)
+}

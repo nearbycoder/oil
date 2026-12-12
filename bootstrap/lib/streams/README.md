@@ -51,3 +51,26 @@ with Python 3. It builds for x64 and ARM64 and runs the host binaries.
 Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to an absolute
 emulator path to run both. Tests include the final workspace cell,
 overlap rejection, compaction, truncation and a nonblocking pipe.
+
+## Delimited records and fragments
+
+Add [records.oil](records.oil) after input. Both probes need stdin
+and return a **raw byte count including the delimiter**, or zero at
+EOF. They leave input unconsumed. A delimiter is any byte from 0 to
+255. Adjacent delimiters give empty records. There is no extra empty
+record after a final delimiter.
+
+* `stream_record(h, delimiter, limit)` looks for a whole record with up
+  to `limit` payload bytes. Reserve at least `limit + 1` bytes in the
+  page to distinguish an exact fit from excess data. A final nonempty
+  record can omit the delimiter. Overlong records return error 3 with
+  their prefix still buffered.
+* `stream_fragment(h, delimiter)` stops at the delimiter or the end
+  of the currently available input. It reads only when no bytes are
+  buffered. Process records of arbitrary length this way, including
+  after error 3, even with a one-byte page.
+* For a successful probe with raw count `n`, use
+  `stream_payload(h, n, delimiter)` to get the length without the
+  delimiter. If equal to `n`, no delimiter was seen. Process that
+  payload at `stream_start(h)` before calling `stream_consume(h, n)`.
+  For fragments, keep going until the delimiter or EOF.
