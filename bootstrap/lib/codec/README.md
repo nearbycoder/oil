@@ -46,6 +46,13 @@ also validates before writing. Both reject whitespace, mixed alphabets,
 misplaced padding and nonzero unused bits. Padded mode requires `=` for
 short final groups. Raw mode rejects all padding.
 
+For larger inputs compile [base64-table.oil](base64-table.oil) after
+the regular Base64 file. `codec_base64_encode_fast(src, n, dst, cap, url,
+pad, work)` adds a 64-byte writable alphabet at byte offset `work`. This
+scratch range must be separate from both buffers. Inputs under 192 bytes
+use the direct encoder after range checks. The stream filter selects this
+entry point automatically.
+
 ## Base32
 
 [base32.oil](base32.oil) provides `codec_base32_encode(src, n, dst, cap, hex, pad)`.
@@ -106,7 +113,7 @@ a multiple of eight. An invalid or misaligned span returns `err(1)`.
 The scratch range must be disjoint from input. Each call generates its
 own table for blocks of at least 256 bytes.
 
-Run `python3 -B tests/time_crc.py` for a local comparison on the current
+Run `python3 -B tests/timing.py` for a local comparison on the current
 machine. It checks every output against an independent checksum, discards
 a warm-up and times 21 shuffled rounds including startup, regular file
 input and table generation.
@@ -118,7 +125,7 @@ lookahead byte, regardless of input length. From this directory on x64,
 choose a new output path and run
 
 ```sh
-../../seeds/oil-linux-x64 build common.oil base64.oil examples/base64.oil -o ./base64
+../../seeds/oil-linux-x64 build common.oil base64.oil base64-table.oil examples/base64.oil -o ./base64
 printf 'hello' | ./base64 encode
 printf 'aGVsbG8=' | ./base64 decode
 ```

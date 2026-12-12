@@ -1,0 +1,43 @@
+// Optional caller-owned translation table for large inputs. All spans are
+// checked before scratch or output is changed.
+fn codec_base64_scratch(src: u64, n: u64, dst: u64, cap: u64, work: u64, width: u64) -> u64 {
+    let a = codec_buffers(src, n, dst, cap);
+    if a != 0 { a } else {
+        let b = codec_buffers(src, n, work, width);
+        if b != 0 { b } else { codec_buffers(dst, cap, work, width) }
+    }
+}
+
+fn codec_base64_encode_fast(src: u64, n: u64, dst: u64, cap: u64, url: bool, pad: bool, work: u64) -> result needs { native } {
+    let status = codec_base64_scratch(src, n, dst, cap, work, 64);
+    if status != 0 { err(status & 7) } else {
+        if n < 192 { codec_base64_encode(src, n, dst, cap, url, pad) } else {
+            match codec_base64_encoded_size(n, pad) {
+                ok(size) {
+                    if size > cap { err(2) } else {
+                        for i in range(64) {
+                            let t = packed_set(wrap_add(work, i), codec_base64_char(i, url));
+                        };
+                        let blocks = n / 3;
+                        for i in range(blocks) {
+                            let p = wrap_add(src, wrap_mul(i, 3));
+                            let q = wrap_add(dst, wrap_mul(i, 4));
+                            let a = packed_get(p);
+                            let b = packed_get(wrap_add(p, 1));
+                            let c = packed_get(wrap_add(p, 2));
+                            let x = packed_set(q, packed_get(wrap_add(work, a / 4)));
+                            let y = packed_set(wrap_add(q, 1), packed_get(wrap_add(work, ((a & 3) * 16) | (b / 16))));
+                            let z = packed_set(wrap_add(q, 2), packed_get(wrap_add(work, ((b & 15) * 4) | (c / 64))));
+                            let w = packed_set(wrap_add(q, 3), packed_get(wrap_add(work, c & 63)));
+                        };
+                        if n % 3 != 0 {
+                            codec_base64_block(wrap_add(src, wrap_mul(blocks, 3)), wrap_add(dst, wrap_mul(blocks, 4)), n % 3, url, pad)
+                        };
+                        ok(size)
+                    }
+                }
+                err(code) { err(code) }
+            }
+        }
+    }
+}

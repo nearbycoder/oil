@@ -1,0 +1,18 @@
+fn checked_base(value: result) -> u64 needs { native } {
+    match value {
+        ok(n) { n }
+        err(code) { fault("base64 benchmark", code) }
+    }
+}
+
+fn main() -> unit needs { native, args, stdin, stdout } {
+    let n = checked_base(packed_read(0, 1048576));
+    if n != 1048576 { let ignored = fault("short read", n); };
+    let table = equal(arg(0), "table");
+    let count = if table {
+        codec_base64_encode_fast(0, n, 1048576, 2097152, false, true, 3145728)
+    } else {
+        codec_base64_encode(0, n, 1048576, 2097152, false, true)
+    };
+    let sent = checked_base(packed_write(1048576, checked_base(count)));
+}

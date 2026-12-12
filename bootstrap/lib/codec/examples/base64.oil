@@ -1,7 +1,7 @@
 // Stream arbitrary binary input. Keep one lookahead byte to distinguish
 // final padding from a padded group followed by another input page.
 // Input bytes occupy [0, 65537), output starts at 65544, and cells
-// 20000 and 20001 track retained input and EOF.
+// 20000 and 20001 track retained input and EOF. Tables start at 131088.
 fn stream_value(value: result, label: bytes) -> u64 needs { native } {
     match value {
         ok(n) { n }
@@ -13,7 +13,7 @@ fn transcode_page(n: u64, decode: bool, url: bool, last: bool) -> unit needs { n
     let result_bytes = if decode {
         codec_base64_decode(0, n, 65544, 65536, url, last && !url)
     } else {
-        codec_base64_encode(0, n, 65544, 65536, url, !url)
+        codec_base64_encode_fast(0, n, 65544, 65536, url, !url, 131088)
     };
     let length = stream_value(result_bytes, "base64 error");
     let sent = stream_value(packed_write(65544, length), "output error");

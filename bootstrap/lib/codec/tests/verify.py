@@ -61,13 +61,13 @@ def main():
         vectors.wire_vectors(v)
         vectors.zlib_vectors(v)
         dispatch, cases = v.build(folder)
-        libs = ["common.oil", "hex.oil", "base64.oil", "base32.oil", "percent.oil", "varint.oil",
+        libs = ["common.oil", "hex.oil", "base64.oil", "base64-table.oil", "base32.oil", "percent.oil", "varint.oil",
                 "checksum.oil", "wire.oil", "zlib.oil"]
         verify(folder, "codec guards", [*libs, "tests/guards.oil"], [([], b"", b"", 0, b"")])
         libs.extend(["tests/integers.oil", "tests/checksums.oil"])
         verify(folder, f"{v.count:,} codec cases", [*libs, dispatch, "tests/transform.oil"], cases)
-        verify(folder, "streaming Base64", ["common.oil", "base64.oil", "examples/base64.oil"],
-               examples.base64_stream())
+        base64 = ["common.oil", "base64.oil", "base64-table.oil", "examples/base64.oil"]
+        verify(folder, "streaming Base64", base64, examples.base64_stream())
         zlib = ["common.oil", "wire.oil", "checksum.oil", "zlib.oil", "examples/bounded.oil"]
         verify(folder, "stored zlib streams", [*zlib, "examples/zlib.oil"], examples.zlib_stream())
         verify(folder, "RGB24 PNG", ["../ascii.oil", "../parse.oil", *zlib, "examples/png.oil"],

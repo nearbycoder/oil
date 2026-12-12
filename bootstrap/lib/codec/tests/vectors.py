@@ -68,6 +68,11 @@ def base64_encode_vectors(v):
             text = encode(raw)
             v.valid(f"codec_base64_encode(s,n,d,c,{url},true)", raw, text)
             v.valid(f"codec_base64_encode(s,n,d,c,{url},false)", raw, text.rstrip(b"="))
+            v.valid(f"codec_base64_encode_fast(s,n,d,c,{url},true,26000000)", raw, text)
+            v.valid(f"codec_base64_encode_fast(s,n,d,c,{url},false,26000000)", raw, text.rstrip(b"="))
+    v.case("codec_base64_encode_fast(s,n,d,c,false,true,s)", b"abc", 3)
+    v.case("codec_base64_encode_fast(s,n,d,c,false,true,33554368)", b"abc", 3)
+    v.case("codec_base64_encode_fast(s,n,d,c,false,true,33554369)", b"abc", 1)
 
 
 def base64_decode_vectors(v):
