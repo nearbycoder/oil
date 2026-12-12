@@ -221,7 +221,13 @@ fn operand() -> unit needs { native } {
     if eat("if") {
         push(60, 0)
     } else {
-        input_or_primary()
+        if eat("fold") {
+            push(61, 0);
+            save(7, identifier());
+            need("in"); need("range"); need("(")
+        } else {
+            input_or_primary()
+        }
     }
 }
 
@@ -340,8 +346,66 @@ fn conditional_value() -> unit needs { native } {
     }
 }
 
+fn range_advance(index: u64) -> unit needs { native } {
+    enqueue(4, 1, 0);
+    enqueue(20, index, 0);
+    enqueue(9, index, 0)
+}
+
+// Store the range limit, accumulator and index in consecutive locals.
+// A fold is an expression frame so its body can itself contain folds.
+fn fold_value() -> unit needs { native } {
+    let phase = field(6);
+    if phase == 0 {
+        require(cell(20) == 1, "fold range requires u64");
+        need(")"); need("with");
+        save(8, identifier());
+        need("=");
+        require(cell(16) <= 61, "no slots for fold");
+        save(9, cell(16)); save(10, cell(24));
+        set(variable(cell(16)), 262144);
+        enqueue(9, cell(16), 0);
+        inc(16);
+        save(6, 1);
+        set(20, 0)
+    } else {
+        let base = field(9);
+        if phase == 1 {
+            require(cell(20) == 1 || cell(20) == 2, "invalid accumulator");
+            need("{");
+            save(2, cell(20));
+            // The accumulator may change after every iteration. Its
+            // initial bounds cannot justify arithmetic in the body.
+            unknown();
+            bind(field(8), cell(20));
+            enqueue(4, 0, 0);
+            if field(10) > 0 { bounds(0, sub(field(10), 1)) };
+            bind(field(7), 1);
+            save(11, cell(3));
+            enqueue(8, base, 0);
+            enqueue(32, add(base, 2), 0);
+            save(5, forward_jump(12));
+            save(6, 2);
+            set(20, 0)
+        } else {
+            need("}");
+            require(field(2) == cell(20), "fold result type mismatch");
+            enqueue(9, add(base, 1), 0);
+            range_advance(add(base, 2));
+            enqueue(11, field(11), 0);
+            finish_jump(field(5));
+            enqueue(8, add(base, 1), 0);
+            set(16, base);
+            unknown();
+            pop()
+        }
+    }
+}
+
 fn finish_operand() -> unit needs { native } {
-    if field(0) == 60 { conditional_value() } else { finish_regular() }
+    if field(0) == 60 { conditional_value() } else {
+        if field(0) == 61 { fold_value() } else { finish_regular() }
+    }
 }
 
 fn expression() -> u64 needs { native } {

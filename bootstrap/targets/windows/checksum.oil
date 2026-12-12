@@ -1,0 +1,10 @@
+// FNV-1a over the UTF-8 bytes of the first argument.
+fn checksum(s: bytes) -> u64 {
+    fold i in range(len(s)) with hash = 14695981039346656037 {
+        wrap_mul(hash ^ byte_or(s, i, 0), 1099511628211)
+    }
+}
+
+fn main() -> unit needs { args, stdout } {
+    print(checksum(arg(0)))
+}

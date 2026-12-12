@@ -201,6 +201,14 @@ def run(folder, host):
             b'if n==1{write("d")};if n!=1{write("e")};if !(full<n) == true{write("f")}}',
             ["x"] * size, [b"nonebcef", b"xabcdf", b"xaef", b"xaef", b"xaef"][size], 0))
     good += [
+        ((HERE / "checksum.oil").read_bytes(), ["hello"], b"11831194018420276491\n", 0),
+        ((HERE / "checksum.oil").read_bytes(), [], b"14695981039346656037\n", 0),
+        (b'fn main()->unit needs{stdout,stdin,native}{'
+         b'let n=fold i in range(read_byte()) with total=read_byte(){'
+         b'fold j in range(3) with v=total{wrap_add(v,wrap_add(wrap_mul(i,3),j))}};'
+         b'let hit=fold j in range(10) with found=false{found || j==5};'
+         b'if hit{print(n)};print(fold i in range(0) with x=42{read_byte()});print(read_byte())}',
+         [], b"20\n42\n65\n", 0, b"\x02\x05A"),
         (b'fn choose(n:u64)->bytes{if n>0 {if n==1{"one"}else{"many"}}else{"none"}}'
          b'fn main()->unit needs{stdout,args,native,stdin}{let x=if argc()==0{4}else{7};'
          b'print(x+2);print(choose(argc()));print(choose(0));print(choose(5));'
@@ -276,6 +284,13 @@ def run(folder, host):
          ["item"] * 257, b"", 1),
     ]
     bad = [
+        b'fn main()->unit {let n=fold i in range(false) with v=1{v};}',
+        b'fn main()->unit {let n=fold i in range(1) with v=1{true};}',
+        b'fn main()->unit {let n=fold i in range(1) with i=0{i};}',
+        b'fn main()->unit {let n=fold i in range(1) with v=""{v};}',
+        b'fn main()->unit {let n=fold i in range(1) with v=0{v+1};}',
+        b'fn main()->unit {let n=fold i in range(1) with v=0{v};let m=i;}',
+        b'fn main()->unit {let n=fold i in range(1) with v=0{v};let m=v;}',
         b'fn main()->unit {let a=if 1 {0}else{1};}',
         b'fn main()->unit {let a=if true {0}else{false};}',
         b'fn main()->unit {let a=if false {0};}',
