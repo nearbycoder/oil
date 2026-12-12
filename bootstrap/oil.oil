@@ -1,12 +1,14 @@
 // Oil's freestanding compiler. Dependency-ordered declarations. All locations are
 // byte offsets and all patching happens before opening the destination.
-// Cell addresses: header 0..96, packed text 128..529999 (byte ranges
+// Cell addresses: header 0..104, packed text 128..529999 (byte ranges
 // 1024..9999 builtins, 10000..4204303 input, 4210000..4239997 driver),
+// record descriptors 530000..538703, record parameters 539001..547192,
 // tokens 550001..1598576, functions 1600000..1714687, locals 1720000..1720511,
 // frames 1721000..1729999, plans 1730000..1927199, code scratch 1930000..1999999,
 // ELF 2000000..4097151, range signatures 4097152..4113535, range pairs
 // 4113536..4129919, imports 4130000..4159115, ordered bodies
-// 4160000..4176383, function name buckets 4180000..4188191.
+// 4160000..4176383, record prefixes 4176384..4178431,
+// function name buckets 4180000..4188191.
 fn add(x: u64, y: u64) -> u64 {
     wrap_add(x, y)
 }
@@ -112,7 +114,7 @@ fn source_code(message: bytes) -> bytes needs { native } {
                 "effect"
             } else {
                 if equal(message, "possible division by zero") || equal(message, "possible addition overflow") || equal(message, "possible underflow") || equal(message, "possible multiplication overflow") || equal(message, "slice outside workspace") ||
-                    equal(message, "empty integer range") || equal(message, "integer overflow") || equal(message, "argument outside declared range") || equal(message, "return outside declared range") || equal(message, "binding outside declared range") {
+                    equal(message, "empty integer range") || equal(message, "integer overflow") || equal(message, "argument outside declared range") || equal(message, "return outside declared range") || equal(message, "binding outside declared range") || equal(message, "field outside declared range") {
                     "range"
                 } else {
                     "check"
@@ -1150,6 +1152,56 @@ fn bind(name: u64, t: u64, slot: u64) -> unit needs { native, args, stdout } {
     inc(7)
 }
 
+// A record type is its descriptor address. Each descriptor has a name,
+// width and eight (field name, scalar type, lower bound, upper bound) rows.
+fn is_record(t: u64) -> bool {
+    t >= 530000 && t < 538704
+}
+
+fn record_slot(i: u64) -> u64 {
+    add(530000, mul(i, 34))
+}
+
+fn record_find(name: u64) -> u64 needs { native } {
+    let c = token_byte(name, 0);
+    if c < 65 || c > 90 { 0 } else {
+        fold i in range(cell(97)) with found = 0 {
+            let d = record_slot(i);
+            if same(cell(d), name) { d } else { found }
+        }
+    }
+}
+
+fn field_slot(d: u64, i: u64) -> u64 {
+    add(add(d, 2), mul(i, 4))
+}
+
+fn field_index(d: u64, name: u64) -> u64 needs { native } {
+    fold i in range(getn(d, 1)) with found = 8 {
+        if same(cell(field_slot(d, i)), name) { i } else { found }
+    }
+}
+
+fn type_width(t: u64) -> u64 needs { native } {
+    if is_record(t) { getn(t, 1) } else { 1 }
+}
+
+// Keep the ordinary decimal signature for scalar parameters. A digit 7
+// marks a nominal argument. The top 16 bits of the signature metadata
+// index a dense sequence of record identities in parameter order.
+fn parameter_digit(t: u64) -> u64 needs { native, args, stdout } {
+    if t <= 6 { t } else {
+        must(cell(98) < 8192, "too many record parameters");
+        inc(98);
+        let row = add(4097152, cell(6));
+        if cell(row) / 281474976710656 == 0 {
+            set(row, cell(row) | mul(cell(98), 281474976710656))
+        };
+        put(539000, cell(98), t);
+        7
+    }
+}
+
 fn endpoint() -> u64 needs { native, args, stdout } {
     must(kind(cursor()) == 2, "expected integer bound");
     let n = number(cursor());
@@ -1186,12 +1238,111 @@ fn typename() -> u64 needs { native, args, stdout } {
                     if eat("slice") {
                         6
                     } else {
-                        need("unit");
-                        4
+                        if eat("unit") { 4 } else {
+                            let d = record_find(cursor());
+                            must(d != 0, "unknown type");
+                            inc(5);
+                            d
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+fn record_declaration() -> unit needs { native, args, stdout } {
+    let name = ident();
+    let c = token_byte(name, 0);
+    let at = sub(pos(name), 10000);
+    require(c >= 65 && c <= 90, "record name must start with an uppercase letter", at);
+    require(record_find(name) == 0 && find_fn(name) == 0, "duplicate record", at);
+    require(cell(97) < 256, "too many records", at);
+    let d = record_slot(cell(97));
+    set(d, name);
+    put(d, 1, 0);
+    need("(");
+    while !at_word(")") {
+        let key = ident();
+        let position = sub(pos(key), 10000);
+        let n = getn(d, 1);
+        require(n < 8, "too many record fields", position);
+        require(field_index(d, key) == 8, "duplicate field", position);
+        need(":");
+        let t = typename();
+        require(t == 1 || t == 2, "expected u64 or bool field", position);
+        let p = field_slot(d, n);
+        set(p, key);
+        put(p, 1, t);
+        put(p, 2, cell(70));
+        put(p, 3, cell(71));
+        put(d, 1, add(n, 1));
+        if !at_word(")") { need(",") }
+    };
+    must(getn(d, 1) > 0, "empty record");
+    need(")");
+    need(";");
+    inc(97)
+}
+
+// Last field in rax/x0, earlier fields in reverse order in volatile
+// registers rcx, rdx, rsi, rdi, r8..r10 or x1..x7. Each argument is
+// saved on the expression stack before evaluation of the next argument.
+fn record_reg(r: u64) -> u64 {
+    if r < 3 { r } else { add(r, 3) }
+}
+
+fn stack_field(r: u64, push: bool) -> unit needs { native, args, stdout } {
+    if arm() {
+        word((if push { 4162785248 } else { 4165011424 }) | r)
+    } else {
+        let reg = record_reg(r);
+        if reg >= 8 { emit(65) };
+        emit((if push { 80 } else { 88 }) | (reg & 7))
+    }
+}
+
+fn read_field(r: u64) -> unit needs { native, args, stdout } {
+    if r != 0 {
+        if arm() {
+            word(2432696320 | mul(r, 32))
+        } else {
+            let reg = record_reg(r);
+            emit(if reg >= 8 { 76 } else { 72 });
+            emit(137);
+            emit(192 | mul(reg & 7, 8))
+        }
+    }
+}
+
+fn pop_fields(n: u64) -> unit needs { native, args, stdout } {
+    for i in range(sub(n, 1)) { stack_field(add(i, 1), false) }
+}
+
+fn push_fields(n: u64) -> unit needs { native, args, stdout } {
+    for i in range(sub(n, 1)) { stack_field(sub(sub(n, 1), i), true) }
+}
+
+fn load_record(slot: u64, d: u64) -> unit needs { native, args, stdout } {
+    let n = getn(d, 1);
+    for i in range(sub(n, 1)) {
+        local(add(slot, sub(sub(n, 1), i)), false);
+        push_value()
+    };
+    local(slot, false);
+    pop_fields(n)
+}
+
+fn store_record(slot: u64, d: u64) -> unit needs { native, args, stdout } {
+    for i in range(getn(d, 1)) {
+        read_field(i);
+        local(add(slot, i), true)
+    }
+}
+
+fn reserve_fields(t: u64) -> unit needs { native, args, stdout } {
+    for i in range(sub(type_width(t), 1)) {
+        bind(0, 1, cell(7))
     }
 }
 
@@ -1222,7 +1373,7 @@ fn record_bounds(bit: u64) -> unit needs { native, args, stdout } {
         if bit == 0 {
             set(row, cell(row) | mul(cell(72), 4294967296))
         } else {
-            if cell(row) == 0 { set(row, mul(cell(72), 65536)) };
+            if (cell(row) & 65535) == 0 { set(row, cell(row) | mul(cell(72), 65536)) };
             set(row, cell(row) | bit)
         }
     }
@@ -1574,6 +1725,7 @@ fn header() -> unit needs { native, args, stdout } {
     let exported = eat("export");
     need("fn");
     let name = ident();
+    if cell(97) != 0 { require(record_find(name) == 0, "duplicate function", sub(pos(name), 10000)) };
     must(!special(name) && !is_at(name, "match") && find_fn(name) == 0 && !is_at(name, "print") && !is_at(name, "write"), "duplicate function");
     need("(");
     must(cell(6) < 16384, "too many functions");
@@ -1595,7 +1747,7 @@ fn header() -> unit needs { native, args, stdout } {
             put(variable(i), 4, cell(71));
             record_bounds(cell(73));
             set(73, mul(cell(73), 2));
-            add(mul(sig, 10), t)
+            add(mul(sig, 10), if t <= 6 { t } else { parameter_digit(t) })
         }
     };
     need(")");
@@ -1606,8 +1758,14 @@ fn header() -> unit needs { native, args, stdout } {
     must(!exported || caps == 0, "export must be pure");
     must(!exported || !constrained(fnbase(cell(6))), "export requires unrestricted parameters");
     let n = cell(7);
-    for j in range(n) {
-        put(variable(j), 2, add(128, sub(sub(n, j), 1)))
+    let words = fold j in range(n) with count = 0 {
+        let v = variable(sub(sub(n, 1), j));
+        put(v, 2, add(128, count));
+        add(count, if cell(97) == 0 { 1 } else { type_width(getn(v, 1)) })
+    };
+    must(words <= 16, "too many argument slots");
+    if words > n {
+        for j in range(sub(words, n)) { bind(0, 1, cell(7)) }
     };
     if is_at(name, "main") {
         must(n == 0 && ret == 4 && !exported, "expected fn main() -> unit");
@@ -1668,7 +1826,22 @@ fn compare_type(op: u64, t: u64) -> unit needs { native, args, stdout } {
     }
 }
 
+fn project_field() -> unit needs { native, args, stdout } {
+    let d = cell(9);
+    let key = ident();
+    let at = sub(pos(key), 10000);
+    require(is_record(d), "field access requires a record", at);
+    let i = field_index(d, key);
+    require(i < getn(d, 1), "unknown field", at);
+    let p = field_slot(d, i);
+    read_field(sub(sub(getn(d, 1), i), 1));
+    result_type(getn(p, 1));
+    set(17, getn(p, 2));
+    set(18, getn(p, 3))
+}
+
 fn infix() -> unit needs { native, args, stdout } {
+    if cell(97) != 0 && eat(".") { project_field() };
     let priority = prec();
     if priority < f(1) {
         dec(8)
@@ -2281,11 +2454,11 @@ fn invoke_known(d: u64) -> unit needs { native, args, stdout } {
             push_value()
         };
         jump(getn(d, 1), true);
-        discard(f(4))
+        discard(if cell(97) == 0 { f(4) } else { add(f(4), f(11)) })
     };
     result_type(getn(d, 3));
     if cell(72) != 0 {
-        let index = range_signature(d) / 4294967296;
+        let index = (range_signature(d) / 4294967296) & 65535;
         if index != 0 {
             let pair = range_pair(index);
             set(17, cell(pair));
@@ -2297,13 +2470,50 @@ fn invoke_known(d: u64) -> unit needs { native, args, stdout } {
 }
 
 fn invoke() -> unit needs { native, args, stdout } {
-    let d = callee(f(2), f(3));
-    if d == 0 && cell(96) == 0 { request_order() } else { invoke_known(d) }
+    if cell(97) != 0 && f(13) != 0 {
+        let d = f(13);
+        require(f(4) == getn(d, 1), "wrong record field count", sub(pos(f(2)), 10000));
+        pop_fields(f(4));
+        result_type(d);
+        state(2)
+    } else {
+        let d = callee(f(2), f(3));
+        if d == 0 && cell(96) == 0 { request_order() } else { invoke_known(d) }
+    }
+}
+
+// Call frames store extra physical words in slot 11, the number of
+// nominal arguments in 12 and the constructor descriptor (or 0) in 13.
+fn record_argument() -> unit needs { native, args, stdout } {
+    let d = find_fn(f(2));
+    if d != 0 {
+        let base = range_signature(d) / 281474976710656;
+        let index = add(base, f(12));
+        require(base != 0 && index <= cell(98) && getn(539000, index) == cell(9), "record argument mismatch", sub(pos(f(2)), 10000))
+    };
+    let width = type_width(cell(9));
+    save(11, add(f(11), sub(width, 1)));
+    save(12, add(f(12), 1));
+    must(add(f(4), f(11)) < 16, "too many argument slots");
+    push_fields(width)
+}
+
+fn constructor_argument(d: u64) -> unit needs { native, args, stdout } {
+    let n = f(4);
+    let start = if n == 0 { add(f(2), 2) } else { f(6) };
+    let at = sub(pos(start), 10000);
+    require(n < getn(d, 1), "too many record fields", at);
+    let p = field_slot(d, n);
+    require(cell(9) == getn(p, 1), "record field type mismatch", at);
+    require(cell(9) != 1 || fits_bounds(getn(p, 2), getn(p, 3)), "field outside declared range", at)
 }
 
 fn argument() -> unit needs { native, args, stdout } {
-    must(f(4) < 16 && cell(9) != 4 && cell(9) <= 6, "invalid argument");
-    if cell(72) != 0 {
+    must(f(4) < 16 && cell(9) != 4 && cell(9) < 1730000, "invalid argument");
+    if cell(97) != 0 && f(13) != 0 {
+        constructor_argument(f(13))
+    };
+    if cell(72) != 0 && (cell(97) == 0 || f(13) == 0) {
         if f(4) == 0 {
             let d = find_fn(f(2));
             let ranges = if d == 0 { 0 } else { range_signature(d) };
@@ -2320,10 +2530,11 @@ fn argument() -> unit needs { native, args, stdout } {
         };
         save(9, f(9) / 2)
     };
+    if cell(9) > 6 { record_argument() };
     if f(4) == 0 { save(5, cell(18)); save(8, cell(17)) };
-    save(3, add(mul(f(3), 10), cell(9)));
+    save(3, add(mul(f(3), 10), if cell(9) > 6 { 7 } else { cell(9) }));
     save(4, add(f(4), 1));
-    if eat(",") {
+    if eat(",") && !at_word(")") {
         save(6, cursor());
         save(7, pc());
         push_value();
@@ -2364,6 +2575,11 @@ fn simple(t: u64) -> unit needs { native, args, stdout } {
                         save(2, t);
                         save(3, 0);
                         save(4, 0);
+                        if cell(97) != 0 {
+                            save(11, 0);
+                            save(12, 0);
+                            save(13, record_find(t))
+                        };
                         if eat(")") {
                             invoke()
                         } else {
@@ -2381,8 +2597,13 @@ fn simple(t: u64) -> unit needs { native, args, stdout } {
                         // A direct read immediately following its own binding
                         // still has the value in rax/x0. Match the token too,
                         // as loop condition entry can share the same PC.
-                        if t != cell(56) || cell(49) != cell(57) { local(cell(49), false) };
-                        result_type(getn(v, 1));
+                        let ty = getn(v, 1);
+                        if cell(97) != 0 && is_record(ty) {
+                            load_record(cell(49), ty)
+                        } else {
+                            if t != cell(56) || cell(49) != cell(57) { local(cell(49), false) }
+                        };
+                        result_type(ty);
                         set(17, getn(v, 3));
                         set(18, getn(v, 4))
                     }
@@ -2614,7 +2835,12 @@ fn statements(s: u64) -> unit needs { native, args, stdout } {
             bind(f(2), cell(9), slot);
             put(variable(slot), 3, cell(17));
             put(variable(slot), 4, cell(18));
-            local(slot, true);
+            if cell(97) != 0 && is_record(cell(9)) {
+                reserve_fields(cell(9));
+                store_record(slot, cell(9))
+            } else {
+                local(slot, true)
+            };
             need(";");
             set(56, cursor());
             set(57, slot);
@@ -2639,10 +2865,13 @@ fn loop_start() -> unit needs { native, args, stdout } {
     bind(0, 1, add(index, 1));
     if f(4) == 1 {
         // A result carries its tag and bounded payload in one local slot.
-        must(cell(9) == 1 || cell(9) == 2 || cell(9) == 5 || cell(9) == 6, "invalid accumulator");
+        must(cell(9) == 1 || cell(9) == 2 || cell(9) == 5 || cell(9) == 6 || is_record(cell(9)), "invalid accumulator");
         save(8, cell(9));
         bind(f(5), cell(9), add(index, 2));
-        local(add(index, 2), true)
+        if is_record(cell(9)) {
+            reserve_fields(cell(9));
+            store_record(add(index, 2), cell(9))
+        } else { local(add(index, 2), true) }
     };
     immediate(0);
     local(index, true);
@@ -2685,7 +2914,9 @@ fn loops(s: u64) -> unit needs { native, args, stdout } {
         } else {
             if f(4) == 1 {
                 must(cell(9) == f(8), "fold type changed");
-                local(add(index, 2), true)
+                if is_record(cell(9)) {
+                    store_record(add(index, 2), cell(9))
+                } else { local(add(index, 2), true) }
             } else {
                 must(cell(9) == 4, "for requires unit")
             };
@@ -2706,7 +2937,9 @@ fn loops(s: u64) -> unit needs { native, args, stdout } {
             };
             resolve(f(7));
             if f(4) == 1 {
-                local(add(index, 2), false)
+                if is_record(cell(9)) {
+                    load_record(add(index, 2), cell(9))
+                } else { local(add(index, 2), false) }
             };
             result_type(cell(9));
             set(7, index);
@@ -3279,6 +3512,49 @@ fn dependency(d: u64, t: u64) -> u64 needs { native, args, fs, stdin, stdout } {
     }
 }
 
+// A module may contribute record declarations before its functions.
+// Remember only the starts of such prefixes in the final token stream.
+// There are at most 2048 modules. The order scratch is free until DFS.
+fn mark_records(t: u64, destination: u64) -> unit needs { native } {
+    if is_at(t, "record") {
+        put(4176384, cell(100), destination);
+        inc(100)
+    }
+}
+
+// Stable partition before parsing, using the now idle import scratch.
+// This keeps original byte spans and the token count, and lets a type
+// from a later file appear in a signature or an earlier function body.
+fn group_records(first: u64) -> unit needs { native, args, stdout } {
+    if cell(100) > 1 || (cell(100) == 1 && cell(4176384) != first) {
+        set(101, first);
+        set(102, first);
+        set(103, 0);
+        for i in range(add(cell(100), 1)) {
+            let next = if i == cell(100) { cell(4) } else { getn(4176384, i) };
+            must(next >= cell(101), "expected record terminator");
+            for k in range(sub(next, cell(101))) {
+                put(3000000, cell(103), cell(token(add(cell(101), k))));
+                inc(103)
+            };
+            set(101, next);
+            let boundary = if add(i, 1) < cell(100) { getn(4176384, add(i, 1)) } else { cell(4) };
+            while cell(101) < boundary && is_at(cell(101), "record") {
+                set(104, 0);
+                while cell(104) == 0 {
+                    require(cell(101) < boundary, "missing record terminator", sub(pos(next), 10000));
+                    if is_at(cell(101), ";") { set(104, 1) };
+                    set(token(cell(102)), cell(token(cell(101))));
+                    inc(101);
+                    inc(102)
+                }
+            }
+        };
+        for i in range(cell(103)) { set(token(add(cell(102), i)), getn(3000000, i)) }
+    };
+    while eat("record") { record_declaration() }
+}
+
 fn visit_module() -> unit needs { native, args, fs, stdin, stdout } {
     let id = cell(83);
     let d = module_slot(id);
@@ -3297,6 +3573,7 @@ fn visit_module() -> unit needs { native, args, fs, stdin, stdout } {
             set(83, child)
         }
     } else {
+        if t < end { mark_records(t, add(cursor(), cell(84))) };
         for i in range(sub(end, t)) {
             put(3000000, cell(84), cell(token(add(t, i))));
             inc(84)
@@ -3329,10 +3606,12 @@ fn load_imports() -> unit needs { native, args, fs, stdin, stdout } {
         let next = if add(i, 1) == root_count { cell(4) } else { module_end(t, getn(d, 4)) };
         put(d, 5, t);
         put(d, 6, next);
+        if t < next { mark_records(t, t) };
         if t < next && is_at(t, "use") { set(86, 1) };
         next
     };
     if cell(86) != 0 {
+        set(100, 0);
         for i in range(root_count) {
             let id = add(cell(80), i);
             let d = module_slot(id);
@@ -3366,7 +3645,8 @@ fn load_imports() -> unit needs { native, args, fs, stdin, stdout } {
         set(85, sub(cell(4), add(first, cell(84))));
         set(4, sub(add(first, cell(84)), 1));
         tok(getn(module_slot(sub(cell(81), 1)), 4), 0, 0)
-    }
+    };
+    group_records(first)
 }
 
 fn declarations(user: bool) -> unit needs { native, args, stdout } {
@@ -3381,6 +3661,7 @@ fn declarations(user: bool) -> unit needs { native, args, stdout } {
         let literals = cell(50);
         let relocations = cell(51);
         let pairs = cell(72);
+        let parameters = cell(98);
         compile_body(limit);
         if cell(96) == 1 {
             // Keep earlier declarations intact. Discard unpublished code,
@@ -3395,6 +3676,7 @@ fn declarations(user: bool) -> unit needs { native, args, stdout } {
             set(51, relocations);
             set(56, 0);
             set(72, pairs);
+            set(98, parameters);
             put(4097152, cell(6), 0)
         }
     };
