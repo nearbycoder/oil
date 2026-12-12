@@ -287,6 +287,18 @@ deferred handlers and model hooks use the file of the reference, even
 when a shared function spans files. Concatenating inputs on stdin erases
 those boundaries. Unknown calls suppress capability overdeclaration checks.
 
+For a [model](../../models/), `constant-range` checks that `revision` is
+positive and both `actions` and `actors` are in 1 through 100. These
+fields and `initial` require decimal literals. An identifier gives
+`expected_model_integer` and overflow gives `constant-arithmetic`.
+Omitting the revision keeps revision 1. A resolved `step` or `reference`
+function must accept four unrestricted `u64` inputs. An `observe` or
+`invariant` function takes one. The invariant returns `bool` and the
+other hooks return unsigned values. `callback-mismatch` reports signature
+and purity errors at the hook name. For builtins it checks purity only.
+Use `oil check` for the complete declaration and the model runner for
+replay compatibility.
+
 [Constants](../../tests/const/) carry their exact checked `u64` values
 through later initializers, unsigned bounds and direct reads. For example,
 this command reports `constant-range` at the argument `SIZE`.

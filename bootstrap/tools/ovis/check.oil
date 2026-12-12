@@ -102,11 +102,12 @@ fn check_site(d: u64, i: u64) -> unit needs { native, stdout } {
     };
     if to == 0 {
         if k != 0 {
-            // The compiler also accepts result-returning builtins as
-            // deferred handlers. Leave their service types to oil check.
+            // Deferred handlers can use result-returning builtins. Model
+            // hooks can use pure ones. Leave signatures to oil check.
             let b = builtin(i);
             if b == unknown_flag() { unresolved_site(d, i) } else {
-                if callback_reference(i) || (k >= 2 && k <= 4 && (b & result_flag()) == 0) {
+                if callback_reference(i) || (k >= 2 && k <= 4 && (b & result_flag()) == 0) ||
+                    (k == 5 && (b & effect_bits()) != 0) {
                     problem("invalid_callback", d, i, 0)
                 }
             }
@@ -127,7 +128,7 @@ fn check_site(d: u64, i: u64) -> unit needs { native, stdout } {
         if k != 7 || (get(to, 10) == 2 && projection_member(i)) {
             inc(809);
             if k >= 2 && k <= 5 && get(to, 10) != 0 { problem("invalid_callback", d, i, to) };
-            if callback_reference(i) && get(to, 7) != 0 { problem("invalid_callback", d, i, to) };
+            if (callback_reference(i) || k == 5) && get(to, 7) != 0 { problem("invalid_callback", d, i, to) };
             if get(to, 8) == 0 {
                 if public_signature(d, i) { problem("private_signature", d, i, to) } else {
                     if module_of(i) != module_of(cell(to)) { problem("private_reference", d, i, to) }

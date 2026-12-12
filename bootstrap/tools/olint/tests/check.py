@@ -375,7 +375,7 @@ def private():
                    "examples/project/src/receipt.oil", "examples/project/src/main.oil"))
     check(b"fn h(x:u64,s:bool)->result{ok(x)}fn main()->unit{let p=defer(h,1);}", [], strict)
     check(b"fn h(x:u64,s:bool)->result{ok(x)}fn main()->unit{let p=defer(h,1);let _r=h(3,true);}", [], strict)
-    check(b"fn step(s:u64,action:u64)->u64{s} model M{step step;}", [], strict)
+    check(b"fn step(s:u64,action:u64,actor:u64,t:u64)->u64{s} model M{step step;}", [], strict)
     check(b"fn h(_arg:u64)->u64{0}", [], strict)
 
 
@@ -512,6 +512,60 @@ def compiler_check(source, error=None, args=()):
     assert report["ok"] == (error is None) and (result.returncode == 0) == report["ok"], report
     if error:
         assert report["diagnostics"][0]["message"] == error, report
+
+
+def models():
+    hooks = (b"private fn move(s:u64,a:u64,i:u64,t:u64)->u64{s}\n"
+             b"private fn view(s:u64)->u8{0}\nprivate fn valid(s:u64)->bool{true}\n")
+    model = (b"model Demo{revision 0002; initial 0; actions 1; actors 100;\n"
+             b"step move; reference move; observe view; invariant valid;}")
+    source = hooks + model
+    for revision in (b"", b"revision 1;", b"revision 0002;", b"revision 18446744073709551615;"):
+        src = source.replace(b"revision 0002;", revision)
+        compiler_check(src)
+        check(src, [], ("--strict",))
+    # The field name is still an ordinary identifier in a hook slot.
+    src = source.replace(b"move", b"revision").replace(b"observe view;", b"")
+    compiler_check(src)
+    check(src, [("unused-function", b"view"), ("unused-parameter", b"s")], ("--strict",))
+
+    for field, value, error, code in [
+        (b"revision 0002", b"00", "expected positive model revision", "constant-range"),
+        (b"revision 0002", b"18446744073709551616", "integer overflow", "constant-arithmetic"),
+        (b"initial 0", b"18446744073709551616", "integer overflow", "constant-arithmetic"),
+        (b"actions 1", b"0", "expected count in 1..100", "constant-range"),
+        (b"actors 100", b"101", "expected count in 1..100", "constant-range"),
+    ]:
+        src = source.replace(field, field.split()[0] + b" " + value)
+        compiler_check(src, error)
+        row, = check(src, [(code, value)], ("--context",))["diagnostics"]
+        assert row["owner"]["byte"] == src.index(b"Demo")
+
+    for old, new, name, error in [
+        (b"step move", b"step view", b"view", "wrong model callback signature"),
+        (b"invariant valid", b"invariant view", b"view", "wrong model callback signature"),
+        (b"view(s:u64)", b"view(s:u8)", b"view", "model callback requires unrestricted parameters"),
+        (b"->u8{0}", b"->u64 needs{native}{cell(s)}", b"view", "model callback must be pure"),
+        (b"observe view", b"observe cell", b"cell", "model callback must be pure"),
+    ]:
+        src = source.replace(old, new)
+        compiler_check(src, error)
+        row, = check(src, [("callback-mismatch", name)], ("--context",))["diagnostics"]
+        assert row["owner"]["byte"] == src.index(b"Demo")
+        if name == b"cell":
+            assert "related" not in row
+        else:
+            assert row["related"]["byte"] == src.index(b"fn " + name) + 3
+
+    # Both transition sites bind to the local move. Its namesake in
+    # another file has a different signature and no incoming references.
+    foreign, entry = folder / "foreign.oil", folder / "model.oil"
+    foreign.write_bytes(b"private fn move(x:u64)->bool{false}")
+    entry.write_bytes(source)
+    compiler_check(source, args=(foreign,))
+    rows = check(b"", [("unused-function", b"move"), ("unused-parameter", b"x")],
+                 ("--context", "--strict", foreign, entry))["diagnostics"]
+    assert all(row["file"] == row["owner"]["file"] == 0 for row in rows)
 
 
 def plan_effects():
@@ -1934,6 +1988,7 @@ if __name__ == "__main__":
     headers()
     private()
     file_local_functions()
+    models()
     callback_shadowing()
     capabilities()
     deficits()

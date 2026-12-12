@@ -183,6 +183,12 @@ fn day_fare(rides: u64) -> Fare {
   `price` can coexist with a function named `price`. A bare `price`
   reads the local and `price()` still calls the function. A record
   local can shadow an enum qualifier. Match patterns name the enum.
+* A [model](../../models/) can use private hooks from its own file.
+  Its optional numeric `revision` contributes no references. An identifier
+  in a numeric model field gives `expected_model_integer`. The gate
+  reports `invalid_callback` at a model hook that declares effects,
+  including an effectful builtin. Use `oil check` for hook signatures
+  and the model runner to validate a replay.
 * A name can repeat only for `private fn` declarations in distinct files.
   Plain `fn` names must remain unique even when unexported. A private
   function cannot be `main` or share a name with a shared declaration.

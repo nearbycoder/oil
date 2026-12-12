@@ -143,6 +143,15 @@ fn complete_links() -> unit needs { native, args, stdout } {
         // Type variables are local and already have a nonzero link.
         for n in range(sites_length(d)) {
             let i = wrap_add(sites_start(d), n);
+            // An identifier in a numeric field cannot supply a model
+            // callback, even when a private function has that name.
+            if get(d, 10) == 1 && role(i) == 5 {
+                let field = wrap_sub(i, 1);
+                if is_name(field, "revision") || is_name(field, "initial") ||
+                    is_name(field, "actions") || is_name(field, "actors") {
+                    syntax(i, "expected_model_integer")
+                }
+            };
             if record_name(i) && cell(link(i)) == 0 && payload_annotation(i) { payload_site(i, j) }
         }
     }

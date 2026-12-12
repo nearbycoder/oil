@@ -123,12 +123,13 @@ fn callback_input(t: u64, j: u64) -> u64 needs { native } {
 
 // A target may return a narrowed integer, but it must accept the whole
 // parameter range. Unresolved bounds leave this part of the check open.
-fn compatible_callback(t: u64, d: u64) -> bool needs { native } {
-    get(d, 7) == 0 && type_parameter_count(d) == 0 && get(d, 4) == callback_count(t) &&
-        callback_output(get(d, 5)) == callback_output(before(callback_type_end(t))) &&
-        fold j in range(get(d, 4)) with valid = true {
+// A model has no callback type token (t = 0) and supplies only u64 inputs.
+fn compatible_callback(t: u64, d: u64, count: u64, output: u64) -> bool needs { native } {
+    get(d, 10) == 0 && get(d, 7) == 0 && type_parameter_count(d) == 0 &&
+        get(d, 4) == count && callback_output(get(d, 5)) == output &&
+        fold j in range(count) with valid = true {
             let key = parameter_token(d, j);
-            let expected = callback_input(t, j);
+            let expected = if t == 0 { 1 } else { callback_input(t, j) };
             valid && !borrowed_parameter(key) && binding_type(wrap_add(key, 2)) == expected &&
                 (expected != 1 || handler_parameter(d, j) != 0)
         }
@@ -139,10 +140,45 @@ fn callback_problem(i: u64, key: u64, rule: u64) -> unit needs { native } {
     put(token(i), 3, get(token(i), 3) | wrap_mul(key, 4194304))
 }
 
+fn model_hook(i: u64, count: u64, output: u64) -> unit needs { native } {
+    let to = target(i);
+    if to == 0 {
+        // The builtin catalogue supplies effects. An unresolved name
+        // in a partial bundle has no known ones.
+        if (builtin(i) & effect_bits()) != 0 { note(i, callback_mismatch()) }
+    } else {
+        if !compatible_callback(0, to, count, output) { callback_problem(i, cell(to), callback_mismatch()) }
+    }
+}
+
+// The reader accepts partial models. Check each supplied field by name
+// so an optional revision or observation never shifts the hook roles.
+fn inspect_model(d: u64) -> unit needs { native, args, stdout } {
+    for j in range(body_length(d) / 3) {
+        let key = wrap_add(body_start(d), wrap_mul(j, 3));
+        let i = after(key);
+        let count = is_name(key, "actors") || is_name(key, "actions");
+        let revision = is_name(key, "revision");
+        if count || revision || is_name(key, "initial") {
+            // A name here would otherwise count as an incoming hook.
+            if !digit(first(i)) { syntax(i, "expected_model_integer") };
+            if !decimal_value(i) { note(i, constant_arithmetic()) } else {
+                if (revision && cell(60) == 0) || (count && (cell(60) == 0 || cell(60) > 100)) {
+                    note(i, constant_range())
+                }
+            }
+        };
+        if is_name(key, "step") || is_name(key, "reference") { model_hook(i, 4, 1) };
+        if is_name(key, "observe") { model_hook(i, 1, 1) };
+        if is_name(key, "invariant") { model_hook(i, 1, 2) }
+    }
+}
+
 fn check_callback(t: u64, i: u64) -> unit needs { native } {
     let d = target(i);
     if callback_reference(i) && d != 0 {
-        if !compatible_callback(t, d) { callback_problem(i, cell(d), callback_mismatch()) }
+        let output = callback_output(before(callback_type_end(t)));
+        if !compatible_callback(t, d, callback_count(t), output) { callback_problem(i, cell(d), callback_mismatch()) }
     } else {
         // A bare callback argument reads the innermost binding, even
         // when a function of the same name is visible in this file.

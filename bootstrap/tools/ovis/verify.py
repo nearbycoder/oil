@@ -387,6 +387,47 @@ def private_functions(p):
     check(p, 2, ["unclosed_body"])
 
 
+def models(p):
+    # The revision and counts are data. Only the four hook values
+    # contribute references, including both uses of the private action.
+    move = "private fn move(s:u64,a:u64,i:u64,t:u64)->u64{s}\n"
+    hooks = "private fn view(s:u64)->u64{s}\nprivate fn valid(s:u64)->bool{true}\n"
+    model = ("model Demo{revision 0002; initial 0; actions 1; actors 1;\n"
+             "step move; reference move; observe view; invariant valid;}")
+    lib = {"lib.oil": move.replace("{s}", " needs{native}{cell(s)}")}
+    entry = "use lib;\n" + move + hooks + model
+    make(p, {**lib, "model.oil": entry})
+    compiled(p, separate=True)
+    assert check(p, direct=True, public="pure")["references"] == 4
+
+    make(p, {**lib, "model.oil": entry.replace("0002", "move")})
+    compiled(p, separate=True, valid=False)
+    row, = check(p, 2, ["expected_model_integer"])["diagnostics"]
+    assert (row["file"], row["byte"]) == ("model.oil", entry.index("0002"))
+
+    make(p, {**lib, "model.oil": entry.replace(move, "")})
+    compiled(p, separate=True, valid=False)
+    bad = check(p, 1, ["private_reference"] * 2, direct=True)
+    assert bad["references"] == 2
+    for row in bad["diagnostics"]:
+        assert (row["kind"], row["caller"], row["name"]) == ("model", "Demo", "move")
+        assert (row["file"], row["target"]["file"]) == ("model.oil", "lib.oil")
+
+    # Builtins can be pure model hooks. An impure hook is invalid even
+    # when its declaration is private to the model's own file.
+    impure = entry.replace("view(s:u64)->u64{s}", "view(s:u64)->u64 needs{native}{cell(s)}")
+    for name in ("count_ones", "cell", "view"):
+        src = impure.replace("observe view", "observe " + name)
+        make(p, {**lib, "model.oil": src})
+        compiled(p, separate=True, valid=name == "count_ones")
+        if name == "count_ones":
+            assert check(p)["references"] == 3
+        else:
+            row, = check(p, 1, ["invalid_callback"])["diagnostics"]
+            assert (row["kind"], row["caller"], row["name"]) == ("model", "Demo", name)
+            assert (row["target"] and row["target"]["file"]) == (None if name == "cell" else "model.oil")
+
+
 def scopes(p):
     # Bare reads, labels and projections can share the spelling of a
     # private function. The same holds for a local hiding an enum qualifier.
@@ -704,6 +745,7 @@ with TemporaryDirectory() as tmp:
     policies(project)
     direct_imports(project)
     private_functions(project)
+    models(project)
     scopes(project)
     public_needs(project)
     modern_surfaces(project)

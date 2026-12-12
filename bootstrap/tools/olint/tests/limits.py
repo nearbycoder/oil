@@ -51,6 +51,7 @@ def verify(temp, command, emulator, other):
         (b"fn f()->bool{x==x}fn f()->unit{}", "duplicate_declaration"),
         (b"private fn main()->unit{}", "private_main"),
         (b"private fn f()->unit{}private fn f()->unit{}", "duplicate_declaration"),
+        (b"private fn move()->u64{1} model M{revision move;}", "expected_model_integer"),
         (b"fn f()->unit{(}", "mismatched_delimiter"),
         (b"fn f()->unit{" + b"(" * 8192, "nesting_limit"),
         (b" " * (2**21 + 1), "source_limit"),
