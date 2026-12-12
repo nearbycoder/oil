@@ -1,7 +1,9 @@
 # oaddr
 
 Resolve Oil program counters to function names, offsets and source
-locations. The compiler writes a separate map on request. Readers on
+locations. Read a whole stack from a file or pipe, distinguish saved
+return addresses and produce a single JSON report. The compiler writes
+a separate map on request. Readers on
 Linux x64, Linux ARM64 and Apple silicon can open all three targets'
 maps without the source tree or executable. Both the tool and the
 compiler are freestanding Oil.
@@ -50,9 +52,11 @@ The checked-in Mac seed can build the reader directly with
 ```text
 oil build --map FILE sources... -o EXE [--target linux-x64|linux-arm64]
 oil-macos build --map FILE sources... -o EXE
-oaddr [--image EXE] [--load-address BASE] [--] MAP ADDRESS ...
+oaddr [--image EXE] [--load-address BASE] [--json] [--] MAP ADDRESS ...
+oaddr --image EXE [--load-address BASE] [--json] --stack FILE [--] MAP
 oaddr [--image EXE] [--load-address BASE] --functions [--] MAP
 oaddr [--image EXE] [--load-address BASE] --lines [--] MAP
+oaddr --image EXE --snapshot --source FILE [--source FILE ...] [--] MAP
 ```
 
 * Supply absolute virtual addresses in decimal (1–20 digits) or with
@@ -69,18 +73,118 @@ oaddr [--image EXE] [--load-address BASE] --lines [--] MAP
   start address, exclusive end address, function and location. Lines and
   byte columns start at one. Only LF starts a new line. Backslashes and
   bytes outside printable ASCII in paths become `\xHH`.
-* `--image` checks executable type, machine, length and a 64-bit FNV-1a
-  fingerprint before printing. For Mach-O it also reconstructs the Oil
+* `--image` checks executable type, machine, length, a 64-bit FNV-1a
+  fingerprint and every mapped function's prologue and epilogue before
+  printing. For ELF it checks the entire header and both load segments,
+  including the workspace size. For Mach-O it reconstructs the Oil
   image from the instructions and literals. All load commands, segment
   addresses and file offsets, UUID, padding, exports and ad hoc signature
-  bytes must match. Each function must have the expected ARM64 frame
-  instructions at both ends. A stripped or re-signed image can fail
+  bytes must match. A stripped or re-signed image can fail
   these checks. They cannot authenticate a map or distinguish builds
   that emit identical code from different paths or source layouts.
 * Exit 0 means all queries matched or the listing succeeded. An unmapped
   address prints `??` and `??:0:0` and sets status 1 after all queries.
-  Usage, input, malformed map and image mismatch errors exit 2. The tool
-  checks all operands and map structure before printing results.
+  Usage errors, input errors and failed checks exit 2 with a diagnostic
+  on stderr and empty stdout, including for a malformed last frame. The
+  tool validates the entire request before printing results. As with any
+  stream, an output failure can leave a prefix.
+
+## Crash stacks
+
+Capture frames from one executable in the order you want them reported.
+Use a plain address or `pc ADDRESS` for an instruction pointer. Use
+`return ADDRESS` for a saved return address. This looks up the last byte
+of the call at `ADDRESS - 1` so a boundary does not move the caller into
+the next statement. Zero is invalid for a return address. No call-site
+decoding, stack walking or argument recovery takes place.
+
+For the smoke build above, these commands exercise the file and pipe forms
+with the same PC twice. Duplicate frames keep their positions.
+
+```sh
+printf 'pc %s\n%s\n' "$pc" "$pc" > "$work/stack"
+"$work/oaddr" --image "$work/demo" --stack "$work/stack" "$work/demo.map"
+"$work/oaddr" --image "$work/demo" --stack - --json "$work/demo.map" < "$work/stack"
+```
+
+* `--stack FILE` requires `--image EXE`. Use `-` for stdin. Supply
+  1–8,192 rows, each ending in LF or CRLF. The final newline is optional.
+  A tag takes exactly one ASCII space before the number. Blank lines,
+  comments, extra fields, NUL, lone CR and surrounding whitespace fail.
+  The longest accepted input is 237,568 bytes.
+* Do not combine a stack with positional addresses or a listing. The
+  default TSV shows the original address and the offset and location
+  for the lookup address. JSON gives both addresses explicitly.
+
+## Exact build and source context
+
+Maps contain paths, line breaks, names and offsets. They carry no digest
+of the original source bytes. To retain source context, generate a
+snapshot **at build time** from the trusted image, map and original
+files. Save its 64 lowercase hex digits with the build record. For
+the smoke build, run
+
+```sh
+stamp=$("$work/oaddr" --image "$work/demo" --snapshot \
+    --source bootstrap/smoke.oil "$work/demo.map")
+```
+
+At lookup time supply that saved digest with `--expect`. The same options
+work for positional addresses and listings with `--image`.
+
+```sh
+"$work/oaddr" --image "$work/demo" --expect "$stamp" \
+    --source bootstrap/smoke.oil --stack "$work/stack" --json "$work/demo.map"
+```
+
+* Repeat `--source FILE` for **every input in map order**, including
+  imports, repetitions and empty files. Use each path exactly as compiled.
+  For example, if a single input `app.oil` imported `dep.oil`, pass
+  `--source app.oil --source dep.oil` even when the first emitted function
+  is in the dependency. The JSON `files` array gives the order.
+* Only explicitly supplied paths are opened. Never feed untrusted map
+  paths to the reader automatically. It checks all spellings before
+  reading the sources, requires regular files, rejects final symlinks
+  and checks lengths, NUL, LF positions, function names and statement
+  starts. Keep the files and their parent directories stable and trusted
+  during the command. There is no lock or filesystem sandbox.
+* The digest is `SHA256(SHA256(image) || SHA256(map) || SHA256(source))`.
+  Inner digests are raw 32-byte values. Join source files with a single
+  NUL between adjacent files, with no extra trailing byte. The map binds
+  path spellings and file boundaries. This detects same-length edits,
+  including changes in files absent from the trace. A fresh digest made
+  from suspect files cannot establish that they came from the build.
+* A source list requires either `--snapshot` or `--expect SHA256`. A
+  mismatched digest fails the whole request. No source files are opened
+  in ordinary map or image lookups.
+
+## Agent JSON
+
+`--json` works with stack and positional lookups. It writes one
+`oil.addr.v1` object followed by LF. Addresses, offsets and FNV-1a values
+are lowercase `0x` strings so readers can preserve all 64 bits.
+
+* `target`, `loadAddress`, `imageBytes` and `imageFnv1a64` identify the
+  mapping. `imageChecked` records whether `--image` matched. `snapshot`
+  is the checked SHA-256 string or null. `files` holds each input's
+  `path` and byte length `bytes` in map order.
+* `frames` contains one object per request with zero-based `index`,
+  `kind` (`pc` or `return`), original `address`, effective `lookup` and
+  boolean `mapped`. An unmapped frame ends there. Exit 1 still delivers
+  the complete report, including all later matches.
+* A hit adds `function`, function-relative `offset`, half-open
+  `functionStart`/`functionEnd` and `rangeStart`/`rangeEnd`, and two
+  independently resolved positions. `declaration` points at the function
+  name. `location` points at the statement when `statement` is true and
+  otherwise at the declaration. They can span different files for one
+  function. Each has zero-based `fileIndex` into `files`, zero-based
+  file-relative `byte`, and one-based `line` and byte `column`.
+* With a matching `--expect`, `location` also has `textByte` and `text`.
+  The excerpt starts at that file byte and includes up to 80 bytes
+  before and 160 bytes from the token, stopping at file and LF boundaries.
+  Invalid UTF-8, including a clipped sequence, yields null for `text` or
+  `path` and the original bytes in `textHex` or `pathHex`. Reports can
+  disclose source text and paths. Treat their contents as untrusted data.
 
 ## Scope and limits
 
@@ -88,8 +192,8 @@ The map describes ordinary `build` output. It adds no executable sections,
 DWARF, stack unwinding or runtime hooks. Startup, the built-in runtime,
 the shared bounds exit and addresses past the image are unmapped. Within a
 user function every byte belongs to a range, including embedded literals,
-padding and instruction interiors. There is no instruction-boundary check
-or return-address adjustment.
+padding and instruction interiors. There is no instruction-boundary check.
+Only explicit `return` rows receive an address adjustment.
 
 A function begins at its prologue and points to the name in its declaration.
 From each statement's first emitted byte the location points to its first
@@ -148,13 +252,19 @@ zero-fill and link-edit data never have source locations.
 
 ## Verification
 
-Run `bootstrap/tools/oaddr/verify.sh` from the repository root. It uses
-Bash, standard command-line tools and Python 3. It builds both
-targets, compares the mapped and ordinary images, independently decodes
-maps, checks machine-code function boundaries and call destinations, and
-tests invalid inputs and exact resource limits. Set `QEMU_AARCH64` on x64
+Run `bootstrap/tools/oaddr/verify.sh` from the repository root on Linux.
+It uses Bash, standard command-line tools and Python 3. It builds both
+Linux targets and a signed Mach-O reader, compares mapped and ordinary
+images, independently decodes maps and checks real call destinations.
+It also compares source snapshots with Python, tests corruptions and
+exact limits, and checks file and pipe results byte for byte.
+Set `QEMU_AARCH64` on x64
 or `QEMU_X86_64` on ARM64 to a local user-mode emulator to run the second
 seed, compiler, example and reader and compare both CPUs' results.
+With Linux ARM64 execution, it also tests Darwin stack I/O using the
+syscall adapter, including interrupted and seven-byte reads and writes.
+The adapter lacks Darwin file metadata calls, so source checks on
+Mach-O maps run through the Linux readers.
 
 Run `python3 -B bootstrap/targets/macos/verify_maps.py` on Linux or
 Apple silicon for Mach-O tests. These include a compiler self-build,

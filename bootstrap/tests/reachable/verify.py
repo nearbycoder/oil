@@ -285,7 +285,7 @@ def verify(tmp, bench):
         source = (BOOT / ENTRY).read_bytes().replace(b"use handlers;", handlers)
         assert run(compilers[target], source) == run([*runner, BOOT / "seeds" / f"oil-{target}"], source)
     reader = tmp / "oaddr"
-    build(SEED, HOST, reader, files("targets/macos", "sha256 image") + files("tools/oaddr", "map image main"))
+    run([BOOT / "tools/oaddr/build.sh", reader, HOST])
     for target in MACHINES:
         directory = tmp / target
         directory.mkdir()

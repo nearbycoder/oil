@@ -1,0 +1,116 @@
+// Hash packed spans up to 24 MiB using the Mach-O writer's SHA-256
+// compression rounds. Its ordinary sha256() takes one CELL per byte,
+// which cannot fit a full image, map or source. Keep the three digests
+// in cells 304..399, outside both signing and map indexing scratch.
+fn digest_byte(start: u64, n: u64, i: u64, end: u64) -> u64 needs { native } {
+    if i < n { packed_get(wrap_add(start, i)) } else {
+        // For these lengths the low 32 bits hold the entire bit count.
+        sha_input(0, n, i, end)
+    }
+}
+
+fn packed_sha(start: u64, n: u64, dest: u64) -> unit needs { native } {
+    sha_reset();
+    let blocks = wrap_add(n, 72) / 64;
+    let end = wrap_mul(blocks, 64);
+    for block in range(blocks) {
+        let at = wrap_mul(block, 64);
+        for i in range(16) {
+            let p = wrap_add(at, 4 * i);
+            let w = fold j in range(4) with value = 0 {
+                wrap_add(wrap_mul(value, 256), digest_byte(start, n, wrap_add(p, j), end))
+            };
+            sha_set(200 + i, w)
+        };
+        for i in range(48) {
+            let x = wrap_add(cell(200 + i), sha_small0(cell(201 + i)));
+            let y = wrap_add(cell(209 + i), sha_small1(cell(214 + i)));
+            sha_set(216 + i, wrap_add(x, y))
+        };
+        for i in range(8) { sha_set(264 + i, cell(192 + i)) };
+        for i in range(8) { sha_rounds(8 * i) };
+        for i in range(8) { sha_set(192 + i, wrap_add(cell(192 + i), cell(264 + i))) }
+    };
+    for i in range(8) {
+        let w = cell(192 + i);
+        let p = wrap_add(dest, 4 * i);
+        set(p, w / 16777216);
+        set(wrap_add(p, 1), (w / 65536) & 255);
+        set(wrap_add(p, 2), (w / 256) & 255);
+        set(wrap_add(p, 3), w & 255)
+    }
+}
+
+fn source_matches(okay: bool) -> unit needs { native, stderr } {
+    if !okay { fail("oaddr: source does not match map\n") }
+}
+
+// Only command-line arguments may authorize reads. Check *all* path
+// spellings in map order before opening the first one. Empty and repeated
+// input files are meaningful and occupy separate file indexes.
+fn source_arg(i: u64) -> bytes needs { native, args } {
+    arg(cell(wrap_add(57344, i)))
+}
+
+fn read_sources(index: Index) -> unit needs { native, args, fs, stdin, stderr } {
+    source_matches(cell(23) == index.files);
+    for i in range(index.files) {
+        let path = source_arg(i);
+        let row = file_row(i);
+        source_matches(len(path) == packed_word(wrap_add(row, 8)));
+        for j in range(len(path)) {
+            source_matches(byte_or(path, j, 0) == packed_get(wrap_add(wrap_add(row, 16), j)))
+        }
+    };
+    // Once frame boundaries are checked the image scratch is free for
+    // the combined source. Check short/long reads even after file_info.
+    for i in range(index.files) {
+        let path = source_arg(i);
+        let start = wrap_add(CODE, file_start(i));
+        let end = wrap_add(CODE, packed_word(file_row(i)));
+        match file_info(path, 600, false) {
+            ok(n) { source_matches((cell(600) & 61440) == 32768 && cell(601) == wrap_sub(end, start)) }
+            err(code) { fail("oaddr: cannot stat source\n") }
+        };
+        open_input(path);
+        set(30, start);
+        while cell(30) < end {
+            let count = read_block(cell(30), wrap_sub(end, cell(30)));
+            source_matches(count != 0);
+            set(30, wrap_add(cell(30), count))
+        };
+        source_matches(read_block(end, 1) == 0 && packed_count(start, wrap_sub(end, start), 0) == 0);
+        let separator = packed_set(end, 0);
+    }
+}
+
+fn snapshot(index: Index) -> bytes needs { native, args, fs, stdin, stderr } {
+    read_sources(index);
+    let size = packed_word(MAP + 32);
+    for i in range(wrap_add(size, 63) / 64) {
+        let left = wrap_sub(size, i * 64);
+        let bits = packed_mask(wrap_add(CODE, i * 64), if left < 64 { left } else { 64 }, 10);
+        source_matches(bits == packed_word(wrap_add(index.lines, i * 8)))
+    };
+    for i in range(index.functions) {
+        let row = function_row(i);
+        let p = wrap_add(CODE, packed_word(wrap_add(row, 8)));
+        for j in range(packed_word(wrap_add(row, 16))) {
+            source_matches(packed_get(wrap_add(p, j)) == packed_get(wrap_add(wrap_add(row, 24), j)))
+        }
+    };
+    for i in range(index.points) {
+        let c = packed_get(wrap_add(CODE, point(index, i) / 4294967296));
+        source_matches(c != 32 && c != 9 && c != 13)
+    };
+    // Map bytes bind the ordered paths, exact file boundaries and every
+    // range. The source hash includes each intervening NUL separator.
+    packed_sha(MAP, wrap_sub(cell(1), MAP), 336);
+    packed_sha(CODE, size, 368);
+    sha256(304, 96, 400);
+    for i in range(32) {
+        set(432 + 2 * i, digit(cell(400 + i) / 16));
+        set(433 + 2 * i, digit(cell(400 + i)))
+    };
+    bytes_from_cells(432, 64)
+}

@@ -1,0 +1,52 @@
+// Consume the whole stack before redirecting stdin to the image or map.
+// At most 8192 lines of "return " + 20 digits + CRLF. The scratch at
+// 6 MiB is dead before signing. Frame cells 40960..57343 survive it.
+const STACK: u64 = 6291456;
+const FRAMES: u64 = 8192;
+
+fn starts_with(p: u64, n: u64, text: bytes) -> bool needs { native } {
+    let same = fold i in range(len(text)) with yes = true {
+        yes && i < n && packed_get(wrap_add(p, i)) == byte_or(text, i, 0)
+    };
+    same
+}
+
+fn stack_frame(i: u64, start: u64, n: u64) -> unit needs { native, stderr } {
+    if i == FRAMES { fail("oaddr: stack exceeds 8192 frames\n") };
+    let saved = starts_with(start, n, "return ");
+    let prefix = if saved { 7 } else { if starts_with(start, n, "pc ") { 3 } else { 0 } };
+    let size = wrap_sub(n, prefix);
+    if size == 0 || size > 20 { fail("oaddr: invalid stack frame\n") };
+    for j in range(size) { set(wrap_add(700, j), packed_get(wrap_add(wrap_add(start, prefix), j))) };
+    let pc = address(bytes_from_cells(700, size));
+    if saved && pc == 0 { fail("oaddr: zero return address\n") };
+    set(wrap_add(40960, i), pc);
+    set(wrap_add(49152, i), if saved { 1 } else { 0 })
+}
+
+fn read_stack(path: bytes) -> u64 needs { native, fs, stdin, stderr } {
+    if !equal(path, "-") { open_input(path) };
+    let limit = STACK + FRAMES * 29;
+    set(26, STACK);
+    while cell(26) <= limit {
+        let n = read_block(cell(26), wrap_sub(wrap_add(limit, 1), cell(26)));
+        if n == 0 { break };
+        set(26, wrap_add(cell(26), n))
+    };
+    let end = cell(26);
+    if end == STACK || end > limit || packed_count(STACK, wrap_sub(end, STACK), 0) != 0 {
+        fail("oaddr: empty, oversized or binary stack\n")
+    };
+    set(27, STACK);
+    set(28, 0);
+    while cell(27) < end {
+        let start = cell(27);
+        let lf = packed_find(start, wrap_sub(end, start), 10);
+        let crlf = lf < end && lf > start && packed_get(wrap_sub(lf, 1)) == 13;
+        let size = wrap_sub(if crlf { wrap_sub(lf, 1) } else { lf }, start);
+        stack_frame(cell(28), start, size);
+        set(28, wrap_add(cell(28), 1));
+        set(27, wrap_add(lf, 1))
+    };
+    cell(28)
+}

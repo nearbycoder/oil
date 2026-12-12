@@ -10,13 +10,15 @@ tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 seed="seeds/oil-$host"
 dir=tools/oaddr
+sources=(targets/macos/{sha256,image}.oil "$dir"/{map,image,snapshot,stack,json,main}.oil)
+"$seed" check --strict-borrows --must-use "${sources[@]}"
 for target in "$host" "$other"; do
     "$seed" build oil.oil -o "$tmp/oil-$target" --target "$target"
     "$dir/build.sh" "$tmp/oaddr-$target" "$target"
     python3 -B tests/targets/check_elf.py "$target" "$tmp/oil-$target" "$tmp/oaddr-$target"
     if [[ -n $emulator ]]; then
         "$emulator" "seeds/oil-$other" build oil.oil -o "$tmp/seed-$target" --target "$target"
-        "$emulator" "seeds/oil-$other" build targets/macos/{sha256,image}.oil "$dir"/{map,image,main}.oil -o "$tmp/tool-$target" --target "$target"
+        "$emulator" "seeds/oil-$other" build "${sources[@]}" -o "$tmp/tool-$target" --target "$target"
         cmp "$tmp/oil-$target" "$tmp/seed-$target"
         cmp "$tmp/oaddr-$target" "$tmp/tool-$target"
     fi

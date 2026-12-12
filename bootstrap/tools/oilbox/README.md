@@ -20,7 +20,7 @@ freestanding Oil executables.
 | [olint](../olint/) | Diagnostics and suggested fixes | `oil.lint.v1` |
 | [odoc](../odoc/) | Search and compare public APIs | `oil.doc.v1` |
 | [opack](../opack/) | Inspect locked, vendored packages | `graph-locked` emits `oil.pack.graph.v1` |
-| [oaddr](../oaddr/) | Resolve addresses in Oil maps | Tab-separated rows |
+| [oaddr](../oaddr/) | Resolve addresses and crash stacks in Oil maps | Tab-separated rows or `--json` for `oil.addr.v1` |
 | [olsp](../olsp/) | Document symbols, hover and definitions | LSP over stdio, Linux only |
 
 Linux x64 and ARM64 support all seven commands. Apple silicon supports

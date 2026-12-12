@@ -89,8 +89,15 @@ def exercise(commands, tools, tmp, seed):
     if "olsp" in tools:
         # The Mac seed does not emit maps. Both Linux readers can use the host's map.
         run(seed, "build", "--map", tmp / "smoke.map", "smoke.oil", "-o", tmp / "smoke")
-        listing = call("oaddr", "--image", tmp / "smoke", "--functions", tmp / "smoke.map")
-        assert b"\tcost\tsmoke.oil:1:4\n" in listing
+        side = tmp / "smoke.map"
+        image = ["--image", tmp / "smoke"]
+        listing = call("oaddr", *image, "--functions", side)
+        pc = next(row.split()[0] for row in listing.splitlines() if row.endswith(b"\tcost\tsmoke.oil:1:4"))
+        pin = call("oaddr", *image, "--source", "smoke.oil", "--snapshot", side).decode().strip()
+        trace = report("oaddr", *image, "--json", "--stack", "-", "--source", "smoke.oil",
+                       "--expect", pin, side, data=b"pc " + pc + b"\n")
+        assert trace["snapshot"] == pin and trace["frames"][0]["function"] == "cost"
+        assert trace["frames"][0]["location"]["text"] == (ROOT / "smoke.oil").read_text().splitlines()[0]
         body = b'{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}'
         response = call("olsp", data=b"Content-Length: %d\r\n\r\n" % len(body) + body)
         header, payload = response.split(b"\r\n\r\n")
@@ -170,6 +177,7 @@ def verify_changes(first, prefix, tmp):
         ("tools/oindex/scan.oil", {"oindex", "olint", "odoc", "olsp"}),
         ("lib/ascii.oil", {"opack", "olsp"}),
         ("tools/oaddr/build.sh", {"oaddr"}),
+        ("tools/oaddr/stack.oil", {"oaddr"}),
     ]
     if "olsp" in tools:
         changes.append(("tools/olsp/prepare.oil", {"olsp"}))

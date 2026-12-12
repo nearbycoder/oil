@@ -11,7 +11,7 @@ case $(uname -sm) in
     *) echo "Need Linux x64/ARM64 or Apple silicon" >&2; exit 1 ;;
 esac
 dir=$(dirname -- "$0")
-build=(build "$dir"/../../targets/macos/{sha256,image}.oil "$dir"/{map,image,main}.oil -o "$1")
+build=(build "$dir"/../../targets/macos/{sha256,image}.oil "$dir"/{map,image,snapshot,stack,json,main}.oil -o "$1")
 case $2 in
     linux-x64|linux-arm64) build+=(--target "$2") ;;
     macos-arm64) ;;

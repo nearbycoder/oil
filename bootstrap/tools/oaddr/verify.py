@@ -9,6 +9,7 @@ import sys
 
 sys.path.insert(0, "tests/targets")
 from check_elf import check_elf
+from verify_stack import frame_limit, invalid_requests, mac_frames, snapshot, source_options, verify_frames
 
 tmp = Path(sys.argv[1])
 host, other, emulator = sys.argv[2:]
@@ -21,8 +22,8 @@ BASE = 0x400000
 MASK = (1 << 64) - 1
 
 
-def run(*args, status=0, data=b""):
-    p = subprocess.run(args, input=data, capture_output=True, timeout=60)
+def run(*args, status=0, data=b"", **kwargs):
+    p = subprocess.run(args, input=data, capture_output=True, timeout=60, **kwargs)
     assert p.returncode == status, (args[:12], p.returncode, p.stderr[:512], p.stdout[:256])
     if status == 2:
         assert not p.stdout, (args[:12], p.stdout[:256])
@@ -31,8 +32,8 @@ def run(*args, status=0, data=b""):
     return p.stdout
 
 
-def query(*args, status=0):
-    results = [run(*runner, tmp / f"oaddr-{arch}", *args, status=status)
+def query(*args, status=0, data=b""):
+    results = [run(*runner, tmp / f"oaddr-{arch}", *args, status=status, data=data)
                for arch, runner in runners.items()]
     assert results[0] == results[-1]
     return results[0]
@@ -225,11 +226,23 @@ for target in [host, other]:
         ["9", "5"], ["10", "9"], ["12", "9"], ["3", "4"], ["4", "5"], ["4", "23"], ["5", "5"]]
     assert call_target(target, exe.read_bytes(), rows[5][0]) == functions[0][0]
     assert call_target(target, exe.read_bytes(), rows[-1][0]) == functions[2][0]
+    # Start in the imported function and unwind through the two decoded
+    # direct calls. Tag only the saved PCs, using the actual instruction widths.
+    width = 5 if target == "linux-x64" else 4
+    stack = f"pc {rows[1][0]}\nreturn {rows[5][0]+width}\nreturn {rows[-1][0]+width}\n"
+    trace = json.loads(query("--stack", "-", "--json", "--image", exe, side, data=stack.encode()))
+    assert [(f["function"], f["location"]["fileIndex"], f["location"]["line"])
+            for f in trace["frames"]] == [("base", 1, 4), ("answer", 0, 8), ("main", 0, 5)]
+    verify_frames(query, target, exe, side, [app, dep], (functions, rows), escape)
+    invalid_requests(query, exe, side, [app, dep], (functions, rows))
+    if target == host:
+        frame_limit(query, exe, side, (functions, rows))
     for tag, files in [("parts", [empty, first, empty, last, empty]),
                        ("empty", [blank]), ("two", [simple])]:
         exe, side = build(tag, target, *files)
         functions, rows = decode(target, exe, side, files)
         boundaries(side, functions, rows)
+        verify_frames(query, target, exe, side, files, (functions, rows), escape)
     reject_bad_maps(exe, side)
     # Exercise statements inside a generic update and guarded match arms.
     for feature, fixture in (("generic-records", "updates"), ("match-guards", "order")):
@@ -244,10 +257,12 @@ for target in [host, other]:
 
 query("--image", tmp / f"app-{host}", "--lines", tmp / f"app-{other}.map", status=2)
 query("--load-address", "0", "--lines", tmp / f"app-{host}.map", status=2)
+mac_frames(tmp, host, runners, run, query, app, dep)
 # The reader must not need to reopen any source.
 app.unlink()
 dep.unlink()
 query("--lines", tmp / f"app-{host}.map")
+query("--stack", "-", "--json", "--image", tmp / f"app-{host}", tmp / f"app-{host}.map", data=b"0", status=1)
 
 # Normal stdin and check modes and exclusive file creation.
 assert run(compiler, data=blank.read_bytes()) == run(seed, data=blank.read_bytes())
@@ -291,6 +306,9 @@ for count in (2048, 2049):
         status=0 if count == 2048 else 2)
     if count == 2048:
         assert query("--functions", side).endswith(f"{escape(blank)}:1:4\n".encode())
+        files = [empty] * (count-1) + [blank]
+        assert query("--image", image, "--snapshot", *source_options(files), side) == (
+            snapshot(image, side, files) + "\n").encode()
     else:
         assert not image.exists() and not side.exists()
 
@@ -299,4 +317,18 @@ full = source("full.oil", b"\n"*(4194304-len(tail)) + tail)
 image, side = tmp / "full", tmp / "full.map"
 run(compiler, "build", "--map", side, full, "-o", image)
 assert query("--functions", side).endswith(f"{escape(full)}:{4194305-len(tail)}:4\n".encode())
+assert query("--snapshot", "--source", full, "--image", image, side) == (snapshot(image, side, [full]) + "\n").encode()
 print("Verified 4 MiB input, 2,048 files and the exact 1,048,576-slot token plus statement budget")
+
+# Linux byte paths and even comment bytes need not be UTF-8. Reject no
+# valid frames and make both fields round-trip without lossy replacement.
+odd = source(os.fsdecode(b'bad-"\xff.oil'), b"fn main()->unit{} // \xff")
+image, side = build("bytes", host, odd)
+pc = query("--functions", side).split()[0]
+report = json.loads(query("--image", image, "--source", odd, "--expect", snapshot(image, side, [odd]),
+                          "--json", side, pc))
+file = report["files"][0]
+loc = report["frames"][0]["location"]
+assert file["path"] is None and bytes.fromhex(file["pathHex"]) == os.fsencode(odd)
+assert loc["text"] is None and bytes.fromhex(loc["textHex"]) == odd.read_bytes()
+print("Verified batch lookup through real calls, 8,192 frames, exact input digests and lossless JSON")

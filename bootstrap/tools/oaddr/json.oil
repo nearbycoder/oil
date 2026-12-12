@@ -1,0 +1,123 @@
+// Preserve UTF-8 paths and excerpts. Non-text byte strings have a null
+// value and a lossless hex sibling instead of a replacement character.
+fn continuation(c: u64) -> bool { c >= 128 && c <= 191 }
+
+fn valid_utf8(p: u64, n: u64) -> bool needs { native } {
+    let end = wrap_add(p, n);
+    set(31, p);
+    while cell(31) < end {
+        let at = cell(31);
+        let c = packed_get(at);
+        if c < 128 { set(31, wrap_add(at, 1)) } else {
+            let width = if c < 224 { 2 } else { if c < 240 { 3 } else { 4 } };
+            if c < 194 || c > 244 || width > wrap_sub(end, at) { break };
+            let b = packed_get(wrap_add(at, 1));
+            if !continuation(b) || (c == 224 && b < 160) || (c == 237 && b >= 160) ||
+                (c == 240 && b < 144) || (c == 244 && b >= 144) { break };
+            if width >= 3 && !continuation(packed_get(wrap_add(at, 2))) { break };
+            if width == 4 && !continuation(packed_get(wrap_add(at, 3))) { break };
+            set(31, wrap_add(at, width))
+        }
+    };
+    cell(31) == end
+}
+
+fn hex_byte(c: u64) -> unit needs { native, stdout } {
+    let hi = emit_byte(digit(c / 16));
+    let lo = emit_byte(digit(c));
+}
+
+fn json_text(key: bytes, p: u64, n: u64) -> unit needs { native, stdout } {
+    write(",\""); write(key); write("\":");
+    if valid_utf8(p, n) {
+        write("\"");
+        let rest = fold i in range(n) with first = p {
+            let at = wrap_add(p, i);
+            let c = packed_get(at);
+            if c < 32 || c == 34 || c == 92 {
+                if first < at { send(first, wrap_sub(at, first)) };
+                write("\\u00"); hex_byte(c);
+                wrap_add(at, 1)
+            } else { first }
+        };
+        let end = wrap_add(p, n);
+        if rest < end { send(rest, wrap_sub(end, rest)) }
+    } else {
+        write("null,\""); write(key); write("Hex\":\"");
+        for i in range(n) { hex_byte(packed_get(wrap_add(p, i))) }
+    };
+    write("\"")
+}
+
+fn target(machine: u64) -> bytes {
+    if machine == MACH_ARM64 { "macos-arm64" } else {
+        if machine == 183 { "linux-arm64" } else { "linux-x64" }
+    }
+}
+
+fn json_begin(index: Index, digest: bytes) -> unit needs { native, stdout } {
+    write("{\"schema\":\"oil.addr.v1\",\"target\":\""); write(target(index.machine));
+    write("\",\"loadAddress\":\""); hex(if index.machine == MACH_ARM64 { cell(20) } else { 4194304 });
+    write("\",\"imageBytes\":"); write(packed_word(MAP + 16));
+    write(",\"imageFnv1a64\":\""); hex(index.hash);
+    write("\",\"imageChecked\":"); write(if cell(17) == 0 { "false" } else { "true" });
+    write(",\"snapshot\":");
+    if len(digest) == 0 { write("null") } else { write("\""); write(digest); write("\"") };
+    write(",\"files\":[");
+    for i in range(index.files) {
+        let row = file_row(i);
+        if i != 0 { write(",") };
+        write("{\"bytes\":"); write(wrap_sub(packed_word(row), file_start(i)));
+        json_text("path", wrap_add(row, 16), packed_word(wrap_add(row, 8)));
+        write("}")
+    };
+    write("],\"frames\":[")
+}
+
+// At most 80 bytes before the token and 160 from it. Never include
+// the next line, separators or another file. Bound work on giant lines.
+fn excerpt(place: Location, off: u64) -> unit needs { native, stdout } {
+    let before = if place.column > 81 { 80 } else { wrap_sub(place.column, 1) };
+    let start = wrap_sub(off, before);
+    let left = wrap_sub(packed_word(file_row(place.file)), off);
+    let at = wrap_add(CODE, off);
+    let end = packed_find(at, if left > 160 { 160 } else { left }, 10);
+    write(",\"textByte\":"); write(wrap_sub(start, file_start(place.file)));
+    json_text("text", wrap_add(CODE, start), wrap_add(before, wrap_sub(end, at)))
+}
+
+fn json_location(index: Index, off: u64, context: bool) -> unit needs { native, stdout } {
+    let place = location(index, off);
+    write("{\"fileIndex\":"); write(place.file);
+    write(",\"byte\":"); write(wrap_sub(off, file_start(place.file)));
+    write(",\"line\":"); write(place.line);
+    write(",\"column\":"); write(place.column);
+    if context { excerpt(place, off) };
+    write("}")
+}
+
+fn json_frame(i: u64, raw: u64, pc: u64, saved: bool) -> unit needs { native, stdout } {
+    if i != 0 { write(",") };
+    write("{\"index\":"); write(i);
+    write(",\"kind\":\""); write(if saved { "return" } else { "pc" });
+    write("\",\"address\":\""); hex(raw);
+    write("\",\"lookup\":\""); hex(pc); write("\"")
+}
+
+fn json_hit(index: Index, i: u64, pc: u64, after: u64, statement: bool, off: u64) -> unit needs { native, stdout } {
+    let row = function_row(i);
+    let start = function_start(i);
+    let end = function_end(index, i);
+    let begin = if statement { point_start(index, wrap_sub(after, 1)) } else { start };
+    let limit = if after < index.points && point_start(index, after) < end { point_start(index, after) } else { end };
+    write(",\"mapped\":true,\"function\":\""); name(row);
+    write("\",\"offset\":\""); hex(wrap_sub(pc, start));
+    write("\",\"functionStart\":\""); hex(wrap_add(cell(20), start));
+    write("\",\"functionEnd\":\""); hex(wrap_add(cell(20), end));
+    write("\",\"rangeStart\":\""); hex(wrap_add(cell(20), begin));
+    write("\",\"rangeEnd\":\""); hex(wrap_add(cell(20), limit));
+    write("\",\"declaration\":"); json_location(index, packed_word(wrap_add(row, 8)), false);
+    write(",\"statement\":"); write(if statement { "true" } else { "false" });
+    write(",\"location\":"); json_location(index, off, cell(24) != 0);
+    write("}")
+}

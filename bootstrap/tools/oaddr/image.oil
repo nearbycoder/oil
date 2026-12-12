@@ -1,8 +1,10 @@
 // Inspect the optional executable before the map occupies the upper 24 MiB.
-// The Mach-O writer uses cells 200000..1257039 and SHA scratch below 288.
-// Keep the original signed bytes at 12 MiB while reconstructing the image.
+// The Mach-O writer uses cells 200000..1257039 and SHA scratch below 304.
+// Keep the original bytes at 12 MiB, out of reach of the container writer.
 const INPUT: u64 = 12582912;
 const CODE: u64 = 2097152;
+const ELF_STARTS: u64 = 262144;
+const ELF_ENDS: u64 = 524288;
 record Image(machine: u64, length: u64, hash: u64, end: u64, constants: u64);
 
 fn matches(okay: bool) -> unit needs { native, stderr } {
@@ -28,54 +30,112 @@ fn inspect_macho(length: u64, hash: u64) -> Image needs { native, stderr } {
     for i in range(length) {
         matches(cell(wrap_add(200000, i)) == packed_get(wrap_add(INPUT, i)))
     };
-    // Keep code for checking function boundaries after indexing the map.
     let saved = packed_copy(CODE, INPUT, end);
     Image(MACH_ARM64, length, hash, end, constants)
 }
 
-fn inspect_image(path: bytes) -> Image needs { native, fs, stdin, stderr } {
+// Compare the entire fixed Oil ELF64 header and both PT_LOAD entries.
+// Only the machine, image length and optional pixel workspace vary.
+fn inspect_elf(length: u64, hash: u64) -> Image needs { native, stderr } {
+    matches(length > 176 && packed_word(INPUT + 8) == 0);
+    let kind = packed_word(INPUT + 16);
+    let machine = (kind / 65536) & 65535;
+    matches((kind & 65535) == 2 && (machine == 62 || machine == 183) && kind / 4294967296 == 1);
+    matches(packed_word(INPUT + 24) == 4194480 && packed_word(INPUT + 32) == 64 &&
+        packed_word(INPUT + 40) == 0 && packed_word(INPUT + 48) == (64 + 56 * 65536) * 4294967296 &&
+        packed_word(INPUT + 56) == 2);
+    matches(packed_word(INPUT + 64) == 21474836481 && packed_word(INPUT + 72) == 0 &&
+        packed_word(INPUT + 80) == 4194304 && packed_word(INPUT + 88) == 4194304 &&
+        packed_word(INPUT + 96) == length && packed_word(INPUT + 104) == length &&
+        packed_word(INPUT + 112) == 65536);
+    let workspace = packed_word(INPUT + 160);
+    matches(packed_word(INPUT + 120) == 25769803777 && packed_word(INPUT + 128) == 0 &&
+        packed_word(INPUT + 136) == 268435456 && packed_word(INPUT + 144) == 268435456 &&
+        packed_word(INPUT + 152) == 0 && (workspace == 41943048 || workspace == 109051912) &&
+        packed_word(INPUT + 168) == 65536);
+    Image(machine, length, hash, 0, 0)
+}
+
+fn prologue_at(p: u64, arm: bool) -> bool needs { native } {
+    // stp x29,x30 / mov x29,sp / sub sp,sp,#512 or
+    // push rbp / mov rbp,rsp / sub rsp,512 (11 bytes, overlap one).
+    if arm {
+        packed_word(p) == 10448355523509058557 && (packed_word(wrap_add(p, 8)) & 4294967295) == 3507487743
+    } else {
+        packed_word(p) == 66570244592322645 && (packed_word(wrap_add(p, 7)) & 4294967295) == 512
+    }
+}
+
+fn epilogue_at(q: u64, arm: bool) -> bool needs { native } {
+    // mov sp,x29 / ldp x29,x30 / ret or leave / ret.
+    if arm {
+        packed_word(wrap_sub(q, 12)) == 12160136797866689471 &&
+            (packed_word(wrap_sub(q, 4)) & 4294967295) == 3596551104
+    } else {
+        (packed_word(wrap_sub(q, 2)) & 65535) == 50121
+    }
+}
+
+// A 16 MiB ELF cannot coexist with a 24 MiB map. Remember candidate
+// prologues and the preceding epilogues in two initially zero bitmaps
+// at 2 and 4 MiB. The last function must end exactly at EOF.
+fn elf_frames(actual: Image) -> unit needs { native, stderr } {
+    let arm = actual.machine == 183;
+    let end = wrap_add(INPUT, actual.length);
+    matches(epilogue_at(end, arm));
+    let limit = wrap_sub(end, 11);
+    set(9, INPUT + 176);
+    while cell(9) < limit {
+        let p = packed_find(cell(9), wrap_sub(limit, cell(9)), if arm { 253 } else { 85 });
+        if p == limit { break };
+        if prologue_at(p, arm) {
+            let off = wrap_sub(p, INPUT);
+            let a = wrap_add(ELF_STARTS, off / 64);
+            let b = wrap_add(ELF_ENDS, off / 64);
+            set(a, cell(a) | bit_at(off));
+            if epilogue_at(p, arm) { set(b, cell(b) | bit_at(off)) }
+        };
+        set(9, wrap_add(p, 1))
+    }
+}
+
+fn inspect_image(path: bytes, pin: bool) -> Image needs { native, fs, stdin, stderr } {
     open_input(path);
     set(8, 0);
-    set(9, 14695981039346656037);
     while cell(8) <= 16777216 {
-        // Retain the header across short reads. For ELF only the first
-        // twenty bytes are needed. Reuse the next 64 KiB as a stream buffer.
-        let p = if cell(8) >= 20 && packed_word(INPUT) == 282584257676671 {
-            INPUT + 20
-        } else { wrap_add(INPUT, cell(8)) };
-        let n = read_block(p, 65536);
+        let n = read_block(wrap_add(INPUT, cell(8)), 65536);
         if n == 0 { break };
-        let hash = fold i in range(n) with h = cell(9) {
-            wrap_mul(h ^ packed_get(wrap_add(p, i)), 1099511628211)
-        };
-        set(9, hash);
         set(8, wrap_add(cell(8), n))
     };
-    matches(cell(8) >= 20 && cell(8) <= 16777216);
+    let length = cell(8);
+    matches(length >= 20 && length <= 16777216);
+    let hash = fold i in range(length) with h = 14695981039346656037 {
+        wrap_mul(h ^ packed_get(wrap_add(INPUT, i)), 1099511628211)
+    };
+    if pin { packed_sha(INPUT, length, 304) };
     if packed_word(INPUT) == 282584257676671 {
-        let kind = packed_word(INPUT + 16) & 4294967295;
-        matches((kind & 65535) == 2);
-        Image(kind / 65536, cell(8), cell(9), 0, 0)
+        let actual = inspect_elf(length, hash);
+        elf_frames(actual);
+        actual
     } else {
         matches((packed_word(INPUT) & 4294967295) == 4277009103);
-        inspect_macho(cell(8), cell(9))
+        inspect_macho(length, hash)
     }
 }
 
 fn check_image(index: Index, actual: Image) -> unit needs { native, stderr } {
-    matches(actual.machine == index.machine && actual.hash == index.hash && actual.length == packed_word(8388608 + 16));
+    matches(actual.machine == index.machine && actual.hash == index.hash && actual.length == packed_word(MAP + 16));
     if index.machine == MACH_ARM64 {
-        matches(actual.end == index.end && actual.constants == packed_word(8388608 + 72));
+        matches(actual.end == index.end && actual.constants == packed_word(MAP + 72));
         for i in range(index.functions) {
-            let p = wrap_add(CODE, function_start(i));
-            let q = wrap_add(CODE, function_end(index, i));
-            // Fixed ARM64 frame prologue and epilogue, three words each.
-            matches((packed_word(p) & 4294967295) == 2847898621 &&
-                (packed_word(wrap_add(p, 4)) & 4294967295) == 2432697341 &&
-                (packed_word(wrap_add(p, 8)) & 4294967295) == 3507487743);
-            matches((packed_word(wrap_sub(q, 12)) & 4294967295) == 2432697279 &&
-                (packed_word(wrap_sub(q, 8)) & 4294967295) == 2831252477 &&
-                (packed_word(wrap_sub(q, 4)) & 4294967295) == 3596551104)
+            matches(prologue_at(wrap_add(CODE, function_start(i)), true) &&
+                epilogue_at(wrap_add(CODE, function_end(index, i)), true))
+        }
+    } else {
+        for i in range(index.functions) {
+            let off = wrap_sub(function_start(i), 4194304);
+            matches((cell(wrap_add(ELF_STARTS, off / 64)) & bit_at(off)) != 0);
+            if i != 0 { matches((cell(wrap_add(ELF_ENDS, off / 64)) & bit_at(off)) != 0) }
         }
     }
 }

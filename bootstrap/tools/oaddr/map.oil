@@ -2,6 +2,7 @@
 // keys separately from pointers to the variable-length records in the map.
 // Cells 1024/4096 start the two file tables, 8192/24576 the function
 // tables and 65536/131072 the LF prefix indexes. The map starts at 8 MiB.
+const MAP: u64 = 8388608;
 const MACH_ARM64: u64 = 16777228;
 const MACH_BASE: u64 = 4294967296;
 record Index(files: u64, functions: u64, points: u64, marks: u64, lines: u64, end: u64, machine: u64, hash: u64);
@@ -12,7 +13,7 @@ fn set(i: u64, v: u64) -> unit needs { native } {
 }
 
 fn fail(message: bytes) -> unit needs { native, stderr } {
-    let sent = write_error(message);
+    let _discard_best_effort_diagnostic = write_error(message);
     process_exit(2)
 }
 
@@ -38,8 +39,8 @@ fn read_block(start: u64, size: u64) -> u64 needs { native, stdin, stderr } {
 // are checked against the remaining input before advancing the cursor.
 fn load_map(path: bytes) -> unit needs { native, fs, stdin, stderr } {
     open_input(path);
-    set(0, 8388608);
-    set(1, 8388608);
+    set(0, MAP);
+    set(1, MAP);
     while cell(1) < 33554432 {
         let n = read_block(cell(1), wrap_sub(33554432, cell(1)));
         if n == 0 { break };
@@ -85,13 +86,20 @@ fn file_id(index: Index, off: u64) -> u64 needs { native } {
     wrap_sub(upper(wrap_mul(1024, 8), index.files, off), 1)
 }
 
+// Keep low-bit masks outside the SHA-256 and signing scratch. The ELF
+// frame indexes also need these before the map has been read.
+fn init_masks() -> unit needs { native } {
+    let all = fold bit in range(64) with mask = 0 {
+        set(wrap_add(512, bit), mask);
+        wrap_mul(mask, 2) | 1
+    };
+}
+
+fn bit_at(i: u64) -> u64 needs { native } { wrap_add(cell(wrap_add(512, i % 64)), 1) }
+
 // Each 64-byte source block gets the count of earlier LFs and the byte
 // after the most recent one. A partial block needs just one masked word.
 fn index_lines(base: u64, size: u64) -> unit needs { native, stderr } {
-    let all = fold bit in range(64) with mask = 0 {
-        set(wrap_add(128, bit), mask);
-        wrap_mul(mask, 2) | 1
-    };
     set(4, 0);
     set(5, 0);
     for i in range(wrap_add(size, 63) / 64) {
@@ -107,7 +115,7 @@ fn index_lines(base: u64, size: u64) -> unit needs { native, stderr } {
 }
 
 fn earlier(index: Index, off: u64) -> u64 needs { native } {
-    packed_word(wrap_add(index.lines, wrap_mul(off / 64, 8))) & cell(wrap_add(128, off % 64))
+    packed_word(wrap_add(index.lines, wrap_mul(off / 64, 8))) & cell(wrap_add(512, off % 64))
 }
 
 fn lines_before(index: Index, off: u64) -> u64 needs { native } {
@@ -133,7 +141,7 @@ fn check_location(index: Index, off: u64, width: u64) -> unit needs { native, st
     let last = wrap_sub(wrap_add(off, width), 1);
     let bits = packed_word(wrap_add(index.lines, wrap_mul(last / 64, 8)));
     valid(lines_before(index, off) == lines_before(index, last) &&
-        (bits & wrap_add(cell(wrap_add(128, last % 64)), 1)) == 0)
+        (bits & bit_at(last)) == 0)
 }
 
 fn read_files(count: u64, size: u64) -> unit needs { native, stderr } {
@@ -224,6 +232,11 @@ fn parse_map() -> Index needs { native, stderr } {
     valid(cell(0) == cell(1));
     index_lines(lines, size);
     let index = Index(files, functions, points, marks, lines, end, machine, hash);
+    // The compiler inserts a NUL between files, including empty files.
+    for i in range(wrap_sub(files, 1)) {
+        let sep = packed_word(file_row(i));
+        valid((packed_word(wrap_add(lines, wrap_mul(sep / 64, 8))) & bit_at(sep)) == 0)
+    };
     check_ranges(index, arm);
     index
 }
