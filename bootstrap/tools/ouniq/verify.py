@@ -55,6 +55,21 @@ compare(b"\n".join(rows), "-c")
 compare((b"first\nsecond\nsecond\n") * 15000, "-c")
 # Cross the seven-digit width with a single group of empty records.
 compare(b"\n" * 10000000, "-c")
+fields = (b"  a x\nb x\nb  x\nc\tx\n\td\tx\nfoo\nbar\n\n\t\n"
+          b" a b X\na c X\na c Y\n\x0bfoo z\n\x0bbar z\nx\x00 X\ny\x00 X")
+for args in [
+    ("-cf1",), ("-ds", "1"), ("-cw2",), ("-w0",), ("-f", "1", "-s1", "-cw1"),
+    ("-s1", "-f1", "-c"), ("-uf2",), ("--skip-fields", "1", "--check-chars=2"),
+    ("--skip-fields=1", "--skip-chars=1", "--check-chars", "1", "-c"),
+    ("-s+1",), ("-cf-0",), ("-w0", "-w1"), ("-s" + "9" * 100,),
+    ("-f18446744073709551615",), ("-w18446744073709551616",),
+]:
+    compare(fields, *args)
+compare((b"a value-a\n" + b"b" * 70000 + b" value-b\n") * 3, "-cf1", "-s1", "-w5")
+compare(b"x\xc3\xa9\nx\xc3\xa8\nx\xc3\xa8", "-cw2")
+for args in [("-cf",), ("-s", ""), ("-w-1",), ("--skip-chars=",),
+             ("--check-chars", "1x"), ("--skip-fields=1x",), ("-s1d",)]:
+    compare(sample, *args)
 compare(b"", "--invalid")
 compare(b"", "-q")
 compare(b"", "one", "two", "three")

@@ -1,0 +1,123 @@
+// Cell 0 holds the output fill. Cells 1..3 hold the pending group's
+// first row, its length excluding the separator, and its multiplicity.
+// Options: 4 repeated, 5 unique, 6 count, 13..14 input and output
+// argument + 1, 15 end of options. Cells 9..12 and 16 track scanning.
+fn uq_set(slot: u64, value: u64) -> unit needs { native } {
+    let saved = put_cell(slot, value);
+}
+
+fn uq_fail(message: bytes) -> unit needs { native, stderr } {
+    let written = write_error(message);
+    process_exit(1)
+}
+
+fn uq_io(operation: result, message: bytes) -> u64 needs { native } {
+    match operation {
+        ok(n) { n }
+        err(code) { fault_status(message, code, 1) }
+    }
+}
+
+fn uq_help() -> unit needs { stdout } {
+    print("Usage: ouniq [OPTION]... [--] [INPUT|- [NEW_OUTPUT|-]]");
+    print("Print the first line of each group of adjacent equal lines.");
+    print("  -c, --count       prefix each selected line with its group size");
+    print("  -d, --repeated    print only groups with multiple lines");
+    print("  -u, --unique      print only lines that occur singly");
+    print("  -f, --skip-fields=N  skip N fields before comparing");
+    print("  -s, --skip-chars=N   skip N more bytes");
+    print("  -w, --check-chars=N  compare at most N remaining bytes")
+}
+
+// Cells 19..21 hold the field skip, byte skip and comparison width.
+// Values larger than the maximum line length have the same effect as
+// the limit, but continue checking the rest of the digits for errors.
+fn uq_number(word: bytes, start: u64) -> u64 needs { native, stderr } {
+    uq_set(28, start);
+    while cell(28) < len(word) && ascii_is_space(byte_or(word, cell(28), 0)) {
+        uq_set(28, wrap_add(cell(28), 1))
+    };
+    let sign = byte_or(word, cell(28), 0);
+    let first = if sign == 43 || sign == 45 { wrap_add(cell(28), 1) } else { cell(28) };
+    if first >= len(word) { uq_fail("ouniq: expected a decimal number\n") };
+    let value = fold j in range(wrap_sub(len(word), first)) with n = 0 {
+        let digit = byte_or(word, wrap_add(first, j), 0);
+        if !ascii_is_digit(digit) { uq_fail("ouniq: invalid decimal number\n") };
+        let next = wrap_add(wrap_mul(n, 10), wrap_sub(digit, 48));
+        if next > 15728640 { 15728640 } else { next }
+    };
+    if sign == 45 && value != 0 { uq_fail("ouniq: negative number\n") };
+    value
+}
+
+fn uq_parameter(slot: u64, word: bytes, start: u64) -> unit needs { native, args, stderr } {
+    if start > len(word) {
+        let next = cell(22);
+        if next >= argc() { uq_fail("ouniq: missing option argument\n") };
+        uq_set(slot, uq_number(arg(next), 0));
+        uq_set(22, wrap_add(next, 1))
+    } else {
+        uq_set(slot, uq_number(word, start))
+    };
+    uq_set(27, 1)
+}
+
+fn uq_named(word: bytes, name: bytes, slot: u64) -> bool needs { native, args, stderr } {
+    let n = len(name);
+    if equal(word, name) || (byte_or(word, n, 0) == 61 &&
+        fold j in range(n) with same = true { same && byte_or(word, j, 0) == byte_or(name, j, 0) }) {
+        uq_parameter(slot, word, wrap_add(n, 1));
+        true
+    } else {
+        false
+    }
+}
+
+fn uq_flag(c: u64, word: bytes) -> unit needs { native, stdout, stderr } {
+    if c == 100 || equal(word, "--repeated") { uq_set(4, 1) } else {
+    if c == 117 || equal(word, "--unique") { uq_set(5, 1) } else {
+    if c == 99 || equal(word, "--count") { uq_set(6, 1) } else {
+    if equal(word, "--help") { uq_help(); process_exit(0) } else {
+        uq_fail("ouniq: unknown option\n")
+    } } } }
+}
+
+// An option taking a number consumes the rest of its cluster or the
+// next argument. Cell 22 tracks the next argument, 29 the next flag.
+fn uq_cluster(word: bytes) -> unit needs { native, args, stdout, stderr } {
+    uq_set(29, 1);
+    while cell(29) < len(word) {
+        let c = byte_or(word, cell(29), 0);
+        let next = wrap_add(cell(29), 1);
+        if c == 102 || c == 115 || c == 119 {
+            let slot = if c == 102 { 19 } else { if c == 115 { 20 } else { 21 } };
+            uq_parameter(slot, word, if next < len(word) { next } else { wrap_add(next, 1) });
+            uq_set(29, len(word))
+        } else {
+            uq_flag(c, "");
+            uq_set(29, next)
+        }
+    }
+}
+
+fn uq_options() -> unit needs { native, args, stdout, stderr } {
+    uq_set(21, 15728640);
+    while cell(22) < argc() {
+        let i = cell(22);
+        let word = arg(i);
+        uq_set(22, wrap_add(i, 1));
+        if cell(15) != 0 || byte_or(word, 0, 0) != 45 || equal(word, "-") {
+            if cell(14) != 0 { uq_fail("ouniq: too many file operands\n") };
+            uq_set(if cell(13) == 0 { 13 } else { 14 }, wrap_add(i, 1))
+        } else {
+            if equal(word, "--") { uq_set(15, 1) } else {
+                if byte_or(word, 1, 0) != 45 {
+                    uq_cluster(word)
+                } else {
+                    if !uq_named(word, "--skip-fields", 19) && !uq_named(word, "--skip-chars", 20) &&
+                       !uq_named(word, "--check-chars", 21) { uq_flag(0, word) }
+                }
+            }
+        }
+    }
+}

@@ -30,7 +30,17 @@ symlinks are never replaced. Shell redirection can supply an open file.
   counter saturates at 2⁶⁴ − 1.
 * `-d`, `--repeated` select groups of two or more lines.
 * `-u`, `--unique` select singleton groups. Combining `-du` selects none.
+* `-f N`, `--skip-fields=N` skip N fields. Each consists of any leading
+  spaces and tabs followed by a run of bytes other than space and tab.
+* `-s N`, `--skip-chars=N` skip N bytes after any skipped fields.
+* `-w N`, `--check-chars=N` compare at most N bytes after both skips.
+  With `-w0`, all lines have the same empty comparison key.
 * `--help` prints a summary.
+
+The comparison options leave output bytes intact. For example, `-cf1 -w3`
+merges `a abc` and `b abd` since both keys begin with a space and `ab`.
+Numeric arguments are nonnegative decimal integers. Short options can
+be combined, with a numeric option last in its cluster.
 
 ## Limits
 
