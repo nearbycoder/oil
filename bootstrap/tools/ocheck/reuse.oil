@@ -18,6 +18,7 @@ const REPORT_END: u64 = REPORT + 256;
 const OLD_LENGTH: u64 = 20000;
 const OLD_SLOTS: u64 = 20001;
 const OLD_COUNT: u64 = 20002;
+const SPLICE: u64 = 20003;
 const OLD_TEXT: u64 = 21000 * 8;
 const TEXT_SHIFT: u64 = OLD_TEXT - 10000;
 // One token per byte, EOF and at most 8976 builtin names.
@@ -31,9 +32,7 @@ fn cached_row(id: u64) -> u64 {
     wrap_add(OLD_ROWS, wrap_mul(id, 7))
 }
 
-fn same_source(start: u64, end: u64) -> bool needs { native } {
-    let n = wrap_sub(end, start);
-    let old = wrap_add(start, TEXT_SHIFT);
+fn same_bytes(start: u64, old: u64, n: u64) -> bool needs { native } {
     if n < 8 {
         fold i in range(n) with yes = true {
             yes && packed_get(wrap_add(start, i)) == packed_get(wrap_add(old, i))
@@ -49,11 +48,15 @@ fn same_source(start: u64, end: u64) -> bool needs { native } {
     }
 }
 
+fn same_source(start: u64, end: u64) -> bool needs { native } {
+    same_bytes(start, wrap_add(start, TEXT_SHIFT), wrap_sub(end, start))
+}
+
 fn arithmetic(c: u64) -> bool {
     c == 43 || c == 45 || c == 42 || c == 47 || c == 37 || c == 38 || c == 124 || c == 94
 }
 
-// A modified body must retain every token boundary and kind. Only
+// With equal token counts, retain every token boundary and kind. Only
 // literals, single-byte arithmetic operators and trivia can change.
 // In particular every identifier, including every call target, is exact.
 fn compatible_token(t: u64) -> bool needs { native } {
@@ -89,14 +92,103 @@ fn compatible_row(row: u64) -> bool needs { native } {
     }
 }
 
+// A change in token count may move every declaration after one edited
+// body. Locate the first changed byte without assuming source order in
+// the cache (forward calls can reorder registrations).
+fn first_difference() -> u64 needs { native } {
+    let length = if cell(3) < cell(OLD_LENGTH) { cell(3) } else { cell(OLD_LENGTH) };
+    let end = add(9999, length);
+    set(SPLICE, 10000);
+    while add(cell(SPLICE), 8) <= end &&
+        packed_word(cell(SPLICE)) == packed_word(add(cell(SPLICE), TEXT_SHIFT)) {
+        set(SPLICE, add(cell(SPLICE), 8))
+    };
+    while cell(SPLICE) < end && packed_get(cell(SPLICE)) == packed_get(add(cell(SPLICE), TEXT_SHIFT)) {
+        inc(SPLICE)
+    };
+    cell(SPLICE)
+}
+
+fn numeric_token(entry: u64, shift: u64) -> bool needs { native } {
+    let tag = entry & 67108863;
+    tag / 8388608 == 2 || (tag == 33554433 && arithmetic(packed_get(add(entry / 67108864, shift))))
+}
+
+// Match a single run of decimal literals and arithmetic operators.
+// Require a token boundary on each side. Merely comparing the raw diff
+// would miss e.g. a digit appended to a name or a slash opening a comment.
+fn numeric_splice(row: u64, diff: u64) -> bool needs { native } {
+    let open = getn(row, 1);
+    let close = sub(getn(row, 2), 1);
+    set(SPLICE, add(open, 1));
+    while cell(SPLICE) < close && cell(SPLICE) < cell(4) {
+        let t = cell(SPLICE);
+        if cell(token(t)) != getn(OLD_TOKENS, t) || add(pos(t), size(t)) > diff { break };
+        inc(SPLICE)
+    };
+    let first = cell(SPLICE);
+    while cell(SPLICE) < close && numeric_token(getn(OLD_TOKENS, cell(SPLICE)), TEXT_SHIFT) { inc(SPLICE) };
+    let old = cell(SPLICE);
+    let before = getn(OLD_TOKENS, old);
+    set(SPLICE, first);
+    while cell(SPLICE) < cell(4) && numeric_token(cell(token(cell(SPLICE))), 0) { inc(SPLICE) };
+    let next = cell(SPLICE);
+    let after = cell(token(next));
+    // Inserting or removing a whole run must not join a name to a
+    // parenthesis or change a call edge. Also exclude local range bounds.
+    let anchored = (old != first && next != first) || numeric_token(cell(token(sub(first, 1))), 0) ||
+        is_at(next, "}") || is_at(next, ";");
+    let remaining = sub(add(9999, cell(3)), pos(next));
+    anchored && !is_at(next, ".") && !is_at(next, "]") &&
+        sub(cell(OLD_SLOTS), old) == sub(cell(4), next) &&
+        (before & 67108863) == (after & 67108863) &&
+        sub(add(9999, cell(OLD_LENGTH)), before / 67108864) == remaining &&
+        same_bytes(pos(next), add(before / 67108864, TEXT_SHIFT), remaining)
+}
+
+fn relocate_program() -> bool needs { native } {
+    let diff = first_difference();
+    let edited = fold i in range(cell(OLD_COUNT)) with found = 0 {
+        let row = cached_row(add(cell(29), i));
+        let open = getn(OLD_TOKENS, getn(row, 1)) / 67108864;
+        let close = getn(OLD_TOKENS, sub(getn(row, 2), 1)) / 67108864;
+        if open < diff && diff <= close { row } else { found }
+    };
+    if edited == 0 || !numeric_splice(edited, diff) { false } else {
+        // Only mutate rows after preflight. The suffix is byte-identical
+        // and begins at the same lexical boundary. Shift token indices
+        // with wrapping arithmetic so shrinking and growing are symmetric.
+        let boundary = getn(edited, 2);
+        let delta = wrap_sub(cell(4), cell(OLD_SLOTS));
+        for i in range(cell(OLD_COUNT)) {
+            let row = cached_row(add(cell(29), i));
+            if cell(row) >= boundary {
+                set(row, wrap_add(cell(row), delta));
+                put(row, 1, wrap_add(getn(row, 1), delta));
+                let slots = getn(row, 5);
+                // Bits 16..47 refer to the first token of a forwarding
+                // body. No returned views are possible in a scalar cache.
+                if slots >= 65536 { put(row, 5, wrap_add(slots, wrap_mul(delta, 65536))) }
+            };
+            if getn(row, 2) >= boundary { put(row, 2, wrap_add(getn(row, 2), delta)) };
+            put(row, 6, if row == edited { 1 } else { 0 })
+        };
+        true
+    }
+}
+
 fn compatible_program() -> bool needs { native } {
     let first = cursor();
-    cell(OLD_LENGTH) == cell(3) && cell(OLD_SLOTS) == cell(4) &&
-        cell(97) == 0 && cell(119) == 0 && first == add(cell(29), 1) &&
-        cell(token(first)) == getn(OLD_TOKENS, first) && same_source(10000, pos(first)) &&
-        fold i in range(cell(OLD_COUNT)) with yes = true {
-            yes && compatible_row(cached_row(add(cell(29), i)))
-        }
+    if cell(OLD_LENGTH) == 0 || cell(97) != 0 || cell(119) != 0 || first != add(cell(29), 1) {
+        false
+    } else { if cell(OLD_SLOTS) != cell(4) {
+        relocate_program()
+    } else {
+        cell(OLD_LENGTH) == cell(3) && cell(token(first)) == getn(OLD_TOKENS, first) &&
+            same_source(10000, pos(first)) && fold i in range(cell(OLD_COUNT)) with yes = true {
+                yes && compatible_row(cached_row(add(cell(29), i)))
+            }
+    } }
 }
 
 // Only successful scalar signatures can be replayed. Parameters are
@@ -201,8 +293,8 @@ fn remember_program() -> unit needs { native } {
     if cell(RETRY) != 0 && (!eligible || sub(cell(6), cell(29)) != cell(OLD_COUNT)) { restart_check() };
     if eligible {
         let text = packed_copy(OLD_TEXT, 10000, sub(cell(3), 1));
-        // Preflight proved every packed token unchanged on a warm path.
-        if cell(RETRY) == 0 {
+        // After relocation later tokens have new indices and positions.
+        if cell(RETRY) == 0 || cell(OLD_SLOTS) != cell(4) {
             let first = add(cell(29), 1);
             let count = sub(cell(4), cell(29));
             let tokens = packed_copy(mul(add(OLD_TOKENS, first), 8), mul(token(first), 8), mul(count, 8));

@@ -101,6 +101,7 @@ class LayoutTests(unittest.TestCase):
             mutate(stream, "wrap_mul(4145000, 8)", "wrap_mul(4130600, 8)", "zero source.*overlaps response")
             mutate(stream, "wrap_mul(4130200, 8), 1024", "wrap_mul(4130201, 8), 1024", "clear_request")
             mutate(stream, "size > 65536", "size > 121073", "retry length.*overlaps request")
+            mutate(reuse, "= 20003;", "= 20002;", "SPLICE.*overlaps")
             mutate(reuse, "21000 * 8", "21000 * 1", "OLD_TEXT")
             mutate(reuse, "21000 * 8", "22000 * 8", "cached tokens.*overlaps cached text")
             mutate(reuse, "= 110000;", "= 95000;", "cached declarations.*overlaps cached tokens")

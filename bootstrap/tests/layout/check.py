@@ -223,7 +223,7 @@ def stream(c, root):
     other = m.cells("non-scalar flag", reuse.constant("NONSCALAR"))
     require(reused.start == retry.end and other.start == reused.end, "ocheck RETRY clear must cover 3 cells")
     require(reuse.constant("BODY_ROOT") == c.root, "ocheck: stale body frame root")
-    for name in ("OLD_LENGTH", "OLD_SLOTS", "OLD_COUNT"):
+    for name in ("OLD_LENGTH", "OLD_SLOTS", "OLD_COUNT", "SPLICE"):
         m.cells(name, reuse.constant(name))
     old = reuse.constant("OLD_TEXT", r"\s*\*\s*8") * CELL
     m.packed("cached text", old, frame)

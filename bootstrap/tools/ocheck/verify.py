@@ -269,6 +269,99 @@ def edit_cases(x64):
         (large.replace(b"{750/2}", b"{750/0}"), None), (large, 0), (large, 1501),
     ]
 
+    yield from token_count_edits(x64)
+
+
+def token_count_edits(x64):
+    """Change one arithmetic run. Count real skips and check every reply against a fresh seed."""
+    main = b"fn main()->unit{let n=left(side(7));}"
+    left = b"fn left(x:u64)->u64{x/2}"
+    side = b"fn side(x:u64)->u64{x/9}"
+    for base in (left + side + main, main + left + side):
+        grown = base.replace(b"x/2", b"x/2+1")
+        same_size = base.replace(b"x/2", b"x/2  ")
+        yield from [
+            (base, 0), (grown, 2), (grown, 3),
+            (grown.replace(b"/9", b"/8"), 2), (grown, 2),
+            (same_size, 2), (grown, 2), (base, 2),
+            (base.replace(b"x/2", b"x"), 2), (base, 2),
+            (base.replace(b"x/2", b"x/2+ // a } is trivia\n1"), 2),
+            (base, 2), (base.replace(b"x/9", b"x/9+2"), 2),
+            (base, 2), (base.replace(b"7", b"7+3"), 2), (base, 2),
+            (base.replace(b"x/9", b"x/9/0"), None), (grown, 0),
+            (base, 2), (base.replace(b"x/2", b"x/2+"), None), (base, 0),
+        ]
+
+    # Moving a descriptor's forwarding tag matters when a later edit
+    # checks its caller. Gaining or losing the tag requires a full retry.
+    wrapper = (b"fn calc(x:u64,y:u64)->u64{wrap_add(x,y)}"
+               b"fn main()->unit{let a=calc(1,2);}")
+    grown = left.replace(b"x/2", b"x/2+1") + wrapper
+    yield from [
+        (left + wrapper, 0), (grown, 2), (grown.replace(b"1,2", b"1,5"), 2),
+        (grown, 2), (left + wrapper, 2), (left + wrapper.replace(b"1,2", b"1,5"), 2),
+        (left + wrapper, 2), (left + wrapper.replace(b"(x,y)", b"(x,y)/2"), 0),
+        (left + wrapper, 0), (left + wrapper, 3),
+    ]
+
+    # Shrinking or growing a prefix can change literal padding only on
+    # x64. Relocated range descriptors still constrain edited callers.
+    text = b'fn val()->u64{1}fn text()->bytes{"a\\n"}fn main()->unit{let s=text();}'
+    bound = left + b"fn f(n:u64[1..=9])->u64{9/n}fn main()->unit{let x=f(8);}"
+    moved = bound.replace(b"x/2", b"x/2+1")
+    yield from [
+        (text, 0), (text.replace(b"{1}", b"{0+4}"), 1 if x64 else 2),
+        (text, 1 if x64 else 2), (text, 3),
+        (bound, 0), (moved, 2), (moved.replace(b"f(8)", b"f(8+1)"), 2),
+        (moved, 2), (moved.replace(b"f(8)", b"f(8+2)"), None), (moved, 0),
+        (moved.replace(b"=9", b"=10"), 0), (bound, 0),
+    ]
+
+    # Headers, ranges, call edges, non-arithmetic syntax, a changed name
+    # formed by appending a digit and two disjoint edits must stay cold.
+    base = left + side + main
+    local = left + b"fn main()->unit{let n:i64[1..=5]=2;}"
+    names = b"fn pick(x:u64,x1:u64)->u64{x}fn main()->unit{let n=pick(1,2);}"
+    prefix = b"const N:u64=9;" + base
+    for before, after in [
+        (base, base.replace(b"x/2", b"x/(2+1)")),
+        (base, base.replace(b"x/2", b"side(x)/2")),
+        (base, base.replace(b"x/2", b"x/2+1").replace(b"x/9", b"x/8")),
+        (base, base.replace(b"x/2", b"x/2+1").replace(b"left(side", b"side(side")),
+        (base, base.replace(b"x/2", b"x/2+1").replace(b"fn side", b"fn  side")),
+        (base, base.replace(b"side(x:u64", b"side(x:u64[0..=9]")),
+        (base, base.replace(b"unit{", b"unit needs{stdout}{")),
+        (base, base.replace(b"let n=", b"let n=some(").replace(b"));", b")));")),
+        (local, local.replace(b"[1", b"[-1")),
+        (names, names.replace(b"{x}", b"{x1/2}")),
+        (prefix, prefix.replace(b"x/2", b"x/2+1")),
+    ]:
+        yield from [(before, 0), (after, 0)]
+
+    # A comment can hide more than the changed run. A failed attempt
+    # must never leak an earlier success or disturb the next frame.
+    commented = left + b"// move\n" + side + main
+    stale = commented.replace(b"x/2}", b"x//2}")
+    yield from [(commented, 0), (stale, None), (commented, 0)]
+    order = b"fn main()->unit{let a=6/2;let b=later();}fn later()->u64{8/2}"
+    bad = order.replace(b"6/2", b"6/2/0")
+    yield from [(order, 0), (bad, None), (order, 0)]
+
+    # Only one row changes each round. Repeatedly move row boundaries
+    # through old edit sites and alternate positive and negative deltas.
+    rng = random.Random(5134)
+    parts = [f"fn f{i}()->u64{{{i}/2}}".encode() for i in range(17)]
+    yield b"".join(parts) + TINY, 0
+    for _ in range(64):
+        i = rng.randrange(len(parts))
+        parts[i] = (parts[i].replace(b"/2}", b"/2+1}") if parts[i].endswith(b"/2}")
+                    else parts[i].replace(b"/2+1}", b"/2}"))
+        yield b"".join(parts) + TINY, 17
+
+    small = (left + side + main).rjust(65534)
+    limit = small.replace(b"x/2", b"x/2+1")
+    yield from [(small, 0), (limit, 2), (limit, 3), (small, 2), (small, 3)]
+
 
 def verify_edits(label, app, seed):
     x64 = struct.unpack_from("<H", Path(app[-1]).read_bytes(), 18)[0] == 62  # ELF e_machine
@@ -336,6 +429,14 @@ def verify(folder, app, seed):
     for line, feature in [(first, "imports"), (second, "models")]:
         issue = json.loads(line)["diagnostics"][0]
         assert issue["message"] == "ocheck does not support " + feature and issue["byte"] == 0
+
+    # A rejected import or model between two eligible snapshots clears
+    # the cache. The exact same document after the error must start cold.
+    for source, expected in zip(blocked, (first, second), strict=True):
+        data = b"".join(frame(s) for s in (TINY, TINY, source, TINY))
+        replies = execute([*app, "--stats", label], data)
+        hit = oracle[TINY].replace(b'"reused":0', b'"reused":1')
+        assert not replies.stderr and replies.stdout == oracle[TINY] + hit + expected + oracle[TINY]
 
     # Wait for each response without closing stdin. Split headers and
     # bodies across writes to exercise a long-lived, interactive client.
