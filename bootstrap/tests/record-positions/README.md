@@ -3,8 +3,8 @@
 With `--strict-borrows`, the [Linux compiler](../../oil.oil) preserves
 exact unsigned workspace positions stored in fields of immutable concrete
 and generic records. In `payload.record-15` from the
-[ownership probes](../ownership-probes/), storing `15` in `Item(15)` and
-projecting `item.pos` into `poke(item.pos)` while `buf` borrows bytes
+[ownership probes](../ownership-probes/), constructing `Item(data: buf, pos: 15)` and
+projecting `item.pos` into `poke(item.pos)` while a loan covers bytes
 `[14, 18)` mutates the borrowed view from `OPQR` to `O!QR` in ordinary
 mode. Strict checking now rejects that write at `poke`, byte 640, while
 keeping the adjacent control `payload.record-18` (`OPQR` -> `OPQR`)

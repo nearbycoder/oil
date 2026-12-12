@@ -14,9 +14,9 @@ programs printed by `--emit`.
 | `transfer.capture-1` | `capture_end` at 561 | Committing [cell 1](../capture-loans/) replaces bytes 14 and 15 with zeros. |
 | `transfer.capture-2` | `capture_end` at 561 | [Cell 2](../capture-edge/) replaces bytes 16 and 17 with `!` and zero. |
 | `indirect.deferred-15` | `run` at 612 | The [first handler](../deferred-loans/) writes to byte 15 when the plan runs. |
-| `payload.record-15` | `poke` at 640 | A record field supplies the destination. |
+| `payload.record-15` | `poke` at 640 | A [record field](../record-positions/) supplies the destination. |
 | `payload.enum-15` | `poke` at 754 | A [pure wrapper](../wrapped-loans/) returns a slice in an enum. |
-| `payload.guard-15` | `poke` at 655 | The guard writes to the position in its enum payload. |
+| `payload.guard-15` | `poke` at 655 | The [guard](../guard-loans/) writes to the position in its enum payload. |
 | `slice.result-overlap` | `edit` at 738 | A [result carries a separate descriptor](../pair-spans/) for the same bytes. |
 
 At `4dc90aff`, both Linux compilers accepted **22 programs under
