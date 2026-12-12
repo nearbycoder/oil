@@ -105,8 +105,26 @@ fn regex_push(id: u64) -> unit needs { native } {
     }
 }
 
+fn regex_range_matches(lo: u64, hi: u64, c: u64) -> bool needs { native } {
+    if lo <= c && c <= hi { true } else {
+        let folded = regex_fold(c);
+        (lo <= folded && folded <= hi) ||
+            (cell(15) == 1 && c >= 97 && c <= 122 && lo <= wrap_sub(c, 32) && wrap_sub(c, 32) <= hi)
+    }
+}
+
+fn regex_class_matches(value: u64, c: u64) -> bool needs { native } {
+    let start = wrap_add(1273800, value / 8192);
+    fold i in range(value & 8191) with found = false {
+        let pair = cell(wrap_add(start, i));
+        found || regex_range_matches(pair / 2097152, pair & 2097151, c)
+    }
+}
+
 fn regex_accepts(op: u64, value: u64, c: u64) -> bool needs { native } {
-    if op == 1 { regex_fold(c) == regex_fold(value) } else { op == 2 && c != 10 }
+    if op == 7 || op == 8 { regex_class_matches(value, c) != (op == 8) } else {
+        if op == 1 { regex_fold(c) == regex_fold(value) } else { op == 2 && c != 10 }
+    }
 }
 
 fn regex_assert(op: u64, base: u64, size: u64, pos: u64) -> bool needs { native } {
@@ -201,6 +219,39 @@ fn regex_take() -> u64 needs { native } {
     c
 }
 
+fn regex_class_item() -> u64 needs { native } {
+    let c = regex_take();
+    if c == 92 {
+        let escaped = regex_take();
+        if regex_word(escaped) && escaped != 95 { regex_set(101, 2) };
+        escaped
+    } else { c }
+}
+
+// Store inclusive low and high scalars in one 42-bit range entry.
+// A closing bracket is literal when it opens the class body.
+fn regex_class() -> u64 needs { native } {
+    let negative = regex_peek() == 94;
+    if negative { let caret = regex_take(); };
+    let first = cell(106);
+    while cell(101) == 0 && (cell(106) == first || regex_peek() != 93) {
+        let low = regex_class_item();
+        let high = if regex_peek() == 45 && regex_raw(wrap_add(cell(105), 1)) != 93 {
+            let dash = regex_take();
+            regex_class_item()
+        } else { low };
+        if high < low || cell(106) >= 8191 {
+            regex_set(101, 2)
+        } else {
+            regex_set(wrap_add(1273800, cell(106)), wrap_mul(low, 2097152) | high);
+            regex_set(106, wrap_add(cell(106), 1))
+        }
+    };
+    let close = regex_take();
+    let ranges = wrap_mul(first, 8192) | wrap_sub(cell(106), first);
+    regex_emit(if negative { 8 } else { 7 }, ranges, 0, 0)
+}
+
 fn regex_atom(c: u64) -> u64 needs { native } {
     if c == 46 { regex_emit(2, 0, 0, 0) } else {
         if c == 94 { regex_emit(3, 0, 0, 0) } else {
@@ -253,6 +304,7 @@ fn regex_compile() -> unit needs { native } {
     regex_set(103, 0);
     regex_set(104, 0);
     regex_set(105, 0);
+    regex_set(106, 0);
     regex_set(115, 0);
     let plain = fold i in range(cell(102)) with literal = true {
         let c = regex_raw(i);
@@ -264,7 +316,8 @@ fn regex_compile() -> unit needs { native } {
         regex_set(104, head);
         regex_set(109, head);
         while cell(105) < cell(102) && cell(101) == 0 {
-            let atom = regex_atom(regex_take());
+            let c = regex_take();
+            let atom = if c == 91 { regex_class() } else { regex_atom(c) };
             let part = regex_quantify(regex_fragment(atom, atom));
             regex_link(cell(109), part & 8191);
             regex_set(109, part / 8192)
