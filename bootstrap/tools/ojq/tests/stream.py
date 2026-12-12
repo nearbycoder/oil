@@ -113,6 +113,16 @@ def verify(executable, runner):
         ]:
             compare(["--stream-errors", "-ce", "."], data)
 
+        for data in [
+            b'[NaN,nan,-NAN,+NaN,nan000,sNaN,Snan,sNaN0]',
+            b'{"n":+Infinity,"m":-inf,"z":INFINITY,"x":-infinity}',
+            b'[-0,-.0,1.,.5,+2,01,1.e1,1.0000e+1,0e3,0e0]',
+            b'1e400 1E-4000 -1.23e+25 123456789012345678901234567890',
+            b'[nan123]', b'[NaN1]', b'Infinity0', b'{"v":-InfX}',
+        ]:
+            compare(["--stream-errors", "-c", "."], data)
+            compare(["--seq", "-c", "."], b"\x1e" + data + b"\n")
+
     print(f"{executable.name}: {count} streaming comparisons passed")
 
 

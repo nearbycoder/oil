@@ -240,7 +240,7 @@ fn js_bare() -> u64 needs { native, stdin } {
     let word = j_end_text(start);
     let node = if j_is(word, "null") { 24 } else {
         if j_is(word, "true") { 26 } else {
-            if j_is(word, "false") { 25 } else { jb_number(word) }
+            if j_is(word, "false") { 25 } else { jb_special_number(word) }
         }
     };
     if node == 0 {
