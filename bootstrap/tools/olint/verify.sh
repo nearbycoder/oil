@@ -23,3 +23,4 @@ for cpu in "$host" "$other"; do
     fi
 done
 python3 -B tools/olint/tests/check.py "$d" "$d/$host" "$emulator" "$d/$other"
+python3 -B tools/olint/tests/corpus.py "$d/compiler" "$d/$host" "$emulator" "$d/$other" "${sources[@]}"
