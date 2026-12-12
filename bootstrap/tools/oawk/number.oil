@@ -390,3 +390,183 @@ fn an_parse(first: u64, length: u64) -> u64 needs { native } {
         }
     }
 }
+
+// Exact decimal expansion of a binary fraction for printf. Multiplying
+// m*2^-k by 10^k leaves the integer m*5^k. Decimal limbs use base 10^9,
+// then individual digits are stored least significant first.
+fn an_decimal_mul(factor: u64) -> unit needs { native } {
+    let size = cell(3401500);
+    let high = fold i in range(size) with carry = 0 {
+        let at = wrap_add(3401501, i);
+        let x = wrap_add(wrap_mul(cell(at), factor), carry);
+        an_set(at, x % 1000000000);
+        x / 1000000000
+    };
+    if high != 0 {
+        an_set(wrap_add(3401501, size), high);
+        an_set(3401500, wrap_add(size, 1))
+    }
+}
+
+fn an_zero_digits() -> unit needs { native } {
+    an_set(3400010, 1);
+    an_set(3400011, 0);
+    an_set(3402000, 0)
+}
+
+fn an_expand(mag: u64) -> unit needs { native } {
+    if mag == 0 { an_zero_digits() } else {
+        let e = an_exponent(mag);
+        let mantissa = an_significand(mag);
+        let places = sat_sub(3123, e);
+        let zeros = trailing_zeros(mantissa);
+        let removed = if zeros < places { zeros } else { places };
+        let m = an_right(mantissa, removed);
+        an_set(3401500, if m < 1000000000 { 1 } else { 2 });
+        an_set(3401501, m % 1000000000);
+        an_set(3401502, m / 1000000000);
+        let scale = wrap_sub(places, removed);
+        an_set(3400011, scale);
+        if scale != 0 {
+            for i in range(scale / 12) { an_decimal_mul(244140625) };
+            let factor = fold j in range(scale % 12) with f = 1 { wrap_mul(f, 5) };
+            if factor != 1 { an_decimal_mul(factor) }
+        } else {
+            let bits = sat_sub(e, 3123);
+            for i in range(bits / 29) { an_decimal_mul(536870912) };
+            if bits % 29 != 0 { an_decimal_mul(an_two(bits % 29)) }
+        };
+        for i in range(cell(3401500)) {
+            let base = wrap_mul(i, 9);
+            let rest = fold j in range(9) with word = cell(wrap_add(3401501, i)) {
+                let k = wrap_add(base, j);
+                an_set(wrap_add(3402000, k), word % 10);
+                if word != 0 { an_set(3400010, wrap_add(k, 1)) };
+                word / 10
+            };
+        }
+    }
+}
+
+fn an_dec_digit(i: u64) -> u64 needs { native } {
+    if i < cell(3400010) { cell(wrap_add(3402000, i)) } else { 0 }
+}
+
+fn an_round(cut: u64) -> unit needs { native } {
+    if cut > cell(3400010) { an_zero_digits() } else {
+        if cut > 0 {
+            let top = an_dec_digit(wrap_sub(cut, 1));
+            let tail = fold i in range(cut) with extra = false {
+                let nonzero = i < wrap_sub(cut, 1) && an_dec_digit(i) != 0;
+                an_set(wrap_add(3402000, i), 0);
+                extra || nonzero
+            };
+            if top > 5 || (top == 5 && (tail || an_dec_digit(cut) % 2 != 0)) {
+                an_set(3400012, cut);
+                while an_dec_digit(cell(3400012)) == 9 {
+                    an_set(wrap_add(3402000, cell(3400012)), 0);
+                    an_set(3400012, wrap_add(cell(3400012), 1))
+                };
+                let i = cell(3400012);
+                an_set(wrap_add(3402000, i), wrap_add(an_dec_digit(i), 1));
+                if i == cell(3400010) { an_set(3400010, wrap_add(i, 1)) }
+            } else {
+                if cut == cell(3400010) { an_zero_digits() }
+            }
+        }
+    }
+}
+
+fn an_emit(c: u64) -> unit needs { native } {
+    an_set(cell(3400013), c);
+    an_set(3400013, wrap_add(cell(3400013), 1))
+}
+fn an_emit_digit(i: u64) -> unit needs { native } {
+    an_emit(wrap_add(48, an_dec_digit(i)))
+}
+fn an_fraction(point: u64, places: u64) -> unit needs { native } {
+    if places > 0 {
+        an_emit(46);
+        for i in range(places) {
+            if point > i { an_emit_digit(wrap_sub(point, wrap_add(i, 1))) } else { an_emit(48) }
+        }
+    }
+}
+fn an_integer_digits(precision: u64) -> unit needs { native } {
+    let n = cell(3400010);
+    let scale = cell(3400011);
+    let whole = if n > scale { wrap_sub(n, scale) } else { 0 };
+    for i in range(sat_sub(precision, whole)) { an_emit(48) };
+    for i in range(whole) { an_emit_digit(wrap_sub(n, wrap_add(i, 1))) }
+}
+fn an_exponential(places: u64, upper: bool) -> unit needs { native } {
+    let top = wrap_sub(cell(3400010), 1);
+    let scale = cell(3400011);
+    an_emit_digit(top);
+    an_fraction(top, places);
+    an_emit(if upper { 69 } else { 101 });
+    an_emit(if top < scale { 45 } else { 43 });
+    let power = if top < scale { wrap_sub(scale, top) } else { wrap_sub(top, scale) };
+    if power >= 100 { an_emit(wrap_add(48, power / 100)) };
+    an_emit(wrap_add(48, (power / 10) % 10));
+    an_emit(wrap_add(48, power % 10))
+}
+fn an_general(precision: u64, upper: bool) -> unit needs { native } {
+    let sig = if precision == 0 { 1 } else { precision };
+    an_round(sat_sub(cell(3400010), sig));
+    let top = wrap_sub(cell(3400010), 1);
+    let scale = cell(3400011);
+    an_set(3400012, 0);
+    while cell(3400012) < top && an_dec_digit(cell(3400012)) == 0 {
+        an_set(3400012, wrap_add(cell(3400012), 1))
+    };
+    let first = cell(3400012);
+    if wrap_add(top, 4) < scale || top >= wrap_add(scale, sig) {
+        an_exponential(wrap_sub(top, first), upper)
+    } else {
+        an_integer_digits(1);
+        an_fraction(scale, sat_sub(scale, first))
+    }
+}
+
+// No padding except precision. The caller provides 384 writable cells,
+// sufficient for the sign, 309 whole digits, point and 18 decimal places.
+fn an_render(v: u64, first: u64, kind: u64, precision: u64) -> u64 needs { native } {
+    an_set(3400000, 0);
+    let integer = kind == 100 || kind == 105;
+    let fixed = kind == 102 || kind == 70;
+    let scientific = kind == 101 || kind == 69;
+    if first > 4193920 || (first < 3410000 && wrap_add(first, 384) > 3400000) { an_bad(4) } else {
+        if precision > 18 || (!integer && !fixed && !scientific && kind != 103 && kind != 71) {
+            an_bad(3)
+        } else {
+            if an_abs(v) >= an_infinity() { an_bad(2) } else {
+                an_set(3400013, first);
+                let x = if integer { an_int(v) } else { v };
+                let mag = an_abs(x);
+                if an_negative(x) && (!integer || mag != 0) { an_emit(45) };
+                an_expand(mag);
+                if integer {
+                    if an_abs(v) != 0 || precision > 0 { an_integer_digits(precision) }
+                } else {
+                    if fixed {
+                        an_round(sat_sub(cell(3400011), precision));
+                        an_integer_digits(1);
+                        an_fraction(cell(3400011), precision)
+                    } else {
+                        if scientific {
+                            an_round(sat_sub(cell(3400010), wrap_add(precision, 1)));
+                            an_exponential(precision, kind == 69)
+                        } else { an_general(precision, kind == 71) }
+                    }
+                };
+                wrap_sub(cell(3400013), first)
+            }
+        }
+    }
+}
+
+fn an_format(v: u64, first: u64) -> u64 needs { native } {
+    if v == an_int(v) { an_render(v, first, 100, 1) }
+    else { an_render(v, first, 103, 6) }
+}

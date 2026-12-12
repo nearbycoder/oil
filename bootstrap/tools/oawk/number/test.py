@@ -121,3 +121,39 @@ fn an_strnum_as_number()->u64 needs {native} {
 }
 """
 build("parse", parsing(), parse_helpers)
+
+
+def formatting():
+    corpus = ["0", "-0", "-0.125", "0.000099999995", "0.0001", "0.00001", "9.999999",
+              "9.999995", "999999.7", "-2.675", "12.015625", "5e-324", "1e-100",
+              "0.3333333333333333", "0.5", "1.5", "2.5", "3.5", "1e20",
+              "9007199254740993", "1.7976931348623157e308"]
+    for _ in range(50):
+        corpus.append(f"{rng.uniform(-1, 1):.16g}e{rng.randint(-309, 308)}")
+    calls, lines = [], []
+    directives = [("d", 1), ("d", 0), ("d", 5), ("f", 0), ("f", 2), ("f", 18),
+                  ("E", 6), ("e", 0), ("e", 17), ("G", 4), ("g", 0), ("g", 6), ("g", 17)]
+    for kind, precision in directives + [("", 0)]:
+        fmt = '%.{}{}'.format(precision, kind)
+        default = not kind
+        native = '{print $1+0}' if default else '{printf "' + fmt + '\\n", $1}'
+        expected = gawk(native, corpus)
+        for s, line in zip(corpus, expected, strict=True):
+            x = bits(float(s))
+            api = f"an_format({x},0)" if default else f"an_render({x},0,{ord(kind)},{precision})"
+            calls.append(f"show({api});")
+            lines.append(line)
+    header = """
+fn show(n:u64)->unit needs {native,stdout} {
+    if an_error()!=0 { let stopped=fault("format error",an_error()); };
+    let written=write_cells(0,n);
+    let lf=emit_byte(10);
+}
+fn main()->unit needs {native,stdout} {
+"""
+    (out / "format.oil").write_text(header + "\n".join(calls) + "\n}\n")
+    (out / "format.expected").write_text("\n".join(lines) + "\n")
+    print(f"format: {len(calls)} native comparisons")
+
+
+formatting()
