@@ -38,7 +38,7 @@ static struct {
     o_bool only, column, hide_number, heading, vimgrep, printed;
     char *replacement;
     o_bytes group_sep, context_sep, match_sep;
-    o_bool trim, preview, multiline, dotall, pcre, automatic, search_binary;
+    o_bool trim, preview, multiline, dotall, pcre, automatic, search_binary, stream_counts;
     o_num columns;
     o_num before, after;
     o_bool passthru, no_separator, text, stop;
@@ -2128,7 +2128,7 @@ og_count_short(FILE *f, unsigned char *p, size_t cap, o_bytes pattern, o_bool di
     const __m512i second = _mm512_set1_epi8(pattern.p[1]);
     const __m512i third = _mm512_set1_epi8(pattern.n >= 3 ? pattern.p[2] : 0);
     const __m512i fourth = _mm512_set1_epi8(pattern.n >= 4 ? pattern.p[3] : 0);
-    const o_bool split_nul = !og.text && (f == stdin || discovered);
+    const o_bool split_nul = !og.text && (f == stdin || discovered || og.stream_counts);
     o_num rows = 0;
     uint64_t carry = 0;
     size_t kept = 0;
@@ -2258,7 +2258,7 @@ static void og_filter(FILE *f, o_bytes path, o_num *count, o_bool discovered, o_
         }
         // Explicit files follow rg's mapped-file count semantics. On stdin
         // a detected NUL acts as a record boundary even for regular input.
-        if (!og.text && (display || f == stdin || discovered)) {
+        if (!og.text && (display || f == stdin || discovered || og.stream_counts)) {
             unsigned char *nul = memchr(buf + kept, 0, n - kept);
             if (nul && discovered && !og.search_binary) {
                 *excluded = 1;
@@ -2415,7 +2415,8 @@ static o_num og_search_source(o_bytes source, o_bytes path, o_bool discovered) {
         // rg treats detected NULs as a one-byte line break
         // and reports the first offset. -a and --null-data keep raw bytes.
         if (!og.null_data && !og.text &&
-            (discovered || f == stdin || (og.mode != OG_COUNT && og.mode != OG_OCCURRENCES))) {
+            (discovered || og.stream_counts || f == stdin ||
+             (og.mode != OG_COUNT && og.mode != OG_OCCURRENCES))) {
             unsigned char *nul = memchr(data, 0, n);
             if (nul) {
                 n = (size_t)(nul - data) + 1;

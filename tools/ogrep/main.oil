@@ -5,6 +5,8 @@ extern fn tree_input(path: bytes) -> u64 needs { native };
 extern fn tree_read_list(file: bytes, nul: bool) -> u64 needs { native, stdin, fs };
 extern fn tree_list_count(stdin_only: bool) -> u64 needs { native };
 extern fn tree_input_list() -> u64 needs { native, stdin, stdout, fs };
+extern fn tree_probe_counts(paths: u64) -> u64 needs { native };
+extern fn tree_resume_inputs() -> u64 needs { native };
 extern fn tree_default() -> u64 needs { native };
 extern fn tree_finish() -> u64 needs { native };
 extern fn tree_pcre2_version() -> u64 needs { native, stdout };
@@ -261,6 +263,12 @@ fn inputs(paths: u64, pattern: u64) -> unit needs { args, native, stdin, stdout,
     if paths == 0 {
         let status = tree_default();
     } else {
+        // Short count-mode operand lists may mix regular files, directories
+        // and stdin. Resolve their shared binary policy before emitting rows.
+        if tree_probe_counts(paths) != 0 {
+            let inspected = scan(true, pattern);
+            let reset = tree_resume_inputs();
+        };
         let visited = scan(true, pattern);
     }
 }

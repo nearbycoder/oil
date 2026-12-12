@@ -110,6 +110,37 @@ def verify(binary):
             check([order, "-c", "one", "batch"], workers=3, observe=True)
             check([order, "-n", "one", "first", "batch", "last"], workers=4)
             check([order, "-l", "one", "first", "-", "batch", "last"], workers=4)
+        # Count semantics depend on the complete operand set, including
+        # paths expanded from lists, regardless of the argument order.
+        (root / "bin").write_bytes(b"one\x00one\n")
+        (root / "symlink").symlink_to("bin")
+        mixed = root / "mixed"
+        mixed.mkdir()
+        (mixed / "data").write_bytes(b"one\x00one\n")
+        (mixed / "text").write_text("one\n")
+        for args in [
+            ["bin"], ["bin", "symlink"], ["bin", "missing"], ["bin", "-"],
+            ["bin", "mixed"], ["mixed", "bin"], ["bin", "mixed", "bin"],
+            ["bin"] * 10, ["bin"] * 11,
+        ]:
+            for flags in [
+                ["-c"], ["-Fc"], ["--count-matches", "-x"], ["-c", "--binary"],
+                ["-c", "--text"], ["-c", "--null-data"], ["-c", "--sortr=path"],
+            ]:
+                check([*flags, "one", *args])
+        check(["bin", "-c", "-e", "one", "mixed"])
+        check(["-c", "--", "one", "bin", "mixed"])
+        if b"--in=INPUTFILE" in subprocess.check_output(["rg", "--no-config", "--help"]):
+            (root / "both").write_text("bin\nmixed\n")
+            (root / "two").write_text("bin\nsymlink\n")
+            (root / "many").write_bytes(b"bin\x00" * 11)
+            (root / "zero").touch()
+            for args in [
+                ["--in=both"], ["--in", "two"], ["--in0=many"],
+                ["--in=zero", "--in=both"], ["--in=both", "--in=zero"],
+                ["--in=two", "mixed"], ["bin", "--in=both", "--in=two", "last"],
+            ]:
+                check(["-Fc", "one", *args])
         print(f"{count} ordered directory worker checks passed")
 
 

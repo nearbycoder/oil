@@ -284,7 +284,7 @@ static struct {
     o_bool files, hidden, follow, limited, initialized;
     int filename, sort, buffering;
     unsigned unrestricted, workers;
-    o_bool batching, discovered;
+    o_bool batching, discovered, probing;
     o_bool same_device;
     o_bool checked_output, regular_output;
     dev_t output_device;
@@ -1422,7 +1422,41 @@ static o_num ot_walk(o_bytes path, o_bool implicit) {
     return status;
 }
 
-static o_num o_tree_input(o_bytes path) { return ot_walk(path, 0); }
+// Ripgrep's automatic mapped-file count semantics apply only to at most
+// ten regular operands. A single directory, stream or missing path puts
+// every operand on streaming count semantics, even the preceding files.
+static o_num o_tree_probe_counts(o_num paths) {
+    if (paths < 2 || ot.files || ot.list_types || og.text || og.null_data ||
+        (og.mode != OG_COUNT && og.mode != OG_OCCURRENCES))
+        return 0;
+    og.stream_counts = paths > 10;
+    ot.probing = !og.stream_counts;
+    return ot.probing;
+}
+
+static o_num o_tree_input(o_bytes path) {
+    if (!ot.probing)
+        return ot_walk(path, 0);
+    if (og.stream_counts)
+        return 0;
+    if (o_equal(path, O_BYTES("-"))) {
+        og.stream_counts = 1;
+        return 0;
+    }
+    char *name = og_copy(path);
+    if (!name)
+        return og_error("allocation failed");
+    struct stat st;
+    og.stream_counts = stat(name, &st) || !S_ISREG(st.st_mode);
+    free(name);
+    return 0;
+}
+
+static o_num o_tree_resume_inputs(void) {
+    ot.probing = 0;
+    ot.pending = ot.lists;
+    return 0;
+}
 
 static o_num o_tree_input_list(void) {
     ot_list *list = ot.pending;
