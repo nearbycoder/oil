@@ -306,10 +306,10 @@ def main():
     with tempfile.TemporaryDirectory() as directory:
         driver = Path(directory) / "main.oil"
         driver.write_text(DRIVER)
-        files = [BOOTSTRAP / "lib/ascii.oil",
-                 *(BOOTSTRAP / f"lib/utf8/unicode/{source}.oil" for source in ("category", "classify", "fold_data")),
-                 *(HERE / f"{source}.oil" for source in
-                 ("scan", "read", "output", "query", "builtins", "regex")), driver]
+        common = [BOOTSTRAP / "lib/ascii.oil",
+                  *(BOOTSTRAP / f"lib/utf8/unicode/{name}.oil" for name in ("category", "classify", "fold_data"))]
+        core = ("scan", "read", "output", "query", "builtins", "regex")
+        files = [*common, *(HERE / f"{name}.oil" for name in core), driver]
         for arch, runner in targets:
             binary = driver.with_name("regex-" + arch)
             seed = BOOTSTRAP / "seeds" / ("oil-linux-" + arch)
@@ -323,7 +323,8 @@ def main():
                 cli = driver.with_name("ojq-" + arch)
                 modules = ("scan", "read", "output", "query", "contracts", "builtins", "regex",
                            "stream", "expression", "main")
-                sources = [*files[:4], *(HERE / f"{source}.oil" for source in modules)]
+                sources = [*common, BOOTSTRAP / "tools/oawk/number.oil",
+                           *(HERE / f"{name}.oil" for name in modules)]
                 subprocess.run([*runner, seed, "build", *sources, "-o", cli], check=True, timeout=60)
                 verify_cli([*runner, cli])
 
