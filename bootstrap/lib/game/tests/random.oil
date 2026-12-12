@@ -1,0 +1,28 @@
+fn main() -> unit needs { args, native, stdout } {
+    let slot = 4194303;
+    probe_show(game_random_seed(4194304, 1));
+    probe_show(game_random_below(18446744073709551615, 3));
+    probe_show(game_random_jump(slot, 0));
+    let corrupt = put_cell(slot, 2147483647);
+    probe_show(game_random_shuffle(slot, 0, 1));
+    probe_show(game_random_seed(slot, 1));
+    probe_show(game_random_shuffle(slot, slot, 1));
+    probe_show(game_random_shuffle(slot, 4194304, 0));
+    probe_show(game_random_shuffle(slot, 4194304, 1));
+    probe_show(game_random_shuffle(slot, 0, 18446744073709551615));
+    print(cell(slot));
+    for i in range(argc() / 3) {
+        let base = wrap_mul(i, 3);
+        let seed = probe_number(base);
+        let jump = probe_number(wrap_add(base, 1));
+        let bound = probe_number(wrap_add(base, 2));
+        probe_show(game_random_seed(slot, seed));
+        probe_show(game_random_jump(slot, jump));
+        for j in range(8) { probe_show(game_random_below(slot, bound)) };
+        print(cell(slot));
+        for k in range(12) { let saved = put_cell(k, wrap_sub(18446744073709551615, k)); };
+        probe_show(game_random_shuffle(slot, 1, 10));
+        for p in range(12) { print(cell(p)) };
+        print(cell(slot))
+    }
+}

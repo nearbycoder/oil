@@ -40,10 +40,36 @@ nanoseconds until a step is due. Both operations return `err(1)` for an
 invalid phase (one billion or greater), rate or budget. Use only successful
 frame values with the three extractors.
 
+## Reproducible random streams
+
+[random.oil](random.oil) needs `native` for a single caller-owned cell per
+stream. Use disjoint slots in the workspace `[0, 4194304)`. All four
+functions return a result.
+
+* `game_random_seed(slot, seed)` writes and returns the seed modulo
+  2,147,483,647, mapping zero to one. Reading `cell(slot)` gives the exact
+  state for later restoration via the same function.
+* `game_random_jump(slot, draws)` advances by any u64 number of **raw**
+  MINSTD draws and returns the resulting state. The recurrence is
+  `state = (48271 * state) % 2147483647`. A jump takes 64 squarings
+  even when skipping a long stretch of the stream.
+* `game_random_below(slot, bound)` samples `[0, bound)` for bounds from
+  1 through 2,147,483,646. Rejection removes the incomplete bucket at
+  the end of the range, so a call can consume more than one raw draw.
+* `game_random_shuffle(slot, start, count)` shuffles a contiguous span of
+  full-width workspace cells in place with Fisher-Yates and returns count.
+  An empty or single-element span consumes no randomness.
+
+An invalid slot, uninitialized or out-of-range state, bad bound or invalid
+shuffle span returns `err(1)`. A span containing the stream cell returns
+`err(2)`. Errors leave memory unchanged. This generator is predictable
+and intended for simulation only.
+
 ## Verify
 
 Run `bootstrap/lib/game/verify.sh` from the repository root. Bash and Python 3
 are needed only for tests. Both targets are built and the host programs run.
 Set `QEMU_AARCH64` on Linux x64 or `QEMU_X86_64` on Linux ARM64 to an
 absolute emulator path to compare output images across seeds and execute
-both targets. The clock oracle uses unbounded integer arithmetic.
+both targets. The clock oracle uses unbounded integer arithmetic. Random streams are checked against
+modular exponentiation, including the seed-1 state after 10,000 draws.

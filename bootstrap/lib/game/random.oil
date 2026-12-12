@@ -1,0 +1,79 @@
+// MINSTD (48271 variant). Each stream lives in a single caller-owned cell.
+fn game_random_seed(slot: u64, seed: u64) -> result needs { native } {
+    if slot >= 4194304 {
+        err(1)
+    } else {
+        let residue = seed % 2147483647;
+        let start = if residue == 0 { 1 } else { residue };
+        let saved = put_cell(slot, start);
+        ok(start)
+    }
+}
+
+fn _game_random_valid(slot: u64) -> bool needs { native } {
+    slot < 4194304 && cell(slot) != 0 && cell(slot) < 2147483647
+}
+
+// Raise the multiplier to the requested power by left-to-right squaring.
+fn game_random_jump(slot: u64, draws: u64) -> result needs { native } {
+    if !_game_random_valid(slot) {
+        err(1)
+    } else {
+        let state = cell(slot);
+        let init = put_cell(slot, 1);
+        let done = fold i in range(64) with bit = 9223372036854775808 {
+            let squared = wrap_mul(cell(slot), cell(slot)) % 2147483647;
+            let factor = if (draws & bit) == 0 { 1 } else { 48271 };
+            let step = put_cell(slot, wrap_mul(squared, factor) % 2147483647);
+            bit / 2
+        };
+        let next = wrap_mul(state, cell(slot)) % 2147483647;
+        let saved = put_cell(slot, next);
+        ok(next)
+    }
+}
+
+fn _game_random_advance(slot: u64) -> unit needs { native } {
+    let saved = put_cell(slot, wrap_mul(cell(slot), 48271) % 2147483647);
+}
+
+// Accept a whole number of buckets, then project state - 1 into [0, bound).
+fn _game_random_index(slot: u64, bound: u64) -> u64 needs { native } {
+    if bound == 0 {
+        0
+    } else {
+        let end = wrap_sub(2147483646, 2147483646 % bound);
+        _game_random_advance(slot);
+        while cell(slot) > end { _game_random_advance(slot) };
+        wrap_sub(cell(slot), 1) % bound
+    }
+}
+
+fn game_random_below(slot: u64, bound: u64) -> result needs { native } {
+    if !_game_random_valid(slot) || bound == 0 || bound > 2147483646 {
+        err(1)
+    } else {
+        ok(_game_random_index(slot, bound) & 2147483647)
+    }
+}
+
+// Fisher-Yates, preserving full-width values in the shuffled cells.
+fn game_random_shuffle(slot: u64, start: u64, count: u64) -> result needs { native } {
+    if !_game_random_valid(slot) || start > 4194304 || count > wrap_sub(4194304, start) {
+        err(1)
+    } else {
+        if slot >= start && slot < wrap_add(start, count) {
+            err(2)
+        } else {
+            for i in range(sat_sub(count, 1)) {
+                let size = wrap_sub(count, i);
+                let a = wrap_add(start, wrap_sub(size, 1));
+                let b = wrap_add(start, _game_random_index(slot, size));
+                let old = cell(a);
+                let first = put_cell(a, cell(b));
+                let second = put_cell(b, old);
+            };
+            ok(count & 8388607)
+        }
+    }
+}

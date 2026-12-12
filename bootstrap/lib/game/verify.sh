@@ -30,3 +30,4 @@ verify_program() {
     done
 }
 verify_program clock clock.oil tests/common.oil tests/clock.oil
+verify_program random random.oil tests/common.oil tests/random.oil
