@@ -145,17 +145,22 @@ fn odu_walk_base() -> u64 { 1194288 }
 
 fn odu_walk_spill() -> u64 { wrap_add(odu_walk_base(), odu_cells(131072)) }
 
-fn odu_walk_start() -> unit needs { native } {
-    // Only call this once, on the untouched tail of a fresh workspace.
-    odu_store(odu_walk_base(), 131072);
-    odu_store(odu_walk_spill(), 868928)
-}
-
+// The caller reserves a fresh zeroed tail. Initialize each header only
+// when required. A single walk containing no hard links may need none.
 fn odu_walk_record(device: u64, inode: u64, amount: u64) -> result needs { native } {
-    match odu_record(odu_walk_base(), device, inode, amount) {
+    let first = odu_walk_base();
+    if cell(first) == 0 { odu_store(first, 131072) };
+    // These two fixed spans are private to the walk. Their bounds are
+    // checked in test_walk_tables, so only the general API must validate
+    // arbitrary caller-provided ranges on each insertion.
+    match odu_insert(first, 131072, device, inode, amount) {
         ok(added) { ok(added) }
         err(code) {
-            if code == 2 { odu_record(odu_walk_spill(), device, inode, amount) } else { err(code) }
+            if code == 2 {
+                let second = odu_walk_spill();
+                if cell(second) == 0 { odu_store(second, 868928) };
+                odu_insert(second, 868928, device, inode, amount)
+            } else { err(code) }
         }
     }
 }

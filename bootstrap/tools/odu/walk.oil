@@ -1466,9 +1466,6 @@ fn main() -> unit needs { native, fs, args, stdout, stderr, stdin, env } {
     if cell(64) == 0 && cell(10) == 0 && cell(2) == 0 && cell(7) == 0 && (cell(4) != 0 || single) {
         odu_store(59, 1)
     };
-    // A new process has a zeroed workspace. Claim its untouched tail
-    // without touching 24 MB for a command with no hard links.
-    if cell(4) == 0 { odu_walk_start() };
     if cell(27) != 0 {
         du_list()
     } else {

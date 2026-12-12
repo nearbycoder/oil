@@ -114,8 +114,9 @@ fn test_walk_tables() -> unit needs { native } {
     let second = odu_walk_spill();
     require_odu(wrap_add(first, odu_cells(split)) == second, 81);
     require_odu(wrap_add(second, odu_cells(large)) == 4194304, 82);
-    odu_walk_start();
+    require_odu(cell(first) == 0 && cell(second) == 0, 88);
     for i in range(1000000) {
+        if i == split { require_odu(cell(second) == 0, 89) };
         expect_odu(odu_walk_record(i % 16, i / 16, 1), ok(1), 83)
     };
     require_odu(odu_count(first) == split && odu_count(second) == large, 84);

@@ -37,7 +37,8 @@ reusable workspace path. Successful visits consume no immutable strings,
 so the cumulative length of visited paths is unrestricted. At most 65,536
 command-line operands and one million remembered inode pairs fit.
 The first 131,072 keys use a 3 MiB table. Only larger walks need to
-populate the remaining 868,928 slots. Duplicate checks always consult
+populate the remaining 868,928 slots. Both tables are initialized on
+first use, so a walk with no keys to remember leaves them untouched. Duplicate checks always consult
 the first table, including once full. The listing buffers for all active
 directories and seven-cell stack frames share 1,120,192 cells, or
 4,120,208 with `-l`. Timestamp tracking adds
