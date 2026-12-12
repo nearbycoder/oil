@@ -1,0 +1,26 @@
+// Input starts at cell 0. Output starts at cell 10000. Keep intervening
+// allocations disjoint. Flush completed records before reporting bad input.
+fn example_output(r: result) -> u64 needs { native } {
+    match r {
+        ok(n) { n }
+        err(code) { fault("stream output error", code) }
+    }
+}
+
+fn example_fail(message: bytes, offset: u64) -> u64 needs { native, stdout } {
+    let flushed = example_output(stream_flush(10000));
+    fault(message, offset)
+}
+
+fn example_input(r: result) -> u64 needs { native, stdout } {
+    match r {
+        ok(n) { n }
+        err(code) {
+            if code == 3 { example_fail("record too large at byte", stream_offset(0)) } else {
+                if code == 2 { example_fail("truncated frame at byte", stream_offset(0)) } else {
+                    example_fail("stream input error", code)
+                }
+            }
+        }
+    }
+}

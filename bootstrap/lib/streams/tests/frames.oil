@@ -1,0 +1,44 @@
+fn main() -> unit needs { native, args, stdin, stdout } {
+    let h = 3;
+    let w = 50;
+    expect(checked(stream_input(h, 3)), 9);
+    reject(stream_frame(h, 0), 1);
+    expect(checked(stream_input(h, 16)), 10);
+    reject(stream_frame(h, 13), 1);
+    reject(stream_frame(h, 18446744073709551615), 1);
+    expect(checked(stream_output(w, 3)), 9);
+    reject(stream_write_frame(w, 0, 0), 1);
+    expect(checked(stream_output(w, 4)), 9);
+    reject(stream_write_frame(w, 400, 1), 1);
+    reject(stream_write_frame(w, 33554431, 2), 1);
+    expect(stream_pending(w), 0);
+    if equal(arg(0), "again") {
+        reject(stream_frame(h, 12), 267);
+        expect(stream_available(h), 6);
+        expect(stream_offset(h), 0);
+        process_exit(0)
+    };
+    if equal(arg(0), "truncated") {
+        reject(stream_frame(h, 12), 2);
+        expect(stream_offset(h), 0);
+        let bytes_left = stream_available(h);
+        expect(checked(packed_write(stream_start(h), bytes_left)), bytes_left);
+        process_exit(0)
+    };
+    if equal(arg(0), "large") {
+        reject(stream_frame(h, 12), 3);
+        expect(stream_offset(h), 0);
+        expect(checked(stream_exact(h, 0, 4)), 4);
+        expect(checked(packed_write(0, 4)), 4);
+        process_exit(0)
+    };
+    expect(checked(stream_frame(h, 0)), 4);
+    expect(checked(stream_write_frame(w, 33554432, 0)), 4);
+    expect(checked(stream_consume(h, 4)), 4);
+    reject(stream_frame(h, 11), 3);
+    expect(checked(stream_frame(h, 12)), 16);
+    expect(checked(stream_write_frame(w, wrap_add(stream_start(h), 4), 12)), 16);
+    expect(checked(stream_consume(h, 16)), 16);
+    expect(checked(stream_frame(h, 12)), 0);
+    expect(checked(stream_flush(w)), 0)
+}

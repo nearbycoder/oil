@@ -1,0 +1,27 @@
+// Convert NUL-separated paths to length-prefixed frames in batches of
+// up to 256 records. Reserve cells 9000..9256 for the index.
+fn pack_group() -> bool needs { native, stdin, stdout } {
+    let n = example_input(stream_batch(0, 0, 9000, 256, 65537));
+    let start = stream_start(0);
+    for i in range(n) {
+        let begin = cell(wrap_add(9000, i));
+        let end = cell(wrap_add(9001, i));
+        let raw = wrap_sub(end, begin);
+        let size = if packed_get(wrap_sub(wrap_add(start, end), 1)) == 0 {
+            wrap_sub(raw, 1)
+        } else { raw };
+        if size > 65536 {
+            let failed = example_fail("record too large at byte", sat_add(stream_offset(0), begin));
+        };
+        let sent = example_output(stream_write_frame(10000, wrap_add(start, begin), size));
+    };
+    let used = example_input(stream_consume(0, cell(wrap_add(9000, n))));
+    n != 0
+}
+
+fn main() -> unit needs { native, stdin, stdout } {
+    let reader = example_input(stream_input(0, 65538));
+    let writer = example_output(stream_output(10000, 4096));
+    while pack_group() {};
+    let flushed = example_output(stream_flush(10000));
+}

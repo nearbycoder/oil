@@ -1,0 +1,25 @@
+// Restore a stream of NUL-separated paths. Embedded NULs would change
+// record boundaries, so reject them before emitting any of the frame.
+fn unpack_frame() -> bool needs { native, stdin, stdout } {
+    let raw = example_input(stream_frame(0, 65536));
+    if raw == 0 { false } else {
+        let start = wrap_add(stream_start(0), 4);
+        let size = wrap_sub(raw, 4);
+        let end = packed_find(start, size, 0);
+        if end != wrap_add(start, size) {
+            let at = wrap_sub(end, stream_start(0));
+            let failed = example_fail("NUL in path at byte", sat_add(stream_offset(0), at));
+        };
+        let sent = example_output(stream_send(10000, start, size));
+        let term = example_output(stream_byte(10000, 0));
+        let used = example_input(stream_consume(0, raw));
+        true
+    }
+}
+
+fn main() -> unit needs { native, stdin, stdout } {
+    let reader = example_input(stream_input(0, 65540));
+    let writer = example_output(stream_output(10000, 4096));
+    while unpack_frame() {};
+    let flushed = example_output(stream_flush(10000));
+}

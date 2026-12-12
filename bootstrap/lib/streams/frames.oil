@@ -1,0 +1,51 @@
+// Wire format: four-byte unsigned big-endian payload length, then the
+// indicated bytes. Return the entire wire size. Leave the frame unread.
+fn stream_frame(h: u64, limit: u64) -> result needs { native, stdin } {
+    if !stream_reader(h) || stream_get(h, 1) < 4 || limit > wrap_sub(stream_get(h, 1), 4) {
+        err(1)
+    } else {
+        match stream_peek(h, 4) {
+            ok(n) {
+                if n == 0 { ok(0) } else {
+                    if n < 4 { err(2) } else {
+                        let start = stream_start(h);
+                        let size = fold i in range(4) with total = 0 {
+                            wrap_mul(total, 256) | packed_get(wrap_add(start, i))
+                        };
+                        if size > limit { err(3) } else {
+                            let raw = wrap_add(4, size);
+                            match stream_peek(h, raw) {
+                                ok(got) { if got < raw { err(2) } else { ok(raw & 33554431) } }
+                                err(code) { err(code) }
+                            }
+                        }
+                    }
+                }
+            }
+            err(code) { err(code) }
+        }
+    }
+}
+
+// Validate the entire payload before queueing the length. The writer
+// page must hold the header but payloads may bypass the page.
+fn stream_write_frame(h: u64, start: u64, size: u64) -> result needs { native, stdout } {
+    if !stream_writer(h) || stream_get(h, 1) < 4 || !stream_outside(h, start, size) { err(1) } else {
+        match stream_room(h, 4) {
+            ok(flushed) {
+                let used = stream_get(h, 2);
+                let last = wrap_add(wrap_add(stream_base(h), used), 3);
+                let rest = fold i in range(4) with left = size {
+                    let saved = packed_set(wrap_sub(last, i), left & 255);
+                    left / 256
+                };
+                stream_put(h, 2, wrap_add(used, 4));
+                match stream_send(h, start, size) {
+                    ok(n) { ok(wrap_add(4, n) & 67108863) }
+                    err(code) { err(code) }
+                }
+            }
+            err(code) { err(code) }
+        }
+    }
+}

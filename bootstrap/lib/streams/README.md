@@ -5,6 +5,34 @@ the other sources and your caller to a [Linux seed](../../README.md).
 Use the functions documented here. The bootstrap compiler shares one
 namespace across input files.
 
+## Pack and unpack path lists
+
+These examples convert between NUL-separated paths and frames with a
+four-byte big-endian length. Build them from the repository root in
+Bash on Linux.
+
+```bash
+cd bootstrap/lib/streams
+case "$(uname -m)" in
+    x86_64) oil=../../seeds/oil-linux-x64 ;;
+    aarch64) oil=../../seeds/oil-linux-arm64 ;;
+esac
+d=$(mktemp -d)
+lib=(page.oil input.oil output.oil frames.oil examples/io.oil)
+"$oil" build "${lib[@]}" records.oil batch.oil examples/pack.oil -o "$d/pack"
+"$oil" build "${lib[@]}" examples/unpack.oil -o "$d/unpack"
+printf 'a b\0c\nd\0' > "$d/paths"
+"$d/pack" < "$d/paths" | "$d/unpack" | cmp "$d/paths" -
+```
+
+[Pack](examples/pack.oil) groups up to 256 records or 65,537 raw
+bytes per batch. [Unpack](examples/unpack.oil) adds a NUL after every
+payload, even when the original final record lacked a delimiter.
+Both preserve empty paths, newlines and non-UTF-8 bytes. Payloads are
+limited to 65,536 bytes each. Unpack rejects embedded NULs that would
+change path boundaries. A malformed record flushes earlier completed
+output and reports its zero-based byte position on stderr with exit 2.
+
 ## Storage and results
 
 A handle `h` is a caller-selected **cell index**. Reserve the number of
@@ -12,14 +40,15 @@ cells returned by the pure `stream_space(capacity)`, eight header cells
 plus `ceil(capacity / 8)` cells. Page capacity is 1–33,554,368 bytes.
 Keep allocations separate, including padding. Only initialize handles
 in storage you own. Protect allocations from unrelated writes and treat
-borrowed spans as read-only. All other starts, sizes and positions count
+borrowed spans as read-only. Unless marked as cells, offsets and sizes count
 **packed bytes**. Byte 8 starts cell 1. NUL and non-UTF-8 bytes are data.
 
 Arguments are `u64` unless noted. Operations return `result` with
 `ok(n)` or a numeric error, except for the indicated accessors. Error 1
 means invalid input, including invalid handles, overlapping storage and
-requests outside capacity. Error 2 means unexpected EOF. I/O errors
-are 256 plus the positive Linux errno. All workspace operations need
+requests outside capacity. Error 2 means unexpected EOF. Error 3
+means the record or frame exceeds a limit. I/O errors are 256 plus
+the positive Linux errno. All workspace operations need
 `native`. Reading stdin also needs `stdin`.
 
 ## Inspect and consume stdin
@@ -45,12 +74,6 @@ bytes. EOF persists until reinitialization.
   packed span and consumes them. The count must fit the page. A short
   final read returns error 2. All errors preserve both the destination
   and the logical input position.
-
-Run `bootstrap/lib/streams/verify.sh` from the repository root on Linux
-with Python 3. It builds for x64 and ARM64 and runs the host binaries.
-Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to an absolute
-emulator path to run both. Tests include the final workspace cell,
-overlap rejection, compaction, truncation and a nonblocking pipe.
 
 ## Delimited records and fragments
 
@@ -143,3 +166,31 @@ and `stream_sent(h)` report queued bytes and successfully completed
 writes in bytes, respectively. Both return zero on invalid handles.
 The latter counter saturates at the largest `u64` and excludes any
 partial prefix from a failed write.
+
+## Length-prefixed frames
+
+Add [frames.oil](frames.oil) after input and output. Each frame starts
+with a four-byte unsigned big-endian payload length. Payloads can contain
+any bytes, including NUL.
+
+* `stream_frame(h, limit)` needs stdin and a page of at least
+  `4 + limit` bytes. It returns zero at clean EOF, or the entire wire
+  length including the header. Four means an empty frame. On success,
+  read the payload at `stream_start(h) + 4`, then consume the wire length.
+  A truncated header or body gives error 2. An advertised length above
+  the limit gives error 3 immediately after inspecting the header.
+  Neither failure consumes input.
+* `stream_write_frame(h, start, size)` needs stdout. The writer page
+  must fit the four-byte header. Pass a separate packed payload span
+  and receive the entire wire length on success. Validation errors
+  precede any writes. Flush explicitly after the final frame.
+
+## Verification
+
+Run `bootstrap/lib/streams/verify.sh` from the repository root on Linux
+with Python 3.10 or newer. It builds for x64 and ARM64 and runs the
+host binaries. Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to
+an absolute emulator path to run both and compare the images emitted
+by both seeds. Tests compare against Python
+byte splitting and big-endian packing, force short reads and writes
+using nonblocking pipes and exercise `/dev/full` and workspace limits.
