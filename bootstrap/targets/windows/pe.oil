@@ -69,8 +69,12 @@ fn argument_space() -> u64 needs { native } {
     if uses_args() { 131072 } else { 0 }
 }
 
-fn zero_filled() -> u64 needs { native } {
+fn scratch_size() -> u64 needs { native } {
     add(argument_space(), if cell(30) == 1 { 33554432 } else { 0 })
+}
+
+fn zero_filled() -> u64 needs { native } {
+    add(scratch_size(), if uses_stdin() { 4112 } else { 0 })
 }
 
 fn reader_slot() -> u64 needs { native } { if uses_args() { 6 } else { 3 } }

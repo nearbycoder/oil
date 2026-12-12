@@ -57,9 +57,9 @@ can nest, and a `process_exit` can terminate a branch. A value-producing
 `if` expression requires one expression per arm and the same type on
 both paths. The checker combines their numeric bounds.
 
-The `read_byte()` expression requires `native` and `stdin`. It reads a
-single byte from standard input with ReadFile, returning 256 on EOF or
-closed input pipe. An I/O error exits with status 2.
+The `read_byte()` expression requires `native` and `stdin`. It returns
+one byte or 256 on EOF or closed input pipe. All functions share a
+4 KiB ReadFile buffer. Other I/O errors exit with status 2.
 The `emit_byte(n)` expression writes the low byte, including zero, and
 returns 0. It requires both `native` and `stdout`.
 

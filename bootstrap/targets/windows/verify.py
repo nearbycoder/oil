@@ -13,7 +13,7 @@ if not __debug__:
 
 
 def check_pe(blob, uses_args, uses_stdin=False, helpers=0, cells=False):
-    zeroed = 131072 * uses_args + 33554432 * cells
+    zeroed = 131072 * uses_args + 33554432 * cells + 4112 * uses_stdin
     def unpack(code, offset):
         return struct.unpack_from("<" + code, blob, offset)
 
@@ -201,6 +201,12 @@ def run(folder, host):
             b'if n==1{write("d")};if n!=1{write("e")};if !(full<n) == true{write("f")}}',
             ["x"] * size, [b"nonebcef", b"xabcdf", b"xaef", b"xaef", b"xaef"][size], 0))
     good += [
+        (b'fn take()->u64 needs{native,stdin}{read_byte()}'
+         b'fn main()->unit needs{args,native,stdin,stdout}{let s=arg(0);'
+         b'let first=put_cell(4194303,take());'
+         b'let sum=fold i in range(12287) with total=0{wrap_add(total,read_byte())};'
+         b'print(take());print(read_byte());print(take());print(sum);print(cell(4194303));print(s)}',
+         ["ok"], b"255\n256\n256\n12287\n0\nok\n", 0, b"\0" + b"\1" * 12287 + b"\xff"),
         ((HERE / "checksum.oil").read_bytes(), ["hello"], b"11831194018420276491\n", 0),
         ((HERE / "checksum.oil").read_bytes(), [], b"14695981039346656037\n", 0),
         (b'fn main()->unit needs{stdout,stdin,native}{'

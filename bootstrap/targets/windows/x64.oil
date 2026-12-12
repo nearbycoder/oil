@@ -175,9 +175,15 @@ fn comparison(op: u64, slot: u64) -> unit needs { native } {
 }
 
 fn input_byte() -> unit needs { native } {
-    // ReadFile(stdin, &byte, 1, &received, NULL). A closed pipe and an
-    // end-of-file status both have Oil's EOF value, distinct from 0xff.
-    code("488b4c2470488d54245841b8010000004c8d4c245c");
+    // Every function shares one cursor and valid byte count (DWORDs)
+    // at offsets 0 and 4. Only the first valid bytes in the page at +16
+    // can be consumed, including on a short read from a pipe.
+    let buffer = add(add(rva(2), 1024), scratch_size());
+    code("4c8d15"); relative(buffer);
+    code("418b02413b4204");
+    let ready = branch("0f82");
+    // Clear cursor and count, then ReadFile(stdin, page, 4096, &count, NULL).
+    code("49c70200000000488b4c2470498d521041b8001000004d8d4a04");
     code("48c744242000000000");
     win_call(reader_slot());
     code("85c0");
@@ -189,9 +195,14 @@ fn input_byte() -> unit needs { native } {
     let ended = branch("0f84");
     exit_code(2);
     resolve(success);
-    code("837c245c00");
+    // Reload volatile r10 after the Win64 call. A closed pipe or EOF
+    // returns 256, distinct from every byte in the page.
+    code("4c8d15"); relative(buffer);
+    code("41837a0400");
     let empty = branch("0f84");
-    code("0fb6442458");
+    code("31c0");
+    resolve(ready);
+    code("410fb644021041ff02");
     let done = branch("e9");
     resolve(empty);
     resolve(closed);
@@ -383,7 +394,7 @@ fn compile() -> unit needs { native } {
     layout(0, size, size);
     layout(1, cell(4), cell(4));
     if zero_filled() != 0 {
-        // Argument strings and cells use separate zero-filled ranges.
+        // Arguments, cells and the input page have disjoint ranges.
         layout(2, add(1024, zero_filled()), 1024)
     } else {
         layout(2, 512, 512)
