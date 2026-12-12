@@ -34,7 +34,7 @@ including NUL, and uses a priority queue to print up to five
    `[0, 4194304)`. An arena needs at least four cells.
 2. Match the returned `result`. The `ok` branch contains a `u64` handle.
    Use it with `stack_new(arena, capacity)`, `deque_new`, `heap_new`,
-   `set_new`, `map_new` or `bitset_new`. Each constructor returns another
+   `set_new`, `map_new`, `bitset_new` or `ordset_new`. Each constructor returns another
    checked handle. Capacities are positive and fixed.
 3. Use `coll_len(h)`, `coll_capacity(h)` and `coll_space(h)` for the live,
    total and remaining entries. For an arena these count payload cells.
@@ -56,7 +56,7 @@ the arena header. For example, a queue of 7 and a map of 11 use
 | `arena_cells(n)` | 3 + n | Total payload cells |
 | `stack_cells(n)`, `deque_cells(n)` | 3 + n | Values |
 | `heap_cells(n)` | 3 + 2n | Priority and value pairs |
-| `set_cells(n)` | 3 + n | Distinct keys |
+| `set_cells(n)`, `ordset_cells(n)` | 3 + n | Distinct keys |
 | `map_cells(n)` | 3 + 2n | Distinct keys with values |
 | `bitset_cells(n)` | 3 + ceil(n / 64) | Possible keys in [0, n) |
 
@@ -122,6 +122,28 @@ past the live length returns error 4 and leaves the stack untouched.
 Three-way partitioning places all copies of the pivot together. After
 at most `2 × (1 + floor(log2(n)))` partition rounds, a heapsort
 fallback bounds worst-case time to O(n log n). Scratch space is constant.
+
+### Binary search and ordered sets
+
+After sorting a stack, `stack_lower_bound(h, key)` returns the first
+index with a value at least `key`, and `stack_upper_bound(h, key)` the
+first with a value strictly greater. Both return the length if none
+qualify. Their difference counts copies of the key. Both take O(log n)
+time. Keep the stack ascending between calls. Unsorted input gives no
+meaningful bound and the library does not scan to check that precondition.
+
+For a collection that maintains ascending order, use `ordset_new`.
+Each distinct key needs one cell. No scratch reservation is needed.
+
+* `ordset_has`, `ordset_insert`, `ordset_remove` and `ordset_clear`
+  follow the hash set conventions. Membership takes O(log n) time.
+  Insert and remove may move a suffix, taking O(n) time.
+* `ordset_rank(h, key)` counts keys strictly below `key` in O(log n)
+  time, even if that key is absent. `ordset_at(h, rank)` reads a key
+  by zero-based rank in constant time. Mutations can change ranks.
+* `ordset_erase(h, start, stop)` deletes ranks in [start, stop) with
+  one suffix move and returns the number removed. To delete keys in
+  [a, b), pass their two ranks. Both ranks may equal the length.
 
 ### Priority queue
 

@@ -32,7 +32,7 @@ fn _coll_cells(kind: u64, capacity: u64) -> u64 {
 fn _coll_valid(h: u64) -> bool needs { native } {
     let kind = _coll_kind(h);
     let capacity = _coll_limit(h);
-    kind >= 1 && kind <= 7 && capacity > 0 &&
+    kind >= 1 && kind <= 8 && capacity > 0 &&
     wrap_add(_coll_base(h), _coll_cells(kind, capacity)) <= 4194304 &&
     _coll_read(h, 0) == h && _coll_count(h) <= capacity &&
     (kind != 3 || _coll_read(h, 2) < capacity)
@@ -102,6 +102,7 @@ fn heap_cells(capacity: u64) -> result { _coll_plan(4, capacity) }
 fn set_cells(capacity: u64) -> result { _coll_plan(5, capacity) }
 fn map_cells(capacity: u64) -> result { _coll_plan(6, capacity) }
 fn bitset_cells(capacity: u64) -> result { _coll_plan(7, capacity) }
+fn ordset_cells(capacity: u64) -> result { _coll_plan(8, capacity) }
 
 fn _coll_open(arena: u64, capacity: u64, kind: u64) -> result needs { native } {
     match _coll_plan(kind, capacity) {

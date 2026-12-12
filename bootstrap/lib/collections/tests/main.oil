@@ -14,6 +14,8 @@ fn main() -> unit needs { native } {
     test_differential();
     test_sort();
     test_select();
+    test_bounds();
+    test_ordset();
     test_plan();
     test_errors()
 }

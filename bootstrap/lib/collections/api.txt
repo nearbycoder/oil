@@ -10,6 +10,7 @@ fn heap_cells(capacity: u64) -> result
 fn set_cells(capacity: u64) -> result
 fn map_cells(capacity: u64) -> result
 fn bitset_cells(capacity: u64) -> result
+fn ordset_cells(capacity: u64) -> result
 fn coll_error(code: u64) -> bytes
 fn stack_new(arena: u64, capacity: u64) -> result needs { native }
 fn stack_push(h: u64, value: u64) -> result needs { native }
@@ -64,3 +65,13 @@ fn bitset_remove_range(h: u64, start: u64, stop: u64) -> result needs { native }
 fn stack_sort_pairs(keys: u64, values: u64) -> result needs { native }
 fn stack_sort(h: u64) -> result needs { native }
 fn stack_select(h: u64, index: u64) -> result needs { native }
+fn stack_lower_bound(h: u64, key: u64) -> result needs { native }
+fn stack_upper_bound(h: u64, key: u64) -> result needs { native }
+fn ordset_new(arena: u64, capacity: u64) -> result needs { native }
+fn ordset_at(h: u64, rank: u64) -> result needs { native }
+fn ordset_rank(h: u64, key: u64) -> result needs { native }
+fn ordset_has(h: u64, key: u64) -> result needs { native }
+fn ordset_insert(h: u64, key: u64) -> result needs { native }
+fn ordset_erase(h: u64, start: u64, stop: u64) -> result needs { native }
+fn ordset_remove(h: u64, key: u64) -> result needs { native }
+fn ordset_clear(h: u64) -> result needs { native }

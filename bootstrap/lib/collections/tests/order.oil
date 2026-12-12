@@ -96,3 +96,81 @@ fn test_select() -> unit needs { native } {
     for i in range(129) { expect(stack_push(h, 91), i + 1) };
     expect(stack_select(h, 64), 91)
 }
+
+fn test_bounds() -> unit needs { native } {
+    let a = value(coll_arena(4194233, 71));
+    let h = value(stack_new(a, 65));
+    failure(stack_lower_bound(a, 1), 2);
+    failure(stack_upper_bound(h, 9223372036854775808), 5);
+    for n in range(66) {
+        for key in range(35) {
+            let lower = fold i in range(n) with count = 0 {
+                if (i / 4) * 2 < key { wrap_add(count, 1) } else { count }
+            };
+            let upper = fold i in range(n) with count = 0 {
+                if (i / 4) * 2 <= key { wrap_add(count, 1) } else { count }
+            };
+            expect(stack_lower_bound(h, key), lower);
+            expect(stack_upper_bound(h, key), upper)
+        };
+        if n < 65 { expect(stack_push(h, (n / 4) * 2), n + 1) }
+    }
+}
+
+fn trace_ordset(capacity: u64) -> unit needs { native } {
+    let cells = value(arena_cells(value(ordset_cells(capacity))));
+    let a = value(coll_arena(wrap_sub(4194304, cells), cells));
+    let s = value(ordset_new(a, capacity));
+    expect(coll_space(a), 0);
+    for k in range(33) { let z = put_cell(k, 0); };
+    let last = fold i in range(1024) with seed = capacity {
+        let r = trace_random(seed);
+        let k = (r / 65536) % 33;
+        let key = if k == 32 { 9223372036854775807 } else { k };
+        let n = fold j in range(33) with rank = 0 {
+            if j == k { expect(ordset_rank(s, key), rank) };
+            if cell(j) == 1 {
+                expect(ordset_at(s, rank), if j == 32 { 9223372036854775807 } else { j });
+                wrap_add(rank, 1)
+            } else { rank }
+        };
+        expect(coll_len(s), n);
+        failure(ordset_at(s, n), 4);
+        expect(ordset_has(s, key), cell(k));
+        if (r / 4294967296) % 2 == 0 {
+            if n == capacity && cell(k) == 0 {
+                failure(ordset_insert(s, key), 3)
+            } else {
+                expect(ordset_insert(s, key), wrap_sub(1, cell(k)));
+                let set = put_cell(k, 1);
+            }
+        } else {
+            expect(ordset_remove(s, key), cell(k));
+            let erase = put_cell(k, 0);
+        };
+        r
+    };
+}
+
+fn test_ordset() -> unit needs { native } {
+    failure(ordset_cells(0), 1);
+    failure(ordset_cells(4194299), 3);
+    let a = value(coll_arena(4194288, 16));
+    let s = value(ordset_new(a, 10));
+    failure(stack_lower_bound(s, 0), 2);
+    failure(ordset_insert(a, 1), 2);
+    failure(ordset_remove(s, 9223372036854775808), 5);
+    for i in range(10) { expect(ordset_insert(s, 9 - i), 1) };
+    expect(ordset_insert(s, 0), 0);
+    failure(ordset_insert(s, 10), 3);
+    failure(ordset_erase(s, 7, 3), 4);
+    failure(ordset_erase(s, 0, 11), 4);
+    expect(ordset_erase(s, 10, 10), 0);
+    expect(ordset_erase(s, 3, 7), 4);
+    for i in range(6) { expect(ordset_at(s, i), if i < 3 { i } else { i + 4 }) };
+    expect(ordset_clear(s), 0);
+    expect(ordset_has(s, 7), 0);
+    trace_ordset(1);
+    trace_ordset(17);
+    trace_ordset(33)
+}

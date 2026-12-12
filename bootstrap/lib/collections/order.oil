@@ -109,3 +109,126 @@ fn stack_select(h: u64, index: u64) -> result needs { native } {
         }
     }
 }
+
+// Binary search over a contiguous ascending sequence. The empty interval
+// [n,n) denotes insertion past the last element. Never read that element.
+fn _order_bound(h: u64, key: u64, upper: bool, kind: u64) -> result needs { native } {
+    if !_coll_is(h, kind) {
+        err(2)
+    } else {
+        if key > 9223372036854775807 {
+            err(5)
+        } else {
+            let n = _coll_count(h);
+            let rounds = wrap_sub(64, leading_zeros(n));
+            let found = fold i in range(rounds) with interval = wrap_mul(n, 4194304) {
+                let lo = interval & 4194303;
+                let hi = interval / 4194304;
+                let mid = wrap_add(lo, hi) / 2;
+                if lo == hi {
+                    interval
+                } else {
+                    let v = _order_value(h, mid);
+                    if v < key || (upper && v == key) {
+                        wrap_add(wrap_add(mid, 1), wrap_mul(hi, 4194304))
+                    } else {
+                        wrap_add(lo, wrap_mul(mid, 4194304))
+                    }
+                }
+            };
+            ok(found & 4194303)
+        }
+    }
+}
+
+// The caller maintains ascending stack order between searches.
+fn stack_lower_bound(h: u64, key: u64) -> result needs { native } { _order_bound(h, key, false, 2) }
+fn stack_upper_bound(h: u64, key: u64) -> result needs { native } { _order_bound(h, key, true, 2) }
+
+fn ordset_new(arena: u64, capacity: u64) -> result needs { native } {
+    _coll_open(arena, capacity, 8)
+}
+
+fn ordset_at(h: u64, rank: u64) -> result needs { native } {
+    if !_coll_is(h, 8) {
+        err(2)
+    } else {
+        if rank >= _coll_count(h) { err(4) } else { ok(_order_value(h, rank) & 9223372036854775807) }
+    }
+}
+
+fn ordset_rank(h: u64, key: u64) -> result needs { native } { _order_bound(h, key, false, 8) }
+
+fn _ordset_present(h: u64, rank: u64, key: u64) -> bool needs { native } {
+    rank < _coll_count(h) && _order_value(h, rank) == key
+}
+
+fn ordset_has(h: u64, key: u64) -> result needs { native } {
+    match ordset_rank(h, key) {
+        ok(rank) { if _ordset_present(h, rank, key) { ok(1) } else { ok(0) } }
+        err(code) { err(code) }
+    }
+}
+
+// packed_copy has memmove semantics for overlapping source and destination.
+fn _ordset_move(h: u64, dest: u64, from: u64, count: u64) -> unit needs { native } {
+    if count > 0 {
+        let base = wrap_add(_coll_base(h), 3);
+        let to = wrap_mul(wrap_add(base, dest), 8);
+        let start = wrap_mul(wrap_add(base, from), 8);
+        let moved = packed_copy(to, start, wrap_mul(count, 8));
+    }
+}
+
+fn ordset_insert(h: u64, key: u64) -> result needs { native } {
+    match ordset_rank(h, key) {
+        ok(rank) {
+            let n = _coll_count(h);
+            if _ordset_present(h, rank, key) {
+                ok(0)
+            } else {
+                if n == _coll_limit(h) {
+                    err(3)
+                } else {
+                    _ordset_move(h, wrap_add(rank, 1), rank, wrap_sub(n, rank));
+                    _coll_write(h, wrap_add(rank, 3), key);
+                    _coll_write(h, 1, wrap_add(n, 1));
+                    ok(1)
+                }
+            }
+        }
+        err(code) { err(code) }
+    }
+}
+
+// Erase an interval of ranks, shifting the suffix only once.
+fn ordset_erase(h: u64, start: u64, stop: u64) -> result needs { native } {
+    if !_coll_is(h, 8) {
+        err(2)
+    } else {
+        let n = _coll_count(h);
+        if start > stop || stop > n {
+            err(4)
+        } else {
+            let removed = wrap_sub(stop, start);
+            if removed > 0 {
+                _ordset_move(h, start, stop, wrap_sub(n, stop));
+                _coll_write(h, 1, wrap_sub(n, removed))
+            };
+            ok(removed & 4194303)
+        }
+    }
+}
+
+fn ordset_remove(h: u64, key: u64) -> result needs { native } {
+    match ordset_rank(h, key) {
+        ok(rank) {
+            if _ordset_present(h, rank, key) { ordset_erase(h, rank, wrap_add(rank, 1)) } else { ok(0) }
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn ordset_clear(h: u64) -> result needs { native } {
+    if !_coll_is(h, 8) { err(2) } else { _coll_resize(h, 0) }
+}
