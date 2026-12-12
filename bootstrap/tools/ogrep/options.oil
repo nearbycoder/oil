@@ -126,6 +126,27 @@ fn separator_option(slot: u64, s: bytes, first: u64) -> unit needs { native } {
     }
 }
 
+fn encoding_name(s: bytes, skip: u64, name: bytes) -> bool {
+    wrap_add(skip, len(name)) == len(s) && fold i in range(len(name)) with same = true {
+        let c = byte_or(s, wrap_add(skip, i), 0);
+        let lower = if c >= 65 && c <= 90 { wrap_add(c, 32) } else { c };
+        same && lower == byte_or(name, i, 0)
+    }
+}
+
+fn encoding_option(s: bytes, skip: u64) -> unit needs { native } {
+    set(222, 6);
+    if encoding_name(s, skip, "auto") { set(222, 0) };
+    if encoding_name(s, skip, "none") { set(222, 1) };
+    if encoding_name(s, skip, "utf-8") || encoding_name(s, skip, "utf8") { set(222, 2) };
+    if encoding_name(s, skip, "latin1") || encoding_name(s, skip, "windows-1252") ||
+        encoding_name(s, skip, "iso-8859-1") || encoding_name(s, skip, "ascii") ||
+        encoding_name(s, skip, "cp1252") { set(222, 3) };
+    if encoding_name(s, skip, "utf-16le") || encoding_name(s, skip, "utf-16") { set(222, 4) };
+    if encoding_name(s, skip, "utf-16be") { set(222, 5) };
+    check(cell(222) != 6, "ogrep: unsupported encoding at byte", skip)
+}
+
 fn operand(key: u64, index: u64, skip: u64) -> unit needs { native, args } {
     check(index < argc(), "ogrep: missing operand at argument", index);
     set(20, wrap_add(index, 1));
@@ -144,6 +165,7 @@ fn operand(key: u64, index: u64, skip: u64) -> unit needs { native, args } {
         set(wrap_add(50999, wrap_mul(cell(204), 3)), 1)
     };
     if key == 114 { set(184, 1); set(214, index); set(215, skip) };
+    if key == 69 { encoding_option(s, skip) };
     if key == 101 { literal(index, skip) };
     if key == 103 || key == 256 || key == 260 || key == 116 || key == 84 || key == 265 || key == 266 { save_glob(key, index, skip) };
     if key == 257 { set(125, wrap_add(size_option(s, skip), 1)) };
@@ -203,6 +225,7 @@ fn switch(c: u64, word: bytes, index: u64) -> unit needs { native } {
     if equal(word, "--no-pcre2") { flag(188, 0) };
     if equal(word, "--auto-hybrid-regex") { flag(188, 1) };
     if equal(word, "--no-auto-hybrid-regex") { flag(188, 0) };
+    if equal(word, "--no-encoding") { flag(222, 0) };
     if c == 70 || equal(word, "--fixed-strings") { flag(75, 1) };
     if equal(word, "--no-fixed-strings") { flag(75, 0) };
     if equal(word, "--no-unicode") { flag(88, 1) };
@@ -289,7 +312,7 @@ fn cluster(word: bytes, index: u64) -> unit needs { native, args } {
             true
         } else {
             let c = byte_or(word, i + 1, 0);
-            if c == 109 || c == 101 || c == 65 || c == 66 || c == 67 || c == 100 || c == 103 || c == 116 || c == 84 || c == 77 || c == 102 || c == 114 || c == 106 {
+            if c == 109 || c == 101 || c == 65 || c == 66 || c == 67 || c == 100 || c == 103 || c == 116 || c == 84 || c == 77 || c == 102 || c == 114 || c == 69 || c == 106 {
                 let after = wrap_add(i, 2);
                 if after == n {
                     operand(c, wrap_add(index, 1), 0)
@@ -340,6 +363,7 @@ fn options() -> unit needs { native, args } {
                             !named(word, i, "--engine", 267) &&
                             !named(word, i, "--file", 102) &&
                             !named(word, i, "--replace", 114) &&
+                            !named(word, i, "--encoding", 69) &&
                             !named(word, i, "--threads", 106) {
                             switch(0, word, i)
                         }

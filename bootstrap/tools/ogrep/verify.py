@@ -256,6 +256,14 @@ def command_cases(modern):
     for template in ("$1-$2", "${word}_${2}", "$8:$missing:$0", "$10-${1}0", "$$1-${1", "$01"):
         yield ["-no", "-r", template, r"(?P<word>[a-z]+)(?::([0-9]+))?"], sample
     yield ["-r", "<$1:$2>", "-e", "x([0-9]+)", "-e", "y([0-9]+)"], b"x12 y7"
+    for encoding in ("auto", "none", "utf-8", "utf-16le", "utf-16be", "latin1"):
+        data = "the 🌈 cat\n猫 cat\n".encode(encoding if encoding.startswith("utf") else "utf-8")
+        yield ["-E", encoding, "-nb", "cat"], data
+    for encoding, mark in (("utf-16le", b"\xff\xfe"), ("utf-16be", b"\xfe\xff")):
+        yield ["-n", "猫"], mark + ("a" * 4094 + "🌈猫").encode(encoding)
+    yield ["-EUTF-8", "-a", "-n", "."], b"x\xc2\x80\xf1\x81"
+    yield ["--encoding=latin1", "-a", "-n", "."], b"\x80\x82\x97\xff"
+    yield ["-Elatin1", "--no-encoding", "-n", "foo"], b"\xef\xbb\xbffoo\n"
     for flag in ("", "--binary", "-uuu", "-a"):
         for mode in ("-n", "-c", "-q", "-l", "--files-without-match", "--count-matches"):
             yield [*flag.split(), mode, "foo", "binary"], sample

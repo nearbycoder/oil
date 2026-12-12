@@ -455,65 +455,13 @@ fn read_block(path: bytes, n: u64, length: u64) -> unit needs { native, stdout }
     }
 }
 
-// Zero is an EOF result. Retry interrupted reads, keeping all other
-// failures distinct from a stream ending without a final newline.
-fn receive(at: u64, count: u64) -> u64 needs { native, stdin } {
-    set(45, 33554433);
-    while cell(45) == 33554433 {
-        match packed_read(at, count) {
-            ok(n) {
-                // Recursively discovered binary files are skipped unless
-                // the caller requested binary matching or text treatment.
-                if cell(97) == 1 && cell(98) == 0 && cell(14) == 0 && cell(13) != 2 &&
-                    packed_find(at, n, 0) < wrap_add(at, n) {
-                    set(99, 1);
-                    set(45, 0)
-                } else {
-                    set(45, n)
-                }
-            }
-            err(code) {
-                if code != 4 {
-                    let stopped = fault("ogrep: read failed with errno", code);
-                }
-            }
-        }
-    };
-    cell(45)
-}
-
-fn initial_read() -> u64 needs { native, stdin } {
-    // A UTF-8 mark can arrive split across short reads. Only wait for
-    // another byte if the bytes already buffered are a possible prefix.
-    let n = receive(5242880, if cell(97) == 1 { 4096 } else { 3 });
-    if n == 0 || packed_get(5242880) != 239 {
-        n
-    } else {
-        let after = if n == 1 { wrap_add(n, receive(5242881, 2)) } else { n };
-        let size = if after == 2 && packed_get(5242881) == 187 {
-            wrap_add(after, receive(5242882, 1))
-        } else {
-            after
-        };
-        if size >= 3 && packed_get(5242881) == 187 && packed_get(5242882) == 191 {
-            if size == 3 {
-                receive(5242880, 4096)
-            } else {
-                packed_copy(5242880, 5242883, wrap_sub(size, 3))
-            }
-        } else {
-            size
-        }
-    }
-}
-
 fn short_counts() -> unit needs { native, stdin } {
     let length = cell(16);
     let separator = if cell(13) == 2 { 0 } else { 10 };
     let binary = cell(14) == 0 && separator != 0;
     let invert = cell(2) == 1;
     if cell(9) == 1 || cell(0) >= 3 { set(8, 1) };
-    set(48, initial_read());
+    set(48, decoded_start());
     while cell(48) != 0 && cell(34) < cell(8) {
         let size = cell(48);
         let end = wrap_add(5242880, size);
@@ -530,7 +478,7 @@ fn short_counts() -> unit needs { native, stdin } {
         if cell(34) < cell(8) {
             let last = packed_get(wrap_sub(end, 1));
             let copied = packed_copy(5242880, wrap_sub(end, keep), keep);
-            let n = receive(wrap_add(5242880, keep), 131072);
+            let n = decoded_read(wrap_add(5242880, keep), 131072);
             if n == 0 {
                 if last != separator && (!binary || last != 0) && ((cell(61) == 1) != invert) {
                     set(34, wrap_add(cell(34), 1))
@@ -549,11 +497,11 @@ fn count_lines() -> unit needs { native, stdin } {
     let binary = cell(14) == 0 && separator != 0;
     let invert = cell(2) == 1;
     if cell(9) == 1 || cell(0) >= 3 { set(8, 1) };
-    set(48, initial_read());
+    set(48, decoded_start());
     while cell(48) != 0 && cell(34) < cell(8) {
         index_block(5242880, cell(48), length, separator, binary, invert, true);
         if cell(34) < cell(8) {
-            set(48, receive(5242880, 4096))
+            set(48, decoded_read(5242880, 4096))
         }
     };
     if cell(47) != 0 && ((cell(46) == length) != invert) && cell(34) < cell(8) {
@@ -589,10 +537,10 @@ fn scan(path: bytes) -> unit needs { native, stdin, stdout } {
         let block = if length > 0 && length <= 32 && cell(31) == 0 && cell(26) == 0 { 65536 } else { 4096 };
         set(42, 5242880);
         set(43, 5242880);
-        set(48, initial_read());
+        set(48, decoded_start());
         while cell(48) != 0 && cell(39) == 0 {
             read_block(path, cell(48), length);
-            if cell(39) == 0 { set(48, receive(cell(43), block)) }
+            if cell(39) == 0 { set(48, decoded_read(cell(43), block)) }
         };
         if cell(39) == 0 && cell(43) > cell(42) {
             record(path, cell(42), wrap_sub(cell(43), cell(42)), false, match_tag(cell(46), length))
