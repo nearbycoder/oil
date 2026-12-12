@@ -27,7 +27,7 @@
 // arm or argument paths 1928736..1929759,
 // code scratch 1930000..1999999. During strict body checking, reserve
 // 1942000..1950191 for argument origins or operands and 1950800..1999951
-// for loan pairs, a store, a returned enum slice or a capture commit per function,
+// for loan pairs, straight-line stores, a returned enum slice or a capture commit per function,
 // ELF 2000000..4097151, range signatures 4097152..4113535, range pairs
 // 4113536..4129919, imports 4130000..4159115, ordered bodies
 // 4160000..4176383, module prefixes 4176384..4178431, constant expression
@@ -3557,12 +3557,16 @@ fn header() -> unit needs { native, args, stdout } {
         put(root, 10, 0);
         put(root, 11, 0);
         put(root, 12, sub(origin_bit(n), 1));
-        // Slots 13..15 stage one store until the body passes. A failed
+        // Slots 13..15 stage the first store until the body passes. A failed
         // body or ordering restart must never leave a candidate behind.
         put(root, 13, 0)
     };
-    // The root is never a call. Its operand row stages a fallback copy.
-    if cell(1718784) != 0 { set(argument_origins(), 0) };
+    // The root is never a call. Its operand row stages a fallback copy
+    // in slots 0..2 and a second fixed-width store in slots 3..5.
+    if cell(1718784) != 0 {
+        set(argument_origins(), 0);
+        put(argument_origins(), 3, 0)
+    };
     prologue();
     block(ret)
 }
@@ -5301,16 +5305,57 @@ fn capture_overlap(d: u64) -> bool needs { native } {
     } } }
 }
 
-// Root 13 holds the kind and an optional one-based byte value parameter.
-// Root 14 holds the scalar destination (index for slice_put), 15 the view.
-// Unknown or failed operands supply no evidence. Keep the first store.
-fn remember_store(kind: u64, dest: u64, view: u64, value: u64) -> unit needs { native } {
-    if cell(1721029) == 0 && (dest & 4294967295) < 33554432 &&
-        (kind != 4 || view != 0) && (value <= 255 || (value & 4294967295) == 0) && straight_store() {
-        set(1721029, kind | mul(value / 4294967296, 256));
-        set(1721030, dest);
-        set(1721031, view)
-    }
+// A terminating primitive seals the next free candidate with 255. Never
+// discard the first store or replace an occupied second slot.
+fn store_slot() -> u64 needs { native } {
+    if cell(1721029) == 0 || cell(1721029) == 255 { 1721029 } else { 1942003 }
+}
+
+// Invalid byte, word and cell stores exit. A failed slice_put returns an
+// error and the next store can still execute. MAX means unknown.
+fn remember_store(kind: u64, dest: u64, view: u64, value: u64) -> bool needs { native } {
+    let limit = if kind == 3 { 4194303 } else { if kind == 2 { 33554424 } else { 33554431 } };
+    let exits = kind != 4 && ((dest > limit && dest < 4294967296) ||
+        (kind == 1 && value > 255 && value < 4294967296));
+    let row = store_slot();
+    if cell(row) == 0 {
+        if exits { set(row, 255) } else {
+            if straight_store() && (dest & 4294967295) < 33554432 && (kind != 4 || view != 0) &&
+                (value <= 255 || (value & 4294967295) == 0) {
+                set(row, kind | mul(value / 4294967296, 256));
+                put(row, 1, dest);
+                put(row, 2, view)
+            }
+        }
+    };
+    exits
+}
+
+// Two stores share one three-word summary. Words 0 and 2 each hold a
+// kind byte, a five-bit value parameter and a view (26-bit length and
+// 25-bit base, or length zero and a one-based slice parameter). Bit 6
+// of the first kind distinguishes this form from an ordinary single store.
+fn double_store(row: u64) -> bool needs { native } {
+    let tag = cell(row) & 255;
+    tag >= 65 && tag <= 68
+}
+
+fn store_header(kind: u64, view: u64) -> u64 {
+    kind | mul(view & 4294967295, 8192) | mul(view / 4294967296, 549755813888)
+}
+
+fn store_view(header: u64) -> u64 {
+    ((header / 8192) & 67108863) | mul(header / 549755813888, 4294967296)
+}
+
+// Word 1 holds two destinations in separate 32-bit lanes. Each addend
+// fits in 25 bits and each parameter number is at most 16.
+fn store_lane(dest: u64) -> u64 {
+    (dest & 4294967295) | mul(dest / 4294967296, 33554432)
+}
+
+fn lane_address(lane: u64) -> u64 {
+    (lane & 33554431) | mul(lane / 33554432, 4294967296)
 }
 
 // Keep the first possible copy without displacing a fixed-width store.
@@ -5337,7 +5382,9 @@ fn store_address(args: u64, dest: u64) -> u64 needs { native } {
     if param == 0 { dest } else {
         let base = getn(args, sub(param, 1));
         let delta = dest & 4294967295;
-        if span_fits(base & 4294967295, delta, 33554432) { add(base, delta) } else { 18446744073709551615 }
+        if span_fits(base & 4294967295, delta, 33554432) { add(base, delta) } else {
+            if base <= 33554432 || (delta == 0 && base < 4294967296) { 33554433 } else { 18446744073709551615 }
+        }
     }
 }
 
@@ -5411,6 +5458,28 @@ fn store_overlap(d: u64, args: u64, start: u64, count: u64) -> bool needs { nati
         }) != 0)
 }
 
+// Apply and forward one store in evaluation order. A proven overlap (1)
+// or a terminating bounds failure (2) ends the scan. Keep separate writer
+// origins for the two possible slice arguments, even when reordered.
+fn fixed_write(d: u64, args: u64, header: u64, address: u64, saved: u64, roots: u64) -> u64 needs { native } {
+    let kind = header & 7;
+    let operand = (header / 256) & 31;
+    let dest = store_address(args, address);
+    let value = if operand == 0 { 0 } else { getn(args, sub(operand, 1)) };
+    let formal = saved != 0 && (saved & 4294967295) == 0;
+    let view = if formal { getn(args, sub(saved / 4294967296, 1)) } else { saved };
+    if kind == 4 && formal && value <= 255 {
+        remember_pair(cell(1718786), roots, dest)
+    };
+    if remember_store(kind, dest, view, value) { 2 } else {
+        if value <= 255 && dest < 33554432 && (if kind == 4 {
+            dest < (view & 4294967295) && store_overlap(d, args, add(view / 4294967296, dest), 1)
+        } else {
+            store_overlap(d, args, if kind == 3 { mul(dest, 8) } else { dest }, if kind == 1 { 1 } else { 8 })
+        }) { 1 } else { 0 }
+    }
+}
+
 // Invoked only after signature, effect and origin checks. A store row
 // always belongs to a successfully checked body, never an indirect call.
 fn helper_write(d: u64) -> bool needs { native } {
@@ -5419,18 +5488,19 @@ fn helper_write(d: u64) -> bool needs { native } {
         if (cell(1718786) & cell(1721028)) != 0 && is_at(f(2), "slice_put") && cell(18) <= 255 {
             remember_pair(cell(1718786), cell(call_loans()), f(8))
         };
-        if cell(1721029) == 0 {
+        let slot = store_slot();
+        if cell(slot) == 0 {
             let kind = store_kind(f(2));
             if kind == 5 {
                 remember_copy(cell(args), getn(args, 1), getn(args, 2))
             } else { if kind != 0 {
                 let index = if kind == 4 { 1 } else { 0 };
                 let byte = (kind == 1 || kind == 4) && cell(18) > 255;
-                remember_store(kind, getn(args, index), if kind == 4 { cell(args) } else { 0 },
-                    if byte { getn(args, add(index, 1)) } else { 0 })
+                let exits = remember_store(kind, getn(args, index), if kind == 4 { cell(args) } else { 0 },
+                    if byte { getn(args, add(index, 1)) } else { 0 });
             } else {
                 // A direct terminating primitive can bypass later stores.
-                if call_summary(d) == 16 { set(1721029, 255) }
+                if call_summary(d) == 16 { set(slot, 255) }
             } }
         };
         false
@@ -5439,30 +5509,23 @@ fn helper_write(d: u64) -> bool needs { native } {
         if cell(1718788) == 0 || d < cell(1718788) || cell(row) == 129 { false } else { if (cell(row) & 255) == 0 {
             (cell(row) & 512) != 0 && pair_write(row, args)
         } else {
-            let kind = cell(row) & 255;
-            let dest = store_address(args, getn(row, 1));
-            let saved = getn(row, 2);
-            let operand = cell(row) / 256;
-            if kind == 5 {
-                let source = store_address(args, saved);
-                let count = store_address(args, operand);
+            let header = cell(row);
+            let address = getn(row, 1);
+            let tail = getn(row, 2);
+            let tag = header & 255;
+            if tag == 5 {
+                let dest = store_address(args, address);
+                let source = store_address(args, tail);
+                let count = store_address(args, header / 256);
                 remember_copy(dest, source, count);
                 span_fits(source, count, 33554432) && store_overlap(d, args, dest, count)
-            } else {
-                let value = if operand == 0 { 0 } else { getn(args, sub(operand, 1)) };
-                let view = if saved != 0 && (saved & 4294967295) == 0 {
-                    getn(args, sub(saved / 4294967296, 1))
-                } else { saved };
-                if kind == 4 && (saved & 4294967295) == 0 && value <= 255 {
-                    remember_pair(cell(1718786), f(8), dest)
-                };
-                remember_store(kind, dest, view, value);
-                value <= 255 && dest < 33554432 && (if kind == 4 {
-                    dest < (view & 4294967295) && store_overlap(d, args, add(view / 4294967296, dest), 1)
-                } else {
-                    store_overlap(d, args, if kind == 3 { mul(dest, 8) } else { dest }, if kind == 1 { 1 } else { 8 })
-                })
-            }
+            } else { if double_store(row) {
+                let first = fixed_write(d, args, header, lane_address(address & 4294967295), store_view(header), f(8));
+                first == 1 || (first == 0 &&
+                    fixed_write(d, args, tail, lane_address(address / 4294967296), store_view(tail), f(5)) == 1)
+            } else { if tag >= 1 && tag <= 4 {
+                fixed_write(d, args, header, address, tail, f(8)) == 1
+            } else { false } } }
         } }
     }
 }
@@ -6022,7 +6085,7 @@ fn argument(p: u64, record_type: u64) -> unit needs { native, args, stdout } {
             }
         } else {
             if cell(1718784) != 0 && f(14) != 0 && f(14) < fnbase(cell(29)) {
-                if cell(1721029) == 0 && (getn(f(14), 4) & 1) != 0 && store_kind(f(2)) != 0 {
+                if cell(store_slot()) == 0 && (getn(f(14), 4) & 1) != 0 && store_kind(f(2)) != 0 {
                     put(argument_origins(), n, store_operand(t))
                 } else { if cell(1718795) != 0 || getn(f(14), 3) == 6 {
                     put(argument_origins(), n, span_operand(t))
@@ -6057,9 +6120,13 @@ fn argument(p: u64, record_type: u64) -> unit needs { native, args, stdout } {
         if cell(1718788) != 0 && f(14) >= cell(1718788) {
             let row = loan_pairs(f(14));
             if (cell(row) & 767) == 512 { pair_argument(row, n, t) } else {
-                if (cell(row) & 255) == 4 && getn(row, 2) == mul(add(n, 1), 4294967296) {
+                let ref = mul(add(n, 1), 4294967296);
+                if double_store(row) {
+                    if store_view(cell(row)) == ref { save(8, cell(1718785)) };
+                    if store_view(getn(row, 2)) == ref { save(5, cell(1718785)) }
+                } else { if (cell(row) & 255) == 4 && getn(row, 2) == ref {
                     save(8, cell(1718785))
-                }
+                } }
             }
         } else { if n == 1 && (cell(1718786) & cell(1721028)) != 0 && is_at(f(2), "slice_put") {
             save(8, store_operand(t))
@@ -7208,9 +7275,16 @@ fn finish_body() -> unit needs { native, args, stdout } {
     // A pair summary takes priority and uses the entire argument row for
     // origins. Otherwise publish the store through the same ordering gate.
     if cell(1718784) != 0 && (f(9) | f(10) | f(11)) == 0 && f(13) != 0 && f(13) != 255 {
-        save(9, f(13));
-        save(10, f(14));
-        save(11, f(15))
+        let next = add(argument_origins(), 3);
+        if cell(next) == 0 || cell(next) == 255 {
+            save(9, f(13));
+            save(10, f(14));
+            save(11, f(15))
+        } else {
+            save(9, store_header(f(13) | 64, f(15)));
+            save(10, store_lane(f(14)) | mul(store_lane(getn(next, 1)), 4294967296));
+            save(11, store_header(cell(next), getn(next, 2)))
+        }
     };
     // Publish a copy only if neither a pair nor a fixed store used the row.
     if cell(1718784) != 0 && (f(9) | f(10) | f(11)) == 0 && cell(argument_origins()) != 0 {
