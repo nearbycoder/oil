@@ -46,6 +46,11 @@ def cases():
 
     for name in ("length", "utf8bytelength"):
         yield name, [[v] for v in values + ["e\u0301", "\x00油🥳", -2147483648, -1.75, {"b": 1, "a": 2}]]
+    strings = ["", "aaa", "a\x00b", "Öl/油", "AaZz 19!ß", "🪔prefix🪔"]
+    for name in ("ascii_downcase", "ascii_upcase"):
+        yield name, [[s] for s in strings + [None, [], 1]]
+    for name in ("startswith", "endswith", "ltrimstr", "rtrimstr"):
+        yield name, [[s, piece] for s in strings for piece in ("", "a", "aa", "油", "a\x00", "🪔", s)]
 
 def run(command, data):
     result = subprocess.run(command, input=data, capture_output=True, timeout=40)

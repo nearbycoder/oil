@@ -79,6 +79,41 @@ fn jb_length(input: u64) -> u64 needs { native } {
     }
 }
 
+fn jb_ascii(input: u64, upper: bool) -> u64 needs { native } {
+    let text = j_get(input, 1);
+    let output = j_alloc(1);
+    for i in range(cell(text)) {
+        let c = jb_at(text, i);
+        j_append(if upper { ascii_to_upper(c) } else { ascii_to_lower(c) })
+    };
+    j_scalar(4, j_end_text(output))
+}
+
+fn jb_match(text: u64, at: u64, piece: u64) -> bool needs { native } {
+    if at > cell(text) || cell(piece) > wrap_sub(cell(text), at) {
+        false
+    } else {
+        j_set(12121, 0);
+        while cell(12121) < cell(piece) && jb_at(text, wrap_add(at, cell(12121))) == jb_at(piece, cell(12121)) {
+            j_inc(12121)
+        };
+        cell(12121) == cell(piece)
+    }
+}
+
+fn jb_affix(input: u64, argument: u64, suffix: bool, trim: bool) -> u64 needs { native } {
+    let text = j_get(input, 1);
+    let piece = j_get(argument, 1);
+    let offset = if suffix { sat_sub(cell(text), cell(piece)) } else { 0 };
+    let found = jb_match(text, offset, piece);
+    if !trim { jb_bool(found) } else {
+        if !found || cell(piece) == 0 { input } else {
+            let start = if suffix { 0 } else { cell(piece) };
+            j_scalar(4, jb_slice(text, start, wrap_sub(cell(text), cell(piece))))
+        }
+    }
+}
+
 fn j_builtin(name: u64, input: u64, first: u64, second: u64) -> u64 needs { native, stdin, stdout } {
     j_set(12120, 0);
     if first == 0 && second == 0 {
@@ -89,6 +124,19 @@ fn j_builtin(name: u64, input: u64, first: u64, second: u64) -> u64 needs { nati
     if first == 0 && second == 0 {
         if j_is(name, "length") { j_set(12120, jb_length(input)) };
         if j_is(name, "utf8bytelength") && cell(input) == 4 { j_set(12120, j_int(cell(j_get(input, 1)))) }
+    };
+    if cell(input) == 4 && second == 0 {
+        if first == 0 {
+            if j_is(name, "ascii_downcase") { j_set(12120, jb_ascii(input, false)) };
+            if j_is(name, "ascii_upcase") { j_set(12120, jb_ascii(input, true)) }
+        } else {
+            if cell(first) == 4 {
+                if j_is(name, "startswith") { j_set(12120, jb_affix(input, first, false, false)) };
+                if j_is(name, "endswith") { j_set(12120, jb_affix(input, first, true, false)) };
+                if j_is(name, "ltrimstr") { j_set(12120, jb_affix(input, first, false, true)) };
+                if j_is(name, "rtrimstr") { j_set(12120, jb_affix(input, first, true, true)) }
+            }
+        }
     };
     cell(12120)
 }
