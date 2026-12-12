@@ -35,6 +35,15 @@ fn packed_get(index: u64) -> u64 needs { native } {
     shifted & 255
 }
 
+// Search within the bytes returned by packed_read. A miss returns
+// the exclusive end, including when count is zero.
+fn packed_find(start: u64, count: u64, needle: u64) -> u64 needs { native } {
+    fold i in range(count) with first = wrap_add(start, count) {
+        let at = wrap_add(start, i);
+        if at < first && packed_get(at) == needle { at } else { first }
+    }
+}
+
 // The Linux map writer needs the LF mask for up to 64 source bytes.
 fn packed_mask(start: u64, count: u64, needle: u64) -> u64 needs { native } {
     fold i in range(count) with mask = 0 {

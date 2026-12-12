@@ -8,6 +8,7 @@
 // local field bounds 548512..549535, tokens 550001..1598576,
 // functions 1600000..1714687,
 // failed name buckets 1714688..1718783, borrow state 1718784..1718787,
+// last integer token and value 1718790..1718791, constant initials 1719400..1719527,
 // locals 1720000..1720447, pending enum guard branches 1720448..1720959,
 // frames 1721000..1729999, plans 1730000..1927199,
 // call loans 1927200..1928735, code scratch 1930000..1999999,
@@ -1040,36 +1041,28 @@ fn read_input() -> unit needs { native, stdin, args, stdout } {
         let separator = packed_set(add(9999, start), 0);
     };
     set(3, 0);
-    // The end of the last successful read is exclusive. A short page
-    // (e.g. a pipe) must be followed by another read before claiming EOF.
+    // Validate each returned span exactly once, including short reads.
+    // Probe the byte after an exact fit. A NUL earlier in the same span
+    // still points to the first invalid byte, even on overflow.
     set(25, start);
-    // A final read distinguishes an exact fit from overflow. Skip whole
-    // blocks after EOF so small modules don't each scan the entire budget.
-    for page in range(add(sub(limit, start) / 4096, 1)) {
-        if cell(3) == 0 {
-            let base = add(start, mul(page, 4096));
-            for n in range(4096) {
-                if cell(3) == 0 {
-                    let i = add(base, n);
-                    if i == cell(25) {
-                        let remaining = sub(add(limit, 1), i);
-                        let count = if remaining < 4096 { remaining } else { 4096 };
-                        match packed_read(add(10000, i), count) {
-                            ok(length) {
-                                if length == 0 {
-                                    set(3, add(i, 1))
-                                } else {
-                                    set(25, add(i, length))
-                                }
-                            }
-                            err(code) { set(28, code); stop("cannot read input", i) }
-                        }
-                    };
-                    if cell(3) == 0 {
-                        require(packed_get(add(10000, i)) > 0 && i < limit, "invalid or oversized source", i)
-                    }
+    while cell(3) == 0 {
+        let i = cell(25);
+        let remaining = sub(add(limit, 1), i);
+        let count = if remaining < 4096 { remaining } else { 4096 };
+        let p = add(10000, i);
+        match packed_read(p, count) {
+            ok(length) {
+                if length == 0 {
+                    set(3, add(i, 1))
+                } else {
+                    let zero = packed_find(p, length, 0);
+                    require(zero == add(p, length), "invalid or oversized source", sub(zero, 10000));
+                    let end = add(i, length);
+                    require(end <= limit, "invalid or oversized source", limit);
+                    set(25, end)
                 }
             }
+            err(code) { set(28, code); stop("cannot read input", i) }
         }
     }
 }
@@ -1193,24 +1186,18 @@ fn constant_bucket(name: u64) -> u64 needs { native } {
     add(4188192, name_bucket(name) & 1023)
 }
 
-fn find_constant(name: u64) -> u64 needs { native } {
-    if cell(119) == 0 || kind(name) != 1 { 0 } else {
-        let bucket = constant_bucket(name);
-        fold i in range(cell(bucket)) with d = getn(bucket, 1) {
-            let row = cell(d);
-            if same(row & 2097151, name) { d } else { row / 2097152 }
-        }
+fn search_constant_bucket(name: u64) -> u64 needs { native } {
+    let bucket = constant_bucket(name);
+    fold i in range(cell(bucket)) with d = getn(bucket, 1) {
+        let row = cell(d);
+        if same(row & 2097151, name) { d } else { row / 2097152 }
     }
 }
 
-// A named constant is a literal for range proofs and code selection.
-// Return a decimal token index, a constant descriptor or zero on a miss.
-fn integer_source(t: u64) -> u64 needs { native } {
-    if kind(t) == 2 { t } else { find_constant(t) }
-}
-
-fn integer_value(source: u64) -> u64 needs { native, args, stdout } {
-    if source <= 1048576 { number(source) } else { getn(source, 1) }
+fn find_constant(name: u64) -> u64 needs { native } {
+    if cell(119) != 0 && kind(name) == 1 && cell(wrap_add(1719400, token_byte(name, 0))) != 0 {
+        search_constant_bucket(name)
+    } else { 0 }
 }
 
 fn variable(i: u64) -> u64 {
@@ -1236,7 +1223,7 @@ fn field_bounds(v: u64, i: u64) -> u64 {
 }
 
 fn bind(name: u64, t: u64, slot: u64) -> unit needs { native, args, stdout } {
-    if name != 0 && (lookup(name) != 0 || find_constant(name) != 0) {
+    if name != 0 && (lookup(name) != 0 || (cell(119) != 0 && find_constant(name) != 0)) {
         stop("shadowed binding", sub(pos(name), 10000))
     };
     // Check the whole value before reserve_fields adds anonymous slots.
@@ -1358,7 +1345,7 @@ fn option_scalar(t: u64) -> bool {
 }
 
 fn is_product(t: u64) -> bool {
-    is_result(t) || is_option(t) || is_record(t)
+    t >= 5 && (is_result(t) || is_option(t) || is_record(t))
 }
 
 fn payload_type(t: u64, success: bool) -> u64 {
@@ -1377,13 +1364,13 @@ fn value_width(t: u64) -> u64 needs { native } {
 }
 
 fn type_width(t: u64) -> u64 needs { native } {
-    if t == 5 || is_option(t) { 2 } else {
+    if t < 5 { 1 } else { if t == 5 || is_option(t) { 2 } else {
         if is_result(t) {
             let a = value_width(payload_type(t, true));
             let b = value_width(payload_type(t, false));
             add(1, if a > b { a } else { b })
         } else { value_width(t) }
-    }
+    } }
 }
 
 // A generic body is checked once. Its abstract values are opaque words
@@ -1565,14 +1552,17 @@ fn constant_push(priority: u64) -> unit needs { native, args, stdout } {
 fn constant_operand(bound: bool) -> u64 needs { native, args, stdout } {
     while at_word("(") { constant_push(0) };
     let t = cursor();
-    if kind(t) == 1 && is_at(add(t, 1), "(") { stop("call in constant expression", offset()) };
-    let source = integer_source(t);
-    if source == 0 {
-        if bound { stop("expected integer bound", offset()) };
-        if kind(t) == 1 && !at_word("true") && !at_word("false") { stop("unknown constant", offset()) };
-        stop("expected constant expression", offset())
+    let k = kind(t);
+    let n = if k == 2 { number(t) } else {
+        if k == 1 && is_at(add(t, 1), "(") { stop("call in constant expression", offset()) };
+        let d = find_constant(t);
+        if d == 0 {
+            if bound { stop("expected integer bound", offset()) };
+            if k == 1 && !at_word("true") && !at_word("false") { stop("unknown constant", offset()) };
+            stop("expected constant expression", offset())
+        };
+        getn(d, 1)
     };
-    let n = integer_value(source);
     inc(5);
     n
 }
@@ -1611,7 +1601,7 @@ fn endpoint(limit: u64) -> u64 needs { native, args, stdout } {
 // 70 and 71 hold the last type's inclusive endpoints. Preserve them in
 // the owning frame before parsing any nested expression or declaration.
 fn typename() -> u64 needs { native, args, stdout } {
-    let limit = unsigned_limit(cursor());
+    let limit = if token_byte(cursor(), 0) == 117 { unsigned_limit(cursor()) } else { 0 };
     set(70, 0);
     set(71, if limit == 0 { 18446744073709551615 } else { limit });
     if limit != 0 {
@@ -1756,8 +1746,10 @@ fn annotation(binding: bool) -> u64 needs { native, args, stdout } {
         end_type_arguments(binding);
         ty
     } else {
-        if record_arity(t) != 0 { record_annotation(t, binding) } else {
-            if is_record(t) { must(!at_word("<"), "unexpected record type arguments") };
+        // Only a nominal descriptor from typename can take record arguments.
+        let nominal = t >= 530000;
+        if nominal && record_arity(t) != 0 { record_annotation(t, binding) } else {
+            if nominal { must(!at_word("<"), "unexpected record type arguments") };
             if binding { need("=") };
             t
         }
@@ -2078,8 +2070,7 @@ fn block(expected: u64) -> unit needs { native, args, stdout } {
 // Deferred effects are immutable descriptions. Only their initial input
 // exists at runtime. The compiler tracks handlers and their service types
 // in a bounded table and lowers run to ordinary calls and tag tests.
-fn special(t: u64) -> bool needs { native } {
-    let c = token_byte(t, 0);
+fn special(t: u64, c: u64) -> bool needs { native } {
     (c == 111 && is_at(t, "ok")) || (c == 101 && is_at(t, "err")) ||
     (c == 100 && is_at(t, "defer")) || (c == 97 && is_at(t, "and_then")) ||
     (c == 114 && (is_at(t, "recover") || is_at(t, "run")))
@@ -2107,7 +2098,7 @@ fn failed_name(name: u64) -> bool needs { native } {
 fn constant_declaration() -> unit needs { native, args, stdout } {
     let name = ident();
     let at = sub(pos(name), 10000);
-    require(!special(name) && !is_at(name, "true") && !is_at(name, "false") &&
+    require(!special(name, token_byte(name, 0)) && !is_at(name, "true") && !is_at(name, "false") &&
         !is_at(name, "some") && !is_at(name, "none") &&
         !is_at(name, "if") && !is_at(name, "while") && !is_at(name, "for") &&
         !is_at(name, "fold") && !is_at(name, "match") && !is_at(name, "let") &&
@@ -2131,6 +2122,9 @@ fn constant_declaration() -> unit needs { native, args, stdout } {
     put(d, 1, value);
     put(bucket, 1, d);
     inc(bucket);
+    // Skip hashing unpublished ASCII initials. Bucket hits still
+    // require an exact name match.
+    put(1719400, token_byte(name, 0), 1);
     inc(119)
 }
 
@@ -2610,13 +2604,19 @@ fn uses_variable(t: u64, v: u64) -> bool needs { native } {
 
 fn header() -> unit needs { native, args, stdout } {
     let exported = eat("export");
-    must(!at_word("const"), "constants must precede functions");
-    need("fn");
+    if !eat("fn") {
+        must(!at_word("const"), "constants must precede functions");
+        stop("fn", offset())
+    };
     let name = ident();
-    require(find_constant(name) == 0, "duplicate constant", sub(pos(name), 10000));
-    if cell(97) != 0 { require(record_find(name) == 0, "duplicate function", sub(pos(name), 10000)) };
-    must(!is_at(name, "some") && !is_at(name, "none"), "duplicate function");
-    must(!special(name) && !is_at(name, "match") && find_fn(name) == 0 && !is_at(name, "print") && !is_at(name, "write"), "duplicate function");
+    let c = token_byte(name, 0);
+    if cell(119) != 0 && find_constant(name) != 0 { stop("duplicate constant", sub(pos(name), 10000)) };
+    if cell(97) != 0 && record_find(name) != 0 { stop("duplicate function", sub(pos(name), 10000)) };
+    if special(name, c) || (c == 115 && is_at(name, "some")) || (c == 110 && is_at(name, "none")) ||
+        (c == 109 && is_at(name, "match")) || (c == 112 && is_at(name, "print")) ||
+        (c == 119 && is_at(name, "write")) || find_fn(name) != 0 {
+        stop("duplicate function", offset())
+    };
     if eat("<") {
         must(!exported, "generic export");
         type_parameters()
@@ -2644,7 +2644,7 @@ fn header() -> unit needs { native, args, stdout } {
         let key = ident();
         need(":");
         let declared = if eat("fn") {
-            require(!special(key) && !is_at(key, "some") && !is_at(key, "none") &&
+            require(!special(key, token_byte(key, 0)) && !is_at(key, "some") && !is_at(key, "none") &&
                 !is_at(key, "match") && !is_at(key, "if") && !is_at(key, "while") &&
                 !is_at(key, "for") && !is_at(key, "fold") && !is_at(key, "true") && !is_at(key, "false") &&
                 !is_at(key, "let") && !is_at(key, "try"), "reserved callback name", sub(pos(key), 10000));
@@ -2664,7 +2664,7 @@ fn header() -> unit needs { native, args, stdout } {
         put(variable(i), 4, cell(71));
         record_bounds(cell(73));
         set(73, mul(cell(73), 2));
-        if is_result(t) || is_option(t) { inc(99) };
+        if t >= 5 && (is_result(t) || is_option(t)) { inc(99) };
         if !at_word(")") { need(",") };
         set(105, wrap_add(wrap_mul(cell(105), 10), if t <= 6 { t } else { parameter_digit(t) }))
     };
@@ -2694,7 +2694,7 @@ fn header() -> unit needs { native, args, stdout } {
     if words > n {
         for j in range(sub(words, n)) { bind(0, 1, cell(7)) }
     };
-    if is_at(name, "main") {
+    if c == 109 && is_at(name, "main") {
         must(n == 0 && ret == 4 && !exported, "expected fn main() -> unit");
         set(11, pc())
     };
@@ -3032,7 +3032,7 @@ fn combine_literal(op: u64, n: u64) -> unit needs { native, args, stdout } {
 }
 
 fn compact_operand(op: u64, token_index: u64, value: u64, site: u64) -> bool needs { native, args, stdout } {
-    if integer_source(token_index) != 0 {
+    if cell(1718790) == token_index {
         set(1, site);
         combine_literal(op, value);
         true
@@ -3151,7 +3151,7 @@ fn apply_operator(op: u64, priority: u64, symbol: u64) -> unit needs { native, a
         } else {
             let one = cursor() == add(op, 2);
             if !(one && (if symbol == 47 || symbol == 37 {
-                integer_source(add(op, 1)) != 0 && literal_division(op, lo)
+                cell(1718790) == add(op, 1) && literal_division(op, lo)
             } else {
                 compact_operand(symbol, add(op, 1), lo, f(7))
             })) {
@@ -3176,8 +3176,9 @@ fn by_label(s: bytes) -> u64 needs { native } {
 }
 
 fn callee() -> u64 needs { native, args, stdout } {
-    let t = f(2);
-    if is_at(t, "print") || is_at(t, "write") {
+    let d = f(14);
+    if d == 0 && (is_at(f(2), "print") || is_at(f(2), "write")) {
+        let t = f(2);
         let sig = f(3);
         must(sig == 1 || sig == 3, "expected bytes or u64");
         if is_at(t, "print") {
@@ -3194,7 +3195,7 @@ fn callee() -> u64 needs { native, args, stdout } {
             })
         }
     } else {
-        f(14)
+        d
     }
 }
 
@@ -3226,7 +3227,7 @@ fn scalar_call(name: u64) -> bool needs { native, args, stdout } {
     } else {
         let store = is_at(name, "put_cell");
         if store || is_at(name, "cell") {
-            if !store && cursor() == add(name, 4) && integer_source(add(name, 2)) != 0 &&
+            if !store && cursor() == add(name, 4) && cell(1718790) == add(name, 2) &&
                 f(5) < (if arm() { 4096 } else { 4194304 }) {
                 // Only cell(<one literal>) can lose its index evaluation. On
                 // ARM the load supplies a scaled 12-bit displacement from x2.
@@ -3888,18 +3889,19 @@ fn callback_argument(expected: u64) -> unit needs { native, args, stdout } {
 
 // Slot 14 holds the resolved function, 13 the record constructor, and
 // 12 the next exact type in the side table. Only a 7 digit consumes one.
-// Look up the parameter before parsing its argument so constructors have context.
-fn argument_expr() -> unit needs { native, args, stdout } {
-    if f(13) != 0 {
+// Only records and indexed signatures need context before the argument.
+// Ordinary scalar calls enter expr directly.
+fn argument_expr(record_type: u64) -> unit needs { native, args, stdout } {
+    if record_type != 0 {
         if eat(".") {
             need(".");
             must(f(4) == 0 || f(9) != 0, "mixed record arguments");
             // Slot 11 is otherwise unused in a record call. Keep the call
             // continuation active so loop exits see pending overrides.
             save(11, cursor())
-        } else { record_label(f(13)) }
-    };
-    if f(12) == 0 { expr(1, 0) } else {
+        } else { record_label(record_type) };
+        expr(1, 0)
+    } else {
         let d = f(14);
         let arity = getn(d, 5) & 255;
         let expected = if f(4) < arity {
@@ -3914,38 +3916,49 @@ fn argument_expr() -> unit needs { native, args, stdout } {
     }
 }
 
-fn begin_call(t: u64) -> unit needs { native, args, stdout } {
+fn begin_call(t: u64, c: u64) -> unit needs { native, args, stdout } {
     let callback = callback_binding(t);
-    let record_type = if cell(97) == 0 || callback != 0 { 0 } else { record_find(t) };
+    let record_type = if callback != 0 || cell(97) == 0 || c < 65 || c > 90 { 0 } else { record_find(t) };
     let d = if record_type == 0 && callback == 0 { find_fn(t) } else { 0 };
     if d == 0 && record_type == 0 && callback == 0 && (cell(96) == 0 || failed_name(t)) && !is_at(t, "print") && !is_at(t, "write") {
         // A forward call needs the signature even for its first argument.
         request_order()
     } else {
-        must(!is_enum(record_type), "expected qualified variant");
-        save(2, t);
-        save(3, 0);
-        save(4, 0);
-        // Record constructors infer their own substitutions in slot 15.
-        // When there is no descriptor, slot 11 distinguishes an indirect
-        // call from print/write or an unknown name. No indexed args then.
-        let index = if cell(98) == 0 || d == 0 { 0 } else { range_signature(d) / 281474976710656 };
-        if d == 0 { save(11, callback) };
-        save(12, index);
-        save(13, record_type);
-        save(14, d);
-        if cell(1718784) != 0 {
-            let p = call_loans();
-            set(p, 0);
-            put(p, 1, 0);
-            put(p, 2, 0)
+        let p = cell(8);
+        let name = put_cell(wrap_add(p, 2), t);
+        let signature = put_cell(wrap_add(p, 3), 0);
+        let arity = put_cell(wrap_add(p, 4), 0);
+        // Fetch parameter metadata once per call. Most functions have
+        // neither an indexed parameter nor a range to check.
+        let meta = if (cell(98) | cell(72)) == 0 || d == 0 { 0 } else { range_signature(d) };
+        let index = meta / 281474976710656;
+        let exact = put_cell(wrap_add(p, 12), index);
+        let constructor = put_cell(wrap_add(p, 13), record_type);
+        let function = put_cell(wrap_add(p, 14), d);
+        // A record has no function descriptor, so this also clears its
+        // seen-field mask before reading the first label.
+        let mask = put_cell(wrap_add(p, 9), meta & 65535);
+        if record_type != 0 {
+            must(!is_enum(record_type), "expected qualified variant");
+            save(10, 0); save(11, 0)
+        } else {
+            if (meta & 65535) != 0 { save(10, (meta / 65536) & 65535) }
         };
-        if record_type != 0 { save(9, 0); save(10, 0); save(11, 0) };
+        // With no descriptor, slot 11 distinguishes an indirect call
+        // from print/write or an unknown name. There are no indexed args.
+        if d == 0 { save(11, callback) };
+        if cell(1718784) != 0 {
+            let loans = call_loans();
+            set(loans, 0);
+            put(loans, 1, 0);
+            put(loans, 2, 0)
+        };
+        // Record constructors infer their own substitutions in slot 15.
         if index != 0 || record_type != 0 { save(15, 0) };
         if eat(")") { invoke() } else {
-            save(7, pc());
-            state(6);
-            argument_expr()
+            let site = put_cell(wrap_add(p, 7), cell(1));
+            let waiting = put_cell(p, 6);
+            if index == 0 && record_type == 0 { expr(1, 0) } else { argument_expr(record_type) }
         }
     }
 }
@@ -4003,60 +4016,70 @@ fn no_parameter() -> bool needs { native } {
     } else { f(4) >= (getn(d, 5) & 255) }
 }
 
-fn function_argument() -> unit needs { native, args, stdout } {
-    if cell(1718785) != 0 {
-        if f(14) != 0 {
-            if f(4) < (getn(f(14), 5) & 255) { slice_argument(f(14)) }
-        } else { if f(11) != 0 {
-            let p = call_loans();
-            set(p, cell(p) | cell(1718785))
-        } }
-    };
-    if cell(72) != 0 {
-        if f(4) == 0 {
-            let d = f(14);
-            let ranges = if d == 0 { 0 } else { range_signature(d) };
-            save(9, ranges & 65535);
-            save(10, (ranges / 65536) & 65535)
+fn check_argument_range(mask: u64) -> unit needs { native, args, stdout } {
+    if (mask & 1) != 0 {
+        let pair = range_pair(f(10));
+        if cell(9) == 1 {
+            require(fits_bounds(cell(pair), getn(pair, 1)), "argument outside declared range", argument_offset())
         };
-        if (f(9) & 1) != 0 {
-            let pair = range_pair(f(10));
-            if cell(9) == 1 {
-                require(fits_bounds(cell(pair), getn(pair, 1)), "argument outside declared range", argument_offset())
-            };
-            save(10, add(f(10), 1))
-        };
-        save(9, f(9) / 2)
+        save(10, add(f(10), 1))
     };
-    let expected = if f(12) == 0 { 0 } else { f(11) };
-    let indexed = expected != 0 || (cell(9) > 6 && cell(9) != 9);
+    save(9, mask / 2)
+}
+
+fn indexed_argument(expected: u64, t: u64) -> unit needs { native, args, stdout } {
     // In --all mode an unknown function or an excess argument has no
     // formal type to compare. Let invoke_known report the call itself
     // and resume at the next body. Neither path can emit a valid call.
-    if indexed && !(cell(114) != 0 && no_parameter()) {
+    if !(cell(114) != 0 && no_parameter()) {
         if type_variable(expected) {
-            infer_argument(expected, cell(9))
+            infer_argument(expected, t)
         } else {
-            if type_variable(cell(9)) { argument_error("type argument mismatch", sub(pos(f(2)), 10000)) };
-            product_argument(expected, cell(9));
-            push_fields(type_width(cell(9)))
+            if type_variable(t) { argument_error("type argument mismatch", sub(pos(f(2)), 10000)) };
+            product_argument(expected, t);
+            push_fields(type_width(t))
         };
         save(12, add(f(12), 1))
-    };
-    if cell(9) == 5 && !indexed { stack_field(1, true) };
-    if f(4) == 0 { save(5, cell(18)); save(8, cell(17)) };
-    save(3, add(mul(f(3), 10), if indexed { 7 } else { cell(9) }))
+    }
 }
 
-fn argument() -> unit needs { native, args, stdout } {
-    if f(4) >= 16 || cell(9) == 4 || is_plan(cell(9)) { argument_error("invalid argument", offset()) };
-    if f(13) != 0 { constructor_argument(f(13)) } else { function_argument() };
-    save(4, add(f(4), 1));
+fn argument(p: u64, record_type: u64) -> unit needs { native, args, stdout } {
+    let n = cell(wrap_add(p, 4));
+    let t = cell(9);
+    if n >= 16 || t == 4 || (t > 9 && is_plan(t)) { argument_error("invalid argument", offset()) };
+    if record_type != 0 { constructor_argument(record_type) } else {
+        if cell(1718785) != 0 {
+            let d = f(14);
+            if d != 0 {
+                if n < (getn(d, 5) & 255) { slice_argument(d) }
+            } else { if f(11) != 0 {
+                let loans = call_loans();
+                set(loans, cell(loans) | cell(1718785))
+            } }
+        };
+        let mask = cell(wrap_add(p, 9));
+        if mask != 0 { check_argument_range(mask) };
+        let expected = if cell(wrap_add(p, 12)) == 0 { 0 } else { cell(wrap_add(p, 11)) };
+        let digit = if expected != 0 || (t > 6 && t != 9) {
+            indexed_argument(expected, t);
+            7
+        } else {
+            if t == 5 { stack_field(1, true) };
+            t
+        };
+        if n == 0 {
+            let high = put_cell(wrap_add(p, 5), cell(18));
+            let low = put_cell(wrap_add(p, 8), cell(17));
+        };
+        let sig = wrap_add(p, 3);
+        let saved = put_cell(sig, wrap_add(wrap_mul(cell(sig), 10), digit));
+    };
+    let count = put_cell(wrap_add(p, 4), wrap_add(n, 1));
     if eat(",") && !at_word(")") {
-        save(6, cursor());
-        save(7, pc());
+        let token_id = put_cell(wrap_add(p, 6), cell(5));
+        let site = put_cell(wrap_add(p, 7), cell(1));
         push_value();
-        argument_expr()
+        if record_type == 0 && cell(wrap_add(p, 12)) == 0 { expr(1, 0) } else { argument_expr(record_type) }
     } else {
         need(")");
         invoke()
@@ -4076,80 +4099,80 @@ fn variant_payload() -> unit needs { native, args, stdout } {
     state(2)
 }
 
-fn simple(t: u64) -> unit needs { native, args, stdout } {
-    inc(5);
-    let source = integer_source(t);
-    if source != 0 {
-        if source != t && at_word("(") { stop("constant is not callable", sub(pos(t), 10000)) };
-        let x = integer_value(source);
-        immediate(x);
-        result_type(1);
-        set(17, x);
-        set(18, x)
-    } else {
-        if kind(t) == 3 {
-            literal(t);
-            result_type(3)
-        } else {
-            if is_at(t, "true") || is_at(t, "false") {
-                immediate(if is_at(t, "true") {
-                    1
-                } else {
-                    0
-                });
-                result_type(2)
-            } else {
-                if kind(t) != 1 { reject_body("expected expression", sub(pos(t), 10000)) } else {
-                    if cell(97) != 0 && at_word(".") && is_enum(record_find(t)) && lookup(t) == 0 {
-                        let d = record_find(t);
-                        save(2, d);
-                        save(3, variant_index(d));
-                        need("(");
-                        state(55);
-                        expr(1, 0)
-                    } else { if special(t) {
-                        need("(");
-                        special_call(t)
-                    } else {
-                        if eat("(") {
-                            // Only the call spelling of some is a constructor.
-                            // Existing bare locals named some or none still resolve.
-                            if is_at(t, "some") { special_call(t) } else {
-                                require(!is_at(t, "none"), "none takes no payload", sub(pos(t), 10000));
-                                begin_call(t)
-                            }
-                        } else {
-                            let v = lookup(t);
-                            if v == 0 {
-                                if is_at(t, "none") { absent_option(t) } else {
-                                    reject_body("unknown binding", sub(pos(t), 10000))
-                                }
-                            } else {
-                                // Cache the exact binding for a one-token operand or field access.
-                                set(48, t);
-                                set(49, v);
-                                let slot = getn(v, 2);
-                                // A direct read immediately following its own binding
-                                // still has the value in rax/x0. Match the token too,
-                                // as loop condition entry can share the same PC.
-                                let ty = getn(v, 1);
-                                if is_callback(ty) { stop("callback requires a call or callback parameter", sub(pos(t), 10000)) };
-                                if is_product(ty) {
-                                    load_product(slot, ty)
-                                } else {
-                                    if t != cell(56) || slot != cell(57) { local(slot, false) }
-                                };
-                                result_type(ty);
-                                set(1718785, getn(v, 5));
-                                set(17, getn(v, 3));
-                                set(18, getn(v, 4))
-                            }
-                        }
-                    } }
-                }
-            }
+// Keep the last literal and the last local separately. A one-token
+// operand can only match its own entry, and a direct comparison can
+// reuse both entries in either order without resolving the names again.
+fn integer_literal(t: u64, value: u64) -> unit needs { native, args, stdout } {
+    let token_id = put_cell(1718790, t);
+    let number_value = put_cell(1718791, value);
+    immediate(value);
+    let origins = put_cell(1718785, 0);
+    let ty = put_cell(9, 1);
+    let low = put_cell(17, value);
+    let high = put_cell(18, value);
+}
+
+fn read_name(t: u64) -> unit needs { native, args, stdout } {
+    let v = lookup(t);
+    if v == 0 {
+        if is_at(t, "none") { absent_option(t) } else {
+            reject_body("unknown binding", sub(pos(t), 10000))
         }
+    } else {
+        let token_id = put_cell(48, t);
+        let descriptor = put_cell(49, v);
+        // A direct read immediately following its own binding still has
+        // the value in rax/x0. Loop condition entry can share the same PC.
+        let slot = getn(v, 2);
+        let ty = getn(v, 1);
+        if is_callback(ty) { stop("callback requires a call or callback parameter", sub(pos(t), 10000)) };
+        if is_product(ty) { load_product(slot, ty) } else {
+            if t != cell(56) || slot != cell(57) { local(slot, false) }
+        };
+        let actual = put_cell(9, ty);
+        let origins = put_cell(1718785, getn(v, 5));
+        let low = put_cell(17, getn(v, 3));
+        let high = put_cell(18, getn(v, 4));
     }
+}
+
+fn simple(t: u64, c: u64) -> unit needs { native, args, stdout } {
+    let next = put_cell(5, wrap_add(t, 1));
+    let k = kind(t);
+    if k == 2 {
+        integer_literal(t, number(t))
+    } else { if k == 3 {
+        literal(t);
+        result_type(3)
+    } else { if k != 1 {
+        reject_body("expected expression", sub(pos(t), 10000))
+    } else {
+        let constant = if cell(119) != 0 && cell(wrap_add(1719400, c)) != 0 { search_constant_bucket(t) } else { 0 };
+        let d = if cell(97) != 0 && c >= 65 && c <= 90 && at_word(".") { record_find(t) } else { 0 };
+        if constant != 0 {
+            if at_word("(") { stop("constant is not callable", sub(pos(t), 10000)) };
+            integer_literal(t, getn(constant, 1))
+        } else { if (c == 116 && is_at(t, "true")) || (c == 102 && is_at(t, "false")) {
+            immediate(if c == 116 { 1 } else { 0 });
+            result_type(2)
+        } else { if d != 0 && is_enum(d) && lookup(t) == 0 {
+            save(2, d);
+            save(3, variant_index(d));
+            need("(");
+            state(55);
+            expr(1, 0)
+        } else { if special(t, c) {
+            need("(");
+            special_call(t)
+        } else { if eat("(") {
+            // Only the call spelling of some is a constructor.
+            // Existing bare locals named some or none still resolve.
+            if c == 115 && is_at(t, "some") { special_call(t) } else {
+                if c == 110 && is_at(t, "none") { stop("none takes no payload", sub(pos(t), 10000)) };
+                begin_call(t, c)
+            }
+        } else { read_name(t) } } } } }
+    } } }
 }
 
 fn prefix() -> unit needs { native, args, stdout } {
@@ -4202,7 +4225,7 @@ fn prefix() -> unit needs { native, args, stdout } {
                         state(52);
                         expr(1, 0)
                     } else {
-                        simple(t)
+                        simple(t, c)
                     }
                 }
             }
@@ -4255,25 +4278,25 @@ fn split_guard(bounds: u64, op: u64, n: u64, reversed: bool) -> unit needs { nat
 // a bound. The other operand must be one local or its direct field.
 // The checked integer operand forces the other side to be u64, including
 // when it comes from a specialized generic field.
-fn comparison_guard() -> unit needs { native, args, stdout } {
+fn comparison_guard() -> unit needs { native } {
     let start = f(12);
     save(12, 0);
     let field = cursor() == add(start, 5);
     if field || cursor() == add(start, 3) {
-        let left = integer_source(start);
-        let reversed = left != 0;
-        let name = if reversed { add(start, 2) } else { start };
-        let value = if reversed { left } else { integer_source(sub(cursor(), 1)) };
-        // The integer doesn't touch the last local read. Match its exact
-        // token on either side and exclude compound expressions like x+1.
-        if value != 0 && cell(48) == name && (!field || is_at(add(name, 1), ".")) {
+        let name = cell(48);
+        let integer = cell(1718790);
+        let reversed = integer == start && name == add(start, 2);
+        let direct = name == start && integer == sub(cursor(), 1);
+        // Exclude compound expressions such as x+1 by matching both
+        // operand tokens and the dot of a direct projection.
+        if (direct || reversed) && (!field || is_at(add(name, 1), ".")) {
             let v = cell(49);
             let bounds = if field {
                 let d = record_base(getn(v, 1));
                 field_bounds(v, field_index(d, add(name, 2)))
             } else { add(v, 3) };
             let op = if reversed { add(start, 1) } else { sub(cursor(), 2) };
-            split_guard(bounds, op, integer_value(value), reversed)
+            split_guard(bounds, op, cell(1718791), reversed)
         }
     }
 }
@@ -4740,7 +4763,7 @@ fn discover_header(t: u64) -> unit needs { native, args, stdout } {
             need("fn");
             ident()
         };
-        require(find_constant(name) == 0, "duplicate constant", sub(pos(name), 10000));
+        if cell(119) != 0 && find_constant(name) != 0 { stop("duplicate constant", sub(pos(name), 10000)) };
         let bucket = name_bucket(name);
         // A nonempty bucket can include the compiled prefix.
         let previous = cell(wrap_add(bucket, 1));
@@ -5000,7 +5023,13 @@ fn compile_body(limit: u64) -> unit needs { native, args, stdout } {
         if s < 10 {
             if s == 1 { prefix() } else {
                 if s == 2 { infix() } else {
-                    if s == 6 { if f(13) != 0 && f(11) != 0 { record_update() } else { argument() } } else { other_step(s) }
+                    if s == 6 {
+                        let p = cell(8);
+                        let record_type = cell(wrap_add(p, 13));
+                        if record_type != 0 && cell(wrap_add(p, 11)) != 0 {
+                            record_update()
+                        } else { argument(p, record_type) }
+                    } else { other_step(s) }
                 }
             }
         } else {
@@ -5599,6 +5628,7 @@ fn attempt_body(index: u64, end: u64) -> unit needs { native, args, stdout } {
         set(22, plans);
         set(45, pixels);
         set(48, 0);
+        set(1718790, 0);
         set(50, literals);
         set(51, relocations);
         set(56, 0);

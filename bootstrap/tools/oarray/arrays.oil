@@ -102,7 +102,7 @@ fn prefix() -> unit needs { native, args, stdout } {
 
 fn constant_index(shape: u64) -> u64 needs { native, args, stdout } {
     let at = offset();
-    if kind(cursor()) == 1 && integer_source(cursor()) == 0 {
+    if kind(cursor()) == 1 && find_constant(cursor()) == 0 {
         stop("expected constant array index (use array_get or array_set for dynamic access)", at)
     };
     let index = constant_expression(false);
@@ -195,9 +195,9 @@ fn array_argument(op: u64) -> unit needs { native, args, stdout } {
     }
 }
 
-fn argument() -> unit needs { native, args, stdout } {
+fn argument(p: u64, record_type: u64) -> unit needs { native, args, stdout } {
     let op = if cell(117) == 0 { 0 } else { operation(f(2)) };
-    if op == 0 { oil_argument() } else {
+    if op == 0 { oil_argument(p, record_type) } else {
         if op == OpenLiteral { literal_item() } else { array_argument(op) }
     }
 }
