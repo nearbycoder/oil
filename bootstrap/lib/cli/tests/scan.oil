@@ -1,0 +1,46 @@
+fn location(c: u64) -> unit needs { native, stdout } {
+    write(" ");
+    write(cli_arg(c));
+    write(" ");
+    write(cli_byte(c))
+}
+
+fn main() -> unit needs { native, args, stdout } {
+    let c = checked(cli_new(1, 3));
+    expect(cli_add(c, 2, "a", "all", "", ""), 2);
+    expect(cli_add(c, 3, "b", "", "", ""), 3);
+    expect(cli_add(c, 4, "p", "prefix", "TEXT", ""), 4);
+    reject(cli_next(c), 5);
+    reject(cli_start(c, 18446744073709551615, true), 5);
+    expect(cli_start(c, 1, equal(arg(0), "mix")), 0);
+    while cell(0) == 0 {
+        match cli_next(c) {
+            ok(key) {
+                write(key);
+                location(c);
+                let view = cli_value(c);
+                if view != 0 {
+                    write(" ");
+                    write(cli_index(view));
+                    write(" ");
+                    write(cli_offset(view))
+                };
+                print("");
+                if key == 0 {
+                    expect(cli_next(c), 0);
+                    let done = put_cell(0, 1);
+                }
+            }
+            err(code) {
+                write("E");
+                write(code);
+                location(c);
+                print("");
+                reject(cli_next(c), code);
+                let done = put_cell(0, 1);
+            }
+        }
+    };
+    expect(cli_start(c, argc(), false), 0);
+    expect(cli_next(c), 0)
+}

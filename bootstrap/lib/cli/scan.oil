@@ -1,0 +1,126 @@
+// State cells after the handle and size:
+//   2 next argv index, 3 next short byte (zero starts a fresh word),
+//   4 mode (0 unstarted, 1 mixed, 2 options first, 3 literal),
+//   5 source argument, 6 source byte, 7 current value, 8 sticky error.
+fn cli_start(c: u64, first: u64, mixed: bool) -> result needs { args, native } {
+    if !_cli_valid(c) {
+        err(1)
+    } else {
+        if first > argc() {
+            err(5)
+        } else {
+            for i in range(10) { _cli_set(c, i + 2, 0) };
+            _cli_set(c, 2, first);
+            _cli_set(c, 4, if mixed { 1 } else { 2 });
+            ok(0)
+        }
+    }
+}
+
+fn cli_arg(c: u64) -> u64 needs { native } { if _cli_valid(c) { _cli_get(c, 5) } else { 0 } }
+fn cli_byte(c: u64) -> u64 needs { native } { if _cli_valid(c) { _cli_get(c, 6) } else { 0 } }
+fn cli_value(c: u64) -> u64 needs { native } { if _cli_valid(c) { _cli_get(c, 7) } else { 0 } }
+
+// Linux argv strings and their indices fit in 32 bits. Bias the low
+// field by one to distinguish an empty first argument from no value.
+fn _cli_view(index: u64, offset: u64) -> u64 {
+    wrap_mul(index, 4294967296) | wrap_add(offset, 1)
+}
+export fn cli_index(view: u64) -> u64 { view / 4294967296 }
+export fn cli_offset(view: u64) -> u64 { sat_sub(view & 4294967295, 1) }
+
+fn _cli_error(c: u64, code: u64) -> result needs { native } {
+    _cli_set(c, 8, code);
+    err(code & 255)
+}
+
+fn _cli_option(c: u64, row: u64, view: u64) -> result needs { native } {
+    _cli_set(c, 7, view);
+    ok(cell(row) & 9223372036854775807)
+}
+
+// The next word is a value even if it looks like an option or "--".
+fn _cli_separate(c: u64, row: u64) -> result needs { native, args } {
+    let next = _cli_get(c, 2);
+    if next >= argc() {
+        _cli_error(c, 7)
+    } else {
+        _cli_set(c, 2, wrap_add(next, 1));
+        _cli_option(c, row, _cli_view(next, 0))
+    }
+}
+
+fn _cli_cluster(c: u64, index: u64, pos: u64) -> result needs { native, args } {
+    let word = arg(index);
+    let b = byte_or(word, pos, 0);
+    let row = fold i in range(_cli_get(c, 1)) with hit = 0 {
+        let r = _cli_row(c, i);
+        if b != 0 && _cli_short(r) == b { r } else { hit }
+    };
+    _cli_set(c, 6, pos);
+    if pos > 4096 {
+        _cli_error(c, 9)
+    } else {
+        if row == 0 {
+            _cli_error(c, 6)
+        } else {
+            let next = wrap_add(pos, 1);
+            let suffix = byte_or(word, next, 0) != 0;
+            let takes = _cli_label(row) != 0;
+            if !takes && suffix {
+                _cli_set(c, 3, next)
+            } else {
+                _cli_set(c, 2, wrap_add(index, 1));
+                _cli_set(c, 3, 0)
+            };
+            if takes {
+                if suffix { _cli_option(c, row, _cli_view(index, next)) } else { _cli_separate(c, row) }
+            } else {
+                _cli_option(c, row, 0)
+            }
+        }
+    }
+}
+
+fn _cli_step(c: u64) -> result needs { native, args } {
+    let index = _cli_get(c, 2);
+    let pos = _cli_get(c, 3);
+    let mode = _cli_get(c, 4);
+    _cli_set(c, 5, index);
+    _cli_set(c, 6, 0);
+    _cli_set(c, 7, 0);
+    if index >= argc() {
+        ok(0)
+    } else {
+        let word = arg(index);
+        if mode == 3 || byte_or(word, 0, 0) != 45 || byte_or(word, 1, 0) == 0 {
+            if mode == 2 { _cli_set(c, 4, 3) };
+            _cli_set(c, 2, wrap_add(index, 1));
+            _cli_set(c, 7, _cli_view(index, 0));
+            ok(1)
+        } else {
+            _cli_cluster(c, index, if pos == 0 { 1 } else { pos })
+        }
+    }
+}
+
+fn cli_next(c: u64) -> result needs { native, args } {
+    if !_cli_valid(c) {
+        err(1)
+    } else {
+        if _cli_get(c, 4) == 0 {
+            err(5)
+        } else {
+            if _cli_get(c, 8) != 0 {
+                err(_cli_get(c, 8) & 255)
+            } else {
+                let index = _cli_get(c, 2);
+                if _cli_get(c, 4) != 3 && equal(arg(index), "--") {
+                    _cli_set(c, 4, 3);
+                    _cli_set(c, 2, wrap_add(index, 1))
+                };
+                _cli_step(c)
+            }
+        }
+    }
+}

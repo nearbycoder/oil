@@ -43,6 +43,44 @@ Use an empty operand string when none are accepted.
 | 3 | Duplicate key or spelling |
 | 4 | No free slot |
 
+## Scan short options and operands
+
+Add [scan.oil](scan.oil). Call `cli_start(c, first, mixed)` after
+registering options. `first` is a zero-based index into Oil's arguments
+(excluding the program name), from 0 through `argc()`. This allows
+skipping a subcommand. Success returns `ok(0)`. Call it again to reset
+the same table for a second pass. Both start and scan need `args, native`.
+
+Repeatedly match `cli_next(c)`. Stop on `err(code)` or `ok(0)` (end).
+These results repeat until restart. A successful event gives `ok(1)`
+for an operand or `ok(key)` for an option.
+
+* With `mixed = true` options and operands occur in input order. With
+  `false`, the first operand makes all subsequent words literal.
+* A lone `-` and an empty word are operands. In option mode `--`
+  switches to literal operands without producing an event.
+* Short flags cluster. A value-taking option consumes the entire rest
+  of its word, or the next word even if empty, option-like or `--`.
+  For example `-abp=x` supplies `=x` to `p` after flags `a` and `b`.
+  At most 4096 short option bytes are scanned per cluster because
+  bootstrap byte access scans from the beginning each time.
+
+`cli_arg(c)` and `cli_byte(c)` identify the current event or error with
+zero-based argument and byte indices. Operands start at byte 0. Short
+options point to their letter. End points to argument `argc()`.
+`cli_value(c)` returns zero for a flag, error or end, otherwise a nonzero
+view of the value or operand. These three queries need `native` and
+return zero for an invalid handle. A view survives later scans. Its
+bytes are the suffix of `arg(cli_index(view))` starting at
+`cli_offset(view)`. Both projections are pure.
+
+| Scan error | Meaning |
+| --- | --- |
+| 5 | Start index out of range or scan not started |
+| 6 | Unknown option |
+| 7 | Required value missing |
+| 9 | Short option cluster too long |
+
 ## Tests
 
 Run `./verify.sh` from this directory. The Python tests build both Linux

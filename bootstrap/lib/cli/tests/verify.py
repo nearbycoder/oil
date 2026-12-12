@@ -5,6 +5,8 @@ import platform
 import subprocess
 import tempfile
 
+import scan
+
 HOST = {'x86_64': 'x64', 'aarch64': 'arm64'}[platform.machine()]
 GUEST, EMULATOR = ('arm64', 'QEMU_AARCH64') if HOST == 'x64' else ('x64', 'QEMU_X86_64')
 COMPILER = f'../../seeds/oil-linux-{HOST}'
@@ -28,6 +30,8 @@ def check(command, args=(), stdout=b'', stderr=b'', status=0):
 def verify(directory, target):
     schema = build(directory, target, 'schema',
                    ['schema.oil', 'usage.oil', 'tests/check.oil', 'tests/schema.oil'])
+    scanner = build(directory, target, 'scan',
+                    ['schema.oil', 'scan.oil', 'tests/check.oil', 'tests/scan.oil'])
     if target == GUEST and not os.environ.get(EMULATOR):
         print(f'Built linux-{target}. Set {EMULATOR} to execute it.')
         return
@@ -36,6 +40,7 @@ def verify(directory, target):
         b'usage: none\nusage: list [options] FILE...\n'
         b'  -a, --all\n      include hidden files\n'
         b'  -A N\n  --max-count COUNT\n      limit results\n'))
+    scan.events(check, [*run, scanner])
     print(f'CLI tests passed on linux-{target}')
 
 
