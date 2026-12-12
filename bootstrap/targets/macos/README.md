@@ -68,6 +68,7 @@ conditionals share the bootstrap language rules.
 | `packed_mask`, `packed_pair_mask`, `packed_count` | `native` |
 | `packed_get`, `packed_word`, `packed_set`, `packed_copy` | `native` |
 | `cell`, `put_cell` with indices 0 through 4,194,303 | `native` |
+| `fault(message, value)` writes to stderr and exits with status 2 | `native` |
 | `process_exit` with the low eight bits of the status | `native` |
 | `is_arm64`, `len`, `equal`, `byte_or`, wrapping and saturating arithmetic, bit counts | None |
 
@@ -120,7 +121,8 @@ the generated ARM64 code against those values when ARM64 can run. If available, 
 set `QEMU_AARCH64` to an absolute emulator path to build and run the
 second generator and compare the resulting images byte for byte.
 
-The ARM64 test also copies the generated instructions and constants into a
+The suite compiles the [packed workspace conformance program](../../tests/packed/bytes.oil)
+unchanged. The ARM64 test also copies the generated instructions and constants into a
 temporary Linux ARM64 executable. It replaces Darwin traps with branches to Linux
 test routines. This exercises the
 actual entry instructions for arguments, binary input, EOF, output, status,

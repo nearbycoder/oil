@@ -96,6 +96,10 @@ def verify(tmp, arch, runner):
     verify_sha(tmp, [*runner, tmp / f"sha-{arch}"])
     verify_checks(tmp, seed, command)
     cases = [
+        (b'fn main()->unit needs{native}{let v=fault("failed",18446744073709551615);}',
+         2, (), b"", b"", b"failed 18446744073709551615\n"),
+        (b'fn main()->unit needs{native,stdout}{write("out");let v=fault("",0);}',
+         2, (), b"out", b"", b" 0\n"),
         (b"fn main()->unit{}", 0),
         (b"fn twice(u:u64)->u64{wrap_mul(u,2)}"
          b"fn main()->unit needs{native}{let x:u64=twice(21);process_exit(x)}", 42),
@@ -219,13 +223,14 @@ def verify(tmp, arch, runner):
         args = options[0] if options else ()
         stdout = options[1] if len(options) > 1 else b""
         data = options[2] if len(options) > 2 else b""
+        stderr = options[3] if len(options) > 3 else b""
         src = tmp / "shared.oil"
         src.write_bytes(source)
         native = tmp / f"reference-{arch}-{i}"
         apple = tmp / f"target-{arch}-{i}"
         subprocess.run([*seed, "build", src, "-o", native], check=True, timeout=10)
         oracle = subprocess.run([*runner, native, *args], input=data, capture_output=True, timeout=10)
-        expect((oracle.returncode, oracle.stdout, oracle.stderr), (expected, stdout, b""))
+        expect((oracle.returncode, oracle.stdout, oracle.stderr), (expected, stdout, stderr))
         subprocess.run([*command, src, "-o", apple], check=True, timeout=10)
         image = apple.read_bytes()
         start, pool = verify_image(image)
@@ -246,15 +251,32 @@ def verify(tmp, arch, runner):
             expect(image, other.read_bytes())
         if arch == "arm64":
             actual = execute(tmp, runner, image, args, data)
-            expect((actual.returncode, actual.stdout, actual.stderr), (expected, stdout, b""))
-            if stdout:
+            expect((actual.returncode, actual.stdout, actual.stderr), (expected, stdout, stderr))
+            if stdout or stderr:
                 retried = execute(tmp, runner, image, args, data, mode="retry")
-                expect((retried.returncode, retried.stdout), (expected, stdout))
+                expect((retried.returncode, retried.stdout, retried.stderr), (expected, stdout, stderr))
                 for mode in ("zero", "error"):
                     if mode == "zero" and data:
                         continue  # zero bytes read signals EOF
                     failed = execute(tmp, runner, image, args, data, mode=mode)
                     expect((failed.returncode, failed.stdout), (2, b""))
+    # Run the same checked-in packed workspace conformance program as
+    # the Linux backend, without adapting any of its Oil source.
+    packed = tmp / f"packed-{arch}"
+    subprocess.run([*command, "build", "../../tests/packed/bytes.oil", "-o", packed], check=True)
+    image = packed.read_bytes()
+    verify_image(image)
+    other = tmp / f"packed-{'x64' if arch == 'arm64' else 'arm64'}"
+    if other.exists():
+        expect(other.read_bytes(), image)
+    if arch == "arm64":
+        actual = execute(tmp, runner, image, data=bytes(range(8)))
+        expect((actual.returncode, actual.stdout, actual.stderr), (0, bytes(range(7)) + b"\xff", b""))
+        for flag in ("get", "word", "set", "value", "dynamic", "dest", "src", "count", "find",
+                     "pair", "mask", "byte", "tail", "last-pair", "last", "invalid-pair", "count-end",
+                     "bad-byte"):
+            actual = execute(tmp, runner, image, args=(flag,))
+            expect((actual.returncode, actual.stdout, actual.stderr), (2, b"", b""))
     sources = ["counts.oil", "wc.oil"]
     native = tmp / f"counts-reference-{arch}"
     apple = tmp / f"counts-target-{arch}"
@@ -300,6 +322,7 @@ def verify(tmp, arch, runner):
         b'fn main()->unit needs{stdin}{let n=read_cells(0,8);}',
         b'fn main()->unit{let x=bytes_remaining();}',
         b'fn main()->unit{let x=bytes_from_cells(0,1);}',
+        b'fn main()->unit{let v=fault("missing",0);}',
         b'fn main()->unit{let x=cell(0);}',
         b'fn main()->unit{let x=put_cell(0,1);}',
         b'fn main()->unit{write("no")}',
@@ -338,7 +361,7 @@ def verify(tmp, arch, runner):
         for symbol in ("_main", "__mh_execute_header", "svc", "ret"):
             if symbol not in listing:
                 raise AssertionError(f"missing {symbol} in llvm-objdump")
-    print(f"Verified signatures, {len(cases) + 1} compiled Darwin programs and checker errors from linux-{arch}")
+    print(f"Verified signatures, {len(cases) + 2} compiled Darwin programs and checker errors from linux-{arch}")
 
 
 if __name__ == "__main__":

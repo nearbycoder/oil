@@ -24,7 +24,9 @@ fn darwin_entry() -> unit needs { native, args, stdout } {
 // EINTR and short writes, handles empty strings and rejects zero progress.
 fn darwin_write() -> unit needs { native, args, stdout } {
     set(53, pc());
-    code("6a0100b4200080d2e10309aae2030aaa900080d2011000d4"); // write(1,x9,x10)
+    code("2f0080d2"); // x15 = stdout
+    set(55, pc()); // fault() enters here with x15 = stderr
+    code("6a0100b4e0030faae10309aae2030aaa900080d2011000d4"); // write(x15,x9,x10)
     code("e2010054000200b42901008b4a0100ebe1feff54"); // carry, zero or remaining
     code("eb0000b40b0080d2e90300914a0180d22a0100392a0080d2f0ffff17"); // newline
     code("ff830091000080d2c0035fd61f10007160fdff54"); // return or retry
@@ -42,13 +44,31 @@ fn darwin_string(name: bytes, newline: bool) -> unit needs { native, args, stdou
     jump(cell(53), false)
 }
 
-fn darwin_number(name: bytes, newline: bool) -> unit needs { native, args, stdout } {
-    let arity = builtin_type(name, 1, 4, 4, pc());
+fn darwin_digits() -> unit needs { native, args, stdout } {
     // Use unsigned division and multiply-subtract to fill a stack buffer
     // backwards. Emit at least one digit, including for zero.
     code("e00340f9e9030091ff8300d14c0180d2");
     code("0d08cc9aae810c9bcec100112efd1f38e0030daa60ffffb5");
-    code("ea8300914a0109cb");
+    code("ea8300914a0109cb")
+}
+
+// A fault writes its message, a space, a decimal u64 and a newline to
+// stderr. Both calls return with sp restored. The common fault branch
+// unwinds to _main, so this path never returns to the invoking function.
+fn darwin_fault() -> unit needs { native, args, stdout } {
+    let arity = builtin_type("fault", 31, 1, 1, pc());
+    code("e90b40f9ff8300d10a0080d22c696a386c0000344a050091fdffff17");
+    code("0b0080d24f0080d2");
+    jump(cell(55), true);
+    darwin_digits();
+    code("0c0480522cfd1f384a0500912b0080d24f0080d2");
+    jump(cell(55), true);
+    jump(cell(44), false)
+}
+
+fn darwin_number(name: bytes, newline: bool) -> unit needs { native, args, stdout } {
+    let arity = builtin_type(name, 1, 4, 4, pc());
+    darwin_digits();
     code(if newline { "2b0080d2" } else { "0b0080d2" });
     jump(cell(53), false)
 }
@@ -175,6 +195,7 @@ fn darwin_scans() -> unit needs { native, args, stdout } {
 fn darwin_runtime() -> unit needs { native, args, stdout } {
     darwin_entry();
     darwin_write();
+    darwin_fault();
     darwin_cells();
     darwin_packed();
     darwin_packed_io();
