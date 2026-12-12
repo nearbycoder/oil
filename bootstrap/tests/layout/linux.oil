@@ -2,6 +2,15 @@
 // both emitted runtimes on the host, before any user code is generated.
 fn diagnostic_end() -> unit needs { native } { process_exit(2) }
 
+// Guard the root operand row with the strict decoder's last cell and
+// the body block's first operand. Only words 0..2 can stage a copy.
+fn probe_source() -> unit needs { native, args, stdin, stdout } {
+    for i in range(18) { put(1941999, i, 42) };
+    read_input();
+    single_source();
+    for i in range(18) { print(getn(1941999, i)) }
+}
+
 fn main() -> unit needs { native, args, stdin, stdout } {
     if argc() == 2 {
         // Start output beyond the first image cell so both modes can
@@ -27,8 +36,7 @@ fn main() -> unit needs { native, args, stdin, stdout } {
         for i in range(49154) { put(1950799, i, 42) };
         set(1718789, 42);
         set(1721029, 42);
-        read_input();
-        single_source();
+        probe_source();
         print(cell(6));
         print(cell(96));
         print(cell(1718788));
@@ -49,13 +57,11 @@ fn main() -> unit needs { native, args, stdin, stdout } {
         // guard when it initializes the pending name initials.
         set(1927199, 42);
         for i in range(4) { put(1928733, i, 42) };
-        set(1941999, 42);
         for i in range(33) { put(1950160, i, 42) };
         set(1718794, 42);
         set(1718795, 42);
         set(1718796, 42);
-        read_input();
-        single_source();
+        probe_source();
         print(cell(96));
         print(cell(1718795));
         print(cell(1718796));
@@ -63,7 +69,6 @@ fn main() -> unit needs { native, args, stdin, stdout } {
         for i in range(130) { print(getn(549535, i)) };
         print(cell(1927199));
         for i in range(4) { print(getn(1928733, i)) };
-        print(cell(1941999));
         for i in range(33) { print(getn(1950160, i)) };
         process_exit(0)
     };

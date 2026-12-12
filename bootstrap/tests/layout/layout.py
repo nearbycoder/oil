@@ -314,8 +314,9 @@ class Compiler:
 
         # Restarts discard the whole frame chain. A block restores both
         # counts before the next arm can reuse the slots.
-        s.expect("compile_body", "header()", "while cell(8) != 0", "if s == 6 {", "argument(p, record_type)",
-                 "if s <= 12 { statements(s) }")
+        s.expect("compile_body", "header()", "while cell(8) != 0", "let s = cell(cell(8))",
+                 "if s == 6 {", "argument(p, record_type)", "if s <= 12 { statements(s) }",
+                 "if s == 40 { finish_body() }")
         s.expect("header", "set(7, 0)", f"set(1718787, 0); set({count}, 0);", "put_cell(8, root)", "block(ret)")
         s.expect("block", "let p = enter(10)", "put_cell(wrap_add(p, 1), cell(7))",
                  f"if cell(1718784) != 0 {{ save(13, cell({count})) }}",
@@ -425,7 +426,7 @@ class Compiler:
         s.expect("merge_bounds", "if cell(1718784) != 0", "copy_field_loans(argument_origins(), 0, true)",
                  f"set({span}, argument_origins())", f"set({span}, joined_span(cell(argument_origins()), cell({span})))")
 
-    def store_summaries(self):
+    def store_summaries(self, origins):
         s = self.source
         # The root owns a three-word candidate at offsets 13..15. The
         # body block immediately above it has a separate try site at 7.
@@ -439,6 +440,16 @@ class Compiler:
                  "straight_store() {",
                  f"set({candidate}, kind | mul(value / 4294967296, 256));"
                  f"set({candidate + 1}, dest); set({candidate + 2}, view)")
+
+        # The root never parses arguments. Nested calls stage a copy at
+        # the absolute address that argument_origins() returns at the root.
+        s.expect("store_kind", 'if is_at(name, "") { 5 } else { 0 }')
+        s.expect("remember_copy", f"let row = {origins};"
+                 "let n = count & 4294967295; let minimum = if n == 0 { 1 } else { n };"
+                 f"if cell({candidate}) == 0 && cell(row) == 0 && count != 0 &&"
+                 f"span_fits(dest & 4294967295, minimum, {WORKSPACE}) &&"
+                 f"span_fits(source & 4294967295, minimum, {WORKSPACE}) && straight_store() {{"
+                 "set(row, 5 | mul(count, 256)); put(row, 1, dest); put(row, 2, source) }")
 
         # A symbolic operand indexes one of up to 16 logical arguments.
         # Only the low byte of the packed arity counts formal descriptors.
@@ -455,22 +466,27 @@ class Compiler:
         s.expect("store_address", "let param = dest / 4294967296", "if param == 0 { dest } else {"
                  "let base = getn(args, sub(param, 1))", "let delta = dest & 4294967295",
                  f"if span_fits(base & 4294967295, delta, {WORKSPACE}) {{ add(base, delta) }}")
-        s.expect("store_overlap", "fold i in range(f(4)) with digits = getn(d, 2) {"
+        s.expect("store_overlap", f"count != 0 && span_fits(start, count, {WORKSPACE}) && (overlaps_loan(start, count) ||",
+                 "fold i in range(f(4)) with digits = getn(d, 2) {"
                  "let j = sub(f(4), add(i, 1)); let view = getn(args, j)", "digits % 10 == 9")
 
         # Only the user branch dereferences a published row. Its low byte
         # must be nonzero before interpreting the remaining cells as operands.
         s.expect("helper_write", "let args = argument_origins()", "if d < fnbase(cell(29)) {",
-                 f"if cell({candidate}) == 0", "let kind = store_kind(f(2))", "if kind != 0",
+                 f"if cell({candidate}) == 0", "let kind = store_kind(f(2))",
+                 "if kind == 5 { remember_copy(cell(args), getn(args, 1), getn(args, 2)) } else { if kind != 0",
                  "let index = if kind == 4 { 1 } else { 0 }",
                  "remember_store(kind, getn(args, index), if kind == 4 { cell(args) } else { 0 },"
                  "if byte { getn(args, add(index, 1)) } else { 0 })",
                  f"if call_summary(d) == 16 {{ set({candidate}, 255) }}",
                  "false } else { let row = loan_pairs(d);"
                  "if cell(1718788) == 0 || d < cell(1718788) || (cell(row) & 255) == 0 { false } else {"
-                 "let kind = cell(row) & 255; let param = cell(row) / 256;",
-                 "let value = if param == 0 { 0 } else { getn(args, sub(param, 1)) }",
-                 "let dest = store_address(args, getn(row, 1))", "let saved = getn(row, 2)",
+                 "let kind = cell(row) & 255; let dest = store_address(args, getn(row, 1));"
+                 "let saved = getn(row, 2); let operand = cell(row) / 256;"
+                 "if kind == 5 { let source = store_address(args, saved); let count = store_address(args, operand);"
+                 "remember_copy(dest, source, count);"
+                 f"span_fits(source, count, {WORKSPACE}) && store_overlap(d, args, dest, count) }} else {{"
+                 "let value = if operand == 0 { 0 } else { getn(args, sub(operand, 1)) }",
                  "let view = if saved != 0 && (saved & 4294967295) == 0 {"
                  "getn(args, sub(saved / 4294967296, 1)) } else { saved }",
                  "remember_store(kind, dest, view, value)", "store_overlap(d, args,", "store_overlap(d, args,")
@@ -484,7 +500,9 @@ class Compiler:
         s.expect("order_functions", "let prefix = cell(6)", "index_functions(first, limit)",
                  "visit_functions(prefix, n, false)", "set(6, prefix)")
         s.expect("finish_body", "if cell(1718784) != 0 && (f(9) | f(10) | f(11)) == 0 && f(13) != 0 && f(13) != 255 {"
-                 "save(9, f(13)); save(10, f(14)); save(11, f(15)) }",
+                 "save(9, f(13)); save(10, f(14)); save(11, f(15)) };"
+                 "if cell(1718784) != 0 && (f(9) | f(10) | f(11)) == 0 && cell(argument_origins()) != 0 {"
+                 "for i in range(3) { save(add(9, i), getn(argument_origins(), i)) } }",
                  "if cell(9) != ret { reject_body(", "if integer_type(ret) && !fits_bounds(",
                  "if cell(1718803) != 0 { reject_body(",
                  "if cell(1718784) != 0 && cell(96) == 0 && (f(9) | f(10) | f(11)) != 0 {",
@@ -496,9 +514,10 @@ class Compiler:
         s.expect("declarations", "if cell(96) == 1 { set(96, 2)", "order_functions(cursor(), limit)",
                  "for i in range(cell(94))")
         s.expect("header", f"must(cell(6) < {self.functions},", "set(7, 0)", "while cell(7) < 16 &&",
-                 "let n = cell(7)", "put_cell(8, root)",
+                 "let n = cell(7)", "put_cell(8, root)", "put_cell(root, 40)",
                  "if cell(1718784) != 0 { put(root, 9, 0); put(root, 10, 0); put(root, 11, 0);"
-                 "put(root, 12, sub(origin_bit(n), 1)); put(root, 13, 0) }", "block(ret)")
+                 "put(root, 12, sub(origin_bit(n), 1)); put(root, 13, 0) }",
+                 "if cell(1718784) != 0 { set(argument_origins(), 0) }", "prologue()", "block(ret)")
         s.expect("loan_conflict", f"let formals = cell({self.root + 12})",
                  "let earlier = (if (a & bit) != 0 { b } else { a }) & sub(bit, 1)",
                  "if (bit & formals) != 0", f"let row = add({self.root + 9}, pair_row(i))",
@@ -548,11 +567,11 @@ class Compiler:
                  "if (cell(pairs) & 255) != 0 || (cell(pairs) | getn(pairs, 1) | getn(pairs, 2)) == 0 { false }",
                  "let args = argument_origins()", "fold i in range(f(4))", "getn(pairs, pair_row(i))",
                  "fold j in range(i)", "getn(args, j)", "getn(args, i)")
-        self.store_summaries()
-        self.field_scratch(span)
-        # Each continuation owns 16 operands or eight temporary field pairs.
-        # Each descriptor has three words for 120 possible pairs or one store.
+        # Root words 0..2 of the operand table hold a copy candidate.
+        # Other continuations own 16 operands or eight temporary field pairs.
         origins = s.number("argument_origins", f"add(#, sub(cell(8), {self.root}))")
+        self.store_summaries(origins)
+        self.field_scratch(span)
         s.expect("compile", "sim_hooks()", "sim_bindings(cursor())", "set(1718788, 0)", "declarations(false)")
         pairs = s.number("loan_pairs", "add(#, mul(sub(d, fnbase(0)) / 7, 3))")
         m.cells("strict template decoder", self.scratch, self.strict_capacity, "strict")

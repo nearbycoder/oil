@@ -120,12 +120,17 @@ The low byte of the first word selects the interpretation.
   word can also hold a one-based byte value parameter above the kind.
   The other words hold the destination and the slice view. A symbolic
   destination packs a one-based parameter above a 32-bit addend.
+- A `packed_copy` row holds kind 5 with the count above the low byte,
+  then destination and source. All three operands can be symbolic.
+  The maximum parameter index is 16, so even the count with a 32-bit
+  addend fits above the kind. Both ranges must admit a nonempty copy.
 
 Root words 9–11 collect pairs and word 12 masks the formals. Words 13–15
-stage a store. The header clears word 13 on every attempt, making the
-other two words inactive. A terminating primitive can set word 13 to 255
-to suppress a later store. Only a body with no pairs can copy its store
-into words 9–11 for publication. A failed body publishes nothing.
+stage a fixed-width store. A terminating primitive can set word 13 to
+255 to suppress later stores. The first eligible copy has separate
+storage in the root operand row. When the body ends, parameter pairs
+take priority over a fixed-width store, which takes priority over a copy.
+The compiler publishes only words 9–11 of a successful body.
 
 ## Caller scratch
 
@@ -136,6 +141,13 @@ Store helpers and tracked builtins save operands. A constructor, update or
 branch can use all 16 cells for eight field pairs in declaration order.
 A branch returning a scalar or tagged fact uses word zero. Its selector
 and match input use the first two cells of the separate three-cell row.
+
+The root continuation never evaluates arguments. Its first three operand
+cells, 1942000–1942002, hold the pending copy. Nested calls write these
+cells by absolute address. The header and body completion code use
+`argument_origins()` with the root frame active. Each strict header clears
+cell 1942000 and root frame word 13, leaving both candidates inactive
+even if payload words remain from a previous attempt.
 
 These uses occupy distinct parser continuations. Nested expressions
 advance to a new row. An immutable binding copies temporary field pairs
@@ -183,12 +195,22 @@ call uses the final call-loan row.
 Two independent groups of aliases in slots 56–63 exercise the highest
 link bit while keeping the groups distinct.
 
+The probe reads the entire root operand row and its two neighbors,
+including the strict decoder's last cell. With 64 live loans, 507 nested
+`wrap_add` calls place a copy helper in frame 511 and its arguments in
+frame 512. The helper can stage a copy or preserve an earlier candidate.
+Both drivers accept a destination just beyond the last loan, reject a
+one-byte overlap in strict mode and reject one more nesting level.
+
 The probe also reads back all 16,384 summary rows and both guards. It
-checks the unpublished prefix, all 120 pairs in one body, all four store
-kinds, clearing of empty rows and a final slice store with three nonzero
-words. The Linux compiler rejects one extra function in both modes. Both
-drivers check that a rejected store body leaves the next descriptor clean
-and that a later valid writer still reports overlap at its call site.
+checks the unpublished prefix, all 120 pairs in one body, all four fixed
+stores, a copy with symbolic offsets, and clearing of empty rows. Separate
+runs fill the last three cells with a slice store and a copy. A pair in
+the third word alone takes priority even with both candidates staged.
+The Linux compiler rejects one extra function in both modes. A forward
+call tests restart after staging a copy. Both drivers check that a
+rejected store or copy leaves the next descriptor clean and that a later
+valid writer still reports overlap at its call site.
 
 Both drivers check the 65th slot, excess fields, the 512-frame nesting
 limit, sibling scopes, a successful `try` payload and an update of two

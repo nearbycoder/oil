@@ -17,6 +17,10 @@ from check import check
 from layout import CELL, ROOT, WORKSPACE, Compiler, Layout, LayoutError
 
 
+def copy_row(dest, source, count):
+    return (count << 8) | 5, dest, source
+
+
 class LayoutTests(unittest.TestCase):
     def test_byte_edges_and_reuse(self):
         m = Layout("test")
@@ -138,30 +142,59 @@ class LayoutTests(unittest.TestCase):
                    "let earlier = a | b", "loan_conflict: expected")
             mutate(oil, "set(6, prefix)", "set(6, add(prefix, 1))", "order_functions: expected")
             mutate(oil, "put(root, 13, 0)", "put(root, 14, 0)", "header: expected")
+            mutate(oil, "set(argument_origins(), 0)", "put(argument_origins(), 1, 0)", "header: expected")
+            mutate(oil, "put_cell(root, 40)", "put_cell(root, 6)", "header: expected")
+            mutate(oil, "if s == 40 { finish_body()", "if s == 6 { finish_body()", "compile_body: expected")
             mutate(oil, "(f(9) | f(10) | f(11)) == 0", "(f(9) | f(10)) == 0", "finish_body: expected")
             mutate(oil, "f(13) != 255", "f(13) != 254", "finish_body: expected")
             mutate(oil, "save(11, f(15))", "save(11, f(16))", "finish_body: expected")
+            mutate(oil, "== 0 && cell(argument_origins()) != 0", "!= 0 && cell(argument_origins()) != 0",
+                   "finish_body: expected")
+            mutate(oil, "range(3) { save(add(9, i)", "range(4) { save(add(9, i)", "finish_body: expected")
+            mutate(oil, "getn(argument_origins(), i)", "getn(argument_origins(), add(i, 1))", "finish_body: expected")
             mutate(oil, "(cell(pairs) & 255)", "(cell(pairs) & 1)", "conflicting_parameters: expected")
             mutate(oil, "cell(1721039) == 0", "cell(1721038) == 0", "straight_store: expected")
             mutate(oil, "add(1721048, mul(i, 16))", "add(1721048, mul(i, 17))", "straight_store: expected")
             mutate(oil, "set(1721031, view)", "set(1721032, view)", "remember_store: expected")
             mutate(oil, "kind | mul(value / 4294967296, 256)", "kind | mul(value / 4294967296, 128)",
                    "remember_store: expected")
+            mutate(oil, 'is_at(name, "packed_copy") { 5 }', 'is_at(name, "packed_copy") { 4 }', "store_kind: expected")
+            for old, new in [
+                ("let row = 1942000", "let row = 1941999"),
+                ("let row = 1942000", "let row = 1942016"),
+                ("let row = 1942000", "let row = argument_origins()"),
+                ("cell(1721029) == 0 && cell(row) == 0", "cell(row) == 0"),
+                ("cell(row) == 0 && count != 0", "count != 0"),
+                ("if n == 0 { 1 } else { n }", "n"),
+                ("source & 4294967295, minimum", "dest & 4294967295, minimum"),
+                ("set(row, 5 | mul(count, 256))", "set(row, 5 | mul(count, 128))"),
+                ("put(row, 1, dest)", "put(row, 2, dest)"),
+                ("put(row, 2, source)", "put(row, 3, source)"),
+            ]:
+                mutate(oil, old, new, "remember_copy: expected")
             mutate(oil, "variable(cell(1721021) & 255)", "variable(cell(1721021))", "store_operand: expected")
             mutate(oil, "mul(add(sub(v, variable(0)) / 7, 1),", "mul(add(sub(v, variable(0)) / 7, 2),",
                    "store_operand: expected")
             mutate(oil, "let base = getn(args, sub(param, 1))", "let base = getn(args, param)",
                    "store_address: expected")
             mutate(oil, "let view = getn(args, j)", "let view = getn(args, add(j, 1))", "store_overlap: expected")
+            mutate(oil, "count != 0 && span_fits(start, count", "span_fits(start, count", "store_overlap: expected")
             mutate(oil, "&& helper_write(d)", "&& helper_write(f(14))", "invoke_known: expected")
             for old, new in [
                 ("set(1721029, 255)", "set(1721030, 255)"),
                 ("d < cell(1718788) || (cell(row)", "d <= cell(1718788) || (cell(row)"),
                 ("(cell(row) & 255) == 0", "(cell(row) & 255) != 0"),
-                ("let param = cell(row) / 256", "let param = cell(row) / 128"),
-                ("else { getn(args, sub(param, 1)) }", "else { getn(args, param) }"),
+                ("remember_copy(cell(args), getn(args, 1), getn(args, 2))",
+                 "remember_copy(cell(args), getn(args, 2), getn(args, 3))"),
+                ("let operand = cell(row) / 256", "let operand = cell(row) / 128"),
+                ("else { getn(args, sub(operand, 1)) }", "else { getn(args, operand) }"),
                 ("store_address(args, getn(row, 1))", "store_address(args, getn(row, 2))"),
                 ("let saved = getn(row, 2)", "let saved = getn(row, 3)"),
+                ("store_address(args, saved)", "store_address(args, operand)"),
+                ("store_address(args, operand)", "store_address(args, saved)"),
+                ("remember_copy(dest, source, count)", "remember_copy(source, dest, count)"),
+                ("span_fits(source, count, 33554432)", "span_fits(dest, count, 33554432)"),
+                ("store_overlap(d, args, dest, count)", "store_overlap(d, args, dest, 1)"),
                 ("getn(args, sub(saved / 4294967296, 1))", "getn(args, saved / 4294967296)"),
             ]:
                 mutate(oil, old, new, "helper_write: expected")
@@ -348,6 +381,16 @@ class LayoutTests(unittest.TestCase):
 @unittest.skipUnless(platform.system() == "Linux" and platform.machine() in ("x86_64", "aarch64"),
                      "runtime probes require a Linux seed host")
 class EmitterTests(unittest.TestCase):
+    def guarded_source(self, d, run, test, source, strict, root):
+        mode = ("strict-" if strict else "ordinary-") + test
+        proc = run(d / "linux", mode, source=source.encode())
+        # The header clears only the tag. Inactive operands can retain
+        # previous values. The other 13 words and both guards must survive.
+        *cells, data = proc.stdout.split(b"\n", 18)
+        expected = root if strict else (42, 42, 42)
+        self.assertEqual(list(map(int, cells)), [42, *expected, *([42] * 13), 42], (mode, source[-120:]))
+        return data
+
     def check_summaries(self, c, d, run):
         # Use descriptor order, independently of loan_pairs() in the compiler.
         # The non-callback graph does not touch these rows before publication.
@@ -355,11 +398,11 @@ class EmitterTests(unittest.TestCase):
         empty = (0, 0, 0)
         builtins = len(c.builtins)
 
-        def probe(program, strict):
-            mode = "strict-rows" if strict else "ordinary-rows"
-            source = "".join(body for body, _ in program)
-            proc = run(d / "linux", mode, source=source.encode())
-            count, order, first, guard, data = proc.stdout.split(b"\n", 4)
+        def probe(program, strict, *, root=(0, 42, 42), source=None):
+            if source is None:
+                source = "".join(body for body, _ in program)
+            output = self.guarded_source(d, run, "rows", source, strict, root)
+            count, order, first, guard, data = output.split(b"\n", 4)
             rows = [untouched] * c.functions
             start = 0
             if strict:
@@ -374,7 +417,7 @@ class EmitterTests(unittest.TestCase):
             self.assertEqual((words[0], words[-1]), (42, 42))
             for i, expected in enumerate(rows):
                 offset = 1 + 3 * i
-                self.assertEqual(words[offset:offset + 3], expected, (mode, i))
+                self.assertEqual(words[offset:offset + 3], expected, (strict, i))
             return source
 
         # A conditional store cannot start publication. After the first
@@ -386,16 +429,49 @@ class EmitterTests(unittest.TestCase):
         # Every earlier parameter is paired with each later one. These
         # masks take precedence over a store staged in the same body.
         masks = (0x7F3F1F0F07030100, 0x07FF03FF01FF00FF, 0x7FFF3FFF1FFF0FFF)
+        compare = "fn compare(borrow a:slice,b:slice)->unit{}"
         program = [
             (skip, empty),
             ("fn byte_at(i:u64,x:u64)->u64 needs{native}{packed_set(wrap_add(i,7),x)}",
              (1 | (2 << 8), (1 << 32) | 7, 0)),
             ("fn word_at()->u64 needs{native}{packed_put_word(11,42)}", (2, 11, 0)),
             ("fn cell_at(i:u64)->u64 needs{native}{put_cell(i,42)}", (3, 1 << 32, 0)),
-            ("fn compare(borrow a:slice,b:slice)->unit{}", empty),
+            (compare, empty),
             (f"fn pairs({params})->unit needs{{native}}{{let x=packed_set(7,1);{calls}}}", masks),
             ("fn quit()->unit needs{native}{process_exit(0);let x=packed_set(7,1);}", empty),
         ]
+
+        # The first pass leaves a candidate before a forward call.
+        # Ordering compiles idle first. It must not start publication.
+        prefix = "fn main()->unit needs{native}{"
+        idle = "fn idle()->unit{}"
+        direct = "let x=packed_copy(13,29,3);"
+        copy = copy_row(13, 29, 3)
+        forward = prefix + direct + "idle()}"
+        probe([(idle, empty), (forward, copy)], True, root=copy, source=forward + idle)
+        # The following header clears the tag, leaving the two payload
+        # words stale. Empty descriptors still publish three zeroes.
+        probe([(prefix + direct + "}", copy), (idle, empty)], True, root=(0, 13, 29))
+
+        # An ineligible copy must leave the row available. A second
+        # eligible copy must not replace the first, even after nested calls.
+        invalid = (f"let a=packed_copy(7,{WORKSPACE - 1},2);let b=packed_copy({WORKSPACE},9,1);"
+                   f"let c=packed_copy(7,9,0);if true {{{direct}}};")
+        probe([(prefix + invalid + "}", empty)], True)
+        entire = copy_row(0, 0, WORKSPACE)
+        probe([(prefix + f"let x=packed_copy(0,0,{WORKSPACE});}}", entire)], True, root=entire)
+        twice = prefix + invalid + direct + "let y=packed_copy(21,39,4);}"
+        probe([(twice, copy)], True, root=copy)
+        fixed = "let y=packed_set(17,1);"
+        for body, staged in [(direct + fixed, copy), (fixed + direct, (0, 42, 42))]:
+            probe([(prefix + body + "}", (1, 17, 0))], True, root=staged)
+        # Only the third word has a pair. It wins even with both candidates
+        # staged, and the root operand row still holds the original copy.
+        for store in ("", fixed):
+            paired = f"fn paired({params})->unit needs{{native}}{{{direct}{store}compare(p14,p15)}}"
+            probe([("fn main()->unit{}", empty), (compare, empty), (paired, (0, 0, 1 << 62))],
+                  True, root=copy)
+
         # The penultimate descriptor uses the last three formal positions.
         # Substitution in main puts nonzero values in all three final cells.
         formals = ",".join(f"p{i}:u64" for i in range(14))
@@ -409,6 +485,17 @@ class EmitterTests(unittest.TestCase):
         available = c.functions - builtins - len(program) - len(tail)
         program.extend((f"fn idle{i}()->unit{{}}", empty) for i in range(available))
         full = probe(program + tail, True)
+        # Keep the largest formal number above the count addend and kind.
+        # Substitution fills all three words of the last descriptor again.
+        params = ",".join(f"p{i}:u64" for i in range(16))
+        mover = (f"fn mover({params})->u64 needs{{native}}{{"
+                 "packed_copy(wrap_add(p13,1),wrap_add(p14,2),wrap_add(p15,3))}")
+        symbolic = copy_row((14 << 32) | 1, (15 << 32) | 2, (16 << 32) | 3)
+        probe([("fn main()->unit{}", empty), (mover, symbolic)], True, root=symbolic)
+        concrete = copy_row(13, 29, 6)
+        moved = [(mover, symbolic), (prefix + "let n=mover(" + "0," * 13 + "12,27,3);}", concrete)]
+        probe(moved, False)
+        probe(program + moved, True, root=concrete)
         path = d / "full.oil"
         path.write_text(full + "fn extra()->unit{}")
         for flags in [(), ("--strict-borrows",)]:
@@ -418,34 +505,35 @@ class EmitterTests(unittest.TestCase):
 
         # The rejected body had already staged a store. The next successful
         # descriptor must not inherit it, but the following writer must work.
-        recovery = ("fn bad()->bool needs{native}{packed_set(31,1)}"
-                    "fn idle()->unit needs{native}{}"
-                    "fn good()->u64 needs{native}{packed_set(31,1)}"
-                    "fn main()->unit needs{native}{borrow v=packed_slice(31,1);idle();let k=good();}")
-        path.write_text(recovery)
-        for compiler in ("stage", "darwin"):
-            for flags in [(), ("--strict-borrows",)]:
-                proc = run(d / compiler, "check", "--json", "--all", "--must-use", *flags, path, status=2)
-                issues = json.loads(proc.stdout)["diagnostics"]
-                expected = [("return type mismatch", recovery.index("bad"))]
-                if flags:
-                    expected.append(("write overlaps borrowed slice", recovery.rindex("good")))
-                self.assertEqual([(issue["message"], issue["byte"]) for issue in issues], expected)
-        print(f"Verified {c.functions} summary rows, all 120 pairs, four stores and descriptor overflow")
+        for write in ("packed_set(31,1)", "packed_copy(30,9,2)"):
+            recovery = (f"fn bad()->bool needs{{native}}{{{write}}}"
+                        "fn idle()->unit needs{native}{}"
+                        f"fn good()->u64 needs{{native}}{{{write}}}"
+                        "fn main()->unit needs{native}{borrow v=packed_slice(31,1);idle();let k=good();}")
+            path.write_text(recovery)
+            for compiler in ("stage", "darwin"):
+                for flags in [(), ("--strict-borrows",)]:
+                    proc = run(d / compiler, "check", "--json", "--all", "--must-use", *flags, path, status=2)
+                    issues = json.loads(proc.stdout)["diagnostics"]
+                    expected = [("return type mismatch", recovery.index("bad"))]
+                    if flags:
+                        expected.append(("write overlaps borrowed slice", recovery.rindex("good")))
+                    self.assertEqual([(issue["message"], issue["byte"]) for issue in issues], expected)
+        print(f"Verified {c.functions} summary rows, all 120 pairs, four fixed stores, packed_copy, recovery and overflow")
 
     def check_spans(self, d, run):
         # Mirror the guarded dumps in linux.oil. Untouched entries retain
         # the marker, including anonymous slots in a multiword binding.
-        def probe(source, strict, local, *, length=42, loans=(), fields=(), last_call=(), caller=(), ordered=False):
-            mode = "strict-spans" if strict else "ordinary-spans"
-            proc = run(d / "linux", mode, source=source.encode())
+        def probe(source, strict, local, *, length=42, loans=(), fields=(), last_call=(), caller=(), ordered=False,
+                  root=(0, 42, 42)):
+            data = self.guarded_source(d, run, "spans", source, strict, root)
             # Ordering clears pending initials 160..192. None is an ASCII name.
             tail = 0 if ordered else 42
             expected = [2 if ordered else 0, 0, length, 42, *local, *loans, *([42] * (64 - len(loans))), 42,
                         42, *fields, *([42] * (128 - len(fields))), 42,
                         42, *last_call, *([42] * (3 - len(last_call))), 42,
-                        42, *caller, *([tail] * (32 - len(caller))), tail]
-            self.assertEqual(list(map(int, proc.stdout.split())), expected, (mode, source[-80:]))
+                        *caller, *([tail] * (32 - len(caller))), tail]
+            self.assertEqual(list(map(int, data.split())), expected, (strict, source[-80:]))
 
         main = "fn main()->unit needs{native,stdout}{"
         full = "".join(f"borrow v{i}=packed_slice({i},1);" for i in range(64))
@@ -511,6 +599,20 @@ class EmitterTests(unittest.TestCase):
         deep = "let x=" + "(" * 508 + f"last({args})" + ")" * 508 + ";"
         probe(writer + main + deep + "}", True, [42] * 64, caller=operands, ordered=True)
 
+        # Root, block, print, 507 eager calls, mover and its arguments
+        # use 512 frames. Grouping parentheses would prevent staging.
+        mover = f"fn mover({formals})->u64 needs{{native}}{{packed_copy(p15,p14,p13)}}"
+        operands = [*range(1, 16), 64]
+
+        def at_limit(dest, depth=507, prior=""):
+            args = ",".join(map(str, [*operands[:-1], dest]))
+            nested = "wrap_add(0," * depth + f"mover({args})" + ")" * depth
+            return mover + main + full + prior + f"print({nested})}}"
+
+        probe(at_limit(64), False, [0] * 64)
+        for prior, staged in [("", copy_row(64, 15, 14)), ("print(packed_copy(80,9,2));", copy_row(80, 9, 2))]:
+            probe(at_limit(64, prior=prior), True, rows, loans=rows, caller=operands, ordered=True, root=staged)
+
         # The eighth variant nested inside err uses all six tag bits.
         # Unpack into slots 61 and 63 with the highest valid byte start.
         event = "enum Event{A(u64),B(u64),C(u64),D(u64),E(u64),F(u64),G(u64),H(slice)}"
@@ -569,6 +671,9 @@ class EmitterTests(unittest.TestCase):
         limit = "too many local slots (limit 64)"
         cases = [
             (adjacent, None, None),
+            (at_limit(64), None, None),
+            (at_limit(63), None, overlap),
+            (at_limit(64, 508), "nesting limit", "nesting limit"),
             (mixed + main + escaped + "print(packed_set(23,1))}", None, overlap),
             (mixed + main + escaped + "let _discard_n=slice_put(pair.left,0,1);}",
              None, "cannot write to slice while borrowed"),
@@ -599,7 +704,7 @@ class EmitterTests(unittest.TestCase):
                         issues = json.loads(proc.stdout)["diagnostics"]
                         self.assertEqual([issue["message"] for issue in issues], [error] if error else [])
 
-        print("Verified 64 loan slots and field pairs, tagged payloads, caller rows, try and decoded lengths")
+        print("Verified 64 loans and field pairs, tagged payloads, packed_copy at 512 frames, try and decoded lengths")
 
     def test_measured_sizes(self):
         host = {"x86_64": "x64", "aarch64": "arm64"}[platform.machine()]
