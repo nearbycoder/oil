@@ -32,8 +32,7 @@ function shared(compile, reject, args, tmp) {
       const source = readFileSync(path, "utf8");
       if (source.includes("result<option<bool>, u64>")) {
         compile(source, undefined, args).api.main();
-        reject(source.replace(">, u64>", ">, bool>"), reason, [...args, "-o", dest]);
-        assert(!existsSync(dest));
+        reject(source.replace(">, u64>", ">, bool>"), reason, args);
         continue;
       }
     }

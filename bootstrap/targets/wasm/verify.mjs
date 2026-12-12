@@ -27,6 +27,7 @@ import { tryTests } from "./verify-try.mjs";
 import { typedTests } from "./verify-typed.mjs";
 import { wideTests } from "./verify-wide.mjs";
 import { optionTests } from "./verify-options.mjs";
+import { optionResultTests } from "./verify-option-results.mjs";
 import { moduleTests } from "./verify-modules.mjs";
 // Exercise the emitted binary with the standard WebAssembly API, without WASI.
 import assert from "node:assert/strict";
@@ -127,6 +128,7 @@ tryTests(compile, reject, join(tmp, "try"));
 typedTests(compile, reject, tmp);
 wideTests(compile, reject);
 optionTests(compile, reject, tmp);
+optionResultTests(compile, reject, compiler);
 moduleTests(compile, reject, tmp);
 
 const { api, bytes } = compile(readFileSync("example.oil"));

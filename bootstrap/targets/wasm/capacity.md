@@ -41,6 +41,10 @@ An [option](README.md#scalar-options), [enum](README.md#enums) or
 Parameters, locals and fold accumulators each use
 one i32 tag and as many i64 slots as the widest payload, even when the
 active variant is smaller. Every option uses two slots, including `none`.
+In `result<option<T>, u64>` the inner tag widens to i64. The result uses
+three slots, including on failure. A function taking this result applies
+the native 16-word argument limit across its parameters. Only top-level
+result and option tags are free, so eight such results fit.
 An enum carrying a six-word record fits inside a result. Together the
 two tags and six words use eight slots. Packing
 a payload with i32 components can temporarily use one i64 slot per word

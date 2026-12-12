@@ -484,8 +484,9 @@ export fn first_or(input: bytes, fallback: u64) -> u64 {
 ```
 
 `some` infers its type from its argument. For `none`, the compiler needs
-an option type from the return signature, a call parameter, a record field
-or an annotated local such as `let flag: option<bool> = none;`. That type
+an option type from the return signature, a call parameter, a record field,
+a [typed `ok`](#typed-results) or an annotated local such as
+`let flag: option<bool> = none;`. That type
 flows through parentheses, `if` branches, match arms and fold initializers.
 Only a [generic option field](#generic-records) can defer the payload type
 of `none` to another branch. A fold body uses the accumulator's type.
@@ -503,9 +504,10 @@ zeroed for `none`. This keeps all 64 bits and distinguishes `some(0)`,
 `some(false)` and `some("")` from absence. Options and results are distinct
 types. Use an [explicit match](../../tests/option/pass/mixed.oil) to convert
 between them. `try` and deferred handlers require results. A non-generic
-record with option fields can be an enum or result payload. An option cannot be the
-direct payload of another option, enum or result, or appear in an exported
-signature, even with `--wide-results`.
+record with option fields can be an enum or result payload. An option can
+be the success value of a result with a `u64` error. Direct option payloads
+in another option, an enum or a result's error arm are unsupported.
+Exported signatures exclude options even with `--wide-results`.
 
 ### Typed results
 
@@ -514,8 +516,9 @@ In both modes, each side of `result<Success, Error>` can be `u64`, `bool`,
 seven words, including an enum's tag. This leaves room for six record words inside
 an enum carried by a result. The [nested example](../../tests/record-options/pass/nested.oil)
 uses all six for three options and forwards both result arms through `try`.
-An [array](#fixed-arrays) can also be the success type when the error
-type is exactly `u64`. The array length must match even for length one.
+An [array](#fixed-arrays) or a [scalar option](#scalar-options) can also
+be the success type when the error type is exactly `u64`. The array
+length or the option's element type must match.
 These pairs work in unexported signatures, local bindings, branches and
 folds. The checker compares both types even
 when only one variant is constructed. The short spelling `result` means
@@ -527,6 +530,29 @@ supplies the pair for `ok` and `err`. This context flows through parentheses,
 context from its accumulator. Without a pair, constructors expect a u64.
 For example, write `let flag: result<bool, bytes> = ok(true);`. An inferred
 local initialized by a call keeps the helper's full return type.
+
+Use `result<option<u64>, u64>`, `result<option<bool>, u64>` or
+`result<option<bytes>, u64>` to distinguish a missing value from a failure.
+For example, an empty input has no flag. A leading byte of 0 or 1 supplies
+a flag and any other byte reports an error.
+
+```oil
+fn flag(data: bytes) -> result<option<bool>, u64> {
+    if len(data) == 0 { ok(none) } else {
+        let b = byte_or(data, 0, 0);
+        if b > 1 { err(22) } else { ok(some(b == 1)) }
+    }
+}
+
+export fn enabled(data: bytes) -> result {
+    let value = try flag(data);
+    match value { some(b) { ok(if b { 1 } else { 0 }) } none { ok(2) } }
+}
+```
+
+`try` forwards `err(22)` and binds the whole option on success. Here
+`some(false)` returns `ok(0)` and `none` returns `ok(2)`. The inner tag
+and value count as two [argument words](capacity.md).
 
 The [portable example](../../tests/portable/typed.oil) propagates a
 `bytes` error while changing success from `bool` to `slice` to `u64`.
@@ -1119,6 +1145,7 @@ changes the per-process timeout for the emulated compiler only. The
 default is 15,000 ms and the maximum is 120,000 ms.
 It also covers [both result ABIs](verify-wide.mjs),
 [scalar options and shared native fixtures](verify-options.mjs),
+[option successes, concrete record equivalents and full-width errors](verify-option-results.mjs),
 [all 16 scalar result pairs and shared rejection cases](verify-typed.mjs),
 [record layouts, labeled arguments, updates and evaluation order](verify-records.mjs),
 [fixed array calls, projections, checked reads, updates and limits](verify-arrays.mjs),
