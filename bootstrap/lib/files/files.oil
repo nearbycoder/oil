@@ -1,0 +1,90 @@
+// One application-owned directory, one untrusted leaf. Paths are ordinary
+// Linux paths. Keep the directory and its entries under trusted control.
+enum FileError {
+    InvalidPath(bytes), Workspace(u64), ArenaFull(u64), NotRegular(u64),
+    Missing(u64), Exists(u64), TooLarge(u64), Io(u64)
+}
+
+// Scratch holds one byte per path cell, then doubles as the metadata buffer.
+fn files_workspace() -> u64 { 4095 }
+
+fn files_leaf(name: bytes) -> bool {
+    let n = len(name);
+    n > 0 && n <= 255 && !equal(name, ".") && !equal(name, "..") &&
+    fold i in range(n) with valid = true {
+        let c = byte_or(name, i, 0);
+        valid && ((c >= 65 && c <= 90) || (c >= 97 && c <= 122) ||
+                  (c >= 48 && c <= 57) || c == 45 || c == 46 || c == 95)
+    }
+}
+
+fn _files_buffers(work: u64, start: u64, count: u64) -> result<u64, FileError> {
+    if work > sat_sub(4194304, files_workspace()) {
+        err(FileError.Workspace(work))
+    } else {
+        let outside = start > 4194304 || count > sat_sub(4194304, start);
+        let overlap = count != 0 && start < wrap_add(work, files_workspace()) && wrap_add(start, count) > work;
+        if outside || overlap { err(FileError.Workspace(start)) } else { ok(work) }
+    }
+}
+
+// Include a separator only when the trusted base needs one.
+fn _files_prefix(base: bytes, name: bytes) -> result<u64, FileError> {
+    let n = len(base);
+    if !files_leaf(name) { err(FileError.InvalidPath(name)) } else {
+        let slash = if byte_or(base, sat_sub(n, 1), 0) == 47 { 0 } else { 1 };
+        let tail = wrap_add(slash, len(name));
+        if n == 0 || n > sat_sub(files_workspace(), tail) {
+            err(FileError.InvalidPath(base))
+        } else { ok(wrap_add(n, slash)) }
+    }
+}
+
+// The inputs are NUL-free Oil strings. Check the entire joined length
+// and the arena terminator before staging any bytes.
+fn _files_path(base: bytes, name: bytes, work: u64, start: u64, count: u64) -> result<bytes, FileError> needs { native } {
+    let scratch = try _files_buffers(work, start, count);
+    let prefix = try _files_prefix(base, name);
+    let size = wrap_add(prefix, len(name));
+    if size >= bytes_remaining() { err(FileError.ArenaFull(wrap_add(size, 1))) } else {
+        match bytes_to_cells(base, scratch, len(base)) {
+            err(code) { err(FileError.Workspace(scratch)) }
+            ok(copied) {
+                if copied < prefix { let separator = put_cell(wrap_add(scratch, copied), 47); };
+                let first = wrap_add(scratch, prefix);
+                for i in range(len(name)) {
+                    let stored = put_cell(wrap_add(first, i), byte_or(name, i, 0));
+                };
+                ok(bytes_from_cells(scratch, size))
+            }
+        }
+    }
+}
+
+fn _files_io(value: result) -> result<u64, FileError> {
+    match value {
+        ok(n) { ok(n) }
+        err(code) {
+            if code == 2 { err(FileError.Missing(code)) } else {
+                if code == 17 { err(FileError.Exists(code)) } else {
+                    if code == 27 { err(FileError.TooLarge(code)) } else { err(FileError.Io(code)) }
+                }
+            }
+        }
+    }
+}
+
+// The metadata check does not pin the entry across the subsequent open.
+fn files_read(base: bytes, name: bytes, work: u64, start: u64, capacity: u64) -> result<u64, FileError> needs { native, fs } {
+    let path = try _files_path(base, name, work, start, capacity);
+    let info = try _files_io(file_info(path, work, false));
+    let mode = cell(work);
+    if (mode & 61440) != 32768 { err(FileError.NotRegular(mode)) } else {
+        _files_io(file_read(path, start, capacity))
+    }
+}
+
+fn files_create(base: bytes, name: bytes, work: u64, start: u64, count: u64) -> result<u64, FileError> needs { native, fs } {
+    let path = try _files_path(base, name, work, start, count);
+    _files_io(file_write_new(path, start, count))
+}

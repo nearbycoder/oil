@@ -1,0 +1,33 @@
+// The operator supplies a trusted directory and two application filenames.
+fn copy_file(base: bytes, source: bytes, target: bytes) -> result<u64, FileError> needs { native, fs } {
+    let start = files_workspace();
+    let n = try files_read(base, source, 0, start, 65536);
+    files_create(base, target, 0, start, n)
+}
+
+fn copy_message(e: FileError) -> bytes {
+    match e {
+        FileError.InvalidPath(text) { "invalid directory or filename\n" }
+        FileError.Workspace(at) { "invalid workspace\n" }
+        FileError.ArenaFull(n) { "path storage exhausted\n" }
+        FileError.NotRegular(mode) { "expected a regular file\n" }
+        FileError.Missing(code) { "missing file or directory\n" }
+        FileError.Exists(code) { "destination already exists\n" }
+        FileError.TooLarge(code) { "file too large\n" }
+        FileError.Io(code) { "file I/O failed\n" }
+    }
+}
+
+fn main() -> unit needs { args, native, fs, stdout, stderr } {
+    if argc() != 3 {
+        let usage = write_error("usage: copy DIRECTORY SOURCE TARGET\n");
+        process_exit(2)
+    };
+    match copy_file(arg(0), arg(1), arg(2)) {
+        ok(size) { print(size) }
+        err(problem) {
+            let sent = write_error(copy_message(problem));
+            process_exit(1)
+        }
+    }
+}

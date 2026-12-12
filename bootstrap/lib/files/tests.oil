@@ -1,0 +1,128 @@
+fn check(pass: bool, at: u64) -> unit needs { native } {
+    if !pass { let failed = fault("files assertion", at); }
+}
+
+fn expect(r: result<u64, FileError>, size: u64) -> unit needs { native } {
+    match r {
+        ok(n) { check(n == size, n) }
+        err(e) { let failed = fault("unexpected file error, expected size", size); }
+    }
+}
+
+fn reject(r: result<u64, FileError>, kind: bytes, value: u64) -> unit needs { native } {
+    match r {
+        ok(n) { let failed = fault("unexpected success", n); }
+        err(e) {
+            let right = match e {
+                FileError.InvalidPath(text) { equal(kind, "path") && len(text) == value }
+                FileError.Workspace(at) { equal(kind, "work") && at == value }
+                FileError.ArenaFull(n) { equal(kind, "arena") && n == value }
+                FileError.NotRegular(mode) { equal(kind, "type") && (mode & 61440) == value }
+                FileError.Missing(code) { equal(kind, "missing") && code == value }
+                FileError.Exists(code) { equal(kind, "exists") && code == value }
+                FileError.TooLarge(code) { equal(kind, "large") && code == value }
+                FileError.Io(code) { equal(kind, "io") && code == value }
+            };
+            if !right { let failed = fault(kind, value); }
+        }
+    }
+}
+
+fn refuse(name: bytes) -> unit needs { native, fs } {
+    check(!files_leaf(name), 1);
+    reject(files_read("data", name, 1, 0, 1), "path", len(name));
+    reject(files_create("data", name, 1, 0, 1), "path", len(name))
+}
+
+fn paths() -> unit needs { native, fs } {
+    for i in range(4094) { let filled = put_cell(i, 97); };
+    let longest = bytes_from_cells(0, 255);
+    let over = bytes_from_cells(0, 256);
+    let exact = bytes_from_cells(0, 4093);
+    let too_long = bytes_from_cells(0, 4094);
+    let before = bytes_remaining();
+    check(files_leaf(longest) && files_leaf(".Cache_8-x.bin"), 2);
+    refuse(over);
+    refuse("");
+    refuse(".");
+    refuse("..");
+    refuse("../escape");
+    refuse("/absolute");
+    refuse("nested/file");
+    refuse("a\\b");
+    refuse("C:leaf");
+    refuse("line\nbreak");
+    reject(files_create("", "x", 1, 0, 1), "path", 0);
+    reject(files_read(too_long, "x", 1, 0, 1), "path", 4094);
+    check(bytes_remaining() == before && cell(1) == 97, 3);
+
+    // A path of exactly 4095 bytes can use the very end of the workspace.
+    let last = sat_sub(4194304, files_workspace());
+    let guard = put_cell(sat_sub(last, 1), 41);
+    match _files_path(exact, "x", last, 0, 1) {
+        ok(p) {
+            check(len(p) == 4095 && byte_or(p, 4093, 0) == 47 && byte_or(p, 4094, 0) == 120, 4);
+            check(cell(sat_sub(last, 1)) == 41 && bytes_remaining() == sat_sub(before, 4096), 5)
+        }
+        err(e) { check(false, 6) }
+    }
+}
+
+fn buffers() -> unit needs { native, fs } {
+    let huge = 18446744073709551615;
+    let before = bytes_remaining();
+    let guard = put_cell(10, 88);
+    reject(files_read("data", "bin", huge, 0, 1), "work", huge);
+    reject(files_read("data", "bin", 4190210, 0, 1), "work", 4190210);
+    reject(files_create("data", "bad", 10, 9, 2), "work", 9);
+    reject(files_create("data", "bad", 10, 4104, 1), "work", 4104);
+    reject(files_read("data", "bin", 10, 4194303, 2), "work", 4194303);
+    reject(files_read("data", "bin", 10, huge, 0), "work", huge);
+    reject(files_create("data", "bad", 10, 4105, huge), "work", 4105);
+    check(bytes_remaining() == before && cell(10) == 88, 7)
+}
+
+fn round_trip() -> unit needs { native, fs } {
+    // Write every byte value across more than two 4096-byte transfers.
+    for i in range(8193) { let source = put_cell(i, i & 255); };
+    let before = bytes_remaining();
+    expect(files_create("data/", "bin", 8193, 0, 8193), 8193);
+    check(bytes_remaining() == sat_sub(before, 9), 8);
+    reject(files_create("data", "bin", 0, 4194304, 0), "exists", 17);
+    reject(files_read("data", "bin", 0, 4095, 8192), "large", 27);
+    let guard = put_cell(12288, 99);
+    expect(files_read("data", "bin", 0, 4095, 8193), 8193);
+    for i in range(8193) { check(cell(4095 + i) == (i & 255), i) };
+    check(cell(12288) == 99, 9);
+    expect(files_create("data", "empty", 0, 4194304, 0), 0);
+    expect(files_read("data/", "empty", 0, 4194304, 0), 0);
+    reject(files_read("data", "absent", 10, 0, 1), "missing", 2);
+    reject(files_create("absent", "new", 10, 0, 1), "missing", 2);
+    reject(files_read("data/bin", "new", 10, 0, 1), "io", 20);
+    reject(files_read("data", "dir", 10, 0, 1), "type", 16384);
+    reject(files_read("data", "link", 10, 0, 1), "type", 40960);
+    reject(files_create("data", "link", 10, 0, 1), "exists", 17);
+    reject(files_create("data", "dangling", 10, 0, 1), "exists", 17)
+}
+
+fn arena() -> unit needs { native, fs } {
+    for i in range(4095) { let filled = put_cell(i, 65); };
+    // Spend exactly the remaining arena except for "data/x" and its NUL.
+    for i in range(sat_sub(bytes_remaining(), 7) / 4096) {
+        let spent = bytes_from_cells(0, 4095);
+    };
+    if bytes_remaining() > 7 { let spent = bytes_from_cells(0, sat_sub(bytes_remaining(), 8)); };
+    check(bytes_remaining() == 7, 10);
+    reject(files_create("data", "xx", 0, 4095, 0), "arena", 8);
+    check(cell(0) == 65 && bytes_remaining() == 7, 11);
+    expect(files_create("data", "x", 0, 4095, 0), 0);
+    check(bytes_remaining() == 0, 12);
+    reject(files_read("data", "x", 0, 4095, 0), "arena", 7)
+}
+
+fn main() -> unit needs { native, fs } {
+    paths();
+    buffers();
+    round_trip();
+    arena()
+}
