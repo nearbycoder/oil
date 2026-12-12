@@ -34,6 +34,10 @@ done
 "$tmp/native-typed" > "$tmp/typed"
 "$seed" build loop-control.oil -o "$tmp/native-loops"
 "$tmp/native-loops" > "$tmp/loops"
+for name in order nested ranges loops; do
+    "$seed" build "../../tests/match-guards/pass/$name.oil" -o "$tmp/native-guard-$name"
+    "$tmp/native-guard-$name" > "$tmp/guard-$name"
+done
 
 # Run the very same example as a native Oil program as well as via Wasm.
 cat > "$tmp/driver.oil" <<'OIL'

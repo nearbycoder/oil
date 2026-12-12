@@ -873,7 +873,8 @@ fn product_fits(a: u64, b: u64) -> bool {
 fn above(larger: u64, smaller: u64) -> bool needs { native } {
     fold i in range(cell(6)) with proven = false {
         let base = parser_frame(add(i, 1));
-        let state = cell(base);
+        // A guarded variant body (29) has the same proof as a then arm.
+        let state = if cell(base) == 29 { 8 } else { cell(base) };
         proven || ((state == 8 || state == 9) && get(base, 10) == state &&
             get(base, 8) == larger && (smaller == 0 || get(base, 9) == smaller))
     }
@@ -1982,12 +1983,16 @@ fn guard(start: u64) -> unit needs { native } {
     }
 }
 
-fn emit_else() -> unit needs { native } {
-    patch_block(field(4), cell(8));
+fn save_arm() -> unit needs { native } {
     save(5, cell(8));
     save(6, cell(9));
-    save(7, cell(10));
-    emit(5);
+    save(7, cell(10))
+}
+
+fn emit_else() -> unit needs { native } {
+    patch_block(field(4), cell(8));
+    save_arm();
+    emit(5)
 }
 
 fn merge_arm() -> unit needs { native } {
@@ -2008,13 +2013,17 @@ fn second_arm() -> unit needs { native } {
     phase(2)
 }
 
-fn bind_payload() -> unit needs { native } {
+fn pattern_name() -> u64 needs { native } {
     need("(");
-    let b = bind(ident());
+    let name = ident();
     need(")");
+    name
+}
+
+fn bind_payload(name: u64) -> unit needs { native } {
+    let b = bind(name);
     load_payload(cell(8), value_width(cell(8)));
-    store_binding(b);
-    block(field(12))
+    store_binding(b)
 }
 
 fn payload(success: bool) -> unit needs { native } {
@@ -2023,45 +2032,104 @@ fn payload(success: bool) -> unit needs { native } {
     need(if success { "ok" } else { "err" });
     let t = payload_type(field(8), success);
     payload_value(t, field(9), field(10));
-    bind_payload()
+    bind_payload(pattern_name());
+    block(field(12))
 }
 
-// Emit nested if/else blocks in source order. Distinct tags and an
-// exhaustive count make the last arm unconditional, even for one variant.
+// Count the open value blocks in slot 11. The first body in each one
+// determines the Wasm result type to patch at slot 4.
+fn variant_block() -> unit needs { native } {
+    save(4, cell(7)); emit(0);
+    save(11, add(field(11), 1))
+}
+
+// Only unconditional arms contribute to the coverage mask (9) and count
+// (10). Their nested if/else blocks share the match exit. A leading guard
+// needs its own result block because there is no enclosing else yet.
 fn variant_arm() -> unit needs { native } {
     let d = field(8);
+    let count = get(d, 3);
     must(!at_word("}"), "missing match arm");
     let name = ident();
     require(same(cell(d), name), "wrong enum in match", pos(name));
     let i = variant_index(d);
     let bit = fold j in range(i) with mask = 1 { mul(mask, 2) };
     require((field(9) & bit) == 0, "duplicate match arm", pos(name));
-    save(9, field(9) | bit);
-    save(10, add(field(10), 1));
-    if field(10) < get(d, 3) {
-        if get(d, 3) > 2 { emit(32); unsigned(field(3)) };
-        emit(65); emit(i); emit(70);
-        open_label(4); save(4, cell(7)); emit(0)
+    let key = pattern_name();
+    let guarded = eat("if");
+    if field(5) == 0 {
+        // A two-tag match can consume the tag directly unless the first
+        // arm can fall through to another test of the same tag.
+        save(3, 64); // No saved tag. Valid local indices are 0..63.
+        if count == 1 { emit(26) };
+        if count > 2 || (count == 2 && guarded) {
+            save(3, reserve(127));
+            emit(33); unsigned(field(3))
+        };
+        if guarded { open_label(2); variant_block() }
+    };
+    let test_tag = add(field(10), 1) < count;
+    if test_tag {
+        if field(3) != 64 { emit(32); unsigned(field(3)) };
+        emit(65); emit(i); emit(70); open_label(4)
+    };
+    if guarded {
+        // Tag mismatch and a false predicate both skip this one block.
+        if !test_tag { open_label(2) };
+        emit(64)
+    } else {
+        save(9, field(9) | bit);
+        save(10, add(field(10), 1));
+        if test_tag { variant_block() }
     };
     unknown(get(member(d, i), 1));
-    bind_payload()
+    bind_payload(key);
+    let expected = field(12);
+    if guarded {
+        // Keep the proof separate from the match's running result bounds.
+        must(!at_word("{"), "expected expression");
+        enter(28);
+        save(2, cursor());
+        save(12, expected);
+        expression(1, 0)
+    } else { block(expected) }
 }
 
-fn finish_variant_arm() -> unit needs { native } {
+fn finish_variant_arm(guarded: bool) -> unit needs { native } {
     end_scope(field(2));
-    if field(10) > 1 { merge_arm() };
+    if field(5) != 0 { merge_arm() };
     let count = get(field(8), 3);
     if field(10) < count {
-        emit_else();
+        if guarded {
+            // Exit the nearest value block with the body result. Closing
+            // this guard now keeps nesting independent of the guard count.
+            emit(12); emit(1); end_label();
+            if field(5) == 0 { patch_block(field(4), cell(8)) };
+            save_arm()
+        } else { emit_else() };
         variant_arm()
     } else {
         must(at_word("}"), "too many match arms");
         need("}");
-        for i in range(sub(count, 1)) { end_label() };
-        if count > 2 { release_local(field(3)) };
+        for i in range(field(11)) { end_label() };
+        if field(3) != 64 { release_local(field(3)) };
         release_payload(field(8), 0);
         value(cell(8), cell(9), cell(10));
         phase(2)
+    }
+}
+
+fn variant_guard(p: u64) -> unit needs { native } {
+    if p == 28 {
+        must(cell(8) == 127, "expected bool condition");
+        guard(field(2));
+        emit(69); emit(13); emit(0);
+        phase(29);
+        block(field(12))
+    } else {
+        if field(2) != 0 { guard_arm(true, field(8), field(9)) };
+        leave();
+        finish_variant_arm(true)
     }
 }
 
@@ -2074,12 +2142,7 @@ fn match_step(p: u64) -> unit needs { native } {
         save(8, t);
         save_payload(t, 0);
         if is_enum(t) {
-            save(9, 0); save(10, 0);
-            if get(t, 3) == 1 { emit(26) };
-            if get(t, 3) > 2 {
-                save(3, reserve(127));
-                emit(33); unsigned(field(3))
-            };
+            save(5, 0); save(9, 0); save(10, 0); save(11, 0);
             phase(26);
             variant_arm()
         } else {
@@ -2270,7 +2333,8 @@ fn step() -> unit needs { native } {
         unknown(64); phase(2)
     };
     if p == 25 { variant_payload() };
-    if p == 26 { finish_variant_arm() }
+    if p == 26 { finish_variant_arm(false) };
+    if p == 28 || p == 29 { variant_guard(p) }
 }
 
 // Visit callees first so every call can use the checked signature, effects

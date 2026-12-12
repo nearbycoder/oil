@@ -225,6 +225,7 @@ export fn average(total: u64, ready: bool) -> u64 {
 
 fn resolve(reading: Reading) -> u64 {
     match reading {
+        Reading.Data(s) if s.total < s.count { 0 }
         Reading.Cached(value) { value }
         Reading.Data(s) { s.total / s.count }
     }
@@ -232,10 +233,19 @@ fn resolve(reading: Reading) -> u64 {
 ```
 
 Qualify both constructors and patterns with the enum name. A `match`
-evaluates its subject once. List every variant exactly once in any order.
-Each arm binds its payload locally and only the selected arm runs. All
-arms must produce the same type. The checker includes every arm when
-checking effects and merging numeric bounds.
+evaluates its subject once. In both modes, each variant can have any
+number of boolean `if` guards followed by exactly one unconditional arm.
+That fallback is required even after `if true`. Arms for different
+variants can be interleaved. Only guards for the selected variant run,
+in source order, stopping at the first true guard or the fallback.
+
+An arm's payload binding is local to its guard and body. A direct guard
+such as `if n != 0` proves that `n` is a safe divisor in that body.
+Later arms inherit no proof from a failed guard. All bodies must produce
+the same type and contribute to the merged bounds. The compiler checks
+the required effects of every guard and body, including skipped ones.
+See the [evaluation trace](../../tests/match-guards/pass/order.oil).
+The built-in `ok` and `err` patterns do not take guards.
 
 Enums work in private signatures, bindings, branches and folds. Types
 with identical variants but different names stay distinct. Use `match`
@@ -714,6 +724,7 @@ It also covers [both result ABIs](verify-wide.mjs),
 [all 16 scalar result pairs and shared rejection cases](verify-typed.mjs),
 [record layouts, labeled arguments, updates and evaluation order](verify-records.mjs),
 [enum matches, nominal results and typed recovery](verify-enums.mjs),
+[guard order, fallbacks and payload bindings](verify-guards.mjs),
 [range proofs](verify-ranges.mjs), [try bindings](verify-try.mjs),
 [loop control and the native loop fixtures](verify-loop-control.mjs),
 [multi-file diagnostics](verify-modules.mjs),
