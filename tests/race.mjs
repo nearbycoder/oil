@@ -69,3 +69,157 @@ assert.equal(progress(2, 4), 0.5);
 assert.equal(progress(7, 4), 1);
 assert.equal(duration(310.11), "310.11 ms");
 assert.equal(duration(35900), "35.90 s");
+
+import { readFileSync } from "node:fs";
+import { raceHTML } from "../site/race.mjs";
+import { startRace } from "../site/replay.mjs";
+const dataset = (name) =>
+  JSON.parse(
+    readFileSync(
+      new URL("../bench/levenshtein/" + name + ".json", import.meta.url),
+    ),
+  );
+const legacy = dataset("results"),
+  modern = dataset("modern");
+const markup = raceHTML(legacy, modern);
+assert.throws(() => raceHTML(modern, legacy));
+const boards = markup
+  .split("<figure ")
+  .slice(1)
+  .map((section) => section.split("</figure>")[0]);
+assert.equal(boards.length, 3);
+for (const [i, study] of [legacy, modern].entries()) {
+  const lanes = [
+    ...boards[i].matchAll(/class="racer[^"]*" data-ms="([^"]+)"/g),
+  ];
+  assert.equal(lanes.length, study.results.length);
+  assert.deepEqual(
+    lanes.map((x) => Number(x[1])),
+    field(study).map((r) => r.median_ms),
+  );
+  assert.equal(boards[i].match(/is-oil/g).length, 1);
+  assert.ok(!boards[i].includes("blood"));
+}
+assert.equal(boards.at(-1).match(/class="racer"/g).length, 15);
+assert.ok(!boards.at(-1).includes("is-oil"));
+assert.match(markup, /Reference only/);
+
+// Run the actual replay controller on a manual frame clock, including visibility
+// and a live OS motion preference change, without a browser dependency.
+function track(reduce = false) {
+  const widget = () => ({
+    style: {
+      setProperty(k, v) {
+        this[k] = v;
+      },
+    },
+    setAttribute(k, v) {
+      this[k] = v;
+    },
+    addEventListener(k, fn) {
+      this[k] = fn;
+    },
+  });
+  const controls = Object.fromEntries(
+    [".race-toggle", ".race-again", ".race-first", "input", ".race-timer"].map(
+      (k) => [k, widget()],
+    ),
+  );
+  const marks = [widget(), widget()];
+  const racers = marks.map((mark, i) => ({
+    dataset: { ms: [10, 40][i] },
+    querySelector: () => mark,
+  }));
+  const doc = widget(),
+    motion = { ...widget(), matches: reduce };
+  let see,
+    callback = null;
+  startRace(
+    {
+      ownerDocument: doc,
+      classList: { toggle() {} },
+      querySelector: (k) => controls[k],
+      querySelectorAll: (k) =>
+        k === ".racer" ? racers : Object.values(controls),
+    },
+    {
+      matchMedia: () => motion,
+      IntersectionObserver: class {
+        constructor(enter) {
+          see = (show) => enter([{ isIntersecting: show }]);
+        }
+        observe() {}
+      },
+      requestAnimationFrame(fn) {
+        assert.equal(callback, null);
+        callback = fn;
+        return 1;
+      },
+      cancelAnimationFrame() {
+        callback = null;
+      },
+    },
+  );
+  return {
+    doc,
+    controls,
+    marks,
+    motion,
+    see,
+    scheduled: () => !!callback,
+    frame(t) {
+      let f = callback;
+      callback = null;
+      f(t);
+    },
+  };
+}
+const t = track();
+assert.ok(!t.scheduled());
+t.see(true);
+t.frame(0);
+t.frame(1800);
+assert.deepEqual(
+  t.marks.map((m) => m.style["--done"]),
+  [0.5, 0.125],
+);
+t.see(false);
+assert.ok(!t.scheduled());
+t.see(true);
+t.frame(30000);
+t.frame(31800);
+assert.ok(!t.scheduled());
+assert.deepEqual(
+  t.marks.map((m) => m.style["--done"]),
+  [1, 0.25],
+);
+t.controls[".race-toggle"].click();
+t.frame(32000);
+t.frame(37400);
+assert.equal(t.controls[".race-toggle"]["aria-label"], "Replay race");
+assert.ok(!t.scheduled());
+t.controls[".race-again"].click();
+t.frame(40000);
+t.frame(41000);
+t.controls[".race-toggle"].click();
+assert.ok(!t.scheduled());
+t.controls.input.value = 100;
+t.controls.input.input();
+assert.equal(t.marks[0].style["--done"], 0.25);
+t.controls[".race-first"].click();
+assert.equal(t.marks[1].style["--done"], 0.25);
+t.controls[".race-toggle"].click();
+t.doc.hidden = true;
+t.doc.visibilitychange();
+assert.ok(!t.scheduled());
+t.doc.hidden = false;
+t.doc.visibilitychange();
+assert.ok(t.scheduled());
+t.motion.matches = true;
+t.motion.change();
+assert.ok(!t.scheduled());
+const quiet = track(true);
+quiet.see(true);
+assert.ok(!quiet.scheduled());
+quiet.controls[".race-again"].click();
+assert.ok(quiet.scheduled());

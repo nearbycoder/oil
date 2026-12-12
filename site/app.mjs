@@ -1,6 +1,8 @@
+import { initRaces } from "./replay.mjs";
 import { picker } from "./picker.mjs";
 import { samples } from "./samples.mjs";
 const $ = (id) => document.getElementById(id);
+if ($("levenshtein")) initRaces($("levenshtein"));
 const editor = $("source");
 const example = picker(
   $("example"),

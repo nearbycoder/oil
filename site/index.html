@@ -6,7 +6,7 @@
     <title>Oil · A systems language for AI agents</title>
     <meta
       name="description"
-      content="Try Oil in your browser. Check integer ranges, byte access and effects, inspect machine-readable diagnostics and compare eleven measured workloads."
+      content="Try Oil in your browser. Check integer ranges, byte access and effects, inspect machine-readable diagnostics and compare eleven measured workloads. Watch the Levenshtein race."
     />
     <meta name="theme-color" content="#090909" />
     <meta
@@ -37,6 +37,7 @@
     />
     <link rel="stylesheet" href="./style.css" />
     <link rel="stylesheet" href="./graphs.css" />
+    <link rel="stylesheet" href="./race.css" />
     <link rel="preload" href="./current.webp" as="image" />
     <script type="module" src="./app.mjs"></script>
   </head>
@@ -290,10 +291,16 @@
           <a class="link" href="./commands.json" id="raw" download
             >Raw samples <svg><use href="#download" /></svg
           ></a>
+          <a class="link" href="#levenshtein"
+            >Levenshtein race <svg class="down"><use href="#arrow" /></svg
+          ></a>
           <a class="link" href="#compiler"
             >Compiler speed <svg class="down"><use href="#arrow" /></svg
           ></a>
         </div>
+      </section>
+      <section class="wrap block" id="levenshtein" aria-labelledby="race-title">
+        <!-- Levenshtein race -->
       </section>
       <section class="wrap block" id="compatibility">
         <div class="intro">

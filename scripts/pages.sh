@@ -4,6 +4,7 @@ cd "$(dirname "$0")/.."
 cargo build --locked --release --lib --target wasm32-unknown-unknown
 node tests/playground.mjs
 node tests/charts.mjs
+node tests/race.mjs
 node tests/picker.mjs
 mkdir -p out
 dir=$(mktemp -d "$PWD/out/pages.XXXXXX")
@@ -15,6 +16,8 @@ cp bench/results/previous-*.json bench/results/initial-*.json "$dir/"
 cp bench/results/freestanding.json bench/results/history/freestanding-*.json "$dir/"
 cp bench/results/standalone-{x64,arm64}.json "$dir/"
 cp bench/results/commands.json bench/results/conformance.json bench/results/compiler.json "$dir/"
+cp bench/levenshtein/results.json "$dir/levenshtein.json"
+cp bench/levenshtein/modern.json "$dir/levenshtein-kernel.json"
 cp bench/results/linux-x86_64.json "$dir/results.json"
 touch "$dir/.nojekyll"
 git rev-parse HEAD > "$dir/version.txt"

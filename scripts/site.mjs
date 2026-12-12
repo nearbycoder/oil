@@ -13,6 +13,7 @@ import {
   measurement,
 } from "../site/view.mjs";
 import { pickerTrigger } from "../site/picker.mjs";
+import { raceHTML } from "../site/race.mjs";
 import { suites } from "../site/studies.mjs";
 import {
   laboratory,
@@ -39,7 +40,12 @@ const standalone = standaloneChecks(JSON.parse(read("standalone-x64.json")), che
 const emulated = standaloneChecks(JSON.parse(read("standalone-arm64.json")), checks);
 assert.deepEqual(standalone, emulated, "Give divergent target results their own display");
 const timings = JSON.parse(read("compiler.json"));
+const race = raceHTML(
+  JSON.parse(read("levenshtein.json")),
+  JSON.parse(read("levenshtein-kernel.json")),
+);
 const slots = [
+  ["<!-- Levenshtein race -->", race],
   ["<!-- graph art -->", read("stream.svg")],
   ["<!-- measurements -->", highlights(study.results, summary, timings)],
   ['id="checks" aria-live="polite">', summary.html],
@@ -96,6 +102,11 @@ for (const name of files.filter((f) => /\.(html|mjs|css)$/.test(f))) {
 for (const [from, to] of [
   ["index.html", "style.css"],
   ["index.html", "graphs.css"],
+  ["index.html", "race.css"],
+  ["index.html", "levenshtein.json"],
+  ["index.html", "levenshtein-kernel.json"],
+  ["app.mjs", "replay.mjs"],
+  ["replay.mjs", "race.mjs"],
   ["index.html", "app.mjs"],
   ["app.mjs", "charts.mjs"],
   ["app.mjs", "studies.mjs"],
