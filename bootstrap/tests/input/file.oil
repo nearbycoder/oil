@@ -22,6 +22,14 @@ fn main() -> unit needs { args, fs, native, stdin, stdout } {
         process_exit(257);
         print("unreachable")
     };
+    if equal(arg(0), "syntax") {
+        let stopped = fault_status("syntax error", 18446744073709551615, 259);
+        print("unreachable")
+    };
+    if equal(arg(0), "runtime") {
+        let stopped = fault_status("runtime error", 0, 5);
+        print("unreachable")
+    };
     if equal(arg(0), "diff") { process_exit(2) };
     if equal(arg(0), "full") {
         check(value(file_read(arg(1), 0, 4194304)), 4194304);

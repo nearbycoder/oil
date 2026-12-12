@@ -86,6 +86,8 @@ def verify():
                 ("native", "read_cells(0,1)", "missing effect"),
                 ("stdin", "read_cells(0,1)", "missing effect"),
                 ("stdout", "process_exit(1)", "missing effect"),
+                ("stdout", 'fault_status("error",2,3)', "missing effect"),
+                ("native", 'fault_status("error",2,false)', "invalid arguments"),
                 ("native", "process_exit(true)", "invalid arguments"),
                 ("native,fs", 'file_read(1,0,1)', "invalid arguments"),
                 ("native,stdin", 'read_cells(0,false)', "invalid arguments"),
@@ -100,6 +102,12 @@ def verify():
                 assert images.setdefault(target, exe.read_bytes()) == exe.read_bytes()
                 if host != target:
                     continue
+                for argument, status, message in [
+                    ("syntax", 3, b"syntax error 18446744073709551615\n"),
+                    ("runtime", 5, b"runtime error 0\n"),
+                ]:
+                    r = subprocess.run([*runner, exe, argument], capture_output=True, timeout=5)
+                    assert (r.returncode, r.stdout, r.stderr) == (status, b"", message), r
                 for args, status, output in [
                     ([empty, data, absent], 0, b"\0\xffBdone\n"),
                     (["exit"], 1, b""),

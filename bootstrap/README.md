@@ -239,6 +239,11 @@ current stdin position with `read_byte()`. A failed `redirect_input`
 preserves the previous stream, including its position. A missing path
 returns `err(2)` (ENOENT).
 
+`fault_status(message: bytes, offset: u64, code: u64) -> u64 needs { native }`
+prints the message, a space, the unsigned offset and a newline to stderr,
+then exits with the low eight bits of code. Like `fault`, it never returns.
+A diagnostic write failure exits with status 2.
+
 `process_exit(status: u64) -> unit needs { native }` terminates immediately
 with the low eight bits of the status. Normal return from main exits with
 zero. See the [runnable input checks](tests/input/file.oil) and run
