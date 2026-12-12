@@ -1,5 +1,9 @@
 # Replaying focused Oil tests across edits
 
+The separate [d853660 follow-up](risk.md) compares check, build and test
+results with clean commands. It measures which failures a passing selection
+can hide, including after changing an imported constant or a private helper.
+
 The [local run](local.json) matched **1,147 of 1,147 measured pairs** across
 37 steps and 31 rounds. Both commands ran on the same locked bytes and named
 the same tests. They agreed even when a test returned false, the checker

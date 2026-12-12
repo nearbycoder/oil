@@ -1,0 +1,1173 @@
+{
+  "schema": "oil.agent.risk.v1",
+  "inputs": {
+    "revision": "d853660b6bb704159203c63cb66b26ac021b787d",
+    "seed": "00c67371df4f615feee8b51de8b4b8c2b4e39efa72352c62b31d5a90d34afb2e",
+    "odelta": "997ed3859353e458f3bc8cb1536bf845d317c165203d06de51296f05b103ff40",
+    "ovis": "63ddf9ebbda54d9ff074d9c345ba03323e671f3c8d76445362bd2d64dfa7a902",
+    "runner": {
+      "bench/agent/incremental/cases.py": "273b9de75783c91f1508a80c09131657471e17a33d929967e1be7455c30b3d72",
+      "bench/agent/incremental/oracle.py": "e764b8dd65a380321d974c1495a0404d29fe88f1722250359b60ec1f9427de33",
+      "bench/agent/incremental/run.py": "cfd2f7c426a54b4afeef6e4a4a04961b87ed0f564c23c18c82799bc94e946067",
+      "bench/agent/incremental/risk.py": "a35af5ac917a8ee8668777701c125fb8166bc96c325a457e725cf22237b19bbc",
+      "bench/agent/incremental/risk_cases.py": "91a6964fc4aecc4974a094126737acef20698a20b035187d9c6ddb989509bdcc",
+      "bench/selfhost.py": "b3592b57f03466ce8368e3463427613e1ebdbb9c87f67bcdc191ab50e98fab79"
+    }
+  },
+  "summary": {
+    "snapshots": 28,
+    "hits": {
+      "check": 7,
+      "build": 7,
+      "test": 7,
+      "runner": 8
+    },
+    "transitions": 24,
+    "rejected": 14,
+    "predictions": {
+      "check": {
+        "false_pass": 10,
+        "false_reject": 0
+      },
+      "fixed": {
+        "false_pass": 6,
+        "false_reject": 0,
+        "missed_tests": 6
+      },
+      "delta": {
+        "false_pass": 3,
+        "false_reject": 0,
+        "missed_tests": 1
+      },
+      "carry": {
+        "false_pass": 2,
+        "false_reject": 0,
+        "missed_tests": 0
+      }
+    }
+  },
+  "traces": {
+    "imported": [
+      {
+        "step": "cold",
+        "lock": "b3a86c2da7af9ce71cbe111a57cf9f3f8c68255f3edd432d4199e441878ed1fd",
+        "cache": {
+          "check": false,
+          "build": false,
+          "test": false,
+          "runner": false
+        },
+        "plan": null,
+        "image": "b27ba79bc356c5f391899751532e5e3df45c20b403046269bbfe3d03b33962a5",
+        "stdout": "Remaining stock: 12\n",
+        "diagnostic": null,
+        "selections": {
+          "fixed": []
+        },
+        "full": {
+          "failed": [],
+          "missing": []
+        },
+        "rejected": [],
+        "wrong": [],
+        "missed": {}
+      },
+      {
+        "step": "resize-pack",
+        "lock": "1b18e494a8ab26fa90983100efe006bdf626d75c2217536778efd24a6d1e6819",
+        "cache": {
+          "check": false,
+          "build": false,
+          "test": false,
+          "runner": false
+        },
+        "plan": {
+          "changed": [
+            "PACK_SIZE"
+          ],
+          "reasons": [
+            "imports"
+          ],
+          "tests": [
+            "test_exact_stock",
+            "test_shortfall",
+            "test_remaining"
+          ]
+        },
+        "image": "9b00f07cc46f21c672da008247bc6b1ca29dbbfe98f8a3e62ce5ad0db82c747a",
+        "stdout": "Remaining stock: 10\n",
+        "diagnostic": null,
+        "selections": {
+          "fixed": [
+            "test_remaining"
+          ],
+          "delta": [
+            "test_remaining"
+          ],
+          "carry": [
+            "test_remaining"
+          ]
+        },
+        "full": {
+          "failed": [
+            "test_remaining"
+          ],
+          "missing": []
+        },
+        "rejected": [
+          "test_remaining",
+          "stdout"
+        ],
+        "wrong": [
+          "check"
+        ],
+        "missed": {}
+      },
+      {
+        "step": "move-expectation",
+        "lock": "58e4d231088083180e48a83e0242e2c50f205353ff1ced353420f314b13cac22",
+        "cache": {
+          "check": false,
+          "build": false,
+          "test": false,
+          "runner": false
+        },
+        "plan": {
+          "changed": [
+            "test_remaining"
+          ],
+          "reasons": [
+            "imports"
+          ],
+          "tests": [
+            "test_exact_stock",
+            "test_shortfall",
+            "test_remaining"
+          ]
+        },
+        "image": "2637d1f6cc7b496c03fd49111491a41ecc02ab74ba434deaa69fc7447d3350cb",
+        "stdout": "Remaining stock: 10\n",
+        "diagnostic": null,
+        "selections": {
+          "fixed": [],
+          "delta": [],
+          "carry": []
+        },
+        "full": {
+          "failed": [],
+          "missing": []
+        },
+        "rejected": [
+          "stdout"
+        ],
+        "wrong": [
+          "check",
+          "fixed",
+          "delta",
+          "carry"
+        ],
+        "missed": {}
+      },
+      {
+        "step": "over-limit",
+        "lock": "705a489fe00fd0c17bfdddfb152d3118200f69991ee175882d2d900f7027754e",
+        "cache": {
+          "check": false,
+          "build": false,
+          "test": false,
+          "runner": null
+        },
+        "plan": {
+          "changed": [
+            "PACK_SIZE"
+          ],
+          "reasons": [
+            "imports"
+          ],
+          "tests": [
+            "test_exact_stock",
+            "test_shortfall",
+            "test_remaining"
+          ]
+        },
+        "image": null,
+        "stdout": null,
+        "diagnostic": {
+          "code": "range",
+          "message": "constant outside declared range",
+          "file": "src/main.oil",
+          "byte": 20,
+          "combinedByte": 979,
+          "line": 3,
+          "column": 7
+        },
+        "selections": {},
+        "full": null,
+        "rejected": [
+          "check"
+        ],
+        "wrong": [],
+        "missed": {}
+      },
+      {
+        "step": "repeat-error",
+        "lock": "705a489fe00fd0c17bfdddfb152d3118200f69991ee175882d2d900f7027754e",
+        "cache": {
+          "check": false,
+          "build": false,
+          "test": false,
+          "runner": null
+        },
+        "plan": {
+          "changed": [],
+          "reasons": [
+            "imports"
+          ],
+          "tests": [
+            "test_exact_stock",
+            "test_shortfall",
+            "test_remaining"
+          ]
+        },
+        "image": null,
+        "stdout": null,
+        "diagnostic": {
+          "code": "range",
+          "message": "constant outside declared range",
+          "file": "src/main.oil",
+          "byte": 20,
+          "combinedByte": 979,
+          "line": 3,
+          "column": 7
+        },
+        "selections": {},
+        "full": null,
+        "rejected": [
+          "check"
+        ],
+        "wrong": [],
+        "missed": {}
+      },
+      {
+        "step": "restore",
+        "lock": "b3a86c2da7af9ce71cbe111a57cf9f3f8c68255f3edd432d4199e441878ed1fd",
+        "cache": {
+          "check": true,
+          "build": true,
+          "test": true,
+          "runner": true
+        },
+        "plan": {
+          "changed": [
+            "PACK_SIZE",
+            "test_remaining"
+          ],
+          "reasons": [
+            "imports"
+          ],
+          "tests": [
+            "test_exact_stock",
+            "test_shortfall",
+            "test_remaining"
+          ]
+        },
+        "image": "b27ba79bc356c5f391899751532e5e3df45c20b403046269bbfe3d03b33962a5",
+        "stdout": "Remaining stock: 12\n",
+        "diagnostic": null,
+        "selections": {
+          "fixed": [],
+          "delta": [],
+          "carry": []
+        },
+        "full": {
+          "failed": [],
+          "missing": []
+        },
+        "rejected": [],
+        "wrong": [],
+        "missed": {}
+      }
+    ],
+    "private": [
+      {
+        "step": "cold",
+        "lock": "97841b287c3e4dedd07555dc7dde3fd7b530a1ea8f70986354337464529eccb7",
+        "cache": {
+          "check": false,
+          "build": false,
+          "test": false,
+          "runner": false
+        },
+        "plan": null,
+        "image": "27e6b4ca9abebe55ace020c091592c2a19f7d643865536f21ecdb27675f6567c",
+        "stdout": "Remaining stock: 12\n",
+        "diagnostic": null,
+        "selections": {
+          "fixed": []
+        },
+        "full": {
+          "failed": [],
+          "missing": []
+        },
+        "rejected": [],
+        "wrong": [],
+        "missed": {}
+      },
+      {
+        "step": "unused",
+        "lock": "4fa367f0958f189c21d0ff2a6b8bf30feb56dd5be7481878da1f5c893304e938",
+        "cache": {
+          "check": false,
+          "build": false,
+          "test": false,
+          "runner": true
+        },
+        "plan": {
+          "changed": [
+            "reserve"
+          ],
+          "reasons": [],
+          "tests": []
+        },
+        "image": "c9badc79091081068ee65d0350055d083eecae8d3816cdf969a4fe4d71e473c1",
+        "stdout": "Remaining stock: 12\n",
+        "diagnostic": null,
+        "selections": {
+          "fixed": [],
+          "delta": [],
+          "carry": []
+        },
+        "full": {
+          "failed": [],
+          "missing": []
+        },
+        "rejected": [],
+        "wrong": [],
+        "missed": {}
+      },
+      {
+        "step": "shortfall",
+        "lock": "f58bddc6da0ecdd5d01f1086492266e750b4b61e7603589ed1bdf5d1bae23c05",
+        "cache": {
+          "check": false,
+          "build": false,
+          "test": false,
+          "runner": false
+        },
+        "plan": {
+          "changed": [
+            "short_by"
+          ],
+          "reasons": [],
+          "tests": [
+            "test_exact_stock",
+            "test_shortfall",
+            "test_remaining"
+          ]
+        },
+        "image": "2e1ff1172e9f787a12279c26f7ce10b93c57785d2eaead71d47ff756b8c24cff",
+        "stdout": "Remaining stock: 12\n",
+        "diagnostic": null,
+        "selections": {
+          "fixed": [],
+          "delta": [
+            "test_shortfall"
+          ],
+          "carry": [
+            "test_shortfall"
+          ]
+        },
+        "full": {
+          "failed": [
+            "test_shortfall"
+          ],
+          "missing": []
+        },
+        "rejected": [
+          "test_shortfall"
+        ],
+        "wrong": [
+          "check",
+          "fixed"
+        ],
+        "missed": {
+          "fixed": [
+            "test_shortfall"
+          ]
+        }
+      },
+      {
+        "step": "changed-risk",
+        "lock": "c2da3c7ac5fbb4b7a9caff960c7ca04513fd11233d7030199e6dae86fe0bebe8",
+        "cache": {
+          "check": false,
+          "build": false,
+          "test": false,
+          "runner": false
+        },
+        "plan": {
+          "changed": [
+            "requested_units"
+          ],
+          "reasons": [],
+          "tests": [
+            "test_remaining"
+          ],
+          "carried": [
+            "test_shortfall"
+          ]
+        },
+        "image": "c29099289943a3ade79aaf63e5a6ed08fad69c381bd63dca8844ece19a1f1bb2",
+        "stdout": "Remaining stock: 12\n",
+        "diagnostic": null,
+        "selections": {
+          "fixed": [],
+          "delta": [],
+          "carry": [
+            "test_shortfall"
+          ]
+        },
+        "full": {
+          "failed": [
+            "test_shortfall"
+          ],
+          "missing": []
+        },
+        "rejected": [
+          "test_shortfall"
+        ],
+        "wrong": [
+          "check",
+          "fixed",
+          "delta"
+        ],
+        "missed": {
+          "fixed": [
+            "test_shortfall"
+          ],
+          "delta": [
+            "test_shortfall"
+          ]
+        }
+      },
+      {
+        "step": "both-branches",
+        "lock": "25eb0b1fa56bbfe18a576b083ba627f7f64800bbc00687969cadfde6727952f0",
+        "cache": {
+          "check": false,
+          "build": false,
+          "test": false,
+          "runner": false
+        },
+        "plan": {
+          "changed": [
+            "order"
+          ],
+          "reasons": [],
+          "tests": [
+            "test_exact_stock",
+            "test_shortfall",
+            "test_remaining"
+          ]
+        },
+        "image": "a42484efa2b52078107b1fac4d848060262f85a4d2da6ffc2404ffdf7881f53c",
+        "stdout": "Remaining stock: 12\n",
+        "diagnostic": null,
+        "selections": {
+          "fixed": [
+            "test_exact_stock"
+          ],
+          "delta": [
+            "test_exact_stock",
+            "test_shortfall"
+          ],
+          "carry": [
+            "test_exact_stock",
+            "test_shortfall"
+          ]
+        },
+        "full": {
+          "failed": [
+            "test_exact_stock",
+            "test_shortfall"
+          ],
+          "missing": []
+        },
+        "rejected": [
+          "test_exact_stock",
+          "test_shortfall"
+        ],
+        "wrong": [
+          "check"
+        ],
+        "missed": {
+          "fixed": [
+            "test_shortfall"
+          ]
+        }
+      },
+      {
+        "step": "repair-boundary",
+        "lock": "c2da3c7ac5fbb4b7a9caff960c7ca04513fd11233d7030199e6dae86fe0bebe8",
+        "cache": {
+          "check": true,
+          "build": true,
+          "test": true,
+          "runner": true
+        },
+        "plan": {
+          "changed": [
+            "order"
+          ],
+          "reasons": [],
+          "tests": [
+            "test_exact_stock",
+            "test_shortfall",
+            "test_remaining"
+          ]
+        },
+        "image": "c29099289943a3ade79aaf63e5a6ed08fad69c381bd63dca8844ece19a1f1bb2",
+        "stdout": "Remaining stock: 12\n",
+        "diagnostic": null,
+        "selections": {
+          "fixed": [],
+          "delta": [
+            "test_shortfall"
+          ],
+          "carry": [
+            "test_shortfall"
+          ]
+        },
+        "full": {
+          "failed": [
+            "test_shortfall"
+          ],
+          "missing": []
+        },
+        "rejected": [
+          "test_shortfall"
+        ],
+        "wrong": [
+          "check",
+          "fixed"
+        ],
+        "missed": {
+          "fixed": [
+            "test_shortfall"
+          ]
+        }
+      },
+      {
+        "step": "repair-shortfall",
+        "lock": "1e541656516f511c80d08a2536ec52230afccd01a4d5002aeb134cb95ecdca5f",
+        "cache": {
+          "check": false,
+          "build": false,
+          "test": false,
+          "runner": false
+        },
+        "plan": {
+          "changed": [
+            "short_by"
+          ],
+          "reasons": [],
+          "tests": [
+            "test_exact_stock",
+            "test_shortfall",
+            "test_remaining"
+          ]
+        },
+        "image": "1c1b8149fe13baa4c1f8eb4a6a191f09a917652745cfbc438a86e62aa912be30",
+        "stdout": "Remaining stock: 12\n",
+        "diagnostic": null,
+        "selections": {
+          "fixed": [],
+          "delta": [],
+          "carry": []
+        },
+        "full": {
+          "failed": [],
+          "missing": []
+        },
+        "rejected": [],
+        "wrong": [],
+        "missed": {}
+      },
+      {
+        "step": "swap-parameters",
+        "lock": "38fdc97c1e6e4f541889994d0e8c8a40b5bc734cc5ed86daf0b0ad83aea76ac7",
+        "cache": {
+          "check": false,
+          "build": false,
+          "test": false,
+          "runner": false
+        },
+        "plan": {
+          "changed": [
+            "short_by"
+          ],
+          "reasons": [],
+          "tests": [
+            "test_exact_stock",
+            "test_shortfall",
+            "test_remaining"
+          ]
+        },
+        "image": "550a450c25e1e165fd15128c5e61376807d41fe457768857c6a82d621aa75f64",
+        "stdout": "Remaining stock: 12\n",
+        "diagnostic": null,
+        "selections": {
+          "fixed": [],
+          "delta": [
+            "test_shortfall"
+          ],
+          "carry": [
+            "test_shortfall"
+          ]
+        },
+        "full": {
+          "failed": [
+            "test_shortfall"
+          ],
+          "missing": []
+        },
+        "rejected": [
+          "test_shortfall"
+        ],
+        "wrong": [
+          "check",
+          "fixed"
+        ],
+        "missed": {
+          "fixed": [
+            "test_shortfall"
+          ]
+        }
+      },
+      {
+        "step": "restore",
+        "lock": "1e541656516f511c80d08a2536ec52230afccd01a4d5002aeb134cb95ecdca5f",
+        "cache": {
+          "check": true,
+          "build": true,
+          "test": true,
+          "runner": true
+        },
+        "plan": {
+          "changed": [
+            "short_by"
+          ],
+          "reasons": [],
+          "tests": [
+            "test_exact_stock",
+            "test_shortfall",
+            "test_remaining"
+          ]
+        },
+        "image": "1c1b8149fe13baa4c1f8eb4a6a191f09a917652745cfbc438a86e62aa912be30",
+        "stdout": "Remaining stock: 12\n",
+        "diagnostic": null,
+        "selections": {
+          "fixed": [],
+          "delta": [],
+          "carry": []
+        },
+        "full": {
+          "failed": [],
+          "missing": []
+        },
+        "rejected": [],
+        "wrong": [],
+        "missed": {}
+      },
+      {
+        "step": "rename",
+        "lock": "8e9552ae970eecca9c1d362671ccc17cc26ccfd872464b7ef2fc4664a6c1b546",
+        "cache": {
+          "check": false,
+          "build": false,
+          "test": null,
+          "runner": null
+        },
+        "plan": {
+          "changed": [
+            "+test_inventory",
+            "-test_remaining"
+          ],
+          "reasons": [],
+          "tests": [
+            "test_inventory"
+          ]
+        },
+        "image": "1c1b8149fe13baa4c1f8eb4a6a191f09a917652745cfbc438a86e62aa912be30",
+        "stdout": "Remaining stock: 12\n",
+        "diagnostic": null,
+        "selections": {
+          "fixed": [
+            "unknown test_remaining"
+          ],
+          "delta": [],
+          "carry": []
+        },
+        "full": {
+          "failed": [],
+          "missing": [
+            "test_remaining"
+          ]
+        },
+        "rejected": [
+          "missing test_remaining"
+        ],
+        "wrong": [
+          "check",
+          "delta",
+          "carry"
+        ],
+        "missed": {}
+      },
+      {
+        "step": "restore-name",
+        "lock": "1e541656516f511c80d08a2536ec52230afccd01a4d5002aeb134cb95ecdca5f",
+        "cache": {
+          "check": true,
+          "build": true,
+          "test": true,
+          "runner": true
+        },
+        "plan": {
+          "changed": [
+            "+test_remaining",
+            "-test_inventory"
+          ],
+          "reasons": [],
+          "tests": [
+            "test_remaining"
+          ]
+        },
+        "image": "1c1b8149fe13baa4c1f8eb4a6a191f09a917652745cfbc438a86e62aa912be30",
+        "stdout": "Remaining stock: 12\n",
+        "diagnostic": null,
+        "selections": {
+          "fixed": [],
+          "delta": [],
+          "carry": []
+        },
+        "full": {
+          "failed": [],
+          "missing": []
+        },
+        "rejected": [],
+        "wrong": [],
+        "missed": {}
+      }
+    ],
+    "generic": [
+      {
+        "step": "cold",
+        "lock": "6135a9bfd74bbaa65ca16063f9e626ab9f0c288a4bfb4bc521f9b4b41c7783d2",
+        "cache": {
+          "check": false,
+          "build": false,
+          "test": false,
+          "runner": false
+        },
+        "plan": null,
+        "image": "8ff9a88ad03d0afb3693066e922c891c6182b44b7b9d4aaf5d3e03ee11b2fe3b",
+        "stdout": "Remaining stock: 12\n",
+        "diagnostic": null,
+        "selections": {
+          "fixed": []
+        },
+        "full": {
+          "failed": [],
+          "missing": []
+        },
+        "rejected": [],
+        "wrong": [],
+        "missed": {}
+      },
+      {
+        "step": "reorder",
+        "lock": "77f7d9d37de55613874ba9a123aebbc9c1ab6e860c5415205955185c29452131",
+        "cache": {
+          "check": false,
+          "build": false,
+          "test": false,
+          "runner": false
+        },
+        "plan": {
+          "changed": [
+            "Pair"
+          ],
+          "reasons": [],
+          "tests": [
+            "test_remaining"
+          ]
+        },
+        "image": "c33359981eefc989d5e307614ba752f256c026a293192b5aaa7e4df08b1fee7b",
+        "stdout": "Remaining stock: 0\n",
+        "diagnostic": null,
+        "selections": {
+          "fixed": [
+            "test_remaining"
+          ],
+          "delta": [
+            "test_remaining"
+          ],
+          "carry": [
+            "test_remaining"
+          ]
+        },
+        "full": {
+          "failed": [
+            "test_remaining"
+          ],
+          "missing": []
+        },
+        "rejected": [
+          "test_remaining",
+          "stdout"
+        ],
+        "wrong": [
+          "check"
+        ],
+        "missed": {}
+      },
+      {
+        "step": "label",
+        "lock": "c16d82f71acf07728c148b36fca82efca6822434ac6983444cc3bb8017d5433d",
+        "cache": {
+          "check": false,
+          "build": false,
+          "test": false,
+          "runner": false
+        },
+        "plan": {
+          "changed": [
+            "sample"
+          ],
+          "reasons": [],
+          "tests": [
+            "test_remaining"
+          ]
+        },
+        "image": "d745a88aac14dd6e0a2b105c5fdce2658850fbb8938c0f23dca76adfc38b79f0",
+        "stdout": "Remaining stock: 12\n",
+        "diagnostic": null,
+        "selections": {
+          "fixed": [],
+          "delta": [],
+          "carry": []
+        },
+        "full": {
+          "failed": [],
+          "missing": []
+        },
+        "rejected": [],
+        "wrong": [],
+        "missed": {}
+      },
+      {
+        "step": "update",
+        "lock": "20dab26cceb42418617efdc79ae0a0b2a1e9867b95c63eb8451ec42f9652adf1",
+        "cache": {
+          "check": false,
+          "build": false,
+          "test": false,
+          "runner": false
+        },
+        "plan": {
+          "changed": [
+            "sample"
+          ],
+          "reasons": [],
+          "tests": [
+            "test_remaining"
+          ]
+        },
+        "image": "2860f274b220d2b4c7ffa2566334baa1181ec13f69593ed355afaaa6f7d560cc",
+        "stdout": "Remaining stock: 12\n",
+        "diagnostic": null,
+        "selections": {
+          "fixed": [],
+          "delta": [],
+          "carry": []
+        },
+        "full": {
+          "failed": [],
+          "missing": []
+        },
+        "rejected": [],
+        "wrong": [],
+        "missed": {}
+      },
+      {
+        "step": "wrong-type",
+        "lock": "7425fef7994e3fa61be6850fb83d4fdec8ce2d237ca1fe68d4418d58af88aee0",
+        "cache": {
+          "check": false,
+          "build": false,
+          "test": false,
+          "runner": null
+        },
+        "plan": {
+          "changed": [
+            "sample"
+          ],
+          "reasons": [],
+          "tests": [
+            "test_remaining"
+          ]
+        },
+        "image": null,
+        "stdout": null,
+        "diagnostic": {
+          "code": "check",
+          "message": "record update base type mismatch",
+          "file": "src/receipt.oil",
+          "byte": 203,
+          "combinedByte": 710,
+          "line": 5,
+          "column": 46
+        },
+        "selections": {},
+        "full": null,
+        "rejected": [
+          "check"
+        ],
+        "wrong": [],
+        "missed": {}
+      },
+      {
+        "step": "restore",
+        "lock": "20dab26cceb42418617efdc79ae0a0b2a1e9867b95c63eb8451ec42f9652adf1",
+        "cache": {
+          "check": true,
+          "build": true,
+          "test": true,
+          "runner": true
+        },
+        "plan": {
+          "changed": [
+            "sample"
+          ],
+          "reasons": [],
+          "tests": [
+            "test_remaining"
+          ]
+        },
+        "image": "2860f274b220d2b4c7ffa2566334baa1181ec13f69593ed355afaaa6f7d560cc",
+        "stdout": "Remaining stock: 12\n",
+        "diagnostic": null,
+        "selections": {
+          "fixed": [],
+          "delta": [],
+          "carry": []
+        },
+        "full": {
+          "failed": [],
+          "missing": []
+        },
+        "rejected": [],
+        "wrong": [],
+        "missed": {}
+      }
+    ],
+    "options": [
+      {
+        "step": "cold",
+        "lock": "c523b5541bfb8f7c9b20a5e49022e9d622bc671afcf516162a739e97c6a68b90",
+        "cache": {
+          "check": false,
+          "build": false,
+          "test": false,
+          "runner": false
+        },
+        "plan": null,
+        "image": "4646ffc397bd6233b51a154fa9d8f6331c099da8a75f2ca095af08b9f305f198",
+        "stdout": "Remaining stock: 12\n",
+        "diagnostic": null,
+        "selections": {
+          "fixed": []
+        },
+        "full": {
+          "failed": [],
+          "missing": []
+        },
+        "rejected": [],
+        "wrong": [],
+        "missed": {}
+      },
+      {
+        "step": "some-zero",
+        "lock": "07ece167312b13651c7010488858d12db7ee60e45ecfcef94c1ea38a73e1e062",
+        "cache": {
+          "check": false,
+          "build": false,
+          "test": false,
+          "runner": false
+        },
+        "plan": {
+          "changed": [
+            "requested"
+          ],
+          "reasons": [
+            "unresolved"
+          ],
+          "tests": [
+            "test_exact_stock",
+            "test_shortfall",
+            "test_remaining"
+          ]
+        },
+        "image": "ebe5f53e13a6f16f8e340dfac457a0aa2a40df3fce4033d9560ea8cf34d0a49e",
+        "stdout": "Remaining stock: 12\n",
+        "diagnostic": null,
+        "selections": {
+          "fixed": [],
+          "delta": [
+            "test_shortfall"
+          ],
+          "carry": [
+            "test_shortfall"
+          ]
+        },
+        "full": {
+          "failed": [
+            "test_shortfall"
+          ],
+          "missing": []
+        },
+        "rejected": [
+          "test_shortfall"
+        ],
+        "wrong": [
+          "check",
+          "fixed"
+        ],
+        "missed": {
+          "fixed": [
+            "test_shortfall"
+          ]
+        }
+      },
+      {
+        "step": "none",
+        "lock": "c523b5541bfb8f7c9b20a5e49022e9d622bc671afcf516162a739e97c6a68b90",
+        "cache": {
+          "check": true,
+          "build": true,
+          "test": true,
+          "runner": true
+        },
+        "plan": {
+          "changed": [
+            "requested"
+          ],
+          "reasons": [
+            "unresolved"
+          ],
+          "tests": [
+            "test_exact_stock",
+            "test_shortfall",
+            "test_remaining"
+          ]
+        },
+        "image": "4646ffc397bd6233b51a154fa9d8f6331c099da8a75f2ca095af08b9f305f198",
+        "stdout": "Remaining stock: 12\n",
+        "diagnostic": null,
+        "selections": {
+          "fixed": [],
+          "delta": [],
+          "carry": []
+        },
+        "full": {
+          "failed": [],
+          "missing": []
+        },
+        "rejected": [],
+        "wrong": [],
+        "missed": {}
+      },
+      {
+        "step": "wrong-payload",
+        "lock": "08c11c032ded52e7f1025f68835e7671adfec467f9fd3736b33464bcdc53313f",
+        "cache": {
+          "check": false,
+          "build": false,
+          "test": false,
+          "runner": null
+        },
+        "plan": {
+          "changed": [
+            "requested"
+          ],
+          "reasons": [
+            "unresolved"
+          ],
+          "tests": [
+            "test_exact_stock",
+            "test_shortfall",
+            "test_remaining"
+          ]
+        },
+        "image": null,
+        "stdout": null,
+        "diagnostic": {
+          "code": "check",
+          "message": "branches have different types",
+          "file": "src/receipt.oil",
+          "byte": 206,
+          "combinedByte": 713,
+          "line": 4,
+          "column": 84
+        },
+        "selections": {},
+        "full": null,
+        "rejected": [
+          "check"
+        ],
+        "wrong": [],
+        "missed": {}
+      },
+      {
+        "step": "restore",
+        "lock": "c523b5541bfb8f7c9b20a5e49022e9d622bc671afcf516162a739e97c6a68b90",
+        "cache": {
+          "check": true,
+          "build": true,
+          "test": true,
+          "runner": true
+        },
+        "plan": {
+          "changed": [
+            "requested"
+          ],
+          "reasons": [
+            "unresolved"
+          ],
+          "tests": [
+            "test_exact_stock",
+            "test_shortfall",
+            "test_remaining"
+          ]
+        },
+        "image": "4646ffc397bd6233b51a154fa9d8f6331c099da8a75f2ca095af08b9f305f198",
+        "stdout": "Remaining stock: 12\n",
+        "diagnostic": null,
+        "selections": {
+          "fixed": [],
+          "delta": [],
+          "carry": []
+        },
+        "full": {
+          "failed": [],
+          "missing": []
+        },
+        "rejected": [],
+        "wrong": [],
+        "missed": {}
+      }
+    ]
+  }
+}
