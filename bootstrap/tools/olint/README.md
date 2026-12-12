@@ -18,6 +18,7 @@ bootstrap/seeds/oil-linux-x64 build \
     -o out/olint
 out/olint --help
 out/olint bootstrap/effects.oil
+out/olint --must-use bootstrap/tests/try/bindings.oil
 out/olint --strict bootstrap/tools/olint/examples/readings.oil
 out/olint --strict bootstrap/models/fixed.oil bootstrap/models/counter.oil
 ```
@@ -27,10 +28,11 @@ inserted between each pair. Pass `--` before a path beginning with a dash.
 The optional `--json` flag comes first. JSON is also the default output.
 Use `--context` after the optional `--json` and before rule selection for
 additional source ranges. Repeat `--only CODE` to select a set of rules,
-including strict rules.
-Alternatively, repeat `--exclude CODE` after the optional `--strict` flag
-to remove rules. The two modes are exclusive. Repeating the same code has
-no additional effect. Findings always follow source order.
+including strict and must-use rules.
+Alternatively, add `--strict`, `--must-use` or both in either order, then
+repeat `--exclude CODE` to remove rules. The two modes are exclusive.
+Repeating the same code has no additional effect. Findings always follow
+source order.
 
 ```bash
 out/olint --only unused-result --only unchecked-diagnostic bootstrap/effects.oil
@@ -114,7 +116,7 @@ default status. The default checks favor local evidence.
 | `recursive-call` | A resolved direct call or handler reference closes a cycle |
 | `invalid-try` | A `try` binding has a type annotation or its operand is known to be a non-result |
 | `try-block` | A block containing `try` cannot propagate an error as a result |
-| `record-arity` | A resolved record constructor has too few or too many positional arguments |
+| `record-arity` | A resolved record constructor has too few or too many arguments |
 | `record-field-type` | A field declaration uses a type other than `u64`, a `u64` range or `bool` |
 | `unknown-variant` | A resolved enum has no variant with this name |
 | `unqualified-variant` | A bare call uses the name of an enum |
@@ -151,6 +153,61 @@ with literal or named arguments in this position. The linter recognizes
 read of an existing binding with either name keeps its usual meaning.
 Exiting an iteration does not make the statement after the loop unreachable.
 
+### Checking result handling
+
+`--must-use` adds two rules to the default checks. Neither runs under
+`--strict` alone. Use `--only discarded-result --only swallowed-error`
+to isolate them.
+
+| Code | Evidence |
+| --- | --- |
+| `discarded-result` | An unread result binding, parameter or fold accumulator, or a result expression followed by a semicolon |
+| `swallowed-error` | A complete result match has an empty error arm, only copies its error into an unread local, returns `ok(literal)` on failure or returns the same literal in both arms |
+
+For example, this [failed write](../../../docs/agent-review.md) passes
+the type checker. The value 256 cannot fit in a byte. The following
+command exits 1 and points to `ignored`.
+
+```bash
+printf '%s\n' 'fn main()->unit needs{native,stdout}{' \
+    'let ignored=slice_put(packed_slice(0,1),0,256);print("saved")}' | out/olint --must-use
+```
+
+An empty `err(code) {}` followed by the same unconditional receipt
+also triggers a finding. Put the receipt inside the success arm.
+
+```oil
+fn main() -> unit needs { native, stdout } {
+    match slice_put(packed_slice(0, 1), 0, 256) {
+        ok(n) { print("saved") }
+        err(code) { print("failed") }
+    }
+}
+```
+
+For known results, `discarded-result` replaces the usual unread warnings,
+including `unchecked-diagnostic`. A leading underscore or `ignored` alone
+no longer suppresses them. To deliberately drop a result, give the
+`let` binding a reason, e.g. `let _discard_best_effort_log = write_error("retry");`.
+The linter checks the `_discard_` prefix and a nonempty suffix starting
+with a letter or digit. Reviewers judge the reason. This convention
+applies only to local bindings.
+
+Returning a result, passing it as an argument, matching it or using
+`try` counts as a read. A `try` propagates to the closest block, so
+discarding the result of that entire branch or fold can still lose
+the error. Aliases and nested expressions use the result inference
+described below. Reads after a known unreachable statement do not
+count. The check does not prove that every path reads a value or
+that a callee handles it.
+
+The arm check accepts either order and checks nested matches separately.
+It leaves distinct fallbacks such as `false` versus `true`, named
+fallbacks, calls, error returns and loop transfers alone. If success
+always exits, an empty error arm can fall through to error handling.
+The rule cannot infer the intent of a constant recovery value or
+verify the behavior of a nontrivial handler.
+
 ## Scope and verification
 
 Run the compiler's `check` command for complete syntax, type and range
@@ -167,9 +224,11 @@ printf '%s\n' 'record Point(x:u64,y:u64[0..=10],on:bool);' \
     'fn origin()->Point{Point(0,0)}' | out/olint --context --only record-arity
 ```
 
-Record construction itself requires no capabilities. Calls inside its
-arguments still contribute effects. Use the compiler to validate field
-names and ensure arguments match their declared types and ranges.
+Record construction itself requires no capabilities. In a labeled
+argument such as `Point(x: value, y: read(), on: true)`, only the
+values can read bindings or call functions. Calls still contribute
+effects. Use a compiler that supports the chosen syntax to validate
+field names, types and ranges.
 
 [The readings example](examples/readings.oil) exercises both variants of
 an enum. This smaller example omits `Flag`. The diagnostic points to the

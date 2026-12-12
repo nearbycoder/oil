@@ -71,6 +71,8 @@ def verify(temp, command, emulator, other):
     deep = b"fn f()->unit{let dropped=" + chain + b";}"
     row, = invoke(deep, 1)["diagnostics"]
     assert row["code"] == "unused-result" and row["byte"] == deep.index(b"dropped")
+    row, = invoke(deep, 1, ["--must-use"])["diagnostics"]
+    assert row["code"] == "discarded-result" and row["byte"] == deep.index(b"dropped")
     late = b"fn f()->unit{" + b";" * 520000 + b"if x==x{}}"
     hit = invoke(late, 1)["diagnostics"]
     assert len(hit) == 1 and hit[0]["byte"] == late.index(b"==")

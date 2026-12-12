@@ -16,7 +16,7 @@ fn nominal_placeholder(i: u64, end: u64) -> bool needs { native } {
         stop >= begin && stop < end && first(after(stop)) == 125 &&
             fold j in range(wrap_sub(stop, begin)) with plain = true {
                 let c = first(wrap_add(begin, j));
-                plain && (alpha(c) || digit(c) || c == 44 || c == 46)
+                plain && (alpha(c) || digit(c) || c == 44 || c == 46 || c == 58)
             }
     } else { false }
 }
@@ -43,6 +43,10 @@ fn following(last: u64, end: u64) -> unit needs { native } {
 }
 
 fn flow(i: u64, end: u64) -> unit needs { native } {
+    // Remember the first after-exit statement until its enclosing block
+    // closes. Dead reads cannot discharge an earlier result, and dead
+    // writes and matches need no additional must-use findings.
+    if cell(104) == 0 && ((get(token(i), 4) / 16384) & 16) != 0 { set(104, i) };
     let prev = first(before(i));
     // A loop transfer ends the current path just like process_exit.
     // The loop body itself never propagates that fact past the loop.

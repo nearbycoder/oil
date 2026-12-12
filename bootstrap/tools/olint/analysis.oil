@@ -1,3 +1,20 @@
+// The shared reader skips calls immediately after ':' as possible type
+// names. Restore a labeled argument's call before walking its graph edge.
+fn labeled_call(i: u64, caller: u64) -> unit needs { native } {
+    if argument_label(wrap_sub(i, 2)) && alpha(first(i)) && call_syntax(i) {
+        if cell(link(i)) == 0 {
+            let to = resolve(i);
+            add_site(i, 1, symbol_id(caller), if to != 0 && get(to, 10) == 3 { 0 } else { to })
+        } else {
+            // A nested constructor already has an incoming type link.
+            // Change role 6 to 1 in place, preserving the incoming chain.
+            if role(i) == 6 && get(target(i), 10) == 2 {
+                set(link(i), wrap_sub(cell(link(i)), wrap_mul(5, 4194304)))
+            }
+        }
+    }
+}
+
 // Walk resolved calls and handler references before reusing token links
 // for scope analysis. Field 12 is zero for an unseen function, one for
 // a finished function, or the next body token on the active path. Field
@@ -16,6 +33,7 @@ fn cycles() -> unit needs { native } {
                     set(82, get(d, 13))
                 } else {
                     put(d, 12, after(i));
+                    if first(before(i)) == 58 { labeled_call(i, d) };
                     let to = target(i);
                     // A nominal type, constructor or projection has no body.
                     if to != 0 && get(to, 10) == 0 {

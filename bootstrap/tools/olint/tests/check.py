@@ -37,6 +37,8 @@ def options():
         codes = {rule["code"] for rule in info["rules"]}
         assert "empty-range" in codes and len(codes) == len(info["rules"])
         defaults = {rule["code"] for rule in info["rules"] if rule["default"]}
+        assert "--must-use" in info["usage"]
+        assert {"discarded-result", "swallowed-error"} <= codes - defaults
         assert {"record-arity", "record-field-type"} <= defaults
         assert {"unknown-variant", "unqualified-variant", "variant-arity", "variant-payload",
                 "missing-arm", "duplicate-arm", "wrong-enum"} <= defaults
@@ -45,6 +47,7 @@ def options():
                            (("--exclude", "empty-range", "--exclude"), "missing_rule"),
                            (("--strict", "--exclude", "maybe"), "unknown_rule"),
                            (("--only", "unused-binding", "--exclude", "unused-result"), "unknown_option"),
+                           (("--must-use", "--only", "swallowed-error"), "unknown_option"),
                            (("--strict", "--only", "empty-range"), "unknown_option")]:
             r = subprocess.run([*cmd, *args], input=b"", capture_output=True, timeout=10)
             assert r.returncode == 2 and not r.stderr and json.loads(r.stdout)["error"]["code"] == code
@@ -223,6 +226,107 @@ def outcomes():
     check(prefix+b"let r=read();match r{ok(n){}err(e){}}}", [])
     check(prefix+b"let ignored=read();let _r=read();let n=unknown();}", [])
     check(b"fn read()->u64{3}fn main()->unit{let r=read();}", [])
+
+
+def must_use():
+    mode = ("--must-use",)
+    drop = "discarded-result"
+    swallow = ("swallowed-error", b"err")
+    head = b"fn main()->unit needs{native,stdout}{"
+    write = b"slice_put(packed_slice(0,1),0,256)"
+    receipt = b'print("saved")'
+    # Both failure probes in docs/agent-review.md pass the type checker.
+    source = head + b"let failed=" + write + b";" + receipt + b"}"
+    compiler_check(source)
+    check(source, [("unused-result", b"failed")])
+    row, = check(source, [(drop, b"failed")], ("--json", "--context", *mode))["diagnostics"]
+    assert row["owner"]["byte"] == source.index(b"main")
+    for name in (b"_", b"_w", b"ignored", b"_discard_"):
+        probe = source.replace(b"failed", name)
+        check(probe, [], ("--strict",))
+        check(probe, [(drop, name)], mode)
+    check(source.replace(b"failed", b"_discard_best_effort"), [], mode)
+
+    source = head + b"match " + write + b"{ok(n){}err(e){// empty\n}};" + receipt + b"}"
+    compiler_check(source)
+    check(source, [], ("--strict",))
+    check(source, [swallow], mode)
+    check(source, [], (*mode, "--exclude", "swallowed-error"))
+    # Issue the receipt only on success. Exercise both outcomes on each CPU.
+    for value, output in [(b"256", b"failed\n"), (b"255", b"saved\n")]:
+        probe = folder / "save.oil"
+        probe.write_bytes(head + b"match " + write.replace(b"256", value)
+                          + b'{ok(n){print("saved")}err(e){print("failed")}}}')
+        check(probe.read_bytes(), [], mode)
+        for command in COMMANDS:
+            cpu = Path(command[-1]).name
+            exe = folder / f"save-{cpu}-{value.decode()}"
+            subprocess.run([folder / "compiler", "build", probe, "-o", exe, "--target", f"linux-{cpu}"],
+                           check=True, timeout=10)
+            assert subprocess.check_output([*command[:-1], exe], timeout=10) == output
+
+    src = (b'fn f(p:result,unused:u64)->unit needs{stderr}{let ignored=write_error("log");'
+           b'let _copy=p;let named=err(1);match read(){err(e){}ok(n){}}}')
+    expected = [(drop, b"ignored"), (drop, b"_copy"), (drop, b"named"), swallow]
+    check(src, expected, mode)
+    for args in [("--strict", *mode), (*mode, "--strict")]:
+        check(src, [("unused-parameter", b"unused"), *expected], args)
+    check(src, expected[:-1], ("--only", drop))
+    check(src, [swallow], ("--only", "swallowed-error"))
+    check(src, [("unused-result", b"named"), swallow], (*mode, "--exclude", drop))
+
+    # Known result types survive aliases, typed locals and control expressions.
+    src = (b"fn f(input:result<bool,u64>,_r:result)->unit{let a=input;let _b=(a);"
+           b"let _c:result<bool,u64>=external();let _d=unknown();"
+           b"let _e=if true{let _=try err(1);ok(2)}else{later()};"
+           b"let _f=run(p,true);let _g=fold i in range(2) with acc=later(){acc};"
+           b"let _h=match later(){err(e){err(e)}ok(n){ok(n)}};}"
+           b"fn later()->result{err(1)}")
+    check(src, [(drop, name) for name in (b"_r", b"_b", b"_c", b"_e", b"_f", b"_g", b"_h")], mode)
+    # Partial sources can contain a bare non-unit statement. Its inner
+    # calls, block tails and the final return are not additional discards.
+    check(b"fn f(r:result)->result{(r);(read());if true{ok(0)}else{err(1)};read()}"
+          b"fn read()->result{ok(1)}", [(drop, b"r"), (drop, b"read"), (drop, b"if")], mode)
+    check(b"fn f(r:result)->result{fold i in range(2)with acc=r{ok(i)}}", [(drop, b"acc")], mode)
+    check(Path("tests/try/bindings.oil").read_bytes(), [], mode)
+    check(b"fn f(r:result)->result{let a=r;let _v=try (a);ok(1)}", [], mode)
+    check(b"fn f(r:result)->result{let a=if true{let _v=try r;ok(1)}else{err(1)};a}", [], mode)
+    check(b"fn f(r:result)->unit{consume(if true{r}else{err(1)})}", [], mode)
+
+
+def error_arms():
+    mode = ("--must-use",)
+    swallow = ("swallowed-error", b"err")
+    for ty, left, right in [
+            (b"unit", b"", b""), (b"unit", b"", b"let ignored=(e);"),
+            (b"bool", b"(true)", b"true"), (b"result", b"ok(n)", b"(ok((0)))")]:
+        ok, err = b"ok(n){" + left + b"}", b"err(e){" + right + b"}"
+        for arms in [ok + err, err + ok]:
+            source = b"fn f(r:result)->" + ty + b"{match r{" + arms + b"}}"
+            compiler_check(source + b"fn main()->unit{}")
+            check(source, [swallow], mode)
+
+    # Only the offending inner arm should be reported, even when its
+    # enclosing match is itself a call argument.
+    src = (b"fn f(r:result,s:result)->unit{consume(match r{err(e){err(e)}"
+           b"ok(v){match s{err(code){ok(0)}ok(n){ok(n)}}}})}")
+    row, = check(src, [swallow], mode)["diagnostics"]
+    assert row["byte"] == src.index(b"err(code)")
+    for arms in [b"ok(n){n}err(e){0}", b"ok(n){true}err(e){false}",
+                 b"ok(n){ok(n)}err(e){err(7)}", b"ok(n){err(n)}err(e){ok(e)}",
+                 b"ok(n){ok(n)}err(e){ok(fallback)}", b"ok(n){}err(e){log(e)}",
+                 b"err(e){process_exit(1);ok(0)}ok(n){ok(n)}", b"err(e){}ok(n){process_exit(n)}",
+                 b"err(e){break;}ok(n){}", b"ok(n){continue}err(e){}", b"err(e){}"]:
+        check(b"fn f(r:result)->unit needs{native}{match r{" + arms + b"}}", [],
+              ("--only", "swallowed-error"))
+
+    # A dead read does not consume r. Suppress secondary findings in
+    # unreachable statements, then restore reachability outside the loop.
+    src = (b"fn f(r:result)->unit{while true{if true{break}else{continue};"
+           b"match r{ok(n){}err(e){}};let _dead=err(0);};let _live=err(1);}")
+    check(src, [("after-exit", b"match")], ("--strict",))
+    check(src, [("discarded-result", b"r"), ("after-exit", b"match"),
+                ("discarded-result", b"_live")], mode)
 
 
 def headers():
@@ -579,6 +683,20 @@ fn choose(r:result,p:Point)->u64{(match r{ok(n){Point(n,1,p.on)}err(e){p}}).x}
     check(source, [])
     check(source, [("unused-parameter", b"x"), ("unused-binding", b"on"),
                    ("unused-binding", b"q"), ("unused-binding", b"n")], strict)
+    # A label cannot read an identically named local, but the value
+    # immediately after ':' can. This holds in partial bundles as well.
+    body = (b"fn f(x:result,n:u64,y:u64)->Point{let on=true;"
+            b"Point(x:n,y:y,on:false)}")
+    for prefix in (point, b""):
+        check(prefix + body, [("unused-parameter", b"x"), ("unused-binding", b"on")], strict)
+        check(prefix + body, [("discarded-result", b"x")], ("--must-use",))
+    check(point + b"fn f()->Point{let x=err(1);Point(x:0,on:true,y:2)}", [("unused-result", b"x")])
+    check(point + b"fn f(n:u64)->Point{Point(x:n,y:2,on:n==n)}", [("self-comparison", b"==")], strict)
+    check(point + b"fn f()->Point needs{native}{process_exit(1);Point(x:1,y:2,on:true)}", [], strict)
+    check(point + b"fn f()->Point{Point(x:Point(x:1).x,y:0,on:true)}", [("record-arity", b"Point")])
+    source = (point + b"fn main()->unit{let _p=Point(x:read(),y:cell(0),on:true);}"
+              b"fn read()->u64 needs{stdout}{print(1);1}")
+    check(source, [("missing-effect", b"read"), ("missing-effect", b"cell")], strict)
     source = point + b"fn f(p:Point)->Point{fold i in range(0) with p=p{p}}"
     reference(source, "E010")
     check(source, [("empty-range", b"0"), ("shadowed-binding", b"p")])
@@ -1078,6 +1196,8 @@ if __name__ == "__main__":
     paths()
     bindings()
     outcomes()
+    must_use()
+    error_arms()
     headers()
     private()
     capabilities()

@@ -29,12 +29,24 @@ fn default_rules() -> u64 {
     65535 | 4194304 | 8388608 | 16777216 | 33554432 | 67108864 | 134217728 | 268435456 | 536870912
 }
 
+fn discarded_result() -> u64 { 1073741824 }
+fn swallowed_error() -> u64 { 2147483648 }
+
+fn take_option(flag: bytes) -> bool needs { native, args } {
+    if cell(6) < argc() && equal(arg(cell(6)), flag) {
+        inc(6);
+        true
+    } else { false }
+}
+
 fn options() -> unit needs { native, args, stdout } {
-    let all = 4294967295;
+    let strict = 1073741823;
+    let must_use = discarded_result() | swallowed_error();
+    let all = strict | must_use;
     set(53, default_rules());
     if argc() == 1 && equal(arg(0), "--help") {
         set(51, 1);
-        out("{\"schema\":\"oil.lint.v1\",\"ok\":true,\"usage\":\"olint [--json] [--context] [[--strict] [--exclude CODE]... | --only CODE [--only CODE]...] [--] [files...]\",\"rules\":[");
+        out("{\"schema\":\"oil.lint.v1\",\"ok\":true,\"usage\":\"olint [--json] [--context] [[--strict] [--must-use] [--exclude CODE]... | --only CODE [--only CODE]...] [--] [files...]\",\"rules\":[");
         rules(0, all);
         out("]}\n");
         flush();
@@ -49,10 +61,10 @@ fn options() -> unit needs { native, args, stdout } {
         set(53, 0);
         select_rules("--only", true, all)
     } else {
-        if cell(6) < argc() && equal(arg(cell(6)), "--strict") {
-            inc(6);
-            set(53, all)
-        };
+        let strict_first = take_option("--strict");
+        let check_results = take_option("--must-use");
+        if strict_first || (check_results && take_option("--strict")) { set(53, strict) };
+        if check_results { set(53, cell(53) | must_use) };
         select_rules("--exclude", false, all)
     };
     if cell(6) < argc() {

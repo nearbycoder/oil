@@ -44,13 +44,32 @@ fn bind(i: u64, disposition: u64) -> unit needs { native } {
     }
 }
 
+// Require an explicit reason on the let that drops the value. A parameter
+// or fold state cannot opt out just by choosing a similar name.
+fn explained_discard(i: u64) -> bool needs { native } {
+    let prefix = "_discard_";
+    size(i) > len(prefix) && is_name(before(i), "let") &&
+        src(wrap_add(start(i), len(prefix))) != 95 &&
+        fold j in range(len(prefix)) with same = true {
+            same && src(wrap_add(start(i), j)) == byte_or(prefix, j, 0)
+        }
+}
+
 fn finish_scope(saved: u64) -> unit needs { native } {
     while cell(61) > saved {
         set(61, before(cell(61)));
         let p = local_slot(cell(61));
         let i = cell(p);
-        if get(p, 2) == 0 && get(p, 1) != 0 && first(i) != 95 && !is_name(i, "ignored") && cell(63) == 0 {
-            note(i, get(p, 1))
+        if get(p, 2) == 0 && cell(63) == 0 {
+            // Report once, including for result parameters, fold states
+            // and stderr writes. A try binding holds only the payload.
+            if (cell(53) & discarded_result()) != 0 && get(p, 8) != 0 {
+                if (cell(104) == 0 || i < cell(104)) && !explained_discard(i) { note(i, discarded_result()) }
+            } else {
+                if get(p, 1) != 0 && first(i) != 95 && !is_name(i, "ignored") {
+                    note(i, get(p, 1))
+                }
+            }
         }
     }
 }
@@ -88,21 +107,60 @@ fn join_results(left: u64, right: u64) -> u64 {
     }
 }
 
-fn match_result(open: u64, close: u64) -> u64 needs { native } {
-    if variant_binding(wrap_add(open, 5)) {
-        block_result(close)
+// A literal fallback can signal failure (e.g. false). Only compare it
+// with the entire success arm, never just that arm's final expression.
+fn lone_literal(begin: u64, end: u64) -> u64 needs { native } {
+    inner_expression(begin, end);
+    let i = cell(66);
+    if after(i) == cell(67) && (digit(first(i)) || first(i) == 34 ||
+        is_name(i, "true") || is_name(i, "false")) { i } else { 0 }
+}
+
+fn ignores_error(success: u64, failure: u64) -> bool needs { native } {
+    let ok_body = wrap_add(success, 4);
+    let begin = wrap_add(failure, 5);
+    let end = mate(before(begin));
+    if begin == end {
+        // When success leaves this path, the code after the match
+        // runs only on failure and can still handle it.
+        !terminates(mate(ok_body))
     } else {
-        if wrap_add(open, 13) <= close &&
-            first(before(close)) == 125 && mate(before(close)) > wrap_add(open, 10) {
-            let arm = mate(before(close));
-            let second = wrap_sub(arm, 4);
-            if mate(wrap_sub(arm, 5)) == wrap_add(open, 5) &&
-                ((is_name(after(open), "ok") && is_name(second, "err")) ||
-                 (is_name(after(open), "err") && is_name(second, "ok"))) {
-                join_results(block_result(wrap_sub(arm, 5)), block_result(before(close)))
-            } else { 0 }
-        } else { 0 }
+        let literal = lone_literal(begin, end);
+        let i = cell(66);
+        let stop = cell(67);
+        if literal != 0 {
+            let other = lone_literal(after(ok_body), mate(ok_body));
+            other != 0 && same_name(literal, other)
+        } else {
+            // Converting a failure directly to ok(constant) loses its
+            // error. Calls, named fallbacks and ok(error) need review
+            // in context. A lone copy of the error is also a no-op.
+            if is_name(i, "ok") && first(after(i)) == 40 && after(mate(after(i))) == stop {
+                lone_literal(wrap_add(i, 2), before(stop)) != 0
+            } else {
+                if is_name(begin, "let") && first(before(end)) == 59 && mate(before(end)) == after(begin) {
+                    inner_expression(after(let_equal(after(begin))), before(end));
+                    after(cell(66)) == cell(67) && same_name(cell(66), wrap_add(failure, 2))
+                } else { false }
+            }
+        }
     }
+}
+
+// Visit both arms at the match's closing brace, including when the
+// match is nested in a call or has no result-valued binding of its own.
+fn result_match(open: u64, close: u64) -> u64 needs { native } {
+    let left = after(open);
+    let right = after(mate(wrap_add(left, 4)));
+    if wrap_add(right, 5) < close && arm_binding(wrap_add(right, 2)) &&
+        mate(wrap_add(right, 4)) == before(close) && !same_name(left, right) {
+        if (cell(53) & swallowed_error()) != 0 && cell(104) == 0 {
+            let success = if is_name(left, "ok") { left } else { right };
+            let failure = if success == left { right } else { left };
+            if ignores_error(success, failure) { note(failure, swallowed_error()) }
+        };
+        join_results(block_result(before(right)), block_result(before(close)))
+    } else { 0 }
 }
 
 fn branch_result(i: u64, close: u64) -> u64 needs { native } {
@@ -113,7 +171,7 @@ fn branch_result(i: u64, close: u64) -> u64 needs { native } {
         if is_name(i, "fold") {
             let acc = cell(link(open)) / 1099511627776;
             if acc != 0 { join_results(cell(link(acc)) ^ 524288, block_result(close)) } else { 0 }
-        } else { if is_name(i, "match") { match_result(open, close) } else { 0 } }
+        } else { if is_name(i, "match") { block_result(close) } else { 0 } }
     }
 }
 
@@ -731,20 +789,32 @@ fn local_token(i: u64, end: u64) -> unit needs { native } {
     if c == 125 {
         check_try_block(i, false);
         let open = mate(i);
-        let kind = if variant_binding(wrap_add(open, 5)) || after(open) == i {
-            enum_match(open, i, end)
-        } else { expression_result(get(4070000, cell(62)), i) };
+        let kind = if wrap_add(open, 13) <= i && arm_binding(wrap_add(open, 3)) {
+            result_match(open, i)
+        } else {
+            if variant_binding(wrap_add(open, 5)) || after(open) == i {
+                enum_match(open, i, end)
+            } else { expression_result(get(4070000, cell(62)), i) }
+        };
         set(link(i), cell(link(i)) | wrap_mul(kind, 2097152));
         set(62, before(cell(62)));
         set(79, get(4060000, cell(62)));
-        finish_scope(get(4050000, cell(62)))
+        finish_scope(get(4050000, cell(62)));
+        if cell(104) > open { set(104, 0) }
     };
     if c == 59 {
-        put(4070000, cell(62), after(i));
-        if mate(i) != 0 { bind_let(mate(i), i) }
+        if mate(i) != 0 { bind_let(mate(i), i) } else {
+            // In a partial bundle a result may also be a bare statement.
+            // Only the semicolon discards it. A block tail forwards it.
+            if (cell(53) & discarded_result()) != 0 && cell(104) == 0 &&
+                expression_result(get(4070000, cell(62)), i) != 0 {
+                note(cell(66), discarded_result())
+            }
+        };
+        put(4070000, cell(62), after(i))
     };
-    // Even unresolved fields in a partial bundle are never local reads.
-    if alpha(c) && first(before(i)) != 46 {
+    // Even unresolved fields and constructor labels are never local reads.
+    if alpha(c) && first(before(i)) != 46 && !argument_label(i) {
         if is_name(i, "run") && first(after(i)) == 40 { run_effects(i) };
         if c == 108 && role(i) == 1 && target(i) == 0 && handle_call(i) { handle_use(i) };
         if c == 102 && (is_name(i, "for") || is_name(i, "fold")) { loop_header(i, end) };
@@ -763,9 +833,11 @@ fn local_token(i: u64, end: u64) -> unit needs { native } {
         } else {
             let payload = (first(prev) == 60 || first(prev) == 44) && payload_annotation(i);
             if cell(link(i)) == 0 && !is_name(prev, "let") && !borrow_statement(prev) &&
-                first(prev) != 58 && !payload && !try_initializer(i) {
+                (first(prev) != 58 || argument_label(before(prev))) && !payload && !try_initializer(i) {
                 let p = lookup(i);
-                if p != 0 { put(p, 2, 1) }
+                if p != 0 && (cell(104) == 0 || get(p, 8) == 0 || (cell(53) & discarded_result()) == 0) {
+                    put(p, 2, 1)
+                }
             }
         }
     }
@@ -802,6 +874,7 @@ fn scopes(d: u64) -> unit needs { native } {
     set(62, 0);
     set(63, 0);
     set(79, 0);
+    set(104, 0);
     start_block(get(d, 2));
     let check = parameter_check(d);
     for p in range(get(d, 4)) {

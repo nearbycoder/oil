@@ -233,6 +233,12 @@ fn rules(i: u64, flags: u64) -> unit needs { native, stdout, args } {
     if (flags & 64) != 0 {
         finding(i, 64, "unused-result", "An unread result can discard an error. Match it, propagate it with try, return it or name an intentional discard with a leading underscore.")
     };
+    if (flags & discarded_result()) != 0 {
+        finding(i, discarded_result(), "discarded-result", "This result is discarded. Match it, propagate it with try, return it or document an intentional discard with let _discard_REASON.")
+    };
+    if (flags & swallowed_error()) != 0 {
+        finding(i, swallowed_error(), "swallowed-error", "This arm silently ignores a failure. Handle the error or propagate it to the caller.")
+    };
     if (flags & 131072) != 0 {
         finding(i, 131072, "unused-parameter", "This private parameter is never read. Use a leading underscore if this is intentional.")
     };
@@ -264,7 +270,7 @@ fn rules(i: u64, flags: u64) -> unit needs { native, stdout, args } {
         finding(i, 16384, "try-block", "The block containing try must return result so it can propagate an error.")
     };
     if (flags & 32768) != 0 {
-        finding(i, 32768, "record-arity", "Supply exactly one positional argument per record field.")
+        finding(i, 32768, "record-arity", "Supply exactly one argument per record field.")
     };
     if (flags & 4194304) != 0 {
         finding(i, 4194304, "record-field-type", "A record field must be bool, u64 or a bounded u64.")

@@ -22,6 +22,11 @@ fn mate(i: u64) -> u64 needs { native } { cell(link(i)) & 1048575 }
 fn before(i: u64) -> u64 { wrap_sub(i, 1) }
 fn after(i: u64) -> u64 { wrap_add(i, 1) }
 
+// In a function body, distinguish Point(x: value) from let x: Type.
+fn argument_label(i: u64) -> bool needs { native } {
+    first(after(i)) == 58 && (first(before(i)) == 40 || first(before(i)) == 44)
+}
+
 fn logic(i: u64) -> bool needs { native } {
     size(i) == 2 && (first(i) == 38 || first(i) == 124)
 }
@@ -31,6 +36,7 @@ fn logic(i: u64) -> bool needs { native } {
 fn left_boundary(i: u64) -> bool needs { native } {
     let c = first(i);
     c == 40 || c == 44 || c == 123 || c == 59 || (c == 61 && size(i) == 1) ||
+        (c == 58 && argument_label(before(i))) ||
         logic(i) || is_name(i, "if") || is_name(i, "while") || is_name(i, "match")
 }
 
