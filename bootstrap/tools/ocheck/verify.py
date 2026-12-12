@@ -1,4 +1,5 @@
 """Compare framed checks with fresh invocations of the current compiler."""
+from itertools import product
 import json
 import random
 import select
@@ -249,7 +250,7 @@ def edit_cases(x64):
     ]
 
     # Header cells 124..127 belong to the callback checker. An indirect
-    # call, a tagged result or a view must not publish any cached rows,
+    # call, an option or a view must not publish any cached rows,
     # even when the only non-scalar value is local to an ordinary main.
     for source, old, new in [
         (CALLBACK, b"x/2", b"x/4"), (OPTION, b"some(5)", b"some(6)"),
@@ -263,6 +264,7 @@ def edit_cases(x64):
     yield from array_edits(x64)
     yield from array_get_edits()
     yield from array_set_edits()
+    yield from array_result_edits()
     # The final callback receiver leaves cell 124 set. A subsequent
     # diagnostic must not restart the previous frame as a pending retry.
     last_receiver = b"fn main()->unit{}fn apply(f:fn()->unit)->unit{f()}"
@@ -593,7 +595,7 @@ def array_get_edits():
                 (ARRAY_GET + limited, 0), (ARRAY_GET + limited, 0),
                 (miss + limited, None), (miss, 0), (miss, 1), (ARRAY_GET, 0)]
 
-    # Results crossing a signature and callbacks named array_get are
+    # Scalar results crossing a signature and callbacks named array_get are
     # ineligible, even when all other signatures could be reused.
     for cold in [
         b"fn get()->result{array_get([1],0)}fn main()->unit{let r=get();}",
@@ -665,9 +667,9 @@ def array_set_edits():
             b"let b=try r;" + b"".join(f"let c{i}=a;".encode() for i in range(5)) +
             b"array_set(b,i,c4[7])}"
             b"fn main()->unit{let x=pass(array_set([0,1,2,3,4,5,6],6,7),[0,1,2,3,4,5,6,7],0);}")
-    for cold, changed in [(wide, wide.replace(b"c4[7]", b"c4[6]")),
-                          (ARRAY_SET, ARRAY_SET.replace(b"mark(42)", b"mark(43)"))]:
-        yield from [(base, 3), (cold, 0), (cold, 0), (changed, 0), (base, 0)]
+    for source, changed, count in [(wide, wide.replace(b"c4[7]", b"c4[6]"), 2),
+                                   (ARRAY_SET, ARRAY_SET.replace(b"mark(42)", b"mark(43)"), 5)]:
+        yield from [(base, 3), (source, 0), (source, count), (changed, count - 1), (base, 0)]
     for bad in [
         wide.replace(b"i:u64)", b"i:u64,x:u64)"), wide.replace(b"let b=", b"let extra=0;let b="),
         wide.replace(b"5,6],6", b"5,6,7],6"), wide.replace(b"5,6],6", b"5],6"),
@@ -701,6 +703,56 @@ def array_set_edits():
     yield from [(call, 0), (call, 1), (call + limited, None), (call, 0),
                 (call.replace(b"],2,", b"],1,") + limited, 0), (call, 0), (call, 1),
                 (callback, 0), (callback, 0), (call, 0)]
+
+
+def array_result_edits():
+    # Cross both update indices (all hits and the first miss) with every
+    # constant projection. Each coordinate changes a different body. The
+    # fourth body always supplies the same typed result to the next call.
+    for n in range(1, 8):
+        result = f"result<[u64;{n}],u64>"
+        values = ",".join(map(str, range(n)))
+        make = f"fn make(a:[u64;{n}],i:u64)->{result}{{array_set(a,i,8/2)}}"
+        for forward in (False, True):
+            previous = None
+            for k, i, j in product(range(n), range(n + 1), range(n + 1)):
+                edit = (f"private fn edit(r:{result},d:i8[-2..=2],x:u8[1..=9])->{result}"
+                        f"{{let b=try r;array_set(b,{j},x)}}")
+                pick = f"fn pick(r:{result})->u64{{match r{{ok(b){{b[{k}]}}err(e){{e/2}}}}}}"
+                main = f"fn main()->unit{{let n=9/2;let v=pick(edit(make([{values}],{i}),-2,9));}}"
+                parts = (make, edit, pick, main)
+                source = "".join(reversed(parts) if forward else parts).encode()
+                hits = 0 if previous is None else sum(a == b for a, b in zip(previous, parts))
+                yield source, hits
+                previous = parts
+
+            # Move multiple declarations, then fail after replaying their
+            # headers. In forward order a cold check sees main's error
+            # before reaching make, even though reuse visits make first.
+            grown = source.replace(b"8/2", b"8/2+1").replace(b"e/2", b"e/2+1")
+            yield from [(source, 4), (grown, 2), (grown, 4), (source, 2)]
+            for bad in [
+                source.replace(b"-2,9", b"-3,9"), source.replace(b"-2,9", b"-2,0"),
+                source.replace(b"/2", b"/0"), grown.replace(b"e/2", b"e/0"),
+                source.replace(f"b[{n-1}]".encode(), f"b[{n}]".encode()),
+                source.replace(b"try r", b"try false"),
+                source.replace(b"8/2", b"false"),
+            ]:
+                yield from [(source, 4), (bad, None), (source, 0)]
+
+    # Keep the caller byte-identical while changing just the producer,
+    # just the consumer, or both. All headers retain their token positions.
+    call = b"fn main()->unit{take(give())}"
+    give = b"fn give()->result<[u64;1],u64>{err(1)}"
+    take = b"fn take(r:result<[u64;1],u64>)->unit{}"
+    base = call + take + give
+    yield base, 0
+    for n in range(2, 9):
+        width = f";{n}]".encode()
+        producer, consumer = give.replace(b";1]", width), take.replace(b";1]", width)
+        yield from [(base, 3), (call + consumer + producer, 0 if n <= 7 else None), (base, 0)]
+        for stale in [call + take + producer, call + consumer + give]:
+            yield from [(base, 3), (stale, None), (base, 0)]
 
 
 def token_count_edits(x64):

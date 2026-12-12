@@ -5,7 +5,7 @@
 // The two counters that follow it are discarded by restart_check.
 const RETRY: u64 = 16383;
 const REUSED: u64 = 16384;
-// Flag signatures outside the supported scalars and fixed arrays.
+// Flag signatures outside the supported scalars, arrays and array results.
 const NONSCALAR: u64 = 16385;
 const BODY_ROOT: u64 = 1721016;
 
@@ -235,14 +235,21 @@ fn compatible_program() -> bool needs { native } {
             }) || relocate_program(first))
 }
 
-// Among indexed types (signature digit 7), admit only signed integers
-// and fixed arrays. Inspect the live bindings in logical parameter order.
-// header() reserves extra array words after the last parameter.
+// Only array_set's exact result has a reusable tagged layout. The tag
+// takes one of eight words. A one-word array is still distinct from u64.
+fn reusable_value(t: u64) -> bool needs { native } {
+    t <= 3 || t == 8 || is_fixed_array(t) ||
+        (is_result(t) && is_fixed_array(payload_type(t, true)) &&
+            payload_type(t, false) == 1 && type_width(t) <= 8)
+}
+
+// Signature digit 7 alone does not identify the type. Inspect the live
+// bindings in logical parameter order. header() reserves extra words
+// (including result tags) after the last parameter.
 fn reusable_signature() -> bool needs { native } {
     let ret = getn(BODY_ROOT, 4);
-    (ret <= 4 || ret == 8 || is_fixed_array(ret)) && fold i in range(getn(BODY_ROOT, 5) & 255) with yes = true {
-        let t = getn(variable(i), 1);
-        yes && (t <= 3 || t == 8 || is_fixed_array(t))
+    (ret == 4 || reusable_value(ret)) && fold i in range(getn(BODY_ROOT, 5) & 255) with yes = true {
+        yes && reusable_value(getn(variable(i), 1))
     }
 }
 
