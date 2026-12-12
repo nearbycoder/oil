@@ -35,6 +35,24 @@ def compare(cases, unordered=False):
     print(f"Verified {len(cases)} fd comparisons on {len(runners)} Linux target(s)")
 
 
+def interface():
+    write("src/code")
+    Path("src/back").symlink_to("..")
+    runners = [[sys.argv[1]]]
+    if len(sys.argv) > 2:
+        runners.append(sys.argv[2:])
+    for runner in runners:
+        for flag in ["--help", "-h", "--version", "-V"]:
+            info = subprocess.run([*runner, flag], check=True, capture_output=True, timeout=15)
+            assert b"ofd" in info.stdout and not info.stderr
+            if flag in ["--help", "-h"]:
+                assert all(word in info.stdout for word in [b"--show-errors", b"--format", b"--owner"])
+        loop = subprocess.run([*runner, "-IL", "--show-errors"], check=True,
+                              capture_output=True, timeout=15)
+        assert b"cycle" in loop.stderr and b"src/back" in loop.stderr
+    compare([["--show-errors"], ["-IL", "--show-errors"], ["-L", "--show-errors", "-tf"]])
+
+
 def regular():
     write("c/aaa.rs", b"abc")
     write("c/bb.RS")
@@ -428,7 +446,11 @@ def benchmark():
 
 
 if __name__ == "__main__":
-    for check in [regular, matching, unicode_names, classes, formatting, path_modes, roots, dates, durations, owners, sizes, ignores, global_ignores, worktrees, ordering, batches, many_stats, benchmark]:
+    for check in [
+        interface, regular, matching, unicode_names, classes, formatting, path_modes,
+        roots, dates, durations, owners, sizes, ignores, global_ignores, worktrees,
+        ordering, batches, many_stats, benchmark,
+    ]:
         with TemporaryDirectory() as temp:
             origin = Path.cwd()
             try:

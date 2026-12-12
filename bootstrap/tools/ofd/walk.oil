@@ -410,11 +410,18 @@ fn info(path: bytes, follow: bool) -> bool needs { native, fs } {
     }
 }
 
-fn list(path: bytes, start: u64) -> u64 needs { native, fs } {
+fn report(problem: bytes, path: bytes) -> unit needs { stderr } {
+    let message = write_error(problem);
+    let name = write_error(path);
+    let newline = write_error("\n");
+}
+
+fn list(path: bytes, start: u64) -> u64 needs { native, fs, stderr } {
     match packed_dir_read(path, start, wrap_sub(33554432, start)) {
         ok(n) { n }
         err(code) {
             require(code != 27, "ofd: directory workspace exhausted at byte", start);
+            if cell(194) != 0 { report("ofd cannot list ", path) };
             33554433
         }
     }
@@ -611,8 +618,10 @@ fn push(size: u64, first: u64, n: u64) -> unit needs { native, fs } {
     local_rules(prefix, true)
 }
 
-fn directory(size: u64, path: bytes, selected: bool, start: u64) -> unit needs { native, fs, stdout } {
-    if (cell(12) == 0 || !seen(cell(46003), cell(46004))) && (cell(66) == 0 || !marked(size)) {
+fn directory(size: u64, path: bytes, selected: bool, start: u64) -> unit needs { native, fs, stdout, stderr } {
+    let cycle = cell(12) != 0 && seen(cell(46003), cell(46004));
+    if cycle && cell(194) != 0 { report("ofd skipped symlink cycle at ", path) };
+    if !cycle && (cell(66) == 0 || !marked(size)) {
         let descend = cell(30) < cell(4) && (cell(93) == 0 || cell(46003) == cell(wrap_add(frame(1), 3)));
         let need_entries = (descend && !(selected && cell(13) == 1)) || (selected && cell(19) == 1);
         let n = if need_entries { list(path, start) } else { 33554433 };
@@ -660,7 +669,7 @@ fn owner_matches() -> bool needs { native } {
     user && group
 }
 
-fn entry(kind: u64, name: u64, length: u64, prefix: u64, next: u64) -> unit needs { native, fs, stdout } {
+fn entry(kind: u64, name: u64, length: u64, prefix: u64, next: u64) -> unit needs { native, fs, stdout, stderr } {
     let follow = cell(12) == 1;
     let sized = cell(90) != 0;
     let timed = cell(167) != 0;
@@ -773,7 +782,7 @@ fn ordinary_run(at: u64, limit: u64, prefix: u64) -> unit needs { native, stdout
     }
 }
 
-fn step() -> unit needs { native, fs, stdout } {
+fn step() -> unit needs { native, fs, stdout, stderr } {
     let at = frame(cell(30));
     let cursor = cell(at);
     let limit = cell(wrap_add(at, 1));

@@ -1,7 +1,53 @@
+fn usage() -> unit needs { stdout } {
+    print("Usage: ofd [OPTIONS] [PATTERN [ROOT ...]]");
+    print("Find files and directories. The default root is the current directory.");
+    print("");
+    print("Search");
+    print("  -g, --glob               Match a basename glob instead of a regex");
+    print("  -F, --fixed-strings      Find literal text");
+    print("      --exact              Match an entire name literally");
+    print("      --and PATTERN        Require another pattern");
+    print("  -p, --full-path          Match absolute paths");
+    print("  -i, -s                   Ignore or respect case, overriding smart case");
+    print("  -e, --extension EXT      Include an extension, repeat to add more");
+    print("  -t, --type TYPE          Select f d l s p b c e x or a long type name");
+    print("  -S, --size SIZE          Use exact, minimum (+) or maximum (-) bytes");
+    print("  -o, --owner USER:GROUP   Match a local name or ID, prepend ! to invert");
+    print("      --newer TIME         Match newer files using a timestamp or duration");
+    print("      --older TIME         Match older files using a timestamp or duration");
+    print("");
+    print("Traversal");
+    print("  -C, --base-directory DIR Resolve relative roots from DIR");
+    print("      --search-path DIR    Supply a root instead of a positional path");
+    print("  -H, -I, -u               Include hidden names, bypass ignores, or both");
+    print("  -E, --exclude GLOB       Exclude a file or subtree");
+    print("      --ignore-file FILE   Apply additional ignore rules");
+    print("      --ignore-contain FILE  Skip directories containing FILE");
+    print("  -d, --max-depth N        Descend at most N levels");
+    print("      --min-depth N        Omit results shallower than N levels");
+    print("      --exact-depth N      Match exactly N levels below a root");
+    print("  -L, --follow             Follow symlinks and skip cycles");
+    print("      --one-file-system    Stay on each root's device");
+    print("      --prune              Stop below matching directories");
+    print("  -j, --threads 1          Use one worker");
+    print("");
+    print("Output");
+    print("  -a, --absolute-path      Print absolute paths");
+    print("  -0, --print0             End each result with a zero byte");
+    print("  -q, --quiet              Suppress output and exit 1 on no matches");
+    print("  -1, --max-results N      Stop after one or N results");
+    print("      --format TEMPLATE    Expand {} {/} {//} {.} {/.} in each record");
+    print("      --path-separator SEP Replace slashes within paths");
+    print("      --hyperlink=always   Emit terminal hyperlinks");
+    print("      --show-errors        Report traversal failures and cycles");
+    print("  -h, --help               Show usage");
+    print("  -V, --version            Identify this implementation")
+}
+
 fn main() -> unit needs { args, fs, native, stdout, stderr, clock, env } {
     options();
     if cell(26) == 1 {
-        print("Usage: ofd [-HIusigFL0q] [-j 1] [-e EXT] [-t TYPE] [-d DEPTH] [PATTERN [ROOT ...]]");
+        usage();
         process_exit(0)
     };
     if cell(26) == 2 { print("ofd (freestanding Oil)"); process_exit(0) };

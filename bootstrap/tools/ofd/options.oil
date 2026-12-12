@@ -577,6 +577,7 @@ fn switch(c: u64, key: bytes, index: u64) -> unit needs { native } {
     if equal(key, "--strip-cwd-prefix=auto") { flag(14, 3) };
     if c == 49 { flag(18, 1); set(88, 0) };
     if equal(key, "--one-file-system") { flag(93, 1) };
+    if equal(key, "--show-errors") { flag(194, 1) };
     if c == 104 || equal(key, "--help") { flag(26, 1) };
     if c == 86 || equal(key, "--version") { flag(26, 2) };
     require(cell(21) == 1, "ofd: unsupported option at argument", index)

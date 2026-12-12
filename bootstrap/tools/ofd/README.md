@@ -86,6 +86,11 @@ has a broader set of options. Timings for that command do not apply here.
 - `-q` suppresses output and exits 1 on no match. Ordinary searches
   exit 0 even when empty. Invalid roots alone exit 1. Parser and workspace
   failures exit 2. `--max-results` and `-1` stop at a discovery-order limit.
+  `--show-errors` prints directory read failures and symlink cycles to stderr.
+  Diagnostic text is specific to Oil.
+
+For a full option summary, run `./ofd --help`. External command execution,
+detailed listings, forced color and parallel traversal are unsupported.
 
 ## Bounds and verification
 
