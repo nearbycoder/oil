@@ -546,6 +546,22 @@ def output(root):
                                 stderr=subprocess.PIPE, timeout=20)
         assert failed.returncode == 1 and b"cannot write" in failed.stderr, failed
 
+        # With working stderr, recoverable errors and warnings allow the
+        # valid operand to print. A failed diagnostic stops the walk.
+        for args, data, status, message in [
+            (["missing", name], b"", 1, b"cannot access missing"),
+            (["--files0-from=-"], b"\0" + name.encode(), 1, b"invalid name in --files0-from"),
+            (["-s", "-d", "0", name], b"", 0, b"warning: summarizing is the same as using --max-depth=0"),
+            (["--inodes", name], b"", 0, b"warning: options --apparent-size and -b are ineffective with --inodes"),
+        ]:
+            command = [*sys.argv[1:], "-b", *args]
+            normal = subprocess.run(command, cwd=root, input=data, capture_output=True, timeout=20)
+            assert (normal.returncode, normal.stdout, normal.stderr) == (
+                status, b"1\t" + name.encode() + b"\n", b"odu: " + message + b"\n"), normal
+            failed = subprocess.run(command, cwd=root, input=data, stdout=subprocess.PIPE,
+                                    stderr=full, timeout=20)
+            assert failed.returncode == 1 and not failed.stdout, failed
+
 
 def limits(root):
     names = root / "names"

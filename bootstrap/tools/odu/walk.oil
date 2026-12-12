@@ -25,18 +25,26 @@
 //   exclusions followed by pending directories.
 //   1194288..4194303 inode tables.
 // With -l no global set is needed and directories can use the full tail.
+// Stop on a failed diagnostic, even when the warning itself is nonfatal.
+fn du_diagnostic(text: bytes) -> unit needs { native, stderr } {
+    match write_error(text) {
+        ok(sent) {}
+        err(code) { process_exit(1) }
+    }
+}
+
 fn du_warn(text: bytes) -> unit needs { native, stderr } {
-    let prefix = write_error("odu: ");
-    let message = write_error(text);
-    let newline = write_error("\n");
+    du_diagnostic("odu: ");
+    du_diagnostic(text);
+    du_diagnostic("\n");
     odu_store(20, 1)
 }
 
 fn du_problem(text: bytes, path: bytes) -> unit needs { native, stderr } {
-    let prefix = write_error("odu: ");
-    let message = write_error(text);
-    let operand = write_error(path);
-    let newline = write_error("\n");
+    du_diagnostic("odu: ");
+    du_diagnostic(text);
+    du_diagnostic(path);
+    du_diagnostic("\n");
     odu_store(20, 1)
 }
 
@@ -656,13 +664,13 @@ fn du_options() -> unit needs { native, fs, stdin, stdout, stderr, args, env } {
         if cell(2) != 0 { du_warn("cannot both summarize and show all entries") };
         if cell(12) != 0 && cell(11) != 0 { du_warn("summarizing conflicts with --max-depth") };
         if cell(12) != 0 && cell(11) == 0 {
-            let note = write_error("odu: warning: summarizing is the same as using --max-depth=0\n");
+            du_diagnostic("odu: warning: summarizing is the same as using --max-depth=0\n")
         };
         odu_store(11, 0)
     };
     if cell(9) != 0 {
         if cell(0) != 0 {
-            let note = write_error("odu: warning: options --apparent-size and -b are ineffective with --inodes\n");
+            du_diagnostic("odu: warning: options --apparent-size and -b are ineffective with --inodes\n")
         };
         odu_store(1, 1);
         odu_store(15, if cell(15) >= 256 { 66 } else { 0 })

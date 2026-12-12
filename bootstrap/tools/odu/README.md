@@ -11,7 +11,7 @@ From the repository root, use a current Linux x64 seed, or replace
 `oil-linux-x64` with `oil-linux-arm64` on ARM64.
 
 ```sh
-bootstrap/seeds/oil-linux-x64 build bootstrap/lib/time/calendar.oil \
+bootstrap/seeds/oil-linux-x64 build --must-use --strict-borrows bootstrap/lib/time/calendar.oil \
     bootstrap/tools/odu/inodes.oil bootstrap/tools/odu/zone.oil \
     bootstrap/tools/odu/walk.oil -o ./odu
 ./odu -skl .
@@ -33,7 +33,8 @@ in the count. The walker visits siblings in directory order, measures directory
 metadata once and prints each directory after its children. It keeps
 walking after errors such as missing operands and exits with status 1.
 Rows use a 64 KiB packed output buffer. A failed flush stops the walk
-and reports an output error with status 1.
+and reports an output error with status 1. If a diagnostic write to stderr
+fails, the walker exits immediately with status 1, even for an option warning.
 
 This is a bounded subset of the [host-backed command](../../../tools/odu).
 The path limit is 4,095 bytes. Directory listings use `packed_dir_scan`

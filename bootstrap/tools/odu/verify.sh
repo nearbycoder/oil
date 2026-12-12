@@ -13,17 +13,23 @@ trap 'rm -rf "$d"' EXIT
 compiler="../../seeds/oil-$host"
 build() {
     local name=$1
+    local -a strict=()
     local -a sources=(inodes.oil "$name.oil")
     if [[ $name == test_zone ]]; then
         sources=(inodes.oil zone.oil test_zone.oil)
     fi
     if [[ $name == walk ]]; then
         sources=(../../lib/time/calendar.oil inodes.oil zone.oil walk.oil)
+        strict=(--must-use --strict-borrows)
+        "$compiler" check --json --all "${strict[@]}" "${sources[@]}"
+        if [[ -n $emulator ]]; then
+            "$emulator" "../../seeds/oil-$guest" check --json --all "${strict[@]}" "${sources[@]}"
+        fi
     fi
     for target in "$host" "$guest"; do
-        "$compiler" build "${sources[@]}" -o "$d/$name-$target" --target "$target"
+        "$compiler" build "${strict[@]}" "${sources[@]}" -o "$d/$name-$target" --target "$target"
         if [[ -n $emulator ]]; then
-            "$emulator" "../../seeds/oil-$guest" build "${sources[@]}" \
+            "$emulator" "../../seeds/oil-$guest" build "${strict[@]}" "${sources[@]}" \
                 -o "$d/$name-$target-cross" --target "$target"
             cmp "$d/$name-$target" "$d/$name-$target-cross"
         fi
