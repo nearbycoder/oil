@@ -1064,19 +1064,8 @@ fn loop_header(i: u64, end: u64) -> unit needs { native } {
         if first(next) == 123 && is_name(i, "for") { enter_names(next, after(i), 0) };
         if wrap_add(next, 3) < end && is_name(i, "fold") && is_name(next, "with") &&
             alpha(first(after(next))) && is_name(wrap_add(next, 2), "=") {
-            // A bare nested control expression can own the next brace.
-            // Decline this header rather than bind names in its initializer.
-            set(68, wrap_add(next, 3));
-            while cell(68) < end && first(cell(68)) != 123 {
-                let j = cell(68);
-                if is_name(j, "if") || is_name(j, "match") || is_name(j, "fold") ||
-                    first(j) == 125 || first(j) == 59 {
-                    set(68, end)
-                } else {
-                    set(68, if opening_delimiter(first(j)) { after(mate(j)) } else { after(j) })
-                }
-            };
-            if cell(68) < end { enter_names(cell(68), after(i), after(next)) }
+            let open = control_body(wrap_add(next, 3), end);
+            if open != 0 { enter_names(open, after(i), after(next)) }
         }
     }
 }

@@ -352,6 +352,11 @@ def headers():
     check(b"fn f(q:u64)->u64{match ok(q){ok(q){q}err(e){e}}}", [("shadowed-binding", b"q")])
     check(b"fn f()->unit{match ok(2){ok(n){}err(e){let e=1;}}}", [("shadowed-binding", b"e")])
     check(b"fn f()->u64{let n=2;fold i in range(n)with s=(if true{1}else{2}){s}}", [], ("--strict",))
+    for initial in (b"if true{let i=1;i}else{2}", b"match some(1){some(s){s}none{2}}",
+                    b"fold i in range(2)with s=0{wrap_add(s,i)}"):
+        header = b"fn f()->u64{fold i in range(2)with s=" + initial
+        check(header + b"{wrap_add(s,i)}}", [], ("--strict",))
+        check(header + b"{let i=s;i}}", [("shadowed-binding", b"i")])
 
 
 def private():

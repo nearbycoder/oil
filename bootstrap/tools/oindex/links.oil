@@ -312,35 +312,42 @@ fn variant_binding(i: u64) -> bool needs { native } {
 fn guarded_binding(i: u64) -> bool needs { native } {
     variant_binding(i) && is_name(wrap_add(i, 2), "if")
 }
-// A guard can itself contain an if, fold or match. Each nested header
-// consumes one block, which can then be skipped using the delimiter link.
-// Return zero if the guard has no body before the enclosing block ends.
+// A guard or fold initializer can own blocks before the actual body.
+// Count pending control headers and skip complete groups by their links.
+// Stop at a statement or enclosing brace when the body is missing.
+fn control_body(start: u64, stop: u64) -> u64 needs { native } {
+    set(797, start);
+    set(798, 0);
+    while cell(797) < stop {
+        let t = cell(797);
+        let c = first(t);
+        if c == 125 || statement_end(t) { break };
+        // During indexing only ')' has a link. The lint pass also links
+        // '(' to its mate, so it can skip the entire argument list here.
+        if c == 123 || c == 91 || (c == 40 && cell(link(t)) != 0) {
+            if c == 123 {
+                if cell(798) == 0 { break };
+                set(798, wrap_sub(cell(798), 1))
+            };
+            let close = cell(link(t)) & 524287;
+            if close <= t || close >= stop { break };
+            set(797, close)
+        } else {
+            if alpha(c) && !projection_member(t) && label_callee(t) == 0 &&
+                (is_name(t, "if") || is_name(t, "else") || is_name(t, "match") ||
+                 is_name(t, "for") || is_name(t, "fold") || is_name(t, "while")) {
+                inc(798)
+            }
+        };
+        inc(797)
+    };
+    if cell(797) < stop && cell(798) == 0 && first(cell(797)) == 123 { cell(797) } else { 0 }
+}
+
 fn variant_body(i: u64) -> u64 needs { native } {
     if !variant_binding(i) { 0 } else {
         let next = wrap_add(i, 2);
-        if first(next) == 123 { next } else {
-            set(797, wrap_add(next, 1));
-            set(798, 0);
-            while cell(797) < cell(1) {
-                let t = cell(797);
-                if first(t) == 125 || statement_end(t) { break };
-                if first(t) == 123 {
-                    if cell(798) == 0 { break };
-                    set(798, wrap_sub(cell(798), 1));
-                    let end = cell(link(t)) & 524287;
-                    if end <= t { break };
-                    set(797, end)
-                } else {
-                    if alpha(first(t)) && !projection_member(t) && label_callee(t) == 0 &&
-                        (is_name(t, "if") || is_name(t, "else") || is_name(t, "match") ||
-                         is_name(t, "for") || is_name(t, "fold") || is_name(t, "while")) {
-                        inc(798)
-                    }
-                };
-                inc(797)
-            };
-            if cell(798) == 0 && first(cell(797)) == 123 { cell(797) } else { 0 }
-        }
+        if first(next) == 123 { next } else { control_body(wrap_add(next, 1), cell(1)) }
     }
 }
 fn arm_binding(i: u64) -> bool needs { native } {

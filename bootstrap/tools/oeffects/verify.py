@@ -317,6 +317,24 @@ fn id()->unit needs{fs}{}'''], "--all")
     print("Checked bounded constants, generic records, guarded matches, options and forwarded callbacks")
 
 
+def fold_initializers():
+    # A capture_path-style initializer owns the first braces. Its local
+    # names expire before the index and accumulator enter scope.
+    for initial in (
+        b"if cell(0)==0{41}else{0}",
+        b"match some(41){some(i){i}none{0}}",
+        b"fold i in range(1)with s=41{wrap_add(s,i)}",
+        b"if true{let s=41;s}else{0}",
+    ):
+        src = b"fn main()->unit{print(fold i in range(2) with s=" + initial + b"{wrap_add(s,i)})}"
+        rows = roundtrip([src], "--all", expected_stdout=b"42\n")
+        assert rows["main"]["inferred"] == (["native", "stdout"] if b"cell" in initial else ["stdout"])
+    for value in (b"i", b"s"):
+        src = b"fn f()->u64{fold i in range(2) with s=if true{" + value + b"}else{0}{s}}"
+        issue = analyze("--all", data=src, error="unknown_binding")
+        assert issue["byte"] == src.index(b"true{") + len(b"true{"), issue
+
+
 def generic_option_fields():
     # The override runs before the base even though it replaces the value.
     # The second update clears only the copy. Reuse names in sibling arms.
@@ -1259,6 +1277,7 @@ def limits():
 if __name__ == "__main__":
     examples()
     language_features()
+    fold_initializers()
     generic_option_fields()
     option_results()
     native_arrays()
