@@ -3,7 +3,8 @@
 // category and 53..54 the preceding line breaks, saturated at two.
 // Single punctuation, strings and opening delimiters use their ASCII code.
 // Tags 256..260 are word, number, comment, operator pair and inclusive range.
-// Groups reserve 261 and 262 for angles. Tag 263 starts a record update.
+// Groups reserve 261 and 262 for angles and 264 for prefix minus.
+// Tag 263 starts a record update.
 fn source_byte(i: u64) -> u64 needs { native } {
     packed_get(wrap_add(input_base(), i))
 }

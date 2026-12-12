@@ -131,6 +131,8 @@ the full source and layout.
 - Preserve `u8`, `u16`, `u32` and `u64` as written. Attach explicit bounds
   to the type in fields, parameters, bindings and return values, as in
   `u8[1..=127]` or `u64[0..=255]`. Treat `..=` as a single operator.
+  Keep a leading minus attached in `i64[-10..=10]` and `delta: -2`.
+  Keep spaces around subtraction, as in `row.delta - 1`.
   A comment inside the brackets moves the bounds onto indented lines.
   The same words can also be ordinary identifiers, as in `u16(packet.u8)`.
 - Attach type parameters to the function or record name, as in
@@ -147,9 +149,11 @@ the full source and layout.
   closing angle and equals sign as `>=`, the formatter preserves that
   single token. Use `borrow data: slice` and `borrow view = data;` for
   a read-only parameter and local binding.
-- Format option annotations as `option<bytes>`. Put `some(value)` and
-  `none` match arms on separate lines in either order. Locals named
-  `some` or `none` keep their usual spacing in expressions.
+- Format option annotations as `option<bytes>`, including concrete fields
+  such as `record Row<T>(data: T, caption: option<bytes>);`. Keep an explicit
+  reset such as `Row(caption: none, ..old)` in place. Put `some(value)` and
+  `none` match arms on separate lines in either order. Locals and field
+  labels named `some` or `none` keep their usual spacing.
 - Write a callback parameter as `f: fn(u64, bool) -> bytes`. Its argument
   types wrap independently of the enclosing parameters. The width budget
   includes the callback's return type and any following comma.
@@ -202,6 +206,7 @@ record-valued fold. The [unsigned integer example](tests/unsigned.oil),
 [record updates](../../tests/updates/pass/),
 [generic records](../../tests/generic-records/pass/),
 [options](../../tests/option/pass/),
+[option fields](../../tests/record-options/pass/),
 [guarded matches](../../tests/match-guards/pass/),
 [enum wildcards](../../tests/wildcards/pass/) and
 [packet decoder](../../tests/portable/packet.oil) also check identical

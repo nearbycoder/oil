@@ -333,6 +333,26 @@ def option_types():
               b"let really_long_binding_name: option<\n    bytes\n> = none;\n", narrow)
 
 
+def option_fields():
+    # Spelling a field some or none must not turn a label into a match arm.
+    canonical(b"record R(some:option<bool>,none:option<bytes>);"
+              b"fn clear(r:R)->R{R(some:some(true),none:none,..r)}",
+              b"record R(some: option<bool>, none: option<bytes>);\n"
+              b"fn clear(r: R) -> R {\n    R(some: some(true), none: none, ..r)\n}\n")
+    narrow = ("--width", "40")
+    canonical(b"record Row<T>(caption:option<// note\nbytes>,data:T,delta:i64[- 10..= -1],count:option<u64>);",
+              b"record Row<T>(\n    caption: option< // note\n        bytes\n    >,\n"
+              b"    data: T,\n    delta: i64[-10..=-1],\n    count: option<u64>\n);\n", narrow)
+    canonical(b'Row(count:some(0),caption:none,delta:- 2,..Row(caption:some("new"),..old)).caption',
+              b"Row(\n    count: some(0),\n    caption: none,\n    delta: -2,\n"
+              b'    ..Row(caption: some("new"), ..old)\n).caption\n', narrow)
+    canonical(b"Row(delta:old .delta- - 1,..old);if - a< - 2{-(x-y)}else{-z}",
+              b"Row(delta: old.delta - -1, ..old);\nif -a < -2 {\n    -(x - y)\n} else {\n    -z\n}\n")
+    canonical(b"Row(delta:-// sign\n10,..old);let n=delta-// offset\n1;",
+              b"Row(\n    delta: - // sign\n        10,\n    ..old\n);\nlet n = delta - // offset\n    1;\n")
+    canonical(b"let x=- >;", b"let x = - >;\n")
+
+
 def callbacks():
     narrow = ("--width", "40")
     canonical(b"fn call(f:fn (u64,u64)->u64,v:u8 [1 ..= 127])->u64{f(v,v)}",
@@ -434,6 +454,7 @@ def formatting():
     enum_payloads()
     typed_results()
     option_types()
+    option_fields()
     callbacks()
     type_parameters()
     generic_records()

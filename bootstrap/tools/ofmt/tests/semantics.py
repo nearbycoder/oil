@@ -59,6 +59,13 @@ def run(command, args, status):
     return result.stdout
 
 
+def checked_format(command, data, name):
+    result = subprocess.check_output(command, input=data, timeout=15)
+    assert tokens(data) == tokens(result), (name, "token drift")
+    assert subprocess.check_output(command, input=result, timeout=15) == result, (name, "unstable layout")
+    return result
+
+
 def verify(temp, host, other, emulator):
     work = Path(temp)
     compiler = work / "compiler"
@@ -70,7 +77,8 @@ def verify(temp, host, other, emulator):
     unsigned = Path("tools/ofmt/tests/unsigned.oil")
     cases.append(("unsigned", "build", (unsigned.read_bytes(),), (), 0))
     examples = {"unsigned": b"127\n2\n65535\n"}
-    for suite in ("typed", "updates", "generic-records", "match-guards", "wildcards", "option"):
+    suites = ("typed", "updates", "generic-records", "match-guards", "wildcards", "option", "record-options")
+    for suite in suites:
         paths = sorted(Path("tests", suite, "pass").glob("*.oil"))
         assert paths, suite
         for path in paths:
@@ -89,18 +97,15 @@ def verify(temp, host, other, emulator):
     files = tuple((protocol / file).read_bytes() for file in modules["constants"])
     cases.append(("constants", "build", files, (), 0))
     examples["constants"] = b"253\n0\n65527\n"
+    narrow = [work / host, "--width", "40", "--crlf"]
     for name, verb, files, args, status in cases:
-        versions = {tag: [] for tag in ("original", "perturbed", "formatted", "narrow-crlf")}
+        versions = {tag: [] for tag in ("original", "canonical", "perturbed", "formatted", "narrow-crlf")}
         for index, source in enumerate(files):
+            canonical = checked_format([work / host], source, name)
             shuffled = perturb(source, rng)
-            formatted = subprocess.check_output([work / host], input=shuffled, timeout=15)
-            assert tokens(shuffled) == tokens(formatted), name
-            assert subprocess.check_output([work / host], input=formatted, timeout=15) == formatted
-            narrow = [work / host, "--width", "40", "--crlf"]
-            windows = subprocess.check_output(narrow, input=shuffled, timeout=15)
-            assert tokens(shuffled) == tokens(windows), name
-            assert subprocess.check_output(narrow, input=windows, timeout=15) == windows
-            for tag, payload in zip(versions, (source, shuffled, formatted, windows)):
+            formatted = checked_format([work / host], shuffled, name)
+            windows = checked_format(narrow, shuffled, name)
+            for tag, payload in zip(versions, (source, canonical, shuffled, formatted, windows)):
                 if name in modules:
                     # Each main resolves its own dependencies. The protocol
                     # example reaches the constants in units via two imports.
@@ -143,7 +148,8 @@ def verify(temp, host, other, emulator):
             outputs.append(output)
         assert outputs[0] == outputs[-1], name
     print("Verified imports, constants, unsigned bounds, borrowed slices, typed results, options, "
-          "generic records, updates, try, effects, folds, loops, match guards, wildcards and replay after trivia changes")
+          "option fields, generic records, updates, try, effects, folds, loops, match guards, "
+          "wildcards and replay after trivia changes")
 
 
 if __name__ == "__main__":

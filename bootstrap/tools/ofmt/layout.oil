@@ -265,8 +265,8 @@ fn wrap_expression(i: u64, indent: u64) -> bool needs { native } {
 // Remember the pending operand across any number of comment lines.
 fn pending_operand(i: u64) -> bool needs { native } {
     let k = kind(i);
-    k == 259 || k == 263 || k == 33 || k == 37 || k == 38 || k == 42 || k == 43 || k == 45 ||
-        k == 46 || k == 47 || k == 60 || k == 61 || k == 62 || k == 94 || k == 124 ||
+    k == 259 || k == 263 || k == 264 || k == 33 || k == 37 || k == 38 || k == 42 || k == 43 ||
+        k == 45 || k == 46 || k == 47 || k == 60 || k == 61 || k == 62 || k == 94 || k == 124 ||
         (k == 256 && (propagates(i) || expression_break(i))) || (k == 262 && width(i) == 2) ||
         (k == 58 && partner(i) != 0)
 }

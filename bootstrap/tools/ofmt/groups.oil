@@ -59,6 +59,19 @@ fn angle_delimiter(i: u64, k: u64, depth: u64) -> u64 needs { native } {
     }
 }
 
+// Use the preceding non-comment token to distinguish a sign in a bound
+// or field initializer from subtraction after a value or projection.
+fn prefix_minus() -> bool needs { native } {
+    let prev = cell(6);
+    let k = kind(prev);
+    if k == 256 {
+        kind(cell(7)) != 46 &&
+            (is_word(prev, "if") || is_word(prev, "while") || is_word(prev, "match"))
+    } else {
+        k != 34 && k != 257 && !closing(k)
+    }
+}
+
 fn requires_space(i: u64, b: u64) -> bool needs { native } {
     let prev = wrap_sub(i, 1);
     let a = kind(prev);
@@ -68,8 +81,9 @@ fn requires_space(i: u64, b: u64) -> bool needs { native } {
     // Attach bounds to the preceding word. A name such as u8 can also
     // be a field or a function, so its spelling alone has no layout role.
     let bounds = (a == 256 && b == 91) || a == 91 || a == 260 || b == 260 || b == 93;
-    // Keep separate tokens from merging into !=, <= or ..= in partial input.
-    let tight = (a == 33 || a == 46 || a == 261) && b != 61 && b != 259;
+    // Keep separate tokens from merging into !=, <=, ..= or -> in partial input.
+    let tight = (a == 33 || a == 46 || a == 261 || (a == 264 && b != 62)) && b != 61 &&
+        b != 259;
     let joined = a == 40 || b == 46 || tight || call || parameters || (a == 123 && b == 125) ||
         b == 261 || b == 262;
     b == 258 || (!joined && !bounds && b != 41 && b != 44 && b != 58 && b != 59)
@@ -174,7 +188,11 @@ fn groups() -> unit needs { native, stdout } {
         let k = if raw == 60 || raw == 62 || raw == 259 {
             angle_delimiter(i, raw, depth)
         } else {
-            raw
+            if raw == 45 && prefix_minus() {
+                264
+            } else {
+                raw
+            }
         };
         if k != raw {
             add_to(wrap_add(1000000, i), wrap_mul(wrap_sub(k, raw), 17592186044416))

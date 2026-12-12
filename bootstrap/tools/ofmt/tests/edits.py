@@ -63,6 +63,10 @@ def verify(command):
     case(b"fn f(borrow x:slice)->result<Header,Problem>{let x:result<bool,bytes>=ok(true);"
          b"let y:result<bool,bytes> =err(\"bad\");}", "--width", "40", "--crlf")
     case(b"let p:option<bytes>=none;match p{none{0}some(s){// value\nlen(s)}}", "--width", "40", "--crlf")
+    case(b"record Row<T>(note:option<// field\nbytes>,item:T,offset:i64[- 10 ..= - 1]);"
+         b'Row(note:some(".. // keep"),offset:- 2,. // keep\n. Row(note:none,..old)).note',
+         "--width", "40", "--crlf")
+    case(b"let sign=- >;")  # A space prevents an arrow in partial input.
     case(b"match e{E.A(v)if v>0{v}_// fallback\n{borrow _=s;apply(f,slice_len(_))}}",
          "--width", "40", "--crlf")
     case(b"fn call(f:fn(u64,// right\nu64)->u64,n:u8 [1 ..=127])->u64{f(n,n)}", "--width", "40", "--crlf")
