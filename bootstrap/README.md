@@ -417,6 +417,12 @@ all indices and isolation from the other memory regions. Run
 
 ### Stable strings from input
 
+`bytes_to_cells(text: bytes, start: u64, capacity: u64) -> result needs { native }`
+copies text into the workspace in linear time. It stores one unsigned byte
+per cell and omits the terminating zero. It returns `ok(length)` on success,
+`err(22)` for an invalid cell range or `err(27)` when the text exceeds
+capacity. On either error the destination is unchanged.
+
 `bytes_from_cells(start: u64, length: u64) -> bytes needs { native }`
 copies consecutive cells to an immutable, NUL-terminated string. Each cell
 must contain a byte in 1–255. The [snapshot example](snapshots.oil) reads

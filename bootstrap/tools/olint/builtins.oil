@@ -41,7 +41,7 @@ fn builtin(i: u64) -> u64 needs { native } {
     if is_name(i, "arg") || is_name(i, "argc") { set(65, 8) };
     if is_name(i, "redirect") { set(65, 17) };
     if is_name(i, "env") || is_name(i, "has_env") { set(65, 256) };
-    if is_name(i, "slice_get") || is_name(i, "slice_put") { set(65, result_flag() | 1) };
+    if is_name(i, "bytes_to_cells") || is_name(i, "slice_get") || is_name(i, "slice_put") { set(65, result_flag() | 1) };
     if is_name(i, "packed_read") || is_name(i, "read_cells") { set(65, result_flag() | 3) };
     if is_name(i, "capture_begin") || is_name(i, "capture_end") || is_name(i, "packed_write") { set(65, result_flag() | 5) };
     if is_name(i, "cwd") || is_name(i, "dir_read") || is_name(i, "dir_read_at") ||

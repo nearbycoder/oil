@@ -32,6 +32,37 @@ def source_boundaries(compiler, folder, host):
         assert r.stderr == f"invalid or oversized source {cut}\n".encode(), r
 
 
+def copy_input(compiler, runner, folder, host):
+    source = folder/"copy.oil"
+    exe = folder/f"copy-{host}"
+    source.write_text("""
+fn report(r:result)->unit needs{stdout}{
+    match r {ok(n){print(n)}err(code){write("E"); print(code)}}
+}
+fn main()->unit needs{native,args,stdout}{
+    let last=put_cell(4194303,300);
+    report(bytes_to_cells("ab",4194303,1));
+    print(cell(4194303));
+    report(bytes_to_cells("a",4194303,2));
+    report(bytes_to_cells("",4194304,0));
+    report(bytes_to_cells("a",4194304,0));
+    report(bytes_to_cells("",18446744073709551615,0));
+    report(bytes_to_cells("",1,18446744073709551615));
+    let text=arg(0);
+    let n=len(text);
+    let first=wrap_sub(4194304,n);
+    report(bytes_to_cells(text,first,n));
+    let saved=bytes_from_cells(first,n);
+    report(bytes_to_cells(saved,7,65536));
+    write(bytes_from_cells(7,n))
+}""")
+    subprocess.run([*compiler, "build", source, "-o", exe], check=True, timeout=10)
+    for text in (b"", b"x", b"\xff\x80", b"12345678"*8192):
+        size = str(len(text)).encode() + b"\n"
+        got = subprocess.check_output([*runner, exe, text], timeout=5)
+        assert got == b"E27\n300\nE22\n0\nE27\nE22\nE22\n" + size*2 + text
+
+
 def create_files(command, folder):
     folder.mkdir()
     full, empty, link, dangling, missing = (folder / n for n in
@@ -91,9 +122,12 @@ def verify():
         for host, runner in targets.items():
             compiler = [*runner, ROOT / "seeds" / f"oil-linux-{host}"]
             source_boundaries(compiler, folder, host)
+            copy_input(compiler, runner, folder, host)
             environment(compiler, folder, host, runner, images)
             bad = folder / "bad.oil"
             for effects, body, diagnostic in [
+                ("stdout", 'bytes_to_cells("x",0,1)', "missing effect"),
+                ("native", 'bytes_to_cells(0,0,1)', "invalid arguments"),
                 ("args", 'env("OIL_TEST_A")', "missing effect"),
                 ("native", 'has_env("OIL_TEST_A")', "missing effect"),
                 ("env", 'env(123)', "invalid arguments"),
