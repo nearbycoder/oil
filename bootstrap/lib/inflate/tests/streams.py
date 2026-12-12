@@ -94,3 +94,27 @@ def prefix_cases():
     expected = b"".join(f"{len(s)}\n{len(d)}\n".encode() + d for s, d in zip(sources, data))
     yield success(b"".join(sources), expected)
     yield ([], b"".join(sources) + b"\x07", expected, 2, b"inflate 4\n")
+
+
+def gzip_cases():
+    import gzip
+    for raw_data in (b"", b"abc", bytes(range(256)) * 1024, b"Hello" * 10000):
+        yield success(gzip.compress(raw_data, mtime=0), raw_data, "gzip")
+    basic = gzip.compress(b"abc", mtime=0)
+    for i in range(len(basic)):
+        yield error(basic[:i], 7, "gzip")
+    header = basic[:3] + b"\x1f" + basic[4:10]
+    header += b"\x03\0xyz" + b"../file\0" + b"hello" * 1024 + b"\0"
+    check = struct.pack("<H", zlib.crc32(header) & 65535)
+    member = header + check + basic[10:]
+    assert gzip.decompress(member) == b"abc"
+    yield success(member, b"abc", "gzip", "small")
+    yield error(member + b"x", 8, "gzip")
+    yield error(member + basic, 8, "gzip")
+    yield error(header[:-1], 7, "gzip")
+    yield error(header[:13], 7, "gzip")
+    for index in (0, 2, 3, len(header), -1, -8):
+        changed = bytearray(member)
+        changed[index] ^= 128
+        yield error(changed, 4 if index in (0, 2, 3) else 5, "gzip")
+    yield error(gzip.compress(b"abcd"), 2, "gzip", "small")

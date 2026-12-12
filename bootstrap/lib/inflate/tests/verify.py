@@ -7,7 +7,7 @@ from pathlib import Path
 import streams
 
 HERE = Path(__file__).resolve().parents[1]
-SOURCES = ["../codec/common.oil", "../codec/checksum.oil", "inflate.oil"]
+SOURCES = ["../codec/common.oil", "../codec/checksum.oil", "inflate.oil", "gzip.oil"]
 HOST = {"x86_64": "x64", "aarch64": "arm64"}[platform.machine()]
 RUNNERS = {HOST: []}
 for arch, key in [("arm64", "QEMU_AARCH64"), ("x64", "QEMU_X86_64")]:
@@ -43,7 +43,7 @@ def main():
         run_test(Path(folder), "tests/matches.oil", [([], b"", b"", 0, b"")])
         run_test(Path(folder), "tests/prefix.oil", list(streams.prefix_cases()))
         cases = [*streams.stored_cases(), *streams.zlib_cases(), *streams.fixed_cases(),
-                 *streams.dynamic_cases()]
+                 *streams.dynamic_cases(), *streams.gzip_cases()]
         run_test(Path(folder), "tests/decode.oil", cases)
 
 

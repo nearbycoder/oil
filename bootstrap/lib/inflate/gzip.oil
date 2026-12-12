@@ -1,0 +1,78 @@
+// RFC 1952 gzip members. File names and comments are metadata only. The
+// decoder does not interpret paths, create files or run external programs.
+fn inf_gzip_u32(b: u64) -> u64 needs { native } {
+    let lo = inf_take(b, 16);
+    let hi = inf_take(b, 16);
+    lo | wrap_mul(hi, 65536)
+}
+
+fn inf_gzip_skip(b: u64, n: u64) -> unit needs { native } {
+    let pos = inf_at(b, 0);
+    if n > wrap_sub(inf_at(b, 1), pos) { inf_fail(b, 7) }
+    else { inf_set(b, 0, wrap_add(pos, n)) }
+}
+
+fn inf_gzip_string(b: u64) -> unit needs { native } {
+    let pos = inf_at(b, 0);
+    let end = inf_at(b, 1);
+    let zero = packed_find(pos, wrap_sub(end, pos), 0);
+    if zero == end { inf_fail(b, 7) } else { inf_set(b, 0, wrap_add(zero, 1)) }
+}
+
+fn inf_gzip_check(b: u64, src: u64, n: u64, wanted: u64, mask: u64) -> unit needs { native } {
+    // Slots 1536..1791 remain available while no block is active.
+    let work = wrap_mul(wrap_add(b, 1536), 8);
+    match codec_crc32_fast(src, n, 0, work) {
+        ok(actual) { if (actual & mask) != wanted { inf_fail(b, 5) } }
+        err(code) { inf_fail(b, code) }
+    }
+}
+
+fn inf_gzip_header(b: u64) -> unit needs { native } {
+    let src = inf_at(b, 0);
+    let magic = inf_take(b, 16);
+    let method = inf_take(b, 8);
+    let flags = inf_take(b, 8);
+    if magic != 35615 || method != 8 || (flags & 224) != 0 { inf_fail(b, 4) };
+    inf_gzip_skip(b, 6);
+    if inf_at(b, 7) == 0 && (flags & 4) != 0 {
+        let extra = inf_take(b, 16);
+        inf_gzip_skip(b, extra)
+    };
+    if inf_at(b, 7) == 0 && (flags & 8) != 0 { inf_gzip_string(b) };
+    if inf_at(b, 7) == 0 && (flags & 16) != 0 { inf_gzip_string(b) };
+    if inf_at(b, 7) == 0 && (flags & 2) != 0 {
+        let size = wrap_sub(inf_at(b, 0), src);
+        let wanted = inf_take(b, 16);
+        if inf_at(b, 7) == 0 { inf_gzip_check(b, src, size, wanted, 65535) }
+    }
+}
+
+fn inf_gzip_trailer(b: u64) -> unit needs { native } {
+    let wanted = inf_gzip_u32(b);
+    let size = inf_gzip_u32(b);
+    if size != inf_at(b, 6) { inf_fail(b, 5) };
+    if inf_at(b, 7) == 0 { inf_gzip_check(b, inf_at(b, 4), size, wanted, 4294967295) }
+}
+
+fn inflate_gzip_prefix(src: u64, n: u64, dst: u64, cap: u64, work: u64) -> result needs { native } {
+    let status = inf_buffers(src, n, dst, cap, work);
+    if status != 0 { err(status & 7) } else {
+        let b = work / 8;
+        inf_init(b, src, n, dst, cap, 32768);
+        inf_gzip_header(b);
+        inf_blocks(b);
+        if inf_at(b, 7) == 0 { inf_gzip_trailer(b) };
+        inf_prefix(b, src)
+    }
+}
+
+fn inflate_gzip(src: u64, n: u64, dst: u64, cap: u64, work: u64) -> result needs { native } {
+    match inflate_gzip_prefix(src, n, dst, cap, work) {
+        ok(info) {
+            if inflate_consumed(info) != n { err(8) }
+            else { ok(inflate_written(info) & 67108863) }
+        }
+        err(code) { err(code) }
+    }
+}

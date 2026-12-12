@@ -40,3 +40,12 @@ the source by complete bytes, including the last partially used byte.
 live between calls. Each stream must fit the supplied input slice and
 destination capacity. The [prefix example](tests/prefix.oil) walks
 consecutive independent streams at an unaligned input offset.
+
+## Gzip members
+
+Add [gzip.oil](gzip.oil) after the decoder sources.
+`inflate_gzip(src, n, dst, cap, work)` accepts one member and returns its
+uncompressed length. `inflate_gzip_prefix` accepts the same arguments and
+uses the embedded-stream result described above. Both verify CRC-32 and
+the uncompressed size, handle optional header CRC, extra fields, names
+and comments, and reject reserved flags. Names are never used as paths.
