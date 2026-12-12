@@ -2,6 +2,7 @@
 
   python3 bench/standalone_parity.py --json > x64.json
   python3 bench/standalone_parity.py --check x64.json --details
+  python3 bench/standalone_parity.py --check x64.json --gaps
   python3 bench/standalone_parity.py --baseline x64.json --json > next.json
   python3 bench/standalone_parity.py --target linux-arm64 --details
   python3 bench/standalone_parity.py --tool ogrep --case context
@@ -542,6 +543,41 @@ def progress(previous, current):
     return changes
 
 
+def gap_groups(rows):
+    """Group observed differences by symptom, without guessing a root cause."""
+    groups = {}
+    for row in rows:
+        if row["result"] != "different":
+            continue
+        native, oil = row["native"], row["oil"]
+        tool = row["group"].split("-", 1)[0]
+        symptom = (
+            native["status"],
+            oil["status"],
+            native["sha256"] != oil["sha256"],
+            oil.get("stderr", ""),
+        )
+        groups.setdefault(tool, {}).setdefault(symptom, []).append(row)
+    return groups
+
+
+def describe_gaps(rows):
+    print("Most frequent differences by exit status, stdout and Oil diagnostic preview")
+    for tool, groups in gap_groups(rows).items():
+        ranked = sorted(groups.items(), key=lambda item: -len(item[1]))
+        for (expected, actual, stdout, diagnostic), cases in ranked[:3]:
+            issue = "stdout differs" if stdout else "same stdout"
+            first = cases[0]
+            print(
+                f"{tool}  {len(cases)}x  {PEERS[tool]} exit {expected}, Oil exit {actual}, {issue}  {diagnostic}".rstrip()
+            )
+            print(f"  {first['group']} / {first['name']}")
+        if len(ranked) > 3:
+            print(
+                f"  {sum(len(rows) for _, rows in ranked[3:])} more differences in {len(ranked) - 3} groups"
+            )
+
+
 def describe(report, details=False):
     available = sum(group["available"] for group in report["groups"].values())
     total = report["summary"]["total"]
@@ -610,6 +646,9 @@ def main(argv=None):
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--json", action="store_true", help="print all ordered observations")
     mode.add_argument("--details", action="store_true", help="show each difference and diagnostic")
+    mode.add_argument(
+        "--gaps", action="store_true", help="show the three most frequent failure patterns per tool"
+    )
     args = parser.parse_args(argv)
     try:
         prior = load_report(args.baseline, current=False) if args.baseline else None
@@ -625,6 +664,8 @@ def main(argv=None):
             print(json.dumps(report, indent=2))
         else:
             describe(report, args.details)
+            if args.gaps:
+                describe_gaps(report["records"])
         return status(report)
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         parser.error(str(exc))

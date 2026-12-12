@@ -401,5 +401,32 @@ class Baseline(unittest.TestCase):
             parity.progress(ok, changed)
 
 
+class Gaps(unittest.TestCase):
+    def test_ranked_symptoms_have_examples_and_represent_every_difference(self):
+        rows = [
+            parity.compare(case(name="passed"), Capture(0), Capture(0)),
+            parity.compare(case(name="timeout"), Capture(0), Capture(None, error="timeout")),
+            parity.compare(case(name="skipped"), Capture(2), None),
+            parity.compare(case(name="status only"), Capture(0), Capture(2)),
+            parity.compare(case(name="output only"), Capture(0, b"hi"), Capture(0)),
+            parity.compare(case(name="both"), Capture(0, b"hi"), Capture(2)),
+        ]
+        rows.extend(
+            parity.compare(case(name=f"example {i}"), Capture(0), Capture(2, b"", b"unsupported"))
+            for i in range(4)
+        )
+        groups = parity.gap_groups(rows)["ogrep"]
+        self.assertEqual(len(groups), 4)
+        self.assertEqual(sum(map(len, groups.values())), 7)
+        with mock.patch("sys.stdout", new_callable=io.StringIO) as output:
+            parity.describe_gaps(rows)
+        text = output.getvalue()
+        self.assertLess(text.index("example 0"), text.index("status only"))
+        self.assertIn("4x", text)
+        self.assertIn("unsupported", text)
+        self.assertNotIn("timeout", text)
+        self.assertIn("1 more", text)
+
+
 if __name__ == "__main__":
     unittest.main()
