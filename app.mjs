@@ -1,7 +1,29 @@
-import { initRaces } from "./replay.mjs?v=50e0a31f83ff";
-import { picker } from "./picker.mjs?v=50e0a31f83ff";
-import { samples } from "./samples.mjs?v=50e0a31f83ff";
+import { initRaces } from "./replay.mjs?v=a256e5b76828";
+import { picker } from "./picker.mjs?v=a256e5b76828";
+import { samples } from "./samples.mjs?v=a256e5b76828";
 const $ = (id) => document.getElementById(id);
+const platforms = [...document.querySelectorAll(".install .runs button")].map(b => b.id);
+switchRun(platforms, (index) => {
+  platforms.forEach((id, i) => { $("setup-" + id).hidden = i !== index; });
+});
+const requestedPlatform = new URLSearchParams(location.search).get("platform");
+if (platforms.includes(requestedPlatform)) $(requestedPlatform).click();
+for (const [button, id] of [
+  ["copy-result", "value"],
+  ...platforms.map((id) => ["copy-" + id, "commands-" + id]),
+]) {
+  const b = $(button),
+    icon = b.innerHTML;
+  b.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText($(id).textContent);
+      b.textContent = "Copied";
+    } catch {
+      b.textContent = "Copy failed";
+    }
+    setTimeout(() => (b.innerHTML = icon), 1400);
+  };
+}
 if ($("levenshtein")) initRaces($("levenshtein"));
 const editor = $("source");
 const example = picker(
@@ -9,7 +31,7 @@ const example = picker(
   samples.map(([label]) => label),
   load,
 );
-import { gutter, highlight, checked, measurement } from "./view.mjs?v=50e0a31f83ff";
+import { gutter, highlight, checked, measurement } from "./view.mjs?v=a256e5b76828";
 function color() {
   document.querySelector(".gutter").textContent = gutter(editor.value);
   $("color").innerHTML = highlight(editor.value);
@@ -60,7 +82,7 @@ function resetWorker() {
 function run(action = "eval", initial = false) {
   clearTimeout(timer);
   if (timer) resetWorker();
-  if (!worker) worker = new Worker("./worker.mjs?v=50e0a31f83ff", { type: "module" });
+  if (!worker) worker = new Worker("./worker.mjs?v=a256e5b76828", { type: "module" });
   if (!initial) $("status").textContent = "Checking…";
   const fail = (message) => {
     resetWorker();
@@ -140,29 +162,13 @@ editor.onkeydown = (e) => {
 };
 if (!navigator.platform.includes("Mac"))
   document.querySelector("kbd").textContent = "Ctrl ↵";
-for (const [button, id] of [
-  ["copy-result", "value"],
-  ["copy-commands", "commands"],
-]) {
-  const b = $(button),
-    icon = b.innerHTML;
-  b.onclick = async () => {
-    try {
-      await navigator.clipboard.writeText($(id).textContent);
-      b.textContent = "Copied";
-    } catch {
-      b.textContent = "Copy failed";
-    }
-    setTimeout(() => (b.innerHTML = icon), 1400);
-  };
-}
 if (editor.defaultValue === samples[0][2]) {
   editor.value = editor.defaultValue;
   run("eval", true);
 } else load();
-import { metrics, laboratory, chartCsv, chartControls, pipeRounds, commandSuite } from "./charts.mjs?v=50e0a31f83ff";
-import { suites, requestedStudy } from "./studies.mjs?v=50e0a31f83ff";
-import { onDemand } from "./requests.mjs?v=50e0a31f83ff";
+import { metrics, laboratory, chartCsv, chartControls, pipeRounds, commandSuite } from "./charts.mjs?v=a256e5b76828";
+import { suites, requestedStudy } from "./studies.mjs?v=a256e5b76828";
+import { onDemand } from "./requests.mjs?v=a256e5b76828";
 
 function benchmarks() {
   let study,
@@ -325,7 +331,7 @@ function benchmarks() {
   }
 }
 benchmarks();
-import { compiler } from "./charts.mjs?v=50e0a31f83ff";
+import { compiler } from "./charts.mjs?v=a256e5b76828";
 async function loadData(url) {
   const response = await fetch(url);
   if (!response.ok) throw new Error("Cannot load " + url);
@@ -352,7 +358,7 @@ switchPanels(["latest-run", "followup-run", "original-run", "inputs-run"]);
 for (const group of document.querySelectorAll("#inputs-run-view .runs"))
   switchPanels([...group.querySelectorAll("button")].map(button => button.id));
 const loadInputs = onDemand(async () => {
-  const [module, data] = await Promise.all([import("./inputs.mjs?v=50e0a31f83ff"), loadData("./command-inputs.json?v=50e0a31f83ff")]);
+  const [module, data] = await Promise.all([import("./inputs.mjs?v=a256e5b76828"), loadData("./command-inputs.json?v=a256e5b76828")]);
   return module.inputPlots(data);
 }, {
   pending() {
@@ -388,7 +394,7 @@ function reviewGroup() {
   return revision === "combined" ? baseline : revision + "-" + baseline;
 }
 const loadReview = onDemand(async () => {
-  const [module, data] = await Promise.all([import("./signed.mjs?v=50e0a31f83ff"), loadData("./signed-cost.json?v=50e0a31f83ff")]);
+  const [module, data] = await Promise.all([import("./signed.mjs?v=a256e5b76828"), loadData("./signed-cost.json?v=a256e5b76828")]);
   return module.signedPlots(data);
 }, {
   pending() {
@@ -457,14 +463,14 @@ switchRun(["pure-checks", "hosted-checks"], (hosted) => {
     ? "Oil frontends with C engines. Each case compares stdout and exit status against a native command. Coverage is selective."
     : pureScope;
   $("case-results").href = hosted
-    ? "./conformance.json?v=50e0a31f83ff"
-    : "./standalone-x64.json?v=50e0a31f83ff";
+    ? "./conformance.json?v=a256e5b76828"
+    : "./standalone-x64.json?v=a256e5b76828";
   $("arm-results").hidden = !!hosted;
 });
 const sources = [
-  "./compiler.json?v=50e0a31f83ff",
-  "./previous-compiler.json?v=50e0a31f83ff",
-  "./initial-compiler.json?v=50e0a31f83ff",
+  "./compiler.json?v=a256e5b76828",
+  "./previous-compiler.json?v=a256e5b76828",
+  "./initial-compiler.json?v=a256e5b76828",
 ];
 const speedButtons = ["speed", "prior", "initial"];
 const firstPlot = $("latency").innerHTML;
@@ -498,19 +504,6 @@ const getTimings = onDemand(
 );
 switchRun(speedButtons, getTimings);
 if (!firstPlot) getTimings(0);
-
-const x64 = $("commands").textContent;
-const arm64 = x64.replace("oil-linux-x64", "oil-linux-arm64");
-const reference = [
-  "git clone https://github.com/nearbycoder/oil.git",
-  "cd oil",
-  "cargo build --release --locked",
-  "./target/release/oil run examples/flight.oil",
-  "./target/release/oil check examples/server.oil --json",
-].join("\n");
-switchRun(["x64", "arm64", "reference"], (i) => {
-  $("commands").textContent = [x64, arm64, reference][i];
-});
 
 // Delegation keeps the plots interactive when a different compiler run loads.
 function inspect(plot, index) {

@@ -2,20 +2,20 @@
   font-family: DM Sans;
   font-weight: 100 1000;
   font-display: optional;
-  src: url(./dm-sans.woff2?v=50e0a31f83ff) format("woff2");
+  src: url(./dm-sans.woff2?v=a256e5b76828) format("woff2");
 }
 @font-face {
   font-family: Instrument Serif;
   font-weight: 400;
   font-style: italic;
   font-display: optional;
-  src: url(./instrument-serif.woff2?v=50e0a31f83ff) format("woff2");
+  src: url(./instrument-serif.woff2?v=a256e5b76828) format("woff2");
 }
 @font-face {
   font-family: Geist Mono;
   font-weight: 100 900;
   font-display: optional;
-  src: url(./geist-mono.woff2?v=50e0a31f83ff) format("woff2");
+  src: url(./geist-mono.woff2?v=a256e5b76828) format("woff2");
 }
 :root {
   color-scheme: dark;
@@ -279,7 +279,7 @@ footer {
     linear-gradient(to top, var(--bg), transparent 15%),
     linear-gradient(90deg, #070707 1%, #07070748 41%, transparent 67%),
     linear-gradient(180deg, #07070766, transparent 20%),
-    url(./current.webp?v=50e0a31f83ff) calc(50% + clamp(0px, 30vw - 370px, 135px)) center/cover
+    url(./current.webp?v=a256e5b76828) calc(50% + clamp(0px, 30vw - 370px, 135px)) center/cover
       no-repeat;
 }
 .release,
@@ -1430,6 +1430,36 @@ textarea::selection {
 }
 .install {
   min-width: 0;
+  container-type: inline-size;
+}
+.install .runs {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  width: 100%;
+}
+.install .runs button {
+  padding-inline: 3px;
+  min-height: 40px;
+}
+@container (max-width: 490px) {
+  .install .runs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .install .runs button:last-child {
+    grid-column: 1 / -1;
+  }
+}
+.install-target {
+  color: var(--gold);
+  font: 500 13px/1.6 var(--mono);
+  padding: 16px 24px 0;
+}
+.install-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 22px;
+  margin-top: 16px;
 }
 .droplet {
   display: block;
@@ -1461,10 +1491,12 @@ textarea::selection {
   margin-left: auto;
 }
 .shell pre {
-  padding: 20px 24px;
+  padding: 12px 24px 20px;
   overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
   color: #f1ede6;
-  line-height: 1.95;
+  line-height: 1.65;
   font-size: 13px;
 }
 .install .fine .link {
@@ -1631,8 +1663,11 @@ footer a:last-child {
     font-size: 26px;
   }
   .shell pre {
-    padding: 18px 16px;
+    padding: 10px 16px 18px;
     font-size: 12px;
+  }
+  .install-target {
+    padding-inline: 16px;
   }
   .runs button {
     padding-inline: 12px;
@@ -1689,7 +1724,7 @@ footer a:last-child {
     display: block;
     background:
       linear-gradient(#070707, transparent 30%, transparent 83%, var(--bg)),
-      url(./current.webp?v=50e0a31f83ff) right 48%/141% auto no-repeat;
+      url(./current.webp?v=a256e5b76828) right 48%/141% auto no-repeat;
     height: clamp(210px, 55vw, 335px);
     margin-top: 10px;
     z-index: -1;
