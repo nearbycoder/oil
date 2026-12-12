@@ -12,7 +12,9 @@ fn http_status(status: u64) -> bytes {
         if status == 200 { "200 OK" } else {
             if status == 201 { "201 Created" } else {
                 if status == 204 { "204 No Content" } else {
-                    if status == 304 { "304 Not Modified" } else { "" }
+                    if status == 206 { "206 Partial Content" } else {
+                        if status == 304 { "304 Not Modified" } else { "" }
+                    }
                 }
             }
         }
@@ -24,7 +26,9 @@ fn http_status(status: u64) -> bytes {
                         if status == 409 { "409 Conflict" } else {
                             if status == 412 { "412 Precondition Failed" } else {
                                 if status == 413 { "413 Content Too Large" } else {
-                                    if status == 431 { "431 Request Header Fields Too Large" } else { "" }
+                                    if status == 416 { "416 Range Not Satisfiable" } else {
+                                        if status == 431 { "431 Request Header Fields Too Large" } else { "" }
+                                    }
                                 }
                             }
                         }

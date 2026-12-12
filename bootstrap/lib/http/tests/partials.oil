@@ -22,7 +22,7 @@ fn all_splits(text: bytes, code: u64) -> unit needs { native } {
 }
 
 fn main() -> unit needs { native } {
-    for i in range(22) {
+    for i in range(24) {
         let message = http_error_text(i + 1);
         require_true(len(message) > 0 && !equal(message, "unknown HTTP error"))
     };

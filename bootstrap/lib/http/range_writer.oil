@@ -1,0 +1,38 @@
+// Emit positions relative to the whole representation, never workspace
+// offsets. On a 416 the only meaningful position is the complete length.
+fn http_content_range(out: u64, body: u64, part: u64) -> result needs { native } {
+    if !http_response_valid(out) || !http_response_separate(out, body) || !http_valid_span(part) {
+        err(1)
+    } else {
+        let partial = http_get(out, 4) == 206;
+        let n = http_size(body);
+        let count = http_size(part);
+        let first = wrap_sub(http_start(part), http_start(body));
+        if !partial && http_get(out, 4) != 416 { err(2) } else {
+            if partial != (count != 0) || (partial && (first >= n || count > wrap_sub(n, first))) {
+                err(1)
+            } else {
+                let last = wrap_sub(wrap_add(first, count), 1);
+                let width = if partial {
+                    wrap_add(1, wrap_add(http_digits(first, false), http_digits(last, false)))
+                } else { 1 };
+                let size = wrap_add(7, wrap_add(width, http_digits(n, false)));
+                match http_begin_field(out, "Content-Range", size) {
+                    ok(used) {
+                        http_append_text(out, "bytes ");
+                        if partial {
+                            http_append_number(out, first, false);
+                            http_append_text(out, "-");
+                            http_append_number(out, last, false)
+                        } else { http_append_text(out, "*") };
+                        http_append_text(out, "/");
+                        http_append_number(out, n, false);
+                        http_append_text(out, "\r\n");
+                        ok(used)
+                    }
+                    err(code) { err(code) }
+                }
+            }
+        }
+    }
+}

@@ -75,6 +75,7 @@ def main():
         check(folder, "headers", "core", "request", "headers")
         check(folder, "etag", "core", "request", "headers", "etag")
         check(folder, "conditions", *CONDITIONS, "response", "emit", "chunk_writer")
+        check(folder, "ranges", "core", "request", "headers", "ranges", "response", "emit", "range_writer")
         check(folder, "framing", "core", "request", "headers", "trailers", "framing")
         check(folder, "parser", *REQUEST)
         check(folder, "partials", *REQUEST, "errors")

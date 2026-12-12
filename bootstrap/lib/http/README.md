@@ -142,7 +142,7 @@ contain NUL.
 plus a packed buffer for the entire wire response.
 `http_response_init(out, status, closing, head, capacity)` writes the
 status line and optional close header. Supported statuses are 200, 201,
-204, 304, 400, 404, 405, 409, 412, 413, 431, 500, 501 and 503.
+204, 206, 304, 400, 404, 405, 409, 412, 413, 416, 431, 500, 501 and 503.
 
 * `http_header_text(out, name, text)`, `http_header_span(out, name, span)`
   and `http_header_number(out, name, n)` append validated fields and
@@ -208,6 +208,25 @@ Unix seconds. For an absent representation pass an empty span and zero.
   If-Modified-Since or return 304. Malformed or repeated dates are ignored.
   Use a single field line per tag list. Duplicates return error 13.
 
+### Single byte ranges
+
+Add [ranges.oil](ranges.oil) after core, request and headers. For a GET
+that would otherwise return 200, `http_byte_range(field, body)` returns a
+subspan of the selected body. It takes a trimmed Range field span, accepts
+one closed, open-ended or suffix range and clamps the last byte to the
+available content. For example `bytes=2-4` selects three bytes. Large
+decimal positions are validated without integer wraparound. A malformed
+or unsupported field (including multiple ranges) returns 23. Ignore it
+and send the full representation. A valid range without any selected bytes
+returns 24. No scratch storage is needed.
+
+Add [range_writer.oil](range_writer.oil) after response and emit.
+`http_content_range(out, body, part)` appends a Content-Range field. Use
+the returned subspan for `part` and for `http_finish` on a 206 response.
+Use an empty span for both arguments on a 416 response while still
+supplying the original body for the complete length. The caller checks
+request preconditions and If-Range before choosing a status.
+
 ### Socket adapter
 
 [local.oil](local.oil) takes stream handles from the bootstrap local I/O
@@ -240,6 +259,7 @@ holds one socket byte up to 4096 bytes per call.
 | 19–20 | Insufficient output space, invalid response field |
 | 21 | Invalid or unsupported HTTP date |
 | 22 | Malformed entity tag or tag list |
+| 23–24 | Unsupported or malformed range, unsatisfiable range |
 | 256 + errno | Socket error, including 366 for an expired input wait |
 
 Run `bootstrap/lib/http/verify.sh` with Python 3 on Linux. Set

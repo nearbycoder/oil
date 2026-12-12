@@ -1,0 +1,77 @@
+// Values above workspace size all resolve to the same byte boundary.
+// Saturate there but keep checking digits, even after a long prefix.
+fn http_range_number(span: u64) -> u64 needs { native } {
+    fold i in range(http_size(span)) with n = 0 {
+        let digit = wrap_sub(http_byte(http_start(span), i), 48);
+        if digit > 9 || n > 33554432 { 33554433 } else {
+            let next = wrap_add(wrap_mul(n, 10), digit);
+            if next > 33554432 { 33554432 } else { next }
+        }
+    }
+}
+
+fn http_range_significant(span: u64) -> u64 needs { native } {
+    let n = http_size(span);
+    let start = http_start(span);
+    let zeros = fold i in range(n) with skipped = 0 {
+        if i == skipped && http_byte(start, i) == 48 { wrap_add(i, 1) } else { skipped }
+    };
+    http_pack(wrap_add(start, zeros), wrap_sub(n, zeros))
+}
+
+// Even two saturated positions may be in descending order.
+fn http_range_backwards(first: u64, last: u64) -> bool needs { native } {
+    let a = http_range_significant(first);
+    let b = http_range_significant(last);
+    if http_size(a) != http_size(b) { http_size(a) > http_size(b) } else {
+        let order = fold i in range(http_size(a)) with cmp = 0 {
+            let x = http_byte(http_start(a), i);
+            let y = http_byte(http_start(b), i);
+            if cmp != 0 || x == y { cmp } else { if x > y { 1 } else { 2 } }
+        };
+        order == 1
+    }
+}
+
+fn http_resolve_range(left: u64, right: u64, body: u64) -> result needs { native } {
+    let n = http_size(body);
+    let first = http_range_number(left);
+    let last = http_range_number(right);
+    if first > 33554432 || last > 33554432 { err(23) } else {
+        if http_size(left) == 0 {
+            if http_size(right) == 0 { err(23) } else {
+                let length = if last < n { last } else { n };
+                if length == 0 { err(24) } else { http_slice(body, wrap_sub(n, length), length) }
+            }
+        } else {
+            let open = http_size(right) == 0;
+            if !open && (first > last || (first == 33554432 && http_range_backwards(left, right))) {
+                err(23)
+            } else {
+                if first >= n { err(24) } else {
+                    let stop = if open || last >= n { n } else { wrap_add(last, 1) };
+                    http_slice(body, first, wrap_sub(stop, first))
+                }
+            }
+        }
+    }
+}
+
+// Parse one bytes range and return a view into the selected representation.
+// Unknown units and multipart ranges are outside this subset.
+fn http_byte_range(field: u64, body: u64) -> result needs { native } {
+    if !http_valid_span(field) || !http_valid_span(body) { err(1) } else {
+        let start = http_start(field);
+        let n = http_size(field);
+        if n < 8 || !http_matches(start, 6, "bytes=", true) { err(23) } else {
+            let spec = http_trim(wrap_add(start, 6), wrap_sub(n, 6));
+            let at = http_start(spec);
+            let stop = wrap_add(at, http_size(spec));
+            let dash = packed_find(at, http_size(spec), 45);
+            if dash == stop { err(23) } else {
+                let right = wrap_add(dash, 1);
+                http_resolve_range(http_pack(at, wrap_sub(dash, at)), http_pack(right, wrap_sub(stop, right)), body)
+            }
+        }
+    }
+}
