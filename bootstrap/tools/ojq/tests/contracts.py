@@ -103,6 +103,12 @@ def verify(executable, runner):
         compare(["--rawfile", "empty", "blank", ".v", "part one"])
         compare(["--rawfile", "x", "missing", "-n", "."])
         compare(["--arg", "x", "bound", "--rawfile", "x", "missing", "-n", "."])
+        (folder / "invalid.json").write_bytes(b'{"k":123}\n[1,]')
+        compare(["--slurpfile", "rows", "part one", "-r", ".v"], b'{"v":"stdin"}\n')
+        compare(["-sc", "--slurpfile", "rows", "blank", ".", "end", "-"], b"17\n")
+        compare(["--slurpfile", "x", "invalid.json", "-n", "."])
+        compare(["--slurpfile", "x", "missing", "-nc", "."])
+        compare(["--argjson", "x", "null", "--slurpfile", "x", "missing", "-n", "."])
         compare(["--bad-option", "."], b"0")
         compare(["-rsz", "."], b"true")
 

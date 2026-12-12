@@ -9,7 +9,8 @@ fn j_help() -> unit needs { stdout } {
     print("  -S sort keys, -a ASCII, -M monochrome, -b binary, --unbuffered");
     print("  --tab or --indent N for -1 through 7, -- ends options");
     print("  -f, --from-file FILTER");
-    print("  --arg NAME STRING, --argjson NAME JSON, --rawfile NAME FILE");
+    print("  --arg NAME STRING or --argjson NAME JSON");
+    print("  --rawfile NAME FILE or --slurpfile NAME FILE");
     print("  --args or --jsonargs after the filter populate $ARGS.positional")
 }
 
@@ -98,6 +99,37 @@ fn j_opt_rawfile(path: bytes) -> u64 needs { native, fs } {
     }
 }
 
+fn j_collect_docs(docs: u64) -> unit needs { native, stdin } {
+    while j_nonspace() != 256 {
+        let value = j_read(cell(4));
+        j_attach(docs, 0, value)
+    }
+}
+
+// A binding file has its own parser cursor. Save and restore the original
+// descriptor before j_source opens any queued inputs, including a later "-".
+fn j_opt_slurpfile(path: bytes) -> u64 needs { native, fs, stdin } {
+    let docs = j_empty(5);
+    match stdin_save() {
+        ok(unused) {}
+        err(code) { let failed = fault("J603 save stdin failed, errno", code); }
+    };
+    match redirect_input(path) {
+        ok(unused) {
+            j_input(true, 0);
+            j_collect_docs(docs);
+            j_input(false, 0);
+            j_set(12082, 0)
+        }
+        err(code) { let failed = fault("J610 slurp file open failed, errno", code); }
+    };
+    match stdin_restore() {
+        ok(unused) {}
+        err(code) { let failed = fault("J603 restore stdin failed, errno", code); }
+    };
+    docs
+}
+
 fn j_opt_named(kind: u64) -> unit needs { native, args, fs, stdin } {
     j_opt_bindings();
     let name = j_text(j_opt_take());
@@ -106,7 +138,11 @@ fn j_opt_named(kind: u64) -> unit needs { native, args, fs, stdin } {
         let node = if kind == 264 {
             j_opt_rawfile(value)
         } else {
-            if kind == 261 { j_opt_json(value) } else { j_scalar(4, j_text(value)) }
+            if kind == 265 {
+                j_opt_slurpfile(value)
+            } else {
+                if kind == 261 { j_opt_json(value) } else { j_scalar(4, j_text(value)) }
+            }
         };
         j_attach(cell(12076), name, node)
     }
@@ -134,7 +170,7 @@ fn j_opt_letter(c: u64) -> unit needs { native, args, fs, stdin, stdout } {
     if c == 257 { j_opt_flag(4096) };
     if c == 258 { j_opt_format(1024, 0) };
     if c == 259 { j_opt_indent(j_opt_take()) };
-    if c == 260 || c == 261 || c == 264 { j_opt_named(c) };
+    if c == 260 || c == 261 || c == 264 || c == 265 { j_opt_named(c) };
     if c == 262 || c == 263 {
         j_opt_bindings();
         j_set(12071, c)
@@ -168,6 +204,7 @@ fn j_opt_long(option: bytes) -> unit needs { native, args, fs, stdin, stdout } {
     j_opt_alias(option, "--args", 262);
     j_opt_alias(option, "--jsonargs", 263);
     j_opt_alias(option, "--rawfile", 264);
+    j_opt_alias(option, "--slurpfile", 265);
     j_require(cell(12086) != 0, "J601 unknown long option at byte");
     j_opt_letter(cell(12086))
 }
@@ -344,12 +381,7 @@ fn j_collect() -> u64 needs { native, fs, args, stdin } {
         // individual inputs. Preserve every field until evaluation.
         let mode = cell(16);
         j_set(16, 0);
-        while j_source() {
-            while j_nonspace() != 256 {
-                let value = j_read(cell(4));
-                j_attach(docs, 0, value)
-            }
-        };
+        while j_source() { j_collect_docs(docs) };
         j_set(16, mode);
         docs
     }
