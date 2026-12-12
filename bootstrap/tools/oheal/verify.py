@@ -1,0 +1,349 @@
+"""End-to-end checks in temporary trees, including the cross-architecture CLI."""
+
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+
+
+ROOT = Path(__file__).resolve().parents[2]
+EXAMPLE = ROOT / "examples/project"
+FILES = ["vendor/stock/order.oil", "src/receipt.oil", "src/main.oil"]
+TARGET = sys.argv[1]
+EMULATOR = sys.argv[2] if len(sys.argv) == 3 else None
+
+
+def executable(path, body):
+    path.write_text(body)
+    path.chmod(0o700)
+
+
+def toolchain():
+    """Copy only the drivers under test. Never replace a checked-in tool."""
+    for name in ("oheal", "opack", "oproject", "ofix", "orepair"):
+        shutil.copytree(ROOT / "tools" / name, TOOLS / name)
+    for name in ("lib", "targets", "tools/oindex"):
+        (CHAIN / name).symlink_to(ROOT / name)
+    if not EMULATOR:
+        (CHAIN / "seeds").symlink_to(ROOT / "seeds")
+        return
+    # No binfmt setup. A test-only seed launcher runs the guest compiler,
+    # then puts an exec wrapper beside each guest ELF (including the tests).
+    # Kill and timeout still target the actual test process.
+    bindir = WORK / "bin"
+    bindir.mkdir()
+    cpu = {"linux-arm64": "aarch64", "linux-x64": "x86_64"}[TARGET]
+    executable(bindir / "uname", f"#!/bin/sh\necho Linux {cpu}\n")
+    ENV["PATH"] = str(bindir) + os.pathsep + ENV["PATH"]
+    (CHAIN / "seeds").mkdir()
+    seed = ROOT / "seeds" / f"oil-{TARGET}"
+    executable(CHAIN / "seeds" / seed.name, f"""#!/usr/bin/env bash
+set -eu
+qemu={shlex.quote(str(Path(EMULATOR).resolve()))}
+seed={shlex.quote(str(seed))}
+if [[ $1 != build ]]; then exec "$qemu" "$seed" "$@"; fi
+"$qemu" "$seed" "$@"
+while [[ $1 != -o ]]; do shift; done
+mv "$2" "$2.elf"
+printf '#!/usr/bin/env bash\\n# %s\\nexec %q "$0.elf" "$@"\\n' "$(sha256sum <"$2.elf")" "$qemu" >"$2"
+chmod +x "$2"
+""")
+
+
+def run(*args, cwd=None, code=0, **overrides):
+    p = subprocess.run(args, cwd=cwd or WORK, env={**ENV, **overrides},
+                       capture_output=True, input=b"untrusted stdin", timeout=45)
+    assert p.returncode == code, p
+    assert not list(SCRATCH.iterdir()), p
+    return p.stdout
+
+
+def tree(app):
+    result = {}
+    for path in [app, *app.rglob("*")]:
+        stat = path.lstat()
+        body = os.readlink(path) if path.is_symlink() else path.read_bytes() if path.is_file() else None
+        result[path.relative_to(app)] = stat.st_ino, stat.st_mode, stat.st_mtime_ns, body
+    return result
+
+
+def heal(app, command, *args, stage, code=0, **env):
+    before = tree(app)
+    raw = run(DRIVER, command, app.name, *args, code=code, **env)
+    if env.get("ATTACK") != "concurrent":
+        assert tree(app) == before, args
+    assert raw.endswith(b"\n") and raw.count(b"\n") == 1 and b"../b/" not in raw, raw
+    data = json.loads(raw)
+    assert data["schema"] == "oil.heal.v1" and data["ok"] is (code == 0), data
+    assert data["stage"] == stage, data
+    if stage != "usage":
+        assert data["command"] == command and data["target"] == TARGET, data
+    if code:
+        assert data["message"] and "fix" not in data and "patchSha256" not in data, data
+    return data
+
+
+def diagnose(app, status="repairable"):
+    data = heal(app, "diagnose", stage="diagnose")
+    assert data["status"] == status and re.fullmatch("[a-f0-9]{64}", data["snapshot"]), data
+    assert data["diagnosis"]["patch"] == [] and "after" not in data, data
+    return data["snapshot"]
+
+
+def reject(app, token, stage, *args, code=2, **env):
+    output = WORK / "absent.diff"
+    data = heal(app, "repair", "--snapshot", token, "-o", output, *args, stage=stage, code=code, **env)
+    assert not os.path.lexists(output), data
+    return data
+
+
+def relock(app):
+    (app / "Oil.lock").write_bytes(run(PROJECT, "lock", app))
+
+
+def digest(body):
+    return sha256(body).hexdigest()
+
+
+def source_id(sources):
+    return digest(b"".join(p.encode() + b"\0" + raw + b"\0" for p, raw in sources.items()))
+
+
+def replay(app, token, paths, expected, edits):
+    output = WORK / (app.name + ".diff")
+    data = heal(app, "repair", "--snapshot", token, "-o", output.name, "--max-edits", str(edits),
+                "--timeout", "3", stage="publish")
+    assert data["status"] == "repaired" and data["snapshot"] == token
+    assert data["patchSha256"] == digest(output.read_bytes())
+    assert data["before"] == json.loads(run(PROJECT, "test", app, "--timeout", "3", code=2))
+    # Cross-check both nested reports with the standalone ofix driver.
+    assert data["diagnosis"] == json.loads(run(FIX, "--max-edits", "0", *paths, cwd=app, code=1))
+    fix = data["fix"]
+    assert fix == json.loads(run(FIX, "--max-edits", str(edits), *paths, cwd=app))
+    assert fix["checks"] == edits + 1 and len(fix["patch"]) == edits
+    original = {p: (app / p).read_bytes() for p in paths}
+    assert fix["snapshot"] == source_id(original)
+    candidate = original.copy()
+    for e in fix["patch"]:
+        name, lo, hi = e["file"], e["byte"], e["endByte"]
+        old, new = e["expected"].encode(), e["replacement"].encode()
+        assert candidate[name][lo:hi] == original[name][lo:hi] == old == b'"' + new + b'"'
+        candidate[name] = candidate[name][:lo] + new + candidate[name][hi:]
+    assert candidate == expected and fix["candidateSnapshot"] == source_id(candidate)
+    assert fix["dirtySources"] == [
+        {"file": p, "sha256": digest(original[p]), "candidateSha256": digest(expected[p])}
+        for p in paths if original[p] != expected[p]]
+    applied = shutil.copytree(app, WORK / ("replayed " + app.name))
+    run("git", "apply", "--check", output, cwd=applied)
+    run("git", "apply", output, cwd=applied)
+    for p in paths:
+        assert (applied / p).read_bytes() == expected[p]
+    assert (applied / "Oil.pack").read_bytes() == (app / "Oil.pack").read_bytes()
+    assert (applied / "Oil.lock").read_bytes() == run(PROJECT, "lock", applied)
+    assert json.loads(run(PROJECT, "check", applied))["ok"]
+    after = json.loads(run(PROJECT, "test", applied, "--timeout", "3"))
+    assert data["after"] == after and after["locked"]
+    n = after["suite"]["passed"]
+    assert data["membership"] == {"ok": True, "required": n, "discovered": n, "missing": [], "added": []}
+    return data
+
+
+def example():
+    app = shutil.copytree(EXAMPLE, WORK / "stock $(false) λ")
+    for name, old, bad in [(FILES[2], b"order(20, 8)", b'order("20", "8")'),
+                           (FILES[1], b"order(2, 7)", b'order("2", 7)')]:
+        path = app / name
+        path.write_bytes(path.read_bytes().replace(old, bad))
+    relock(app)
+    token = diagnose(app)
+    assert diagnose(app) == token
+    data = replay(app, token, FILES, {p: (EXAMPLE / p).read_bytes() for p in FILES}, 5)
+    issue = data["diagnosis"]["remaining"]["diagnostics"][0]
+    assert issue["file"] == FILES[1] and issue["declaration"]["file"] == FILES[0]
+    assert data["after"]["suite"]["passed"] == 3
+    for limit in ("0", "3"):
+        partial = reject(app, token, "repair", "--max-edits", limit, code=1)
+        assert partial["status"] == "budget" and not partial["remaining"]["ok"] and "after" not in partial
+    return app, token
+
+
+def single(name, body):
+    app = WORK / name
+    app.mkdir()
+    (app / "Oil.pack").write_text("root app\npackage app\nsource main.oil\n")
+    (app / "main.oil").write_bytes(body)
+    relock(app)
+    return app
+
+
+def narrow():
+    marker = WORK / "executed"
+    body = ('// λ original quotes "255"\r\n'
+            'fn allowed(n:u8, flag:bool)->bool{flag && n==255}\r\n'
+            f'fn main()->unit needs{{native,fs}}{{let wrote=file_write_new("{marker}",0,0);}}\r\n'
+            'fn test_width()->bool{allowed("255","true")}').encode()
+    app = single("narrow", body)
+    good = body.replace(b'allowed("255","true")', b'allowed(255,true)')
+    data = replay(app, diagnose(app), ["main.oil"], {"main.oil": good}, 2)
+    assert {e["rule"] for e in data["fix"]["patch"]} == {"unquote.bool", "unquote.u8"}
+    assert not marker.exists()
+    # One supported edit followed by overflow must not leak a partial patch.
+    app = single("overflow", body.replace(b'allowed("255"', b'allowed("256"'))
+    error = reject(app, diagnose(app), "repair", code=1)
+    assert error["status"] == "unsupported" and error["remaining"]["diagnostics"][0]["expectedType"] == "u8"
+    app = single("ambiguous", body.replace(b'"true"', b'"yes"'))
+    reject(app, diagnose(app, "unsupported"), "diagnose", code=1)
+    assert not marker.exists()
+
+
+def paths_and_freshness(app, token):
+    for args in [("--only", "test_remaining"), ("--unlocked",), ("--timeout", "0"),
+                 ("--snapshot", token), ("--max-edits", "65"), ("--baseline", "other")]:
+        reject(app, token, "usage", *args)
+    alias = WORK / "alias"
+    alias.symlink_to(app / "src")
+    dangling = WORK / "dangling"
+    dangling.symlink_to(WORK / "absent")
+    keep = WORK / "keep"
+    keep.write_bytes(b"preserve")
+    for out in (alias / "out", "/" + str(app / "out"), app / "../" / app.name / "out",
+                app / "Oil.lock", dangling, keep, alias, SCRATCH):
+        heal(app, "repair", "--snapshot", token, "-o", out, stage="usage", code=2)
+    assert dangling.is_symlink() and keep.read_bytes() == b"preserve"
+    heal(app, "diagnose", stage="usage", code=2, TMPDIR=str(alias))
+    stale = shutil.copytree(app, WORK / "stale")
+    source = stale / FILES[0]
+    source.write_bytes(source.read_bytes().replace(b"quantity", b"Quantity"))
+    reject(stale, token, "pack")
+    relock(stale)
+    reject(stale, token, "snapshot")
+    assert diagnose(stale) != token
+    source.write_bytes((app / FILES[0]).read_bytes())
+    manifest = stale / "Oil.pack"
+    manifest.write_bytes(manifest.read_bytes() + b"# nothing else changed\n")
+    relock(stale)
+    reject(stale, token, "snapshot")
+    lock = stale / "Oil.lock"
+    lock.write_bytes(lock.read_bytes() + b"\n")
+    heal(stale, "diagnose", stage="pack", code=2)
+    lock.unlink()
+    reject(stale, token, "pack")
+    for i, name in enumerate(("Oil.pack", "Oil.lock", "src", FILES[0])):
+        moved = shutil.copytree(app, WORK / f"symlink{i}")
+        path = moved / name
+        outside = WORK / f"outside{i}"
+        path.rename(outside)
+        path.symlink_to(outside)
+        reject(moved, token, "pack")
+    linked = shutil.copytree(app, WORK / "hardlink")
+    os.link(linked / FILES[0], WORK / "link")
+    reject(linked, token, "pack")
+    (linked / FILES[0]).unlink()
+    os.mkfifo(linked / FILES[0])
+    reject(linked, token, "pack")
+    manifest.write_text("root bad\npackage bad\nsource ../escape.oil\n")
+    (WORK / "escape.oil").write_bytes(b"fn main()->unit{}")
+    lock.touch()
+    reject(stale, token, "pack")
+
+
+def failed_suites():
+    body = b'fn main()->unit{let x=wrap_add("1",2);}\n'
+    for label, test, reason in [
+            ("false", b"fn test_bad()->bool{false}", "E081"),
+            ("invalid", b"fn test_bad(n:u64)->bool{true}", "E080"),
+            ("empty", b"", "E082"),
+            ("loop", b"fn test_loop()->bool{while true {};true}", "timeout")]:
+        app = single(label, body + test)
+        result = reject(app, diagnose(app), "test", "--timeout", "1")["after"]
+        assert result["stage"] == "test" and not result["ok"], result
+        if reason == "timeout":
+            assert result["timedOut"] and result["timeoutSeconds"] == 1 and "suite" not in result
+        elif reason == "E082":
+            assert result["suite"]["diagnostics"][0]["code"] == reason
+        else:
+            assert result["suite"]["tests"][0]["diagnostic"]["code"] == reason
+    # Already compilable code never reaches a repair, especially if tests fail.
+    clean = body.replace(b'"1"', b'1')
+    app = single("already bad", clean + b"fn test_bad()->bool{false}")
+    failure = reject(app, diagnose(app, "clean"), "before")
+    assert failure["before"]["suite"]["failed"] == 1 and "after" not in failure
+    app = single("clean", clean + b"fn test_good()->bool{true}")
+    assert reject(app, diagnose(app, "clean"), "before", code=1)["status"] == "clean"
+
+
+def drift(app, original_token):
+    # Interpose in the disposable chain, never in the checkout. Scenarios
+    # with changed test membership still run and pass the real candidate.
+    PROJECT.rename(PROJECT.with_name("real"))
+    executable(PROJECT, '#!/bin/sh\nexec python3 -IB "$(dirname "$0")/../oheal/drift.py" "$@"\n')
+    token = diagnose(app)
+    assert token != original_token
+    reject(app, original_token, "snapshot")
+    for attack in ("failure", "location"):
+        data = reject(app, token, "before", ATTACK=attack)
+        assert data["before"] and "after" not in data
+    for attack in ("manifest", "source-link"):
+        reject(app, token, "before", ATTACK=attack)
+    for attack in ("unlocked", "malformed"):
+        data = reject(app, token, "test", ATTACK=attack)
+        assert ("after" not in data) == (attack == "malformed")
+    for attack in ("partial", "contradictory"):
+        reject(app, token, "membership", ATTACK=attack)
+    for attack in ("remove", "move", "add"):
+        data = reject(app, token, "membership", ATTACK=attack)
+        assert data["after"]["suite"]["ok"]
+        check = data["membership"]
+        assert bool(check["missing"]) == (attack != "remove")
+        assert bool(check["added"]) == (attack != "add")
+    for attack in ("weaken", "relock"):
+        data = reject(app, token, "verify", ATTACK=attack)
+        assert data["after"]["suite"]["ok"] and data["membership"]["ok"]
+    current = shutil.copytree(app, WORK / "changing")
+    reject(current, token, "patch", ATTACK="concurrent", TEST_PROJECT=str(current))
+    assert b"# changed" in (current / "Oil.pack").read_bytes()
+    output = WORK / "race.patch"
+    heal(app, "repair", "--snapshot", token, "-o", output, stage="publish", code=2,
+         ATTACK="race", TEST_OUTPUT=str(output))
+    assert output.read_bytes() == b"taken" and not list(WORK.glob(".oheal.*"))
+    parent = WORK / "output"
+    parent.mkdir()
+    heal(app, "repair", "--snapshot", token, "-o", parent / "out", stage="patch", code=2,
+         ATTACK="directory", TEST_OUTPUT=str(parent), TEST_PROJECT=str(app))
+    assert parent.is_symlink() and not (parent / "out").exists()
+
+    # Even an alias for exactly the right inode is outside the ordered
+    # path list. Corrupt only the disposable proposer's emitted JSON.
+    source = TOOLS / "orepair/main.oil"
+    body = source.read_text()
+    line = next(s for s in body.splitlines() if "match packed_write(p, n)" in s)
+    source.write_text(body.replace(line, r'    write("\"../b/src/./receipt.oil\"");'))
+    bad = heal(app, "diagnose", stage="diagnose", code=2)
+    assert bad["message"] == "invalid repair step"
+
+
+with tempfile.TemporaryDirectory() as directory:
+    WORK = Path(directory).resolve()
+    SCRATCH = WORK / "temporary files"
+    SCRATCH.mkdir()
+    CHAIN = WORK / "tool chain"
+    TOOLS = CHAIN / "tools"
+    ENV = dict(os.environ, TMPDIR=str(SCRATCH), GIT_CEILING_DIRECTORIES=str(WORK),
+               GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+    toolchain()
+    DRIVER = TOOLS / "oheal/oheal"
+    PROJECT = TOOLS / "oproject/oproject"
+    FIX = TOOLS / "ofix/ofix"
+    print(f"Testing the {TARGET} project workflow", flush=True)
+    app, token = example()
+    narrow()
+    paths_and_freshness(app, token)
+    failed_suites()
+    drift(app, token)
+    print(f"Verified {TARGET} diagnosis, replay, lock, provenance, test membership and failures", flush=True)

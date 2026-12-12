@@ -1,0 +1,261 @@
+#!/usr/bin/env bash
+# Process and filesystem glue. Only opack names files. The ofix guard
+# selects a numeric slot, writes the next private file and replays the log.
+set -euo pipefail
+export LC_ALL=C
+unset CDPATH
+umask 077
+exec </dev/null
+
+tmp=
+publish=
+stage=usage
+command=
+host=
+snapshot=
+status=rejected
+cleanup() {
+    if [[ -n $publish ]]; then rm -rf -- "$publish"; fi
+    if [[ -n $tmp ]]; then rm -rf -- "$tmp"; fi
+}
+trap cleanup EXIT
+
+# The driver emits only fixed strings and verified digests. Include complete
+# nested tool reports only. A broken child must not split the outer record.
+finish() {
+    trap - ERR
+    local rc=$1 ok=false field
+    if [[ $rc == 0 ]]; then ok=true; fi
+    printf '{"schema":"oil.heal.v1","ok":%s,"stage":"%s","status":"%s"' "$ok" "$stage" "$status"
+    if [[ -n $command ]]; then printf ',"command":"%s"' "$command"; fi
+    if [[ -n $host ]]; then printf ',"target":"%s"' "$host"; fi
+    if [[ -n $snapshot ]]; then printf ',"snapshot":"%s"' "$snapshot"; fi
+    if [[ -n ${2:-} ]]; then printf ',"message":"%s"' "$2"; fi
+    if [[ -n $tmp && -x $tmp/gate ]]; then
+        for field in diagnosis before remaining after membership; do
+            if [[ -s $tmp/$field ]] && "$tmp/gate" json <"$tmp/$field"; then
+                printf ',"%s":%s' "$field" "$(<"$tmp/$field")"
+            fi
+        done
+    fi
+    if [[ $rc == 0 && $stage == publish ]]; then
+        printf ',"patchSha256":"%s","fix":%s' "$patch_sha" "$(<fix)"
+    fi
+    printf '}\n'
+    exit "$rc"
+}
+fail() { status=rejected; finish 2 "$1"; }
+trap 'fail "driver failure"' ERR
+
+if [[ $# == 1 && $1 == --help ]]; then
+    echo 'Usage: oheal diagnose PROJECT'
+    echo '       oheal repair PROJECT --snapshot SHA256 -o NEW_PATCH [--max-edits 0..64] [--timeout 1..86400]'
+    exit 0
+fi
+[[ $# -ge 2 && -n $2 && ( $1 == diagnose || $1 == repair ) ]] || fail 'expected diagnose or repair and a project'
+command=$1
+root=$2
+shift 2
+expected=
+output=
+budget=
+timeout=
+while (( $# )); do
+    [[ $command == repair ]] || fail 'unexpected argument'
+    case $1 in
+        --snapshot)
+            [[ -z $expected && ${2:-} =~ ^[0-9a-f]{64}$ ]] || fail 'expected one lowercase snapshot digest'
+            expected=$2 ;;
+        -o)
+            [[ -z $output && -n ${2:-} && $2 != -* && $2 != */ ]] || fail 'expected one new patch path'
+            output=$2 ;;
+        --max-edits)
+            [[ -z $budget && ${2:-} =~ ^(0|[1-9][0-9]?)$ && $2 -le 64 ]] || fail 'invalid edit limit'
+            budget=$2 ;;
+        --timeout)
+            [[ -z $timeout && ${2:-} =~ ^[1-9][0-9]{0,4}$ && $2 -le 86400 ]] || fail 'invalid test timeout'
+            timeout=$2 ;;
+        *) fail 'unexpected argument' ;;
+    esac
+    shift 2
+done
+# Resolve directory aliases before comparing them. The trailing slash also
+# preserves any final newline in a directory name across command substitution.
+physical() { (cd -P -- "$1" && printf '%s/' "$PWD"); }
+if [[ $root != /* ]]; then root=$PWD/$root; fi
+project=$(physical "$root") || fail 'cannot open project directory'
+external() {
+    local dir ancestor
+    dir=$(physical "$1") || return 1
+    # Compare directory identities as well as resolving symlinks. Bash can
+    # preserve a leading double slash, and macOS can fold case.
+    ancestor=${dir%/}
+    while [[ -n $ancestor ]]; do
+        [[ ! $ancestor -ef $project ]] || return 1
+        ancestor=${ancestor%/*}
+    done
+    [[ ! / -ef $project ]] || return 1
+    printf '%s' "$dir"
+}
+scratch=$(external "${TMPDIR:-/tmp}") || fail 'expected a temporary directory outside the project'
+export TMPDIR=${scratch%/}
+if [[ $command == repair ]]; then
+    [[ -n $output && -n $expected ]] || fail 'repair requires --snapshot and -o'
+    if [[ $output != /* ]]; then output=$PWD/$output; fi
+    parent=$(external "${output%/*}/") || fail 'expected a patch directory outside the project'
+    output=$parent${output##*/}
+    [[ ! -e $output && ! -L $output ]] || fail 'patch path already exists'
+fi
+budget=${budget:-8}
+timeout=${timeout:-5}
+
+stage=bootstrap
+case "$(uname -sm)" in
+    'Linux x86_64') host=linux-x64; sha=(sha256sum) ;;
+    'Linux aarch64') host=linux-arm64; sha=(sha256sum) ;;
+    'Darwin arm64') host=macos-arm64; sha=(shasum -a 256) ;;
+    *) fail 'unsupported host' ;;
+esac
+tools=$(cd -P -- "$(dirname -- "$0")/.." && pwd -P)
+oproject=$tools/oproject/oproject
+tmp=$(mktemp -d "$TMPDIR/oheal.XXXXXXXX")
+cd -- "$tmp"
+cp "$tools/../seeds/oil-$host" seed
+"$tools/opack/build.sh" "$tmp/opack" "$host" >&2
+"$tools/orepair/build.sh" "$tmp/orepair" >&2
+"$tools/ofix/build.sh" "$tmp/guard" >&2
+json=("$tools"/../lib/json/{strings,parse,navigation,values}.oil)
+./seed build "${json[@]}" "$tools/oheal/gate.oil" -o gate >&2
+./seed build "$tools"/oindex/{scan,declarations,buffer}.oil "${json[@]}" \
+    "$tools"/oproject/{baseline,suite}.oil -o suite >&2
+
+stage=pack
+./opack snapshot-locked "$project" --manifest-digest >input || fail 'cannot verify locked project'
+mkdir a b work
+cp "$project"Oil.{pack,lock} a/
+sources=()
+copies=()
+{
+    IFS= read -r manifest || fail 'missing manifest digest'
+    while :; do
+        IFS= read -r -d '' path || fail 'incomplete path list'
+        if [[ -z $path ]]; then break; fi
+        [[ $path =~ ^([a-zA-Z0-9_][a-zA-Z0-9_.-]*/)*[a-zA-Z0-9_][a-zA-Z0-9_.-]*\.oil$ ]] ||
+            fail 'invalid source path'
+        IFS= read -r -d '' source || fail 'incomplete source'
+        if [[ $path == */* ]]; then mkdir -p -- "a/${path%/*}" "b/${path%/*}"; fi
+        printf '%s' "$source" >"a/$path"
+        sources+=("$path")
+        copies+=("../b/$path")
+    done
+} <input
+[[ ${#sources[@]} -gt 0 ]] || fail 'empty snapshot'
+fresh() {
+    (cd -- "$1" && "$tmp/gate" files Oil.pack Oil.lock "${sources[@]}") &&
+        ./opack snapshot-locked "$1" --manifest-digest >latest && cmp -s "${2:-input}" latest
+}
+fresh "$project" && fresh a || fail 'aliased file or changed project'
+stage=snapshot
+# Names in the fingerprint are fixed, independent of the checkout or TMPDIR.
+(cd "$tools" && "${sha[@]}" oheal/oheal oproject/oproject) >drivers
+fingerprint=$("${sha[@]}" drivers seed opack guard orepair gate suite input | "${sha[@]}")
+snapshot=${fingerprint%% *}
+[[ $command == diagnose || $expected == "$snapshot" ]] || fail 'stale snapshot'
+
+# The guard reads opack-relative names in a. Both work and a address the
+# candidate as ../b/NAME so that checks, proposals and replay agree exactly.
+(cd a && ../guard capture "${copies[@]}" "${sources[@]}") >id || fail 'cannot capture sources'
+original=$(<id)
+cp a/Oil.pack b/
+cd work
+count=0
+journal=()
+replay() {
+    (cd ../a && ../guard report "$original" "$1" "$count" ../work/proposal ../work/check \
+        ${journal[@]+"${journal[@]}"} "${copies[@]}" "${sources[@]}")
+}
+stage=diagnose
+while :; do
+    key=$(../orepair snapshot "${copies[@]}") || fail 'cannot snapshot working files'
+    rc=0
+    ../seed check --json --detail "${copies[@]}" >check || rc=$?
+    [[ $rc == 0 || $rc == 2 ]] || fail 'compiler failed'
+    ../orepair propose "$key" "${copies[@]}" <check >proposal || fail 'proposal rejected'
+    action=apply
+    if [[ $command == diagnose || $count == "$budget" ]]; then action=stop; fi
+    index=$(../guard step "$key" "$action" check "${copies[@]}" <proposal) || fail 'invalid repair step'
+    if (( count == 0 )); then
+        replay 0 >../diagnosis || fail 'cannot verify diagnosis'
+        kind=$(../gate diagnose "$original" "$original" <../diagnosis) || fail 'inconsistent diagnosis'
+        if [[ $command == diagnose ]]; then
+            cd ..
+            fresh "$project" || fail 'project changed during diagnosis'
+            status=$kind
+            finish 0
+        fi
+        if [[ $kind == unsupported ]]; then status=$kind; finish 1 'unsupported diagnostic'; fi
+        stage=before
+        result=0
+        "$oproject" test ../a --locked --timeout "$timeout" >../before || result=$?
+        if [[ $kind == clean && $result == 0 ]]; then status=clean; finish 1 'no repair needed'; fi
+        [[ $kind == repairable && $result == 2 && $rc == 2 ]] &&
+            ../gate before "$host" <../before >plain || fail 'expected the original compiler rejection'
+        # The ordinary checker locates the call. Compare its entire report
+        # on the same ordered paths, then revalidate b before the first move.
+        result=0
+        (cd ../a && ../seed check --json "${sources[@]}") >direct || result=$?
+        [[ $result == 2 ]] && cmp -s plain direct || fail 'original diagnostic mismatch'
+        ../opack snapshot ../b --manifest-digest >start && cmp -s ../input start ||
+            fail 'candidate changed before repair'
+    fi
+    stage=repair
+    if [[ $index == done ]]; then break; fi
+    [[ $index =~ ^[0-9]+$ && $index -lt ${#copies[@]} && $count -lt $budget && $rc == 2 ]] ||
+        fail 'invalid repair slot'
+    mv next "${copies[index]}"
+    mv proposal "edit$count"
+    mv check "check$count"
+    journal+=("../work/edit$count" "../work/check$count")
+    count=$((count + 1))
+done
+replay "$budget" >../fix || fail 'candidate differs from replay'
+cd ..
+stage=lock
+./opack lock b >candidate.lock && link candidate.lock b/Oil.lock &&
+    rm candidate.lock || fail 'cannot lock candidate'
+./opack snapshot-locked b --manifest-digest >checked || fail 'invalid candidate lock'
+candidate=$(./gate frame "$manifest" <checked | "${sha[@]}") || fail 'candidate manifest changed'
+stage=repair
+kind=$(./gate repair "$original" "${candidate%% *}" <fix) || fail 'invalid repair report or candidate snapshot'
+if [[ $kind != repaired ]]; then
+    ./gate remaining <fix >remaining
+    status=$kind
+    finish 1 'no complete repair'
+fi
+[[ $rc == 0 ]] || fail 'candidate check failed'
+stage=test
+"$oproject" test b --locked --timeout "$timeout" >after || fail 'candidate tests failed'
+./gate after "$host" <after || fail 'invalid candidate test report'
+stage=membership
+(cd a && ../suite baseline ../after "${sources[@]}") >membership &&
+    ./gate membership <membership || fail 'test membership changed or invalid suite'
+
+stage=verify
+# Reject even a freshly relocked mutation of an otherwise untouched file.
+fresh a && fresh b checked &&
+    (cd work && replay "$budget") >again && cmp -s fix again || fail 'project changed during testing'
+stage=patch
+for path in "${sources[@]}" Oil.lock; do
+    diff -u -L "a/$path" -L "b/$path" "a/$path" "b/$path" >>patch || [[ $? == 1 ]] || fail 'cannot create diff'
+done
+[[ -s patch ]] || fail 'empty patch'
+current=$(external "$parent") && [[ $current == "$parent" ]] || fail 'patch directory changed'
+publish=$(mktemp -d "$parent.oheal.XXXXXXXX")
+cp patch "$publish/patch"
+digest=$("${sha[@]}" <"$publish/patch")
+patch_sha=${digest%% *}
+[[ $root -ef $project ]] && fresh "$project" || fail 'project changed during repair'
+stage=publish
+link "$publish/patch" "$output" || fail 'cannot publish new patch'
+status=repaired
+finish 0

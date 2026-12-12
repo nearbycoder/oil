@@ -1,0 +1,147 @@
+# Diagnose and repair a locked application
+
+[`oheal`](oheal) diagnoses the first compiler error in an offline Oil
+project. For a supported argument mismatch it can produce a unified diff
+of the repaired sources and `Oil.lock`. It works on private copies and
+runs the full candidate suite before publishing the patch. It never runs
+the application's entry point.
+
+## Try it
+
+Run from the repository root. This example uses Git and jq. Break one
+call in a disposable copy of the [two-package counter](../../examples/project/).
+Lock the broken bytes deliberately so the diagnostic and repair refer to
+the same revision.
+
+```bash
+set -euo pipefail
+work=$(mktemp -d)
+heal=bootstrap/tools/oheal/oheal
+project=bootstrap/tools/oproject/oproject
+cp -R bootstrap/examples/project "$work/app"
+sed 's/order(2, 7)/order("2", "7")/' "$work/app/src/receipt.oil" > "$work/changed"
+mv "$work/changed" "$work/app/src/receipt.oil"
+"$project" lock "$work/app" > "$work/app/Oil.lock"
+
+"$heal" diagnose "$work/app" > "$work/diagnosis.json"
+jq '.diagnosis.remaining.diagnostics' "$work/diagnosis.json"
+snapshot=$(jq -er 'select(.status == "repairable") | .snapshot' "$work/diagnosis.json")
+"$heal" repair "$work/app" --snapshot "$snapshot" -o "$work/fix.diff" > "$work/report.json"
+jq '{status, edits: .fix.patch, membership, patchSha256}' "$work/report.json"
+
+cp -R "$work/app" "$work/review"
+git -C "$work/review" apply --check "$work/fix.diff"
+git -C "$work/review" apply "$work/fix.diff"
+"$project" test "$work/review" --locked --timeout 5
+```
+
+The call to `order` in `src/receipt.oil` uses parameters declared in
+`vendor/stock/order.oil`. Two unquotes restore `order(2, 7)`. All three
+tests pass on the repaired snapshot. The broken copy stays unchanged.
+
+## Interface
+
+```text
+oheal diagnose PROJECT
+oheal repair PROJECT --snapshot SHA256 -o NEW_PATCH [--max-edits N] [--timeout SECONDS]
+```
+
+* `diagnose` checks a locked project without running tests. A successful
+  diagnosis reports `clean`, `unsupported` or `repairable`. The last status
+  means the first error has a supported repair. More errors can follow.
+* `repair` repeats the diagnosis. Supply the **top-level** lowercase
+  `snapshot` from the same host. It binds the manifest digest, ordered
+  project-relative paths, exact locked source bytes, seed, compiled
+  helpers and the oheal and oproject drivers. It is independent of the
+  project directory. A comment-only change and relock invalidates the token.
+* The default budget is eight edits. Choose 0 through 64. A budget of
+  zero permits no changes. Each native test executable gets five seconds
+  by default. Choose 1 through 86,400 whole seconds. There is no compiler
+  or whole-command deadline.
+* Use a fresh output name in an existing directory outside the project.
+  The driver stages the diff beside the destination and publishes it with
+  an exclusive hard link. It refuses existing paths, including dangling
+  symlinks. Put redirected reports outside the project too.
+
+Each invocation except `--help` emits one `oil.heal.v1` JSON object to
+stdout. Tool errors may also appear on stderr. Check the exit code and
+`ok` before consuming the report.
+
+| Exit | Status | Result |
+| --- | --- | --- |
+| 0 | `clean`, `unsupported`, `repairable` | Diagnosis completed. No patch. |
+| 0 | `repaired` | Repair published at stage `publish`. |
+| 1 | `clean`, `unsupported`, `budget` | No complete nonempty repair. No patch. |
+| 2 | `rejected` | Usage, input, stale snapshot, test, verification or system failure. No patch. |
+
+`diagnosis` is [ofix](../ofix/)'s zero-budget report. Its nested status
+`budget` identifies an available edit. Read `diagnosis.remaining` for
+the original detailed compiler diagnostic. On a stopped repair,
+`remaining` describes the first error in the intermediate copy. A failed
+operation includes `stage` and `message` and retains available project
+reports. No partial edit list is published.
+
+A published repair includes the original `before` compiler rejection,
+the passing `after` test report, the `membership` comparison, the SHA-256
+of the exact diff in `patchSha256` and the full `fix` report. Its edit
+spans are zero-based, file-local, half-open byte ranges against the
+original sources. The edits are sorted for replay in descending byte
+order per file. The diff also updates the lock.
+
+## Checks and limits
+
+1. [opack](../opack/) checks the exact lock, package graph, imports and
+   paths. The driver unpacks only that snapshot, verifies the private copy
+   against the original and rejects symlink components below the project
+   root and multiply linked input files.
+2. To start a repair, the original locked [oproject](../oproject/) test
+   command must stop **at compilation**. [gate.oil](gate.oil) requires the
+   ordinary invalid-arguments diagnostic. Its entire check report must
+   match a fresh seed check. The detailed checker must independently yield
+   a repairable `call.type`. An actual failed test, timeout or discovery
+   failure stops the operation.
+3. The driver calls the existing [orepair](../orepair/) proposer and
+   [ofix guard](../ofix/guard.oil) directly to retain the checked copies.
+   Only bare quoted booleans and canonical in-range unsigned decimals
+   qualify. Each step checks the snapshot, file, parameter and literal,
+   removes exactly two quotes and rechecks the whole program. The guard
+   independently replays the journal against the originals. The new
+   locked opack snapshot must have the same manifest digest and match the
+   replay's digest over **all** ordered paths and contents.
+4. Only a successful full locked candidate test run qualifies. There
+   is no passing original report for a program that cannot compile.
+   The driver runs [oproject's baseline comparison](../oproject/baseline.oil)
+   in reverse, taking the real candidate report as the baseline and
+   discovering tests in the original. Both directions must match.
+   `missing` means a candidate test was absent from the original.
+   `added` means the candidate dropped an original test. Empty, partial,
+   invalid and failing suites are rejected.
+5. The driver verifies both private snapshots and repeats replay after
+   testing. It checks the live input again before publication. Review the
+   diff, especially edits in tests or vendored code. Membership protects
+   names and files. Passing tests cannot establish intended behavior.
+
+Use trusted, stable project and toolchain directories and an executable
+`TMPDIR` outside the project. There is no checkout lock or OS sandbox.
+Test execution uses the existing native pure-test runner. Recheck the
+snapshot before applying if another writer could have changed the tree.
+There is no unlocked, focused, cached or in-place mode.
+
+Requires Bash, local file utilities, SHA-256, `diff`, `link` and the
+checked-in seed. Host selection follows oproject on Linux x64, Linux
+ARM64 and Apple silicon. Applications need a `main` and a nonempty suite.
+The existing compiler, opack, ofix and test-discovery bounds apply,
+including 1,024 project sources, 3 MiB per framed repair snapshot, 2 MiB
+combined for discovery and 524,288 scanner tokens. The report gate accepts
+up to 8 MiB, 300,000 JSON tokens and 16 levels per child report.
+
+## Verification
+
+Run [verify.sh](verify.sh) with Python 3 and Git. Set `QEMU_AARCH64`
+on Linux x64 or `QEMU_X86_64` on Linux ARM64 to a user-mode emulator for
+the other CPU. The tests compare gate builds from both seeds and run
+the complete workflow with guest compiler, helpers and test executable
+via temporary launchers. They compare public ofix reports, replay diffs
+on fresh projects and exercise drift in paths, lock, diagnostics, suite
+membership, results and candidate bytes. All tool substitutions and
+project mutations are confined to temporary directories.
