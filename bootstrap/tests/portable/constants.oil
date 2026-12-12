@@ -1,0 +1,14 @@
+const WORD: u64 = 4;
+const HEADER: u64 = WORD * 2;
+const LIMIT: u64[HEADER..=1024] = 256 * WORD;
+record Block(length: u64[HEADER..=LIMIT]);
+
+fn payload(block: Block) -> u64[0..=LIMIT - HEADER] {
+    block.length - HEADER
+}
+
+fn main() -> unit needs { stdout } {
+    print(payload(Block(HEADER)));
+    print(payload(Block(HEADER + WORD * 3)));
+    print(payload(Block(LIMIT)))
+}

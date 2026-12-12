@@ -1,0 +1,16 @@
+// Both references pass through the same receiver. Swapping them changes the result.
+fn main() -> unit needs { stdout } {
+    print(compose(increment, double, 20));
+    print(compose(double, increment, 20))
+}
+
+fn compose(first: fn(u64) -> u64, second: fn(u64) -> u64, value: u64) -> u64 {
+    apply(second, first(value))
+}
+
+fn apply(operation: fn(u64) -> u64, value: u64) -> u64 {
+    operation(value)
+}
+
+fn increment(n: u64) -> u64 { wrap_add(n, 1) }
+fn double(n: u64) -> u64 { wrap_add(n, n) }

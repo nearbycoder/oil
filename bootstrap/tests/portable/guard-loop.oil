@@ -1,0 +1,13 @@
+enum Step { Index(u64) }
+
+fn main() -> unit needs { stdout } {
+    for i in range(8) {
+        match Step.Index(i) {
+            Step.Index(n) if n == 4 { break }
+            Step.Index(n) if n != 0 { write(42 / n) }
+            Step.Index(n) { continue }
+        };
+        print(" accepted")
+    };
+    print("done")
+}

@@ -1,0 +1,32 @@
+// Each ">" starts a single evaluation. Only guards for the selected tag run.
+record Sample(value: u64, valid: bool);
+enum Reading { Data(Sample), Missing(bytes) }
+
+fn choose(reading: Reading) -> u64 needs { stdout } {
+    match observe(reading) {
+        Reading.Data(s) if test("A", !s.valid) { 0 }
+        Reading.Missing(reason) if test("B", len(reason) == 0) { 1 }
+        Reading.Data(s) if s.value > 0 && test("C", s.value < 10) { s.value }
+        Reading.Missing(reason) { len(reason) }
+        Reading.Data(s) { write("D"); s.value }
+    }
+}
+
+fn observe(reading: Reading) -> Reading needs { stdout } {
+    write(">");
+    reading
+}
+
+fn test(label: bytes, value: bool) -> bool needs { stdout } {
+    write(label);
+    value
+}
+
+fn main() -> unit needs { stdout } {
+    print(choose(Reading.Data(Sample(7, false))));
+    print(choose(Reading.Data(Sample(7, true))));
+    print(choose(Reading.Data(Sample(0, true))));
+    print(choose(Reading.Data(Sample(42, true))));
+    print(choose(Reading.Missing("")));
+    print(choose(Reading.Missing("offline")))
+}

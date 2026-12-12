@@ -9,7 +9,7 @@ bootstrap/tests/portable/verify.py --mac my-mac
 
 The Python 3.9+ runner uses the checked-in Oil seeds and builds the standalone
 Wasm and Windows generators from Oil. Every backend checks the following
-nine programs against fixed stdout bytes and a successful exit. The 29
+eleven programs against fixed stdout bytes and a successful exit. The 35
 shared negative cases must exit 2 with the expected diagnostic on stderr,
 empty stdout and no output file.
 
@@ -47,9 +47,17 @@ empty stdout and no output file.
   reading to one helper. It returns `result<bool, bytes>` for readings
   at each endpoint and just outside the band. A missing reading passes
   through `try` with its original error message.
+* [guards.oil](guards.oil) traces a single evaluation of an enum subject,
+  interleaved guards on record and bytes payloads, short-circuiting and
+  fallback selection. Rejections cover a missing fallback, a guard after
+  a fallback, a non-boolean predicate, an out-of-scope binding and
+  inconsistent branch types.
+* [guard-loop.oil](guard-loop.oil) uses a guarded arm to prove a divisor
+  nonzero. Other arms skip the current iteration or end the loop. A
+  negative case tries to reuse the divisor proof in a fallback.
 
 The Linux and Apple silicon seeds also reject a narrow enum payload and
-run three additional programs. Each has three related rejection checks.
+run seven additional programs. Each has three related rejection checks.
 
 * [readings.oil](readings.oil) recovers a cached reading from a record
   inside an error variant. A generic function forwards the result. Missing
@@ -65,6 +73,20 @@ run three additional programs. Each has three related rejection checks.
   an invalid kind. The checker rejects returning a loan inside a result,
   writing through a borrowed subslice and propagating a numeric error
   into a bytes error.
+* [field-guards.oil](field-guards.oil) narrows an immutable count in a
+  match guard and checks the updated record separately. Rejections cover
+  a replaced field, a different binding and an inclusive upper bound
+  that still permits an invalid increment.
+* [options.oil](options.oil) distinguishes absent values from a present
+  zero, false or empty string and preserves the largest u64. Rejections
+  cover ambiguous `none`, an incomplete match and a wrong payload type.
+* [constants.oil](constants.oil) computes field and return bounds from
+  earlier constants. Forward references, intermediate overflow and
+  calls in constant expressions must fail.
+* [callbacks.oil](callbacks.oil) composes two named functions in both
+  orders, invoking one directly through its parameter and forwarding
+  the other. Rejections cover effects, a wrong result type and a
+  restricted parameter.
 
 Linux uses QEMU for the other CPU when available. Set `QEMU_AARCH64`
 or `QEMU_X86_64` to an emulator path if it is outside PATH. Node runs
@@ -73,13 +95,21 @@ Set `WINE` to the Wine executable if needed. Without a runner, that
 target still builds and checks rejections, and prints `SKIP execution`.
 Wine results do not establish compatibility on Windows hardware.
 
+Linux also runs the Apple silicon seed and its output in the
+[ARM64 harness](../../targets/macos/verify_shared.py), using QEMU on
+x64. It validates each Mach-O signature, moves the instruction stream
+to a different base and adapts Darwin system calls to Linux. This
+exercises the PC-relative callback addresses in relocated code offline.
+Without ARM64 execution the runner builds the Linux cross-compiler and
+checks builds and rejections only.
+
 `--mac HOST` sends only the Apple silicon seed, the runner and the Oil
 fixtures to a trusted Mac over noninteractive SSH. The Mac compiles and
 runs the tests in a temporary directory with Python 3. Running the same
 command locally on an Apple silicon Mac tests only the native Mac target.
 
-Each Linux or macOS target runs 12 programs and checks 39 rejections.
-Windows and each Wasm mode run nine programs and check 29 rejections each.
-With QEMU, Node and Wine available, the default Linux run totals 51
-executions and 165 rejections. Adding `--mac` brings the totals to 63
-executions and 204 rejections.
+Each Linux or macOS run checks 18 programs and 57 rejections. Windows
+and each Wasm mode run 11 programs and check 35 rejections each. With
+QEMU, Node and Wine available the default Linux run totals 87 executions
+and 276 rejections, including the Linux-hosted ARM64 harness. Adding
+`--mac` verifies another 18 programs and 57 rejections on macOS itself.

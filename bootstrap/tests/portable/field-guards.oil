@@ -1,0 +1,20 @@
+record Batch(total: u64, count: u64);
+enum Input { Batch(Batch) }
+
+fn report(input: Input) -> unit needs { stdout } {
+    match input {
+        Input.Batch(b) if b.count > 0 {
+            print(b.total / b.count);
+            let prior = Batch(count: b.count - 1, ..b);
+            if prior.count != 0 { print(prior.total / prior.count) };
+            print(b.count)
+        }
+        Input.Batch(b) { print("empty") }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    report(Input.Batch(Batch(42, 3)));
+    report(Input.Batch(Batch(42, 1)));
+    report(Input.Batch(Batch(42, 0)))
+}

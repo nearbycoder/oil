@@ -1,0 +1,15 @@
+// A present zero, false or empty string must keep its presence tag.
+fn show(count: option<u64>, flag: option<bool>, text: option<bytes>) -> unit needs { stdout } {
+    match count { some(n) { print(n) } none { print("no count") } };
+    match flag {
+        some(value) { if value { print("on") } else { print("off") } }
+        none { print("no flag") }
+    };
+    match text { some(s) { print(len(s)) } none { print("no text") } }
+}
+
+fn main() -> unit needs { stdout } {
+    show(some(0), some(false), some(""));
+    show(none, none, none);
+    show(some(18446744073709551615), some(true), some("ready"))
+}

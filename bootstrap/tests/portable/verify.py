@@ -7,6 +7,7 @@ from pathlib import Path
 import platform
 import shutil
 import subprocess
+import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parent
@@ -23,6 +24,8 @@ GOOD = {
     "updates": (b"22 14 base visible 14 22\nvisible 7 11\n"
                 b"visible 3 4\n18 15 base hidden 5 6\n42 base 6\n"),
     "narrow": b"16711425\n4311678720\n16843009\n65535\n",
+    "guards": b">A0\n>AC7\n>AD0\n>ACD42\n>B1\n>B7\n",
+    "guard-loop": b"42 accepted\n21 accepted\n14 accepted\ndone\n",
 }
 BAD = {
     "division by zero": "fn f(x:u64)->u64{7/x}",
@@ -48,6 +51,18 @@ BAD = {
         "fn f()->unit{let x:result<bool,bytes>=ok(true);accept(x)}",
     "try error type mismatch":
         "fn f(x:result<slice,bytes>)->result<u64,bool>{let s=try x;ok(slice_len(s))}",
+    "missing match arm":
+        "enum E{N(u64)}fn f(e:E)->u64{match e{E.N(n) if true{n}}}",
+    "duplicate match arm":
+        "enum E{N(u64),B(bool)}fn f(e:E)->unit{match e{E.N(n){} E.N(n) if n>0{} E.B(b){}}}",
+    "expected bool":
+        "enum E{N(u64)}fn f(e:E)->u64{match e{E.N(n) if n{n} E.N(n){0}}}",
+    "unknown binding":
+        "enum E{N(u64)}fn f(e:E)->unit{match e{E.N(n) if n>0{} E.N(m) if n==0{} E.N(m){}}}",
+    "match branches have different types":
+        "enum E{N(u64)}fn f(e:E)->u64{match e{E.N(n) if n==0{false} E.N(n){n}}}",
+    "possible division by zero":
+        "enum E{N(u64)}fn f(e:E)->u64{match e{E.N(n) if n!=0{42/n} E.N(n){42/n}}}",
 }
 NARROW_BAD = [
     ("binding outside declared range", "fn f()->unit{let x:u8=256;}"),
@@ -61,11 +76,15 @@ NARROW_BAD = [
     ("invalid result payload type", "fn f()->result<u8,u64>{ok(0)}"),
     ("invalid result payload type", "fn f()->result<u64,u32>{err(0)}"),
 ]
-# These checks share the self-hosted compiler's generic and borrow rules.
+# These programs rely on features of the shared Linux and macOS compiler.
 SEED_GOOD = {
     "packet": b"255 42\ntruncated at 1\nbad kind 42\n",
     "generics": b"ready\n18446744073709551615\n3\n",
     "readings": b"0\naccepted\nskip 1\n2\naccepted\n2\naccepted\nend\n",
+    "field-guards": b"14\n21\n3\n42\n1\nempty\n",
+    "options": b"0\noff\n0\nno count\nno flag\nno text\n18446744073709551615\non\n5\n",
+    "constants": b"0\n12\n1016\n",
+    "callbacks": b"42\n41\n",
 }
 SEED_BAD = {
     "result payload type mismatch":
@@ -90,6 +109,28 @@ SEED_BAD = {
         "fn start(n:u64,s:bool)->result<u64,A>{err(A(n))}"
         "fn retry(b:B,s:bool)->result<u64,A>{ok(b.n)}"
         "fn plan()->unit{let p=recover(defer(start,1),retry);}",
+    "possible division by zero":
+        "record A(n:u64);fn f(a:A)->unit{if a.n>0{let x=1/A(n:0,..a).n;}}",
+    "possible underflow":
+        "record A(n:u64);fn f(a:A,b:A)->u64{if a.n>0{b.n-1}else{0}}",
+    "field outside declared range":
+        "record A(n:u64[0..=3]);fn f(a:A)->A{if a.n<=3{A(n:a.n+1,..a)}else{a}}",
+    "cannot infer option payload": "fn f()->unit{let n=none;}",
+    "missing match arm": "fn f(x:option<u64>)->unit{match x{some(n){}}}",
+    "option argument mismatch":
+        "fn take(x:option<u64>)->unit{}fn f()->unit{take(some(false))}",
+    "unknown constant": "const N:u64=M;const M:u64=1;",
+    "possible addition overflow": "const N:u64=(18446744073709551615+1)-1;",
+    "call in constant expression": "const N:u64=wrap_add(1,2);",
+    "callback must be pure":
+        "fn apply(op:fn(u64)->u64)->u64{op(1)}fn log(n:u64)->u64 needs{stdout}{print(n);n}"
+        "fn f()->u64{apply(log)}",
+    "callback type mismatch":
+        "fn apply(op:fn(u64)->u64)->u64{op(1)}fn flag(n:u64)->bool{n>0}"
+        "fn f()->u64{apply(flag)}",
+    "callback requires unrestricted parameters":
+        "fn apply(op:fn(u64)->u64)->u64{op(1)}fn div(n:u64[1..=9])->u64{42/n}"
+        "fn f()->u64{apply(div)}",
 }
 
 
@@ -109,31 +150,62 @@ def cases(label, wide=True, narrow=True):
     return programs, failures
 
 
-def exercise(tmp, label, builder, runner, *, wide=True, narrow=True, env=None, suffix=()):
+def exercise(tmp, label, builder, runner, *, wide=True, narrow=True, env=None, suffix=(),
+             harness=None):
+    def invoke(command, *, timeout=30, environment=None):
+        if harness is not None:
+            return harness(command)
+        return subprocess.run(command, env=environment, input=b"", capture_output=True,
+                              timeout=timeout)
+
     folder = tmp / label
     folder.mkdir()
     programs, failures = cases(label, wide, narrow)
     for name, expected in programs.items():
         image = folder / (name + (".exe" if label == "windows-x64" else ""))
-        subprocess.run([*builder, HERE / f"{name}.oil", "-o", image, *suffix],
-                       check=True, timeout=30)
+        built = invoke([*builder, HERE / f"{name}.oil", "-o", image, *suffix])
+        if built.returncode:
+            raise RuntimeError(f"{label} failed to build {name}: {built}")
         if not image.stat().st_size:
             raise ValueError(f"{label} produced an empty {name} image")
         if runner is not None:
-            result = subprocess.run([*runner, image], env=env, input=b"", capture_output=True,
-                                    timeout=60)
+            result = invoke([*runner, image], environment=env, timeout=60)
             if result.returncode or result.stdout != expected:
                 raise RuntimeError(f"{label} {name} expected {expected!r}, got {result}")
     for i, (reason, source) in enumerate(failures):
         bad, dest = folder / f"bad{i}.oil", folder / "invalid"
         bad.write_text(source + " fn main()->unit{}")
-        result = subprocess.run([*builder, bad, "-o", dest, *suffix], capture_output=True,
-                                timeout=30)
+        result = invoke([*builder, bad, "-o", dest, *suffix])
         if (result.returncode != 2 or result.stdout or reason.encode() not in result.stderr
                 or dest.exists()):
             raise RuntimeError(f"{label} should reject {source} for {reason}, got {result}")
     outcome = "executed" if runner is not None else "built (SKIP execution, no runner)"
     print(f"{label}: {len(programs)} {outcome}, {len(failures)} rejected", flush=True)
+
+
+def macos_on_linux(tmp, runner, narrow):
+    target = ROOT / "targets/macos"
+    if runner is None:
+        # Keep the builder and diagnostic checks even without an ARM64 CPU.
+        cross = tmp / "macos-cross"
+        subprocess.run([target / "rebuild.sh", cross], check=True, timeout=60)
+        exercise(tmp, "macos-arm64-cross", [cross / "oil-cross", "build"], None,
+                 narrow=narrow)
+        return
+
+    # Run both the checked-in Mach-O seed and its outputs. The existing
+    # harness checks signatures, relocates code and adapts Darwin syscalls.
+    sys.path.insert(0, str(target))
+    try:
+        from verify_shared import execute
+    finally:
+        sys.path.pop(0)
+
+    def run_macho(command):
+        return execute(tmp, runner, command[0].read_bytes(), args=command[1:])
+
+    exercise(tmp, "macos-arm64-linux-harness", [ROOT / "seeds/oil-macos-arm64", "build"],
+             [], narrow=narrow, harness=run_macho)
 
 
 def linux(tmp, wide, narrow=True):
@@ -148,6 +220,8 @@ def linux(tmp, wide, narrow=True):
     else:
         exercise(tmp, f"linux-{other}", [seed, "build"], None, narrow=narrow,
                  suffix=["--target", f"linux-{other}"])
+
+    macos_on_linux(tmp, [] if host == "arm64" else ([qemu] if qemu else None), narrow)
 
     def generator(name, files):
         sources = [ROOT / "targets" / name / f"{file}.oil" for file in files.split()]
