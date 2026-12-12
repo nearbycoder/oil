@@ -202,12 +202,17 @@ def verify(tmp, arch, runner):
          b'print(packed_copy(0,1,8));print(cell(0));print(packed_copy(33554432,33554432,0));'
          b'print(packed_set(33554431,255));print(packed_get(33554431))}', 0, (),
          b"506097522914230528\n8\n506097522914230528\n8\n506097522914230528\n0\n255\n255\n"),
+        (b'fn main()->unit needs{native,stdout}{print(packed_put_word(7,258));'
+         b'print(packed_get(7));print(packed_get(8));print(packed_word(7));'
+         b'print(packed_put_word(33554424,18446744073709551615));print(packed_get(33554431))}',
+         0, (), b"258\n2\n1\n258\n18446744073709551615\n255\n"),
         (b'fn main()->unit needs{stdout}{print(count_ones(18446744073709551615));'
          b'print(count_ones(0));print(count_ones(129));print(trailing_zeros(0));'
          b'print(leading_zeros(1))}', 0, (), b"64\n0\n2\n64\n63\n"),
     ]
     for call in ["packed_get(33554432)", "packed_set(33554432,0)", "packed_set(0,256)",
                  "packed_word(33554425)", "packed_copy(0,33554432,1)",
+                 "packed_put_word(33554425,1)", "packed_put_word(18446744073709551615,0)",
                  "packed_copy(18446744073709551615,0,2)", "packed_copy(0,0,18446744073709551615)"]:
         cases.append((f"fn main()->unit needs{{native}}{{let v={call};}}".encode(), 2))
     for call, status in [("packed_read(0,0)", 22), ("packed_read(33554431,2)", 22),

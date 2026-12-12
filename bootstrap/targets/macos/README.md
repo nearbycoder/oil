@@ -70,7 +70,7 @@ loops, folds and conditionals share the bootstrap language rules.
 | `packed_write` with interrupted and short writes retried | `native, stdout` |
 | `packed_find`, `packed_find2`, `packed_find_special`, `packed_find_pair` | `native` |
 | `packed_mask`, `packed_pair_mask`, `packed_count` | `native` |
-| `packed_get`, `packed_word`, `packed_set`, `packed_copy` | `native` |
+| `packed_get`, `packed_word`, `packed_put_word`, `packed_set`, `packed_copy` | `native` |
 | `cell`, `put_cell` with indices 0 through 4,194,303 | `native` |
 | `fault(message, value)` writes to stderr and exits with status 2 | `native` |
 | `process_exit` with the low eight bits of the status | `native` |

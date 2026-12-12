@@ -137,6 +137,9 @@ fn darwin_packed() -> unit needs { native, args, stdout } {
     let wide = builtin_type("packed_word", 1, 1, 1, pc());
     code("e00340f90240a0d2422000d11f0002eb68000054006b60f8c0035fd6");
     jump(cell(44), false);
+    let put_wide = builtin_type("packed_put_word", 11, 1, 1, pc());
+    code("e10b40f9e00340f90240a0d2422000d13f0002eb68000054006b21f8c0035fd6");
+    jump(cell(44), false);
     let store = builtin_type("packed_set", 11, 1, 1, pc());
     code("e10b40f9e00340f90240a0d23f0002eba20000541f0004f162000054006b2138c0035fd6");
     jump(cell(44), false);
