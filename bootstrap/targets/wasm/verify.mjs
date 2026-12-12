@@ -39,6 +39,11 @@ import { join } from "node:path";
 
 const [tmp, host, ...guest] = process.argv.slice(2);
 const runners = [[host], ...(guest.length ? [guest] : [])];
+// Give emulated compiler processes a separate, bounded wall clock budget
+// on busy builders. The native compiler and Wasm execution keep their limits.
+const guestTimeout = Number(process.env.OIL_WASM_GUEST_TIMEOUT_MS ?? 15000);
+assert(Number.isSafeInteger(guestTimeout) && guestTimeout >= 1 && guestTimeout <= 120000,
+  "OIL_WASM_GUEST_TIMEOUT_MS must be an integer from 1 through 120000");
 const mask = (1n << 64n) - 1n;
 const u64 = (n) => BigInt.asUintN(64, n);
 let modules = 0;
@@ -48,7 +53,7 @@ function run([program, ...prefix], input, args = [], status = 0) {
   const r = spawnSync(program, [...prefix, ...args], {
     input,
     env: { PATH: "", LD_LIBRARY_PATH: process.env.LD_LIBRARY_PATH ?? "" },
-    timeout: 15000,
+    timeout: prefix.length ? guestTimeout : 15000,
   });
   if (r.error) throw r.error;
   assert.equal(r.status, status, r.stderr.toString() || r.signal);

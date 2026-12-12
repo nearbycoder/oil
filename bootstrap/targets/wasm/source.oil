@@ -113,9 +113,13 @@ fn located(reason: bytes, offset: u64) -> bytes needs { native } {
     location_field(cell(103));
     location_field(cell(102));
     let start = sub(cell(105), 6);
-    let prefix = bytes_to_cells("input ", start, 6);
-    match bytes_to_cells(reason, 201, 256) {
-        ok(n) { bytes_from_cells(start, sub(add(201, n), start)) }
+    match bytes_to_cells("input ", start, 6) {
+        ok(written) {
+            match bytes_to_cells(reason, 201, 256) {
+                ok(n) { bytes_from_cells(start, sub(add(201, n), start)) }
+                err(code) { reason }
+            }
+        }
         err(code) { reason }
     }
 }

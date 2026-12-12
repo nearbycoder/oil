@@ -12,6 +12,10 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 seed=$seeds/oil-$host
 sources=(source.oil binary.oil compile.oil)
+"$seed" check --must-use --strict-borrows "${sources[@]}"
+if [[ -n $emulator ]]; then
+    "$emulator" "$seeds/oil-$guest" check --must-use --strict-borrows "${sources[@]}"
+fi
 for target in "$host" "$guest"; do
     "$seed" build "${sources[@]}" -o "$tmp/$target" --target "$target"
     if [[ -n $emulator ]]; then

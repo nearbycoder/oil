@@ -124,7 +124,7 @@ def differences():
     yield probe("fields", "let p=Pair(a,b);if p.x>p.y{p.x@-p.y}else{0}", pe_only, prefix=PAIR)
     yield probe("mixed-else", "let p=Pair(a,b);if b>p.x{0}else{p.x@-b}", pe_only, prefix=PAIR)
     yield probe("strict-divisor", "if a<=b{0}else{42@/(a-b)}",
-                dict.fromkeys(("wasm", "wasm-runtime"), ZERO), b"6\n0\n0\n")
+                {}, b"6\n0\n0\n")
     yield probe("decrement-first", "if a>b{a@-1-b}else{0}",
                 {"native": UNDERFLOW, "pe": UNDERFLOW}, b"6\n0\n0\n")
     yield probe("match", "match N.V(a){N.V(n) if n>b{n@-b} _{0}}",

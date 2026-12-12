@@ -39,7 +39,7 @@ on the physical host. Wine does not verify execution on Windows hardware.
   offset, and no image. Native and PE `check` must agree with `build`.
   Wasm calls underflow `possible subtraction underflow`. Native and PE
   use `possible underflow`. PE also reports file, line and column.
-* Nine small programs pin current differences. Each accepting compiler
+* Nine small programs track eight differences and one shared proof. Each accepting compiler
   must produce the expected stdout and exit zero. A change in acceptance
   or diagnostic location fails the test. In the generated cases `@` marks
   the expected byte and `~` marks a target-specific alternative.
@@ -48,7 +48,7 @@ on the physical host. Wine does not verify execution on Windows hardware.
 | --- | --- | --- | --- | --- |
 | `p.x - p.y` under `p.x > p.y` | Reject | Reject | Reject | Run |
 | `p.x - b` in the else arm of `b > p.x` | Reject | Reject | Reject | Run |
-| `42 / (a - b)` in the else arm of `a <= b` | Run | Reject | Reject | Run |
+| `42 / (a - b)` in the else arm of `a <= b` | Run | Run | Run | Run |
 | `a - 1 - b` under `a > b` | Reject | Run | Run | Reject |
 | Guarded enum payload minus a local | Reject | Run | Run | Run |
 | Guarded fold accumulator minus a local | Reject | Run | Run | Run |
@@ -64,6 +64,6 @@ positive upper bound in that arm. [Wasm](../../targets/wasm/compile.oil)
 accepts the order proof and saturates both inferred bounds at zero.
 These cases exercise the reachable else arm at runtime.
 
-A complete two-host run compares all 36 images byte for byte across
-hosts, executes 62 programs and checks 568 rejected builds. The counts
+A complete two-host run compares all 38 images byte for byte across
+hosts, executes 66 programs and checks 564 rejected builds. The counts
 include both Linux targets and both Wasm modes.

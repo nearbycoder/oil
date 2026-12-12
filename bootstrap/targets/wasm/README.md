@@ -964,6 +964,10 @@ set `QEMU_X86_64` for the reverse. The suite compares both builds of
 each generator, checks emitted bytes and diagnostics across both CPUs,
 validates modules with the host WebAssembly engine, and compares exported
 calls with the same functions compiled to a native Oil executable.
+If a heavily loaded machine times out during emulated compilation, set
+`OIL_WASM_GUEST_TIMEOUT_MS=60000` for the compiler comparison. This
+changes the per-process timeout for the emulated compiler only. The
+default is 15,000 ms and the maximum is 120,000 ms.
 It also covers [both result ABIs](verify-wide.mjs),
 [scalar options and shared native fixtures](verify-options.mjs),
 [all 16 scalar result pairs and shared rejection cases](verify-typed.mjs),
