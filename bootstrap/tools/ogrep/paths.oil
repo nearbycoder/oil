@@ -167,6 +167,55 @@ fn path_any_directory(start: u64, n: u64) -> unit needs { native } {
     };
 }
 
+// The first closing bracket after an optional inversion is a member.
+// Return the offset just past the class or zero for an invalid range.
+fn path_class_end(first: u64, limit: u64) -> u64 needs { native } {
+    if first >= limit { 0 } else {
+        let inverse = cell(first) == 33 || cell(first) == 94;
+        let start = if inverse { wrap_add(first, 1) } else { first };
+        path_set(2600015, start);
+        while cell(2600015) < limit && (cell(2600015) == start || cell(cell(2600015)) != 93) {
+            let pos = cell(2600015);
+            let high = wrap_add(pos, 2);
+            if high < limit && cell(wrap_add(pos, 1)) == 45 && cell(high) != 93 {
+                if cell(pos) > cell(high) { path_set(2600015, limit) } else {
+                    path_set(2600015, wrap_add(high, 1))
+                }
+            } else { path_next(2600015) }
+        };
+        if cell(2600015) == limit { 0 } else { wrap_add(cell(2600015), 1) }
+    }
+}
+
+fn path_class(first: u64, end: u64, b: u64, insensitive: bool) -> bool needs { native } {
+    let inverse = cell(first) == 33 || cell(first) == 94;
+    let folded = if insensitive && (b & 223) >= 65 && (b & 223) <= 90 { b ^ 32 } else { b };
+    path_set(2600015, if inverse { wrap_add(first, 1) } else { first });
+    path_set(2600016, 0);
+    while cell(2600015) < end && cell(2600016) == 0 {
+        let pos = cell(2600015);
+        let lo = cell(pos);
+        let range_end = wrap_add(pos, 2);
+        let paired = range_end < end && cell(wrap_add(pos, 1)) == 45;
+        let hi = if paired { cell(range_end) } else { lo };
+        if (lo <= b && b <= hi) || (lo <= folded && folded <= hi) { path_set(2600016, 1) };
+        path_set(2600015, wrap_add(if paired { range_end } else { pos }, 1))
+    };
+    (cell(2600016) != 0) != inverse
+}
+
+fn path_valid(pattern: u64, size: u64) -> bool needs { native } {
+    let limit = wrap_add(pattern, size);
+    path_set(2600017, pattern);
+    while cell(2600017) != 0 && cell(2600017) < limit {
+        let c = cell(cell(2600017));
+        path_next(2600017);
+        if c == 92 { path_next(2600017) };
+        if c == 91 { path_set(2600017, path_class_end(cell(2600017), limit)) }
+    };
+    cell(2600017) == limit
+}
+
 fn path_match(start: u64, n: u64, pattern: u64, size: u64, insensitive: bool) -> bool needs { native } {
     path_set(2606000, 1);
     for i in range(n) { path_set(wrap_add(2606001, i), 0) };
@@ -193,10 +242,17 @@ fn path_match(start: u64, n: u64, pattern: u64, size: u64, insensitive: bool) ->
             let escaped = c == 92 && cell(2600012) < limit;
             let token = if escaped { cell(cell(2600012)) } else { c };
             if escaped { path_next(2600012) };
+            let first = cell(2600012);
+            let end = if c == 91 { path_class_end(first, limit) } else { 0 };
+            if end != 0 { path_set(2600012, end) };
             for i in range(n) {
                 let index = wrap_sub(wrap_sub(n, i), 1);
                 let b = cell(wrap_add(start, index));
-                let same = if c == 63 { b != 47 } else { path_byte(b, insensitive) == path_byte(token, insensitive) };
+                let same = if end != 0 {
+                    path_class(first, wrap_sub(end, 1), b, insensitive)
+                } else {
+                    if c == 63 { b != 47 } else { path_byte(b, insensitive) == path_byte(token, insensitive) }
+                };
                 path_set(wrap_add(2606001, index), if same { cell(wrap_add(2606000, index)) } else { 0 })
             };
             path_set(2606000, 0)
@@ -244,6 +300,7 @@ fn path_glob(pattern: bytes, insensitive: bool) -> unit needs { native } {
     for i in range(size) {
         path_set(wrap_add(wrap_add(base, 2), i), byte_or(pattern, wrap_add(first, i), 0))
     };
+    if !path_valid(wrap_add(base, 2), size) { process_exit(2) };
     path_set(2600010, wrap_add(offset, wrap_add(size, 2)));
     if !excluded { path_set(2600011, 1) }
 }
