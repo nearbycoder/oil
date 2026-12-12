@@ -665,6 +665,8 @@ impl Context<'_> {
                 }
                 let (x, y) = self.numbers(a, l.at)?;
                 let (u, v) = self.numbers(b, r.at)?;
+                let singletons = x == y && u == v;
+                let exact = |n| Num(n, n);
                 let overflow = || {
                     Error::new(at,"E040",format!("cannot prove that {a} {op} {b} fits u64"))
                     .hint("Narrow the inputs with a guard or select an explicit wrap_ or sat_ operation.")
@@ -687,6 +689,12 @@ impl Context<'_> {
                             .hint("Guard the divisor with 'if d != 0'."));
                     }
                     "/" => Num(x / v, y / u),
+                    // The arithmetic bounds above already agree for singletons.
+                    // Remainder and bitwise operations otherwise lose precision.
+                    "%" if singletons => exact(x % u),
+                    "&" if singletons => exact(x & u),
+                    "|" if singletons => exact(x | u),
+                    "^" if singletons => exact(x ^ u),
                     "%" if y < u => a,
                     "%" => Num(0, y.min(v - 1)),
                     "&" => Num(0, y.min(v)),
