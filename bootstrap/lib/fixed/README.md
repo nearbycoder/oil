@@ -238,3 +238,12 @@ The functions divide exact two-word determinants before rounding.
 Error 3 means a singular transform. Error 2 means the requested local
 coordinate cannot be represented. If the forward mapping rounded the
 screen point, that rounding can still affect the inverse.
+
+## Paths and intersections
+
+Use [geometry.oil](geometry.oil) to project a pointer or a game object
+onto a straight path. `fixed_line_progress(ax, ay, bx, by, x, y)` returns
+the signed fraction along the infinite line from A to B.
+`fixed_segment_progress` with the same arguments clips that fraction
+to [0, 1] before checking for overflow. It is suitable for a diagonal
+slider or a bounded rail. Coincident endpoints return error 3.

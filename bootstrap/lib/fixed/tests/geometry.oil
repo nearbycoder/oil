@@ -78,5 +78,9 @@ fn main() -> unit needs { args, stdout } {
             probe_emit(fixed_inverse_x(a, b, c, d, e, f, g, h));
             probe_emit(fixed_inverse_y(a, b, c, d, e, f, g, h))
         };
+        if equal(group, "projection") {
+            probe_emit(fixed_line_progress(a, b, c, d, e, f));
+            probe_emit(fixed_segment_progress(a, b, c, d, e, f))
+        };
     }
 }

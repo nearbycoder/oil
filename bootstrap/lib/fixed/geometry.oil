@@ -289,3 +289,42 @@ export fn fixed_inverse_x(a: u64, b: u64, c: u64, d: u64, tx: u64, ty: u64, x: u
 export fn fixed_inverse_y(a: u64, b: u64, c: u64, d: u64, tx: u64, ty: u64, x: u64, y: u64) -> result {
     fixed_inverse_x(b, a, d, c, tx, ty, x, y)
 }
+
+// Dot products in ticks squared retain precision for subpixel segments.
+fn fixed_project(ax: u64, ay: u64, bx: u64, by: u64, x: u64, y: u64, clamp: bool) -> result {
+    let endpoints = fixed_valid(ax) && fixed_valid(ay) && fixed_valid(bx) && fixed_valid(by);
+    if !endpoints || !fixed_valid(x) || !fixed_valid(y) {
+        err(1)
+    } else {
+        let dx = wrap_sub(bx, ax);
+        let dy = wrap_sub(by, ay);
+        let px = wrap_sub(x, ax);
+        let py = wrap_sub(y, ay);
+        let reverse = wrap_sub(0, dy);
+        let nh = fixed_difference_product(dx, px, reverse, py, true);
+        let nl = fixed_difference_product(dx, px, reverse, py, false);
+        let dh = fixed_difference_product(dx, dx, reverse, dy, true);
+        let dl = fixed_difference_product(dx, dx, reverse, dy, false);
+        if dh == 0 && dl == 0 {
+            err(3)
+        } else {
+            if clamp && nh > 9223372036854775807 {
+                fixed_from_ticks(false, 0)
+            } else {
+                if clamp && fixed_le_words(dh, dl, nh, nl) {
+                    fixed_from_ticks(false, 1000000)
+                } else {
+                    fixed_det_ratio(nh, nl, dh, dl)
+                }
+            }
+        }
+    }
+}
+
+export fn fixed_line_progress(ax: u64, ay: u64, bx: u64, by: u64, x: u64, y: u64) -> result {
+    fixed_project(ax, ay, bx, by, x, y, false)
+}
+
+export fn fixed_segment_progress(ax: u64, ay: u64, bx: u64, by: u64, x: u64, y: u64) -> result {
+    fixed_project(ax, ay, bx, by, x, y, true)
+}

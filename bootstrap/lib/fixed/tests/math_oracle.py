@@ -382,6 +382,27 @@ def inverse():
         yield inputs, {"x": cx, "y": cy}
 
 
+def projection():
+    rng = Random(7120)
+    samples = [(*v, rng.randint(0, 2*Z), rng.randint(0, 2*Z))
+               for v in vector_inputs()]
+    for x in EDGE:
+        samples.extend([(Z, Z, Z+1, Z, x, Z), (Z, Z, Z+1, Z, Z, x),
+                        (0, 2*Z, 2*Z, 0, x, x), (Z, Z, Z, Z, x, x)])
+    for ax, ay, bx, by, x, y in samples:
+        inputs = (ax, ay, bx, by, x, y)
+        if not valid(*inputs):
+            line = segment = "e1"
+        elif (ax, ay) == (bx, by):
+            line = segment = "e3"
+        else:
+            dx, dy = bx-ax, by-ay
+            weight = Fraction((x-ax)*dx+(y-ay)*dy, dx*dx+dy*dy)
+            line = encoded(weight)
+            segment = encoded(max(0, min(1, weight)))
+        yield inputs, {"line": line, "segment": segment}
+
+
 if __name__ == "__main__":
     groups = {"root": roots}
     groups["lengths"] = lengths
@@ -397,5 +418,6 @@ if __name__ == "__main__":
     groups["headings"] = headings
     groups["rotation"] = rotation
     groups["inverse"] = inverse
+    groups["projection"] = projection
     count = sum(verify(sys.argv[1:], name, list(cases())) for name, cases in groups.items())
     print(f"{count} geometry and motion comparisons passed for {Path(sys.argv[-1]).name}")
