@@ -1,5 +1,6 @@
 """Mutate temporary copies of the real layout sources and measure actual emitters."""
 import json
+import os
 from pathlib import Path
 import platform
 import shutil
@@ -34,11 +35,13 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(linux["module delimiters"].end, linux["ELF"].start)
         for target, areas in tables.items():
             for name, first, end in [
-                ("current slice span", 1718794, 1718795),
+                ("field loan pairs", 549536, 549664),
+                ("current loan fact", 1718794, 1718795),
                 ("live loan count", 1718795, 1718796),
                 ("decoded literal length", 1718796, 1718797),
-                ("local slice spans", 1719744, 1719808),
+                ("local facts", 1719744, 1719808),
                 ("loan spans", 1719808, 1719872),
+                ("call loans", 1927200, 1928736),
             ]:
                 area = areas[name]
                 self.assertEqual((area.start, area.end), (first * CELL, end * CELL), (target, name))
@@ -95,6 +98,9 @@ class LayoutTests(unittest.TestCase):
             file.write_text(original.replace("1719808", "1719936"))
             linux = check(root)[0].regions
             self.assertEqual(linux["loan spans"].end, linux["locals"].start)
+            file.write_text(original.replace("549536", "549873"))
+            linux = check(root)[0].regions
+            self.assertEqual(linux["field loan pairs"].end, linux["tokens and trailing map rows"].start)
             file.write_text(original)
 
             def mutate(path, before, after, error):
@@ -138,11 +144,11 @@ class LayoutTests(unittest.TestCase):
             mutate(oil, "1990000", "1999488", "callback delimiter stack.*outside scratch")
             mutate(oil, "1994000", "1993512", "callback accumulator stack.*overlaps callback index")
             mutate(oil, "getn(1719680, slot)", "getn(1719681, slot)", "read_outcome")
-            mutate(oil, "1718794", "1718793", "current slice span.*overlaps last local read frame")
-            mutate(oil, "1718795", "1718794", "live loan count.*overlaps current slice span")
+            mutate(oil, "1718794", "1718793", "current loan fact.*overlaps last local read frame")
+            mutate(oil, "1718795", "1718794", "live loan count.*overlaps current loan fact")
             mutate(oil, "1718796", "1718800", "decoded literal length.*overlaps must-use state")
-            mutate(oil, "1719744", "1719743", "local slice spans.*overlaps false exclusions")
-            mutate(oil, "1719808", "1719807", "loan spans.*overlaps local slice spans")
+            mutate(oil, "1719744", "1719743", "local facts.*overlaps false exclusions")
+            mutate(oil, "1719808", "1719807", "loan spans.*overlaps local facts")
             mutate(oil, "1719808", "1719937", "locals.*overlaps loan spans")
             mutate(oil, "put(1719744, index, 0)", "put(1719744, slot, 0)", "bind: expected")
             mutate(oil, "sub(v, variable(0)) / 7", "sub(v, variable(0)) / 6", "read_name: expected")
@@ -165,6 +171,45 @@ class LayoutTests(unittest.TestCase):
             mutate(oil, "set(1718796, sub(", "set(1718797, sub(", "byte_extent: expected")
             mutate(oil, "slot, byte_extent(start)", "index, byte_extent(start)", "statements: expected")
             mutate(oil, "wrap_sub(byte_extent(", "wrap_add(byte_extent(", "span_operand: expected")
+            mutate(oil, "549536", "549535", "field loan pairs.*overlaps field bounds")
+            mutate(oil, "549536", "549874", "tokens.*overlaps field loan pairs")
+            mutate(oil, "549536, mul(slot, 2)", "549536, mul(slot, 1)", "bind_fields: expected")
+            mutate(oil, "type_width(t)) > 64", "type_width(t)) > 65", "local origin mask")
+            mutate(oil, "reserve_slots(sub(type_width(t), 1))", "reserve_slots(sub(type_width(t), 2))",
+                   "reserve_fields: expected")
+            mutate(oil, "origin_bit(add(slot, i))", "origin_bit(slot)", "bind_fields: expected")
+            mutate(oil, "add(dest, mul(i, 2))", "add(dest, mul(i, 3))", "bind_fields: expected")
+            mutate(oil, "put(p, 1, if join", "put(p, 2, if join", "copy_field_loans: expected")
+            mutate(oil, "getn(row, mul(i, 2))", "getn(row, i)", "field_origins: expected")
+            mutate(oil, "getn(row, mul(j, 2))", "getn(row, mul(j, 3))", "field_fact: expected")
+            mutate(oil, "getn(p, 1) | if alias", "getn(p, 2) | if alias", "field_fact: expected")
+            mutate(oil, "field_fact(t, i) & 9223372036854775807", "field_fact(t, i)", "project_field: expected")
+            mutate(oil, "if alias { put(p, 1,", "if alias { put(p, 2,", "bind_fields: expected")
+            mutate(oil, "loan_product(t) { put(1719744, index", "loan_product(t) { put(1719744, slot",
+                   "bind: expected")
+            mutate(oil, "loan_product(ty) {", "loan_product(t) {", "read_name: expected")
+            mutate(oil, "put(1719744, slot, dest)", "put(1719744, slot, cell(1718794))", "bind_fields: expected")
+            mutate(oil, "bind_fields(slot)", "bind_fields(cell(7))", "statements: expected")
+            mutate(oil, "slot, payload_loan(fact, ty)", "add(slot, 1), payload_loan(fact, ty)", "match_arm: expected")
+            mutate(oil, "&& (ty == 6 || is_enum(ty))", "", "match_arm: expected")
+            mutate(oil, "cell(9) == 9) && cell(1718794)", "cell(9) == 9) && f(6) == 0 && cell(1718794)",
+                   "statements: expected")
+            mutate(oil, "288230376151711743", "288230376151711744", "tagged_loan: expected")
+            mutate(oil, "loan_tag(fact) / 4", "loan_tag(fact) / 2", "payload_loan: expected")
+            mutate(oil, "put(loans, 2, 0)", "put(loans, 3, 0)", "begin_call: expected")
+            mutate(oil, "if n < cell(wrap_add(record_type, 1))", "if n <= cell(wrap_add(record_type, 1))",
+                   "argument_expr: expected")
+            mutate(oil, "f(10) & 7", "f(10) & 15", "constructor_argument: expected")
+            mutate(oil, "add(argument_origins(), mul(i, 2))", "add(argument_origins(), mul(i, 3))",
+                   "constructor_argument: expected")
+            mutate(oil, "put(dest, 1, if cell(9)", "put(dest, 2, if cell(9)", "constructor_argument: expected")
+            mutate(oil, "copy_field_loans(argument_origins(), f(9)", "copy_field_loans(call_loans(), f(9)",
+                   "record_update: expected")
+            for join, fn in [("false", "save_bounds"), ("true", "merge_bounds")]:
+                mutate(oil, f"copy_field_loans(argument_origins(), 0, {join})",
+                       f"copy_field_loans(arm_path(), 0, {join})", f"{fn}: expected")
+            mutate(oil, "put(call_loans(), 1, cell(1718794))", "put(call_loans(), 3, cell(1718794))",
+                   "match_step: expected")
             mutate(oil, "1970000", "1967383", "callback bits.*overlaps callback masks")
             mutate(oil, "getn(1970000, t / 64)", "getn(1970001, t / 64)", "call_dependency")
             mutate(oil, "parent >= 1729192", "parent >= 1729208", "arm paths.*overlaps call loans")
@@ -186,6 +231,7 @@ class LayoutTests(unittest.TestCase):
             mutate(stream, "clear_slots(1994000, 513)", "clear_slots(1994000, 512)", "clear_request")
             mutate(stream, "clear_slots(1719616, 128)", "clear_slots(1719616, 127)", "clear_request")
             mutate(stream, "clear_slots(1719616, 128)", "clear_slots(1719616, 129)", "clear_request")
+            mutate(stream, "clear_slots(548512, 1024)", "clear_slots(548512, 1025)", "clear_request")
             mutate(stream, "clear_slots(1718790, 4)", "clear_slots(1718790, 2)", "clear_request")
             mutate(stream, "clear_slots(1718790, 4)", "clear_slots(1718790, 5)", "clear_request")
             mutate(stream, "set(117, 1)", "set(117, 1); set(1718784, 1)", "review strict scratch reuse")
@@ -240,26 +286,83 @@ class LayoutTests(unittest.TestCase):
                      "runtime probes require a Linux seed host")
 class EmitterTests(unittest.TestCase):
     def check_spans(self, d, run):
+        # Mirror the guarded dumps in linux.oil. Untouched entries retain
+        # the marker, including anonymous slots in a multiword binding.
+        def probe(source, strict, local, *, length=42, loans=(), fields=(), last_call=(), caller=()):
+            mode = "strict-spans" if strict else "ordinary-spans"
+            proc = run(d / "linux", mode, source=source.encode())
+            expected = [0, length, 42, *local, *loans, *([42] * (64 - len(loans))), 42,
+                        42, *fields, *([42] * (128 - len(fields))), 42,
+                        42, *last_call, *([42] * (3 - len(last_call))), 42,
+                        42, *caller, *([42] * (32 - len(caller))), 42]
+            self.assertEqual(list(map(int, proc.stdout.split())), expected, (mode, source[-80:]))
+
         main = "fn main()->unit needs{native,stdout}{"
         full = "".join(f"borrow v{i}=packed_slice({i},1);" for i in range(64))
-        source = (main + full + 'print("a\\n")}').encode()
+        source = main + full + 'print("a\\n")}'
         rows = [(i << 32) | 1 for i in range(64)]
-        for mode, length, local, loans in [
-            ("ordinary-spans", 42, [0] * 64, [42] * 64),
-            ("strict-spans", 2, rows, rows),
-        ]:
-            probe = run(d / "linux", mode, source=source)
-            self.assertEqual(list(map(int, probe.stdout.split())), [0, length, 42, *local, *loans, 42], mode)
+        probe(source, False, [0] * 64)
+        probe(source, True, rows, length=2, loans=rows)
 
         # Initialize every bytes slot before any loan. An empty literal has
         # encoded length one. The adjacent loan stack must remain untouched.
         aliases = 'let b0:bytes="";let b1="a\\n";' + "".join(
             f"let b{i}=((b{i-2}));" for i in range(2, 64))
-        for mode, length, expected in [("strict-spans", 2, [1, 3] * 32),
-                                        ("ordinary-spans", 42, [0] * 64)]:
-            probe = run(d / "linux", mode, source=(main + aliases + "}").encode())
-            self.assertEqual(list(map(int, probe.stdout.split())),
-                             [0, length, 42, *expected, *([42] * 64), 42], mode)
+        probe(main + aliases + "}", False, [0] * 64)
+        probe(main + aliases + "}", True, [1, 3] * 32, length=2)
+
+        # Eight records fill all 128 cells. The final origin is bit 63
+        # of an origin word, independent of the shared flag in a span word.
+        row = "record Row<T>(a:T,b:T,c:T,d:T,e:T,f:T,g:T,h:T);"
+        wide = ""
+        local = [42] * 64
+        pairs = []
+        for start in range(0, 64, 8):
+            values = ",".join(f"packed_slice({i},1)" for i in range(start, start + 8))
+            wide += f"let r{start}=Row({values});"
+            local[start] = 549536 + start * 2
+            for i in range(start, start + 8):
+                pairs.extend([1 << i, rows[i]])
+        probe(row + main + wide + "}", False, [42] * 64)
+        probe(row + main + wide + "}", True, local, fields=pairs)
+
+        # With 508 groups the constructor runs in frame 511, its final
+        # operand in 512. A separate nullary call can itself use frame 512.
+        inputs = "".join(f"let s{i}=packed_slice({i},1);" for i in range(8))
+        labels = ",".join(f"{key}:s{i}" for i, key in reversed(list(enumerate("abcdefgh"))))
+        deep = inputs + "let value=" + "(" * 508 + f"Row({labels})" + ")" * 508 + ";"
+        idle = "fn idle()->unit{}"
+        source = row + idle + main + deep + "(" * 509 + "idle()" + ")" * 509 + "}"
+        probe(source, False, [0] * 8 + [42] * 56)
+        probe(source, True, rows[:8] + [549552] + [42] * 55, fields=[42] * 16 + pairs[:16],
+              last_call=[0] * 3, caller=pairs[:16])
+
+        # The eighth variant nested inside err uses all six tag bits.
+        # Unpack into slots 61 and 63 with the highest valid byte start.
+        event = "enum Event{A(u64),B(u64),C(u64),D(u64),E(u64),F(u64),G(u64),H(slice)}"
+        tagged = (f"let r:result<u64,Event>=err(Event.H(packed_slice({WORKSPACE - 1},1)));"
+                  "let absent:option<bytes>=none;let present=some(false);" +
+                  "".join(f"let b{i}=true;" for i in range(54)) +
+                  "match r{ok(n){} err(e){match e{Event.H(s){print(slice_len(s))} _{}}}}")
+        tag = 1 << 58
+        end = ((WORKSPACE - 1) << 32) | 1
+        probe(event + main + tagged + "}", False, [42] * 63 + [0])
+        probe(event + main + tagged + "}", True,
+              [34 * tag | end, 42, 42, 2 * tag, 42, tag, 42] + [tag] * 54 + [8 * tag | end, 42, end])
+
+        # The two-word option uses one logical field. Both views of s
+        # outlive its slot and share a new bit, with distinct exact spans.
+        mixed = "record Mixed<T>(pad:option<u64>,left:T,right:T);"
+        escaped = ("let pair=if true {let s=packed_slice(20,4);"
+                   "Mixed(right:subslice(s,2,2),pad:some(42),left:subslice(s,0,2))}"
+                   "else {Mixed(none,packed_slice(50,1),packed_slice(60,1))};"
+                   "let copy=Mixed(left:packed_slice(10,1),..pair);"
+                   "let picked=copy.right;borrow loan=picked;")
+        left, right = (20 << 32) | 2, (22 << 32) | 2
+        adjacent = mixed + main + escaped + "print(packed_set(24,1))}"
+        probe(adjacent, False, [0] + [42] * 7 + [0, 0] + [42] * 54)
+        probe(adjacent, True, [549536, 42, 42, 42, 549544, 42, 42, 42, right, right] + [42] * 54,
+              fields=[42, 42, 2, left, 2, right, 42, 42, 42, 42, 32, rows[10], 2, right], loans=[right])
 
         # A sibling can write the retired inner span while the outer
         # loan remains live. Nested calls must preserve the first arm.
@@ -278,10 +381,23 @@ class EmitterTests(unittest.TestCase):
 
         overlap = "write overlaps borrowed slice"
         path = d / "spans.oil"
-        for body, error in [
+        via_try = ("fn via_try()->result needs{native}{let r:result<slice,u64>=ok(packed_slice(7,1));"
+                   "let v=try r;borrow a=v;ok(packed_set(7,1))}fn main()->unit{}")
+        limit = "too many local slots (limit 64)"
+        cases = [
+            (adjacent, None, None),
+            (mixed + main + escaped + "print(packed_set(23,1))}", None, overlap),
+            (mixed + main + escaped + "let _discard_n=slice_put(pair.left,0,1);}",
+             None, "cannot write to slice while borrowed"),
+            (via_try, None, overlap),
+            (row + main + "let extra=0;" + wide + "}", limit, limit),
+            (row + main + inputs + "let r=Row(" + "s0," * 8 + "s7);}",
+             "too many record fields", "too many record fields"),
+        ]
+        for body, strict in [
             (full + "print(packed_set(64,1))", None),
             (full + "print(packed_set(63,1))", overlap),
-            (full + "borrow extra=packed_slice(64,1);", "too many local slots (limit 64)"),
+            (full + "borrow extra=packed_slice(64,1);", limit),
             (nested(508), overlap),
             (nested(509), "nesting limit"),
             (siblings + "print(packed_set(80,1))", overlap),
@@ -289,17 +405,28 @@ class EmitterTests(unittest.TestCase):
             (literal_write(8), overlap),
             (literal_write(16), None),
         ]:
-            path.write_text(main + body + "}")
-            for compiler in ("stage", "darwin"):
-                with self.subTest(compiler=compiler, body=body[-80:], expected=error):
-                    proc = run(d / compiler, "check", "--json", "--strict-borrows", "--must-use", path,
-                               status=2 if error else 0)
-                    report = json.loads(proc.stdout)
-                    self.assertEqual([issue["message"] for issue in report["diagnostics"]], [error] if error else [])
-        print("Verified 64 loan rows, ordinary reuse, nested frames and Linux/Darwin decoded lengths")
+            cases.append((main + body + "}", None if strict == overlap else strict, strict))
+        for program, ordinary, strict in cases:
+            path.write_text(program)
+            for flags, error in [((), ordinary), (("--strict-borrows",), strict)]:
+                for compiler in ("stage", "darwin"):
+                    with self.subTest(compiler=compiler, flags=flags, body=program[-80:], expected=error):
+                        proc = run(d / compiler, "check", "--json", "--must-use", *flags, path,
+                                   status=2 if error else 0)
+                        issues = json.loads(proc.stdout)["diagnostics"]
+                        self.assertEqual([issue["message"] for issue in issues], [error] if error else [])
+
+        print("Verified 64 loan slots and field pairs, tagged payloads, caller rows, try and decoded lengths")
 
     def test_measured_sizes(self):
         host = {"x86_64": "x64", "aarch64": "arm64"}[platform.machine()]
+        guest, key = ("arm64", "QEMU_AARCH64") if host == "x64" else ("x64", "QEMU_X86_64")
+        self.measure(host, [])
+        if os.environ.get(key):
+            self.measure(guest, [os.environ[key]])
+
+    def measure(self, host, runner):
+        print(f"Testing linux-{host} compiler host" + (" under QEMU" if runner else ""))
         c = Compiler(ROOT)
         layouts = check()
         tables = {m.target: m.regions for m in layouts}
@@ -308,7 +435,7 @@ class EmitterTests(unittest.TestCase):
             stage = d / "stage"
 
             def run(*args, source=b"", status=0):
-                process = subprocess.run(args, cwd=ROOT, input=source, capture_output=True, timeout=60)
+                process = subprocess.run([*runner, *args], cwd=ROOT, input=source, capture_output=True, timeout=60)
                 self.assertEqual(process.returncode, status, (args, process.stdout[:128], process.stderr[:256]))
                 return process
 

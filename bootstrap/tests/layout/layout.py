@@ -185,8 +185,12 @@ class Compiler:
         m.cells("type parameter counts", 548256, records)
         s.expect("bind", "let index = cell(7)", "let q = variable(index)")
         slots = s.number("bind", "if add(index, type_width(t)) > # {")
+        require(slots <= 64, "local origin mask exceeds one word")
+        require(fields * 2 <= 16, "field pairs exceed a caller's argument row")
         s.expect("field_bounds", f"wrap_add(548512, wrap_add(wrap_mul(index, {fields * 2}), wrap_mul(i, 2)))")
         m.cells("field bounds", 548512, slots * fields * 2)
+        pairs = s.number("bind_fields", "let dest = add(#, mul(slot, 2))")
+        m.cells("field loan pairs", pairs, slots * 2)
         m.cells("tokens and trailing map rows", self.token_base + 1, token_limit or self.tokens, m.mapped + render)
         m.cells("functions", self.fn_base, self.functions * 7,
                 m.mapped + (signing if m.target == "macos-arm64" else ""))
@@ -277,26 +281,34 @@ class Compiler:
         length = s.number("literal", "set(#, sub(add(pc(), 4194304), address))")
         local = s.number("bind", "if t == 3 || t == 6 || t == 9 { put(#, index, 0) }")
         loans = s.number("overlaps_loan", "let span = getn(#, i)")
-        m.cells("current slice span", span)
+        m.cells("current loan fact", span)
         m.cells("live loan count", count)
         m.cells("decoded literal length", length)
-        m.cells("local slice spans", local, slots)
+        m.cells("local facts", local, slots)
         m.cells("loan spans", loans, slots)
 
         # A successful bind reserves at least one local before publishing
         # at most one loan. Its descriptor index need not equal stack depth.
         s.expect("bind", "let index = cell(7)", f"if add(index, type_width(t)) > {slots} {{ stop(",
-                 f"put({local}, index, 0)", "put_cell(7, wrap_add(index, 1))")
+                 f"put({local}, index, 0)",
+                 f"if cell(1718784) != 0 && loan_product(t) {{ put({local}, index, 0) }}",
+                 "put_cell(7, wrap_add(index, 1))")
         s.expect("bind_value", "bind(name, t, slot)")
+        s.expect("loan_product", "t == 2 || t == 16 || is_option(t) || is_result(t) || is_record(t)")
+        read = f"set({span}, getn({local}, sub(v, variable(0)) / 7))"
         s.expect("read_name", "let v = lookup(t)", "let ty = getn(v, 1)",
-                 f"if ty == 6 || ty == 9 {{ set({span}, getn({local}, sub(v, variable(0)) / 7)) }}")
+                 f"if ty == 6 || ty == 9 {{ {read} }}",
+                 f"if cell(1718784) != 0 && loan_product(ty) {{ {read} }}")
         s.expect("statements", "let slot = cell(7); bind_value(f(2), cell(9), slot, cell(1718785));"
                  "if cell(1718784) != 0 && cell(9) == 3 && f(6) == 0 {"
                  "let start = add(f(2), if f(3) == 3 { 4 } else { 2 });"
                  f"put({local}, slot, byte_extent(start)) }};"
-                 f"if (cell(9) == 6 || cell(9) == 9) && f(6) == 0 && cell({span}) != 0 {{"
+                 f"if (cell(9) == 6 || cell(9) == 9) && cell({span}) != 0 {{"
                  f"put({local}, slot, cell({span})); if cell(9) == 9 {{"
-                 f"put({loans}, cell({count}), cell({span})); inc({count}) }} }}")
+                 f"put({loans}, cell({count}), cell({span})); inc({count}) }} }}",
+                 f"if cell(1718784) != 0 && cell({span}) != 0 && loan_product(cell(9)) {{"
+                 f"if slice_record(cell(9)) {{ bind_fields(slot) }} else {{ put({local}, slot, cell({span})) }} }}",
+                 "if is_product(cell(9)) { reserve_fields(cell(9))")
         s.expect("overlaps_loan", f"fold i in range(cell({count})) with found = false {{"
                  f"let span = getn({loans}, i)")
 
@@ -319,6 +331,90 @@ class Compiler:
                  f"getn({local}, sub(v, variable(0)) / 7) }}")
         s.expect("span_operand", f"if t == 6 || t == 9 {{ cell({span}) }}",
                  "if t == 3 && f(4) == 0 { wrap_sub(byte_extent(add(f(2), 2)), 1) }")
+        self.field_facts(span, local)
+        self.tagged_facts(span, local)
+
+    def field_facts(self, span, local):
+        s = self.source
+        # Every logical field consumes at least one checked local slot.
+        # Extra words for options are anonymous and need no additional pair.
+        s.expect("record_declaration", "let packed = wrap_add(cell(layout), if t >= 17 { 32 } else { 16 })",
+                 "require(packed <= 128,", "put_cell(layout, packed)", "put(d, 1, add(n, 1))")
+        s.expect("type_width", "else { value_width(t) }")
+        s.expect("value_width", "if is_record(t)", "if width < 16 { width } else { width / 16 }")
+        s.expect("reserve_fields", "reserve_slots(sub(type_width(t), 1))")
+        s.expect("reserve_slots", "let start = cell(7)", "set(variable(add(start, i)), 0)", "set(7, add(start, n))")
+        shared = 1 << 63
+        s.expect("bind_fields", "let v = variable(slot)", "put(v, 5, copy_field_loans(dest, 0, false))",
+                 "fold i in range(getn(d, 1))", "if slice_field(t, i)", "let p = add(dest, mul(i, 2))",
+                 f"let alias = getn(p, 1) >= {shared}", "origin_bit(add(slot, i))", "set(p, cell(p) | bit)",
+                 "put(v, 5, getn(v, 5) | bit)", f"if alias {{ put(p, 1, getn(p, 1) & {shared - 1})",
+                 f"put({local}, slot, dest)")
+        s.expect("copy_field_loans", "fold i in range(getn(d, 1))", "if slice_field(t, i)",
+                 "let p = add(dest, mul(i, 2))", "if (replaced & origin_bit(i)) == 0",
+                 "let fact = field_fact(t, i)", "set(p, field_origins(i)", "put(p, 1, if join",
+                 "let prior = getn(p, 1)", f"let shared = (prior | fact) & {shared}",
+                 f"shared | joined_span(prior & {shared - 1}, fact & {shared - 1})")
+        s.expect("field_origins", f"let row = cell({span})", "if row == 0", "getn(row, mul(i, 2))")
+        s.expect("field_fact", f"let row = cell({span})", f"let shared = {shared}", "if row == 0",
+                 "let p = add(row, mul(i, 2))", "fold j in range(getn(record_base(t), 1))",
+                 "slice_field(t, j)", "getn(row, mul(j, 2))", "getn(p, 1) | if alias { shared }")
+        s.expect("project_field", "let i = field_index(d, key)", "if i == 8 { stop(",
+                 "if cell(1718784) != 0 && slice_payload(ty)", "field_origins(i)", f"field_fact(t, i) & {shared - 1}",
+                 "result_type(ty)", f"set({span}, span)")
+
+    def tagged_facts(self, span, local):
+        s = self.source
+        # Up to 25 address bits above a 32-bit length. Six high bits
+        # accommodate a one-based enum tag (1..8) above a result tag.
+        tag = 1 << 58
+        s.expect("slice_span", f"span_fits(a, b, {WORKSPACE})", "mul(a, 4294967296) | b")
+        s.expect("loan_tag", f"fact / {tag}")
+        s.expect("tagged_loan", f"let fact = cell({span})", "mul(loan_tag(fact), 4)",
+                 f"fact & {tag - 1}", f"mul(add(tag, inner), {tag}) | span")
+        s.expect("payload_loan", f"let span = fact & {tag - 1}", "if ty == 6 { span }",
+                 f"mul(loan_tag(fact) / 4, {tag}) | span")
+        s.expect("match_arm", "let slot = cell(7)", "bind_value(name, ty, slot, f(12))",
+                 "if cell(1718784) != 0 && (ty == 6 || is_enum(ty))",
+                 "let fact = getn(call_loans(), 1)", f"put({local}, slot, payload_loan(fact, ty))")
+        s.expect("variant_arm", "let slot = cell(7)", "bind_value(key, ty, slot, f(12))",
+                 "let loans = call_loans()", "let fact = getn(loans, 1)",
+                 f"if ty == 6 {{ put({local}, slot, payload_loan(fact, ty)) }}")
+        s.expect("try_binding", f"let fact = cell({span})",
+                 f"set({span}, if (loan_tag(fact) & 3) == 1 {{ payload_loan(fact, success) }} else {{ 0 }})")
+
+    def field_scratch(self, span):
+        s = self.source
+        # The positional count or last label selects one of eight pairs.
+        # An excess positional argument has a zero row, even if its operand
+        # was valid. Reject it before storing the first cell past the row.
+        s.expect("record_field_index", "let count = f(4)", "let i = field_index(d, key)",
+                 "if i == 8 { stop(", "save(10, mul(f(10), 8) | i)", "else { count }")
+        s.expect("argument_expr", "let n = record_field_index(record_type)",
+                 "let p = if n < cell(wrap_add(record_type, 1)) { field_slot(record_type, n) } else { 0 }",
+                 "put_cell(wrap_add(frame, 12), p)", "expr(1, expected)")
+        s.expect("constructor_argument", "let p = cell(wrap_add(cell(8), 12))", "if p == 0 { stop(",
+                 "if cell(1718784) != 0 && (cell(9) == 6 || type_variable(cell(9)))",
+                 "let i = if f(9) == 0 { f(4) } else { f(10) & 7 }",
+                 "let dest = add(argument_origins(), mul(i, 2))", "set(dest, cell(1718785))",
+                 f"put(dest, 1, if cell(9) == 6 {{ cell({span}) }} else {{ 0 }})",
+                 "let loans = call_loans()", "put(loans, 2, getn(loans, 2) | cell(1718785))")
+        s.expect("invoke", "if cell(1718784) != 0 && slice_record(cell(9))",
+                 "set(1718785, getn(call_loans(), 2))", f"set({span}, argument_origins())")
+        s.expect("record_update", "let tracked = cell(1718784) != 0 && slice_record(base)",
+                 "if tracked { copy_field_loans(argument_origins(), f(9), false) }",
+                 "result_type(base)", "if tracked {", f"set({span}, argument_origins())")
+        # A branch owns the same row throughout its arms. Its selector and
+        # saved input occupy the first two cells of a separate three-word row.
+        s.expect("conditional", f"set(call_loans(), loan_tag(cell({span})))")
+        s.expect("match_step", "set(call_loans(), if success", f"put(call_loans(), 1, cell({span}))")
+        s.expect("variant_match", "set(call_loans(), 0)", f"put(call_loans(), 1, cell({span}))")
+        s.expect("joined_span", "let choice = cell(call_loans())")
+        s.expect("save_bounds", "if cell(1718784) != 0 && loan_product(cell(9))",
+                 "copy_field_loans(argument_origins(), 0, false)", f"set({span}, argument_origins())",
+                 f"set(argument_origins(), cell({span}))")
+        s.expect("merge_bounds", "if cell(1718784) != 0", "copy_field_loans(argument_origins(), 0, true)",
+                 f"set({span}, argument_origins())", f"set({span}, joined_span(cell(argument_origins()), cell({span})))")
 
     def strict_tables(self, m, frames):
         s = self.source
@@ -337,14 +433,17 @@ class Compiler:
         s.expect("loan_conflict", f"let formals = cell({self.root + 12})",
                  f"let row = add({self.root + 9}, pair_row(i))")
         s.expect("pair_row", "if i < 8 { 0 } else { sub(i / 4, 1) }")
-        span = m.regions["current slice span"].start // CELL
+        span = m.regions["current loan fact"].start // CELL
         count = m.regions["live loan count"].start // CELL
         # Calls and branches use distinct continuations. In a call the
         # builtin prefix ends before the first published user pair summary.
         s.expect("expr", "let p = enter(1)")
         s.expect("begin_call", "put_cell(wrap_add(p, 4), 0)", "put_cell(wrap_add(p, 14), d)",
+                 "if cell(1718784) != 0 { let loans = call_loans(); set(loans, 0);"
+                 "put(loans, 1, 0); put(loans, 2, 0) }",
                  "put_cell(p, 6)", "expr(1, 0)")
         s.expect("argument", "let n = cell(wrap_add(p, 4))", "if n >= 16 ||", "argument_error(",
+                 "if record_type != 0 { constructor_argument() } else {",
                  "if cell(1718788) != 0 && f(14) >= cell(1718788) { put(argument_origins(), n, cell(1718785)) }",
                  "if cell(1718784) != 0 && f(14) != 0 && f(14) < fnbase(cell(29)) &&"
                  f"(cell({count}) != 0 || getn(f(14), 3) == 6) {{ put(argument_origins(), n, span_operand(t)) }}",
@@ -366,8 +465,9 @@ class Compiler:
                  "let pairs = loan_pairs(d)", "getn(pairs, 1) | getn(pairs, 2)",
                  "let args = argument_origins()", "fold i in range(f(4))", "getn(pairs, pair_row(i))",
                  "fold j in range(i)", "getn(args, j)", "getn(args, i)")
-        # One shared 16-cell row per parser frame, including branch word 0. Each
-        # function descriptor has three words for its 120 possible pairs.
+        self.field_scratch(span)
+        # Each continuation owns 16 operands or eight temporary field pairs.
+        # Each function descriptor has three words for its 120 possible pairs.
         origins = s.number("argument_origins", f"add(#, sub(cell(8), {self.root}))")
         s.expect("compile", "sim_hooks()", "sim_bindings(cursor())", "set(1718788, 0)", "declarations(false)")
         pairs = s.number("loan_pairs", "add(#, mul(sub(d, fnbase(0)) / 7, 3))")

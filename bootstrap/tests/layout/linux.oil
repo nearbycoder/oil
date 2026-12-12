@@ -22,9 +22,15 @@ fn main() -> unit needs { native, args, stdin, stdout } {
     runtime();
     finish_runtime();
     if equal(arg(0), "strict-spans") || equal(arg(0), "ordinary-spans") {
-        // Poison both tables, their neighbors and the state outside
-        // ocheck's clear spans. Inspect the rows left after the body pops.
-        for i in range(130) { put(1719743, i, 42) };
+        // Poison local facts, loans and field pairs with one guard on
+        // each side. No input here needs the adjacent field bounds.
+        for i in range(130) { put(1719743, i, 42); put(549535, i, 42) };
+        // Last call-loan row, last two operand rows and exterior guards.
+        // These inputs require neither graph ordering nor long templates.
+        set(1927199, 42);
+        for i in range(4) { put(1928733, i, 42) };
+        set(1941999, 42);
+        for i in range(33) { put(1950160, i, 42) };
         set(1718794, 42);
         set(1718795, 42);
         set(1718796, 42);
@@ -33,6 +39,11 @@ fn main() -> unit needs { native, args, stdin, stdout } {
         print(cell(1718795));
         print(cell(1718796));
         for i in range(130) { print(getn(1719743, i)) };
+        for i in range(130) { print(getn(549535, i)) };
+        print(cell(1927199));
+        for i in range(4) { print(getn(1928733, i)) };
+        print(cell(1941999));
+        for i in range(33) { print(getn(1950160, i)) };
         process_exit(0)
     };
     print(pc());
