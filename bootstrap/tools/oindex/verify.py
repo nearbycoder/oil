@@ -578,6 +578,33 @@ assert [d["name"] for d in doc["declarations"]] == ["dead", "other", "abandoned"
 assert [c["name"] for c in doc["declarations"][0]["calls"]] == ["other", "shared"]
 doc = query(cycle, "--unreachable")
 assert doc["entryPoints"] == [] and doc["reachable"] == 0 and doc["matched"] == 4
+# A library can run tests without a main. Follow calls made only by tests
+# while leaving lookalikes and invalid test signatures out of the roots.
+suite = b"""fn leaf()->bool{true}
+fn helper()->bool{leaf()}
+fn test_only()->bool{helper()}
+fn test_()->bool{false}
+export fn test_export()->bool{true}
+fn test()->bool{true}
+fn Test_wrong_case()->bool{true}
+fn test_arg(x:bool)->bool{x}
+fn test_result()->result<bool,u64>{ok(true)}
+fn test_io()->bool needs{stdout}{print(1);true}
+fn mainly()->unit{}"""
+doc = query(suite, "--unreachable")
+assert [(p["id"], p["name"], p["kind"]) for p in doc["entryPoints"]] == [
+    (2, "test_only", "test"), (3, "test_", "test"), (4, "test_export", "test")
+]
+assert doc["reachable"] == 5
+assert [d["name"] for d in doc["declarations"]] == [
+    "test", "Test_wrong_case", "test_arg", "test_result", "test_io", "mainly"]
+project = Path("examples/project")
+doc = query(b"", "--unreachable", project / "vendor/stock/order.oil",
+            project / "src/receipt.oil", project / "src/main.oil")
+assert doc["matched"] == 0
+assert [(p["name"], p["kind"], p["location"]["file"]) for p in doc["entryPoints"]] == [
+    ("test_exact_stock", "test", 0), ("test_shortfall", "test", 1),
+    ("main", "main", 2), ("test_remaining", "test", 2)]
 assert query(b"", "--unreachable")["matched"] == 0
 assert query(b"", "--unreachable", "effects.oil")["matched"] == 0
 assert query(b"", "--unreachable", "models/fixed.oil", "models/counter.oil")["entryPoints"][0]["kind"] == "model"

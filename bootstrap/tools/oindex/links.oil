@@ -7,6 +7,18 @@ fn target(i: u64) -> u64 needs { native } { if cell(link(i)) >= 4194304 { cell(l
 fn role(i: u64) -> u64 needs { native } { (cell(link(i)) / 4194304) & 7 }
 fn body_start(d: u64) -> u64 needs { native } { wrap_add(get(d, 2), 1) }
 fn body_length(d: u64) -> u64 needs { native } { wrap_sub(get(d, 3), body_start(d)) }
+fn main_function(d: u64) -> bool needs { native } {
+    get(d, 10) == 0 && is_name(cell(d), "main")
+}
+// Mirror oproject/suite.oil's test_case and runnable. Invalid test
+// signatures get a failed row, but the generated runner never calls them.
+fn project_test(d: u64) -> bool needs { native } {
+    let t = cell(d);
+    get(d, 10) == 0 && get(d, 4) == 0 && get(d, 7) == 0 && is_name(get(d, 5), "bool") &&
+        size(t) >= 5 && fold i in range(5) with yes = true {
+            yes && src(wrap_add(start(t), i)) == byte_or("test_", i, 0)
+        }
+}
 // Function dependencies include nominal parameter and return annotations.
 // Keep body-only consumers (e.g. local scopes) inside the original braces.
 fn sites_start(d: u64) -> u64 needs { native } {

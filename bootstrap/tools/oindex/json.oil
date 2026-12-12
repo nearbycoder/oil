@@ -53,9 +53,7 @@ fn entry_points() -> unit needs { native, stdout } {
             out(",\"name\":");
             name(cell(d));
             out(",\"kind\":\"");
-            if get(d, 10) == 1 { out("model") } else {
-                if is_name(cell(d), "main") { out("main") } else { out("export") }
-            };
+            out(entry_kind(d));
             out("\"");
             location(cell(d));
             out("}");

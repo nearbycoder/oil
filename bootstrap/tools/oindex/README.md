@@ -81,7 +81,7 @@ are always included. The rename selectors also resolve local reads.
 | `--impact NAME` | Named roots and every transitive caller |
 | `--path FROM TO` | A shortest chain of resolved dependencies, with evidence for each step |
 | `--cycles` | Declarations in recursive dependency groups, including self-calls |
-| `--unreachable` | Declarations outside the combined dependency closure of main, exports and models |
+| `--unreachable` | Declarations outside the combined dependency closure of main, runnable tests, exports and models |
 | `--at BYTE` | Definition referenced under a zero-based combined byte offset, or its enclosing declaration |
 | `--position FILE_INDEX LINE COLUMN` | Same cursor query using file-local coordinates from a location or compiler diagnostic |
 
@@ -117,12 +117,20 @@ This structural query is useful for partial source and callback loops.
 It does not imply the compiler accepts recursion.
 
 `--unreachable` reports each assumed entry point's ID, name, location and
-kind (`main`, `export` or `model`) in `entryPoints`. An exported main is
-listed once as `main`. The `reachable` count includes those roots and all
-their transitive dependencies, including callbacks. The declarations
-array contains the remainder, even if they call each other. With no entry
-points every declaration matches. Treat this as a bundle-level result.
-Missing files or callers outside the bundle can change it.
+kind (`main`, `test`, `export` or `model`) in `entryPoints`. An exported main
+or runnable test appears once as `main` or `test`. The `reachable` count
+includes those roots and all their transitive dependencies, including
+callbacks. The declarations array contains the remainder, even if they
+call each other. With no entry points every declaration matches. Treat
+this as a bundle-level result. Missing files or callers outside the bundle
+can change it.
+
+Even in a library without `main`, [oproject](../oproject/#tests) calls
+functions whose names start with the exact prefix `test_` and whose
+signatures take no arguments, declare no effects and return `bool`.
+Helpers used only by these tests are reachable. A `test_` function with
+an invalid signature gets a failed test row without a call, so the
+prefix alone does not make it an entry point.
 
 ## Navigating records
 
@@ -275,7 +283,9 @@ buffer indexed by `location.file`. This keeps earlier offsets valid even
 when the new spelling changes length. Recheck the edited bundle with
 `oil check --json`. Callers outside the supplied files, including users
 of exported functions, are outside the plan. Renaming a model changes
-the model name embedded in generated traces.
+the model name embedded in generated traces. Adding or removing the
+`test_` prefix changes test discovery. Compare the names in
+`oproject test --unlocked` before and after such a rename.
 
 Functions and record constructors share a namespace. Bare reads resolve
 to parameters and local bindings in the enclosing function.

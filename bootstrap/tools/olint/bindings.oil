@@ -776,7 +776,7 @@ fn local_token(i: u64, end: u64) -> unit needs { native } {
 fn roots() -> unit needs { native } {
     for i in range(cell(8)) {
         let d = decl(i);
-        if get(d, 10) == 1 || is_name(cell(d), "main") { set(70, 1) }
+        if get(d, 10) == 1 || main_function(d) { set(70, 1) }
     }
 }
 
@@ -789,7 +789,8 @@ fn parameter_check(d: u64) -> u64 needs { native } {
     if cell(71) != 0 || get(d, 8) != 0 {
         0
     } else {
-        if cell(70) != 0 && get(d, 14) == 0 && !is_name(cell(d), "main") && first(cell(d)) != 95 {
+        if cell(70) != 0 && get(d, 14) == 0 && first(cell(d)) != 95 &&
+            !main_function(d) && !project_test(d) {
             note(cell(d), 262144)
         };
         131072

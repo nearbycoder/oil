@@ -245,6 +245,17 @@ def private():
     check(b"fn f(x:u64)->u64{let y=2;x}", [("unused-binding", b"y")], strict)
     check(b"fn hidden()->u64{1}fn main()->unit{}", [("unused-function", b"hidden")], strict)
     check(b"fn hidden()->u64{1}", [], strict)
+    # Test functions are called by oproject's generated runner. A library
+    # with tests still has external callers and is not an executable bundle.
+    check(b"fn hidden()->u64{1}fn test_ok()->bool{true}fn mainly()->unit{}", [], strict)
+    check(b"fn helper()->bool{true}fn test_ok()->bool{helper()}fn test_()->bool{false}"
+          b"fn test()->bool{true}fn Test_case()->bool{true}fn test_arg(x:bool)->bool{x}"
+          b"fn test_result()->u64{1}fn test_io()->bool needs{stdout}{print(1);true}"
+          b"fn mainly()->unit{}fn main()->unit{}",
+          [("unused-function", name) for name in
+           (b"test", b"Test_case", b"test_arg", b"test_result", b"test_io", b"mainly")], strict)
+    check(b"", [], ("--only", "unused-function", "examples/project/vendor/stock/order.oil",
+                   "examples/project/src/receipt.oil", "examples/project/src/main.oil"))
     check(b"fn h(x:u64,s:bool)->result{ok(x)}fn main()->unit{let p=defer(h,1);}", [], strict)
     check(b"fn h(x:u64,s:bool)->result{ok(x)}fn main()->unit{let p=defer(h,1);let _r=h(3,true);}", [], strict)
     check(b"fn step(s:u64,action:u64)->u64{s} model M{step step;}", [], strict)

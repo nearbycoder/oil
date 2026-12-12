@@ -130,10 +130,17 @@ default status. The default checks favor local evidence.
 | --- | --- |
 | `unused-binding` | An unread simple value, alias, record or variant constructor or direct field access |
 | `unused-parameter` | An unread private parameter outside exported and callback signatures |
-| `unused-function` | A private helper has no incoming calls or callback references in an application or model bundle |
+| `unused-function` | A private helper outside the entry points has no incoming calls or callback references in an application or model bundle |
 | `unused-effect` | No resolved direct call or executed plan accounts for a declared capability |
 | `unchecked-diagnostic` | The result of a best-effort stderr write is unread |
 | `stale-handle` | A socket operation reuses a named handle after a direct `local_close` |
+
+The `unused-function` rule activates only when the bundle contains a
+function named `main` or a model. It exempts the entry function and
+[oproject tests](../oproject/#tests) with the exact prefix `test_`, no
+arguments, no declared effects and a `bool` return. Invalid test signatures
+remain eligible for the rule. A library with tests can still have callers
+outside the bundle.
 
 Use a leading underscore for intentionally unread bindings. The conventional
 local name `ignored` also suppresses unread binding warnings. Final

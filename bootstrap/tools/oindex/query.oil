@@ -190,11 +190,18 @@ fn visit(d: u64, level: u64, site: u64) -> unit needs { native } {
         inc(23)
     }
 }
+fn entry_kind(d: u64) -> bytes needs { native } {
+    if get(d, 10) == 1 { "model" } else {
+        if main_function(d) { "main" } else {
+            if project_test(d) { "test" } else { if get(d, 8) == 1 { "export" } else { "" } }
+        }
+    }
+}
 fn closure() -> unit needs { native } {
     for i in range(cell(8)) {
         let d = decl(i);
         let root = if cell(10) == 10 {
-            get(d, 8) == 1 || get(d, 10) == 1 || is_name(cell(d), "main")
+            len(entry_kind(d)) != 0
         } else {
             matches(cell(d), false)
         };

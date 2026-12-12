@@ -77,6 +77,8 @@ def signatures(work, seed, index, suite, *runner):
     assert good["name"] == "test_good" and good["ok"]
     assert bad["name"] == "test_wrong" and bad["diagnostic"]["code"] == "E080"
     assert bad["byte"] == MIXED.index(b"test_wrong")
+    roots = json.loads(run(index, "--unreachable", "mixed.oil"))["entryPoints"]
+    assert [(r["name"], r["kind"]) for r in roots] == [(good["name"], "test"), ("main", "main")]
 
     # Discovery only needs the shared reader. Even a seed predating generic
     # functions can build the tools and verify the exact generated driver.
@@ -97,6 +99,8 @@ def signatures(work, seed, index, suite, *runner):
     good, bad = json.loads(run(suite, "report", "generic.oil", status=1))["tests"]
     assert good["name"] == "test_choice" and good["ok"]
     assert bad["name"] == "test_first" and bad["diagnostic"]["code"] == "E080"
+    roots = json.loads(run(index, "--unreachable", "generic.oil"))["entryPoints"]
+    assert [(r["name"], r["kind"]) for r in roots] == [(good["name"], "test"), ("main", "main")]
 
 
 if __name__ == "__main__":
