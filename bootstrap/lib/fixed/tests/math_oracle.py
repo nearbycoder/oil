@@ -263,6 +263,29 @@ def splines():
         yield sample, {"Hermite": hermite, "Catmull-Rom": catmull}
 
 
+def derivatives():
+    for sample in spline_inputs():
+        a, b, c, d, t = (Fraction(value-Z, S) for value in sample)
+        def values(v):
+            u = 1-v
+            q = u**2*a + 2*u*v*b + v**2*c
+            cubic = u**3*a + 3*u*u*v*b + 3*u*v*v*c + v**3*d
+            return (*spline_positions(a, b, c, d, v), q, cubic)
+        if not valid(sample[0], sample[1], sample[2], sample[4]):
+            h = cat = q = cubic = "e1"
+        elif not 0 <= t <= 1:
+            h = cat = q = cubic = "e5"
+        else:
+            # The five-point stencil is exact for polynomials through
+            # degree four. Evaluate without clipping or quantization.
+            points = (values(t+j) for j in (-2, -1, 1, 2))
+            h, cat, q, cubic = (encoded((w-8*x+8*y-z)/12)
+                                for w, x, y, z in zip(*points))
+        if not valid(sample[3]):
+            h = cat = cubic = "e1"
+        yield sample, {"Hermite": h, "Catmull-Rom": cat, "quadratic": q, "cubic": cubic}
+
+
 def timing():
     rng = Random(2915)
     samples = [(Z+rng.randrange(S+1), Z+rng.randrange(S+1), Z+rng.randint(-2*S, 3*S),
@@ -632,6 +655,7 @@ if __name__ == "__main__":
     groups["cycles"] = cycles
     groups["paths"] = paths
     groups["splines"] = splines
+    groups["derivatives"] = derivatives
     groups["timing"] = timing
     groups["turns"] = turns
     groups["waves"] = waves

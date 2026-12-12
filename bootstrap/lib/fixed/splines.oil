@@ -5,11 +5,11 @@
 fn fixed_spline_sum(a: u64, b: u64, c: u64, d: u64, w: u64, x: u64, y: u64, z: u64, denominator: u64) -> result {
     let left = fixed_difference_product(a, w, b, wrap_sub(0, x), false);
     let right = fixed_difference_product(c, y, d, wrap_sub(0, z), false);
-    let top = fixed_difference_product(a, w, b, wrap_sub(0, x), true);
-    let bottom = fixed_difference_product(c, y, d, wrap_sub(0, z), true);
+    let left_high = fixed_difference_product(a, w, b, wrap_sub(0, x), true);
+    let right_high = fixed_difference_product(c, y, d, wrap_sub(0, z), true);
     let low = wrap_add(left, right);
     let carry = if low < left { 1 } else { 0 };
-    fixed_signed_ratio(wrap_add(wrap_add(top, bottom), carry), low, 0, denominator, 2)
+    fixed_signed_ratio(wrap_add(wrap_add(left_high, right_high), carry), low, 0, denominator, 2)
 }
 
 // Interpolate from a to b. Tangents m and n are signed counts of half
@@ -27,7 +27,17 @@ fn fixed_spline_position(a: u64, b: u64, m: u64, n: u64, v: u64) -> result {
         w, x, y, z, 2000000000000000000)
 }
 
-fn fixed_spline(a: u64, b: u64, c: u64, d: u64, t: u64, catmull: bool) -> result {
+// Differentiate the Hermite basis in normalized progress. The two
+// endpoint coefficients are opposite, so just use the signed span.
+fn fixed_spline_derivative(a: u64, b: u64, m: u64, n: u64, v: u64) -> result {
+    let u = wrap_sub(fixed_scale(), v);
+    let w = wrap_mul(12, wrap_mul(u, v));
+    let x = wrap_mul(u, wrap_sub(fixed_scale(), wrap_mul(3, v)));
+    let y = wrap_mul(v, wrap_sub(wrap_mul(3, v), 2000000));
+    fixed_spline_sum(wrap_sub(b, a), m, n, 0, w, x, y, 0, 2000000000000)
+}
+
+fn fixed_spline(a: u64, b: u64, c: u64, d: u64, t: u64, catmull: bool, derivative: bool) -> result {
     if !fixed_valid(a) || !fixed_valid(b) || !fixed_valid(c) || !fixed_valid(d) || !fixed_valid(t) {
         err(1)
     } else {
@@ -38,15 +48,62 @@ fn fixed_spline(a: u64, b: u64, c: u64, d: u64, t: u64, catmull: bool) -> result
             let last = if catmull { c } else { b };
             let m = if catmull { wrap_sub(c, a) } else { wrap_mul(2, wrap_sub(c, fixed_zero())) };
             let n = if catmull { wrap_sub(d, b) } else { wrap_mul(2, wrap_sub(d, fixed_zero())) };
-            fixed_spline_position(first, last, m, n, fixed_distance(t))
+            if derivative {
+                fixed_spline_derivative(first, last, m, n, fixed_distance(t))
+            } else {
+                fixed_spline_position(first, last, m, n, fixed_distance(t))
+            }
         }
     }
 }
 
 export fn fixed_hermite(a: u64, b: u64, tangent_a: u64, tangent_b: u64, t: u64) -> result {
-    fixed_spline(a, b, tangent_a, tangent_b, t, false)
+    fixed_spline(a, b, tangent_a, tangent_b, t, false, false)
 }
 
 export fn fixed_catmull_rom(a: u64, b: u64, c: u64, d: u64, t: u64) -> result {
-    fixed_spline(a, b, c, d, t, true)
+    fixed_spline(a, b, c, d, t, true, false)
+}
+
+export fn fixed_hermite_derivative(a: u64, b: u64, tangent_a: u64, tangent_b: u64, t: u64) -> result {
+    fixed_spline(a, b, tangent_a, tangent_b, t, false, true)
+}
+
+export fn fixed_catmull_rom_derivative(a: u64, b: u64, c: u64, d: u64, t: u64) -> result {
+    fixed_spline(a, b, c, d, t, true, true)
+}
+
+// A Bezier derivative has control values n*(P[i+1]-P[i]). Keep
+// differences as signed words and include the degree in each weight.
+export fn fixed_bezier2_derivative(a: u64, b: u64, c: u64, t: u64) -> result {
+    if !fixed_valid(a) || !fixed_valid(b) || !fixed_valid(c) || !fixed_valid(t) {
+        err(1)
+    } else {
+        if !fixed_progress(t) {
+            err(5)
+        } else {
+            let v = fixed_distance(t);
+            let u = wrap_sub(fixed_scale(), v);
+            fixed_spline_sum(wrap_sub(b, a), wrap_sub(c, b), 0, 0,
+                wrap_mul(2, u), wrap_mul(2, v), 0, 0, fixed_scale())
+        }
+    }
+}
+
+export fn fixed_bezier3_derivative(a: u64, b: u64, c: u64, d: u64, t: u64) -> result {
+    if !fixed_valid(a) || !fixed_valid(b) || !fixed_valid(c) || !fixed_valid(d) || !fixed_valid(t) {
+        err(1)
+    } else {
+        if !fixed_progress(t) {
+            err(5)
+        } else {
+            let v = fixed_distance(t);
+            let u = wrap_sub(fixed_scale(), v);
+            let w = wrap_mul(3, wrap_mul(u, u));
+            let x = wrap_mul(6, wrap_mul(u, v));
+            let y = wrap_mul(3, wrap_mul(v, v));
+            fixed_spline_sum(wrap_sub(b, a), wrap_sub(c, b), wrap_sub(d, c), 0,
+                w, x, y, 0, 1000000000000)
+        }
+    }
 }

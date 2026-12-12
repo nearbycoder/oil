@@ -28,17 +28,21 @@ fn main() -> unit needs { native, stdout } {
     let dy = track_value(fixed_parse("-2"));
     let gate = track_value(fixed_parse("4"));
     let radius = track_value(fixed_parse("0.5"));
-    print("frame x y height clearance contact");
+    print("frame x y dx_dt dy_dt height clearance contact");
     for i in range(17) {
         let t = track_value(fixed_lerp_ratio(z, fixed_one(), i, 16));
         let x = track_value(fixed_catmull_rom(ax, bx, cx, dx, t));
         let y = track_value(fixed_catmull_rom(ay, by, cy, dy, t));
+        let vx = track_value(fixed_catmull_rom_derivative(ax, bx, cx, dx, t));
+        let vy = track_value(fixed_catmull_rom_derivative(ay, by, cy, dy, t));
         let height = track_value(fixed_triangle_sample(x, y, z, z, edge, z, z, edge, h0, h1, h2));
         let clearance = track_value(fixed_segment_distance(gate, by, gate, cy, x, y));
         let contact = track_value(fixed_capsule_hit(x, y, gate, by, gate, cy, radius));
         write(i);
         track_show(x);
         track_show(y);
+        track_show(vx);
+        track_show(vy);
         track_show(height);
         track_show(clearance);
         write(" ");

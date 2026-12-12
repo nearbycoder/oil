@@ -215,9 +215,26 @@ Both paths can overshoot the interval between the endpoints. They round
 only the final coordinate. Error 1 indicates an invalid encoding, 5
 indicates progress outside [0, 1] and 2 indicates overflow.
 
+### Path velocity
+
+`fixed_hermite_derivative`, `fixed_catmull_rom_derivative`,
+`fixed_bezier2_derivative` and `fixed_bezier3_derivative` in
+`splines.oil` take the same arguments as the corresponding position
+functions. They evaluate the analytic derivative at the given progress,
+including the endpoints. Each returns signed displacement per unit of
+progress. For constant progress over two seconds, divide by an encoded
+2 for units per second. Feed both components to `fixed_atan2(vy, vx)`
+from `angles.oil` for a heading when the velocity is nonzero.
+
+The derivatives follow the same validation and rounding rules as the
+splines. A velocity component can overflow even if the position fits.
+For example, a quadratic starting at 0 with a first control of 600,000
+has initial derivative 1,200,000 and returns error 2.
+
 [The track example](examples/track.oil) follows a spline over one terrain
 triangle and checks contact with a gate from (4, 2) to (4, 3) at a radius
-of 0.5. Each of 17 frames samples the height at the rounded position.
+of 0.5. Each of 17 frames reports the tangent and samples the height at the
+rounded position.
 The example uses cells 0 through 13 for decimal output. Run it from
 the repository root on Linux x64.
 

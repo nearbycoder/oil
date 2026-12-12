@@ -56,6 +56,12 @@ fn main() -> unit needs { args, stdout } {
             probe_emit(fixed_hermite(a, b, c, d, e));
             probe_emit(fixed_catmull_rom(a, b, c, d, e))
         };
+        if equal(group, "derivatives") {
+            probe_emit(fixed_hermite_derivative(a, b, c, d, e));
+            probe_emit(fixed_catmull_rom_derivative(a, b, c, d, e));
+            probe_emit(fixed_bezier2_derivative(a, b, c, e));
+            probe_emit(fixed_bezier3_derivative(a, b, c, d, e))
+        };
         if equal(group, "timing") {
             probe_emit(fixed_bezier_parameter(a, b, d));
             probe_emit(fixed_bezier_ease(a, b, c, d, e))
