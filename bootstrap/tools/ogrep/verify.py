@@ -221,6 +221,7 @@ def command_cases(modern):
                   "--no-ignore-exclude", "--no-require-git", "--ignore-file-case-insensitive",
                   "--one-file-system", "--sortr path"):
         yield ["--files", "--sort", "path", *flags.split(), "repo"], sample
+    yield ["--files", "--sort=path", "--glob-case-insensitive", "-g", "*.txt", "repo"], sample
     for flag in ("", "--binary", "-uuu", "-a"):
         for mode in ("-n", "-c", "-q", "-l", "--files-without-match", "--count-matches"):
             yield [*flag.split(), mode, "foo", "binary"], sample

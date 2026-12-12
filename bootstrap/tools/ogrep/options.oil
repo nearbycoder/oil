@@ -73,7 +73,7 @@ fn save_glob(key: u64, index: u64, skip: u64) -> unit needs { native } {
     let base = wrap_add(40000, wrap_mul(cell(89), 3));
     set(base, index);
     set(wrap_add(base, 1), skip);
-    set(wrap_add(base, 2), if key == 256 { 1 } else { 0 });
+    set(wrap_add(base, 2), key);
     set(89, wrap_add(cell(89), 1))
 }
 
@@ -88,7 +88,7 @@ fn operand(key: u64, index: u64, skip: u64) -> unit needs { native, args } {
     set(20, wrap_add(index, 1));
     let s = arg(index);
     if key == 101 { literal(index, skip) };
-    if key == 103 || key == 256 { save_glob(key, index, skip) };
+    if key == 103 || key == 256 || key == 260 { save_glob(key, index, skip) };
     if key == 257 { set(125, wrap_add(size_option(s, skip), 1)) };
     if key == 258 || key == 259 {
         check(option_suffix(s, skip, "path"), "ogrep: only path sorting is supported at argument", index);
@@ -125,6 +125,10 @@ fn flag(index: u64, value: u64) -> unit needs { native } {
 // A short option supplies its ASCII code. Long options supply the whole word.
 fn switch(c: u64, word: bytes, index: u64) -> unit needs { native } {
     set(24, 0);
+    if equal(word, "--glob-case-insensitive") { flag(185, 1) };
+    if equal(word, "--no-glob-case-insensitive") { flag(185, 0) };
+    if equal(word, "--no-ignore-files") { flag(186, 1) };
+    if equal(word, "--ignore-files") { flag(186, 0) };
     if c == 70 || equal(word, "--fixed-strings") { flag(75, 1) };
     if equal(word, "--no-fixed-strings") { flag(75, 0) };
     if equal(word, "--no-unicode") { flag(88, 1) };
@@ -249,7 +253,8 @@ fn options() -> unit needs { native, args } {
                             !named(word, i, "--context", 67) && !named(word, i, "--max-depth", 100) &&
                             !named(word, i, "--max-filesize", 257) && !named(word, i, "--glob", 103) &&
                             !named(word, i, "--iglob", 256) && !named(word, i, "--sort", 258) &&
-                            !named(word, i, "--sortr", 259) && !named(word, i, "--threads", 106) {
+                            !named(word, i, "--sortr", 259) && !named(word, i, "--ignore-file", 260) &&
+                            !named(word, i, "--threads", 106) {
                             switch(0, word, i)
                         }
                     }

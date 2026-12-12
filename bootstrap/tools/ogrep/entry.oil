@@ -77,7 +77,10 @@ fn main() -> unit needs { native, fs, args, stdin, stdout, stderr } {
         if paths > 1 && cell(76) == 0 { set(11, 1) };
         for i in range(cell(89)) {
             let base = wrap_add(40000, wrap_mul(i, 3));
-            path_glob(glob_value(arg(cell(base)), cell(wrap_add(base, 1))), cell(wrap_add(base, 2)) == 1)
+            let value = glob_value(arg(cell(base)), cell(wrap_add(base, 1)));
+            let key = cell(wrap_add(base, 2));
+            if key == 103 || key == 256 { path_glob(value, key == 256 || cell(185) == 1) };
+            if key == 260 && cell(186) == 0 { path_ignore_file(value) }
         };
         set(120, 1);
         if paths == 0 {
