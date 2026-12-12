@@ -57,6 +57,14 @@ the `IGNORECASE` value in effect when the pattern was assigned.
 The byte matcher accepts up to 4,096
 pattern bytes subject to its [regex limits](regex/README.md).
 
+For fixed-width data, use `-v 'FIELDWIDTHS=3 1:5 *'` to read three
+bytes, skip one byte, read five and take the remainder. A short final
+field ends at the record boundary. Without a final `*`, extra bytes
+remain in `$0` only. An empty layout selects zero fields. Layouts accept
+up to 4,096 space- or tab-separated entries with positive 32-bit unsigned
+widths and optional positive skips. The last assignment to `FIELDWIDTHS`,
+`FPAT` or `FS` sets the mode. CSV mode takes precedence over all three.
+
 `-v` also accepts `RS` (record separator), `OFS` (output field separator)
 and `ORS` (output record separator). Their defaults are LF, space and LF.
 Output separators support strings up to 256 bytes, including empty

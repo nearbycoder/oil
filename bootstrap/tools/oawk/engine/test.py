@@ -169,6 +169,21 @@ def fpat():
     yield [show, "FPAT=[a-z]+"], data
 
 
+def fieldwidths():
+    data = rows(["0123456789"[:i] for i in range(11)]) + b"a,b c\nxyz\0xyz\n"
+    show = '{print PROCINFO["FS"],NF,$0;for(i=1;i<=NF;i++)print "[" $i "]",typeof($i)}'
+    for widths in ["", "   ", "*", "1", "2 3", "  2\t3  *", "2 1:3 *", "001:2 1:*", "+2 1:+3",
+                   "2:2 2:2", "4294967295", "999999:1"]:
+        yield ["-v", "FIELDWIDTHS=" + widths, show], data
+    yield [show, "FIELDWIDTHS=2 3 *"], data
+    yield ['BEGIN{w=sprintf("%4096s","");gsub(/ /,"1 ",w);FIELDWIDTHS=w} {print NF,$NF}'], b"abc" * 1400
+    yield ['BEGIN{print typeof(FIELDWIDTHS); FIELDWIDTHS="2 3 *"; OFS=":"}'
+           '{if(NF)$1="X"; print NF,$0; $0=$0; print NF,$1,$2,$3}'], data
+    yield ['BEGIN{FS=","; FIELDWIDTHS="3 *"} {print NF,split($0,a),a[1];'
+           'FPAT="[a-z]+"; $0=$0; print NF,$1; FS=FS; $0=$0; print NF,$1; FIELDWIDTHS=FIELDWIDTHS}'], data
+    yield ["--csv", "-v", "FIELDWIDTHS=2 2", show], b'x,"y,z"\n'
+
+
 def patterns(rng):
     data = rows("".join(t) for n in range(5) for t in itertools.product("ab1", repeat=n))
     for pattern in ["a*", "^", "a+", "a?b*", "([ab]+)([0-9]?)", "[[:digit:]]+",
@@ -224,7 +239,7 @@ def check(command):
     rng = random.Random(6533)
     env = dict(os.environ, LC_ALL="C")
     count = 0
-    for args, data in itertools.chain(expressions(rng), edited_fields(), types(), numbers(rng), composite_keys(), flow(), ignorecase(), patsplit(), fpat(), patterns(rng), formatting(rng), sorting(rng)):
+    for args, data in itertools.chain(expressions(rng), edited_fields(), types(), numbers(rng), composite_keys(), flow(), ignorecase(), patsplit(), fpat(), fieldwidths(), patterns(rng), formatting(rng), sorting(rng)):
         expected = subprocess.run(["gawk", *args], input=data, capture_output=True, timeout=15, env=env)
         actual = subprocess.run([*command, *args], input=data, capture_output=True, timeout=20,
                                 env=dict(env, PATH=""))

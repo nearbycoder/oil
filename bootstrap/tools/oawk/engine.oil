@@ -455,6 +455,8 @@ fn ae_initialize() -> unit needs { native } {
         ae_bind("RSTART",15); ae_bind("RLENGTH",16); ae_bind("OFMT",17); ae_bind("CONVFMT",18);
         ae_bind("IGNORECASE",19); ae_bind("FPAT",20);
         ae_store(ae_builtin(20),ae_word_value("[^[:space:]]+"));
+        ae_bind("FIELDWIDTHS",21);
+        ae_store(ae_builtin(21),ae_string(0,0));
         let argv = ae_map(ae_builtin(12));
         let proc = ae_map(ae_builtin(13));
         let fs_name = ae_word_value("FS");
@@ -473,7 +475,9 @@ fn ae_initialize() -> unit needs { native } {
 
 fn awk_field_mode() -> unit needs { native } {
     if cell(2300011) != 0 {
-        let name = if cell(330) != 0 || cell(374) == 0 { "FS" } else { "FPAT" };
+        let name = if cell(330) != 0 || cell(374) == 0 { "FS" } else {
+            if cell(374) == 1 { "FPAT" } else { "FIELDWIDTHS" }
+        };
         ae_store(ae_key(ae_builtin(13),ae_word_value("FS"),true),ae_word_value(name))
     }
 }
@@ -483,9 +487,11 @@ fn awk_field_mode() -> unit needs { native } {
 fn ae_store_symbol(dest: u64, value: u64) -> unit needs { native } {
     ae_store(dest,value);
     if dest == ae_builtin(19) { ar_ignorecase(ae_truth(value)) };
-    if dest == ae_builtin(20) {
+    if dest == ae_builtin(20) || dest == ae_builtin(21) {
         let pattern = ae_text(value);
-        set_fpat(ae_ptr(pattern),ae_len(pattern));
+        if dest == ae_builtin(20) {
+            set_fpat(ae_ptr(pattern),ae_len(pattern))
+        } else { set_widths(ae_ptr(pattern),ae_len(pattern)) };
         awk_field_mode()
     }
 }

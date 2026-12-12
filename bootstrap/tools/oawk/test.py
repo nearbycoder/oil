@@ -712,6 +712,11 @@ def main():
     assert (rounded.returncode, rounded.stdout) == (0, b"-468.904 2 2.00002 0\n")
     reject([], b"expected print")
     reject(['BEGIN{FPAT="["}'], b"regular expression")
+    for widths in ["0", "1 0", "1:0", "0:1", "1 * 2", "1: 2", "1:", "4294967296", "2:3:4"]:
+        reject(["-v", "FIELDWIDTHS=" + widths, "{print}"], b"FIELDWIDTHS")
+    reject(['BEGIN{w=sprintf("%4097s",""); gsub(/ /,"1 ",w); FIELDWIDTHS=w}'], b"over 4096 FIELDWIDTHS")
+    reference(["-F,", "-v", "FIELDWIDTHS=2 3", "sum", "2"], b"AA123,999\nBB222,999\n",
+              ["-F,", "-v", "FIELDWIDTHS=2 3", "{s+=$2} END{print s}"])
     reference(["-F,", "-v", "FPAT=[0-9]+", "sum", "2"], b"k1=a2,b3\nl4=m5,n6\n",
               ["-F,", "-v", "FPAT=[0-9]+", "{s+=$2} END{print s}"])
     reject(['BEGIN{patsplit("abc",a,"")}'], b"empty patsplit pattern")

@@ -260,6 +260,59 @@ fn pattern_fields(first: u64, end: u64) -> unit needs { native } {
     ar_ignorecase(ignore)
 }
 
+// Parse FIELDWIDTHS once per assignment into at most 4,096 pairs of
+// (skip, width) at 55000..63191. A final * can consume any valid record.
+fn width_space(c: u64) -> bool { c == 32 || c == 9 }
+fn width_number(end: u64) -> u64 needs { native } {
+    if cell(377) < end && cell(cell(377)) == 43 { advance(377) };
+    store(379, 0);
+    while cell(377) < end && cell(cell(377)) >= 48 && cell(cell(377)) <= 57 {
+        let value = wrap_add(wrap_mul(cell(379), 10), wrap_sub(cell(cell(377)), 48));
+        if value > 4294967295 { fail("oawk invalid FIELDWIDTHS at record", cell(6)) };
+        store(379, value);
+        advance(377)
+    };
+    if cell(379) == 0 { fail("oawk invalid FIELDWIDTHS at record", cell(6)) };
+    cell(379)
+}
+
+fn set_widths(p: u64, n: u64) -> unit needs { native } {
+    let end = wrap_add(p, n);
+    store(377, p);
+    store(378, 55000);
+    while cell(377) < end && width_space(cell(cell(377))) { advance(377) };
+    while cell(377) < end {
+        if cell(378) == 63192 { fail("oawk over 4096 FIELDWIDTHS entries at record", cell(6)) };
+        let first = if cell(cell(377)) == 42 { 0 } else { width_number(end) };
+        let skip = first != 0 && cell(377) < end && cell(cell(377)) == 58;
+        if skip { advance(377) };
+        let rest = cell(377) < end && cell(cell(377)) == 42;
+        let width = if rest { advance(377); 1048576 } else { if skip { width_number(end) } else { first } };
+        if cell(377) < end && !width_space(cell(cell(377))) { fail("oawk invalid FIELDWIDTHS at record", cell(6)) };
+        while cell(377) < end && width_space(cell(cell(377))) { advance(377) };
+        if rest && cell(377) < end { fail("oawk expected * last in FIELDWIDTHS at record", cell(6)) };
+        store(cell(378), if skip { first } else { 0 });
+        advance(378);
+        store(cell(378), width);
+        advance(378)
+    };
+    store(374, 2)
+}
+
+fn fixed_fields(first: u64, end: u64) -> unit needs { native } {
+    store(377, 55000);
+    store(379, first);
+    while cell(377) < cell(378) && cell(379) < end {
+        let start = wrap_add(cell(379), cell(cell(377)));
+        advance(377);
+        let stop = wrap_add(start, cell(cell(377)));
+        advance(377);
+        // A skip consuming the last byte still produces an empty field.
+        field(if start < end { start } else { end }, if stop < end { stop } else { end });
+        store(379, stop)
+    }
+}
+
 fn delimited_fields(first: u64, end: u64) -> unit needs { native } {
     let length = wrap_sub(end, first);
     let fs = cell(0);
@@ -290,7 +343,9 @@ fn split_record(first: u64, end: u64) -> unit needs { native } {
     // Whole records and record counters do not depend on field boundaries.
     if cell(14) != 0 {
         if cell(330) != 0 { csv_fields(first, end) } else {
-            if cell(374) == 1 { pattern_fields(first, end) } else {
+            if cell(374) != 0 {
+                if cell(374) == 1 { pattern_fields(first, end) } else { fixed_fields(first, end) }
+            } else {
                 if cell(0) == 257 { regex_fields(first, end) } else { delimited_fields(first, end) }
             }
         }
