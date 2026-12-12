@@ -351,7 +351,7 @@ fn main() -> u64[0..=2] needs { args, native, stdin, stdout, fs } {
             0
         } else {
             if args.info == 2 {
-                print("ogrep (Oil) 0.1.0");
+                print("ogrep (Oil) 0.2.0");
                 0
             } else {
                 if tree_pcre2_version() == 0 {

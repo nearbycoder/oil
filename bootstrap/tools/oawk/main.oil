@@ -1679,7 +1679,7 @@ fn inputs() -> unit needs { args, native, fs, stdin, stdout } {
 
 fn main() -> unit needs { args, native, fs, stdin, stdout, stderr } {
     if argc() == 1 && (equal(arg(0), "-V") || equal(arg(0), "--version")) {
-        print("oawk (freestanding Oil) 0.1");
+        print("oawk (freestanding Oil) 0.2.0");
         process_exit(0)
     };
     if argc() == 1 && (equal(arg(0), "-h") || equal(arg(0), "--help")) {

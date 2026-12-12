@@ -196,7 +196,7 @@ fn j_opt_alias(word: bytes, name: bytes, code: u64) -> unit needs { native } {
 
 fn j_opt_letter(c: u64) -> unit needs { native, args, fs, stdin, stdout } {
     if c == 104 { j_help(); process_exit(0) };
-    if c == 86 { print("ojq (Oil 0.1, freestanding)"); process_exit(0) };
+    if c == 86 { print("ojq (Oil 0.2.0, freestanding)"); process_exit(0) };
     if c == 266 { print("ojq: freestanding Oil, Linux system calls, no linked libraries"); process_exit(0) };
     if c == 102 { j_set(12070, 1) };
     if c == 76 { j_opt_library(j_opt_take(), 0) };

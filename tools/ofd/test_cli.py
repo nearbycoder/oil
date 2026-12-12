@@ -54,7 +54,7 @@ class Cli(unittest.TestCase):
             self.assertIn(b"Quote ';'", run.stdout)
             self.assertFalse(run.stderr)
         for flag in ["-V", "--version"]:
-            self.check([flag, "ignored"], [], output=b"ofd 0.1.0\n")
+            self.check([flag, "ignored"], [], output=b"ofd 0.2.0\n")
         for flag in ["-Z", "--bogus"]:
             self.check([flag, "ignored"], [], 2)
 
@@ -171,7 +171,7 @@ class Cli(unittest.TestCase):
             ],
         )
         self.check(["-eHI", "-e="], ["option", "extension", "HI", "option", "extension", "", "finish"])
-        self.check(["-VZ"], [], output=b"ofd 0.1.0\n")
+        self.check(["-VZ"], [], output=b"ofd 0.2.0\n")
 
     def test_cluster_errors(self):
         for args in [["-HZ"], ["-Hd"], ["-Ht", "--"], ["-He", "-g"], ["-H=1"]]:

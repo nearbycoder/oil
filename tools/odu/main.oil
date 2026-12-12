@@ -136,7 +136,7 @@ fn flag(name: bytes) -> Scan needs { native, stdout } {
         if equal(name, "help") {
             help()
         } else {
-            print("odu (Oil) 0.1.0")
+            print("odu (Oil) 0.2.0")
         };
         Scan(false, false, false, true)
     } else {
