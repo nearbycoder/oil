@@ -64,12 +64,18 @@ RECIPES = {
         + modules("tools/oaddr", "map image snapshot stack json main"),
         "oil.addr.v1", "--image --load-address --functions --lines --json --stack --source --snapshot --expect",
         "args fs native stderr stdin stdout", "tools/oaddr/build.sh"),
+    "ocycle": Recipe(
+        modules("tools/oindex", "scan declarations links query buffer")
+        + ["targets/macos/sha256.oil", "tools/osession/snapshot.oil"]
+        + modules("lib/json", "strings parse navigation quote")
+        + modules("tools/ocycle", "sources trace context main"),
+        "oil.cycle.v1", "snapshot context --offset --limit", READER, "tools/ocycle/build.sh"),
     "olsp": Recipe(
         ["tools/olsp/prepare.oil", "lib/ascii.oil", "lib/utf8/codec.oil"]
         + modules("lib/streams", "page input records")
         + modules("lib/json", "strings parse navigation quote")
         + modules("tools/oindex", "scan declarations query buffer links")
-        + modules("tools/olsp", "layout transport documents navigation diagnostics main"),
+        + modules("tools/olsp", "layout check-limits transport documents navigation cycles diagnostics main"),
         "lsp-stdio", "textDocument/documentSymbol textDocument/definition textDocument/hover",
         "args clock local native stdin stdout", "tools/olsp/build.sh"),
 }
@@ -248,7 +254,7 @@ def main():
         parser.error("requires Linux x64, Linux ARM64 or Apple silicon")
     import fcntl
 
-    available = sorted(n for n in RECIPES if n != "olsp" or host.startswith("linux-"))
+    available = sorted(n for n in RECIPES if n not in {"olsp", "ocycle"} or host.startswith("linux-"))
     names = select(args.tools, available)
     if args.action == "list":
         return encode({"schema": "oil.tools.catalog.v1", "host": host,

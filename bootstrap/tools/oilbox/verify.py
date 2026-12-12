@@ -86,6 +86,13 @@ def exercise(commands, tools, tmp, seed):
     docs = report("odoc", "--all", "--search", "cost", "smoke.oil")
     assert docs["functions"][0]["name"] == "cost"
     assert report("opack", "graph-locked", "tools/opack/example")["root"] == "hello"
+    if "ocycle" in tools:
+        invoice = Path("tools/ocycle/examples/invoice")
+        sources = [invoice / name for name in ("main.oil", "totals.oil", "fees.oil")]
+        pin = call("ocycle", "snapshot", *sources).decode().strip()
+        failure = run(seed, "check", "--json", "--detail", sources[0], status=2)
+        cycle = report("ocycle", "context", pin, *sources, data=failure.stdout)
+        assert cycle["snapshot"] == pin and cycle["ok"] and cycle["backEdge"]
     if "olsp" in tools:
         # The Mac seed does not emit maps. Both Linux readers can use the host's map.
         run(seed, "build", "--map", tmp / "smoke.map", "smoke.oil", "-o", tmp / "smoke")
@@ -112,7 +119,7 @@ def verify_images(first, catalog, tmp):
     assert first["schema"] == "oil.tools.v1" and host == catalog["host"]
     expected = {"oaddr", "odoc", "ofmt", "oindex", "olint", "opack"}
     if host.startswith("linux-"):
-        expected.add("olsp")
+        expected.update(("olsp", "ocycle"))
     assert set(tools) == set(catalog["tools"]) == expected
     seed = ROOT / "seeds" / f"oil-{host}"
     assert first["seed"] == {"path": f"seeds/oil-{host}", "sha256": digest(seed)}
@@ -174,13 +181,15 @@ def verify_changes(first, prefix, tmp):
     assert fixture("install") == fixture("manifest") == first
     assert snapshot(prefix) == before
     changes = [
-        ("tools/oindex/scan.oil", {"oindex", "olint", "odoc", "olsp"}),
+        ("tools/oindex/scan.oil", {"oindex", "olint", "odoc", "olsp", "ocycle"}),
         ("lib/ascii.oil", {"opack", "olsp"}),
         ("tools/oaddr/build.sh", {"oaddr"}),
         ("tools/oaddr/stack.oil", {"oaddr"}),
     ]
     if "olsp" in tools:
-        changes.append(("tools/olsp/prepare.oil", {"olsp"}))
+        changes.extend((f"tools/olsp/{name}.oil", {"olsp"}) for name in ("prepare", "check-limits", "cycles"))
+        changes.append(("tools/ocycle/trace.oil", {"ocycle"}))
+        changes.append(("lib/json/navigation.oil", {"ocycle", "olsp"}))
     for path, affected in changes:
         source = root / path
         original = source.read_bytes()

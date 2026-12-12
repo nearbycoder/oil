@@ -22,9 +22,10 @@ freestanding Oil executables.
 | [opack](../opack/) | Inspect locked, vendored packages | `graph-locked` emits `oil.pack.graph.v1` |
 | [oaddr](../oaddr/) | Resolve addresses and crash stacks in Oil maps | Tab-separated rows or `--json` for `oil.addr.v1` |
 | [olsp](../olsp/) | Document symbols, hover and definitions | LSP over stdio, Linux only |
+| [ocycle](../ocycle/) | Locate recursive call edges in a matching source snapshot | `context` emits `oil.cycle.v1`, Linux only |
 
-Linux x64 and ARM64 support all seven commands. Apple silicon supports
-the first six. The existing `opack`, `oaddr` and `olsp` build scripts use
+Linux x64 and ARM64 support all eight commands. Apple silicon supports
+the first six. The `opack`, `oaddr`, `olsp` and `ocycle` build scripts use
 system Bash and file utilities. Oilbox
 installs host programs only.
 
