@@ -1,0 +1,54 @@
+// A stream event is [path,value] for a leaf or empty container and [path]
+// when a nonempty container closes. Path segments are ordinary JSON nodes.
+fn js_event(path: u64, value: u64) -> u64 needs { native } {
+    let event = j_empty(5);
+    j_attach(event, 0, path);
+    if value != 0 { j_attach(event, 0, value) };
+    event
+}
+
+// The materialized tostream filter runs with the regular reader stack idle.
+// Save a container's most recent key or index until its closing event.
+fn js_walk_path() -> u64 needs { native } {
+    let path = j_empty(5);
+    for i in range(cell(5)) {
+        j_attach(path, 0, j_get(8995, wrap_mul(i, 4)))
+    };
+    path
+}
+
+fn js_tostream(input: u64) -> u64 needs { native } {
+    let out = j_empty(5);
+    j_set(12284, input);
+    while cell(12284) != 0 || cell(5) != 0 {
+        let node = cell(12284);
+        if node != 0 {
+            j_set(12284, 0);
+            if cell(node) < 5 || j_get(node, 3) == 0 {
+                j_attach(out, 0, js_event(js_walk_path(), node))
+            } else {
+                j_push(node);
+                j_put(j_frame(), 1, j_get(node, 1));
+                j_put(j_frame(), 2, 0)
+            }
+        } else {
+            let frame = j_frame();
+            let entry = j_get(frame, 1);
+            if entry == 0 {
+                j_attach(out, 0, js_event(js_walk_path(), 0));
+                j_pop()
+            } else {
+                let segment = if cell(cell(frame)) == 6 {
+                    j_scalar(4, j_get(entry, 2))
+                } else {
+                    j_int(j_get(frame, 2))
+                };
+                j_put(frame, 3, segment);
+                j_put(frame, 1, cell(entry));
+                j_inc(wrap_add(frame, 2));
+                j_set(12284, j_get(entry, 1))
+            }
+        }
+    };
+    out
+}
