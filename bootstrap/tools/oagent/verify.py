@@ -431,6 +431,121 @@ fn main()->unit needs{stdout}{print(read(0));print(read(1));print(shadow())}
     print(f"Verified locked nested array renames, callback shadowing and capture refusals on {target}")
 
 
+def generic_options(target, runner):
+    folder = WORK / "generic options"
+    folder.mkdir()
+    # Mark only the sites belonging to each selected symbol. The other
+    # file reuses T, item and adjust, and even has a local named Box.
+    box = b"""record @Box<@T>(@item: option<@T>);
+private fn @adjust(n:u64)->u64{wrap_add(n,1)}
+fn change(@old:@Box<u64>,f:fn(u64)->u64)->@Box<u64>{
+    match @old.@item {
+        some(item){@Box(@item:some(f(@adjust(item))),..@Box(@item:none,..@old))}
+        none{@old}
+    }
+}
+fn read(b:@Box<u64>)->u64{match b.@item {some(item){item} none{0}}}
+fn test_change()->bool{
+    let saved=some(40);
+    let b=@Box(@item:saved);
+    let cleared=@Box(@item:none,..b);
+    read(change(b,@adjust))==42 && read(change(cleared,@adjust))==0 && read(b)==40
+}
+"""
+    main = b"""use box;
+record Other<T>(item: option<T>, value: u64);
+private fn adjust(n:u64)->u64{wrap_mul(n,2)}
+fn other(n:u64)->u64{
+    let old=Other(item:some(n),value:n);
+    let next=Other(item:some(adjust(n)),..old);
+    match next.item {some(item){wrap_add(item,next.value)} none{0}}
+}
+fn test_other()->bool{other(7)==21}
+fn main()->unit needs{stdout}{
+    let Box:@Box<bool>=@Box(@item:some(false));
+    match Box.@item {some(item){print(if item{"true"}else{"false"})} none{print("-")}};
+    let word=@Box(some("Box.item"));
+    match @Box(@item:none,..word).@item {some(text){print(text)} none{print("-")}};
+    match word.@item {some(item){print(item)} none{print("-")}};
+    print(read(change(@Box(some(20)),adjust)));
+    print(other(7))
+}
+"""
+
+    def sources(old=b"", new=b""):
+        return {path: body.replace(b"@" + old, new).replace(b"@", b"")
+                for path, body in [("box.oil", box), ("main.oil", main)]}
+
+    files = sources()
+    for path, body in files.items():
+        (folder / path).write_bytes(body)
+    (folder / "Oil.pack").write_text("root demo\npackage demo\nsource main.oil\nsource box.oil\n")
+    relock(folder)
+    view = agent(folder, "context", "Box")
+    snapshot = view["snapshot"]
+    impact = view["context"]
+    assert view["target"] == target and impact["files"] == list(files)
+    assert impact["tests"] == ["test_change"]
+    assert impact["declarations"][0]["signature"] == "record Box<T>(item: option<T>);"
+
+    # The inner update's constructor and label, the projection after a
+    # different update and the optional payload all select the same record.
+    payload = ("0", "1", "28")
+    constructor = ("0", "5", "53")
+    label = ("0", "5", "57")
+    projection = ("1", "14", "33")
+    helper = ("0", "5", "36")
+    for site, spelling in [(payload, "T"), (constructor, "Box"), (label, "item"), (projection, "item")]:
+        result = agent(folder, "context-position", *site)
+        cursor = result["context"].pop("cursor")
+        assert result == view and (cursor["kind"], cursor["name"]) == ("reference", spelling)
+    for site, file, test in [(helper, 0, "test_change"), (("1", "16", "37"), 1, "test_other")]:
+        result = agent(folder, "context-position", *site)
+        root, = [r for r in result["context"]["declarations"] if r["distance"] == 0]
+        assert (root["name"], root["file"], result["context"]["tests"]) == ("adjust", file, [test])
+
+    # A direct call can share its name with the payload binding. A
+    # callback parameter would intercept it, and a local can capture the
+    # bare callback argument. Check the actual conflicting tokens.
+    for args, location in [
+        (("rename", "Box", "T"), ("box.oil", 1, 28)),
+        (("rename-position", *payload, "Other"), ("main.oil", 2, 8)),
+        (("rename-position", *constructor, "Other"), ("main.oil", 2, 8)),
+        (("rename-position", "1", "2", "17", "value"), ("main.oil", 2, 34)),
+        (("rename-position", *helper, "f"), ("box.oil", 3, 24)),
+        (("rename-position", *helper, "b"), ("box.oil", 12, 9)),
+        (("rename-position", "0", "3", "24", "Box"), ("box.oil", 5, 20)),
+        # Renaming saved to none still type-checks but refills cleared.
+        (("rename-position", "0", "11", "9", "none"), ("box.oil", 13, 26)),
+    ]:
+        error = reject(folder, snapshot, *args)["detail"]["error"]
+        assert error["code"] == "rename_conflict", error
+        assert (error["file"], error["line"], error["column"]) == location, error
+    for code, *args in [
+        ("ambiguous_name", "rename", "adjust", "increment"),
+        ("invalid_type_parameter", "rename-position", *payload, "item"),
+        ("reserved_name", "rename-position", *helper, "some"),
+        ("rename_not_found", "rename-position", "0", "5", "62", "empty"),
+    ]:
+        assert reject(folder, snapshot, *args)["detail"]["error"]["code"] == code
+
+    labeled = {**files, "main.oil": files["main.oil"].replace(b"Box(some(", b"Box(item: some(")}
+    for name, expected, *args in [
+        ("box-field", sources(b"item", b"value"), "rename-position", *label, "value"),
+        ("box-projection", sources(b"item", b"some"), "rename-position", *projection, "some"),
+        ("box-constructor", sources(b"Box", b"Parcel"), "rename-position", *constructor, "Parcel"),
+        ("box-owner", sources(b"Box", b"Envelope"), "rename", "Box", "Envelope"),
+        ("box-type", sources(b"T", b"Value"), "rename-position", *payload, "Value"),
+        ("box-helper", sources(b"adjust", b"item"), "rename-position", *helper, "item"),
+        ("box-base", sources(b"old", b"Box"), "rename-position", "0", "5", "69", "Box"),
+        ("box-labels", labeled, "label", "Box"),
+    ]:
+        verify_patch(folder, snapshot, name, expected, *args, tests=["test_change", "test_other"])
+        for phase in ("before", "after"):
+            assert run(WORK, *runner, WORK / f"{name}-{phase}") == b"false\n-\nBox.item\n42\n21\n"
+    print(f"Verified locked generic option edits, capture refusals and executable output on {target}")
+
+
 def model_replay(target, runner):
     # The ordinary application and its tests do not exercise the model.
     # Both hook values must resolve in demo.oil, even with a namesake in
@@ -624,6 +739,7 @@ with tempfile.TemporaryDirectory() as tmp:
         private_functions(target, runner)
         array_renames(target, runner)
         if target.startswith("linux-"):
+            generic_options(target, runner)
             model_replay(target, runner)
         sys.exit(0)
     app = shutil.copytree(EXAMPLE, WORK / "stock counter $(false)")

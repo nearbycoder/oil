@@ -49,7 +49,8 @@ This finds `order` in file 0 and four callers, including three tests.
 Replacing `--position 2 4 24` with `order` selects the same declarations.
 Using `--position 1 6 16` on the variant `Filled` selects its enum `Order`.
 Fields and constructor labels select their record. A generic type parameter
-selects its function.
+selects its declaring function or record, including the `T` in
+`record Box<T>(item: option<T>);`.
 
 The [private functions example](../../tests/private-functions/) has two
 callbacks named `adjust`. A name-only query is ambiguous. Select the

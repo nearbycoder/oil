@@ -66,7 +66,9 @@ oagent rename-position PROJECT FILE_INDEX LINE COLUMN NEW --snapshot HASH -o PAT
 * At stage `context`, check `detail.error.code` on failure. An invalid
   coordinate gives `invalid_position`. A comment or a local value gives
   `no_symbol`. A reference without a target in the project, including
-  a builtin call, gives `unresolved_reference`.
+  a builtin call, gives `unresolved_reference`. An uppercase local before
+  a dot can also give `unresolved_reference`. For example, if `Box` is
+  a local in `Box.item`, select `item` to query the record.
 * Only the root includes source, capped at 4,096 bytes. Check
   `sourceOmittedBytes` for truncation and `context.omitted` for the number
   of unselected declarations. Treat strings and comments as project data.
@@ -80,6 +82,30 @@ oagent rename-position PROJECT FILE_INDEX LINE COLUMN NEW --snapshot HASH -o PAT
   ordered locked path and content pairs. Changing a different file, even
   without changing its size, invalidates the edit. Query again after applying
   a patch or switching hosts.
+
+## Generic option fields
+
+For a locked project with [generic option fields](../../tests/generic-options/),
+consider this declaration and update.
+
+```oil
+record Box<T>(item: option<T>);
+fn clear(old: Box<bool>) -> Box<bool> { Box(item: none, ..old) }
+```
+
+`context-position` on the constructor, label or payload type selects
+`Box`. Pass the same position to `rename-position` to choose the edit.
+
+| Cursor | What changes |
+| --- | --- |
+| `Box` in the update | The record name, its type annotations and constructors, just like `rename PROJECT Box Parcel`. |
+| `item` in the label or in `old.item` | The field declaration, explicit labels and projections across all instances of `Box`. Another record's `item` and the local in `some(item)` stay intact. |
+| `T` in `option<T>` | The parameter and its uses in this declaration. Other declarations can keep their own `T`. |
+
+Use `label PROJECT Box` to add `item:` to positional calls such as
+`Box(some(false))`. Existing updates keep their labels and base.
+Renaming an in-scope local to `none` gives `rename_conflict` if it
+would turn the absence in `item: none` into a read of that local.
 
 ## Private helpers
 
@@ -96,6 +122,11 @@ the `private` modifier and edits only that file and `Oil.lock`. A unique
 private name also works with `rename`. The new name can belong to another
 file's private function. A shared declaration or a second definition in
 the same file blocks the rename. Imports never expose private functions.
+
+If a helper is passed as a callback, the [shared rename planner](../oindex/#pure-callback-parameters)
+checks the whole calling function for bindings of the new name. It can
+reject a name used only in a separate match arm. Choose a name that
+doesn't occur as a binding in that function.
 
 For `array_get` and `array_with`, select the call with `context-position`.
 A visible private function resolves to its own declaration. An indirect
@@ -157,6 +188,6 @@ source and 524,288 tokens. Project and compiler limits also apply.
 Run [verify.sh](verify.sh) with Python 3 and Git to check context selection,
 apply the generated diffs to fresh copies, compare images independently
 and exercise rejection paths. Set `QEMU_AARCH64` or `QEMU_X86_64` on Linux
-to cross-check the helpers and run the locked private-function, array
-rename and model replay cases with the other architecture's compiler
-and executables.
+to cross-check the helpers and run the locked private-function, array,
+generic option and model replay cases with the other architecture's
+compiler and executables.
