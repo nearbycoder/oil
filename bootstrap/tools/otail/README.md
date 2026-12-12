@@ -43,9 +43,13 @@ Use `--` to disambiguate traditional counts from filenames.
 ## Streaming and limits
 
 Byte mode reads binary data directly into a circular buffer and writes
-the selected suffix in at most two spans. Record mode searches backwards
-in 64-byte blocks. It counts an unterminated final record and preserves
-each delimiter, without adding a newline. Both modes handle short reads.
+the selected suffix in at most two spans. The byte ring rounds up to a
+multiple of 64 KiB. The record ring starts at 256 KiB. When its newest
+half has more delimiters than the requested count, it can reuse the older
+half. Otherwise it doubles up to 16 MiB plus a guard byte. At EOF the
+command searches backwards in 64-byte blocks. It counts an unterminated
+final record and preserves each delimiter without adding a newline. Both
+modes handle short reads.
 
 * The final suffix of each input must fit in 16 MiB. A larger count works
   when the actual result fits. A guard byte detects an incomplete first
@@ -67,8 +71,9 @@ each delimiter, without adding a newline. Both modes handle short reads.
 Run `bootstrap/tools/otail/verify.sh` with Bash, Python 3 and GNU coreutils.
 It validates both seeds and ELF layouts and compares exact stdout, status
 and the presence of diagnostics with the installed GNU tail in the C
-locale. Header tests target coreutils 9.12. Live pipes check output before
-EOF. Additional checks cover the size limit and unsupported follow mode.
+locale. Header tests target coreutils 9.12. Live pipes force short reads
+and verify when output becomes available. Other checks cover buffer growth,
+wraps, size limits, write failures and unsupported follow mode.
 
 Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to run both targets
 and compare both seeds' builds byte for byte. Test artifacts are temporary.

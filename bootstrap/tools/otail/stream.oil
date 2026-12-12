@@ -1,5 +1,5 @@
 // Packed bytes start at 64 KiB. Keep bookkeeping outside the ring.
-// 9 aggregate status, 10 end of newest span, 11 bytes read, 12 EOF or error.
+// 9 aggregate status, 10 end of newest span, 11 available bytes before clamping, 12 EOF or error.
 fn base() -> u64 { 65536 }
 fn capacity() -> u64 { 16777216 }
 
@@ -40,22 +40,58 @@ fn read_block(name: bytes, at: u64, request: u64) -> u64 needs { native, stdin, 
     }
 }
 
+// In record mode, keep two halves while the newest half alone contains
+// more delimiters than requested. That proves the other half is safe to
+// overwrite even when the input ends with a delimiter. Otherwise double
+// the ring before discarding anything. At the maximum size the guard
+// byte lets record_length detect an oversized suffix at EOF.
+//
+// 19 physical ring size, 20 next read boundary relative to base().
+fn advance_ring(count: u64, sep: u64) -> unit needs { native } {
+    let size = cell(19);
+    let half = size / 2;
+    let newest = wrap_sub(cell(10), half);
+    if packed_count(newest, half, sep) > count {
+        set(20, if cell(20) == size { half } else { size })
+    } else {
+        if cell(20) == half {
+            // The newest half precedes the older one in memory. Move it
+            // past the older half so both remain contiguous after growth.
+            let dest = wrap_add(base(), size);
+            let copied = packed_copy(dest, base(), half);
+            set(10, wrap_add(dest, half))
+        };
+        set(11, smaller(cell(11), size));
+        let doubled = wrap_mul(size, 2);
+        let next = if doubled == capacity() { wrap_add(doubled, 1) } else { doubled };
+        set(19, next);
+        set(20, next)
+    }
+}
+
 // Read directly into the ring, including when only part of a request
 // succeeds. Leave the cursor at the physical end until another read succeeds.
-fn fill(name: bytes, size: u64) -> bool needs { native, stdin, stderr } {
-    let limit = wrap_add(base(), size);
+fn fill(name: bytes, count: u64, raw: bool) -> unit needs { native, stdin, stderr } {
+    let initial = if raw {
+        // Round up so even -c1 can read in bulk.
+        (wrap_add(smaller(count, capacity()), 65535) / 65536) * 65536
+    } else { 262144 };
+    set(19, initial);
+    set(20, initial);
     set(10, base());
     set(11, 0);
     set(12, 0);
     while cell(12) == 0 {
-        let at = if cell(10) == limit { base() } else { cell(10) };
+        let limit = wrap_add(base(), cell(20));
+        let at = if cell(10) == wrap_add(base(), cell(19)) { base() } else { cell(10) };
         let n = read_block(name, at, smaller(wrap_sub(limit, at), 262144));
         if n != 0 {
-            set(10, wrap_add(at, n));
-            set(11, sat_add(cell(11), n))
+            let end = wrap_add(at, n);
+            set(10, end);
+            set(11, sat_add(cell(11), n));
+            if end == limit && !raw && cell(19) < capacity() { advance_ring(count, cell(2)) }
         }
-    };
-    cell(12) == 1
+    }
 }
 
 fn output_suffix(size: u64, length: u64) -> unit needs { native, stdout, stderr } {
@@ -103,15 +139,9 @@ fn record_length(size: u64, count: u64, sep: u64) -> u64 needs { native } {
 
 fn suffix(name: bytes, count: u64) -> unit needs { native, stdin, stdout, stderr } {
     let bytes_mode = cell(1) == 1;
-    let size = if bytes_mode {
-        // Round up so even -c1 can read in bulk.
-        (wrap_add(smaller(count, capacity()), 65535) / 65536) * 65536
-    } else {
-        // A guard byte distinguishes a complete 16 MiB result from a
-        // truncated first record when more input preceded it.
-        wrap_add(capacity(), 1)
-    };
-    if fill(name, size) {
+    fill(name, count, bytes_mode);
+    if cell(12) == 1 {
+        let size = cell(19);
         let length = if bytes_mode { smaller(count, cell(11)) }
                      else { record_length(size, count, cell(2)) };
         if length > capacity() {

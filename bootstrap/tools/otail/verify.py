@@ -1,6 +1,7 @@
 """Compare raw output and exit status against the installed GNU tail."""
 import fcntl
 import os
+import random
 import select
 import subprocess
 import sys
@@ -84,6 +85,38 @@ def start_cases():
     check(["-n+2"], b"x" * (17 * 1024 * 1024) + b"\nafter\n")
 
 
+def fragmented_suffix_cases():
+    # Force the two main suffix workloads through nonuniform short reads.
+    # Wait for every chunk to leave the pipe before writing the next.
+    global cases
+    data = b"".join(f"{i:06d} binary".encode() + b"\xff\0\n" for i in range(20000))
+    sizes = (1, 7, 16, 101, 4093, 2048, 4000)
+    for args in (["-n", "1000"], ["-c", "65536"], ["-zn1000"]):
+        reference = run(["tail"], args, data)
+        with subprocess.Popen([*COMMAND, *args], stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+            try:
+                fcntl.fcntl(proc.stdin, fcntl.F_SETPIPE_SZ, 1)
+                at = 0
+                part = 0
+                while at < len(data):
+                    size = sizes[part % len(sizes)]
+                    proc.stdin.write(data[at:at + size])
+                    proc.stdin.flush()
+                    ready, writable, _ = select.select([proc.stdout], [proc.stdin], [], 5)
+                    if ready or not writable:
+                        raise AssertionError(f"{args} emitted early or stalled after {at} bytes")
+                    at += size
+                    part += 1
+                out, err = proc.communicate(timeout=5)
+                if proc.returncode or reference.returncode or out != reference.stdout or err:
+                    raise AssertionError(f"wrong fragmented suffix for {args}")
+                cases += 1
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+
+
 def live_pipe_cases():
     # Each write must yield a response while stdin is still open. This
     # forces several short reads with a record split across two writes.
@@ -125,7 +158,7 @@ def file_cases():
         (root / "first").write_bytes(bytes(range(256)) * 1111 + b"\nend")
         (root / "second").write_bytes(b"other\nline\0\xff\n")
         (root / "empty").touch()
-        names = ["-n", "has spaces", "it's", "a'b $", "ab\tcd\n", "#tag", "Ã", "a:b"]
+        names = ["-n", "has spaces", "it's", "a'b $", "ab\tcd\n", "#tag", "café", "a:b"]
         for name in names:
             (root / name).write_bytes(b"named\n")
         for args in (
@@ -184,6 +217,41 @@ def option_cases():
             raise AssertionError(f"bad {flag} response")
 
 
+def ring_cases():
+    # End on each side of a wrap. Force growth after both odd and even
+    # numbers of half-ring fills, with and without a final delimiter.
+    half = 128 * 1024
+    for sep, flags in ((b"\n", []), (b"\0", ["-z"])):
+        dense = (b"d" * 63 + sep) * (half // 64)
+        exact = b"x" * (half - 1000) + sep * 1000
+        for blocks in (2, 3, 4):
+            prefix = dense * blocks
+            for extra in (b"", b"a", exact, b"s" * half, b"s" * (5 * half) + sep):
+                check([*flags, "-n", "1000"], prefix + extra)
+        check([*flags, "-n", "1000"], dense * 135 + b"last")
+        check([*flags, "-n", "1000"], dense * 3 + b"s" * (17 * 1024 * 1024) + dense)
+
+    # Deterministic non-periodic data catches displaced or repeated spans.
+    rng = random.Random(729)
+    data = rng.getrandbits(8 * (9 * half + 7)).to_bytes(9 * half + 7, "little")
+    for length in (65535, 65536, 65537, half * 2 - 1, half * 2, half * 2 + 1,
+                   half * 5 + 1, len(data)):
+        for args in (["-c", "65536"], ["-n", "1000"], ["-zn257"], ["-c65539"]):
+            check(args, data[:length])
+
+
+def write_error_cases():
+    global cases
+    with open("/dev/full", "wb") as full:
+        for args in (["-c65536"], ["-n1000"], ["-c+2"], ["-v"]):
+            for command in (["tail"], COMMAND):
+                result = subprocess.run([*command, *args], input=b"bad output\n",
+                                        stdout=full, stderr=subprocess.PIPE, env=ENV, timeout=5)
+                if result.returncode != 1 or not result.stderr:
+                    raise AssertionError(f"missed write failure in {command} {args}")
+            cases += 1
+
+
 def capacity_cases():
     limit = 16 * 1024 * 1024
     prefix = b"x" * (limit - 4)
@@ -200,8 +268,11 @@ if __name__ == "__main__":
     byte_cases()
     record_cases()
     capacity_cases()
+    ring_cases()
     start_cases()
     file_cases()
     option_cases()
     live_pipe_cases()
+    fragmented_suffix_cases()
+    write_error_cases()
     print(f"otail passed {cases} GNU tail comparisons on {COMMAND[-1]}")
