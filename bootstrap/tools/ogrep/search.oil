@@ -529,13 +529,17 @@ fn remembered() -> u64 needs { native } {
     }
 }
 
-fn context_row(path: bytes, start: u64, size: u64, terminated: bool, selected: bool, col: u64) -> unit needs { native, stdout } {
+fn context_break() -> unit needs { native, stdout } {
     // 54 tracks the last printed row to merge touching or overlapping groups.
     if cell(96) == 1 && cell(30) == 0 && (cell(54) != 0 || cell(196) == 0 || cell(11) == 0) &&
         (cell(54) == 0 || cell(32) > wrap_add(cell(54), 1)) {
         field(193);
         ending()
-    };
+    }
+}
+
+fn context_row(path: bytes, start: u64, size: u64, terminated: bool, selected: bool, col: u64) -> unit needs { native, stdout } {
+    context_break();
     if col != 0 && (cell(6) == 1 || cell(199) == 1) {
         // Replay only the visible -o spans, in their original record order.
         inspect(path, start, size, terminated, if selected { 1 } else { 2 })
@@ -547,22 +551,28 @@ fn context_row(path: bytes, start: u64, size: u64, terminated: bool, selected: b
     set(54, cell(32))
 }
 
+fn flush_before(path: bytes, start: u64) -> unit needs { native, stdout } {
+    let line = cell(32);
+    let position = cell(33);
+    let first = wrap_sub(line, cell(52));
+    for i in range(cell(52)) {
+        let row = wrap_add(first, i);
+        let h = history(row);
+        let offset = cell(h);
+        set(32, row);
+        set(33, offset);
+        context_row(path, wrap_sub(start, wrap_sub(position, offset)), cell(wrap_add(h, 1)), true, false, cell(wrap_add(h, 2)))
+    };
+    set(52, 0);
+    set(32, line);
+    set(33, position)
+}
+
 fn context(path: bytes, start: u64, size: u64, terminated: bool, selected: bool, col: u64) -> unit needs { native, stdout } {
     let line = cell(32);
     let position = cell(33);
     if selected || cell(53) > 0 {
-        let first = wrap_sub(line, cell(52));
-        for i in range(cell(52)) {
-            let row = wrap_add(first, i);
-            let h = history(row);
-            let offset = cell(h);
-            set(32, row);
-            set(33, offset);
-            context_row(path, wrap_sub(start, wrap_sub(position, offset)), cell(wrap_add(h, 1)), true, false, cell(wrap_add(h, 2)))
-        };
-        set(52, 0);
-        set(32, line);
-        set(33, position);
+        flush_before(path, start);
         context_row(path, start, size, terminated, selected, col)
     } else {
         if cell(27) != 0 {

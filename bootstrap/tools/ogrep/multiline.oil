@@ -67,6 +67,65 @@ fn multiline_row(path: bytes, present: bool, last: u64) -> unit needs { native, 
     set(240, next)
 }
 
+// A multiline -o span prints one nonempty piece per physical line. Its
+// byte offset stays anchored to the start of the complete match, while
+// the line number advances over every separator, including empty rows.
+fn multiline_parts(path: bytes, start: u64, size: u64, column: u64, pieces: bool) -> unit needs { native, stdout } {
+    let end = wrap_add(start, size);
+    set(243, start);
+    if size == 0 {
+        prefix(path, true, true, column, if pieces { column } else { 0 });
+        ending()
+    };
+    while cell(243) < end {
+        let at = cell(243);
+        let last = packed_find(at, wrap_sub(end, at), cell(239));
+        if !pieces || last > at {
+            prefix(path, true, true, column, if pieces { column } else { wrap_sub(at, start) });
+            output(at, wrap_sub(last, at), last != end, true)
+        };
+        set(243, wrap_add(last, 1));
+        set(32, wrap_add(cell(32), 1))
+    }
+}
+
+fn multiline_begin(path: bytes, first: u64) -> unit needs { native, stdout } {
+    set(241, first);
+    set(242, wrap_add(cell(32), 1));
+    set(244, cell(242));
+    set(32, cell(242));
+    if cell(31) == 1 {
+        flush_before(path, wrap_add(5242880, first));
+        context_break()
+    }
+}
+
+fn multiline_piece(path: bytes) -> unit needs { native, stdout } {
+    let pos = cell(231);
+    let preceding = packed_count(wrap_add(5242880, cell(241)), wrap_sub(pos, cell(241)), cell(239));
+    set(242, wrap_add(cell(242), preceding));
+    set(241, pos);
+    set(32, cell(242));
+    multiline_parts(path, wrap_add(5242880, pos), wrap_sub(cell(232), pos), wrap_sub(pos, cell(235)), true)
+}
+
+fn multiline_finish() -> unit needs { native } {
+    let start = wrap_add(5242880, cell(235));
+    let size = wrap_sub(cell(236), cell(235));
+    let lines = packed_count(start, size, cell(239));
+    let terminated = packed_get(wrap_add(start, wrap_sub(size, 1))) == cell(239);
+    set(32, wrap_add(cell(244), if terminated { wrap_sub(lines, 1) } else { lines }));
+    set(33, cell(236));
+    set(240, cell(236));
+    set(34, wrap_add(cell(34), 1));
+    if cell(31) == 1 {
+        set(53, cell(28));
+        set(54, cell(32));
+        set(96, 1)
+    };
+    if cell(34) >= cell(8) && cell(53) == 0 && !passthru() { set(39, 1) }
+}
+
 // Collect touching hits on the same physical row before printing it.
 // Slots 235..236 delimit the current group. 237 counts actual matches.
 fn multiline_group(path: bytes) -> unit needs { native, stdout } {
@@ -74,17 +133,24 @@ fn multiline_group(path: bytes) -> unit needs { native, stdout } {
     set(235, first);
     set(236, wrap_add(cell(231), 1));
     set(37, wrap_sub(cell(231), first));
+    let direct = cell(6) == 1 && cell(2) == 0 && show_lines() && cell(34) < cell(8);
+    if direct { multiline_begin(path, first) };
     while cell(231) < cell(236) && cell(231) < cell(238) {
         if cell(232) >= cell(236) || cell(232) == cell(231) {
             let at = if cell(232) > cell(231) { wrap_sub(cell(232), 1) } else { cell(232) };
             let last = line_end(at);
             set(236, if last < cell(238) { wrap_add(last, 1) } else { last })
         };
+        if direct { multiline_piece(path) };
         set(237, wrap_add(cell(237), 1));
         multiline_next()
     };
-    while cell(240) < cell(236) && cell(39) == 0 {
-        multiline_row(path, true, line_end(cell(240)))
+    if direct {
+        multiline_finish()
+    } else {
+        while cell(240) < cell(236) && cell(39) == 0 {
+            multiline_row(path, true, line_end(cell(240)))
+        }
     }
 }
 

@@ -267,6 +267,11 @@ def command_cases(modern):
     for mode in ("-Unb", "-UnC1", "-Um1 -A2", "-Uvc", "-Unv", "-Uc", "-U --count-matches"):
         yield [*mode.split(), r"cat\ndog"], b"pre\ncat\ndog\nafter\nnext\ncat\ndog\n"
     yield ["-Un", "--crlf", r"a\r?\nb"], b"a\r\nb\r\nx\r\na\nb\n"
+    for mode in ("-Uo", "-Uonb", "-Uobn --column", "-UoC1"):
+        yield [*mode.split(), r"a\nb|dog"], b"pre\nqa\nb dog\nx\n"
+    yield ["-Unbo", r"BEGIN\n\nend"], b"pre\nxx BEGIN\n\nend tail\n"
+    yield ["-Unbo", "--multiline-dotall", "x.*?z"], b"x yy\n\nz\nxz"
+    yield ["-UFo", "a\nb"], b"qa\nbox\na\nb"
     for flag in ("", "--binary", "-uuu", "-a"):
         for mode in ("-n", "-c", "-q", "-l", "--files-without-match", "--count-matches"):
             yield [*flag.split(), mode, "foo", "binary"], sample
