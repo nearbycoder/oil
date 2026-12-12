@@ -18,15 +18,27 @@ fn open_binding(i: u64, begin: u64, end: u64) -> unit needs { native, stdout, ar
     bind_local(i)
 }
 
+// A guard may have nested control expressions before its own body.
+// Make the payload visible now. Save the original binding chain above
+// the body's closing token so it can be restored when that arm ends.
+fn begin_guard(key: u64) -> unit needs { native, stdout, args } {
+    let open = variant_body(key);
+    if open == 0 { syntax(key, "invalid_scope") };
+    set(link(open), cell(link(open)) | wrap_mul(wrap_add(cell(791), 1), 524288));
+    bind_local(key)
+}
+
 fn begin_block(i: u64) -> unit needs { native, stdout, args } {
     let level = cell(806);
     if level == 8192 { syntax(i, "nesting_limit") };
-    put(4050000, level, cell(791));
+    let guard = cell(link(i)) / 524288;
+    put(4050000, level, if guard == 0 { cell(791) } else { wrap_sub(guard, 1) });
+    if guard != 0 { set(link(i), cell(link(i)) & 524287) };
     put(4060000, level, 0);
     inc(806);
     let key = wrap_sub(i, 2);
     if arm_binding(key) { bind_local(key) } else {
-        if cell(807) != 0 {
+        if guard == 0 && !none_pattern(wrap_sub(i, 1)) && cell(807) != 0 {
             set(807, wrap_sub(cell(807), 1));
             let header = get(4080000, cell(807));
             if is_name(header, "fold") || is_name(header, "for") { loop_bindings(header, i) }
@@ -41,7 +53,8 @@ fn control_word(i: u64) -> bool needs { native } {
 
 fn special_word(i: u64) -> bool needs { native } {
     is_name(i, "true") || is_name(i, "false") || is_name(i, "ok") || is_name(i, "err") ||
-        is_name(i, "defer") || is_name(i, "run") || is_name(i, "and_then") || is_name(i, "recover")
+        is_name(i, "defer") || is_name(i, "run") || is_name(i, "and_then") || is_name(i, "recover") ||
+        is_name(i, "none") || option_marker(i)
 }
 
 fn check_read(i: u64) -> unit needs { native, args, stdout } {
@@ -92,8 +105,10 @@ fn check_locals(d: u64) -> unit needs { native, args, stdout } {
             bind_local(get(4060000, slot));
             put(4060000, slot, 0)
         };
+        if guarded_binding(i) { begin_guard(i) };
         if alpha(c) && role(i) == 0 && !projection_member(i) && label_callee(i) == 0 &&
-            !annotation_colon(wrap_sub(i, 1)) && !payload_annotation(i) && len(binding(i)) == 0 {
+            !annotation_colon(wrap_sub(i, 1)) && !payload_annotation(i) && len(binding(i)) == 0 &&
+            !(is_name(i, "if") && guarded_binding(wrap_sub(i, 2))) {
             check_read(i)
         }
     };
@@ -108,17 +123,27 @@ fn complete_links() -> unit needs { native, args, stdout } {
             if builtin(key) != unknown_flag() || special_word(key) || control_word(key) {
                 syntax(key, "reserved_declaration")
             };
-            for p in range(type_parameter_count(d)) {
-                let t = type_parameter_token(d, p);
-                let named = resolve(t);
-                if named != 0 && get(named, 10) >= 2 { syntax(t, "ambiguous_type_parameter") }
-            };
             check_locals(d)
         };
-        // The indexer's navigation pass omits record field annotations.
-        // Account for them even in structurally valid partial programs.
+        for p in range(type_parameter_count(d)) {
+            let t = type_parameter_token(d, p);
+            let named = resolve(t);
+            if named != 0 && get(named, 10) >= 2 { syntax(t, "ambiguous_type_parameter") }
+        };
+        // The indexer already links constants in field bounds. Linking
+        // one twice would make its incoming reference chain cyclic.
         if get(d, 10) == 2 {
-            for p in range(get(d, 4)) { type_site(wrap_add(parameter_token(d, p), 2), j) }
+            for p in range(get(d, 4)) {
+                let t = wrap_add(parameter_token(d, p), 2);
+                if first(wrap_add(t, 1)) != 91 { type_site(t, j) }
+            }
+        };
+        // Resolve nominal arguments in structurally readable annotations
+        // even when the compiler rejects the enclosing instantiation.
+        // Type variables are local and already have a nonzero link.
+        for n in range(sites_length(d)) {
+            let i = wrap_add(sites_start(d), n);
+            if record_name(i) && cell(link(i)) == 0 && payload_annotation(i) { payload_site(i, j) }
         }
     }
 }

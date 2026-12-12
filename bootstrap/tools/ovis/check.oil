@@ -12,7 +12,11 @@ fn site(i: u64) -> unit needs { native, stdout } {
 
 fn site_kind(i: u64) -> bytes needs { native } {
     let k = role(i);
-    if k == 1 { "call" } else {
+    if k == 6 {
+        if callback_reference(i) { "callback" } else {
+            if get(target(i), 10) == 4 { "const" } else { "type" }
+        }
+    } else { if k == 1 { "call" } else {
         if k == 2 { "defer" } else {
             if k == 3 { "and_then" } else {
                 if k == 4 { "recover" } else {
@@ -22,7 +26,7 @@ fn site_kind(i: u64) -> bytes needs { native } {
                 }
             }
         }
-    }
+    } }
 }
 
 fn problem(code: bytes, d: u64, i: u64, to: u64) -> unit needs { native, stdout } {
@@ -31,7 +35,7 @@ fn problem(code: bytes, d: u64, i: u64, to: u64) -> unit needs { native, stdout 
         out("{\"code\":\"");
         out(code);
         out("\",\"kind\":\"");
-        out(site_kind(i));
+        out(if equal(code, "disallowed_capability") { "capability" } else { site_kind(i) });
         out("\",\"caller\":");
         name(cell(d));
         out(",");
@@ -48,8 +52,9 @@ fn problem(code: bytes, d: u64, i: u64, to: u64) -> unit needs { native, stdout 
 }
 
 fn primitive(i: u64) -> bool needs { native } {
-    is_name(i, "u64") || is_name(i, "bool") || is_name(i, "unit") ||
-        is_name(i, "bytes") || is_name(i, "slice") || is_name(i, "result")
+    unsigned_type_at(i) || is_name(i, "bool") || is_name(i, "unit") ||
+        is_name(i, "bytes") || is_name(i, "slice") || is_name(i, "result") ||
+        typed_option_at(i) || callback_type_at(i)
 }
 
 fn public_signature(d: u64, i: u64) -> bool needs { native } {
@@ -59,13 +64,21 @@ fn public_signature(d: u64, i: u64) -> bool needs { native } {
 fn check_site(d: u64, i: u64) -> unit needs { native, stdout } {
     let k = role(i);
     let to = target(i);
+    // The public contract includes every declared capability, even one
+    // unused in today's implementation. The compiler checks the body.
+    if cell(812) != 0 && get(d, 10) == 0 && get(d, 8) != 0 && get(d, 7) != 0 &&
+        i >= get(d, 6) && i < get(d, 2) && (capability(i) & cell(813)) == 0 {
+        problem("disallowed_capability", d, i, 0)
+    };
     if to == 0 {
         if k != 0 {
             // The compiler also accepts result-returning builtins as
             // deferred handlers. Leave their service types to oil check.
             let b = builtin(i);
             if b == unknown_flag() { problem("unresolved_reference", d, i, 0) } else {
-                if k >= 2 && k <= 4 && (b & result_flag()) == 0 { problem("invalid_callback", d, i, 0) }
+                if callback_reference(i) || (k >= 2 && k <= 4 && (b & result_flag()) == 0) {
+                    problem("invalid_callback", d, i, 0)
+                }
             }
         } else {
             let prev = wrap_sub(i, 1);
@@ -86,6 +99,7 @@ fn check_site(d: u64, i: u64) -> unit needs { native, stdout } {
             let from = module_of(i);
             let dest = module_of(cell(to));
             if k >= 2 && k <= 5 && get(to, 10) != 0 { problem("invalid_callback", d, i, to) };
+            if callback_reference(i) && get(to, 7) != 0 { problem("invalid_callback", d, i, to) };
             if get(to, 8) == 0 {
                 if public_signature(d, i) { problem("private_signature", d, i, to) } else {
                     if from != dest { problem("private_reference", d, i, to) }
@@ -127,8 +141,14 @@ fn module_report() -> unit needs { native, stdout } {
     }
 }
 
-fn check() -> unit needs { native, stdout } {
-    out("{\"schema\":\"oil.vis.v1\",\"manifestSha256\":");
+fn check(rule: bytes) -> unit needs { native, stdout } {
+    out("{\"schema\":\"oil.vis.v1\"");
+    if cell(812) != 0 {
+        out(",\"publicNeeds\":\"");
+        out(rule);
+        out("\"")
+    };
+    out(",\"manifestSha256\":");
     saved_string(cell(801));
     out(",\"modules\":[");
     module_report();

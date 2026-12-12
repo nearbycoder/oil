@@ -6,6 +6,10 @@ to its file until the file exports it.** The gate inspects every declaration,
 including unused helpers and tests. The compiler's shared namespace and the
 behavior of existing projects are unchanged.
 
+Use `ovis check --public-needs pure [DIRECTORY]` to require an effect-free
+public interface. A comma-separated list such as `native,stdout` gives
+exported functions a [capability allowance](#check-for-new-public-capabilities).
+
 ## Run the ticket example
 
 Run in Bash at the repository root on Linux. Choose `linux-arm64` on ARM64.
@@ -45,6 +49,38 @@ definition in `vendor/fare.oil`. Calling `day_fare` keeps pricing decisions
 inside the fare module. In a real project, review intentional changes to
 both the sources and the lock before accepting them.
 
+## Check for new public capabilities
+
+An exported function can start requiring filesystem access even when the
+project still builds and its lock is up to date. In CI, check the locked
+bundle with the compiler and check its exported signatures against a
+fixed allowance. With the tools and variables from the example, run
+
+```bash
+"$tmp/opack" locked "$project" > "$tmp/checked.oil"
+"bootstrap/seeds/oil-$target" check "$tmp/checked.oil"
+"$tmp/ovis" check --public-needs stdout "$project"
+```
+
+This permits `receipt` to print. Changing the allowance to `pure` produces
+a `disallowed_capability` diagnostic at `stdout` in `src/receipt.oil` and
+exit 1. Adding a second capability such as `fs` to the signature also
+fails the original `stdout` check, even after refreshing the lock.
+
+* `ovis check [DIRECTORY]` retains the visibility check alone.
+* `ovis check --public-needs pure [DIRECTORY]` allows no declared effects
+  on exported functions. `--public-needs stdout,clock` allows any subset
+  of those two. Use distinct, case-sensitive names from the
+  [capability catalogue](../olint/builtins.oil), without spaces. Empty,
+  unknown, repeated or malformed entries give `invalid_public_needs`.
+* The policy checks every declared `needs` entry on every exported
+  function in the locked graph, even unused exports and capabilities.
+  It applies both to `// ovis export` and to Oil's `export fn`. The
+  compiler independently requires `export fn` to be pure.
+* A private helper or unexported `main` may require other effects.
+  The compiler checks calls and bodies for missing declarations. The
+  visibility gate inspects signatures and does no runtime enforcement.
+
 ## Declare a surface
 
 Write one directive per name in the source header, before the first
@@ -63,7 +99,7 @@ fn day_fare(rides: u64) -> Fare {
 
 * A line comment whose first word is `ovis` is reserved. Use the exact
   verb `export` followed by one case-sensitive identifier. Names must
-  identify functions, records or enums in this file. An existing Oil
+  identify functions, constants, records or enums in this file. An existing Oil
   `export fn` also exports the function. Listing it again is an error.
   The header is part of the original source hash in `Oil.lock`.
 * A cross-file reference requires an export, including between two
@@ -72,18 +108,24 @@ fn day_fare(rides: u64) -> Fare {
   A `use` directive determines import order and grants no access.
   Explicit sibling imports are optional. The check follows references
   even when the files meet only through `Oil.pack`.
-* Public signatures may mention only public nominal types, even within
-  their own file. This includes parameter and return types, both payloads
-  of a typed result, record field types and enum payloads. An exported
+* Public signatures may mention only public nominal types and constants,
+  even within their own file. This includes generic record instances,
+  parameter and return types, both payloads of a typed result, field ranges,
+  enum payloads and the definitions of exported constants. An exported
   type exposes its fields or variants together. An exported function
   can call private helpers in its own file.
 * Calls, constructors, record updates, annotations, enum qualifiers,
-  projections, deferred handlers and model callbacks are checked.
+  projections, options, enum guards, named callbacks, deferred handlers
+  and model callbacks are checked. A bare function name supplied to
+  a typed callback parameter needs the same cross-file visibility as
+  a direct call. Forwarding a callback parameter or calling it locally
+  does not reference a same-named global function. A named callback
+  target must be a user function with no declared effects.
   Labels and variants use their owner's visibility. A local named
   `price` can coexist with a function named `price`. A bare `price`
   reads the local and `price()` still calls the function. A record
   local can shadow an enum qualifier. Match patterns name the enum.
-* Names of top-level functions, records and enums must be unique across
+* Names of top-level functions, constants, records and enums must be unique across
   the project, including private declarations. There is no aliasing,
   mangling or selection by file order. Reusing a live local name is
   rejected. Package cycles, import cycles and recursive declaration
@@ -98,8 +140,8 @@ defaults to `.`. All paths in the report are relative to the project.
 | Exit | Meaning | Representative diagnostic codes |
 | --- | --- | --- |
 | 0 | All checks passed | Empty array |
-| 1 | Complete analysis with violations | `private_reference`, `private_signature`, `undeclared_dependency`, `reference_cycle`, `unresolved_reference`, `unresolved_type`, `unresolved_member`, `invalid_callback` |
-| 2 | No complete analysis | `usage`, `project_error`, `lock_mismatch`, `dependency_cycle`, `import_cycle`, `source_limit`, `duplicate_declaration`, `invalid_export`, `unknown_export`, `duplicate_export`, `misplaced_export`, `unresolved_binding`, `shadowed_binding`, scanner and parser errors |
+| 1 | Complete analysis with violations | `private_reference`, `private_signature`, `undeclared_dependency`, `reference_cycle`, `unresolved_reference`, `unresolved_type`, `unresolved_member`, `invalid_callback`, `disallowed_capability` |
+| 2 | No complete analysis | `usage`, `invalid_public_needs`, `project_error`, `lock_mismatch`, `dependency_cycle`, `import_cycle`, `source_limit`, `duplicate_declaration`, `invalid_export`, `unknown_export`, `duplicate_export`, `misplaced_export`, `unresolved_binding`, `shadowed_binding`, scanner and parser errors |
 
 Complete reports include `manifestSha256` and `modules` in
 [locked graph order](../opack/#inspect-a-locked-graph). Each module gives
@@ -107,6 +149,10 @@ its `path`, `package`, original `sha256` and `exports` in declaration order.
 `declarations` counts all declarations. `references` counts resolved
 user-declaration sites, including local calls and field projections.
 A constructor label or variant shares its explicit owner's site.
+With `--public-needs`, complete reports also include the selected
+`publicNeeds` string. A violation has kind `capability`, the function in
+`caller`, the effect in `name` and a null `target`. Named function and
+constant references have kinds `callback` and `const` respectively.
 
 The first 64 violations appear in source order. `violations` counts all of
 them and `truncated` says whether any were omitted. Each row gives a
@@ -151,7 +197,8 @@ both Linux ELF targets, runs the example and uses Python to compare the
 inventory to `opack graph-locked`, verify source coordinates and test
 visibility against a generated graph with shuffled module order. It also
 checks compiler-accepted negative controls, stale locks, shadowing,
-signature leaks, callbacks, cycles and input boundaries. Set
+signature leaks, callback forwarding, constant bounds, generic records,
+option and guarded scopes, capability changes, cycles and input boundaries. Set
 `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to the absolute path of
 a user-mode emulator to compare both seeds' executable bytes and both
 targets' output bytes.

@@ -27,9 +27,13 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def check(project, status=0, codes=(), *, here=False):
+def check(project, status=0, codes=(), *, here=False, public=None):
     global checks
-    args = ["check"] if here else ["check", project]
+    args = ["check"]
+    if public is not None:
+        args.extend(["--public-needs", public])
+    if not here:
+        args.append(project)
     reports = [run(cmd + args, status, cwd=project if here else None) for cmd in commands]
     checks += 1
     assert all(report == reports[0] for report in reports)
@@ -41,6 +45,7 @@ def check(project, status=0, codes=(), *, here=False):
     if status == 2:
         assert len(rows) == 1 and "modules" not in obj, obj
         return obj
+    assert obj.get("publicNeeds") == public
     graph = json.loads(run([pack, "graph-locked", project]))
     assert obj["manifestSha256"] == graph["manifestSha256"] == sha(project / "Oil.pack")
     assert len(obj["modules"]) == len(graph["modules"])
@@ -84,6 +89,9 @@ def compiled(project):
     bundle = project.parent / "bundle.oil"
     bundle.write_bytes(run([pack, "locked", project]))
     run([seed, "check", bundle])
+    if emulator:
+        other_seed = Path(seed).with_name("oil-" + Path(other).name)
+        run([emulator, other_seed, "check", bundle])
 
 
 def stability(root):
@@ -222,6 +230,144 @@ fn main()->unit{}"""
     check(p, 2, ["ambiguous_type_parameter"])
 
 
+def public_needs(p):
+    example = Path("tools/ovis/example").resolve()
+    ordinary = check(example)
+    allowed = check(example, public="stdout", here=True)
+    assert allowed.pop("publicNeeds") == "stdout" and allowed == ordinary
+    row, = check(example, 1, ["disallowed_capability"], public="pure")["diagnostics"]
+    assert (row["kind"], row["caller"], row["name"], row["target"]) == ("capability", "receipt", "stdout", None)
+    # A new effect in a public helper is a regression even if the code
+    # still compiles, the lock was updated and the helper is never called.
+    original = """// ovis export count
+fn count()->u64{42}
+fn private_log()->unit needs{stdout}{print(0)}
+fn main()->unit needs{native}{let v=cell(0);}
+"""
+    make(p, {"lib.oil": original})
+    compiled(p)
+    check(p, public="pure")
+    changed = original.replace("u64{42}", "u64 needs{native,stdout,fs}{private_log();cell(0)}")
+    (p / "lib.oil").write_text(changed)
+    check(p, 2, ["lock_mismatch"], public="pure")
+    lock(p)
+    compiled(p)
+    check(p)
+    check(p, public="stdout,fs,native")
+    rows = check(p, 1, ["disallowed_capability"] * 2, public="stdout")["diagnostics"]
+    assert [(r["caller"], r["name"]) for r in rows] == [("count", "native"), ("count", "fs")]
+    # Include every known effect, also those that are unused today.
+    caps = "clock,env,stdout,local,network,native,args,stderr,fs,stdin"
+    make(p, {"app.oil": f"// ovis export f\nfn f()->unit needs{{{caps}}}{{}}fn main()->unit{{}}"})
+    compiled(p)
+    check(p, public=caps)
+    assert [r["name"] for r in check(p, 1, ["disallowed_capability"] * 10,
+                                     public="pure")["diagnostics"]] == caps.split(",")
+    for item in ["", "native,", "native,stdout,native", "pure,fs", "local, clock", 'bad"', "x" * 257]:
+        check(p, 2, ["invalid_public_needs"], public=item)
+    # A second gate cannot conceal a privacy violation or an unknown
+    # effect. This structural input deliberately fails compiler checking.
+    make(p, {"app.oil": "// ovis export f\nrecord Hidden(n:u64);fn f(x:Hidden)->u64 needs{future}{x.n}"})
+    check(p, 1, ["private_signature", "disallowed_capability"], public=caps)
+
+
+def modern_surfaces(p):
+    # The two occurrences of Limit must link exactly once each. Linking
+    # either bound twice used to leave the incoming reference walk stuck.
+    declarations = """// ovis export Box
+const Limit:u64=2*4;
+record Box<T>(value:T,count:u8[0..=Limit]);
+"""
+    consumer = """use lib;
+// ovis export keep
+fn keep<T>(box:Box<T>, n:u16[0..=Limit])->Box<T>{Box(value:box.value,..box)}
+fn main()->unit{let box:Box<u64>=Box(3,1);let kept=keep(box,Limit);}
+"""
+    make(p, {"app.oil": consumer, "lib.oil": declarations})
+    compiled(p)
+    rows = check(p, 1, ["private_signature", "private_signature", "private_reference"])["diagnostics"]
+    assert [(r["caller"], r["name"], r["kind"]) for r in rows] == [
+        ("Box", "Limit", "const"), ("keep", "Limit", "const"), ("main", "Limit", "const")]
+    make(p, {"app.oil": consumer, "lib.oil": "// ovis export Limit\n" + declarations})
+    compiled(p)
+    clean = check(p, public="pure")
+    assert [m["exports"] for m in clean["modules"]] == [["Limit", "Box"], ["keep"]]
+    # Generic record instances in a public signature require the owner
+    # type's export even when the function body only forwards the value.
+    make(p, {"lib.oil": "record Item<T>(value:T);",
+             "app.oil": "use lib;\n// ovis export echo\nfn echo(v:Item<bool>)->Item<bool>{v}fn main()->unit{}"})
+    compiled(p)
+    rows = check(p, 1, ["private_signature"] * 2)["diagnostics"]
+    assert [r["name"] for r in rows] == ["Item", "Item"]
+    # Even unsupported instantiations keep structurally identifiable
+    # private references. The compiler separately rejects these payloads.
+    make(p, {"lib.oil": "// ovis export expose\n// ovis export Box\nrecord Box<T>(v:T);record Key(v:u64);"
+                         "fn expose(a:Box<Key>)->option<Key>{none}"})
+    assert [r["name"] for r in check(p, 1, ["private_signature"] * 2)["diagnostics"]] == ["Key", "Key"]
+
+    hidden = "fn secret(n:u64)->u64{n}"
+    app = """use lib;
+// ovis export apply
+fn apply(secret:fn(u64)->u64, n:u64)->u64{secret(n)}
+fn relay(f:fn(u64)->u64)->u64{apply(f,1)}
+fn main()->unit{let result=relay(secret);}
+"""
+    make(p, {"app.oil": app, "lib.oil": hidden})
+    compiled(p)
+    row, = check(p, 1, ["private_reference"], public="pure")["diagnostics"]
+    assert (row["name"], row["kind"], row["caller"]) == ("secret", "callback", "main")
+    make(p, {"app.oil": app, "lib.oil": "// ovis export secret\n" + hidden})
+    compiled(p)
+    check(p, public="pure")
+    # An invalid pure callback is still a named reference. Check the
+    # declared effect and visibility independently of the compiler.
+    make(p, {"app.oil": app, "lib.oil": "fn secret(n:u64)->u64 needs{native}{cell(n)}"})
+    check(p, 1, ["invalid_callback", "private_reference"])
+    make(p, {"app.oil": app.replace("relay(secret)", "relay(leading_zeros)"), "lib.oil": ""})
+    check(p, 1, ["invalid_callback"])
+    make(p, {"app.oil": app, "lib.oil": ""})
+    check(p, 1, ["unresolved_reference"])
+
+    # Callback values and constants need direct package dependencies
+    # even if all declarations are public and the import is explicit.
+    manifest = ("root app\npackage app\ndep middle\nsource app.oil\n"
+                "package middle\ndep library\nsource middle.oil\npackage library\nsource lib.oil\n")
+    api = "// ovis export Limit\n// ovis export secret\nconst Limit:u64=2;" + hidden
+    make(p, {"app.oil": app.replace("relay(secret)", "apply(secret,Limit)"),
+             "middle.oil": "", "lib.oil": api}, manifest)
+    compiled(p)
+    rows = check(p, 1, ["undeclared_dependency"] * 2, public="pure")["diagnostics"]
+    assert [r["kind"] for r in rows] == ["callback", "const"]
+    make(p, {}, manifest.replace("dep middle", "dep middle\ndep library"))
+    check(p, public="pure")
+
+    # Nested option arms cannot steal a guard's block or keep its
+    # payload alive after the guarded arm ends.
+    guarded = """use lib;
+enum Flag{Item(u64),Empty(bool)}
+fn read(a:Flag,b:option<u64>)->u64{
+    match a{
+        Flag.Item(n) if match b{none{valid(n)}some(m){valid(m)}}{n}
+        Flag.Empty(bv){0}
+        Flag.Item(other){other}
+    }
+}
+fn main()->unit{}
+"""
+    predicate = "fn valid(x:u64)->bool{x>0}"
+    make(p, {"api.oil": guarded, "lib.oil": predicate})
+    compiled(p)
+    rows = check(p, 1, ["private_reference"] * 2)["diagnostics"]
+    assert [r["name"] for r in rows] == ["valid", "valid"]
+    make(p, {"api.oil": guarded.replace("Item(other){other}", "Item(other){n}"), "lib.oil": predicate})
+    check(p, 2, ["unresolved_binding"])
+    for group in ("callbacks", "generic-records/pass", "match-guards/pass", "option/pass"):
+        for fixture in sorted((Path("tests") / group).glob("*.oil")):
+            make(p, {"main.oil": fixture.read_bytes()})
+            compiled(p)
+            check(p, public="pure")
+
+
 def errors(p):
     hidden = "fn f()->u64{1}"
     for source, code in [
@@ -331,7 +477,7 @@ def limits(p):
 
 for cmd in commands:
     assert run(cmd + ["--help"]).startswith(b"usage: ovis check")
-    for args in [[], ["--unlocked"], ["check", ".", "."]]:
+    for args in [[], ["--unlocked"], ["check", ".", "."], ["check", "--public-needs"]]:
         assert json.loads(run(cmd + args, 2)) == {
             "schema": "oil.vis.v1", "ok": False, "diagnostics": [{"code": "usage"}]}
 
@@ -341,6 +487,8 @@ with TemporaryDirectory() as tmp:
     stability(root)
     policies(project)
     scopes(project)
+    public_needs(project)
+    modern_surfaces(project)
     errors(project)
     cycles(project)
     generated_graph(project)

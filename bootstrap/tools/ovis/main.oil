@@ -29,19 +29,24 @@ fn fail(code: bytes, index: u64, off: u64, line: u64, col: u64) -> unit needs { 
 
 fn main() -> unit needs { native, stdout, fs, args } {
     if argc() == 1 && equal(arg(0), "--help") {
-        print("usage: ovis check [DIRECTORY]");
+        print("usage: ovis check [--public-needs pure|CAP[,CAP...]] [DIRECTORY]");
         print("Check Oil.lock and module visibility. Use // ovis export NAME in a source header.");
         process_exit(0)
     };
-    if argc() < 1 || argc() > 2 || !equal(arg(0), "check") { invalid_input("usage") };
-    project_dir(if argc() == 2 { arg(1) } else { "." });
+    let limited = argc() >= 2 && equal(arg(1), "--public-needs");
+    let dir = if limited { 3 } else { 1 };
+    if argc() < dir || argc() > wrap_add(dir, 1) || !equal(arg(0), "check") { invalid_input("usage") };
+    let rule = if limited { arg(2) } else { "" };
+    project_dir(if argc() > dir { arg(dir) } else { "." });
     // Same graph and lock checks as opack graph-locked. Keep original
     // import tokens for index positions, as in snapshot-locked.
     set(22, 1);
     assemble(false, false, true, false, true);
     index_project();
+    set(812, if limited { 1 } else { 0 });
+    if limited { public_needs(rule) };
     references();
     complete_links();
     index_cycles();
-    check()
+    check(rule)
 }

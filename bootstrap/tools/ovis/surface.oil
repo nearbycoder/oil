@@ -7,6 +7,30 @@ fn header_word(begin: u64, end: u64) -> u64 needs { native } {
     t
 }
 
+// Reuse the scanner's temporary token and the compiler-derived capability
+// catalogue. The 256 bytes at 2105352 follow both source sentinels and
+// precede the saved graph metadata. Only validated spellings reach JSON.
+fn public_needs(rule: bytes) -> unit needs { native, stdout } {
+    set(813, 0);
+    if !equal(rule, "pure") {
+        let n = len(rule);
+        if n == 0 || n > 256 { invalid_input("invalid_public_needs") };
+        let end = fold i in range(wrap_add(n, 1)) with begin = 2097160 {
+            let c = byte_or(rule, i, 44);
+            let at = wrap_add(2097160, i);
+            if c == 44 {
+                let bit = capability(header_word(begin, at));
+                if bit == unknown_flag() || (cell(813) & bit) != 0 { invalid_input("invalid_public_needs") };
+                set(813, cell(813) | bit);
+                wrap_add(at, 1)
+            } else {
+                let saved = packed_set(wrap_add(8192, at), c);
+                begin
+            }
+        };
+    }
+}
+
 fn module_of(t: u64) -> u64 needs { native } { get(token(t), 4) }
 
 fn header_error(code: bytes, at: u64) -> unit needs { native, stdout, args } {
