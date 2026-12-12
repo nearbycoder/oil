@@ -670,6 +670,23 @@ def test_packed():
     nul = br'{"x":"one"}{"x":"two"}{"x":"\u0000"}'
     error = f"J501 raw output contains NUL at byte {len(nul)}"
     assert execute("ojq", nul, "--raw-output0", ".x", error=error) == b"one\x00two\x00"
+    # Repeated short writes can cross the end of the output batch. No bytes
+    # from the following key or the final terminator may leak in join mode.
+    copies = b"".join(
+        b'{"x":"' + bytes([65 + n % 26]) * n + b'","tail":false}\n'
+        for n in (0, 1, 7, 8, 9, 15, 16, 17, 23, 24, 25, 31, 32, 33, 65)
+    )
+    for flag in ("-r", "-j", "--raw-output0"):
+        compare(copies * 400, flag, ".x")
+    # A short literal closing sequence is checked outside the step loop.
+    # Include larger runs and 16-byte splits, a failed final byte and EOF.
+    for padding in (0, 1, 6, 7, 8, 9, 14, 15, 16, 23, 24, 31, 32):
+        sample = b'{"x":"hit"' + b" " * padding + b"}"
+        missing = sample[:-1] + b',"x":"replacement"}'
+        compare(sample * 8 + missing + sample * 8, "-re", ".x")
+        data = sample * 8 + sample[:-1]
+        error = f"J304 expected comma or closing delimiter at byte {len(data)}"
+        assert execute("ojq", data, "-r", ".x", error=error) == b"hit\n" * 8
     # Exhaust both candidate-step limits with a wide object and a long key.
     many = {f"key{i}": i for i in range(350)}
     many["x"] = "ok"

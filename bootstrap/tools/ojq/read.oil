@@ -141,7 +141,8 @@ fn j_atom(c: u64) -> u64 needs { native, stdin } {
 // The reader records a candidate sequence only for a raw object path.
 // Each step records up to 16 bytes of validated syntax (including object
 // keys) in two overlapping words, then one token. A page refill, excessive
-// step count or unsupported result type cancels the candidate.
+// step count or unsupported result type cancels the candidate. Six parallel
+// arrays of 256 entries let the replay loop use one index for every load.
 fn j_record(end: u64, kind: u64, node: u64) -> unit needs { native } {
     let start = cell(18);
     let size = wrap_sub(end, start);
@@ -155,13 +156,13 @@ fn j_record(end: u64, kind: u64, node: u64) -> unit needs { native } {
             let length = if left > 16 { 16 } else { left };
             let first = if length > 8 { 8 } else { length };
             let mask = fold i in range(first) with m = 0 { wrap_mul(m, 256) | 255 };
-            let step = wrap_add(10530, wrap_mul(6, cell(17)));
-            j_set(step, packed_word(from) & mask);
-            j_put(step, 1, mask);
-            j_put(step, 2, length);
-            j_put(step, 3, if left > 16 { 0 } else { kind });
-            j_put(step, 4, node);
-            if length > 8 { j_put(step, 5, packed_word(wrap_add(from, wrap_sub(length, 8)))) };
+            let i = cell(17);
+            j_put(10530, i, packed_word(from) & mask);
+            j_put(10786, i, mask);
+            j_put(11042, i, length);
+            j_put(11298, i, if left > 16 { 0 } else { kind });
+            j_put(11554, i, node);
+            if length > 8 { j_put(11810, i, packed_word(wrap_sub(wrap_add(from, length), 8))) };
             j_inc(17)
         };
         j_set(18, wrap_add(256, cell(0)))
@@ -193,15 +194,29 @@ fn j_finish_sample() -> unit needs { native } {
         j_record(wrap_add(256, cell(0)), 0, 0);
         if cell(18) != 0 {
             let found = fold i in range(cell(17)) with matched = false {
-                let step = wrap_add(10530, wrap_mul(i, 6));
-                if j_get(step, 3) == 3 && j_get(step, 4) == cell(20) {
-                    j_put(step, 3, 4);
+                if j_get(11298, i) == 3 && j_get(11554, i) == cell(20) {
+                    j_put(11298, i, 4);
                     true
                 } else {
                     matched
                 }
             };
-            if !found { j_set(17, 0) }
+            if !found { j_set(17, 0) } else {
+                // The final step always ends with literal syntax. Move
+                // a short closing sequence into the final boundary test.
+                let last = wrap_sub(cell(17), 1);
+                let size = j_get(11042, last);
+                if size <= 8 {
+                    j_set(17, last);
+                    j_set(19, size);
+                    j_set(28, j_get(10530, last));
+                    j_set(31, j_get(10786, last))
+                } else {
+                    j_set(19, 0);
+                    j_set(28, 0);
+                    j_set(31, 0)
+                }
+            }
         } else {
             j_set(17, 0)
         }
