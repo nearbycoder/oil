@@ -42,13 +42,16 @@ two tags and six fields use eight slots. Packing
 a payload with i32 components can temporarily use one i64 slot per word
 after the first i32.
 
-A `match` saves all payload words and binds the selected value in its
-own type. Enums with more than two variants also need one i32 tag
-temporary, as do two-variant matches that start with a guarded arm.
+A `match` with named arms saves all payload words and binds the selected
+value in its own type. Enums with more than two variants also need one
+i32 tag temporary, as do two-variant matches that start with a guarded arm.
 Each guard shares its payload binding with its body. The compiler
 releases that binding and the guard's parser frame before the next arm.
-Each `let name = try expression;`
-keeps the success value's slots. Its i64 slots can hold the raw payload
+A final enum wildcard can reuse the saved tag and payload slots. A lone
+wildcard drops the evaluated subject directly and needs no dispatch slots.
+
+Each `let name = try expression;` keeps the success value's slots.
+Its i64 slots can hold the raw payload
 during the error check. Extra words and i32 components need temporary
 i64 slots until the check finishes. Bindings in the same block share one
 error exit. A deferred `run` saves one slot per service and temporarily

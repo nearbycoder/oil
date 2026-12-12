@@ -112,8 +112,8 @@ fn group_size() -> u64 { 4 }
   peak i32 and i64 slot counts, which can occur in different scopes.
   A `for` loop needs an index and a limit. A fold also needs an accumulator.
   An option or numeric `result` uses one slot of each type.
-  A match saves the payload once. Arm bindings can reuse slots of the
-  same Wasm type. See [capacity](capacity.md) for temporary slots.
+  A match with named arms saves the payload once. Arm bindings can reuse
+  slots of the same Wasm type. See [capacity](capacity.md) for temporary slots.
   A `run` releases its service slots after its last handler. Bindings in a
   single block remain allocated through its end, even after their last use.
   Identifiers use ASCII letters, digits and underscores. Line comments
@@ -213,7 +213,7 @@ field bounds. A variant cannot directly carry a result or another enum.
 
 ```oil
 record Sample(total: u64, count: u64[1..=8]);
-enum Reading { Data(Sample), Cached(u64) }
+enum Reading { Data(Sample), Cached(u64), Missing(bool) }
 
 export fn average(total: u64, ready: bool) -> u64 {
     let reading = if ready {
@@ -226,19 +226,24 @@ export fn average(total: u64, ready: bool) -> u64 {
 
 fn resolve(reading: Reading) -> u64 {
     match reading {
-        Reading.Data(s) if s.total < s.count { 0 }
+        Reading.Data(s) if s.total >= s.count { s.total / s.count }
         Reading.Cached(value) { value }
-        Reading.Data(s) { s.total / s.count }
+        _ { 0 }
     }
 }
 ```
 
-Qualify both constructors and patterns with the enum name. A `match`
-evaluates its subject once. In both modes, each variant can have any
-number of boolean `if` guards followed by exactly one unconditional arm.
-That fallback is required even after `if true`. Arms for different
-variants can be interleaved. Only guards for the selected variant run,
-in source order, stopping at the first true guard or the fallback.
+Qualify constructors and named patterns with the enum name. In both modes,
+`match` evaluates its subject once. Arms for different variants can be
+interleaved. Only guards for the selected variant run, in source order,
+stopping at the first true guard or unconditional arm.
+
+A final `_ { ... }` handles every variant still missing an unconditional
+arm. In the example, it handles both `Missing` and `Data` with a total
+below the count. The wildcard binds no payload, takes no guard and can
+be the only arm. It is an error after complete unconditional coverage.
+Without a wildcard each variant needs its own unconditional arm, even
+after `if true`. Matches on `result` and `option` require both named arms.
 
 An arm's payload binding is local to its guard and body. A direct guard
 such as `if n != 0` proves that `n` is a safe divisor in that body.
@@ -246,7 +251,7 @@ Later arms inherit no proof from a failed guard. All bodies must produce
 the same type and contribute to the merged bounds. The compiler checks
 the required effects of every guard and body, including skipped ones.
 See the [evaluation trace](../../tests/match-guards/pass/order.oil).
-The built-in `ok` and `err` patterns do not take guards.
+Only named enum patterns can take guards.
 
 Enums work in private signatures, bindings, branches and folds. Types
 with identical variants but different names stay distinct. Use `match`
@@ -809,6 +814,7 @@ It also covers [both result ABIs](verify-wide.mjs),
 [record layouts, labeled arguments, updates and evaluation order](verify-records.mjs),
 [enum matches, nominal results and typed recovery](verify-enums.mjs),
 [guard order, fallbacks and payload bindings](verify-guards.mjs),
+[final wildcards and native diagnostic locations](verify-wildcards.mjs),
 [constant evaluation, literal-equivalent code and diagnostics](verify-const.mjs),
 [range proofs](verify-ranges.mjs), [try bindings](verify-try.mjs),
 [loop control and the native loop fixtures](verify-loop-control.mjs),

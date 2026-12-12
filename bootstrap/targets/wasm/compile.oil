@@ -2233,6 +2233,7 @@ fn arm_name(t: u64, success: bool) -> bytes {
 fn payload(success: bool) -> unit needs { native } {
     let tagged = field(8);
     let optional = is_option(tagged);
+    must(!at_word("_"), "wildcard arm requires enum");
     must(!at_word("}"), if optional { "missing match arm" } else {
         if success { "missing match arm: expected ok" } else { "missing match arm: expected err" }
     });
@@ -2308,6 +2309,29 @@ fn variant_arm() -> unit needs { native } {
     } else { block(expected) }
 }
 
+fn release_variant() -> unit needs { native } {
+    if field(3) != 64 { release_local(field(3)) };
+    release_payload(field(8), 0)
+}
+
+fn variant_pattern() -> unit needs { native } {
+    if eat("_") {
+        must(!at_word("if"), "wildcard arm cannot have a guard");
+        must(!at_word("("), "wildcard arm takes no payload");
+        // Unmatched tags and failed guards fall through here. Release
+        // their dispatch slots before compiling the wildcard body.
+        if field(5) == 0 {
+            // A lone wildcard drops even an eight-word subject in place.
+            for i in range(width(field(8))) { emit(26) }
+        } else { release_variant() };
+        save(10, 9); // Beyond the maximum of eight named variants.
+        block(field(12))
+    } else {
+        if field(5) == 0 { save_payload(field(8), 0) };
+        variant_arm()
+    }
+}
+
 fn finish_variant_arm(guarded: bool) -> unit needs { native } {
     end_scope(field(2));
     if field(5) != 0 { merge_arm() };
@@ -2320,13 +2344,17 @@ fn finish_variant_arm(guarded: bool) -> unit needs { native } {
             if field(5) == 0 { patch_block(field(4), cell(8)) };
             save_arm()
         } else { emit_else() };
-        variant_arm()
+        variant_pattern()
     } else {
-        must(at_word("}"), "too many match arms");
+        if field(10) == 9 {
+            must(at_word("}"), if at_word("_") { "duplicate wildcard arm" } else { "wildcard arm must be last" })
+        } else {
+            must(!at_word("_"), "unreachable wildcard arm");
+            must(at_word("}"), "too many match arms");
+            release_variant()
+        };
         need("}");
         for i in range(field(11)) { end_label() };
-        if field(3) != 64 { release_local(field(3)) };
-        release_payload(field(8), 0);
         value(cell(8), cell(9), cell(10));
         phase(2)
     }
@@ -2353,12 +2381,12 @@ fn match_step(p: u64) -> unit needs { native } {
         need("{");
         save(2, cell(5));
         save(8, t);
-        save_payload(t, 0);
         if is_enum(t) {
             save(5, 0); save(9, 0); save(10, 0); save(11, 0);
             phase(26);
-            variant_arm()
+            variant_pattern()
         } else {
+            save_payload(t, 0);
             save(9, cell(9)); save(10, cell(10));
             // A set tag selects err or none. Invert for ok or some first.
             let success = !at_word(arm_name(t, false));
@@ -2375,6 +2403,7 @@ fn match_step(p: u64) -> unit needs { native } {
             phase(18);
             payload(field(11) == 0)
         } else {
+            must(!at_word("_"), "wildcard arm requires enum");
             must(!at_word(arm_name(field(8), true)) && !at_word(arm_name(field(8), false)), "duplicate match arm");
             need("}");
             release_payload(field(8), 0);
