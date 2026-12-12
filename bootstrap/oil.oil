@@ -5806,12 +5806,11 @@ fn direct_call(t: u64, ch: u64) -> bool needs { native } {
         !(ch == 116 && is_at(t, "try") && is_at(prev, "=") && is_at(wrap_sub(t, 3), "let"))
 }
 
-// If any header contains a callback (126), mark only bare names at
-// callback positions before DFS. Treating every
-// identifier between separators as a reference would invent cycles for
-// unrelated locals. Scratch holds masks per descriptor (1951000..1967383),
-// one bit per token (1970000..1986383) and a per-body delimiter stack
-// (1990000..1990512, depth in 127). Braces hide commas in local types.
+// If any header contains a callback (126), mark only bare function names
+// at callback positions before DFS. Scratch holds masks per descriptor
+// (1951000..1967383), one bit per token (1970000..1986383) and per-body
+// stacks for argument masks, statement starts, saved local counts and
+// pending loop names at 1990000..1994512 (depth in 127, at most 512).
 fn callback_mask(d: u64) -> u64 needs { native } {
     getn(1951000, sub(d, fnbase(0)) / 7)
 }
@@ -5820,6 +5819,7 @@ fn callback_bit(t: u64) -> u64 {
     fold i in range(t & 63) with bit = 1 { mul(bit, 2) }
 }
 
+// Only a callback parameter hides a direct call or deferred handler.
 fn shadows_function(d: u64, name: u64) -> bool needs { native } {
     if callback_mask(d) == 0 { false } else {
         set(5, add(cell(d), 1));
@@ -5829,31 +5829,116 @@ fn shadows_function(d: u64, name: u64) -> bool needs { native } {
     }
 }
 
+// A bare callback argument uses lookup first, regardless of binding type.
+// Borrow just the name slots until header() resets the local table. Leave
+// slot limits and duplicate binding diagnostics to the body checker.
+fn graph_bind(name: u64) -> unit needs { native } {
+    if name != 0 && cell(7) < 64 {
+        set(variable(cell(7)), name);
+        inc(7)
+    }
+}
+
+fn graph_scope(t: u64, first: u64, mask: u64) -> unit needs { native, args, stdout } {
+    require(cell(127) < 512, "nesting limit", sub(pos(t), 10000));
+    inc(127);
+    put(1990000, cell(127), mask);
+    put(1991000, cell(127), first);
+    put(1992000, cell(127), cell(7))
+}
+
+// A zero statement start reserves the next block. A match payload is
+// already visible in its guard, but neither loop name is visible in the
+// range or fold initializer. Nested blocks must consume their own braces.
+fn graph_pending(t: u64, index: u64, accum: u64) -> unit needs { native, args, stdout } {
+    graph_scope(t, 0, 0);
+    put(1993000, cell(127), index);
+    put(1994000, cell(127), accum)
+}
+
+fn graph_pattern(head: u64) -> bool needs { native } {
+    // An arm starts just inside the match or after the previous arm.
+    // A constructor in a scrutinee or initializer binds nothing.
+    let qualified = is_at(sub(head, 1), ".");
+    let prev = sub(head, if qualified { 3 } else { 1 });
+    (is_at(prev, "{") || is_at(prev, "}")) &&
+        (qualified || is_at(head, "ok") || is_at(head, "err") || is_at(head, "some"))
+}
+
+fn graph_close(t: u64, paren: bool) -> unit needs { native, args, stdout } {
+    let first = getn(1991000, cell(127));
+    set(7, getn(1992000, cell(127)));
+    dec(127);
+    if paren && first != 0 {
+        let head = sub(first, 2);
+        let next = add(t, 1);
+        if is_at(head, "range") && is_at(sub(head, 1), "in") &&
+            (is_at(sub(head, 3), "for") || is_at(sub(head, 3), "fold")) {
+            graph_pending(t, sub(head, 2), if is_at(next, "with") { add(next, 1) } else { 0 })
+        } else { if t == add(first, 1) && kind(first) == 1 &&
+            (is_at(next, "{") || is_at(next, "if")) && graph_pattern(head) {
+            graph_pending(t, 0, 0);
+            graph_bind(first)
+        } }
+    }
+}
+
+// At the top level of a guard or fold initializer, count nested control
+// expressions. Ignore projections, loop binding names and the guard's own
+// 'if' following the pattern. Parenthesized expressions have a fresh scope.
+fn graph_nested(t: u64, ch: u64) -> bool needs { native } {
+    let prev = sub(t, 1);
+    (ch == 101 && is_at(t, "else") && is_at(prev, "}")) ||
+        (((ch == 105 && is_at(t, "if")) || (ch == 119 && is_at(t, "while")) ||
+          (ch == 109 && is_at(t, "match"))) && !is_at(prev, ".") && !is_at(prev, ")") &&
+          !is_at(prev, "for") && !is_at(prev, "fold") && !is_at(add(t, 1), "="))
+}
+
 fn mark_callback_edges(d: u64) -> unit needs { native, args, stdout } {
     let start = getn(d, 3);
     let end = getn(d, 1) / 2097152;
+    set(7, 0);
+    for i in range(sub(start, cell(d))) {
+        let t = add(cell(d), i);
+        if is_at(t, ":") { graph_bind(sub(t, 1)) }
+    };
     set(127, 0);
     set(1990000, 0);
+    set(1991000, start);
     for i in range(sub(end, start)) {
         let t = add(start, i);
         let ch = token_byte(t, 0);
-        if ch == 40 || ch == 123 {
+        let pending = getn(1991000, cell(127)) == 0;
+        if pending && graph_nested(t, ch) { graph_pending(t, 0, 0) };
+        if ch == 123 && pending {
+            graph_bind(getn(1993000, cell(127)));
+            graph_bind(getn(1994000, cell(127)));
+            put(1991000, cell(127), add(t, 1))
+        } else { if ch == 40 || ch == 123 {
             let head = sub(t, 1);
             let callee = if ch == 40 && kind(head) == 1 && direct_call(head, token_byte(head, 0)) {
                 graph_lookup(head, name_bucket(head), fnbase(cell(29)), false)
             } else { 0 };
             let mask = if callee == 0 { 0 } else { callback_mask(callee) };
-            require(cell(127) < 512, "nesting limit", sub(pos(t), 10000));
-            inc(127);
-            put(1990000, cell(127), if mask != 0 && shadows_function(d, head) { 0 } else { mask })
+            graph_scope(t, add(t, 1), if mask != 0 && shadows_function(d, head) { 0 } else { mask })
+        } };
+        if (ch == 41 || ch == 125) && cell(127) != 0 { graph_close(t, ch == 41) };
+        if ch == 59 {
+            // Publish let and borrow only after their own semicolon.
+            // A nested block in the initializer has its own statement start.
+            let first = getn(1991000, cell(127));
+            let name = add(first, 1);
+            if kind(name) == 1 && (is_at(first, "let") || is_at(first, "borrow")) {
+                graph_bind(name)
+            };
+            put(1991000, cell(127), add(t, 1))
         };
-        if (ch == 41 || ch == 125) && cell(127) != 0 { dec(127) };
         if ch == 44 || ch == 40 {
             let slot = add(1990000, cell(127));
             if ch == 44 { set(slot, cell(slot) / 2) };
             let name = add(t, 1);
             if (cell(slot) & 1) != 0 && kind(name) == 1 &&
-                (is_at(add(name, 1), ",") || is_at(add(name, 1), ")")) {
+                (is_at(add(name, 1), ",") || is_at(add(name, 1), ")")) && lookup(name) == 0 {
                 let row = add(1970000, name / 64);
                 set(row, cell(row) | callback_bit(name))
             }
@@ -5892,7 +5977,7 @@ fn call_dependency(t: u64, first: u64, ch: u64) -> u64 needs { native } {
         (cell(93) != 0 && next == 41 && before == 44 &&
             (getn(1930000, wrap_sub(cell(93), 1) / 64) & 1) != 0) {
         let d = graph_lookup(t, name_bucket(t), first, false);
-        if d != 0 && cell(126) != 0 && shadows_function(cell(90), t) { 0 } else { d }
+        if d != 0 && cell(126) != 0 && !reference && shadows_function(cell(90), t) { 0 } else { d }
     } else { 0 }
 }
 

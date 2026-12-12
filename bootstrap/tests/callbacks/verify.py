@@ -9,7 +9,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 BOOT = HERE.parents[1]
 sys.path.insert(0, str(HERE.parent))
-from forward.verify import TARGETS, accept, reject, run
+from forward.verify import TARGETS, accept, reject, run, sources
+from multi.verify import check
 
 APPLY = "fn apply(f:fn(u64)->u64,x:u64)->u64{f(x)}"
 IDENTITY = "fn identity(x:u64)->u64{x}"
@@ -162,6 +163,78 @@ def rejections():
         yield name, [APPLY, source, "fn main()->unit{}"], message, code
 
 
+def lexical_bindings(tmp, compiler):
+    # Split immediately before the use. The private x is visible there,
+    # and its call back to g would close a cycle if the bare name were
+    # resolved as a function instead of an in-scope binding.
+    receiver = "fn apply(f:fn()->u64)->u64{f()} "
+    mismatch = "callback type mismatch"
+    cycle = "recursive call cycle"
+    for param, body, message in [
+        ("x", "apply(@x)", mismatch),
+        ("n", "let x:u64=if true{let y=n;y}else{0};if true{apply(@x)}else{0}", mismatch),
+        ("n", "borrow x=packed_slice(0,1);apply(@x)", mismatch),
+        ("n", "for x in range(n){let v=apply(@x);};0", mismatch),
+        ("n", "fold x in range(n) with v=if true{n}else{0}{apply(@x)}", mismatch),
+        ("n", "fold i in range(n) with x=fold j in range(n) with y=0{y}{apply(@x)}", mismatch),
+        ("n", "match ok(n){ok(x){apply(@x)}err(e){0}}", mismatch),
+        ("n", "match E.A(n){E.A(x) if apply(@x)>0{1} _{0}}", mismatch),
+        ("n", "match E.A(n){E.A(x) if if true{true}else{false}{apply(@x)} _{0}}", mismatch),
+        # These uses precede the binding, follow its scope, or call x directly.
+        ("n", "let x=if true{let y=n;apply(@x)}else{0};x", cycle),
+        ("n", "if true{let x=n;};apply(@x)", cycle),
+        ("n", "for x in range(apply(@x)){};0", cycle),
+        ("n", "fold i in range(n) with x=match ok(n){ok(y){apply(@x)}err(e){0}}{x}", cycle),
+        ("n", "fold i in range(n) with x=if true{0}else{apply(@x)}{x}", cycle),
+        ("n", "fold i in range(n) with x=fold if in range(n) with match=0{apply(@x)}{x}", cycle),
+        ("n", "match E.A(n){E.A(x) if x>0{x} _{apply(@x)}}", cycle),
+        ("x", "@x()", cycle),
+    ]:
+        types = "enum E{A(u64),B(bool)} " if "E.A" in body else ""
+        head, tail = body.split("@")
+        a = types + receiver + f"fn g({param}:u64)->u64{{" + head
+        b = tail + "} private fn x()->u64{g(1)} fn main()->unit{}"
+        paths = sources(tmp, "shadow", [a, b])
+        offset = 0 if message == mismatch else b.index("g(1)")
+        combined = len(a.encode()) + 1 + offset
+        expected = dict(code="check" if message == mismatch else "name", message=message,
+                        file=str(paths[1]), byte=offset, combinedByte=combined, line=1, column=offset + 1)
+        for flags in [("--json",), ("--json", "--all")]:
+            issues = check(compiler, *paths, flags=flags)["diagnostics"]
+            assert issues == [expected], (body, flags, issues)
+        exe = tmp / "invalid"
+        result = run([*compiler, "build", "--reachable", *paths, "-o", exe], 2)
+        assert not exe.exists() and not result.stdout, result
+        assert result.stderr == f"{message} {combined}\n".encode(), (body, result)
+
+    # Each forward dependency is needed at runtime. Scalar parameters and
+    # locals can share the spelling of a direct call or deferred handler.
+    paths = sources(tmp, "forward-shadow", [
+        """fn main()->unit needs{stdout}{print(g(0,0,0))}
+        fn g(apply:u64,direct:u64,step:u64)->u64{
+            let later=if true{let y=1;apply(""",
+        """later)}else{0};
+            if true{let after=0;};
+            let n=fold i in range(1) with after=if true{apply(after)}else{0}{after};
+            let start=1;
+            let plan=and_then(defer(start,direct()),step);
+            match run(plan,true){ok(v){wrap_add(v,wrap_add(later,n))}err(e){e}}
+        }""" + receiver + """
+        private fn later()->u64{19}
+        private fn after()->u64{20}
+        private fn direct()->u64{1}
+        private fn start(n:u64,s:bool)->result{ok(n)}
+        private fn step(n:u64,s:bool)->result{ok(wrap_add(n,2))}""",
+    ])
+    assert check(compiler, *paths, ok=True)["count"] == 8
+    for flags in [(), ("--reachable",)]:
+        exe = tmp / "live"
+        run([*compiler, "build", *flags, *paths, "-o", exe])
+        result = run([*compiler[:-1], exe])
+        assert result.stdout == b"42\n" and not result.stderr, result
+        exe.unlink()
+
+
 def diagnostics(tmp, compiler):
     source = tmp / "check.oil"
     source.write_text("fn main()->unit{use_it(1)} fn use_it(n:u8,f:fn(u64,bool,bytes,slice)->unit)->unit{}")
@@ -198,11 +271,12 @@ def verify(tmp):
     compilers = {cpu: [*runner, stages / f"oil-linux-{cpu}"] for cpu, runner in runners.items()}
     for compiler in compilers.values():
         diagnostics(tmp, compiler)
+        lexical_bindings(tmp, compiler)
     for good, case in enumerate(programs(), 1):
         accept(tmp, compilers, runners, *case)
     for bad, case in enumerate(rejections(), 1):
         reject(tmp, compilers, case[0] + "-bad", *case[1:])
-    print(f"Verified {good} callback programs, {bad} rejections and diagnostics. "
+    print(f"Verified {good} callback programs, {bad} rejections, diagnostics and lexical bindings. "
           f"Built both Linux targets, ran {', '.join(runners)}.")
 
 
