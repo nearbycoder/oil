@@ -121,7 +121,7 @@ fn ar_literal(first: u64, length: u64, width: u64, offset: u64) -> unit needs { 
 // Thompson bytecode uses two cells per instruction, with relative jumps.
 // 1 byte, 2 any byte, 3 class, 4/5 begin/end, 6/7 captures, 8 jump,
 // 9/10 split preferring fallthrough/jump, 11 accept, 12 word boundary,
-// 14 repeat. Jumps stay relative when a quantified subprogram moves.
+// 13 nonempty close, 14 repeat. Jumps stay relative when code moves.
 fn ar_pc() -> u64 needs { native } { cell(3410005) }
 
 fn ar_emit(op: u64, operand: u64) -> unit needs { native } {
@@ -492,7 +492,11 @@ fn ar_expand(start: u64, low: u64, high: u64) -> unit needs { native } {
             for i in range(wrap_sub(copies, 1)) {
                 if wrap_add(i, 1) >= low { ar_emit(9, wrap_add(size, 2)) };
                 ar_copy(ar_pc(), source, size);
-                ar_put(3410005, wrap_add(ar_pc(), size))
+                ar_put(3410005, wrap_add(ar_pc(), size));
+                // An optional, empty tail must leave the last capture intact.
+                if wrap_add(i, 1) >= low && cell(source) == 6 && cell(wrap_sub(ar_pc(), 2)) == 7 {
+                    ar_put(wrap_sub(ar_pc(), 2), 13)
+                }
             };
             if unbounded { ar_emit(14, wrap_sub(0, size)) }
         }
@@ -609,9 +613,14 @@ fn ar_transition(thread: u64, pc: u64, c: u64, pos: u64, length: u64) -> unit ne
         ar_put(base, pos);
         ar_put(thread, next)
     };
-    if op == 7 {
-        ar_put(wrap_add(thread, wrap_add(2, wrap_mul(v, 2))), pos);
-        ar_put(thread, next)
+    if op == 7 || op == 13 {
+        let end = wrap_add(thread, wrap_add(2, wrap_mul(v, 2)));
+        if op == 13 && cell(wrap_sub(end, 1)) == pos {
+            ar_drop()
+        } else {
+            ar_put(end, pos);
+            ar_put(thread, next)
+        }
     };
     if op == 8 { ar_put(thread, target) };
     if op == 9 { ar_branch(thread, next, target) };
