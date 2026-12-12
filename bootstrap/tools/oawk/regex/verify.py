@@ -30,7 +30,7 @@ def run(*args):
 
 
 def compare(command, cases):
-    args = [str(item) for case in cases for item in case]
+    args = [item if isinstance(item, bytes) else str(item) for case in cases for item in case]
     ref = run("gawk", "--", ORACLE, *args).splitlines()
     rows = run(*command, *args).splitlines()
     assert len(ref) == len(cases) == len(rows)
@@ -116,10 +116,21 @@ def simple_runs():
             for offset in range(min(len(word) + 1, 3)) for fold in [0, 1]]
 
 
+CLASSES = "alnum alpha blank cntrl digit graph lower print punct space upper xdigit".split()
+
+
+def class_members(command):
+    # argv can carry all bytes except NUL, which bounds.oil covers.
+    for name in CLASSES:
+        for ignore in [0, 1]:
+            compare(command, [(bytes([c]), f"[[:{name}:]]", 0, ignore)
+                              for c in range(1, 256)])
+    return len(CLASSES) * 2 * 255
+
+
 def cases():
-    classes = "alnum alpha blank cntrl digit graph lower print punct space upper xdigit"
     alphabet = "".join(map(chr, range(1, 128)))
-    named = [(alphabet, f"[[:{name}:]]+", 0, 0) for name in classes.split()]
+    named = [(alphabet, f"[[:{name}:]]+", 0, 0) for name in CLASSES]
     return named + [
         ("banana", "an", 0, 0), ("banana", "an", 2, 0),
         ("banana", "ba", 1, 0), ("banana", "na", 0, 0),
@@ -207,6 +218,7 @@ def verify():
             compare([*runner, binary], simple_runs())
             streaming([*runner, binary])
             count = len(cases()) + len(simple_runs()) + shortest([*runner, binary])
+            count += class_members([*runner, binary])
             errors = malformed([*runner, binary])
             print(f"{count} matches and {errors} invalid patterns checked against GNU awk on Linux {host}")
 

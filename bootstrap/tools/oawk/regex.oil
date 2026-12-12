@@ -256,26 +256,22 @@ fn ar_alpha(c: u64) -> bool { ar_lower(c) >= 97 && ar_lower(c) <= 122 }
 fn ar_word(c: u64) -> bool { c == 95 || ar_alpha(c) || ar_digit(c) }
 fn ar_space(c: u64) -> bool { (c >= 9 && c <= 13) || c == 32 }
 
-fn ar_class_is(name: bytes) -> bool needs { native } {
-    let n = len(name);
-    let match_name = fold i in range(n) with yes = true {
-        yes && ar_look(i) == byte_or(name, i, 0)
-    };
-    if match_name && ar_look(n) == 58 && ar_look(wrap_add(n, 1)) == 93 {
-        ar_put(3410004, wrap_add(cell(3410004), wrap_add(n, 2)));
-        true
-    } else { false }
-}
-
+// All C locale class names except the final xdigit occupy five bytes.
+// Require the complete closing marker before advancing the parser.
 fn ar_class_name() -> u64 needs { native } {
-    if ar_class_is("alnum") { 1 } else { if ar_class_is("alpha") { 2 } else {
-    if ar_class_is("blank") { 3 } else { if ar_class_is("cntrl") { 4 } else {
-    if ar_class_is("digit") { 5 } else { if ar_class_is("graph") { 6 } else {
-    if ar_class_is("lower") { 7 } else { if ar_class_is("print") { 8 } else {
-    if ar_class_is("punct") { 9 } else { if ar_class_is("space") { 10 } else {
-    if ar_class_is("upper") { 11 } else { if ar_class_is("xdigit") { 12 } else {
-        ar_fail(2); 0
-    } } } } } } } } } } } }
+    let names = "alnum:alpha:blank:cntrl:digit:graph:lower:print:punct:space:upper:xdigit:";
+    let kind = fold i in range(12) with found = 0 {
+        let start = wrap_mul(i, 6);
+        let size = if i == 11 { 7 } else { 6 };
+        let same = fold j in range(size) with yes = true {
+            yes && ar_look(j) == byte_or(names, wrap_add(start, j), 0)
+        };
+        if same && ar_look(size) == 93 { wrap_add(i, 1) } else { found }
+    };
+    if kind == 0 { ar_fail(2) } else {
+        ar_put(3410004, wrap_add(cell(3410004), if kind == 12 { 8 } else { 7 }))
+    };
+    kind
 }
 
 fn ar_member(kind: u64, c: u64) -> bool {

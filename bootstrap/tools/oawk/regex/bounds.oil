@@ -55,6 +55,11 @@ fn ar_capacity() -> unit needs { native } {
     ar_check(50, cell(3409999) == 1001 && cell(3600000) == 1002)
 }
 
+fn ar_zero(id: u64, pattern: bytes, expected: bool) -> unit needs { native } {
+    let found = ar_match(1, 1, 10000, ar_check_pattern(pattern), 0);
+    ar_check(id, found == expected && ar_error() == 0)
+}
+
 fn main() -> unit needs { native } {
     ar_put(3409999, 1001);
     ar_put(3600000, 1002);
@@ -81,6 +86,19 @@ fn main() -> unit needs { native } {
     ar_check(15, ar_match(0, 3, 10000, ar_check_pattern("a[\\000]b"), 0));
     ar_check(16, ar_match(0, 3, 10000, ar_check_pattern("a(.)b"), 0));
     ar_check(17, ar_start(1) == 1 && ar_end(1) == 2 && ar_end(ar_none()) == ar_none());
+
+    ar_zero(51, "[[:alnum:]]", false);
+    ar_zero(52, "[[:alpha:]]", false);
+    ar_zero(53, "[[:blank:]]", false);
+    ar_zero(54, "[[:cntrl:]]", true);
+    ar_zero(55, "[[:digit:]]", false);
+    ar_zero(56, "[[:graph:]]", false);
+    ar_zero(57, "[[:lower:]]", false);
+    ar_zero(58, "[[:print:]]", false);
+    ar_zero(59, "[[:punct:]]", false);
+    ar_zero(60, "[[:space:]]", false);
+    ar_zero(61, "[[:upper:]]", false);
+    ar_zero(62, "[[:xdigit:]]", false);
 
     // The pattern address and width stay fixed as its bytes change.
     ar_check(18, !ar_match(0, 3, 10000, ar_check_pattern("(a)x"), 0));
