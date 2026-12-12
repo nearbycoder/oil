@@ -148,6 +148,16 @@ def cases():
     yield "@base64d", [[base64.b64encode(v).decode()] for v in blobs] + [
         [v] for v in values + ["a=", "AA", "abc===", "abc", "=", "==A", "YQ==!", "AA-",
                                  "AA_", "QUJDA", "YQ", "AB==", "ABCD\n", "Q\x00A"]]
+    dates = ["1970-01-01T00:00:00Z", "1969-12-31T23:59:59Z", "1969-12-31T23:59:58Z",
+             "1969-12-31T23:59:57Z", "1970-1-1T0:0:0Z", "2020-02-29T23:59:60Z",
+             "2014-01-02T03:04:05Z", "2000-01-01T00:00:00Z\n", "2000-01-01T00:00:00Zbad",
+             "0000-01-01T00:00:00Z", "9999-12-31T23:59:59Z", "2001-01-01T00:00:00+01:00",
+             "2021-04-31T13:00:00Z", "2021-01-01T12:00:00.001Z", "1970-01-01T24:00:00Z",
+             "1970-00-01T12:30:00Z", "1985-01-00T00:00:00Z", "1970-01-01T12:59:62Z"]
+    dates += [f"{year:04}-{month:02}-29T08:35:17Z" for year in
+              (1, 400, 1000, 1582, 1800, 1900, 1969, 2000, 2023, 2024, 2100, 2400) for month in range(1, 13)]
+    for name in ("fromdate", "fromdateiso8601"):
+        yield name, [[v] for v in values + dates]
 
 def run(command, data):
     result = subprocess.run(command, input=data, capture_output=True, timeout=40)

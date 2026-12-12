@@ -981,6 +981,71 @@ fn jb_base64d(text: u64) -> u64 needs { native } {
     }
 }
 
+// Gregorian day arithmetic. UTC components in 12140..12147 follow jq's
+// gmtime convention with a zero-based month and day of year. A constant
+// number of 400-year cycles keeps year and month division unsigned.
+fn jb_january(year: u64) -> u64 {
+    let leap = wrap_add(wrap_add(year, 3) / 4, wrap_add(year, 399) / 400);
+    wrap_add(wrap_mul(year, 365), wrap_sub(leap, wrap_add(year, 99) / 100))
+}
+
+fn jb_month_days(year: u64, month: u64) -> u64 {
+    if month == 1 {
+        if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) { 29 } else { 28 }
+    } else {
+        if month == 3 || month == 5 || month == 8 || month == 10 { 30 } else { 31 }
+    }
+}
+
+fn jb_epoch() -> u64 needs { native } {
+    let months = wrap_add(wrap_mul(wrap_add(400000000, cell(12140)), 12), cell(12141));
+    let year = months / 12;
+    let start = fold i in range(months % 12) with days = jb_january(year) {
+        wrap_add(days, jb_month_days(year, i))
+    };
+    let days = wrap_sub(wrap_add(start, cell(12142)), wrap_add(jb_january(400001970), 1));
+    let hours = wrap_add(wrap_mul(days, 24), cell(12143));
+    let minutes = wrap_add(wrap_mul(hours, 60), cell(12144));
+    wrap_add(wrap_mul(minutes, 60), cell(12145))
+}
+
+fn jb_mktime_result() -> u64 needs { native } {
+    let seconds = jb_epoch();
+    // jq reserves -1 and -2 for failed mktime conversions.
+    if seconds >= wrap_sub(0, 2) { 0 } else { j_int(seconds) }
+}
+
+fn jb_date_field(text: u64, i: u64) -> bool needs { native } {
+    let width = if i == 0 { 4 } else { 2 };
+    let max = if i == 0 { 9999 } else { if i == 1 { 12 } else {
+        if i == 2 { 31 } else { if i == 3 { 23 } else { if i == 4 { 59 } else { 61 } } }
+    } };
+    while ascii_is_space(jb_peek(text, cell(12148))) { j_inc(12148) };
+    let start = cell(12148);
+    let value = fold k in range(width) with n = 0 {
+        let c = jb_peek(text, cell(12148));
+        if ascii_is_digit(c) {
+            j_inc(12148);
+            wrap_add(wrap_mul(n, 10), wrap_sub(c, 48))
+        } else { n }
+    };
+    let delimiter = byte_or("--T::Z", i, 0);
+    let valid = cell(12148) > start && jb_peek(text, cell(12148)) == delimiter
+        && value <= max && ((i != 1 && i != 2) || value > 0);
+    j_inc(12148);
+    j_put(12140, i, if i == 1 { wrap_sub(value, 1) } else { value });
+    valid
+}
+
+fn jb_fromdate(text: u64) -> u64 needs { native } {
+    j_set(12148, 0);
+    let valid = fold i in range(6) with accepted = true {
+        accepted && jb_date_field(text, i)
+    };
+    let rest = jb_peek(text, cell(12148));
+    if valid && (rest == 256 || rest == 0 || ascii_is_space(rest)) { jb_mktime_result() } else { 0 }
+}
+
 fn j_builtin(name: u64, input: u64, first: u64, second: u64) -> u64 needs { native, stdin, stdout } {
     j_set(12120, 0);
     if first == 0 && second == 0 {
@@ -1110,6 +1175,9 @@ fn j_builtin(name: u64, input: u64, first: u64, second: u64) -> u64 needs { nati
     if first == 0 && second == 0 {
         if j_is(name, "base64") { j_set(12120, jb_base64(jb_string(input))) };
         if j_is(name, "base64d") { j_set(12120, jb_base64d(jb_string(input))) }
+    };
+    if first == 0 && second == 0 && cell(input) == 4 && (j_is(name, "fromdateiso8601") || j_is(name, "fromdate")) {
+        j_set(12120, jb_fromdate(j_get(input, 1)))
     };
     cell(12120)
 }
