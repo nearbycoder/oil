@@ -1163,10 +1163,17 @@ fn packed_suffix(name: u64, n: u64, end: u64) -> bool needs { native } {
 }
 
 fn literal_at(at: u64, length: u64) -> bool needs { native } {
-    let sensitive = cell(23) != 0;
-    fold i in range(length) with hit = true {
-        let c = packed_get(wrap_add(at, i));
-        hit && (if sensitive { c } else { lower(c) }) == cell(wrap_add(98000, i))
+    if length <= 8 {
+        // Directory records begin at byte 12040000. Reading up to seven
+        // earlier bytes is safe and the mask drops them before comparison.
+        let end = wrap_add(at, length);
+        (packed_word(wrap_sub(end, 8)) & cell(98255)) == cell(98256)
+    } else {
+        let sensitive = cell(23) != 0;
+        fold i in range(length) with hit = true {
+            let c = packed_get(wrap_add(at, i));
+            hit && (if sensitive { c } else { lower(c) }) == cell(wrap_add(98000, i))
+        }
     }
 }
 

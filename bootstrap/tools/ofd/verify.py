@@ -174,6 +174,26 @@ def literal_basenames():
     ])
 
 
+def literal_words():
+    # Exercise all word widths and the first bytewise width. The backtick
+    # differs from @ by the same bit as lowercase and uppercase letters.
+    cases = []
+    for size in range(1, 10):
+        text = "ab@7c_de9"[:size]
+        for name in [text, text.upper(), "p" + text, text + "q", "p" + text + "q",
+                     text.replace("@", "`"), "\udcff" + text]:
+            write(name)
+        cases.extend([["--exact", text], ["-g", "*" + text], ["-sg", text + "*"],
+                      ["-iF", text.upper()]])
+    write("short/a")
+    write("short/ſK")
+    write("short/sk")
+    compare(cases + [
+        ["-HI", "-tf", "-g", "*a", "short"], ["-g", "*sk"], ["-i", "SK$"],
+        ["-s", "ab@7c_de$"], ["-0", "-g", "*ab@7c_de"], ["-g", "*ab@7c_de*"],
+    ])
+
+
 def cached_patterns():
     # Reuse the same transitions with different previous word and newline
     # contexts, invalid bytes, multiple roots and an active ignore file.
@@ -720,7 +740,7 @@ def benchmark():
 
 if __name__ == "__main__":
     for check in [
-        interface, regular, matching, literal_basenames, cached_patterns, unicode_names,
+        interface, regular, matching, literal_basenames, literal_words, cached_patterns, unicode_names,
         regex_escapes, boundaries, regex_modes, dot_names, classes,
         formatting, details, colors, custom_colors, path_modes,
         roots, dates, durations, owners, sizes, ignores, ignore_alternatives,

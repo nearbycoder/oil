@@ -764,6 +764,22 @@ fn compile_pattern(start: u64, n: u64) -> unit needs { native } {
     append_op(5, 0)
 }
 
+// Align a short literal with the high bytes of a little-endian word.
+// Mask only ASCII letter case bits so punctuation always compares exactly.
+// Cells 98255 and 98256 follow the folded literal and hold the mask and value.
+fn prepare_literal_word(length: u64) -> unit needs { native } {
+    let start = wrap_sub(wrap_mul(98256, 8), length);
+    set(98255, 0);
+    set(98256, 0);
+    for i in range(length) {
+        let c = cell(wrap_add(98000, i));
+        let mask = if cell(23) == 0 && c >= 97 && c <= 122 { 223 } else { 255 };
+        let at = wrap_add(start, i);
+        let saved_mask = packed_set(at, mask);
+        let saved_byte = packed_set(wrap_add(at, 8), c & mask);
+    }
+}
+
 // Recognize a single literal basename, optionally anchored at either end.
 // Run after compilation so syntax checks and smart case always apply. Regex
 // escapes already have bit 21 set, so e.g. \. is a literal and . is not.
@@ -794,7 +810,8 @@ fn basename_literal(n: u64) -> unit needs { native } {
             let other = if cell(23) == 0 && c >= 97 && c <= 122 { wrap_sub(c, 32) } else { c };
             set(227, length);
             set(228, (if left != anchored { 1 } else { 0 }) | (if right != anchored { 2 } else { 0 }));
-            set(229, c | wrap_mul(other, 256))
+            set(229, c | wrap_mul(other, 256));
+            if length <= 8 { prepare_literal_word(length) }
         }
     }
 }

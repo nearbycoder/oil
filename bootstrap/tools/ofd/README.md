@@ -149,8 +149,9 @@ For plain regular files with no active ignore rules or metadata filters,
 a single ASCII basename literal can match directly in the packed listing.
 This includes fixed strings, exact names, literal regexes with optional
 `^` and `$` anchors, and literal globs with optional leading or trailing
-`*`. Case-insensitive Unicode searches use the general matcher when a
-filename contains non-ASCII bytes.
+`*`. Literals of up to eight bytes use a single masked word comparison.
+Only ASCII letters can have their case bit masked. Case-insensitive Unicode
+searches use the general matcher when a filename contains non-ASCII bytes.
 
 For other single basename patterns in these listings, the matcher caches
 Thompson transitions for ASCII bytes across files. It stores up to 93
