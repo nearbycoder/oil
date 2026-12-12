@@ -45,3 +45,9 @@ block. The stream itself can be arbitrarily long. A larger negative
 count still works on inputs up to 16 MiB. If the pending suffix exceeds
 that limit, ohead diagnoses the input and returns status 1. Negative zero
 prints all bytes.
+
+`-n -N` omits the final N records, including a nonempty unterminated
+record. The same 16 MiB bound applies to the **combined pending suffix**
+after each read. A single long record can exceed it. Output already
+streamed remains visible on error and later files still run. This limit
+also applies with `-z`. Negative zero copies the entire input.

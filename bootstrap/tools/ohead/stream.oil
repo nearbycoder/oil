@@ -1,4 +1,4 @@
-// Slots 16..18 are scratch. The packed input block starts at byte 4096.
+// Slots 16..19 are scratch. The packed input block starts at byte 4096.
 fn smaller(a: u64, b: u64) -> u64 {
     if a < b { a } else { b }
 }
@@ -15,16 +15,17 @@ fn send(start: u64, size: u64) -> unit needs { native, stdout, stderr } {
 fn record_end(start: u64, size: u64, wanted: u64, sep: u64) -> u64 needs { native } {
     set(17, start);
     set(18, wanted);
-    let width = fold i in range(11) with span = size {
-        let left = span / 2;
+    set(19, size);
+    while cell(19) > 64 {
+        let left = cell(19) / 2;
         let hits = packed_count(cell(17), left, sep);
         if hits < cell(18) {
             set(17, wrap_add(cell(17), left));
             set(18, wrap_sub(cell(18), hits));
-            wrap_sub(span, left)
-        } else { left }
+            set(19, wrap_sub(cell(19), left))
+        } else { set(19, left) }
     };
-    let mask = packed_mask(cell(17), width, sep);
+    let mask = packed_mask(cell(17), cell(19), sep);
     let bits = fold j in range(wrap_sub(cell(18), 1)) with rest = mask {
         rest & wrap_sub(rest, 1)
     };

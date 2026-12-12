@@ -32,7 +32,7 @@ fn count_option(index: u64, start: u64, attached: bool, by_byte: bool) -> unit n
     if value >= argc() { fail("ohead: missing count\n") };
     let word = arg(value);
     let pos = if attached { start } else { 0 };
-    let negative = by_byte && byte_or(word, pos, 0) == 45;
+    let negative = byte_or(word, pos, 0) == 45;
     set(10, if negative { 1 } else { 0 });
     set(0, decimal(word, if negative { wrap_add(pos, 1) } else { pos }));
     set(1, if by_byte { 1 } else { 0 });
@@ -75,7 +75,7 @@ fn named(word: bytes, end: u64, name: bytes) -> bool {
 fn help() -> unit needs { native, stdout } {
     print("Usage: ohead [OPTION]... [FILE]...");
     print("Print the first 10 lines of each file. With no file or -, read standard input.");
-    print("  -n, --lines=NUM       print NUM records");
+    print("  -n, --lines=[-]NUM    print NUM records, or omit the last NUM with -");
     print("  -c, --bytes=[-]NUM    print NUM bytes, or omit the last NUM with -");
     print("  -z, --zero-terminated end records at NUL instead of newline");
     print("  -q, --quiet, --silent suppress headers");

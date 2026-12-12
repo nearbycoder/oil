@@ -18,7 +18,8 @@ def compare(args, data=b"", cwd=None):
         subprocess.run([*cmd, *args], input=data, capture_output=True, timeout=10, cwd=cwd)
         for cmd in (["head"], COMMAND)
     )
-    assert actual.returncode == expected.returncode, (args, actual, expected)
+    assert actual.returncode == expected.returncode, (
+        args, actual.returncode, actual.stderr, expected.returncode, expected.stderr)
     assert bool(actual.stderr) == bool(expected.stderr), (args, actual.stderr, expected.stderr)
     if actual.stdout != expected.stdout:
         sizes = len(actual.stdout), len(expected.stdout)
@@ -129,9 +130,40 @@ def negative_bytes():
         assert b"16 MiB" in too_big.stderr
 
 
+def negative_records():
+    for sep, flags in [(b"\n", []), (b"\0", ["-z"])]:
+        for data in (b"", sep, sep * 2, b"tail", sep.join([b"", b"ab", b"", b"x"]),
+                     b"\xff" * 131070 + sep * 3 + b"tail",
+                     sep.join([b"a" * 180000, b"b" * 131072, b"c", b""])):
+            for count in (0, 1, 2, 3, 5):
+                compare([*flags, f"-n-{count}"], data)
+        compare([*flags, "--lines=-10000"], (b"ab" + sep) * 22000 + b"partial")
+        compare([*flags, "-n", "-65536"], sep * 140000)
+    for args in (["-n-0", "-c2"], ["-n-2", "-n1"], ["-n", "-"], ["-n--1"]):
+        compare(args, b"a\nb\nc")
+    with tempfile.TemporaryDirectory() as cwd:
+        path = Path(cwd, "large")
+        # The suffix crosses the physical end of the ring. The bytes
+        # eventually printed include a record that straddles that wrap.
+        mib = 1024 * 1024
+        path.write_bytes(b"a" * (2 * mib) + b"\n" + b"b" * mib + b"\n"
+                         + b"c" * (14 * mib) + b"\nz")
+        compare(["-n-2", "large"], cwd=cwd)
+        compare(["-n-1", "large"], cwd=cwd)
+        path.write_bytes(b"x" * (16 * mib))
+        compare(["-n-1", "large"], cwd=cwd)
+        with path.open("ab") as stream:
+            stream.write(b"y")
+        proc = subprocess.run([*COMMAND, "-q", "-n-1", "large", "-"], cwd=cwd,
+                              input=b"yes\nno", capture_output=True, timeout=10)
+        assert proc.returncode == 1 and proc.stdout == b"yes\n"
+        assert b"16 MiB" in proc.stderr
+
+
 if __name__ == "__main__":
     prefixes()
     options()
     files()
     negative_bytes()
+    negative_records()
     print("ohead differential checks passed", *COMMAND)
