@@ -1,0 +1,45 @@
+fn line(req: u64, text: bytes, valid: bool) -> unit needs { native } {
+    let reset = value(http_reset(req));
+    let start = http_get(req, 4);
+    let source = fixture(start, text);
+    http_request_line(req, start, http_size(source));
+    if valid { expect(http_get(req, 6), 1) } else {
+        expect(http_get(req, 6), 9);
+        expect(http_get(req, 22), 4)
+    }
+}
+
+fn main() -> unit needs { native } {
+    let big = 18446744073709551615;
+    reject(http_request_init(big, 1, 1, 1), 1);
+    reject(http_request_init(0, 0, 1, 0), 1);
+    reject(http_request_init(0, 257, 1, 0), 1);
+    reject(http_request_init(0, 1, big, 0), 1);
+    reject(http_request_init(0, 1, 1, big), 1);
+    reject(http_request_init(4194270, 1, 1, 0), 1);
+    expect(value(http_request_init(4194269, 1, 1, 0)), 35);
+    require_true(http_request_valid(4194269));
+    let req = 128;
+    expect(value(http_request_init(req, 8, 128, 256)), 96);
+    require_true(http_request_separate(req, 0, 1024));
+    require_true(!http_request_separate(req, 1023, 2));
+    require_true(http_request_separate(req, 1792, 1));
+    reject(http_path(req), 2);
+    line(req, "GET /a%20b/c?x=1?2 HTTP/1.1", true);
+    require_true(http_is(http_get(req, 13), "GET"));
+    require_true(http_is(http_get(req, 15), "/a%20b/c"));
+    require_true(http_is(http_get(req, 24), "x=1?2"));
+    line(req, "OPTIONS * HTTP/1.1", true);
+    line(req, "GET * HTTP/1.1", false);
+    line(req, "GET //local/path HTTP/1.1", true);
+    line(req, "x-custom / HTTP/1.1", true);
+    line(req, " GET / HTTP/1.1", false);
+    line(req, "GET  / HTTP/1.1", false);
+    line(req, "GET / HTTP/1.0", false);
+    line(req, "GET /%e HTTP/1.1", false);
+    line(req, "GET /%xx HTTP/1.1", false);
+    line(req, "GET /#fragment HTTP/1.1", false);
+    line(req, "GET proxy HTTP/1.1", false);
+    line(req, "G:ET / HTTP/1.1", false);
+    line(req, "", false)
+}

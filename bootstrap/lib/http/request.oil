@@ -1,0 +1,148 @@
+// Caller owns a contiguous cell allocation. The 32-cell header stores
+// configuration in 0..5, parser state in 6..12, method/target/path in
+// 13..15, framing in 16..23 and query in 24. The span table contains
+// pairs of name and value spans. Metadata and decoded body bytes follow.
+export fn http_request_space(fields: u64, metadata: u64, body: u64) -> result {
+    if fields == 0 || fields > 256 || metadata == 0 ||
+        metadata > 33554432 || body > 33554432 {
+        err(1)
+    } else {
+        let data = wrap_add(wrap_add(metadata, body), 7) / 8;
+        let cells = wrap_add(wrap_add(32, wrap_mul(fields, 2)), data);
+        if cells > 4194304 { err(1) } else { ok(cells & 8388607) }
+    }
+}
+
+fn http_metadata_base(req: u64, fields: u64) -> u64 {
+    wrap_mul(wrap_add(wrap_add(req, 32), wrap_mul(fields, 2)), 8)
+}
+
+fn http_request_init(req: u64, fields: u64, metadata: u64, body: u64) -> result needs { native } {
+    match http_request_space(fields, metadata, body) {
+        ok(n) {
+            if req > wrap_sub(4194304, n) { err(1) } else {
+                let start = http_metadata_base(req, fields);
+                http_put(req, 0, 1213486129);
+                http_put(req, 1, fields);
+                http_put(req, 2, metadata);
+                http_put(req, 3, body);
+                http_put(req, 4, start);
+                http_put(req, 5, wrap_add(start, metadata));
+                for i in range(26) { http_put(req, wrap_add(6, i), 0) };
+                ok(n)
+            }
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn http_request_valid(req: u64) -> bool needs { native } {
+    if req > 4194269 || cell(req) != 1213486129 { false } else {
+        let fields = http_get(req, 1);
+        let metadata = http_get(req, 2);
+        match http_request_space(fields, metadata, http_get(req, 3)) {
+            ok(n) {
+                req <= wrap_sub(4194304, n) &&
+                    http_get(req, 4) == http_metadata_base(req, fields) &&
+                    http_get(req, 5) == wrap_add(http_get(req, 4), metadata)
+            }
+            err(code) { false }
+        }
+    }
+}
+
+fn http_request_separate(req: u64, start: u64, size: u64) -> bool needs { native } {
+    let base = wrap_mul(req, 8);
+    let end = wrap_add(http_get(req, 5), http_get(req, 3));
+    let limit = wrap_mul(wrap_add(end, 7) / 8, 8);
+    http_fits(start, size) && !http_overlaps(start, size, base, wrap_sub(limit, base))
+}
+
+fn http_reset(req: u64) -> result needs { native } {
+    if !http_request_valid(req) { err(1) } else {
+        http_request_init(req, http_get(req, 1), http_get(req, 2), http_get(req, 3))
+    }
+}
+
+fn http_ready(req: u64) -> bool needs { native } {
+    http_request_valid(req) && http_get(req, 6) == 8
+}
+
+fn http_offset(req: u64) -> u64 needs { native } {
+    if http_request_valid(req) { http_get(req, 7) } else { 0 }
+}
+
+fn http_component(req: u64, slot: u64) -> result needs { native } {
+    if !http_ready(req) { err(2) } else { ok(http_get(req, slot) & 4503599627370495) }
+}
+
+fn http_method(req: u64) -> result needs { native } { http_component(req, 13) }
+fn http_target(req: u64) -> result needs { native } { http_component(req, 14) }
+fn http_path(req: u64) -> result needs { native } { http_component(req, 15) }
+fn http_query(req: u64) -> result needs { native } { http_component(req, 24) }
+
+fn http_body(req: u64) -> result needs { native } {
+    if !http_ready(req) { err(2) } else { http_span(http_get(req, 5), http_get(req, 20)) }
+}
+
+fn http_keep_alive(req: u64) -> bool needs { native } {
+    http_ready(req) && http_get(req, 21) == 0
+}
+
+fn http_fail(req: u64, code: u64) -> unit needs { native } {
+    http_put(req, 6, 9);
+    http_put(req, 22, code)
+}
+
+fn http_uri_byte(c: u64) -> bool {
+    (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) ||
+        c == 33 || c == 36 || (c >= 38 && c <= 47) || c == 58 || c == 59 ||
+        c == 61 || c == 63 || c == 64 || c == 95 || c == 126
+}
+
+fn http_origin(start: u64, size: u64) -> bool needs { native } {
+    if size == 0 || packed_get(start) != 47 { false } else {
+        let pending = fold i in range(size) with remaining = 0 {
+            let c = http_byte(start, i);
+            if remaining != 0 {
+                if remaining <= 2 && http_hex(c) < 16 { wrap_sub(remaining, 1) } else { 3 }
+            } else {
+                if c == 37 { 2 } else { if http_uri_byte(c) { 0 } else { 3 } }
+            }
+        };
+        pending == 0
+    }
+}
+
+fn http_token(start: u64, size: u64) -> bool needs { native } {
+    let valid = fold i in range(size) with good = true {
+        good && http_token_byte(http_byte(start, i))
+    };
+    size > 0 && valid
+}
+
+// Parse exactly "method SP target SP HTTP/1.1". The line excludes CRLF.
+fn http_request_line(req: u64, start: u64, size: u64) -> unit needs { native } {
+    let split = packed_find(start, size, 32);
+    let m = wrap_sub(split, start);
+    if m > 32 || !http_token(start, m) || size < wrap_add(m, 11) {
+        http_fail(req, 4)
+    } else {
+        let target = wrap_add(split, 1);
+        let n = wrap_sub(size, wrap_add(m, 10));
+        let star = http_matches(target, n, "*", false) && http_matches(start, m, "OPTIONS", false);
+        if !http_matches(wrap_add(target, n), 9, " HTTP/1.1", false) ||
+            (!star && !http_origin(target, n)) {
+            http_fail(req, 4)
+        } else {
+            let end = wrap_add(target, n);
+            let split_query = packed_find(target, n, 63);
+            let query = if split_query == end { end } else { wrap_add(split_query, 1) };
+            http_put(req, 13, http_pack(start, m));
+            http_put(req, 14, http_pack(target, n));
+            http_put(req, 15, http_pack(target, wrap_sub(split_query, target)));
+            http_put(req, 24, http_pack(query, wrap_sub(end, query)));
+            http_put(req, 6, 1)
+        }
+    }
+}
