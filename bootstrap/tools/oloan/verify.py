@@ -460,7 +460,7 @@ def guards():
     assert [spelling(d["binding"], [src.encode()]) for d in [first, second, last]] == [b"x", b"y", b"x"]
     assert first["binding"]["byte"] != last["binding"]["byte"]
 
-    # Independent descriptors can overlap even when strict checking passes.
+    # The match keeps the precise payload span even through a guard.
     src = enum + """fn main()->unit needs{native}{
         let s=packed_slice(16,4);
         borrow v=s;
@@ -470,7 +470,7 @@ def guards():
             Item.Count(n) {}
         }
     }"""
-    d, = strict_case(src, 1, 0, 1)
+    d, = strict_case(src, 1, 0, 1, "write overlaps borrowed slice")
     assert d["evidence"] == "packed-overlap"
     strict_case(src.replace("19,2", "20,2"), 0, 0, 1)
 
