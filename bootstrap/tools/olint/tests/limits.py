@@ -59,6 +59,16 @@ def verify(temp, command, emulator, other):
     row = invoke(exact, 1)["diagnostics"][0]
     assert row["line"] == 2**21 - len(source) + 1 and row["column"] == source.index(b"==") + 1
 
+    # The call walk uses declaration records, independent of delimiter
+    # depth. The last reference closes a cycle through every function.
+    calls = b"".join(f"fn f{i}()->unit{{f{i+1}()}}".encode() for i in range(16383))
+    assert not invoke(calls + b"fn f16383()->unit{}", 0)["diagnostics"]
+    cycle = calls + b"fn f16383()->unit{f0()}"
+    row, = invoke(cycle, 1, ["--context"])["diagnostics"]
+    assert row["code"] == "recursive-call" and row["byte"] == cycle.rindex(b"f0")
+    assert row["owner"]["byte"] == cycle.rindex(b"f16383")
+    assert row["related"]["byte"] == cycle.index(b"f0")
+
     # Stress buffered reports with many individual suggestions.
     many = b"fn f(x:u64)->bool{" + b"&&".join([b"x!=x"] * 2048) + b"}"
     rows = invoke(many, 1)["diagnostics"]

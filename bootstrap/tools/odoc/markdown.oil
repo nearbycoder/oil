@@ -1,5 +1,5 @@
 // Source punctuation is escaped as literal Markdown. Only validated
-// identifiers occur directly inside signature code fences.
+// identifiers and type tokens occur directly inside signature code fences.
 fn raw_token(t: u64) -> unit needs { native, stdout } {
     for i in range(size(t)) { out_byte(src(wrap_add(start(t), i))) }
 }
@@ -40,13 +40,13 @@ fn md_signature(d: u64) -> unit needs { native, stdout } {
     out("(");
     for i in range(get(d, 4)) {
         if i != 0 { out(", ") };
-        let t = wrap_add(cell(d), wrap_add(2, wrap_mul(i, 4)));
+        let t = parameter_token(d, i);
         raw_token(t);
         out(": ");
-        raw_token(wrap_add(t, 2))
+        raw_type(wrap_add(t, 2))
     };
     out(") -> ");
-    raw_token(get(d, 5));
+    raw_type(get(d, 5));
     if get(d, 7) > 0 {
         out(" needs { ");
         for i in range(get(d, 7)) {

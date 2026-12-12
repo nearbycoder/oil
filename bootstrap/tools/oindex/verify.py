@@ -120,6 +120,17 @@ for args in [("--name",), ("--effect", "1a"), ("--bad",), ("--name", "x" * 257),
     query(b"", *args, error="usage")
 query(b"fn f()->unit{} fn f()->unit{}", error="duplicate_declaration")
 query(b"fn f(x:u64,x:bytes)->unit{}", error="duplicate_parameter")
+query(b"fn f(x:u64[0..=1],x:u64)->unit{}", error="duplicate_parameter")
+query(b"use m fn f()->unit{}", error="expected_semicolon")
+typed, = query(b"""use helper;
+fn f(a:u64 [ 00 ..= 9 ],b:u64,c:u64[1..=4])->u64[1..= // bound
+4]{let n:u64[1..=4]=c;n}""", "--locals")["declarations"]
+assert [(p["name"], p["type"]) for p in typed["parameters"]] == [
+    ("a", "u64[00..=9]"), ("b", "u64"), ("c", "u64[1..=4]")
+]
+assert typed["returns"] == "u64[1..=4]" and typed["locals"][0]["name"] == "n"
+context, = query(b"fn f()->result{let n=try(get());try(n)}", "--external")["declarations"]
+assert [site["name"] for site in context["calls"]] == ["get", "try"]
 query(b"fn f()->unit needs{args,stdout,args}{}", error="duplicate_effect")
 query(b"fn f(" + b",".join(f"x{i}:u64".encode() for i in range(17)) + b")->unit{}", error="parameter_limit")
 # Deliberately find a colliding pair and ensure both can be retrieved.

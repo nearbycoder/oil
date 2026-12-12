@@ -1,8 +1,8 @@
 # oindex
 
-Read a freestanding Oil program and navigate its declarations, signatures,
-call sites, effects and model callbacks. The executable is written in Oil
-and uses Linux system calls. It never executes the input program.
+Read a freestanding Oil program, navigate its declarations and references,
+and plan symbol renames. The executable is written in Oil and uses Linux
+system calls. It never executes or modifies the input program.
 
 ## Build and try it
 
@@ -11,7 +11,9 @@ machine use the `oil-linux-arm64` seed.
 
 ```sh
 mkdir -p out
-bootstrap/seeds/oil-linux-x64 build bootstrap/tools/oindex/{scan,declarations,links,query,buffer,json,main}.oil -o out/oindex
+bootstrap/seeds/oil-linux-x64 build \
+    bootstrap/tools/oindex/{scan,declarations,links,query,buffer,json}.oil \
+    bootstrap/tools/olint/builtins.oil bootstrap/tools/oindex/{rename,main}.oil -o out/oindex
 out/oindex --help
 out/oindex --name lex bootstrap/oil.oil
 out/oindex --calls --locals --name main bootstrap/effects.oil
@@ -22,17 +24,22 @@ out/oindex --graph bootstrap/smoke.oil
 out/oindex --impact cost < bootstrap/smoke.oil
 out/oindex --path main cost bootstrap/smoke.oil
 out/oindex --position 0 1 4 bootstrap/smoke.oil
+out/oindex --rename update tick bootstrap/models/{fixed,counter}.oil
+out/oindex --rename-position 0 1 9 quantity bootstrap/smoke.oil
 printf 'fn cost(x:u64)->u64{x}\nfn total()->u64{cost(3)}' | out/oindex --at 39
 ```
 
-Pass files in compiler order. Each pair of files has one synthetic LF
-between them. With no files, the tool reads stdin. Use `--` before a path
-beginning with a dash. A literal `-` after `--` is a filename.
+Pass files in compiler order. Include imported sources explicitly.
+The indexer skips `use NAME;` directives and reads only the paths supplied.
+Each pair of files has one synthetic LF between them. With no files, the
+tool reads stdin. Use `--` before a path beginning with a dash. A literal
+`-` after `--` is a filename.
 
 ## Choosing a query
 
 Use `--help` alone to read the usage, limits and coordinate conventions as
-JSON. Otherwise, choose one optional output modifier, then optionally
+JSON. Use a [rename query](#planning-a-rename) on its own. For navigation,
+choose one optional output modifier, then optionally
 `--unresolved`, `--arguments` and `--locals` in that order, then at most
 one selector, followed by paths. With no selector the response contains
 every declaration.
@@ -61,7 +68,7 @@ slot. Callback references have neither field.
 
 `--locals` includes sites of `let` bindings, range and fold indices,
 accumulators, and `ok` and `err` pattern bindings. Function parameters
-are always included. References to local variables are outside this index.
+are always included. The rename selectors also resolve local reads.
 
 | Selector | Result |
 | --- | --- |
@@ -116,6 +123,57 @@ array contains the remainder, even if they call each other. With no entry
 points every declaration matches. Treat this as a bundle-level result.
 Missing files or callers outside the bundle can change it.
 
+## Planning a rename
+
+Use one of these selectors without any output modifiers. Add paths after
+the operands or pipe a single source file into stdin.
+
+| Selector | Target |
+| --- | --- |
+| `--rename OLD NEW` | Unique function or model named OLD |
+| `--rename-at BYTE NEW` | Identifier containing the combined byte offset |
+| `--rename-position FILE_INDEX LINE COLUMN NEW` | Identifier at a file-local position, using the same coordinates as `--position` |
+
+The cursor may point anywhere in the name of a definition, call, callback
+or local read. Unlike navigation, renaming requires an exact identifier
+hit. A comment, string, punctuation mark, type annotation or unresolved
+reference produces `rename_not_found`.
+
+The response selects the declaration that owns the definition. Its
+top-level `rename` object contains `name`, `newName`, `kind`, the definition's
+`location` and an `edits` array. Each edit has `newText`, a `location` in the
+original source and a `kind` of `definition`, `read`, `call`, `defer`,
+`and_then`, `recover` or `model`. For example, this command returns one
+definition edit and one read edit for the parameter `x`.
+
+```sh
+printf 'fn id(x:u64)->u64{x}' | out/oindex --rename-at 6 value
+```
+
+Edits are disjoint and in source order. To apply them, verify that the
+input buffers are unchanged and each byte slice still equals `rename.name`.
+Work backwards through the edits, replacing bytes `[byte, endByte)` in the
+buffer indexed by `location.file`. This keeps earlier offsets valid even
+when the new spelling changes length. Recheck the edited bundle with
+`oil check --json`. Callers outside the supplied files, including users
+of exported functions, are outside the plan. Renaming a model changes
+the model name embedded in generated traces.
+
+Calls and callbacks resolve in the function namespace. Bare reads
+resolve to parameters and local bindings in the enclosing function.
+A `let` takes effect after its initializer. A range index and fold
+accumulator are visible only in the loop body. Each `ok` or `err`
+binding belongs to its own arm. Sibling scopes may reuse a name.
+
+Failures exit 2 and omit the plan. Both name operands use ASCII identifiers
+of up to 256 bytes. A malformed operand gives `usage`. Model names over
+64 bytes give `invalid_model_name`. The indexer conservatively excludes
+language keywords, and protects `main` and builtin function names
+(`reserved_name`). A function and model with the same name require a
+cursor selector (`ambiguous_name`). A repeated name, overlapping bindings,
+or a change that would capture an unresolved site gives `rename_conflict`
+at the conflicting token. Incomplete local scopes can give `invalid_scope`.
+
 ## Reading the response
 
 Each invocation writes one `oil.index.v1` JSON object to stdout and exits 0
@@ -132,7 +190,8 @@ assigned in source order before filtering, and meaningful within this bundle.
   as in `oil check --json`.
 * Declaration `start`, `bodyStart` and exclusive `end` are combined byte
   offsets. Functions report `exported`, `parameters`, `returns` and
-  declared `effects`. A model instead lists its `fields`, preserving
+  declared `effects`. Ranged types retain decimal spellings and omit
+  whitespace and comments, as in `u64[0..=9]`. A model lists its `fields`, preserving
   decimal values as strings.
 * A call has a `name`, `location`, `target` ID and `kind` of `call`,
   `defer`, `and_then`, `recover` or `model`. Dependency edges include
@@ -172,3 +231,6 @@ It exercises full-size inputs, malformed source, hash collisions, cyclic
 graphs, multi-file models and nested effect handlers. It checks direct
 call spans against declared arities, compares cycle membership to an
 independent reachability calculation and tests a 16,384-node cycle.
+The rename suite compares plans byte for byte across CPUs, applies the
+edits to temporary copies and checks for identical executable bytes before
+and after function, callback and local renames with both available seeds.

@@ -59,27 +59,29 @@ fn json_comment(d: u64) -> unit needs { native, stdout } {
 }
 // Compact half-open combined-byte spans let a tool highlight the changed
 // type or effect itself, even on a signature spread over multiple files.
-fn type_span(t: u64) -> unit needs { native, stdout } {
+// Only a ranged type spans multiple tokens. Include any intervening trivia.
+fn signature_span(t: u64) -> unit needs { native, stdout } {
+    let last = wrap_sub(after_type(t), 1);
     out("[");
     number(start(t));
     out(",");
-    number(wrap_add(start(t), size(t)));
+    number(wrap_add(start(last), size(last)));
     out("]")
 }
 fn signature_spans(d: u64) -> unit needs { native, stdout } {
     out(",\"spans\":{\"export\":");
-    if get(d, 8) == 1 { type_span(get(d, 1)) } else { out("null") };
+    if get(d, 8) == 1 { signature_span(get(d, 1)) } else { out("null") };
     out(",\"parameterTypes\":[");
     for i in range(get(d, 4)) {
         comma(i);
-        type_span(wrap_add(cell(d), wrap_add(4, wrap_mul(i, 4))))
+        signature_span(wrap_add(parameter_token(d, i), 2))
     };
     out("],\"returns\":");
-    type_span(get(d, 5));
+    signature_span(get(d, 5));
     out(",\"effects\":[");
     for j in range(get(d, 7)) {
         comma(j);
-        type_span(wrap_add(get(d, 6), wrap_mul(j, 2)))
+        signature_span(wrap_add(get(d, 6), wrap_mul(j, 2)))
     };
     out("]}")
 }
@@ -206,10 +208,10 @@ fn contract_function(d: u64) -> unit needs { native, stdout } {
     out(",\"parameterTypes\":[");
     for j in range(get(d, 4)) {
         comma(j);
-        name(wrap_add(cell(d), wrap_add(4, wrap_mul(j, 4))))
+        type_name(wrap_add(parameter_token(d, j), 2))
     };
     out("],\"returns\":");
-    name(get(d, 5));
+    type_name(get(d, 5));
     out(",\"effects\":[");
     let effects = get(d, 7);
     for k in range(effects) { put(2976500, k, wrap_add(get(d, 6), wrap_mul(k, 2))) };

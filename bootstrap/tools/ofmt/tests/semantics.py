@@ -34,6 +34,25 @@ def generated():
     return ("\n".join(functions) + main).encode(), ("\n".join(results) + "\n").encode()
 
 
+def siblings():
+    main = b"""use math;
+    fn receipt(enabled:bool)->result{
+        let subtotal:u64[0..=127]=half(80);
+        let plan=defer(add_tax,subtotal);
+        let value=try run(plan,2,enabled);
+        ok(value)
+    }
+    fn main()->unit needs{stdout}{
+        match receipt(true){ok(n){print(n)}err(e){print(e)}};
+        match receipt(false){ok(n){print(n)}err(e){print(e)}}
+    }"""
+    math = b"""fn half(n:u64[0..=254])->u64[0..=127]{n/2}
+    fn add_tax(n:u64,tax:u64,allowed:bool)->result{
+        if allowed{ok((n&255)+(tax&255))}else{err(7)}
+    }"""
+    return main, math
+
+
 def run(command, args, status):
     result = subprocess.run([*command, *args], capture_output=True, timeout=15)
     assert (result.returncode, result.stderr) == (status, b""), result
@@ -51,6 +70,7 @@ def verify(temp, host, other, emulator):
     for variant, status in [("bug", 1), ("fixed", 0)]:
         files = tuple(Path("models", name + ".oil").read_bytes() for name in (variant, "counter"))
         cases.append((variant, "model", files, ("--seed", "42"), status))
+    cases.append(("imports", "build", siblings(), (), 0))
     for name, verb, files, args, status in cases:
         versions = {tag: [] for tag in ("original", "perturbed", "formatted", "narrow-crlf")}
         for index, source in enumerate(files):
@@ -63,7 +83,17 @@ def verify(temp, host, other, emulator):
             assert tokens(shuffled) == tokens(windows), name
             assert subprocess.check_output(narrow, input=windows, timeout=15) == windows
             for tag, payload in zip(versions, (source, shuffled, formatted, windows)):
-                path = work / f"{name}-{index}-{tag}.oil"
+                if name == "imports":
+                    # Each main must resolve its own sibling, without
+                    # passing the imported file on the command line.
+                    directory = work / f"{name}-{tag}"
+                    directory.mkdir(exist_ok=True)
+                    if index == 1:
+                        (directory / "math.oil").write_bytes(payload)
+                        continue
+                    path = directory / "main.oil"
+                else:
+                    path = work / f"{name}-{index}-{tag}.oil"
                 path.write_bytes(payload)
                 versions[tag].append(path)
         outputs = []
@@ -81,6 +111,8 @@ def verify(temp, host, other, emulator):
             output = run([exe] if arch == host else [emulator, exe], args, status)
             if name == "generated":
                 assert output == expected
+            if name == "imports":
+                assert output == b"42\n7\n", output
             if verb == "model":
                 report = json.loads(output)
                 assert report["ok"] == (status == 0)
@@ -90,7 +122,7 @@ def verify(temp, host, other, emulator):
                     assert json.loads(trace)["trace"] == report["trace"]
             outputs.append(output)
         assert outputs[0] == outputs[-1], name
-    print("Verified generated folds, effects, while, guards and replay after whitespace and comment changes")
+    print("Verified imports, bounds, try, effects, folds, loops, guards and replay after trivia changes")
 
 
 if __name__ == "__main__":

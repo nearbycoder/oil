@@ -302,9 +302,10 @@ def plan_effects():
 def services():
     for args, result in [(b"", b"result{ok(1)}"), (b"x:u64", b"result{ok(1)}"),
                          (b"x:bytes,s:bool", b"result{ok(1)}"), (b"x:u64,s:slice", b"result{ok(1)}"),
-                         (b"x:u64,s:u64", b"u64{1}"), (b"x:u64,s:u64,z:u64", b"result{ok(1)}")]:
+                         (b"x:u64,s:u64", b"u64{1}"), (b"x:u64,s:u64,z:result", b"result{ok(1)}"),
+                         (b"x:u64,s:u64,z:u64,y:bool", b"result{ok(1)}")]:
         source = b"fn bad(" + args + b")->" + result + b"fn main()->unit{let _p=defer(bad,1);}"
-        compiler_check(source, "handler must accept u64 and a service and return result")
+        compiler_check(source, "handler must accept u64 and one or two services and return result")
         row = check(source, [("invalid-handler", b"bad")], ("--context",))["diagnostics"][0]
         assert row["related"]["byte"] == source.index(b"bad") and row["byte"] == source.rindex(b"bad")
 
@@ -337,6 +338,144 @@ def services():
     for arg in [b"unknown()", b"(1 == 2)", b"true"]:
         check(head + b"let _v=run(defer(h,1)," + arg + b");}", [])
     check(head + b"let _r=run(and_then(defer(external,0),h),3);}", [])
+
+
+def paired_services():
+    values = {"u64": "2", "bool": "false", "bytes": '"test"'}
+    for first in values:
+        for second in values:
+            head = (f"fn h(x:u64,a:{first},b:{second})->result{{ok(x&1)}}"
+                    "fn main()->unit{let p=(defer(h,0));let q=p;let _r=run(q,")
+            for slot in (0, 1, 2):
+                types = [first, second]
+                if slot:
+                    wanted = types[slot - 1]
+                    other = next(t for t in values if t != wanted)
+                    types[slot - 1] = other
+                source = (head + ",".join(values[t] for t in types) + ");}").encode()
+                compiler_check(source, "wrong service type" if slot else None)
+                doc = check(source, [("service-mismatch", b"run")] if slot else [], ("--strict",))
+                if slot:
+                    row, = doc["diagnostics"]
+                    assert (row["service"], row["expected"], row["actual"]) == (slot, wanted, other)
+
+    head = b"fn h(x:u64,a:bytes,b:bool)->result{ok(x&1)}"
+    main = b"fn main()->unit{let p=defer(h,0);let _r=run(p"
+    for args, count, diagnostic in [(b"", 0, "missing service"), (b",,true", 1, "missing service"),
+                                    (b',"a"', 1, "missing second service"),
+                                    (b',"a",', 1, "missing second service"),
+                                    (b',"a",true,2', 3, "too many services")]:
+        source = head + main + args + b");}"
+        compiler_check(source, diagnostic)
+        row, = check(source, [("service-count", b"run")])["diagnostics"]
+        assert (row["expected"], row["actual"]) == (2, count)
+    for op in (b"and_then", b"recover"):
+        for extra, rule, want, got in [(b"", "service-count", 2, 1),
+                                       (b",b:u64", "service-mismatch", "bool", "u64")]:
+            source = head + b"fn next(x:u64,a:bytes" + extra + b")->result{ok(1)}"
+            source += b"fn main()->unit{let p=defer(h,0);let _q=" + op + b"((p),next);}"
+            compiler_check(source, "mismatched service")
+            row, = check(source, [(rule, b"next")], ("--context",))["diagnostics"]
+            assert (row["expected"], row["actual"]) == (want, got)
+            assert row["related"]["byte"] == source.index(b"next")
+            if extra:
+                assert row["service"] == 2
+
+    # An unknown first argument does not hide a known second type.
+    check(head + main + b",external(1,2),false);}", [])
+    check(head + main + b",external(1,2),1);}", [("service-mismatch", b"run")])
+    check(head + main + b',"a",other());}', [])
+    check(head + main + b",3,other());}", [("service-mismatch", b"run")])
+    check(head + main + b',"a",false);}', [])
+    source = head + b'fn main()->unit{let a:bool=true;let b=(a);let _r=run(defer(h,0),"ok",(b));}'
+    compiler_check(source)
+    check(source, [], ("--strict",))
+    source = (b"fn a(n:u64,s:bytes,b:bool)->result needs{stdout}{print(s);ok(n&1)}"
+              b"fn b(n:u64,s:bytes,b:bool)->result needs{native}{ok(cell(n)&1)}"
+              b'fn main()->unit{let p=defer(a,0);let _r=run(recover(p,b),"m",true);}')
+    compiler_check(source, "missing effect for run")
+    row, = check(source, [("missing-effect", b"run")])["diagnostics"]
+    assert row["missing"] == ["native", "stdout"]
+
+
+def propagation():
+    strict = ("--strict",)
+    main = b"fn main()->unit{}"
+    for operand in (b"r", b"(r)", b"if true{r}else{err(2)}", b"read()"):
+        source = b"fn read()->result{ok(1)}fn f(r:result)->result{let x=try " + operand + b";ok(x)}"
+        compiler_check(source + main)
+        check(source, [])
+    check(b"fn f(r:result)->result{let x=try(r);ok(0)}", [("unused-binding", b"x")], strict)
+    check(b"fn f()->result needs{stderr}{let _x=try(write_error(\"a\"));ok(0)}", [], strict)
+    check(b"fn f()->result needs{stdout}{let x=try(ok(1));ok(x)}", [("unused-effect", b"stdout")], strict)
+    check(b"fn f()->result{let x=try external();ok(x)}", [])
+    check(b"fn f()->result{let x=try monotonic_ns();ok(x)}", [("missing-effect", b"monotonic_ns")])
+    check(b"fn f(fd:u64)->result needs{local}{let _x=try (local_close(fd));local_wait(fd,0)}",
+          [("stale-handle", b"fd")], strict)
+    check(b"fn h(n:u64,s:bool)->result{ok(n&1)}fn f(r:result)->result{let x=try r;run(defer(h,1),x)}",
+          [("service-mismatch", b"run")])
+    check(b"fn f(r:result)->unit{let y=if true{let x=try r;ok(x)}else{r};}",
+          [("unused-result", b"y")])
+    check(b"fn try(r:result)->result{let x=try(r);ok(x)}", [], strict)
+    check(b"fn f(try:result)->result{let x=try ok(1);ok(x)}", [("unused-parameter", b"try")], strict)
+    # The failure belongs to the arm. A later block at the same depth
+    # can yield a plain integer, even in a non-result function.
+    source = (b"fn f(r:result)->u64{let y=if true{let x=try r;ok(x)}else{r};"
+              b"match y{ok(z){z}err(e){e}}}")
+    compiler_check(source + main)
+    check(source, [], strict)
+    for body, code, message in [
+            (b"let x=try 1;ok(x)", "invalid-try", "try expects result"),
+            (b"let x=try true;ok(1)", "invalid-try", "try expects result"),
+            (b"let x=try ok(1);let y=try x;ok(y)", "invalid-try", "try expects result"),
+            (b"let x:u64=try ok(1);ok(x)", "invalid-try", "try binding cannot have a type annotation"),
+            (b"let x=try ok(1);x", "try-block", "block containing try must return result"),
+            (b"if true{let x=try ok(1);};ok(1)", "try-block", "block containing try must return result")]:
+        source = b"fn f()->result{" + body + b"}"
+        compiler_check(source + main, message)
+        check(source, [(code, b"try" if code == "invalid-try" else b"}")])
+
+
+def forward_calls():
+    caller = b"fn main()->unit{let x=later();}"
+    callee = b"fn later()->result needs{stdout}{print(0);ok(1)}"
+    a, b = folder / "caller.oil", folder / "later.oil"
+    a.write_bytes(caller)
+    b.write_bytes(callee)
+    doc = check(b"", [("unused-result", b"x"), ("missing-effect", b"later")], ("--context", "--strict", a, b))
+    row = doc["diagnostics"][1]
+    assert row["owner"]["file"] == 0 and row["related"]["file"] == 1 and row["missing"] == ["stdout"]
+    source = caller.replace(b"unit", b"unit needs{stdout}").replace(b"x=", b"_x=") + callee
+    compiler_check(source)
+    check(source, [], ("--strict",))
+    check(b"fn a()->unit{b();c()}fn b()->unit{c()}fn c()->unit{}", [])
+    # The two contextual keywords remain callable outside their special uses.
+    source = (b"fn main()->unit needs{stdout}{let r=fold i in range(1)with s=try(range()){s};}"
+              b"fn range()->u64{1}fn try(n:u64)->result{ok(n&1)}")
+    compiler_check(source)
+    check(source, [("unused-effect", b"stdout"), ("unused-result", b"r")], ("--strict",))
+    source = b"fn main()->unit{let _r=run(defer(h,1),true);}fn h(n:u64,s:bool)->result{ok(n&1)}"
+    compiler_check(source)
+    check(source, [], ("--strict",))
+    for source in [b"fn a()->unit{a()}", b"fn a()->unit{b()}fn b()->unit{c()}fn c()->unit{a()}",
+                   b"fn a(n:u64,s:bool)->result{let p=defer(a,n);ok(n&1)}"]:
+        compiler_check(source + b"fn main()->unit{}", "recursive call cycle")
+        row, = check(source, [("recursive-call", b"a")], ("--context",))["diagnostics"]
+        assert row["related"]["byte"] == source.index(b"a") and row["byte"] == source.rindex(b"a")
+
+
+def ranged_parameters():
+    for args in (b"n:u64[0..=10],s:bool", b"n:u64,s:u64[1..=255]", b"n:u64,s:bool,t:u64[0..=3]"):
+        source = b"fn h(" + args + b")->result{ok(0)}fn main()->unit{let _p=defer(h,0);}"
+        compiler_check(source, "handler requires unrestricted parameters")
+        check(source, [("invalid-handler", b"h")])
+    source = (b"fn h(n:u64[0..=18446744073709551615],s:bool)->result{ok(0)}"
+              b"fn main()->unit{let _p=defer(h,0);}")
+    compiler_check(source)
+    check(source, [], ("--strict",))
+    check(b"fn f(x:u64[0..=4],r:result)->unit{let y=r;}", [("unused-parameter", b"x"),
+          ("unused-result", b"y")], ("--strict",))
+    check(b"fn f()->unit{let n:u64[1..=2]=1;}", [("unused-binding", b"n")], ("--strict",))
 
 
 def handles():
@@ -516,6 +655,10 @@ if __name__ == "__main__":
     deficits()
     plan_effects()
     services()
+    paired_services()
+    propagation()
+    forward_calls()
+    ranged_parameters()
     handles()
     result_branches()
     intentional()

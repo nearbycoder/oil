@@ -62,6 +62,12 @@ of any arity and `'bytes,*,...->*'` requires
 at least two arguments with `bytes` first. Identifiers match case exactly.
 Spaces and tabs between tokens are optional. The pattern limit is 256 bytes.
 
+Range annotations count as one type. For example, `'u64[1..=6],...->*'`
+selects functions whose first parameter has that exact range. Plain `u64`
+matches only an unbounded annotation. JSON, Markdown, contracts and text
+search use the compact spelling `u64[1..=6]`, omitting comments and
+whitespace inside the type while preserving the decimal digits.
+
 The `oil.doc.v1` object contains `files`, `scope`, `functions`, `matched`
 and `coverage`. Each function records its name, visibility, parameters,
 return type, declared effects and documentation. A null `doc` means no
@@ -78,6 +84,7 @@ comment block. An empty string means an empty block was attached.
 * `spans` records pairs of start and exclusive end offsets for `export`,
   `parameterTypes`, `returns` and `effects`. The export span is null on
   an internal function. Type and effect spans follow signature order.
+  A range span includes the original source from `u64` through `]`.
 
 ### Checking coverage
 
@@ -151,7 +158,8 @@ The JSON report contains `compatible`, `changeCount`, `breakingCount` and
 Changed effect sets include `addedEffects` and `removedEffects`. Changes
 follow the old declaration order, then additions in the new source order.
 Moving a function, reordering effect names or editing only a body produces
-no interface change.
+no interface change. A change to either bound of a range counts as a type
+change. Whitespace and comments inside the annotation do not affect the diff.
 
 ### Tracing callers of breaking changes
 

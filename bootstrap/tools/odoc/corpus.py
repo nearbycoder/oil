@@ -45,6 +45,20 @@ caller, = analysis["impact"]["callers"]
 assert caller["name"] == "main" and caller["site"]["name"] == "reset" and caller["distance"] == 1
 assert analysis["documentationCheck"]["passed"]
 assert b"`main` via `reset`" in output("--markdown", *args, status=1)
+# Compare exact reports on both targets for a bound change and its caller.
+old, new = Path(temp) / "old-range.oil", Path(temp) / "new-range.oil"
+old.write_text("export fn pick(n:u64 [1 ..= 6], flag:bool)->u64[0..=255]{n}\n"
+               "export fn first()->u64{pick(1,true)}")
+new.write_text(old.read_text().replace("1 ..= 6", "1..=5").replace("255", "127"))
+row, = json.loads(output("--contract", "--signature", "u64[1..=6],bool->*", old))["functions"]
+assert row["returns"] == "u64[0..=255]"
+args = ["--diff", "--impact", old, new]
+report = json.loads(output(*args, status=1))
+assert report["changes"][0]["reasons"] == ["parameter_type", "return_type"]
+assert report["impact"]["callers"][0]["name"] == "first"
+md = output("--markdown", *args, status=1)
+assert b"pick(n: u64[1..=6], flag: bool) -> u64[0..=255]" in md
+assert b"pick(n: u64[1..=5], flag: bool) -> u64[0..=127]" in md
 total = 0
 for bundle in [["oil.oil"], project, ["lib/ascii.oil", "lib/parse.oil", "lib/hex.oil", "smoke.oil"]]:
     api = json.loads(output("--all", *bundle))

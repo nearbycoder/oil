@@ -1,12 +1,13 @@
 // A single selector keeps query results stable and argument errors explicit.
 // Cell 10 selects all/name/prefix/effect/refs (0..4), deps/impact (5..6),
-// cursor (7), path (8), cycles (9) or unreachable (10). Modes reuse cells
+// cursor (7), path (8), cycles (9), unreachable (10), rename by name (11)
+// or rename under cursor (12). Modes reuse cells
 // 22..28 and fields 11..15 of a declaration after resolution. Fields 13
 // and 14 carry BFS distance + 1 and the incoming site chain respectively.
 // Query text lives in 128..383 and 520..775. Cells 776..781 govern the
 // optional argument spans and unresolved summary.
 fn synopsis() -> bytes {
-    "oindex --graph [--locals] [--] [FILE ...] or oindex [--calls | --external] [--unresolved] [--arguments] [--locals] [--name NAME | --prefix TEXT | --effect CAP | --refs NAME | --deps NAME | --impact NAME | --path FROM TO | --cycles | --unreachable | --at BYTE | --position FILE_INDEX LINE COLUMN] [--] [FILE ...]"
+    "oindex --graph [--locals] [--] [FILE ...] or oindex [--calls | --external] [--unresolved] [--arguments] [--locals] [--name NAME | --prefix TEXT | --effect CAP | --refs NAME | --deps NAME | --impact NAME | --path FROM TO | --cycles | --unreachable | --at BYTE | --position FILE_INDEX LINE COLUMN] [--] [FILE ...] or oindex (--rename OLD NEW | --rename-at BYTE NEW | --rename-position FILE_INDEX LINE COLUMN NEW) [--] [FILE ...]"
 }
 fn usage() -> unit needs { native, stdout } {
     write("{\"schema\":\"oil.index.v1\",\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"");
@@ -97,10 +98,14 @@ fn options() -> unit needs { args, native, stdout } {
     if equal(flag, "--path") { set(10, 8) };
     if equal(flag, "--cycles") { set(10, 9); inc(6) };
     if equal(flag, "--unreachable") { set(10, 10); inc(6) };
+    if equal(flag, "--rename") { set(10, 11) };
+    if equal(flag, "--rename-at") { set(10, 12) };
+    if equal(flag, "--rename-position") { set(10, 12); set(34, 1) };
+    if cell(10) >= 11 && cell(6) != 0 { usage() };
     if cell(20) != 0 && cell(10) != 0 { usage() };
-    if cell(10) != 0 && cell(10) <= 8 {
+    if (cell(10) != 0 && cell(10) <= 8) || cell(10) >= 11 {
         let text = arg(wrap_add(cell(6), 1));
-        if cell(10) == 7 {
+        if cell(10) == 7 || cell(10) == 12 {
             if cell(34) == 0 {
                 set(25, index_number(text, 2097152))
             } else {
@@ -111,11 +116,11 @@ fn options() -> unit needs { args, native, stdout } {
                 set(6, wrap_add(cell(6), 2))
             }
         } else {
-            set(17, index_identifier(text, 128));
-            if cell(10) == 8 {
-                set(38, index_identifier(arg(wrap_add(cell(6), 2)), 520));
-                inc(6)
-            }
+            set(17, index_identifier(text, 128))
+        };
+        if cell(10) == 8 || cell(10) >= 11 {
+            set(38, index_identifier(arg(wrap_add(cell(6), 2)), 520));
+            inc(6)
         };
         set(6, wrap_add(cell(6), 2))
     };
@@ -139,22 +144,22 @@ fn visible_call(i: u64) -> bool needs { native } {
 // Reuse the parser's stack for the same balanced body tokens. Opening
 // delimiters have spare link cells. A closing index fits below the role
 // bits, so these shortcuts cannot appear as calls during later queries.
-fn argument_pairs() -> unit needs { native } {
-    for n in range(cell(8)) {
-        let d = decl(n);
-        for j in range(body_length(d)) {
-            let i = wrap_add(body_start(d), j);
-            let c = first(i);
-            if c == 40 || c == 123 {
-                put(4050000, cell(12), i);
-                inc(12)
-            };
-            if c == 41 || c == 125 {
-                set(12, wrap_sub(cell(12), 1));
-                set(link(get(4050000, cell(12))), i)
-            }
+fn body_pairs(d: u64) -> unit needs { native } {
+    for j in range(body_length(d)) {
+        let i = wrap_add(body_start(d), j);
+        let c = first(i);
+        if c == 40 || c == 123 {
+            put(4050000, cell(12), i);
+            inc(12)
+        };
+        if c == 41 || c == 125 {
+            set(12, wrap_sub(cell(12), 1));
+            set(link(get(4050000, cell(12))), i)
         }
     }
+}
+fn argument_pairs() -> unit needs { native } {
+    for n in range(cell(8)) { body_pairs(decl(n)) }
 }
 fn direct_selection(d: u64) -> bool needs { native } {
     if cell(10) == 4 {
@@ -328,7 +333,7 @@ fn selected(d: u64) -> bool needs { native } {
         direct_selection(d)
     } else {
         (mode <= 6 && get(d, 13) != 0) ||
-        (mode == 7 && d == cell(26)) ||
+        ((mode == 7 || mode >= 11) && d == cell(26)) ||
         (mode == 8 && get(d, 11) != 0) ||
         (mode == 9 && get(d, 12) != 0) ||
         (mode == 10 && get(d, 13) == 0)

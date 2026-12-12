@@ -10,6 +10,14 @@ fn after(i: u64) -> u64 needs { native } {
         if in_scope(d) && get(d, 15) == 0 { d } else { 0 }
     }
 }
+// Compare the same sequence of tokens printed by type_name. This keeps
+// changes to range bounds visible and ignores whitespace and comments.
+fn same_type(a: u64, b: u64) -> bool needs { native } {
+    let count = wrap_sub(after_type(a), a);
+    count == wrap_sub(after_type(b), b) && fold i in range(count) with same = true {
+        same && same_name(wrap_add(a, i), wrap_add(b, i))
+    }
+}
 // Calls bind by position. Parameter spellings are advisory but arity,
 // argument types and return types determine source compatibility.
 fn parameters_delta(a: u64, b: u64) -> u64 needs { native } {
@@ -18,11 +26,10 @@ fn parameters_delta(a: u64, b: u64) -> u64 needs { native } {
     let common = if left < right { left } else { right };
     let arity = if left == right { 0 } else { 4 };
     fold j in range(common) with flags = arity {
-        let offset = wrap_add(2, wrap_mul(j, 4));
-        let x = wrap_add(cell(a), offset);
-        let y = wrap_add(cell(b), offset);
+        let x = parameter_token(a, j);
+        let y = parameter_token(b, j);
         let names = if same_name(x, y) { 0 } else { 16 };
-        let types = if same_name(wrap_add(x, 2), wrap_add(y, 2)) { 0 } else { 8 };
+        let types = if same_type(wrap_add(x, 2), wrap_add(y, 2)) { 0 } else { 8 };
         flags | names | types
     }
 }
@@ -70,7 +77,7 @@ fn interface_delta(a: u64, b: u64) -> u64 needs { native } {
         if b == 0 { 0 } else { 2 }
     } else {
         if b == 0 { 1 } else {
-            let ret = if same_name(get(a, 5), get(b, 5)) { 0 } else { 32 };
+            let ret = if same_type(get(a, 5), get(b, 5)) { 0 } else { 32 };
             let added = if extra_caps(b, a) { 64 } else { 0 };
             let dropped = if extra_caps(a, b) { 128 } else { 0 };
             let renamed = if same_name(cell(a), cell(b)) { 0 } else { 256 };

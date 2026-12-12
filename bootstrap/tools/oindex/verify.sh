@@ -8,7 +8,7 @@ case "$(uname -sm)" in
 esac
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-sources=(tools/oindex/{scan,declarations,links,query,buffer,json,main}.oil)
+sources=(tools/oindex/{scan,declarations,links,query,buffer,json}.oil tools/olint/builtins.oil tools/oindex/{rename,main}.oil)
 for target in "$host" "$other"; do
     ./seeds/oil-"$host" build "${sources[@]}" -o "$tmp/$target" --target "$target"
     python3 tests/targets/check_elf.py "$target" "$tmp/$target"
@@ -23,4 +23,5 @@ if [[ -n $emulator ]]; then
 else
     echo "Skipped execution on $other and second-seed comparison (no emulator configured)"
 fi
+python3 tools/oindex/rename.py "$tmp/$host" "./seeds/oil-$host" "$emulator" "$tmp/$other" "./seeds/oil-$other"
 python3 tools/oindex/corpus.py "./seeds/oil-$host" "$tmp/$host" "$emulator" "$tmp/$other" "${sources[@]}"

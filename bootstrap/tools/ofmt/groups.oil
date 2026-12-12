@@ -19,6 +19,18 @@ fn effect(i: u64) -> bool needs { native } {
     (cell(metadata(i)) & 2097152) != 0
 }
 
+fn propagates(i: u64) -> bool needs { native } {
+    (cell(metadata(i)) & 134217728) != 0
+}
+
+fn opening(k: u64) -> bool {
+    k == 40 || k == 91 || k == 123
+}
+
+fn closing(k: u64) -> bool {
+    k == 41 || k == 93 || k == 125
+}
+
 fn opener(depth: u64) -> u64 needs { native } {
     cell(wrap_add(63, depth))
 }
@@ -28,9 +40,10 @@ fn requires_space(i: u64) -> bool needs { native } {
     let a = kind(prev);
     let b = kind(i);
     let call = b == 40 && a == 256 && !is_word(prev, "if") && !is_word(prev, "while") &&
-        !is_word(prev, "match");
+        !is_word(prev, "match") && !propagates(prev);
+    let bounds = (a == 256 && b == 91) || a == 91 || a == 260 || b == 260 || b == 93;
     let joined = a == 40 || (a == 33 && b != 61 && b != 259) || call || (a == 123 && b == 125);
-    b == 258 || (!joined && b != 41 && b != 44 && b != 58 && b != 59)
+    b == 258 || (!joined && !bounds && b != 41 && b != 44 && b != 58 && b != 59)
 }
 
 // In a single pass, accumulate how many bytes all tokens would occupy
@@ -49,7 +62,7 @@ fn measure(depth: u64, i: u64, k: u64) -> unit needs { native } {
         }
     };
     add_to(8, width(i));
-    if k == 40 || k == 123 {
+    if opening(k) {
         set(metadata(i), wrap_mul(cell(8), 4294967296))
     };
     if depth > 0 && (k == 44 || k == 258) {
@@ -72,7 +85,13 @@ fn close_group(depth: u64, i: u64) -> u64 needs { native, stdout } {
         stop("groups", "ofmt unexpected closer at byte", start_of(i))
     };
     let open = opener(depth);
-    if (kind(open) == 40) != (kind(i) == 41) {
+    // ')' follows '(' by one ASCII code. Both ']' and '}' are two past the opener.
+    let expected = if kind(open) == 40 {
+        41
+    } else {
+        wrap_add(kind(open), 2)
+    };
+    if kind(i) != expected {
         stop("groups", "ofmt mismatched closer at byte", start_of(i))
     };
     let flag = if effect(open) {
@@ -96,13 +115,13 @@ fn close_group(depth: u64, i: u64) -> u64 needs { native, stdout } {
 }
 
 fn groups() -> unit needs { native, stdout } {
-    // Last two non-comment tokens distinguish an effect list from a
-    // body preceded by a binding named needs or a model named needs.
+    // Track three non-comment tokens to distinguish contextual keywords
+    // from identifiers, including a model named needs or a call to try().
     let unclosed = fold t in range(cell(4)) with depth = 0 {
         let i = wrap_add(t, 1);
         let k = kind(i);
         measure(depth, i, k);
-        let next = if k == 40 || k == 123 {
+        let next = if opening(k) {
             if depth == 2048 {
                 stop("groups", "ofmt too deeply nested at byte", start_of(i))
             };
@@ -113,13 +132,17 @@ fn groups() -> unit needs { native, stdout } {
             set(wrap_add(64, depth), i);
             wrap_add(depth, 1)
         } else {
-            if k == 41 || k == 125 {
+            if closing(k) {
                 close_group(depth, i)
             } else {
                 depth
             }
         };
         if k != 258 {
+            if k == 256 && kind(cell(6)) == 61 && is_word(cell(9), "let") && is_word(i, "try") {
+                set(metadata(i), 134217728)
+            };
+            set(9, cell(7));
             set(7, cell(6));
             set(6, i)
         };

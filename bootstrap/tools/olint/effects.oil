@@ -4,16 +4,6 @@ fn effect_token(d: u64, j: u64) -> u64 needs { native } {
     wrap_add(get(d, 6), wrap_mul(j, 2))
 }
 
-fn signatures() -> unit needs { native } {
-    for n in range(cell(8)) {
-        let d = decl(n);
-        let mask = fold j in range(get(d, 7)) with bits = 0 {
-            bits | capability(effect_token(d, j))
-        };
-        put(d, 11, mask)
-    }
-}
-
 fn required(i: u64) -> u64 needs { native } {
     let to = target(i);
     if to != 0 { get(to, 11) } else { builtin(i) & (effect_bits() | unknown_flag()) }
@@ -37,19 +27,71 @@ fn service_type(i: u64) -> u64 needs { native } {
     }
 }
 
-fn handler_service(d: u64) -> u64 needs { native } {
-    if d != 0 && get(d, 4) == 2 && is_name(wrap_add(cell(d), 4), "u64") && is_name(get(d, 5), "result") {
-        service_type(wrap_add(cell(d), 8))
+// A callback can receive any value of its declared type. An explicit
+// full-width u64 range is equivalent to a bare u64.
+fn handler_parameter(d: u64, index: u64) -> u64 needs { native } {
+    let t = wrap_add(parameter_token(d, index), 2);
+    if after_type(t) == after(t) ||
+        (integer(wrap_add(t, 2)) && cell(60) == 0 &&
+         integer(wrap_add(t, 6)) && cell(60) == 18446744073709551615) {
+        service_type(t)
     } else { 0 }
 }
 
-fn check_service(i: u64, expected: u64, actual: u64) -> unit needs { native } {
-    if expected != 0 && actual != 0 && expected != actual {
-        note(i, 1024);
-        // Service mismatches occur only at handler references and run.
-        // These tokens cannot also be declarations that shadow a binding.
-        let pair = expected | wrap_mul(actual, 4);
-        put(token(i), 3, get(token(i), 3) | wrap_mul(pair, 4194304))
+// Pack the two ordered service types into successive two-bit fields.
+// A zero signature denotes an invalid or unresolved handler.
+fn handler_signature(d: u64) -> u64 needs { native } {
+    if (get(d, 4) == 2 || get(d, 4) == 3) && is_name(get(d, 5), "result") &&
+        handler_parameter(d, 0) == 1 {
+        let a = handler_parameter(d, 1);
+        if a == 0 || get(d, 4) == 2 { a } else {
+            let b = handler_parameter(d, 2);
+            if b == 0 { 0 } else { a | wrap_mul(b, 4) }
+        }
+    } else { 0 }
+}
+
+// Check each signature once, including any range bounds. Calls and plan
+// aliases can refer to a handler repeatedly or before its declaration.
+fn signatures() -> unit needs { native } {
+    for n in range(cell(8)) {
+        let d = decl(n);
+        let mask = fold j in range(get(d, 7)) with bits = 0 {
+            bits | capability(effect_token(d, j))
+        };
+        put(d, 11, mask);
+        put(d, 15, handler_signature(d))
+    }
+}
+
+fn handler_service(d: u64) -> u64 needs { native } {
+    if d == 0 { 0 } else { get(d, 15) }
+}
+
+fn service_count(signature: u64) -> u64 {
+    if signature < 4 { 1 } else { 2 }
+}
+
+// The argument count is known even if either expression's type is not.
+// Preserve the first proven discrepancy in the high bits of the column.
+fn check_services(i: u64, expected: u64, actual: u64, count: u64) -> unit needs { native } {
+    if expected != 0 {
+        let wanted = service_count(expected);
+        let first_wrong = (actual & 3) != 0 && (expected & 3) != (actual & 3);
+        let second_wrong = actual >= 4 && expected / 4 != actual / 4;
+        if wanted != count {
+            note(i, 4096);
+            let counts = wanted | wrap_mul(count, 4);
+            put(token(i), 3, get(token(i), 3) | wrap_mul(counts, 4194304))
+        } else {
+            if first_wrong || second_wrong {
+                note(i, 1024);
+                let pair = if first_wrong {
+                    (expected & 3) | wrap_mul(actual & 3, 4)
+                } else { (expected / 4) | (actual & 12) | 16 };
+                put(token(i), 3, get(token(i), 3) | wrap_mul(pair, 4194304))
+            }
+        }
     }
 }
 
@@ -60,11 +102,7 @@ fn effects(d: u64) -> unit needs { native } {
         let i = wrap_add(body_start(d), j);
         let kind = role(i);
         if kind == 1 { use_effects(i, required(i)) };
-        if kind >= 2 && kind <= 4 && target(i) != 0 && handler_service(target(i)) == 0 { note(i, 512) };
-        // The indexer excludes the reserved range(...) construct.
-        if is_name(i, "range") && first(after(i)) == 40 && !is_name(before(i), "in") {
-            set(73, cell(73) | unknown_flag())
-        }
+        if kind >= 2 && kind <= 4 && target(i) != 0 && handler_service(target(i)) == 0 { note(i, 512) }
     }
 }
 

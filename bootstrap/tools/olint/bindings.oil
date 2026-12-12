@@ -2,8 +2,8 @@
 // former delimiter stack to remember the live count at each block.
 // Each slot holds the name token, disposition, read flag, plan effects,
 // expected plan service, value type, root slot, first close and result kind.
-// Two 8192-cell stacks at 4060000 and 4070000 save the handle mask and
-// last statement start for each block.
+// Three 8192-cell stacks at 4060000, 4070000 and 4080000 save the handle
+// mask, last statement start and presence of try for each block.
 fn local_slot(index: u64) -> u64 {
     wrap_add(2922000, wrap_mul(index, 9))
 }
@@ -144,7 +144,9 @@ fn value_service(i: u64, stop: u64) -> u64 needs { native } {
 // Chains are visited backwards. Compare the next outer handler with its
 // predecessor before replacing the pending service with the inner one.
 fn plan_service(i: u64, service: u64) -> unit needs { native } {
-    if cell(78) != 0 { check_service(cell(78), service, cell(77)) };
+    if cell(78) != 0 && cell(77) != 0 {
+        check_services(cell(78), service, cell(77), service_count(cell(77)))
+    };
     set(77, service);
     set(78, i)
 }
@@ -198,23 +200,70 @@ fn plan_caps(start_at: u64, stop: u64) -> u64 needs { native } {
     cell(76)
 }
 
+// Skip nested calls and blocks in one step. Only commas belonging to
+// this run separate its plan and ordered service arguments.
+fn argument_end(start_at: u64, close: u64) -> u64 needs { native } {
+    set(83, start_at);
+    while cell(83) < close && first(cell(83)) != 44 {
+        let j = cell(83);
+        if first(j) == 40 || first(j) == 123 { set(83, mate(j)) };
+        inc(83)
+    };
+    cell(83)
+}
+
 fn run_effects(i: u64) -> unit needs { native } {
     let value = wrap_add(i, 2);
     let close = mate(after(i));
-    let comma = if first(value) == 40 {
-        after(mate(value))
-    } else {
-        if after(value) < close && first(after(value)) == 40 { after(mate(after(value))) } else { after(value) }
-    };
-    if after(comma) < close && first(comma) == 44 {
+    let comma = argument_end(value, close);
+    if value < comma {
         use_effects(i, plan_caps(value, comma));
-        inner_expression(after(comma), close);
-        check_service(i, cell(77), value_service(cell(66), cell(67)))
+        set(84, after(comma));
+        set(85, 0);
+        set(86, 0);
+        while cell(84) < close {
+            let end = argument_end(cell(84), close);
+            if end > cell(84) {
+                if cell(85) < 2 {
+                    inner_expression(cell(84), end);
+                    let t = value_service(cell(66), cell(67));
+                    set(86, cell(86) | if cell(85) == 0 { t } else { wrap_mul(t, 4) })
+                };
+                inc(85)
+            };
+            set(84, after(end))
+        };
+        check_services(i, cell(77), cell(86), cell(85))
     } else { set(73, cell(73) | unknown_flag()) }
 }
 
-fn bind_let(key: u64, semi: u64) -> unit needs { native } {
-    let value = wrap_add(key, if first(after(key)) == 58 { 4 } else { 2 });
+// Only reject a known non-result. A call outside the supplied bundle or
+// a compound expression may still produce a result.
+fn non_result(value: u64, stop: u64) -> bool needs { native } {
+    inner_expression(value, stop);
+    let i = cell(66);
+    let end = cell(67);
+    i >= end || value_service(i, end) != 0 ||
+        (alpha(first(i)) && first(after(i)) == 40 && after(mate(after(i))) == end &&
+         !returns_result(i) && (target(i) != 0 || plan_call(i) || (builtin(i) & unknown_flag()) == 0))
+}
+
+fn let_equal(key: u64) -> u64 needs { native } {
+    if first(after(key)) == 58 { after_type(wrap_add(key, 2)) } else { after(key) }
+}
+
+fn bind_try(key: u64, keyword: u64, semi: u64) -> unit needs { native } {
+    if first(after(key)) == 58 || non_result(after(keyword), semi) {
+        note(keyword, 8192)
+    } else {
+        put(4080000, cell(62), 1)
+    };
+    // Propagation consumes the result. Only its u64 payload becomes live.
+    bind(key, 65536);
+    if cell(63) == 0 { put(local_slot(before(cell(61))), 5, 1) }
+}
+
+fn bind_value(key: u64, value: u64, semi: u64) -> unit needs { native } {
     let inferred = expression_result(value, semi);
     let rhs = cell(66);
     let stop = cell(67);
@@ -242,13 +291,19 @@ fn bind_let(key: u64, semi: u64) -> unit needs { native } {
     }
 }
 
+fn bind_let(key: u64, semi: u64) -> unit needs { native } {
+    let value = after(let_equal(key));
+    if is_name(value, "try") {
+        bind_try(key, value, semi)
+    } else { bind_value(key, value, semi) }
+}
+
 // A name becomes live after its entire initializer. Do not count a read
 // in that initializer as a use of the new name. Nested expressions have
 // already been paired, so their internal semicolons are skipped in one step.
 fn schedule_let(i: u64, end: u64) -> unit needs { native } {
     let key = after(i);
-    let colon = after(key);
-    let equal_at = if first(colon) == 58 { wrap_add(colon, 2) } else { colon };
+    let equal_at = let_equal(key);
     if alpha(first(key)) && equal_at < end && is_name(equal_at, "=") {
         let value = after(equal_at);
         set(64, value);
@@ -315,7 +370,7 @@ fn arm_header(i: u64, end: u64) -> unit needs { native } {
 fn statement_start(i: u64) -> bool needs { native } {
     let prev = before(i);
     let boundary = first(prev);
-    boundary == 123 || boundary == 59 ||
+    boundary == 123 || boundary == 59 || try_initializer(prev) ||
         (is_name(prev, "=") && (is_name(wrap_sub(i, 3), "let") ||
             (first(wrap_sub(i, 3)) == 58 && is_name(wrap_sub(i, 5), "let"))))
 }
@@ -369,13 +424,26 @@ fn handle_use(i: u64) -> unit needs { native } {
     }
 }
 
+fn start_block(i: u64) -> unit needs { native } {
+    put(4070000, cell(62), after(i));
+    put(4080000, cell(62), 0)
+}
+
+// Errors skip the remainder of the immediate block, including a nested
+// arm whose surrounding function may itself return a different type.
+fn check_try_block(close: u64, wrong_return: bool) -> unit needs { native } {
+    if get(4080000, cell(62)) != 0 && (wrong_return || non_result(get(4070000, cell(62)), close)) {
+        note(close, 16384)
+    }
+}
+
 fn local_token(i: u64, end: u64) -> unit needs { native } {
     let c = first(i);
     if c == 123 {
         put(4050000, cell(62), cell(61));
         put(4060000, cell(62), cell(79));
-        put(4070000, cell(62), after(i));
         inc(62);
+        start_block(i);
         let a = (cell(link(i)) / 1048576) & 1048575;
         let b = cell(link(i)) / 1099511627776;
         let initial = if b == 0 { 0 } else { expression_result(wrap_add(b, 2), i) };
@@ -389,14 +457,15 @@ fn local_token(i: u64, end: u64) -> unit needs { native } {
         }
     };
     if c == 125 {
-        set(62, before(cell(62)));
+        check_try_block(i, false);
         let kind = expression_result(get(4070000, cell(62)), i);
         set(link(i), cell(link(i)) | wrap_mul(kind, 2097152));
+        set(62, before(cell(62)));
         set(79, get(4060000, cell(62)));
         finish_scope(get(4050000, cell(62)))
     };
     if c == 59 {
-        if cell(62) != 0 { put(4070000, before(cell(62)), after(i)) };
+        put(4070000, cell(62), after(i));
         if mate(i) != 0 { bind_let(mate(i), i) }
     };
     if alpha(c) {
@@ -408,7 +477,7 @@ fn local_token(i: u64, end: u64) -> unit needs { native } {
         if is_name(i, "let") && (first(prev) == 123 || first(prev) == 59) {
             schedule_let(i, end)
         } else {
-            if cell(link(i)) == 0 && !is_name(prev, "let") && first(prev) != 58 {
+            if cell(link(i)) == 0 && !is_name(prev, "let") && first(prev) != 58 && !try_initializer(i) {
                 let p = lookup(i);
                 if p != 0 { put(p, 2, 1) }
             }
@@ -446,9 +515,10 @@ fn scopes(d: u64) -> unit needs { native } {
     set(62, 0);
     set(63, 0);
     set(79, 0);
+    start_block(get(d, 2));
     let check = parameter_check(d);
     for p in range(get(d, 4)) {
-        let key = wrap_add(cell(d), wrap_add(2, wrap_mul(p, 4)));
+        let key = parameter_token(d, p);
         bind(key, check);
         put(local_slot(p), 5, service_type(wrap_add(key, 2)));
         if is_name(wrap_add(key, 2), "result") { put(local_slot(p), 8, 64) }
@@ -456,5 +526,6 @@ fn scopes(d: u64) -> unit needs { native } {
     for j in range(body_length(d)) {
         if cell(63) == 0 { local_token(wrap_add(body_start(d), j), get(d, 3)) }
     };
+    if cell(63) == 0 { check_try_block(get(d, 3), !is_name(get(d, 5), "result")) };
     finish_scope(0)
 }

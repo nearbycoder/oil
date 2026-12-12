@@ -2,7 +2,7 @@
 // Bits 0..21 are the source offset, 22..43 the byte length, 44..52 the
 // category and 53..54 the preceding line breaks, saturated at two.
 // Single punctuation, strings and opening delimiters use their ASCII code.
-// Special tags are 256 word, 257 number, 258 comment and 259 operator pair.
+// Tags 256..260 are word, number, comment, operator pair and inclusive range.
 fn source_byte(i: u64) -> u64 needs { native } {
     packed_get(wrap_add(input_base(), i))
 }
@@ -64,7 +64,7 @@ fn whitespace(c: u64) -> bool {
 // by the current freestanding grammar. Never split invalid UTF-8 into tokens.
 fn punctuation(c: u64) -> bool {
     c == 33 || c == 34 || c == 37 || c == 38 || (c >= 40 && c <= 45) || c == 47 ||
-        (c >= 58 && c <= 62) || c == 94 || (c >= 123 && c <= 125)
+        (c >= 58 && c <= 62) || c == 91 || c == 93 || c == 94 || (c >= 123 && c <= 125)
 }
 
 fn pair(c: u64, next: u64) -> bool {
@@ -150,13 +150,18 @@ fn scan_token(lines: u64) -> unit needs { native, stdout } {
                     add_to(1, 1);
                     259
                 } else {
-                    if !punctuation(c) {
-                        stop("lex", "ofmt unexpected character at byte", start)
-                    };
-                    if c == 34 {
-                        string_end(start)
-                    };
-                    c
+                    if c == 46 && next == 46 && source_byte(wrap_add(start, 2)) == 61 {
+                        add_to(1, 2);
+                        260
+                    } else {
+                        if !punctuation(c) {
+                            stop("lex", "ofmt unexpected character at byte", start)
+                        };
+                        if c == 34 {
+                            string_end(start)
+                        };
+                        c
+                    }
                 }
             }
         };

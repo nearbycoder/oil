@@ -27,6 +27,9 @@ def tokens():
           b'41 0 )\n59 0 ;\n258 0 // abc\n258 1 // end\n')
     pairs = b"-> != == <= >= || &&".split()
     check(b" ".join(pairs), b"".join(b"259 0 " + item + b"\n" for item in pairs))
+    check(b"u64[0..=255]", b"256 0 u64\n91 0 [\n257 0 0\n260 0 ..=\n257 0 255\n93 0 ]\n")
+    for bad in (b".", b"..", b".. =", b".="):
+        check(b"u64[0" + bad, status=2, stderr=b"ofmt unexpected character at byte 5\n")
     check(b'  "unclosed\\', status=2, stderr=b"ofmt unterminated string at byte 2\n")
     check(b'"bad\n"', status=2, stderr=b"ofmt invalid string byte at byte 4\n")
     check(b'"\\z"', status=2, stderr=b"ofmt unsupported escape at byte 2\n")
@@ -37,6 +40,9 @@ def groups():
     check(b"model needs{}", b"256 0 model\n256 0 needs\n123 0 {\n125 0 }\n")
     check(b"}", status=2, stderr=b"ofmt unexpected closer at byte 0\n")
     check(b"{(}", status=2, stderr=b"ofmt mismatched closer at byte 2\n")
+    for bad in (b"[}", b"{]", b"[)", b"(]"):
+        check(bad, status=2, stderr=b"ofmt mismatched closer at byte 1\n")
+    check(b"u64[0..=255", status=2, stderr=b"ofmt unclosed delimiter at byte 3\n")
     check(b"{}\n(", status=2, stderr=b"ofmt unclosed delimiter at byte 3\n")
     check(b"(" * 2049, status=2, stderr=b"ofmt too deeply nested at byte 2048\n")
 
@@ -108,10 +114,33 @@ def crlf():
     check(b"x", args=(*args, *args), status=2, stderr=USAGE)
 
 
+def modules_and_bindings():
+    # Import order and repetition are significant to source tools. Do not
+    # sort, deduplicate or try to open siblings while formatting stdin.
+    canonical(b"use price ;use math;use price;// repeat\nfn total()->u64{42}",
+              b"use price;\nuse math;\nuse price; // repeat\nfn total() -> u64 {\n    42\n}\n")
+    canonical(b"fn half(cents:u64 [0 ..= 250])->u64 [0..=125]{let value:u64 [0..=125] =cents/2;value}",
+              b"fn half(\n    cents: u64[0..=250]\n) -> u64[0..=125] {\n"
+              b"    let value: u64[0..=125] = cents / 2;\n    value\n}\n", ("--width", "40"))
+    canonical(b"fn value(n:u64[0..=// range\n255])->u64[0..=255]{n}",
+              b"fn value(n: u64[\n    0..= // range\n    255\n]) -> u64[0..=255] {\n    n\n}\n")
+    canonical(b"fn buy()->result{let amount=try run(plan,first(),second());ok(amount)}",
+              b"fn buy() -> result {\n    let amount = try run(\n        plan,\n        first(),\n"
+              b"        second()\n    );\n    ok(amount)\n}\n", ("--width", "40"))
+    canonical(b"let value=try// first error\nrun(plan,first,second);ok(value)",
+              b"let value = try // first error\n    run(plan, first, second);\nok(value)\n")
+    canonical(b"fn try(x:u64)->result{ok(x)}fn f()->result{let v=// get\ntry(ok(1));try(v)}",
+              b"fn try(x: u64) -> result {\n    ok(x)\n}\n\nfn f() -> result {\n"
+              b"    let v = // get\n        try (ok(1));\n    try(v)\n}\n")
+    report(b"// bounds\nu64[0..=255}", 2, code="groups", message="ofmt mismatched closer at byte",
+           byte=21, line=2, column=12)
+
+
 def formatting():
     literals()
     widths()
     crlf()
+    modules_and_bindings()
     report(b"ok(1)\n", 0, changed=False, inputBytes=6, outputBytes=6)
     report(b"x", 1, changed=True, inputBytes=1, outputBytes=2, byte=1, line=1, column=2)
     report(b" ", 1, changed=True, inputBytes=1, outputBytes=0, byte=0, line=1, column=1)
@@ -136,7 +165,7 @@ def formatting():
         canonical(prefix + b"f(1) ", prefix + b"f(1)\n")
         canonical(prefix + b"f(1 )", prefix + b"f(1)\n")
 
-    for char in [b"@", b"\\", b"\x01", b"\xff", b"[", b"$"]:
+    for char in [b"@", b"\\", b"\x01", b"\xff", b".", b"$"]:
         check(b"fn ok()->unit{}\n" + char, status=2, stderr=b"ofmt unexpected character at byte 16\n")
     canonical(b" \r\n   ", b"")
     canonical(b"fn a( )->unit { } fn b()->unit needs{ stdout }{print(1);print(2)}",
@@ -196,7 +225,8 @@ def formatting():
 
     # A return type or capability list can overflow an otherwise short
     # parameter list. Include the closing brace of an empty body.
-    for tail in (b" -> unit {}", b" -> unit needs { stdout } {}", b" -> u64 {\n    1\n}"):
+    for tail in (b" -> unit {}", b" -> unit needs { stdout } {}", b" -> u64 {\n    1\n}",
+                 b" -> u64[1..=7] {\n    1\n}", b" -> u64[1..=7] needs { native } {\n    1\n}"):
         for size in (96, 97):
             head = b"export fn render("
             name = b"x" * (size - len(head + b": bytes)" + tail.splitlines()[0]))

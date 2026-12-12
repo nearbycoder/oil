@@ -157,7 +157,7 @@ fn calls(d: u64) -> unit needs { native, stdout } {
 fn binding(i: u64) -> bytes needs { native } {
     let prev = wrap_sub(i, 1);
     let next = wrap_add(i, 1);
-    if first(next) == 61 {
+    if is_name(next, "=") || (first(next) == 58 && is_name(prev, "let")) {
         if is_name(prev, "let") { "let" } else { if is_name(prev, "with") { "accumulator" } else { "" } }
     } else {
         if is_name(next, "in") {
@@ -192,22 +192,34 @@ fn locals(d: u64) -> unit needs { native, stdout } {
     };
     out("]")
 }
+// Normalize whitespace and comments in ranged annotations.
+fn raw_type(i: u64) -> unit needs { native, stdout } {
+    for j in range(wrap_sub(after_type(i), i)) {
+        let t = wrap_add(i, j);
+        for k in range(size(t)) { out_byte(src(wrap_add(start(t), k))) }
+    }
+}
+fn type_name(i: u64) -> unit needs { native, stdout } {
+    out_byte(34);
+    raw_type(i);
+    out_byte(34)
+}
 fn function_fields(d: u64) -> unit needs { native, stdout } {
     out(",\"exported\":");
     out(if get(d, 8) == 1 { "true" } else { "false" });
     out(",\"parameters\":[");
     for j in range(get(d, 4)) {
-        let t = wrap_add(cell(d), wrap_add(2, wrap_mul(j, 4)));
+        let t = parameter_token(d, j);
         comma(j);
         out("{\"name\":");
         name(t);
         location(t);
         out(",\"type\":");
-        name(wrap_add(t, 2));
+        type_name(wrap_add(t, 2));
         out("}")
     };
     out("],\"returns\":");
-    name(get(d, 5));
+    type_name(get(d, 5));
     out(",\"effects\":[");
     for j in range(get(d, 7)) {
         comma(j);

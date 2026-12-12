@@ -6,10 +6,18 @@ fn target(i: u64) -> u64 needs { native } { if cell(link(i)) >= 4194304 { cell(l
 fn role(i: u64) -> u64 needs { native } { (cell(link(i)) / 4194304) & 7 }
 fn body_start(d: u64) -> u64 needs { native } { wrap_add(get(d, 2), 1) }
 fn body_length(d: u64) -> u64 needs { native } { wrap_sub(get(d, 3), body_start(d)) }
+// Only a direct unannotated let initializer introduces propagation.
+// The same spelling in other expressions can still name a function.
+fn try_initializer(i: u64) -> bool needs { native } {
+    i >= 4 && is_name(i, "try") && is_name(wrap_sub(i, 1), "=") &&
+        is_name(wrap_sub(i, 3), "let") &&
+        (first(wrap_sub(i, 4)) == 123 || first(wrap_sub(i, 4)) == 59)
+}
 fn call_syntax(i: u64) -> bool needs { native } {
     first(wrap_add(i, 1)) == 40 && !is_name(i, "if") && !is_name(i, "while") && !is_name(i, "match") &&
         !is_name(i, "defer") && !is_name(i, "and_then") && !is_name(i, "recover") && !is_name(i, "run") &&
-        !is_name(i, "range") && !is_name(i, "ok") && !is_name(i, "err")
+        !(is_name(i, "range") && is_name(wrap_sub(i, 1), "in")) &&
+        !is_name(i, "ok") && !is_name(i, "err") && !try_initializer(i)
 }
 fn callback(i: u64) -> u64 needs { native } {
     let before = wrap_sub(i, 1);

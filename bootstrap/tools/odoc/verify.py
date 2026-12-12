@@ -105,7 +105,15 @@ assert b"## `c`" in run(typed, "--markdown", "--signature", "u64,bytes->*")
 assert docs(typed, "--signature", (" " * 249) + " ->unit")["matched"] == 1
 sixteen = b"export fn all(" + b",".join(f"p{i}:u64".encode() for i in range(16)) + b")->unit{}"
 assert docs(sixteen, "--signature", ",".join(["u64"] * 16) + "->*")["matched"] == 1
+ranges = [f"u64[0..={i:02}]" for i in range(16)]
+result = "u64[0..=18446744073709551615]"
+wide = ("export fn all(" + ",".join(f"p{i}:{t}" for i, t in enumerate(ranges)) + f")->{result}{{0}}").encode()
+pattern = (",".join(ranges) + "->" + result).rjust(256)
+row, = docs(wide, "--contract", "--signature", pattern)["functions"]
+assert row["parameterTypes"] == ranges and row["returns"] == result
+assert docs(wide, "--signature", pattern.replace("=00]", "=0]"))["matched"] == 0
 for pattern in ["", "u64", "u64, ...,bool->*", ",u64->*", "*,->*", "...*->*", "->...", "bool- >*", "->*x", "1->*",
+                "bool[1..=2]->*", "u64[..=3]->*", "u64[0..3]->*", "u64[0..=]->*", "->u64[1..=3",
                 "*," * 16 + "*->bool", " " * 254 + "->*"]:
     assert docs(typed, "--signature", pattern, status=2)["error"]["code"] == "invalid_signature"
 assert docs(typed, "--signature", "->*", "--signature", "->*", status=2)["error"]["code"] == "duplicate_option"
@@ -493,6 +501,47 @@ def check_spans(data, fn):
 
 for fn in docs(source, "--all")["functions"]:
     check_spans(source, fn)
+# A range may contain comments, span lines and precede more parameters.
+# Render normalized tokens, but preserve the original source in spans.
+bounded = (b"export fn pick(n:u64[1..=6],fallback:bool,limit:u64[2..=10])"
+           b"->u64[0..=255] needs{native,stdout}{n}")
+annotated = bounded.replace(b"u64[1..=6]", b"u64 [1 // hidden ```\n ..= 6 ]").replace(
+    b"u64[0..=255]", b"u64 [ 0 ..= 255 ]")
+pick, = docs(annotated)["functions"]
+assert [(p["name"], p["type"]) for p in pick["parameters"]] == [
+    ("n", "u64[1..=6]"), ("fallback", "bool"), ("limit", "u64[2..=10]")]
+assert pick["returns"] == "u64[0..=255]" and pick["effects"] == ["native", "stdout"]
+assert annotated[slice(*pick["spans"]["parameterTypes"][0])] == b"u64 [1 // hidden ```\n ..= 6 ]"
+assert annotated[slice(*pick["spans"]["returns"])] == b"u64 [ 0 ..= 255 ]"
+check_spans(bounded, docs(bounded)["functions"][0])
+md = run(annotated, "--markdown")
+assert (b"export fn pick(n: u64[1..=6], fallback: bool, limit: u64[2..=10]) "
+        b"-> u64[0..=255] needs { native, stdout }") in md and b"hidden" not in md
+for needle in ("U64[1..=6]", "fallback", "2..=10]", "u64[0..=255]"):
+    assert docs(annotated, "--search", needle)["matched"] == 1
+assert docs(annotated, "--search", "hidden")["matched"] == 0
+pattern = "u64 [ 1 ..= 6 ], bool, u64[2..=10] -> u64[0 ..= 255]"
+assert docs(annotated, "--signature", pattern)["functions"] == [pick]
+assert docs(annotated, "--signature", "*,bool,...->u64[0..=255]")["matched"] == 1
+for mismatch in ("u64,...->*", "u64[1..=5],...->*", "...->u64", "...->u64[1..=255]"):
+    assert docs(annotated, "--signature", mismatch)["matched"] == 0
+contract = run(annotated, "--contract", "--signature", pattern)
+assert contract == run(bounded, "--contract")
+row, = json.loads(contract)["functions"]
+assert row["parameterTypes"] == ["u64[1..=6]", "bool", "u64[2..=10]"] and row["returns"] == pick["returns"]
+assert diff(bounded, annotated)["changes"] == []
+for original, replacement, reasons in [
+    (b"[1..=6]", b"", ["parameter_type"]),
+    (b"[2..=10]", b"[3..=10]", ["parameter_type"]),
+    (b"fallback", b"other", ["parameter_name"]),
+    (b"[0..=255]", b"[0..=127]", ["return_type"]),
+]:
+    edited = bounded.replace(original, replacement)
+    breaking = reasons != ["parameter_name"]
+    change, = diff(bounded, edited, status=int(breaking))["changes"]
+    assert change["reasons"] == reasons and change["breaking"] is breaking
+    assert (contract != run(edited, "--contract")) == breaking
+    check_spans(bounded + b"\n" + edited, change["after"])
 with tempfile.TemporaryDirectory() as tmp:
     paths = [Path(tmp)/name for name in ["first", "second"]]
     paths[0].write_bytes(b"// Split\nexport fn choose(x:")

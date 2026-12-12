@@ -47,6 +47,25 @@ fn register(d: u64) -> unit needs { native, args, stdout } {
     put(d, 9, cell(index));
     set(index, d)
 }
+// Ranges add seven tokens to a u64 annotation. The scanner keeps both
+// dots separate, and the type token itself remains the base type name.
+fn after_type(i: u64) -> u64 needs { native } {
+    if wrap_add(i, 7) < cell(1) && is_name(i, "u64") && first(wrap_add(i, 1)) == 91 &&
+        digit(first(wrap_add(i, 2))) && first(wrap_add(i, 3)) == 46 && first(wrap_add(i, 4)) == 46 &&
+        is_name(wrap_add(i, 5), "=") && digit(first(wrap_add(i, 6))) && first(wrap_add(i, 7)) == 93 {
+        wrap_add(i, 8)
+    } else { wrap_add(i, 1) }
+}
+fn parameter_token(d: u64, index: u64) -> u64 needs { native } {
+    fold j in range(index) with t = wrap_add(cell(d), 2) {
+        wrap_add(after_type(wrap_add(t, 2)), 1)
+    }
+}
+fn signature_type() -> u64 needs { native, stdout, args } {
+    let t = ident();
+    set(7, after_type(t));
+    t
+}
 fn parameters(d: u64) -> unit needs { native, stdout, args } {
     expect("(", "expected_parameters");
     while !here(")") {
@@ -54,17 +73,17 @@ fn parameters(d: u64) -> unit needs { native, stdout, args } {
         if get(d, 4) == 16 { syntax(cell(7), "parameter_limit") };
         let name = ident();
         for i in range(get(d, 4)) {
-            if same_name(name, wrap_add(cell(d), wrap_add(2, wrap_mul(i, 4)))) {
+            if same_name(name, parameter_token(d, i)) {
                 syntax(name, "duplicate_parameter")
             }
         };
         expect(":", "expected_colon");
-        let t = ident();
+        let t = signature_type();
         inc(wrap_add(d, 4))
     };
     inc(7);
     expect("->", "expected_arrow");
-    put(d, 5, ident())
+    put(d, 5, signature_type())
 }
 fn requirements(d: u64) -> unit needs { native, stdout, args } {
     if here("needs") {
@@ -131,7 +150,17 @@ fn model_body(d: u64) -> unit needs { native, args, stdout } {
     inc(7);
     if cell(7) != cell(1) { syntax(cell(7), "model_must_be_last") }
 }
+// Follow only the paths supplied by the caller. A use directive in a
+// bundled file contributes no declaration or reference of its own.
+fn skip_imports() -> unit needs { native, stdout, args } {
+    while here("use") {
+        inc(7);
+        let module = ident();
+        expect(";", "expected_semicolon")
+    }
+}
 fn parse() -> unit needs { native, stdout, args } {
+    skip_imports();
     while cell(7) < cell(1) {
         if cell(8) == 16384 { syntax(cell(7), "declaration_limit") };
         let d = decl(cell(8));
@@ -147,6 +176,7 @@ fn parse() -> unit needs { native, stdout, args } {
             requirements(d);
             body(d);
         };
-        inc(8)
+        inc(8);
+        skip_imports()
     }
 }

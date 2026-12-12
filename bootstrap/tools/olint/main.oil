@@ -5,6 +5,7 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
     inputs();
     parse();
     references();
+    cycles();
     roots();
     signatures();
     for i in range(cell(8)) {

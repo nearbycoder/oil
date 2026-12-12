@@ -37,8 +37,23 @@ fn body_prefix(i: u64) -> u64 needs { native } {
     }
 }
 
-// A function header continues past ')' through its result type,
-// capabilities and opening brace. A comment ends the current line.
+fn capabilities(after: u64) -> u64 needs { native } {
+    let list = wrap_add(after, 1);
+    if list <= cell(4) && is_word(after, "needs") && effect(list) && kind(list) == 123 {
+        let info = cell(metadata(list));
+        let effects = if (info & 8388608) != 0 {
+            1
+        } else {
+            wrap_add(info / 4294967296, body_prefix(wrap_add(partner(list), 1)))
+        };
+        wrap_add(7, effects)
+    } else {
+        body_prefix(after)
+    }
+}
+
+// A function header continues past ')' through the result type (including
+// its bounds), capabilities and opening brace. A comment ends the line.
 fn signature_tail(i: u64) -> u64 needs { native } {
     let end = partner(i);
     let arrow = wrap_add(end, 1);
@@ -47,18 +62,17 @@ fn signature_tail(i: u64) -> u64 needs { native } {
         source_byte(start_of(arrow)) == 45 && kind(result_type) == 256 {
         let result_bytes = wrap_add(4, width(result_type));
         let after = wrap_add(result_type, 1);
-        let list = wrap_add(after, 1);
-        if list <= cell(4) && is_word(after, "needs") && effect(list) && kind(list) == 123 {
-            let info = cell(metadata(list));
-            let effects = if (info & 8388608) != 0 {
+        let rest = if after <= cell(4) && kind(after) == 91 {
+            let info = cell(metadata(after));
+            if (info & 8388608) != 0 {
                 1
             } else {
-                wrap_add(info / 4294967296, body_prefix(wrap_add(partner(list), 1)))
-            };
-            wrap_add(result_bytes, wrap_add(7, effects))
+                wrap_add(info / 4294967296, capabilities(wrap_add(partner(after), 1)))
+            }
         } else {
-            wrap_add(result_bytes, body_prefix(after))
-        }
+            capabilities(after)
+        };
+        wrap_add(result_bytes, rest)
     } else {
         0
     }
@@ -101,11 +115,13 @@ fn continuation_indent(i: u64) -> u64 needs { native } {
 }
 
 fn opens_block(i: u64) -> bool needs { native } {
-    (kind(i) == 123 && !effect(i)) || ((kind(i) == 40 || kind(i) == 123) && expanded(i))
+    let k = kind(i);
+    (k == 123 && !effect(i)) || (opening(k) && expanded(i))
 }
 
 fn closes_block(i: u64) -> bool needs { native } {
-    (kind(i) == 125 && !effect(i)) || ((kind(i) == 41 || kind(i) == 125) && expanded(i))
+    let k = kind(i);
+    (k == 125 && !effect(i)) || (closing(k) && expanded(i))
 }
 
 fn structural_breaks(i: u64, depth: u64) -> u64 needs { native } {
@@ -161,7 +177,7 @@ fn wrap_condition(i: u64, indent: u64) -> bool needs { native } {
     while cell(18) <= cell(4) && cell(19) <= cell(22) {
         let j = cell(18);
         let k = kind(j);
-        if logical(j) || k == 123 || k == 125 || k == 44 || k == 41 || k == 59 || k == 258 {
+        if logical(j) || k == 123 || closing(k) || k == 44 || k == 59 || k == 258 {
             if k != 258 && k != 125 {
                 if space_before(j) {
                     add_to(19, 1)
@@ -173,7 +189,7 @@ fn wrap_condition(i: u64, indent: u64) -> bool needs { native } {
             if space_before(j) {
                 add_to(19, 1)
             };
-            if k == 40 {
+            if k == 40 || k == 91 {
                 add_to(19, cell(metadata(j)) / 4294967296);
                 set(18, wrap_add(partner(j), 1))
             } else {
@@ -189,15 +205,17 @@ fn wrap_condition(i: u64, indent: u64) -> bool needs { native } {
 
 // A comment can interrupt an expression after a unary or binary
 // operator. Remember the operator across any number of comment lines.
-fn pending_operand(k: u64) -> bool {
+fn pending_operand(i: u64) -> bool needs { native } {
+    let k = kind(i);
     k == 259 || k == 33 || k == 37 || k == 38 || k == 42 || k == 43 || k == 45 || k == 47 ||
-        k == 60 || k == 61 || k == 62 || k == 94 || k == 124
+        k == 60 || k == 61 || k == 62 || k == 94 || k == 124 || (k == 256 && propagates(i))
 }
 
 fn layout() -> unit needs { native, stdout } {
     set(6, 0);
     let final_depth = fold t in range(cell(4)) with depth = 0 {
         let i = wrap_add(t, 1);
+        let k = kind(i);
         let indent = if closes_block(i) {
             wrap_sub(depth, 1)
         } else {
@@ -206,7 +224,7 @@ fn layout() -> unit needs { native, stdout } {
         if t != 0 {
             let n = line_count(i, indent);
             if n != 0 {
-                if pending_operand(kind(cell(6))) && !closes_block(i) {
+                if pending_operand(cell(6)) && !closes_block(i) {
                     newline(n, wrap_add(indent, 1));
                     set(20, 1)
                 } else {
@@ -214,7 +232,7 @@ fn layout() -> unit needs { native, stdout } {
                     set(20, continuation_indent(i))
                 }
             } else {
-                if logical(t) && kind(i) != 258 && wrap_condition(i, indent) {
+                if logical(t) && k != 258 && wrap_condition(i, indent) {
                     newline(1, wrap_add(indent, 1));
                     set(20, 1)
                 } else {
@@ -224,17 +242,17 @@ fn layout() -> unit needs { native, stdout } {
                 }
             }
         };
-        if kind(i) == 40 || (kind(i) == 123 && effect(i)) {
+        if k == 40 || k == 91 || (k == 123 && effect(i)) {
             choose_layout(i)
         };
         copy(start_of(i), width(i));
-        if kind(i) != 258 {
+        if k != 258 {
             set(6, i)
         };
         if opens_block(i) {
             wrap_add(indent, wrap_add(1, continuation_indent(i)))
         } else {
-            if kind(i) == 40 {
+            if k == 40 || k == 91 {
                 wrap_add(indent, continuation_indent(i))
             } else {
                 if continuation_indent(i) == 1 {

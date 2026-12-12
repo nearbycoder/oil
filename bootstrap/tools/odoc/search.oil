@@ -28,51 +28,79 @@ fn query_text(text: bytes) -> unit needs { args, native, stdout } {
     };
     inc(6)
 }
-fn contains(at: u64, size: u64) -> bool needs { native } {
+fn search_bytes(at: u64, size: u64, prefix: u64) -> u64 needs { native } {
     let length = cell(46);
-    let found = fold i in range(size) with k = 0 {
+    fold i in range(size) with k = prefix {
         if k == length { k } else { advance_search(k, lower_ascii(packed_get(wrap_add(at, i)))) }
-    };
-    found == length
+    }
 }
 fn token_contains(t: u64) -> bool needs { native } {
-    contains(wrap_add(8192, start(t)), size(t))
+    search_bytes(wrap_add(8192, start(t)), size(t), 0) == cell(46)
+}
+// Carry a partial match across range tokens, skipping spaces and comments.
+fn type_contains(t: u64) -> bool needs { native } {
+    let found = fold i in range(wrap_sub(after_type(t), t)) with prefix = 0 {
+        let part = wrap_add(t, i);
+        search_bytes(wrap_add(8192, start(part)), size(part), prefix)
+    };
+    found == cell(46)
 }
 fn found_text(d: u64) -> bool needs { native } {
     let parameters_match = fold i in range(get(d, 4)) with hit = false {
-        let t = wrap_add(cell(d), wrap_add(2, wrap_mul(i, 4)));
-        hit || token_contains(t) || token_contains(wrap_add(t, 2))
+        let t = parameter_token(d, i);
+        hit || token_contains(t) || type_contains(wrap_add(t, 2))
     };
     let effects_match = fold i in range(get(d, 7)) with hit = false {
         hit || token_contains(wrap_add(get(d, 6), wrap_mul(i, 2)))
     };
-    parameters_match || effects_match || token_contains(cell(d)) || token_contains(get(d, 5)) ||
-        contains(get(d, 13), get(d, 14))
+    parameters_match || effects_match || token_contains(cell(d)) || type_contains(get(d, 5)) ||
+        search_bytes(get(d, 13), get(d, 14), 0) == cell(46)
 }
 
 // Signature queries use cells 69..72 for enabled, fixed arity, trailing
-// ellipsis and cursor. At most 16 parameters and a result have byte ranges
-// in the 256-byte pattern at 2942000. Zero length denotes a wildcard.
+// ellipsis and cursor. Cell 89 tracks the compact pattern at 2942000.
+// At most 16 parameters and a result have byte ranges in this 256-byte
+// buffer. Zero length denotes a wildcard.
 fn sig_char(text: bytes) -> u64 needs { native } { byte_or(text, cell(72), 0) }
 fn sig_space(text: bytes) -> unit needs { native } {
     while sig_char(text) == 32 || sig_char(text) == 9 { inc(72) }
 }
+fn sig_take(text: bytes) -> unit needs { native } {
+    put(2942000, cell(89), sig_char(text));
+    inc(89);
+    inc(72)
+}
 fn sig_consume(text: bytes, expected: u64) -> unit needs { native, stdout } {
     if sig_char(text) != expected { doc_error("invalid_signature") };
-    inc(72)
+    sig_take(text)
+}
+fn sig_bound(text: bytes) -> unit needs { native, stdout } {
+    sig_space(text);
+    if !digit(sig_char(text)) { doc_error("invalid_signature") };
+    while digit(sig_char(text)) { sig_take(text) };
+    sig_space(text)
 }
 fn sig_type(text: bytes) -> unit needs { native, stdout } {
     if sig_char(text) == 42 {
         inc(72)
     } else {
         if !alpha(sig_char(text)) { doc_error("invalid_signature") };
-        let begin = cell(72);
-        while alpha(sig_char(text)) || digit(sig_char(text)) {
-            put(2942000, cell(72), sig_char(text));
-            inc(72)
+        let begin = cell(89);
+        let base = wrap_add(2942000, begin);
+        while alpha(sig_char(text)) || digit(sig_char(text)) { sig_take(text) };
+        sig_space(text);
+        if sig_char(text) == 91 {
+            if !equal(bytes_from_cells(base, wrap_sub(cell(89), begin)), "u64") { doc_error("invalid_signature") };
+            sig_take(text);
+            sig_bound(text);
+            sig_consume(text, 46);
+            sig_consume(text, 46);
+            sig_consume(text, 61);
+            sig_bound(text);
+            sig_consume(text, 93)
         };
-        put(2942300, cell(70), wrap_add(2942000, begin));
-        put(2942400, cell(70), wrap_sub(cell(72), begin))
+        put(2942300, cell(70), base);
+        put(2942400, cell(70), wrap_sub(cell(89), begin))
     };
     sig_space(text)
 }
@@ -102,15 +130,19 @@ fn signature_query(text: bytes) -> unit needs { native, stdout } {
 }
 fn sig_matches(t: u64, i: u64) -> bool needs { native } {
     let n = get(2942400, i);
-    n == 0 || (size(t) == n && fold j in range(n) with matched = true {
-        matched && src(wrap_add(start(t), j)) == get(get(2942300, i), j)
-    })
+    let base = get(2942300, i);
+    // A mismatch advances past the pattern so no later token can match.
+    n == 0 || (fold j in range(wrap_sub(after_type(t), t)) with pos = 0 {
+        let part = wrap_add(t, j);
+        let end = wrap_add(pos, size(part));
+        if end <= n && index_match(part, wrap_add(base, pos), size(part), false) { end } else { wrap_add(n, 1) }
+    }) == n
 }
 fn signature_matches(d: u64) -> bool needs { native } {
     let n = cell(70);
     let count = get(d, 4);
     (count == n || (cell(71) == 1 && count > n)) && sig_matches(get(d, 5), n) &&
         fold i in range(n) with matched = true {
-            matched && sig_matches(wrap_add(cell(d), wrap_add(4, wrap_mul(4, i))), i)
+            matched && sig_matches(wrap_add(parameter_token(d, i), 2), i)
         }
 }

@@ -101,15 +101,24 @@ the full source and layout.
 - Keep the spelling of identifiers, numbers, literals and operators.
   Preserve comment content and trailing placement. Normalize line endings
   to LF by default, removing terminal CR bytes from line comments.
+- Put each sibling import such as `use math;` on its own line. Keep the
+  input order and duplicates. Formatting stdin never resolves imports.
+- Write parameter, binding and return bounds as `u64[0..=255]`. Treat
+  `..=` as a single operator and match brackets like other delimiters.
+  A comment inside the brackets moves the bounds onto indented lines.
+- Format propagation as `let x = try run(plan, first, second);`. Leave
+  a space before a parenthesized operand, as in `let x = try (read());`.
+  A function named `try` keeps ordinary call spacing in other contexts.
 - Indent blocks by four spaces. Keep empty blocks compact. Wrap comma
   lists and boolean conditions around a soft 96-byte target. Long strings,
   comments and indivisible expressions can exceed that width.
 - A nonempty block or comment inside a nested argument puts each argument
   of an enclosing comma list on its own line. A single-argument wrapper
   around that list can stay attached to it.
-- Function headers budget for the return type, `needs` list and opening
-  brace when deciding whether to wrap parameters. A single parameter
-  can break onto a new line. Empty parameter lists stay compact.
+- Function headers budget for the return type including any bounds, the
+  `needs` list and the opening brace when deciding whether to wrap parameters.
+  A single parameter can break onto a new line. Empty parameter lists stay
+  compact.
 - A comment after an operator indents the next operand by one level.
   A parenthesized continuation keeps that indent through nested
   blocks and releases it at the matching parenthesis.
@@ -131,7 +140,9 @@ user-mode emulator path.
 
 The suite compares tokens with an independent lexer, checks idempotence
 across the bootstrap source tree and tests input, output and nesting limits.
-It checks generated programs, multi-file model replays and byte-identical
+It compiles a sibling import before and after formatting, checking the
+success and error paths of a two-service plan with `try` and bounded integers.
+It also checks generated programs, multi-file model replays and byte-identical
 rebuilds of the compiler and formatter. All formatted copies stay in memory
 or a temporary directory.
 

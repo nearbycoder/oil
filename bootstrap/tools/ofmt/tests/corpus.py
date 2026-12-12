@@ -7,7 +7,7 @@ from pathlib import Path
 # Independent lexical oracle. A leading slash starts a comment only if a
 # second slash follows. Horizontal comment whitespace is part of its text.
 TOKEN = re.compile(
-    rb'//[^\n]*|"(?:\\.|[^"\\])*"|[a-zA-Z_][a-zA-Z_0-9]*|[0-9]+|->|[!=<>]=|&&|\|\||[^ \t\r\n]'
+    rb'//[^\n]*|"(?:\\.|[^"\\])*"|[a-zA-Z_][a-zA-Z_0-9]*|[0-9]+|\.\.=|->|[!=<>]=|&&|\|\||[^ \t\r\n]'
 )
 
 

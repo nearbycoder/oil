@@ -61,7 +61,8 @@ fn context(i: u64, bit: u64) -> unit needs { native, stdout } {
     let related = if bit == 32 || bit == 2097152 {
         get(token(i), 3) / 4194304
     } else {
-        if (bit == 128 || bit == 512 || bit == 1024) && target(i) != 0 { cell(target(i)) } else { 0 }
+        if (bit == 128 || bit == 512 || bit == 1024 || bit == 2048 || bit == 4096) &&
+            target(i) != 0 { cell(target(i)) } else { 0 }
     };
     if related != 0 {
         out(",\"related\":{");
@@ -127,13 +128,22 @@ fn service_name(t: u64) -> bytes {
     if t == 1 { "u64" } else { if t == 2 { "bool" } else { "bytes" } }
 }
 
-fn service_details(i: u64) -> unit needs { native, stdout } {
+fn service_details(i: u64, count: bool) -> unit needs { native, stdout } {
     let pair = get(token(i), 3) / 4194304;
-    out(",\"expected\":\"");
-    out(service_name(pair & 3));
-    out("\",\"actual\":\"");
-    out(service_name(pair / 4));
-    out("\"")
+    if count {
+        out(",\"expected\":");
+        number(pair & 3);
+        out(",\"actual\":");
+        number(pair / 4)
+    } else {
+        out(",\"service\":");
+        number(wrap_add(1, pair / 16));
+        out(",\"expected\":\"");
+        out(service_name(pair & 3));
+        out("\",\"actual\":\"");
+        out(service_name((pair / 4) & 3));
+        out("\"")
+    }
 }
 
 // One catalogue drives both reporting and rule selection. Bits 0..15
@@ -156,7 +166,7 @@ fn finding(i: u64, bit: u64, code: bytes, message: bytes) -> unit needs { native
             location(i);
             if cell(52) != 0 { context(i, bit) };
             if bit == 128 { deficit(i) };
-            if bit == 1024 { service_details(i) };
+            if bit == 1024 || bit == 4096 { service_details(i, bit == 4096) };
             if bit == 2 || bit == 8 { literal_fix(i) }
         };
         out("}")
@@ -186,7 +196,7 @@ fn rules(i: u64, flags: u64) -> unit needs { native, stdout, args } {
         finding(i, 65536, "unused-binding", "This simple binding is never read in its scope. Remove it if unneeded.")
     };
     if (flags & 64) != 0 {
-        finding(i, 64, "unused-result", "An unread result can discard an error. Match it, return it or name an intentional discard with a leading underscore.")
+        finding(i, 64, "unused-result", "An unread result can discard an error. Match it, propagate it with try, return it or name an intentional discard with a leading underscore.")
     };
     if (flags & 131072) != 0 {
         finding(i, 131072, "unused-parameter", "This private parameter is never read. Use a leading underscore if this is intentional.")
@@ -201,10 +211,22 @@ fn rules(i: u64, flags: u64) -> unit needs { native, stdout, args } {
         finding(i, 128, "missing-effect", "This call requires capabilities absent from its caller. Supply them or change the call.")
     };
     if (flags & 512) != 0 {
-        finding(i, 512, "invalid-handler", "A deferred handler must take a u64 and a u64, bool or bytes service and return result.")
+        finding(i, 512, "invalid-handler", "A deferred handler must take a u64 input and one or two services of type u64, bool or bytes. It must return result and accept the full range of each parameter.")
     };
     if (flags & 1024) != 0 {
-        finding(i, 1024, "service-mismatch", "Every deferred handler and the service supplied to run must agree on the service type.")
+        finding(i, 1024, "service-mismatch", "The types of the services supplied to run must agree with every handler in order.")
+    };
+    if (flags & 4096) != 0 {
+        finding(i, 4096, "service-count", "Every deferred handler and run must agree on the number of services.")
+    };
+    if (flags & 2048) != 0 {
+        finding(i, 2048, "recursive-call", "This reference closes a recursive call cycle. Use a loop or remove the cyclic dependency.")
+    };
+    if (flags & 8192) != 0 {
+        finding(i, 8192, "invalid-try", "A try binding must have a result operand and no type annotation.")
+    };
+    if (flags & 16384) != 0 {
+        finding(i, 16384, "try-block", "The block containing try must return result so it can propagate an error.")
     };
     if (flags & 2097152) != 0 {
         finding(i, 2097152, "stale-handle", "An earlier local_close invalidates this handle and its aliases. Use a live handle or move the close after the last operation.")

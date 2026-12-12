@@ -11,6 +11,7 @@ fn main() -> unit needs { native, fs, args, stdin, stdout } {
     if cell(10) == 8 { trace_path() };
     if cell(10) == 9 { index_cycles() };
     if cell(10) == 7 { locate() };
+    if cell(10) >= 11 { plan_rename() };
     out("{\"schema\":\"oil.index.v1\",\"ok\":true,\"bytes\":");
     number(cell(4));
     out(",\"tokens\":");
@@ -33,6 +34,7 @@ fn main() -> unit needs { native, fs, args, stdin, stdout } {
     if cell(10) == 8 { index_path() };
     if cell(10) == 9 { out(",\"cyclicComponents\":"); number(cell(27)) };
     if cell(10) == 10 { entry_points() };
+    if cell(10) >= 11 { rename_edits() };
     if cell(778) != 0 { unresolved_summary() };
     out("}\n");
     flush()

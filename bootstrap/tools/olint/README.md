@@ -63,12 +63,14 @@ byte length. A diagnostic carries a rule `code`, a `message` and these fields.
 - With `--context`, `owner` points to the enclosing function name. An
   optional `related` points to the previous binding for `shadowed-binding`
   or to the declaration of a resolved direct call or handler in an
-  effect or service diagnostic. For `stale-handle`, it points to the
-  handle argument at the first close.
+  effect, service or recursion diagnostic. For `stale-handle`, it points
+  to the handle argument at the first close.
   Both contain the same six location fields as the primary diagnostic,
   so they can refer to other files. Builtins have no source declaration.
 - `missing` lists each absent capability for a direct call or `run`.
-- `service-mismatch` includes `expected` and `actual` service types.
+- `service-mismatch` includes the one-based `service` position and its
+  `expected` and `actual` types. For `service-count`, `expected` and
+  `actual` are the numbers of services.
 - An optional `fix` has its own file-local `byte`, exclusive `endByte`
   and `replacement`. Only direct self-comparisons and unsigned bound
   comparisons have suggested replacements. Spans crossing file boundaries
@@ -95,8 +97,12 @@ default status. The default checks favor local evidence.
 | `shadowed-binding` | A new binding reuses a name still active in the enclosing scope |
 | `unused-result` | An unread binding holds a known result, including one produced by a branch or fold |
 | `missing-effect` | A direct call or `run` requires capabilities absent from the caller |
-| `invalid-handler` | A resolved deferred handler has the wrong parameter types, arity or return type |
-| `service-mismatch` | Adjacent handlers disagree on service type, or `run` supplies a different type |
+| `invalid-handler` | A resolved deferred handler has the wrong parameter types, ranges, arity or return type |
+| `service-mismatch` | Adjacent handlers disagree on a service type, or `run` supplies a different type |
+| `service-count` | Adjacent handlers or `run` disagree on how many services the plan requires |
+| `recursive-call` | A resolved direct call or handler reference closes a cycle |
+| `invalid-try` | A `try` binding has a type annotation or its operand is known to be a non-result |
+| `try-block` | A block containing `try` cannot propagate an error as a result |
 
 `--strict` enables the default rules and the following additional checks.
 
@@ -121,17 +127,34 @@ checking. The linter accepts partial bundles. Pass the entire project for
 cross-file result types, private references and effects. Unknown calls
 suppress capability overdeclaration checks.
 
-For `run(plan, service)`, the linter combines the requirements of all
-handlers in `defer`, `and_then` and `recover`, including handlers that
-might be skipped. It follows parentheses and immutable local aliases.
-Constructing a plan alone requires only the effects of its eager arguments.
+Calls and deferred handlers can refer to functions later in the same
+file or in later files. The linter walks these references in source order
+and reports each edge back to a function on the current call path. An
+unresolved reference in a partial bundle cannot establish a cycle.
+Pass imported files explicitly to include their declarations in the check.
+
+For `run(plan, service)` and `run(plan, first, second)`, the linter combines
+the requirements of all handlers in `defer`, `and_then` and `recover`,
+including handlers that might be skipped. It follows parentheses and
+immutable local aliases. Constructing a plan requires only the effects
+of its eager arguments.
 Unresolved handlers or complex plan expressions at `run` suppress the
 plan deficit and the enclosing function's unused-effect check.
 
-A handler must take a `u64` input and a `u64`, `bool` or `bytes` service,
-then return `result`. The service check recognizes literals, parameters,
-annotated locals, simple aliases and calls to declared functions.
-Unresolved calls and compound service arguments are left to the compiler.
+A handler takes a `u64` input and one or two services. Each service can
+be `u64`, `bool` or `bytes`. The handler must accept each parameter's full
+range and return `result`. The service check recognizes literals,
+parameters, annotated locals, simple aliases and calls to declared
+functions. When the counts agree, it reports the first proven type
+mismatch in argument order. An unresolved expression in one position
+does not prevent checking the other.
+
+`let x = try read();` consumes the result and binds a `u64` on success.
+An unread payload can trigger `unused-binding` in strict mode. On failure,
+the error becomes the value of the immediately enclosing block, which
+may be a branch or fold body. The linter checks for a missing final
+expression, a known non-result value or an incompatible function return
+type. Complex expressions with uncertain types are left to the compiler.
 
 The unread-result check follows calls, constructors, `run`, type annotations,
 parameters and simple aliases. An `if` or `match` contributes a result
@@ -140,10 +163,10 @@ a known result in both the initializer and the body. If every path returns
 a best-effort `write_error`, only `unchecked-diagnostic` applies.
 
 The strict handle check follows bare names and immutable aliases in the
-same function. A close in a direct statement, binding initializer or
-direct match scrutinee marks the handle closed in that block and its
-nested blocks. A close inside a branch or loop does not mark the handle
-closed after the block. The check skips computed handles, closes through
+same function. A close in a direct statement, a binding initializer
+(including `try`) or a direct match scrutinee marks the handle closed in
+that block and its nested blocks. A close inside a branch or loop does
+not mark the handle closed after the block. The check skips computed handles, closes through
 helper functions, arbitrary nested expressions and paths across iterations.
 Deliberate probes for stale-handle errors may trigger this rule.
 
