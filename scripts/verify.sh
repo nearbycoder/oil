@@ -55,7 +55,7 @@ python3 -IB bootstrap/agent/profile/verify.py "bootstrap/seeds/oil-linux-$host"
 python3 -IB bench/agent/replay.py --seed "bootstrap/seeds/oil-linux-$host"
 python3 -IB bench/agent/tasks/evaluate.py --self-test
 python3 -IB bench/agent/trials/test.py
-python3 -IB bench/agent/external/test.py
+python3 -IB -m unittest discover -s bench/agent/external -p 'test*.py'
 python3 -B -m unittest bench.agent.compiler-cost.test_cost bench.agent.compiler-cost.test_batch
 python3 -B -m bench.agent.suffix.check
 python3 -B -m unittest bench.agent.regression.test_compare bench.agent.commands.test_run bench.agent.incremental.test_replay
