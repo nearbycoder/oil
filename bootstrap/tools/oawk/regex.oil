@@ -11,6 +11,14 @@ fn ar_inc(i: u64) -> unit needs { native } {
 fn ar_none() -> u64 { 18446744073709551615 }
 
 fn ar_error() -> u64 needs { native } { cell(3410000) }
+fn ar_error_text() -> bytes needs { native } {
+    if ar_error() == 1 { "oawk invalid regex span or byte at record" } else {
+        if ar_error() == 2 { "oawk malformed regular expression at record" } else {
+            if ar_error() == 3 { "oawk regular expression exceeds capacity at record" } else { "" }
+        }
+    }
+}
+
 fn ar_count() -> u64 needs { native } {
     if ar_error() != 0 { 0 } else { cell(3410001) }
 }

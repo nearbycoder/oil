@@ -1,0 +1,66 @@
+// Exercise binary input, checked ranges and cache invalidation without
+// argv string encoding. On failure the process status identifies the case.
+fn ar_check(id: u64, passed: bool) -> unit needs { native } {
+    if !passed { process_exit(id) }
+}
+
+fn ar_rejected(id: u64, code: u64, found: bool) -> unit needs { native } {
+    ar_check(id, !found && ar_error() == code && !ar_pending());
+    ar_check(id, ar_start(0) == ar_none() && ar_end(0) == ar_none() && ar_count() == 0);
+    ar_check(id, len(ar_error_text()) > 0)
+}
+
+fn ar_check_pattern(text: bytes) -> u64 needs { native } {
+    for i in range(len(text)) { ar_put(wrap_add(10000, i), byte_or(text, i, 0)) };
+    len(text)
+}
+
+fn main() -> unit needs { native } {
+    ar_put(3409999, 1001);
+    ar_put(3600000, 1002);
+    ar_check(1, ar_start(0) == ar_none() && ar_end(0) == ar_none());
+    ar_check(2, ar_match(4194304, 0, 4194304, 0, 0) && ar_end(0) == 0);
+    ar_rejected(3, 1, ar_match(4194304, 1, 0, 0, 0));
+    ar_rejected(4, 1, ar_match(0, 0, 4194304, 1, 0));
+    ar_rejected(5, 1, ar_match(1, ar_none(), 0, 0, 0));
+    ar_rejected(6, 1, ar_match(ar_none(), 1, 0, 0, 0));
+    ar_rejected(7, 1, ar_match(0, 1, 0, 1, 2));
+    ar_rejected(8, 1, ar_match(3409999, 2, 0, 0, 0));
+    ar_rejected(9, 1, ar_match(0, 0, 3599999, 2, 0));
+    ar_rejected(10, 1, ar_match(0, 0, 3600000, 1, 0));
+    ar_put(4194303, 255);
+    ar_check(11, ar_match(4194303, 1, 4194303, 1, 0));
+
+    // A literal and an octal escape must both match an embedded NUL.
+    ar_put(0, 97);
+    ar_put(1, 0);
+    ar_put(2, 98);
+    ar_check(12, ar_match(0, 3, 1, 1, 0) && ar_start(0) == 1 && ar_end(0) == 2);
+    ar_check(13, ar_match(0, 3, 10000, ar_check_pattern("a\\000b"), 0) && ar_end(0) == 3);
+    ar_check(14, ar_match(0, 3, 10000, ar_check_pattern("a.b"), 0) && ar_end(0) == 3);
+    ar_check(15, ar_match(0, 3, 10000, ar_check_pattern("a[\\000]b"), 0));
+    ar_check(16, ar_match(0, 3, 10000, ar_check_pattern("a(.)b"), 0));
+    ar_check(17, ar_start(1) == 1 && ar_end(1) == 2 && ar_end(ar_none()) == ar_none());
+
+    // The pattern address and width stay fixed as its bytes change.
+    ar_check(18, !ar_match(0, 3, 10000, ar_check_pattern("(a)x"), 0));
+    ar_check(19, ar_error() == 0 && ar_count() == 1 && ar_start(1) == ar_none());
+    ar_rejected(20, 2, ar_match(0, 3, 10000, ar_check_pattern("(a)["), 0));
+    ar_check(21, ar_match(0, 3, 10000, ar_check_pattern("(a)."), 0));
+    ar_check(22, ar_start(1) == 0 && ar_end(1) == 1 && len(ar_error_text()) == 0);
+    ar_rejected(23, 1, ar_match(0, 3, 10000, 4, 4));
+    ar_check(24, ar_match(0, 3, 10000, 4, 0) && ar_count() == 1 && ar_end(1) == 1);
+
+    // Searching from the middle retains the original boundaries.
+    ar_put(1, 98);
+    ar_check(25, !ar_match(0, 3, 10000, ar_check_pattern("^b"), 1));
+    ar_check(26, !ar_match(0, 3, 10000, ar_check_pattern("\\<b"), 1));
+    ar_check(27, ar_match(0, 3, 10000, ar_check_pattern("\\Bb"), 1) && ar_start(0) == 1);
+    ar_check(28, ar_match(0, 3, 10000, ar_check_pattern("$"), 3) && ar_start(0) == 3);
+    ar_check(29, !ar_match(0, 3, 10000, ar_check_pattern("[A]"), 0));
+    ar_ignorecase(true);
+    ar_check(30, ar_match(0, 3, 10000, 3, 0));
+    ar_ignorecase(false);
+    ar_check(31, !ar_match(0, 3, 10000, 3, 0));
+    ar_check(32, cell(3409999) == 1001 && cell(3600000) == 1002)
+}

@@ -188,6 +188,10 @@ def verify():
             binary = Path(temp) / host
             run(*runner, seed, "build", HERE.parent / "regex.oil",
                 HERE / "driver.oil", "-o", binary)
+            bounds = Path(temp) / f"{host}-bounds"
+            run(*runner, seed, "build", HERE.parent / "regex.oil",
+                HERE / "bounds.oil", "-o", bounds)
+            assert run(*runner, bounds) == b""
             compare([*runner, binary], cases())
             streaming([*runner, binary])
             count = len(cases()) + shortest([*runner, binary])
