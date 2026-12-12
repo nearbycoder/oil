@@ -97,10 +97,10 @@ fn builtin_kind(i: u64) -> u64 needs { native, args, stdout } {
 }
 
 fn call_kind(i: u64) -> u64 needs { native, args, stdout } {
-    // The checker handles array_get outside the builtin catalogue.
-    // Both arguments have run in order and either result tag is possible,
-    // even for a literal index. Functions and callbacks resolve earlier.
-    if is_name(i, "array_get") { 1 } else {
+    // Checked array operations evaluate all arguments in order, including
+    // the replacement on a miss. Keep both tags even for a literal index.
+    // Functions and callbacks resolve before these compiler operations.
+    if is_name(i, "array_get") || is_name(i, "array_set") { 1 } else {
         if is_name(i, "ok") { 2 } else {
             if is_name(i, "err") { 3 } else {
                 if is_name(i, "some") { 9 } else { builtin_kind(i) }

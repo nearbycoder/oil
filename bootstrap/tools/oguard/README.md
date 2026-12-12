@@ -135,8 +135,8 @@ from left to right, even when the program uses only one slot.
 [`array_with`](../../tests/array-with/) evaluates the whole receiver,
 including the slot being replaced, before evaluating the replacement.
 The index in `a[K]` or `array_with(a, K, value)` is a compile-time
-constant. A visible function or callback named `array_with` or `array_get`
-keeps its ordinary call semantics.
+constant. A visible function or callback named `array_with`, `array_get`
+or `array_set` keeps its ordinary call semantics.
 
 For example, `array_with([read(ticket), 0], 0, stop())[1]` reads
 `ticket` before calling `stop`. In `array_with([stop(), 0], 0, read(ticket))[1]`,
@@ -149,12 +149,22 @@ finding if the loop body contains the only read of a result.
 
 `array_get(a, i)` evaluates the whole array and then the runtime `u64`
 index. It returns `ok(value)` for an in-bounds element and `err(i)`
-otherwise. A binding of this result needs a read on every path. Like
-the compiler's `--must-use` check, the worker keeps both tags possible
-even for a literal index. For example, `let n = try array_get([42], 0);`
+otherwise.
+
+`array_set(a, i, value)` evaluates the array, index and replacement once
+in that order, even on a miss. For `[u64; N]` with one through seven
+elements, the result is `result<[u64; N], u64>`. A hit gives `ok(copy)`
+with only element `i` replaced. A miss gives `err(i)` with all 64 bits.
+The original array stays unchanged. In `array_set([1], 9, read(ticket))`,
+the read covers `ticket` even though the update fails.
+
+A binding of either result needs a read on every path. The array
+extracted by `match` or `try` carries no further obligation. Like the
+compiler's `--must-use` check, the worker keeps both tags possible even
+for a literal index. For example, `let a = try array_set([1], 0, 42);`
 can still produce a finding for a pending result read only after the `try`.
 
-If the installed seed lacks `array_get`, run this from the repository
+If the installed seed lacks `array_set`, run this from the repository
 root on Linux x64 or ARM64 to use a compiler built from this checkout.
 
 ```bash
@@ -164,7 +174,7 @@ case "$(uname -m)" in
     aarch64) seed=bootstrap/seeds/oil-linux-arm64 ;;
 esac
 "$seed" build bootstrap/oil.oil -o "$out/oil"
-echo 'fn main()->unit{let lost=array_get([42],0);}' |
+echo 'fn main()->unit{let lost=array_set([1],0,42);}' |
     OIL="$out/oil" bootstrap/tools/oguard/oguard  # exits 1
 ```
 
@@ -330,10 +340,12 @@ and [copy.oil](../../tests/array-with/copy.oil) and compares array findings
 with the same seed's `--must-use` locations. The suite checks evaluation
 order in 24 cases and covers branches, fold states, shadowed names and
 conservative loop bounds.
-With the rebuilt compilers it checks `array_get` bindings, 32 combinations
-of conditional reads and result tags, and 64 evaluation orders. It also
-checks callback and function shadowing, resolves a private `array_get` in
-both file orders and runs a trace through a hit and a miss.
+With the rebuilt compilers it checks 32 combinations of conditional
+`array_get` reads and result tags, all seven `array_set` widths, typed
+parameters, folds, `try` exits and driver rejections for invalid types,
+widths and missing effects. For each operation the suite checks 64
+evaluation orders, callback and function shadowing, private helpers in
+both file orders and a runtime trace through a hit and a miss.
 Hidden calls and callback references must fail at
 the compiler check. Set `QEMU_AARCH64` on
 x64 or `QEMU_X86_64` on ARM64 to also check programs with the other seed,

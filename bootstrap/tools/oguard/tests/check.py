@@ -535,14 +535,14 @@ fn gate(stop:bool)->u64 needs{native}{if stop{process_exit(23)};7}
     print(f"Native array examples, {len(cases)} evaluation orders, branches, names and conservative bounds passed")
 
 
-def checked_reads():
-    # The seeds predate array_get. Check the fixtures and run the public
-    # driver with the compiler built from this checkout.
-    header = """fn read(r:result)->u64{match r{ok(v){v}err(e){e}}}
+ARRAY_HEADER = """fn read(r:result)->u64{match r{ok(v){v}err(e){e}}}
 fn use(r:result)->unit{match r{ok(v){}err(e){}}}
-fn forward(r:result)->result{r}
 fn gate(stop:bool)->u64 needs{native}{if stop{process_exit(23)};0}
 """
+
+
+def checked_reads():
+    header = ARRAY_HEADER + "fn forward(r:result)->result{r}\n"
     cases = [
         "fn lost(i:u64)->unit{let @value:result<u64,u64>=array_get([1,2],i);}",
         "fn copy(i:u64)->unit{let r=array_get([1],i);let @alias=((r));}",
@@ -594,8 +594,90 @@ fn gate(stop:bool)->u64 needs{native}{if stop{process_exit(23)};0}
         tags.append(f"fn tag{len(tags)}({'@' if indexed_drop or fallback_drop else ''}p:result,b:bool,i:u64)->unit"
                     f"{{match forward({choice}){{ok(n){{{ok}}}err(e){{{err}}}}}}}")
     marked_cases("get-tags", header, tags, targets=rebuilt)
+    print(f"{len(cases)} array_get bindings and {len(tags)} conditional tags matched --must-use")
+    checked_array_orders("array_get", "array_get(array_with([0,{}],1,{}),{},)")
+    checked_array_names("array_get", "array_get([0],i)")
 
-    # Even the replaced element executes before the index. A conditional
+
+def checked_updates():
+    header = "const N:u64=1;\n" + ARRAY_HEADER + "fn forward(r:result<[u64;N],u64>)->result<[u64;1],u64>{r}\n"
+    # A result is one obligation at any width. A matched or tried array
+    # introduces none, including at the eight-word result limit.
+    widths = [
+        f"fn lost{n}(a:[u64;{n}],i:u64)->unit{{let @r:result<[u64;{n}],u64>=array_set(a,i,42);}}"
+        for n in range(1, 8)
+    ]
+    report = marked_cases("set-widths", "", widths, targets=rebuilt)
+    assert report["tracked"] == len(widths)
+    cases = [
+        "fn copy(i:u64)->unit{let r=array_set([1],i,2);let @alias=forward((r));}",
+        "fn branch(i:u64,b:bool)->unit{let @r=array_set([1],i,2);if b{match r{ok(a){}err(e){}}}}",
+        "fn unused(@r:result<[u64;N],u64>)->unit{}",
+        "fn nested(i:u64)->result{let a=try forward(array_set([1],i,2));array_get(a,i)}",
+        "fn full(r:result<[u64;7],u64>,a:[u64;8],i:u64)->result{let b=try r;array_get(a,wrap_add(b[0],i))}",
+        "fn init(i:u64)->result<[u64;1],u64>{fold j in range(2) with @acc=array_set([1],i,2){array_set([j],i,3)}}",
+        "fn step(i:u64)->result<[u64;1],u64>{fold j in range(2) with acc=array_set([1],i,2){"
+        "let a=try acc;array_set(a,i,j)}}",
+        # Literal indices leave both tags possible, but the replacement
+        # always runs before either arm, even on a known miss.
+        "fn hit(@p:result)->unit{match array_set([1],0,2){ok(a){use(p)}err(e){}}}",
+        "fn miss(@p:result)->unit{match array_set([1],1,2){ok(a){}err(e){use(p)}}}",
+        "fn before(p:result)->result{let a=try array_set([1],18446744073709551615,read(p));ok(a[0])}",
+        "fn early(@p:result)->result{let a=try forward(array_set([1],0,2));p}",
+        "fn covered(p:result,b:bool)->result{let a=try forward(if b{array_set([1],0,read(p))}else{ok([1])});p}",
+        "fn skipped(@p:result,b:bool)->result{let a=try forward(if b{array_set([1],0,2)}else{ok([read(p)])});p}",
+        "fn dead()->unit needs{native}{let r=array_set([1],1,gate(true));}",
+        "fn live(b:bool)->unit needs{native}{let @r=array_set([1],1,gate(b));}",
+        "fn local(@array_set:result)->unit{let _discard_probe=array_set([1],0,2);}",
+        "fn indirect(array_set:fn(u64)->u64,p:result)->unit{let x=array_set(read(p));}",
+    ]
+    report = marked_cases("set-bindings", header, cases, targets=rebuilt)
+    assert (report["tracked"], report["discards"]) == (19, 1)
+    assert [(r["binding"], r["exit"]["kind"], bool(r["firstUse"])) for r in report["diagnostics"]] == [
+        ("alias", "scope-end", False), ("r", "scope-end", True), ("r", "scope-end", False),
+        ("acc", "scope-end", False), ("p", "scope-end", True), ("p", "scope-end", True),
+        ("p", "try", True), ("p", "try", True), ("r", "scope-end", False), ("array_set", "scope-end", False)]
+    assert report["diagnostics"][2]["kind"] == "parameter"
+    assert report["diagnostics"][3]["kind"] == "accumulator"
+    assert json.loads(run([*current_driver, scratch / "set-bindings.oil"], status=1)) == report
+    print(f"{len(widths)} array_set widths and {len(cases)} result paths matched --must-use")
+    checked_array_orders("array_set", "array_set([{},0],{},{},)")
+    checked_array_names("array_set", "array_set([0],i,42)")
+    # This ordinary three-argument helper accepts an eight-word receiver.
+    marked_cases("set-scalar", ARRAY_HEADER, [
+        "fn custom(p:result)->unit{let n=array_set([1,2,3,4,5,6,7,8],0,read(p));}",
+        "fn array_set(a:[u64;8],i:u64,x:u64)->u64{x}",
+    ], targets=rebuilt)
+
+
+def checked_update_errors():
+    # Pass compiler failures through the public driver. Even a replacement
+    # at an out-of-bounds index requires the effects of its expression.
+    invalid = [
+        "fn main()->unit{let r=array_set(@[0,1,2,3,4,5,6,7],0,1);}",
+        "fn main()->unit{let r=array_set([@false],0,1);}",
+        "fn main()->unit{let r=array_set([0],@true,1);}",
+        "fn main()->unit{let r=array_set([0],1,@false);}",
+        "fn main()->unit{let r:result<[u64;2],u64>=array_set([0],0,1)@;}",
+        "fn f(r:result<@[u64;8],u64>)->unit{}fn main()->unit{}",
+        "fn f(r:result<@[u64;1],bool>)->unit{}fn main()->unit{}",
+        "fn f(r:result<u64,@[u64;1]>)->unit{}fn main()->unit{}",
+        "fn f(r:result<[u64;7],u64>,a:[u64;8],i:[u64;2])->unit@{}fn main()->unit{}",
+        "fn main()->unit{let r=array_set([@cell(0)],1,0);}",
+        "fn main()->unit{let r=array_set([0],@cell(0),1);}",
+        "fn main()->unit{let r=array_set([0],1,@cell(0));}",
+    ]
+    for source in invalid:
+        error = json.loads(run(current_driver, source.replace("@", "").encode(), 2))
+        assert error["schema"] == "oil.check.v1" and not error["ok"]
+        issue, = error["diagnostics"]
+        assert issue["code"] == ("effect" if "cell(" in source else "check"), issue
+        assert issue["file"] == "0" and issue["byte"] == source.index("@"), issue
+    print(f"{len(invalid)} array_set type, width and effect rejections passed through the driver")
+
+
+def checked_array_orders(op, expression):
+    # The three expressions run in source order. A conditional
     # exit leaves a later read reachable. A definite exit suppresses it
     # and prevents the discard binding from coming into scope.
     orders = list(product(("0", "read(p)", "gate(b)", "gate(true)"), repeat=3))
@@ -603,7 +685,6 @@ fn gate(stop:bool)->u64 needs{native}{if stop{process_exit(23)};0}
         batch, expected = [], []
         discards = 0
         for steps in orders[start:start + 32]:
-            first, replacement, index = steps
             drop = next((s for s in steps if s != "0"), "0") != "read(p)"
             if drop:
                 reachable = steps[:steps.index("gate(true)")] if "gate(true)" in steps else steps
@@ -611,9 +692,9 @@ fn gate(stop:bool)->u64 needs{native}{if stop{process_exit(23)};0}
                                  "read(p)" in reachable))
             discards += "gate(true)" not in steps
             batch.append(f"fn order{len(batch)}({'@' if drop else ''}p:result,b:bool)->unit needs{{native}}{{"
-                         f"let _discard_test=array_get(array_with([0,{first}],1,{replacement}),{index},);}}")
-        name = f"get-order-{start}"
-        report = marked_cases(name, header, batch, targets=rebuilt)
+                         f"let _discard_test={expression.format(*steps)};}}")
+        name = f"{op}-order-{start}"
+        report = marked_cases(name, ARRAY_HEADER, batch, targets=rebuilt)
         assert report["discards"] == discards
         assert [(r["exit"].get("callee"), bool(r["firstUse"])) for r in report["diagnostics"]] == expected
         source = (scratch / f"{name}.oil").read_text()
@@ -622,54 +703,71 @@ fn gate(stop:bool)->u64 needs{native}{if stop{process_exit(23)};0}
                 assert row["exit"]["byte"] == source.index("gate(", row["byte"])
             if row["firstUse"]:
                 assert row["firstUse"]["byte"] == source.index("read(p)", row["byte"]) + len("read(")
-    print(f"{len(cases)} array_get bindings, {len(tags)} conditional tags and {len(orders)} orders matched --must-use")
+    print(f"{len(orders)} {op} evaluation orders matched --must-use")
 
 
-def checked_read_names():
+def checked_array_names(op, expression):
     # A forward declaration can return a known tag. A pure callback
     # parameter shadows even that declaration.
-    marked_cases("get-name", "", [
-        "fn hit(p:result)->result{let n=try array_get(true);p}",
-        "fn miss(@p:result)->result{let n=try array_get(false);p}",
-        "fn indirect(array_get:fn(u64)->u64)->unit{let n=array_get(1);}",
-        "fn array_get(b:bool)->result{if b{ok(1)}else{err(0)}}",
+    marked_cases(f"{op}-name", "", [
+        f"fn hit(p:result)->result{{let n=try {op}(true);p}}",
+        f"fn miss(@p:result)->result{{let n=try {op}(false);p}}",
+        f"fn indirect({op}:fn(u64)->u64)->unit{{let n={op}(1);}}",
+        f"fn {op}(b:bool)->result{{if b{{ok(1)}}else{{err(0)}}}}",
     ], targets=rebuilt)
 
     # Only the first file sees the scalar helper. The other must still
-    # track a real checked read, regardless of declaration order.
-    local, lookup = scratch / "get-private.oil", scratch / "get-lookup.oil"
-    local.write_text("""fn custom(p:result)->result needs{native}{let n=array_get(true);p}
-fn scalar()->unit needs{native}{let n=array_get(false);}
-private fn array_get(stop:bool)->u64 needs{native}{if stop{process_exit(23)};0}
-""")
-    lookup.write_text("""fn dropped(i:u64)->unit{let lost=array_get([0],i);}
-fn main()->unit{}
-""")
+    # track the compiler operation, regardless of declaration order.
+    local, lookup = scratch / f"{op}-private.oil", scratch / f"{op}-lookup.oil"
+    local.write_text(f"fn custom(p:result)->result needs{{native}}{{let n={op}(true);p}}\n"
+                     f"fn scalar()->unit needs{{native}}{{let n={op}(false);}}\n"
+                     f"private fn {op}(stop:bool)->u64 needs{{native}}{{if stop{{process_exit(23)}};0}}\n")
+    lookup.write_text(f"fn dropped(i:u64)->unit{{let lost={expression};}}\nfn main()->unit{{}}\n")
     for paths in ([local, lookup], [lookup, local]):
         report = checked(paths, 2, targets=rebuilt)
         assert report["tracked"] == 2
         rows = report["diagnostics"]
         assert [(paths[r["file"]], r["binding"], r["exit"].get("callee")) for r in rows] == [
-            (path, "p", "array_get") if path == local else (path, "lost", None) for path in paths]
+            (path, "p", op) if path == local else (path, "lost", None) for path in paths]
+        assert all(r["firstUse"] is None for r in rows)
         for _, _, compiler in rebuilt:
             compare_locations(compiler, paths, rows)
         assert json.loads(run([*current_driver, *paths], status=1)) == report
+    print(f"{op} shadowing and private calls in both file orders passed")
 
-    trace = scratch / "get-trace.oil"
-    trace.write_text("""fn mark(label:bytes,n:u64)->u64 needs{stdout}{write(label);n}
-fn probe(i:u64)->unit needs{stdout}{
+
+def checked_array_trace(op, source, expected):
+    trace = scratch / f"{op}-trace.oil"
+    trace.write_text('fn mark(label:bytes,n:u64)->u64 needs{stdout}{write(label);n}\n' + source)
+    report = checked([trace], 0, targets=rebuilt)
+    assert report["tracked"] == 1 and json.loads(run([*current_driver, trace])) == report
+    for cpu, prefix, compiler in rebuilt:
+        image = scratch / f"{op}-trace-{cpu}"
+        run([*compiler, "build", "--must-use", "--strict-borrows", trace, "-o", image, "--target", f"linux-{cpu}"])
+        assert run([*prefix, image]) == expected
+    print(f"{op} hit and miss traces passed")
+
+
+def checked_array_traces():
+    checked_array_trace("array_get", """fn probe(i:u64)->unit needs{stdout}{
     let r=array_get(array_with([mark("A",10),mark("B",20)],1,mark("R",42)),mark("I",i));
     match r{ok(n){write("K");write(n)}err(e){write("E");write(e)}}
 }
 fn main()->unit needs{stdout}{probe(1);probe(2)}
-""")
-    report = checked([trace], 0, targets=rebuilt)
-    assert report["tracked"] == 1 and json.loads(run([*current_driver, trace])) == report
-    for cpu, prefix, compiler in rebuilt:
-        image = scratch / f"get-trace-{cpu}"
-        run([*compiler, "build", "--must-use", trace, "-o", image, "--target", f"linux-{cpu}"])
-        assert run([*prefix, image]) == b"ABRIK42ABRIE2"
-    print("array_get shadowing, private calls in both file orders, hit and miss traces passed")
+""", b"ABRIK42ABRIE2")
+    checked_array_trace("array_set", """fn receiver(a:[u64;7])->[u64;7] needs{stdout}{write("A");a}
+private fn update(a:[u64;7],i:u64)->result<[u64;7],u64> needs{stdout}{
+    let next=try array_set(receiver(a),mark("I",i),mark("V",42));
+    ok(next)
+}
+fn probe(i:u64)->unit needs{stdout}{
+    let a=[1,2,3,4,5,6,7];
+    let r=update(a,i);
+    match r{ok(b){write("K");write(b[0]);write(b[6])}err(e){write("E");write(e)}};
+    write("O");write(a[6])
+}
+fn main()->unit needs{stdout}{probe(6);probe(18446744073709551615)}
+""", b"AIVK142O7AIVE18446744073709551615O7")
 
 
 def deferred_handlers():
@@ -1107,7 +1205,9 @@ if __name__ == "__main__":
     call_summaries()
     native_arrays()
     checked_reads()
-    checked_read_names()
+    checked_updates()
+    checked_update_errors()
+    checked_array_traces()
     deferred_handlers()
     private_calls()
     wildcards()
