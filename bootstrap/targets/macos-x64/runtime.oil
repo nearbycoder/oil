@@ -1,7 +1,7 @@
 // LC_MAIN enters with argc in edi and argv in rsi. Save the frame pointer
 // and the four nonvolatile registers used below. Oil calls have stack
 // arguments and return the first result in rax. No external calls.
-fn darwin_entry() -> unit needs { native, args, stdout } {
+fn darwin_entry() -> u64 needs { native, args, stdout } {
     code("5541544155415641574989e7"); // r15 = saved stack for nonlocal exit
     code("4189fe85ff740341ffce4989f5"); // r14 = max(argc-1, 0), r13 = argv
     code("4c8d25"); // lea r12, [rip + __bss]
@@ -21,7 +21,8 @@ fn darwin_entry() -> unit needs { native, args, stdout } {
     let argument = builtin_type("arg", 1, 3, 8, pc());
     code("488b4424084c39f07306498b44c508c3"); // bounds before scaling
     literal_address();
-    emit(195)
+    emit(195);
+    exit
 }
 
 // Darwin UNIX syscalls return positive errno with carry set. Keep the
@@ -59,12 +60,16 @@ fn string_span() -> unit needs { native, args, stdout } {
     code("488b7424084531c042803c0600740549ffc0ebf4")
 }
 
+// Fill the stack buffer backwards from rsi, including one digit for zero.
+fn decimal_digits() -> unit needs { native, args, stdout } {
+    code("b90a00000031d248f7f180c23048ffce88164885c075ee") // div rcx, store dl + '0'
+}
+
 fn output_runtime(send: u64, write_all: u64) -> unit needs { native, args, stdout } {
     let digits = pc();
     let number = builtin_type("write1", 1, 4, 4, digits);
-    // Fill a private stack buffer backwards, including one digit for zero.
-    code("488b4424084889e64883ec20b90a000000");
-    code("31d248f7f180c23048ffce88164885c075ee"); // div rcx, store dl + '0'
+    code("488b4424084889e64883ec20");
+    decimal_digits();
     code("4c8d4424204929f0");
     jump(send, true);
     code("4883c420c3");
@@ -78,6 +83,26 @@ fn output_runtime(send: u64, write_all: u64) -> unit needs { native, args, stdou
     string_span();
     code("bf02000000");
     jump(write_all, false)
+}
+
+// Both entries unwind to LC_MAIN, so r14 can hold the requested status
+// until the entry epilogue restores it. Either write failing forces exit 2.
+fn faults(checked: u64, exit: u64) -> unit needs { native, args, stdout } {
+    let explicit = builtin_type("fault_status", 311, 1, 1, pc());
+    code("59415eeb07"); // discard return address, pop status, skip default
+    let default = builtin_type("fault", 31, 1, 1, pc());
+    code("5941be02000000");
+    // The stack now holds the number and message in that order.
+    string_span();
+    code("bf02000000");
+    jump(checked, true);
+    code("584889e64883ec2048ffcec6060a"); // pop number, reserve 32 bytes, append LF
+    decimal_digits();
+    code("48ffcec606204c8d4424204929f0"); // prepend space and compute length
+    code("bf02000000");
+    jump(checked, true);
+    code("4c89f0");
+    jump(exit, false)
 }
 
 fn byte_runtime(send: u64, read: u64) -> unit needs { native, args, stdout } {
@@ -137,13 +162,68 @@ fn check_span(capacity: u64, invalid: u64) -> unit needs { native, args, stdout 
     jump(invalid, false)
 }
 
-// Copy r8 bytes between the stack page at rsi and cells at r10.
+// Copy r8 bytes between the buffer at rsi and cells at r10.
 fn copy_cells(reading: bool) -> unit needs { native, args, stdout } {
     if reading {
         code("31c94c39c1740d0fb6140e498914ca48ffc1ebee")
     } else {
         code("31c94c39c1740c418a04ca88040e48ffc1ebef")
     }
+}
+
+fn workspace_bytes(invalid: u64) -> unit needs { native, args, stdout } {
+    let widen = builtin_type("bytes_to_cells", 311, 5, 1, pc());
+    code("4c8b442408488b742410");
+    check_span(4194304, invalid);
+    // Scan through the NUL or the first excess byte before any stores.
+    code("4d8d14f4488b74241831c0"); // r10 = destination, rsi = text
+    code("803c060074104c39c0730548ffc0ebf0b837000000c3"); // err(27)
+    code("4989c04801c0"); // r8 = length, rax = ok(length)
+    copy_cells(true);
+    emit(195);
+
+    let snapshot = builtin_type("bytes_from_cells", 11, 3, 1, pc());
+    code("4c8b442408488b742410");
+    check_span(4194304, cell(44));
+    // r9 points to a private cursor just past the cells. Include the
+    // trailing NUL even for an empty snapshot. Both addends are bounded.
+    code("4d8d14f44d8d8c2400000002498b11"); // r10 = source, rdx = used
+    code("4a8d7c02014881ff000080007605"); // rdi = used + count + 1 <= 8 MiB
+    jump(cell(44), false);
+    code("498d44110831c94c39c17420"); // rax = snapshot, rcx = index
+    code("498b34ca4885f674124881feff0000007709"); // require 1..255 before narrowing
+    code("4088340848ffc1ebe0");
+    jump(cell(44), false);
+    code("c6040800498939c3"); // terminate, commit cursor, return snapshot
+    builtin("bytes_remaining", 0, 1, 1, "b800008000492b842400000002", "")
+}
+
+fn scan_args(name: bytes) -> unit needs { native, args, stdout } {
+    let arity = builtin_type(name, 111, 1, 1, pc());
+    code("4c8b442410488b742418");
+    check_span(33554432, cell(44));
+    code("488b5424084881faff0000007605"); // key must fit a byte
+    jump(cell(44), false)
+}
+
+fn packed_operations() -> unit needs { native, args, stdout } {
+    scan_args("packed_find");
+    // Test the exclusive end before reading. Return an absolute offset.
+    code("4a8d0c064889f04839c8740b41381404740548ffc0ebf0c3");
+    scan_args("packed_mask");
+    code("4983f8407605"); // at most 64 candidates
+    jump(cell(44), false);
+    code("4c01e631c031c94c39c1740e38140e7504480fabc848ffc1ebedc3"); // set bit rcx on match
+
+    let copy = builtin_type("packed_copy", 111, 1, 1, pc());
+    code("4c8b442408488b742410");
+    check_span(33554432, cell(44));
+    code("488b7c24184839cf7605"); // destination must also fit in capacity - count
+    jump(cell(44), false);
+    code("4c89c04c89c14c01e64c01e7"); // rax = rcx = count, rebase both pointers
+    // Copy backwards when unsigned dest - start < count. Otherwise
+    // REP MOVSB can copy forwards, including an empty span at the end.
+    code("4889fa4829f24839ca730c48ffc98a140e88140f75f5c3f3a4c3")
 }
 
 // Empty writes succeed, empty stdin read requests fail.
@@ -245,8 +325,55 @@ fn file_io(read_from: u64, write_all: u64, invalid: u64) -> unit needs { native,
     code("730cf6c3017507488d4400015bc34889d85bc3")
 }
 
+// redirect(path, mode) exits on any error, including close. The fallible
+// redirect_input(path) reports the open or dup2 result, as on ARM64.
+fn redirects() -> unit needs { native, args, stdout } {
+    let direct = builtin_type("redirect", 31, 1, 17, pc());
+    code("4c8b4424084983f8027605"); // reject modes above 2 before open
+    jump(cell(44), false);
+    code("488b7c2410");
+    let install = branch(true);
+    code("72064885c07501c3"); // fail on carry from close or tagged error
+    jump(cell(44), false);
+
+    let input = builtin_type("redirect_input", 3, 5, 17, pc());
+    code("488b7c24084531c0");
+    link(install, pc(), true);
+    // rdi = path, r8 = destination, r9 = flags, r10 = permissions.
+    // Input uses O_NOCTTY | O_CLOEXEC. Both output modes add
+    // O_WRONLY | O_CREAT | O_EXCL and request 0755 or 0666.
+    code("41b9000002014531d24585c0741e");
+    code("41b9010a020141baed0100004183f801740c41b80100000041bab6010000");
+    code("4489ce4489d2b8050000020f05730b83f80474ec488d440001c3"); // open, retry EINTR
+    code("4439c07426"); // already installed, skip dup2 and close
+    code("89c74489c64531c0"); // edi = temporary fd, esi = destination, r8 = ok(0)
+    code("b85a0000020f05730a83f80474f24c8d440001"); // dup2, retry EINTR or save err
+    code("b8060000020f054c89c0c331c0c3") // close once, preserve carry and result
+}
+
+// Read Darwin's 144-byte user64_stat64 on the stack. Only a successful
+// fstatat64 may modify the 16 destination cells, starting at r8.
+fn file_metadata(invalid: u64) -> unit needs { native, args, stdout } {
+    let info = builtin_type("file_info", 312, 5, 17, pc());
+    code("4c8b4424104981f8f0ff3f007605"); // start <= 4194304 - 16
+    jump(invalid, false);
+    code("4f8d04c4488b742418448b5424084183f20141c1e205"); // r10 = follow ? 0 : 0x20
+    code("4881ec9000000048c7c7feffffff4889e2"); // AT_FDCWD (-2), path, rsp, flags
+    code("b8d60100020f05731283f80474e8"); // fstatat64 (470), retry EINTR
+    code("488d4400014881c490000000c3"); // err(errno)
+    code("0fb7442404498900488b44246049894008488b44246849894010"); // mode, size, blocks
+    // Convert Darwin's 8-bit major and 24-bit minor to (major << 32) | minor.
+    code("8b042489c2c1ea1848c1e22025ffffff004809d049894018");
+    code("488b442408498940200fb744240649894028"); // inode, link count
+    code("8b442410498940308b44241449894038"); // uid, gid
+    // Copy both 64-bit fields of mtime, atime and ctime, without assuming alignment.
+    code("0f10442430410f1140400f10442420410f1140500f10442440410f114060");
+    code("8b4424704989407049c74078ff070000"); // block size, basic-stat mask
+    code("31c04881c490000000c3") // ok(0)
+}
+
 fn darwin_runtime() -> unit needs { native, args, stdout } {
-    darwin_entry();
+    let exit = darwin_entry();
     let write_all = writer();
     let read = pc();
     code("31ff"); // stdin falls through to the shared descriptor reader
@@ -254,15 +381,21 @@ fn darwin_runtime() -> unit needs { native, args, stdout } {
     let invalid = pc();
     code("b82d000000c3"); // err(EINVAL)
     file_io(read_from, write_all, invalid);
+    redirects();
+    file_metadata(invalid);
     let send = pc();
     code("bf01000000"); // stdout
+    let checked = pc();
     jump(write_all, true);
     code("a8017405");
     jump(cell(44), false);
     code("31c0c3");
     output_runtime(send, write_all);
+    faults(checked, exit);
     byte_runtime(send, read);
     workspace();
+    workspace_bytes(invalid);
+    packed_operations();
     buffer_io(true, true, read, invalid);
     buffer_io(true, false, write_all, invalid);
     buffer_io(false, true, read, invalid);

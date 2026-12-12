@@ -1,0 +1,102 @@
+fn expect(value: u64, wanted: u64) -> unit needs { native } {
+    if value != wanted { let failed = fault("unexpected value", value); }
+}
+
+fn count(r: result) -> u64 needs { native } {
+    match r {
+        ok(n) { n }
+        err(code) { let failed = fault("unexpected errno", code); 0 }
+    }
+}
+
+fn rejected(r: result, wanted: u64) -> unit needs { native } {
+    match r {
+        ok(n) { let failed = fault("unexpected success", n); }
+        err(code) { expect(code, wanted) }
+    }
+}
+
+fn fail(text: bytes, status: u64) -> u64 needs { native } {
+    fault_status(text, 18446744073709551615, status)
+}
+
+fn main() -> unit needs { native, args, stdout } {
+    let op = arg(0);
+    let huge = 18446744073709551615;
+    if equal(op, "default") { print(fault(arg(1), 0)) };
+    if equal(op, "status") { print(fail(arg(1), 259)) };
+    if equal(op, "zero") { print(fail("", 256)) };
+    if equal(op, "wide") {
+        let saved = put_cell(0, 4294967361);
+        print(bytes_from_cells(0, 1))
+    };
+    if equal(op, "key") { print(packed_find(0, 0, 256)) };
+    if equal(op, "start") { print(packed_find(huge, 0, 1)) };
+    if equal(op, "length") { print(packed_find(1, huge, 1)) };
+    if equal(op, "end") { print(packed_find(33554431, 2, 1)) };
+    if equal(op, "mask") { print(packed_mask(0, 65, 0)) };
+    if equal(op, "mask-key") { print(packed_mask(0, 1, huge)) };
+    if equal(op, "mask-end") { print(packed_mask(33554432, 1, 0)) };
+    if equal(op, "dest") { print(packed_copy(33554431, 0, 2)) };
+    if equal(op, "src") { print(packed_copy(0, huge, 2)) };
+    if equal(op, "count") { print(packed_copy(0, 0, huge)) };
+    if equal(op, "all") {
+        // A full workspace copy must not reach the cursor or its source
+        // snapshot. Spend the remaining bytes including the final NUL.
+        for i in range(4194304) { let mark = put_cell(i, 255); };
+        let full = bytes_from_cells(0, 4194304);
+        let clear = put_cell(4194303, 0);
+        rejected(bytes_to_cells(full, 0, 4194303), 27);
+        expect(count(bytes_to_cells(full, 0, 4194304)), 4194304);
+        expect(cell(4194303), 255);
+        let tail = bytes_from_cells(0, 4194302);
+        expect(bytes_remaining(), 0);
+        expect(len(full), 4194304);
+        expect(len(tail), 4194302);
+        process_exit(0)
+    };
+
+    // An invalid capacity takes precedence over excess text. Neither
+    // error may even write a prefix, and success omits the terminator.
+    for i in range(4) { let mark = put_cell(4194300 + i, 700 + i); };
+    rejected(bytes_to_cells("abc", 4194302, 2), 27);
+    rejected(bytes_to_cells("abc", 4194303, 2), 22);
+    rejected(bytes_to_cells("a", 4194304, 0), 27);
+    rejected(bytes_to_cells("", 4194305, 0), 22);
+    rejected(bytes_to_cells("", huge, 0), 22);
+    rejected(bytes_to_cells("", 1, huge), 22);
+    rejected(bytes_to_cells("a", 4294967296, 1), 22);
+    for i in range(4) { expect(cell(4194300 + i), 700 + i) };
+    expect(count(bytes_to_cells("", 4194304, 0)), 0);
+    expect(count(bytes_to_cells(arg(1), 4194301, 3)), 2);
+    expect(cell(4194300), 700);
+    expect(cell(4194301), 206);
+    expect(cell(4194302), 187);
+    expect(cell(4194303), 703);
+    expect(bytes_remaining(), 8388608);
+    let text = bytes_from_cells(4194301, 2);
+    expect(count(bytes_to_cells("xy", 4194302, 2)), 2);
+    expect(count(bytes_to_cells(text, 0, 2)), 2);
+    print(bytes_from_cells(0, 2));
+    print(bytes_from_cells(4194302, 2));
+    expect(bytes_remaining(), 8388599);
+
+    let last = packed_set(33554431, 255);
+    expect(packed_find(33554432, 0, 255), 33554432);
+    expect(packed_find(0, 33554432, 255), 33554431);
+    expect(packed_find(33554424, 8, 0), 33554425);
+    expect(packed_find(33554424, 8, 254), 33554432);
+    expect(packed_find(33554431, 1, 255), 33554431);
+    expect(packed_mask(33554432, 0, 255), 0);
+    expect(packed_mask(33554368, 64, 255), 9223372036854775808);
+    expect(packed_mask(32, 64, 0), huge);
+    expect(packed_copy(33554432, 33554432, 0), 0);
+    for i in range(64) { let saved = packed_set(32 + i, i); };
+    expect(packed_copy(33, 32, 64), 64);
+    expect(packed_copy(33554368, 33, 64), 64);
+    expect(packed_copy(32, 33, 64), 64);
+    for i in range(64) {
+        expect(packed_get(32 + i), i);
+        expect(packed_get(33554368 + i), i)
+    }
+}

@@ -1,9 +1,9 @@
 # Oil cross-compiler for macOS x64
 
 This experimental target writes thin x86_64 Mach-O executables directly
-from checked Oil source. It uses the host Oil seed to build a separate
-cross-compiler. No SDK, assembler, linker or external signing program is
-needed to generate an image.
+from checked Oil source. The build produces a compiler for the host and
+a signed Intel Mac compiler. No SDK, assembler, linker or external
+signing program is needed to generate an image.
 
 **Execution on macOS is unverified.** The Linux tests decode the file,
 check the signature and exercise the generated x64 code with Linux
@@ -23,7 +23,7 @@ compiler="$tmp/build/oil-macos-x64"
 "$compiler" check --json --detail hello.oil
 "$compiler" build hello.oil -o "$tmp/hello"
 "$compiler" ../macos/wc.oil ../macos/counts.oil -o "$tmp/wc"
-python3 inspect_image.py "$tmp/hello" "$tmp/wc"
+python3 inspect_image.py "$tmp/build/oil-macos-x64.macho" "$tmp/hello" "$tmp/wc"
 ```
 
 The [sample](hello.oil) calls a later function to multiply two bounded
@@ -40,6 +40,26 @@ and `check [--json [--detail]] sources...`. It checks all source files,
 resolves branches and relocations, and signs the complete image before
 opening the destination. An existing file is never replaced. Errors
 return status 2. A successful JSON check reports the signed image size.
+
+## Self-build boundary
+
+`oil-macos-x64` runs on the build host. It compiles the same sources into
+`oil-macos-x64.macho` for macOS x64. No Intel Mac seed is installed.
+On an Intel Mac, set `OIL_SEED` to the path of a trusted copy of that
+Mach-O compiler when running [rebuild.sh](rebuild.sh).
+
+On Linux, the [harness](linux_harness.py) runs the generated x64 code
+with system call adapters. Two successive generations rebuild the
+preparer, specializer and compiler. The tests compare all intermediate
+Oil sources and every signed image byte, including after interrupted
+and short transfers. The final compiler runs the positive and negative
+corpus. It also compiles the unmodified [Linux driver](../../oil.oil).
+That driver reproduces fresh Linux x64 and ARM64 compiler binaries and
+their source maps. The Intel Mach-O driver itself has no `--map` option.
+
+Native startup, Darwin I/O, code signing enforcement and the complete
+rebuild on a Mac still need a separate test. The bundle below includes
+the compiler and all required build sources.
 
 ## Implementation and limits
 
@@ -86,11 +106,42 @@ signature provide no developer identity or notarization.
 | `read_byte`, `read_cells`, `packed_read` | `native, stdin` |
 | `emit_byte`, `write_cells`, `packed_write` | `native, stdout` |
 | `file_read(path, start, capacity)`, `file_write_new(path, start, count)` | `native, fs` |
+| `file_info(path, start, follow)`, `redirect_input(path)`, `redirect(path, mode)` | `native, fs` |
+| `bytes_to_cells`, `bytes_from_cells`, `bytes_remaining` | `native` |
+| `packed_copy`, `packed_find`, `packed_mask` | `native` |
+| `fault(message, number)`, `fault_status(message, number, status)` | `native` |
 | `process_exit`, `cell`, `put_cell`, `packed_get`, `packed_set`, `packed_word`, `packed_put_word`, `slice_get`, `slice_put` | `native` |
 | `packed_slice`, `subslice`, `slice_len`, `slice_valid`, `len`, `equal`, `byte_or`, `is_arm64` | None |
 | `wrap_add`, `wrap_sub`, `wrap_mul`, `sat_add`, `sat_sub`, `count_ones`, `leading_zeros`, `trailing_zeros` | None |
 
-Both file operations take a `bytes` path, a `u64` start index and a `u64`
+### Bytes and diagnostics
+
+`bytes_to_cells(text, start, capacity)` widens each unsigned byte to one
+cell, omits the terminator and returns `ok(length)`. It checks the entire
+span first. An invalid span gives `err(22)` and excess text gives
+`err(27)`. Both leave the destination unchanged. Empty text fits at
+cell 4,194,304 with capacity zero.
+
+`bytes_from_cells(start, count)` copies values 1 through 255 into an
+immutable string. A private cursor and an 8 MiB arena follow the cell
+workspace in zero-filled memory. Each snapshot costs its length plus
+one NUL, even when empty. `bytes_remaining()` reports the remaining
+capacity. Invalid spans, invalid cells and exhaustion exit 2.
+
+`packed_copy(dest, start, count)` handles overlap and returns the count.
+`packed_find(start, count, byte)` returns the first absolute matching
+offset or the exclusive end. `packed_mask(start, count, byte)` sets bit
+zero for a match at the start and checks up to 64 bytes. Invalid spans,
+keys above 255 and masks wider than 64 exit 2.
+
+Both fault calls write the message, a space, the unsigned decimal number
+and a newline to stderr. They unwind directly to the entry point.
+`fault` exits 2. `fault_status` exits with the low eight bits of the
+requested status, including zero. A failed diagnostic write forces exit 2.
+
+### Files and descriptor redirection
+
+`file_read` and `file_write_new` take a `bytes` path, a `u64` start index and a `u64`
 count. They return `ok(byte_count)` or `err(errno)` and leave stdin and
 stdout alone. System errors use Darwin errno values.
 Each byte occupies one cell, including NUL. Reads zero-extend each byte
@@ -105,10 +156,22 @@ including dangling symlinks. A stalled write returns `err(5)`. Both
 operations close the descriptor once and report a close error only if
 the transfer succeeded. Failures can leave partial data in cells or on disk.
 
-Models are rejected. Unregistered operations such as file metadata,
-redirection, environment, networking, clock, pixel, snapshot and capture
-builtins produce an unknown-function diagnostic. This subset cannot
-rebuild its own compiler. No macOS x64 seed is installed.
+`file_info` returns `ok(0)` and fills the [16 metadata cells](../../README.md#directories-and-metadata)
+with the basic-stat mask 0x7ff. A false `follow` inspects the final
+symlink itself. Invalid spans give `err(22)`. All errors leave the cells
+unchanged. The compiler uses this operation to reject symlink and
+non-regular imports.
+
+`redirect_input` returns `ok(0)` after installing a new stdin, or
+`err(errno)` if open or duplication fails. `redirect` selects stdin
+for mode 0. Modes 1 and 2 replace stdout with a newly created executable
+(0755) or data file (0666) before umask. Both refuse existing paths.
+`redirect` returns zero on success and exits 2 on invalid modes or I/O
+failure. Neither operation grants permission to read or write a stream.
+
+Models are rejected. Unregistered operations such as environment,
+networking, clock, pixel, capture and cell-path metadata builtins
+produce an unknown-function diagnostic.
 
 ## Verification
 
@@ -130,14 +193,18 @@ cases for 256 generic substitutions and 510 record updates.
 On Linux x64, or ARM64 with an x64 emulator, [the harness](linux_harness.py)
 copies trusted generated text and constants into a disposable Linux ELF
 at a high address with the same workspace displacement. It replaces
-only the verified Darwin read, write, open and close sequences. Tests
+only the verified Darwin read, write, open, close, dup2 and fstatat64
+sequences. The metadata adapter translates Linux stat fields and supplies
+a fixed device number to test Darwin's major and minor encoding. Tests
 check stdout, stderr, exit status, register restoration, EOF, interrupted
 and short I/O, stalled writes and failures. The [file tests](files.oil) check
 binary data across page boundaries, a full-workspace copy, exclusive
-creation, descriptor cleanup and error handling on close. The original
-Mach-O files stay intact.
+creation, descriptor cleanup and error handling on close. The
+[byte tests](bytes.oil) and [snapshot tests](../../snapshots.oil) exercise
+full-capacity copies, arena exhaustion, overlap, no writes on failure and
+partial diagnostics. The original Mach-O files stay intact.
 
-To prepare six samples for a separate Mac test, run
+To prepare six samples and the compiler for a separate Mac test, run
 
 ```sh
 ./verify.sh --bundle "$tmp/mac-tests"
@@ -146,5 +213,7 @@ To prepare six samples for a separate Mac test, run
 On a Mac with x86_64 execution support, run `sh verify-macos.sh` from
 inside that trusted bundle. It checks the architecture and signatures
 with Apple's tools and runs the arithmetic, argument, byte, cell, packed
-stream and word count examples. Record the OS version and whether the
-machine used Intel hardware or translation when reporting a result.
+stream and word count examples. It then runs two rebuilds from source
+and compares the resulting compilers and intermediate files. Record the
+OS version and whether the machine used Intel hardware or translation
+when reporting a result.

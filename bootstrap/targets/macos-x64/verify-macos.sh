@@ -6,7 +6,7 @@ if [ "$(uname -s)" != Darwin ]; then
     exit 2
 fi
 cd "$(dirname "$0")"
-for program in hello args mirror stream packed-stream wc; do
+for program in hello args mirror stream packed-stream wc oil-macos-x64.macho; do
     test "$(/usr/bin/lipo -archs "$program")" = x86_64
     /usr/bin/codesign --verify --strict --verbose=2 "$program"
 done
@@ -31,4 +31,18 @@ done
 printf '2 3 5012\n' >"$tmp/expected"
 ./wc <"$tmp/input" >"$tmp/actual"
 cmp "$tmp/actual" "$tmp/expected"
-echo 'Verified six x86_64 signatures and sample programs on macOS'
+compiler="$PWD/oil-macos-x64.macho"
+for stage in first second; do
+    out="$tmp/$stage"
+    OIL_SEED="$compiler" ./bootstrap/targets/macos-x64/rebuild.sh "$out"
+    for program in prepare specialize oil-macos-x64 oil-macos-x64.macho; do
+        /usr/bin/codesign --verify --strict "$out/$program"
+    done
+    cmp oil-macos-x64.macho "$out/oil-macos-x64"
+    cmp oil-macos-x64.macho "$out/oil-macos-x64.macho"
+    compiler="$out/oil-macos-x64"
+done
+for file in prepare specialize before.oil after.oil shared.oil; do
+    cmp "$tmp/first/$file" "$tmp/second/$file"
+done
+echo 'Verified six x86_64 samples and two identical compiler rebuilds on macOS'

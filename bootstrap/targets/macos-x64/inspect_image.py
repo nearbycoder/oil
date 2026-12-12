@@ -7,8 +7,12 @@ import sys
 BASE = 1 << 32
 ENTRY = 1024
 WORKSPACE = 32 << 20
+BSS = WORKSPACE + 8 + (8 << 20)
+DATA_SIZE = (BSS + 4095) & ~4095
 # Offsets of MOV EAX, imm32 followed by SYSCALL within the fixed runtime.
-SYSCALLS = {0x472: 4, 0x4A3: 3, 0x503: 5, 0x5F3: 6}
+FILE_OPEN = 0x503
+SYSCALLS = {0x472: 4, 0x4A3: 3, FILE_OPEN: 5, 0x5F3: 6,
+            0x66E: 5, 0x68F: 90, 0x6A2: 6, 0x6EA: 470}
 
 
 def expect(actual, wanted):
@@ -81,9 +85,9 @@ def verify_layout(data):
     p = segment(b"__TEXT", BASE, text, 0, text, 5, 2)
     section(p, b"__text", b"__TEXT", BASE + ENTRY, code, ENTRY, 2, 0x80000400)
     section(p + 80, b"__const", b"__TEXT", BASE + pool, constants, pool, 0, 0)
-    p = segment(b"__DATA", BASE + text, WORKSPACE, text, 0, 3, 1)
-    section(p, b"__bss", b"__DATA", BASE + text, WORKSPACE, 0, 3, 1)
-    segment(b"__LINKEDIT", BASE + text + WORKSPACE, link, text, link, 1, 0)
+    p = segment(b"__DATA", BASE + text, DATA_SIZE, text, 0, 3, 1)
+    section(p, b"__bss", b"__DATA", BASE + text, BSS, 0, 3, 1)
+    segment(b"__LINKEDIT", BASE + text + DATA_SIZE, link, text, link, 1, 0)
 
     expect(read("10I", command(0x80000022, 48)), (0,) * 8 + (text, 48))
     expect(read("4I", command(2, 24)), (text + 48, 2, text + 80, 32))

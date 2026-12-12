@@ -16,6 +16,20 @@ fn expect_error(r: result, expected: u64) -> unit needs { native } {
 fn main() -> unit needs { native, fs, args, stdin, stdout } {
     let op = arg(0);
     let path = arg(1);
+    if equal(op, "input") || equal(op, "dup") {
+        // Repeated failures must close temporary descriptors and leave
+        // the previous stdin usable. Successful installs start at byte 0.
+        for i in range(64) {
+            if equal(op, "dup") {
+                expect_error(redirect_input(path), 5)
+            } else {
+                if count(redirect_input(path)) != 0 { process_exit(247) };
+                expect_error(redirect_input(arg(2)), 2)
+            }
+        };
+        print(read_byte());
+        process_exit(0)
+    };
     if equal(op, "bounds") {
         let huge = 18446744073709551615;
         expect_error(file_read(path, huge, 2), 22);

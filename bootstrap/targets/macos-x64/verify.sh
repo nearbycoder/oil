@@ -28,6 +28,7 @@ seed=../../seeds/oil-linux-$host
 "$seed" build ../../oil.oil -o "$tmp/stage"
 OIL_SEED="$tmp/stage" ./rebuild.sh "$tmp/rebuilt"
 cmp "$tmp/compiler/oil-macos-x64" "$tmp/rebuilt/oil-macos-x64"
+cmp "$tmp/compiler/oil-macos-x64.macho" "$tmp/rebuilt/oil-macos-x64.macho"
 sources=("$tmp/compiler/shared.oil" "$tmp/compiler/after.oil" ../macos/sha256.oil runtime.oil x64.oil)
 "$seed" build "${sources[@]}" -o "$tmp/other" --target "linux-$other"
 if [[ -n $emulator ]]; then
@@ -37,6 +38,12 @@ fi
 python3 -B verify.py "$tmp" "$host" "$emulator"
 if [[ -n $destination ]]; then
     mkdir -- "$destination"
-    cp "$tmp"/{hello,args,mirror,stream,packed-stream,wc} verify-macos.sh "$destination/"
+    cp "$tmp"/{hello,args,mirror,stream,packed-stream,wc} "$tmp/compiler/oil-macos-x64.macho" \
+        verify-macos.sh "$destination/"
+    targets="$destination/bootstrap/targets"
+    mkdir -p "$targets"/{macos,macos-x64}
+    cp ../../oil.oil "$destination/bootstrap/"
+    cp ../macos/{prepare,literals,image,macho,sha256}.oil "$targets/macos/"
+    cp rebuild.sh {specialize,runtime,x64}.oil "$targets/macos-x64/"
     echo "Mac test bundle written to $destination"
 fi
