@@ -12,7 +12,7 @@ mkdir -p out/freestanding
 "$compiler" build bootstrap/lib/time/{calendar,arithmetic,parse}.oil bootstrap/lib/utf8/codec.oil bootstrap/lib/utf8/unicode/{fold_data,classify}.oil bootstrap/tools/ofd/{options,filter,walk,main}.oil -o out/freestanding/ofd
 "$compiler" build bootstrap/lib/time/calendar.oil bootstrap/tools/odu/{inodes,zone,walk}.oil -o out/freestanding/odu
 "$compiler" build bootstrap/lib/ascii.oil bootstrap/tools/ojq/{scan,read,output,query,contracts,main}.oil -o out/freestanding/ojq
-"$compiler" build bootstrap/tools/oawk/{regex,records,main}.oil -o out/freestanding/oawk
+"$compiler" build bootstrap/tools/oawk/{number,regex,records,engine,main}.oil -o out/freestanding/oawk
 ```
 
 The commands above use shell brace expansion. Try them from the same directory.
