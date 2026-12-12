@@ -41,6 +41,9 @@ verify_output() {
     python3 -B tests/sheet.py "$d/courier-$arch.png" "$d/sheet-$arch.png"
     test "$(wc -c <"$d/pixels-$arch")" = 3072
     python3 -B tests/check.py "$@" "$d/probe-$arch"
+    if [[ -n ${PNG_MAGICK:-} ]]; then
+        python3 -B tests/interop.py "$PNG_MAGICK" "$@" "$d/probe-$arch"
+    fi
 }
 verify_output "$host"
 if [[ -n "$emulator" ]]; then
