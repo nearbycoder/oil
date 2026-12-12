@@ -161,6 +161,18 @@ def csv_cases():
         args = ["-k", script]
         yield args, b'"east,1","12"\r\n"west",3\r\n"q\nz","-2.5"', args
     yield ["--csv", "print", "NF"], b"," * 1048576, ["-k", "{print NF}"]
+    for data in [b"\r", b"\n\r", b"one\n\r", b"one\r", b"foo\n\r\r", b"foo\r\n", b"\r\r"]:
+        args = ["-k", '{print NR,NF,length(RT),$0} END{print NR,length(RT)}']
+        yield args, data, args
+    # GNU awk warns that CSV overrides FS and RS. Both commands must
+    # still accept the invocation and return the same output.
+    for opts in [["-vRS=[[", "-k"], ["--csv", "-F[["], ["-F[[", "--csv"]]:
+        args = [*opts, "{print $1, $2}"]
+        actual = run([*sys.argv[1:], *args], b"a,b\n")
+        expected = run(["gawk", *args], b"a,b\n")
+        assert actual.returncode == expected.returncode == 0
+        assert actual.stdout == expected.stdout
+    reject(["-vRS=[[", "-vRS=:", "print"], b"invalid RS regex at argument 1")
     reject(["--csv", "print"], b"exceeds 1 MiB", b'"'+b"x"*1048576)
 
 

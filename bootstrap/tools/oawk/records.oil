@@ -84,10 +84,17 @@ fn set_sep(index: u64, start: u64, size: u64) -> unit needs { native } {
         for i in range(size) { store(wrap_add(base, i), cell(wrap_add(start, i))) }
     };
     store(wrap_add(331, index), size);
-    if index < 2 && size > 1 {
+    if index < 2 && size > 1 && cell(330) == 0 {
         let probe = ar_match(0, 0, base, size, 0);
         if ar_error() != 0 {
-            if index == 0 { invalid("oawk invalid FS regex at argument") } else { invalid("oawk invalid RS regex at argument") }
+            if cell(356) != 0 {
+                if cell(357) == 0 {
+                    store(357, wrap_add(index, 1));
+                    store(358, wrap_add(cell(10), 1))
+                }
+            } else {
+                if index == 0 { invalid("oawk invalid FS regex at argument") } else { invalid("oawk invalid RS regex at argument") }
+            }
         }
     };
     if index < 4 {
