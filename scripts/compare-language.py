@@ -84,6 +84,10 @@ COMMON = {
     "Full-width success": Probe("fn id(x:u64)->result{ok(x)} fn main()->unit{let r=id(18446744073709551615);}"),
     "Try binding": Probe("fn first()->result{ok(1)} fn second()->result{let x=try first();ok(x)} "
                          "fn main()->unit{}"),
+    "Scalar option": Probe("fn main()->unit{let v:option<u64>=some(0);"
+                           "let n=match v{some(x){x} none{7}};}"),
+    "Missing none arm": Probe("fn main()->unit{let v:option<u64>=some(0);"
+                              "let n=match v{some(x){x}};}", "missing match arm", "E024"),
 }
 
 LINUX = {
@@ -99,10 +103,6 @@ LINUX = {
     "Typed recovery": Probe('fn f(n:u64,s:bool)->result<u64,bytes>{err("missing")} '
                             'fn g(e:bytes,s:bool)->result<u64,bytes>{ok(len(e))} '
                             'fn main()->unit{let r=run(recover(defer(f,1),g),false);}'),
-    "Scalar option": Probe("fn main()->unit{let v:option<u64>=some(0);"
-                           "let n=match v{some(x){x} none{7}};}"),
-    "Missing none arm": Probe("fn main()->unit{let v:option<u64>=some(0);"
-                              "let n=match v{some(x){x}};}", "missing match arm"),
     "Borrowed slice": Probe("fn size(borrow data:slice)->u64{slice_len(data)} fn main()->unit{}"),
     "Borrow escape": Probe("fn escape(borrow data:slice)->result<slice,bool>{ok(data)} fn main()->unit{}",
                            "result payload type mismatch"),

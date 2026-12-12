@@ -30,19 +30,19 @@ and the [platform matrix](platform-bootstrap.md).
 ## Two compilers, different contracts
 
 The release [reference compiler](language.md) used Rust sources at
-`d75cd58b1325`. The Linux x64 and ARM64 seeds were from `1f0e3f96af73`,
-which added [scalar options](../bootstrap/tests/option/). The reference
+`c0278ec`. The Linux x64 and ARM64 seeds were from `6272326`.
+All three checkers now support [scalar options](../bootstrap/tests/option/). The reference
 and x64 seed ran on Linux x64. The ARM64 seed ran under QEMU. These
 probes use `check --json` only. They measure source acceptance and
 diagnostics, with no claim about generated code or other targets.
 
 The Linux seeds agreed on all 56 probes. All three checkers accepted
-16 programs and rejected 30. The remaining 10 passed on both Linux
+17 programs and rejected 30. The remaining 9 passed on both Linux
 seeds and failed on the reference compiler.
 
-The [runner](../scripts/compare-language.py) enforces 36 common cases
-through **Try binding**, including 20 rejections checked by reference
-diagnostic code and Linux diagnostic message. The next 18 cases check
+The [runner](../scripts/compare-language.py) enforces 38 common cases
+through **Missing none arm**, including 21 rejections checked by reference
+diagnostic code and Linux diagnostic message. The next 16 cases check
 Linux behavior and report the reference outcome. A shared rejection
 can have different causes. For example, the reference parser stops at
 `const` while Linux detects overflow in the initializer. The last two
@@ -86,14 +86,14 @@ rows track built-in numeric types without requiring continued rejection.
 | Break with pending value | Reject | Reject | Reject |
 | Full-width success | Accept | Accept | Accept |
 | Try binding | Accept | Accept | Accept |
+| Scalar option | Accept | Accept | Accept |
+| Missing none arm | Reject | Reject | Reject |
 | Checked constants | Reject | Accept | Accept |
 | Forward constant | Reject | Reject | Reject |
 | Intermediate constant overflow | Reject | Reject | Reject |
 | Record in enum | Reject | Accept | Accept |
 | Typed result | Reject | Accept | Accept |
 | Typed recovery | Reject | Accept | Accept |
-| Scalar option | Reject | Accept | Accept |
-| Missing none arm | Reject | Reject | Reject |
 | Borrowed slice | Reject | Accept | Accept |
 | Borrow escape | Reject | Reject | Reject |
 | Generic function | Reject | Accept | Accept |
