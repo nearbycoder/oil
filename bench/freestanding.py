@@ -27,6 +27,9 @@ TARGET = "linux-x64"
 SOURCES = {
     "ogrep": ["tools/ogrep/options.oil", "tools/ogrep/search.oil", "tools/ogrep/main.oil"],
     "ofd": [
+        "lib/time/calendar.oil",
+        "lib/time/arithmetic.oil",
+        "lib/time/parse.oil",
         "lib/utf8/codec.oil",
         "lib/utf8/unicode/fold_data.oil",
         "lib/utf8/unicode/classify.oil",
@@ -44,7 +47,7 @@ SOURCES = {
         "tools/ojq/query.oil",
         "tools/ojq/main.oil",
     ],
-    "oawk": ["tools/oawk/main.oil"],
+    "oawk": ["tools/oawk/records.oil", "tools/oawk/main.oil"],
 }
 
 
