@@ -109,4 +109,33 @@ with tempfile.TemporaryDirectory() as directory:
     filename.write_bytes(source)
     md = run(b"", "--markdown", filename).decode()
     assert "olé" in md and "\n# tricky" not in md and "\\# tricky" in md
+def diff(old, new, *flags, status=0):
+    with tempfile.TemporaryDirectory() as tmp:
+        a = Path(tmp) / "old.oil"
+        b = Path(tmp) / "new.oil"
+        a.write_bytes(old)
+        b.write_bytes(new)
+        return docs(b"", "--diff", *flags, a, b, status=status)
+
+
+a = b"export fn a()->unit{}"
+b = b"export fn b()->unit{}"
+c = b"fn hidden()->unit{}"
+assert diff(a, a)["changes"] == []
+assert diff(a + b, b + a + c)["changes"] == []
+assert diff(a + c, a)["changes"] == []
+assert diff(a + c, a, "--all", status=1)["breakingCount"] == 1
+assert diff(b"", a)["changes"][0]["kind"] == "added"
+assert diff(b"", b"")["changes"] == []
+changed = diff(a, b, status=1)
+assert changed["beforeCount"] == changed["afterCount"] == changed["breakingCount"] == 1
+gone, new = changed["changes"]
+assert gone["kind"] == "removed" and gone["before"]["name"] == "a" and gone["after"] is None
+assert new["kind"] == "added" and new["after"]["name"] == "b" and new["before"] is None
+assert new["after"]["location"]["byte"] == 10
+assert new["after"]["location"]["combinedByte"] == len(a) + 11
+assert diff(a + a, a, status=2)["error"]["code"] == "duplicate_declaration"
+assert diff(a, b"fn broken(", status=2)["error"]["file"].endswith("/new.oil")
+assert diff(b"fn broken(", b, status=2)["error"]["file"].endswith("/old.oil")
+assert docs(b"", "--diff", status=2)["error"]["code"] == "expected_two_versions"
 print(f"Verified odoc on {command[-1]}")

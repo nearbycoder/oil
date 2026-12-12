@@ -1,0 +1,48 @@
+// Parse each version before opening the next. Shared tokens and file IDs
+// retain their coordinates, but declarations do not share a name table.
+fn read_version_file(i: u64) -> unit needs { native, args, fs, stdin, stdout } {
+    if i > 0 {
+        if cell(4) == 2097152 { error("source_limit") };
+        let separator = packed_set(wrap_add(8192, cell(4)), 10);
+        inc(0);
+        inc(4)
+    };
+    set(5, i);
+    set(2, 1);
+    set(3, 1);
+    set(file(i), cell(4));
+    match redirect_input(arg(wrap_add(cell(6), i))) {
+        ok(fd) {}
+        err(code) { set(14, code); error("open") }
+    };
+    read_input();
+    put(file(i), 1, wrap_sub(cell(4), cell(file(i))));
+    scan()
+}
+fn versions() -> unit needs { native, args, fs, stdin, stdout } {
+    set(15, wrap_sub(argc(), cell(6)));
+    if cell(15) != 2 { doc_error("expected_two_versions") };
+    set(43, 1);
+    read_version_file(0);
+    parse();
+    set(52, cell(8));
+    for i in range(cell(52)) { set(bucket(cell(decl(i))), 0) };
+    read_version_file(1);
+    parse()
+}
+// Field 15 is the matching declaration across versions, or zero.
+fn pair_versions() -> unit needs { native } {
+    for i in range(cell(8)) {
+        let d = decl(i);
+        if in_scope(d) {
+            if i < cell(52) {
+                inc(56);
+                let other = resolve(cell(d));
+                if other != 0 && in_scope(other) {
+                    put(d, 15, other);
+                    put(other, 15, d)
+                }
+            } else { inc(57) }
+        }
+    }
+}

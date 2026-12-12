@@ -1,10 +1,21 @@
 fn main() -> unit needs { native, args, fs, stdin, stdout } {
     doc_options();
-    inputs();
-    parse();
-    comments();
-    coverage();
-    if cell(41) == 1 { docs_markdown() } else { docs_json() };
+    if cell(42) == 1 {
+        if cell(10) != 0 || cell(41) != 0 || cell(44) != 0 || cell(45) != 0 || cell(46) != 0 {
+            doc_error("incompatible_options")
+        };
+        versions();
+        comments();
+        pair_versions();
+        collect_changes();
+        diff_json()
+    } else {
+        inputs();
+        parse();
+        comments();
+        coverage();
+        if cell(41) == 1 { docs_markdown() } else { docs_json() }
+    };
     flush();
-    if cell(45) == 1 && missing_docs() != 0 { process_exit(1) }
+    if cell(55) != 0 || (cell(45) == 1 && missing_docs() != 0) { process_exit(1) }
 }

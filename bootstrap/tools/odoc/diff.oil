@@ -1,0 +1,64 @@
+// Rows follow the old surface, then additions in the new source order.
+fn before(i: u64) -> u64 needs { native } {
+    if i < cell(52) && in_scope(decl(i)) { decl(i) } else { 0 }
+}
+fn after(i: u64) -> u64 needs { native } {
+    let d = decl(i);
+    if i < cell(52) {
+        get(d, 15)
+    } else {
+        if in_scope(d) && get(d, 15) == 0 { d } else { 0 }
+    }
+}
+fn differences(a: u64, b: u64) -> u64 {
+    if a == 0 { if b == 0 { 0 } else { 2 } } else { if b == 0 { 1 } else { 0 } }
+}
+fn change_kind(flags: u64) -> bytes {
+    if flags == 1 { "removed" } else { if flags == 2 { "added" } else { "changed" } }
+}
+fn breaks(flags: u64) -> bool { flags == 1 }
+fn collect_changes() -> unit needs { native } {
+    for i in range(cell(8)) {
+        let flags = differences(before(i), after(i));
+        if flags != 0 {
+            inc(54);
+            if breaks(flags) { inc(55) };
+            put(3880000, i, flags)
+        }
+    }
+}
+fn diff_function(d: u64) -> unit needs { native, stdout } {
+    if d == 0 { out("null") } else { doc_function(d) }
+}
+fn diff_json() -> unit needs { native, args, stdout } {
+    out("{\"schema\":\"oil.doc.v1\",\"ok\":true,\"mode\":\"diff\",\"scope\":\"");
+    out(if cell(40) == 0 { "exports" } else { "all" });
+    out("\"");
+    files();
+    out(",\"beforeFiles\":");
+    number(cell(43));
+    out(",\"beforeCount\":");
+    number(cell(56));
+    out(",\"afterCount\":");
+    number(cell(57));
+    out(",\"breakingCount\":");
+    number(cell(55));
+    out(",\"changes\":[");
+    for i in range(cell(8)) {
+        let flags = get(3880000, i);
+        if flags != 0 {
+            comma(cell(9));
+            inc(9);
+            out("{\"kind\":\"");
+            out(change_kind(flags));
+            out("\",\"breaking\":");
+            out(if breaks(flags) { "true" } else { "false" });
+            out(",\"before\":");
+            diff_function(before(i));
+            out(",\"after\":");
+            diff_function(after(i));
+            out("}")
+        }
+    };
+    out("]}\n")
+}

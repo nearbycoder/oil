@@ -9,7 +9,7 @@ esac
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 sources=(lib/utf8/{codec,packed}.oil tools/oindex/{scan,declarations,links,query,buffer,json}.oil
-         tools/odoc/{search,options,comments,render,markdown,main}.oil)
+         tools/odoc/{search,options,comments,render,markdown,versions,diff,main}.oil)
 for target in "$host" "$other"; do
     ./seeds/oil-"$host" build "${sources[@]}" -o "$tmp/$target" --target "$target"
     python3 tests/targets/check_elf.py "$target" "$tmp/$target"
