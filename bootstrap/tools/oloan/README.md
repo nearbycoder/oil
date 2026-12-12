@@ -164,7 +164,28 @@ Direct matching `ok`, `err`, `some` and enum constructors can supply
 payloads. A projection such as `item.pos` can use a locally constructed
 record's explicit field label.
 
-A helper's own loans are counted and checked separately in its body.
+A helper's own loans are counted and checked once in its body. If its
+only reference in the bundle is a direct call from `main` and the helper
+is not exported, the pass uses the caller's arguments for that check.
+For example, given `let buf = packed_slice(14, 4);`, calling the following
+helper with `edit(buf, 2)` produces a conflict at `put_cell`. Calling it
+with `edit(buf, 3)` is clear. With both calls present the relationship
+is unknown.
+
+```oil
+fn edit(borrow view: slice, dest: u64) -> unit needs { native } {
+    let changed = put_cell(dest, 33);
+}
+```
+
+A direct `ok` or `err` argument carries its payload into the matching
+arm of a result parameter. A binding can also extract a slice from a
+pure helper whose entire body constructs an enum. For example, suppose
+`wrap` returns `Packet.Data(subslice(input, 0, 4))`. In a match on
+`wrap(buf)`, a first arm of `Packet.Data(s) { s }` keeps the exact
+span of that subslice. This requires a known byte span, the same enum
+and variant, no guard and a body that returns the payload unchanged.
+
 An argument expression runs before the parameter loan starts and can
 still write during an existing caller loan. A simple `defer(handler, x)`
 stores the plan. The pass follows the handler at `run`, with `x` first
@@ -207,11 +228,17 @@ The pass records a local `capture_begin` even before a borrow starts.
 It counts direct `write` and `print` calls (including the numeric and text
 aliases), `emit_byte`, `write_cells` and `packed_write`. A print adds one
 newline. Only `capture_end()` copies into the workspace, so only loans
-live at that call participate. A helper declaring `stdout` makes the
-length uncertain. If it also declares `native`, it could replace the
-capture. Unresolved calls, `run`, nested begins and conditional pairing
-can also obscure the destination. An end without a known local begin
-gives `unknown-alias` for a live nonempty loan.
+live at that call participate. A helper can end a capture started by
+its caller. The pass evaluates the destination and capacity at the
+begin, so names in the helper cannot change them. It carries the
+accumulated length into the helper when the arguments cannot affect
+stdout. It inspects up to 128 argument tokens for that decision.
+
+After a call declaring `stdout`, the length can be uncertain. A helper
+also declaring `native` could replace the capture. Unresolved calls,
+`run`, nested begins, loops and conditional pairing can also obscure
+the destination. An end without a known begin gives `unknown-alias`
+for a live nonempty loan.
 
 ## JSON contract
 
@@ -241,8 +268,9 @@ file records `path` (null for stdin), combined `start` and byte length
   a specific argument also has null argument fields.
 - For `capture_end()`, both argument fields are null. When the begin
   is known, `accessRoot` points to `capture_begin` and `destinationSpan`
-  gives the combined range of its first argument. Otherwise `accessRoot`
-  points to the end call and the destination span is absent.
+  gives the combined range of its first argument. A caller's begin can
+  occur later in the source than the helper's end. When the begin is
+  unknown, `accessRoot` points to the end call and the span is absent.
 - Related ranges use the same six location fields. `owner` is the
   enclosing function, `borrow` the loan name, `root` its original binding
   and `scopeEnd` the closing brace. `binding` identifies the accessed
@@ -260,25 +288,26 @@ failure can leave partial output.
 ## Coverage on the ownership probes
 
 The [ownership probes](../../tests/ownership-probes/) execute 87 programs.
-The measurements below use the compiler and generator at `83ba8fc8`.
+The measurements below use the compiler and generator at `8aa3ed97`.
 Native Linux x64 and emulated Linux ARM64 agreed on the execution traces
 and on each tool report. Each program counts once. Only diagnostics at
 a marked operation or call count toward coverage.
 
-| Programs | Before at `83ba8fc8` (conflict / unknown / clear) | With helper traversal (conflict / unknown / clear) |
+| Programs | At `8aa3ed97` (conflict / unknown / clear) | With caller inputs (conflict / unknown / clear) |
 | --- | ---: | ---: |
-| 46 mutations accepted by strict checking | 26 / 4 / 16 | 39 / 7 / 0 |
-| 37 stable controls | 0 / 4 / 33 | 0 / 7 / 30 |
-| 4 mutations rejected by strict checking | 1 / 3 / 0 | 1 / 3 / 0 |
+| 22 mutations accepted by strict checking | 15 / 7 / 0 | 22 / 0 / 0 |
+| 37 stable controls | 0 / 7 / 30 | 0 / 0 / 37 |
+| 24 mutations rejected by strict span checks | 24 / 0 / 0 | 24 / 0 / 0 |
+| 4 required alias rejections | 1 / 3 / 0 | 4 / 0 / 0 |
 
-The 13 new conflicts cover six indirect writes, five direct payloads
-and both orders of an effectful argument during an outer loan.
-The seven unknowns in each of the first two rows cover the same
-relationships. Two pass a numeric offset and two pass a second slice
-alongside a borrowed parameter. The others use a cell parameter, a
-result parameter or an enum returned by a helper. **Default mode still
-exits 0 on those seven accepted mutations.** `--deny-unknown` fails on
-all 46 and also on seven stable controls.
+The seven newly resolved pairs pass a byte offset or a second slice
+in either argument order, pass a cell index, pass a result containing
+a slice or extract a slice from an enum returned by a helper. The three
+additional conflicts among the required rejections share the loan's
+descriptor root. Both default mode and `--deny-unknown` exit 1 on all
+50 mutations and 0 on all 37 controls. The worker groups the first and
+third rows together as 46 mutation probes. Compiler admission is measured
+separately by the ownership suite.
 
 The [interval matrix](../../tests/loan-intervals/) and a second version
 that forwards each operation through two helpers each gave 2,588 conflicts
@@ -289,31 +318,32 @@ and 4,182 clear controls per target. Neither version produced unknowns.
 This is a lexical check. A conflict describes a possible write,
 including unreachable code and operations that might fail at runtime.
 A clear result cannot guarantee stable memory. A borrow parameter
-constrains only that descriptor. When checking a loan declared inside
-a function, the pass does not specialize it for each caller. It does
-not prove separation of different parameters, evaluate general arithmetic,
-model arena reuse, simulate iterations or determine which arm runs.
-Branches, loop-carried values and helper returns can hide aliases.
-Capture pairing and output counts stay local to one function. A helper
-ending a caller's capture can produce an unknown even with a literal
-begin. Use the compiler for syntax, type, range and escape checks.
-The reader accepts partial bundles.
+constrains only that descriptor. Supply all callers when using the
+single-call check. An exported helper, additional reference, indirect
+use or missing caller leaves its parameters unspecialized. The reader
+accepts partial bundles. Branches, loop-carried values, general arithmetic,
+arena reuse and other helper returns can hide aliases. Use the compiler
+for syntax, type, range and escape checks.
 
 The [indexer limits](../oindex/README.md#scope-and-verification) apply,
 including 2 MiB of combined source, 524,288 tokens and 8,192 nested
 delimiters. The pass accepts up to 64 simultaneous names per function
-and 8,192 pending control headers. Helper expansion allows 64 nested
-calls and 8,192 shared lexical frames. Each expanded body costs its
-token count plus one against a budget of 4,194,304 per bundle. A cycle
-on a possible write path or an expansion beyond these limits supplies
-an unknown witness. The compiler can exhaust its slots sooner for
-multiword types.
+and 8,192 pending control headers. The pass reserves 76,304 cells for
+caller inputs, four per saved call plus eleven per parameter. Calls
+that do not fit keep the ordinary parameter check. Helper expansion
+allows 64 nested calls and 8,192 shared lexical frames. Each expanded
+body costs its token count plus one against a budget of 4,194,304 per
+bundle. A cycle on a possible write path or an expansion beyond these
+limits supplies an unknown witness. The compiler can exhaust its slots
+sooner for multiword types.
 
 Run `bootstrap/tools/oloan/verify.sh` with Bash and Python 3. Each run
 uses a private temporary directory. The suite builds a local compiler
 from source, compares its two tool images with the host seed's builds,
 validates both ELF layouts, checks example programs and runs the alias
-and mixed stdout capture examples. Tests include exact source locations,
+and mixed stdout capture examples. It runs three strict builds where a
+helper ends a caller's capture, including a failing nested begin that
+leaves the first capture active. Tests include exact source locations,
 168 interval combinations, raw destination edges and gaps, all generated
 ownership probes, scope boundaries, unknowns, malformed input, large
 reports and nesting limits. The suite also compares array element, guard

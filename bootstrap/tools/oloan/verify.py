@@ -95,7 +95,9 @@ def report(conflicts, unknowns, loans, *, source=None, files=(), cwd=None, flags
                 if "destinationSpan" in d:
                     a, b = d["destinationSpan"]
                     assert spelling(d["accessRoot"], parts) == b"capture_begin"
-                    assert d["accessRoot"]["combinedByte"] < a < b < site["combinedByte"]
+                    # A helper definition can precede its caller's begin.
+                    assert d["accessRoot"]["combinedByte"] < a < b <= len(raw)
+                    assert raw[d["accessRoot"]["combinedByte"]:a].strip().endswith(b"(")
                 else:
                     assert d["code"] == "unknown-alias"
             elif d["code"] == "unknown-call":
@@ -847,7 +849,7 @@ def helpers():
     assert c["byte"] == src.index("write_at(pos);", src.index("twice(index,17)"))
 
     # A wrapped operation has the same units, holes and overflow behavior
-    # as a direct call. A capture completed in another function is unknown.
+    # as a direct call. The last end commits the caller's capture.
     src = """fn copy(p:u64,n:u64)->unit needs{native}{let x=bytes_to_cells("!",p,n);}
     fn poll(p:u64)->unit needs{native,local}{let x=local_poll(p,2,0);}
     fn output(p:u64)->unit needs{native,stdout}{
@@ -861,10 +863,12 @@ def helpers():
         output(1); output(2);
         let a=capture_begin(2,1); write("!"); finish()
     }"""
-    items = program(src, 3, 1, 1)
+    items = program(src, 4, 0, 1)
     assert [spelling(d["effectSite"], [src.encode()]) for d in items] == [
         b"bytes_to_cells", b"local_poll", b"capture_end", b"capture_end"]
-    assert items[-1]["code"] == "unknown-alias" and "destinationSpan" not in items[-1]
+    assert items[-1]["byte"] == src.rindex("finish")
+    assert items[-1]["accessRoot"]["byte"] == src.rindex("capture_begin")
+    assert src[slice(*items[-1]["destinationSpan"])] == "2"
 
     # Static plan construction is inert. Run supplies the second parameter.
     # A multi-step plan, a partial bundle and a computed address stay unknown.
@@ -887,6 +891,151 @@ def helpers():
     report(0, 0, 1, source=src.replace("0,1", "0,0"))
 
 
+def caller_inputs():
+    # A single incoming edge can be resolved in either declaration order.
+    # The caller's locals retain their identities across the file boundary.
+    main = """fn main()->unit needs{native}{
+        let data=packed_slice(10,12);
+        let pos=wrap_add(12,2);
+        edit(subslice(data,4,4),pos)
+    }"""
+    edit = """fn edit(borrow v:slice,i:u64)->unit needs{native}{
+        let n=packed_set(i,33);
+    }"""
+    for parts in ([main, edit], [edit, main]):
+        files = ["first.oil", "second.oil"]
+        for path, part in zip(files, parts):
+            (tmp / path).write_text(part)
+        check(*files, cwd=tmp)
+        d, = report(1, 0, 1, files=files, cwd=tmp)
+        assert d["file"] == parts.index(edit) and d["byte"] == edit.index("packed_set")
+        assert d["root"]["file"] == parts.index(main) and d["root"]["byte"] == main.index("data=")
+        assert d["evidence"] == "packed-overlap" and d["borrow"]["byte"] == edit.index("v:")
+
+    # Do not select one of two callers, even if the last call is disjoint.
+    # An export, a missing caller or a variable destination is also opaque.
+    for src in [
+        edit + main.replace(",pos)", ",pos); edit(data,22)"),
+        edit + main.replace(",pos)", ",cell(0))"),
+        edit + "fn main()->unit{}",
+        "export " + edit + main.replace(",pos)", ",18)"),
+        edit + main.replace(",pos)", ",18)") + "fn again()->unit{let plan=defer(edit,0);}",
+    ]:
+        issue, = report(0, 1, 1, source=src, flags=("--deny-unknown",))
+        assert issue["code"] == "unknown-alias" and issue["byte"] == src.index("packed_set")
+
+    # Only the corresponding result arm inherits the actual payload.
+    src = """fn edit(a:slice,b:result<u64,slice>)->unit needs{native}{
+        match b {
+            ok(x) {}
+            err(out) { borrow v=a; let n=slice_put(out,1,33); }
+        }
+    }
+    fn main()->unit needs{native}{
+        let buf=packed_slice(14,4);
+        let data=packed_slice(16,4);
+        let r:result<u64,slice>=err(data);
+        edit(buf,(r))
+    }"""
+    d, = strict_case(src, 1, 0, 1)
+    assert d["binding"]["byte"] == src.index("out)") and d["accessRoot"]["byte"] == src.index("data=")
+    strict_case(src.replace("16,4", "17,4"), 0, 0, 1)
+    for expr in ("ok(7)", "if true {err(data)} else {ok(0)}"):
+        d, = strict_case(src.replace("err(data)", expr), 0, 1, 1)
+        assert d["accessOrigin"] == d["binding"]
+
+    # A whole constructor and a direct identity arm preserve subslice
+    # bounds. A guard, branch in the helper or nonidentity arm does not.
+    src = """enum Packet { Data(slice), End(u64) }
+    fn wrap(s:slice)->Packet{Packet.Data(subslice(s,2,3))}
+    fn main()->unit needs{native}{
+        let s=packed_slice(40,3);
+        let buf=packed_slice(12,8);
+        let part=match wrap(buf) { Packet.Data(x) { (x) } Packet.End(n) { s } };
+        borrow v=part;
+        let n=packed_set(16,33);
+    }"""
+    d, = strict_case(src, 1, 0, 1)
+    assert d["root"]["byte"] == src.index("buf=")
+    strict_case(src.replace("16,33", "17,33"), 0, 0, 1)
+    for changed in (
+        src.replace("Data(x) { (x)", "Data(x) if slice_valid(x) {s} Packet.Data(x) { (x)"),
+        src.replace("Packet.Data(subslice(s,2,3))", "if slice_valid(s){Packet.Data(s)}else{Packet.End(0)}"),
+        src.replace("(x) }", "subslice(x,0,1) }"),
+    ):
+        d, = strict_case(changed, 0, 1, 1)
+        assert d["borrowOrigin"]["byte"] == changed.index("match wrap")
+
+
+def caller_captures():
+    # Capture destination and capacity are resolved at begin, before
+    # entering a helper with unrelated bindings of the same names.
+    src = """fn finish(pos:u64)->unit needs{native,stdout}{
+        let cap=0;
+        let n=capture_end();
+    }
+    fn relay()->unit needs{native,stdout}{finish(3)}
+    fn main()->unit needs{native,stdout}{
+        let pos=2;
+        let cap=2;
+        let a=capture_begin(pos,cap);
+        write("!");
+        borrow v=packed_slice(23,1);
+        relay()
+    }"""
+    d, = strict_case(src, 1, 0, 1)
+    assert d["byte"] == src.rindex("relay") and d["effectSite"]["byte"] == src.index("capture_end")
+    assert d["accessRoot"]["byte"] == src.index("capture_begin") and src[slice(*d["destinationSpan"])] == "pos"
+    strict_case(src.replace("23,1", "24,1"), 0, 0, 1)
+    strict_case(src.replace('write("!")', 'write("!!!")'), 0, 0, 1)
+    strict_case(src.replace('write("!")', 'write("")'), 0, 0, 1)
+    for changed in (
+        src.replace("pos=2", "pos=cell(0)"),
+        src.replace('write("!")', 'if cell(0)==0 {write("!")}'),
+        src.replace("finish(3)", "finish(emit_byte(65))"),
+        src.replace("relay()\n", "let b=capture_begin(3,1); relay()\n"),
+        src.replace('write("!");', "").replace("relay()\n", 'for i in range(2){ if i==1 {relay()}; write("!"); }\n'),
+    ):
+        issue, = strict_case(changed, 0, 1, 1)
+        assert issue["code"] == "unknown-alias" and issue["effectSite"]["byte"] == changed.index("capture_end")
+        assert report(0, 1, 1, source=changed, flags=("--deny-unknown",)) == [issue]
+
+    # A parameter loan can also begin between the caller's begin and
+    # the end. A failed nested begin can leave that first capture active.
+    src = """fn value(r:result)->u64 needs{native}{
+        match r {ok(n){n} err(e){fault("unexpected error",e)}}
+    }
+    fn finish(borrow v:slice)->unit needs{native,stdout}{
+        let before=value(slice_get(v,0));
+        write("!");
+        let n=value(capture_end());
+        print(before); print(value(slice_get(v,0))); print(n)
+    }
+    fn main()->unit needs{native,stdout}{
+        let init=packed_set(16,65);
+        let a=value(capture_begin(2,1));
+        finish(packed_slice(16,1))
+    }"""
+    nested = src.replace('write("!")', 'let b=match capture_begin(3,1){ok(x){x} err(e){e}}; write("!")')
+    for name, program_text, conflicts, unknowns, after in (
+        ("overlap", src, 1, 0, 33),
+        ("adjacent", src.replace("begin(2,1)", "begin(3,1)"), 0, 0, 65),
+        ("nested", nested, 0, 1, 33),
+    ):
+        findings = strict_case(program_text, conflicts, unknowns, 1)
+        if conflicts:
+            d, = findings
+            assert d["byte"] == src.index("capture_end") and d["accessRoot"]["byte"] == src.index("capture_begin")
+        if unknowns:
+            d, = findings
+            assert "destinationSpan" not in d and d["code"] == "unknown-alias"
+        for target, runner in runners:
+            image = tmp / f"caller-capture-{name}-{target}"
+            assert invoke([*runner, tmp / f"oil-{target}"], "build", "--must-use", "--strict-borrows",
+                          "input.oil", "-o", image, "--target", target, cwd=tmp) == (0, b"")
+            assert invoke([*runner, image]) == (0, f"65\n{after}\n1\n".encode())
+
+
 def ownership_probes():
     # Use the generator's oracle and marked operations. Do not count an
     # unrelated diagnostic, or treat an unknown as a detected conflict.
@@ -901,24 +1050,32 @@ def ownership_probes():
         assert doc["ok"] and doc["schema"] == "oil.loan.v1", (case.name, doc)
         status = doc["status"]
         totals[group][status] += 1
-        opaque = case.name.startswith(("payload.enum-", "call.offset-", "call.slice-", "call.cell-",
-                                       "slice.result-", "tracked.first", "tracked.last"))
-        expected = "unknown" if opaque else "clear" if group == "stable" else "conflict"
+        expected = "clear" if group == "stable" else "conflict"
         assert status == expected and doc["conflicts"] == int(expected == "conflict"), (case.name, doc)
-        assert doc["unknowns"] == int(opaque) and doc["count"] == int(expected != "clear"), (case.name, doc)
+        assert doc["unknowns"] == 0 and doc["count"] == int(expected != "clear"), (case.name, doc)
+        assert run("--deny-unknown", data=source, code=int(expected != "clear")) == doc
         if expected != "clear":
             issue, = doc["diagnostics"]
             assert issue["byte"] in sites, (case.name, doc)
-            assert issue["code"] == ("unknown-alias" if opaque else "write-during-borrow"), (case.name, doc)
-            assert issue["evidence"] == ("unknown" if opaque else "same-root" if case.reject else "packed-overlap")
+            assert issue["code"] == "write-during-borrow", (case.name, doc)
+            assert issue["evidence"] == ("same-root" if case.reject else "packed-overlap")
+            if case.name.startswith(("payload.enum-", "call.offset-", "call.slice-", "call.cell-",
+                                     "slice.result-", "tracked.first", "tracked.last")):
+                assert issue["root"]["byte"] == source.index(b"buf = packed_slice")
+                assert issue["borrow"]["byte"] == source.index(b"view")
+                assert spelling(issue["owner"], [source]) == (b"main" if case.name.startswith("payload.") else b"edit")
+                if case.name.startswith(("call.slice-", "slice.result-", "tracked.")):
+                    assert spelling(issue, [source]) == b"slice_put" and issue["argument"] == 1
+                    assert spelling(issue["binding"], [source]) == (b"out" if case.name.startswith("slice.") else b"s")
+                    assert (issue["accessRoot"] == issue["root"]) == bool(case.reject)
+                if case.name.startswith("call.cell-"):
+                    assert spelling(issue, [source]) == b"put_cell" and source[slice(*issue["argumentSpan"])] == b"i"
             if case.name.startswith(("indirect.", "payload.", "call.offset-", "call.argument-")):
                 site = issue["effectSite"]
                 assert site["byte"] in sites and site["byte"] != issue["byte"], (case.name, issue)
                 assert spelling(site, [source]) in (b"packed_set", b"packed_put_word")
                 assert issue["argument"] is None and issue["accessRoot"] == site
                 assert spelling(issue, [source]) in (b"hidden", b"relay", b"store", b"run", b"poke")
-            if opaque:
-                assert run("--deny-unknown", data=source, code=1) == doc
     for group, counts in totals.items():
         print(f"Ownership probes, {group} ({sum(counts.values())}) "
               f"{counts['conflict']} conflicts, {counts['unknown']} unknown, {counts['clear']} clear")
@@ -967,6 +1124,16 @@ def limits():
     assert d["code"] == "unknown-call" and d["effectSite"]["byte"] == src.index("f64()")
     report(1, 0, 1, source=src.replace("; f0()", "; f1()"))
     report(0, 1, 1, source="fn f()->unit{f(); let a=packed_set(2,1);} fn root()->unit{borrow v=packed_slice(0,1); f()}")
+    # Exhaust saved inputs. Later functions must keep their unknown
+    # destination instead of borrowing an earlier call's disjoint value.
+    capacity = 76304 // (4 + 11)
+    names = [f"edit{i}" for i in range(capacity + 1)]
+    bodies = "".join(f"fn {name}(p:u64)->unit needs{{native}}{{"
+                     "borrow v=packed_slice(0,1); let n=packed_set(p,1);}" for name in names)
+    calls = "".join(f"{name}(1);" for name in names[:-1]) + f"{names[-1]}(0);"
+    src = bodies + "fn main()->unit needs{native}{" + calls + "}"
+    d, = report(0, 1, len(names), source=src, flags=("--deny-unknown",))
+    assert d["byte"] == bodies.rindex("packed_set") and d["code"] == "unknown-alias"
 
 
 examples()
@@ -979,6 +1146,8 @@ ranges()
 workspace_writes()
 captures()
 helpers()
+caller_inputs()
+caller_captures()
 ownership_probes()
 limits()
 print(f"Verified {runs} reports on {', '.join(cpu for cpu, _ in runners)}, "

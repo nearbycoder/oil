@@ -87,8 +87,7 @@ fn text_length(s: Span) -> u64 needs { native } {
 
 // Both bytes_to_cells and capture_end copy exactly the payload on success,
 // leaving all cells untouched on overflow. Spare capacity is not written.
-fn copy_cells(call: u64, pos: u64, part: Span, root: u64, capacity: u64, count: u64) -> unit needs { native, stdout } {
-    let at = scalar(part);
+fn copy_cells(call: u64, pos: u64, part: Span, root: u64, at: u64, capacity: u64, count: u64) -> unit needs { native, stdout } {
     if fits(at, capacity, 4194304) && (capacity == unknown() || count == unknown() || count <= capacity) {
         let bound = if count == unknown() { capacity } else { count };
         raw_span(call, pos, part, root, cell_bytes(at), cell_bytes(bound), count == unknown() || capacity == unknown())
@@ -128,7 +127,7 @@ fn workspace_write(call: u64, end: u64, dest: Destination) -> unit needs { nativ
             raw_span(call, dest.pos, part, call, at, count, false)
         } else {
             if is_name(call, "bytes_to_cells") {
-                copy_cells(call, dest.pos, part, call, count, text_length(a))
+                copy_cells(call, dest.pos, part, call, at, count, text_length(a))
             } else {
                 if is_name(call, "local_poll") { poll_results(call, part, count) } else {
                     if is_name(call, "read_cells") || is_name(call, "local_read") {

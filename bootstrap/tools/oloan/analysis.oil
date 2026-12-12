@@ -131,7 +131,8 @@ fn find_writers() -> unit needs { native } {
             for j in range(body_length(d)) {
                 let i = wrap_add(body_start(d), j);
                 if alpha(first(i)) && (runs_plan(i) || (role(i) == 1 && target(i) == 0 &&
-                    (is_name(i, "slice_put") || is_name(i, "capture_end") || destination(i).pos != 0 || unresolved(i)))) {
+                    (is_name(i, "slice_put") || is_name(i, "capture_begin") || is_name(i, "capture_end") ||
+                     destination(i).pos != 0 || unresolved(i)))) {
                     mark_writer(d);
                     break
                 }
@@ -160,17 +161,23 @@ fn unknown_effect(i: u64) -> unit needs { native, stdout } {
 // Install all actuals before switching name tables. A deferred handler
 // receives its saved input first, followed by run's service arguments.
 // Parameter loans are analyzed exactly once, in the owner's own pass.
-fn actuals(i: u64, d: u64, input: Span) -> unit needs { native } {
+fn actuals(i: u64, d: u64, input: Span, base: u64) -> unit needs { native } {
     let end = mate(next(i));
     set(68, wrap_add(i, 2));
     for n in range(get(d, 4)) {
         let part = argument(cell(68), end);
         let value = if n == 0 && input.begin != 0 { input } else { part };
         let key = parameter_token(d, n);
-        let typed = is_name(wrap_add(key, 2), "slice");
-        let p = slot(next(cell(76)), n);
+        let t = wrap_add(key, 2);
+        let typed = is_name(t, "slice");
+        let p = binding_at(base, n);
         if value.begin < value.end {
-            store_binding(p, key, expression(value), typed, 0, scalar(value))
+            let a = if is_name(t, "result") { local_source(value) } else { value };
+            if is_name(t, "result") && whole_call(a) && (is_name(a.begin, "ok") || is_name(a.begin, "err")) {
+                let payload = argument(wrap_add(a.begin, 2), prev(a.end));
+                store_binding(p, key, expression(payload), false, 0, scalar(payload));
+                put(p, 10, a.begin)
+            } else { store_binding(p, key, expression(value), typed, 0, scalar(value)) }
         } else {
             store_binding(p, key, opaque(key, typed), typed, 0, unknown())
         };
@@ -183,7 +190,20 @@ fn actuals(i: u64, d: u64, input: Span) -> unit needs { native } {
 // continues above the caller's frames while the loan list stays fixed.
 // Cell 78 bounds total expansion across the bundle, including repeated
 // calls in a diamond. Field 13 marks functions on the active path.
-fn invocation(n: u64) -> u64 { wrap_add(2922000, wrap_mul(n, 6)) }
+fn invocation(n: u64) -> u64 { wrap_add(2922000, wrap_mul(n, 8)) }
+
+// Expansion visits the call token before its arguments. Only inherit a
+// pending capture when argument evaluation cannot append or replace it.
+// Bound repeated lookahead for nested calls in large expressions.
+fn quiet_arguments(i: u64) -> bool needs { native } {
+    let first_arg = wrap_add(i, 2);
+    let count = wrap_sub(mate(next(i)), first_arg);
+    count <= 128 && fold j in range(count) with quiet = true {
+        let t = wrap_add(first_arg, j);
+        quiet && (!alpha(first(t)) || (!runs_plan(t) &&
+            (role(t) != 1 || (call_effects(t, target(t)) & (unknown_flag() | 4)) == 0)))
+    }
+}
 
 fn follow(i: u64, d: u64, input: Span) -> unit needs { native, stdout } {
     if get(d, 12) != 0 {
@@ -197,18 +217,15 @@ fn follow(i: u64, d: u64, input: Span) -> unit needs { native, stdout } {
             set(p, i);
             put(p, 1, cell(57));
             put(p, 2, cell(51));
-            put(p, 3, cell(71));
-            put(p, 4, cell(72));
-            put(p, 5, cell(73));
-            actuals(i, d, input);
+            save_pending(wrap_add(p, 3));
+            put(p, 7, cell(73));
+            actuals(i, d, input, slot(next(cell(76)), 0));
             inc(76);
             put(d, 13, 1);
             set(57, d);
             set(77, body_start(d));
             set(51, get(d, 4));
-            // A begin in a helper can collide with an existing capture.
-            set(71, if cell(71) == 0 { 0 } else { unknown() });
-            set(72, 0);
+            if input.begin != 0 || !quiet_arguments(i) { set(71, unknown()) };
             set(73, 0);
             enter(get(d, 2))
         }
@@ -223,9 +240,10 @@ fn resume_caller() -> unit needs { native, stdout } {
     set(77, next(cell(p)));
     set(57, get(p, 1));
     set(51, get(p, 2));
-    set(71, get(p, 3));
-    set(72, get(p, 4));
-    set(73, get(p, 5));
+    let pending = cell(71);
+    load_pending(wrap_add(p, 3));
+    if cell(71) == 0 && pending != 0 { set(71, unknown()) };
+    set(73, get(p, 7));
     if cell(76) == 0 { report_helper(cell(p)) }
 }
 
@@ -265,8 +283,60 @@ fn inspect_call(i: u64) -> unit needs { native, stdout } {
     }
 }
 
-fn visit(i: u64) -> unit needs { native, stdout } {
+// The only return path we substitute is a whole enum constructor
+// followed by an unguarded matching arm returning the payload itself.
+// Evaluate the payload with the helper's names, never the caller's.
+fn returned_view(call: u64, d: u64, arm: u64) -> View needs { native } {
+    let result = inner(Span(body_start(d), get(d, 3)));
+    let tag = wrap_add(result.begin, 2);
+    let pattern = wrap_sub(arm, 2);
+    let body = wrap_add(arm, 2);
+    let value = inner(Span(next(body), mate(body)));
+    if tag < result.end && first(next(result.begin)) == 46 && whole_call(Span(tag, result.end)) &&
+        role(tag) == 7 && target(tag) != 0 && get(target(tag), 10) == 3 &&
+        target(get(d, 5)) == target(tag) && target(pattern) == target(tag) && same_name(pattern, tag) &&
+        next(value.begin) == value.end && same_name(value.begin, arm) {
+        let owner = cell(57);
+        let names = cell(51);
+        actuals(call, d, Span(0, 0), slot(next(cell(76)), 0));
+        inc(76);
+        set(57, d);
+        set(51, get(d, 4));
+        let v = expression(argument(wrap_add(tag, 2), prev(result.end)));
+        set(51, names);
+        set(57, owner);
+        set(76, prev(cell(76)));
+        if v.absolute && v.offset != unknown() && v.length != unknown() {
+            // Independent calls with inline inputs share the formal's
+            // spelling, but each result needs its own descriptor root.
+            if v.root >= get(d, 1) && v.root < get(d, 3) { View(binding: 0, ..v) } else { v }
+        } else { opaque(prev(call), false) }
+    } else { opaque(prev(call), false) }
+}
+
+fn binding_view(s: Span) -> View needs { native } {
+    let a = inner(s);
+    let call = next(a.begin);
+    if is_name(a.begin, "match") && call < a.end && role(call) == 1 && target(call) != 0 &&
+        get(target(call), 10) == 0 && get(target(call), 7) == 0 && cell(76) < 64 {
+        let open = next(mate(next(call)));
+        let arm = wrap_add(open, 5);
+        let work = wrap_add(cell(78), next(body_length(target(call))));
+        if work <= 4194304 && open < a.end && first(open) == 123 && next(mate(open)) == a.end &&
+            variant_binding(arm) && !guarded_binding(arm) {
+            set(78, work);
+            returned_view(call, target(call), arm)
+        } else { opaque(a.begin, false) }
+    } else { expression(a) }
+}
+
+fn lexical_step(i: u64, loans: bool) -> unit needs { native, stdout } {
     let c = first(i);
+    // Later iterations can reach an end with a different prefix or
+    // destination than the first pass through the loop.
+    if cell(71) != 0 && (is_name(i, "for") || is_name(i, "fold") || is_name(i, "while")) {
+        set(71, unknown())
+    };
     if c == 105 && is_name(i, "if") && guarded_binding(wrap_sub(i, 2)) {
         bind_arm(wrap_sub(i, 2))
     };
@@ -284,11 +354,51 @@ fn visit(i: u64) -> unit needs { native, stdout } {
     if c == 41 { capture_call(i) };
     if c == 59 && cell(link(i)) != 0 {
         let key = cell(link(i));
-        let end = if cell(76) == 0 && borrow_statement(prev(key)) { mate(cell(frame(prev(cell(50))))) } else { 0 };
+        let end = if loans && borrow_statement(prev(key)) { mate(cell(frame(prev(cell(50))))) } else { 0 };
         let typed = first(next(key)) == 58 && is_name(wrap_add(key, 2), "slice");
         let value = Span(next(assignment(key)), i);
-        bind(key, expression(value), typed, end, scalar(value))
+        bind(key, binding_view(value), typed, end, scalar(value))
+    }
+}
+
+// Gather inputs before reporting in declaration order. A single direct
+// reference from main fixes the arguments of a non-exported function.
+// Any additional site (including a callback or deferred use) prevents
+// substitution. Field 15 points into a bounded pool of argument slots.
+fn collect_inputs(d: u64) -> unit needs { native, stdout } {
+    set(57, d);
+    set(51, 0);
+    set(91, 4118000);
+    enter(get(d, 2));
+    for j in range(body_length(d)) {
+        let i = wrap_add(body_start(d), j);
+        lexical_step(i, false);
+        if alpha(first(i)) && role(i) == 1 && target(i) != 0 {
+            let to = target(i);
+            let base = wrap_add(cell(91), 4);
+            let end = binding_at(base, get(to, 4));
+            if get(to, 10) == 0 && get(to, 12) != 0 && (get(to, 4) != 0 || cell(71) != 0) {
+                let pending = if quiet_arguments(i) { cell(71) } else { unknown() };
+                if get(to, 8) == 0 && get(to, 14) == i &&
+                    ((cell(link(i)) / 33554432) & 524287) == 0 && end <= 4194304 {
+                    put(to, 15, cell(91));
+                    save_pending(cell(91));
+                    set(cell(91), pending);
+                    actuals(i, to, Span(0, 0), base);
+                    set(91, end)
+                } else {
+                    // A local begin could fail against an incoming capture.
+                    if pending != 0 { put(to, 15, unknown()) }
+                }
+            }
+        }
     };
+    set(50, 0)
+}
+
+fn visit(i: u64) -> unit needs { native, stdout } {
+    let c = first(i);
+    lexical_step(i, cell(76) == 0);
     if cell(58) != 0 && alpha(c) {
         if role(i) == 1 { inspect_call(i) } else {
             if runs_plan(i) { inspect_run(i) } else {
@@ -308,11 +418,19 @@ fn analyze(d: u64) -> unit needs { native, stdout } {
     set(71, 0);
     set(72, 0);
     set(73, 0);
+    let inputs = get(d, 15);
+    let known = inputs != 0 && inputs != unknown();
+    if known { load_pending(inputs) } else { if inputs == unknown() { set(71, unknown()) } };
     for j in range(get(d, 4)) {
         let key = parameter_token(d, j);
         let borrowed = borrowed_parameter(key);
         let typed = is_name(wrap_add(key, 2), "slice");
-        bind(key, View(key, 0, 0, unknown(), false, typed, 0), typed, if borrowed { get(d, 3) } else { 0 }, unknown())
+        let end = if borrowed { get(d, 3) } else { 0 };
+        if known {
+            let p = binding_at(wrap_add(inputs, 4), j);
+            bind(key, view(p), typed, end, get(p, 9));
+            put(slot(0, j), 10, get(p, 10))
+        } else { bind(key, View(key, 0, 0, unknown(), false, typed, 0), typed, end, unknown()) }
     };
     enter(get(d, 2));
     put(d, 13, 1);

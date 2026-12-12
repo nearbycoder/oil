@@ -10,6 +10,10 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
         if get(d, 10) == 0 { prepare(d) }
     };
     find_writers();
+    for n in range(cell(8)) {
+        let d = decl(n);
+        if main_function(d) && get(d, 4) == 0 { collect_inputs(d) }
+    };
     begin_report();
     for n in range(cell(8)) {
         let d = decl(n);

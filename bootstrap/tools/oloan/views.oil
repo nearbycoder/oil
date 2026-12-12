@@ -12,10 +12,13 @@ fn opaque(i: u64, typed: bool) -> View {
 
 // Each activation has 64 names. The caller's loans (linked through
 // field 8 from cell 58) remain visible, but its names never leak into
-// the callee. Field 9 holds a bounded scalar or unknown(). Cells
-// 2948000..2989599 cover the owner plus 64 nested calls.
+// the callee. Field 9 holds a bounded scalar or unknown(). A nonzero
+// field 10 names an ok/err tag: the slot describes its payload, which
+// only the matching arm can read. Cells 2948000..2993759 cover the
+// owner plus 64 nested calls.
+fn binding_at(base: u64, n: u64) -> u64 { wrap_add(base, wrap_mul(n, 11)) }
 fn slot(depth: u64, n: u64) -> u64 {
-    wrap_add(2948000, wrap_mul(wrap_add(wrap_mul(depth, 64), n), 10))
+    binding_at(2948000, wrap_add(wrap_mul(depth, 64), n))
 }
 fn store_binding(p: u64, key: u64, v: View, typed: bool, end: u64, value: u64) -> unit needs { native } {
     set(p, key);
@@ -27,6 +30,7 @@ fn store_binding(p: u64, key: u64, v: View, typed: bool, end: u64, value: u64) -
     put(p, 6, if v.absolute { 1 } else { 0 });
     put(p, 7, if typed || v.known_slice || end != 0 { 1 } else { 0 });
     put(p, 9, value);
+    put(p, 10, 0);
     if end != 0 {
         put(p, 8, cell(58));
         set(58, p);
@@ -52,7 +56,7 @@ fn local_name(i: u64) -> u64 needs { native } {
 
 fn lookup(i: u64) -> View needs { native } {
     let p = local_name(i);
-    if p == 0 { opaque(i, false) } else { view(p) }
+    if p == 0 || get(p, 10) != 0 { opaque(i, false) } else { view(p) }
 }
 
 // Skip entire groups, blocks and arrays when locating the next argument.
@@ -85,7 +89,7 @@ fn scalar_atom(s: Span) -> u64 needs { native } {
         if next(i) != a.end { unknown() } else {
             if !digit(first(i)) {
                 let p = if alpha(first(i)) { local_name(i) } else { 0 };
-                if p == 0 { unknown() } else { get(p, 9) }
+                if p == 0 || get(p, 10) != 0 { unknown() } else { get(p, 9) }
             } else {
                 fold j in range(size(i)) with n = 0 {
                     let v = wrap_add(wrap_mul(n, 10), wrap_sub(src(wrap_add(start(i), j)), 48));
@@ -212,7 +216,7 @@ fn expression(s: Span) -> View needs { native } {
 }
 
 // Preserve both descriptors and scalar offsets through a matching
-// constructor. Other arms and values returned by helpers stay opaque.
+// constructor. A parameter payload was evaluated in the caller's scope.
 fn bind_arm(arm: u64) -> unit needs { native } {
     let tag = wrap_sub(arm, 2);
     let d = target(tag);
@@ -220,18 +224,21 @@ fn bind_arm(arm: u64) -> unit needs { native } {
         is_name(wrap_add(field_token(d, tag), 2), "slice");
     let open = cell(frame(prev(cell(50))));
     let header = cell(link(open)) / 524288;
-    let payload = if header != 0 && is_name(header, "match") {
-        let subject = local_source(Span(next(header), open));
+    let subject = if header != 0 && is_name(header, "match") {
+        local_source(Span(next(header), open))
+    } else { Span(arm, arm) };
+    let p = if next(subject.begin) == subject.end { local_name(subject.begin) } else { 0 };
+    if p != 0 && get(p, 10) != 0 && !variant_binding(arm) && same_name(get(p, 10), tag) {
+        bind(arm, view(p), typed, 0, get(p, 9))
+    } else {
         let variant = variant_binding(arm);
         let name = if variant { wrap_add(subject.begin, 2) } else { subject.begin };
         if name < subject.end && same_name(name, tag) && whole_call(Span(name, subject.end)) &&
             (!variant || (first(next(subject.begin)) == 46 && role(name) == 7 && d != 0 && target(name) == d)) {
-            argument(wrap_add(name, 2), prev(subject.end))
-        } else { Span(arm, arm) }
-    } else { Span(arm, arm) };
-    if payload.begin < payload.end {
-        bind(arm, expression(payload), typed, 0, scalar(payload))
-    } else { bind(arm, opaque(arm, typed), typed, 0, unknown()) }
+            let payload = argument(wrap_add(name, 2), prev(subject.end));
+            bind(arm, expression(payload), typed, 0, scalar(payload))
+        } else { bind(arm, opaque(arm, typed), typed, 0, unknown()) }
+    }
 }
 
 // 0 disjoint, 1 unknown relationship, 2 overlapping absolute bytes,

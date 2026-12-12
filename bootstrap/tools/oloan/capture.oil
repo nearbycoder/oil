@@ -2,6 +2,8 @@
 // output byte count (72) even without a loan. Zero means no local begin.
 // A conditional pairing or unknown count uses unknown() independently.
 // Cell 73 marks a possible short circuit in the enclosing statement.
+// Freeze the destination and capacity (92, 93) in the begin's scope.
+// They remain usable only while the same begin token survives a join.
 fn capture_frame(depth: u64) -> u64 { wrap_add(2923000, wrap_mul(depth, 3)) }
 fn save_capture() -> unit needs { native } {
     let p = capture_frame(cell(50));
@@ -19,6 +21,22 @@ fn join_capture() -> unit needs { native } {
     set(73, get(p, 2))
 }
 
+// A caller's saved names are not visible in the helper. Carry evaluated
+// values alongside the token used for source locations.
+fn save_pending(p: u64) -> unit needs { native } {
+    set(p, cell(71));
+    put(p, 1, cell(72));
+    put(p, 2, cell(92));
+    put(p, 3, cell(93))
+}
+
+fn load_pending(p: u64) -> unit needs { native } {
+    set(71, cell(p));
+    set(72, get(p, 1));
+    set(92, get(p, 2));
+    set(93, get(p, 3))
+}
+
 fn finish_capture(i: u64) -> unit needs { native, stdout } {
     let begin = cell(71);
     if cell(58) != 0 {
@@ -28,8 +46,7 @@ fn finish_capture(i: u64) -> unit needs { native, stdout } {
         } else {
             let end = mate(next(begin));
             let dest = argument(wrap_add(begin, 2), end);
-            let cap = scalar(argument(next(dest.end), end));
-            copy_cells(i, 0, dest, begin, cap, cell(72))
+            copy_cells(i, 0, dest, begin, cell(92), cell(93), cell(72))
         }
     };
     set(71, if cell(73) == 0 { 0 } else { unknown() });
@@ -100,7 +117,7 @@ fn capture_output(i: u64, end: u64, d: u64) -> unit needs { native } {
     if (caps & unknown_flag()) != 0 || (d != 0 && native && stdout) {
         set(71, unknown())
     } else {
-        if stdout && cell(72) != unknown() {
+        if cell(71) != 0 && stdout && cell(72) != unknown() {
             if d == 0 { append_capture(i, end) } else { set(72, unknown()) }
         }
     }
@@ -115,15 +132,21 @@ fn capture_call(end: u64) -> unit needs { native, stdout } {
         let d = target(i);
         if d == 0 && is_name(i, "capture_begin") {
             set(71, if cell(71) == 0 && cell(73) == 0 { i } else { unknown() });
+            let dest = argument(wrap_add(i, 2), end);
+            set(92, scalar(dest));
+            set(93, scalar(argument(next(dest.end), end)));
             set(72, 0)
         } else {
             if d == 0 && is_name(i, "capture_end") { finish_capture(i) } else {
-                if cell(71) != 0 && cell(71) != unknown() && (d == 0 || get(d, 10) == 0) {
+                // Without a live loan we did not expand the body. Even
+                // with no current capture a helper could start one.
+                if cell(71) != unknown() && (d == 0 || (get(d, 10) == 0 &&
+                    (cell(71) != 0 || (cell(58) == 0 && get(d, 12) != 0)))) {
                     capture_output(i, end, d)
                 }
             }
         }
     } else {
-        if cell(71) != 0 && is_name(i, "run") { set(71, unknown()) }
+        if is_name(i, "run") { set(71, unknown()) }
     }
 }
