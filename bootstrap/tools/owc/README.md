@@ -1,13 +1,15 @@
 # Freestanding owc
 
 `owc` is a standalone Oil implementation of GNU `wc` counting rules in the
-C locale. The binary uses only the Linux syscall runtime emitted by the
+C locale. The Linux binary uses only the syscall runtime emitted by the
 checked-in seed. It has no interpreter, subprocess or library dependencies.
 
 ## Build and run
 
 From the repository root on Linux x64 or ARM64, choose a new output path.
-The script selects the host seed. Either host can build either target.
+The script selects the host seed and builds `bulk.oil` and `main.oil`
+together with `--must-use --strict-borrows`. Either host can build either
+Linux target.
 
 ```sh
 bootstrap/tools/owc/build.sh ./owc linux-x64
@@ -69,6 +71,11 @@ skips that row. Read errors still print the counts so far. Either error
 allows later files to run and makes the final status 1. Diagnostics,
 `--help`, `--version` and `--debug` describe this implementation.
 
+If a stdout write returns an error, owc stops with status 1, including
+during `--help` and `--version`. If a diagnostic write fails, owc records
+status 1 and continues counting any remaining inputs. This includes
+`--debug`.
+
 ### NUL-separated names
 
 `--files0-from=FILE` replaces file operands. The last name can omit its
@@ -84,7 +91,11 @@ Nonregular lists use unpadded counts. Regular lists allow a metadata pass
 to align columns. Named lists are buffered until EOF so the original stdin
 can be restored. Buffered lists can occupy at most 8 MiB. The seed also has
 an 8 MiB string arena for option values and names opened from lists,
-including NUL terminators. Exhaustion exits with a diagnostic.
+including NUL terminators. Use separate arguments such as
+`--files0-from names --total only` to leave the full arena available for
+names. Values supplied with `=` consume arena space. An unterminated
+final name needs an extra byte in the arena. Exhaustion exits with a
+diagnostic.
 
 ## Implementation and limits
 
@@ -109,11 +120,13 @@ name lists as nonregular.
 ## Verification
 
 Run `bootstrap/tools/owc/verify.sh` with Bash, Python 3 and GNU coreutils
-9.12. It checks seed hashes, validates both ELF images, then compares
-stdout bytes, exit status and presence of diagnostics with `LC_ALL=C wc`.
+9.12. It checks seed hashes, runs both strict checks on the linked sources
+and validates both ELF images. It compares stdout bytes, exit status and
+presence of diagnostics with `LC_ALL=C wc`.
 Cases cover binary data, block boundaries, pipes, sparse files, mixed
 operands, failed reads and writes, name lists and totals. Separate checks
-exercise live name delivery and the buffered list limit. GNU wc 9.12 can
+exercise short reads followed by errors, failed diagnostics, live name
+delivery and exact fits and overflows of both 8 MiB limits. GNU wc 9.12 can
 undercount a large page-aligned regular file starting at a nonzero offset.
 For that case we check the exact unread length and final descriptor
 position independently. All outputs are temporary.
@@ -121,3 +134,17 @@ position independently. All outputs are temporary.
 Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to the user-mode
 emulator path to execute both targets and compare both seeds' output
 binaries byte for byte.
+
+To check and cross-build the same sources for Apple silicon on Linux,
+use the [macOS backend](../../targets/macos/README.md) from the repository
+root. This creates a Mach-O image without running it on macOS.
+
+```bash
+set -e
+out=$(mktemp -d)
+bootstrap/targets/macos/rebuild.sh "$out/mac"
+cmp "$out/mac/oil-macos" bootstrap/seeds/oil-macos-arm64
+sources=(bootstrap/lib/streams/bulk.oil bootstrap/tools/owc/main.oil)
+"$out/mac/oil-cross" check --json --all --must-use --strict-borrows "${sources[@]}"
+"$out/mac/oil-cross" build --must-use --strict-borrows "${sources[@]}" -o "$out/owc"
+```

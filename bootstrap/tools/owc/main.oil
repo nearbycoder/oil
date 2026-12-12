@@ -4,7 +4,8 @@
 // Cells 16..18 hold selected fields, operand count, and end of options.
 // Cell 19 is the next argv index, 20 is total mode (auto, always, only,
 // never), and 21 enables a one-time debug diagnostic. Cell 22 records
-// a name-list path length plus one. Cells 27..30 are list cursors.
+// a name-list path length plus one, 23 its argv index when separate.
+// Cells 27..30 are list cursors.
 // Cells 24..26 hold size sum, minimum padding and closed-stdin flag.
 // Cells 32..47 hold statx data and 48..49 format digits. Packed output
 // starts at 4096 and input at 65536. Option parsing borrows this space.
@@ -14,16 +15,25 @@ fn set(index: u64, value: u64) -> unit needs { native } {
     let stored = put_cell(index, value);
 }
 
+// A failed diagnostic makes the command fail, but still let later inputs
+// produce counts. Never try to report a failed write to stderr itself.
+fn diagnostic(message: bytes) -> unit needs { native, stderr } {
+    match write_error(message) {
+        ok(n) {}
+        err(code) { set(13, 1) }
+    }
+}
+
 fn fail(message: bytes) -> unit needs { native, stderr } {
-    let sent = write_error(message);
+    diagnostic(message);
     process_exit(1)
 }
 
 fn problem(path: bytes, code: u64) -> unit needs { native, stderr } {
     set(13, 1);
-    let prefix = write_error("owc: ");
-    let name = write_error(if len(path) == 0 { "standard input" } else { path });
-    let reason = write_error(
+    diagnostic("owc: ");
+    diagnostic(if len(path) == 0 { "standard input" } else { path });
+    diagnostic(
         if code == 2 { ": No such file or directory\n" } else {
         if code == 9 { ": Bad file descriptor\n" } else {
         if code == 13 { ": Permission denied\n" } else {
@@ -85,34 +95,44 @@ fn count_option(s: bytes, c: u64) -> unit needs { native, stderr } {
     let width = if c == 76 || (c == 0 && prefix(s, "--max-line-length")) { 16 } else { 0 };
     let mask = lines | words | chars | size | width;
     if mask == 0 {
-        let msg = write_error("owc: invalid option ");
-        let name = write_error(s);
+        diagnostic("owc: invalid option ");
+        diagnostic(s);
         fail("\nTry 'owc --help' for more information.\n")
     };
     set(16, cell(16) | mask)
 }
 
+// Use the same checked stdout path for short option text and count rows.
+fn info_line(text: bytes) -> unit needs { native, stdout, stderr } {
+    let end = fold i in range(len(text)) with at = 4096 { append(at, byte_or(text, i, 0)) };
+    write_line(end)
+}
+
 fn long_option(s: bytes) -> unit needs { native, args, stderr, stdout } {
     if prefix(s, "--help") {
-        print("Usage: owc [OPTION]... [FILE ...]");
-        print("Count FILEs in order, or standard input when omitted or FILE is -.");
-        print("Defaults to lines, words and bytes. Counts always appear in the order below.");
-        print("  -l, --lines    count newline bytes");
-        print("  -w, --words    count C-locale words");
-        print("  -m, --chars    count characters in the C locale");
-        print("  -c, --bytes    count bytes");
-        print("  -L, --max-line-length    report maximum display width");
-        print("      --files0-from=FILE   read NUL-separated names from FILE or -");
-        print("      --total=WHEN         auto (default), always, only, or never");
-        print("      --debug              identify the line counter");
-        print("      --help, --version    show this help or version information");
+        info_line("Usage: owc [OPTION]... [FILE ...]");
+        info_line("Count FILEs in order, or standard input when omitted or FILE is -.");
+        info_line("Defaults to lines, words and bytes. Counts always appear in the order below.");
+        info_line("  -l, --lines    count newline bytes");
+        info_line("  -w, --words    count C-locale words");
+        info_line("  -m, --chars    count characters in the C locale");
+        info_line("  -c, --bytes    count bytes");
+        info_line("  -L, --max-line-length    report maximum display width");
+        info_line("      --files0-from=FILE   read NUL-separated names from FILE or -");
+        info_line("      --total=WHEN         auto (default), always, only, or never");
+        info_line("      --debug              identify the line counter");
+        info_line("      --help, --version    show this help or version information");
         process_exit(0)
     };
-    if prefix(s, "--version") { print("owc (freestanding Oil)"); process_exit(0) };
+    if prefix(s, "--version") { info_line("owc (freestanding Oil)"); process_exit(0) };
     let initial = byte_or(s, 2, 0);
     if initial == 102 {
+        let next = cell(19);
         match bytes_to_cells(value(s, "--files0-from"), 28672, 4095) {
-            ok(n) { set(22, wrap_add(n, 1)) }
+            ok(n) {
+                set(22, wrap_add(n, 1));
+                set(23, if cell(19) == next { 0 } else { next })
+            }
             err(code) { fail("owc: file list path too long\n") }
         }
     } else {
@@ -255,7 +275,7 @@ fn remaining_size(stream: bool) -> u64 needs { native, fs, stdin } {
 fn count_input(path: bytes, stream: bool, gnu: bool) -> unit needs { native, fs, stdin, stderr } {
     let fields = cell(16);
     if cell(21) != 0 && (fields & 19) == 1 {
-        let info = write_error("owc: using Oil packed_count for newlines\n");
+        diagnostic("owc: using Oil packed_count for newlines\n");
         set(21, 0)
     };
     for i in range(8) { set(i, 0) };
@@ -401,6 +421,14 @@ fn label(end: u64, path: bytes) -> u64 needs { native, stderr } {
     }
 }
 
+fn write_line(end: u64) -> unit needs { native, stdout, stderr } {
+    let size = wrap_sub(append(end, 10), 4096);
+    match packed_write(4096, size) {
+        ok(n) {}
+        err(code) { fail("owc: write error\n") }
+    }
+}
+
 fn row(base: u64, width: u64, path: bytes) -> unit needs { native, stdout, stderr } {
     let end = fold i in range(5) with pos = 4096 {
         let bit = fold j in range(i) with b = 1 { wrap_mul(b, 2) };
@@ -409,12 +437,7 @@ fn row(base: u64, width: u64, path: bytes) -> unit needs { native, stdout, stder
             decimal(at, cell(wrap_add(base, i)), width)
         } else { pos }
     };
-    let last = label(end, path);
-    let size = wrap_sub(append(last, 10), 4096);
-    match packed_write(4096, size) {
-        ok(n) {}
-        err(code) { fail("owc: write error\n") }
-    }
+    write_line(label(end, path))
 }
 
 fn report(path: bytes, width: u64, stream: bool, gnu: bool) -> unit needs { native, fs, stdin, stdout, stderr } {
@@ -450,7 +473,7 @@ fn visit(path: bytes, width: u64, gnu: bool) -> unit needs { native, fs, stdin, 
         report(path, width, true, gnu)
     } else {
         if len(path) == 0 {
-            let error = write_error("owc: invalid zero-length file name\n");
+            diagnostic("owc: invalid zero-length file name\n");
             set(13, 1)
         } else {
             let saved = preserve();
@@ -473,7 +496,8 @@ fn list_width(end: u64, from_stdin: bool) -> u64 needs { native, fs } {
             let start = cell(29);
             let stop = packed_find(start, wrap_sub(end, start), 0);
             if wrap_sub(stop, start) == 1 && packed_get(start) == 45 {
-                if !from_stdin { measure_file("-") }
+                // With inherited stdin closed, fd 0 now refers to the list.
+                if !from_stdin && cell(26) == 0 { measure_file("-") }
             } else {
                 match packed_file_info_at(start, 32, true) {
                     ok(info) { include_size() }
@@ -489,7 +513,7 @@ fn list_width(end: u64, from_stdin: bool) -> u64 needs { native, fs } {
 fn visit_name(start: u64, n: u64, from_stdin: bool, width: u64, gnu: bool) -> unit needs { native, fs, stdin, stdout, stderr } {
     set(17, wrap_add(cell(17), 1));
     if n > 4095 || (from_stdin && n == 1 && packed_get(start) == 45) {
-        let sent = write_error(if n > 4095 { "owc: file name too long\n" } else {
+        diagnostic(if n > 4095 { "owc: file name too long\n" } else {
             "owc: cannot use '-' when reading file names from standard input\n"
         });
         set(13, 1)
@@ -515,8 +539,9 @@ fn consume_names(end: u64, from_stdin: bool, width: u64, gnu: bool) -> u64 needs
     cell(29)
 }
 
-fn list_input(gnu: bool) -> u64 needs { native, fs, stdin, stdout, stderr } {
-    let path = bytes_from_cells(28672, wrap_sub(cell(22), 1));
+fn list_input(gnu: bool) -> u64 needs { native, args, fs, stdin, stdout, stderr } {
+    // Reuse a separate argument so the whole 8 MiB arena is available for names.
+    let path = if cell(23) != 0 { arg(cell(23)) } else { bytes_from_cells(28672, wrap_sub(cell(22), 1)) };
     let from_stdin = equal(path, "-");
     let saved = !from_stdin && preserve();
     if !from_stdin {

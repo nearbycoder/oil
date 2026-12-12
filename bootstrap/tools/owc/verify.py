@@ -56,8 +56,42 @@ def streams():
     check(["-" + "lw" * 4096], b"one two\n")
     for bad in ("-x", "-lx", "--unknown", "--bytes=4"):
         check([bad], b"input")
-    with open("/dev/full", "wb") as sink:
-        check(["-c"], b"payload", sink=sink)
+    # Use regular files to force a complete last mask or read, without
+    # relying on the chunk sizes delivered through a pipe.
+    for boundary in (64, 131072):
+        data = b"a" * (boundary - 2) + b"\t\nz"
+        for size in (boundary - 1, boundary, boundary + 1):
+            Path("edge").write_bytes(data[:size])
+            check(["-lwmcL"], source="edge")
+
+
+def io_errors():
+    # Keep the writer open. The second read gets EAGAIN, not EOF. Include
+    # the partial word and unfinished line, then continue to the next file.
+    reader, writer = os.pipe()
+    try:
+        os.set_blocking(reader, False)
+        os.write(writer, b"hello world\nun")
+        result = run([*command, "-lwmcL", "--total=only", "-", "a"], stdin=reader,
+                     capture_output=True, timeout=5)
+        assert result.returncode == 1 and result.stdout == b"2 4 16 16 11\n" and result.stderr, result
+    finally:
+        os.close(reader)
+        os.close(writer)
+
+    with open("/dev/full", "wb") as full:
+        for args in (["-c"], ["--total=only", "a", "b"], ["--help"], ["--version"]):
+            check(args, b"payload", sink=full)
+            result = run([*command, *args], input=b"payload", capture_output=True,
+                         preexec_fn=lambda: os.close(1), timeout=5)
+            assert (result.returncode, result.stdout, result.stderr) == (1, b"", b"owc: write error\n"), result
+        # A failed debug diagnostic must affect status without losing rows.
+        for args, expected in [(["--debug", "-l", "a", "b"], b"1 a\n0 b\n1 total\n"),
+                               (["-c", "missing", "a"], b"2 a\n2 total\n"), (["-x"], b"")]:
+            result = run([*command, *args], input=b"", stdout=PIPE, stderr=full, timeout=5)
+            assert (result.returncode, result.stdout) == (1, expected), result
+        result = run([*command, "--version"], input=b"", stdout=full, stderr=full, timeout=5)
+        assert result.returncode == 1, result
 
 
 def words():
@@ -202,6 +236,12 @@ def lists():
         check(args)
     check(["--files0-from=fifo"], b"stream\n", fifo=b"regular\0-\0a\0")
     check(["--files0-from=-", "--total=always"], closed=True)
+    # With stdin closed the list itself can acquire fd 0. Its six bytes
+    # must not increase the field width for the eight bytes in a and b.
+    Path("names").write_bytes(b"a\0-\0b\0")
+    check(["--files0-from", "names"], closed=True)
+    check(["--files0-from", "missing", "--files0-from=names"], b"data")
+    check(["--files0-from=missing", "--files0-from", "names"], b"data")
     check(["--files0-from=list", "a", "--files0-from=-"])
     long_path = b"./" * 1000 + b"regular"
     data = (long_path + b"\0") * 70 + b"two words"
@@ -230,10 +270,22 @@ def list_boundaries():
             out, err = p.communicate(suffix, timeout=5)
             assert (p.returncode, first, out, err) == (0, b"2 a\n", expected, b"")
 
-    # Reject a buffered list outside the documented capacity before using it.
-    with open("overflow", "wb") as stream:
-        stream.truncate(8 * 1024**2 + 1)
-    p = run([*command, "--files0-from=overflow"], input=b"", capture_output=True, timeout=10)
+    # 2048 valid maximum-length names exactly fill both the list buffer
+    # and the string arena, including their NUL terminators.
+    record = b"./" * 2047 + b"a\0"
+    names = record * 2048
+    Path("capacity").write_bytes(names)
+    check(["-c", "--total", "only", "--files0-from", "capacity"])
+    check(["-c", "--total", "only", "--files0-from", "-"], source="capacity")
+    # A pipe bypasses the list buffer limit. Detect exhaustion of the
+    # string arena before attempting to copy the next unterminated name.
+    p = run([*command, "-c", "--total", "only", "--files0-from", "-"],
+            input=names + b"b", capture_output=True, timeout=10)
+    assert (p.returncode, p.stdout, p.stderr) == (1, b"", b"owc: file name storage exhausted\n"), p
+    # One byte beyond the list limit must fail before producing any rows.
+    with open("capacity", "ab") as stream:
+        stream.write(b"b")
+    p = run([*command, "--files0-from=capacity"], input=b"", capture_output=True, timeout=10)
     assert p.returncode == 1 and not p.stdout and b"8 MiB" in p.stderr, p
 
 
@@ -243,6 +295,7 @@ with TemporaryDirectory() as directory:
     words()
     widths()
     files()
+    io_errors()
     formatting()
     lists()
     list_boundaries()

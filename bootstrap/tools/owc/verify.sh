@@ -10,12 +10,17 @@ sha256sum -c SHA256SUMS
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 dir=tools/owc
-"seeds/oil-$host" check lib/streams/bulk.oil "$dir/main.oil"
+sources=(lib/streams/bulk.oil "$dir/main.oil")
+strict=(--must-use --strict-borrows)
+"seeds/oil-$host" check --json --all "${strict[@]}" "${sources[@]}"
+if [[ -n $emulator ]]; then
+    "$emulator" "seeds/oil-$other" check --json --all "${strict[@]}" "${sources[@]}"
+fi
 for target in "$host" "$other"; do
     "$dir/build.sh" "$tmp/$target" "$target"
     python3 tests/targets/check_elf.py "$target" "$tmp/$target"
     if [[ -n $emulator ]]; then
-        "$emulator" "seeds/oil-$other" build lib/streams/bulk.oil "$dir/main.oil" -o "$tmp/second-$target" --target "$target"
+        "$emulator" "seeds/oil-$other" build "${strict[@]}" "${sources[@]}" -o "$tmp/second-$target" --target "$target"
         cmp "$tmp/$target" "$tmp/second-$target"
     fi
 done
