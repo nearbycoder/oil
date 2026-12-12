@@ -1,3 +1,13 @@
+fn http_service_error(code: u64) -> bytes {
+    if code == 21 { "invalid HTTP date" } else {
+        if code == 22 { "invalid HTTP entity tag or list" } else {
+            if code == 366 { "input wait timed out" } else {
+                if code > 256 { "stream I/O failure" } else { "unknown HTTP error" }
+            }
+        }
+    }
+}
+
 // Optional plain language diagnostics. Transport errors preserve their
 // positive Linux errno as code - 256. No request content is reflected.
 fn http_error_text(code: u64) -> bytes {
@@ -39,11 +49,7 @@ fn http_error_text(code: u64) -> bytes {
                         }
                     }
                 } else {
-                    if code == 21 { "invalid HTTP date" } else {
-                        if code == 366 { "input wait timed out" } else {
-                            if code > 256 { "stream I/O failure" } else { "unknown HTTP error" }
-                        }
-                    }
+                    http_service_error(code)
                 }
             }
         }

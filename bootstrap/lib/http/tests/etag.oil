@@ -1,0 +1,35 @@
+fn main() -> unit needs { native } {
+    let strong = fixture(512, "\"v1\"");
+    let weak = fixture(1024, "W/\"v1\"");
+    let absent = value(http_span(33554432, 0));
+    let list = fixture(0, " W/\"v1\", \"v2\" ");
+    expect(value(http_match_etags(list, strong, false)), 1);
+    expect(value(http_match_etags(list, strong, true)), 0);
+    expect(value(http_match_etags(list, weak, true)), 0);
+    expect(value(http_match_etags(strong, weak, true)), 0);
+    expect(value(http_match_etags(strong, weak, false)), 1);
+    expect(value(http_match_etags(list, absent, false)), 0);
+    expect(value(http_match_etags(fixture(0, "\t* "), absent, true)), 0);
+    expect(value(http_match_etags(fixture(0, "*"), weak, true)), 1);
+    expect(value(http_match_etags(fixture(0, ", , \"V1\" ,"), strong, false)), 0);
+    expect(value(http_match_etags(fixture(0, "\"\",, \"v1\", "), strong, true)), 1);
+    let special = fixture(2048, "\"a,\\\"");
+    expect(value(http_match_etags(fixture(0, "\"a,\\\",\"b\""), special, true)), 1);
+    let last = fixture(33554430, "\"\"");
+    expect(value(http_match_etags(last, last, true)), 1);
+    reject(http_match_etags(fixture(0, "\"v1\" \"v2\""), strong, false), 22);
+    reject(http_match_etags(fixture(0, "\"v1\", W/"), strong, false), 22);
+    reject(http_match_etags(fixture(0, "\"v1\", *"), strong, false), 22);
+    reject(http_match_etags(fixture(0, "w/\"v1\""), strong, false), 22);
+    reject(http_match_etags(fixture(0, "W/ \"v1\""), strong, false), 22);
+    reject(http_match_etags(fixture(0, "\"v1"), strong, false), 22);
+    reject(http_match_etags(fixture(0, ", ,"), strong, false), 22);
+    reject(http_match_etags(fixture(0, ""), strong, false), 22);
+    reject(http_match_etags(strong, fixture(0, "\"has space\""), false), 22);
+    reject(http_match_etags(18446744073709551615, strong, false), 1);
+    let triple = fixture(0, "\"v\"");
+    for i in range(256) {
+        let changed = packed_set(1, i);
+        require_true(http_valid_etag(triple) == (i >= 33 && i != 34 && i != 127))
+    }
+}

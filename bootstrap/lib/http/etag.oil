@@ -1,0 +1,74 @@
+// An entity tag is a quoted run of opaque bytes with an optional "W/".
+// Quotes are never escaped. A comma inside a tag is data, even after "\".
+// Return the absolute position after the closing quote, or zero on error.
+fn http_etag_end(at: u64, stop: u64) -> u64 needs { native } {
+    let weak = wrap_sub(stop, at) >= 2 && packed_get(at) == 87 && http_byte(at, 1) == 47;
+    let quote = if weak { wrap_add(at, 2) } else { at };
+    if quote >= stop || packed_get(quote) != 34 { 0 } else {
+        let start = wrap_add(quote, 1);
+        let end = packed_find(start, wrap_sub(stop, start), 34);
+        if end == stop { 0 } else {
+            let clean = fold i in range(wrap_sub(end, start)) with good = true {
+                let c = http_byte(start, i);
+                good && c >= 33 && c != 127
+            };
+            if clean { wrap_add(end, 1) } else { 0 }
+        }
+    }
+}
+
+fn http_valid_etag(span: u64) -> bool needs { native } {
+    let stop = wrap_add(http_start(span), http_size(span));
+    http_valid_span(span) && http_size(span) >= 2 && http_etag_end(http_start(span), stop) == stop
+}
+
+// Only called for two validated tags. Include both quote bytes in the
+// comparison and skip the weakness marker for a weak comparison.
+fn http_same_tag(a: u64, b: u64, strong: bool) -> bool needs { native } {
+    let x = if packed_get(http_start(a)) == 87 { 2 } else { 0 };
+    let y = if packed_get(http_start(b)) == 87 { 2 } else { 0 };
+    let n = wrap_sub(http_size(a), x);
+    if (strong && (x != 0 || y != 0)) || n != wrap_sub(http_size(b), y) { false } else {
+        let left = wrap_add(http_start(a), x);
+        let right = wrap_add(http_start(b), y);
+        fold i in range(n) with same = true {
+            same && http_byte(left, i) == http_byte(right, i)
+        }
+    }
+}
+
+// Store the next unconsumed offset and flags in the two span fields.
+// Flags are 1 saw a tag, 2 need a comma, 4 matched, 8 malformed.
+fn http_tag_list(list: u64, current: u64, strong: bool) -> result needs { native } {
+    let start = http_start(list);
+    let stop = wrap_add(start, http_size(list));
+    let state = fold i in range(http_size(list)) with cursor = 0 {
+        let at = wrap_add(start, i);
+        let flags = http_size(cursor);
+        if at < http_start(cursor) || flags == 8 { cursor } else {
+            let c = packed_get(at);
+            if http_ows(c) { cursor } else {
+                if c == 44 { flags & 5 } else {
+                    let end = http_etag_end(at, stop);
+                    if end == 0 || (flags & 2) != 0 { 8 } else {
+                        let tag = http_pack(at, wrap_sub(end, at));
+                        let found = http_size(current) != 0 && http_same_tag(tag, current, strong);
+                        http_pack(end, if found { 7 } else { flags | 3 })
+                    }
+                }
+            }
+        }
+    };
+    if (state & 1) == 0 { err(22) } else { ok((state & 4) / 4) }
+}
+
+fn http_match_etags(field: u64, current: u64, strong: bool) -> result needs { native } {
+    if !http_valid_span(field) || !http_valid_span(current) { err(1) } else {
+        if http_size(current) != 0 && !http_valid_etag(current) { err(22) } else {
+            let list = http_trim(http_start(field), http_size(field));
+            if http_is(list, "*") {
+                if http_size(current) == 0 { ok(0) } else { ok(1) }
+            } else { http_tag_list(list, current, strong) }
+        }
+    }
+}

@@ -72,6 +72,7 @@ def main():
         check_dates(folder)
         check(folder, "request", "core", "request")
         check(folder, "headers", "core", "request", "headers")
+        check(folder, "etag", "core", "request", "headers", "etag")
         check(folder, "framing", "core", "request", "headers", "trailers", "framing")
         check(folder, "parser", *REQUEST)
         check(folder, "partials", *REQUEST, "errors")

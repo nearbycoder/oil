@@ -175,6 +175,22 @@ Obsolete date formats, leap seconds, local time and fractional seconds
 are outside this subset. A server using these functions for conditional
 requests should ignore unsupported date values.
 
+### Entity tags
+
+Add [etag.oil](etag.oil) after core, request and headers.
+`http_valid_etag(span)` recognizes one wire entity tag, including its
+quotes and optional uppercase `W/`. `http_match_etags(field, current, strong)`
+takes two packed spans. Use a complete If-Match value and `true` for a
+strong comparison, or If-None-Match and `false` for a weak comparison.
+For example `W/"v1", "v2"` matches `"v1"` only in weak mode. A field of
+`*` tests existence. An empty current span denotes an absent representation.
+Use `""` (two quotes) for a present representation with an empty opaque tag.
+
+The matcher returns 1 for a match or 0 otherwise. It validates the entire
+list, even after a match, and skips empty comma-separated members. Commas
+and backslashes inside quotes are literal. The matcher uses no scratch
+storage. The request's metadata budget bounds header inputs.
+
 ### Socket adapter
 
 [local.oil](local.oil) takes stream handles from the bootstrap local I/O
@@ -206,6 +222,7 @@ holds one socket byte up to 4096 bytes per call.
 | 16–18 | Bad chunk, disallowed trailer, invalid percent escape |
 | 19–20 | Insufficient output space, invalid response field |
 | 21 | Invalid or unsupported HTTP date |
+| 22 | Malformed entity tag or tag list |
 | 256 + errno | Socket error, including 366 for an expired input wait |
 
 Run `bootstrap/lib/http/verify.sh` with Python 3 on Linux. Set
