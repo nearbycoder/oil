@@ -54,3 +54,13 @@ multiples (up to 64 KiB), streams and inherited stdin use reads instead.
 Use stable files. Virtual files that report other inaccurate positive sizes
 can give inaccurate byte counts. I/O errors use owc diagnostics. The
 command uses unsigned 64-bit counters and assumes counts fit.
+
+Use `--total=always` to include a total even for one input or
+`--total=never` to omit it. The default is `--total=auto`.
+`--total=only` prints just the aggregate numbers without padding or a
+label. Unambiguous long option and total mode prefixes work. Options may
+follow filenames except when `POSIXLY_CORRECT` is set. Filenames containing
+LF use GNU-style shell quoting. Other names print literally.
+
+`--help`, `--version` and `--debug` describe this implementation. Diagnostic
+wording differs from GNU wc.

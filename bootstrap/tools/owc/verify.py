@@ -126,11 +126,35 @@ def feed():
         stream.write(b"text \n" * 100000)
 
 
+def formatting():
+    names = ["before\nafter", "\n", "'\n'", "\n\x07\b\t\x0b\f\r", "x\n\udcff\x7f\x01",
+             "\n'\\\tq", "\n'\n", "a\tb", "a\rb", "many\n\n'quotes'\n\"\t\\", "raw\udc80\nx"]
+    for name in names:
+        Path(name).write_bytes(b"\t\xff ok\n")
+        check([name])
+    check(["-wmcL", *names])
+    for mode in ("auto", "always", "only", "never"):
+        for args in ([], ["-"], ["a"], ["a", "b", "empty"], ["-l", "multi"],
+                     ["-lcwmL", "tab", "a", "-"], ["-L", "tab", "tab"],
+                     ["missing"], ["missing", "broken"], ["a", ".", "empty"]):
+            check(["--total=" + mode, *args], b"a\tplease\xff\n")
+    for args in (["--total", "al", "a"], ["a", "--to=o", "b"], ["--t", "au"],
+                 ["--total=only", "--total=n", "multi"], ["--d", "-l"],
+                 ["--debug", "-lw"], ["--debug", "-cm"], ["--debug", "-L"],
+                 ["--total"], ["--total="], ["--total=a"], ["--total=ALWAYS"],
+                 ["--total", "bad", "a"], ["--totals=never"], ["--tots"]):
+        check(args, b"one\ntwo\n")
+    for flag, expected in [("--help", b"--max-line-length"), ("--version", b"owc")]:
+        result = run([*command, flag], input=b"", capture_output=True, timeout=10, check=True)
+        assert expected in result.stdout and not result.stderr, result
+
+
 with TemporaryDirectory() as directory:
     os.chdir(directory)
     streams()
     words()
     widths()
     files()
+    formatting()
 
 print(f"owc: {cases} GNU wc cases passed on {command[-1]}")
