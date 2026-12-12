@@ -1781,6 +1781,8 @@ fn payload_loan(fact: u64, ty: u64) -> u64 needs { native } {
 // Branches reuse the three call-loan words of their own continuation.
 // Word zero selects the previous (1) or current (2) arm, or neither.
 // A match keeps its input fact in word one while checking the arms.
+// Word two keeps the enum subject for scalar bindings across failed
+// guards, even when no single arm is known to supply the match result.
 fn joined_span(prior: u64, current: u64) -> u64 needs { native } {
     let choice = cell(call_loans());
     if choice == 1 || prior == current { prior } else { if choice == 2 { current } else { 0 } }
@@ -3166,6 +3168,9 @@ fn variant_arm() -> unit needs { native, args, stdout } {
     let entry = add(table, i);
     let prior = cell(entry);
     require(prior != 1, "duplicate match arm", sub(pos(name), 10000));
+    let subject = if cell(1718784) != 0 && ty == 1 { add(call_loans(), 2) } else { 0 };
+    let selected = subject != 0 && loan_tag(cell(subject)) == add(i, 1);
+    if selected { put(1719744, slot, cell(subject) & 288230376151711743) };
     if cell(1718784) != 0 {
         let loans = call_loans();
         let fact = getn(loans, 1);
@@ -3204,6 +3209,7 @@ fn variant_arm() -> unit needs { native, args, stdout } {
         let guard = enter(57);
         put(guard, 2, 0);
         put(guard, 3, entry);
+        put(guard, 9, if selected { subject } else { 0 });
         put(guard, 12, cursor());
         put(guard, 15, expected);
         expr(1, 0)
@@ -3265,7 +3271,8 @@ fn variant_match(s: u64) -> unit needs { native, args, stdout } {
         save(12, cell(1718785));
         if cell(1718784) != 0 {
             set(call_loans(), 0);
-            put(call_loans(), 1, cell(1718794))
+            put(call_loans(), 1, cell(1718794));
+            put(call_loans(), 2, cell(1718794))
         };
         if must_use() { save(9, cell(1718807)); set(arm_path(), 0); save(14, 0) };
         state(56);
@@ -3720,6 +3727,7 @@ fn infix() -> unit needs { native, args, stdout } {
         };
         if priority < 3 {
             must(cell(9) == 2, "logical operator expects bool");
+            if cell(1718784) != 0 { save(9, loan_tag(cell(1718794))) };
             if must_use() {
                 save(8, if priority == 1 { cell(1718801) } else { cell(1718802) });
                 both_paths(if priority == 1 { cell(1718802) } else { cell(1718801) })
@@ -4154,7 +4162,12 @@ fn unsigned_bounds(op: u64, symbol: u64, lo: u64, hi: u64, strict: bool) -> unit
 fn apply_operator(op: u64, priority: u64, symbol: u64, strict: bool) -> unit needs { native, args, stdout } {
     if priority < 3 {
         resolve(f(7));
+        let right = cell(1718794);
         unbounded_type(2);
+        // A true left operand skips || and a false one skips &&.
+        if cell(1718784) != 0 && f(9) != 0 {
+            set(1718794, if f(9) == priority { tagged_loan(priority, 0) } else { right })
+        };
         if must_use() {
             let skipped = if priority == 1 { 1718801 } else { 1718802 };
             set(skipped, cell(skipped) | f(8))
@@ -5744,7 +5757,11 @@ fn variant_payload() -> unit needs { native, args, stdout } {
     if arm() { arm_immediate(i, 1) } else { emit(185); word(i) };
     let flag = if must_use() && cell(9) == 2 { single_outcome() } else { 0 };
     let origins = cell(1718785);
-    let fact = if cell(1718784) != 0 { tagged_loan(add(i, 1), cell(9)) } else { 0 };
+    // The declared variant decides whether the low bits are a position
+    // or a slice span. Never narrow the payload's ordinary integer bounds.
+    let fact = if cell(1718784) != 0 {
+        tagged_loan(add(i, 1), cell(9)) | if cell(9) == 1 { position_fact() } else { 0 }
+    } else { 0 };
     result_type(f(2));
     set(1718785, origins);
     set(1718794, fact);
@@ -5765,6 +5782,21 @@ fn integer_literal(t: u64, value: u64, ty: u64) -> unit needs { native, args, st
     let low = put_cell(17, value);
     let high = put_cell(18, value);
     if must_use() { both_paths(pending()) }
+}
+
+// A guard can contain nested conditions and short-circuit operators.
+// Withhold a scalar loan fact on a statically skipped path. The syntax,
+// effects and ordinary range proofs of that path are still checked.
+fn skipped_position() -> bool needs { native } {
+    let depth = sub(cell(8), 1721016) / 16;
+    let loans = call_loans();
+    fold i in range(depth) with skipped = false {
+        let p = sub(cell(8), mul(add(i, 1), 16));
+        let s = cell(p);
+        skipped || (s == 3 && getn(p, 4) < 3 && getn(p, 9) == getn(p, 4)) ||
+            ((s == 8 || s == 9 || s == 58) &&
+                cell(sub(loans, mul(add(i, 1), 3))) == (if s == 9 { 1 } else { 2 }))
+    }
 }
 
 fn read_name(t: u64) -> unit needs { native, args, stdout } {
@@ -5791,6 +5823,7 @@ fn read_name(t: u64) -> unit needs { native, args, stdout } {
         if cell(1718784) != 0 && loan_product(ty) {
             set(1718794, getn(1719744, sub(v, variable(0)) / 7))
         };
+        if ty == 1 && cell(1718784) != 0 && cell(1718794) != 0 && skipped_position() { set(1718794, 0) };
         let low = put_cell(17, getn(v, 3));
         let high = put_cell(18, getn(v, 4));
         if must_use() { read_outcome(v, ty) }
@@ -6253,7 +6286,12 @@ fn remember_order() -> unit needs { native } {
 fn conditional(s: u64) -> unit needs { native, args, stdout } {
     if s == 7 || s == 57 {
         must(cell(9) == 2, "expected bool");
-        if cell(1718784) != 0 && s == 7 { set(call_loans(), loan_tag(cell(1718794))) };
+        if cell(1718784) != 0 {
+            set(call_loans(), loan_tag(cell(1718794)));
+            // A known successful guard rules out later arms for its tag.
+            // A false or unknown guard leaves the immutable subject intact.
+            if s == 57 && f(9) != 0 && cell(call_loans()) == 1 { set(f(9), 0) }
+        };
         // Slot 9 holds a while's scope boundary or the for frame whose
         // normal completion requires this if's true arm.
         if must_use() && s == 7 { save(9, if f(14) != 0 { cell(7) } else { 0 }) };
