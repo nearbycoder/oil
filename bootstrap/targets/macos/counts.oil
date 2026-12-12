@@ -1,0 +1,16 @@
+// Streaming byte and ASCII word statistics. Keep the previous byte's
+// whitespace state across reads so a word can cross page boundaries.
+fn increment(index: u64, count: u64) -> unit needs { native } {
+    let value = put_cell(index, sat_add(cell(index), count));
+}
+
+fn count_page(size: u64) -> unit needs { native } {
+    increment(2, size);
+    for i in range(size) {
+        let b = cell(wrap_add(4, i));
+        if b == 10 { increment(0, 1) };
+        let separator = b == 32 || (b >= 9 && b <= 13);
+        if !separator && cell(3) == 0 { increment(1, 1) };
+        let state = put_cell(3, if separator { 0 } else { 1 });
+    }
+}

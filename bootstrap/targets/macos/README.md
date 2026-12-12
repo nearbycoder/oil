@@ -22,6 +22,7 @@ seed=../../seeds/oil-linux-x64
 "$build/oil-macos" hello.oil -o "$build/hello"
 "$build/oil-macos" mirror.oil -o "$build/mirror"
 "$build/oil-macos" stream.oil -o "$build/stream"
+"$build/oil-macos" build counts.oil wc.oil -o "$build/wc"
 ```
 
 [The preparation step](prepare.oil) selects complete declarations from
@@ -36,7 +37,11 @@ refuses to replace existing files.
 
 [Hello](hello.oil) writes text and unsigned integers. [Mirror](mirror.oil)
 copies up to 4,096 bytes from stdin, including NULs. [Stream](stream.oil) copies binary input until EOF in
-bounded pages. User-defined functions,
+bounded pages. The two-file [word counter](wc.oil) uses [a separate
+module](counts.oil) to count lines, ASCII-delimited words and bytes
+across page boundaries. Supply source files in declaration order.
+
+User-defined functions,
 typed bindings, guarded division, result matching, loops, folds and
 conditionals share the bootstrap language rules.
 

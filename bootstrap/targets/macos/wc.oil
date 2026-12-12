@@ -1,0 +1,20 @@
+// Build counts.oil before this entry point. Print lines, words and bytes.
+fn main() -> unit needs { native, stdin, stdout } {
+    while cell(4100) == 0 {
+        match read_cells(4, 4096) {
+            ok(n) {
+                if n == 0 {
+                    let done = put_cell(4100, 1);
+                } else {
+                    count_page(n)
+                }
+            }
+            err(code) { process_exit(2) }
+        }
+    };
+    write(cell(0));
+    write(" ");
+    write(cell(1));
+    write(" ");
+    print(cell(2))
+}

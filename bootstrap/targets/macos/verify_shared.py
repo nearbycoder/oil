@@ -193,6 +193,32 @@ def verify(tmp, arch, runner):
                         continue  # zero bytes read signals EOF
                     failed = execute(tmp, runner, image, args, data, mode=mode)
                     expect((failed.returncode, failed.stdout), (2, b""))
+    sources = ["counts.oil", "wc.oil"]
+    native = tmp / f"counts-reference-{arch}"
+    apple = tmp / f"counts-target-{arch}"
+    subprocess.run([*seed, "build", *sources, "-o", native], check=True)
+    subprocess.run([*command, "build", *sources, "-o", apple], check=True)
+    shorthand = tmp / f"counts-shorthand-{arch}"
+    subprocess.run([*command, *sources, "-o", shorthand], check=True)
+    image = apple.read_bytes()
+    verify_image(image)
+    expect(shorthand.read_bytes(), image)
+    other = tmp / f"counts-target-{'x64' if arch == 'arm64' else 'arm64'}"
+    if other.exists():
+        expect(other.read_bytes(), image)
+    for data in (b"", b"two words\n", b"a" * 4097 + b"\r\nlong\tword\0!"):
+        expected = f"{data.count(bytes([10]))} {len(data.split())} {len(data)}\n".encode()
+        actual = subprocess.run([*runner, native], input=data, capture_output=True, timeout=10)
+        expect((actual.returncode, actual.stdout, actual.stderr), (0, expected, b""))
+        if arch == "arm64":
+            for mode in ("normal", "retry"):
+                actual = execute(tmp, runner, image, data=data, mode=mode)
+                expect((actual.returncode, actual.stdout, actual.stderr), (0, expected, b""))
+    denied = tmp / "invalid"
+    for options in [[], ["build"], ["build", "-o", denied], ["build", "wc.oil", "-o", denied],
+                    ["build", "wc.oil", "counts.oil", "-o", denied]]:
+        failed = subprocess.run([*command, *options], capture_output=True, timeout=10)
+        expect((failed.returncode, denied.exists()), (2, False))
     for source in [
         b"",
         b"fn main2()->unit{}",
@@ -248,7 +274,7 @@ def verify(tmp, arch, runner):
         for symbol in ("_main", "__mh_execute_header", "svc", "ret"):
             if symbol not in listing:
                 raise AssertionError(f"missing {symbol} in llvm-objdump")
-    print(f"Verified signatures, {len(cases)} compiled Darwin programs and checker errors from linux-{arch}")
+    print(f"Verified signatures, {len(cases) + 1} compiled Darwin programs and checker errors from linux-{arch}")
 
 
 if __name__ == "__main__":

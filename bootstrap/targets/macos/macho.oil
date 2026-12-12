@@ -37,9 +37,14 @@ fn darwin_compile() -> unit needs { native, args, stdout } {
 }
 
 fn main() -> unit needs { native, args, fs, stdin, stdout } {
-    require(argc() == 3 && equal(arg(1), "-o"), "usage: oil-macos source.oil -o executable", 0);
-    let source = redirect(arg(0), 0);
-    read_input();
+    let first = if equal(arg(0), "build") { 1 } else { 0 };
+    require(argc() >= add(first, 3) && equal(arg(sub(argc(), 2)), "-o"),
+            "usage: oil-macos [build] sources... -o executable", 0);
+    let count = sub(sub(argc(), 2), first);
+    for i in range(count) {
+        let source = redirect(arg(add(first, i)), 0);
+        read_input()
+    };
     darwin_compile();
-    save_image(arg(2))
+    save_image(arg(sub(argc(), 1)))
 }
