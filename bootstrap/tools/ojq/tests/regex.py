@@ -67,6 +67,16 @@ def cases():
         ("", ""), ("abc", ""), ("ba", "a*"), ("abc", "a*", "n"),
         ("ab", "^|$"), ("bb", "a?|b", "n"), ("", "a+", None),
     ]
+    basic += [
+        ("cat cat dog", r"(\w+) \1"), ("aabb", r"([ab])\1"), ("ab", r"(a)\1"),
+        ("bookkeeper", r"([a-z])\1"), ("oil:oil", r"(?<key>\w+):\k<key>"),
+        ("a=A", r"(?<name>[a-z])=\k'name'", "i"), ("猫猫", r"(.)\1"),
+        ("abcab", r"(?<a>a)(b)c\1\2"), ("aba", r"(a)(b)\k<1>"),
+        ("a--", r"(a)?-\1"), ("abcabcabc", r"(abc)\1+"),
+        ("abcabc", r"((abc)|a)\1"), ("abc", r"\G."), ("ab-cd", r"\G\w", "g"),
+        ("abab", r"(ab|a)\1"), ("aba", r"(a|ab)\1|aba"),
+        ("bad", r"\1"), ("bad", r"(a)\2"), ("bad", r"\k<unknown>"),
+    ]
     for name in ("test", "match", "capture"):
         for pattern in (["ab"], ["ab", "ig"], ["ab", None], ["ab", "g", "i"], ["a", False], []):
             yield [name, "abAB", pattern]

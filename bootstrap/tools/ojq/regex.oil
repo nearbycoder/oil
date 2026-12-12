@@ -207,14 +207,54 @@ fn jr_quantify(text: u64, c: u64) -> unit needs { native } {
     }
 }
 
+// Compile a numeric or named backreference to its capture descriptor.
+// Wrapping the variable-length comparison in a noncapturing group lets
+// it use exactly the same quantifiers as a parenthesized expression.
+fn jr_reference(text: u64) -> unit needs { native } {
+    let named = jr_peek(text) == 107;
+    let quote = if named {
+        j_inc(12242);
+        let left = jr_take(text);
+        if left != 60 && left != 39 { jr_bad() };
+        if left == 60 { 62 } else { 39 }
+    } else { 0 };
+    let number = if ascii_is_digit(jr_peek(text)) { jr_decimal(text) } else { 0 };
+    let name = if number == 0 && named {
+        let start = cell(12242);
+        while cell(12242) < cell(text) && jr_peek(text) != quote { j_inc(12242) };
+        jb_slice(text, start, wrap_sub(cell(12242), start))
+    } else { 0 };
+    if named && jr_take(text) != quote { jr_bad() };
+    j_set(12245, cell(12250));
+    j_set(12246, 0);
+    j_set(12247, 0);
+    while cell(12245) != 0 {
+        let cap = cell(12245);
+        j_inc(12246);
+        if number == cell(12246) || (name != 0 && j_get(cap, 1) != 0 && j_text_equal(j_get(cap, 1), name)) {
+            j_set(12247, cap)
+        };
+        j_set(12245, cell(cap))
+    };
+    if cell(12247) == 0 { jr_bad() } else {
+        jr_open(1);
+        let token = jr_emit(9, cell(12247));
+        jr_close()
+    }
+}
+
 fn jr_atom(text: u64, c: u64) -> unit needs { native } {
     if c == 91 { jr_class(text) } else {
         if c == 92 {
             let next = jr_peek(text);
-            if next == 65 || next == 122 || next == 90 || next == 98 || next == 66 {
+            if next == 65 || next == 122 || next == 90 || next == 98 || next == 66 || next == 71 {
                 let token = jr_emit(3, jr_take(text));
             } else {
-                let token = jr_emit(1, jr_escape(text));
+                if next == 107 || (ascii_is_digit(next) && next != 48) {
+                    jr_reference(text)
+                } else {
+                    let token = jr_emit(1, jr_escape(text));
+                }
             }
         } else {
             let token = jr_emit(if c == 46 { 2 } else { if c == 94 || c == 36 { 3 } else { 1 } }, c);
@@ -310,6 +350,10 @@ fn jr_in(c: u64, lo: u64, hi: u64) -> bool needs { native } {
     }
 }
 
+fn jr_step() -> unit needs { native } {
+    if cell(12249) == 0 { jr_bad() } else { j_set(12249, wrap_sub(cell(12249), 1)) }
+}
+
 fn jr_accept(pc: u64, index: u64) -> bool needs { native } {
     let c = jr_char(index);
     let op = cell(pc);
@@ -320,7 +364,8 @@ fn jr_accept(pc: u64, index: u64) -> bool needs { native } {
         c != 10 || jr_flag(4)
     } else {
         j_set(12257, value);
-        while cell(12257) < j_get(pc, 7) && !jr_in(c, cell(cell(12257)), j_get(cell(12257), 1)) {
+        while cell(12257) < j_get(pc, 7) && cell(12240) == 0 && !jr_in(c, cell(cell(12257)), j_get(cell(12257), 1)) {
+            jr_step();
             j_set(12257, wrap_add(cell(12257), 2))
         };
         (cell(12257) < j_get(pc, 7)) == (op == 4)
@@ -328,12 +373,16 @@ fn jr_accept(pc: u64, index: u64) -> bool needs { native } {
 }
 
 fn jr_anchor(kind: u64, index: u64) -> bool needs { native } {
-    if kind == 65 || kind == 94 { index == 0 } else { if kind == 122 { index == cell(12263) } else { if kind == 90 || kind == 36 {
-        index == cell(12263) || (wrap_add(index, 1) == cell(12263) && jr_char(index) == 10)
-    } else {
+    if kind == 98 || kind == 66 {
         let left = index > 0 && jr_word(jr_char(wrap_sub(index, 1)));
         (left != jr_word(jr_char(index))) == (kind == 98)
-    } } }
+    } else {
+        if kind == 65 || kind == 94 { index == 0 } else {
+            if kind == 71 { index == cell(12260) } else {
+                index == cell(12263) || (kind != 122 && wrap_add(index, 1) == cell(12263) && jr_char(index) == 10)
+            }
+        }
+    }
 }
 
 // Ordered backtracking without recursion. Active group frames and successful
@@ -365,10 +414,6 @@ fn jr_backtrack() -> unit needs { native } {
         j_set(12258, j_get(choice, 6));
         j_set(4, choice)
     }
-}
-
-fn jr_step() -> unit needs { native } {
-    if cell(12249) == 0 { jr_bad() } else { j_set(12249, wrap_sub(cell(12249), 1)) }
 }
 
 // One choice represents all shorter (greedy) or longer (lazy) scalar runs.
@@ -459,13 +504,35 @@ fn jr_winner(start: u64) -> unit needs { native } {
     }
 }
 
+fn jr_compare(pc: u64) -> unit needs { native } {
+    let cap = j_get(pc, 1);
+    j_set(12257, cell(12248));
+    while cell(12257) != 0 && j_get(cell(12257), 1) != cap && cell(12240) == 0 {
+        jr_step();
+        j_set(12257, cell(cell(12257)))
+    };
+    let event = cell(12257);
+    if event == 0 { jr_backtrack() } else {
+        let start = j_get(event, 2);
+        let end = j_get(event, 3);
+        j_set(12257, start);
+        while cell(12257) < end && cell(12244) < cell(12263) && cell(12240) == 0 &&
+            jr_in(jr_char(cell(12244)), jr_char(cell(12257)), jr_char(cell(12257))) {
+            jr_step();
+            j_inc(12257);
+            j_inc(12244)
+        };
+        if cell(12257) == end { j_set(12243, j_get(pc, 2)) } else { jr_backtrack() }
+    }
+}
+
 fn jr_execute(pc: u64, mode: u64) -> unit needs { native } {
     let op = cell(pc);
     if op == 6 || op == 7 {
         if op == 6 { jr_enter(pc, mode) } else { jr_leave(j_get(pc, 1)) }
     } else {
-        if op == 8 {
-            j_set(12243, j_get(j_get(pc, 1), 1))
+        if op == 8 || op == 9 {
+            if op == 8 { j_set(12243, j_get(j_get(pc, 1), 1)) } else { jr_compare(pc) }
         } else {
             if op == 3 {
                 if jr_anchor(j_get(pc, 1), cell(12244)) { j_set(12243, j_get(pc, 2)) } else { jr_backtrack() }
@@ -499,6 +566,7 @@ fn jr_attempt(root: u64, start: u64) -> unit needs { native } {
 fn jr_find(root: u64, from: u64) -> bool needs { native } {
     j_set(12252, 0);
     j_set(12255, from);
+    j_set(12260, from);
     while cell(12255) <= cell(12263) && (cell(12252) == 0 || jr_flag(32)) && cell(12240) == 0 {
         jr_attempt(root, cell(12255));
         j_inc(12255)
