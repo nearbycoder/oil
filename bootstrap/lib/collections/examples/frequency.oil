@@ -1,0 +1,42 @@
+// Read arbitrary binary stdin in 8 KiB chunks and report up to five
+// frequent byte values, ordered by descending count then ascending byte.
+fn exact(r: result) -> u64 needs { native } {
+    match r {
+        ok(v) { v }
+        err(code) { let ignored = fault("frequency error", code); 0 }
+    }
+}
+
+fn read_counts(counts: u64, start: u64) -> bool needs { native, stdin } {
+    let n = exact(packed_read(start, 8192));
+    for i in range(n) {
+        let byte = packed_get(wrap_add(start, i));
+        let count = exact(map_add(counts, byte, 1));
+    };
+    n != 0
+}
+
+fn main() -> unit needs { native, stdin, stdout } {
+    let sizes = sat_add(exact(map_cells(512)), exact(heap_cells(256)));
+    let arena = exact(coll_arena(0, exact(arena_cells(sat_add(1024, sizes)))));
+    let start = wrap_mul(exact(coll_reserve(arena, 1024)), 8);
+    let counts = exact(map_new(arena, 512));
+    let rank = exact(heap_new(arena, 256));
+    while read_counts(counts, start) {};
+    let max = 9223372036854775807;
+    let entries = exact(coll_len(counts));
+    let end = fold i in range(entries) with cursor = 0 {
+        let slot = exact(table_next(counts, cursor));
+        let byte = exact(table_key_at(counts, slot));
+        let n = exact(map_value_at(counts, slot));
+        let queued = exact(heap_push(rank, wrap_sub(max, n), byte));
+        wrap_add(slot, 1)
+    };
+    for i in range(if entries < 5 { entries } else { 5 }) {
+        let count = wrap_sub(max, exact(heap_priority(rank)));
+        let byte = exact(heap_pop(rank));
+        write(byte);
+        write(" ");
+        print(count)
+    }
+}
