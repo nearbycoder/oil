@@ -23,7 +23,7 @@ separate scratch cells before reuse.
 
 ## Reproduce
 
-Run from the repository root on Linux x64 or ARM64 with Bash and Python 3.
+Run from the repository root with Bash and Python 3.
 
 ```sh
 suite=bootstrap/tests/ownership-probes/verify.sh
@@ -31,7 +31,10 @@ suite=bootstrap/tests/ownership-probes/verify.sh
 QEMU_AARCH64=/path/to/qemu-aarch64 "$suite" --both --verbose
 ```
 
-On ARM64 use `QEMU_X86_64` instead. The [runner](verify.py) builds fresh
+On Apple silicon the runner uses the checked-in `oil-macos-arm64`
+compiler and executes each Mach-O directly. Use `"$suite" --verbose`.
+On Linux ARM64 use `QEMU_X86_64` for the second host. On Linux the
+[runner](verify.py) builds fresh
 compilers from [oil.oil](../../oil.oil) with the native seed. To reuse
 staged compilers, pass a directory containing `oil-linux-x64` and
 `oil-linux-arm64`. The default run uses the native host and any
@@ -115,10 +118,15 @@ agree between JSON check and plain build, exit 2 and leave no executable.
   probe**. An accepted mutation is reported as `gap`. A borrow, loan,
   alias or overlap diagnostic at a marked operation or call counts as
   `protected`. Either outcome passes by default. Unrelated errors fail.
-  Use `--exact` to fail on any remaining gap. No gap count is pinned.
+  Use `--exact` to fail on any remaining gap.
+
+The runner requires at least 46 mutation probes, 37 stable controls
+and four required alias conflicts. All seven gaps observed at `ce202e53`
+must still reproduce a mutation in ordinary mode. A deleted case or
+a change that makes its write harmless fails verification.
 
 These are bounded witnesses. Two equal samples cannot exclude a write
 that restores the original bytes. The suite does not cover arbitrary
-callees, all workspace writers, arena lifetimes or other platforms.
+callees, all workspace writers or arena lifetimes.
 The [chain probes](../helper-chains/) separately cover several stores
 in one helper, forwarded offsets and variable-length transfers.

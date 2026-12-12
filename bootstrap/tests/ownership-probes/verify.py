@@ -1,4 +1,4 @@
-"""Compare strict admission with writes observed by live Linux Oil loans."""
+"""Compare strict admission with writes observed by live Oil loans."""
 import argparse
 from collections import Counter
 from itertools import accumulate
@@ -13,6 +13,14 @@ BOOT = HERE.parents[1]
 sys.path[:0] = [str(HERE), str(HERE.parent)]
 from generics.verify import build, hosts
 from programs import cases
+
+
+# The remaining gaps at ce202e53. A missing case must not turn an exact
+# verification green, even if another case replaces it in the same family.
+REGRESSIONS = {
+    "transfer.capture-1", "transfer.capture-2", "indirect.deferred-15",
+    "payload.record-15", "payload.enum-15", "payload.guard-15", "slice.result-overlap",
+}
 
 
 def run(*args, stdin=b""):
@@ -38,7 +46,8 @@ def execute(compiler, host, source, case, strict):
     assert strict or not issue, (case.name, issue)
     assert issue == check(compiler, source, "--must-use", *flags), (case.name, issue)
     image = source.with_suffix(".strict" if strict else ".plain")
-    proc = run(*compiler, "build", *flags, source, "-o", image, "--target", host)
+    target = ["--target", host] if host.startswith("linux-") else []
+    proc = run(*compiler, "build", *flags, source, "-o", image, *target)
     if issue:
         message, byte = issue
         assert proc.returncode == 2 and not proc.stdout and not image.exists(), proc
@@ -74,6 +83,7 @@ def classify(case, marked, trace, issue):
 def verify(compiler, host, tmp, programs, verbose):
     decisions = {}
     counts = Counter()
+    mutations = set()
     for case in programs:
         marked = case.program()
         source = tmp / f"{case.name}.oil"
@@ -86,10 +96,16 @@ def verify(compiler, host, tmp, programs, verbose):
             print(host, case.name, source.read_text(), sep="\n", file=sys.stderr)
             raise
         counts[verdict] += 1
+        if verdict in ("gap", "protected"):
+            mutations.add(case.name)
         decisions[case.name] = (issue, trace, checked)
         if verbose or verdict == "protected":
             detail = f" {issue}" if issue else ""
             print(f"{host} {case.name:25} {verdict:9} {trace[:4]!r} -> {trace[4:8]!r}{detail}")
+    if missing := REGRESSIONS - mutations:
+        raise SystemExit(f"{host} missing ordinary mutations: {sorted(missing)}")
+    if counts["stable"] < 37 or counts["tracked"] < 4 or len(mutations) < 46:
+        raise SystemExit(f"{host} incomplete coverage: {dict(counts)}")
     print(f"{host} {len(programs)} ordinary executions, {counts['stable']} stable controls, "
           f"{counts['tracked']} required strict rejections, "
           f"{counts['gap']} accepted mutations, {counts['protected']} newly protected probes", flush=True)
@@ -98,7 +114,7 @@ def verify(compiler, host, tmp, programs, verbose):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("compilers", nargs="?", type=Path, help="directory of staged Linux compilers")
+    parser.add_argument("compilers", nargs="?", type=Path, help="directory of staged native compilers")
     parser.add_argument("--both", action="store_true", help="require both Linux hosts")
     parser.add_argument("--verbose", action="store_true", help="show every verdict and pair of samples")
     parser.add_argument("--exact", action="store_true", help="also fail on any accepted mutation")
@@ -112,8 +128,8 @@ def main():
                 print(case.program().replace("@", ""), end="")
                 return
         parser.error("unknown case, use --verbose to see the names")
-    if not sys.platform.startswith("linux"):
-        parser.error("requires Linux x64 or ARM64")
+    if not __debug__:
+        parser.error("run with Python assertions enabled")
     runners, _ = hosts()
     if args.both and len(runners) != 2:
         parser.error("--both requires QEMU_AARCH64 on x64 or QEMU_X86_64 on ARM64")
@@ -123,8 +139,10 @@ def main():
         for host, runner in runners.items():
             tmp = Path(folder) / host
             tmp.mkdir()
-            stage = (args.compilers or tmp).resolve() / f"oil-{host}"
-            if not args.compilers:
+            darwin = host == "macos-arm64"
+            directory = args.compilers or (BOOT / "seeds" if darwin else tmp)
+            stage = directory.resolve() / f"oil-{host}"
+            if not args.compilers and not darwin:
                 build([BOOT / "seeds" / f"oil-{native}"], BOOT / "oil.oil", stage, host)
             results, gaps = verify([*runner, stage], host, tmp, programs, args.verbose)
             if reference is not None:
