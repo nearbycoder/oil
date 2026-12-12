@@ -349,8 +349,8 @@ function switchPanels(ids) {
   });
 }
 switchPanels(["latest-run", "followup-run", "original-run", "inputs-run"]);
-const inputStudies = ["radix", "starts", "compare", "search", "lookup", "ojq", "occurrences", "oawk"];
-switchPanels(inputStudies.map(id => id + "-inputs"));
+for (const group of document.querySelectorAll("#inputs-run-view .runs"))
+  switchPanels([...group.querySelectorAll("button")].map(button => button.id));
 const loadInputs = onDemand(async () => {
   const [module, data] = await Promise.all([import("./inputs.mjs"), loadData("./command-inputs.json")]);
   return module.inputPlots(data);
@@ -360,7 +360,7 @@ const loadInputs = onDemand(async () => {
     $("inputs-status").textContent = "Loading command workloads…";
   },
   display(_, plots) {
-    for (const id of inputStudies) $(id + "-results").innerHTML = plots[id];
+    for (const [id, plot] of Object.entries(plots)) $(id + "-results").innerHTML = plot;
     $("inputs-status").textContent = "";
   },
   failed() {

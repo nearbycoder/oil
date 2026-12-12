@@ -3,10 +3,10 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Oil · A systems language for AI agents</title>
+    <title>Oil · A self-hosting systems language for coding agents</title>
     <meta
       name="description"
-      content="Try Oil in your browser. Check integer ranges, byte access and effects, inspect machine-readable diagnostics and compare five freestanding commands with Blood and native tools. Watch the Levenshtein race."
+      content="Oil is a self-hosting systems language for coding agents. Build native tools, services and WebAssembly apps with checked arithmetic and explicit effects. Try Oil in your browser."
     />
     <meta name="theme-color" content="#090909" />
     <meta
@@ -132,8 +132,9 @@
           </div>
           <h1>A systems language<br />for <em>AI agents.</em></h1>
           <p>
-            Oil checks arithmetic, byte access and side effects before your code
-            runs. Compile to native Linux or WebAssembly.
+            Build native tools, servers and interactive WebAssembly apps.
+            Oil’s compiler is written in Oil and reports type and effect
+            errors in a format agents can act on.
           </p>
           <div class="actions">
             <a class="button gold" href="#playground"
@@ -331,8 +332,8 @@
           <div id="inputs-run-view" hidden>
             <div class="runs" role="group" aria-label="Command workloads">
               <button id="radix-inputs" aria-controls="radix-inputs-view" aria-pressed="true">ojq radix</button>
-              <button id="starts-inputs" aria-controls="starts-inputs-view" aria-pressed="false">oawk regex</button>
-              <button id="compare-inputs" aria-controls="compare-inputs-view" aria-pressed="false">ojq comparisons</button>
+              <button id="regex-inputs" aria-controls="regex-inputs-view" aria-pressed="false">oawk regex</button>
+              <button id="filters-inputs" aria-controls="filters-inputs-view" aria-pressed="false">ojq filters</button>
               <button id="search-inputs" aria-controls="search-inputs-view" aria-pressed="false">ogrep vs Blood</button>
               <button id="lookup-inputs" aria-controls="lookup-inputs-view" aria-pressed="false">oawk lookup</button>
               <button id="ojq-inputs" aria-controls="ojq-inputs-view" aria-pressed="false">ojq ordering</button>
@@ -529,71 +530,170 @@
               </div>
               <div id="lookup-results" class="compact-charts"></div>
             </div>
-            <div id="starts-inputs-view" role="region" aria-labelledby="starts-inputs" hidden>
-              <p>
-                Skipping impossible regex starts cut the time to group ERROR
-                and timeout records from 42.35 to 3.47 ms. On this input oawk
-                finished first in all 51 rounds. Allowing WARN anywhere as a
-                third alternative put it behind both GNU awk and bawk.
-              </p>
-              <div class="keys">
-                <b class="oil"><svg><use href="#drop" /></svg>oawk update</b>
-                <b class="earlier"><svg><use href="#drop" /></svg>baseline</b>
-                <b class="blood"><svg><use href="#drop" /></svg>Blood bawk 0.1.1</b>
-                <b class="native"><svg><use href="#drop" /></svg>GNU awk 5.4.1</b>
+            <div id="regex-inputs-view" role="region" aria-labelledby="regex-inputs" hidden>
+              <div class="heading">
+                <div class="runs" role="group" aria-label="oawk regex studies">
+                  <button id="literals-inputs" aria-controls="literals-inputs-view" aria-pressed="true">Literal branches</button>
+                  <button id="repeat-inputs" aria-controls="repeat-inputs-view" aria-pressed="false">16-case repeat</button>
+                  <button id="starts-inputs" aria-controls="starts-inputs-view" aria-pressed="false">Regex starts</button>
+                </div>
+                <div class="keys">
+                  <b class="oil"><svg><use href="#drop" /></svg>oawk update</b>
+                  <b class="earlier"><svg><use href="#drop" /></svg>baseline</b>
+                  <b class="blood"><svg><use href="#drop" /></svg>Blood bawk 0.1.1</b>
+                  <b class="native"><svg><use href="#drop" /></svg>GNU awk 5.4.1</b>
+                </div>
               </div>
-              <p class="fine">
-                Median wall time over 51 rounds on CPU 13. Both builds used
-                the e6d51ff8 seed. The baseline came from e6d51ff8 and the
-                update from 35540f85.
-              </p>
-              <p class="fine">
-                The updated matcher ran on 50 inputs. Unfiltered grouping took
-                4.2% longer. We omitted bawk timings where it rejected nested
-                arrays or produced different output for case folding or word
-                boundaries.
-              </p>
-              <div class="jump">
-                <a class="link" href="https://github.com/nearbycoder/oil/blob/39e64114e66b38bf1f9da4a2855fcb69fab2348f/bench/updates/oawk-starts/samples.json"
-                  >Raw oawk samples <svg><use href="#out" /></svg></a>
-                <a class="link" href="https://github.com/nearbycoder/oil/blob/39e64114e66b38bf1f9da4a2855fcb69fab2348f/bench/updates/oawk-starts/manifest.json"
-                  >Measured builds <svg><use href="#out" /></svg></a>
-                <a class="link" href="https://github.com/nearbycoder/oil/tree/39e64114e66b38bf1f9da4a2855fcb69fab2348f/bench/updates/oawk-starts"
-                  >Programs and method <svg><use href="#out" /></svg></a>
+              <div id="literals-inputs-view" role="region" aria-labelledby="literals-inputs">
+                <p>
+                  Filtering 8,000 log records for ERROR, WARN or timeout and
+                  grouping the matches took 2.53 ms, down from 3.72 ms.
+                  On that task oawk finished ahead of GNU awk and behind
+                  bawk in all 51 rounds.
+                </p>
+                <p class="fine">
+                  We measured the literal matcher and interpreter changes together.
+                  The paired intervals favored the update on 48 of 50 inputs.
+                  Case folding and the packed sum were uncertain. We omitted
+                  bawk where it rejected nested arrays or returned different
+                  results for case folding and word boundaries.
+                </p>
+                <p class="fine">
+                  Median wall time over 51 rounds on CPU 13. The baseline and
+                  compiler came from 39e64114 and the update from 1395758a.
+                </p>
+                <div class="jump">
+                  <a class="link" href="https://github.com/nearbycoder/oil/blob/2612dcffc09ad30f169a1f0255cec15030b7764b/bench/updates/oawk-literals/samples.json"
+                    >Raw oawk samples <svg><use href="#out" /></svg></a>
+                  <a class="link" href="https://github.com/nearbycoder/oil/blob/2612dcffc09ad30f169a1f0255cec15030b7764b/bench/updates/oawk-literals/manifest.json"
+                    >Measured builds <svg><use href="#out" /></svg></a>
+                  <a class="link" href="https://github.com/nearbycoder/oil/tree/2612dcffc09ad30f169a1f0255cec15030b7764b/bench/updates/oawk-literals"
+                    >Programs and method <svg><use href="#out" /></svg></a>
+                </div>
+                <div id="literals-results" class="compact-charts"></div>
               </div>
-              <div id="starts-results" class="compact-charts"></div>
+              <div id="repeat-inputs-view" role="region" aria-labelledby="repeat-inputs" hidden>
+                <p>
+                  A separate run repeated 16 programs with the same binaries
+                  and inputs. Grouping ERROR, WARN or timeout records took
+                  2.49 ms, down from 3.70 ms. The packed sum rose 1.4%,
+                  an uncertain change. The other 15 programs took less time.
+                </p>
+                <p class="fine">
+                  These medians use a fresh set of 51 rounds on CPU 13.
+                  The baseline and compiler came from 39e64114 and the update
+                  from 1395758a. As in the full run, bawk rejected nested arrays.
+                </p>
+                <div class="jump">
+                  <a class="link" href="https://github.com/nearbycoder/oil/blob/2612dcffc09ad30f169a1f0255cec15030b7764b/bench/updates/oawk-literals/repeat/samples.json"
+                    >Raw repeat samples <svg><use href="#out" /></svg></a>
+                  <a class="link" href="https://github.com/nearbycoder/oil/blob/2612dcffc09ad30f169a1f0255cec15030b7764b/bench/updates/oawk-literals/repeat/manifest.json"
+                    >Measured builds <svg><use href="#out" /></svg></a>
+                  <a class="link" href="https://github.com/nearbycoder/oil/tree/2612dcffc09ad30f169a1f0255cec15030b7764b/bench/updates/oawk-literals"
+                    >Programs and method <svg><use href="#out" /></svg></a>
+                </div>
+                <div id="repeat-results" class="compact-charts"></div>
+              </div>
+              <div id="starts-inputs-view" role="region" aria-labelledby="starts-inputs" hidden>
+                <p>
+                  Skipping impossible regex starts cut the time to group ERROR
+                  and timeout records from 42.35 to 3.47 ms. On this input oawk
+                  finished first in all 51 rounds. Allowing WARN anywhere as a
+                  third alternative put it behind both GNU awk and bawk.
+                </p>
+                <p class="fine">
+                  Median wall time over 51 rounds on CPU 13. Both builds used
+                  the e6d51ff8 seed. The baseline came from e6d51ff8 and the
+                  update from 35540f85.
+                </p>
+                <p class="fine">
+                  The updated matcher ran on 50 inputs. Unfiltered grouping took
+                  4.2% longer. We omitted bawk timings where it rejected nested
+                  arrays or produced different output for case folding or word
+                  boundaries.
+                </p>
+                <div class="jump">
+                  <a class="link" href="https://github.com/nearbycoder/oil/blob/39e64114e66b38bf1f9da4a2855fcb69fab2348f/bench/updates/oawk-starts/samples.json"
+                    >Raw oawk samples <svg><use href="#out" /></svg></a>
+                  <a class="link" href="https://github.com/nearbycoder/oil/blob/39e64114e66b38bf1f9da4a2855fcb69fab2348f/bench/updates/oawk-starts/manifest.json"
+                    >Measured builds <svg><use href="#out" /></svg></a>
+                  <a class="link" href="https://github.com/nearbycoder/oil/tree/39e64114e66b38bf1f9da4a2855fcb69fab2348f/bench/updates/oawk-starts"
+                    >Programs and method <svg><use href="#out" /></svg></a>
+                </div>
+                <div id="starts-results" class="compact-charts"></div>
+              </div>
             </div>
-            <div id="compare-inputs-view" role="region" aria-labelledby="compare-inputs" hidden>
-              <p>
-                Nine filters comparing single values ran 30–60% faster in
-                ojq. All 279 timed runs on those filters still trailed both
-                jq and bjq. Comparing 20,000 pairs took 38.96 ms in ojq,
-                13.03 ms in jq and 8.03 ms in bjq.
-              </p>
-              <div class="keys">
-                <b class="oil"><svg><use href="#drop" /></svg>ojq update</b>
-                <b class="earlier"><svg><use href="#drop" /></svg>baseline</b>
-                <b class="blood"><svg><use href="#drop" /></svg>Blood bjq 0.1.1</b>
-                <b class="native"><svg><use href="#drop" /></svg>jq 1.8.2</b>
+            <div id="filters-inputs-view" role="region" aria-labelledby="filters-inputs" hidden>
+              <div class="heading">
+                <div class="runs" role="group" aria-label="ojq filter studies">
+                  <button id="scan-inputs" aria-controls="scan-inputs-view" aria-pressed="true">Page scanning</button>
+                  <button id="compare-inputs" aria-controls="compare-inputs-view" aria-pressed="false">Static comparisons</button>
+                </div>
+                <div class="keys">
+                  <b class="oil"><svg><use href="#drop" /></svg>ojq update</b>
+                  <b class="earlier"><svg><use href="#drop" /></svg>baseline</b>
+                  <b class="blood"><svg><use href="#drop" /></svg>Blood bjq 0.1.1</b>
+                  <b class="native"><svg><use href="#drop" /></svg>jq 1.8.2</b>
+                </div>
               </div>
-              <p class="fine">
-                Median wall time over 31 rounds on CPU 15. The baseline and
-                compiler came from 35540f85. The update came from 88d315f9.
-              </p>
-              <p class="fine">
-                Across 27 inputs, the control that returns a constant
-                true took 3.9% longer. The other six controls and all eleven
-                ordering cases had uncertain changes.
-              </p>
-              <div class="jump">
-                <a class="link" href="https://github.com/nearbycoder/oil/blob/39e64114e66b38bf1f9da4a2855fcb69fab2348f/bench/updates/ojq-compare/samples.json"
-                  >Raw ojq samples <svg><use href="#out" /></svg></a>
-                <a class="link" href="https://github.com/nearbycoder/oil/blob/39e64114e66b38bf1f9da4a2855fcb69fab2348f/bench/updates/ojq-compare/manifest.json"
-                  >Measured builds <svg><use href="#out" /></svg></a>
-                <a class="link" href="https://github.com/nearbycoder/oil/tree/39e64114e66b38bf1f9da4a2855fcb69fab2348f/bench/updates/ojq-compare"
-                  >Programs and method <svg><use href="#out" /></svg></a>
+              <div id="scan-inputs-view" role="region" aria-labelledby="scan-inputs">
+                <p>
+                  With the new page scanner, ojq took 7–16% less time on nine
+                  single-value comparisons. Both jq and bjq still finished
+                  ahead of ojq in all 279 rounds across those filters.
+                </p>
+                <p class="fine">
+                  Across 35 inputs, 26 paired intervals favored the update and
+                  nine included zero. Median wall times use 31 rounds on CPU 15.
+                  The baseline and compiler came from 39e64114 and the update
+                  from 2d4cf143.
+                </p>
+                <p class="fine">
+                  CSV results were mixed. Median time fell 0.94% on CPU 15,
+                  an uncertain change. Two earlier pilots on CPU 11 timed
+                  only the ojq builds. CSV took 2.35% longer among 35 cases
+                  and 1.87% longer alone. Both pilot intervals showed a
+                  slowdown. Each pilot had three warmups and 21 rounds.
+                  The chart excludes both pilots.
+                </p>
+                <div class="jump">
+                  <a class="link" href="https://github.com/nearbycoder/oil/blob/2612dcffc09ad30f169a1f0255cec15030b7764b/bench/updates/ojq-scan/samples.json"
+                    >Raw ojq samples <svg><use href="#out" /></svg></a>
+                  <a class="link" href="https://github.com/nearbycoder/oil/blob/2612dcffc09ad30f169a1f0255cec15030b7764b/bench/updates/ojq-scan/csv-pilots.json"
+                    >Earlier CSV pilots <svg><use href="#out" /></svg></a>
+                  <a class="link" href="https://github.com/nearbycoder/oil/blob/2612dcffc09ad30f169a1f0255cec15030b7764b/bench/updates/ojq-scan/manifest.json"
+                    >Measured builds <svg><use href="#out" /></svg></a>
+                  <a class="link" href="https://github.com/nearbycoder/oil/tree/2612dcffc09ad30f169a1f0255cec15030b7764b/bench/updates/ojq-scan"
+                    >Files and method <svg><use href="#out" /></svg></a>
+                </div>
+                <div id="scan-results" class="compact-charts"></div>
               </div>
-              <div id="compare-results" class="compact-charts"></div>
+              <div id="compare-inputs-view" role="region" aria-labelledby="compare-inputs" hidden>
+                <p>
+                  Nine filters comparing single values ran 30–60% faster in
+                  ojq. All 279 timed runs on those filters still trailed both
+                  jq and bjq. Comparing 20,000 pairs took 38.96 ms in ojq,
+                  13.03 ms in jq and 8.03 ms in bjq.
+                </p>
+                <p class="fine">
+                  Median wall time over 31 rounds on CPU 15. The baseline and
+                  compiler came from 35540f85. The update came from 88d315f9.
+                </p>
+                <p class="fine">
+                  Across 27 inputs, the control that returns a constant
+                  true took 3.9% longer. The other six controls and all eleven
+                  ordering cases had uncertain changes.
+                </p>
+                <div class="jump">
+                  <a class="link" href="https://github.com/nearbycoder/oil/blob/39e64114e66b38bf1f9da4a2855fcb69fab2348f/bench/updates/ojq-compare/samples.json"
+                    >Raw ojq samples <svg><use href="#out" /></svg></a>
+                  <a class="link" href="https://github.com/nearbycoder/oil/blob/39e64114e66b38bf1f9da4a2855fcb69fab2348f/bench/updates/ojq-compare/manifest.json"
+                    >Measured builds <svg><use href="#out" /></svg></a>
+                  <a class="link" href="https://github.com/nearbycoder/oil/tree/39e64114e66b38bf1f9da4a2855fcb69fab2348f/bench/updates/ojq-compare"
+                    >Programs and method <svg><use href="#out" /></svg></a>
+                </div>
+                <div id="compare-results" class="compact-charts"></div>
+              </div>
             </div>
             <p id="inputs-status" role="status"></p>
             <button class="link" id="inputs-retry" hidden>Retry loading these workloads</button>
@@ -606,7 +706,7 @@
               comparisons.
             </p>
             <p class="fine">
-              Each Linux x64 study discarded two warmup rounds.
+              Each charted Linux x64 study discarded two warmup rounds.
               Timings include startup, output capture and exit. Every output
               and exit status was checked. Warm caches and other work on the
               shared host can affect these times.

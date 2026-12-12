@@ -124,10 +124,23 @@ const startCases = {
     any_suffix: "One alternative is a single byte",
     rare: "Rare matches",
     word: "Require a word boundary",
-    dense: "Count frequent matches",
+    dense: "32 near misses per line",
     dynamic: "Change the pattern on each record",
   },
   ...lookupCases,
+};
+const repeatCases = {
+  "Filter and total by group": labels(startCases["Filter and total by group"], [
+    "mixed_totals", "branches_totals", "shared_totals",
+  ]),
+  "Grouped totals": grouping["Grouped totals"],
+  "Other interpreter programs": {
+    ...labels(grouping["Other interpreter programs"], ["records", "long"]),
+    branches: "Single total for ERROR, WARN or timeout",
+    value_decimal: "Negative fixed-point values · 256 groups",
+    length_64_use_1: "64-byte first field · use field 1 · 1,024 groups",
+  },
+  "Control": grouping.Control,
 };
 const compareCases = {
   "Single-value comparisons": {
@@ -152,6 +165,19 @@ const compareCases = {
   },
   "Ordering · 11 files": files,
 };
+const scanCases = {
+  "Scanner inputs": {
+    decimalpairs: "Compare decimals with signed exponents",
+    textpairs: "Compare ASCII service names",
+    escpairs: "Compare Unicode and escaped strings",
+    boolpairs: "Compare booleans and nulls",
+    longpairs: "Compare strings sharing a 1,024-byte prefix",
+    numbers: "Test 128 integers per array against 40",
+    csv: "Write 5,000 nested job records as CSV",
+    whitespace: "Compare 123.00 and 123 with tabs and CRLF",
+  },
+  ...compareCases,
+};
 const radixCases = {
   "Compact scalar arrays": labels(files, ["ids", "scores", "wide", "prices", "paths", "hashes"]),
   "Other ordering files": labels(files, ["large", "exponents", "precision", "entries", "stable"]),
@@ -171,12 +197,12 @@ function percent(value, reference) {
   return (change > 0 ? "+" : "") + change.toFixed(digits) + "%";
 }
 
-function panels(report, groups, runs, oil, row) {
+function panels(report, groups, runs, study, row) {
   const { cases } = report;
   const keys = Object.values(groups).flatMap(group => Object.keys(group));
-  if (report.runs !== runs || Object.keys(cases).length !== keys.length ||
+  if (report.study !== study || report.runs !== runs || Object.keys(cases).length !== keys.length ||
       keys.some(key => !cases[key]))
-    throw new Error("Incomplete input study for " + oil);
+    throw new Error("Incomplete input study for " + study);
 
   return Object.entries(groups).map(([heading, tasks]) =>
     "<h4>" + heading + '</h4><div class="panel">' +
@@ -187,7 +213,7 @@ function panels(report, groups, runs, oil, row) {
 // The three-way search measured one Oil executable. Differences are
 // ratios of medians within that run, with no prior Oil bar.
 function searchPlot(report) {
-  return panels(report, searchCases, 51, "ogrep", ({ median_ms: ms }, key, title) => {
+  return panels(report, searchCases, 51, "ogrep-blood", ({ median_ms: ms }, key, title) => {
     const bars = [
       { name: "ogrep", role: "oil", value: ms.ogrep },
       { name: "bgrep", role: "blood", value: ms.bgrep },
@@ -201,8 +227,9 @@ function searchPlot(report) {
   });
 }
 
-function plot(report, groups, runs, oil, blood, native) {
-  return panels(report, groups, runs, oil, (data, key, title) => {
+function plot(report, groups, runs, study, blood, native) {
+  const oil = study.split("-")[0];
+  return panels(report, groups, runs, study, (data, key, title) => {
     const { median_ms: ms, interval_95_ms: interval } = data;
     const excluded = oil === "oawk" && ["nested", "case", "word"].includes(key);
     const bars = [
@@ -229,15 +256,18 @@ function plot(report, groups, runs, oil, blood, native) {
   });
 }
 
-export function inputPlots({ radix, search, ojq, oawk, occurrences, lookup, starts, compare }) {
+export function inputPlots({ radix, search, ojq, oawk, occurrences, lookup, starts, compare, literals, repeat, scan }) {
   return {
-    radix: plot(radix, radixCases, 51, "ojq", "bjq", "jq"),
+    radix: plot(radix, radixCases, 51, "ojq-radix", "bjq", "jq"),
     search: searchPlot(search),
-    ojq: plot(ojq, ordering, 31, "ojq", "bjq", "jq"),
-    oawk: plot(oawk, grouping, 51, "oawk", "bawk", "gawk"),
-    occurrences: plot(occurrences, occurrenceCases, 51, "ogrep", null, "rg"),
-    lookup: plot(lookup, lookupCases, 51, "oawk", "bawk", "gawk"),
-    starts: plot(starts, startCases, 51, "oawk", "bawk", "gawk"),
-    compare: plot(compare, compareCases, 31, "ojq", "bjq", "jq"),
+    ojq: plot(ojq, ordering, 31, "ojq-order2", "bjq", "jq"),
+    oawk: plot(oawk, grouping, 51, "oawk-groups", "bawk", "gawk"),
+    occurrences: plot(occurrences, occurrenceCases, 51, "ogrep-occurrences", null, "rg"),
+    lookup: plot(lookup, lookupCases, 51, "oawk-lookup", "bawk", "gawk"),
+    starts: plot(starts, startCases, 51, "oawk-starts", "bawk", "gawk"),
+    compare: plot(compare, compareCases, 31, "ojq-compare", "bjq", "jq"),
+    literals: plot(literals, startCases, 51, "oawk-literals", "bawk", "gawk"),
+    repeat: plot(repeat, repeatCases, 51, "oawk-literals/repeat", "bawk", "gawk"),
+    scan: plot(scan, scanCases, 31, "ojq-scan", "bjq", "jq"),
   };
 }

@@ -19,13 +19,16 @@ function compact(study, sha256, interval = "interval_95_ms") {
     // The three-way search has no before/after Oil pair.
     if (interval !== null) rows[name].interval_95_ms = row.after_minus_before[interval];
   }
-  return { runs, cases: rows };
+  // The two 50-case oawk runs have the same keys and round counts.
+  return { study, runs, cases: rows };
 }
 
 // The new manifests identify the measured source trees and compiler seeds.
 // In particular, the lookup report's checkout isn't the baseline revision.
 function fromManifest(study, hash, interval) {
   const manifest = pinned(study, "manifest.json", hash);
+  if (manifest.csv_pilots_sha256)
+    pinned(study, "csv-pilots.json", manifest.csv_pilots_sha256);
   return compact(study, manifest.samples_sha256, interval);
 }
 
@@ -39,5 +42,8 @@ export function commandInputs() {
     lookup: fromManifest("oawk-lookup", "5da30d149006c65df565d048f9b2025ff3a95d62ce5c4522a979c3f883c5b612", "ci_ms"),
     starts: fromManifest("oawk-starts", "bb975e3ea77e81a74e47438a5b7d99d4d72cfcba43bb12818ef8bdccc7b1686b", "ci_ms"),
     compare: fromManifest("ojq-compare", "ebab52d67936ccddb2cf9df053f4e87f07b7d9aed3bb9577d3fd59f880135f19"),
+    literals: fromManifest("oawk-literals", "e18f29cf6e7c8d5cd436952ca22be4ba22fdd8f99cba838a57df68b03b87b2d8", "ci_ms"),
+    repeat: fromManifest("oawk-literals/repeat", "dfb17631450902789c1b6fe847a92329c2a4b4d169c0cf4224d421c7bcf177e1", "ci_ms"),
+    scan: fromManifest("ojq-scan", "172b8cfb32f6bdb2cd770255d1fd39fd4c616537c11cc9dc1c7382a64f1c9ab0"),
   };
 }
