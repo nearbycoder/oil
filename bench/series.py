@@ -87,8 +87,8 @@ def main():
                         help="fail on a tie or slower wall median against either peer in any run")
     args = parser.parse_args()
     files = args.files or [
-        RESULTS / "history/freestanding-series1.json",
-        RESULTS / "history/freestanding-series2.json",
+        RESULTS / "history/freestanding-batched1.json",
+        RESULTS / "history/freestanding-batched2.json",
         RESULTS / "freestanding.json",
     ]
     try:
