@@ -1,0 +1,199 @@
+fn test_scope_bounds(g: u64, table: u64) -> unit needs { native } {
+    reject(task_scope_cells(0), 22);
+    expect(task_scope_cells(1), 6);
+    expect(task_scope_cells(1023), 1028);
+    reject(task_scope_cells(1024), 22);
+    reject(task_scope_cells(18446744073709551615), 22);
+    reject(task_spawn_scoped(g, 1, 4194299, table, 1), 22);
+    reject(task_spawn_scoped(g, 1, 18446744073709551615, table, 1), 22);
+    reject(task_spawn_scoped(g, 1, 48, table, 1), 22);
+    reject(task_spawn_scoped(g, 1, 95, table, 1), 22);
+    reject(task_spawn_scoped(g, 1, 247, table, 1), 22);
+    reject(task_spawn_scoped(g, 1, 300, 0, 1), 22);
+    reject(task_spawn_scoped(g, 9223372036854775808, 300, table, 1), 75);
+    reject(task_cleanup_all(4194304), 22);
+    reject(task_alloc(g, 0, 1), 116);
+    expect(task_count(g), 0);
+    let other = value(task_group(600, 1));
+    let guard = put_cell(4194297, 31);
+    let t = value(task_spawn_scoped(other, 9223372036854775807, 4194298, table, 1));
+    reject(task_spawn_scoped(g, 1, 4194298, table, 1), 16);
+    reject(task_spawn_scoped(other, 1, 300, table, 1), 11);
+    reject(task_borrow(g, t, 0, true), 116);
+    reject(task_cleanup(g, t), 116);
+    expect(task_tag(other, t), 9223372036854775807);
+    // Neither failed allocation spends a stack entry.
+    reject(task_alloc(other, t, 0), 1);
+    reject(task_alloc(other, t, 49), 3);
+    let owner = value(task_alloc(other, t, 48));
+    reject(task_borrow(other, t, owner, true), 11);
+    expect(own_set(table, owner, 47, 17), 17);
+    reject(task_join_scoped(other, t), 115);
+    expect(task_cancel(other, t, 0), 1);
+    reject(task_join(other, t), 16);
+    reject(task_alloc(other, t, 1), 16);
+    expect(task_cleanup(other, t), 0);
+    expect(task_tag(other, t), 9223372036854775807);
+    expect(task_cleanup(other, t), 0);
+    expect(task_join(other, t), 0);
+    reject(own_release(table, owner), 4);
+    let fresh = value(task_spawn_scoped(other, 2, 4194298, table, 1));
+    reject(task_cleanup(other, t), 116);
+    reject(task_alloc(other, t, 1), 116);
+    reject(task_next_until(other, 0, 0), 110);
+    expect(task_join_scoped(other, fresh), 110);
+    if cell(4194297) != guard || cell(300) != 0 { let bad = fault("scope guard", 0); }
+}
+
+// A fallible step can return through try while keeping its acquired
+// loan. The driver supplies the result to task_finish in either case.
+fn failing_step(g: u64, t: u64, table: u64, shared: u64) -> result needs { native } {
+    let loan = try task_borrow(g, t, shared, true);
+    let first = try own_set(table, loan, 0, 3);
+    let invalid = try own_set(table, loan, 1, 4);
+    ok(invalid)
+}
+
+fn test_scope_finish(g: u64, table: u64) -> unit needs { native } {
+    let shared = value(own_alloc(table, 1));
+    let t = value(task_spawn_scoped(g, 10, 300, table, 3));
+    expect(task_next(g, 0), t);
+    let owner = value(task_alloc(g, t, 2));
+    let loan = value(task_borrow(g, t, owner, false));
+    reject(task_borrow(g, t, owner, true), 6);
+    reject(task_cleanup(g, t), 115);
+    expect(task_yield(g, t), 0);
+    expect(task_cleanup_all(g), 0);
+    expect(own_get(table, loan, 0), 0);
+    expect(task_next(g, 1), t);
+    expect(task_finish(g, t, failing_step(g, t, table, shared)), 0);
+    expect(task_cancel(g, t, 125), 0);
+    expect(task_state(g, t), 5);
+    reject(own_get(table, shared, 0), 6);
+    // Releasing in acquisition order would fail on the borrowed owner.
+    expect(task_join_scoped(g, t), 5);
+    reject(task_join_scoped(g, t), 116);
+    reject(own_end(table, loan), 4);
+    reject(own_release(table, owner), 4);
+    expect(own_get(table, shared, 0), 3);
+    expect(own_release(table, shared), 0);
+    let fresh = value(task_spawn_scoped(g, 11, 300, table, 1));
+    let replacement = value(task_alloc(g, fresh, 48));
+    expect(task_next(g, 1), fresh);
+    expect(task_finish(g, fresh, ok(115)), 0);
+    expect(task_join_scoped(g, fresh), 115);
+    reject(own_len(table, replacement), 4)
+}
+
+fn test_timeout(g: u64, table: u64) -> unit needs { native } {
+    let done = value(task_spawn(g, 1));
+    let asleep = value(task_spawn_scoped(g, 2, 300, table, 1));
+    let ready = value(task_spawn_scoped(g, 3, 310, table, 1));
+    reject(task_alloc(g, done, 1), 16);
+    let a = value(task_alloc(g, asleep, 24));
+    let b = value(task_alloc(g, ready, 24));
+    reject(task_next_until(g, 5, 9223372036854775808), 22);
+    expect(task_next_until(g, 2, 5), done);
+    reject(task_next_until(g, 5, 5), 16);
+    expect(task_finish(g, done, err(42)), 0);
+    expect(task_next_until(g, 2, 5), asleep);
+    expect(task_sleep_until(g, asleep, 5), 0);
+    reject(task_next_until(g, 1, 1), 22);
+    expect(task_state(g, ready), 1);
+    expect(task_state(g, asleep), 3);
+    reject(task_next_until(g, 5, 5), 110);
+    reject(task_next_until(g, 6, 5), 110);
+    reject(task_next(g, 5), 22);
+    expect(task_cancel_all(g, 125), 0);
+    expect(task_next(g, 6), 0);
+    expect(task_cleanup_all(g), 0);
+    expect(task_cleanup_all(g), 0);
+    reject(own_len(table, a), 4);
+    reject(own_len(table, b), 4);
+    expect(task_count(g), 3);
+    expect(task_completed(g), done);
+    expect(task_state(g, done), 5);
+    expect(task_join_scoped(g, done), 42);
+    expect(task_completed(g), ready);
+    expect(task_state(g, ready), 6);
+    expect(task_join(g, ready), 110);
+    expect(task_state(g, asleep), 6);
+    expect(task_join(g, asleep), 110)
+}
+
+fn test_release_retry(g: u64, table: u64) -> unit needs { native } {
+    let peer = value(task_spawn_scoped(g, 1, 300, table, 1));
+    let t = value(task_spawn_scoped(g, 2, 310, table, 3));
+    let a = value(task_alloc(g, peer, 1));
+    let b = value(task_alloc(g, t, 1));
+    let stuck = value(task_alloc(g, t, 1));
+    let held = value(own_borrow(table, stuck));
+    let c = value(task_alloc(g, t, 1));
+    expect(task_next(g, 7), peer);
+    expect(task_yield(g, peer), 0);
+    expect(task_next(g, 7), t);
+    expect(task_cancel_all(g, 125), 2);
+    // A busy owner leaves its task queued. Other entries on both sides
+    // and a different task still release. No success runs twice.
+    reject(task_cleanup_all(g), 6);
+    reject(own_len(table, a), 4);
+    reject(own_len(table, b), 4);
+    reject(own_len(table, c), 4);
+    expect(task_completed(g), t);
+    expect(task_tag(g, t), 2);
+    reject(task_join_scoped(g, t), 6);
+    reject(task_join(g, t), 16);
+    expect(task_join(g, peer), 125);
+    expect(own_end(table, held), 0);
+    expect(task_join_scoped(g, t), 125);
+    reject(own_release(table, stuck), 4);
+    // External release is misuse. Detect it even after slot reuse,
+    // preserve the replacement, and allow the caller to finish draining.
+    let fresh = value(task_spawn_scoped(g, 3, 310, table, 1));
+    let old = value(task_alloc(g, fresh, 48));
+    expect(own_release(table, old), 0);
+    let replacement = value(own_alloc(table, 48));
+    expect(task_next(g, 8), fresh);
+    expect(task_finish(g, fresh, err(9)), 0);
+    reject(task_join_scoped(g, fresh), 4);
+    expect(task_state(g, fresh), 5);
+    expect(task_join_scoped(g, fresh), 9);
+    expect(own_release(table, replacement), 0)
+}
+
+// Fill every descriptor. Loan cleanup needs no extra space, and stale
+// tasks cannot consume resources belonging to the next generation.
+fn test_full_stack() -> unit needs { native } {
+    let g = value(task_group(700, 1));
+    let table = value(own_new(1000, value(own_size(1023, 1)), 1023));
+    let t = value(task_spawn_scoped(g, 0, 8000, table, 1023));
+    let owner = value(task_alloc(g, t, 1));
+    for i in range(1022) {
+        let loan = value(task_borrow(g, t, owner, false));
+    };
+    reject(own_borrow(table, owner), 3);
+    expect(task_next(g, 0), t);
+    expect(task_sleep_until(g, t, 10), 0);
+    expect(task_cancel(g, t, 77), 1);
+    expect(task_join_scoped(g, t), 77);
+    let fresh = value(task_spawn_scoped(g, 0, 8000, table, 2));
+    let replacement = value(task_alloc(g, fresh, 1));
+    let exclusive = value(task_borrow(g, fresh, replacement, true));
+    reject(task_join_scoped(g, t), 116);
+    expect(own_set(table, exclusive, 0, 1), 1);
+    expect(task_cancel(g, fresh, 78), 1);
+    expect(task_join_scoped(g, fresh), 78);
+    expect(own_reset(table), 0)
+}
+
+fn main() -> unit needs { native } {
+    let g = value(task_group(0, 6));
+    let table = value(own_new(100, value(own_size(16, 48)), 16));
+    test_scope_bounds(g, table);
+    test_scope_finish(g, table);
+    test_timeout(g, table);
+    test_release_retry(g, table);
+    expect(task_count(g), 0);
+    expect(own_reset(table), 0);
+    test_full_stack()
+}

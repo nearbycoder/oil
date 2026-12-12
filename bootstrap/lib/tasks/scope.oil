@@ -1,0 +1,123 @@
+// Include tasks.oil and ../owned/{table,owner}.oil. Each scope stores
+// task, original tag, ownership table, capacity and count, then a stack
+// of handles. Bit 63 distinguishes a loan from an owner. Zero marks an
+// entry already released during a partial cleanup.
+fn task_scope_cells(capacity: u64) -> result {
+    if capacity == 0 || capacity > 1023 { err(22) } else { ok((capacity & 1023) + 5) }
+}
+
+fn task_spawn_scoped(g: u64, tag: u64, start: u64, table: u64, capacity: u64) -> result needs { native } {
+    let size = try task_scope_cells(capacity);
+    if !_task_valid(g) || !_own_valid(table) || start > sat_sub(4194304, size) {
+        err(22)
+    } else {
+        let end = wrap_add(start, size);
+        let group_end = _task_end(g, _task_get(g, 1));
+        let base = _own_base(table);
+        let limit = _own_end(table);
+        if (start < group_end && g < end) || (start < limit && base < end) ||
+           (g < limit && base < group_end) { err(22) } else {
+            if cell(start) != 0 { err(16) } else {
+                let task = try task_spawn(g, tag);
+                _task_set(start, 0, task);
+                _task_set(start, 1, tag);
+                _task_set(start, 2, table);
+                _task_set(start, 3, capacity);
+                _task_set(start, 4, 0);
+                _task_set(task & 4194303, 1, start | 9223372036854775808);
+                ok(task)
+            }
+        }
+    }
+}
+
+// Reserve stack space before acquiring. A failed acquisition leaves the
+// stack untouched and a successful one needs no further fallible work.
+fn _task_scope_space(g: u64, task: u64) -> result needs { native } {
+    let p = try _task_lookup(g, task);
+    let tag = _task_get(p, 1);
+    if _task_get(p, 2) >= 4 || tag <= 9223372036854775807 { err(16) } else {
+        let s = tag & 4194303;
+        if _task_get(s, 4) >= _task_get(s, 3) { err(11) } else { ok(s) }
+    }
+}
+
+fn _task_scope_push(s: u64, entry: u64) -> unit needs { native } {
+    let n = _task_get(s, 4);
+    _task_set(s, wrap_add(5, n), entry);
+    _task_set(s, 4, wrap_add(n, 1))
+}
+
+fn task_alloc(g: u64, task: u64, words: u64) -> result needs { native } {
+    let s = try _task_scope_space(g, task);
+    let owner = try own_alloc(_task_get(s, 2), words);
+    _task_scope_push(s, owner);
+    ok(owner)
+}
+
+fn task_borrow(g: u64, task: u64, owner: u64, exclusive: bool) -> result needs { native } {
+    let s = try _task_scope_space(g, task);
+    let table = _task_get(s, 2);
+    let loan = try if exclusive { own_borrow_mut(table, owner) } else { own_borrow(table, owner) };
+    _task_scope_push(s, loan | 9223372036854775808);
+    ok(loan)
+}
+
+// Keep busy owners for a retry. A stale handle (4) has already been
+// consumed outside the scope. Report the misuse once and never touch
+// its replacement. Successes are likewise skipped on every retry.
+fn _task_scope_release(table: u64, at: u64) -> result needs { native } {
+    let entry = cell(at);
+    if entry == 0 { ok(0) } else {
+        let released = if entry > 9223372036854775807 {
+            own_end(table, entry & 9223372036854775807)
+        } else { own_release(table, entry) };
+        match released {
+            ok(n) { _task_set(at, 0, 0) }
+            err(code) { if code == 4 { _task_set(at, 0, 0) } }
+        };
+        released
+    }
+}
+
+// Visit the whole stack in reverse order, even after an error. Detach
+// only after a clean pass. The task's state and payload never change.
+fn task_cleanup(g: u64, task: u64) -> result needs { native } {
+    let p = try _task_lookup(g, task);
+    if _task_get(p, 2) < 4 { err(115) } else {
+        let tag = _task_get(p, 1);
+        if tag <= 9223372036854775807 { ok(0) } else {
+            let s = tag & 4194303;
+            let table = _task_get(s, 2);
+            let count = _task_get(s, 4);
+            let status = fold i in range(count) with first = ok(0) {
+                let at = wrap_add(s, wrap_sub(wrap_add(count, 4), i));
+                let released = _task_scope_release(table, at);
+                match first { ok(n) { released } err(code) { err(code) } }
+            };
+            let clean = try status;
+            _task_set(p, 1, _task_get(s, 1));
+            _task_set(s, 0, 0);
+            ok(0)
+        }
+    }
+}
+
+// Visit all terminal tasks without changing completion order. One busy
+// owner must not prevent other tasks from giving back their resources.
+fn task_cleanup_all(g: u64) -> result needs { native } {
+    if !_task_valid(g) { err(22) } else {
+        fold i in range(_task_get(g, 1)) with first = ok(0) {
+            let p = _task_end(g, i);
+            if cell(p) != 0 && _task_get(p, 2) >= 4 {
+                let cleaned = task_cleanup(g, cell(p));
+                match first { ok(n) { cleaned } err(code) { err(code) } }
+            } else { first }
+        }
+    }
+}
+
+fn task_join_scoped(g: u64, task: u64) -> result needs { native } {
+    let cleaned = try task_cleanup(g, task);
+    task_join(g, task)
+}

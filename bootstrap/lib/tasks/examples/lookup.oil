@@ -1,0 +1,60 @@
+// Three lookups borrow the same two-word table. One waits beyond the
+// group's deadline and another requests an out-of-bounds index.
+fn checked(r: result) -> u64 needs { native } {
+    match r {
+        ok(n) { n }
+        err(code) { fault("unexpected driver error", code) }
+    }
+}
+
+fn lookup(g: u64, task: u64, table: u64, data: u64) -> result needs { native } {
+    let index = try task_tag(g, task);
+    let loan = try task_borrow(g, task, data, false);
+    own_get(table, loan, index)
+}
+
+fn poll(g: u64, table: u64, data: u64) -> unit needs { native } {
+    let due = checked(task_deadline(g));
+    let now = if due < 5 { due } else { 5 };
+    match task_next_until(g, now, 5) {
+        ok(task) {
+            let body = lookup(g, task, table, data);
+            let success = match body { ok(n) { true } err(code) { false } };
+            if success && checked(task_tag(g, task)) == 1 {
+                // Simulate a delayed response while holding the loan.
+                let delayed = checked(task_sleep_until(g, task, 10));
+            } else {
+                let finished = checked(task_finish(g, task, body));
+            }
+        }
+        err(code) {
+            // Expiry queued the delayed task. Return to the drain loop.
+            if code != 110 { let failed = fault("poll failed", code); }
+        }
+    }
+}
+
+fn main() -> unit needs { native, stdout } {
+    // Group at 0..30, three six-cell scopes at 32..49, table at 64..93.
+    let g = checked(task_group(0, 3));
+    let table = checked(own_new(64, checked(own_size(4, 2)), 4));
+    let data = checked(own_alloc(table, 2));
+    let a = checked(own_set(table, data, 0, 17));
+    let b = checked(own_set(table, data, 1, 31));
+    for i in range(3) {
+        let spawned = checked(task_spawn_scoped(g, i, 32 + i * 6, table, 1));
+    };
+    while checked(task_count(g)) != 0 {
+        let done = checked(task_completed(g));
+        if done == 0 { poll(g, table, data) } else {
+            let state = checked(task_state(g, done));
+            let payload = checked(task_join_scoped(g, done));
+            if state == 4 { write("value ") };
+            if state == 5 { write("error ") };
+            if state == 6 { write("cancelled ") };
+            print(payload)
+        }
+    };
+    // This would fail with error 6 if any loan were still outstanding.
+    let released = checked(own_release(table, data));
+}

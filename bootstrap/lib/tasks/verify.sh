@@ -10,18 +10,26 @@ d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
 host_seed="../../seeds/oil-$host"
 guest_seed="../../seeds/oil-$guest"
+scope=(../owned/table.oil ../owned/owner.oil scope.oil)
 
-# Verify that callers cannot drive the scheduler without granting native.
-printf '%s\n' 'fn main() -> unit { let g = task_group(0, 1); }' >"$d/bad.oil"
 reject_caller() {
-    local status=0
-    "$@" check --json tasks.oil "$d/bad.oil" >"$d/check" || status=$?
+    local expected=$1 status=0
+    shift
+    "$@" check --json tasks.oil "${scope[@]}" "$d/bad.oil" >"$d/check" || status=$?
     [[ $status == 2 ]]
-    grep -Fq '"code":"effect"' "$d/check"
+    grep -Fq "\"message\":\"$expected\"" "$d/check"
+    if [[ $expected == 'missing effect' ]]; then grep -Fq '"code":"effect"' "$d/check"; fi
     grep -Fq 'bad.oil"' "$d/check"
 }
-reject_caller "$host_seed"
-if [[ -n $emulator ]]; then reject_caller "$emulator" "$guest_seed"; fi
+check_contract() {
+    printf 'fn main() -> unit needs { %s } { let r = %s; }\n' "$1" "$2" >"$d/bad.oil"
+    reject_caller "$3" "$host_seed"
+    if [[ -n $emulator ]]; then reject_caller "$3" "$emulator" "$guest_seed"; fi
+}
+check_contract stdout 'task_group(0, 1)' 'missing effect'
+check_contract stdout 'task_next_until(0, 1, 2)' 'missing effect'
+check_contract stdout 'task_join_scoped(0, 1)' 'missing effect'
+check_contract native 'task_borrow(0, 1, 2, 0)' 'invalid arguments'
 
 build_program() {
     local target=$1 binary=$2
@@ -60,8 +68,12 @@ printf '%262145s' '' >"$d/oversize"
 
 for target in "$host" "$guest"; do
     suite="$d/suite-$target"
+    scoped="$d/scoped-$target"
+    lookup="$d/lookup-$target"
     scan="$d/first-zero-$target"
     build_program "$target" "$suite" tests/tasks.oil tests/replay.oil tests/main.oil
+    build_program "$target" "$scoped" "${scope[@]}" tests/tasks.oil tests/scope.oil
+    build_program "$target" "$lookup" "${scope[@]}" examples/lookup.oil
     build_program "$target" "$scan" examples/first-zero.oil
     runner=()
     if [[ $target == "$guest" ]]; then
@@ -73,6 +85,10 @@ for target in "$host" "$guest"; do
     fi
     "${runner[@]}" "$suite" >"$d/output"
     cmp /dev/null "$d/output"
+    "${runner[@]}" "$scoped" >"$d/output"
+    cmp /dev/null "$d/output"
+    "${runner[@]}" "$lookup" >"$d/output"
+    printf 'value 17\nerror 5\ncancelled 110\n' | cmp - "$d/output"
     check_scan 1 '' "$d/empty" "$d/text"
     check_scan 0 "$d/zero 0" "$d/one" "$d/zero"
     check_scan 0 "$d/edge 4095" "$d/next" "$d/edge" "$d/last"
@@ -86,5 +102,5 @@ for target in "$host" "$guest"; do
     printf 'expected 1 to 8 files, got 0\n' | cmp - "$d/diagnostic"
     check_scan 2 '' {1..9} 2>"$d/diagnostic"
     printf 'expected 1 to 8 files, got 9\n' | cmp - "$d/diagnostic"
-    echo "Verified task groups, replay and first-zero on $target"
+    echo "Verified task groups, scoped cleanup, replay and first-zero on $target"
 done

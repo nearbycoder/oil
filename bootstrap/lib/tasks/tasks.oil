@@ -1,6 +1,8 @@
 // Group header: marker, capacity, serial, unjoined count, last tick,
 // running slot, free list, then head/tail pairs for ready, timer, done.
 // Each slot: handle, caller tag, state, deadline or result, prev, next.
+// A tag with bit 63 set points to an optional resource scope. Its first
+// two cells are the owning task handle and the original caller tag.
 // Links are absolute cell indices. Zero is never a slot address.
 fn task_cells(capacity: u64) -> result {
     if capacity == 0 || capacity > 699048 { err(22) } else {
@@ -69,7 +71,12 @@ fn task_count(g: u64) -> result needs { native } {
 
 fn task_tag(g: u64, task: u64) -> result needs { native } {
     match _task_lookup(g, task) {
-        ok(p) { ok(_task_get(p, 1) & 9223372036854775807) }
+        ok(p) {
+            let tag = _task_get(p, 1);
+            if tag > 9223372036854775807 {
+                ok(_task_get(tag & 4194303, 1) & 9223372036854775807)
+            } else { ok(tag) }
+        }
         err(e) { err(e) }
     }
 }
@@ -126,26 +133,44 @@ fn _task_due(g: u64, now: u64) -> bool needs { native } {
     first != 0 && _task_get(first, 3) <= now
 }
 
-// Promote all due timers in expiry order, after already runnable tasks.
-// An idle poll also advances the clock. An invalid poll changes nothing.
-fn task_next(g: u64, now: u64) -> result needs { native } {
+// A rejected poll leaves the clock, queues and current turn untouched.
+fn _task_advance(g: u64, now: u64) -> result needs { native } {
     if !_task_valid(g) || now > 9223372036854775807 || now < _task_get(g, 4) {
         err(22)
     } else {
         if _task_get(g, 5) != 0 { err(16) } else {
             _task_set(g, 4, now);
-            while _task_due(g, now) {
-                let timer = _task_get(g, 9);
-                _task_remove(g, 9, timer);
-                _task_ready(g, timer)
-            };
-            let p = _task_get(g, 7);
-            if p == 0 { ok(0) } else {
-                _task_remove(g, 7, p);
-                _task_set(g, 5, p);
-                _task_set(p, 2, 2);
-                ok(cell(p) & 9223372036854775807)
-            }
+            ok(0)
+        }
+    }
+}
+
+// Promote all due timers in expiry order, after already runnable tasks.
+// An idle poll also advances the clock.
+fn task_next(g: u64, now: u64) -> result needs { native } {
+    let advanced = try _task_advance(g, now);
+    while _task_due(g, now) {
+        let timer = _task_get(g, 9);
+        _task_remove(g, 9, timer);
+        _task_ready(g, timer)
+    };
+    let p = _task_get(g, 7);
+    if p == 0 { ok(0) } else {
+        _task_remove(g, 7, p);
+        _task_set(g, 5, p);
+        _task_set(p, 2, 2);
+        ok(cell(p) & 9223372036854775807)
+    }
+}
+
+// The exclusive deadline wins even over ready work or a timer at the
+// same tick. Preserve earlier outcomes for the normal completion drain.
+fn task_next_until(g: u64, now: u64, deadline: u64) -> result needs { native } {
+    if deadline > 9223372036854775807 { err(22) } else {
+        if now < deadline { task_next(g, now) } else {
+            let advanced = try _task_advance(g, now);
+            let cancelled = try task_cancel_all(g, 110);
+            err(110)
         }
     }
 }
@@ -267,8 +292,8 @@ fn task_cancel_all(g: u64, reason: u64) -> result needs { native } {
     }
 }
 
-// Peek the oldest task waiting for cleanup. Any terminal task can be
-// joined directly. Joining consumes its payload and releases the slot.
+// Peek the oldest task waiting for cleanup. Joining a clean terminal
+// task consumes its payload and releases the slot.
 fn task_completed(g: u64) -> result needs { native } {
     if !_task_valid(g) { err(22) } else {
         let p = _task_get(g, 11);
@@ -277,18 +302,17 @@ fn task_completed(g: u64) -> result needs { native } {
 }
 
 fn task_join(g: u64, task: u64) -> result needs { native } {
-    match _task_lookup(g, task) {
-        ok(p) {
-            if _task_get(p, 2) < 4 { err(115) } else {
-                let payload = _task_get(p, 3);
-                _task_remove(g, 11, p);
-                _task_set(g, 3, wrap_sub(_task_get(g, 3), 1));
-                _task_set(p, 0, 0);
-                _task_set(p, 5, _task_get(g, 6));
-                _task_set(g, 6, p);
-                ok(payload & 9223372036854775807)
-            }
+    let p = try _task_lookup(g, task);
+    if _task_get(p, 2) < 4 { err(115) } else {
+        // The resource module restores the tag after cleanup.
+        if _task_get(p, 1) > 9223372036854775807 { err(16) } else {
+            let payload = _task_get(p, 3);
+            _task_remove(g, 11, p);
+            _task_set(g, 3, wrap_sub(_task_get(g, 3), 1));
+            _task_set(p, 0, 0);
+            _task_set(p, 5, _task_get(g, 6));
+            _task_set(g, 6, p);
+            ok(payload & 9223372036854775807)
         }
-        err(e) { err(e) }
     }
 }

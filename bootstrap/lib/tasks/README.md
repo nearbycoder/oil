@@ -9,7 +9,9 @@ A blocking call holds up the whole loop.
 
 For a streaming example, the [UTF-8 workers](../../examples/workers/)
 pair a task group with a bounded [channel](../channel/). Workers wake
-the reader when space becomes available.
+the reader when space becomes available. The [lookup example](examples/lookup.oil)
+uses [task scopes](#task-scopes-for-owned-storage) to release loans after
+success, a failed lookup and a timeout.
 
 ## Try a file search
 
@@ -45,8 +47,9 @@ error number.
 
 ## Storage and ownership
 
-All public calls return a bootstrap `result`. All arguments are `u64`
-except the `result` passed to `task_finish`. Only `task_cells` is pure.
+All public calls return a bootstrap `result`. Arguments are `u64` except
+the `result` passed to `task_finish` and the `bool` passed to `task_borrow`.
+The size planners `task_cells` and `task_scope_cells` are pure.
 All other calls require `needs { native }`. The caller controls any
 additional effects, including clock and I/O access.
 
@@ -82,8 +85,8 @@ Serial exhaustion rejects further spawns instead of wrapping.
 
 ## Drive the loop
 
-1. Drain completed tasks with `task_completed` and `task_join` as described
-   below. If `task_count(g)` is zero, every task has been joined.
+1. Drain completed tasks with `task_completed` and `task_join` or
+   `task_join_scoped`. If `task_count(g)` is zero, every task has been joined.
 2. Call `task_next(g, now)` with nondecreasing ticks. It appends all
    expired timers to the ready queue in deadline order, with ties in
    sleep order. It removes the oldest ready task and returns its handle.
@@ -103,7 +106,7 @@ own I/O wait. `task_wake(g, t)` moves a sleeping task to the back of the
 ready queue and returns `ok(1)`. A repeated wake of a ready task returns
 `ok(0)` without adding a duplicate.
 
-## Cancellation and cleanup
+## Cancellation, deadlines and joining
 
 `task_cancel(g, t, reason)` returns `ok(1)` on the first cancellation and
 `ok(0)` for any terminal task. Cancelling a running task ends its turn.
@@ -113,30 +116,99 @@ cancels all currently active tasks in ascending slot order and returns
 the number changed. Existing outcomes are preserved. New tasks may be
 spawned when slots are available.
 
+`task_next_until(g, now, deadline)` polls normally before the exclusive
+deadline. At or past that tick, a valid poll advances the clock, cancels
+all active tasks with reason 110 and returns `err(110)`. This takes
+precedence over ready work and timers due at the same tick. Zero expires
+immediately. Supply the deadline on every poll and cap any external wait
+at the earlier of the deadline and `task_deadline(g)`. Match the timeout
+and drain completions before leaving the loop. An unchecked early return
+here would skip cleanup.
+
 `task_completed(g)` peeks at the oldest terminal task, or returns
 `ok(0)` for an empty completion queue. Read its tag and state before
-joining. `task_join(g, t)` consumes any terminal task, returns
-`ok(payload)` for all three terminal states and releases its slot.
+joining. `task_join(g, t)` consumes a terminal task without a pending
+scope, returns `ok(payload)` for all three terminal states and releases
+its slot.
 The state distinguishes a success value, an application error and a
-cancellation reason even when their numeric values coincide. The
-application owns resource cleanup. Use the saved tag after a successful
-join to close a resource once. A second join fails with `err(116)`.
+cancellation reason even when their numeric values coincide. A second
+join fails with `err(116)`. For resources managed by the application,
+use the saved tag after a successful join to close a resource once.
+
+## Task scopes for owned storage
+
+Add [scope.oil](scope.oil) and the [owned storage](../owned/) table and
+owner modules to keep allocations and loans across turns. The driver
+explicitly calls cleanup or a scoped join. The compiler does no unwinding,
+and a trap or process exit can skip cleanup. File handles and other
+resources acquired outside these calls remain the caller's responsibility.
+
+Run this from the project root on Linux x64, substituting
+`oil-linux-arm64` on ARM64.
+
+```sh
+cd bootstrap/lib/tasks
+d=$(mktemp -d)
+../../seeds/oil-linux-x64 build tasks.oil ../owned/table.oil ../owned/owner.oil \
+    scope.oil examples/lookup.oil -o "$d/lookup"
+"$d/lookup"
+```
+
+The example prints `value 17`, `error 5` and `cancelled 110`, then releases
+the shared allocation. Each lookup borrowed it until that task's join.
+
+1. Create a table with `own_new`. Reserve `task_scope_cells(capacity)`
+   cells per live scope, or `5 + capacity` for 1–1023 handles. Both owners
+   and loans count. Each also consumes a descriptor in the table.
+2. Call `task_spawn_scoped(g, tag, start, table, capacity)`. The first cell
+   at `start` must be zero. Keep the entire span private through successful
+   cleanup. The library checks workspace bounds and overlap with the group
+   and table. The caller must keep different scopes and other storage
+   disjoint. Ordinary and scoped tasks can share a group.
+3. For an active scoped task, `task_alloc(g, t, words)` creates a raw owner.
+   `task_borrow(g, t, owner, exclusive)` takes a shared loan for `false` or
+   a mutable loan for `true`. The owner can belong to the caller. Use the
+   returned handles with the table's usual accessors. Failed acquisitions
+   leave the stack untouched. Keep the table live. Do not move or release
+   tracked owners, end tracked loans or reset the table before cleanup.
+4. Pass the step's result to `task_finish`, including any error returned by
+   `try` inside the step. On every terminal path, `task_join_scoped(g, t)`
+   attempts all releases in reverse acquisition order before joining.
+   It also works for ordinary tasks. Plain `task_join` returns `err(16)`
+   while a scope remains attached.
+
+To separate cleanup from joining, call `task_cleanup(g, t)` on a terminal
+task or `task_cleanup_all(g)` on all terminal tasks in ascending slot
+order. Both return `ok(0)` on success. Active tasks survive a group cleanup.
+Neither call consumes outcomes or changes completion order. Repeated
+cleanup before join is harmless.
+
+A cleanup error leaves the task queued with its original state and payload.
+Every entry still gets an attempt and the first error is returned.
+Successful releases never repeat. For `err(6)`, end the outstanding
+external loan and retry cleanup or scoped join. A handle consumed outside
+the scope gives `err(4)` once. Retrying skips that stale handle and leaves
+any replacement alone. See the [failure and retry tests](tests/scope.oil).
 
 ## Bounds and errors
 
-All ticks, tags and payloads fit 63 bits, including zero. Initialization
-and group cancellation take time linear in capacity. Timer insertion
+All ticks, tags and payloads fit 63 bits, including zero. Initialization,
+group cancellation and timeout take time linear in capacity. Timer insertion
 scans backward through later deadlines. Increasing deadlines append in
 constant time. Polling takes constant time plus the number of timers
-promoted. All other operations take constant time.
+promoted. Other base operations take constant time. Scoped acquisitions
+add constant work to the underlying [owned operations](../owned/).
+Cleanup scans the recorded handles once, plus the group slots for
+`task_cleanup_all`. Acquisition and cleanup propagate owned errors.
 
 | Error | Meaning |
 |---|---|
-| 11 | Group full on spawn, or no next poll deadline |
-| 16 | Reopening an occupied group, polling or querying a deadline during a turn, or an incompatible task state |
-| 22 | Invalid group or dimensions, tick outside the allowed range, or clock moving backward |
+| 11 | Group or scope full, or no next poll deadline |
+| 16 | Occupied group or scope, polling or querying a deadline during a turn, pending scope on plain join, or incompatible task state |
+| 22 | Invalid group, scope layout, table at spawn, dimensions or tick, or clock moving backward |
 | 75 | Oversized tag or reason, or exhausted serial |
-| 115 | Join attempted before completion |
+| 110 | Poll reached the supplied deadline and cancelled active tasks |
+| 115 | Join or individual cleanup attempted before completion |
 | 116 | Unknown, foreign or already joined task |
 
 ## Verification
@@ -146,7 +218,8 @@ both Linux targets and runs the host. Set `QEMU_AARCH64` on x64 or
 `QEMU_X86_64` on ARM64 to an absolute emulator path to execute both
 seeds and both targets and compare the two builds for each target.
 
-The suite checks capability diagnostics, storage limits, stale handles,
-fairness, timer ties, failed and cancelled tasks, and scanner output and
-exit status. A [20,000-turn replay](tests/replay.oil) also compares the
+The suite checks capability and type diagnostics, storage limits, stale
+handles, fairness, timer ties, failed and cancelled tasks, scoped release
+and retries, deadline ties and both examples' output and exit status.
+A [20,000-turn replay](tests/replay.oil) also compares the
 scheduler with an independent linear scan of a reference calendar.
