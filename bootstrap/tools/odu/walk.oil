@@ -1039,16 +1039,26 @@ fn du_finish(amount: u64, path_len: u64, directory: bool, source: u64) -> unit n
     }
 }
 
-fn du_push(path: bytes, path_len: u64, amount: u64) -> unit needs { native, fs, stdout, stderr } {
+// Traversal uses a reusable NUL-terminated path. Only exceptional
+// paths allocate immutable strings for the diagnostic stream.
+fn du_path_problem(text: bytes, size: u64) -> unit needs { native, stderr } {
+    if size < bytes_remaining() {
+        du_problem(text, bytes_from_cells(65536, size))
+    } else {
+        du_warn(text)
+    }
+}
+
+fn du_push(path_len: u64, amount: u64) -> unit needs { native, fs, stdout, stderr } {
     let parent = cell(22);
     let frame = if parent == 0 { cell(28) } else { du_get(parent, 2) };
     let start = wrap_add(frame, if cell(64) == 0 { 7 } else { 9 });
     let limit = if cell(4) == 0 { 1194296 } else { 4194304 };
     if start > limit {
-        du_problem("directory workspace exhausted at ", path);
+        du_path_problem("directory workspace exhausted at ", path_len);
         du_finish(amount, path_len, true, cell(64))
     } else {
-        match dir_read(path, start, wrap_sub(limit, start)) {
+        match dir_read_at(65536, start, wrap_sub(limit, start)) {
             ok(n) {
                 odu_store(frame, parent);
                 odu_store(wrap_add(frame, 1), start);
@@ -1065,7 +1075,7 @@ fn du_push(path: bytes, path_len: u64, amount: u64) -> unit needs { native, fs, 
                 odu_store(23, wrap_add(cell(23), 1))
             }
             err(code) {
-                du_problem(if code == 27 { "directory workspace exhausted at " } else { "cannot read directory " }, path);
+                du_path_problem(if code == 27 { "directory workspace exhausted at " } else { "cannot read directory " }, path_len);
                 du_finish(amount, path_len, true, cell(64))
             }
         }
@@ -1229,9 +1239,10 @@ fn du_excluded(path_len: u64) -> bool needs { native } {
     cell(58) != 0
 }
 
-fn du_visit(path: bytes, path_len: u64) -> unit needs { native, fs, stdout, stderr } {
+fn du_visit(path_len: u64) -> unit needs { native, fs, stdout, stderr } {
     let follow = cell(5) == 2 || (cell(5) == 1 && cell(22) == 0);
-    match file_info(path, 32, follow) {
+    let terminated = put_cell(wrap_add(65536, path_len), 0);
+    match file_info_at(65536, 32, follow) {
         ok(done) {
             let kind = cell(32) & 61440;
             let directory = kind == 16384;
@@ -1247,14 +1258,14 @@ fn du_visit(path: bytes, path_len: u64) -> unit needs { native, fs, stdout, stde
                         if cell(64) != 0 { du_latest(65, cell(64)) }
                     };
                     if directory {
-                        du_push(path, path_len, amount)
+                        du_push(path_len, amount)
                     } else {
                         du_finish(amount, path_len, false, cell(64))
                     }
                 }
             }
         }
-        err(code) { du_problem("cannot access ", path) }
+        err(code) { du_path_problem("cannot access ", path_len) }
     }
 }
 
@@ -1290,44 +1301,40 @@ fn du_child(frame: u64, p: u64, length: u64) -> unit needs { native, fs, stdout,
     if size > 4095 {
         du_warn("path exceeds 4095 bytes")
     } else {
-        if size >= bytes_remaining() {
-            du_flush();
-            du_warn("path snapshot space exhausted");
-            process_exit(1)
-        };
-        if cell(26) == 74096 || !du_excluded(size) {
-            du_visit(bytes_from_cells(65536, size), size)
+        if cell(26) == 74096 || !du_excluded(size) { du_visit(size) }
+    }
+}
+
+// The first n path cells have been filled by the argument or list
+// reader. The whole walk reuses them, including after a directory pop.
+fn du_walk(n: u64) -> unit needs { native, fs, stdout, stderr } {
+    odu_store(25, n);
+    while cell(25) > 2 && cell(wrap_add(65535, cell(25))) == 47 && cell(wrap_add(65534, cell(25))) == 47 {
+        odu_store(25, wrap_sub(cell(25), 1))
+    };
+    let length = cell(25);
+    if cell(26) == 74096 || !du_excluded(length) { du_visit(length) };
+    while cell(22) != 0 {
+        let frame = cell(22);
+        let next = cell(wrap_add(frame, 1));
+        let path_len = cell(wrap_add(frame, 3));
+        if next == cell(wrap_add(frame, 2)) {
+            odu_store(22, cell(frame));
+            odu_store(23, wrap_sub(cell(23), 1));
+            du_finish(du_get(frame, 4), path_len, true, wrap_add(frame, 7))
+        } else {
+            du_child(frame, next, path_len)
         }
     }
 }
 
-fn du_walk(root: bytes, n: u64, buffered: bool) -> unit needs { native, fs, stdout, stderr } {
+fn du_operand(root: bytes) -> unit needs { native, fs, stdout, stderr } {
+    let n = len(root);
     if n == 0 || n > 4095 {
         du_problem("invalid path ", root)
     } else {
-        if !buffered {
-            for i in range(n) {
-                odu_store(wrap_add(65536, i), byte_or(root, i, 0))
-            }
-        };
-        odu_store(25, n);
-        while cell(25) > 2 && cell(wrap_add(65535, cell(25))) == 47 && cell(wrap_add(65534, cell(25))) == 47 {
-            odu_store(25, wrap_sub(cell(25), 1))
-        };
-        let length = cell(25);
-        if cell(26) == 74096 || !du_excluded(length) { du_visit(root, length) };
-        while cell(22) != 0 {
-            let frame = cell(22);
-            let next = cell(wrap_add(frame, 1));
-            let path_len = cell(wrap_add(frame, 3));
-            if next == cell(wrap_add(frame, 2)) {
-                odu_store(22, cell(frame));
-                odu_store(23, wrap_sub(cell(23), 1));
-                du_finish(du_get(frame, 4), path_len, true, wrap_add(frame, 7))
-            } else {
-                du_child(frame, next, path_len)
-            }
-        }
+        for i in range(n) { odu_store(wrap_add(65536, i), byte_or(root, i, 0)) };
+        du_walk(n)
     }
 }
 
@@ -1339,12 +1346,7 @@ fn du_list_name(from_stdin: bool) -> unit needs { native, fs, stdout, stderr } {
     if n == 0 || n > 4095 || (from_stdin && n == 1 && cell(65536) == 45) {
         du_warn("invalid name in --files0-from")
     } else {
-        if n >= bytes_remaining() {
-            du_flush();
-            du_warn("path snapshot space exhausted");
-            process_exit(1)
-        };
-        du_walk(bytes_from_cells(65536, n), n, true)
+        du_walk(n)
     };
     odu_store(31, 0)
 }
@@ -1423,12 +1425,12 @@ fn main() -> unit needs { native, fs, args, stdout, stderr, stdin, env } {
         du_list()
     } else {
         if cell(19) == 0 {
-            du_walk(".", 1, false)
+            du_operand(".")
         } else {
             for i in range(cell(19)) {
                 let pair = cell(wrap_add(32768, i / 2));
                 let path = arg(if i % 2 == 0 { pair & 4294967295 } else { pair / 4294967296 });
-                du_walk(path, len(path), false)
+                du_operand(path)
             }
         }
     };

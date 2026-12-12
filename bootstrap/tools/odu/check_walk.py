@@ -174,6 +174,10 @@ def lists(root):
         compare(root, "-bc", "--files0-from=list")
         compare(root, "-bc", "--files0-from=-", stdin=data)
 
+    # Repeated roots and descendants may exceed the entire immutable
+    # string arena in aggregate. These are streamed from workspace cells.
+    compare(root, "-bc", "--files0-from=-", stdin=(long_name + b"\0") * 2200)
+
 
 def lab_cases():
     sys.path.insert(0, str(REPO / "bench"))
@@ -314,6 +318,11 @@ def limits(root):
     for n in [1, 2, 3, 4, 7, 8, 9, 250, 251, 252, 253, 254, 255]:
         (names / ("u" * n)).write_bytes(b"x" * n)
     (names / "linked").hardlink_to(names / "uu")
+    (root / "tail").mkdir()
+    # A single 3,800-byte root contributes over 8 MiB of child names.
+    for i in range(2250):
+        (root / "tail" / f"f{i}").touch()
+    compare(root, "-sbl", "./" * 1900 + "tail")
     for flags in ("-ab", "-sbl", "-skl", "-sb", "-s", "-bS"):
         compare(root, flags, "names")
 

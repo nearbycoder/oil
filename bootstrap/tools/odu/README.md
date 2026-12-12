@@ -32,8 +32,9 @@ Rows use a 64 KiB packed output buffer. A failed flush stops the walk
 and reports an output error with status 1.
 
 This is a bounded subset of the [host-backed command](../../../tools/odu).
-The path limit is 4,095 bytes. Every child pathname uses its length plus
-one byte of the process's 8 MiB immutable string arena. At most 65,536
+The path limit is 4,095 bytes. `file_info_at` and `dir_read_at` share a
+reusable workspace path. Successful visits consume no immutable strings,
+so the cumulative length of visited paths is unrestricted. At most 65,536
 command-line operands and one million remembered inode pairs fit. The
 listing buffers for all active directories and seven-cell stack frames
 share 1,120,200 cells, or 4,120,208 with `-l`. Timestamp tracking adds
@@ -55,9 +56,8 @@ rows while totals still include the measured descendants.
 `--files0-from=FILE` reads NUL-separated names, including an unterminated
 final name. `--exclude=PATTERN` and `-X FILE` skip matching path components
 before charging an inode. Exclusion files contain one pattern per line.
-Pass `-` for stdin. Operand lists stream through a 128 KiB buffer. Each
-listed path uses one immutable snapshot, subject to the arena bound above.
-Oversized names produce a diagnostic and the walk continues with the next
+Pass `-` for stdin. Operand lists stream through a 128 KiB input buffer
+and share the reusable path. Oversized names produce a diagnostic and the walk continues with the next
 name. Exclusions share the listing workspace. Patterns support literal
 bytes, `*`, `?`, backslash escaping, bracket sets, ranges and POSIX classes
 in the C locale.
@@ -156,13 +156,15 @@ linear in capacity.
 ## Verification
 
 Run `bootstrap/tools/odu/verify.sh` from the repository root. The CLI
-needs [Oil 2c1d73d](https://github.com/nearbycoder/oil/tree/2c1d73d/bootstrap)
-or newer for buffered reads. The [CLI tests](check_cli.py) use Python 3.11+
+needs [Oil b4b6433](https://github.com/nearbycoder/oil/tree/b4b6433/bootstrap)
+or newer for workspace path access. The [CLI tests](check_cli.py) use Python 3.11+
 and GNU du to check shuffled records, wide totals, input failures, hard
 links, a symlink and a sparse file larger than 5 GiB.
 The [walker tests](check_walk.py) also compare output bytes and exit status
 on real directories with nested symlink cycles, FIFOs, non-UTF-8 names,
-hard links, failure paths and 128 levels of nesting. They include all
+hard links, failure paths and 128 levels of nesting. Two cases exceed
+8 MiB of cumulative path bytes using streamed operands and children under
+a 3,800-byte root. They include all
 [30 general disk usage cases](../../../tests/cases/odu-sizes.json)
 and [80 edge cases](../../../tests/cases/odu-edge.json).
 The [zone parser tests](check_zone.py) use synthetic tables based on
