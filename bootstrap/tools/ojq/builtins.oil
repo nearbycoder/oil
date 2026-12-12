@@ -209,6 +209,62 @@ fn jb_trim(text: u64, left: bool, right: bool) -> u64 needs { native } {
     j_scalar(4, jb_slice(text, start, wrap_sub(cell(12123), start)))
 }
 
+// A prefix table lets literal separators overlap without rescanning text.
+fn jb_extend(pattern: u64, table: u64, count: u64, c: u64) -> u64 needs { native } {
+    j_set(12121, count);
+    while cell(12121) > 0 && jb_at(pattern, cell(12121)) != c {
+        j_set(12121, j_get(table, wrap_sub(cell(12121), 1)))
+    };
+    if jb_at(pattern, cell(12121)) == c { wrap_add(cell(12121), 1) } else { 0 }
+}
+
+fn jb_prefix(pattern: u64) -> u64 needs { native } {
+    let table = j_alloc(cell(pattern));
+    j_set(table, 0);
+    for i in range(wrap_sub(cell(pattern), 1)) {
+        let n = wrap_add(i, 1);
+        j_put(table, n, jb_extend(pattern, table, j_get(table, i), jb_at(pattern, n)))
+    };
+    table
+}
+
+fn jb_piece(array: u64, text: u64, begin: u64, end: u64) -> unit needs { native } {
+    j_attach(array, 0, j_scalar(4, jb_slice(text, begin, wrap_sub(end, begin))))
+}
+
+fn jb_split(text: u64, pattern: u64) -> u64 needs { native } {
+    let array = j_empty(5);
+    let size = cell(text);
+    let width = cell(pattern);
+    if width == 0 {
+        j_set(12122, 0);
+        while cell(12122) < size {
+            let at = cell(12122);
+            let next = wrap_add(at, jb_width(jb_at(text, at)));
+            jb_piece(array, text, at, next);
+            j_set(12122, next)
+        }
+    } else {
+        if size != 0 {
+            j_set(12122, 0);
+            if width <= size {
+                let table = jb_prefix(pattern);
+                let trailing = fold i in range(size) with n = 0 {
+                    let matched = jb_extend(pattern, table, n, jb_at(text, i));
+                    if matched == width {
+                        let end = wrap_add(i, 1);
+                        jb_piece(array, text, cell(12122), wrap_sub(end, width));
+                        j_set(12122, end);
+                        0
+                    } else { matched }
+                };
+            };
+            jb_piece(array, text, cell(12122), size)
+        }
+    };
+    array
+}
+
 fn j_builtin(name: u64, input: u64, first: u64, second: u64) -> u64 needs { native, stdin, stdout } {
     j_set(12120, 0);
     if first == 0 && second == 0 {
@@ -245,6 +301,9 @@ fn j_builtin(name: u64, input: u64, first: u64, second: u64) -> u64 needs { nati
         if j_is(name, "trim") || j_is(name, "ltrim") || j_is(name, "rtrim") {
             j_set(12120, jb_trim(j_get(input, 1), !j_is(name, "rtrim"), !j_is(name, "ltrim")))
         }
+    };
+    if first != 0 && second == 0 && cell(input) == 4 && cell(first) == 4 && j_is(name, "split") {
+        j_set(12120, jb_split(j_get(input, 1), j_get(first, 1)))
     };
     cell(12120)
 }

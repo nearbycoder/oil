@@ -64,6 +64,8 @@ def cases():
              8287, 12288, 8203, 65279]
     for name in ("trim", "ltrim", "rtrim"):
         yield name, [[chr(c) + "  🪔  " + chr(c)] for c in space] + [[""], [" \t\n "], [False]]
+    yield "split", [[s, sep] for s in strings + ["aaa", "aaaaa", ",a,,b,", "ababcabab", ",,"]
+                    for sep in ("", "aa", ",", "ab", "abab", "\x00", "🪔")]
 
 def run(command, data):
     result = subprocess.run(command, input=data, capture_output=True, timeout=40)
