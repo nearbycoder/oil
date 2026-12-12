@@ -32,6 +32,9 @@ pub fn describe() -> Value {
             "An option<bytes> fold requires range() or bytes(). Options stay inside Oil functions and cannot be exported or used with try.",
             "eval reads and writes options as none or some(value). For bytes, eval uses a JSON string or a JSON byte array for non-UTF-8 data.",
             "u8, u16 and u32 are checked u64 ranges. Parameters, returns, let bindings and record fields may narrow them further, as in u8[1..=255].",
+            "Declare const WORD: u64 = 4; before functions. Initializers and unsigned range bounds accept earlier constants, decimal literals, parentheses and | ^ & + - * / %. Every intermediate must fit u64. A constant read has its exact value.",
+            "The module limit is 2048 constants. An expression permits 512 pending operators and open parentheses combined. Check reports give constant values as decimal strings.",
+            "Direct comparisons such as if row.count > 0 or if LIMIT > row.count refine that local's field inside the branch.",
             "record Point(x: u64, y: u64); accepts Point(1, 2) or Point(y: 2, x: 1). Point(y: 2, ..p) copies all other fields from a Point. Evaluate each labeled override once in written order, then the final base once.",
             "enum Choice { Count(u64), Ready(bool) } declares a nominal type with one u64 or bool per variant",
             "match Choice.Count(42) { Choice.Count(n) if n != 0 { 84 / n } _ { 0 } } evaluates the subject once and tests the selected variant's bool guards in order until one succeeds. Each variant needs an unguarded arm unless a final _ { ... } covers the remaining cases.",
@@ -64,6 +67,12 @@ pub fn report(src: &str, cache: &mut check::Cache, summary: bool) -> Value {
                     .map(|(name, t)| json!({"name":name,"type":fs.type_name(*t)}))
                     .collect::<Vec<_>>()
             };
+            // Preserve all 64 bits through JSON.parse in the Wasm client.
+            let constants = fs
+                .constants
+                .iter()
+                .map(|c| json!({"name":c.name,"byte":c.at,"type":c.ty.to_string(),"value":c.value.to_string()}))
+                .collect::<Vec<_>>();
             let records = fs
                 .records
                 .iter()
@@ -87,7 +96,7 @@ pub fn report(src: &str, cache: &mut check::Cache, summary: bool) -> Value {
                     "hash":checked.hashes[&f.name].to_hex().as_str()})
                 })
                 .collect::<Vec<_>>();
-            json!({"schema":"oil.check.v1","ok":true,"reused":checked.reused,"records":records,
+            json!({"schema":"oil.check.v1","ok":true,"reused":checked.reused,"constants":constants,"records":records,
                 "enums":enums,"definitions":defs,"diagnostics":[]})
         }
         Err(err) => {

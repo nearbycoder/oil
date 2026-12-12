@@ -68,19 +68,11 @@ impl Builtin {
     }
 }
 fn builtin(s: &str) -> bool {
-    matches!(
-        s,
-        "at" | "print"
-            | "some"
-            | "none"
-            | "write"
-            | "lines"
-            | "json_lines"
-            | "walk"
-            | "range"
-            | "bytes"
-            | "http_serve"
-    ) || BUILTINS.iter().any(|b| s == b.name)
+    matches!(s, "lines" | "json_lines" | "walk" | "range" | "bytes") || callable_builtin(s)
+}
+pub(crate) fn callable_builtin(s: &str) -> bool {
+    matches!(s, "at" | "print" | "some" | "none" | "write" | "http_serve")
+        || BUILTINS.iter().any(|b| s == b.name)
 }
 pub type Cache = std::collections::HashSet<blake3::Hash>;
 pub struct Checked {
@@ -197,7 +189,10 @@ fn visit<'a>(
     if cache.contains(&key) {
         checked.reused += 1
     } else {
-        let mut env = Env::default();
+        let mut env = Env {
+            records: &module.records,
+            ..Env::default()
+        };
         for (name, ty) in &f.params {
             env.bind(name, ty.expanded(), f.at)?
         }
@@ -210,7 +205,7 @@ fn visit<'a>(
         };
         if !f.external {
             let result = ctx.infer_as(&f.body, &env, Some(f.ret))?;
-            ctx.expect(result, f.ret, f.body.at)?;
+            ctx.expect(result, f.ret, f.at)?;
         }
     }
     visiting.remove(f.name.as_str());
@@ -219,13 +214,16 @@ fn visit<'a>(
 }
 
 #[derive(Clone, Default)]
-struct Env {
+struct Env<'a> {
     vars: BTreeMap<String, Type>,
+    records: &'a [crate::syntax::Record],
+    // Facts belong to one immutable local, never to its nominal type.
+    fields: BTreeMap<(String, String), Type>,
     bounds: BTreeSet<(String, String)>,
     reading: bool,
     ge: BTreeSet<(String, String)>,
 }
-impl Env {
+impl Env<'_> {
     fn bind(&mut self, name: &str, ty: Type, at: usize) -> Result<()> {
         if self.vars.insert(name.to_string(), ty).is_some() {
             return Err(Error::new(
@@ -235,6 +233,13 @@ impl Env {
             ));
         }
         Ok(())
+    }
+    fn field(&self, id: usize, name: &str) -> Option<Type> {
+        self.records[id]
+            .fields
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, ty)| ty.expanded())
     }
     // Facts are scoped to a dominated branch. Variables never change, and a
     // fold's accumulator is deliberately widened before checking its body.
@@ -263,7 +268,7 @@ impl Env {
         };
         // Normalize reversed comparisons. These facts refer only to immutable
         // bindings, and shadowing is rejected for the whole branch.
-        let (op, l, r) = if !matches!(l.kind, Kind::Var(_)) {
+        let (op, l, r) = if !matches!(l.kind, Kind::Var(_) | Kind::Field(..)) {
             let opposite = match op {
                 "<" => ">",
                 ">" => "<",
@@ -275,6 +280,26 @@ impl Env {
         } else {
             (op, l, r)
         };
+        if let Kind::Num(n) = r.kind {
+            match &l.kind {
+                Kind::Var(name) => {
+                    if let Some(ty) = self.vars.get_mut(name) {
+                        narrow(ty, op, n);
+                    }
+                }
+                Kind::Field(obj, key) => {
+                    if let Kind::Var(name) = &obj.kind
+                        && let Some(Record(id)) = self.vars.get(name)
+                        && let Some(ty) = self.field(*id, key)
+                    {
+                        let field = self.fields.entry((name.clone(), key.clone())).or_insert(ty);
+                        narrow(field, op, n);
+                    }
+                }
+                _ => {}
+            }
+            return;
+        }
         let (Kind::Var(name), rhs) = (&l.kind, &r.kind) else {
             return;
         };
@@ -292,23 +317,22 @@ impl Env {
                 self.ge.insert((other.clone(), name.clone()));
             }
         }
-        let Kind::Num(n) = rhs else { return };
-        if let Some(Num(lo, hi)) = self.vars.get_mut(name) {
-            let (a, b) = match op {
-                "<" => (*lo, (*hi).min(n.saturating_sub(1))),
-                "<=" => (*lo, (*hi).min(*n)),
-                ">" => ((*lo).max(n.saturating_add(1)), *hi),
-                ">=" => ((*lo).max(*n), *hi),
-                "==" => (*n, *n),
-                "!=" if *lo == *n => (lo.saturating_add(1), *hi),
-                "!=" if *hi == *n => (*lo, hi.saturating_sub(1)),
-                _ => return,
-            };
-            if a <= b {
-                *lo = a;
-                *hi = b
-            }
-        }
+    }
+}
+
+// An impossible arm retains the incoming interval. An inequality can
+// remove an endpoint, but cannot represent a hole inside an interval.
+fn narrow(ty: &mut Type, op: &str, n: u64) {
+    let Num(lo, hi) = *ty else { return };
+    *ty = match op {
+        "<" if lo < n => Num(lo, hi.min(n - 1)),
+        "<=" if lo <= n => Num(lo, hi.min(n)),
+        ">" if n < hi => Num(lo.max(n + 1), hi),
+        ">=" if n <= hi => Num(lo.max(n), hi),
+        "==" if (lo..=hi).contains(&n) => Num(n, n),
+        "!=" if lo == n && lo < hi => Num(lo + 1, hi),
+        "!=" if hi == n && lo < hi => Num(lo, hi - 1),
+        _ => return,
     }
 }
 
@@ -464,11 +488,13 @@ impl Context<'_> {
                 let Record(id) = self.infer(obj, env)? else {
                     return Err(Error::new(at, "E023", "field access requires a record"));
                 };
-                self.module.records[id]
-                    .fields
-                    .iter()
-                    .find(|(n, _)| n == key)
-                    .map(|(_, t)| t.expanded())
+                if !env.fields.is_empty()
+                    && let Kind::Var(name) = &obj.kind
+                    && let Some(ty) = env.fields.get(&(name.clone(), key.clone()))
+                {
+                    return Ok(*ty);
+                }
+                env.field(id, key)
                     .ok_or_else(|| Error::new(at, "E023", format!("unknown field '{key}'")))
             }
             Kind::Unit => Ok(Unit),
@@ -628,9 +654,15 @@ impl Context<'_> {
                             .hint("Guard the divisor with 'if d != 0'."));
                     }
                     "/" => Num(x / v, y / u),
+                    "%" if y < u => a,
                     "%" => Num(0, y.min(v - 1)),
                     "&" => Num(0, y.min(v)),
-                    "|" | "^" => U64,
+                    "|" | "^" => {
+                        // Neither operation sets bits above both operands.
+                        // OR also retains every set bit in each operand.
+                        let high = u64::MAX.checked_shr((y | v).leading_zeros()).unwrap_or(0);
+                        Num(if op == "|" { x.max(u) } else { 0 }, high)
+                    }
                     _ => Bool,
                 })
             }

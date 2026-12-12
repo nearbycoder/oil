@@ -315,7 +315,7 @@ fn cli() -> io::Result<u8> {
                     Err(e) => json!({"schema":"oil.check.v1","ok":false,
                         "diagnostics":[diagnostic(&project.source,&e)]}),
                 };
-                for section in ["definitions", "diagnostics"] {
+                for section in ["constants", "definitions", "diagnostics"] {
                     if let Some(list) = report.get_mut(section).and_then(Value::as_array_mut) {
                         for item in list {
                             let (path, text, at) =

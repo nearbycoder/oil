@@ -1,4 +1,6 @@
-use std::collections::BTreeSet;
+mod constants;
+
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,7 +118,14 @@ pub struct EnumDef {
     pub name: String,
     pub variants: Vec<(String, Type)>,
 }
+pub struct Constant {
+    pub at: usize,
+    pub name: String,
+    pub ty: Type,
+    pub value: u64,
+}
 pub struct Module {
+    pub constants: Vec<Constant>,
     pub records: Vec<Record>,
     pub enums: Vec<EnumDef>,
     pub functions: Vec<Function>,
@@ -338,7 +347,10 @@ const KEYWORDS: &[&str] = &[
     "true", "false", "needs", "extern",
 ];
 fn ident(t: &str) -> bool {
-    t.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') && !KEYWORDS.contains(&t)
+    word(t) && !KEYWORDS.contains(&t)
+}
+fn word(t: &str) -> bool {
+    t.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
 }
 pub fn prec(op: &str) -> u8 {
     match op {
@@ -365,32 +377,37 @@ pub fn parse(src: &str) -> Result<Module> {
         i: 0,
         depth: 0,
         bound_jumps: vec![],
+        constants: BTreeMap::new(),
         records: vec![],
         enums: vec![],
         schema: blake3::Hasher::new(),
         calls: BTreeSet::new(),
     };
-    while matches!(p.t(), "record" | "enum") {
+    let mut constants = vec![];
+    while matches!(p.t(), "record" | "enum" | "const") {
         let declaration = p.t();
         p.i += 1;
         let start = p.i;
-        let at = p.at();
-        let name = p.name()?;
-        if !name.as_bytes()[0].is_ascii_uppercase()
-            || p.records.iter().any(|r| r.name == name)
-            || p.enums.iter().any(|e| e.name == name)
-        {
-            return Err(Error::new(
-                at,
-                "E002",
-                format!("expected a unique {declaration} name starting with a capital letter"),
-            ));
-        }
-        if declaration == "enum" {
-            p.enum_def(name)?;
+        if declaration == "const" {
+            constants.push(p.constant()?);
         } else {
-            p.record(name)?;
+            let at = p.at();
+            let name = p.declaration_name()?;
+            if !name.as_bytes()[0].is_ascii_uppercase() || p.nominal(&name) {
+                return Err(Error::new(
+                    at,
+                    "E002",
+                    format!("expected a unique {declaration} name starting with a capital letter"),
+                ));
+            }
+            if declaration == "enum" {
+                p.enum_def(name)?;
+            } else {
+                p.record(name)?;
+            }
         }
+        // A constant can affect any body or signature, including via a
+        // different constant or a record field. Hash the complete prefix.
         for t in &p.ts[start..p.i] {
             p.schema.update(t.text.as_bytes());
             p.schema.update(&[0]);
@@ -398,18 +415,23 @@ pub fn parse(src: &str) -> Result<Module> {
     }
     let mut functions = vec![];
     while p.t() != "" {
+        if p.t() == "const" {
+            return Err(p.err("constants must precede functions"));
+        }
         functions.push(p.function()?);
     }
     if functions.is_empty() {
         return Err(p.err("expected at least one function"));
     }
     Ok(Module {
+        constants,
         functions,
         records: p.records,
         enums: p.enums,
     })
 }
 struct Parser<'a> {
+    constants: BTreeMap<&'a str, u64>,
     records: Vec<Record>,
     enums: Vec<EnumDef>,
     schema: blake3::Hasher,
@@ -457,11 +479,23 @@ impl<'a> Parser<'a> {
         self.i += 1;
         Ok(s.to_string())
     }
+    fn nominal(&self, name: &str) -> bool {
+        self.records.iter().any(|r| r.name == name) || self.enums.iter().any(|e| e.name == name)
+    }
+    fn declaration_name(&mut self) -> Result<String> {
+        if self.constants.contains_key(self.t()) {
+            return Err(Error::new(self.at(), "E010", "duplicate constant"));
+        }
+        self.name()
+    }
+    fn binding(&mut self) -> Result<String> {
+        if self.constants.contains_key(self.t()) {
+            return Err(Error::new(self.at(), "E010", "shadowed binding"));
+        }
+        self.name()
+    }
     fn num(&mut self) -> Result<u64> {
-        let n = self
-            .t()
-            .parse()
-            .map_err(|_| self.err("expected an unsigned 64-bit integer"))?;
+        let n = self.t().parse().map_err(|_| self.err("integer overflow"))?;
         self.i += 1;
         Ok(n)
     }
@@ -533,7 +567,7 @@ impl<'a> Parser<'a> {
     }
     fn endpoint(&mut self, limit: u64) -> Result<u64> {
         let at = self.at();
-        let value = self.num()?;
+        let value = self.constant_expression(true)?;
         if value > limit {
             return Err(Error::new(at, "E002", "integer bound exceeds type"));
         }
@@ -614,11 +648,11 @@ impl<'a> Parser<'a> {
         let external = !export && self.eat("extern");
         self.need("fn")?;
         let at = self.at();
-        let name = self.name()?;
+        let name = self.declaration_name()?;
         self.need("(")?;
         let mut params = vec![];
         while !self.eat(")") {
-            let n = self.name()?;
+            let n = self.binding()?;
             self.need(":")?;
             params.push((n, self.ty()?));
             if !self.eat(",") {
@@ -698,9 +732,10 @@ impl<'a> Parser<'a> {
             }
             let mut annotation = None;
             let name = if self.eat("let") {
-                let n = self.name()?;
+                let at = self.at();
+                let n = self.binding()?;
                 if self.eat(":") {
-                    annotation = Some(self.ty()?);
+                    annotation = Some((at, self.ty()?));
                 }
                 self.need("=")?;
                 Some(n)
@@ -762,9 +797,9 @@ impl<'a> Parser<'a> {
             } else {
                 self.expr(1)?
             };
-            if let Some(ty) = annotation {
+            if let Some((at, ty)) = annotation {
                 e = Expr {
-                    at: e.at,
+                    at,
                     kind: Kind::Ascribe(ty, Box::new(e)),
                 };
             }
@@ -893,7 +928,7 @@ impl<'a> Parser<'a> {
     }
     fn match_binding(&mut self) -> Result<String> {
         self.need("(")?;
-        let binding = self.name()?;
+        let binding = self.binding()?;
         self.need(")")?;
         Ok(binding)
     }
@@ -1042,9 +1077,20 @@ impl<'a> Parser<'a> {
                 self.need(")")?;
                 e.kind
             }
+            // A constant has the same exact interval and representation
+            // as a literal throughout checking, evaluation and emission.
+            s if let Some(&value) = self.constants.get(s)
+                && !(s == "with" && word(self.ts[self.i + 1].text)) =>
+            {
+                self.i += 1;
+                if self.t() == "(" {
+                    return Err(Error::new(at, "E022", "constant is not callable"));
+                }
+                Kind::Num(value)
+            }
             "with" => {
                 self.i += 1;
-                let name = self.name()?;
+                let name = self.binding()?;
                 self.need("=")?;
                 self.need("read")?;
                 self.need("(")?;
@@ -1082,9 +1128,9 @@ impl<'a> Parser<'a> {
             "for" | "fold" => {
                 let fold = self.t() == "fold";
                 self.i += 1;
-                let item = self.name()?;
+                let item = self.binding()?;
                 let number = if self.eat(",") {
-                    Some(self.name()?)
+                    Some(self.binding()?)
                 } else {
                     None
                 };
@@ -1115,7 +1161,7 @@ impl<'a> Parser<'a> {
                 };
                 let acc = if fold {
                     self.need("with")?;
-                    let n = self.name()?;
+                    let n = self.binding()?;
                     self.need("=")?;
                     Some((n, Box::new(self.expr(1)?)))
                 } else {

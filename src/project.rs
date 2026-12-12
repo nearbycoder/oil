@@ -104,7 +104,8 @@ impl Project {
             )));
         }
         let mut start = 0;
-        let mut split = 0;
+        let mut split = text.len();
+        let mut unterminated = None;
         let tokens = syntax::lex(&text);
         if let Ok(tokens) = &tokens {
             let mut it = tokens
@@ -139,13 +140,32 @@ impl Project {
                     .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", dep.display())))?;
                 self.visit(dep, src, active)?;
             }
-            split = it
-                .find(|t| matches!(t.text, "fn" | "export" | "extern"))
-                .map_or(text.len(), |t| t.at);
+            // Walk whole declarations. Contextual names (even `fn`) may
+            // occur in a constant. A caller cannot supply the end of an
+            // imported initializer when the prefixes are joined.
+            while let Some(t) = it.next() {
+                let end = match t.text {
+                    "const" | "record" => ";",
+                    "enum" => "}",
+                    _ => {
+                        split = t.at;
+                        break;
+                    }
+                };
+                if !it.any(|token| token.text == end) {
+                    let message = if t.text == "const" {
+                        "missing constant terminator"
+                    } else {
+                        "missing record terminator"
+                    };
+                    unterminated = Some(syntax::Error::new(t.at, "E002", message));
+                    break;
+                }
+            }
         }
         if self.problem.is_none()
             && (active.len() > 1 || start != 0)
-            && let Err(error) = tokens.and_then(|ts| delimiters(&ts))
+            && let Some(error) = tokens.and_then(|ts| delimiters(&ts)).err().or(unterminated)
         {
             self.problem = Some((self.files.len(), error));
         }

@@ -19,7 +19,7 @@ pub fn module(src: &str) -> Result<String> {
         if t == "enum" && indent == 0 && matches!(last_token, "" | ";" | "}") {
             variants = true;
         }
-        if t == "{" && last_token == "needs" {
+        if t == "{" && indent == 0 && last_token == "needs" {
             effects = true
         }
         let closing = t == "}" && !effects;
