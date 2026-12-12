@@ -1,0 +1,83 @@
+# Guarded call repairs
+
+`orepair` is a freestanding Oil program. It reads one
+[seed check report](../../tests/call-diagnostics/) from stdin and proposes
+at most one edit. It opens only the source paths supplied on the command
+line, reads them without writing and never executes the program.
+
+## Try it
+
+Run from the repository root on Linux x64. Choose the matching seed on
+Linux ARM64 or Apple silicon. The build destination must be new.
+
+```sh
+work=$(mktemp -d)
+oil=bootstrap/seeds/oil-linux-x64
+tool="$work/orepair"
+bootstrap/tools/orepair/build.sh "$tool"
+printf '%s\n' 'fn limit(n:u64,flag:bool)->u64{if flag {n} else {0}}' > "$work/lib.oil"
+printf '%s\n' 'fn main()->unit needs {stdout}{print(limit(5,"true"))}' > "$work/app.oil"
+set -- "$work/lib.oil" "$work/app.oil"
+snapshot=$("$tool" snapshot "$@")
+"$oil" check --json --detail "$@" > "$work/report.json" || test "$?" = 2
+"$tool" propose "$snapshot" "$@" < "$work/report.json"
+```
+
+The example proposes replacing the six bytes `"true"` with the four bytes
+`true`. The checker exits 2 for a failing check. Keep its stdout and the
+snapshot together. Pass the same paths in the same order to all commands.
+
+## Contract
+
+`orepair snapshot FILE...` prints the lowercase SHA-256 of the concatenated
+`path NUL contents NUL` pairs, including every path exactly as supplied.
+Take it **before** checking a stable copy. `oil.check.v1` contains no digest,
+so creating a new snapshot for an old report cannot establish freshness.
+The snapshot covers explicit files only. Use a complete ordered file list
+without implicit imports. There is no filesystem lock or report authentication.
+
+`orepair propose SNAPSHOT FILE...` writes one `oil.repair.v1` JSON object.
+Inspect `status` even when the command succeeds.
+
+| Status | Exit | Result |
+| --- | --- | --- |
+| `proposed` | 0 | `snapshot`, `code` (`call.type`), `rule` and one element in `edits` |
+| `clean` | 0 | Successful checker report |
+| `unsupported` | 0 | No safe rule, for example `missing_argument`, `excess_argument`, `ambiguous_boolean` or `cross_file` |
+| `rejected` | 2 | Invalid input, stale snapshot, inconsistent location or source, or a resource limit |
+
+All non-proposals have a `reason` and `edits: []`. A proposed edit contains
+`file`, `sha256` of that entire file, zero-based file-local `byte` and
+exclusive `endByte`, `expected` (the exact old text including quotes)
+and `replacement`. Both texts are JSON strings. Offsets count UTF-8 bytes.
+
+1. Verify the ordered snapshot again. Resolve `file` against the original
+   input list and compare its raw bytes with the file digest.
+2. Require `0 <= byte < endByte <= file length` and an exact match of
+   `source[byte:endByte]` with the UTF-8 encoding of `expected`.
+3. Splice the replacement into a private copy. Recheck the whole input,
+   then build and test before accepting the change. The seed stops at
+   the first error. Start a fresh pass if another error surfaces.
+
+## Supported repairs and limits
+
+* `unquote.bool` accepts exactly `"true"` or `"false"` for a `bool`.
+  `unquote.u64` accepts unsigned decimal digits from `"0"` through
+  `"18446744073709551615"`, with no redundant leading zeros. Both require
+  an actual type of `bytes` and a single bare literal as the whole argument.
+* The tool checks local and combined offsets, line and byte column,
+  token boundaries, callee, argument index, parameter name and declared
+  type. It skips generic and range-constrained parameters. Without a
+  source declaration it recognizes only `wrap_add`, `wrap_sub`, `wrap_mul`,
+  `sat_add` and `sat_sub`. The scanner checks local syntax only.
+* No insertion, argument removal, truthiness conversion, escape decoding
+  or expression evaluation. `"yes"`, a missing flag and even a constant
+  surplus argument produce no edit.
+* Up to 2,048 files, 4,096 bytes per path, 3 MiB total including snapshot
+  framing, no NUL in source, and 524,288 scanner tokens per inspected file.
+  Reports are limited to 64 KiB, 512 JSON tokens and 16 levels of nesting.
+
+Run [verify.sh](verify.sh) with Python 3. It checks real seed reports,
+independently verifies hashes, rechecks and runs temporary candidates,
+and exercises malformed reports, stale inputs and side effects. On Linux
+set `QEMU_AARCH64` or `QEMU_X86_64` to run the other architecture as well.

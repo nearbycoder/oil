@@ -1,0 +1,145 @@
+// Index one file at a time. Each token fits in a cell (22 bits each for
+// start and length). Group identifiers and strings. Of the punctuation
+// only delimiters, commas and colons matter here. Skip // comments.
+fn token(i: u64) -> u64 needs { native } { cell(wrap_add(3300000, i)) }
+fn position(i: u64) -> u64 needs { native } { token(i) / 4194304 }
+fn width(i: u64) -> u64 needs { native } { token(i) & 4194303 }
+fn initial(i: u64) -> u64 needs { native } { cell(position(i)) }
+fn matches(i: u64, text: bytes) -> bool needs { native } {
+    width(i) == len(text) && fold j in range(width(i)) with same = true {
+        same && cell(wrap_add(position(i), j)) == byte_or(text, j, 0)
+    }
+}
+
+fn scan_string(end: u64) -> unit needs { native, stdout } {
+    while cell(9) < end && cell(cell(9)) != 34 {
+        if cell(cell(9)) == 92 { inc(9) };
+        inc(9)
+    };
+    if cell(9) >= end { reject("unterminated_string") };
+    inc(9)
+}
+
+fn locate(span: Span) -> u64 needs { native, stdout } {
+    let begin = base(span.file);
+    let end = wrap_add(begin, length(span.file));
+    let wanted = wrap_add(begin, span.start);
+    set(8, 0);
+    set(9, begin);
+    set(10, 0);
+    while cell(9) < end {
+        let at = cell(9);
+        let c = cell(at);
+        inc(9);
+        if c == 47 && cell(cell(9)) == 47 {
+            while cell(9) < end && cell(cell(9)) != 10 { inc(9) }
+        } else {
+            if c != 32 && c != 9 && c != 10 && c != 13 {
+                if c == 34 { scan_string(end) };
+                if ascii_is_alnum(c) || c == 95 {
+                    while ascii_is_alnum(cell(cell(9))) || cell(cell(9)) == 95 { inc(9) }
+                };
+                if cell(8) == 524288 { reject("token_limit") };
+                inc(8);
+                let n = wrap_sub(cell(9), at);
+                set(wrap_add(3300000, cell(8)), wrap_add(wrap_mul(at, 4194304), n));
+                if at == wanted && n == wrap_sub(span.end, span.start) { set(10, cell(8)) }
+            }
+        }
+    };
+    if cell(10) == 0 { reject("token_mismatch") };
+    cell(10)
+}
+
+// Walk back to the enclosing call. Count only commas at this depth,
+// including the one immediately before a non-first argument. The token
+// must occupy the entire argument, even when nested in a larger call.
+fn check_call(span: Span, callee: bytes, index: u64) -> unit needs { native, stdout } {
+    let t = locate(span);
+    let next = wrap_add(t, 1);
+    if t < 3 || t == cell(8) || (initial(next) != 44 && initial(next) != 41) {
+        reject("argument_mismatch")
+    };
+    set(11, wrap_sub(t, 1));
+    if initial(cell(11)) != 40 && initial(cell(11)) != 44 { reject("argument_mismatch") };
+    set(12, 0);
+    set(13, 0);
+    while cell(11) > 0 && (cell(12) != 0 || initial(cell(11)) != 40) {
+        let c = initial(cell(11));
+        if c == 41 || c == 125 { inc(12) };
+        if c == 40 || c == 123 {
+            if cell(12) == 0 { reject("argument_mismatch") };
+            set(12, wrap_sub(cell(12), 1))
+        };
+        if c == 44 && cell(12) == 0 { inc(13) };
+        set(11, wrap_sub(cell(11), 1))
+    };
+    if cell(11) < 2 || cell(13) != index || !matches(wrap_sub(cell(11), 1), callee) {
+        reject("argument_mismatch")
+    }
+}
+
+// The declaration span covers the parameter name. Count preceding
+// colons so a comma in result<T,E> cannot shift the index.
+fn check_parameter(span: Span, callee: bytes, index: u64, name: bytes, expected: bytes) -> unit needs { native, stdout } {
+    let t = locate(span);
+    if t < 4 || wrap_add(t, 3) > cell(8) || !matches(t, name) || !matches(wrap_add(t, 1), ":") {
+        reject("declaration_mismatch")
+    };
+    set(11, wrap_sub(t, 1));
+    set(12, 0);
+    while cell(11) > 0 && initial(cell(11)) != 40 {
+        let c = initial(cell(11));
+        if c == 41 || c == 123 || c == 125 { reject("declaration_mismatch") };
+        if c == 58 { inc(12) };
+        set(11, wrap_sub(cell(11), 1))
+    };
+    if cell(11) < 3 || cell(12) != index { reject("declaration_mismatch") };
+    if initial(wrap_sub(cell(11), 1)) == 62 { unsupported("generic_parameter") };
+    if !matches(wrap_sub(cell(11), 1), callee) || !matches(wrap_sub(cell(11), 2), "fn") {
+        reject("declaration_mismatch")
+    };
+    let after = initial(wrap_add(t, 3));
+    if after == 91 { unsupported("bounded_parameter") };
+    if !matches(wrap_add(t, 2), expected) || (after != 41 && after != 44) {
+        reject("declaration_mismatch")
+    }
+}
+
+// Without a declaration, accept only known two-u64 arithmetic builtins.
+fn arithmetic(callee: bytes) -> bool {
+    equal(callee, "wrap_add") || equal(callee, "wrap_sub") || equal(callee, "wrap_mul") ||
+        equal(callee, "sat_add") || equal(callee, "sat_sub")
+}
+
+fn check_signature(id: u64, callee: bytes, index: u64, expected: bytes) -> unit needs { native, stdout, args } {
+    if present(id, "declaration") {
+        let d = member(id, "declaration");
+        if present(d, "combinedEndByte") { unsupported("cross_file") };
+        check_parameter(location(d), callee, index, field(id, "parameter"), expected)
+    } else {
+        if present(id, "parameter") || !arithmetic(callee) { unsupported("no_declaration") };
+        if index > 1 || !equal(expected, "u64") { reject("declaration_mismatch") }
+    }
+}
+
+// Only strip a single pair of quotes. No evaluation, escape decoding,
+// inferred truth values, discarded expressions or invented arguments.
+fn replacement(span: Span, expected: bytes) -> bytes needs { native, stdout } {
+    let start = wrap_add(base(span.file), span.start);
+    let n = wrap_sub(span.end, span.start);
+    if n < 3 || n > 22 || cell(start) != 34 || cell(wrap_add(start, wrap_sub(n, 1))) != 34 {
+        unsupported("not_literal")
+    };
+    let value = bytes_from_cells(wrap_add(start, 1), wrap_sub(n, 2));
+    if equal(expected, "bool") {
+        if !equal(value, "true") && !equal(value, "false") { unsupported("ambiguous_boolean") }
+    } else {
+        if len(value) > 1 && byte_or(value, 0, 0) == 48 { unsupported("noncanonical_decimal") };
+        match parse_decimal_u64(value) {
+            ok(number) {}
+            err(code) { unsupported("invalid_decimal") }
+        }
+    };
+    value
+}

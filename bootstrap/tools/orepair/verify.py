@@ -1,0 +1,196 @@
+"""Run real seed reports through orepair, then check and execute private copies."""
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+TOOL, SEED, *RUNNER = sys.argv[1:]
+LIB = b"fn limit(n:u64,flag:bool)->u64{if flag {n} else {0}}\n"
+MAIN = 'fn main()->unit needs {stdout}{let tag="😀é"; print('.encode()
+
+
+def run(*args, data=b"", status=0):
+    p = subprocess.run([*RUNNER, *args], input=data, capture_output=True, timeout=15)
+    assert p.returncode == status and not p.stderr, (p, data[:1000])
+    return p.stdout
+
+
+def check(paths, ok=False, detail=True):
+    flags = ["--json", "--detail"] if detail else ["--json"]
+    raw = run(SEED, "check", *flags, *paths, status=0 if ok else 2)
+    report = json.loads(raw)
+    assert report["schema"] == "oil.check.v1" and report["ok"] is ok, report
+    return raw
+
+
+def snapshot(paths):
+    framed = b"".join(os.fsencode(p) + b"\0" + p.read_bytes() + b"\0" for p in paths)
+    digest = hashlib.sha256(framed).hexdigest()
+    assert run(TOOL, "snapshot", *paths) == digest.encode() + b"\n"
+    return digest
+
+
+def propose(paths, digest, report, status="proposed", reason=None):
+    before = [p.read_bytes() for p in paths]
+    if not isinstance(report, bytes):
+        report = json.dumps(report).encode()
+    raw = run(TOOL, "propose", digest, *paths, data=report, status=2 if status == "rejected" else 0)
+    assert [p.read_bytes() for p in paths] == before
+    assert raw.count(b"\n") == 1, raw
+    result = json.loads(raw)
+    assert result["schema"] == "oil.repair.v1" and result["status"] == status, (result, report[:1000])
+    if reason:
+        assert result["reason"] == reason, result
+    if status != "proposed":
+        assert result["edits"] == [], result
+    return result
+
+
+def candidate_bytes(paths, value, kind):
+    digest = snapshot(paths)
+    report = check(paths)
+    issue, = json.loads(report)["diagnostics"]
+    result = propose(paths, digest, report)
+    assert result["snapshot"] == digest and result["code"] == "call.type"
+    assert result["rule"] == "unquote." + kind
+    edit, = result["edits"]
+    path = Path(edit["file"])
+    assert path in paths and edit["file"] == issue["file"]
+    src = path.read_bytes()
+    start, end = edit["byte"], edit["endByte"]
+    assert (start, end) == (issue["byte"], issue["endByte"])
+    assert edit["sha256"] == hashlib.sha256(src).hexdigest()
+    assert src[start:end] == edit["expected"].encode() == f'"{value}"'.encode()
+    assert edit["replacement"] == value
+    return path, src[:start] + edit["replacement"].encode() + src[end:]
+
+
+def repaired(paths, value, kind, output):
+    path, new_source = candidate_bytes(paths, value, kind)
+    with tempfile.TemporaryDirectory() as tmp:
+        candidate = Path(tmp) / "candidate.oil"
+        candidate.write_bytes(new_source)
+        copies = [candidate if p == path else p for p in paths]
+        clean = check(copies, ok=True)
+        propose(copies, snapshot(copies), clean, "clean", "no_diagnostics")
+        image = Path(tmp) / "image"
+        assert not run(SEED, "build", *copies, "-o", image)
+        assert run(image) == output
+
+
+def positive(folder):
+    lib = folder / "lib.oil"
+    lib.write_bytes(LIB)
+    src = folder / 'call "λ" \\ file.oil'
+    prefix = folder / "prefix.oil"
+    prefix.write_bytes(b"// no final newline")
+    # A forward declaration, UTF-8 byte columns and a nonzero combined base.
+    src.write_bytes(b"// header\r\n" + MAIN + b'limit(5,"true"))}')
+    repaired([prefix, src, lib], "true", "bool", b"5\n")
+    # Preserve side effects in another argument, commas in a nested call and
+    # a decoy literal in a comment. Keep the trailing comma and CRLF intact.
+    side = b'fn side(x:u64)->u64 needs {stdout}{print("side"); x}\n'
+    src.write_bytes(LIB + side + MAIN + b'limit(side(len(",)")), // "true"\r\n "false",))}')
+    repaired([src], "false", "bool", b"side\n0\n")
+    for value in ("0", "42", "18446744073709551615"):
+        src.write_bytes(MAIN + f'limit("{value}",true))}}'.encode())
+        repaired([lib, src], value, "u64", (value + "\n").encode())
+    src.write_bytes(MAIN + b'wrap_add(7,"35"))}')
+    repaired([src], "35", "u64", b"42\n")
+
+    # Three mismatches in a two-file program. Each pass uses a fresh
+    # snapshot and the seed's next diagnostic, with different byte offsets.
+    src.write_bytes(MAIN + b'wrap_add(limit("42","true"),"1"))}')
+    for value, kind in [("true", "bool"), ("42", "u64")]:
+        path, new_source = candidate_bytes([lib, src], value, kind)
+        assert path == src
+        src = folder / f"pass-{kind}.oil"
+        src.write_bytes(new_source)
+    repaired([lib, src], "1", "u64", b"43\n")
+
+
+def unsupported(folder):
+    src = folder / "app.oil"
+    side = b'fn side()->bytes needs {stdout}{print("side"); "true"}\n'
+    for call, reason in [
+        ('limit(5)', "missing_argument"), ('limit(5,true,side())', "excess_argument"),
+        ('limit(5,true,42)', "excess_argument"), ('limit(5,side())', "not_literal"),
+        ('limit(5,("true"))', "not_literal"), ('limit(5,"yes")', "ambiguous_boolean"),
+        ('limit(5,"TRUE")', "ambiguous_boolean"), ('limit(5,"1")', "ambiguous_boolean"),
+        ('limit(5,1)', "type_pair"), ('limit(5,"true\\n")', "ambiguous_boolean"),
+        ('limit(5,if true {"true"} else {side()})', "not_literal"),
+        ('limit("007",true)', "noncanonical_decimal"), ('limit("-1",true)', "invalid_decimal"),
+        ('limit("18446744073709551616",true)', "invalid_decimal"),
+        ('limit("1.0",true)', "invalid_decimal"), ('missing()', "diagnostic"),
+    ]:
+        src.write_bytes(LIB + side + MAIN + call.encode() + b")}")
+        propose([src], snapshot([src]), check([src]), "unsupported", reason)
+    src.write_bytes(b'fn f(x:u64[0..=9])->unit{} fn main()->unit{f("10")}')
+    propose([src], snapshot([src]), check([src]), "unsupported", "bounded_parameter")
+    src.write_bytes(b'fn f<T>(a:T,b:T)->unit{} fn main()->unit{f(1,"2")}')
+    propose([src], snapshot([src]), check([src]), "unsupported", "generic_parameter")
+    src.write_bytes(LIB + MAIN + b'limit(1,if true {"true"}')
+    tail = folder / "tail.oil"
+    tail.write_bytes(b'else {"false"}))}')
+    paths = [src, tail]
+    propose(paths, snapshot(paths), check(paths), "unsupported", "cross_file")
+
+
+def guards(folder):
+    lib = folder / "lib.oil"
+    lib.write_bytes(LIB)
+    src = folder / "app.oil"
+    source = b'// limit(7,"42")\n' + MAIN + b'limit("42",true))}'
+    src.write_bytes(source)
+    paths = [lib, src]
+    digest = snapshot(paths)
+    raw = check(paths)
+    report = json.loads(raw)
+    issue, = report["diagnostics"]
+    propose(paths, digest, report)
+    propose(paths, digest, check(paths, detail=False), "unsupported", "diagnostic")
+    src.write_bytes(source.replace(b'"42"', b'"43"'))
+    propose(paths, digest, raw, "rejected", "stale_snapshot")
+    src.write_bytes(source)
+    lib.write_bytes(LIB.replace(b"flag", b"gate"))
+    propose(paths, digest, raw, "rejected", "stale_snapshot")
+    lib.write_bytes(LIB)
+    propose(paths[::-1], digest, raw, "rejected", "stale_snapshot")
+    for bad in [
+        b"", b"{}", raw + raw, raw[:40], b" " * 65537,
+        raw.replace(b'"byte":', b'"b\\u0079te":0,"byte":', 1),
+        dict(report, ok=True), dict(report, schema="other"), dict(report, diagnostics=[]),
+        dict(report, diagnostics=[issue, issue]),
+    ]:
+        propose(paths, digest, bad, "rejected")
+    for change in [
+        dict(file=str(folder / "unlisted.oil")), dict(byte=-1), dict(endByte=9999),
+        dict(endByte=issue["byte"]), dict(byte=True), dict(column=1), dict(line=1),
+        dict(combinedByte=issue["byte"]), dict(combinedEndByte=42), dict(callee="other"),
+        dict(argumentIndex=1), dict(parameter="flag"), dict(declaration=dict(issue["declaration"], byte=0)),
+        dict(file="nul\0"), dict(message="forged"),
+        # A valid-looking range inside a comment, with correct coordinates.
+        dict(byte=11, endByte=15, combinedByte=len(LIB)+1+11, line=1, column=12),
+    ]:
+        propose(paths, digest, dict(report, diagnostics=[dict(issue, **change)]), "rejected")
+    # Do not let a shortened span turn a nested literal into a bare argument.
+    src.write_bytes(MAIN + b'limit(("42"),true))}')
+    report = json.loads(check(paths))
+    issue, = report["diagnostics"]
+    for key in ("byte", "combinedByte", "column"):
+        issue[key] += 1
+    issue["endByte"] -= 1
+    propose(paths, snapshot(paths), report, "rejected", "argument_mismatch")
+    src.write_bytes(b"\0")
+    assert json.loads(run(TOOL, "snapshot", src, status=2))["reason"] == "nul_in_source"
+
+
+with tempfile.TemporaryDirectory() as temp:
+    root = Path(temp)
+    positive(root)
+    unsupported(root)
+    guards(root)
+    print(f"Verified guarded proposals, candidate checks and executions, and refusals with {SEED}")

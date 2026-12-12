@@ -1,0 +1,70 @@
+// Reuse the validated JSON string token for the file path. The only
+// dynamic strings below it are lowercase hex, true/false or decimal.
+fn proposal(id: u64, span: Span, snapshot: bytes, value: bytes, expected: bytes) -> unit needs { native, stdout } {
+    let file = member(id, "file");
+    let p = require_value(json_start(8192, file));
+    let n = require_value(json_length(8192, file));
+    let sha = digest(base(span.file), length(span.file));
+    write("{\"schema\":\"oil.repair.v1\",\"status\":\"proposed\",\"snapshot\":\"");
+    write(snapshot);
+    write("\",\"code\":\"call.type\",\"rule\":\"unquote.");
+    write(expected);
+    write("\",\"edits\":[{\"file\":");
+    match packed_write(p, n) { ok(sent) {} err(code) { process_exit(2) } };
+    write(",\"sha256\":\"");
+    write(sha);
+    write("\",\"byte\":");
+    write(span.start);
+    write(",\"endByte\":");
+    write(span.end);
+    write(",\"expected\":\"\\\"");
+    write(value);
+    write("\\\"\",\"replacement\":\"");
+    write(value);
+    print("\"}]}")
+}
+
+fn plan(snapshot: bytes) -> unit needs { native, args, stdin, stdout } {
+    read_report();
+    if !equal(field(1, "schema"), "oil.check.v1") { reject("invalid_report") };
+    let diagnostics = member(1, "diagnostics");
+    if json_kind(8192, diagnostics) != 6 { reject("invalid_report") };
+    let count = require_value(json_children(8192, diagnostics));
+    if require_value(json_bool(8192, member(1, "ok"))) == 1 {
+        if count != 0 { reject("invalid_report") };
+        finish("clean", "no_diagnostics", 0)
+    };
+    if count != 1 { reject("invalid_report") };
+    let id = require_value(json_first(8192, diagnostics));
+    let code = field(id, "code");
+    if equal(code, "call.missing") { unsupported("missing_argument") };
+    if equal(code, "call.excess") { unsupported("excess_argument") };
+    if !equal(code, "call.type") { unsupported("diagnostic") };
+    if !equal(field(id, "message"), "argument type mismatch") { reject("invalid_report") };
+    if present(id, "combinedEndByte") {
+        if present(id, "endByte") { reject("invalid_report") };
+        unsupported("cross_file")
+    };
+    let span = location(id);
+    let expected = field(id, "expectedType");
+    if !equal(field(id, "actualType"), "bytes") || (!equal(expected, "bool") && !equal(expected, "u64")) {
+        unsupported("type_pair")
+    };
+    let value = replacement(span, expected);
+    let callee = field(id, "callee");
+    let index = number(id, "argumentIndex");
+    check_call(span, callee, index);
+    check_signature(id, callee, index, expected);
+    proposal(id, span, snapshot, value, expected)
+}
+
+fn main() -> unit needs { native, args, fs, stdin, stdout } {
+    if equal(arg(0), "snapshot") {
+        print(sources(1))
+    } else {
+        if !equal(arg(0), "propose") { reject("usage") };
+        let snapshot = sources(2);
+        if !equal(arg(1), snapshot) { reject("stale_snapshot") };
+        plan(snapshot)
+    }
+}
