@@ -155,7 +155,7 @@ for (const change of [
   change(badApps);
   assert.throws(() => integratedBuilds(parserStudy, ordered, badApps), /integrated/);
 }
-import { commandBuilds } from "../site/charts.mjs";
+import { commandBuilds, checkSessions } from "../site/charts.mjs";
 const updates = read("bench/updates/compiler.json");
 const projects = read("bench/updates/applications.json");
 const commands = read("bench/updates/commands.json");
@@ -181,6 +181,96 @@ for (const mutate of [
   const damaged = structuredClone(commands);
   mutate(damaged);
   assert.throws(() => commandBuilds(damaged, projects));
+}
+const followup = read("bench/updates/command-followup.json");
+const second = commandBuilds(followup, projects, commands);
+const sessions = read("bench/agent/changes/linux-x64.json");
+const stages = checkSessions(sessions, followup);
+function comparisonRows(markup, count) {
+  const rows = markup.split('<div class="line">').slice(1);
+  assert.equal(rows.length, count);
+  for (const row of rows) {
+    assert.equal(row.split('class="bar oil"').length - 1, 1);
+    assert.doesNotMatch(row, /<span>[A-Z]|undefined|NaN|Infinity/);
+  }
+  return rows;
+}
+for (const markup of [second.changes, second.peers]) {
+  const rows = comparisonRows(markup, 5);
+  for (const [i, name] of Object.keys(followup.results).entries()) {
+    assert.ok(rows[i].includes('<div class="bar oil"><span>' + name + '</span>'));
+    assert.equal(followup.results[name].tools.before.executable_sha256,
+      commands.results[name].tools.after.executable_sha256);
+  }
+}
+assert.equal(second.peers.split('class="bar blood"').length - 1, 2);
+assert.equal(second.peers.split('class="bar native"').length - 1, 5);
+assert.match(second.peers, /Exclude .*?Oil · gap uncertain/);
+assert.equal(second.changes.split('class="comparison uncertain"').length - 1, 4);
+assert.match(second.changes, /\+14\.0% · uncertain/);
+assert.match(second.changes, /-16\.1% wall time/);
+for (const mutate of [
+  s => s.revisions.before = commands.revisions.before,
+  s => s.compilers.before.compiler_sha256 = commands.compilers.before.compiler_sha256,
+  s => s.results.odu.tools.before.executable_sha256 = s.results.odu.tools.after.executable_sha256,
+  s => s.results.odu.tools.bdu.executable_bytes++,
+  s => s.results.ofd.tools.fd.command.push("--other"),
+  s => s.results.ogrep.tools.after.command[1] = "-Eauto",
+  s => s.inputs.events.sha256 = s.inputs.source.sha256,
+  s => s.results.ojq.output_sha256 = s.results.odu.output_sha256,
+  s => s.results.ojq.input = "table",
+  s => s.order[0].reverse(),
+  s => s.results.odu.paired_after_minus_before.wins++,
+  s => s.results.odu.paired_after_minus_before.interval_95_ms[1] = 1,
+  s => s.results.ogrep.tools.after.warmups_ns.pop(),
+  s => s.results.oawk.tools.before.samples_ns[5] = -1,
+]) {
+  const damaged = structuredClone(followup);
+  mutate(damaged);
+  assert.throws(() => commandBuilds(damaged, projects, commands));
+}
+assert.deepEqual(Object.keys(stages), ["total", "cold", "warm", "invalid", "recovery"]);
+const microseconds = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 5 });
+for (const [stage, html] of Object.entries(stages)) {
+  const rows = comparisonRows(html, 3);
+  for (const [i, result] of Object.values(sessions.results).entries()) {
+    const times = (stage === "total" ? result.four_responses : result.phases[stage]).median_ms;
+    assert.match(rows[i], /class="bar oil"><span>ocheck<\/span>/);
+    assert.match(rows[i], /class="bar earlier"><span>oil<\/span>/);
+    for (const value of Object.values(times))
+      assert.ok(rows[i].includes(microseconds.format(1000 * value) + " µs"));
+  }
+}
+assert.match(stages.cold, /Small program<small class="comparison behind">\+6\.7% wall time/);
+assert.match(stages.cold, /Packet decoder<small class="comparison uncertain">\+0\.7% · uncertain/);
+assert.match(stages.total, /-39\.0% wall time/);
+assert.match(stages.total, /-26\.2% wall time/);
+// Both warmup observations must be validated but excluded from all medians.
+const warmups = structuredClone(sessions);
+warmups.results.smoke.phases.cold.ocheck_ns.splice(0, 2, 1, 1);
+assert.deepEqual(checkSessions(warmups, followup), stages);
+for (const mutate of [
+  s => s.revision = followup.revisions.after,
+  s => s.ocheck_sha256 = s.bootstrap_sha256["seeds/oil-linux-x64"],
+  s => s.bootstrap_sha256["seeds/oil-linux-x64"] = commands.compilers.after.compiler_sha256,
+  s => s.order[1][0] = s.order[1][1],
+  s => s.environment.runs--,
+  s => delete s.results.opaste,
+  s => s.results.smoke.phases.cold.source_sha256 = s.bootstrap_sha256["oil.oil"],
+  s => s.results.smoke.phases.warm.source_sha256 = s.bootstrap_sha256["oil.oil"],
+  s => s.results.packet.phases.recovery.response.reused++,
+  s => s.results.packet.phases.invalid.response.ok = true,
+  s => s.results.packet.phases.invalid.response.diagnostics[0].message = "other",
+  s => s.results.packet.phases.cold.oneshot_ns[0] = 0,
+  s => s.results.packet.phases.warm.ocheck_ns.pop(),
+  s => s.results.opaste.phases.invalid.median_ms.ocheck++,
+  s => s.results.smoke.four_responses.median_ms.ocheck++,
+  s => s.results.smoke.four_responses.ocheck_minus_oneshot.losses++,
+  s => s.results.smoke.phases.cold.ocheck_minus_oneshot.interval_95_ms[0] *= -1,
+]) {
+  const damaged = structuredClone(sessions);
+  mutate(damaged);
+  assert.throws(() => checkSessions(damaged, followup));
 }
 ordered.compilers.before.sha256 = "wrong";
 assert.throws(() => compilerScaling(ordered, true));

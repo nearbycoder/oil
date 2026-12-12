@@ -73,7 +73,7 @@ export function graph(
   title,
   entries,
   unit,
-  { spread = false, note = "", scale } = {},
+  { spread = false, note = "", tone = "", uncertain = false, scale } = {},
 ) {
   if (!entries.some((e) => e.role === "oil" && Number.isFinite(e.value)))
     throw new Error("Missing Oil measurement for " + title);
@@ -123,8 +123,9 @@ export function graph(
     (spread ? " spread" : "") +
     '"><strong>' +
     escape(title) +
-    gap(entries) +
-    (note ? "<small>" + escape(note) + "</small>" : "") +
+    gap(entries, uncertain) +
+    (note ? (tone ? '<small class="comparison ' + escape(tone) + '">' : "<small>") +
+      escape(note) + "</small>" : "") +
     "</strong><div>" +
     bars +
     "</div></div>"
@@ -144,7 +145,7 @@ const glyphs = {
   opaste: "M3 4h18v16H3zM12 4v16M6 9h3M15 9h3M6 14h3M15 14h3",
   otr: "M3 8h17l-4-4M21 16H4l4 4",
 };
-export function gap(entries) {
+export function gap(entries, uncertain = false) {
   const oil = entries.find((e) => e.role === "oil");
   const rival = entries.find((e) => e.role === "blood") ??
     entries.find((e) => e.role === "native");
@@ -168,9 +169,9 @@ export function gap(entries) {
     '<svg class="workload" aria-hidden="true" viewBox="0 0 24 24"><path d="' +
     icon +
     '"/></svg><small class="comparison ' +
-    (lead ? "ahead" : "behind") +
+    (uncertain ? "uncertain" : lead ? "ahead" : "behind") +
     '">Oil · ' +
-    text +
+    (uncertain ? "gap uncertain" : text) +
     "</small>"
   );
 }
@@ -426,48 +427,164 @@ function verifyMedian(ns, median, key, runs = 31) {
     throw new Error("Inconsistent compiler samples for " + key);
 }
 
-// These five inputs have separate measurements from the default tool suite.
-// Keep previous Oil times on their own scale so large changes stay readable.
-export function commandBuilds(study, apps) {
+const digest = (s) => typeof s === "string" && /^[a-f0-9]{64}$/.test(s);
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const positive = (n) => Number.isSafeInteger(n) && n > 0;
+
+// For 31 pairs the 95% sign-test interval spans the 10th–22nd ordered
+// differences. Subtract within rounds first, including ties and outliers.
+function paired31(after, before, summary) {
+  const diffs = after.map((n, i) => (n - before[i]) / 1e6).sort((a, b) => a - b);
+  if (summary !== null) {
+    const close = (a, b) => Number.isFinite(a) && Math.abs(a - b) < 1e-9;
+    if (summary?.wins !== diffs.filter(n => n < 0).length ||
+        summary.ties !== diffs.filter(n => n === 0).length ||
+        summary.losses !== diffs.filter(n => n > 0).length ||
+        !close(summary.median_ms, diffs[15]) || summary.interval_95_ms?.length !== 2 ||
+        !close(summary.interval_95_ms[0], diffs[9]) ||
+        !close(summary.interval_95_ms[1], diffs[21]))
+      throw new Error("Inconsistent paired measurements");
+  }
+  return diffs[9] > 0 ? "behind" : diffs[21] < 0 ? "ahead" : "uncertain";
+}
+
+function timeChange(after, before, summary) {
+  if (!summary) throw new Error("Missing paired measurements");
+  const tone = paired31(after.samples, before.samples, summary);
+  const delta = 100 * (after.value / before.value - 1);
+  const sign = delta > 0 ? "+" : "";
+  const suffix = tone === "uncertain" ? "% · uncertain" : "% wall time";
+  return { tone, note: sign + delta.toFixed(1) + suffix };
+}
+
+// The follow-up starts at the first run's final revision. Match binaries,
+// arguments and fixtures before displaying the runs alongside one another.
+export function commandBuilds(study, apps, previous) {
   const tasks = [
-    ["ofd", "Match *.rs paths", "fd", null],
-    ["ogrep", "Count UTF-8 matches", "rg", null],
-    ["oawk", "Sum column three", "awk", "bawk"],
-    ["ojq", "Read .ok flags", "jq", null],
-    ["odu", "Exclude *.r? paths", "du", "bdu"],
+    ["ofd", "Match *.rs paths", "fd", null, "tree"],
+    ["ogrep", "Count UTF-8 matches", "rg", null, "source"],
+    ["oawk", "Sum column three", "awk", "bawk", "table"],
+    ["ojq", "Read .ok flags", "jq", null, "events"],
+    ["odu", "Exclude *.r? paths", "du", "bdu", "tree"],
   ];
-  if (study.schema !== "oil.agent.commands.v1" || study.runs !== 31 ||
+  if (study.schema !== "oil.agent.commands.v1" || study.runs !== 31 || study.warmups !== 2 ||
+      study.clock !== "perf_counter_ns" || study.random_seed !== 73547 || study.order.length !== 33 ||
+      !/^Linux-.*-x86_64-/.test(study.environment.platform) || study.environment.filesystem !== "tmpfs" ||
+      !digest(study.compilers.after.compiler_sha256) ||
       Object.keys(study.results).length !== tasks.length)
     throw new Error("Incomplete command study");
+  const original = previous ?? study;
   for (const side of ["before", "after"]) {
-    if (study.revisions[side] !== apps.compilers[side].revision ||
-        study.compilers[side].compiler_sha256 !== apps.compilers[side].sha256)
+    if (original.revisions[side] !== apps.compilers[side].revision ||
+        original.compilers[side].compiler_sha256 !== apps.compilers[side].sha256)
       throw new Error("Command and application revisions differ");
   }
+  if (previous && (study.revisions.before !== previous.revisions.after ||
+      study.revisions.after !== "ea3d089a172ac986c498b31bb129bc74c1742d58" ||
+      !same(study.compilers.before, previous.compilers.after) ||
+      !same(study.inputs, previous.inputs) || !same(study.order, previous.order)))
+    throw new Error("Mismatched command follow-up");
   const plots = { peers: "", changes: "" };
-  for (const [name, title, native, blood] of tasks) {
+  for (const [name, title, native, blood, input] of tasks) {
     const row = study.results[name];
-    if (!row || row.native !== native || row.blood !== blood ||
+    const prior = previous?.results[name];
+    if (!row || row.native !== native || row.blood !== blood || row.input !== input ||
+        !digest(study.inputs[input].sha256) || !digest(row.output_sha256) ||
+        (previous && (row.output_sha256 !== prior.output_sha256 ||
+          row.output_bytes !== prior.output_bytes)) ||
         Object.keys(row.tools).length !== (blood ? 4 : 3))
       throw new Error("Mismatched command set for " + name);
     function bar(key, role, label) {
       const tool = row.tools[key];
-      if (!tool || tool.command[0] !== (role === "oil" || role === "earlier" ? name : key) ||
-          (study.revisions[key] && tool.version !== study.revisions[key]))
+      const oil = role === "oil" || role === "earlier";
+      const baseline = prior?.tools[oil ? "after" : key];
+      if (!tool || tool.command[0] !== (oil ? name : key) ||
+          !digest(tool.executable_sha256) || !positive(tool.executable_bytes) ||
+          tool.warmups_ns.length !== 2 || !tool.warmups_ns.every(positive) ||
+          (oil && (tool.version !== study.revisions[key] ||
+            !same(tool.command, row.tools.before.command))))
         throw new Error("Unexpected command for " + name);
+      if (previous && (!same(tool.command, baseline.command) ||
+          (key !== "after" && (tool.executable_sha256 !== baseline.executable_sha256 ||
+            tool.executable_bytes !== baseline.executable_bytes || tool.version !== baseline.version))))
+        throw new Error("Changed reference for " + name + "/" + key);
       verifyMedian(tool.samples_ns, tool.median_ms, name + "/" + key);
-      return { role, name: label, value: tool.median_ms };
+      return { role, name: label, value: tool.median_ms, samples: tool.samples_ns };
     }
     const oil = bar("after", "oil", name);
-    const previous = bar("before", "earlier", "before");
+    const before = bar("before", "earlier", "before");
     const peers = [oil];
     if (blood) peers.push(bar(blood, "blood", blood));
     peers.push(bar(native, "native", native === "awk" ? "gawk" : native));
-    plots.peers += graph(title, peers, "ms");
-    const delta = 100 * (oil.value / previous.value - 1);
-    plots.changes += graph(title, [oil, previous], "ms", {
-      note: (delta > 0 ? "+" : "") + delta.toFixed(1) + "% wall time",
-    });
+    const uncertain = !!previous && peers.slice(1).some(peer =>
+      paired31(oil.samples, peer.samples, null) === "uncertain");
+    plots.peers += graph(title, peers, "ms", { uncertain });
+    const change = timeChange(oil, before, row.paired_after_minus_before);
+    plots.changes += graph(title, [oil, before], "ms", change);
+  }
+  return plots;
+}
+
+// One fresh process for every check versus a single four-request process.
+// Both tools check the entire input on every request, including the repair.
+export function checkSessions(study, followup) {
+  const cases = [
+    ["smoke", "Small program", "smoke.oil", "unknown function"],
+    ["packet", "Packet decoder", "tests/portable/packet.oil", "result argument mismatch"],
+    ["opaste", "opaste", "tools/opaste/main.oil", ")"],
+  ];
+  const stages = ["cold", "warm", "invalid", "recovery"];
+  const { environment: env, bootstrap_sha256: hashes } = study;
+  if (study.revision !== "048f3c538ccd790daed0a18ab886b20e1542025e" ||
+      study.ocheck_sha256 !== "49776e27bcf03bc54e35844d321e0ea8170709ce1c9b0149b2c8d717bad2b014" ||
+      !digest(hashes["seeds/oil-linux-x64"]) ||
+      hashes["seeds/oil-linux-x64"] !== followup.compilers.after.compiler_sha256 ||
+      !/^Linux-.*-x86_64-/.test(env.platform) || env.seed !== 73547 ||
+      env.runs !== 31 || env.warmups !== 2 || study.order.length !== 33 ||
+      Object.keys(study.results).length !== cases.length)
+    throw new Error("Mismatched checker study");
+  const plots = { total: "", cold: "", warm: "", invalid: "", recovery: "" };
+  for (const [key, title, source, diagnostic] of cases) {
+    const { phases, four_responses: total } = study.results[key];
+    const { cold, warm, invalid, recovery } = phases;
+    if (study.results[key].source !== source || Object.keys(phases).length !== stages.length ||
+        cold.source_sha256 !== hashes[source] ||
+        new Set([cold, warm, invalid].map(p => p.source_sha256)).size !== 3 ||
+        recovery.source_sha256 !== warm.source_sha256 || !same(recovery.response, warm.response) ||
+        study.order.some(order => {
+          const fresh = order.indexOf(key + "/oneshot");
+          const checker = order.indexOf(key + "/ocheck");
+          return order.length !== 6 || fresh === checker ||
+            Math.floor(fresh / 2) !== Math.floor(checker / 2);
+        }))
+      throw new Error("Mismatched checker inputs for " + key);
+    function bar(stage, id, name, role) {
+      const all = stage === "total"
+        ? Array.from({ length: 33 }, (_, i) =>
+            stages.reduce((sum, s) => sum + phases[s][id + "_ns"][i], 0))
+        : phases[stage][id + "_ns"];
+      if (!Array.isArray(all) || all.length !== 33 || !all.every(positive))
+        throw new Error("Invalid checker samples for " + key);
+      const samples = all.slice(env.warmups);
+      const median = (stage === "total" ? total : phases[stage]).median_ms[id];
+      verifyMedian(samples, median, key + "/" + stage);
+      return { name, role, value: median * 1000, samples };
+    }
+    for (const stage of [...stages, "total"]) {
+      const phase = stage === "total" ? total : phases[stage];
+      if (stage !== "total") {
+        const response = phase.response;
+        if (!positive(phase.source_bytes) || !digest(phase.source_sha256) ||
+            response.schema !== "oil.check.v1" || response.ok !== (stage !== "invalid") ||
+            (response.ok ? response.reused !== 0 || response.sourceBytes !== phase.source_bytes ||
+              response.diagnostics.length !== 0 : response.diagnostics[0]?.message !== diagnostic))
+          throw new Error("Mismatched checker response for " + key + "/" + stage);
+      }
+      const checker = bar(stage, "ocheck", "ocheck", "oil");
+      const fresh = bar(stage, "oneshot", "oil", "earlier");
+      plots[stage] += graph(title, [checker, fresh], "µs",
+        timeChange(checker, fresh, phase.ocheck_minus_oneshot));
+    }
   }
   return plots;
 }

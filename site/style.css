@@ -1212,6 +1212,7 @@ textarea::selection {
   white-space: normal;
   flex-grow: 1;
 }
+#command-study > div:not(.heading) > .runs,
 #scaling > div:not(.heading) > .runs {
   margin-bottom: 16px;
 }
@@ -1222,8 +1223,26 @@ textarea::selection {
   margin-top: 26px;
   background: linear-gradient(115deg, #201c16, var(--surface) 48%);
 }
+#command-study [id$="-changes-view"] strong,
 .build-study:not(#command-study) strong {
   padding-left: 0;
+}
+#edit-study .runs button {
+  white-space: nowrap;
+}
+#edit-study code {
+  font: 13px var(--mono);
+  color: var(--sub);
+}
+@media (max-width: 440px) {
+  #edit-study .runs {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  #edit-study .runs button {
+    padding-inline: 2px;
+    font-size: 12px;
+  }
 }
 .build-study small:not(.comparison) {
   display: block;

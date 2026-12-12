@@ -332,7 +332,10 @@ function switchPanels(ids) {
     });
   });
 }
+switchPanels(["followup-run", "original-run"]);
+switchPanels(["followup-changes", "followup-peers"]);
 switchPanels(["command-peers", "command-changes"]);
+switchPanels(["edit-total", "edit-cold", "edit-warm", "edit-invalid", "edit-recovery"]);
 switchPanels(["updates-builds", "parser-builds", "latest-builds", "earlier-builds"]);
 switchPanels(["updates-callees", "updates-callers"]);
 switchPanels(["parser-callees", "parser-callers"]);

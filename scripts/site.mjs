@@ -21,6 +21,7 @@ import {
   selfhost,
   applicationBuilds,
   commandBuilds,
+  checkSessions,
   compilerScaling,
   integratedBuilds,
   series,
@@ -63,7 +64,11 @@ function compileStudy(source, apps) {
 }
 const parser = compileStudy("parser.json", "parser-apps.json");
 const updates = compileStudy("updates-compiler.json", "updates-applications.json");
-const commands = commandBuilds(JSON.parse(read("updates-commands.json")), updates.projects);
+const firstCommands = JSON.parse(read("updates-commands.json"));
+const followup = JSON.parse(read("command-followup.json"));
+const commands = commandBuilds(firstCommands, updates.projects);
+const repeat = commandBuilds(followup, updates.projects, firstCommands);
+const edits = checkSessions(JSON.parse(read("check-sessions.json")), followup);
 const race = raceHTML(
   JSON.parse(read("levenshtein.json")),
   JSON.parse(read("levenshtein-kernel.json")),
@@ -93,6 +98,9 @@ const slots = [
   ["<!-- updates callees -->", updates.callees],
   ["<!-- updates callers -->", updates.callers],
   ["<!-- updates applications -->", updates.applications],
+  ["<!-- followup peers -->", repeat.peers],
+  ["<!-- followup changes -->", repeat.changes],
+  ...Object.entries(edits).map(([stage, html]) => ["<!-- edit " + stage + " -->", html]),
   ["<!-- updates peers -->", commands.peers],
   ["<!-- updates changes -->", commands.changes],
   ["<!-- latest callees -->", latest.callees],
@@ -155,6 +163,8 @@ for (const [from, to] of [
   ["index.html", "updates-compiler.json"],
   ["index.html", "updates-applications.json"],
   ["index.html", "updates-commands.json"],
+  ["index.html", "command-followup.json"],
+  ["index.html", "check-sessions.json"],
   ["index.html", "applications.json"],
   ["index.html", "applications-busy.json"],
   ["index.html", "language.json"],

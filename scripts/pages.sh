@@ -27,6 +27,8 @@ cp bench/agent/applications.json "$dir/parser-apps.json"
 for study in compiler applications commands; do
     cp "bench/updates/$study.json" "$dir/updates-$study.json"
 done
+cp bench/updates/command-followup.json "$dir/"
+cp bench/agent/changes/linux-x64.json "$dir/check-sessions.json"
 cp bench/compile-apps/results.json "$dir/applications.json"
 cp bench/compile-apps/busy.json "$dir/applications-busy.json"
 cp bench/levenshtein/results.json "$dir/levenshtein.json"

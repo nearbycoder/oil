@@ -305,6 +305,9 @@
           <a class="link" href="#compiler"
             >Compiler speed <svg class="down"><use href="#arrow" /></svg
           ></a>
+          <a class="link" href="#edit-study"
+            >Checking edits <svg class="down"><use href="#arrow" /></svg
+          ></a>
           <a class="link" href="#command-study"
             >Five new workloads <svg class="down"><use href="#arrow" /></svg
           ></a>
@@ -343,26 +346,66 @@
         <section class="build-study" id="command-study" aria-labelledby="command-title">
           <div class="heading">
             <h3 id="command-title">Five new workloads</h3>
-            <div class="runs" role="group" aria-label="Command comparison">
+            <div class="runs" role="group" aria-label="Command study">
+              <button id="followup-run" aria-controls="followup-run-view" aria-pressed="true">Follow-up</button>
+              <button id="original-run" aria-controls="original-run-view" aria-pressed="false">First run</button>
+            </div>
+          </div>
+          <div id="followup-run-view">
+            <div class="runs" role="group" aria-label="Follow-up comparison">
+              <button id="followup-changes" aria-controls="followup-changes-view" aria-pressed="true">Previous Oil</button>
+              <button id="followup-peers" aria-controls="followup-peers-view" aria-pressed="false">Other tools</button>
+            </div>
+            <div id="followup-changes-view">
+              <p>
+                From cfef96e to ea3d089, odu cut median time by 16.1% and
+                finished sooner in 25 of 31 pairs. It can skip excluded files
+                before reading their metadata. The other four changes are uncertain.
+              </p>
+              <div class="panel"><!-- followup changes --></div>
+            </div>
+            <div id="followup-peers-view" hidden>
+              <p>
+                At ea3d089, odu took 0.6% longer than du and 6.9% less time
+                than bdu by median. Both gaps are uncertain. The other four
+                Oil tools had lower medians than their native counterparts.
+              </p>
+              <div class="panel"><!-- followup peers --></div>
+            </div>
+            <p class="fine">
+              Percentages compare medians. An uncertain gap means the paired
+              95% interval for the time difference includes zero.
+            </p>
+            <div class="jump">
+              <a class="link" href="./command-followup.json" download
+                >Follow-up samples <svg><use href="#download" /></svg></a>
+            </div>
+          </div>
+          <div id="original-run-view" hidden>
+            <div class="runs" role="group" aria-label="First run comparison">
               <button id="command-peers" aria-controls="command-peers-view" aria-pressed="true">Other tools</button>
               <button id="command-changes" aria-controls="command-changes-view" aria-pressed="false">Previous Oil</button>
             </div>
-          </div>
-          <div id="command-peers-view">
-            <p>
-              Oil recorded lower median times than four of the five native tools.
-              On the disk walk, both du and bdu had lower medians than odu.
-              The two available Blood builds were bawk and bdu.
-            </p>
-            <div class="panel"><!-- updates peers --></div>
-          </div>
-          <div id="command-changes-view" hidden>
-            <p>
-              Compare the same commands at 07b14d6 and cfef96e.
-              Each pair ran back to back in random order. Negative percentages
-              mean less time to finish.
-            </p>
-            <div class="panel"><!-- updates changes --></div>
+            <div id="command-peers-view">
+              <p>
+                Oil recorded lower median times than four of the five native tools.
+                On the disk walk, both du and bdu had lower medians than odu.
+                The two available Blood builds were bawk and bdu.
+              </p>
+              <div class="panel"><!-- updates peers --></div>
+            </div>
+            <div id="command-changes-view" hidden>
+              <p>
+                Compare the same commands at 07b14d6 and cfef96e.
+                Each pair ran back to back in random order. Negative percentages
+                mean less time to finish.
+              </p>
+              <div class="panel"><!-- updates changes --></div>
+            </div>
+            <div class="jump">
+              <a class="link" href="./updates-commands.json" download
+                >First run samples <svg><use href="#download" /></svg></a>
+            </div>
           </div>
           <p class="fine">
             31 warm runs per command on Linux x64. The file tests used 16,384
@@ -372,8 +415,6 @@
           <div class="jump">
             <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/updates"
               >Reproduce the runs <svg><use href="#out" /></svg></a>
-            <a class="link" href="./updates-commands.json" download
-              >Command samples <svg><use href="#download" /></svg></a>
           </div>
         </section>
       </section>
@@ -431,6 +472,67 @@
         <a class="link" id="samples-link" href="./compiler.json" download
           >Raw samples <svg><use href="#download" /></svg
         ></a>
+        <section id="edit-study" class="build-study" aria-labelledby="edit-title">
+          <div class="heading">
+            <h3 id="edit-title">Four checks in one process</h3>
+            <div class="runs" role="group" aria-label="Response time by check">
+              <button id="edit-total" aria-controls="edit-total-view" aria-pressed="true">Total</button>
+              <button id="edit-cold" aria-controls="edit-cold-view" aria-pressed="false">First</button>
+              <button id="edit-warm" aria-controls="edit-warm-view" aria-pressed="false">Edit</button>
+              <button id="edit-invalid" aria-controls="edit-invalid-view" aria-pressed="false">Error</button>
+              <button id="edit-recovery" aria-controls="edit-recovery-view" aria-pressed="false">Repair</button>
+            </div>
+          </div>
+          <div id="edit-total-view">
+            <p>
+              Keeping ocheck open cut total response time by 26–40% across
+              three programs. It won all 93 paired sessions, though its first
+              response took 6.7% longer on the smallest program.
+            </p>
+            <div class="panel"><!-- edit total --></div>
+          </div>
+          <div id="edit-cold-view" hidden>
+            <p>
+              Both tools start a new process. On the small program, ocheck
+              took 6.7% longer and lost 28 of 31 pairs. The packet decoder’s
+              95% interval includes zero, so its small difference is uncertain.
+            </p>
+            <div class="panel"><!-- edit cold --></div>
+          </div>
+          <div id="edit-warm-view" hidden>
+            <p>
+              The second request changes an expression. Both tools check the
+              entire edited file. Only ocheck keeps the process open.
+            </p>
+            <div class="panel"><!-- edit warm --></div>
+          </div>
+          <div id="edit-invalid-view" hidden>
+            <p>
+              The third request introduces a source error. Both tools had
+              to return the same diagnostic, including its position.
+            </p>
+            <div class="panel"><!-- edit invalid --></div>
+          </div>
+          <div id="edit-recovery-view" hidden>
+            <p>
+              The fourth request undoes the error. Resetting the checker can
+              affect either adjacent response, so read error and repair times together.
+            </p>
+            <div class="panel"><!-- edit recovery --></div>
+          </div>
+          <p class="fine">
+            One persistent ocheck session versus a fresh <code>oil check --json</code>
+            for each request. Medians cover 31 pairs per file on Linux x64, in
+            microseconds to the complete reply. Totals sum all four times in
+            each session before taking the median. Each row has its own scale.
+          </p>
+          <div class="jump">
+            <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/agent/changes"
+              >Reproduce the checks <svg><use href="#out" /></svg></a>
+            <a class="link" href="./check-sessions.json" download
+              >Session samples <svg><use href="#download" /></svg></a>
+          </div>
+        </section>
         <section id="scaling" class="build-study" aria-labelledby="scaling-title">
           <div class="heading">
             <h3 id="scaling-title">Compiling larger projects</h3>
