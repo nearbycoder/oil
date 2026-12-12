@@ -1,0 +1,160 @@
+// Freestanding AWK interpreter. Each token refers to a span of stable
+// source cells. The two bracket tokens cross-reference one another so
+// parsing a parenthesized subexpression never needs native recursion.
+//
+// 2300000..2300999 state, 2301000..2321999 tokens, 2322000..2326999 text,
+// 2327000..2331999 delimiter stack, 2332000..2431999 syntax,
+// 2432000..2459999 evaluation stack, 2460000..2468191 hash buckets,
+// 2470000..2999999 persistent variables, 3000000..3399999 scratch.
+fn ae_set(p: u64, v: u64) -> unit needs { native } { let saved = put_cell(p, v); }
+fn ae_inc(p: u64) -> unit needs { native } { ae_set(p, wrap_add(cell(p), 1)) }
+fn ae_at(p: u64, i: u64) -> u64 needs { native } { cell(wrap_add(p, i)) }
+fn ae_put(p: u64, i: u64, v: u64) -> unit needs { native } { ae_set(wrap_add(p, i), v) }
+fn ae_require(okay: bool) -> unit needs { native, stderr } {
+    if !okay { let diagnostic = write_error("oawk: invalid program\n"); process_exit(1) }
+}
+
+fn ae_digit(c: u64) -> bool { c >= 48 && c <= 57 }
+fn ae_letter(c: u64) -> bool {
+    (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95
+}
+fn ae_same(p: u64, n: u64, text: bytes) -> bool needs { native } {
+    n == len(text) && fold i in range(n) with same = true {
+        same && ae_at(p, i) == byte_or(text, i, 0)
+    }
+}
+fn ae_copy(dest: u64, src: u64, n: u64) -> unit needs { native } {
+    for i in range(n) { ae_put(dest, i, ae_at(src, i)) }
+}
+fn ae_literal(dest: u64, text: bytes) -> unit needs { native } {
+    for i in range(len(text)) { ae_put(dest, i, byte_or(text, i, 0)) }
+}
+
+fn ae_token(t: u64) -> u64 { wrap_add(2301000, wrap_mul(t, 5)) }
+fn ae_kind(t: u64) -> u64 needs { native } { cell(ae_token(t)) }
+fn ae_first(t: u64) -> u64 needs { native } { ae_at(ae_token(t), 1) }
+fn ae_size(t: u64) -> u64 needs { native } { ae_at(ae_token(t), 2) }
+fn ae_pair(t: u64) -> u64 needs { native } { ae_at(ae_token(t), 3) }
+fn ae_is(t: u64, s: bytes) -> bool needs { native } { ae_same(ae_first(t), ae_size(t), s) }
+fn ae_byte() -> u64 needs { native } { cell(cell(2300000)) }
+fn ae_neighbor() -> u64 needs { native } { ae_at(cell(2300000), 1) }
+
+fn ae_word(p: u64, n: u64) -> u64 needs { native } {
+    ae_set(2300004, 256);
+    if ae_same(p,n,"in") { ae_set(2300004,275) };
+    if ae_same(p,n,"BEGIN") { ae_set(2300004,300) };
+    if ae_same(p,n,"END") { ae_set(2300004,301) };
+    if ae_same(p,n,"BEGINFILE") { ae_set(2300004,302) };
+    if ae_same(p,n,"ENDFILE") { ae_set(2300004,303) };
+    if ae_same(p,n,"print") { ae_set(2300004,304) };
+    if ae_same(p,n,"printf") { ae_set(2300004,305) };
+    if ae_same(p,n,"if") { ae_set(2300004,306) };
+    if ae_same(p,n,"else") { ae_set(2300004,307) };
+    if ae_same(p,n,"while") { ae_set(2300004,308) };
+    if ae_same(p,n,"do") { ae_set(2300004,309) };
+    if ae_same(p,n,"for") { ae_set(2300004,310) };
+    if ae_same(p,n,"break") { ae_set(2300004,311) };
+    if ae_same(p,n,"continue") { ae_set(2300004,312) };
+    if ae_same(p,n,"next") { ae_set(2300004,313) };
+    if ae_same(p,n,"nextfile") { ae_set(2300004,314) };
+    if ae_same(p,n,"exit") { ae_set(2300004,315) };
+    if ae_same(p,n,"delete") { ae_set(2300004,316) };
+    cell(2300004)
+}
+
+fn ae_operator(a: u64, b: u64) -> u64 needs { native } {
+    ae_set(2300004,a);
+    if b == 61 {
+        for i in range(10) {
+            if byte_or("=!<>+-*/%^",i,0) == a {
+                ae_set(2300004,if i < 4 { 260 + i } else { 265 + i })
+            }
+        }
+    };
+    if a == b {
+        if a == 38 { ae_set(2300004,264) };
+        if a == 124 { ae_set(2300004,265) };
+        if a == 43 { ae_set(2300004,267) };
+        if a == 45 { ae_set(2300004,268) };
+        if a == 42 { ae_set(2300004,94); ae_inc(2300000) }
+    };
+    if a == 33 && b == 126 { ae_set(2300004,266) };
+    if cell(2300004) >= 260 { ae_inc(2300000) };
+    cell(2300004)
+}
+
+fn ae_numeric_token() -> unit needs { native, stderr } {
+    while ae_digit(ae_byte()) { ae_inc(2300000) };
+    if ae_byte() == 46 {
+        ae_inc(2300000);
+        while ae_digit(ae_byte()) { ae_inc(2300000) }
+    };
+    if ae_byte() == 101 || ae_byte() == 69 {
+        ae_inc(2300000);
+        if ae_byte() == 43 || ae_byte() == 45 { ae_inc(2300000) };
+        ae_require(ae_digit(ae_byte()));
+        while ae_digit(ae_byte()) { ae_inc(2300000) }
+    }
+}
+
+fn ae_delimiter(t: u64, k: u64) -> unit needs { native, stderr } {
+    if k == 40 || k == 91 || k == 123 {
+        ae_put(2327000,cell(2300002),t);
+        ae_inc(2300002)
+    };
+    if k == 41 || k == 93 || k == 125 {
+        ae_require(cell(2300002) > 0);
+        ae_set(2300002,wrap_sub(cell(2300002),1));
+        let open = ae_at(2327000,cell(2300002));
+        let expected = if k == 41 { 40 } else { wrap_sub(k,2) };
+        ae_require(ae_kind(open) == expected);
+        ae_put(ae_token(open),3,t);
+        ae_put(ae_token(t),3,open)
+    }
+}
+
+fn ae_lex(program: bytes) -> u64 needs { native, stderr } {
+    ae_require(len(program) <= 4096);
+    ae_literal(2322000,program);
+    ae_put(2322000,len(program),0);
+    ae_set(2300000,2322000);
+    ae_set(2300001,1);
+    ae_set(2300002,0);
+    while ae_byte() != 0 {
+        let c = ae_byte();
+        let first = cell(2300000);
+        ae_inc(2300000);
+        if c == 35 {
+            while ae_byte() != 0 && ae_byte() != 10 { ae_inc(2300000) }
+        } else {
+            if c == 92 && ae_byte() == 10 {
+                ae_inc(2300000)
+            } else {
+                if c != 32 && c != 9 && c != 13 {
+                    let t = cell(2300001);
+                    let token = ae_token(t);
+                    let k = if ae_letter(c) {
+                        while ae_letter(ae_byte()) || ae_digit(ae_byte()) { ae_inc(2300000) };
+                        ae_word(first,wrap_sub(cell(2300000),first))
+                    } else {
+                        if ae_digit(c) || (c == 46 && ae_digit(ae_byte())) {
+                            ae_set(2300000,first);
+                            ae_numeric_token();
+                            257
+                        } else {
+                            if c == 10 { 59 } else { ae_operator(c,ae_byte()) }
+                        }
+                    };
+                    ae_set(token,k);
+                    ae_put(token,1,first);
+                    ae_put(token,2,wrap_sub(cell(2300000),first));
+                    ae_delimiter(t,k);
+                    ae_inc(2300001)
+                }
+            }
+        }
+    };
+    ae_require(cell(2300002) == 0);
+    ae_set(ae_token(cell(2300001)),0);
+    cell(2300001)
+}
