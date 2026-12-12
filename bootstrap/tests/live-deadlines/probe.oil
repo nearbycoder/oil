@@ -1,0 +1,201 @@
+// Two jobs use the scheduler [0,37), scopes [37,44) and [44,51),
+// and a four-descriptor, two-word ownership table [51,81).
+record Fixture(s: u64, table: u64);
+record Handles(owner: u64, loan: u64, word: u64);
+const DELAY_MS: u64 = 5;
+
+fn window(live: bool, tick: u64) -> Deadline needs { native, clock } {
+    if live { budget(deadline_start(DELAY_MS)) } else { budget(deadline_after(tick, DELAY_MS)) }
+}
+
+// Keep one absolute cutoff. A late resumption is fine. Bound the number
+// of samples separately from the verifier's process timeout.
+fn wait_for(d: Deadline, live: bool) -> u64 needs { native, clock } {
+    if live {
+        for i in range(1000000) {
+            if budget(deadline_sample(d)).now_ms >= d.stop_ms { break };
+            yield_cpu()
+        };
+        let after = budget(deadline_sample(d));
+        reject(deadline_check(after), 110);
+        after.now_ms
+    } else { d.stop_ms }
+}
+
+fn submit(f: Fixture, start: u64, timer: Deadline, kind: bytes) -> ScheduleRef needs { native } {
+    // Only the read cases may run. Give them longer than the hang guard.
+    let limit = if equal(kind, "timeout") || equal(kind, "cancel") {
+        timer
+    } else { budget(deadline_after(timer.now_ms, 60000)) };
+    let scope = ScheduleScope(start: start, table: f.table, capacity: 2);
+    let job = issued(schedule_at_scoped(f.s, start, timer.stop_ms, limit, scope));
+    if equal(kind, "cancel") {
+        expect(schedule_cancel_at(f.s, job, timer.stop_ms), 1);
+        expect(schedule_cancel_at(f.s, job, timer.stop_ms), 0)
+    };
+    job
+}
+
+fn acquire(f: Fixture, job: ScheduleRef, word: u64) -> Handles needs { native } {
+    let owner = value(schedule_alloc(f.s, job, 1));
+    expect(own_set(f.table, owner, 0, word), word);
+    let loan = value(schedule_borrow(f.s, job, owner, false));
+    Handles(owner: owner, loan: loan, word: word)
+}
+
+fn readable(f: Fixture, h: Handles) -> unit needs { native } {
+    expect(own_get(f.table, h.owner, 0), h.word);
+    expect(own_get(f.table, h.loan, 0), h.word)
+}
+
+fn stale(f: Fixture, h: Handles) -> unit needs { native } {
+    reject(own_get(f.table, h.owner, 0), 4);
+    reject(own_get(f.table, h.loan, 0), 4)
+}
+
+fn outcome(s: u64, job: ScheduleRef) -> ScheduleOutcome needs { native } {
+    match schedule_outcome(s, job) {
+        ok(o) { o }
+        err(e) { let bad = fault("missing completion", e); ScheduleOutcome.Failure(e) }
+    }
+}
+
+// The first poll sees the initial sample even if setup was descheduled.
+// Feed the observed tick, including any overshoot, back to the scheduler.
+fn dispatch(f: Fixture, job: ScheduleRef, h: Handles, timer: Deadline, kind: bytes, live: bool)
+    -> ScheduleOutcome needs { native, clock, stdout } {
+    expect(schedule_deadline(f.s), timer.stop_ms);
+    event(f.s, ScheduleEvent.Idle(timer.now_ms));
+    reject(schedule_release(f.s, job), 115);
+    let now = wait_for(timer, live);
+    expect(schedule_begin(f.s, now, 3), 3);
+    let limit = budget(schedule_limit(f.s, job));
+    same_number(limit.now_ms, now);
+    if equal(kind, "timeout") || equal(kind, "cancel") {
+        reject(deadline_check(limit), if equal(kind, "cancel") { 125 } else { 110 });
+        event(f.s, ScheduleEvent.Stopped(job))
+    } else {
+        event(f.s, ScheduleEvent.Ready(job));
+        event(f.s, ScheduleEvent.Run(job));
+        let index = if equal(kind, "success") { 0 } else { 1 };
+        expect(schedule_finish(f.s, job, own_get(f.table, h.loan, index)), 0)
+    };
+    event(f.s, ScheduleEvent.Idle(now));
+    reject(schedule_deadline(f.s), 11);
+    no_join(f.s, job, 16);
+    let actual = outcome(f.s, job);
+    readable(f, h);
+    write(timer.now_ms); write(" "); write(timer.stop_ms); write(" "); write(now);
+    match actual {
+        ScheduleOutcome.Success(n) { write(" success="); print(n) }
+        ScheduleOutcome.Failure(n) { write(" failure="); print(n) }
+        ScheduleOutcome.Stopped(n) { write(" stopped="); print(n) }
+    };
+    actual
+}
+
+fn preserved(s: u64, job: ScheduleRef, wanted: ScheduleOutcome) -> unit needs { native } {
+    let actual = outcome(s, job);
+    same_number(outcome_kind(actual), outcome_kind(wanted));
+    same_number(outcome_value(actual), outcome_value(wanted))
+}
+
+// The scoped loan must end on the first attempt, even though an outside
+// reader keeps the owner busy. Subsequent attempts must skip that loan.
+fn blocked(f: Fixture, job: ScheduleRef, h: Handles, reader: u64, wanted: ScheduleOutcome)
+    -> unit needs { native } {
+    reject(schedule_release(f.s, job), 6);
+    expect(schedule_cancel(f.s, job), 0);
+    reject(own_get(f.table, h.loan, 0), 4);
+    expect(own_get(f.table, h.owner, 0), h.word);
+    expect(own_get(f.table, reader, 0), h.word);
+    reject(own_set(f.table, h.owner, 0, 99), 6);
+    no_join(f.s, job, 16);
+    preserved(f.s, job, wanted);
+    expect(schedule_tag(f.s, issued(schedule_completed(f.s))), 37)
+}
+
+fn drain(f: Fixture, job: ScheduleRef, h: Handles, wanted: ScheduleOutcome, partial: bool)
+    -> unit needs { native } {
+    no_join(f.s, job, 16);
+    if partial {
+        expect(own_get(f.table, h.owner, 0), h.word);
+        reject(own_get(f.table, h.loan, 0), 4)
+    } else { readable(f, h) };
+    expect(schedule_release(f.s, job), 0);
+    stale(f, h);
+    expect(schedule_release(f.s, job), 0);
+    stale(f, h);
+    preserved(f.s, job, wanted);
+    joined(f.s, job, wanted);
+    reject(schedule_release(f.s, job), 116);
+    stale(f, h)
+}
+
+// Occupy every slot, scope, descriptor and payload word without resetting.
+// Calls on the two old jobs must leave both replacements alone.
+fn refill(f: Fixture, first: ScheduleRef, peer: ScheduleRef, a: Handles, b: Handles, reader: u64)
+    -> unit needs { native } {
+    let x = issued(schedule_after_scoped(f.s, 1, 0, 60000,
+        ScheduleScope(start: 37, table: f.table, capacity: 2)));
+    let y = issued(schedule_after_scoped(f.s, 2, 1, 60000,
+        ScheduleScope(start: 44, table: f.table, capacity: 2)));
+    let one = acquire(f, x, 51);
+    let two = acquire(f, y, 52);
+    reject(own_borrow(f.table, one.owner), 3);
+    stale(f, a);
+    stale(f, b);
+    reject(own_get(f.table, reader, 0), 4);
+    reject(schedule_release(f.s, first), 116);
+    reject(schedule_release(f.s, peer), 116);
+    no_join(f.s, first, 116);
+    no_join(f.s, peer, 116);
+    event(f.s, ScheduleEvent.Run(x));
+    expect(schedule_cancel_all(f.s), 2);
+    expect(schedule_cancel_all(f.s), 0);
+    drain(f, x, one, ScheduleOutcome.Stopped(125), false);
+    drain(f, y, two, ScheduleOutcome.Stopped(125), false);
+    expect(schedule_count(f.s), 0);
+    no_job(schedule_completed(f.s), 11)
+}
+
+fn main() -> unit needs { args, native, clock, stdout } {
+    let live = equal(arg(0), "live");
+    let s = value(schedule_new(0, 2));
+    let table = value(own_new(51, value(own_size(4, 2)), 4));
+    let f = Fixture(s: s, table: table);
+    let first_timer = window(live, 1000);
+    expect(schedule_begin(s, first_timer.now_ms, 1), 1);
+    let first = submit(f, 37, first_timer, arg(1));
+    let a = acquire(f, first, 41);
+    let reader = value(own_borrow(table, a.owner));
+    let original = dispatch(f, first, a, first_timer, arg(1), live);
+    blocked(f, first, a, reader, original);
+
+    // Cross another deadline with the reader still held. The peer uses
+    // the freed descriptor and can join behind the blocked completion.
+    let next_timer = window(live, first_timer.stop_ms);
+    expect(schedule_begin(s, next_timer.now_ms, 1), 1);
+    let peer = submit(f, 44, next_timer, arg(2));
+    let b = acquire(f, peer, 42);
+    blocked(f, first, a, reader, original);
+    readable(f, b);
+    let other = dispatch(f, peer, b, next_timer, arg(2), live);
+    blocked(f, first, a, reader, original);
+    expect(schedule_tag(s, issued(schedule_completed_after(s, first))), 44);
+    drain(f, peer, b, other, false);
+    blocked(f, first, a, reader, original);
+    stale(f, b);
+    expect(schedule_count(s), 1);
+    no_job(schedule_completed_after(s, first), 11);
+    reject(schedule_deadline(s), 11);
+
+    if equal(arg(3), "late") {
+        expect(own_end(table, reader), 0);
+        reject(own_end(table, reader), 4);
+        drain(f, first, a, original, true);
+        expect(schedule_count(s), 0);
+        refill(f, first, peer, a, b, reader);
+        print("drained")
+    } else { print("blocked") }
+}
