@@ -16,25 +16,25 @@ if [[ $scratch/ == "$crude/"* ]]; then
 fi
 tmp=$(mktemp -d "$scratch/oil-gallery.XXXXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
-export TMPDIR="$tmp"
+export TMPDIR="$tmp" GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL=''
 cd "$tmp"
-mkdir src examples site tools
-cp "$crude"/src/*.oil src/
-cp "$crude"/examples/{*.oil,scenes.txt} examples/
-cp "$crude"/site/{host.oil,runtime.mjs} site/
-cp "$crude"/tools/{registry.oil,build-gallery.sh,oil-env.sh,oil-snapshot.sh} tools/
-cp "$crude/oil.lock" .
+mkdir -p original/{src,examples,site,tools,tests,docs}
+cp "$crude"/src/*.oil original/src/
+cp "$crude"/examples/{*.oil,scenes.txt,highres.txt} original/examples/
+cp "$crude"/site/{*.oil,*.mjs,*.html,*.css,*.svg,catalog.txt} original/site/
+cp "$crude"/tools/{registry.oil,build-gallery.sh,oil-env.sh,oil-snapshot.sh,pages.py} original/tools/
+cp "$crude"/tests/{*.replay,interactions.txt,pages.mjs} original/tests/
+cp "$crude"/docs/hd-LICENSE.txt original/docs/
+cp "$crude/oil.lock" original/
+node "$repo/bootstrap/tests/gallery/edit.mjs"
 
-# Use Crude's locked native compiler and libraries as an independent reference.
-echo "Crude reference Oil $(<oil.lock)"
-GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL='' OIL_HOME="$repo" tools/oil-snapshot.sh "$tmp/locked"
-OIL_HOME="$tmp/locked" OIL="$tmp/locked/bootstrap/seeds/oil-$host" \
-    tools/build-gallery.sh "$tmp/reference" "$host"
+echo "Crude reference Oil $(<original/oil.lock)"
+OIL_HOME="$repo" original/tools/oil-snapshot.sh "$tmp/locked"
 
 # Check the compiler source in this worktree, even between seed refreshes.
 export OIL_HOME="$repo" OIL="$tmp/oil"
 "$repo/bootstrap/seeds/oil-$host" build "$repo/bootstrap/oil.oil" -o "$OIL" --target "$host"
-"$OIL" build tools/registry.oil -o "$tmp/registry"
+"$OIL" build original/tools/registry.oil -o "$tmp/registry"
 targets=("$host")
 if [[ -n $emulator ]]; then
     targets+=("$guest")
@@ -42,8 +42,20 @@ else
     echo "SKIP $guest execution (no emulator configured)"
 fi
 for target in "${targets[@]}"; do
-    tools/build-gallery.sh "$tmp/$target" "$target"
     "$OIL" build "$repo"/bootstrap/targets/wasm/{source,binary,compile}.oil \
         -o "$tmp/$target-wasm" --target "$target"
+done
+for version in original edited; do
+    echo "Building $version Crude galleries"
+    (
+        cd "$version"
+        # Use Crude's own native and Pages pipelines for both references.
+        export OIL_HOME="$tmp/locked" OIL="$tmp/locked/bootstrap/seeds/oil-$host"
+        tools/build-gallery.sh "$PWD/reference" "$host"
+        python3 -IB tools/pages.py "$PWD/pages"
+    )
+    for target in "${targets[@]}"; do
+        "$version/tools/build-gallery.sh" "$tmp/$version/$target" "$target"
+    done
 done
 node "$repo/bootstrap/tests/gallery/verify.mjs" "$host" "$guest" "$emulator"
