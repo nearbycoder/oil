@@ -55,6 +55,13 @@ fn inc(i: u64) -> unit needs { native } { set(i, add(cell(i), 1)) }
 // Cells 63 and 64 count input files and path bytes respectively.
 fn source_file(i: u64) -> u64 { add(580000, mul(i, 8)) }
 
+// Source offsets stay in input order even when imports reorder declarations.
+fn file_at(at: u64) -> u64 needs { native } {
+    fold i in range(cell(63)) with found = source_file(0) {
+        if cell(source_file(i)) <= at { source_file(i) } else { found }
+    }
+}
+
 // Cell 60 advances through a 5,000-cell scratch diagnostic.
 fn append_char(c: u64) -> unit needs { native } {
     if cell(60) < 5000 {
@@ -86,10 +93,7 @@ fn append_position(n: u64) -> unit needs { native } {
 
 fn require(okay: bool, message: bytes) -> unit needs { native } {
     if !okay {
-        // Parsing may revisit files out of order after collecting declarations.
-        let file = fold i in range(cell(63)) with found = source_file(0) {
-            if cell(source_file(i)) <= cell(0) { source_file(i) } else { found }
-        };
+        let file = file_at(cell(0));
         let path = cell(add(file, 1));
         for i in range(cell(add(file, 2))) { append_printable(packed_get(add(path, i))) };
         let start = add(1024, cell(file));
@@ -780,7 +784,8 @@ fn finish_jumps(chain: u64) -> unit needs { native } {
 // The signature pass records each name, arity, body position, return type,
 // effects, operation span and emitted RVA. Slots 8..9 hold return bounds,
 // 10 the flattened parameter count, 11 the call convention, 12 the next
-// helper in the name bucket and 14..15 the DFS. Main is never indexed.
+// helper in the name bucket, 13 the private file record (zero if shared)
+// and 14..15 the DFS. Main is never indexed.
 fn helper(i: u64) -> u64 { add(HELPERS, mul(i, 16)) }
 fn arity(d: u64) -> u64 needs { native } { cell(add(d, 1)) }
 fn parameter_type(d: u64, i: u64) -> u64 needs { native } { cell(add(parameter(d, i), 1)) }
@@ -792,10 +797,16 @@ fn helper_bucket(name: u64) -> u64 needs { native } {
     add(HELPER_BUCKETS, name_hash(name) % HELPER_LIMIT)
 }
 
-fn find_helper(name: u64) -> u64 needs { native } {
+// A shared declaration conflicts with every namesake. For calls and
+// private declarations, skip helpers private to another source file.
+fn find_helper(name: u64, declaring_shared: bool) -> u64 needs { native } {
     set(80, cell(helper_bucket(name)));
-    while cell(80) != 0 && !same_name(cell(cell(80)), name) {
-        set(80, cell(add(cell(80), 12)))
+    while cell(80) != 0 {
+        let d = cell(80);
+        let file = cell(add(d, 13));
+        if (declaring_shared || file == 0 || (cell(file) <= name && name < cell(add(file, 3)))) &&
+            same_name(cell(d), name) { break };
+        set(80, cell(add(d, 12)))
     };
     cell(80)
 }

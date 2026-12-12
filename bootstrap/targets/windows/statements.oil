@@ -360,19 +360,23 @@ fn nominal_declaration(variant: bool) -> unit needs { native } {
     inc(65)
 }
 
-fn helper_declaration() -> unit needs { native } {
+fn helper_declaration(owner: u64) -> unit needs { native } {
     require(cell(27) < HELPER_LIMIT, "helper limit");
     require(!eat("some") && !eat("none"), "duplicate function");
     require(!reserved_name(), "reserved function name");
     let d = helper(cell(27));
     let name = identifier();
-    require_at(find_helper(name) == 0 && find_nominal(name) == 0, "duplicate function", name);
+    require_at(find_helper(name, owner == 0) == 0 && find_nominal(name) == 0, "duplicate function", name);
     set(d, name);
+    set(add(d, 13), owner);
     parameters(d);
     need("->");
     set(add(d, 3), if eat("unit") { 4 } else { type_reference() });
     save_signature_range(d, 16);
     index_body(d);
+    // The cursor is just past the closing brace. Even explicit fragments
+    // must keep the entire declaration in the file containing 'private'.
+    require_at(owner == 0 || cell(0) <= cell(add(owner, 3)), "split private function", name);
     let bucket = helper_bucket(name);
     set(add(d, 12), cell(bucket));
     set(bucket, d);
@@ -535,16 +539,18 @@ fn index_functions(entry: u64) -> unit needs { native } {
         require_at(!eat("const"), "constants must precede functions", at);
         require_at(!eat("record"), "record must precede functions", at);
         require_at(!eat("enum"), "enum must precede functions", at);
+        let owner = if eat("private") { file_at(at) } else { 0 };
         need("fn");
         skip();
         let name = cell(0);
         require_at(find_constant(name) == 0, "duplicate constant", name);
         if eat("main") {
+            require_at(owner == 0, "private main", name);
             require(cell(add(entry, 2)) == 0, "duplicate main");
             need("("); need(")"); need("->"); need("unit");
             index_body(entry)
         } else {
-            helper_declaration()
+            helper_declaration(owner)
         };
         skip()
     }

@@ -34,6 +34,7 @@ PORTABLE_OPTIONS = PORTABLE_TESTS["RECORD_OPTION_GOOD"]
 ENUM_OUTPUT = b"42\n21\n18446744073709551615\noffline\n"
 OPTION_OUTPUT = b"[]\n[group]\n[default]\nmissing\n"
 PROTOCOL_OUTPUT = b"253\n0\n65527\n"
+PRIVATE_OUTPUT = b"22\n42\n"
 
 if not __debug__:
     raise SystemExit("Enable Python assertions when running the PE verifier")
@@ -1689,6 +1690,12 @@ def forward_cases():
     sources = tuple((HERE / name).read_bytes() for name in ("word-count.oil", "words.oil"))
     for parts in (sources, sources[::-1]):
         yield parts, ["", "one", " two\twords ", "café 東京 🏁"], b"0\n1\n2\n3\n", 0
+    # Shared functions may span fragments. Each call sees its own file,
+    # even when two calls in the same body use the same spelling.
+    yield (
+        b"private fn f()->u64{22} fn main()->unit needs{stdout}{print(f());",
+        b"print(f())} private fn f()->u64{42}",
+    ), [], PRIVATE_OUTPUT, 0
     # Separate the unterminated comment from main, skip braces in strings,
     # and resolve both repeated and nested calls across the file boundaries.
     yield (
@@ -1716,7 +1723,89 @@ def helper_chain(count, cycle=False):
             f"{chain}fn step{count-1}({params})->u64{{{last}}}").encode()
 
 
-def verify_rebuild(folder, runners, seed, wine, env, sources):
+def private_sources(folder):
+    # Keep the native entry point. Replace callbacks and generics with
+    # direct calls to two private helpers with different signatures.
+    root = folder / "private"
+    root.mkdir()
+    shutil.copyfile(HERE / "../../tests/private-functions/main.oil", root / "main.oil")
+    (root / "left.oil").write_text("""fn private(private:u64)->u64{wrap_add(private,1)}
+private fn adjust(x:u64)->u64{wrap_add(x,1)}
+fn left(x:u64)->u64{adjust(x)}""")
+    (root / "right.oil").write_text("""use left;
+const FACTOR:u64=2;
+fn right(x:u64)->u64{adjust(x,FACTOR)}
+private fn adjust(x:u64,k:u64)->u64{wrap_mul(x,k)}""")
+
+
+def private_rejections(folder):
+    # Mark the offending token in its original file, including when a
+    # shared function's call and header belong to different fragments.
+    entry = "fn main()->unit{}"
+    hidden = "private fn f()->unit{}"
+    caller = "fn main()->unit{\r\n  @f()}"
+    cases = [
+        (("use left; use right;\nfn main()->unit{let x=@adjust(1);}",), "unknown function"),
+        ((hidden, caller), "unknown function"),
+        ((caller, hidden), "unknown function"),
+        ((hidden + "fn main()->unit{", "@f()}"), "unknown function"),
+        ((hidden, "fn @f()->unit{}", entry), "duplicate function"),
+        (("fn f()->unit{}", "private fn @f()->unit{}", entry), "duplicate function"),
+        ((hidden + "private fn @f()->unit{}", entry), "duplicate function"),
+        (("private fn @main()->unit{}",), "private main"),
+        (("const f:u64=0;", "private fn @f()->unit{}", entry), "duplicate constant"),
+        (("record F(x:u64);", "private fn @F()->unit{}", entry), "duplicate function"),
+        ((hidden, "private fn f()->unit{@f()}", entry), "recursive call cycle"),
+        (("private", "fn @f()->unit{}", entry), "split private function"),
+        (("private fn", "@f()->unit{}", entry), "split private function"),
+        (("private fn @f()->unit needs{stdout}", "{print(1)}", entry), "split private function"),
+        (("private fn @f()->unit{", "}", entry), "split private function"),
+    ]
+    for i, (parts, message) in enumerate(cases):
+        paths = [f"private/bad{i}-{j}.oil" for j in range(len(parts))]
+        for path, part in zip(paths, parts):
+            (folder / path).write_text(part.replace("@", ""))
+        expected, = (expected_diagnostic(path, part.split("@")[0].encode(), message)
+                     for path, part in zip(paths, parts) if "@" in part)
+        yield paths, message, expected
+
+
+def verify_private(work, seed, runners, invoke, cross_build):
+    private_sources(work)
+    main, left, right = ("private/" + name + ".oil" for name in ("main", "left", "right"))
+    private = cross_build("private", [main])
+    check_pe(private, False, helpers=5)
+    assert cross_build("private-imports", [right, main, left]) == private
+    # Without imports the first call can precede every helper. Compare the
+    # PE bytes against an equivalent program with unique shared names.
+    explicit = []
+    for path in (main, right, left):
+        body = re.sub(r"^use .*;\n", "", (work / path).read_text(), flags=re.M)
+        name = "direct_" + Path(path).name
+        (work / name).write_text(body)
+        explicit.append(name)
+    direct = cross_build("private-direct", explicit)
+    for i, paths in enumerate(([main], [right, main, left], explicit)):
+        invoke([seed, "build", *paths, "-o", f"private-linux-{i}"])
+        invoke([f"./private-linux-{i}"], output=PRIVATE_OUTPUT)
+    for name in explicit[1:]:
+        path = work / name
+        body = path.read_text().replace("private fn ", "fn ")
+        path.write_text(body.replace("adjust", path.stem + "_adjust"))
+    assert cross_build("private-unique", explicit) == direct
+    failures = list(private_rejections(work))
+    for paths, message, expected in failures:
+        native = invoke([seed, "check", *paths], 2)
+        assert native.rsplit(b" ", 1)[0] == message.encode(), (paths, native)
+        for command in runners.values():
+            for args in (["check", *paths], ["build", *paths, "-o", "invalid.exe"]):
+                error = invoke([*command, *args], 2)
+                assert error == expected and not (work / "invalid.exe").exists(), (paths, error, expected)
+    print(f"Checked private helpers with imports, explicit inputs and {len(failures)} rejections")
+    return private
+
+
+def verify_rebuild(folder, runners, host, wine, env, sources):
     """Use relative paths on both hosts, including non-ASCII paths under Wine."""
     work = folder / "rebuild"
     work.mkdir()
@@ -1757,8 +1846,11 @@ def verify_rebuild(folder, runners, seed, wine, env, sources):
     shutil.copyfile(HERE / "../../oil.oil", work / "oil.oil")
     linux_compiler = cross_build("oil-linux", ["oil.oil"])
     linux_helpers = len(re.findall(rb"^fn ", (work / "oil.oil").read_bytes(), re.M)) - 1
+    # The checked-in seeds can predate syntax supported by oil.oil.
+    bootstrap = HERE.parents[1] / "seeds" / ("oil-linux-" + host)
     for arch in ("x64", "arm64"):
-        invoke([seed, "build", "oil.oil", "-o", f"linux-{arch}.bin", "--target", f"linux-{arch}"])
+        invoke([bootstrap, "build", "oil.oil", "-o", f"linux-{arch}.bin", "--target", f"linux-{arch}"])
+    seed = work / f"linux-{host}.bin"
     count = cross_build("count", words)
     io = cross_build("host-io", ["host-io.oil"])
     narrow = cross_build("narrow", ["narrow.oil"])
@@ -1776,6 +1868,7 @@ def verify_rebuild(folder, runners, seed, wine, env, sources):
         assert cross_build(f"protocol-{i}", paths) == protocol
     invoke([seed, "build", root, "-o", "protocol-linux"])
     invoke(["./protocol-linux"], output=PROTOCOL_OUTPUT)
+    private = verify_private(work, seed, runners, invoke, cross_build)
     # Exercise the full file and constant tables together, with every
     # dependency active at once. The final read must lower to one literal.
     (work / "chain").mkdir()
@@ -1886,9 +1979,10 @@ def verify_rebuild(folder, runners, seed, wine, env, sources):
     invoke([wine, "rebuilt-options.exe"], output=OPTION_OUTPUT)
     for name, output in PORTABLE_OPTIONS.items():
         invoke([wine, f"rebuilt-{name}.exe"], output=output)
-    invoke([*rebuilt, "build", r"protocol\main.oil", "-o", "rebuilt-protocol.exe"])
-    assert (work / "rebuilt-protocol.exe").read_bytes() == protocol
-    invoke([wine, "rebuilt-protocol.exe"], output=PROTOCOL_OUTPUT)
+    for name, image, output in (("protocol", protocol, PROTOCOL_OUTPUT), ("private", private, PRIVATE_OUTPUT)):
+        invoke([*rebuilt, "build", fr"{name}\main.oil", "-o", f"rebuilt-{name}.exe"])
+        assert (work / f"rebuilt-{name}.exe").read_bytes() == image
+        invoke([wine, f"rebuilt-{name}.exe"], output=output)
     invoke([*rebuilt, "build", "chain/c2047.oil", "-o", "rebuilt-chain.exe"])
     assert (work / "rebuilt-chain.exe").read_bytes() == chain
     invoke([wine, "rebuilt-chain.exe"], output=b"2048\n")
@@ -1957,7 +2051,7 @@ def verify_rebuild(folder, runners, seed, wine, env, sources):
     (work / part).write_bytes(b"")
     invoke([*rebuilt, "check", main, part])
     print("Two byte-identical Windows x64 self-rebuilds, signed and narrow integers, guarded enums, "
-          "wildcards, options, option fields, constants, word counter and host I/O passed under Wine")
+          "wildcards, options, option fields, constants, private helpers, word counter and host I/O passed under Wine")
     return damaged
 
 
@@ -1971,11 +2065,13 @@ def write_bundle(folder, cases, sources, proofs, proof_errors):
         "mkdir actual || exit /b 1",
     ]
     for name in [*sources, "oil-pe.exe", "count.exe", "word-count.oil", "words.oil",
-                 "temperature.oil", "samples.oil", "guards.oil", "wildcards.oil", "protocol.exe",
+                 "temperature.oil", "samples.oil", "guards.oil", "wildcards.oil", "protocol.exe", "private.exe",
                  "oil.oil", "oil-linux.exe", "linux-x64.bin", "linux-arm64.bin"]:
         shutil.copyfile(folder.parent / "rebuild" / name, folder / name)
     shutil.copytree(CONST_TESTS / "protocol", folder / "protocol")
     (folder / "protocol.bin").write_bytes(PROTOCOL_OUTPUT)
+    private_sources(folder)
+    (folder / "private.bin").write_bytes(PRIVATE_OUTPUT)
     (folder / "count.bin").write_bytes(b"2\n0\n1\n")
     inputs = " ".join(sources)
     commands.extend([
@@ -2018,39 +2114,49 @@ def write_bundle(folder, cases, sources, proofs, proof_errors):
             "if errorlevel 1 goto failed",
             fr"del actual\{name}.exe",
         ])
-    # Recheck the standalone failures on stage three. Compare the entire
-    # diagnostic stream once, including operator offsets and file names.
+    # Recheck failures on stage three. Compare the entire diagnostic
+    # stream once, including offsets and file names for multi-file cases.
     errors = bytearray()
     standalone = [(marked, message) for marked, message, caller in proof_errors if not caller]
+    failures = [(paths, error) for paths, _, error in private_rejections(folder)]
     for i, (marked, message) in enumerate(standalone):
         name = f"invalid-{i}.oil"
         before, after = marked.encode().split(b"@")
         (folder / name).write_bytes(before + after)
-        errors.extend(expected_diagnostic(name, before, message))
+        failures.append(([name], expected_diagnostic(name, before, message)))
+    for paths, expected in failures:
+        errors.extend(expected)
+        names = " ".join(paths)
         commands.extend([
-            f"set test=reject {name}",
-            fr".\actual\stage3.exe build {name} -o actual\invalid.exe >>actual\errors.bin 2>&1",
+            f"set test=reject {names}",
+            fr".\actual\stage3.exe build {names} -o actual\invalid.exe >>actual\errors.bin 2>&1",
             'if not "%errorlevel%"=="2" goto failed',
             r"if exist actual\invalid.exe goto failed",
         ])
     (folder / "errors.bin").write_bytes(errors)
     commands.extend([
-        "set test=unsigned diagnostics",
+        "set test=private and unsigned diagnostics",
         fr'for %%F in (actual\errors.bin) do if not "%%~zF"=="{len(errors)}" goto failed',
         r"fc.exe errors.bin actual\errors.bin >nul",
         "if errorlevel 1 goto failed",
         r"del actual\errors.bin",
-        f"echo Checked {len(standalone)} unsigned rejections with stage three",
-        "set test=protocol",
-        r".\actual\stage3.exe build protocol\main.oil -o actual\protocol.exe",
-        'if not "%errorlevel%"=="0" goto failed',
-        r"fc.exe protocol.exe actual\protocol.exe >nul",
-        "if errorlevel 1 goto failed",
-        r".\actual\protocol.exe >actual\output.bin",
-        'if not "%errorlevel%"=="0" goto failed',
-        r"fc.exe protocol.bin actual\output.bin >nul",
-        "if errorlevel 1 goto failed",
-        r"del actual\protocol.exe",
+        f"echo Checked {len(failures) - len(standalone)} private and "
+        f"{len(standalone)} unsigned rejections with stage three",
+    ])
+    for name in ("protocol", "private"):
+        commands.extend([
+            f"set test={name}",
+            fr".\actual\stage3.exe build {name}\main.oil -o actual\{name}.exe",
+            'if not "%errorlevel%"=="0" goto failed',
+            fr"fc.exe {name}.exe actual\{name}.exe >nul",
+            "if errorlevel 1 goto failed",
+            fr".\actual\{name}.exe >actual\output.bin",
+            'if not "%errorlevel%"=="0" goto failed',
+            fr"fc.exe {name}.bin actual\output.bin >nul",
+            "if errorlevel 1 goto failed",
+            fr"del actual\{name}.exe",
+        ])
+    commands.extend([
         "set test=count",
         r".\actual\stage3.exe build word-count.oil words.oil -o actual\count.exe",
         'if not "%errorlevel%"=="0" goto failed',
@@ -2499,6 +2605,9 @@ def run(folder, host, sources):
         (b'fn main()->unit{f(1,2)}', b'fn f(n:u64)->unit{}'),
         (b'fn main()->unit{unknown()}', b'fn other()->unit{}'),
         (b'fn main()->unit{} fn f()->unit{}', b'fn f()->unit{}'),
+        # Exported names collide on Linux. PE rejects export itself.
+        (b'private fn f()->unit{}', b'export fn f()->unit{}', b'fn main()->unit{}'),
+        (b'export fn f()->unit{}', b'private fn f()->unit{}', b'fn main()->unit{}'),
         (b'fn main()->unit needs{stdout}{print("first', b'second")}'),
         b'fn a()->u64{0} fn a()->u64{1} fn main()->unit{}',
         b'fn a(x:u64,x:u64)->u64{x} fn main()->unit{}',
@@ -2666,8 +2775,8 @@ def run(folder, host, sources):
         rejected = reject_sources([root])
         assert rejected == expected, (marked[-150:], rejected, expected)
 
-    seed = HERE.parents[1] / "seeds" / ("oil-linux-" + host)
-    damaged_host = verify_rebuild(folder, runners, seed, wine, env, sources)
+    damaged_host = verify_rebuild(folder, runners, host, wine, env, sources)
+    seed = folder / "rebuild" / f"linux-{host}.bin"
     # Some unsupported declarations and missing effects fail earlier in PE.
     earlier = {
         "invalid type argument": b"unsupported type parameters",
@@ -2924,6 +3033,11 @@ def run(folder, host, sources):
     for command in runners.values():
         assert not check_source(command, 0, paths)
     assert b"too many source files 2049" in reject_sources(paths + [os.devnull])
+    # Use the final two file records for distinct private declarations.
+    paths, _ = write_sources((b"fn main()->unit{}", b"private fn f()->unit{}", b"private fn f()->unit{}"))
+    paths[1:1] = [os.devnull] * 2045
+    for command in runners.values():
+        assert not check_source(command, 0, paths)
     paths, _ = write_sources((b"fn a()->unit{b()} // no LF", b"",
                               b"fn b()->unit{\r\n  a()}\nfn main()->unit{}"))
     assert b"part 3.oil:2:3: recursive call cycle at byte 17" in reject_sources(paths)

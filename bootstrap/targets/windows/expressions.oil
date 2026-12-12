@@ -496,7 +496,7 @@ fn user_operand() -> bool needs { native } {
 }
 
 fn user_call(name: u64, ty: u64) -> unit needs { native } {
-    let d = if ty == 0 { find_helper(name) } else { ty };
+    let d = if ty == 0 { find_helper(name, false) } else { ty };
     if d != 0 {
         let required = if is_nominal(d) { 0 } else { cell(add(d, 4)) };
         require((cell(2) & required) == required, "missing effect for helper call");

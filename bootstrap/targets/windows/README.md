@@ -54,7 +54,23 @@ The [word counter](word-count.oil) calls a [later helper](words.oil).
 Running `count.exe "two words" "" café` prints 2, 0 and 1 on separate
 lines. Both `check` and `build` accept either file order. The compiler
 inserts one LF between files, so a trailing line comment ends before the
-next file. All declarations share one namespace.
+next file.
+
+An ordinary `fn` is visible throughout the program. Use `private fn` for
+a helper that callers can name only in the same source file. For example,
+two files can each define their own `adjust` and call it from a shared
+function.
+
+```oil
+private fn adjust(x: u64) -> u64 { wrap_add(x, 1) }
+fn left(x: u64) -> u64 { adjust(x) }
+```
+
+Importing this file makes `left` available without exposing `adjust`.
+Two private helpers in one file cannot share a name. A private helper
+also cannot reuse the name of a shared function, constant, record or
+enum in any file. The entry point `main` must be shared. The word
+`private` still works as a function, parameter or local name.
 
 A leading `use units;` loads `units.oil` from the same directory. The
 compiler visits dependencies in source order before their importers.
@@ -142,7 +158,7 @@ two words per option field and one per other field. An enum uses one
 word for its tag plus enough words for its widest payload. A result
 parameter counts its wider payload. An option parameter counts one word.
 Only top-level result and option tags are excluded from the argument
-budget. The checker rejects duplicate names and direct or
+budget. The checker rejects conflicting names and direct or
 indirect recursion, including in unused helpers. Only helpers are callable.
 Parameters use Win64 registers and stack slots. Each call gets its own frame.
 A helper may declare effects. The caller must declare all of them as well.
@@ -269,7 +285,7 @@ rejects zero divisors, overflow, underflow and calls even in unused
 constants. Local bindings and parameters cannot shadow constants. Field
 labels and qualified variants may share their names.
 
-Functions see the complete set of declarations across files. A constant
+Functions see all constants across files. A constant
 initializer or a record field range sees only earlier constants in
 dependency order. A self-reference or forward reference fails at the name.
 
@@ -721,7 +737,7 @@ slices, `unit`, narrow integers and range annotations such as
 `result<u64[0..=9], bool>` are unsupported.
 Native slice and stream operations keep their numeric result types.
 
-This target lacks generic records and functions, `export`,
+This target lacks generic records and functions, callbacks, `export`,
 deferred services (`defer`, `run`, `and_then` and `recover`), models,
 network APIs and filesystem operations beyond `file_read`, `file_info`,
 `redirect_input` and `redirect`. The only effects are `args`, `stdin`,
@@ -733,7 +749,10 @@ imports and LF separators. Input paths may use 131,072 bytes in total.
 Each imported path may use up to 4,095 bytes. Use trusted directories.
 The PE generator uses `file_read` for imports and follows filesystem links.
 With imports, each file must contain complete declarations. Explicit
-inputs without imports may split a declaration across files.
+inputs without imports may split declarations across files, except
+that a private function must stay in one file from `private` through
+the closing brace. If a shared function spans files, each call can
+use the private helpers in the file containing the call.
 
 A build accepts up to 2,048 constants across all files. A constant expression
 can have 512 pending operators and opening parentheses combined. Reading
@@ -841,12 +860,20 @@ sections, file and page alignment, directory bounds, import names,
 unwind records, permissions, deterministic output and source rejection.
 It deliberately damages and truncates temporary copies to verify that
 invalid images fail inspection without execution.
-It also uses the Linux bootstrap toolchain to check the expected output
+It builds the current [Linux compiler](../../oil.oil) in a temporary
+directory with the host seed and uses it to check the expected output
 and exit status independently, including the [while loop stress test](../../while.oil).
 For labeled constructors and updates it runs equivalent positional programs
 on Linux with explicit bindings to preserve evaluation order. It compares both
-checkers on direct divisor guards, range errors and calls across files. The
-[range oracle](../../tests/ranges/verify.py) covers 768 outcomes near
+checkers on direct divisor guards, range errors and calls across files.
+The [private function example](../../tests/private-functions/main.oil)
+uses direct calls in the PE suite. Its two `adjust` helpers have different
+signatures and produce `22` and `42`. The verifier checks imports, explicit
+input order, calls in split shared functions and diagnostics for invalid
+uses. It compares the generated PE with one built using distinct shared
+names.
+
+The [range oracle](../../tests/ranges/verify.py) covers 768 outcomes near
 zero, an interior interval and the maximum u64. The verifier compares
 the packet and rate examples' PE images byte for byte with images built
 using explicit `u64` ranges. Chains of 256, 257, 512, 513 and 1,024
@@ -936,7 +963,7 @@ uses the last Windows stage to compile the packet example and to compile
 and run the temperature, rate, label and portable option field examples,
 [guard trace](../../tests/match-guards/pass/order.oil),
 [wildcard trace](../../tests/wildcards/pass/order.oil), imported protocol,
-constant chain, word counter and host I/O test. It checks
+private helpers, constant chain, word counter and host I/O test. It checks
 exclusive creation, Unicode paths, missing inputs,
 later-file diagnostics and the combined source-size boundary.
 The same Windows stage builds `oil-linux.exe` from `oil.oil` and checks
@@ -956,10 +983,10 @@ Copy that directory to a writable location on Windows. In Command Prompt,
 run `verify.cmd`. The script rebuilds the bundled `oil-pe.exe` twice,
 then reproduces `oil-linux.exe` and both Linux ELF compilers. It compiles
 the temperature, rate, label and portable option field examples, guard
-and wildcard traces, imported protocol and word counter. The third stage
-also rebuilds `singletons.oil`, `controls.oil` and `operands.oil`, checks
-the 119 standalone unsigned rejections against the expected diagnostics
-and tests exclusive output.
+and wildcard traces, imported protocol, private helpers and word counter.
+The third stage also rebuilds `singletons.oil`, `controls.oil` and
+`operands.oil`, compares diagnostics for 119 standalone unsigned and
+15 private function rejections and tests exclusive output.
 It checks each exit code and uses `fc.exe` to compare executables and stdout
 against expected bytes. It exits with status 0 on success. On a mismatch it exits with
 status 1 and leaves the `actual` directory for inspection. Remove that
