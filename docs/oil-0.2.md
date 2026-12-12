@@ -17,6 +17,11 @@ memory at runtime.
   show how two files can each declare `private fn adjust`. Pass paths to
   the self-hosted compiler. [opack](../bootstrap/tools/opack/) refuses to
   merge those files because doing so would erase the visibility boundary.
+  [The tile counter](../bootstrap/examples/tiles/) uses both scopes in
+  one calculation. The locked project driver keeps separate inputs even
+  for focused tests. For an ambiguous private name, use a file and
+  byte offset in [osession](../bootstrap/tools/osession/) or a
+  file-qualified owner in [orename](../bootstrap/tools/orename/).
   Private types, module aliases and independent linking are still open.
 * [Signed widths](../bootstrap/tests/signed-narrow/) express constraints.
   Use the [wire library](../bootstrap/lib/wire/) for actual packet bytes.
@@ -217,6 +222,10 @@ The [telemetry example](../bootstrap/examples/telemetry/#compare-windows-with-la
 uses two named callback policies, optional means, signed summary statistics
 and a typed error when a fourth window has no corresponding budget.
 The three-slot budget array needs the `oarray` source transformation.
+At `aa96812d`, [oarray](../bootstrap/tools/oarray/) can also lower
+inline optional elements with unsigned, boolean or byte string values.
+The tests distinguish a missing value from zero, false, an empty string
+and an invalid index. The native compiler still requires the transform.
 
 **Next acceptance test.** Compile a reusable container with inline optional
 elements, nested payloads and indexed access in the compiler. Exercise
@@ -231,6 +240,10 @@ result reads on modeled paths. A read alone cannot prove correct recovery.
 [`--strict-borrows`](../bootstrap/tests/exclusive/) rejects mutations through
 tracked aliases of live loans. Separately constructed views and raw memory
 writes can bypass that protection. The flags can be combined.
+The [view examples](../bootstrap/tests/loan-views/) check 14 additional
+strict rejections, two errors in both modes and two runnable programs.
+One demonstrates how two separately constructed descriptors can still
+cover the same bytes.
 [oproject](../bootstrap/tools/oproject/) carries both choices through
 its caches. In the [result-use matrix](../bootstrap/tests/obligations/),
 846 functions passed and 1,678 failed as expected with either borrow
@@ -239,14 +252,14 @@ including a direct enum constructor and a zero-trip fold. Immutable
 aliases retain known enum tags when all reachable arms agree. A changing
 fold or a call returning an enum leaves the tag unknown.
 
-[Execution traces](../bootstrap/tests/result-paths/) at `df7a2bd4`
-agreed with `--must-use` on 427 functions, with 8,216 executions on
+[Execution traces](../bootstrap/tests/result-paths/) at `480db0b7`
+agreed with `--must-use` on 450 functions, with 8,257 executions on
 each Linux target. The original missed drop through an exiting helper
 and extra rejection through a generic identity now have required tests.
 The compiler summarizes exit and return paths for the first boolean,
 option or result parameter. It can lose correlations among arguments.
-Three extra rejections remain in the guard payload, fold and loop index
-probes. Run `bootstrap/tests/result-paths/verify.sh --exact` to require
+The guard test now follows a known boolean enum payload across aliases.
+Two extra rejections remain in the fold and loop index probes. Run `bootstrap/tests/result-paths/verify.sh --exact` to require
 agreement on those as well.
 
 [oguard](../bootstrap/tools/oguard/) and [olint](../bootstrap/tools/olint/)
@@ -432,6 +445,16 @@ lost every round to jq and bjq. Two CSV pilots regressed. The larger
 study did not resolve the difference. These samples predate the
 direct field and subscript optimization at `abaff72f`.
 
+The [grouped regex replay](../bench/updates/oawk-groups-next/) tested
+`8691a458` against its parent with the same `480db0b7` seed. Six paired
+intervals favored the update, four favored the baseline and two included
+zero. oawk had lower medians than GNU awk on 4 of 12 workloads and
+bawk on 3 of 11. The case-insensitive Blood result differed and was
+excluded. The [field array study](../bench/updates/ojq-field-next/)
+showed lower medians than the prior ojq on all six targeted filters.
+jq still led all six. One comparison control regressed on the repeat.
+The 41-case replay also reports a separate optional-access discrepancy.
+
 **Next acceptance test.** Repeat matched builds on newer commits with
 independent compiler copies. Separate cold and warm costs and preserve
 the slow cases. Compare every available Blood and native competitor
@@ -439,6 +462,11 @@ using identical inputs, verified output, paired order and uncertainty.
 Measure command execution on ARM64 hardware.
 
 ## 5. Tools, libraries and platforms
+
+The [frame library](../bootstrap/lib/frames/) reads big-endian length
+prefixes through a borrowed slice and returns the next offset. Separate
+writers handle disjoint buffers and in-place movement. Tests include
+all 260 incomplete prefixes and 1,183 overlapping layouts.
 
 [Linux address maps](../bootstrap/tools/oaddr/) translate a program counter
 to its source. Use `--break PATH LINE[:COLUMN]` for the reverse lookup.
@@ -475,16 +503,18 @@ at `e17bd323` scales `i16` samples by `i8` gains, sums in `i32` and
 clips to `i16`. Tests cover all 65,536 sample values per channel and
 split or incomplete frames.
 
-At `190f591a`, Apple silicon rebuilt its signed compiler twice,
+At `480db0b7`, Apple silicon rebuilt its signed compiler twice,
 reproduced both Linux seeds and five tool builds, and rejected an
 incomplete import and oversized code without creating output. The
 [Windows suite](../bootstrap/targets/windows/README.md#native-windows-verification-over-ssh)
-at `190f591a` passed 221 cases on Windows x64 and rebuilt the PE compiler twice.
+at `480db0b7` passed 222 cases on Windows x64 and rebuilt the PE compiler twice.
 The rebuilt compiler generated the Windows-hosted Linux compiler,
 which reproduced both Linux seeds. The Intel Mac compiler rebuilt
-twice using a Linux syscall adapter.
+twice using a Linux syscall adapter. The [locked project suite](../bootstrap/targets/macos/tests/projects/)
+at `82e45d17` checked 19 tests across five applications and matched the
+12 cross-built images on Apple silicon.
 
-The [portable suite](../bootstrap/tests/portable/) at `190f591a` ran 27 programs
+The [portable suite](../bootstrap/tests/portable/) at `480db0b7` ran 27 programs
 and rejected 123 on each Linux target and on Apple silicon. Windows x64
 on hardware and under Wine ran 23 programs and rejected 110.
 Each Wasm mode ran 24 and rejected 110. Linux ARM64 ran under QEMU.
@@ -500,7 +530,7 @@ verification dependencies for parts of the matrix.
 
 ## 6. Crude compatibility
 
-With Oil at `776ff012` and Crude at `77ce9aab`, the [Wasm replay
+With Oil at `480db0b7` and Crude at `77ce9aab`, the [Wasm replay
 test](../bootstrap/targets/wasm/verify-gallery.mjs) compared the trees and
 104,393,728 pixels of 80 demos and 200 walkthroughs for both the original
 and edited builds. The [event test](../bootstrap/tests/gallery/) checked

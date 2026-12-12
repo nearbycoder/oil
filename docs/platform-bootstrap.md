@@ -1,10 +1,8 @@
 # Platform bootstrap checks
 
-These checks used Oil `190f591a` with Linux and macOS seeds from
-`df7a2bd4`. The Linux host generated executables for both Linux targets,
+These checks used the compiler and seeds at `480db0b7`. The Linux host generated executables for both Linux targets,
 Windows, macOS ARM64 and Wasm. We also checked the Windows and Apple
-silicon builds on their native hosts. Intel Mac adapter results below
-come from the earlier check of `25c307bd`.
+silicon builds on their native hosts.
 The [Linux driver](../bootstrap/oil.oil)
 accepts `linux-x64` and `linux-arm64` after `--target`. The other targets
 use separate drivers. A self-build below means that a generated compiler
@@ -18,10 +16,10 @@ The linked scripts also report skipped runners.
 
 | Target | Generator checks | Execution and rebuilds |
 | --- | --- | --- |
-| [Windows x64](../bootstrap/targets/windows/verify.sh) | Verified 251 PE images and 257 source rejections. Rejected 2,502 damaged images without executing them. | Windows x64 build 10.0.26200.9974 passed 221 bundled cases, including empty and spaced arguments. Two successive [PE compiler](../bootstrap/targets/windows/README.md#rebuild-the-generator) rebuilds matched the original. The third stage reproduced `oil-linux.exe`, which rebuilt both Linux seeds byte for byte. |
-| [macOS ARM64](../bootstrap/targets/macos/verify.sh) | Both Linux generators reproduced the signed seed and checked 123 Darwin programs each. The Linux ARM64 harness passed 16 scripted file I/O cases. | Apple silicon on macOS 27.3 passed 128 signature checks and 164 sample and replay runs. Two native compiler rebuilds matched the seed. The Mac compiler also reproduced both Linux seeds and five native tools. |
-| [macOS x64](../bootstrap/targets/macos-x64/verify.sh) | Verified 131 signed Mach-O images and 706 rejections. The [Linux harness](../bootstrap/targets/macos-x64/linux_harness.py) passed 227 runs with adapted system calls. Two compiler rebuilds and both Linux seeds matched byte for byte. | In an earlier test on Apple silicon, all six samples passed `lipo -archs` and `codesign --verify --strict`. Launching `hello` failed with `Bad CPU type in executable`. Execution on Intel hardware and under translation remains unverified. |
-| [Wasm](../bootstrap/targets/wasm/verify.sh) | Verified 481 modules, 3,480 rejections and capacity boundaries with both generators. | The [in-memory compiler](../bootstrap/examples/wasm-compiler/) rebuilt itself twice byte for byte in Node. Six programs matched both Linux-hosted Wasm generators for module bytes and both native Oil backends for stdout. |
+| [Windows x64](../bootstrap/targets/windows/verify.sh) | Verified 252 PE images and 259 source rejections. Rejected 2,502 damaged images without executing them. | Windows x64 build 10.0.26200.9974 passed 222 bundled cases, including empty and spaced arguments. Two successive [PE compiler](../bootstrap/targets/windows/README.md#rebuild-the-generator) rebuilds matched the original. The third stage reproduced `oil-linux.exe`, which rebuilt both Linux seeds byte for byte. |
+| [macOS ARM64](../bootstrap/targets/macos/verify.sh) | Both Linux generators reproduced the signed seed and checked 124 Darwin programs each. The Linux ARM64 harness passed 16 scripted file I/O cases. | Apple silicon on macOS 27.3 passed 129 signature checks and 165 sample and replay runs. Two native compiler rebuilds matched the seed. The Mac compiler also reproduced both Linux seeds and five native tools. |
+| [macOS x64](../bootstrap/targets/macos-x64/verify.sh) | Verified 132 signed Mach-O images and 714 rejections. The [Linux harness](../bootstrap/targets/macos-x64/linux_harness.py) passed 228 runs with adapted system calls. Two compiler rebuilds and both Linux seeds matched byte for byte. | In an earlier test on Apple silicon, all six samples passed `lipo -archs` and `codesign --verify --strict`. Launching `hello` failed with `Bad CPU type in executable`. Execution on Intel hardware and under translation remains unverified. |
+| [Wasm](../bootstrap/targets/wasm/verify.sh) | Verified 495 modules, 3,542 rejections and capacity boundaries with both generators. | The [in-memory compiler](../bootstrap/examples/wasm-compiler/) rebuilt itself twice byte for byte in Node. Six programs matched both Linux-hosted Wasm generators for module bytes and both native Oil backends for stdout. |
 
 The [portable suite](../bootstrap/tests/portable/) ran 27 programs and
 checked 123 rejections on each Linux CPU and on Apple silicon.
@@ -38,8 +36,10 @@ The [workspace checks](../bootstrap/tests/layout/) cover compiler scratch
 areas and adapter storage. The portable cases include signed division
 and remainder, sign guards on record fields and final wildcards.
 
-The [project suite](../bootstrap/targets/macos/tests/projects/) ran four
-locked applications on Apple silicon. It compared eleven signed binaries
+The [project suite](../bootstrap/targets/macos/tests/projects/) ran five
+locked applications on Apple silicon at `82e45d17`. These include the new
+[tiles example](../bootstrap/examples/tiles/) with two private functions
+named `edge`. The suite compared twelve signed binaries
 with Linux cross-builds and verified a stale snapshot, focused cache
 recovery and the machine-readable agent responses. A macOS Bash 3.2
 failure in focused tests was fixed in `dffaae7`.
@@ -70,10 +70,10 @@ uses runtime mode with one bundled input and no imports.
 ## Reproduce the cross-builds
 
 Run in Bash from the repository root on Linux x64 with Python 3 and Node.
-At `190f591a`, `oil-pe.exe` has SHA-256
-`7f77a59d543ecb36467e658d776940ed3bd2650ca1f83a830979d800f9ffb7ad`.
+At `480db0b7`, `oil-pe.exe` has SHA-256
+`98091ea559143202db5bbe448dc779457c3286e8956f5c90efe409cdc0f06b4e`.
 The Windows-hosted `oil-linux.exe` has SHA-256
-`919c013673d987b63ff40056f17a00820a7a8c0610c445c7dbf60715325c809c`.
+`cb0485713f2bae27b76640a65b11192cf64d90b762071ea781ba40725222e4cf`.
 The final comparison runs a [typed enum example](../bootstrap/tests/variants/pass/typed.oil)
 compiled by the Wasm module and compares stdout with Linux Oil.
 
