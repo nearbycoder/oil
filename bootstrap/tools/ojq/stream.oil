@@ -383,6 +383,7 @@ fn js_begin(c: u64) -> unit needs { native } {
             }
         }
     };
+    if cell(12265) >= 256 { js_fail("Exceeds depth limit for parsing") };
     if cell(12269) == 0 { js_open(if c == 91 { 5 } else { 6 }) }
 }
 
@@ -730,4 +731,38 @@ fn js_fromstream(stream: u64) -> u64 needs { native } {
         good && js_reconstruct(out, root, event)
     };
     if valid { out } else { 0 }
+}
+
+// Parse exactly one decoded text, leaving any live --stream input suspended.
+// A text parser uses its own bounded frames and never reads the packed page,
+// redirects stdin or changes the source location of the containing filter.
+fn js_parse(text: u64) -> u64 needs { native, stdin } {
+    let save = j_alloc(10);
+    let flags = cell(8);
+    let line = cell(12082);
+    for i in range(10) {
+        j_put(save, i, j_get(12264, i));
+        j_put(12264, i, 0)
+    };
+    j_set(8, 0);
+    j_set(12082, 0);
+    let bound = if cell(text) < 256 { cell(text) } else { 256 };
+    j_set(12264, j_alloc(wrap_mul(bound, 5)));
+    j_set(12272, text);
+    if jb_peek(text, 0) == 239 && jb_peek(text, 1) == 187 && jb_peek(text, 2) == 191 {
+        j_set(12273, 3)
+    };
+    while cell(12266) == 0 && cell(12269) == 0 { js_step() };
+    while j_space(js_peek()) { let consumed = js_take(); };
+    let result = if cell(12266) > 1 && cell(12269) == 0 && js_peek() == 256 {
+        cell(12266)
+    } else { 0 };
+    j_set(8, flags);
+    j_set(12082, line);
+    for i in range(10) { j_put(12264, i, j_get(save, i)) };
+    if result == 0 {
+        j_set(4, save);
+        j_inc(10)
+    };
+    result
 }
