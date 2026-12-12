@@ -53,17 +53,22 @@ fn darwin_digits() -> unit needs { native, args, stdout } {
 }
 
 // A fault writes its message, a space, a decimal u64 and a newline to
-// stderr. Both calls return with sp restored. The common fault branch
-// unwinds to _main, so this path never returns to the invoking function.
+// stderr. Pop the optional status into x23, preserved by both write
+// calls and restored by _main. A failed write takes the status-2 path
+// regardless of the requested exit code.
 fn darwin_fault() -> unit needs { native, args, stdout } {
+    let explicit = builtin_type("fault_status", 311, 1, 1, pc());
+    code("f70741f802000014"); // ldr x23, [sp], #16; skip the default
     let arity = builtin_type("fault", 31, 1, 1, pc());
+    code("570080d2"); // mov x23, #2
     code("e90b40f9ff8300d10a0080d22c696a386c0000344a050091fdffff17");
     code("0b0080d24f0080d2");
     jump(cell(55), true);
     darwin_digits();
     code("0c0480522cfd1f384a0500912b0080d24f0080d2");
     jump(cell(55), true);
-    jump(cell(44), false)
+    code("e00317aa"); // mov x0, x23
+    jump(cell(52), false)
 }
 
 fn darwin_number(name: bytes, newline: bool) -> unit needs { native, args, stdout } {

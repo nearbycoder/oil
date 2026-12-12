@@ -75,6 +75,7 @@ loops, folds and conditionals share the bootstrap language rules.
 | `slice_get`, `slice_put` | `native` |
 | `cell`, `put_cell` with indices 0 through 4,194,303 | `native` |
 | `fault(message, value)` writes to stderr and exits with status 2 | `native` |
+| `fault_status(message, value, code)` writes to stderr and exits with `code & 255` | `native` |
 | `process_exit` with the low eight bits of the status | `native` |
 | `is_arm64`, `len`, `equal`, `byte_or`, wrapping and saturating arithmetic, bit counts | None |
 
@@ -104,6 +105,10 @@ into an immutable string. An 8 MiB arena holds all snapshots for the life
 of the program. Each snapshot consumes its length plus one terminator.
 Use `bytes_remaining()` to check capacity. A bad value, an out-of-bounds
 source range or exhausted arena ends the program with status 2.
+
+Both fault calls emit the message, one space, the unsigned decimal
+value and a newline. They unwind directly to the system entry point,
+even for status zero. Diagnostic write failure forces status 2.
 
 Normal return yields zero. The combined source limit is 4 MiB.
 Instructions, header and literal data must fit in 1 MiB for ARM64
