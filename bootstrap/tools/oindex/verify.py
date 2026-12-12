@@ -26,7 +26,24 @@ assert doc["bytes"] == len(source) and doc["tokens"] == 9, doc
 assert query(b'//x\n"abc\\', error="unterminated_string")["error"]["line"] == 2
 assert query(b"//\0", error="nul")["error"]["byte"] == 2
 assert query(b" " * 2097152)["tokens"] == 0
-query(b" " * 2097153, error="source_limit")
+limit = query(b" " * 2097150 + b"\nxy", error="source_limit")["error"]
+assert (limit["byte"], limit["line"], limit["column"]) == (2097152, 2, 2)
+for raw, code in [
+    (b'"\\q"', "unsupported_escape"), (b'"\\\0"', "nul"),
+    (b'"\t"', "invalid_string_byte"), (b'"\n"', "invalid_string_byte")
+]:
+    err = query(b'fn f()->bytes{' + raw + b'}', error=code)["error"]
+    assert err["byte"] == raw.index(b'"') + (16 if raw[1] == 92 else 15)
+with tempfile.TemporaryDirectory() as tmp:
+    a, b = Path(tmp) / "first", Path(tmp) / "second"
+    a.write_bytes(b" " * 2097152)
+    b.write_bytes(b"")
+    err = query(b"", a, b, error="source_limit")["error"]
+    assert err["file"] == str(a) and err["byte"] == 2097152
+    a.write_bytes(b" " * 2097148)
+    b.write_bytes(b"\r\nab")
+    err = query(b"", a, b, error="source_limit")["error"]
+    assert err["file"] == str(b) and err["byte"] == 3 and err["column"] == 2
 query(b"!" * 524289, error="token_limit")
 assert query(Path("oil.oil").read_bytes())["tokens"] > 10000
 symbol, = doc["declarations"]
