@@ -396,11 +396,12 @@ Strict checking rejects the mixed output example at `capture_end`. Its
 ordinary build observes the last cell change from 0 to 65 while the
 next cell stays at 0.
 
-Three further strict builds exercise a helper ending its caller's
-capture. The commit changes the borrowed byte from 65 to 33, even
-when a failed nested begin leaves the original capture active. The
+Three further programs exercise a helper ending its caller's capture.
+In ordinary builds the commit changes the borrowed byte from 65 to 33,
+even when a failed nested begin leaves the original capture active.
+Strict checking rejects both calls to `finish`. The separate `oloan`
 pass reports a conflict for the simple overlap and `unknown-alias`
-for the nested case. The adjacent control stays at 65 and is clear.
+for the nested case. The adjacent control passes and stays at 65.
 Tests include exact source locations,
 168 interval combinations, raw destination edges and gaps, all generated
 ownership probes, scope boundaries, unknowns, malformed input, large

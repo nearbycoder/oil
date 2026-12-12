@@ -1004,20 +1004,20 @@ def caller_captures():
         borrow v=packed_slice(23,1);
         relay()
     }"""
-    d, = strict_case(src, 1, 0, 1)
+    d, = strict_case(src, 1, 0, 1, fields.spans.OVERLAP, strict_byte=src.rindex("relay"))
     assert d["byte"] == src.rindex("relay") and d["effectSite"]["byte"] == src.index("capture_end")
     assert d["accessRoot"]["byte"] == src.index("capture_begin") and src[slice(*d["destinationSpan"])] == "pos"
     strict_case(src.replace("23,1", "24,1"), 0, 0, 1)
     strict_case(src.replace('write("!")', 'write("!!!")'), 0, 0, 1)
     strict_case(src.replace('write("!")', 'write("")'), 0, 0, 1)
-    for changed in (
-        src.replace("pos=2", "pos=cell(0)"),
-        src.replace('write("!")', 'if cell(0)==0 {write("!")}'),
-        src.replace("finish(3)", "finish(emit_byte(65))"),
-        src.replace("relay()\n", "let b=capture_begin(3,1); relay()\n"),
-        src.replace('write("!");', "").replace("relay()\n", 'for i in range(2){ if i==1 {relay()}; write("!"); }\n'),
+    for changed, rejection in (
+        (src.replace("pos=2", "pos=cell(0)"), None),
+        (src.replace('write("!")', 'if cell(0)==0 {write("!")}'), None),
+        (src.replace("finish(3)", "finish(emit_byte(65))"), fields.spans.OVERLAP),
+        (src.replace("relay()\n", "let b=capture_begin(3,1); relay()\n"), fields.spans.OVERLAP),
+        (src.replace('write("!");', "").replace("relay()\n", 'for i in range(2){ if i==1 {relay()}; write("!"); }\n'), None),
     ):
-        issue, = strict_case(changed, 0, 1, 1)
+        issue, = strict_case(changed, 0, 1, 1, rejection, strict_byte=changed.rindex("relay"))
         assert issue["code"] == "unknown-alias" and issue["effectSite"]["byte"] == changed.index("capture_end")
         assert report(0, 1, 1, source=changed, flags=("--deny-unknown",)) == [issue]
 
@@ -1043,7 +1043,9 @@ def caller_captures():
         ("adjacent", src.replace("begin(2,1)", "begin(3,1)"), 0, 0, 65),
         ("nested", nested, 0, 1, 33),
     ):
-        findings = strict_case(program_text, conflicts, unknowns, 1)
+        rejection = fields.spans.OVERLAP if after != 65 else None
+        findings = strict_case(program_text, conflicts, unknowns, 1, rejection,
+                               strict_byte=program_text.rindex("finish"))
         if conflicts:
             d, = findings
             assert d["byte"] == src.index("capture_end") and d["accessRoot"]["byte"] == src.index("capture_begin")
@@ -1052,7 +1054,8 @@ def caller_captures():
             assert "destinationSpan" not in d and d["code"] == "unknown-alias"
         for target, runner in runners:
             image = tmp / f"caller-capture-{name}-{target}"
-            assert invoke([*runner, tmp / f"oil-{target}"], "build", "--must-use", "--strict-borrows",
+            flags = [] if rejection else ["--strict-borrows"]
+            assert invoke([*runner, tmp / f"oil-{target}"], "build", "--must-use", *flags,
                           "input.oil", "-o", image, "--target", target, cwd=tmp) == (0, b"")
             assert invoke([*runner, image]) == (0, f"65\n{after}\n1\n".encode())
 
