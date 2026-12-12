@@ -1,0 +1,115 @@
+// Packed bytes [4 MiB, 21 MiB) hold an incomplete record plus a read.
+// [24 MiB, 32 MiB) is a reusable output buffer. Cell 16 is its cursor.
+fn cut_write(at: u64, size: u64) -> unit needs { native, stdout } {
+    match packed_write(at, size) {
+        ok(done) {}
+        err(code) { let failure = fault_status("ocut: write error", code, 1); }
+    }
+}
+
+fn cut_flush() -> unit needs { native, stdout } {
+    if cell(16) > 25165824 {
+        cut_write(25165824, wrap_sub(cell(16), 25165824));
+        cut_set(16, 25165824)
+    }
+}
+
+fn cut_append(start: u64, size: u64) -> unit needs { native, stdout } {
+    if wrap_add(cell(16), size) > 33554432 { cut_flush() };
+    if size > 8388608 {
+        cut_write(start, size)
+    } else {
+        let cursor = cell(16);
+        let copied = packed_copy(cursor, start, size);
+        cut_set(16, wrap_add(cursor, copied))
+    }
+}
+
+fn cut_end() -> unit needs { native, stdout } {
+    if cell(16) == 33554432 { cut_flush() };
+    let written = packed_set(cell(16), cell(5));
+    cut_set(16, wrap_add(cell(16), 1))
+}
+
+fn cut_bytes(start: u64, end: u64) -> unit needs { native, stdout } {
+    let size = wrap_sub(end, start);
+    if cell(64) <= size {
+        let offset = wrap_sub(cell(64), 1);
+        let last = if cell(65) < size { cell(65) } else { size };
+        cut_append(wrap_add(start, offset), wrap_sub(last, offset))
+    };
+    cut_end()
+}
+
+fn cut_records(start: u64, end: u64) -> unit needs { native, stdout } {
+    let rs = cell(5);
+    cut_set(20, start);
+    while cell(20) < end {
+        let row = cell(20);
+        let stop = packed_find(row, wrap_sub(end, row), rs);
+        cut_bytes(row, stop);
+        cut_set(20, wrap_add(stop, 1))
+    }
+}
+
+// Search only the new input, even if a long partial row arrives in
+// thousands of small pipe reads. Return just past the last separator.
+fn cut_complete(first: u64, end: u64, rs: u64) -> u64 needs { native } {
+    cut_set(21, end);
+    cut_set(22, 0);
+    while cell(21) > first && cell(22) == 0 {
+        let width = wrap_sub(cell(21), first);
+        let n = if width > 64 { 64 } else { width };
+        let at = wrap_sub(cell(21), n);
+        let bits = packed_mask(at, n, rs);
+        if bits != 0 { cut_set(22, wrap_add(at, wrap_sub(64, leading_zeros(bits)))) };
+        cut_set(21, at)
+    };
+    cell(22)
+}
+
+fn cut_stream() -> unit needs { native, stdin, stdout, stderr } {
+    let base = 4194304;
+    let limit = 16777216;
+    let rs = cell(5);
+    cut_set(16, 25165824);
+    cut_set(17, base);
+    cut_set(18, 0);
+    while cell(18) == 0 {
+        let next = cell(17);
+        match packed_read(next, 131072) {
+            ok(n) {
+                if n == 0 {
+                    if next > base {
+                        let added = packed_set(next, rs);
+                        cut_records(base, wrap_add(next, 1))
+                    };
+                    cut_set(18, 1)
+                } else {
+                    let end = wrap_add(next, n);
+                    // Only the carried row can exceed the limit. If the
+                    // new block closes it, check its exact length.
+                    if wrap_sub(end, base) > limit {
+                        let stop = packed_find(next, n, rs);
+                        cut_require(wrap_sub(stop, base) <= limit, "ocut: record exceeds 16 MiB\n")
+                    };
+                    let through = cut_complete(next, end, rs);
+                    if through == 0 {
+                        cut_set(17, end)
+                    } else {
+                        cut_records(base, through);
+                        let tail = packed_copy(base, through, wrap_sub(end, through));
+                        cut_set(17, wrap_add(base, tail))
+                    }
+                }
+            }
+            err(code) { let failure = fault_status("ocut: read error", code, 1); }
+        };
+        cut_flush()
+    }
+}
+
+fn main() -> unit needs { native, args, stdin, stdout, stderr } {
+    cut_options();
+    cut_stream()
+}

@@ -1,0 +1,55 @@
+// Cells 0..15 are configuration and argument state. An index into
+// the range table is a cell address. Each pair holds inclusive bounds.
+fn cut_set(index: u64, value: u64) -> unit needs { native } {
+    let saved = put_cell(index, value);
+}
+
+fn cut_require(valid: bool, message: bytes) -> unit needs { native, stderr } {
+    if !valid {
+        let error = write_error(message);
+        process_exit(1)
+    }
+}
+
+fn cut_number(s: bytes, start: u64, end: u64) -> u64 needs { native, stderr } {
+    let n = fold i in range(wrap_sub(end, start)) with value = 0 {
+        let digit = wrap_sub(byte_or(s, wrap_add(start, i), 0), 48);
+        cut_require(digit < 10, "ocut: expected a decimal position\n");
+        // Reserve UINT64_MAX to represent an unbounded upper end.
+        cut_require(value < 1844674407370955161 || (value == 1844674407370955161 && digit <= 4), "ocut: position too large\n");
+        wrap_add(wrap_mul(value, 10), digit)
+    };
+    cut_require(n != 0, "ocut: positions start at 1\n");
+    n
+}
+
+fn cut_range(s: bytes, start: u64, end: u64) -> unit needs { native, stderr } {
+    let dash = fold i in range(wrap_sub(end, start)) with pos = end {
+        let at = wrap_add(start, i);
+        if byte_or(s, at, 0) == 45 { at } else { pos }
+    };
+    let after = wrap_add(dash, 1);
+    cut_require(start < end && (dash != start || after < end), "ocut: empty range\n");
+    let lo = if dash == start { 1 } else { cut_number(s, start, dash) };
+    let hi = if dash == end { lo } else {
+        if after == end { 18446744073709551615 } else { cut_number(s, after, end) }
+    };
+    cut_require(lo <= hi, "ocut: decreasing range\n");
+    cut_set(64, lo);
+    cut_set(65, hi)
+}
+
+fn cut_options() -> unit needs { native, args, stderr } {
+    cut_set(5, 10);
+    cut_require(argc() > 0, "ocut: specify -b RANGE\n");
+    let word = arg(0);
+    cut_require(byte_or(word, 0, 0) == 45 && byte_or(word, 1, 0) == 98, "ocut: expected -b RANGE\n");
+    if len(word) == 2 {
+        cut_require(argc() == 2, "ocut: expected one byte range\n");
+        let value = arg(1);
+        cut_range(value, 0, len(value))
+    } else {
+        cut_require(argc() == 1, "ocut: unexpected operand\n");
+        cut_range(word, 2, len(word))
+    }
+}
