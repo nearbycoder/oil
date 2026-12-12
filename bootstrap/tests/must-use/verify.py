@@ -237,8 +237,8 @@ def direct_tags(compiler, tmp, host, targets):
     head = ("enum Event{A(bool),B(bool)} fn f(r:result)->unit{"
             "match Event.A(true){Event.A(x){let _discard_x=r;}")
     tail = "}} fn main()->unit{}"
-    alias = ("fn alias(r:result)->unit{let a=Event.A(true);let b:Event=a;"
-             "match b{Event.A(x){let _discard_x=r;} _{}}}")
+    alias = ("fn alias(r:result)->unit{let a=Event.A(false);let b:Event=a;"
+             "match b{Event.A(x) if x{} Event.B(z){} Event.A(y){if !y{let _discard_x=r;}}}}")
     path.write_text(head + "Event.B(y){}" + tail + alias)
     assert check(compiler, "--must-use", "--json", path) == check(compiler, "--json", path)
     for target in targets:

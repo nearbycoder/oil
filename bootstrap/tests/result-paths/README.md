@@ -11,7 +11,7 @@ The default run builds a temporary compiler from [oil.oil](../../oil.oil)
 using the host seed. An optional directory argument selects existing stages
 named `oil-linux-x64` and `oil-linux-arm64`. Set `QEMU_AARCH64` on x64 or
 `QEMU_X86_64` on ARM64 to a user-mode emulator to run both compilers and
-their respective programs. The default run reports three isolated probes
+their respective programs. The default run reports two isolated probes
 separately. **`--exact` exits 1 on the current compiler** and prints reduced
 Oil programs for the outstanding discrepancies.
 
@@ -51,7 +51,7 @@ loops or recovery policies are inferred.
 ## Required agreement
 
 The following counts matched on Linux x64 and QEMU ARM64.
-Each row counts distinct function bodies. The 8,216 invocations per host
+Each row counts distinct function bodies. The 8,257 invocations per host
 exclude the separate limitation probes and reduction attempts.
 
 | Family | Accepted | Dropped | What varies |
@@ -59,13 +59,14 @@ exclude the separate limitation probes and reduction attempts.
 | Chains | 22 | 22 | Parameter, generic copy, nested call or deferred service, binding position and reads around two fallible calls |
 | Handoffs | 25 | 39 | Order record, failure enum, success substitution, direct return, copy, `try` and an earlier denial |
 | Guards | 50 | 78 | Short circuit, interleaved guards, final wildcard and handling an arm's propagated error |
+| Payloads | 7 | 14 | Copied boolean variants, agreeing and conflicting branches, reused match slots and callback arguments |
 | Folds | 36 | 12 | Empty, fixed and bounded ranges, inner loop jumps, failure only on the second visit |
 | Loops | 12 | 52 | Jumps from guards and bodies, fresh locals and re-evaluation of a bounded `while` counter |
 | Reachability | 16 | 16 | Dead read versus dead declaration, each paired with a reachable action |
 | Exits | 12 | 4 | Argument order around direct and wrapped `process_exit` and `fault_status`, including an abandoned initializer |
-| Callees | 11 | 8 | Generic result forwarding, unconditional and possible exits, fresh bindings, dead calls and deferred handlers |
-| Controls | 6 | 6 | Passing and failing neighbors of the original five probes |
-| **Total** | **190** | **237** | **427 functions** |
+| Callees | 11 | 9 | Generic result forwarding, exits during callback argument evaluation, fresh bindings, dead calls and deferred handlers |
+| Controls | 7 | 6 | The `Route.Sale(true)` guard and passing and failing cases for the original five probes |
+| **Total** | **198** | **252** | **450 functions** |
 
 The runner checks each batch with and without the trace writes. Ordinary
 checking and `--strict-borrows` must pass. Adding `--must-use` to either
@@ -104,7 +105,7 @@ fn main()->unit needs{native}{submit(err(7))}
 
 ## Isolated limitations and reduction
 
-Only these three probes may disagree in the default run. An exact match
+Only these two probes may disagree in the default run. An exact match
 also passes, so improvements can remove individual discrepancies. A
 different error, location or direction, a change between modes, or any
 unexpected execution fails the run. The controls in the table must agree
@@ -112,7 +113,6 @@ even when the corresponding probe still differs.
 
 | Probe | Observed | Runtime evidence |
 | --- | --- | --- |
-| Guard payload | Extra rejection | `Route.Sale(true)` binds a true payload. The guarded arm always reads. |
 | Fold outcome | Extra rejection | A nonempty fold preserves its initial true value on every visit. |
 | Loop index | Extra rejection | `range(2)` visits index 1, where the only read occurs. |
 

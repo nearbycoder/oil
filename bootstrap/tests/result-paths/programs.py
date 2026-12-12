@@ -22,6 +22,7 @@ fn amount<A,E>(v:result<A,E>,n:u64)->result<u64,E>{let x=try v;ok(n)}
 fn charge<E>(paid:bool,reason:E)->result<u64,E>{if paid{ok(2)}else{err(reason)}}
 fn start(b:bool)->result<bool,u64>{if b{ok(true)}else{err(41)}}
 fn issue(b:bool)->result<bytes,bool>{if b{ok("pass")}else{err(false)}}
+fn invert(b:bool)->bool{!b}
 fn quote(n:u64,live:bool)->result<u64,bytes>{if live{ok(n)}else{err("seed")}}
 fn advance(i:u64)->result<bool,bytes>{if i==0{ok(true)}else{err("later")}}
 fn pair<A,B,E>(a:result<A,E>,b:result<B,E>)->result<u64,E>{match a{ok(x){}err(e){}};let y=try b;ok(3)}
@@ -149,6 +150,31 @@ def guards():
         yield case("route:Route,live:bool,retry:bool,open:bool", body, samples)
 
 
+def payloads():
+    # A disagreement loses the payload but retains the tag. The wildcard
+    # must stay unreachable even when both Sale arms are possible.
+    param = "@ticket:result<bytes,bool>"
+    for left, right, yes, no in product(BITS, repeat=4):
+        a, b = actions((yes, no))
+        body = (BIND + f"let route=if pick{{Route.Sale({boolean(left)})}}else{{Route.Sale({boolean(right)})}};"
+                f"let copy=route;match copy{{Route.Sale(x) if x{{{a}}} Route.Sale(y){{{b}}} _{{}}}};ok(1)")
+        samples = [(f"issue(true),{boolean(pick)}", "B" + "R" * (yes if value else no) + "=1")
+                   for pick, value in [(True, left), (False, right)]]
+        yield case(param + ",pick:bool", body, samples)
+
+    # Reusing a match slot must clear the previous true payload.
+    yield case(param + ",b:bool", BIND + "match Route.Sale(true){Route.Sale(x){} _{}};"
+               "match Route.Sale(b){Route.Sale(y) if y{touch(ticket)} _{}};ok(1)",
+               [("issue(true),true", "BR=1"), ("issue(true),false", "B=1")])
+
+    # A callback's result is opaque. Its argument can read ticket, unless
+    # short circuiting skips the call altogether.
+    for flag, trace in [("f(true)", "B=1"), ("!f(false)", "B=1"), ("f(saw(ticket))", "BR=1"),
+                        ("false&&f(saw(ticket))", "B=1")]:
+        body = BIND + f"match Route.Sale({flag}){{Route.Sale(x) if x{{touch(ticket)}} _{{}}}};ok(1)"
+        yield case(param + ",f:fn(bool)->bool", body, [("issue(true),invert", trace)])
+
+
 def folds():
     # The second visit is the first one where advance fails. A read only
     # after try discharges the first instance, but misses the second.
@@ -274,6 +300,9 @@ def callees():
     # call still needs a read when the helper returns normally.
     yield case(param + ",cancel:bool", BIND + "maybeStop(cancel);touch(ticket);ok(1)",
                [("issue(false),true", "B")], status=23)
+    yield case(param + ",f:fn(bool)->bool", BIND + "match Route.Sale(f(if true{stop();false}else{true})){"
+               "Route.Sale(x) if x{touch(ticket)} _{touch(ticket)}};ok(1)",
+               [("issue(true),invert", "B")], status=23)
     yield case("cancel:bool", "maybeStop(cancel);let @ticket=issue(false);" + BIND + "ok(1)",
                [("false", "B=1")])
     yield case("", 'write("x");maybeStop(true);let @ticket=issue(false);' + BIND + "ok(1)",
@@ -290,6 +319,7 @@ def controls():
         ("let known:result<bool,u64>=ok(true);let x=try known;touch(ticket);", "BR=1"),
         ("let known:result<bool,u64>=err(42);let x=try relay(known);touch(ticket);", "B!42"),
         ("match Route.Sale(true){Route.Sale(x) if true{touch(ticket)} _{}};", "BR=1"),
+        ("match Route.Sale(true){Route.Sale(x) if x{touch(ticket)} _{}};", "BR=1"),
         ("match Route.Sale(false){Route.Sale(x) if x{touch(ticket)} _{}};", "B=1"),
         ("let paid=fold i in range(0) with b=true{b};if paid{touch(ticket)};", "BR=1"),
         ("let paid=fold i in range(2) with b=false{b};if paid{touch(ticket)};", "B=1"),
@@ -307,7 +337,7 @@ def controls():
                [("issue(false)", "B")], status=23)
 
 
-FAMILIES = (chains, handoffs, guards, folds, loops, reachability, exits, callees, controls)
+FAMILIES = (chains, handoffs, guards, payloads, folds, loops, reachability, exits, callees, controls)
 
 
 def limits():
@@ -316,7 +346,6 @@ def limits():
     samples = [(f"issue({boolean(live)})", "BR=1") for live in BITS]
     param = "@ticket:result<bytes,bool>"
     for name, body in [
-        ("guard payload", "match Route.Sale(true){Route.Sale(x) if x{touch(ticket)} _{}};"),
         ("fold outcome", "let paid=fold i in range(2) with b=true{b};if paid{touch(ticket)};"),
         ("loop index", "for i in range(2){if i==1{touch(ticket)}};"),
     ]:

@@ -81,12 +81,13 @@ tag when every reachable path agrees. This includes aliases, parentheses
 and nested `if` and `match` expressions. A fold with an upper bound of zero
 returns its initializer unchanged.
 
-For example, after `let a=Event.A(true); let b=a;`, a match on `b` only
-tracks pending reads through the `Event.A` arms. A failed guard can still
-reach another arm for the same tag or a final wildcard. All arms undergo
-type, effect and exhaustiveness checks. Different reachable tags, calls,
-parameters, extracted payloads and changing accumulators leave the enum
-tag unknown, so the check considers every variant.
+For example, after `let a=Event.A(true); let b=a;`, the guard in
+`Event.A(x) if x` always succeeds when matching `b`. If reachable branches
+produce both `Event.A(true)` and `Event.A(false)`, the tag stays known
+but the guard can fail and reach another arm for that tag or a wildcard.
+All arms undergo type, effect and exhaustiveness checks. Different
+reachable tags, enum-valued calls, parameters, extracted enum payloads
+and changing accumulators leave the tag unknown.
 
 The check considers a possible empty range unless the compiler proves
 a positive lower bound. It checks one possible body visit with a fresh
