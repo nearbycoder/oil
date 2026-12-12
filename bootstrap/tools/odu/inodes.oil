@@ -136,3 +136,26 @@ fn odu_record(base: u64, device: u64, inode: u64, amount: u64) -> result needs {
         }
     }
 }
+
+// A process-local walk usually needs far fewer keys than the million-pair
+// bound. Keep the first 131,072 pairs in about 3 MiB and touch the larger table
+// only after the first one fills. Both tables are append-only. Looking up a
+// duplicate in the first table must still succeed even after it fills.
+fn odu_walk_base() -> u64 { 1194288 }
+
+fn odu_walk_spill() -> u64 { wrap_add(odu_walk_base(), odu_cells(131072)) }
+
+fn odu_walk_start() -> unit needs { native } {
+    // Only call this once, on the untouched tail of a fresh workspace.
+    odu_store(odu_walk_base(), 131072);
+    odu_store(odu_walk_spill(), 868928)
+}
+
+fn odu_walk_record(device: u64, inode: u64, amount: u64) -> result needs { native } {
+    match odu_record(odu_walk_base(), device, inode, amount) {
+        ok(added) { ok(added) }
+        err(code) {
+            if code == 2 { odu_record(odu_walk_spill(), device, inode, amount) } else { err(code) }
+        }
+    }
+}

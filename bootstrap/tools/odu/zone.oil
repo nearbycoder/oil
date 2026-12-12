@@ -135,7 +135,7 @@ fn du_zone_select(raw: u64) -> unit needs { native } {
 
 fn du_zone_read(path: bytes) -> bool needs { native, fs } {
     let first = cell(26);
-    let space = wrap_sub(1194296, first);
+    let space = wrap_sub(odu_walk_base(), first);
     let capacity = if space < 16384 { space } else { 16384 };
     match file_read(path, first, capacity) {
         ok(n) {

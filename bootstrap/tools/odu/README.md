@@ -35,9 +35,12 @@ This is a bounded subset of the [host-backed command](../../../tools/odu).
 The path limit is 4,095 bytes. `file_info_at` and `dir_read_at` share a
 reusable workspace path. Successful visits consume no immutable strings,
 so the cumulative length of visited paths is unrestricted. At most 65,536
-command-line operands and one million remembered inode pairs fit. The
-listing buffers for all active directories and seven-cell stack frames
-share 1,120,200 cells, or 4,120,208 with `-l`. Timestamp tracking adds
+command-line operands and one million remembered inode pairs fit.
+The first 131,072 keys use a 3 MiB table. Only larger walks need to
+populate the remaining 868,928 slots. Duplicate checks always consult
+the first table, including once full. The listing buffers for all active
+directories and seven-cell stack frames share 1,120,192 cells, or
+4,120,208 with `-l`. Timestamp tracking adds
 two cells per frame. No directory descriptors stay open between calls.
 Use stable trees because names can change between metadata reads and
 opening a directory. The command reports exhaustion, without spilling to
@@ -57,8 +60,8 @@ rows while totals still include the measured descendants.
 final name. `--exclude=PATTERN` and `-X FILE` skip matching path components
 before charging an inode. Exclusion files contain one pattern per line.
 Pass `-` for stdin. Operand lists stream through a 128 KiB input buffer
-and share the reusable path. Oversized names produce a diagnostic and the walk continues with the next
-name. Exclusions share the listing workspace. Patterns support literal
+and share the reusable path. Oversized names produce a diagnostic and the
+walk continues with the next name. Exclusions share the listing workspace. Patterns support literal
 bytes, `*`, `?`, backslash escaping, bracket sets, ranges and POSIX classes
 in the C locale.
 
@@ -68,8 +71,8 @@ access time and `--time=status` selects inode change time. The
 [Oil calendar](../../lib/time/calendar.oil) handles leap days, ISO week
 years and dates before 1970. The grand total and the
 ancestors of the first completed record start at the Unix epoch, following
-GNU du. Later directories can report earlier timestamps. Use `--time-style=iso`, `long-iso`,
-`full-iso` or a custom format such as `--time-style=+%F=%T.%3N`.
+GNU du. Later directories can report earlier timestamps. Use
+`--time-style=iso`, `long-iso`, `full-iso` or a custom format such as `--time-style=+%F=%T.%3N`.
 `TIME_STYLE` supplies a default when no explicit style is selected.
 The formatter accepts up to 4,095 format bytes.
 It supports numeric date and time fields, C-locale day and month names,

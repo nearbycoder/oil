@@ -106,7 +106,29 @@ fn test_wide_total() -> unit needs { native } {
     require_odu(odu_high(0) == 0 && odu_low(0) == 0, 72)
 }
 
+// Run first, on the same zero-filled tail that the CLI receives.
+fn test_walk_tables() -> unit needs { native } {
+    let split = 131072;
+    let large = 868928;
+    let first = odu_walk_base();
+    let second = odu_walk_spill();
+    require_odu(wrap_add(first, odu_cells(split)) == second, 81);
+    require_odu(wrap_add(second, odu_cells(large)) == 4194304, 82);
+    odu_walk_start();
+    for i in range(1000000) {
+        expect_odu(odu_walk_record(i % 16, i / 16, 1), ok(1), 83)
+    };
+    require_odu(odu_count(first) == split && odu_count(second) == large, 84);
+    expect_odu(odu_walk_record(0, 62500, 1), err(2), 85);
+    for i in range(1000000) {
+        let j = 999999 - i;
+        expect_odu(odu_walk_record(j % 16, j / 16, 2), ok(0), 86)
+    };
+    require_odu(odu_total(first) == split && odu_total(second) == large, 87)
+}
+
 fn main() -> unit needs { native, stdout } {
+    test_walk_tables();
     test_bounds();
     test_pairs();
     test_collisions();

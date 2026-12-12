@@ -10,9 +10,9 @@
 //   128..4223 time format, 4224..4607 time zone scratch
 //   8192..16383 output buffer, 16384..32767 packed list input
 //   32768..65535 paired operand indexes, 65536..69999 current path
-//   70000..74095 --files0-from path, 74096..1194295 length-prefixed
+//   70000..74095 --files0-from path, 74096..1194287 length-prefixed
 //   exclusions followed by pending directories.
-//   1194296..4194303 inode table.
+//   1194288..4194303 inode tables.
 // With -l no global set is needed and directories can use the full tail.
 fn du_warn(text: bytes) -> unit needs { native, stderr } {
     let prefix = write_error("odu: ");
@@ -285,7 +285,7 @@ fn du_exclusion(text: bytes) -> unit needs { native, stderr } {
     let n = len(text);
     let first = cell(26);
     let next = wrap_add(wrap_add(first, n), 1);
-    if n > 4095 || next > 1194296 {
+    if n > 4095 || next > odu_walk_base() {
         du_warn("exclusion workspace exhausted")
     } else {
         if n != 0 {
@@ -323,10 +323,10 @@ fn du_pattern_line(start: u64, end: u64) -> unit needs { native, stderr } {
 
 fn du_exclusions(path: bytes) -> unit needs { native, fs, stdin, stderr } {
     let start = wrap_add(cell(26), 1);
-    if start > 1194296 {
+    if start > odu_walk_base() {
         du_warn("exclusion workspace exhausted")
     } else {
-        match du_load(path, start, wrap_sub(1194296, start)) {
+        match du_load(path, start, wrap_sub(odu_walk_base(), start)) {
             ok(n) {
                 odu_store(52, start);
                 for i in range(wrap_add(n, 1)) {
@@ -986,7 +986,7 @@ fn du_accept(directory: bool, amount: u64) -> bool needs { native, stderr, stdou
     } else {
         let remember = cell(4) == 0 && (cell(19) > 1 || cell(27) != 0 || cell(5) == 2 || (!directory && cell(37) > 1));
         if remember {
-            match odu_record(1194296, device, inode, amount) {
+            match odu_walk_record(device, inode, amount) {
                 ok(added) { added != 0 }
                 err(code) {
                     du_flush();
@@ -1053,7 +1053,7 @@ fn du_push(path_len: u64, amount: u64) -> unit needs { native, fs, stdout, stder
     let parent = cell(22);
     let frame = if parent == 0 { cell(28) } else { du_get(parent, 2) };
     let start = wrap_add(frame, if cell(64) == 0 { 7 } else { 9 });
-    let limit = if cell(4) == 0 { 1194296 } else { 4194304 };
+    let limit = if cell(4) == 0 { odu_walk_base() } else { 4194304 };
     if start > limit {
         du_path_problem("directory workspace exhausted at ", path_len);
         du_finish(amount, path_len, true, cell(64))
@@ -1420,7 +1420,7 @@ fn main() -> unit needs { native, fs, args, stdout, stderr, stdin, env } {
     };
     // A new process has a zeroed workspace. Claim its untouched tail
     // without touching 24 MB for a command with no hard links.
-    if cell(4) == 0 { odu_store(1194296, 1000000) };
+    if cell(4) == 0 { odu_walk_start() };
     if cell(27) != 0 {
         du_list()
     } else {
