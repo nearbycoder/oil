@@ -1,0 +1,83 @@
+// Sieve of Eratosthenes. Bit p represents the integer p. The upper bound
+// is exclusive and at most one million, so trial factors need only reach 1000.
+const SIEVE_LIMIT: u64 = 1000000;
+
+fn checked(r: result) -> u64 needs { native } {
+    match r {
+        ok(value) {
+            value
+        }
+        err(code) {
+            fault("sieve error", code)
+        }
+    }
+}
+
+fn sieve(data: slice, set: BitSet) -> unit needs { native } {
+    let cleared = checked(bitmap_clear_range(data, set, 0, set.bits));
+    if set.bits > 2 {
+        let candidates = checked(bitmap_set_range(data, set, 2, set.bits));
+        for i in range(999) {
+            let p = i + 2;
+            let square = p * p;
+            if square >= set.bits {
+                break
+            };
+            match bitmap_get(data, set, p) {
+                ok(prime) {
+                    if prime {
+                        // Smaller composite multiples have a smaller prime divisor.
+                        let count = sat_sub(set.bits, square + 1) / p + 1;
+                        for j in range(count) {
+                            let multiple = wrap_add(square, wrap_mul(p, j));
+                            let changed = checked(bitmap_clear(data, set, multiple));
+                        }
+                    }
+                }
+                err(code) {
+                    let failed = fault("lookup error", code);
+                }
+            }
+        }
+    }
+}
+
+fn primes(limit: u64) -> unit needs { native, stdout } {
+    let size = checked(bitmap_bytes(limit));
+    let data = packed_slice(0, size);
+    let set = BitSet(0, limit);
+    sieve(data, set);
+    let count = checked(bitmap_popcount(data, set));
+    let first = checked(bitmap_first(data, set));
+    let end = fold i in range(count) with p = first {
+        print(p);
+        checked(bitmap_next(data, set, wrap_add(p, 1)))
+    };
+    if end != limit {
+        let failed = fault("sieve count mismatch", count);
+    }
+}
+
+fn usage() -> unit needs { native, stderr } {
+    let _discard_usage = write_error("usage: primes LIMIT (0..1000000)\n");
+    process_exit(2)
+}
+
+fn main() -> unit needs { args, native, stderr, stdout } {
+    if argc() != 1 || len(arg(0)) > 7 {
+        usage()
+    } else {
+        match parse_decimal(arg(0)) {
+            ok(n) {
+                if n > SIEVE_LIMIT {
+                    usage()
+                } else {
+                    primes(n)
+                }
+            }
+            err(code) {
+                usage()
+            }
+        }
+    }
+}

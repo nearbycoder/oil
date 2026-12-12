@@ -1,0 +1,363 @@
+// Both fields count bits relative to the supplied slice. No header, cursor
+// or allocation lives in the caller's data.
+const BITMAP_MAX_BITS: u64 = 33554432 * 8;
+record BitSet(start: u64, bits: u64);
+enum BitmapScan {
+    Skip(u64), Hit(u64)
+}
+
+fn bitmap_bytes(bits: u64) -> result {
+    if bits > BITMAP_MAX_BITS {
+        err(22)
+    } else {
+        ok((bits + 7) / 8)
+    }
+}
+
+fn bitmap_valid(borrow data: slice, set: BitSet) -> bool {
+    let capacity = wrap_mul(slice_len(data), 8);
+    slice_valid(data) && set.start <= capacity && set.bits <= sat_sub(capacity, set.start)
+}
+
+fn bitmap_view(borrow data: slice, start: u64, bits: u64) -> result<BitSet, u64> {
+    let set = BitSet(start, bits);
+    if bitmap_valid(data, set) {
+        ok(set)
+    } else {
+        err(22)
+    }
+}
+
+fn bitmap_range(borrow data: slice, set: BitSet, start: u64, stop: u64) -> result<BitSet, u64> {
+    if !bitmap_valid(data, set) {
+        err(22)
+    } else {
+        if start > stop || stop > set.bits {
+            err(34)
+        } else {
+            ok(BitSet(wrap_add(set.start, start), wrap_sub(stop, start)))
+        }
+    }
+}
+
+fn _bitmap_bit(at: u64) -> u8[1..=128] {
+    let a = if (at & 1) == 0 {
+        1
+    } else {
+        2
+    };
+    let b = if (at & 2) == 0 {
+        1
+    } else {
+        4
+    };
+    let c = if (at & 4) == 0 {
+        1
+    } else {
+        16
+    };
+    a * b * c
+}
+
+fn _bitmap_low(n: u64) -> u8 {
+    if n >= 8 {
+        255
+    } else {
+        _bitmap_bit(n) - 1
+    }
+}
+
+// Only called on validated views. An empty interval inside a byte must
+// visit zero bytes. For each other interval mask off both outside edges.
+fn _bitmap_span(set: BitSet) -> u64 {
+    if set.bits == 0 {
+        0
+    } else {
+        wrap_add(set.bits, set.start % 8 + 7) / 8
+    }
+}
+
+fn _bitmap_mask(set: BitSet, byte: u64) -> u8 {
+    let at = wrap_mul(byte, 8);
+    let before = _bitmap_low(sat_sub(set.start, at));
+    let through = _bitmap_low(sat_sub(wrap_add(set.start, set.bits), at));
+    through ^ before
+}
+
+fn bitmap_get(
+    borrow data: slice,
+    set: BitSet,
+    index: u64
+) -> result<bool, u64> needs { native } {
+    if !bitmap_valid(data, set) {
+        err(22)
+    } else {
+        if index >= set.bits {
+            err(34)
+        } else {
+            let at = wrap_add(set.start, index);
+            let byte = try slice_get(data, at / 8);
+            ok((byte & _bitmap_bit(at)) != 0)
+        }
+    }
+}
+
+fn _bitmap_or(a: u64, b: u64) -> u64 {
+    a | b
+}
+
+fn _bitmap_and(a: u64, b: u64) -> u64 {
+    a & b
+}
+
+fn _bitmap_and_not(a: u64, b: u64) -> u64 {
+    a & (b ^ 255)
+}
+
+fn _bitmap_xor(a: u64, b: u64) -> u64 {
+    a ^ b
+}
+
+// Edit only the checked interval and count actual transitions.
+fn _bitmap_edit(
+    data: slice,
+    set: BitSet,
+    start: u64,
+    stop: u64,
+    edit: fn(u64, u64) -> u64
+) -> result needs { native } {
+    let part = try bitmap_range(data, set, start, stop);
+    fold i in range(_bitmap_span(part)) with state = ok(0) {
+        let total = try state;
+        let at = wrap_add(part.start / 8, i);
+        let old = try slice_get(data, at);
+        let new = edit(old, _bitmap_mask(part, at));
+        let saved = try slice_put(data, at, new);
+        ok(wrap_add(total, count_ones(old ^ saved)))
+    }
+}
+
+fn bitmap_set_range(
+    data: slice,
+    set: BitSet,
+    start: u64,
+    stop: u64
+) -> result needs { native } {
+    _bitmap_edit(data, set, start, stop, _bitmap_or)
+}
+
+fn bitmap_clear_range(
+    data: slice,
+    set: BitSet,
+    start: u64,
+    stop: u64
+) -> result needs { native } {
+    _bitmap_edit(data, set, start, stop, _bitmap_and_not)
+}
+
+fn bitmap_toggle_range(
+    data: slice,
+    set: BitSet,
+    start: u64,
+    stop: u64
+) -> result needs { native } {
+    _bitmap_edit(data, set, start, stop, _bitmap_xor)
+}
+
+fn bitmap_set(data: slice, set: BitSet, index: u64) -> result needs { native } {
+    bitmap_set_range(data, set, index, sat_add(index, 1))
+}
+
+fn bitmap_clear(data: slice, set: BitSet, index: u64) -> result needs { native } {
+    bitmap_clear_range(data, set, index, sat_add(index, 1))
+}
+
+fn bitmap_toggle(data: slice, set: BitSet, index: u64) -> result needs { native } {
+    bitmap_toggle_range(data, set, index, sat_add(index, 1))
+}
+
+fn bitmap_popcount(borrow data: slice, set: BitSet) -> result needs { native } {
+    if !bitmap_valid(data, set) {
+        err(22)
+    } else {
+        fold i in range(_bitmap_span(set)) with state = ok(0) {
+            let total = try state;
+            let at = wrap_add(set.start / 8, i);
+            let byte = try slice_get(data, at);
+            ok(wrap_add(total, count_ones(byte & _bitmap_mask(set, at))))
+        }
+    }
+}
+
+// Visit 1, 2, 4, ... bytes per block. The fold cannot break, so skip
+// further loads after a hit. At most 26 blocks cover the entire workspace.
+fn _bitmap_block(
+    borrow data: slice,
+    set: BitSet,
+    skipped: u64,
+    invert: u64
+) -> result needs { native } {
+    let end = wrap_add(set.start, set.bits);
+    let left = wrap_sub(_bitmap_span(set), skipped);
+    let step = wrap_add(skipped, 1);
+    let count = if step < left {
+        step
+    } else {
+        left
+    };
+    let first = wrap_add(set.start / 8, skipped);
+    fold i in range(count) with state = ok(end) {
+        let found = try state;
+        if found < end {
+            state
+        } else {
+            let at = wrap_add(first, i);
+            let byte = try slice_get(data, at);
+            let candidates = (byte ^ invert) & _bitmap_mask(set, at);
+            if candidates == 0 {
+                state
+            } else {
+                ok(wrap_add(wrap_mul(at, 8), trailing_zeros(candidates)))
+            }
+        }
+    }
+}
+
+// Search [start, stop). Exhaustion returns stop, including for an empty range.
+fn bitmap_find(
+    borrow data: slice,
+    set: BitSet,
+    start: u64,
+    stop: u64,
+    value: bool
+) -> result needs { native } {
+    let part = try bitmap_range(data, set, start, stop);
+    let rounds = wrap_sub(64, leading_zeros(_bitmap_span(part)));
+    let end = wrap_add(set.start, stop);
+    let invert = if value {
+        0
+    } else {
+        255
+    };
+    let scan: result<BitmapScan, u64> = fold i in range(rounds) with state = ok(BitmapScan.Skip(0)) {
+        let progress = try state;
+        match progress {
+            BitmapScan.Hit(at) {
+                state
+            }
+            BitmapScan.Skip(skipped) {
+                let hit = try _bitmap_block(data, part, skipped, invert);
+                if hit < end {
+                    ok(BitmapScan.Hit(hit))
+                } else {
+                    ok(BitmapScan.Skip(wrap_add(wrap_mul(skipped, 2), 1)))
+                }
+            }
+        }
+    };
+    let cursor = try scan;
+    match cursor {
+        BitmapScan.Hit(at) {
+            ok(wrap_sub(at, set.start))
+        }
+        BitmapScan.Skip(n) {
+            ok(stop)
+        }
+    }
+}
+
+fn bitmap_first(borrow data: slice, set: BitSet) -> result needs { native } {
+    bitmap_find(data, set, 0, set.bits, true)
+}
+
+fn bitmap_next(borrow data: slice, set: BitSet, start: u64) -> result needs { native } {
+    bitmap_find(data, set, start, set.bits, true)
+}
+
+// Read 1..8 consecutive bits, low bit first. Only cross into a second
+// byte if it contains a requested bit, even at the very end of a slice.
+fn _bitmap_read(borrow data: slice, at: u64, count: u64) -> result needs { native } {
+    let low = try slice_get(data, at / 8);
+    let high = try if wrap_add(at % 8, count) > 8 {
+        slice_get(data, at / 8 + 1)
+    } else {
+        ok(0)
+    };
+    let pair = low | wrap_mul(high, 256);
+    ok((pair / _bitmap_bit(at)) & _bitmap_low(count))
+}
+
+// After validating equal lengths, exact aliases and disjoint bit ranges
+// are safe. Read both inputs before replacing any bits of this output byte.
+fn _bitmap_partial(dst: BitSet, src: BitSet) -> bool {
+    dst.start != src.start && dst.start < wrap_add(src.start, src.bits) &&
+        src.start < wrap_add(dst.start, dst.bits)
+}
+
+fn _bitmap_combine(
+    data: slice,
+    dst: BitSet,
+    left: BitSet,
+    right: BitSet,
+    combine: fn(u64, u64) -> u64
+) -> result needs { native } {
+    if !bitmap_valid(data, dst) || !bitmap_valid(data, left) || !bitmap_valid(data, right) ||
+        dst.bits != left.bits || dst.bits != right.bits {
+        err(22)
+    } else {
+        if _bitmap_partial(dst, left) || _bitmap_partial(dst, right) {
+            err(16)
+        } else {
+            fold i in range(_bitmap_span(dst)) with state = ok(0) {
+                let total = try state;
+                let at = wrap_add(dst.start / 8, i);
+                let mask = _bitmap_mask(dst, at);
+                let offset = sat_sub(wrap_mul(at, 8), dst.start);
+                let width = count_ones(mask);
+                let a = try _bitmap_read(data, wrap_add(left.start, offset), width);
+                let b = try _bitmap_read(data, wrap_add(right.start, offset), width);
+                let value = combine(a, b);
+                let shifted = wrap_mul(value, _bitmap_bit(wrap_add(dst.start, offset)));
+                let old = try slice_get(data, at);
+                let saved = try slice_put(data, at, (old & (mask ^ 255)) | shifted);
+                ok(wrap_add(total, count_ones(value)))
+            }
+        }
+    }
+}
+
+fn bitmap_union(
+    data: slice,
+    dst: BitSet,
+    left: BitSet,
+    right: BitSet
+) -> result needs { native } {
+    _bitmap_combine(data, dst, left, right, _bitmap_or)
+}
+
+fn bitmap_intersection(
+    data: slice,
+    dst: BitSet,
+    left: BitSet,
+    right: BitSet
+) -> result needs { native } {
+    _bitmap_combine(data, dst, left, right, _bitmap_and)
+}
+
+fn bitmap_difference(
+    data: slice,
+    dst: BitSet,
+    left: BitSet,
+    right: BitSet
+) -> result needs { native } {
+    _bitmap_combine(data, dst, left, right, _bitmap_and_not)
+}
+
+fn bitmap_xor(
+    data: slice,
+    dst: BitSet,
+    left: BitSet,
+    right: BitSet
+) -> result needs { native } {
+    _bitmap_combine(data, dst, left, right, _bitmap_xor)
+}

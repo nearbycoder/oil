@@ -1,0 +1,138 @@
+// Use a single integer as the model. Inspect bits by division, including
+// for count and search, and compare all 64 storage bits after each write.
+fn power(n: u64) -> u64 {
+    fold i in range(n) with value = 1 {
+        wrap_mul(value, 2)
+    }
+}
+
+fn digit(value: u64, i: u64) -> bool {
+    let scale = power(i);
+    if scale == 0 {
+        false
+    } else {
+        (value / scale) % 2 == 1
+    }
+}
+
+fn population(n: u64, value: u64) -> u64 {
+    fold i in range(n) with total = 0 {
+        if digit(value, i) {
+            wrap_add(total, 1)
+        } else {
+            total
+        }
+    }
+}
+
+fn locate(value: u64, start: u64, stop: u64, want: bool) -> u64 {
+    fold i in range(wrap_sub(stop, start)) with found = stop {
+        let index = wrap_add(start, i);
+        if found == stop && digit(value, index) == want {
+            index
+        } else {
+            found
+        }
+    }
+}
+
+fn same_word(wanted: u64) -> unit needs { native } {
+    check(packed_word(11) == wanted, "wrong packed bytes")
+}
+
+fn points(data: slice, set: BitSet, value: u64, initial: u64) -> unit needs { native } {
+    for i in range(set.bits) {
+        let bit = power(wrap_add(set.start, i));
+        let on = digit(value, i);
+        check(flag(bitmap_get(data, set, i)) == on, "lookup");
+        expect(
+            bitmap_set(data, set, i),
+            if on {
+                0
+            } else {
+                1
+            }
+        );
+        same_word(initial | bit);
+        expect(bitmap_set(data, set, i), 0);
+        expect(bitmap_clear(data, set, i), 1);
+        same_word(initial & (MAX ^ bit));
+        expect(bitmap_clear(data, set, i), 0);
+        expect(bitmap_toggle(data, set, i), 1);
+        same_word(initial | bit);
+        if !on {
+            expect(bitmap_toggle(data, set, i), 1)
+        };
+        same_word(initial)
+    }
+}
+
+fn intervals(data: slice, set: BitSet, value: u64, initial: u64) -> unit needs { native } {
+    let n = set.bits;
+    expect(bitmap_popcount(data, set), population(n, value));
+    expect(bitmap_first(data, set), locate(value, 0, n, true));
+    for start in range(wrap_add(n, 1)) {
+        expect(bitmap_next(data, set, start), locate(value, start, n, true));
+        for length in range(wrap_add(wrap_sub(n, start), 1)) {
+            let stop = wrap_add(start, length);
+            let low = wrap_sub(power(stop), power(start));
+            let mask = wrap_mul(low, power(set.start));
+            let present = population(n, value & low);
+            let part = view(bitmap_range(data, set, start, stop));
+            expect(bitmap_popcount(data, part), present);
+            expect(bitmap_find(data, set, start, stop, true), locate(value, start, stop, true));
+            expect(
+                bitmap_find(data, set, start, stop, false),
+                locate(value, start, stop, false)
+            );
+            same_word(initial);
+            expect(bitmap_set_range(data, set, start, stop), wrap_sub(length, present));
+            same_word(initial | mask);
+            let restored = packed_put_word(11, initial);
+            expect(bitmap_clear_range(data, set, start, stop), present);
+            same_word(initial & (MAX ^ mask));
+            let reset = packed_put_word(11, initial);
+            expect(bitmap_toggle_range(data, set, start, stop), length);
+            same_word(initial ^ mask);
+            let reset_again = packed_put_word(11, initial);
+        }
+    }
+}
+
+fn algebra(r: result, n: u64, outside: u64, wanted: u64) -> unit needs { native } {
+    expect(r, population(n, wanted));
+    same_word(outside | wrap_mul(wanted, power(21)))
+}
+
+// All three views can share boundary bytes. The output starts dirty and
+// each operation replaces the previous result without clearing the buffer.
+fn pair(data: slice, n: u64, a: u64, b: u64) -> unit needs { native } {
+    let left = BitSet(1, n);
+    let right = BitSet(10, n);
+    let dst = BitSet(21, n);
+    let mask = wrap_sub(power(n), 1);
+    let fields = wrap_mul(mask, 2) | wrap_mul(mask, 1024) | wrap_mul(mask, power(21));
+    let outside = (MAX ^ fields) | wrap_mul(a, 2) | wrap_mul(b, 1024);
+    let init = packed_put_word(11, outside | wrap_mul(mask, power(21)));
+    algebra(bitmap_union(data, dst, left, right), n, outside, a | b);
+    algebra(bitmap_intersection(data, dst, left, right), n, outside, a & b);
+    algebra(bitmap_difference(data, dst, left, right), n, outside, a & (MAX ^ b));
+    algebra(bitmap_xor(data, dst, left, right), n, outside, a ^ b)
+}
+
+fn exhaustive() -> unit needs { native } {
+    let data = packed_slice(11, 8);
+    for n in range(9) {
+        let size = power(n);
+        let set = BitSet(5, n);
+        let outside = MAX ^ wrap_mul(wrap_sub(size, 1), 32);
+        for a in range(size) {
+            let initial = packed_put_word(11, outside | wrap_mul(a, 32));
+            points(data, set, a, initial);
+            intervals(data, set, a, initial);
+            for b in range(size) {
+                pair(data, n, a, b)
+            }
+        }
+    }
+}

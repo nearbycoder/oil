@@ -1,0 +1,135 @@
+// Predict every physical bit, including the gaps and padding, from the
+// original bytes. In-place results must agree with the same snapshot.
+fn pattern(byte: u64) -> u64 {
+    wrap_add(wrap_mul(byte, 73), 165) % 256
+}
+
+fn original(at: u64) -> bool {
+    digit(pattern(at / 8), at % 8)
+}
+
+fn truth(op: u64, a: bool, b: bool) -> bool {
+    if op == 0 {
+        a || b
+    } else {
+        if op == 1 {
+            a && b
+        } else {
+            if op == 2 {
+                a && !b
+            } else {
+                a != b
+            }
+        }
+    }
+}
+
+fn layout(data: slice, dst: BitSet, left: BitSet, right: BitSet) -> unit needs { native } {
+    for op in range(4) {
+        for i in range(30) {
+            let init = packed_set(17 + i, pattern(i));
+        };
+        let result_count = if op == 0 {
+            bitmap_union(data, dst, left, right)
+        } else {
+            if op == 1 {
+                bitmap_intersection(data, dst, left, right)
+            } else {
+                if op == 2 {
+                    bitmap_difference(data, dst, left, right)
+                } else {
+                    bitmap_xor(data, dst, left, right)
+                }
+            }
+        };
+        let wanted = fold i in range(240) with total = 0 {
+            let actual = digit(packed_get(17 + i / 8), i % 8);
+            if i >= dst.start && i < wrap_add(dst.start, dst.bits) {
+                let offset = wrap_sub(i, dst.start);
+                let a = original(wrap_add(left.start, offset));
+                let b = original(wrap_add(right.start, offset));
+                let expected = truth(op, a, b);
+                check(actual == expected, "multi-byte result");
+                if expected {
+                    wrap_add(total, 1)
+                } else {
+                    total
+                }
+            } else {
+                check(actual == original(i), "modified neighbor");
+                total
+            }
+        };
+        expect(result_count, wanted);
+        expect(bitmap_popcount(data, dst), wanted)
+    }
+}
+
+// A dirty tail must never be returned as a hit. Test both values and all
+// widths across the 64- and 128-bit boundaries on exact-size subslices.
+fn tails(data: slice, n: u64) -> unit needs { native } {
+    let start = (n / 8) % 8;
+    let bytes = number(bitmap_bytes(wrap_add(start, n)));
+    let small = subslice(data, 0, bytes);
+    let set = view(bitmap_view(small, start, n));
+    for byte in range(30) {
+        let init = packed_set(17 + byte, 255);
+    };
+    expect(bitmap_clear_range(small, set, 0, n), n);
+    expect(bitmap_popcount(small, set), 0);
+    expect(bitmap_first(small, set), n);
+    for at in range(240) {
+        let outside = at < start || at >= wrap_add(start, n);
+        check(digit(packed_get(17 + at / 8), at % 8) == outside, "padding")
+    };
+    if n > 0 {
+        let last = wrap_sub(n, 1);
+        expect(bitmap_set(small, set, last), 1);
+        expect(bitmap_first(small, set), last);
+        expect(bitmap_next(small, set, n), n);
+        expect(bitmap_toggle_range(small, set, 0, n), n);
+        expect(bitmap_find(small, set, 0, n, false), last);
+        expect(bitmap_popcount(small, set), last);
+        expect(bitmap_set_range(small, set, 0, n), 1);
+        expect(bitmap_find(small, set, 0, n, false), n)
+    };
+    for i in range(30) {
+        check(packed_get(17 + i) == 255, "restore")
+    }
+}
+
+fn boundaries() -> unit needs { native } {
+    let data = subslice(packed_slice(0, 47), 17, 30);
+    let before = packed_set(16, 19);
+    let after = packed_set(47, 238);
+    for n in range(131) {
+        tails(data, n)
+    };
+    for a in range(8) {
+        let left = BitSet(a, 65);
+        for b in range(8) {
+            let right = BitSet(80 + b, 65);
+            for c in range(8) {
+                layout(data, BitSet(160 + c, 65), left, right)
+            };
+            layout(data, left, left, right);
+            layout(data, right, left, right);
+            layout(data, right, left, BitSet(b, 65))
+        };
+        layout(data, left, left, left);
+        layout(data, BitSet(a + 65, 65), left, BitSet(a + 130, 65))
+    };
+    check(packed_get(16) == 19 && packed_get(47) == 238, "outside slice");
+    let large = packed_slice(123, 4097);
+    let sparse = view(bitmap_view(large, 1, 32769));
+    expect(bitmap_set(large, sparse, 32768), 1);
+    expect(bitmap_first(large, sparse), 32768);
+    expect(bitmap_find(large, sparse, 0, 32768, true), 32768);
+    expect(bitmap_next(large, sparse, 1), 32768);
+    expect(bitmap_clear(large, sparse, 32768), 1);
+    borrow input = large;
+    let child = view(bitmap_range(input, sparse, 3, 32769));
+    check(!flag(bitmap_get(input, child, 0)), "borrowed lookup");
+    expect(bitmap_popcount(input, child), 0);
+    expect(bitmap_first(input, sparse), 32769)
+}

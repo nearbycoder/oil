@@ -1,0 +1,206 @@
+const MAX: u64 = 18446744073709551615;
+
+fn check(pass: bool, message: bytes) -> unit needs { native } {
+    if !pass {
+        let failed = fault(message, 1);
+    }
+}
+
+fn number(r: result) -> u64 needs { native } {
+    match r {
+        ok(value) {
+            value
+        }
+        err(code) {
+            fault("unexpected error", code)
+        }
+    }
+}
+
+fn expect(r: result, wanted: u64) -> unit needs { native } {
+    let value = number(r);
+    if value != wanted {
+        let failed = fault("wrong count or index", value);
+    }
+}
+
+fn flag(r: result<bool, u64>) -> bool needs { native } {
+    match r {
+        ok(value) {
+            value
+        }
+        err(code) {
+            let failed = fault("unexpected lookup error", code);
+            false
+        }
+    }
+}
+
+fn reject<T>(r: result<T, u64>, wanted: u64) -> unit needs { native } {
+    match r {
+        ok(value) {
+            let failed = fault("expected error", wanted);
+        }
+        err(code) {
+            check(code == wanted, "wrong error")
+        }
+    }
+}
+
+fn view(r: result<BitSet, u64>) -> BitSet needs { native } {
+    match r {
+        ok(set) {
+            set
+        }
+        err(code) {
+            let failed = fault("unexpected view error", code);
+            BitSet(0, 0)
+        }
+    }
+}
+
+fn reject_view(r: result<BitSet, u64>, wanted: u64) -> unit needs { native } {
+    match r {
+        ok(set) {
+            let failed = fault("unexpected view", set.start);
+        }
+        err(code) {
+            check(code == wanted, "wrong view error")
+        }
+    }
+}
+
+fn limits() -> unit needs { native } {
+    expect(bitmap_bytes(0), 0);
+    expect(bitmap_bytes(1), 1);
+    expect(bitmap_bytes(64), 8);
+    expect(bitmap_bytes(65), 9);
+    expect(bitmap_bytes(268435456), 33554432);
+    reject(bitmap_bytes(268435457), 22);
+    reject(bitmap_bytes(MAX), 22);
+    let data = packed_slice(0, 33554432);
+    let all = view(bitmap_view(data, 0, 268435456));
+    let last = view(bitmap_range(data, all, 268435391, 268435456));
+    check(last.bits == 65 && last.start == 268435391, "last 65 bits");
+    expect(bitmap_set(data, all, 268435455), 1);
+    check(packed_get(33554431) == 128, "last bit");
+    expect(bitmap_first(data, last), 64);
+    expect(bitmap_next(data, last, 65), 65);
+    expect(bitmap_toggle_range(data, last, 0, 65), 65);
+    expect(bitmap_popcount(data, last), 64);
+    check(packed_get(33554423) == 128 && packed_get(33554431) == 127, "both ends");
+    expect(bitmap_difference(data, last, last, last), 0);
+    expect(bitmap_first(data, last), 65);
+    reject_view(bitmap_view(data, 0, 268435457), 22);
+    reject_view(bitmap_view(data, 268435456, 1), 22);
+    reject_view(bitmap_view(data, 268435457, 0), 22)
+}
+
+fn empty() -> unit needs { native } {
+    let tail = packed_slice(33554432, 0);
+    let set = view(bitmap_view(tail, 0, 0));
+    expect(bitmap_popcount(tail, set), 0);
+    expect(bitmap_first(tail, set), 0);
+    expect(bitmap_next(tail, set, 0), 0);
+    expect(bitmap_find(tail, set, 0, 0, false), 0);
+    expect(bitmap_set_range(tail, set, 0, 0), 0);
+    expect(bitmap_clear_range(tail, set, 0, 0), 0);
+    expect(bitmap_toggle_range(tail, set, 0, 0), 0);
+    expect(bitmap_union(tail, set, set, set), 0);
+    expect(bitmap_intersection(tail, set, set, set), 0);
+    expect(bitmap_difference(tail, set, set, set), 0);
+    expect(bitmap_xor(tail, set, set, set), 0);
+    reject(bitmap_next(tail, set, 1), 34);
+    reject(bitmap_get(tail, set, 0), 34);
+    reject(bitmap_set(tail, set, 0), 34);
+    reject(bitmap_clear(tail, set, 0), 34);
+    reject(bitmap_toggle(tail, set, 0), 34);
+    reject(bitmap_set_range(tail, set, 0, 1), 34)
+}
+
+// A view can be forged or reused with a shorter slice. Recheck it on
+// every path, even if the requested operation would touch no bits.
+fn invalid(data: slice, bad: BitSet) -> unit needs { native } {
+    check(!bitmap_valid(data, bad), "accepted invalid set");
+    reject_view(bitmap_view(data, bad.start, bad.bits), 22);
+    reject_view(bitmap_range(data, bad, 0, 0), 22);
+    reject(bitmap_get(data, bad, 0), 22);
+    reject(bitmap_set(data, bad, 0), 22);
+    reject(bitmap_clear(data, bad, 0), 22);
+    reject(bitmap_toggle(data, bad, 0), 22);
+    reject(bitmap_set_range(data, bad, 0, 0), 22);
+    reject(bitmap_clear_range(data, bad, 0, 0), 22);
+    reject(bitmap_toggle_range(data, bad, 0, 0), 22);
+    reject(bitmap_popcount(data, bad), 22);
+    reject(bitmap_first(data, bad), 22);
+    reject(bitmap_next(data, bad, 0), 22);
+    reject(bitmap_find(data, bad, 0, 0, false), 22);
+    reject(bitmap_union(data, bad, bad, bad), 22);
+    reject(bitmap_intersection(data, bad, bad, bad), 22);
+    reject(bitmap_difference(data, bad, bad, bad), 22);
+    reject(bitmap_xor(data, bad, bad, bad), 22)
+}
+
+fn errors() -> unit needs { native } {
+    let pattern = packed_put_word(0, 12345678901234567890);
+    let data = subslice(packed_slice(0, 8), 1, 6);
+    let set = view(bitmap_view(data, 3, 13));
+    let other = BitSet(16, 13);
+    let end = BitSet(35, 13);
+    let bad = BitSet(36, 13);
+    invalid(data, bad);
+    invalid(data, BitSet(MAX, 0));
+    invalid(data, BitSet(1, MAX));
+    invalid(subslice(data, 0, 1), set);
+    invalid(subslice(data, 7, 0), BitSet(0, 0));
+    reject_view(bitmap_range(data, set, 9, 8), 34);
+    reject_view(bitmap_range(data, set, 13, 14), 34);
+    reject(bitmap_get(data, set, 13), 34);
+    reject(bitmap_set(data, set, MAX), 34);
+    reject(bitmap_clear(data, set, 13), 34);
+    reject(bitmap_toggle(data, set, MAX), 34);
+    reject(bitmap_set_range(data, set, 0, 14), 34);
+    reject(bitmap_clear_range(data, set, MAX, MAX), 34);
+    reject(bitmap_toggle_range(data, set, 13, 0), 34);
+    reject(bitmap_next(data, set, MAX), 34);
+    reject(bitmap_find(data, set, 7, 6, true), 34);
+    reject(bitmap_find(data, set, 1, MAX, false), 34);
+    reject(bitmap_union(data, bad, set, other), 22);
+    reject(bitmap_intersection(data, end, bad, set), 22);
+    reject(bitmap_difference(data, set, other, bad), 22);
+    reject(bitmap_xor(data, set, other, BitSet(35, 12)), 22);
+    reject(bitmap_union(data, BitSet(0, 0), set, other), 22);
+    for i in range(12) {
+        let below = BitSet(4 + i, 13);
+        let above = BitSet(17 + i, 13);
+        reject(bitmap_union(data, other, below, end), 16);
+        reject(bitmap_intersection(data, other, end, above), 16);
+        reject(bitmap_difference(data, other, other, below), 16);
+        reject(bitmap_xor(data, other, above, other), 16)
+    };
+    check(packed_word(0) == pattern, "error modified storage")
+}
+
+// Run on the initially zero workspace before any other tests write to it.
+fn stress() -> unit needs { native } {
+    let data = packed_slice(0, 33554432);
+    let set = BitSet(0, 268435456);
+    expect(bitmap_set(data, set, 268435455), 1);
+    expect(bitmap_first(data, set), 268435455);
+    expect(bitmap_set_range(data, set, 0, 268435456), 268435455);
+    expect(bitmap_popcount(data, set), 268435456);
+    expect(bitmap_find(data, set, 0, 268435456, false), 268435456);
+    expect(bitmap_difference(data, set, set, set), 0);
+    expect(bitmap_next(data, set, 0), 268435456)
+}
+
+fn main() -> unit needs { native, args } {
+    if argc() == 1 && equal(arg(0), "--stress") {
+        stress()
+    };
+    limits();
+    empty();
+    errors();
+    exhaustive();
+    boundaries()
+}
