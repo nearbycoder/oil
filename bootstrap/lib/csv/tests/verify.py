@@ -89,6 +89,17 @@ def main():
                 stderr=b"CSV unclosed quoted field at byte 6\n")
             run(cmd, ["bad"], status=2, stderr=b"CSV invalid delimiter at argument 1\n")
             run(cmd, ["csv", "csv", "bad"], status=2, stderr=b"CSV invalid option at argument 3\n")
+            full = b"q" * (1 << 20)
+            run(cmd, data=full + b"\n", output=full + b"\n")
+            run(cmd, data=b'"' + full + b'abcdefgh"', status=2,
+                stderr=b"CSV decoded row limit exceeded at byte 1048577\n")
+            run(cmd, data=full + b'xxxxxxxx', status=2,
+                stderr=b"CSV decoded row limit exceeded at byte 1048576\n")
+            run(cmd, data=b"," * 4095, output=b"," * 4095 + b"\n")
+            run(cmd, data=b"," * 4096, status=2,
+                stderr=b"CSV field count exceeded at byte 4095\n")
+            run(cmd, data=b"abc" * 400 + b'"bad', status=2,
+                stderr=b"CSV quote inside unquoted field at byte 1200\n")
         for cmd in build(folder, "examples/select.oil", *LIBRARIES, "columns", "project",
                          "examples/io").values():
             run(cmd, ["city", "id", "city"], b'id,city,extra\n1,"a,b",ok\n2,,n/a',

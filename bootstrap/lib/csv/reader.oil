@@ -160,6 +160,59 @@ fn csv_eof(reader: u64) -> unit needs { native } {
     }
 }
 
+// Scan only the submitted span. Outside quotes the conservative scan
+// stops at any control or high byte and leaves that byte to csv_byte.
+// Inside quotes only a double quote changes the parser state.
+fn csv_run(reader: u64, start: u64, size: u64, mode: u64) -> u64 needs { native } {
+    let end = if mode == 2 {
+        packed_find(start, size, 34)
+    } else {
+        packed_find_special(start, size, csv_get(reader, 1) | 8704)
+    };
+    let n = wrap_sub(end, start);
+    if n != 0 {
+        let used = csv_get(reader, 6);
+        let room = wrap_sub(csv_get(reader, 3), used);
+        if n > room {
+            // Preserve the exact first excess input byte, including when
+            // a single span crosses the limit by more than one byte.
+            csv_put(reader, 10, sat_add(csv_get(reader, 10), room));
+            csv_fail(reader, 4)
+        } else {
+            let copied = packed_copy(wrap_add(csv_get(reader, 4), used), start, n);
+            csv_put(reader, 6, wrap_add(used, copied));
+            if mode == 0 { csv_put(reader, 7, 1) }
+        }
+    };
+    n
+}
+
+fn csv_scan(reader: u64, start: u64, size: u64) -> unit needs { native } {
+    while csv_get(reader, 9) == 0 && csv_get(reader, 14) < size {
+        let i = csv_get(reader, 14);
+        let at = wrap_add(start, i);
+        let left = wrap_sub(size, i);
+        let mode = csv_get(reader, 7);
+        let extent = if mode == 3 || left < 8 { 0 } else { csv_run(reader, at, left, mode) };
+        if csv_get(reader, 9) != 3 {
+            let cursor = wrap_add(i, extent);
+            let offset = sat_add(csv_get(reader, 10), extent);
+            csv_put(reader, 10, offset);
+            if extent == left {
+                csv_put(reader, 14, size)
+            } else {
+                // The separator and error paths see the position of the
+                // next byte before it is consumed.
+                csv_byte(reader, packed_get(wrap_add(at, extent)));
+                if csv_get(reader, 9) != 3 {
+                    csv_put(reader, 14, wrap_add(cursor, 1));
+                    csv_put(reader, 10, sat_add(offset, 1))
+                }
+            }
+        }
+    }
+}
+
 // Stops at a row boundary or the end of this span. Keep the suffix
 // and submit it again after consuming a complete row. A final empty
 // span flushes an unterminated row without inventing an extra one.
@@ -183,14 +236,7 @@ fn csv_feed(reader: u64, start: u64, size: u64, final: bool) -> result needs { n
                     csv_put(reader, 15, csv_get(reader, 10))
                 }
             };
-            while csv_get(reader, 9) == 0 && csv_get(reader, 14) < size {
-                let i = csv_get(reader, 14);
-                csv_byte(reader, packed_get(wrap_add(start, i)));
-                if csv_get(reader, 9) != 3 {
-                    csv_put(reader, 14, wrap_add(i, 1));
-                    csv_put(reader, 10, sat_add(csv_get(reader, 10), 1))
-                }
-            };
+            csv_scan(reader, start, size);
             if final && csv_get(reader, 9) == 0 { csv_eof(reader) };
             if csv_get(reader, 9) == 3 {
                 err(csv_get(reader, 12) & 255)
