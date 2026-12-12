@@ -259,6 +259,7 @@ def edit_cases(x64):
     ]:
         yield from [(base, 3), (source, 0), (source, 0),
                     (source.replace(old, new), 0), (base, 0)]
+    yield from generic_option_edits()
     yield from private_edits()
     yield from signed_edits()
     yield from array_edits(x64)
@@ -320,6 +321,114 @@ def edit_cases(x64):
 
     yield from token_count_edits(x64)
     yield from multiple_resizes(x64)
+
+
+def generic_option_edits():
+    # Keep the caller and its scalar neighbor identical across applications.
+    # An unused prefix alone must prevent publication, even without some/none
+    # or any indexed parameter in the functions.
+    prefix = b"record Pair<L,R>(left:option<L>,right:option<R>);"
+    crossed = b"record Pair<L,R>(left:option<R>,right:option<L>);"
+    main = b"fn main()->unit{let v=pick(make());let n=stable(7);}"
+    stable = b"fn stable(n:u64)->u64{n/2}"
+    scalar = main + b"fn make()->u64{8/2}" + stable + b"private fn pick(x:u64)->u64{x}"
+    edited = scalar.replace(b"8/2", b"8/3")
+    yield from [(scalar, 0), (scalar, 4), (edited, 3),
+                (prefix + edited, 0), (prefix + edited, 0), (prefix + scalar, 0),
+                (scalar, 0), (edited, 3)]
+
+    # Every substitution has the same word count. Swapping field payloads
+    # can invalidate an unchanged projection. Changing only the producer
+    # or consumer breaks the unchanged call in main.
+    for left, right in product(("u64", "bool", "bytes"), repeat=2):
+        pair = f"Pair<{left},{right}>"
+        make = f"fn make()->{pair}{{Pair(none,none)}}".encode()
+        pick = f"private fn pick(x:{pair})->option<{left}>{{x.left}}".encode()
+        other = f"Pair<{right},{left}>".encode()
+        producer = make.replace(pair.encode(), other)
+        consumer = pick.replace(pair.encode(), other).replace(b"x.left", b"x.right")
+        for forward in (False, True):
+            parts = (make, stable, pick, main)
+            body = b"".join(reversed(parts) if forward else parts)
+            yield prefix + body, 0
+            yield crossed + body, 0 if left == right else None
+            if left != right:
+                fixed = body.replace(b"x.left", b"x.right")
+                yield from [
+                    (crossed + fixed, 0), (prefix + fixed, None), (prefix + body, 0),
+                    (prefix + body.replace(make, producer), None), (prefix + body, 0),
+                    (prefix + body.replace(pick, consumer), None),
+                    (prefix + fixed.replace(pair.encode(), other), 0),
+                ]
+
+    # Change one override, then an unrelated function. Even a successful
+    # resize must leave no rows for the next program. Exercise the last
+    # descriptor and reuse its name at the first slot after a reset.
+    make = (b"fn make()->Pair<u64,bool>{let p:Pair<u64,bool>=Pair(none,none);"
+            b"Pair(left:some(8/2),..p)}")
+    pick = b"private fn pick(x:Pair<u64,bool>)->option<u64>{x.left}"
+    record = prefix + main + make + stable + pick
+    update = record.replace(b"8/2", b"8/3")
+    grown = update.replace(b"n/2", b"n/2+1")
+    pads = b"".join(f"record Pad{i}(x:bool);".encode() for i in range(255))
+    yield from [(record, 0), (record, 0), (update, 0), (grown, 0), (grown, 0),
+                (pads + grown, 0), (grown, 0), (pads + record, 0),
+                (pads + b"record Extra(x:bool);" + record, None), (record, 0)]
+    for bad in [
+        record.replace(b"right:", b"left:"),
+        record.replace(b"option<L>", b"option<option<L>>"),
+        record.replace(b"option<L>", b"option<R>"),
+        record.replace(b"<u64,bool>", b"<u64>", 1),
+        record.replace(b"left:some", b"lost:some"),
+        record.replace(b"8/2", b"8/0"),
+        grown.replace(b"n/2", b"n/0"),
+    ]:
+        yield from [(edited, 0), (scalar, 3), (bad, None), (scalar, 0),
+                    (scalar, 4), (record, 0), (bad, None), (record, 0)]
+
+    # One changed digit in a sibling field can break either the division
+    # in the callee or the constructor in the caller. Neither body changes.
+    bounded = (b"record Row<T>(reading:option<T>,scale:u8[1..=9]);"
+               b"fn main()->unit{let n=convert(Row(some(7),2));}"
+               b"fn convert(x:Row<u64>)->u64{9/x.scale}")
+    yield from [
+        (bounded, 0), (bounded.replace(b"1..", b"0.."), None),
+        (bounded.replace(b"1..", b"3.."), None), (bounded, 0),
+        (bounded.replace(b"1..", b"2.."), 0), (scalar, 0), (scalar, 4),
+    ]
+    yield from reading_cache_edits()
+    yield from [(scalar, 0), (edited, 3)]
+
+
+def reading_cache_edits():
+    # Replay the example as one frame in its documented build order.
+    root = Path(__file__).resolve().parents[2]
+    example = root / "examples/reading-cache"
+    app = b"\n".join(path.read_bytes() for path in (
+        example / "slots.oil", root / "lib/ascii.oil", root / "lib/parse_u64.oil",
+        example / "main.oil"))
+    # Restrict one slot at a time. The three typed getters and setters
+    # are unchanged. Also check a valid declaration edit and an undo.
+    wider = app.replace(b"0..=3", b"0..=4", 1)
+    assert wider != app
+    yield from [(app, 0), (app, 0), (wider, 0), (app, 0)]
+    for key, kind in product("abcd", ("u64", "bool", "bytes")):
+        bad = app.replace(f"{key}: option<T>".encode(), f"{key}: option<{kind}>".encode(), 1)
+        yield from [(bad, None), (app, 0)]
+
+    # Interrupt valid client edits with failures in the prefix, getters
+    # and call sites. A failed edit must not restore the last good frame.
+    client = app.replace(b"put_u64(old, first, x)", b"put_u64(old, first, some(5))", 1)
+    assert client != app
+    for old, new in [
+        (b"d: option<T>", b"d: option<T>, extra: T"),
+        (b"0..=3", b"0..=2"),
+        (b"s.d", b"s.e"),
+        (b"empty: Slots<u64>", b"empty: Slots<bool>"),
+        (b"some(5)", b"some(false)"),
+        (b"put_bytes(staged, last, y)", b"put_bytes(staged, last, some(8))"),
+    ]:
+        yield from [(client, 0), (client.replace(old, new, 1), None), (app, 0)]
 
 
 def private_edits():

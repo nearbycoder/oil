@@ -171,6 +171,39 @@ counts toward the 64 live slots but is exempt from the 16 argument words.
 Each narrow or otherwise constrained integer parameter or result also
 uses one range pair. Both tables retain their independent 8,192-entry limits.
 
+### Why record edits still get full checks
+
+Changing `8/2` to `8/3` inside `Pair(left:some(8/2),..p)` leaves the record
+declaration and neighboring functions alone. A temporary checker built
+against `8aa3ed97` rechecked the prefix, required identical prefix bytes
+and the same first function token index, and allowed record and option
+signatures and local constructors for this probe. It reused three of four
+bodies for that edit and all four on a repeat. On the
+[record workload](../../../bench/agent/reuse-followup/#inputs-and-validation)
+the same fixed-width divisor edit reused 500 of 501 bodies. Both runs
+matched fresh JSON on Linux x64 and emulated ARM64 after accounting for
+`reused`. These are experimental counts. The shipped checker reuses zero
+bodies for either program.
+
+Keeping just the prefix length and token positions is unsafe. For example,
+swap `L` and `R` on the two fields of
+`record Pair<L,R>(left:option<L>,right:option<R>);`. A reader returning
+`x.left` from `Pair<u64,bool>` as `option<u64>` now has a return type error.
+In a control build without the prefix byte comparison, reuse hid 24 such
+errors and two errors from changing a sibling field's range in the
+[edit sequence](verify.py) on each target. The current checker reported
+all of them.
+
+An implementation would need to track the first function token across
+edits. Today `compatible_program` assumes functions start immediately
+after the builtin tokens, and `relocate_program` uses that index to look
+up the first saved declaration. It would also need to check that field
+types, substitutions and bounds still hold before skipping a dependent
+body. The local `some` and `none` exclusion and the indexed signature
+checks apply independently. The probe doesn't establish safe reuse for
+arbitrary option expressions, mixed record and enum prefixes or generic
+functions.
+
 ## How it resets
 
 [prepare.oil](prepare.oil) selects complete declarations from
@@ -271,7 +304,16 @@ It fills 16 argument words and 64 live slots, then grows an index
 expression to reach the frame limit.
 It checks that callbacks, options, slices and field guards get fresh
 results across retries and edits to otherwise eligible programs.
-It switches between ordinary, private and exported helpers, reuses
+
+The generic option edits cover all nine ordered pairs of `u64`, `bool`
+and `bytes` in both function orders. They change declarations, producers
+and consumers independently, move a record between the first and last
+descriptor slots, and alternate errors with reusable scalar programs.
+The verifier checks the [reading cache](../../examples/reading-cache/)
+and its library sources in a single frame, with edits to each of the
+four optional fields and to the client alone.
+
+The verifier switches between ordinary, private and exported helpers, reuses
 unchanged private signatures and checks the first error after a retry.
 An [embedded client](tests/embedded.oil) checks one source with 2,049
 host arguments and compares the failing helper's diagnostic with the
