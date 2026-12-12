@@ -311,6 +311,11 @@ or a cell above 255 returns `err(22)`. An overlong path returns `err(36)`.
 `packed_dir_read_at(path_start, start, capacity)` combines this cell path
 with the packed byte output and byte counts of `packed_dir_read`.
 
+`packed_file_info_at(path_byte, output_cell, follow)` reads a NUL-terminated
+path directly from packed bytes and writes the same 16 cells as `file_info`.
+It returns `err(36)` when the first 4096 bytes have no NUL and `err(22)`
+if the workspace ends sooner. The path may overlap the output cells.
+
 `cwd(start, capacity)` and `read_link(path, start, capacity)` return a
 `result` and require `needs { native, fs }`. They copy the working directory
 or the literal target of a symbolic link to one byte per cell. The

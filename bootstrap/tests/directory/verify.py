@@ -101,6 +101,8 @@ def main():
                 ("native", 'packed_dir_read(".",0,16)'),
                 ("fs", 'dir_read_at(0,0,16)'),
                 ("native", "packed_dir_read_at(0,0,16)"),
+                ("fs", "packed_file_info_at(0,0,false)"),
+                ("native", "packed_file_info_at(0,0,true)"),
                 ("native", 'unix_ms()'),
                 ("native", 'file_info(".",0,true)'),
                 ("fs", 'file_info(".",0,true)'),

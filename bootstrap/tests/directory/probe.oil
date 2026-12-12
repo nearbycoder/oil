@@ -41,11 +41,33 @@ fn main() -> unit needs { args, fs, native, stdin, stdout, stderr, local, clock,
         expect(success(file_info(path, 4096, follow)), 0);
         expect(success(file_info_at(0, 0, follow)), 0);
         for i in range(16) { expect(cell(i), cell(4096 + i)) };
+        // Test all eight alignments with the input path overlapping the
+        // output. The syscall consumes the path before fields are written.
+        for offset in range(8) {
+            for j in range(len(path)) {
+                let stored = packed_set(wrap_add(offset, j), byte_or(path, j, 0));
+            };
+            let end = packed_set(wrap_add(offset, len(path)), 0);
+            expect(success(packed_file_info_at(offset, 0, follow)), 0);
+            for i in range(16) { expect(cell(i), cell(4096 + i)) }
+        };
         process_exit(0)
     };
     if equal(arg(0), "checks") {
         let huge = 18446744073709551615;
         failure(file_info_at(huge, 0, true), 22);
+        failure(packed_file_info_at(huge, 0, true), 22);
+        failure(packed_file_info_at(33554432, 0, false), 22);
+        failure(packed_file_info_at(0, 4194289, false), 22);
+        for n in range(4096) {
+            let val = packed_set(33550336 + n, 46);
+        };
+        failure(packed_file_info_at(33550336, 0, false), 36);
+        for n in range(17) {
+            failure(packed_file_info_at(33554415 + n, 0, true), 22)
+        };
+        let nul = packed_set(33554431, 0);
+        expect(success(packed_file_info_at(33554430, 4194288, true)), 0);
         failure(dir_read_at(4194304, 0, 1), 22);
         failure(packed_dir_read(path, huge, 0), 22);
         failure(packed_dir_read(path, 0, huge), 22);
