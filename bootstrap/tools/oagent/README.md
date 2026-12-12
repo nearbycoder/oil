@@ -97,6 +97,13 @@ private name also works with `rename`. The new name can belong to another
 file's private function. A shared declaration or a second definition in
 the same file blocks the rename. Imports never expose private functions.
 
+For `array_get` and `array_with`, select the call with `context-position`.
+A visible private function resolves to its own declaration. An indirect
+call through a callback parameter gives `no_symbol`. A native array
+operation gives `unresolved_reference`, even when a local array has the
+same name. Renaming a helper to either name gives `rename_conflict` if
+the helper would take over an existing array operation in its file.
+
 The test guard runs the full, uncached [oproject suite](../oproject/#tests)
 with separate source files. Give the project at least one shared test.
 A `private fn test_*` is a helper and stays out of `context.tests`.
@@ -150,5 +157,6 @@ source and 524,288 tokens. Project and compiler limits also apply.
 Run [verify.sh](verify.sh) with Python 3 and Git to check context selection,
 apply the generated diffs to fresh copies, compare images independently
 and exercise rejection paths. Set `QEMU_AARCH64` or `QEMU_X86_64` on Linux
-to cross-check the helpers and run the locked private-function and model
-replay cases with the other architecture's compiler and executables.
+to cross-check the helpers and run the locked private-function, array
+rename and model replay cases with the other architecture's compiler
+and executables.

@@ -347,6 +347,90 @@ def private_functions(target, runner):
     print(f"Verified locked private contexts, guarded renames and executable output on {target}")
 
 
+def array_renames(target, runner):
+    folder = WORK / "arrays"
+    folder.mkdir()
+    # The callback parameters take precedence even though both functions
+    # are visible here. Pass the private functions in the opposite order.
+    callbacks = b"""fn invoke(array_get:fn(u64)->u64,array_with:fn(u64)->u64)->u64{
+    array_get(array_with(1))
+}
+"""
+    shadow = b"""private fn bump(n:u64)->u64{wrap_add(n,10)}
+fn shadow()->u64{array_get(array_with(bump(10)))}
+private fn array_get(n:u64)->u64{wrap_mul(n,2)}
+private fn array_with(n:u64)->u64{wrap_add(n,1)}
+fn test_shadow()->bool{shadow()==42 && invoke(array_with,array_get)==3}
+"""
+    main = b"""use shadow;
+const LAST:u64=1;
+private fn bump(n:u64)->u64{wrap_add(n,1)}
+fn read(n:u64)->u64{
+    let array_get:[u64;2]=[bump(8),0];
+    let array_with=array_with(array_get,LAST,bump(40));
+    match array_get(array_with,match array_get([0,bump(0)],bump(n)){
+        ok(i){i} err(e){e}
+    }){ok(x){x} err(e){e}}
+}
+private fn first(a:[u64;2],i:u64)->result{ok(a[0])}
+private fn keep(a:[u64;2],i:u64,v:u64)->[u64;2]{a}
+fn test_read()->bool{read(0)==41 && read(1)==2}
+fn main()->unit needs{stdout}{print(read(0));print(read(1));print(shadow())}
+"""
+    files = {"shadow.oil": callbacks + shadow, "main.oil": main}
+    tests = ["test_shadow", "test_read"]
+    for path, source in files.items():
+        (folder / path).write_bytes(source)
+    (folder / "Oil.pack").write_text("root arrays\npackage arrays\nsource main.oil\nsource shadow.oil\n")
+    relock(folder)
+
+    # Select bump(n) in the inner index. The same edit must reach the
+    # array elements and replacement value, leaving the other bump alone.
+    pos = ("1", "7", "60")
+    view = agent(folder, "context-position", *pos)
+    update = agent(folder, "context-position", "1", "6", "46")
+    for result in (view, update):
+        assert result["context"].pop("cursor")["kind"] == "reference"
+    assert update == view
+    snapshot = view["snapshot"]
+    impact = view["context"]
+    assert view["target"] == target and impact["files"] == list(files)
+    assert impact["root"] == "bump" and impact["tests"] == ["test_read"]
+    assert [(r["file"], r["name"], r["distance"]) for r in impact["declarations"]] == [
+        (1, "bump", 0), (1, "read", 1), (1, "test_read", 2), (1, "main", 2)]
+    expected = {**files, "main.oil": main.replace(b"bump", b"increment")}
+    verify_patch(folder, snapshot, "nested", expected, "rename-position", *pos, "increment", tests=tests)
+    for phase in ("before", "after"):
+        assert run(WORK, *runner, WORK / ("nested-" + phase)) == b"41\n2\n42\n"
+
+    for name, helper, line, column in [("array_get", "first", 7, 11), ("array_with", "keep", 6, 20)]:
+        # Ordinary array locals do not hide the operations. Both potential
+        # captures would still type-check, so require a planning error at
+        # the operation itself, before the test and image guards run.
+        site = ("1", str(line), str(column))
+        failure = agent(folder, "context-position", *site, failure="context")
+        assert failure["detail"]["error"]["code"] == "unresolved_reference", failure
+        failure = reject(folder, snapshot, "rename-position", *site, "other")
+        assert failure["detail"]["error"]["code"] == "rename_not_found", failure
+        failure = reject(folder, snapshot, "rename", helper, name)
+        error = failure["detail"]["error"]
+        assert (error["code"], error["file"], error["line"], error["column"]) == (
+            "rename_conflict", "main.oil", line, column), error
+
+        # In shadow.oil the same spelling is a private declaration, a
+        # direct call and a callback argument. Leave invoke's body intact.
+        view = agent(folder, "context", name)
+        assert view["snapshot"] == snapshot and view["context"]["tests"] == ["test_shadow"]
+        assert [r["name"] for r in view["context"]["declarations"]] == ["shadow", name, "test_shadow", "main"]
+        renamed = "local_" + name
+        expected = {**files, "shadow.oil": callbacks + shadow.replace(name.encode(), renamed.encode())}
+        changed = verify_patch(folder, snapshot, renamed, expected, "rename", name, renamed, tests=tests)
+        # Restoring the private name cannot capture calls in main.oil.
+        fresh = agent(changed, "context", renamed)
+        verify_patch(changed, fresh["snapshot"], name, files, "rename", renamed, name, tests=tests)
+    print(f"Verified locked nested array renames, callback shadowing and capture refusals on {target}")
+
+
 def model_replay(target, runner):
     # The ordinary application and its tests do not exercise the model.
     # Both hook values must resolve in demo.oil, even with a namesake in
@@ -538,6 +622,7 @@ with tempfile.TemporaryDirectory() as tmp:
         if runner:
             AGENT, PROJECT = guest_drivers(target, *runner)
         private_functions(target, runner)
+        array_renames(target, runner)
         if target.startswith("linux-"):
             model_replay(target, runner)
         sys.exit(0)
