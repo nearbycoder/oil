@@ -142,9 +142,9 @@ struct Server {
     log: mpsc::Receiver<String>,
 }
 impl Server {
-    fn start(bin: &Path) -> (Self, SocketAddr) {
+    fn start(bin: &Path, args: &[&str]) -> (Self, SocketAddr) {
         let mut child = Command::new(bin)
-            .arg("0")
+            .args(args)
             .stdin(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
@@ -199,7 +199,7 @@ fn native_requests_are_isolated_and_bounded() {
     let dir = tempdir().unwrap();
     let bin = dir.path().join("server");
     build_server(Path::new("examples/http.oil"), &bin, None);
-    let (_server, addr) = Server::start(&bin);
+    let (_server, addr) = Server::start(&bin, &["0"]);
     let occupied = Command::new(&bin)
         .arg(addr.port().to_string())
         .output()
@@ -291,7 +291,7 @@ fn pure_handler_can_send_a_large_conflict_reply_without_a_snapshot() {
     )
     .unwrap();
     build_server(&src, &bin, None);
-    let (_server, addr) = Server::start(&bin);
+    let (_server, addr) = Server::start(&bin, &["0"]);
     let (headers, received) = finish(connect(addr), b"GET / HTTP/1.0\r\n\r\n");
     assert!(headers.starts_with("HTTP/1.1 409 Conflict\r\n"));
     assert!(headers.contains("Content-Length: 65537\r\n"));
@@ -459,7 +459,7 @@ fn imported_native_handler_snapshots_reused_buffers_before_another_peer_runs() {
     assert!(!missing.status.success());
     assert!(String::from_utf8_lossy(&missing.stderr).contains("E091"));
     build_server(&src, &bin, Some(&host));
-    let (mut server, addr) = Server::start(&bin);
+    let (mut server, addr) = Server::start(&bin, &["0"]);
 
     // The gate callback runs after both idle peers have been accepted.
     // Both inputs are ready for the next poll before either reply is sent.
@@ -496,4 +496,45 @@ fn imported_native_handler_snapshots_reused_buffers_before_another_peer_runs() {
         .unwrap();
     let bytes: Vec<_> = (0..=255u8).cycle().take(65536).collect();
     assert_eq!(finish(echo, &bytes).1, bytes);
+}
+
+#[test]
+fn effectful_example_serves_the_requested_version_and_keeps_its_policy_pure() {
+    let dir = tempdir().unwrap();
+    let bin = dir.path().join("server");
+    let src = Path::new("examples/http-effects.oil");
+    assert!(
+        Command::new(env!("CARGO_BIN_EXE_oil"))
+            .arg("test")
+            .arg(src)
+            .status()
+            .unwrap()
+            .success()
+    );
+    build_server(src, &bin, None);
+    let (_server, addr) = Server::start(&bin, &["0", "v2"]);
+    for (method, path, status, body) in [
+        ("GET", "/version", "200 OK", "v2"),
+        ("GET", "/version?v2", "200 OK", "v2"),
+        ("GET", "/version?v1", "409 Conflict", "v2"),
+        ("HEAD", "/version?v1", "409 Conflict", ""),
+        (
+            "POST",
+            "/version",
+            "405 Method Not Allowed",
+            "use GET or HEAD",
+        ),
+        ("GET", "/missing", "404 Not Found", "not found"),
+    ] {
+        let request = format!("{method} {path} HTTP/1.0\r\n\r\n");
+        let (headers, received) = finish(connect(addr), request.as_bytes());
+        assert!(
+            headers.starts_with(&format!("HTTP/1.1 {status}\r\n")),
+            "{headers}"
+        );
+        assert_eq!(received, body.as_bytes());
+        if method == "HEAD" {
+            assert!(headers.contains("Content-Length: 2\r\n"));
+        }
+    }
 }

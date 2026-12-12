@@ -1,0 +1,59 @@
+fn version_reply(req: request, current: bytes) -> response {
+    let method = http_method(req);
+    if !equal(method, "GET") && !equal(method, "HEAD") {
+        http_text(405, "use GET or HEAD")
+    } else {
+        if !equal(http_path(req), "/version") {
+            http_text(404, "not found")
+        } else {
+            let expected = http_query(req);
+            if len(expected) == 0 || equal(expected, current) {
+                http_text(200, current)
+            } else {
+                http_text(409, current)
+            }
+        }
+    }
+}
+
+fn handle(req: request) -> response needs { args } {
+    let label = arg(1);
+    version_reply(req, if len(label) == 0 {
+        "dev"
+    } else {
+        label
+    })
+}
+
+fn main() -> u64[0..=2] needs { args, network, stdout } {
+    let port = if argc() == 0 {
+        3000
+    } else {
+        decimal_or(arg(0), 65536)
+    };
+    if argc() > 2 || port > 65535 || len(arg(1)) > 65536 {
+        print("Expected an optional port and version label of at most 65536 bytes");
+        2
+    } else {
+        match http_serve(port, handle) {
+            ok(count) {
+                0
+            }
+            err(code) {
+                write("HTTP listener error ");
+                print(code);
+                1
+            }
+        }
+    }
+}
+
+fn test_known_version() -> bool {
+    let reply = version_reply(http_request("GET", "/version?v2", ""), "v2");
+    response_status(reply) == 200 && equal(response_body(reply), "v2")
+}
+
+fn test_wrong_version() -> bool {
+    let reply = version_reply(http_request("GET", "/version?v1", ""), "v2");
+    response_status(reply) == 409 && equal(response_body(reply), "v2")
+}
