@@ -20,8 +20,11 @@ def check_api(directory, compiler, modules):
         'time_rounded_stamp(1, 500000000, 0, time_round_even())',
         'time_rounded_nanos(0, 12, 3, time_round_floor())',
         'time_rounded_stamp(1, 999999999, 6, time_round_ceil())',
+        'time_from_unix_ticks(0, 3)',
+        'time_from_unix_tick_nanos(1, 9)',
     ]
     native = [
+        'time_write_unix_ticks(0, 0, 3, 0)',
         'time_read_stamp("2030-01-01T00:00:00Z", 0)',
         'time_format_stamp(0, 1, time_utc(), 0, 35)',
         'time_format_zone(0, 0, 6)',

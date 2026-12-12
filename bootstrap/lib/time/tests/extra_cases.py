@@ -145,3 +145,54 @@ def rounding():
             args = [86400, 500000000, 3, 2]
             args[pos] = invalid
             yield tuple(args), ('e3' if pos == 0 else 'e6',) * 2
+
+
+EPOCH = (date(1970, 1, 1).toordinal() - 1) * 86400
+SIGN = 2**63
+
+
+def tick_samples():
+    for digits in range(10):
+        scale = 10**digits
+        anchors = (-SIGN, SIGN - 1, 0, -scale, scale, -1234 * scale, 5678 * scale,
+                   -EPOCH * scale, (LIMIT * 86400 - EPOCH) * scale)
+        for anchor in anchors:
+            for n in (-scale - 1, -1, 0, 1, scale - 1):
+                count = anchor + n
+                if -SIGN <= count < SIGN:
+                    yield count, digits, divmod(EPOCH * 10**9 + count * 10**(9 - digits), 10**9)
+
+
+def tickread():
+    for count, digits, (whole, nanos) in tick_samples():
+        expected = (whole, nanos) if 0 <= whole < LIMIT * 86400 else ('e3', 'e3')
+        yield (count & MAX, digits, 0, 0), expected
+    for digits in (10, MAX):
+        yield (0, digits, 0, 0), ('e6', 'e6')
+
+
+def tickwrite():
+    for count, digits, (whole, nanos) in tick_samples():
+        if 0 <= whole < LIMIT * 86400:
+            yield (whole, nanos, digits, 4194303), (1, count & MAX)
+    for digits in range(10):
+        for stamp, ns in product((0, EPOCH - 1, EPOCH, EPOCH + 1, LIMIT * 86400 - 1),
+                                 (0, 1, 123456789, 100000000, 999999999)):
+            value, loss = divmod((stamp - EPOCH) * 10**9 + ns, 10**(9 - digits))
+            if loss:
+                expected = 'e6', 42
+            elif not -SIGN <= value < SIGN:
+                expected = 'e3', 42
+            else:
+                expected = 1, value & MAX
+            yield (stamp, ns, digits, 0), expected
+        for outside in (-SIGN - 1, SIGN):
+            stamp, ns = divmod(outside * 10**(9 - digits) + EPOCH * 10**9, 10**9)
+            if 0 <= stamp < LIMIT * 86400:
+                yield (stamp, ns, digits, 0), ('e3', 42)
+    for pos, invalid, error in ((0, LIMIT * 86400, 'e3'), (1, 10**9, 'e6'), (2, 10, 'e6'),
+                                (3, 4194304, 'e7')):
+        for value in (invalid, MAX):
+            args = [EPOCH, 0, 0, 0]
+            args[pos] = value
+            yield tuple(args), (error, 42)

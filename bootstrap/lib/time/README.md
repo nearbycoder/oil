@@ -225,6 +225,27 @@ the final second of year 9999. A stamp outside the calendar returns
 Rounding is pure and needs no workspace. Formatting still strips
 trailing zeros.
 
+## Signed Unix ticks
+
+Build with `calendar.oil ticks.oil`. A tick count is a signed 64-bit
+Unix timestamp passed as its `u64` bit pattern. Set `digits` from 0 to
+9 for 10 raised to that power ticks per second. Use 3 for milliseconds, 6 for
+microseconds and 9 for nanoseconds.
+
+- `time_from_unix_ticks(raw, digits)` and
+  `time_from_unix_tick_nanos(raw, digits)` are pure. Both check the
+  entire instant. For example, raw `18446744073709551615` with 3 places
+  means −1 ms, yielding `time_epoch() - 1` and 999,000,000 ns.
+- `time_write_unix_ticks(stamp, nanos, digits, start)` needs `native`.
+  It writes the exact signed bit pattern into one workspace cell at
+  `start` and returns `ok(1)`. Errors leave the cell unchanged.
+  The full 64-bit result fits in a cell, including −2⁶³.
+
+Code 3 means a calendar or signed tick count overflow. Nanosecond
+counts cover a smaller range than the calendar. Code 6 means invalid
+digits, invalid nanoseconds or precision loss. Round explicitly first
+to permit lossy conversion. Code 7 means an invalid destination.
+
 ## Tests
 
 Run `./verify.sh` for differential checks against Python's standard

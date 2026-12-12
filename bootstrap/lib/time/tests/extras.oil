@@ -13,7 +13,7 @@ fn test_show(value: result) -> unit needs { stdout } {
     }
 }
 
-fn main() -> unit needs { args, stdout } {
+fn main() -> unit needs { args, native, stdout } {
     let kind = arg(0);
     for i in range(sat_sub(argc(), 1) / 4) {
         let start = wrap_mul(i, 4);
@@ -39,6 +39,16 @@ fn main() -> unit needs { args, stdout } {
         if equal(kind, "rounding") {
             test_show(time_rounded_stamp(a, b, c, d));
             test_show(time_rounded_nanos(a, b, c, d))
+        };
+        if equal(kind, "tickread") {
+            test_show(time_from_unix_ticks(a, b));
+            test_show(time_from_unix_tick_nanos(a, b))
+        };
+        if equal(kind, "tickwrite") {
+            let pos = if d < 4194304 { d } else { 0 };
+            let guard = put_cell(pos, 42);
+            test_show(time_write_unix_ticks(a, b, c, d));
+            print(cell(pos))
         }
     }
 }
