@@ -1,5 +1,6 @@
-import { graph } from "./charts.mjs?v=f308e0c5bd88";
+import { graph } from "./charts.mjs?v=365b576585e6";
 
+const recordCompiler = "b1a4951444b296f18ebd6a9e76b06e5aaf37b568";
 const tools = ["oil", "ogrep", "ofd", "odu", "ojq", "oawk", "ofmt", "oindex"];
 const generated = {
   many_functions: "8,193 functions",
@@ -76,17 +77,22 @@ export function signedPlots(report) {
   }).join("");
   plots.signed = panel(["arithmetic", "guards"].flatMap(name =>
     ["x64", "arm64"].map(cpu => row(name + " · " + cpu, signed[name + "/linux-" + cpu]))));
-  const { candidate, pairs, results } = report.recovery;
+  const studies = { earlier: plots };
+  compareBuilds(studies, report.recovery, "", "1e15b7d97d62c6eced45703ae68a90f9b86b57bf");
+  compareBuilds(studies, report.records, "records-", recordCompiler);
+  compareBuilds(studies, report.first, "first-", recordCompiler, 61);
+  return studies;
+}
+
+function compareBuilds(studies, { candidate, pairs, results, runs }, prefix, expected, count = 201) {
   const baselines = ["15cafea740fef3fc42b397a493d69f8c0f9204c0", "1462112ec78cf6fb10185046fe16157f439fb0ae"];
-  if (candidate !== "1e15b7d97d62c6eced45703ae68a90f9b86b57bf" ||
+  if (candidate !== expected || runs !== count || Object.values(results).some(r => r.losses > runs) ||
       Object.keys(results).length !== 68 || Object.keys(pairs).length !== 2)
     throw new Error("Incomplete compiler recovery study");
-  const studies = { earlier: plots };
   for (const base of baselines) {
     const label = base.slice(0, 8);
     if (pairs[label]?.length !== 2 || pairs[label][0] !== base || pairs[label][1] !== candidate)
       throw new Error("Mismatched compiler pair " + label);
-    studies[label] = buildPlots(results, label);
+    studies[prefix + label] = buildPlots(results, label);
   }
-  return studies;
 }

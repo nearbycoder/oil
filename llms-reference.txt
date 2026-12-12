@@ -46,7 +46,8 @@ operators are & | ^. Only numbers and booleans support equality.
         sat_add(n, b)
     };
 
-A for body returns unit. A fold body returns the next u64, bool or record state.
+A for body returns unit. A fold carries a u64, bool, enum, option or record.
+Only range and bytes folds can carry option<bytes>, even inside a record.
 Sources are range(limit) from zero up to but excluding limit, bytes(view),
 lines() over stdin without LF, json_lines() over one JSON value per line,
 and walk() over the current directory including ".". Entry, JSON and byte
@@ -91,7 +92,23 @@ Failure skips the remaining block and returns the same error from that block.
 take(view,n) and skip(view,n) clamp to length. checked_at(view,i) returns error 4 out of bounds. equal and starts_with compare bytes.
 Optional local annotations such as let x: u64[0..=10] = 7; check the range without widening inferred facts.
 Inside if x >= y the expression x - y is safe. Reversed comparisons such as 0 < d also refine d.
-Declare record Point(x: u64, y: u64); before functions. Prefer Point(x: 1, y: 2) and p.x. Supply every label exactly once. Values run in written order. Point(1, 2) remains positional. Fields are immutable and numeric or boolean.
+
+Declare records before functions. Fields are immutable unsigned integers,
+bool or one of the three options above. Use option<bytes> for text. Bare
+bytes, nested records, generic records and option<u8> fields are unsupported.
+
+    record Row(count: option<u64>, active: option<bool>, label: option<bytes>);
+    fn reset(row: Row) -> Row {
+        Row(count: none, active: some(false), ..row)
+    }
+
+Use Row(some(0), none, none) or label each field once in any order. An
+update evaluates overrides in written order, then its final base once.
+It keeps the other fields. The field declaration gives none its type.
+Match row.count as an option. Records with options can use up to eight words.
+Each option takes two even when absent. Embedded tags count toward the
+limits of 16 parameter words and 64 live slots.
+
 A CLI file may start with use math; to include sibling math.oil. Names share one namespace. The browser and stdin never resolve files.
 Native argc() counts arguments after the executable name. arg(i) is zero-based, returning empty bytes if absent. Both need args. Pass values with oil run FILE -- ARGS.
 A native main() returns unit (status 0) or a declared subrange of u64[0..=255] for explicit exit codes.
