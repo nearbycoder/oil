@@ -111,6 +111,13 @@ def separator_cases():
 
 
 def paragraph_cases():
+    args = ['BEGIN {RS=""; RT="start"} END {print NR,NF,length(RT),"[" $0 "]"}']
+    for data in (b"", b"\n", b"\n\n\n", b"foo\n\n", b"\n\nx\n\n\ny"):
+        yield args, data, args
+    args = ['BEGIN {RS=""} NR==1 {exit} END {print NR,NF,$0}']
+    yield args, b"first\n\ndifferent", args
+    args = ['BEGIN {RS=""} {print NR,$0,length(RT); if(NR==1)RS=";"; if(NR==2)RS=""}']
+    yield args, b"one\n\n;two\n\nthree", args
     for fs in (" ", ":", "", r"\t"):
         for data in (b"", b"\n" * 4097, b"\n\nabc\n\ndef\nghi\n",
                      b"a::b\n:c\n\nd\ne\n\n\n\nz:", b"1\t2\n3\t4\n\n5\t6\n\n",

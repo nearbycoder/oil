@@ -647,12 +647,20 @@ fn emit_record(terminator: u64, size: u64) -> unit needs { native, stdout } {
 
 fn paragraph_byte(c: u64) -> unit needs { native, stdout } {
     if c == 10 {
-        if cell(8) != 0 { advance(336) }
+        if cell(8) != 0 { advance(336) } else {
+            // Skipping a leading blank line clears a previous RT, but an
+            // input with no bytes leaves an assignment from BEGIN intact.
+            if sep_size(4) != 0 { set_sep(4, 0, 0) }
+        }
     } else {
         if cell(336) == 1 { record_byte(10) };
         if cell(336) > 1 { emit_record(10, cell(336)) };
         store(336, 0);
-        record_byte(c)
+        // The action can exit, skip this file, or change RS. Do not
+        // overwrite the record that END or ENDFILE still needs.
+        if cell(351) == 0 {
+            if c == cell(1) { emit_record(c, 1) } else { record_byte(c) }
+        }
     }
 }
 
