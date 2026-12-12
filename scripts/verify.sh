@@ -63,6 +63,7 @@ bootstrap/tests/project-cache-replay/verify.sh
 bootstrap/tests/loan-views/verify.sh
 bootstrap/tests/borrow-conflicts/verify.sh
 bootstrap/tests/ownership-probes/verify.sh
+bootstrap/tests/loan-records/verify.sh
 bootstrap/tests/loan-intervals/verify.sh --exact
 bootstrap/tests/strict-spans/verify.sh
 bootstrap/tests/fold-truth/verify.sh
