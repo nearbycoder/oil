@@ -1,0 +1,40 @@
+fn inspect(d: u64) -> unit needs { native, args, stdout } {
+    set(7, get(d, 2));
+    set(40, 1);
+    block(0);
+    for p in range(get(d, 4)) {
+        let key = parameter_token(d, p);
+        introduce(key, if is_name(wrap_add(key, 2), "result") { 1 } else { 0 })
+    };
+    while cell(42) != 0 {
+        let f = top();
+        let state = cell(f);
+        if state < 10 { expression(f, state) } else {
+            if state < 20 { statement(f, state) } else {
+                if state < 23 { conditional(f, state) } else {
+                    if state < 30 { iteration(f, state) } else { arms(f, state) }
+                }
+            }
+        }
+    };
+    if cell(7) != wrap_add(get(d, 3), 1) { syntax(cell(7), "guard_body_boundary") }
+}
+
+fn main() -> unit needs { native, args, fs, stdin, stdout } {
+    set(2, 1);
+    set(3, 1);
+    // The checked driver supplies original labels before private input
+    // paths. Restore labels for diagnostics once the snapshots are read.
+    let snapshots = argc() != 0 && equal(arg(0), "--snapshot");
+    if snapshots { set(6, wrap_add(1, argc() / 2)) };
+    inputs();
+    if snapshots { set(6, 1) };
+    parse();
+    set(300, 2);
+    for j in range(63) { put(301, j, wrap_mul(pending_bit(j), 2)) };
+    for i in range(cell(8)) {
+        let d = decl(i);
+        if get(d, 10) == 0 { inspect(d) }
+    };
+    report()
+}

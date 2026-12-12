@@ -1,0 +1,136 @@
+// A call evaluates its arguments left to right. Labels, field names,
+// variant names and deferred handler references are never local reads.
+fn argument(f: u64) -> unit needs { native, args, stdout } {
+    let callee = get(f, 4);
+    let index = get(f, 6);
+    put(f, 6, wrap_add(index, 1));
+    set(f, 4);
+    if here(")") {
+        inc(7);
+        if callee != 0 && is_name(callee, "process_exit") && resolve(callee) == 0 {
+            abandoning(0, callee);
+            set(40, 0)
+        };
+        set(43, if callee == 0 { 0 } else { call_kind(callee) });
+        set(f, 2)
+    } else {
+        if callee != 0 && ((index == 0 && is_name(callee, "defer")) ||
+            (index == 1 && (is_name(callee, "and_then") || is_name(callee, "recover")))) {
+            let handler = ident();
+        } else {
+            if first(wrap_add(cell(7), 1)) == 58 { inc(7); inc(7) };
+            if take(".") { expect(".", "guard_expected_update") };
+            push(1)
+        }
+    }
+}
+
+fn atom(f: u64) -> unit needs { native, args, stdout } {
+    let i = cell(7);
+    if digit(first(i)) {
+        let zero = fold j in range(size(i)) with all = true {
+            all && src(wrap_add(start(i), j)) == 48
+        };
+        set(43, if zero { 6 } else { 7 });
+        inc(7)
+    } else {
+        if first(i) == 34 { inc(7); set(43, 0) } else {
+            let key = ident();
+            let variant = first(cell(7)) == 46 && first(wrap_add(cell(7), 2)) == 40;
+            if variant { inc(7); inc(7) };
+            if take("(") {
+                put(f, 4, if variant { 0 } else { key });
+                put(f, 6, 0);
+                argument(f)
+            } else {
+                set(43, if is_name(i, "true") { 4 } else {
+                    if is_name(i, "false") { 5 } else { read_name(i) }
+                })
+            }
+        }
+    }
+}
+
+fn operand(f: u64) -> unit needs { native, args, stdout } {
+    set(f, 2);
+    while take("!") { put(f, 7, get(f, 7) ^ 1) };
+    if take("(") {
+        set(f, 3);
+        push(1)
+    } else {
+        if here("if") || here("while") || here("match") {
+            push(if here("if") { 20 } else { if here("while") { 25 } else { 30 } });
+            inc(7);
+            push(1)
+        } else {
+            if take("for") || take("fold") {
+                push(23);
+                put(top(), 2, ident());
+                expect("in", "guard_expected_range");
+                expect("range", "guard_expected_range");
+                expect("(", "guard_expected_range");
+                push(1)
+            } else { atom(f) }
+        }
+    }
+}
+
+// Only && and || can skip an operand. For each conjunction keep its
+// skipped false paths in field 2. A disjunction saves true paths in
+// field 1, then evaluates its right side on all remaining false paths.
+// Kind 8 preserves both masks through parentheses. All nonlogical
+// operators evaluate eagerly and produce a non-result of unknown value.
+fn logical(f: u64, and_op: bool, or_op: bool) -> unit needs { native } {
+    let kind = if get(f, 3) == 1 { 0 } else { cell(43) };
+    let yes = if kind == 8 { cell(48) } else { if kind == 5 { 0 } else { cell(40) } };
+    let no = if kind == 8 { cell(49) } else { if kind == 4 { 0 } else { cell(40) } };
+    let negated = get(f, 7) == 1 && get(f, 3) == 0;
+    let when_true = if negated { no } else { yes };
+    let when_false = if negated { yes } else { no };
+    if and_op || or_op {
+        if and_op {
+            put(f, 2, get(f, 2) | when_false);
+            set(40, when_true)
+        } else {
+            put(f, 1, get(f, 1) | when_true);
+            set(40, get(f, 2) | when_false);
+            put(f, 2, 0)
+        };
+        inc(7);
+        put(f, 3, 0);
+        put(f, 5, 1);
+        put(f, 7, 0);
+        set(f, 1)
+    } else {
+        set(48, get(f, 1) | when_true);
+        set(49, get(f, 2) | when_false);
+        set(40, cell(48) | cell(49));
+        set(43, if get(f, 5) == 1 || negated { 8 } else { kind });
+        pop()
+    }
+}
+
+fn expression(f: u64, state: u64) -> unit needs { native, args, stdout } {
+    if state == 1 { operand(f) };
+    if state == 3 { expect(")", "guard_expected_close"); set(f, 2) };
+    if state == 4 {
+        if !here(")") { expect(",", "guard_expected_comma") };
+        argument(f)
+    };
+    if state == 2 {
+        let c = first(cell(7));
+        if take(".") {
+            let member = ident();
+            set(43, 0)
+        } else {
+            if c == 41 || c == 44 || c == 59 || c == 123 || c == 125 || here("&&") || here("||") {
+                logical(f, here("&&"), here("||"))
+            } else {
+                if cell(7) >= cell(1) || alpha(c) { syntax(cell(7), "guard_expected_operator") };
+                inc(7);
+                put(f, 3, 1);
+                set(f, 1)
+            }
+        }
+    }
+}

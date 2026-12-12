@@ -1,0 +1,12 @@
+// A failed write can still print "saved" when verbose is false.
+fn save(verbose: bool) -> unit needs { native, stdout } {
+    let status = slice_put(packed_slice(0, 1), 0, 256);
+    if verbose {
+        match status {
+            ok(n) { print("saved") }
+            err(code) { print("failed") }
+        }
+    } else { print("saved") }
+}
+
+fn main() -> unit needs { native, stdout } { save(false) }

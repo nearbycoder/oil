@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Check and analyze the same private snapshots. The Oil worker never
+# executes the submitted program or opens the original paths.
+set -euo pipefail
+unset CDPATH
+umask 077
+
+fail() {
+    printf '{"schema":"oil.guard.v1","ok":false,"error":{"code":"%s","file":%s}}\n' "$1" "${2:-null}"
+    exit 2
+}
+
+if [[ $# == 1 && $1 == --help ]]; then
+    printf '%s\n' '{"schema":"oil.guard.v1","ok":true,"usage":"oguard [--json] [--] [files...]"}'
+    exit 0
+fi
+if [[ ${1:-} == --json ]]; then shift; fi
+if [[ ${1:-} == -- ]]; then shift
+elif [[ ${1:-} == -* ]]; then fail unknown_option
+fi
+(( $# <= 2048 )) || fail file_limit
+here=$(cd -- "$(dirname -- "$0")" && pwd -P)
+case "$(uname -sm)" in
+    "Linux x86_64") host=linux-x64 ;;
+    "Linux aarch64") host=linux-arm64 ;;
+    *) fail unsupported_host ;;
+esac
+compiler=${OIL:-"$here/../../seeds/oil-$host"}
+if [[ $compiler != /* ]]; then compiler=$PWD/$compiler; fi
+tmp=$(mktemp -d) || fail temporary_directory
+trap 'rm -rf -- "$tmp"' EXIT
+mkdir "$tmp/input" || fail temporary_directory
+
+# Numeric filenames make compiler errors file-indexed. No sibling .oil
+# files are present, so an implicit import cannot escape the checked set.
+paths=()
+remaining=2097152
+snapshot() {
+    local i=${#paths[@]} bytes
+    head -c "$((remaining + 1))" > "$tmp/input/$i" || fail read "$i"
+    bytes=$(wc -c < "$tmp/input/$i")
+    (( bytes <= remaining )) || fail source_limit "$i"
+    remaining=$((remaining - bytes - 1))
+    paths+=("$i")
+}
+if (( $# )); then
+    for source in "$@"; do
+        snapshot < "$source" || fail open "${#paths[@]}"
+    done
+else
+    snapshot
+fi
+if ! (cd "$tmp/input" && "$compiler" check --json --detail "${paths[@]}") > "$tmp/check"; then
+    [[ -s $tmp/check ]] || fail compiler
+    cat "$tmp/check"
+    exit 2
+fi
+"$compiler" build "$here"/../oindex/{scan,declarations,buffer}.oil "$here"/../olint/builtins.oil \
+    "$here"/{flow,walk,expressions,report,main}.oil -o "$tmp/guard" >&2 || fail bootstrap
+if (( $# )); then
+    (cd "$tmp/input" && ../guard --snapshot "$@" "${paths[@]}")
+else
+    "$tmp/guard" < "$tmp/input/0"
+fi

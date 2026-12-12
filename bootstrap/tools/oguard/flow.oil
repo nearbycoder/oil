@@ -1,0 +1,95 @@
+// Cell 40 is the union of the pending results on paths reaching the cursor.
+// Bit 0 means reachable, even with no obligations. Slots in 200..262 hold
+// binding tokens, 300..363 their bits (plus an end sentinel), 400..462
+// their kinds. Only results and names that can hide loop jumps need slots.
+// The checker rejects shadowing and allows at most 32 simultaneous results.
+fn pending_bit(slot: u64) -> u64 needs { native } { get(300, slot) }
+fn outer_mask(count: u64) -> u64 needs { native } { wrap_sub(pending_bit(count), 1) }
+fn transfer_name(i: u64) -> bool needs { native } {
+    is_name(i, "break") || is_name(i, "continue")
+}
+fn find_slot(i: u64) -> u64 needs { native } {
+    fold j in range(cell(41)) with slot = cell(41) {
+        if same_name(get(200, j), i) { j } else { slot }
+    }
+}
+
+// Expression kinds: 0 ordinary, 1 result, 2 ok, 3 err. Keep literal
+// booleans (4/5) and zero/positive limits (6/7) for direct branches only.
+fn is_result(kind: u64) -> bool { kind >= 1 && kind <= 3 }
+fn joined(kind: u64) -> u64 { if is_result(kind) { 1 } else { 0 } }
+
+fn call_kind(i: u64) -> u64 needs { native } {
+    if is_name(i, "ok") { 2 } else {
+        if is_name(i, "err") { 3 } else {
+            let d = resolve(i);
+            let result_call = if d != 0 {
+                get(d, 10) == 0 && is_name(get(d, 5), "result")
+            } else { is_name(i, "run") || (builtin(i) & result_flag()) != 0 };
+            if result_call { 1 } else { 0 }
+        }
+    }
+}
+
+fn discard(i: u64) -> bool needs { native } {
+    let prefix = "_discard_";
+    is_name(wrap_sub(i, 1), "let") && size(i) > len(prefix) &&
+        src(wrap_add(start(i), len(prefix))) != 95 &&
+        fold j in range(len(prefix)) with same = true {
+            same && src(wrap_add(start(i), j)) == byte_or(prefix, j, 0)
+        }
+}
+
+fn introduce(i: u64, kind: u64) -> unit needs { native, args, stdout } {
+    if is_result(kind) || transfer_name(i) {
+        let slot = cell(41);
+        if slot == 63 { syntax(i, "guard_binding_limit") };
+        put(200, slot, i);
+        // A non-result named break or continue only hides a jump. In
+        // particular, Boolean path masks belong to one expression.
+        put(400, slot, if is_result(kind) { kind } else { 0 });
+        inc(41);
+        set(link(i), 0);
+        if cell(40) != 0 && is_result(kind) {
+            if discard(i) { inc(47) } else {
+                inc(46);
+                set(40, cell(40) | pending_bit(slot))
+            }
+        }
+    }
+}
+
+// Identifier links on binding tokens are free after declaration parsing.
+// Keep an exit token in the low 20 bits, the first reachable use in the
+// next 20 and a finding flag above both. Record at most one exit per name.
+fn finding() -> u64 { 1099511627776 }
+fn first_use(entry: u64) -> u64 { (entry / 1048576) & 1048575 }
+fn read_name(i: u64) -> u64 needs { native } {
+    let slot = find_slot(i);
+    if slot == cell(41) { 0 } else {
+        let kind = get(400, slot);
+        if is_result(kind) && cell(40) != 0 {
+            let key = link(get(200, slot));
+            if first_use(cell(key)) == 0 {
+                set(key, cell(key) | wrap_mul(i, 1048576))
+            };
+            set(40, cell(40) & (18446744073709551615 ^ pending_bit(slot)))
+        };
+        kind
+    }
+}
+
+// A transfer abandons just the slots introduced inside its target.
+// Sibling paths can still read these names, so do not pop them here.
+fn abandoning(first_slot: u64, at: u64) -> unit needs { native } {
+    if cell(40) > outer_mask(first_slot) {
+        for j in range(wrap_sub(cell(41), first_slot)) {
+            let slot = wrap_add(first_slot, j);
+            let key = link(get(200, slot));
+            if (cell(40) & pending_bit(slot)) != 0 && cell(key) < finding() {
+                set(key, cell(key) | finding() | at);
+                inc(45)
+            }
+        }
+    }
+}

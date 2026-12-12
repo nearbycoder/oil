@@ -1,0 +1,134 @@
+# oguard
+
+Require every reachable result binding to be read on every modeled path
+out of its scope. Run this opt-in gate on a complete Oil program. It leaves
+the compiler and [olint](../olint/) defaults unchanged.
+
+## Try it
+
+From the repository root on Linux x64 or ARM64, run each example separately.
+
+```bash
+guard=bootstrap/tools/oguard/oguard
+examples=bootstrap/tools/oguard/examples
+"$guard" "$examples/conditional.oil"   # exits 1
+"$guard" "$examples/early.oil"         # exits 1
+"$guard" "$examples/handled.oil"       # exits 0
+```
+
+All three programs pass the seed checker and `olint --must-use`.
+In [conditional.oil](examples/conditional.oil) a write of 256 into a byte
+fails. When `verbose` is false the program skips the only match on `status`
+and prints `saved`. [handled.oil](examples/handled.oil) checks the result
+before deciding whether to print a receipt. It prints `failed` for 256 and
+`saved` for 255.
+
+In [early.oil](examples/early.oil), the caller already has both results.
+
+```oil
+fn finish(first: result, second: result) -> result {
+    let count = try first;
+    let more = try second;
+    ok(sat_add(count, more))
+}
+```
+
+If `first` fails, the first `try` skips the read of `second`. The diagnostic
+points to the parameter, the skipped read and the earlier `try`. If the two
+operations are independent, handle both outcomes before choosing which
+error to return. If the second depends on the first, start it after the
+first `try` succeeds.
+
+## Checked input
+
+```text
+oguard [--json] [--] [files...]
+```
+
+JSON is the default. With no paths, supply a single program on stdin.
+Use `--` before a filename starting with a dash. Pass files in compiler
+order with a `main` function. The Bash driver copies each input once into
+a private temporary directory under a numeric filename. It runs
+`check --json --detail` on those files, builds the Oil analysis tool, and
+analyzes those same bytes. It never runs the submitted program. Set `OIL`
+to a trusted compiler path to use a locally rebuilt frontend.
+
+Only explicit bundles are supported. The temporary directory contains
+no sibling `.oil` files to resolve `use` imports. Supply an already combined
+program for projects that use imports. Limits include 2,048 files, 2 MiB
+combined with one LF between files, 524,288 tokens, the compiler's own
+limits and 2,048 analysis frames. The Oil worker relies on compiler-checked
+types, exhaustive matches, valid scopes and the ban on shadowing. Use the
+driver for the gate.
+
+## Report
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | Analysis succeeded with no findings, or `--help` succeeded |
+| 1 | Analysis succeeded with one or more `unhandled-result` findings |
+| 2 | Input, invocation, compiler, bootstrap or analysis error |
+
+An `oil.guard.v1` analysis has `ok: true`. Require `passed: true` to pass
+the gate. `tracked` counts reachable result bindings subject to the rule,
+`discards` counts explicit exemptions and `count` is the length of
+`diagnostics`. Each binding appears at most once, in source order.
+
+* `binding` gives the name and `kind` is `local`, `parameter` or `accumulator`.
+  The row locates its definition. `owner` locates the function name.
+* `firstUse` locates the first reachable read in source order, or is
+  `null` if none was found. It may occur on another branch.
+* `exit` locates an uncovered exit. Its `kind` is `scope-end` for a closing
+  brace or the token `try`, `process_exit`, `break` or `continue`. An outer
+  binding that survives a jump may be reported at a later scope end.
+* `file` indexes `files` from zero. Paths retain their original spellings
+  and stdin has a null path. `byte` and exclusive `endByte` are file-local.
+  `combinedByte` includes separators. Lines and byte columns start at one.
+
+Driver errors use `oil.guard.v1` with `ok: false` and `error.code`.
+Compiler rejections retain the seed's `oil.check.v1` diagnostic. Its
+`file` is the zero-based input index as a string, including `"0"` for stdin.
+Reader and walker errors retain the shared `oil.index.v1` error envelope.
+
+## What counts
+
+The worker uses the [oindex](../oindex/) scanner, declaration parser and
+resolver and the [olint builtin catalogue](../olint/builtins.oil). It
+tracks bare and typed result parameters, local bindings and fold states.
+Result types flow through aliases, constructors, calls in the supplied
+bundle, builtins, `run`, parentheses and checked control expressions.
+
+A read discharges the binding on that path. Matching, trying, returning or
+evaluating a result as an argument counts. Copying to a new local transfers
+the obligation to that local. A local named `_discard_REASON` opts out when
+the reason starts with a letter or digit. Parameters and fold states cannot
+opt out. Names such as `ignored`, `_` and `_discard_` still require a read.
+
+The worker unions pending bindings at joins. It models both arms of an
+`if` including an omitted `else`, result and enum matches, short-circuit
+`&&` and `||`, and direct `process_exit` calls. A failed `try` skips to the
+end of the innermost block. Outer bindings continue after that block.
+Loop jumps leave only the scopes they cross. A loop body can run zero
+times unless its condition or literal range proves otherwise. A result
+pending at entry can only be consumed during a visit, so one body visit
+covers possible pending outer bindings. Iteration locals start fresh.
+
+This is a bounded intraprocedural check. It treats unknown conditions as
+independent, so correlated conditions or guaranteed nonempty dynamic
+ranges can produce findings. It makes no termination proof, follows no
+callee exits and cannot verify what a callee does with an argument. A read
+counts at evaluation time even if a later argument exits. An empty error
+arm still reads its subject. Keep `olint --must-use` for swallowed-error
+checks and review intentional discards.
+
+## Verification
+
+Run [verify.sh](verify.sh) with Bash, Python 3 and Linux core utilities.
+It checks and builds the worker with the host seed for both Linux targets,
+compares the examples against lint and runs their executables, enumerates
+256 branch combinations, and tests scopes, loops, short-circuiting,
+locations, reader limits and failure statuses. A temporary build of
+`bootstrap/oil.oil` checks record-update examples. Set `QEMU_AARCH64` on
+x64 or `QEMU_X86_64` on ARM64 to also check programs with the other seed,
+compare both target images byte for byte and require identical reports
+from both executables.

@@ -1,0 +1,13 @@
+// Decide whether to print a success receipt only after checking the write.
+fn save(verbose: bool, value: u64) -> unit needs { native, stdout } {
+    let status = slice_put(packed_slice(0, 1), 0, value);
+    match status {
+        ok(n) { if verbose { print("saved") } }
+        err(code) { print("failed") }
+    }
+}
+
+fn main() -> unit needs { native, stdout } {
+    save(false, 256);
+    save(true, 255)
+}

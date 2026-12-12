@@ -1,0 +1,194 @@
+// Walk checked bodies in evaluation order. Use the indexer's token cursor
+// (7) and explicit continuations in cells 2922000..2938383. Each has a
+// state and seven scratch fields. Cell 43 returns the expression kind.
+// 1..4 operand, operator, grouped value, call argument
+// 10..12 next statement, binding initializer, statement value
+// 20..22 condition, then arm, else arm
+// 23..26 range limit, loop body, while condition, fold initializer
+// 30..31 match subject, match arm
+fn top() -> u64 needs { native } {
+    wrap_add(2922000, wrap_mul(wrap_sub(cell(42), 1), 8))
+}
+fn push(state: u64) -> unit needs { native, args, stdout } {
+    if cell(42) == 2048 { syntax(cell(7), "guard_depth_limit") };
+    inc(42);
+    set(top(), state);
+    for j in range(7) { put(top(), wrap_add(j, 1), 0) }
+}
+fn pop() -> unit needs { native } { set(42, wrap_sub(cell(42), 1)) }
+fn take(word: bytes) -> bool needs { native } {
+    if here(word) { inc(7); true } else { false }
+}
+fn block(saved: u64) -> unit needs { native, args, stdout } {
+    expect("{", "guard_expected_block");
+    push(10);
+    put(top(), 1, saved)
+}
+
+// Loop jumps can cross nested arms but only retire obligations inside
+// the nearest loop. A while-continue must still pass the condition again.
+fn jump(i: u64) -> unit needs { native, args, stdout } {
+    let loop = fold j in range(cell(42)) with target = 0 {
+        let f = wrap_sub(top(), wrap_mul(j, 8));
+        if target == 0 && cell(f) == 24 { f } else { target }
+    };
+    if loop == 0 { syntax(i, "guard_loop_target") };
+    let saved = get(loop, 1);
+    abandoning(saved, i);
+    if is_name(i, "break") || get(loop, 2) != 0 {
+        put(loop, 3, get(loop, 3) | (cell(40) & outer_mask(saved)))
+    };
+    set(40, 0)
+}
+
+fn end_block(f: u64) -> unit needs { native, args, stdout } {
+    let saved = get(f, 1);
+    abandoning(saved, cell(7));
+    expect("}", "guard_expected_end");
+    set(41, saved);
+    set(40, (cell(40) & outer_mask(saved)) | get(f, 2));
+    if get(f, 2) != 0 { set(43, 1) };
+    pop()
+}
+
+fn start_binding(f: u64) -> unit needs { native, args, stdout } {
+    inc(7);
+    put(f, 3, ident());
+    if take(":") { set(7, after_type(cell(7))) };
+    // The closing '>' and '=' in result<T,E>=... share a token.
+    if !is_name(wrap_sub(cell(7), 1), ">=") { expect("=", "guard_expected_initializer") };
+    put(f, 4, if here("try") { let at = cell(7); inc(7); at } else { 0 });
+    set(f, 11);
+    push(1)
+}
+
+fn finish_binding(f: u64) -> unit needs { native, args, stdout } {
+    expect(";", "guard_expected_semicolon");
+    let at = get(f, 4);
+    if at != 0 {
+        // Failure returns from this block. Keep outer results pending
+        // until its continuation, bypassing the rest of the block.
+        if cell(43) != 2 {
+            let saved = get(f, 1);
+            abandoning(saved, at);
+            put(f, 2, get(f, 2) | (cell(40) & outer_mask(saved)))
+        };
+        if cell(43) == 3 { set(40, 0) };
+        set(43, 0)
+    };
+    introduce(get(f, 3), cell(43));
+    set(f, 10)
+}
+
+fn statement(f: u64, state: u64) -> unit needs { native, args, stdout } {
+    if state == 11 { finish_binding(f) } else {
+        if state == 12 {
+            if take(";") { set(f, 10) } else { end_block(f) }
+        } else {
+            let i = cell(7);
+            let next = first(wrap_add(i, 1));
+            if here("}") {
+                set(43, 0);
+                end_block(f)
+            } else {
+                if here("let") || (here("borrow") && alpha(next)) {
+                    start_binding(f)
+                } else {
+                    set(f, 12);
+                    if transfer_name(i) && (next == 59 || next == 125) && find_slot(i) == cell(41) {
+                        jump(i);
+                        inc(7);
+                        set(43, 0)
+                    } else { push(1) }
+                }
+            }
+        }
+    }
+}
+
+// 48 and 49 are the paths on which the condition can be true or false.
+// Without an else, the false edge goes directly to the next statement.
+fn conditional(f: u64, state: u64) -> unit needs { native, args, stdout } {
+    if state == 20 {
+        put(f, 1, cell(49));
+        set(40, cell(48));
+        set(f, 21);
+        block(cell(41))
+    } else {
+        if state == 21 && take("else") {
+            let other = get(f, 1);
+            put(f, 1, cell(40));
+            set(40, other);
+            set(f, 22);
+            block(cell(41))
+        } else {
+            set(40, cell(40) | get(f, 1));
+            set(43, joined(cell(43)));
+            pop()
+        }
+    }
+}
+
+// The checked match is exhaustive. Fork from the state *after* evaluating
+// its subject, including when the subject itself is a conditional.
+fn arms(f: u64, state: u64) -> unit needs { native, args, stdout } {
+    if state == 30 {
+        expect("{", "guard_expected_match");
+        put(f, 1, cell(40));
+        put(f, 3, cell(43));
+        set(f, 31)
+    } else { put(f, 2, get(f, 2) | cell(40)) };
+    if take("}") {
+        set(40, get(f, 2));
+        set(43, joined(cell(43)));
+        pop()
+    } else {
+        let tag = ident();
+        if take(".") { let variant = ident(); };
+        expect("(", "guard_expected_pattern");
+        let key = ident();
+        expect(")", "guard_expected_pattern");
+        let skipped = (get(f, 3) == 2 && is_name(tag, "err")) || (get(f, 3) == 3 && is_name(tag, "ok"));
+        set(40, if skipped { 0 } else { get(f, 1) });
+        block(cell(41));
+        introduce(key, 0)
+    }
+}
+
+// A result pending before a loop can only be removed by an iteration.
+// One visit therefore suffices. Include the empty path unless a literal
+// positive range rules it out. Fold state is fresh on each visit.
+fn iteration(f: u64, state: u64) -> unit needs { native, args, stdout } {
+    if state == 24 {
+        set(40, get(f, 3) | if get(f, 2) == 0 { 0 } else { cell(40) });
+        set(43, get(f, 6));
+        pop()
+    } else {
+        if state == 23 {
+            expect(")", "guard_expected_range");
+            put(f, 4, cell(43))
+        };
+        if state == 23 && take("with") {
+            put(f, 5, ident());
+            expect("=", "guard_expected_initializer");
+            set(f, 26);
+            push(1)
+        } else {
+            put(f, 1, cell(41));
+            if state == 25 {
+                put(f, 3, cell(49));
+                set(40, cell(48))
+            } else {
+                if get(f, 4) != 7 { put(f, 3, cell(40)) };
+                if get(f, 4) == 6 { set(40, 0) }
+            };
+            set(f, 24);
+            block(cell(41));
+            if get(f, 2) != 0 { introduce(get(f, 2), 0) };
+            if state == 26 {
+                put(f, 6, joined(cell(43)));
+                introduce(get(f, 5), get(f, 6))
+            }
+        }
+    }
+}

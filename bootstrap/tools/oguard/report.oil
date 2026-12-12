@@ -1,0 +1,82 @@
+fn location(i: u64) -> unit needs { native, stdout } {
+    let index = get(token(i), 4);
+    let offset = wrap_sub(start(i), cell(file(index)));
+    out("\"file\":");
+    number(index);
+    out(",\"byte\":");
+    number(offset);
+    out(",\"endByte\":");
+    number(wrap_add(offset, size(i)));
+    out(",\"combinedByte\":");
+    number(start(i));
+    out(",\"line\":");
+    number(get(token(i), 2));
+    out(",\"column\":");
+    number(get(token(i), 3))
+}
+
+fn diagnostic(i: u64, owner: u64) -> unit needs { native, stdout } {
+    let entry = cell(link(i));
+    let at = entry & 1048575;
+    let used = first_use(entry);
+    let prefix = wrap_sub(i, 1);
+    if cell(50) != 0 { out(",") };
+    inc(50);
+    out("{\"code\":\"unhandled-result\",\"binding\":");
+    name(i);
+    out(",\"kind\":\"");
+    out(if is_name(prefix, "let") { "local" } else {
+        if is_name(prefix, "with") { "accumulator" } else { "parameter" }
+    });
+    out("\",");
+    location(i);
+    out(",\"owner\":{");
+    location(owner);
+    out("},\"firstUse\":");
+    if used == 0 { out("null") } else { out("{"); location(used); out("}") };
+    out(",\"exit\":{\"kind\":");
+    if first(at) == 125 { out("\"scope-end\"") } else { name(at) };
+    out(",");
+    location(at);
+    out("}}")
+}
+
+fn report() -> unit needs { native, stdout, args } {
+    out("{\"schema\":\"oil.guard.v1\",\"ok\":true,\"passed\":");
+    out(if cell(45) == 0 { "true" } else { "false" });
+    out(",\"files\":[");
+    for i in range(cell(15)) {
+        if i != 0 { out(",") };
+        out("{\"path\":");
+        flush();
+        path(i);
+        out(",\"start\":");
+        number(cell(file(i)));
+        out(",\"bytes\":");
+        number(get(file(i), 1));
+        out("}")
+    };
+    out("],\"tracked\":");
+    number(cell(46));
+    out(",\"discards\":");
+    number(cell(47));
+    out(",\"count\":");
+    number(cell(45));
+    out(",\"diagnostics\":[");
+    // Visit the original binding tokens once in source order, independent
+    // of which arm encountered the first uncovered exit.
+    if cell(45) != 0 {
+        for n in range(cell(8)) {
+            let d = decl(n);
+            if get(d, 10) == 0 {
+                for j in range(wrap_sub(get(d, 3), cell(d))) {
+                    let i = wrap_add(cell(d), j);
+                    if cell(link(i)) >= finding() { diagnostic(i, cell(d)) }
+                }
+            }
+        }
+    };
+    out("]}\n");
+    flush();
+    if cell(45) != 0 { process_exit(1) }
+}

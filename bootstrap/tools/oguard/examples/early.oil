@@ -1,0 +1,14 @@
+// The two operations have already happened. If the first failed,
+// propagation skips the only use of the second result.
+fn finish(first: result, second: result) -> result {
+    let count = try first;
+    let more = try second;
+    ok(sat_add(count, more))
+}
+
+fn main() -> unit needs { stdout } {
+    match finish(err(1), err(2)) {
+        ok(total) { print(total) }
+        err(code) { print(code) }
+    }
+}
