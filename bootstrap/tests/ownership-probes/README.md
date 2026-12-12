@@ -1,10 +1,23 @@
 # Can a live borrow observe a write?
 
-With the `23f4159c` seeds, **seven of 46 mutations still pass strict
-checking** on Linux x64 and ARM64 under QEMU. The [helper checks](../helper-loans/)
-catch 15 more mutations than the direct checks alone. Captured output,
-a deferred write and some payloads can still change live bytes. All 37
-stable controls pass and all four required alias conflicts fail.
+At `ee4b705d`, **strict checking rejects all 46 observed mutations**
+and all four required alias conflicts. All 37 stable controls pass.
+The same 87 programs ran on Linux x64, Linux ARM64 under QEMU and
+an Apple silicon Mac. Ordinary mode still permits the writes.
+
+The seven mutations that passed at `ce202e53` now report
+`write overlaps borrowed slice`. Byte offsets refer to the standalone
+programs printed by `--emit`.
+
+| Probe | Strict diagnostic | Why the bytes change in ordinary mode |
+| --- | --- | --- |
+| `transfer.capture-1` | `capture_end` at 561 | Committing [cell 1](../capture-loans/) replaces bytes 14 and 15 with zeros. |
+| `transfer.capture-2` | `capture_end` at 561 | Cell 2 replaces bytes 16 and 17 with `!` and zero. |
+| `indirect.deferred-15` | `run` at 612 | The [first handler](../deferred-loans/) writes to byte 15 when the plan runs. |
+| `payload.record-15` | `poke` at 640 | A record field supplies the destination. |
+| `payload.enum-15` | `poke` at 754 | A [pure wrapper](../wrapped-loans/) returns a slice in an enum. |
+| `payload.guard-15` | `poke` at 655 | The guard writes to the position in its enum payload. |
+| `slice.result-overlap` | `edit` at 738 | A [result carries a separate descriptor](../pair-spans/) for the same bytes. |
 
 At `4dc90aff`, both Linux compilers accepted **22 programs under
 `--strict-borrows` that changed bytes seen through a live borrow**.
@@ -27,12 +40,12 @@ Run from the repository root with Bash and Python 3.
 
 ```sh
 suite=bootstrap/tests/ownership-probes/verify.sh
-"$suite"
-QEMU_AARCH64=/path/to/qemu-aarch64 "$suite" --both --verbose
+"$suite" --exact
+QEMU_AARCH64=/path/to/qemu-aarch64 "$suite" --both --exact --verbose
 ```
 
 On Apple silicon the runner uses the checked-in `oil-macos-arm64`
-compiler and executes each Mach-O directly. Use `"$suite" --verbose`.
+compiler and executes each Mach-O directly. Use `"$suite" --exact --verbose`.
 On Linux ARM64 use `QEMU_X86_64` for the second host. On Linux the
 [runner](verify.py) builds fresh
 compilers from [oil.oil](../../oil.oil) with the native seed. To reuse
@@ -69,19 +82,20 @@ supply hex `00 ff` for `transfer.read-*` or one `!` for `transfer.cells-*`.
 
 ## Evidence per host
 
-The native x64 and emulated ARM64 stages agreed on all 87 ordinary
-executions, 44 strict executions and 43 strict rejections at `23f4159c`.
+All three hosts agreed on 87 ordinary executions, 37 strict executions
+and 50 strict rejections. The ordinary Linux images for each target
+matched those from `ce202e53` byte for byte.
 
 | Operation | Strict accepted, changed | Strict accepted, stable | Strict rejected, changed in ordinary mode |
 | --- | ---: | ---: | ---: |
 | Packed byte, word, cell, copy and removal | 0 | 9 | 16 |
-| Packed and cell stdin, text to cells, stdout capture | 2 | 4 | 6 |
-| Hidden and forwarded writes, deferred handler, fold and unselected array element | 1 | 6 | 5 |
-| Slice or offset via result, record, enum, option and match guard | 3 | 6 | 3 |
+| Packed and cell stdin, text to cells, stdout capture | 0 | 4 | 8 |
+| Hidden and forwarded writes, deferred handler, fold and unselected array element | 0 | 6 | 6 |
+| Slice or offset via result, record, enum, option and match guard | 0 | 6 | 6 |
 | Same call with numeric offset, cell, mutable slice or effectful argument, including both slice argument orders | 0 | 5 | 9 |
-| Local and result-carried writers, including a subslice alias | 1 | 3 | 4 |
+| Local and result-carried writers, including a subslice alias | 0 | 3 | 5 |
 | Argument evaluation before a parameter loan, local initializer and ended loan | 0 | 4 | 0 |
-| **Total** | **7** | **37** | **43** |
+| **Total** | **0** | **37** | **50** |
 
 * A word at offset 7 changes just the first loan byte to `8`. A word at
   6 ends exactly at the start of the loan. Copying *from* the loan to
@@ -123,7 +137,10 @@ agree between JSON check and plain build, exit 2 and leave no executable.
 The runner requires at least 46 mutation probes, 37 stable controls
 and four required alias conflicts. All seven gaps observed at `ce202e53`
 must still reproduce a mutation in ordinary mode. A deleted case or
-a change that makes its write harmless fails verification.
+a change that makes its write harmless fails verification. The integrated
+run uses `--exact`. It also combines the seven cases into a single project
+with private helpers and checks `--all` in both file orders. Ordinary
+mode must be clean and strict mode must identify every file and byte.
 
 These are bounded witnesses. Two equal samples cannot exclude a write
 that restores the original bytes. The suite does not cover arbitrary

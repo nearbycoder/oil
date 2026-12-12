@@ -80,6 +80,37 @@ def classify(case, marked, trace, issue):
     return "protected"
 
 
+def check_batch(compiler, host, tmp, programs):
+    # Repeated private helper names and different orders exercise recovery
+    # after each failed body. Each writer is marked after its helper.
+    sources = []
+    expected = {}
+    for case in programs:
+        if case.name not in REGRESSIONS:
+            continue
+        name = f"observe{len(sources)}"
+        text = case.program().replace("fn ", "private fn ")
+        text = text.replace("private fn main()", f"fn {name}()")
+        path = tmp / f"{name}.oil"
+        path.write_text(text.replace("@", ""))
+        expected[str(path)] = len(text.rsplit("@", 1)[0].replace("@", "").encode())
+        sources.append(path)
+    entry = tmp / "entry.oil"
+    calls = "".join(f"{p.stem}();" for p in sources)
+    entry.write_text("fn main() -> unit needs {native, stdout} {" + calls + "}\n")
+    for order in ([entry, *sources], [*reversed(sources), entry]):
+        for strict in (False, True):
+            flags = ["--strict-borrows"] if strict else []
+            proc = run(*compiler, "check", "--json", "--all", "--must-use", *flags, *order)
+            assert not proc.stderr and proc.returncode == (2 if strict else 0), proc
+            report = json.loads(proc.stdout)
+            rows = [(d["file"], d["byte"], d["message"]) for d in report["diagnostics"]]
+            wanted = [(str(p), expected[str(p)], "write overlaps borrowed slice")
+                      for p in order if strict and p != entry]
+            assert report["ok"] is (not strict) and rows == wanted, (rows, wanted)
+    print(f"{host} --all recovered all seven diagnostics in both file orders")
+
+
 def verify(compiler, host, tmp, programs, verbose):
     decisions = {}
     counts = Counter()
@@ -145,6 +176,8 @@ def main():
             if not args.compilers and not darwin:
                 build([BOOT / "seeds" / f"oil-{native}"], BOOT / "oil.oil", stage, host)
             results, gaps = verify([*runner, stage], host, tmp, programs, args.verbose)
+            if args.exact and not gaps:
+                check_batch([*runner, stage], host, tmp, programs)
             if reference is not None:
                 for name, result in results.items():
                     assert result == reference[name], (name, reference[name], result)
