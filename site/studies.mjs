@@ -13,6 +13,14 @@ export const suites = [
     id: "pure",
     label: "Pure Oil",
     file: "./freestanding.json",
+    source: "869e4fa1e0d7ec3244d4c51509c232ebed72d1d3/bootstrap/tools",
+    scope:
+      "Self-hosted Oil, Blood and native commands on the same inputs. The five Oil tools passed 735 selected cases on x64 and emulated ARM64.",
+  },
+  {
+    id: "pure-integrated",
+    label: "Pure Oil · Integrated",
+    file: "./freestanding-integrated.json",
     source: "c46c575e084c328e8af7d5939beb3513dbd1af45/bootstrap/tools",
     scope:
       "Self-hosted Oil tools using direct Linux calls, with Blood and native commands on the same inputs. Partial CLI coverage.",

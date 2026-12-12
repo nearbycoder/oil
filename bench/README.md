@@ -51,23 +51,28 @@ Its status is 1 while regression warnings remain active.
 
 ## Freestanding Oil
 
-[The self-hosted command build](https://github.com/nearbycoder/oil/tree/c46c575/bootstrap/tools)
+[The self-hosted command build](https://github.com/nearbycoder/oil/tree/869e4fa/bootstrap/tools)
 uses Oil and direct Linux system calls. The [first measurement](results/history/freestanding-first.json)
 is from [5982d60](https://github.com/nearbycoder/oil/tree/5982d60), and
 [the packed-byte measurement](results/history/freestanding-packed.json)
 is from [0eac3ec](https://github.com/nearbycoder/oil/tree/0eac3ec).
-The [integrated run](results/freestanding.json) includes recursive search,
-regex matching, AWK interpretation and jq evaluation at c46c575. The
-three builds led Blood on 0, 5 and 8 of 11 tasks. Check the individual
-runs because each measured both references again. Numbered lines, JSON
-names and the TSV sum were slower than Blood in the integrated run.
-Both disk queries trailed GNU du. JSON names differed from Blood by
-0.03 ms. Repeat before treating a close ranking as stable.
+The [integrated run](results/history/freestanding-integrated.json) includes
+recursive search, regex matching, AWK interpretation and jq evaluation at
+[c46c575](https://github.com/nearbycoder/oil/tree/c46c575). The
+[latest run](results/freestanding.json) is from
+[869e4fa](https://github.com/nearbycoder/oil/tree/869e4fa) with all five
+interpreters and commands passing their fixture sets. The four builds
+led Blood on 0, 5, 8 and 8 of 11 tasks. Each run remeasured both references.
+In the latest run, Oil trailed Blood on dense search, numbered matches and
+the TSV sum. Apparent bytes trailed GNU du. The disk margins against Blood
+were under 2%. The host was shared, so repeat close results before drawing
+conclusions about the implementation.
 
 The [x64](results/standalone-x64.json) and
-[emulated ARM64](results/standalone-arm64.json) builds each matched 566
-of 735 native comparisons, including 104 nonzero statuses. No cases
-were skipped. Only matching stdout and status count. Stderr is diagnostic.
+[emulated ARM64](results/standalone-arm64.json) builds each matched all 735
+native comparisons, including 109 nonzero statuses. No cases were skipped.
+Only stdout and status count. Stderr is diagnostic. Passing these fixtures
+does not establish complete command compatibility.
 The raw files include tool, source and case hashes. Use the exact revision
 to verify historical hashes. On a newer revision use the baseline option
 to report changes.
@@ -77,6 +82,16 @@ python3 bench/freestanding.py --fetch-blood --core 6 --runs 31
 python3 bench/standalone_parity.py --gaps --baseline bench/results/standalone-x64.json
 python3 bench/standalone_parity.py --target linux-arm64 --gaps --baseline bench/results/standalone-arm64.json
 ```
+
+## Levenshtein distance
+
+The [race](https://nearbycoder.github.io/oil/#levenshtein) uses a separate
+[reproducible study](levenshtein/README.md). The full program and the
+distance calculation use different input files. Raw observations, builds,
+source hashes and exclusions are in the [process](levenshtein/results.json)
+and [kernel](levenshtein/modern.json) reports. The optional original race
+replays the graphic supplied by the project owner. It has no verified host
+or input and never enters either measured ranking.
 
 ## Focused programs
 

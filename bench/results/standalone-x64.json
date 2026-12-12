@@ -115,21 +115,21 @@
     }
   },
   "build": {
-    "compiler_sha256": "a4832a9a2506626ba05c1da88b3c4aa9e2d850a8fe0a08d8084e563dee4c3e7f",
-    "compiler_source_sha256": "d85ce3e64862883f740be1852621a1e6456eda8d853e0cd3c810f06221ea5b3c",
+    "compiler_sha256": "7635ab0723c11ca67c2d86c58b1f2aadb068c1e1f6b75a8ede9e4c1bd6bad17b",
+    "compiler_source_sha256": "f4bfd5fde43554ee59334980c90dc8a88738552556f5c89eac09febb23759818",
     "sources": {
       "oawk": {
-        "tools/oawk/number.oil": "29f50480d23c4e5216bd4d41be332b0cc17513d3af0ef8f2a6d4f28675b87f6a",
-        "tools/oawk/regex.oil": "203f259568597437dabc570a5e42ff0d2d8b2dc038f0c88ae2331ac9b186858a",
-        "tools/oawk/records.oil": "fb5ef2f42ecb1aa90deedfadea7e2c98e90416a451bce2cace839ef711ec5a22",
-        "tools/oawk/engine.oil": "daa7543715359217aeb2285e2c23c081cd99997f59094fb58a0def3a9d4910ad",
-        "tools/oawk/main.oil": "1512a2a6f08cd2115787eda040cbfd8be5b2f2b0864a93bc5dfaf04850814ccf"
+        "tools/oawk/number.oil": "9cc4c05a0f13356caa807c2452140936ee983007c95a6cfd14bd5923b6ef33a9",
+        "tools/oawk/regex.oil": "9b8e61bf5611f673358961e9d920647e3016424fc0c2dba608b125e0d81a285a",
+        "tools/oawk/records.oil": "8f50eae351e01548aec0517bd0dbd795f3d650ea03ced2dd3cbecffc5bb7f4ca",
+        "tools/oawk/engine.oil": "47549c2754a20aea1c1336f98367c84fa51383526f6cb3471a65b1a66c68dcf0",
+        "tools/oawk/main.oil": "adcd1d4de9461501ccc642bde2159919cb90281407bbf8cb39433e79a77aadbb"
       },
       "odu": {
         "lib/time/calendar.oil": "2c158a63edb1b0af17f35ac6882f01690d267e1b7ab9a7d63c80d6ea95fc432f",
-        "tools/odu/inodes.oil": "a38abb470f0164649215868c383109414b4020022749f20d7424a34a9af61bdb",
-        "tools/odu/zone.oil": "9a5c8d7c93a830fe51830cef1e6564eaef9eafed9c03437d48160f9c84922f51",
-        "tools/odu/walk.oil": "f97e0f5182404a103e68b2ca57f4b9230eaafbb04e77d5e524925683b4868e46"
+        "tools/odu/inodes.oil": "3a480ebc9e3e3e6af123b7fff3a09e5f3cc04c5ed67bbedaf138b578bd82f49e",
+        "tools/odu/zone.oil": "fc74801e4df333ee705e1accf5723ef6a945b7d559b216eb313d5f08df0ba917",
+        "tools/odu/walk.oil": "3b2bfb2ede045ea15f19b39f59843ef88aa7eb9006cd5dec6f926596acbdc45b"
       },
       "ofd": {
         "lib/time/calendar.oil": "2c158a63edb1b0af17f35ac6882f01690d267e1b7ab9a7d63c80d6ea95fc432f",
@@ -137,55 +137,68 @@
         "lib/time/parse.oil": "ab8d038e186fb78bbf42a4886a6ef2a7a4191777a3fd663f73ca323b32afb358",
         "lib/utf8/codec.oil": "8600ef04d41fe29fbef1a40b970b5ce8d46a3610faae6c2544f2ff2810ff44d0",
         "lib/utf8/unicode/fold_data.oil": "5147d52fc9579f022b103140c55b7a02c9132bc6f0c1e8b0c18d46944f78c389",
-        "lib/utf8/unicode/classify.oil": "babbf64de86bfee777cf56d04963122a00405ec22a91af39a45b77430c830212",
-        "tools/ofd/options.oil": "623ff3d89918788e55058a9a2926243ad20412ba5cf9a0dce49626afd994345c",
-        "tools/ofd/filter.oil": "53c1ab7e40e225c0958954c902590093fcd52f31a600a4096273fd7caf96fa56",
-        "tools/ofd/walk.oil": "3bd5f8bbe2123e635d018b4b8cf74158a7fa96779f161541a880b12161b24657",
-        "tools/ofd/main.oil": "82c065da569a04a3dab4682006fcc924c6a573cb19f222a801acffaf78eeb522"
+        "lib/utf8/unicode/classify.oil": "041780ebe83dfcc8576a22486a7c42af8f8c22929271045357ac152eb3010689",
+        "tools/ofd/options.oil": "288ff687a26fc4a49b1b5bc39fe2efbec3034e88baba4f03eb8cbf2d2fc5fad6",
+        "tools/ofd/filter.oil": "cb1af98711e589f8bda0382ca9fbd15d1a0c56b84ae9590509fcc69eb0f92e30",
+        "tools/ofd/walk.oil": "f69c31e6452c0a7899c5965318787f142925328178614d43a3e75fbfe8c6fffd",
+        "tools/ofd/main.oil": "9c64591cbae41b03fc24e7d457097a64228f699c3df1932e00150a2318236f33"
       },
       "ogrep": {
-        "tools/ogrep/options.oil": "e2bb279cd2d58a8aa3d4dc7bc250c20a8cf185d26fd9c33237fc1d8fd7b2bc42",
-        "tools/ogrep/regex.oil": "1c192adb2107eeb6930915ca4b33fc38f9c4e5a2d1031308c2498ab0421e7c53",
-        "tools/ogrep/search.oil": "efcf9b9cf741a18cd378360918306721826225fac33ad252ec131998eb1b90af",
-        "tools/ogrep/main.oil": "615430ef26bc5c20ade941a7075be9dc215da345b7ebe750327ccfa1ef705c41",
-        "tools/ogrep/paths.oil": "14cf0c828fa7d245ceb6af8e102293fc51052c8450b7874b7a22ae28a127c910",
-        "tools/ogrep/entry.oil": "2a818911c8aa925c5335fb1c7ead506fcafe2411790728edeb3c91194ee83fc5"
+        "lib/utf8/codec.oil": "8600ef04d41fe29fbef1a40b970b5ce8d46a3610faae6c2544f2ff2810ff44d0",
+        "lib/utf8/packed.oil": "cbc2e874eaadfa02c4b7ce5435174dfdef17b9c821105ad6997a330ad6cea44a",
+        "lib/utf8/unicode/fold_data.oil": "5147d52fc9579f022b103140c55b7a02c9132bc6f0c1e8b0c18d46944f78c389",
+        "lib/utf8/unicode/classify.oil": "041780ebe83dfcc8576a22486a7c42af8f8c22929271045357ac152eb3010689",
+        "lib/utf8/unicode/category.oil": "9e17ae8838125704a22cca68b6fc4c1659b9dde65a004ede67e5f2831514a9db",
+        "tools/ogrep/options.oil": "99007bf6c95ff67d0955a7f7d3597217125da63c0edfcd6b9e86594c32db1044",
+        "tools/ogrep/regex.oil": "ba3b0192fd48feb99d39b0b032ee1f87d3ecd8c6b9ef93e3b4a30b05e471d37d",
+        "tools/ogrep/search.oil": "b929229aa79ffba39b1eb784273b33d6135d0b6502fffa1f64951b0064ab64c8",
+        "tools/ogrep/decode.oil": "b23eac87be4349af6f0354e77f4458dcd8f62bd2a7b1bd4115f47c14beb40904",
+        "tools/ogrep/multiline.oil": "70d6abe65e7ba5341749d34da0e9a33d0f22285ec755998cc736c3f3dedb3c9b",
+        "tools/ogrep/main.oil": "5b3d6d58a7245b606becd12086988ca1fe7b93e5633696c79e1284f8f7a915af",
+        "tools/ogrep/paths.oil": "30d62eba12645c09a0f9826dd7302c6cdf93c44a7a2376c9ef68ea73cefd738f",
+        "tools/ogrep/entry.oil": "5b1647570651c4ddfa8ea7547b6e8f09303d31fbb90b57f9ee32dd407911b1b3"
       },
       "ojq": {
         "lib/ascii.oil": "011ab15f89fb7102c3244cd7f94316f069e5e60d4b2dc01597f645c89cf0753b",
+        "lib/utf8/unicode/category.oil": "9e17ae8838125704a22cca68b6fc4c1659b9dde65a004ede67e5f2831514a9db",
+        "lib/utf8/unicode/classify.oil": "041780ebe83dfcc8576a22486a7c42af8f8c22929271045357ac152eb3010689",
+        "lib/utf8/unicode/fold_data.oil": "5147d52fc9579f022b103140c55b7a02c9132bc6f0c1e8b0c18d46944f78c389",
+        "tools/oawk/number.oil": "9cc4c05a0f13356caa807c2452140936ee983007c95a6cfd14bd5923b6ef33a9",
         "tools/ojq/scan.oil": "328ca32b229b510c952ff261bc1e444d44a16d328743dc20aa99389db32d7533",
         "tools/ojq/read.oil": "161aabe1ae25c9a10bef346565db0d6a3c1b86263d42cd79ee1022f058b83f37",
-        "tools/ojq/output.oil": "40c7e7f109101a324f5501e3697288ad21659c3d34da4a377ef99d12e12fe062",
-        "tools/ojq/query.oil": "0c5cedbaa7fbbd9032ba7bd696b68f52832443c9e76c8e43468445bdfd4f2d34",
-        "tools/ojq/contracts.oil": "35cd549f8a6fd60cf5560276133573828c0e065760059866b36391a86429da35",
-        "tools/ojq/builtins.oil": "c9c8e8a002757213c5e200e64de0498698ce8abcb392b681208f8c9650845a49",
-        "tools/ojq/expression.oil": "0bf5d8179bd668fded8104f663e8cfb2ab7443e1061ef7cf522f6c7f2a7e84f2",
-        "tools/ojq/main.oil": "7b9990b760cfbfa46317e756883dfc86646c821cf35634e65d81da3c1a758a5f"
+        "tools/ojq/output.oil": "d551fd4036822c519a43a421df9d9811b1e122657d2a1006529244538c40e6f5",
+        "tools/ojq/query.oil": "bde96e7190f7fc942580c94f180c8a664bd5461a5dae3fda9286712c02e63fda",
+        "tools/ojq/contracts.oil": "54ee6623a25ad6570ab9587836709cc1d47571dcc03cc364cbdb6bf736786cb8",
+        "tools/ojq/builtins.oil": "034d05e1baac2da682234a7c896289c5a059cce9ca7f724464715c1735609d36",
+        "tools/ojq/regex.oil": "544a74dbcda6c255d7f751d166289eb95e859fb015042a60a7b577388e86d3b1",
+        "tools/ojq/stream.oil": "33e5d88d97a1aa65ba69c6069ddc4d6fab7acc6aaa7fc74dde4a710a981f9afe",
+        "tools/ojq/expression.oil": "d05c6194b68b257a2e38da6ebefd9cd94264a388641febac448314f4047dd586",
+        "tools/ojq/main.oil": "773d8bd33c11b9a3c91d360c8ed8887204d3f1c628d207c242439d6378f792a5"
       }
     },
-    "target_seed_sha256": "a4832a9a2506626ba05c1da88b3c4aa9e2d850a8fe0a08d8084e563dee4c3e7f",
+    "target_seed_sha256": "7635ab0723c11ca67c2d86c58b1f2aadb068c1e1f6b75a8ede9e4c1bd6bad17b",
     "images": {
-      "oawk": "5698ff3c8289b198b12210ae54d8406befd8259396362a127d2cfcc754dbb67a",
-      "odu": "9d3b33abb84a101052e99cc4a92af343c656d59dd0a3548ec8976af683a8f638",
-      "ofd": "4da04d15a294ebd95e97d0b1a80e76697288131c2a34cda3d7b75194be5164c8",
-      "ogrep": "ea4a303536d54b44186d199aef766ebea3fafcccecaffa97b6c190df85ec9d36",
-      "ojq": "001e8e4f5fb4f0c62e8f0fb55c23eaa2b72f89b9055d0461ac0beac399011d64"
+      "oawk": "103e747c0e846ec5a22168f01196b91d0c163751b49f2c9a981243d87232d736",
+      "odu": "98b492b1e5ea75c55ea3f4481327c038689cf25c90a3f7d9d13a173256bd5777",
+      "ofd": "fb33547292bfc82c7460ff494ee7bb1213768f3d7195610bfbaa9e0fe98d5b4c",
+      "ogrep": "b2ee973c12a7bb57db0c42a14db39f3b1019b191f199337644395224b0a54e15",
+      "ojq": "8824ca8099a61c842e4f98e006ba53f388c1c254f06af69fb8f72f96f940f2a3"
     }
   },
   "summary": {
     "total": {
       "selected": 735,
-      "match": 566,
-      "nonzero_matches": 104,
-      "different": 169,
+      "match": 735,
+      "nonzero_matches": 109,
+      "different": 0,
       "error": 0,
       "skipped": 0
     },
     "oawk": {
       "selected": 156,
-      "match": 127,
+      "match": 156,
       "nonzero_matches": 12,
-      "different": 29,
+      "different": 0,
       "error": 0,
       "skipped": 0
     },
@@ -207,17 +220,17 @@
     },
     "ogrep": {
       "selected": 201,
-      "match": 112,
-      "nonzero_matches": 27,
-      "different": 89,
+      "match": 201,
+      "nonzero_matches": 29,
+      "different": 0,
       "error": 0,
       "skipped": 0
     },
     "ojq": {
       "selected": 158,
-      "match": 107,
-      "nonzero_matches": 30,
-      "different": 51,
+      "match": 158,
+      "nonzero_matches": 33,
+      "different": 0,
       "error": 0,
       "skipped": 0
     }
@@ -333,17 +346,14 @@
       "native": {
         "status": 0,
         "bytes": 43,
-        "sha256": "0e6b324e880531523dcad5fb2cee6bcba44d01c37b8366d2b81636e76f9fef4e",
-        "stdout": "b'3 red,green 4 \"red 3 4\\n1  1  2 2\\n0  0  1 1\\n'"
+        "sha256": "0e6b324e880531523dcad5fb2cee6bcba44d01c37b8366d2b81636e76f9fef4e"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'oawk unknown function or invalid arguments at record 1\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 43,
+        "sha256": "0e6b324e880531523dcad5fb2cee6bcba44d01c37b8366d2b81636e76f9fef4e"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "oawk-edge",
@@ -507,17 +517,14 @@
       "native": {
         "status": 0,
         "bytes": 21,
-        "sha256": "e793530b3e7af12cf2d2e4df77ce83e7c209056071a5a83e0f60b684e8e4fc0b",
-        "stdout": "b'4 3 b b\\nc d\\n2 2 y y \\n'"
+        "sha256": "e793530b3e7af12cf2d2e4df77ce83e7c209056071a5a83e0f60b684e8e4fc0b"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'oawk unknown function or invalid arguments at record 1\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 21,
+        "sha256": "e793530b3e7af12cf2d2e4df77ce83e7c209056071a5a83e0f60b684e8e4fc0b"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "oawk-edge",
@@ -544,16 +551,14 @@
       "native": {
         "status": 0,
         "bytes": 9,
-        "sha256": "4df1a7b22fbee04f74e14997445167f26feaf5830862ed0541022ce3825bd5e6",
-        "stdout": "b'0 0 0 []\\n'"
+        "sha256": "4df1a7b22fbee04f74e14997445167f26feaf5830862ed0541022ce3825bd5e6"
       },
       "oil": {
         "status": 0,
         "bytes": 9,
-        "sha256": "f356b46ebde09b075e7ebf9358b99f48dc59165b0052e61fc0994886f4ffce34",
-        "stdout": "b'0 0 5 []\\n'"
+        "sha256": "4df1a7b22fbee04f74e14997445167f26feaf5830862ed0541022ce3825bd5e6"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "oawk-edge",
@@ -750,17 +755,14 @@
       "native": {
         "status": 0,
         "bytes": 26,
-        "sha256": "74b2f1a9525ec2da491820b9922b775482ca3b8d52588970be1e1a275060b35a",
-        "stdout": "b'2 x\\n3 x y z\\n2 a,b\\n3 a b c\\n'"
+        "sha256": "74b2f1a9525ec2da491820b9922b775482ca3b8d52588970be1e1a275060b35a"
       },
       "oil": {
-        "status": 2,
-        "bytes": 4,
-        "sha256": "f034dac431e7a8ee4cf48ecfb1f1664f0a2f34f1cf62576e64e3d2e13f491eee",
-        "stderr": "b'oawk unknown function or invalid arguments at record 1\\n'",
-        "stdout": "b'2 x\\n'"
+        "status": 0,
+        "bytes": 26,
+        "sha256": "74b2f1a9525ec2da491820b9922b775482ca3b8d52588970be1e1a275060b35a"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "oawk-edge",
@@ -923,17 +925,14 @@
       "native": {
         "status": 0,
         "bytes": 63,
-        "sha256": "d4fdd0bfcf16740922040fefa6b5afb6e7942d0f083e57096861207d2c27c976",
-        "stdout": "b'2 3 [  ] [ \\t ] [  ]\\n1 0 [] [] []\\n0 1 [\\t ] [] [\\t ]\\n0 0 [] [] []\\n'"
+        "sha256": "d4fdd0bfcf16740922040fefa6b5afb6e7942d0f083e57096861207d2c27c976"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'oawk unknown function or invalid arguments at record 1\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 63,
+        "sha256": "d4fdd0bfcf16740922040fefa6b5afb6e7942d0f083e57096861207d2c27c976"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "oawk-edge",
@@ -943,17 +942,14 @@
       "native": {
         "status": 0,
         "bytes": 38,
-        "sha256": "07fcb328d7c755901660f9bd70bc732b39b516302114b40420f30f6385b343ba",
-        "stdout": "b'3 a ::: c 2\\n3 left - end 2\\n2 q :: r 1\\n'"
+        "sha256": "07fcb328d7c755901660f9bd70bc732b39b516302114b40420f30f6385b343ba"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'oawk unknown function or invalid arguments at record 1\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 38,
+        "sha256": "07fcb328d7c755901660f9bd70bc732b39b516302114b40420f30f6385b343ba"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "oawk-edge",
@@ -963,17 +959,14 @@
       "native": {
         "status": 0,
         "bytes": 30,
-        "sha256": "bcf37f514a3cb5b7ca94cc9be86c1bef1cd415c9e96aa40194aab46af3103c22",
-        "stdout": "b'2 8 abc def 8\\n4 4   4\\n0 0   0\\n'"
+        "sha256": "bcf37f514a3cb5b7ca94cc9be86c1bef1cd415c9e96aa40194aab46af3103c22"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'oawk unknown function or invalid arguments at record 1\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 30,
+        "sha256": "bcf37f514a3cb5b7ca94cc9be86c1bef1cd415c9e96aa40194aab46af3103c22"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "oawk-edge",
@@ -983,17 +976,14 @@
       "native": {
         "status": 0,
         "bytes": 12,
-        "sha256": "aa1d66cd32aa13f1bb90740ab3f95e2ee6570bf40154247b5d7e5f7ddbb24c09",
-        "stdout": "b'2 a b\\n3 c d\\n'"
+        "sha256": "aa1d66cd32aa13f1bb90740ab3f95e2ee6570bf40154247b5d7e5f7ddbb24c09"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'oawk unknown function or invalid arguments at record 1\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 12,
+        "sha256": "aa1d66cd32aa13f1bb90740ab3f95e2ee6570bf40154247b5d7e5f7ddbb24c09"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "oawk-edge",
@@ -1003,17 +993,14 @@
       "native": {
         "status": 0,
         "bytes": 38,
-        "sha256": "35abbf4246612bc3bf3512f18b9c41b204f8b04a11e1a443224b15c0a2427086",
-        "stdout": "b'1 4 1 cat 3 4\\n1 5 0 mouse  \\n0 -1 0   \\n'"
+        "sha256": "35abbf4246612bc3bf3512f18b9c41b204f8b04a11e1a443224b15c0a2427086"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'oawk unknown function or invalid arguments at record 1\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 38,
+        "sha256": "35abbf4246612bc3bf3512f18b9c41b204f8b04a11e1a443224b15c0a2427086"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "oawk-edge",
@@ -1023,17 +1010,14 @@
       "native": {
         "status": 0,
         "bytes": 15,
-        "sha256": "265c0e421c14f4bb9751f377d9719b2212126d81fded3296619a65c096f2e9c1",
-        "stdout": "b'0007 5 4\\n3 2 1\\n'"
+        "sha256": "265c0e421c14f4bb9751f377d9719b2212126d81fded3296619a65c096f2e9c1"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'oawk unknown function or invalid arguments at record 1\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 15,
+        "sha256": "265c0e421c14f4bb9751f377d9719b2212126d81fded3296619a65c096f2e9c1"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "oawk-edge",
@@ -1043,17 +1027,14 @@
       "native": {
         "status": 0,
         "bytes": 32,
-        "sha256": "7e5fb30f84b7f310e89591b54b15b6c56894dc6a654188111a2492125c4b63f3",
-        "stdout": "b'12=a,34=b a:12,b:34\\nmatch match\\n'"
+        "sha256": "7e5fb30f84b7f310e89591b54b15b6c56894dc6a654188111a2492125c4b63f3"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'oawk unknown function or invalid arguments at record 1\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 32,
+        "sha256": "7e5fb30f84b7f310e89591b54b15b6c56894dc6a654188111a2492125c4b63f3"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "oawk-edge",
@@ -1063,17 +1044,14 @@
       "native": {
         "status": 0,
         "bytes": 27,
-        "sha256": "342e6fd915f51a1f37a287ee29ab2dfea7c454f89954ce582bad171b5b387843",
-        "stdout": "b'2 a# b# a2 b33\\n0 zero zero\\n'"
+        "sha256": "342e6fd915f51a1f37a287ee29ab2dfea7c454f89954ce582bad171b5b387843"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'oawk unknown function or invalid arguments at record 1\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 27,
+        "sha256": "342e6fd915f51a1f37a287ee29ab2dfea7c454f89954ce582bad171b5b387843"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "oawk-edge",
@@ -1083,17 +1061,14 @@
       "native": {
         "status": 0,
         "bytes": 18,
-        "sha256": "1f4de3606fba2ceba2f67e30ff835990d5cfe76bffa8657222aa6103887fdf03",
-        "stdout": "b'code&-123-22\\nnone\\n'"
+        "sha256": "1f4de3606fba2ceba2f67e30ff835990d5cfe76bffa8657222aa6103887fdf03"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'oawk unknown function or invalid arguments at record 1\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 18,
+        "sha256": "1f4de3606fba2ceba2f67e30ff835990d5cfe76bffa8657222aa6103887fdf03"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "oawk-edge",
@@ -1103,17 +1078,14 @@
       "native": {
         "status": 0,
         "bytes": 25,
-        "sha256": "d8206b62c788b86242d69f491fcd59f8458a038e647af224c94aa23b50d996e5",
-        "stdout": "b'0 5 one two\\n0 5 cat\\n0 5 \\n'"
+        "sha256": "d8206b62c788b86242d69f491fcd59f8458a038e647af224c94aa23b50d996e5"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'oawk unknown function or invalid arguments at record 1\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 25,
+        "sha256": "d8206b62c788b86242d69f491fcd59f8458a038e647af224c94aa23b50d996e5"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "oawk-edge",
@@ -1123,17 +1095,14 @@
       "native": {
         "status": 0,
         "bytes": 96,
-        "sha256": "c9c599f251fc8c32ec40b8fd5e1361c9494e78b05a44be79a4a7ffe3b5f1f948",
-        "stdout": "b'+2 [0002.50] 2.50\\n+4 [0003.50] 3.50\\n-0 [-000.40] -0.400\\n+100 [0100.00] 100.\\n-11 [-011.20] -11.2\\n'"
+        "sha256": "c9c599f251fc8c32ec40b8fd5e1361c9494e78b05a44be79a4a7ffe3b5f1f948"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'oawk unsupported statement at record 1\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 96,
+        "sha256": "c9c599f251fc8c32ec40b8fd5e1361c9494e78b05a44be79a4a7ffe3b5f1f948"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "oawk-edge",
@@ -1143,17 +1112,14 @@
       "native": {
         "status": 0,
         "bytes": 102,
-        "sha256": "2c87e59f33bae18eedabaa29a595fdd1905bb5bbf1a2dec16426e10bf4d84d9e",
-        "stdout": "b'9007199254740991 9007199254740992\\n9007199254740992 9007199254740992\\n9007199254740992 9007199254740992\\n'"
+        "sha256": "2c87e59f33bae18eedabaa29a595fdd1905bb5bbf1a2dec16426e10bf4d84d9e"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'oawk unsupported statement at record 1\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 102,
+        "sha256": "2c87e59f33bae18eedabaa29a595fdd1905bb5bbf1a2dec16426e10bf4d84d9e"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "oawk-edge",
@@ -1163,17 +1129,14 @@
       "native": {
         "status": 0,
         "bytes": 98,
-        "sha256": "8755a30155dd09945b3f615bc8685b925b50722c98f90465ce6d1a107b49ad7f",
-        "stdout": "b'0.00099991 1.00e-03 0.0\\n1.2346e+05 1.23e+05 123456.8\\n-0.003 -3.00e-03 -0.0\\n12000 1.20e+04 12000.0\\n'"
+        "sha256": "8755a30155dd09945b3f615bc8685b925b50722c98f90465ce6d1a107b49ad7f"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'oawk unsupported statement at record 1\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 98,
+        "sha256": "8755a30155dd09945b3f615bc8685b925b50722c98f90465ce6d1a107b49ad7f"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "oawk-edge",
@@ -1183,17 +1146,14 @@
       "native": {
         "status": 0,
         "bytes": 74,
-        "sha256": "f8232160829c583e30dceeb90328c53dbbb95652a8127720a8467fc774f6519c",
-        "stdout": "b'0x41 0101 +00065 A\\n0x61 0141 +00097 a\\n0x20 040 +00032  \\n0x30 060 +00048 0\\n'"
+        "sha256": "f8232160829c583e30dceeb90328c53dbbb95652a8127720a8467fc774f6519c"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'oawk unsupported statement at record 1\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 74,
+        "sha256": "f8232160829c583e30dceeb90328c53dbbb95652a8127720a8467fc774f6519c"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "oawk-edge",
@@ -1220,17 +1180,14 @@
       "native": {
         "status": 0,
         "bytes": 74,
-        "sha256": "569dc4c9fe4c9732f56b8f3f49fa8a1eb0fb54684fd7f624ed6c8fccc9a4f0b0",
-        "stdout": "b'-1.386 0.500 0.250\\n0.000 1.000 1.000\\n0.693 1.414 2.000\\n2.773 4.000 16.000\\n'"
+        "sha256": "569dc4c9fe4c9732f56b8f3f49fa8a1eb0fb54684fd7f624ed6c8fccc9a4f0b0"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'oawk unsupported statement at record 1\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 74,
+        "sha256": "569dc4c9fe4c9732f56b8f3f49fa8a1eb0fb54684fd7f624ed6c8fccc9a4f0b0"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "oawk-edge",
@@ -1240,17 +1197,14 @@
       "native": {
         "status": 0,
         "bytes": 74,
-        "sha256": "b56539b4645968325902e33aafe93b45b8557f76ebb0efc45e9b668d9c676cc9",
-        "stdout": "b'0.00000 1.00000 1.00000\\n-0.49688 0.86782 1.00000\\n0.04158 -0.99914 1.00000\\n'"
+        "sha256": "b56539b4645968325902e33aafe93b45b8557f76ebb0efc45e9b668d9c676cc9"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'oawk unsupported statement at record 1\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 74,
+        "sha256": "b56539b4645968325902e33aafe93b45b8557f76ebb0efc45e9b668d9c676cc9"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "oawk-edge",
@@ -1481,17 +1435,14 @@
       "native": {
         "status": 0,
         "bytes": 6,
-        "sha256": "4938a16192900c164ce9c9598e57886a330bebe833d5189b5a2529caeee35c82",
-        "stdout": "b'3 3 e\\n'"
+        "sha256": "4938a16192900c164ce9c9598e57886a330bebe833d5189b5a2529caeee35c82"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'oawk unknown function or invalid arguments at record 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 6,
+        "sha256": "4938a16192900c164ce9c9598e57886a330bebe833d5189b5a2529caeee35c82"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "oawk-edge",
@@ -1809,7 +1760,7 @@
         "status": 2,
         "bytes": 2,
         "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
-        "stderr": "b'oawk invalid regular expression at record 2\\n'"
+        "stderr": "b'oawk malformed regular expression at record 2\\n'"
       },
       "result": "match"
     },
@@ -2010,17 +1961,14 @@
       "native": {
         "status": 0,
         "bytes": 63,
-        "sha256": "55b4f8048371a3a5c528a3b4e69321a70590efb24e6888d5e1b94889fec8b90c",
-        "stdout": "b'001 win      +12.50%\\n002 loss     -33.33%\\n003 flat      +0.00%\\n'"
+        "sha256": "55b4f8048371a3a5c528a3b4e69321a70590efb24e6888d5e1b94889fec8b90c"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'oawk unsupported statement at record 1\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 63,
+        "sha256": "55b4f8048371a3a5c528a3b4e69321a70590efb24e6888d5e1b94889fec8b90c"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "oawk-state",
@@ -2661,17 +2609,14 @@
       "native": {
         "status": 0,
         "bytes": 58,
-        "sha256": "499abfe5281faf12a5c712c8127bdfd4de559269318a4bdbb0f34a0407d12417",
-        "stdout": "b'AB-9     0007 mixed aB-9 MiXeD\\nX_Y      12345 end x_y END\\n'"
+        "sha256": "499abfe5281faf12a5c712c8127bdfd4de559269318a4bdbb0f34a0407d12417"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'oawk unknown function or invalid arguments at record 1\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 58,
+        "sha256": "499abfe5281faf12a5c712c8127bdfd4de559269318a4bdbb0f34a0407d12417"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "oawk-text",
@@ -2698,17 +2643,14 @@
       "native": {
         "status": 0,
         "bytes": 50,
-        "sha256": "0b683a82eb930f88861430dfac2db6bf3148eab3e23a006e95dbc0e26474c327",
-        "stdout": "b'1 1 4\\n5 5 2\\n1 1 0\\n0 0 -1\\n1 1 0\\n1 1 1\\n1 1 0\\n0 0 -1\\n'"
+        "sha256": "0b683a82eb930f88861430dfac2db6bf3148eab3e23a006e95dbc0e26474c327"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'oawk unknown function or invalid arguments at record 1\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 50,
+        "sha256": "0b683a82eb930f88861430dfac2db6bf3148eab3e23a006e95dbc0e26474c327"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "oawk-text",
@@ -2718,17 +2660,14 @@
       "native": {
         "status": 0,
         "bytes": 49,
-        "sha256": "f542bf568de49c1e72e297e8936a6008964feac4b37a8de292a498cb2b4aa1a6",
-        "stdout": "b'5 1 ABC-007 ABC 007 9 3\\n0 0     \\n1 1 Z-8 Z 8 3 1\\n'"
+        "sha256": "f542bf568de49c1e72e297e8936a6008964feac4b37a8de292a498cb2b4aa1a6"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'oawk unknown function or invalid arguments at record 1\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 49,
+        "sha256": "f542bf568de49c1e72e297e8936a6008964feac4b37a8de292a498cb2b4aa1a6"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "oawk-text",
@@ -2738,17 +2677,14 @@
       "native": {
         "status": 0,
         "bytes": 68,
-        "sha256": "9c10ee81879ad336a28e6550503d8d673aaa63e45f6c3dbaa74af70cf6075413",
-        "stdout": "b'3 1 1 one :: two ;: three\\n1 0 0 solo    \\n3 1 1  ; two : \\n0 0 0     \\n'"
+        "sha256": "9c10ee81879ad336a28e6550503d8d673aaa63e45f6c3dbaa74af70cf6075413"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'oawk unknown function or invalid arguments at record 1\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 68,
+        "sha256": "9c10ee81879ad336a28e6550503d8d673aaa63e45f6c3dbaa74af70cf6075413"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "oawk-text",
@@ -2758,17 +2694,14 @@
       "native": {
         "status": 0,
         "bytes": 53,
-        "sha256": "9100287f10fb9cdfa57068ab4da284d9db28d95e44c17d8ee722e2800b0dd5d0",
-        "stdout": "b'1,key,a[12]b34,tail,a[12]b34\\n0,key   none  tail,none\\n'"
+        "sha256": "9100287f10fb9cdfa57068ab4da284d9db28d95e44c17d8ee722e2800b0dd5d0"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'oawk unknown function or invalid arguments at record 1\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 53,
+        "sha256": "9100287f10fb9cdfa57068ab4da284d9db28d95e44c17d8ee722e2800b0dd5d0"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "oawk-text",
@@ -2778,17 +2711,14 @@
       "native": {
         "status": 0,
         "bytes": 40,
-        "sha256": "c9f0d73f41785022ed76638dd6be08de0768a7ae05d02bfad88f077eb4f0ecfe",
-        "stdout": "b'3 []b[aa]c[]\\n1 [aaa]\\n4 []b[]b[]b[]\\n1 []\\n'"
+        "sha256": "c9f0d73f41785022ed76638dd6be08de0768a7ae05d02bfad88f077eb4f0ecfe"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'oawk unknown function or invalid arguments at record 1\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 40,
+        "sha256": "c9f0d73f41785022ed76638dd6be08de0768a7ae05d02bfad88f077eb4f0ecfe"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "oawk-text",
@@ -2798,17 +2728,14 @@
       "native": {
         "status": 0,
         "bytes": 42,
-        "sha256": "d6882ea4fd0cdcf5d831af0f34cde39ca1e2a2b5a1a22ad4d31e184aae0c64c5",
-        "stdout": "b'a=1 22:bb c=3 a=1 bb=22 c=3\\nonly=5 only=5\\n'"
+        "sha256": "d6882ea4fd0cdcf5d831af0f34cde39ca1e2a2b5a1a22ad4d31e184aae0c64c5"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'oawk unknown function or invalid arguments at record 1\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 42,
+        "sha256": "d6882ea4fd0cdcf5d831af0f34cde39ca1e2a2b5a1a22ad4d31e184aae0c64c5"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "oawk-text",
@@ -4081,12 +4008,12 @@
       "native": {
         "status": 0,
         "bytes": 30,
-        "sha256": "65720d7d0bab84b2027477d528c1d7251d660dc6bfbdee50847f54a90add087d"
+        "sha256": "b72ada7bbf50c9ba20803dc589b6fa625b14c1abc2d40a2f60c87a506ae3af6c"
       },
       "oil": {
         "status": 0,
         "bytes": 30,
-        "sha256": "65720d7d0bab84b2027477d528c1d7251d660dc6bfbdee50847f54a90add087d"
+        "sha256": "b72ada7bbf50c9ba20803dc589b6fa625b14c1abc2d40a2f60c87a506ae3af6c"
       },
       "result": "match"
     },
@@ -4305,12 +4232,12 @@
       "native": {
         "status": 0,
         "bytes": 95,
-        "sha256": "9e3dea76ebd4640c2e3f1f591bf651f2a76cd89d70b688b7b6b7c19643fae1f5"
+        "sha256": "bef34c757724e756b0dad9ac6d365d1cdce245f1c3e67378b05c80301adc6a4c"
       },
       "oil": {
         "status": 0,
         "bytes": 95,
-        "sha256": "9e3dea76ebd4640c2e3f1f591bf651f2a76cd89d70b688b7b6b7c19643fae1f5"
+        "sha256": "bef34c757724e756b0dad9ac6d365d1cdce245f1c3e67378b05c80301adc6a4c"
       },
       "result": "match"
     },
@@ -4360,12 +4287,12 @@
       "native": {
         "status": 0,
         "bytes": 87,
-        "sha256": "f08fdab8d42caae53312f2f4bf01dd2b2ec7c86469e6183774eef6ddaaee2aea"
+        "sha256": "914649961adc83eb01dffcc5001ffcfb21bc1ff17ed97dfca5d0b220eaf8534e"
       },
       "oil": {
         "status": 0,
         "bytes": 87,
-        "sha256": "f08fdab8d42caae53312f2f4bf01dd2b2ec7c86469e6183774eef6ddaaee2aea"
+        "sha256": "914649961adc83eb01dffcc5001ffcfb21bc1ff17ed97dfca5d0b220eaf8534e"
       },
       "result": "match"
     },
@@ -5492,12 +5419,12 @@
       "native": {
         "status": 0,
         "bytes": 95,
-        "sha256": "0902fcd1263706d90a105ceb29059b1c65574fcb58574e47cc658e70b6a59259"
+        "sha256": "1acb7cba6c0f5a2c009d7d10213deb1b9ad3f3d9ac08f6d651c6b31e1b7efa16"
       },
       "oil": {
         "status": 0,
         "bytes": 95,
-        "sha256": "0902fcd1263706d90a105ceb29059b1c65574fcb58574e47cc658e70b6a59259"
+        "sha256": "1acb7cba6c0f5a2c009d7d10213deb1b9ad3f3d9ac08f6d651c6b31e1b7efa16"
       },
       "result": "match"
     },
@@ -5938,12 +5865,12 @@
       "native": {
         "status": 0,
         "bytes": 248,
-        "sha256": "ef496208681a76808eb66dd71a0e05faf13a7a978b09726603357de5c6c48cf9"
+        "sha256": "5ef9f324496a37494853536724688f9f29b012eeca3009c1d052f71a5610164e"
       },
       "oil": {
         "status": 0,
         "bytes": 248,
-        "sha256": "ef496208681a76808eb66dd71a0e05faf13a7a978b09726603357de5c6c48cf9"
+        "sha256": "5ef9f324496a37494853536724688f9f29b012eeca3009c1d052f71a5610164e"
       },
       "result": "match"
     },
@@ -6814,17 +6741,14 @@
       "native": {
         "status": 0,
         "bytes": 10,
-        "sha256": "d92f7896ec372f542f64b24b866db426bad2ddff4d172e02907285382de45880",
-        "stdout": "b'2:9:start\\n'"
+        "sha256": "d92f7896ec372f542f64b24b866db426bad2ddff4d172e02907285382de45880"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 10,
+        "sha256": "d92f7896ec372f542f64b24b866db426bad2ddff4d172e02907285382de45880"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -6851,17 +6775,14 @@
       "native": {
         "status": 0,
         "bytes": 13,
-        "sha256": "355c0d210f29e2b37c8335136828a52e95f5c62b2e050e9a979fac8031b3d233",
-        "stdout": "b'1:7:6:\\xe6\\x97\\xa5\\xe6\\x9c\\xac\\n'"
+        "sha256": "355c0d210f29e2b37c8335136828a52e95f5c62b2e050e9a979fac8031b3d233"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 13,
+        "sha256": "355c0d210f29e2b37c8335136828a52e95f5c62b2e050e9a979fac8031b3d233"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -6871,17 +6792,14 @@
       "native": {
         "status": 0,
         "bytes": 5,
-        "sha256": "870667e82d3a3114e08091e36527f8dded7d1dc5b8292fb57c25d4cb1d97a25a",
-        "stdout": "b'\\xc3\\x83\\xc2\\xa9\\n'"
+        "sha256": "870667e82d3a3114e08091e36527f8dded7d1dc5b8292fb57c25d4cb1d97a25a"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 5,
+        "sha256": "870667e82d3a3114e08091e36527f8dded7d1dc5b8292fb57c25d4cb1d97a25a"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -6891,17 +6809,14 @@
       "native": {
         "status": 0,
         "bytes": 8,
-        "sha256": "8b2eff48e81e36ef56fa1d56d3fb226017d53eaaf978cc67c59ea673cc4a969c",
-        "stdout": "b'1:0:cat\\n'"
+        "sha256": "8b2eff48e81e36ef56fa1d56d3fb226017d53eaaf978cc67c59ea673cc4a969c"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 8,
+        "sha256": "8b2eff48e81e36ef56fa1d56d3fb226017d53eaaf978cc67c59ea673cc4a969c"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -6911,17 +6826,14 @@
       "native": {
         "status": 0,
         "bytes": 2,
-        "sha256": "53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3",
-        "stdout": "b'2\\n'"
+        "sha256": "53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 2,
+        "sha256": "53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -6938,7 +6850,7 @@
         "status": 2,
         "bytes": 0,
         "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 0\\n'"
+        "stderr": "b'ogrep: unsupported encoding at byte 0\\n'"
       },
       "result": "match"
     },
@@ -6950,17 +6862,14 @@
       "native": {
         "status": 0,
         "bytes": 6,
-        "sha256": "7b49b9e063bd91a4f9252b413261f5557b9c570aa61516989499f64a62dbcdd6",
-        "stdout": "b'caf\\xc3\\xa9\\n'"
+        "sha256": "7b49b9e063bd91a4f9252b413261f5557b9c570aa61516989499f64a62dbcdd6"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 6,
+        "sha256": "7b49b9e063bd91a4f9252b413261f5557b9c570aa61516989499f64a62dbcdd6"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -6970,17 +6879,14 @@
       "native": {
         "status": 0,
         "bytes": 15,
-        "sha256": "5658a17a829a295f99819493fb15908541a52c0ba9d87403037db96253f5e34f",
-        "stdout": "b'hi\\nx\\n\\\\xzz\\nz\\nhi\\n'"
+        "sha256": "5658a17a829a295f99819493fb15908541a52c0ba9d87403037db96253f5e34f"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 15,
+        "sha256": "5658a17a829a295f99819493fb15908541a52c0ba9d87403037db96253f5e34f"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -6997,7 +6903,7 @@
         "status": 2,
         "bytes": 0,
         "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 0\\n'"
+        "stderr": "b'ogrep: unsupported regex engine at argument 0\\n'"
       },
       "result": "match"
     },
@@ -7083,16 +6989,14 @@
       "native": {
         "status": 0,
         "bytes": 15,
-        "sha256": "2891a92bc57d18e2711b6d4125b14870c13508c530736c1df8ee5b90ac48aaa0",
-        "stdout": "b'\\xc3\\x96L-\\xe1\\xba\\x9e\\n\\xc3\\x96l-\\xc3\\x9f\\n'"
+        "sha256": "2891a92bc57d18e2711b6d4125b14870c13508c530736c1df8ee5b90ac48aaa0"
       },
       "oil": {
         "status": 0,
-        "bytes": 7,
-        "sha256": "5de0bf881d0da7946dcfb90112bdbd153894624c9fcd42a309949814a641fb20",
-        "stdout": "b'\\xc3\\x96l-\\xc3\\x9f\\n'"
+        "bytes": 15,
+        "sha256": "2891a92bc57d18e2711b6d4125b14870c13508c530736c1df8ee5b90ac48aaa0"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -7102,17 +7006,14 @@
       "native": {
         "status": 0,
         "bytes": 75,
-        "sha256": "c6127637131588bfc0d77a96ee29af28ff62ee8eac4c0a8828e7156ec57ae49d",
-        "stdout": "b'1-0-pre\\n2:4:cat\\n3:8:dog\\n4-12-post\\n--\\n6-24-start\\n7:30:cat\\n8:34:dog\\n9-38-end\\n'"
+        "sha256": "c6127637131588bfc0d77a96ee29af28ff62ee8eac4c0a8828e7156ec57ae49d"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 75,
+        "sha256": "c6127637131588bfc0d77a96ee29af28ff62ee8eac4c0a8828e7156ec57ae49d"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -7122,17 +7023,14 @@
       "native": {
         "status": 0,
         "bytes": 60,
-        "sha256": "535e3e7f3ed11930daa8d6068238aadc940588c1dd17c42a737a63ecb283a4d4",
-        "stdout": "b'1-pre\\n2:cat\\n3:dog\\n4-post\\n5-spacer\\n6-start\\n7:cat\\n8:dog\\n9-end\\n'"
+        "sha256": "535e3e7f3ed11930daa8d6068238aadc940588c1dd17c42a737a63ecb283a4d4"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 60,
+        "sha256": "535e3e7f3ed11930daa8d6068238aadc940588c1dd17c42a737a63ecb283a4d4"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -7142,17 +7040,14 @@
       "native": {
         "status": 0,
         "bytes": 28,
-        "sha256": "b25db8099abbc682e6493cec16e475b8d381ad91da244965ab5eea3ded98ff29",
-        "stdout": "b'2:cat\\n3:dog\\n4-post\\n5-spacer\\n'"
+        "sha256": "b25db8099abbc682e6493cec16e475b8d381ad91da244965ab5eea3ded98ff29"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 28,
+        "sha256": "b25db8099abbc682e6493cec16e475b8d381ad91da244965ab5eea3ded98ff29"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -7162,17 +7057,14 @@
       "native": {
         "status": 0,
         "bytes": 26,
-        "sha256": "d03052b04c183ddd88f7a3507be68d44803241bad76d0d69215e7ec870400002",
-        "stdout": "b'1:START\\n3:END\\n4:START END\\n'"
+        "sha256": "d03052b04c183ddd88f7a3507be68d44803241bad76d0d69215e7ec870400002"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 26,
+        "sha256": "d03052b04c183ddd88f7a3507be68d44803241bad76d0d69215e7ec870400002"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -7185,12 +7077,11 @@
         "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
       },
       "oil": {
-        "status": 2,
+        "status": 1,
         "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 0\\n'"
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -7200,17 +7091,14 @@
       "native": {
         "status": 0,
         "bytes": 8,
-        "sha256": "259aacfd8acdb4ea99e0d3184f3ddbbf938bdc7dedb175b8e426c63df4e9d8db",
-        "stdout": "b'a\\nb\\na\\nb\\n'"
+        "sha256": "259aacfd8acdb4ea99e0d3184f3ddbbf938bdc7dedb175b8e426c63df4e9d8db"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 8,
+        "sha256": "259aacfd8acdb4ea99e0d3184f3ddbbf938bdc7dedb175b8e426c63df4e9d8db"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -7220,17 +7108,14 @@
       "native": {
         "status": 0,
         "bytes": 2,
-        "sha256": "53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3",
-        "stdout": "b'2\\n'"
+        "sha256": "53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 2,
+        "sha256": "53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -7240,17 +7125,14 @@
       "native": {
         "status": 0,
         "bytes": 2,
-        "sha256": "53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3",
-        "stdout": "b'2\\n'"
+        "sha256": "53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 2,
+        "sha256": "53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -7260,17 +7142,14 @@
       "native": {
         "status": 0,
         "bytes": 36,
-        "sha256": "ffd2817c2362a291a5181e507cd6a388168278ac36202bea680bbaa5ee186d8d",
-        "stdout": "b'1:pre\\n4:post\\n5:spacer\\n6:start\\n9:end\\n'"
+        "sha256": "ffd2817c2362a291a5181e507cd6a388168278ac36202bea680bbaa5ee186d8d"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 36,
+        "sha256": "ffd2817c2362a291a5181e507cd6a388168278ac36202bea680bbaa5ee186d8d"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -7280,17 +7159,14 @@
       "native": {
         "status": 0,
         "bytes": 18,
-        "sha256": "21bfe99b58960b84a74cf31ee3af9b0be676b0f44582a86142ac7babf62d3f5a",
-        "stdout": "b'1:a\\r\\n2:b\\r\\n4:a\\n5:b\\n'"
+        "sha256": "21bfe99b58960b84a74cf31ee3af9b0be676b0f44582a86142ac7babf62d3f5a"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 18,
+        "sha256": "21bfe99b58960b84a74cf31ee3af9b0be676b0f44582a86142ac7babf62d3f5a"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -7300,17 +7176,14 @@
       "native": {
         "status": 0,
         "bytes": 8,
-        "sha256": "b3c46fea8a3055d65ef0d6c7d1bb27bfcc587358be1ed7aeb49155a92b58382f",
-        "stdout": "b'3:order\\n'"
+        "sha256": "b3c46fea8a3055d65ef0d6c7d1bb27bfcc587358be1ed7aeb49155a92b58382f"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 8,
+        "sha256": "b3c46fea8a3055d65ef0d6c7d1bb27bfcc587358be1ed7aeb49155a92b58382f"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -7320,17 +7193,14 @@
       "native": {
         "status": 0,
         "bytes": 22,
-        "sha256": "e543a33873718d707da0824f044184461b3e173f8d6ec8737f7f75b6855e929f",
-        "stdout": "b'id=34:CAT;\\nid=52:DOG;\\n'"
+        "sha256": "e543a33873718d707da0824f044184461b3e173f8d6ec8737f7f75b6855e929f"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 22,
+        "sha256": "e543a33873718d707da0824f044184461b3e173f8d6ec8737f7f75b6855e929f"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -7340,17 +7210,14 @@
       "native": {
         "status": 0,
         "bytes": 20,
-        "sha256": "64b3ae96f0d0b1da4df0a50935508540eb3d6533995a6db0c492042762ecedf0",
-        "stdout": "b'1:1:a\\n2:1:b\\n2:5:dog\\n'"
+        "sha256": "64b3ae96f0d0b1da4df0a50935508540eb3d6533995a6db0c492042762ecedf0"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 20,
+        "sha256": "64b3ae96f0d0b1da4df0a50935508540eb3d6533995a6db0c492042762ecedf0"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -7394,17 +7261,14 @@
       "native": {
         "status": 0,
         "bytes": 6,
-        "sha256": "88b1bc007be010239f17b8664e447136f49a957a551f26a47b904ddff0275a9b",
-        "stdout": "b'2\\x00yes\\n'"
+        "sha256": "88b1bc007be010239f17b8664e447136f49a957a551f26a47b904ddff0275a9b"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 1\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 6,
+        "sha256": "88b1bc007be010239f17b8664e447136f49a957a551f26a47b904ddff0275a9b"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -7414,17 +7278,14 @@
       "native": {
         "status": 0,
         "bytes": 41,
-        "sha256": "4a5a7be30cce785a6a0915eb49470afdedb73ebc8a075e97cc534a05dfce8470",
-        "stdout": "b'1-one\\r\\n2:yes\\r\\n3-three\\r\\n___\\r\\n5-five\\n6:yes\\n'"
+        "sha256": "4a5a7be30cce785a6a0915eb49470afdedb73ebc8a075e97cc534a05dfce8470"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 2\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 41,
+        "sha256": "4a5a7be30cce785a6a0915eb49470afdedb73ebc8a075e97cc534a05dfce8470"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -7485,17 +7346,14 @@
       "native": {
         "status": 0,
         "bytes": 73,
-        "sha256": "460cc4f0819bc12b815fbc8e96edccf7b7537dac41d85e4b1edf12b7546c0bb2",
-        "stdout": "b'\\xc3\\xa9\\xc3\\xa9\\xc3\\xa9 [... omitted end of long line]\\nsho [... omitted end of long line]\\n'"
+        "sha256": "460cc4f0819bc12b815fbc8e96edccf7b7537dac41d85e4b1edf12b7546c0bb2"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 73,
+        "sha256": "460cc4f0819bc12b815fbc8e96edccf7b7537dac41d85e4b1edf12b7546c0bb2"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -7505,17 +7363,14 @@
       "native": {
         "status": 0,
         "bytes": 33,
-        "sha256": "4c98ececc2ef78bf0b5a09f013ef8ea156716f31b14c7b4cf66457f8089b599c",
-        "stdout": "b'123\\n[Omitted long matching line]\\n'"
+        "sha256": "4c98ececc2ef78bf0b5a09f013ef8ea156716f31b14c7b4cf66457f8089b599c"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 33,
+        "sha256": "4c98ececc2ef78bf0b5a09f013ef8ea156716f31b14c7b4cf66457f8089b599c"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -7525,17 +7380,14 @@
       "native": {
         "status": 0,
         "bytes": 11,
-        "sha256": "1ded5dbb458cf7acfd7abfe927c891f61963e10248c04225c1176d7b4ae1bff0",
-        "stdout": "b'x_3\\noil_12\\n'"
+        "sha256": "1ded5dbb458cf7acfd7abfe927c891f61963e10248c04225c1176d7b4ae1bff0"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 1\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 11,
+        "sha256": "1ded5dbb458cf7acfd7abfe927c891f61963e10248c04225c1176d7b4ae1bff0"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -7545,17 +7397,14 @@
       "native": {
         "status": 0,
         "bytes": 13,
-        "sha256": "0a2b47655663207a930feb4f5c3bae79581984629bb991dc1f436f71ab9d5783",
-        "stdout": "b'<::a><::b> c\\n'"
+        "sha256": "0a2b47655663207a930feb4f5c3bae79581984629bb991dc1f436f71ab9d5783"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 13,
+        "sha256": "0a2b47655663207a930feb4f5c3bae79581984629bb991dc1f436f71ab9d5783"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -7565,17 +7414,14 @@
       "native": {
         "status": 0,
         "bytes": 10,
-        "sha256": "5ee4f615fe7a2f5da6b81e07dbf99c6f2725205a33bfd9ff5ad02c10bba2e607",
-        "stdout": "b'-abc0 123\\n'"
+        "sha256": "5ee4f615fe7a2f5da6b81e07dbf99c6f2725205a33bfd9ff5ad02c10bba2e607"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 10,
+        "sha256": "5ee4f615fe7a2f5da6b81e07dbf99c6f2725205a33bfd9ff5ad02c10bba2e607"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -7585,17 +7431,14 @@
       "native": {
         "status": 0,
         "bytes": 8,
-        "sha256": "f9caf313c5b78a2bc1943cfc14eecfd1107c0da5dcd6d5545e0dfbc5e5d7f814",
-        "stdout": "b'prepost\\n'"
+        "sha256": "f9caf313c5b78a2bc1943cfc14eecfd1107c0da5dcd6d5545e0dfbc5e5d7f814"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 8,
+        "sha256": "f9caf313c5b78a2bc1943cfc14eecfd1107c0da5dcd6d5545e0dfbc5e5d7f814"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -7605,17 +7448,14 @@
       "native": {
         "status": 0,
         "bytes": 20,
-        "sha256": "8f0777d8ebbc752bde196144c53641ad0298ef88d3b72aa8a296f53afc2b94f3",
-        "stdout": "b'[a.b] $ aXb [a.b] $\\n'"
+        "sha256": "8f0777d8ebbc752bde196144c53641ad0298ef88d3b72aa8a296f53afc2b94f3"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 1\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 20,
+        "sha256": "8f0777d8ebbc752bde196144c53641ad0298ef88d3b72aa8a296f53afc2b94f3"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -7625,17 +7465,14 @@
       "native": {
         "status": 0,
         "bytes": 28,
-        "sha256": "d32128cc06a1ba3a2ec8b401c5b6c09e2913d5ca4c30e1cf040457610c649bab",
-        "stdout": "b'1:4:\\xf0\\x9f\\x8c\\x88\\n1:9:\\xf0\\x9f\\x8c\\x88\\n1:14:\\xf0\\x9f\\x8c\\x88\\n'"
+        "sha256": "d32128cc06a1ba3a2ec8b401c5b6c09e2913d5ca4c30e1cf040457610c649bab"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 1\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 28,
+        "sha256": "d32128cc06a1ba3a2ec8b401c5b6c09e2913d5ca4c30e1cf040457610c649bab"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -7645,17 +7482,14 @@
       "native": {
         "status": 0,
         "bytes": 15,
-        "sha256": "b572ad66837882dd88bcda8edb084cb3798b7b30af56ae4c039690aa9ba1464c",
-        "stdout": "b'1-note\\n2:ok:32\\n'"
+        "sha256": "b572ad66837882dd88bcda8edb084cb3798b7b30af56ae4c039690aa9ba1464c"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 1\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 15,
+        "sha256": "b572ad66837882dd88bcda8edb084cb3798b7b30af56ae4c039690aa9ba1464c"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -7665,17 +7499,14 @@
       "native": {
         "status": 0,
         "bytes": 12,
-        "sha256": "6d9e20eb248c91109053e9662cac839ab44c33bbe7603d9038b5101be1075c45",
-        "stdout": "b'<42:>\\n<:99>\\n'"
+        "sha256": "6d9e20eb248c91109053e9662cac839ab44c33bbe7603d9038b5101be1075c45"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 1\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 12,
+        "sha256": "6d9e20eb248c91109053e9662cac839ab44c33bbe7603d9038b5101be1075c45"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -7685,17 +7516,14 @@
       "native": {
         "status": 0,
         "bytes": 12,
-        "sha256": "7a23e423cf527278496b988356dbf68e1852df4b9b00cd5d27683d2d757fa3de",
-        "stdout": "b'cat\\ncat\\ncat\\n'"
+        "sha256": "7a23e423cf527278496b988356dbf68e1852df4b9b00cd5d27683d2d757fa3de"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: expected one literal at argument 4\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 12,
+        "sha256": "7a23e423cf527278496b988356dbf68e1852df4b9b00cd5d27683d2d757fa3de"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -7705,17 +7533,14 @@
       "native": {
         "status": 0,
         "bytes": 4,
-        "sha256": "33630021d13939e183c9516e777ac36ad6d1b939a7b5d3df61e9189bd99b2968",
-        "stdout": "b'!\\n!\\n'"
+        "sha256": "33630021d13939e183c9516e777ac36ad6d1b939a7b5d3df61e9189bd99b2968"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 1\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 4,
+        "sha256": "33630021d13939e183c9516e777ac36ad6d1b939a7b5d3df61e9189bd99b2968"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -7742,16 +7567,14 @@
       "native": {
         "status": 0,
         "bytes": 6,
-        "sha256": "e8f891b902660d0f6f4b771dcf2b7ea62f9eeed855affc30d22825460b29aab2",
-        "stdout": "b'lph\\nt\\n'"
+        "sha256": "e8f891b902660d0f6f4b771dcf2b7ea62f9eeed855affc30d22825460b29aab2"
       },
       "oil": {
-        "status": 1,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 6,
+        "sha256": "e8f891b902660d0f6f4b771dcf2b7ea62f9eeed855affc30d22825460b29aab2"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -7761,16 +7584,14 @@
       "native": {
         "status": 0,
         "bytes": 8,
-        "sha256": "736cf92299b0032028a23d3b766e0e6521b94d097035a60558a54887ab2861b1",
-        "stdout": "b'abc\\nghi\\n'"
+        "sha256": "736cf92299b0032028a23d3b766e0e6521b94d097035a60558a54887ab2861b1"
       },
       "oil": {
         "status": 0,
-        "bytes": 11,
-        "sha256": "e85cb206b9355ae11b76740c0f6936c903a89b7079faa3ec58a89d02ad5c7e4e",
-        "stdout": "b'abcde\\nfghi\\n'"
+        "bytes": 8,
+        "sha256": "736cf92299b0032028a23d3b766e0e6521b94d097035a60558a54887ab2861b1"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -7780,17 +7601,14 @@
       "native": {
         "status": 0,
         "bytes": 24,
-        "sha256": "760369c4ea5e821a757a85210750a2c61ad593a1a79a9c62aca4726b04602d4c",
-        "stdout": "b'\\xce\\xa9\\xce\\xbc\\xce\\xad\\xce\\xb3\\xce\\xb1\\n\\xce\\xba\\xcf\\x89\\xcc\\x81\\xce\\xb4\\xce\\xb9\\xce\\xbe\\n'"
+        "sha256": "760369c4ea5e821a757a85210750a2c61ad593a1a79a9c62aca4726b04602d4c"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: invalid or unsupported regular expression at argument 2\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 24,
+        "sha256": "760369c4ea5e821a757a85210750a2c61ad593a1a79a9c62aca4726b04602d4c"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -7800,17 +7618,14 @@
       "native": {
         "status": 0,
         "bytes": 13,
-        "sha256": "1715a5df88ef6d3e092d7e9dd066b416e39d95a124c87fa0c27130e87317ceee",
-        "stdout": "b'pqr\\n\\xe7\\x8c\\xab\\n\\xcf\\x80\\xcf\\x81\\n'"
+        "sha256": "1715a5df88ef6d3e092d7e9dd066b416e39d95a124c87fa0c27130e87317ceee"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: invalid or unsupported regular expression at argument 2\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 13,
+        "sha256": "1715a5df88ef6d3e092d7e9dd066b416e39d95a124c87fa0c27130e87317ceee"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -7820,16 +7635,14 @@
       "native": {
         "status": 0,
         "bytes": 19,
-        "sha256": "d8975806fe8a9d552b252d6da373fb1e648af4b7971c11c48c511b5dfa36b71f",
-        "stdout": "b'cafe\\xcc\\x81\\nC\\xc3\\xb4te\\n\\xef\\xbc\\x93\\xd9\\xa2\\n'"
+        "sha256": "d8975806fe8a9d552b252d6da373fb1e648af4b7971c11c48c511b5dfa36b71f"
       },
       "oil": {
         "status": 0,
-        "bytes": 10,
-        "sha256": "8761eea45667d30056fd935c375a23678702419cffbe18701100331f26b17ba9",
-        "stdout": "b'cafe\\nC\\nte\\n'"
+        "bytes": 19,
+        "sha256": "d8975806fe8a9d552b252d6da373fb1e648af4b7971c11c48c511b5dfa36b71f"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -7839,16 +7652,14 @@
       "native": {
         "status": 0,
         "bytes": 12,
-        "sha256": "709a1b8fcf3f8055f523c2cf23471c3905378e93322a788b73bad32ca187eefa",
-        "stdout": "b'\\xcf\\x82\\n\\xcf\\x83\\n\\xce\\xa3\\n\\xce\\xa3\\n'"
+        "sha256": "709a1b8fcf3f8055f523c2cf23471c3905378e93322a788b73bad32ca187eefa"
       },
       "oil": {
         "status": 0,
-        "bytes": 6,
-        "sha256": "452b937561154da3e4479078dd1b9e976f5fa24c0696617756251b781074c5de",
-        "stdout": "b'\\xce\\xa3\\n\\xce\\xa3\\n'"
+        "bytes": 12,
+        "sha256": "709a1b8fcf3f8055f523c2cf23471c3905378e93322a788b73bad32ca187eefa"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -7858,17 +7669,14 @@
       "native": {
         "status": 0,
         "bytes": 6,
-        "sha256": "624d3184156cacd02dce492b17081adbb6a374971224da4aa18ac8a4b3e10afb",
-        "stdout": "b'AB-32\\n'"
+        "sha256": "624d3184156cacd02dce492b17081adbb6a374971224da4aa18ac8a4b3e10afb"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 6,
+        "sha256": "624d3184156cacd02dce492b17081adbb6a374971224da4aa18ac8a4b3e10afb"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -7878,17 +7686,14 @@
       "native": {
         "status": 0,
         "bytes": 33,
-        "sha256": "cf1c2c6e684ef6b4cf30f566d265e2dddbcc613f4ae47005052834ba42e0753d",
-        "stdout": "b'secret=redacted;secret=redacted;\\n'"
+        "sha256": "cf1c2c6e684ef6b4cf30f566d265e2dddbcc613f4ae47005052834ba42e0753d"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 33,
+        "sha256": "cf1c2c6e684ef6b4cf30f566d265e2dddbcc613f4ae47005052834ba42e0753d"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -7898,17 +7703,14 @@
       "native": {
         "status": 0,
         "bytes": 9,
-        "sha256": "8206af590130802332e4b8b4b2dc23151d78c0513d800ccdda617d018af39160",
-        "stdout": "b'<p>A</p>\\n'"
+        "sha256": "8206af590130802332e4b8b4b2dc23151d78c0513d800ccdda617d018af39160"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 9,
+        "sha256": "8206af590130802332e4b8b4b2dc23151d78c0513d800ccdda617d018af39160"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -7918,17 +7720,14 @@
       "native": {
         "status": 0,
         "bytes": 5,
-        "sha256": "879425ea8568550fab8cc818d98941533eb734199c8cdd78d25b7050edf56acb",
-        "stdout": "b'item\\n'"
+        "sha256": "879425ea8568550fab8cc818d98941533eb734199c8cdd78d25b7050edf56acb"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 5,
+        "sha256": "879425ea8568550fab8cc818d98941533eb734199c8cdd78d25b7050edf56acb"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -7945,7 +7744,7 @@
         "status": 2,
         "bytes": 0,
         "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 0\\n'"
+        "stderr": "b'ogrep: invalid or unsupported regular expression at argument 3\\n'"
       },
       "result": "match"
     },
@@ -7998,12 +7797,11 @@
         "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
       },
       "oil": {
-        "status": 2,
+        "status": 1,
         "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 0\\n'"
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -8013,17 +7811,14 @@
       "native": {
         "status": 0,
         "bytes": 17,
-        "sha256": "e90328826b784a01212b726a2daf4a88cc8b8c5626638e64b56b6ef3f14f887b",
-        "stdout": "b'1:one\\n2:\\n3:three\\n'"
+        "sha256": "e90328826b784a01212b726a2daf4a88cc8b8c5626638e64b56b6ef3f14f887b"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 17,
+        "sha256": "e90328826b784a01212b726a2daf4a88cc8b8c5626638e64b56b6ef3f14f887b"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -8033,17 +7828,14 @@
       "native": {
         "status": 0,
         "bytes": 14,
-        "sha256": "9e22adb99d7a6c1607802590a69ccd17ff1dffc0e8e4ca2d26499f0ce59dafe4",
-        "stdout": "b' leading\\nlast\\n'"
+        "sha256": "9e22adb99d7a6c1607802590a69ccd17ff1dffc0e8e4ca2d26499f0ce59dafe4"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 1\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 14,
+        "sha256": "9e22adb99d7a6c1607802590a69ccd17ff1dffc0e8e4ca2d26499f0ce59dafe4"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -8053,17 +7845,14 @@
       "native": {
         "status": 0,
         "bytes": 11,
-        "sha256": "7c260bf898d605ae5ec7b67ebf832d23186917c572868b2f362931246cd53272",
-        "stdout": "b'1:abc\\n1:35\\n'"
+        "sha256": "7c260bf898d605ae5ec7b67ebf832d23186917c572868b2f362931246cd53272"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 11,
+        "sha256": "7c260bf898d605ae5ec7b67ebf832d23186917c572868b2f362931246cd53272"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -8080,7 +7869,7 @@
         "status": 2,
         "bytes": 0,
         "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 2\\n'"
+        "stderr": "b'ogrep: invalid or unsupported regular expression at argument 4\\n'"
       },
       "result": "match"
     },
@@ -8249,16 +8038,14 @@
       "native": {
         "status": 0,
         "bytes": 12,
-        "sha256": "ae7254bbb9328233222502730bb68a9b843fb82944075d64f0673c4302fc8295",
-        "stdout": "b'work/source\\n'"
+        "sha256": "ae7254bbb9328233222502730bb68a9b843fb82944075d64f0673c4302fc8295"
       },
       "oil": {
         "status": 0,
-        "bytes": 27,
-        "sha256": "5a655727118b06ebe65bb08ca3763adc2fb9d8afcb3152c64a61b78a5715982b",
-        "stdout": "b'work/cache.obj\\nwork/source\\n'"
+        "bytes": 12,
+        "sha256": "ae7254bbb9328233222502730bb68a9b843fb82944075d64f0673c4302fc8295"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -8285,17 +8072,14 @@
       "native": {
         "status": 0,
         "bytes": 11,
-        "sha256": "d0fa0d5e9709619e3ce4e75bf345110c0f0237b64acf72e97e72b6e6903e384c",
-        "stdout": "b'src/manual\\n'"
+        "sha256": "d0fa0d5e9709619e3ce4e75bf345110c0f0237b64acf72e97e72b6e6903e384c"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 1\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 11,
+        "sha256": "d0fa0d5e9709619e3ce4e75bf345110c0f0237b64acf72e97e72b6e6903e384c"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -8322,17 +8106,14 @@
       "native": {
         "status": 0,
         "bytes": 12,
-        "sha256": "08de9683538127b25ac0cf4ffca9f141c6b228444fce59e1254761baba6e76ae",
-        "stdout": "b'src/MAIN.RS\\n'"
+        "sha256": "08de9683538127b25ac0cf4ffca9f141c6b228444fce59e1254761baba6e76ae"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 1\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 12,
+        "sha256": "08de9683538127b25ac0cf4ffca9f141c6b228444fce59e1254761baba6e76ae"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -8359,17 +8140,14 @@
       "native": {
         "status": 0,
         "bytes": 19,
-        "sha256": "a63d344f437237734e7dc4161b7a45115e1e9a33f7618b60c7c37cb7aabcdcac",
-        "stdout": "b'dir|a|b.txt:1:find\\n'"
+        "sha256": "a63d344f437237734e7dc4161b7a45115e1e9a33f7618b60c7c37cb7aabcdcac"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 19,
+        "sha256": "a63d344f437237734e7dc4161b7a45115e1e9a33f7618b60c7c37cb7aabcdcac"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -8396,17 +8174,14 @@
       "native": {
         "status": 0,
         "bytes": 22,
-        "sha256": "452876e88af551fad6d02182c8de447198ea0fcef3d0e30526b4c0b90e5bdcb0",
-        "stdout": "b'pkg/one.rs\\npkg/two.py\\n'"
+        "sha256": "452876e88af551fad6d02182c8de447198ea0fcef3d0e30526b4c0b90e5bdcb0"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 2\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 22,
+        "sha256": "452876e88af551fad6d02182c8de447198ea0fcef3d0e30526b4c0b90e5bdcb0"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -8416,17 +8191,14 @@
       "native": {
         "status": 0,
         "bytes": 12,
-        "sha256": "e8a75d75fd6a916e897d4603455ab1774f059843200ccce5bb33c8499ad9ab3e",
-        "stdout": "b'pkg/two.oil\\n'"
+        "sha256": "e8a75d75fd6a916e897d4603455ab1774f059843200ccce5bb33c8499ad9ab3e"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 1\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 12,
+        "sha256": "e8a75d75fd6a916e897d4603455ab1774f059843200ccce5bb33c8499ad9ab3e"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -8442,8 +8214,7 @@
       "oil": {
         "status": 2,
         "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 1\\n'"
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
       },
       "result": "match"
     },
@@ -8455,17 +8226,14 @@
       "native": {
         "status": 0,
         "bytes": 38,
-        "sha256": "c3faabe9006c816437fa68be41169ea3ff4149d11a411e5d4fd4602956584f2c",
-        "stdout": "b'src/folder:value\\nsrc/readme.txt:value\\n'"
+        "sha256": "c3faabe9006c816437fa68be41169ea3ff4149d11a411e5d4fd4602956584f2c"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 1\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 38,
+        "sha256": "c3faabe9006c816437fa68be41169ea3ff4149d11a411e5d4fd4602956584f2c"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-edge",
@@ -8628,17 +8396,14 @@
       "native": {
         "status": 0,
         "bytes": 64,
-        "sha256": "6d5ee801ac5bafdd499b565cceb9da7e2437d19c37d131620efaa391e244f773",
-        "stdout": "b'c\\n1:hit three\\n2-last\\n\\na\\n1:hit one\\n2-after\\n--\\n4-before\\n5:hit two\\n'"
+        "sha256": "6d5ee801ac5bafdd499b565cceb9da7e2437d19c37d131620efaa391e244f773"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 64,
+        "sha256": "6d5ee801ac5bafdd499b565cceb9da7e2437d19c37d131620efaa391e244f773"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-files",
@@ -8648,17 +8413,14 @@
       "native": {
         "status": 0,
         "bytes": 17,
-        "sha256": "72181f1ec3ce41a707185bf865c979662437f761e3d60141df74c04b6f56846d",
-        "stdout": "b'start up\\nthe end\\n'"
+        "sha256": "72181f1ec3ce41a707185bf865c979662437f761e3d60141df74c04b6f56846d"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 17,
+        "sha256": "72181f1ec3ce41a707185bf865c979662437f761e3d60141df74c04b6f56846d"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-files",
@@ -8821,17 +8583,14 @@
       "native": {
         "status": 0,
         "bytes": 56,
-        "sha256": "8c363a564583884a54e8bc25ea6791a0b58400d04781f0219317deebd1d15b69",
-        "stdout": "b'src/keep.old:word restored\\nsrc/sub/tmp/show:word deeper\\n'"
+        "sha256": "8c363a564583884a54e8bc25ea6791a0b58400d04781f0219317deebd1d15b69"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 56,
+        "sha256": "8c363a564583884a54e8bc25ea6791a0b58400d04781f0219317deebd1d15b69"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-files",
@@ -8892,17 +8651,14 @@
       "native": {
         "status": 0,
         "bytes": 38,
-        "sha256": "62ae8f230cb10119afa8bb0a0fab5b7d515c6e34921e0a562bfdbc995f9e0441",
-        "stdout": "b'crate/tests/check.rs\\ncrate/src/lib.rs\\n'"
+        "sha256": "62ae8f230cb10119afa8bb0a0fab5b7d515c6e34921e0a562bfdbc995f9e0441"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 1\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 38,
+        "sha256": "62ae8f230cb10119afa8bb0a0fab5b7d515c6e34921e0a562bfdbc995f9e0441"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-files",
@@ -9154,16 +8910,14 @@
       "native": {
         "status": 0,
         "bytes": 11,
-        "sha256": "329da882a1be59b41922510f65a6640deb5da2474d606d9bb4519b51990cde0b",
-        "stdout": "b'why\\nrhythm\\n'"
+        "sha256": "329da882a1be59b41922510f65a6640deb5da2474d606d9bb4519b51990cde0b"
       },
       "oil": {
-        "status": 1,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 11,
+        "sha256": "329da882a1be59b41922510f65a6640deb5da2474d606d9bb4519b51990cde0b"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-match",
@@ -9262,17 +9016,14 @@
       "native": {
         "status": 0,
         "bytes": 6,
-        "sha256": "c340e2c8ee5f8b2acc2d7203c298281dce01d048556e2c085dc7cc9f01740f38",
-        "stdout": "b'id=42\\n'"
+        "sha256": "c340e2c8ee5f8b2acc2d7203c298281dce01d048556e2c085dc7cc9f01740f38"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 6,
+        "sha256": "c340e2c8ee5f8b2acc2d7203c298281dce01d048556e2c085dc7cc9f01740f38"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-match",
@@ -9282,17 +9033,14 @@
       "native": {
         "status": 0,
         "bytes": 12,
-        "sha256": "d884b3c738dd5b6829cd68a25e92dea1ce8963e2358c332a871838ae3fe0e205",
-        "stdout": "b'one:one\\n2:2\\n'"
+        "sha256": "d884b3c738dd5b6829cd68a25e92dea1ce8963e2358c332a871838ae3fe0e205"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 12,
+        "sha256": "d884b3c738dd5b6829cd68a25e92dea1ce8963e2358c332a871838ae3fe0e205"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-match",
@@ -9336,17 +9084,14 @@
       "native": {
         "status": 0,
         "bytes": 14,
-        "sha256": "f3dc4738057c5350cebd26a2730eed9286753ef6cf7966d787a97af401477cfc",
-        "stdout": "b'\\xce\\x91\\xce\\xb8\\xce\\xae\\xce\\xbd\\xce\\xb1\\n\\xce\\xa9\\n'"
+        "sha256": "f3dc4738057c5350cebd26a2730eed9286753ef6cf7966d787a97af401477cfc"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: invalid or unsupported regular expression at argument 1\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 14,
+        "sha256": "f3dc4738057c5350cebd26a2730eed9286753ef6cf7966d787a97af401477cfc"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-match",
@@ -9356,16 +9101,14 @@
       "native": {
         "status": 0,
         "bytes": 20,
-        "sha256": "80ebc4ea816c769e0e069fa0bcadb2a7b12752594009df110ed898e1524f65d0",
-        "stdout": "b'42\\n\\xd9\\xa3\\xd9\\xa4\\n\\xef\\xbc\\x99\\xef\\xbc\\x97\\n1\\xe0\\xa5\\xa8\\n'"
+        "sha256": "80ebc4ea816c769e0e069fa0bcadb2a7b12752594009df110ed898e1524f65d0"
       },
       "oil": {
         "status": 0,
-        "bytes": 3,
-        "sha256": "084c799cd551dd1d8d5c5f9a5d593b2e931f5e36122ee5c793c1d08a19839cc0",
-        "stdout": "b'42\\n'"
+        "bytes": 20,
+        "sha256": "80ebc4ea816c769e0e069fa0bcadb2a7b12752594009df110ed898e1524f65d0"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-match",
@@ -9375,16 +9118,14 @@
       "native": {
         "status": 0,
         "bytes": 23,
-        "sha256": "539cb4646b4625a713917c6b0c5d194fffef4391d11b32e9f2cc4f0f57576c52",
-        "stdout": "b'oil_2\\ncaf\\xc3\\xa9\\ncafe\\xcc\\x81\\n\\xe6\\xb2\\xb9\\n'"
+        "sha256": "539cb4646b4625a713917c6b0c5d194fffef4391d11b32e9f2cc4f0f57576c52"
       },
       "oil": {
         "status": 0,
-        "bytes": 6,
-        "sha256": "c3634ff7b77629e00001132d75aa834ea6611ee51339d7f63f21d407c082d631",
-        "stdout": "b'oil_2\\n'"
+        "bytes": 23,
+        "sha256": "539cb4646b4625a713917c6b0c5d194fffef4391d11b32e9f2cc4f0f57576c52"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-match",
@@ -9411,16 +9152,14 @@
       "native": {
         "status": 0,
         "bytes": 13,
-        "sha256": "ef02ab91c1c42e6ef3e0d6f4e279dcf5ea2ed8bce1f1561ea8ef817846dfe2e2",
-        "stdout": "b'cat\\n\\xe7\\x8c\\xab cat!\\n'"
+        "sha256": "ef02ab91c1c42e6ef3e0d6f4e279dcf5ea2ed8bce1f1561ea8ef817846dfe2e2"
       },
       "oil": {
         "status": 0,
-        "bytes": 41,
-        "sha256": "6e9e8a142c0c3e522a4658d3c96d3bbc523806cef889dac45b845816cfa2563e",
-        "stdout": "b'cat\\n\\xe7\\x8c\\xabcat\\ncat\\xc3\\xa9\\n\\xc3\\xa9cat\\xe7\\x8c\\xab\\n\\xe7\\x8c\\xab cat!\\ncat\\xcc\\x81\\n'"
+        "bytes": 13,
+        "sha256": "ef02ab91c1c42e6ef3e0d6f4e279dcf5ea2ed8bce1f1561ea8ef817846dfe2e2"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-match",
@@ -9498,16 +9237,14 @@
       "native": {
         "status": 0,
         "bytes": 20,
-        "sha256": "891fe3fe8472f42c28ea1dc08d6da90c7ae32b982cb3c8fac5c32af7da8865be",
-        "stdout": "b'\\xce\\x9f\\xce\\xa3\\n\\xce\\xbf\\xcf\\x83\\n\\xce\\xbf\\xcf\\x82\\n\\xce\\x9f\\xcf\\x82\\n'"
+        "sha256": "891fe3fe8472f42c28ea1dc08d6da90c7ae32b982cb3c8fac5c32af7da8865be"
       },
       "oil": {
         "status": 0,
-        "bytes": 5,
-        "sha256": "4285af69eb8be54d0b53c6bb017ce5a3623f4353045340c8e60903bae0b8c5d5",
-        "stdout": "b'\\xce\\xbf\\xcf\\x82\\n'"
+        "bytes": 20,
+        "sha256": "891fe3fe8472f42c28ea1dc08d6da90c7ae32b982cb3c8fac5c32af7da8865be"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-match",
@@ -9517,16 +9254,14 @@
       "native": {
         "status": 0,
         "bytes": 17,
-        "sha256": "969f4ebacf54f71c47b6e0a7538dd1bf637620730d16ee8865f5495afd066e0e",
-        "stdout": "b'Stra\\xc3\\x9fe\\nSTRA\\xe1\\xba\\x9eE\\n'"
+        "sha256": "969f4ebacf54f71c47b6e0a7538dd1bf637620730d16ee8865f5495afd066e0e"
       },
       "oil": {
         "status": 0,
-        "bytes": 8,
-        "sha256": "ec05e2ce712b0c64e8769d0c7e7336177523852e30d4561cf6b283e8d7de8dd8",
-        "stdout": "b'Stra\\xc3\\x9fe\\n'"
+        "bytes": 17,
+        "sha256": "969f4ebacf54f71c47b6e0a7538dd1bf637620730d16ee8865f5495afd066e0e"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-match",
@@ -9553,16 +9288,14 @@
       "native": {
         "status": 0,
         "bytes": 8,
-        "sha256": "f1ff24be34ca23f56e2be7cb08764491b8ed551bfa1c507b60e28e2f1d84c7a5",
-        "stdout": "b'k\\nK\\n\\xe2\\x84\\xaa\\n'"
+        "sha256": "f1ff24be34ca23f56e2be7cb08764491b8ed551bfa1c507b60e28e2f1d84c7a5"
       },
       "oil": {
         "status": 0,
-        "bytes": 4,
-        "sha256": "53a8cc8c1e5fba1365c13e557e03ffc4b6fd5a2a7315276d29d77042fa2adce1",
-        "stdout": "b'k\\nK\\n'"
+        "bytes": 8,
+        "sha256": "f1ff24be34ca23f56e2be7cb08764491b8ed551bfa1c507b60e28e2f1d84c7a5"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-match",
@@ -9572,17 +9305,14 @@
       "native": {
         "status": 0,
         "bytes": 23,
-        "sha256": "29004d9877764f91a95bb775da9c1d32271c301b28ccdb758c5520c45e32c16c",
-        "stdout": "b'ababa\\nba\\naba aba\\nababa\\n'"
+        "sha256": "29004d9877764f91a95bb775da9c1d32271c301b28ccdb758c5520c45e32c16c"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: expected one literal at argument 3\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 23,
+        "sha256": "29004d9877764f91a95bb775da9c1d32271c301b28ccdb758c5520c45e32c16c"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-match",
@@ -9592,17 +9322,14 @@
       "native": {
         "status": 0,
         "bytes": 34,
-        "sha256": "4ee37bf7de6d4c2e8e1d1babefbb57842cb04207e89803b9e63d012a94c82895",
-        "stdout": "b'open file\\nfile closed\\nopen closed\\n'"
+        "sha256": "4ee37bf7de6d4c2e8e1d1babefbb57842cb04207e89803b9e63d012a94c82895"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: expected one literal at argument 1\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 34,
+        "sha256": "4ee37bf7de6d4c2e8e1d1babefbb57842cb04207e89803b9e63d012a94c82895"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-match",
@@ -9612,17 +9339,14 @@
       "native": {
         "status": 0,
         "bytes": 19,
-        "sha256": "47e1b8d703a054fb340653c25efe551e98f0ca4163e3cb418d0bc2520c731f7c",
-        "stdout": "b'needle\\n\\nother\\nlast\\n'"
+        "sha256": "47e1b8d703a054fb340653c25efe551e98f0ca4163e3cb418d0bc2520c731f7c"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: expected one literal at argument 3\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 19,
+        "sha256": "47e1b8d703a054fb340653c25efe551e98f0ca4163e3cb418d0bc2520c731f7c"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-match",
@@ -9639,7 +9363,7 @@
         "status": 2,
         "bytes": 0,
         "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: expected one literal at argument 3\\n'"
+        "stderr": "b'ogrep: invalid or unsupported regular expression at argument 4\\n'"
       },
       "result": "match"
     },
@@ -9651,17 +9375,14 @@
       "native": {
         "status": 0,
         "bytes": 22,
-        "sha256": "f72b2019ae4a129189594b1dba4631f622e0acca8e914f4959e5a589e535b7f3",
-        "stdout": "b'--help\\n[x]\\n--help [x]\\n'"
+        "sha256": "f72b2019ae4a129189594b1dba4631f622e0acca8e914f4959e5a589e535b7f3"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: expected one literal at argument 4\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 22,
+        "sha256": "f72b2019ae4a129189594b1dba4631f622e0acca8e914f4959e5a589e535b7f3"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-match",
@@ -9688,17 +9409,14 @@
       "native": {
         "status": 0,
         "bytes": 9,
-        "sha256": "f9be33787ea4d36a258ea2449359b4155ac7601f4a163bc0c70dafbc4d18a0bd",
-        "stdout": "b'rust\\nOil\\n'"
+        "sha256": "f9be33787ea4d36a258ea2449359b4155ac7601f4a163bc0c70dafbc4d18a0bd"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: expected one literal at argument 4\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 9,
+        "sha256": "f9be33787ea4d36a258ea2449359b4155ac7601f4a163bc0c70dafbc4d18a0bd"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-match",
@@ -9725,16 +9443,14 @@
       "native": {
         "status": 0,
         "bytes": 18,
-        "sha256": "7189074583f9549dcd7100272e781980003675c90c79d8245fb5fbf0aece941d",
-        "stdout": "b'ITEM!\\nItemx\\nitem-\\n'"
+        "sha256": "7189074583f9549dcd7100272e781980003675c90c79d8245fb5fbf0aece941d"
       },
       "oil": {
         "status": 0,
-        "bytes": 6,
-        "sha256": "a6079ec3c44bfdefdcdbb04dd9d0eecca1b30f99280a6c4feb9f6abfc4504179",
-        "stdout": "b'item-\\n'"
+        "bytes": 18,
+        "sha256": "7189074583f9549dcd7100272e781980003675c90c79d8245fb5fbf0aece941d"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-match",
@@ -9744,16 +9460,14 @@
       "native": {
         "status": 0,
         "bytes": 18,
-        "sha256": "677c7f24264bc50f045337ac91590ea19a8782a18f25633f2bcdb2a0a931de94",
-        "stdout": "b'NAME=\\nname=\\nName=\\n'"
+        "sha256": "677c7f24264bc50f045337ac91590ea19a8782a18f25633f2bcdb2a0a931de94"
       },
       "oil": {
         "status": 0,
-        "bytes": 6,
-        "sha256": "1ede277c9b6d0fab80857f4c10d69a156abfd6c7d058fcad71e2274f5d1fb333",
-        "stdout": "b'name=\\n'"
+        "bytes": 18,
+        "sha256": "677c7f24264bc50f045337ac91590ea19a8782a18f25633f2bcdb2a0a931de94"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-match",
@@ -10086,17 +9800,14 @@
       "native": {
         "status": 0,
         "bytes": 71,
-        "sha256": "385fafd2588ddf7f8b8e5240ebc869b22a23f6d75b5293d0cc1188d66b8e6ed7",
-        "stdout": "b'<stdin>:1:3:  TODO: FIXME\\n<stdin>:1:9:  TODO: FIXME\\n<stdin>:3:3:# TODO\\n'"
+        "sha256": "385fafd2588ddf7f8b8e5240ebc869b22a23f6d75b5293d0cc1188d66b8e6ed7"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 71,
+        "sha256": "385fafd2588ddf7f8b8e5240ebc869b22a23f6d75b5293d0cc1188d66b8e6ed7"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-output",
@@ -10106,17 +9817,14 @@
       "native": {
         "status": 0,
         "bytes": 30,
-        "sha256": "1778babf215d67d151b7c889569a393add155ae85a530feb38fcc2490b5a814b",
-        "stdout": "b'<stdin>\\n2:fail one\\n4:fail two\\n'"
+        "sha256": "1778babf215d67d151b7c889569a393add155ae85a530feb38fcc2490b5a814b"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 1\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 30,
+        "sha256": "1778babf215d67d151b7c889569a393add155ae85a530feb38fcc2490b5a814b"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-output",
@@ -10126,17 +9834,14 @@
       "native": {
         "status": 0,
         "bytes": 36,
-        "sha256": "45c56db22121e2c8414b5e2eaabec7ccf9b45178a812161fce8c2c8fe3b6120d",
-        "stdout": "b'<stdin>\\t2\\t3\\t  id=7\\n<stdin>\\t3\\t1\\tid=9\\n'"
+        "sha256": "45c56db22121e2c8414b5e2eaabec7ccf9b45178a812161fce8c2c8fe3b6120d"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 3\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 36,
+        "sha256": "45c56db22121e2c8414b5e2eaabec7ccf9b45178a812161fce8c2c8fe3b6120d"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-output",
@@ -10163,17 +9868,14 @@
       "native": {
         "status": 0,
         "bytes": 93,
-        "sha256": "53fb6de70d1e217e640c4f51c5952b60143cc54b9a79bc046e06205dca24c28c",
-        "stdout": "b'1:id=1\\n2:id=2 and  [... omitted end of long line]\\n3:prefix to [... omitted end of long line]\\n'"
+        "sha256": "53fb6de70d1e217e640c4f51c5952b60143cc54b9a79bc046e06205dca24c28c"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 1\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 93,
+        "sha256": "53fb6de70d1e217e640c4f51c5952b60143cc54b9a79bc046e06205dca24c28c"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-output",
@@ -10183,17 +9885,14 @@
       "native": {
         "status": 0,
         "bytes": 35,
-        "sha256": "75afd1723994709f554fe7f6ce23ebed1941d04f48ee06b48507d7719dea49eb",
-        "stdout": "b'by Lovelace, Ada and Turing, Alan.\\n'"
+        "sha256": "75afd1723994709f554fe7f6ce23ebed1941d04f48ee06b48507d7719dea49eb"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 35,
+        "sha256": "75afd1723994709f554fe7f6ce23ebed1941d04f48ee06b48507d7719dea49eb"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-output",
@@ -10203,17 +9902,14 @@
       "native": {
         "status": 0,
         "bytes": 21,
-        "sha256": "08e8b3e80a866e2246ea89efe023e24ff86263f4a67a3aeb4ff4326c82a6e429",
-        "stdout": "b'from $5USD to $12USD\\n'"
+        "sha256": "08e8b3e80a866e2246ea89efe023e24ff86263f4a67a3aeb4ff4326c82a6e429"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 21,
+        "sha256": "08e8b3e80a866e2246ea89efe023e24ff86263f4a67a3aeb4ff4326c82a6e429"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-output",
@@ -10223,17 +9919,14 @@
       "native": {
         "status": 0,
         "bytes": 29,
-        "sha256": "0d351fba5dca1ac099eb3030de70f8d442446b63787e23b7ab8913510450286f",
-        "stdout": "b'size=<12>\\ndebug=<>\\nlimit=<0>\\n'"
+        "sha256": "0d351fba5dca1ac099eb3030de70f8d442446b63787e23b7ab8913510450286f"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 1\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 29,
+        "sha256": "0d351fba5dca1ac099eb3030de70f8d442446b63787e23b7ab8913510450286f"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-output",
@@ -10243,17 +9936,14 @@
       "native": {
         "status": 0,
         "bytes": 45,
-        "sha256": "82743304a865fa4d79b92dd6e3f790505684ea8188e1f6cf67148ff618b564ed",
-        "stdout": "b'1:1:0:[xx]\\n1:6:5:[x]\\n3:3:12:[xxx]\\n3:9:18:[x]\\n'"
+        "sha256": "82743304a865fa4d79b92dd6e3f790505684ea8188e1f6cf67148ff618b564ed"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 3\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 45,
+        "sha256": "82743304a865fa4d79b92dd6e3f790505684ea8188e1f6cf67148ff618b564ed"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-output",
@@ -10263,17 +9953,14 @@
       "native": {
         "status": 0,
         "bytes": 22,
-        "sha256": "1faa79783f164776b873af541fde8bc7ae81a48aaf9e0cabe2c7ef9a9c060335",
-        "stdout": "b'1:|first|\\n2:|\\n3:|last\\n'"
+        "sha256": "1faa79783f164776b873af541fde8bc7ae81a48aaf9e0cabe2c7ef9a9c060335"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 1\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 22,
+        "sha256": "1faa79783f164776b873af541fde8bc7ae81a48aaf9e0cabe2c7ef9a9c060335"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-output",
@@ -10300,17 +9987,14 @@
       "native": {
         "status": 0,
         "bytes": 61,
-        "sha256": "69217a4d4674e749dbd3064b2d78a83d77fb9f5ead18b2cbcec9ecfedb3ad892",
-        "stdout": "b'1 > ERR first\\n2 | after\\n...\\n4 | before\\n5 | near\\n6 > ERR last\\n'"
+        "sha256": "69217a4d4674e749dbd3064b2d78a83d77fb9f5ead18b2cbcec9ecfedb3ad892"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 5\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 61,
+        "sha256": "69217a4d4674e749dbd3064b2d78a83d77fb9f5ead18b2cbcec9ecfedb3ad892"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-output",
@@ -10354,17 +10038,14 @@
       "native": {
         "status": 0,
         "bytes": 38,
-        "sha256": "e19de9e496940dc9485e98da3160d4da8863091aca1f196de87301d91bed2552",
-        "stdout": "b'1-start\\n2:secret=*** user=jo\\n3-\\n4-end\\n'"
+        "sha256": "e19de9e496940dc9485e98da3160d4da8863091aca1f196de87301d91bed2552"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 2\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 38,
+        "sha256": "e19de9e496940dc9485e98da3160d4da8863091aca1f196de87301d91bed2552"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-output",
@@ -10391,17 +10072,14 @@
       "native": {
         "status": 0,
         "bytes": 20,
-        "sha256": "c5a5c6c5b912aa5aa67a4390e6347416ecf524f5fcb500a10271d08c0dd37655",
-        "stdout": "b'2:10:BEGIN\\n4:10:end\\n'"
+        "sha256": "c5a5c6c5b912aa5aa67a4390e6347416ecf524f5fcb500a10271d08c0dd37655"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'ogrep: unsupported option at argument 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 20,
+        "sha256": "c5a5c6c5b912aa5aa67a4390e6347416ecf524f5fcb500a10271d08c0dd37655"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ogrep-output",
@@ -10496,16 +10174,14 @@
       "native": {
         "status": 0,
         "bytes": 41,
-        "sha256": "b6104666441723831904897080b41288550cbf5e4ad9b34f0811207712def67f",
-        "stdout": "b'{\"net\":{\"port\":80,\"tls\":true},\"tags\":[]}\\n'"
+        "sha256": "b6104666441723831904897080b41288550cbf5e4ad9b34f0811207712def67f"
       },
       "oil": {
-        "status": 5,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 41,
+        "sha256": "b6104666441723831904897080b41288550cbf5e4ad9b34f0811207712def67f"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-edge",
@@ -10515,16 +10191,14 @@
       "native": {
         "status": 0,
         "bytes": 41,
-        "sha256": "864e01a8626b50e5c119a01ef0bc6be430ae97030b2f7f63bcf7c7b13610a4cc",
-        "stdout": "b'{\"rows\":[0,2,4],\"meta\":{\"name\":\"phase\"}}\\n'"
+        "sha256": "864e01a8626b50e5c119a01ef0bc6be430ae97030b2f7f63bcf7c7b13610a4cc"
       },
       "oil": {
-        "status": 5,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 41,
+        "sha256": "864e01a8626b50e5c119a01ef0bc6be430ae97030b2f7f63bcf7c7b13610a4cc"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-edge",
@@ -10534,16 +10208,14 @@
       "native": {
         "status": 0,
         "bytes": 50,
-        "sha256": "1c7b3bd8a0499d10e02a1828b85301da571967ef99731bd75e03b4ae81f63a41",
-        "stdout": "b'{\"id\":8,\"state\":\"queued\"}\\n{\"id\":8,\"state\":\"done\"}\\n'"
+        "sha256": "1c7b3bd8a0499d10e02a1828b85301da571967ef99731bd75e03b4ae81f63a41"
       },
       "oil": {
-        "status": 5,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 50,
+        "sha256": "1c7b3bd8a0499d10e02a1828b85301da571967ef99731bd75e03b4ae81f63a41"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-edge",
@@ -10553,16 +10225,14 @@
       "native": {
         "status": 0,
         "bytes": 28,
-        "sha256": "71cf72f8161d7e35ed65627677215b5d3fb59e03724c8afcd37ea2ad567cd77d",
-        "stdout": "b'{\"low\":2,\"high\":4,\"same\":4}\\n'"
+        "sha256": "71cf72f8161d7e35ed65627677215b5d3fb59e03724c8afcd37ea2ad567cd77d"
       },
       "oil": {
-        "status": 5,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 28,
+        "sha256": "71cf72f8161d7e35ed65627677215b5d3fb59e03724c8afcd37ea2ad567cd77d"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-edge",
@@ -10572,17 +10242,14 @@
       "native": {
         "status": 0,
         "bytes": 12,
-        "sha256": "f3dbcff2056a4e5c6ea75de375633eee5eedf2573da5ec448888349b281370ef",
-        "stdout": "b'\"jim\"\\n\"sam\"\\n'"
+        "sha256": "f3dbcff2056a4e5c6ea75de375633eee5eedf2573da5ec448888349b281370ef"
       },
       "oil": {
-        "status": 3,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'J702 invalid filter near token 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 12,
+        "sha256": "f3dbcff2056a4e5c6ea75de375633eee5eedf2573da5ec448888349b281370ef"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-edge",
@@ -10592,17 +10259,14 @@
       "native": {
         "status": 0,
         "bytes": 17,
-        "sha256": "fc6c4c9e250fc7ef3a92b89d98f5c9382dffe0f3eb2c0f1c36a61359df799d61",
-        "stdout": "b'[[20,3],[90,10]]\\n'"
+        "sha256": "fc6c4c9e250fc7ef3a92b89d98f5c9382dffe0f3eb2c0f1c36a61359df799d61"
       },
       "oil": {
-        "status": 3,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'J702 invalid filter near token 10\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 17,
+        "sha256": "fc6c4c9e250fc7ef3a92b89d98f5c9382dffe0f3eb2c0f1c36a61359df799d61"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-edge",
@@ -10612,17 +10276,14 @@
       "native": {
         "status": 0,
         "bytes": 10,
-        "sha256": "eb394fd4559b1d9c383f4359667a508a615b82a74e1b160fce539f86ae0842e8",
-        "stdout": "b'[\"a\",\"b\"]\\n'"
+        "sha256": "eb394fd4559b1d9c383f4359667a508a615b82a74e1b160fce539f86ae0842e8"
       },
       "oil": {
-        "status": 3,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'J702 invalid filter near token 13\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 10,
+        "sha256": "eb394fd4559b1d9c383f4359667a508a615b82a74e1b160fce539f86ae0842e8"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-edge",
@@ -10683,16 +10344,14 @@
       "native": {
         "status": 0,
         "bytes": 25,
-        "sha256": "b932200ca6de52f07b647e67ea7536e03e5298a2430c3c66602a4d3c71ce07c6",
-        "stdout": "b'[2,5,10,11,30]\\n[2,10,11]\\n'"
+        "sha256": "b932200ca6de52f07b647e67ea7536e03e5298a2430c3c66602a4d3c71ce07c6"
       },
       "oil": {
         "status": 0,
-        "bytes": 10,
-        "sha256": "5c1a9c81a2a434257e97365f7560dc5fae0aa1cbd659d096ec1b9129866b7544",
-        "stdout": "b'[2,10,11]\\n'"
+        "bytes": 25,
+        "sha256": "b932200ca6de52f07b647e67ea7536e03e5298a2430c3c66602a4d3c71ce07c6"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-edge",
@@ -10702,16 +10361,14 @@
       "native": {
         "status": 0,
         "bytes": 37,
-        "sha256": "5427fbf255f481b99a555cc8e8e4ff972306f8d8e88618b79cc6f93907417a16",
-        "stdout": "b'[[1,\"a\"],[1,\"b\"],[2,\"a\"],[2,\"b\"]]\\n[]\\n'"
+        "sha256": "5427fbf255f481b99a555cc8e8e4ff972306f8d8e88618b79cc6f93907417a16"
       },
       "oil": {
-        "status": 5,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 37,
+        "sha256": "5427fbf255f481b99a555cc8e8e4ff972306f8d8e88618b79cc6f93907417a16"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-edge",
@@ -10738,17 +10395,14 @@
       "native": {
         "status": 0,
         "bytes": 54,
-        "sha256": "28c2ca8d266bd9054ae4eb29d1d55966a43c82092b589d4263635145b3d0f24d",
-        "stdout": "b'[{\"order\":1,\"buyer\":\"Sara\"},{\"order\":2,\"buyer\":null}]\\n'"
+        "sha256": "28c2ca8d266bd9054ae4eb29d1d55966a43c82092b589d4263635145b3d0f24d"
       },
       "oil": {
-        "status": 3,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'J702 invalid filter near token 19\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 54,
+        "sha256": "28c2ca8d266bd9054ae4eb29d1d55966a43c82092b589d4263635145b3d0f24d"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-edge",
@@ -10809,16 +10463,14 @@
       "native": {
         "status": 0,
         "bytes": 28,
-        "sha256": "d3717b82f10ea476876229f41eb73e0c4088522ee675a2483d1fd015466d6e2e",
-        "stdout": "b'{\"rows\":[{\"v\":false},[{}]]}\\n'"
+        "sha256": "d3717b82f10ea476876229f41eb73e0c4088522ee675a2483d1fd015466d6e2e"
       },
       "oil": {
-        "status": 5,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 28,
+        "sha256": "d3717b82f10ea476876229f41eb73e0c4088522ee675a2483d1fd015466d6e2e"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-edge",
@@ -10828,16 +10480,14 @@
       "native": {
         "status": 0,
         "bytes": 32,
-        "sha256": "eb6fd9348325d85c08538464fb3fb344a7316893abde50fb75fde777b6420d44",
-        "stdout": "b'[[\"private\",\"data\"],[\"rows\",0]]\\n'"
+        "sha256": "eb6fd9348325d85c08538464fb3fb344a7316893abde50fb75fde777b6420d44"
       },
       "oil": {
-        "status": 5,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 32,
+        "sha256": "eb6fd9348325d85c08538464fb3fb344a7316893abde50fb75fde777b6420d44"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-edge",
@@ -10847,16 +10497,14 @@
       "native": {
         "status": 0,
         "bytes": 47,
-        "sha256": "7551e64a801eba563c16490a6f07748411a54b143ed4613df461684ef354c2d1",
-        "stdout": "b'{\"parts\":[null,{},[],{\"x\":[1,2]}],\"done\":true}\\n'"
+        "sha256": "7551e64a801eba563c16490a6f07748411a54b143ed4613df461684ef354c2d1"
       },
       "oil": {
-        "status": 5,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 47,
+        "sha256": "7551e64a801eba563c16490a6f07748411a54b143ed4613df461684ef354c2d1"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-edge",
@@ -10866,16 +10514,14 @@
       "native": {
         "status": 0,
         "bytes": 37,
-        "sha256": "bd1e5944469fc21d3bc4f5a0e0a2392acf1fb772e12d3c2d4ea9cd5aa41b71de",
-        "stdout": "b'[null,[1,2],{\"invalid\":\"bad\"},false]\\n'"
+        "sha256": "bd1e5944469fc21d3bc4f5a0e0a2392acf1fb772e12d3c2d4ea9cd5aa41b71de"
       },
       "oil": {
         "status": 0,
-        "bytes": 79,
-        "sha256": "1b951a6b4c7fcabf34dbecfb89e4e07556315e0e00d2247cea93f18c3a3d2b10",
-        "stdout": "b'[{\"invalid\":\"null\"},{\"invalid\":\"[1,2]\"},{\"invalid\":\"bad\"},{\"invalid\":\"false\"}]\\n'"
+        "bytes": 37,
+        "sha256": "bd1e5944469fc21d3bc4f5a0e0a2392acf1fb772e12d3c2d4ea9cd5aa41b71de"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-edge",
@@ -10902,16 +10548,14 @@
       "native": {
         "status": 0,
         "bytes": 30,
-        "sha256": "45197191e3f0de0cd433cd2e6df23c23c965d54d5574f974aaa96b4c1b4ed625",
-        "stdout": "b'[1,2,\"a\",\"1\"]\\n[5,2,\"bc\",null]\\n'"
+        "sha256": "45197191e3f0de0cd433cd2e6df23c23c965d54d5574f974aaa96b4c1b4ed625"
       },
       "oil": {
-        "status": 5,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 30,
+        "sha256": "45197191e3f0de0cd433cd2e6df23c23c965d54d5574f974aaa96b4c1b4ed625"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-edge",
@@ -10921,17 +10565,14 @@
       "native": {
         "status": 0,
         "bytes": 16,
-        "sha256": "c54645b6c3df8f33d0f734f24153c8ed03ac391c03c3caf4a89a928d00cee6cb",
-        "stdout": "b'[Cat] and [cAt]\\n'"
+        "sha256": "c54645b6c3df8f33d0f734f24153c8ed03ac391c03c3caf4a89a928d00cee6cb"
       },
       "oil": {
-        "status": 3,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'J106 invalid escape at byte 24\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 16,
+        "sha256": "c54645b6c3df8f33d0f734f24153c8ed03ac391c03c3caf4a89a928d00cee6cb"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-edge",
@@ -10975,17 +10616,14 @@
       "native": {
         "status": 0,
         "bytes": 41,
-        "sha256": "d6beace73bd3a66486945544260e2988023693aeb47351bc360264af4fffdeb5",
-        "stdout": "b'/search?q=a%20%26%20b%2F%CE%BB&via=a%2Bb\\n'"
+        "sha256": "d6beace73bd3a66486945544260e2988023693aeb47351bc360264af4fffdeb5"
       },
       "oil": {
-        "status": 3,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'J106 invalid escape at byte 17\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 41,
+        "sha256": "d6beace73bd3a66486945544260e2988023693aeb47351bc360264af4fffdeb5"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-edge",
@@ -11012,16 +10650,14 @@
       "native": {
         "status": 0,
         "bytes": 54,
-        "sha256": "788b355bfb6b72568d7ae68bacf22d624ded447c4e6538961f34e6db0971c4c9",
-        "stdout": "b'[1709175845,\"2024-02-29T03:04:05Z\",[2024,1,29,3,4,5]]\\n'"
+        "sha256": "788b355bfb6b72568d7ae68bacf22d624ded447c4e6538961f34e6db0971c4c9"
       },
       "oil": {
-        "status": 5,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 54,
+        "sha256": "788b355bfb6b72568d7ae68bacf22d624ded447c4e6538961f34e6db0971c4c9"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-edge",
@@ -11031,16 +10667,14 @@
       "native": {
         "status": 0,
         "bytes": 77,
-        "sha256": "0771b1e79297c41d5b6a03d48af97d80f394c27bb03e9f699ba584ea27b8154d",
-        "stdout": "b'[[true,false,false],[false,true,false],[false,true,false],[true,false,true]]\\n'"
+        "sha256": "0771b1e79297c41d5b6a03d48af97d80f394c27bb03e9f699ba584ea27b8154d"
       },
       "oil": {
-        "status": 5,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 77,
+        "sha256": "0771b1e79297c41d5b6a03d48af97d80f394c27bb03e9f699ba584ea27b8154d"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-edge",
@@ -11050,17 +10684,14 @@
       "native": {
         "status": 0,
         "bytes": 7,
-        "sha256": "7f82578e36a316ad3cf147a0bb5cbf4389bf53b79e90e299b6f085ff6eaf4047",
-        "stdout": "b'[4,18]\\n'"
+        "sha256": "7f82578e36a316ad3cf147a0bb5cbf4389bf53b79e90e299b6f085ff6eaf4047"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'J602 unknown short option at byte 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 7,
+        "sha256": "7f82578e36a316ad3cf147a0bb5cbf4389bf53b79e90e299b6f085ff6eaf4047"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-edge",
@@ -11070,17 +10701,14 @@
       "native": {
         "status": 0,
         "bytes": 6,
-        "sha256": "14d3f5c7f78fbdc5bd26cafb27d80204045d0c2fa0ab1218b5617a1c6371b672",
-        "stdout": "b'amber\\n'"
+        "sha256": "14d3f5c7f78fbdc5bd26cafb27d80204045d0c2fa0ab1218b5617a1c6371b672"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'J602 unknown short option at byte 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 6,
+        "sha256": "14d3f5c7f78fbdc5bd26cafb27d80204045d0c2fa0ab1218b5617a1c6371b672"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-edge",
@@ -11090,17 +10718,14 @@
       "native": {
         "status": 0,
         "bytes": 5,
-        "sha256": "f5aee7df0c39c9481508d69657ba4a0d39b7198bf97969ad11d50207a7f60228",
-        "stdout": "b'3000\\n'"
+        "sha256": "f5aee7df0c39c9481508d69657ba4a0d39b7198bf97969ad11d50207a7f60228"
       },
       "oil": {
-        "status": 3,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'J702 invalid filter near token 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 5,
+        "sha256": "f5aee7df0c39c9481508d69657ba4a0d39b7198bf97969ad11d50207a7f60228"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-edge",
@@ -11110,17 +10735,14 @@
       "native": {
         "status": 0,
         "bytes": 3,
-        "sha256": "a1fb50e6c86fae1679ef3351296fd6713411a08cf8dd1790a4fd05fae8688164",
-        "stdout": "b'12\\n'"
+        "sha256": "a1fb50e6c86fae1679ef3351296fd6713411a08cf8dd1790a4fd05fae8688164"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'J602 unknown short option at byte 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 3,
+        "sha256": "a1fb50e6c86fae1679ef3351296fd6713411a08cf8dd1790a4fd05fae8688164"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-edge",
@@ -11130,17 +10752,14 @@
       "native": {
         "status": 0,
         "bytes": 10,
-        "sha256": "eb394fd4559b1d9c383f4359667a508a615b82a74e1b160fce539f86ae0842e8",
-        "stdout": "b'[\"a\",\"b\"]\\n'"
+        "sha256": "eb394fd4559b1d9c383f4359667a508a615b82a74e1b160fce539f86ae0842e8"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'J602 unknown short option at byte 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 10,
+        "sha256": "eb394fd4559b1d9c383f4359667a508a615b82a74e1b160fce539f86ae0842e8"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-edge",
@@ -11150,17 +10769,14 @@
       "native": {
         "status": 0,
         "bytes": 24,
-        "sha256": "fe658059c9743159825eb32830811add1e5e7983747dcc9f2d9b8ae426029c6e",
-        "stdout": "b'[\"1.2\",[\"sku\",\"qty\"],0]\\n'"
+        "sha256": "fe658059c9743159825eb32830811add1e5e7983747dcc9f2d9b8ae426029c6e"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'J602 unknown short option at byte 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 24,
+        "sha256": "fe658059c9743159825eb32830811add1e5e7983747dcc9f2d9b8ae426029c6e"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-edge",
@@ -11459,17 +11075,14 @@
       "native": {
         "status": 0,
         "bytes": 3,
-        "sha256": "a1fb50e6c86fae1679ef3351296fd6713411a08cf8dd1790a4fd05fae8688164",
-        "stdout": "b'12\\n'"
+        "sha256": "a1fb50e6c86fae1679ef3351296fd6713411a08cf8dd1790a4fd05fae8688164"
       },
       "oil": {
-        "status": 3,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'J702 invalid filter near token 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 3,
+        "sha256": "a1fb50e6c86fae1679ef3351296fd6713411a08cf8dd1790a4fd05fae8688164"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-edge",
@@ -11479,16 +11092,14 @@
       "native": {
         "status": 0,
         "bytes": 43,
-        "sha256": "dd4b9d1a5f0b04f82039f3c294738795b2ec182b48ebc826291bfccca921f227",
-        "stdout": "b'{\"id\":1,\"items\":[0,1]}\\n{\"id\":2,\"items\":[]}\\n'"
+        "sha256": "dd4b9d1a5f0b04f82039f3c294738795b2ec182b48ebc826291bfccca921f227"
       },
       "oil": {
-        "status": 5,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 43,
+        "sha256": "dd4b9d1a5f0b04f82039f3c294738795b2ec182b48ebc826291bfccca921f227"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-edge",
@@ -11498,16 +11109,14 @@
       "native": {
         "status": 0,
         "bytes": 84,
-        "sha256": "91cc5beeb02a8b88592e32e5d91fbfebff994d9da6a218aafa7c13da81ad44ff",
-        "stdout": "b'[[[],[]],[[\"x\",0],null],[[\"x\",1,\"k\"],false],[[\"x\",1,\"k\"]],[[\"x\",1]],[[\"x\"]],[[],4]]\\n'"
+        "sha256": "91cc5beeb02a8b88592e32e5d91fbfebff994d9da6a218aafa7c13da81ad44ff"
       },
       "oil": {
         "status": 0,
-        "bytes": 32,
-        "sha256": "0bedbb75df3d498d0faf94db625481dca9322c7b85daa87434f61f40eb691af5",
-        "stdout": "b'[[],{\"x\":[null,{\"k\":false}]},4]\\n'"
+        "bytes": 84,
+        "sha256": "91cc5beeb02a8b88592e32e5d91fbfebff994d9da6a218aafa7c13da81ad44ff"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-edge",
@@ -11518,17 +11127,15 @@
         "status": 0,
         "bytes": 16,
         "sha256": "c7e729a506fd737cd8e94f227826f442aecea269a07267de481437c53ec8a715",
-        "stderr": "b'jq: ignoring parse error: Invalid numeric literal at line 2, column 9 (need RS to resync)\\n'",
-        "stdout": "b'\\x1e\"one\"\\n\\x1e\"three\"\\n'"
+        "stderr": "b'jq: ignoring parse error: Invalid numeric literal at line 2, column 9 (need RS to resync)\\n'"
       },
       "oil": {
-        "status": 5,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'J302 expected JSON value at byte 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 16,
+        "sha256": "c7e729a506fd737cd8e94f227826f442aecea269a07267de481437c53ec8a715",
+        "stderr": "b'jq: ignoring parse error: Invalid numeric literal at line 2, column 9 (need RS to resync)\\n'"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-edge",
@@ -11538,17 +11145,14 @@
       "native": {
         "status": 0,
         "bytes": 16,
-        "sha256": "935975bda0831ebc2818aa5db3938872638703e63dadda29cb53b7aea782bdcb",
-        "stdout": "b'X\\n\\x1e2\\n\\x1e{\"z\":0}\\nY\\n'"
+        "sha256": "935975bda0831ebc2818aa5db3938872638703e63dadda29cb53b7aea782bdcb"
       },
       "oil": {
-        "status": 5,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'J302 expected JSON value at byte 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 16,
+        "sha256": "935975bda0831ebc2818aa5db3938872638703e63dadda29cb53b7aea782bdcb"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-edge",
@@ -11558,17 +11162,14 @@
       "native": {
         "status": 0,
         "bytes": 46,
-        "sha256": "b0ee48c0c1020d08ffcb3fe6db3ab4ccaf174ee5a8c82bb61ff26a1443c8ba7e",
-        "stdout": "b'[[\"a\",0],4]\\n[[\"a\",1],5]\\n{\"bad\":[\"a\",2,\"key\"]}\\n'"
+        "sha256": "b0ee48c0c1020d08ffcb3fe6db3ab4ccaf174ee5a8c82bb61ff26a1443c8ba7e"
       },
       "oil": {
-        "status": 5,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'J302 expected JSON value at byte 17\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 46,
+        "sha256": "b0ee48c0c1020d08ffcb3fe6db3ab4ccaf174ee5a8c82bb61ff26a1443c8ba7e"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-edge",
@@ -11755,12 +11356,12 @@
         "stderr": "b'jq: error: $undefined is not defined at <top-level>, line 1, column 2:\\n    [$undefined, .]\\n     ^^^^^^^^^^\\njq: 1 compile error\\n'"
       },
       "oil": {
-        "status": 5,
+        "status": 3,
         "bytes": 0,
         "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'J202 invalid literal at byte 1\\n'"
+        "stderr": "b'J703 unbound variable in filter at byte 15\\n'"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-edge",
@@ -11774,12 +11375,12 @@
         "stderr": "b'jq: error: module not found: missing_local\\n\\njq: 1 compile error\\n'"
       },
       "oil": {
-        "status": 2,
+        "status": 3,
         "bytes": 0,
         "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'J602 unknown short option at byte 0\\n'"
+        "stderr": "b'J612 module not found at byte 28\\n'"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-edge",
@@ -11996,17 +11597,14 @@
       "native": {
         "status": 0,
         "bytes": 24,
-        "sha256": "08a829c9dfe760fd00972cf503f63e580c262b616f49e1a07497cc899dd46321",
-        "stdout": "b'[1,{\"failed\":\"string\"}]\\n'"
+        "sha256": "08a829c9dfe760fd00972cf503f63e580c262b616f49e1a07497cc899dd46321"
       },
       "oil": {
-        "status": 5,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'J302 expected JSON value at byte 9\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 24,
+        "sha256": "08a829c9dfe760fd00972cf503f63e580c262b616f49e1a07497cc899dd46321"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-edge",
@@ -12020,12 +11618,12 @@
         "stderr": "b\"jq: ignoring parse error: Invalid numeric literal at line 1, column 6 (need RS to resync)\\njq: ignoring parse error: Unmatched '}' at line 2, column 3 (need RS to resync)\\n\""
       },
       "oil": {
-        "status": 5,
+        "status": 4,
         "bytes": 0,
         "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'J302 expected JSON value at byte 0\\n'"
+        "stderr": "b\"jq: ignoring parse error: Invalid numeric literal at line 1, column 6 (need RS to resync)\\njq: ignoring parse error: Unmatched '}' at line 2, column 3 (need RS to resync)\\n\""
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-edge",
@@ -12381,17 +11979,14 @@
       "native": {
         "status": 0,
         "bytes": 28,
-        "sha256": "7b83902b5d5c8a390483aa8caf9aaa1159eee3827334c57a5b534a15483f6580",
-        "stdout": "b'{\\n  \"A.4\": 5,\\n  \"B\": 0\\n}\\n{}\\n'"
+        "sha256": "7b83902b5d5c8a390483aa8caf9aaa1159eee3827334c57a5b534a15483f6580"
       },
       "oil": {
-        "status": 3,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'J702 invalid filter near token 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 28,
+        "sha256": "7b83902b5d5c8a390483aa8caf9aaa1159eee3827334c57a5b534a15483f6580"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-filters",
@@ -12418,16 +12013,14 @@
       "native": {
         "status": 0,
         "bytes": 96,
-        "sha256": "fce563ef92a7d978a76c01fa7e6d38b31bd7db1d8853c6801756362fd7e0a2cf",
-        "stdout": "b'{\\n  \"id\": 8,\\n  \"buyer\": \"Lea\"\\n}\\n{\\n  \"id\": 9,\\n  \"buyer\": null\\n}\\n{\\n  \"id\": 10,\\n  \"buyer\": \"Ira\"\\n}\\n'"
+        "sha256": "fce563ef92a7d978a76c01fa7e6d38b31bd7db1d8853c6801756362fd7e0a2cf"
       },
       "oil": {
-        "status": 5,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 96,
+        "sha256": "fce563ef92a7d978a76c01fa7e6d38b31bd7db1d8853c6801756362fd7e0a2cf"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-filters",
@@ -12437,16 +12030,14 @@
       "native": {
         "status": 0,
         "bytes": 35,
-        "sha256": "4c16141ab58f09712422ef6355246a4d4d7c9c6e16cccaf5c0820790db190529",
-        "stdout": "b'{\\n  \"port\": 8080,\\n  \"retries\": 0\\n}\\n'"
+        "sha256": "4c16141ab58f09712422ef6355246a4d4d7c9c6e16cccaf5c0820790db190529"
       },
       "oil": {
-        "status": 5,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 35,
+        "sha256": "4c16141ab58f09712422ef6355246a4d4d7c9c6e16cccaf5c0820790db190529"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-filters",
@@ -12456,16 +12047,14 @@
       "native": {
         "status": 0,
         "bytes": 96,
-        "sha256": "229bbe81fd06f5b671cbafcddeb019ceabef72af65c81b599fe7ec1d7e75ee0b",
-        "stdout": "b'[\\n  {\\n    \"route\": \"/api\",\\n    \"bytes\": 42\\n  },\\n  {\\n    \"route\": \"/home\",\\n    \"bytes\": 12\\n  }\\n]\\n'"
+        "sha256": "229bbe81fd06f5b671cbafcddeb019ceabef72af65c81b599fe7ec1d7e75ee0b"
       },
       "oil": {
-        "status": 5,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 96,
+        "sha256": "229bbe81fd06f5b671cbafcddeb019ceabef72af65c81b599fe7ec1d7e75ee0b"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-filters",
@@ -12475,17 +12064,14 @@
       "native": {
         "status": 0,
         "bytes": 62,
-        "sha256": "814159959bc045104c82f1bbcabe7efec327a79de72632fc3feb3ff9e1ada2e1",
-        "stdout": "b'{\\n  \"id\": \"a\",\\n  \"cents\": 220\\n}\\n{\\n  \"id\": \"b\",\\n  \"cents\": 0\\n}\\n'"
+        "sha256": "814159959bc045104c82f1bbcabe7efec327a79de72632fc3feb3ff9e1ada2e1"
       },
       "oil": {
-        "status": 3,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'J702 invalid filter near token 13\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 62,
+        "sha256": "814159959bc045104c82f1bbcabe7efec327a79de72632fc3feb3ff9e1ada2e1"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-filters",
@@ -12495,16 +12081,14 @@
       "native": {
         "status": 0,
         "bytes": 35,
-        "sha256": "d57da2d6c86b2b4a5d72b198868b0f90b14df0360cb86c4834f8204fe8a6b4be",
-        "stdout": "b'[\\n  \"root\",\\n  0,\\n  \"E2\",\\n  false\\n]\\n'"
+        "sha256": "d57da2d6c86b2b4a5d72b198868b0f90b14df0360cb86c4834f8204fe8a6b4be"
       },
       "oil": {
-        "status": 5,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 35,
+        "sha256": "d57da2d6c86b2b4a5d72b198868b0f90b14df0360cb86c4834f8204fe8a6b4be"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-filters",
@@ -12514,16 +12098,14 @@
       "native": {
         "status": 0,
         "bytes": 44,
-        "sha256": "16b651b7c7809142c49993ae5f02c35d137af548fee19868294b6b773460f4db",
-        "stdout": "b'[\\n  \"all\",\\n  \"music\",\\n  \"jazz\",\\n  \"books\"\\n]\\n'"
+        "sha256": "16b651b7c7809142c49993ae5f02c35d137af548fee19868294b6b773460f4db"
       },
       "oil": {
-        "status": 5,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 44,
+        "sha256": "16b651b7c7809142c49993ae5f02c35d137af548fee19868294b6b773460f4db"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-filters",
@@ -12533,16 +12115,14 @@
       "native": {
         "status": 0,
         "bytes": 225,
-        "sha256": "65e2c205275185ff2a2f2a5633541f1b530a4a9729ce0ce7010c2311f7dc029a",
-        "stdout": "b'[\\n  {\\n    \"path\": [\\n      \"lab\",\\n      1\\n    ],\\n    \"value\": -2\\n  },\\n  {\\n    \"path\": [\\n      \"lab\",\\n      2,\\n      \"min\"\\n    ],\\n    \"value\": -5\\n  },\\n  {\\n    \"path\": [\\n      \"outdoor\",\\n      \"\\xc2\\xb0C\"\\n    '"
+        "sha256": "65e2c205275185ff2a2f2a5633541f1b530a4a9729ce0ce7010c2311f7dc029a"
       },
       "oil": {
         "status": 0,
-        "bytes": 3,
-        "sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
-        "stdout": "b'[]\\n'"
+        "bytes": 225,
+        "sha256": "65e2c205275185ff2a2f2a5633541f1b530a4a9729ce0ce7010c2311f7dc029a"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-filters",
@@ -12552,17 +12132,14 @@
       "native": {
         "status": 0,
         "bytes": 57,
-        "sha256": "cbfa09463b5f5f232177130c51182730faebdaa191ec0bf1123027baeadf85e2",
-        "stdout": "b'\"docs\"\\n\"docs/api\"\\n\"docs/api/v1\"\\n\"docs/api/v2\"\\n\"docs/faq\"\\n'"
+        "sha256": "cbfa09463b5f5f232177130c51182730faebdaa191ec0bf1123027baeadf85e2"
       },
       "oil": {
-        "status": 3,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'J702 invalid filter near token 26\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 57,
+        "sha256": "cbfa09463b5f5f232177130c51182730faebdaa191ec0bf1123027baeadf85e2"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-filters",
@@ -12640,16 +12217,14 @@
       "native": {
         "status": 0,
         "bytes": 158,
-        "sha256": "786b7a649da527cc93fc71693186f173e90054d368f54028c7fad3a097b9798e",
-        "stdout": "b'{\\n  \"items\": [\\n    {\\n      \"sku\": \"A\",\\n      \"qty\": 4\\n    },\\n    {\\n      \"sku\": \"B\",\\n      \"qty\": 4\\n    },\\n    {\\n      \"sku\": \"A\",\\n      \"qty\": 2\\n    }\\n  ]\\n}\\n'"
+        "sha256": "786b7a649da527cc93fc71693186f173e90054d368f54028c7fad3a097b9798e"
       },
       "oil": {
-        "status": 5,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 158,
+        "sha256": "786b7a649da527cc93fc71693186f173e90054d368f54028c7fad3a097b9798e"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-filters",
@@ -12659,16 +12234,14 @@
       "native": {
         "status": 0,
         "bytes": 51,
-        "sha256": "eb6efe2d3ccd739efc9e1c666ba5e2ee189cd1c670c2e54716f403ed1894d270",
-        "stdout": "b'{\\n  \"price\": 90,\\n  \"sku\": \"X\",\\n  \"original\": 120\\n}\\n'"
+        "sha256": "eb6efe2d3ccd739efc9e1c666ba5e2ee189cd1c670c2e54716f403ed1894d270"
       },
       "oil": {
-        "status": 5,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 51,
+        "sha256": "eb6efe2d3ccd739efc9e1c666ba5e2ee189cd1c670c2e54716f403ed1894d270"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-filters",
@@ -12678,16 +12251,14 @@
       "native": {
         "status": 0,
         "bytes": 17,
-        "sha256": "88d5bacaa2b0d3a579f37497e127614b657ca6b4fff8254578c0fe9443454664",
-        "stdout": "b'[\\n  \"C\",\\n  \"D\"\\n]\\n'"
+        "sha256": "88d5bacaa2b0d3a579f37497e127614b657ca6b4fff8254578c0fe9443454664"
       },
       "oil": {
-        "status": 5,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 17,
+        "sha256": "88d5bacaa2b0d3a579f37497e127614b657ca6b4fff8254578c0fe9443454664"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-filters",
@@ -12697,17 +12268,14 @@
       "native": {
         "status": 0,
         "bytes": 80,
-        "sha256": "22f985f8c59636e8c04be91e3ba1eb932db1e3c6369347e27db4851d029b2f76",
-        "stdout": "b'{\\n  \"rev\": 3,\\n  \"rows\": [\\n    false,\\n    null,\\n    {\\n      \"a.b\": 8\\n    }\\n  ]\\n}\\n'"
+        "sha256": "22f985f8c59636e8c04be91e3ba1eb932db1e3c6369347e27db4851d029b2f76"
       },
       "oil": {
-        "status": 3,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'J702 invalid filter near token 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 80,
+        "sha256": "22f985f8c59636e8c04be91e3ba1eb932db1e3c6369347e27db4851d029b2f76"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-filters",
@@ -12734,17 +12302,14 @@
       "native": {
         "status": 0,
         "bytes": 158,
-        "sha256": "87de1a8435d334ec7418d950f8d35e38791f1d7b3d03b4435da642ddf08b76cf",
-        "stdout": "b'{\\n  \"name\": \"Jo\",\\n  \"score\": 0,\\n  \"active\": false\\n}\\n{\\n  \"name\": \"Tao\",\\n  \"score\": 75,\\n  \"active\": null\\n}\\n{\\n  \"name\": \"Lea\",\\n  \"score\": 90,\\n  \"active\": true\\n}\\n'"
+        "sha256": "87de1a8435d334ec7418d950f8d35e38791f1d7b3d03b4435da642ddf08b76cf"
       },
       "oil": {
-        "status": 3,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'J702 invalid filter near token 8\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 158,
+        "sha256": "87de1a8435d334ec7418d950f8d35e38791f1d7b3d03b4435da642ddf08b76cf"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-filters",
@@ -12754,17 +12319,14 @@
       "native": {
         "status": 0,
         "bytes": 19,
-        "sha256": "f14b384eb44c1506fd02be4c658eb42e33b8c7a8b02670462c875e7f2a4f463d",
-        "stdout": "b'\"x=7\"\\n\"y=12\"\\n\"z=0\"\\n'"
+        "sha256": "f14b384eb44c1506fd02be4c658eb42e33b8c7a8b02670462c875e7f2a4f463d"
       },
       "oil": {
-        "status": 3,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'J106 invalid escape at byte 50\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 19,
+        "sha256": "f14b384eb44c1506fd02be4c658eb42e33b8c7a8b02670462c875e7f2a4f463d"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-filters",
@@ -13098,17 +12660,14 @@
       "native": {
         "status": 0,
         "bytes": 3,
-        "sha256": "238903180cc104ec2c5d8b3f20c5bc61b389ec0a967df8cc208cdc7cd454174f",
-        "stdout": "b'15\\n'"
+        "sha256": "238903180cc104ec2c5d8b3f20c5bc61b389ec0a967df8cc208cdc7cd454174f"
       },
       "oil": {
-        "status": 2,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "stderr": "b'J602 unknown short option at byte 0\\n'",
-        "stdout": "b''"
+        "status": 0,
+        "bytes": 3,
+        "sha256": "238903180cc104ec2c5d8b3f20c5bc61b389ec0a967df8cc208cdc7cd454174f"
       },
-      "result": "different"
+      "result": "match"
     },
     {
       "group": "ojq-options",
