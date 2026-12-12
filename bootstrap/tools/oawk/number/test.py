@@ -148,8 +148,14 @@ def formatting():
             fmt = '%' + specifier
         default = not kind
         native = '{print $1+0}' if default else '{printf "' + fmt + '\\n", $1}'
-        expected = gawk(native, corpus)
-        for s, line in zip(corpus, expected, strict=True):
+        inputs = list(corpus)
+        if default or kind in ("d", "i"):
+            for k in range(1, 21):
+                ten = 10.0 ** k
+                inputs.extend([str(math.nextafter(ten, 0)), str(ten), str(-ten), str(math.nextafter(ten, math.inf))])
+            inputs.extend([str(2**64 - 2048), str(2**64), str(1 - 2**64)])
+        expected = gawk(native, inputs)
+        for s, line in zip(inputs, expected, strict=True):
             x = bits(float(s))
             func = "an_render_alt" if alt else "an_render"
             api = f"an_format({x},0)" if default else f"{func}({x},0,{ord(kind)},{precision})"

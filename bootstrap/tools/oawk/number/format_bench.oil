@@ -1,0 +1,9 @@
+// Measure default integer formatting with no per-row output. Accumulate
+// the count and leading byte so a wrong result changes the final checksum.
+fn main() -> unit needs { native, stdout } {
+    let checksum = fold i in range(1000000) with total = 0 {
+        let n = an_format(an_uint(i), 128);
+        wrap_add(total, wrap_add(n, cell(128)))
+    };
+    print(checksum)
+}

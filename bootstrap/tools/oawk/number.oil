@@ -631,6 +631,32 @@ fn an_general(precision: u64, upper: bool, alt: bool) -> unit needs { native } {
     }
 }
 
+// Decimal length of a group below 10^8, including a single zero.
+fn an_group_length(n: u64) -> u64 {
+    if n < 10000 {
+        if n < 100 { if n < 10 { 1 } else { 2 } } else { if n < 1000 { 3 } else { 4 } }
+    } else {
+        if n < 1000000 { if n < 100000 { 5 } else { 6 } }
+        else { if n < 10000000 { 7 } else { 8 } }
+    }
+}
+
+// Most counters and field indices fit in one word. Write the final
+// digits directly into the caller's buffer, without a limb expansion.
+fn an_word_decimal(n: u64, precision: u64) -> unit needs { native } {
+    let digits = if n < 100000000 { an_group_length(n) } else {
+        if n < 10000000000000000 { wrap_add(8, an_group_length(n / 100000000)) }
+        else { wrap_add(16, an_group_length(n / 10000000000000000)) }
+    };
+    let width = if precision > digits { precision } else { digits };
+    let end = wrap_add(cell(3400013), width);
+    let rest = fold i in range(width) with value = n {
+        an_set(wrap_sub(end, wrap_add(i, 1)), wrap_add(48, value % 10));
+        value / 10
+    };
+    an_set(3400013, end)
+}
+
 // No padding except precision. The caller provides 384 writable cells,
 // sufficient for the sign, 309 whole digits, point and 18 decimal places.
 fn an_decimal_render(v: u64, first: u64, kind: u64, precision: u64, alt: bool) -> u64 needs { native } {
@@ -647,10 +673,13 @@ fn an_decimal_render(v: u64, first: u64, kind: u64, precision: u64, alt: bool) -
                 let x = if integer { an_int(v) } else { v };
                 let mag = an_abs(x);
                 if an_negative(x) && (!integer || mag != 0) { an_emit(45) };
-                an_expand(mag);
                 if integer {
-                    if an_abs(v) != 0 || precision > 0 { an_integer_digits(precision) }
+                    if an_abs(v) != 0 || precision > 0 {
+                        if an_exponent(mag) < 3135 { an_word_decimal(an_index(mag), precision) }
+                        else { an_expand(mag); an_integer_digits(precision) }
+                    }
                 } else {
+                    an_expand(mag);
                     if fixed {
                         an_round(sat_sub(cell(3400011), precision));
                         an_integer_digits(1);
