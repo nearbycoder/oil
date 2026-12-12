@@ -465,6 +465,37 @@ def signed_and_option_repairs():
         replay(refusal, [app])
 
 
+def result_option_repairs():
+    lib, app = Path("result-lib.oil"), Path("result-app.oil")
+    paths = [app, lib]
+    header = b'fn take(r:result<option<u64>,u64>,n:u8)->u64{match r{ok(v){n} err(e){e}}}\n'
+    body = (b'fn read()->result<option<u64>,u64>{ok(some(7))}\n' + MAIN +
+            b'take(read(),"42"))}')
+    lib.write_bytes(header)
+    app.write_bytes(body)
+    result = driver("repaired", *paths)
+    assert [e["rule"] for e in result["patch"]] == ["unquote.u8"]
+    assert replay(result, paths) == {str(app): body.replace(b'"42"', b'42'), str(lib): header}
+    unused = header.replace(b'ok(v){n}', b'ok(v){0}')
+    for declaration, caller, reason in [
+        (header, body.replace(b"option<u64>", b"option<bool>").replace(b"some(7)", b"some(true)"), "type_pair"),
+        (header, body.replace(b'take(read(),', b'take(ok(some("7")),'), "diagnostic"),
+        (header, body.replace(b'take(read(),', b'take("7",'), "type_pair"),
+        (header.replace(b'option<u64>,u64', b'option<u64>,bool'), body, "diagnostic"),
+        (header.replace(b'n:u8', b'n:u8[0..=99]'), body, "bounded_parameter"),
+        (unused.replace(b'n:u8', b'n:i8'), body, "type_pair"),
+        (unused.replace(b'n:u8', b'n:option<u64>'), body, "type_pair"),
+        (unused.replace(b'n:u8', b'n:result<option<u64>,u64>'), body, "type_pair"),
+        (header, body.replace(b'"42"', b'"256"'), "decimal_out_of_range"),
+        (b'private ' + header, body, "diagnostic"),
+    ]:
+        lib.write_bytes(declaration)
+        app.write_bytes(caller)
+        refusal = driver("unsupported", *paths, reason=reason)
+        assert refusal["patch"] == refusal["dirtySources"] == []
+        replay(refusal, paths)
+
+
 def record_repairs():
     lib, app = Path("record-lib.oil"), Path("record-app.oil")
     paths = [app, lib]
@@ -690,11 +721,13 @@ def private_guards():
     #    before step 0 shrank an earlier file, or a stale edit sha256, or stale final check.
     orig_a, orig_b = Path("orig_ga.oil"), Path("orig_gb.oil")
     copy_a, copy_b = Path("copy_ga.oil"), Path("copy_gb.oil")
-    orig_a.write_bytes(b'private fn take(a:[u64;2],x:i64,f:fn()->u64,n:u8)->u64{wrap_add(f(),n)}\n'
-                       b'private fn base()->u64{1}\nfn helper()->u64{take([1,2,],-1,base,"10")}\n')
-    orig_b.write_bytes(b'private fn take(r:result<[u64;2],u64>,x:option<bool>,f:fn()->u64,n:u16)->u64{'
+    orig_a.write_bytes(b'private fn take(a:[u64;2],x:i64,t:result<option<bytes>,u64>,f:fn()->u64,n:u8)->u64{'
+                       b'let _discard_tag=t; wrap_add(f(),n)}\n'
+                       b'private fn base()->u64{1}\nfn helper()->u64{take([1,2,],-1,ok(none),base,"10")}\n')
+    orig_b.write_bytes(b'private fn take(r:result<[u64;2],u64>,x:option<bool>,t:result<option<bytes>,u64>,'
+                       b'f:fn()->u64,n:u16)->u64{let _discard_tag=t;'
                        b'match r{ok(a){wrap_add(f(),n)} err(i){i}}}\nprivate fn base()->u64{2}\n'
-                       b'fn main()->unit{let r=wrap_add(helper(),take(array_set([3,4],1,5),none,base,"200"));}\n')
+                       b'fn main()->unit{let r=wrap_add(helper(),take(array_set([3,4],1,5),none,ok(some("200")),base,"200"));}\n')
     originals, copies = [orig_a, orig_b], [copy_a, copy_b]
     initial = run(GUARD, "capture", *copies, *originals).strip().decode()
     journal = []
@@ -719,7 +752,7 @@ def private_guards():
     assert ok_reply["status"] == "repaired"
     after = replay(ok_reply, originals)
     assert after[str(orig_a)] == orig_a.read_bytes().replace(b'"10"', b'10')
-    assert after[str(orig_b)] == orig_b.read_bytes().replace(b'"200"', b'200')
+    assert after[str(orig_b)] == orig_b.read_bytes().replace(b'base,"200"', b'base,200')
     saved_copy = copy_b.read_bytes()
     copy_b.write_bytes(saved_copy.replace(b'[3,4]', b'[3,0]'))
     failure = json.loads(run(*base_args, status=2))
@@ -797,10 +830,10 @@ def private_guards():
     # with fresh hashes, a malformed signature or ambiguous receiver must
     # fail both the live guard and replay of a pending budget proposal.
     header = (b'private fn take<Key>(e:Entry<Key,bool>,a:[u64;2],r:result<[u64;2],u64>,x:i8[-1..=2],y:option<u64>,'
-              b'f:fn(u64)->u64,n:u8)->u64{match r{ok(v){f(n)} err(i){i}}}\n')
+              b't:result<option<bool>,u64>,f:fn(u64)->u64,n:u8)->u64{let _discard_tag=t;match r{ok(v){f(n)} err(i){i}}}\n')
     body = b'record Entry<K,V>(key:K,item:option<V>);\n' + header + (
         b'fn inc(x:u64)->u64{x}\n'
-        b'fn main()->unit{let r=take(Entry(7,none),[1,2],array_set([3,4],0,5),-1,none,inc,"42");}\n')
+        b'fn main()->unit{let r=take(Entry(7,none),[1,2],array_set([3,4],0,5),-1,none,ok(some(false)),inc,"42");}\n')
     a.write_bytes(body)
     digest = run(REPAIR, "snapshot", a).strip()
     check.write_bytes(run(SEED, "check", "--json", "--detail", *STRICT, a, status=2))
@@ -812,6 +845,10 @@ def private_guards():
     malformed = (body.replace(b'Entry<Key,bool>', b'Entry<Key, i64>'), body.replace(b'<Key>', b'     '),
                  body.replace(b'<Key>', b'<K,y>'), body.replace(b'<Key,bool>', b'<Key,,ool>'),
                  body.replace(b'fn(u64)', b'fn(i64)'), body.replace(b'option<u64>', b'option<i64>'),
+                 body.replace(b'option<bool>', b'option< u64>'), body.replace(b'option<bool>', b'option< Key>'),
+                 body.replace(b'bool>,u64>', b'bool>, u8>'), body.replace(b'bool>,u64>', b'bool> u64>'),
+                 body.replace(b'some(false)', b'some("yes")'), body.replace(b'option<bool>', b'option<bool '),
+                 body.replace(b'option<bool>', b'bool        '),
                  body.replace(b'i8[-1', b'u8[-1'), body.replace(b'i8[-1', b'i8[+1'),
                  body.replace(b'n:u8', b'n:i8'), body + header,
                  body.replace(b'a:[u64;2]', b'a:[u64;3]'), body.replace(b'[3,4]', b'[3, ]'),
@@ -847,6 +884,7 @@ with tempfile.TemporaryDirectory() as tmp:
         guards()
         private_repairs()
         signed_and_option_repairs()
+        result_option_repairs()
         record_repairs()
         array_repairs()
         print("Verified original-range patches, budgets, refusals, private visibility, import isolation and untouched inputs")

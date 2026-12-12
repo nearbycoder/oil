@@ -92,6 +92,13 @@ and `replacement`. Both texts are JSON strings. Offsets count UTF-8 bytes.
   `option<bool>` or `option<bytes>`. Signed and option arguments stay
   untouched. For parameters `x: i16, tag: option<bytes>, flag: bool`,
   `show(-2, none, "true")` can become `show(-2, none, true)`.
+* An earlier [result with an optional success](../../tests/result-options/)
+  counts as one parameter. The scanner requires `result<option<T>, u64>`
+  with `T` spelled `u64`, `bool` or `bytes`. It checks a direct
+  `ok(some(literal))` against that payload and leaves names and computed
+  values to the seed. For `r: result<option<bytes>, u64>, flag: bool`,
+  `show(ok(some("true")), "true")` can become `show(ok(some("true")), true)`.
+  The result itself never qualifies for an edit.
 * An earlier [generic record](../../tests/generic-options/) counts as
   one argument, including when it stores an `option<T>`. For
   `record Box<T>(item: option<T>);` and parameters `b: Box<bool>, n: u8`,

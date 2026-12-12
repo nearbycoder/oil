@@ -90,8 +90,8 @@ else:
     if attack == "journal":
         # Corrupt the saved rule only after the actual array tests passed.
         change(app.parent / "work/edit0", b"unquote.u8", b"unquote.u16")
-    if attack == "record-index":
-        # A saved diagnostic cannot count two records as three arguments.
+    if attack == "argument-index":
+        # A saved diagnostic cannot count two records or results as three arguments.
         change(app.parent / "work/check1", b'"argumentIndex":2', b'"argumentIndex":3')
     if attack == "concurrent":
         original_app = Path(os.environ["TEST_PROJECT"])

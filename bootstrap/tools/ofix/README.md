@@ -101,6 +101,11 @@ establish intended behavior.
   callback signature as one parameter. The same checks allow earlier
   signed integers and scalar options. For `x: i8[-1..=2], y: option<u64>, n: u8`,
   only the last argument of `take(-1, none, "42")` changes.
+* An earlier [optional success](../../tests/result-options/) can be
+  `result<option<T>, u64>` for concrete `u64`, `bool` or `bytes`.
+  The proposer, guard and replay check both nested types and count the
+  result once. For `r: result<option<u64>, u64>, n: u8`, the call
+  `take(ok(some(7)), "42")` can become `take(ok(some(7)), 42)`.
 * An earlier [generic record](../../tests/generic-options/) such as
   `Box<bool>` counts once. For `fn take<K>(e: Entry<K,bool>, n: u8)`,
   `take(Entry(7, none), "42")` can become `take(Entry(7, none), 42)`.

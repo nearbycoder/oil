@@ -111,7 +111,20 @@ fn literal_width(first: u64, end: u64) -> u64 needs { native, stdout } {
     }
 }
 
-// The token must occupy the entire argument. Save literal widths in
+// The first byte of a direct ok(some(literal)) payload distinguishes
+// strings, booleans and digits. None of these bytes is an array width.
+// Leave names and computed expressions to the checker.
+fn prior_literal(first: u64, end: u64) -> u64 needs { native, stdout } {
+    if wrap_sub(end, first) == 7 && matches(first, "ok") && initial(wrap_add(first, 1)) == 40 &&
+        matches(wrap_add(first, 2), "some") && initial(wrap_add(first, 3)) == 40 &&
+        initial(wrap_add(first, 5)) == 41 && initial(wrap_add(first, 6)) == 41 {
+        let t = wrap_add(first, 4);
+        let c = initial(t);
+        if c == 34 || ascii_is_digit(c) || matches(t, "true") || matches(t, "false") { c } else { 0 }
+    } else { literal_width(first, end) }
+}
+
+// The token must occupy the entire argument. Save prior literal evidence in
 // cells 48..62 in reverse order before locate indexes the declaration.
 fn check_call(span: Span, callee: bytes, index: u64) -> unit needs { native, stdout } {
     let t = locate(span);
@@ -124,7 +137,7 @@ fn check_call(span: Span, callee: bytes, index: u64) -> unit needs { native, std
         let end = cell(11);
         if initial(end) != 44 { reject("argument_mismatch") };
         let boundary = argument_boundary(end);
-        set(wrap_add(48, i), literal_width(wrap_add(boundary, 1), end))
+        set(wrap_add(48, i), prior_literal(wrap_add(boundary, 1), end))
     };
     if initial(cell(11)) != 40 || !matches(wrap_sub(cell(11), 1), callee) {
         reject("argument_mismatch")
@@ -315,36 +328,49 @@ fn record_arguments(name: u64, count: u64) -> unit needs { native, stdout } {
     }
 }
 
-// After the closing '>', distinguish an array success payload from
-// the existing flat type arguments. Never accept it in an option,
-// record, or the error position of a result.
-fn prior_type_arguments(actual: u64) -> unit needs { native, stdout } {
+// Only a concrete option is allowed here. Leave the cursor on "option"
+// so the caller still has to check the enclosing result.
+fn prior_result_option(actual: u64) -> unit needs { native, stdout } {
+    consume(62);
+    let t = cell(11);
+    declaration(option_payload(t) && (actual == 0 ||
+        (ascii_is_digit(actual) && matches(t, "u64")) ||
+        ((actual == 116 || actual == 102) && matches(t, "bool")) ||
+        (actual == 34 && matches(t, "bytes"))));
+    previous();
+    consume(60);
+    declaration(matches(cell(11), "option"))
+}
+
+// A nested success (array or option) requires exactly result<...,u64>.
+fn prior_nested_result(actual: u64) -> unit needs { native, stdout } {
+    consume(62);
+    declaration(matches(cell(11), "u64"));
+    previous();
+    consume(44);
+    if initial(cell(11)) == 93 { prior_array(7, actual) } else { prior_result_option(actual) };
+    previous();
+    consume(60);
+    declaration(matches(cell(11), "result"))
+}
+
+fn prior_type_arguments() -> unit needs { native, stdout } {
     consume(62);
     let payload = cell(11);
-    if payload > 2 && initial(wrap_sub(payload, 2)) == 93 {
-        declaration(matches(payload, "u64"));
+    set(12, 0);
+    while true {
+        declaration(type_atom(cell(11)) && cell(12) < 4);
+        inc(12);
         previous();
-        consume(44);
-        prior_array(7, actual);
-        previous();
-        consume(60);
-        declaration(matches(cell(11), "result"))
+        if initial(cell(11)) == 60 { break };
+        consume(44)
+    };
+    previous();
+    if ascii_is_upper(initial(cell(11))) {
+        record_arguments(cell(11), cell(12))
     } else {
-        set(12, 0);
-        while true {
-            declaration(type_atom(cell(11)) && cell(12) < 4);
-            inc(12);
-            previous();
-            if initial(cell(11)) == 60 { break };
-            consume(44)
-        };
-        previous();
-        if ascii_is_upper(initial(cell(11))) {
-            record_arguments(cell(11), cell(12))
-        } else {
-            declaration((matches(cell(11), "result") && cell(12) == 2) ||
-                (matches(cell(11), "option") && cell(12) == 1 && option_payload(payload)))
-        }
+        declaration((matches(cell(11), "result") && cell(12) == 2) ||
+            (matches(cell(11), "option") && cell(12) == 1 && option_payload(payload)))
     }
 }
 
@@ -352,15 +378,20 @@ fn prior_parameter(actual: u64) -> unit needs { native, stdout } {
     // Consume the separating comma, then the type, colon and binding.
     consume(44);
     let end = cell(11);
-    if initial(end) == 93 {
+    // Look just before ", u64>". A direct ok(some(literal)) also
+    // requires this grammar even if the declaration was replaced.
+    let close = if initial(end) == 62 && end > 3 { initial(wrap_sub(end, 3)) } else { 0 };
+    if actual > 8 || close == 93 || close == 62 {
+        prior_nested_result(actual)
+    } else { if initial(end) == 93 {
         if end > 2 && initial(wrap_sub(end, 2)) == 59 { prior_array(8, actual) } else { prior_range() }
     } else { if initial(end) == 62 {
-        prior_type_arguments(actual)
+        prior_type_arguments()
     } else { if end > 1 && initial(wrap_sub(end, 1)) == 62 {
         prior_callback()
     } else {
         declaration(type_atom(end) || matches(end, "result") || unsigned_type(end) || signed_limit(end) != 0)
-    } } };
+    } } } };
     let ty = cell(11);
     previous();
     consume(58);

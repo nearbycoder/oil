@@ -199,6 +199,10 @@ order per file. The diff also updates the lock.
    `i: i64, f: fn(u64) -> u64, n: u64`, `call(-1, inc, "0")` can become
    `call(-1, inc, 0)`. For `v: option<u64>, flag: bool`, `show(some(42), "true")`
    can become `show(some(42), true)`.
+   A [result with an optional success](../../tests/result-options/)
+   also counts once. For `r: result<option<bool>, u64>, n: u8`,
+   `take(ok(some(false)), "42")` can become `take(ok(some(false)), 42)`.
+   The option can also hold `u64` or `bytes`. The error must be `u64`.
    An earlier [record with an optional field](../../tests/generic-options/)
    counts once. For `b: Box<bool>, flag: bool`, only the last argument of
    `show(Box(some(false)), "true")` changes. Generic functions qualify
@@ -266,8 +270,10 @@ root test after a transitive edit, and a dropped test hidden by a new one.
 The array project checks a hit and a miss, retains both tests across
 two scalar edits and refuses publication if the saved rule changes
 after the candidate tests pass.
-The generic record project checks present and absent options, nested
-repairs and refusal after a saved argument index changes.
+The generic record and optional success projects check present and absent
+options, nested repairs and refusal after a saved argument index changes.
+The latter also exercises the error arm and catches a test made private
+even when a new test keeps the count unchanged.
 Tests also simulate a compiler that ignores a flag, change the checks
 reported by each locked run and inject violations in a dependency before
 candidate testing.

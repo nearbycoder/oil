@@ -253,6 +253,66 @@ fn main()->unit needs{stdout}{print(show(-128,0,7,-9223372036854775808,"true"))}
         propose([src], snapshot([src]), report, "rejected", "declaration_mismatch")
 
 
+def result_option_parameters(folder):
+    lib, src = folder / "result-options.oil", folder / "caller.oil"
+    paths = [src, lib]
+    for payload, literal, kind, value in [
+        ("u64", "2", "u8", "x"), ("bool", "false", "u16", "if x{0}else{2}"),
+        ("bytes", '",)"', "u32", "len(x)"),
+    ]:
+        lib.write_text(f"""fn take(r:result<option< // >,bad:u8
+            {payload}>,u64>,n:{kind})->u64{{
+    match r{{ok(v){{match v{{some(x){{wrap_add(n,{value})}} none{{n}}}}}} err(e){{e}}}}
+}}""")
+        src.write_bytes(MAIN + f'take(ok(some({literal})),"40"))}}'.encode())
+        repaired(paths, "40", kind, b"42\n", STRICT)
+        # Quoting the result itself never enables a scalar rule.
+        src.write_bytes(MAIN + b'take("42",40))}')
+        propose(paths, snapshot(paths), check(paths, flags=STRICT), "unsupported", "type_pair")
+
+    lib.write_bytes(b"""fn take(a:result<option<bool>,u64>,b:result<option<bytes>,u64>,flag:bool)->u64{
+    let empty=match a{ok(v){match v{some(x){false} none{true}}} err(e){false}};
+    match b{ok(v){0} err(e){if empty && flag{e}else{0}}}
+}""")
+    src.write_bytes(MAIN + b'take(ok(none),err(wrap_add(40,2)),"true"))}')
+    repaired(paths, "true", "bool", b"42\n", STRICT)
+
+    # Keep the diagnostic's coordinates and change only the annotation.
+    # Bare none supplies no payload type, so the whole grammar must match.
+    src.write_bytes(MAIN + b'take(ok(none),"7"))}')
+    suffix = b'n:u64)->u64{match r{ok(v){n} err(e){e}}}'
+
+    def header(prior):
+        return f"fn take({prior},".encode().ljust(80) + suffix
+
+    lib.write_bytes(header("r:result<option<u64>,u64>"))
+    report = check(paths, flags=STRICT)
+    propose(paths, snapshot(paths), report)
+    repaired(paths, "7", "u64", b"7\n", STRICT)
+    for bad in (
+        "r:result<option<u64>,bool>", "r:result<option<u64>,u8>", "r:result<option<u64>,u64[0..=9]>",
+        "r:result<u64,option<u64>>", "r:result<option<u64>,option<bool>>",
+        "r:result<option<u64>>", "r:result<option<u64>,u64,u64>", "r:result<option<u64> u64>",
+        "r:result<option<u64,u64>", "r:result<option<u64>,u64", "r:result<option<u64>>,u64>",
+        "r:result<option<>,u64>", "r:result<option<u64,bool>,u64>", "r:result<option<option<u64>>,u64>",
+        "r:result<option<slice>,u64>", "r:result<option<T>,u64>", "r:result<option<u8>,u64>",
+        "r:result<option<u64[0..=9]>,u64>", "r:result<Box<u64>,u64>", "r:Box<option<u64>,u64>",
+        "r:option<option<u64>,u64>", "borrow r:result<option<u64>,u64>", "r:result<option<u64>,u64>,x:u8",
+    ):
+        lib.write_bytes(header(bad))
+        propose(paths, snapshot(paths), report, "rejected", "declaration_mismatch")
+
+    # Even a well-formed substitute can conflict with a direct literal.
+    src.write_bytes(MAIN + b'take(ok(some(42)),"7"))}')
+    lib.write_bytes(header("r:result<option<u64>,u64>"))
+    report = check(paths, flags=STRICT)
+    propose(paths, snapshot(paths), report)
+    for bad in ("r:result<option<bool>,u64>", "r:result<option<bytes>,u64>", "r:result<u64,u64>",
+                "r:option<u64>", "r:u64"):
+        lib.write_bytes(header(bad))
+        propose(paths, snapshot(paths), report, "rejected", "declaration_mismatch")
+
+
 def record_parameters(folder):
     lib, src = folder / "records.oil", folder / "caller.oil"
     paths = [src, lib]
@@ -522,6 +582,7 @@ with tempfile.TemporaryDirectory() as temp:
     prior_parameters(root)
     callback_parameters(root)
     signed_and_option_parameters(root)
+    result_option_parameters(root)
     record_parameters(root)
     array_parameters(root)
     narrow(root)

@@ -348,6 +348,54 @@ def signed_and_option_calls():
     assert failed["remaining"]["diagnostics"][0]["message"] == "cannot write to slice while borrowed"
 
 
+def result_option_calls():
+    # The outer byte string is identical to the quoted boolean target.
+    # Keep it intact as the inner edit moves both spans.
+    body = b"""private fn hit(r:result<option<u64>,u64>,n:u16)->bool{
+    match r{ok(v){match v{some(x){x==n} none{false}}} err(e){false}}
+}
+private fn check(a:result<option<bool>,u64>,b:result<option<bytes>,u64>,flag:bool)->bool{
+    let enabled=match a{ok(v){match v{some(x){x} none{false}}} err(e){false}};
+    match b{ok(v){match v{some(s){enabled && flag && len(s)==4} none{!enabled && !flag}}}
+            err(e){!enabled && e==7}}
+}
+fn test_hit()->bool{check(ok(some(hit(ok(some(42)),"42"))),ok(some("true")),"true")}
+fn test_empty()->bool{check(ok(none),ok(none),false)}
+fn test_error()->bool{check(err(1),err(7),true)}
+fn main()->unit{}
+"""
+    intermediate = body.replace(b'"42"', b'42')
+    good = intermediate.replace(b',"true"', b',true')
+    app = single("optional successes", good)
+    prior = WORK / "result option baseline"
+    prior.write_bytes(run(PROJECT, "test", app, "--locked", *BOTH))
+    baseline = ("--baseline", prior)
+    flags = (*BOTH, *baseline)
+    (app / "main.oil").write_bytes(body)
+    relock(app)
+    token = diagnose(app, flags=flags)
+    stop = reject(app, token, "repair", *flags, "--max-edits", "1", code=1)
+    assert stop["reason"] == "edit_limit" and stop["appliedEdits"] == 1
+    issue, = stop["remaining"]["diagnostics"]
+    assert (issue["parameter"], issue["argumentIndex"], issue["byte"]) == ("flag", 2, intermediate.rindex(b'"true"'))
+    data, _ = replay(app, token, ["main.oil"], {"main.oil": good}, 2, BOTH, baseline)
+    assert [(e["step"], e["rule"]) for e in data["fix"]["patch"]] == [(2, "unquote.bool"), (1, "unquote.u16")]
+    assert data["after"]["suite"]["passed"] == 3
+
+    # A conflicting payload exposed by the inner edit blocks the whole diff.
+    bad = single("wrong payload", body.replace(b'ok(some("true"))', b'ok(some(true))'))
+    failure = reject(bad, diagnose(bad, flags=flags), "repair", *flags, code=1)
+    assert failure["status"] == "unsupported" and failure["appliedEdits"] == 1
+    assert failure["remaining"]["diagnostics"][0]["message"] == "result payload type mismatch"
+    hidden = single("hidden empty", body.replace(b"fn test_empty", b"private fn test_empty") +
+                    b"fn test_other()->bool{true}\n")
+    lost = heal(hidden, "diagnose", *flags, stage="baseline", code=2)
+    failure = reject(hidden, lost["snapshot"], "baseline", *flags)
+    assert failure["baseline"]["missing"] == [dict(file="main.oil", name="test_empty")]
+    assert failure["baseline"]["added"] == [dict(file="main.oil", name="test_other")]
+    return app
+
+
 def record_calls():
     # Each record is one argument. The inner repair shortens the outer
     # call, whose first record also supplies the receiver's type variable.
@@ -680,7 +728,7 @@ def failed_suites():
     assert reject(app, diagnose(app, "clean"), "before", code=1)["status"] == "clean"
 
 
-def drift(app, original_token, arrays, records):
+def drift(app, original_token, arrays, records, results):
     # Interpose in the disposable chain, never in the checkout. Scenarios
     # with changed test membership still run and pass the real candidate.
     prior = WORK / "counter baseline"
@@ -694,8 +742,9 @@ def drift(app, original_token, arrays, records):
     policy = dict(TEST_FLAGS=" ".join(BOTH))
     damaged = reject(arrays, diagnose(arrays, flags=BOTH), "verify", *BOTH, ATTACK="journal", **policy)
     assert damaged["after"]["suite"]["passed"] == 2 and damaged["membership"]["ok"]
-    damaged = reject(records, diagnose(records, flags=BOTH), "verify", *BOTH, ATTACK="record-index", **policy)
-    assert damaged["after"]["suite"]["passed"] == 2 and damaged["membership"]["ok"]
+    for project, passed in ((records, 2), (results, 3)):
+        damaged = reject(project, diagnose(project, flags=BOTH), "verify", *BOTH, ATTACK="argument-index", **policy)
+        assert damaged["after"]["suite"]["passed"] == passed and damaged["membership"]["ok"]
     # Omission and downgrade use real oproject reports, including otherwise
     # passing full suites. Other cases corrupt just one field of the report.
     for field, stage in [("before", "before"), ("after", "test")]:
@@ -777,10 +826,11 @@ with tempfile.TemporaryDirectory() as directory:
     private_dependencies()
     callback_calls()
     signed_and_option_calls()
+    results = result_option_calls()
     records = record_calls()
     arrays = array_calls()
     rejected_call()
-    print(f"Verified {TARGET} private edits, prior tests, callbacks, signed, option, record and array parameters and refusals", flush=True)
+    print(f"Verified {TARGET} private edits, prior tests, callbacks, signed, option, result, record and array parameters and refusals", flush=True)
     policies()
     policy_failures()
     missing_enforcement(app)
@@ -788,5 +838,5 @@ with tempfile.TemporaryDirectory() as directory:
     narrow()
     paths_and_freshness(app, token)
     failed_suites()
-    drift(app, token, arrays, records)
+    drift(app, token, arrays, records, results)
     print(f"Verified {TARGET} diagnosis, replay, lock, provenance, test membership and failures", flush=True)
