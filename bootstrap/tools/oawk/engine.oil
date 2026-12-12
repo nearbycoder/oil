@@ -231,7 +231,9 @@ fn ae_allocate(cursor: u64, end: u64, count: u64) -> u64 needs { native } {
 fn ae_syntax(n: u64) -> u64 needs { native } { ae_allocate(2300010,2432000,n) }
 fn ae_save(n: u64) -> u64 needs { native } { ae_allocate(2300011,3000000,n) }
 fn ae_temp(n: u64) -> u64 needs { native } { ae_allocate(2300012,3400000,n) }
-fn ae_reset() -> unit needs { native } { ae_set(2300012,3000000) }
+fn ae_reset() -> unit needs { native } {
+    ae_set(2300012,if cell(2300067) == 0 { 3000000 } else { cell(2300067) })
+}
 fn ae_value(k: u64, number: u64, start: u64, length: u64) -> u64 needs { native } {
     let v = ae_temp(4);
     ae_set(v,k);
@@ -304,6 +306,42 @@ fn ae_bucket(owner: u64, p: u64, n: u64) -> u64 needs { native } {
     };
     2460000 + (hash & 8191)
 }
+// Deleted elements keep their key and value buffers on a free list.
+// A sequence of split() calls or rolling counters can recycle those slots.
+fn ae_entry(owner: u64, n: u64) -> u64 needs { native } {
+    let item = if owner != 0 && cell(2300015) != 0 {
+        let old = cell(2300015);
+        ae_set(2300015,ae_at(old,6));
+        ae_set(old,0);
+        ae_put(old,1,0);
+        ae_put(old,3,0);
+        old
+    } else { ae_save(13) };
+    if n > ae_at(item,12) {
+        ae_put(item,7,ae_save(n));
+        ae_put(item,12,n)
+    };
+    item
+}
+fn ae_unlink(link: u64, item: u64, offset: u64) -> unit needs { native } {
+    ae_set(2300016,link);
+    while cell(cell(2300016)) != item {
+        ae_set(2300016,wrap_add(cell(cell(2300016)),offset))
+    };
+    ae_set(cell(2300016),ae_at(item,offset))
+}
+fn ae_delete(item: u64) -> unit needs { native } {
+    if item != 0 {
+        let owner = ae_at(item,9);
+        let bucket = ae_bucket(owner,ae_at(item,7),ae_at(item,8));
+        ae_unlink(bucket,item,6);
+        ae_unlink(wrap_add(owner,2),item,10);
+        ae_put(owner,3,wrap_sub(ae_len(owner),1));
+        ae_put(item,6,cell(2300015));
+        ae_set(2300015,item)
+    }
+}
+
 fn ae_lookup(owner: u64, p: u64, n: u64, create: bool) -> u64 needs { native } {
     let bucket = ae_bucket(owner,p,n);
     ae_set(2300013,cell(bucket));
@@ -316,14 +354,13 @@ fn ae_lookup(owner: u64, p: u64, n: u64, create: bool) -> u64 needs { native } {
         ae_set(2300013,ae_at(item,6))
     };
     if cell(2300014) != 0 || !create { cell(2300014) } else {
-        let item = ae_save(13);
-        let key = ae_save(n);
+        let item = ae_entry(owner,n);
+        let key = ae_at(item,7);
         ae_copy(key,p,n);
         ae_put(item,6,cell(bucket));
         ae_put(item,7,key);
         ae_put(item,8,n);
         ae_put(item,9,owner);
-        ae_put(item,12,n);
         ae_set(bucket,item);
         if owner != 0 {
             ae_put(item,10,ae_ptr(owner));
@@ -349,6 +386,11 @@ fn ae_map(v: u64) -> u64 needs { native } {
     ae_set(v,4);
     v
 }
+fn ae_clear(owner: u64) -> unit needs { native } {
+    let map = ae_map(owner);
+    while ae_ptr(map) != 0 { ae_delete(ae_ptr(map)) }
+}
+
 fn ae_key(map: u64, key: u64, create: bool) -> u64 needs { native } {
     let index = ae_text(key);
     ae_lookup(ae_map(map),ae_ptr(index),ae_len(index),create)
@@ -1092,6 +1134,43 @@ fn ae_exec_next(frame: u64) -> unit needs { native } {
     }
 }
 fn ae_loop(k: u64) -> bool { (k >= 308 && k <= 310) || k == 402 }
+// Copy key spellings before executing the body. The user may remove
+// entries or replace the whole map, including through split().
+fn ae_forin(frame: u64, node: u64) -> unit needs { native, stdout } {
+    let expr = ae_at(node,1);
+    let index = ae_location(ae_at(expr,1));
+    let owner = ae_map(ae_location(ae_at(expr,2)));
+    if ae_at(frame,1) == 0 {
+        ae_put(frame,1,1);
+        ae_put(frame,2,cell(2300012));
+        ae_put(frame,4,cell(2300067));
+        ae_set(2300066,ae_ptr(owner));
+        while cell(2300066) != 0 {
+            let entry = cell(2300066);
+            let n = ae_at(entry,8);
+            let copy = ae_temp(wrap_add(n,1));
+            ae_set(copy,n);
+            ae_copy(wrap_add(copy,1),ae_at(entry,7),n);
+            ae_set(2300066,ae_at(entry,10))
+        };
+        ae_put(frame,3,cell(2300012));
+        ae_set(2300067,cell(2300012))
+    };
+    let cursor = ae_at(frame,2);
+    let stop = cell(2300063) == 311;
+    ae_set(2300063,0);
+    if stop || cursor >= ae_at(frame,3) {
+        ae_set(2300067,ae_at(frame,4));
+        ae_exec_next(frame)
+    } else {
+        let p = wrap_add(cursor,1);
+        let n = cell(cursor);
+        ae_put(frame,2,wrap_add(p,n));
+        ae_commit(index,ae_input(p,n));
+        ae_exec_push(ae_at(node,2))
+    }
+}
+
 fn ae_action_loop(frame: u64, node: u64, k: u64) -> unit needs { native, stdout } {
     let first = ae_at(frame,1) == 0;
     let jump = cell(2300063);
@@ -1129,7 +1208,13 @@ fn ae_simple_action(node: u64, k: u64) -> unit needs { native, stdout } {
             ae_set(2300061,wrap_add(512,cell(2300064)))
         }
     };
-    if k == 305 || k == 316 { ae_bad("oawk unsupported statement at record") }
+    if k == 316 {
+        if cell(expr) == 256 { ae_clear(ae_location(expr)) } else {
+            if cell(expr) != 91 { ae_bad("oawk expected array at record") };
+            ae_delete(ae_evaluate(expr,4))
+        }
+    };
+    if k == 305 { ae_bad("oawk unsupported statement at record") }
 }
 fn ae_execute(root: u64) -> unit needs { native, stdout } {
     ae_set(2300060,0);
@@ -1144,14 +1229,14 @@ fn ae_execute(root: u64) -> unit needs { native, stdout } {
             ae_set(2300060,wrap_sub(cell(2300060),1))
         } else {
             if ae_loop(k) {
-                if k == 402 { ae_bad("oawk unsupported iteration at record") };
-                ae_action_loop(frame,node,k)
+                if k == 402 { ae_forin(frame,node) } else { ae_action_loop(frame,node,k) }
             } else {
                 ae_exec_next(frame);
                 ae_simple_action(node,k)
             }
         }
-    }
+    };
+    ae_set(2300067,0)
 }
 fn awk_run(phase: u64) -> u64 needs { native, stdout } {
     ae_set(2300061,0); ae_set(2300062,0);
