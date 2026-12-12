@@ -86,7 +86,7 @@ def invalid():
         ("fn f()->bool{[1]==[1]@}", "invalid comparison"),
         ("fn f(a:[u64;1])->unit{} fn g()->unit{@f([0,1])}", "array argument mismatch"),
         ("record R(x:u64);fn f(a:R)->unit{} fn g()->unit{@f([0])}", "array argument mismatch"),
-        ("fn f(a:result<@[u64;1],u64>)->unit{}", "invalid result payload type"),
+        ("fn f(a:result<@[u64;8],u64>)->unit{}", "invalid result payload type"),
         ("fn f(a:option<@[u64;1]>)->unit{}", "invalid option payload type"),
         ("enum E{A(@[u64;1])}", "invalid variant payload type"),
         ("fn f<T>(x:T)->T{x}fn g()->unit{let a=f(@[1]);}", "invalid type argument"),
