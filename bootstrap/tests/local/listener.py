@@ -68,9 +68,12 @@ def verify():
         folder = Path(tmp)
         for arch, runner in runners.items():
             compiler = [*runner, ROOT / "seeds" / f"oil-linux-{arch}"]
-            for expression in ['local_listen("x")', 'local_accept(0)']:
+            checks = [("native", 'local_listen("x")'), ("native", "local_accept(0)")]
+            for effect in ("network", "local"):
+                checks.extend((effect, expr) for expr in ("loopback_listen(0)", "loopback_port(0)"))
+            for effect, expression in checks:
                 bad = folder / "bad.oil"
-                bad.write_text(f"fn main()->unit needs{{native}}{{let h={expression};}}")
+                bad.write_text(f"fn main()->unit needs{{{effect}}}{{let h={expression};}}")
                 r = subprocess.run([*compiler, "check", bad], capture_output=True, timeout=5)
                 assert r.returncode == 2 and b"missing effect" in r.stderr, r
             for target in ("x64", "arm64"):

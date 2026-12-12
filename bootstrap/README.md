@@ -386,15 +386,30 @@ reports the unused capacity, initially 8,388,608. Check `length < bytes_remainin
 before copying. An invalid range, zero byte, value above 255 or exhausted
 arena stops the program with status 2. Validate untrusted input first.
 
+### Private data files
+
+`file_read_at(name, start, capacity)`, `file_write_new_at(name, start, count)`,
+`file_replace_at(name, start, count)` and `file_remove_at(name)` accept a
+single filename component stored at cell `name` (1–255 bytes and a zero cell).
+All require `native, fs` and return a result with a byte count, zero for
+deletion, or the positive Linux errno. Each data byte uses one cell.
+Use a private working directory under a single writer’s control. Creation
+is exclusive, with mode 0600 subject to umask. Replacement writes a fresh
+temporary file before a rename. The regular-file check and the subsequent
+operation are separate system calls. This API does not guarantee persistence
+through a power loss. See the [notes store](examples/notes/storage.oil).
+
 ## Local streams and time
 
-Both Linux targets support one blocking [Unix-domain stream](https://man7.org/linux/man-pages/man7/unix.7.html)
-and one independent local listener per process. These functions return `result`.
+Both Linux targets support one blocking stream and one independent listener
+per process. Choose a Unix-domain socket or an IPv4 loopback listener. These functions return `result`.
 Match `ok(value)` or `err(errno)` with positive Linux error numbers. The
 pathname has type `bytes` and the other arguments and payloads are `u64`.
 
 | Call | Required effects | Successful result |
 | --- | --- | --- |
+| `loopback_listen(port)` | `network, local` | Listen on 127.0.0.1. Port 0 lets the kernel choose. Ports above 65535 return `err(22)`. |
+| `loopback_port(listener)` | `network, local` | Assigned TCP port, in host order |
 | `local_listen(path)` | `local` | New listener handle for a private pathname of 1–107 bytes |
 | `local_accept(listener)` | `local` | Block for a connection and return its stream handle |
 | `local_connect(path)` | `local` | Fresh nonzero handle for a pathname of 1–107 bytes |
@@ -417,7 +432,12 @@ applies only to the wait. Invalid ranges or timeouts return `err(22)`.
 Stale handles return `err(9)` even after reconnecting. A second simultaneous
 connection returns `err(16)`. The client supplies any protocol and authentication.
 
-Use a private directory that other processes cannot modify. Binding
+Both listener types use the same `local_wait`, `local_accept`, stream I/O and
+`local_close` operations. Only one listener can be active at a time. A TCP
+listener accepts requests from other processes on the local machine.
+It never creates or removes a socket file. The runtime has no TCP client.
+
+For Unix sockets use a private directory that other processes cannot modify. Binding
 creates a socket with mode 0600, restores the process umask, and refuses
 an occupied name. `local_wait` also works on the listener. Close each
 accepted stream before the next accept. Explicitly close the listener

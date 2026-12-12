@@ -28,8 +28,22 @@ fn assert_equal(a: u64, b: u64) -> unit needs { native } {
     }
 }
 
-fn main() -> unit needs { args, native, local, stdin, stdout } {
+fn main() -> unit needs { args, native, local, stdin, stdout, network, stderr, fs, clock, env } {
     let path = arg(0);
+    expect_error(loopback_listen(65536), 22);
+    expect_error(loopback_listen(18446744073709551615), 22);
+    expect_error(loopback_port(0), 9);
+    for i in range(96) {
+        let server = expect_value(loopback_listen(0));
+        let port = expect_value(loopback_port(server));
+        if port == 0 || port > 65535 { let ignored = fault("invalid port", port); };
+        expect_error(local_listen(path), 16);
+        expect_error(loopback_listen(0), 16);
+        assert_equal(expect_value(local_wait(server, 0)), 0);
+        assert_equal(expect_value(local_close(server)), 0);
+        expect_error(loopback_port(server), 9);
+        expect_error(local_close(server), 9)
+    };
     expect_error(local_listen(""), 22);
     expect_error(local_listen(arg(1)), 36);
     expect_error(local_listen(arg(2)), 98);
@@ -37,6 +51,8 @@ fn main() -> unit needs { args, native, local, stdin, stdout } {
     for i in range(96) {
         let h = expect_value(local_listen(path));
         expect_error(local_listen(path), 16);
+        expect_error(loopback_port(h), 9);
+        expect_error(loopback_listen(0), 16);
         assert_equal(expect_value(local_close(h)), 0);
         expect_error(local_close(h), 9)
     };
