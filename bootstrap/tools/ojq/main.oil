@@ -41,9 +41,9 @@ fn j_special_string(start: u64, special: u64, end: u64, select: bool) -> u64 nee
     }
 }
 
-// Only a projection can switch between true, false and null. Their
-// little-endian spellings can go directly into the packed output batch.
-fn j_span_literal(start: u64, failed: u64) -> u64 needs { native } {
+// A selected literal supplies either the output or the predicate. A
+// rejected record still has to match all remaining steps before we skip it.
+fn j_span_literal(start: u64, failed: u64, predicate: bool) -> u64 needs { native } {
     let word = packed_word(start);
     let short = word & 4294967295;
     let size = if short == 1702195828 || short == 1819047278 {
@@ -52,9 +52,11 @@ fn j_span_literal(start: u64, failed: u64) -> u64 needs { native } {
         if (word & 1099511627775) == 435728179558 { 5 } else { 0 }
     };
     if size == 0 { failed } else {
-        j_set(20, if short == 1702195828 { 0 } else { 1 });
-        j_set(21, start);
-        j_set(22, size);
+        j_set(20, if short == 1702195828 { 0 } else { if predicate { 2 } else { 1 } });
+        if !predicate {
+            j_set(21, start);
+            j_set(22, size)
+        };
         wrap_add(start, size)
     }
 }
@@ -68,9 +70,9 @@ fn j_span_literal(start: u64, failed: u64) -> u64 needs { native } {
 // advance at most 23 bytes each across at most 256 steps, well inside
 // the workspace even at the end of the 64 KiB input page.
 // Opcodes are 0 literal, 1 short integer, 2 boolean, 3 numeric span,
-// 4 numeric projection, 5 boolean or null projection, 6 string,
+// 4 numeric projection, 5 boolean or null projection/predicate, 6 string,
 // 7 raw string, 8 quoted string.
-fn j_batch() -> unit needs { native, stdin, stdout } {
+fn j_batch(conditional: bool) -> unit needs { native, stdin, stdout } {
     let end = wrap_add(256, cell(1));
     let flags = cell(8);
     let joined = (flags & 4) != 0 && (flags & 8) == 0;
@@ -79,7 +81,7 @@ fn j_batch() -> unit needs { native, stdin, stdout } {
     let original = wrap_add(256, cell(0));
     j_set(29, original);
     // During replay the sample identity slot holds the tentative -e
-    // status. Commit it only after the whole record has matched.
+    // status, or 2 for no output. Commit only after a complete match.
     j_set(20, 0);
     let failed = wrap_add(end, 1);
     let mark = cell(9);
@@ -141,7 +143,7 @@ fn j_batch() -> unit needs { native, stdin, stdout } {
                                 if (word & 1099511627775) == 435728179558 { wrap_add(next, 5) } else { failed }
                             }
                         } else {
-                            if op == 5 { j_span_literal(next, failed) } else {
+                            if op == 5 { j_span_literal(next, failed, conditional) } else {
                                 if op == 0 { next } else { j_span_number(next, end, op == 4) }
                             }
                         }
@@ -173,31 +175,33 @@ fn j_batch() -> unit needs { native, stdin, stdout } {
                 j_set(29, 0)
             }
         } else {
-            let status = put_cell(14, cell(20));
-            if cell(21) == 0 {
-                j_set(0, wrap_sub(finish, 256));
-                j_output(j_scalar(4, cell(22)));
-                j_flush()
-            } else {
-                let size = cell(22);
-                // Reserve room for the widest short copy. Bytes beyond
-                // the payload are overwritten or excluded from the flush.
-                if wrap_add(cell(23), size) > 32736 { j_send_batch() };
-                let dest = wrap_add(98304, cell(23));
-                if size <= 32 {
-                    let src = cell(21);
-                    let a = packed_put_word(dest, packed_word(src));
-                    let b = packed_put_word(wrap_add(dest, 8), packed_word(wrap_add(src, 8)));
-                    if size > 16 {
-                        let c = packed_put_word(wrap_add(dest, 16), packed_word(wrap_add(src, 16)));
-                        let e = packed_put_word(wrap_add(dest, 24), packed_word(wrap_add(src, 24)));
-                    }
+            if cell(20) != 2 {
+                let status = put_cell(14, cell(20));
+                if cell(21) == 0 {
+                    j_set(0, wrap_sub(finish, 256));
+                    j_output(j_scalar(4, cell(22)));
+                    j_flush()
                 } else {
-                    let copied = packed_copy(dest, cell(21), size);
-                };
-                // In join mode the count excludes the delimiter.
-                let stop = packed_set(wrap_add(dest, size), terminator);
-                let count = put_cell(23, wrap_add(cell(23), wrap_add(size, extra)));
+                    let size = cell(22);
+                    // Reserve room for the widest short copy. Bytes beyond
+                    // the payload are overwritten or excluded from the flush.
+                    if wrap_add(cell(23), size) > 32736 { j_send_batch() };
+                    let dest = wrap_add(98304, cell(23));
+                    if size <= 32 {
+                        let src = cell(21);
+                        let a = packed_put_word(dest, packed_word(src));
+                        let b = packed_put_word(wrap_add(dest, 8), packed_word(wrap_add(src, 8)));
+                        if size > 16 {
+                            let c = packed_put_word(wrap_add(dest, 16), packed_word(wrap_add(src, 16)));
+                            let e = packed_put_word(wrap_add(dest, 24), packed_word(wrap_add(src, 24)));
+                        }
+                    } else {
+                        let copied = packed_copy(dest, cell(21), size);
+                    };
+                    // In join mode the count excludes the delimiter.
+                    let stop = packed_set(wrap_add(dest, size), terminator);
+                    let count = put_cell(23, wrap_add(cell(23), wrap_add(size, extra)));
+                }
             };
             let next = if finish < end {
                 let sep = packed_get(finish);
@@ -259,36 +263,130 @@ fn j_projectable() -> bool needs { native } {
     }
 }
 
+// Both .name and .["name"] carry a decoded, constant key.
+fn x_static_key(step: u64) -> u64 needs { native } {
+    let key = x_right(step);
+    if cell(step) == 501 { key } else {
+        if cell(step) == 503 && cell(key) == 48 && cell(x_arg(key)) == 4 {
+            x_arg(x_arg(key))
+        } else { 0 }
+    }
+}
+
+// Recognize only the builtin at the root of a two-part pipe. A local
+// definition, computed key, iterator or another call needs the evaluator.
+fn x_select_plan() -> u64 needs { native } {
+    let pipe = cell(12197);
+    if pipe == 0 || cell(pipe) != 124 || cell(x_arg(pipe)) != 527 { 0 } else {
+        let test = x_right(x_arg(pipe));
+        let key = x_static_key(test);
+        if key == 0 || cell(x_arg(test)) != 46 { 0 } else {
+            let body = x_right(pipe);
+            j_set(12227, body);
+            while x_static_key(cell(12227)) != 0 { j_set(12227, x_arg(cell(12227))) };
+            if cell(12227) == body || cell(cell(12227)) != 46 { 0 } else {
+                // The ordinary path selectors are idle for expressions.
+                // Use the first slot for the miss count and predicate key.
+                j_set(j_selector(0), 0);
+                j_put(j_selector(0), 1, key);
+                x_operand_plan(body)
+            }
+        }
+    }
+}
+
+// The full reader gives strings and numbers unique nodes, but all true
+// values share one node, as do false and null. Re-read just the complete
+// page-local sample with the predicate as the leading selector. This lets
+// j_finish_sample identify its last decoded occurrence, even among other
+// booleans and duplicate keys. Both reads record every string and number
+// in input order, independently of which subtrees they keep. The first
+// read retains the entire tree, so its node addresses increase in order.
+fn j_select_sample(start: u64, root: u64, plan: u64) -> unit needs { native, stdin } {
+    let flag = j_lookup(root, j_get(j_selector(0), 1));
+    // A false sample can teach the layout too. A failed field lookup
+    // here cancels sampling without reporting a suppressed error.
+    let node = if flag == 26 || flag == 25 { x_operand_value(plan, root) } else { 0 };
+    if node == 0 || (cell(node) != 3 && cell(node) != 4) {
+        j_set(17, 0);
+        j_set(18, 0)
+    } else {
+        let ordinal = fold i in range(cell(17)) with count = 0 {
+            let op = j_get(11298, i);
+            if op != 0 && op != 2 && j_get(11554, i) <= node { wrap_add(count, 1) } else { count }
+        };
+        let line = cell(12082);
+        j_set(0, start);
+        j_set(17, 0);
+        j_set(18, wrap_add(256, start));
+        j_set(16, 1);
+        let owner = j_read(cell(9));
+        j_set(16, 0);
+        j_set(12082, line);
+        j_set(20, owner);
+        j_finish_sample();
+        let left = fold i in range(cell(17)) with remaining = ordinal {
+            let op = j_get(11298, i);
+            if remaining != 0 && (op == 1 || op == 3 || op == 6) {
+                if remaining == 1 {
+                    let string_op = if (cell(8) & 1) != 0 { 7 } else { 8 };
+                    j_put(11298, i, if op == 6 { string_op } else { 4 })
+                };
+                wrap_sub(remaining, 1)
+            } else { remaining }
+        };
+        if ordinal == 0 || left != 0 { j_set(17, 0) }
+    }
+}
+
 fn j_process() -> unit needs { native, stdin, stdout, stderr, fs, args } {
     j_spaces();
-    let simple = (cell(8) & 4608) == 0 && j_projectable();
+    let enabled = (cell(8) & 4608) == 0;
+    let plan = if enabled { x_select_plan() } else { 0 };
+    let simple = enabled && (plan != 0 || j_projectable());
+    let misses = j_selector(0);
     while j_peek() != 256 {
-        if cell(17) != 0 { j_batch(); j_source_status() };
+        let page = cell(2);
+        if cell(17) != 0 {
+            let before = cell(0);
+            j_batch(plan != 0);
+            if plan != 0 && before != cell(0) { j_set(misses, 0) };
+            j_source_status()
+        };
         if cell(17) == 0 || cell(29) == 0 {
-            if cell(17) == 0 && simple && (j_peek() == 123 || j_peek() == 91) {
+            // Bound the extra sampling work on pages with changing schemas
+            // or non-boolean tests. A successful replay renews the budget.
+            if cell(17) == 0 && simple && (plan == 0 || cell(misses) < 2)
+                    && (j_peek() == 123 || (plan == 0 && j_peek() == 91)) {
+                if plan != 0 { j_inc(misses) };
                 j_set(18, wrap_add(256, cell(0)));
                 j_set(20, 0)
             };
+            let start = cell(0);
             let root = j_read(cell(9));
             x_query(root);
             j_source_status();
-            if simple {
-                if cell(12216) != 0 {
-                    // The next input must run x_query to update the
-                    // final runtime error status, even if its shape matches.
-                    j_set(17, 0);
-                    j_set(18, 0);
-                    j_set(30, 0)
+            if simple && cell(12216) != 0 {
+                // The next input must run x_query to update the
+                // final runtime error status, even if its shape matches.
+                j_set(17, 0);
+                j_set(18, 0);
+                j_set(30, 0)
+            };
+            if cell(30) == 0 {
+                if plan != 0 && cell(18) != 0 {
+                    j_select_sample(start, root, plan)
                 } else {
                     if cell(12197) != 0 && cell(18) != 0 && x_third(cell(12208)) == 1 {
                         let node = x_first(cell(12208));
                         if cell(node) == 3 || cell(node) == 4 { j_set(20, node) }
-                    }
+                    };
+                    j_finish_sample()
                 }
-            };
-            if cell(30) == 0 { j_finish_sample() }
+            }
         };
-        j_spaces()
+        j_spaces();
+        if plan != 0 && page != cell(2) { j_set(misses, 0) }
     }
 }
 
