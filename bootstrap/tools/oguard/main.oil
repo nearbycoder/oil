@@ -5,7 +5,7 @@ fn inspect(d: u64) -> unit needs { native, args, stdout } {
     block(0);
     for p in range(get(d, 4)) {
         let key = parameter_token(d, p);
-        introduce(key, if is_name(wrap_add(key, 2), "result") { 1 } else { 0 })
+        introduce(key, parameter_kind(wrap_add(key, 2)))
     };
     while cell(42) != 0 {
         let f = top();

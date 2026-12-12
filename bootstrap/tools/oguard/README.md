@@ -79,8 +79,9 @@ the gate. `tracked` counts reachable result bindings subject to the rule,
 * `firstUse` locates the first reachable read in source order, or is
   `null` if none was found. It may occur on another branch.
 * `exit` locates an uncovered exit. Its `kind` is `scope-end` for a closing
-  brace or the token `try`, `process_exit`, `break` or `continue`. An outer
-  binding that survives a jump may be reported at a later scope end.
+  brace or the token `try`, `process_exit`, `fault`, `fault_status`, `break`
+  or `continue`. An outer binding that survives a jump may be reported at
+  a later scope end.
 * `file` indexes `files` from zero. Paths retain their original spellings
   and stdin has a null path. `byte` and exclusive `endByte` are file-local.
   `combinedByte` includes separators. Lines and byte columns start at one.
@@ -113,12 +114,15 @@ the obligation to that local. A local named `_discard_REASON` opts out when
 the reason starts with a letter or digit. Parameters and fold states cannot
 opt out. Names such as `ignored`, `_` and `_discard_` still require a read.
 
-The worker unions pending bindings at joins. It models both arms of an
-`if` including an omitted `else`, result, option and enum matches,
-short-circuit `&&` and `||`, and direct `process_exit` calls. Direct
-constructors and their immutable aliases narrow the set of reachable
-arms. Options introduce no result obligation, but the worker tracks any
-results read or produced by their arms.
+The worker models both arms of an `if` including an omitted `else`,
+result, option and enum matches, short-circuit `&&` and `||`, and direct
+calls to `process_exit`, `fault` and `fault_status`. At a join it unions
+pending reads separately for each possible outcome, such as `some` and
+`none`. A following match, condition or `try` sees only the paths reaching
+that outcome. An immutable local keeps a known boolean or option or result
+tag when all reachable outcomes agree. A provably empty fold preserves
+the initializer's outcomes. Parameters, payloads and changing fold states
+start with unknown tags. Options introduce no result obligation.
 
 Enum guards run in order for each variant. For example, in
 `Event.A(x) if valid(p) { ... }`, the read of `p` also covers the next
@@ -126,13 +130,36 @@ Enum guards run in order for each variant. For example, in
 needs its own read. A guard such as `x && valid(p)` can skip the read,
 leaving `p` pending on that path.
 
+A final enum wildcard receives the unmentioned variants and the paths
+where all guards for a variant failed. An unconditional arm closes that
+variant. For example, both ways into the wildcard below have already
+read `status`. Removing the `Event.B` arm would leave an uncovered exit.
+
+```oil
+enum Event { A(bool), B(bool) }
+fn valid(r: result) -> bool { match r { ok(n) { true } err(e) { false } } }
+fn handle(event: Event, status: result) -> unit {
+    match event {
+        Event.A(x) if valid(status) {}
+        Event.B(y) if valid(status) {}
+        _ {}
+    }
+}
+```
+
+The wildcard pattern binds no payload and reads no local. In
+`match event { _ { use(_) } }` only the argument of `use` reads the
+outer `_`. Nested matches have separate sets of pending variants.
+
 A failed `try` skips to the end of the innermost block. Outer bindings
 continue after that block.
 Loop jumps leave only the scopes they cross. A loop body can run zero
 times unless its condition or range proves otherwise. Direct range limits
-can be literals or named unsigned constants. The worker evaluates checked
-constant initializers once, including arithmetic and references to earlier
-constants. It treats arbitrary expressions in the loop header as unknown.
+can be literals, named unsigned constants or their immutable aliases.
+The worker evaluates checked constant initializers once, including
+arithmetic and references to earlier constants. It also recognizes
+unsigned parameter ranges where a literal or named constant gives a
+positive lower bound or a zero upper bound.
 A result pending at entry can only be consumed during a visit, so one
 body visit covers possible pending outer bindings. Iteration locals
 start fresh.
@@ -145,6 +172,22 @@ counts at evaluation time even if a later argument exits. An empty error
 arm still reads its subject. Keep `olint --must-use` for swallowed-error
 checks and review intentional discards.
 
+### Comparison with the compiler
+
+The Linux compiler's [`--must-use`](../../tests/must-use/) check runs
+during `check` or `build`. The separate `oguard` report provides a first
+read and an uncovered exit, and can report several bindings in one body.
+The compiler's `--all` mode reports one issue per independent body.
+Two other differences are covered by regression tests.
+
+* Both checks narrow a direct enum constructor to the known variant.
+  `oguard` also remembers the variant through immutable aliases. For
+  named enum locals, the compiler considers every variant, including
+  paths through a wildcard.
+* The compiler can prove numeric bounds for expressions such as
+  `range(1 + 1)`. The worker treats arithmetic in the loop header as
+  unknown, so it can report a possible empty iteration there.
+
 ## Verification
 
 Run [verify.sh](verify.sh) with Bash, Python 3 and Linux core utilities.
@@ -152,8 +195,11 @@ It checks and builds the worker with the host seed for both Linux targets,
 compares the examples against lint and runs their executables, enumerates
 256 branch combinations, and tests scopes, loops, short-circuiting,
 locations, reader limits and failure statuses. The suite includes the
-compiler's generic record, option, guarded match and callback examples,
-192 constant expressions and [targeted result checks](tests/check.py).
+compiler's generic record, option, guarded match, wildcard and callback
+examples, 192 constant expressions and [targeted result checks](tests/check.py).
+It compares binding locations against `check --json --all --must-use`
+for 280 wildcard cases, 96 immutable outcomes and nested matches,
+transfers and shadowed names. A separate fixture pins the differences above.
 A temporary build of
 `bootstrap/oil.oil` checks record-update examples. Set `QEMU_AARCH64` on
 x64 or `QEMU_X86_64` on ARM64 to also check programs with the other seed,

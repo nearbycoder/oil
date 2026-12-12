@@ -7,7 +7,7 @@
 // 10..12 next statement, binding initializer, statement value
 // 20..22 condition, then arm, else arm
 // 23..26 range limit, loop body, while condition, fold initializer
-// 30..32 match subject, match arm, enum guard
+// 30..33 match subject, match arm, enum guard, wildcard arm
 fn top() -> u64 needs { native } {
     wrap_add(2922000, wrap_mul(wrap_sub(cell(42), 1), 16))
 }
@@ -48,8 +48,11 @@ fn end_block(f: u64) -> unit needs { native, args, stdout } {
     abandoning(saved, cell(7));
     expect("}", "guard_expected_end");
     set(41, saved);
-    set(40, (cell(40) & outer_mask(saved)) | get(f, 2));
-    if get(f, 2) != 0 { set(43, 1) };
+    let active = cell(40) & outer_mask(saved);
+    set(48, cell(48) & active);
+    set(49, (cell(49) & active) | get(f, 2));
+    set(40, cell(48) | cell(49));
+    if get(f, 2) != 0 { set(43, 11) };
     pop()
 }
 
@@ -70,15 +73,14 @@ fn finish_binding(f: u64) -> unit needs { native, args, stdout } {
     if at != 0 {
         // Failure returns from this block. Keep outer results pending
         // until its continuation, bypassing the rest of the block.
-        if cell(43) != 2 {
-            let saved = get(f, 1);
-            abandoning(saved, at);
-            put(f, 2, get(f, 2) | (cell(40) & outer_mask(saved)))
-        };
-        if cell(43) == 3 { set(40, 0) };
+        let saved = get(f, 1);
+        set(40, cell(49));
+        abandoning(saved, at);
+        put(f, 2, get(f, 2) | (cell(40) & outer_mask(saved)));
+        set(40, cell(48));
         set(43, 0)
     };
-    introduce(get(f, 3), cell(43));
+    introduce(get(f, 3), remembered(cell(43)));
     set(f, 10)
 }
 
@@ -91,6 +93,8 @@ fn statement(f: u64, state: u64) -> unit needs { native, args, stdout } {
             let next = first(wrap_add(i, 1));
             if here("}") {
                 set(43, 0);
+                set(48, cell(40));
+                set(49, cell(40));
                 end_block(f)
             } else {
                 if here("let") || (here("borrow") && alpha(next)) {
@@ -108,6 +112,20 @@ fn statement(f: u64, state: u64) -> unit needs { native, args, stdout } {
     }
 }
 
+// Keep the two possible outcomes separate across expression joins so
+// that a following guard, match or try sees just its own pending paths.
+fn save_arm(f: u64) -> unit needs { native } {
+    put(f, 2, get(f, 2) | cell(48));
+    put(f, 3, get(f, 3) | cell(49))
+}
+fn join_arms(f: u64) -> unit needs { native } {
+    set(48, get(f, 2));
+    set(49, get(f, 3));
+    set(40, cell(48) | cell(49));
+    set(43, split_kind(cell(43)));
+    pop()
+}
+
 // 48 and 49 are the paths on which the condition can be true or false.
 // Without an else, the false edge goes directly to the next statement.
 fn conditional(f: u64, state: u64) -> unit needs { native, args, stdout } {
@@ -117,16 +135,19 @@ fn conditional(f: u64, state: u64) -> unit needs { native, args, stdout } {
         set(f, 21);
         block(cell(41))
     } else {
-        if state == 21 && take("else") {
-            let other = get(f, 1);
-            put(f, 1, cell(40));
-            set(40, other);
-            set(f, 22);
-            block(cell(41))
+        save_arm(f);
+        if state == 22 {
+            join_arms(f)
         } else {
-            set(40, cell(40) | get(f, 1));
-            set(43, joined(cell(43)));
-            pop()
+            if take("else") {
+                set(40, get(f, 1));
+                set(f, 22);
+                block(cell(41))
+            } else {
+                set(40, cell(40) | get(f, 1));
+                set(43, 0);
+                pop()
+            }
         }
     }
 }
@@ -136,12 +157,20 @@ fn conditional(f: u64, state: u64) -> unit needs { native, args, stdout } {
 fn variant_path(f: u64, tag: u64, variant: u64) -> u64 needs { native, args, stdout } {
     let d = resolve(tag);
     if d == 0 || get(d, 10) != 3 || get(d, 4) > 8 { syntax(tag, "guard_unknown_enum") };
+    // Resolve the subject's enum on its first qualified arm. Even
+    // unmentioned variants can still enter a final wildcard.
+    let kind = get(f, 1);
+    if kind < decl(0) {
+        for j in range(get(d, 4)) {
+            let active = kind < 12 || same_name(wrap_sub(kind, 12), variant_token(d, j));
+            put(f, wrap_add(8, j), if active { get(f, 6) | get(f, 7) } else { 0 })
+        };
+        put(f, 1, d)
+    } else { if kind != d { syntax(tag, "guard_unknown_enum") } };
     let entry = fold i in range(get(d, 4)) with path = 0 {
         if same_name(variant_token(d, i), variant) { wrap_add(f, wrap_add(8, i)) } else { path }
     };
     if entry == 0 { syntax(variant, "guard_unknown_variant") };
-    let kind = get(f, 3);
-    if kind >= 11 && !same_name(wrap_sub(kind, 11), variant) { set(entry, 0) };
     entry
 }
 
@@ -150,10 +179,13 @@ fn arm_pattern(f: u64) -> unit needs { native, args, stdout } {
     let entry = if take(".") { variant_path(f, tag, ident()) } else { 0 };
     if entry == 0 && !is_name(tag, "ok") && !is_name(tag, "err") &&
         !is_name(tag, "some") && !is_name(tag, "none") { syntax(tag, "guard_unknown_pattern") };
-    let kind = get(f, 3);
-    let skipped = (kind == 2 && is_name(tag, "err")) || (kind == 3 && is_name(tag, "ok")) ||
-        (kind == 9 && is_name(tag, "none")) || (kind == 10 && is_name(tag, "some"));
-    set(40, if entry != 0 { cell(entry) } else { if skipped { 0 } else { get(f, 1) } });
+    if entry != 0 {
+        set(40, cell(entry));
+        // Only a failed guard can reopen this variant.
+        set(entry, 0)
+    } else {
+        set(40, if is_name(tag, "ok") || is_name(tag, "some") { get(f, 6) } else { get(f, 7) })
+    };
     let saved = cell(41);
     if entry != 0 || !is_name(tag, "none") {
         expect("(", "guard_expected_pattern");
@@ -175,16 +207,27 @@ fn arm_pattern(f: u64) -> unit needs { native, args, stdout } {
 fn next_arm(f: u64, state: u64) -> unit needs { native, args, stdout } {
     if state == 30 {
         expect("{", "guard_expected_match");
-        put(f, 1, cell(40));
-        put(f, 3, cell(43));
-        for i in range(8) { put(f, 8 + i, cell(40)) };
+        put(f, 1, cell(43));
+        put(f, 6, cell(48));
+        put(f, 7, cell(49));
         set(f, 31)
-    } else { put(f, 2, get(f, 2) | cell(40)) };
+    } else { save_arm(f) };
     if take("}") {
-        set(40, get(f, 2));
-        set(43, joined(cell(43)));
-        pop()
-    } else { arm_pattern(f) }
+        join_arms(f)
+    } else {
+        if state == 33 { syntax(cell(7), "guard_wildcard_last") };
+        if take("_") {
+            // A lone wildcard has no enum table. Neither form binds a
+            // payload or reads a local named _ in the surrounding scope.
+            let d = get(f, 1);
+            let paths = if d < decl(0) { get(f, 6) | get(f, 7) } else {
+                fold j in range(get(d, 4)) with p = 0 { p | get(f, wrap_add(8, j)) }
+            };
+            set(40, paths);
+            set(f, 33);
+            block(cell(41))
+        } else { arm_pattern(f) }
+    }
 }
 
 fn arms(f: u64, state: u64) -> unit needs { native, args, stdout } {
@@ -203,6 +246,7 @@ fn iteration(f: u64, state: u64) -> unit needs { native, args, stdout } {
     if state == 24 {
         set(40, get(f, 3) | if get(f, 2) == 0 { 0 } else { cell(40) });
         set(43, get(f, 6));
+        if cell(43) == 8 || cell(43) == 11 { set(48, get(f, 7)); set(49, get(f, 8)) };
         pop()
     } else {
         if state == 23 {
@@ -227,8 +271,14 @@ fn iteration(f: u64, state: u64) -> unit needs { native, args, stdout } {
             block(cell(41));
             if get(f, 2) != 0 { introduce(get(f, 2), 0) };
             if state == 26 {
-                put(f, 6, joined(cell(43)));
-                introduce(get(f, 5), get(f, 6))
+                // Empty folds return the initializer unchanged. A
+                // visited accumulator can change on each iteration.
+                if get(f, 4) == 6 {
+                    put(f, 6, split_kind(cell(43)));
+                    put(f, 7, cell(48));
+                    put(f, 8, cell(49))
+                } else { put(f, 6, joined(cell(43))) };
+                introduce(get(f, 5), joined(cell(43)))
             }
         }
     }

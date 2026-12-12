@@ -1,11 +1,13 @@
 // Cell 40 is the union of the pending results on paths reaching the cursor.
-// Bit 0 means reachable, even with no obligations. Slots in 200..262 hold
-// binding tokens, 300..363 their bits (plus an end sentinel), 400..462
+// Bit 0 means reachable, even with no obligations. Slots in 200..263 hold
+// binding tokens, 300..363 their bits (plus an end sentinel), 400..463
 // their kinds. Also track known tags and bindings hiding contextual
 // names (none, break and continue). Options never carry obligations.
 // The checker rejects shadowing and allows at most 32 simultaneous results.
 fn pending_bit(slot: u64) -> u64 needs { native } { get(300, slot) }
-fn outer_mask(count: u64) -> u64 needs { native } { wrap_sub(pending_bit(count), 1) }
+fn outer_mask(count: u64) -> u64 needs { native } {
+    if count >= 63 { 18446744073709551615 } else { wrap_sub(pending_bit(count), 1) }
+}
 fn transfer_name(i: u64) -> bool needs { native } {
     is_name(i, "break") || is_name(i, "continue")
 }
@@ -16,11 +18,32 @@ fn find_slot(i: u64) -> u64 needs { native } {
 }
 
 // Expression kinds: 0 ordinary, 1 result, 2 ok, 3 err. Keep literal
-// booleans (4/5) and zero/positive limits (6/7) for direct branches only.
-// 8 carries Boolean path masks. 9 and 10 are known some and none values.
-// Larger values store a known enum variant's token index plus 11.
-fn is_result(kind: u64) -> bool { kind >= 1 && kind <= 3 }
+// booleans (4/5), zero/positive limits (6/7), and some/none (9/10).
+// 8 and 11 carry separate outcome masks for ordinary values and results.
+// Larger values store a known enum variant's token index plus 12.
+fn is_result(kind: u64) -> bool { (kind >= 1 && kind <= 3) || kind == 11 }
 fn joined(kind: u64) -> u64 { if is_result(kind) { 1 } else { 0 } }
+fn split_kind(kind: u64) -> u64 { if is_result(kind) { 11 } else { 8 } }
+
+// Masks belong to one evaluation. A local can remember the tag only
+// when all reachable paths agree. True/some and false/none select the
+// same sides of a split, so an ordinary value needs just one pair.
+fn remembered(kind: u64) -> u64 needs { native } {
+    if kind == 8 || kind == 11 {
+        if cell(49) == 0 { if kind == 8 { 4 } else { 2 } } else {
+            if cell(48) == 0 { if kind == 8 { 5 } else { 3 } } else { joined(kind) }
+        }
+    } else { kind }
+}
+
+fn parameter_kind(t: u64) -> u64 needs { native, args, stdout } {
+    let dots = range_separator(t);
+    if dots != 0 && unsigned_type_at(t) {
+        if dots == wrap_add(t, 3) && constant_value(wrap_add(t, 2)) > 0 { 7 } else {
+            if after_type(t) == wrap_add(dots, 5) && constant_value(wrap_add(dots, 3)) == 0 { 6 } else { 0 }
+        }
+    } else { if is_name(t, "result") { 1 } else { 0 } }
+}
 
 fn builtin_kind(i: u64) -> u64 needs { native, args, stdout } {
     if is_name(i, "defer") || is_name(i, "and_then") || is_name(i, "recover") { 0 } else {
@@ -57,14 +80,12 @@ fn discard(i: u64) -> bool needs { native } {
 }
 
 fn introduce(i: u64, kind: u64) -> unit needs { native, args, stdout } {
-    let tagged = is_result(kind) || kind >= 9;
-    if tagged || transfer_name(i) || is_name(i, "none") {
+    if kind != 0 || transfer_name(i) || is_name(i, "none") {
         let slot = cell(41);
-        if slot == 63 { syntax(i, "guard_binding_limit") };
+        // A result occupies at least two slots in the checked program.
+        if slot >= 64 || (slot == 63 && is_result(kind)) { syntax(i, "guard_binding_limit") };
         put(200, slot, i);
-        // A non-result named break or continue only hides a jump. In
-        // particular, Boolean path masks belong to one expression.
-        put(400, slot, if tagged { kind } else { 0 });
+        put(400, slot, kind);
         inc(41);
         set(link(i), 0);
         if cell(40) != 0 && is_result(kind) {

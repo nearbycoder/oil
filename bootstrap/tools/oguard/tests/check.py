@@ -63,7 +63,7 @@ def checked(paths, count, *, stdin=False):
         if row["firstUse"] is not None:
             assert text_at(row["firstUse"]) == row["binding"]
         kind = row["exit"]["kind"]
-        assert kind in {"scope-end", "try", "process_exit", "break", "continue"}
+        assert kind in {"scope-end", "try", "process_exit", "fault", "fault_status", "break", "continue"}
         assert text_at(row["exit"]) == ("}" if kind == "scope-end" else kind)
     return report
 
@@ -280,6 +280,137 @@ fn read<T>(pair:Pair<T>, input:result<u64,bytes>)->result<u64,bytes>{input}
     print(f"{len(cases)} current syntax cases and callback shadowing passed")
 
 
+def compare_native(name, source, expected, native=None):
+    """Check binding bytes on each host, including deliberate differences."""
+    path = scratch / f"{name}.oil"
+    path.write_text(source)
+    report = checked([path], len(expected))
+    actual = [row["byte"] for row in report["diagnostics"]]
+    assert actual == expected, (name, actual, expected)
+    if native is None:
+        native = expected
+    for _, _, compiler in machines:
+        output = run([*compiler, "check", "--json", "--all", "--must-use", path],
+                     status=2 if native else 0)
+        rows = json.loads(output)["diagnostics"]
+        assert all(row["code"] == "discarded-result" for row in rows), rows
+        assert [row["byte"] for row in rows] == native, (name, rows, native)
+    return report
+
+
+def marked_cases(name, header, cases):
+    # @ marks an expected binding. Stay within the compiler's 32-report limit.
+    assert len(cases) <= 32
+    source = header
+    offsets = []
+    for case in cases:
+        if "@" in case:
+            offsets.append(len(source) + case.index("@"))
+        source += case.replace("@", "") + "\n"
+    return compare_native(name, source + "fn main()->unit{}", offsets)
+
+
+def wildcards():
+    header = """enum E{A(bool),B(bool)}
+fn use(r:result)->unit{match r{ok(v){}err(e){}}}
+fn valid(r:result)->bool{match r{ok(v){true}err(e){false}}}
+"""
+    cases = []
+    # For each variant enumerate the payload, the result and the body
+    # reached. 'read' also records a result consumed while testing a guard.
+    guards = [
+        (None, lambda x, ok: (False, False)),
+        ("", lambda x, ok: (True, False)),
+        (" if x", lambda x, ok: (x, False)),
+        (" if valid(p)", lambda x, ok: (ok, True)),
+        (" if x&&valid(p)", lambda x, ok: (x and ok, x)),
+        (" if x||valid(p)", lambda x, ok: (x or ok, not x)),
+    ]
+    for a, b, left, right, fallback in product(guards, guards, range(2), range(2), range(2)):
+        if a[0] == b[0] == "":
+            continue  # The compiler rejects a structurally unreachable wildcard.
+        arms = []
+        missing = False
+        for tag, (guard, evaluate), body in (("A", a, left), ("B", b, right)):
+            if guard is not None:
+                arms.append(f"E.{tag}(x){guard}{{{'use(p)' if body else ''}}}")
+            for x, ok in product(range(2), repeat=2):
+                selected, read = evaluate(x, ok)
+                if not read and not (body if selected else fallback):
+                    missing = True
+        arms.append("_{" + ("use(p)" if fallback else "") + "}")
+        cases.append(f"fn g{len(cases)}({'@' if missing else ''}p:result,e:E)->unit"
+                     "{match e{" + " ".join(arms) + "}}")
+    guards_count = len(cases)
+
+    # Two possible tags from a guarded match, optionally through an
+    # empty fold and always through immutable aliases.
+    for kind, constructors, branch in [
+        ("bool", ("false", "true"), "if copy{%s}else{%s}"),
+        ("option<u64>", ("none", "some(1)"), "match copy{some(n){%s}none{%s}}"),
+        ("result", ("err(1)", "ok(1)"), "match copy{ok(n){%s}err(k){%s}}"),
+    ]:
+        for a, b, fold, yes, no in product(range(2), repeat=5):
+            value = f"match e{{E.A(x) if x{{{constructors[a]}}}_{{{constructors[b]}}}}}"
+            if fold:
+                value = f"fold i in range(0) with state={value}{{state}}"
+            body = branch % ("use(p)" if yes else "", "use(p)" if no else "")
+            missing = any(not (yes if tag else no) for tag in (a, b))
+            cases.append(f"fn v{len(cases)}({'@' if missing else ''}p:result,e:E)->unit"
+                         f"{{let v:{kind}={value};let copy=v;{body}}}")
+    for start in range(0, len(cases), 32):
+        marked_cases(f"wildcards-{start}", header, cases[start:start + 32])
+    print(f"{guards_count} wildcard paths and {len(cases) - guards_count} local outcome cases matched --must-use")
+
+    examples = [
+        "fn nested(_:result,e:E)->unit{match e{_ {match e{_ {use(_)}}}}}",
+        "fn unread(@_:result,e:E)->unit{match e{_ {match e{_ {}}}}}",
+        "fn local(e:E)->unit{let @_=ok(0);match e{E.A(x){use(_)}_{}}}",
+        "fn fresh(e:E)->unit{match e{E.A(_){if _{}}_{let _=ok(1);use(_)}}}",
+        "fn branches(p:result,e:E)->unit{match e{E.A(x) if valid(p){}"
+        "E.B(x) if match e{E.A(y) if y{valid(p)}_{valid(p)}}{}_{}}}",
+        "fn interleaved(@p:result,e:E)->unit{match e{E.A(x) if x{use(p)}"
+        "E.B(x) if valid(p){} E.A(x) if false{use(p)} _{}}}",
+        "fn fallback(p:result,e:E)->unit{let b=false;match e{E.A(x) if b{}_{use(p)}}}",
+        "fn missed(@p:result,e:E)->unit{let b=true;match e{E.A(x) if b{}_{use(p)}}}",
+        "fn skipped(p:result,e:E)->unit{match e{E.A(x) if true{use(p)}"
+        "E.B(x){use(p)}_{let dead=err(2);}}}",
+        "fn both(p:result,e:E)->unit{if match e{E.A(x){use(p);true}_{false}}{}else{use(p)}}",
+        "fn choose(p:result,e:E)->unit{let nil:option<u64>=none;match (match e{E.A(x){use(p);some(0)}_{nil}})"
+        "{some(n){}none{use(p)}}}",
+        "fn propagate(p:result,e:E)->result{let z=try match e{E.A(x){use(p);err(0)}_{ok(1)}};p}",
+        "fn zero(p:result,n:u64[0..=0])->unit{let b=fold i in range(n) with s=true{false};if b{use(p)}}",
+        "fn visit(@p:result)->unit{let b=fold i in range(1) with s=true{false};if b{use(p)}}",
+        "fn freshTag(@p:result,e:E)->unit{if true{let b=true;};match e{E.A(b){if b{use(p)}}_{use(p)}}}",
+        "fn active(p:result,n:u64[1..=4])->unit{for i in range(n){use(p)}}",
+        "fn direct(p:result)->unit{match E.A(true){E.A(x){use(p)}_{}}}",
+        "fn selected(p:result)->unit{match ((E.B(true))){E.A(x){}_{use(p)}}}",
+        "fn omitted(@p:result)->unit{match E.A(true){E.A(x){}_{use(p)}}}",
+        "fn guarded(p:result)->unit{match E.A(true){E.A(x) if valid(p){}_{}}}",
+        "fn jump(e:E)->unit{for i in range(1){let @a=err(1);match e{E.A(x){use(a)}_{continue}}}}",
+        'fn stop(@p:result)->unit needs{native}{let x=fault("bad",0);use(p)}',
+        'fn abort(@p:result)->unit needs{native}{let x=fault_status("bad",0,1);use(p)}',
+        "fn mask(p:result,fault:fn(u64)->unit)->unit{fault(1);use(p)}",
+    ]
+    report = marked_cases("nested", header, examples)
+    source = (scratch / "nested.oil").read_text()
+    rows = report["diagnostics"]
+    assert rows[0]["firstUse"] is None
+    assert rows[1]["firstUse"]["byte"] == source.index("use(_)", source.index("fn local")) + 4
+    assert [row["exit"]["kind"] for row in rows[-3:]] == ["continue", "fault", "fault_status"]
+    print(f"{len(examples)} nested arms, transfers and shadowed names matched --must-use")
+
+    source = header + """
+fn alias(d:result)->unit{let e=E.A(true);match e{E.A(x){use(d)}_{}}}
+fn interval(i:result)->unit{for j in range(1+1){use(i)}}
+fn multiple(first:result,second:result)->unit{}
+fn main()->unit{}
+"""
+    compare_native("differences", source,
+                   [source.index(s) for s in ("i:result", "first:result", "second:result")],
+                   [source.index(s) for s in ("d:result", "first:result")])
+
+
 def constant_ranges():
     # Reuse the compiler suite's independent Python arithmetic oracle.
     # Each XOR must be zero. A wrong value makes a dropped result reachable.
@@ -336,7 +467,10 @@ fn main()->unit{
         error = json.loads(run([driver, *args], data, 2))
         assert not error["ok"] and error["error"]["code"] == code
     for data in (b"fn main()->unit{let x:result=1;}", b"fn main()->unit{",
-                 b"use producer;fn main()->unit{}", b"fn main()->unit{}\x00"):
+                 b"use producer;fn main()->unit{}", b"fn main()->unit{}\x00",
+                 b"enum E{A(u64)}fn main()->unit{let _=ok(0);match E.A(1){E.A(_){} }}",
+                 *(Path(f"tests/wildcards/fail/{name}.oil").read_bytes()
+                   for name in ("scope", "unbound", "misplaced", "payload", "guarded", "option", "result"))):
         error = json.loads(run([driver], data, 2))
         assert error["schema"] == "oil.check.v1" and not error["ok"] and error["diagnostics"]
     second.write_text("fn fetch()->result{wrong()}")
@@ -347,6 +481,11 @@ fn main()->unit{
 
 
 def limits():
+    flags = "".join(f"let f{i}=true;" for i in range(64))
+    fixture("flags", f"fn main()->unit{{{flags}if f63{{}}}}", 0)
+    widths = scratch / "widths.oil"
+    run_path("tests/wildcards/verify.py")["widths"](widths)
+    checked([widths], 0)
     bindings = "".join(f"let r{i}=ok({i});" for i in range(32))
     report = fixture("live", f"fn main()->unit{{{bindings}}}", 32)
     assert report["tracked"] == 32 and report["diagnostics"][-1]["binding"] == "r31"
@@ -364,6 +503,8 @@ def limits():
         (b"fn f()->unit{match x{Unknown.A(n){}}}", "guard_unknown_enum"),
         (b"fn f()->unit{match x{other(n){}}}", "guard_unknown_pattern"),
         (b"fn f()->unit{match x{none if true{}}}", "guard_expected_variant"),
+        (b"fn f()->unit{match x{_{} _{}}}", "guard_wildcard_last"),
+        (b"fn f()->unit{match x{_(n){}}}", "guard_expected_block"),
         (b";" * 524289, "token_limit"),
     ]:
         for cpu, prefix, _ in machines:
@@ -382,7 +523,8 @@ def corpus():
     files = [Path(p) for p in ("oil.oil", "result-fold.oil", "bounds.oil", "tests/try/bindings.oil",
                                "tests/services/plan.oil")]
     for root in ("tests/typed/pass", "tests/parametric/pass", "tests/loop-control",
-                 "tests/generic-records/pass", "tests/match-guards/pass", "tests/option/pass", "tests/callbacks"):
+                 "tests/generic-records/pass", "tests/match-guards/pass", "tests/option/pass", "tests/callbacks",
+                 "tests/wildcards/pass"):
         files.extend(sorted(Path(root).glob("*.oil")))
     for path in files:
         wanted = expected.get(str(path), [])
@@ -397,6 +539,7 @@ if __name__ == "__main__":
     branches()
     flow()
     current_flow()
+    wildcards()
     constant_ranges()
     bundles()
     limits()

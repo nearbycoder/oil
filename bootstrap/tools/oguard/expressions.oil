@@ -9,7 +9,8 @@ fn argument(f: u64) -> unit needs { native, args, stdout } {
     set(f, 4);
     if here(")") {
         inc(7);
-        if callee != 0 && is_name(callee, "process_exit") && resolve(callee) == 0 {
+        if callee != 0 && (is_name(callee, "process_exit") || is_name(callee, "fault") ||
+            is_name(callee, "fault_status")) && resolve(callee) == 0 {
             abandoning(0, callee);
             set(40, 0)
         };
@@ -51,7 +52,7 @@ fn atom(f: u64) -> unit needs { native, args, stdout } {
                 let d = if direct { resolve(key) } else { 0 };
                 put(f, 4, if direct { key } else { 0 });
                 put(f, 8, if d == 0 { 0 } else { callback_mask(d) });
-                put(f, 9, if variant == 0 { 0 } else { wrap_add(variant, 11) });
+                put(f, 9, if variant == 0 { 0 } else { wrap_add(variant, 12) });
                 put(f, 6, 0);
                 argument(f)
             } else {
@@ -90,12 +91,17 @@ fn operand(f: u64) -> unit needs { native, args, stdout } {
 // Only && and || can skip an operand. For each conjunction keep its
 // skipped false paths in field 2. A disjunction saves true paths in
 // field 1, then evaluates its right side on all remaining false paths.
-// Kind 8 preserves both masks through parentheses. All nonlogical
+// Preserve true/ok/some and false/err/none through parentheses. Nonlogical
 // operators evaluate eagerly and produce a non-result of unknown value.
 fn logical(f: u64, and_op: bool, or_op: bool) -> unit needs { native } {
     let kind = if get(f, 3) == 1 { 0 } else { cell(43) };
-    let yes = if kind == 8 { cell(48) } else { if kind == 5 { 0 } else { cell(40) } };
-    let no = if kind == 8 { cell(49) } else { if kind == 4 { 0 } else { cell(40) } };
+    let split = kind == 8 || kind == 11;
+    let yes = if split { cell(48) } else {
+        if kind == 3 || kind == 5 || kind == 10 { 0 } else { cell(40) }
+    };
+    let no = if split { cell(49) } else {
+        if kind == 2 || kind == 4 || kind == 9 { 0 } else { cell(40) }
+    };
     let negated = get(f, 7) == 1 && get(f, 3) == 0;
     let when_true = if negated { no } else { yes };
     let when_false = if negated { yes } else { no };
