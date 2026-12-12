@@ -4,7 +4,7 @@
 
 An experimental systems language for small, checked programs. Oil gives coding agents a machine-readable contract, a fast edit loop and a way to run pure functions without a build. The same source can produce a native Linux executable and a WebAssembly module.
 
-[Live playground](https://nearbycoder.github.io/oil/) · [Language reference](docs/language.md) · [Agent guide](llms.txt) · [Benchmark lab](bench/README.md) · [Research and roadmap](docs/research.md)
+[Live playground](https://nearbycoder.github.io/oil/) · [Language reference](docs/language.md) · [Agent guide](llms.txt) · [Benchmark lab](bench/README.md) · [Language gaps](docs/language-gaps.md) · [Research and roadmap](docs/research.md)
 
 ```oil
 export fn average(total: u64, requests: u64) -> u64 {

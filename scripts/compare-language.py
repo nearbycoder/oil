@@ -1,0 +1,77 @@
+"""Show how the same Oil source checks in the reference and Linux compilers.
+
+This is a capability report. A newly accepted feature is progress, so the
+only enforced comparisons are agreement across the checked Linux seeds and
+the three common arithmetic and effect safety checks.
+"""
+
+import json
+import os
+import platform
+import subprocess
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+PROBES = {
+    "Record": "record Point(x: u64, y: u64); fn main() -> unit { let p = Point(2, 4); let x = p.x; }",
+    "Sibling import": "use math; fn main() -> unit { let x = seven(); }",
+    "Forward call": "fn main() -> unit { let x = seven(); } fn seven() -> u64 { 7 }",
+    "Direct recursion": "fn next(x: u64) -> u64 { next(x) } fn main() -> unit {}",
+    "Range parameter": "fn score(x: u64[0..=10]) -> u64 { x + 1 } fn main() -> unit {}",
+    "Guarded division": "fn avg(x:u64, y:u64) -> u64 { if y > 0 { x / y } else { 0 } } fn main() -> unit {}",
+    "Unguarded division": "fn avg(x:u64, y:u64) -> u64 { x / y } fn main() -> unit {}",
+    "Undeclared stdout": "fn main() -> unit { print(1) }",
+    "While loop": "fn main() -> unit { while false {} }",
+    "Full-width success": "fn identity(x:u64) -> result { ok(x) } fn main() -> unit {}",
+    "Try binding": "fn first() -> result { ok(1) } fn second() -> result { let x = try first(); ok(x) } fn main() -> unit {}",
+    "Signed integer": "fn identity(x:i32) -> i32 { x } fn main() -> unit {}",
+    "Float": "fn identity(x:f32) -> f32 { x } fn main() -> unit {}",
+}
+COMMON = {"Guarded division": True, "Unguarded division": False, "Undeclared stdout": False}
+
+
+def compilers():
+    yield "Reference", [ROOT / "target/release/oil"]
+    host = platform.machine()
+    for arch, machine in (("x64", "x86_64"), ("arm64", "aarch64")):
+        command = [ROOT / f"bootstrap/seeds/oil-linux-{arch}"]
+        if host != machine:
+            emulator = os.environ.get("QEMU_" + machine.upper())
+            if not emulator:
+                continue
+            command.insert(0, emulator)
+        yield arch, command
+
+
+def accepts(command, path):
+    result = subprocess.run([*command, "check", path, "--json"], capture_output=True, timeout=10)
+    if result.returncode not in (0, 1, 2):
+        result.check_returncode()
+    report = json.loads(result.stdout)
+    if bool(report["diagnostics"]) != (result.returncode != 0):
+        raise ValueError(f"inconsistent checker output from {command}")
+    return result.returncode == 0
+
+
+def main():
+    builds = dict(compilers())
+    if len(builds) < 2:
+        raise SystemExit("Use Linux x64 or ARM64, or set QEMU_AARCH64 or QEMU_X86_64.")
+    print("| Probe | " + " | ".join(builds) + " |")
+    print("|---" * (len(builds) + 1) + "|")
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "app.oil"
+        path.with_name("math.oil").write_text("fn seven() -> u64 { 7 }\n")
+        for name, source in PROBES.items():
+            path.write_text(source + "\n")
+            outcomes = [accepts(command, path) for command in builds.values()]
+            print("|", name, "|", " | ".join("Accept" if ok else "Reject" for ok in outcomes), "|")
+            if len(set(outcomes[1:])) != 1:
+                raise SystemExit(f"Linux seeds disagree on {name}")
+            if name in COMMON and any(ok != COMMON[name] for ok in outcomes):
+                raise SystemExit(f"unexpected checker result for {name}")
+
+
+if __name__ == "__main__":
+    main()
