@@ -134,11 +134,15 @@ The self-build requires only a seed, Oil source and a Linux kernel.
   for its byte position, 23-bit length and kind. Invalid workspace accesses terminate.
   Capability checks are not an OS sandbox. Keep native effects in trusted code.
 * The compiler uses a separate read/execute segment and a read/write workspace.
+  At startup it asks Linux for ordinary pages in the workspace and snapshot
+  area with `MADV_NOHUGEPAGE`. This keeps sparse writes cheap on systems
+  that allocate huge pages by default. The hint is optional and leaves the
+  address range, zero initialization and bounds unchanged.
   Both backends share the parser, checker and code layout. They use distinct
-  calling conventions, branch encodings and Linux syscall numbers. Windows
-  needs PE/COFF and Win32 I/O. macOS needs Mach-O, Darwin I/O and signing.
-  Neither platform is a tested target. Adding another CPU requires its own
-  instruction encoding and ABI tests.
+  calling conventions, branch encodings and Linux syscall numbers. The separate
+  [Windows](targets/windows), [macOS](targets/macos) and [Wasm](targets/wasm)
+  generators support smaller subsets. The compiler itself runs on Linux
+  x64 and ARM64.
 * This is the self-hosting subset of Oil. The original toolchain still
   supplies the full range checker, module loader, records, native extensions,
   web playground, evaluator, agent server and Wasm target. The general CLI

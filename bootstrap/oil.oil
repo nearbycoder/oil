@@ -434,6 +434,9 @@ fn elf() -> unit needs { native, args, stdout } {
     // r13/x26 is zero until stdin_save succeeds.
     ins("4531ed", "fa031faa");
     ins("4531e4", "f9031faa");
+    // Sparse cell accesses should not allocate entire transparent huge pages.
+    // Linux madvise(MADV_NOHUGEPAGE) is a hint. Ignore unsupported kernels.
+    ins("bf00000010be08008002ba0f000000b81c0000000f05", "0000a2d2010180d20150a0f2e20180d2281d80d2010000d4");
     // Reserve xmm15 as the per-process AVX2 flag. Require CPUID leaf 7,
     // XSAVE, OSXSAVE, AVX, XCR0 bits 1+2 and AVX2 before enabling it.
     // CPUID clobbers rbx, so initialize descriptor state afterwards.
