@@ -1,11 +1,5 @@
 // The oindex scanner owns cells 0..33 and starts its source at byte 8192.
 // For odoc, cells 40..127 hold options, counters and scanning cursors.
-fn doc_error(code: bytes) -> unit needs { native, stdout } {
-    write("{\"schema\":\"oil.doc.v1\",\"ok\":false,\"error\":{\"code\":\"");
-    write(code);
-    print("\"}}");
-    process_exit(2)
-}
 fn toggle(slot: u64) -> unit needs { native, stdout } {
     if cell(slot) != 0 { doc_error("duplicate_option") };
     set(slot, 1)
@@ -42,7 +36,9 @@ fn doc_options() -> unit needs { native, args, stdout } {
                 if equal(flag, "--all") { toggle(40) } else {
                     if equal(flag, "--name") || equal(flag, "--prefix") || equal(flag, "--effect") {
                         selector(flag)
-                    } else { doc_error("usage") }
+                    } else {
+                        if equal(flag, "--search") { query_text(arg(cell(6))) } else { doc_error("usage") }
+                    }
                 }
             }
         }
@@ -52,5 +48,5 @@ fn in_scope(d: u64) -> bool needs { native } {
     get(d, 10) == 0 && (cell(40) != 0 || get(d, 8) == 1)
 }
 fn doc_selected(d: u64) -> bool needs { native } {
-    in_scope(d) && direct_selection(d)
+    in_scope(d) && direct_selection(d) && (cell(46) == 0 || found_text(d))
 }

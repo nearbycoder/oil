@@ -79,4 +79,13 @@ for flags, reason in [
     (("--effect", "-"), "expected_identifier")
 ]:
     assert docs(b"", *flags, status=2)["error"]["code"] == reason
+for term, count in [("Enabled", 1), ("native", 1), ("U64", 2), ("choose", 1), ("never", 0)]:
+    assert docs(source, "--all", "--search", term)["matched"] == count
+assert docs(comments, "--search", "español")["matched"] == 1
+assert docs(comments, "--search", "two\n\nES")["matched"] == 1
+assert docs(b"", "--prefix", "ascii_", "--search", "both supported", "lib/ascii.oil")["matched"] == 1
+overlap = b"// " + b"a" * 100000 + b"b\nexport fn f()->unit{}"
+assert docs(overlap, "--search", "A" * 255 + "b")["matched"] == 1
+assert docs(overlap, "--search", "A" * 255 + "c")["matched"] == 0
+assert docs(overlap, "--search", "", status=2)["error"]["code"] == "expected_search_text"
 print(f"Verified odoc on {command[-1]}")

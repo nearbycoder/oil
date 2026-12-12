@@ -1,0 +1,51 @@
+fn doc_error(code: bytes) -> unit needs { native, stdout } {
+    write("{\"schema\":\"oil.doc.v1\",\"ok\":false,\"error\":{\"code\":\"");
+    write(code);
+    print("\"}}");
+    process_exit(2)
+}
+// Match identifiers and full normalized comments in linear time, including
+// repetitive inputs. Fold ASCII case and compare non-ASCII UTF-8 bytes exactly.
+fn lower_ascii(c: u64) -> u64 {
+    if c >= 65 && c <= 90 { wrap_add(c, 32) } else { c }
+}
+fn advance_search(n: u64, c: u64) -> u64 needs { native } {
+    set(64, n);
+    while cell(64) > 0 && get(600, cell(64)) != c {
+        set(64, get(3840000, wrap_sub(cell(64), 1)))
+    };
+    if get(600, cell(64)) == c { wrap_add(cell(64), 1) } else { 0 }
+}
+fn query_text(text: bytes) -> unit needs { args, native, stdout } {
+    if cell(46) != 0 { doc_error("duplicate_option") };
+    let n = len(text);
+    if n == 0 || n > 256 { doc_error("expected_search_text") };
+    set(46, n);
+    for i in range(n) {
+        let c = lower_ascii(byte_or(text, i, 0));
+        put(600, i, c);
+        if i > 0 { put(3840000, i, advance_search(get(3840000, wrap_sub(i, 1)), c)) }
+    };
+    inc(6)
+}
+fn contains(at: u64, size: u64) -> bool needs { native } {
+    let length = cell(46);
+    let found = fold i in range(size) with k = 0 {
+        if k == length { k } else { advance_search(k, lower_ascii(packed_get(wrap_add(at, i)))) }
+    };
+    found == length
+}
+fn token_contains(t: u64) -> bool needs { native } {
+    contains(wrap_add(8192, start(t)), size(t))
+}
+fn found_text(d: u64) -> bool needs { native } {
+    let parameters_match = fold i in range(get(d, 4)) with hit = false {
+        let t = wrap_add(cell(d), wrap_add(2, wrap_mul(i, 4)));
+        hit || token_contains(t) || token_contains(wrap_add(t, 2))
+    };
+    let effects_match = fold i in range(get(d, 7)) with hit = false {
+        hit || token_contains(wrap_add(get(d, 6), wrap_mul(i, 2)))
+    };
+    parameters_match || effects_match || token_contains(cell(d)) || token_contains(get(d, 5)) ||
+        contains(get(d, 13), get(d, 14))
+}
