@@ -292,6 +292,13 @@ def command_cases(modern):
         yield ["--max-bytes=2", "--max-bytes=4", "-C1", "cat"], sample
         yield ["--max-bytes=3", "--files", "--sort=path", "repo"], sample
         yield ["--max-bytes=1K", "."], sample
+        for flags in ("-G a.txt", "-G*.txt", "--glob-not=s", "--glob-not *.{txt,rs}",
+                      "-G *.txt -g a.txt", "-g *.txt -G b.txt", "-G !a.txt", "-G !!b.txt",
+                      "-G *.txt --glob-case-insensitive", "-G a.txt --iglob *.TXT", "-G s/"):
+            for mode in ("--files", "-n foo"):
+                yield ["--sort=path", *flags.split(), *mode.split(), "repo"], sample
+        yield ["-nG*.txt", "foo", "repo/a.txt"], sample
+        yield ["--files", "-G"], sample
     for flags in ("", "--hidden", "--max-depth=1", "-d2", "-d0", "--max-filesize 10",
                   "--max-filesize 1K", "-g *.txt", "-g !b.txt", "-g*.rs", "--iglob=*.TXT",
                   "-g *.txt -g !a.txt", "--no-ignore", "-u", "-uu"):

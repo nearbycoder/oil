@@ -66,7 +66,7 @@ search stops immediately and overrides earlier input errors.
 | `-H`, `-I`, `-0`, `-l`, `--files-without-match` | Label, hide label, separate with NUL, list matching or nonmatching input |
 | `-a`, `--binary`, `--crlf`, `--null-data` | Print raw text, search discovered binary files, recognize CRLF, or split at NUL |
 | `--files`, `--hidden`, `-L`, `--one-file-system` | List paths, include hidden entries, follow symlinks, restrict device crossings |
-| `-g GLOB`, `--iglob GLOB` | Ordered include and exclude rules, optionally ignoring ASCII case |
+| `-g GLOB`, `-G GLOB`, `--iglob GLOB` | Ordered include and exclude rules, optionally ignoring ASCII case |
 | `-t NAME`, `-T NAME`, `--type-list`, `--type-add`, `--type-clear` | Select, exclude, list or redefine file types |
 | `--ignore-file PATH`, `--no-ignore-files`, `--glob-case-insensitive` | Load or suppress explicit ignores and change glob case handling |
 | `--no-ignore`, `-u`, `-uu`, `-uuu` | Disable ignore rules, then also include hidden and binary files |
@@ -180,6 +180,10 @@ searched directly. Use `--no-ignore-parent`, `--no-ignore-dot`,
 `--no-ignore-vcs`, `--no-ignore-exclude`, `--no-require-git` or
 `--ignore-file-case-insensitive` to adjust ignore handling. Parent
 rules are limited to named relative ancestors under the current directory.
+
+Use `-G GLOB` or `--glob-not=GLOB` to exclude paths. It toggles a leading
+`!` before applying ordinary `-g` rules. For example, `-G '*.log'` excludes
+logs and `-G '!*.log'` selects logs. Quote wildcards for the shell.
 
 The parser accepts 4,096 positional arguments, 1,024 pattern sources and
 1,024 combined glob, ignore-file and type options.

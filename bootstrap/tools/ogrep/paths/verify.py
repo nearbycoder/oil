@@ -167,6 +167,10 @@ def verify(tmp):
     check("--files", "--ignore-file", "r/ex", "src", dirs=["src/.git"], files={**manual, "src/.gitignore": b"t\n"})
     globs = {"src/f.rs": b"X", "src/ab.rs": b"X", "src/X.RS": b"X", "src/file.c": b"X",
              "src/.a.rs": b"X", "src/dir/x.rs": b"X", "src/.d/y.rs": b"X", "src/?.c": b"X"}
+    if version >= 16:
+        names = {**globs, "src/!ab.rs": b"X", "src/#file": b"X"}
+        for pattern in ("*.rs", "!*.rs", "!!ab.rs", r"\!ab.rs", "#file", "!#file", "dir/", ""):
+            check("--files", "-G", pattern, "src", files=names)
     for flags in [("-g", "*.rs"), ("--iglob", "*.rs"), ("-g", "?.rs"), ("-g", "!?*.c"),
                   ("-g", r"\?.c"), ("-g", "no-match"), ("-g", "!dir"),
                   ("-g", "*", "-g", "!*.rs", "-g", "x.rs"), ("-g", ".d", "-g", "*.rs")]:

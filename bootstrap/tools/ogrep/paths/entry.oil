@@ -10,8 +10,8 @@ fn test_path_switch(operand: bytes, name: bytes, slot: u64, value: u64) -> bool 
 }
 
 fn test_path_value(key: u64, operand: bytes) -> unit needs { native } {
-    if key == 127 || key == 128 {
-        path_glob(operand, key == 128)
+    if key == 127 || key == 128 || key == 129 {
+        if key == 129 { path_glob_not(operand) } else { path_glob(operand, key == 128) }
     } else {
         if key == 187 { path_set(187, wrap_add(byte_or(operand, 0, 0), 1)) } else {
             path_set(key, wrap_add(test_path_number(operand), 1))
@@ -29,7 +29,7 @@ fn test_path_exhaust() -> unit needs { native } {
 }
 
 fn test_path_option(operand: bytes) -> unit needs { native, fs, stdin, stdout } {
-    let glob = test_path_switch(operand, "-g", 150, 127) || test_path_switch(operand, "--iglob", 150, 128);
+    let glob = test_path_switch(operand, "-g", 150, 127) || test_path_switch(operand, "-G", 150, 129) || test_path_switch(operand, "--iglob", 150, 128);
     let output = test_path_switch(operand, "--files", 126, 1) || test_path_switch(operand, "-0", 12, 1);
     let mode = test_path_switch(operand, "-q", 9, 1) || test_path_switch(operand, "-L", 122, 1);
     let limits = test_path_switch(operand, "--max-depth", 150, 124) || test_path_switch(operand, "--max-filesize", 150, 125);

@@ -175,7 +175,7 @@ fn operand(key: u64, index: u64, skip: u64) -> unit needs { native, args } {
     if key == 114 { set(184, 1); set(214, index); set(215, skip) };
     if key == 69 { encoding_option(s, skip) };
     if key == 101 { literal(index, skip) };
-    if key == 103 || key == 256 || key == 260 || key == 116 || key == 84 || key == 265 || key == 266 { save_glob(key, index, skip) };
+    if key == 103 || key == 71 || key == 256 || key == 260 || key == 116 || key == 84 || key == 265 || key == 266 { save_glob(key, index, skip) };
     if key == 257 { set(125, wrap_add(size_option(s, skip), 1)) };
     if key == 258 || key == 259 {
         check(option_suffix(s, skip, "path"), "ogrep: only path sorting is supported at argument", index);
@@ -324,7 +324,7 @@ fn cluster(word: bytes, index: u64) -> unit needs { native, args } {
             true
         } else {
             let c = byte_or(word, i + 1, 0);
-            if c == 109 || c == 101 || c == 65 || c == 66 || c == 67 || c == 100 || c == 103 || c == 116 || c == 84 || c == 77 || c == 102 || c == 114 || c == 69 || c == 106 {
+            if c == 109 || c == 101 || c == 65 || c == 66 || c == 67 || c == 100 || c == 103 || c == 71 || c == 116 || c == 84 || c == 77 || c == 102 || c == 114 || c == 69 || c == 106 {
                 let after = wrap_add(i, 2);
                 if after == n {
                     operand(c, wrap_add(index, 1), 0)
@@ -363,6 +363,7 @@ fn options() -> unit needs { native, args } {
                             !named(word, i, "--context", 67) && !named(word, i, "--max-depth", 100) &&
                             !named(word, i, "--max-bytes", 268) &&
                             !named(word, i, "--max-filesize", 257) && !named(word, i, "--glob", 103) &&
+                            !named(word, i, "--glob-not", 71) &&
                             !named(word, i, "--iglob", 256) && !named(word, i, "--sort", 258) &&
                             !named(word, i, "--sortr", 259) && !named(word, i, "--ignore-file", 260) &&
                             !named(word, i, "--path-separator", 261) &&
@@ -424,7 +425,7 @@ fn usage() -> unit needs { stdout } {
     print("  --field-match-separator TEXT   --field-context-separator TEXT");
     print("  --context-separator TEXT   --path-separator BYTE   --stop-on-nonmatch");
     print("  --files   --hidden   -L  follow links   --no-ignore   --ignore-file FILE");
-    print("  -g GLOB   --iglob GLOB   --glob-case-insensitive   --one-file-system");
+    print("  -g GLOB   -G GLOB  exclude   --iglob GLOB   --glob-case-insensitive   --one-file-system");
     print("  -t TYPE   -T TYPE   --type-list   --type-add SPEC   --type-clear TYPE");
     print("  -d N  maximum depth   --max-filesize N[K|M|G]   --sort path   --sortr path   -j1");
     print("  -u  include ignored files   -uu  also hidden   -uuu  also binary")

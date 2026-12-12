@@ -16,6 +16,7 @@ module. The module provides the remaining functions.
 ```oil
 fn search_file(path: bytes) -> u64 needs { native, stdin, stdout, fs }
 fn path_glob(pattern: bytes, insensitive: bool) -> unit needs { native }
+fn path_glob_not(pattern: bytes) -> unit needs { native }
 fn path_ignore_file(file: bytes) -> unit needs { native }
 fn path_select_type(name: bytes, exclude: bool) -> unit needs { native }
 fn path_type_clear(name: bytes) -> unit needs { native }
@@ -69,7 +70,7 @@ All switches use 1 for enabled and 0 for disabled.
 ## Selection rules and limits
 
 Command-line globs take precedence. The last matching glob wins within its
-group. Ripgrep applies `--iglob` overrides after the ordinary `-g` group
+group. Ripgrep applies `--iglob` overrides after the ordinary `-g` and `-G` group
 regardless of their order on the command line. Supported
 syntax includes exclusions with `!`, escapes, `?`, `*`, recursive `**`
 components, bracket ranges and nested brace alternatives. Matching is byte
