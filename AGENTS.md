@@ -157,10 +157,15 @@ The workflow below assumes the Linux checkout unless a tool lists another host.
   For example, after `borrow v = packed_slice(14, 4);`, `put_cell(2, 66)`
   would write bytes 16 through 23 and overlap the loan. The check also
   follows [known slice fields and selected payloads](bootstrap/tests/field-spans/README.md)
-  through copies, updates, `match` and `try`. It can trace a
-  [fixed-width write through a helper](bootstrap/tests/helper-loans/README.md)
-  when the call supplies the missing bounds. A second write, a dynamic
-  offset or captured output can still escape this check.
+  through copies, updates, `match` and `try`. With known bounds it can
+  also reject a [helper write](bootstrap/tests/helper-loans/README.md),
+  a [copy](bootstrap/tests/helper-copies/README.md) or a write through
+  a [result carrying a slice](bootstrap/tests/pair-spans/README.md).
+  Watch where a write takes effect. Finish the loan before
+  [`capture_end()`](bootstrap/tests/capture-loans/README.md) commits
+  captured bytes or [`run`](bootstrap/tests/deferred-loans/README.md)
+  invokes a writer. A second store, a dynamic offset or a capture
+  spanning functions can still escape this check.
 - A borrow reads the current bytes. End it before reusing the buffer.
   For an immutable copy, include [snapshot.oil](bootstrap/lib/snapshot/snapshot.oil)
   and call `snapshot_take_packed(start, size, scratch, capacity)`.

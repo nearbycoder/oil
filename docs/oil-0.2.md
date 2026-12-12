@@ -16,6 +16,10 @@ array skips copying the array on a miss. The `3225f800` seeds follow
 slice fields through record updates, track selected payloads through
 `try` and keep independent alias groups separate. The `23f4159c` seeds
 add optional result successes and check selected writes across helper calls.
+At `ee4b705d` the [ownership suite](../bootstrap/tests/ownership-probes/)
+has **zero accepted mutations** on Linux x64, emulated Linux ARM64 and
+Apple silicon. This closes seven known examples. Other helper and
+capture cases still need work.
 The full Linux x64 suite passed on a clean archive of `256c2530`.
 The later guide, profile, frame reader and editor changes through
 `2661a4e8` had separate component runs. The [guide checks](../bootstrap/tests/guide-portable/)
@@ -530,17 +534,42 @@ can follow one straight-line store across direct calls. On both Linux
 targets it rejected 2,108 actual overlaps and passed 3,012 stable
 traces. The [independent checks](../bootstrap/tests/helper-overlap/)
 confirmed ten protections and 12 stable cases. In the broader
-[ownership suite](../bootstrap/tests/ownership-probes/), 39 of 46
-mutations now fail strict checking. **Seven still change borrowed
-bytes**, including deferred writes, captures and some payloads. All
-four required conflicts and 37 stable cases behaved as expected.
+[ownership suite](../bootstrap/tests/ownership-probes/), that revision
+rejected 39 of 46 mutations. The remaining seven still reproduced at
+`ce202e53` on Linux x64, QEMU ARM64 and an Apple silicon Mac.
 
-In a separate [78-case suite](../bootstrap/tests/helper-chains/), five
-mutations still passed, including a second store, a forwarded local
-and two copies. The other 29 mutations and three required conflicts
-were rejected. All 41 controls passed. These suites report gaps in
-their normal runs. Use `--exact` to make a remaining gap fail the run.
-A pass for one matrix does not establish ownership or lifetime safety.
+At `ee4b705d`, all three hosts rejected **46 mutations and four tracked
+conflicts** under `--strict-borrows` and executed all **37 stable controls**.
+All 87 ordinary programs still ran. The Linux x64 compiler reproduced
+all 87 ordinary executables from `ce202e53` byte for byte on each target.
+The integrated verifier now requires `--exact`. It also checks the seven
+cases together in both file orders with `--all`.
+
+| New diagnostic site | What the checker now follows |
+| --- | --- |
+| `capture_end`, two cases | The cells written by a [local stdout capture](../bootstrap/tests/capture-loans/), including zero padding |
+| `run` | The [unconditional first handler](../bootstrap/tests/deferred-loans/) of a deferred plan |
+| `poke`, three cases | A record field holding the destination, an [enum wrapper](../bootstrap/tests/wrapped-loans/) returning the view, and a [guard](../bootstrap/tests/guard-loans/) consuming the position |
+| `edit` | A [result-carried slice](../bootstrap/tests/pair-spans/) covering the same byte as an independently created view |
+
+The [editor replay](../bootstrap/tools/olsp/) checked all seven edits
+and repairs on two documents in UTF-8, UTF-16 and UTF-32. Both Linux
+hosts matched fresh compiler diagnostics. The separate [oloan](../bootstrap/tools/oloan/)
+checker reported 50 conflicts and 37 clear cases, with no unknowns in
+this suite.
+
+The [78 helper chains](../bootstrap/tests/helper-chains/) tell a
+different story. The [copy checks](../bootstrap/tests/helper-copies/)
+and parameter checks protected three more cases, leaving **two accepted
+mutations**. One helper writes twice (`multi.13`). The other forwards a
+local alias (`local-alias.14`). Both Linux hosts rejected 32 other
+mutations and three required conflicts, and allowed all 41 controls.
+The separate [capture boundary suite](../bootstrap/tests/capture-edge/)
+verified 45 exact rejections and 55 untouched controls on each Linux
+host. Its **12 additional limit probes still changed borrowed bytes**
+under strict checking. They include dynamic lengths, conditional output
+and captures spanning functions. General ownership and lifetime safety
+remain open.
 
 [oproject](../bootstrap/tools/oproject/) carries both choices through
 its caches. In the [result-use matrix](../bootstrap/tests/obligations/),
@@ -639,6 +668,15 @@ calls. Check the internal release count at real deadlines. Require a
 bounded response when a reader never releases a loan.
 
 ## 4. Compiler and runtime performance
+
+The [optional result comparison](../bench/agent/optional-results/) at
+`86f9d878` measured two programs returning an option directly or in a
+record. Direct returns saved 4–8 bytes on x64 and 16–40 on ARM64.
+On Linux x64 the alerts program took **4.32–4.72% longer** across two
+configurations in 64 paired runs and 32 fresh pairs. Gauge log's intervals
+included zero. Changing function order reduced the alerts difference.
+These are whole-program timings on a shared host. QEMU verified ARM64
+output only.
 
 At `69977683` the [checked-read study](../bench/agent/array-reads/)
 compared native `array_get` with the same programs lowered by `oarray`.

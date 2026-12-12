@@ -309,12 +309,23 @@ controls. This includes replacing a borrowed field with a disjoint slice.
 The compiler preserves [selected payloads](../bootstrap/tests/field-spans/)
 through `match` and `try`, and follows [literal lengths](../bootstrap/tests/loan-literals/)
 through immutable locals. The [helper checks](../bootstrap/tests/helper-loans/)
-can follow one unconditional fixed-width store through direct calls.
-In a [separate suite](../bootstrap/tests/ownership-probes/), seven of 46
-mutations still pass, including captured output and deferred writes.
-[oloan](../bootstrap/tools/oloan/) flags all seven on these inputs. Unknown
-destinations can still need review. A borrow cannot freeze bytes or keep
-an allocation alive through a reset.
+can follow one unconditional fixed-width store or a
+[bounded copy](../bootstrap/tests/helper-copies/) through direct calls.
+
+At `ee4b705d`, the [ownership suite](../bootstrap/tests/ownership-probes/)
+rejects all 46 mutations and four tracked aliases while allowing all 37
+stable controls. The last seven cases cover local stdout commits, a
+deferred handler, a record position, an enum wrapper, a guard and a
+result carrying a second descriptor. These checks run on Linux x64,
+Linux ARM64 under QEMU and Apple silicon.
+
+Two [helper chains](../bootstrap/tests/helper-chains/) still change
+borrowed bytes under strict checking. One writes twice and the other
+forwards an address through a local. The [capture tests](../bootstrap/tests/capture-edge/)
+show 12 further cases, including output of unknown length and a helper
+committing a capture started by its caller. Run [oloan](../bootstrap/tools/oloan/) and review
+unknown destinations. A borrow cannot freeze bytes or keep an allocation
+alive through a reset.
 
 Both Apple silicon seeds rejected
 [an aliased call](../bootstrap/tests/loan-views/fail/aliased_params.oil)

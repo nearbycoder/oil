@@ -193,6 +193,11 @@ The self-build requires only a seed, Oil source and a Linux kernel.
   borrows one and might write through the other at the same time.
   [Known byte ranges](tests/strict-spans/) also prevent direct writes
   through independent descriptors or raw addresses during a local loan.
+  The [ownership probes](tests/ownership-probes/) show how the checker
+  follows positions carried by records and enum guards, a slice returned
+  in an enum and a writer passed in a result. A local stdout capture
+  writes cells at `capture_end()`. A deferred handler writes at `run`.
+  End the loan before either operation can change the borrowed bytes.
   Use [oloan](tools/oloan/) to check for writes through helpers. Unknown
   ranges and arena resets still require review.
 * Declare up to 2,048 [unsigned constants](tests/const/) after imports
