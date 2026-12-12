@@ -294,6 +294,19 @@ fn rename_kind(d: u64, key: u64) -> bytes needs { native } {
         }
     }
 }
+fn rename_site(i: u64) -> bool needs { native } {
+    let d = cell(26);
+    let key = cell(28);
+    let global = key == cell(d);
+    let field = get(d, 10) >= 2 && !global;
+    let generic = type_parameter_definition(d, key);
+    let use_site = if global || field {
+        target(i) == d && if field { role(i) == 7 && same_name(key, i) } else { role(i) != 7 }
+    } else {
+        if generic { type_parameter_ref(i) == key } else { alpha(first(i)) && cell(link(i)) == key }
+    };
+    i == key || use_site
+}
 fn rename_edits() -> unit needs { native, stdout } {
     let d = cell(26);
     let key = cell(28);
@@ -309,12 +322,7 @@ fn rename_edits() -> unit needs { native, stdout } {
     location(key);
     out(",\"edits\":[");
     let count = fold i in range(cell(1)) with n = 0 {
-        let use_site = if global || field {
-            target(i) == d && if field { role(i) == 7 && same_name(key, i) } else { role(i) != 7 }
-        } else {
-            if generic { type_parameter_ref(i) == key } else { alpha(first(i)) && cell(link(i)) == key }
-        };
-        if i == key || use_site {
+        if rename_site(i) {
             comma(n);
             out("{\"newText\":");
             name(replacement());
