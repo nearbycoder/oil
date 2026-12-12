@@ -27,14 +27,21 @@ fn main() -> unit needs { native, args, stdin, stdout } {
     let extent = wrap_add(9, wrap_mul(pitch, h));
     let guard = 4023233417;
     for i in range(extent) { let init = pixel_store(i, guard); };
-    let call = if equal(arg(0), "qoi") {
-        qoi_decode_region(17, length, x, y, dst, 2000000, 536)
-    } else {
-        png_decode_region(17, length, x, y, dst, 2000000, 10000000)
+    let estimate = image_decode_size(17, length, 2000000);
+    let needed = match estimate {
+        ok(bytes_in) { bytes_in }
+        err(code) { 10000000 }
     };
+    let call = image_decode_region(17, length, x, y, dst, 2000000, needed);
     let status = match call {
         ok(count) { if count != wrap_mul(w, h) { process_exit(92) }; 0 }
         err(code) { code }
+    };
+    match estimate {
+        ok(bytes_in) {
+            if equal(arg(0), "qoi") && bytes_in != 536 { process_exit(94) }
+        }
+        err(code) { if code != status { process_exit(95) } }
     };
     for i in range(extent) {
         let outside = if pitch > 0 { i < 9 || wrap_sub(i, 9) % pitch >= w } else { true };

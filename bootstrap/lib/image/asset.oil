@@ -1,0 +1,59 @@
+// Decode by signature so one packed-asset loader can handle either
+// format. A recognized signature alone does not validate the header.
+fn image_format(src: u64, n: u64) -> result needs { native } {
+    if !codec_span(src, n) { err(1) } else {
+        if n < 4 { err(6) } else {
+            let magic = png_be32(src);
+            if magic == 1903126886 { ok(2) } else {
+                if magic != 2303741511 { err(5) } else {
+                    if n < 8 { err(6) } else {
+                        if png_be32(wrap_add(src, 4)) == 218765834 { ok(1) } else { err(5) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn image_probe(src: u64, n: u64) -> result needs { native } {
+    match image_format(src, n) {
+        ok(kind) { if kind == 1 { png_probe(src, n) } else { qoi_probe(src, n) } }
+        err(code) { err(code) }
+    }
+}
+
+// Match PNG's structural validation when estimating scratch. The QOI
+// path reads the complete file but needs no temporary storage to do so.
+fn image_decode_size(src: u64, n: u64, work: u64) -> result needs { native } {
+    match image_format(src, n) {
+        ok(kind) {
+            if kind == 1 { png_decode_size(src, n, work) } else {
+                match qoi_validate(src, n) {
+                    ok(shape) { ok(536) }
+                    err(code) { err(code) }
+                }
+            }
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn image_decode(src: u64, n: u64, dst: u64, work: u64, cap: u64) -> result needs { native } {
+    match image_format(src, n) {
+        ok(kind) {
+            if kind == 1 { png_decode(src, n, dst, work, cap) } else { qoi_decode(src, n, dst, work, cap) }
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn image_decode_region(src: u64, n: u64, left: u64, top: u64, dst: u64, work: u64, cap: u64) -> result needs { native } {
+    match image_format(src, n) {
+        ok(kind) {
+            if kind == 1 { png_decode_region(src, n, left, top, dst, work, cap) } else {
+                qoi_decode_region(src, n, left, top, dst, work, cap)
+            }
+        }
+        err(code) { err(code) }
+    }
+}

@@ -57,6 +57,10 @@ def qoi_regions():
     rgba += bytes(4) * 3 + bytes.fromhex("fefefe00")
     for rect in [(0, 0, w, h), (5, 0, 6, 7), (10, 6, 1, 1)]:
         region("qoi", data, w, rgba, rect)
+    # A maximum-width sheet has no room for guard columns in a full
+    # raster. Decode the final pixel into a small, padded destination.
+    last = header(8192) + b"\xfd" * 132 + b"\xc6\xff\xfa\xfb\xfc\xfd" + END
+    region("qoi", last, 8192, bytes(8191 * 4) + bytes.fromhex("fafbfcfd"), (8191, 0, 1, 1))
     invalid("qoi", data, w, h)
     region("qoi", data[:-9] + b"\xc1" + END, w, b"", (0, 0, 1, 1), 12)
 

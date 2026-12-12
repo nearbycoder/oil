@@ -1,7 +1,7 @@
 # PNG and QOI assets in freestanding Oil
 
-Load a PNG into a [raster surface](../raster/README.md), draw into a view
-or transform a sprite, then encode another PNG. Production code consists
+Load a PNG or QOI file into a [raster surface](../raster/README.md), draw into a view
+or transform a sprite, then write either format. Production code consists
 entirely of Oil, including [DEFLATE](../inflate/README.md), [checksums](../codec/README.md)
 and pixel conversion. There is no image library or external command at runtime.
 
@@ -37,7 +37,50 @@ your program and keep the sources in the order above. Only the examples
 use the shape, paint and sprite drawing modules. The codec itself only
 requires `surface.oil` from the raster library.
 
-## Decode
+### Convert between PNG and QOI
+
+Continue in the same Bash session. [The converter](examples/convert.oil)
+reads one file from stdin, detects the signature and writes the other
+format to stdout. Its exit code reports the first failure.
+
+```bash
+"$seed" build "${sources[@]}" qoi.oil asset.oil qoi_encode.oil indexed.oil \
+    examples/convert.oil -o "$d/convert"
+"$d/convert" <"$d/courier.png" >"$d/courier.qoi"
+"$d/convert" <"$d/courier.qoi" >"$d/small.png"
+wc -c "$d/courier.png" "$d/courier.qoi" "$d/small.png"
+```
+
+The courier uses 3,164 bytes in RGBA PNG, 310 in QOI and 523 in indexed
+PNG. [The conversion tests](tests/convert.py) compare decoded pixels and
+exercise every QOI DIFF and LUMA payload. The converter writes four-channel
+QOI with colorspace hint 0. For PNG output it checks whether the pixels
+require color and alpha, then uses a palette if it gives a smaller file.
+It preserves the decoded eight-bit pixels. Conversion drops metadata,
+does no color management and rounds 16-bit PNG as described below.
+
+The input limit is 33,552,128 bytes. Input and decoding scratch must fit
+together in packed memory. The example reuses the same workspace for the
+output file and its own encoding scratch after decoding succeeds.
+
+## Load either format
+
+To use the shared loader, append `qoi.oil asset.oil` to the PNG decoding
+sources. Each function returns `result` and requires `needs { native }`.
+
+| Call | Success |
+| --- | --- |
+| `image_format(src, n)` | 1 for the PNG signature, 2 for QOI. Checks only signature bytes. |
+| `image_probe(src, n)` | Tightly packed layout after validating the selected format's header |
+| `image_decode_size(src, n, work)` | Scratch size after structural validation. The query uses 2,304 aligned bytes for PNG and ignores `work` for QOI. |
+| `image_decode(src, n, dst, work, cap)` | Number of pixels loaded into a matching surface or view |
+| `image_decode_region(src, n, left, top, dst, work, cap)` | Number of pixels in the selected [rectangle](#load-one-rectangle) |
+
+The selected codec's storage rules and errors apply. An unrecognized
+signature returns 5. A truncated signature returns 6. A successful
+format or size query cannot guarantee successful pixel decoding.
+
+## Decode PNG
 
 All arguments are `u64`. Offsets and capacities are **packed bytes** in
 the 33,554,432-byte workspace. The application owns the input slice
@@ -97,7 +140,7 @@ Other ancillary chunks are CRC-checked and skipped. Their internal
 payloads, ordering and metadata are outside the validation contract.
 Color profiles, gamma correction and orientation metadata are ignored.
 
-## Encode
+## Encode PNG
 
 `png_encode_size(s, mode)` and `png_encode_work(s, mode)` are pure and
 return the exact file and scratch lengths respectively. These queries
@@ -169,24 +212,6 @@ framing, CRCs, alpha table, packed samples and filters with Python zlib.
 | 16 | Animation or unknown critical chunk |
 | 100 + code | [Inflater error](../inflate/README.md), including checksum and stream failures |
 
-## Verify
-
-Run [verify.sh](verify.sh) from this directory. The test harness uses
-Python 3 and ordinary shell utilities. Set `QEMU_AARCH64` on Linux x64,
-or `QEMU_X86_64` on Linux ARM64, to the absolute path of the guest
-emulator. Both seeds then build each executable for both architectures,
-compare binaries and run the same tests. Set `PNG_MAGICK` to the path of
-an ImageMagick 7 executable for an optional two-way interoperability test.
-
-[The independent oracle](tests/check.py) constructs scanlines and filters,
-compares decoded pixels, checks encoded files with Python zlib and exercises
-malformed inputs. [Boundary tests](tests/bounds.oil) cover overlapping ranges,
-exact capacities and both workspace endpoints. [The sprite check](tests/sheet.py)
-independently verifies all eight orientations and alpha blending.
-[The round-trip workload](tests/roundtrip.oil) runs six encodes and decodes
-of a 512 × 256 padded surface, checks every final pixel, and prints the
-expected file size and CRC, 524652 and 1518087960.
-
 ## Quite OK Image (QOI)
 
 For [QOI 1.0](https://qoiformat.org/qoi-specification.pdf) alone, build
@@ -251,3 +276,21 @@ file before touching the destination, including indices outside the crop.
 PNG still inflates every row and QOI still visits the full pixel stream.
 [Region tests](tests/region.py) cover all PNG color types and depths,
 Adam7 passes, packed samples at odd offsets and QOI runs across rows.
+
+## Verify
+
+Run [verify.sh](verify.sh) from this directory. The test harness uses
+Python 3 and ordinary shell utilities. Set `QEMU_AARCH64` on Linux x64,
+or `QEMU_X86_64` on Linux ARM64, to the absolute path of the guest
+emulator. Both seeds then build each executable for both architectures,
+compare binaries and run the same tests. Set `PNG_MAGICK` to the path of
+an ImageMagick 7 executable for an optional two-way interoperability test.
+
+[The independent oracle](tests/check.py) constructs scanlines and filters,
+compares decoded pixels, checks encoded files with Python zlib and exercises
+malformed inputs. [Boundary tests](tests/bounds.oil) cover overlapping ranges,
+exact capacities and both workspace endpoints. [The sprite check](tests/sheet.py)
+independently verifies all eight orientations and alpha blending.
+[The round-trip workload](tests/roundtrip.oil) runs six encodes and decodes
+of a 512 × 256 padded surface, checks every final pixel, and prints the
+expected file size and CRC, 524652 and 1518087960.

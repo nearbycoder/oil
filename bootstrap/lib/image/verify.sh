@@ -28,8 +28,10 @@ build() {
     build qoi tests/qoi.oil
 )
 (
-    sources+=(qoi.oil)
+    sources+=(qoi.oil asset.oil)
     build region tests/region.oil
+    sources+=(qoi_encode.oil indexed.oil)
+    build convert examples/convert.oil
 )
 (
     sources+=(indexed.oil)
@@ -51,6 +53,7 @@ verify_output() {
     echo "8b01a6cd413a1aa4e0eaf646881319b299591e9bf82b121e993566804b372815  $d/courier-$arch.png" | sha256sum -c -
     "$@" "$d/probe-$arch" decode <"$d/courier-$arch.png" >"$d/pixels-$arch"
     "$@" "$d/sheet-$arch" <"$d/courier-$arch.png" >"$d/sheet-$arch.png"
+    python3 -B tests/convert.py "$@" "$d/convert-$arch" "$d/probe-$arch" "$d/courier-$arch.png"
     python3 -B tests/sheet.py "$d/courier-$arch.png" "$d/sheet-$arch.png"
     test "$(wc -c <"$d/pixels-$arch")" = 3072
     python3 -B tests/indexed.py "$@" "$d/probe-$arch"
