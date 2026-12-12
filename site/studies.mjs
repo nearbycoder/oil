@@ -19,13 +19,21 @@ export const suites = [
         ? "Run 2 of 3. GNU du led on allocated space by 0.050 ms. Oil finished sooner in 28 of 31 paired rounds on that task."
         : "Run 1 of 3. Same self-hosted binaries, inputs and reference tools. Outputs checked before timing.",
   })),
+  ...["./streams.json", "./streams-2.json", "./streams-1.json"].map((file, i) => ({
+    id: i === 0 ? "streams" : "streams-run-" + (3 - i),
+    label: "GNU pipes · " + (3 - i),
+    file,
+    source: "37f42ecbf1193598c1c53f3f8ec2e7fcc92429d0/bootstrap/tools",
+    scope:
+      "Seven Oil commands and GNU coreutils on 65,537 lines of piped input. The pinned Blood tools cover other commands. Run " + (3 - i) + " of 3.",
+  })),
   {
-    id: "streams",
-    label: "GNU pipes",
-    file: "./streams.json",
+    id: "streams-initial",
+    label: "First pipe run",
+    file: "./streams-initial.json",
     source: "632059018a907e6e75a0f1e5f48774decdc19333/bootstrap/tools",
     scope:
-      "Seven standalone Oil commands and GNU coreutils on 65,537 lines of piped input. The five pinned Blood releases cover other commands.",
+      "The first pipe run, before otail changed recovery after read errors. All 14 workloads use the same input as the later runs.",
   },
   ...["./freestanding-batched3.json", "./freestanding-batched2.json", "./freestanding-batched1.json"].map((file, i) => ({
     id: "pure-before-cli-" + (3 - i),

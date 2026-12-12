@@ -160,7 +160,7 @@ if (editor.defaultValue === samples[0][2]) {
   editor.value = editor.defaultValue;
   run("eval", true);
 } else load();
-import { metrics, laboratory, chartCsv, chartControls } from "./charts.mjs";
+import { metrics, laboratory, chartCsv, chartControls, pipeRounds } from "./charts.mjs";
 import { suites, requestedStudy } from "./studies.mjs";
 import { onDemand } from "./requests.mjs";
 
@@ -180,6 +180,8 @@ function benchmarks() {
           ".";
     },
     display(index, data) {
+      const piped = data.environment.suite === "streams";
+      const counts = piped ? pipeRounds(data) : "";
       const available = chartControls(data.results, filter, losses);
       // The initial HTML contains only the default run. Validate the
       // requested plot before changing the active filters and controls.
@@ -199,8 +201,12 @@ function benchmarks() {
       study = data;
       current = index;
       const suite = suites[index];
-      $("pure-rounds").hidden = suite.id === "streams";
-      $("pipe-rounds").hidden = suite.id !== "streams";
+      $("pure-rounds").hidden = piped;
+      $("pipe-rounds").hidden = !piped;
+      if (piped) {
+        $("pipe-rounds").querySelector("ol").innerHTML = counts;
+        $("pipe-rounds").querySelector("a").href = suite.file;
+      }
       $("raw").href = suite.file;
       $("tool-source").href =
         "https://github.com/nearbycoder/oil/tree/" + suite.source;

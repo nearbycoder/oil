@@ -205,21 +205,36 @@ for (const m of metrics.keys()) {
 }
 
 import { suites, requestedStudy } from "../site/studies.mjs";
-assert.equal(suites.length, 31);
+assert.equal(suites.length, 34);
 assert.equal(suites[0].id, "pure");
 for (const key of ["label", "id", "file"])
   assert.equal(new Set(suites.map((s) => s[key])).size, suites.length);
 assert.equal(suites.filter(({ id }) => id.startsWith("pure")).length, 16);
+const latestPipes = read("bench/results/streams.json");
 const latestPure = read("bench/results/freestanding.json");
 for (const suite of suites) {
   const data = read(
     "bench/results/" +
       (suite.file === "./results.json"
         ? "linux-x86_64.json"
-        : suite.file.startsWith("./freestanding-")
+        : /^\.\/(freestanding|streams)-/.test(suite.file)
           ? "history/" + suite.file.slice(2)
           : suite.file.slice(2)),
   );
+  if (suite.id.startsWith("streams")) {
+    assert.equal(data.environment.suite, "streams");
+    assert.equal(pipeRounds(data).split("<li>").length - 1, 14);
+    assert.deepEqual(data.environment.stdin, latestPipes.environment.stdin);
+    for (const [key, row] of Object.entries(latestPipes.results)) {
+      const saved = data.results[key];
+      assert.equal(saved.sha256, row.sha256);
+      for (const [name, tool] of Object.entries(row.tools)) {
+        assert.deepEqual(saved.tools[name].command, tool.command);
+        if (suite.id !== "streams-initial" || name !== "oil")
+          assert.equal(saved.tools[name].executable_sha256, tool.executable_sha256);
+      }
+    }
+  }
   if (suite.id.startsWith("pure")) {
     assert.equal(data.environment.suite, "freestanding");
     for (const [key, row] of Object.entries(cli.results)) {
@@ -237,14 +252,14 @@ for (const suite of suites) {
   const bars = laboratory(data.results, 0, false);
   assert.equal(
     bars.split('href="#stream"').length - 1,
-    (suite.id === "streams" ? 2 : 3) * Object.keys(data.results).length,
+    (suite.id.startsWith("streams") ? 2 : 3) * Object.keys(data.results).length,
   );
   assert.doesNotMatch(bars, /Infinity|NaN|undefined/);
 }
 assert.equal(requestedStudy(""), 0);
 assert.equal(requestedStudy("?suite=https://invalid.example"), 0);
 assert.equal(suites[requestedStudy("?suite=streams")].file, "./streams.json");
-const streams = read("bench/results/streams.json");
+const streams = latestPipes;
 const streamTools = ["owc", "ohead", "otail", "ocut", "ouniq", "opaste", "otr"];
 assert.equal(streams.environment.suite, "streams");
 assert.equal(Object.keys(streams.results).length, 14);

@@ -20,7 +20,6 @@ import {
   compiler,
   selfhost,
   series,
-  pipeRounds,
   metrics,
   compatibility,
   standaloneChecks,
@@ -68,7 +67,6 @@ const slots = [
   ['id="latency">', compiler(timings)],
   ["<!-- self-hosted compiler -->", selfhost(JSON.parse(read("selfhost.json")))],
   ["<!-- paired rounds -->", series(JSON.parse(read("series.json")))],
-  ["<!-- pipe rounds -->", pipeRounds(JSON.parse(read("streams.json")))],
 ];
 
 for (const name of ["ogrep", "ofd", "odu", "ojq", "oawk"])
