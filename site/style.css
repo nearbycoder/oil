@@ -1295,6 +1295,9 @@ textarea::selection {
 #cost-review-view .runs {
   margin-bottom: 16px;
 }
+#review-results .bar {
+  grid-template-columns: 8ch minmax(0, 1fr) 10ch;
+}
 #review-results h4 {
   margin-top: 24px;
   font-weight: 550;

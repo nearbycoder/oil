@@ -22,7 +22,7 @@ function workload(key) {
     : name;
 }
 
-function row(title, data) {
+function row(title, data, prior = "prior") {
   const { before_ms: before, after_ms: after, paired_median_pct: pct,
     interval_95_pct: interval, losses } = data;
   if (![before, after].every(n => Number.isFinite(n) && n > 0) ||
@@ -37,8 +37,21 @@ function row(title, data) {
     hi.toFixed(2) + "]" + mark + " · " + losses + (losses === 1 ? " loss" : " losses");
   return graph(title, [
     { name: "oil", role: "oil", value: after },
-    { name: "prior", role: "earlier", value: before },
+    { name: prior, role: "earlier", value: before },
   ], "ms", { tone, note });
+}
+
+const panel = rows => '<div class="panel">' + rows.join("") + "</div>";
+function buildPlots(results, baseline) {
+  const views = {};
+  const prefix = baseline ? baseline + "/" : "";
+  const shapes = [...Object.keys(generated).flatMap(k => [k, k + "-forward"]), "records"];
+  for (const cpu of ["x64", "arm64"]) {
+    for (const [kind, names] of [["tools", tools], ["generated", shapes]])
+      views[kind + "-" + cpu] = panel(names.map(name =>
+        row(workload(name), results[prefix + name + "/linux-" + cpu], baseline)));
+  }
+  return views;
 }
 
 // Build each view once. The repeat reuses the same full-run rows for
@@ -48,20 +61,14 @@ export function signedPlots(report) {
   if (report.runs !== 201 || Object.keys(full).length !== 34 ||
       Object.keys(signed).length !== 4 || Object.keys(steps).length !== 15)
     throw new Error("Incomplete build regression study");
-  const panel = rows => '<div class="panel">' + rows.join("") + "</div>";
   const key = name => name + "/linux-x64";
   const plots = {
+    ...buildPlots(full),
     focus: panel(focus.flatMap(name => {
       const first = full[key(name)], repeat = steps["repeat/" + key(name)];
       return [row(workload(name) + " · full", first), row(workload(name) + " · repeat", repeat)];
     })),
   };
-  const shapes = [...Object.keys(generated).flatMap(k => [k, k + "-forward"]), "records"];
-  for (const cpu of ["x64", "arm64"]) {
-    for (const [kind, names] of [["tools", tools], ["generated", shapes]])
-      plots[kind + "-" + cpu] = panel(names.map(name =>
-        row(workload(name), full[name + "/linux-" + cpu])));
-  }
   plots.steps = revisions.map(([revision, change], i) => {
     const prior = i ? revisions[i - 1][0] : "1462112e";
     return "<h4>" + change + " · " + prior + " → " + revision + "</h4>" +
@@ -69,5 +76,17 @@ export function signedPlots(report) {
   }).join("");
   plots.signed = panel(["arithmetic", "guards"].flatMap(name =>
     ["x64", "arm64"].map(cpu => row(name + " · " + cpu, signed[name + "/linux-" + cpu]))));
-  return plots;
+  const { candidate, pairs, results } = report.recovery;
+  const baselines = ["15cafea740fef3fc42b397a493d69f8c0f9204c0", "1462112ec78cf6fb10185046fe16157f439fb0ae"];
+  if (candidate !== "1e15b7d97d62c6eced45703ae68a90f9b86b57bf" ||
+      Object.keys(results).length !== 68 || Object.keys(pairs).length !== 2)
+    throw new Error("Incomplete compiler recovery study");
+  const studies = { earlier: plots };
+  for (const base of baselines) {
+    const label = base.slice(0, 8);
+    if (pairs[label]?.length !== 2 || pairs[label][0] !== base || pairs[label][1] !== candidate)
+      throw new Error("Mismatched compiler pair " + label);
+    studies[label] = buildPlots(results, label);
+  }
+  return studies;
 }

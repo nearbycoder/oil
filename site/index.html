@@ -795,21 +795,46 @@
             </div>
           </div>
           <div id="cost-review-view" hidden>
-            <p>
+            <div class="runs" id="review-baselines" role="group" aria-label="Compiler comparison">
+              <button id="review-15cafea7" aria-controls="review-results" aria-pressed="true">vs 15cafea7</button>
+              <button id="review-1462112e" aria-controls="review-results" aria-pressed="false">vs 1462112e</button>
+              <button id="review-earlier" aria-controls="review-results" aria-pressed="false">Earlier study</button>
+            </div>
+            <p id="review-15cafea7-intro">
+              Against 15cafea7, the combined compiler (1e15b7d9) cut build
+              time by 3.23–9.13% across 34 default builds. All 34 intervals
+              favored 1e15b7d9. It lost 275 of 6,834 pairs.
+            </p>
+            <p id="review-1462112e-intro" hidden>
+              Against 1462112e, 30 of 34 intervals favored 1e15b7d9.
+              Building <code>records</code> took 0.27% longer targeting x64
+              and 0.26% longer targeting ARM64. The latter changed sign
+              with run order. ARM64 results for <code>ofd</code> and
+              <code>ojq</code> were uncertain. The compiler lost
+              1,281 of 6,834 pairs.
+            </p>
+            <p id="review-earlier-intro" hidden>
               From 1462112e to 15cafea7, all 34 default builds slowed by
               2.82–6.65%. All 34 executables stayed byte-identical. Only the
               chain with callers first on x64 cleared the 5% regression threshold.
             </p>
-            <div class="runs" role="group" aria-label="Build regression evidence">
-              <button id="review-focus" aria-controls="review-results" aria-pressed="true">Repeat</button>
-              <button id="review-tools-x64" aria-controls="review-results" aria-pressed="false">x64 tools</button>
+            <div class="runs" id="review-workloads" role="group" aria-label="Build regression evidence">
+              <button id="review-focus" aria-controls="review-results" aria-pressed="false" hidden>Repeat</button>
+              <button id="review-tools-x64" aria-controls="review-results" aria-pressed="true">x64 tools</button>
               <button id="review-tools-arm64" aria-controls="review-results" aria-pressed="false">ARM64 tools</button>
               <button id="review-generated-x64" aria-controls="review-results" aria-pressed="false">x64 generated</button>
               <button id="review-generated-arm64" aria-controls="review-results" aria-pressed="false">ARM64 generated</button>
-              <button id="review-steps" aria-controls="review-results" aria-pressed="false">Seed changes</button>
-              <button id="review-signed" aria-controls="review-results" aria-pressed="false">Signed inputs</button>
+              <button id="review-steps" aria-controls="review-results" aria-pressed="false" hidden>Seed changes</button>
+              <button id="review-signed" aria-controls="review-results" aria-pressed="false" hidden>Signed inputs</button>
             </div>
-            <div id="review-focus-note">
+            <div id="review-combined-note">
+              <p>
+                Each baseline got separate pairs of consecutive builds in
+                the same shuffled rounds. All 17 inputs produced identical
+                executable bytes across the three compilers for each target.
+              </p>
+            </div>
+            <div id="review-focus-note" hidden>
               <p>
                 We repeated three x64 jobs selected after the full run. With
                 callers first, the chain exceeded 5% in both runs. The fanout
@@ -850,7 +875,13 @@
               fresh compiler. ARM64 is a cross-build. Each row has its own scale.
               Separate instrumented builds are in the full tables.
             </p>
-            <div class="jump">
+            <div class="jump" id="review-combined-links">
+              <a class="link" href="https://github.com/nearbycoder/oil/tree/1df06dfac7b58be1689f0c713383d33f15a09691/bench/agent/recovery"
+                >Method and tables <svg><use href="#out" /></svg></a>
+              <a class="link" href="https://raw.githubusercontent.com/nearbycoder/oil/1df06dfac7b58be1689f0c713383d33f15a09691/bench/agent/recovery/raw.json"
+                >Combined samples <svg><use href="#out" /></svg></a>
+            </div>
+            <div class="jump" id="review-earlier-links" hidden>
               <a class="link" href="https://github.com/nearbycoder/oil/tree/bb7f70b715d172fda1eab911cc93f0dc17edd61f/bench/agent/signed-cost"
                 >Method and tables <svg><use href="#out" /></svg></a>
               <a class="link" href="https://raw.githubusercontent.com/nearbycoder/oil/bb7f70b715d172fda1eab911cc93f0dc17edd61f/bench/agent/signed-cost/raw.json"

@@ -97,10 +97,14 @@ const builds = pinnedReport("const-cost.json", "bfdb6ecc873fe4760a1d80fc187a40bc
 const reader = readerCosts(builds);
 // Verify all the lazy views before publishing a page that links to them.
 const review = signedPlots(JSON.parse(read("signed-cost.json")));
-for (const [id, markup] of Object.entries(review)) {
-  assert.ok(read("index.html").includes('id="review-' + id + '"'));
-  for (const row of markup.split('<div class="line">').slice(1))
-    assert.ok(row.includes('class="bar oil"'));
+const page = read("index.html");
+for (const [group, views] of Object.entries(review)) {
+  assert.ok(page.includes('id="review-' + group + '"'));
+  for (const [id, markup] of Object.entries(views)) {
+    assert.ok(page.includes('id="review-' + id + '"'));
+    for (const row of markup.split('<div class="line">').slice(1))
+      assert.ok(row.includes('class="bar oil"'));
+  }
 }
 const reuse = bodyReuse(
   pinnedReport("body-reuse.json", "69bc74f705125a7804a9d4224328a2b6dbd65b1d0862eb2e07199fcf7ed71a92"),

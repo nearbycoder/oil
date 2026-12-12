@@ -450,9 +450,10 @@ import { signedPlots } from "../site/signed.mjs";
 // Keep the browser payload bounded and check each derived value against the
 // measured pairs independently of the Python checker used for site generation.
 const reportData = execFileSync("python3", ["-B", "-m", "scripts.signed_cost"]);
-assert.ok(reportData.length < 12000);
+assert.ok(reportData.length < 24000);
 const reviewData = JSON.parse(reportData);
-const reviewPlots = signedPlots(reviewData);
+const studies = signedPlots(reviewData);
+const reviewPlots = studies.earlier;
 const reviewFull = read("bench/agent/signed-cost/raw.json");
 const reviewSteps = read("bench/agent/signed-cost/steps.json");
 const reviewFields = { focus: 6, "tools-x64": 8, "tools-arm64": 8,
@@ -461,29 +462,63 @@ assert.deepEqual(Object.keys(reviewPlots).sort(), Object.keys(reviewFields).sort
 const reviewRows = Object.entries(reviewFields).flatMap(([id, count]) =>
   comparisonRows(reviewPlots[id], count));
 assert.equal(reviewRows.length, 56); // Three full-run cases appear alongside the repeats too.
-for (const [suite, { results }] of [["default", reviewFull.default],
-  ["signed", reviewFull.signed], ["steps", reviewSteps.steps]]) {
-  assert.deepEqual(Object.keys(reviewData[suite]), Object.keys(results));
+function verifyBuildRows(summary, results, rows, prior) {
   for (const [job, { before, after }] of Object.entries(results)) {
     const a = after.build.samples_ns, b = before.build.samples_ns;
+    assert.equal(a.length, 201);
+    assert.equal(b.length, 201);
     const ascending = (a, b) => a - b;
     const pct = a.map((ns, i) => 100 * (ns - b[i]) / b[i]).sort(ascending);
     const losses = a.filter((n, i) => n > b[i]).length;
     const first = [...b].sort(ascending)[100] / 1e6;
     const last = [...a].sort(ascending)[100] / 1e6;
-    assert.deepEqual(reviewData[suite][job], { before_ms: first, after_ms: last,
+    assert.deepEqual(summary[job], { before_ms: first, after_ms: last,
       paired_median_pct: pct[100], interval_95_pct: [pct[86], pct[114]], losses });
-    const row = reviewRows.find(text => text.includes(microseconds.format(first) + " ms") &&
+    const row = rows.find(text => text.includes(microseconds.format(first) + " ms") &&
       text.includes(microseconds.format(last) + " ms") && text.includes(pct[100].toFixed(2) + "%"));
     assert.ok(row, "Missing signed-cost graph " + job);
     assert.ok(row.includes('class="bar oil"><span>oil</span>'));
-    assert.ok(row.includes('class="bar earlier"><span>prior</span>'));
+    assert.ok(row.includes('class="bar earlier"><span>' + prior + '</span>'));
+    const [, newer, older] = row.split('<div class="bar ');
+    assert.ok(newer.includes(microseconds.format(last) + " ms"));
+    assert.ok(older.includes(microseconds.format(first) + " ms"));
     assert.ok(row.includes("[" + pct[86].toFixed(2) + ", " + pct[114].toFixed(2) + "]"));
     assert.ok(row.includes(" · " + losses + " loss"));
     assert.equal(row.includes(" · flagged"), pct[86] > 5);
     assert.equal(row.includes(" · uncertain"), pct[86] <= 0 && pct[114] >= 0);
   }
 }
+for (const [suite, { results }] of [["default", reviewFull.default],
+  ["signed", reviewFull.signed], ["steps", reviewSteps.steps]]) {
+  assert.deepEqual(Object.keys(reviewData[suite]), Object.keys(results));
+  verifyBuildRows(reviewData[suite], results, reviewRows, "prior");
+}
+const recoveryRaw = read("bench/agent/recovery/raw.json");
+const combined = reviewData.recovery;
+assert.equal(combined.candidate, recoveryRaw.candidate);
+assert.deepEqual(combined.pairs, recoveryRaw.pairs);
+assert.deepEqual(Object.keys(combined.results), Object.keys(recoveryRaw.results));
+assert.deepEqual(Object.keys(studies).sort(), ["1462112e", "15cafea7", "earlier"]);
+for (const [label, losses] of [["1462112e", 1281], ["15cafea7", 275]]) {
+  const views = studies[label];
+  const records = Object.entries(recoveryRaw.results).filter(([key]) => key.startsWith(label + "/"));
+  assert.equal(records.length, 34);
+  assert.equal(records.reduce((n, [key]) => n + combined.results[key].losses, 0), losses);
+  assert.deepEqual(Object.keys(views).sort(), ["generated-arm64", "generated-x64", "tools-arm64", "tools-x64"]);
+  for (const [name, html] of Object.entries(views)) {
+    const [kind, arch] = name.split("-");
+    const rows = comparisonRows(html, workloads[kind].length);
+    for (const [index, workload] of workloads[kind].entries()) {
+      const key = label + "/" + workload + "/linux-" + arch;
+      verifyBuildRows(combined.results, { [key]: recoveryRaw.results[key] }, [rows[index]], label);
+    }
+  }
+}
+assert.match(studies["1462112e"]["generated-x64"], /\+0\.27% \[0\.05, 0\.64\]/);
+assert.match(studies["1462112e"]["generated-arm64"], /\+0\.26% \[0\.02, 0\.54\]/);
+assert.equal(studies["1462112e"]["tools-arm64"].split(" · uncertain").length - 1, 2);
+assert.match(studies["15cafea7"]["generated-x64"], /-9\.13%/);
+assert.match(studies["15cafea7"]["generated-arm64"], /-3\.23%/);
 assert.match(reviewPlots.focus, /\+6\.65% \[6\.42, 6\.88\] · flagged · 197 losses/);
 assert.match(reviewPlots.focus, /\+7\.21% \[6\.80, 7\.51\] · flagged · 192 losses/);
 assert.match(reviewPlots.focus, /\+4\.99% \[4\.87, 5\.17\] · \d+ losses/);
@@ -493,9 +528,9 @@ assert.match(reviewPlots.steps, /Signed integers · ae9e60ee → 8d822e80/);
 const boundary = structuredClone(reviewData);
 const limits = boundary.default["deep_chain-forward/linux-x64"].interval_95_pct;
 limits[0] = 5;
-assert.doesNotMatch(signedPlots(boundary)["generated-x64"], / · flagged/);
+assert.doesNotMatch(signedPlots(boundary).earlier["generated-x64"], / · flagged/);
 limits[0] = 5.00001;
-assert.match(signedPlots(boundary)["generated-x64"], /\[5\.00, 6\.88\] · flagged/);
+assert.match(signedPlots(boundary).earlier["generated-x64"], /\[5\.00, 6\.88\] · flagged/);
 for (const change of [
   s => s.runs--,
   s => delete s.default["ojq/linux-arm64"],
@@ -503,6 +538,11 @@ for (const change of [
   s => s.steps["7347f6fd/fanout-forward/linux-x64"].before_ms = 0,
   s => s.signed["guards/linux-x64"].losses = 202,
   s => s.default["oil/linux-x64"].interval_95_pct.reverse(),
+  s => s.recovery.candidate = "1e15b7d9",
+  s => s.recovery.pairs["1462112e"][0] = s.recovery.pairs["15cafea7"][0],
+  s => s.recovery.pairs["15cafea7"].reverse(),
+  s => delete s.recovery.results["15cafea7/oil/linux-x64"],
+  s => s.recovery.results["1462112e/ofd/linux-arm64"].interval_95_pct.reverse(),
 ]) {
   const damaged = structuredClone(reviewData);
   change(damaged);

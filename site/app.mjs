@@ -357,8 +357,9 @@ switchPanels(["reuse-total", "reuse-cold", "reuse-repeat", "reuse-edit", "reuse-
 switchPanels(["edit-total", "edit-cold", "edit-warm", "edit-invalid", "edit-recovery"]);
 switchPanels(["cost-default", "cost-steps", "cost-map", "cost-batch", "cost-reader", "cost-review"]);
 // Load the compact statistics only when the regression study is opened.
-const reviewButtons = [...document.querySelectorAll("#cost-review-view .runs button")];
-let review = "focus";
+const reviewButtons = [...document.querySelectorAll("#review-workloads button")];
+const reviewGroups = ["15cafea7", "1462112e", "earlier"];
+let reviewGroup = reviewGroups[0], review = "tools-x64";
 const loadReview = onDemand(async () => {
   const [module, data] = await Promise.all([import("./signed.mjs"), loadData("./signed-cost.json")]);
   return module.signedPlots(data);
@@ -368,7 +369,7 @@ const loadReview = onDemand(async () => {
     $("review-results").textContent = "Loading comparisons…";
   },
   display(_, plots) {
-    $("review-results").innerHTML = plots[review];
+    $("review-results").innerHTML = plots[reviewGroup][review];
   },
   failed() {
     $("review-results").textContent = "Couldn’t load the paired build results.";
@@ -380,10 +381,23 @@ $("cost-review").addEventListener("click", showReview);
 $("review-retry").onclick = showReview;
 switchRun(reviewButtons.map(b => b.id), index => {
   review = reviewButtons[index].id.slice("review-".length);
-  const note = review.includes("-") ? "default" : review;
-  for (const group of ["focus", "default", "steps", "signed"])
+  const note = reviewGroup !== "earlier" ? "combined" : review.includes("-") ? "default" : review;
+  for (const group of ["combined", "focus", "default", "steps", "signed"])
     $("review-" + group + "-note").hidden = group !== note;
   showReview();
+});
+switchRun(reviewGroups.map(id => "review-" + id), index => {
+  reviewGroup = reviewGroups[index];
+  const earlier = reviewGroup === "earlier";
+  for (const group of reviewGroups)
+    $("review-" + group + "-intro").hidden = group !== reviewGroup;
+  $("review-combined-links").hidden = earlier;
+  $("review-earlier-links").hidden = !earlier;
+  for (const id of ["review-focus", "review-steps", "review-signed"])
+    $(id).hidden = !earlier;
+  // Preserve target and workload when switching between the two baselines.
+  const next = earlier ? "focus" : review.includes("-") ? review : "tools-x64";
+  $("review-" + next).click();
 });
 switchPanels(["reader-x64", "reader-arm64", "reader-check"]);
 switchPanels(["cost-tools-x64", "cost-tools-arm64", "cost-generated-x64", "cost-generated-arm64"]);
