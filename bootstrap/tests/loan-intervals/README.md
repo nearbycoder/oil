@@ -1,12 +1,13 @@
 # Which workspace bytes can a live loan see change?
 
-At `ab4b7f42`, [oloan](../../tools/oloan/) identified all 2,588 writes
-that changed a live loan and cleared all 4,182 disjoint controls in this
-matrix. Both Linux compilers accepted all 2,588 mutations even with
-`--strict-borrows`. The [strict rules](../exclusive/) track known descriptor
-origins. A fresh descriptor or a raw address can still select borrowed
-bytes. Keep the whole destination outside the loan or finish the borrowing
-block before writing.
+With the `4dc90aff` seeds, [strict checking](../strict-spans/) and
+[oloan](../../tools/oloan/) both identified all 2,588 writes that
+changed a live loan and cleared all 4,182 disjoint controls. At
+`ab4b7f42`, both Linux compilers accepted all 2,588 mutations even
+with `--strict-borrows`. The compiler now compares exact local byte
+ranges. Unknown addresses and writes through helpers can still escape
+this check. Keep the whole destination outside the loan or end the
+borrowing block before writing.
 
 ## Run
 
@@ -43,13 +44,15 @@ the 32-diagnostic limit. Every disjoint control must pass in both modes.
   out=$(mktemp -d)
   oil=bootstrap/seeds/oil-linux-x64
   bootstrap/tests/loan-intervals/verify.sh --emit slice_put_33554431_1_33554428_4_3 > "$out/test.oil"
-  "$oil" check --json --must-use --strict-borrows "$out/test.oil"
-  "$oil" build --must-use --strict-borrows "$out/test.oil" -o "$out/test"
+  "$oil" check --json --must-use --strict-borrows "$out/test.oil" && exit 1
+  test "$?" -eq 2
+  "$oil" build --must-use "$out/test.oil" -o "$out/test"
   "$out/test"
 )
 ```
 
-On x64 this prints `X!ABCDEFGHIJKLMNOPQRSTUVW!`. The first two bytes
+The strict check reports `write overlaps borrowed slice`. The ordinary
+x64 build prints `X!ABCDEFGHIJKLMNOPQRSTUVW!`. The first two bytes
 are the one-byte loan before and after the store. The remaining bytes
 show the final 24-byte frame. Change the last index from 3 to 2 to get
 `XXABCDEFGHIJKLMNOPQRSTUV!X`. The writer's descriptor still overlaps the

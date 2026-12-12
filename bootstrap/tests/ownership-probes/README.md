@@ -1,10 +1,10 @@
 # Can a live borrow observe a write?
 
-At `0d56f999`, both Linux compilers accepted **46 programs under
+At `4dc90aff`, both Linux compilers accepted **22 programs under
 `--strict-borrows` that changed bytes seen through a live borrow**.
-41 used a workspace operation and five wrote through a separately
-created slice. The [strict rules](../exclusive/) track descriptor origins.
-A fresh descriptor or a numeric address can refer to the same storage.
+The [local byte range checks](../strict-spans/) caught 24 more than
+at `0d56f999`, which allowed 46 such writes. A fresh descriptor or a
+numeric address can still refer to borrowed storage through a helper.
 
 **Keep writes outside the borrowing block** when the reader needs stable
 bytes. For example, finish the block that borrows `packed_slice(14, 4)`
@@ -54,19 +54,18 @@ supply hex `00 ff` for `transfer.read-*` or one `!` for `transfer.cells-*`.
 ## Evidence per host
 
 The native x64 and emulated ARM64 stages agreed on all 87 ordinary
-executions, the 83 strict executions and the four strict rejections.
-The checked-in Linux seeds gave the same results.
+executions, 59 strict executions and 28 strict rejections.
 
 | Operation | Strict accepted, changed | Strict accepted, stable | Strict rejected, changed in ordinary mode |
 | --- | ---: | ---: | ---: |
-| Packed byte, word, cell, copy and removal | 16 | 9 | 0 |
-| Packed and cell stdin, text to cells, stdout capture | 8 | 4 | 0 |
+| Packed byte, word, cell, copy and removal | 0 | 9 | 16 |
+| Packed and cell stdin, text to cells, stdout capture | 2 | 4 | 6 |
 | Hidden and forwarded writes, deferred handler, fold and unselected array element | 6 | 6 | 0 |
 | Slice or offset via result, record, enum, option and match guard | 6 | 6 | 0 |
 | Same call with numeric offset, cell, mutable slice or effectful argument, including both slice argument orders | 7 | 5 | 2 |
-| Local and result-carried writers, including a subslice alias | 3 | 3 | 2 |
+| Local and result-carried writers, including a subslice alias | 1 | 3 | 4 |
 | Argument evaluation before a parameter loan, local initializer and ended loan | 0 | 4 | 0 |
-| **Total** | **46** | **37** | **4** |
+| **Total** | **22** | **37** | **28** |
 
 * A word at offset 7 changes just the first loan byte to `8`. A word at
   6 ends exactly at the start of the loan. Copying *from* the loan to
