@@ -1,0 +1,101 @@
+// GET (1), PUT (2) and DELETE (3) share a binary key. Only PUT has a value.
+record Request(op: u64[1..=3], key_size: u64[1..=64], value_size: u64[0..=65536]);
+enum KvError { Malformed(u64), Missing(u64), Full(u64) }
+
+fn octet(borrow frame: slice, offset: u64) -> result<u64, KvError> needs { native } {
+    match slice_get(frame, offset) {
+        ok(byte) { ok(byte) }
+        err(code) { err(KvError.Malformed(offset)) }
+    }
+}
+
+fn check_body(op: u64[1..=3], key: u64[1..=64], count: u64) -> result<Request, KvError> {
+    let prefix = 2 + key;
+    if count < prefix { err(KvError.Malformed(count)) } else {
+        let size = wrap_sub(count, prefix);
+        if size > 65536 { err(KvError.Malformed(prefix + 65536)) } else {
+            if op != 2 && size != 0 { err(KvError.Malformed(prefix)) } else {
+                ok(Request(op, key, size))
+            }
+        }
+    }
+}
+
+fn decode(borrow frame: slice) -> result<Request, KvError> needs { native } {
+    let op = try octet(frame, 0);
+    let key = try octet(frame, 1);
+    if op == 0 { err(KvError.Malformed(0)) } else {
+        if op > 3 { err(KvError.Malformed(0)) } else {
+            if key == 0 { err(KvError.Malformed(1)) } else {
+                if key > 64 { err(KvError.Malformed(1)) } else {
+                    check_body(op, key, slice_len(frame))
+                }
+            }
+        }
+    }
+}
+
+// Cells 0 through 2 belong to the server. Each row uses two length cells and
+// 8200 cells of packed storage (64 key bytes + 65536 value bytes).
+// A zero key length marks a free row. row_start(64) is the reactor base.
+fn row_start(index: u64[0..=64]) -> u64 {
+    let stride = 2 + (64 + 65536) / 8;
+    3 + index * stride
+}
+
+fn row_bytes(row: u64) -> u64 { wrap_mul(wrap_add(row, 2), 8) }
+
+fn same_key(row: u64, borrow key: slice) -> bool needs { native } {
+    let start = row_bytes(row);
+    fold i in range(slice_len(key)) with same = true {
+        match slice_get(key, i) {
+            ok(byte) { same && packed_get(wrap_add(start, i)) == byte }
+            err(code) { false }
+        }
+    }
+}
+
+// Search for an exact match before considering a hole, even on PUT.
+fn find_row(borrow key: slice, insert: bool) -> result<u64, KvError> needs { native } {
+    let found = fold i in range(64) with match_row = 0 {
+        let row = row_start(i);
+        if cell(row) == slice_len(key) && same_key(row, key) { row } else { match_row }
+    };
+    if found != 0 { ok(found) } else {
+        if !insert { err(KvError.Missing(slice_len(key))) } else {
+            let free = fold i in range(64) with vacant = 0 {
+                let row = row_start(i);
+                if vacant == 0 && cell(row) == 0 { row } else { vacant }
+            };
+            if free == 0 { err(KvError.Full(64)) } else { ok(free) }
+        }
+    }
+}
+
+// The reactor supplies one byte per cell. Compact this peer's complete
+// frame in place, low to high, so no write can clobber a later input byte.
+fn apply_request(data: u64, count: u64) -> result<slice, KvError> needs { native } {
+    let start = wrap_mul(data, 8);
+    for i in range(count) {
+        let saved = packed_set(wrap_add(start, i), cell(wrap_add(data, i)));
+    };
+    borrow frame = packed_slice(start, count);
+    let request = try decode(frame);
+    borrow key = subslice(frame, 2, request.key_size);
+    let row = try find_row(key, request.op == 2);
+    let length = wrap_add(row, 1);
+    if request.op == 1 {
+        let value = wrap_add(row_bytes(row), request.key_size);
+        ok(packed_slice(value, cell(length)))
+    } else {
+        if request.op == 2 {
+            let size = request.key_size + request.value_size;
+            let copied = packed_copy(row_bytes(row), wrap_add(start, 2), size);
+            let size_saved = put_cell(length, request.value_size);
+            let used = put_cell(row, request.key_size);
+        } else {
+            let free = put_cell(row, 0);
+        };
+        ok(packed_slice(0, 0))
+    }
+}
