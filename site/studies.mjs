@@ -5,7 +5,7 @@ export const suites = [
     id: "general",
     label: "Hosted · 3",
     file: "./commands.json",
-    source: "885cfcf9e5320f17eaae9a1f38fe9dcb3b1fa8dd/tools",
+    source: "41df4156468023c581f8259612546b48bfacd3b8/tools",
     scope:
       "Oil frontends with C engines, Blood and native commands. All outputs checked before timing. Run 3 of 3.",
   },
@@ -29,18 +29,27 @@ export const suites = [
     id: "run2",
     label: "Hosted · 2",
     file: "./previous-run2.json",
-    source: "885cfcf9e5320f17eaae9a1f38fe9dcb3b1fa8dd/tools",
+    source: "41df4156468023c581f8259612546b48bfacd3b8/tools",
     scope:
-      "Run 2 of 3 with identical binaries and inputs. Search slowed across multiple tools. Inspect All runs for the spread.",
+      "Run 2 of 3 with identical binaries and inputs. Compare the full sample spread on both disk usage tasks.",
   },
   {
     id: "run1",
     label: "Hosted · 1",
     file: "./previous-run1.json",
-    source: "885cfcf9e5320f17eaae9a1f38fe9dcb3b1fa8dd/tools",
+    source: "41df4156468023c581f8259612546b48bfacd3b8/tools",
     scope:
       "Run 1 of 3 for the hosted Oil frontends and C engines. Each workload includes both reference commands.",
   },
+  ...["./previous-885cfcf-3.json", "./previous-885cfcf-2.json", "./previous-885cfcf-1.json"]
+    .map((file, i) => ({
+      id: "prior-hosted-" + (3 - i),
+      label: "Before exec · " + (3 - i),
+      file,
+      source: "885cfcf9e5320f17eaae9a1f38fe9dcb3b1fa8dd/tools",
+      scope:
+        "Before hosted ofd supported command execution. Same inputs and reference tools. Run " + (3 - i) + " of 3.",
+    })),
   {
     id: "pure-packed",
     label: "Pure · Packed",

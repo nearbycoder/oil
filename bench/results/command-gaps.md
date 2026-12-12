@@ -1,86 +1,88 @@
 # Hosted command results
 
-[Run 3](commands.json) against the [prior build](previous-dec11-3.json).
+[Run 3](commands.json) against the [prior build](previous-885cfcf-3.json).
 See [run 1](previous-run1.json), [run 2](previous-run2.json),
-[the earlier investigation](../optimization.md), and the
+[the previous comparison](history/885cfcf-gaps.md) and the
 [comparison method](../README.md#track-performance-during-changes).
 
 Median wall times. Positive gaps mean Oil was slower than Blood.
 
 | Task | Oil (ms) | Blood (ms) | Gap (ms) | Oil vs baseline | Winner | Regression |
 |---|---:|---:|---:|---:|---|---|
-| find | 1.4324 | 1.7254 | -0.2930 | +4.98% | Oil | no |
-| count | 2.9183 | 3.3503 | -0.4320 | +19.23% | Oil | yes |
-| allfiles | 1.5077 | 1.9565 | -0.4488 | +2.75% | Oil | no |
-| numbered | 3.1056 | 3.6596 | -0.5540 | +6.60% | Oil | yes |
-| apparent | 6.0226 | 7.0308 | -1.0082 | -46.03% | Oil | no |
-| usage | 13.5474 | 15.1125 | -1.5651 | +13.67% | Oil | yes |
-| tsv | 2.1867 | 4.0319 | -1.8452 | +26.66% | Oil | yes |
-| paths | 11.5952 | 13.7764 | -2.1812 | -2.11% | Oil | no |
-| names | 11.7630 | 14.5583 | -2.7953 | -6.13% | Oil | no |
-| dense | 2.6722 | 5.6178 | -2.9456 | -37.58% | Oil | no |
-| sum | 8.6088 | 19.6379 | -11.0291 | -0.28% | Oil | no |
+| find | 1.4482 | 1.7506 | -0.3024 | +1.10% | Oil | no |
+| allfiles | 1.4696 | 1.8918 | -0.4222 | -2.53% | Oil | no |
+| count | 2.5103 | 3.0294 | -0.5191 | -13.98% | Oil | no |
+| numbered | 3.2661 | 3.8139 | -0.5478 | +5.17% | Oil | yes |
+| apparent | 12.0427 | 13.0021 | -0.9594 | +99.96% | Oil | yes |
+| usage | 12.1317 | 13.7583 | -1.6266 | -10.45% | Oil | no |
+| tsv | 1.8622 | 3.6889 | -1.8267 | -14.84% | Oil | no |
+| paths | 12.7266 | 14.5775 | -1.8509 | +9.76% | Oil | yes |
+| names | 12.4511 | 14.4456 | -1.9945 | +5.85% | Oil | yes |
+| dense | 2.5718 | 5.6955 | -3.1237 | -3.76% | Oil | no |
+| sum | 8.3811 | 18.8241 | -10.4430 | -2.64% | Oil | no |
 
 Oil minus Blood within each shuffled round. Negative differences favor Oil.
 
 | Task | Wins / ties / losses | Median difference (ms) | 95% interval (ms) |
 |---|---:|---:|---:|
-| find | 29 / 0 / 2 | -0.3155 | -0.3373 to -0.2575 |
-| count | 30 / 0 / 1 | -0.5047 | -0.5636 to -0.4519 |
-| allfiles | 31 / 0 / 0 | -0.4166 | -0.4684 to -0.3074 |
-| numbered | 31 / 0 / 0 | -0.5541 | -0.6198 to -0.4730 |
-| apparent | 26 / 0 / 5 | -0.7562 | -1.0979 to -0.4732 |
-| usage | 31 / 0 / 0 | -1.2599 | -1.9020 to -1.1047 |
-| tsv | 31 / 0 / 0 | -1.8808 | -1.9811 to -1.6928 |
-| paths | 31 / 0 / 0 | -2.2224 | -2.3892 to -2.0932 |
-| names | 31 / 0 / 0 | -2.5515 | -2.7328 to -2.3947 |
-| dense | 30 / 0 / 1 | -2.9659 | -3.0996 to -2.7936 |
-| sum | 31 / 0 / 0 | -10.9833 | -12.0095 to -10.8191 |
+| find | 28 / 0 / 3 | -0.3006 | -0.3313 to -0.2616 |
+| allfiles | 30 / 0 / 1 | -0.4173 | -0.4337 to -0.3823 |
+| count | 31 / 0 / 0 | -0.5137 | -0.5548 to -0.4769 |
+| numbered | 28 / 0 / 3 | -0.5474 | -0.5957 to -0.4759 |
+| apparent | 24 / 0 / 7 | -0.6922 | -1.5943 to -0.1561 |
+| usage | 26 / 0 / 5 | -1.3828 | -1.8128 to -0.7397 |
+| tsv | 29 / 0 / 2 | -1.7717 | -1.8838 to -1.5809 |
+| paths | 29 / 0 / 2 | -2.0464 | -2.1778 to -1.7971 |
+| names | 31 / 0 / 0 | -2.2522 | -2.5895 to -2.1294 |
+| dense | 31 / 0 / 0 | -3.1021 | -3.1563 to -3.0296 |
+| sum | 31 / 0 / 0 | -10.3657 | -11.1129 to -10.1806 |
 
 Oil minus native within each shuffled round. Negative differences favor Oil.
 
 | Task | Wins / ties / losses | Median difference (ms) | 95% interval (ms) |
 |---|---:|---:|---:|
-| find | 29 / 0 / 2 | -4.7618 | -4.8769 to -4.6436 |
-| count | 30 / 0 / 1 | -1.0690 | -1.1077 to -0.9578 |
-| allfiles | 31 / 0 / 0 | -5.0010 | -5.1334 to -4.8015 |
-| numbered | 31 / 0 / 0 | -3.8359 | -3.9473 to -3.6699 |
-| apparent | 26 / 0 / 5 | -0.4946 | -0.6370 to -0.2612 |
-| usage | 25 / 0 / 6 | -0.5646 | -0.7192 to -0.4281 |
-| tsv | 31 / 0 / 0 | -18.1858 | -18.6339 to -17.5289 |
-| paths | 31 / 0 / 0 | -154.3024 | -157.2195 to -152.9445 |
-| names | 31 / 0 / 0 | -165.4305 | -169.6652 to -162.6473 |
-| dense | 30 / 0 / 1 | -4.5433 | -4.6381 to -4.3978 |
-| sum | 31 / 0 / 0 | -78.8045 | -79.3776 to -78.0826 |
+| find | 31 / 0 / 0 | -4.9024 | -5.0750 to -4.7780 |
+| allfiles | 31 / 0 / 0 | -4.9152 | -5.0162 to -4.7110 |
+| count | 31 / 0 / 0 | -1.0147 | -1.0601 to -0.9760 |
+| numbered | 31 / 0 / 0 | -4.1131 | -4.2318 to -3.8026 |
+| apparent | 20 / 0 / 11 | -0.5109 | -1.0663 to +0.0322 |
+| usage | 23 / 0 / 8 | -0.4930 | -1.0162 to -0.0860 |
+| tsv | 31 / 0 / 0 | -17.1850 | -17.5977 to -16.5024 |
+| paths | 31 / 0 / 0 | -157.5764 | -160.2171 to -154.4266 |
+| names | 31 / 0 / 0 | -168.3031 | -170.2636 to -163.9371 |
+| dense | 31 / 0 / 0 | -4.7117 | -4.8176 to -4.5946 |
+| sum | 31 / 0 / 0 | -76.8044 | -79.5021 to -74.5724 |
+
+These tasks flagged a regression with an unchanged Oil executable (SHA-256) — numbered, apparent, paths, names. Check the inputs and host load before attributing a cause.
 
 Median CPU time (ms)
 
 | Task | Oil | Oil baseline | Blood | Native |
 |---|---:|---:|---:|---:|
-| find | 1.341 | 1.312 | 1.666 | 6.041 |
-| count | 2.82 | 2.367 | 3.269 | 3.797 |
-| allfiles | 1.411 | 1.403 | 1.878 | 6.325 |
-| numbered | 3.041 | 2.815 | 3.573 | 6.841 |
-| apparent | 5.94 | 11.048 | 6.944 | 6.5 |
-| usage | 13.403 | 11.674 | 14.696 | 13.959 |
-| tsv | 1.946 | 1.682 | 3.705 | 19.263 |
-| paths | 11.455 | 11.742 | 13.625 | 164.93 |
-| names | 11.608 | 12.284 | 13.993 | 174.433 |
-| dense | 2.535 | 4.196 | 5.498 | 7.019 |
-| sum | 8.429 | 8.465 | 19.186 | 86.084 |
+| find | 1.381 | 1.341 | 1.687 | 6.208 |
+| allfiles | 1.421 | 1.411 | 1.827 | 6.221 |
+| count | 2.426 | 2.82 | 2.955 | 3.459 |
+| numbered | 3.167 | 3.041 | 3.719 | 7.205 |
+| apparent | 11.811 | 5.94 | 12.887 | 12.148 |
+| usage | 11.812 | 13.403 | 13.631 | 13.255 |
+| tsv | 1.809 | 1.946 | 3.609 | 18.902 |
+| paths | 12.498 | 11.455 | 14.424 | 169.418 |
+| names | 12.252 | 11.608 | 14.303 | 180.421 |
+| dense | 2.47 | 2.535 | 5.572 | 7.167 |
+| sum | 8.211 | 8.429 | 18.661 | 84.035 |
 
 Median peak RSS (KiB)
 
 | Task | Oil | Oil baseline | Blood | Native |
 |---|---:|---:|---:|---:|
-| find | 2204 | 2224 | 3528 | 14248 |
-| count | 2504 | 2268 | 5016 | 7796 |
-| allfiles | 1912 | 2224 | 3536 | 14228 |
-| numbered | 2768 | 2588 | 5056 | 7792 |
-| apparent | 1908 | 1904 | 3476 | 1604 |
-| usage | 1900 | 1888 | 3472 | 1604 |
-| tsv | 2172 | 1952 | 3192 | 4068 |
-| paths | 3252 | 3284 | 4096 | 3304 |
-| names | 3252 | 3284 | 4108 | 3304 |
-| dense | 2512 | 2332 | 5020 | 7796 |
-| sum | 2152 | 1956 | 3180 | 4064 |
+| find | 2204 | 2204 | 3544 | 14356 |
+| allfiles | 1916 | 1912 | 3552 | 14188 |
+| count | 2508 | 2504 | 5056 | 7796 |
+| numbered | 2772 | 2768 | 5020 | 7796 |
+| apparent | 1892 | 1908 | 3440 | 1604 |
+| usage | 1908 | 1900 | 3452 | 1604 |
+| tsv | 2164 | 2172 | 3176 | 4064 |
+| paths | 3280 | 3252 | 4128 | 3316 |
+| names | 3272 | 3252 | 4136 | 3316 |
+| dense | 2512 | 2512 | 5028 | 7792 |
+| sum | 2160 | 2152 | 3192 | 4080 |

@@ -146,7 +146,7 @@ for (const m of metrics.keys()) {
 }
 
 import { suites } from "../site/studies.mjs";
-assert.equal(suites.length, 15);
+assert.equal(suites.length, 18);
 for (const key of ["label", "id", "file"])
   assert.equal(new Set(suites.map((s) => s[key])).size, suites.length);
 assert.equal(suites.filter(({ id }) => id.startsWith("pure")).length, 4);

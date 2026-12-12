@@ -13,40 +13,41 @@ Only the eleven tasks below were timed. Lower wall times are better.
 
 | Workload | Oil | Blood | Native | Blood / Oil |
 |---|---:|---:|---:|---:|
-| [Count, 1 in 17](../tools/ogrep/main.oil) | ogrep 2.918 | bgrep 3.350 | rg 3.911 | 1.15× |
-| [Count, 1 in 2](../tools/ogrep/main.oil) | ogrep 2.672 | bgrep 5.618 | rg 7.170 | 2.10× |
-| [Numbered lines](../tools/ogrep/main.oil) | ogrep 3.106 | bgrep 3.660 | rg 6.980 | 1.18× |
-| [List regular files](../tools/ofd/main.oil) | ofd 1.508 | bfd 1.956 | fd 6.544 | 1.30× |
-| [List .rs files](../tools/ofd/main.oil) | ofd 1.432 | bfd 1.725 | fd 6.181 | 1.20× |
-| [Allocated KiB](../tools/odu/main.oil) | odu 13.547 | bdu 15.113 | du 14.210 | 1.12× |
-| [Apparent bytes](../tools/odu/main.oil) | odu 6.023 | bdu 7.031 | du 6.605 | 1.17× |
-| [JSON paths](../tools/ojq/main.oil) | ojq 11.595 | bjq 13.776 | jq 165.739 | 1.19× |
-| [JSON names](../tools/ojq/main.oil) | ojq 11.763 | bjq 14.558 | jq 177.146 | 1.24× |
-| [Sum TSV column 1](../tools/oawk/main.oil) | oawk 2.187 | bawk 4.032 | gawk 20.350 | 1.84× |
-| [Sum CSV column 3](../tools/oawk/main.oil) | oawk 8.609 | bawk 19.638 | gawk 87.427 | 2.28× |
+| [Count, 1 in 17](../tools/ogrep/main.oil) | ogrep 2.510 | bgrep 3.029 | rg 3.554 | 1.21× |
+| [Count, 1 in 2](../tools/ogrep/main.oil) | ogrep 2.572 | bgrep 5.696 | rg 7.301 | 2.21× |
+| [Numbered lines](../tools/ogrep/main.oil) | ogrep 3.266 | bgrep 3.814 | rg 7.323 | 1.17× |
+| [List regular files](../tools/ofd/main.oil) | ofd 1.470 | bfd 1.892 | fd 6.370 | 1.29× |
+| [List .rs files](../tools/ofd/main.oil) | ofd 1.448 | bfd 1.751 | fd 6.319 | 1.21× |
+| [Allocated KiB](../tools/odu/main.oil) | odu 12.132 | bdu 13.758 | du 13.427 | 1.13× |
+| [Apparent bytes](../tools/odu/main.oil) | odu 12.043 | bdu 13.002 | du 12.852 | 1.08× |
+| [JSON paths](../tools/ojq/main.oil) | ojq 12.727 | bjq 14.578 | jq 170.033 | 1.15× |
+| [JSON names](../tools/ojq/main.oil) | ojq 12.451 | bjq 14.446 | jq 181.021 | 1.16× |
+| [Sum TSV column 1](../tools/oawk/main.oil) | oawk 1.862 | bawk 3.689 | gawk 19.044 | 1.98× |
+| [Sum CSV column 3](../tools/oawk/main.oil) | oawk 8.381 | bawk 18.824 | gawk 84.767 | 2.25× |
 
 The table shows the last run. [Run 1](results/previous-run1.json),
 [run 2](results/previous-run2.json) and [run 3](results/commands.json)
 used the same executable hashes, arguments and inputs from
-[885cfcf](https://github.com/nearbycoder/oil/tree/885cfcf/tools).
+[41df415](https://github.com/nearbycoder/oil/tree/41df415/tools).
 Oil had the lower median wall time against both peers for all 11 tasks in
 all three runs. This ranking applies to those inputs and this machine.
 
 ### Results to watch
 
-Timing varied across runs. Sparse search took 2.69, 7.80 and 2.92 ms
-in Oil. Blood also slowed to 7.98 ms in the second run. Individual
-rounds overlap. Compare the full samples and [paired intervals](results/command-gaps.md)
-before drawing conclusions. Run 3 had four wall-time regressions above
-5% versus [the previous build](results/previous-dec11-3.json), in sparse
-and numbered search, allocated disk usage and TSV sum. Dense search
-improved from 4.28 to 2.67 ms. The [earlier optimization study](optimization.md)
-retains all three measurements from that build.
+Apparent disk usage took 14.31, 15.05 and 12.04 ms in Oil. The third
+run took twice as long as the [previous study](results/previous-885cfcf-3.json).
+Blood and GNU du also slowed from about 7 ms to 13 ms on that task.
+Numbered search and both JSON filters also crossed the 5% warning
+threshold in Oil. Only ofd changed among the five hosted tool sources.
+See the [paired intervals](results/command-gaps.md) and
+[previous gap report](results/history/885cfcf-gaps.md). Shared-machine
+variation makes a comparison between separate runs less reliable than
+comparisons within one shuffled round.
 
 Reproduce with `python3 bench/run.py --cli --fetch-blood --runs 31 --core 6`
 using an available logical CPU. Check source identities, arguments and medians
 with `python3 bench/report.py --cli`. Recreate the comparison with
-`python3 bench/gaps.py --baseline bench/results/previous-dec11-3.json --markdown --details`.
+`python3 bench/gaps.py --baseline bench/results/previous-885cfcf-3.json --markdown --details`.
 Its status is 1 while regression warnings remain active.
 
 ## Freestanding Oil
