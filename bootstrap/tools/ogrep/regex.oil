@@ -711,12 +711,46 @@ fn regex_flags() -> bool needs { native } {
     closer == 58
 }
 
+// Named groups participate in matching like ordinary groups. Keep
+// source slices for duplicate checks without retaining captured text.
+fn regex_same_name(name: u64, start: u64, n: u64) -> bool needs { native } {
+    if name / 16384 != n { false } else {
+        fold i in range(n) with same = true {
+            same && regex_raw(wrap_add(name & 16383, i)) == regex_raw(wrap_add(start, i))
+        }
+    }
+}
+
+fn regex_name() -> bool needs { native } {
+    let start = cell(105);
+    while cell(101) == 0 && regex_peek() != 62 {
+        let first = start == cell(105);
+        let c = regex_take_scalar();
+        let letter = (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95;
+        let suffix = !first && ((c >= 48 && c <= 57) || c == 46 || c == 91 || c == 93);
+        if !letter && !suffix { regex_set(101, 2) }
+    };
+    let n = wrap_sub(cell(105), start);
+    let closer = regex_take();
+    let count = cell(1298400);
+    let duplicate = fold i in range(count) with found = false {
+        found || regex_same_name(cell(wrap_add(1298401, i)), start, n)
+    };
+    if n == 0 || count >= 1599 || duplicate {
+        regex_set(101, 2)
+    } else {
+        regex_set(wrap_add(1298401, count), wrap_mul(n, 16384) | start);
+        regex_set(1298400, wrap_add(count, 1))
+    };
+    true
+}
+
 fn regex_group() -> unit needs { native } {
     if cell(107) >= 2047 { regex_set(101, 2) } else {
         let prior = cell(108);
         let scoped = if regex_peek() == 63 {
             let question = regex_take();
-            regex_flags()
+            if regex_consume("P<") || regex_consume("<") { regex_name() } else { regex_flags() }
         } else { true };
         if scoped {
             regex_set(107, wrap_add(cell(107), 1));
@@ -775,6 +809,7 @@ fn regex_parse(c: u64) -> unit needs { native } {
 
 fn regex_compile() -> unit needs { native } {
     regex_set(103, 0);
+    regex_set(1298400, 0);
     regex_set(104, 0);
     regex_set(105, 0);
     regex_set(106, 0);
