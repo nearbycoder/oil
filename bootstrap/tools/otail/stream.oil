@@ -1,0 +1,197 @@
+// Packed bytes start at 64 KiB. Keep bookkeeping outside the ring.
+// 9 aggregate status, 10 end of newest span, 11 available bytes before clamping, 12 EOF or error.
+fn base() -> u64 { 65536 }
+fn capacity() -> u64 { 16777216 }
+
+fn smaller(a: u64, b: u64) -> u64 {
+    if a < b { a } else { b }
+}
+
+fn emit(start: u64, size: u64) -> unit needs { native, stdout, stderr } {
+    if size != 0 {
+        match packed_write(start, size) {
+            ok(n) {}
+            err(code) { invalid("write error", "") }
+        }
+    }
+}
+
+fn input_error(reason: bytes, name: bytes) -> unit needs { native, stderr } {
+    error(reason, name);
+    set(9, 1)
+}
+
+fn read_block(name: bytes, at: u64, request: u64) -> u64 needs { native, stdin, stderr } {
+    match packed_read(at, request) {
+        ok(n) {
+            if n == 0 { set(12, 1) };
+            n
+        }
+        err(code) {
+            // GNU tail stops on read failure in byte mode or while
+            // copying the remainder after a successful prefix skip.
+            if cell(1) == 1 || (cell(4) == 1 && cell(13) == 0) {
+                invalid("error reading ", name)
+            };
+            input_error("error reading ", name);
+            set(12, 2);
+            0
+        }
+    }
+}
+
+// In record mode, keep two halves while the newest half alone contains
+// more delimiters than requested. That proves the other half is safe to
+// overwrite even when the input ends with a delimiter. Otherwise double
+// the ring before discarding anything. At the maximum size the guard
+// byte lets record_length detect an oversized suffix at EOF.
+//
+// 19 physical ring size, 20 next read boundary relative to base().
+fn advance_ring(count: u64, sep: u64) -> unit needs { native } {
+    let size = cell(19);
+    let half = size / 2;
+    let newest = wrap_sub(cell(10), half);
+    if packed_count(newest, half, sep) > count {
+        set(20, if cell(20) == size { half } else { size })
+    } else {
+        if cell(20) == half {
+            // The newest half precedes the older one in memory. Move it
+            // past the older half so both remain contiguous after growth.
+            let dest = wrap_add(base(), size);
+            let copied = packed_copy(dest, base(), half);
+            set(10, wrap_add(dest, half))
+        };
+        set(11, smaller(cell(11), size));
+        let doubled = wrap_mul(size, 2);
+        let next = if doubled == capacity() { wrap_add(doubled, 1) } else { doubled };
+        set(19, next);
+        set(20, next)
+    }
+}
+
+// Read directly into the ring, including when only part of a request
+// succeeds. Leave the cursor at the physical end until another read succeeds.
+fn fill(name: bytes, count: u64, raw: bool) -> unit needs { native, stdin, stderr } {
+    let initial = if raw {
+        // Round up so even -c1 can read in bulk.
+        (wrap_add(smaller(count, capacity()), 65535) / 65536) * 65536
+    } else { 262144 };
+    set(19, initial);
+    set(20, initial);
+    set(10, base());
+    set(11, 0);
+    set(12, 0);
+    while cell(12) == 0 {
+        let limit = wrap_add(base(), cell(20));
+        let at = if cell(10) == wrap_add(base(), cell(19)) { base() } else { cell(10) };
+        let n = read_block(name, at, smaller(wrap_sub(limit, at), 262144));
+        if n != 0 {
+            let end = wrap_add(at, n);
+            set(10, end);
+            set(11, sat_add(cell(11), n));
+            if end == limit && !raw && cell(19) < capacity() { advance_ring(count, cell(2)) }
+        }
+    }
+}
+
+fn output_suffix(size: u64, length: u64) -> unit needs { native, stdout, stderr } {
+    let newest = smaller(length, wrap_sub(cell(10), base()));
+    let older = wrap_sub(length, newest);
+    emit(wrap_sub(wrap_add(base(), size), older), older);
+    emit(wrap_sub(cell(10), newest), newest)
+}
+
+// Offset immediately after a selected delimiter in a nonempty mask.
+fn after_match(mask: u64, skip: u64) -> u64 {
+    let boundary = fold i in range(skip) with bits = mask {
+        bits & wrap_sub(bits, 1)
+    };
+    wrap_add(trailing_zeros(boundary), 1)
+}
+
+// The final byte belongs to the final record even if it is a delimiter.
+// Scan backwards starting just before it. In the deciding 64-byte block,
+// discard the low matches to isolate the Nth delimiter from the right.
+// 13 delimiters still needed, 14 suffix length, 15 next block end.
+fn record_length(size: u64, count: u64, sep: u64) -> u64 needs { native } {
+    let live = smaller(cell(11), size);
+    set(13, count);
+    set(14, smaller(live, 1));
+    set(15, wrap_sub(cell(10), cell(14)));
+    while cell(14) < live && cell(13) != 0 {
+        let end = if cell(15) == base() { wrap_add(base(), size) } else { cell(15) };
+        let width = smaller(64, smaller(wrap_sub(end, base()), wrap_sub(live, cell(14))));
+        let start = wrap_sub(end, width);
+        let mask = packed_mask(start, width, sep);
+        let hits = count_ones(mask);
+        if hits >= cell(13) {
+            let before = after_match(mask, wrap_sub(hits, cell(13)));
+            set(14, wrap_add(cell(14), wrap_sub(width, before)));
+            set(13, 0)
+        } else {
+            set(13, wrap_sub(cell(13), hits));
+            set(14, wrap_add(cell(14), width));
+            set(15, start)
+        }
+    };
+    cell(14)
+}
+
+fn suffix(name: bytes, count: u64) -> unit needs { native, stdin, stdout, stderr } {
+    let bytes_mode = cell(1) == 1;
+    fill(name, count, bytes_mode);
+    if cell(12) == 1 {
+        let size = cell(19);
+        let length = if bytes_mode { smaller(count, cell(11)) }
+                     else { record_length(size, count, cell(2)) };
+        if length > capacity() {
+            input_error("suffix exceeds 16 MiB for ", name)
+        } else {
+            output_suffix(size, length)
+        }
+    }
+}
+
+// Discard whole blocks until one contains the last delimiter to skip.
+// Cell 13 persists across short reads, including a split record.
+fn skip_records(n: u64, sep: u64) -> u64 needs { native } {
+    let hits = packed_count(base(), n, sep);
+    if hits < cell(13) {
+        set(13, wrap_sub(cell(13), hits));
+        n
+    } else {
+        set(14, 0);
+        while cell(13) != 0 {
+            let width = smaller(64, wrap_sub(n, cell(14)));
+            let mask = packed_mask(wrap_add(base(), cell(14)), width, sep);
+            let found = count_ones(mask);
+            if found < cell(13) {
+                set(13, wrap_sub(cell(13), found));
+                set(14, wrap_add(cell(14), width))
+            } else {
+                let after = after_match(mask, wrap_sub(cell(13), 1));
+                set(14, wrap_add(cell(14), after));
+                set(13, 0)
+            }
+        };
+        cell(14)
+    }
+}
+
+fn from_start(name: bytes, count: u64) -> unit needs { native, stdin, stdout, stderr } {
+    set(12, 0);
+    set(13, sat_sub(count, 1));
+    while cell(12) == 0 {
+        let n = read_block(name, base(), 65536);
+        if n != 0 {
+            let skip = if cell(13) == 0 { 0 } else {
+                if cell(1) == 1 {
+                    let advance = smaller(n, cell(13));
+                    set(13, wrap_sub(cell(13), advance));
+                    advance
+                } else { skip_records(n, cell(2)) }
+            };
+            emit(wrap_add(base(), skip), wrap_sub(n, skip))
+        }
+    }
+}
