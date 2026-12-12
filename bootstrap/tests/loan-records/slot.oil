@@ -1,0 +1,11 @@
+record Slot<T>(v: T);
+
+fn main() -> unit needs { native, stdout } {
+    let r = Slot(packed_slice(14, 4));
+    borrow view = r.v;
+    let changed = put_cell(2, 66);
+    match slice_get(view, 2) {
+        ok(b) { print(b) }
+        err(e) { print(e) }
+    }
+}
