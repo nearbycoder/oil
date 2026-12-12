@@ -164,11 +164,13 @@ The self-build requires only a seed, Oil source and a Linux kernel.
   record fields and the payloads of [`result<T, E>`](tests/parametric/).
   Each concrete type argument is `u64`, `bool`, `bytes` or an ordinary
   `slice`. Annotate a local result if a constructor leaves one side unknown.
-* [Fixed arrays](tests/native-arrays/) hold one through eight unsigned
-  words. For example, `fn first(a: [u64; 2]) -> u64 { a[0] }` accepts
-  `first([42, 7])`. A length or index can use module constants and checked
-  constant arithmetic. Use [oarray](tools/oarray/) for dynamic reads,
-  updates, option elements or records.
+* [Fixed arrays](tests/native-arrays/) hold one through eight `u64` words.
+  For a zero-based constant `K` in bounds, `a[K]` reads a word and
+  [`array_with(a, K, x)`](tests/array-with/) replaces it on a copy.
+  [`array_get(a, i)`](tests/array-get/) accepts any `u64` index and returns
+  `ok(value)` or `err(i)` with all 64 bits intact. Both operations evaluate
+  the entire array once before evaluating the replacement or index once.
+  Use [oarray](tools/oarray/) for dynamic updates or arrays of options or records.
 * [Read-only borrows](tests/borrows/) use `borrow data = buffer;` or
   `fn size(borrow data: slice) -> u64 { slice_len(data) }`. The checker
   follows aliases and subslices and rejects writes or escapes through

@@ -141,13 +141,17 @@ The workflow below assumes the Linux checkout unless a tool lists another host.
   for one to eight unsigned words. `let a: [u64; 2] = [10, 32];` allows
   `a[1]`. To [update a copy](bootstrap/tests/array-with/README.md), write
   `let b = array_with(a, 1, 42);`. Now `b[1]` is 42 and `a[1]` is still 32.
-  Use a literal or module constant for the index. Lower dynamic reads
-  and updates or arrays of options or records with [oarray](bootstrap/tools/oarray/README.md).
+  Brackets and updates take constant indices. For a runtime index, use
+  [`array_get(b, i)`](bootstrap/tests/array-get/README.md). Match
+  `ok(value)` and `err(index)` or use `try` to pass the bad index to the
+  caller. Both payloads retain all 64 bits. Use [oarray](bootstrap/tools/oarray/README.md)
+  for dynamic updates or arrays of options or records.
   [Protocols](bootstrap/tools/oprotocol/README.md) also require lowering.
 - Keep the [model replay](bootstrap/models/README.md) name and revision
   stable across fixes. `oagent` refuses model renames because saved replays
   contain the name. Bump the revision when the meaning of events changes.
 - Start from a working [HTTP service with persistent storage](bootstrap/examples/notes/README.md),
+  [binary event counter](bootstrap/examples/event-counts/README.md),
   [framed sensor](bootstrap/examples/framed-sensor/README.md), [signed PCM mixer](bootstrap/examples/pcm/README.md)
   or [locked tile project](bootstrap/examples/tiles/README.md). Check the
   example's target before reusing its I/O code.

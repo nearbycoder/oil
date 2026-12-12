@@ -193,8 +193,13 @@ constants or checked constant arithmetic. Reads have full u64 bounds.
 Use array_with([10, 32], 1, 42) to return [10, 42]. The input stays
 unchanged. The index follows the same rules as a read. A user-defined
 array_with takes precedence. See bootstrap/tests/array-with/copy.oil.
-A local variable cannot index an array. Lower dynamic reads and updates,
-options or nongeneric record elements with bootstrap/tools/oarray first.
+For a runtime index, use array_get. Both sides of the result use all 64 bits.
+    fn lookup(a: [u64; 2], i: u64) -> result { array_get(a, i) }
+    fn choose(i: u64) -> result { let n = try lookup([10, 42], i); ok(n) }
+choose(1) gives ok(42). choose(2) gives err(2). The array runs once before
+the index runs once. A visible function or callback named array_get wins.
+Brackets and array_with still require constant indices. Lower dynamic
+updates, options or record elements with bootstrap/tools/oarray first.
 See bootstrap/examples/loadout and bootstrap/examples/packet-log.
 Static protocols also require lowering with bootstrap/tools/oprotocol.
 

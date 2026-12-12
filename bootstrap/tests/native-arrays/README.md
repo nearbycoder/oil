@@ -1,37 +1,49 @@
 # Native fixed arrays
 
-The [bootstrap compiler source](../../oil.oil) accepts immutable arrays of
-one through eight unsigned words. Length is part of the type, including
+The [Linux compiler](../../oil.oil) accepts immutable arrays of one
+through eight `u64` words. Length is part of the type, including
 for a single word. A literal evaluates every element once from left to
 right and allows a trailing comma.
 
 ```oil
-const WIDTH: u64 = 3;
-
-fn rotate(a: [u64; WIDTH]) -> [u64; WIDTH] {
-    [a[WIDTH - 1], a[0], a[1]]
-}
+const WIDTH: u64 = 2;
 
 fn main() -> unit needs { stdout } {
-    let a = [10, 20, 30];
-    print(rotate(a)[0]);
-    print(a[0])
+    let a: [u64; WIDTH] = [10, 20];
+    let b = array_with(a, WIDTH - 1, 42);
+    print(a[1]);
+    for i in range(WIDTH + 1) {
+        match array_get(b, i) {
+            ok(x) { print(x) }
+            err(index) { write("missing "); print(index) }
+        }
+    }
 }
 ```
 
-This prints 30 and 10. Lengths and zero-based indices use the
-[unsigned constant evaluator](../const/), including module constants,
-parentheses and checked arithmetic. A local or parameter cannot select a
-slot, even under a guard. A read has the full `u64` interval. Bind the
-read to a local before guarding it for division or checked arithmetic.
+This prints `20`, `10`, `42` and `missing 2` on separate lines.
+
+* `a[K]` reads a word. [`array_with(a, K, x)`](../array-with/) replaces it
+  on a copy. Use [constant expressions](../const/) for the length and
+  zero-based `K`. Module constants work. The compiler rejects locals,
+  parameters and out-of-bounds constants as indices even under a guard.
+* [`array_get(a, i)`](../array-get/) accepts any `u64`. Its `result<u64, u64>`
+  is `ok(value)` for `i` below the length and `err(i)` otherwise, even for a
+  literal. Both payloads preserve all 64 bits. Match both arms or propagate
+  the error with [`try`](../try/).
+
+Both calls evaluate the whole array once, including any word being
+replaced, then evaluate the replacement or index once. A read has the
+full `u64` interval. Bind the value before guarding it for division or
+checked arithmetic.
 
 Arrays can cross internal calls, branches, matches and folds. They use
 the same word order as positional records and count toward the existing
 16 argument words and 64 live slots. They consume no nominal descriptors.
 Exported array signatures, array fields, nested arrays, tagged payloads,
 generic substitutions and whole-array comparisons are unsupported.
-The separate [oarray tool](../../tools/oarray/) supports additional forms
-including local constant aliases, updates and dynamic access.
+Use [oarray](../../tools/oarray/) for local constant aliases in fixed
+indices, dynamic updates with `array_set` or arrays of options or records.
 
 ## Verify on Linux
 
@@ -42,6 +54,9 @@ ARM64 emulator installed, run
 ```sh
 QEMU_AARCH64=/usr/bin/qemu-aarch64 python3 -IB bootstrap/tests/native-arrays/verify.py
 ```
+
+Run the corresponding [update](../array-with/#verify) and
+[checked read](../array-get/#verify) suites to test both calls.
 
 Use `QEMU_X86_64` on ARM64. Without an emulator the suite still builds both
 targets and runs the native host. Each available compiler rebuilds both
