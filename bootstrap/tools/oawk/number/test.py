@@ -138,10 +138,14 @@ def formatting():
                   ("E", 6), ("e", 0), ("e", 17), ("G", 4), ("g", 0), ("g", 6), ("g", 17)]
     directives += [("u", 1), ("u", 0), ("o", 3), ("x", 0), ("x", 6), ("X", 16)]
     directives += [("#f", 0), ("#F", 2), ("#e", 0), ("#E", 4), ("#g", 0), ("#g", 3), ("#G", 6)]
+    directives += [("a", 19), ("A", 19), ("a", 0), ("a", 3), ("A", 13), ("A", 18),
+                   ("#a", 0), ("#a", 19), ("#A", 2)]
     for specifier, precision in directives + [("", 0)]:
         kind = specifier.lstrip("#")
         alt = kind != specifier
         fmt = ('%#.' if alt else '%.') + str(precision) + kind
+        if precision == 19:
+            fmt = '%' + specifier
         default = not kind
         native = '{print $1+0}' if default else '{printf "' + fmt + '\\n", $1}'
         expected = gawk(native, corpus)
@@ -303,6 +307,9 @@ def output_bounds():
         ("an_render(0,0,106,1)", 3),
         ("an_render(0,0,102,19)", 3),
         ("an_render(0,0,120,19)", 3),
+        ("an_render(0,0,97,20)", 3),
+        ("an_render_alt(0,3400000,65,0)", 4),
+        (f"an_render({bits(math.inf)},0,97,0)", 2),
         ("an_render(0,0,103,6)", 0),
     ]:
         yield call, 0 if code else 1

@@ -704,13 +704,69 @@ fn an_unsigned_render(v: u64, first: u64, kind: u64, precision: u64) -> u64 need
     }
 }
 
+// The %a/%A significand contains at most 13 fractional nibbles.
+// Round at the requested nibble boundary, allowing a carry to the leading
+// digit without renormalizing. A precision of 19 means "unspecified".
+fn an_hex_round(sig: u64, places: u64) -> u64 {
+    if places >= 13 { sig } else {
+        let unit = an_two(wrap_mul(wrap_sub(13, places), 4));
+        let low = sig & wrap_sub(unit, 1);
+        let kept = wrap_sub(sig, low);
+        if low > unit / 2 || (low == unit / 2 && (sig & unit) != 0) {
+            wrap_add(kept, unit)
+        } else { kept }
+    }
+}
+
+fn an_hex_render(v: u64, first: u64, upper: bool, precision: u64, alt: bool) -> u64 needs { native } {
+    an_set(3400000, 0);
+    let mag = an_abs(v);
+    if !an_span(first, 384) { an_bad(4) } else {
+        if precision > 19 { an_bad(3) } else {
+            if mag >= an_infinity() { an_bad(2) } else {
+                let exp = mag / 4503599627370496;
+                let sig = if exp == 0 { mag } else { an_significand(mag) };
+                let places = if precision == 19 { sat_sub(13, trailing_zeros(sig) / 4) }
+                             else { precision };
+                let digits = an_hex_round(sig, places);
+                an_set(3400013, first);
+                if an_negative(v) { an_emit(45) };
+                an_emit(48);
+                an_emit(if upper { 88 } else { 120 });
+                an_emit(wrap_add(48, digits / 4503599627370496));
+                if places > 0 || alt { an_emit(46) };
+                for i in range(places) {
+                    let digit = if i >= 13 { 0 } else {
+                        an_right(digits, wrap_mul(wrap_sub(12, i), 4)) & 15
+                    };
+                    let offset = if digit < 10 { 48 } else { if upper { 55 } else { 87 } };
+                    an_emit(wrap_add(offset, digit))
+                };
+                an_emit(if upper { 80 } else { 112 });
+                let biased = if mag == 0 { 1023 } else { if exp == 0 { 1 } else { exp } };
+                an_emit(if biased < 1023 { 45 } else { 43 });
+                let n = if biased < 1023 { wrap_sub(1023, biased) } else { wrap_sub(biased, 1023) };
+                if n >= 1000 { an_emit(49) };
+                if n >= 100 { an_emit(wrap_add(48, (n / 100) % 10)) };
+                if n >= 10 { an_emit(wrap_add(48, (n / 10) % 10)) };
+                an_emit(wrap_add(48, n % 10));
+                wrap_sub(cell(3400013), first)
+            }
+        }
+    }
+}
+
 fn an_render(v: u64, first: u64, kind: u64, precision: u64) -> u64 needs { native } {
     if kind == 117 || kind == 111 || kind == 120 || kind == 88 {
         an_unsigned_render(v, first, kind, precision)
-    } else { an_decimal_render(v, first, kind, precision, false) }
+    } else {
+        if kind == 97 || kind == 65 { an_hex_render(v, first, kind == 65, precision, false) }
+        else { an_decimal_render(v, first, kind, precision, false) }
+    }
 }
 fn an_render_alt(v: u64, first: u64, kind: u64, precision: u64) -> u64 needs { native } {
-    an_decimal_render(v, first, kind, precision, true)
+    if kind == 97 || kind == 65 { an_hex_render(v, first, kind == 65, precision, true) }
+    else { an_decimal_render(v, first, kind, precision, true) }
 }
 
 fn an_format(v: u64, first: u64) -> u64 needs { native } {
