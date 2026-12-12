@@ -231,6 +231,8 @@ def command_cases(modern):
         yield ["--heading", *mode.split(), "foo", "repo/a.txt", "repo/empty", "repo/b.txt"], sample
     for mode in ("-trust", "-Trust", "--type=rust", "--type-not=rust"):
         yield ["--files", "--sort=path", mode, "repo"], sample
+    for flags, pattern in (("-iw", "cat"), ("-iF", "Σ"), ("-Fi", "a.b"), ("-i", "K")):
+        yield [*flags.split(), pattern], "cat 猫cat CAT\nΣ ς σ\nA.b aXb\nK k\n".encode()
     for flag in ("", "--binary", "-uuu", "-a"):
         for mode in ("-n", "-c", "-q", "-l", "--files-without-match", "--count-matches"):
             yield [*flag.split(), mode, "foo", "binary"], sample

@@ -36,6 +36,28 @@ fn metacharacter(c: u64) -> bool {
         c == 40 || c == 41 || c == 123 || c == 91 || c == 124
 }
 
+// Compose alternatives without introducing numbered captures. Each
+// pattern is grouped to contain scoped flags and preserve its priority.
+fn pattern_byte(c: u64) -> unit needs { native } {
+    check(cell(202) < 8192, "ogrep: compiled pattern exceeds 8192 bytes at", cell(202));
+    set(wrap_add(70000, cell(202)), c);
+    set(202, wrap_add(cell(202), 1))
+}
+
+fn pattern_alternative(s: bytes, skip: u64, fixed: bool) -> unit needs { native } {
+    if cell(203) != 0 { pattern_byte(124) };
+    pattern_byte(40);
+    pattern_byte(63);
+    pattern_byte(58);
+    for i in range(wrap_sub(len(s), skip)) {
+        let byte = byte_or(s, wrap_add(i, skip), 0);
+        if fixed && metacharacter(byte) { pattern_byte(92) };
+        pattern_byte(byte)
+    };
+    pattern_byte(41);
+    set(203, wrap_add(cell(203), 1))
+}
+
 fn prepare(s: bytes, skip: u64) -> unit needs { native } {
     let n = wrap_sub(len(s), skip);
     check(n <= 8192, "ogrep: literal exceeds 8192 bytes, received", n);
@@ -47,15 +69,36 @@ fn prepare(s: bytes, skip: u64) -> unit needs { native } {
         set(wrap_add(256, i), c);
         insensitive && !upper(c)
     };
-    if cell(1) == 1 || (cell(1) == 2 && smart) {
+    let fold_case = if cell(1) == 2 && smart && cell(88) == 0 {
+        for i in range(n) {
+            let stored = packed_set(wrap_add(640000, i), cell(wrap_add(256, i)));
+        };
+        fold i in range(n) with lower_only = true {
+            let byte = packed_get(wrap_add(640000, i));
+            lower_only && (byte < 194 || !utf8_is_uppercase(regex_unit(false, 640000, n, i) & 2097151))
+        }
+    } else {
+        cell(1) == 1 || (cell(1) == 2 && smart)
+    };
+    if fold_case {
         set(15, 1);
         for i in range(n) {
             let pos = wrap_add(256, i);
             set(pos, lower(cell(pos)))
         }
     };
-    if cell(77) == 1 {
-        regex_prepare(s, skip);
+    // Case folding and word boundaries may depend on a non-ASCII
+    // neighbor even when the literal itself is entirely ASCII.
+    let unicode_literal = cell(77) == 0 && cell(88) == 0 && n > 0 && n <= 4094 &&
+        (cell(10) == 1 || cell(15) == 1);
+    if cell(77) == 1 || unicode_literal {
+        if unicode_literal {
+            set(77, 1);
+            pattern_alternative(s, skip, true);
+            regex_prepare(bytes_from_cells(70000, cell(202)), 0)
+        } else {
+            regex_prepare(s, skip)
+        };
         check(cell(101) == 0, "ogrep: invalid or unsupported regular expression at argument", cell(17))
     } else {
         for i in range(sat_sub(n, 1)) {
