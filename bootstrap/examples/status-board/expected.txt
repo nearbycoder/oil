@@ -1,0 +1,6 @@
+08:00
+Pier | bikes ? | open
+Park | bikes 4 | unknown
+08:05
+Pier | bikes 0 | open
+Park | bikes 4 | closed

@@ -1,0 +1,33 @@
+record Stations<T>(pier: option<T>, park: option<T>);
+
+fn station(name: bytes, bikes: option<u64>, open: option<bool>) -> unit needs { stdout } {
+    write(name);
+    write(" | bikes ");
+    match bikes {
+        some(count) { write(count) }
+        none { write("?") }
+    };
+    write(" | ");
+    match open {
+        some(yes) { print(if yes { "open" } else { "closed" }) }
+        none { print("unknown") }
+    }
+}
+
+fn board(time: bytes, bikes: Stations<u64>, open: Stations<bool>) -> unit needs { stdout } {
+    print(time);
+    station("Pier", bikes.pier, open.pier);
+    station("Park", bikes.park, open.park)
+}
+
+fn main() -> unit needs { stdout } {
+    let bikes = Stations(pier: none, park: some(4));
+    let open = Stations(pier: some(true), park: none);
+
+    let new_bikes = Stations(pier: some(0), ..bikes);
+    let new_open = Stations(park: some(false), ..open);
+
+    // We can still display the earlier board after both updates.
+    board("08:00", bikes, open);
+    board("08:05", new_bikes, new_open)
+}
