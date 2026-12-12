@@ -209,21 +209,25 @@ fn jb_trim(text: u64, left: bool, right: bool) -> u64 needs { native } {
     j_scalar(4, jb_slice(text, start, wrap_sub(cell(12123), start)))
 }
 
-// A prefix table lets literal separators overlap without rescanning text.
-fn jb_extend(pattern: u64, table: u64, count: u64, c: u64) -> u64 needs { native } {
-    j_set(12121, count);
-    while cell(12121) > 0 && jb_at(pattern, cell(12121)) != c {
-        j_set(12121, j_get(table, wrap_sub(cell(12121), 1)))
-    };
-    if jb_at(pattern, cell(12121)) == c { wrap_add(cell(12121), 1) } else { 0 }
+// A prefix table lets text and array patterns overlap without backtracking.
+fn jb_equal(a: u64, b: u64, nodes: bool) -> bool needs { native } {
+    a == b || (nodes && j_cmp(a, b) == 1)
 }
 
-fn jb_prefix(pattern: u64) -> u64 needs { native } {
+fn jb_extend(pattern: u64, table: u64, count: u64, c: u64, nodes: bool) -> u64 needs { native } {
+    j_set(12121, count);
+    while cell(12121) > 0 && !jb_equal(jb_at(pattern, cell(12121)), c, nodes) {
+        j_set(12121, j_get(table, wrap_sub(cell(12121), 1)))
+    };
+    if jb_equal(jb_at(pattern, cell(12121)), c, nodes) { wrap_add(cell(12121), 1) } else { 0 }
+}
+
+fn jb_prefix(pattern: u64, nodes: bool) -> u64 needs { native } {
     let table = j_alloc(cell(pattern));
     j_set(table, 0);
     for i in range(wrap_sub(cell(pattern), 1)) {
         let n = wrap_add(i, 1);
-        j_put(table, n, jb_extend(pattern, table, j_get(table, i), jb_at(pattern, n)))
+        j_put(table, n, jb_extend(pattern, table, j_get(table, i), jb_at(pattern, n), nodes))
     };
     table
 }
@@ -248,9 +252,9 @@ fn jb_split(text: u64, pattern: u64) -> u64 needs { native } {
         if size != 0 {
             j_set(12122, 0);
             if width <= size {
-                let table = jb_prefix(pattern);
+                let table = jb_prefix(pattern, false);
                 let trailing = fold i in range(size) with n = 0 {
-                    let matched = jb_extend(pattern, table, n, jb_at(text, i));
+                    let matched = jb_extend(pattern, table, n, jb_at(text, i), false);
                     if matched == width {
                         let end = wrap_add(i, 1);
                         jb_piece(array, text, cell(12122), wrap_sub(end, width));
@@ -281,14 +285,14 @@ fn jb_string_index(text: u64, pattern: u64, mode: u64) -> u64 needs { native } {
     j_set(12122, 0);
     if width != 0 && width <= cell(text) {
         let points = jb_count(pattern, width);
-        let table = jb_prefix(pattern);
+        let table = jb_prefix(pattern, false);
         j_set(12123, 0);
         j_set(12124, 0);
         j_set(12125, 0);
         while cell(12123) < cell(text) && (mode != 1 || cell(12122) == 0) {
             let c = jb_at(text, cell(12123));
             if (c & 192) != 128 { j_inc(12124) };
-            let n = jb_extend(pattern, table, cell(12125), c);
+            let n = jb_extend(pattern, table, cell(12125), c, false);
             if n == width {
                 let index = wrap_sub(cell(12124), points);
                 if mode == 3 { j_attach(result, 0, j_int(index)) };
@@ -544,6 +548,54 @@ fn jb_from_entries(input: u64) -> u64 needs { native } {
     if valid { result } else { 0 }
 }
 
+// Store array needles in the same length-prefixed layout as text, with
+// JSON node addresses in place of bytes. Haystack entries stay linked.
+fn jb_array_index(input: u64, needle: u64, mode: u64) -> u64 needs { native } {
+    let width = if cell(needle) == 5 { j_get(needle, 3) } else { 1 };
+    let result = if mode == 3 { j_empty(5) } else { 24 };
+    j_set(12122, 0);
+    if width > 0 && width <= j_get(input, 3) {
+        let pattern = j_alloc(1);
+        j_set(pattern, width);
+        if cell(needle) == 5 {
+            let stored = jb_vector(needle);
+        } else { j_append(needle) };
+        let table = jb_prefix(pattern, true);
+        j_set(12123, j_get(input, 1));
+        j_set(12124, 0);
+        j_set(12125, 0);
+        while cell(12123) != 0 && (mode != 1 || cell(12122) == 0) {
+            let item = j_get(cell(12123), 1);
+            let n = jb_extend(pattern, table, cell(12125), item, true);
+            j_inc(12124);
+            if n == width {
+                let index = wrap_sub(cell(12124), width);
+                if mode == 3 { j_attach(result, 0, j_int(index)) };
+                j_set(12122, wrap_add(index, 1));
+                j_set(12125, j_get(table, wrap_sub(n, 1)))
+            } else { j_set(12125, n) };
+            j_set(12123, cell(cell(12123)))
+        };
+        if mode != 3 { j_set(4, pattern) }
+    };
+    if mode == 3 || cell(12122) == 0 { result } else { j_int(wrap_sub(cell(12122), 1)) }
+}
+
+fn jb_indices(input: u64, needle: u64, mode: u64) -> u64 needs { native } {
+    if cell(input) == 5 { jb_array_index(input, needle, mode) } else {
+        if cell(input) == 4 && cell(needle) == 4 {
+            jb_string_index(j_get(input, 1), j_get(needle, 1), mode)
+        } else {
+            if cell(input) == 6 && cell(needle) == 4 {
+                let node = j_lookup(input, j_get(needle, 1));
+                if node == 0 { 24 } else { if mode == 3 { node } else { jb_endpoint(node, mode == 2) } }
+            } else {
+                if cell(input) == 0 && (cell(needle) == 3 || cell(needle) == 4 || cell(needle) == 6) { 24 } else { 0 }
+            }
+        }
+    }
+}
+
 fn j_builtin(name: u64, input: u64, first: u64, second: u64) -> u64 needs { native, stdin, stdout } {
     j_set(12120, 0);
     if first == 0 && second == 0 {
@@ -583,10 +635,6 @@ fn j_builtin(name: u64, input: u64, first: u64, second: u64) -> u64 needs { nati
     };
     if first != 0 && second == 0 && cell(input) == 4 && cell(first) == 4 && j_is(name, "split") {
         j_set(12120, jb_split(j_get(input, 1), j_get(first, 1)))
-    };
-    if first != 0 && second == 0 && cell(input) == 4 && cell(first) == 4 {
-        let mode = jb_search_mode(name);
-        if mode != 0 { j_set(12120, jb_string_index(j_get(input, 1), j_get(first, 1), mode)) }
     };
     if second == 0 {
         if first == 0 {
@@ -644,6 +692,10 @@ fn j_builtin(name: u64, input: u64, first: u64, second: u64) -> u64 needs { nati
     if first == 0 && second == 0 && cell(input) >= 5 {
         if j_is(name, "to_entries") { j_set(12120, jb_entries(input)) };
         if j_is(name, "from_entries") { j_set(12120, jb_from_entries(input)) }
+    };
+    if first != 0 && second == 0 {
+        let mode = jb_search_mode(name);
+        if mode != 0 { j_set(12120, jb_indices(input, first, mode)) }
     };
     cell(12120)
 }

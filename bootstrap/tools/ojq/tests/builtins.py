@@ -103,6 +103,11 @@ def cases():
                [{"key": 1, "value": 2}], [{"Key": "x"}, {"name": False}],
                {"x": {"key": "ok", "value": 2}}]
     yield "from_entries", [[v] for v in values + entries]
+    items = [[], [1, 1, 1, 1], [1, 2, 1, 2, 1], [False, None, True, "x"],
+             [{"a": 2.0}, "x", {"a": 2}], [[1], [1]], {"x": [2, 4]}, {"x": 1}, None]
+    for name in ("index", "rindex", "indices"):
+        yield name, [[v, key] for v in items for key in ("x", None, False, 1, [1, 1], [1, 2, 1],
+                                                          [[1]], [], {"a": 2})]
 
 def run(command, data):
     result = subprocess.run(command, input=data, capture_output=True, timeout=40)
