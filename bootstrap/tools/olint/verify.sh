@@ -10,6 +10,7 @@ d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
 sources=(tools/oindex/{scan,declarations,links,buffer}.oil tools/olint/{report,options,expressions,flow,builtins,effects,bindings,analysis,main}.oil)
 python3 -B tools/olint/tests/catalogue.py
+python3 -B tools/olint/tests/test_catalogue.py
 cp "seeds/oil-linux-$host" "$d/compiler"
 "$d/compiler" check "${sources[@]}"
 for cpu in "$host" "$other"; do

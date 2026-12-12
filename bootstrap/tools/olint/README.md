@@ -117,3 +117,30 @@ negative examples, suggested edits, compiler primitive signatures,
 large reports, malformed bundles and a scan of bootstrap Oil files.
 The corpus includes deliberate failures, so its single-file findings
 are reported separately from the checked application bundles.
+
+## Updating compiler contracts
+
+The linter uses the compiler's capability bits, including `network`.
+For example, both `loopback_listen` and `loopback_port` require `local`
+and `network`. Missing-capability reports show whichever of the two
+the caller still needs. The internal result and unknown-call flags
+occupy separate bits above the low 32 capability bits.
+
+[The catalogue generator](tests/catalogue.py) reads the `capability` parser
+and literal `builtin` and `inline_builtin` registrations in
+[the compiler](../../oil.oil). After changing a registration, run from
+the repository root
+
+```bash
+python3 bootstrap/tools/olint/tests/catalogue.py --write
+bootstrap/tools/olint/verify.sh
+```
+
+Review [the generated table](builtins.oil) and the marked effect labels in
+[the JSON reporter](report.oil) together with the compiler change. Without
+`--write` the generator performs a read-only consistency check. Verification
+also compiles typed call sites for every registered primitive, then checks
+the missing effects and result warnings for the same calls. No call is
+executed during these probes. New argument types, registration syntax or
+overload conventions may require changes to the generator and probes.
+Python is only used to update and test the checked-in Oil sources.
