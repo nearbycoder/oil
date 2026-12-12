@@ -1,0 +1,198 @@
+// All public spans are packed bytes. Errors carry a low-byte reason and
+// a zero-based offset relative to the beginning of the input span.
+export fn json_error_code(error: u64) -> u64 { error % 256 }
+export fn json_error_offset(error: u64) -> u64 { error / 256 }
+
+fn json_failure(code: u64, offset: u64) -> result {
+    err((offset & 67108863) * 256 + (code & 255))
+}
+
+export fn json_span(start: u64, size: u64) -> bool {
+    start <= 33554432 && size <= wrap_sub(33554432, start)
+}
+
+fn json_overlap(a: u64, n: u64, b: u64, m: u64) -> bool {
+    n > 0 && m > 0 && a < wrap_add(b, m) && b < wrap_add(a, n)
+}
+
+fn json_peek(p: u64, end: u64) -> u64 needs { native } {
+    if p < end { packed_get(p) } else { 256 }
+}
+
+fn json_width(c: u64) -> u64 {
+    if c < 128 { 1 } else {
+        if c < 2048 { 2 } else { if c < 65536 { 3 } else { 4 } }
+    }
+}
+
+fn json_utf8_byte(c: u64, width: u64, i: u64) -> u64 {
+    if width == 1 { c } else {
+        if i == 0 {
+            if width == 2 { 192 | (c / 64) } else {
+                if width == 3 { 224 | (c / 4096) } else { 240 | (c / 262144) }
+            }
+        } else {
+            let left = wrap_sub(width, i);
+            let part = if left == 1 { c } else { if left == 2 { c / 64 } else { c / 4096 } };
+            128 | (part & 63)
+        }
+    }
+}
+
+// Internal decoders return source width in the high bits, scalar below.
+// Invalid sequences point at their lead byte. Call only with p < end.
+fn json_utf8(p: u64, end: u64) -> result needs { native } {
+    let a = packed_get(p);
+    if a < 128 { ok(2097152 + (a & 127)) } else {
+        let width = if a < 224 { 2 } else { if a < 240 { 3 } else { 4 } };
+        if a < 194 || a > 244 || wrap_sub(end, p) < width {
+            err(p & 67108863)
+        } else {
+            let lead = if width == 2 { a & 31 } else { if width == 3 { a & 15 } else { a & 7 } };
+            let scalar = fold i in range(wrap_sub(width, 1)) with c = lead {
+                let b = packed_get(wrap_add(wrap_add(p, 1), i));
+                if b < 128 || b > 191 { 1114112 } else { wrap_mul(c, 64) | (b & 63) }
+            };
+            if scalar > 1114111 || (scalar >= 55296 && scalar <= 57343) || json_width(scalar) != width {
+                err(p & 67108863)
+            } else {
+                ok(width * 2097152 + (scalar & 2097151))
+            }
+        }
+    }
+}
+
+fn json_hex_digit(b: u64) -> u64 {
+    if b >= 48 && b <= 57 { wrap_sub(b, 48) } else {
+        let lower = b | 32;
+        if lower >= 97 && lower <= 102 { wrap_sub(lower, 87) } else { 16 }
+    }
+}
+
+fn json_hex4(p: u64, end: u64) -> result needs { native } {
+    fold i in range(4) with state = ok(0) {
+        match state {
+            ok(n) {
+                let at = wrap_add(p, i);
+                let digit = json_hex_digit(json_peek(at, end));
+                if digit == 16 { err(at & 67108863) } else {
+                    ok((n & 4095) * 16 + (digit & 15))
+                }
+            }
+            err(at) { err(at) }
+        }
+    }
+}
+
+fn json_unicode_escape(p: u64, end: u64) -> result needs { native } {
+    match json_hex4(wrap_add(p, 2), end) {
+        ok(high) {
+            if high < 55296 || high > 57343 { ok(12582912 + (high & 65535)) } else {
+                let next = wrap_add(p, 6);
+                if high > 56319 || json_peek(next, end) != 92 ||
+                    json_peek(wrap_add(next, 1), end) != 117 {
+                    err(p & 67108863)
+                } else {
+                    match json_hex4(wrap_add(next, 2), end) {
+                        ok(low) {
+                            if low < 56320 || low > 57343 { err(p & 67108863) } else {
+                                ok(25165824 + 65536 + (high & 1023) * 1024 + (low & 1023))
+                            }
+                        }
+                        err(at) { err(at) }
+                    }
+                }
+            }
+        }
+        err(at) { err(at) }
+    }
+}
+
+fn json_escape(b: u64) -> u64 {
+    if b == 34 || b == 47 || b == 92 { b } else {
+        if b == 98 { 8 } else {
+            if b == 102 { 12 } else {
+                if b == 110 { 10 } else {
+                    if b == 114 { 13 } else { if b == 116 { 9 } else { 256 } }
+                }
+            }
+        }
+    }
+}
+
+// Decode one non-delimiter within a string. The caller checks the quote.
+fn json_unit(p: u64, end: u64) -> result needs { native } {
+    let b = packed_get(p);
+    if b < 32 { err(p & 67108863) } else {
+        if b != 92 { json_utf8(p, end) } else {
+            let next = wrap_add(p, 1);
+            let tag = json_peek(next, end);
+            if tag == 117 { json_unicode_escape(p, end) } else {
+                let decoded = json_escape(tag);
+                if decoded == 256 { err(next & 67108863) } else {
+                    ok(4194304 + (decoded & 127))
+                }
+            }
+        }
+    }
+}
+
+// Walk one *complete* quoted token. The accumulator tracks the next source
+// byte and the decoded length. A measuring pass makes output transactional.
+fn json_string_walk(start: u64, size: u64, dest: u64, emit: bool) -> result needs { native } {
+    let end = wrap_add(start, size);
+    if json_peek(start, end) != 34 { err(3) } else {
+        let state = fold i in range(wrap_sub(size, 1)) with prior = ok(67108864) {
+            match prior {
+                ok(cursor) {
+                    let offset = wrap_add(i, 1);
+                    if offset != cursor / 67108864 { ok(cursor) } else {
+                        let p = wrap_add(start, offset);
+                        let used = cursor % 67108864;
+                        if packed_get(p) == 34 {
+                            if wrap_add(p, 1) == end { ok(used) } else {
+                                json_failure(3, wrap_add(offset, 1))
+                            }
+                        } else {
+                            match json_unit(p, end) {
+                                ok(unit_value) {
+                                    let scalar = unit_value % 2097152;
+                                    let width = json_width(scalar);
+                                    if emit {
+                                        for j in range(width) {
+                                            let at = wrap_add(wrap_add(dest, used), j);
+                                            let stored = packed_set(at, json_utf8_byte(scalar, width, j));
+                                        }
+                                    };
+                                    let next = wrap_add(offset, unit_value / 2097152);
+                                    ok((next & 67108863) * 67108864 + (wrap_add(used, width) & 67108863))
+                                }
+                                err(at) { json_failure(3, wrap_sub(at, start)) }
+                            }
+                        }
+                    }
+                }
+                err(error) { err(error) }
+            }
+        };
+        match state {
+            ok(n) { if n >= 67108864 { json_failure(3, size) } else { ok(n) } }
+            err(error) { err(error) }
+        }
+    }
+}
+
+fn json_string_size(start: u64, size: u64) -> result needs { native } {
+    if !json_span(start, size) { err(1) } else { json_string_walk(start, size, 0, false) }
+}
+
+fn json_unquote(start: u64, size: u64, dest: u64, capacity: u64) -> result needs { native } {
+    if !json_span(dest, capacity) || json_overlap(start, size, dest, capacity) { err(1) } else {
+        match json_string_size(start, size) {
+            ok(n) {
+                if n > capacity { err(2) } else { json_string_walk(start, size, dest, true) }
+            }
+            err(error) { err(error) }
+        }
+    }
+}

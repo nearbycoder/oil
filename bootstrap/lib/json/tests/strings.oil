@@ -1,0 +1,26 @@
+fn main() -> unit needs { native, stdin, stdout } {
+    let size = test_read();
+    let out = 2000001;
+    let sentinel = packed_set(out, 255);
+    test_equal(test_err(json_string_size(33554432, 1)), 1);
+    test_equal(test_err(json_string_size(18446744073709551615, 2)), 1);
+    test_equal(test_err(json_unquote(4097, size, 33554431, 2)), 1);
+    match json_string_size(4097, size) {
+        ok(n) {
+            test_equal(test_err(json_unquote(4097, size, 4097, size)), 1);
+            if n > 0 {
+                test_equal(test_err(json_unquote(4097, size, out, wrap_sub(n, 1))), 2);
+                test_equal(packed_get(out), 255)
+            };
+            test_equal(test_ok(json_unquote(4097, size, out, n)), n);
+            let written = test_ok(packed_write(out, n));
+        }
+        err(error) {
+            test_equal(test_err(json_unquote(4097, size, out, 1048576)), error);
+            test_equal(packed_get(out), 255);
+            test_equal(json_error_code(error), 3);
+            print(json_error_offset(error));
+            process_exit(3)
+        }
+    }
+}

@@ -1,0 +1,36 @@
+fn test_ok(value: result) -> u64 needs { native } {
+    match value {
+        ok(n) { n }
+        err(code) { fault("unexpected error", code) }
+    }
+}
+
+fn test_err(value: result) -> u64 needs { native } {
+    match value {
+        ok(n) { fault("unexpected success", n) }
+        err(code) { code }
+    }
+}
+
+fn test_equal(actual: u64, expected: u64) -> unit needs { native } {
+    if actual != expected {
+        let ignored = fault("expected", expected);
+    }
+}
+
+// Test inputs fit in 1 MiB at unaligned packed byte 4097. Cell 0 holds
+// length and cell 1 marks EOF. Leave the next byte deliberately stale.
+fn test_read() -> u64 needs { native, stdin } {
+    while cell(1) == 0 {
+        let pos = wrap_add(4097, cell(0));
+        let count = test_ok(packed_read(pos, wrap_sub(1048577, cell(0))));
+        if count == 0 {
+            let eof = put_cell(1, 1);
+            let stale = packed_set(pos, 34);
+        } else {
+            let used = put_cell(0, wrap_add(cell(0), count));
+            if used > 1048576 { process_exit(2) }
+        }
+    };
+    cell(0)
+}
