@@ -57,6 +57,7 @@ search stops immediately and overrides earlier input errors.
 | `--heading`, `--vimgrep` | Print one heading per visible file or one located row per match |
 | `-M N`, `--max-columns-preview` | Omit long lines or show a UTF-8 preview |
 | `--field-match-separator`, `--field-context-separator`, `--context-separator` | Change result, context or group separators, including escaped bytes like `\x00` |
+| `--max-bytes N` | Search only the first N raw bytes of each input |
 | `-m N`, `-q` | Stop after N selected records or report only a status |
 | `-A N`, `-B N`, `-C N` | Show N lines after, before or on both sides of each match |
 | `--no-context-separator` | Omit the separator between disjoint groups |
@@ -89,6 +90,11 @@ recognizes UTF-8 and UTF-16 byte-order marks. `--encoding=none` preserves
 the original bytes. A decoder keeps incomplete scalars across reads and
 replaces malformed sequences with U+FFFD. Binary detection and offsets
 use the resulting stream.
+
+`--max-bytes N` takes a decimal byte count. The budget starts over for
+each input and includes any byte-order mark. A cutoff acts like EOF,
+even in a partial record or encoded character. A zero budget searches
+each path as an empty input. This option leaves file discovery unchanged.
 
 With `-U`, patterns that can cross a line boundary or use whole-input
 anchors read through EOF before matching. This mode accepts up to

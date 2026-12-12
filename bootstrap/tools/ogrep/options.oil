@@ -17,7 +17,8 @@
 // 185..187 path options, 188 engine, 189 multiline, 190 dotall, 191..195 separators,
 // 196..198 headings, 199 vimgrep, 200..201 long lines, 202..204 patterns, 205 catalog,
 // 206..209 formatting, 210..213 pattern files, 214..221 replacements, 222..229 decoder,
-// 230..247 multiline. Positional arguments at 35000, path option triples at 40000,
+// 230..247 multiline, 248..249 raw byte budget and remaining bytes.
+// Positional arguments at 35000, path option triples at 40000,
 // digit pairs at 50000..50199, pattern sources at 51000, joined pattern at 70000,
 // pattern file at 90000, replacement tokens at 100000.
 fn set(index: u64, value: u64) -> unit needs { native } {
@@ -157,6 +158,7 @@ fn operand(key: u64, index: u64, skip: u64) -> unit needs { native, args } {
     check(index < argc(), "ogrep: missing operand at argument", index);
     set(20, wrap_add(index, 1));
     let s = arg(index);
+    if key == 268 { set(248, number_option(s, skip, len(s))) };
     if key == 261 { separator_option(194, s, skip) };
     if key >= 262 && key <= 264 { separator_option(wrap_sub(key, 71), s, skip) };
     if key == 77 { set(200, number_option(s, skip, len(s))) };
@@ -341,6 +343,7 @@ fn cluster(word: bytes, index: u64) -> unit needs { native, args } {
 
 fn options() -> unit needs { native, args } {
     set(8, 18446744073709551615);
+    set(248, 18446744073709551615);
     for i in range(argc()) {
         if i >= cell(20) {
             let word = arg(i);
@@ -358,6 +361,7 @@ fn options() -> unit needs { native, args } {
                         if !named(word, i, "--regexp", 101) && !named(word, i, "--max-count", 109) &&
                             !named(word, i, "--after-context", 65) && !named(word, i, "--before-context", 66) &&
                             !named(word, i, "--context", 67) && !named(word, i, "--max-depth", 100) &&
+                            !named(word, i, "--max-bytes", 268) &&
                             !named(word, i, "--max-filesize", 257) && !named(word, i, "--glob", 103) &&
                             !named(word, i, "--iglob", 256) && !named(word, i, "--sort", 258) &&
                             !named(word, i, "--sortr", 259) && !named(word, i, "--ignore-file", 260) &&
@@ -407,6 +411,7 @@ fn usage() -> unit needs { stdout } {
     print("Search stdin, files or directory trees. Use -F for fixed strings.");
     print("  -F  literal   -e PATTERN   -f FILE   -i  ignore case   -s  sensitive   -S  smart");
     print("  -w  word   -x  whole line   -v  invert   -m N  limit selected records");
+    print("  --max-bytes N  search the first N bytes of each input");
     print("  -E ENCODING  auto, none, UTF-8, UTF-16LE, UTF-16BE, windows-1252 or latin1");
     print("  -U  multiline   --multiline-dotall   --no-unicode   --engine=default|auto|pcre2");
     print("  -P  enable limited extensions in the Oil matcher   -r TEXT  replace with captures");

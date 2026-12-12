@@ -281,6 +281,17 @@ def command_cases(modern):
             yield ["-j1", "--sort", "path", *mode.split(), "foo", *paths], sample
     if modern:
         yield ["foo", "-", "repo/a.txt", "-"], sample
+        for limit in (0, 1, 2, 3, 4, 9, 17):
+            for mode in ("-nb", "-c --include-zero", "-o", "-v", "--files-without-match"):
+                yield ["--max-bytes", str(limit), *mode.split(), "foo", "repo/a.txt", "repo/b.txt"], b""
+            yield [f"--max-bytes={limit}", "-n", "."], b"\xff\xfe" + "foo".encode("utf-16le")
+            yield [f"--max-bytes={limit}", "-n", "f.o"], b"\xef\xbb\xbffoo\nfoo"
+            yield [f"--max-bytes={limit}", "-Uo", r"cat\ncat"], sample
+        for limit in (4096, 4097, 262144, 262145):
+            yield ["-c", "--max-bytes", str(limit), "foo"], b"x" * (limit - 3) + b"foofoo\nfoo"
+        yield ["--max-bytes=2", "--max-bytes=4", "-C1", "cat"], sample
+        yield ["--max-bytes=3", "--files", "--sort=path", "repo"], sample
+        yield ["--max-bytes=1K", "."], sample
     for flags in ("", "--hidden", "--max-depth=1", "-d2", "-d0", "--max-filesize 10",
                   "--max-filesize 1K", "-g *.txt", "-g !b.txt", "-g*.rs", "--iglob=*.TXT",
                   "-g *.txt -g !a.txt", "--no-ignore", "-u", "-uu"):
@@ -383,6 +394,7 @@ def live(command):
     # must finish without a further read or an EOF from the producer.
     cases = [
         (["-c", "-m1", "abcd"], b"1\n"),
+        (["--max-bytes=4", "-n", "abcd"], b"1:abcd\n"),
         (["-q", "abcd"], b""),
         (["-l", "abcd"], b"<stdin>\n"),
         (["-m1", "-n", "abcd"], b"1:abcd\n"),

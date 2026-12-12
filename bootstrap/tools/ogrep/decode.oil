@@ -2,11 +2,16 @@
 // and at most three incomplete bytes. Slots 222 and 223 identify requested
 // and effective encodings. Slots 224..229 hold decoder cursors and EOF.
 fn source_read(at: u64, count: u64) -> u64 needs { native, stdin } {
-    match packed_read(at, count) {
-        ok(n) { n }
-        err(code) {
-            let failed = fault("ogrep: read failed with errno", code);
-            0
+    // Apply the raw byte budget before BOM handling or transcoding.
+    // Reaching it acts as EOF, even if a pipe is still open.
+    let left = cell(249);
+    if left == 0 { 0 } else {
+        match packed_read(at, if count < left { count } else { left }) {
+            ok(n) { set(249, wrap_sub(left, n)); n }
+            err(code) {
+                let failed = fault("ogrep: read failed with errno", code);
+                0
+            }
         }
     }
 }
@@ -134,6 +139,7 @@ fn decoded_read(at: u64, count: u64) -> u64 needs { native, stdin } {
 }
 
 fn decoded_start() -> u64 needs { native, stdin } {
+    set(249, cell(248));
     set(223, cell(222));
     set(224, 0);
     set(225, 0);
