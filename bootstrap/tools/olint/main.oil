@@ -5,6 +5,7 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
     inputs();
     parse();
     references();
+    roots();
     for i in range(cell(8)) {
         let d = decl(i);
         if get(d, 10) == 0 { inspect(d) }

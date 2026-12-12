@@ -119,6 +119,12 @@ fn rules(i: u64, flags: u64) -> unit needs { native, stdout, args } {
     };
     if (flags & 64) != 0 {
         finding(i, 64, "unused-result", "An unread result can discard an error. Match it, return it or name an intentional discard with a leading underscore.")
+    };
+    if (flags & 131072) != 0 {
+        finding(i, 131072, "unused-parameter", "This private parameter is never read. Use a leading underscore if this is intentional.")
+    };
+    if (flags & 262144) != 0 {
+        finding(i, 262144, "unused-function", "No invocation, handler or model reference to this private function was found in this executable bundle.")
     }
 }
 

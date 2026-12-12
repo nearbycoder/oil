@@ -166,6 +166,20 @@ def headers():
     check(b"fn f()->u64{let n=2;fold i in range(n)with s=(if true{1}else{2}){s}}", [], ("--strict",))
 
 
+def private():
+    strict = ("--strict",)
+    check(b"fn f(x:u64)->u64{1}", [("unused-parameter", b"x")], strict)
+    check(b"export fn f(x:u64)->u64{1}", [], strict)
+    check(b"fn f(x:u64)->u64{return_value(x)}", [], strict)
+    check(b"fn f(x:u64)->u64{let y=2;x}", [("unused-binding", b"y")], strict)
+    check(b"fn hidden()->u64{1}fn main()->unit{}", [("unused-function", b"hidden")], strict)
+    check(b"fn hidden()->u64{1}", [], strict)
+    check(b"fn h(x:u64,s:bool)->result{ok(x)}fn main()->unit{let p=defer(h,1);}", [], strict)
+    check(b"fn h(x:u64,s:bool)->result{ok(x)}fn main()->unit{let p=defer(h,1);let _r=h(3,true);}", [], strict)
+    check(b"fn step(s:u64,action:u64)->u64{s} model M{step step;}", [], strict)
+    check(b"fn h(_arg:u64)->u64{0}", [], strict)
+
+
 if __name__ == "__main__":
     folder = Path(sys.argv[1])
     COMMANDS = [[sys.argv[2]]]
@@ -181,5 +195,6 @@ if __name__ == "__main__":
     bindings()
     outcomes()
     headers()
+    private()
     fixtures(folder)
     print("Verified olint examples and source spans on", len(COMMANDS), "architectures")
