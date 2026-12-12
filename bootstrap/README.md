@@ -416,8 +416,9 @@ through a power loss. See the [notes store](examples/notes/storage.oil).
 
 ## Local streams and time
 
-Both Linux targets support one blocking stream and one independent listener
-per process. Choose a Unix-domain socket or an IPv4 loopback listener. These functions return `result`.
+Both Linux targets support one blocking stream, one nonblocking accepted
+stream and one listener per process. Choose a Unix-domain socket or an IPv4
+loopback listener. These functions return `result`.
 Match `ok(value)` or `err(errno)` with positive Linux error numbers. The
 pathname has type `bytes` and the other arguments and payloads are `u64`.
 
@@ -427,6 +428,7 @@ pathname has type `bytes` and the other arguments and payloads are `u64`.
 | `loopback_port(listener)` | `network, local` | Assigned TCP port, in host order |
 | `local_listen(path)` | `local` | New listener handle for a private pathname of 1–107 bytes |
 | `local_accept(listener)` | `local` | Block for a connection and return its stream handle |
+| `local_try_accept(listener)` | `local` | Return a nonblocking stream handle or `err(11)` when no connection is queued |
 | `local_connect(path)` | `local` | Fresh nonzero handle for a pathname of 1–107 bytes |
 | `local_read(handle, start, count)` | `local, native` | Bytes read, or zero at EOF. Each received byte replaces one cell. |
 | `local_write(handle, start, count)` | `local, native` | Bytes sent from the low byte of each cell, including zeros |
@@ -444,10 +446,21 @@ a disconnected peer can return `err(32)` without terminating the process.
 Use [polling](https://man7.org/linux/man-pages/man2/poll.2.html) with a timeout
 of 0–60,000 ms, then read to distinguish input, EOF and errors. The timeout
 applies only to the wait. Invalid ranges or timeouts return `err(22)`.
-Stale handles return `err(9)` even after reconnecting. A second simultaneous
-connection returns `err(16)`. The client supplies any protocol and authentication.
+Stale handles return `err(9)` even after reconnecting. The client supplies
+any protocol and authentication.
 
-Both listener types use the same `local_wait`, `local_accept`, stream I/O and
+`local_connect` and `local_accept` share the blocking slot. Use
+`local_try_accept(listener: u64) -> result needs { local }` for a second
+client while a display connection is open. A request for an occupied slot
+returns `err(16)`. Each call sets the private listener's mode before
+[accepting](https://man7.org/linux/man-pages/man2/accept.2.html).
+The accepted streams keep their own modes. Closing a listener leaves
+the streams usable. For the nonblocking handle, `local_read` and
+`local_write` return `err(11)` when they would block. Keep the unsent
+suffix and retry on a later event loop turn. `ok(0)` on a read means EOF.
+`local_wait` tests readability, including EOF, even on a nonblocking stream.
+
+Both listener types use the same `local_wait`, both accept calls, stream I/O and
 `local_close` operations. Only one listener can be active at a time. A TCP
 listener accepts requests from other processes on the local machine.
 It never creates or removes a socket file. The runtime has no TCP client.
@@ -455,7 +468,7 @@ It never creates or removes a socket file. The runtime has no TCP client.
 For Unix sockets use a private directory that other processes cannot modify. Binding
 creates a socket with mode 0600, restores the process umask, and refuses
 an occupied name. `local_wait` also works on the listener. Close each
-accepted stream before the next accept. Explicitly close the listener
+accepted stream before reusing its slot. Explicitly close the listener
 to remove its socket path. Close checks the pinned device and inode,
 leaving a detected replacement alone and returning `err(116)`. The
 identity check and removal use separate kernel calls, so the directory
@@ -465,7 +478,8 @@ generations once listening has been requested.
 
 Run `python3 bootstrap/tests/local/listener.py` for an
 [Oil server](tests/local/server.oil) exchanging binary data with a local
-peer, including repeated open/close and path replacement checks.
+peer, including simultaneous streams, write backpressure, 48 reconnects
+and path replacement checks.
 
 Run `python3 bootstrap/tests/local/verify.py` from the project root for an
 [Oil client](tests/local/client.oil) and an isolated test peer in a temporary

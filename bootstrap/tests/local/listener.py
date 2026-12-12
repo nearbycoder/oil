@@ -22,7 +22,12 @@ def exchange(command, folder):
     path = folder / ("s" * (106 - len(os.fsencode(folder))))
     occupied = folder / "existing"
     occupied.write_bytes(b"must survive")
-    proc = subprocess.Popen([*command, path, "t" * 108, occupied], preexec_fn=limit,
+    display_path = folder / "display"
+    display_server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    display_server.bind(str(display_path))
+    display_server.listen()
+    display_server.settimeout(5)
+    proc = subprocess.Popen([*command, path, "t" * 108, occupied, display_path], preexec_fn=limit,
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
     def line(expected):
@@ -33,6 +38,24 @@ def exchange(command, folder):
             assert value == expected, (value, proc.stderr.read() if not value else "")
 
     try:
+        line(b"attached\n")
+        with display_server.accept()[0] as display:
+            display.settimeout(5)
+            for index in range(48):
+                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as peer:
+                    peer.settimeout(5)
+                    peer.connect(str(path))
+                    assert display.recv(1) == b"\xff"
+                    byte = bytes([index])
+                    peer.sendall(byte)
+                    if index == 0:
+                        assert display.recv(1) == byte
+                    assert peer.recv(1) == byte
+                    peer.shutdown(socket.SHUT_WR)
+                    while chunk := peer.recv(65536):
+                        assert index == 0 and not any(chunk)
+            display.sendall(b"{")
+            assert display.recv(1) == b""
         line(b"ready\n")
         info = path.lstat()
         assert stat.S_ISSOCK(info.st_mode) and stat.S_IMODE(info.st_mode) == 0o600, info
@@ -53,6 +76,8 @@ def exchange(command, folder):
         assert path.read_bytes() == b"new occupant"
         path.unlink()
     finally:
+        display_server.close()
+        display_path.unlink()
         if proc.poll() is None:
             proc.kill()
         proc.communicate()
@@ -68,7 +93,8 @@ def verify():
         folder = Path(tmp)
         for arch, runner in runners.items():
             compiler = [*runner, ROOT / "seeds" / f"oil-linux-{arch}"]
-            checks = [("native", 'local_listen("x")'), ("native", "local_accept(0)")]
+            checks = [("native", 'local_listen("x")'), ("native", "local_accept(0)"),
+                      ("native", "local_try_accept(0)")]
             for effect in ("network", "local"):
                 checks.extend((effect, expr) for expr in ("loopback_listen(0)", "loopback_port(0)"))
             for effect, expression in checks:
@@ -83,7 +109,7 @@ def verify():
                 assert images.setdefault(target, output.read_bytes()) == output.read_bytes()
                 if arch == target:
                     exchange([*runner, output], folder)
-            print(f"Verified listener ownership, stale handles and binary exchanges on linux-{arch}")
+            print(f"Verified concurrent streams, backpressure, stale handles and listener ownership on linux-{arch}")
 
 
 if __name__ == "__main__":

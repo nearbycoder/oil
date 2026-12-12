@@ -28,6 +28,60 @@ fn assert_equal(a: u64, b: u64) -> unit needs { native } {
     }
 }
 
+// Keep a blocking outbound stream alive while accepting an inspector client.
+fn concurrent(h: u64, display_path: bytes) -> unit needs { local, native, stdout } {
+    let display = expect_value(local_connect(display_path));
+    expect_error(local_accept(h), 16);
+    expect_error(local_try_accept(h), 11);
+    print("attached");
+    for i in range(48) {
+        assert_equal(expect_value(local_wait(h, 4000)), 1);
+        let peer = expect_value(local_try_accept(h));
+        expect_error(local_try_accept(h), 16);
+        expect_error(local_try_accept(peer), 9);
+        expect_error(local_close(peer | 17179869184), 9);
+        expect_error(local_read(peer, 4194304, 1), 22);
+        expect_error(local_write(peer, 0, 4097), 22);
+        expect_error(local_wait(peer, 60001), 22);
+        if i > 0 {
+            expect_error(local_read(cell(1), 0, 1), 9);
+            expect_error(local_close(cell(1)), 9)
+        };
+        let saved = put_cell(1, peer);
+        assert_equal(expect_value(local_wait(peer, 0)), 0);
+        let mark = put_cell(0, 255);
+        expect_error(local_read(peer, 0, 1), 11);
+        assert_equal(cell(0), 255);
+        assert_equal(expect_value(local_write(display, 0, 1)), 1);
+        assert_equal(expect_value(local_wait(peer, 4000)), 1);
+        assert_equal(expect_value(local_read(peer, 0, 1)), 1);
+        assert_equal(cell(0), i);
+        assert_equal(expect_value(local_write(peer, 0, 1)), 1);
+        if i == 0 {
+            // No one drains the socket until a second display event arrives.
+            let blocked = fold k in range(4096) with full = false {
+                if full { true } else {
+                    match local_write(peer, 10, 4096) {
+                        ok(n) { false }
+                        err(code) { assert_equal(code, 11); true }
+                    }
+                }
+            };
+            if !blocked { let ignored = fault("no backpressure", 0); };
+            assert_equal(expect_value(local_write(display, 0, 1)), 1)
+        };
+        assert_equal(expect_value(local_wait(peer, 4000)), 1);
+        assert_equal(expect_value(local_read(peer, 0, 1)), 0);
+        assert_equal(expect_value(local_close(peer)), 0);
+        expect_error(local_wait(peer, 0), 9);
+        expect_error(local_write(peer, 0, 1), 9)
+    };
+    assert_equal(expect_value(local_read(display, 0, 1)), 1);
+    assert_equal(cell(0), 123);
+    assert_equal(expect_value(local_close(display)), 0);
+    expect_error(local_try_accept(h), 11)
+}
+
 fn main() -> unit needs { args, native, local, stdin, stdout, network, stderr, fs, clock, env } {
     let path = arg(0);
     expect_error(loopback_listen(65536), 22);
@@ -35,6 +89,7 @@ fn main() -> unit needs { args, native, local, stdin, stdout, network, stderr, f
     expect_error(loopback_port(0), 9);
     for i in range(96) {
         let server = expect_value(loopback_listen(0));
+        expect_error(local_try_accept(server), 11);
         let port = expect_value(loopback_port(server));
         if port == 0 || port > 65535 { let ignored = fault("invalid port", port); };
         expect_error(local_listen(path), 16);
@@ -48,6 +103,7 @@ fn main() -> unit needs { args, native, local, stdin, stdout, network, stderr, f
     expect_error(local_listen(arg(1)), 36);
     expect_error(local_listen(arg(2)), 98);
     expect_error(local_accept(1), 9);
+    expect_error(local_try_accept(1), 9);
     for i in range(96) {
         let h = expect_value(local_listen(path));
         expect_error(local_listen(path), 16);
@@ -58,13 +114,15 @@ fn main() -> unit needs { args, native, local, stdin, stdout, network, stderr, f
     };
     let h = expect_value(local_listen(path));
     expect_error(local_accept(wrap_sub(h, 1)), 9);
+    expect_error(local_try_accept(wrap_sub(h, 1)), 9);
+    concurrent(h, arg(3));
     expect_error(local_read(h, 0, 1), 9);
     expect_error(local_write(h, 0, 1), 9);
     expect_error(local_wait(h, 60001), 22);
     assert_equal(expect_value(local_wait(h, 0)), 0);
     print("ready");
     for i in range(2) {
-        assert_equal(expect_value(local_wait(h, 4000)), 1);
+        if i > 0 { assert_equal(expect_value(local_wait(h, 4000)), 1) };
         let client = expect_value(local_accept(h));
         expect_error(local_accept(h), 16);
         assert_equal(expect_value(local_read(client, 0, 1)), 1);
@@ -73,6 +131,7 @@ fn main() -> unit needs { args, native, local, stdin, stdout, network, stderr, f
         expect_error(local_close(client), 9)
     };
     assert_equal(expect_value(local_close(h)), 0);
+    expect_error(local_try_accept(h), 9);
     expect_error(local_wait(h, 0), 9);
     let next = expect_value(local_listen(path));
     print("replace");
