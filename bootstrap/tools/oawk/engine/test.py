@@ -291,6 +291,24 @@ def patterns(rng):
     yield ["--csv", '{n=split($0,a);print NF,n,$1;for(i=1;i<=n;i++)print i,a[i],$i}'], source.getvalue().encode()
 
 
+def anchored_patterns():
+    data = rows(["INFO west 13 timeout", "ERROR west 7 retry", "WARN east 4 drop",
+                 "INFO west 2 ^ERROR", "error east 3 timeout", "ERROR east 5",
+                 "INFO west 11 " + "x" * 4096 + " ERROR", ""])
+    for script in [
+        '/^ERROR / {s+=$3} END {print s}',
+        '$1 ~ /^(ERROR|WARN)$/ {s[$2]+=$3} END {print s["west"],s["east"]}',
+        'BEGIN{IGNORECASE=1} {print match($0,/^(error|warn) ([a-z]+)/,m),m[1],m[2]}',
+        # The unanchored branch can match well after byte zero.
+        '/^ERROR|timeout/ {print NR,$3}',
+        r'/\^ERROR/ {print NR,$2}',
+        '{p=(NR%2 ? "^ERROR" : " ERROR");print match($0,p),RLENGTH}',
+        '{print gsub(/^E|OR/,"X",$1),$1}',
+        '{print gsub(/^./,"_",$1),$1}',
+    ]:
+        yield [script], data
+
+
 def formatting(rng):
     for body in [
         r'printf "[%*.*f] %s %3c\n",-8,2,123.456,"test",65',
@@ -360,7 +378,7 @@ def check(command):
     count = 0
     for args, data in itertools.chain(
         expressions(rng), edited_fields(), types(), numbers(rng), composite_keys(), nested_arrays(), flow(),
-        switches(), ignorecase(), patsplit(), fpat(), fieldwidths(), patterns(rng),
+        switches(), ignorecase(), patsplit(), fpat(), fieldwidths(), patterns(rng), anchored_patterns(),
         formatting(rng), numbered_formats(), sorting(rng),
     ):
         compare(args, data, (0, 9))

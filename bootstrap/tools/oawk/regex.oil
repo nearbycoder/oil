@@ -784,8 +784,13 @@ fn ar_search(first: u64, length: u64, offset: u64) -> unit needs { native } {
     ar_put(3410022, 0);
     ar_put(3410023, 3490000);
     let stride = cell(3410009);
+    // An entry jump directly to a begin assertion permits a new match
+    // only at byte zero. A top-level alternative such as ^ERR|timeout
+    // redirects the entry jump, so later starts remain available there.
+    let last_start = if cell(3411001) == 2 && cell(3411002) == 4 { 0 } else { length };
     ar_put(3410030, if offset == 0 { 256 } else { cell(wrap_sub(wrap_add(first, offset), 1)) });
-    while cell(3410020) <= length && (cell(3410100) == ar_none() || cell(3410022) != 0) {
+    while cell(3410020) <= length && (cell(3410022) != 0 ||
+        (cell(3410020) <= last_start && cell(3410100) == ar_none())) {
         let pos = cell(3410020);
         let c = if pos == length { 256 } else { cell(wrap_add(first, pos)) };
         ar_inc(3410010);
@@ -795,7 +800,7 @@ fn ar_search(first: u64, length: u64, offset: u64) -> unit needs { native } {
             ar_copy(3540000, wrap_add(current, wrap_mul(i, stride)), stride);
             ar_closure(c, pos, length)
         };
-        if cell(3410100) == ar_none() {
+        if pos <= last_start && cell(3410100) == ar_none() {
             ar_put(3540000, 3411000);
             ar_put(3540001, pos);
             for i in range(wrap_sub(stride, 2)) { ar_put(wrap_add(3540002, i), ar_none()) };

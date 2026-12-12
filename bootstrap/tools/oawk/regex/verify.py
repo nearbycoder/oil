@@ -109,6 +109,8 @@ def streaming(command):
         ("abc", "[a-z]+", 1), ("abc!", "[a-z]+", 0), ("!", "[a-z]+", 0),
         (",", "[, ]", 0), (",", "[, ]+", 1), ("xy", ".+", 1),
         ("", "[a-z]+", 0), ("a", "a{1,}", 1), ("x", "[x]", 0),
+        ("ER", "^ERROR", 1), ("xER", "^ERROR", 0), ("ERROR", "^ERROR", 0),
+        ("ERROR", "^(ERR|ERROR)$", 1), ("xER", "^WARN|ERROR", 1),
     ]
     args = [x for text, pattern, _ in table for x in (text, pattern, "0", "0")]
     lines = run(*command, *args).splitlines()

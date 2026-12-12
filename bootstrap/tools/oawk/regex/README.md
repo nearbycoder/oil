@@ -61,6 +61,10 @@ AWK expression `\b` denotes a backspace and `\y` denotes a word boundary.
 Literals use a cached Knuth–Morris–Pratt prefix table. A single byte,
 wildcard or character class with an optional `+` loop scans directly.
 Other expressions use a Thompson machine with an explicit stack.
+If the entry jump leads directly to a beginning-of-input assertion, the
+machine starts a search only at byte zero and stops once the last active
+path ends. This covers `^(ERROR|WARN)`. A pattern such as `^ERROR|timeout`
+can still match the second alternative anywhere in the subject.
 An instruction can expand once at a given input position, except that
 shortest-match alternatives can share an accepting instruction. Nullable
 loops therefore terminate without recursively calling the matcher.
