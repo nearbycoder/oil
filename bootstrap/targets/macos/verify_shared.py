@@ -15,8 +15,8 @@ def branch(start, end, link=False):
 def route_io(image, end, mode):
     # Model Darwin read and write with their Linux counterparts. Preserve
     # the main function's link register by using branches, never BL.
-    stub = 160
-    for site in range(768, end, 4):
+    stub = 256
+    for site in range(1024, end, 4):
         if struct.unpack_from("<I", image, site)[0] != 0xD4001001:
             continue
         struct.pack_into("<I", image, site, branch(site, stub))
@@ -33,7 +33,7 @@ def route_io(image, end, mode):
             words += [0x9100F208, 0xD4000001, 0xF100001F, 0x5400006B,
                       0xAB1F03FF, 0x14000003, 0xCB0003E0, 0xEB00001F]
         words.append(branch(stub + len(words) * 4, site + 4))
-        if stub + len(words) * 4 > 768:
+        if stub + len(words) * 4 > 1024:
             raise ValueError("test stub space exhausted")
         struct.pack_into(f"<{len(words)}I", image, stub, *words)
         stub += len(words) * 4
@@ -43,12 +43,14 @@ def execute(tmp, runner, image, args=(), data=b"", mode="normal"):
     # Run the exact entry code with the Darwin main(argc, argv) calling
     # convention inside a disposable Linux ARM64 executable.
     end, constants = verify_image(image)
-    base, entry, function = 0x400000, 128, 768
+    base, entry, function = 0x400000, 192, 1024
     test = bytearray(end + len(constants))
     test[function:] = image[function:len(test)]
     struct.pack_into("<16sHHIQQQIHHHHHH", test, 0, b"\x7fELF\x02\x01\x01", 2, 183,
-                     1, base + entry, 64, 0, 0, 64, 56, 1, 0, 0, 0)
-    struct.pack_into("<IIQQQQQQ", test, 64, 1, 5, 0, base, base, len(test), len(test), 65536)
+                     1, base + entry, 64, 0, 0, 64, 56, 2, 0, 0, 0)
+    struct.pack_into("<IIQQQQQQ", test, 64, 1, 5, 0, base, base, len(test), len(test), 16384)
+    workspace = base + (len(test) + 16383) // 16384 * 16384
+    struct.pack_into("<IIQQQQQQ", test, 120, 1, 6, 0, workspace, workspace, 0, 0x2804000, 16384)
     struct.pack_into("<6I", test, entry, 0xF94003E0, 0x910023E1, 0xD2800011,
                      branch(entry + 12, function, True), 0xD2800BA8, 0xD4000001)
     route_io(test, end, mode)
@@ -111,6 +113,13 @@ def verify(tmp, arch, runner):
          b'write("a\\tb\\rc\\n\\\\\\\""); // mid-body\nprint("//");process_exit(17)}',
          17, (), b'a\tb\rc\n\\"//\n'),
         ('fn main()->unit needs{stdout}{print("Oil 💧")}'.encode(), 0, (), "Oil 💧\n".encode()),
+        (b'fn main()->unit needs{native,stdout}{print(cell(0));print(cell(4194303));'
+         b'let n=put_cell(4194303,18446744073709551615);print(n);print(cell(4194303))}',
+         0, (), b"0\n0\n18446744073709551615\n18446744073709551615\n"),
+        (b'fn main()->unit needs{native}{while cell(0)<43{let a=put_cell(0,wrap_add(cell(0),1));};'
+         b'process_exit(cell(0))}', 43),
+        (b'fn main()->unit needs{native}{let v=cell(4194304);}', 2),
+        (b'fn main()->unit needs{native}{let v=put_cell(18446744073709551615,9);}', 2),
     ]
     for size in (15536, 15537, 65535):
         cases.append((b'fn main()->unit needs{stdout}{write("' + b'a' * size + b'")}',
@@ -135,7 +144,7 @@ def verify(tmp, arch, runner):
         if pool:
             expect(pool[-1], 0)
             references = []
-            for site in range(768, start, 4):
+            for site in range(1024, start, 4):
                 word, = struct.unpack_from("<I", image, site)
                 if (word & 0x9F00001F) == 0x10000000:
                     delta = ((word >> 29) & 3) | (((word >> 5) & 0x7FFFF) << 2)
@@ -166,6 +175,8 @@ def verify(tmp, arch, runner):
         b'fn main()->unit needs{stdout}{print("',
         b'fn main()->unit needs{stdout}{print("\\x00")}',
         b'fn main()->unit needs{stdout}{print("\0")}',
+        b'fn main()->unit{let x=cell(0);}',
+        b'fn main()->unit{let x=put_cell(0,1);}',
         b'fn main()->unit{write("no")}',
         b'fn main()->unit needs{stdin}{let b=read_byte();}',
         b'fn main()->unit needs{native}{let b=read_byte();}',

@@ -44,6 +44,7 @@ conditionals share the bootstrap language rules.
 | `emit_byte` | `native, stdout` |
 | `read_byte` with EOF sentinel 256 | `native, stdin` |
 | `argc`, `arg` excluding the executable name | `args` |
+| `cell`, `put_cell` with indices 0 through 4,194,303 | `native` |
 | `process_exit` with the low eight bits of the status | `native` |
 | `is_arm64`, `len`, `equal`, `byte_or`, wrapping and saturating arithmetic, zero counts | None |
 
@@ -57,7 +58,7 @@ errors fail compilation before creating the destination.
 
 [The writer](image.oil) emits an ARM64 position-independent executable
 with a macOS 11 minimum version, 16 KiB text alignment, a guard region,
-read-execute text and read-only link-edit data. The entry point uses
+read-execute text, zero-filled writable workspace and read-only link-edit data. The entry point uses
 Darwin's ARM64 read and write traps, handles short writes and retries
 interrupted calls. Other byte I/O failures return 2. The OS supplies standard process
 startup through dyld and libSystem. The image imports no functions.

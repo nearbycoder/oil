@@ -4,6 +4,8 @@
 fn darwin_entry() -> unit needs { native, args, stdout } {
     code("fd7bbfa9fd030091fb73bfa9f96bbfa9f763bfa9");
     code("fc030091fb0301aa1a0400715a239f1a"); // x28 = sp, x27 = argv, w26 = max(argc - 1, 0)
+    set(54, pc());
+    word(0); // ADR x24, __bss
     set(15, branch(true));
     code("000080d2"); // fallthrough status 0
     set(52, pc());
@@ -61,9 +63,21 @@ fn darwin_read_byte() -> unit needs { native, args, stdout } {
     jump(cell(44), false)
 }
 
+// x24 points at the zero-initialized workspace. Check the full u64
+// index before scaling by eight, including when indexing the last cell.
+fn darwin_cells() -> unit needs { native, args, stdout } {
+    let reader = builtin_type("cell", 1, 1, 1, pc());
+    code("e00340f90208a0d21f0002eb62000054007b60f8c0035fd6");
+    jump(cell(44), false);
+    let writer = builtin_type("put_cell", 11, 1, 1, pc());
+    code("e10b40f9e00340f90208a0d23f0002eb62000054007b21f8c0035fd6");
+    jump(cell(44), false)
+}
+
 fn darwin_runtime() -> unit needs { native, args, stdout } {
     darwin_entry();
     darwin_write();
+    darwin_cells();
     darwin_read_byte();
     darwin_number("write1", false);
     darwin_number("print1", true);

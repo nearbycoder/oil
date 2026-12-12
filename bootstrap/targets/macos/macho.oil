@@ -2,8 +2,11 @@
 // emitter are finished with the source buffer. Build a flat signed image.
 fn darwin_image() -> unit needs { native, args, stdout } {
     resolve_literals();
-    for i in range(sub(pc(), 768) / 4) {
-        let start = add(768, mul(i, 4));
+    // Load the start of __DATA into x24. Both addresses are word-aligned.
+    let page = mul(add(add(pc(), cell(50)), 16383) / 16384, 16384);
+    patch(cell(54), 268435480 | mul(sub(page, cell(54)) / 4, 32));
+    for i in range(sub(pc(), 1024) / 4) {
+        let start = add(1024, mul(i, 4));
         let pair = getn(3000000, start / 8);
         let instruction = if start % 8 == 0 { pair } else { pair / 4294967296 };
         let out = add(200000, start);
@@ -15,14 +18,14 @@ fn darwin_image() -> unit needs { native, args, stdout } {
     for i in range(cell(50)) {
         put(add(200000, pc()), i, getn(3131072, i))
     };
-    image(sub(pc(), 768), cell(50))
+    image(sub(pc(), 1024), cell(50))
 }
 
 fn darwin_compile() -> unit needs { native, args, stdout } {
     set(2, 1);
     set(32, 1);
     for i in range(7) { put(33, i, mul(getn(32, i), 256)) };
-    set(1, 768);
+    set(1, 1024);
     darwin_runtime();
     set(29, cell(6));
     lex();

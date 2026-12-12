@@ -44,7 +44,7 @@ def verify_tampering(data):
     # independently of the structural assertions in verify_image.
     text_size = 16384
     signature = text_size + 112
-    for index in (0, 767, 768, 848, 4095, 4096, 8192, 12288, signature - 1,
+    for index in (0, 1023, 1024, 1104, 4095, 4096, 8192, 12288, signature - 1,
                   signature, signature + 112, len(data) - 1):
         damaged = bytearray(data)
         damaged[index] ^= 1
@@ -64,32 +64,38 @@ def verify_image(data):
     size = read("Q", 32 + 72 + 72 + 40)[0]
     if size < 80 or size % 4:
         raise ValueError("invalid entry length")
-    constant_start = 768 + size
+    constant_start = 1024 + size
     length = read("Q", 32 + 72 + 72 + 80 + 40)[0]
     payload = data[constant_start:constant_start + length]
     expect(len(payload), length)
     text_size = (constant_start + len(payload) + 16383) // 16384 * 16384
     link_size = len(data) - text_size
-    expect(read("8I", 0), (0xFEEDFACF, 0x0100000C, 0, 2, 11, 680, 0x200085, 0))
+    expect(read("8I", 0), (0xFEEDFACF, 0x0100000C, 0, 2, 12, 832, 0x200085, 0))
     offsets = []
     cursor = 32
-    for command, cmdsize in [(25, 72), (25, 232), (25, 72), (0x80000022, 48), (2, 24),
+    for command, cmdsize in [(25, 72), (25, 232), (25, 152), (25, 72), (0x80000022, 48), (2, 24),
                           (11, 80), (14, 32), (50, 24), (0x80000028, 24), (12, 56),
                           (29, 16)]:
         expect(read("II", cursor), (command, cmdsize))
         offsets.append(cursor + 8)
         cursor += cmdsize
-    expect(cursor, 32 + 680)
-    expect(data[cursor:768], bytes(768 - cursor))
+    expect(cursor, 32 + 832)
+    expect(data[cursor:1024], bytes(1024 - cursor))
+    data_segment = offsets.pop(2)
+    expect(read("16s4Q4I", data_segment),
+           (b"__DATA".ljust(16, b"\0"), base + text_size, 0x2804000, text_size, 0, 3, 3, 1, 0))
+    expect(read("16s16s2Q8I", data_segment + 64),
+           (b"__bss".ljust(16, b"\0"), b"__DATA".ljust(16, b"\0"),
+            base + text_size, 0x2800008, 0, 3, 0, 0, 1, 0, 0, 0))
     for i, segment in enumerate([
         (b"__PAGEZERO", 0, base, 0, 0, 0, 0, 0, 0),
         (b"__TEXT", base, text_size, 0, text_size, 5, 5, 2, 0),
-        (b"__LINKEDIT", base + text_size, link_size, text_size, link_size, 1, 1, 0, 0),
+        (b"__LINKEDIT", base + text_size + 0x2804000, link_size, text_size, link_size, 1, 1, 0, 0),
     ]):
         name, *fields = read("16s4Q4I", offsets[i])
         expect((name.rstrip(b"\0"), *fields), segment)
     for i, (name, offset, expected_size, align, attrs) in enumerate([
-        (b"__text", 768, size, 2, 0x80000400),
+        (b"__text", 1024, size, 2, 0x80000400),
         (b"__const", constant_start, len(payload), 0, 0),
     ]):
         title, parent, *fields = read("16s16s2Q8I", offsets[1] + 64 + i * 80)
@@ -100,7 +106,7 @@ def verify_image(data):
     expect(read("18I", offsets[5]), (0, 0, 0, 2, 2) + (0,) * 13)
     expect(read("I20s", offsets[6]), (12, b"/usr/lib/dyld".ljust(20, b"\0")))
     expect(read("4I", offsets[7]), (1, 11 << 16, 11 << 16, 0))
-    expect(read("QQ", offsets[8]), (768, 0))
+    expect(read("QQ", offsets[8]), (1024, 0))
     expect(read("4I32s", offsets[9]),
            (24, 0, 65536, 65536, b"/usr/lib/libSystem.B.dylib".ljust(32, b"\0")))
     signature, length = read("II", offsets[10])
@@ -109,9 +115,9 @@ def verify_image(data):
     expect(trie[:7], bytes([0, 1, ord("_"), 0, 5, 0, 2]))
     expect(trie[7:12], b"main\0")
     expect(trie[13:32], b"_mh_execute_header\0")
-    expect(trie[trie[12]:trie[12] + 5], bytes([3, 0, 0x80, 6, 0]))
+    expect(trie[trie[12]:trie[12] + 5], bytes([3, 0, 0x80, 8, 0]))
     expect(trie[trie[32]:trie[32] + 4], bytes([2, 0, 0, 0]))
-    expect(read("IBBHQ", text_size + 48), (2, 15, 1, 0, base + 768))
+    expect(read("IBBHQ", text_size + 48), (2, 15, 1, 0, base + 1024))
     expect(read("IBBHQ", text_size + 64), (8, 15, 1, 16, base))
     expect(data[text_size + 80:signature],
            b" \0_main\0__mh_execute_header".ljust(32, b"\0"))
