@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 
 command = sys.argv[1:]
 os.environ["LC_ALL"] = "C"
+os.environ.pop("POSIXLY_CORRECT", None)
 checks = 0
 
 
@@ -33,6 +34,12 @@ for data in (b"", b"\n", b"one", b"a\nb\n\n", b"\n\n\n", b"\0\r\n\xff\nlast",
     compare(["-s"], data)
     compare(["--serial", "-", "-"], data)
 compare(["-X"])
+for args in (["-s", "-d,"], ["-sd", ":."], ["-sssd|"], ["--serial", "--delimiters", ""],
+             ["-d", "abc", "-s", "--delimiters=--"], ["-s", "--delimiters="],
+             ["-s", "-d", "-d"], ["-s", "-d", "é"], ["-d"], ["--delimiters"]):
+    compare(args, b"a\n\nb\nc\nd\ne\nf\n")
+for delim in ("", ",", "ab", "!?|", "\n", "123456"):
+    compare(["-", "-", "--delimiters=" + delim, "-", "-"], b"a\nb\nc\nd\ne\nf\ng")
 
 with TemporaryDirectory() as tmp:
     root = Path(tmp)
@@ -46,6 +53,8 @@ with TemporaryDirectory() as tmp:
         compare(args, b"a\nb\nc\n", root)
         compare(["-s", *args], b"a\nb\nc\n", root)
     compare(["left", "--serial", "missing", "right", "-", "-", "missing"], b"stdin", root)
+    for args in (["-d", ",:"], ["--delimiters="], ["-sd|:"], ["-s", "--delimiters", ".;"]):
+        compare([*args, "empty", "left", "right", "-", "empty", "right"], b"p\nq\nr", root)
     (root / "full").write_bytes(b"x" * 4_000_000)
     compare(["full", "empty"], cwd=root)
     compare(["-s", "full", "left"], cwd=root)

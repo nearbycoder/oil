@@ -2,8 +2,11 @@
 // Slots 2..6 hold the stdin cursor, end, EOF flag, stdout fill level and
 // current record completion flag. Slot 7 tracks named input bytes.
 // Slots 8..10 hold serial mode, final status and the serial field flag.
+// Slots 11..16 hold the next argument, grouped option cursor, delimiter
+// argument + 1, argument prefix length, list length and delimiter index.
 // Starting at cell 64, each of 4096 operands has three slots for
 // argument index + 1 (0 for stdin), packed cursor and exclusive end.
+// Packed bytes [131072,139264) hold the delimiter list.
 // Packed bytes [262144,327680) and [327680,393216) buffer stdin and stdout.
 // Cells [194304,4194304) hold regular files, packed in place after reads.
 fn op_set(slot: u64, value: u64) -> unit needs { native } {
@@ -17,34 +20,92 @@ fn op_stop(message: bytes) -> unit needs { native, stderr } {
 
 fn op_column(i: u64) -> u64 { wrap_add(64, wrap_mul(i, 3)) }
 
-fn op_option(s: bytes) -> unit needs { native, stderr, stdout } {
+fn op_list(text: bytes, first: u64) -> unit needs { native, stderr } {
+    let size = wrap_sub(len(text), first);
+    if size > 8192 { op_stop("opaste: delimiter list exceeds 8192 bytes\n") };
+    if size == 0 {
+        let empty = packed_set(131072, 0);
+        op_set(15, 1)
+    } else {
+        for i in range(size) {
+            let saved = packed_set(wrap_add(131072, i), byte_or(text, wrap_add(first, i), 0));
+        };
+        op_set(15, size)
+    }
+}
+
+fn op_next_list() -> unit needs { args, native, stderr } {
+    if cell(11) >= argc() { op_stop("opaste: missing delimiter list\n") };
+    op_set(11, wrap_add(cell(11), 1));
+    op_set(13, cell(11));
+    op_set(14, 0)
+}
+
+fn op_short(s: bytes) -> unit needs { args, native, stderr } {
+    let n = len(s);
+    op_set(12, 1);
+    while cell(12) < n {
+        let c = byte_or(s, cell(12), 0);
+        op_set(12, wrap_add(cell(12), 1));
+        if c == 100 {
+            // -d consumes the entire remainder, including any leading dash.
+            if cell(12) < n {
+                op_set(13, cell(11));
+                op_set(14, cell(12));
+                op_set(12, n)
+            } else { op_next_list() }
+        } else {
+            if c == 115 { op_set(8, 1) } else { op_stop("opaste: unknown option\n") }
+        }
+    }
+}
+
+fn op_prefix(s: bytes, prefix: bytes) -> bool {
+    fold i in range(len(prefix)) with same = true {
+        same && byte_or(s, i, 256) == byte_or(prefix, i, 0)
+    }
+}
+
+fn op_option(s: bytes) -> unit needs { args, native, stderr, stdout } {
     if equal(s, "--help") {
-        print("Usage: opaste [-s] [--] [FILE ...]");
+        print("Usage: opaste [-s] [-d LIST] [--] [FILE ...]");
         print("Paste corresponding lines in columns. Use - for stdin.");
-        print("  -s, --serial  paste each input into a single row");
+        print("  -s, --serial           paste each input into a single row");
+        print("  -d, --delimiters=LIST  cycle through LIST instead of tabs");
         process_exit(0)
     };
-    if equal(s, "-s") || equal(s, "--serial") {
+    if equal(s, "--serial") {
         op_set(8, 1)
     } else {
-        op_stop("opaste: unknown option\n")
+        if equal(s, "--delimiters") {
+            op_next_list()
+        } else {
+            if op_prefix(s, "--delimiters=") {
+                op_set(13, cell(11));
+                op_set(14, len("--delimiters="))
+            } else { op_short(s) }
+        }
     }
 }
 
 fn op_options() -> unit needs { args, native, stderr, stdout } {
-    for i in range(argc()) {
-        let s = arg(i);
+    while cell(11) < argc() {
+        let s = arg(cell(11));
+        op_set(11, wrap_add(cell(11), 1));
         if cell(0) == 0 && len(s) > 1 && byte_or(s, 0, 0) == 45 {
             if equal(s, "--") { op_set(0, 1) } else { op_option(s) }
         } else {
             if cell(1) == 4096 { op_stop("opaste: more than 4096 inputs\n") };
             if !equal(s, "-") {
-                op_set(op_column(cell(1)), wrap_add(i, 1))
+                op_set(op_column(cell(1)), cell(11))
             };
             op_set(1, wrap_add(cell(1), 1))
         }
     };
-    if cell(1) == 0 { op_set(1, 1) }
+    if cell(1) == 0 { op_set(1, 1) };
+    if cell(13) == 0 {
+        op_list("\t", 0)
+    } else { op_list(arg(wrap_sub(cell(13), 1)), cell(14)) }
 }
 
 // Each file_read uses one cell per byte. Forward packing only overwrites
@@ -98,6 +159,13 @@ fn op_byte(c: u64) -> unit needs { native, stdout } {
     let saved = packed_set(wrap_add(327680, cell(5)), c);
     op_set(5, wrap_add(cell(5), 1));
     if cell(5) == 65536 { op_flush() }
+}
+
+fn op_separator() -> unit needs { native, stdout } {
+    let c = packed_get(wrap_add(131072, cell(16)));
+    if c != 0 { op_byte(c) };
+    let next = wrap_add(cell(16), 1);
+    op_set(16, if next == cell(15) { 0 } else { next })
 }
 
 fn op_span(start: u64, n: u64) -> unit needs { native, stdout } {
@@ -166,7 +234,7 @@ fn op_record(slot: u64) -> unit needs { native, stdin, stdout } {
     }
 }
 
-// Empty fields still need tabs, but don't start a row at collective EOF.
+// Empty fields still need separators, but don't start a row at collective EOF.
 fn op_more_rows() -> bool needs { native, stdin, stdout } {
     fold i in range(cell(1)) with found = false {
         found || op_ready(op_column(i))
@@ -178,8 +246,9 @@ fn op_parallel() -> unit needs { args, fs, native, stdin, stderr, stdout } {
         if !op_load(op_column(i)) { process_exit(1) }
     };
     while op_more_rows() {
+        op_set(16, 0);
         for i in range(cell(1)) {
-            if i != 0 { op_byte(9) };
+            if i != 0 { op_separator() };
             op_record(op_column(i))
         };
         op_byte(10)
@@ -194,8 +263,9 @@ fn op_serial() -> unit needs { args, fs, native, stdin, stderr, stdout } {
         op_set(7, 0);
         if op_load(slot) {
             op_set(10, 0);
+            op_set(16, 0);
             while op_ready(slot) {
-                if cell(10) != 0 { op_byte(9) };
+                if cell(10) != 0 { op_separator() };
                 op_record(slot);
                 op_set(10, 1)
             };
