@@ -803,6 +803,12 @@ def main():
     # subarray. Do not insert into a slot that is now on the free list.
     reject(['BEGIN{a[1][1]=1;a[1][split("",a)]=2}'], b"subarray changed during indexing")
     reject(['{print NR; a[$1]/=$2}'], b"arithmetic error at record 2", b"x 1\nx 0\n", b"1\n2\n")
+    reject(['/(abc|xyz)/ {print NR; a[$1]/=$2}'], b"arithmetic error at record 2",
+           b"abc 1\nxyz 0\n", b"1\n2\n")
+    for pattern, diagnostic in [(b"[", b"malformed regular expression"),
+                                (b"(a){5000}", b"regular expression exceeds capacity")]:
+        reject(['{print match($1,$2)}'], diagnostic + b" at record 3",
+               b"abc (ab|bc)\nabc (ab|bc)\nabc " + pattern + b"\n", b"1\n1\n")
     reject(['{a[$1][1]=7; a[$1]++}'], b"array used as scalar at record 1", b"k\n")
     reject(['{a=1; a[$1]+=$2}'], b"scalar used as array at record 1", b"k 2\n")
     reject(['{1+=$2}'], b"invalid assignment target at record 1", b"k 2\n")

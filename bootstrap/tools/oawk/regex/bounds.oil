@@ -52,6 +52,17 @@ fn ar_capacity() -> unit needs { native } {
     ar_put(10068, 56);
     ar_rejected(48, 3, ar_match(0, 1, 10000, wrap_add(prefix, 6), 0));
     ar_check(49, ar_match(0, 1, 10000, ar_check_pattern("(a)"), 0) && ar_end(1) == 1);
+
+    // All 4096 instructions fit, including 2046 splits before a required
+    // suffix. Visiting every possible first atom must not consume threads.
+    let size = ar_repeated_pattern("a?", 2046);
+    ar_put(wrap_add(10000, size), 98);
+    ar_put(wrap_add(10001, size), 99);
+    for i in range(300) { ar_put(i, 120) };
+    ar_put(298, 98);
+    ar_put(299, 99);
+    ar_check(63, ar_match(0, 300, 10000, wrap_add(size, 2), 0) && ar_start(0) == 298);
+    ar_check(64, ar_match(0, 300, 10000, wrap_add(size, 2), 298) && ar_end(0) == 300);
     ar_check(50, cell(3409999) == 1001 && cell(3600000) == 1002)
 }
 
@@ -86,6 +97,9 @@ fn main() -> unit needs { native } {
     ar_check(15, ar_match(0, 3, 10000, ar_check_pattern("a[\\000]b"), 0));
     ar_check(16, ar_match(0, 3, 10000, ar_check_pattern("a(.)b"), 0));
     ar_check(17, ar_start(1) == 1 && ar_end(1) == 2 && ar_end(ar_none()) == ar_none());
+    let binary = ar_check_pattern("([\\000]b|a\\000)");
+    ar_check(65, ar_match(0, 3, 10000, binary, 0) && ar_end(0) == 2);
+    ar_check(66, ar_match(0, 3, 10000, binary, 1) && ar_start(1) == 1 && ar_end(1) == 3);
 
     ar_zero(51, "[[:alnum:]]", false);
     ar_zero(52, "[[:alpha:]]", false);

@@ -115,11 +115,29 @@ def streaming(command):
         ("AB", "^AB|ABC", 1), ("xxAB", "^ABC|AB", 0),
         ("xxAB", "ABC|B", 1), ("xxABC", "ABC|B", 0),
         ("xxA", "AB|AC", 1), ("xxAB", "AB|AC", 0), ("xxABC", "AB|ABCD", 1),
+        ("xxA", "(AB|AC)", 1), ("xxAD", "(AB|AC)", 0), ("xxAB", "(AB|ABCD)", 1),
+        ("xxC", "A?[BC]D", 1), ("xxCD", "A?[BC]D", 0), ("xxAD", "[AC]B", 0),
+        ("xx", r"(\y)abc", 1), ("xx", "($)abc", 1), ("xx", "(a?|b)c$", 0),
     ]
-    args = [x for text, pattern, _ in table for x in (text, pattern, "0", "0")]
+    # Exercise the first search and the same pattern after cache reuse.
+    args = [x for text, pattern, _ in table for x in (text, pattern, "0", "0") * 2]
     lines = run(*command, *args).splitlines()
-    for case, line in zip(table, lines, strict=True):
+    assert lines[::2] == lines[1::2]
+    for case, line in zip(table, lines[::2], strict=True):
         assert line.split()[:2] == [str(case[2]).encode(), b"0"], (case, line)
+
+
+def filtered_starts():
+    # Force early misses, competing second bytes, backward edges through
+    # empty groups, and a viable start inside a previous partial match.
+    patterns = ["^(ab|cd)|de", "(ab|ac|a)", "(aab|abc)", "ab|[ac]d",
+                "([ab]?)*cd", "(a|b){0,2}cd", "a{0}bc", "a?bc|ab",
+                "([A-C]b|cd)", "[^ab]c", "([a-b]c|ab)d", "(ab|)cd",
+                "(a|b).", "(ab|$)", r"(\y)ab", "(a?)*", b"(\xff.|[a-c]b)"]
+    texts = [b"", b"!", b"abc", b"cd", b"zzaabc", b"xxAC", b"zABcd", b"xxad",
+             b"xxcd", b"zzbc", b"aacde", b"x ab", b"z\xffb", b"." * 300 + b"ABcd"]
+    return [(text, pattern, 0, mode)
+            for pattern in patterns for mode in [0, 1] for text in texts]
 
 
 def binary_words():
@@ -258,8 +276,9 @@ def verify(after_tests=None):
             assert run(*runner, bounds) == b""
             compare([*runner, binary], cases())
             compare([*runner, binary], simple_runs())
+            compare([*runner, binary], filtered_starts())
             streaming([*runner, binary])
-            count = len(cases()) + len(simple_runs()) + shortest([*runner, binary])
+            count = len(cases()) + len(simple_runs()) + len(filtered_starts()) + shortest([*runner, binary])
             count += class_members([*runner, binary])
             count += repetition_matrix([*runner, binary])
             errors = malformed([*runner, binary])

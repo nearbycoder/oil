@@ -66,14 +66,20 @@ machine starts a search only at byte zero and stops once the last active
 path ends. This covers `^(ERROR|WARN)`. A pattern such as `^ERROR|timeout`
 can still match the second alternative anywhere in the subject.
 
-For case-sensitive patterns, the compiler checks the first instructions
-of every top-level alternative. If each starts with a literal byte after
-an optional begin assertion, a table records possible first bytes. It
-also records a required second byte when all alternatives with that first
-byte agree. The matcher skips input bytes only while no paths are
-active. A final candidate byte still reaches the machine so a separator
-split across input pages can set `ar_pending()`. An empty alternative,
-a leading class or optional atom, or case folding disables this filter.
+The matcher records possible first bytes and a required second byte
+when all paths with that first byte agree. For case-sensitive alternatives
+that start with a literal after an optional begin assertion, the compiler
+fills this table while parsing. Other patterns can build it by following
+jumps, splits, captures and repetition tags to the first consuming
+instructions. The walk visits each instruction at most once and includes
+class members and case variants. For subjects with fewer than 256 bytes
+left, it waits until the pattern is reused.
+
+If the walk reaches a wildcard, an accepting instruction, an end assertion
+or a word boundary before consuming a byte, the matcher searches normally.
+This preserves empty matches and page-boundary dependencies. The matcher
+skips bytes only while no paths are active. A final candidate byte still
+reaches the machine so a separator split across pages can set `ar_pending()`.
 
 When every branch consists entirely of literal bytes after a possible
 begin assertion, the matcher compares the compiled bytes directly.
@@ -122,7 +128,7 @@ harness compares the cross-compiled driver byte for byte with the one
 produced by the second seed. GNU awk versions without shortest-match
 support skip comparisons specific to that extension.
 
-On GNU awk 5.4.1 the strict suite checks 15,237 match results and 26
+On GNU awk 5.4.1 the strict suite checks 15,713 match results and 26
 malformed patterns per target. Separate cases cover streaming,
 binary inputs, cache invalidation and capacity boundaries.
 

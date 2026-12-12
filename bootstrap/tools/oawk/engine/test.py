@@ -382,7 +382,7 @@ def regex_starts():
         '{print gsub(/tx|time|timeout/,"<&>"),$0}',
         '{print gsub(/t|time|timeout/,"<&>"),$0}',
         '{print match($0,/^WARN|retry|timeout$/),RLENGTH}',
-        # Optional, empty, class and case-folded starts need the general matcher.
+        # Empty matches must remain possible alongside filtered starts.
         '{print match($0,/^ERROR|[rt]ime|t?x/),RLENGTH,match($0,/time|$/),RLENGTH}',
         '{IGNORECASE=NR%2; print match($0,/^ERROR|retry|timeout/),RLENGTH}',
         '{p=NR%2 ? "time|tx" : "WARN|re"; print match($0,p),RLENGTH}',
@@ -398,6 +398,20 @@ def regex_starts():
     # alternative that supersedes a complete shorter match.
     for width in (4095, 4096, 8191):
         yield ['BEGIN{RS="AB|ABCD|XY"} {print NR,length($0),RT}'], b"x" * width + b"ABCDzXY"
+        yield ['BEGIN{RS="(AB|ABCD)|[XY]Z"} {print NR,length($0),RT}'], b"x" * width + b"ABCDzYZ"
+
+    # A capture, optional prefix or class can lead to a later alternative.
+    # Verify the chosen span as well as the totals and control flow.
+    for script in [
+        '/^(ERROR|WARN)|timeout/ {s[$2]+=$3} END{print s["A"],s["B"]}',
+        '/ERROR|time|t?x/ {s+=$3} END{print s+0}',
+        '{print match($0,/^(ERROR|WARN)|([tu]ime(out)?)/,m),RLENGTH,m[0],m[1],m[2],m[3]}',
+        'BEGIN{IGNORECASE=1} {print gsub(/([et]ime|timeout)|error/,"<&>"),$0}',
+        '{p=NR%3 ? "(ERROR|WARN)" : "[tu]ime"; print match($0,p),RLENGTH}',
+        '/(WARN|ERROR)/ {print NR;exit 9} END {print "done"}',
+    ]:
+        yield [script], rows(["INFO B 2 late ERROR", "WARN A 4", "ERROR B 7 timeout",
+                              "INFO A 8 x", "warn B 10 TIMEout", "INFO B 5 timeout"])
 
 
 def literal_alternatives():

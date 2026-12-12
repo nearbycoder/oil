@@ -1,0 +1,1807 @@
+{
+  "baseline": "967db0a8d8e8c98d6b6dd7c945b9565d7905783c",
+  "sources": {
+    "before": {
+      "seeds/oil-linux-x64": "56823cd69ab0aec7beca90f268cf231594fea8caf2fa254130c84281283b99d3",
+      "tools/oawk/number.oil": "9cc4c05a0f13356caa807c2452140936ee983007c95a6cfd14bd5923b6ef33a9",
+      "tools/oawk/regex.oil": "8c64982e6d5ee805e2d15573cfe8ec3daf671059e1fe851c14fd27c50575ab57",
+      "tools/oawk/records.oil": "3fa4e5c4fb21830173342acaa1adf951185e2a4815bae1dae5684b5b3d8c6186",
+      "tools/oawk/engine.oil": "4b45c687e088bbd8d4d721efa7dd87abdeebf7d06c5dd37ecd2c6e6e34d22e3a",
+      "tools/oawk/main.oil": "cfe1ad9f625839619335955d8d4a390879291e83123ac85cdfcf9a4f7ded9aa6"
+    },
+    "after": {
+      "seeds/oil-linux-x64": "56823cd69ab0aec7beca90f268cf231594fea8caf2fa254130c84281283b99d3",
+      "tools/oawk/number.oil": "9cc4c05a0f13356caa807c2452140936ee983007c95a6cfd14bd5923b6ef33a9",
+      "tools/oawk/regex.oil": "10ce36e7e627a6ac7b3bd2ce673ddb95010c95a5d9430ba3066c35932bf0418b",
+      "tools/oawk/records.oil": "3fa4e5c4fb21830173342acaa1adf951185e2a4815bae1dae5684b5b3d8c6186",
+      "tools/oawk/engine.oil": "4b45c687e088bbd8d4d721efa7dd87abdeebf7d06c5dd37ecd2c6e6e34d22e3a",
+      "tools/oawk/main.oil": "cfe1ad9f625839619335955d8d4a390879291e83123ac85cdfcf9a4f7ded9aa6"
+    }
+  },
+  "build": {
+    "gawk": {
+      "sha256": "19deee5f93180e2ffd1ee02c13d29391a2513499661234545c279fd14b360dfe",
+      "bytes": 1459216
+    },
+    "before": {
+      "sha256": "511b689556ccd5ee155ab3b1393854c771669b507bd038f34c8d625b6cf1a02b",
+      "bytes": 185256
+    },
+    "before-arm64": {
+      "sha256": "78220fa5b01c5d8723685d27b7754b8fa791dd1b6e685db569789b2ea9c1db7f",
+      "bytes": 212820
+    },
+    "before-profile": {
+      "sha256": "4b7dc1e89405ec47e3962bb6980026ee27f39d87014888b1090d73a7d4d7f306",
+      "bytes": 185354
+    },
+    "after": {
+      "sha256": "65bb782600f6361dc58c8e856c074ac0e2ac4acd9bb2f58ad825b5b5bf864ec4",
+      "bytes": 186536
+    },
+    "after-arm64": {
+      "sha256": "323983fc48c5780d0cf7876b5cf9ddd131a54520e74052fdf2d2fd068a330428",
+      "bytes": 214332
+    },
+    "after-profile": {
+      "sha256": "c963fcc35cc0f2614eee345cd45088ba21979f7430649a1d33cacad78ad33b72",
+      "bytes": 186638
+    }
+  },
+  "cpu": "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S",
+  "platform": "Linux-7.2.10-1-cachyos-x86_64-with-glibc2.44",
+  "gawk": "GNU Awk 5.4.1, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)",
+  "qemu": "qemu-aarch64 version 11.1.4",
+  "core": 12,
+  "seed": 73547,
+  "warmups": 2,
+  "runs": 17,
+  "env": {
+    "LC_ALL": "C",
+    "TZ": "UTC"
+  },
+  "cases": {
+    "group_totals": {
+      "args": [
+        "/^(ERROR|WARN)|timeout/ {s[$2]+=$3} END{print s[\"west\"],s[\"east\"],s[\"south\"]}"
+      ],
+      "records": 8000,
+      "input_bytes": 405595,
+      "input_sha256": "44b4436e9444e8b5de003c7f2b9ba907b9ca135ff90e3a2515617ae1f14c1a68",
+      "bawk_skip": "GNU awk is the only peer in this run",
+      "profile": {
+        "before": {
+          "compiles": 1,
+          "starts": 335316,
+          "transitions": 1091245
+        },
+        "after": {
+          "compiles": 1,
+          "starts": 2493,
+          "transitions": 28128
+        }
+      },
+      "expected": "326085 331063 332129\n",
+      "warmups_ns": [
+        {
+          "gawk": 3706569,
+          "after": 3518383,
+          "before": 32085524
+        },
+        {
+          "gawk": 3494785,
+          "after": 3449706,
+          "before": 36046767
+        }
+      ],
+      "samples_ns": [
+        {
+          "gawk": 4540126,
+          "after": 3647130,
+          "before": 33242123
+        },
+        {
+          "before": 34425120,
+          "after": 3799696,
+          "gawk": 3985911
+        },
+        {
+          "gawk": 4000480,
+          "before": 32534112,
+          "after": 3625161
+        },
+        {
+          "before": 33148976,
+          "after": 3739588,
+          "gawk": 3896394
+        },
+        {
+          "gawk": 3758467,
+          "after": 3724648,
+          "before": 33792209
+        },
+        {
+          "before": 31487520,
+          "after": 3530773,
+          "gawk": 3788677
+        },
+        {
+          "gawk": 3551564,
+          "after": 3432306,
+          "before": 32285479
+        },
+        {
+          "gawk": 3493675,
+          "after": 3481855,
+          "before": 32060186
+        },
+        {
+          "before": 33412699,
+          "after": 3630071,
+          "gawk": 3749407
+        },
+        {
+          "before": 32421176,
+          "after": 3618181,
+          "gawk": 3975232
+        },
+        {
+          "before": 34959797,
+          "after": 3874144,
+          "gawk": 4259334
+        },
+        {
+          "gawk": 3738648,
+          "before": 33764299,
+          "after": 3727029
+        },
+        {
+          "after": 3560703,
+          "before": 32326188,
+          "gawk": 3714459
+        },
+        {
+          "before": 57648258,
+          "after": 8166667,
+          "gawk": 7814726
+        },
+        {
+          "before": 36963692,
+          "after": 4002521,
+          "gawk": 4190836
+        },
+        {
+          "before": 36860314,
+          "after": 4016460,
+          "gawk": 4356861
+        },
+        {
+          "gawk": 3711339,
+          "before": 32052606,
+          "after": 3667840
+        }
+      ],
+      "median_ms": {
+        "gawk": 3.896394,
+        "after": 3.66784,
+        "before": 33.242123
+      },
+      "after_minus_gawk": {
+        "median_ms": -0.156806,
+        "ci_ms": [
+          -0.340401,
+          -0.043499
+        ],
+        "wins": 16,
+        "ties": 0
+      },
+      "after_minus_before": {
+        "median_ms": -29.594993,
+        "ci_ms": [
+          -30.625424,
+          -28.802995
+        ],
+        "wins": 17,
+        "ties": 0
+      }
+    },
+    "nullable_totals": {
+      "args": [
+        "/ERROR|time|t?x/ {s[$2]+=$3} END{print s[\"west\"],s[\"east\"],s[\"south\"]}"
+      ],
+      "records": 8000,
+      "input_bytes": 405595,
+      "input_sha256": "44b4436e9444e8b5de003c7f2b9ba907b9ca135ff90e3a2515617ae1f14c1a68",
+      "bawk_skip": "GNU awk is the only peer in this run",
+      "profile": {
+        "before": {
+          "compiles": 1,
+          "starts": 384009,
+          "transitions": 2730803
+        },
+        "after": {
+          "compiles": 1,
+          "starts": 38404,
+          "transitions": 349568
+        }
+      },
+      "expected": "161640 165587 165263\n",
+      "warmups_ns": [
+        {
+          "before": 69102304,
+          "after": 12400202,
+          "gawk": 5099261
+        },
+        {
+          "gawk": 5266087,
+          "before": 71801821,
+          "after": 12817320
+        }
+      ],
+      "samples_ns": [
+        {
+          "gawk": 4979915,
+          "after": 13197050,
+          "before": 69548422
+        },
+        {
+          "gawk": 5324414,
+          "before": 75135180,
+          "after": 13590369
+        },
+        {
+          "after": 13158911,
+          "before": 69923151,
+          "gawk": 5163379
+        },
+        {
+          "before": 74717482,
+          "after": 13422564,
+          "gawk": 5441962
+        },
+        {
+          "after": 13424004,
+          "before": 74541336,
+          "gawk": 5732184
+        },
+        {
+          "before": 68580329,
+          "after": 12780871,
+          "gawk": 5216728
+        },
+        {
+          "gawk": 5226417,
+          "after": 12780252,
+          "before": 69100685
+        },
+        {
+          "gawk": 5330185,
+          "before": 71907678,
+          "after": 13148891
+        },
+        {
+          "after": 12881498,
+          "before": 72343216,
+          "gawk": 5562318
+        },
+        {
+          "before": 70121377,
+          "after": 12666654,
+          "gawk": 5186789
+        },
+        {
+          "after": 13447414,
+          "before": 77889596,
+          "gawk": 6185081
+        },
+        {
+          "gawk": 5350454,
+          "after": 13299788,
+          "before": 72995419
+        },
+        {
+          "before": 70919936,
+          "after": 12760692,
+          "gawk": 5590208
+        },
+        {
+          "gawk": 7789048,
+          "before": 118746961,
+          "after": 19091739
+        },
+        {
+          "before": 90763945,
+          "after": 16441002,
+          "gawk": 6662619
+        },
+        {
+          "after": 12853580,
+          "before": 73395848,
+          "gawk": 8385321
+        },
+        {
+          "after": 12317155,
+          "before": 70215916,
+          "gawk": 5380873
+        }
+      ],
+      "median_ms": {
+        "gawk": 5.380873,
+        "after": 13.158911,
+        "before": 72.343216
+      },
+      "after_minus_gawk": {
+        "median_ms": 7.69182,
+        "ci_ms": [
+          7.31918,
+          7.995532
+        ],
+        "wins": 0,
+        "ties": 0
+      },
+      "after_minus_before": {
+        "median_ms": -59.461718,
+        "ci_ms": [
+          -61.294918,
+          -57.454723
+        ],
+        "wins": 17,
+        "ties": 0
+      }
+    },
+    "class": {
+      "args": [
+        "/^WARN|[tu]imeout/ {s+=$3} END{print s+0}"
+      ],
+      "records": 8000,
+      "input_bytes": 405595,
+      "input_sha256": "44b4436e9444e8b5de003c7f2b9ba907b9ca135ff90e3a2515617ae1f14c1a68",
+      "bawk_skip": "GNU awk is the only peer in this run",
+      "profile": {
+        "before": {
+          "compiles": 1,
+          "starts": 353915,
+          "transitions": 1129610
+        },
+        "after": {
+          "compiles": 1,
+          "starts": 2728,
+          "transitions": 18965
+        }
+      },
+      "expected": "804832\n",
+      "warmups_ns": [
+        {
+          "before": 31268767,
+          "after": 3338549,
+          "gawk": 4230184
+        },
+        {
+          "before": 32827474,
+          "after": 3263471,
+          "gawk": 4331422
+        }
+      ],
+      "samples_ns": [
+        {
+          "after": 3445046,
+          "before": 32467204,
+          "gawk": 4312432
+        },
+        {
+          "gawk": 4418979,
+          "before": 33843196,
+          "after": 3444986
+        },
+        {
+          "gawk": 4433379,
+          "before": 32688868,
+          "after": 3253251
+        },
+        {
+          "gawk": 4292593,
+          "before": 33508856,
+          "after": 3364478
+        },
+        {
+          "gawk": 4397910,
+          "after": 3392068,
+          "before": 33184575
+        },
+        {
+          "after": 3109085,
+          "before": 31080163,
+          "gawk": 4160136
+        },
+        {
+          "gawk": 4005240,
+          "after": 3193183,
+          "before": 31332385
+        },
+        {
+          "gawk": 4209235,
+          "after": 3254912,
+          "before": 32736667
+        },
+        {
+          "gawk": 4143577,
+          "before": 31417782,
+          "after": 3199283
+        },
+        {
+          "after": 3393998,
+          "before": 33303622,
+          "gawk": 4636583
+        },
+        {
+          "after": 3339599,
+          "before": 33258153,
+          "gawk": 4731991
+        },
+        {
+          "gawk": 4297093,
+          "after": 3280621,
+          "before": 33162166
+        },
+        {
+          "after": 3100975,
+          "before": 30738661,
+          "gawk": 4137637
+        },
+        {
+          "after": 4914256,
+          "before": 46329867,
+          "gawk": 7036668
+        },
+        {
+          "after": 3218922,
+          "before": 32208432,
+          "gawk": 4104368
+        },
+        {
+          "before": 32764737,
+          "after": 3377968,
+          "gawk": 4495368
+        },
+        {
+          "gawk": 4559806,
+          "before": 32080895,
+          "after": 3224412
+        }
+      ],
+      "median_ms": {
+        "after": 3.280621,
+        "before": 32.736667,
+        "gawk": 4.312432
+      },
+      "after_minus_before": {
+        "median_ms": -29.435617,
+        "ci_ms": [
+          -29.909624,
+          -28.856483
+        ],
+        "wins": 17,
+        "ties": 0
+      },
+      "after_minus_gawk": {
+        "median_ms": -1.016472,
+        "ci_ms": [
+          -1.180128,
+          -0.944294
+        ],
+        "wins": 17,
+        "ties": 0
+      }
+    },
+    "case": {
+      "args": [
+        "-v",
+        "IGNORECASE=1",
+        "/^error|tIMEOUT/ {s+=$3} END{print s+0}"
+      ],
+      "records": 8000,
+      "input_bytes": 405595,
+      "input_sha256": "44b4436e9444e8b5de003c7f2b9ba907b9ca135ff90e3a2515617ae1f14c1a68",
+      "bawk_skip": "GNU awk is the only peer in this run",
+      "profile": {
+        "before": {
+          "compiles": 1,
+          "starts": 385764,
+          "transitions": 1209202
+        },
+        "after": {
+          "compiles": 1,
+          "starts": 9759,
+          "transitions": 36172
+        }
+      },
+      "expected": "492490\n",
+      "warmups_ns": [
+        {
+          "after": 3847475,
+          "before": 36612711,
+          "gawk": 4951665
+        },
+        {
+          "gawk": 5020454,
+          "before": 36908603,
+          "after": 3998281
+        }
+      ],
+      "samples_ns": [
+        {
+          "before": 37296652,
+          "after": 3959802,
+          "gawk": 5053452
+        },
+        {
+          "gawk": 5358914,
+          "before": 39748625,
+          "after": 4184356
+        },
+        {
+          "after": 4083149,
+          "before": 38951627,
+          "gawk": 5562408
+        },
+        {
+          "after": 4012991,
+          "before": 38506829,
+          "gawk": 5212957
+        },
+        {
+          "gawk": 4615564,
+          "after": 3808207,
+          "before": 35570810
+        },
+        {
+          "before": 36534503,
+          "after": 3951353,
+          "gawk": 5241347
+        },
+        {
+          "before": 35713316,
+          "after": 3780867,
+          "gawk": 4832718
+        },
+        {
+          "gawk": 4953335,
+          "after": 4038670,
+          "before": 37740951
+        },
+        {
+          "before": 36435526,
+          "after": 3817776,
+          "gawk": 4938095
+        },
+        {
+          "gawk": 5127100,
+          "after": 4049110,
+          "before": 38525229
+        },
+        {
+          "after": 4017470,
+          "before": 38465661,
+          "gawk": 5350814
+        },
+        {
+          "before": 38526479,
+          "after": 4109758,
+          "gawk": 5167329
+        },
+        {
+          "after": 4133917,
+          "before": 37790609,
+          "gawk": 4994134
+        },
+        {
+          "gawk": 7921904,
+          "after": 6084484,
+          "before": 55605904
+        },
+        {
+          "after": 3818216,
+          "before": 35893281,
+          "gawk": 5115681
+        },
+        {
+          "before": 37272314,
+          "after": 4065450,
+          "gawk": 5316415
+        },
+        {
+          "before": 36113065,
+          "after": 3918853,
+          "gawk": 4969465
+        }
+      ],
+      "median_ms": {
+        "before": 37.740951,
+        "after": 4.01747,
+        "gawk": 5.1271
+      },
+      "after_minus_before": {
+        "median_ms": -33.656692,
+        "ci_ms": [
+          -34.476119,
+          -32.58315
+        ],
+        "wins": 17,
+        "ties": 0
+      },
+      "after_minus_gawk": {
+        "median_ms": -1.120319,
+        "ci_ms": [
+          -1.289994,
+          -1.051851
+        ],
+        "wins": 17,
+        "ties": 0
+      }
+    },
+    "empty": {
+      "args": [
+        "/^(ERROR|WARN)|$/ {s+=$3} END{print s+0}"
+      ],
+      "records": 8000,
+      "input_bytes": 405595,
+      "input_sha256": "44b4436e9444e8b5de003c7f2b9ba907b9ca135ff90e3a2515617ae1f14c1a68",
+      "bawk_skip": "GNU awk is the only peer in this run",
+      "profile": {
+        "before": {
+          "compiles": 1,
+          "starts": 336320,
+          "transitions": 1065185
+        },
+        "after": {
+          "compiles": 1,
+          "starts": 336320,
+          "transitions": 1065185
+        }
+      },
+      "expected": "3982524\n",
+      "warmups_ns": [
+        {
+          "gawk": 11008670,
+          "before": 31109871,
+          "after": 30146597
+        },
+        {
+          "before": 32143653,
+          "after": 30118058,
+          "gawk": 11014709
+        }
+      ],
+      "samples_ns": [
+        {
+          "gawk": 11193595,
+          "before": 32679688,
+          "after": 31492810
+        },
+        {
+          "after": 32295199,
+          "before": 33543354,
+          "gawk": 11446987
+        },
+        {
+          "gawk": 11787659,
+          "before": 33971543,
+          "after": 32225371
+        },
+        {
+          "gawk": 11366110,
+          "after": 32342428,
+          "before": 33385019
+        },
+        {
+          "after": 32094915,
+          "before": 33272312,
+          "gawk": 11933744
+        },
+        {
+          "gawk": 11161706,
+          "after": 29964822,
+          "before": 31308736
+        },
+        {
+          "gawk": 10601621,
+          "before": 30958716,
+          "after": 30454159
+        },
+        {
+          "before": 32815634,
+          "after": 30727522,
+          "gawk": 11144436
+        },
+        {
+          "gawk": 10878633,
+          "after": 30154668,
+          "before": 30713382
+        },
+        {
+          "gawk": 10856083,
+          "after": 30162917,
+          "before": 31729095
+        },
+        {
+          "gawk": 12488059,
+          "after": 36547953,
+          "before": 38574168
+        },
+        {
+          "after": 31813642,
+          "before": 32674559,
+          "gawk": 13440253
+        },
+        {
+          "after": 30676513,
+          "before": 31191640,
+          "gawk": 10996380
+        },
+        {
+          "after": 33701061,
+          "before": 37659853,
+          "gawk": 16957108
+        },
+        {
+          "after": 37595755,
+          "before": 36705469,
+          "gawk": 12429401
+        },
+        {
+          "gawk": 11356031,
+          "after": 31045084,
+          "before": 32180313
+        },
+        {
+          "gawk": 11055098,
+          "after": 31104962,
+          "before": 32913932
+        }
+      ],
+      "median_ms": {
+        "gawk": 11.356031,
+        "before": 32.815634,
+        "after": 31.49281
+      },
+      "after_minus_gawk": {
+        "median_ms": 19.852538,
+        "ci_ms": [
+          19.306834,
+          20.437712
+        ],
+        "wins": 0,
+        "ties": 0
+      },
+      "after_minus_before": {
+        "median_ms": -1.186878,
+        "ci_ms": [
+          -1.746172,
+          -0.860917
+        ],
+        "wins": 16,
+        "ties": 0
+      }
+    },
+    "grouped": {
+      "args": [
+        "/^(ERROR|WARN) / {s[$2]+=$3} END{print s[\"west\"],s[\"east\"],s[\"south\"]}"
+      ],
+      "records": 8000,
+      "input_bytes": 405595,
+      "input_sha256": "44b4436e9444e8b5de003c7f2b9ba907b9ca135ff90e3a2515617ae1f14c1a68",
+      "bawk_skip": "GNU awk is the only peer in this run",
+      "profile": {
+        "before": {
+          "compiles": 1,
+          "starts": 8000,
+          "transitions": 49710
+        },
+        "after": {
+          "compiles": 1,
+          "starts": 1485,
+          "transitions": 17135
+        }
+      },
+      "expected": "245463 246436 247409\n",
+      "warmups_ns": [
+        {
+          "gawk": 1935737,
+          "after": 2454783,
+          "before": 3296020
+        },
+        {
+          "before": 3293040,
+          "after": 2451183,
+          "gawk": 1937427
+        }
+      ],
+      "samples_ns": [
+        {
+          "after": 2535361,
+          "before": 3404637,
+          "gawk": 2035745
+        },
+        {
+          "after": 2729166,
+          "before": 3617211,
+          "gawk": 2255108
+        },
+        {
+          "gawk": 2207690,
+          "after": 2731286,
+          "before": 3611231
+        },
+        {
+          "after": 2665727,
+          "before": 3591062,
+          "gawk": 2230699
+        },
+        {
+          "gawk": 2171941,
+          "after": 2714706,
+          "before": 3614511
+        },
+        {
+          "gawk": 1945517,
+          "before": 3429796,
+          "after": 2513291
+        },
+        {
+          "after": 2458993,
+          "before": 3330310,
+          "gawk": 1976416
+        },
+        {
+          "gawk": 2215590,
+          "before": 3559493,
+          "after": 2597169
+        },
+        {
+          "before": 3496954,
+          "after": 2576479,
+          "gawk": 2086043
+        },
+        {
+          "gawk": 2202600,
+          "after": 2718456,
+          "before": 3537704
+        },
+        {
+          "gawk": 2319276,
+          "after": 2646537,
+          "before": 3561813
+        },
+        {
+          "gawk": 2169931,
+          "after": 2646398,
+          "before": 3593271
+        },
+        {
+          "after": 2539661,
+          "before": 3397177,
+          "gawk": 1971946
+        },
+        {
+          "gawk": 3441426,
+          "before": 5233207,
+          "after": 3834725
+        },
+        {
+          "gawk": 3414357,
+          "before": 5141320,
+          "after": 3748498
+        },
+        {
+          "after": 2693247,
+          "before": 3565503,
+          "gawk": 2227909
+        },
+        {
+          "before": 3519744,
+          "after": 2591000,
+          "gawk": 2147952
+        }
+      ],
+      "median_ms": {
+        "after": 2.646537,
+        "before": 3.561813,
+        "gawk": 2.2026
+      },
+      "after_minus_before": {
+        "median_ms": -0.915276,
+        "ci_ms": [
+          -0.928744,
+          -0.872256
+        ],
+        "wins": 17,
+        "ties": 0
+      },
+      "after_minus_gawk": {
+        "median_ms": 0.476467,
+        "ci_ms": [
+          0.435028,
+          0.515856
+        ],
+        "wins": 0,
+        "ties": 0
+      }
+    },
+    "branches_totals": {
+      "args": [
+        "/ERROR|WARN|timeout/ {s[$2]+=$3} END{print s[\"west\"],s[\"east\"],s[\"south\"]}"
+      ],
+      "records": 8000,
+      "input_bytes": 405595,
+      "input_sha256": "44b4436e9444e8b5de003c7f2b9ba907b9ca135ff90e3a2515617ae1f14c1a68",
+      "bawk_skip": "GNU awk is the only peer in this run",
+      "profile": {
+        "before": {
+          "compiles": 1,
+          "starts": 0,
+          "transitions": 0
+        },
+        "after": {
+          "compiles": 1,
+          "starts": 0,
+          "transitions": 0
+        }
+      },
+      "expected": "326085 331063 332129\n",
+      "warmups_ns": [
+        {
+          "gawk": 3362589,
+          "before": 2644818,
+          "after": 2541031
+        },
+        {
+          "after": 2613428,
+          "before": 2733775,
+          "gawk": 3199712
+        }
+      ],
+      "samples_ns": [
+        {
+          "before": 2746505,
+          "after": 2637818,
+          "gawk": 3250121
+        },
+        {
+          "after": 2768094,
+          "before": 2816293,
+          "gawk": 3328120
+        },
+        {
+          "gawk": 3543063,
+          "after": 2795184,
+          "before": 2831783
+        },
+        {
+          "gawk": 3454585,
+          "before": 2882751,
+          "after": 2763005
+        },
+        {
+          "before": 2870842,
+          "after": 2667277,
+          "gawk": 3386038
+        },
+        {
+          "gawk": 3010868,
+          "before": 2664228,
+          "after": 2514252
+        },
+        {
+          "after": 2525262,
+          "before": 2596899,
+          "gawk": 3075926
+        },
+        {
+          "before": 2813293,
+          "after": 2642308,
+          "gawk": 3406507
+        },
+        {
+          "gawk": 3155254,
+          "before": 2767725,
+          "after": 2641688
+        },
+        {
+          "gawk": 3353469,
+          "after": 2671057,
+          "before": 2786724
+        },
+        {
+          "after": 2654778,
+          "before": 2777054,
+          "gawk": 3230762
+        },
+        {
+          "gawk": 3362838,
+          "before": 2832833,
+          "after": 2653728
+        },
+        {
+          "after": 2705557,
+          "before": 2707946,
+          "gawk": 3145414
+        },
+        {
+          "gawk": 6246210,
+          "after": 4500358,
+          "before": 4220865
+        },
+        {
+          "before": 3900884,
+          "after": 3457296,
+          "gawk": 4597264
+        },
+        {
+          "gawk": 3535364,
+          "before": 2962669,
+          "after": 2745205
+        },
+        {
+          "gawk": 3403067,
+          "after": 2690336,
+          "before": 2738805
+        }
+      ],
+      "median_ms": {
+        "before": 2.813293,
+        "after": 2.671057,
+        "gawk": 3.362838
+      },
+      "after_minus_before": {
+        "median_ms": -0.119746,
+        "ci_ms": [
+          -0.170985,
+          -0.048469
+        ],
+        "wins": 16,
+        "ties": 0
+      },
+      "after_minus_gawk": {
+        "median_ms": -0.69158,
+        "ci_ms": [
+          -0.747879,
+          -0.560026
+        ],
+        "wins": 17,
+        "ties": 0
+      }
+    },
+    "unfiltered": {
+      "args": [
+        "{s[$2]+=$3} END{print s[\"west\"],s[\"east\"],s[\"south\"]}"
+      ],
+      "records": 8000,
+      "input_bytes": 405595,
+      "input_sha256": "44b4436e9444e8b5de003c7f2b9ba907b9ca135ff90e3a2515617ae1f14c1a68",
+      "bawk_skip": "GNU awk is the only peer in this run",
+      "profile": {
+        "before": {
+          "compiles": 0,
+          "starts": 0,
+          "transitions": 0
+        },
+        "after": {
+          "compiles": 0,
+          "starts": 0,
+          "transitions": 0
+        }
+      },
+      "expected": "1323179 1330134 1329211\n",
+      "warmups_ns": [
+        {
+          "before": 2758855,
+          "after": 2584950,
+          "gawk": 1888699
+        },
+        {
+          "before": 2928480,
+          "after": 2726256,
+          "gawk": 2014555
+        }
+      ],
+      "samples_ns": [
+        {
+          "before": 2810134,
+          "after": 2694977,
+          "gawk": 1816661
+        },
+        {
+          "before": 2929460,
+          "after": 2811714,
+          "gawk": 1901918
+        },
+        {
+          "gawk": 1764642,
+          "before": 2931091,
+          "after": 2784074
+        },
+        {
+          "gawk": 2062794,
+          "after": 2822973,
+          "before": 2867732
+        },
+        {
+          "gawk": 1617765,
+          "after": 2555800,
+          "before": 2620708
+        },
+        {
+          "after": 2567970,
+          "before": 2619579,
+          "gawk": 1598697
+        },
+        {
+          "after": 2698287,
+          "before": 2663067,
+          "gawk": 1725543
+        },
+        {
+          "gawk": 1941637,
+          "before": 2952419,
+          "after": 2788654
+        },
+        {
+          "before": 2899241,
+          "after": 2776444,
+          "gawk": 1771282
+        },
+        {
+          "gawk": 1809211,
+          "before": 2963119,
+          "after": 2803983
+        },
+        {
+          "gawk": 1999445,
+          "after": 2836923,
+          "before": 2876272
+        },
+        {
+          "after": 2927151,
+          "before": 2925340,
+          "gawk": 1880728
+        },
+        {
+          "after": 2638508,
+          "before": 2644857,
+          "gawk": 1712013
+        },
+        {
+          "after": 4474518,
+          "before": 4691882,
+          "gawk": 3314830
+        },
+        {
+          "before": 3924893,
+          "after": 3885594,
+          "gawk": 2912171
+        },
+        {
+          "before": 2904341,
+          "after": 2789754,
+          "gawk": 1979946
+        },
+        {
+          "gawk": 1792331,
+          "before": 2756974,
+          "after": 2659927
+        }
+      ],
+      "median_ms": {
+        "before": 2.899241,
+        "after": 2.788654,
+        "gawk": 1.816661
+      },
+      "after_minus_before": {
+        "median_ms": -0.097047,
+        "ci_ms": [
+          -0.122797,
+          -0.039349
+        ],
+        "wins": 15,
+        "ties": 0
+      },
+      "after_minus_gawk": {
+        "median_ms": 0.938035,
+        "ci_ms": [
+          0.867596,
+          0.994772
+        ],
+        "wins": 0,
+        "ties": 0
+      }
+    },
+    "value_decimal": {
+      "args": [
+        "{s[$1]+=$2} END{print length(s),s[\"acct-0\"]}"
+      ],
+      "records": 16384,
+      "input_bytes": 269618,
+      "input_sha256": "29b285557c7a1f48a9eae3f18b8081a61e7b6b639ccc2769f444c13d284fdc27",
+      "bawk_skip": "GNU awk is the only peer in this run",
+      "profile": {
+        "before": {
+          "compiles": 0,
+          "starts": 0,
+          "transitions": 0
+        },
+        "after": {
+          "compiles": 0,
+          "starts": 0,
+          "transitions": 0
+        }
+      },
+      "expected": "256 -30112\n",
+      "warmups_ns": [
+        {
+          "gawk": 2980328,
+          "after": 7136355,
+          "before": 7138225
+        },
+        {
+          "before": 6817314,
+          "after": 6856653,
+          "gawk": 2814323
+        }
+      ],
+      "samples_ns": [
+        {
+          "gawk": 3083296,
+          "after": 7144305,
+          "before": 7213043
+        },
+        {
+          "before": 7449847,
+          "after": 7479196,
+          "gawk": 3099086
+        },
+        {
+          "gawk": 2995908,
+          "before": 7096036,
+          "after": 7179684
+        },
+        {
+          "gawk": 3111355,
+          "before": 7385788,
+          "after": 7266871
+        },
+        {
+          "before": 7419468,
+          "after": 7377439,
+          "gawk": 3062626
+        },
+        {
+          "gawk": 3057936,
+          "after": 6864503,
+          "before": 6866253
+        },
+        {
+          "before": 6936291,
+          "after": 6866883,
+          "gawk": 2904781
+        },
+        {
+          "gawk": 2815334,
+          "after": 6925551,
+          "before": 6887482
+        },
+        {
+          "after": 6864242,
+          "before": 6872593,
+          "gawk": 3002048
+        },
+        {
+          "gawk": 3107685,
+          "after": 7095046,
+          "before": 7209804
+        },
+        {
+          "gawk": 3106565,
+          "after": 7403448,
+          "before": 7474256
+        },
+        {
+          "before": 7517295,
+          "after": 7371149,
+          "gawk": 3459476
+        },
+        {
+          "after": 6941651,
+          "before": 7097037,
+          "gawk": 2886021
+        },
+        {
+          "after": 10627470,
+          "before": 10289780,
+          "gawk": 5220008
+        },
+        {
+          "gawk": 7782008,
+          "after": 14272661,
+          "before": 14112885
+        },
+        {
+          "before": 7194574,
+          "after": 7175164,
+          "gawk": 3009707
+        },
+        {
+          "gawk": 2898111,
+          "after": 7046507,
+          "before": 6893922
+        }
+      ],
+      "median_ms": {
+        "gawk": 3.062626,
+        "after": 7.175164,
+        "before": 7.209804
+      },
+      "after_minus_gawk": {
+        "median_ms": 4.148396,
+        "ci_ms": [
+          3.987361,
+          4.296883
+        ],
+        "wins": 0,
+        "ties": 0
+      },
+      "after_minus_before": {
+        "median_ms": -0.01941,
+        "ci_ms": [
+          -0.070808,
+          0.038069
+        ],
+        "wins": 11,
+        "ties": 0
+      }
+    },
+    "packed": {
+      "args": [
+        "{s+=$3} END{print s}"
+      ],
+      "records": 150000,
+      "input_bytes": 5184151,
+      "input_sha256": "7a48709809057681567056ee12bc76920bf6d5c58688bd7d8a72ce51d0df691d",
+      "bawk_skip": "GNU awk is the only peer in this run",
+      "profile": {
+        "before": {
+          "compiles": 0,
+          "starts": 0,
+          "transitions": 0
+        },
+        "after": {
+          "compiles": 0,
+          "starts": 0,
+          "transitions": 0
+        }
+      },
+      "expected": "74925000\n",
+      "warmups_ns": [
+        {
+          "before": 2886571,
+          "after": 2886391,
+          "gawk": 14667290
+        },
+        {
+          "before": 3098755,
+          "after": 3065376,
+          "gawk": 15853958
+        }
+      ],
+      "samples_ns": [
+        {
+          "gawk": 15406299,
+          "before": 3166404,
+          "after": 3086496
+        },
+        {
+          "gawk": 16701005,
+          "before": 3136964,
+          "after": 3022498
+        },
+        {
+          "gawk": 15573765,
+          "before": 3139364,
+          "after": 3042257
+        },
+        {
+          "gawk": 15576155,
+          "before": 3127394,
+          "after": 3036077
+        },
+        {
+          "gawk": 15365500,
+          "before": 3060056,
+          "after": 2948489
+        },
+        {
+          "gawk": 14740598,
+          "before": 3034807,
+          "after": 2854092
+        },
+        {
+          "gawk": 14386168,
+          "after": 2980819,
+          "before": 2839083
+        },
+        {
+          "gawk": 15491008,
+          "before": 3155114,
+          "after": 3032967
+        },
+        {
+          "gawk": 15491628,
+          "after": 3184373,
+          "before": 3044847
+        },
+        {
+          "gawk": 15366651,
+          "after": 3145044,
+          "before": 3073396
+        },
+        {
+          "gawk": 17664958,
+          "before": 3502505,
+          "after": 3327059
+        },
+        {
+          "gawk": 15774189,
+          "before": 3252811,
+          "after": 3168614
+        },
+        {
+          "gawk": 14768587,
+          "after": 2969559,
+          "before": 2882831
+        },
+        {
+          "gawk": 26700982,
+          "before": 5434721,
+          "after": 5360494
+        },
+        {
+          "after": 4309352,
+          "before": 4180646,
+          "gawk": 28299769
+        },
+        {
+          "after": 2955489,
+          "before": 2926510,
+          "gawk": 15075559
+        },
+        {
+          "gawk": 15084349,
+          "before": 3112965,
+          "after": 3007628
+        }
+      ],
+      "median_ms": {
+        "gawk": 15.491008,
+        "before": 3.127394,
+        "after": 3.036077
+      },
+      "after_minus_gawk": {
+        "median_ms": -12.417011,
+        "ci_ms": [
+          -12.605575,
+          -12.12007
+        ],
+        "wins": 17,
+        "ties": 0
+      },
+      "after_minus_before": {
+        "median_ms": -0.084197,
+        "ci_ms": [
+          -0.111567,
+          0.071648
+        ],
+        "wins": 11,
+        "ties": 0
+      }
+    },
+    "dense": {
+      "args": [
+        "/(abc|abd)/ {n++} END{print n+0}"
+      ],
+      "records": 1000,
+      "input_bytes": 98000,
+      "input_sha256": "236dbd97555abe09b3f746d40d05ced37c37501d886e2cf66db3876063b7bfd8",
+      "bawk_skip": "GNU awk is the only peer in this run",
+      "profile": {
+        "before": {
+          "compiles": 1,
+          "starts": 98000,
+          "transitions": 618000
+        },
+        "after": {
+          "compiles": 1,
+          "starts": 32066,
+          "transitions": 288330
+        }
+      },
+      "expected": "0\n",
+      "warmups_ns": [
+        {
+          "gawk": 3702039,
+          "after": 8909797,
+          "before": 15994943
+        },
+        {
+          "after": 9004364,
+          "before": 16294255,
+          "gawk": 4058279
+        }
+      ],
+      "samples_ns": [
+        {
+          "gawk": 3924493,
+          "before": 16641196,
+          "after": 9084392
+        },
+        {
+          "before": 17043335,
+          "after": 9551280,
+          "gawk": 4375531
+        },
+        {
+          "after": 9570399,
+          "before": 17255729,
+          "gawk": 4188926
+        },
+        {
+          "gawk": 3953392,
+          "before": 17155942,
+          "after": 9452122
+        },
+        {
+          "gawk": 3904293,
+          "before": 16807822,
+          "after": 9332985
+        },
+        {
+          "gawk": 3482615,
+          "after": 8811650,
+          "before": 15645223
+        },
+        {
+          "gawk": 3803666,
+          "after": 8731411,
+          "before": 15658733
+        },
+        {
+          "gawk": 3793607,
+          "after": 8885638,
+          "before": 15782979
+        },
+        {
+          "after": 8647874,
+          "before": 15662682,
+          "gawk": 3562943
+        },
+        {
+          "gawk": 3522204,
+          "after": 8803660,
+          "before": 16049913
+        },
+        {
+          "gawk": 4351981,
+          "before": 17963910,
+          "after": 9898820
+        },
+        {
+          "gawk": 3831826,
+          "before": 16754853,
+          "after": 9276687
+        },
+        {
+          "gawk": 3402008,
+          "after": 8728282,
+          "before": 16283555
+        },
+        {
+          "before": 31252217,
+          "after": 14198793,
+          "gawk": 6283579
+        },
+        {
+          "before": 17155062,
+          "after": 9263178,
+          "gawk": 3876574
+        },
+        {
+          "gawk": 4069729,
+          "before": 16254356,
+          "after": 8950126
+        },
+        {
+          "gawk": 3624451,
+          "after": 8825729,
+          "before": 15875307
+        }
+      ],
+      "median_ms": {
+        "gawk": 3.876574,
+        "before": 16.641196,
+        "after": 9.084392
+      },
+      "after_minus_gawk": {
+        "median_ms": 5.326274,
+        "ci_ms": [
+          5.159899,
+          5.428692
+        ],
+        "wins": 0,
+        "ties": 0
+      },
+      "after_minus_before": {
+        "median_ms": -7.478166,
+        "ci_ms": [
+          -7.68533,
+          -7.049578
+        ],
+        "wins": 17,
+        "ties": 0
+      }
+    },
+    "dynamic": {
+      "args": [
+        "{p=NR%2 ? \"[^ab]d\" : \"[^cd]e\"; if (match($0,p)) n++} END{print n+0}"
+      ],
+      "records": 8000,
+      "input_bytes": 24000,
+      "input_sha256": "a415c313eaf631489f12207cf94bc4a75665b49c8e62d3853051a71d15edf362",
+      "bawk_skip": "GNU awk is the only peer in this run",
+      "profile": {
+        "before": {
+          "compiles": 8000,
+          "starts": 20000,
+          "transitions": 36000
+        },
+        "after": {
+          "compiles": 8000,
+          "starts": 20000,
+          "transitions": 36000
+        }
+      },
+      "expected": "4000\n",
+      "warmups_ns": [
+        {
+          "gawk": 5562599,
+          "before": 20386133,
+          "after": 19426390
+        },
+        {
+          "gawk": 5644136,
+          "after": 20226258,
+          "before": 20867090
+        }
+      ],
+      "samples_ns": [
+        {
+          "gawk": 5374163,
+          "after": 19451569,
+          "before": 20615348
+        },
+        {
+          "gawk": 6240659,
+          "before": 21363127,
+          "after": 20727825
+        },
+        {
+          "gawk": 5388243,
+          "after": 19342942,
+          "before": 20203729
+        },
+        {
+          "after": 20223018,
+          "before": 20655827,
+          "gawk": 5993157
+        },
+        {
+          "before": 20485131,
+          "after": 19300323,
+          "gawk": 5478860
+        },
+        {
+          "gawk": 5214398,
+          "after": 19017081,
+          "before": 19822279
+        },
+        {
+          "after": 20421812,
+          "before": 20829202,
+          "gawk": 5647896
+        },
+        {
+          "after": 20999218,
+          "before": 20948788,
+          "gawk": 5909539
+        },
+        {
+          "after": 20409974,
+          "before": 21138893,
+          "gawk": 6018476
+        },
+        {
+          "before": 21111834,
+          "after": 20328316,
+          "gawk": 6074434
+        },
+        {
+          "after": 20538520,
+          "before": 21015787,
+          "gawk": 5976667
+        },
+        {
+          "gawk": 5800642,
+          "before": 21365407,
+          "after": 20514061
+        },
+        {
+          "gawk": 5733234,
+          "after": 20564659,
+          "before": 21256071
+        },
+        {
+          "gawk": 11071738,
+          "after": 31739545,
+          "before": 43306438
+        },
+        {
+          "gawk": 9895280,
+          "after": 27524209,
+          "before": 26965865
+        },
+        {
+          "gawk": 5927208,
+          "after": 20244747,
+          "before": 20105172
+        },
+        {
+          "gawk": 5790252,
+          "before": 19720773,
+          "after": 18912794
+        }
+      ],
+      "median_ms": {
+        "gawk": 5.909539,
+        "after": 20.409974,
+        "before": 20.948788
+      },
+      "after_minus_gawk": {
+        "median_ms": 14.391498,
+        "ci_ms": [
+          14.077406,
+          14.773916
+        ],
+        "wins": 0,
+        "ties": 0
+      },
+      "after_minus_before": {
+        "median_ms": -0.728919,
+        "ci_ms": [
+          -0.851346,
+          -0.432809
+        ],
+        "wins": 14,
+        "ties": 0
+      }
+    }
+  },
+  "loadavg": [
+    [
+      12.00146484375,
+      7.63134765625,
+      6.6748046875
+    ],
+    [
+      12.68017578125,
+      7.90966796875,
+      6.77490234375
+    ]
+  ]
+}

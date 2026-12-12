@@ -400,10 +400,16 @@ fn ar_open(group: u64) -> unit needs { native } {
     }
 }
 
-// Each top-level branch must start with a literal byte, possibly after
-// a begin assertion. A zero table entry rules out that byte, 1..256
-// encodes a required second byte plus one, and 257 permits any successor.
-// Branches sharing a first byte must agree to require a second byte.
+// A zero entry rules out this first byte, 1..256 encodes a required
+// second byte plus one, and 257 permits any successor. All paths sharing
+// a first byte must agree to require a second byte.
+fn ar_candidate(c: u64, second: u64) -> unit needs { native } {
+    let slot = wrap_add(3410600, c);
+    ar_put(slot, if cell(slot) == 0 || cell(slot) == second { second } else { 257 })
+}
+
+// Handle literal-led alternatives as they are compiled. Other starts
+// need the complete graph, including the jumps patched by ar_close.
 fn ar_initial(branch: u64) -> unit needs { native } {
     let start = if branch < ar_pc() && cell(branch) == 4 { wrap_add(branch, 2) } else { branch };
     if start == ar_pc() || cell(start) != 1 {
@@ -427,12 +433,11 @@ fn ar_initial(branch: u64) -> unit needs { native } {
                 ar_inc(3410035)
             } else { ar_put(3410035, ar_none()) }
         };
-        let slot = wrap_add(3410600, cell(wrap_add(start, 1)));
         let next = wrap_add(start, 2);
         let second = if next < ar_pc() && cell(next) == 1 {
             wrap_add(cell(wrap_add(next, 1)), 1)
         } else { 257 };
-        ar_put(slot, if cell(slot) == 0 || cell(slot) == second { second } else { 257 })
+        ar_candidate(cell(wrap_add(start, 1)), second)
     }
 }
 
@@ -634,6 +639,58 @@ fn ar_simple() -> u64 needs { native } {
     } else { 0 }
 }
 
+// Reuse the closure stack and a fresh visit epoch. Mark on push so even
+// nullable loops need at most one stack cell per compiled instruction.
+fn ar_enqueue(pc: u64) -> unit needs { native } {
+    let mark = wrap_add(3430000, wrap_sub(pc, 3411000) / 2);
+    if cell(mark) != cell(3410010) {
+        ar_put(mark, cell(3410010));
+        ar_put(cell(3410025), pc);
+        ar_inc(3410025)
+    }
+}
+
+// Collect all possible first consuming instructions without changing the
+// capture or branch order of an actual match. Ignoring a begin assertion
+// or a capture constraint can only add candidates. End and word assertions
+// can set ar_pending even before consuming a byte, so keep those unfiltered.
+fn ar_first_bytes() -> unit needs { native } {
+    ar_put(3410035, ar_none());
+    ar_put(3410034, 1);
+    for i in range(256) { let clear = put_cell(3410600 + i, 0); };
+    ar_inc(3410010);
+    ar_put(3410025, 3540000);
+    ar_enqueue(wrap_add(3411000, cell(3411001)));
+    while cell(3410025) > 3540000 {
+        ar_put(3410025, wrap_sub(cell(3410025), 1));
+        let pc = cell(cell(3410025));
+        let op = cell(pc);
+        let v = cell(wrap_add(pc, 1));
+        let next = wrap_add(pc, 2);
+        if op == 2 || op == 5 || op == 11 || op == 12 {
+            ar_put(3410034, 0);
+            break
+        };
+        if op == 1 || op == 3 {
+            let second = if cell(next) == 1 {
+                wrap_add(cell(wrap_add(next, 1)), 1)
+            } else { 257 };
+            if op == 1 {
+                ar_candidate(v, second);
+                if ar_ignores_case() && ar_alpha(v) { ar_candidate(v ^ 32, second) }
+            } else {
+                // Class tables already account for case folding and negation.
+                for i in range(256) {
+                    if packed_get(wrap_add(v, i)) != 0 { ar_candidate(i, second) }
+                }
+            }
+        } else {
+            if op == 8 || op == 9 || op == 10 || op == 14 { ar_enqueue(wrap_add(pc, v)) };
+            if op != 8 { ar_enqueue(next) }
+        }
+    }
+}
+
 fn ar_compile() -> unit needs { native } {
     ar_prepare();
     ar_put(3410004, 0);
@@ -642,7 +699,7 @@ fn ar_compile() -> unit needs { native } {
     ar_put(3410008, 0);
     ar_put(3410031, 0);
     ar_put(3410035, 0);
-    // Only exact byte comparisons qualify. A branch can disable the filter.
+    // Only exact byte comparisons qualify for the inline literal scan.
     ar_put(3410034, if ar_ignores_case() { 0 } else { 1 });
     ar_open(0);
     while ar_peek() != 256 && ar_error() == 0 {
@@ -659,6 +716,9 @@ fn ar_compile() -> unit needs { native } {
         ar_put(3410009, stride);
         if ar_error() == 0 {
             ar_put(3410033, ar_simple());
+            // State 2 defers graph analysis. A changing pattern on a
+            // short subject can cost more to index than to search once.
+            if cell(3410033) == 0 && cell(3410034) == 0 { ar_put(3410034, 2) };
             ar_put(3410014, 1)
         }
     }
@@ -830,7 +890,7 @@ fn ar_seek_start(first: u64, length: u64) -> unit needs { native } {
         let at = wrap_add(first, pos);
         let second = cell(wrap_add(3410600, cell(at) & 255));
         if second != 0 && (second == 257 || wrap_add(pos, 1) == length ||
-                wrap_sub(second, 1) == cell(wrap_add(at, 1))) {
+                ar_equivalent(wrap_sub(second, 1), cell(wrap_add(at, 1)))) {
             ar_put(3410020, pos);
             if i != 0 { ar_put(3410030, cell(wrap_sub(at, 1))) };
             break
@@ -888,7 +948,7 @@ fn ar_search(first: u64, length: u64, offset: u64) -> unit needs { native } {
     // start is already known to satisfy the assertion.
     let initial = if anchored { 3411004 } else { entry };
     let last_start = if anchored { 0 } else { length };
-    let filter = cell(3410034) != 0;
+    let filter = cell(3410034) == 1;
     ar_put(3410030, if offset == 0 { 256 } else { cell(wrap_sub(wrap_add(first, offset), 1)) });
     while cell(3410020) <= length && (cell(3410022) != 0 ||
         (cell(3410020) <= last_start && cell(3410100) == ar_none())) {
@@ -940,7 +1000,12 @@ fn ar_match(first: u64, length: u64, pattern: u64, width: u64, offset: u64) -> b
                     if !cached { ar_compile() };
                     if ar_error() == 0 {
                         if cell(3410033) != 0 { ar_run(first, length, offset) } else {
-                            if cell(3410034) != 0 && cell(3410035) != ar_none() {
+                            // Build on reuse or when there are at least
+                            // as many input bytes as table entries.
+                            if cell(3410034) == 2 && (cached || wrap_sub(length, offset) >= 256) {
+                                ar_first_bytes()
+                            };
+                            if cell(3410034) == 1 && cell(3410035) != ar_none() {
                                 ar_options(first, length, offset)
                             } else { ar_search(first, length, offset) }
                         }
