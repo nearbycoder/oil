@@ -70,7 +70,7 @@ fn path_end(name: u64) -> u64 needs { native } {
 
 // A frame holds the parent, prefix length, next index, limit and free
 // space offset. Only directory data along the active ancestry is retained.
-fn path_push(path: bytes, n: u64, frame: u64) -> unit needs { native, fs } {
+fn path_directory(path: bytes, n: u64, frame: u64) -> unit needs { native, fs } {
     let first = wrap_add(frame, 10);
     if first > 3500000 { path_status(2) } else {
         match dir_read(path, first, wrap_sub(3500000, first)) {
@@ -92,6 +92,8 @@ fn path_push(path: bytes, n: u64, frame: u64) -> unit needs { native, fs } {
                     path_set(wrap_add(frame, 2), list);
                     path_set(wrap_add(frame, 3), limit);
                     path_set(wrap_add(frame, 4), limit);
+                    path_set(wrap_add(frame, 5), cell(2600103));
+                    path_set(wrap_add(frame, 6), cell(2600104));
                     path_set(2600000, frame)
                 }
             }
@@ -100,10 +102,37 @@ fn path_push(path: bytes, n: u64, frame: u64) -> unit needs { native, fs } {
     }
 }
 
+// Only active ancestors form a cycle. A sibling alias is a distinct path.
+fn path_cycle() -> bool needs { native } {
+    path_set(2600006, cell(2600000));
+    while cell(2600006) != 0 && (cell(wrap_add(cell(2600006), 5)) != cell(2600103) || cell(wrap_add(cell(2600006), 6)) != cell(2600104)) {
+        path_set(2600006, cell(cell(2600006)))
+    };
+    cell(2600006) != 0
+}
+
+fn path_type(full: bytes, kind: u64) -> u64 needs { native, fs } {
+    let follow = cell(122) == 1;
+    if kind == 0 || (follow && (kind == 10 || kind == 4)) {
+        match file_info(full, 2600100, follow) {
+            ok(value) { (cell(2600100) / 4096) & 15 }
+            err(code) { path_status(2); 0 }
+        }
+    } else { kind }
+}
+
+fn path_push(path: bytes, n: u64, frame: u64) -> unit needs { native, fs } {
+    if cell(122) == 1 && path_cycle() {
+        path_status(2)
+    } else {
+        path_directory(path, n, frame)
+    }
+}
+
 fn path_visit(frame: u64, row: u64) -> unit needs { native, fs, stdin, stdout } {
     let name = wrap_add(row, 1);
     let kind = cell(row);
-    if (kind == 4 || kind == 8) && (cell(name) != 46 || cell(121) == 1) {
+    if (kind == 4 || kind == 8 || kind == 0 || (kind == 10 && cell(122) == 1)) && (cell(name) != 46 || cell(121) == 1) {
         let n = cell(wrap_add(frame, 1));
         let slash = n > 0 && cell(wrap_add(2600999, n)) != 47;
         let prefix = if slash { wrap_add(n, 1) } else { n };
@@ -116,10 +145,11 @@ fn path_visit(frame: u64, row: u64) -> unit needs { native, fs, stdin, stdout } 
             let dest = wrap_add(2601000, prefix);
             for i in range(count) { path_set(wrap_add(dest, i), cell(wrap_add(name, i))) };
             let full = bytes_from_cells(2601000, total);
-            if kind == 4 {
+            let actual = path_type(full, kind);
+            if actual == 4 {
                 path_push(full, total, cell(wrap_add(frame, 4)))
             } else {
-                path_status(search_file(full))
+                if actual == 8 { path_status(search_file(full)) }
             }
         }
     }
@@ -130,7 +160,8 @@ fn walk_paths(path: bytes) -> unit needs { native, stdin, stdout, fs } {
     path_set(2600000, 0);
     if n > 4095 { path_status(2) } else {
         for i in range(n) { path_set(wrap_add(2601000, i), byte_or(path, i, 0)) };
-        path_push(if n == 0 { "." } else { path }, n, 2700000);
+        let root = if n == 0 { "." } else { path };
+        if path_type(root, 4) == 4 { path_push(root, n, 2700000) };
         while cell(2600000) != 0 && (cell(9) == 0 || cell(120) != 0) {
             let frame = cell(2600000);
             let current = cell(wrap_add(frame, 2));
