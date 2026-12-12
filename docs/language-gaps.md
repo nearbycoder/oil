@@ -218,7 +218,8 @@ bootstrap/tests/signed-narrow/verify.sh bootstrap/seeds
   its type in constructors and updates. Selecting a field preserves that
   type. Copying a boolean option into a numeric option fails with
   `E020` in the reference and `record field type mismatch` on Linux.
-  Linux and Apple silicon also accept a [generic field](../bootstrap/tests/generic-options/)
+  Linux, Apple silicon, Windows x64 and both Wasm modes also accept a
+  [generic field](../bootstrap/tests/generic-cross/)
   such as `record Box<T>(item:option<T>);` when `T` resolves to `u64`,
   `bool` or `bytes`. See the [reading cache](../bootstrap/examples/reading-cache/).
   Passing an option as `T`, nesting options and using `option<T>` in
@@ -297,9 +298,16 @@ and two in both modes. Disjoint subslices can share an origin.
 When both byte ranges are known, strict checks also reject overlapping
 writes through independent slices and direct workspace operations.
 All 2,588 mutations in the [literal interval suite](../bootstrap/tests/loan-intervals/)
-are now rejected. In a [separate suite](../bootstrap/tests/ownership-probes/),
+are now rejected. The [record suite](../bootstrap/tests/loan-records/)
+also rejects 82 formerly accepted mutations and passes all 90 stable
+controls. This includes replacing a borrowed field with a disjoint slice.
+The compiler preserves [selected payloads](../bootstrap/tests/field-spans/)
+through `match` and `try`, and follows [literal lengths](../bootstrap/tests/loan-literals/)
+through immutable locals. In a [separate suite](../bootstrap/tests/ownership-probes/),
 22 mutations still pass, including writes through helpers and captures.
-Do not assume a borrowed view freezes its bytes or survives a reset.
+[oloan](../bootstrap/tools/oloan/) flags all 22 on these inputs. Unknown
+destinations can still need review. A borrow cannot freeze bytes or keep
+an allocation alive through a reset.
 
 Both Apple silicon seeds rejected
 [an aliased call](../bootstrap/tests/loan-views/fail/aliased_params.oil)

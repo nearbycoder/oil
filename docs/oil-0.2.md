@@ -12,9 +12,12 @@ stricter slice checks at `873b4686`, constant-index updates at `be93fe4b`,
 checked runtime reads at `51c800f5` and checked updates at `9a2de405`.
 The `4dc90aff` seeds added generic option fields and direct checks for
 overlapping workspace writes. In `5b773234` a checked update of a named
-array skips copying the array on a miss. The full Linux x64 suite passed
-on a clean archive of `b4098d6d`. The updated README and agent
-examples passed their own checks afterwards. The results below identify
+array skips copying the array on a miss. The `3225f800` seeds follow
+slice fields through record updates, track selected payloads through
+`try` and keep independent alias groups separate. The full Linux x64 suite passed
+on a clean archive of `9782dd42`. New [guide checks](../bootstrap/tests/guide-portable/)
+also exercise the documented Unix and PowerShell arguments, including
+zero requests and a rejected division with its guard removed. The results below identify
 native hosts and emulators separately.
 
 ## Changes for existing programs
@@ -101,10 +104,14 @@ This compares test identities and cannot detect a weakened assertion.
   `array_get` and `array_set`, retries and same-name helpers.
   With `e6709839`, unchanged `result<[u64; N], u64>` signatures for
   lengths 1–7 also qualify for reuse. The current Linux x64 and QEMU
-  ARM64 checkers matched 1,120 consecutive comparisons and 4,043 edits
-  per host in both modes. [olsp](../bootstrap/tools/olsp/) also replays
+  ARM64 checkers matched 1,120 consecutive comparisons and 4,292 edits
+  per host in both modes. These include 249 generic record edits with
+  83 expected rejections. [olsp](../bootstrap/tools/olsp/) also replays
   31 generic option snapshots. Generic record declarations still cause
-  full checks.
+  full checks. The [strict editor session](../bootstrap/tools/olsp/)
+  accepts `checked.sh SERVER CHECKER --strict-borrows`. It rechecks each
+  whole snapshot, so its reuse count stays zero. The editor and a fresh
+  compiler agreed on 34 edits across two buffers in each mode.
   Use `offset` and `limit` on session queries to page through large graphs.
 * The [locked-project study](../bench/agent/incremental/) matched 1,147
   paired outcomes. Both focused runs missed a failure outside the selected
@@ -171,10 +178,19 @@ This compares test identities and cannot detect a weakened assertion.
   and allows an independent function to report its own error.
   At `47ba5369`, [orepair](../bootstrap/tools/orepair/#supported-repairs-and-limits)
   can check signed and scalar option parameters before the argument
-  being repaired. It still unquotes only boolean and unsigned literals.
+  being repaired. With `13f90ba2`, a fixed array or a checked array
+  result can also come first. Write the length as one digit, 1–8 for
+  a bare array or 1–7 for an array in a result. Padded or computed
+  lengths stop the edit. The repair still unquotes only boolean and
+  unsigned literals.
 * Follow a [locked repair](../bootstrap/examples/agent-cycle/) from
   diagnostics through verification. [orename](../bootstrap/tools/orename/)
-  can plan a field or local rename and verify the inverse. For recursion,
+  can plan a field or local rename and verify the inverse.
+  [oagent](../bootstrap/tools/oagent/) checks test membership in both
+  directions before publishing an edit. It rejects promoted private test
+  helpers and same-count swaps even when all remaining tests pass. It
+  checks the file and test name, so changed assertions need review.
+  For recursion,
   [ocycle](../bootstrap/tools/ocycle/) checks the compiler's ordered
   edges against the source files and locates the reference that closes
   the cycle. The language server supplies up to 64 edges as related
@@ -254,7 +270,8 @@ and bytes. With `90b6e9ec` the native compiler can also store each in
 a [record field](../bootstrap/tests/record-options/). The field counts as
 two words of eight. Constructors and updates can infer the type of `none`.
 All 79 mixed-width layouts passed on Linux x64 and emulated ARM64.
-Linux and Apple silicon now accept `record Box<T>(item:option<T>);`
+Linux, Apple silicon, Windows x64 and both Wasm modes accept
+`record Box<T>(item:option<T>);`
 when `T` resolves to `u64`, `bool` or `bytes`. Each Linux host matched
 [81 substitutions](../bootstrap/tests/generic-options/) to the concrete
 layouts byte for byte and rejected 41 invalid cases. The four-station
@@ -262,8 +279,15 @@ layouts byte for byte and rejected 41 invalid cases. The four-station
 batches and ten usage errors on each target. A generic function still
 cannot take `option<T>` or an unconstrained `Box<T>` of this form.
 Nested options and generic record payloads in results remain open.
-The [reference checker](language-gaps.md#two-compilers-different-contracts),
-the Windows generator and both Wasm modes also accept concrete fields.
+The [shared generic tests](../bootstrap/tests/generic-cross/) at `3225f800`
+ran 48 programs across six targets. All 24 generic and concrete pairs
+produced identical images within each target. All 78 invalid builds
+agreed on the diagnostic message and byte. Wasm ran in Node, PE in Wine
+and Darwin through the Linux ARM64 adapter. The [bike station board](../bootstrap/examples/status-board/) uses the
+same layout for availability and bike counts. The [telemetry example](../bootstrap/examples/telemetry-window/)
+checks 729 combinations of absent and present readings in a three-second
+window. The [reference checker](language-gaps.md#two-compilers-different-contracts)
+accepts concrete fields.
 The reference accepts a record of nine scalar fields. The Linux compiler
 limits a record to eight physical words.
 
@@ -338,7 +362,10 @@ At `05c0f498`,
 [generic implementations](../bootstrap/tools/oprotocol/tests/batches.oprotocol)
 must be disjoint even for unrequested types. The tests cover all 676
 ordered pairs of two-argument patterns and 256 four-argument type lists.
-The compiler checks the template body only for named specializations.
+At `2b8f763b`, the specializer checks optional field constraints before
+choosing an implementation. All 144 mixed tuples across nine
+implementations passed on both Linux targets. The compiler checks the
+template body only for named specializations.
 
 Generic records currently take up to four parameters over scalar values.
 Records cannot yet substitute for scalar type variables. Narrow types
@@ -447,6 +474,24 @@ analysis in `ed94b6f0`, oloan classified the original 46 mutations as
 of uncertain cases. A successful compiler check alone cannot guarantee
 that a borrowed view stays unchanged.
 
+At `3225f800` the [record tests](../bootstrap/tests/loan-records/) ran
+174 ordinary programs on each Linux target. Strict checking rejected
+all 82 previously missed mutations and both required conflicts. All 90
+stable controls passed, including a replacement that left the borrowed
+field untouched. The [field probes](../bootstrap/tests/field-spans/)
+cover independent alias groups, `try` and both arms of a result. The
+[literal tests](../bootstrap/tests/loan-literals/) verified 34 executions
+and 14 strict rejections per target on Linux and adapted Darwin. The
+compiler follows the decoded length through parentheses and immutable
+local copies. Branches and calls can still hide the length.
+
+The broader ownership suite still found 22 mutations that passed the
+compiler at `3225f800`. With the [oloan changes](../bootstrap/tools/oloan/)
+in `fb118fbe`, the separate tool flagged all 46 original mutations and
+four tracked conflicts. It cleared all 37 stable controls. These tests
+include a non-exported helper called only from `main`. Multiple callers,
+opaque payloads and exhausted analysis storage can still yield unknowns.
+
 [oproject](../bootstrap/tools/oproject/) carries both choices through
 its caches. In the [result-use matrix](../bootstrap/tests/obligations/),
 846 functions passed and 1,678 failed as expected with either borrow
@@ -529,6 +574,15 @@ Four owners stayed blocked until readers released them. All four
 allocations could then be reused. Public observations cannot count
 redundant internal cleanup calls that leave no trace.
 
+The [framed reader tests](../bootstrap/tests/frame-deadlines/) cover
+107 scripted traces, 214 joins and 107 successful storage refills per
+Linux target. A separate five-millisecond timeout used the live monotonic
+clock and resumed a partial frame. The arrivals were scripted. A second
+[pipe test](../bootstrap/tests/frame-pipes/) used 80 nonblocking Linux
+pipes per target, with real reads, EOF and deadlines. It checked 273 joins,
+32 stops and 14 recoverable rejections. The driver controlled the
+fragment boundaries and when each writer closed.
+
 **Next acceptance test.** Reject dropped results, escaping references,
 write conflicts and use after reset in the compiler, including through
 calls. Check the internal release count at real deadlines. Require a
@@ -576,6 +630,13 @@ time. Comparing `bdf6d0c0` with `9b8bc89a` on shared Linux x64, checking
 longer with one and 30% longer with 60. Steady builds of real programs took
 0.84–3.47% longer. This revision range includes generic option changes.
 The study measured earlier compiler revisions under variable load.
+
+A [follow-up](../bench/agent/checker-spans-next/) compared `cf78e59a`
+with both earlier compilers on shared Linux x64. Across 64 pairs and
+a fresh 32-pair repeat, steady checks with one or 60 live loans took
+10.29–11.49% less time than at `7dd04cad`. They still took 7.89–8.10%
+longer with one loan and 14.47–14.72% longer with 60 than at `bdf6d0c0`.
+These timings predate the field checks in the current seeds.
 
 The [paired build study](../bench/updates/) compared 07b14d6 with cfef96e
 on one shared Linux x64 host. Median application build times fell 28–34%.
@@ -760,6 +821,16 @@ native tools. The paired intervals favored Oil in 65 of 66 comparisons.
 Apparent disk usage against GNU du was inconclusive in run three.
 All eleven Oil wall medians in that run rose against the earlier study.
 
+In [two later runs](../bench/agent/commands-current/) at `7dd04cad`,
+Oil had lower median elapsed time, CPU time and peak RSS on all eleven
+tasks in both runs. Oil won 649 of 682 elapsed-time pairs against Blood
+and 665 against the native tools. All 44 individual paired intervals
+favored Oil. The ojq binary was larger than jq. These runs used the
+same shuffle on shared x64 hardware and warm tmpfs. The Oil medians for
+sparse counting, listing all files and allocated disk usage more than
+doubled on the second run. The peers also slowed. The measurements do
+not isolate compiler improvements or cover the latest seeds.
+
 Two follow-ups paired the `e3054759` and `caa5c363` builds on warm inputs.
 The [stream repeat](../bench/agent/stream-controls/) used 256 pairs per
 workload. CSV summation slowed 0.71%, losing 176 pairs. TSV summation
@@ -900,9 +971,9 @@ both Linux seeds and five tools.
 
 The [Windows suite](../bootstrap/targets/windows/README.md#native-windows-verification-over-ssh)
 passed 224 cases at `e4d4a652`, 230 at `ee11c9af`, 240 at `857cfe98`,
-247 at `69977683` and 255 at `95032c38` on Windows x64. The last run
-rebuilt the PE compiler twice and checked 203 array rejections with
-the third stage. It reproduced the Windows-hosted Linux compiler,
+247 at `69977683`, 255 at `95032c38` and 271 at `3225f800` on Windows
+x64. The last run rebuilt the PE compiler twice. The third stage checked
+203 array and 112 generic rejections. It reproduced the Windows-hosted Linux compiler,
 which rebuilt both Linux seeds. The
 [JSON checks](../bootstrap/tests/pe-json/) matched six successes and
 51 rejections on Windows.
@@ -911,29 +982,29 @@ The [full Wasm suite](../bootstrap/targets/wasm/verify.sh) went from
 532 modules and 3,937 rejections with fixed reads to 569 modules and
 4,064 rejections with updates. Adding checked reads brought the total
 to 591 modules and 4,122 rejections. Checked updates at `a8c0cde1`
-brought it to 613 modules and 4,222 rejections. We checked capacity limits
+brought it to 613 modules and 4,222 rejections. Generic records at
+`3225f800` brought it to 634 modules and 4,441 rejections. We checked capacity limits
 with both Linux generators and [rebuilt the compiler](../bootstrap/examples/wasm-compiler/)
 twice under Node. Six programs matched both native targets.
 
-The [portable suite](../bootstrap/tests/portable/) at `95032c38`
-includes checked reads and updates. Each Linux target and Apple
-silicon ran 29 programs and rejected 132. Linux ARM64 ran under QEMU.
-Windows x64 on hardware and under Wine ran 25 and rejected 119.
-Each Wasm mode ran 26 and rejected 119. The additional Wasm case passes
+The [portable suite](../bootstrap/tests/portable/) at `3225f800`
+includes checked reads, updates and generic option fields. Each Linux target and Apple
+silicon ran 30 programs and rejected 135. Linux ARM64 ran under QEMU.
+Windows x64 on hardware and under Wine ran 26 and rejected 122.
+Each Wasm mode ran 27 and rejected 122. The additional Wasm case passes
 two eight-word records and a boolean. Native backends reject a 17-word call.
 
-With the `5b773234` seeds, a physical Apple silicon Mac rebuilt the
+With the `3225f800` seeds, a physical Apple silicon Mac rebuilt the
 native compiler twice, reproduced both Linux seeds and compared five
 native tools with 35 Linux results. The [Darwin span probes](../bootstrap/tests/darwin-spans/)
 ran 12 programs and rejected 11 on the Mac, including a write whose
 decoded string writes a newline to the borrowed cell. The [address reader](../bootstrap/tools/oaddr/)
 checks stack and instruction positions for direct and computed updates
-on Linux and through the Darwin adapter. The Windows x64 hardware run
-again passed 255 cases, including 203 array rejections checked by stage
-three. It also ran 25 portable programs, rejected 119 and matched all
-57 portable JSON cases.
+on Linux and through the Darwin adapter. On the Mac the ordinary
+[record example](../bootstrap/tests/loan-records/slot.oil) printed 66.
+Strict checking rejected the write at byte 148 without emitting a file.
 
-At `9a2de405` the Intel Mac compiler rebuilt twice and passed 229 runs
+At `3225f800` the Intel Mac compiler rebuilt twice and passed 233 runs
 using a Linux syscall adapter. The [locked project suite](../bootstrap/targets/macos/tests/projects/)
 at `f62e9904` checked 19 tests across five applications and matched the
 12 cross-built images on Apple silicon.
@@ -947,11 +1018,11 @@ verification dependencies for parts of the matrix.
 
 ## 6. Crude compatibility
 
-With Oil at `99d1a67f` and Crude at `77ce9aab`, the [Wasm replay
+With Oil at `8ebdd338` and Crude at `4f0e1e31`, the [Wasm replay
 test](../bootstrap/targets/wasm/verify-gallery.mjs) compared the trees and
 104,393,728 pixels of 80 demos and 200 walkthroughs for both the original
 and edited builds. The [event test](../bootstrap/tests/gallery/) checked
-1,545 trees and 463,256,064 pixels against the locked `f308e0c5`
+1,545 trees and 463,256,064 pixels against the locked `bdf6d0c0`
 reference. Coverage included 77 scene replays, 200 walkthroughs, five
 focused cases, four edited replays and 1,259 events. All matched on x64,
 QEMU ARM64 and Wasm. These checks use a separate Crude checkout and

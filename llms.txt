@@ -80,8 +80,8 @@ Find overloads, argument order, returns and effects in
 bootstrap/agent/builtins.json (published as builtins.json). The profile
 tool queries this inventory. odescribe reads a Linux compiler binary
 without running the binary being inspected. For syntax such as array_get,
-array_set and array_with use profile language. Its JSON describes this
-checkout's limits and flags by driver. Check the complete program too.
+array_set, array_with and generic option fields use profile language.
+Its JSON describes limits and flags by driver. Check the complete program too.
 
     (
       set -eu

@@ -32,7 +32,7 @@ other platforms. The [platform matrix](docs/platform-bootstrap.md) records
 hardware, emulation and cross-build coverage.
 
 For a machine-readable summary, use [`profile language`](bootstrap/agent/profile/README.md)
-in a Linux checkout. It lists driver arguments, array operations and limits
+in a Linux checkout. It lists driver arguments, generic records, array operations and limits
 for that revision. Use `profile lookup NAME` for Linux builtin signatures.
 Run the target compiler to verify the combination you plan to use.
 
@@ -123,7 +123,7 @@ The workflow below assumes the Linux checkout unless a tool lists another host.
 
 | Need | Use |
 | --- | --- |
-| Recheck one buffer repeatedly | [ocheck](bootstrap/tools/ocheck/README.md) takes length-prefixed single-file requests up to 65,536 bytes. Inspect `--stats` for actual reuse. Use [olsp](bootstrap/tools/olsp/README.md) for editor integration. |
+| Recheck one buffer repeatedly | [ocheck](bootstrap/tools/ocheck/README.md) takes length-prefixed single-file requests up to 65,536 bytes. Inspect `--stats` for actual reuse. Use [olsp](bootstrap/tools/olsp/README.md) for editor integration. Append `--strict-borrows` to the `checked.sh` launcher for full borrow checks after each edit. |
 | Trace dependencies, effects or tests | [osession](bootstrap/tools/osession/README.md) serves JSON lines for one immutable snapshot. Follow `nextOffset` and restart after edits. Use [oeffects](bootstrap/tools/oeffects/README.md) for call paths. |
 | Find several errors or explain a call | Choose `check --json --all` for up to 32 diagnostics or `--detail` for the first. Use [ocycle](bootstrap/tools/ocycle/README.md) on a cycle trace. Recheck after each repair. |
 | Propose a guarded repair | Pass the same `--baseline "$work/before.json"` to [oheal](bootstrap/tools/oheal/README.md) for diagnosis and repair. This catches tests lost before relocking. [ofix](bootstrap/tools/ofix/README.md) works on explicit files. Review the proposed diff and rerun the full suite. |
