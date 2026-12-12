@@ -1200,6 +1200,9 @@ textarea::selection {
   font-weight: 560;
   margin-bottom: 12px;
 }
+.build-study .heading h3 {
+  margin-bottom: 0;
+}
 .build-study .panel {
   margin-top: 26px;
   background: linear-gradient(115deg, #201c16, var(--surface) 48%);

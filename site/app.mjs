@@ -323,6 +323,12 @@ function switchRun(ids, select) {
     };
   });
 }
+switchRun(["build-revisions", "build-order"], (order) => {
+  $("build-revisions-view").hidden = !!order;
+  $("build-order-view").hidden = !order;
+  $("build-samples").hidden = !!order;
+  $("order-samples").hidden = !order;
+});
 const pureMarkup = $("checks").innerHTML;
 const pureScope = $("check-scope").textContent;
 switchRun(["pure-checks", "hosted-checks"], (hosted) => {

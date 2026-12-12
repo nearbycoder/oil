@@ -393,14 +393,30 @@
           >Raw samples <svg><use href="#download" /></svg
         ></a>
         <section id="scaling" class="build-study" aria-labelledby="scaling-title">
-          <h3 id="scaling-title">Compiling larger projects</h3>
-          <p>
-            How much time does Oil take to compile thousands of functions?
-            We built each program with the Linux seed before and after adding
-            imports, integer ranges and forward calls. Both compilers read
-            identical files with dependencies first.
-          </p>
-          <div class="panel"><!-- compiler scaling --></div>
+          <div class="heading">
+            <h3 id="scaling-title">Compiling larger projects</h3>
+            <div class="runs" role="group" aria-label="Compiler comparison">
+              <button id="build-revisions" aria-controls="build-revisions-view" aria-pressed="true">Compiler changes</button>
+              <button id="build-order" aria-controls="build-order-view" aria-pressed="false">Call order</button>
+            </div>
+          </div>
+          <div id="build-revisions-view">
+            <p>
+              We compiled the same files before and after adding imports,
+              integer ranges and forward calls. Each function appears after
+              the functions it calls.
+            </p>
+            <div class="panel"><!-- compiler scaling --></div>
+          </div>
+          <div id="build-order-view" hidden>
+            <p>
+              The same Oil compiler builds each program in two orders.
+              Caller puts the calling function first. Callee puts its
+              dependencies first. The percentage shows how build time
+              changes with callers first.
+            </p>
+            <div class="panel"><!-- declaration order --></div>
+          </div>
           <p class="fine">
             Each row shows the median of 31 complete builds on Linux x64 and
             uses its own scale. The labels identify the output CPU.
@@ -409,7 +425,9 @@
           <div class="jump">
             <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/language"
               >Reproduce the study <svg><use href="#out" /></svg></a>
-            <a class="link" href="./language.json" download
+            <a class="link" id="order-samples" href="./order.json" download hidden
+              >Order samples <svg><use href="#download" /></svg></a>
+            <a class="link" id="build-samples" href="./language.json" download
               >Build samples <svg><use href="#download" /></svg></a>
           </div>
         </section>

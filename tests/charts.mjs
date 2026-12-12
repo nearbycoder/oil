@@ -55,6 +55,18 @@ assert.throws(() => compilerScaling({ ...scaling, results: duplicated }));
 const altered = structuredClone(scaling);
 altered.results[0].before.median_ms++;
 assert.throws(() => compilerScaling(altered));
+const ordered = read("bench/language/order.json");
+const orderPlot = compilerScaling(ordered, true);
+assert.equal(orderPlot.split("<span>caller</span>").length - 1, 8);
+assert.equal(orderPlot.split("<span>callee</span>").length - 1, 8);
+for (const row of ordered.results) {
+  const delta = ((row.after.median_ms / row.before.median_ms - 1) * 100).toFixed(1);
+  assert.ok(orderPlot.includes(delta + "% build time"));
+}
+assert.throws(() => compilerScaling(ordered));
+assert.throws(() => compilerScaling(scaling, true));
+ordered.compilers.before.sha256 = "wrong";
+assert.throws(() => compilerScaling(ordered, true));
 const timings = compiler(read("bench/results/compiler.json"));
 assert.equal(timings.split('class="trace panel"').length - 1, 4);
 assert.equal(timings.split("data-ms=").length - 1, 104);

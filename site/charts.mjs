@@ -419,22 +419,26 @@ export function selfhost(study) {
   return study.results.map((row) => buildBars(titles[row.id], row)).join("");
 }
 
-function buildBars(title, { id, before, after }) {
+function buildBars(title, { id, before, after }, ordering = false) {
   const ratio = before.median_ms / after.median_ms;
   if (!title || !Number.isFinite(ratio) || ratio <= 0 || before.median_ms <= 0)
     throw new Error("Invalid compiler measurement for " + id);
+  const delta = (after.median_ms / before.median_ms - 1) * 100;
+  const note = ordering
+    ? (delta > 0 ? "+" : "") + delta.toFixed(1) + "% build time"
+    : ratio.toFixed(2) + "× build speed";
   return graph(
     title,
     [
-      { role: "oil", name: "after", value: after.median_ms },
-      { role: "earlier", name: "before", value: before.median_ms },
+      { role: "oil", name: ordering ? "caller" : "after", value: after.median_ms },
+      { role: "earlier", name: ordering ? "callee" : "before", value: before.median_ms },
     ],
     "ms",
-    { note: ratio.toFixed(2) + "× build speed" },
+    { note },
   );
 }
 
-export function compilerScaling(study) {
+export function compilerScaling(study, ordering = false) {
   const programs = new Map([
     ["many_functions", "8,193 functions"],
     ["fanout", "2,048 callees"],
@@ -443,7 +447,11 @@ export function compilerScaling(study) {
   ]);
   const targets = new Map([["linux-x64", "x64"], ["linux-arm64", "ARM64"]]);
   const seen = new Set();
-  if (study.schema !== "oil.language.v1" || study.runs !== 31 ||
+  const schema = ordering ? "oil.order.v1" : "oil.language.v1";
+  if (ordering && (!study.compilers?.before?.sha256 ||
+      study.compilers.before.sha256 !== study.compilers.after?.sha256))
+    throw new Error("Declaration order needs the same compiler");
+  if (study.schema !== schema || study.runs !== 31 ||
       study.results.length !== programs.size * targets.size)
     throw new Error("Incomplete compiler study");
   return study.results.map((row) => {
@@ -458,7 +466,9 @@ export function compilerScaling(study) {
           ns[15] / 1e6 !== side.median_ms)
         throw new Error("Inconsistent compiler samples for " + key);
     }
-    return buildBars(programs.get(id) + " · " + targets.get(target), row);
+    if (ordering && (!row.forward_input_sha256 || row.forward_input_sha256 === row.input_sha256))
+      throw new Error("Expected reordered inputs for " + key);
+    return buildBars(programs.get(id) + " · " + targets.get(target), row, ordering);
   }).join("");
 }
 
