@@ -23,6 +23,10 @@ build() {
         fi
     done
 }
+(
+    sources=(../raster/surface.oil ../codec/common.oil ../codec/wire.oil qoi.oil)
+    build qoi tests/qoi.oil
+)
 build probe tests/probe.oil
 build bounds tests/bounds.oil
 build roundtrip tests/roundtrip.oil
@@ -31,6 +35,7 @@ build sheet examples/sheet.oil
 verify_output() {
     local arch=$1
     shift
+    python3 -B tests/qoi.py "$@" "$d/qoi-$arch"
     "$@" "$d/bounds-$arch"
     "$@" "$d/roundtrip-$arch" >"$d/stats-$arch"
     printf "524652\n1518087960\n" | cmp - "$d/stats-$arch"

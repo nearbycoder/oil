@@ -1,0 +1,54 @@
+"""Wire tests for Oil QOI. The small golden file was independently
+encoded from the RGBA bytes by FFmpeg n9.0.2 and ImageMagick 7.1.2-34.
+"""
+import struct
+import subprocess
+import sys
+
+
+GOLDEN = bytes.fromhex("716f696600000005000000020400c17ea99e9754ffff010281003dc10000000000000001")
+RGBA = bytes.fromhex("000000ff 000000ff 010100ff 0b0a0fff ff0102ff ff010281 00000000 010100ff 010100ff 010100ff")
+END = bytes(7) + b"\x01"
+
+
+def header(w=1, h=1, channels=4, space=0):
+    return struct.pack(">4sIIBB", b"qoif", w, h, channels, space)
+
+
+def run(command, data, status=0, expected=None, *args):
+    result = subprocess.run([*sys.argv[1:], command, *args], input=data, capture_output=True, timeout=10)
+    assert (result.returncode, result.stderr) == (status, b""), (command, data[:30], result)
+    if status or expected is not None:
+        assert result.stdout == (expected or b""), (command, result.stdout[:80], expected)
+    return result.stdout
+
+
+def validate():
+    run("span", GOLDEN, 1)
+    for i in range(14):
+        run("header", header()[:i], 6)
+    run("header", b"bad!" + header()[4:], 5)
+    for bad in [header(0), header(1, 0), header(8193), header(1, 8193),
+                header(8192, 2049), header(0xffffffff, 0xffffffff)]:
+        run("header", bad, 4)
+    for bad in [header(channels=2), header(channels=5), header(space=2)]:
+        run("header", bad, 9)
+    run("header", header(8192, 2048, 3, 1), expected=b"8192\n2048\n")
+    run("validate", GOLDEN, expected=b"5\n2\n")
+    run("validate", header(2, 31) + b"\xfd" + END, expected=b"2\n31\n")
+    run("validate", header(3) + b"\x00\xc0\x00" + END, expected=b"3\n1\n")
+    for short in [b"\x80", b"\xfe", b"\xfe\x00\x00", b"\xff\x00\x00\x00"]:
+        run("validate", header() + short + END, 6)
+    for bad in [header() + b"\xc0" + bytes(8), GOLDEN + b"x",
+                header(2) + b"\x03\x03" + END, header(2) + b"\x00\x00" + END]:
+        run("validate", bad, 7)
+    run("validate", header() + b"\xc0", 6)
+    for body in [b"", b"\xc1", b"\x6a\x6a", b"\xfd"]:
+        run("validate", header() + body + END, 12)
+    run("validate", header(3) + b"\xc1" + END, 12)
+    run("validate", GOLDEN + END, 12)
+
+
+if __name__ == "__main__":
+    validate()
+    print("QOI comparisons passed")

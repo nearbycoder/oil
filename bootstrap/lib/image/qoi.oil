@@ -1,0 +1,86 @@
+// QOI 1.0. All packed reads here follow a span check. The channel
+// and colorspace hints are informational, never pixel transforms.
+fn qoi_be32(p: u64) -> u64 needs { native } {
+    match codec_u32_read(p, 4, true) {
+        ok(n) { n }
+        err(code) { 0 }
+    }
+}
+
+fn qoi_probe(src: u64, n: u64) -> result needs { native } {
+    if !codec_span(src, n) { err(1) } else {
+        if n < 14 { err(6) } else {
+            if qoi_be32(src) != 1903126886 { err(5) } else {
+                let width = qoi_be32(wrap_add(src, 4));
+                let height = qoi_be32(wrap_add(src, 8));
+                let channels = packed_get(wrap_add(src, 12));
+                let space = packed_get(wrap_add(src, 13));
+                if (channels != 3 && channels != 4) || space > 1 { err(9) } else {
+                    match raster_surface(0, width, height, width) {
+                        ok(layout) { ok(layout) }
+                        err(code) { err(4) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The two full-byte literal tags take precedence over the RUN prefix.
+fn qoi_length(tag: u64) -> u64 {
+    if tag >= 254 { wrap_sub(tag, 250) } else {
+        if tag >= 128 && tag < 192 { 2 } else { 1 }
+    }
+}
+
+fn qoi_count(tag: u64) -> u64 {
+    if tag >= 192 && tag < 254 { wrap_sub(tag, 191) } else { 1 }
+}
+
+// No scratch or pixels needed to validate an entire file. Pack the
+// byte cursor (26 bits), previous opcode (8) and pixel count (25)
+// into the fold state. Each opcode advances at least one pixel and
+// one byte, so no valid input needs more than min(pixels, bytes) steps.
+fn qoi_scan(start: u64, end: u64, shape: u64) -> result needs { native } {
+    let pixels = wrap_mul(raster_width(shape), raster_height(shape));
+    let size = wrap_sub(end, start);
+    let limit = if pixels < size { pixels } else { size };
+    let final = fold i in range(limit) with state = start | 4294967296 {
+        let p = state & 67108863;
+        let count = state / 17179869184;
+        if p >= end || count >= pixels { state } else {
+            let tag = packed_get(p);
+            let prev = (state / 67108864) & 255;
+            if tag < 64 && tag == prev {
+                // Repeating the same INDEX requires a RUN instead.
+                wrap_add(end, 6)
+            } else {
+                let next = wrap_add(p, qoi_length(tag));
+                let total = wrap_add(count, qoi_count(tag));
+                wrap_mul(total, 17179869184) | wrap_mul(tag, 67108864) | next
+            }
+        }
+    };
+    let at = final & 67108863;
+    if at == wrap_add(end, 6) { err(7) } else {
+        if at > end { err(6) } else {
+            if at != end || final / 17179869184 != pixels { err(12) } else {
+                ok(shape & 9223372036854775807)
+            }
+        }
+    }
+}
+
+fn qoi_validate(src: u64, n: u64) -> result needs { native } {
+    match qoi_probe(src, n) {
+        ok(shape) {
+            if n < 22 { err(6) } else {
+                let end = wrap_sub(wrap_add(src, n), 8);
+                if qoi_be32(end) != 0 || qoi_be32(wrap_add(end, 4)) != 1 { err(7) } else {
+                    qoi_scan(wrap_add(src, 14), end, shape)
+                }
+            }
+        }
+        err(code) { err(code) }
+    }
+}
