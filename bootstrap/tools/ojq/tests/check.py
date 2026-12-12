@@ -377,6 +377,18 @@ def test_expressions():
     compare(b'{"id":3}', "-c", r'"a\(.)b"')
     compare(b'"2024-02-29T03:04:05Z"', "-c", "fromdateiso8601 | [., todateiso8601, (gmtime | .[:6])]")
     compare(b'"one two"', "-c", "[@base64, (@base64 | @base64d)]")
+    for query in (
+        "reduce .[] as $row (0; . + $row.points)",
+        "foreach .[] as $r (0; . + $r.points; [$r.id, .])",
+        "reduce .[] as $r ({}; .[$r.name] += 1)",
+        'foreach .[] as $r (0; . + 1; "\($r.id)=\(.)")',
+        "reduce range(0;5) as $i ({}; setpath([\"cols\",$i]; $i*$i))",
+    ):
+        compare(rows_data, "-c", query)
+    compare(b'{"m":[1,null,3],"empty":{},"n":5}', "-nc", "--stream",
+            "reduce (inputs | select(length == 2 and (.[1] | type == \"number\"))) as $pair (0; . + $pair[1])")
+    compare(b'[1,[2,3]]', "-nc", "--stream", "[1 | truncate_stream(inputs)]")
+    compare(b'', "-nc", "[0, infinite, -infinite, nan] | map([.,isfinite,isinfinite,isnan])")
     for invalid in (". +", "(.missing", "{a:1, b = 2}", "[1,2}", "map("):
         run = subprocess.run([*RUNNER, OUT / f"ojq-{ARCH}", "-n", invalid], capture_output=True, timeout=5)
         assert run.returncode == 3 and not run.stdout, (invalid, run)

@@ -379,6 +379,23 @@ fn x_replacement(text: u64) -> u64 needs { native } {
     x_make(48, j_scalar(4, j_end_text(spell)), 0, 0, 0)
 }
 
+fn x_fold_clause(n: u64, start: u64, end: u64) -> unit needs { native } {
+    let bind = x_find(x_next(start), end, 305, 305);
+    let name = x_next(bind);
+    let group = x_next(name);
+    x_check(group < end && cell(name) == 36 && cell(group) == 40 && x_right(group) == end);
+    let last = x_prev(end);
+    let first = x_next(group);
+    let semi = x_find(first, last, 59, 59);
+    x_check(semi < last);
+    let update = x_next(semi);
+    let extra = x_find(update, last, 59, 59);
+    x_check(extra == last || cell(start) == 311);
+    let extract = if extra == last { 0 } else { x_build(x_next(extra), last) };
+    x_op(n, cell(start), x_build(x_next(start), bind), x_build(first, semi), x_build(update, extra));
+    j_put(n, 4, x_make(0, x_arg(name), extract, 0, 0))
+}
+
 fn x_decode(n: u64, start: u64, end: u64) -> unit needs { native, stdin } {
     let first = cell(start);
     let last = x_prev(end);
@@ -393,6 +410,7 @@ fn x_decode(n: u64, start: u64, end: u64) -> unit needs { native, stdin } {
             x_op(n, cell(split), x_build(start, split), x_build(x_next(split), end), 0)
         }
     } else {
+        if first == 310 || first == 311 { x_fold_clause(n, start, end) };
         if first == 308 {
             let other = x_find(next, end, 309, 309);
             x_op(n, 308, x_build(next, other), if other < end { x_build(x_next(other), end) } else { 0 }, 0)
@@ -1658,6 +1676,7 @@ fn x_dispatch(f: u64, code: u64, input: u64, state: u64) -> unit needs { native,
                 || j_is(name, "splits") || (j_is(name, "split") && x_third(code) != 0) {
             j_set(12236, 5)
         };
+        if j_is(name, "truncate_stream") { j_set(12236, 6) };
         let kind = cell(12236);
         if kind == 0 { x_call(f, code, input, state) };
         if kind == 1 { x_paths(f, code, input, state) };
@@ -1670,7 +1689,64 @@ fn x_dispatch(f: u64, code: u64, input: u64, state: u64) -> unit needs { native,
                 x_combinations(f, input, if state == 0 { 0 } else { x_first(cell(12208)) })
             }
         };
-        if kind == 5 { x_regex_call(f, code, input, state) }
+        if kind == 5 { x_regex_call(f, code, input, state) };
+        if kind == 6 {
+            if state == 0 {
+                x_check(x_right(code) != 0);
+                x_eval(f, x_right(code), input, 1)
+            } else {
+                if j_whole(input) && !x_negative(j_integer(input)) {
+                    x_results(f, js_truncate(j_integer(input), cell(12208)))
+                } else { x_error("invalid stream truncation depth") }
+            }
+        }
+    }
+}
+
+// A reduction evaluates the initializer once, then binds each result
+// from the generator to the loop variable. foreach may add an extractor.
+// States 1..4 receive initial value, generator, update and extraction.
+fn x_reduce(f: u64, code: u64, input: u64, state: u64) -> unit needs { native } {
+    let binding = j_get(code, 4);
+    let each = cell(code) == 311;
+    if state == 0 { x_eval(f, x_right(code), input, 1) };
+    if state == 1 {
+        let init = x_first(cell(12208));
+        if init != 0 {
+            j_put(f, 6, init);
+            x_eval(f, x_arg(code), input, 2)
+        }
+    };
+    if state >= 2 {
+        if state == 2 { j_put(f, 7, x_arg(cell(12208))) };
+        if state == 3 {
+            let values = cell(12208);
+            let latest = if x_third(values) == 0 { 24 } else { x_arg(x_right(values)) };
+            j_put(f, 6, latest);
+            if each && x_third(values) > 0 {
+                if x_right(binding) != 0 {
+                    j_put(f, 5, 4);
+                    x_push(x_right(binding), latest, j_get(f, 8))
+                } else {
+                    x_splice(f, values)
+                }
+            }
+        };
+        if state == 4 { x_splice(f, cell(12208)) };
+        if cell(12207) == f {
+            let current = j_get(f, 7);
+            if current == 0 {
+                if !each { x_emit(f, j_get(f, 6)) }
+            } else {
+                let bound = x_bind(x_third(f), x_arg(binding), x_arg(current));
+                j_set(12211, x_right(current));
+                j_set(12212, x_third(current));
+                j_put(f, 8, bound);
+                j_put(f, 7, cell(current));
+                j_put(f, 5, 3);
+                x_push(x_third(code), j_get(f, 6), bound)
+            }
+        }
     }
 }
 
@@ -1694,6 +1770,7 @@ fn x_step(f: u64) -> unit needs { native, stdin, stdout, stderr, fs, args } {
         if op == 65 { x_dispatch(f, code, input, state) };
         let edit = op == 61 || (op >= 319 && op <= 323);
         if edit { x_update(f, code, input, state) };
+        if op == 310 || op == 311 { x_reduce(f, code, input, state) };
         if op == 312 { x_define(f, code, input, state) };
         if op == 506 { x_object_step(f, code, input, state) };
         if op == 46 { x_emit(f, input) };
@@ -1706,7 +1783,7 @@ fn x_step(f: u64) -> unit needs { native, stdin, stdout, stderr, fs, args } {
         if op == 505 && x_arg(code) == 0 { x_emit(f, j_empty(5)) };
         if op == 313 { x_descend(f, input) };
         if !edit && op != 46 && op != 48 && op != 36 && op != 64 && op != 65 && op != 506
-                && op != 312 && op != 313 && !(op == 505 && x_arg(code) == 0) {
+                && op != 310 && op != 311 && op != 312 && op != 313 && !(op == 505 && x_arg(code) == 0) {
             if state == 0 { x_eval(f, x_arg(code), input, 1) } else { x_resume(f, code, input, state) }
         }
     };
