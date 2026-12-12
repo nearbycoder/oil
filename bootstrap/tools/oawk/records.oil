@@ -76,6 +76,9 @@ fn sep_size(index: u64) -> u64 needs { native } {
 fn set_sep(index: u64, start: u64, size: u64) -> unit needs { native } {
     let base = sep_start(index);
     if index == 4 && size > 393216 { fail("oawk RT exceeds 384 KiB at record", cell(6)) };
+    if index == 4 && size > 262144 && cell(364) != 0 {
+        fail("oawk assigned RT overlaps pending input at record", cell(6))
+    };
     if index != 4 && size > 256 { invalid("oawk separator exceeds 256 bytes at argument") };
     if start != base {
         for i in range(size) { store(wrap_add(base, i), cell(wrap_add(start, i))) }
@@ -302,7 +305,24 @@ fn stage_text(offset: u64, start: u64, length: u64) -> u64 needs { native } {
     wrap_add(offset, length)
 }
 
+// A regex reader may have read past this record. Save only the unread
+// bytes a longer replacement would cover, and only once per action even
+// if it performs several assignments. The final 1 MiB is free in this mode.
+fn protect_tail(length: u64) -> unit needs { native } {
+    let end = wrap_add(65536, length);
+    let limit = if end < cell(365) { end } else { cell(365) };
+    let first = cell(366);
+    if first < limit {
+        let base = wrap_add(32505856, wrap_sub(first, cell(364)));
+        for i in range(wrap_sub(limit, first)) {
+            let saved = packed_set(wrap_add(base, i), cell(wrap_add(first, i)));
+        };
+        store(366, limit)
+    }
+}
+
 fn staged_record(length: u64) -> unit needs { native } {
+    if cell(364) != 0 { protect_tail(length) };
     for i in range(length) {
         let saved = put_cell(wrap_add(65536, i), packed_get(wrap_add(29360128, i)));
     };

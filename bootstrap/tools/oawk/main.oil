@@ -718,20 +718,25 @@ fn scan_buffered() -> unit needs { native, stdin, stdout } {
 // refer to file start. Never finalize a match that can grow on a later page.
 fn read_regex_page() -> unit needs { native, stdin, stdout } {
     drain();
-    if cell(360) > 4096 {
-        let shift = wrap_sub(cell(360), 1);
-        let n = wrap_sub(cell(361), shift);
-        let source = wrap_add(65536, shift);
-        for i in range(n) { store(wrap_add(65536, i), cell(wrap_add(source, i))) };
-        store(360, 1);
-        store(361, n);
-        store(362, wrap_sub(cell(362), shift))
-    };
-    if cell(361) > 1126400 { fail("oawk unresolved record separator at record", wrap_add(cell(6), 1)) };
-    match read_cells(wrap_add(65536, cell(361)), 4096) {
+    // Defer compaction until a read succeeds. EOF must preserve the last
+    // fields for ENDFILE and END, even when the buffer ended on a separator.
+    match read_cells(4096, 4096) {
         ok(count) {
-            if count == 0 { store(363, 1) };
-            store(361, wrap_add(cell(361), count))
+            if count == 0 { store(363, 1) } else {
+                if cell(360) > 4096 {
+                    let shift = wrap_sub(cell(360), 1);
+                    let n = wrap_sub(cell(361), shift);
+                    let source = wrap_add(65536, shift);
+                    for i in range(n) { store(wrap_add(65536, i), cell(wrap_add(source, i))) };
+                    store(360, 1);
+                    store(361, n);
+                    store(362, wrap_sub(cell(362), shift))
+                };
+                if cell(361) > 1126400 { fail("oawk unresolved record separator at record", wrap_add(cell(6), 1)) };
+                let dest = wrap_add(65536, cell(361));
+                for i in range(count & 8191) { store(wrap_add(dest, i), cell(4096 + i)) };
+                store(361, wrap_add(cell(361), count))
+            }
         }
         err(code) { fail("oawk input error, errno", code) }
     }
@@ -743,7 +748,15 @@ fn regex_record(stop: u64, next: u64) -> unit needs { native, stdout } {
     if wrap_sub(stop, cell(360)) > 1048576 { fail("oawk record exceeds 1 MiB at record", wrap_add(cell(6), 1)) };
     let end = wrap_add(65536, stop);
     set_sep(4, end, n);
+    let unread = wrap_add(65536, next);
+    store(364, unread);
+    store(365, wrap_add(65536, cell(361)));
+    store(366, unread);
     process(wrap_add(65536, cell(360)), end);
+    for i in range(wrap_sub(cell(366), unread)) {
+        store(wrap_add(unread, i), packed_get(wrap_add(32505856, i)))
+    };
+    store(364, 0);
     store(360, next);
     store(362, next)
 }

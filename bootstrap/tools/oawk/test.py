@@ -305,6 +305,17 @@ def variable_cases():
     reject(["-v", "7x=1", "BEGIN{print 1}"], b"assignment")
 
 
+def regex_edit_cases():
+    for script in [
+        'BEGIN { RS="-+" } { $1="longer"; print NR,$0,RT }',
+        'BEGIN { RS="-+" } { $0="some text"; $3="even longer"; print NR,$0,RT }',
+        'BEGIN { RS="-+" } { $0="x"; NF=18; print NR,$0,RT }',
+        'BEGIN { RS="-+" } END { print NR,NF,$1,length($0) }',
+    ]:
+        for data in (b"a--b---c--d", b"q"*4096+b"--tail--", b"z"*8193+b"--"):
+            yield [script], data, [script]
+
+
 def projection_cases():
     samples = [
         ([], b""),
@@ -570,7 +581,7 @@ def streaming():
 def main():
     streaming()
     count = 0
-    for cases in [variable_cases, interpreter_cases, regex_record_cases, assignment_cases, regex_field_cases, metadata_cases, csv_cases, paragraph_cases, separator_cases, source_cases, option_cases, projection_cases, sum_cases, script_cases, paged_sums, packed_sums, digit_lanes, file_cases]:
+    for cases in [regex_edit_cases, variable_cases, interpreter_cases, regex_record_cases, assignment_cases, regex_field_cases, metadata_cases, csv_cases, paragraph_cases, separator_cases, source_cases, option_cases, projection_cases, sum_cases, script_cases, paged_sums, packed_sums, digit_lanes, file_cases]:
         for args, data, expression in cases():
             reference(args, data, expression)
             count += 1
