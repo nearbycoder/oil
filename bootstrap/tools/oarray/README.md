@@ -239,8 +239,10 @@ only the index error and leaves an option to match.
   `[none, some(0)]` because inference proceeds from left to right.
   Both update operations take the replacement type from the receiver.
 - The Linux seeds support [native option fields](../../tests/record-options/).
-  Arrays of options and `result<option<T>, u64>` require **oarray**. For the
-  latter the transform puts the option in a private one-field record
+  They also support [optional successes](../../tests/result-options/)
+  in `result<option<T>, u64>` for concrete `u64`, `bool` or `bytes`.
+  Arrays of options still require **oarray**. When lowering an optional
+  success, the transform puts the option in a private one-field record
   and projects it on reads of the `ok` or `try` binding. Each payload
   type has a distinct wrapper, separate from a length-one array and any
   user record. The generated program uses ordinary native records and
@@ -427,6 +429,9 @@ limits, intermediate overflow, and mutations of the weather station frame.
 They also cover all 138 slots across 36 scalar and option array types, dynamic
 misses at the length and the largest `u64`, evaluation order, immutable
 copies, signed limits, guarded matches, folds and resource limits.
+For a standalone `result<option<bool>, u64>` they run the native
+version and the lowered wrapper with the seeds and fresh compilers.
+Each must distinguish `some(false)`, `none` and `err(0)`.
 They test all eight presence patterns of three optional booleans inside
 an enum in both result arms. They also distinguish a missing value from
 zero, false, empty bytes and an invalid index.

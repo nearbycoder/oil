@@ -464,8 +464,8 @@ fn replace(r:result<[i64;2],u64>,i:u64)->result<i64,u64>{
 
 
 def option_arrays():
-    # Isolate the native result boundary from array syntax. Even with no
-    # array in the input, direct option successes require the transform.
+    # Compare native option successes with the lowerer's private wrapper
+    # independently of option arrays, which still need lowering.
     tagged = b"""fn report(r:result<option<bool>,u64>)->unit needs{stdout}{
     match r {
         ok(v){match v{some(b){print(if b{"on"}else{"off"})} none{print("empty")}}}
@@ -474,13 +474,13 @@ def option_arrays():
 }
 fn main()->unit needs{stdout}{report(ok(some(false)));report(ok(none));report(err(0))}
 """
-    raw = TMP / "raw-option-result.oil"
-    raw.write_bytes(tagged)
-    for host, runner in RUNNERS.items():
-        error = run([*runner, f"../../seeds/oil-{host}", "check", raw], status=2)
-        assert error == b"invalid result payload type 19\n", error
-    out = program("option-result-only", tagged, b"off\nempty\n0\n")
+    expected = b"off\nempty\n0\n"
+    out = program("option-result-only", tagged, expected)
     assert out.count(b"record Oarray") == 1 and b"fn Oarray" not in out
+    native = execute("option-result-native", tagged, SEEDS)
+    assert native == {host: expected for host in RUNNERS}, native
+    assert execute("option-result-stage", tagged, TMP) == native
+    assert execute("option-result-wrapper", out, TMP) == native
 
     out = program("options", OPTIONS, b"0 -> empty\nempty -> empty\n42 -> empty\n"
                   b"invalid channel 3\noriginal 18446744073709551615\n")
