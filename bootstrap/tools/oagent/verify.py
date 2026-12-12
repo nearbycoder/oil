@@ -71,7 +71,7 @@ def run(cwd, *args, fail=False):
                 pass
             raise
     if fail:
-        assert proc.returncode > 0, (args, out, err)
+        assert proc.returncode == 2, (args, proc.returncode, out, err)
     else:
         assert proc.returncode == 0 and not err, (args, out, err)
     assert not list(SCRATCH.iterdir()), args
@@ -347,6 +347,70 @@ def private_functions(target, runner):
     print(f"Verified locked private contexts, guarded renames and executable output on {target}")
 
 
+def model_replay(target, runner):
+    # The ordinary application and its tests do not exercise the model.
+    # Both hook values must resolve in demo.oil, even with a namesake in
+    # another file and a numeric field with the same spelling.
+    folder = WORK / "model"
+    folder.mkdir()
+    files = {
+        "foreign.oil": (b"private fn revision(s:u64,a:u64,i:u64,t:u64)->u64{0}\n"
+                        b"fn test_other()->bool{revision(42,0,0,0)==0}\n"),
+        "demo.oil": (b"private fn revision(s:u64,a:u64,i:u64,t:u64)->u64{wrap_add(s,1)}\n"
+                     b"fn valid(s:u64)->bool{s>0}\n"
+                     b"fn main()->unit{}\n"
+                     b"model Demo {\n"
+                     b"    revision 0002;\n"
+                     b"    initial 1; actions 1; actors 1;\n"
+                     b"    step revision; reference revision; invariant valid;\n"
+                     b"}\n"),
+    }
+    for path, content in files.items():
+        (folder / path).write_bytes(content)
+    (folder / "Oil.pack").write_text("root demo\npackage demo\nsource foreign.oil\nsource demo.oil\n")
+    relock(folder)
+    pos = ("1", "7", "10")
+    view = agent(folder, "context-position", *pos)
+    snapshot = view["snapshot"]
+    assert view["target"] == target and view["context"]["files"] == list(files)
+    assert [(r["file"], r["name"], r["distance"]) for r in view["context"]["declarations"]] == [
+        (1, "revision", 0), (1, "Demo", 1)]
+    for code, *args in [
+        ("model_identity", "rename", "Demo", "Next"),
+        ("model_identity", "rename-position", "1", "4", "7", "Next"),
+        ("ambiguous_name", "rename", "revision", "advance"),
+        ("rename_not_found", "rename-position", "1", "5", "5", "advance"),
+        ("rename_not_found", "rename-position", "1", "5", "16", "advance"),
+    ]:
+        failure = reject(folder, snapshot, *args)
+        assert failure["snapshot"] == snapshot and failure["detail"]["error"]["code"] == code, failure
+
+    expected = dict(files)
+    expected["demo.oil"] = (files["demo.oil"].replace(b"fn revision(", b"fn advance(")
+                            .replace(b"revision;", b"advance;"))
+    rename = ("rename-position", *pos, "advance")
+    changed = verify_patch(folder, snapshot, "hook", expected, *rename, tests=["test_other"])
+    token = "oil1.Demo@2.0000000001"
+    for project in (folder, changed):
+        image = WORK / (project.name + "-runner")
+        run(project, *runner, ROOT / "seeds" / f"oil-{target}", "model", *files, "-o", image)
+        replay = json.loads(run(project, *runner, image, "--replay", token))
+        assert replay == {
+            "schema": "oil.model.v1", "model": "Demo", "ok": True, "runs": 1, "checkedSteps": 2,
+            "replay": token, "trace": [
+                {"time": 0, "state": "1", "observed": "1", "expected": "1"},
+                {"time": 0, "actor": 0, "action": 0, "state": "2", "observed": "2", "expected": "2"},
+                {"time": 1, "actor": 0, "action": 0, "state": "3", "observed": "3", "expected": "3"},
+            ]}, replay
+
+    # A revision-only change leaves all rename sites intact but invalidates the plan.
+    (folder / "demo.oil").write_bytes(files["demo.oil"].replace(b"0002", b"0003"))
+    relock(folder)
+    stale = reject(folder, snapshot, *rename, stage="snapshot")
+    assert stale["snapshot"] != snapshot
+    print(f"Verified model identity refusals and private hook replay on {target}")
+
+
 def invalid_edits(folder, snapshot):
     for code, *args in [
         ("rename_conflict", "rename", "order", "receipt"),
@@ -474,6 +538,8 @@ with tempfile.TemporaryDirectory() as tmp:
         if runner:
             AGENT, PROJECT = guest_drivers(target, *runner)
         private_functions(target, runner)
+        if target.startswith("linux-"):
+            model_replay(target, runner)
         sys.exit(0)
     app = shutil.copytree(EXAMPLE, WORK / "stock counter $(false)")
     snapshot = context(app)

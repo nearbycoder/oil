@@ -12,6 +12,9 @@ fn check_edits() -> unit needs { native, stdout, args } {
     let owner = cell(26);
     let key = cell(28);
     let local = private_function(owner);
+    // Replay tokens include the model name, which the application image
+    // omits. A hook reference resolves to its function declaration.
+    if get(owner, 10) == 1 { rename_error("model_identity") };
     if key == cell(owner) && get(owner, 10) == 0 && !local && (test_name(key) || test_name(replacement())) {
         rename_error("test_identity")
     };

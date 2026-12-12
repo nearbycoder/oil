@@ -89,6 +89,20 @@ def main():
     check(pair, "--rename-position", 0, 2, 18, "ready", expected=changed)
     check(changed, "--rename", "ready", "test_ok", expected=pair)
 
+    # A model and its hook may share a name. Even the untagged replay
+    # format depends on the model name. Only the function can change.
+    hooks = (b"fn Demo(s:u64,a:u64,i:u64,t:u64)->u64{s}\n"
+             b"fn valid(s:u64)->bool{true}\n")
+    model = (b"model Demo {initial 0; actions 1; actors 1; "
+             b"step Demo; reference Demo; invariant valid;}")
+    same = {"hooks.oil": hooks, "model.oil": model}
+    check(same, "--rename", "Demo", "Next", error="ambiguous_name")
+    check(same, "--rename-position", 1, 1, 7, "Next", error="model_identity")
+    advanced = {"hooks.oil": hooks.replace(b"fn Demo", b"fn advance"),
+                "model.oil": model.replace(b"Demo;", b"advance;")}
+    check(same, "--rename-position", 0, 1, 4, "advance", expected=advanced)
+    check(advanced, "--rename", "Demo", "Next", error="model_identity")
+
     # No partial snapshot when a later module fails or expansion exceeds the
     # indexer's input limit. A candidate exactly at that limit is still usable.
     check({"a.oil": b"fn a()->unit{}", "b.oil": b"// bad\0"}, "--rename", "a", "b", error="nul")

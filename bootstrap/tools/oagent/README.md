@@ -104,6 +104,20 @@ Projects using these names need an `oproject` that excludes private
 helpers from discovery and baselines. Older runners may try to call one
 from the generated entry point and fail at stage `baseline` or `test`.
 
+## Model replay on Linux
+
+A [replay token](../../models/README.md#keep-replays-compatible-across-fixes)
+includes the model name and revision. The application image omits the
+model runner, so identical images can hide a broken replay. Both `rename`
+and `rename-position` refuse to change a model name with
+`detail.error.code == "model_identity"` at stage `rename`.
+
+To rename a hook, select the function name in a field such as `step update;`
+with `context-position` and use the same coordinates for `rename-position`.
+This also works for a private hook named `revision`. The numeric field
+`revision 2;` stays intact. After applying the patch, use `oil model` and
+`--replay` to check a saved schedule separately from the application tests.
+
 ## What a successful patch establishes
 
 The driver prepares two private copies. It regenerates the candidate lock,
@@ -136,5 +150,5 @@ source and 524,288 tokens. Project and compiler limits also apply.
 Run [verify.sh](verify.sh) with Python 3 and Git to check context selection,
 apply the generated diffs to fresh copies, compare images independently
 and exercise rejection paths. Set `QEMU_AARCH64` or `QEMU_X86_64` on Linux
-to cross-check the helpers and run the locked private-function cases with
-the other architecture's compiler, test runners and application images.
+to cross-check the helpers and run the locked private-function and model
+replay cases with the other architecture's compiler and executables.
