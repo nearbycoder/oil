@@ -42,6 +42,9 @@ case "$(uname -m)" in
     aarch64) host=arm64 ;;
 esac
 bootstrap/tests/typed/run.sh "bootstrap/seeds/oil-linux-$host"
+python3 -IB bootstrap/agent/generate.py --check
+python3 -IB bootstrap/agent/verify.py "bootstrap/seeds/oil-linux-$host"
+python3 -IB bench/agent/replay.py --seed "bootstrap/seeds/oil-linux-$host"
 python3 -IB bootstrap/tests/portable/verify.py
 python3 -IB bootstrap/examples/frames/verify.py
 python3 -m unittest bench.language.test_run

@@ -34,7 +34,7 @@ pub fn describe() -> Value {
             "lines()":"bytes / stdin, optional second binding for a one-based line number", "json_lines()":"json / stdin", "walk()":"entry / fs",
             "range(u64)":"u64", "bytes(bytes)":"u64[0..=255]"
         },
-        "guide":include_str!("../llms.txt")
+        "profile":"reference", "guide":include_str!("../llms-reference.txt")
     })
 }
 pub fn diagnostic(src: &str, err: &Error) -> Value {

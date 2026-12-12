@@ -1,0 +1,60 @@
+{
+  "seedSha256": "65b13bc3c8b86b533236103481f31122e17bd04949988003265f711674faf748",
+  "guideSha256": {
+    "before": "d14551e7dea2d6d84cab5d433cdd19383f1c216955339291169f4dbc04437794",
+    "after": "1123645f23b6661f7e21d4a47d9ff29203ea628ce5aeef229512b7bc9808b1f3"
+  },
+  "tasks": {
+    "mean": {
+      "task": "Guard the divisor in mean(sum:u64,n:u64)->result<u64,bytes>. Print 6 for (13,2) and empty for (13,0).",
+      "before": {
+        "main.oil": "fn mean(sum: u64, n: u64) -> result<u64, bytes> {\n    if n != 0 { ok(sum / n) } else { err(\"empty\") }\n}\n\nfn show(r: result<u64, bytes>) -> unit needs { stdout } {\n    match r {\n        ok(value) { print(value) }\n        err(message) { print(message) }\n    }\n}\n\nfn main() -> unit needs { stdout } {\n    show(mean(13, 2));\n    show(mean(13, 0))\n}\n"
+      },
+      "after": {
+        "main.oil": "fn mean(sum: u64, n: u64) -> result<u64, bytes> {\n    if n != 0 { ok(sum / n) } else { err(\"empty\") }\n}\n\nfn display(r: result<u64, bytes>) -> unit needs { stdout } {\n    match r {\n        ok(value) { print(value) }\n        err(message) { print(message) }\n    }\n}\n\nfn main() -> unit needs { stdout } {\n    display(mean(13, 2));\n    display(mean(13, 0))\n}\n"
+      }
+    },
+    "digit": {
+      "task": "Parse one unsigned decimal digit from bytes into result<u64,bytes>. Print 7 then invalid for 7 and x.",
+      "error": "unknown function",
+      "before": {
+        "main.oil": "fn digit(s: bytes) -> result<u64,bytes> {\n    if len(s) == 1 {\n        let b = at(s, 0);\n        if b >= 48 && b <= 57 { ok(b - 48) } else { err(\"invalid\") }\n    } else { err(\"invalid\") }\n}\n\nfn show(s: bytes) -> unit needs { stdout } {\n    match digit(s) {\n        ok(n) { print(n) }\n        err(e) { print(e) }\n    }\n}\n\nfn main() -> unit needs { stdout } {\n    show(\"7\");\n    show(\"x\")\n}\n"
+      },
+      "repair": {
+        "main.oil": "fn digit(s: bytes) -> result<u64,bytes> {\n    if len(s) == 1 {\n        let b = byte_or(s, 0, 0);\n        if b >= 48 {\n            if b <= 57 { ok(b - 48) } else { err(\"invalid\") }\n        } else { err(\"invalid\") }\n    } else { err(\"invalid\") }\n}\n\nfn show(s: bytes) -> unit needs { stdout } {\n    match digit(s) {\n        ok(n) { print(n) }\n        err(e) { print(e) }\n    }\n}\n\nfn main() -> unit needs { stdout } {\n    show(\"7\");\n    show(\"x\")\n}\n"
+      },
+      "after": {
+        "main.oil": "fn digit(s: bytes) -> result<u64, bytes> {\n    if len(s) == 1 {\n        let c = byte_or(s, 0, 256);\n        if c >= 48 {\n            if c <= 57 { ok(c - 48) } else { err(\"invalid\") }\n        } else { err(\"invalid\") }\n    } else { err(\"invalid\") }\n}\n\nfn display(s: bytes) -> unit needs { stdout } {\n    match digit(s) {\n        ok(n) { print(n) }\n        err(e) { print(e) }\n    }\n}\n\nfn main() -> unit needs { stdout } {\n    display(\"7\");\n    display(\"x\")\n}\n"
+      }
+    },
+    "binary": {
+      "task": "Read up to eight binary bytes once and pass a borrowed slice to a helper. Print the length and first byte, or empty for EOF.",
+      "error": "invalid arguments",
+      "before": {
+        "main.oil": "fn show(borrow frame: slice) -> unit needs { stdout } {\n    if len(frame) > 0 {\n        print(len(frame));\n        print(at(frame, 0))\n    } else {\n        print(\"empty\")\n    }\n}\n\nfn main() -> unit needs { stdin, stdout } {\n    let n = packed_read(0, 8);\n    borrow frame = packed_slice(0, n);\n    show(frame)\n}\n"
+      },
+      "repair": {
+        "main.oil": "fn show(borrow frame: slice) -> unit needs { native, stdout } {\n    let length = slice_len(frame);\n    if length == 0 {\n        print(\"empty\")\n    } else {\n        match slice_get(frame, 0) {\n            ok(byte) { print(length); print(byte) }\n            err(code) { write(\"slice error \"); print(code) }\n        }\n    }\n}\n\nfn main() -> unit needs { native, stdin, stdout } {\n    match packed_read(0, 8) {\n        ok(n) {\n            borrow frame = packed_slice(0, n);\n            show(frame)\n        }\n        err(code) { write(\"read error \"); print(code) }\n    }\n}\n"
+      },
+      "after": {
+        "main.oil": "fn inspect(borrow data: slice) -> unit needs { native, stdout } {\n    let n = slice_len(data);\n    if n == 0 {\n        print(\"empty\")\n    } else {\n        print(n);\n        match slice_get(data, 0) {\n            ok(first) { print(first) }\n            err(code) { print(code) }\n        }\n    }\n}\n\nfn main() -> unit needs { native, stdin, stdout } {\n    match packed_read(0, 8) {\n        ok(n) {\n            borrow view = packed_slice(0, n);\n            inspect(view)\n        }\n        err(code) { print(code) }\n    }\n}\n"
+      }
+    },
+    "modules": {
+      "task": "Define Event.Data with a two-u64 record and Event.End with bytes in an events module. Import, match both and print 4, 7 and done on separate lines.",
+      "error": "wrong enum in match",
+      "before": {
+        "main.oil": "use events;\n\nfn show(event: Event) -> unit needs { stdout } {\n    match event {\n        Data(p) {\n            print(p.x);\n            print(p.y)\n        }\n        End(message) { print(message) }\n    }\n}\n\nfn main() -> unit needs { stdout } {\n    show(Data(Point(4, 7)));\n    show(End(\"done\"))\n}\n",
+        "events.oil": "record Point(x: u64, y: u64);\nenum Event { Data(Point), End(bytes) }\n"
+      },
+      "repair": {
+        "main.oil": "use events;\n\nfn show(event: Event) -> unit needs { stdout } {\n    match event {\n        Event.Data(p) {\n            print(p.x);\n            print(p.y)\n        }\n        Event.End(message) { print(message) }\n    }\n}\n\nfn main() -> unit needs { stdout } {\n    show(Event.Data(Point(4, 7)));\n    show(Event.End(\"done\"))\n}\n",
+        "events.oil": "record Point(x: u64, y: u64);\nenum Event { Data(Point), End(bytes) }\n"
+      },
+      "after": {
+        "main.oil": "use events;\n\nfn display(event: Event) -> unit needs { stdout } {\n    match event {\n        Event.Data(point) { print(point.x); print(point.y) }\n        Event.End(message) { print(message) }\n    }\n}\n\nfn main() -> unit needs { stdout } {\n    display(Event.Data(Coordinates(4, 7)));\n    display(Event.End(\"done\"))\n}\n",
+        "events.oil": "record Coordinates(x: u64, y: u64);\nenum Event { Data(Coordinates), End(bytes) }\n"
+      }
+    }
+  }
+}

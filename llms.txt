@@ -1,126 +1,110 @@
-Oil 0.1 · writing a module
+Oil 0.1 | Self-hosted Linux profile | Start here
 
-For the self-hosted subset, use bootstrap/seeds/oil-linux-x64, oil-linux-arm64
-or oil-macos-arm64 on the matching host. Run check --json before build.
-See bootstrap/README.md and bootstrap/targets/macos/README.md for limits.
-The self-hosted compilers support result<Success, Error> with up to seven
-words per payload. For example, result<Header, FrameError> lets try forward
-FrameError even when the success type changes. Plain result is result<u64,u64>.
-Use borrow frame = packed_slice(0, n); or fn read(borrow frame: slice) for
-read-only access. Do not return a loan, store it in a result or call slice_put
-through it. Other aliases can still change the underlying bytes. See
-bootstrap/examples/frames for a complete locked package. Run
-bootstrap/tools/oproject/oproject test bootstrap/examples/frames from the root.
-For a shared implementation, declare fn pick<T>(a: T, b: T, left: bool) -> T
-{ if left { a } else { b } }. Call pick(1, 2, true) or pick("a", "b", false).
-Declare one to four type parameters, each used in an input either directly
-or as a payload of result<T,E>. For example, fn relay<T,E>(r:result<T,E>)
-->result<T,E> { let x = try r; ok(x) } preserves both types.
-Types are inferred from arguments and must agree at every occurrence.
-Use u64, bool, bytes or an unborrowed slice as type arguments. If the
-inactive payload of ok or err is unknown, annotate the result first.
-An enum variant can carry one of these types or an earlier record of up
-to seven fields. A result containing that enum leaves six fields for the
-record, one word for the enum tag and one for the result tag.
-Use break and continue as statements inside for and while. A jump cannot
-cross a fold or pending operands. In a deferred plan, return the same
-result<u64,E> at each step. The first parameter of recover's handler
-must be exactly E. See bootstrap/tests/portable/readings.oil.
+Pick ONE compiler profile. This guide targets bootstrap/seeds/oil-linux-x64
+or bootstrap/seeds/oil-linux-arm64 on the matching Linux CPU. No C compiler,
+package manager or external runtime is needed to build or run an Oil program.
+For Apple silicon see bootstrap/targets/macos/README.md. The separate Windows
+and Wasm generators implement smaller subsets. For the Rust reference CLI
+(target/release/oil) and playground, read llms-reference.txt instead.
 
-The examples and commands below target the reference toolchain unless noted.
+From the repository root, using a fresh output directory on Linux x64
 
-Start with a single UTF-8 .oil file. Use ASCII identifiers and // comments.
-Files may import siblings with use name; at the top. No implicit casts, mutation,
-recursion, pointers, exceptions, arrays, macros or implicit I/O.
+    oil=bootstrap/seeds/oil-linux-x64
+    dir=$(mktemp -d)
+    "$oil" check --json main.oil
+    "$oil" build main.oil -o "$dir/app"
+    "$dir/app"
 
-    fn cost(n: u64[0..=100]) -> u64 {
-        n * 7
-    }
+Pass file paths to check. A successful check reports counts and image size.
+Exit 2 reports the first diagnostic. Use file and byte (zero-based UTF-8).
+Check again after each repair. Build a new path each time. For Linux ARM64
+output add --target linux-arm64 to build. Check reports the host target.
 
-    export fn quote(n: u64) -> u64 {
-        if n <= 100 { cost(n) } else { 700 }
-    }
+Find exact Linux names, argument order, return types and required effects
+in bootstrap/agent/builtins.json, published as builtins.json beside this file.
+The seed has no describe, serve, run or fmt command. For a locked project
+use bootstrap/tools/oproject/oproject test PROJECT_DIR. An individual file
+may omit dependencies specified by the project. See bootstrap/README.md.
 
-    fn main() -> unit needs { stdin, stdout } {
-        for line in lines() {
-            print(quote(decimal_or(line, 0)))
+Source is UTF-8. Use ASCII identifiers, // comments and immutable let bindings.
+A module can begin with use math; to load sibling math.oil. Declarations
+share one namespace. Declare records and enums before functions. Forward
+function calls are OK. Recursion and shadowing are rejected. Every executable
+needs fn main() -> unit. Declare all transitive effects with needs { ... }.
+
+    record Step(delta: u64, visible: bool);
+    enum Change { Move(Step), Reset(bytes) }
+
+    fn display(c: Change) -> unit needs { stdout } {
+        match c {
+            Change.Move(s) { print(s.delta) }
+            Change.Reset(text) { print(text) }
         }
     }
 
-Functions may refer to later definitions. The last expression is the result.
-Use "let name = expr;" and terminate nonfinal unit expressions with a
-semicolon. An empty block returns unit. Both branches must agree. An omitted
-else returns unit. If a block contains only one expression, omit its semicolon.
-Use while condition { ... } for a unit loop with a boolean condition. The
-reference interpreter enforces a step budget. Native loops can run indefinitely.
-Bindings cannot shadow other bindings. String literals are bytes with JSON
-escapes. An unsigned decimal literal must fit u64. Conditions are bool.
+    fn main() -> unit needs { stdout } {
+        display(Change.Move(Step(2, true)));
+        display(Change.Reset("home"))
+    }
 
-Numbers use unsigned 64-bit arithmetic. A range u64[LO..=HI] includes both
-ends. The checker proves calls, returns, + - * / % and at(view, i) safe.
-Guard with "if n != 0", "if n < 100", "if i < len(view)" or short-circuit
-&& and ||. Either guard direction works. For overflow choose an intentional
-wrap_add, wrap_sub, wrap_mul, sat_add or sat_sub when appropriate. Bitwise
-operators are & | ^. Only numbers and booleans support equality.
+Construct records positionally in declaration order. Always qualify enum
+constructors and patterns with the enum name. Match every variant once.
+Records have up to eight bool or u64 fields, optionally bounded u64[0..=100].
+An enum payload can be u64, bool, bytes, slice or an earlier record of up to
+seven fields. Every payload of result<T,E> must fit seven words including
+any enum tag. The shorthand result means result<u64,u64>.
 
-    let total = fold b in bytes("abc") with n = 0 {
-        sat_add(n, b)
-    };
+The last expression is a block's value. Terminate nonfinal statements with
+a semicolon. Both arms of an if or match must return the same type. Omit
+else only for unit. Arithmetic must be proven safe. Guard a divisor with
+if divisor != 0. For two bounds use nested if statements with a single
+comparison per condition. Compound guards may lose the range proof.
+Use wrap_add, wrap_sub, wrap_mul, sat_add or sat_sub for explicit policies.
 
-A for body returns unit. A fold body returns the next u64, bool or record state.
-Sources are range(limit) from zero up to but excluding limit, bytes(view),
-lines() over stdin without LF, json_lines() over one JSON value per line,
-and walk() over the current directory including ".". Entry, JSON and byte
-views are borrowed. Use range(len(view)) with at(view, i) or byte_or with
-a fallback. Field numbers start at zero. A missing field yields empty bytes.
-decimal_or accepts only unsigned ASCII decimal and uses its fallback for
-invalid input or overflow. get(obj, key) returns a JSON value or missing.
-string_or(value, fallback) handles missing and non-string values.
+    fn lower(x: u64) -> result<u64, bytes> {
+        if x >= 10 { ok(x - 10) } else { err("too small") }
+    }
 
-Declare capabilities in needs { args, stdin, stdout, fs, native, network } including effects of
-callees. lines and json_lines require stdin. Do not nest stdin reads.
-walk, blocks512, file_size and scoped reads require fs. print adds LF and write does not. Both need
-stdout and accept bytes, u64 or bool. Host errors can terminate a native CLI.
+    fn main() -> unit needs { stdout } {
+        match lower(14) { ok(n) { print(n) } err(e) { print(e) } }
+    }
 
-Use "oil describe" for all builtins. Check with "oil check FILE --json".
-Fix the first diagnostic and repeat. Byte offsets start at 0. Line and column
-start at 1. Format to stdout with "oil fmt FILE". Use "oil eval FILE FN ARGS"
-for a pure function, "oil run FILE" for a native main, or "oil build FILE -o
-OUT". For WebAssembly add "--target wasm" and export pure functions with
-unrestricted u64 parameters and numeric or bool returns. Use JS BigInt for
-i64, BigInt.asUintN(64, result) for unsigned results and 0/1 for bool.
+Use ok and err without a qualifier. Annotate an ambiguous constructor, e.g.
+let r: result<bool,bytes> = err("bad");
+A let x = try r; binding forwards
+errors from the innermost block. Its final result must have the same error
+type. Explicitly handle every failure. A successful check cannot prove that
+a file exists, a loop terminates, a process exits successfully or an error
+was handled. Test outputs and exit codes on ordinary and failing inputs.
 
-For repeated checking, start "oil serve". Send one JSON object per line,
-e.g. {"id":1,"source":"fn id(x: u64) -> u64 { x }","summary":true}.
-The response echoes id and reports reused definitions. Omit summary to get
-signatures, effects, calls and transitive hashes. No code executes in check.
+bytes is immutable NUL-free text. len(s) counts bytes. byte_or(s,i,256)
+returns a byte as u64 or the fallback. Compare strings with equal(a,b).
+print and write accept u64 or bytes and need stdout. Only print adds a
+newline. Convert bool explicitly with if flag { "yes" } else { "no" }.
 
-A plain result carries ok(number) or err(code), both u64. Match both branches in
-order, e.g. match charge(120, 30) { ok(n) { n } err(code) { 0 } }.
-checked_add, checked_sub, checked_mul and checked_div take two u64 values and
-return result. Error 1 means overflow or underflow. Error 2 means division by zero.
-parse_u64(bytes) returns a result with error 3 on invalid digits and 1 on overflow.
-Use let n = try parse_u64(s); inside a result-valued block. Success binds n.
-Failure skips the remaining block and returns the same error from that block.
-take(view,n) and skip(view,n) clamp to length. checked_at(view,i) returns error 4 out of bounds. equal and starts_with compare bytes.
-Optional local annotations such as let x: u64[0..=10] = 7; check the range without widening inferred facts.
-Inside if x >= y the expression x - y is safe. Reversed comparisons such as 0 < d also refine d.
-Declare record Point(x: u64, y: u64); before functions. Use Point(1, 2) and p.x. Fields are immutable, positional and numeric or boolean.
-A CLI file may start with use math; to include sibling math.oil. Names share one namespace. The browser and stdin never resolve files.
-Native argc() counts arguments after the executable name. arg(i) is zero-based, returning empty bytes if absent. Both need args. Pass values with oil run FILE -- ARGS.
-A native main() returns unit (status 0) or a declared subrange of u64[0..=255] for explicit exit codes.
-Use with data = read(path, limit) { ok(len(data)) } for native regular files. This needs fs, binds a scoped byte view and requires a result body. Errors 5, 6 and 7 mean I/O, size limit and allocation failure.
-Write pure fn test_name() -> bool functions. Run oil test FILE --json for oil.test.v1 reports. A false result, invalid test signature, empty suite or diagnostic exits 1. Use oil fmt FILE --check to check formatting without writing files.
-Use for line, number in lines() { print(number) } to bind a one-based line number. A fold over lines accepts the same second binding. It saturates at the u64 maximum. directory(entry) checks the entry kind and file_size(entry) reads its apparent size in bytes.
+Use packed memory for binary input, including zero bytes. These signatures
+use the same packed byte offsets. Indices and lengths are u64.
 
-An extern fn ends with a semicolon and requires native. It accepts and returns unrestricted u64, bool or bytes. Use only with explicit trusted --host headers on native builds. Native code may violate safety, lifetime and effect guarantees.
+    packed_read(start, capacity) -> result needs { native, stdin }
+    packed_slice(start, length) -> slice
+    slice_len(view) -> u64
+    slice_get(view, index) -> result needs { native }
 
-Native HTTP uses http_serve(port, handle) -> result needs { network }. Supply
-a u64[0..=65535] port and the name of fn handle(req: request) -> response.
-Handlers can declare effects other than network. The caller must grant all
-handler effects plus network. Effectful replies are copied up to 65536 bytes.
-Use http_method, http_path, http_query and http_body for borrowed bytes.
-Return http_text(status, bytes) or http_json(status, encoded_json_bytes).
-Statuses must fit u64[200..=599]. Test with http_request(method,target,body),
-response_status and response_body. See examples/http.oil. The listener is
-loopback only. Port 0 selects a free port. Errors 7-10 describe host failures.
+A read can be partial. Match ok(n) for bytes read, ok(0) means EOF on a
+positive-capacity read, and err(code) means failure. Build a slice only
+over the initialized span. Pass it to fn inspect(borrow data: slice) or
+use borrow view = packed_slice(start, n);. Borrowed views cannot escape
+or be written through. Other aliases can still mutate their storage.
+Use slice_get for binary data, byte_or for bytes. Do not mix these with
+the separate word-indexed cell workspace.
+
+Use for i in range(n) or while condition for unit loops. break and continue
+target the innermost loop and cannot cross a fold or pending operands.
+A fold carries a typed value, e.g. fold i in range(3) with n = 0 { sat_add(n,i) }.
+A deferred plan returns the same result<u64,E> in all steps. Recovery
+takes E as its first argument. See bootstrap/tests/portable/readings.oil.
+
+A generic function has up to four inferred input type parameters, including
+result payloads. Each can stand for u64, bool, bytes or an ordinary slice.
+For example, fn relay<T,E>(r:result<T,E>)->result<T,E>{let x=try r;ok(x)}.
+See bootstrap/examples/telemetry/ for a complete application.
