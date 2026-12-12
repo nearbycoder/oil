@@ -1,0 +1,41 @@
+// The three fields travel in separate registers. Keep all their high bits zero.
+record Packet(kind: u8, count: u16, length: u32);
+
+fn main() -> unit needs { stdout } {
+    let p = Packet(length: 4294967295, kind: 255, count: 65535);
+    let q = Packet(kind: next(p.kind), ..p);
+    let b: u8 = 7;
+    let byte: u8[7..=7] = b;
+    print(total(p.kind, p.count, p.length));
+    print(total(q.kind, q.count, q.length));
+    print(quotient(p.length, byte));
+    print(product(p.length, q.length));
+    print(last(0, false, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, next(254)));
+    print(first(250));
+    match checked(q) {
+        ok(value) { print(value.length) }
+        err(code) { print(code) }
+    }
+}
+
+fn next(x: u8) -> u8 {
+    if x < 255 { x + 1 } else { 0 }
+}
+
+fn total(kind: u8, count: u16, length: u32) -> u64 {
+    kind + count + length
+}
+
+fn quotient(n: u32, d: u8[1..=255]) -> u32 { n / d }
+
+fn product(a: u32, b: u32) -> u64 { a * b }
+
+fn last(p0: u8, flag: bool, p2: u16, p3: u32, p4: u8, p5: u64, p6: u16, p7: u32,
+        p8: u8, p9: u16, p10: u32, p11: u8, p12: u16, p13: u32, p14: u8, p15: u8) -> u8 {
+    p15
+}
+
+fn first(a: u8) -> u8 { second(a) }
+fn second(a: u8) -> u8 { a }
+
+fn checked(p: Packet) -> result<Packet, u64> { ok(p) }

@@ -114,7 +114,7 @@ fn source_code(message: bytes) -> bytes needs { native } {
                 "effect"
             } else {
                 if equal(message, "possible division by zero") || equal(message, "possible addition overflow") || equal(message, "possible underflow") || equal(message, "possible multiplication overflow") || equal(message, "slice outside workspace") ||
-                    equal(message, "empty integer range") || equal(message, "integer overflow") || equal(message, "argument outside declared range") || equal(message, "return outside declared range") || equal(message, "binding outside declared range") || equal(message, "field outside declared range") {
+                    equal(message, "empty integer range") || equal(message, "integer bound exceeds type") || equal(message, "integer overflow") || equal(message, "argument outside declared range") || equal(message, "return outside declared range") || equal(message, "binding outside declared range") || equal(message, "field outside declared range") {
                     "range"
                 } else {
                     "check"
@@ -1287,9 +1287,23 @@ fn parameter_digit(t: u64) -> u64 needs { native, args, stdout } {
     }
 }
 
-fn endpoint() -> u64 needs { native, args, stdout } {
+// All unsigned types use one full register. Their inclusive bounds travel
+// with the scalar through bindings, record fields and signature pairs.
+// A zero limit means the token is not an unsigned type.
+fn unsigned_limit(t: u64) -> u64 needs { native } {
+    if is_at(t, "u64") { 18446744073709551615 } else {
+        if is_at(t, "u8") { 255 } else {
+            if is_at(t, "u16") { 65535 } else {
+                if is_at(t, "u32") { 4294967295 } else { 0 }
+            }
+        }
+    }
+}
+
+fn endpoint(limit: u64) -> u64 needs { native, args, stdout } {
     must(kind(cursor()) == 2, "expected integer bound");
     let n = number(cursor());
+    must(n <= limit, "integer bound exceeds type");
     inc(5);
     n
 }
@@ -1297,15 +1311,17 @@ fn endpoint() -> u64 needs { native, args, stdout } {
 // 70 and 71 hold the last type's inclusive endpoints. Preserve them in
 // the owning frame before parsing any nested expression or declaration.
 fn typename() -> u64 needs { native, args, stdout } {
+    let limit = unsigned_limit(cursor());
     set(70, 0);
-    set(71, 18446744073709551615);
-    if eat("u64") {
+    set(71, if limit == 0 { 18446744073709551615 } else { limit });
+    if limit != 0 {
+        inc(5);
         if eat("[") {
-            set(70, endpoint());
+            set(70, endpoint(limit));
             let dots = cursor();
             must(eat(".") && eat(".") && eat("=") && pos(sub(cursor(), 1)) == add(pos(dots), 2), "expected ..=");
             let high = offset();
-            set(71, endpoint());
+            set(71, endpoint(limit));
             require(cell(70) <= cell(71), "empty integer range", high);
             need("]")
         };
@@ -1347,12 +1363,17 @@ fn result_pair(success: u64, error: u64) -> u64 {
     if success == 1 && error == 1 { 5 } else { add(mul(payload_id(success), 512), payload_id(error)) }
 }
 
+// Payload IDs have no range slot. Reject both bracketed ranges and single
+// token narrow types here so a constructor can never drop a constraint.
+fn plain_payload(start: u64) -> bool needs { native } {
+    cursor() == add(start, 1) && cell(71) == 18446744073709551615
+}
+
 fn payload_annotation() -> u64 needs { native, args, stdout } {
     let start = cursor();
     let t = typename();
-    // The tag takes one of the eight product registers. A range annotation
-    // would require a distinct type and proof on both construction paths.
-    require(t != 4 && t != 5 && value_width(t) <= 7 && cursor() == add(start, 1),
+    // The tag takes one of the eight product registers.
+    require(t != 4 && t != 5 && value_width(t) <= 7 && plain_payload(start),
         "invalid result payload type", sub(pos(start), 10000));
     t
 }
@@ -1406,7 +1427,7 @@ fn enum_declaration() -> unit needs { native, args, stdout } {
         let t = typename();
         // Reserve one register for the tag. Each arm shares the widest layout.
         require((t == 1 || t == 2 || t == 3 || t == 6 ||
-            (is_record(t) && !is_enum(t) && value_width(t) <= 7)) && cursor() == add(start, 1),
+            (is_record(t) && !is_enum(t) && value_width(t) <= 7)) && plain_payload(start),
             "invalid variant payload type", sub(pos(start), 10000));
         let words = add(value_width(t), 1);
         if words > getn(548000, cell(97)) { put(548000, cell(97), words) };
@@ -2950,16 +2971,24 @@ fn call_detail(d: u64, failed: u64, actual: u64) -> unit needs { native, args, s
         write(",\"actualCount\":");
         write(if missing { index } else { cell(113) })
     };
+    let name = if d < fnbase(cell(29)) { 0 } else {
+        if extra { cell(d) } else { parameter_name(d, index) }
+    };
     if !extra {
         write(",\"expectedType\":");
-        json_type(parameter_type(d, index), d);
+        let expected = parameter_type(d, index);
+        // The scalar digit alone cannot distinguish u8, u16, u32 and u64.
+        if name != 0 && expected == 1 {
+            json_emit(34);
+            write_identifier(add(name, 2));
+            json_emit(34)
+        } else { json_type(expected, d) };
         if !missing {
             write(",\"actualType\":");
             json_type(actual, 0)
         }
     };
-    if d >= fnbase(cell(29)) {
-        let name = if extra { cell(d) } else { parameter_name(d, index) };
+    if name != 0 {
         if !extra {
             write(",\"parameter\":\"");
             write_identifier(name);
