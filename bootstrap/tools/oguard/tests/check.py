@@ -770,6 +770,133 @@ fn main()->unit needs{stdout}{probe(6);probe(18446744073709551615)}
 """, b"AIVK142O7AIVE18446744073709551615O7")
 
 
+def option_paths(display, payload):
+    # Read the ticket on every subset of the three paths. Only the last
+    # combination covers all three. Exercise both orders of the inner arms.
+    for some, none, error in product(("", "read(ticket)"), repeat=3):
+        body = f"""match relay(source){{
+        ok(x){{let alias=(x);match alias{{
+            none{{write("N");{none}}}
+            some(v){{write("S");write({display});{some}}}
+        }}}}
+        err(e){{write("E");write(e);{error}}}
+    }};"""
+        traces = [f"B{tag}{'R' if use else ''}=0" for tag, use in
+                  (("S" + payload, some), ("N", none), ("E23", error))]
+        yield body, traces, "scope-end", 0
+
+    # Both successes continue, including ok(none). Only err skips a
+    # later read, either by returning from this block or exiting in gate.
+    for before, after in (("", "read(ticket);"), ("read(ticket);", "")):
+        start = "BR" if before else "B"
+        end = "R=0" if after else "=0"
+        body = f"""{before}let x=try relay(source);
+    match x{{some(v){{write("S");write({display})}}none{{write("N")}}}};
+    {after}"""
+        yield body, [start + "S" + payload + end, start + "N" + end, start + "!23"], "try", 0
+        yield before + "gate(relay(source));" + after, ["BR=0", "BR=0", start + "X"], "call", 23
+
+
+def option_bindings(item, pair, value, header):
+    # A known outer tag survives copies and forwarding calls. As with
+    # --must-use, extracting the option leaves its own tag unknown.
+    cases = [
+        "fn unused(@r:PAIR)->unit{}",
+        "fn lost()->unit{let @local:PAIR=ok(none);}",
+        "fn ignored(@option:result)->unit{let _discard_empty:PAIR=ok(none);}",
+        "fn alias(r:PAIR)->unit{let @copy=relay((r));}",
+        "fn empty(p:PAIR)->PAIR needs{native,stdout}{let a:PAIR=ok(none);let b=((a));gate(relay(b));p}",
+        "fn stopped(@p:PAIR)->PAIR needs{native,stdout}{let a:PAIR=err(23);gate(relay(a));p}",
+        "fn success(p:PAIR)->PAIR{let r:PAIR = ok(none);let x=try relay(r);p}",
+        "fn failure(@p:PAIR)->PAIR{let r:PAIR=err(1);let x=try relay(r);p}",
+        "fn nested(p:PAIR,r:PAIR)->PAIR{let part:PAIR=if true{let x=try relay(r);ok(x)}else{err(1)};"
+        "match part{ok(a){p}err(e){p}}}",
+        "fn someOnly(@p:PAIR)->PAIR{let r:PAIR=ok(some(VALUE));let x=try r;"
+        "match x{some(v){p}none{err(1)}}}",
+        "fn noneOnly(@p:PAIR)->PAIR{let r:PAIR=ok(none);match r{err(e){p}"
+        "ok(x){match x{none{p}some(v){err(1)}}}}}",
+    ]
+    name = f"option-bindings-{item}"
+    report = marked_cases(name, header, [s.replace("PAIR", pair).replace("VALUE", value) for s in cases],
+                          targets=rebuilt)
+    assert report["discards"] == 1
+    assert [(r["binding"], r["exit"]["kind"], bool(r["firstUse"])) for r in report["diagnostics"]] == [
+        ("r", "scope-end", False), ("local", "scope-end", False), ("option", "scope-end", False),
+        ("copy", "scope-end", False), ("p", "call", False), ("p", "try", False),
+        ("p", "scope-end", True), ("p", "scope-end", True)]
+    assert json.loads(run([*current_driver, scratch / f"{name}.oil"], status=1)) == report
+
+
+def checked_option_results():
+    for item, value, display, payload in [
+        ("u64", "18446744073709551615", "v", "18446744073709551615"),
+        ("bool", "false", 'if v{"1"}else{"0"}', "0"),
+        ("bytes", '"oil"', "v", "oil"),
+    ]:
+        pair = f"result<option<{item}>,u64>"
+        header = """fn relay(r:PAIR)->PAIR{let x=try r;ok(x)}
+fn read(r:PAIR)->unit needs{stdout}{match r{ok(x){}err(e){}};write("R")}
+fn gate(r:PAIR)->unit needs{native,stdout}{match r{err(e){write("X");process_exit(e)}ok(x){}}}
+fn show(r:result)->unit needs{stdout}{match r{ok(v){write("=");print(v)}err(e){write("!");print(e)}}}
+""".replace("PAIR", pair)
+        option_bindings(item, pair, value, header)
+        for index, (body, expected, exit_kind, status) in enumerate(option_paths(display, payload)):
+            path = scratch / f"option-{item}-{index}.oil"
+            source = header + f"""fn probe(r:{pair})->result needs{{native,stdout}}{{
+    let source:{pair}=relay(r);
+    let ticket=((source));
+    write("B");
+    {body}
+    ok(0)
+}}
+fn main()->unit needs{{native,stdout}}{{
+    show(probe(ok(some({value}))));
+    show(probe(ok(none)));
+    show(probe(err(23)))
+}}
+"""
+            path.write_text(source)
+            # Run even the programs rejected by --must-use. Each B starts
+            # a distinct binding and only read(ticket) can emit its R.
+            for cpu, prefix, compiler in rebuilt:
+                image = scratch / f"{path.stem}-{cpu}"
+                run([*compiler, "build", "--strict-borrows", path, "-o", image, "--target", f"linux-{cpu}"])
+                traces = run([*prefix, image], status=status).decode().splitlines()
+                assert traces == expected, (path, traces, expected)
+            drop = any("R" not in trace for trace in traces)
+            report = checked([path], int(drop), targets=rebuilt)
+            assert report["tracked"] == 7 and report["discards"] == 0
+            rows = report["diagnostics"]
+            if drop:
+                row, = rows
+                assert row["kind"] == "local" and row["byte"] == source.index("ticket=")
+                assert row["exit"]["kind"] == exit_kind
+                if exit_kind == "call":
+                    assert row["exit"]["callee"] == "gate"
+                if any("R" in trace for trace in traces):
+                    assert row["firstUse"]["byte"] == source.index("ticket)")
+                else:
+                    assert row["firstUse"] is None
+            else:
+                assert json.loads(run([*current_driver, path])) == report
+            for _, _, compiler in rebuilt:
+                compare_locations(compiler, [path], rows)
+    for invalid in [
+        "fn f(r:result<@option<bool>,bool>)->unit{}",
+        "fn f(r:result<u64,@option<u64>>)->unit{}",
+        "fn f(r:result<option<@slice>,u64>)->unit{}",
+        "fn f()->result<option<bool>,u64>{ok(@some(1))}",
+        "fn f(r:result<option<bytes>,u64>)->result<u64,bool>{let x=@try r;ok(1)}",
+        "fn f(r:result<option<u64>,u64>)->unit{match r{ok(x){match x{some(y){}@}}err(e){}}}",
+    ]:
+        source = invalid.replace("@", "") + "fn main()->unit{}"
+        error = json.loads(run(current_driver, source.encode(), 2))
+        assert error["schema"] == "oil.check.v1" and not error["ok"]
+        issue, = error["diagnostics"]
+        assert issue["file"] == "0" and issue["code"] == "check" and issue["byte"] == invalid.index("@"), issue
+    print("Option results matched --must-use for all three payloads, including 36 compiled programs")
+
+
 def deferred_handlers():
     # Include forward references at all three handler positions. The
     # input is evaluated at defer, both services before invoking stopTwo.
@@ -1208,6 +1335,7 @@ if __name__ == "__main__":
     checked_updates()
     checked_update_errors()
     checked_array_traces()
+    checked_option_results()
     deferred_handlers()
     private_calls()
     wildcards()

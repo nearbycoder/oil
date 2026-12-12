@@ -128,6 +128,28 @@ fold preserves the initializer's outcomes. Parameters, values extracted
 from results and changing fold states start with unknown enum tags.
 Options introduce no result obligation.
 
+### Results with an optional value
+
+On Linux, `result<option<T>,u64>` accepts a concrete `u64`, `bool` or
+`bytes` in place of `T`. Each result binding needs one read on every
+path. A `match` or `try` reads the outer result. The extracted option
+and its copies need no further reads.
+
+```oil
+fn finish(note: result<option<bytes>,u64>, receipt: result) -> result needs { stdout } {
+    let value = try note;
+    match value { some(text) { write(text) } none {} };
+    receipt
+}
+```
+
+Both `ok(some("saved"))` and `ok(none)` reach the read of `receipt`.
+An `err` skips it, so the report points to `receipt` and the earlier
+`try`. Like `--must-use`, the worker can retain a known outer tag through
+aliases and calls. Once a result is unpacked, it considers both `some`
+and `none` possible, even for a literal `ok(none)`. Reading another
+pending result only in the `none` arm can therefore produce a finding.
+
 ### Native arrays
 
 The worker visits [array literal](../../tests/native-arrays/) elements
@@ -346,6 +368,10 @@ parameters, folds, `try` exits and driver rejections for invalid types,
 widths and missing effects. For each operation the suite checks 64
 evaluation orders, callback and function shadowing, private helpers in
 both file orders and a runtime trace through a hit and a miss.
+For results with optional values it runs 36 programs, including those
+that fail `--must-use`, on all three outcomes. It compares observed reads
+with both checkers across nested matches, aliases, `try` and helper exits.
+Separate controls cover the unknown inner tag and invalid programs.
 Hidden calls and callback references must fail at
 the compiler check. Set `QEMU_AARCH64` on
 x64 or `QEMU_X86_64` on ARM64 to also check programs with the other seed,
