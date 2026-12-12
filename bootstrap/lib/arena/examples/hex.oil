@@ -1,0 +1,43 @@
+// Stream stdin as a lowercase hex line. Both allocations are reused
+// across every read, so the input stream can exceed the workspace.
+fn checked(r: result) -> u64 needs { native } {
+    match r {
+        ok(n) { n }
+        err(code) {
+            if code > 4096 {
+                let ignored = fault("I/O errno", wrap_sub(code, 4096));
+            };
+            let ignored = fault("arena error", code);
+            0
+        }
+    }
+}
+
+fn digit(n: u64) -> u64 {
+    if n < 10 { wrap_add(n, 48) } else { wrap_add(n, 87) }
+}
+
+fn convert(a: u64, input: u64, output: u64) -> bool needs { native, stdin, stdout } {
+    let cleared = checked(buf_clear(a, input));
+    let n = checked(buf_read(a, input, 4096));
+    if n == 0 { false } else {
+        let empty = checked(buf_clear(a, output));
+        for i in range(n) {
+            let byte = checked(buf_get(a, input, i));
+            let high = checked(buf_push(a, output, digit(byte / 16)));
+            let low = checked(buf_push(a, output, digit(byte % 16)));
+        };
+        let emitted = checked(buf_write(a, output, 0, wrap_mul(n, 2)));
+        true
+    }
+}
+
+fn main() -> unit needs { native, stdin, stdout } {
+    let size = checked(arena_size(2, 12288));
+    let a = checked(arena_new(0, size, 2));
+    let input = checked(arena_alloc(a, 4096));
+    let output = checked(arena_alloc(a, 8192));
+    while convert(a, input, output) {};
+    let closed = checked(arena_close(a));
+    write("\n")
+}

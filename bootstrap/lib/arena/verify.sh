@@ -43,6 +43,15 @@ verify_program() {
                 cmp "$d/expected" "$d/output"
                 "${run[@]}" closed <&- >&-
                 ;;
+            hex)
+                printf '%4096s\000V\377abc' '' >"$d/input"
+                printf '20%.0s' {1..4096} >"$d/expected"
+                printf '0056ff616263\n' >>"$d/expected"
+                "${run[@]}" <"$d/input" >"$d/output"
+                cmp "$d/expected" "$d/output"
+                "${run[@]}" </dev/null >"$d/output"
+                printf '\n' | cmp - "$d/output"
+                ;;
         esac
         echo "Verified $name on $target"
     done
@@ -50,3 +59,4 @@ verify_program() {
 
 verify_program allocator "${tests[@]}"
 verify_program streams tests/check.oil tests/streams.oil
+verify_program hex examples/hex.oil
