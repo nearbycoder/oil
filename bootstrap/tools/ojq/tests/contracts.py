@@ -123,6 +123,10 @@ def verify(executable, runner):
         compare(["-Ras", "."], b"\x80\x81\xf4\x90\x80\x80\n\xf0\x80\x80\x80\xc2\n")
         compare(["-Rr", "."], b"ok\xff\xe2\x82A\xfd\x80\xc2\n")
         compare(["-Rac", "."], "Å\u07ff\u0800\ud7ff\ue000\U0010ffff💧".encode())
+        (folder / "raw.bin").write_bytes(b"\x80\x00\xed\xa0\x80\xf4\x90\x80\x80\n")
+        compare(["--rawfile", "x", "raw.bin", "-R", ".", "-", "right"], b"continued-")
+        compare(["--rawfile", "x", "data.bin", "--slurpfile", "y", "end", "-r", ".v", "part one", "-"],
+                b'{"v":"final"}\n')
         compare(["--bad-option", "."], b"0")
         compare(["-rsz", "."], b"true")
 

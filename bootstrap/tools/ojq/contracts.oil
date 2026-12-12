@@ -82,19 +82,59 @@ fn j_opt_json(value: bytes) -> u64 needs { native, stdin } {
     node
 }
 
-// Raw bindings retain the byte count separately, including embedded NULs.
-// Keep the whole stream descriptor intact for the command's ordinary input.
-fn j_opt_rawfile(path: bytes) -> u64 needs { native, fs } {
-    let text = j_alloc(1);
-    let start = cell(4);
-    match file_read(path, start, wrap_sub(4194304, start)) {
-        ok(size) {
-            let stored = j_alloc(size);
-            j_scalar(4, j_end_text(text))
+// Copy one control-free ASCII span with a single arena allocation. The
+// scan stops before non-ASCII, LF or the page boundary, whichever comes first.
+fn j_raw_span() -> unit needs { native } {
+    let from = wrap_add(256, cell(0));
+    let count = wrap_sub(cell(1), cell(0));
+    let size = wrap_sub(packed_find_special(from, count, 0), from);
+    let start = j_alloc(size);
+    for i in range(size) {
+        let stored = put_cell(wrap_add(start, i), packed_get(wrap_add(from, i)));
+    };
+    j_set(0, wrap_add(cell(0), size))
+}
+
+// jq replaces a malformed sequence in raw input and preserves the byte
+// after its valid continuation prefix. JSON decoding remains strict.
+fn j_raw_utf8(lead: u64) -> unit needs { native, stdin } {
+    j_inc(0);
+    if lead < 194 || lead > 244 {
+        j_encode(65533)
+    } else {
+        let tails = if lead < 224 { 1 } else { if lead < 240 { 2 } else { 3 } };
+        let head = lead & (if tails == 1 { 31 } else { if tails == 2 { 15 } else { 7 } });
+        let value = fold i in range(tails) with n = head {
+            let c = j_peek();
+            if c >= 128 && c <= 191 {
+                j_inc(0);
+                wrap_add(wrap_mul(n, 64), c & 63)
+            } else {
+                1114112
+            }
+        };
+        let short = (tails > 1 && value < 2048) || (tails == 3 && value < 65536);
+        if short || (value >= 55296 && value < 57344) || value >= 1114112 {
+            j_encode(65533)
+        } else {
+            j_encode(value)
         }
-        err(code) {
-            let failed = fault("J609 raw file read failed, errno", code);
-            0
+    }
+}
+
+fn j_raw_text(line: bool) -> unit needs { native, stdin } {
+    while j_peek() != 256 && (!line || j_peek() != 10) {
+        let c = j_peek();
+        if c >= 32 && c < 128 {
+            j_raw_span()
+        } else {
+            if c >= 128 {
+                j_raw_utf8(c)
+            } else {
+                if c == 10 { j_inc(12082) };
+                j_append(c);
+                j_inc(0)
+            }
         }
     }
 }
@@ -108,8 +148,8 @@ fn j_collect_docs(docs: u64) -> unit needs { native, stdin } {
 
 // A binding file has its own parser cursor. Save and restore the original
 // descriptor before j_source opens any queued inputs, including a later "-".
-fn j_opt_slurpfile(path: bytes) -> u64 needs { native, fs, stdin } {
-    let docs = j_empty(5);
+fn j_opt_load(path: bytes, raw: bool) -> u64 needs { native, fs, stdin } {
+    let docs = if raw { j_alloc(1) } else { j_empty(5) };
     match stdin_save() {
         ok(unused) {}
         err(code) { let failed = fault("J603 save stdin failed, errno", code); }
@@ -117,17 +157,20 @@ fn j_opt_slurpfile(path: bytes) -> u64 needs { native, fs, stdin } {
     match redirect_input(path) {
         ok(unused) {
             j_input(true, 0);
-            j_collect_docs(docs);
+            if raw { j_raw_text(false) } else { j_collect_docs(docs) };
             j_input(false, 0);
             j_set(12082, 0)
         }
-        err(code) { let failed = fault("J610 slurp file open failed, errno", code); }
+        err(code) {
+            let message = if raw { "J609 raw file open failed, errno" } else { "J610 slurp file open failed, errno" };
+            let failed = fault(message, code);
+        }
     };
     match stdin_restore() {
         ok(unused) {}
         err(code) { let failed = fault("J603 restore stdin failed, errno", code); }
     };
-    docs
+    if raw { j_scalar(4, j_end_text(docs)) } else { docs }
 }
 
 fn j_opt_named(kind: u64) -> unit needs { native, args, fs, stdin } {
@@ -135,14 +178,10 @@ fn j_opt_named(kind: u64) -> unit needs { native, args, fs, stdin } {
     let name = j_text(j_opt_take());
     let value = j_opt_take();
     if j_lookup(cell(12076), name) == 0 {
-        let node = if kind == 264 {
-            j_opt_rawfile(value)
+        let node = if kind == 264 || kind == 265 {
+            j_opt_load(value, kind == 264)
         } else {
-            if kind == 265 {
-                j_opt_slurpfile(value)
-            } else {
-                if kind == 261 { j_opt_json(value) } else { j_scalar(4, j_text(value)) }
-            }
+            if kind == 261 { j_opt_json(value) } else { j_scalar(4, j_text(value)) }
         };
         j_attach(cell(12076), name, node)
     }
@@ -346,63 +385,6 @@ fn j_source() -> bool needs { native, fs, args, stdin } {
         true
     } else {
         false
-    }
-}
-
-// Copy one control-free ASCII span with a single arena allocation. The
-// scan stops before non-ASCII, LF or the page boundary, whichever comes first.
-fn j_raw_span() -> unit needs { native } {
-    let from = wrap_add(256, cell(0));
-    let count = wrap_sub(cell(1), cell(0));
-    let size = wrap_sub(packed_find_special(from, count, 0), from);
-    let start = j_alloc(size);
-    for i in range(size) {
-        let stored = put_cell(wrap_add(start, i), packed_get(wrap_add(from, i)));
-    };
-    j_set(0, wrap_add(cell(0), size))
-}
-
-// jq replaces a malformed sequence in raw input and preserves the byte
-// after its valid continuation prefix. JSON decoding remains strict.
-fn j_raw_utf8(lead: u64) -> unit needs { native, stdin } {
-    j_inc(0);
-    if lead < 194 || lead > 244 {
-        j_encode(65533)
-    } else {
-        let tails = if lead < 224 { 1 } else { if lead < 240 { 2 } else { 3 } };
-        let head = lead & (if tails == 1 { 31 } else { if tails == 2 { 15 } else { 7 } });
-        let value = fold i in range(tails) with n = head {
-            let c = j_peek();
-            if c >= 128 && c <= 191 {
-                j_inc(0);
-                wrap_add(wrap_mul(n, 64), c & 63)
-            } else {
-                1114112
-            }
-        };
-        let short = (tails > 1 && value < 2048) || (tails == 3 && value < 65536);
-        if short || (value >= 55296 && value < 57344) || value >= 1114112 {
-            j_encode(65533)
-        } else {
-            j_encode(value)
-        }
-    }
-}
-
-fn j_raw_text(line: bool) -> unit needs { native, stdin } {
-    while j_peek() != 256 && (!line || j_peek() != 10) {
-        let c = j_peek();
-        if c >= 32 && c < 128 {
-            j_raw_span()
-        } else {
-            if c >= 128 {
-                j_raw_utf8(c)
-            } else {
-                if c == 10 { j_inc(12082) };
-                j_append(c);
-                j_inc(0)
-            }
-        }
     }
 }
 
