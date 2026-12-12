@@ -183,6 +183,21 @@ def verify(executable, runner):
             assert live([*runner, executable], mode, start, finish) == expected
             count += 1
 
+        for left, middle, right in [
+            (b'[1,', b'', b'2]'), (b'[1,\n', b'{"x":', b'3}]'),
+            (b'{"a":', b'{"b":', b'2}}'), (b'123', b'45', b'6\n'),
+            (b'["x', b'y', b'z"]'), (b'"\\ud83', b'd\\udc', b'a7"'),
+            (b'\xef', b'\xbb', b'\xbf[1]'), (b'"\xf0\x9f', b'\x92', b'\xa7"'),
+            (b'1\n', b'2\n', b'\xef\xbb\xbf3'), (b'[1,]', b'[]', b'3'),
+            (b'\x1e[1]', b'[2]', b'\x1e{"x":',),
+            (b'\x1e1', b'2\n', b'\x1e[1,\x1e3\n'),
+        ]:
+            (folder / "first.json").write_bytes(left)
+            (folder / "last.json").write_bytes(right)
+            for mode in (["--stream"], ["--stream-errors"], ["--seq"],
+                         ["--seq", "--stream-errors"]):
+                compare([*mode, "-c", ".", "first.json", "-", "last.json"], middle)
+
     print(f"{executable.name}: {count} streaming comparisons passed")
 
 
