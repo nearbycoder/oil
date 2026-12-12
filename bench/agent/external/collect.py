@@ -46,25 +46,36 @@ def invoke(runner, prompt, trial, cwd):
         source.write(prompt)
         source.seek(0)
         started = time.monotonic_ns()
+        deadline = started + trial["seconds"] * 1_000_000_000
         code = None
         try:
             child = subprocess.Popen([runner], stdin=source, stdout=out, stderr=err,
                                      cwd=cwd, env=env, start_new_session=True, preexec_fn=limits)
         except OSError as exc:
+            finished = time.monotonic_ns()
             status, reason = "error", f"launch_errno_{exc.errno}"
         else:
+            # If startup used the budget, only poll for an already completed exit.
+            remaining = max(0, deadline - time.monotonic_ns())
+            expired = False
             try:
-                code = child.wait(timeout=trial["seconds"])
-                status, reason = {0: ("answer", None), 3: ("refusal", None),
-                                  4: ("missing", None)}.get(code, ("error", "runner_exit"))
+                code = child.wait(timeout=remaining / 1_000_000_000)
             except subprocess.TimeoutExpired:
+                expired = True
                 try:
                     os.killpg(child.pid, signal.SIGKILL)
                 except ProcessLookupError:
                     pass
                 code = child.wait(timeout=5)
+            # wait() may observe an exit after its timeout. Decide before rounding
+            # to archive milliseconds, using the same reading for both.
+            finished = time.monotonic_ns()
+            if expired or finished > deadline:
                 status, reason = "timeout", "deadline"
-        elapsed = (time.monotonic_ns() - started) // 1_000_000
+            else:
+                status, reason = {0: ("answer", None), 3: ("refusal", None),
+                                  4: ("missing", None)}.get(code, ("error", "runner_exit"))
+        elapsed = (finished - started) // 1_000_000
         out.seek(0)
         err.seek(0)
         reply, stderr = out.read(), err.read()
