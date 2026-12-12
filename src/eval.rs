@@ -48,6 +48,15 @@ enum Value<'a> {
 use Value::*;
 type Scope<'a> = BTreeMap<&'a str, Value<'a>>;
 
+// Keep the same lossless spelling inside a record's JSON output, even for
+// u64 values outside JavaScript's safe integer range or non-UTF-8 views.
+fn display_option(value: Option<Payload<'_>>) -> String {
+    match value {
+        None => "none".into(),
+        Some(payload) => format!("some({})", payload.display()),
+    }
+}
+
 fn option_arg<'a>(kind: OptionPayload, arg: &str, bytes: &'a mut Vec<u8>) -> Option<Value<'a>> {
     if arg == "none" {
         return Some(Optional(None));
@@ -139,8 +148,7 @@ pub fn run(module: &Module, name: &str, args: &[String]) -> Result<Vec<u8>> {
         }))
         .unwrap(),
         Tagged(ok, n) => format!("{}({n})", if ok { "ok" } else { "err" }).into_bytes(),
-        Optional(None) => b"none".to_vec(),
-        Optional(Some(payload)) => format!("some({})", payload.display()).into_bytes(),
+        Optional(value) => display_option(value).into_bytes(),
         Variant(id, tag, payload) => {
             let def = &module.enums[id];
             let variant = &def.variants[tag].0;
@@ -156,6 +164,7 @@ pub fn run(module: &Module, name: &str, args: &[String]) -> Result<Vec<u8>> {
                         match v {
                             N(n) => serde_json::json!(n),
                             B(b) => serde_json::json!(b),
+                            Optional(value) => serde_json::Value::String(display_option(value)),
                             _ => unreachable!(),
                         },
                     )

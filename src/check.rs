@@ -196,6 +196,18 @@ fn visit<'a>(
         for (name, ty) in &f.params {
             env.bind(name, ty.expanded(), f.at)?
         }
+        if env.has_option_record {
+            // Only top-level option and result tags are passed outside
+            // the native parameter budget. Embedded tags travel with the row.
+            let tags = f
+                .params
+                .iter()
+                .filter(|(_, t)| matches!(t, Optional(_) | Outcome))
+                .count();
+            if env.slots > 16 + tags {
+                return Err(Error::new(f.at, "E022", "too many argument slots"));
+            }
+        }
         let ctx = Context {
             module,
             defs,
@@ -217,6 +229,10 @@ fn visit<'a>(
 struct Env<'a> {
     vars: BTreeMap<String, Type>,
     records: &'a [crate::syntax::Record],
+    // Follow native storage limits while a record with options is live.
+    // Older reference-only programs can use larger scalar records.
+    slots: usize,
+    has_option_record: bool,
     // Facts belong to one immutable local, never to its nominal type.
     fields: BTreeMap<(String, String), Type>,
     bounds: BTreeSet<(String, String)>,
@@ -231,6 +247,22 @@ impl Env<'_> {
                 "E010",
                 format!("'{name}' shadows an existing binding"),
             ));
+        }
+        self.slots += match ty {
+            Record(id) => {
+                let fields = &self.records[id].fields;
+                let tags = fields
+                    .iter()
+                    .filter(|(_, ty)| matches!(ty, Optional(_)))
+                    .count();
+                self.has_option_record |= tags != 0;
+                fields.len() + tags
+            }
+            Enum(_) | Outcome | Optional(_) => 2,
+            _ => 1,
+        };
+        if self.has_option_record && self.slots > 64 {
+            return Err(Error::new(at, "E022", "too many local slots (limit 64)"));
         }
         Ok(())
     }
@@ -465,7 +497,8 @@ impl Context<'_> {
                 }
                 for (position, (index, arg)) in args.iter().enumerate() {
                     let (field, want) = &record.fields[*index];
-                    self.expect(self.argument(position, arg, env)?, *want, arg.at)
+                    let found = self.argument_as(position, arg, env, Some(*want))?;
+                    self.expect(found, *want, arg.at)
                         .map_err(|e| e.hint(format!("Check field '{}.{field}'.", record.name)))?;
                 }
                 if let Some(base) = base {
@@ -719,6 +752,7 @@ impl Context<'_> {
                     }
                     Source::Range(expr) => {
                         let (_, n) = self.numbers(header.infer(expr, env)?, expr.at)?;
+                        local.slots += 1; // Saved limit, in addition to the index binding.
                         if let Kind::Call(fun, args) = &expr.kind
                             && fun == "len"
                             && let Kind::Var(view) = &args[0].kind
@@ -730,17 +764,26 @@ impl Context<'_> {
                 };
                 local.bind(item, elem, at)?;
                 let (ty, target) = if let Some((n, init)) = acc {
-                    let ty = match header.infer_as(init, env, expected)? {
+                    let initial = if matches!(source, Source::Range(_)) {
+                        // Both slots are reserved during initialization, but
+                        // neither the index nor its bounds are in scope yet.
+                        let mut setup = env.clone();
+                        setup.slots = local.slots;
+                        header.infer_as(init, &setup, expected)?
+                    } else {
+                        header.infer_as(init, env, expected)?
+                    };
+                    // An iterator can reuse or free its buffer before the
+                    // next iteration. A record copy also copies any views.
+                    if !matches!(source, Source::Range(_) | Source::Bytes(_))
+                        && self.contains_byte_option(initial)
+                    {
+                        return Err(Error::new(init.at, "E021", "option<bytes> cannot outlive a borrowed loop item")
+                            .hint("Keep byte views inside the iteration, or fold over range() or bytes()."));
+                    }
+                    let ty = match initial {
                         ty @ (Bool | Record(_) | Enum(_)) => ty,
                         Num(..) => U64,
-                        // A stream or directory iterator owns its borrowed
-                        // views. Wrapping one cannot extend its lifetime.
-                        Optional(OptionPayload::Bytes)
-                            if !matches!(source, Source::Range(_) | Source::Bytes(_)) =>
-                        {
-                            return Err(Error::new(init.at, "E021", "option<bytes> cannot outlive a borrowed loop item")
-                                .hint("Keep byte views inside the iteration, or fold over range() or bytes()."));
-                        }
                         Optional(p) => Optional(p.widened()),
                         _ => {
                             return Err(Error::new(
@@ -763,6 +806,16 @@ impl Context<'_> {
                 )?;
                 Ok(ty)
             }
+        }
+    }
+    fn contains_byte_option(&self, ty: Type) -> bool {
+        let view = Optional(OptionPayload::Bytes);
+        match ty {
+            Record(id) => self.module.records[id]
+                .fields
+                .iter()
+                .any(|(_, t)| *t == view),
+            _ => ty == view,
         }
     }
     fn enum_match(

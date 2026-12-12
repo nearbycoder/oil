@@ -268,10 +268,13 @@ impl Emitter<'_> {
                 text
             }
             Kind::Construct(record, args, base) => {
-                // Save the arguments before evaluating the base, even for a full update.
+                // Save each complete field (including an option's tag and
+                // payload) before evaluating the base, even for a full update.
+                let fields = &self.records[*record].fields;
                 let mut out = String::from("({ ");
                 for (index, arg) in args {
-                    write!(out, "__auto_type a{id}_{index} = {}; ", self.expr(arg)).unwrap();
+                    let field_type = ty(fields[*index].1);
+                    write!(out, "{field_type} a{id}_{index} = {}; ", self.expr(arg)).unwrap();
                 }
                 write!(out, "row_{record} r{id}").unwrap();
                 if let Some(base) = base {
@@ -279,7 +282,7 @@ impl Emitter<'_> {
                 }
                 out.push_str("; ");
                 for (index, _) in args {
-                    let field = &self.records[*record].fields[*index].0;
+                    let field = &fields[*index].0;
                     write!(out, "r{id}.m_{field} = a{id}_{index}; ").unwrap();
                 }
                 write!(out, "r{id}; }})").unwrap();

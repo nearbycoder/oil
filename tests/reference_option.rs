@@ -139,7 +139,7 @@ fn annotations_constructors_boundaries_and_effects_are_checked() {
         assert_eq!(err["byte"], src.find('<').unwrap() + 1);
     }
     for (src, code) in [
-        ("record R(x:option<bool>);fn f()->unit{}", "E002"),
+        ("record R(x:option<option<bool>>);fn f()->unit{}", "E002"),
         ("enum E{X(option<bool>)}fn f()->unit{}", "E002"),
         ("fn some()->unit{}", "E010"),
         ("fn none()->unit{}", "E010"),

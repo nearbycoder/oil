@@ -323,7 +323,9 @@ pub fn lex(src: &str) -> Result<Vec<Token<'_>>> {
         if !text.starts_with("//") {
             match text {
                 "fn" | "let" => declaration = true,
-                "->" | "=" => declaration = false,
+                // 'record' alone can also be a label or a local name.
+                "(" if previous[0] == "record" && word(previous[1]) => declaration = true,
+                "->" | "=" | ";" => declaration = false,
                 _ => {}
             }
             previous = [previous[1], text];
@@ -502,16 +504,33 @@ impl<'a> Parser<'a> {
     fn record(&mut self, name: String) -> Result<()> {
         self.need("(")?;
         let mut fields = vec![];
+        let mut tags = 0;
         while !self.eat(")") {
+            let at = self.at();
             let field = self.name()?;
+            if fields.iter().any(|(n, _)| *n == field) {
+                return Err(Error::new(at, "E002", format!("duplicate field '{field}'")));
+            }
             self.need(":")?;
+            let type_at = self.at();
             let ty = self.ty()?;
-            if fields.iter().any(|(n, _)| *n == field)
-                || !matches!(ty.expanded(), Type::Bool | Type::Num(..))
-            {
-                return Err(self.err("record fields need distinct names and scalar types"));
+            match ty.expanded() {
+                Type::Bool | Type::Num(..) => {}
+                Type::Optional(_) => tags += 1,
+                _ => {
+                    return Err(Error::new(
+                        type_at,
+                        "E002",
+                        "expected integer, bool or option field",
+                    ));
+                }
             }
             fields.push((field, ty));
+            // Keep wide scalar-only records used by the reference tools.
+            // A record with option tags must fit the native eight-word layout.
+            if tags != 0 && fields.len() + tags > 8 {
+                return Err(Error::new(at, "E002", "too many record words"));
+            }
             if !self.eat(",") {
                 self.need(")")?;
                 break;
@@ -744,11 +763,13 @@ impl<'a> Parser<'a> {
             };
             // Desugar a fallible binding to a match over the remainder of
             // this block. Neither the error path nor the operand is duplicated.
+            // Use the try token for synthetic nodes. A binding named 'none'
+            // must not pick up the operand's type at emission time.
+            let pos = self.at();
             if let Some(key) = &name
                 && annotation.is_none()
                 && self.eat("try")
             {
-                let pos = self.at();
                 let value = self.expr(1)?;
                 self.need(";")?;
                 self.depth += 1;
