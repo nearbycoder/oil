@@ -85,6 +85,12 @@ def cases():
               [{"a": 1, "b": 2}, {"b": 2, "a": 1}], [-3.25, 2, -4, 3.5, 0, 42, -100]]
     for name in ("any", "all", "first", "last", "min", "max"):
         yield name, [[v] for v in values + groups]
+    orders = groups + [[None, True, 3, 3.0, "a", [None], [1, 2], [1, 1], {"b": 1}, {"a": 0}],
+                       [{"x": [1]}, {"x": [2]}, {"x": [1.0]}, {"x": None}],
+                       ["a", "aa", "", "\x00", "油", "z", "¤"], list(range(65, -1, -1))]
+    orders.extend([[(j * 17 + i) % 23 for j in range(i)] for i in (3, 7, 8, 9, 32, 33, 511)])
+    for name in ("reverse", "sort", "unique"):
+        yield name, [[v] for v in values + orders]
 
 def run(command, data):
     result = subprocess.run(command, input=data, capture_output=True, timeout=40)

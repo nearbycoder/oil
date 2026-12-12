@@ -413,6 +413,70 @@ fn jb_extreme(input: u64, maximum: bool) -> u64 needs { native } {
     }
 }
 
+fn jb_vector(input: u64) -> u64 needs { native } {
+    let size = j_get(input, 3);
+    let vector = j_alloc(size);
+    j_set(12122, j_get(input, 1));
+    for i in range(size) {
+        let entry = cell(12122);
+        j_put(vector, i, j_get(entry, 1));
+        j_set(12122, cell(entry))
+    };
+    vector
+}
+
+// Merge two adjacent runs. Equal items come from the left run first,
+// preserving the input order even when their serialized forms differ.
+fn jb_merge(source: u64, dest: u64, start: u64, middle: u64, end: u64) -> unit needs { native } {
+    j_set(12126, start);
+    j_set(12127, middle);
+    for i in range(wrap_sub(end, start)) {
+        let a = cell(12126);
+        let b = cell(12127);
+        let left = b == end || (a < middle && j_cmp(j_get(source, a), j_get(source, b)) != 2);
+        let index = if left { 12126 } else { 12127 };
+        j_put(dest, wrap_add(start, i), j_get(source, cell(index)));
+        j_inc(index)
+    }
+}
+
+fn jb_sorted(vector: u64, size: u64) -> u64 needs { native } {
+    let spare = j_alloc(size);
+    j_set(12128, 1);
+    j_set(12129, vector);
+    while cell(12128) < size {
+        let width = cell(12128);
+        let source = cell(12129);
+        let dest = if source == vector { spare } else { vector };
+        j_set(12130, 0);
+        while cell(12130) < size {
+            let start = cell(12130);
+            let mid = wrap_add(start, width);
+            let end = wrap_add(mid, width);
+            jb_merge(source, dest, start, if mid < size { mid } else { size }, if end < size { end } else { size });
+            j_set(12130, end)
+        };
+        j_set(12128, wrap_mul(2, width));
+        j_set(12129, dest)
+    };
+    cell(12129)
+}
+
+fn jb_ordered(input: u64, reverse: bool, unique: bool) -> u64 needs { native } {
+    let size = j_get(input, 3);
+    let vector = jb_vector(input);
+    let source = if reverse { vector } else { jb_sorted(vector, size) };
+    let result = j_empty(5);
+    for i in range(size) {
+        let index = if reverse { wrap_sub(size, wrap_add(i, 1)) } else { i };
+        let node = j_get(source, index);
+        if !unique || i == 0 || j_cmp(node, j_get(source, wrap_sub(index, 1))) != 1 {
+            j_attach(result, 0, node)
+        }
+    };
+    result
+}
+
 fn j_builtin(name: u64, input: u64, first: u64, second: u64) -> u64 needs { native, stdin, stdout } {
     j_set(12120, 0);
     if first == 0 && second == 0 {
@@ -489,6 +553,21 @@ fn j_builtin(name: u64, input: u64, first: u64, second: u64) -> u64 needs { nati
         if cell(input) == 5 {
             if j_is(name, "min") { j_set(12120, jb_extreme(input, false)) };
             if j_is(name, "max") { j_set(12120, jb_extreme(input, true)) }
+        }
+    };
+    if first == 0 && second == 0 {
+        if cell(input) == 5 {
+            if j_is(name, "reverse") { j_set(12120, jb_ordered(input, true, false)) };
+            if j_is(name, "sort") { j_set(12120, jb_ordered(input, false, false)) };
+            if j_is(name, "unique") { j_set(12120, jb_ordered(input, false, true)) }
+        } else {
+            if j_is(name, "reverse") {
+                let tag = cell(input);
+                if tag == 0 || (tag == 3 && j_cmp(input, j_int(0)) == 1)
+                    || (tag == 4 && cell(j_get(input, 1)) == 0) || (tag == 6 && j_get(input, 3) == 0) {
+                    j_set(12120, j_empty(5))
+                }
+            }
         }
     };
     cell(12120)
