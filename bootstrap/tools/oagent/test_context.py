@@ -158,6 +158,24 @@ def constant_cases(definitions, users):
         position("impact", [definitions], 0, 1, col, "unresolved_reference")
 
 
+def private_cases(left, right):
+    # Native queries can see incomplete bundles. A reference in another
+    # file must not jump to the only declaration with that spelling.
+    helper = b"private fn test_ok()->bool{true}\n"
+    left.write_bytes(helper + b"fn test_left()->bool{test_ok()}")
+    right.write_bytes(b"fn test_right()->bool{test_ok()}")
+    paths = [left, right]
+    position("impact", paths, 1, 1, 24, "unresolved_reference")
+    doc, rows = query("impact", "test_ok", paths)
+    assert doc["tests"] == ["test_left"] and rows["test_ok"]["source"] == helper.decode().strip()
+    right.write_bytes(helper + right.read_bytes())
+    run(sys.argv[1], "--impact", "test_ok", *paths, error="ambiguous_name")
+    for file, test in enumerate(("test_left", "test_right")):
+        doc = position("impact", paths, file, 2, 24)
+        assert doc["tests"] == [test]
+        assert [(r["file"], r["name"]) for r in doc["declarations"]] == [(file, "test_ok"), (file, test)]
+
+
 def option_cases(path):
     files = [bootstrap / "tests/option/pass/find.oil"]
     _, rows = query("deps", "main", files)
@@ -281,6 +299,7 @@ def main():
         run(sys.argv[1], "--deps", "split", path, other, error="cross_file_declaration")
         position_cases(path)
         constant_cases(path, other)
+        private_cases(path, other)
         option_cases(path)
         callback_cases(path)
 

@@ -57,6 +57,25 @@ fn context_options() -> unit needs { native, stdout, args } {
     if cell(6) >= argc() { context_usage() }
 }
 
+// A name has no file scope. Resolve it before walking the graph, so a
+// repeated private name cannot seed a combined closure of both helpers.
+fn context_name() -> u64 needs { native, stdout, args } {
+    let root = fold i in range(cell(8)) with found = 0 {
+        let d = decl(i);
+        if matches(cell(d), false) {
+            if found != 0 { syntax(cell(d), "ambiguous_name") };
+            d
+        } else { found }
+    };
+    if root == 0 {
+        write("{\"schema\":\"oil.context.v1\",\"ok\":false,\"error\":{\"code\":\"missing_root\",\"name\":");
+        json_string(arg(1));
+        print("}}");
+        process_exit(2)
+    };
+    root
+}
+
 fn context_unlinked_site(i: u64, owner: u64) -> bool needs { native } {
     let prev = wrap_sub(i, 1);
     // Every identifier after a constant's type is a constant read.
@@ -68,7 +87,7 @@ fn context_unlinked_site(i: u64, owner: u64) -> bool needs { native } {
 // A cursor must identify a declaration or a resolved site. In particular
 // locate() leaves an unknown projection on the enclosing function. Never
 // return that function or infer a receiver from a matching field name.
-fn context_position(line: u64) -> unit needs { native, stdout, args } {
+fn context_position(line: u64) -> u64 needs { native, stdout, args } {
     locate();
     let owner = cell(27);
     if cell(28) == 0 {
@@ -82,10 +101,8 @@ fn context_position(line: u64) -> unit needs { native, stdout, args } {
         };
         fail("no_symbol", cell(35), cell(25), line, cell(37))
     };
-    if cell(26) == 0 { syntax(cell(28), "unresolved_reference") };
-    // Seed by declaration address. With no name in cell 17, closure()
-    // cannot add an unrelated model or function with the same spelling.
-    visit(cell(26), 1, 0)
+    if cell(26) == 0 || !visible_from(cell(26), cell(28)) { syntax(cell(28), "unresolved_reference") };
+    cell(26)
 }
 
 // Only parsed identifiers, numbers and signature punctuation can appear
@@ -172,19 +189,14 @@ fn main() -> unit needs { native, fs, args, stdin, stdout } {
     let line = cell(36);
     if cell(34) != 0 { position_offset() };
     parse();
+    let named = if cell(34) == 0 { context_name() } else { 0 };
     references();
-    if cell(34) != 0 { context_position(line) };
+    // Seed by declaration address only. Clear the name selector so the
+    // indexer's multi-root traversal cannot add roots by spelling.
+    let root = if named == 0 { context_position(line) } else { named };
+    set(17, 0);
+    visit(root, 1, 0);
     closure();
-    if cell(23) == 0 {
-        write("{\"schema\":\"oil.context.v1\",\"ok\":false,\"error\":{\"code\":\"missing_root\",\"name\":");
-        json_string(arg(1));
-        print("}}");
-        process_exit(2)
-    };
-    // closure() queues all roots before it follows the first edge.
-    if cell(23) > 1 && get(get(4060000, 1), 13) == 1 {
-        syntax(cell(get(4060000, 1)), "ambiguous_name")
-    };
     // The indexer accepts declarations spanning file boundaries. Such a
     // declaration cannot be represented as a single editable file range.
     for i in range(cell(23)) {
@@ -196,7 +208,7 @@ fn main() -> unit needs { native, fs, args, stdin, stdout } {
     out("{\"schema\":\"oil.context.v1\",\"ok\":true,\"mode\":\"");
     out(if cell(10) == 6 { "impact" } else { "deps" });
     out("\",\"root\":");
-    name(cell(get(4060000, 0)));
+    name(cell(root));
     if cell(34) != 0 { cursor() };
     out(",\"files\":[");
     for i in range(cell(15)) {

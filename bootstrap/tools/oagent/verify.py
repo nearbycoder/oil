@@ -5,9 +5,11 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 
 
@@ -17,6 +19,40 @@ PROJECT = ROOT / "tools/oproject/oproject"
 EXAMPLE = ROOT / "examples/project"
 FILES = ["vendor/stock/order.oil", "src/receipt.oil", "src/main.oil"]
 TESTS = ["test_exact_stock", "test_shortfall", "test_remaining"]
+
+
+def guest_drivers(target, emulator):
+    # Bash cannot launch foreign binaries directly without binfmt. Use
+    # disposable launchers for the guest seed, helpers and test runners.
+    # Leave application images untouched for the byte and digest checks.
+    root = WORK / "guest"
+    for tool in ("oagent", "opack", "oproject"):
+        shutil.copytree(ROOT / "tools" / tool, root / "tools" / tool)
+    for path in ("lib", "targets", "tools/oindex", "tools/olint"):
+        (root / path).symlink_to(ROOT / path)
+    cpu = {"linux-arm64": "aarch64", "linux-x64": "x86_64"}[target]
+    uname = root / "uname"
+    uname.write_text(f"#!/bin/sh\necho Linux {cpu}\n")
+    uname.chmod(0o700)
+    os.environ["PATH"] = str(root) + os.pathsep + os.environ["PATH"]
+    launcher = root / "seeds" / f"oil-{target}"
+    launcher.parent.mkdir()
+    launcher.write_text(f"""#!/usr/bin/env bash
+set -eu
+emu={shlex.quote(emulator)}
+seed={shlex.quote(str(ROOT / "seeds" / launcher.name))}
+if [[ $1 != build ]]; then exec "$emu" "$seed" "$@"; fi
+"$emu" "$seed" "$@"
+while [[ $1 != -o ]]; do shift; done
+case ${{2##*/}} in
+    opack|context|label|rewrite|suite|tests)
+        mv "$2" "$2.elf"
+        printf '#!/usr/bin/env bash\\n# %s\\nexec %q "$0.elf" "$@"\\n' "$(sha256sum <"$2.elf")" "$emu" >"$2"
+        chmod +x "$2" ;;
+esac
+""")
+    launcher.chmod(0o700)
+    return root / "tools/oagent/oagent", root / "tools/oproject/oproject"
 
 
 def run(cwd, *args, fail=False):
@@ -55,9 +91,9 @@ def tree(folder):
     return entries
 
 
-def agent(folder, command, *args, failure=None, driver=AGENT):
+def agent(folder, command, *args, failure=None, driver=None):
     original = tree(folder)
-    raw = run(WORK, driver, command, folder.name, *args, fail=failure is not None)
+    raw = run(WORK, driver or AGENT, command, folder.name, *args, fail=failure is not None)
     assert tree(folder) == original, (command, args)
     assert raw.count(b"\n") == 1 and raw.endswith(b"\n"), raw
     data = json.loads(raw)
@@ -163,7 +199,7 @@ def callback_context(folder):
         assert error["detail"]["error"]["code"] == "no_symbol"
 
 
-def verify_patch(folder, snapshot, name, expected, *args):
+def verify_patch(folder, snapshot, name, expected, *args, tests=TESTS):
     patch = WORK / (name + " changes.diff")
     data = agent(folder, *args, "--snapshot", snapshot, "-o", patch.name)
     assert data["snapshot"] == snapshot and data["stage"] == "publish", data
@@ -171,7 +207,7 @@ def verify_patch(folder, snapshot, name, expected, *args):
     applied = shutil.copytree(folder, WORK / name)
     run(applied, "git", "apply", "--check", patch)
     run(applied, "git", "apply", patch)
-    for path in FILES:
+    for path in expected:
         assert (applied / path).read_bytes() == expected[path], path
     assert (applied / "Oil.pack").read_bytes() == (folder / "Oil.pack").read_bytes()
     assert (applied / "Oil.lock").read_bytes() == run(applied, PROJECT, "lock")
@@ -182,16 +218,16 @@ def verify_patch(folder, snapshot, name, expected, *args):
         raw = run(project, PROJECT, "test", "--timeout", "5", *guard)
         if key == "before":
             baseline.write_bytes(raw)
-        tests = json.loads(raw)
-        assert data[key] == tests and tests["locked"], data
-        assert [t["name"] for t in tests["suite"]["tests"]] == TESTS
+        report = json.loads(raw)
+        assert data[key] == report and report["locked"], data
+        assert [t["name"] for t in report["suite"]["tests"]] == tests
         image = WORK / (name + "-" + key)
         run(project, PROJECT, "build", "-o", image)
         images.append(image.read_bytes())
     assert images[0] == images[1]
     assert data["imageSha256"] == sha256(images[0]).hexdigest()
     assert data["after"]["baseline"] == {
-        "ok": True, "required": 3, "discovered": 3, "missing": [], "added": []}
+        "ok": True, "required": len(tests), "discovered": len(tests), "missing": [], "added": []}
     return applied
 
 
@@ -230,11 +266,85 @@ def edits(folder, snapshot):
     verify_patch(folder, token, "function", expected, "rename", "order", "reserve_items")
 
 
-def reject(folder, snapshot, *args, stage="rename", driver=AGENT):
+def reject(folder, snapshot, *args, stage="rename", driver=None):
     patch = WORK / "rejected.diff"
     result = agent(folder, *args, "--snapshot", snapshot, "-o", patch, failure=stage, driver=driver)
     assert not os.path.lexists(patch), result
     return result
+
+
+def private_functions(target, runner):
+    # Imports reverse the manifest order. Each adjust is a callback and
+    # calls its own generic pick. Only the right callback reads FACTOR.
+    folder = WORK / "private helpers"
+    folder.mkdir()
+    names = ["left.oil", "right.oil", "main.oil"]
+    files = {p: (ROOT / "tests/private-functions" / p).read_bytes() for p in names}
+    files["left.oil"] += b"\nfn test_left()->bool{left(21)==22 && adjust(3)==4}\n"
+    files["right.oil"] += b"\nfn test_right()->bool{right(21)==42 && adjust(3)==6} // adjust(3)\n"
+    for path, content in files.items():
+        (folder / path).write_bytes(content)
+    (folder / "Oil.pack").write_text("root pair\npackage pair\nsource main.oil\nsource right.oil\nsource left.oil\n")
+    relock(folder)
+    main = agent(folder, "context", "main", "--deps")
+    assert main["target"] == target and main["context"]["files"] == names
+    snapshot = main["snapshot"]
+    rows = main["context"]["declarations"]
+    helpers = [r for r in rows if r["signature"].startswith("private fn ")]
+    assert [(r["file"], r["name"], r["distance"]) for r in helpers] == [
+        (0, "pick", 3), (0, "adjust", 2), (1, "adjust", 2), (1, "pick", 3)]
+    assert len({r["id"] for r in helpers}) == 4
+    for failure in (agent(folder, "context", "adjust", failure="context"),
+                    agent(folder, "context", "adjust", "--deps", failure="context"),
+                    reject(folder, snapshot, "rename", "adjust", "increase")):
+        assert failure["snapshot"] == snapshot
+        error = failure["detail"]["error"]
+        assert (error["code"], error["file"]) == ("ambiguous_name", "right.oil"), error
+
+    tests = ["test_left", "test_right"]
+    for file, call, definition in [(0, "7", "5"), (1, "5", "7")]:
+        path = names[file]
+        ref = agent(folder, "context-position", str(file), call, "33")
+        decl = agent(folder, "context-position", str(file), definition, "12")
+        assert ref["context"].pop("cursor")["kind"] == "reference"
+        assert decl["context"].pop("cursor")["kind"] == "definition"
+        assert ref == decl and ref["snapshot"] == snapshot
+        impact = ref["context"]
+        assert impact["root"] == "adjust" and impact["tests"] == [tests[file]]
+        assert {(r["file"], r["name"], r["distance"]) for r in impact["declarations"]} == {
+            (file, "adjust", 0), (file, Path(path).stem, 1), (file, tests[file], 1), (2, "main", 2)}
+        root, = [r for r in impact["declarations"] if not r["distance"]]
+        helper, = [r for r in helpers if r["name"] == "adjust" and r["file"] == file]
+        assert root["id"] == helper["id"]
+        assert root["source"].encode() == files[path][root["start"]:root["end"]]
+        deps = agent(folder, "context-position", str(file), call, "33", "--deps")["context"]
+        assert {(r["file"], r["name"]) for r in deps["declarations"]} == (
+            {(file, "adjust"), (file, "pick")} | ({(1, "FACTOR")} if file else set()))
+
+    pos = ("rename-position", "1", "5", "33")
+    for conflict in ("pick", "left"):
+        result = reject(folder, snapshot, *pos, conflict)
+        assert result["detail"]["error"]["code"] == "rename_conflict", result
+    # Preserve the matching comment, both private modifiers and every byte
+    # in the other inputs. A fresh name-only rename can restore the pair.
+    expected = dict(files)
+    expected["right.oil"] = files["right.oil"].replace(b"adjust", b"increase", 3)
+    changed = verify_patch(folder, snapshot, "changed", expected, *pos, "increase", tests=tests)
+    for phase in ("before", "after"):
+        assert run(WORK, *runner, WORK / ("changed-" + phase)) == b"22\n42\n"
+    fresh = agent(changed, "context", "increase")
+    assert fresh["snapshot"] != snapshot and fresh["context"]["tests"] == ["test_right"]
+    reject(changed, snapshot, *pos, "again", stage="snapshot")
+    verify_patch(changed, fresh["snapshot"], "restored", files, "rename", "increase", "adjust", tests=tests)
+
+    # A successful build alone cannot prove visibility stayed local. Have
+    # the real compiler reject an attempted call from the importing file.
+    (changed / "main.oil").write_bytes(files["main.oil"].replace(b"private(20)", b"increase(20)"))
+    relock(changed)
+    failure = agent(changed, "context-position", "2", "5", "19", failure="check")
+    diagnostic, = failure["detail"]["diagnostics"]
+    assert (diagnostic["file"], diagnostic["line"]) == ("main.oil", 5), diagnostic
+    print(f"Verified locked private contexts, guarded renames and executable output on {target}")
 
 
 def invalid_edits(folder, snapshot):
@@ -359,6 +469,12 @@ with tempfile.TemporaryDirectory() as tmp:
     WORK = Path(tmp).resolve()
     SCRATCH = WORK / "temporary files"
     SCRATCH.mkdir()
+    if sys.argv[1:]:
+        target, *runner = sys.argv[1:]
+        if runner:
+            AGENT, PROJECT = guest_drivers(target, *runner)
+        private_functions(target, runner)
+        sys.exit(0)
     app = shutil.copytree(EXAMPLE, WORK / "stock counter $(false)")
     snapshot = context(app)
     constant_context(shutil.copytree(EXAMPLE, WORK / "constants"))

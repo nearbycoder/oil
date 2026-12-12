@@ -1,5 +1,5 @@
-// Run on the private opack snapshot. Like oproject/suite.oil, count even
-// test_* functions with invalid signatures, which produce failed test rows.
+// Protect shared test_* names even for invalid signatures, which produce
+// failed test rows. Private helpers are never project test identities.
 fn test_name(t: u64) -> bool needs { native } {
     size(t) >= 5 && fold i in range(5) with yes = true {
         yes && src(wrap_add(start(t), i)) == byte_or("test_", i, 0)
@@ -11,12 +11,16 @@ fn test_name(t: u64) -> bool needs { native } {
 fn check_edits() -> unit needs { native, stdout, args } {
     let owner = cell(26);
     let key = cell(28);
-    if key == cell(owner) && get(owner, 10) == 0 && (test_name(key) || test_name(replacement())) {
+    let local = private_function(owner);
+    if key == cell(owner) && get(owner, 10) == 0 && !local && (test_name(key) || test_name(replacement())) {
         rename_error("test_identity")
     };
     set(40, cell(4));
     let last = fold i in range(cell(1)) with previous = 0 {
         if rename_site(i) {
+            // A second file can have identical bytes and a different target.
+            // Reject a bad plan before copying any of the snapshot.
+            if local && !same_input(cell(owner), i) { syntax(i, "invalid_edit") };
             let f = file(get(token(i), 4));
             let end = wrap_add(start(i), size(i));
             if start(i) < previous || start(i) < cell(f) || end > wrap_add(cell(f), get(f, 1)) || !same_name(i, key) {

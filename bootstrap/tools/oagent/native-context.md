@@ -51,6 +51,22 @@ Using `--position 1 6 16` on the variant `Filled` selects its enum `Order`.
 Fields and constructor labels select their record. A generic type parameter
 selects its function.
 
+The [private functions example](../../tests/private-functions/) has two
+callbacks named `adjust`. A name-only query is ambiguous. Select the
+callback argument in `right.oil` to follow its own generic `pick`.
+
+```sh
+out/ocontext --deps --position 1 5 33 \
+    bootstrap/tests/private-functions/main.oil \
+    bootstrap/tests/private-functions/right.oil \
+    bootstrap/tests/private-functions/left.oil
+```
+
+The selected `adjust`, `pick` and `FACTOR` are all in file 1. A query
+on `main` with `--deps` reaches both pairs of private functions. Their
+signatures retain `private`. Use the declaration IDs to distinguish
+rows with the same spelling. Keep files separate when providing inputs.
+
 Select a constant by name or place the cursor on its definition or a
 resolved read. The graph follows reads in initializers, range bounds
 and function bodies. For example, query the
@@ -112,7 +128,7 @@ diagnostics.
 | --- | --- |
 | `usage` | The selector, name or file list is malformed. |
 | `missing_root` | No declaration has the requested name. |
-| `ambiguous_name` | A model and another declaration share a name. Select one by position. |
+| `ambiguous_name` | Several declarations share a name, including private helpers in different files or a model and a function. Select one by position. |
 | `invalid_position` | A coordinate is malformed or outside the specified file or line. |
 | `no_symbol` | The cursor is on a comment, literal, local value or other text without a declaration link. |
 | `unresolved_reference` | A call, callback, nominal type, member or read in a constant declaration lacks a resolved target. This includes calls to builtins. |

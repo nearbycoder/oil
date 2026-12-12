@@ -34,5 +34,6 @@ for target in "$host" "$other"; do
     python3 -B tools/oagent/test_context.py "$tmp/context-$target" "$tmp/oindex-$target" "$@"
     python3 -B tools/oagent/test_rewrite.py "$tmp/rewrite-$target" "$@"
     python3 -B tools/oagent/test_label.py "$tmp/label-$target" "$@"
+    python3 -IB tools/oagent/verify.py "$target" "$@"
 done
 python3 -IB tools/oagent/verify.py

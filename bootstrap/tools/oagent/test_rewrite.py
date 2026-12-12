@@ -80,6 +80,15 @@ def main():
     check(suite, "--rename-position", 0, 1, 24, "test_x",
           expected={"suite.oil": suite["suite.oil"].replace(b"x", b"test_x")})
 
+    # A private helper can use the test prefix without gaining a test
+    # identity. Rename only one of the two identical definitions and calls.
+    helper = b"private fn test_ok()->bool{true}\nfn probe()->bool{test_ok()}"
+    pair = {"a.oil": helper, "b.oil": helper.replace(b"probe", b"other")}
+    check(pair, "--rename", "test_ok", "ready", error="ambiguous_name")
+    changed = {**pair, "a.oil": helper.replace(b"test_ok", b"ready")}
+    check(pair, "--rename-position", 0, 2, 18, "ready", expected=changed)
+    check(changed, "--rename", "ready", "test_ok", expected=pair)
+
     # No partial snapshot when a later module fails or expansion exceeds the
     # indexer's input limit. A candidate exactly at that limit is still usable.
     check({"a.oil": b"fn a()->unit{}", "b.oil": b"// bad\0"}, "--rename", "a", "b", error="nul")

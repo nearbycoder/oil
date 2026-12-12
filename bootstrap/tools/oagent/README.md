@@ -81,6 +81,29 @@ oagent rename-position PROJECT FILE_INDEX LINE COLUMN NEW --snapshot HASH -o PAT
   without changing its size, invalidates the edit. Query again after applying
   a patch or switching hosts.
 
+## Private helpers
+
+Two locked files can each define `private fn adjust`. Both `context`
+(including `--deps`) and `rename` reject the repeated name with
+`detail.error.code == "ambiguous_name"`. Use `context-position` on
+the definition, a call or a callback argument in the intended file.
+Read the row with `distance == 0` to find the selected declaration.
+Identify rows by ID within the snapshot. A dependency query on `main`
+can include both helpers with different IDs and file indexes.
+
+Use the same coordinates and snapshot for `rename-position`. It keeps
+the `private` modifier and edits only that file and `Oil.lock`. A unique
+private name also works with `rename`. The new name can belong to another
+file's private function. A shared declaration or a second definition in
+the same file blocks the rename. Imports never expose private functions.
+
+The test guard runs the full, uncached [oproject suite](../oproject/#tests)
+with separate source files. Give the project at least one shared test.
+A `private fn test_*` is a helper and stays out of `context.tests`.
+Projects using these names need an `oproject` that excludes private
+helpers from discovery and baselines. Older runners may try to call one
+from the generated entry point and fail at stage `baseline` or `test`.
+
 ## What a successful patch establishes
 
 The driver prepares two private copies. It regenerates the candidate lock,
@@ -113,4 +136,5 @@ source and 524,288 tokens. Project and compiler limits also apply.
 Run [verify.sh](verify.sh) with Python 3 and Git to check context selection,
 apply the generated diffs to fresh copies, compare images independently
 and exercise rejection paths. Set `QEMU_AARCH64` or `QEMU_X86_64` on Linux
-to cross-check the helpers on the other architecture.
+to cross-check the helpers and run the locked private-function cases with
+the other architecture's compiler, test runners and application images.
