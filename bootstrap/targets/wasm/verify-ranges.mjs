@@ -3,6 +3,62 @@ import { readFileSync } from "node:fs";
 
 const max = (1n << 64n) - 1n;
 
+// A width is a compile-time bound. Expanding it to a u64 interval must
+// produce exactly the same Wasm, including exported return signatures.
+function narrow(compile, reject, args, rejectAt) {
+  for (const bits of [8, 16, 32]) {
+    const t = `u${bits}`;
+    const limit = (1n << BigInt(bits)) - 1n;
+    const past = limit + 1n;
+    const source = `
+      record Sample(active:bool, value:${t});
+      export fn next(x:u64)->${t}{
+        let s=Sample(value:low(x), active:true);
+        let updated=Sample(value:step(s.value), ..s);
+        updated.value
+      }
+      export fn square(x:u64)->u${2 * bits}{let v=low(x);v*v}
+      export fn quotient(x:u64)->${t}{
+        let d:${t}=7;
+        divide(low(x),d)
+      }
+      export fn checked(x:u64)->${t}{if x<=${limit}{x}else{0}}
+      fn divide(v:${t},d:${t}[1..=${limit}])->${t}{v/d}
+      fn step(x:${t})->${t}{if x<${limit}{x+1}else{0}}
+      fn low(x:u64)->${t}{x&${limit}}
+    `;
+    const expanded = source.replace(/\bu(8|16|32)\b(\[)?/g, (_, width, open) =>
+      open ? "u64[" : `u64[0..=${(1n << BigInt(width)) - 1n}]`);
+    const { api, bytes } = compile(source, undefined, args);
+    assert.deepEqual(bytes, compile(expanded, undefined, args).bytes);
+    for (const n of [0n, 1n, limit - 1n, limit, past, max]) {
+      const low = n & limit;
+      assert.equal(api.next(n), (low + 1n) & limit);
+      assert.equal(BigInt.asUintN(64, api.square(n)), low * low);
+      assert.equal(api.quotient(n), low / 7n);
+      assert.equal(api.checked(n), n <= limit ? n : 0n);
+    }
+
+    for (const [marked, reason] of [
+      [`fn f(x:${t}[@${past}..=${past}])->unit{}`, "integer bound exceeds type"],
+      [`fn f()->${t}[0..=@${past}]{0}`, "integer bound exceeds type"],
+      [`fn f(x:${t}[1..=@0])->unit{}`, "empty integer range"],
+      [`fn f()->unit{let @v:${t}=${past};}`, "binding outside declared range"],
+      [`fn @f(x:${t})->${t}{x+1}`, "return outside declared range"],
+      [`fn @f()->${t}{if true{0}else{${past}}}`, "return outside declared range"],
+      [`fn f()->unit{g(@${past})}fn g(x:${t})->unit{}`, "argument outside declared range"],
+      [`record A(x:${t});fn f(a:A)->A{A(x:@${past}, ..a)}`, "argument outside declared range"],
+      [`export fn f(x:${t})->u64@{x}`, "export requires unrestricted parameters"],
+      [`fn h(x:${t},y:bool)->result{ok(x)}fn f()->unit{let p=defer(h@,1);}`,
+        "handler requires unrestricted parameters"],
+    ]) rejectAt(marked, reason);
+    for (const pair of [`${t},bool`, `u64,${t}`, `${t}[0..=1],u64`]) {
+      reject(`fn f(r:result<${pair}>)->unit{}`, /invalid result payload type/, args);
+    }
+  }
+  rejectAt("fn @f()->u8{wide()}fn wide()->u16{1}", "return outside declared range");
+}
+
 // Enumerate both branches of each comparison near the unsigned endpoints.
 // Each reachable arm must prove the smallest interval enclosing its values.
 function guards(compile, reject, args) {
@@ -153,6 +209,7 @@ ${take}`, undefined, args);
       new RegExp(`^${message} ${marked.indexOf("@")}\\n$`),
       args,
     );
+    narrow(compile, reject, args, rejectAt);
     for (const [source, message] of [
       ["fn f(n:u64[9..=@8])->unit{}", "empty integer range"],
       [`fn f()->u64[0..=@${max + 1n}]{0}`, "integer overflow"],

@@ -12,9 +12,20 @@ fn function_slot(name: u64) -> u64 needs { native } {
     add(955000, cell(31))
 }
 
-fn endpoint() -> u64 needs { native } {
+// Narrow unsigned types use the same i64 as u64. Only type_name has a
+// bounds pair, so keep their spellings out of scalar_type (payloads).
+fn narrow_limit() -> u64 needs { native } {
+    if at_word("u8") { 255 } else {
+        if at_word("u16") { 65535 } else {
+            if at_word("u32") { 4294967295 } else { max_u64() }
+        }
+    }
+}
+
+fn endpoint(limit: u64) -> u64 needs { native } {
     must(kind(cursor()) == 2, "expected integer bound");
     let n = number(cursor());
+    must(n <= limit, "integer bound exceeds type");
     inc(2);
     n
 }
@@ -48,17 +59,18 @@ fn result_annotation() -> u64 needs { native } {
 // Store bounds in the owning signature or block frame so a nested
 // declaration cannot overwrite an outer binding's annotation.
 fn type_name(bounds: u64) -> u64 needs { native } {
+    let limit = narrow_limit();
     set(bounds, 0);
-    put(bounds, 1, max_u64());
-    let scalar = scalar_type();
+    put(bounds, 1, limit);
+    let scalar = if limit != max_u64() { inc(2); 126 } else { scalar_type() };
     if scalar != 0 {
         if scalar == 126 && eat("[") {
-            let lo = endpoint();
+            let lo = endpoint(limit);
             let dots = pos(cursor());
             must(eat(".") && eat(".") && eat("=") &&
                 pos(sub(cursor(), 1)) == add(dots, 2), "expected ..=");
             let high = pos(cursor());
-            let hi = endpoint();
+            let hi = endpoint(limit);
             require(lo <= hi, "empty integer range", high);
             need("]");
             set(bounds, lo);
@@ -112,7 +124,7 @@ fn record_declaration() -> unit needs { native } {
         let label = ident();
         require(member_index(t, label) == i, "duplicate field", pos(label));
         need(":");
-        must(at_word("u64") || at_word("bool"), "expected scalar field");
+        must(at_word("u64") || at_word("bool") || narrow_limit() != max_u64(), "expected scalar field");
         let f = member(t, i);
         set(f, label);
         put(f, 1, type_name(add(f, 2)));

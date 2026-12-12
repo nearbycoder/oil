@@ -73,7 +73,8 @@ export fn average(total: u64) -> u64 { total / group_size() }
 fn group_size() -> u64 { 4 }
 ```
 
-- Parameters, immutable `let` bindings and return values use `u64`, `bool`,
+- Parameters, immutable `let` bindings and return values use
+  [unsigned integers](#checked-ranges-and-fallible-bindings), `bool`,
   `bytes` or `result`. Private signatures and local bindings can also use
   `slice`, [typed results](#typed-results) and [records](#immutable-records).
   Functions can return `unit`.
@@ -122,11 +123,11 @@ fn group_size() -> u64 { 4 }
 
 Declare records before functions in each file. A caller can precede the
 file that defines the record or a private helper. Both modes support up
-to 256 records, each with one to eight uniquely named `u64` or `bool`
+to 256 records, each with one to eight uniquely named unsigned integer or `bool`
 fields. Record names start with an uppercase ASCII letter.
 
 ```oil
-record Header(channel: u64[1..=15], size: u64[0..=255]);
+record Header(channel: u8[1..=15], size: u8);
 
 export fn frame_size(large: bool) -> u64 {
     let header: Header = if large {
@@ -249,8 +250,15 @@ JS
 
 ### Checked ranges and fallible bindings
 
-Both modes accept inclusive `u64[lo..=hi]` ranges on parameters, returns
-and typed `let` bindings. The endpoints must be unsigned decimal literals.
+Both modes accept `u8`, `u16` and `u32` on parameters, returns, typed
+`let` bindings and record fields. These are short forms of
+`u64[0..=255]`, `u64[0..=65535]` and `u64[0..=4294967295]`. Arithmetic
+still uses a full unsigned word. For example, `fn sum(a:u8,b:u8)->u16{a+b}`
+can return 510. Changing its return type to `u8` fails the range check.
+The compiler rejects narrow types as direct result payloads.
+
+An inclusive range such as `u8[1..=100]` can further restrict any unsigned
+type. Both endpoints must be unsigned decimal literals that fit the type.
 A single value is valid. The compiler checks the entire inferred interval
 of every argument, return and initializer against its annotation. These
 checks happen at compile time and keep the existing i64 representation.
