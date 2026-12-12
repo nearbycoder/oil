@@ -1,0 +1,44 @@
+// Preserve payloads across forward calls, tagged matches, generic records
+// and immutable updates. Only a directly known payload narrows to u8.
+const Max: u64 = 18446744073709551615;
+const Limit: u64 = 2 * 3;
+record Pair<T, U>(left: T, right: U);
+enum Event { Code(u64), Data(bytes) }
+
+fn main() -> unit needs { stdout } {
+    let old: Pair<bool, u64> = Pair(true, Max);
+    let row = Pair(left: false, ..old);
+    report(pick(Event.Code(Limit), old, some(true), none));
+    report(pick(Event.Code(0), row, some(false), some(0)));
+    report(pick(Event.Code(Limit), old, none, none));
+    report(pick(Event.Data("ok"), row, some(true), some(99)));
+    let answer: option<u64> = none;
+    report(relay(Pair(false, 0), answer, err("abc")));
+    report(relay(Pair(true, 10), some(Max), ok(1)));
+    let n: u8[1..=Limit] = Limit;
+    let small: u8 = match some(n) { some(i) { i } none { 0 } };
+    let some = small;
+    let none = 42;
+    report(some(some));
+    print(none)
+}
+
+fn pick(event: Event, row: Pair<bool, u64>, enabled: option<bool>,
+        fallback: option<u64>) -> option<u64> {
+    match event {
+        Event.Code(n) if match enabled { some(b) { b } none { false } } {
+            if n == Limit { some(row.right) } else { fallback }
+        }
+        Event.Data(text) if len(text) != 0 { some(len(text)) }
+        Event.Code(other) { fallback }
+        Event.Data(other) { none }
+    }
+}
+
+fn relay<A, B>(pair: Pair<A, B>, value: option<u64>, r: result<u64, bytes>) -> option<u64> {
+    match r { ok(n) { value } err(msg) { some(len(msg)) } }
+}
+
+fn report(value: option<u64>) -> unit needs { stdout } {
+    match value { some(i) { print(i) } none { print("-") } }
+}

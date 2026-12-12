@@ -1,0 +1,3 @@
+fn main() -> unit {
+    let value: u8 = match some(256) { some(n) { n } none { 0 } };
+}

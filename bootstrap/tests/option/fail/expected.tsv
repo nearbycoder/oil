@@ -33,3 +33,5 @@ try.oil	try expects result
 try-block.oil	block containing try must return result
 type-variable.oil	invalid option payload type
 unit.oil	invalid option payload type
+wide-call.oil	binding outside declared range
+wide-value.oil	binding outside declared range

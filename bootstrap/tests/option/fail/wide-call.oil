@@ -1,0 +1,6 @@
+fn lookup(enabled: bool) -> option<u64> {
+    if enabled { some(256) } else { none }
+}
+fn main() -> unit {
+    let value: u8 = match lookup(true) { some(n) { n } none { 0 } };
+}
