@@ -4232,6 +4232,26 @@ fn group_records(first: u64) -> unit needs { native, args, stdout } {
     }
 }
 
+// An imported file must close its own delimiters. Check while copying
+// tokens, before DFS order or record grouping can hide a file boundary.
+// The code emitter's scratch is idle until declaration parsing starts.
+fn module_delimiter(entry: u64, depth: u64) -> u64 needs { native, args, stdout } {
+    let p = entry / 67108864;
+    let c = packed_get(p);
+    if c == 123 || c == 40 || c == 91 {
+        require(depth < 70000, "nesting limit", sub(p, 10000));
+        put(1930000, depth, p);
+        add(depth, 1)
+    } else {
+        if c == 125 || c == 41 || c == 93 {
+            require(depth > 0, "unexpected closing delimiter", sub(p, 10000));
+            let open = packed_get(getn(1930000, sub(depth, 1)));
+            require(open == sub(c, if c == 41 { 1 } else { 2 }), "mismatched delimiter", sub(p, 10000));
+            sub(depth, 1)
+        } else { depth }
+    }
+}
+
 fn visit_module() -> unit needs { native, args, fs, stdin, stdout } {
     let id = cell(83);
     let d = module_slot(id);
@@ -4251,9 +4271,17 @@ fn visit_module() -> unit needs { native, args, fs, stdin, stdout } {
         }
     } else {
         if t < end { mark_records(t, add(cursor(), cell(84))) };
-        for i in range(sub(end, t)) {
-            put(3000000, cell(84), cell(token(add(t, i))));
-            inc(84)
+        let depth = fold i in range(sub(end, t)) with n = 0 {
+            let entry = cell(token(add(t, i)));
+            put(3000000, cell(84), entry);
+            inc(84);
+            // Only one-byte punctuation tokens can be delimiters.
+            if (entry & 67108863) == 33554433 { module_delimiter(entry, n) } else { n }
+        };
+        if depth != 0 {
+            let p = getn(1930000, sub(depth, 1));
+            let c = packed_get(p);
+            stop(if c == 123 { "unclosed {" } else { if c == 40 { "unclosed (" } else { "unclosed [" } }, sub(p, 10000))
         };
         let parent = getn(d, 7);
         set(83, if parent == id { 0 } else { parent });

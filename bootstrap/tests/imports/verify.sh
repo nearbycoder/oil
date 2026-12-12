@@ -72,6 +72,26 @@ for text, message, mark in [
     assert diagnostic["file"] == str(helper) and diagnostic["byte"] == text.index(mark), diagnostic
 
 
+# A closing token in another file must never complete the import.
+for opener, closer in [("{", "}"), ("(", ")"), ("[", "]")]:
+    body = {"{": 'fn price()->u64{let s="}"; 7 // }',
+            "(": 'fn price()->u64{(7', "[": "fn price(x:u64[0..=9"}[opener]
+    helper = source("helper", "// λ\n" + body)
+    for prefix in ["", closer]:
+        caller = source("caller", "use helper;\n" + prefix + "fn main()->unit{}")
+        diagnostic = reject(caller, "unclosed " + opener)
+        assert diagnostic["file"] == str(helper), diagnostic
+        assert diagnostic["byte"] == helper.read_bytes().rindex(opener.encode()), diagnostic
+        assert diagnostic["line"] == 2 and diagnostic["column"] == body.rindex(opener) + 1
+
+caller = source("caller", "use helper;fn main()->unit{}")
+for body, message in [("fn price()->u64{(7}", "mismatched delimiter"),
+                      ("fn price()->u64{7}}", "unexpected closing delimiter")]:
+    helper = source("helper", body)
+    diagnostic = reject(caller, message)
+    assert diagnostic["file"] == str(helper) and diagnostic["byte"] == len(body) - 1
+
+
 # The same leaf is reachable three times. Comments can separate tokens.
 leaf = source("leaf_2", "fn value()->u64{21}// no final newline")
 left = source("left", "use leaf_2; fn a()->u64{value()}")

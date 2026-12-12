@@ -31,6 +31,9 @@ and `model` in file mode. Standard input has no import resolver.
 * Projects using imports can contain up to 2,048 files, including explicit
   inputs. An imported path can occupy up to 4,095 bytes. All sources share
   the compiler's existing byte and token limits.
+* Imports must balance braces, parentheses and square brackets in each
+  file. The compiler points to the unmatched opening delimiter in that
+  file. A closing delimiter in its caller cannot finish the expression.
 * JSON diagnostics preserve each file's original byte, line and column.
   For `combinedByte` and `sourceBytes`, explicit files come first, followed
   by dependencies in discovery order. Each separator costs one byte. The
