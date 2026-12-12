@@ -29,12 +29,15 @@ fn argument_context() -> u64 needs { native } {
 }
 
 // Only value positions inherit the enclosing type (field 16).
-// Conditions, match subjects, range limits and constructor payloads start
-// fresh. A helper argument or local initializer has its own annotation.
+// An ok payload can get the option type for none from its result.
+// Conditions, match subjects and range limits start fresh.
 fn expected_type() -> u64 needs { native } {
     let op = field(0);
     if op == 50 {
         argument_context()
+    } else { if op == 63 && is_result(field(16)) {
+        let ty = payload_type(field(16), true);
+        if is_option(ty) { ty } else { 0 }
     } else {
         if op == 65 { field(8) } else {
             if op == 18 || (field(1) != 0 && field(2) == I64) { I64 } else {
@@ -43,7 +46,7 @@ fn expected_type() -> u64 needs { native } {
                 } else { 0 }
             }
         }
-    }
+    } }
 }
 
 fn push(op: u64, priority: u64) -> unit needs { native, stdout } {
@@ -898,7 +901,7 @@ fn stage_argument(d: u64, i: u64) -> bool needs { native, stdout } {
     if staged(d) {
         let words = if is_nominal(d) { field_width(expected) } else { width(expected) };
         let slot = stage_words(words);
-        if is_nominal(d) { record_access(slot, expected, true) } else { enqueue(9, slot, expected) }
+        if is_nominal(d) { embedded_access(slot, expected, true) } else { enqueue(9, slot, expected) }
     } else {
         if count < arity(d) { enqueue(9, add(temporary(), mul(i, 64)), expected) }
     };
@@ -950,8 +953,8 @@ fn finish_call() -> unit needs { native, stdout } {
                 let source = field(add(7, i));
                 if source != 0 {
                     let ty = parameter_type(d, i);
-                    record_access(source, ty, false);
-                    record_access(add(value_area(), field_offset(d, i)), ty, true)
+                    embedded_access(source, ty, false);
+                    embedded_access(add(value_area(), field_offset(d, i)), ty, true)
                 }
             }
         };
@@ -963,10 +966,10 @@ fn finish_call() -> unit needs { native, stdout } {
 }
 
 // An array or nominal payload already occupies the start of the value area.
-// Store a scalar there explicitly and clear padding in the wider arm.
+// Store a scalar or option there explicitly and clear any unused words.
 fn pack_payload(ty: u64, words: u64) -> unit needs { native, stdout } {
-    if !uses_value_area(ty) { enqueue(9, value_area(), ty) };
-    let first = add(value_area(), width(ty));
+    if !uses_value_area(ty) { embedded_access(value_area(), ty, true) };
+    let first = add(value_area(), payload_width(ty));
     let last = add(value_area(), words);
     if first < last {
         enqueue(4, 0, 0);
@@ -1269,7 +1272,7 @@ fn binding_type() -> u64 needs { native, stdout } {
 
 fn bind_payload(name: u64, pair: u64, success: bool) -> unit needs { native, stdout } {
     let ty = payload_type(pair, success);
-    if result_words(pair) != 0 && !uses_value_area(ty) { enqueue(8, value_area(), ty) };
+    if result_words(pair) != 0 && !uses_value_area(ty) { embedded_access(value_area(), ty, false) };
     bind(name, ty)
 }
 

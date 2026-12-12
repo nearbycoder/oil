@@ -1095,8 +1095,8 @@ fn lower(i: u64) -> unit needs { native, stdout } {
     if op == 59 { checked_element(value, cell(add(d, 2))) };
     if op == 99 { checked_update(value, cell(add(d, 2))) };
     if op == 53 || op == 54 {
-        // The tag is part of the record, even in the untagged value area.
-        require(add(value, 2) <= payload_slots(), "option field slot limit");
+        // The inner tag travels with its record or result in the value area.
+        require(add(value, 2) <= payload_slots(), "embedded option slot limit");
         local(value, op == 54, 1);
         code(if op == 54 { "48899424" } else { "488b9424" });
         word(payload_offset(add(value, 1)))

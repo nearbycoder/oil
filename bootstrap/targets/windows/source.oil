@@ -44,7 +44,7 @@ const SIGN_BIT: u64 = 9223372036854775808;
 // neither a nominal descriptor nor a source reference.
 const ARRAY_BASE: u64 = 128;
 // Typed results sit above nominal descriptors.
-// Each nine-bit payload ID names a scalar, an array or one of 256 nominal types.
+// Each nine-bit payload ID names a scalar, an option, an array or a nominal type.
 const RESULT_BASE: u64 = 1048576;
 // A record instance keeps its declaration address in the low 21 bits.
 // Four nibbles above it hold the type arguments in declaration order.
@@ -358,15 +358,21 @@ fn plain_width(ty: u64) -> u64 needs { native } {
     }
 }
 
-// A result with an array or nominal arm keeps either payload in the value area,
-// even when the active arm is scalar. Zero denotes the scalar RAX ABI.
+// An embedded option keeps its tag alongside the payload word. The
+// result's own tag still uses RDX, just as for a record with one field.
+fn payload_width(ty: u64) -> u64 needs { native } {
+    if is_option(ty) { 2 } else { plain_width(ty) }
+}
+
+// A wide result keeps either payload in the value area, even when the
+// active arm is scalar. Zero denotes the scalar RAX ABI.
 fn result_words(ty: u64) -> u64 needs { native } {
     if ty < RESULT_BASE || ty >= INSTANCE_SCALE { 0 } else {
         let success = payload_type(ty, true);
         let error = payload_type(ty, false);
-        if is_array(success) || is_nominal(success) || is_nominal(error) {
-            let a = plain_width(success);
-            let b = plain_width(error);
+        if is_option(success) || is_array(success) || is_nominal(success) || is_nominal(error) {
+            let a = payload_width(success);
+            let b = payload_width(error);
             if a > b { a } else { b }
         } else { 0 }
     }
@@ -509,7 +515,10 @@ fn result_payload(success: bool) -> u64 needs { native, stdout } {
     skip();
     let start = cell(0);
     // Functions are indexed after all nominal declarations, across files.
-    let ty = if success && eat("[") { array_annotation() } else {
+    let ty = if success && eat("option") {
+        set(66, 1); // A local or return alone needs the extended frame.
+        option_annotation(false)
+    } else { if success && eat("[") { array_annotation() } else {
         if uppercase(start) {
             let name = identifier();
             let v = variable_type(name);
@@ -519,9 +528,9 @@ fn result_payload(success: bool) -> u64 needs { native, stdout } {
                 d
             }
         } else { scalar_type() }
-    };
+    } };
     skip();
-    require_at(ty != 0 && plain_width(ty) <= 7 && peek(0) != 91 &&
+    require_at(ty != 0 && payload_width(ty) <= 7 && peek(0) != 91 &&
         (!is_nominal(ty) || cell(type_scope(ty)) == 0), "invalid result payload type", start);
     ty
 }
@@ -555,7 +564,7 @@ fn result_annotation() -> u64 needs { native, stdout } {
         let success = result_payload(true);
         require(eat(","), "expected comma between result payload types");
         let error = result_payload(false);
-        require_at(!is_array(success) || error == 1, "invalid result payload type", at);
+        require_at(error == 1 || (!is_array(success) && !is_option(success)), "invalid result payload type", at);
         require(eat(">"), "expected > after result payload types");
         result_type(success, error)
     } else { 5 }
@@ -828,7 +837,7 @@ fn lookup(name: u64) -> u64 needs { native } {
 }
 
 // Scalar-only results keep their existing one-slot PE layout. Options
-// and results with an array or nominal arm also charge their separate tag byte
+// and wide results also charge their separate tag byte
 // against the live-slot budget. Embedded tags are already in width().
 fn extra_tag_slot(ty: u64) -> bool needs { native } {
     is_option(ty) || result_words(ty) != 0
@@ -924,9 +933,9 @@ fn argument_base() -> u64 { 192 }
 fn value_area() -> u64 { add(argument_base(), 128) }
 fn enum_tag(ty: u64) -> u64 needs { native } { add(value_area(), sub(width(ty), 1)) }
 
-// A field uses consecutive payload and tag words. A top-level option
+// An embedded option uses consecutive payload and tag words. A top-level option
 // instead uses the frame's separate tag bytes (operations 8 and 9).
-fn record_access(slot: u64, ty: u64, store: bool) -> unit needs { native, stdout } {
+fn embedded_access(slot: u64, ty: u64, store: bool) -> unit needs { native, stdout } {
     let op = if field_width(ty) == 2 { 53 } else { 8 };
     enqueue(if store { add(op, 1) } else { op }, slot, ty)
 }
@@ -945,7 +954,7 @@ fn project(ty: u64, slot: u64) -> u64 needs { native, stdout } {
         bounds(cell(add(v, 2)), cell(add(v, 3)))
     } else { load_signature_range(d, i) };
     let scalar = substituted(parameter_type(d, i), ty / INSTANCE_SCALE);
-    record_access(word_slot, scalar, false);
+    embedded_access(word_slot, scalar, false);
     scalar
 }
 

@@ -956,10 +956,66 @@ def option_cases(folder, runners):
         }""", b"42\n0\n-\n-\n", 0)
 
 
+def option_result_cases():
+    # Use an ordinary concrete record as an independent reference on Linux.
+    # A successful absence must survive the same paths as some(false) and
+    # some(""), and only an outer error may short-circuit the second call.
+    for kind, value, display, expected in (
+        ("u64", "18446744073709551615", "n", "18446744073709551615"),
+        ("bool", "false", 'if n {"true"} else {"false"}', "false"),
+        ("bytes", '""', "n", ""),
+    ):
+        def program(wrapped):
+            option = f"option<{kind}>"
+            record = f"record Box(item:{option});" if wrapped else ""
+            pair = f"result<{'Box' if wrapped else option},u64>"
+            item = "x.item" if wrapped else "x"
+
+            def ok(expr):
+                return f"ok(Box({expr}))" if wrapped else f"ok({expr})"
+
+            return f"""{record}
+                fn read(mode:u64)->{pair} needs{{stdout}}{{
+                    write("read ");
+                    if mode==2 {{err(9223372036854775808)}} else {{
+                        {ok(f"if mode==0 {{some({value})}} else {{(none)}}")}
+                    }}
+                }}
+                fn relay(input:{pair})->{pair} needs{{stdout}}{{
+                    let copy:{pair}=input;
+                    let alias=copy;
+                    let x=try alias;
+                    write("pass ");
+                    let saved:{option}={item};
+                    match saved {{none{{{ok("none")}}} some(n){{{ok("some(n)")}}}}}
+                }}
+                fn show(r:{pair})->unit needs{{stdout}}{{
+                    match r {{
+                        err(e){{write("error ");print(e)}}
+                        ok(x){{match {item} {{
+                            some(n){{write("some[");write({display});print("]")}}
+                            none{{print("none")}}
+                        }}}}
+                    }}
+                }}
+                fn main()->unit needs{{stdout}}{{
+                    for i in range(3){{show(relay(read(i)))}};
+                    show(relay({ok("none")}))
+                }}
+            """.encode()
+
+        output = (f"read pass some[{expected}]\nread pass none\n"
+                  "read error 9223372036854775808\npass none\n").encode()
+        yield f"option-result-{kind}", program(False), program(True), output
+
+
 def option_rejections(source):
     failures = OPTION_TESTS / "fail"
     for line in (failures / "expected.tsv").read_bytes().splitlines():
         name, message = line.split(b"\t")
+        # Exercise direct option successes and the other error types separately.
+        if name == b"nested-result.oil":
+            continue
         # Both compilers reject these files. The Windows subset stops at
         # borrow or export declarations before checking options.
         if name in (b"borrow.oil", b"export.oil"):
@@ -969,6 +1025,7 @@ def option_rejections(source):
     for text, reason in [
         ("fn some(x:u64)->u64{x}", "duplicate function"),
         ("fn none()->u64{0}", "duplicate function"),
+        ("fn f()->result<option<bool>,bool>{err(false)}", "invalid result payload type"),
         ("enum E{V(option<bool>)}", "invalid variant payload type"),
         ("fn f()->option<u64>{some(none)}", "cannot infer option payload"),
         ("fn f()->unit{let x=if false{some(1)}else{none};}", "cannot infer option payload"),
@@ -2599,7 +2656,7 @@ def verify_rebuild(folder, runners, host, wine, env, sources):
     return damaged
 
 
-def write_bundle(folder, cases, sources, proofs, proof_errors, arrays, array_errors, generic, generic_errors):
+def write_bundle(folder, cases, sources, proofs, proof_errors, arrays, array_errors, generic, generic_errors, option_results):
     """Replay the portable cases with just cmd.exe and Windows file comparison."""
     commands = [
         "@echo off",
@@ -2669,10 +2726,10 @@ def write_bundle(folder, cases, sources, proofs, proof_errors, arrays, array_err
         write_proof(folder, program)
     # The private array_with helper is visible only in its own module.
     shutil.copyfile(folder.parent / "owner.oil", folder / "owner.oil")
-    for name, (program, _) in [*arrays.items(), *generic.items()]:
+    for name, (program, _) in [*arrays.items(), *generic.items(), *option_results.items()]:
         (folder / f"{name}.oil").write_bytes(program)
     for name in ("temperature", "samples", "enums", "guards", "wildcards", "options", "differences", *PORTABLE_OPTIONS,
-                 *arrays, *generic, *(p.name for p in proofs)):
+                 *arrays, *generic, *option_results, *(p.name for p in proofs)):
         commands.extend([
             f"set test={name}",
             fr".\actual\stage3.exe build {name}.oil -o actual\{name}.exe",
@@ -3273,6 +3330,12 @@ def run(folder, host, sources):
         return subprocess.run([oarray], input=program, stdout=subprocess.PIPE, check=True, timeout=15).stdout
 
     native_equivalents = {program: lower_array(program) for program, _ in checked_arrays.values()}
+    option_results = {}
+    for name, program, wrapped, output in option_result_cases():
+        option_results[name] = program, output
+        option_results[name + "-box"] = wrapped, output
+        native_equivalents[program] = wrapped
+    good.extend((program, [], output, 0) for program, output in option_results.values())
     for program, equivalent, output in labeled_record_cases():
         good.append((program, [], output, 0))
         native_equivalents[program] = equivalent
@@ -3575,6 +3638,7 @@ def run(folder, host, sources):
     array_names = {program: name for name, (program, _) in arrays.items()}
     examples.update(array_names)
     examples.update({program: name for name, (program, _) in generic.items()})
+    examples.update({program: name for name, (program, _) in option_results.items()})
     arg_example = (HERE / "args.oil").read_bytes()
     cases = []
     for index, (program, args, output, status, *streams) in enumerate(good):
@@ -3604,6 +3668,7 @@ def run(folder, host, sources):
                                 rb"(?:read|write|bytes_from|bytes_to)_cells|file_read|file_info)\(", program)
             parameters = re.findall(rb"\bfn\s+\w+\s*(?:<[^>]+>\s*)?\(([^()]*)\)", program)
             extended = ((program in array_names and b"[" in program)
+                        or bool(re.search(rb"\bresult\s*<\s*option\s*<", program))
                         or bool(re.search(rb"\b(?:record|enum)\s+\w+\s*[(\{<]", program))
                         or any(params.count(b":") > 3 for params in parameters))
             helpers = program.count(b"fn ") - 1
@@ -3694,10 +3759,10 @@ def run(folder, host, sources):
     if suite.is_dir():
         assert {case[0] for case in cases} >= {
             "wide-results", "typed-results", "records", "quoted-args", "narrow", "temperature", "samples",
-            "enums", "guards", "wildcards", "options", "differences", *PORTABLE_OPTIONS, *arrays, *generic,
+            "enums", "guards", "wildcards", "options", "differences", *PORTABLE_OPTIONS, *arrays, *generic, *option_results,
             *(p.name for p in proofs.values())}
         write_bundle(suite, cases, sources, proofs.values(), proof_errors + difference_errors,
-                     arrays, array_errors, generic, generic_errors)
+                     arrays, array_errors, generic, generic_errors, option_results)
         if wine:
             replay = subprocess.run([wine, "cmd", "/d", "/c", "verify.cmd"], cwd=suite,
                                     env=env, capture_output=True, timeout=120)
