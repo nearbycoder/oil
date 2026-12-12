@@ -44,6 +44,8 @@ def cases():
                  "finites", "strings", "arrays", "objects", "iterables", "scalars"):
         yield name, [[item] for item in values]
 
+    for name in ("length", "utf8bytelength"):
+        yield name, [[v] for v in values + ["e\u0301", "\x00油🥳", -2147483648, -1.75, {"b": 1, "a": 2}]]
 
 def run(command, data):
     result = subprocess.run(command, input=data, capture_output=True, timeout=40)

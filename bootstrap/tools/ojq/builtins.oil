@@ -40,12 +40,55 @@ fn jb_filter(name: u64, input: u64) -> u64 needs { native } {
     }
 }
 
+fn jb_at(text: u64, index: u64) -> u64 needs { native } {
+    j_get(text, wrap_add(index, 1))
+}
+
+fn jb_slice(text: u64, start: u64, size: u64) -> u64 needs { native } {
+    if start == 0 && size == cell(text) {
+        text
+    } else {
+        let result = j_alloc(wrap_add(1, size));
+        j_set(result, size);
+        for i in range(size) {
+            j_put(result, wrap_add(i, 1), jb_at(text, wrap_add(start, i)))
+        };
+        result
+    }
+}
+
+// The reader has already checked UTF-8, so each non-continuation byte
+// begins one code point, including a decoded NUL or combining mark.
+fn jb_count(text: u64, size: u64) -> u64 needs { native } {
+    fold i in range(size) with n = 0 {
+        if (jb_at(text, i) & 192) == 128 { n } else { wrap_add(n, 1) }
+    }
+}
+
+fn jb_length(input: u64) -> u64 needs { native } {
+    let tag = cell(input);
+    if tag < 3 { if tag == 0 { j_int(0) } else { 0 } } else {
+        let text = j_get(input, 1);
+        if tag == 3 {
+            if jb_at(text, 0) == 45 {
+                j_scalar(3, jb_slice(text, 1, wrap_sub(cell(text), 1)))
+            } else { input }
+        } else {
+            if tag == 4 { j_int(jb_count(text, cell(text))) } else { j_int(j_get(input, 3)) }
+        }
+    }
+}
+
 fn j_builtin(name: u64, input: u64, first: u64, second: u64) -> u64 needs { native, stdin, stdout } {
     j_set(12120, 0);
     if first == 0 && second == 0 {
         if j_is(name, "type") { j_set(12120, j_scalar(4, j_text(jb_type(cell(input))))) };
         if j_is(name, "not") { j_set(12120, jb_bool(cell(input) <= 1)) };
         if cell(12120) == 0 { j_set(12120, jb_filter(name, input)) }
+    };
+    if first == 0 && second == 0 {
+        if j_is(name, "length") { j_set(12120, jb_length(input)) };
+        if j_is(name, "utf8bytelength") && cell(input) == 4 { j_set(12120, j_int(cell(j_get(input, 1)))) }
     };
     cell(12120)
 }
