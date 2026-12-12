@@ -183,8 +183,8 @@ output. A filter may use at most 1,024 evaluation frames.
 An array such as `[.job.id, .job.user, .times[0], "ms"]` can read its
 elements directly from the input and compiled literals. This avoids
 building intermediate streams for the commas and path steps. The compiler
-checks the entire list, including the last element. It accepts `.`, literal
-values and static fields or literal subscripts on `.` in arrays of up to
+checks the entire list, including the last element. It accepts `.`, number
+and string literals, and static fields or literal subscripts on `.` in arrays of up to
 512 tokens. Dynamic elements, path tracking, incompatible input types
 and evaluations near the stack or workspace limits use the ordinary
 evaluator.

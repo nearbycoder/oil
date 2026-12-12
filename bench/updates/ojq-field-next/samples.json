@@ -1,0 +1,1607 @@
+{
+  "cases": {
+    "ids": {
+      "args": [
+        "-c",
+        "sort",
+        "ids.jsonl"
+      ],
+      "input_bytes": 180200,
+      "input_sha256": "c8c8c2a00818a60dacdc0604e232b976c901d7d8b312d6de5e871535f8a78818",
+      "output_bytes": 180200,
+      "output_sha256": "cb29b0f73471574125140ccab9d6b7b49bd5932791b6b038f759c5d0094c8e93"
+    },
+    "wide": {
+      "args": [
+        "-c",
+        "sort",
+        "wide.jsonl"
+      ],
+      "input_bytes": 447943,
+      "input_sha256": "4cf251aef14f63d5f86bd20a92ae750b7155c80aeced30c30f1e91a07c2d3d1a",
+      "output_bytes": 447943,
+      "output_sha256": "d4f00bc8a02b4ff7803fb778373d4a6d5b63c69ec014730f04670343ead385ed"
+    },
+    "prices": {
+      "args": [
+        "-c",
+        "sort",
+        "prices.jsonl"
+      ],
+      "input_bytes": 180914,
+      "input_sha256": "325fc940c0e654bd77f9878cb052ef506622bde96d6a04796eace15342bac607",
+      "output_bytes": 180914,
+      "output_sha256": "cd37f38464b339f9e6b1e65560245ac0779f54c71d6fa27005b01dedb8eaeba1"
+    },
+    "exponents": {
+      "args": [
+        "-c",
+        "sort",
+        "exponents.jsonl"
+      ],
+      "input_bytes": 443548,
+      "input_sha256": "29bc6ad6d9e999ed002e8d02c1419d95bf133758f696317e8bc233195499cbfd",
+      "output_bytes": 443548,
+      "output_sha256": "d010322ff2f4d6df6f1f81df63752e6ca69818cdf32ae7ebc10a73652a061ad3"
+    },
+    "scores": {
+      "args": [
+        "-c",
+        "unique",
+        "scores.jsonl"
+      ],
+      "input_bytes": 56170,
+      "input_sha256": "95a3cb79168d78cd3868b7f12c9c244a091c45a781d9a9ec1df0973a1512b210",
+      "output_bytes": 13974,
+      "output_sha256": "b76285139bfb9dcf8682c620c220437fed1f8e1ded385d2d4abb9877cb8c7770"
+    },
+    "paths": {
+      "args": [
+        "-c",
+        "sort",
+        "paths.jsonl"
+      ],
+      "input_bytes": 636117,
+      "input_sha256": "263cba2aff06eebc594599c1a4dc1d4439d982daa5d0f2e29b9b511a998b58b0",
+      "output_bytes": 636117,
+      "output_sha256": "0a6f1330c854019c0a560e579c7434c20edf64fb3f21507052aeafede6d52e0a"
+    },
+    "hashes": {
+      "args": [
+        "-c",
+        "sort",
+        "hashes.jsonl"
+      ],
+      "input_bytes": 700200,
+      "input_sha256": "0c78efaa5974a92c8b457e62d0db535cd9d71372f8eb88eaa1fd4142bad71e59",
+      "output_bytes": 700200,
+      "output_sha256": "7195ac89f5edb52b6f46592ee116ef37ec7592a32c68fdf9e5f7baf24de2b674"
+    },
+    "entries": {
+      "args": [
+        "-c",
+        "sort_by(.time)",
+        "entries.jsonl"
+      ],
+      "input_bytes": 535732,
+      "input_sha256": "a58c9d39ace3f62636bfe1168346d18636cebc4292d01805803405deddd7c378",
+      "output_bytes": 535732,
+      "output_sha256": "9bc8c4fab259e556b6f9b95d97461d98e65789bc75a249a533bcad8992fd22e1"
+    },
+    "projection": {
+      "args": [
+        ".ok",
+        "projection.jsonl"
+      ],
+      "input_bytes": 3538890,
+      "input_sha256": "bf14c39e405c7851212209214f9382274f3c94ec7acc41b4e52ec9c1d9d21cfa",
+      "output_bytes": 800000,
+      "output_sha256": "1d5a0c80ec14e0dc6a03414358a80b3abb61406ff66ad68d8bad015d360d68dd"
+    },
+    "stable": {
+      "args": [
+        "-c",
+        "reverse | sort_by(.time)",
+        "stable.jsonl"
+      ],
+      "input_bytes": 389200,
+      "input_sha256": "99a58575c0af9959a3c812d95015faa9725a4f55852c987320db65b1a0ff7854",
+      "output_bytes": 389200,
+      "output_sha256": "c7f8a40a5dcbb52d608baa78a62f1880d30189aff333fb14a7d6dcfd1b06588d"
+    },
+    "precision": {
+      "args": [
+        "-c",
+        "unique",
+        "precision.jsonl"
+      ],
+      "input_bytes": 186504,
+      "input_sha256": "0357d802bedfee67335325d43ef3a8c19579379aab3a56c579d939c2b0a6c87c",
+      "output_bytes": 9195,
+      "output_sha256": "e9cd036b42af51d0d6704b89c1f1e79ed9ec707ff0405d561c5217f29d00515f"
+    },
+    "large": {
+      "args": [
+        "-c",
+        "sort",
+        "large.jsonl"
+      ],
+      "input_bytes": 180002,
+      "input_sha256": "648ee4be64569cd484d78511861659978edc6079f6626f5688d2b437c25b7443",
+      "output_bytes": 180002,
+      "output_sha256": "5e2d2d03a9b24fd808d45c2bd64a247639d484b99dab2b6fcbcc024f85cb1774"
+    },
+    "equality": {
+      "args": [
+        "-c",
+        ".[0] == .[1]",
+        "equality.jsonl"
+      ],
+      "input_bytes": 414381,
+      "input_sha256": "dc5ca3911d7fb67444306993c4771f763480272771494d7072cbf4b3920a9b92",
+      "output_bytes": 110029,
+      "output_sha256": "4906da2020182b8268429428e95a52215675ec79b8c9190e0fb8a89245030b1c"
+    },
+    "fields": {
+      "args": [
+        "-c",
+        ".actual >= .goal",
+        "fields.jsonl"
+      ],
+      "input_bytes": 639300,
+      "input_sha256": "4cb05056c1e3f89fe661773231bf3856332fa5688ec3471cf48ccf68831fb77a",
+      "output_bytes": 84028,
+      "output_sha256": "2376e4989586d772bfd1eb4cc2e28e9166c02e84ba4245ac6355629c116be166"
+    },
+    "threshold": {
+      "args": [
+        "-c",
+        ".actual < 100",
+        "threshold.jsonl"
+      ],
+      "input_bytes": 639300,
+      "input_sha256": "4cb05056c1e3f89fe661773231bf3856332fa5688ec3471cf48ccf68831fb77a",
+      "output_bytes": 92013,
+      "output_sha256": "d6800647c7013d7ef43f576ebe1101417a2672fcedfa280199e676ccee42972f"
+    },
+    "diff": {
+      "args": [
+        "-c",
+        "map(.goal != .actual)",
+        "diff.jsonl"
+      ],
+      "input_bytes": 639500,
+      "input_sha256": "625f4168576a60bc668a602c69c0d05793d50901c3ea8c7933797753a1acebd5",
+      "output_bytes": 88209,
+      "output_sha256": "09844f897e7a9e8af35ea8a309c5f10d0c6dee059ad5a570cafe79ccc6d99425"
+    },
+    "match": {
+      "args": [
+        "-c",
+        "map(select(.goal == .actual)) | length",
+        "match.jsonl"
+      ],
+      "input_bytes": 639500,
+      "input_sha256": "625f4168576a60bc668a602c69c0d05793d50901c3ea8c7933797753a1acebd5",
+      "output_bytes": 300,
+      "output_sha256": "5874b4ff0f2ef725e69487854c4064773fe91c63be1aa3f0458f524accc31917"
+    },
+    "nested": {
+      "args": [
+        "-c",
+        ".metrics.actual <= .target",
+        "nested.jsonl"
+      ],
+      "input_bytes": 631300,
+      "input_sha256": "61a89589bf5610f86f0f9d68728a5076de426693bd59b0295085a984c971164b",
+      "output_bytes": 83963,
+      "output_sha256": "f775015b3288d6baf3224e5ea8c7f09938cf86e6f0e8737f6ea2f7dbd10c9ea8"
+    },
+    "joined": {
+      "args": [
+        "-c",
+        ".[1] == .[0]",
+        "joined.jsonl"
+      ],
+      "input_bytes": 151300,
+      "input_sha256": "803f7c0fabfb929db5c98548daa639bcb1c2a346f6ce90c2dfcc0c7a02abf3e3",
+      "output_bytes": 87991,
+      "output_sha256": "e7d926f5a101a714a1111f086c5ae78e876842ba7f015818250619ac37b2a8a5"
+    },
+    "control": {
+      "args": [
+        "-c",
+        ".actual + .goal",
+        "control.jsonl"
+      ],
+      "input_bytes": 639300,
+      "input_sha256": "4cb05056c1e3f89fe661773231bf3856332fa5688ec3471cf48ccf68831fb77a",
+      "output_bytes": 62639,
+      "output_sha256": "6e625c4d1356dcd535d2bcf9e11cfc9789008660f49bad884bf90b68b1f1ebe1"
+    },
+    "multikey": {
+      "args": [
+        "-c",
+        ".actual == (.goal, 0)",
+        "multikey.jsonl"
+      ],
+      "input_bytes": 639300,
+      "input_sha256": "4cb05056c1e3f89fe661773231bf3856332fa5688ec3471cf48ccf68831fb77a",
+      "output_bytes": 183944,
+      "output_sha256": "081f9453b8a5d28f39f31e5ff082899870fd5bf4bc15687093b116b9be1c14ef"
+    },
+    "iterator": {
+      "args": [
+        "-c",
+        ".[] | select(.actual > .goal) | .region",
+        "iterator.jsonl"
+      ],
+      "input_bytes": 639500,
+      "input_sha256": "625f4168576a60bc668a602c69c0d05793d50901c3ea8c7933797753a1acebd5",
+      "output_bytes": 21817,
+      "output_sha256": "1a84b90f3e008c66f9967f247dedd0a051a1729dcb706ee9c3921fe9ee448763"
+    },
+    "identity": {
+      "args": [
+        "-c",
+        ".",
+        "equality.jsonl"
+      ],
+      "input_bytes": 414381,
+      "input_sha256": "dc5ca3911d7fb67444306993c4771f763480272771494d7072cbf4b3920a9b92",
+      "output_bytes": 407771,
+      "output_sha256": "4a0f736022cd5d04f6893c0049554925f2c9f0f67603c8032f5f0f2ed0b09025"
+    },
+    "literal": {
+      "args": [
+        "-c",
+        "true",
+        "equality.jsonl"
+      ],
+      "input_bytes": 414381,
+      "input_sha256": "dc5ca3911d7fb67444306993c4771f763480272771494d7072cbf4b3920a9b92",
+      "output_bytes": 100000,
+      "output_sha256": "d4ba5d19327f561e3c0cd66c8171002013f31f1d629dcbf21952e396d48d7ecf"
+    },
+    "self": {
+      "args": [
+        "-c",
+        ". == .",
+        "equality.jsonl"
+      ],
+      "input_bytes": 414381,
+      "input_sha256": "dc5ca3911d7fb67444306993c4771f763480272771494d7072cbf4b3920a9b92",
+      "output_bytes": 100000,
+      "output_sha256": "d4ba5d19327f561e3c0cd66c8171002013f31f1d629dcbf21952e396d48d7ecf"
+    },
+    "length": {
+      "args": [
+        "-c",
+        "length",
+        "equality.jsonl"
+      ],
+      "input_bytes": 414381,
+      "input_sha256": "dc5ca3911d7fb67444306993c4771f763480272771494d7072cbf4b3920a9b92",
+      "output_bytes": 40000,
+      "output_sha256": "d622239e075cd412f14c39400a9f796ae300f87b689e80f3f371dad1d029cb4b"
+    },
+    "first": {
+      "args": [
+        "-c",
+        ".[0]",
+        "equality.jsonl"
+      ],
+      "input_bytes": 414381,
+      "input_sha256": "dc5ca3911d7fb67444306993c4771f763480272771494d7072cbf4b3920a9b92",
+      "output_bytes": 183847,
+      "output_sha256": "504255159c7e623e4eb99f0c5fa3a389b143c430f747204fdd351d4b9a9edf62"
+    },
+    "decimalpairs": {
+      "args": [
+        "-c",
+        ".[0] >= .[1]",
+        "decimalpairs.jsonl"
+      ],
+      "input_bytes": 312666,
+      "input_sha256": "dcb1bf8ccd2c2e095fd4323811c3f2d01461b86a5a40d0b02507c573ae8e1b82",
+      "output_bytes": 66018,
+      "output_sha256": "cb5262e7f8d6b80083ed9825780323e92ef01edaf148e66584a0e56e8eefda31"
+    },
+    "textpairs": {
+      "args": [
+        "-c",
+        ".[0] < .[1]",
+        "textpairs.jsonl"
+      ],
+      "input_bytes": 405060,
+      "input_sha256": "78338c7edc04731da2a0cf19eb65b7c9b717f5b31ce080a945a1a2a391468f68",
+      "output_bytes": 66023,
+      "output_sha256": "d5a1ac957bb76ecb8853fe6952dfebd0cbd175fdb2192af7b094b832e9988e00"
+    },
+    "escpairs": {
+      "args": [
+        "-c",
+        ".[0] != .[1]",
+        "escpairs.jsonl"
+      ],
+      "input_bytes": 258894,
+      "input_sha256": "394d13c93e5e1a36d083a6e6032080f8b414659d5cc2c86e05cb5e4365e8c754",
+      "output_bytes": 62413,
+      "output_sha256": "0e5022bab7fd1e0678361692bc5d831f7f53c82a2e4f8442867a70da6e20b478"
+    },
+    "boolpairs": {
+      "args": [
+        "-c",
+        ".[0] == .[1]",
+        "boolpairs.jsonl"
+      ],
+      "input_bytes": 152009,
+      "input_sha256": "0d62195a8c0a4c070c08f55b9ae236c786003787fead36bdae250e1437430dec",
+      "output_bytes": 68061,
+      "output_sha256": "927587417ddbbeecfea2f3a3666c7233ae807fe39b3c711ea56786b6fc5f01d8"
+    },
+    "longpairs": {
+      "args": [
+        "-c",
+        ".[0] >= .[1]",
+        "longpairs.jsonl"
+      ],
+      "input_bytes": 1030000,
+      "input_sha256": "ccaa1d1a7646cdf9be823588be3daed5a6bae22db6495c0b482a58eba47eae6e",
+      "output_bytes": 3000,
+      "output_sha256": "a094e14124feedb3d1596299b255956e469ea8be31694e138786051549560f09"
+    },
+    "numbers": {
+      "args": [
+        "-c",
+        "map(. > 40) | length",
+        "numbers.jsonl"
+      ],
+      "input_bytes": 63571,
+      "input_sha256": "91b4660a7301199e06f049d59b1fa49bc73305c01fb18cb31bf27a931dc76ff8",
+      "output_bytes": 400,
+      "output_sha256": "85e2aa2c4a60814c319fc03deff90ecbc22782a33450625896fc4d0ca00fb538"
+    },
+    "csv": {
+      "args": [
+        "-c",
+        "[.job.id,.job.user,.latency,.state] | @csv",
+        "csv.jsonl"
+      ],
+      "input_bytes": 322303,
+      "input_sha256": "d29cb2ccc66a42e25f7e46f5af40cb9fea90ce5400eb8c9d501767d52365f6fb",
+      "output_bytes": 152303,
+      "output_sha256": "2b6de690d6c29c3f5accc4b2b344077690d9fb591c35423171368b61a9e5811c"
+    },
+    "whitespace": {
+      "args": [
+        "-c",
+        ".[0] == .[1]",
+        "whitespace.jsonl"
+      ],
+      "input_bytes": 264000,
+      "input_sha256": "0b1769f71092853f305a4996a3aaee0a505dcec07fdd35a0b27b80be5a838a15",
+      "output_bytes": 60000,
+      "output_sha256": "1cdbed8452d1fe795274d5bf333ffc7a3ceefeae86d0f4466148d40169a2cdad"
+    },
+    "jobs": {
+      "args": [
+        "-c",
+        "[.job.id,.job.user,.latency,.state]",
+        "csv.jsonl"
+      ],
+      "input_bytes": 322303,
+      "input_sha256": "d29cb2ccc66a42e25f7e46f5af40cb9fea90ce5400eb8c9d501767d52365f6fb",
+      "output_bytes": 132303,
+      "output_sha256": "4871ecee1a3a9adbe5e5218b5fb73ec8cea9e34892f03f0264fe3a2c745ee8e1"
+    },
+    "columns": {
+      "args": [
+        "-c",
+        "[.actual,.goal,.region]",
+        "fields.jsonl"
+      ],
+      "input_bytes": 639300,
+      "input_sha256": "4cb05056c1e3f89fe661773231bf3856332fa5688ec3471cf48ccf68831fb77a",
+      "output_bytes": 239300,
+      "output_sha256": "df90e980023050375f305055c8e3a1094cd84191df0f6d11589ec3cd4042f603"
+    },
+    "indices": {
+      "args": [
+        "-c",
+        "[.[1],.[0],.[2]]",
+        "joined.jsonl"
+      ],
+      "input_bytes": 151300,
+      "input_sha256": "803f7c0fabfb929db5c98548daa639bcb1c2a346f6ce90c2dfcc0c7a02abf3e3",
+      "output_bytes": 231300,
+      "output_sha256": "4ce4b09a446af723ac6670be604cafc1f1385f848b356c2d65b1ddd994921e31"
+    },
+    "mapped": {
+      "args": [
+        "-c",
+        "map([.region,.goal,.actual])",
+        "diff.jsonl"
+      ],
+      "input_bytes": 639500,
+      "input_sha256": "625f4168576a60bc668a602c69c0d05793d50901c3ea8c7933797753a1acebd5",
+      "output_bytes": 239500,
+      "output_sha256": "2118191489db832fc8caedd0e9b6d112b817ed6956c66f5b97ed26cfe2e7511a"
+    },
+    "dynamic": {
+      "args": [
+        "-c",
+        "[.job.id,(.job.user // \"anon\"),.latency,.state]",
+        "csv.jsonl"
+      ],
+      "input_bytes": 322303,
+      "input_sha256": "d29cb2ccc66a42e25f7e46f5af40cb9fea90ce5400eb8c9d501767d52365f6fb",
+      "output_bytes": 132303,
+      "output_sha256": "4871ecee1a3a9adbe5e5218b5fb73ec8cea9e34892f03f0264fe3a2c745ee8e1"
+    },
+    "caught": {
+      "args": [
+        "-c",
+        "try [.id,.times[0]] catch null",
+        "caught.jsonl"
+      ],
+      "input_bytes": 127629,
+      "input_sha256": "ce9e2f64c12aa723760165aa1a5ff2d3b9de1247c75f3b3d45a0b89392e9f466",
+      "output_bytes": 53150,
+      "output_sha256": "0a9a38d581f6199619b318d77a67a0588debd5a3d2049b290d79f34aba53eb8b"
+    }
+  },
+  "optional": {
+    "args": [
+      "-c",
+      "map(try [.a.b?] catch \"error\")",
+      "optional.json"
+    ],
+    "input": "[[],{}]\n",
+    "stdout": {
+      "jq": "[\"error\",[null]]\n",
+      "before": "[[],[null]]\n",
+      "before-arm64": "[[],[null]]\n",
+      "after": "[[],[null]]\n",
+      "after-arm64": "[[],[null]]\n"
+    }
+  },
+  "build": {
+    "before": "967db0a8d8e8c98d6b6dd7c945b9565d7905783c",
+    "after": "71ed456d3b964775551678beda97016e0dac706a",
+    "compiler_sha256": "56823cd69ab0aec7beca90f268cf231594fea8caf2fa254130c84281283b99d3",
+    "sources": {
+      "before": {
+        "lib/ascii.oil": "011ab15f89fb7102c3244cd7f94316f069e5e60d4b2dc01597f645c89cf0753b",
+        "lib/utf8/unicode/category.oil": "9e17ae8838125704a22cca68b6fc4c1659b9dde65a004ede67e5f2831514a9db",
+        "lib/utf8/unicode/classify.oil": "041780ebe83dfcc8576a22486a7c42af8f8c22929271045357ac152eb3010689",
+        "lib/utf8/unicode/fold_data.oil": "5147d52fc9579f022b103140c55b7a02c9132bc6f0c1e8b0c18d46944f78c389",
+        "tools/oawk/number.oil": "9cc4c05a0f13356caa807c2452140936ee983007c95a6cfd14bd5923b6ef33a9",
+        "tools/ojq/scan.oil": "596718e67495f089e1bd5f53160129a330b034097fd3744165553cccb95a70e7",
+        "tools/ojq/read.oil": "238063dd090a8397f1d632ab9537b99d5e586eed21ac44a2e4e458be6febe29b",
+        "tools/ojq/output.oil": "0d503783a9226c85ae19d8be64608d5445e7ba35f80df268a597e4e738623c59",
+        "tools/ojq/query.oil": "72ed22cbd45791ca116adb5b54f5a1e327f84c9ee7371eb9152f0e635d42d1d1",
+        "tools/ojq/contracts.oil": "749b6ad50e292b9d06d1bd09282a48e74883bc6e84f44710b4069e266b82b269",
+        "tools/ojq/builtins.oil": "75c05141878e32e03fbb87ea03646ea9351d5b8d9d3824ec40f6bffd6796972e",
+        "tools/ojq/regex.oil": "544a74dbcda6c255d7f751d166289eb95e859fb015042a60a7b577388e86d3b1",
+        "tools/ojq/stream.oil": "38a636f0aaafa054b14942190d51b3d2dd206d4e9cdb656b8f620241c510c36e",
+        "tools/ojq/expression.oil": "0d0536fcecceca5a17f45314b09bb8856f02c8aa154c87b25557c53688e5b6eb",
+        "tools/ojq/main.oil": "f231f7df2455797ee722e01da08aab3c51296016db5a75c3deaad5b2879665d7"
+      },
+      "after": {
+        "lib/ascii.oil": "011ab15f89fb7102c3244cd7f94316f069e5e60d4b2dc01597f645c89cf0753b",
+        "lib/utf8/unicode/category.oil": "9e17ae8838125704a22cca68b6fc4c1659b9dde65a004ede67e5f2831514a9db",
+        "lib/utf8/unicode/classify.oil": "041780ebe83dfcc8576a22486a7c42af8f8c22929271045357ac152eb3010689",
+        "lib/utf8/unicode/fold_data.oil": "5147d52fc9579f022b103140c55b7a02c9132bc6f0c1e8b0c18d46944f78c389",
+        "tools/oawk/number.oil": "9cc4c05a0f13356caa807c2452140936ee983007c95a6cfd14bd5923b6ef33a9",
+        "tools/ojq/scan.oil": "596718e67495f089e1bd5f53160129a330b034097fd3744165553cccb95a70e7",
+        "tools/ojq/read.oil": "238063dd090a8397f1d632ab9537b99d5e586eed21ac44a2e4e458be6febe29b",
+        "tools/ojq/output.oil": "0d503783a9226c85ae19d8be64608d5445e7ba35f80df268a597e4e738623c59",
+        "tools/ojq/query.oil": "72ed22cbd45791ca116adb5b54f5a1e327f84c9ee7371eb9152f0e635d42d1d1",
+        "tools/ojq/contracts.oil": "749b6ad50e292b9d06d1bd09282a48e74883bc6e84f44710b4069e266b82b269",
+        "tools/ojq/builtins.oil": "75c05141878e32e03fbb87ea03646ea9351d5b8d9d3824ec40f6bffd6796972e",
+        "tools/ojq/regex.oil": "544a74dbcda6c255d7f751d166289eb95e859fb015042a60a7b577388e86d3b1",
+        "tools/ojq/stream.oil": "38a636f0aaafa054b14942190d51b3d2dd206d4e9cdb656b8f620241c510c36e",
+        "tools/ojq/expression.oil": "273ed88a97ecd8c8fa3828672cb7a90659c630a1815a9af044cde3d58780f3cf",
+        "tools/ojq/main.oil": "f231f7df2455797ee722e01da08aab3c51296016db5a75c3deaad5b2879665d7"
+      }
+    },
+    "executables": {
+      "jq": {
+        "bytes": 30800,
+        "sha256": "7d17f59653bb99dbd16d982009ea388b2f8ebd5948427924c33acc78106493bc"
+      },
+      "qemu": {
+        "bytes": 6781008,
+        "sha256": "52edc34033807d9ece92b32d4c5ef79cd18cc931165ff21a4b8d01f7d049c524"
+      },
+      "before": {
+        "bytes": 357937,
+        "sha256": "3347078108258459e5ae14b43eb858c6562810a0ce761a603d10e4098eb4a0e0"
+      },
+      "before-arm64": {
+        "bytes": 410256,
+        "sha256": "f6e752cfeff4ccca01b4f91ba03d974e7b65504f5c900740d7fd1ba491dc78b5"
+      },
+      "after": {
+        "bytes": 359013,
+        "sha256": "822f820c7ca0b89a2e5300c766ab8ce2482f31fbf8b3f74860bbac6e9ffaa559"
+      },
+      "after-arm64": {
+        "bytes": 411448,
+        "sha256": "53f47853bb547714566a6b9b5fd060c0bc86eda1675e05755098c11c0c55c246"
+      }
+    },
+    "versions": {
+      "jq": "jq-1.8.2",
+      "qemu": "qemu-aarch64 version 11.1.4"
+    }
+  },
+  "host": {
+    "cpu": "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S",
+    "platform": "Linux-7.2.10-1-cachyos-x86_64-with-glibc2.44",
+    "core": 10,
+    "python": "3.14.8",
+    "logical_cpus": 32,
+    "thread_siblings": "10,26"
+  },
+  "filesystem": "btrfs",
+  "clock": "perf_counter_ns",
+  "child_environment": {
+    "LC_ALL": "C",
+    "TZ": "UTC"
+  },
+  "random_seed": 97031,
+  "warmups_ns": [
+    {
+      "mapped": {
+        "jq": 22481619,
+        "before": 45144941,
+        "after": 29619284
+      },
+      "indices": {
+        "before": 62524488,
+        "after": 41222208,
+        "jq": 15367192
+      },
+      "jobs": {
+        "jq": 9930669,
+        "after": 20113093,
+        "before": 35588812
+      },
+      "dynamic": {
+        "before": 37792551,
+        "after": 34851982,
+        "jq": 9087542
+      },
+      "projection": {
+        "jq": 67934661,
+        "before": 3841055,
+        "after": 3726208
+      },
+      "columns": {
+        "after": 47486538,
+        "before": 62508968,
+        "jq": 16899690
+      },
+      "fields": {
+        "after": 27158341,
+        "before": 26453281,
+        "jq": 11381141
+      },
+      "caught": {
+        "jq": 5151620,
+        "after": 13858293,
+        "before": 18143476
+      },
+      "csv": {
+        "jq": 10640200,
+        "before": 36094908,
+        "after": 25447928
+      },
+      "control": {
+        "jq": 14100377,
+        "before": 41543990,
+        "after": 43531636
+      }
+    },
+    {
+      "fields": {
+        "before": 26590587,
+        "after": 28079416,
+        "jq": 11995644
+      },
+      "columns": {
+        "jq": 17530923,
+        "after": 43637732,
+        "before": 62668294
+      },
+      "jobs": {
+        "jq": 8496399,
+        "after": 16948939,
+        "before": 32536964
+      },
+      "mapped": {
+        "before": 37753242,
+        "after": 24772006,
+        "jq": 19503079
+      },
+      "caught": {
+        "before": 20708636,
+        "after": 16099012,
+        "jq": 5884010
+      },
+      "control": {
+        "jq": 14974493,
+        "after": 46390767,
+        "before": 46611061
+      },
+      "dynamic": {
+        "jq": 10184993,
+        "after": 38721007,
+        "before": 42694568
+      },
+      "indices": {
+        "jq": 16875761,
+        "after": 42583042,
+        "before": 65070289
+      },
+      "csv": {
+        "jq": 15073580,
+        "before": 43383270,
+        "after": 28578072
+      },
+      "projection": {
+        "jq": 72988084,
+        "before": 3806016,
+        "after": 3636041
+      }
+    }
+  ],
+  "samples_ns": [
+    {
+      "dynamic": {
+        "jq": 9985699,
+        "after": 35564242,
+        "before": 34841532
+      },
+      "indices": {
+        "jq": 13233440,
+        "before": 50509555,
+        "after": 34340426
+      },
+      "jobs": {
+        "jq": 8823260,
+        "before": 31551351,
+        "after": 16878460
+      },
+      "csv": {
+        "jq": 11428969,
+        "after": 24597930,
+        "before": 38386296
+      },
+      "control": {
+        "after": 46699869,
+        "before": 49848303,
+        "jq": 15900677
+      },
+      "projection": {
+        "jq": 71301040,
+        "before": 3703469,
+        "after": 3568433
+      },
+      "caught": {
+        "jq": 5979148,
+        "after": 15673504,
+        "before": 20593849
+      },
+      "fields": {
+        "before": 29250714,
+        "after": 29464938,
+        "jq": 12896899
+      },
+      "columns": {
+        "before": 66991557,
+        "after": 46187463,
+        "jq": 19056591
+      },
+      "mapped": {
+        "jq": 20140482,
+        "after": 27196960,
+        "before": 40764580
+      }
+    },
+    {
+      "control": {
+        "jq": 16047713,
+        "after": 47510957,
+        "before": 46967482
+      },
+      "dynamic": {
+        "jq": 9738495,
+        "after": 36652102,
+        "before": 33691783
+      },
+      "fields": {
+        "jq": 12017743,
+        "before": 26165038,
+        "after": 27082253
+      },
+      "projection": {
+        "jq": 67237531,
+        "after": 3605572,
+        "before": 3531944
+      },
+      "csv": {
+        "jq": 12176088,
+        "before": 39986842,
+        "after": 26746153
+      },
+      "mapped": {
+        "jq": 19033183,
+        "after": 25150416,
+        "before": 39774778
+      },
+      "indices": {
+        "jq": 14927954,
+        "after": 35656780,
+        "before": 54029960
+      },
+      "columns": {
+        "jq": 18273593,
+        "before": 64107976,
+        "after": 46776937
+      },
+      "caught": {
+        "jq": 6206321,
+        "after": 16296267,
+        "before": 21236312
+      },
+      "jobs": {
+        "before": 36463088,
+        "after": 18889876,
+        "jq": 9471412
+      }
+    },
+    {
+      "fields": {
+        "after": 29547686,
+        "before": 26627116,
+        "jq": 11796899
+      },
+      "projection": {
+        "before": 3404308,
+        "after": 3292240,
+        "jq": 68585914
+      },
+      "dynamic": {
+        "before": 36167106,
+        "after": 38987289,
+        "jq": 10476625
+      },
+      "jobs": {
+        "jq": 9932349,
+        "before": 37213328,
+        "after": 21340879
+      },
+      "control": {
+        "before": 54482958,
+        "after": 53946563,
+        "jq": 17133904
+      },
+      "mapped": {
+        "jq": 21528704,
+        "after": 28294530,
+        "before": 44837600
+      },
+      "columns": {
+        "before": 78987791,
+        "after": 54090898,
+        "jq": 21799836
+      },
+      "caught": {
+        "jq": 6863863,
+        "before": 21692900,
+        "after": 16533281
+      },
+      "indices": {
+        "before": 54776620,
+        "after": 35601761,
+        "jq": 14082617
+      },
+      "csv": {
+        "jq": 12144160,
+        "before": 39145295,
+        "after": 25789028
+      }
+    },
+    {
+      "mapped": {
+        "jq": 17995541,
+        "before": 38435984,
+        "after": 25817258
+      },
+      "columns": {
+        "after": 47696353,
+        "before": 68316192,
+        "jq": 17994671
+      },
+      "indices": {
+        "jq": 13428365,
+        "before": 51024231,
+        "after": 32607343
+      },
+      "caught": {
+        "jq": 5431012,
+        "before": 17993080,
+        "after": 14042518
+      },
+      "jobs": {
+        "jq": 8675174,
+        "before": 32030448,
+        "after": 18393000
+      },
+      "dynamic": {
+        "jq": 9944970,
+        "after": 37708565,
+        "before": 38761016
+      },
+      "fields": {
+        "before": 31338738,
+        "after": 31278519,
+        "jq": 12983027
+      },
+      "control": {
+        "jq": 15219956,
+        "before": 45841733,
+        "after": 44422032
+      },
+      "projection": {
+        "jq": 67666670,
+        "before": 3669361,
+        "after": 3498875
+      },
+      "csv": {
+        "jq": 11842198,
+        "before": 39294931,
+        "after": 23917900
+      }
+    },
+    {
+      "dynamic": {
+        "after": 35462705,
+        "before": 37070662,
+        "jq": 9422384
+      },
+      "mapped": {
+        "jq": 18350560,
+        "after": 23885230,
+        "before": 37900819
+      },
+      "caught": {
+        "jq": 6236861,
+        "before": 19856320,
+        "after": 16204449
+      },
+      "columns": {
+        "before": 67341028,
+        "after": 45821563,
+        "jq": 18364680
+      },
+      "jobs": {
+        "before": 32528335,
+        "after": 19371824,
+        "jq": 9873142
+      },
+      "control": {
+        "before": 48652697,
+        "after": 49154674,
+        "jq": 15805150
+      },
+      "indices": {
+        "before": 53278541,
+        "after": 33628626,
+        "jq": 13041846
+      },
+      "projection": {
+        "after": 3372508,
+        "before": 3320410,
+        "jq": 66784534
+      },
+      "csv": {
+        "before": 38024675,
+        "after": 26696514,
+        "jq": 11626904
+      },
+      "fields": {
+        "jq": 12355004,
+        "after": 28807886,
+        "before": 27616308
+      }
+    },
+    {
+      "csv": {
+        "jq": 11175446,
+        "after": 25037939,
+        "before": 37297245
+      },
+      "columns": {
+        "jq": 17084486,
+        "after": 43826488,
+        "before": 63078334
+      },
+      "indices": {
+        "jq": 13331667,
+        "before": 48934119,
+        "after": 31681878
+      },
+      "control": {
+        "jq": 13886333,
+        "before": 41642987,
+        "after": 41982608
+      },
+      "jobs": {
+        "after": 16763494,
+        "before": 33879588,
+        "jq": 8488539
+      },
+      "mapped": {
+        "jq": 17543893,
+        "before": 35883774,
+        "after": 24359167
+      },
+      "dynamic": {
+        "before": 38129973,
+        "after": 36994524,
+        "jq": 9552740
+      },
+      "caught": {
+        "jq": 6066675,
+        "after": 14955934,
+        "before": 19608637
+      },
+      "projection": {
+        "jq": 68883496,
+        "after": 3706989,
+        "before": 3622961
+      },
+      "fields": {
+        "before": 29270444,
+        "after": 29311563,
+        "jq": 12222497
+      }
+    },
+    {
+      "columns": {
+        "after": 44080381,
+        "before": 62663076,
+        "jq": 17876414
+      },
+      "indices": {
+        "before": 52104203,
+        "after": 35976682,
+        "jq": 14894795
+      },
+      "mapped": {
+        "after": 25499816,
+        "before": 39770788,
+        "jq": 32984363
+      },
+      "dynamic": {
+        "before": 36912496,
+        "after": 37124520,
+        "jq": 10002328
+      },
+      "caught": {
+        "jq": 6041466,
+        "before": 21110516,
+        "after": 16137601
+      },
+      "fields": {
+        "jq": 13014506,
+        "after": 30825862,
+        "before": 28390788
+      },
+      "csv": {
+        "before": 38876613,
+        "after": 24978300,
+        "jq": 12450491
+      },
+      "jobs": {
+        "after": 19861950,
+        "before": 36218175,
+        "jq": 10114645
+      },
+      "control": {
+        "after": 49357658,
+        "before": 53065307,
+        "jq": 15670474
+      },
+      "projection": {
+        "jq": 75864797,
+        "before": 4015310,
+        "after": 3888484
+      }
+    },
+    {
+      "jobs": {
+        "jq": 10239211,
+        "before": 39703460,
+        "after": 19858810
+      },
+      "projection": {
+        "before": 3796736,
+        "after": 3740378,
+        "jq": 77544351
+      },
+      "mapped": {
+        "after": 29010181,
+        "before": 44099430,
+        "jq": 21587193
+      },
+      "fields": {
+        "jq": 14255903,
+        "after": 33516529,
+        "before": 30677385
+      },
+      "csv": {
+        "jq": 12480441,
+        "before": 40644455,
+        "after": 28883324
+      },
+      "caught": {
+        "before": 22647124,
+        "after": 17138953,
+        "jq": 6532273
+      },
+      "dynamic": {
+        "jq": 10642871,
+        "before": 39735360,
+        "after": 39937994
+      },
+      "columns": {
+        "jq": 19190808,
+        "before": 67948631,
+        "after": 43939255
+      },
+      "indices": {
+        "jq": 13467454,
+        "after": 31998730,
+        "before": 48328326
+      },
+      "control": {
+        "jq": 13920061,
+        "before": 41436043,
+        "after": 41991428
+      }
+    },
+    {
+      "indices": {
+        "before": 48173660,
+        "after": 31556172,
+        "jq": 12864440
+      },
+      "csv": {
+        "jq": 11391440,
+        "before": 35639731,
+        "after": 23247277
+      },
+      "mapped": {
+        "after": 23044683,
+        "before": 36246124,
+        "jq": 18391270
+      },
+      "control": {
+        "jq": 14546145,
+        "after": 45573801,
+        "before": 42478145
+      },
+      "dynamic": {
+        "before": 35112126,
+        "after": 35825886,
+        "jq": 8984336
+      },
+      "fields": {
+        "before": 26608617,
+        "after": 27889182,
+        "jq": 11629834
+      },
+      "columns": {
+        "before": 62454662,
+        "after": 42695029,
+        "jq": 17394797
+      },
+      "projection": {
+        "before": 3499455,
+        "after": 3356299,
+        "jq": 67563933
+      },
+      "jobs": {
+        "jq": 9175220,
+        "after": 17690439,
+        "before": 33584067
+      },
+      "caught": {
+        "jq": 5592348,
+        "before": 19130160,
+        "after": 14390498
+      }
+    },
+    {
+      "csv": {
+        "after": 24006368,
+        "before": 37134471,
+        "jq": 11044420
+      },
+      "indices": {
+        "jq": 12996737,
+        "before": 49571003,
+        "after": 32045129
+      },
+      "dynamic": {
+        "after": 33872559,
+        "before": 33838280,
+        "jq": 8979425
+      },
+      "projection": {
+        "after": 3343209,
+        "before": 3402118,
+        "jq": 67499545
+      },
+      "caught": {
+        "after": 15657244,
+        "before": 19071181,
+        "jq": 5561089
+      },
+      "control": {
+        "jq": 14090017,
+        "after": 42065366,
+        "before": 42161053
+      },
+      "mapped": {
+        "after": 23363235,
+        "before": 36405700,
+        "jq": 18055799
+      },
+      "jobs": {
+        "jq": 8854009,
+        "before": 32401499,
+        "after": 17971992
+      },
+      "columns": {
+        "jq": 16780133,
+        "after": 43867057,
+        "before": 66458673
+      },
+      "fields": {
+        "jq": 12071652,
+        "after": 29165087,
+        "before": 26821570
+      }
+    },
+    {
+      "caught": {
+        "jq": 5652587,
+        "before": 19119570,
+        "after": 14357790
+      },
+      "dynamic": {
+        "jq": 9186410,
+        "after": 34690446,
+        "before": 33128719
+      },
+      "control": {
+        "jq": 14250152,
+        "before": 42325779,
+        "after": 42507864
+      },
+      "columns": {
+        "before": 63022087,
+        "after": 44326595,
+        "jq": 18916936
+      },
+      "csv": {
+        "after": 28629602,
+        "before": 38585820,
+        "jq": 11653873
+      },
+      "mapped": {
+        "after": 23294387,
+        "before": 36044410,
+        "jq": 18628774
+      },
+      "fields": {
+        "after": 28920644,
+        "before": 26959847,
+        "jq": 12443682
+      },
+      "indices": {
+        "after": 33547458,
+        "before": 54808280,
+        "jq": 13939021
+      },
+      "projection": {
+        "before": 3577733,
+        "after": 3437367,
+        "jq": 69598228
+      },
+      "jobs": {
+        "jq": 9534201,
+        "after": 19081132,
+        "before": 36887527
+      }
+    },
+    {
+      "caught": {
+        "after": 15455539,
+        "before": 20737156,
+        "jq": 5737414
+      },
+      "control": {
+        "jq": 14930184,
+        "before": 44514930,
+        "after": 45864523
+      },
+      "mapped": {
+        "jq": 18486717,
+        "after": 23815113,
+        "before": 37711604
+      },
+      "jobs": {
+        "after": 18352961,
+        "before": 37155550,
+        "jq": 9909231
+      },
+      "columns": {
+        "jq": 19475260,
+        "before": 74907023,
+        "after": 47065980
+      },
+      "indices": {
+        "after": 35197603,
+        "before": 51027753,
+        "jq": 13260419
+      },
+      "fields": {
+        "jq": 13195521,
+        "before": 29855038,
+        "after": 31489394
+      },
+      "dynamic": {
+        "before": 34828804,
+        "after": 35154545,
+        "jq": 9625809
+      },
+      "csv": {
+        "jq": 11563786,
+        "before": 36492388,
+        "after": 25284373
+      },
+      "projection": {
+        "jq": 66351366,
+        "after": 3637101,
+        "before": 3441517
+      }
+    },
+    {
+      "csv": {
+        "before": 39393479,
+        "after": 25121847,
+        "jq": 11497618
+      },
+      "caught": {
+        "jq": 5464101,
+        "before": 18913316,
+        "after": 14713920
+      },
+      "mapped": {
+        "after": 24033087,
+        "before": 37784973,
+        "jq": 18872987
+      },
+      "indices": {
+        "after": 35330080,
+        "before": 50819049,
+        "jq": 13031175
+      },
+      "dynamic": {
+        "jq": 9264378,
+        "after": 34801714,
+        "before": 35397048
+      },
+      "control": {
+        "jq": 14984432,
+        "after": 44712955,
+        "before": 45628690
+      },
+      "fields": {
+        "after": 28914754,
+        "before": 27046204,
+        "jq": 12035343
+      },
+      "columns": {
+        "jq": 17559902,
+        "before": 63897223,
+        "after": 41520381
+      },
+      "jobs": {
+        "before": 29567536,
+        "after": 16975578,
+        "jq": 8299294
+      },
+      "projection": {
+        "jq": 63434906,
+        "before": 3394698,
+        "after": 3240142
+      }
+    },
+    {
+      "columns": {
+        "before": 63293700,
+        "after": 42016998,
+        "jq": 16981458
+      },
+      "projection": {
+        "after": 3251691,
+        "before": 3152924,
+        "jq": 64756850
+      },
+      "indices": {
+        "before": 49539994,
+        "after": 32632543,
+        "jq": 12822891
+      },
+      "dynamic": {
+        "after": 34474123,
+        "before": 35058197,
+        "jq": 8811891
+      },
+      "csv": {
+        "before": 36502188,
+        "after": 26478590,
+        "jq": 10726758
+      },
+      "jobs": {
+        "before": 31897523,
+        "after": 17565303,
+        "jq": 8084471
+      },
+      "caught": {
+        "before": 19316915,
+        "after": 13968691,
+        "jq": 5241108
+      },
+      "fields": {
+        "jq": 11367311,
+        "before": 26109700,
+        "after": 26539909
+      },
+      "control": {
+        "jq": 13568892,
+        "after": 41827523,
+        "before": 41128752
+      },
+      "mapped": {
+        "after": 22719463,
+        "before": 35290111,
+        "jq": 17552553
+      }
+    },
+    {
+      "dynamic": {
+        "before": 34884732,
+        "after": 33788752,
+        "jq": 8817680
+      },
+      "control": {
+        "after": 42629241,
+        "before": 40646645,
+        "jq": 14567064
+      },
+      "fields": {
+        "before": 26049362,
+        "after": 26464401,
+        "jq": 11549736
+      },
+      "indices": {
+        "before": 48602359,
+        "after": 31549602,
+        "jq": 12930779
+      },
+      "projection": {
+        "jq": 64586705,
+        "before": 3438106,
+        "after": 3316850
+      },
+      "csv": {
+        "jq": 11179466,
+        "before": 36989145,
+        "after": 23195910
+      },
+      "columns": {
+        "before": 60755368,
+        "after": 43651054,
+        "jq": 18007791
+      },
+      "caught": {
+        "before": 19650916,
+        "after": 14619272,
+        "jq": 5561019
+      },
+      "mapped": {
+        "after": 23538240,
+        "before": 37260947,
+        "jq": 18922926
+      },
+      "jobs": {
+        "before": 33544768,
+        "after": 18092398,
+        "jq": 8878498
+      }
+    }
+  ],
+  "shared_host_load": [
+    {
+      "utc": "2026-12-12T18:29:38Z",
+      "loadavg": [
+        "12.71",
+        "8.13",
+        "6.86",
+        "12/4740"
+      ]
+    },
+    {
+      "utc": "2026-12-12T18:29:39Z",
+      "loadavg": [
+        "12.71",
+        "8.13",
+        "6.86",
+        "10/4639"
+      ]
+    },
+    {
+      "utc": "2026-12-12T18:29:40Z",
+      "loadavg": [
+        "12.57",
+        "8.18",
+        "6.89",
+        "11/4682"
+      ]
+    },
+    {
+      "utc": "2026-12-12T18:29:41Z",
+      "loadavg": [
+        "12.57",
+        "8.18",
+        "6.89",
+        "11/4665"
+      ]
+    },
+    {
+      "utc": "2026-12-12T18:29:41Z",
+      "loadavg": [
+        "12.57",
+        "8.18",
+        "6.89",
+        "10/4666"
+      ]
+    },
+    {
+      "utc": "2026-12-12T18:29:42Z",
+      "loadavg": [
+        "12.57",
+        "8.18",
+        "6.89",
+        "9/4672"
+      ]
+    },
+    {
+      "utc": "2026-12-12T18:29:43Z",
+      "loadavg": [
+        "12.57",
+        "8.18",
+        "6.89",
+        "10/4684"
+      ]
+    },
+    {
+      "utc": "2026-12-12T18:29:44Z",
+      "loadavg": [
+        "12.57",
+        "8.18",
+        "6.89",
+        "9/4670"
+      ]
+    },
+    {
+      "utc": "2026-12-12T18:29:45Z",
+      "loadavg": [
+        "12.21",
+        "8.18",
+        "6.89",
+        "10/4678"
+      ]
+    },
+    {
+      "utc": "2026-12-12T18:29:46Z",
+      "loadavg": [
+        "12.21",
+        "8.18",
+        "6.89",
+        "11/4620"
+      ]
+    },
+    {
+      "utc": "2026-12-12T18:29:47Z",
+      "loadavg": [
+        "12.21",
+        "8.18",
+        "6.89",
+        "9/4545"
+      ]
+    },
+    {
+      "utc": "2026-12-12T18:29:47Z",
+      "loadavg": [
+        "12.21",
+        "8.18",
+        "6.89",
+        "12/4551"
+      ]
+    },
+    {
+      "utc": "2026-12-12T18:29:48Z",
+      "loadavg": [
+        "12.21",
+        "8.18",
+        "6.89",
+        "10/4550"
+      ]
+    },
+    {
+      "utc": "2026-12-12T18:29:49Z",
+      "loadavg": [
+        "12.21",
+        "8.18",
+        "6.89",
+        "9/4542"
+      ]
+    },
+    {
+      "utc": "2026-12-12T18:29:50Z",
+      "loadavg": [
+        "11.95",
+        "8.19",
+        "6.91",
+        "11/4531"
+      ]
+    },
+    {
+      "utc": "2026-12-12T18:29:51Z",
+      "loadavg": [
+        "11.95",
+        "8.19",
+        "6.91",
+        "10/4531"
+      ]
+    },
+    {
+      "utc": "2026-12-12T18:29:51Z",
+      "loadavg": [
+        "11.95",
+        "8.19",
+        "6.91",
+        "9/4494"
+      ]
+    },
+    {
+      "utc": "2026-12-12T18:29:52Z",
+      "loadavg": [
+        "11.95",
+        "8.19",
+        "6.91",
+        "9/4489"
+      ]
+    }
+  ]
+}
