@@ -1,0 +1,33 @@
+fn main() -> unit needs { native, stdin, stdout } {
+    let size = test_read();
+    let doc = 200000;
+    let count = test_ok(json_parse(doc, 8192, 2, 4097, size));
+    test_equal(test_ok(json_bool(doc, 2)), 0);
+    test_equal(test_ok(json_bool(doc, 3)), 1);
+    test_equal(test_err(json_bool(doc, 1)), 14);
+    test_equal(test_err(json_uint(doc, 0)), 13);
+    test_equal(test_err(json_uint(doc, 2)), 14);
+    test_equal(test_err(json_scaled(doc, 4, 20, 2)), 1);
+    test_equal(test_err(json_scaled(doc, 4, 2, 512)), 1);
+    test_equal(test_err(json_scaled(doc, 4, 2, doc)), 1);
+    test_equal(test_err(json_scaled(doc, 4, 2, 4194304)), 1);
+    for i in range(wrap_sub(count, 3)) {
+        let id = wrap_add(i, 4);
+        match json_uint(doc, id) {
+            ok(n) { print(0); print(n) }
+            err(code) { print(code); print(0) }
+        };
+        for j in range(3) {
+            let scale = if j == 2 { 19 } else { j * 2 };
+            let reset = put_cell(2, 4321);
+            match json_scaled(doc, id, scale, 2) {
+                ok(negative) { print(negative); print(cell(2)) }
+                err(code) {
+                    test_equal(cell(2), 4321);
+                    print(code);
+                    print(0)
+                }
+            }
+        }
+    }
+}

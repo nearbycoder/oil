@@ -1,0 +1,108 @@
+fn json_bool(doc: u64, id: u64) -> result needs { native } {
+    let kind = json_kind(doc, id);
+    if kind == 0 { err(13) } else {
+        if kind == 2 || kind == 3 { ok(wrap_sub(kind, 2) & 1) } else { err(14) }
+    }
+}
+
+// A larger exponent cannot be canceled by the entire input plus 19
+// decimal places. Saturating here avoids overflow on arbitrary exponents.
+fn json_exponent(e: u64, end: u64) -> u64 needs { native } {
+    if e == end { 67108864 } else {
+        let after = wrap_add(e, 1);
+        let sign = packed_get(after);
+        let first = if sign == 43 || sign == 45 { wrap_add(after, 1) } else { after };
+        let magnitude = fold i in range(wrap_sub(end, first)) with n = 0 {
+            let digit = wrap_sub(packed_get(wrap_add(first, i)), 48);
+            let next = wrap_add(wrap_mul(n, 10), digit);
+            if next > 33554464 { 33554464 } else { next }
+        };
+        if sign == 45 { wrap_sub(67108864, magnitude) } else { wrap_add(67108864, magnitude) }
+    }
+}
+
+// Ignore the point when numbering digits. Return the one-based positions
+// of the first and last nonzero digits, or zero for an all-zero mantissa.
+fn json_significant(start: u64, point: u64, end: u64) -> u64 needs { native } {
+    fold i in range(wrap_sub(end, start)) with state = 0 {
+        let p = wrap_add(start, i);
+        if p == point || packed_get(p) == 48 { state } else {
+            let digit = if p > point { i } else { wrap_add(i, 1) };
+            let first = if state == 0 { digit } else { state / 67108864 };
+            wrap_add(wrap_mul(first, 67108864), digit)
+        }
+    }
+}
+
+fn json_decimal_digit(start: u64, point: u64, end: u64, index: u64) -> u64 needs { native } {
+    let p = wrap_add(start, index);
+    let at = if p >= point { wrap_add(p, 1) } else { p };
+    if at >= end { 0 } else { wrap_sub(packed_get(at), 48) }
+}
+
+fn json_number_result(n: u64, negative: bool, store: bool, out: u64) -> result needs { native } {
+    if store {
+        let saved = put_cell(out, n);
+        if negative { ok(1) } else { ok(0) }
+    } else {
+        if negative && n != 0 { err(19) } else {
+            if n > 9223372036854775807 { err(18) } else { ok(n & 9223372036854775807) }
+        }
+    }
+}
+
+// A prefix of at most 19 digits fits u64. Check the final step separately
+// so no intermediate has to fit the 63-bit payload of a result.
+fn json_magnitude(start: u64, point: u64, end: u64, first: u64, length: u64, negative: bool, store: bool, out: u64) -> result needs { native } {
+    if length > 20 { err(18) } else {
+        let prefix = fold i in range(wrap_sub(length, 1)) with n = 0 {
+            let d = json_decimal_digit(start, point, end, wrap_add(first, i));
+            wrap_add(wrap_mul(n, 10), d)
+        };
+        let last = json_decimal_digit(start, point, end, wrap_sub(wrap_add(first, length), 1));
+        if prefix > 1844674407370955161 || (prefix == 1844674407370955161 && last > 5) {
+            err(18)
+        } else {
+            json_number_result(wrap_add(wrap_mul(prefix, 10), last), negative, store, out)
+        }
+    }
+}
+
+fn json_convert(doc: u64, id: u64, scale: u64, store: bool, out: u64) -> result needs { native } {
+    let kind = json_kind(doc, id);
+    if kind == 0 { err(13) } else {
+        if kind != 4 { err(14) } else {
+            if scale > 19 || (store && (out > 4194303 || !json_free(doc, wrap_mul(out, 8), 8))) {
+                err(1)
+            } else {
+                let token = json_token(doc, id);
+                let p = json_get(token, 1);
+                let end = json_get(token, 2);
+                let negative = packed_get(p) == 45;
+                let start = if negative { wrap_add(p, 1) } else { p };
+                let e = packed_find2(start, wrap_sub(end, start), 17765);
+                let point = packed_find(start, wrap_sub(e, start), 46);
+                let span = json_significant(start, point, e);
+                if span == 0 { json_number_result(0, negative, store, out) } else {
+                    // Bias the decimal point so even the largest negative
+                    // exponent has an unsigned representation.
+                    let cut = wrap_add(json_exponent(e, end), wrap_add(wrap_sub(point, start), scale));
+                    let last = wrap_add(67108864, span % 67108864);
+                    if cut < last { err(17) } else {
+                        let first = wrap_sub(span / 67108864, 1);
+                        let length = wrap_sub(wrap_sub(cut, 67108864), first);
+                        json_magnitude(start, point, e, first, length, negative, store, out)
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn json_uint(doc: u64, id: u64) -> result needs { native } {
+    json_convert(doc, id, 0, false, 0)
+}
+
+fn json_scaled(doc: u64, id: u64, scale: u64, out: u64) -> result needs { native } {
+    json_convert(doc, id, scale, true, out)
+}

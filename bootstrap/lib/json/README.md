@@ -36,6 +36,9 @@ length. Errors unrelated to input position have offset zero.
 | 14 | Wrong JSON kind for this operation |
 | 15 | Missing name or out-of-range child index |
 | 16 | Ambiguous name |
+| 17 | Result has a nonzero fractional part at the requested scale |
+| 18 | Magnitude exceeds the destination range |
+| 19 | Negative nonzero value requested as unsigned |
 
 ## Decode strings
 
@@ -126,6 +129,26 @@ names one object member. With no arguments it prints the complete root value.
 It accepts up to 1 MiB, 65,536 tokens and 256 nested containers. Invalid
 input, failed selection or I/O errors produce a diagnostic and exit 2.
 
+## Read exact scalar values
+
+Add [values.oil](values.oil) after the parser. Navigation is optional.
+
+* `json_bool(doc, id)` returns `ok(0)` for false or `ok(1)` for true.
+* `json_uint(doc, id)` accepts an exact integer in 0..9223372036854775807,
+  the available payload of a bootstrap result. Negative zero becomes zero.
+* `json_scaled(doc, id, scale, out)` multiplies the value by 10 to the
+  power `scale` (0..19). It stores the exact unsigned magnitude, up to
+  18446744073709551615, in the single **cell** at index `out`. It returns
+  `ok(1)` for a minus sign, including negative zero, or `ok(0)` otherwise.
+  The cell must be disjoint from the document and input. Errors leave it
+  unchanged. At scale 2, `-91.20` gives sign 1 and magnitude 9120.
+
+Both number readers handle exponent notation and trailing zeroes. Neither
+rounds or uses binary floating point. An inexact conversion takes precedence
+over overflow. The unsigned reader checks the full magnitude range before
+the sign, then checks the 63-bit payload bound. Original token spans remain
+available for larger values and applications requiring other rounding rules.
+
 ## Verification
 
 Run `bootstrap/lib/json/verify.sh` from the repository root with Python 3
@@ -138,3 +161,5 @@ Parser tests cover the exact token and depth budgets, grammar errors,
 reusing a document, workspace edges and input larger than a read page.
 Navigation checks include nested iteration, escaped and ambiguous names,
 NUL keys, selection diagnostics and a full 1 MiB document.
+Number checks compare exact integer and fixed-scale conversions with
+Python Decimal and cover full-width boundaries and 4096-digit exponents.

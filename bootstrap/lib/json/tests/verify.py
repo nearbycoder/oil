@@ -114,7 +114,51 @@ def navigation():
         run(cmd + ["x" * 4097], b"{}", b"", 2, b"JSON selection or I/O error 1\n")
 
 
+def values():
+    import decimal
+    import random
+
+    samples = ["0", "-0", "-0.0e-109", "17.00", "-91.20", "0.001", "9.11E+2",
+               "9223372036854775807", "9223372036854775808", "18446744073709551615",
+               "-18446744073709551615", "18446744073709551616", "1.8446744073709551615",
+               "184467440737095516150e-1", "1.000000000000000000001", "0.00001e+5",
+               "100000000000000000000", "33.333e100", "32e-100", "1002300e-2"]
+    rng = random.Random(9175)
+    for _ in range(512):
+        a = rng.randrange(10 ** rng.randrange(1, 21))
+        b = rng.randrange(10 ** rng.randrange(1, 9))
+        exp = rng.randrange(-32, 32)
+        samples.append(f"{rng.choice(['', '-'])}{a}.{b}e{exp:+d}")
+    expected = []
+    with decimal.localcontext() as ctx:
+        ctx.prec = 256
+        for name in samples:
+            d = decimal.Decimal(name)
+            for scale in (None, 0, 2, 19):
+                v = d.scaleb(scale or 0)
+                if v != int(v):
+                    expected.extend([17, 0])
+                elif abs(v) > 2**64 - 1:
+                    expected.extend([18, 0])
+                elif scale is not None:
+                    expected.extend([int(v.is_signed()), abs(int(v))])
+                elif v < 0:
+                    expected.extend([19, 0])
+                elif v > 2**63 - 1:
+                    expected.extend([18, 0])
+                else:
+                    expected.extend([0, int(v)])
+    for mantissa, result in (("1e", [18, 0] * 4), ("1e-", [17, 0] * 4),
+                             ("-0e", [0, 0] + [1, 0] * 3)):
+        samples.append(mantissa + "9" * 4096)
+        expected.extend(result)
+    data = ("[false,true," + ",".join(samples) + "]").encode()
+    for cmd in builds("tests/values", "strings", "parse", "values", "tests/io"):
+        run(cmd, data, "".join(f"{n}\n" for n in expected).encode())
+
+
 strings()
 parser()
 navigation()
+values()
 print("JSON checks passed")
