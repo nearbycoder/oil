@@ -24,3 +24,7 @@ fn ovec_push(t: u64, h: u64, value: u64) -> result needs { native }
 fn ovec_pop(t: u64, h: u64) -> result needs { native }
 fn ovec_reserve(t: u64, h: u64, capacity: u64) -> result needs { native }
 fn ovec_resize(t: u64, h: u64, length: u64, fill: u64) -> result needs { native }
+fn own_scope_new(t: u64) -> result needs { native }
+fn own_scope_borrow(t: u64, scope: u64, h: u64) -> result needs { native }
+fn own_scope_borrow_mut(t: u64, scope: u64, h: u64) -> result needs { native }
+fn own_scope_finish(t: u64, scope: u64, outcome: result) -> result needs { native }

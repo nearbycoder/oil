@@ -2,6 +2,7 @@
 // Owner slot: ID, kind (0 or field width), data cell, capacity, length,
 // shared loan count (1024 denotes an exclusive loan).
 // Loan slot: ID, kind (65 shared, 66 exclusive), owner ID, three unused.
+// Scope slot: ID, kind 67, up to four loan IDs in acquisition order.
 // A zero ID frees a slot regardless of its remaining contents.
 //
 // Absolute cell positions. Callers check the enclosing span before use.
@@ -111,7 +112,8 @@ fn _own_lookup(t: u64, h: u64) -> result needs { native } {
         } else {
             let d = _own_desc(t, slot);
             let kind = _own_get(d, 1);
-            if cell(d) != h || (kind != 65 && kind != 66 && !_own_record(t, d)) {
+            let metadata = kind >= 65 && kind <= 67;
+            if cell(d) != h || (!metadata && !_own_record(t, d)) {
                 err(4)
             } else { ok(d & 4194303) }
         }

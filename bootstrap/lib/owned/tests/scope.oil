@@ -1,0 +1,139 @@
+// A failed try leaves copy_body, including when the second borrow fails.
+// The wrapper always receives a result to pass through cleanup.
+fn copy_body(t: u64, scope: u64, src: u64, dst: u64, i: u64) -> result needs { native } {
+    let reader = try own_scope_borrow(t, scope, src);
+    let writer = try own_scope_borrow_mut(t, scope, dst);
+    let value = try own_get(t, reader, i);
+    own_set(t, writer, 0, value)
+}
+
+fn copy_word(t: u64, src: u64, dst: u64, i: u64) -> result needs { native } {
+    let scope = try own_scope_new(t);
+    own_scope_finish(t, scope, copy_body(t, scope, src, dst, i))
+}
+
+fn test_copy() -> unit needs { native } {
+    // Exactly enough descriptors and payload for one copy at a time.
+    let t = take(own_new(0, 36, 5));
+    let src = take(own_alloc(t, 1));
+    let old = take(own_alloc(t, 1));
+    let dst = take(own_move(t, old));
+    reject(copy_word(t, src, old, 0), 4);
+    reject(copy_word(t, src, src, 0), 6);
+    expect(own_set(t, src, 0, 42), 42);
+    reject(copy_word(t, src, dst, 1), 5);
+    expect(own_get(t, dst, 0), 0);
+    expect(copy_word(t, src, dst, 0), 42);
+    expect(own_get(t, dst, 0), 42);
+    expect(own_release(t, src), 0);
+    expect(own_release(t, dst), 0);
+    expect(own_reset(t), 0);
+
+    // The first loan fits, the second runs out of descriptors.
+    let small = take(own_new(40, 30, 4));
+    let a = take(own_alloc(small, 1));
+    let b = take(own_alloc(small, 1));
+    reject(copy_word(small, a, b, 0), 3);
+    expect(own_reset(small), 0)
+}
+
+fn test_full_scope() -> unit needs { native } {
+    let t = take(own_new(100, 61, 9));
+    let scope = take(own_scope_new(t));
+    reject(own_reset(t), 6);
+    let h = take(own_alloc(t, 1));
+    let v = take(ovec_new(t, 8, 8));
+    let spare = take(own_alloc(t, 1));
+    let a = take(own_scope_borrow(t, scope, h));
+    let b = take(own_scope_borrow(t, scope, h));
+    let c = take(own_scope_borrow(t, scope, h));
+    let w = take(own_scope_borrow_mut(t, scope, v));
+    reject(own_set(t, a, 0, 7), 6);
+    reject(ovec_len(t, v), 6);
+    expect(ovec_push(t, w, 9), 1);
+    // A descriptor is still free. Overflow must not lock spare.
+    reject(own_scope_borrow_mut(t, scope, spare), 3);
+    let outside = take(own_borrow_mut(t, spare));
+    reject(own_scope_new(t), 3);
+    reject(own_scope_finish(t, scope, err(125)), 125);
+    reject(own_end(t, a), 4);
+    reject(own_end(t, b), 4);
+    reject(own_end(t, c), 4);
+    reject(ovec_len(t, w), 4);
+    expect(ovec_at(t, v, 0), 9);
+    expect(own_set(t, h, 0, 7), 7);
+    expect(own_set(t, outside, 0, 23), 23);
+    expect(own_end(t, outside), 0);
+    expect(own_reset(t), 0)
+}
+
+// The middle loan is ended early. Reuse its slot for a new loan on a
+// replacement owner. Both neighbors must still end, even on cleanup error.
+fn test_stale_member() -> unit needs { native } {
+    let t = take(own_new(200, 42, 6));
+    let h = take(own_alloc(t, 1));
+    let old = take(own_alloc(t, 1));
+    let scope = take(own_scope_new(t));
+    let a = take(own_scope_borrow(t, scope, h));
+    let b = take(own_scope_borrow_mut(t, scope, old));
+    let c = take(own_scope_borrow(t, scope, h));
+    expect(own_end(t, b), 0);
+    expect(own_release(t, old), 0);
+    let fresh = take(own_alloc(t, 1));
+    let keep = take(own_borrow_mut(t, fresh));
+    reject(own_scope_finish(t, scope, err(125)), 4);
+    reject(own_scope_finish(t, scope, ok(1)), 4);
+    reject(own_end(t, a), 4);
+    reject(own_end(t, c), 4);
+    expect(own_release(t, h), 0);
+    reject(own_release(t, fresh), 6);
+    expect(own_set(t, keep, 0, 91), 91);
+    expect(own_end(t, keep), 0);
+    expect(own_reset(t), 0)
+}
+
+fn test_identity() -> unit needs { native } {
+    let t = take(own_new(300, 35, 5));
+    let u = take(own_new(340, 35, 5));
+    reject(own_scope_new(0), 2);
+    let s = take(own_scope_new(t));
+    let foreign = take(own_scope_new(u));
+    let h = take(own_alloc(t, 1));
+    let outer = take(own_scope_borrow(t, s, h));
+    reject(own_scope_borrow(t, foreign, h), 4);
+    reject(own_scope_finish(u, s, ok(0)), 4);
+    reject(own_scope_finish(0, s, err(5)), 2);
+    reject(own_scope_finish(t, h, ok(0)), 4);
+    reject(own_scope_finish(t, outer, ok(0)), 4);
+    reject(own_scope_borrow(t, h, h), 4);
+    reject(own_end(t, s), 4);
+    reject(own_release(t, s), 4);
+    reject(own_move(t, s), 4);
+    reject(own_borrow(t, s), 4);
+    reject(own_set(t, s, 0, 0), 4);
+    reject(ovec_push(t, s, 1), 4);
+    expect(own_scope_finish(u, foreign, ok(7)), 7);
+
+    let inner = take(own_scope_new(t));
+    let second = take(own_scope_borrow(t, inner, h));
+    expect(own_scope_finish(t, inner, ok(1)), 1);
+    reject(own_end(t, second), 4);
+    expect(own_get(t, outer, 0), 0);
+    reject(own_release(t, h), 6);
+    let next = take(own_scope_new(t));
+    let current = take(own_scope_borrow(t, next, h));
+    reject(own_scope_borrow(t, inner, h), 4);
+    reject(own_scope_finish(t, inner, err(5)), 4);
+    expect(own_scope_finish(t, s, ok(0)), 0);
+    expect(own_get(t, current, 0), 0);
+    expect(own_scope_finish(t, next, ok(2)), 2);
+    expect(own_release(t, h), 0);
+    expect(own_reset(t), 0)
+}
+
+fn main() -> unit needs { native } {
+    test_copy();
+    test_full_scope();
+    test_stale_member();
+    test_identity()
+}

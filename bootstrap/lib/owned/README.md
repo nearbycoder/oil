@@ -8,6 +8,7 @@ also invalidates its copies.
 
 [table.oil](table.oil), [owner.oil](owner.oil) and [vector.oil](vector.oil)
 compile together with the [freestanding Linux seeds](../../README.md).
+Add [scope.oil](scope.oil) for cleanup of up to four loans per scope.
 They use only the caller's workspace. The existing
 [collections](../collections/) API is unchanged. To get lifetime checks,
 create a new table and use `ovec_*` throughout. Handles from the two
@@ -38,8 +39,8 @@ allow up to 1,073,741,822 lines before generation exhaustion.
 
 ## Plan the table
 
-1. Count the owners **and concurrent loans** you will need. Each takes one
-   descriptor. The limit is 1,023 slots per table.
+1. Count the owners, concurrent loans and open scopes you will need. Each
+   takes one descriptor. The limit is 1,023 slots per table.
 2. Add the needed payload words. `ovec_cells(capacity, bits)` returns
    `ceil(capacity × bits / 64)` words. A raw allocation uses one word per
    value. Allow for growth and fragmentation.
@@ -82,9 +83,9 @@ numbers can impersonate a live handle.
 
 A loan covers one whole allocation. Shared loans block all writes to it.
 Only owners may lend. An owner with any loan cannot move, release or reserve.
-Any outstanding loan blocks reset of the entire table. A failed access or
-allocation leaves the state unchanged. Earlier successful writes persist
-if a later operation fails.
+Any outstanding loan or open scope blocks reset of the entire table. A
+failed access or allocation leaves the state unchanged. Earlier successful
+writes persist if a later operation fails.
 
 ### End a loan on success and failure
 
@@ -116,6 +117,52 @@ Cleanup is explicit. A failing `try` in `update` between acquisition and
 return cooperative cancellation as an error from the inner operation.
 Process exit and traps can bypass cleanup.
 
+### End several loans together
+
+Build with `table.oil owner.oil scope.oil` and add `vector.oil` for packed
+vectors. Open a scope in the wrapper and acquire all its loans inside the
+operation. The scope records each successful borrow before returning its
+handle. If a later borrow fails, the wrapper still ends the earlier loans.
+
+```oil
+fn copy_body(t: u64, scope: u64, src: u64, dst: u64, i: u64) -> result needs { native } {
+    let reader = try own_scope_borrow(t, scope, src);
+    let writer = try own_scope_borrow_mut(t, scope, dst);
+    let value = try own_get(t, reader, i);
+    own_set(t, writer, 0, value)
+}
+
+fn copy_word(t: u64, src: u64, dst: u64, i: u64) -> result needs { native } {
+    let scope = try own_scope_new(t);
+    own_scope_finish(t, scope, copy_body(t, scope, src, dst, i))
+}
+```
+
+Two one-word owners, two loans and one scope fit in `own_new(0, 36, 5)`.
+Passing the same owner twice returns error 6 on the second borrow. An
+out-of-range read returns error 5 after both borrows. Either way, the
+owners are available again when `copy_word` returns.
+
+| Call | Success |
+| --- | --- |
+| `own_scope_new(t)` | Empty scope in one descriptor, with no payload words |
+| `own_scope_borrow(t, scope, owner)` | New shared loan registered in this scope |
+| `own_scope_borrow_mut(t, scope, owner)` | New exclusive loan registered in this scope |
+| `own_scope_finish(t, scope, outcome)` | Ends the registered loans, consumes the scope and returns the supplied result |
+
+A scope holds four full loan IDs. A fifth borrow fails with error 3 before
+locking the owner. Ordinary loans and other scopes remain independent.
+Finish even an empty scope. A stale, foreign or wrong-kind scope fails with
+error 4 before cleanup. A valid scope tries every registered loan in reverse
+order and returns the first cleanup error in preference to the operation's
+result. It consumes the scope even on cleanup error. Calling `own_end`
+separately leaves a stale entry, so finish reports error 4 and skips any
+replacement loan in that slot. Successful writes persist.
+
+As with `own_finish`, cleanup is explicit at runtime. Keep `try`, including
+the first borrow, inside the operation after opening a scope. A return or
+loop transfer that skips `own_scope_finish` leaves the scope live.
+
 ## Use packed vectors
 
 `ovec_new(t, capacity, bits)` returns an owner of an empty vector with a
@@ -144,9 +191,10 @@ old data.
 
 The 63-bit ID holds the table base (22 bits), slot (10 bits) and
 generation (31 bits). The table uses slot zero and generation one.
-Every new allocation, loan and move spends one generation. At 2,147,483,647
-issuance stops permanently. Existing access, loan cleanup, release and
-reset continue to work. Reuse live vectors in long-running loops.
+Every new allocation, loan, scope and move spends one generation. At
+2,147,483,647 issuance stops permanently. Existing access, loan and scope
+cleanup, release and reset continue to work. Reuse live vectors in
+long-running loops.
 
 With one slot and the entire workspace, a vector holds at most 4,194,294
 64-bit values or 268,434,816 single bits. Allocation and growth search
@@ -154,16 +202,17 @@ for the first contiguous fit, skipping all other owners' full reservations.
 No compaction runs. With s slots, a search costs O(s²) in the worst case.
 Raw allocation also clears each reserved word. Relocation copies the live
 words. Resize initializes each added element. Borrow and reset scan O(s)
-slots. Lookup, push, pop, move, release and ending a loan take O(1).
+slots. Opening a scope also scans O(s) slots. Lookup, push, pop, move,
+release, ending a loan and finishing a scope take O(1).
 
 | Error | Meaning |
 | --- | --- |
 | 1 | Invalid layout, width or size. Capacity requests must be in 1..2²² for raw words or 1..2²⁸ for vector elements. Planners also reject results larger than the workspace |
 | 2 | Invalid table or header |
-| 3 | No descriptor, insufficient contiguous space, or length beyond capacity |
+| 3 | No descriptor, insufficient contiguous space, length beyond capacity or full scope |
 | 4 | Foreign, stale, wrong-kind or inconsistent handle |
 | 5 | Invalid index, empty pop, oversized field or value too wide for a result |
-| 6 | Outstanding loan or incompatible access |
+| 6 | Outstanding loan, open scope blocking reset or incompatible access |
 | 7 | Generation limit reached |
 | 8 | First control cell already occupied |
 
@@ -174,7 +223,8 @@ and runs the host tests. Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64
 to the emulator executable to run the guest suite and compare binaries from
 both compiler seeds byte for byte.
 
-The suite covers [loan cleanup](tests/finish.oil), [misuse](tests/misuse.oil),
+The suite covers [loan cleanup](tests/finish.oil),
+[scoped acquisition and cleanup](tests/scope.oil), [misuse](tests/misuse.oil),
 [workspace limits](tests/limits.oil),
 [16,384 allocation and loan operations](tests/owner_model.oil),
 [7,168 packed vector operations](tests/vector_model.oil), the binary stream

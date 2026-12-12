@@ -46,6 +46,10 @@ verify_program owner_model tests/model_helpers.oil tests/owner_model.oil
 verify_program vector_model tests/model_helpers.oil tests/vector_model.oil
 verify_program unique examples/unique.oil
 
+# Existing bundles above still build without the optional scope helpers.
+sources+=(scope.oil)
+verify_program scope tests/check.oil tests/scope.oil
+
 # Check public signatures, capability declarations and argument types.
 sed -nE '/^fn [a-z]/ { s/ \{[^{]*$//; p; }' "${sources[@]}" >"$d/api.txt"
 diff -u api.txt "$d/api.txt"
@@ -74,9 +78,15 @@ reject_call() {
 reject_call stdout 'own_new(0,100,3)' 'missing effect'
 reject_call stdout 'own_borrow_mut(0,0)' 'missing effect'
 reject_call stdout 'own_finish(0,0,ok(1))' 'missing effect'
+reject_call stdout 'own_scope_new(0)' 'missing effect'
+reject_call stdout 'own_scope_borrow(0,0,0)' 'missing effect'
+reject_call stdout 'own_scope_borrow_mut(0,0,0)' 'missing effect'
+reject_call stdout 'own_scope_finish(0,0,ok(1))' 'missing effect'
 reject_call stdout 'ovec_at(0,0,0)' 'missing effect'
 reject_call native 'own_alloc(own_new(0,100,3),1)' 'invalid arguments'
 reject_call native 'ovec_push(0,0,false)' 'invalid arguments'
 reject_call native 'own_end(0)' 'invalid arguments'
 reject_call native 'own_finish(0,0,1)' 'invalid arguments'
+reject_call native 'own_scope_borrow(0,own_scope_new(0),0)' 'invalid arguments'
+reject_call native 'own_scope_finish(0,0,1)' 'invalid arguments'
 echo 'Verified public signatures, effects and argument checks'

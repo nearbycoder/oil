@@ -1,0 +1,61 @@
+// Reserve a descriptor, with no payload, for four full loan IDs. Publish
+// only after clearing the previous occupant's fields. Like a loan, a live
+// scope blocks reset and cannot be used as an owner.
+fn own_scope_new(t: u64) -> result needs { native } {
+    if !_own_valid(t) { err(2) } else {
+        let slot = try _own_free(t);
+        let id = try _own_issue(t, slot);
+        let d = _own_desc(t, slot);
+        _own_put(d, 1, 67);
+        for i in range(4) { _own_put(d, i + 2, 0) };
+        _own_put(d, 0, id);
+        ok(id)
+    }
+}
+
+fn _own_scope(t: u64, scope: u64) -> result needs { native } {
+    let d = try _own_lookup(t, scope);
+    if _own_get(d, 1) == 67 { ok(d) } else { err(4) }
+}
+
+// Check for room before acquiring. No fallible step separates a successful
+// borrow from its registration, even on the last available generation.
+fn _own_scope_lend(t: u64, scope: u64, h: u64, exclusive: bool) -> result needs { native } {
+    let d = try _own_scope(t, scope);
+    let at = fold i in range(4) with free = 0 {
+        if free == 0 && _own_get(d, i + 2) == 0 { i + 2 } else { free }
+    };
+    if at == 0 { err(3) } else {
+        let loan = try _own_lend(t, h, exclusive);
+        _own_put(d, at, loan);
+        ok(loan)
+    }
+}
+
+fn own_scope_borrow(t: u64, scope: u64, h: u64) -> result needs { native } {
+    _own_scope_lend(t, scope, h, false)
+}
+
+fn own_scope_borrow_mut(t: u64, scope: u64, h: u64) -> result needs { native } {
+    _own_scope_lend(t, scope, h, true)
+}
+
+// End in reverse order. An independently ended loan can have a replacement
+// in the same slot. own_end checks the exact ID, and a failure must not
+// strand the other loans. Consume the scope before returning any error.
+fn own_scope_finish(t: u64, scope: u64, outcome: result) -> result needs { native } {
+    let d = try _own_scope(t, scope);
+    let cleanup = fold i in range(4) with first = ok(0) {
+        let loan = _own_get(d, 5 - i);
+        if loan == 0 { first } else {
+            let ended = own_end(t, loan);
+            match first {
+                ok(n) { ended }
+                err(e) { err(e) }
+            }
+        }
+    };
+    _own_put(d, 0, 0);
+    let ended_all = try cleanup;
+    outcome
+}
