@@ -4,8 +4,10 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <stdint.h>
 #include <spawn.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,9 +19,23 @@
 // Exercise both kinds of filesystem on the same fixture. Use DT_REG only
 // for the flat regular-file fixture that checks the number of lookups.
 static int test_kind = -1;
-static size_t lookups;
+static _Atomic size_t lookups;
+
+// Rendezvous at the first marked directory read on each thread. This
+// checks actual concurrent traversal even on a single CPU, without sleeps
+// or relying on the number of threads created by the runtime.
+static pthread_barrier_t reads;
+static unsigned expected;
+static atomic_uint arrivals;
 
 static ssize_t test_getdents64(int fd, void *buffer, size_t n) {
+    static _Thread_local o_bool joined;
+    if (expected && !joined && !faccessat(fd, ".rendezvous", F_OK, 0)) {
+        joined = 1;
+        assert(atomic_fetch_add(&arrivals, 1) < expected);
+        int status = pthread_barrier_wait(&reads);
+        assert(!status || status == PTHREAD_BARRIER_SERIAL_THREAD);
+    }
     ssize_t bytes = getdents64(fd, buffer, n);
     if (bytes > 0 && test_kind >= 0) {
         for (size_t pos = 0; pos < (size_t)bytes;) {
@@ -90,6 +106,7 @@ static void test_abi(void) {
     assert(!o_fd_pattern((o_bytes){pattern, 3}));
     assert(!o_fd_input((o_bytes){root, 3}));
     assert(!o_fd_option(O_BYTES("extension"), (o_bytes){ext, 2}));
+    assert(!o_fd_option(O_BYTES("threads"), O_BYTES("8")));
     assert(!o_fd_option(O_BYTES("quiet"), O_BYTES("")));
     pattern[0] = root[0] = ext[0] = 'z';
     assert(!o_fd_finish());
@@ -113,6 +130,10 @@ int main(int argc, char **argv) {
         return 0;
     }
     int i = 1;
+    if (i < argc && !strncmp(argv[i], "--test-workers=", 15)) {
+        expected = atoi(argv[i++] + 15);
+        assert(expected && !pthread_barrier_init(&reads, NULL, expected));
+    }
     if (i < argc && !strcmp(argv[i], "--test-unknown")) {
         test_kind = DT_UNKNOWN;
         ++i;
@@ -132,6 +153,10 @@ int main(int argc, char **argv) {
     for (; i < argc; i++)
         o_fd_input(view(argv[i]));
     int result = o_fd_finish();
+    if (expected) {
+        assert(arrivals == expected);
+        assert(!pthread_barrier_destroy(&reads));
+    }
     if (test_kind >= 0)
         fprintf(stderr, "lookups=%zu\n", lookups);
     return result;

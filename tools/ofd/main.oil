@@ -46,7 +46,8 @@ fn help() -> Cli needs { stdout } {
     print("      --no-ignore-parent, --no-require-git, --one-file-system");
     print("  -L, --follow            Follow symbolic links");
     print("  -C, --base-directory DIR, --search-path DIR");
-    print("  -j, --threads 1         Use the single-threaded search engine");
+    print("  -j, --threads N         Search directories with up to 8 workers (default 1)");
+    print("                          Commands always use one worker");
     print("  -a, --absolute-path     Print absolute paths");
     print("  -l, --list-details      List permissions, ownership, sizes, timestamps and links");
     print("  -x, --exec CMD [ARG]... Run a fixed program for each match, without a shell");

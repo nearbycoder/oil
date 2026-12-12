@@ -48,6 +48,7 @@ class Cli(unittest.TestCase):
         for flag in ["-h", "--help"]:
             run = subprocess.run([self.exe, flag], capture_output=True, check=True, timeout=5)
             self.assertIn(b"Usage: ofd", run.stdout)
+            self.assertIn(b"-j, --threads N", run.stdout)
             self.assertIn(b"-x, --exec CMD", run.stdout)
             self.assertIn(b"-X, --exec-batch CMD", run.stdout)
             self.assertIn(b"Quote ';'", run.stdout)
@@ -244,6 +245,9 @@ class Discovery(unittest.TestCase):
             for args in (
                 [], ["-"], ["--", "-dash"], ["", "src", "other"], ["-HItf", "-ers", "", "."],
                 ["-j1", "-HItf", "-ers", "", "."], ["-H0tf", "-ers"],
+                ["-j2", "-H0tf", "-ers"], ["-j", "8", "-L", "-t", "f", "rs"],
+                ["--threads=8", "-q", "main"], ["--threads", "2", "-q", "absent"],
+                ["-j8", "-1", "main"], ["-j2", "-l", "main"],
                 ["--strip-cwd-prefix", "-0", "-e", "rs"], ["-cnever", "--path-separator=::"],
                 ["-calways", "--hyperlink", "-HI0tf"], ["--color=always", "README"],
                 ["--format={/}={}", "-HI0tf"], ["--format", "{/.}", "main"],

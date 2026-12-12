@@ -5,9 +5,14 @@
 #define PCRE2_CODE_UNIT_WIDTH 8
 #include <pcre2.h>
 #include <grp.h>
+#include <pthread.h>
 #include <pwd.h>
+#include <stdatomic.h>
 #include <strings.h>
 #include <time.h>
+
+enum { OFD_MAX_WORKERS = 8 };
+typedef struct ofd_pool ofd_pool;
 
 typedef struct {
     char **items;
@@ -32,6 +37,8 @@ typedef struct {
     size_t count, capacity;
     const char *display;
     size_t prefix, relative;
+    ofd_pool *pool;
+    unsigned readers;
 } ofd_scan;
 
 typedef enum { OFD_AUTO, OFD_ALWAYS, OFD_NEVER } ofd_when;
@@ -52,11 +59,13 @@ typedef enum {
     OFD_IGNORE, OFD_FD_IGNORE, OFD_EXCLUDE
 } ofd_source;
 
-typedef struct {
+typedef struct ofd_rule {
     pcre2_code *glob;
     ofd_source source;
     size_t prefix;
     o_bool directory, include;
+    struct ofd_rule *previous;
+    atomic_uint refs;
 } ofd_rule;
 
 typedef struct {
@@ -67,7 +76,7 @@ typedef struct {
 
 typedef struct {
     o_bool git;
-    size_t start;
+    ofd_rule *start, *rules;
 } ofd_repo;
 
 typedef struct ofd_detail ofd_detail;
@@ -82,8 +91,7 @@ static struct {
     ofd_palette *palette;
     o_bool nul, strip_set, hyperlink_set;
     ofd_strings excludes, custom, markers;
-    ofd_rule *rules;
-    size_t nrules, rule_cap;
+    unsigned workers;
     o_bool unrestricted, no_ignore, no_vcs, no_parent, no_require_git;
     char *base;
     o_bool glob, follow, same_fs, sized, stat_filter;
@@ -95,10 +103,11 @@ static struct {
     o_bool positional, search_path, implicit, pattern, absolute, full_path, hidden, prune;
     o_bool fixed, exact, quiet, errors, min_set, max_set, exact_set, limit_set;
     int casing; // 0 smart, 1 sensitive, -1 insensitive
-    o_num min_depth, max_depth, limit, found, status;
+    o_num min_depth, max_depth, limit, found;
+    _Atomic o_num status;
+    atomic_bool stopped;
     pcre2_code **regex;
     ofd_extension *extension_filters;
-    pcre2_match_data *match;
     ofd_result *results;
     ofd_buffer output;
     size_t count, used;
@@ -112,11 +121,20 @@ static struct {
     size_t queued_bytes, batch_budget;
 } ofd;
 
+// Compiled patterns are shared. Captures, including the span used for
+// --exact, belong to the thread making the match.
+static _Thread_local pcre2_match_data *ofd_match;
+
+static void ofd_init_match(void) {
+    ofd_match = pcre2_match_data_create(1, NULL);
+    if (!ofd_match)
+        o_fail("could not allocate match data");
+}
+
 static o_num ofd_error(o_num status, const char *message) {
-    if (!ofd.status) {
+    o_num expected = 0;
+    if (atomic_compare_exchange_strong(&ofd.status, &expected, status))
         fprintf(stderr, "ofd: %s\n", message);
-        ofd.status = status;
-    }
     return ofd.status;
 }
 
@@ -362,8 +380,10 @@ static o_num o_fd_option(o_bytes name, o_bytes value) {
         } else
             ofd.color = when;
     } else if (OFD_OPT("threads")) {
-        if (o_decimal_or(value, 0) != 1)
-            return ofd_error(2, "only --threads=1 is supported");
+        o_num n = o_decimal_or(value, 0);
+        if (!n)
+            return ofd_error(2, "expected a positive worker count");
+        ofd.workers = n < OFD_MAX_WORKERS ? (unsigned)n : OFD_MAX_WORKERS;
     } else if (OFD_OPT("exclude"))
         ofd_push(&ofd.excludes, ofd_copy(value));
     else if (OFD_OPT("ignore-file"))
@@ -548,7 +568,7 @@ malformed:
 }
 
 static o_bool ofd_matches(pcre2_code *code, const char *s) {
-    int rc = pcre2_match(code, (PCRE2_SPTR)s, strlen(s), 0, 0, ofd.match, NULL);
+    int rc = pcre2_match(code, (PCRE2_SPTR)s, strlen(s), 0, 0, ofd_match, NULL);
     if (rc < 0 && rc != PCRE2_ERROR_NOMATCH)
         ofd_error(1, "pattern matching failed");
     return rc >= 0;
@@ -650,9 +670,7 @@ static void ofd_prepare(void) {
         }
         ofd.patterns.n = kept;
     }
-    ofd.match = pcre2_match_data_create(1, NULL);
-    if (!ofd.match)
-        o_fail("could not allocate match data");
+    ofd_init_match();
     uint32_t utf = PCRE2_UTF | PCRE2_MATCH_INVALID_UTF;
     if (ofd.extensions.n)
         ofd_prepare_extensions(utf);
@@ -751,7 +769,7 @@ static o_bool ofd_matches_patterns(const char *s) {
         if (!ofd_matches(ofd.regex[i], s))
             return 0;
         if (ofd.exact) {
-            PCRE2_SIZE *span = pcre2_get_ovector_pointer(ofd.match);
+            PCRE2_SIZE *span = pcre2_get_ovector_pointer(ofd_match);
             if (span[0] || s[span[1]])
                 return 0;
         }
@@ -1049,9 +1067,11 @@ static void ofd_flush_bytes(void) {
 #include "details.h"
 #include "commands.h"
 
-static void ofd_record(const ofd_scan *scan, size_t start_name, const char *name, size_t bytes,
-                       o_bool directory) {
+static void ofd_record_one(const ofd_scan *scan, size_t start_name, const char *name, size_t bytes,
+                           o_bool directory) {
     ofd.found++;
+    if (ofd.quiet || ofd.found == ofd.limit)
+        ofd.stopped = 1;
     if (ofd.quiet)
         return;
     if (ofd.commands) {
@@ -1119,12 +1139,45 @@ static void ofd_record(const ofd_scan *scan, size_t start_name, const char *name
 }
 
 static o_bool ofd_done(void) {
-    return ofd.status || (ofd.quiet && ofd.found) || (ofd.limit && ofd.found >= ofd.limit);
+    return ofd.status || ofd.stopped;
+}
+
+// Reserve the result and write it under the same lock. A worker that
+// matched just as another reached the limit must not emit an extra row.
+static void ofd_record(const ofd_scan *scan, size_t start_name, const char *name, size_t bytes,
+                       o_bool directory) {
+    static pthread_mutex_t output = PTHREAD_MUTEX_INITIALIZER;
+    if (!scan->pool) {
+        ofd_record_one(scan, start_name, name, bytes, directory);
+        return;
+    }
+    pthread_mutex_lock(&output);
+    if (!ofd_done())
+        ofd_record_one(scan, start_name, name, bytes, directory);
+    pthread_mutex_unlock(&output);
+}
+
+// A branch owns one reference to the newest rule. Adding a rule moves
+// that reference into its previous link. A queued branch can therefore
+// outlive the directory that read its ignores without copying any regex.
+static void ofd_retain_rules(ofd_repo repo) {
+    if (repo.rules)
+        atomic_fetch_add_explicit(&repo.rules->refs, 1, memory_order_relaxed);
+}
+
+static void ofd_release_rules(ofd_repo repo) {
+    ofd_rule *r = repo.rules;
+    while (r && atomic_fetch_sub(&r->refs, 1) == 1) {
+        ofd_rule *previous = r->previous;
+        pcre2_code_free(r->glob);
+        free(r);
+        r = previous;
+    }
 }
 
 // A rule with no slash matches a basename at any level. Otherwise prefix
 // indexes the path just after the directory that supplied the rule.
-static void ofd_add_rule(char *line, ofd_source source, const char *base) {
+static void ofd_add_rule(ofd_repo *repo, char *line, ofd_source source, const char *base) {
     o_bool exclude = source == OFD_EXCLUDE;
     if (!exclude && *line == '#')
         return;
@@ -1154,22 +1207,13 @@ static void ofd_add_rule(char *line, ofd_source source, const char *base) {
             fprintf(stderr, "ofd: invalid ignore pattern: %s\n", line);
         return;
     }
-    if (ofd.nrules == ofd.rule_cap) {
-        if (ofd.rule_cap >= PTRDIFF_MAX / sizeof(ofd_rule) / 2)
-            o_fail("too many ignore rules");
-        ofd.rule_cap = ofd.rule_cap ? ofd.rule_cap * 2 : 16;
-        ofd.rules = o_resize(ofd.rules, ofd.rule_cap * sizeof(ofd_rule));
-    }
-    ofd.rules[ofd.nrules++] = (ofd_rule){glob, source, prefix, directory, include};
+    ofd_rule *rule = o_resize(NULL, sizeof(*rule));
+    *rule = (ofd_rule){glob, source, prefix, directory, include, repo->rules, 1};
+    repo->rules = rule;
 }
 
-static void ofd_pop_rules(size_t mark) {
-    while (ofd.nrules > mark)
-        pcre2_code_free(ofd.rules[--ofd.nrules].glob);
-}
-
-static void ofd_read_rules(const char *directory, const char *name, ofd_source source,
-                           const char *base) {
+static void ofd_read_rules(ofd_repo *repo, const char *directory, const char *name,
+                           ofd_source source, const char *base) {
     char *path = ofd_join(*name == '/' ? "" : directory, name);
     // An ignore file can itself be a FIFO. Never wait for a writer.
     int fd = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
@@ -1195,7 +1239,7 @@ static void ofd_read_rules(const char *directory, const char *name, ofd_source s
             size_t skip = first && n >= 3 && !memcmp(line, "\xef\xbb\xbf", 3) ? 3 : 0;
             first = 0;
             if (!memchr(line, 0, n))
-                ofd_add_rule(line + skip, source, base);
+                ofd_add_rule(repo, line + skip, source, base);
         }
         if (ferror(in))
             ofd_io_error(path);
@@ -1248,17 +1292,17 @@ static char *ofd_git_path(const char *dir, const char *marker, const char *prefi
     return ofd_join(buf[start] == '/' ? "" : base, buf + start);
 }
 
-static void ofd_git_excludes(const char *dir) {
+static void ofd_git_excludes(ofd_repo *repo, const char *dir) {
     // fd resolves a relative gitdir against its working directory. The
     // dot-relative commondir entries are relative to the metadata directory.
     char *meta = ofd.no_require_git ? NULL : ofd_git_path(dir, ".git", "gitdir: ");
     if (!meta) {
-        ofd_read_rules(dir, ".git/info/exclude", OFD_GIT_EXCLUDE, dir);
+        ofd_read_rules(repo, dir, ".git/info/exclude", OFD_GIT_EXCLUDE, dir);
         return;
     }
     char *common = ofd_git_path(meta, "commondir", "");
     if (common) {
-        ofd_read_rules(common, "info/exclude", OFD_GIT_EXCLUDE, dir);
+        ofd_read_rules(repo, common, "info/exclude", OFD_GIT_EXCLUDE, dir);
         free(common);
     }
     free(meta);
@@ -1270,16 +1314,17 @@ static void ofd_local_rules(const char *dir, ofd_repo *repo, o_bool parent) {
     o_bool load = !parent || !ofd.no_parent;
     if (!ofd.no_vcs) {
         if (ofd_exists(dir, ".git")) {
-            *repo = (ofd_repo){1, ofd.no_require_git ? 0 : ofd.nrules};
+            repo->git = 1;
+            repo->start = ofd.no_require_git ? NULL : repo->rules;
             if (load)
-                ofd_git_excludes(dir);
+                ofd_git_excludes(repo, dir);
         }
         if (load && (repo->git || ofd.no_require_git))
-            ofd_read_rules(dir, ".gitignore", OFD_GIT_IGNORE, dir);
+            ofd_read_rules(repo, dir, ".gitignore", OFD_GIT_IGNORE, dir);
     }
     if (load) {
-        ofd_read_rules(dir, ".ignore", OFD_IGNORE, dir);
-        ofd_read_rules(dir, ".fdignore", OFD_FD_IGNORE, dir);
+        ofd_read_rules(repo, dir, ".ignore", OFD_IGNORE, dir);
+        ofd_read_rules(repo, dir, ".fdignore", OFD_FD_IGNORE, dir);
     }
 }
 
@@ -1294,9 +1339,9 @@ static ofd_repo ofd_root_rules(const char *base, const char *root, const char *f
         const char *xdg = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
         if ((xdg && *xdg) || (home && *home)) {
             char *config = xdg && *xdg ? ofd_join("", xdg) : ofd_join(home, ".config");
-            ofd_read_rules(config, "fd/ignore", OFD_GLOBAL, root);
+            ofd_read_rules(&repo, config, "fd/ignore", OFD_GLOBAL, root);
             if (!ofd.no_vcs)
-                ofd_read_rules(config, "git/ignore", OFD_GIT_GLOBAL, root);
+                ofd_read_rules(&repo, config, "git/ignore", OFD_GIT_GLOBAL, root);
             free(config);
         }
         // Load ancestors from the filesystem root downward. Detect Git even
@@ -1314,13 +1359,13 @@ static ofd_repo ofd_root_rules(const char *base, const char *root, const char *f
     }
     const char *cwd = ofd_under(root, base) ? base : "/";
     for (size_t i = 0; i < ofd.custom.n; i++)
-        ofd_read_rules(base, ofd.custom.items[i], OFD_CUSTOM, cwd);
+        ofd_read_rules(&repo, base, ofd.custom.items[i], OFD_CUSTOM, cwd);
     // fd anchors command-line overrides to the first search directory.
     const char *anchor = ofd_under(root, first) ? first : cwd;
     for (size_t i = 0; i < ofd.excludes.n; i++) {
         const char *s = ofd.excludes.items[i];
         char *pattern = ofd_join("", *s ? s : "*");
-        ofd_add_rule(pattern, OFD_EXCLUDE, anchor);
+        ofd_add_rule(&repo, pattern, OFD_EXCLUDE, anchor);
         free(pattern);
     }
     return repo;
@@ -1328,13 +1373,15 @@ static ofd_repo ofd_root_rules(const char *base, const char *root, const char *f
 
 static o_bool ofd_ignored(const char *name, const char *path, o_bool directory, ofd_repo repo) {
     const ofd_rule *winner = NULL;
-    for (size_t i = ofd.nrules; i; i--) {
-        const ofd_rule *r = &ofd.rules[i - 1];
+    o_bool outside = 0;
+    for (const ofd_rule *r = repo.rules; r; r = r->previous) {
+        if (r == repo.start)
+            outside = 1;
         if ((r->directory && !directory) || (winner && winner->source >= r->source))
             continue;
         if (r->source == OFD_GIT_GLOBAL && !repo.git && !ofd.no_require_git)
             continue;
-        if ((r->source == OFD_GIT_IGNORE || r->source == OFD_GIT_EXCLUDE) && i <= repo.start)
+        if ((r->source == OFD_GIT_IGNORE || r->source == OFD_GIT_EXCLUDE) && outside)
             continue;
         if (ofd_matches(r->glob, r->prefix ? path + r->prefix : name)) {
             winner = r;
@@ -1398,12 +1445,15 @@ static o_bool ofd_dangling(ofd_scan *scan, int fd, struct dirent64 *entry, size_
     return 1;
 }
 
+#include "jobs.h"
+
 // Read directly into the pending stack. Record offsets survive growth, and
 // descent can reuse all storage from the popped entry onward.
-static void ofd_read_directory(ofd_scan *scan, int fd, size_t offset, size_t length) {
+static o_bool ofd_read_directory(ofd_scan *scan, int fd, size_t offset, size_t length) {
     enum { chunk = 32768 };
     o_bool follow = ofd.follow;
-    for (;;) {
+    size_t begin = offset;
+    while (!ofd_done()) {
         ofd_reserve(&scan->names, offset, chunk);
         ssize_t bytes = getdents64(fd, scan->names.data + offset, chunk);
         if (bytes <= 0) {
@@ -1411,7 +1461,7 @@ static void ofd_read_directory(ofd_scan *scan, int fd, size_t offset, size_t len
                 continue;
             if (bytes < 0 && errno != ENOENT)
                 ofd_io_error(scan->path.data);
-            return;
+            return 0;
         }
         size_t end = offset + bytes;
         while (offset < end) {
@@ -1424,7 +1474,7 @@ static void ofd_read_directory(ofd_scan *scan, int fd, size_t offset, size_t len
             if (follow && (entry->d_type == DT_LNK || entry->d_type == DT_UNKNOWN) &&
                 ofd_dangling(scan, fd, entry, length)) {
                 if (ofd_done())
-                    return;
+                    return 0;
                 continue;
             }
             if (scan->count == scan->capacity) {
@@ -1435,37 +1485,20 @@ static void ofd_read_directory(ofd_scan *scan, int fd, size_t offset, size_t len
             }
             scan->entries[scan->count++] = pos;
         }
+        // Serial discovery needs reverse order over the entire directory.
+        // Parallel workers can reuse a window of at most two chunks while
+        // there is a spare descriptor for the suspended directory stream.
+        if (offset - begin >= chunk && scan->pool && scan->readers < scan->pool->spare)
+            return 1;
     }
+    return 0;
 }
 
-static void ofd_walk(ofd_scan *scan, size_t length, size_t offset, o_num depth,
-                     const ofd_dir *parent, const struct stat *info, ofd_repo repo) {
-    if (depth >= ofd.max_depth)
-        return;
-    const char *directory = scan->path.data;
-    int flags = O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NONBLOCK;
-    // Explicit roots may be links. For children, guard against a known
-    // directory being replaced by a symlink since enumeration.
-    if (depth && !ofd.follow)
-        flags |= O_NOFOLLOW;
-    int fd = open(directory, flags);
-    if (fd < 0) {
-        ofd_io_error(directory);
-        return;
-    }
-    ofd_dir here = {.parent = parent};
-    if (info) {
-        here.device = info->st_dev;
-        here.inode = info->st_ino;
-    }
-    size_t mark = ofd.nrules, bottom = scan->count;
-    size_t start = length + (directory[length - 1] != '/');
-    ofd_local_rules(directory, &repo, 0);
-    ofd_read_directory(scan, fd, offset, length);
-    close(fd);
+static void ofd_visit_entries(ofd_scan *scan, size_t bottom, size_t start, o_num depth,
+                              ofd_dir here, ofd_repo repo) {
     // A known leaf can be selected and printed by name alone in the
     // absence of path rules, metadata filters and decorated output.
-    o_bool names_only = !ofd.commands && !ofd.nrules && !ofd.full_path && !ofd.stat_filter &&
+    o_bool names_only = !ofd.commands && !repo.rules && !ofd.full_path && !ofd.stat_filter &&
                         !(ofd.types & OFD_EXEC) && !ofd.details && !ofd.palette &&
                         ofd.hyperlink != OFD_ALWAYS;
     unsigned accepted = depth + 1 < ofd.min_depth ? 0 : ofd.types ? ofd.types : ~0u;
@@ -1510,11 +1543,52 @@ static void ofd_walk(ofd_scan *scan, size_t length, size_t offset, o_num depth,
         o_bool match = ext && depth + 1 >= ofd.min_depth && ofd_selected(name, path, type, metadata);
         if (match)
             ofd_record(scan, start, name, n, child);
-        if (child && !(ofd.prune && match) && (!ofd.same_fs || metadata->st_dev == here.device) &&
-            !ofd_done())
-            ofd_walk(scan, start + n, pos, depth + 1, &here, metadata, repo);
+        if (child && depth + 1 < ofd.max_depth && !(ofd.prune && match) &&
+            (!ofd.same_fs || metadata->st_dev == here.device) && !ofd_done()) {
+            ofd_dir next = {.parent = &here};
+            if (metadata) {
+                next.device = metadata->st_dev;
+                next.inode = metadata->st_ino;
+            }
+            if (!scan->pool || !ofd_offer(scan, start + n, depth + 1, next, repo))
+                ofd_walk(scan, start + n, pos, depth + 1, next, repo);
+        }
     }
-    ofd_pop_rules(mark);
+    scan->count = bottom;
+}
+
+static void ofd_walk(ofd_scan *scan, size_t length, size_t offset, o_num depth,
+                     ofd_dir here, ofd_repo repo) {
+    if (depth >= ofd.max_depth)
+        return;
+    const char *directory = scan->path.data;
+    int flags = O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NONBLOCK;
+    // Explicit roots may be links. For children, guard against a known
+    // directory being replaced by a symlink since enumeration.
+    if (depth && !ofd.follow)
+        flags |= O_NOFOLLOW;
+    int fd = open(directory, flags);
+    if (fd < 0) {
+        ofd_io_error(directory);
+        return;
+    }
+    size_t bottom = scan->count;
+    size_t start = length + (directory[length - 1] != '/');
+    ofd_retain_rules(repo);
+    ofd_local_rules(directory, &repo, 0);
+    for (;;) {
+        o_bool more = ofd_read_directory(scan, fd, offset, length);
+        if (more)
+            scan->readers++;
+        else
+            close(fd);
+        ofd_visit_entries(scan, bottom, start, depth, here, repo);
+        if (!more)
+            break;
+        scan->readers--;
+        scan->path.data[length] = 0;
+    }
+    ofd_release_rules(repo);
 }
 
 static void ofd_search(void) {
@@ -1531,6 +1605,8 @@ static void ofd_search(void) {
                                     (ofd.strip == OFD_AUTO && !ofd.nul && !ofd.details && !ofd.commands));
     char *first = NULL;
     ofd_scan scan = {0};
+    ofd_pool pool = {.lock = PTHREAD_MUTEX_INITIALIZER, .changed = PTHREAD_COND_INITIALIZER};
+    ofd_start_pool(&pool, &scan);
     if (ofd.implicit)
         ofd_push(&ofd.roots, ofd_join("", "."));
     for (size_t i = 0; i < ofd.roots.n && !ofd_done(); i++) {
@@ -1558,19 +1634,21 @@ static void ofd_search(void) {
                 scan.display = prefix;
                 scan.prefix = strlen(prefix);
                 scan.relative = ofd.absolute ? 0 : length + (path[length - 1] != '/');
-                ofd_walk(&scan, length, 0, 0, NULL, &st, repo);
+                ofd_dir here = {.device = st.st_dev, .inode = st.st_ino};
+                ofd_walk(&scan, length, 0, 0, here, repo);
+                if (scan.pool)
+                    ofd_run_jobs(&scan, 1);
                 free(prefix);
             }
-            ofd_pop_rules(0);
+            ofd_release_rules(repo);
         } else
             fprintf(stderr, "ofd: %s: invalid search directory\n", root);
         free(path);
     }
     if (!valid)
         ofd_error(1, "no valid search directories");
-    free(scan.path.data);
-    free(scan.names.data);
-    free(scan.entries);
+    ofd_stop_pool(&pool);
+    ofd_free_scan(&scan);
     free(first);
     free(base);
 }
@@ -1603,7 +1681,8 @@ static o_num o_fd_finish(void) {
     if (ofd.extension_filters)
         for (size_t i = 0; i < ofd.extensions.n; i++)
             pcre2_code_free(ofd.extension_filters[i].regex);
-    pcre2_match_data_free(ofd.match);
+    pcre2_match_data_free(ofd_match);
+    ofd_match = NULL;
     ofd_color_free();
     free(ofd.regex);
     free(ofd.extension_filters);
@@ -1612,7 +1691,6 @@ static o_num o_fd_finish(void) {
     free(ofd.output.data);
     free(ofd.format);
     free(ofd.separator);
-    free(ofd.rules);
     free(ofd.base);
     ofd_clear(&ofd.patterns);
     ofd_clear(&ofd.roots);

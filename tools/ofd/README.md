@@ -1,9 +1,40 @@
-# Running commands with hosted ofd
+# Searching and running commands with hosted ofd
 
 Build the Linux command with `scripts/tools.sh ofd`. Ordinary searches print paths and
-start no child processes. To run a program, pass its name and arguments after
-`-x` or `-X`. The hosted command uses one worker. Execution follows discovery
-order, which can differ from the sorted output of a small search.
+start no child processes.
+
+## Directory workers
+
+The default and `-j1` use the serial depth-first walk. Pass `-j2` or
+`--threads 8` to search subdirectories concurrently. The count must be
+positive and is capped at eight, including the calling thread. Fewer
+workers run if file descriptors or threads are scarce. Each explicit
+root finishes before the next one starts. A flat directory has no
+subdirectories to share.
+
+```sh
+out/bin/ofd -j8 -t f -e oil '' examples
+```
+
+The shared queue holds at most one pending directory per helper, seven
+in total. When it fills, the worker walks the next subtree itself. Each
+worker keeps its own path and entry buffers. Wide directories are read
+in windows of up to 64 KiB when a spare descriptor can keep the stream
+open. Otherwise the walker buffers the remaining siblings before descent,
+as in serial mode. Memory also depends on path depth and ignore rules.
+
+Ordinary searches sort up to 1,000 results. Larger searches stream in
+discovery order. With multiple workers, that order and the subset chosen
+by `-1` or `--max-results` can vary. Limits apply across all workers and
+roots. Use `-j1` when discovery order matters.
+
+## Running commands
+
+Pass a program name and arguments after `-x` or `-X`. Both modes always
+use one worker for discovery and execution, even with `-j8`. This keeps
+command order, batch boundaries and interrupt handling consistent.
+Execution follows discovery order, which can differ from the sorted
+output of a small search.
 
 ```sh
 # Print each Oil filename alongside its parent directory.
@@ -85,6 +116,7 @@ does not manage background processes created by the child.
 
 ```sh
 python3 tools/ofd/test_cli.py
+python3 tools/ofd/test_discovery.py
 python3 tools/ofd/test_commands.py
 OFD_SANITIZE=1 python3 tools/ofd/test_commands.py
 OFD_SANITIZE=1 python3 tools/ofd/test_discovery.py
@@ -95,4 +127,6 @@ fixture. They cover quoting, unusual filename bytes, working directories,
 status propagation, cancellation and automatic batching. Sanitizer mode
 checks the generated CLI for both AddressSanitizer and UndefinedBehaviorSanitizer
 instrumentation. The standalone discovery suite aborts if an ordinary search
-attempts to launch a child.
+attempts to launch a child. It compares NUL-delimited results and exit codes
+with fd and the serial walker at one, two and eight workers. A barrier in the
+test adapter requires that many workers to reach directory reads concurrently.

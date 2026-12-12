@@ -8,10 +8,12 @@ import os
 import pty
 import pwd
 import random
+import resource
 import socket
 import subprocess
 import tempfile
 import time
+from collections import Counter
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -52,7 +54,10 @@ def verify():
                     command, cwd=cwd, env=env, capture_output=True, timeout=5, check=False
                 )
 
-            native = run(["fd", *["--" + opt for opt in options], "--", *args])
+            # Match ofd's serial default for byte-for-byte comparisons.
+            # Under load fd's default workers can stream even short lists.
+            workers = [] if any(opt.startswith("threads=") for opt in options) else ["-j1"]
+            native = run(["fd", *workers, *["--" + opt for opt in options], "--", *args])
             modes = {(): None, ("--test-unknown",): None}
             if lookups is not None:
                 modes[("--test-regular",)], modes[("--test-unknown",)] = lookups
@@ -68,7 +73,7 @@ def verify():
             [binary, "--test-abi"], cwd=root, env=env, capture_output=True, timeout=5, check=True
         )
         assert result.stdout == b"AbC\n", result
-        for flag in ("exec-arg=orphan", "threads=2", "color=invalid",
+        for flag in ("exec-arg=orphan", "threads=bad", "color=invalid",
                      "hidden=true", "unknown-option"):
             result = subprocess.run(
                 [binary, flag, "--"], cwd=root, env=env, capture_output=True, timeout=5
@@ -785,6 +790,98 @@ def verify():
             failed = subprocess.run([binary, *scan, "--"], cwd=wide, env=env, stdout=full,
                                     stderr=subprocess.PIPE, timeout=5)
         assert failed.returncode == 1 and b"stdout write failed" in failed.stderr, failed
+        # More subtrees than queue slots. Local rules disagree across
+        # siblings and some descend into a new repository.
+        jobs = Path(tmp) / "jobs"
+        (jobs / ".git").mkdir(parents=True)
+        (jobs / ".gitignore").write_text("outer.txt\n")
+        (jobs / ".fdignore").write_text("*.skip\n")
+        for i in range(32):
+            branch = jobs / f"branch{i:02}"
+            sub = branch / "sub"
+            sub.mkdir(parents=True)
+            (branch / ".rendezvous").touch()
+            (branch / ".ignore").write_text("left.rs\n" if i % 2 else "right.rs\n")
+            if i % 3 == 0:
+                (branch / ".git").mkdir()
+                (branch / ".gitignore").write_text("inner.txt\n")
+            if i % 4 == 0:
+                (sub / ".fdignore").write_text("!keep.skip\n!left.rs\n")
+            for name in ("left.rs", "right.rs", "keep.skip", "outer.txt", "inner.txt",
+                         "two\nlines", os.fsdecode(b"bad\xff")):
+                (sub / name).touch()
+            for j in range(40):
+                (branch / f"file{j:02}.RS").write_bytes(b"x" * (j % 3))
+
+        def low_descriptors():
+            _, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+            resource.setrlimit(resource.RLIMIT_NOFILE, (7, hard))
+
+        def parallel(cwd, options=(), *args, observe=False, limited=False, limits=()):
+            nonlocal count
+
+            def run(program, workers, *extra, limit=None):
+                flags = ["print0", f"threads={workers}", *options]
+                if limit is not None:
+                    flags.append(f"max-results={limit}")
+                if program == "fd":
+                    flags = ["--" + flag for flag in flags]
+                result = subprocess.run(
+                    [program, *extra, *flags, "--", *args], cwd=cwd, env=env, timeout=10,
+                    capture_output=True, preexec_fn=low_descriptors if limited and program == binary else None,
+                )
+                assert not result.stdout or result.stdout.endswith(b"\0"), result
+                assert b"Sanitizer:" not in result.stderr and b"runtime error:" not in result.stderr, result
+                return result.returncode, Counter(result.stdout.split(b"\0")[:-1])
+
+            # Compare multisets, retaining duplicate roots and newlines in names.
+            reference = run("fd", 1)
+            for workers in (1, 2, 8):
+                assert run("fd", workers) == reference, (cwd, options, args, workers)
+                for mode in ([], ["--test-unknown"]):
+                    probe = [f"--test-workers={workers}"] if observe else []
+                    actual = run(binary, workers, *probe, *mode)
+                    assert actual == reference, (cwd, options, args, workers, actual, reference)
+                    count += 1
+                # A racing limit may select different paths. Check the
+                # exact size and multiplicity against the complete walk.
+                for limit in limits:
+                    for program in ("fd", binary):
+                        status, paths = run(program, workers, limit=limit)
+                        assert status == 0 and sum(paths.values()) == limit, (workers, limit, program)
+                        assert not paths - reference[1], (workers, limit, program)
+                    count += 1
+            if observe:
+                assert run(binary, 9999, "--test-workers=8") == reference
+
+        parallel(jobs, observe=True, limits=(1, 17, 999, 1000, 1001))
+        parallel(jobs, ["show-errors"], limited=True)
+        parallel(jobs, ["no-ignore", "type=f", "extension=rs", "size=+1b"])
+        parallel(jobs, ["no-ignore", "hidden", "max-results=0"])
+        parallel(jobs, ["type=f", "exact"], "left.rs")
+        parallel(jobs, ["prune"], "sub|left")
+        parallel(jobs, ["max-depth=2", "min-depth=2", "format={}|{/}|{//}"])
+        parallel(jobs, ["absolute-path", "hyperlink=always", "color=always"])
+        parallel(jobs, ["quiet"], "left")
+        parallel(jobs, ["quiet"], "missing")
+        parallel(jobs, ["quiet", "max-results=1"])
+        parallel(jobs, [], "[")
+        parallel(jobs, [], "", "absent")
+        parallel(jobs, [], "", "absent", "branch04", "branch02/", "branch04")
+        parallel(tree, ["follow", "type=f", "one-file-system", "hidden"], "", "copy", "mirror", "copy")
+        parallel(tree, ["follow", "full-path", "extension=rs"], r"/(copy|mirror)/")
+        parallel(tree, ["follow", "exclude=dir.rs/"])
+        parallel(wide, ["follow", "hidden", "no-ignore"], limits=(1, 1001))
+        parallel(wide, ["format={}|{/}|{.}", "absolute-path"], "", ".", "sub")
+        parallel(policy, ["type=f"])
+        parallel(policy, ["no-ignore-parent"], "", "src")
+        parallel(root, ["ignore-file=custom", "ignore-contain=foo.rs"])
+        for workers in (2, 8):
+            check([f"threads={workers}", "list-details"], cwd=policy)
+            with open("/dev/full", "wb") as full:
+                failed = subprocess.run([binary, f"threads={workers}", "--"], cwd=jobs, env=env,
+                                        stdout=full, stderr=subprocess.PIPE, timeout=5)
+            assert failed.returncode == 1 and failed.stderr.count(b"stdout write failed") == 1, failed
         print(f"{count} fd parity checks passed")
 
 

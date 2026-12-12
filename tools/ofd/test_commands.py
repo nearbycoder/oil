@@ -67,8 +67,8 @@ class Commands(unittest.TestCase):
         cls.env = dict(os.environ, HOME=str(cls.root), XDG_CONFIG_HOME=str(cls.root),
                        NO_COLOR="1", LC_ALL="C", PATH=str(cls.bin))
 
-    def invoke(self, exe, args, cwd=None):
-        result = subprocess.run([exe, "-j1", *args], cwd=cwd or self.data, env=self.env,
+    def invoke(self, exe, args, cwd=None, workers=1):
+        result = subprocess.run([exe, f"-j{workers}", *args], cwd=cwd or self.data, env=self.env,
                                 capture_output=True, input=b"input to fixture", timeout=10)
         self.assertNotIn(b"Sanitizer:", result.stderr)
         self.assertNotIn(b"runtime error:", result.stderr)
@@ -194,11 +194,26 @@ class Commands(unittest.TestCase):
                 out = self.invoke(self.ofd, ["^plain$", flag, name])
                 self.assertEqual((out.returncode, out.stdout), (2, b""))
 
-    def cancel(self, exe, flag, sig, group=False, stubborn=False):
+    def test_parallel_request_keeps_commands_serial(self):
+        for flag in ("-x", "-X"):
+            for workers in (2, 8):
+                for args, status in (
+                    (["-H", "--batch-size=3", flag, "fixture", "--", "{}"], 0),
+                    (["-H", flag, "fixture", "--fixture-error"], 1),
+                    ([flag, "fixture-{/}"], 2),
+                ):
+                    serial = self.invoke(self.ofd, args)
+                    result = self.invoke(self.ofd, args, workers=workers)
+                    self.assertEqual(result.returncode, status, result.stderr)
+                    self.assertEqual(result.stdout, serial.stdout)
+                self.assertEqual(self.cancel(self.ofd, flag, signal.SIGTERM, workers=workers),
+                                 -signal.SIGTERM)
+
+    def cancel(self, exe, flag, sig, group=False, stubborn=False, workers=1):
         mode = "--fixture-stubborn" if stubborn else "--fixture-wait"
         # Work in a fresh session. The process group contains only the
         # search command and our local fixture, never the test runner.
-        with subprocess.Popen([exe, "-j1", "--batch-size=1", flag, "fixture", mode],
+        with subprocess.Popen([exe, f"-j{workers}", "--batch-size=1", flag, "fixture", mode],
                               cwd=self.data, env=self.env, stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, start_new_session=True) as proc:
             try:
