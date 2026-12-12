@@ -99,6 +99,12 @@ row also records the source and seed hashes. The source and compiler used
 for these reports are available at Oil commit `8449fe7`. Use `fd0df15` for
 the complete study as initially published.
 
+A separate one-observation replay from a new build directory passed every
+output check. Oil produced the same executable hash in both studies. Go and
+Zig artifacts differed between builds, as did the Rust kernel executable.
+The recorded hashes identify the artifacts actually timed. Matching source
+and options do not guarantee byte-identical artifacts for every toolchain.
+
 We used GCC and G++ 16, Rust 1.96.1 with the included Cargo lockfile,
 Zig 0.13.0, Go 1.27.1, Node 26.11.1, Deno 2.9.9, Bun 1.4.2, LuaJIT 2.1 and
 CPython 3.12.16. Zig 0.14.1 rejected the upstream argument types. The
