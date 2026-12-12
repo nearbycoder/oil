@@ -33,12 +33,22 @@ fn path_text_before(a: u64, m: u64, b: u64, n: u64) -> bool needs { native } {
 fn path_filename_before(a: u64, b: u64) -> bool needs { native } {
     let x = wrap_add(a & 33554431, 1);
     let y = wrap_add(b & 33554431, 1);
+    let m = a / 33554432;
+    let n = b / 33554432;
+    let limit = if m < n { m } else { n };
+    // The stack ends at byte 28000000, so the final unaligned word is
+    // always in range. Ignore differences past the shorter filename.
     path_set(2600002, 0);
-    while packed_get(wrap_add(x, cell(2600002))) != 0 && packed_get(wrap_add(x, cell(2600002))) == packed_get(wrap_add(y, cell(2600002))) {
-        path_next(2600002)
+    while cell(2600002) < limit && packed_word(wrap_add(x, cell(2600002))) == packed_word(wrap_add(y, cell(2600002))) {
+        path_set(2600002, wrap_add(cell(2600002), 8))
     };
-    let left = packed_get(wrap_add(x, cell(2600002)));
-    let right = packed_get(wrap_add(y, cell(2600002)));
+    let start = cell(2600002);
+    let pos = if start >= limit { limit } else {
+        let bits = packed_word(wrap_add(x, start)) ^ packed_word(wrap_add(y, start));
+        wrap_add(start, trailing_zeros(bits) / 8)
+    };
+    let left = if pos >= limit { m } else { packed_get(wrap_add(x, pos)) };
+    let right = if pos >= limit { n } else { packed_get(wrap_add(y, pos)) };
     if cell(182) == 1 { left > right } else { left < right }
 }
 

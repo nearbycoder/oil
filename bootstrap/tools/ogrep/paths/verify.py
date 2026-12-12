@@ -275,6 +275,10 @@ def verify(tmp):
     batches["other/next"] = b""
     check("--files", "--path-separator", "|", "-0", "batch", "other", files=batches)
     check("--files", "--sortr=path", "batch", "missing", files=batches)
+    prefixes = {"words/" + "x" * length + tail: b"" for length in range(1, 34)
+                for tail in ("", "a", "ab", "b", "ÿ", os.fsdecode(b"\xff"))}
+    check("--files", "words", files=prefixes)
+    check("--files", "--sortr=path", "words", files=prefixes)
     # Exceed the old 800000-cell ceiling with one packed directory.
     large = {"large/" + "a" * 197 + f"{k:04d}.rs": b"" for k in range(4000)}
     large["large/nested/inner.rs"] = b"X"
