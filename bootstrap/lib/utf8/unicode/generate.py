@@ -159,11 +159,13 @@ def alternating(values):
 
 
 def classification(root):
-    props = bytearray(0x110000)
+    props = [0] * 0x110000
     for span, (category,) in properties(root, 'extracted/DerivedGeneralCategory.txt'):
         mask = 1 if category.startswith('L') else 0
         if category == 'Nd':
             mask |= 4
+        if category.startswith('M'):
+            mask |= 256
         if category.startswith('M') or category in ('Nd', 'Pc'):
             mask |= 32
         for cp in span:
@@ -177,10 +179,13 @@ def classification(root):
             if fields[0] in bits:
                 for cp in span:
                     props[cp] |= bits[fields[0]]
-    (HERE / 'classify.sha256').write_text(sha256(props).hexdigest() + '\n')
-    source = HEADER + '// Categories L and Nd, Script=Greek and the Unicode regex word set.\n'
+    digest = sha256()
+    for mask in props:
+        digest.update(mask.to_bytes(2, 'little'))
+    (HERE / 'classify.sha256').write_text(digest.hexdigest() + '\n')
+    source = HEADER + '// Categories L, M and Nd, Script=Greek and the Unicode regex word set.\n'
     source += 'fn utf8_class_mask(c: u64) -> u64 {\n' + tree(list(alternating(props))) + '\n}\n'
-    names = 'letter greek decimal whitespace uppercase word lowercase alphabetic'.split()
+    names = 'letter greek decimal whitespace uppercase word lowercase alphabetic mark'.split()
     for bit, name in enumerate(names):
         source += f'\nexport fn utf8_is_{name}(c: u64) -> bool {{\n    (utf8_class_mask(c) & {1 << bit}) != 0\n}}\n'
     (HERE / 'classify.oil').write_text(source)

@@ -200,7 +200,7 @@ include the end. Reverse lookups use at most 22 probes.
 
 ### Searching, comparing and trimming
 
-The pure predicates `utf8_is_letter`, `utf8_is_decimal`, `utf8_is_greek`,
+The pure predicates `utf8_is_letter`, `utf8_is_mark`, `utf8_is_decimal`, `utf8_is_greek`,
 `utf8_is_whitespace`, `utf8_is_uppercase`, `utf8_is_lowercase`,
 `utf8_is_alphabetic` and `utf8_is_word` take a scalar and return a boolean.
 Their [Unicode definitions and input files](unicode/README.md) are pinned.

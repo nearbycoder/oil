@@ -19,7 +19,7 @@ need no external data files, libraries or generator at build or run time.
   uses C and S mappings for the simple fold, C and F for the full fold.
   Unmapped scalars keep their value. Full folds may expand one scalar to
   two or three. The library omits the T mappings for Turkic tailoring.
-* Letter and decimal are general categories L and Nd. Greek means
+* Letter, mark and decimal are general categories L, M and Nd. Greek means
   Script=Greek. Uppercase, Lowercase and Alphabetic are the derived binary
   properties. White_Space comes from PropList.
 * The [Unicode regex word class](https://www.unicode.org/reports/tr18/#Compatibility_Properties)

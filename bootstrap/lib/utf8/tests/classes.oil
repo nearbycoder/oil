@@ -7,14 +7,17 @@ fn flags(c: u64) -> u64 {
     let g = if utf8_is_word(c) { 32 } else { 0 };
     let h = if utf8_is_lowercase(c) { 64 } else { 0 };
     let k = if utf8_is_alphabetic(c) { 128 } else { 0 };
-    a | b | d | e | f | g | h | k
+    let m = if utf8_is_mark(c) { 256 } else { 0 };
+    a | b | d | e | f | g | h | k | m
 }
 
 fn main() -> unit needs { native, stdout } {
     if flags(18446744073709551615) != 0 { let ignored = fault("outside Unicode", 0); };
-    for page in range(272) {
-        for i in range(4096) {
-            let written = put_cell(i, flags(page * 4096 + i));
+    for page in range(544) {
+        for i in range(2048) {
+            let value = flags(page * 2048 + i);
+            let low = put_cell(i * 2, value & 255);
+            let high = put_cell(i * 2 + 1, value / 256);
         };
         let sent = write_cells(0, 4096);
     }
