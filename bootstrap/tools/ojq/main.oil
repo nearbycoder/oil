@@ -152,7 +152,7 @@ fn j_batch() -> unit needs { native, stdin, stdout } {
     j_send_batch()
 }
 
-fn j_process() -> unit needs { native, stdin, stdout, fs, args } {
+fn j_process() -> unit needs { native, stdin, stdout, stderr, fs, args } {
     j_spaces();
     let simple = (cell(8) & 4609) == 1 && cell(7) != 0 && cell(16) == cell(7);
     while j_peek() != 256 {
@@ -171,7 +171,41 @@ fn j_process() -> unit needs { native, stdin, stdout, fs, args } {
     }
 }
 
-fn main() -> unit needs { args, fs, native, stdin, stdout } {
+fn j_events(slurp: bool) -> unit needs { native, stdin, stdout, stderr, fs, args } {
+    let events = if slurp { j_empty(5) } else { 0 };
+    j_set(12231, js_next());
+    while cell(12231) != 0 {
+        if slurp {
+            j_attach(events, 0, cell(12231))
+        } else {
+            x_query(cell(12231));
+            j_source_status();
+            js_recycle()
+        };
+        j_set(12231, js_next())
+    };
+    if slurp { x_query(events) }
+}
+
+fn j_documents(flags: u64) -> unit needs { native, stdin, stdout, stderr, fs, args } {
+    if (flags & 64) != 0 {
+        x_query(j_collect())
+    } else {
+        while j_source() {
+            if (flags & 32) != 0 {
+                while j_peek() != 256 {
+                    j_set(4, cell(9));
+                    x_query(j_raw_line());
+                    j_source_status()
+                }
+            } else {
+                j_process()
+            }
+        }
+    }
+}
+
+fn main() -> unit needs { args, fs, native, stdin, stdout, stderr } {
     j_init();
     let filter = j_cli();
     j_set(12222, 3);
@@ -181,20 +215,10 @@ fn main() -> unit needs { args, fs, native, stdin, stdout } {
     if (flags & 128) != 0 {
         x_query(24)
     } else {
-        if (flags & 64) != 0 {
-            x_query(j_collect())
+        if (flags & 40960) != 0 && (flags & 32) == 0 {
+            j_events((flags & 64) != 0)
         } else {
-            while j_source() {
-                if (flags & 32) != 0 {
-                    while j_peek() != 256 {
-                        j_set(4, cell(9));
-                        x_query(j_raw_line());
-                        j_source_status()
-                    }
-                } else {
-                    j_process()
-                }
-            }
+            j_documents(flags)
         }
     };
     j_source_status();

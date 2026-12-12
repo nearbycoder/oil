@@ -701,7 +701,7 @@ fn x_origin() -> unit needs { native, args } {
     }
 }
 
-fn x_read() -> u64 needs { native, stdin, fs, args } {
+fn x_standard_read() -> u64 needs { native, stdin, fs, args } {
     let raw = (cell(8) & 32) != 0;
     j_set(12213, 0);
     while cell(12213) == 0 {
@@ -716,6 +716,27 @@ fn x_read() -> u64 needs { native, stdin, fs, args } {
     if cell(12213) == 1 { 0 } else { cell(12213) }
 }
 
+fn x_read() -> u64 needs { native, stdin, stdout, stderr, fs, args } {
+    if (cell(8) & 40960) != 0 && (cell(8) & 32) == 0 {
+        let value = js_next();
+        if value != 0 { x_origin() };
+        value
+    } else {
+        x_standard_read()
+    }
+}
+
+fn x_results(f: u64, values: u64) -> unit needs { native } {
+    if values == 0 {
+        x_error("invalid stream")
+    } else {
+        let unused = fold i in range(x_third(values)) with item = x_arg(values) {
+            x_emit(f, x_arg(item));
+            cell(item)
+        };
+    }
+}
+
 fn x_add(input: u64) -> u64 needs { native } {
     if cell(input) < 5 { 0 } else {
         j_set(12215, x_arg(input));
@@ -727,13 +748,17 @@ fn x_add(input: u64) -> u64 needs { native } {
     }
 }
 
-fn x_basic(f: u64, name: u64, input: u64, a: u64, b: u64) -> unit needs { native, stdin, stdout, fs, args } {
+fn x_basic(f: u64, name: u64, input: u64, a: u64, b: u64) -> unit needs { native, stdin, stdout, stderr, fs, args } {
     j_set(12217, 0);
     if a == 0 && b == 0 {
         if j_is(name, "true") { j_set(12217, 26) };
         if j_is(name, "false") { j_set(12217, 25) };
         if j_is(name, "null") { j_set(12217, 24) };
         if j_is(name, "add") { j_set(12217, x_add(input)) };
+        if j_is(name, "tostream") {
+            x_results(f, js_tostream(input));
+            j_set(12217, 1)
+        };
         if j_is(name, "input") {
             let node = x_read();
             if node == 0 { x_error("break") };
@@ -887,7 +912,7 @@ fn x_getpath(input: u64, keys: u64) -> u64 needs { native } {
     }
 }
 
-fn x_call(f: u64, code: u64, input: u64, state: u64) -> unit needs { native, stdin, stdout, fs, args } {
+fn x_call(f: u64, code: u64, input: u64, state: u64) -> unit needs { native, stdin, stdout, stderr, fs, args } {
     let name = x_arg(code);
     let a = x_right(code);
     let b = x_third(code);
@@ -1460,7 +1485,7 @@ fn x_resume(f: u64, code: u64, input: u64, state: u64) -> unit needs { native, s
     }
 }
 
-fn x_step(f: u64) -> unit needs { native, stdin, stdout, fs, args } {
+fn x_step(f: u64) -> unit needs { native, stdin, stdout, stderr, fs, args } {
     j_set(12225, j_get(f, 14));
     let code = x_arg(f);
     let op = cell(code);
@@ -1473,7 +1498,11 @@ fn x_step(f: u64) -> unit needs { native, stdin, stdout, fs, args } {
             if x_right(code) != 0 { x_eval(f, x_right(code), error, 2) }
         }
     } else {
-        if op == 65 || op == 64 {
+        if op == 64 {
+            x_check(j_format_exists(x_arg(code)));
+            x_emit(f, j_format(x_arg(code), input))
+        };
+        if op == 65 {
             let closure = x_local(x_third(f), x_arg(code), true);
             let name = x_arg(code);
             if closure != 0 {
@@ -1539,7 +1568,7 @@ fn x_step(f: u64) -> unit needs { native, stdin, stdout, fs, args } {
     }
 }
 
-fn x_query(input: u64) -> unit needs { native, stdin, stdout, fs, args } {
+fn x_query(input: u64) -> unit needs { native, stdin, stdout, stderr, fs, args } {
     if cell(12197) == 0 {
         j_query(input)
     } else {

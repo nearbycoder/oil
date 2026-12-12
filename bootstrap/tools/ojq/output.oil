@@ -283,6 +283,7 @@ fn j_output(node: u64) -> unit needs { native, stdout } {
         };
         j_raw(text)
     } else {
+        if (flags & 32768) != 0 { j_emit(30) };
         j_json(node)
     };
     if (flags & 4) == 0 || (flags & 8) != 0 {
