@@ -258,6 +258,50 @@ def test_comparison():
     print(f"{ARCH}: {len(pairs)} structural comparisons, JSON captures and sorted ASCII outputs match jq")
 
 
+def test_ordering():
+    # Adjacent numbers can share all cached digits. Mix complete and
+    # incomplete equal keys, and both sides of the decimal power cutoffs.
+    numbers = (
+        b"0 -0 0.00 -0.0000 1.23456789 1.2345678900 1.2345678901 1.2345678902 "
+        b"123456789e-8 123456789000e-11 9007199254740992 9007199254740993 "
+        b"1e-203 9e-202 1e-201 9e-200 9e198 1e199 9e199 1e200 2e220"
+    ).split()
+    numbers += [b"-" + n for n in numbers[4:]]
+    rng = random.Random(36219)
+    rows = []
+    for size in (0, 1, 2, 3, 7, 8, 9, 31, 64, 127, 128, 129, 513):
+        values = rng.choices(numbers, k=size)
+        rows.append(b"[" + b",".join(values) + b"]")
+    compare(b"\n".join(rows), "-c", "[sort, unique, group_by(.), (reverse | sort_by(.))]")
+
+    # After a common run, a NUL can be indistinguishable from padding.
+    common = "é/area/" * 8
+    strings = [common + s for s in ("", "\0", "\0\0", "a", "a\0", "abcde1", "abcde0", "ë", "ê")]
+    mixed = [*strings, False, None, -1, True, [], [1], [1, 0], {}, {"a": 1}, {"a": 0}]
+    for items in (strings, mixed):
+        compare(json.dumps(items[::-1] + items).encode(), "-c", "[sort, unique, group_by(.)]")
+    compare(json.dumps(dict.fromkeys(strings)).encode(), "-c", "[keys, keys_unsorted]")
+    compare(b"", "-nc", '[nan,1,-infinite,null,true,nan,0,false,infinite,"a",[],{}] | [sort, unique]')
+    # The highest address bit must survive packing and unpacking.
+    compare(b'["' + b'z' * (1 << 21) + b'",4,1,2]', "-c", "sort | map(type)")
+
+    # Reverse allocation order and use payloads that expose unstable merges.
+    # Exercise the first/last tie rules and empty or multi-value key streams.
+    keys = [b"1", b"1.00", b"-0", b"0.0", b"null", b"[]", b'{"a":0,"b":1}', b'{"b":1,"a":0}']
+    records = [b'{"k":' + rng.choice(keys) + b',"id":%d}' % i for i in range(257)]
+    data = b"[]\n[null,{},null]\n[" + b",".join(records) + b"]"
+    compare(data, "-c", "reverse | [sort_by(.k), unique_by(.k), group_by(.k), min_by(.k), max_by(.k)]")
+    compare(data, "-c", "[sort_by(.k,.id), group_by(.k | select(. != null)), unique_by(empty)]")
+    compare(b'[{},1,{"k":2},null,false]', "-c", '[sort_by(.k?), (try sort_by(.k) catch "caught")]')
+    compare(b'[1,2,3]', "-c", 'def sort_by(f): map(f); sort_by(. + 1)')
+    # Staged raw output and in-arena captures share a bulk copy path.
+    spans = ["a" * n for n in (0, 1, 4094, 4095, 4096, 4097, 8193)]
+    spans += ["end\x7f", "a" * 4095 + "\n", 'x"y', "💧"]
+    compare(json.dumps(spans).encode(), "-c", "sort | ., tojson")
+    compare(json.dumps(spans).encode(), "-r", "sort[]")
+    print(f"{ARCH}: stable ordering, decimal and string collisions, key streams and output spans match jq")
+
+
 def test_cli():
     data = b"\n".join(documents())
     for options in (
@@ -1045,6 +1089,7 @@ if __name__ == "__main__":
     test_reader()
     test_output()
     test_comparison()
+    test_ordering()
     test_cli()
     test_cli_errors()
     test_filter_errors()

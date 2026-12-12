@@ -24,20 +24,29 @@ fn j_fixed(text: bytes) -> unit needs { native, stdout } {
     }
 }
 
-fn j_raw(text: u64) -> unit needs { native, stdout } {
-    let size = cell(text);
-    if size >= 4096 && cell(12180) == 0 {
+fn j_raw_span(from: u64, size: u64) -> unit needs { native, stdout } {
+    if cell(12180) == 0 && size >= 4096 {
         j_flush();
         for block in range(wrap_add(size, 4095) / 4096) {
             let start = wrap_mul(block, 4096);
             let left = wrap_sub(size, start);
-            let sent = write_cells(wrap_add(text, wrap_add(start, 1)), if left > 4096 { 4096 } else { left });
+            let sent = write_cells(wrap_add(from, start), if left > 4096 { 4096 } else { left });
         }
     } else {
-        for i in range(size) {
-            j_emit(j_get(text, wrap_add(i, 1)))
-        }
+        // The text and both output destinations contain one cell per
+        // decoded byte. Reserve the entire span before copying it.
+        let dest = if cell(12180) != 0 { j_alloc(size) } else {
+            if wrap_add(cell(6), size) >= 4096 { j_flush() };
+            let cursor = cell(6);
+            j_set(6, wrap_add(cursor, size));
+            wrap_add(12288, cursor)
+        };
+        let copied = packed_copy(wrap_mul(dest, 8), wrap_mul(from, 8), wrap_mul(size, 8));
     }
+}
+
+fn j_raw(text: u64) -> unit needs { native, stdout } {
+    j_raw_span(wrap_add(text, 1), cell(text))
 }
 
 fn j_escape_word(value: u64) -> unit needs { native, stdout } {
@@ -71,8 +80,7 @@ fn j_escape_utf8(text: u64, index: u64, c: u64) -> unit needs { native, stdout }
     }
 }
 
-fn j_quote(text: u64) -> unit needs { native, stdout } {
-    j_emit(34);
+fn j_quote_escaped(text: u64) -> unit needs { native, stdout } {
     for i in range(cell(text)) {
         let c = j_get(text, wrap_add(i, 1));
         if c == 34 || c == 92 {
@@ -99,16 +107,29 @@ fn j_quote(text: u64) -> unit needs { native, stdout } {
                 }
             }
         }
+    }
+}
+
+fn j_quote(text: u64) -> unit needs { native, stdout } {
+    j_emit(34);
+    let start = wrap_add(text, 1);
+    j_set(12, 0);
+    for i in range(cell(text)) {
+        let c = cell(wrap_add(start, i));
+        if c < 32 || c >= 127 || c == 34 || c == 92 { j_set(12, 1); break }
     };
+    if cell(12) == 0 { j_raw(text) } else { j_quote_escaped(text) };
     j_emit(34)
 }
 
 // Numeric presentation follows jq's decimal convention. Read digits from
 // the token without converting the coefficient to a float or a machine word.
 fn j_marker(start: u64, end: u64, a: u64, b: u64) -> u64 needs { native } {
-    j_set(12, start);
-    while cell(12) < end && cell(cell(12)) != a && cell(cell(12)) != b {
-        j_inc(12)
+    j_set(12, end);
+    for i in range(wrap_sub(end, start)) {
+        let at = wrap_add(start, i);
+        let c = cell(at);
+        if c == a || c == b { j_set(12, at); break }
     };
     cell(12)
 }
@@ -138,11 +159,14 @@ fn j_decimal(start: u64, before: u64, fraction: u64, exponent: u64) -> unit need
             j_emit(48)
         }
     };
-    for i in range(count) {
-        if i == point && i != 0 {
-            j_emit(46)
-        };
-        j_emit(j_digit(start, before, wrap_add(first, i)))
+    // An already aligned coefficient needs only the exponent rewritten.
+    if first == 0 && point == before {
+        j_raw_span(start, if fraction == 0 { total } else { wrap_add(total, 1) })
+    } else {
+        for i in range(count) {
+            if i == point && i != 0 { j_emit(46) };
+            j_emit(j_digit(start, before, wrap_add(first, i)))
+        }
     };
     if scientific {
         j_fixed(if adjusted >= bias { "E+" } else { "E-" });

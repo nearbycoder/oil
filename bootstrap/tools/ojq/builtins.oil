@@ -1,6 +1,19 @@
 // Single-output jq builtins. Node 0 reports an unsupported call or
 // incompatible value, 1 is an empty stream. Other results are valid nodes.
 // Scratch 12120..12179 is private to these routines. Input nodes are immutable.
+
+// Sort slots use the low 22 bits for a workspace address. Bit 22 marks
+// incomplete keys. The upper 41 bits alone determine the prefix order.
+const JB_INCOMPLETE: u64 = 4194304;
+const JB_ADDRESS: u64 = JB_INCOMPLETE - 1;
+const JB_PREFIX_UNIT: u64 = JB_INCOMPLETE * 2;
+
+// Prefixes below include the incomplete bit in position 0. Leave room
+// for both signs around zero, then five bytes of UTF-8 before the arrays.
+const JB_ZERO: u64 = 1000000000000;
+const JB_TEXT: u64 = JB_ZERO * 2;
+const JB_ARRAY: u64 = JB_TEXT + 2 * 1099511627776;
+
 fn jb_bool(value: bool) -> u64 {
     if value { 26 } else { 25 }
 }
@@ -400,53 +413,168 @@ fn jb_vector(input: u64) -> u64 needs { native } {
     vector
 }
 
-// Merge two adjacent runs. Equal items come from the left run first,
-// preserving the input order even when their serialized forms differ.
-fn jb_merge(source: u64, dest: u64, start: u64, middle: u64, end: u64) -> unit needs { native } {
-    j_set(12126, start);
-    j_set(12127, middle);
-    for i in range(wrap_sub(end, start)) {
-        let a = cell(12126);
-        let b = cell(12127);
-        let left = b == end || (a < middle && j_cmp(j_get(source, a), j_get(source, b)) != 2);
-        let index = if left { 12126 } else { 12127 };
-        j_put(dest, wrap_add(start, i), j_get(source, cell(index)));
-        j_inc(index)
+// The numeric prefix is monotone in sign, leading decimal power and
+// the first nine significant digits. j_magnitude normalizes signed zero
+// and uses a bias of 20 billion. Collapse each extreme range to one
+// incomplete prefix so its leading digits can never invert the order.
+fn jb_decimal_prefix(text: u64) -> u64 needs { native } {
+    let kind = j_numeric_kind(text);
+    if kind != 2 {
+        // Preserve the comparator's special handling of NaN, even vs NaN.
+        if kind == 0 { 7 } else { if kind == 1 { 8 } else { JB_TEXT - 2 } }
+    } else {
+        j_magnitude(text, 12182);
+        if cell(12182) == 1 { JB_ZERO } else {
+            let power = cell(12183);
+            let low = 20000000000 - 200;
+            let high = 20000000000 + 200;
+            let count = cell(12187);
+            let magnitude = if power < low { 1 } else {
+                if power >= high { 400000000000 } else {
+                    let before = cell(12184);
+                    let start = cell(12185);
+                    let first = cell(12186);
+                    fold i in range(9) with n = wrap_sub(power, low) {
+                        let at = wrap_add(first, i);
+                        let digit = if i >= count { 0 } else {
+                            let offset = if at < before { at } else { wrap_add(at, 1) };
+                            wrap_sub(cell(wrap_add(start, offset)), 48)
+                        };
+                        wrap_add(wrap_mul(n, 10), digit)
+                    }
+                }
+            };
+            let offset = wrap_mul(magnitude, 2);
+            let prefix = if cell(12182) == 0 { wrap_sub(JB_ZERO, offset) } else { wrap_add(JB_ZERO, offset) };
+            if count > 9 || power < low || power >= high { prefix | 1 } else { prefix }
+        }
+    }
+}
+
+// For *_by the address identifies a private (key, payload) pair.
+// General filters supply their entire output stream as an array key.
+fn jb_sort_key(word: u64, keyed: bool) -> u64 needs { native } {
+    let row = word & JB_ADDRESS;
+    if keyed { cell(row) } else { row }
+}
+
+fn jb_sort_prefix(node: u64, skip: u64) -> u64 needs { native } {
+    let tag = cell(node);
+    if tag < 3 { wrap_mul(tag, 2) } else {
+        if tag == 3 { jb_decimal_prefix(j_get(node, 1)) } else {
+            if tag == 4 {
+                let text = j_get(node, 1);
+                let size = wrap_sub(cell(text), skip);
+                let from = wrap_add(wrap_add(text, 1), skip);
+                let bytes5 = fold i in range(5) with n = 0 {
+                    wrap_mul(n, 256) | (if i < size { cell(wrap_add(from, i)) } else { 0 })
+                };
+                // Zero padding can collide with an embedded NUL.
+                wrap_add(JB_TEXT + 1, wrap_mul(bytes5, 2))
+            } else { if tag == 5 { JB_ARRAY + 1 } else { JB_ARRAY + 3 } }
+        }
+    }
+}
+
+// For a vector of strings, skip bytes common to every key before taking
+// the prefix. A different type or first byte ends the search immediately.
+fn jb_common(vector: u64, size: u64, keyed: bool) -> u64 needs { native } {
+    let first = jb_sort_key(cell(vector), keyed);
+    if cell(first) != 4 { 0 } else {
+        let text = j_get(first, 1);
+        j_set(12123, cell(text));
+        for i in range(wrap_sub(size, 1)) {
+            if cell(12123) == 0 { break };
+            let node = jb_sort_key(j_get(vector, wrap_add(i, 1)), keyed);
+            if cell(node) != 4 { j_set(12123, 0); break };
+            let other = j_get(node, 1);
+            if cell(other) < cell(12123) { j_set(12123, cell(other)) };
+            for k in range(cell(12123)) {
+                let offset = wrap_add(k, 1);
+                if cell(wrap_add(text, offset)) != cell(wrap_add(other, offset)) {
+                    j_set(12123, k);
+                    break
+                }
+            }
+        };
+        cell(12123)
+    }
+}
+
+// Address bits never break a tie. Complete matching prefixes are equal,
+// even for distinct decimal spellings. All other ties use the full keys.
+fn jb_tie(x: u64, y: u64, keyed: bool) -> u64 needs { native } {
+    if ((x | y) & JB_INCOMPLETE) == 0 { 1 } else {
+        j_cmp(jb_sort_key(x, keyed), jb_sort_key(y, keyed))
+    }
+}
+
+fn jb_distinct(x: u64, y: u64, keyed: bool) -> bool needs { native } {
+    x / JB_PREFIX_UNIT != y / JB_PREFIX_UNIT || jb_tie(x, y, keyed) != 1
+}
+
+// Merge two adjacent runs. The left run wins ties, regardless of the
+// addresses in the low bits. Track only the left cursor in the fold.
+fn jb_merge(source: u64, dest: u64, start: u64, middle: u64, end: u64, keyed: bool) -> unit needs { native } {
+    let unused = fold i in range(wrap_sub(end, start)) with a = start {
+        let out = wrap_add(start, i);
+        let b = wrap_add(middle, wrap_sub(out, a));
+        let x = if a < middle { cell(wrap_add(source, a)) } else { 0 };
+        let y = if b < end { cell(wrap_add(source, b)) } else { 0 };
+        let left = b == end || (a < middle && (if x / JB_PREFIX_UNIT != y / JB_PREFIX_UNIT {
+            x < y
+        } else { jb_tie(x, y, keyed) != 2 }));
+        let stored = put_cell(wrap_add(dest, out), if left { x } else { y });
+        if left { wrap_add(a, 1) } else { a }
+    };
+}
+
+fn jb_sort(vector: u64, size: u64, keyed: bool) -> u64 needs { native } {
+    if size < 2 { vector } else {
+        let skip = jb_common(vector, size, keyed);
+        for i in range(size) {
+            let row = j_get(vector, i);
+            let prefix = jb_sort_prefix(jb_sort_key(row, keyed), skip);
+            j_put(vector, i, wrap_mul(prefix, JB_INCOMPLETE) | row)
+        };
+        let spare = j_alloc(size);
+        j_set(12128, 1);
+        j_set(12129, vector);
+        while cell(12128) < size {
+            let width = cell(12128);
+            let source = cell(12129);
+            let dest = if source == vector { spare } else { vector };
+            j_set(12130, 0);
+            while cell(12130) < size {
+                let start = cell(12130);
+                let mid = wrap_add(start, width);
+                let end = wrap_add(mid, width);
+                jb_merge(source, dest, start, if mid < size { mid } else { size }, if end < size { end } else { size }, keyed);
+                j_set(12130, end)
+            };
+            j_set(12128, wrap_mul(2, width));
+            j_set(12129, dest)
+        };
+        cell(12129)
     }
 }
 
 fn jb_sorted(vector: u64, size: u64) -> u64 needs { native } {
-    let spare = j_alloc(size);
-    j_set(12128, 1);
-    j_set(12129, vector);
-    while cell(12128) < size {
-        let width = cell(12128);
-        let source = cell(12129);
-        let dest = if source == vector { spare } else { vector };
-        j_set(12130, 0);
-        while cell(12130) < size {
-            let start = cell(12130);
-            let mid = wrap_add(start, width);
-            let end = wrap_add(mid, width);
-            jb_merge(source, dest, start, if mid < size { mid } else { size }, if end < size { end } else { size });
-            j_set(12130, end)
-        };
-        j_set(12128, wrap_mul(2, width));
-        j_set(12129, dest)
-    };
-    cell(12129)
+    let sorted = jb_sort(vector, size, false);
+    for i in range(size) { j_put(sorted, i, j_get(sorted, i) & JB_ADDRESS) };
+    sorted
 }
 
 fn jb_ordered(input: u64, reverse: bool, unique: bool) -> u64 needs { native } {
     let size = j_get(input, 3);
     let vector = jb_vector(input);
-    let source = if reverse { vector } else { jb_sorted(vector, size) };
+    let source = if reverse { vector } else { jb_sort(vector, size, false) };
     let result = j_empty(5);
     for i in range(size) {
         let index = if reverse { wrap_sub(size, wrap_add(i, 1)) } else { i };
-        let node = j_get(source, index);
-        if !unique || i == 0 || j_cmp(node, j_get(source, wrap_sub(index, 1))) != 1 {
-            j_attach(result, 0, node)
+        let word = j_get(source, index);
+        if !unique || i == 0 || jb_distinct(word, j_get(source, wrap_sub(index, 1)), false) {
+            j_attach(result, 0, word & JB_ADDRESS)
         }
     };
     result

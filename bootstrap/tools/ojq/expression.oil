@@ -1369,36 +1369,80 @@ fn x_basic(f: u64, name: u64, input: u64, a: u64, b: u64) -> unit needs { native
     x_emit(f, cell(12217))
 }
 
-// sort_by and friends evaluate a key filter once per input. Include the
-// insertion index as the second element so ties never compare the payload.
-fn x_ordered(name: u64, rows: u64) -> u64 needs { native } {
-    let count = x_third(rows);
-    let sorted = jb_sorted(jb_vector(rows), count);
-    let out = j_empty(5);
-    let grouped = j_is(name, "group_by");
-    let unique = j_is(name, "unique_by");
-    j_set(12220, 0);
-    j_set(12221, 0);
-    for i in range(count) {
-        let row = j_get(sorted, i);
-        let key = x_first(row);
-        let value = x_arg(x_right(row));
-        let fresh = i == 0 || j_cmp(key, cell(12220)) != 1;
-        if grouped {
-            if fresh {
-                j_set(12221, j_empty(5));
-                j_attach(out, 0, cell(12221))
-            };
-            j_attach(cell(12221), 0, value)
-        } else {
-            if !unique || fresh { j_attach(out, 0, value) }
-        };
-        j_set(12220, key)
-    };
-    if j_is(name, "min_by") || j_is(name, "max_by") {
-        if count == 0 { 24 } else { x_arg(if j_is(name, "min_by") { x_arg(out) } else { x_right(out) }) }
+// The stable merge preserves input order for matching key streams.
+// Keep the payload alongside the key and out of the comparison.
+fn x_ordered(name: u64, rows: u64, count: u64) -> u64 needs { native } {
+    let sorted = jb_sort(rows, count, true);
+    let minimum = j_is(name, "min_by");
+    if minimum || j_is(name, "max_by") {
+        if count == 0 { 24 } else {
+            let index = if minimum { 0 } else { wrap_sub(count, 1) };
+            x_arg(j_get(sorted, index) & JB_ADDRESS)
+        }
     } else {
+        let out = j_empty(5);
+        let grouped = j_is(name, "group_by");
+        let unique = j_is(name, "unique_by");
+        j_set(12221, 0);
+        for i in range(count) {
+            let word = j_get(sorted, i);
+            let value = x_arg(word & JB_ADDRESS);
+            let fresh = (!grouped && !unique) || i == 0 || jb_distinct(word, j_get(sorted, wrap_sub(i, 1)), true);
+            if grouped {
+                if fresh {
+                    j_set(12221, j_empty(5));
+                    j_attach(out, 0, cell(12221))
+                };
+                j_attach(cell(12221), 0, value)
+            } else {
+                if fresh { j_attach(out, 0, value) }
+            }
+        };
         out
+    }
+}
+
+fn x_order_row(vector: u64, index: u64, key: u64, value: u64) -> unit needs { native } {
+    let row = j_alloc(2);
+    j_set(row, key);
+    j_put(row, 1, value);
+    j_put(vector, index, row)
+}
+
+// Identity and a direct field selection produce a single value. Comparing
+// those values directly avoids building a VM frame and stream for each.
+fn x_order_fields(f: u64, name: u64, input: u64, filter: u64) -> unit needs { native } {
+    let count = x_third(input);
+    let rows = j_alloc(count);
+    j_set(12220, x_arg(input));
+    for i in range(count) {
+        let at = cell(12220);
+        let value = x_arg(at);
+        let key = if cell(filter) == 46 { value } else { x_field(value, x_right(filter)) };
+        if key == 0 { x_error("invalid filter input"); break };
+        x_order_row(rows, i, key, value);
+        j_set(12220, cell(at))
+    };
+    if cell(12209) == 0 { x_emit(f, x_ordered(name, rows, count)) }
+}
+
+// All other filters can emit zero or more keys per input element. Keep
+// each complete stream for lexicographic comparison, evaluating it once.
+fn x_order_streams(f: u64, name: u64, input: u64, filter: u64, state: u64) -> unit needs { native } {
+    if state == 0 {
+        j_put(f, 6, x_arg(input));
+        j_put(f, 7, j_alloc(x_third(input)))
+    } else {
+        let current = j_get(f, 6);
+        x_order_row(j_get(f, 7), j_get(f, 8), cell(12208), x_arg(current));
+        j_inc(wrap_add(f, 8));
+        j_put(f, 6, cell(current))
+    };
+    let next = j_get(f, 6);
+    if next == 0 {
+        x_emit(f, x_ordered(name, j_get(f, 7), x_third(input)))
+    } else {
+        x_eval(f, filter, x_arg(next), 1)
     }
 }
 
@@ -1408,35 +1452,30 @@ fn x_map(f: u64, name: u64, input: u64, filter: u64, state: u64) -> unit needs {
     if cell(input) < 5 || (cell(input) != 5 && !flat && !preserve) {
         x_error("cannot iterate over value")
     } else {
-        if state == 0 {
-            j_put(f, 6, x_arg(input));
-            j_put(f, 7, j_empty(if preserve { cell(input) } else { 5 }))
-        } else {
-            let stream = cell(12208);
-            let current = j_get(f, 6);
-            let out = j_get(f, 7);
-            if flat {
-                x_members(out, stream)
+        if flat || preserve {
+            if state == 0 {
+                j_put(f, 6, x_arg(input));
+                j_put(f, 7, j_empty(if preserve { cell(input) } else { 5 }))
             } else {
-                if preserve {
+                let stream = cell(12208);
+                let current = j_get(f, 6);
+                let out = j_get(f, 7);
+                if flat {
+                    x_members(out, stream)
+                } else {
                     let value = x_first(stream);
                     if value != 0 { j_attach(out, if cell(input) == 6 { x_right(current) } else { 0 }, value) }
-                } else {
-                    let row = j_empty(5);
-                    j_attach(row, 0, stream);
-                    j_attach(row, 0, j_int(x_third(out)));
-                    j_attach(row, 0, x_arg(current));
-                    j_attach(out, 0, row)
-                }
+                };
+                j_put(f, 6, cell(current))
             };
-            j_put(f, 6, cell(current))
-        };
-        let next = j_get(f, 6);
-        if next == 0 {
-            let out = j_get(f, 7);
-            x_emit(f, if flat || preserve { out } else { x_ordered(name, out) })
+            let next = j_get(f, 6);
+            if next == 0 { x_emit(f, j_get(f, 7)) } else { x_eval(f, filter, x_arg(next), 1) }
         } else {
-            x_eval(f, filter, x_arg(next), 1)
+            if cell(filter) == 46 || (cell(filter) == 501 && cell(x_arg(filter)) == 46 && j_get(filter, 4) == 0) {
+                x_order_fields(f, name, input, filter)
+            } else {
+                x_order_streams(f, name, input, filter, state)
+            }
         }
     }
 }

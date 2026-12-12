@@ -116,6 +116,12 @@ for scalar operations, conversions, UTC dates and output formats. The
 [regular expression tests](tests/regex.py) cover matching, captures and
 substitutions with arbitrary replacement filters.
 
+`sort` and `sort_by` preserve input order among equal keys. For example,
+`[1.00, 2, 1] | sort` produces `[1.00, 1, 2]`. `unique_by` keeps the first
+item in each group. `min_by` chooses the first minimum and `max_by` the
+last maximum. A key filter runs once per item. When it emits multiple
+values, they are compared as an array in emission order.
+
 Use `*` to repeat a string in either operand order. A negative count
 produces null and a positive fraction truncates toward zero. String `/`
 splits on a literal delimiter, with `""` selecting Unicode code points.
