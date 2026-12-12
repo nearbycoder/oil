@@ -10,6 +10,9 @@ import { memoryTests } from "./verify-memory.mjs";
 import { bytesTests } from "./verify-bytes.mjs";
 import { libraryTests } from "./verify-library.mjs";
 import { forwardTests } from "./verify-forward.mjs";
+import { rangeTests } from "./verify-ranges.mjs";
+import { tryTests } from "./verify-try.mjs";
+import { moduleTests } from "./verify-modules.mjs";
 // Exercise the emitted binary with the standard WebAssembly API, without WASI.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -81,6 +84,9 @@ dripTests(compile, join(tmp, "game"), join(tmp, "pixels"));
 memoryTests(compile, reject);
 libraryTests(compile, run, runners, join(tmp, "expected-lib"));
 forwardTests(compile, reject);
+rangeTests(compile, reject, join(tmp, "timing"));
+tryTests(compile, reject, join(tmp, "try"));
+moduleTests(compile, reject, tmp);
 
 const { api, bytes } = compile(readFileSync("example.oil"));
 assert.deepEqual(Object.keys(api), [

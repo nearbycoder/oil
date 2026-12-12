@@ -1,9 +1,34 @@
+fn endpoint() -> u64 needs { native } {
+    must(kind(cursor()) == 2, "expected integer bound");
+    let n = number(cursor());
+    inc(2);
+    n
+}
+
 // Wasm i64 (126) represents u64. Canonical i32 (127) represents bool.
-fn type_name() -> u64 needs { native } {
-    if eat("slice") { 6 } else {
-        if eat("result") { 5 } else {
-            if eat("bytes") { set(16, 1); 3 } else {
-                if eat("u64") { 126 } else {
+// Store bounds in the owning signature or block frame so a nested
+// declaration cannot overwrite an outer binding's annotation.
+fn type_name(bounds: u64) -> u64 needs { native } {
+    set(bounds, 0);
+    put(bounds, 1, max_u64());
+    if eat("u64") {
+        if eat("[") {
+            let lo = endpoint();
+            let dots = pos(cursor());
+            must(eat(".") && eat(".") && eat("=") &&
+                pos(sub(cursor(), 1)) == add(dots, 2), "expected ..=");
+            let high = pos(cursor());
+            let hi = endpoint();
+            require(lo <= hi, "empty integer range", high);
+            need("]");
+            set(bounds, lo);
+            put(bounds, 1, hi)
+        };
+        126
+    } else {
+        if eat("slice") { 6 } else {
+            if eat("result") { 5 } else {
+                if eat("bytes") { set(16, 1); 3 } else {
                     if eat("unit") { 64 } else { need("bool"); 127 }
                 }
             }
@@ -187,7 +212,8 @@ fn expression(minimum: u64) -> unit needs { native } {
 fn block() -> unit needs { native } {
     need("{");
     enter(10);
-    save(1, cell(5))
+    save(1, cell(5));
+    save(7, 0)
 }
 
 // The high 32 bits are a length and the low 32 bits a byte offset.
@@ -243,6 +269,26 @@ fn capabilities() -> u64 needs { native } {
 
 fn function_number(d: u64) -> u64 { sub(d, descriptor(0)) / 72 }
 
+// Each source function has 16 parameter pairs followed by one return
+// pair. Unrestricted and non-u64 types use the full unsigned interval.
+fn signature_bounds(d: u64, i: u64) -> u64 {
+    add(958000, add(mul(function_number(d), 34), mul(i, 2)))
+}
+
+fn restricted(bounds: u64) -> bool needs { native } {
+    cell(bounds) != 0 || get(bounds, 1) != max_u64()
+}
+
+fn restricted_parameters(d: u64) -> bool needs { native } {
+    fold i in range(get(d, 3)) with found = false {
+        found || restricted(signature_bounds(d, i))
+    }
+}
+
+fn fits_bounds(bounds: u64) -> bool needs { native } {
+    cell(9) >= cell(bounds) && cell(10) <= get(bounds, 1)
+}
+
 // Before checking a body, these fields hold its first and last call tokens,
 // the token after the declaration and the caller in the active traversal.
 // Once checked, the first two fields hold the proved return interval.
@@ -269,9 +315,12 @@ fn index_token(info: u64) -> unit needs { native } {
     if at_word("(") { set(token_link(t), open); set(30, t) };
     if at_word(")") && open != 0 { set(30, cell(token_link(open))) };
     if kind(t) == 1 {
-        // The range in "for i in range(...)" is syntax, even when the
-        // program also declares a function named range.
-        let direct = is_at(add(t, 1), "(") && !is_at(sub(t, 1), "in");
+        // After '=', try (...) starts a binding unless this is a fold's
+        // "with name = ..." initializer. Leave invalid typed try bindings
+        // to the block checker, even inside a function named try.
+        let direct = is_at(add(t, 1), "(") &&
+            !(is_at(t, "range") && is_at(sub(t, 1), "in")) &&
+            !(is_at(t, "try") && is_at(sub(t, 1), "=") && !is_at(sub(t, 3), "with"));
         if direct || handler_name(t, open) {
             let last = get(info, 1);
             if last == 0 { set(info, t) } else { set(token_link(last), t) };
@@ -329,7 +378,9 @@ fn header() -> unit needs { native } {
         if cell(5) != 0 { need(",") };
         let param = ident();
         need(":");
-        unknown(type_name());
+        let bounds = signature_bounds(d, cell(5));
+        let t = type_name(bounds);
+        if t == 126 { value(t, cell(bounds), get(bounds, 1)) } else { unknown(t) };
         must(cell(8) != 64, "unit argument");
         must(!visible || cell(8) != 6, "cannot export slice");
         let slot = bind(param);
@@ -342,13 +393,14 @@ fn header() -> unit needs { native } {
     put(d, 3, cell(5));
     need(")");
     need("->");
-    put(d, 2, type_name());
+    put(d, 2, type_name(signature_bounds(d, 16)));
     must(!visible || get(d, 2) != 6, "cannot export slice");
     require(!entry || (!visible && cell(5) == 0 && get(d, 2) == 64),
             "expected fn main() -> unit", pos(name));
     if visible && get(d, 2) == 3 { set(18, 1) };
     put(d, 7, capabilities());
     require(!visible || get(d, 7) == 0, "export must be pure", pos(name));
+    must(!visible || !restricted_parameters(d), "export requires unrestricted parameters");
     enter(20);
     block()
 }
@@ -356,6 +408,12 @@ fn header() -> unit needs { native } {
 fn finish_function() -> unit needs { native } {
     let d = current_fn();
     must(cell(8) == get(d, 2), "return type mismatch");
+    let bounds = signature_bounds(d, 16);
+    if restricted(bounds) {
+        require(fits_bounds(bounds), "return outside declared range", pos(cell(d)));
+        // Calls use a declared restriction. Plain returns retain their inferred interval.
+        value(126, cell(bounds), get(bounds, 1))
+    };
     emit(11);
     put(d, 6, sub(cell(7), get(d, 5)));
     put(summary(d), 0, cell(9));
@@ -364,20 +422,34 @@ fn finish_function() -> unit needs { native } {
 }
 
 fn close_block() -> unit needs { native } {
+    if field(7) != 0 {
+        must(cell(8) == 5, "block containing try must return result");
+        emit(11)
+    };
+    need("}");
     end_scope(field(1));
     leave()
 }
 
 fn statements(p: u64) -> unit needs { native } {
     if p == 10 {
-        if eat("}") {
+        if at_word("}") {
             unknown(64);
             close_block()
         } else {
             if eat("let") {
                 save(2, ident());
-                save(3, if eat(":") { type_name() } else { 0 });
+                save(3, if eat(":") { type_name(add(frame(), 4)) } else { 0 });
                 need("=");
+                save(6, if at_word("try") {
+                    must(field(3) == 0, "try binding cannot have a type annotation");
+                    // All tries in this Oil block share one i64 exit.
+                    if field(7) == 0 {
+                        emit(2); emit(126);
+                        save(7, 1)
+                    };
+                    ident()
+                } else { 0 });
                 phase(11)
             } else {
                 phase(12)
@@ -386,9 +458,23 @@ fn statements(p: u64) -> unit needs { native } {
         }
     } else {
         if p == 11 {
+            if field(6) != 0 {
+                require(cell(8) == 5, "try expects result", pos(field(6)));
+                value(126, 0, 9223372036854775807)
+            };
             must(cell(8) != 64, "cannot bind unit");
             must(field(3) == 0 || field(3) == cell(8), "binding type mismatch");
+            require(field(3) != 126 || fits_bounds(add(frame(), 4)),
+                "binding outside declared range", pos(field(2)));
             let slot = bind(field(2));
+            if field(6) != 0 {
+                // Test a copy in the new local. br_if carries the original
+                // tagged error out, or leaves the success for unwrapping.
+                emit(34); unsigned(slot);
+                emit(32); unsigned(slot); emit(167);
+                emit(65); emit(1); emit(113); emit(13); emit(0);
+                constant(1); emit(136)
+            };
             emit(33);
             unsigned(slot);
             need(";");
@@ -398,7 +484,6 @@ fn statements(p: u64) -> unit needs { native } {
                 must(cell(8) == 64, "unused expression");
                 phase(10)
             } else {
-                need("}");
                 close_block()
             }
         }
@@ -995,6 +1080,13 @@ fn invoke() -> unit needs { native } {
     phase(2)
 }
 
+fn begin_argument() -> unit needs { native } {
+    // Direct calls keep the argument's start across nested expressions.
+    // Intrinsics use the same slot for the first argument's lower bound.
+    if field(5) == 0 { save(6, pos(cursor())) };
+    expression(1)
+}
+
 fn call(name: u64) -> unit needs { native } {
     let op = intrinsic(name);
     let d = cell(token_link(name));
@@ -1017,7 +1109,7 @@ fn call(name: u64) -> unit needs { native } {
         invoke()
     } else {
         phase(6);
-        expression(1)
+        begin_argument()
     }
 }
 
@@ -1032,19 +1124,26 @@ fn argument() -> unit needs { native } {
         }
     };
     must(cell(8) == expected || (formatted(field(5)) && cell(8) == 3), "argument type mismatch");
-    if field(3) == 0 {
-        save(6, cell(9));
-        save(7, cell(10));
-        save(8, cell(19));
-        save(9, cell(20))
-    };
-    if field(3) == 1 {
-        save(10, cell(9));
-        save(11, cell(10))
+    if field(5) == 0 {
+        if expected == 126 {
+            require(fits_bounds(signature_bounds(field(2), field(3))),
+                    "argument outside declared range", field(6))
+        }
+    } else {
+        if field(3) == 0 {
+            save(6, cell(9));
+            save(7, cell(10));
+            save(8, cell(19));
+            save(9, cell(20))
+        };
+        if field(3) == 1 {
+            save(10, cell(9));
+            save(11, cell(10))
+        }
     };
     save(3, add(field(3), 1));
     if eat(",") {
-        expression(1)
+        begin_argument()
     } else {
         need(")");
         invoke()
@@ -1057,6 +1156,8 @@ fn handler() -> u64 needs { native } {
     let d = cell(token_link(ident()));
     must(d != 0 && get(d, 3) == 2 && get(d, 2) == 5 && slot_type(d, 0) == 126 &&
         slot_type(d, 1) != 5 && slot_type(d, 1) != 6, "expected handler (u64, service) -> result");
+    // A later run supplies the service and may forward another step's payload.
+    must(!restricted_parameters(d), "handler requires unrestricted parameters");
     d
 }
 
@@ -1214,6 +1315,7 @@ fn prefix() -> unit needs { native } {
         must(cell(27) != 0, "while requires --runtime");
         // Reenter at the beginning of the condition on each back edge.
         emit(2); emit(64); emit(3); emit(64);
+        save(2, cursor());
         phase(23);
         expression(1)
     } else { prefix_value() }
@@ -1286,16 +1388,59 @@ fn reduction(p: u64) -> unit needs { native } {
     }
 }
 
-// For conditionals, phases 8 and 9 are the then and else continuations.
-// Recognize only a whole comparison between bindings or against zero.
+// For literal guards, slot 2 names the binding, 8..9 save its outer
+// interval and 5..6 hold the else interval until first_arm reuses them.
+fn guard_arm(first: bool, lo: u64, hi: u64) -> unit needs { native } {
+    if first {
+        put(field(2), 3, lo);
+        put(field(2), 4, hi)
+    } else {
+        save(5, lo);
+        save(6, hi)
+    }
+}
+
+fn split_guard(b: u64, op: u64, n: u64, reversed: bool) -> unit needs { native } {
+    let lo = get(b, 3);
+    let hi = get(b, 4);
+    save(2, b);
+    save(8, lo);
+    save(9, hi);
+    guard_arm(false, lo, hi);
+    let equal_arm = is_at(op, "==");
+    if equal_arm || is_at(op, "!=") {
+        if lo <= n && n <= hi {
+            guard_arm(equal_arm, n, n);
+            // Removing an interior point does not change the enclosing interval.
+            if lo < hi && n == lo { guard_arm(!equal_arm, add(lo, 1), hi) };
+            if lo < hi && n == hi { guard_arm(!equal_arm, lo, sub(hi, 1)) }
+        }
+    } else {
+        let below = if reversed {
+            is_at(op, ">") || is_at(op, ">=")
+        } else {
+            is_at(op, "<") || is_at(op, "<=")
+        };
+        // Split before n for x < n and x >= n, after n for x <= n and x > n.
+        let cut = if below == (size(op) == 1) { n } else { add(n, 1) };
+        // Keep the original interval for impossible arms, including MAX + 1
+        // wrapping to zero. Only an interior cut yields two nonempty intervals.
+        if lo < cut && cut <= hi {
+            guard_arm(below, lo, sub(cut, 1));
+            guard_arm(!below, cut, hi)
+        }
+    }
+}
+
+// Only a whole comparison proves a bound. For two bindings, slots 8..9
+// instead name the ordered pair and slot 10 selects the proving arm.
 fn guard(start: u64) -> unit needs { native } {
     save(2, 0);
-    save(3, 0);
     save(10, 0);
     if cursor() == add(start, 3) {
         let reversed = kind(start) == 2;
         let name = if reversed { add(start, 2) } else { start };
-        let zero = if reversed { start } else { add(start, 2) };
+        let literal = if reversed { start } else { add(start, 2) };
         let op = add(start, 1);
         if kind(start) == 1 && kind(add(start, 2)) == 1 {
             let a = lookup(start);
@@ -1308,17 +1453,9 @@ fn guard(start: u64) -> unit needs { native } {
                 if is_at(op, ">=") || is_at(op, "<=") { save(10, 9) }
             }
         };
-        if kind(name) == 1 && is_at(zero, "0") {
+        if kind(name) == 1 && kind(literal) == 2 {
             let b = lookup(name);
-            if b != 0 && get(b, 1) == 126 && get(b, 3) == 0 && get(b, 4) > 0 {
-                save(2, b);
-                if is_at(op, "!=") || is_at(op, if reversed { "<" } else { ">" }) {
-                    save(3, 8)
-                };
-                if is_at(op, "==") || is_at(op, if reversed { ">=" } else { "<=" }) {
-                    save(3, 9)
-                }
-            }
+            if b != 0 && get(b, 1) == 126 { split_guard(b, op, number(literal), reversed) }
         }
     }
 }
@@ -1384,18 +1521,17 @@ fn conditional(p: u64) -> unit needs { native } {
     if p == 7 {
         must(cell(8) == 127, "expected bool condition");
         guard(field(2));
-        if field(3) == 8 { put(field(2), 3, 1) };
         emit(4);
         save(4, cell(7));
         emit(0);
         phase(8);
         block()
     } else {
-        if field(3) == p { put(field(2), 3, 0) };
+        if field(2) != 0 { guard_arm(true, field(8), field(9)) };
         if p == 8 {
             if eat("else") {
+                if field(2) != 0 { guard_arm(true, field(5), field(6)) };
                 first_arm();
-                if field(3) == 9 { put(field(2), 3, 1) };
                 phase(9);
                 block()
             } else {
@@ -1530,10 +1666,12 @@ fn step() -> unit needs { native } {
     if p == 21 || p == 22 { action_step(p) };
     if p == 23 {
         must(cell(8) == 127, "expected bool condition");
+        guard(field(2));
         emit(69); emit(13); emit(1);
         phase(24); block()
     };
     if p == 24 {
+        if field(2) != 0 { guard_arm(true, field(8), field(9)) };
         must(cell(8) == 64, "while requires unit");
         emit(12); emit(0); emit(11); emit(11);
         unknown(64); phase(2)
@@ -1588,8 +1726,18 @@ fn compile() -> unit needs { native } {
 }
 
 fn main() -> unit needs { native, stdin, stdout, args, fs } {
-    let first = if argc() > 0 && equal(arg(0), "--runtime") { 1 } else { 0 };
-    set(27, first);
+    // Accept the two leading flags in either order. Stop at the first path.
+    let first = fold i in range(2) with next = 0 {
+        if i != next || i >= argc() { next } else {
+            if equal(arg(i), "--runtime") && cell(27) == 0 {
+                set(27, 1); add(next, 1)
+            } else {
+                if equal(arg(i), "--locations") && cell(100) == 0 {
+                    set(100, 1); add(next, 1)
+                } else { next }
+            }
+        }
+    };
     let files = sub(argc(), first);
     let file = files >= 3 && equal(arg(sub(argc(), 2)), "-o");
     let n = if file { sub(files, 2) } else { files };
@@ -1597,6 +1745,7 @@ fn main() -> unit needs { native, stdin, stdout, args, fs } {
         load_source(false)
     } else {
         for i in range(n) {
+            set(101, add(i, 1));
             require(!equal(arg(add(first, i)), "-o"), "usage: oil-wasm sources... [-o output]", 0);
             match redirect_input(arg(add(first, i))) {
                 ok(opened) { load_source(i != 0) }

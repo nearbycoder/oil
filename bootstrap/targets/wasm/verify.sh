@@ -26,6 +26,10 @@ done
 "$tmp/native-slices" > "$tmp/slices"
 "$seed" build event.oil -o "$tmp/native-event"
 "$tmp/native-event" > "$tmp/event"
+"$seed" build ../../tests/ranges/timing.oil -o "$tmp/native-timing"
+"$tmp/native-timing" > "$tmp/timing"
+"$seed" build ../../tests/try/bindings.oil -o "$tmp/native-try"
+"$tmp/native-try" > "$tmp/try"
 
 # Run the very same example as a native Oil program as well as via Wasm.
 cat > "$tmp/driver.oil" <<'OIL'

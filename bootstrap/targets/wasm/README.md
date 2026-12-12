@@ -41,6 +41,13 @@ checking error exits 2 with a zero-based source byte offset on stderr.
 The compiler finishes checking and assembly before opening the destination.
 The output mode is 0666 subject to umask, with exclusive creation.
 
+Pass `--locations` before the paths to also show the input number, line
+and byte column, all starting at 1. For example,
+`input 2:3:4: unknown binding 87` points to the fourth byte of line 3 in
+the second file. The final offset counts bytes across all inputs, including
+the inserted newlines. Stdin is input 1. Either flag can come first when
+combining `--locations` with `--runtime`.
+
 ```sh
 printf '%s\n' 'export fn square(n:u64)->u64 { let x = n & 65535; x * x }' |
   "$out/oil-wasm" > "$out/square.wasm"
@@ -77,11 +84,9 @@ fn group_size() -> u64 { 4 }
   either declaration order. Multiplication must fit at the largest possible product.
   Division requires a nonzero lower bound. Use `wrap_add`, `wrap_sub` or
   `wrap_mul` for modular arithmetic. Use `sat_add` to clamp at the unsigned
-  maximum and `sat_sub` to clamp at zero. Direct comparisons with zero
-  refine divisors in the corresponding branch. A proof ends at the branch
-  boundary. A direct `x > y` comparison between bindings can prove
-  `x - y` and `x - 1 - y` in the true branch. The false branch of
-  `x <= y` provides the same proof.
+  maximum and `sat_sub` to clamp at zero. A direct `x > y` comparison
+  between bindings can prove `x - y` and `x - 1 - y` in the true branch.
+  The false branch of `x <= y` provides the same proof.
 - `ok(n)` and `err(code)` require a statically bounded 63-bit unsigned
   payload. A `result` crosses the host boundary as an i64 whose low bit
   is 0 for success or 1 for error. In JavaScript use
@@ -110,6 +115,48 @@ fn group_size() -> u64 { 4 }
 - This is a separate subset compiler. Neither mode implements records
   or recursion. The Linux compiler still emits ELF directly.
 
+### Checked ranges and fallible bindings
+
+Both modes accept inclusive `u64[lo..=hi]` ranges on parameters, returns
+and typed `let` bindings. The endpoints must be unsigned decimal literals.
+A single value is valid. The compiler checks the entire inferred interval
+of every argument, return and initializer against its annotation. These
+checks happen at compile time and keep the existing i64 representation.
+
+```oil
+export fn period(input: result) -> result {
+    let hz = try input;
+    if hz == 0 { err(1) } else {
+        if hz > 100 { err(2) } else { ok(tick_ms(hz)) }
+    }
+}
+
+fn tick_ms(hz: u64[1..=100]) -> u64[10..=1000] {
+    1000 / hz
+}
+```
+
+`let hz = try input;` evaluates the result once. Success binds the
+unsigned 63-bit payload. Failure skips the rest of the innermost block
+and yields the original tagged error from that block. The block must
+produce a `result`, and the binding cannot have a type annotation.
+Effects are checked even in code skipped on failure. See the
+[native example](../../tests/try/bindings.oil) for a deferred service,
+an `if` arm and a fold.
+
+In `period`, the two guards prove that the argument to `tick_ms` lies
+between 1 and 100. A direct comparison between a binding and a literal
+in either order narrows each `if` arm and the body of a runtime `while`.
+The checker understands `<`, `<=`, `>`, `>=`, `==` and `!=`. It restores
+the outer bounds on exit. Compound conditions and exclusions of an
+interior value leave the enclosing interval unchanged.
+
+An annotated local keeps any tighter bounds from its initializer. Calls
+to a function with a restricted return type use its declared interval.
+Plain `u64` returns retain Wasm's inferred bounds. Exported functions
+and deferred handlers require unrestricted parameters. Writing the
+full interval explicitly is equivalent to plain `u64`.
+
 ## Deferred effects
 
 `defer(handler, input)` captures a u64 input immediately. Each handler
@@ -124,8 +171,8 @@ after their use. Handler references participate in cycle detection.
 
 ## Runtime checks and Crude integration
 
-Pass `--runtime` first to compile applications with workspace indices
-and ranges that depend on runtime state. This raises the source limit
+Pass `--runtime` before the source paths to compile applications with
+workspace indices and ranges that depend on runtime state. This raises the source limit
 to 256 KiB, the function limit to 1,024 and the per-range limit to
 16,777,216. Unresolved memory accesses and range counts receive unsigned
 64-bit bounds checks before narrowing. Violations trap synchronously
@@ -428,9 +475,11 @@ set `QEMU_X86_64` for the reverse. The suite compares both builds of
 each generator, checks emitted bytes and diagnostics across both CPUs,
 validates modules with the host WebAssembly engine, and compares exported
 calls with the same functions compiled to a native Oil executable.
-It also covers [forward calls and cycles](verify-forward.mjs), signed
-LEB128 boundaries, long names and sections, scope, type and arithmetic
-errors, resource limits and file creation.
+It also covers [range proofs](verify-ranges.mjs), [try bindings](verify-try.mjs),
+[multi-file diagnostics](verify-modules.mjs),
+[forward calls and cycles](verify-forward.mjs), signed LEB128 boundaries,
+long names and sections, scope, type and arithmetic errors, resource limits
+and file creation.
 
 The [WebAssembly Core 1 binary format](https://www.w3.org/TR/wasm-core-1/#binary-format)
 defines the sections and integer encodings used by this generator.

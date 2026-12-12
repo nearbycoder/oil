@@ -18,6 +18,11 @@ allowance. These limits are independent. A small source can still exhaust
 the code buffer. Host memory, cell storage and runtime snapshots do not
 consume the literal pool.
 
+Each source function has room for inclusive bounds on all 16 parameters
+and its return type. A range annotation uses no additional Wasm local.
+Each `let name = try expression;` uses one payload slot within the normal
+64-slot limit. Bindings in the same block share one error exit.
+
 Build one module per scene. Pass the dependencies and a small `main`
 that calls setup and paint to the compiler in any file order. The
 [Button integration check](verify-crude.sh) shows the full build and compares
