@@ -1,7 +1,7 @@
 # Seven Oil commands on Linux pipes
 
 [Interactive results](https://nearbycoder.github.io/oil/?suite=streams#benchmarks)
-compare the [Oil programs at 37f42ec](https://github.com/nearbycoder/oil/tree/37f42ecbf1193598c1c53f3f8ec2e7fcc92429d0/bootstrap/tools)
+compare the [Oil programs at 7f9f3da](https://github.com/nearbycoder/oil/tree/7f9f3da90a5c30565fbdd03814a6da274a0c41b7/bootstrap/tools)
 with GNU coreutils 9.12. The [pinned Blood tools](blood-linux-x86_64.json)
 cover other commands. See the [three-way comparison](README.md#self-hosted-tools-on-linux-x64)
 for grep, file discovery, disk usage, JSON and AWK.
@@ -15,28 +15,42 @@ per run.
 
 | Oil command | GNU peer | Run 1 | Run 2 | Run 3 | Oil wins |
 |---|---|---:|---:|---:|---:|
-| `owc -l` | `wc` | **2.5513 / 2.5307** | **2.4754 / 2.4107** | **2.5024 / 2.4568** | 37/93 |
-| `owc -c` | `wc` | 2.5185 / 2.5994 | 2.4516 / 2.4760 | **2.4784 / 2.4500** | 46/93 |
-| `ohead -n 10000` | `head` | 0.4271 / 0.6828 | 0.4120 / 0.6735 | 0.4056 / 0.6836 | 91/93 |
-| `ohead -c 1048576` | `head` | 1.0075 / 1.1585 | 0.9777 / 1.1073 | 0.9697 / 1.1142 | 90/93 |
-| `otail -n 1000` | `tail` | 2.4831 / 2.9116 | 2.3980 / 2.7473 | 2.4065 / 2.7056 | 82/93 |
-| `otail -c 65536` | `tail` | 2.5195 / 2.6991 | 2.4688 / 2.6351 | 2.4556 / 2.5933 | 79/93 |
-| `ocut -d, -f2` | `cut` | 2.2796 / 2.6892 | 2.2629 / 2.6196 | 2.2526 / 2.6444 | 90/93 |
-| `ocut -b 1-8` | `cut` | **2.5221 / 2.3472** | 2.2521 / 2.2646 | **2.2447 / 2.2371** | 39/93 |
-| `ouniq -c` | `uniq` | 3.6015 / 5.5410 | 3.5865 / 5.4938 | 3.5488 / 5.4377 | 93/93 |
-| `ouniq -d` | `uniq` | 3.4588 / 5.4704 | 3.3921 / 5.2423 | 3.3812 / 5.2996 | 91/93 |
-| `opaste - -` | `paste` | 3.0630 / 5.1906 | 3.0329 / 5.1303 | 3.1003 / 5.1045 | 91/93 |
-| `opaste -s -d,` | `paste` | 2.8832 / 4.9275 | 2.8062 / 4.8268 | 2.8293 / 4.8850 | 89/93 |
-| `otr a-z A-Z` | `tr` | 2.2256 / 2.3503 | 2.1908 / 2.3227 | 2.1883 / 2.3132 | 80/93 |
-| `otr -d 0-9` | `tr` | 2.3630 / 2.3932 | 2.2735 / 2.3363 | 2.2920 / 2.3245 | 62/93 |
+| `owc -l` | `wc` | 1.0101 / 2.1880 | 1.0053 / 2.1255 | 1.0037 / 2.1428 | 93/93 |
+| `owc -c` | `wc` | 1.0063 / 2.1680 | 0.9987 / 2.1304 | 0.9992 / 2.1234 | 93/93 |
+| `ohead -n 10000` | `head` | 0.2545 / 0.5908 | 0.2534 / 0.5767 | 0.2539 / 0.5717 | 92/93 |
+| `ohead -c 1048576` | `head` | 0.4499 / 0.9695 | 0.4443 / 0.9527 | 0.4440 / 0.9544 | 93/93 |
+| `otail -n 1000` | `tail` | 1.0442 / 2.5003 | 1.0358 / 2.4958 | 1.0326 / 2.4759 | 93/93 |
+| `otail -c 65536` | `tail` | 0.9958 / 2.2823 | 0.9948 / 2.2743 | 0.9926 / 2.2668 | 93/93 |
+| `ocut -d, -f2` | `cut` | 1.5856 / 2.2776 | 1.5847 / 2.2613 | 1.5808 / 2.2547 | 93/93 |
+| `ocut -b 1-8` | `cut` | 1.3967 / 1.9862 | 1.3885 / 1.9763 | 1.3822 / 1.9504 | 93/93 |
+| `ouniq -c` | `uniq` | 3.0471 / 4.7980 | 3.0450 / 4.7092 | 3.0245 / 4.7128 | 92/93 |
+| `ouniq -d` | `uniq` | 2.9655 / 4.6818 | 2.9459 / 4.6741 | 2.9195 / 4.6389 | 93/93 |
+| `opaste - -` | `paste` | 2.6805 / 4.4507 | 2.7437 / 4.4343 | 2.6690 / 4.4459 | 93/93 |
+| `opaste -s -d,` | `paste` | 2.7652 / 4.2541 | 2.7308 / 4.2127 | 2.7414 / 4.2204 | 91/93 |
+| `otr a-z A-Z` | `tr` | 1.5776 / 1.9830 | 1.5553 / 1.9797 | 1.5590 / 1.9585 | 92/93 |
+| `otr -d 0-9` | `tr` | 1.5715 / 2.0078 | 1.5621 / 1.9919 | 1.5620 / 1.9719 | 93/93 |
 
-Oil led on 36 of 42 task medians and finished sooner in 1,060 of 1,302
+Oil led all 42 wall and CPU medians and finished sooner in 1,297 of
+1,302 paired rounds in [run 1](results/history/streams-seek-1.json),
+[run 2](results/history/streams-seek-2.json) and [run 3](results/streams.json).
+The writer and reader shared a logical CPU. See the [delivery experiment](optimization.md#input-delivery)
+for the impact of putting the writer on another CPU or supplying a file.
+
+## Earlier runs
+
+After adding backoff on short reads, packed byte scans and in-place
+deletion, Oil led all 42 wall medians in [run 1](results/history/streams-flow-1.json),
+[run 2](results/history/streams-flow-2.json) and
+[run 3](results/history/streams-flow-3.json). These images precede the
+regular-file seek primitive. None of the pipe workloads use that shortcut.
+
+Before those changes, Oil led on 36 of 42 task medians and finished sooner in 1,060 of 1,302
 paired rounds. GNU wc led all three line counts and one byte count. GNU
 cut led two byte selections. The paired 95% intervals computed with
 [paired_wall](gaps.py) include zero in all six wc comparisons and two of
 three byte selections. GNU tr used less CPU for deleting digits in every
 run. Each sample remains available in [run 1](results/history/streams-1.json),
-[run 2](results/history/streams-2.json) and [run 3](results/streams.json).
+[run 2](results/history/streams-2.json) and [run 3](results/history/streams-3.json).
 The [first run](results/history/streams-initial.json) used an earlier otail
 with different read-error handling and is outside these counts.
 

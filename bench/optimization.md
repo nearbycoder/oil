@@ -4,11 +4,92 @@
 
 The [first Linux x64 run](results/history/freestanding-first.json) trailed
 Blood on all eleven medians. The [latest three runs](README.md#self-hosted-tools-on-linux-x64)
-led Blood on all 33 task medians and the native commands on 32. The
-[site](https://nearbycoder.github.io/oil/#benchmarks) retains the earlier
-measurements. Each result describes a particular workload and host.
+led both Blood and native commands on all 33 task medians. The
+[site](https://nearbycoder.github.io/oil/#benchmarks) retains every earlier
+measurement. Each result describes a particular workload and host.
 
-**Allocated disk space remains close.** In [run 2](results/history/freestanding-parity200-2.json),
+## Input delivery
+
+Five commands now use a [shared reader](../bootstrap/lib/streams/bulk.oil).
+After a short read of at most 4 KiB, it offers the CPU to the writer
+before reading again. If another small read follows, it backs off for
+15 reads. This reduces handoffs on a shared CPU. Larger reads bypass the
+hint. The x64 runtime also accelerates full blocks of byte counts and
+masks on AVX2 hosts, retaining the fallback for other CPUs. The
+[packed compactor](../bootstrap/README.md#packed-workspace-bytes) lets
+otr remove arbitrary sets of bytes in one forward pass.
+
+For inherited regular stdin, [owc](../bootstrap/tools/owc/) can use the
+current position and the end of a stable file to count remaining bytes.
+It leaves the descriptor at EOF after counting and reads through
+pipes normally. For disk accounting, odu uses a smaller metadata result
+when timestamps are unnecessary.
+
+[The experiment](delivery.py) rebuilt both Oil revisions and interleaved
+them with GNU tools on the same host. It checked stdout and status before
+timing, shuffled tasks and tool order, discarded two warmups and retained
+31 measured rounds. The reader ran on logical CPU 6. The pipe writer used
+CPU 6 or 4. File input used the same 2,752,554 bytes in tmpfs. Each disk
+tree had 128 directories of 128 files. The wall clock includes fork and
+exec. Output went to the null device.
+
+Medians are milliseconds. **Saved** compares [7f9f3da](results/history/delivery-seek.json)
+with the previous build at [dcfa2a7](https://github.com/nearbycoder/oil/tree/dcfa2a7).
+A positive percentage favors the new build. The last column is the 95%
+sign-test interval for the paired difference in milliseconds, new minus
+old. Negative differences favor the new build. These are individual
+intervals with no adjustment for multiple comparisons.
+
+| Input | Command | Previous | New | GNU | Saved | Paired difference (ms) |
+|---|---|---:|---:|---:|---:|---:|
+| One CPU | `owc -l` | 2.3038 | 1.0503 | 2.2689 | +54.4% | -1.3441 to -1.1754 |
+| One CPU | `owc -c` | 2.2728 | 1.0604 | 2.2666 | +53.3% | -1.2560 to -1.1283 |
+| One CPU | `ocut -d, -f2` | 2.0537 | 1.6619 | 2.3818 | +19.1% | -0.4183 to -0.2911 |
+| One CPU | `ocut -b 1-8` | 2.1908 | 1.4527 | 2.0356 | +33.7% | -0.8169 to -0.6426 |
+| One CPU | `otr -d 0-9` | 2.0387 | 1.6655 | 2.0668 | +18.3% | -0.4201 to -0.3825 |
+| Two CPUs | `owc -l` | 0.9608 | 0.9393 | 1.1695 | +2.2% | -0.0401 to +0.0046 |
+| Two CPUs | `owc -c` | 0.9596 | 0.9803 | 1.1009 | -2.2% | +0.0025 to +0.0651 |
+| Two CPUs | `ocut -d, -f2` | 0.9808 | 0.9479 | 1.6862 | +3.4% | -0.0812 to +0.0221 |
+| Two CPUs | `ocut -b 1-8` | 0.9974 | 0.9663 | 1.0908 | +3.1% | -0.0985 to +0.0220 |
+| Two CPUs | `otr -d 0-9` | 1.3379 | 0.8791 | 0.9820 | +34.3% | -0.4930 to -0.3325 |
+| Regular file | `owc -l` | 0.2743 | 0.2635 | 0.4701 | +3.9% | -0.0305 to +0.0046 |
+| Regular file | `owc -c` | 0.2908 | 0.0992 | 0.2473 | +65.9% | -0.2491 to -0.1386 |
+| Regular file | `ocut -d, -f2` | 0.9421 | 0.8834 | 1.5911 | +6.2% | -0.1221 to -0.0069 |
+| Regular file | `ocut -b 1-8` | 0.7004 | 0.6822 | 1.0024 | +2.6% | -0.0707 to +0.0454 |
+| Regular file | `otr -d 0-9` | 1.2624 | 0.8575 | 1.0109 | +32.1% | -0.4339 to -0.3520 |
+| tmpfs | `odu -skl` | 10.8561 | 10.5503 | 11.5235 | +2.8% | -2.1953 to +1.9958 |
+| tmpfs | `odu -sbl` | 11.1961 | 9.2364 | 11.9878 | +17.5% | -2.9668 to +1.2302 |
+| Btrfs | `odu -skl` | 9.5171 | 12.2738 | 10.9336 | -29.0% | -0.6846 to +3.1698 |
+| Btrfs | `odu -sbl` | 9.9678 | 9.6369 | 11.1994 | +3.3% | -1.9375 to +0.5189 |
+
+**Where it helped.** All five shared-CPU pipe tasks improved. Digit
+deletion also improved with a separate writer and on a regular file.
+The [intermediate experiment](results/history/delivery-flow.json) at
+dd9bb74 exposed a remaining cost for byte counting on regular stdin.
+The seek change reduced that median to 0.0992 ms in the final study.
+
+**Where to look next.** With the writer on a different CPU, byte counting
+took 2.2% longer than the old Oil build. Measure the price of unsuccessful
+yields on different pipe sizes and CPU placements. Allocated space on
+Btrfs took 12.2738 ms against 10.9336 ms for GNU du and 9.5171 ms for the
+old build. All four disk intervals span zero. Repeat on controlled warm
+and cold filesystems before attributing the difference to metadata layout.
+These results do not establish hardware ARM64 performance.
+
+Reproduce with the two commits in local Git history, Clang for the meter,
+GNU coreutils and two available CPUs. Put the second tree on another
+filesystem with `--disk` if needed. Use `--before-seek` for the
+intermediate comparison. The verification checks executable hashes
+against the corresponding three-way and pipe studies.
+
+```sh
+TMPDIR=/tmp python3 bench/delivery.py --reader 6 --writer 4 >out/delivery.json
+python3 -m unittest discover -s tests -p test_delivery.py
+```
+
+### Earlier allocated-space result
+
+In [run 2](results/history/freestanding-parity200-2.json),
 the wall median for odu was 0.0499 ms higher than GNU du. Subtracting the
 two tools' times *within each round* instead gave a median difference of
 −0.7402 ms and a 95% sign-test interval of −0.9937 to −0.4346 ms. GNU du
@@ -16,13 +97,6 @@ had the lower overall median. Oil won 28 of 31 paired rounds. Sorting each
 tool independently can select different rounds as the two medians. Both
 comparisons matter when the filesystem varies between rounds. Test more
 filesystems before generalizing.
-
-**Pipes need separate measurements.** [The GNU comparison](streams.md)
-shows remaining gaps for line and byte counting and byte selection.
-Digit deletion consistently used more CPU in otr, even with the lower
-wall-time medians. Investigate the cost of packing surviving bytes and
-compare pipe delivery against a resident input buffer before changing
-the scanner. Keep output checks ahead of every timing pass.
 
 ### Prior work on the five tools
 

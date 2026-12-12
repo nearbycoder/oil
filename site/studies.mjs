@@ -1,31 +1,53 @@
 // Every chart is one recorded run. Retain exact source revisions when
 // the current tree has moved on, including the freestanding compiler.
 export const suites = [
-  {
-    id: "pure",
-    label: "Pure Oil · 3",
-    file: "./freestanding.json",
-    source: "5d8c98d086977d9f2349556fb0a69e75e5cae04b/bootstrap/tools",
-    scope:
-      "Self-hosted Oil, Blood and native tools on the same inputs. Oil matched 735 cases on x64 and emulated ARM64. Run 3 of 3.",
-  },
-  ...["./freestanding-parity200-2.json", "./freestanding-parity200-1.json"].map((file, i) => ({
-    id: "pure-run-" + (2 - i),
-    label: "Pure Oil · " + (2 - i),
+  ...["./freestanding.json", "./freestanding-seek-2.json", "./freestanding-seek-1.json"].map((file, i) => ({
+    id: i === 0 ? "pure" : "pure-run-" + (3 - i),
+    label: "Pure Oil · " + (3 - i),
     file,
-    source: "5d8c98d086977d9f2349556fb0a69e75e5cae04b/bootstrap/tools",
+    source: "7f9f3da90a5c30565fbdd03814a6da274a0c41b7/bootstrap/tools",
     scope:
-      i === 0
-        ? "Run 2 of 3. GNU du led on allocated space by 0.050 ms. Oil finished sooner in 28 of 31 paired rounds on that task."
-        : "Run 1 of 3. Same self-hosted binaries, inputs and reference tools. Outputs checked before timing.",
+      "Self-hosted Oil, Blood and native tools on the same inputs. Oil matched 735 cases on x64 and emulated ARM64. Run " + (3 - i) + " of 3.",
   })),
-  ...["./streams.json", "./streams-2.json", "./streams-1.json"].map((file, i) => ({
+  ...["./streams.json", "./streams-seek-2.json", "./streams-seek-1.json"].map((file, i) => ({
     id: i === 0 ? "streams" : "streams-run-" + (3 - i),
     label: "GNU pipes · " + (3 - i),
     file,
-    source: "37f42ecbf1193598c1c53f3f8ec2e7fcc92429d0/bootstrap/tools",
+    source: "7f9f3da90a5c30565fbdd03814a6da274a0c41b7/bootstrap/tools",
     scope:
       "Seven Oil commands and GNU coreutils on 65,537 lines of piped input. The pinned Blood tools cover other commands. Run " + (3 - i) + " of 3.",
+  })),
+  ...["./freestanding-flow-3.json", "./freestanding-flow-2.json", "./freestanding-flow-1.json"].map((file, i) => ({
+    id: "pure-flow-" + (3 - i),
+    label: "Before stdin seek · " + (3 - i),
+    file,
+    source: "dd9bb740f4b1d35c7783ce6e2ebdc9bb54f993d4/bootstrap/tools",
+    scope:
+      "First run series with shorter directory metadata and packed byte scans. The later compiler adds seek support for regular files. Run " + (3 - i) + " of 3.",
+  })),
+  ...["./streams-flow-3.json", "./streams-flow-2.json", "./streams-flow-1.json"].map((file, i) => ({
+    id: "streams-flow-" + (3 - i),
+    label: "Pipes before stdin seek · " + (3 - i),
+    file,
+    source: "dd9bb740f4b1d35c7783ce6e2ebdc9bb54f993d4/bootstrap/tools",
+    scope:
+      "Seven commands with short-read backoff, before the regular file shortcut in owc. The input here is a pipe. Run " + (3 - i) + " of 3.",
+  })),
+  ...["./freestanding-parity200-3.json", "./freestanding-parity200-2.json", "./freestanding-parity200-1.json"].map((file, i) => ({
+    id: "pure-parity200-" + (3 - i),
+    label: "Before bulk reads · " + (3 - i),
+    file,
+    source: "5d8c98d086977d9f2349556fb0a69e75e5cae04b/bootstrap/tools",
+    scope:
+      "Earlier self-hosted tools. GNU du led on allocated space by 0.050 ms in run 2. Run " + (3 - i) + " of 3.",
+  })),
+  ...["./streams-3.json", "./streams-2.json", "./streams-1.json"].map((file, i) => ({
+    id: "streams-parity200-" + (3 - i),
+    label: "Pipes before bulk reads · " + (3 - i),
+    file,
+    source: "37f42ecbf1193598c1c53f3f8ec2e7fcc92429d0/bootstrap/tools",
+    scope:
+      "Before the short-read and byte compaction changes. GNU wc led all three line counts. Run " + (3 - i) + " of 3.",
   })),
   {
     id: "streams-initial",

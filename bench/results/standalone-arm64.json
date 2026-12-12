@@ -117,8 +117,8 @@
     }
   },
   "build": {
-    "compiler_sha256": "6d4ee402b2acbb26e8951884132a074951ede0fd763a7b0b8e1ac3b08a1332d1",
-    "compiler_source_sha256": "64ed72dfb49d3caff7ba5b4dfda715f4d32fe7a2a34b01b79572f5f61796f516",
+    "compiler_sha256": "75e0930f7c11c542b96ece769b2aba94dcdfcb2254d2658453c06d345db1f252",
+    "compiler_source_sha256": "b8ade9d3b52043dd89ec3bbcc12dccaf6cbc45640eeb99ab68da562b30c65994",
     "sources": {
       "oawk": {
         "tools/oawk/number.oil": "9cc4c05a0f13356caa807c2452140936ee983007c95a6cfd14bd5923b6ef33a9",
@@ -131,7 +131,7 @@
         "lib/time/calendar.oil": "2c158a63edb1b0af17f35ac6882f01690d267e1b7ab9a7d63c80d6ea95fc432f",
         "tools/odu/inodes.oil": "3a480ebc9e3e3e6af123b7fff3a09e5f3cc04c5ed67bbedaf138b578bd82f49e",
         "tools/odu/zone.oil": "5366c06973e6cb8f609fdf4e4ee808fa38b895254ca405d55da6458593b3faec",
-        "tools/odu/walk.oil": "807870f50bffd0c4a581a610427cbda9758442ddfdd48340f1c3cb2eb48d9ffe"
+        "tools/odu/walk.oil": "e9b7490f17cba555ef0fc2906b47875b0b0332561cdfff1bd28664f97342a26b"
       },
       "ofd": {
         "lib/time/calendar.oil": "2c158a63edb1b0af17f35ac6882f01690d267e1b7ab9a7d63c80d6ea95fc432f",
@@ -178,13 +178,13 @@
         "tools/ojq/main.oil": "7e9fa43e07c83d26db5f55790b2ac7ba4e12f6c1c366eaa037e2026d97e23a99"
       }
     },
-    "target_seed_sha256": "dbb138601b889db7855cbeae4025643b283b2eb9a230a59a1ad678a84fb0a243",
+    "target_seed_sha256": "c63905a0ff0810bbf373bc99a2fd5d825299cbfa8b18eb6c419b88c85054dbe8",
     "images": {
-      "oawk": "46e1c52154f7134478cb7904304b4868cfac3f2714c18ae26fcdbb8a9b106590",
-      "odu": "b9f9acb5117212ae269521de4a12341ce859c74ff3a0fa418e73fb836bfa2f82",
-      "ofd": "86d885c1010372a3a49fc4ad6fb06b3db5b68efa551bb01e2f4b046ecc2141ca",
-      "ogrep": "f3dd50b98b44bdb2e06f101a258bd1800ecb5de6023d4ee41e6554cf6a520bad",
-      "ojq": "1c0519746a4644578adfa26c502908d4ff73a101672c9292c33bda4d27dcd280"
+      "oawk": "e4c861657329069b65bbf94966acd89c732d0e8cea6c9543e5f66ac7901a44a7",
+      "odu": "6e13a0b00ae2f06bacbdb439db1bb137a9bb89b27b82731d209287c3f8e8f97f",
+      "ofd": "3aace09f04899058e4d8fd283290288235d6acf0f37e81e9fedf7be55bf0f42f",
+      "ogrep": "c02ebf6d0d9cb68a2a8c9cf4e08a2c585f2c425ca3834ba0e5eb7de54493f093",
+      "ojq": "5c4f4c9abbd3d69b40a4f20f160bbae5a5573ddcfc0ba4a029e9e0ee1079d866"
     }
   },
   "summary": {
@@ -2970,12 +2970,12 @@
       "native": {
         "status": 0,
         "bytes": 26,
-        "sha256": "bc99c91dcbd56796a83bb9b3c8495c756d5b7ae9124d9e78091eb7cb4b745516"
+        "sha256": "46cbd0dd825b1122233287b960ba9cc1db42ae6452e17d58e7b0ceedac65a080"
       },
       "oil": {
         "status": 0,
         "bytes": 26,
-        "sha256": "bc99c91dcbd56796a83bb9b3c8495c756d5b7ae9124d9e78091eb7cb4b745516"
+        "sha256": "46cbd0dd825b1122233287b960ba9cc1db42ae6452e17d58e7b0ceedac65a080"
       },
       "result": "match"
     },
@@ -2987,12 +2987,12 @@
       "native": {
         "status": 0,
         "bytes": 37,
-        "sha256": "f8a7a48f30a979944d1b80d970eb453452e2996a678590109e13d61a61878551"
+        "sha256": "3e98f7902449890fa53a7ebfd331953422561dd0c8b3235a6cfc2b39ef22170e"
       },
       "oil": {
         "status": 0,
         "bytes": 37,
-        "sha256": "f8a7a48f30a979944d1b80d970eb453452e2996a678590109e13d61a61878551"
+        "sha256": "3e98f7902449890fa53a7ebfd331953422561dd0c8b3235a6cfc2b39ef22170e"
       },
       "result": "match"
     },
@@ -3004,12 +3004,12 @@
       "native": {
         "status": 0,
         "bytes": 151,
-        "sha256": "4ee5002b3e00ed64359b6c0cad0bba79c5c0ad27b33e96ab021f683371d1ed1e"
+        "sha256": "4892f3b960d7981b921659b5bc37ba507f89f947f86c2801e928631b4786d1f8"
       },
       "oil": {
         "status": 0,
         "bytes": 151,
-        "sha256": "4ee5002b3e00ed64359b6c0cad0bba79c5c0ad27b33e96ab021f683371d1ed1e"
+        "sha256": "4892f3b960d7981b921659b5bc37ba507f89f947f86c2801e928631b4786d1f8"
       },
       "result": "match"
     },
@@ -3021,12 +3021,12 @@
       "native": {
         "status": 0,
         "bytes": 34,
-        "sha256": "6bf3410f286a1b67596e6b5dc5011db4db7d8d4caae17455d5d6c1c4906e32fd"
+        "sha256": "ce5c0e783313eabb60de6bff9fa452721b183254ba71a903d0f6bb0227461148"
       },
       "oil": {
         "status": 0,
         "bytes": 34,
-        "sha256": "6bf3410f286a1b67596e6b5dc5011db4db7d8d4caae17455d5d6c1c4906e32fd"
+        "sha256": "ce5c0e783313eabb60de6bff9fa452721b183254ba71a903d0f6bb0227461148"
       },
       "result": "match"
     },
@@ -3038,12 +3038,12 @@
       "native": {
         "status": 0,
         "bytes": 42,
-        "sha256": "988339f0d32ab3bd2756fe56156685bfab5a175f6298a440a2f2d4fc10241b74"
+        "sha256": "f73f1a61032d58bae01b4854d788a71a3f79660b8e35775080a1259ee44d6571"
       },
       "oil": {
         "status": 0,
         "bytes": 42,
-        "sha256": "988339f0d32ab3bd2756fe56156685bfab5a175f6298a440a2f2d4fc10241b74"
+        "sha256": "f73f1a61032d58bae01b4854d788a71a3f79660b8e35775080a1259ee44d6571"
       },
       "result": "match"
     },
@@ -3269,12 +3269,12 @@
       "native": {
         "status": 0,
         "bytes": 73,
-        "sha256": "fcb745cc630d7fe22340d8e0ca4fd220e7c3ea52ceaa090da62305a3ad663df4"
+        "sha256": "3c606927ada98d945588656cf73a09dbc3d5a5bbc30e71864f9367d7b7d6eff2"
       },
       "oil": {
         "status": 0,
         "bytes": 73,
-        "sha256": "fcb745cc630d7fe22340d8e0ca4fd220e7c3ea52ceaa090da62305a3ad663df4"
+        "sha256": "3c606927ada98d945588656cf73a09dbc3d5a5bbc30e71864f9367d7b7d6eff2"
       },
       "result": "match"
     },
@@ -3341,12 +3341,12 @@
       "native": {
         "status": 0,
         "bytes": 56,
-        "sha256": "b12a04dc3b9c1bcdbdab92e6861be0bbf71482206ba23f2a17131ea11a283930"
+        "sha256": "526f88a10e3293e70a87be4466c2435a5805123f28e3dcff6d71f3b038605c9b"
       },
       "oil": {
         "status": 0,
         "bytes": 56,
-        "sha256": "b12a04dc3b9c1bcdbdab92e6861be0bbf71482206ba23f2a17131ea11a283930"
+        "sha256": "526f88a10e3293e70a87be4466c2435a5805123f28e3dcff6d71f3b038605c9b"
       },
       "result": "match"
     },
@@ -3511,12 +3511,12 @@
       "native": {
         "status": 0,
         "bytes": 75,
-        "sha256": "a8b4957d51cdbe16b7927a484fa4540a4334dbc83405ddefe01a1d30f2a41ade"
+        "sha256": "41bddaf147a4e1dcf09c10e158ff7ba7d80d1bdd6c6032342262bdda0ce08aca"
       },
       "oil": {
         "status": 0,
         "bytes": 75,
-        "sha256": "a8b4957d51cdbe16b7927a484fa4540a4334dbc83405ddefe01a1d30f2a41ade"
+        "sha256": "41bddaf147a4e1dcf09c10e158ff7ba7d80d1bdd6c6032342262bdda0ce08aca"
       },
       "result": "match"
     },
@@ -3528,12 +3528,12 @@
       "native": {
         "status": 0,
         "bytes": 38,
-        "sha256": "a9f4c7225b8b9813cbd5e3f9bafb15a8a03ed9c56e44662f07dc8237832162c1"
+        "sha256": "9dbd154e49e425b30a75161322ecb5347746fcd699f1acc10d934eef5a41fccb"
       },
       "oil": {
         "status": 0,
         "bytes": 38,
-        "sha256": "a9f4c7225b8b9813cbd5e3f9bafb15a8a03ed9c56e44662f07dc8237832162c1"
+        "sha256": "9dbd154e49e425b30a75161322ecb5347746fcd699f1acc10d934eef5a41fccb"
       },
       "result": "match"
     },
@@ -3562,12 +3562,12 @@
       "native": {
         "status": 0,
         "bytes": 121,
-        "sha256": "16a617b989b6cfed8c974e98be982c5f8eee1b73cff3d2a9c3fd2d699f614544"
+        "sha256": "5852ecc36b8d3eaf2f264b4b7d5fa45c1f952c07e0528314b3bdaa908bd89126"
       },
       "oil": {
         "status": 0,
         "bytes": 121,
-        "sha256": "16a617b989b6cfed8c974e98be982c5f8eee1b73cff3d2a9c3fd2d699f614544"
+        "sha256": "5852ecc36b8d3eaf2f264b4b7d5fa45c1f952c07e0528314b3bdaa908bd89126"
       },
       "result": "match"
     },
@@ -3921,13 +3921,13 @@
       "native": {
         "status": 0,
         "bytes": 44,
-        "sha256": "6140bdc746d3744e3019d3477550062a90f9b937152f29e3de12ce328f6ebb2f",
+        "sha256": "f704252aa484b54c48bcdb33d84d5c6f4790669632ca79e66279128f035847ea",
         "stderr": "b'du: warning: options --apparent-size and -b are ineffective with --inodes\\n'"
       },
       "oil": {
         "status": 0,
         "bytes": 44,
-        "sha256": "6140bdc746d3744e3019d3477550062a90f9b937152f29e3de12ce328f6ebb2f",
+        "sha256": "f704252aa484b54c48bcdb33d84d5c6f4790669632ca79e66279128f035847ea",
         "stderr": "b'odu: warning: options --apparent-size and -b are ineffective with --inodes\\n'"
       },
       "result": "match"
@@ -4010,12 +4010,12 @@
       "native": {
         "status": 0,
         "bytes": 30,
-        "sha256": "4bca142d5365404d693286b2b28d642d512cb8dda1047e2a24f596b319a3dc99"
+        "sha256": "c1d7ad5de3a405970190401bd06d75a502840424132a329306ec01c6c88da2cd"
       },
       "oil": {
         "status": 0,
         "bytes": 30,
-        "sha256": "4bca142d5365404d693286b2b28d642d512cb8dda1047e2a24f596b319a3dc99"
+        "sha256": "c1d7ad5de3a405970190401bd06d75a502840424132a329306ec01c6c88da2cd"
       },
       "result": "match"
     },
@@ -4234,12 +4234,12 @@
       "native": {
         "status": 0,
         "bytes": 95,
-        "sha256": "729474fccf3a00f6f32dbd1a68a556788e8dfec14df23dad39d5ac88aaf0740d"
+        "sha256": "b4d33058f82f41a43b90ed56438e4db0cf98c634ad0f9184a6b9f0dd0836a332"
       },
       "oil": {
         "status": 0,
         "bytes": 95,
-        "sha256": "729474fccf3a00f6f32dbd1a68a556788e8dfec14df23dad39d5ac88aaf0740d"
+        "sha256": "b4d33058f82f41a43b90ed56438e4db0cf98c634ad0f9184a6b9f0dd0836a332"
       },
       "result": "match"
     },
@@ -4289,12 +4289,12 @@
       "native": {
         "status": 0,
         "bytes": 87,
-        "sha256": "213f511ab0d1e19bdd75d875556c956f701d9cb3642388850b0d9c5072c8c53f"
+        "sha256": "ca086d611f504f2a719c77f655938d9402733da125d7826e3810d09ad0fbfcac"
       },
       "oil": {
         "status": 0,
         "bytes": 87,
-        "sha256": "213f511ab0d1e19bdd75d875556c956f701d9cb3642388850b0d9c5072c8c53f"
+        "sha256": "ca086d611f504f2a719c77f655938d9402733da125d7826e3810d09ad0fbfcac"
       },
       "result": "match"
     },
@@ -4527,12 +4527,12 @@
       "native": {
         "status": 0,
         "bytes": 71,
-        "sha256": "cda684784381db7bd7daa512ebcf0f07cea92c85edc11b5c11b397df9229fbdb"
+        "sha256": "dae7a0870d807d4dff2ed97bb751637ff5c1a8c1d698aa63f1d6875fe40f5212"
       },
       "oil": {
         "status": 0,
         "bytes": 71,
-        "sha256": "cda684784381db7bd7daa512ebcf0f07cea92c85edc11b5c11b397df9229fbdb"
+        "sha256": "dae7a0870d807d4dff2ed97bb751637ff5c1a8c1d698aa63f1d6875fe40f5212"
       },
       "result": "match"
     },
@@ -4561,12 +4561,12 @@
       "native": {
         "status": 0,
         "bytes": 52,
-        "sha256": "b70c9faa28b51362c5b1ef802c249f50bb61f342d93ab5911b8291ae2ebc4e13"
+        "sha256": "beaedddb4fbc30242e51565c682e9c85a61758fce8d0d861d7bb7c2dfdb7f942"
       },
       "oil": {
         "status": 0,
         "bytes": 52,
-        "sha256": "b70c9faa28b51362c5b1ef802c249f50bb61f342d93ab5911b8291ae2ebc4e13"
+        "sha256": "beaedddb4fbc30242e51565c682e9c85a61758fce8d0d861d7bb7c2dfdb7f942"
       },
       "result": "match"
     },
@@ -4631,12 +4631,12 @@
       "native": {
         "status": 0,
         "bytes": 53,
-        "sha256": "f25a0a8fd5d5e65a0d29296c2d2479ab0df36916c535185b24c6a6ebf88c3daa"
+        "sha256": "d28fd311a4debec5bd0ea82038ed626e3785d1b78260a9d60615e779942d9814"
       },
       "oil": {
         "status": 0,
         "bytes": 53,
-        "sha256": "f25a0a8fd5d5e65a0d29296c2d2479ab0df36916c535185b24c6a6ebf88c3daa"
+        "sha256": "d28fd311a4debec5bd0ea82038ed626e3785d1b78260a9d60615e779942d9814"
       },
       "result": "match"
     },
@@ -4699,12 +4699,12 @@
       "native": {
         "status": 0,
         "bytes": 45,
-        "sha256": "a19312e5eacfc8037bcd0dc9147bf72a7780b56f519aa6c832a43e21213dde6b"
+        "sha256": "016ba938cad58bcfb3be29e3b93f24a7a2653f0e738a2df1193eab783f68be79"
       },
       "oil": {
         "status": 0,
         "bytes": 45,
-        "sha256": "a19312e5eacfc8037bcd0dc9147bf72a7780b56f519aa6c832a43e21213dde6b"
+        "sha256": "016ba938cad58bcfb3be29e3b93f24a7a2653f0e738a2df1193eab783f68be79"
       },
       "result": "match"
     },
@@ -4767,12 +4767,12 @@
       "native": {
         "status": 0,
         "bytes": 40,
-        "sha256": "d47467efaff96fc9dd1c6ed2e25c2ce82643280f463039b28298df7d30480b3e"
+        "sha256": "48271c2ef81552ce150705dd5fd7c74ec615352eae901b7db3b35c581b947a2a"
       },
       "oil": {
         "status": 0,
         "bytes": 40,
-        "sha256": "d47467efaff96fc9dd1c6ed2e25c2ce82643280f463039b28298df7d30480b3e"
+        "sha256": "48271c2ef81552ce150705dd5fd7c74ec615352eae901b7db3b35c581b947a2a"
       },
       "result": "match"
     },
@@ -4784,12 +4784,12 @@
       "native": {
         "status": 0,
         "bytes": 80,
-        "sha256": "0caf177d1dbf3ae02d6fe23bf81bf8b012ed641f55914e5531cee4231c021776"
+        "sha256": "d14349cf41b0af1e8981d4ab154e118fdfb3bc2b3733a250f06aa36d7fb0caee"
       },
       "oil": {
         "status": 0,
         "bytes": 80,
-        "sha256": "0caf177d1dbf3ae02d6fe23bf81bf8b012ed641f55914e5531cee4231c021776"
+        "sha256": "d14349cf41b0af1e8981d4ab154e118fdfb3bc2b3733a250f06aa36d7fb0caee"
       },
       "result": "match"
     },
@@ -4801,12 +4801,12 @@
       "native": {
         "status": 0,
         "bytes": 36,
-        "sha256": "527fbf03347302598c02edc6b9fb2168b55867bce33d653d40c6f3cfbf2ca96c"
+        "sha256": "2e07a82ebe776b5c270de4d37908f42b4a0df17ca3a1621e2e86acf854ddd210"
       },
       "oil": {
         "status": 0,
         "bytes": 36,
-        "sha256": "527fbf03347302598c02edc6b9fb2168b55867bce33d653d40c6f3cfbf2ca96c"
+        "sha256": "2e07a82ebe776b5c270de4d37908f42b4a0df17ca3a1621e2e86acf854ddd210"
       },
       "result": "match"
     },
@@ -5420,13 +5420,13 @@
       "sort": "lines",
       "native": {
         "status": 0,
-        "bytes": 145,
-        "sha256": "3a9a60d95f35a7753770f1f6242bd518839801a864915a76fffd08b4619435a5"
+        "bytes": 95,
+        "sha256": "4ffb3d7b3a2aa0f48902debe47dc33fdfc324420219d03340b182a655a46e522"
       },
       "oil": {
         "status": 0,
-        "bytes": 145,
-        "sha256": "3a9a60d95f35a7753770f1f6242bd518839801a864915a76fffd08b4619435a5"
+        "bytes": 95,
+        "sha256": "4ffb3d7b3a2aa0f48902debe47dc33fdfc324420219d03340b182a655a46e522"
       },
       "result": "match"
     },
@@ -5866,13 +5866,13 @@
       "sort": "lines",
       "native": {
         "status": 0,
-        "bytes": 323,
-        "sha256": "e44229da11eee4bc06588fb00e98844c26e8678b73a040141951e0cb61471187"
+        "bytes": 248,
+        "sha256": "890b0543cab9f887bbc032859004ceec94567107522857352f73777b0a31c58e"
       },
       "oil": {
         "status": 0,
-        "bytes": 323,
-        "sha256": "e44229da11eee4bc06588fb00e98844c26e8678b73a040141951e0cb61471187"
+        "bytes": 248,
+        "sha256": "890b0543cab9f887bbc032859004ceec94567107522857352f73777b0a31c58e"
       },
       "result": "match"
     },
@@ -12914,11 +12914,11 @@
   "comparison": {
     "prior_matches": 735,
     "prior_images": {
-      "oawk": "c7e6be4e0cd7c6b81c862d9fe9d281d82b370dfcc7657d1342f41635c544d195",
-      "odu": "e9b9ef46a77afed96eedc402d14f4c4a30f287b331a48f86e398a208d680b17d",
-      "ofd": "bdbf9844eff4dc9ce49da4a817657e6f7f63e1e8840e7619ea5862b716984146",
-      "ogrep": "c5ebf1a5d07fcd142211f3c3f4458fb41b0f49924e6a8a4ecb278b951d62e1d1",
-      "ojq": "bd768a9e9d42959b073d48c33d03f27f165b35aa9d2191e2a7bc84a6ab558bb4"
+      "oawk": "46e1c52154f7134478cb7904304b4868cfac3f2714c18ae26fcdbb8a9b106590",
+      "odu": "b9f9acb5117212ae269521de4a12341ce859c74ff3a0fa418e73fb836bfa2f82",
+      "ofd": "86d885c1010372a3a49fc4ad6fb06b3db5b68efa551bb01e2f4b046ecc2141ca",
+      "ogrep": "f3dd50b98b44bdb2e06f101a258bd1800ecb5de6023d4ee41e6554cf6a520bad",
+      "ojq": "1c0519746a4644578adfa26c502908d4ff73a101672c9292c33bda4d27dcd280"
     },
     "fixed": [],
     "regressions": [],

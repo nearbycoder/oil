@@ -154,10 +154,10 @@ git log --no-merges --reverse --stat 23ca7cf..6320590 -- bootstrap bench/streams
 
 ### Integration and measured gaps
 
-* [The three-way benchmarks](../bench/README.md#self-hosted-tools-on-linux-x64)
+* [The three-way benchmarks](../bench/README.md#before-bulk-input)
   used the same five Oil executables across three runs. Oil led on
   33 of 33 wall medians against Blood and 32 of 33 against native tools.
-  The [separate pipe study](../bench/streams.md) recorded 36 of 42 lower
+  The [separate pipe study](../bench/streams.md#earlier-runs) recorded 36 of 42 lower
   wall medians against GNU coreutils after the otail read-error change.
   The [otail guide](../bootstrap/tools/otail/README.md#streaming-and-limits)
   describes a remaining difference for directory operands.

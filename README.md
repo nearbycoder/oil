@@ -116,15 +116,15 @@ A useful first agent task is to add a pure function that caps an incoming value,
 The [interactive benchmark graphs](https://nearbycoder.github.io/oil/#benchmarks)
 open on five [self-hosted Oil commands](bootstrap/tools/). Across three
 31-round runs on Linux x64, Oil recorded lower median wall time in all
-33 comparisons with Blood and 32 of 33 with native commands. GNU du led
-once on allocated space by 0.050 ms. Oil won 960 of 1,023 paired rounds
-against Blood and 986 against native commands. **Behind Blood** and
-**Behind native** filter the graphs and CSV.
+33 comparisons with Blood and all 33 with native commands. Oil finished
+sooner in 996 of 1,023 paired rounds against Blood and 995 against native
+commands. **Behind Blood** and **Behind native** filter the graphs and CSV.
 
 A [second suite](https://nearbycoder.github.io/oil/?suite=streams#benchmarks)
 compares seven more self-hosted commands with GNU coreutils. Oil led on
-36 of 42 task medians. The [pipe study](bench/streams.md) identifies
-losses in line counting, byte counting and byte selection. Try the
+all 42 task medians with a shared CPU for writer and reader. The
+[delivery study](bench/optimization.md#input-delivery) found smaller gains
+with separate CPUs and a slower allocated-space median on Btrfs. Try the
 [seven-command pipeline](bootstrap/examples/streams/run.sh) on Linux.
 
 The separate [hosted tools](tools/) use C

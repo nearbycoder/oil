@@ -205,13 +205,14 @@ for (const m of metrics.keys()) {
 }
 
 import { suites, requestedStudy } from "../site/studies.mjs";
-assert.equal(suites.length, 34);
+assert.equal(suites.length, 46);
 assert.equal(suites[0].id, "pure");
 for (const key of ["label", "id", "file"])
   assert.equal(new Set(suites.map((s) => s[key])).size, suites.length);
-assert.equal(suites.filter(({ id }) => id.startsWith("pure")).length, 16);
+assert.equal(suites.filter(({ id }) => id.startsWith("pure")).length, 22);
 const latestPipes = read("bench/results/streams.json");
 const latestPure = read("bench/results/freestanding.json");
+const oilImages = new Map();
 for (const suite of suites) {
   const data = read(
     "bench/results/" +
@@ -221,6 +222,13 @@ for (const suite of suites) {
           ? "history/" + suite.file.slice(2)
           : suite.file.slice(2)),
   );
+  if (/^(streams|pure)/.test(suite.id)) {
+    for (const { tools } of Object.values(data.results)) {
+      const key = suite.source + "/" + tools.oil.command[0];
+      if (!oilImages.has(key)) oilImages.set(key, tools.oil.executable_sha256);
+      assert.equal(tools.oil.executable_sha256, oilImages.get(key), key);
+    }
+  }
   if (suite.id.startsWith("streams")) {
     assert.equal(data.environment.suite, "streams");
     assert.equal(pipeRounds(data).split("<li>").length - 1, 14);
@@ -230,7 +238,7 @@ for (const suite of suites) {
       assert.equal(saved.sha256, row.sha256);
       for (const [name, tool] of Object.entries(row.tools)) {
         assert.deepEqual(saved.tools[name].command, tool.command);
-        if (suite.id !== "streams-initial" || name !== "oil")
+        if (name !== "oil")
           assert.equal(saved.tools[name].executable_sha256, tool.executable_sha256);
       }
     }
@@ -242,8 +250,6 @@ for (const suite of suites) {
       for (const [id, tool] of Object.entries(row.tools)) {
         const candidate = data.results[key].tools[id];
         assert.deepEqual(candidate.command, tool.command);
-        if (suite.id.startsWith("pure-run-"))
-          assert.equal(candidate.executable_sha256, latestPure.results[key].tools[id].executable_sha256);
         if (id !== "oil")
           assert.equal(candidate.executable_sha256, tool.executable_sha256);
       }

@@ -52,7 +52,7 @@ Its status is 1 while regression warnings remain active.
 
 ## Freestanding Oil
 
-[The self-hosted command build](https://github.com/nearbycoder/oil/tree/5d8c98d/bootstrap/tools)
+[The self-hosted command build](https://github.com/nearbycoder/oil/tree/7f9f3da90a5c30565fbdd03814a6da274a0c41b7/bootstrap/tools)
 uses Oil and direct Linux system calls. The [first measurement](results/history/freestanding-first.json)
 is from [5982d60](https://github.com/nearbycoder/oil/tree/5982d60), and
 [the packed-byte measurement](results/history/freestanding-packed.json)
@@ -73,11 +73,51 @@ bgrep in every batch.
 
 ### Self-hosted tools on Linux x64
 
+[Oil at 7f9f3da](https://github.com/nearbycoder/oil/tree/7f9f3da90a5c30565fbdd03814a6da274a0c41b7/bootstrap/tools)
+ran on logical CPU 6 of an AMD Ryzen AI Max+ 395. [Run 1](results/history/freestanding-seek-1.json),
+[run 2](results/history/freestanding-seek-2.json) and
+[run 3](results/freestanding.json) used identical inputs, executables and
+commands. Each run included two warmups and 31 shuffled rounds per task.
+The table shows run 3 median wall time in milliseconds.
+
+| Workload | Pure Oil | Blood | Native |
+|---|---:|---:|---:|
+| Count, 1 in 17 | ogrep 3.260 | bgrep 4.449 | rg 4.812 |
+| Count, 1 in 2 | ogrep 4.174 | bgrep 6.773 | rg 8.207 |
+| Numbered lines | ogrep 4.235 | bgrep 5.077 | rg 8.088 |
+| List regular files | ofd 1.331 | bfd 1.723 | fd 5.529 |
+| List .rs files | ofd 2.643 | bfd 3.272 | fd 7.935 |
+| Allocated KiB | odu 7.609 | bdu 9.547 | du 9.362 |
+| Apparent bytes | odu 5.389 | bdu 6.681 | du 6.742 |
+| JSON paths | ojq 10.350 | bjq 14.187 | jq 158.356 |
+| JSON names | ojq 10.595 | bjq 14.414 | jq 168.484 |
+| Sum TSV column 1 | oawk 1.810 | bawk 3.228 | gawk 17.197 |
+| Sum CSV column 3 | oawk 11.773 | bawk 19.948 | gawk 81.885 |
+
+Oil had the lower median wall time, CPU time and peak RSS on all 11 tasks
+against each peer in each run. It finished sooner in 996 of 1,023 paired
+rounds against Blood and 995 against the native tools. Four Oil binaries
+were smaller than both peers. The exception was ojq at 412,367 bytes
+against jq at 30,800 bytes excluding its shared libraries. These results
+apply to the listed workloads. A [separate experiment](optimization.md#input-delivery)
+shows the sensitivity of disk accounting to the filesystem and the
+[pipe study](streams.md) covers seven other commands.
+
+The intermediate build at [dd9bb74](https://github.com/nearbycoder/oil/tree/dd9bb74)
+includes the bulk reader, compaction and shorter directory metadata. Its
+[run 1](results/history/freestanding-flow-1.json),
+[run 2](results/history/freestanding-flow-2.json) and
+[run 3](results/history/freestanding-flow-3.json) also had lower wall
+medians for Oil on all tasks. The compiler then gained stdin seeking.
+The new runtime changed the ELF images, so the two series remain separate.
+
+### Before bulk input
+
 The [expanded commands at 5d8c98d](https://github.com/nearbycoder/oil/tree/5d8c98d086977d9f2349556fb0a69e75e5cae04b/bootstrap/tools)
 ran three times on logical CPU 6 of an AMD Ryzen AI Max+ 395.
 [Run 1](results/history/freestanding-parity200-1.json),
 [run 2](results/history/freestanding-parity200-2.json) and
-[run 3](results/freestanding.json) used identical inputs, executable hashes
+[run 3](results/history/freestanding-parity200-3.json) used identical inputs, executable hashes
 and commands. Each run included two warmups and 31 shuffled rounds per task.
 Here are the third run's median wall times in milliseconds.
 
@@ -283,7 +323,7 @@ Use `--require` once per metric for independent checks. The wall time,
 CPU time and peak RSS checks use medians in every batch. The size check
 counts each distinct command once after matching its executable hash and
 length across every workload. The current `--require executable_bytes`
-check exits 1 for ojq. The wall-time check reports allocated space in run 2. The default report lists all ties and losses.
+check exits 1 for ojq. The default report lists all ties and losses.
 
 ```sh
 python3 bench/series.py --json
