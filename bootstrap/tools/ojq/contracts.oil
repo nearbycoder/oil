@@ -11,7 +11,8 @@ fn j_help() -> unit needs { stdout } {
     print("  -f, --from-file FILTER");
     print("  --arg NAME STRING or --argjson NAME JSON");
     print("  --rawfile NAME FILE or --slurpfile NAME FILE");
-    print("  --args or --jsonargs after the filter populate $ARGS.positional")
+    print("  --args or --jsonargs after the filter populate $ARGS.positional");
+    print("  -h, --help   -V, --version   --build-configuration")
 }
 
 fn j_opt_flag(bits: u64) -> unit needs { native } {
@@ -195,6 +196,8 @@ fn j_opt_alias(word: bytes, name: bytes, code: u64) -> unit needs { native } {
 
 fn j_opt_letter(c: u64) -> unit needs { native, args, fs, stdin, stdout } {
     if c == 104 { j_help(); process_exit(0) };
+    if c == 86 { print("ojq (Oil 0.1, freestanding)"); process_exit(0) };
+    if c == 266 { print("ojq: freestanding Oil, Linux system calls, no linked libraries"); process_exit(0) };
     if c == 102 { j_set(12070, 1) };
     if c == 114 { j_opt_flag(1) };
     if c == 99 { j_opt_format(2, 0) };
@@ -222,6 +225,8 @@ fn j_opt_letter(c: u64) -> unit needs { native, args, fs, stdin, stdout } {
 fn j_opt_long(option: bytes) -> unit needs { native, args, fs, stdin, stdout } {
     j_set(12086, 0);
     j_opt_alias(option, "--help", 104);
+    j_opt_alias(option, "--version", 86);
+    j_opt_alias(option, "--build-configuration", 266);
     j_opt_alias(option, "--from-file", 102);
     j_opt_alias(option, "--raw-output", 114);
     j_opt_alias(option, "--compact-output", 99);

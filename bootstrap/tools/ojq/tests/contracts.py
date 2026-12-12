@@ -30,6 +30,16 @@ def verify(executable, runner):
                 assert not oil[2], (argv, oil[2])
             comparisons += 1
 
+        # Informational text identifies the program and build being run.
+        for flags, marker in [
+            (["-h"], b"--raw-output0"), (["--help"], b"--version"),
+            (["-cV"], b"ojq (Oil"), (["--version", "--invalid"], b"freestanding"),
+            (["-n", "--build-configuration"], b"no linked libraries"),
+        ]:
+            p = subprocess.run([*runner, executable, *flags], cwd=folder, env=env,
+                               input=b"invalid", capture_output=True, timeout=20)
+            assert p.returncode == 0 and marker in p.stdout and not p.stderr, (flags, p)
+
         (folder / "part one").write_bytes(b'{"v":"first"}\n{"v":"middle"}\n')
         (folder / "end").write_bytes(b'{"v":false}\n')
         (folder / "-r").write_bytes(b'{"v":"literal"}\n')
