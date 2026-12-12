@@ -7,11 +7,11 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
     references();
     constants();
     cycles();
-    roots();
     signatures();
     for i in range(cell(8)) {
         let d = decl(i);
         if get(d, 10) == 0 { inspect(d) };
     };
+    if (cell(53) & unused_function()) != 0 { unused_functions() };
     report()
 }

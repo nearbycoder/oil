@@ -49,6 +49,8 @@ def verify(temp, command, emulator, other):
         (b"enum E{" + b",".join(f"V{i}(bool)".encode() for i in range(9)) + b"}", "variant_limit"),
         (b"fn f()->unit needs{native,native}{}", "duplicate_effect"),
         (b"fn f()->bool{x==x}fn f()->unit{}", "duplicate_declaration"),
+        (b"private fn main()->unit{}", "private_main"),
+        (b"private fn f()->unit{}private fn f()->unit{}", "duplicate_declaration"),
         (b"fn f()->unit{(}", "mismatched_delimiter"),
         (b"fn f()->unit{" + b"(" * 8192, "nesting_limit"),
         (b" " * (2**21 + 1), "source_limit"),
@@ -57,6 +59,11 @@ def verify(temp, command, emulator, other):
         obj = invoke(src, 2)
         assert obj["schema"] == "oil.index.v1" and not obj["ok"]
         assert obj["error"]["code"] == code and "diagnostics" not in obj, obj
+    head, tail = Path(temp) / "head.oil", Path(temp) / "tail.oil"
+    head.write_bytes(b"private fn f()->unit{")
+    tail.write_bytes(b"}")
+    error = invoke(b"", 2, ["--context", "--strict", head, tail])
+    assert error["error"]["code"] == "split_private_function" and "diagnostics" not in error
     missing = Path(temp) / "absent.oil"
     error = invoke(b"", 2, [missing])["error"]
     assert error["code"] == "open" and error["file"] == str(missing) and error["errno"] == 2

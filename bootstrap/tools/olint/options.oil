@@ -25,6 +25,7 @@ fn select_rules(flag: bytes, include: bool, all: u64) -> unit needs { native, ar
     }
 }
 
+fn unused_function() -> u64 { 262144 }
 fn discarded_result() -> u64 { 1073741824 }
 fn swallowed_error() -> u64 { 2147483648 }
 fn positional_record() -> u64 { 4294967296 }
@@ -61,7 +62,7 @@ fn take_option(flag: bytes) -> bool needs { native, args } {
 }
 
 fn options() -> unit needs { native, args, stdout } {
-    let strict = 65536 | 131072 | 262144 | 524288 | 1048576 | 2097152;
+    let strict = 65536 | 131072 | unused_function() | 524288 | 1048576 | 2097152;
     let must_use = discarded_result() | swallowed_error() | discarded_option() | redundant_option_match() |
         redundant_enum_arm();
     let all = default_rules() | strict | must_use | positional_record();

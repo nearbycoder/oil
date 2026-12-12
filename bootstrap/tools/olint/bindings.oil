@@ -888,6 +888,11 @@ fn bind_value(key: u64, value: u64, semi: u64) -> unit needs { native } {
     let annotated = first(after(key)) == 58 && is_name(wrap_add(key, 2), "result");
     let annotation = if first(after(key)) == 58 { wrap_add(key, 2) } else { 0 };
     let call = alpha(first(rhs)) && first(after(rhs)) == 40 && after(mate(after(rhs))) == stop;
+    // A let can also shadow a binding, whose location occupies the high
+    // column bits. Keep a direct result's declaration above the line.
+    if cell(52) != 0 && call && inferred != 0 && target(rhs) != 0 {
+        put(token(key), 2, get(token(key), 2) | wrap_mul(cell(target(rhs)), 4194304))
+    };
     let alias = if simple && alpha(first(rhs)) { lookup(rhs) } else { 0 };
     let checked = if annotation == 0 { inferred } else { check_option_value(annotation, key, inferred) };
     let result_kind = if checked == 0 && annotated { 64 } else { checked };
@@ -1301,12 +1306,34 @@ fn local_token(i: u64, end: u64) -> unit needs { native } {
     }
 }
 
-// A library fragment may get its callers at link time. Report unused
-// helpers only for complete application or model inputs.
-fn roots() -> unit needs { native } {
+// Without the receiver's signature, a bare argument could be a callback.
+// Clear the finished marker from cycles() to withhold unused-function
+// without inventing a call edge or assuming a fixed parameter signature.
+fn possible_callbacks(i: u64, close: u64) -> unit needs { native } {
+    set(87, wrap_add(i, 2));
+    while cell(87) < close {
+        let key = cell(87);
+        let end = argument_end(key, close);
+        if after(key) == end && alpha(first(key)) && cell(link(key)) == 0 &&
+            !is_name(key, "true") && !is_name(key, "false") && lookup(key) == 0 {
+            let d = resolve(key);
+            if d != 0 && get(d, 10) == 0 { put(d, 12, 0) }
+        };
+        set(87, after(end))
+    }
+}
+
+// Only shared functions can have callers outside a library. Wait for
+// all scopes so an unresolved receiver can precede or follow its helper.
+fn unused_functions() -> unit needs { native } {
+    let executable = fold i in range(cell(8)) with found = false {
+        found || get(decl(i), 10) == 1 || main_function(decl(i))
+    };
     for i in range(cell(8)) {
         let d = decl(i);
-        if get(d, 10) == 1 || main_function(d) { set(70, 1) }
+        if get(d, 10) == 0 && get(d, 8) == 0 && get(d, 14) == 0 && get(d, 12) != 0 &&
+            (executable || private_function(d)) && first(cell(d)) != 95 &&
+            !main_function(d) && !project_test(d) { note(cell(d), unused_function()) }
     }
 }
 
@@ -1316,15 +1343,7 @@ fn parameter_check(d: u64) -> u64 needs { native } {
     while cell(71) != 0 && role(cell(71)) == 1 {
         set(71, (cell(link(cell(71))) / 33554432) & 524287)
     };
-    if cell(71) != 0 || get(d, 8) != 0 {
-        0
-    } else {
-        if cell(70) != 0 && get(d, 14) == 0 && first(cell(d)) != 95 &&
-            !main_function(d) && !project_test(d) {
-            note(cell(d), 262144)
-        };
-        131072
-    }
+    if cell(71) != 0 || get(d, 8) != 0 { 0 } else { 131072 }
 }
 
 fn scopes(d: u64) -> unit needs { native } {
@@ -1368,7 +1387,13 @@ fn scopes(d: u64) -> unit needs { native } {
             let key = before(mate(i));
             if alpha(first(key)) {
                 if constructor(key) { record_arguments(key) };
-                if cell(63) == 0 && role(key) == 1 && target(key) != 0 { call_bounds(key) };
+                if cell(63) == 0 && role(key) == 1 {
+                    if target(key) != 0 { call_bounds(key) } else {
+                        if (cell(53) & unused_function()) != 0 && (builtin(key) & unknown_flag()) != 0 {
+                            possible_callbacks(key, i)
+                        }
+                    }
+                };
                 if cell(63) == 0 && role(key) == 7 && get(target(key), 10) == 3 {
                     check_variant(key, variant_binding(wrap_add(key, 2)))
                 }

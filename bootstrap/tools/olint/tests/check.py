@@ -22,12 +22,16 @@ def check(source, expected, args=()):
         Path(row["path"]).read_bytes() for row in doc["files"]]
     found = []
     for diag in doc["diagnostics"]:
-        file, pos = diag["file"], diag["byte"]
-        data = sources[file]
-        assert diag["combinedByte"] == doc["files"][file]["start"] + pos
-        assert diag["line"] == data.count(b"\n", 0, pos) + 1
-        assert diag["column"] == pos - data.rfind(b"\n", 0, pos)
-        found.append((diag["code"], data[pos:diag["endByte"]]))
+        for span in (diag, diag.get("owner"), diag.get("related")):
+            if span is None:
+                continue
+            file, pos = span["file"], span["byte"]
+            data = sources[file]
+            assert 0 <= pos < span["endByte"] <= len(data)
+            assert span["combinedByte"] == doc["files"][file]["start"] + pos
+            assert span["line"] == data.count(b"\n", 0, pos) + 1
+            assert span["column"] == pos - data.rfind(b"\n", 0, pos)
+        found.append((diag["code"], sources[diag["file"]][diag["byte"]:diag["endByte"]]))
     assert found == expected, (found, expected, source[:300])
     return doc
 
@@ -373,6 +377,100 @@ def private():
     check(b"fn h(x:u64,s:bool)->result{ok(x)}fn main()->unit{let p=defer(h,1);let _r=h(3,true);}", [], strict)
     check(b"fn step(s:u64,action:u64)->u64{s} model M{step step;}", [], strict)
     check(b"fn h(_arg:u64)->u64{0}", [], strict)
+
+
+def file_local_functions():
+    a, b, entry = (folder / f"local-{name}.oil" for name in ("a", "b", "entry"))
+    a.write_bytes(b"private fn pick()->result needs{stdout}{print(0);ok(1)}\n"
+                  b"fn left()->unit{let got=(pick());}")
+    b.write_bytes(b"fn right()->unit{pick();}\n"
+                  b"private fn pick()->option<bool> needs{native}{some(cell(0)==0)}")
+    # An unlinked call in a third file supplies neither a return type nor
+    # an effect. It also prevents an unused-effect guess about main.
+    entry.write_bytes(b"fn main()->unit needs{fs}{left();right();let lost=pick();}")
+    drop = {a: ("discarded-result", b"got"), b: ("discarded-option", b"pick")}
+    missing = ("missing-effect", b"pick")
+    for first, last in ((a, b), (b, a)):
+        rows = check(b"", [drop[first], missing, drop[last], missing],
+                     ("--context", "--strict", "--must-use", first, entry, last))["diagnostics"]
+        for index, path in ((0, first), (2, last)):
+            discarded, effect = rows[index:index + 2]
+            data = path.read_bytes()
+            assert effect["missing"] == (["stdout"] if path == a else ["native"])
+            assert discarded["related"] == effect["related"]
+            for row in (discarded, effect):
+                assert row["file"] == row["owner"]["file"] == row["related"]["file"] == index
+                assert row["owner"]["byte"] == data.index(b"left" if path == a else b"right")
+                assert row["related"]["byte"] == data.index(b"fn pick") + 3
+
+    # Visibility follows the call token even inside a single split body.
+    # The same binding may have independent shadow and result locations.
+    a.write_bytes(b"private fn pick(x:u64)->result{ok(x)} fn shared(x:u64)->unit{let x=pick(x);")
+    b.write_bytes(b"let second=pick(1);} private fn pick(n:u64)->u64{n}")
+    rows = check(b"", [("shadowed-binding", b"x"), ("unused-result", b"x")],
+                 ("--context", a, b))["diagnostics"]
+    assert [r["related"]["byte"] for r in rows] == [a.read_bytes().rindex(b"x:"), a.read_bytes().index(b"pick")]
+
+    # Only the shared test is an entry point. A file-local helper can be
+    # diagnosed even in a library, while its shared API may have other callers.
+    a.write_bytes(b"private fn test_local()->bool{true} fn api()->bool{test_local()} fn test_ok()->bool{true}")
+    b.write_bytes(b"private fn test_local()->bool{false} private fn _spare()->unit{}")
+    entry.write_bytes(b"fn main()->unit{let _v=api();let _unknown=test_local();}")
+    for paths in ((a, b), (entry, b, a)):
+        row, = check(b"", [("unused-function", b"test_local")], ("--context", "--strict", *paths))["diagnostics"]
+        assert row["file"] == row["owner"]["file"] == paths.index(b)
+
+    # apply's declaration is missing in this fragment. A bare argument
+    # may use a helper in the same file, unless it reads a local instead.
+    check(b"", [], ("--only", "unused-function", "tests/private-functions/right.oil"))
+    a.write_bytes(b"private fn pick()->bool{true} fn first()->unit{external(0,pick)}")
+    b.write_bytes(b"fn second(pick:u64)->unit{external(0,pick)} private fn pick()->bool{false}")
+    row, = check(b"", [("unused-function", b"pick")], ("--strict", a, b))["diagnostics"]
+    assert row["file"] == 1
+
+    a.write_bytes(b"private fn valid(x:u64)->bool{true}")
+    b.write_bytes(b"private fn valid(x:u64)->bool{false} model M{invariant valid;}")
+    rows = check(b"", [("unused-function", b"valid"), ("unused-parameter", b"x")],
+                 ("--strict", a, b))["diagnostics"]
+    assert all(row["file"] == 0 for row in rows)
+
+    a.write_bytes(b"private fn step(n:u64,s:bool)->result needs{stdout}{print(n);ok(n)}"
+                  b"fn left()->result{run(defer(step,0),true)}")
+    b.write_bytes(b"fn right()->result{run(defer(step,1),true)}"
+                  b"private fn step(n:u64,s:bytes)->result needs{native}{ok(cell(n))}")
+    rows = check(b"", [("missing-effect", b"run")] * 2 + [("service-mismatch", b"run")],
+                 ("--strict", a, b))["diagnostics"]
+    assert [r["missing"] for r in rows[:2]] == [["stdout"], ["native"]]
+    assert (rows[2]["file"], rows[2]["expected"], rows[2]["actual"]) == (1, "bytes", "bool")
+    a.write_bytes(b"private fn loop()->unit{loop()}")
+    b.write_bytes(b"private fn loop()->unit{} fn main()->unit{loop()}")
+    row, = check(b"", [("recursive-call", b"loop")], ("--context", "--strict", a, b))["diagnostics"]
+    assert row["file"] == row["related"]["file"] == 0
+
+
+def callback_shadowing():
+    apply = b"fn apply(f:fn(u64)->u64,x:u64)->u64{f(x)}"
+    target = b"private fn pick(x:u64)->u64{x}"
+    for body in (b"fn main()->unit{let pick=42;let _n=apply(pick,0);}",
+                 b"fn relay(pick:u64)->u64{apply(pick,0)}fn main()->unit{}"):
+        src = apply + target + body
+        compiler_check(src, "callback type mismatch")
+        row, = check(src, [("callback-mismatch", b"pick")], ("--context",))["diagnostics"]
+        assert row["related"]["byte"] == len(apply + target) + body.index(b"pick")
+
+    a, b = folder / "callback-a.oil", folder / "callback-b.oil"
+    a.write_bytes(apply + b"private fn pick(x:u64)->result needs{stdout}{print(x);ok(x)}"
+                  b"fn relay(pick:fn(u64)->u64)->u64{apply(pick,pick(1))}")
+    b.write_bytes(target + b"fn main()->unit{let _n=relay(pick);}")
+    row, = check(b"", [("unused-function", b"pick")], ("--strict", a, b))["diagnostics"]
+    assert row["file"] == 0
+
+    # A callback parameter can be invoked or forwarded, never deferred.
+    src = (b"private fn h(n:u64,s:u64)->result{ok(n)}fn relay(h:fn(u64)->u64)->unit{"
+           b"let _a=defer(h,1);let _b=and_then(_a,h);let _c=recover(_b,h);}fn main()->unit{}")
+    compiler_check(src, "callback cannot be a deferred handler")
+    rows = check(src, [("invalid-handler", b"h")] * 3, ("--context",))["diagnostics"]
+    assert all(row["related"]["byte"] == src.index(b"h:fn") for row in rows)
 
 
 def capabilities():
@@ -1835,6 +1933,8 @@ if __name__ == "__main__":
     error_arms()
     headers()
     private()
+    file_local_functions()
+    callback_shadowing()
     capabilities()
     deficits()
     plan_effects()

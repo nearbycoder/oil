@@ -144,10 +144,13 @@ fn check_callback(t: u64, i: u64) -> unit needs { native } {
     if callback_reference(i) && d != 0 {
         if !compatible_callback(t, d) { callback_problem(i, cell(d), callback_mismatch()) }
     } else {
-        let key = callback_parameter(cell(134), i);
-        if key != 0 {
+        // A bare callback argument reads the innermost binding, even
+        // when a function of the same name is visible in this file.
+        let slot = lookup(i);
+        if slot != 0 {
+            let key = cell(slot);
             let other = wrap_add(key, 2);
-            if callback_count(t) != callback_count(other) ||
+            if key != callback_parameter(cell(134), i) || callback_count(t) != callback_count(other) ||
                 !same_name(before(callback_type_end(t)), before(callback_type_end(other))) ||
                 fold j in range(callback_count(t)) with differs = false {
                     differs || callback_input(t, j) != callback_input(other, j)

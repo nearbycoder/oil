@@ -68,8 +68,12 @@ byte length. A diagnostic carries a rule `code`, a `message` and these fields.
   An optional `related` points to the previous binding for `shadowed-binding`,
   the referenced constant for `constant-order` or the declaration of a
   resolved direct call or handler in an effect, service or recursion
-  diagnostic. For `callback-mismatch`, it points to the named target or
-  forwarded parameter. For `callback-arguments`, it points to the
+  diagnostic. For `unused-result`, `discarded-result` and `discarded-option`,
+  a direct call discarded as a statement or held in an unread `let`
+  links to the function that produced the value. For `callback-mismatch`,
+  it points to the named target or the binding supplied as the callback.
+  A callback parameter used as a deferred handler gets an `invalid-handler`
+  link to the parameter. For `callback-arguments`, it points to the
   callback parameter being invoked. For `record-arity`,
   `record-update-base` and `positional-record`, it points to the record
   declaration. For `stale-handle`, it points to the handle
@@ -118,13 +122,13 @@ default status. The default checks favor local evidence.
 | `constant-order` | A constant initializer or a constant or record bound refers to the same or a later constant in the same file |
 | `constant-arithmetic` | A constant initializer or unsigned bound has an overflowing literal, overflow, underflow or a zero divisor |
 | `constant-range` | An integer range is empty, an endpoint exceeds the width or a known value lies outside the declared range |
-| `callback-mismatch` | A named callback target declares effects, restricts a parameter or differs from the expected signature, or a forwarded callback has a different signature |
+| `callback-mismatch` | A named callback target declares effects, restricts a parameter or differs from the expected signature, or a local binding lacks the required callback type |
 | `callback-arguments` | A call through a callback parameter supplies the wrong count or a known incompatible type |
 | `option-payload` | An option payload is unsupported, a constructor has the wrong arity or a known value has the wrong option type for a field, binding, argument or return |
 | `option-arms` | The known subject type disagrees with the option patterns, or an option match fails to cover `some(value)` and `none` exactly once each |
 | `unused-result` | An unread binding holds a known result, including one produced by a branch or fold |
 | `missing-effect` | A direct call or `run` requires capabilities absent from the caller |
-| `invalid-handler` | A resolved deferred handler has the wrong parameter types, ranges, arity or return type |
+| `invalid-handler` | A deferred handler is a callback parameter or has the wrong parameter types, ranges, arity or return type |
 | `service-mismatch` | Adjacent handlers disagree on a service type, or `run` supplies a different type |
 | `service-count` | Adjacent handlers or `run` disagree on how many services the plan requires |
 | `recursive-call` | A resolved direct call or handler reference closes a cycle |
@@ -151,18 +155,20 @@ default status. The default checks favor local evidence.
 | Code | Evidence |
 | --- | --- |
 | `unused-binding` | An unread simple value, alias, record or variant constructor or direct field access |
-| `unused-parameter` | An unread private parameter outside exported and callback signatures |
-| `unused-function` | A private helper outside the entry points has no incoming calls or callback references in an application or model bundle |
+| `unused-parameter` | An unread parameter outside exported, callback, deferred handler and model hook signatures |
+| `unused-function` | A helper has no incoming call, callback, deferred handler or model reference |
 | `unused-effect` | No resolved direct call or executed plan accounts for a declared capability |
 | `unchecked-diagnostic` | The result of a best-effort stderr write is unread |
 | `stale-handle` | A socket operation reuses a named handle after a direct `local_close` |
 
-The `unused-function` rule activates only when the bundle contains a
-function named `main` or a model. It exempts the entry function and
-[oproject tests](../oproject/#tests) with the exact prefix `test_`, no
-arguments, no declared effects and a `bool` return. Invalid test signatures
-remain eligible for the rule. A library with tests can still have callers
-outside the bundle.
+The `unused-function` rule checks `private fn` helpers even in a library.
+It checks ordinary shared functions only when the bundle contains `main`
+or a model. It exempts `main`, exports, names starting with an underscore
+and shared [oproject tests](../oproject/#tests) with the exact prefix
+`test_`, no arguments, no declared effects and a `bool` return. A private
+`test_` helper still needs a caller. When a receiver's declaration is
+missing, a bare argument may be a callback. The linter withholds the
+warning for that visible function unless the argument reads a local.
 
 Use a leading underscore for intentionally unread bindings. The conventional
 local name `ignored` also suppresses unread binding warnings. Final
@@ -274,9 +280,12 @@ verify the behavior of a nontrivial handler.
 ## Scope and verification
 
 Run the compiler's `check` command for complete syntax, type and range
-checking. The linter accepts partial bundles. Pass the entire project for
-cross-file result types, private references and effects. Unknown calls
-suppress capability overdeclaration checks.
+checking. The linter accepts partial bundles. Pass each source file
+separately in one invocation. A [private function](../../tests/private-functions/)
+is visible only in the file containing its declaration. Calls, callbacks,
+deferred handlers and model hooks use the file of the reference, even
+when a shared function spans files. Concatenating inputs on stdin erases
+those boundaries. Unknown calls suppress capability overdeclaration checks.
 
 [Constants](../../tests/const/) carry their exact checked `u64` values
 through later initializers, unsigned bounds and direct reads. For example,

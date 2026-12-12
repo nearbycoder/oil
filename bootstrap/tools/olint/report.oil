@@ -48,6 +48,18 @@ fn location(i: u64) -> unit needs { native, stdout } {
     number(get(token(i), 3) & 4194303)
 }
 
+// A discarded call is reported on the callee itself. For an unread let,
+// bind_value saved the declaration before its local slot was released.
+fn result_source(i: u64) -> u64 needs { native } {
+    let d = target(i);
+    if role(i) == 1 && d != 0 && get(d, 10) == 0 &&
+        (is_name(get(d, 5), "result") || typed_option_at(get(d, 5))) {
+        cell(d)
+    } else {
+        if is_name(before(i), "let") { get(token(i), 2) / 4194304 } else { 0 }
+    }
+}
+
 // Both diagnostics and declarations are in source order. A single cursor
 // finds owners without a declaration scan for every finding. Use identifier
 // spans instead of repeating potentially very long names in the output.
@@ -58,7 +70,10 @@ fn context(i: u64, bit: u64) -> unit needs { native, stdout } {
         location(cell(decl(cell(55))));
         out("}")
     };
-    let related = if bit == 32 || bit == callback_mismatch() || bit == callback_arguments() ||
+    let related = if bit == 64 || bit == discarded_result() || bit == discarded_option() {
+        result_source(i)
+    } else { if bit == 32 || bit == callback_mismatch() || bit == callback_arguments() ||
+        (bit == 512 && target(i) == 0) ||
         bit == redundant_enum_arm() ||
         bit == 2097152 || bit == 67108864 || bit == 134217728 ||
         bit == 268435456 || bit == 536870912 {
@@ -71,7 +86,7 @@ fn context(i: u64, bit: u64) -> unit needs { native, stdout } {
                     target(i) != 0 { cell(target(i)) } else { 0 }
             }
         }
-    };
+    } };
     if related != 0 {
         out(",\"related\":{");
         location(related);
@@ -274,10 +289,10 @@ fn rules(i: u64, flags: u64) -> unit needs { native, stdout, args } {
         finding(i, swallowed_error(), "swallowed-error", "This arm silently ignores a failure. Handle the error or propagate it to the caller.")
     };
     if (flags & 131072) != 0 {
-        finding(i, 131072, "unused-parameter", "This private parameter is never read. Use a leading underscore if this is intentional.")
+        finding(i, 131072, "unused-parameter", "This parameter is never read. Use a leading underscore if this is intentional.")
     };
-    if (flags & 262144) != 0 {
-        finding(i, 262144, "unused-function", "No invocation, handler or model reference to this private function was found in this executable bundle.")
+    if (flags & unused_function()) != 0 {
+        finding(i, unused_function(), "unused-function", "No call, callback, deferred handler or model refers to this function.")
     };
     if (flags & 524288) != 0 {
         finding(i, 524288, "unused-effect", "No call in this function needs the declared capability. Check whether the contract can be narrowed.")
@@ -286,7 +301,7 @@ fn rules(i: u64, flags: u64) -> unit needs { native, stdout, args } {
         finding(i, 128, "missing-effect", "This call requires capabilities absent from its caller. Supply them or change the call.")
     };
     if (flags & 512) != 0 {
-        finding(i, 512, "invalid-handler", "All handlers must return the same result<u64, E>. Recovery takes E and other steps take u64. Use one or two services of type u64, bool or bytes and unrestricted parameters.")
+        finding(i, 512, "invalid-handler", "Use named functions returning the same result<u64, E> as handlers. Recovery takes E and other steps take u64. Use one or two services of type u64, bool or bytes and unrestricted parameters.")
     };
     if (flags & 1024) != 0 {
         finding(i, 1024, "service-mismatch", "The types of the services supplied to run must agree with every handler in order.")

@@ -39,6 +39,7 @@ def verify(compiler, program, emulator, other, *project):
     for suite in ("generic-records", "match-guards", "option", "wildcards"):
         core.extend([str(path)] for path in sorted(Path("tests", suite, "pass").glob("*.oil")))
     core.extend([str(path)] for path in sorted(Path("tests/callbacks").glob("*.oil")))
+    core.append([f"tests/private-functions/{name}.oil" for name in ("main", "right", "left")])
     core.append(["tests/generic-records/pass/imports/boxes.oil", "tests/generic-records/pass/imports/main.oil"])
     protocol = [f"tests/const/protocol/{name}.oil" for name in ("units", "frame", "checksum", "main")]
     core.extend([protocol, [protocol[-1], *protocol[:-1]]])
