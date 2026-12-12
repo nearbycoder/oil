@@ -1,5 +1,6 @@
 """Compare freestanding jq builtin results with jq's JSON output, one row at a time."""
 
+import base64
 import json
 import os
 import platform
@@ -141,6 +142,12 @@ def cases():
     encoded = ["%00", "a%00b", "%41%20%42%2b+", "%E2%82%AC", "%f0%9f%aa%94", "õ +%20",
                "%ed%a0%80", "%F4%90%80%80", "%c0%80", "%FF", "%00%", "a%1", "%1z", "%e2%82"]
     yield "@urid", [[v] for v in markup + encoded]
+    yield "@base64", [[v] for v in markup + ["a", "aa", "aaa", "aaaa", "油\0" * 129]]
+    blobs = [bytes([i]) for i in range(256)] + [bytes(range(256)), "🪔\x00».油".encode(),
+             b"\xe9A", b"\xf1AB", b"\xe9AB", b"\xc0\x80", b"\xe2\x80\x00", b"\xed\xa0\x80", b"\xf5\x80\x80\x80", b"\xf0\x90\x80"]
+    yield "@base64d", [[base64.b64encode(v).decode()] for v in blobs] + [
+        [v] for v in values + ["a=", "AA", "abc===", "abc", "=", "==A", "YQ==!", "AA-",
+                                 "AA_", "QUJDA", "YQ", "AB==", "ABCD\n", "Q\x00A"]]
 
 def run(command, data):
     result = subprocess.run(command, input=data, capture_output=True, timeout=40)

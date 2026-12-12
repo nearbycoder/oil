@@ -899,6 +899,88 @@ fn jb_urid(text: u64) -> u64 needs { native } {
     if cell(12132) == 0 { j_set(4, output); 0 } else { j_scalar(4, output) }
 }
 
+fn jb_64digit(n: u64) -> u64 {
+    byte_or("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/", n & 63, 0)
+}
+
+fn jb_base64(text: u64) -> u64 needs { native } {
+    let out = j_alloc(1);
+    for i in range(wrap_add(cell(text), 2) / 3) {
+        let pos = wrap_mul(i, 3);
+        let a = jb_at(text, pos);
+        let b = jb_peek(text, wrap_add(pos, 1));
+        let c = jb_peek(text, wrap_add(pos, 2));
+        j_append(jb_64digit(a / 4));
+        j_append(jb_64digit(wrap_mul(a, 16) | ((b & 255) / 16)));
+        j_append(if b == 256 { 61 } else { jb_64digit(wrap_mul(b, 4) | ((c & 255) / 64)) });
+        j_append(if c == 256 { 61 } else { jb_64digit(c) })
+    };
+    j_scalar(4, j_end_text(out))
+}
+
+fn jb_64value(c: u64) -> u64 {
+    if ascii_is_upper(c) { wrap_sub(c, 65) } else {
+        if ascii_is_lower(c) { wrap_sub(c, 71) } else {
+            if ascii_is_digit(c) { wrap_add(c, 4) } else {
+                if c == 43 { 62 } else { if c == 47 { 63 } else { 64 } }
+            }
+        }
+    }
+}
+
+// jq replaces invalid byte sequences in base64 data with U+FFFD. Keep
+// well-formed UTF-8 in place and only allocate a copy after the first error.
+fn jb_repair(text: u64) -> u64 needs { native } {
+    j_set(12131, 0);
+    j_set(12132, 0);
+    while cell(12131) < cell(text) {
+        let pos = cell(12131);
+        let c = jb_at(text, pos);
+        let remaining = wrap_sub(cell(text), pos);
+        // A truncated multibyte sequence consumes the remaining input.
+        let size = if c >= 194 && c <= 244 && jb_width(c) > remaining {
+            remaining
+        } else { jb_sequence(text, pos) };
+        if jb_valid_utf8(text, pos, size) {
+            if cell(12132) != 0 {
+                for i in range(size) { j_append(jb_at(text, wrap_add(pos, i))) }
+            }
+        } else {
+            if cell(12132) == 0 {
+                j_set(12132, j_alloc(1));
+                for i in range(pos) { j_append(jb_at(text, i)) }
+            };
+            j_encode(65533)
+        };
+        j_set(12131, wrap_add(pos, size))
+    };
+    if cell(12132) == 0 { text } else { j_end_text(cell(12132)) }
+}
+
+fn jb_base64d(text: u64) -> u64 needs { native } {
+    let out = j_alloc(1);
+    j_set(12131, 0);
+    j_set(12132, 0);
+    j_set(12133, 1);
+    while cell(12131) < cell(text) && jb_at(text, cell(12131)) != 61 && cell(12133) == 1 {
+        let digit = jb_64value(jb_at(text, cell(12131)));
+        if digit == 64 {
+            j_set(12133, 0)
+        } else {
+            let prev = cell(12132);
+            let offset = cell(12131) % 4;
+            if offset == 1 { j_append(wrap_mul(prev, 4) | (digit / 16)) };
+            if offset == 2 { j_append(wrap_mul(prev & 15, 16) | (digit / 4)) };
+            if offset == 3 { j_append(wrap_mul(prev & 3, 64) | digit) };
+            j_set(12132, digit)
+        };
+        j_inc(12131)
+    };
+    if cell(12133) == 0 || cell(12131) % 4 == 1 { j_set(4, out); 0 } else {
+        j_scalar(4, jb_repair(j_end_text(out)))
+    }
+}
+
 fn j_builtin(name: u64, input: u64, first: u64, second: u64) -> u64 needs { native, stdin, stdout } {
     j_set(12120, 0);
     if first == 0 && second == 0 {
@@ -1024,6 +1106,10 @@ fn j_builtin(name: u64, input: u64, first: u64, second: u64) -> u64 needs { nati
     };
     if first == 0 && second == 0 && j_is(name, "urid") {
         j_set(12120, jb_urid(jb_string(input)))
+    };
+    if first == 0 && second == 0 {
+        if j_is(name, "base64") { j_set(12120, jb_base64(jb_string(input))) };
+        if j_is(name, "base64d") { j_set(12120, jb_base64d(jb_string(input))) }
     };
     cell(12120)
 }
