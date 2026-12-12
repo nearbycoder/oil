@@ -1,0 +1,185 @@
+// oindex marks each cyclic component with its lowest declaration address
+// (field 12) and size (15). Records, enums and constants have no outgoing
+// function edges, and models cannot be called, so the component containing
+// this trace consists entirely of functions. Keep four additional sites.
+fn component_context() -> unit needs { native } {
+    index_cycles();
+    let back = closing_site();
+    let group = get(target(back), 12);
+    set(810, get(target(back), 15));
+    for i in range(cell(8)) {
+        let d = decl(i);
+        // Preserve trace membership while freeing 13 and 15 for BFS.
+        put(d, 11, get(d, 13));
+        put(d, 13, 0);
+        if get(d, 12) == group {
+            for j in range(body_length(d)) {
+                let t = wrap_add(body_start(d), j);
+                if function_site(t) && get(target(t), 12) == group {
+                    if d == caller(back) && target(t) == target(back) { inc(811) };
+                    if t != get(d, 11) {
+                        if cell(812) < 4 { put(813, cell(812), t) };
+                        inc(812)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// First trace member reached from main by resolved function dependencies.
+// Keep just the last four sites of the shortest path, nearest first.
+fn entry_context() -> unit needs { native } {
+    set(22, 0);
+    set(23, 0);
+    for i in range(cell(8)) {
+        if main_function(decl(i)) { visit(decl(i), 1, 0) }
+    };
+    while cell(22) < cell(23) {
+        let d = get(4060000, cell(22));
+        if get(d, 11) != 0 {
+            set(817, get(d, 13));
+            let root = fold j in range(4) with node = d {
+                let t = get(node, 15);
+                if t == 0 { node } else {
+                    put(818, j, t);
+                    caller(t)
+                }
+            };
+            break
+        };
+        inc(22);
+        for j in range(body_length(d)) {
+            let t = wrap_add(body_start(d), j);
+            if function_site(t) { visit(target(t), wrap_add(get(d, 13), 1), t) }
+        }
+    }
+}
+
+fn comma(i: u64) -> unit needs { native, stdout } { if i != 0 { out(",") } }
+
+// Only emit files and definitions touched by the current page. File IDs
+// continue to index the original, unfiltered source list.
+fn coordinates(t: u64) -> unit needs { native, stdout } {
+    let id = file_id(t);
+    put(3375000, id, 1);
+    let off = wrap_sub(start(t), cell(file(id)));
+    out(",\"file\":"); number(id);
+    out(",\"byte\":"); number(off);
+    out(",\"endByte\":"); number(wrap_add(off, size(t)));
+    out(",\"line\":"); number(get(token(t), 2));
+    out(",\"column\":"); number(get(token(t), 3))
+}
+
+fn edge(t: u64) -> unit needs { native, stdout } {
+    put(caller(t), 15, 1);
+    put(target(t), 15, 1);
+    out("{\"caller\":"); name(cell(caller(t)));
+    out(",\"callee\":"); name(t);
+    out(",\"kind\":\""); out(edge_kind(t)); out("\"");
+    coordinates(t);
+    out("}")
+}
+
+// A bounded excerpt of the closing line. Stop at file boundaries even
+// for declarations split over several source arguments. Avoid splitting
+// a UTF-8 sequence. Invalid text can never invalidate the output JSON.
+fn excerpt(t: u64) -> unit needs { native, stdout } {
+    let f = file(file_id(t));
+    let stop = wrap_add(cell(f), get(f, 1));
+    let left = fold j in range(64) with p = start(t) {
+        if p == cell(f) || src(wrap_sub(p, 1)) == 10 { p } else { wrap_sub(p, 1) }
+    };
+    let right = fold j in range(64) with p = wrap_add(start(t), size(t)) {
+        if p == stop || src(p) == 10 || src(p) == 13 { p } else { wrap_add(p, 1) }
+    };
+    let begin = fold j in range(3) with p = left {
+        if path_tail(src(p)) { wrap_add(p, 1) } else { p }
+    };
+    let end = fold j in range(3) with p = right {
+        if p < stop && path_tail(src(p)) { wrap_sub(p, 1) } else { p }
+    };
+    out(",\"excerpt\":");
+    match json_quote(wrap_add(8192, begin), wrap_sub(end, begin), 2110000, 32768) {
+        err(code) { out("null") }
+        ok(n) {
+            out("{\"byte\":"); number(wrap_sub(begin, cell(f)));
+            out(",\"text\":");
+            for i in range(n) { out_byte(packed_get(wrap_add(2110000, i))) };
+            out("}")
+        }
+    }
+}
+
+fn definitions() -> unit needs { native, args, stdout } {
+    out(",\"functions\":[");
+    let functions = fold i in range(cell(8)) with n = 0 {
+        let d = decl(i);
+        if get(d, 15) == 0 { n } else {
+            comma(n);
+            out("{\"name\":"); name(cell(d));
+            coordinates(cell(d));
+            out("}");
+            wrap_add(n, 1)
+        }
+    };
+    out("],\"files\":[");
+    let files = fold i in range(cell(15)) with n = 0 {
+        if get(3375000, i) == 0 { n } else {
+            comma(n);
+            out("{\"id\":"); number(i);
+            out(",\"path\":"); flush(); path(i);
+            out(",\"start\":"); number(cell(file(i)));
+            out("}");
+            wrap_add(n, 1)
+        }
+    };
+    out("]")
+}
+
+fn minimum(a: u64, b: u64) -> u64 { if a < b { a } else { b } }
+
+fn context(snapshot: bytes, offset: u64, limit: u64) -> unit needs { native, stdout, args } {
+    let length = wrap_sub(cycle_length(), 1);
+    if offset > length { reject("invalid_offset") };
+    let end = minimum(length, wrap_add(offset, limit));
+    component_context();
+    entry_context();
+    for i in range(cell(8)) { put(decl(i), 15, 0) };
+    match capture_begin(4110000, 65536) { ok(n) {} err(code) { reject("capture") } };
+    out("{\"schema\":\"oil.cycle.v1\",\"ok\":true,\"snapshot\":\""); out(snapshot);
+    out("\",\"cycleLength\":"); number(cycle_length());
+    out(",\"backEdge\":"); edge(closing_site());
+    excerpt(closing_site());
+    out(",\"samePairSites\":"); number(cell(811));
+    out(",\"offset\":"); number(offset);
+    out(",\"nextOffset\":");
+    if end < length { number(end) } else { out("null") };
+    out(",\"path\":[");
+    for i in range(wrap_sub(end, offset)) { comma(i); edge(trace_site(wrap_add(offset, i))) };
+    out("],\"componentSize\":"); number(cell(810));
+    out(",\"otherSiteCount\":"); number(cell(812));
+    out(",\"otherSites\":[");
+    for i in range(minimum(4, cell(812))) { comma(i); edge(get(813, i)) };
+    out("],\"mainDistance\":");
+    let steps = if cell(817) == 0 { out("null"); 0 } else {
+        let distance = wrap_sub(cell(817), 1);
+        number(distance);
+        minimum(4, distance)
+    };
+    out(",\"fromMain\":[");
+    for i in range(steps) { comma(i); edge(get(818, wrap_sub(steps, wrap_add(i, 1)))) };
+    out("]");
+    definitions();
+    out("}\n");
+    flush();
+    match capture_end() {
+        err(code) { reject("response_limit") }
+        ok(n) {
+            for i in range(wrap_add(n, 4095) / 4096) {
+                let at = wrap_mul(i, 4096);
+                let sent = write_cells(wrap_add(4110000, at), minimum(4096, wrap_sub(n, at)));
+            }
+        }
+    }
+}

@@ -1,0 +1,180 @@
+// Put the report after the EOF token and the JSON document after the
+// report. Both fit below decl(0). Even a full token table leaves 78,555
+// cells here. Decoded strings use scratch at byte 2110000.
+fn document() -> u64 needs { native } { cell(803) }
+
+fn read_report() -> unit needs { native, stdin, stdout } {
+    let begin = token(wrap_add(cell(1), 1));
+    let space = wrap_mul(wrap_sub(wrap_sub(decl(0), begin), 16), 8);
+    let limit = if space < 8388608 { space } else { 8388608 };
+    let base = wrap_mul(begin, 8);
+    while true {
+        let n = cell(804);
+        match packed_read(wrap_add(base, n), wrap_sub(wrap_add(limit, 1), n)) {
+            err(code) { reject("read_report") }
+            ok(count) {
+                if count == 0 { break };
+                set(804, wrap_add(n, count));
+                if cell(804) > limit { reject("report_limit") }
+            }
+        }
+    };
+    let size = cell(804);
+    if size == 0 { reject("missing_report") };
+    set(803, wrap_add(begin, wrap_add(size, 7) / 8));
+    let tokens = wrap_sub(wrap_sub(decl(0), document()), 10) / 6;
+    match json_parse(document(), tokens, 16, base, size) {
+        ok(count) {}
+        err(code) {
+            if json_error_code(code) == 11 || json_error_code(code) == 12 { reject("report_limit") };
+            reject("invalid_json")
+        }
+    }
+}
+
+fn required(v: result) -> u64 needs { native, stdout } {
+    match v { ok(n) { n } err(code) { reject("invalid_report"); 0 } }
+}
+
+fn member(id: u64, key: bytes) -> u64 needs { native, stdout } {
+    required(json_member(document(), id, key))
+}
+
+// Together with a unique lookup for every required key this rejects
+// extra and duplicate members, including escaped aliases.
+fn exact_object(id: u64, n: u64) -> unit needs { native, stdout } {
+    if json_kind(document(), id) != 7 || required(json_children(document(), id)) != n {
+        reject("invalid_report")
+    }
+}
+
+fn matches_field(id: u64, key: bytes, expected: bytes) -> bool needs { native, stdout } {
+    let n = required(json_decode(document(), member(id, key), 2110000, 4096));
+    n == len(expected) && fold i in range(n) with same = true {
+        same && packed_get(wrap_add(2110000, i)) == byte_or(expected, i, 0)
+    }
+}
+
+fn matches_name(id: u64, key: bytes, t: u64) -> bool needs { native, stdout } {
+    let n = required(json_decode(document(), member(id, key), 2110000, 4096));
+    n == size(t) && fold i in range(n) with same = true {
+        same && packed_get(wrap_add(2110000, i)) == src(wrap_add(start(t), i))
+    }
+}
+
+// Compiler positions are unsigned decimal literals. Seven digits
+// suffice for all positions in the 2 MiB source view.
+fn coordinate(id: u64, key: bytes) -> u64 needs { native, stdout } {
+    let t = member(id, key);
+    let n = required(json_length(document(), t));
+    let begin = required(json_start(document(), t));
+    if json_kind(document(), t) != 4 || n > 7 { reject("invalid_report") };
+    fold j in range(n) with value = 0 {
+        let c = packed_get(wrap_add(begin, j));
+        if !digit(c) { reject("invalid_report") };
+        wrap_add(wrap_mul(value, 10), wrap_sub(c, 48))
+    }
+}
+
+fn check_span(id: u64, t: u64) -> unit needs { native, stdout, args } {
+    let f = file_id(t);
+    let off = wrap_sub(start(t), cell(file(f)));
+    if !matches_field(id, "file", source_path(f)) || coordinate(id, "byte") != off ||
+        coordinate(id, "endByte") != wrap_add(off, size(t)) ||
+        coordinate(id, "combinedByte") != start(t) ||
+        coordinate(id, "line") != get(token(t), 2) || coordinate(id, "column") != get(token(t), 3) {
+        reject("location_mismatch")
+    }
+}
+
+fn token_at(off: u64) -> u64 needs { native, stdout } {
+    set(805, 0);
+    set(806, cell(1));
+    while cell(805) < cell(806) {
+        let mid = wrap_add(cell(805), cell(806)) / 2;
+        if start(mid) < off { set(805, wrap_add(mid, 1)) } else { set(806, mid) }
+    };
+    if cell(805) == cell(1) || start(cell(805)) != off { reject("location_mismatch") };
+    cell(805)
+}
+
+// Only resolved function sites have a caller in the high bits of a
+// link. Exclude model references, type uses and record constructors.
+fn caller(t: u64) -> u64 needs { native } { decl(cell(link(t)) / 17592186044416) }
+
+fn function_site(t: u64) -> bool needs { native } {
+    let to = target(t);
+    to >= decl(0) && get(to, 10) == 0 && (role(t) == 1 || role(t) == 2 ||
+        role(t) == 3 || role(t) == 4 || role(t) == 6) && get(caller(t), 10) == 0
+}
+
+fn edge_kind(t: u64) -> bytes needs { native } {
+    if role(t) == 1 { "call" } else {
+        if role(t) == 2 { "defer" } else {
+            if role(t) == 3 { "and_then" } else { if role(t) == 4 { "recover" } else { "callback" } }
+        }
+    }
+}
+
+fn checked_site(id: u64) -> u64 needs { native, stdout, args } {
+    let t = token_at(coordinate(id, "combinedByte"));
+    if !function_site(t) { reject("unresolved_site") };
+    let from = caller(t);
+    let to = target(t);
+    if t < body_start(from) || t >= get(from, 3) ||
+        !matches_name(id, "caller", cell(from)) || !matches_name(id, "callee", cell(to)) ||
+        !matches_field(id, "kind", edge_kind(t)) { reject("edge_mismatch") };
+    check_span(id, t);
+    let definition = member(id, "declaration");
+    exact_object(definition, 6);
+    check_span(definition, cell(to));
+    t
+}
+
+fn diagnostic() -> u64 needs { native, stdout } {
+    if !matches_field(1, "schema", "oil.check.v1") { reject("invalid_report") };
+    let issues = member(1, "diagnostics");
+    if json_kind(document(), issues) != 6 { reject("invalid_report") };
+    let count = required(json_children(document(), issues));
+    let status = json_kind(document(), member(1, "ok"));
+    if status == 3 && count == 0 { reject("no_cycle") };
+    if status != 2 || count != 1 { reject("invalid_report") };
+    let id = required(json_first(document(), issues));
+    let message = matches_field(id, "message", "recursive call cycle");
+    if !matches_field(id, "code", "call.cycle") {
+        if message && matches_field(id, "code", "name") { reject("detail_required") };
+        reject("not_cycle")
+    };
+    if !message { reject("invalid_report") };
+    exact_object(1, 3);
+    exact_object(id, 13);
+    id
+}
+
+// Store source token IDs in trace order in the gap after oindex's links.
+// Field 13 marks the unique outgoing trace site of each caller.
+fn trace_site(i: u64) -> u64 needs { native } { get(4025000, i) }
+fn cycle_length() -> u64 needs { native } { cell(807) }
+fn closing_site() -> u64 needs { native } { trace_site(wrap_sub(cycle_length(), 1)) }
+
+fn check_trace() -> unit needs { native, args, stdin, stdout } {
+    read_report();
+    let id = diagnostic();
+    let cycle = member(id, "cycle");
+    if json_kind(document(), cycle) != 6 { reject("invalid_report") };
+    set(807, required(json_children(document(), cycle)));
+    if cycle_length() == 0 || cycle_length() > cell(8) { reject("invalid_cycle") };
+    let closing = checked_site(id);
+    set(808, required(json_first(document(), cycle)));
+    let last = fold i in range(cycle_length()) with previous = closing {
+        let edge = cell(808);
+        exact_object(edge, 10);
+        let t = checked_site(edge);
+        if target(previous) != caller(t) || get(caller(t), 13) != 0 { reject("invalid_cycle") };
+        put(caller(t), 13, t);
+        put(4025000, i, t);
+        set(808, required(json_next(document(), edge)));
+        t
+    };
+    if last != closing { reject("closing_mismatch") }
+}

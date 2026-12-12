@@ -1,0 +1,4 @@
+// Shipping is free when the merchandise alone costs at least 100.
+fn shipping(count: u64, price: u64) -> u64 {
+    if invoice(count, price) >= 100 { 0 } else { 7 }
+}

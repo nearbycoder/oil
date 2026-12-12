@@ -1,0 +1,7 @@
+fn subtotal(count: u64, price: u64) -> u64 {
+    wrap_mul(count, price)
+}
+
+fn invoice(count: u64, price: u64) -> u64 {
+    wrap_add(subtotal(count, price), shipping(count, price))
+}

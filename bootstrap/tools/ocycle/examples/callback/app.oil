@@ -1,0 +1,8 @@
+fn main() -> unit needs { stdout } {
+    print(quadruple(7));
+    print(quadruple(0))
+}
+
+fn quadruple(n: u64) -> u64 {
+    twice(quadruple, n)
+}

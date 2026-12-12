@@ -1,0 +1,44 @@
+fn page_number(text: bytes, max: u64) -> u64 needs { native, stdout } {
+    if len(text) == 0 || len(text) > 5 { reject("usage") };
+    let value = fold i in range(len(text)) with n = 0 {
+        let c = byte_or(text, i, 0);
+        if !digit(c) { reject("usage") };
+        wrap_add(wrap_mul(n, 10), wrap_sub(c, 48))
+    };
+    if value > max { reject("usage") };
+    value
+}
+
+fn main() -> unit needs { native, args, fs, stdout, stdin } {
+    if argc() == 1 && equal(arg(0), "--help") {
+        print("ocycle snapshot [--] FILE...");
+        print("ocycle context SHA256 [--offset N] [--limit N] [--] FILE... < report.json");
+        print("List all sources in load order. Supply one oil check --json --detail report.");
+        process_exit(0)
+    };
+    let snapshot_only = equal(arg(0), "snapshot");
+    set(6, 1);
+    set(823, 12);
+    if !snapshot_only {
+        if !equal(arg(0), "context") || len(arg(1)) != 64 { reject("usage") };
+        inc(6);
+        if equal(arg(cell(6)), "--offset") {
+            inc(6); set(822, page_number(arg(cell(6)), 16384)); inc(6)
+        };
+        if equal(arg(cell(6)), "--limit") {
+            inc(6); set(823, page_number(arg(cell(6)), 64)); inc(6);
+            if cell(823) == 0 { reject("usage") }
+        }
+    };
+    if equal(arg(cell(6)), "--") { inc(6) } else {
+        if byte_or(arg(cell(6)), 0, 0) == 45 { reject("usage") }
+    };
+    check_paths();
+    let snapshot = load_sources();
+    if !snapshot_only && !equal(snapshot, arg(1)) { reject("stale_snapshot") };
+    check_imports();
+    if snapshot_only { print(snapshot) } else {
+        check_trace();
+        context(snapshot, cell(822), cell(823))
+    }
+}

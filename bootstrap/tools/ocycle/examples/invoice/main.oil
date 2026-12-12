@@ -1,0 +1,8 @@
+use totals;
+use fees;
+
+fn main() -> unit needs { stdout } {
+    print(invoice(3, 33));
+    print(invoice(4, 25));
+    print(invoice(5, 21))
+}

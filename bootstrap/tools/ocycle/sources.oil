@@ -1,0 +1,97 @@
+// oindex owns cells 0..799 and the source, token, declaration and link
+// tables. Keep tool state in 800..899. All paths come from argv.
+fn reject(code: bytes) -> unit needs { native, stdout } {
+    write("{\"schema\":\"oil.cycle.v1\",\"ok\":false,\"error\":{\"code\":\"");
+    write(code);
+    print("\"}}");
+    process_exit(2)
+}
+
+fn source_path(i: u64) -> bytes needs { native, args } {
+    arg(wrap_add(cell(6), i))
+}
+
+// One candidate in cells 270000..274095, between source and tokens.
+// Match full path spellings. Neither JSON nor a use directive can
+// authorize opening another file. Buckets and links store file ID + 1.
+fn copy_path(name: bytes) -> unit needs { native, stdout } {
+    match bytes_to_cells(name, 270000, len(name)) {
+        ok(n) {}
+        err(code) { reject("invalid_path") }
+    }
+}
+
+fn path_bucket(n: u64) -> u64 needs { native } {
+    let hash = fold j in range(n) with h = 5381 {
+        wrap_add(wrap_mul(h, 33), get(270000, j))
+    };
+    wrap_add(3335000, hash & 16383)
+}
+
+fn listed(slot: u64, n: u64) -> bool needs { native, args } {
+    set(800, cell(slot));
+    while cell(800) != 0 {
+        let i = wrap_sub(cell(800), 1);
+        let name = source_path(i);
+        if len(name) == n && fold j in range(n) with same = true {
+            same && byte_or(name, j, 0) == get(270000, j)
+        } { break };
+        set(800, get(3355000, i))
+    };
+    cell(800) != 0
+}
+
+fn check_paths() -> unit needs { native, args, stdout, fs } {
+    let count = wrap_sub(argc(), cell(6));
+    if count == 0 || count > 16384 { reject("usage") };
+    for i in range(count) {
+        let name = source_path(i);
+        let n = len(name);
+        if n == 0 || n > 4095 { reject("invalid_path") };
+        set(801, 0);
+        while cell(801) < n {
+            let c = byte_or(name, cell(801), 0);
+            let width = if c < 128 { 1 } else { path_width(name, cell(801), c) };
+            if width == 0 { reject("invalid_path") };
+            set(801, wrap_add(cell(801), width))
+        };
+        copy_path(name);
+        let slot = path_bucket(n);
+        if listed(slot, n) { reject("duplicate_path") };
+        put(3355000, i, cell(slot));
+        set(slot, wrap_add(i, 1));
+        match file_info(name, 850, false) {
+            ok(info) { if (cell(850) & 61440) != 32768 { reject("not_regular") } }
+            err(code) { reject("read_source") }
+        }
+    }
+}
+
+fn file_id(t: u64) -> u64 needs { native } { get(token(t), 4) }
+
+// parse() consumed use directives between declarations. Visit exactly
+// those gaps, including trailing directives and files with no functions.
+fn check_imports() -> unit needs { native, args, stdout } {
+    set(802, 0);
+    for i in range(wrap_add(cell(8), 1)) {
+        let end = if i < cell(8) { get(decl(i), 1) } else { cell(1) };
+        while cell(802) < end {
+            let t = wrap_add(cell(802), 1);
+            let id = file_id(t);
+            if id != file_id(cell(802)) || id != file_id(wrap_add(t, 1)) { reject("split_import") };
+            let path = source_path(id);
+            let prefix = fold j in range(len(path)) with slash = 0 {
+                if byte_or(path, j, 0) == 47 { wrap_add(j, 1) } else { slash }
+            };
+            let suffix = wrap_add(prefix, size(t));
+            let n = wrap_add(suffix, 4);
+            if n > 4095 { reject("invalid_path") };
+            copy_path(path);
+            for j in range(size(t)) { put(270000, wrap_add(prefix, j), src(wrap_add(start(t), j))) };
+            for j in range(4) { put(270000, wrap_add(suffix, j), byte_or(".oil", j, 0)) };
+            if !listed(path_bucket(n), n) { reject("missing_import") };
+            set(802, wrap_add(t, 2))
+        };
+        if i < cell(8) { set(802, wrap_add(get(decl(i), 3), 1)) }
+    }
+}

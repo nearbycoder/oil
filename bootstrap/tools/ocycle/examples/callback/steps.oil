@@ -1,0 +1,7 @@
+fn twice(step: fn(u64) -> u64, n: u64) -> u64 {
+    step(step(n))
+}
+
+fn double(n: u64) -> u64 {
+    wrap_add(n, n)
+}
