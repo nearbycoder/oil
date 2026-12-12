@@ -115,7 +115,7 @@ fn jb_has(owner: u64, item: u64) -> u64 needs { native } {
             jb_bool(j_lookup(owner, j_get(item, 1)) != 0)
         } else {
             if cell(owner) == 5 && cell(item) == 3 {
-                jb_bool(jb_index_number(item) < j_get(owner, 3))
+                jb_bool(j_numeric_kind(j_get(item, 1)) == 2 && jb_index_number(item) < j_get(owner, 3))
             } else { 0 }
         }
     }
@@ -644,13 +644,14 @@ fn jb_contains(a: u64, b: u64) -> u64 needs { native } {
 fn jb_depth(arg: u64) -> u64 needs { native } {
     if arg == 0 { 256 } else {
         if cell(arg) != 3 { if cell(arg) < 3 { 257 } else { 258 } } else {
+            let kind = j_numeric_kind(j_get(arg, 1));
             let depth = jb_index_number(arg);
             let digits = sat_sub(cell(12171), 20000000000);
             let fraction = fold i in range(sat_sub(cell(12175), digits)) with seen = false {
                 seen || j_sig_digit(12170, wrap_add(digits, i)) != 48
             };
-            if cell(12170) == 0 { 257 } else {
-                if fraction || depth > 256 { 256 } else { depth }
+            if kind < 2 || cell(12170) == 0 { 257 } else {
+                if kind == 3 || fraction || depth > 256 { 256 } else { depth }
             }
         }
     }
@@ -1020,7 +1021,7 @@ fn jb_fromdate(text: u64) -> u64 needs { native } {
 // Extract a signed decimal integer part without passing through a float.
 // Limiting to 16 digits keeps UTC decomposition within the shifted calendar.
 fn jb_time_value(node: u64) -> u64 needs { native } {
-    if cell(node) != 3 { 9223372036854775808 } else {
+    if cell(node) != 3 || j_numeric_kind(j_get(node, 1)) != 2 { 9223372036854775808 } else {
         j_magnitude(j_get(node, 1), 12170);
         let digits = sat_sub(cell(12171), 20000000000);
         if cell(12170) == 1 { 0 } else {
@@ -1160,9 +1161,31 @@ fn jb_toboolean(input: u64) -> u64 needs { native } {
     }
 }
 
+fn jb_special_number(text: u64) -> u64 needs { native } {
+    let sign = jb_peek(text, 0);
+    let start = if sign == 43 || sign == 45 { 1 } else { 0 };
+    let c = ascii_to_lower(jb_peek(text, start));
+    if c == 105 {
+        let size = wrap_sub(cell(text), start);
+        let infinity = (size == 3 || size == 8) && fold i in range(size) with ok_word = true {
+            ok_word && ascii_to_lower(jb_at(text, wrap_add(start, i))) == byte_or("infinity", i, 0)
+        };
+        if infinity { j_scalar(3, j_text(if sign == 45 { "-inf" } else { "inf" })) } else { 0 }
+    } else {
+        if c == 110 || c == 115 {
+            let pos = if c == 115 { wrap_add(start, 1) } else { start };
+            let size = wrap_sub(cell(text), pos);
+            let nan = size >= 3 && fold i in range(size) with ok_word = true {
+                ok_word && ascii_to_lower(jb_at(text, wrap_add(pos, i))) == byte_or("nan", i, 48)
+            };
+            if nan { j_scalar(3, j_text("nan")) } else { 0 }
+        } else { jb_number(text) }
+    }
+}
+
 fn jb_tonumber(input: u64) -> u64 needs { native } {
     if cell(input) == 3 { input } else {
-        if cell(input) == 4 { jb_number(j_get(input, 1)) } else { 0 }
+        if cell(input) == 4 { jb_special_number(j_get(input, 1)) } else { 0 }
     }
 }
 
@@ -1180,8 +1203,9 @@ fn jb_significand_ge(boundary: bytes) -> bool needs { native } {
 fn jb_category(input: u64) -> u64 needs { native } {
     if cell(input) != 3 { 0 } else {
         let text = j_get(input, 1);
-        if j_is(text, "nan") { 4 } else {
-            if j_is(text, "inf") || j_is(text, "-inf") { 3 } else {
+        let kind = j_numeric_kind(text);
+        if kind == 0 { 4 } else {
+            if kind != 2 { 3 } else {
                 j_magnitude(text, 12170);
                 let exponent = cell(12171);
                 if cell(12170) == 1 || exponent < 19999999693
@@ -1206,6 +1230,7 @@ fn jb_zero(name: u64, input: u64) -> unit needs { native, stdout } {
         if j_is(name, "any") && tag >= 5 { j_set(12120, jb_truth(input, true)) };
         if j_is(name, "max") && tag == 5 { j_set(12120, jb_extreme(input, true)) };
         if j_is(name, "min") && tag == 5 { j_set(12120, jb_extreme(input, false)) };
+        if j_is(name, "nan") { j_set(12120, j_scalar(3, j_text("nan"))) };
         if j_is(name, "not") { j_set(12120, jb_bool(tag <= 1)) }
     };
     if n == 4 {
@@ -1248,6 +1273,7 @@ fn jb_zero(name: u64, input: u64) -> unit needs { native, stdout } {
     if n == 8 {
         if j_is(name, "booleans") { j_set(12120, jb_select(input, tag == 1 || tag == 2)) };
         if j_is(name, "fromdate") && tag == 4 { j_set(12120, jb_fromdate(j_get(input, 1))) };
+        if j_is(name, "infinite") { j_set(12120, j_scalar(3, j_text("inf"))) };
         if j_is(name, "isfinite") { j_set(12120, jb_bool(tag == 3 && jb_category(input) != 3)) };
         if j_is(name, "isnormal") { j_set(12120, jb_bool(jb_category(input) == 2)) };
         if j_is(name, "tonumber") { j_set(12120, jb_tonumber(input)) };
@@ -1357,7 +1383,8 @@ fn j_builtin_exists(name: u64) -> bool needs { native } {
     let n = cell(name);
     (n == 2 && j_is(name, "in"))
         || (n == 3 && (j_is(name, "all") || j_is(name, "any") || j_is(name, "has")
-            || j_is(name, "max") || j_is(name, "min") || j_is(name, "not")))
+            || j_is(name, "max") || j_is(name, "min") || j_is(name, "nan")
+            || j_is(name, "not")))
         || (n == 4 && (j_is(name, "join") || j_is(name, "keys") || j_is(name, "last")
             || j_is(name, "sort") || j_is(name, "trim") || j_is(name, "type")))
         || (n == 5 && (j_is(name, "empty") || j_is(name, "first") || j_is(name, "index")
@@ -1372,9 +1399,9 @@ fn j_builtin_exists(name: u64) -> bool needs { native } {
             || j_is(name, "normals") || j_is(name, "numbers") || j_is(name, "objects")
             || j_is(name, "reverse") || j_is(name, "scalars") || j_is(name, "strings")))
         || (n == 8 && (j_is(name, "booleans") || j_is(name, "contains") || j_is(name, "endswith")
-            || j_is(name, "fromdate") || j_is(name, "isfinite") || j_is(name, "isnormal")
-            || j_is(name, "ltrimstr") || j_is(name, "rtrimstr") || j_is(name, "tonumber")
-            || j_is(name, "tostring")))
+            || j_is(name, "fromdate") || j_is(name, "infinite") || j_is(name, "isfinite")
+            || j_is(name, "isnormal") || j_is(name, "ltrimstr") || j_is(name, "rtrimstr")
+            || j_is(name, "tonumber") || j_is(name, "tostring")))
         || (n == 9 && (j_is(name, "iterables") || j_is(name, "toboolean") || j_is(name, "transpose")))
         || (n == 10 && (j_is(name, "isinfinite") || j_is(name, "startswith") || j_is(name, "to_entries")))
         || (n == 12 && (j_is(name, "ascii_upcase") || j_is(name, "from_entries")))

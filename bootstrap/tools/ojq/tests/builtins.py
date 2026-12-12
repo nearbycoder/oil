@@ -30,10 +30,14 @@ fn main() -> unit needs { native, stdin, stdout } {
         let name = j_get(jb_arg(head), 1);
         let format = j_format_exists(name);
         j_require(format != j_builtin_exists(name), "missing or conflicting registration at byte");
-        let result = if format {
-            j_format(name, jb_arg(value))
+        let chained = j_get(row, 3) == 5;
+        let prepared = if chained {
+            j_builtin(j_get(jb_arg(cell(b)), 1), jb_arg(value), 0, 0)
+        } else { jb_arg(value) };
+        let result = if chained {
+            if prepared <= 1 { prepared } else { j_builtin(name, prepared, 0, 0) }
         } else {
-            j_builtin(name, jb_arg(value), jb_arg(a), jb_arg(b))
+            if format { j_format(name, prepared) } else { j_builtin(name, prepared, jb_arg(a), jb_arg(b)) }
         };
         if result == 0 {
             j_fixed("\"!\"\n")
@@ -189,6 +193,21 @@ def cases():
                                             1e-300, 1e-30, 1, 1e308, 1.7976931348623157e308]]
 
 
+    nonfinite = ["nan", "NaN", "+NaN", "sNaN", "-snan0", "NaN00", "NaN3", "qnan", "nan()",
+                 "iNf", "InfINity", "-INFINITY", "+Inf", "inf ", " Infinity", "1e999", "-1e999",
+                 "1.7976931348623158e308", "1.7976931348623159e308", "2.2250738585072013e-308"]
+    for name in ("nan", "infinite"):
+        yield name, [[v] for v in values]
+    yield "tonumber", [[v] for v in nonfinite]
+    for name in ("isnan", "isfinite", "isinfinite", "isnormal", "type", "length", "numbers",
+                 "finites", "normals", "tostring", "tojson"):
+        yield "tonumber|" + name, [[v] for v in nonfinite]
+        yield "nan|" + name, [[None]]
+        yield "infinite|" + name, [[None]]
+    for name in ("gmtime", "todate"):
+        yield "tonumber|" + name, [[v] for v in nonfinite[:15]]
+
+
 def run(command, data):
     result = subprocess.run(command, input=data, capture_output=True, timeout=40)
     assert result.returncode == 0 and not result.stderr, (command, result.stderr)
@@ -203,7 +222,9 @@ def fixtures():
         assert all(len(row) == args + 1 for row in rows)
         call = name + ("", "($a)", "($a;$b)")[args]
         query = '.[2] as $a | .[3] as $b | .[1] | try [' + call + '] catch "!"'
-        inputs = [json.dumps([name.removeprefix("@"), *row], allow_nan=False, separators=(",", ":")).encode()
+        prefix, _, function = name.removeprefix("@").rpartition("|")
+        extra = [None, None, prefix] if prefix else []
+        inputs = [json.dumps([function, *row, *extra], allow_nan=False, separators=(",", ":")).encode()
                   + b"\n" for row in rows]
         output = run(["jq", "-cM", query], b"".join(inputs)).splitlines(keepends=True)
         assert len(output) == len(rows), (name, len(rows), len(output))
