@@ -395,3 +395,105 @@ fn listener_rejects_nested_network_and_reentrant_stdin_effects() {
         assert_eq!(r["diagnostics"][0]["code"], code, "{r}");
     }
 }
+
+#[test]
+fn imported_native_handler_snapshots_reused_buffers_before_another_peer_runs() {
+    let dir = tempdir().unwrap();
+    let src = dir.path().join("server.oil");
+    let routes = dir.path().join("routes.oil");
+    let host = dir.path().join("host.h");
+    let bin = dir.path().join("server");
+    std::fs::write(
+        &src,
+        r#"use routes;
+        fn main()->unit needs {network,native,stdin} {
+            let result = http_serve(0, handle);
+        }"#,
+    )
+    .unwrap();
+    std::fs::write(
+        routes,
+        r#"extern fn render(path:bytes)->bytes needs {native,stdin};
+        fn handle(req:request)->response needs {native,stdin} {
+            let path = http_path(req);
+            if equal(path,"/echo") {
+                http_text(200,http_body(req))
+            } else {
+                let body = render(path);
+                if equal(path,"/empty") {
+                    http_text(204,body)
+                } else {
+                    http_text(200,body)
+                }
+            }
+        }"#,
+    )
+    .unwrap();
+    std::fs::write(
+        &host,
+        r#"static o_bytes o_render(o_bytes path) {
+            static unsigned char shared[65537];
+            if (o_equal(path, O_BYTES("/gate"))) {
+                fputs("waiting\n", stderr);
+                fflush(stderr);
+                if (getc(stdin) != '1') abort();
+                return O_BYTES("ready");
+            }
+            if (o_equal(path, O_BYTES("/large")) || o_equal(path, O_BYTES("/empty")))
+                return (o_bytes){shared, sizeof shared};
+            if (o_equal(path, O_BYTES("/full")))
+                return (o_bytes){shared, sizeof shared - 1};
+            memcpy(shared, path.p, path.n);
+            return (o_bytes){shared, path.n};
+        }"#,
+    )
+    .unwrap();
+
+    let missing = Command::new(env!("CARGO_BIN_EXE_oil"))
+        .arg("build")
+        .arg(&src)
+        .arg("-o")
+        .arg(&bin)
+        .output()
+        .unwrap();
+    assert!(!missing.status.success());
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("E091"));
+    build_server(&src, &bin, Some(&host));
+    let (mut server, addr) = Server::start(&bin);
+
+    // The gate callback runs after both idle peers have been accepted.
+    // Both inputs are ready for the next poll before either reply is sent.
+    let mut first = connect(addr);
+    let mut second = connect(addr);
+    let mut gate = connect(addr);
+    gate.write_all(b"GET /gate HTTP/1.0\r\n\r\n").unwrap();
+    assert_eq!(server.log.recv_timeout(WAIT).unwrap(), "waiting");
+    first.write_all(b"GET /first HTTP/1.0\r\n\r\n").unwrap();
+    second.write_all(b"GET /other HTTP/1.0\r\n\r\n").unwrap();
+    server.child.stdin.take().unwrap().write_all(b"1").unwrap();
+    assert_eq!(finish(gate, b"").1, b"ready");
+    assert_eq!(finish(first, b"").1, b"/first");
+    assert_eq!(finish(second, b"").1, b"/other");
+
+    let (headers, body) = finish(connect(addr), b"GET /large HTTP/1.0\r\n\r\n");
+    assert!(headers.starts_with("HTTP/1.1 500 Internal Server Error\r\n"));
+    assert_eq!(body, b"Internal Server Error");
+    let (headers, body) = finish(connect(addr), b"HEAD /large HTTP/1.0\r\n\r\n");
+    assert!(headers.starts_with("HTTP/1.1 200 OK\r\n"));
+    assert!(headers.contains("Content-Length: 65537\r\n"));
+    assert!(body.is_empty());
+    let (headers, body) = finish(connect(addr), b"GET /empty HTTP/1.0\r\n\r\n");
+    assert!(headers.starts_with("HTTP/1.1 204 No Content\r\n"));
+    assert!(!headers.contains("Content-Length:"));
+    assert!(body.is_empty());
+    let (headers, body) = finish(connect(addr), b"GET /full HTTP/1.0\r\n\r\n");
+    assert!(headers.contains("Content-Length: 65536\r\n"));
+    assert_eq!(body.len(), 65536);
+
+    // The input and its response snapshot overlap in a peer's workspace.
+    let mut echo = connect(addr);
+    echo.write_all(b"POST /echo HTTP/1.0\r\nContent-Length: 65536\r\n\r\n")
+        .unwrap();
+    let bytes: Vec<_> = (0..=255u8).cycle().take(65536).collect();
+    assert_eq!(finish(echo, &bytes).1, bytes);
+}
