@@ -23,6 +23,16 @@ length. Errors unrelated to input position have offset zero.
 | 1 | Invalid bounds, configuration or overlapping allocations |
 | 2 | Output capacity too small |
 | 3 | Invalid JSON string |
+| 4 | Expected a value |
+| 5 | Bad literal |
+| 6 | Bad number |
+| 7 | Expected an object key |
+| 8 | Expected a colon |
+| 9 | Expected a comma or matching close |
+| 10 | Extra data after the root |
+| 11 | Token limit reached |
+| 12 | Depth limit reached |
+| 13 | Invalid token ID |
 
 ## Decode strings
 
@@ -38,6 +48,38 @@ A malformed UTF-8 sequence points to its lead byte. An unmatched
 surrogate points to its backslash. Invalid escape letters, bad hexadecimal
 digits, raw controls and trailing bytes point to the offending byte.
 
+## Parse a document
+
+Load [parse.oil](parse.oil) after strings. Reserve the **cell count**
+returned by `json_space(tokens)` starting at cell index `doc`. The size is
+10 + 6 × tokens, where tokens may range from 1 to 699,049 before accounting
+for the separate input. One token represents each value, including each
+container, and one more represents each object key.
+
+`json_parse(doc, tokens, depth, start, size)` checks one complete packed
+span, accepts outer JSON whitespace and returns the token count. It rejects
+comments, BOMs, trailing commas and extra values. Numeric syntax is strict
+and independent of machine range. Duplicate keys are retained. Depth
+limits the simultaneous open arrays and objects, so zero permits only a
+scalar. The parser is iterative and uses the tokens themselves as its stack.
+
+Keep the document cells and input bytes unchanged while using the result.
+A bounds or overlap error leaves any prior document intact. Other parse
+errors invalidate the document. Only pass handles from your own allocations.
+A successful parse numbers tokens in source order starting at 1 for the
+root. The following accessors need `native`.
+
+| Call | Return |
+| --- | --- |
+| `json_count(doc)` | Token count or 0 after a parse failure |
+| `json_kind(doc, id)` | 0 invalid, 1 null, 2 false, 3 true, 4 number, 5 string, 6 array, 7 object, 8 key |
+| `json_start(doc, id)` | `ok(absolute_packed_byte)` |
+| `json_length(doc, id)` | `ok(byte_count)` |
+
+Spans cover complete values, including string quotes and container
+delimiters. The input limit is imposed by free workspace. Parsing is
+linear in input size, with constant call depth.
+
 ## Verification
 
 Run `bootstrap/lib/json/verify.sh` from the repository root with Python 3
@@ -46,3 +88,5 @@ on Linux. It builds both Linux targets and runs the host binaries. Set
 path to execute the other target as well. String checks compare decoded
 bytes with Python's JSON library and exercise strict Unicode rejection,
 offsets, bounds and capacity failures.
+Parser tests cover the exact token and depth budgets, grammar errors,
+reusing a document, workspace edges and input larger than a read page.

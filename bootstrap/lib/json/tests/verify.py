@@ -55,5 +55,46 @@ def strings():
             run(cmd, data, f"{offset}\n".encode(), 3)
 
 
+def tokens(value):
+    if isinstance(value, list):
+        return 1 + sum(map(tokens, value))
+    if isinstance(value, dict):
+        return 1 + len(value) + sum(map(tokens, value.values()))
+    return 1
+
+
+def parser():
+    valid = [b"null", b"true", b"false", b"-0", b"-0.2e+08", b"2E-3", b"0.4",
+             b'  "long\\\"x"  ', b"[]", b'{}', b'\n[ \t {}, 5, [true], "", false, null ]\r\n',
+             b'{"a":[{"t":1}],"b":[[]]}', b"1e" + b"9" * 3000,
+             b"\t" * 4096 + b'"' + b"z" * 100000 + b'"']
+    invalid = {
+        b"": (4, 0), b" \n": (4, 2), b"[": (4, 1), b"{": (7, 1),
+        b"\vnull": (4, 0), b"\xef\xbb\xbf{}": (4, 0), b"null\0": (10, 4),
+        b"nulk": (5, 3), b"fals": (5, 4), b"True": (4, 0), b"NaN": (4, 0),
+        b"+1": (4, 0), b"--1": (6, 1), b"01": (6, 1), b"-01": (6, 2),
+        b"1.": (6, 2), b"1e": (6, 2), b"-1.e": (6, 3), b"1E+ ": (6, 3),
+        b"null false": (10, 5), b"[]]": (10, 2), b"[false}": (9, 6),
+        b"[0,]": (4, 3), b"[0": (9, 2), b"[1 2]": (9, 3), b"{1:2}": (7, 1),
+        b'{"x" 1}': (8, 5), b'{"a":}': (4, 5), b'{"x":1,}': (7, 7),
+        b'{"x":1]': (9, 6), b'{"a": [ 3, "abc': (3, 15), br'["\uD800"]': (3, 2),
+        b'{"a\x80"}': (3, 3), br'["x\q"]': (3, 4), b"[[]": (9, 3),
+        b"[" * 4097: (12, 4096), b"[" + b"0," * 8191 + b"0]": (11, 16383),
+    }
+    for cmd in builds("tests/parse", "strings", "parse", "tests/io"):
+        for data in valid:
+            value = json.loads(data)
+            kind = 3 if value is True else {
+                type(None): 1, bool: 2, int: 4, float: 4, str: 5, list: 6, dict: 7
+            }[type(value)]
+            start = len(data) - len(data.lstrip())
+            run(cmd, data, f"{tokens(value)}\n{kind}\n{start}\n{len(data.strip())}\n".encode())
+        run(cmd, b"[" * 4096 + b"]" * 4096, b"4096\n6\n0\n8192\n")
+        run(cmd, b"[" + b"0," * 8190 + b"0]", b"8192\n6\n0\n16383\n")
+        for data, (code, offset) in invalid.items():
+            run(cmd, data, f"{code}\n{offset}\n".encode())
+
+
 strings()
+parser()
 print("JSON checks passed")

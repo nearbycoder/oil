@@ -1,0 +1,38 @@
+fn main() -> unit needs { native, stdin, stdout } {
+    let size = test_read();
+    let doc = 200000;
+    let limit = 8192;
+    let cells = test_ok(json_space(limit));
+    let guard = put_cell(wrap_add(doc, cells), 12345);
+    test_equal(test_ok(json_space(699049)), 4194304);
+    test_equal(test_err(json_space(699050)), 1);
+    test_equal(test_err(json_space(0)), 1);
+    test_equal(test_err(json_parse(0, 1000, 1, 1, 1)), 1);
+    test_equal(test_err(json_parse(4194289, 1, 1, 0, 1)), 1);
+    test_equal(test_err(json_parse(doc, 1, 1, 33554432, 1)), 1);
+    test_equal(test_err(json_parse(doc, 1, 1, 33554432, 0)), 4);
+    test_equal(json_kind(18446744073709551615, 1), 0);
+    let z = packed_set(33554431, 48);
+    test_equal(test_ok(json_parse(doc, 1, 0, 33554431, 1)), 1);
+    test_equal(json_kind(doc, 1), 4);
+    test_equal(test_err(json_parse(doc, 1, 1, wrap_mul(doc, 8), 1)), 1);
+    test_equal(json_kind(doc, 1), 4);
+    match json_parse(doc, limit, 4096, 4097, size) {
+        ok(count) {
+            test_equal(count, json_count(doc));
+            test_equal(test_err(json_start(doc, 0)), 13);
+            test_equal(test_err(json_length(doc, wrap_add(count, 1))), 13);
+            test_equal(json_kind(doc, 18446744073709551615), 0);
+            print(count);
+            print(json_kind(doc, 1));
+            print(wrap_sub(test_ok(json_start(doc, 1)), 4097));
+            print(test_ok(json_length(doc, 1)))
+        }
+        err(code) {
+            test_equal(json_count(doc), 0);
+            print(json_error_code(code));
+            print(json_error_offset(code))
+        }
+    };
+    test_equal(cell(wrap_add(doc, cells)), 12345)
+}

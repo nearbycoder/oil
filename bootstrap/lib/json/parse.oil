@@ -1,0 +1,257 @@
+// Header cells hold signature, input start/end, token capacity/count,
+// cursor, open container, depth, grammar state and first failure.
+// Each token stores kind, start, end, parent, subtree end and child count.
+// IDs are one-based so the outermost parent is always zero.
+export fn json_space(tokens: u64) -> result {
+    if tokens == 0 || tokens > 699049 { err(1) } else {
+        ok(10 + (tokens & 1048575) * 6)
+    }
+}
+
+fn json_get(doc: u64, slot: u64) -> u64 needs { native } {
+    cell(wrap_add(doc, slot))
+}
+
+fn json_put(doc: u64, slot: u64, value: u64) -> unit needs { native } {
+    let saved = put_cell(wrap_add(doc, slot), value);
+}
+
+fn json_token(doc: u64, id: u64) -> u64 {
+    wrap_add(wrap_add(doc, 4), wrap_mul(id, 6))
+}
+
+fn json_count(doc: u64) -> u64 needs { native } {
+    if doc > 4194288 || cell(doc) != 1246973774 { 0 } else { json_get(doc, 4) }
+}
+
+fn json_kind(doc: u64, id: u64) -> u64 needs { native } {
+    if id == 0 || id > json_count(doc) { 0 } else { cell(json_token(doc, id)) }
+}
+
+fn json_start(doc: u64, id: u64) -> result needs { native } {
+    if json_kind(doc, id) == 0 { err(13) } else {
+        ok(json_get(json_token(doc, id), 1) & 67108863)
+    }
+}
+
+fn json_length(doc: u64, id: u64) -> result needs { native } {
+    if json_kind(doc, id) == 0 { err(13) } else {
+        let token = json_token(doc, id);
+        ok(wrap_sub(json_get(token, 2), json_get(token, 1)) & 67108863)
+    }
+}
+
+fn json_free(doc: u64, dest: u64, capacity: u64) -> bool needs { native } {
+    let start = json_get(doc, 1);
+    let cells = wrap_add(10, wrap_mul(json_get(doc, 3), 6));
+    json_span(dest, capacity) &&
+        !json_overlap(dest, capacity, start, wrap_sub(json_get(doc, 2), start)) &&
+        !json_overlap(dest, capacity, wrap_mul(doc, 8), wrap_mul(cells, 8))
+}
+
+fn json_cursor(doc: u64) -> u64 needs { native } { json_get(doc, 5) }
+
+fn json_here(doc: u64) -> u64 needs { native } {
+    json_peek(json_cursor(doc), json_get(doc, 2))
+}
+
+fn json_advance(doc: u64) -> unit needs { native } {
+    json_put(doc, 5, wrap_add(json_cursor(doc), 1))
+}
+
+fn json_fail(doc: u64, code: u64) -> unit needs { native } {
+    let offset = wrap_sub(json_cursor(doc), json_get(doc, 1));
+    json_put(doc, 9, wrap_add(wrap_mul(offset, 256), code))
+}
+
+fn json_blank(b: u64) -> bool { b == 32 || b == 9 || b == 10 || b == 13 }
+fn json_digit(b: u64) -> bool { b >= 48 && b <= 57 }
+
+fn json_scan_string(doc: u64) -> unit needs { native } {
+    json_advance(doc);
+    let end = json_get(doc, 2);
+    // Skip safe ASCII in one primitive, stopping at quote, backslash,
+    // high bytes and controls. A bad unit never advances past the span.
+    while json_get(doc, 9) == 0 && json_here(doc) != 34 {
+        let start = json_cursor(doc);
+        let p = packed_find_special(start, wrap_sub(end, start), 23586);
+        json_put(doc, 5, p);
+        if p == end { json_fail(doc, 3) } else {
+            if packed_get(p) != 34 {
+                match json_unit(p, end) {
+                    ok(v) { json_put(doc, 5, wrap_add(p, v / 2097152)) }
+                    err(at) {
+                        json_put(doc, 5, at);
+                        json_fail(doc, 3)
+                    }
+                }
+            }
+        }
+    };
+    if json_get(doc, 9) == 0 { json_advance(doc) }
+}
+
+fn json_digits(doc: u64) -> unit needs { native } {
+    if !json_digit(json_here(doc)) { json_fail(doc, 6) } else {
+        while json_digit(json_here(doc)) { json_advance(doc) }
+    }
+}
+
+// Check syntax only. Retain arbitrary precision and the original spelling.
+fn json_scan_number(doc: u64) -> unit needs { native } {
+    if json_here(doc) == 45 { json_advance(doc) };
+    if json_here(doc) == 48 {
+        json_advance(doc);
+        if json_digit(json_here(doc)) { json_fail(doc, 6) }
+    } else {
+        json_digits(doc)
+    };
+    if json_get(doc, 9) == 0 && json_here(doc) == 46 {
+        json_advance(doc);
+        json_digits(doc)
+    };
+    if json_get(doc, 9) == 0 && (json_here(doc) | 32) == 101 {
+        json_advance(doc);
+        if json_here(doc) == 43 || json_here(doc) == 45 { json_advance(doc) };
+        json_digits(doc)
+    }
+}
+
+fn json_scan_literal(doc: u64, word: bytes) -> unit needs { native } {
+    for i in range(len(word)) {
+        if json_get(doc, 9) == 0 {
+            if json_here(doc) == byte_or(word, i, 0) { json_advance(doc) } else { json_fail(doc, 5) }
+        }
+    }
+}
+
+fn json_tag(b: u64) -> u64 {
+    if b == 110 { 1 } else {
+        if b == 102 { 2 } else {
+            if b == 116 { 3 } else {
+                if b == 45 || json_digit(b) { 4 } else {
+                    if b == 34 { 5 } else {
+                        if b == 91 { 6 } else { if b == 123 { 7 } else { 0 } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Grammar states 0..6 expect value, first array item, first object key,
+// mandatory key, colon, separator/close, end of input respectively.
+fn json_finish_token(doc: u64, token: u64) -> unit needs { native } {
+    json_put(token, 2, json_cursor(doc));
+    json_put(token, 4, wrap_add(json_get(doc, 4), 1));
+    let state = if cell(token) == 8 { 4 } else {
+        if json_get(token, 3) == 0 { 6 } else { 5 }
+    };
+    json_put(doc, 8, state)
+}
+
+fn json_add(doc: u64, kind: u64) -> unit needs { native } {
+    let id = wrap_add(json_get(doc, 4), 1);
+    let token = json_token(doc, id);
+    let parent = json_get(doc, 6);
+    json_put(doc, 4, id);
+    json_put(token, 0, kind);
+    json_put(token, 1, json_cursor(doc));
+    json_put(token, 3, parent);
+    json_put(token, 5, 0);
+    if parent != 0 && kind != 8 {
+        let container = json_token(doc, parent);
+        json_put(container, 5, wrap_add(json_get(container, 5), 1))
+    };
+    if kind == 6 || kind == 7 {
+        json_advance(doc);
+        json_put(doc, 6, id);
+        json_put(doc, 7, wrap_add(json_get(doc, 7), 1));
+        json_put(doc, 8, if kind == 6 { 1 } else { 2 })
+    } else {
+        if kind == 1 { json_scan_literal(doc, "null") };
+        if kind == 2 { json_scan_literal(doc, "false") };
+        if kind == 3 { json_scan_literal(doc, "true") };
+        if kind == 4 { json_scan_number(doc) };
+        if kind == 5 || kind == 8 { json_scan_string(doc) };
+        json_finish_token(doc, token)
+    }
+}
+
+fn json_close(doc: u64) -> unit needs { native } {
+    let token = json_token(doc, json_get(doc, 6));
+    json_advance(doc);
+    json_put(doc, 6, json_get(token, 3));
+    json_put(doc, 7, wrap_sub(json_get(doc, 7), 1));
+    json_finish_token(doc, token)
+}
+
+fn json_separator(doc: u64, b: u64) -> unit needs { native } {
+    let array = cell(json_token(doc, json_get(doc, 6))) == 6;
+    if b == 44 {
+        json_advance(doc);
+        json_put(doc, 8, if array { 0 } else { 3 })
+    } else {
+        if (array && b == 93) || (!array && b == 125) { json_close(doc) } else { json_fail(doc, 9) }
+    }
+}
+
+fn json_step(doc: u64, limit: u64) -> unit needs { native } {
+    let b = json_here(doc);
+    let state = json_get(doc, 8);
+    if state == 5 { json_separator(doc, b) } else {
+        if state == 4 {
+            if b != 58 { json_fail(doc, 8) } else {
+                json_advance(doc);
+                json_put(doc, 8, 0)
+            }
+        } else {
+            if (state == 1 && b == 93) || (state == 2 && b == 125) { json_close(doc) } else {
+                let key = state == 2 || state == 3;
+                let kind = if key && b == 34 { 8 } else { json_tag(b) };
+                if key && kind != 8 { json_fail(doc, 7) } else {
+                    if kind == 0 { json_fail(doc, 4) } else {
+                        if json_get(doc, 4) == json_get(doc, 3) { json_fail(doc, 11) } else {
+                            if (kind == 6 || kind == 7) && json_get(doc, 7) >= limit {
+                                json_fail(doc, 12)
+                            } else { json_add(doc, kind) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn json_parse(doc: u64, tokens: u64, depth: u64, start: u64, size: u64) -> result needs { native } {
+    match json_space(tokens) {
+        ok(n) {
+            if doc > wrap_sub(4194304, n) || !json_span(start, size) ||
+                json_overlap(wrap_mul(doc, 8), wrap_mul(n, 8), start, size) {
+                err(1)
+            } else {
+                // Publish the signature only when the complete input passes.
+                json_put(doc, 0, 0);
+                json_put(doc, 1, start);
+                json_put(doc, 2, wrap_add(start, size));
+                json_put(doc, 3, tokens);
+                json_put(doc, 4, 0);
+                json_put(doc, 5, start);
+                for i in range(4) { json_put(doc, 6 + i, 0) };
+                while json_get(doc, 9) == 0 && json_get(doc, 8) != 6 {
+                    while json_blank(json_here(doc)) { json_advance(doc) };
+                    json_step(doc, depth)
+                };
+                if json_get(doc, 9) == 0 {
+                    while json_blank(json_here(doc)) { json_advance(doc) };
+                    if json_cursor(doc) != json_get(doc, 2) { json_fail(doc, 10) }
+                };
+                if json_get(doc, 9) != 0 { err(json_get(doc, 9) & 17179869183) } else {
+                    json_put(doc, 0, 1246973774);
+                    ok(json_get(doc, 4) & 1048575)
+                }
+            }
+        }
+        err(code) { err(code) }
+    }
+}
