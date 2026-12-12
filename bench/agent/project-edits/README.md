@@ -2,8 +2,8 @@
 
 The updated [project driver](../../../bootstrap/tools/oproject/) took
 less time than its parent in **227 of 240** paired first cached builds
-after a change. For the eight valid cases the paired median savings
-ranged from **2.10 to 2.54 ms**. Both invalid signatures still failed
+after a change. For the 8 valid cases the paired median savings
+ranged from **2.10 to 2.54 ms**. The 2 invalid signatures still failed
 during checking. The paired savings on those failures were 0.94 and
 1.03 ms.
 
@@ -11,7 +11,7 @@ A clean build remained faster than the updated first cached build by
 4.10–5.24 ms in the valid cases. Warm hits paid off on Protocol, the
 larger fixture. On Diamond even a warm hit cost more than a clean build.
 Cold results were close. For example, the Diamond private edit's
-empty-cache median rose from 15.03 to 15.23 ms. All eight valid
+empty-cache median rose from 15.03 to 15.23 ms. All 8 valid
 empty-cache paired intervals included zero.
 
 ## Timings on Linux x64
@@ -41,7 +41,8 @@ case. Negative numbers favor the updated driver.
   must hit. Invalid signatures must miss again and reproduce the diagnostic.
 
 [Raw nanosecond samples and checked outputs](local.json) include 1,920
-measurements. Two warmup rounds precede 24 measured rounds. Each job
+measurements, with 1,536 for valid edits and 384 for invalid signatures.
+Two warmup rounds precede 24 measured rounds. Each job
 uses all 24 permutations of the phases. The two drivers run consecutively
 per phase. Each goes first three times per phase at each position.
 Jobs are shuffled within rounds with seed 73547. Sample indices pair
@@ -63,7 +64,8 @@ measures the combined effect of those changes.
 8 and 21 modules respectively. Edits change an imported constant, a private
 implementation, an exported return type or a test name, or add an argument
 without updating the caller. The untimed audit also breaks the constant,
-private implementation and test body separately.
+private implementation and test body separately. Across both projects,
+the compiler passed 10 snapshots and rejected 8.
 
 The [runner](run.py) reuses the [project graph harness](../project-graph/run.py)
 for independently predicted locks, graphs, stdout, diagnostics and cache
@@ -87,7 +89,33 @@ and separation.
   compiles every resolved file. A warm hit skips both project compiler
   calls. Corrupt helpers must rebuild before use.
 
-## Replay offline
+## Check the archive offline
+
+From the repository root, run these checks with Python 3.11+.
+They require no Git history, compiler, emulator or timing run.
+
+```sh
+python3 -B -m bench.agent.project-edits.verify
+python3 -B -m unittest bench.agent.project-edits.test_edits
+```
+
+The [verifier](verify.py) reconstructs the ordered locks, expected stdout
+and rejection locations from the [fixtures](../project-graph/projects.py).
+It checks the archived reports, image sizes and hashes, test renames,
+tool identities and sample digest against this recording. It recomputes
+all medians, paired wins, ties, losses and 95% intervals independently
+of the collector, then checks the table and headline results above.
+For 24 rounds the [sign interval](../regression/compare.py)
+uses the seventh and eighteenth sorted within-round differences.
+
+The archive stores one audit record per snapshot and a key count per
+driver. It omits individual request reports, cache keys, executable bytes,
+warmup times and an execution order log. The verifier checks the schedule
+reconstructed from the seed, so it can establish the planned balance
+only. Use the untimed replay below to exercise the drivers and compare
+actual outputs and cache behavior again.
+
+## Replay the drivers offline
 
 Use the checkout containing this recording and local parent object
 `8c1557bdd9204c4129cd0af3ab273b0191f54178`. Both toolchains use the
@@ -97,14 +125,13 @@ both scripts by SHA-256. Run from the repository root with Python 3.11+,
 Git, Bash, GNU coreutils and executable temporary storage.
 
 ```sh
-python3 -B -m unittest bench.agent.project-edits.test_edits
 python3 -B -m bench.agent.project-edits.run --verify bench/agent/project-edits/local.json
 work=$(mktemp -d)
 python3 -B -m bench.agent.project-edits.run --collect "$work/fresh.json"
 ```
 
-The first command checks the schedule and saved statistics. The second
-repeats the untimed audit and verifies the recorded inputs, observations,
-sample digest and statistics. Only fresh timing needs CPU 10. To repeat
+The first command repeats the untimed audit and verifies the recorded
+inputs, observations, sample digest and statistics. Only fresh timing
+with `--collect` needs CPU 10. To repeat
 the separate two-host verification, set `QEMU_AARCH64` to a local emulator
 on Linux x64 and run `bootstrap/tools/oproject/verify.sh`.
