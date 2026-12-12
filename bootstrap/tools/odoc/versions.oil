@@ -21,13 +21,19 @@ fn read_version_file(i: u64) -> unit needs { native, args, fs, stdin, stdout } {
 }
 fn versions() -> unit needs { native, args, fs, stdin, stdout } {
     set(15, wrap_sub(argc(), cell(6)));
-    if cell(15) != 2 { doc_error("expected_two_versions") };
-    set(43, 1);
-    read_version_file(0);
+    if cell(15) > 16384 { doc_error("file_limit") };
+    if cell(43) == 0 {
+        if cell(15) != 2 { doc_error("expected_two_versions") };
+        set(43, 1)
+    };
+    if cell(43) >= cell(15) { doc_error("expected_two_versions") };
+    for i in range(cell(43)) { read_version_file(i) };
     parse();
     set(52, cell(8));
     for i in range(cell(52)) { set(bucket(cell(decl(i))), 0) };
-    read_version_file(1);
+    for j in range(wrap_sub(cell(15), cell(43))) {
+        read_version_file(wrap_add(cell(43), j))
+    };
     parse()
 }
 // Field 15 is the matching declaration across versions, or zero.

@@ -177,4 +177,21 @@ assert diff(a, b, "--rename", "a", "absent", status=2)["error"]["code"] == "unkn
 assert diff(a, a + b, "--rename", "a", "b", status=2)["error"]["code"] == "conflicting_rename"
 assert diff(a, b, "--rename", "a", "b", "--rename", "a", "b", status=2)["error"]["code"] == "conflicting_rename"
 assert docs(source, "--rename", "x", "y", status=2)["error"]["code"] == "expected_diff"
+with tempfile.TemporaryDirectory() as tmp:
+    paths = [Path(tmp) / f"segment-{i}" for i in range(5)]
+    for path, content in zip(paths, [a, b, b, a, simple]):
+        path.write_bytes(content)
+    diff_args = ("--before-files", "2", "--diff")
+    doc = docs(b"", *diff_args, *paths)
+    assert doc["beforeFiles"] == 2 and doc["beforeCount"] == 2 and doc["afterCount"] == 3
+    added, = doc["changes"]
+    assert added["after"]["location"]["file"] == 4
+    assert added["after"]["location"]["combinedByte"] == 2 * (len(a) + len(b)) + 4 + 10
+    doc = docs(b"", *diff_args, *paths[:4])
+    assert doc["changes"] == []
+    assert docs(b"", *diff_args, *paths[:2], status=2)["error"]["code"] == "expected_two_versions"
+for count in ("0", "-1", "16384", "a"):
+    assert docs(b"", "--diff", "--before-files", count, status=2)["error"]["code"] == "invalid_file_count"
+public = ["lib/ascii.oil", "lib/hex.oil", "lib/parse.oil"]
+assert docs(b"", "--diff", "--before-files", "3", *public, *public)["changes"] == []
 print(f"Verified odoc on {command[-1]}")

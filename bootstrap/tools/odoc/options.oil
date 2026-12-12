@@ -32,12 +32,42 @@ fn rename_option() -> unit needs { native, args, stdout } {
     inc(67);
     set(6, wrap_add(cell(6), 2))
 }
-fn modifier(flag: bytes) -> bool needs { native, stdout } {
-    if equal(flag, "--all") { toggle(40); true } else {
-        if equal(flag, "--missing") { toggle(44); true } else {
-            if equal(flag, "--require-docs") { toggle(45); true } else {
-                if equal(flag, "--markdown") { toggle(41); true } else {
-                    if equal(flag, "--diff") { toggle(42); true } else { false }
+fn old_file_count() -> unit needs { native, args, stdout } {
+    if cell(43) != 0 { doc_error("duplicate_option") };
+    let text = arg(cell(6));
+    let n = len(text);
+    if n == 0 || n > 5 { doc_error("invalid_file_count") };
+    let value = fold i in range(n) with total = 0 {
+        let c = byte_or(text, i, 0);
+        if !digit(c) { doc_error("invalid_file_count") };
+        wrap_add(wrap_mul(total, 10), wrap_sub(c, 48))
+    };
+    if value == 0 || value >= 16384 { doc_error("invalid_file_count") };
+    set(43, value);
+    inc(6)
+}
+fn switch_slot(flag: bytes) -> u64 {
+    if equal(flag, "--all") { 40 } else {
+        if equal(flag, "--missing") { 44 } else {
+            if equal(flag, "--require-docs") { 45 } else {
+                if equal(flag, "--markdown") { 41 } else {
+                    if equal(flag, "--diff") { 42 } else { 0 }
+                }
+            }
+        }
+    }
+}
+fn doc_argument(flag: bytes) -> unit needs { native, args, stdout } {
+    let slot = switch_slot(flag);
+    if slot != 0 {
+        toggle(slot)
+    } else {
+        if equal(flag, "--name") || equal(flag, "--prefix") || equal(flag, "--effect") {
+            selector(flag)
+        } else {
+            if equal(flag, "--search") { query_text(arg(cell(6))) } else {
+                if equal(flag, "--rename") { rename_option() } else {
+                    if equal(flag, "--before-files") { old_file_count() } else { doc_error("usage") }
                 }
             }
         }
@@ -53,20 +83,10 @@ fn doc_options() -> unit needs { native, args, stdout } {
             set(51, 0)
         } else {
             inc(6);
-            if equal(flag, "--") { set(51, 0) } else {
-                if !modifier(flag) {
-                    if equal(flag, "--name") || equal(flag, "--prefix") || equal(flag, "--effect") {
-                        selector(flag)
-                    } else {
-                        if equal(flag, "--search") { query_text(arg(cell(6))) } else {
-                            if equal(flag, "--rename") { rename_option() } else { doc_error("usage") }
-                        }
-                    }
-                }
-            }
+            if equal(flag, "--") { set(51, 0) } else { doc_argument(flag) }
         }
     };
-    if cell(67) != 0 && cell(42) == 0 { doc_error("expected_diff") }
+    if (cell(67) != 0 || cell(43) != 0) && cell(42) == 0 { doc_error("expected_diff") }
 }
 fn in_scope(d: u64) -> bool needs { native } {
     get(d, 10) == 0 && (cell(40) != 0 || get(d, 8) == 1)
