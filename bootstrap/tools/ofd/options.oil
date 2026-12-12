@@ -223,29 +223,148 @@ fn epoch_time(value: bytes) -> u64 needs { native } {
     wrap_add(time_epoch(), raw)
 }
 
-fn date_filter(value: bytes, at: u64) -> unit needs { native } {
+fn civil_time(value: bytes, nanos: u64) -> u64 needs { native } {
     let n = len(value);
+    if n == 10 {
+        let day = valid_time(time_parse_date(value));
+        valid_time(time_at(day, 0))
+    } else {
+        if n < 16 || n > 35 { process_exit(1) };
+        load(19000, value, 0, n);
+        if cell(19010) == 32 { set(19010, 84) };
+        let local = n == 16 || n == 19;
+        if n == 16 { load(19016, ":00", 0, 3) };
+        if local { set(19019, 90) };
+        // fd accepts a leap second as the first second of the next minute.
+        let leap = cell(19017) == 54 && cell(19018) == 48;
+        if leap { set(19017, 53); set(19018, 57) };
+        let text = bytes_from_cells(19000, if local { 20 } else { n });
+        set(nanos, valid_time(time_parse_nanos(text)));
+        let parsed = valid_time(time_parse_stamp(text));
+        if leap { wrap_add(parsed, 1) } else { parsed }
+    }
+}
+
+// Duration units are ordered from smallest to largest. A second use of
+// the same unit or an out-of-order unit is a malformed duration.
+fn duration_unit(word: bytes) -> u64 {
+    if equal(word, "y") || equal(word, "yr") || equal(word, "yrs") || equal(word, "year") || equal(word, "years") { 10 } else {
+        if equal(word, "mo") || equal(word, "mos") || equal(word, "month") || equal(word, "months") { 9 } else {
+            if equal(word, "w") || equal(word, "wk") || equal(word, "wks") || equal(word, "week") || equal(word, "weeks") { 8 } else {
+                if equal(word, "d") || equal(word, "day") || equal(word, "days") { 7 } else {
+                    if equal(word, "h") || equal(word, "hr") || equal(word, "hrs") || equal(word, "hour") || equal(word, "hours") { 6 } else {
+                        if equal(word, "m") || equal(word, "min") || equal(word, "mins") || equal(word, "minute") || equal(word, "minutes") { 5 } else {
+                            if equal(word, "s") || equal(word, "sec") || equal(word, "secs") || equal(word, "second") || equal(word, "seconds") { 4 } else {
+                                if equal(word, "ms") || equal(word, "msec") || equal(word, "msecs") || equal(word, "millisecond") || equal(word, "milliseconds") { 3 } else {
+                                    if equal(word, "us") || equal(word, "usec") || equal(word, "usecs") || equal(word, "microsecond") || equal(word, "microseconds") || equal(word, "µs") { 2 } else {
+                                        if equal(word, "ns") || equal(word, "nsec") || equal(word, "nsecs") || equal(word, "nanosecond") || equal(word, "nanoseconds") { 1 } else { 0 }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn decimal_digit(c: u64) -> bool { c >= 48 && c <= 57 }
+
+fn duration_number(text: bytes, fractional: bool) -> u64 needs { native } {
+    let start = cell(176);
+    set(177, 0);
+    while decimal_digit(byte_or(text, cell(176), 0)) {
+        let d = wrap_sub(byte_or(text, cell(176), 0), 48);
+        if cell(177) >= 100000000000 { process_exit(1) };
+        set(177, wrap_add(wrap_mul(cell(177), 10), d));
+        inc(176)
+    };
+    let digits = wrap_sub(cell(176), start);
+    if digits == 0 || (fractional && digits > 9) { process_exit(1) };
+    if fractional {
+        for i in range(wrap_sub(9, digits)) { set(177, wrap_mul(cell(177), 10)) }
+    };
+    cell(177)
+}
+
+fn duration_spaces(text: bytes) -> unit needs { native } {
+    while byte_or(text, cell(176), 0) == 32 { inc(176) }
+}
+
+fn duration_add(kind: u64, amount: u64, fraction: u64) -> unit needs { native } {
+    if kind >= 9 {
+        let months = if kind == 10 { wrap_mul(amount, 12) } else { amount };
+        set(181, wrap_add(cell(181), months))
+    } else {
+        let seconds = if kind == 8 { 604800 } else {
+            if kind == 7 { 86400 } else {
+                if kind == 6 { 3600 } else { if kind == 5 { 60 } else { 1 } }
+            }
+        };
+        let nanos = if kind < 4 {
+            let unit = if kind == 1 { 1 } else { if kind == 2 { 1000 } else { 1000000 } };
+            wrap_add(wrap_mul(amount, unit), wrap_mul(fraction, unit) / 1000000000)
+        } else {
+            set(179, wrap_add(cell(179), wrap_mul(amount, seconds)));
+            wrap_mul(fraction, seconds)
+        };
+        let total = wrap_add(cell(180), nanos);
+        set(179, wrap_add(cell(179), total / 1000000000));
+        set(180, total % 1000000000)
+    }
+}
+
+fn parse_duration(text: bytes) -> bool needs { native } {
+    let n = len(text);
+    if n > 256 { process_exit(1) };
+    let first = byte_or(text, 0, 0);
+    let signed = first == 43 || first == 45;
+    set(176, if signed { 1 } else { 0 });
+    set(179, 0);
+    set(180, 0);
+    set(181, 0);
+    set(182, 11);
+    while decimal_digit(byte_or(text, cell(176), 0)) {
+        let amount = duration_number(text, false);
+        let dec = byte_or(text, cell(176), 0) == 46;
+        let fraction = if dec { inc(176); duration_number(text, true) } else { 0 };
+        duration_spaces(text);
+        let begin = cell(176);
+        while cell(176) < n && byte_or(text, cell(176), 0) != 32 && !decimal_digit(byte_or(text, cell(176), 0)) { inc(176) };
+        let unit = duration_unit(slice(text, begin, wrap_sub(cell(176), begin)));
+        if unit == 0 || unit >= cell(182) || (dec && unit > 6) { process_exit(1) };
+        duration_add(unit, amount, fraction);
+        set(182, if dec { 0 } else { unit });
+        duration_spaces(text)
+    };
+    if cell(182) == 11 { process_exit(1) };
+    let ago = cell(176) < n;
+    if ago && (signed || !equal(slice(text, cell(176), wrap_sub(n, cell(176))), "ago")) { process_exit(1) };
+    first != 45 && !ago
+}
+
+// Work in UTC, applying calendar months before the exact time interval.
+// Read the wall clock once so multiple cutoffs share an origin.
+fn relative_time(text: bytes, at: u64) -> u64 needs { native, clock } {
+    let past = parse_duration(text);
+    if cell(183) == 0 { set(183, valid_time(unix_ms())) };
+    let now = cell(183);
+    let stamp = valid_time(time_from_unix(now / 1000));
+    let day = valid_time(time_shift_months(stamp / 86400, past, cell(181), true));
+    let base = valid_time(time_at(day, stamp % 86400));
+    let ns = wrap_mul(now % 1000, 1000000);
+    let part = if past { wrap_sub(wrap_add(ns, 1000000000), cell(180)) } else { wrap_add(ns, cell(180)) };
+    let carry = if past { part < 1000000000 } else { part >= 1000000000 };
+    set(at, part % 1000000000);
+    valid_time(time_shift_seconds(base, past, wrap_add(cell(179), if carry { 1 } else { 0 })))
+}
+
+fn date_filter(value: bytes, at: u64) -> unit needs { native, clock } {
     let nanos = wrap_add(at, 2);
     set(nanos, 0);
     let stamp = if byte_or(value, 0, 0) == 64 { epoch_time(value) } else {
-        if n == 10 {
-            let day = valid_time(time_parse_date(value));
-            valid_time(time_at(day, 0))
-        } else {
-            if n < 16 || n > 35 { process_exit(1) };
-            load(19000, value, 0, n);
-            if cell(19010) == 32 { set(19010, 84) };
-            let local = n == 16 || n == 19;
-            if n == 16 { load(19016, ":00", 0, 3) };
-            if local { set(19019, 90) };
-            // fd accepts a leap second as the first second of the next minute.
-            let leap = cell(19017) == 54 && cell(19018) == 48;
-            if leap { set(19017, 53); set(19018, 57) };
-            let text = bytes_from_cells(19000, if local { 20 } else { n });
-            set(nanos, valid_time(time_parse_nanos(text)));
-            let parsed = valid_time(time_parse_stamp(text));
-            if leap { wrap_add(parsed, 1) } else { parsed }
-        }
+        if byte_or(value, 4, 0) == 45 { civil_time(value, nanos) } else { relative_time(value, nanos) }
     };
     set(167, 1);
     set(at, 1);
@@ -275,7 +394,7 @@ fn parameter(c: u64, key: bytes) -> u64 {
     if time != 0 { time } else { path_parameter(c, key) }
 }
 
-fn apply(op: u64, value: bytes) -> unit needs { native } {
+fn apply(op: u64, value: bytes) -> unit needs { native, clock } {
     if op == 1 { select_type(value) };
     if op == 2 { extension(value) };
     if op >= 3 && op <= 5 {
@@ -387,11 +506,12 @@ fn switch(c: u64, key: bytes, index: u64) -> unit needs { native } {
     require(cell(21) == 1, "ofd: unsupported option at argument", index)
 }
 
-fn operand(op: u64, index: u64, text: bytes, offset: u64) -> unit needs { native, args } {
+fn operand(op: u64, index: u64, text: bytes, offset: u64) -> unit needs { native, args, clock } {
     if offset == len(text) {
         let next = wrap_add(index, 1);
         require(next < argc(), "ofd: missing option operand at argument", index);
         set(15, wrap_add(next, 1));
+        if op == 18 || op == 19 { require(byte_or(arg(next), 0, 0) != 45, "ofd: missing time operand", index) };
         if op == 14 { root_arg(next, 0, 2) } else { apply(op, arg(next)) }
     } else {
         let start = if byte_or(text, offset, 0) == 61 { wrap_add(offset, 1) } else { offset };
@@ -399,7 +519,7 @@ fn operand(op: u64, index: u64, text: bytes, offset: u64) -> unit needs { native
     }
 }
 
-fn options() -> unit needs { native, args } {
+fn options() -> unit needs { native, args, clock } {
     set(4, 18446744073709551615);
     set(18, 18446744073709551615);
     for i in range(argc()) {

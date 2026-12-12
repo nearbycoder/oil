@@ -44,7 +44,10 @@ has a broader set of options. Timings for that command do not apply here.
 - `--newer` and `--older` compare modification times with strict bounds.
   Use `@SECONDS` or an RFC 3339 timestamp for an absolute instant with
   nanosecond precision. Dates and times without an offset use UTC, which
-  can differ from fd's local timezone.
+  can differ from fd's local timezone. Relative bounds such as
+  `--changed-within=1h30m` and `--older=2weeks` use a shared millisecond
+  clock reading. The duration units must descend from years through
+  nanoseconds. Fractional hours, minutes and seconds are supported.
 - `-L` follows directory links while detecting cycles against the active
   ancestor chain. Multiple paths to the same target remain distinct.
   `--min-depth`, `--exact-depth`, `-d`, `--one-file-system` and `--prune`

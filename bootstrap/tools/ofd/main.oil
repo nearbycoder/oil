@@ -1,4 +1,4 @@
-fn main() -> unit needs { args, fs, native, stdout, stderr } {
+fn main() -> unit needs { args, fs, native, stdout, stderr, clock } {
     options();
     if cell(26) == 1 {
         print("Usage: ofd [-HIusigFL0q] [-j 1] [-e EXT] [-t TYPE] [-d DEPTH] [PATTERN [ROOT ...]]");

@@ -4,6 +4,7 @@ from pathlib import Path
 import socket
 import subprocess
 import sys
+import time
 from tempfile import TemporaryDirectory
 
 
@@ -250,6 +251,22 @@ def dates():
     ])
 
 
+def durations():
+    now = time.time_ns()
+    for age in [30, 190, 1300, 4300, 7700, 41000, 100000, 720000, 4000000, 36000000]:
+        mtime = now - age * 1_000_000_000
+        name = f"f{age}"
+        write(name)
+        os.utime(name, ns=(mtime, mtime))
+    compare([["--newer=" + span] for span in [
+        "1m", "1hour", "1 hour 30 minutes", "2h30m4s", "120mins", "1.5hours",
+        "1d", "1week", "1mo", "1 year", "100ms", "2ns", "1us", "1s", "0s", "-1h",
+        "+1h", "1d ago", "1.5days", "1h1h", "1m2h", "1.5h5m", "1M", "1", "now", "1day agoago",
+    ]])
+    compare([["--older", "1d"], ["--older=1h", "--newer=2h"], ["--changed-within", "2wk"],
+             ["--changed-within", "-1h"], ["--changed-before=3years"]])
+
+
 def sizes():
     for name, size in [("empty", 0), ("one", 1), ("below", 999), ("decimal", 1000),
                        ("binary", 1024), ("more", 1025), ("data/sparse", 1 << 32)]:
@@ -363,7 +380,7 @@ def benchmark():
 
 
 if __name__ == "__main__":
-    for check in [regular, matching, unicode_names, classes, formatting, path_modes, roots, dates, sizes, ignores, worktrees, ordering, batches, benchmark]:
+    for check in [regular, matching, unicode_names, classes, formatting, path_modes, roots, dates, durations, sizes, ignores, worktrees, ordering, batches, benchmark]:
         with TemporaryDirectory() as temp:
             origin = Path.cwd()
             try:
