@@ -1781,21 +1781,28 @@ fn field_origins(i: u64) -> u64 needs { native } {
     if row == 0 { roots } else { roots & getn(row, mul(i, 2)) }
 }
 
-// A record may outlive a descriptor used in multiple fields. Keep that
-// relationship without keeping a dead slot bit. Bit 63 on a temporary
-// field requests a shared identity at the next binding. An opaque record
-// with no surviving origin also cannot prove its fields independent.
-fn field_fact(t: u64, i: u64) -> u64 needs { native } {
+// The low 57 bits hold the span. A temporary field can share an expired
+// descriptor with at most seven earlier fields. Remember those edges
+// above the span until binding, without carrying any dead slot bits.
+fn field_span(fact: u64) -> u64 {
+    fact & 144115188075855871
+}
+
+fn field_fact(t: u64, i: u64, replaced: u64) -> u64 needs { native } {
     let row = cell(1718794);
-    let shared = 9223372036854775808;
-    if row == 0 { if cell(1718785) == 0 { shared } else { 0 } } else {
-        let p = add(row, mul(i, 2));
-        let lost = cell(p) ^ field_origins(i);
-        let alias = lost != 0 && fold j in range(getn(record_base(t), 1)) with seen = false {
-            seen || (i != j && slice_field(t, j) && (lost & getn(row, mul(j, 2))) != 0)
-        };
-        getn(p, 1) | if alias { shared } else { 0 }
-    }
+    let p = add(row, mul(i, 2));
+    let fact = if row == 0 { 0 } else { getn(p, 1) };
+    let lost = if row == 0 { 0 } else { cell(p) ^ field_origins(i) };
+    // An opaque base with no live roots cannot prove independence.
+    let prior = fact / 144115188075855872;
+    let aliases = if lost != 0 || (row == 0 && cell(1718785) == 0) {
+        fold j in range(i) with bits = prior {
+            if slice_field(t, j) && (row == 0 || (lost & getn(row, mul(j, 2))) != 0) {
+                bits | origin_bit(j)
+            } else { bits }
+        }
+    } else { prior };
+    field_span(fact) | mul(aliases & (255 ^ replaced), 144115188075855872)
 }
 
 // Copy only the base fields that were not replaced. At a join each
@@ -1807,12 +1814,12 @@ fn copy_field_loans(dest: u64, replaced: u64, join: bool) -> u64 needs { native 
         if slice_field(t, i) {
             let p = add(dest, mul(i, 2));
             if (replaced & origin_bit(i)) == 0 {
-                let fact = field_fact(t, i);
+                let fact = field_fact(t, i, replaced);
                 set(p, field_origins(i) | if join { cell(p) } else { 0 });
                 put(p, 1, if join {
                     let prior = getn(p, 1);
-                    let shared = (prior | fact) & 9223372036854775808;
-                    shared | joined_span(prior & 9223372036854775807, fact & 9223372036854775807)
+                    let shared = (prior | fact) ^ field_span(prior | fact);
+                    shared | joined_span(field_span(prior), field_span(fact))
                 } else { fact })
             };
             roots | cell(p)
@@ -1822,26 +1829,25 @@ fn copy_field_loans(dest: u64, replaced: u64, join: bool) -> u64 needs { native 
 
 // Only immutable lets use these rows. Every logical field occupies at
 // least one of the binding's checked slots, including option neighbors.
-// Fresh fields get independent bits. Fields sharing an expired origin
-// share the first such field's new bit, even if other roots also survive.
+// Each field gets its own local identity plus any earlier ones it
+// shares. Keep all live source origins as well, including on copies.
 fn bind_fields(slot: u64) -> unit needs { native } {
     let dest = add(549536, mul(slot, 2));
     let t = cell(9);
     let d = record_base(t);
-    let v = variable(slot);
-    put(v, 5, copy_field_loans(dest, 0, false));
-    let shared = fold i in range(getn(d, 1)) with common = 0 {
+    let scale = origin_bit(slot);
+    let saved = copy_field_loans(dest, 0, false);
+    let roots = fold i in range(getn(d, 1)) with all = saved {
         if slice_field(t, i) {
             let p = add(dest, mul(i, 2));
-            let alias = getn(p, 1) >= 9223372036854775808;
-            if alias || cell(p) == 0 {
-                let bit = if alias && common != 0 { common } else { origin_bit(add(slot, i)) };
-                set(p, cell(p) | bit);
-                put(v, 5, getn(v, 5) | bit);
-                if alias { put(p, 1, getn(p, 1) & 9223372036854775807); bit } else { common }
-            } else { common }
-        } else { common }
+            let fact = getn(p, 1);
+            let bits = mul(scale, origin_bit(i) | (fact / 144115188075855872));
+            set(p, cell(p) | bits);
+            put(p, 1, field_span(fact));
+            all | bits
+        } else { all }
     };
+    put(variable(slot), 5, roots);
     put(1719744, slot, dest)
 }
 
@@ -3649,7 +3655,8 @@ fn project_field() -> unit needs { native, args, stdout } {
     };
     if cell(1718784) != 0 && slice_payload(ty) {
         let roots = field_origins(i);
-        let span = field_fact(t, i) & 9223372036854775807;
+        let row = cell(1718794);
+        let span = if row == 0 { 0 } else { field_span(getn(row, add(mul(i, 2), 1))) };
         result_type(ty);
         set(1718785, roots);
         set(1718794, span)

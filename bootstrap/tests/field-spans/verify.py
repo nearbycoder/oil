@@ -51,6 +51,14 @@ def cases():
         yield f"let p=if flag {{{arm}}} else {{{arm}}};borrow v=p.a;" + (
             ALIAS if shared else ALIAS.replace("^", ""))
 
+    # Independent alias groups must stay separate. The seventh and
+    # eighth fields also exercise the highest temporary alias bit.
+    arm = "let x=packed_slice(i,1);let y=packed_slice(19,1);Wide(x,x,s,s,s,s,y,y)"
+    group = f"if flag {{{arm}}} else {{{arm}}}"
+    for field, mark in [("a", ""), ("b", ""), ("g", "^")]:
+        yield f"let p={group};borrow v=p.{field};let _discard_write={mark}slice_put(p.h,i,1);"
+    yield f"let p=Wide(g:s,..{group});borrow v=p.g;let _discard_write=slice_put(p.h,i,1);"
+
     # A fixed tag can select the last variant and preserve the high
     # address bits. A guard on the selected tag need not succeed.
     yield """let r:result<Packet,Packet>=err(Packet.H(packed_slice(33554431,1)));
