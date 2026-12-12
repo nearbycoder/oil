@@ -1,8 +1,8 @@
 // Up to 64 live slots in a type-correct program. Use the indexer's
 // former delimiter stack to remember the live count at each block.
-// Each slot holds the name token, disposition and read flag.
+// Each slot holds the name token, disposition, read flag and plan effects.
 fn local_slot(index: u64) -> u64 {
-    wrap_add(2922000, wrap_mul(index, 3))
+    wrap_add(2922000, wrap_mul(index, 4))
 }
 
 fn lookup(i: u64) -> u64 needs { native } {
@@ -29,6 +29,7 @@ fn bind(i: u64, disposition: u64) -> unit needs { native } {
         set(p, i);
         put(p, 1, disposition);
         put(p, 2, 0);
+        put(p, 3, unknown_flag());
         inc(61)
     }
 }
@@ -53,7 +54,65 @@ fn returns_result(i: u64) -> bool needs { native } {
     }
 }
 
-fn disposition(key: u64, value: u64, semi: u64) -> u64 needs { native } {
+fn plan_call(i: u64) -> bool needs { native } {
+    is_name(i, "defer") || is_name(i, "and_then") || is_name(i, "recover")
+}
+
+fn handler_caps(i: u64) -> u64 needs { native } {
+    if target(i) == 0 { unknown_flag() } else { get(target(i), 11) }
+}
+
+// Walk a whole first argument or initializer from the outside in. Each
+// iteration removes a parenthesis pair or a handler, or reaches a local.
+// No recursion or search through the body of an eager input is needed.
+fn plan_caps(start_at: u64, stop: u64) -> u64 needs { native } {
+    set(74, start_at);
+    set(75, stop);
+    set(76, 0);
+    while cell(74) < cell(75) {
+        let i = cell(74);
+        let end = cell(75);
+        if first(i) == 40 && after(mate(i)) == end && wrap_add(i, 2) < end {
+            inc(74);
+            set(75, before(end))
+        } else {
+            set(74, end);
+            if after(i) == end && alpha(first(i)) {
+                let p = lookup(i);
+                set(76, cell(76) | if p == 0 { unknown_flag() } else { get(p, 3) })
+            } else {
+                if wrap_add(i, 6) <= end && plan_call(i) && first(after(i)) == 40 && after(mate(after(i))) == end {
+                    let base = is_name(i, "defer");
+                    let handler = if base { wrap_add(i, 2) } else { wrap_sub(end, 2) };
+                    if (base && role(handler) == 2) || (!base && (role(handler) == 3 || role(handler) == 4)) {
+                        set(76, cell(76) | handler_caps(handler));
+                        if !base {
+                            set(74, wrap_add(i, 2));
+                            set(75, before(handler))
+                        }
+                    } else { set(76, unknown_flag()) }
+                } else { set(76, unknown_flag()) }
+            }
+        }
+    };
+    cell(76)
+}
+
+fn run_effects(i: u64) -> unit needs { native } {
+    let value = wrap_add(i, 2);
+    let close = mate(after(i));
+    let comma = if first(value) == 40 {
+        after(mate(value))
+    } else {
+        if after(value) < close && first(after(value)) == 40 { after(mate(after(value))) } else { after(value) }
+    };
+    if after(comma) < close && first(comma) == 44 {
+        use_effects(i, plan_caps(value, comma))
+    } else { set(73, cell(73) | unknown_flag()) }
+}
+
+fn bind_let(key: u64, semi: u64) -> unit needs { native } {
+    let value = wrap_add(key, if first(after(key)) == 58 { 4 } else { 2 });
     set(66, value);
     set(67, semi);
     while first(cell(66)) == 40 && after(mate(cell(66))) == cell(67) {
@@ -67,7 +126,10 @@ fn disposition(key: u64, value: u64, semi: u64) -> u64 needs { native } {
     let call = alpha(first(rhs)) && first(after(rhs)) == 40 && after(mate(after(rhs))) == stop;
     let alias = if simple && alpha(first(rhs)) { lookup(rhs) } else { 0 };
     let inherited = if alias == 0 { 0 } else { get(alias, 1) };
-    if annotated || (call && returns_result(rhs)) || inherited == 64 || inherited == 1048576 {
+    let plan = if alias != 0 { get(alias, 3) } else {
+        if call && plan_call(rhs) { plan_caps(rhs, stop) } else { unknown_flag() }
+    };
+    let disposition = if annotated || (call && returns_result(rhs)) || inherited == 64 || inherited == 1048576 {
         // Failure paths often cannot report a diagnostic about stderr
         // itself. Keep this distinct policy choice in strict mode.
         if inherited == 1048576 || (call && target(rhs) == 0 && is_name(rhs, "write_error")) {
@@ -75,7 +137,9 @@ fn disposition(key: u64, value: u64, semi: u64) -> u64 needs { native } {
         } else { 64 }
     } else {
         if simple { 65536 } else { 0 }
-    }
+    };
+    bind(key, disposition);
+    if cell(63) == 0 { put(local_slot(before(cell(61))), 3, plan) }
 }
 
 // A name becomes live after its entire initializer. Do not count a read
@@ -95,7 +159,6 @@ fn schedule_let(i: u64, end: u64) -> unit needs { native } {
         };
         let semi = cell(64);
         if semi < end && first(semi) == 59 && value < semi {
-            set(link(key), disposition(key, value, semi));
             set(link(semi), key)
         }
     }
@@ -161,10 +224,10 @@ fn local_token(i: u64, end: u64) -> unit needs { native } {
         finish_scope(get(4050000, cell(62)))
     };
     if c == 59 && mate(i) != 0 {
-        let key = mate(i);
-        bind(key, cell(link(key)))
+        bind_let(mate(i), i)
     };
     if alpha(c) {
+        if is_name(i, "run") && first(after(i)) == 40 { run_effects(i) };
         if c == 102 && (is_name(i, "for") || is_name(i, "fold")) { loop_header(i, end) };
         if c == 111 || c == 101 { arm_header(i, end) };
         let prev = before(i);

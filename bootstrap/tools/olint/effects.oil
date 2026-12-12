@@ -19,29 +19,34 @@ fn required(i: u64) -> u64 needs { native } {
     if to != 0 { get(to, 11) } else { builtin(i) & (effect_bits() | unknown_flag()) }
 }
 
-fn effects(d: u64) -> unit needs { native } {
-    let provided = get(d, 11);
-    let used = fold j in range(body_length(d)) with seen = 0 {
-        let i = wrap_add(body_start(d), j);
-        if role(i) != 0 {
-            // Include callback capabilities even if the plan might not
-            // run. Ordinary arguments can also contain nested calls.
-            let caps = required(i);
-            let absent = (provided ^ effect_bits()) & caps & effect_bits();
-            if role(i) == 1 && absent != 0 && ((caps | provided) & unknown_flag()) == 0 {
-                note(i, 128);
-                put(token(i), 2, get(token(i), 2) | wrap_mul(absent, 4194304))
-            };
-            seen | caps
-        } else {
-            // The indexer excludes the reserved range(...) construct.
-            // An unrelated spelling outside a range may be a user call.
-            if is_name(i, "range") && first(after(i)) == 40 && !is_name(before(i), "in") {
-                seen | unknown_flag()
-            } else { seen }
-        }
+// A plan is inert until run. The direct-call pass counts eager arguments,
+// and the scope pass adds each executed chain's union of handler effects.
+fn use_effects(i: u64, caps: u64) -> unit needs { native } {
+    let provided = cell(72);
+    let absent = (provided ^ effect_bits()) & caps & effect_bits();
+    if absent != 0 && ((caps | provided) & unknown_flag()) == 0 {
+        note(i, 128);
+        put(token(i), 2, get(token(i), 2) | wrap_mul(absent, 4194304))
     };
-    if ((used | provided) & unknown_flag()) == 0 {
+    set(73, cell(73) | caps)
+}
+
+fn effects(d: u64) -> unit needs { native } {
+    set(72, get(d, 11));
+    set(73, 0);
+    for j in range(body_length(d)) {
+        let i = wrap_add(body_start(d), j);
+        if role(i) == 1 { use_effects(i, required(i)) };
+        // The indexer excludes the reserved range(...) construct.
+        if is_name(i, "range") && first(after(i)) == 40 && !is_name(before(i), "in") {
+            set(73, cell(73) | unknown_flag())
+        }
+    }
+}
+
+fn unused_effects(d: u64) -> unit needs { native } {
+    let used = cell(73);
+    if cell(63) == 0 && ((used | cell(72)) & unknown_flag()) == 0 {
         for j in range(get(d, 7)) {
             let key = effect_token(d, j);
             if (used & capability(key)) == 0 { note(key, 524288) }

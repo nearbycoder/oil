@@ -256,6 +256,49 @@ def deficits():
           b"fn f()->unit{let p=defer(h,2);}", [])
 
 
+def compiler_check(source, error=None):
+    probe = folder / "lint-probe.oil"
+    probe.write_bytes(source)
+    result = subprocess.run([folder / "compiler", "check", "--json", probe],
+                            capture_output=True, timeout=10)
+    report = json.loads(result.stdout)
+    assert report["ok"] == (error is None) and (result.returncode == 0) == report["ok"], report
+    if error:
+        assert report["diagnostics"][0]["message"] == error, report
+
+
+def plan_effects():
+    handlers = (b"fn a(n:u64,s:bool)->result needs{stdout}{print(n);ok(0)}"
+                b"fn b(n:u64,s:bool)->result needs{native}{ok(cell(n)&1)}"
+                b"fn c(n:u64,s:bool)->result needs{stderr}{write_error(\"err\")}")
+    for start, expr in [
+            (b"", b"recover(and_then(defer(a,1),b),c)"),
+            (b"let p=(defer(a,1));let q=(p);let r=and_then(q,b);", b"(recover((r),c))")]:
+        for needs, missing in [(b"", ["native", "stdout", "stderr"]), (b" needs{native,stderr}", ["stdout"]),
+                               (b" needs{native,stdout,stderr}", [])]:
+            src = handlers + b"fn main()->unit" + needs + b"{" + start + b"let _r=run(" + expr + b",false);}"
+            compiler_check(src, "missing effect for run" if missing else None)
+            doc = check(src, [("missing-effect", b"run")] if missing else [], ("--context", "--strict"))
+            if missing:
+                row = doc["diagnostics"][0]
+                assert row["missing"] == missing and "related" not in row
+    unused = handlers + b"fn main()->unit needs{stdout,native}{let _p=defer(a,cell(1));}"
+    compiler_check(unused)
+    check(unused, [("unused-effect", b"stdout")], ("--only", "unused-effect"))
+    src = handlers + b"fn main()->unit{let p=defer(a,cell(1));let _r=run(p,true);let _s=run(p,false);}"
+    doc = check(src, [("missing-effect", name) for name in (b"cell", b"run", b"run")])
+    assert [r["missing"] for r in doc["diagnostics"]] == [["native"], ["stdout"], ["stdout"]]
+    # Scope exit restores the original plan. An unresolved plan suppresses guesses.
+    src = handlers + (b"fn main()->unit{let p=defer(a,1);if true{let p=defer(b,1);"
+                      b"let _q=run(p,true);};let _r=run(p,true);}")
+    doc = check(src, [("missing-effect", b"run")] * 2, ("--only", "missing-effect"))
+    assert [r["missing"] for r in doc["diagnostics"]] == [["native"], ["stdout"]]
+    for expr in (b"external", b"defer(unknown,0)", b"and_then(defer(a,0),unknown)",
+                 b"if true{p}else{p}"):
+        check(handlers + b"fn main()->unit needs{native}{let _r=run(" + expr + b",true);}", [],
+              ("--only", "missing-effect", "--only", "unused-effect"))
+
+
 def intentional():
     diag = b'fn main()->unit needs{stderr}{let prefix=write_error("bad input");}'
     check(diag, [])
@@ -339,6 +382,7 @@ if __name__ == "__main__":
     private()
     capabilities()
     deficits()
+    plan_effects()
     intentional()
     remainders()
     clock_directory()

@@ -25,7 +25,8 @@ Read stdin with no files. File operands use compiler order, with one LF
 inserted between each pair. Pass `--` before a path beginning with a dash.
 The optional `--json` flag comes first. JSON is also the default output.
 Use `--context` after the optional `--json` and before rule selection for
-additional source ranges. Repeat `--only CODE` to select a set of rules, including strict rules.
+additional source ranges. Repeat `--only CODE` to select a set of rules,
+including strict rules.
 Alternatively, repeat `--exclude CODE` after the optional `--strict` flag
 to remove rules. The two modes are exclusive. Repeating the same code has
 no additional effect. Findings always follow source order.
@@ -64,7 +65,7 @@ byte length. A diagnostic carries a rule `code`, a `message` and these fields.
   or to the callee declaration for a resolved `missing-effect` call.
   Both contain the same six location fields as the primary diagnostic,
   so they can refer to other files. Builtins have no source declaration.
-- `missing` lists each absent capability for a direct call.
+- `missing` lists each absent capability for a direct call or `run`.
 - An optional `fix` has its own file-local `byte`, exclusive `endByte`
   and `replacement`. Only direct self-comparisons and unsigned bound
   comparisons have suggested replacements. Spans crossing file boundaries
@@ -90,7 +91,7 @@ default status. The default checks favor local evidence.
 | `after-exit` | A statement follows direct process exit or two exiting branches of an if or result match |
 | `shadowed-binding` | A new binding reuses a name still active in the enclosing scope |
 | `unused-result` | An unread binding holds a known result from a call, constructor, run, explicit annotation or simple alias |
-| `missing-effect` | A direct call requires a capability absent from the caller |
+| `missing-effect` | A direct call or `run` requires capabilities absent from the caller |
 
 `--strict` enables the default rules and the following additional checks.
 
@@ -99,7 +100,7 @@ default status. The default checks favor local evidence.
 | `unused-binding` | An unread simple value or alias |
 | `unused-parameter` | An unread private parameter outside exported and callback signatures |
 | `unused-function` | A private helper has no incoming calls or callback references in an application or model bundle |
-| `unused-effect` | No resolved call or callback accounts for a declared capability |
+| `unused-effect` | No resolved direct call or executed plan accounts for a declared capability |
 | `unchecked-diagnostic` | The result of a best-effort stderr write is unread |
 
 Use a leading underscore for intentionally unread bindings. The conventional
@@ -111,9 +112,14 @@ excluded from the unreachable-statement rule.
 
 Run the compiler's `check` command for complete syntax, type and range
 checking. The linter accepts partial bundles. Pass the entire project for
-cross-file result types, private references and effects. Unknown callees
-suppress capability overdeclaration checks. Callback capabilities are
-counted conservatively. Missing effects are checked only at direct calls.
+cross-file result types, private references and effects. Unknown calls suppress capability overdeclaration checks.
+
+For `run(plan, service)`, the linter combines the requirements of all
+handlers in `defer`, `and_then` and `recover`, including handlers that
+might be skipped. It follows parentheses and immutable local aliases.
+Constructing a plan alone requires only the effects of its eager arguments.
+Unresolved handlers or complex plan expressions at `run` suppress the
+plan deficit and the enclosing function's unused-effect check.
 
 Control flow and value proofs use local expression shapes. Indirect exits,
 general algebraic reasoning, arbitrary nested fold initializers, result

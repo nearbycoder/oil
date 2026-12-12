@@ -22,5 +22,6 @@ fn inspect(d: u64) -> unit needs { native } {
             note(wrap_add(i, 2), 1)
         }
     };
-    scopes(d)
+    scopes(d);
+    unused_effects(d)
 }
