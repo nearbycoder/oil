@@ -35,9 +35,10 @@ def roots():
 
 def verify(command, group, cases):
     total = 0
+    width = 11 if group == "sampling" else 8
     for offset in range(0, len(cases), 128):
         batch = cases[offset:offset+128]
-        args = [str(n) for inputs, _ in batch for n in (*inputs, *(0,)*(8-len(inputs)))]
+        args = [str(n) for inputs, _ in batch for n in (*inputs, *(0,)*(width-len(inputs)))]
         proc = subprocess.run([*command, group, *args], check=True, capture_output=True,
                               text=True, timeout=15)
         if proc.stderr:
@@ -518,6 +519,46 @@ def intersections():
         }
 
 
+def sampling():
+    rng = Random(41259)
+    samples = []
+    for limit in (1, S, Z):
+        for _ in range(160):
+            triangle = tuple(Z+rng.randint(-limit, limit) for _ in range(6))
+            values = tuple(rng.randint(0, 2*Z) for _ in range(3))
+            point = tuple(rng.randint(0, 2*Z) for _ in range(2))
+            samples.append((*point, *triangle, *values))
+            samples.append((*triangle[:2], *triangle, *values))
+    for point in ((Z, Z), (2*Z, 2*Z), (0, 0), (Z+1, Z-1)):
+        for values in ((0, 0, 0), (2*Z, 2*Z, 2*Z), (0, 2*Z, 0), (Z-1,Z+1,Z)):
+            # A determinant of -1 at full scale stresses signed cancellation.
+            samples.append((*point, 0, 0, 2*Z, 2*Z-1, 2*Z-1, 2*Z-2, *values))
+            samples.append((*point, 0, 0, 2*Z, 0, 0, 2*Z, *values))
+    for i in range(11):
+        sample = [Z, Z, 0, 0, 2*Z, 0, 0, 2*Z, Z+1, Z-1, Z]
+        sample[i] = MAX_U64
+        samples.append(sample)
+    for values in ((Z+1, Z, Z), (Z-1, Z, Z), (Z, Z, Z+1)):
+        samples.append((Z+1, Z, Z, Z, Z+2, Z, Z, Z+2, *values))
+    for inputs in samples:
+        x, y, ax, ay, bx, by, cx, cy, va, vb, vc = inputs
+        # Solve P-A = b(B-A) + c(C-A), then recover the third weight.
+        u, v, p, q = bx-ax, by-ay, cx-ax, cy-ay
+        det = u*q-v*p
+        if not valid(*inputs[:8]):
+            a = b = c = sample = "e1"
+        elif not det:
+            a = b = c = sample = "e4"
+        else:
+            b = Fraction((x-ax)*q-(y-ay)*p, det)
+            c = Fraction(u*(y-ay)-v*(x-ax), det)
+            a = 1-b-c
+            sample = encoded((va*a + vb*b + vc*c - Z)/S)
+            a, b, c = map(encoded, (a, b, c))
+        yield inputs, {"sample": sample if valid(va, vb, vc) else "e1",
+                       "weight A": a, "weight B": b, "weight C": c}
+
+
 def reflection():
     rng = Random(294522)
     samples = list(vector_inputs())
@@ -559,6 +600,7 @@ if __name__ == "__main__":
     groups["projection"] = projection
     groups["strokes"] = strokes
     groups["intersections"] = intersections
+    groups["sampling"] = sampling
     groups["reflection"] = reflection
     count = sum(verify(sys.argv[1:], name, list(cases())) for name, cases in groups.items())
     print(f"{count} geometry and motion comparisons passed for {Path(sys.argv[-1]).name}")

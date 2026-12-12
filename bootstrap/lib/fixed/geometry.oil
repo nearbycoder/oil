@@ -597,3 +597,49 @@ export fn fixed_segment_intersection_axis(ax: u64, ay: u64, bx: u64, by: u64, cx
         err(code) { err(code) }
     }
 }
+
+// Twice the signed area of triangle ABC in ticks squared.
+fn fixed_area_word(ax: u64, ay: u64, bx: u64, by: u64, cx: u64, cy: u64, high: bool) -> u64 {
+    fixed_difference_product(wrap_sub(bx, ax), wrap_sub(cy, ay), wrap_sub(by, ay), wrap_sub(cx, ax), high)
+}
+
+// Affine interpolation of a scalar field. Signed subareas allow
+// extrapolation. Their weighted sum is bounded by 3 * 8*10^24 * 10^12,
+// even when the triangle area is one half of a single square tick.
+export fn fixed_triangle_sample(x: u64, y: u64, ax: u64, ay: u64, bx: u64, by: u64, cx: u64, cy: u64, va: u64, vb: u64, vc: u64) -> result {
+    let ab = fixed_valid(ax) && fixed_valid(ay) && fixed_valid(bx) && fixed_valid(by);
+    let cp = fixed_valid(cx) && fixed_valid(cy) && fixed_valid(x) && fixed_valid(y);
+    if !ab || !cp || !fixed_valid(va) || !fixed_valid(vb) || !fixed_valid(vc) {
+        err(1)
+    } else {
+        let dh = fixed_area_word(ax, ay, bx, by, cx, cy, true);
+        let dl = fixed_area_word(ax, ay, bx, by, cx, cy, false);
+        if dh == 0 && dl == 0 {
+            err(4)
+        } else {
+            let a = wrap_sub(va, fixed_zero());
+            let b = wrap_sub(vb, fixed_zero());
+            let c = wrap_sub(vc, fixed_zero());
+            let ah = fixed_area_word(x, y, bx, by, cx, cy, true);
+            let al = fixed_area_word(x, y, bx, by, cx, cy, false);
+            let bh = fixed_area_word(x, y, cx, cy, ax, ay, true);
+            let bl = fixed_area_word(x, y, cx, cy, ax, ay, false);
+            let ch = fixed_area_word(x, y, ax, ay, bx, by, true);
+            let cl = fixed_area_word(x, y, ax, ay, bx, by, false);
+            let first = wrap_mul(al, a);
+            let second = wrap_add(first, wrap_mul(bl, b));
+            let low = wrap_add(second, wrap_mul(cl, c));
+            let carry1 = if second < first { 1 } else { 0 };
+            let carry2 = if low < second { 1 } else { 0 };
+            let h1 = fixed_signed_scale_high(ah, al, a);
+            let h2 = fixed_signed_scale_high(bh, bl, b);
+            let h3 = fixed_signed_scale_high(ch, cl, c);
+            let high = wrap_add(wrap_add(h1, h2), wrap_add(h3, wrap_add(carry1, carry2)));
+            fixed_signed_ratio(high, low, dh, dl, 2)
+        }
+    }
+}
+
+export fn fixed_barycentric_a(x: u64, y: u64, ax: u64, ay: u64, bx: u64, by: u64, cx: u64, cy: u64) -> result {
+    fixed_triangle_sample(x, y, ax, ay, bx, by, cx, cy, fixed_one(), fixed_zero(), fixed_zero())
+}

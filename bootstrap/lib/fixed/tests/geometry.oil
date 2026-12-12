@@ -1,7 +1,8 @@
 fn main() -> unit needs { args, stdout } {
     let group = arg(0);
-    for i in range(wrap_sub(argc(), 1) / 8) {
-        let index = wrap_add(wrap_mul(i, 8), 1);
+    let width = if equal(group, "sampling") { 11 } else { 8 };
+    for i in range(wrap_sub(argc(), 1) / width) {
+        let index = wrap_add(wrap_mul(i, width), 1);
         let a = probe_number(arg(index));
         let b = probe_number(arg(wrap_add(index, 1)));
         let c = probe_number(arg(wrap_add(index, 2)));
@@ -97,6 +98,15 @@ fn main() -> unit needs { args, stdout } {
             probe_emit(fixed_line_intersection_axis(b, a, d, c, f, e, h, g));
             probe_emit(fixed_segment_intersection_axis(a, b, c, d, e, f, g, h));
             probe_emit(fixed_segment_intersection_axis(b, a, d, c, f, e, h, g))
+        };
+        if equal(group, "sampling") {
+            let va = probe_number(arg(wrap_add(index, 8)));
+            let vb = probe_number(arg(wrap_add(index, 9)));
+            let vc = probe_number(arg(wrap_add(index, 10)));
+            probe_emit(fixed_triangle_sample(a, b, c, d, e, f, g, h, va, vb, vc));
+            probe_emit(fixed_barycentric_a(a, b, c, d, e, f, g, h));
+            probe_emit(fixed_barycentric_a(a, b, e, f, g, h, c, d));
+            probe_emit(fixed_barycentric_a(a, b, g, h, c, d, e, f))
         };
         if equal(group, "reflection") {
             probe_emit(fixed_reflect_axis(a, b, c, d));

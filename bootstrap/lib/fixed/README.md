@@ -284,6 +284,22 @@ A collinear overlap of positive length returns error 3. A unique shared
 point succeeds, including contact at a single collinear endpoint or
 with a point segment. Both functions round only the final coordinate.
 
+### Sampling a triangle
+
+`fixed_triangle_sample(x, y, ax, ay, bx, by, cx, cy, va, vb, vc)`
+interpolates an encoded scalar at (x, y) from values at vertices A, B
+and C. Use a call per texture coordinate, color channel or terrain
+height. For example, a triangle (0, 0), (4, 0), (0, 4) with heights
+−2, 6, 2 has height 1 at (1, 1). The plane extends outside the
+triangle. Call `fixed_triangle_hit` first to restrict the domain.
+
+`fixed_barycentric_a(x, y, ax, ay, bx, by, cx, cy)` returns the weight
+of A. Rotate the vertex pairs to obtain weights B and C. Rounding can
+keep the three returned weights from summing to exactly one.
+`fixed_triangle_sample` retains exact weights until rounding the final
+value. Both calls accept either winding order and report error 4 for
+a zero-area triangle or error 2 for a rounded result outside the range.
+
 ### Reflecting a velocity
 
 `fixed_reflect_axis(vx, vy, nx, ny)` returns the horizontal component of a
