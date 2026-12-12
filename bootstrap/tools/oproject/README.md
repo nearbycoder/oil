@@ -35,7 +35,7 @@ Use `./` before a path beginning with a dash.
 | --- | --- |
 | `check [DIRECTORY]` | Check the application and report the native seed's counts and first diagnostic. |
 | `build [DIRECTORY] -o FILE [--target TARGET]` | Check, then compile a new executable. The host platform is the default. |
-| `test [DIRECTORY]` | Compile and execute pure tests from all reachable packages on the host. |
+| `test [DIRECTORY] [--timeout SECONDS]` | Compile and execute pure tests from all reachable packages on the host. |
 | `lock [DIRECTORY]` | Print a candidate lock to stdout using the existing opack format. |
 
 The Linux seeds accept both `linux-x64` and `linux-arm64`. For example,
@@ -169,8 +169,19 @@ change their effect requirements or introduce recursion.
 
 The test runner writes one result byte per test. The Oil reporter checks
 the entire byte stream against the original declarations before producing
-JSON. Native tests have no evaluation budget or sandbox. Run trusted
-projects and set an external timeout if a test might loop indefinitely.
+JSON. Run only trusted projects. Native execution has no sandbox and
+defaults to an unlimited runtime.
+
+For unattended runs, `oproject test --timeout 10` gives the **whole native
+suite** ten seconds of wall time. Pass a decimal integer from 1 to 86400
+without leading zeros. The limit starts after compilation or cache lookup.
+It applies equally to fresh and cached runners and leaves the cache key
+unchanged. The driver uses Bash and `mkfifo` on both Linux and macOS.
+If time expires, it stops the runner, discards incomplete results and
+exits 2. The JSON report includes `stage` set to `"test"`, `ok` set to
+`false`, `timedOut` set to `true` and the numeric `timeoutSeconds` limit.
+There is no `suite` field on timeout.
+
 Use the seed's separate `model` workflow for simulation drivers.
 
 ## Reading reports
@@ -218,7 +229,8 @@ seed build and verifies ELF headers on Linux or signatures on macOS.
 The tests also exercise stale locks, duplicate builds, dangling symlinks,
 directory targets, unsupported cross-builds, byte locations, invalid and
 effectful tests, corrupted result streams and the discovery limit.
-Cache cases cover cold and warm builds, invalidation across the package
+Timeout cases exercise a looping test on cold and warm runs, interruption
+and child cleanup. Cache cases cover cold and warm builds, invalidation across the package
 graph and toolchain, damaged or misplaced entries, concurrent builds and
 a test runner that changes its output between runs.
 An integration case uses [odoc](../odoc/) coordinates for an oindex rename

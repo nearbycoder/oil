@@ -10,13 +10,14 @@ usage() {
     cat <<'HELP'
 Usage: oproject check [DIRECTORY] [--json] [--locked|--unlocked] [--cache-dir DIR]
        oproject build [DIRECTORY] -o FILE [--target TARGET] [--json] [--locked|--unlocked] [--cache-dir DIR]
-       oproject test  [DIRECTORY] [--json] [--locked|--unlocked] [--cache-dir DIR]
+       oproject test  [DIRECTORY] [--json] [--locked|--unlocked] [--cache-dir DIR] [--timeout SECONDS]
        oproject lock  [DIRECTORY]
 Use the current directory by default. Check, build and test verify Oil.lock
 and print one JSON report. Use --unlocked while editing. Build requires a
 new output path. Test runs pure test_*() -> bool functions on the host.
 Use --cache-dir with a trusted private directory to reuse successful
 checks and compiled images. Test always runs the test executable.
+Use --timeout with 1 to 86400 whole seconds to limit the entire test run.
 Lock prints a candidate Oil.lock to stdout and leaves the project unchanged.
 Targets default to the host. Linux supports linux-x64 and linux-arm64.
 Apple silicon supports macos-arm64.
@@ -40,7 +41,19 @@ publish=
 cache_dir=
 cache_hit=
 pending=
+timeout=
+timed_out=false
+runner=
+timer=
 cleanup() {
+    local child
+    trap '' HUP INT TERM
+    for child in "$timer" "$runner"; do
+        if [[ -n $child ]]; then
+            kill -KILL "$child" 2>/dev/null || :
+            wait "$child" 2>/dev/null || :
+        fi
+    done
     if [[ -n $pending ]]; then rm -f -- "$pending"; fi
     if [[ -n $tmp ]]; then rm -rf -- "$tmp"; fi
     if [[ -n $publish ]]; then rm -rf -- "$publish"; fi
@@ -58,6 +71,9 @@ finish() {
         "$cmd" "$locked" "$target" "$ok" "$stage"
     if [[ -n $cache_hit ]]; then
         printf ',"cache":{"key":"%s","hit":%s}' "$cache_key" "$cache_hit"
+    fi
+    if [[ $timed_out == true ]]; then
+        printf ',"timedOut":true,"timeoutSeconds":%s' "$timeout"
     fi
     if [[ -n $message ]]; then
         # Bash versions disagree on backslashes in replacement strings.
@@ -81,6 +97,11 @@ json=
 while (( $# )); do
     case $1 in
         --json) [[ $cmd != lock && -z $json ]] || finish 2 'unexpected --json'; json=yes ;;
+        --timeout)
+            [[ $cmd == test && -z $timeout && ${2:-} =~ ^[1-9][0-9]{0,4}$ && $2 -le 86400 ]] ||
+                finish 2 'expected one test timeout in whole seconds (1 to 86400)'
+            timeout=$2
+            shift ;;
         --cache-dir)
             [[ $cmd != lock && -z $cache_dir && -n ${2:-} && $2 != -* ]] || finish 2 'expected one cache directory'
             cache_dir=$2
@@ -117,8 +138,11 @@ fi
 stage=bootstrap
 tools=$(cd -- "$(dirname "$0")/.." && pwd -P)
 seed=$tools/../seeds/oil-$host
-tmp=$(mktemp -d)
-if [[ $tmp != /* ]]; then tmp=$PWD/$tmp; fi
+# With no template, some versions of mktemp choose a system directory
+# instead of TMPDIR. Use the caller's requested workspace on both hosts.
+scratch=${TMPDIR:-/tmp}
+if [[ $scratch != /* ]]; then scratch=$PWD/$scratch; fi
+tmp=$(mktemp -d "$scratch/oproject.XXXXXXXX")
 "$tools/opack/build.sh" "$tmp/opack" "$host"
 if [[ $cmd == lock ]]; then
     "$tmp/opack" lock "$directory" || exit 2
@@ -225,7 +249,49 @@ if [[ $entry == - ]]; then
     unset "sources[${#sources[@]}-1]"
 fi
 stage=test
-"$tmp/tests" > .results || finish 2 'test executable failed'
+if [[ -z $timeout ]]; then
+    "$tmp/tests" > .results || finish 2 'test executable failed'
+else
+    # Keep both processes direct children. A timed Bash read avoids GNU
+    # timeout and leaves no sleeping grandchildren after a fast test.
+    mkfifo "$tmp/deadline"
+    exec 3<>"$tmp/deadline"
+    # Only the driver keeps a writer. The timer sees a newline on normal
+    # completion or EOF if the driver dies before its EXIT trap can run.
+    exec 4<"$tmp/deadline"
+    # Defer cancellation until cleanup knows both PIDs, including a signal
+    # delivered between launching either child and recording its PID.
+    cancelled=
+    trap 'cancelled=129' HUP
+    trap 'cancelled=130' INT
+    trap 'cancelled=143' TERM
+    "$tmp/tests" 3>&- 4<&- > .results &
+    runner=$!
+    (
+        if ! IFS= read -r -t "$timeout" _ <&4 && kill -KILL "$runner" 2>/dev/null; then
+            exit 124
+        fi
+    ) 3>&- &
+    timer=$!
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    if [[ -n $cancelled ]]; then exit "$cancelled"; fi
+    result=0
+    wait "$runner" 2>/dev/null || result=$?
+    runner=
+    printf '\n' >&3
+    deadline=0
+    wait "$timer" 2>/dev/null || deadline=$?
+    timer=
+    exec 3>&- 4<&-
+    if (( deadline == 124 )); then
+        timed_out=true
+        finish 2 'test executable timed out'
+    fi
+    (( deadline == 0 )) || finish 2 'test timer failed'
+    (( result == 0 )) || finish 2 'test executable failed'
+fi
 status=0
 "$tmp/suite" report "${sources[@]}" > "$tmp/report" || status=$?
 if (( status > 1 )); then finish 2 'invalid test output'; fi

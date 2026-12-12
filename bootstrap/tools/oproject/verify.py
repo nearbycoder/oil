@@ -5,8 +5,10 @@ import json
 import os
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
+import time
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -132,10 +134,15 @@ def errors(folder):
     for args in [("check", "--bad"), ("test", "--target", HOST), ("check", ".", "."),
                  ("build", "-o"), ("build", "-o", "--json"), ("build", "--target", "bsd"),
                  ("test", "--locked", "--unlocked"), ("check", "-o", "output"),
+                 ("check", "--timeout", "1"), ("build", "-o", "new", "--timeout", "1"),
+                 ("test", "--timeout"), ("test", "--timeout", "1", "--timeout", "2"),
                  ("check", "--cache-dir"), ("test", "--cache-dir", "--json"),
                  ("check", "--cache-dir", "a", "--cache-dir", "b")]:
         project(folder, *args, stage="usage", status=2)
+    for value in ("", "0", "01", "-1", "1.5", "1s", "86401", "9" * 32):
+        project(folder, "test", "--timeout", value, stage="usage", status=2)
     run(folder, DRIVER, "lock", "--cache-dir", "a", status=2, stderr=True)
+    run(folder, DRIVER, "lock", "--timeout", "1", status=2, stderr=True)
     dest = folder / "output"
     unsupported = ("linux-x64", "linux-arm64") if HOST == "macos-arm64" else ("macos-arm64",)
     for target in (*unsupported, f"invalid:{HOST}"):
@@ -193,6 +200,7 @@ def cases(folder):
                        b'fn test_number()->u64{42}\n'
                        b'export fn test_true()->bool needs {} {true}// no LF')
     result = project(folder, "test", "--json", "--unlocked", status=1)["suite"]
+    assert project(folder, "test", "--timeout", "5", "--unlocked", status=1)["suite"] == result
     assert (result["passed"], result["failed"]) == (1, 4)
     assert [t["diagnostic"]["code"] for t in result["tests"][:-1]] == ["E081"] + ["E080"] * 3
     assert result["tests"][-1]["ok"] and result["tests"][-1]["name"] == "test_true"
@@ -212,6 +220,62 @@ def cases(folder):
     assert project(folder, "check", "--unlocked")["ok"]
     limit = project(folder, "test", "--unlocked", stage="discover", status=2)
     assert limit["index"]["error"]["code"] == "source_limit"
+
+
+def deadlines(folder):
+    folder.mkdir()
+    (folder / "Oil.pack").write_text("root demo\npackage demo\nsource demo.oil\n")
+    (folder / "demo.oil").write_text("fn test_first()->bool{true}\n"
+                                    "fn test_loop()->bool{while true {}; true}\n")
+    (folder / "Oil.lock").write_bytes(run(folder, DRIVER, "lock"))
+    for attempt in ("cold", "warm", "interrupt", "killed"):
+        cancel = attempt in ("interrupt", "killed")
+        seconds = "60" if cancel else "1"
+        start = time.monotonic()
+        # Keep the infinite runner contained even if a regression kills only its parent.
+        proc = subprocess.Popen([DRIVER, "test", "--cache-dir", "cache", "--timeout", seconds],
+                                cwd=folder, env={**os.environ, "TMPDIR": str(SCRATCH)},
+                                start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        try:
+            if cancel:
+                # The runner opens .results before it starts. Output may be buffered.
+                while not any(SCRATCH.glob("*/project/.results")):
+                    assert proc.poll() is None and time.monotonic() - start < 10
+                    time.sleep(0.01)
+                time.sleep(0.05)
+                proc.send_signal(signal.SIGKILL if attempt == "killed" else signal.SIGTERM)
+            # Both children inherit stderr. A survivor would keep this pipe
+            # open until the 60-second deadline, well past our safety limit.
+            raw, error = proc.communicate(timeout=10)
+            if attempt == "killed":
+                assert proc.returncode == -signal.SIGKILL and not raw and not error
+                # SIGKILL skips EXIT. The OS reaps the orphans asynchronously.
+                leftover, = SCRATCH.iterdir()
+                shutil.rmtree(leftover)
+                continue
+            try:
+                os.killpg(proc.pid, 0)
+            except ProcessLookupError:
+                pass
+            else:
+                raise AssertionError("test runner or timer survived the project driver")
+        except BaseException:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            proc.wait()
+            raise
+        assert not error and not list(SCRATCH.iterdir()), (attempt, error)
+        if attempt == "interrupt":
+            assert proc.returncode == 143 and not raw
+            continue
+        assert time.monotonic() - start >= 0.9
+        assert proc.returncode == 2 and raw.count(b"\n") == 1, (attempt, raw)
+        data = json.loads(raw)
+        assert data["schema"] == "oil.project.v1" and data["stage"] == "test" and not data["ok"]
+        assert data["timedOut"] is True and data["timeoutSeconds"] == 1 and "suite" not in data
+        assert data["cache"]["hit"] is (attempt == "warm")
 
 
 def caching(folder):
@@ -234,6 +298,10 @@ def caching(folder):
         warm = project(folder, cmd, *options, "--locked", "--json")
         assert warm.pop("cache") == {"key": keys[cmd].name, "hit": True}
         assert warm == expected
+        if cmd == "test":
+            bounded = project(folder, cmd, *options, "--timeout", "86400")
+            assert bounded.pop("cache") == {"key": keys[cmd].name, "hit": True}
+            assert bounded == expected
     assert cached("check", "--unlocked") != keys["check"]
     for target in filter(None, (HOST, OTHER)):
         direct = (TMP / f"direct-{target}").read_bytes()
@@ -381,6 +449,8 @@ example(shutil.copytree(EXAMPLE, app))
 rename(app)
 errors(shutil.copytree(EXAMPLE, TMP / "errors"))
 cases(TMP / "cases")
+deadlines(TMP / "deadlines")
+print("Verified cold and cached test deadlines, cancellation and child cleanup")
 for verify in (caching, concurrent, compiler_identity):
     verify(shutil.copytree(EXAMPLE, TMP / verify.__name__))
 print("Verified cache hits, invalidation, integrity checks, concurrent publication and fresh test execution")
