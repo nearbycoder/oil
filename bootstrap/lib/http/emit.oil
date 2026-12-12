@@ -71,7 +71,7 @@ fn http_header_number(out: u64, name: bytes, value: u64) -> result needs { nativ
 fn http_finish(out: u64, body: u64) -> result needs { native } {
     if !http_response_valid(out) || !http_response_separate(out, body) { err(1) } else {
         let n = http_size(body);
-        let no_content = http_get(out, 4) == 204;
+        let no_content = http_body_forbidden(http_get(out, 4));
         let head = http_get(out, 5) != 0;
         let length = if no_content { 0 } else {
             wrap_add(18, http_digits(n, false))

@@ -1,0 +1,68 @@
+// Evaluate preconditions after authorization and selection of a representation.
+// Invalid dates are ignored. A duplicate date is not a single valid HTTP date.
+fn http_unchanged_since(req: u64, name: bytes, modified: u64, fallback: bool) -> bool needs { native } {
+    match http_header(req, name) {
+        ok(field) {
+            match http_parse_date(field) {
+                ok(seconds) { modified <= seconds }
+                err(code) { fallback }
+            }
+        }
+        err(code) { fallback }
+    }
+}
+
+// If-Match takes priority over If-Unmodified-Since on every method.
+fn http_match_condition(req: u64, current: u64, modified: u64) -> result needs { native } {
+    match http_header(req, "If-Match") {
+        ok(field) { http_match_etags(field, current, true) }
+        err(code) {
+            if code != 12 { err(code) } else {
+                if http_size(current) == 0 || http_unchanged_since(req, "If-Unmodified-Since", modified, true) {
+                    ok(1)
+                } else { ok(0) }
+            }
+        }
+    }
+}
+
+// If-None-Match takes priority over If-Modified-Since, even on a miss.
+// Only GET and HEAD can select a 304 response.
+fn http_none_condition(req: u64, current: u64, modified: u64) -> result needs { native } {
+    let method = http_get(req, 13);
+    let read = http_is(method, "GET") || http_is(method, "HEAD");
+    match http_header(req, "If-None-Match") {
+        ok(field) {
+            match http_match_etags(field, current, false) {
+                ok(hit) {
+                    if hit == 0 { ok(200) } else { if read { ok(304) } else { ok(412) } }
+                }
+                err(code) { err(code) }
+            }
+        }
+        err(code) {
+            if code != 12 { err(code) } else {
+                if read && http_size(current) != 0 && http_unchanged_since(req, "If-Modified-Since", modified, false) {
+                    ok(304)
+                } else { ok(200) }
+            }
+        }
+    }
+}
+
+fn http_preconditions(req: u64, current: u64, modified: u64) -> result needs { native } {
+    if !http_ready(req) { err(2) } else {
+        if !http_valid_span(current) { err(1) } else {
+            if http_size(current) != 0 && !http_valid_etag(current) { err(22) } else {
+                if http_size(current) != 0 && modified > 253402300799 { err(21) } else {
+                    match http_match_condition(req, current, modified) {
+                        ok(pass) {
+                            if pass == 0 { ok(412) } else { http_none_condition(req, current, modified) }
+                        }
+                        err(code) { err(code) }
+                    }
+                }
+            }
+        }
+    }
+}

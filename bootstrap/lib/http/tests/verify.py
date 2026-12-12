@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BOOT = ROOT.parents[1]
 REQUEST = ("core", "request", "headers", "trailers", "framing", "chunks", "parser")
 RESPONSE = ("core", "response", "emit")
+CONDITIONS = (*REQUEST, "date", "etag", "conditions")
 SERVER = (*REQUEST, "query", "response", "emit", "chunk_writer", "local")
 HOST = {"x86_64": "x64", "aarch64": "arm64"}[platform.machine()]
 RUNNERS = {HOST: []}
@@ -73,6 +74,7 @@ def main():
         check(folder, "request", "core", "request")
         check(folder, "headers", "core", "request", "headers")
         check(folder, "etag", "core", "request", "headers", "etag")
+        check(folder, "conditions", *CONDITIONS, "response", "emit", "chunk_writer")
         check(folder, "framing", "core", "request", "headers", "trailers", "framing")
         check(folder, "parser", *REQUEST)
         check(folder, "partials", *REQUEST, "errors")

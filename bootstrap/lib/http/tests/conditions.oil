@@ -1,0 +1,53 @@
+fn request(text: bytes) -> u64 needs { native } {
+    let req = 128;
+    let wire = fixture(0, text);
+    let init = value(http_request_init(req, 8, 512, 0));
+    expect(value(http_feed(req, 0, http_size(wire), true)), len(text));
+    req
+}
+
+fn condition(text: bytes, expected: u64) -> unit needs { native } {
+    let req = request(text);
+    expect(value(http_preconditions(req, fixture(900, "\"A\""), 1)), expected)
+}
+
+fn main() -> unit needs { native } {
+    let tag = fixture(900, "\"A\"");
+    reject(http_preconditions(128, tag, 1), 2);
+    condition("GET / HTTP/1.1\r\nHost: t\r\n\r\n", 200);
+    condition("GET / HTTP/1.1\r\nHost: t\r\nIf-None-Match: W/\"A\"\r\n\r\n", 304);
+    condition("HEAD / HTTP/1.1\r\nHost: t\r\nIf-None-Match: *\r\n\r\n", 304);
+    condition("POST / HTTP/1.1\r\nHost: t\r\nIf-None-Match: W/\"A\"\r\n\r\n", 412);
+    condition("PUT / HTTP/1.1\r\nHost: t\r\nIf-Match: W/\"A\"\r\n\r\n", 412);
+    condition("GET / HTTP/1.1\r\nHost: t\r\nIf-Match: \"X\"\r\nIf-None-Match: *\r\n\r\n", 412);
+    condition("GET / HTTP/1.1\r\nHost: t\r\nIf-Match: \"A\"\r\nIf-None-Match: *\r\n\r\n", 304);
+    condition("PUT / HTTP/1.1\r\nHost: t\r\nIf-Unmodified-Since: Thu, 01 Jan 1970 00:00:00 GMT\r\n\r\n", 412);
+    condition("PUT / HTTP/1.1\r\nHost: t\r\nIf-Unmodified-Since: Thu, 01 Jan 1970 00:00:01 GMT\r\n\r\n", 200);
+    condition("PUT / HTTP/1.1\r\nHost: t\r\nIf-Match: *\r\nIf-Unmodified-Since: Thu, 01 Jan 1970 00:00:00 GMT\r\n\r\n", 200);
+    condition("HEAD / HTTP/1.1\r\nHost: t\r\nIf-Modified-Since: Thu, 01 Jan 1970 00:00:01 GMT\r\n\r\n", 304);
+    condition("GET / HTTP/1.1\r\nHost: t\r\nIf-Modified-Since: Thu, 01 Jan 1970 00:00:00 GMT\r\n\r\n", 200);
+    condition("POST / HTTP/1.1\r\nHost: t\r\nIf-Modified-Since: Thu, 01 Jan 1970 00:00:02 GMT\r\n\r\n", 200);
+    condition("GET / HTTP/1.1\r\nHost: t\r\nIf-Modified-Since: Thu, 01 Jan 1970 00:00:02 GMT\r\nIf-None-Match: \"X\"\r\n\r\n", 200);
+    condition("GET / HTTP/1.1\r\nHost: t\r\nIf-Modified-Since: bad\r\nIf-Unmodified-Since: bad\r\n\r\n", 200);
+    condition("GET / HTTP/1.1\r\nHost: t\r\nIf-Modified-Since: Thu, 01 Jan 1970 00:00:01 GMT\r\nIf-Modified-Since: bad\r\n\r\n", 200);
+    let absent = value(http_span(0, 0));
+    let create = request("PUT / HTTP/1.1\r\nHost: t\r\nIf-None-Match: *\r\n\r\n");
+    expect(value(http_preconditions(create, absent, 0)), 200);
+    let update = request("PUT / HTTP/1.1\r\nHost: t\r\nIf-Match: *\r\n\r\n");
+    expect(value(http_preconditions(update, absent, 0)), 412);
+    reject(http_preconditions(update, tag, 253402300800), 21);
+    reject(http_preconditions(update, fixture(512, "bad"), 1), 22);
+    let invalid = request("PUT / HTTP/1.1\r\nHost: t\r\nIf-Match: nope\r\n\r\n");
+    reject(http_preconditions(invalid, tag, 1), 22);
+    let repeated = request("PUT / HTTP/1.1\r\nHost: t\r\nIf-None-Match: *\r\nIf-None-Match: *\r\n\r\n");
+    reject(http_preconditions(repeated, tag, 1), 13);
+
+    let out = 256;
+    let status = value(http_response_init(out, 304, false, false, 128));
+    reject(http_finish(out, tag), 2);
+    reject(http_chunks_begin(out), 2);
+    expect(value(http_header_span(out, "ETag", tag)), 11);
+    require_true(http_is(value(http_finish(out, absent)), "HTTP/1.1 304 Not Modified\r\nETag: \"A\"\r\n\r\n"));
+    let failed = value(http_response_init(out, 412, false, false, 128));
+    require_true(http_is(value(http_finish(out, absent)), "HTTP/1.1 412 Precondition Failed\r\nContent-Length: 0\r\n\r\n"))
+}

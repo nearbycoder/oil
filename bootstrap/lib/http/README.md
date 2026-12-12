@@ -142,7 +142,7 @@ contain NUL.
 plus a packed buffer for the entire wire response.
 `http_response_init(out, status, closing, head, capacity)` writes the
 status line and optional close header. Supported statuses are 200, 201,
-204, 400, 404, 405, 409, 413, 431, 500, 501 and 503.
+204, 304, 400, 404, 405, 409, 412, 413, 431, 500, 501 and 503.
 
 * `http_header_text(out, name, text)`, `http_header_span(out, name, span)`
   and `http_header_number(out, name, n)` append validated fields and
@@ -151,12 +151,12 @@ status line and optional close header. Supported statuses are 200, 201,
   connection fields and rejects duplicate Content-Type.
 * `http_finish(out, body)` derives Content-Length and returns the wire
   span. A HEAD reply uses the corresponding payload length without
-  emitting the bytes. A 204 response requires an empty body and omits
+  emitting the bytes. A 204 or 304 response requires an empty body and omits
   the length. Use `http_span(0, 0)` for an empty span.
 * With [chunk_writer.oil](chunk_writer.oil), call `http_chunks_begin(out)`,
   then `http_chunk(out, data)` for each nonempty span, followed by
   `http_chunks_end(out)`. The writer reserves the terminator before
-  accepting a chunk. This variant excludes HEAD and 204. It buffers
+  accepting a chunk. This variant excludes HEAD, 204 and 304. It buffers
   the complete response.
 * `http_response(out)` returns the completed wire span. Validation
   and capacity failures leave the attempted append uncommitted.
@@ -190,6 +190,23 @@ The matcher returns 1 for a match or 0 otherwise. It validates the entire
 list, even after a match, and skips empty comma-separated members. Commas
 and backslashes inside quotes are literal. The matcher uses no scratch
 storage. The request's metadata budget bounds header inputs.
+
+### Conditional requests
+
+Add [conditions.oil](conditions.oil) after the request parser, date and
+etag modules. Call `http_preconditions(req, current, modified)` after
+authorization and resource selection, before modifying state or applying
+ranges. Supply the current entity tag span and last modification time in
+Unix seconds. For an absent representation pass an empty span and zero.
+
+* A result of 200 means continue with the method. The final status can
+  still depend on the operation, such as a 201 when creating a resource.
+* A result of 304 or 412 means stop and use that status. Include the
+  applicable cache metadata on a 304. An error also stops the operation.
+* If-Match takes precedence over If-Unmodified-Since. Next, If-None-Match
+  takes precedence over If-Modified-Since. Only GET and HEAD consult
+  If-Modified-Since or return 304. Malformed or repeated dates are ignored.
+  Use a single field line per tag list. Duplicates return error 13.
 
 ### Socket adapter
 

@@ -8,29 +8,41 @@ export fn http_response_space(capacity: u64) -> result {
 }
 
 fn http_status(status: u64) -> bytes {
-    if status == 200 { "200 OK" } else {
-        if status == 201 { "201 Created" } else {
-            if status == 204 { "204 No Content" } else {
-                if status == 400 { "400 Bad Request" } else {
-                    if status == 404 { "404 Not Found" } else {
-                        if status == 405 { "405 Method Not Allowed" } else {
-                            if status == 413 { "413 Content Too Large" } else {
-                                if status == 431 { "431 Request Header Fields Too Large" } else {
-                                    if status == 500 { "500 Internal Server Error" } else {
-                                        if status == 501 { "501 Not Implemented" } else {
-                                            if status == 409 { "409 Conflict" } else {
-                                                if status == 503 { "503 Service Unavailable" } else { "" }
-                                            }
-                                        }
-                                    }
+    if status < 400 {
+        if status == 200 { "200 OK" } else {
+            if status == 201 { "201 Created" } else {
+                if status == 204 { "204 No Content" } else {
+                    if status == 304 { "304 Not Modified" } else { "" }
+                }
+            }
+        }
+    } else {
+        if status < 500 {
+            if status == 400 { "400 Bad Request" } else {
+                if status == 404 { "404 Not Found" } else {
+                    if status == 405 { "405 Method Not Allowed" } else {
+                        if status == 409 { "409 Conflict" } else {
+                            if status == 412 { "412 Precondition Failed" } else {
+                                if status == 413 { "413 Content Too Large" } else {
+                                    if status == 431 { "431 Request Header Fields Too Large" } else { "" }
                                 }
                             }
                         }
                     }
                 }
             }
+        } else {
+            if status == 500 { "500 Internal Server Error" } else {
+                if status == 501 { "501 Not Implemented" } else {
+                    if status == 503 { "503 Service Unavailable" } else { "" }
+                }
+            }
         }
     }
+}
+
+fn http_body_forbidden(status: u64) -> bool {
+    status == 204 || status == 304
 }
 
 fn http_response_valid(out: u64) -> bool needs { native } {
