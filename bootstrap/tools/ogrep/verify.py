@@ -348,6 +348,15 @@ def command_cases(modern):
         yield ["--vimgrep", *mode.split(), "a|t"], sample
     for mode in ("-M3", "-nM3 --max-columns-preview", "-oM3", "-M3 -C1", "-M0"):
         yield [*mode.split(), "x+"], "xxx\nxxxx\nno match\nééééx\nxxx".encode()
+    for pattern in ("(?R)^cat$", "(?R).+", "(?R:cat$)|dog$", "(?R)^.+$",
+                    "(?R:.{2}){2}", "(?R)cat(?-R:.)cat", "(?RR)."):
+        for flags in ("-nbo", "-nboU", "-c", "-r [$0]"):
+            yield [*flags.split(), pattern], b"cat\rcat\r\ndog\rcat\ncat"
+    for pattern in ("^cat$", ".+", "(?R)^cat$", "(?-R)^cat$"):
+        yield ["-nboU", "--crlf", pattern], b"cat\rcat\r\ncat\n"
+        yield ["-nbo", "--crlf", pattern], b"cat\r\ncat\rcat\r\ncat\n"
+    yield ["-nbo", "--crlf", "^cat$"], b"cat\rcat\r\ncat\n"
+    yield ["-Uo", "(?sR)a.b"], b"a\rb\na\nb"
     for engine in ("--engine=default", "--engine=auto", "--engine=bogus"):
         yield [engine, "-o", "foo:[0-9]+"], sample
     for mode in ("-Fo", "-o", "-n", "-c", "-S", "-v", "--count-matches"):

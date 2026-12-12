@@ -78,7 +78,10 @@ search stops immediately and overrides earlier input errors.
 
 The [regex engine](regex/README.md) supports anchors, alternation,
 groups, classes, escapes, word boundaries and greedy or lazy repetitions, including
-bounded repetitions. It scans UTF-8 scalars by default. Use
+bounded repetitions. Use `(?R:...)` for CRLF-aware anchors and dot
+inside one group, or `(?R)` for the rest of the pattern. This changes
+matching only. Output record endings follow the command-line flags.
+It scans UTF-8 scalars by default. Use
 `--no-unicode` for byte mode. Empty matches advance one byte. Regex
 programs must fit in 8,191 instructions. `-P`, `--engine=pcre2` and
 `--engine=auto` enable a subset of extended syntax in the Oil matcher,

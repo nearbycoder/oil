@@ -84,7 +84,12 @@ has span `(3,2)`. Save the original match end before reading a capture.
   absolute anchors `\A` and `\z`, ranges, complements, POSIX classes,
   hexadecimal and Unicode scalar escapes, grouping, alternation and greedy
   or lazy `*`, `+`, `?`, `{m}`, `{m,}` and `{m,n}`. Inline `i`, `s`,
-  `m`, `x` and `U` flags can be scoped or toggled. Nested bracket sets
+  `m`, `R`, `x` and `U` flags can be scoped or toggled. The `R` flag
+  treats CRLF as one boundary for line anchors and also recognizes
+  individual CR and LF. It excludes both from dot unless dotall is on.
+  The CLI uses cell 1298390 to indicate a stripped terminal CR for
+  a streaming `(?-R:$)` assertion. Preparation resets that cell.
+  Nested bracket sets
   support union, intersection `&&`, difference `--` and symmetric
   difference `~~`.
 - UTF-8 mode uses the [Unicode tables](../../../lib/utf8/unicode/README.md)

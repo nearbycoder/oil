@@ -516,6 +516,7 @@ fn inspect(path: bytes, start: u64, size: u64, terminated: bool, render: u64) ->
     let width = if cr { wrap_sub(size, 1) } else { size };
     if cell(210) == 0 {
         if cell(77) == 1 {
+            if cell(13) == 1 { set(1298390, if cr { 1 } else { 0 }) };
             regular_matches(path, start, width, terminated, render)
         } else {
             find_matches(path, start, width, terminated, render)
