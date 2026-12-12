@@ -74,7 +74,11 @@ fn diagnostic(call: u64, position: u64, arg_span: Span, v: View, loan: u64, evid
         if write_op {
             out("{\"kind\":\"unknown\",\"code\":\"unknown-alias\",\"message\":\"Cannot establish whether the write overlaps the loan.\"")
         } else {
-            out("{\"kind\":\"unknown\",\"code\":\"unknown-call\",\"message\":\"Call may write through this argument. Check the callee or declare a borrow parameter.\"")
+            if formal != 0 && is_name(wrap_add(formal, 2), "fn") {
+                out("{\"kind\":\"unknown\",\"code\":\"unknown-call\",\"message\":\"Callback takes an ordinary slice. Its signature has no borrow contract.\"")
+            } else {
+                out("{\"kind\":\"unknown\",\"code\":\"unknown-call\",\"message\":\"Call may write through this argument. Check the callee or declare a borrow parameter.\"")
+            }
         }
     };
     out(",\"evidence\":\"");
@@ -89,7 +93,7 @@ fn diagnostic(call: u64, position: u64, arg_span: Span, v: View, loan: u64, evid
     out(",");
     number(wrap_add(start(last), size(last)));
     out("]");
-    related("owner", cell(57));
+    related("owner", cell(cell(57)));
     related("borrow", cell(loan));
     related("scopeEnd", get(loan, 1));
     related("root", get(loan, 2));

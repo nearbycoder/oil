@@ -88,18 +88,35 @@ fn whole_call(s: Span) -> bool needs { native } {
     open < s.end && first(open) == 40 && next(mate(open)) == s.end
 }
 
+// An indirect call can shadow even a workspace builtin. Only the
+// unshadowed primitives imply an address or a relative offset.
+fn view_primitive(i: u64, name: bytes) -> bool needs { native } {
+    is_name(i, name) && role(i) == 1 && target(i) == 0
+}
+
+// Callback calls have no direct target in the index. The signature tells
+// us the result type, but the returned descriptor can have any origin.
+fn returns_slice(i: u64) -> bool needs { native } {
+    let d = target(i);
+    if role(i) == 1 {
+        d != 0 && get(d, 10) == 0 && is_name(get(d, 5), "slice")
+    } else {
+        let key = callback_parameter(cell(57), i);
+        key != 0 && is_name(prev(callback_type_end(wrap_add(key, 2))), "slice")
+    }
+}
+
 fn base_view(s: Span) -> View needs { native } {
     let i = s.begin;
     if next(i) == s.end && alpha(first(i)) { lookup(i) } else {
-        if whole_call(s) && is_name(i, "packed_slice") {
+        if whole_call(s) && view_primitive(i, "packed_slice") {
             let a = argument(wrap_add(i, 2), prev(s.end));
             let offset = literal(a);
             let length = literal(argument(next(a.end), prev(s.end)));
             let absolute = offset != unknown();
             View(i, 0, if absolute { offset } else { 0 }, length, absolute, true, 0)
         } else {
-            let d = if whole_call(s) && role(i) == 1 { target(i) } else { 0 };
-            opaque(i, d != 0 && get(d, 10) == 0 && is_name(get(d, 5), "slice"))
+            opaque(i, whole_call(s) && returns_slice(i))
         }
     }
 }
@@ -112,7 +129,7 @@ fn expression(s: Span) -> View needs { native } {
     set(61, a.begin);
     set(62, a.end);
     set(63, 0);
-    while cell(61) < cell(62) && is_name(cell(61), "subslice") && whole_call(Span(cell(61), cell(62))) {
+    while cell(61) < cell(62) && view_primitive(cell(61), "subslice") && whole_call(Span(cell(61), cell(62))) {
         let base = argument(wrap_add(cell(61), 2), prev(cell(62)));
         put(4075000, cell(63), base.end);
         put(4084000, cell(63), prev(cell(62)));
@@ -127,6 +144,38 @@ fn expression(s: Span) -> View needs { native } {
         let at = argument(next(get(4075000, k)), end);
         narrow(v, literal(at), literal(argument(next(at.end), end)))
     }
+}
+
+// A direct variant constructor, or an immutable let alias of one, keeps
+// the slice payload's descriptor. Do not infer a payload from a different
+// tag, a helper, a branch or an enum parameter.
+fn match_source(s: Span) -> Span needs { native } {
+    let a = inner(s);
+    if next(a.begin) == a.end && alpha(first(a.begin)) {
+        let v = lookup(a.begin);
+        if v.binding != 0 && is_name(prev(v.root), "let") && first(mate(v.root)) == 59 {
+            inner(Span(next(assignment(v.root)), mate(v.root)))
+        } else { a }
+    } else { a }
+}
+
+fn bind_arm(arm: u64) -> unit needs { native } {
+    let tag = wrap_sub(arm, 2);
+    let d = target(tag);
+    let typed = variant_binding(arm) && role(tag) == 7 && d != 0 && get(d, 10) == 3 &&
+        is_name(wrap_add(field_token(d, tag), 2), "slice");
+    let open = cell(frame(prev(cell(50))));
+    let header = cell(link(open)) / 524288;
+    let value = if typed && header != 0 && is_name(header, "match") {
+        let subject = match_source(Span(next(header), open));
+        let name = wrap_add(subject.begin, 2);
+        if name < subject.end && first(next(subject.begin)) == 46 && role(name) == 7 &&
+            target(name) == d && same_name(name, tag) && whole_call(Span(name, subject.end)) {
+            let payload = argument(wrap_add(name, 2), prev(subject.end));
+            if payload.begin < payload.end { expression(payload) } else { opaque(arm, true) }
+        } else { opaque(arm, true) }
+    } else { opaque(arm, typed) };
+    bind(arm, value, typed, 0)
 }
 
 // 0 disjoint, 1 unknown relationship, 2 overlapping absolute bytes,

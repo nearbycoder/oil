@@ -1,6 +1,6 @@
 // The indexer has already checked balanced delimiters. Give each opener
-// its closing token, and each binding semicolon its name token. A block
-// opener can also carry the header of a for or fold above the low 19 bits.
+// its closing token, and link each local name to its semicolon both ways.
+// Above the low 19 bits a block can carry a loop, match or guard header.
 fn next(i: u64) -> u64 { wrap_add(i, 1) }
 fn prev(i: u64) -> u64 { wrap_sub(i, 1) }
 fn mate(i: u64) -> u64 needs { native } { cell(link(i)) & 524287 }
@@ -32,6 +32,7 @@ fn statement(p: u64, stop: u64) -> unit needs { native, stdout, args } {
             syntax(i, "invalid_binding")
         };
         set(link(stop), key);
+        set(link(key), stop);
         reserve_name(key)
     };
     put(p, 2, next(stop))
@@ -57,6 +58,23 @@ fn loop_scope(header: u64, open: u64) -> unit needs { native, stdout, args } {
     set(link(open), wrap_mul(header, 524288))
 }
 
+fn prepare_block(i: u64, p: u64) -> unit needs { native, stdout, args } {
+    let arm = wrap_sub(i, 2);
+    if cell(link(i)) >= 524288 {
+        // The guard introduced its payload before this body.
+        put(p, 1, prev(cell(51)))
+    } else {
+        if arm_binding(arm) { reserve_name(arm) } else {
+            if cell(52) != 0 && !none_pattern(prev(i)) {
+                set(52, prev(cell(52)));
+                let h = get(4109000, cell(52));
+                if is_name(h, "for") || is_name(h, "fold") { loop_scope(h, i) };
+                if is_name(h, "match") { set(link(i), wrap_mul(h, 524288)) }
+            }
+        }
+    }
+}
+
 fn prepare(d: u64) -> unit needs { native, stdout, args } {
     set(51, get(d, 4));
     set(52, 0);
@@ -69,16 +87,7 @@ fn prepare(d: u64) -> unit needs { native, stdout, args } {
             put(p, 1, cell(51));
             put(p, 2, next(i));
             inc(50);
-            if c == 123 && j != 0 {
-                let arm = wrap_sub(i, 2);
-                if arm_binding(arm) { reserve_name(arm) } else {
-                    if cell(52) != 0 {
-                        set(52, prev(cell(52)));
-                        let h = get(4109000, cell(52));
-                        if is_name(h, "for") || is_name(h, "fold") { loop_scope(h, i) }
-                    }
-                }
-            }
+            if c == 123 && j != 0 { prepare_block(i, p) }
         };
         if c == 59 {
             let p = frame(prev(cell(50)));
@@ -96,9 +105,17 @@ fn prepare(d: u64) -> unit needs { native, stdout, args } {
         if alpha(c) && !projection_member(i) && label_callee(i) == 0 &&
             (is_name(i, "for") || is_name(i, "fold") || is_name(i, "if") ||
              is_name(i, "else") || is_name(i, "match") || is_name(i, "while")) {
-            if cell(52) == 8192 { syntax(i, "nesting_limit") };
-            put(4109000, cell(52), i);
-            inc(52)
+            let arm = wrap_sub(i, 2);
+            if is_name(i, "if") && guarded_binding(arm) {
+                let body = variant_body(arm);
+                if body == 0 { syntax(i, "invalid_scope") };
+                reserve_name(arm);
+                set(link(body), cell(link(body)) | wrap_mul(arm, 524288))
+            } else {
+                if cell(52) == 8192 { syntax(i, "nesting_limit") };
+                put(4109000, cell(52), i);
+                inc(52)
+            }
         }
     };
     if cell(52) != 0 { syntax(get(d, 3), "invalid_scope") }

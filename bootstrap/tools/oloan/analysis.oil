@@ -4,7 +4,8 @@ fn inspect(call: u64, position: u64, part: Span, access: View, writing: bool, fo
     set(66, 0);
     set(67, 0);
     set(70, cell(58));
-    let typed = writing || access.known_slice || (formal != 0 && is_name(wrap_add(formal, 2), "slice"));
+    let t = wrap_add(formal, 2);
+    let typed = writing || access.known_slice || (formal != 0 && (is_name(t, "slice") || is_name(t, "fn")));
     while cell(70) != 0 && cell(67) != 3 {
         let p = cell(70);
         if typed || access.root == get(p, 2) {
@@ -17,6 +18,24 @@ fn inspect(call: u64, position: u64, part: Span, access: View, writing: bool, fo
         set(70, get(p, 8))
     };
     if cell(66) != 0 { diagnostic(call, position, part, access, cell(66), cell(67), writing, formal) }
+}
+
+// A callback is a parameter, not a direct call site in the index. Its
+// signature contains unnamed scalar types, with no borrow annotations.
+fn callback_arguments(i: u64, key: u64) -> unit needs { native, stdout } {
+    let end = mate(next(i));
+    let stop = wrap_sub(callback_type_end(wrap_add(key, 2)), 3);
+    set(68, wrap_add(i, 2));
+    set(69, 0);
+    while cell(68) < end {
+        let part = argument(cell(68), end);
+        let t = wrap_add(wrap_add(key, 4), wrap_mul(cell(69), 2));
+        if part.begin < part.end && t < stop && is_name(t, "slice") {
+            inspect(i, next(cell(69)), part, expression(part), false, key)
+        };
+        inc(69);
+        set(68, next(part.end))
+    }
 }
 
 fn slice_write(call: u64, end: u64) -> unit needs { native, stdout } {
@@ -86,16 +105,16 @@ fn inspect_call(i: u64) -> unit needs { native, stdout } {
 
 fn enter(i: u64) -> unit needs { native } {
     let p = frame(cell(50));
-    set(p, mate(i));
+    set(p, i);
     put(p, 1, cell(51));
     put(p, 2, cell(58));
-    inc(50);
     let arm = wrap_sub(i, 2);
-    if arm_binding(arm) {
-        bind(arm, opaque(arm, false), false, 0)
+    let header = cell(link(i)) / 524288;
+    if header == 0 {
+        if arm_binding(arm) { bind_arm(arm) }
     } else {
-        let header = cell(link(i)) / 524288;
-        if header != 0 {
+        if guarded_binding(header) { put(p, 1, prev(cell(51))) };
+        if is_name(header, "for") || is_name(header, "fold") {
             bind(next(header), opaque(next(header), false), false, 0);
             if is_name(header, "fold") {
                 let key = wrap_add(mate(wrap_add(header, 4)), 2);
@@ -103,11 +122,12 @@ fn enter(i: u64) -> unit needs { native } {
                 bind(key, opaque(header, false), false, 0)
             }
         }
-    }
+    };
+    inc(50)
 }
 
 fn analyze(d: u64) -> unit needs { native, stdout } {
-    set(57, cell(d));
+    set(57, d);
     set(51, 0);
     set(58, 0);
     for j in range(get(d, 4)) {
@@ -120,6 +140,9 @@ fn analyze(d: u64) -> unit needs { native, stdout } {
     for j in range(body_length(d)) {
         let i = wrap_add(body_start(d), j);
         let c = first(i);
+        if c == 105 && is_name(i, "if") && guarded_binding(wrap_sub(i, 2)) {
+            bind_arm(wrap_sub(i, 2))
+        };
         if c == 123 { enter(i) };
         if c == 125 {
             set(50, prev(cell(50)));
@@ -129,11 +152,18 @@ fn analyze(d: u64) -> unit needs { native, stdout } {
         };
         if c == 59 && cell(link(i)) != 0 {
             let key = cell(link(i));
-            let end = if borrow_statement(prev(key)) { cell(frame(prev(cell(50)))) } else { 0 };
+            let end = if borrow_statement(prev(key)) { mate(cell(frame(prev(cell(50))))) } else { 0 };
             let typed = first(next(key)) == 58 && is_name(wrap_add(key, 2), "slice");
             bind(key, expression(Span(next(assignment(key)), i)), typed, end)
         };
-        if cell(58) != 0 && alpha(c) && role(i) == 1 { inspect_call(i) }
+        if cell(58) != 0 && alpha(c) {
+            if role(i) == 1 { inspect_call(i) } else {
+                if role(i) == 0 && call_syntax(i) && !projection_member(i) {
+                    let key = callback_parameter(d, i);
+                    if key != 0 { callback_arguments(i, key) }
+                }
+            }
+        }
     };
     set(50, 0)
 }

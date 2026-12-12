@@ -88,6 +88,20 @@ def program(source, conflicts, unknowns, loans):
     return report(conflicts, unknowns, loans, source=source)
 
 
+def strict_case(source, conflicts, unknowns, loans, message=None):
+    findings = program(source, conflicts, unknowns, loans)
+    code, raw = invoke([tmp / "oil"], "check", "--strict-borrows", "--json", "input.oil", cwd=tmp)
+    doc = json.loads(raw)
+    if message is None:
+        assert code == 0 and doc["ok"], (source, doc)
+    else:
+        assert code == 2 and not doc["ok"], (source, doc)
+        error, = doc["diagnostics"]
+        assert error["message"] == message, (source, doc)
+        assert error["byte"] == findings[0]["byte"], (source, doc, findings)
+    return findings
+
+
 def examples():
     for target, runner in runners:
         assert invoke([*runner, tmp / f"demo-{target}"]) == (0, b"42\n")
@@ -266,6 +280,139 @@ fn main()->unit needs{native}{
     assert spelling(d["borrowOrigin"], [src.encode()]) == b"keep"
 
 
+def callbacks():
+    rejected = "cannot pass borrowed source to mutable parameter"
+    src = """fn apply(f:fn(slice)->slice,x:slice)->slice{borrow view=x; f(x)}
+        fn main()->unit{}"""
+    d, = strict_case(src, 0, 1, 1, rejected)
+    assert report(0, 1, 1, source=src, flags=("--deny-unknown",)) == [d]
+    assert d["code"] == "unknown-call" and d["evidence"] == "same-root"
+    assert spelling(d, [src.encode()]) == spelling(d["parameter"], [src.encode()]) == b"f"
+    assert d["parameter"]["byte"] == src.index("f:fn")
+
+    # The parameter shadows a global function with a different signature.
+    # A trailing comma and non-slice arguments must preserve the positions.
+    src = """fn read(borrow a:slice)->u64{slice_len(a)}
+        fn apply(read:fn(u64,slice,bool,slice,)->u64)->u64 {
+            let s=packed_slice(8,4);
+            let t=packed_slice(12,4);
+            borrow v=s;
+            read(0,t,true,(s))
+        }
+        fn main()->unit{}"""
+    d, = strict_case(src, 0, 1, 2, rejected)
+    assert d["argument"] == 4 and src[slice(*d["argumentSpan"])] == "(s)"
+    assert d["parameter"]["byte"] == src.index("read:fn")
+    strict_case(src.replace("true,(s)", "true,(t)"), 0, 0, 2)
+
+    # A callback result is a slice even without an annotation on the let.
+    # Its relationship to the input is unknown without the target body.
+    src = """fn discard<T>(x:T)->unit{}
+        fn apply(f:fn(slice)->slice,x:slice)->unit needs{native}{
+            let y=f(x); let z=y; borrow v=x;
+            let w=slice_put(z,0,1); discard(z)
+        }
+        fn main()->unit{}"""
+    a, b = strict_case(src, 0, 2, 1, "cannot write to slice while borrowed")
+    assert [a["code"], b["code"]] == ["unknown-alias", "unknown-call"]
+    assert all(d["accessOrigin"]["byte"] == src.index("f(x)") for d in (a, b))
+    for name in ("subslice", "packed_slice"):
+        shadowed = src.replace("f:fn", name + ":fn").replace("f(x)", name + "(x)")
+        a, b = strict_case(shadowed, 0, 2, 1, "cannot write to slice while borrowed")
+        assert all(spelling(d["accessOrigin"], [shadowed.encode()]) == name.encode() for d in (a, b))
+
+
+def guards():
+    rejected = "cannot write to slice while borrowed"
+    enum = "enum Item { Data(slice), Count(u64) }\n"
+    src = enum + """fn main()->unit needs{native}{
+        let s=packed_slice(16,8);
+        let item:Item=Item.Data(subslice(s,2,3));
+        let alias=(item);
+        borrow v=subslice(s,3,1);
+        match alias {
+            Item.Data(x) if match slice_put(x,1,7) {ok(n){true} err(e){false}} {
+                let y=x; let w=slice_put(y,1,8);
+            }
+            Item.Data(x) if slice_valid(x) {let w=slice_put(x,0,9);}
+            Item.Data(x) {let w=slice_put(x,1,10);}
+            Item.Count(n) {}
+        };
+    }"""
+    first, second, last = strict_case(src, 3, 0, 1, rejected)
+    assert all(d["evidence"] == "same-root" and d["root"] == d["accessRoot"]
+               for d in (first, second, last))
+    assert [spelling(d["binding"], [src.encode()]) for d in [first, second, last]] == [b"x", b"y", b"x"]
+    assert first["binding"]["byte"] != last["binding"]["byte"]
+
+    # Independent descriptors can overlap even when strict checking passes.
+    src = enum + """fn main()->unit needs{native}{
+        let s=packed_slice(16,4);
+        borrow v=s;
+        match Item.Data(packed_slice(19,2)) {
+            Item.Data(d) if slice_valid(d) {let w=slice_put(d,0,1);}
+            Item.Data(d) {let w=slice_put(d,1,2);}
+            Item.Count(n) {}
+        }
+    }"""
+    d, = strict_case(src, 1, 0, 1)
+    assert d["evidence"] == "packed-overlap"
+    strict_case(src.replace("19,2", "20,2"), 0, 0, 1)
+
+    # The outer payload survives a nested guard. Neither its binding nor
+    # its local loan leaks to the sibling arm or beyond the match.
+    src = enum + """fn main()->unit needs{native}{
+        let s=packed_slice(0,4);
+        match Item.Data(s) {
+            Item.Data(d) if match Item.Count(1) {
+                Item.Count(k) if k!=0 {slice_valid(d)}
+                Item.Count(n) {false}
+                Item.Data(other) {false}
+            } {
+                borrow v=d;
+                let w=slice_put(d,0,1);
+            }
+            Item.Data(d) {let w=slice_put(d,0,2);}
+            Item.Count(n) {}
+        };
+        let w=slice_put(s,0,3);
+    }"""
+    d, = strict_case(src, 1, 0, 1, rejected)
+    assert spelling(d["root"], [src.encode()]) == b"s"
+    assert d["binding"]["byte"] == src.index("d) if match")
+
+    src = enum + """fn change(item:Item,s:slice)->unit needs{native}{
+        borrow v=s;
+        match item {
+            Item.Data(d) if slice_valid(d) {let w=slice_put(d,0,1);}
+            Item.Data(d) {}
+            Item.Count(n) {}
+        }
+    }
+    fn main()->unit{}"""
+    d, = strict_case(src, 0, 1, 1)
+    assert d["code"] == "unknown-alias" and d["accessOrigin"] == d["binding"]
+
+    src = enum + """fn visit(item:Item,s:slice,test:fn(slice)->bool)->unit{
+        borrow v=s;
+        match item {
+            Item.Data(d) if test(d) {}
+            Item.Data(d) {}
+            Item.Count(n) {}
+        }
+    }
+    fn main()->unit{}"""
+    d, = strict_case(src, 0, 1, 1)
+    assert d["code"] == "unknown-call" and d["accessOrigin"] == d["binding"]
+    assert spelling(d["parameter"], [src.encode()]) == b"test"
+
+    # More than 64 sibling guards can share the same local slot.
+    src = enum + "fn visit(item:Item)->unit{match item {" + (
+        "Item.Data(d) if slice_valid(d) {}" * 70
+    ) + "Item.Data(d) {} Item.Count(n) {}}} fn main()->unit{}"
+    strict_case(src, 0, 0, 0)
+
+
 def ranges():
     # Exhaustively compare literal subviews and single-byte stores over
     # a six-byte frame, including empty, adjacent and nested intervals.
@@ -333,8 +480,11 @@ def limits():
         ("mismatched_delimiter", b"fn g()->unit{(}"),
         ("invalid_binding", prefix + b"fn g()->unit{borrow v=;}"),
         ("invalid_scope", b"fn g()->unit{f(let x=1;)}"),
+        ("invalid_scope", b"fn g()->unit{match x {Item.Data(d) if true}}"),
         ("invalid_loop", b"fn g()->unit{for i in range(2) extra {}}"),
         ("binding_limit", b"fn g()->unit{" + b"let x=1;" * 65 + b"}"),
+        ("binding_limit", b"fn g()->unit{" + b"let x=1;" * 64 +
+         b"match x {Item.Data(d) if true {}}}"),
         ("nesting_limit", b"fn g()->unit{" + b"(" * 8192),
         ("source_limit", b" " * 2097153),
         ("token_limit", b"x " * 524289),
@@ -356,6 +506,8 @@ def limits():
 examples()
 scopes()
 calls()
+callbacks()
+guards()
 ranges()
 limits()
 print(f"Verified {runs} reports on {', '.join(cpu for cpu, _ in runners)}, "

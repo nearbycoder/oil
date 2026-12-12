@@ -21,7 +21,7 @@ example=bootstrap/tools/oloan/examples/alias.oil
 "$d/oloan" --json "$example"
 ```
 
-The [example](examples/alias.oil) passes the compiler. `oloan` exits 1
+The [example](examples/alias.oil) passes the default compiler check. `oloan` exits 1
 and reports one `write-during-borrow` at `slice_put`. Both the write
 and the first byte of the loan refer to byte 2 of `frame`.
 
@@ -38,6 +38,31 @@ The example prints `42` when compiled and run. If the read needs a stable
 view, finish the borrowing block before writing, separate the regions
 or keep an [immutable snapshot](../../lib/snapshot/). Moving the write
 past the final read within the same block still leaves the loan live.
+
+## Comparing with strict borrowing
+
+The compiler's [`--strict-borrows`](../../tests/exclusive/) option rejects
+the example too. It checks descriptor origins. `oloan` also compares byte
+ranges. For example, these independently created views pass strict
+checking, but `oloan` finds an overlap at byte 19.
+
+```oil
+enum Item { Data(slice), Count(u64) }
+
+fn main() -> unit needs { native } {
+    let s = packed_slice(16, 4);
+    borrow view = s;
+    match Item.Data(packed_slice(19, 2)) {
+        Item.Data(d) if slice_valid(d) { let w = slice_put(d, 0, 1); }
+        Item.Data(d) { let w = slice_put(d, 1, 2); }
+        Item.Count(n) {}
+    }
+}
+```
+
+Change 19 to 20 and both writes are clear. Conversely, strict checking
+can reject sibling subslices with a shared source even when their byte
+ranges are disjoint. Neither check proves that memory is stable.
 
 ## Check a bundle
 
@@ -72,6 +97,11 @@ leaves the report identical.
   brace of that block. A borrowed parameter lasts throughout the body.
   Nested blocks inherit loans. Sibling branches and subsequent statements
   outside the block do not inherit its local loans.
+- An enum payload is visible throughout its guard and arm body. When a
+  match tests a direct constructor such as `Item.Data(s)` or a chain of
+  local aliases of it, the matching slice payload retains the original
+  view of `s`. A payload from an opaque enum still has an identity for
+  loans and writes within that arm.
 - Each named binding has a declaration token. Chains of ordinary `let`
   aliases, optional annotations, whole-expression parentheses and nested
   `subslice` calls retain their original root. An alias can predate or
@@ -91,6 +121,12 @@ leaves the report identical.
   callee. Supplying the declaration lets the pass recognize a checked
   `borrow` parameter in that position. Read primitives and view
   construction are allowed. Nested arguments are checked independently.
+- A [callback](../../tests/callbacks/) signature accepts ordinary slices
+  and cannot declare a borrow parameter. Passing a possibly overlapping
+  argument in a slice position gives `unknown-call`. For example, in
+  `fn apply(f:fn(slice)->slice,x:slice)->slice{borrow v=x; f(x)}`,
+  strict checking rejects `f(x)`. The pass marks the missing contract.
+  It cannot infer a write from the call to a pure callback.
 - A write to an unrelated-looking parameter or a value returned by a
   helper can still alias the loan. If the relationship cannot be
   established, the pass emits `unknown-alias`. A named result and its
@@ -118,8 +154,10 @@ file records `path` (null for stdin), combined `start` and byte length
   and `scopeEnd` the closing brace. `binding` identifies the accessed
   name's declaration when present. `accessRoot` is its root or the inline
   producer. `parameter` points to a resolved callee's corresponding
-  parameter, possibly in another file. Uncertain relationships can add
-  `accessOrigin` or `borrowOrigin` pointing to an opaque producer.
+  parameter, possibly in another file. For indirect calls it points to
+  the callback parameter whose signature specifies the argument types.
+  Uncertain relationships can add `accessOrigin` or `borrowOrigin`
+  pointing to an opaque producer.
 
 Option errors use `oil.loan.v1`. Input and scope errors use the shared
 `oil.index.v1` error object with `ok: false` and `error.code`. A stream
@@ -134,9 +172,10 @@ callee bodies back to callers, prove separation of different parameters,
 evaluate arithmetic, follow hidden workspace effects or model every
 native primitive. A borrow parameter constrains only that descriptor.
 Calls without a recognized slice argument can still affect the workspace.
-Branches, loop-carried values, result and enum payloads, deferred handlers
-and generic return values can hide aliases. Locally bound values from such
-expressions get a new identity. The pass cannot prove how they relate to
+Branches, loop-carried values, result payloads, enums returned by helpers,
+deferred handlers and callback or generic return values can hide aliases.
+Locally bound values from such expressions get a new identity.
+The pass cannot prove how they relate to
 earlier bindings. Use the compiler for syntax, type, range and escape
 checks. The reader accepts partial bundles.
 
@@ -151,7 +190,8 @@ uses a private temporary directory. The suite builds a local compiler
 from source, compares its two tool images with the host seed's builds,
 validates both ELF layouts, checks example programs and runs the alias
 example. Tests include exact source locations, 168 interval combinations,
-scope boundaries, unknowns, malformed input, large reports and nesting
-limits. Set `QEMU_AARCH64` on Linux x64 or `QEMU_X86_64` on Linux ARM64
+guard and callback diagnostics against strict checking, scope boundaries,
+unknowns, malformed input, large reports and nesting limits.
+Set `QEMU_AARCH64` on Linux x64 or `QEMU_X86_64` on Linux ARM64
 to a local user-mode emulator for second-seed byte comparisons and
 identical report and exit checks on the other target.
