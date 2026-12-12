@@ -185,11 +185,11 @@ def check_reset(c, m, s):
         f"{c.text // CELL}, wrap_add(cell(3), 7) / 8", "RETRY, 3",
         f"{base('nominal descriptors')}, wrap_mul(cell(97), 34)",
         f"{base('indexed parameters') - 1}, wrap_add(cell(98), 1)",
-        f"{base('enum widths')}, cell(97)", f"{base('type parameter counts')}, cell(97)",
+        f"{base('nominal widths')}, cell(97)", f"{base('type parameter counts')}, cell(97)",
         f"{base('field bounds')}, {size('field bounds')}",
         f"wrap_add({c.token_base + 1}, builtins), wrap_sub(cell(4), builtins)",
         "fnbase(builtins), wrap_mul(wrap_sub(cell(6), builtins), 7)",
-        "1718784, 4", "1718790, 2", "1718800, 596", f"1719528, {size('local outcomes')}",
+        "1718784, 4", "1718790, 3", "1718800, 596", f"1719528, {size('local outcomes')}",
         "1720000, 10000", "1730000, wrap_mul(cell(22), 68)",
         f"{base('call loans')}, {size('call loans') + size('arm paths')}",
         # code() overwrites its input, even for templates longer than 1024.

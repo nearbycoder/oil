@@ -69,7 +69,7 @@ fn clear_request() -> unit needs { native } {
     clear_slots(wrap_add(550001, builtins), wrap_sub(cell(4), builtins));
     clear_slots(fnbase(builtins), wrap_mul(wrap_sub(cell(6), builtins), 7));
     clear_slots(1718784, 4);
-    clear_slots(1718790, 2);
+    clear_slots(1718790, 3);
     clear_slots(1718800, 596);
     clear_slots(1719528, 64);
     clear_slots(1720000, 10000);

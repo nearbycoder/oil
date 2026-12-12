@@ -256,7 +256,7 @@ fn infix() -> unit needs { native, args, stdout } {
         edit(start, cursor(), ReadIndex, index);
         result_type(element(shape));
         if cell(48) == sub(start, 1) {
-            let bounds = field_bounds(cell(49), index);
+            let bounds = field_bounds(sub(cell(49), variable(0)) / 7, index);
             set(17, cell(bounds));
             set(18, getn(bounds, 1))
         }
@@ -282,7 +282,7 @@ fn comparison_guard() -> unit needs { native } {
         if cell(48) == name && (row / 32) & 31 == ReadIndex && row / 1024 == end &&
             (first == last || negative) && cell(1718790) == last {
             let bits = cell(1718791);
-            let bounds = field_bounds(cell(49), row & 31);
+            let bounds = field_bounds(sub(cell(49), variable(0)) / 7, row & 31);
             split_guard(bounds, op, if f(6) == 8 { signed_key(bits) } else { bits }, reversed)
         }
     }

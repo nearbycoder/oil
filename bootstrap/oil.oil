@@ -8,7 +8,7 @@
 // local field bounds 548512..549535, tokens 550001..1598576,
 // functions 1600000..1714687,
 // failed name buckets 1714688..1718783, borrow state 1718784..1718787,
-// last integer token and value 1718790..1718791,
+// last integer token and value 1718790..1718791, direct field bounds 1718792,
 // must-use state 1718800..1718803, driver options 1718804..1718806,
 // current enum tag 1718807,
 // guard paths 1718820..1719331, slot bits 1719332..1719395,
@@ -705,8 +705,22 @@ fn same(i: u64, j: u64) -> bool needs { native } {
     if n != (right & 8388607) { false } else {
         let p = left / 67108864;
         let q = right / 67108864;
-        fold k in range(n) with yes = true {
-            yes && packed_get(wrap_add(p, k)) == packed_get(wrap_add(q, k))
+        if n < 8 {
+            if n == 1 { packed_get(p) == packed_get(q) } else {
+                let last = wrap_sub(n, 1);
+                n == 0 || (packed_get(wrap_add(p, last)) == packed_get(wrap_add(q, last)) &&
+                    fold k in range(last) with yes = true {
+                        yes && packed_get(wrap_add(p, k)) == packed_get(wrap_add(q, k))
+                    })
+            }
+        } else {
+            // Cover the tail with an overlapping word wholly inside each token.
+            let last = wrap_sub(n, 8);
+            packed_word(wrap_add(p, last)) == packed_word(wrap_add(q, last)) &&
+                fold k in range(wrap_sub(n, 1) / 8) with yes = true {
+                    let off = wrap_mul(k, 8);
+                    yes && packed_word(wrap_add(p, off)) == packed_word(wrap_add(q, off))
+                }
         }
     }
 }
@@ -1274,20 +1288,18 @@ fn variable(i: u64) -> u64 {
 
 fn lookup(name: u64) -> u64 needs { native } {
     fold i in range(cell(7)) with found = 0 {
-        let q = variable(i);
-        if cell(q) != 0 && same(cell(q), name) {
-            q
-        } else {
-            found
+        if found != 0 { found } else {
+            let q = variable(i);
+            let key = cell(q);
+            if key != 0 && same(key, name) { q } else { 0 }
         }
     }
 }
 
 // Each of the 64 local descriptors owns eight field intervals. Parameter
 // positions and anonymous storage slots need not follow descriptor order.
-fn field_bounds(v: u64, i: u64) -> u64 {
-    let index = sub(v, variable(0)) / 7;
-    add(548512, add(mul(index, 16), mul(i, 2)))
+fn field_bounds(index: u64, i: u64) -> u64 {
+    wrap_add(548512, wrap_add(wrap_mul(index, 16), wrap_mul(i, 2)))
 }
 
 fn bind(name: u64, t: u64, slot: u64) -> unit needs { native, args, stdout } {
@@ -1296,29 +1308,31 @@ fn bind(name: u64, t: u64, slot: u64) -> unit needs { native, args, stdout } {
     };
     // Check the whole value before reserve_fields adds anonymous slots.
     // A tagged value with room for only its payload still points to its name.
-    if add(cell(7), type_width(t)) > 64 {
+    let index = cell(7);
+    if add(index, type_width(t)) > 64 {
         stop("too many local slots (limit 64)", if name == 0 { offset() } else { sub(pos(name), 10000) })
     };
-    let q = variable(cell(7));
-    set(q, name);
-    put(q, 1, t);
-    put(q, 2, slot);
+    let q = variable(index);
+    let key = put_cell(q, name);
+    let ty = put_cell(wrap_add(q, 1), t);
+    let location = put_cell(wrap_add(q, 2), slot);
     // A reused slot must never leak a previous binding's proof into
     // a parameter, a new scope or a changing fold accumulator.
-    put(q, 3, 0);
-    put(q, 4, 18446744073709551615);
-    put(q, 5, 0);
-    if cell(1718800) != 0 { put(1719528, cell(7), 0) };
+    let low = put_cell(wrap_add(q, 3), 0);
+    let high = put_cell(wrap_add(q, 4), 18446744073709551615);
+    let roots = put_cell(wrap_add(q, 5), 0);
+    if cell(1718800) != 0 { put(1719528, index, 0) };
     if t >= 530000 && is_record(t) && !is_enum(t) {
         let d = record_base(t);
+        let first = field_bounds(index, 0);
         for i in range(getn(d, 1)) {
             let p = field_slot(d, i);
-            let bounds = field_bounds(q, i);
-            set(bounds, getn(p, 2));
-            put(bounds, 1, getn(p, 3))
+            let bounds = wrap_add(first, wrap_mul(i, 2));
+            let lo = put_cell(bounds, cell(wrap_add(p, 2)));
+            let hi = put_cell(wrap_add(bounds, 1), cell(wrap_add(p, 3)));
         }
     };
-    inc(7)
+    let next = put_cell(7, wrap_add(index, 1));
 }
 
 // In --strict-borrows mode (1718784), cell 1718785 and local field 5 hold the
@@ -1378,8 +1392,10 @@ fn record_find(name: u64) -> u64 needs { native } {
     let c = token_byte(name, 0);
     if c < 65 || c > 90 { 0 } else {
         fold i in range(cell(97)) with found = 0 {
-            let d = record_slot(i);
-            if same(cell(d), name) { d } else { found }
+            if found != 0 { found } else {
+                let d = record_slot(i);
+                if same(cell(d), name) { d } else { 0 }
+            }
         }
     }
 }
@@ -1390,7 +1406,7 @@ fn field_slot(d: u64, i: u64) -> u64 {
 
 fn field_index(d: u64, name: u64) -> u64 needs { native } {
     fold i in range(getn(d, 1)) with found = 8 {
-        if same(cell(field_slot(d, i)), name) { i } else { found }
+        if found == 8 && same(cell(field_slot(d, i)), name) { i } else { found }
     }
 }
 
@@ -1804,30 +1820,22 @@ fn typename() -> u64 needs { native, args, stdout } {
         };
         if signed { 8 } else { 1 }
     } else {
-        if eat("bool") {
-            2
+        // Nominal types and type parameters must start with an uppercase letter.
+        if c >= 65 && c <= 90 {
+            let v = if cell(106) == 0 { 0 } else { variable_type(t) };
+            let d = if v == 0 { record_find(t) } else { v };
+            must(d != 0, "unknown type");
+            inc(5);
+            d
         } else {
-            if eat("bytes") {
-                3
-            } else {
-                if eat("result") {
-                    5
-                } else {
-                    if eat("slice") {
-                        6
-                    } else {
-                        if eat("unit") { 4 } else { if eat("option") { 16 } else {
-                            let d = if cell(106) == 0 { record_find(cursor()) } else {
-                                let v = variable_type(cursor());
-                                if v == 0 { record_find(cursor()) } else { v }
-                            };
-                            must(d != 0, "unknown type");
-                            inc(5);
-                            d
-                        } }
-                    }
-                }
-            }
+            if c == 98 && eat("bool") { 2 } else { if c == 98 && eat("bytes") { 3 } else {
+                if c == 114 && eat("result") { 5 } else { if c == 115 && eat("slice") { 6 } else {
+                    if c == 117 && eat("unit") { 4 } else { if c == 111 && eat("option") { 16 } else {
+                        stop("unknown type", offset());
+                        0
+                    } }
+                } }
+            } }
         }
     }
 }
@@ -1995,6 +2003,7 @@ fn record_declaration() -> unit needs { native, args, stdout } {
     // Make the record name visible to the type parameter shadowing check.
     inc(97);
     if eat("<") { type_parameters() };
+    let layout = wrap_add(548000, wrap_sub(cell(97), 1));
     put(548256, sub(cell(97), 1), cell(106));
     need("(");
     while !at_word(")") {
@@ -2013,9 +2022,11 @@ fn record_declaration() -> unit needs { native, args, stdout } {
         } else { raw };
         require(integer_type(t) || t == 2 || type_variable(t) || is_option(t),
             "expected integer, bool, option or type parameter field", position);
-        let words = add(value_width(d), type_width(t));
-        require(words <= 8, "too many record words", position);
-        put(548000, sub(cell(97), 1), mul(words, 16));
+        // Of the field types admitted above, only option IDs are >= 17.
+        // Count one or two words directly in the record width nibble.
+        let packed = wrap_add(cell(layout), if t >= 17 { 32 } else { 16 });
+        require(packed <= 128, "too many record words", position);
+        let width = put_cell(layout, packed);
         let p = field_slot(d, n);
         set(p, key);
         put(p, 1, t);
@@ -2037,6 +2048,11 @@ fn record_declaration() -> unit needs { native, args, stdout } {
     set(106, 0)
 }
 
+// Constructors and projections already have a checked record descriptor.
+fn record_words(d: u64) -> u64 needs { native } {
+    cell(wrap_add(548000, wrap_sub(d, 530000) / 34)) / 16
+}
+
 // Register zero holds the last word. Each following field contributes
 // one word, plus a tag for an option. Its payload precedes its tag in
 // register order, exactly as for a standalone option.
@@ -2044,9 +2060,9 @@ fn field_register(d: u64, i: u64) -> u64 needs { native } {
     let count = getn(d, 1);
     let last = sub(count, 1);
     let after = sub(last, i);
-    if value_width(d) == count { after } else {
+    if record_words(d) == count { after } else {
         fold j in range(after) with index = after {
-            if is_option(getn(field_slot(d, sub(last, j)), 1)) { add(index, 1) } else { index }
+            if getn(field_slot(d, sub(last, j)), 1) >= 17 { add(index, 1) } else { index }
         }
     }
 }
@@ -2124,10 +2140,19 @@ fn store_product(slot: u64, d: u64) -> unit needs { native, args, stdout } {
     }
 }
 
-fn reserve_fields(t: u64) -> unit needs { native, args, stdout } {
-    for i in range(sub(type_width(t), 1)) {
-        bind(0, 1, cell(7))
-    }
+// bind or header checked the whole product width. Its additional
+// slots have no independent proofs or loans. Clear their names so
+// lookup cannot see bindings from a previous scope.
+fn reserve_slots(n: u64) -> unit needs { native } {
+    let start = cell(7);
+    for i in range(n) {
+        set(variable(add(start, i)), 0)
+    };
+    set(7, add(start, n))
+}
+
+fn reserve_fields(t: u64) -> unit needs { native } {
+    reserve_slots(sub(type_width(t), 1))
 }
 
 // One word per descriptor. Low to high, three 16-bit fields hold the
@@ -2941,7 +2966,7 @@ fn header() -> unit needs { native, args, stdout } {
     let name = ident();
     let c = token_byte(name, 0);
     if cell(119) != 0 && find_constant(name) != 0 { stop("duplicate constant", sub(pos(name), 10000)) };
-    if cell(97) != 0 && record_find(name) != 0 { stop("duplicate function", sub(pos(name), 10000)) };
+    if cell(97) != 0 && c >= 65 && c <= 90 && record_find(name) != 0 { stop("duplicate function", sub(pos(name), 10000)) };
     if special(name, c) || (c == 115 && is_at(name, "some")) || (c == 110 && is_at(name, "none")) ||
         (c == 109 && is_at(name, "match")) || (c == 112 && is_at(name, "print")) ||
         (c == 119 && is_at(name, "write")) || find_fn(name) != 0 {
@@ -3021,9 +3046,7 @@ fn header() -> unit needs { native, args, stdout } {
     };
     // The 16-word budget counts record fields but excludes result and option tags.
     must(words <= add(16, cell(99)), "too many argument slots");
-    if words > n {
-        for j in range(sub(words, n)) { bind(0, 1, cell(7)) }
-    };
+    if words > n { reserve_slots(sub(words, n)) };
     if c == 109 && is_at(name, "main") {
         must(n == 0 && ret == 4 && !exported, "expected fn main() -> unit");
         set(11, pc())
@@ -3143,28 +3166,40 @@ fn project_field() -> unit needs { native, args, stdout } {
     let t = cell(9);
     let d = record_base(t);
     let key = ident();
-    let at = sub(pos(key), 10000);
-    require(is_record(d) && !is_enum(d), "field access requires a record", at);
+    if !is_record(d) || is_enum(d) { stop("field access requires a record", sub(pos(key), 10000)) };
     let i = field_index(d, key);
-    require(i < getn(d, 1), "unknown field", at);
+    if i == 8 { stop("unknown field", sub(pos(key), 10000)) };
     let p = field_slot(d, i);
     let field = getn(p, 1);
     let src = field_register(d, i);
     // Payload first, in case it lives in the destination tag register.
     read_field(src);
-    if src != 0 && is_option(field) { move_field(add(src, 1), 1) };
+    if src != 0 && field >= 17 { move_field(add(src, 1), 1) };
     let roots = cell(1718785);
     result_type(if type_variable(field) { record_argument(t, field) } else { field });
     if roots != 0 && slice_payload(cell(9)) { set(1718785, roots) };
     // Only a direct local projection can use that binding's proof.
     // Calls, constructors and other expressions keep the declared bounds.
-    let bounds = if cell(48) == sub(key, 2) { field_bounds(cell(49), i) } else { add(p, 2) };
+    let bounds = if cell(48) == sub(key, 2) {
+        let local_bounds = field_bounds(sub(cell(49), variable(0)) / 7, i);
+        // A direct comparison can reuse this address while cell 48
+        // still identifies the same local read.
+        set(1718792, local_bounds);
+        local_bounds
+    } else { add(p, 2) };
     set(17, cell(bounds));
     set(18, getn(bounds, 1))
 }
 
 fn infix() -> unit needs { native, args, stdout } {
-    if cell(97) != 0 && eat(".") { project_field() };
+    if cell(97) != 0 {
+        let t = cell(5);
+        let entry = cell(wrap_add(550000, t));
+        if (entry & 8388607) == 1 && packed_get(entry / 67108864) == 46 {
+            let next = put_cell(5, wrap_add(t, 1));
+            project_field()
+        }
+    };
     let priority = prec();
     let p = cell(8);
     if priority < cell(wrap_add(p, 1)) {
@@ -3659,10 +3694,9 @@ fn signed_output() -> unit needs { native, args, stdout } {
     resolve(done)
 }
 
-fn callee() -> u64 needs { native, args, stdout } {
-    let d = f(14);
-    if d == 0 && (is_at(f(2), "print") || is_at(f(2), "write")) {
-        let t = f(2);
+fn output_callee() -> u64 needs { native, args, stdout } {
+    let t = f(2);
+    if is_at(t, "print") || is_at(t, "write") {
         if f(3) == 8 {
             signed_output();
             save(3, 1)
@@ -3683,7 +3717,7 @@ fn callee() -> u64 needs { native, args, stdout } {
             })
         }
     } else {
-        d
+        0
     }
 }
 
@@ -4099,10 +4133,9 @@ fn argument_offset() -> u64 needs { native } {
 }
 
 fn infer_argument(t: u64, actual: u64) -> unit needs { native, args, stdout } {
-    let at = argument_offset();
-    if !type_argument(actual) { argument_error("invalid type argument", at) };
+    if !type_argument(actual) { argument_error("invalid type argument", argument_offset()) };
     let prior = substitution(t);
-    if prior != 0 && prior != actual { argument_error("type argument mismatch", at) };
+    if prior != 0 && prior != actual { argument_error("type argument mismatch", argument_offset()) };
     if prior == 0 { save(15, f(15) | mul(actual, substitution_scale(t))) }
 }
 
@@ -4259,13 +4292,16 @@ fn invoke_known(d: u64) -> unit needs { native, args, stdout } {
 // the last payload is still in register zero. An update has saved every
 // override before evaluating its base. Each option tag is on the stack.
 fn labeled_fields(d: u64, update: bool) -> unit needs { native, args, stdout } {
+    let n = cell(wrap_add(d, 1));
+    let last = wrap_sub(n, 1);
+    let options = record_words(d) != n;
     let rest = fold i in range(f(4)) with order = f(10) {
         let label = order & 7;
-        let dest = field_register(d, label);
+        let dest = if options { field_register(d, label) } else { wrap_sub(last, label) };
         if i == 0 && !update {
             if dest != 0 { move_field(0, dest) }
         } else { stack_field(dest, false) };
-        if is_option(getn(field_slot(d, label), 1)) { stack_field(add(dest, 1), false) };
+        if options && getn(field_slot(d, label), 1) >= 17 { stack_field(add(dest, 1), false) };
         order / 8
     };
 }
@@ -4292,40 +4328,43 @@ fn invoke_callback(v: u64) -> unit needs { native, args, stdout } {
     } }
 }
 
-fn invoke() -> unit needs { native, args, stdout } {
-    if f(13) != 0 {
-        let d = f(13);
-        if f(9) == 0 {
-            require(f(4) == getn(d, 1), "wrong record field count", sub(pos(f(2)), 10000));
-            pop_fields(value_width(d))
-        } else {
-            require(f(4) == getn(d, 1), "missing record field", sub(pos(f(2)), 10000));
-            labeled_fields(d, false)
+fn invoke(record_type: u64) -> unit needs { native, args, stdout } {
+    if record_type != 0 {
+        let count = f(4);
+        let positional = f(9) == 0;
+        if count != getn(record_type, 1) {
+            stop(if positional { "wrong record field count" } else { "missing record field" }, sub(pos(f(2)), 10000))
         };
-        result_type(record_instance(d, f(15)));
+        if positional { pop_fields(record_words(record_type)) } else { labeled_fields(record_type, false) };
+        result_type(record_instance(record_type, f(15)));
         if cell(1718784) != 0 { set(1718785, getn(call_loans(), 2)) };
         state(2)
     } else {
-        if f(14) == 0 && f(11) != 0 { invoke_callback(f(11)) } else { invoke_known(callee()) }
+        let function = f(14);
+        if function != 0 { invoke_known(function) } else {
+            if f(11) != 0 { invoke_callback(f(11)) } else { invoke_known(output_callee()) }
+        }
     }
 }
 
 // In a record frame slots 9 and 10 hold a seen mask and up to eight
 // three-bit indices. A zero mask selects the original positional syntax.
-fn record_label(d: u64) -> unit needs { native, args, stdout } {
-    let labeled = kind(cursor()) == 1 && is_at(add(cursor(), 1), ":");
-    must(f(4) == 0 || labeled == (f(9) != 0), "mixed record arguments");
+fn record_field_index(d: u64) -> u64 needs { native, args, stdout } {
+    let key = cell(5);
+    let labeled = kind(key) == 1 && is_at(add(key, 1), ":");
+    let count = f(4);
+    let seen = f(9);
+    must(count == 0 || labeled == (seen != 0), "mixed record arguments");
     if labeled {
-        let at = offset();
-        let key = ident();
-        need(":");
+        set(5, add(key, 2));
         let i = field_index(d, key);
-        require(i < 8, "unknown record field", at);
+        if i == 8 { stop("unknown record field", sub(pos(key), 10000)) };
         let bit = fold j in range(i) with mask = 1 { mul(mask, 2) };
-        require((f(9) & bit) == 0, "duplicate record field", at);
-        save(9, f(9) | bit);
-        save(10, mul(f(10), 8) | i)
-    }
+        if (seen & bit) != 0 { stop("duplicate record field", sub(pos(key), 10000)) };
+        save(9, seen | bit);
+        save(10, mul(f(10), 8) | i);
+        i
+    } else { count }
 }
 
 // Materialize only compiler-verified entry points, relative to the current
@@ -4384,7 +4423,7 @@ fn callback_argument(expected: u64) -> unit needs { native, args, stdout } {
 }
 
 // Slot 14 holds the resolved function, 13 the record constructor, and
-// 12 the next exact type in the side table. Only a 7 digit consumes one.
+// 12 the next indexed parameter or current record field row.
 // Only records and indexed signatures need context before the argument.
 // Ordinary scalar calls enter expr directly.
 fn argument_expr(record_type: u64) -> unit needs { native, args, stdout } {
@@ -4394,11 +4433,20 @@ fn argument_expr(record_type: u64) -> unit needs { native, args, stdout } {
             must(f(4) == 0 || f(9) != 0, "mixed record arguments");
             // Slot 11 is otherwise unused in a record call. Keep the call
             // continuation active so loop exits see pending overrides.
-            save(11, cursor())
-        } else { record_label(record_type) };
-        let n = if f(9) == 0 { f(4) } else { f(10) & 7 };
-        let field = if f(11) == 0 && n < getn(record_type, 1) { getn(field_slot(record_type, n), 1) } else { 0 };
-        expr(1, if field == 8 || is_option(field) { field } else { 0 })
+            save(11, cursor());
+            expr(1, 0)
+        } else {
+            let n = record_field_index(record_type);
+            // Save the field row across nested expressions. A zero row
+            // defers the excess field diagnostic until after evaluation.
+            let frame = cell(8);
+            let p = if n < cell(wrap_add(record_type, 1)) {
+                field_slot(record_type, n)
+            } else { 0 };
+            let row = put_cell(wrap_add(frame, 12), p);
+            let field = if p == 0 { 0 } else { cell(wrap_add(p, 1)) };
+            expr(1, if field == 8 || field >= 17 { field } else { 0 })
+        }
     } else {
         let d = f(14);
         let arity = getn(d, 5) & 255;
@@ -4442,7 +4490,7 @@ fn begin_call(t: u64, c: u64) -> unit needs { native, args, stdout } {
         let mask = put_cell(wrap_add(p, 9), meta & 65535);
         if record_type != 0 {
             must(!is_enum(record_type), "expected qualified variant");
-            save(10, 0); save(11, 0)
+            save(10, 0)
         } else {
             if (meta & 65535) != 0 { save(10, (meta / 65536) & 65535) }
         };
@@ -4457,7 +4505,7 @@ fn begin_call(t: u64, c: u64) -> unit needs { native, args, stdout } {
         };
         // Record constructors infer their own substitutions in slot 15.
         if index != 0 || record_type != 0 { save(15, 0) };
-        if eat(")") { invoke() } else {
+        if eat(")") { invoke(record_type) } else {
             let site = put_cell(wrap_add(p, 7), cell(1));
             let waiting = put_cell(p, 6);
             if index == 0 && record_type == 0 { expr(1, 0) } else { argument_expr(record_type) }
@@ -4465,22 +4513,22 @@ fn begin_call(t: u64, c: u64) -> unit needs { native, args, stdout } {
     }
 }
 
-fn constructor_argument(d: u64) -> unit needs { native, args, stdout } {
+fn constructor_argument() -> unit needs { native, args, stdout } {
     // A generic record may contain multiple slices. Conservatively retain
     // the union of their origins for both construction and field updates.
     if cell(1718785) != 0 {
         let p = call_loans();
         put(p, 2, getn(p, 2) | cell(1718785))
     };
-    let n = if f(9) == 0 { f(4) } else { f(10) & 7 };
-    let at = argument_offset();
-    require(n < getn(d, 1), "too many record fields", at);
-    let p = field_slot(d, n);
-    let field = getn(p, 1);
+    let p = cell(wrap_add(cell(8), 12));
+    if p == 0 { stop("too many record fields", argument_offset()) };
+    let field = cell(wrap_add(p, 1));
     if type_variable(field) { infer_argument(field, cell(9)) } else {
-        require(cell(9) == field, "record field type mismatch", at);
-        require(!integer_type(field) || fits_bounds(getn(p, 2), getn(p, 3)), "field outside declared range", at);
-        if is_option(field) { stack_field(1, true) }
+        if cell(9) != field { stop("record field type mismatch", argument_offset()) };
+        if integer_type(field) && !fits_bounds(getn(p, 2), getn(p, 3)) {
+            stop("field outside declared range", argument_offset())
+        };
+        if field >= 17 { stack_field(1, true) }
     }
 }
 
@@ -4490,14 +4538,15 @@ fn constructor_argument(d: u64) -> unit needs { native, args, stdout } {
 fn record_update() -> unit needs { native, args, stdout } {
     let d = f(13);
     let base = cell(9);
-    let at = sub(pos(f(11)), 10000);
-    require(record_base(base) == d, "record update base type mismatch", at);
+    if record_base(base) != d { stop("record update base type mismatch", sub(pos(f(11)), 10000)) };
     // Overrides constrain the base, even when every field is replaced.
     // Arguments absent from the overrides come directly from the base.
     for i in range(record_arity(d)) {
         let v = add(10, i);
         let known = substitution(v);
-        require(known == 0 || known == record_argument(base, v), "record update base type mismatch", at)
+        if known != 0 && known != record_argument(base, v) {
+            stop("record update base type mismatch", sub(pos(f(11)), 10000))
+        }
     };
     let trailing = eat(",");
     must(eat(")"), "record update base must be last");
@@ -4560,11 +4609,22 @@ fn argument_digit(t: u64, mask: u64, index: u64) -> u64 needs { native, args, st
     }
 }
 
+// After a checked argument, the only legal separators are a single
+// comma or closing parenthesis. Consume a trailing comma and ')' together.
+fn more_arguments() -> bool needs { native, args, stdout } {
+    let t = cell(5);
+    let entry = cell(wrap_add(550000, t));
+    let c = packed_get(entry / 67108864);
+    if (entry & 8388607) != 1 || (c != 44 && c != 41) { stop(")", offset()) };
+    let next = put_cell(5, wrap_add(t, 1));
+    c == 44 && !eat(")")
+}
+
 fn argument(p: u64, record_type: u64) -> unit needs { native, args, stdout } {
     let n = cell(wrap_add(p, 4));
     let t = cell(9);
     if n >= 16 || t == 4 || (t > 9 && is_plan(t)) { argument_error("invalid argument", offset()) };
-    if record_type != 0 { constructor_argument(record_type) } else {
+    if record_type != 0 { constructor_argument() } else {
         if cell(1718785) != 0 {
             let d = f(14);
             if d != 0 {
@@ -4589,15 +4649,12 @@ fn argument(p: u64, record_type: u64) -> unit needs { native, args, stdout } {
         let saved = put_cell(sig, wrap_add(wrap_mul(cell(sig), 10), digit));
     };
     let count = put_cell(wrap_add(p, 4), wrap_add(n, 1));
-    if eat(",") && !at_word(")") {
+    if more_arguments() {
         let token_id = put_cell(wrap_add(p, 6), cell(5));
         let site = put_cell(wrap_add(p, 7), cell(1));
         push_value();
         if record_type == 0 && cell(wrap_add(p, 12)) == 0 { expr(1, 0) } else { argument_expr(record_type) }
-    } else {
-        need(")");
-        invoke()
-    }
+    } else { invoke(record_type) }
 }
 
 fn variant_payload() -> unit needs { native, args, stdout } {
@@ -4829,11 +4886,9 @@ fn comparison_guard() -> unit needs { native } {
         let negative = f(6) == 8 && last == add(first, 1) && is_at(first, "-");
         if cell(48) == name && (field || end == add(name, 1)) &&
             (first == last || negative) && cell(1718790) == last {
-            let v = cell(49);
-            let bounds = if field {
-                let d = record_base(getn(v, 1));
-                field_bounds(v, field_index(d, add(name, 2)))
-            } else { add(v, 3) };
+            // The exact three-token operand is the direct projection
+            // checked by project_field. Its literal peer cannot replace it.
+            let bounds = if field { cell(1718792) } else { add(cell(49), 3) };
             let bits = cell(1718791);
             split_guard(bounds, op, if f(6) == 8 { signed_key(bits) } else { bits }, reversed)
         }

@@ -35,6 +35,14 @@ fn packed_get(index: u64) -> u64 needs { native } {
     shifted & 255
 }
 
+// Read an unaligned little-endian word when comparing long names.
+fn packed_word(index: u64) -> u64 needs { native } {
+    fold i in range(8) with word = 0 {
+        let at = wrap_add(index, wrap_sub(7, i));
+        wrap_mul(word, 256) | packed_get(at)
+    }
+}
+
 // Search within the bytes returned by packed_read. A miss returns
 // the exclusive end, including when count is zero.
 fn packed_find(start: u64, count: u64, needle: u64) -> u64 needs { native } {
