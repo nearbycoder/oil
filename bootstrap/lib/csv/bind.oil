@@ -1,0 +1,88 @@
+// Compile a row of requested names into a reusable csv_project list.
+// Layout: output indices, staged indices, probe cursor, hash slots.
+// The table includes a spare empty slot even for a blank input header.
+export fn csv_bind_space(fields: u64, requests: u64) -> result {
+    if fields > 4194288 || requests > 4194288 { err(1) } else {
+        let n = if requests == 0 { 0 } else { wrap_mul(2, wrap_add(wrap_add(fields, requests), 1)) };
+        if n > 4194304 { err(1) } else { ok(n & 8388607) }
+    }
+}
+
+fn csv_bind_hash(start: u64, size: u64) -> u64 needs { native } {
+    fold i in range(size) with hash = 14695981039346656037 {
+        wrap_mul(hash ^ packed_get(wrap_add(start, i)), 1099511628211)
+    }
+}
+
+// Each nonzero slot holds the column plus one and a duplicate flag.
+// Compare full decoded bytes on a collision, including NUL or empty names.
+fn csv_bind_other(header: u64, entry: u64, start: u64, size: u64) -> bool needs { native } {
+    entry != 0 && !csv_header_matches(header, wrap_sub(entry & 4194303, 1), true, start, "", size)
+}
+
+fn csv_bind_slot(header: u64, names: u64, index: u64, cursor: u64, slots: u64) -> u64 needs { native } {
+    let begin = csv_begin(names, index);
+    let start = wrap_add(csv_get(names, 4), begin);
+    let size = wrap_sub(csv_end(names, index), begin);
+    let hash = csv_bind_hash(start, size);
+    let first = wrap_add(cursor, 1);
+    let last = wrap_add(cursor, slots);
+    let home = if slots > 0 { hash % slots } else { 0 };
+    let initial = put_cell(cursor, wrap_add(first, home));
+    while csv_bind_other(header, cell(cell(cursor)), start, size) {
+        let pos = cell(cursor);
+        let next = put_cell(cursor, if pos == last { first } else { wrap_add(pos, 1) });
+    };
+    cell(cursor)
+}
+
+fn csv_bind_names(header: u64, names: u64, columns: u64, count: u64) -> result needs { native } {
+    let staging = wrap_add(columns, count);
+    let cursor = wrap_add(staging, count);
+    let fields = csv_get(header, 5);
+    let slots = wrap_add(1, wrap_mul(fields, 2));
+    for i in range(slots) {
+        let clear = put_cell(wrap_add(wrap_add(cursor, 1), i), 0);
+    };
+    for i in range(fields) {
+        let slot = csv_bind_slot(header, header, i, cursor, slots);
+        let entry = cell(slot);
+        let saved = put_cell(slot, if entry == 0 { wrap_add(i, 1) } else { entry | 4194304 });
+    };
+    let failure = fold i in range(count) with code = 0 {
+        if code != 0 { code } else {
+            let entry = cell(csv_bind_slot(header, names, i, cursor, slots));
+            if entry == 0 { 9 } else {
+                if entry >= 4194304 { 10 } else {
+                    let saved = put_cell(wrap_add(staging, i), wrap_sub(entry, 1));
+                    0
+                }
+            }
+        }
+    };
+    if failure != 0 { err(failure & 255) } else {
+        let copied = packed_copy(wrap_mul(columns, 8), wrap_mul(staging, 8), wrap_mul(count, 8));
+        ok(count & 4194303)
+    }
+}
+
+fn csv_bind(header: u64, names: u64, columns: u64, capacity: u64) -> result needs { native } {
+    if !csv_valid(header) || !csv_valid(names) || columns > 4194304 ||
+        capacity > wrap_sub(4194304, columns) ||
+        !csv_separate(header, wrap_mul(columns, 8), wrap_mul(capacity, 8)) ||
+        !csv_separate(names, wrap_mul(columns, 8), wrap_mul(capacity, 8)) {
+        err(1)
+    } else {
+        if !csv_ready(header) || !csv_ready(names) { err(2) } else {
+            let count = csv_get(names, 5);
+            match csv_bind_space(csv_get(header, 5), count) {
+                ok(n) {
+                    if n > capacity { err(8) } else {
+                        if count == 0 { ok(0) } else { csv_bind_names(header, names, columns, count) }
+                    }
+                }
+                err(code) { err(code) }
+            }
+        }
+    }
+}

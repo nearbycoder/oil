@@ -1,0 +1,64 @@
+fn main() -> unit needs { native, stdin, stdout } {
+    let header = 0;
+    let names = 32768;
+    let projected = 65536;
+    let columns = 4194304 - 16386;
+    let buffer = 1048576;
+    let init = value(csv_init(header, 44, 4096, 131072));
+    let next = value(csv_init(names, 44, 4096, 131072));
+    let target = value(csv_init(projected, 44, 4096, 131072));
+    expect(value(csv_bind_space(4096, 4096)), 16386);
+    expect(value(csv_bind_space(4194288, 0)), 0);
+    reject(csv_bind_space(4194288, 1), 1);
+    reject(csv_bind_space(0, 18446744073709551615), 1);
+    reject(csv_bind(header, names, columns, 16386), 2);
+    reject(csv_bind(header, names, columns, 16387), 1);
+    reject(csv_bind(header, names, names, 16), 1);
+    reject(csv_bind(header, names, 1, 1), 1);
+    let empty = value(csv_new_row(header));
+    let blank = value(csv_new_row(names));
+    expect(value(csv_bind(header, names, 4194304, 0)), 0);
+    expect(value(csv_add_text(names, "x")), 0);
+    reject(csv_bind(header, names, columns, 4), 9);
+    expect(value(csv_add_text(header, "x")), 0);
+    expect(value(csv_add_text(header, "d")), 1);
+    expect(value(csv_add_text(header, "d")), 2);
+    expect(value(csv_bind(header, names, columns, 10)), 1);
+    expect(cell(columns), 0);
+    expect(value(csv_add_text(names, "d")), 1);
+    let a = put_cell(columns, 99);
+    let b = put_cell(columns + 1, 98);
+    reject(csv_bind(header, names, columns, 11), 8);
+    reject(csv_bind(header, names, columns, 12), 10);
+    expect(cell(columns), 99);
+    expect(cell(columns + 1), 98);
+    let clear = value(csv_new_row(names));
+    expect(value(csv_add_text(names, "x")), 0);
+    expect(value(csv_add_text(names, "z")), 1);
+    reject(csv_bind(header, names, columns, 12), 9);
+    expect(cell(columns), 99);
+    expect(cell(columns + 1), 98);
+
+    // Read a source header, requested header and a data row. The header
+    // reader can be reused as soon as binding is complete.
+    let reset1 = value(csv_reset(header));
+    let reset2 = value(csv_reset(names));
+    let marker = put_cell(100000, 0);
+    let done = put_cell(100001, 0);
+    while cell(100001) == 0 {
+        let used = cell(100000);
+        let n = value(packed_read(wrap_add(buffer, used), wrap_sub(1048576, used)));
+        let count = put_cell(100000, wrap_add(used, n));
+        if n == 0 { let eof = put_cell(100001, 1); }
+    };
+    let size = cell(100000);
+    let first = value(csv_feed(header, buffer, size, true));
+    let second = value(csv_feed(names, wrap_add(buffer, first), wrap_sub(size, first), true));
+    let count = value(csv_bind(header, names, columns, 16386));
+    expect(count, csv_fields(names));
+    let used = wrap_add(first, second);
+    let data = value(csv_feed(header, wrap_add(buffer, used), wrap_sub(size, used), true));
+    let projected_size = value(csv_project(header, columns, count, projected));
+    let output = value(csv_encode_row(projected, 44, true, false, buffer, 1048576));
+    expect(value(packed_write(buffer, output)), output)
+}

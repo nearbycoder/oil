@@ -213,6 +213,28 @@ byte count. Output fields may repeat or appear in any order. Zero
 indices produce a blank record. Invalid indices or excess size leave
 the previous destination record intact.
 
+### Binding a requested schema
+
+Add [bind.oil](bind.oil) after columns to resolve many names at once.
+Keep the source header and a row of requested names ready in two readers.
+The latter can come from another CSV file or the row builder.
+
+1. Reserve `csv_bind_space(csv_fields(header), csv_fields(names))` cells
+   starting at `columns`. For a nonempty request this takes twice the sum
+   of the two widths plus two cells. An empty request needs no storage.
+2. Call `csv_bind(header, names, columns, capacity)`, with capacity in
+   cells. The returned count is the width of the request. The first
+   `count` cells contain indices in the requested order, including repeats.
+   Keep them for `csv_project(source, columns, count, dest)` on each data
+   row. Both readers and all remaining scratch cells are now reusable.
+3. A missing or ambiguous requested name fails the call. Unrequested
+   duplicates are harmless. The first `csv_fields(names)` output cells
+   stay unchanged on failure. Scratch beyond them may be overwritten.
+
+Binding indexes the decoded header once using a half-full hash table.
+It compares full names on collisions, including long or binary names.
+Linear probing can become quadratic with adversarial input.
+
 ### Error codes
 
 | Code | Meaning |
@@ -224,7 +246,7 @@ the previous destination record intact.
 | 5 | Quote inside an unquoted field |
 | 6 | Unexpected byte after a closing quote |
 | 7 | EOF inside a quoted field |
-| 8 | Output capacity too small for the requested encoding |
+| 8 | Insufficient encoding or binding capacity |
 | 9 | Header name absent |
 | 10 | Header name ambiguous |
 | 11 | Literal name or field exceeds 4096 bytes |

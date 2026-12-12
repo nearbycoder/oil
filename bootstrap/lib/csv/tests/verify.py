@@ -62,6 +62,17 @@ def main():
         for cmd in build(folder, "tests/columns.oil", "core", "reader", "columns",
                          "tests/assertions").values():
             run(cmd)
+        for cmd in build(folder, "tests/bind.oil", "core", "reader", "columns", "bind",
+                         "builder", "project", "writer", "rows", "tests/assertions").values():
+            for header, indices in [
+                (["a,b", "x\ny", "a\0b", "", '"', "x" * 4097], [5, 0, 3, 2, 4, 1, 2]),
+                ([f"field-{i}" for i in range(4096)], list(reversed(range(4096)))),
+            ]:
+                data = [str(i) for i in range(len(header))]
+                requests = [header[i] for i in indices]
+                raw = encoded([header, requests, data], "csv", "lf", "minimal")
+                expected = encoded([[data[i] for i in indices]], "csv", "crlf", "minimal")
+                run(cmd, data=raw, output=expected)
         for cmd in build(folder, "tests/project.oil", "core", "reader", "project",
                          "tests/assertions").values():
             run(cmd)
