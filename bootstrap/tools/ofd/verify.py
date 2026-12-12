@@ -333,6 +333,22 @@ def ignores():
     ])
 
 
+def global_ignores():
+    write("fd/ignore", b"*.tmp\n")
+    write("git/ignore", b"*.o\n")
+    write("repo/.git/info/exclude", b"!keep.o\n")
+    write("repo/.ignore", b"!keep.tmp\n")
+    write("custom", b"!local.tmp\n")
+    for path in ["repo/f.o", "repo/f.tmp", "repo/keep.o", "repo/keep.tmp", "repo/a.keep",
+                 "outside.o", "outside.tmp", "local.tmp", "other/src.o"]:
+        write(path)
+    compare([
+        ["-tf"], ["-H"], ["--no-ignore-vcs"], ["-I"], ["--no-ignore-parent"],
+        ["--no-require-git"], ["-C", "repo"], ["-E", "keep.o"], ["--ignore-file=custom"],
+        ["-tf", "", "repo", "other"], ["--no-ignore", "--ignore"],
+    ])
+
+
 def worktrees():
     write("repo/.git", b"gitdir: .metadata/worktrees/dev\n")
     write(".metadata/worktrees/dev/commondir", b"../..\n")
@@ -412,7 +428,7 @@ def benchmark():
 
 
 if __name__ == "__main__":
-    for check in [regular, matching, unicode_names, classes, formatting, path_modes, roots, dates, durations, owners, sizes, ignores, worktrees, ordering, batches, many_stats, benchmark]:
+    for check in [regular, matching, unicode_names, classes, formatting, path_modes, roots, dates, durations, owners, sizes, ignores, global_ignores, worktrees, ordering, batches, many_stats, benchmark]:
         with TemporaryDirectory() as temp:
             origin = Path.cwd()
             try:

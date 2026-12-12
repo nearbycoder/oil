@@ -480,13 +480,13 @@ fn git_pointer(path: bytes, previous: u64) -> u64 needs { native, fs } {
 
 fn git_exclude(prefix: u64, git: bytes) -> unit needs { native, fs } {
     let meta = if cell(68) == 0 { git_pointer(git, 0) } else { 0 };
-    if meta == 0 { read_rules(near_path(prefix, ".git/info/exclude"), 2, prefix) } else {
+    if meta == 0 { read_rules(near_path(prefix, ".git/info/exclude"), 3, prefix) } else {
         load(wrap_add(1416000, meta), "commondir", 0, 9);
         let path = bytes_from_cells(1416000, wrap_add(meta, 9));
         let common = git_pointer(path, meta);
         if common != 0 {
             load(wrap_add(1416000, common), "info/exclude", 0, 12);
-            read_rules(bytes_from_cells(1416000, wrap_add(common, 12)), 2, prefix)
+            read_rules(bytes_from_cells(1416000, wrap_add(common, 12)), 3, prefix)
         }
     }
 }
@@ -501,18 +501,53 @@ fn local_rules(prefix: u64, active: bool) -> unit needs { native, fs } {
                 if active { git_exclude(prefix, git) }
             };
             if active && (cell(85) != 0 || cell(68) != 0) {
-                read_rules(near_path(prefix, ".gitignore"), 3, prefix)
+                read_rules(near_path(prefix, ".gitignore"), 4, prefix)
             }
         };
         if active {
-            read_rules(near_path(prefix, ".ignore"), 4, prefix);
-            read_rules(near_path(prefix, ".fdignore"), 5, prefix)
+            read_rules(near_path(prefix, ".ignore"), 5, prefix);
+            read_rules(near_path(prefix, ".fdignore"), 6, prefix)
         }
     }
 }
 
-fn initial_rules(prefix: u64) -> unit needs { native, fs } {
+// Load global defaults once. Each search root rebases anchored patterns
+// without retaining the prior root's local or explicit rules.
+fn config_file(root: bytes, suffix_text: bytes, rank: u64) -> unit needs { native, fs } {
+    let n = len(root);
+    let extra = len(suffix_text);
+    let count = wrap_add(n, extra);
+    if n != 0 && count < 4096 {
+        load(1416000, root, 0, n);
+        load(wrap_add(1416000, n), suffix_text, 0, extra);
+        read_rules(bytes_from_cells(1416000, count), rank, 0)
+    }
+}
+
+fn prepare_global() -> unit needs { native, fs, env } {
     set(80, 1100000);
+    if cell(1) == 0 {
+        let xdg = env("XDG_CONFIG_HOME");
+        if len(xdg) > 0 {
+            config_file(xdg, "/fd/ignore", 0);
+            if cell(67) == 0 { config_file(xdg, "/git/ignore", 2) }
+        } else {
+            let home = env("HOME");
+            config_file(home, "/.config/fd/ignore", 0);
+            if cell(67) == 0 { config_file(home, "/.config/git/ignore", 2) }
+        }
+    };
+    set(192, cell(80))
+}
+
+fn initial_rules(prefix: u64) -> unit needs { native, fs } {
+    set(80, cell(192));
+    set(193, 1100000);
+    while cell(193) < cell(192) {
+        let slot = wrap_add(cell(193), 2);
+        if cell(slot) != 0 { set(slot, wrap_add(30000, prefix)) };
+        set(193, cell(cell(193)))
+    };
     set(81, 0);
     set(85, 0);
     if cell(1) == 0 && cell(30000) != 47 && !(prefix == 2 && cell(30000) == 46) {
@@ -530,7 +565,7 @@ fn initial_rules(prefix: u64) -> unit needs { native, fs } {
         let n = cell(wrap_add(pos, 1));
         let data = wrap_add(pos, 2);
         let end = wrap_add(data, n);
-        if op == 10 { add_rule(data, end, 6, prefix) };
+        if op == 10 { add_rule(data, end, 7, prefix) };
         if op == 11 {
             let base = if n != 0 && cell(data) == 47 { 0 } else { cell(94) };
             copy(1416000, 1425000, base);

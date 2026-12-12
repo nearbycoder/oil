@@ -1,4 +1,4 @@
-fn main() -> unit needs { args, fs, native, stdout, stderr, clock } {
+fn main() -> unit needs { args, fs, native, stdout, stderr, clock, env } {
     options();
     if cell(26) == 1 {
         print("Usage: ofd [-HIusigFL0q] [-j 1] [-e EXT] [-t TYPE] [-d DEPTH] [PATTERN [ROOT ...]]");
@@ -11,6 +11,7 @@ fn main() -> unit needs { args, fs, native, stdout, stderr, clock } {
         process_exit(1)
     };
     prepare_paths();
+    prepare_global();
     let plain = cell(24) == 0 && cell(97) == 0 && cell(118) == 0;
     let metadata = cell(19) != 0 || cell(20) != 0 || cell(90) != 0 || cell(167) != 0 || cell(188) != 0;
     if plain && !metadata && cell(27) == 1 && selected_type(8) { set(174, 1) };

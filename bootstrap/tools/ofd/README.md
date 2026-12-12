@@ -62,7 +62,8 @@ has a broader set of options. Timings for that command do not apply here.
   files. `--no-ignore-vcs`, `--no-require-git` and `--no-ignore-parent` adjust
   which rules load. Relative roots inherit rules back to the working
   directory. Linked Git worktrees can inherit shared `info/exclude` rules
-  through `commondir`. Global ignore files are unsupported.
+  through `commondir`. Global `fd/ignore` and `git/ignore` files load under
+  `XDG_CONFIG_HOME` or `$HOME/.config`.
 - Patterns use Unicode smart case with `-i` and `-s` overrides.
   `-F` selects literal substring matching, `--exact` matches the full basename,
   and `-g` supports `?`, `*`, character ranges and brace alternatives. Add

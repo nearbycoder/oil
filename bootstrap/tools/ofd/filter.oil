@@ -824,6 +824,8 @@ fn rule_matches(pattern_start: u64, end: u64, start: u64, limit: u64) -> bool ne
     cell(76) == 2
 }
 
+// Increasing priority: global fd, explicit ignore file, global Git,
+// repository exclude, .gitignore, .ignore, .fdignore and -E.
 // A rule record stores its end, rank, scope (0 means basename),
 // directory-only flag, negation bit and the pattern. Cell 80 is the
 // end of the active rules. Popping a directory restores the prior end.
@@ -833,8 +835,8 @@ fn add_rule(start: u64, end: u64, rank: u64, base: u64) -> unit needs { native }
         set(79, wrap_sub(cell(79), 1))
     };
     let hi = cell(79);
-    if hi > start && (rank == 6 || cell(start) != 35) {
-        let negate = rank != 6 && cell(start) == 33;
+    if hi > start && (rank == 7 || cell(start) != 35) {
+        let negate = rank != 7 && cell(start) == 33;
         let raw = if negate { wrap_add(start, 1) } else { start };
         let anchored = raw < hi && cell(raw) == 47;
         let lo = if anchored { wrap_add(raw, 1) } else { raw };
@@ -894,8 +896,9 @@ fn allowed(name: u64, length: u64, prefix: u64, directory: bool) -> bool needs {
         let record = cell(82);
         let rank = cell(wrap_add(record, 1));
         let next = cell(record);
-        let stale = (rank == 2 || rank == 3) && record < cell(81);
-        if !stale && rank >= cell(83) && (directory || cell(wrap_add(record, 3)) == 0) {
+        let stale = (rank == 3 || rank == 4) && record < cell(81);
+        let outside_git = rank == 2 && cell(85) == 0 && cell(68) == 0;
+        if !stale && !outside_git && rank >= cell(83) && (directory || cell(wrap_add(record, 3)) == 0) {
             let base = cell(wrap_add(record, 2));
             let start = if base == 0 { wrap_add(30000, prefix) } else { base };
             let pat = wrap_add(record, 5);
