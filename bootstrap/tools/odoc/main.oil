@@ -1,0 +1,7 @@
+fn main() -> unit needs { native, args, fs, stdin, stdout } {
+    doc_options();
+    inputs();
+    parse();
+    docs_json();
+    flush()
+}

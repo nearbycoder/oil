@@ -1,0 +1,21 @@
+// The oindex scanner owns cells 0..33 and starts its source at byte 8192.
+// For odoc, cells 40..127 hold options, counters and scanning cursors.
+fn doc_error(code: bytes) -> unit needs { native, stdout } {
+    write("{\"schema\":\"oil.doc.v1\",\"ok\":false,\"error\":{\"code\":\"");
+    write(code);
+    print("\"}}");
+    process_exit(2)
+}
+fn doc_options() -> unit needs { native, args, stdout } {
+    set(2, 1);
+    set(3, 1);
+    if equal(arg(0), "--all") { set(40, 1); inc(6) };
+    if equal(arg(cell(6)), "--") {
+        inc(6)
+    } else {
+        if byte_or(arg(cell(6)), 0, 0) == 45 { doc_error("usage") }
+    }
+}
+fn in_scope(d: u64) -> bool needs { native } {
+    get(d, 10) == 0 && (cell(40) != 0 || get(d, 8) == 1)
+}
