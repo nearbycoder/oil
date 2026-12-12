@@ -40,6 +40,7 @@ for suite in lexing forward imports module-graph ranges try services optim recor
 done
 bootstrap/tests/record-options/verify.sh
 bootstrap/tests/generic-options/verify.sh
+python3 -IB bootstrap/tests/generic-cross/verify.py
 bootstrap/tests/container-updates/verify.sh
 python3 -IB bootstrap/tests/native-arrays/verify.py
 python3 -IB bootstrap/tests/array-with/verify.py

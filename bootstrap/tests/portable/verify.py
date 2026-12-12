@@ -13,6 +13,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 GOOD = {
+    "generic-option": b"7 unknown\n7 off\n7 on\n7 unknown\n7 off\nnorth\n",
     "checked-update": (b"aiviv ok 18446744073709551615 4 42\naiviv ok 42 4 18446744073709551615\n"
                        b"aiviv ok 1 42 7\naiv miss 18446744073709551615\n"
                        b"aiviv miss 4294967296\noriginal ok 1 4 7\n"),
@@ -275,6 +276,10 @@ def cases(label, wide=True, narrow=True):
     # A diagnostic can be expected by multiple independent cases.
     failures = list(BAD.items())
     failures.extend([
+        ("cannot infer option payload", "record Box<T>(item:option<T>);fn f()->unit{let x=Box(none);}"),
+        ("invalid option payload type", "record Box<T>(item:option<T>);fn f(x:Box<slice>)->unit{}"),
+        ("record update base type mismatch",
+         "record Box<T>(item:option<T>);fn f(x:Box<bool>)->unit{let y=Box(item:some(4),..x);}"),
         ("array replacement type mismatch", "fn f()->unit{let a=array_set([0],0,true);}"),
         ("array index must be u64", "fn f()->unit{let a=array_set([1],false,2);}"),
         ("array_set result supports at most 7 elements", "fn f()->unit{let a=array_set([1,2,3,4,5,6,7,8],0,1);}"),

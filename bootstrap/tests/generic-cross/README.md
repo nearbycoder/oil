@@ -13,10 +13,9 @@ QEMU_AARCH64=/usr/bin/qemu-aarch64 WINE=/usr/bin/wine \
 Use `--only linux`, `--only macos`, `--only wasm` or `--only pe` for
 one compiler family. **Use `--require-all` to gate integration.** It
 requires every selected target to run every generic program and control.
-The default run reports missing runners as **built only** and reports
-each valid generic program rejected by PE or Wasm as a coverage gap.
-It still tests every supported program. A missing generic feature on
-Linux or Darwin, a failing control, a compiler crash, a wrong image,
+The default run reports missing runners as **built only**. Every selected
+compiler must accept the generic examples even in a build-only run.
+A failing control, a compiler crash, a wrong image,
 a failed execution or a diagnostic mismatch always fails the run.
 
 The runner builds compilers from the checkout in temporary storage.

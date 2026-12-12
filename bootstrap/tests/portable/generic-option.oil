@@ -1,0 +1,22 @@
+record Reading<T>(source: u64, sample: option<T>);
+
+fn show(value: Reading<bool>) -> unit needs { stdout } {
+    write(value.source);
+    match value.sample {
+        some(active) { if active { print(" on") } else { print(" off") } }
+        none { print(" unknown") }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    let absent: Reading<bool> = Reading(7, none);
+    let first = Reading(sample: some(false), ..absent);
+    let second = Reading(sample: some(true), ..first);
+    show(absent);
+    show(first);
+    show(second);
+    show(Reading(sample: none, ..second));
+    show(first);
+    let label = Reading(7, some("north"));
+    match label.sample { some(text) { print(text) } none { print("-") } }
+}

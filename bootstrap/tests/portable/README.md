@@ -9,10 +9,16 @@ bootstrap/tests/portable/verify.py --mac my-mac
 
 The Python 3.9+ runner uses the checked-in Oil seeds and builds the standalone
 Wasm and Windows generators from Oil. Every backend checks the following
-25 programs against fixed stdout bytes and a successful exit. The 117
+26 programs against fixed stdout bytes and a successful exit. The 120
 shared negative cases must exit 2 with the expected diagnostic on stderr,
 empty stdout and no output file.
 
+* [generic-option.oil](generic-option.oil) specializes the same record
+  with optional flags and byte strings. A missing flag differs from
+  `false`, and clearing an updated record preserves the original.
+  Rejections cover untyped absence, a slice payload and a conflicting
+  update. The [cross-target matrix](../generic-cross/) also compares
+  each generic program with a concrete record version.
 * [numbers.oil](numbers.oil) exercises full-width unsigned arithmetic,
   forward calls, a nonzero divisor guard and range narrowing in both arms.
 * [indexed.oil](indexed.oil) uses `array_get` to read an ID and then select
@@ -193,9 +199,9 @@ fixtures to a trusted Mac over noninteractive SSH. The Mac compiles and
 runs the tests in a temporary directory with Python 3. Running the same
 command locally on an Apple silicon Mac tests only the native Mac target.
 
-Each Linux or Apple silicon run checks 29 programs and 132 rejections.
-Windows runs 25 programs, and each Wasm mode runs 26. All three check
-119 rejections each. With QEMU, Node and Wine available the default Linux
-run totals 164 executions and 753 rejections, including the Linux-hosted
-ARM64 harness. Adding `--mac` verifies another 29 programs and 132
+Each Linux or Apple silicon run checks 30 programs and 135 rejections.
+Windows runs 26 programs, and each Wasm mode runs 27. All three check
+122 rejections each. With QEMU, Node and Wine available the default Linux
+run totals 170 executions and 771 rejections, including the Linux-hosted
+ARM64 harness. Adding `--mac` verifies another 30 programs and 135
 rejections on macOS.

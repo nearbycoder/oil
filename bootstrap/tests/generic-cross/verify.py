@@ -27,7 +27,7 @@ def invoke(command, env=None):
 
 
 def build(work, target, tool, run, name, source):
-    """Return a checked image or one located diagnostic. Crashes never count as gaps."""
+    """Return a checked image or one located diagnostic."""
     path = work / (name + ".oil")
     dest = work / (name + (".exe" if target == "pe" else ".bin"))
     path.write_text(source)
@@ -81,7 +81,6 @@ def build(work, target, tool, run, name, source):
 def exercise(tmp, target, tool, run, execute, runtime):
     work = tmp / target
     work.mkdir()
-    native = target in LINUX.values() or target == "macos"
     if target == "pe":
         check_pe = runpy.run_path(str(BOOT / "targets/windows/verify.py"))["check_pe"]
 
@@ -95,17 +94,13 @@ def exercise(tmp, target, tool, run, execute, runtime):
                 assert (result.returncode, result.stdout, result.stderr) == (0, expected, b""), (image, expected, result)
         return image, issue
 
-    passed, gaps = [], []
+    passed = []
     rejected = 0
     for name, generic, concrete, expected in programs():
         control, issue = test(name + "-control", concrete, expected)
         assert control, (target, name, "concrete control failed", issue)
         image, issue = test(name, generic, expected)
-        if not image:
-            assert not native, (target, name, issue)
-            line, column, message = issue
-            gaps.append(f"{name} at {line}:{column} ({message!r})")
-            continue
+        assert image, (target, name, "generic program failed", issue)
         assert image.read_bytes() == control.read_bytes(), f"{target}/{name}: different concrete image"
         passed.append(name)
         for case, source, expected_issue in rejections(name, generic, target.startswith("wasm")):
@@ -113,12 +108,10 @@ def exercise(tmp, target, tool, run, execute, runtime):
             assert not path and issue == expected_issue, (target, case, expected_issue, issue, path)
             rejected += 1
     action = f"executed via {runtime}" if execute else f"built only, missing {runtime}"
-    print(f"{target}: {action}, {len(passed) + len(gaps)} controls, "
+    print(f"{target}: {action}, {len(passed)} controls, "
           f"{len(passed)} matching generic images ({', '.join(passed) or 'none'}), "
           f"{rejected}/{sum(map(len, ERRORS.values()))} invalid substitutions checked", flush=True)
-    if gaps:
-        print("  generic gaps: " + ", ".join(gaps), flush=True)
-    return bool(execute) and not gaps
+    return bool(execute)
 
 
 def prefix(machine):
