@@ -35,6 +35,26 @@ A changed or reordered input invalidates the entire request. Repeating
 a file, including through a hard link or another spelling, is an error.
 Use regular files and keep the inputs stable throughout verification.
 
+Each `--set` takes the same [function selector](../ofield/#selection-and-checks)
+as `ofield`. A bare name must be unique across all inputs. If `left.oil`
+and `right.oil` both declare `private fn make`, select them independently
+with zero-based indices in the supplied file order, counting empty files.
+For example, given matching `Row` constructors in those helpers, use
+
+```sh
+base=$("$batch" snapshot types.oil left.oil right.oil)
+"$batch" propose "$base" \
+    --set 1:make Row step 3 12 \
+    --set 2:make Row step 3 4 \
+    -- types.oil left.oil right.oil
+```
+
+The reply echoes each selector in `function`. Its prefix must agree with
+`fileIndex`. A bare `make` rejects the entire batch with
+`ambiguous_declaration`, even if only one body contains the requested
+label or literal. A bare and qualified selector targeting the same span
+give `duplicate_edit`.
+
 ## What gets checked
 
 * All selectors resolve in one base index. Each must identify one explicit
@@ -99,6 +119,6 @@ and [field selection](../ofield/select.oil) modules as `ofield`.
 
 Run [verify.sh](verify.sh) with Python 3. It compares the patches with
 standalone `ofield`, reconstructs and rechecks candidates independently,
-and runs a controlled immutable update fixture. On Linux, set
+and runs controlled immutable update and private function fixtures. On Linux, set
 `QEMU_AARCH64` or `QEMU_X86_64` to verify the other CPU's worker,
-private copies and compiler checks as well.
+private copies, compiler checks and fixture outputs as well.

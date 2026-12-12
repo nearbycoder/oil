@@ -1,27 +1,3 @@
-// Reject aliases, including different spellings or hard links to one
-// inode. Refuse pipes and devices before ofield attempts a blocking read.
-fn read_bundle(base: u64) -> bytes needs { native, args, fs, stdout } {
-    if argc() <= base || wrap_sub(argc(), base) > 2048 { reject("usage") };
-    for i in range(wrap_sub(argc(), base)) {
-        let name = arg(wrap_add(base, i));
-        check_path(name);
-        match file_info(name, 400, true) {
-            err(code) { reject("read_source") }
-            ok(n) {
-                if (cell(400) & 61440) != 32768 { reject("not_regular") };
-                for j in range(i) {
-                    if get(4102000, j) == cell(403) && get(4105000, j) == cell(404) {
-                        reject("duplicate_file")
-                    }
-                };
-                put(4102000, i, cell(403));
-                put(4105000, i, cell(404))
-            }
-        }
-    };
-    snapshot(base)
-}
-
 fn store_text(text: bytes, dest: u64) -> u64 needs { native, stdout } {
     match bytes_to_cells(text, dest, len(text)) {
         ok(n) { wrap_add(dest, n) }
@@ -145,10 +121,10 @@ fn confirm(count: u64) -> unit needs { native, args, stdout } {
 }
 
 fn main() -> unit needs { native, args, fs, stdout } {
-    if equal(arg(0), "snapshot") { print(read_bundle(1)); process_exit(0) };
+    if equal(arg(0), "snapshot") { print(snapshot(1)); process_exit(0) };
     let count = decimal(arg(3));
     if count == 0 || count > 128 { reject("usage") };
-    let base = read_bundle(wrap_add(4, wrap_mul(count, 5)));
+    let base = snapshot(wrap_add(4, wrap_mul(count, 5)));
     if !equal(base, arg(2)) { reject("stale_snapshot") };
     save_base();
     plan(count);

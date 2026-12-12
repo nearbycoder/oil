@@ -32,6 +32,25 @@ fn check_path(name: bytes) -> unit needs { native, stdout } {
     }
 }
 
+// Two private declarations can come from separate arguments for the
+// same inode. An edit of either would affect both. Share obatch's device
+// and inode tables and refuse non-regular inputs before reading them.
+fn check_input(name: bytes, i: u64) -> unit needs { native, fs, stdout } {
+    match file_info(name, 400, true) {
+        err(code) { reject("read_source") }
+        ok(n) {
+            if (cell(400) & 61440) != 32768 { reject("not_regular") };
+            for j in range(i) {
+                if get(4102000, j) == cell(403) && get(4105000, j) == cell(404) {
+                    reject("duplicate_file")
+                }
+            };
+            put(4102000, i, cell(403));
+            put(4105000, i, cell(404))
+        }
+    }
+}
+
 // Before tokenization use cells 300000..2999999 for the same ordered
 // path NUL source NUL sequence as orepair. Copy the exact bytes read into
 // oindex's packed source view, with synthetic LFs outside the hashed spans.
@@ -43,6 +62,7 @@ fn snapshot(base: u64) -> bytes needs { native, args, fs, stdout } {
     for i in range(cell(15)) {
         let name = arg(wrap_add(base, i));
         check_path(name);
+        check_input(name, i);
         let at = wrap_add(cell(40), wrap_add(len(name), 1));
         if at >= 3000000 { reject("source_limit") };
         let copied = bytes_to_cells(name, cell(40), len(name));

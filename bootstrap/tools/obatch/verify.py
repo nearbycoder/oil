@@ -61,17 +61,33 @@ def other_worker(paths, requests, base, before, after, status=0):
                str(len(requests)), *args, *paths, status=status)
 
 
-def cross_check(paths, requests, base, target, doc):
+def plan_refused(reason, paths, base, requests):
+    refused(reason, *proposal(base, paths, requests))
+    if emulator:
+        with tempfile.TemporaryDirectory(dir=work) as tmp:
+            before, after = Path(tmp) / "before", Path(tmp) / "after"
+            raw = other_worker(paths, requests, base, before, after, status=2)
+            assert json.loads(raw) == {"schema": "oil.field.v1", "status": "rejected",
+                                       "reason": reason, "edits": []}
+            assert not any(after.iterdir())
+
+
+def cross_check(paths, requests, base, target, doc, output):
     # Independently inspect both private bundles produced by the other CPU.
     with tempfile.TemporaryDirectory(dir=work) as tmp:
         a, b = (Path(tmp) / side for side in ("before", "after"))
         raw = other_worker(paths, requests, base, a, b)
         assert json.loads(b"{" + raw + b"}") == {
             k: doc[k] for k in ("snapshot", "candidateSnapshot", "edits")}
+        compiler = [emulator, "seeds/oil-" + other]
         for directory, contents in ((a, [p.read_bytes() for p in paths]), (b, target)):
             copies = sorted(directory.iterdir())
             assert [p.read_bytes() for p in copies] == contents
-            check([emulator, "seeds/oil-" + other], copies)
+            check(compiler, copies)
+        if output is not None:
+            image = Path(tmp) / "image"
+            run(*compiler, "build", *sorted(b.iterdir()), "-o", image)
+            assert run(emulator, image) == output
 
 
 def verified(paths, requests, types, target, output=None):
@@ -122,7 +138,7 @@ def verified(paths, requests, types, target, output=None):
             run(seed, "build", *copies, "-o", image)
             assert run(image) == output
     if emulator:
-        cross_check(paths, requests, base, target, doc)
+        cross_check(paths, requests, base, target, doc, output)
     return raw
 
 
@@ -185,6 +201,60 @@ fn main()->unit needs{stdout}{
     print("Verified seven edits in five files, immutable inheritance, stale snapshots and atomic refusals")
 
 
+def private_owners():
+    paths = [work / name for name in ("row", "left", "gap", "right", "entry")]
+    row = b"record Row(step:u8[1..=12],ready:bool);"
+    left = b"private fn make()->Row{Row(step:3,ready:true)}fn left()->Row{make()}"
+    right = (b"private fn base()->Row{Row(step:1,ready:false)}\r\n"
+             b"private fn make()->Row{Row(step:3,..base())}fn right()->Row{make()}")
+    app = (b"fn main()->unit needs{stdout}{print(left().step);print(right().step);"
+           b'print(if right().ready{"yes"}else{"no"})}')
+    for p, src in zip(paths, (row, left, b"", right, app)):
+        p.write_bytes(src)
+    # Both private functions have the same literal. Shortening false to
+    # true in a unique private helper also shifts the later span in right.
+    first = ("1:make", "Row", "step", "3", "12")
+    second = ("3:make", "Row", "step", "3", "4")
+    safe = ("base", "Row", "ready", "false", "true")
+    requests = [second, safe, first]
+    types = ["u8[1..=12]", "bool", "u8[1..=12]"]
+    new_left = left.replace(b"step:3", b"step:12")
+    new_right = right.replace(b"false", b"true").replace(b"step:3", b"step:4")
+    raw = verified(paths, requests, types, [row, new_left, b"", new_right, app], b"12\n4\nyes\n")
+    base = snapshot(paths)
+    assert run(driver, *proposal(base, paths, reversed(requests))) == raw
+    for reason, bad in [
+        ("ambiguous_declaration", ("make", *first[1:])),
+        ("ambiguous_declaration", ("make", "Row", "ready", "true", "false")),
+        ("function_not_found", ("2:make", *first[1:])),
+        ("label_not_found", ("3:make", "Row", "ready", "true", "false")),
+        ("old_mismatch", ("3:make", "Row", "step", "1", "4")),
+        ("usage", ("01:make", *first[1:])),
+        ("usage", ("5:make", *first[1:])),
+        ("usage", ("1:3:make", *first[1:])),
+        ("duplicate_edit", ("3:base", *safe[1:])),
+    ]:
+        plan_refused(reason, paths, base, [safe, bad])
+    assert snapshot(paths) == base
+    # Reordering requires a fresh snapshot and reassigns the indices.
+    paths[1], paths[3] = paths[3], paths[1]
+    plan_refused("stale_snapshot", paths, base, requests)
+    verified(paths, requests, types,
+             [row, new_right.replace(b"step:4", b"step:12"), b"", left.replace(b"step:3", b"step:4"), app],
+             b"4\n12\nyes\n")
+    # Equal digests and spans in distinct files are independent edits.
+    twin = b"private fn make()->Row{Row(step:3,ready:true)}"
+    paths[1].write_bytes(twin)
+    paths[3].write_bytes(twin)
+    empty_main = b"fn main()->unit{}"
+    paths[4].write_bytes(empty_main)
+    verified(paths, [second, first], ["u8[1..=12]"] * 2,
+             [row, twin.replace(b"step:3", b"step:12"), b"", twin.replace(b"step:3", b"step:4"), empty_main])
+    paths[3].write_bytes(twin.replace(b"ready:true", b"..Row(step:1,ready:true)"))
+    plan_refused("ambiguous_label", paths, snapshot(paths), [first, second])
+    print("Verified file-qualified private edits, reordering and atomic selector refusals")
+
+
 def repository_examples():
     p = Path("tests/narrow/widths.oil")
     target = p.read_bytes().replace(b"length: 4294967295", b"length: 0").replace(b"count: 65535", b"count: 20")
@@ -211,20 +281,16 @@ def unsupported_bounds():
         base = snapshot(paths)
         for new in ("4", "8"):
             request = ("make", "Row", "step", "3", new)
-            refused("unsupported_bound", *proposal(base, paths, [safe, request]))
+            plan_refused("unsupported_bound", paths, base, [safe, request])
             single = json.loads(run(ofield, "propose", base, *request, *paths, status=2))
             assert single == {"schema": "oil.field.v1", "status": "rejected",
                               "reason": "unsupported_bound", "edits": []}
-            if emulator:
-                with tempfile.TemporaryDirectory(dir=work) as tmp:
-                    before, after = Path(tmp) / "before", Path(tmp) / "after"
-                    raw = other_worker(paths, [safe, request], base, before, after, status=2)
-                    assert json.loads(raw) == single and not any(after.iterdir())
         assert snapshot(paths) == base
     print("Verified atomic refusals for named, grouped and computed range endpoints")
 
 
 def guards():
+    assert b"FILE_INDEX:FUNCTION" in run(driver, "--help")
     p, q = work / "source", work / "tail"
     good = b"record R(a:u8,b:bool);fn make()->R{R(a:3,b:true)}"
     p.write_bytes(good)
@@ -317,10 +383,11 @@ source "$0" "$@"
 
 def capacity():
     paths = [str(i) for i in range(2048)]
-    data = [b"record T(x:u8);"] + [b""] * 2046
-    functions = "".join(f"fn f{i}()->T{{T(x:3)}}" for i in range(128))
+    data = [b"record T(x:u8);private fn f0()->T{T(x:3)}"] + [b""] * 2046
+    functions = "private fn f0()->T{T(x:3)}" + "".join(f"fn f{i}()->T{{T(x:3)}}" for i in range(1, 128))
     data.append(functions.encode() + b"fn main()->unit{}")
-    requests = [(f"f{i}", "T", "x", "3", "255") for i in reversed(range(128))]
+    owners = ["2047:f0"] + [f"f{i}" for i in range(1, 128)]
+    requests = [(owner, "T", "x", "3", "255") for owner in reversed(owners)]
     with tempfile.TemporaryDirectory(dir=work) as tmp:
         for name, src in zip(paths, data):
             (Path(tmp) / name).write_bytes(src)
@@ -328,7 +395,7 @@ def capacity():
         doc = json.loads(run(driver, *args, cwd=tmp))
         assert doc["status"] == "verified" and len(doc["edits"]) == 128
         for i, edit in enumerate(doc["edits"]):
-            assert edit["fileIndex"] == 2047 and edit["function"] == f"f{i}"
+            assert edit["fileIndex"] == 2047 and edit["function"] == owners[i]
             assert edit["candidateByte"] == edit["byte"] + i * 2
         data[-1] = data[-1].replace(b"x:3", b"x:255")
         assert doc["candidateSnapshot"] == digest(paths, data)
@@ -337,6 +404,7 @@ def capacity():
 
 
 multiple()
+private_owners()
 repository_examples()
 unsupported_bounds()
 guards()

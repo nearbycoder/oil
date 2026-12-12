@@ -1,9 +1,38 @@
-// Query a declaration by exact name. Even a model with the same spelling
-// as a function makes an unqualified selection ambiguous.
+// A qualifier has at most four digits and ':' for all 2,048 inputs.
+// Never scan an entire argv string with repeated byte_or calls.
+fn owner_prefix(text: bytes) -> u64 needs { native, stdout } {
+    let skip = fold i in range(5) with offset = 0 {
+        if byte_or(text, i, 0) == 58 { wrap_add(i, 1) } else { offset }
+    };
+    if skip == 0 && digit(byte_or(text, 0, 0)) { reject("usage") };
+    skip
+}
+
+fn owner_index(text: bytes, skip: u64) -> u64 needs { native, stdout } {
+    if skip == 1 || (skip > 2 && byte_or(text, 0, 0) == 48) ||
+        !alpha(byte_or(text, skip, 0)) { reject("usage") };
+    let index = fold i in range(wrap_sub(skip, 1)) with n = 0 {
+        let c = byte_or(text, i, 0);
+        if !digit(c) { reject("usage") };
+        wrap_add(wrap_mul(n, 10), wrap_sub(c, 48))
+    };
+    if index >= cell(15) { reject("usage") };
+    index
+}
+
+// Resolve the owner before checking the record, labels or old literal.
+// Even a model with the same spelling makes a bare name ambiguous.
 fn declaration(name: bytes, kind: u64) -> u64 needs { native, stdout } {
+    let skip = if kind == 0 { owner_prefix(name) } else { 0 };
+    let index = if skip == 0 { 0 } else { owner_index(name, skip) };
+    let width = wrap_sub(len(name), skip);
     let d = fold n in range(cell(8)) with found = 0 {
         let item = decl(n);
-        if is_name(cell(item), name) {
+        let t = cell(item);
+        if (skip == 0 || get(token(t), 4) == index) && size(t) == width &&
+            fold j in range(width) with yes = true {
+                yes && src(wrap_add(start(t), j)) == byte_or(name, wrap_add(skip, j), 0)
+            } {
             if found != 0 { reject("ambiguous_declaration") };
             item
         } else { found }
@@ -11,6 +40,8 @@ fn declaration(name: bytes, kind: u64) -> u64 needs { native, stdout } {
     if d == 0 || get(d, 10) != kind {
         reject(if kind == 0 { "function_not_found" } else { "record_not_found" })
     };
+    // A file qualifier must never authorize an edit in a different file.
+    if skip != 0 && !same_input(get(d, 1), get(d, 3)) { reject("split_function") };
     d
 }
 

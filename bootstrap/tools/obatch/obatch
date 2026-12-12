@@ -18,6 +18,7 @@ trap 'reject driver' ERR
 if [[ $# == 1 && $1 == --help ]]; then
     echo 'obatch snapshot FILE...'
     echo 'obatch propose SNAPSHOT --set FUNCTION RECORD FIELD OLD NEW [--set ...] -- FILE...'
+    echo 'Use FILE_INDEX:FUNCTION to select one input (zero-based, in FILE order).'
     exit 0
 fi
 mode=${1:-}

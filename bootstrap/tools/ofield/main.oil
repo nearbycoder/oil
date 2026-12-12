@@ -32,6 +32,7 @@ fn main() -> unit needs { native, args, fs, stdout } {
     if argc() == 1 && equal(arg(0), "--help") {
         print("ofield snapshot FILE...");
         print("ofield propose SNAPSHOT FUNCTION RECORD FIELD OLD NEW FILE...");
+        print("Use FILE_INDEX:FUNCTION to select one input (zero-based, in FILE order).");
         print("Propose one labeled bool, u8, u16, u32 or u64 literal replacement without writing files.");
         process_exit(0)
     };

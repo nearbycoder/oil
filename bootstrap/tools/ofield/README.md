@@ -40,7 +40,24 @@ Supply the complete, ordered source list. Use stable copies and capture
 the snapshot before checking the original program. As in
 [orepair](../orepair/), the snapshot is the lowercase SHA-256 digest of
 the concatenated `path NUL contents NUL` pairs. It includes the exact path
-spellings. Each invocation reads each supplied path once.
+spellings. Each invocation reads each supplied path once. Use distinct
+regular files. Repeating an input, even through a symlink or hard link,
+gives `duplicate_file`.
+
+Use a bare `FUNCTION` for a unique name, including a unique private helper.
+If two inputs declare `private fn make`, a bare `make` gives
+`ambiguous_declaration` even when only one body contains the requested
+label or `OLD`. Use `FILE_INDEX:FUNCTION` to choose one declaration.
+For example, with `types.oil left.oil right.oil` in that order, `1:make`
+selects the definition in `left.oil` and `2:make` selects the one in
+`right.oil`. The JSON `function` echoes the complete selector.
+
+Indices start at zero and count empty inputs. Use decimal digits without
+leading zeros. An index outside the supplied list gives `usage`. A missing
+function in the selected file gives `function_not_found` with no fallback.
+A qualified function must fit entirely in that file (`split_function`).
+Shared functions spanning files still accept a unique bare name.
+Record and field names stay unqualified.
 
 * The function and record names must each select one declaration. The
   named field must have exactly one explicit label for that record in
@@ -100,4 +117,5 @@ including 524,288 tokens. Synthetic separators are excluded from digests.
 Run [verify.sh](verify.sh) with Python 3. On Linux set `QEMU_AARCH64`
 or `QEMU_X86_64` to the other target's user-mode emulator to verify both
 seeds. The tests independently compute digests, apply edits to temporary
-copies, recheck, build and execute the candidates, and exercise refusals.
+copies, recheck, build and execute the candidates, and exercise refusals
+for ambiguous owners, malformed indices and aliased inputs.
