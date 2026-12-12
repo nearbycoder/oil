@@ -22,6 +22,7 @@ seed=../../seeds/oil-linux-x64
 "$build/oil-macos" hello.oil -o "$build/hello"
 "$build/oil-macos" mirror.oil -o "$build/mirror"
 "$build/oil-macos" stream.oil -o "$build/stream"
+"$build/oil-macos" packed-stream.oil -o "$build/packed-stream"
 "$build/oil-macos" check --json counts.oil wc.oil
 "$build/oil-macos" build counts.oil wc.oil -o "$build/wc"
 ```
@@ -43,7 +44,8 @@ on failure. Success returns 0 and errors return 2.
 
 [Hello](hello.oil) writes text and unsigned integers. [Mirror](mirror.oil)
 copies up to 4,096 bytes from stdin, including NULs. [Stream](stream.oil) copies binary input until EOF in
-bounded pages. The two-file [word counter](wc.oil) uses [a separate
+bounded pages. [Packed stream](packed-stream.oil) transfers binary data
+directly between the OS and a packed 64 KiB buffer. The two-file [word counter](wc.oil) uses [a separate
 module](counts.oil) to count lines, ASCII-delimited words and bytes
 across page boundaries. Supply source files in declaration order.
 
@@ -60,6 +62,8 @@ conditionals share the bootstrap language rules.
 | `read_byte` with EOF sentinel 256 | `native, stdin` |
 | `argc`, `arg` excluding the executable name | `args` |
 | `bytes_from_cells`, `bytes_remaining` | `native` |
+| `packed_read` with short reads and EOF | `native, stdin` |
+| `packed_write` with interrupted and short writes retried | `native, stdout` |
 | `packed_get`, `packed_word`, `packed_set`, `packed_copy` | `native` |
 | `cell`, `put_cell` with indices 0 through 4,194,303 | `native` |
 | `process_exit` with the low eight bits of the status | `native` |

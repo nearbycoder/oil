@@ -183,6 +183,14 @@ def verify(tmp, arch, runner):
                  "packed_word(33554425)", "packed_copy(0,33554432,1)",
                  "packed_copy(18446744073709551615,0,2)", "packed_copy(0,0,18446744073709551615)"]:
         cases.append((f"fn main()->unit needs{{native}}{{let v={call};}}".encode(), 2))
+    for call, status in [("packed_read(0,0)", 22), ("packed_read(33554431,2)", 22),
+                         ("packed_read(18446744073709551615,8)", 22),
+                         ("packed_write(33554432,0)", 0), ("packed_write(33554432,1)", 22),
+                         ("packed_write(0,18446744073709551615)", 22)]:
+        cases.append((f'fn main()->unit needs{{native,stdin,stdout}}{{match {call}'
+                      '{ok(n){process_exit(n)}err(e){process_exit(e)}}}'.encode(), status))
+    for data in (b"", bytes(range(256)) * 257 + b"\0"):
+        cases.append((Path("packed-stream.oil").read_bytes(), 0, (), data, data))
     # Fill the snapshot arena exactly, then attempt one additional terminator.
     for tail, status in [(b'process_exit(bytes_remaining())', 0),
                          (b'let v=bytes_from_cells(0,0);', 2)]:
@@ -273,6 +281,8 @@ def verify(tmp, arch, runner):
         b'fn main()->unit needs{stdout}{print("',
         b'fn main()->unit needs{stdout}{print("\\x00")}',
         b'fn main()->unit needs{stdout}{print("\0")}',
+        b'fn main()->unit needs{native}{let n=packed_read(0,2);}',
+        b'fn main()->unit needs{native}{let n=packed_write(0,2);}',
         b'fn main()->unit needs{native}{let n=write_cells(0,2);}',
         b'fn main()->unit needs{stdout}{let n=write_cells(0,2);}',
         b'fn main()->unit needs{native}{let n=read_cells(0,8);}',

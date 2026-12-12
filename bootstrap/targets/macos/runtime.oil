@@ -129,11 +129,27 @@ fn darwin_packed() -> unit needs { native, args, stdout } {
     jump(cell(44), false)
 }
 
+// Direct I/O into packed ranges. The source and remaining length live
+// in x9 and x10. Preserve the original length in x11 for ok(count).
+// A zero-progress write returns err(EIO). Invalid spans return err(EINVAL).
+fn darwin_packed_io() -> unit needs { native, args, stdout } {
+    let reader = builtin_type("packed_read", 11, 5, 3, pc());
+    code("e00b40f9e10340f90340a0d2630001eb830200541f0003eb48020054");
+    code("0903008bea0301aaeb0301aaca0100b4000080d2e10309aae2030aaa700080d2011000d4");
+    code("c30000541f1000f120ffff540000008b00040091c0035fd600f87fd3c0035fd6a00580d2c0035fd6");
+    let writer = builtin_type("packed_write", 11, 5, 5, pc());
+    code("e00b40f9e10340f90340a0d2630001eb430300541f0003eb08030054");
+    code("0903008bea0301aaeb0301aa0a0200b4200080d2e10309aae2030aaa900080d2011000d4");
+    code("c30000541f1000f120ffff540000008b00040091c0035fd6c00000b42901008b4a0100eb41feff54");
+    code("60f97fd3c0035fd6600180d2c0035fd6a00580d2c0035fd6")
+}
+
 fn darwin_runtime() -> unit needs { native, args, stdout } {
     darwin_entry();
     darwin_write();
     darwin_cells();
     darwin_packed();
+    darwin_packed_io();
     darwin_snapshots();
     darwin_read_byte();
     darwin_read_cells();

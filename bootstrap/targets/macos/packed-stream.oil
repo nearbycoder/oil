@@ -1,0 +1,19 @@
+// Direct binary streaming. The stop flag at cell zero stays outside
+// the packed buffer, which begins eight bytes into the workspace.
+fn transferred(value: result) -> u64 needs { native } {
+    match value {
+        ok(n) { n }
+        err(code) { process_exit(2); 0 }
+    }
+}
+
+fn main() -> unit needs { native, stdin, stdout } {
+    while cell(0) == 0 {
+        let read = transferred(packed_read(8, 65536));
+        if read == 0 {
+            let done = put_cell(0, 1);
+        } else {
+            if transferred(packed_write(8, read)) != read { process_exit(2) }
+        }
+    }
+}
