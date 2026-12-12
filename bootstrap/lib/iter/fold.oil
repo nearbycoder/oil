@@ -1,0 +1,96 @@
+// A fused left fold. Only the input is byte-sized. Transformed values,
+// the seed and every intermediate accumulator keep all 64 bits.
+fn iter_filter_map_fold(
+    borrow data: slice,
+    initial: u64,
+    keep: fn(u64) -> bool,
+    transform: fn(u64) -> u64,
+    step: fn(u64, u64) -> u64
+) -> result needs { native } {
+    if !slice_valid(data) {
+        err(22)
+    } else {
+        fold i in range(slice_len(data)) with state = ok(initial) {
+            let acc = try state;
+            let byte = try slice_get(data, i);
+            if keep(byte) {
+                ok(step(acc, transform(byte)))
+            } else {
+                state
+            }
+        }
+    }
+}
+
+fn _iter_keep_all(byte: u64) -> bool {
+    true
+}
+
+fn _iter_identity(byte: u64) -> u64 {
+    byte
+}
+
+fn _iter_one(byte: u64) -> u64 {
+    1
+}
+
+fn _iter_add(a: u64, b: u64) -> u64 {
+    wrap_add(a, b)
+}
+
+fn iter_fold(
+    borrow data: slice,
+    initial: u64,
+    step: fn(u64, u64) -> u64
+) -> result needs { native } {
+    iter_filter_map_fold(data, initial, _iter_keep_all, _iter_identity, step)
+}
+
+fn iter_count(borrow data: slice, test: fn(u64) -> bool) -> result needs { native } {
+    iter_filter_map_fold(data, 0, test, _iter_one, _iter_add)
+}
+
+// Check the complete output before writing. The callbacks are pure so we
+// can recompute each accepted byte without reserving a second buffer.
+fn _iter_check_bytes(
+    borrow data: slice,
+    keep: fn(u64) -> bool,
+    transform: fn(u64) -> u64
+) -> result needs { native } {
+    if !slice_valid(data) {
+        err(22)
+    } else {
+        fold i in range(slice_len(data)) with state = ok(slice_len(data)) {
+            let length = try state;
+            let byte = try slice_get(data, i);
+            if keep(byte) && transform(byte) > 255 {
+                err(34)
+            } else {
+                ok(length)
+            }
+        }
+    }
+}
+
+fn iter_filter_map_in_place(
+    data: slice,
+    keep: fn(u64) -> bool,
+    transform: fn(u64) -> u64
+) -> result needs { native } {
+    let length = try _iter_check_bytes(data, keep, transform);
+    fold i in range(length) with state = ok(0) {
+        let next = try state;
+        let byte = try slice_get(data, i);
+        if keep(byte) {
+            // next <= i, so writing cannot overwrite an unread byte.
+            let written = try slice_put(data, next, transform(byte));
+            ok(wrap_add(next, 1))
+        } else {
+            state
+        }
+    }
+}
+
+fn iter_map_in_place(data: slice, transform: fn(u64) -> u64) -> result needs { native } {
+    iter_filter_map_in_place(data, _iter_keep_all, transform)
+}

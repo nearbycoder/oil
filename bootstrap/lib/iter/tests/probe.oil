@@ -1,0 +1,101 @@
+// One line per length-prefixed binary input from verify.py.
+const SEED: u64 = 18446744073709551615;
+
+fn even(byte: u64) -> bool {
+    byte % 2 == 0
+}
+
+fn widen(byte: u64) -> u64 {
+    byte | 9223372036854775808
+}
+
+fn flip(byte: u64) -> u64 {
+    byte ^ 255
+}
+
+fn mix(acc: u64, n: u64) -> u64 {
+    wrap_add(wrap_mul(acc, 257), n)
+}
+
+fn field(input: option<u64>) -> unit needs { stdout } {
+    match input {
+        some(n) {
+            write(n)
+        }
+        none {
+            write("-")
+        }
+    };
+    write(" ")
+}
+
+fn probe(data: slice) -> result needs { native, stdout } {
+    let search = try iter_find(data, even);
+    match search {
+        IterSearch.End(n) {
+            if n != slice_len(data) {
+                process_exit(2)
+            }
+        }
+        IterSearch.Found(hit) {}
+    };
+    let any = try iter_any(data, even);
+    let all = try iter_all(data, even);
+    let kind = try iter_classify(data, even, IterCases("empty", "all", "none", "mixed"));
+    let count = try iter_count(data, even);
+    let hash = try iter_fold(data, SEED, mix);
+    let filtered = try iter_filter_map_fold(data, SEED, even, widen, mix);
+    let kept = try iter_filter_map_in_place(data, even, flip);
+    let compacted = try iter_fold(data, SEED, mix);
+    let mapped = try iter_map_in_place(data, flip);
+    let final = try iter_fold(data, SEED, mix);
+    field(iter_index(search));
+    field(iter_value(search));
+    write(if any {
+        "1 "
+    } else {
+        "0 "
+    });
+    write(if all {
+        "1 "
+    } else {
+        "0 "
+    });
+    write(kind);
+    write(" ");
+    field(some(count));
+    field(some(hash));
+    field(some(filtered));
+    field(some(kept));
+    field(some(compacted));
+    field(some(mapped));
+    print(final);
+    ok(0)
+}
+
+fn main() -> unit needs { native, stdin, stdout } {
+    while true {
+        let lo = read_byte();
+        if lo == 256 {
+            break
+        };
+        let hi = read_byte();
+        if hi == 256 {
+            process_exit(2)
+        };
+        let n = (lo & 255) + (hi & 255) * 256;
+        for i in range(n) {
+            let byte = read_byte();
+            if byte == 256 {
+                process_exit(2)
+            };
+            let stored = packed_set(i + 17, byte);
+        };
+        match probe(packed_slice(17, n)) {
+            ok(done) {}
+            err(code) {
+                let failed = fault("probe failed", code);
+            }
+        }
+    }
+}

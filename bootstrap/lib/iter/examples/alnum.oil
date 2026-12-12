@@ -1,0 +1,28 @@
+// Keep lowercase ASCII letters and digits, folding uppercase to lowercase.
+// An input chunk with no retained bytes does not end the stream.
+fn copy_chunk() -> result needs { native, stdin, stdout } {
+    let count = try packed_read(0, 4096);
+    let chunk = packed_slice(0, count);
+    let kept = try iter_filter_map_in_place(chunk, ascii_is_alnum, ascii_to_lower);
+    if kept == 0 {
+        ok(count)
+    } else {
+        let written = try packed_write(0, kept);
+        ok(count)
+    }
+}
+
+fn main() -> unit needs { native, stdin, stdout } {
+    while true {
+        match copy_chunk() {
+            ok(count) {
+                if count == 0 {
+                    break
+                }
+            }
+            err(code) {
+                let failed = fault("filter error", code);
+            }
+        }
+    }
+}

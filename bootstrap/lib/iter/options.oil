@@ -1,0 +1,155 @@
+// Keep the three outcomes distinct, even when a false flag is a valid answer.
+fn iter_select<T>(flag: option<bool>, yes: T, no: T, missing: T) -> T {
+    match flag {
+        some(b) {
+            if b {
+                yes
+            } else {
+                no
+            }
+        }
+        none {
+            missing
+        }
+    }
+}
+
+// Options and callbacks have concrete payloads. The caller chooses the
+// error type for validation, including distinct missing and rejected errors.
+fn iter_map_u64(input: option<u64>, transform: fn(u64) -> u64) -> option<u64> {
+    match input {
+        some(n) {
+            some(transform(n))
+        }
+        none {
+            none
+        }
+    }
+}
+
+fn iter_filter_u64(input: option<u64>, keep: fn(u64) -> bool) -> option<u64> {
+    match input {
+        some(n) {
+            if keep(n) {
+                input
+            } else {
+                none
+            }
+        }
+        none {
+            none
+        }
+    }
+}
+
+fn iter_validate_u64<E>(
+    input: option<u64>,
+    accept: fn(u64) -> bool,
+    missing: E,
+    rejected: E
+) -> result<u64, E> {
+    match input {
+        some(n) {
+            if accept(n) {
+                ok(n)
+            } else {
+                err(rejected)
+            }
+        }
+        none {
+            err(missing)
+        }
+    }
+}
+
+fn iter_map_bool(input: option<bool>, transform: fn(bool) -> bool) -> option<bool> {
+    match input {
+        some(b) {
+            some(transform(b))
+        }
+        none {
+            none
+        }
+    }
+}
+
+fn iter_filter_bool(input: option<bool>, keep: fn(bool) -> bool) -> option<bool> {
+    match input {
+        some(b) {
+            if keep(b) {
+                input
+            } else {
+                none
+            }
+        }
+        none {
+            none
+        }
+    }
+}
+
+fn iter_validate_bool<E>(
+    input: option<bool>,
+    accept: fn(bool) -> bool,
+    missing: E,
+    rejected: E
+) -> result<bool, E> {
+    match input {
+        some(b) {
+            if accept(b) {
+                ok(b)
+            } else {
+                err(rejected)
+            }
+        }
+        none {
+            err(missing)
+        }
+    }
+}
+
+fn iter_map_bytes(input: option<bytes>, transform: fn(bytes) -> bytes) -> option<bytes> {
+    match input {
+        some(text) {
+            some(transform(text))
+        }
+        none {
+            none
+        }
+    }
+}
+
+fn iter_filter_bytes(input: option<bytes>, keep: fn(bytes) -> bool) -> option<bytes> {
+    match input {
+        some(text) {
+            if keep(text) {
+                input
+            } else {
+                none
+            }
+        }
+        none {
+            none
+        }
+    }
+}
+
+fn iter_validate_bytes<E>(
+    input: option<bytes>,
+    accept: fn(bytes) -> bool,
+    missing: E,
+    rejected: E
+) -> result<bytes, E> {
+    match input {
+        some(text) {
+            if accept(text) {
+                ok(text)
+            } else {
+                err(rejected)
+            }
+        }
+        none {
+            err(missing)
+        }
+    }
+}

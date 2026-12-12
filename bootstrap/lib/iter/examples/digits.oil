@@ -1,0 +1,66 @@
+// Inspect one short label. An empty argument is a valid empty label.
+fn short_label(text: bytes) -> bool {
+    len(text) <= 256
+}
+
+fn add_digit(total: u64, digit: u64) -> u64 {
+    // At most 256 decimal digits.
+    wrap_add(total, digit)
+}
+
+fn inspect(borrow label: slice) -> result needs { native, stdout } {
+    let cases = IterCases("empty", "digits only", "no digits", "mixed");
+    let kind = try iter_classify(label, ascii_is_digit, cases);
+    let first = try iter_find(label, ascii_is_digit);
+    let total = try iter_filter_map_fold(label, 0, ascii_is_digit, ascii_hex_value, add_digit);
+    print(kind);
+    match iter_map_u64(iter_value(first), ascii_hex_value) {
+        some(digit) {
+            write("first digit ");
+            print(digit)
+        }
+        none {
+            print("no first digit")
+        }
+    };
+    ok(total)
+}
+
+fn analyze(text: bytes) -> result needs { native, stdout } {
+    let label = packed_slice(0, len(text));
+    let loaded = try fold i in range(len(text)) with state = ok(0) {
+        let previous = try state;
+        slice_put(label, i, byte_or(text, i, 0))
+    };
+    inspect(label)
+}
+
+fn main() -> unit needs { args, native, stderr, stdout } {
+    let input: option<bytes> = if argc() == 1 {
+        some(arg(0))
+    } else {
+        none
+    };
+    match iter_validate_bytes(
+        input,
+        short_label,
+        "usage: digits LABEL\n",
+        "label exceeds 256 bytes\n"
+    ) {
+        err(message) {
+            let reported = write_error(message);
+            process_exit(2)
+        }
+        ok(text) {
+            match analyze(text) {
+                ok(total) {
+                    write("digit sum ");
+                    print(total)
+                }
+                err(code) {
+                    let failed = fault("slice error", code);
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,152 @@
+record IterHit(index: u64, value: u8);
+enum IterSearch {
+    Found(IterHit), End(u64)
+}
+
+record IterCases<T>(empty: T, all_match: T, no_match: T, mixed: T);
+
+// End carries the next unread index. Never access another byte or invoke
+// the predicate after a decisive result, even within this block.
+fn _iter_block(
+    borrow data: slice,
+    start: u64,
+    count: u64,
+    test: fn(u64) -> bool,
+    want: bool
+) -> result<IterSearch, u64> needs { native } {
+    fold i in range(count) with state = ok(IterSearch.End(start)) {
+        let search = try state;
+        match search {
+            IterSearch.Found(hit) {
+                state
+            }
+            IterSearch.End(index) {
+                let byte = try slice_get(data, index);
+                if test(byte) == want {
+                    ok(IterSearch.Found(IterHit(index, byte & 255)))
+                } else {
+                    ok(IterSearch.End(wrap_add(index, 1)))
+                }
+            }
+        }
+    }
+}
+
+// Folds have fixed trip counts. Growing the blocks 1, 2, 4, ... limits
+// the outer fold to one step per significant bit in the length.
+fn _iter_search(
+    borrow data: slice,
+    test: fn(u64) -> bool,
+    want: bool
+) -> result<IterSearch, u64> needs { native } {
+    if !slice_valid(data) {
+        err(22)
+    } else {
+        let length = slice_len(data);
+        let rounds = wrap_sub(64, leading_zeros(length));
+        fold round in range(rounds) with state = ok(IterSearch.End(0)) {
+            let search = try state;
+            match search {
+                IterSearch.Found(hit) {
+                    state
+                }
+                IterSearch.End(start) {
+                    let size = wrap_add(start, 1);
+                    let left = wrap_sub(length, start);
+                    let count = if size < left {
+                        size
+                    } else {
+                        left
+                    };
+                    _iter_block(data, start, count, test, want)
+                }
+            }
+        }
+    }
+}
+
+fn iter_find(
+    borrow data: slice,
+    test: fn(u64) -> bool
+) -> result<IterSearch, u64> needs { native } {
+    _iter_search(data, test, true)
+}
+
+fn iter_index(search: IterSearch) -> option<u64> {
+    match search {
+        IterSearch.Found(hit) {
+            some(hit.index)
+        }
+        IterSearch.End(length) {
+            none
+        }
+    }
+}
+
+fn iter_value(search: IterSearch) -> option<u64> {
+    match search {
+        IterSearch.Found(hit) {
+            some(hit.value)
+        }
+        IterSearch.End(length) {
+            none
+        }
+    }
+}
+
+fn iter_any(borrow data: slice, test: fn(u64) -> bool) -> result<bool, u64> needs { native } {
+    let search = try iter_find(data, test);
+    match search {
+        IterSearch.Found(hit) {
+            ok(true)
+        }
+        IterSearch.End(length) {
+            ok(false)
+        }
+    }
+}
+
+fn iter_all(borrow data: slice, test: fn(u64) -> bool) -> result<bool, u64> needs { native } {
+    let search = try _iter_search(data, test, false);
+    match search {
+        IterSearch.Found(hit) {
+            ok(false)
+        }
+        IterSearch.End(length) {
+            ok(true)
+        }
+    }
+}
+
+// Test the first byte once, then look only for a different answer.
+fn iter_classify<T>(
+    borrow data: slice,
+    test: fn(u64) -> bool,
+    cases: IterCases<T>
+) -> result<T, u64> needs { native } {
+    if !slice_valid(data) {
+        err(22)
+    } else {
+        let length = slice_len(data);
+        if length == 0 {
+            ok(cases.empty)
+        } else {
+            let first = try slice_get(data, 0);
+            let matches = test(first);
+            let rest = subslice(data, 1, wrap_sub(length, 1));
+            let search = try _iter_search(rest, test, !matches);
+            match search {
+                IterSearch.Found(hit) {
+                    ok(cases.mixed)
+                }
+                IterSearch.End(n) {
+                    if matches {
+                        ok(cases.all_match)
+                    } else {
+                        ok(cases.no_match)
+                    }
+                }
+            }
+        }
+    }
+}

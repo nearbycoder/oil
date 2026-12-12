@@ -1,0 +1,276 @@
+const MAX_WORD: u64 = 18446744073709551615;
+const HIGH_BIT: u64 = 9223372036854775808;
+
+fn check(pass: bool, name: bytes) -> unit needs { native } {
+    if !pass {
+        let failed = fault(name, 1);
+    }
+}
+
+fn number(status: result) -> u64 needs { native } {
+    match status {
+        ok(n) {
+            n
+        }
+        err(code) {
+            fault("unexpected error", code)
+        }
+    }
+}
+
+fn flag(status: result<bool, u64>) -> bool needs { native } {
+    match status {
+        ok(b) {
+            b
+        }
+        err(code) {
+            let failed = fault("unexpected error", code);
+            false
+        }
+    }
+}
+
+fn failed_with<T>(status: result<T, u64>, expected: u64) -> bool {
+    match status {
+        ok(item) {
+            false
+        }
+        err(code) {
+            code == expected
+        }
+    }
+}
+
+// A pure callback cannot log invocations. The runner times out if any
+// forbidden call is made, even if its return value would be discarded.
+fn forbidden(n: u64) -> u64 {
+    while true {};
+    n
+}
+
+fn forbidden_test(n: u64) -> bool {
+    forbidden(n) == 0
+}
+
+fn never_bool(b: bool) -> bool {
+    forbidden(0) == 0
+}
+
+fn never_text(s: bytes) -> bytes {
+    let n = forbidden(0);
+    s
+}
+
+fn invert(b: bool) -> bool {
+    !b
+}
+
+fn empty(s: bytes) -> bool {
+    len(s) == 0
+}
+
+fn clear(s: bytes) -> bytes {
+    ""
+}
+
+fn zero(n: u64) -> bool {
+    n == 0
+}
+
+fn full(n: u64) -> bool {
+    n == MAX_WORD
+}
+
+fn increment(n: u64) -> u64 {
+    wrap_add(n, 1)
+}
+
+fn options() -> unit needs { native } {
+    let wrapped = iter_map_u64(iter_filter_u64(some(MAX_WORD), full), increment);
+    check(number(iter_validate_u64(wrapped, zero, 1, 2)) == 0, "present zero");
+    check(number(iter_validate_u64(some(MAX_WORD), full, 0, 1)) == MAX_WORD, "all bits");
+    check(
+        failed_with(iter_validate_u64(some(0), full, MAX_WORD, HIGH_BIT), HIGH_BIT),
+        "rejected"
+    );
+    let lost = iter_map_u64(iter_filter_u64(some(0), full), forbidden);
+    check(
+        failed_with(iter_validate_u64(lost, forbidden_test, MAX_WORD, 0), MAX_WORD),
+        "missing"
+    );
+    let absent = iter_filter_u64(none, forbidden_test);
+    check(failed_with(iter_validate_u64(absent, zero, 0, 1), 0), "zero error");
+
+    let off = iter_filter_bool(iter_map_bool(some(true), invert), invert);
+    check(!flag(iter_validate_bool(off, invert, 1, 2)), "present false");
+    check(iter_select(off, 0, HIGH_BIT, 1) == HIGH_BIT, "select false");
+    check(iter_select(some(true), true, false, false), "select true");
+    let unknown = iter_filter_bool(iter_map_bool(none, never_bool), never_bool);
+    check(equal(iter_select(unknown, "on", "off", "?"), "?"), "select absent");
+    let a = packed_slice(0, 1);
+    let b = packed_slice(1, 2);
+    check(slice_len(iter_select(off, a, b, a)) == 2, "selected slice");
+    match iter_validate_bool(some(true), invert, a, b) {
+        ok(value) {
+            check(false, "accepted true")
+        }
+        err(view) {
+            check(slice_len(view) == 2, "slice error")
+        }
+    };
+
+    let blank = iter_filter_bytes(iter_map_bytes(some("abc"), clear), empty);
+    match iter_validate_bytes(blank, empty, true, false) {
+        ok(text) {
+            check(len(text) == 0, "present empty string")
+        }
+        err(reason) {
+            check(false, "lost empty string")
+        }
+    };
+    let filtered = iter_filter_bytes(some("x"), empty);
+    let missing = iter_map_bytes(filtered, never_text);
+    check(failed_with(iter_validate_bytes(missing, empty, 0, 1), 0), "absent text")
+}
+
+fn guarded_zero(n: u64) -> bool {
+    if n == 255 {
+        forbidden_test(n)
+    } else {
+        zero(n)
+    }
+}
+
+fn guarded_nonzero(n: u64) -> bool {
+    !guarded_zero(n)
+}
+
+fn below_limit(n: u64) -> bool {
+    n < 255
+}
+
+fn guarded_increment(n: u64) -> u64 {
+    if n == 255 {
+        forbidden(n)
+    } else {
+        increment(n)
+    }
+}
+
+fn too_wide(n: u64) -> u64 {
+    if n == 0 {
+        MAX_WORD
+    } else {
+        guarded_increment(n)
+    }
+}
+
+fn last(acc: u64, n: u64) -> u64 {
+    n
+}
+
+fn wide(n: u64) -> u64 {
+    if n == 0 {
+        HIGH_BIT
+    } else {
+        MAX_WORD
+    }
+}
+
+fn boundaries(view: slice) -> unit needs { native } {
+    let labels = IterCases(0, 1, 2, MAX_WORD);
+    let end = subslice(view, slice_len(view), 0);
+    check(!flag(iter_any(end, forbidden_test)), "empty any");
+    check(flag(iter_all(end, forbidden_test)), "empty all");
+    check(number(iter_classify(end, forbidden_test, labels)) == 0, "empty class");
+    check(number(iter_fold(end, MAX_WORD, last)) == MAX_WORD, "empty fold");
+    check(number(iter_map_in_place(end, forbidden)) == 0, "empty write");
+    let invalid = subslice(view, MAX_WORD, 1);
+    match iter_find(invalid, forbidden_test) {
+        ok(search) {
+            check(false, "invalid search")
+        }
+        err(code) {
+            check(code == 22, "invalid descriptor")
+        }
+    };
+    check(failed_with(iter_any(invalid, forbidden_test), 22), "invalid any");
+    check(failed_with(iter_all(invalid, forbidden_test), 22), "invalid all");
+    check(failed_with(iter_classify(invalid, forbidden_test, labels), 22), "invalid class");
+    check(failed_with(iter_count(invalid, forbidden_test), 22), "invalid count");
+    check(failed_with(iter_fold(invalid, 0, last), 22), "invalid fold");
+    check(failed_with(iter_map_in_place(invalid, forbidden), 22), "invalid write")
+}
+
+fn slices() -> unit needs { native } {
+    let page = packed_slice(33554427, 5);
+    let left = number(slice_put(page, 0, 99));
+    let a = number(slice_put(page, 1, 1));
+    let b = number(slice_put(page, 2, 0));
+    let c = number(slice_put(page, 3, 255));
+    let right = number(slice_put(page, 4, 88));
+    let data = subslice(page, 1, 3);
+    boundaries(page);
+    if slice_valid(data) {
+        borrow view = data;
+        check(flag(iter_any(view, guarded_zero)), "any must stop");
+        check(!flag(iter_all(view, guarded_nonzero)), "all must stop");
+        let cases = IterCases(false, false, false, true);
+        check(flag(iter_classify(view, guarded_zero, cases)), "mixed must stop");
+        let labels = IterCases(0, 1, 2, MAX_WORD);
+        check(number(iter_classify(view, zero, labels)) == MAX_WORD, "wide class");
+        let spare = packed_slice(0, 1);
+        let output = packed_slice(8, 2);
+        match iter_classify(view, zero, IterCases(spare, spare, spare, output)) {
+            ok(out) {
+                let stored = number(slice_put(out, 1, 42));
+                check(number(slice_get(output, 1)) == 42, "independent output view")
+            }
+            err(code) {
+                check(false, "slice class failed")
+            }
+        };
+        match iter_find(view, guarded_zero) {
+            ok(search) {
+                check(
+                    number(iter_validate_u64(iter_value(search), zero, 1, 2)) == 0,
+                    "zero byte"
+                );
+                check(
+                    number(iter_validate_u64(iter_index(search), below_limit, 3, 4)) == 1,
+                    "index"
+                )
+            }
+            err(code) {
+                check(false, "search failed")
+            }
+        };
+        let filtered = iter_filter_map_fold(
+            view,
+            MAX_WORD,
+            below_limit,
+            guarded_increment,
+            last
+        );
+        check(number(filtered) == 1, "skip rejected transform");
+        check(
+            number(iter_filter_map_fold(view, 0, zero, wide, last)) == HIGH_BIT,
+            "wide transform"
+        )
+    };
+    check(failed_with(iter_map_in_place(data, too_wide), 34), "reject wide byte");
+    check(failed_with(iter_map_in_place(data, increment), 34), "reject 256");
+    check(
+        number(slice_get(data, 0)) == 1 && number(slice_get(data, 1)) == 0,
+        "no partial write"
+    );
+    check(number(iter_filter_map_in_place(data, below_limit, guarded_increment)) == 2, "kept");
+    check(number(slice_get(data, 0)) == 2 && number(slice_get(data, 1)) == 1, "mapped");
+    check(number(slice_get(data, 2)) == 255, "unchanged suffix");
+    check(number(slice_get(page, 0)) == 99 && number(slice_get(page, 4)) == 88, "neighbors")
+}
+
+fn main() -> unit needs { native } {
+    options();
+    slices()
+}
