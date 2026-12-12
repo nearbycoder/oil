@@ -28,6 +28,7 @@ for study in compiler applications commands; do
     cp "bench/updates/$study.json" "$dir/updates-$study.json"
 done
 cp bench/updates/command-followup.json "$dir/"
+cp bench/updates/commands-8d822e8.json "$dir/"
 cp bench/agent/changes/linux-x64.json "$dir/check-sessions.json"
 cp bench/agent/compiler-cost/raw.json "$dir/compiler-cost.json"
 cp bench/agent/compiler-cost/batch.json "$dir/compiler-batch.json"

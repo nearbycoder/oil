@@ -160,15 +160,21 @@ if (editor.defaultValue === samples[0][2]) {
   editor.value = editor.defaultValue;
   run("eval", true);
 } else load();
-import { metrics, laboratory, chartCsv, chartControls, pipeRounds } from "./charts.mjs";
+import { metrics, laboratory, chartCsv, chartControls, pipeRounds, commandSuite } from "./charts.mjs";
 import { suites, requestedStudy } from "./studies.mjs";
 import { onDemand } from "./requests.mjs";
 
 function benchmarks() {
   let study,
     current = 0;
-  const selectStudy = onDemand((index) => loadData(suites[index].file), {
+  // The first choice has fully rendered wall-time graphs. Keep it in
+  // the same request queue so returning to it cancels pending lab updates.
+  const matched = -1;
+  const selectStudy = onDemand((index) => index === matched ? null : loadData(suites[index].file), {
     pending(index) {
+      $("command-study").hidden = index !== matched;
+      $("study-lab").hidden = $("metric").hidden = index === matched;
+      if (index === matched) return;
       $("chart").setAttribute("aria-busy", "true");
       $("retry-study").hidden = true;
       if (index !== current)
@@ -180,6 +186,7 @@ function benchmarks() {
           ".";
     },
     display(index, data) {
+      if (index === matched) return;
       const piped = data.environment.suite === "streams";
       const counts = piped ? pipeRounds(data) : "";
       const available = chartControls(data.results, filter, losses);
@@ -194,7 +201,7 @@ function benchmarks() {
         button.setAttribute("aria-pressed", name === filter);
       }
       document.querySelector(".families").classList.toggle("extended", available.tools.size > 5);
-      document.querySelector(".legend .keys .blood").hidden = !available.blood;
+      document.querySelector("#study-lab .legend .keys .blood").hidden = !available.blood;
       $("losses").hidden = !available.blood;
       for (const button of comparisons)
         button.setAttribute("aria-pressed", losses === button.dataset.behind);
@@ -215,7 +222,7 @@ function benchmarks() {
       for (const button of controls) button.disabled = false;
     },
     failed(index) {
-      suitePicker.restore(current);
+      suitePicker.restore(current + 1);
       $("chart").setAttribute("aria-busy", "false");
       $("scope").textContent =
         "Couldn’t load " +
@@ -225,16 +232,23 @@ function benchmarks() {
         ".";
       $("retry-study").hidden = false;
       $("retry-study").onclick = () => {
-        suitePicker.restore(index);
+        suitePicker.restore(index + 1);
         selectStudy(index);
       };
     },
   });
   const suitePicker = picker(
     $("suite"),
-    suites.map(({ label }) => label),
-    selectStudy,
+    [commandSuite, ...suites.map(({ label }) => label)],
+    index => selectStudy(index - 1),
   );
+  const featured = document.querySelector('.highlights a[href="#benchmarks"]');
+  if (featured) featured.onclick = () => {
+    suitePicker.restore(0);
+    selectStudy(matched);
+    $("latest-run").click();
+    $("latest-peers").click();
+  };
   let filter = "all";
   const filters = document.querySelectorAll("[data-tool]");
   for (const button of filters)
@@ -305,8 +319,10 @@ function benchmarks() {
   };
   for (const button of controls) button.disabled = true;
   const initial = requestedStudy(location.search);
-  if (initial) suitePicker.restore(initial);
-  selectStudy(initial);
+  if (new URLSearchParams(location.search).get("suite") === suites[initial].id) {
+    suitePicker.restore(initial + 1);
+    selectStudy(initial);
+  }
 }
 benchmarks();
 import { compiler } from "./charts.mjs";
@@ -332,7 +348,8 @@ function switchPanels(ids) {
     });
   });
 }
-switchPanels(["followup-run", "original-run"]);
+switchPanels(["latest-run", "followup-run", "original-run"]);
+switchPanels(["latest-peers", "latest-changes"]);
 switchPanels(["followup-changes", "followup-peers"]);
 switchPanels(["command-peers", "command-changes"]);
 switchPanels(["reuse-study", "process-study"]);

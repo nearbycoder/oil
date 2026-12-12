@@ -602,6 +602,62 @@ assert.equal(suites[requestedStudy("?suite=pure-generics-2")].file, "./freestand
 assert.equal(suites[requestedStudy("?suite=pure-recovery-1")].file, "./freestanding-recovery-1.json");
 const latestPipes = read("bench/results/streams.json");
 const latestPure = read("bench/results/freestanding.json");
+const matchedReport = read("bench/updates/commands-8d822e8.json");
+const matched = commandBuilds(matchedReport, projects, followup, latestPure);
+const peerRows = comparisonRows(matched.peers, 5);
+const versionRows = comparisonRows(matched.changes, 5);
+assert.equal(matched.ahead, 5);
+assert.equal(matched.peers.split('class="comparison ahead"').length - 1, 10);
+assert.equal(matched.changes.split('class="comparison uncertain"').length - 1, 5);
+for (const [i, name] of ["ofd", "ogrep", "oawk", "ojq", "odu"].entries()) {
+  const { tools, blood, native } = matchedReport.results[name];
+  assert.equal(blood, "b" + name.slice(1));
+  assert.equal(tools.before.executable_sha256, followup.results[name].tools.after.executable_sha256);
+  assert.ok(peerRows[i].includes('class="bar blood"><span>' + blood + "</span>"));
+  assert.ok(peerRows[i].includes('class="bar native"><span>' + native + "</span>"));
+  checkBars(peerRows[i], [name, blood, native], [tools.after, tools[blood], tools[native]].map(t => t.median_ms), "ms");
+  for (const peer of [native, blood]) {
+    const deltas = tools.after.samples_ns.map((n, j) => n - tools[peer].samples_ns[j]).sort((a, b) => a - b);
+    assert.equal(deltas.length, 61);
+    assert.ok(deltas[38] < 0);
+    const gap = (100 * (1 - tools.after.median_ms / tools[peer].median_ms)).toFixed(1);
+    assert.ok(peerRows[i].includes(gap + "% below " + peer));
+  }
+  const pct = 100 * (tools.after.median_ms / tools.before.median_ms - 1);
+  assert.ok(versionRows[i].includes(pct.toFixed(1) + "% · uncertain"));
+  assert.ok(versionRows[i].includes('<span>ea3d089</span>'));
+}
+// An uncertain gap to either peer must remove the workload from the headline.
+const oneTie = structuredClone(matchedReport);
+const duTools = oneTie.results.odu.tools;
+duTools.du.samples_ns = [...duTools.after.samples_ns];
+duTools.du.median_ms = duTools.after.median_ms;
+const tiedPeers = commandBuilds(oneTie, projects, followup, latestPure);
+assert.equal(tiedPeers.ahead, 4);
+assert.match(tiedPeers.peers, /Tied with du · uncertain/);
+assert.match(tiedPeers.peers, /12\.1% below bdu/);
+for (const mutate of [
+  s => s.revisions.before = commands.revisions.after,
+  s => s.revisions.after = followup.revisions.after,
+  s => s.compilers.before.compiler_sha256 = s.compilers.after.compiler_sha256,
+  s => s.inputs.table.sha256 = s.inputs.events.sha256,
+  s => s.results.ogrep.output_bytes++,
+  s => delete s.results.ofd.tools.bfd,
+  s => s.results.ojq.tools.bjq.command[1] = ".other",
+  s => s.results.odu.tools.bdu.command.pop(),
+  s => s.results.ogrep.tools.bgrep.executable_sha256 = s.results.ogrep.tools.rg.executable_sha256,
+  s => s.results.oawk.tools.awk.executable_bytes++,
+  s => s.order[0].splice(0, 2, "ogrep/rg", "ogrep/after"),
+  s => s.order[0].splice(1, 2, "ogrep/rg", "ogrep/after"),
+  s => s.results.ofd.tools.after.samples_ns.pop(),
+  s => s.results.odata = s.results.odu,
+  s => s.results.ogrep.paired_after_minus_before.interval_95_ms[1] = -1,
+  (_, pins) => pins.results.names.tools.bjq.executable_sha256 = "wrong",
+]) {
+  const damaged = structuredClone(matchedReport), pins = structuredClone(latestPure);
+  mutate(damaged, pins);
+  assert.throws(() => commandBuilds(damaged, projects, followup, pins));
+}
 const oilImages = new Map();
 for (const suite of suites) {
   const data = read(
@@ -705,6 +761,10 @@ assert.match(
   highlights(controlled, summary, read("bench/results/compiler.json")),
   /1 <small>\/ 11/,
 );
+assert.match(highlights(controlled, summary, read("bench/results/compiler.json"), matched),
+  /5 <small>\/ 5<\/small><\/strong>Oil ahead of both peers/);
+assert.match(highlights(controlled, summary, read("bench/results/compiler.json"), tiedPeers),
+  /4 <small>\/ 5/);
 for (const key of ["compiler", "previous-compiler", "initial-compiler"]) {
   const data = read("bench/results/" + key + ".json");
   const html = compiler(data);

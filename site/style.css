@@ -731,6 +731,18 @@ textarea::selection {
 }
 
 /* Benchmarks */
+#command-study {
+  margin-top: 32px;
+}
+#latest-run-view:not([hidden]) ~ .fine {
+  display: none;
+}
+#latest-peers-view .comparison + .comparison {
+  margin-top: 2px;
+}
+#latest-changes-view .bar {
+  grid-template-columns: 7ch minmax(0, 1fr) 10ch;
+}
 #scope {
   max-width: 100%;
   min-height: 1.6em;
@@ -1735,6 +1747,9 @@ footer a:last-child {
   #metric,
   #suite {
     width: min(50%, 195px);
+  }
+  #suite:has(+ #metric[hidden]) {
+    width: min(100%, 224px);
   }
   .lab {
     margin-top: 22px;

@@ -6,7 +6,7 @@
     <title>Oil · A systems language for AI agents</title>
     <meta
       name="description"
-      content="Try Oil in your browser. Check integer ranges, byte access and effects, inspect machine-readable diagnostics and compare eleven measured workloads. Watch the Levenshtein race."
+      content="Try Oil in your browser. Check integer ranges, byte access and effects, inspect machine-readable diagnostics and compare five freestanding commands with Blood and native tools. Watch the Levenshtein race."
     />
     <meta name="theme-color" content="#090909" />
     <meta
@@ -212,146 +212,66 @@
           <h2>Benchmarks</h2>
           <div class="selectors">
             <div class="picker" id="suite" data-label="Benchmark suite"></div>
-            <div class="picker" id="metric" data-label="Metric"></div>
+            <div class="picker" hidden id="metric" data-label="Metric"></div>
           </div>
         </div>
-        <p id="scope" role="status"></p>
-        <button class="link" id="retry-study" hidden>Retry loading this run</button>
-        <div class="lab panel">
-          <div class="lab-tools">
-            <div
-              class="families"
-              role="group"
-              aria-label="Filter by Oil program"
-            >
-              <button aria-pressed="true" data-tool="all">All tools</button>
-              <button aria-pressed="false" data-tool="ogrep">ogrep</button>
-              <button aria-pressed="false" data-tool="ofd">ofd</button>
-              <button aria-pressed="false" data-tool="odu">odu</button>
-              <button aria-pressed="false" data-tool="ojq">ojq</button>
-              <button aria-pressed="false" data-tool="oawk">oawk</button>
-              <button hidden aria-pressed="false" data-tool="owc">owc</button>
-              <button hidden aria-pressed="false" data-tool="ohead">ohead</button>
-              <button hidden aria-pressed="false" data-tool="otail">otail</button>
-              <button hidden aria-pressed="false" data-tool="ocut">ocut</button>
-              <button hidden aria-pressed="false" data-tool="ouniq">ouniq</button>
-              <button hidden aria-pressed="false" data-tool="opaste">opaste</button>
-              <button hidden aria-pressed="false" data-tool="otr">otr</button>
-            </div>
-            <button id="csv" aria-label="Export CSV" disabled>
-              <svg><use href="#download" /></svg>Export CSV
-            </button>
-          </div>
-          <div class="legend">
-            <div class="keys">
-              <b class="oil"
-                ><svg><use href="#drop" /></svg>oil</b
-              >
-              <b class="blood"
-                ><svg><use href="#drop" /></svg>blood</b
-              >
-              <b class="native"
-                ><svg><use href="#drop" /></svg>native tools</b
-              >
-            </div>
-            <div class="views">
-              <button id="losses" data-behind="blood" aria-pressed="false">
-                <svg><use href="#slower" /></svg>Behind Blood
-              </button>
-              <button data-behind="native" aria-pressed="false">
-                <svg><use href="#slower" /></svg>Behind native
-              </button>
-              <button id="arguments" aria-pressed="false">
-                <svg><use href="#terminal" /></svg>Commands
-              </button>
-              <button id="spread" aria-pressed="false">
-                <svg><use href="#dots" /></svg>All runs
-              </button>
-            </div>
-          </div>
-          <p class="fine" id="arguments-note" hidden>
-            Arguments are shown in lab order with escaped whitespace. Each
-            command ran in the same directory with redirected stdin.
-          </p>
-          <div id="chart" aria-live="polite"></div>
-        </div>
-        <p class="fine">
-          <span id="measure"></span> Lower is better. Each workload has its own
-          scale.
-        </p>
-        <div class="jump">
-          <a
-            class="link"
-            href="https://github.com/nearbycoder/oil/tree/main/bench"
-            >Methodology <svg><use href="#out" /></svg
-          ></a>
-          <a
-            class="link"
-            href="https://github.com/nearbycoder/oil/blob/main/bench/optimization.md"
-            >Research notes <svg><use href="#out" /></svg
-          ></a>
-          <a
-            class="link"
-            id="tool-source"
-            href="__TOOL_SOURCE__"
-            >Tool source <svg><use href="#out" /></svg
-          ></a>
-          <a class="link" href="__TOOL_DATA__" id="raw" download
-            >Raw samples <svg><use href="#download" /></svg
-          ></a>
-          <a class="link" href="#levenshtein"
-            >Levenshtein race <svg class="down"><use href="#arrow" /></svg
-          ></a>
-          <a class="link" href="#compiler"
-            >Compiler speed <svg class="down"><use href="#arrow" /></svg
-          ></a>
-          <a class="link" href="#edit-study"
-            >Checking edits <svg class="down"><use href="#arrow" /></svg
-          ></a>
-          <a class="link" href="#command-study"
-            >Five new workloads <svg class="down"><use href="#arrow" /></svg
-          ></a>
-        </div>
-        <details id="rounds" class="panel">
-          <summary>
-            <svg aria-hidden="true"><use href="#pulse" /></svg>
-            How often did Oil beat each tool?
-            <svg aria-hidden="true"><use href="#arrow" /></svg>
-          </summary>
-          <div id="pure-rounds">
-            <p>
-              Each count shows how often Pure Oil finished sooner than one
-              rival on Linux x64. The three segments show the share of wins in
-              each 31-round run. Ties count as zero wins.
-            </p>
-            <ol><!-- paired rounds --></ol>
-            <p class="fine">
-              These counts cover the three current Pure Oil runs. The filters
-              above apply only to the main graph.
-            </p>
-            <a class="link" href="./series.json" download
-              >Paired results <svg><use href="#download" /></svg></a>
-          </div>
-          <div id="pipe-rounds" hidden>
-            <p>
-              Each count shows how often Oil finished sooner than the GNU
-              command in the selected run. All 14 pipe workloads are shown.
-              Ties count as zero wins.
-            </p>
-            <ol></ol>
-            <a class="link" href="./streams.json" download
-              >Pipe results <svg><use href="#download" /></svg></a>
-          </div>
-        </details>
         <section class="build-study" id="command-study" aria-labelledby="command-title">
           <div class="heading">
-            <h3 id="command-title">Five new workloads</h3>
+            <h3 id="command-title">Five freestanding commands</h3>
             <div class="runs" role="group" aria-label="Command study">
-              <button id="followup-run" aria-controls="followup-run-view" aria-pressed="true">Follow-up</button>
+              <button id="latest-run" aria-controls="latest-run-view" aria-pressed="true">Latest</button>
+              <button id="followup-run" aria-controls="followup-run-view" aria-pressed="false">Follow-up</button>
               <button id="original-run" aria-controls="original-run-view" aria-pressed="false">First run</button>
             </div>
           </div>
-          <div id="followup-run-view">
+          <div id="latest-run-view">
+            <div class="runs" role="group" aria-label="Latest comparison">
+              <button id="latest-peers" aria-controls="latest-peers-view" aria-pressed="true">Blood and native</button>
+              <button id="latest-changes" aria-controls="latest-changes-view" aria-pressed="false">Previous Oil</button>
+            </div>
+            <div id="latest-peers-view">
+              <p>
+                On these five workloads, each Oil command at 8d822e8 had a lower
+                median time than both alternatives. All ten paired 95% intervals
+                for the time differences favored Oil. Changes from the previous
+                Oil version were uncertain.
+              </p>
+              <div class="panel">
+                <div class="legend">
+                  <div class="keys">
+                    <b class="oil"><svg><use href="#drop" /></svg>oil</b>
+                    <b class="blood"><svg><use href="#drop" /></svg>blood</b>
+                    <b class="native"><svg><use href="#drop" /></svg>native tools</b>
+                  </div>
+                </div>
+                <!-- latest peers -->
+              </div>
+            </div>
+            <div id="latest-changes-view" hidden>
+              <p>
+                Each command ran at 8d822e8 and ea3d089 in adjacent, randomly ordered
+                pairs. All five 95% intervals for the time difference include zero.
+                These measurements leave the direction of each change open.
+              </p>
+              <div class="panel"><!-- latest changes --></div>
+            </div>
+            <p class="fine">
+              61 warm rounds per command on a shared Linux x64 host. Percentages
+              compare median wall times. Each fresh process ran through exit,
+              including output collection. The file tests used 16,384 files on
+              tmpfs. Each stream contained 150,000 rows. Every output and exit
+              status was checked. Each row has its own scale.
+            </p>
+            <div class="jump">
+              <a class="link" href="./commands-8d822e8.json" download
+                >Raw samples <svg><use href="#download" /></svg></a>
+              <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/agent/commands"
+                >Commands and method <svg><use href="#out" /></svg></a>
+              <a class="link" href="https://github.com/nearbycoder/oil/tree/8d822e80b956ea03289a95ef103cd54b53533f49/bootstrap/tools"
+                >Tool source <svg><use href="#out" /></svg></a>
+            </div>
+          </div>
+          <div id="followup-run-view" hidden>
             <div class="runs" role="group" aria-label="Follow-up comparison">
               <button id="followup-changes" aria-controls="followup-changes-view" aria-pressed="true">Previous Oil</button>
               <button id="followup-peers" aria-controls="followup-peers-view" aria-pressed="false">Other tools</button>
@@ -408,15 +328,149 @@
             </div>
           </div>
           <p class="fine">
-            31 warm runs per command on Linux x64. The file tests used 16,384
-            files on tmpfs. Each stream contained 150,000 rows. Every output
-            and exit status was checked. Each row has its own scale.
+            Each earlier study used 31 warm rounds per command on Linux x64.
+            The file tests used 16,384 files on tmpfs. Each stream contained
+            150,000 rows. Every output and exit status was checked.
+            Each row has its own scale.
           </p>
           <div class="jump">
             <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/updates"
-              >Reproduce the runs <svg><use href="#out" /></svg></a>
+              >Study history <svg><use href="#out" /></svg></a>
+            <a class="link" href="#levenshtein"
+              >Levenshtein race <svg class="down"><use href="#arrow" /></svg></a>
+            <a class="link" href="#compiler"
+              >Compiler speed <svg class="down"><use href="#arrow" /></svg></a>
+            <a class="link" href="#edit-study"
+              >Checking edits <svg class="down"><use href="#arrow" /></svg></a>
           </div>
         </section>
+        <div id="study-lab" hidden>
+          <p id="scope" role="status"></p>
+          <button class="link" id="retry-study" hidden>Retry loading this run</button>
+          <div class="lab panel">
+            <div class="lab-tools">
+              <div
+                class="families"
+                role="group"
+                aria-label="Filter by Oil program"
+              >
+                <button aria-pressed="true" data-tool="all">All tools</button>
+                <button aria-pressed="false" data-tool="ogrep">ogrep</button>
+                <button aria-pressed="false" data-tool="ofd">ofd</button>
+                <button aria-pressed="false" data-tool="odu">odu</button>
+                <button aria-pressed="false" data-tool="ojq">ojq</button>
+                <button aria-pressed="false" data-tool="oawk">oawk</button>
+                <button hidden aria-pressed="false" data-tool="owc">owc</button>
+                <button hidden aria-pressed="false" data-tool="ohead">ohead</button>
+                <button hidden aria-pressed="false" data-tool="otail">otail</button>
+                <button hidden aria-pressed="false" data-tool="ocut">ocut</button>
+                <button hidden aria-pressed="false" data-tool="ouniq">ouniq</button>
+                <button hidden aria-pressed="false" data-tool="opaste">opaste</button>
+                <button hidden aria-pressed="false" data-tool="otr">otr</button>
+              </div>
+              <button id="csv" aria-label="Export CSV" disabled>
+                <svg><use href="#download" /></svg>Export CSV
+              </button>
+            </div>
+            <div class="legend">
+              <div class="keys">
+                <b class="oil"
+                  ><svg><use href="#drop" /></svg>oil</b
+                >
+                <b class="blood"
+                  ><svg><use href="#drop" /></svg>blood</b
+                >
+                <b class="native"
+                  ><svg><use href="#drop" /></svg>native tools</b
+                >
+              </div>
+              <div class="views">
+                <button id="losses" data-behind="blood" aria-pressed="false">
+                  <svg><use href="#slower" /></svg>Behind Blood
+                </button>
+                <button data-behind="native" aria-pressed="false">
+                  <svg><use href="#slower" /></svg>Behind native
+                </button>
+                <button id="arguments" aria-pressed="false">
+                  <svg><use href="#terminal" /></svg>Commands
+                </button>
+                <button id="spread" aria-pressed="false">
+                  <svg><use href="#dots" /></svg>All runs
+                </button>
+              </div>
+            </div>
+            <p class="fine" id="arguments-note" hidden>
+              Arguments are shown in lab order with escaped whitespace. Each
+              command ran in the same directory with redirected stdin.
+            </p>
+            <div id="chart" aria-live="polite"></div>
+          </div>
+          <p class="fine">
+            <span id="measure"></span> Lower is better. Each workload has its own
+            scale.
+          </p>
+          <div class="jump">
+            <a
+              class="link"
+              href="https://github.com/nearbycoder/oil/tree/main/bench"
+              >Methodology <svg><use href="#out" /></svg
+            ></a>
+            <a
+              class="link"
+              href="https://github.com/nearbycoder/oil/blob/main/bench/optimization.md"
+              >Research notes <svg><use href="#out" /></svg
+            ></a>
+            <a
+              class="link"
+              id="tool-source"
+              href="__TOOL_SOURCE__"
+              >Tool source <svg><use href="#out" /></svg
+            ></a>
+            <a class="link" href="__TOOL_DATA__" id="raw" download
+              >Raw samples <svg><use href="#download" /></svg
+            ></a>
+            <a class="link" href="#levenshtein"
+              >Levenshtein race <svg class="down"><use href="#arrow" /></svg
+            ></a>
+            <a class="link" href="#compiler"
+              >Compiler speed <svg class="down"><use href="#arrow" /></svg
+            ></a>
+            <a class="link" href="#edit-study"
+              >Checking edits <svg class="down"><use href="#arrow" /></svg
+            ></a>
+          </div>
+          <details id="rounds" class="panel">
+            <summary>
+              <svg aria-hidden="true"><use href="#pulse" /></svg>
+              How often did Oil beat each tool?
+              <svg aria-hidden="true"><use href="#arrow" /></svg>
+            </summary>
+            <div id="pure-rounds">
+              <p>
+                Each count shows how often Pure Oil finished sooner than one
+                rival on Linux x64. The three segments show the share of wins in
+                each 31-round run. Ties count as zero wins.
+              </p>
+              <ol><!-- paired rounds --></ol>
+              <p class="fine">
+                These counts cover the three current Pure Oil runs. The filters
+                above apply only to the main graph.
+              </p>
+              <a class="link" href="./series.json" download
+                >Paired results <svg><use href="#download" /></svg></a>
+            </div>
+            <div id="pipe-rounds" hidden>
+              <p>
+                Each count shows how often Oil finished sooner than the GNU
+                command in the selected run. All 14 pipe workloads are shown.
+                Ties count as zero wins.
+              </p>
+              <ol></ol>
+              <a class="link" href="./streams.json" download
+                >Pipe results <svg><use href="#download" /></svg></a>
+            </div>
+          </details>
+        </div>
       </section>
       <section class="wrap block" id="levenshtein" aria-labelledby="race-title">
         <!-- Levenshtein race -->

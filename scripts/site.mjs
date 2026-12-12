@@ -22,6 +22,7 @@ import {
   selfhost,
   applicationBuilds,
   commandBuilds,
+  commandSuite,
   checkSessions,
   compilerCosts,
   readerCosts,
@@ -39,9 +40,9 @@ const dir = resolve(process.argv[2]);
 const read = (name) => readFileSync(resolve(dir, name), "utf8");
 const version = read("version.txt").trim().slice(0, 12);
 const files = readdirSync(dir);
-const primary = suites[0];
-assert.equal(primary.id, "pure");
-const study = JSON.parse(read(primary.file));
+const archive = suites[0];
+assert.equal(archive.id, "pure");
+const study = JSON.parse(read(archive.file));
 const first = laboratory(study.results, 0, false);
 const [sample, hint, source] = samples[0];
 const invoke = await createEngine(readFileSync(resolve(dir, "oil.wasm")));
@@ -74,23 +75,27 @@ const commands = commandBuilds(firstCommands, updates.projects);
 const repeat = commandBuilds(followup, updates.projects, firstCommands);
 const sessions = JSON.parse(read("check-sessions.json"));
 const edits = checkSessions(sessions, followup);
-// The compiler captions quote pinned runs. Review them with any dataset change.
-function costReport(file, sha256) {
+// The captions quote pinned runs. Review them with any dataset change.
+function pinnedReport(file, sha256) {
   const data = read(file);
   assert.equal(createHash("sha256").update(data).digest("hex"), sha256,
-    "Review compiler captions for changed " + file);
+    "Review benchmark captions for changed " + file);
   return JSON.parse(data);
 }
+const matched = commandBuilds(
+  pinnedReport("commands-8d822e8.json", "d614f9703eae32279359fd47e86a03954b16cff2ffb7cc827ee9c5cf53e9c575"),
+  updates.projects, followup, study,
+);
 const costs = compilerCosts(
-  costReport("compiler-cost.json", "73770c7bbe213f09c50c86273b4587566c25ec5a962e5af81edbac41cae6632a"),
-  costReport("compiler-batch.json", "4074d4fb5b3acc6c99d9b56c77efb504b4628921cd0e0e0651a4483848e5952c"),
+  pinnedReport("compiler-cost.json", "73770c7bbe213f09c50c86273b4587566c25ec5a962e5af81edbac41cae6632a"),
+  pinnedReport("compiler-batch.json", "4074d4fb5b3acc6c99d9b56c77efb504b4628921cd0e0e0651a4483848e5952c"),
   sessions,
   updates.study,
 );
-const builds = costReport("const-cost.json", "bfdb6ecc873fe4760a1d80fc187a40bc4051b271749d46d23ac2fc0172657312");
+const builds = pinnedReport("const-cost.json", "bfdb6ecc873fe4760a1d80fc187a40bc4051b271749d46d23ac2fc0172657312");
 const reader = readerCosts(builds);
 const reuse = bodyReuse(
-  costReport("body-reuse.json", "69bc74f705125a7804a9d4224328a2b6dbd65b1d0862eb2e07199fcf7ed71a92"),
+  pinnedReport("body-reuse.json", "69bc74f705125a7804a9d4224328a2b6dbd65b1d0862eb2e07199fcf7ed71a92"),
   builds,
 );
 const race = raceHTML(
@@ -100,11 +105,11 @@ const race = raceHTML(
 const slots = [
   ["<!-- Levenshtein race -->", race],
   ["<!-- graph art -->", read("stream.svg")],
-  ["<!-- measurements -->", highlights(study.results, standalone, timings)],
+  ["<!-- measurements -->", highlights(study.results, standalone, timings, matched)],
   ['id="checks" aria-live="polite">', standalone.html],
   ['id="hosted-results">', summary.html],
-  ['id="scope" role="status">', escapeHTML(primary.scope)],
-  ['id="suite" data-label="Benchmark suite">', pickerTrigger(suites[0].label)],
+  ['id="scope" role="status">', escapeHTML(archive.scope)],
+  ['id="suite" data-label="Benchmark suite">', pickerTrigger(commandSuite)],
   ['id="example" data-label="Example">', pickerTrigger(sample)],
   ['id="metric" data-label="Metric">', pickerTrigger(metrics[0])],
   ['class="gutter" aria-hidden="true">', gutter(source)],
@@ -122,6 +127,8 @@ const slots = [
   ["<!-- updates callees -->", updates.callees],
   ["<!-- updates callers -->", updates.callers],
   ["<!-- updates applications -->", updates.applications],
+  ["<!-- latest peers -->", matched.peers],
+  ["<!-- latest changes -->", matched.changes],
   ["<!-- followup peers -->", repeat.peers],
   ["<!-- followup changes -->", repeat.changes],
   ...Object.entries(edits).map(([stage, html]) => ["<!-- edit " + stage + " -->", html]),
@@ -150,8 +157,8 @@ for (const name of files.filter((f) => /\.(html|mjs|css)$/.test(f))) {
       text = text.replace(anchor, () => anchor + content);
     }
     text = text
-      .replace("__TOOL_SOURCE__", "https://github.com/nearbycoder/oil/tree/" + primary.source)
-      .replace("__TOOL_DATA__", primary.file)
+      .replace("__TOOL_SOURCE__", "https://github.com/nearbycoder/oil/tree/" + archive.source)
+      .replace("__TOOL_DATA__", archive.file)
       .replace(/id="source"\s*>/, () => 'id="source">' + escapeHTML(source))
       .replace(
         'id="value" aria-live="polite">Loading Oil…',
@@ -191,6 +198,7 @@ for (const [from, to] of [
   ["index.html", "updates-applications.json"],
   ["index.html", "updates-commands.json"],
   ["index.html", "command-followup.json"],
+  ["index.html", "commands-8d822e8.json"],
   ["index.html", "check-sessions.json"],
   ["index.html", "compiler-cost.json"],
   ["index.html", "compiler-batch.json"],
