@@ -291,6 +291,7 @@ def recovery():
         "record Broken(", "record Bad(x:u64,x:u64);", "enum E{A(u64),A(u64)}",
         "const BAD:u64 = (4 + );", "const LIMIT: u64 = 2 *", "record Box<T>(x:u64);",
         "fn bad(x:option<>)->unit{}", "fn bad()->option<u64{none}",
+        "fn bad(x:i64[-2..=])->bool{true}", "fn f()->unit{let n:i64[-1..=]=0;}",
         "fn bad(f:fn(u64)->)->unit{}", "fn bad(f:fn(u64)->u64 needs{})->unit{}",
         "fn ok()->unit{}fn ok()->unit{}", "fn foo<T,U>(x:T)->T{x}", "model Incomplete {",
         "fn z()->unit needs{stdout,stdout}{}", "fn x()->unit{" + "(" * 8192,
@@ -317,7 +318,8 @@ def recovery():
 def corpus():
     for path in ["oil.oil", "tools/oindex/examples/signals.oil", "tests/portable/packet.oil",
                  "tests/const/protocol/frame.oil", "tests/option/pass/find.oil",
-                 "tests/callbacks/apply.oil", "tools/olsp/prepare.oil"]:
+                 "tests/callbacks/apply.oil", "tests/signed-native/temperature.oil",
+                 "tools/olsp/prepare.oil"]:
         source = Path(path).read_bytes()
         starts = [0] + [m.end() for m in re.finditer(rb"\r\n|\r|\n", source)]
 

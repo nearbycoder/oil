@@ -224,6 +224,42 @@ def edit_cases(x64):
                 (base, 0), (edited, 2), (both.replace(b"%7", b"%0"), None),
                 (CALLBACK, 0), (base, 0)]
 
+    # f1035 and f3576 share len's bucket (2828). Pop both after DFS
+    # and after a hit. Deleting a name must leave only the builtin.
+    chain = (b'fn f1035()->u64{f3576()}fn f3576()->u64{len("ab")}'
+             b'fn main()->unit{let n=f1035();}')
+    builtin = b'fn main()->unit{let n=len("ab");}'
+    missing = chain[chain.index(b"fn f3576"):]
+    yield from [
+        (chain, 0), (chain, 3), (chain.replace(b"ab", b"cd"), 2),
+        (builtin, 0), (builtin, 1), (chain, 0), (missing, None),
+        (chain, 0), (builtin.replace(b'"ab"', b"1234"), None), (builtin, 0),
+    ]
+
+    # Match the exact kind, length and spelling even for local names.
+    # Similar identifiers and the same bytes in strings stay eligible.
+    local = b'fn main()->unit{let NAME="none some packed_slice";}'
+    for name in [b"some", b"none", b"packed_slice"]:
+        exact = local.replace(b"NAME", name)
+        near = local.replace(b"NAME", name.upper())
+        yield from [(near, 0), (near, 1), (exact, 0), (exact, 0), (near, 0)]
+
+    # Ineligible repeats and equal-width edits must check every body,
+    # including ones following a non-scalar signature. A stale descriptor,
+    # field bound, callback edge or prior success must not hide the error.
+    for good, old, bad in [
+        (LOCAL_OPTION, b"some(3)", b"some(0)"),
+        (LOCAL_SLICE, b"33554432,0", b"33554432,1"),
+        (FIELD, b"r.n>0", b"r.n<1"),
+        (GUARDED, b"if b", b"if 4"),
+        (CALLBACK, b"x/2", b"x/0"),
+        (const, b"=2", b"=0"),
+        (OPTION + left, b"x/2", b"x/0"),
+        (b"fn main()->unit needs{native}{let n=pixel_load(0);}" + left, b"x/2", b"x/0"),
+    ]:
+        yield from [(base, 0), (edited, 2), (good, 0), (good, 0),
+                    (good.replace(old, bad), None), (good, 0)]
+
     # Cover the last input byte, long spans, and a middle-of-file edit
     # among many declarations. Check that counters reset on every frame.
     large = b"".join(f"fn f{i}()->u64{{{i}/2}}".encode() for i in range(1500)) + TINY
@@ -239,10 +275,14 @@ def verify_edits(label, app, seed):
     cases = list(edit_cases(x64))
     expected = {}
     for source, reused in cases:
-        if source not in expected:
+        if source not in expected or reused is None:
             label.write_bytes(source)
             proc = execute([*seed, "check", "--json", label], status=2 if reused is None else 0)
             assert not proc.stderr
+            if reused is None:
+                report = json.loads(proc.stdout)
+                if report["ok"] is not False or len(report["diagnostics"]) != 1:
+                    raise AssertionError(("missing fresh diagnostic", source[:150], proc.stdout))
             expected[source] = proc.stdout
         assert json.loads(expected[source])["ok"] == (reused is not None), source[:200]
     label.unlink()
@@ -254,7 +294,8 @@ def verify_edits(label, app, seed):
             want = expected[source]
             if flags and reused is not None:
                 want = want.replace(b'"reused":0', f'"reused":{reused}'.encode())
-            assert line == want, (i, source[:150], line, want)
+            if line != want:
+                raise AssertionError((i, source[:150], line, want))
     return len(cases)
 
 

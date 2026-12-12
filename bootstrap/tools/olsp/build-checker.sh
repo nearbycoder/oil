@@ -23,5 +23,8 @@ compiler=( "${runner[@]}" "${OIL_SEED:-$dir/../../seeds/oil-$host}" )
 "${compiler[@]}" build "$dir/prepare.oil" -o "$tmp/prepare"
 "${runner[@]}" "$tmp/prepare" --checker "$checker"/{builder,checker}.oil "$tmp"/{builder,checker}.oil
 "${compiler[@]}" build "$tmp/shared.oil" "$checker"/{single,oneshot}.oil "$tmp/builder.oil" -o "$tmp/builder"
-cat "$dir/checker-layout.oil" "$checker/reuse.oil" "$tmp/shared.oil" "$checker/single.oil" "$tmp/checker.oil" "$dir/listener.oil" |
+# The listener uses ocheck's counting code() hook. Keep actual instruction
+# emission in the temporary builder, which writes the checker executable.
+"${runner[@]}" "$tmp/shared" 'fn code(' < "$tmp/shared.oil" > "$tmp/stream.oil"
+cat "$dir/checker-layout.oil" "$checker/reuse.oil" "$tmp/stream.oil" "$checker/single.oil" "$tmp/checker.oil" "$dir/listener.oil" |
     "${runner[@]}" "$tmp/builder" "${2:-$host}" "$1"

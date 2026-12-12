@@ -13,19 +13,26 @@ fn diagnostic(message: bytes, off: u64) -> unit needs { native, args, stdout } {
     fresh_diagnostic(message, off)
 }
 
-// The import loader is absent. Reserve unused import slots for pristine
-// copies of the header, function name buckets and Linux runtime. Slots
-// 4145000..4154999 stay zero and supply blanks for clearing live tables.
+// Only the final PC is reported. Preserve the template and image limits
+// from oil_code, but skip decoding the compiler's hex strings into bytes.
+fn code(s: bytes) -> unit needs { native, args, stdout } {
+    let size = len(s);
+    let begin = cell(1);
+    if size > 70000 { stop("instruction template too large", begin) };
+    let end = wrap_add(begin, size / 2);
+    if end > 16777216 { stop("output too large", 16777216) };
+    let next = put_cell(1, end);
+}
+
+// The import loader is absent. Use its slots for a pristine header,
+// the success line and 10000 blank cells at 4145000 for clearing tables.
 fn remember_runtime() -> unit needs { native, args, stdout } {
     set(2, is_arm64());
     set(24, 2);
     elf();
     runtime();
     finish_runtime();
-    if pc() > 32768 { let failed = fault("runtime exceeds snapshot", pc()); };
     let header = packed_copy(wrap_mul(4130200, 8), 0, 1024);
-    let buckets = packed_copy(wrap_mul(4130400, 8), wrap_mul(4180000, 8), 65536);
-    let image = packed_copy(wrap_mul(4140000, 8), 16000000, pc());
 }
 
 fn clear_slots(start: u64, n: u64) -> unit needs { native } {
@@ -38,11 +45,20 @@ fn clear_slots(start: u64, n: u64) -> unit needs { native } {
 }
 
 // A successful check has complete counts for all published definitions.
-// Clear their tables, locals, continuation frames and order scratch. The
-// template decoder overwrites its own scratch before reading. Builtin
-// descriptors and their spelling tokens are immutable across requests.
+// Builtin descriptors and their spelling tokens are immutable. The image
+// is write-only here. No check reads, executes or saves its contents.
 fn clear_request() -> unit needs { native } {
     let builtins = cell(29);
+    // DFS has already popped its temporary names. Undo each register
+    // in reverse order while its descriptor, token and text are live.
+    // This also restores colliding user names and builtin bucket heads.
+    let last = wrap_sub(cell(6), 1);
+    for i in range(wrap_sub(cell(6), builtins)) {
+        let d = fnbase(wrap_sub(last, i));
+        let bucket = name_bucket(cell(d));
+        put(bucket, 1, getn(d, 6));
+        dec(bucket)
+    };
     clear_slots(1250, wrap_add(cell(3), 7) / 8);
     clear_slots(RETRY, 3);
     clear_slots(530000, wrap_mul(cell(97), 34));
@@ -66,7 +82,6 @@ fn clear_request() -> unit needs { native } {
         clear_slots(1970000, wrap_add(cell(4), 63) / 64);
         clear_slots(1990000, 513)
     };
-    clear_slots(2000000, wrap_add(pc(), 7) / 8);
     clear_slots(4097152, wrap_add(cell(6), 1));
     clear_slots(4113536, wrap_mul(cell(72), 2));
     clear_slots(4160000, cell(94));
@@ -77,24 +92,47 @@ fn clear_request() -> unit needs { native } {
         clear_slots(4188192, wrap_add(1024, wrap_mul(cell(119), 2)))
     };
     let header = packed_copy(0, wrap_mul(4130200, 8), 1024);
-    let buckets = packed_copy(wrap_mul(4180000, 8), wrap_mul(4130400, 8), 65536);
-    let image = packed_copy(16000000, wrap_mul(4140000, 8), pc());
+}
+
+// Assemble the success line in spare import cells. Even six 20-digit
+// u64 values and all the fixed text fit in 256 cells.
+fn report_text(at: u64, text: bytes) -> u64 needs { native } {
+    match bytes_to_cells(text, at, wrap_sub(REPORT_END, at)) {
+        ok(n) { wrap_add(at, n) }
+        err(code) { process_exit(2); 0 }
+    }
+}
+
+fn report_value(at: u64, key: bytes, value: u64) -> u64 needs { native } {
+    let start = report_text(at, key);
+    if start > REPORT_END - 20 { process_exit(2) };
+    // Borrow two cells in the unwritten span to measure the width,
+    // then overwrite the span from right to left.
+    let width = add(start, 1);
+    set(start, value);
+    set(width, 1);
+    while cell(start) >= 10 {
+        set(start, cell(start) / 10);
+        inc(width)
+    };
+    let digits = cell(width);
+    let end = add(start, digits);
+    let done = fold i in range(digits) with v = value {
+        set(sub(sub(end, 1), i), add(48, v % 10));
+        v / 10
+    };
+    end
 }
 
 fn check_report() -> unit needs { native, args, stdout } {
-    write("{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":");
-    write(sub(cell(6), cell(29)));
-    write(",\"sourceBytes\":");
-    write(sub(cell(3), 1));
-    write(",\"tokens\":");
-    write(sub(cell(4), add(cell(29), 1)));
-    write(",\"tokenSlots\":");
-    write(cell(4));
-    write(",\"imageBytes\":");
-    write(pc());
-    write(",\"reused\":");
-    write(if show_stats() { cell(REUSED) } else { 0 });
-    print(",\"diagnostics\":[]}")
+    let count = report_value(REPORT, "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":", sub(cell(6), cell(29)));
+    let source = report_value(count, ",\"sourceBytes\":", sub(cell(3), 1));
+    let tokens = report_value(source, ",\"tokens\":", sub(cell(4), add(cell(29), 1)));
+    let slots = report_value(tokens, ",\"tokenSlots\":", cell(4));
+    let image = report_value(slots, ",\"imageBytes\":", pc());
+    let reused = report_value(image, ",\"reused\":", if show_stats() { cell(REUSED) } else { 0 });
+    let end = report_text(reused, ",\"diagnostics\":[]}\n");
+    let sent = write_cells(REPORT, sub(end, REPORT));
 }
 
 fn check_frame(size: u64) -> unit needs { native, args, stdout } {

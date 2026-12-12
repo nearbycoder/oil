@@ -8,6 +8,10 @@ const REUSED: u64 = 16384;
 const NONSCALAR: u64 = 16385;
 const BODY_ROOT: u64 = 1721016;
 
+// The stream driver borrows import slots for one bounded success line.
+const REPORT: u64 = 4130400;
+const REPORT_END: u64 = REPORT + 256;
+
 // A frame occupies only bytes 10000..75535 of the compiler's input
 // area. Keep one successful snapshot in the unused part, above 128 KiB.
 // OLD_TEXT and TEXT_SHIFT use bytes. Other addresses count cells.
@@ -110,8 +114,12 @@ fn scalar_signature() -> bool needs { native } {
 fn scalar_program() -> bool needs { native } {
     let first = add(cell(29), 1);
     fold i in range(sub(cell(4), first)) with yes = true {
-        let t = add(first, i);
-        yes && (kind(t) != 1 || (!is_at(t, "some") && !is_at(t, "none") && !is_at(t, "packed_slice")))
+        // Compare kind and length together before inspecting a spelling.
+        // The low 26 bits are kind * 2^23 + length. Kind 1 is a name.
+        let t = wrap_add(first, i);
+        let tag = cell(wrap_add(550000, t)) & 67108863;
+        yes && (tag != 8388612 || (!is_at(t, "some") && !is_at(t, "none"))) &&
+            (tag != 8388620 || !is_at(t, "packed_slice"))
     }
 }
 
@@ -139,7 +147,7 @@ fn reuse_body(row: u64, address: u64) -> unit needs { native, args, stdout } {
     inc(REUSED)
 }
 
-fn compile_body(limit: u64) -> unit needs { native, args, stdout } {
+fn check_or_reuse_body(limit: u64) -> unit needs { native, args, stdout } {
     let start = cursor();
     let address = pc();
     let id = cell(6);
@@ -169,6 +177,14 @@ fn compile_body(limit: u64) -> unit needs { native, args, stdout } {
             put(row, 5, slots)
         }
     } }
+}
+
+fn compile_body(limit: u64) -> unit needs { native, args, stdout } {
+    // A non-scalar signature or a type/constant prefix rules out
+    // publication. Skip row bookkeeping, never the compiler's check.
+    if cell(NONSCALAR) != 0 || cell(97) != 0 || cell(119) != 0 {
+        fresh_compile_body(limit)
+    } else { check_or_reuse_body(limit) }
 }
 
 fn check_declarations() -> unit needs { native, args, stdout } {

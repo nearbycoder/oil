@@ -21,5 +21,7 @@ trap 'rm -rf -- "$tmp"' EXIT
 "${runner[@]}" "$seed" build "$here/prepare.oil" -o "$tmp/prepare"
 "${runner[@]}" "$tmp/prepare" <"$here/../../oil.oil" >"$tmp/shared.oil"
 "${runner[@]}" "$seed" build "$tmp/shared.oil" "$here/single.oil" "$here/oneshot.oil" "$here/builder.oil" -o "$tmp/builder"
-cat "$here/reuse.oil" "$tmp/shared.oil" "$here/single.oil" "$here/checker.oil" |
+# Only the stream checker can count instruction templates without emitting them.
+"${runner[@]}" "$tmp/prepare" 'fn code(' <"$tmp/shared.oil" >"$tmp/stream.oil"
+cat "$here/reuse.oil" "$tmp/stream.oil" "$here/single.oil" "$here/checker.oil" |
     "${runner[@]}" "$tmp/builder" "$target" "$output"

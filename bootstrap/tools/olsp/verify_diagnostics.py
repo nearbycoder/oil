@@ -47,13 +47,23 @@ def packet(text):
 def stream(checker, regular):
     # Force both body reuse and a speculative failure followed by a full
     # retry. The exact statistics and error locations must match stdio.
+    signed_local = "fn f()->bool{let x:i64=-4;x/2<0}fn main()->unit{let x=f();}"
+    signed_param = "fn f(n:i64[-2..=3])->bool{n<1}fn main()->unit{let x=f(-2);}"
+    # The two user names collide with len's bucket. The success reset must
+    # keep the builtin while dropping the now-absent forward declaration.
+    chain = 'fn f1035()->u64{f3576()}fn f3576()->u64{len("ab")}fn main()->unit{let n=f1035();}'
     cases = [edit, edit.replace("/2", "/3"), edit.replace("/2", "/3"), failure,
+             signed_local, signed_local, signed_local.replace("/2", "/3"),
+             signed_local.replace("/2", "/0"), signed_param, signed_param,
+             signed_param.replace("f(-2)", "f(-3)"), signed_param,
+             chain, chain, chain[chain.index("fn f3576"):], 'fn main()->unit{let n=len("ab");}',
              unknown, "", "fn", "use dep;" + valid, "model Demo{}", valid,
              "fn main()->unit{\0}", valid.ljust(65536), valid]
     messages = [packet(text) for text in cases]
     expected = subprocess.check_output([*regular, "--stats", label], input=b"".join(messages),
                                        timeout=15).splitlines(keepends=True)
-    assert [json.loads(row)["reused"] for row in expected[:3]] == [0, 1, 2]
+    assert [json.loads(row).get("reused") for row in expected[:16]] == [
+        0, 1, 2, None, 0, 2, 1, None, 0, 0, None, 0, 0, 3, None, 0]
     with listener(checker) as path, socket.socket(socket.AF_UNIX) as sock:
         sock.settimeout(5)
         sock.connect(path)

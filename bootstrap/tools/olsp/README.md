@@ -171,6 +171,9 @@ index is cached until an edit or a document switch.
 
 [build-checker.sh](build-checker.sh) builds a separate process from the
 same compiler, reuse logic, reset primitive and frame checker as ocheck.
+The temporary builder emits the real listener executable. The listener
+counts instruction template bytes during checks and uses the same
+buffered success report as the stdio checker.
 [listener.oil](listener.oil) replaces its stdio driver. The private stream
 carries the same little-endian request lengths and JSON lines. A successful
 check retains ocheck's eligible body cache. The listener captures each
@@ -190,8 +193,9 @@ source for a small fixture, reject incompatible adapter inputs and exercise
 interactive and pipelined traffic, malformed messages, lifecycle errors,
 edit recovery, Unicode positions and limits. Symbol ranges are compared
 with the oindex CLI on the compiler and example programs, including
-[constants](../../tests/const/), [options](../../tests/option/) and
-[callbacks](../../tests/callbacks/). The diagnostic tests compare the
-listener byte for byte with `ocheck --stats` on each target. They also
+[constants](../../tests/const/), [options](../../tests/option/),
+[callbacks](../../tests/callbacks/) and [signed ranges](../../tests/signed-native/).
+The diagnostic tests compare the listener byte for byte with
+`ocheck --stats` on each target. They also
 exercise the launcher, stale updates, size limits, retries, malformed
 replies and recovery after losing the checker.

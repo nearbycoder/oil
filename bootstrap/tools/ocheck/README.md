@@ -58,7 +58,7 @@ regular compiler for those workflows.
 
 ## Reusing checked bodies
 
-The process keeps the most recent eligible successful program. Reuse runs
+The process keeps the previous program only if it was eligible and passed. Reuse runs
 in both modes. By default every response matches a fresh `check --json`,
 including `"reused":0`. Pass `--stats` before the label to set `reused` on
 success to the number of function bodies actually skipped in this frame.
@@ -81,9 +81,9 @@ For example, send these frames in order to `ocheck --stats`.
   results, or a unit result, are eligible. Narrow unsigned types, bounds,
   declared effects and forward calls work. An `i64` parameter or return
   forces a full check. An `i64` local alone permits reuse.
-  Constants, records, enums,
-  generics, deferred effect plans, callback parameters and pixel loads or
-  stores prevent caching. The checker also skips caching when the program
+  Constants, records, enums, generics, deferred effect plans, callback
+  parameters and pixel loads or stores prevent caching. The checker also
+  skips caching when the program
   uses options or slices only in local expressions. This last test is
   conservative. Any identifier spelled `some`, `none` or `packed_slice`
   triggers a full check, even a local name.
@@ -108,17 +108,31 @@ For example, send these frames in order to `ocheck --stats`.
 [the compiler](../../oil.oil), omitting the import loader, model generator
 and command line. It renames the diagnostic and body routines so the
 checker can wrap both. [single.oil](single.oil) drives the shared lexer,
-record and function checkers, and code generator. [checker.oil](checker.oil)
-uses cell 117 to mark a complete request. Cells 124–127 retain the compiler's
-callback state. A frame ends before byte 75,536. Cell 16,383 holds the retry
+record and function checkers, and code generator. Both [build.sh](build.sh)
+and the [olsp listener build](../olsp/build-checker.sh) rename `code`
+when compiling the stream checker. Its replacement counts
+the bytes in each instruction template, preserving the template and image
+limits. The compiler still chooses instructions, checks string escapes
+and validates patch sites. The image is write-only scratch. Only its
+length appears in the response. The builder and `oarray` still use the
+original emitter.
+
+[checker.oil](checker.oil) uses cell 117 to mark a complete request.
+Cells 124–127 retain the compiler's callback state. A frame ends before
+byte 75,536. Cell 16,383 holds the retry
 length in the final eight bytes of the preserved region. Cells 16,384 and
 16,385 hold the reuse count and signature eligibility. Unused input space
 above those cells holds the prior text, packed tokens and body rows. The
-unused import area holds snapshots of the initial header, name buckets and
-runtime image.
+unused import area holds the original header, a 256-cell buffer for writing
+each complete success line at once and a block of zeroes for clearing tables.
+Diagnostics still use the compiler's JSON writer directly.
 
-On success the checker clears the live user tables and restores the
-runtime snapshots. On a diagnostic it discards the tables, cache and
+On success the checker unlinks user functions in reverse registration
+order before clearing their names and descriptors. This restores bucket
+counts and links even when a name shares a bucket with a builtin. It
+clears the live user tables and restores the initial header. It skips
+recording further body rows once it knows a signature or declaration
+prefix rules out caching. On a diagnostic it discards the tables, cache and
 private arena with Linux `MADV_DONTNEED`, restores the initial stack and
 re-enters the checker. The first 128 KiB survive the syscall so a failed
 reuse attempt can be retried from the original frame before any JSON is
@@ -131,8 +145,10 @@ requires the Linux kernel to allow the memory advice call. The temporary
 trusted checker. Submitted programs have the regular compiler's builtins.
 The checker has no build command.
 
-Keep the snapshot ranges and table sizes in sync with the cell map in
-`bootstrap/oil.oil`. The saved runtime prefix is limited to 32 KiB.
+Keep the cell map, packed token layout, bucket links and template size
+calculation in sync with `bootstrap/oil.oil`. See the
+[paired timings](../../../bench/agent/reuse-followup/) for the cost of
+the first check and subsequent edits.
 
 ## Verify
 
@@ -150,5 +166,7 @@ fresh seed checks, including edits that change instruction sizes, effects,
 declaration order, dependencies, constants and generic record updates.
 It checks that callbacks, options, slices and field guards get fresh
 results across retries and edits to otherwise eligible programs.
+It requires fresh diagnostics after removing colliding names, changing
+guard conditions or breaking a previously successful ineligible program.
 It verifies error recovery, reuse counts and private builtin isolation,
 and tests fragmented, oversized and truncated frames.
