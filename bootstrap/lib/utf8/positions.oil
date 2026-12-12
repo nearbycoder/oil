@@ -1,0 +1,78 @@
+// Strict zero-based editor positions. CRLF is a single line terminator.
+// A byte offset in its middle has no corresponding editor position.
+// Each position component fits in 23 bits, even for a full cell workspace.
+export fn utf8_position_line(position: u64) -> u64 {
+    position / 8388608
+}
+
+export fn utf8_position_column(position: u64) -> u64 {
+    position & 8388607
+}
+
+// On a validated span, find the last whole line break strictly before the
+// given offset. Stop updating the position once reaching the desired line.
+fn utf8_lines_before(base: u64, size: u64, offset: u64, limit: u64) -> u64 needs { native } {
+    if offset > size || !utf8_span(base, size) { 0 } else {
+        fold i in range(offset) with state = 0 {
+            let line = utf8_position_line(state);
+            if line == limit { state } else {
+                let p = wrap_add(base, i);
+                let c = cell(p);
+                if c == 10 || (c == 13 && (wrap_add(i, 1) == size || cell(wrap_add(p, 1)) != 10)) {
+                    wrap_mul(wrap_add(line, 1), 8388608) | wrap_add(i, 1)
+                } else { state }
+            }
+        }
+    }
+}
+
+fn utf8_position(base: u64, size: u64, offset: u64) -> result needs { native } {
+    if !utf8_span(base, size) || offset > size { err(1) } else {
+        match utf8_validate(base, size) {
+            ok(count) {
+                let p = wrap_add(base, offset);
+                if offset < size && (utf8_continuation(cell(p))
+                    || (cell(p) == 10 && offset != 0 && cell(wrap_sub(p, 1)) == 13)) {
+                    err(2)
+                } else {
+                    let state = utf8_lines_before(base, size, offset, 4194304);
+                    let start = utf8_position_column(state);
+                    let bytes = wrap_sub(offset, start);
+                    match utf8_utf16_index(wrap_add(base, start), bytes, bytes) {
+                        ok(column) {
+                            let line = utf8_position_line(state);
+                            ok((wrap_mul(line, 8388608) | column) & 9223372036854775807)
+                        }
+                        err(code) { err(code) }
+                    }
+                }
+            }
+            err(at) { err(2) }
+        }
+    }
+}
+
+fn utf8_document_offset(base: u64, size: u64, line: u64, column: u64) -> result needs { native } {
+    if !utf8_span(base, size) || line > size || column > size { err(1) } else {
+        match utf8_validate(base, size) {
+            ok(count) {
+                let state = utf8_lines_before(base, size, size, line);
+                if utf8_position_line(state) != line { err(1) } else {
+                    let start = utf8_position_column(state);
+                    let p = wrap_add(base, start);
+                    let length = fold i in range(wrap_sub(size, start)) with n = 0 {
+                        if n != i { n } else {
+                            let c = cell(wrap_add(p, i));
+                            if c == 10 || c == 13 { n } else { wrap_add(n, 1) }
+                        }
+                    };
+                    match utf8_utf16_offset(p, length, column) {
+                        ok(bytes) { ok(wrap_add(start, bytes) & 8388607) }
+                        err(code) { err(code) }
+                    }
+                }
+            }
+            err(at) { err(2) }
+        }
+    }
+}

@@ -179,6 +179,30 @@ def utf16_cases(folder):
     return [([path], b"", b"", 0, b"")]
 
 
+def position_cases(folder):
+    data = bytearray()
+    rng = random.Random(844)
+    samples = ["", "a\r\nb\nc\rd", "\r\r\n\n", "😀\r\n𐐨", "雪e\u0301\0", "a\u2028b"]
+    for _ in range(96):
+        samples.append("".join(rng.choices("a雪𐐨ß\r\n\t\0", k=rng.randrange(30))))
+    for text in samples:
+        raw = text.encode()
+        data.append(len(raw))
+        data.extend(raw)
+        table = bytearray([255, 255]) * (len(raw) + 1)
+        for i in range(len(text) + 1):
+            if i and text[i-1:i+1] == "\r\n":
+                continue
+            rows = text[:i].replace("\r\n", "\n").replace("\r", "\n").split("\n")
+            offset = len(text[:i].encode()) * 2
+            table[offset] = len(rows) - 1
+            table[offset + 1] = len(rows[-1].encode("utf-16-le")) // 2
+        data.extend(table)
+    path = folder / "lines.bin"
+    path.write_bytes(data)
+    return [([path], b"", b"", 0, b"")]
+
+
 def main():
     with tempfile.TemporaryDirectory() as directory:
         folder = Path(directory)
@@ -212,6 +236,7 @@ def main():
         check_program(folder, "transform", folding + ["validate", "transform"], transform_cases(folder))
         check_program(folder, "utf16", ["codec", "validate", "utf16"], utf16_cases(folder))
         check_program(folder, "packed", packed, [([], b"", b"", 0, b"")])
+        check_program(folder, "positions", ["codec", "validate", "utf16", "positions"], position_cases(folder))
         digest = (HERE / "unicode/grapheme.sha256").read_text().strip()
         check_program(folder, "properties", ["unicode/grapheme_data"], [([], digest, b"", 0, b"")])
 
