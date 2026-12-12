@@ -19,7 +19,7 @@ else:
     from workloads import generate
 
 ROOT = Path(__file__).resolve().parents[2]
-BASELINE = "77dbeced14d787101510725139bdbab8c230981d"
+BASELINE = "b9a0b81f89b5df0abdaed2c3818116baa0cf36b2"
 MACHINES = {"linux-x64": 62, "linux-arm64": 183}
 HOST = {"x86_64": "linux-x64", "aarch64": "linux-arm64"}.get(platform.machine())
 SIDES = ("before", "after")
@@ -281,7 +281,10 @@ def main():
     parser.add_argument("--warmups", type=int, default=2, help="warmup rounds (default 2)")
     parser.add_argument("--core", type=int, help="logical CPU (default first allowed)")
     parser.add_argument("--check", type=Path, help="verify a saved report with one build per job")
-    parser.add_argument("--compare-order", action="store_true",
+    layout = parser.add_mutually_exclusive_group()
+    layout.add_argument("--callers-first", action="store_true",
+                        help="compare compiler versions with callers first on both sides")
+    layout.add_argument("--compare-order", action="store_true",
                         help="compare dependencies first vs callers first using the checkout seed")
     args = parser.parse_args()
     if args.compare_order and (args.before or args.after):
@@ -299,6 +302,8 @@ def main():
             cases = {name: case.with_reverse_order() for name, case in cases.items()}
         else:
             compilers = {side: compiler(work, HOST, side, getattr(args, side)) for side in SIDES}
+            if args.callers_first:
+                cases = {name: case.with_reverse_order().forward for name, case in cases.items()}
         prepare(work, cases)
         if args.check:
             verify(work, cases, compilers, runners, json.loads(args.check.read_text()), HOST)

@@ -154,6 +154,17 @@ class Benchmark(unittest.TestCase):
             self.assertEqual(row["before"]["output_sha256"], row["after"]["output_sha256"])
         subprocess.run([*command, "--check", saved], timeout=60, check=True)
 
+        command.append("--callers-first")
+        forward = json.loads(subprocess.check_output(
+            [*command, "--runs", "1", "--warmups", "0"], timeout=60
+        ))
+        self.assertEqual(forward["schema"], "oil.language.v1")
+        for old, row in zip(report["results"], forward["results"], strict=True):
+            self.assertEqual((old["id"], old["target"]), (row["id"], row["target"]))
+            self.assertNotEqual(old["input_sha256"], row["input_sha256"])
+            self.assertEqual(row["before"]["output_sha256"], row["after"]["output_sha256"])
+        saved.write_text(json.dumps(forward))
+        subprocess.run([*command, "--check", saved], timeout=60, check=True)
         command = [sys.executable, "-B", run.__file__, "--compare-order"]
         saved.write_bytes(
             subprocess.check_output([*command, "--runs", "1", "--warmups", "0"], timeout=60)
