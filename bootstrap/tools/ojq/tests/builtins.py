@@ -125,6 +125,10 @@ def cases():
                 [1, 2], [0], [0, [1]], [False], [[] , {}], [[], "x"], {"a": [1, 2], "b": [3]},
                 [[i * j for i in range(j % 25)] for j in range(128)]]
     yield "transpose", [[value] for value in values + matrices]
+    sorted_items = [[], [2], [-2, 0, 0, 1, 4], [None, False, True, 3.0, "", "λ", [1], {"z": 2}],
+                    *[[0] + [1] * n + [2, 4, 5] for n in range(20)], None, False, "x", {}]
+    yield "bsearch", [[items, key] for items in sorted_items
+                      for key in (None, False, -9, 0, 1, 3, 3.5, "", "λ", "無", [1], {"z": 2})]
 
 def run(command, data):
     result = subprocess.run(command, input=data, capture_output=True, timeout=40)
