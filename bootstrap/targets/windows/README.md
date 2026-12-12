@@ -166,7 +166,7 @@ A helper may declare effects. The caller must declare all of them as well.
 A helper returning `unit` accepts statements and is called as a statement.
 
 Immutable `let` bindings accept integers, `bool`, `bytes`, `slice`,
-`result`, `option`, records and enums, either inferred or declared. A function
+`result`, `option`, arrays, records and enums, either inferred or declared. A function
 has 64 local slots, including parameters. An option counts as two live
 slots. A result carrying a record or enum uses its wider payload plus
 one tag. Scalar-only results retain the Windows target's one-slot
@@ -337,6 +337,39 @@ fn ticks(n: u64, step: u64) -> u64 {
     }
 }
 ```
+
+### Fixed arrays
+
+An immutable `[u64; N]` holds one through eight words. The length is part
+of the type, so even `[u64; 1]` is distinct from `u64`. A literal evaluates
+each element once, from left to right, even when immediately indexed.
+A final comma is optional.
+
+```oil
+const WIDTH: u64 = 3;
+
+fn rotate(a: [u64; WIDTH]) -> [u64; WIDTH] {
+    [a[WIDTH - 1], a[0], a[1]]
+}
+
+fn main() -> unit needs { stdout } {
+    let original = [10, 20, 30,];
+    print(rotate(original)[0]);
+    print(original[0])
+}
+```
+
+This prints 30 and 10. Lengths and zero-based indices use
+[checked constant expressions](#checked-constants). A local or parameter
+cannot select an element, even under a guard. Each read has the full
+`u64` range. For division, bind the element first and guard the binding,
+as in `let d = a[0]; if d > 0 { print(42 / d) }`.
+
+Arrays can pass through helpers, branches, matches and folds. Each element
+counts as one word toward the 16 argument words and 64 live slots. Arrays
+use no record or enum descriptors. Compare elements individually. Nested
+arrays, array fields and array payloads in options, results and enums are
+unsupported.
 
 ### Records
 
@@ -622,8 +655,8 @@ Use `break` or `continue` as a statement inside a `while` or `for` body,
 including in a [nested guard or match arm](../../tests/match-guards/pass/loops.oil).
 `break` leaves the innermost loop. `continue` rechecks a `while` condition
 or advances a range index once. Neither jump can cross a fold, a saved
-operand or an earlier call argument. Calls and references to bindings
-named `break` or `continue` retain their meaning.
+operand, an earlier array element or an earlier call argument. Calls and
+references to bindings named `break` or `continue` retain their meaning.
 
 The [byte histogram](histogram.oil) shares state through `cell(i)` and
 `put_cell(i,value)`. Programs using these native operations reserve
@@ -869,7 +902,9 @@ RCX points to the contiguous payload words and RDX to the corresponding
 tag bytes. R9 still passes the service context. The callee copies the
 payloads and any result or option tags into its own locals.
 
-A record occupies consecutive words in field order.
+An array occupies consecutive words in index order. Even a single-element
+array uses the value area for a computed result. A record occupies
+consecutive words in field order.
 Each option field holds a full payload word followed by a full tag word.
 Projections load both into RAX and RDX. Constructors and updates stage
 both words before evaluating later fields or the base.
@@ -883,14 +918,14 @@ arm for that tag, which reuses the same words even if the guard computed
 another enum in the shared value area. With a final wildcard, the last
 failed guard for each uncovered tag and any unmatched tags branch to
 the same body. A lone wildcard skips the tag load and payload copy.
-Constructors and these calls share a limit of 128 live argument words
-across nested expressions. A return using the value area copies the
+Array literals, constructors and staged calls share a limit of 128 live
+argument words across nested expressions. A return using the value area copies the
 payload to a dedicated eight-word area in the caller, separate from
 pending arguments and locals.
 
 Main and every helper use the same frame size. The base frame has 120 bytes
 for outgoing arguments, service state and scratch space, 64 local words,
-two banks of 64 temporaries and 192 tag bytes. Programs declaring
+two banks of 64 temporaries and 192 tag bytes. Programs using arrays or declaring
 records, enums or helpers with more than three parameters add 128 argument
 words and the eight-word value area, then reserve 320 tag bytes.
 Both frame sizes (1,848 and 3,064 bytes) keep RSP aligned to 16 bytes at
@@ -919,6 +954,14 @@ It runs a Linux reference with explicit `wrap_sub` calls and checks that
 those calls produce the same PE bytes as the proved subtractions.
 Rejection tests check the operator location for reversed subtractions,
 unrelated operands and proofs used after the guard ends.
+The [native array suite](../../tests/native-arrays/) supplies all 36 valid
+index positions, the 16-word argument and 64-slot local case, and the
+window trace. The PE version calls the increment helper directly because
+callbacks are unavailable. The verifier compares the matrix PE bytes
+with equivalent positional records, checks plain and JSON diagnostics,
+and exercises the last staged word and the first word beyond it. The
+Linux-only `--must-use` rejection is outside the PE checks.
+
 The [private function example](../../tests/private-functions/main.oil)
 uses direct calls in the PE suite. Its two `adjust` helpers have different
 signatures and produce `22` and `42`. The verifier checks imports, explicit
@@ -1040,10 +1083,10 @@ compares JSON success and failure output byte for byte, then reproduces
 `oil-linux.exe` and both Linux ELF compilers. It compiles
 the temperature, rate, label and portable option field examples, guard
 and wildcard traces, imported protocol, private helpers and word counter.
-The third stage also rebuilds `singletons.oil`, `controls.oil`,
-`operands.oil` and `differences.oil`. It compares diagnostics for
-119 standalone unsigned arithmetic cases, 39 guarded subtraction cases
-and 15 private function rejections, and tests exclusive output.
+The third stage also rebuilds the six array programs, `singletons.oil`,
+`controls.oil`, `operands.oil` and `differences.oil`. It compares diagnostics for
+119 standalone unsigned arithmetic cases, 39 guarded subtraction cases,
+73 array cases and 15 private function rejections, and tests exclusive output.
 It checks each exit code and uses `fc.exe` to compare executables and stdout
 against expected bytes. It exits with status 0 on success. On a mismatch it exits with
 status 1 and leaves the `actual` directory for inspection. Remove that

@@ -566,7 +566,13 @@ fn user_call(name: u64, ty: u64) -> unit needs { native, stdout } {
 }
 
 fn primary() -> unit needs { native, stdout } {
-    if eat("(") { push(1, 0) } else {
+    if eat("[") {
+        skip();
+        require(peek(0) != 93, "empty array literal");
+        push(55, 0);
+        save(5, cell(68));
+        save(16, cell(0))
+    } else { if eat("(") { push(1, 0) } else {
         let at = cell(0);
         let op = named_operation();
         if op != 0 {
@@ -577,7 +583,7 @@ fn primary() -> unit needs { native, stdout } {
         } else {
             if !option_operand() && !user_operand() { set(20, leaf()) }
         }
-    }
+    } }
 }
 
 fn output_or_primary() -> unit needs { native, stdout } {
@@ -710,13 +716,44 @@ fn builtin_argument(op: u64) -> bool needs { native, stdout } {
     }
 }
 
-// Cell 68 counts live argument words for constructors and calls with
-// record or stack parameters. Nested calls use only the unfilled suffix.
+// Cell 68 counts live words shared by literals, constructors and staged
+// calls. Nested expressions can use only the unfilled suffix.
+fn stage_words(words: u64) -> u64 needs { native, stdout } {
+    let base = cell(68);
+    let next = add(base, words);
+    require(next <= 128, "argument temporary limit");
+    set(68, next);
+    add(argument_base(), base)
+}
+
+// Field 5 saves the argument depth. Field 17 counts completed elements
+// and prevents a loop transfer from skipping past pending operands.
+fn array_element() -> unit needs { native, stdout } {
+    require_at(cell(20) == 1, "array element must be u64", field(16));
+    enqueue(9, stage_words(1), 1);
+    let n = add(field(17), 1);
+    let comma = eat(",");
+    if eat("]") {
+        set(68, field(5));
+        set(20, array_type(n));
+        enqueue(8, add(argument_base(), cell(68)), cell(20));
+        unknown();
+        pop()
+    } else {
+        require(comma, "expected , or ] in array literal");
+        require(n < 8, "array literal exceeds 8 elements");
+        save(17, n);
+        save(16, cell(0));
+        set(20, 0)
+    }
+}
+
 fn stage_argument(d: u64, i: u64) -> bool needs { native, stdout } {
     let expected = parameter_type(d, i);
     let actual = cell(20);
     if expected != actual {
         require_at(!is_nominal(d), "record field type mismatch", field(16));
+        require_at(!is_array(expected) && !is_array(actual), "array argument mismatch", field(4));
         require_at(expected != I64, "expected i64 argument", field(16));
         require_at(actual != I64, "invalid arguments", field(4));
         require_at(!is_option(expected) && !is_option(actual), "option argument mismatch", field(4));
@@ -728,11 +765,8 @@ fn stage_argument(d: u64, i: u64) -> bool needs { native, stdout } {
     let count = if field(6) == 0 { add(i, 1) } else { field(6) };
     if staged(d) {
         let words = if is_nominal(d) { field_width(expected) } else { width(expected) };
-        let next = add(cell(68), words);
-        require(next <= 128, "argument temporary limit");
-        let slot = add(argument_base(), cell(68));
-        if is_nominal(d) { record_access(slot, expected, true) } else { enqueue(9, slot, expected) };
-        set(68, next)
+        let slot = stage_words(words);
+        if is_nominal(d) { record_access(slot, expected, true) } else { enqueue(9, slot, expected) }
     } else {
         if count < arity(d) { enqueue(9, add(temporary(), mul(i, 64)), expected) }
     };
@@ -1394,7 +1428,7 @@ fn fold_value() -> unit needs { native, stdout } {
         let base = field(9);
         if phase == 1 {
             require(integer_type(cell(20)) || cell(20) == 2 || has_tag_byte(cell(20)) ||
-                cell(20) == 6 || is_nominal(cell(20)), "invalid accumulator");
+                cell(20) == 6 || is_nominal(cell(20)) || is_array(cell(20)), "invalid accumulator");
             need("{");
             save(2, cell(20));
             save(16, cell(20)); // The initializer fixes the body's constructor context.
@@ -1442,7 +1476,9 @@ fn finish_operand() -> unit needs { native, stdout } {
         value_body()
     } else {
         if op == 49 || op == 60 || op == 62 || op == 68 { conditional_value() } else {
-            if op == 61 { fold_value() } else { finish_regular() }
+            if op == 61 { fold_value() } else {
+                if op == 55 { array_element() } else { finish_regular() }
+            }
         }
     }
 }
@@ -1458,6 +1494,7 @@ fn parse_expression(block: bool, expected: u64) -> u64 needs { native, stdout } 
         let decimal_at = if cell(20) == 0 { operand() } else { 0 };
         if cell(20) != 0 {
             if eat(".") { set(20, project(cell(20), value_area())) };
+            if peek(0) == 91 { set(20, project_element(cell(20), value_area())) };
             let op = infix();
             let priority = precedence(op);
             if priority > field(1) {

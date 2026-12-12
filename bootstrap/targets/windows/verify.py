@@ -16,6 +16,7 @@ HERE = Path(__file__).resolve().parent
 SOURCE_LIMIT = 512 * 1024
 TYPED_TESTS = HERE / "../../tests/typed"
 CONST_TESTS = HERE / "../../tests/const"
+ARRAY_TESTS = HERE / "../../tests/native-arrays"
 FOLDING_TESTS = HERE / "../../tests/constant-folding"
 SIGNED_TESTS = HERE / "../../tests/signed-native"
 SIGNED_NARROW = HERE / "../../tests/signed-narrow"
@@ -1065,6 +1066,82 @@ def record_table(count):
     return b"".join(f"record Tag{i}(v:u64);\n".encode() for i in range(count))
 
 
+def nested_arrays(extra):
+    # Eight suspended calls keep 120 words live. The last literal ends
+    # at word 128, or 129 if another element is already pending.
+    last = "[0,1,2,3,4,5,6,7][7]"
+    if extra:
+        last = "[0," + last + "][1]"
+    return ("fn keep(a:[u64;8],b:[u64;7],v:u64)->u64{wrap_add(a[7],wrap_add(b[6],v))}"
+            "fn main()->unit needs{stdout}{let a=[0,0,0,0,0,0,0,1];let b=[0,0,0,0,0,2,3];"
+            "print(" + "keep(a,b," * 8 + last + ")" * 8 + ")}").encode()
+
+
+def array_cases(tests):
+    matrix, expected = tests["matrix"](False)
+    full = (tests["FULL"] + "fn main()->unit needs{stdout}{print(full([8,8,8,8,8,8,8,8],"
+            + tests["WIDE"] + ")[7])}")
+    # Keep the shared window trace, calling increment directly on PE.
+    window = (ARRAY_TESTS / "window.oil").read_text()
+    window = (window.replace("apply([40, 41], increment)", "increment(apply([40, 41]))")
+              .replace(", f: fn(u64) -> u64", "").replace("f(pair[1])", "pair[1]")
+              .replace("The callback", "The helper"))
+    return {
+        "arrays": (matrix.encode(), expected),
+        "array-limits": (full.encode(), b"7\n"),
+        "window": (window.encode(), b"10\n20\n30\n20\n18446744073709551615\n0\n2\n0\n7\n42\n"),
+        "array-staging": (nested_arrays(False), b"39\n"),
+        # No nominal declaration or staged helper to request an extended frame.
+        "array-literal": (b"fn main()->unit needs{stdout}{print([40,[1,42,][1],43][1])}", b"42\n"),
+        # Use all nominal descriptors. Preserve tags and earlier elements
+        # across nested calls that overwrite the shared return area.
+        "array-tags": (record_table(256) + b"""
+            fn pair(n:u64)->[u64;2]{[n,wrap_add(n,1)]}
+            fn pick(a:[u64;2],o:option<u64>,b:[u64;2],r:result)->[u64;2]{
+                let x=match o{some(n){n}none{a[0]}};
+                [x,match r{ok(n){n}err(e){wrap_add(b[1],e)}}]
+            }
+            fn main()->unit needs{stdout}{
+                let a=pick(pair(10),none,pair(20),err(1));
+                let b=pick(a,some(30),pair(40),ok(50));
+                print(a[0]);print(a[1]);print(b[0]);print(b[1])
+            }""", b"10\n22\n30\n50\n"),
+    }
+
+
+def array_rejections(tests):
+    for marked, message, code in tests["invalid"]():
+        # --must-use is a separate Linux mode. The PE checker also stops
+        # earlier at unsupported generics, exports and borrow statements.
+        if code == "discarded-result":
+            continue
+        if message == "invalid type argument":
+            marked = marked.replace("@", "").replace("<T>", "<T>@")
+            message = "unsupported type parameters"
+        elif message.startswith("export requires"):
+            marked = "@" + marked.replace("@", "")
+            message = "fn"
+        elif message == "cannot write to slice while borrowed":
+            marked = marked.replace("@", "").replace("borrow ", "@borrow ")
+            message = "unknown binding"
+        elif message == "missing effect":
+            marked = marked.replace("@cell(0)", "cell(0)@")
+            message = "workspace requires native"
+        elif message == "return type mismatch":
+            message = "function return type mismatch"
+        elif message == "invalid comparison":
+            message = "unsupported comparison"
+        yield marked + tests["MAIN"], message
+    for marked, message in [
+        ("record R(@x:[u64;1]);", "expected integer, bool or option field"),
+        ("fn f(a:[u64;2])->u64{if a[0]>0{9@/a[0]}else{0}}", "possible division by zero"),
+        ("fn f(a:[u64;2])->u64{if a[1]>a[0]{a[1]@-a[0]}else{0}}", "possible underflow"),
+        ("fn f(a:[u64;2],b:[u64;1])->unit{}fn g()->unit{@f([1,2],[3,wrap_add(4,5),6])}",
+         "array argument mismatch"),
+    ]:
+        yield marked + tests["MAIN"], message
+
+
 def record_fold(padding):
     # Eight accumulator words, the range limit and the index need ten slots.
     locals_ = b"".join(f"let q{i}={i};".encode() for i in range(padding))
@@ -1904,6 +1981,14 @@ def verify_check_json(work, run, command, sources, compiler, windows=False):
     assert report(paths) == check_failure(path, "missing stdout effect", before, base)
     plain = run([*command, "check", *paths], 2)
     assert not plain.stdout and plain.stderr == expected_diagnostic(path, before, "missing stdout effect"), plain
+    before = b"const N:u64=2;\r\nfn main()->unit{let a:[u64;N]=[1,2];let n=a["
+    (work / folder / "bad input.oil").write_bytes(before + b"N];}")
+    assert report(paths) == check_failure(path, "array index out of bounds", before, base)
+    (work / folder / "bad input.oil").write_bytes(before + b"N-1];}")
+    run([*command, "build", *paths, "-o", "array.exe"])
+    image = work / "array.exe"
+    assert report(paths, 0) == check_success(work, [prefix, empty, folder + "/bad input.oil"], image.read_bytes())
+    image.unlink()
     (work / folder / "bad input.oil").write_bytes(b" " * SOURCE_LIMIT)
     assert report(paths) == check_failure(path, "source read error", base=base, errno=27)
 
@@ -2198,7 +2283,7 @@ def verify_rebuild(folder, runners, host, wine, env, sources):
     return damaged
 
 
-def write_bundle(folder, cases, sources, proofs, proof_errors):
+def write_bundle(folder, cases, sources, proofs, proof_errors, arrays, array_errors):
     """Replay the portable cases with just cmd.exe and Windows file comparison."""
     commands = [
         "@echo off",
@@ -2263,8 +2348,10 @@ def write_bundle(folder, cases, sources, proofs, proof_errors):
     commands.append(r"del actual\oil-linux.exe")
     for program in proofs:
         write_proof(folder, program)
+    for name, (program, _) in arrays.items():
+        (folder / f"{name}.oil").write_bytes(program)
     for name in ("temperature", "samples", "enums", "guards", "wildcards", "options", "differences", *PORTABLE_OPTIONS,
-                 *(p.name for p in proofs)):
+                 *arrays, *(p.name for p in proofs)):
         commands.extend([
             f"set test={name}",
             fr".\actual\stage3.exe build {name}.oil -o actual\{name}.exe",
@@ -2278,7 +2365,8 @@ def write_bundle(folder, cases, sources, proofs, proof_errors):
     errors = bytearray()
     standalone = [(marked, message) for marked, message, caller in proof_errors if not caller]
     failures = [(paths, error) for paths, _, error in private_rejections(folder)]
-    for i, (marked, message) in enumerate(standalone):
+    private_count = len(failures)
+    for i, (marked, message) in enumerate(standalone + array_errors):
         name = f"invalid-{i}.oil"
         before, after = marked.encode().split(b"@")
         (folder / name).write_bytes(before + after)
@@ -2294,13 +2382,13 @@ def write_bundle(folder, cases, sources, proofs, proof_errors):
         ])
     (folder / "errors.bin").write_bytes(errors)
     commands.extend([
-        "set test=private and unsigned diagnostics",
+        "set test=private, unsigned and array diagnostics",
         fr'for %%F in (actual\errors.bin) do if not "%%~zF"=="{len(errors)}" goto failed',
         r"fc.exe errors.bin actual\errors.bin >nul",
         "if errorlevel 1 goto failed",
         r"del actual\errors.bin",
-        f"echo Checked {len(failures) - len(standalone)} private and "
-        f"{len(standalone)} unsigned rejections with stage three",
+        f"echo Checked {private_count} private, {len(standalone)} unsigned and "
+        f"{len(array_errors)} array rejections with stage three",
     ])
     for name in ("protocol", "private"):
         commands.extend([
@@ -2383,6 +2471,10 @@ def run(folder, host, sources):
     proofs = unsigned_proofs(folding)
     option_fields = runpy.run_path(str(RECORD_OPTIONS / "cases.py"))
     signed, signed_failures, explicit_sources = signed_cases()
+    array_tests = runpy.run_path(str(ARRAY_TESTS / "verify.py"))
+    arrays = array_cases(array_tests)
+    array_errors = list(array_rejections(array_tests))
+    explicit_sources[arrays["arrays"][0]] = array_tests["matrix"](True)[0].encode()
     # Exactly 300,000 literal bytes including the initial LF and both
     # terminators. The first print takes four operations, the conditional
     # takes three and each skipped print takes three. Its exit jumps to
@@ -2850,6 +2942,7 @@ def run(folder, host, sources):
     for program, output in difference_cases():
         good.append((program, [], output, 0))
         native_equivalents[program] = explicit_sources[program] = difference_reference(program)
+    good.extend((program, [], output, 0) for program, output in arrays.values())
     source = folder / "in file.oil"
     artifact = folder / "my program.exe"
 
@@ -2939,6 +3032,19 @@ def run(folder, host, sources):
 
     damaged_host = verify_rebuild(folder, runners, host, wine, env, sources)
     seed = folder / "rebuild" / f"linux-{host}.bin"
+    for marked, message in array_errors:
+        before, after = marked.encode().split(b"@")
+        source.write_bytes(before + after)
+        check_source([seed], 2, [*array_tests["FLAGS"], source])
+        rejected = reject_sources([source])
+        assert rejected == expected_diagnostic(source, before, message), (marked, rejected)
+        for command in runners.values():
+            report = subprocess.run([*command, "check", "--json", source], capture_output=True, timeout=15)
+            assert report.returncode == 2 and not report.stderr, report
+            assert json.loads(report.stdout) == check_failure(str(source), message, before), report
+    source.write_bytes(nested_arrays(True))
+    check_source([seed], 0)
+    assert b"argument temporary limit" in reject_sources([source])
     # Some unsupported declarations and missing effects fail earlier in PE.
     earlier = {
         "invalid type argument": b"unsupported type parameters",
@@ -3107,6 +3213,8 @@ def run(folder, host, sources):
     examples[GUARD_TRACE.read_bytes()] = "guards"
     examples[WILDCARD_TRACE.read_bytes()] = "wildcards"
     examples.update({source: case.name for source, case in proofs.items()})
+    array_names = {program: name for name, (program, _) in arrays.items()}
+    examples.update(array_names)
     arg_example = (HERE / "args.oil").read_bytes()
     cases = []
     for index, (program, args, output, status, *streams) in enumerate(good):
@@ -3135,8 +3243,8 @@ def run(folder, host, sources):
             storage = re.search(rb"(?:cell|packed_(?!slice)\w+|slice_get|slice_put|"
                                 rb"(?:read|write|bytes_from|bytes_to)_cells|file_read|file_info)\(", program)
             parameters = re.findall(rb"\bfn\s+\w+\s*\(([^()]*)\)", program)
-            extended = bool(re.search(rb"\b(?:record|enum)\s+\w+\s*[(\{]", program)) or any(
-                params.count(b":") > 3 for params in parameters)
+            extended = (program in array_names or bool(re.search(rb"\b(?:record|enum)\s+\w+\s*[(\{]", program))
+                        or any(params.count(b":") > 3 for params in parameters))
             profile = (uses_args, bool(reads), program.count(b"fn ") - 1,
                        bool(storage), b"write_cells(" in program, extended, b"file_read(" in program,
                        b"redirect(" in program, b"bytes_from_cells(" in program, False,
@@ -3222,8 +3330,9 @@ def run(folder, host, sources):
     if suite.is_dir():
         assert {case[0] for case in cases} >= {
             "wide-results", "typed-results", "records", "quoted-args", "narrow", "temperature", "samples",
-            "enums", "guards", "wildcards", "options", "differences", *PORTABLE_OPTIONS, *(p.name for p in proofs.values())}
-        write_bundle(suite, cases, sources, proofs.values(), proof_errors + difference_errors)
+            "enums", "guards", "wildcards", "options", "differences", *PORTABLE_OPTIONS, *arrays,
+            *(p.name for p in proofs.values())}
+        write_bundle(suite, cases, sources, proofs.values(), proof_errors + difference_errors, arrays, array_errors)
         if wine:
             replay = subprocess.run([wine, "cmd", "/d", "/c", "verify.cmd"], cwd=suite,
                                     env=env, capture_output=True, timeout=120)
@@ -3234,6 +3343,8 @@ def run(folder, host, sources):
         if server.exists():
             subprocess.run([server, "-w"], env=env, check=True, timeout=30)
     print(f"Verified {len(good)} Windows x64 images and {len(bad)} rejections on {', '.join(runners)}")
+    print(f"Checked all 36 array slots against records, {len(array_errors)} array diagnostics "
+          "and the 128-word staging limit")
     print(f"Checked guarded differences, wrapping-equivalent PE bytes and {len(difference_errors)} rejections")
     print("Checked 468 exact unsigned returns, inline divisors, operand order and "
           f"{len(proof_errors)} rejections against Linux")

@@ -36,6 +36,9 @@ const IMAGE_LIMIT: u64 = 16 * 1024 * 1024;
 // Keep signed words outside the scalar and option (65..67) IDs.
 const I64: u64 = 68;
 const SIGN_BIT: u64 = 9223372036854775808;
+// Length is part of the type, even for one word. IDs 129..136 need
+// neither a nominal descriptor nor a source reference.
+const ARRAY_BASE: u64 = 128;
 // Typed results sit above source references and nominal descriptors.
 // Each nine-bit payload ID names a scalar or one of 256 nominal types.
 const RESULT_BASE: u64 = 1048576;
@@ -316,6 +319,13 @@ fn is_result(ty: u64) -> bool { ty == 5 || ty >= RESULT_BASE }
 fn is_option(ty: u64) -> bool { ty >= 65 && ty <= 67 }
 fn has_tag_byte(ty: u64) -> bool { is_result(ty) || is_option(ty) }
 
+fn is_array(ty: u64) -> bool { ty > ARRAY_BASE && ty <= ARRAY_BASE + 8 }
+
+fn array_type(n: u64) -> u64 needs { native } {
+    set(66, 1); // Even a standalone literal needs the extended frame.
+    add(ARRAY_BASE, n)
+}
+
 fn option_type(payload: u64, at: u64) -> u64 needs { native, stdout } {
     let ty = add(64, payload);
     require_at(is_option(ty), "invalid option payload type", at);
@@ -331,7 +341,9 @@ fn is_enum(ty: u64) -> bool needs { native } {
     is_nominal(ty) && (cell(add(ty, 34)) & 16) != 0
 }
 fn plain_width(ty: u64) -> u64 needs { native } {
-    if is_nominal(ty) { cell(add(ty, 34)) & 15 } else { 1 }
+    if is_nominal(ty) { cell(add(ty, 34)) & 15 } else {
+        if is_array(ty) { sub(ty, ARRAY_BASE) } else { 1 }
+    }
 }
 
 // A result with a nominal arm keeps either payload in the value area,
@@ -355,7 +367,7 @@ fn width(ty: u64) -> u64 needs { native } {
 }
 
 fn uses_value_area(ty: u64) -> bool needs { native } {
-    is_nominal(ty) || result_words(ty) != 0
+    is_nominal(ty) || is_array(ty) || result_words(ty) != 0
 }
 
 // Embedded tags travel with the record through every whole-value copy.
@@ -492,7 +504,16 @@ fn type_reference() -> u64 needs { native, stdout } {
     if uppercase(cell(0)) {
         add(1024, identifier())
     } else {
-        builtin_type()
+        if eat("[") {
+            require(eat("u64"), "array element type must be u64");
+            require(eat(";"), "expected ; before array length");
+            skip();
+            let at = cell(0);
+            let n = constant_expression(false);
+            require(eat("]"), "expected ] after array length");
+            require_at(n >= 1 && n <= 8, "array length must be 1..8", at);
+            array_type(n)
+        } else { builtin_type() }
     }
 }
 
@@ -759,7 +780,7 @@ fn check_signature_range(d: u64, i: u64, at: u64) -> unit needs { native, stdout
         }, at)
 }
 
-// Computed records and enums use eight words after the argument slots.
+// Computed records, enums and arrays use eight words after the argument slots.
 // The last word of an enum holds its tag, independent of the active arm.
 fn argument_base() -> u64 { 192 }
 fn value_area() -> u64 { add(argument_base(), 128) }
@@ -787,6 +808,23 @@ fn project(ty: u64, slot: u64) -> u64 needs { native, stdout } {
     let scalar = parameter_type(ty, i);
     record_access(word_slot, scalar, false);
     scalar
+}
+
+fn project_element(ty: u64, slot: u64) -> u64 needs { native, stdout } {
+    require(is_array(ty), "expected an array");
+    advance(1);
+    skip();
+    let at = cell(0);
+    let i = constant_expression(false);
+    require(eat("]"), "expected ] after array index");
+    skip();
+    require(peek(0) != 61 || peek(1) == 61, "arrays are immutable");
+    require_at(i < width(ty), "array index out of bounds", at);
+    // A read has the full u64 range. Keep it distinct from a direct
+    // binding load (8), which can participate in comparison proofs.
+    unknown();
+    enqueue(56, add(slot, i), 1);
+    1
 }
 
 fn integer_literal(n: u64) -> u64 needs { native, stdout } {
@@ -817,8 +855,10 @@ fn leaf() -> u64 needs { native, stdout } {
                 let ty = cell(add(variable(slot), 1));
                 if !is_nominal(ty) { bounds(cell(add(variable(slot), 2)), cell(add(variable(slot), 3))) };
                 if eat(".") { project(ty, slot) } else {
-                    enqueue(8, slot, ty);
-                    ty
+                    if peek(0) == 91 { project_element(ty, slot) } else {
+                        enqueue(8, slot, ty);
+                        ty
+                    }
                 }
             }
         }
