@@ -122,6 +122,25 @@ def main():
             run(cmd, data=b'\n', status=2, stderr=b'CSV expected header at byte 0\n')
             run(cmd, data=b'a\n' + b'x' * (1048576 + 20), output=b'a,row_number\n', status=2,
                 stderr=b'CSV numbered row too large in record 2\n')
+        for cmd in build(folder, "tests/sniff.oil", "core", "reader", "stream", "sniff",
+                         "tests/assertions").values():
+            run(cmd, data=b'a|b,c\n1|2,3')
+            fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                subprocess.run([*cmd, "io"], stdin=fd, check=True, timeout=5)
+            finally:
+                os.close(fd)
+        for cmd in build(folder, "examples/detect.oil", *LIBRARIES, "paged", "sniff",
+                         "examples/io").values():
+            for dialect in ("csv", "tsv", "|", ";"):
+                rows = [["name", "id"], ["\na,b;c|d\te\0", "1"], [], ['"x"' * 24000, "2"],
+                        ["end", "3"]]
+                raw = encoded(rows, dialect, "crlf", "minimal")
+                run(cmd, data=b'\xef\xbb\xbf' + raw, output=encoded(rows, "csv", "lf", "minimal"))
+            run(cmd, data=b'1,2|3\n4,5|6', status=2,
+                stderr=b'CSV delimiter detection failed with code 16\n')
+            run(cmd, data=b'1,2\n', status=2,
+                stderr=b'CSV delimiter detection failed with code 15\n')
         converters = build(folder, "examples/convert.oil", *LIBRARIES, "examples/io")
         for cmd in converters.values():
             run(cmd)

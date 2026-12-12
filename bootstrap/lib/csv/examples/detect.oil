@@ -1,0 +1,22 @@
+// Normalize comma, semicolon, pipe or tab input. Keep the entire detection
+// page for replay. Refuse ambiguous samples before writing anything.
+fn main() -> unit needs { native, stdin, stdout } {
+    let stream = 0;
+    let reader = 16384;
+    let sink = 262144;
+    let row = output(csv_init_bom(reader, 44, 4096, 1048576));
+    let page = output(csv_attach(stream, reader, 65536));
+    let buffer = output(csv_sink_init(sink, 44, false, false, 65536));
+    match csv_sniff_stream(stream, ",;|\t") {
+        ok(separator) {
+            while next_row(stream, reader, sink) {
+                let written = output(csv_write_paged(sink, reader));
+            };
+            let flushed = output(csv_flush(sink));
+        }
+        err(code) {
+            if code >= 256 { let stopped = fault("CSV input errno", wrap_sub(code, 256)); };
+            let stopped = fault("CSV delimiter detection failed with code", code);
+        }
+    }
+}

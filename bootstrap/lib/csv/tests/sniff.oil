@@ -1,0 +1,56 @@
+fn sample(text: bytes) -> u64 needs { native } {
+    for i in range(len(text)) { let saved = packed_set(i, byte_or(text, i, 0)); };
+    len(text)
+}
+
+fn main() -> unit needs { native, stdin, args } {
+    let r = 64;
+    let init = value(csv_init(r, 9, 4, 32));
+    let size = sample("1,2\n3,4");
+    reject(csv_sniff(r, 0, size, true, ""), 1);
+    reject(csv_sniff(r, 0, size, true, "x\n"), 1);
+    reject(csv_sniff(r, 0, size, true, "\""), 1);
+    reject(csv_sniff(r, 512, 1, true, ","), 1);
+    reject(csv_sniff(r, 0, 0, true, ","), 15);
+    reject(csv_sniff(r, 0, size, false, ",|;\t"), 15);
+    expect(csv_get(r, 1), 9);
+    expect(value(csv_sniff(r, 0, size, true, ",|;,\t")), 44);
+    expect(csv_rows(r), 0);
+    expect(csv_offset(r), 0);
+    expect(value(csv_feed(r, 0, size, true)), 4);
+    expect(csv_fields(r), 2);
+    reject(csv_sniff(r, 0, size, true, ","), 2);
+    expect(csv_fields(r), 2);
+    expect(value(csv_reset(r)), init);
+    reject(csv_sniff(r, 0, sample("a|b\n1|2\n3|4|5\n"), true, ",|"), 15);
+    reject(csv_sniff(r, 0, sample("a,b\n1,2\n\"open"), true, ","), 15);
+    expect(value(csv_sniff(r, 0, sample("a,b\n1,2\n\"open"), false, ",")), 44);
+    reject(csv_sniff(r, 0, sample("a,b\n1,2\n\"x\"!"), false, ","), 15);
+    reject(csv_sniff(r, 0, sample("a|b,c\n1|2,3"), true, "|,"), 16);
+    expect(csv_get(r, 1), 44);
+    reject(csv_sniff(r, 0, sample("a,b,c,d,e\n"), true, ",;"), 3);
+    reject(csv_sniff(r, 0, sample("long,long,long,long,long,long,long,long,long"), true, "|"), 4);
+    let separated = sample("\n\r\na;\"b,\n;c\"\r\n\n1;2\r\n\n");
+    expect(value(csv_sniff(r, 0, separated, true, ",;\t|")), 59);
+    expect(value(csv_set_width(r, 2)), 2);
+    reject(csv_sniff(r, 0, separated, false, ";"), 2);
+    expect(value(csv_reset(r)), init);
+    let stream = 128;
+    reject(csv_sniff_stream(4194304, ","), 1);
+    let attached = value(csv_attach(stream, r, 16));
+    reject(csv_sniff_stream(stream, ""), 1);
+    if equal(arg(0), "io") {
+        reject(csv_sniff_stream(stream, ","), 277);
+        reject(csv_next(stream), 277)
+    } else {
+        reject(csv_sniff_stream(stream, ",|"), 16);
+        expect(value(csv_sniff_stream(stream, ",")), 44);
+        expect(value(csv_next(stream)), 1);
+        reject(csv_sniff_stream(stream, ","), 2);
+        expect(csv_fields(r), 2);
+        expect(value(csv_next(stream)), 1);
+        expect(csv_fields(r), 2);
+        expect(value(csv_next(stream)), 0);
+        expect(csv_rows(r), 2)
+    }
+}

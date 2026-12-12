@@ -1,0 +1,112 @@
+// Sample with the same parser and limits as the real input. Only complete
+// nonblank records contribute evidence. A partial final record in a page
+// is still checked for malformed syntax and size errors.
+fn csv_sample_record(reader: u64, start: u64, size: u64, final: bool) -> u64 needs { native } {
+    csv_resume(reader);
+    while csv_get(reader, 10) < size && csv_get(reader, 9) != 3 && csv_get(reader, 5) == 0 {
+        let pos = csv_get(reader, 10);
+        let feed = csv_feed(reader, wrap_add(start, pos), wrap_sub(size, pos), final);
+    };
+    csv_fields(reader)
+}
+
+fn csv_sample_trial(reader: u64, separator: u64, start: u64, size: u64, final: bool) -> result needs { native } {
+    let reset = csv_reset(reader);
+    csv_put(reader, 1, separator);
+    let width = csv_sample_record(reader, start, size, final);
+    let consistent = if width < 2 { false } else {
+        let second = csv_sample_record(reader, start, size, final);
+        while csv_fields(reader) == width && csv_get(reader, 10) < size {
+            let next = csv_sample_record(reader, start, size, final);
+        };
+        let last = csv_fields(reader);
+        second == width && (last == 0 || last == width)
+    };
+    if csv_get(reader, 9) == 3 {
+        let code = csv_get(reader, 12);
+        // Resource exhaustion is inconclusive. A syntax error rules out
+        // this interpretation of the input.
+        if code == 3 || code == 4 { err(code & 255) } else { ok(0) }
+    } else {
+        if consistent { ok(1) } else { ok(0) }
+    }
+}
+
+fn csv_sample_options(candidates: bytes) -> bool {
+    let count = len(candidates);
+    if count == 0 || count > 255 { false } else {
+        fold i in range(count) with valid = true {
+            valid && csv_separator(byte_or(candidates, i, 256))
+        }
+    }
+}
+
+fn csv_sample_fresh(reader: u64) -> bool needs { native } {
+    csv_get(reader, 9) == 0 && csv_get(reader, 10) == 0 && csv_get(reader, 12) == 0
+}
+
+// A unique match configures the fresh reader. On failure restore the
+// original separator and clear all trial bookkeeping before returning.
+fn csv_sniff(reader: u64, start: u64, size: u64, final: bool, candidates: bytes) -> result needs { native } {
+    if !csv_valid(reader) || !csv_separate(reader, start, size) || !csv_sample_options(candidates) {
+        err(1)
+    } else {
+        if !csv_sample_fresh(reader) { err(2) } else {
+            let original = csv_get(reader, 1);
+            let choice = fold i in range(len(candidates)) with found = err(15) {
+                let separator = byte_or(candidates, i, 0);
+                match csv_sample_trial(reader, separator, start, size, final) {
+                    ok(valid) {
+                        if valid == 0 { found } else {
+                            match found {
+                                ok(previous) {
+                                    if previous == separator { found } else { err(16) }
+                                }
+                                err(code) { if code == 15 { ok(separator & 255) } else { found } }
+                            }
+                        }
+                    }
+                    err(code) { err(code) }
+                }
+            };
+            let reset = csv_reset(reader);
+            match choice {
+                ok(selected) { csv_put(reader, 1, selected); ok(selected) }
+                err(code) { csv_put(reader, 1, original); err(code) }
+            }
+        }
+    }
+}
+
+// Fill at most one input page. Leave its cursor at zero so csv_next
+// replays every byte, even after a failed or ambiguous detection.
+fn csv_sniff_stream(stream: u64, candidates: bytes) -> result needs { native, stdin } {
+    if stream > 4194295 || cell(stream) != 1129535026 || !csv_sample_options(candidates) ||
+        !csv_stream_valid(stream, csv_get(stream, 1), csv_get(stream, 2)) {
+        err(1)
+    } else {
+        let reader = csv_get(stream, 1);
+        let capacity = csv_get(stream, 2);
+        let page = wrap_mul(wrap_add(stream, 8), 8);
+        if csv_get(stream, 5) != 0 || csv_get(stream, 3) != 0 || !csv_sample_fresh(reader) {
+            err(2)
+        } else {
+            while csv_get(stream, 4) < capacity && csv_get(stream, 7) == 0 && csv_get(stream, 5) == 0 {
+                let used = csv_get(stream, 4);
+                match packed_read(wrap_add(page, used), wrap_sub(capacity, used)) {
+                    ok(n) {
+                        csv_put(stream, 4, wrap_add(used, n));
+                        if n == 0 { csv_put(stream, 7, 1) }
+                    }
+                    err(number) {
+                        csv_put(stream, 5, 3);
+                        csv_put(stream, 6, wrap_add(256, number))
+                    }
+                }
+            };
+            if csv_get(stream, 5) == 3 { err(csv_get(stream, 6) & 65535) } else {
+                csv_sniff(reader, page, csv_get(stream, 4), csv_get(stream, 7) == 1, candidates)
+            }
+        }
+    }
+}

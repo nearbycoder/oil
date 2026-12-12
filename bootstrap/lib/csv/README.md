@@ -19,6 +19,7 @@ esac
 d=$(mktemp -d)
 lib=(core.oil reader.oil writer.oil rows.oil stream.oil sink.oil)
 "$oil" build "${lib[@]}" examples/io.oil examples/convert.oil -o "$d/convert"
+"$oil" build "${lib[@]}" sniff.oil paged.oil examples/io.oil examples/detect.oil -o "$d/detect"
 "$oil" build "${lib[@]}" builder.oil paged.oil examples/io.oil examples/number.oil -o "$d/number"
 "$oil" build "${lib[@]}" columns.oil project.oil examples/io.oil examples/select.oil -o "$d/select"
 
@@ -42,17 +43,24 @@ qty,name
   repeat a field. A missing or ambiguous name, missing selected value in
   a short row or an empty input stream fails with status 2. Longer rows
   are valid.
+* [detect](examples/detect.oil) samples up to 64 KiB of stdin to choose
+  among comma, tab, pipe and semicolon. It skips a leading UTF-8 signature
+  and converts the entire input to CSV. For example,
+  `printf 'id;label\n7;"a,b"\n' | "$d/detect"` emits `id,label` and
+  `7,"a,b"`. Detection requires two consistent nonblank records and
+  rejects ambiguous samples. Use `convert` for a known delimiter.
 * [number](examples/number.oil) adds a one-based `row_number` column.
   It skips an optional leading UTF-8 signature and requires a nonblank
   header with matching data widths. For example,
   `printf 'fruit,qty\napple,2\n' | "$d/number"` emits
   `fruit,qty,row_number` and `apple,2,1`. Including the added column,
   its limit is 4097 fields and 1 MiB plus 20 decoded bytes per row.
-* All examples read stdin and write stdout. The converter and selector
-  accept up to 4096 fields and 1 MiB of decoded data per input or
-  projected row. Parse errors flush prior
-  complete rows and report a zero-based input byte on stderr. Failure
-  returns status 2. A failed OS write may leave a partial output record.
+* All examples read stdin and write stdout. The converter, detector and
+  selector accept up to 4096 fields and 1 MiB of decoded data per input
+  or projected row. Parse errors flush prior complete rows and report a
+  zero-based input byte on stderr. Detection errors report a code before
+  writing any rows. Failure returns status 2. A failed OS write may leave
+  a partial output record.
 
 ## Data rules
 
@@ -62,8 +70,8 @@ CR and LF inside quotes are preserved. Outside quotes CR, LF and CRLF
 all end a row. CR delivers the row immediately and an optional LF is
 consumed on the next input span. Whitespace is data, including leading
 spaces. A quote in an unquoted field or text after a closing quote is
-invalid. By default no encoding conversion, BOM stripping, comment handling or
-spreadsheet formula escaping is performed.
+invalid. The default parser preserves any BOM. The library performs no
+encoding conversion, comment handling or spreadsheet formula escaping.
 
 Blank lines have zero fields. A row containing only `""` has one empty
 field. A trailing delimiter adds an empty field. The final row may omit
@@ -145,6 +153,31 @@ the reader, call `csv_attach(stream, reader, capacity)` to reserve a page.
 row or `ok(0)` at EOF. EOF and errors persist. The stream owns the
 reader and may buffer bytes from later rows. Use one reader per input
 stream. Avoid interleaving direct reads, manual feed calls or redirects.
+
+### Detecting a delimiter
+
+Load [sniff.oil](sniff.oil) after core, reader and stream. On a freshly
+initialized reader, before setting a width, call
+`csv_sniff(reader, start, size, final, candidates)` with a packed sample
+and a NUL-free Oil `bytes` string of 1–255 legal separators. A success
+returns the unique matching delimiter byte and configures the reader for
+that delimiter. On failure the original delimiter remains selected. Both
+outcomes leave the reader at offset zero. Feed the sample normally to
+parse it. The sample and configured BOM mode are preserved.
+
+The detector tries each candidate with the full parser. A match requires
+at least two complete nonblank records of the same width, at least two
+fields each and no conflicting complete record. Use `final = false` for a
+prefix. An unfinished last record then contributes no width, though any
+syntax error still rules out that candidate. Resource limits encountered
+during a trial return errors 3 or 4. A sample cannot establish the format
+of later input. Errors 15 and 16 allow callers to choose explicitly.
+
+For stdin call `csv_sniff_stream(stream, candidates)` after `csv_attach`
+and before `csv_next`. This can block until EOF or a full input page.
+A full page is treated as a prefix. The stream keeps the sampled bytes,
+so a caller can retry with fewer candidates or call `csv_next` without
+losing input. A failed OS read makes the stream unusable.
 
 ### Creating or extending records
 
@@ -253,6 +286,8 @@ Linear probing can become quadratic with adversarial input.
 | 12 | Projected field absent |
 | 13 | Too few fields for configured width |
 | 14 | Too many fields for configured width |
+| 15 | No separator matched enough consistent nonblank records |
+| 16 | Multiple distinct separators matched the sample |
 | 256 + errno | Linux stream or sink I/O failure |
 
 ## Verification and profiling
@@ -263,7 +298,9 @@ The tests compare generated images across compiler hosts, exercise every
 legal delimiter at each split of a binary record, and check byte-for-byte
 output against Python's CSV module for 25 input and output delimiter
 pairs. Other cases include one-byte pages, 33 MiB input, exact limits,
-malformed quotes, duplicate names and failed writes to `/dev/full`.
+malformed quotes, failed writes to `/dev/full`, BOM and record width
+errors, a 4096-field header reversal, full-range unsigned decimal output
+and delimiter detection across a page split inside a quoted field.
 
 To profile the converter from the example above, run
 `python3 tests/speed.py --trials 31 "$d/convert"`. Supply a second binary
