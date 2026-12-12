@@ -1,0 +1,51 @@
+{
+  "samples_sha256": "4d29b6e72ffbb9dbc8d5455629b6a167c16b9ed2bf300da3c15ab1a38665b538",
+  "measured_checkout": "e5de4f697842d0a1ea82f6cf5f5aa82c6f0aa6ba",
+  "cpu": "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S",
+  "host": "Linux x86_64, 7.2.10-1-cachyos",
+  "filesystem": "btrfs",
+  "versions": {
+    "gawk": "5.4.1",
+    "bawk": "0.1.1",
+    "qemu-aarch64": "11.1.4"
+  },
+  "arm64": {
+    "bytes": 208952,
+    "sha256": "8f97badf790b857a7c2175d2ea199bb408b706cf9b3a163655973877dca8762a"
+  },
+  "archives": {
+    "compiler": {
+      "revision": "3f0246f0223bcce8ee809bfb0126473e4d7097ea",
+      "sha256": {
+        "bootstrap/SHA256SUMS": "9b9f9d9bc291f6bbcd24a2cab4c78d17195641b746f3a2c6db9ccdba6a7fe72b",
+        "bootstrap/seeds/oil-linux-x64": "814b96e67eb6f6601e79061f8426164fc8793c9a32a5ecd169ccec7f609e77e9",
+        "bootstrap/seeds/oil-linux-arm64": "ee04cee48e3066bbd653fd370a8fe6f6975d0a454ec2f7ba0e152728c05e1002"
+      }
+    },
+    "before": {
+      "revision": "cc8f2187e15cb0a850a35e49c63b30ba4145ea87",
+      "sha256": {
+        "bootstrap/tools/oawk/number.oil": "9cc4c05a0f13356caa807c2452140936ee983007c95a6cfd14bd5923b6ef33a9",
+        "bootstrap/tools/oawk/regex.oil": "2713345b8badfd709cc25e68c321adad9c75b52b0c8b9b06ef3e9bbff5105929",
+        "bootstrap/tools/oawk/records.oil": "c2f53251a2e5ab148f2c20168fb1b249e29fe9c286fdfdc1778472aaced44951",
+        "bootstrap/tools/oawk/engine.oil": "8d20f70e12f13364b2586d456b6c779d6d932ca5dbf09412422a6376b8b89b20",
+        "bootstrap/tools/oawk/main.oil": "cfe1ad9f625839619335955d8d4a390879291e83123ac85cdfcf9a4f7ded9aa6",
+        "bootstrap/tools/oawk/engine/test.py": "8e799e0063864bdee00c961fb65454266c3b1db402d95cb95eb11f8123508dee",
+        "bench/updates/oawk-followup/run.py": "93eea65530b234f6dcc20ba2f04c722e6ebe95e70c3054f322a9caaf730de254",
+        "bench/updates/oawk-groups/run.py": "8591d9c023b2e9b7b4a5101b6efa6b086fa3579316ab2293c09339b33e918136",
+        "bench/updates/oawk-groups/samples.json": "5217c5138e3ef17687eb3884e545268ab88e81f3ea6b46bd8aa7a8822d3e4c52"
+      }
+    },
+    "after": {
+      "revision": "7159b926811238c3103a25c4c34388ff1006685e",
+      "sha256": {
+        "bootstrap/tools/oawk/number.oil": "9cc4c05a0f13356caa807c2452140936ee983007c95a6cfd14bd5923b6ef33a9",
+        "bootstrap/tools/oawk/regex.oil": "2713345b8badfd709cc25e68c321adad9c75b52b0c8b9b06ef3e9bbff5105929",
+        "bootstrap/tools/oawk/records.oil": "c2f53251a2e5ab148f2c20168fb1b249e29fe9c286fdfdc1778472aaced44951",
+        "bootstrap/tools/oawk/engine.oil": "cc7656946cb131b8a0bb6288c1e1451d978f34ecc6c09fb9604816c99abb4254",
+        "bootstrap/tools/oawk/main.oil": "cfe1ad9f625839619335955d8d4a390879291e83123ac85cdfcf9a4f7ded9aa6",
+        "bootstrap/tools/oawk/engine/test.py": "e2a7a1ce51c1355cdee6de2bf447c264739c47290c1c4f00183510d869a5f7a0"
+      }
+    }
+  }
+}
