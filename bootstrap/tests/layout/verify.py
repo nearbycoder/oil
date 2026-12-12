@@ -127,7 +127,14 @@ class LayoutTests(unittest.TestCase):
             mutate(limits, "= 65536;", "= 65537;", "request limit")
             mutate(limits, "= 4096;", "= 0;", "invalid transfer chunk")
             mutate(limits, "+ 32768;", "+ 32769;", "capture bound")
-            mutate("tools/oarray/arrays.oil", "add(1100000, t)", "add(700000, t)", "token edits.*overlaps")
+            arrays = "tools/oarray/arrays.oil"
+            mutate(arrays, "add(850000, t)", "add(830000, t)", "read prefixes.*overlaps")
+            mutate(arrays, "add(1150000, t)", "add(1100000, t)", "token edits.*overlaps")
+            mutate(arrays, "add(1450000,", "add(1440000,", "record shapes.*overlaps")
+            mutate(arrays, "add(1451000,", "add(1450500,", "expression starts.*overlaps")
+            mutate(arrays, "add(1452000,", "add(1451500,", "used shapes.*overlaps")
+            mutate(arrays, "= 4130732;", "= 4130731;", "FirstBox.*overlaps")
+            mutate(arrays, "= 512;", "= 256;", "shape or edit bit width")
             mac = "targets/macos/"
             mutate(mac + "literals.oil", "cell(51) < 15000", "cell(51) < 15001", "literal offsets.*overlaps")
             mutate(mac + "maps.oil", "1750000", "1750001", "first map backup.*overlaps packed Mach-O")

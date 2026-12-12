@@ -326,14 +326,30 @@ def arrays(c, root):
     m.packed("input", c.text, c.limit + 1, FRONTEND + " render")
     m.packed("array templates", start, stop - start)
     m.packed("discovery image", c.image, c.image_size)
-    m.cells("token edits", a.number("edit_slot", "add(#, t)") + 1, bound, "order emit render")
-    shapes = a.constant("ShapeCount")
-    ops = a.constant("RemoveIndex")
-    stride = a.number("used_slot", "add(mul(#, op), shape)")
-    require(stride > shapes and "constSignedPayload:u64=ShapeCount;" in "".join(a.code.split()),
-            "oarray: missing shape slot for signed payload")
-    m.cells("used shapes", a.number("used_slot", f"add(#, add(mul({stride}, op), shape))"),
-            ops * stride, "order emit render")
+    live = "order emit render"
+    m.cells("read prefixes", a.number("read_slot", "add(#, t)") + 1, bound, live)
+    m.cells("token edits", a.number("edit_slot", "add(#, t)") + 1, bound, live)
+    # Record arrays use two cells per shape, indexed beyond all scalar,
+    # option and boxed templates. IDs share the nine-bit edit payload.
+    scale = a.constant("OpScale")
+    records = c.source.number("nominal_declaration", "require(cell(97) < #,")
+    shapes = a.constant("ShapeCount") + 4 + records
+    code = "".join(a.code.split())
+    require(scale == 512 and shapes <= scale and "constSignedPayload:u64=ShapeCount;" in code
+            and "constTemplateCount:u64=ShapeCount+4;" in code
+            and "constEndScale:u64=OpScale*32;" in code, "oarray: shape or edit bit width")
+    m.cells("record shapes", a.number("shape_row", "add(#, mul(shape, 2))"), shapes * 2, live)
+    frames = (m.regions["parser frames"].end - m.regions["parser frames"].start) // (16 * CELL)
+    m.cells("expression starts", a.number("expression_start", f"add(#, sub(cell(8), {c.root}) / 16)"),
+            frames, live)
+    ops = a.constant("ReadRecord") + c.source.number("record_declaration", "require(n < #,")
+    require(a.constant("RemoveIndex") <= ops <= 32, "oarray: invalid op width")
+    m.cells("used shapes", a.number("used_slot", "add(#, add(mul(OpScale, op), shape))"),
+            ops * scale, live)
+    slots = c.source.number("bind", "if add(index, type_width(t)) > # {")
+    m.cells("constant aliases", a.number("alias_slot", "add(#, mul(i, 2))"), slots * 2, live)
+    for name in ("FirstBox", "RecordShapes", "UserLimit"):
+        m.cells(name, a.constant(name), 1, live)
     for name in ("OutPos", "OutLimit", "CopiedTo"):
         m.cells(name, e.constant(name), 1, "order emit render")
     m.cells("recheck flag", s.constant("Rechecking"), 1, "order emit recheck")
