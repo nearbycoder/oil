@@ -94,6 +94,40 @@ fn type_parameters_delta(a: u64, b: u64) -> u64 needs { native } {
         } { 33554432 } else { 0 }
     }
 }
+// A pure callback takes unrestricted scalar inputs. A narrow unsigned
+// return can widen to u64. Keep a possible full interval when an endpoint
+// needs constant evaluation, and leave body dependencies to the compiler.
+fn callback_input(t: u64) -> bool needs { native } {
+    if !is_name(t, "u64") { callback_scalar_at(t, false) } else {
+        let low = match unsigned_doc_bound(t, false) {
+            ok(n) { n == 0 }
+            err(code) { true }
+        };
+        low && match unsigned_doc_bound(t, true) {
+            ok(n) { n == 18446744073709551615 }
+            err(code) { true }
+        }
+    }
+}
+fn callback_signature(d: u64) -> bool needs { native } {
+    let ret = get(d, 5);
+    get(d, 7) == 0 && type_parameter_count(d) == 0 &&
+        (callback_scalar_at(ret, true) || unsigned_type_at(ret)) &&
+        fold i in range(get(d, 4)) with valid = true {
+            let t = parameter_token(d, i);
+            valid && !borrowed_parameter(t) && callback_input(wrap_add(t, 2))
+        }
+}
+// Direct calls can still supply an ordinary slice. A named callback must
+// match exactly, and strict callers cannot alias a loan with a mutable slice.
+fn added_borrow_delta(a: u64, b: u64) -> u64 needs { native } {
+    let callback = if callback_signature(a) { 268435456 } else { 0 };
+    let mutable = fold i in range(get(b, 4)) with found = false {
+        let t = parameter_token(b, i);
+        found || (!borrowed_parameter(t) && is_name(wrap_add(t, 2), "slice"))
+    };
+    if mutable { callback | 536870912 } else { callback }
+}
 // Calls and constructors bind by position. Renaming a parameter is
 // advisory, but renaming a record field breaks existing projections.
 fn parameters_delta(a: u64, b: u64) -> u64 needs { native } {
@@ -102,18 +136,17 @@ fn parameters_delta(a: u64, b: u64) -> u64 needs { native } {
     let common = if left < right { left } else { right };
     let fields = get(a, 10) == 2;
     let arity = if left == right { 0 } else { if fields { 32768 } else { 4 } };
-    fold j in range(common) with flags = arity {
+    let delta = fold j in range(common) with flags = arity {
         let x = parameter_token(a, j);
         let y = parameter_token(b, j);
         let names = if same_name(x, y) { 0 } else { if fields { 131072 } else { 16 } };
         let types = if same_annotation(a, wrap_add(x, 2), b, wrap_add(y, 2)) { 0 } else { if fields { 65536 } else { 8 } };
-        // Accepting a loan broadens the set of valid calls. Dropping
-        // the marker invalidates callers that pass a borrowed view.
         let access = if fields || borrowed_parameter(x) == borrowed_parameter(y) { 0 } else {
             if borrowed_parameter(y) { 4194304 } else { 8388608 }
         };
         flags | names | types | access
-    }
+    };
+    if (delta & 4194304) != 0 { delta | added_borrow_delta(a, b) } else { delta }
 }
 // Match by name so reordering two unlike payloads does not invent type
 // changes. Adding even one variant breaks an existing exhaustive match.
@@ -208,7 +241,7 @@ fn change_kind(flags: u64) -> bytes {
 }
 fn breaks(flags: u64) -> bool {
     (flags & (1 | 4 | 8 | 32 | 64 | 256 | 512 | 32768 | 65536 | 131072 | 262144 | 524288 | 1048576 |
-        8388608 | 16777216 | 67108864 | 134217728)) != 0
+        8388608 | 16777216 | 67108864 | 134217728 | 268435456 | 536870912)) != 0
 }
 // Resolve old references before opening the new version. Walk every
 // incoming edge at most once, starting from all breaking declarations.
@@ -241,17 +274,31 @@ fn collect_impact() -> unit needs { native } {
     while cell(85) < cell(86) {
         let i = get(4060000, cell(85));
         inc(85);
+        // By dequeue time all shorter paths have been processed and the
+        // first site has won any tie. Inherit its target's final reference
+        // in the indexer's spare graph stack, even through hidden helpers.
+        let depth = get(2943000, i);
+        if depth > 1 {
+            let site = get(2960000, i);
+            put(4076384, i, if depth == 2 { site } else { get(4076384, symbol_id(target(site))) })
+        };
         set(87, get(decl(i), 14));
         while cell(87) != 0 {
             let entry = cell(link(cell(87)));
             let caller = entry / 17592186044416;
-            impact_visit(caller, wrap_add(get(2943000, i), 1), cell(87), get(2977000, i));
+            impact_visit(caller, wrap_add(depth, 1), cell(87), get(2977000, i));
             set(87, (entry / 33554432) & 524287)
         }
     }
 }
 fn impacted(i: u64) -> bool needs { native } {
     get(2943000, i) > 1 && in_scope(decl(i))
+}
+fn json_impact_site(site: u64) -> unit needs { native, stdout } {
+    out("{\"name\":");
+    name(site);
+    location(site);
+    out("}")
 }
 fn json_impact() -> unit needs { native, stdout } {
     out(",\"impact\":{\"count\":");
@@ -272,32 +319,42 @@ fn json_impact() -> unit needs { native, stdout } {
             number(wrap_sub(get(2943000, i), 1));
             out(",\"changeIndex\":");
             number(get(4060000, symbol_id(root)));
-            out(",\"site\":{\"name\":");
-            name(site);
-            location(site);
-            out("}}");
+            out(",\"site\":");
+            json_impact_site(site);
+            if get(2943000, i) > 2 {
+                out(",\"changeSite\":");
+                json_impact_site(get(4076384, i))
+            };
+            out("}");
             wrap_add(n, 1)
         } else { n }
     };
     out("]}")
+}
+fn md_impact_site(site: u64) -> unit needs { native, stdout } {
+    let t = token(site);
+    out("`");
+    raw_token(site);
+    out("` at source ");
+    number(wrap_add(get(t, 4), 1));
+    out(", line ");
+    number(get(t, 2));
+    out(", column ");
+    number(get(t, 3))
 }
 fn md_impact() -> unit needs { native, stdout } {
     out("## Potentially affected callers\n\n");
     if cell(88) == 0 { out("No additional callers found.\n") };
     for i in range(cell(52)) {
         if impacted(i) {
-            let site = get(2960000, i);
-            let t = token(site);
             out("- `");
             raw_token(cell(decl(i)));
-            out("` via `");
-            raw_token(site);
-            out("` at source ");
-            number(wrap_add(get(t, 4), 1));
-            out(", line ");
-            number(get(t, 2));
-            out(", column ");
-            number(get(t, 3));
+            out("` via ");
+            md_impact_site(get(2960000, i));
+            if get(2943000, i) > 2 {
+                out(" · final reference ");
+                md_impact_site(get(4076384, i))
+            };
             out(" · distance ");
             number(wrap_sub(get(2943000, i), 1));
             out(" · change ");
@@ -334,6 +391,8 @@ fn reasons(flags: u64) -> unit needs { native, stdout } {
     reason(flags, 16, "parameter_name");
     reason(flags, 4194304, "borrow_added");
     reason(flags, 8388608, "borrow_removed");
+    reason(flags, 268435456, "callback_target_lost");
+    reason(flags, 536870912, "borrow_alias_restricted");
     reason(flags, 32768, "field_count");
     reason(flags, 65536, "field_type");
     reason(flags, 131072, "field_name");

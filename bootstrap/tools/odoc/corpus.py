@@ -5,7 +5,7 @@ import os
 import subprocess
 import sys
 
-compiler, program, emulator, other, temp, *project = sys.argv[1:]
+compiler, program, emulator, other, temp, other_compiler, *project = sys.argv[1:]
 versions = [Path("tools/odoc/examples") / f"v{i}.oil" for i in [1, 2]]
 
 
@@ -276,6 +276,130 @@ assert report["changes"][0]["reasons"] == ["return_type"]
 caller, = report["impact"]["callers"]
 assert caller["name"] == "main" and caller["site"]["name"] == "increment"
 assert caller["distance"] == 1 and caller["site"]["location"]["byte"] == apply.read_bytes().index(b"increment")
+
+
+def check_client(label, files, *, stdout=None, error=None, strict=True):
+    """Check the same sources with each host seed. Build and run only after success."""
+    hosts = [([], compiler)]
+    if emulator:
+        hosts.append(([emulator], other_compiler))
+    flags = ["--must-use"] + (["--strict-borrows"] if strict else [])
+    diagnostics = []
+    for prefix, seed in hosts:
+        command = [*prefix, seed]
+        checked = subprocess.run([*command, "check", "--json", "--all", *flags, *files],
+                                 capture_output=True, timeout=15)
+        assert checked.returncode == (2 if error else 0) and not checked.stderr, (label, seed, checked.stdout)
+        report = json.loads(checked.stdout)
+        if error:
+            diagnostic, = report["diagnostics"]
+            assert not report["ok"] and (diagnostic["file"], diagnostic["message"]) == error, diagnostic
+            diagnostics.append(diagnostic)
+        else:
+            assert report["ok"] and not report["diagnostics"]
+            exe = Path(temp, f"{label}-{Path(seed).name}")
+            subprocess.run([*command, "build", *flags, *files, "-o", exe], check=True, timeout=15)
+            assert subprocess.check_output([*prefix, exe], timeout=15) == stdout, (label, seed)
+    if error:
+        assert diagnostics[0] == diagnostics[-1]
+        return diagnostics[0]
+
+
+# Hold the two clients fixed across revisions. Only one of their private
+# readers passes width as a callback, inside a nested call.
+api, client, independent = [Path("tools/odoc/examples/readings", name + ".oil")
+                            for name in ("api", "client", "other")]
+previous = [api, client, independent]
+expected_stdout = b"42\n42\n1\n42\n"
+check_client("previous", previous, stdout=expected_stdout)
+public = json.loads(output("--contract", *previous))
+assert [f["name"] for f in public["functions"]] == ["ceiling", "first", "second"]
+assert public["functions"][0]["returns"] == "u64[0..=LIMIT]" and "records" not in public
+assert public["constants"] == [{"name": "BASE", "type": "u64", "value": "41"},
+                               {"name": "LIMIT", "type": "u64[BASE..=255]", "value": "BASE+1"}]
+shared = json.loads(output("--all", "--contract", *previous))
+assert "read" not in [f["name"] for f in shared["functions"]]
+reading, = shared["records"]
+assert reading["typeParameters"] == ["A", "B"]
+assert [f["type"] for f in reading["fields"]] == ["option<A>", "u8[1..=LIMIT]", "option<B>"]
+
+# Distinguish a proposed public record from a native export. The field
+# alone must pull both constants into this draft's default contract.
+draft = Path(temp, "draft.oil")
+draft.write_text(api.read_text().replace("export fn ceiling", "fn ceiling") +
+                 "export fn consume(row: Reading<bool, bytes>) -> u64 { row.count }\n")
+contract = json.loads(output("--contract", draft))
+assert contract["records"] == [reading] and contract["constants"] == public["constants"]
+assert contract["functions"][0]["parameterTypes"] == ["Reading<bool,bytes>"]
+check_client("draft", [draft, client, independent], error=(str(draft), "export requires scalar parameters"))
+reordered = Path(temp, "draft-reordered.oil")
+reordered.write_text(draft.read_text().replace("<A, B>", "<B, A>"))
+report = json.loads(output("--diff", "--impact", draft, reordered, status=1))
+change, = report["changes"]
+assert change["reasons"] == ["type_parameter_name", "field_type"]
+assert [c["name"] for c in report["impact"]["callers"]] == ["consume"]
+
+# A second, direct caller proves that each changed API still builds.
+direct = Path(temp, "direct.oil")
+direct.write_text("fn main() -> unit needs { stdout } { print(width(packed_slice(0, 42))); "
+                  "show_total(packed_slice(0, 21), packed_slice(21, 21)) }\n")
+check_client("previous-direct", [api, direct], stdout=b"42\n42\n")
+for label, before, after, reasons, rejection in [
+    ("rename", "<A", "<Item", ["type_parameter_name"], None),
+    ("reorder", "<A, B>", "<B, A>", ["type_parameter_name", "field_type"], "binding type mismatch"),
+    ("equivalent", "-> u8", "-> u64[0..=255]", [], None),
+    ("lower", "= 41", "= 40", ["constant_value"], "field outside declared range"),
+    ("raise", "= 41", "= 42", ["constant_value"], None),
+    ("callback", "width(data:", "width(borrow data:", ["borrow_added", "callback_target_lost"],
+     "callback type mismatch"),
+    ("alias", "show_total(left:", "show_total(borrow left:", ["borrow_added", "borrow_alias_restricted"],
+     "cannot pass borrowed source to mutable parameter"),
+]:
+    replacement = Path(temp, label + "-api.oil")
+    replacement.write_text(api.read_text().replace(before, after))
+    current = [replacement, client, independent]
+    if rejection:
+        check_client(label + "-direct", [replacement, direct], stdout=b"42\n42\n")
+        diagnostic = check_client(label, current, error=(str(client), rejection))
+    else:
+        check_client(label, current, stdout=b"42\n43\n1\n42\n" if label == "raise" else expected_stdout)
+    breaking = label in ("reorder", "lower", "raise", "callback", "alias")
+    args = ["--diff", "--impact", "--before-files", "3", *previous, *current]
+    report = json.loads(output("--all", *args, status=int(breaking)))
+    assert report["compatible"] == (not breaking) and report["breakingCount"] == int(breaking)
+    assert [c["reasons"] for c in report["changes"]] == ([reasons] if reasons else [])
+    callers = report["impact"]["callers"]
+    assert all(c["changeIndex"] == 0 and c["name"] != "second" for c in callers)
+    if label in ("lower", "raise"):
+        exports = json.loads(output(*args, status=1))
+        assert [c["reasons"] for c in exports["changes"]] == [["constant_value"]]
+        assert [(c["name"], c["distance"]) for c in exports["impact"]["callers"]] == [
+            ("LIMIT", 1), ("ceiling", 2), ("first", 4)]
+        assert [(c["name"], c["distance"]) for c in callers if c["name"] in ("Reading", "main")] == [
+            ("Reading", 2), ("main", 3)]
+    else:
+        assert not json.loads(output(*args))["changes"]
+    if label in ("callback", "alias"):
+        # A consumer can navigate to the compiler's failing token in the
+        # unedited client even when the old and new API byte counts differ.
+        assert [(c["name"], c["distance"]) for c in callers] == (
+            [("first", 2), ("main", 3)] if label == "callback" else [("main", 1)])
+        for caller in callers:
+            site = caller.get("changeSite", caller["site"])
+            loc = site["location"]
+            assert report["files"][loc["file"]]["path"] == diagnostic["file"]
+            assert all(loc[k] == diagnostic[k] for k in ("byte", "line", "column"))
+            assert loc["combinedByte"] == report["files"][loc["file"]]["start"] + loc["byte"]
+            assert loc["combinedByte"] != diagnostic["combinedByte"]
+            assert client.read_bytes()[loc["byte"]:loc["endByte"]].decode() == site["name"]
+        if label == "callback":
+            assert callers[0]["site"]["name"] == "read"
+            md = output("--markdown", "--all", *args, status=1)
+            assert b"final reference `width` at source 2" in md and b"`callback_target_lost`" in md
+        else:
+            check_client("ordinary-alias", current, stdout=expected_stdout, strict=False)
+print("Compared seven API edits with unchanged clients, including callback and strict alias rejections")
+
 total = 0
 bundles = [["oil.oil"], project, [widths], [temperature], [samples], [entries], protocol, [options], [attempt], [callbacks],
            arrays, ["tests/native-arrays/window.oil"],

@@ -400,7 +400,7 @@ diff mode to avoid hiding removals.
 | --- | --- |
 | Removal, rename or loss of export | Addition or gain of export |
 | Different parameter count, positional type or return type | Parameter name change |
-| Removed `borrow` on a slice parameter | Added `borrow` on a slice parameter |
+| Removed `borrow` or lost callback or alias compatibility | Added `borrow` with neither loss |
 | Different field count, positional type or field name | |
 | Changed constant type or initializer | |
 | Variant added, removed, renamed or given a different payload type | Variant order change |
@@ -415,9 +415,27 @@ follow the old declaration order, then additions in the new source order.
 Moving a function, reordering effect names or editing only a body produces
 no interface change. Changing either result payload counts as a type
 change. Whitespace and comments inside the annotation do not affect the
-diff. Adding `borrow` lets a
-function accept both ordinary and read-only views (`borrow_added`).
-Removing it invalidates calls using a borrowed view (`borrow_removed`).
+diff. Removing `borrow` invalidates calls using a borrowed view
+(`borrow_removed`).
+
+Adding `borrow` lets a parameter accept both ordinary and read-only views
+(`borrow_added`). Two other constraints can make this change breaking.
+
+* `callback_target_lost` means the old signature could match a
+  [pure callback](../../tests/callbacks/). A callback expecting `slice`
+  rejects a function taking `borrow slice`. The old function must be
+  nongeneric and pure, with unrestricted scalar inputs and a scalar or
+  unit result. A narrow unsigned return can widen to `u64`. The comparison
+  conservatively allows for a full `u64` input range when bounds require
+  evaluation. It does not inspect the body's callback dependencies.
+* `borrow_alias_restricted` means another parameter still takes an ordinary
+  `slice`. A caller passing the same slice to both parameters can fail
+  [strict borrow checking](../../tests/exclusive/). This check covers
+  explicit slice parameters. It does not trace aliases through record
+  fields, type substitutions or function bodies.
+
+These checks use the declarations even when the comparison omits client
+files. Use `--all` for native shared functions with borrowed parameters.
 
 Changing an option payload is breaking. On a record, changing the payload
 or adding or removing the option wrapper reports `field_type`.
@@ -481,7 +499,42 @@ caller by `name`, `location` and `exported`. Its `distance` is the minimum
 number of references to a breaking change. The zero-based `changeIndex`
 points into `changes` and `site` names the first reference along a shortest
 path. Equal distances prefer the earlier breaking declaration, then the
-earlier call site. Markdown numbers sources and changes starting at one.
+earlier call site. For a distance greater than one, `changeSite` gives
+the final reference on that same path. It includes the name and old
+location even inside a file-local helper. Markdown numbers sources and
+changes starting at one.
+
+### Check an unchanged client
+
+The [readings API](examples/readings/api.oil) exposes `LIMIT` and `BASE`
+through the return bound of `ceiling`. The [client](examples/readings/client.oil)
+also uses the shared record `Reading<bool,bytes>` and passes `width` as a
+callback. Its private `read` and [another file's helper](examples/readings/other.oil)
+have the same name. Only the first uses `width`.
+
+```sh
+demo=bootstrap/tools/odoc/examples/readings
+old=("$demo"/{api,client,other}.oil)
+work=$(mktemp -d)
+sed 's/width(data:/width(borrow data:/' "$demo/api.oil" > "$work/api.oil"
+new=("$work/api.oil" "$demo"/{client,other}.oil)
+out/odoc --contract "${old[@]}"
+out/odoc --all --diff --impact --before-files 3 "${old[@]}" "${new[@]}"
+```
+
+The comparison exits 1. In each caller row, read `changeSite` when present
+and otherwise `site`. Use `location.file` to index `files` and `location.byte`
+to find the callback argument in the unchanged client. The combined byte
+offset changes when the API file grows.
+
+The [verifier](corpus.py) checks, builds and runs this client with the
+previous API and checks seven edits. A consistent type parameter rename
+and an equivalent numeric interval still build. Reversing the type
+parameters changes the binding of both optional fields and breaks the
+client. Lowering `BASE` excludes its count of 42. Raising `BASE` also
+reports `constant_value`, though this client still builds. A breaking
+report identifies a contract change that can affect clients. Test the
+actual clients to find which ones fail.
 
 ### Preventing documentation regressions
 

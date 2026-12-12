@@ -1,0 +1,17 @@
+fn apply(measure: fn(slice) -> u64, data: slice) -> u64 { measure(data) }
+
+private fn read() -> u64 {
+    apply(width, packed_slice(0, ceiling()))
+}
+
+// Measure a full batch.
+export fn first() -> u64 { read() }
+
+fn main() -> unit needs { stdout } {
+    let row: Reading<bool, bytes> = Reading(value: some(false), count: 42, prior: some("old"));
+    print(row.count);
+    print(first());
+    print(second());
+    let half = packed_slice(0, 21);
+    show_total(half, half)
+}

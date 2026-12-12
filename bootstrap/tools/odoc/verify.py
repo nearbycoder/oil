@@ -555,6 +555,7 @@ def graph_source(excluded):
 
 graph = diff(graph_source([]), graph_source(roots), "--impact", status=1)
 assert graph["impact"]["count"] == len(graph["impact"]["callers"]) == size - len(roots)
+by_name = {c["name"]: c for c in graph["impact"]["callers"]}
 for row in graph["impact"]["callers"]:
     n = int(row["name"][1:])
     assert int(row["site"]["name"][1:]) in edges[n]
@@ -568,6 +569,13 @@ for row in graph["impact"]["callers"]:
             break
     else:
         raise AssertionError(row)
+    if row["distance"] == 1:
+        assert "changeSite" not in row
+    else:
+        # Follow the selected first hop, including ties in this cyclic graph.
+        via = by_name[row["site"]["name"]]
+        assert via["distance"] + 1 == row["distance"] and via["changeIndex"] == row["changeIndex"]
+        assert row["changeSite"] == via.get("changeSite", via["site"])
 
 # A long chain through internal functions should produce a single caller,
 # without recursion or repeated output for each intermediate link.
@@ -576,6 +584,8 @@ wrapper = b"export fn entry()->unit{step11999()}"
 deep = diff(b"export fn step0()->unit{}" + chain + wrapper, wrapper, "--impact", status=1)
 row, = deep["impact"]["callers"]
 assert row["name"] == "entry" and row["distance"] == 12000
+assert row["changeSite"]["name"] == "step0"
+assert row["changeSite"]["location"]["byte"] == len(b"export fn step0()->unit{}fn step1()->unit{")
 
 # The regression gate distinguishes compatibility, unchanged coverage debt,
 # lost text, and a previously private function becoming part of the API.
@@ -937,6 +947,31 @@ for left, right, reason, breaking in [
 plain = packet.replace(b"borrow data", b"data")
 change, = diff(plain, packet, "--all")["changes"]
 assert not change["breaking"] and change["reasons"] == ["borrow_added"]
+
+# Test the previous callback signature without requiring a caller in the
+# supplied release. An ordinary second slice also permits strict aliasing.
+for signature, losses in [
+    ("(s:slice)->unit", ["callback_target_lost"]),
+    ("(s:slice,n:u64[0..=18446744073709551615])->u8", ["callback_target_lost"]),
+    ("(s:slice,n:u64[0..=MAX])->bytes", ["callback_target_lost"]),
+    ("(s:slice,t:slice)->bool", ["callback_target_lost", "borrow_alias_restricted"]),
+    ("(s:slice,t:slice)->unit needs{stdout}", ["borrow_alias_restricted"]),
+    ("(s:slice,borrow t:slice)->bool", []),
+    ("(s:slice,n:u8)->u64", []),
+    ("(s:slice,n:u64[1..=MAX])->u64", []),
+    ("(s:slice,n:u64[0..=42])->u64", []),
+    ("(s:slice,f:fn()->unit)->unit", []),
+    ("(s:slice)->option<u64>", []),
+    ("(s:slice)->unit needs{stdout}", []),
+    ("<T>(s:slice,x:T)->T", []),
+]:
+    old = ("fn probe" + signature + "{}").encode()
+    new = old.replace(b"(s:slice", b"(borrow s:slice")
+    report = diff(old, new, "--all", status=int(bool(losses)))
+    change, = report["changes"]
+    assert change["reasons"] == ["borrow_added", *losses]
+    assert change["breaking"] == bool(losses) and report["compatible"] == (not losses)
+
 # As with public nominal types, these synthetic exports are for checking
 # a proposed interface. The native compiler restricts actual exports.
 types = b"record Header(n:u64);enum Problem{Missing(u64)}record Hidden(value:u64);"

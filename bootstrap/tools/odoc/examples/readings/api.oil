@@ -1,0 +1,13 @@
+const BASE: u64 = 41;
+const LIMIT: u64[BASE..=255] = BASE + 1;
+
+record Reading<A, B>(value: option<A>, count: u8[1..=LIMIT], prior: option<B>);
+
+// Maximum number of readings in a batch.
+export fn ceiling() -> u64[0..=LIMIT] { LIMIT }
+
+fn width(data: slice) -> u8 { slice_len(data) & 255 }
+
+fn show_total(left: slice, right: slice) -> unit needs { stdout } {
+    print(wrap_add(slice_len(left), slice_len(right)))
+}
