@@ -7,52 +7,76 @@
 [The five frontends](../tools) receive the exact arguments passed to the native
 commands. Oil handles CLI logic, and C hosts provide the engines. ojq links
 libjq. File discovery and search use PCRE2. Blood uses its own corresponding
-flags. [All 305 compatibility scenarios](results/conformance.json) match stdout
+flags. [All 735 compatibility scenarios](results/conformance.json) match stdout
 and status in this environment, with unordered listings normalized where specified.
 Only the eleven tasks below were timed. Lower wall times are better.
 
 | Workload | Oil | Blood | Native | Blood / Oil |
 |---|---:|---:|---:|---:|
-| [Count, 1 in 17](../tools/ogrep/main.oil) | ogrep 2.448 | bgrep 2.824 | rg 3.358 | 1.15× |
-| [Count, 1 in 2](../tools/ogrep/main.oil) | ogrep 4.281 | bgrep 5.202 | rg 6.714 | 1.22× |
-| [Numbered lines](../tools/ogrep/main.oil) | ogrep 2.913 | bgrep 3.456 | rg 6.404 | 1.19× |
-| [List regular files](../tools/ofd/main.oil) | ofd 1.467 | bfd 1.819 | fd 5.962 | 1.24× |
-| [List .rs files](../tools/ofd/main.oil) | ofd 1.364 | bfd 1.611 | fd 5.741 | 1.18× |
-| [Allocated KiB](../tools/odu/main.oil) | odu 11.918 | bdu 12.312 | du 12.065 | 1.03× |
-| [Apparent bytes](../tools/odu/main.oil) | odu 11.158 | bdu 12.265 | du 12.219 | 1.10× |
-| [JSON paths](../tools/ojq/main.oil) | ojq 11.845 | bjq 13.193 | jq 155.579 | 1.11× |
-| [JSON names](../tools/ojq/main.oil) | ojq 12.531 | bjq 14.186 | jq 169.811 | 1.13× |
-| [Sum TSV column 1](../tools/oawk/main.oil) | oawk 1.726 | bawk 3.402 | gawk 18.217 | 1.97× |
-| [Sum CSV column 3](../tools/oawk/main.oil) | oawk 8.633 | bawk 18.826 | gawk 83.551 | 2.18× |
+| [Count, 1 in 17](../tools/ogrep/main.oil) | ogrep 2.918 | bgrep 3.350 | rg 3.911 | 1.15× |
+| [Count, 1 in 2](../tools/ogrep/main.oil) | ogrep 2.672 | bgrep 5.618 | rg 7.170 | 2.10× |
+| [Numbered lines](../tools/ogrep/main.oil) | ogrep 3.106 | bgrep 3.660 | rg 6.980 | 1.18× |
+| [List regular files](../tools/ofd/main.oil) | ofd 1.508 | bfd 1.956 | fd 6.544 | 1.30× |
+| [List .rs files](../tools/ofd/main.oil) | ofd 1.432 | bfd 1.725 | fd 6.181 | 1.20× |
+| [Allocated KiB](../tools/odu/main.oil) | odu 13.547 | bdu 15.113 | du 14.210 | 1.12× |
+| [Apparent bytes](../tools/odu/main.oil) | odu 6.023 | bdu 7.031 | du 6.605 | 1.17× |
+| [JSON paths](../tools/ojq/main.oil) | ojq 11.595 | bjq 13.776 | jq 165.739 | 1.19× |
+| [JSON names](../tools/ojq/main.oil) | ojq 11.763 | bjq 14.558 | jq 177.146 | 1.24× |
+| [Sum TSV column 1](../tools/oawk/main.oil) | oawk 2.187 | bawk 4.032 | gawk 20.350 | 1.84× |
+| [Sum CSV column 3](../tools/oawk/main.oil) | oawk 8.609 | bawk 19.638 | gawk 87.427 | 2.28× |
 
-The table shows the last of three full runs. Oil had a lower median wall
-time than Blood on all 11 tasks in each run, up from 7 in the
-[prior CLI study](results/previous-cli.json) and 4 in the
-[first CLI study](results/previous-commands.json). The new oawk batches
-eligible numeric updates and ofd streams large listings. See the
-[research, profiles and limits](optimization.md) and [paired comparisons
-with both Blood and native tools](results/command-gaps.md).
+The table shows the last run. [Run 1](results/previous-run1.json),
+[run 2](results/previous-run2.json) and [run 3](results/commands.json)
+used the same executable hashes, arguments and inputs from
+[885cfcf](https://github.com/nearbycoder/oil/tree/885cfcf/tools).
+Oil had the lower median wall time against both peers for all 11 tasks in
+all three runs. This ranking applies to those inputs and this machine.
 
 ### Results to watch
 
-[Run 1](results/previous-run1.json) and [run 3](results/commands.json)
-had lower Oil medians than the native programs in all eleven tasks.
-In [run 2](results/previous-run2.json), GNU du led on allocated disk
-space. The latest interval for that task includes zero against both
-competitors. All three runs used the same executables, inputs and commands.
-
-Four Oil wall times triggered the 5% regression warning in run 3 against
-the prior study. Both disk queries, numbered search and JSON names used
-unchanged Oil executables. Keep investigating the absolute slowdown even
-where Oil leads. The [JSON scanner](../tools/ojq/projection.h) handles
-literal paths over complete records. Other filters and uncertain input
-still use libjq.
+Timing varied across runs. Sparse search took 2.69, 7.80 and 2.92 ms
+in Oil. Blood also slowed to 7.98 ms in the second run. Individual
+rounds overlap. Compare the full samples and [paired intervals](results/command-gaps.md)
+before drawing conclusions. Run 3 had four wall-time regressions above
+5% versus [the previous build](results/previous-dec11-3.json), in sparse
+and numbered search, allocated disk usage and TSV sum. Dense search
+improved from 4.28 to 2.67 ms. The [earlier optimization study](optimization.md)
+retains all three measurements from that build.
 
 Reproduce with `python3 bench/run.py --cli --fetch-blood --runs 31 --core 6`
 using an available logical CPU. Check source identities, arguments and medians
-with `python3 bench/report.py --cli`. Generate the historical comparison with
-`python3 bench/gaps.py --baseline bench/results/previous-cli.json --markdown --details`.
-Its exit status is 1 because four regression warnings remain active.
+with `python3 bench/report.py --cli`. Recreate the comparison with
+`python3 bench/gaps.py --baseline bench/results/previous-dec11-3.json --markdown --details`.
+Its status is 1 while regression warnings remain active.
+
+## Freestanding Oil
+
+[The self-hosted command build](https://github.com/nearbycoder/oil/tree/c46c575/bootstrap/tools)
+uses Oil and direct Linux system calls. The [first measurement](results/history/freestanding-first.json)
+is from [5982d60](https://github.com/nearbycoder/oil/tree/5982d60), and
+[the packed-byte measurement](results/history/freestanding-packed.json)
+is from [0eac3ec](https://github.com/nearbycoder/oil/tree/0eac3ec).
+The [integrated run](results/freestanding.json) includes recursive search,
+regex matching, AWK interpretation and jq evaluation at c46c575. The
+three builds led Blood on 0, 5 and 8 of 11 tasks. Check the individual
+runs because each measured both references again. Numbered lines, JSON
+names and the TSV sum were slower than Blood in the integrated run.
+Both disk queries trailed GNU du. JSON names differed from Blood by
+0.03 ms. Repeat before treating a close ranking as stable.
+
+The [x64](results/standalone-x64.json) and
+[emulated ARM64](results/standalone-arm64.json) builds each matched 566
+of 735 native comparisons, including 104 nonzero statuses. No cases
+were skipped. Only matching stdout and status count. Stderr is diagnostic.
+The raw files include tool, source and case hashes. Use the exact revision
+to verify historical hashes. On a newer revision use the baseline option
+to report changes.
+
+```sh
+python3 bench/freestanding.py --fetch-blood --core 6 --runs 31
+python3 bench/standalone_parity.py --gaps --baseline bench/results/standalone-x64.json
+python3 bench/standalone_parity.py --target linux-arm64 --gaps --baseline bench/results/standalone-arm64.json
+```
 
 ## Focused programs
 
