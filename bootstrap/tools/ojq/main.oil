@@ -272,15 +272,15 @@ fn j_process() -> unit needs { native, stdin, stdout, stderr, fs, args } {
             let root = j_read(cell(9));
             x_query(root);
             j_source_status();
-            if simple && cell(12197) != 0 {
+            if simple {
                 if cell(12216) != 0 {
-                    // The next input must run the evaluator to update the
+                    // The next input must run x_query to update the
                     // final runtime error status, even if its shape matches.
                     j_set(17, 0);
                     j_set(18, 0);
                     j_set(30, 0)
                 } else {
-                    if cell(18) != 0 && x_third(cell(12208)) == 1 {
+                    if cell(12197) != 0 && cell(18) != 0 && x_third(cell(12208)) == 1 {
                         let node = x_first(cell(12208));
                         if cell(node) == 3 || cell(node) == 4 { j_set(20, node) }
                     }

@@ -148,9 +148,45 @@ fn j_query_pop() -> unit needs { native } {
     j_set(13, wrap_sub(cell(13), 1))
 }
 
+// A bad selector can recur on every input. Use literals for the offset
+// so repeated diagnostics never consume the immutable byte arena.
+fn j_selector_digit(n: u64) -> bytes {
+    if n < 5 {
+        if n == 0 { "0" } else { if n == 1 { "1" } else {
+            if n == 2 { "2" } else { if n == 3 { "3" } else { "4" } }
+        } }
+    } else {
+        if n == 5 { "5" } else { if n == 6 { "6" } else {
+            if n == 7 { "7" } else { if n == 8 { "8" } else { "9" } }
+        } }
+    }
+}
+
+fn j_selector_message(text: bytes) -> unit needs { native, stderr } {
+    match write_error(text) {
+        ok(written) {}
+        err(code) { process_exit(2) }
+    }
+}
+
+fn j_selector_error(where: u64) -> unit needs { native, stdout, stderr } {
+    j_flush();
+    j_selector_message("J408 incompatible value for filter at byte ");
+    // Filter offsets fit in four decimal digits (4096-byte limit).
+    let unused = fold i in range(4) with divisor = 1000 {
+        if divisor > 0 {
+            if where >= divisor || divisor == 1 { j_selector_message(j_selector_digit((where / divisor) % 10)) }
+        };
+        divisor / 10
+    };
+    j_selector_message("\n")
+}
+
 // A pending iterator stores its next entry. One means not started and
 // zero means finished. The query stack is independent of the printer.
-fn j_query(root: u64) -> unit needs { native, stdout } {
+fn j_query(root: u64) -> unit needs { native, stdout, stderr } {
+    let previous = cell(14);
+    j_set(12216, 0);
     j_query_push(root);
     while cell(13) > 0 {
         let depth = wrap_sub(cell(13), 1);
@@ -172,11 +208,17 @@ fn j_query(root: u64) -> unit needs { native, stdout } {
                 let selector = j_selector(depth);
                 let kind = cell(selector) & 7;
                 if !j_accepts(cell(node), kind) {
-                    if (cell(selector) & 8) == 0 {
-                        j_flush();
-                        j_diagnostic("J408 incompatible value for filter at byte", j_get(selector, 2))
-                    };
-                    j_query_pop()
+                    if (cell(selector) & 8) != 0 {
+                        j_query_pop()
+                    } else {
+                        // Keep any output already emitted, but abandon all
+                        // pending iterators for this input. Only successful
+                        // inputs contribute a last result for -e.
+                        j_selector_error(j_get(selector, 2));
+                        j_set(13, 0);
+                        j_set(14, previous);
+                        j_set(12216, 5)
+                    }
                 } else {
                     if kind == 4 {
                         let entry = if pending == 1 { j_get(node, 1) } else { pending };
