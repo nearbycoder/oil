@@ -1,0 +1,121 @@
+// Two 4098-cell halves allow two normalized inputs or one joined result.
+// A 4096-byte UNC volume may acquire one final root separator.
+export fn path_workspace() -> u64 { 8196 }
+
+fn path_buffers(work: u64, start: u64, capacity: u64) -> bool {
+    let size = path_workspace();
+    let separate = capacity == 0 || sat_add(work, size) <= start || sat_add(start, capacity) <= work;
+    path_fits(work, size, size) && path_fits(start, capacity, 0) && separate
+}
+
+fn path_deliver(work: u64, width: u64, start: u64, capacity: u64) -> result needs { native } {
+    if width > capacity {
+        err(4)
+    } else {
+        for i in range(width) { path_store(wrap_add(start, i), cell(wrap_add(work, i))) };
+        ok(width & 16383)
+    }
+}
+
+fn path_anchor_width(layout: u64) -> u64 {
+    let kind = layout / 8192;
+    let volume = layout & 8191;
+    if kind == 2 { 2 } else { if path_has_root(kind) { volume + 1 } else { volume } }
+}
+
+fn path_write_anchor(text: bytes, windows: bool, layout: u64, work: u64) -> u64 needs { native } {
+    let volume = layout & 8191;
+    let width = path_anchor_width(layout);
+    for i in range(width) {
+        let c = byte_or(text, i, 0);
+        let slash = i >= volume || path_is_separator(c, windows);
+        path_store(wrap_add(work, i), if slash { path_separator(windows) } else { c })
+    };
+    width
+}
+
+// Only a '..' component can pop a preceding name. Stop at the anchor
+// and preserve every unmatched '..' when there is no root.
+fn path_previous(work: u64, anchor: u64, width: u64, separator: u64) -> u64 needs { native } {
+    fold i in range(wrap_sub(width, anchor)) with first = anchor {
+        let pos = wrap_sub(wrap_sub(width, 1), i);
+        if first == anchor && cell(wrap_add(work, pos)) == separator {
+            wrap_add(pos, 1)
+        } else { first }
+    }
+}
+
+fn path_append(text: bytes, first: u64, end: u64, work: u64, anchor: u64, width: u64, separator: u64) -> u64 needs { native } {
+    let next = if width > anchor {
+        path_store(wrap_add(work, width), separator);
+        wrap_add(width, 1)
+    } else { width };
+    let count = wrap_sub(end, first);
+    path_copy_bytes(text, first, count, wrap_add(work, next));
+    wrap_add(next, count)
+}
+
+fn path_push(text: bytes, first: u64, end: u64, work: u64, anchor: u64, width: u64, separator: u64, rooted: bool) -> u64 needs { native } {
+    let count = wrap_sub(end, first);
+    let dot = byte_or(text, first, 0) == 46;
+    if count == 0 || (count == 1 && dot) {
+        width
+    } else {
+        if count == 2 && dot && byte_or(text, wrap_add(first, 1), 0) == 46 {
+            if width == anchor && rooted {
+                width
+            } else {
+                let prev = path_previous(work, anchor, width, separator);
+                let at = wrap_add(work, prev);
+                let parent = wrap_sub(width, prev) == 2 && cell(at) == 46 && cell(wrap_add(at, 1)) == 46;
+                if width == anchor || parent {
+                    path_append(text, first, end, work, anchor, width, separator)
+                } else {
+                    if prev == anchor { anchor } else { wrap_sub(prev, 1) }
+                }
+            }
+        } else {
+            path_append(text, first, end, work, anchor, width, separator)
+        }
+    }
+}
+
+// A payload never grows beyond its source length plus one separator
+// when joining. Fold state holds the output width and next input start.
+fn path_reduce(text: bytes, windows: bool, first: u64, work: u64, anchor: u64, width: u64, rooted: bool) -> u64 needs { native } {
+    let size = len(text);
+    let count = wrap_add(wrap_sub(size, first), 1);
+    let separator = path_separator(windows);
+    let result_state = fold i in range(count) with state = path_pack(width, first) {
+        let pos = wrap_add(first, i);
+        if pos == size || path_is_separator(byte_or(text, pos, 0), windows) {
+            let n = path_push(text, state & 8191, pos, work, anchor, state / 8192, separator, rooted);
+            wrap_add(wrap_mul(n, 8192), wrap_add(pos, 1))
+        } else { state }
+    };
+    result_state / 8192
+}
+
+fn path_canonical(text: bytes, windows: bool, layout: u64, work: u64) -> u64 needs { native } {
+    let anchor = path_write_anchor(text, windows, layout, work);
+    let first = path_raw_anchor(text, layout);
+    path_reduce(text, windows, first, work, anchor, anchor, path_has_root(layout / 8192))
+}
+
+fn path_finish(work: u64, width: u64) -> u64 needs { native } {
+    if width == 0 { path_store(work, 46); 1 } else { width }
+}
+
+fn path_normalize(text: bytes, windows: bool, work: u64, start: u64, capacity: u64) -> result needs { native } {
+    if !path_buffers(work, start, capacity) {
+        err(4)
+    } else {
+        match path_layout(text, windows) {
+            ok(layout) {
+                let width = path_canonical(text, windows, layout, work);
+                path_deliver(work, path_finish(work, width), start, capacity)
+            }
+            err(code) { err(code) }
+        }
+    }
+}

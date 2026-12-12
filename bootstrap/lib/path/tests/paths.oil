@@ -1,0 +1,43 @@
+// Write paths in chunks, including generated paths over 4096 bytes.
+fn path_test_write(start: u64, size: u64) -> unit needs { native, stdout } {
+    write("v");
+    for j in range(wrap_add(size, 4095) / 4096) {
+        let pos = wrap_mul(j, 4096);
+        let remaining = wrap_sub(size, pos);
+        let count = if remaining > 4096 { 4096 } else { remaining };
+        let n = write_cells(wrap_add(start, pos), count);
+    };
+    print("")
+}
+
+fn path_test_run(mode: bytes, a: bytes, b: bytes, windows: bool, work: u64, start: u64, capacity: u64) -> result needs { native } {
+    path_normalize(a, windows, work, start, capacity)
+}
+
+fn main() -> unit needs { args, native, stdout } {
+    let mode = arg(0);
+    for i in range(sat_sub(argc(), 1) / 3) {
+        let pos = wrap_mul(i, 3);
+        let windows = equal(arg(wrap_add(pos, 1)), "w");
+        let a = arg(wrap_add(pos, 2));
+        let b = arg(wrap_add(pos, 3));
+        let work = 4186108;
+        let start = 1;
+        let capacity = 12290;
+        let sentinel = put_cell(start, 1234);
+        let low = put_cell(0, 98);
+        let high = put_cell(12291, 99);
+        let guard = put_cell(4186107, 100);
+        match path_test_run(mode, a, b, windows, work, start, capacity) {
+            ok(n) { path_test_write(start, n) }
+            err(code) {
+                if cell(start) != 1234 { let unused = fault("partial path", code); };
+                write("e");
+                print(code)
+            }
+        };
+        if cell(0) != 98 || cell(12291) != 99 || cell(4186107) != 100 {
+            let unused = fault("out of bounds", i);
+        }
+    }
+}

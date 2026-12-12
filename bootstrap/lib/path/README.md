@@ -71,6 +71,24 @@ or inspect its endpoints. The index preserves `.` and `..` as names.
 It needs `native` and leaves the output untouched on error. A capacity
 of 2048 components is enough for any supported input.
 
+## Normalization
+
+Add [normalize.oil](normalize.oil) after the layout and parts files.
+
+`path_normalize(text, windows, work, start, capacity)` needs `native`.
+Reserve `path_workspace()` (8196) cells at `work`. Supply a separate
+destination at `start`. The scratch and destination ranges must fit
+entirely and must be disjoint. Success returns `ok(length)` with one
+byte per destination cell, no terminator. A short or overlapping
+destination gives `err(4)`. Scratch contents are unspecified after a
+call. An error leaves the destination untouched.
+
+Normalization merges separators, removes `.`, cancels a name with the
+following `..` and discards parent steps above a root. An unmatched
+parent survives in a relative path. An empty relative path becomes
+`.`, a drive alone stays `C:`, and a bare UNC volume gains its root
+separator. An output of 4097 cells covers every supported single input.
+
 ## Tests
 
 Run `./verify.sh` for differential tests. Use `QEMU_AARCH64` on x64
