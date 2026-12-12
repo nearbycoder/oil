@@ -32,10 +32,11 @@ that share an origin.
   fixed output width and `local_poll` writes only the third cell of each
   triple. [The writer cases](verify.py) list the checked operations.
 
-Unknown spans alone do not trigger this diagnostic. Byte spans do not
-propagate across user calls, through aggregate payloads or changing fold
-accumulators. The compiler does not pair stdout capture with its eventual
-commit. A successful check cannot guarantee stable bytes. The
+Unknown spans alone do not trigger this diagnostic. The compiler also
+tracks [selected fields and payloads](../field-spans/) and can follow
+[one fixed-width store through direct calls](../helper-loans/). It can
+lose a span in a changing fold accumulator or a conditional helper. It
+does not pair stdout capture with its eventual commit. A successful check cannot guarantee stable bytes. The
 [ownership probes](../ownership-probes/) exercise these limits.
 
 ## Verification

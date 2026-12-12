@@ -145,8 +145,10 @@ The workflow below assumes the Linux checkout unless a tool lists another host.
   For example, after `borrow v = packed_slice(14, 4);`, `put_cell(2, 66)`
   would write bytes 16 through 23 and overlap the loan. The check also
   follows [known slice fields and selected payloads](bootstrap/tests/field-spans/README.md)
-  through copies, updates, `match` and `try`. It can lose the range at
-  a helper call, a dynamic offset or an unknown write length.
+  through copies, updates, `match` and `try`. It can trace a
+  [fixed-width write through a helper](bootstrap/tests/helper-loans/README.md)
+  when the call supplies the missing bounds. A second write, a dynamic
+  offset or captured output can still escape this check.
 - A borrow reads the current bytes. End it before reusing the buffer.
   For an immutable copy, include [snapshot.oil](bootstrap/lib/snapshot/snapshot.oil)
   and call `snapshot_take_packed(start, size, scratch, capacity)`.
@@ -156,6 +158,13 @@ The workflow below assumes the Linux checkout unless a tool lists another host.
   Run [oloan](bootstrap/tools/oloan/README.md) after the compiler to check
   for overlapping writes through helpers. Use `--deny-unknown` to stop
   when it cannot establish the destination. Review those cases separately.
+- When a lookup can fail or return no value, use
+  [`result<option<u64>, u64>`](bootstrap/tests/result-options/README.md).
+  `ok(some(0))` returns zero, `ok(none)` reports absence and `err(i)`
+  reports an error. After `let item = try lookup(i);`, match `some` and
+  `none` on `item`. The success can hold `u64`, `bool` or `bytes`. The error
+  must be `u64`. Try the [portable lookup](bootstrap/tests/result-options/lookup.oil)
+  on Linux, Apple silicon, Windows x64 or Wasm.
 - For an optional field in a [generic record](bootstrap/tests/generic-options/README.md),
   declare `record Box<T>(item: option<T>);`. Use `Box(some(false))`
   or supply a type for absence with `let b: Box<bool> = Box(none);`.

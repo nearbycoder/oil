@@ -164,6 +164,12 @@ The self-build requires only a seed, Oil source and a Linux kernel.
   The [telemetry window](examples/telemetry-window/) uses the same
   three-second window for load and throttling. Either measurement can
   be missing independently of the other.
+* Use [optional successes](tests/result-options/) for an operation that can
+  fail or find nothing. In `result<option<bytes>, u64>`, `ok(some(""))`
+  holds an empty string, `ok(none)` holds no string and `err(i)` reports
+  a failure. The option may also hold `u64` or `bool`. The error must
+  be plain `u64`. See the [gauge log](examples/gauge-log/) for a parser
+  that uses `try` to propagate the first bad byte.
 * [Generic functions](tests/generics/) and [generic records](tests/generic-records/)
   take up to four type parameters. Calls infer these from inputs, including
   record fields and the payloads of [`result<T, E>`](tests/parametric/).

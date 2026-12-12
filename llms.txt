@@ -60,8 +60,9 @@ another. This constraint follows direct calls, wrappers and fold state.
 On Linux and Apple silicon, strict checking also rejects direct writes
 when the compiler can prove that two byte ranges overlap. It tracks
 known slice fields, selected match and try payloads and decoded literal
-lengths through immutable locals. Dynamic offsets, helper calls and
-captured output can hide writes. Run oloan --deny-unknown on the same
+lengths through immutable locals. Direct helpers can expose one known
+fixed-width store. Further writes, dynamic offsets and captured output
+can still escape the check. Run oloan --deny-unknown on the same
 sources and review gaps.
 End the borrow before reusing a buffer. For a stable binary copy include
 bootstrap/lib/snapshot/snapshot.oil. snapshot_take_packed takes a start
@@ -187,6 +188,12 @@ Signed range endpoints are decimal literals with an optional minus sign.
 Use option<u64>, option<bool> or option<bytes> for absence. Annotate
 let x: option<u64> = none; or infer from some(0). Match both arms
 exactly once, e.g. match x { some(n) { n } none { 7 } }.
+For a lookup that can also fail, return result<option<u64>, u64>.
+Use ok(some(0)) for zero, ok(none) for absence and err(i) for a failure.
+After let item = try lookup(i); match both option arms on item.
+The option may contain u64, bool or bytes. The error must be u64.
+See bootstrap/tests/result-options/lookup.oil for Linux, Apple silicon,
+Windows x64 and both Wasm modes.
 Use record Item(label: option<bytes>); and Item(label: none, ..item)
 to clear a field. A generic record can declare record Box<T>(item:option<T>);
 with T set to u64, bool or bytes. Box(some(false)) infers Box<bool>.

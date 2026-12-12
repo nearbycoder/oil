@@ -220,6 +220,10 @@ Oil supports numeric results, scoped file reads and a native loopback HTTP liste
 The [same sensor program](bootstrap/tests/portable/generic-option.oil)
 uses a generic record to distinguish a missing reading from `false` on
 Linux, Apple silicon, Windows x64 and WebAssembly.
+On those targets, [a lookup](bootstrap/tests/result-options/lookup.oil)
+can return `result<option<u64>, u64>` to separate absence, zero and an
+error. The [gauge log](bootstrap/examples/gauge-log/) uses this type to
+keep reading after a malformed line on Linux.
 The Linux and Apple silicon seeds support [inferred generic functions](bootstrap/tests/generics/),
 [generic results](bootstrap/tests/parametric/), [enums carrying records](bootstrap/tests/variants/)
 and [read-only slice borrows](bootstrap/tests/borrows/).

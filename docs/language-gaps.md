@@ -224,6 +224,11 @@ bootstrap/tests/signed-narrow/verify.sh bootstrap/seeds
   `bool` or `bytes`. See the [reading cache](../bootstrap/examples/reading-cache/).
   Passing an option as `T`, nesting options and using `option<T>` in
   a generic function signature remain unsupported.
+* **Optional results.** Linux, Apple silicon, Windows x64 and Wasm
+  accept [`result<option<bytes>, u64>`](../bootstrap/tests/result-option-cross/)
+  and equivalents with `bool` or `u64` inside the option. A successful
+  `try` leaves the option intact. An option in the error arm, a different
+  error type or a type variable inside the option remains unsupported.
 * **Field layout.** Each embedded option uses two words even when absent.
   Four options fill the eight-word record budget. Two such parameters
   fill 16 argument words and six more copies fill 64 live slots. Both
@@ -303,9 +308,11 @@ also rejects 82 formerly accepted mutations and passes all 90 stable
 controls. This includes replacing a borrowed field with a disjoint slice.
 The compiler preserves [selected payloads](../bootstrap/tests/field-spans/)
 through `match` and `try`, and follows [literal lengths](../bootstrap/tests/loan-literals/)
-through immutable locals. In a [separate suite](../bootstrap/tests/ownership-probes/),
-22 mutations still pass, including writes through helpers and captures.
-[oloan](../bootstrap/tools/oloan/) flags all 22 on these inputs. Unknown
+through immutable locals. The [helper checks](../bootstrap/tests/helper-loans/)
+can follow one unconditional fixed-width store through direct calls.
+In a [separate suite](../bootstrap/tests/ownership-probes/), seven of 46
+mutations still pass, including captured output and deferred writes.
+[oloan](../bootstrap/tools/oloan/) flags all seven on these inputs. Unknown
 destinations can still need review. A borrow cannot freeze bytes or keep
 an allocation alive through a reset.
 
