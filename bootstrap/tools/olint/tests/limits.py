@@ -44,6 +44,10 @@ def verify(temp, command, emulator, other):
     late = b"fn f()->unit{" + b";" * 520000 + b"if x==x{}}"
     hit = invoke(late, 1)["diagnostics"]
     assert len(hit) == 1 and hit[0]["byte"] == late.index(b"==")
+    late = b"fn f()->unit{" + b";" * 520000 + b"let q=1;let q=2;}"
+    hit = invoke(late, 1, ["--context"])["diagnostics"]
+    assert len(hit) == 1 and hit[0]["related"]["byte"] == late.index(b"q")
+    assert hit[0]["column"] == late.rindex(b"q") + 1
     source = b"fn f()->bool{x==x}"
     exact = b"\n" * (2**21 - len(source)) + source
     row = invoke(exact, 1)["diagnostics"][0]

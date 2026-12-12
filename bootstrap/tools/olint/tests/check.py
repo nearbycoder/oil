@@ -60,6 +60,33 @@ def selections():
     check(source, [], ("--strict", *exclude))
 
 
+def context(work):
+    a, b = work / "decl.oil", work / "body.oil"
+    a.write_bytes(b"fn unused()->unit{}\nfn target()->unit needs{stdout}{print(2)}\nfn owner(x:u64)->unit{")
+    b.write_bytes(b"// \xce\xb1\nlet x=2;if true{let x=3;};target();print(0)}")
+    expected = [("shadowed-binding", b"x")] * 2 + [("missing-effect", b"target"), ("missing-effect", b"print")]
+    plain = check(b"", expected, (a, b))
+    detailed = check(b"", expected, ("--json", "--context", a, b))
+    rows = detailed["diagnostics"]
+
+    def span(file, word):
+        data = (a, b)[file].read_bytes()
+        pos = data.index(word)
+        return {"file": file, "byte": pos, "endByte": pos + len(word),
+                "combinedByte": detailed["files"][file]["start"] + pos,
+                "line": data.count(b"\n", 0, pos) + 1, "column": pos - data.rfind(b"\n", 0, pos)}
+
+    assert [row.pop("owner") for row in rows] == [span(0, b"owner")] * 4
+    assert rows[0].pop("related") == span(0, b"x")
+    assert rows[1].pop("related") == span(1, b"x")
+    assert rows[2].pop("related") == span(0, b"target")
+    assert detailed == plain  # Builtins have no declaration in the input.
+    source = b"fn one(a:u64)->unit{}fn two()->unit needs{fs}{}"
+    obj = check(source, [("unused-parameter", b"a"), ("unused-effect", b"fs")],
+                ("--context", "--strict"))
+    assert [x["owner"]["byte"] for x in obj["diagnostics"]] == [source.index(b"one"), source.index(b"two")]
+
+
 def fixtures(work):
     check(b"", [])
     check(b'fn f()->unit{// for i in range(0) {}\nlet x="range(0)";for n in range(1){}}', [])
@@ -299,6 +326,7 @@ if __name__ == "__main__":
         COMMANDS.append(sys.argv[3:5])
     options()
     selections()
+    context(folder)
     comparisons()
     masks()
     bounds()

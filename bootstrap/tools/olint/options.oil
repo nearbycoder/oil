@@ -30,13 +30,17 @@ fn options() -> unit needs { native, args, stdout } {
     set(53, 65535);
     if argc() == 1 && equal(arg(0), "--help") {
         set(51, 1);
-        out("{\"schema\":\"oil.lint.v1\",\"ok\":true,\"usage\":\"olint [--json] [[--strict] [--exclude CODE]... | --only CODE [--only CODE]...] [--] [files...]\",\"rules\":[");
+        out("{\"schema\":\"oil.lint.v1\",\"ok\":true,\"usage\":\"olint [--json] [--context] [[--strict] [--exclude CODE]... | --only CODE [--only CODE]...] [--] [files...]\",\"rules\":[");
         rules(0, all);
         out("]}\n");
         flush();
         process_exit(0)
     };
     if cell(6) < argc() && equal(arg(cell(6)), "--json") { inc(6) };
+    if cell(6) < argc() && equal(arg(cell(6)), "--context") {
+        set(52, 1);
+        inc(6)
+    };
     if cell(6) < argc() && equal(arg(cell(6)), "--only") {
         set(53, 0);
         select_rules("--only", true, all)

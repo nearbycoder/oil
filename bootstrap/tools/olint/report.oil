@@ -34,7 +34,7 @@ fn files() -> unit needs { native, stdout, args } {
 }
 
 fn location(i: u64) -> unit needs { native, stdout } {
-    out(",\"file\":");
+    out("\"file\":");
     number(file_id(i));
     out(",\"byte\":");
     number(offset(i));
@@ -45,7 +45,29 @@ fn location(i: u64) -> unit needs { native, stdout } {
     out(",\"line\":");
     number(get(token(i), 2) & 4194303);
     out(",\"column\":");
-    number(get(token(i), 3))
+    number(get(token(i), 3) & 4194303)
+}
+
+// Both diagnostics and declarations are in source order. A single cursor
+// finds owners without a declaration scan for every finding. Use identifier
+// spans instead of repeating potentially very long names in the output.
+fn context(i: u64, bit: u64) -> unit needs { native, stdout } {
+    while cell(55) < cell(8) && get(decl(cell(55)), 3) < i { inc(55) };
+    if cell(55) < cell(8) {
+        out(",\"owner\":{");
+        location(cell(decl(cell(55))));
+        out("}")
+    };
+    let related = if bit == 32 {
+        get(token(i), 3) / 4194304
+    } else {
+        if bit == 128 && target(i) != 0 { cell(target(i)) } else { 0 }
+    };
+    if related != 0 {
+        out(",\"related\":{");
+        location(related);
+        out("}")
+    }
 }
 
 // A fix is a proposal against the original file. Never erase an intervening
@@ -117,7 +139,9 @@ fn finding(i: u64, bit: u64, code: bytes, message: bytes) -> unit needs { native
         if cell(51) == 1 {
             out(if bit >= 65536 { ",\"default\":false" } else { ",\"default\":true" })
         } else {
+            out(",");
             location(i);
+            if cell(52) != 0 { context(i, bit) };
             if bit == 128 { deficit(i) };
             if bit == 2 || bit == 8 { literal_fix(i) }
         };

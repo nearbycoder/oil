@@ -24,7 +24,8 @@ out/olint --strict bootstrap/models/fixed.oil bootstrap/models/counter.oil
 Read stdin with no files. File operands use compiler order, with one LF
 inserted between each pair. Pass `--` before a path beginning with a dash.
 The optional `--json` flag comes first. JSON is also the default output.
-Repeat `--only CODE` to select a set of rules, including strict rules.
+Use `--context` after the optional `--json` and before rule selection for
+additional source ranges. Repeat `--only CODE` to select a set of rules, including strict rules.
 Alternatively, repeat `--exclude CODE` after the optional `--strict` flag
 to remove rules. The two modes are exclusive. Repeating the same code has
 no additional effect. Findings always follow source order.
@@ -58,6 +59,11 @@ byte length. A diagnostic carries a rule `code`, a `message` and these fields.
 - `file` indexes the files array. `byte` and exclusive `endByte` are
   zero-based offsets in that file. `combinedByte` includes the file start.
 - `line` and `column` count from 1. Columns count bytes.
+- With `--context`, `owner` points to the enclosing function name. An
+  optional `related` points to the previous binding for `shadowed-binding`
+  or to the callee declaration for a resolved `missing-effect` call.
+  Both contain the same six location fields as the primary diagnostic,
+  so they can refer to other files. Builtins have no source declaration.
 - `missing` lists each absent capability for a direct call.
 - An optional `fix` has its own file-local `byte`, exclusive `endByte`
   and `replacement`. Only direct self-comparisons and unsigned bound

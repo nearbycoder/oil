@@ -13,7 +13,13 @@ fn lookup(i: u64) -> u64 needs { native } {
 }
 
 fn bind(i: u64, disposition: u64) -> unit needs { native } {
-    if lookup(i) != 0 { note(i, 32) };
+    let outer = lookup(i);
+    if outer != 0 {
+        note(i, 32);
+        // The low 22 bits retain the column. Keep the outer name token for
+        // --context even after its live slot is reused by another block.
+        put(token(i), 3, get(token(i), 3) | wrap_mul(cell(outer), 4194304))
+    };
     if cell(61) == 64 {
         // The compiler diagnoses the live-slot limit. Avoid guessing
         // about subsequent references in this malformed function.
