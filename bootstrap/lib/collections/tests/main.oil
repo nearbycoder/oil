@@ -11,5 +11,6 @@ fn main() -> unit needs { native } {
     test_bitset();
     test_set_algebra();
     test_ranges();
-    test_differential()
+    test_differential();
+    test_plan()
 }

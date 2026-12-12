@@ -83,14 +83,35 @@ fn coll_reserve(arena: u64, cells: u64) -> result needs { native } {
     }
 }
 
-fn coll_open(arena: u64, capacity: u64, kind: u64) -> result needs { native } {
+// Plan exact reservations without reading or changing the workspace.
+// The largest possible arena has three header cells of its own.
+fn coll_plan(kind: u64, capacity: u64) -> result {
     if capacity == 0 || capacity > 4194303 {
         err(1)
     } else {
-        match coll_reserve(arena, coll_cells(kind, capacity)) {
-            ok(start) { coll_header(start, capacity, kind) }
-            err(code) { err(code) }
+        let cells = coll_cells(kind, capacity);
+        let max = if kind == 1 { 4194304 } else { 4194301 };
+        if cells > max { err(3) } else { ok(cells & 8388607) }
+    }
+}
+
+fn arena_cells(payload: u64) -> result { coll_plan(1, payload) }
+fn stack_cells(capacity: u64) -> result { coll_plan(2, capacity) }
+fn deque_cells(capacity: u64) -> result { coll_plan(3, capacity) }
+fn heap_cells(capacity: u64) -> result { coll_plan(4, capacity) }
+fn set_cells(capacity: u64) -> result { coll_plan(5, capacity) }
+fn map_cells(capacity: u64) -> result { coll_plan(6, capacity) }
+fn bitset_cells(capacity: u64) -> result { coll_plan(7, capacity) }
+
+fn coll_open(arena: u64, capacity: u64, kind: u64) -> result needs { native } {
+    match coll_plan(kind, capacity) {
+        ok(cells) {
+            match coll_reserve(arena, cells) {
+                ok(start) { coll_header(start, capacity, kind) }
+                err(code) { err(code) }
+            }
         }
+        err(code) { err(code) }
     }
 }
 

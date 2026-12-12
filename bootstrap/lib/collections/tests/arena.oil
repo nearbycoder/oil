@@ -34,3 +34,37 @@ fn test_arena() -> unit needs { native } {
     failure(coll_space(replacement ^ 1), 2);
     expect(coll_space(replacement), 97)
 }
+
+fn test_plan() -> unit needs { native } {
+    failure(arena_cells(0), 1);
+    failure(stack_cells(4194304), 1);
+    failure(heap_cells(18446744073709551615), 1);
+    expect(arena_cells(4194301), 4194304);
+    failure(arena_cells(4194302), 3);
+    expect(stack_cells(4194298), 4194301);
+    failure(stack_cells(4194299), 3);
+    expect(map_cells(2097149), 4194301);
+    failure(map_cells(2097150), 3);
+    expect(bitset_cells(4194303), 65539);
+    expect(bitset_cells(64), 4);
+    expect(bitset_cells(65), 5);
+    let sequences = sat_add(value(stack_cells(42)), value(deque_cells(101)));
+    let indices = sat_add(value(set_cells(7)), value(map_cells(17)));
+    let pending = sat_add(value(heap_cells(32)), value(bitset_cells(4097)));
+    let cells = value(arena_cells(sat_add(sat_add(sequences, indices), pending)));
+    let a = value(coll_arena(wrap_sub(4194304, cells), cells));
+    let stack = value(stack_new(a, 42));
+    let queue = value(deque_new(a, 101));
+    let set = value(set_new(a, 7));
+    let map = value(map_new(a, 17));
+    let events = value(heap_new(a, 32));
+    let marked = value(bitset_new(a, 4097));
+    expect(coll_space(a), 0);
+    // The last allocation ends exactly at the exclusive workspace limit.
+    expect(bitset_insert(marked, 4096), 1);
+    expect(heap_push(events, 13, 5), 1);
+    expect(map_put(map, 33, 4), 1);
+    expect(set_insert(set, 7), 1);
+    expect(deque_push_front(queue, 20), 1);
+    expect(stack_push(stack, 100), 1)
+}
