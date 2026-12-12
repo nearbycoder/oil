@@ -100,6 +100,21 @@ def separator_cases():
     reject(["-vORS=\\q", "print"], b"unknown escape")
 
 
+def paragraph_cases():
+    for fs in (" ", ":", "", r"\t"):
+        for data in (b"", b"\n" * 4097, b"\n\nabc\n\ndef\nghi\n",
+                     b"a::b\n:c\n\nd\ne\n\n\n\nz:", b"1\t2\n3\t4\n\n5\t6\n\n",
+                     b"x" * 4095 + b"\n\ny" + b"\n" * 4097 + b"z\n",
+                     b"x" * 4096 + b"\n" + b"y" * 4095 + b"\n\nz"):
+            args = ["-vRS=", "-F", fs, "{print NR,NF,$1,$2,$3,$NF,$0}"]
+            yield args, data, args
+    args = ["-vRS=", "-F:", "{s+=$2}END{print s}"]
+    yield args, b"a:11\nb:21\n\nc:12\n\n\nlast:13", args
+    yield ["-vRS=", "print"], b"x" * 1048576 + b"\n\n", ["-vRS=", "{print}"]
+    reject(["-vRS=", "print"], b"exceeds 1 MiB", b"x" * 1048576 + b"\na")
+    reject(["-vRS=", "print"], b"RT exceeds", b"a" + b"\n"*393217)
+
+
 def projection_cases():
     samples = [
         ([], b""),
@@ -365,7 +380,7 @@ def streaming():
 def main():
     streaming()
     count = 0
-    for cases in [separator_cases, source_cases, option_cases, projection_cases, sum_cases, script_cases, paged_sums, packed_sums, digit_lanes, file_cases]:
+    for cases in [paragraph_cases, separator_cases, source_cases, option_cases, projection_cases, sum_cases, script_cases, paged_sums, packed_sums, digit_lanes, file_cases]:
         for args, data, expression in cases():
             reference(args, data, expression)
             count += 1
@@ -398,7 +413,6 @@ def main():
     reject(["-F"], b"missing option value")
     reject(["-Z", "print"], b"unknown option")
     reject(["-F", "..", "print"], b"single-byte")
-    reject(["-v", "RS=", "print"], b"empty RS")
     reject(["-v", "foo=1", "print"], b"assignment")
     reject(["print", "-1"], b"invalid field number")
     reject(["print", "1048578"], b"field number too large")

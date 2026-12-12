@@ -516,6 +516,53 @@ fn process(first: u64, end: u64) -> unit needs { native, stdout } {
     if !summing { append_separator(3) }
 }
 
+// Store only content in the record buffer. A pending line feed belongs
+// to the paragraph only when another nonempty line follows.
+fn record_byte(c: u64) -> unit needs { native } {
+    if cell(8) == 1048576 { fail("oawk record exceeds 1 MiB at record", wrap_add(cell(6), 1)) };
+    store(wrap_add(65536, cell(8)), c);
+    advance(8)
+}
+
+fn emit_record(terminator: u64, size: u64) -> unit needs { native, stdout } {
+    if size > 393216 { fail("oawk RT exceeds 384 KiB at record", wrap_add(cell(6), 1)) };
+    for i in range(size) { store(wrap_add(sep_start(4), i), terminator) };
+    set_sep(4, sep_start(4), size);
+    process(65536, wrap_add(65536, cell(8)));
+    store(8, 0)
+}
+
+fn paragraph_byte(c: u64) -> unit needs { native, stdout } {
+    if c == 10 {
+        if cell(8) != 0 { advance(336) }
+    } else {
+        if cell(336) == 1 { record_byte(10) };
+        if cell(336) > 1 { emit_record(10, cell(336)) };
+        store(336, 0);
+        record_byte(c)
+    }
+}
+
+fn scan_buffered() -> unit needs { native, stdin, stdout } {
+    store(8, 0);
+    store(9, 0);
+    store(336, 0);
+    while cell(9) == 0 {
+        match read_cells(4096, 4096) {
+            ok(count) {
+                if count == 0 {
+                    if cell(8) != 0 { emit_record(10, cell(336)) };
+                    store(9, 1)
+                } else {
+                    for i in range(count & 8191) { paragraph_byte(cell(4096 + i)) }
+                };
+                drain()
+            }
+            err(code) { fail("oawk input error, errno", code) }
+        }
+    }
+}
+
 // Work on complete records in the input page. Copy only the fragments
 // that must survive the next read, including a final unterminated line.
 fn carry(first: u64, end: u64) -> unit needs { native } {
@@ -783,10 +830,14 @@ fn scan() -> unit needs { stdin, native, stdout } {
     let fs = cell(0);
     let rs = cell(1);
     let column = cell(64);
-    if cell(4) != 0 && cell(5) == 1 && column > 0 && column <= 1048577 && fs != 32 && fs != 256 && fs != rs {
-        scan_sum(fs, rs, column)
+    if rs == 256 {
+        scan_buffered()
     } else {
-        scan_records()
+        if cell(4) != 0 && cell(5) == 1 && column > 0 && column <= 1048577 && fs != 32 && fs != 256 && fs != rs {
+            scan_sum(fs, rs, column)
+        } else {
+            scan_records()
+        }
     }
 }
 

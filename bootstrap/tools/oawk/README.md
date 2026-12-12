@@ -46,6 +46,11 @@ strings. All four separators accept `\a`, `\b`, `\t`, `\n`, `\v`, `\f`, `\r`,
 `\\`, octal escapes like `\0` and hex escapes like `\x2c`.
 A final record requires no terminator.
 
+Use `-v RS=` to read paragraphs. Blank lines delimit records, leading blank
+lines are skipped and a single trailing newline is removed. An internal
+newline also separates fields with a one-byte FS. Paragraph terminators
+are bounded at 384 KiB.
+
 Input can include embedded NULs. The reader accepts short pipe reads
 and emits complete records before EOF. Projection uses `read_cells`
 to read 4 KiB blocks and treats fields as spans, copying incomplete

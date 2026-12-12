@@ -66,7 +66,7 @@ fn decoded(word: bytes, end: u64) -> u64 needs { native } {
 // 0..3 refer to FS, RS, OFS and ORS. 4 is RT. Short separators have
 // an additional fast form in cells 0..3: a byte, 256 (empty) or 257 (long).
 fn sep_start(index: u64) -> u64 {
-    wrap_add(512, wrap_mul(index, 256))
+    if index == 4 { 3801088 } else { wrap_add(512, wrap_mul(index, 256)) }
 }
 
 fn sep_size(index: u64) -> u64 needs { native } {
@@ -75,7 +75,8 @@ fn sep_size(index: u64) -> u64 needs { native } {
 
 fn set_sep(index: u64, start: u64, size: u64) -> unit needs { native } {
     let base = sep_start(index);
-    if size > 256 && (index != 4 || size > 2560) { invalid("oawk separator exceeds 256 bytes at argument") };
+    if index == 4 && size > 393216 { fail("oawk RT exceeds 384 KiB at record", cell(6)) };
+    if index != 4 && size > 256 { invalid("oawk separator exceeds 256 bytes at argument") };
     if start != base {
         for i in range(size) { store(wrap_add(base, i), cell(wrap_add(start, i))) }
     };
@@ -95,7 +96,6 @@ fn separator(index: u64, word: bytes, start: u64, end: u64) -> unit needs { nati
         advance(324)
     };
     if index < 2 && cell(324) > 1 { invalid("oawk expected a single-byte separator at argument") };
-    if index == 1 && cell(324) == 0 { invalid("oawk empty RS at argument") };
     set_sep(index, base, cell(324))
 }
 
@@ -130,10 +130,11 @@ fn split_record(first: u64, end: u64) -> unit needs { native } {
             }
         } else {
             let whitespace = fs == 32;
+            let paragraph = cell(1) == 256;
             let last = fold i in range(length) with start = first {
                 let at = wrap_add(first, i);
                 let c = cell(at);
-                if c == fs || (whitespace && (c == 9 || c == 10)) {
+                if c == fs || (whitespace && (c == 9 || c == 10)) || (paragraph && c == 10) {
                     if !whitespace || start < at { field(start, at) };
                     wrap_add(at, 1)
                 } else { start }
