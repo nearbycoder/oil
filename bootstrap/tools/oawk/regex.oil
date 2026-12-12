@@ -120,7 +120,7 @@ fn ar_literal(first: u64, length: u64, width: u64, offset: u64) -> unit needs { 
 
 // Thompson bytecode uses two cells per instruction, with relative jumps.
 // 1 byte, 2 any byte, 3 class, 4/5 begin/end, 6/7 captures, 8 jump,
-// 9/10 split preferring fallthrough/jump, 11 accept. All offsets are
+// 9/10 split preferring fallthrough/jump, 11 accept, 12 word boundary. All offsets are
 // relative, so a quantified subprogram can move without a relocation pass.
 fn ar_pc() -> u64 needs { native } { cell(3410005) }
 
@@ -333,14 +333,35 @@ fn ar_bracket() -> unit needs { native } {
     }
 }
 
+fn ar_escape(c: u64) -> unit needs { native } {
+    if c == 256 { ar_fail(2) } else {
+        if c == 119 || c == 87 || c == 115 || c == 83 {
+            let table = ar_table();
+            if ar_error() == 0 {
+                for i in range(128) {
+                    let include = if ar_lower(c) == 119 { ar_word(i) } else { ar_space(i) };
+                    if include { ar_table_set(table, i, 1) }
+                };
+                if c == 87 || c == 83 { ar_invert(table) };
+                ar_emit(3, table)
+            }
+        } else {
+            if c == 121 || c == 66 || c == 60 || c == 62 { ar_emit(12, c) } else {
+                if c == 96 { ar_emit(4, 0) } else {
+                    if c == 39 { ar_emit(5, 0) } else { ar_emit(1, c) }
+                }
+            }
+        }
+    }
+}
+
 fn ar_atom(c: u64) -> unit needs { native } {
     ar_put(3410007, ar_pc());
     if c == 46 { ar_emit(2, 0) } else {
         if c == 94 { ar_emit(4, 0) } else {
             if c == 36 { ar_emit(5, 0) } else {
                 if c == 92 {
-                    let escaped = ar_get();
-                    if escaped == 256 { ar_fail(2) } else { ar_emit(1, escaped) }
+                    ar_escape(ar_get())
                 } else {
                     if c == 91 { ar_bracket() } else { ar_emit(1, c) }
                 }
@@ -545,7 +566,7 @@ fn ar_transition(thread: u64, pc: u64, c: u64, pos: u64, length: u64) -> unit ne
     let target = wrap_add(pc, v);
     if pos == length {
         let start = cell(wrap_add(thread, 1));
-        if (op <= 3 && start < pos) || op == 5 { ar_defer(start) }
+        if (op <= 3 && start < pos) || op == 5 || op == 12 { ar_defer(start) }
     };
     if op <= 3 {
         if c <= 255 && ar_consume(op, v, c) { ar_advance(thread, next) } else { ar_drop() }
@@ -571,7 +592,15 @@ fn ar_transition(thread: u64, pc: u64, c: u64, pos: u64, length: u64) -> unit ne
     if op == 8 { ar_put(thread, target) };
     if op == 9 { ar_branch(thread, next, target) };
     if op == 10 { ar_branch(thread, target, next) };
-    if op == 11 { ar_accept(thread, pos) }
+    if op == 11 { ar_accept(thread, pos) };
+    if op == 12 {
+        let left = ar_word(cell(3410030));
+        let right = ar_word(c);
+        if (v == 121 && left != right) || (v == 66 && left == right) ||
+            (v == 60 && !left && right) || (v == 62 && left && !right) {
+            ar_put(thread, next)
+        } else { ar_drop() }
+    }
 }
 
 fn ar_closure(c: u64, pos: u64, length: u64) -> unit needs { native } {
@@ -595,6 +624,7 @@ fn ar_search(first: u64, length: u64, offset: u64) -> unit needs { native } {
     ar_put(3410022, 0);
     ar_put(3410023, 3490000);
     let stride = cell(3410009);
+    ar_put(3410030, if offset == 0 { 256 } else { cell(wrap_sub(wrap_add(first, offset), 1)) });
     while cell(3410020) <= length && (cell(3410100) == ar_none() || cell(3410022) != 0) {
         let pos = cell(3410020);
         let c = if pos == length { 256 } else { cell(wrap_add(first, pos)) };
@@ -614,6 +644,7 @@ fn ar_search(first: u64, length: u64, offset: u64) -> unit needs { native } {
         ar_put(3410021, cell(3410023));
         ar_put(3410022, cell(3410024));
         ar_put(3410023, current);
+        ar_put(3410030, c);
         ar_inc(3410020)
     }
 }
