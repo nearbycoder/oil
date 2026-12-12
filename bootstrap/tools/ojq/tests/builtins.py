@@ -108,6 +108,13 @@ def cases():
     for name in ("index", "rindex", "indices"):
         yield name, [[v, key] for v in items for key in ("x", None, False, 1, [1, 1], [1, 2, 1],
                                                           [[1]], [], {"a": 2})]
+    members = [None, True, False, 2, 2.0, -2, "", "a\u0000b", "\u0000", "🍀", "🌱🍀", {}, {"x": None},
+               {"x": 2, "b": []}, [], [2], [2, 2], [None], [False], ["🍀"], ["🌱🍀"], [[2]], [[2, 3]]]
+    nested = [[{"x": [False, {"y": ["oil", 3]}, {"y": [2]}]}, {"x": [{"y": ["il"]}]}],
+              [[{"a": False}, {"b": 2}], [{"b": 2}, {"a": False}]], [[1, 2, 3], [3, 1]],
+              [[{"x": [1]}], [{"x": [1]}, {"x": [2]}]], [{"a": {"b": 1}}, {"a": {"b": 2}}]]
+    for name in ("contains", "inside"):
+        yield name, [[a, b] for a in members for b in members] + nested + [[b, a] for a, b in nested]
 
 def run(command, data):
     result = subprocess.run(command, input=data, capture_output=True, timeout=40)
