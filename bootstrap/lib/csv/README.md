@@ -19,7 +19,7 @@ esac
 d=$(mktemp -d)
 lib=(core.oil reader.oil writer.oil rows.oil stream.oil sink.oil)
 "$oil" build "${lib[@]}" examples/io.oil examples/convert.oil -o "$d/convert"
-"$oil" build "${lib[@]}" builder.oil examples/io.oil examples/number.oil -o "$d/number"
+"$oil" build "${lib[@]}" builder.oil paged.oil examples/io.oil examples/number.oil -o "$d/number"
 "$oil" build "${lib[@]}" columns.oil project.oil examples/io.oil examples/select.oil -o "$d/select"
 
 printf 'name,qty\r\n"green,blue",3\r\n' | "$d/convert" csv tsv
@@ -188,6 +188,14 @@ returns the encoded byte count and flushes earlier rows as needed.
 Always call `csv_flush(sink)` at the end. Both calls need `native, stdout`.
 After an OS write failure, subsequent calls return the error without
 replaying a potentially written prefix.
+
+For an output page smaller than a record, load [paged.oil](paged.oil)
+after sink and use `csv_write_paged(sink, reader)`. It accepts any positive
+page size and returns the encoded byte count, including the line ending.
+Records that fit use the same path as `csv_write`. Oversized records can
+flush multiple times, sending long spans directly from the reader. Even a
+one-byte page works, though dense quotes on small pages need many writes.
+Call `csv_flush` at the end. I/O errors remain sticky across both writers.
 
 ### Selecting fields
 

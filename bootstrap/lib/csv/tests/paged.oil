@@ -1,0 +1,27 @@
+fn main() -> unit needs { native, stdin, stdout, args } {
+    let reader = 200;
+    let stream = 0;
+    let sink = 4194295;
+    let size = wrap_sub(byte_or(arg(0), 0, 49), 48);
+    let all = equal(arg(1), "all");
+    let crlf = equal(arg(2), "crlf");
+    let input = value(csv_init(reader, 44, 100, 1048576));
+    let page = value(csv_attach(stream, reader, 1024));
+    let buffer = value(csv_sink_init(sink, 124, crlf, all, size));
+    reject(csv_write_paged(sink, reader), 2);
+    reject(csv_write_paged(4194304, reader), 1);
+    while value(csv_next(stream)) == 1 {
+        if equal(arg(1), "bad") {
+            reject(csv_write_paged(sink, reader), 284);
+            reject(csv_flush(sink), 284);
+            reject(csv_write(sink, reader), 284);
+            reject(csv_write_paged(sink, reader), 284);
+            process_exit(0)
+        };
+        let expected = value(csv_row_size(reader, 124, crlf, all));
+        expect(value(csv_write_paged(sink, reader)), expected)
+    };
+    require_true(!equal(arg(1), "bad"));
+    let flushed = value(csv_flush(sink));
+    expect(value(csv_flush(sink)), 0)
+}

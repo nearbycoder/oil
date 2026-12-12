@@ -6,16 +6,16 @@ fn main() -> unit needs { native, stdin, stdout } {
     let sink = 262144;
     let row = output(csv_init_bom(reader, 44, 4097, 1048596));
     let page = output(csv_attach(stream, reader, 65536));
-    let buffer = output(csv_sink_init(sink, 44, false, false, 4194304));
+    let buffer = output(csv_sink_init(sink, 44, false, false, 65536));
     if !next_row(stream, reader, sink) || csv_fields(reader) == 0 {
         let stopped = fault("CSV expected header at byte", csv_row_offset(reader));
     };
     let width = output(csv_set_width(reader, csv_fields(reader)));
     let label = output(csv_add_text(reader, "row_number"));
-    let header = output(csv_write(sink, reader));
+    let header = output(csv_write_paged(sink, reader));
     while next_row(stream, reader, sink) {
         match csv_add_u64(reader, wrap_sub(csv_rows(reader), 1)) {
-            ok(column) { let written = output(csv_write(sink, reader)); }
+            ok(column) { let written = output(csv_write_paged(sink, reader)); }
             err(code) {
                 let flushed = output(csv_flush(sink));
                 let stopped = fault("CSV numbered row too large in record", csv_rows(reader));

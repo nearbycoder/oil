@@ -1,0 +1,97 @@
+// Oversized records can span multiple writes. A failed flush or direct
+// write poisons the sink so no partially emitted prefix will be retried.
+fn csv_page_byte(sink: u64, byte: u64) -> unit needs { native, stdout } {
+    if csv_get(sink, 6) == 0 {
+        match csv_reserve(sink, 1) {
+            ok(n) {
+                let page = wrap_mul(wrap_add(sink, 8), 8);
+                let used = csv_get(sink, 5);
+                let saved = packed_set(wrap_add(page, used), byte);
+                csv_put(sink, 5, wrap_add(used, 1))
+            }
+            err(code) { csv_put(sink, 6, code) }
+        }
+    }
+}
+
+fn csv_page_span(sink: u64, start: u64, size: u64) -> unit needs { native, stdout } {
+    if size > 0 && csv_get(sink, 6) == 0 {
+        if size > csv_get(sink, 4) {
+            // Publish pending bytes first. The reader already holds this
+            // contiguous run, even when the sink has just one byte of space.
+            match csv_flush(sink) {
+                ok(n) {
+                    match packed_write(start, size) {
+                        ok(written) {}
+                        err(number) { csv_put(sink, 6, wrap_add(256, number)) }
+                    }
+                }
+                err(code) { csv_put(sink, 6, code) }
+            }
+        } else {
+            match csv_reserve(sink, size) {
+                ok(n) {
+                    let page = wrap_mul(wrap_add(sink, 8), 8);
+                    let used = csv_get(sink, 5);
+                    let copied = packed_copy(wrap_add(page, used), start, size);
+                    csv_put(sink, 5, wrap_add(used, copied))
+                }
+                err(code) { csv_put(sink, 6, code) }
+            }
+        }
+    }
+}
+
+// Write raw runs through the first quote, adding the duplicate separately.
+// This also handles quotes at either end and consecutive quote pairs.
+fn csv_page_field(sink: u64, start: u64, size: u64, encoded: u64) -> unit needs { native, stdout } {
+    if size == encoded {
+        csv_page_span(sink, start, size)
+    } else {
+        csv_page_byte(sink, 34);
+        let end = wrap_add(start, size);
+        let quotes = wrap_sub(wrap_sub(encoded, size), 2);
+        let tail = fold i in range(quotes) with at = start {
+            if csv_get(sink, 6) != 0 { at } else {
+                let quote = packed_find(at, wrap_sub(end, at), 34);
+                let next = wrap_add(quote, 1);
+                csv_page_span(sink, at, wrap_sub(next, at));
+                csv_page_byte(sink, 34);
+                next
+            }
+        };
+        csv_page_span(sink, tail, wrap_sub(end, tail));
+        csv_page_byte(sink, 34)
+    }
+}
+
+fn csv_page_row(sink: u64, reader: u64) -> result needs { native, stdout } {
+    let fields = csv_get(reader, 5);
+    let separator = csv_get(sink, 1);
+    let crlf = csv_get(sink, 2) != 0;
+    let force = csv_get(sink, 3) != 0;
+    let line = if crlf { 2 } else { 1 };
+    let size = fold i in range(fields) with total = wrap_add(line, sat_sub(fields, 1)) {
+        if csv_get(sink, 6) != 0 { total } else {
+            let begin = csv_begin(reader, i);
+            let start = wrap_add(csv_get(reader, 4), begin);
+            let n = wrap_sub(csv_end(reader, i), begin);
+            let encoded = csv_measure(start, n, separator, force || (fields == 1 && n == 0));
+            if i != 0 { csv_page_byte(sink, separator) };
+            csv_page_field(sink, start, n, encoded);
+            wrap_add(total, encoded)
+        }
+    };
+    if crlf { csv_page_byte(sink, 13) };
+    csv_page_byte(sink, 10);
+    if csv_get(sink, 6) == 0 { ok(size & 134217727) } else { err(csv_get(sink, 6) & 65535) }
+}
+
+fn csv_write_paged(sink: u64, reader: u64) -> result needs { native, stdout } {
+    // csv_write validates both owners and the row before returning 8.
+    // On that error it has not queued or flushed any bytes.
+    match csv_write(sink, reader) {
+        ok(size) { ok(size) }
+        err(code) { if code == 8 { csv_page_row(sink, reader) } else { err(code) } }
+    }
+}

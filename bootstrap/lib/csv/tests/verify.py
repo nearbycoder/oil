@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from differential import cases
+from differential import cases, encoded
 
 ROOT = Path(__file__).resolve().parents[1]
 SEEDS = ROOT.parents[1] / "seeds"
@@ -89,7 +89,21 @@ def main():
         for cmd in build(folder, "tests/builder.oil", "core", "reader", "writer", "rows",
                          "builder", "tests/assertions").values():
             run(cmd, output=b'"a,""\n",\0\xff,"a,""\n",18446744073709551615\n')
-        for cmd in build(folder, "examples/number.oil", *LIBRARIES, "builder", "examples/io").values():
+        for cmd in build(folder, "tests/paged.oil", *LIBRARIES, "paged", "tests/assertions").values():
+            rows = [["x"], [""], [], ["", "", ""], ["abc", "xyz", "0"],
+                    ['"', '""', '"\n\r"', '|', 'end"', '\0\xff'],
+                    ['"' * 126, 'a' * 256, 'b' * 63 + '"c' * 64], ["tail"]]
+            data = encoded(rows, "csv", "crlf", "minimal")
+            for page in range(1, 9):
+                for quoting, ending in (("all", "lf"), ("minimal", "crlf")):
+                    run(cmd, [str(page), quoting, ending], data, encoded(rows, "|", ending, quoting))
+            # A single large run bypasses the tiny sink page without disturbing ordering.
+            run(cmd, ["3"], data=b'a\n' + b'x' * 1048576, output=b'a\n' + b'x' * 1048576 + b'\n')
+            with open("/dev/full", "wb") as full:
+                for row in (b"abc\n", b'"a""b"\n'):
+                    subprocess.run([*cmd, "1", "bad"], input=row, stdout=full, check=True, timeout=10)
+        for cmd in build(folder, "examples/number.oil", *LIBRARIES, "builder", "paged",
+                         "examples/io").values():
             run(cmd, data=b'\xef\xbb\xbf"a",b\r\n1,"x\ny"\r\n2,',
                 output=b'a,b,row_number\n1,"x\ny",1\n2,,2\n')
             run(cmd, data=b'a,b\n1,2\n3', output=b'a,b,row_number\n1,2,1\n', status=2,
