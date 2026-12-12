@@ -1,0 +1,72 @@
+// Repeated round trips at each workspace endpoint. Check exact-size
+// slices and one-byte failures, preserving unrelated pixels and bytes.
+fn expect_ok(op: result) -> u64 needs { native } {
+    match op {
+        ok(n) { n }
+        err(code) { let ignored = fault("unexpected error", code); 0 }
+    }
+}
+
+fn expect_error(op: result, wanted: u64) -> unit needs { native } {
+    match op {
+        ok(n) { let ignored = fault("expected error", wanted); }
+        err(code) { if code != wanted { let ignored = fault("wrong error", code); } }
+    }
+}
+
+fn same(a: u64, b: u64) -> unit needs { native } {
+    if a != b { let ignored = fault("wrong value", a); }
+}
+
+fn main() -> unit needs { native } {
+    let huge = 18446744073709551615;
+    let end = 33554432;
+    let src = expect_ok(raster_surface(0, 2, 3, 7));
+    let dst = expect_ok(raster_surface(16777200, 2, 3, 7));
+    let image = expect_ok(png_encode_size(src, 6));
+    let space = expect_ok(png_encode_work(src, 6));
+    let high = wrap_sub(end, image);
+    for y in range(3) {
+        for x in range(2) {
+            let color = wrap_mul(y * 2 + x, 831583759) & 4294967295;
+            same(expect_ok(raster_put(src, x, y, color)), 1)
+        }
+    };
+    let marker = packed_set(space, 61);
+    let guard = pixel_store(5, 4294967295);
+    expect_error(png_encode_size(huge, 6), 4);
+    expect_error(png_encode_work(huge, 6), 4);
+    expect_error(png_encode(src, 6, 0, huge, image, 0, space), 1);
+    expect_error(png_encode(src, 6, 0, high, huge, 0, space), 1);
+    expect_error(png_encode(src, 6, 0, high, image, 0, huge), 1);
+    expect_error(png_encode(src, 6, 0, wrap_add(high, 1), image, 0, space), 1);
+    expect_error(png_encode(src, 6, 0, high, image, 0, end), 3);
+    expect_error(png_encode(src, 6, 0, high, image, 0, wrap_sub(space, 1)), 2);
+    same(expect_ok(png_encode(src, 6, 4, high, image, 0, space)), image);
+    same(packed_get(space), 61);
+    expect_error(png_probe(high, huge), 1);
+    expect_error(png_validate(high, image, huge), 1);
+    expect_error(png_validate(high, image, wrap_sub(end, 2304)), 3);
+    expect_error(png_validate(high, image, wrap_sub(end, 2296)), 1);
+    let needed = expect_ok(png_decode_size(high, image, 0));
+    let saved = packed_set(needed, 93);
+    expect_error(png_decode(high, image, dst, 0, wrap_sub(needed, 1)), 2);
+    expect_error(png_decode(high, image, dst, 0, huge), 1);
+    expect_error(png_decode(high, image, dst, 1, needed), 1);
+    expect_error(png_decode(high, image, dst, 0, end), 3);
+    expect_error(png_decode(high, image, huge, 0, needed), 4);
+    same(pixel_load(16777215), 0);
+    same(expect_ok(png_decode(high, image, dst, 0, needed)), 6);
+    same(packed_get(needed), 93);
+    same(pixel_load(5), 4294967295);
+    for i in range(16) {
+        if i != 5 { same(pixel_load(i), pixel_load(16777200 + i)) }
+    };
+    let origin = 0;
+    let scratch = wrap_sub(end, wrap_mul(wrap_add(needed, 7) / 8, 8));
+    for pass in range(5) {
+        same(expect_ok(png_encode(src, 6, pass, origin, image, scratch, space)), image);
+        same(expect_ok(png_decode(origin, image, dst, scratch, needed)), 6);
+        same(pixel_load(15), pixel_load(16777215))
+    }
+}

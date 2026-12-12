@@ -23,9 +23,11 @@ build() {
     done
 }
 build probe tests/probe.oil
+build bounds tests/bounds.oil
 verify_output() {
     local arch=$1
     shift
+    "$@" "$d/bounds-$arch"
     python3 -B tests/check.py "$@" "$d/probe-$arch"
 }
 verify_output "$host"
