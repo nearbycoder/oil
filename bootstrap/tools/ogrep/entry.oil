@@ -69,7 +69,7 @@ fn main() -> unit needs { native, fs, args, stdin, stdout, stderr } {
     if cell(25) == 1 {
         usage()
     } else {
-        if cell(126) == 0 {
+        if cell(126) == 0 && cell(205) == 0 {
             prepare(arg(wrap_sub(cell(17), 1)), cell(21));
             if cell(8) == 0 { process_exit(1) }
         };
@@ -85,6 +85,7 @@ fn main() -> unit needs { native, fs, args, stdin, stdout, stderr } {
             if key == 116 || key == 84 { path_select_type(value, key == 84) };
             if key == 260 && cell(186) == 0 { path_ignore_file(value) }
         };
+        if cell(205) == 1 { path_type_list(); process_exit(0) };
         path_types_ready();
         set(120, 1);
         if paths == 0 {
