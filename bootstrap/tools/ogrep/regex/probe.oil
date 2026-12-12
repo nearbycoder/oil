@@ -39,6 +39,16 @@ fn probe_reuse() -> bool needs { native } {
     words && miss && suffix && empty && binary
 }
 
+fn probe_names() -> bool needs { native } {
+    regex_prepare("(one)(?:two)(?<a>3)(?P<AB>x(y))(?i:(?<last>z))", 0);
+    let valid = cell(101) == 0 && regex_name_index("a", 0, 1) == 2 &&
+        regex_name_index("${AB}", 2, 2) == 3 && regex_name_index("last", 0, 4) == 5 &&
+        regex_name_index("ab", 0, 2) == 0 && regex_name_index("last", 1, 4) == 0 &&
+        regex_name_index("x", 18446744073709551615, 2) == 0;
+    regex_prepare("again", 0);
+    valid && regex_name_index("last", 0, 4) == 0
+}
+
 fn main() -> unit needs { native, args, stdout } {
     if !probe_rejected(5242883, 0) { print("uninitialized match") };
     regex_prepare("a", 0);
@@ -51,6 +61,7 @@ fn main() -> unit needs { native, args, stdout } {
     let following = put_cell(120, 777);
     let low = put_cell(1199999, 123);
     let high = put_cell(1300000, 456);
+    if !probe_names() { print("name index failure") };
     if !probe_reuse() { print("regex state or packed endpoint failure") };
     for i in range(argc() / 3) {
         let at = wrap_mul(i, 3);

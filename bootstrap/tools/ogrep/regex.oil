@@ -737,7 +737,7 @@ fn regex_flags() -> bool needs { native } {
 // Named groups participate in matching like ordinary groups. Keep
 // source slices for duplicate checks without retaining captured text.
 fn regex_same_name(name: u64, start: u64, n: u64) -> bool needs { native } {
-    if name / 16384 != n { false } else {
+    if ((name / 16384) & 16383) != n { false } else {
         fold i in range(n) with same = true {
             same && regex_raw(wrap_add(name & 16383, i)) == regex_raw(wrap_add(start, i))
         }
@@ -762,7 +762,9 @@ fn regex_name() -> bool needs { native } {
     if n == 0 || count >= 1599 || duplicate {
         regex_set(101, 2)
     } else {
-        regex_set(wrap_add(1298401, count), wrap_mul(n, 16384) | start);
+        let id = wrap_add(cell(1298384), 1);
+        let slice = wrap_mul(n, 16384) | start;
+        regex_set(wrap_add(1298401, count), wrap_mul(id, 268435456) | slice);
         regex_set(1298400, wrap_add(count, 1))
     };
     true
@@ -771,14 +773,20 @@ fn regex_name() -> bool needs { native } {
 fn regex_group() -> unit needs { native } {
     if cell(107) >= 2047 { regex_set(101, 2) } else {
         let prior = cell(108);
-        let scoped = if regex_peek() == 63 {
+        let names = cell(1298400);
+        let ordinary = regex_peek() != 63;
+        let scoped = if !ordinary {
             let question = regex_take();
             if regex_consume("P<") || regex_consume("<") { regex_name() } else { regex_flags() }
         } else { true };
         if scoped {
             regex_set(107, wrap_add(cell(107), 1));
             regex_open();
-            regex_set(wrap_add(regex_frame(), 5), prior)
+            regex_set(wrap_add(regex_frame(), 5), prior);
+            let id = if ordinary || names != cell(1298400) {
+                put_cell(1298384, wrap_add(cell(1298384), 1))
+            } else { 0 };
+            regex_set(wrap_add(regex_frame(), 6), id)
         }
     }
 }
@@ -851,6 +859,7 @@ fn regex_hint(entry: u64) -> u64 needs { native } {
 fn regex_compile() -> unit needs { native } {
     regex_set(103, 0);
     regex_set(1298400, 0);
+    regex_set(1298384, 0);
     regex_set(104, 0);
     regex_set(105, 0);
     regex_set(106, 0);
@@ -898,6 +907,23 @@ fn regex_find(start: u64, size: u64, from: u64) -> result needs { native } {
     } else {
         if from > size { err(1) } else {
             if cell(104) == 0 { regex_literal_find(start, size, from) } else { regex_vm(start, size, from) }
+        }
+    }
+}
+
+
+// Resolve a group by an exact, case-sensitive slice of a replacement.
+// Zero is deliberately reserved for an unknown name.
+fn regex_name_index(s: bytes, start: u64, length: u64) -> u64 needs { native } {
+    if cell(101) != 0 || length == 0 || length > sat_sub(len(s), start) { 0 } else {
+        fold i in range(cell(1298400)) with index = 0 {
+            let item = cell(wrap_add(1298401, i));
+            if index != 0 || length != ((item / 16384) & 16383) { index } else {
+                let same = fold j in range(length) with equal_name = true {
+                    equal_name && regex_raw(wrap_add(item & 16383, j)) == byte_or(s, wrap_add(start, j), 256)
+                };
+                if same { item / 268435456 } else { 0 }
+            }
         }
     }
 }
