@@ -193,3 +193,85 @@ deterministic comparison, full denominators, interrupted executions,
 stale reviews and replay quarantine. Run
 `python3 -IB bench/agent/external/test_audit.py -v` for synthetic archives
 with recomputed checksums and inconsistent events or usage.
+
+## Compare agents across runs
+
+Use [study.py](study.py) on the custodian's machine to freeze all planned
+runs together **before the first collection**. Keep the packages, evidence
+and reports private. This command reads data only.
+
+1. Make a separate [package](#commit-before-collection) for every planned
+   run under `$packages/AGENT/RUN/`. Include at least two agent IDs. Use
+   the same ID rules as for tasks. Each run directory must match its
+   `runId`. Collection and observation IDs must be unique across the study.
+2. Keep each agent's model, snapshot and runner fixed across repetitions.
+   Use the same suite ID, guide, prompt bytes per task, exact case files,
+   budgets, compiler and harness across agents. Task order can vary.
+   The verifier compares case files locally because each package has its
+   own salt. An agent ID labels a condition and does not prove that models
+   or operators are distinct.
+3. Freeze the roster and retain the printed `studySha256` independently.
+   It binds the agent assignments, all trial pins and the study script.
+   Keep this checkout and the original packages read-only.
+
+```sh
+study=bench/agent/external/study.py
+python3 -IB "$study" freeze "$packages" --seed "$seed" --scorer "$scorer"
+```
+
+Collect and review each run as [above](#transfer-and-intake). Have an
+independent reviewer supply `$evidence/index.json` and separately retain
+the SHA-256 of its exact bytes as `index_pin`. Use one UTF-8 JSON object
+with exactly these fields. Angle brackets below mark placeholders.
+
+```json
+{
+  "schema": "oil.private.evidence.v1",
+  "studySha256": "<precollection study pin>",
+  "reviewer": "<reviewer identity>",
+  "runs": {
+    "run-a": {
+      "trialSha256": "<run-a trial pin>",
+      "status": "collected",
+      "reviewSha256": "<run-a review pin>",
+      "observationsSha256": "<run-a observation pin>"
+    },
+    "run-b": {
+      "trialSha256": "<run-b trial pin>",
+      "status": "partial",
+      "reason": "collector-interrupted"
+    }
+  }
+}
+```
+
+Include every frozen run exactly once. For each `collected` run supply
+only `$evidence/RUN/collection/`, `review.json` and `observations.json`
+under its run directory. Include complete archives even when **all**
+attempts failed. The scorer repeats the original audit and observation
+comparison. Missing observation rows fail their tasks or cases. Each
+verified task can earn credit only within its own run.
+
+When a run has no usable archive or observation log, record `failed`,
+`refused`, `skipped` or `partial` with a reason code in the task ID format.
+Keep its original records separately for audit. Omit its evidence directory.
+Every planned task and case in that run counts as failed. The reviewer
+must substantiate these dispositions and retain the underlying records.
+The index alone cannot authenticate them or establish when the roster
+was frozen.
+
+```sh
+python3 -IB "$study" score "$packages" "$evidence" --seed "$seed" --scorer "$scorer" \
+    --study-sha256 "$study_pin" --index-sha256 "$index_pin"
+```
+
+Read `runResults`, `agentTotals` and `totals` together. Totals sum across
+all planned repetitions, so an agent with more runs contributes more
+attempts. A run passes only if every task passes behavior in that run.
+Exit 0 means all runs passed. Exit 1 with `scored: true` retains failures.
+A known fixture match quarantines the study (exit 1, `scored: false`).
+Missing runs, unexpected files, mismatched evidence and invalid records
+are rejected (exit 2). Neither decision publishes scores.
+
+Run `python3 -IB bench/agent/external/test_study.py -v` for synthetic
+multi-agent checks. The tests replace inference with local placeholders.
