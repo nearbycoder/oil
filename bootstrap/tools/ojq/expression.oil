@@ -652,8 +652,12 @@ fn x_decode(n: u64, start: u64, end: u64) -> unit needs { native, stdin } {
                 x_note(12238, x_arg(pattern));
                 x_op(n, 305, source, body, x_arg(pattern))
             } else {
+                // Validate every alternative before a successful match can
+                // skip the rest. x_right skips one entire bracketed group.
                 let complete = fold i in range(wrap_sub(split, pattern) / 4) with at = pattern {
                     if at >= split { at } else {
+                        let kind = cell(at);
+                        x_check(kind == 36 || ((kind == 91 || kind == 123) && x_next(at) < x_third(at)));
                         let after = x_right(at);
                         x_check(after == split || (x_next(after) < split && cell(after) == 328));
                         if after == split { split } else { x_next(after) }

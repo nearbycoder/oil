@@ -109,6 +109,10 @@ def selector_cases():
     for query in ('.[?]', '.a?[0', '.[1:2:3]?', '[[.a?],]', 'try .a? catch',
                   '.[:]', '.[: ]?', '.a?//0', '.a?//.x', '. as [$v] ? // {v:$v} | $v'):
         yield query, 'null', 3
+    # An earlier successful pattern must not hide an invalid alternative.
+    for pattern in ('1', 'true', '[]', '{}', '[$v] ?// false'):
+        yield '. as [$v] ?// ' + pattern + ' | $v', '[1]', 3
+    yield '. as [$v] ?// $v | $v', '[1] 2', 0
 
 
 def verify_selectors(binary, runner):
