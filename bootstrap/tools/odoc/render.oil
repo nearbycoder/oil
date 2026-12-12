@@ -57,6 +57,32 @@ fn json_comment(d: u64) -> unit needs { native, stdout } {
         number(get(d, 12))
     }
 }
+// Compact half-open combined-byte spans let a tool highlight the changed
+// type or effect itself, even on a signature spread over multiple files.
+fn type_span(t: u64) -> unit needs { native, stdout } {
+    out("[");
+    number(start(t));
+    out(",");
+    number(wrap_add(start(t), size(t)));
+    out("]")
+}
+fn signature_spans(d: u64) -> unit needs { native, stdout } {
+    out(",\"spans\":{\"export\":");
+    if get(d, 8) == 1 { type_span(get(d, 1)) } else { out("null") };
+    out(",\"parameterTypes\":[");
+    for i in range(get(d, 4)) {
+        comma(i);
+        type_span(wrap_add(cell(d), wrap_add(4, wrap_mul(i, 4))))
+    };
+    out("],\"returns\":");
+    type_span(get(d, 5));
+    out(",\"effects\":[");
+    for j in range(get(d, 7)) {
+        comma(j);
+        type_span(wrap_add(get(d, 6), wrap_mul(j, 2)))
+    };
+    out("]}")
+}
 // Retain the same name, parameter and source coordinates as oindex.
 fn doc_function(d: u64) -> unit needs { native, stdout } {
     out("{\"name\":");
@@ -69,6 +95,7 @@ fn doc_function(d: u64) -> unit needs { native, stdout } {
     out(",\"end\":");
     number(wrap_add(start(get(d, 3)), 1));
     function_fields(d);
+    signature_spans(d);
     json_comment(d);
     out("}")
 }

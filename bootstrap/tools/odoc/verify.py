@@ -237,4 +237,29 @@ tail = b"\nexport fn full()->unit{}"
 full = b"// " + b"z" * (2097152 - len(tail) - 3) + tail
 assert docs(full, "--search", "no-match")["coverage"]["total"] == 0
 assert docs(full + b" ", status=2)["error"]["code"] == "source_limit"
+def check_spans(data, fn):
+    spans = fn["spans"]
+    def value(span):
+        return data[span[0]:span[1]].decode()
+    if fn["exported"]:
+        assert value(spans["export"]) == "export"
+    else:
+        assert spans["export"] is None
+    assert [value(p) for p in spans["parameterTypes"]] == [p["type"] for p in fn["parameters"]]
+    assert value(spans["returns"]) == fn["returns"]
+    assert [value(p) for p in spans["effects"]] == fn["effects"]
+
+
+for fn in docs(source, "--all")["functions"]:
+    check_spans(source, fn)
+with tempfile.TemporaryDirectory() as tmp:
+    paths = [Path(tmp)/name for name in ["first", "second"]]
+    paths[0].write_bytes(b"// Split\nexport fn choose(x:")
+    paths[1].write_bytes(b"u64, yes: bool) -> u64 { x }")
+    fn, = docs(b"", *paths)["functions"]
+    check_spans(b"\n".join(p.read_bytes() for p in paths), fn)
+first, second = fx("native", "stderr"), fx("native", "stdout")
+change, = diff(first, second, "--all", status=1)["changes"]
+for part in ["before", "after"]:
+    check_spans(first + b"\n" + second, change[part])
 print(f"Verified odoc on {command[-1]}")
