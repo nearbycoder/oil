@@ -91,6 +91,10 @@ def cases():
     orders.extend([[(j * 17 + i) % 23 for j in range(i)] for i in (3, 7, 8, 9, 32, 33, 511)])
     for name in ("reverse", "sort", "unique"):
         yield name, [[v] for v in values + orders]
+    objects = [{"z": 1, "a": False, "A": [], "a\x00b": 2, "a\x00": 3, "": True, "油": "💧"},
+               {f"key{i:03d}": i for i in range(72, -1, -1)}]
+    for name in ("keys", "keys_unsorted"):
+        yield name, [[v] for v in values + groups + objects]
 
 def run(command, data):
     result = subprocess.run(command, input=data, capture_output=True, timeout=40)
