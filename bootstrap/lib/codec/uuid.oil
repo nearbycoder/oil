@@ -1,0 +1,61 @@
+// Index i always counts bytes in the standard UUID order. Microsoft
+// GUID storage reverses the first three fields individually (4, 2, 2).
+fn codec_uuid_binary_offset(i: u64, guid: bool) -> u64 {
+    if !guid || i >= 8 { i } else { if i < 4 { i ^ 3 } else { i ^ 1 } }
+}
+
+// Map a byte index to its first hex digit, skipping the separators
+// before bytes 4, 6, 8 and 10 in the usual 8-4-4-4-12 representation.
+fn codec_uuid_text_offset(i: u64, compact: bool) -> u64 {
+    let pairs = wrap_mul(i, 2);
+    if compact || i < 4 { pairs } else {
+        wrap_add(pairs, if i >= 10 { 4 } else { wrap_sub(i / 2, 1) })
+    }
+}
+
+fn codec_uuid_encode(src: u64, n: u64, dst: u64, cap: u64, guid: bool, compact: bool) -> result needs { native } {
+    let status = codec_buffers(src, n, dst, cap);
+    let width = if compact { 32 } else { 36 };
+    if status != 0 { err(status & 7) } else {
+        if n != 16 { if n < 16 { err(7) } else { err(4) } } else {
+            if cap < width { err(2) } else {
+                for i in range(16) {
+                    let byte = packed_get(wrap_add(src, codec_uuid_binary_offset(i, guid)));
+                    let out = wrap_add(dst, codec_uuid_text_offset(i, compact));
+                    if !compact && i >= 4 && i <= 10 && i % 2 == 0 {
+                        let dash = packed_set(wrap_sub(out, 1), 45);
+                    };
+                    codec_hex_put(out, byte, false)
+                };
+                ok(width)
+            }
+        }
+    }
+}
+
+fn codec_uuid_valid(src: u64, compact: bool) -> bool needs { native } {
+    let separators = compact || (packed_get(wrap_add(src, 8)) == 45 &&
+        packed_get(wrap_add(src, 13)) == 45 && packed_get(wrap_add(src, 18)) == 45 &&
+        packed_get(wrap_add(src, 23)) == 45);
+    fold i in range(16) with valid = separators {
+        valid && codec_hex_pair(wrap_add(src, codec_uuid_text_offset(i, compact))) < 256
+    }
+}
+
+fn codec_uuid_decode(src: u64, n: u64, dst: u64, cap: u64, guid: bool, compact: bool) -> result needs { native } {
+    let status = codec_buffers(src, n, dst, cap);
+    let width = if compact { 32 } else { 36 };
+    if status != 0 { err(status & 7) } else {
+        if n != width { if n < width { err(7) } else { err(4) } } else {
+            if !codec_uuid_valid(src, compact) { err(4) } else {
+                if cap < 16 { err(2) } else {
+                    for i in range(16) {
+                        let byte = codec_hex_pair(wrap_add(src, codec_uuid_text_offset(i, compact)));
+                        let placed = packed_set(wrap_add(dst, codec_uuid_binary_offset(i, guid)), byte);
+                    };
+                    ok(16)
+                }
+            }
+        }
+    }
+}

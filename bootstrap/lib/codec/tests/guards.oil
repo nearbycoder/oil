@@ -27,6 +27,10 @@ fn main() -> unit needs { native } {
     expect_code(codec_base32_encode(7, 1, 0, 8, false, true), 3);
     expect_code(codec_base85_encode(7, 1, 0, 8), 3);
     expect_code(codec_qp_encode(7, 1, 0, 8), 3);
+    expect_code(codec_uuid_encode(0, 16, 15, 36, true, false), 3);
+    expect_code(codec_uuid_decode(0, 32, 31, 16, false, true), 3);
+    expect_code(codec_uuid_encode(last, 16, 0, 36, false, false), 1);
+    expect_code(codec_uuid_decode(0, 36, last, 16, true, false), 1);
     expect_code(codec_crockford_write(1, last, 2, true), 1);
     expect_code(codec_crockford_read(0, 2, 1, true), 3);
     expect_code(codec_crockford_read(0, 1, last, false), 1);
@@ -82,6 +86,8 @@ fn main() -> unit needs { native } {
     expect_number(codec_u32_read(0, 2, true), 14132);
     expect_number(codec_percent_encode(last, 1, 0, 3, false), 3);
     expect_number(codec_u32_read(0, 3, true), 2442822);
+    expect_number(codec_uuid_encode(0, 16, 33554396, 36, true, false), 36);
+    expect_number(codec_uuid_decode(33554396, 36, 0, 16, true, false), 16);
     let incomplete = packed_set(last, 37);
     expect_code(codec_percent_decode(last, 1, 0, 1, false), 7);
     expect_code(codec_varint_size(end, 0), 7)

@@ -71,10 +71,12 @@ def main():
         vectors.base85_vectors(v)
         vectors.qp_vectors(v)
         vectors.crockford_vectors(v)
+        vectors.uuid_vectors(v)
         vectors.zlib_vectors(v)
         dispatch, cases = v.build(folder)
-        libs = ["common.oil", "hex.oil", "base64.oil", "base64-table.oil", "base32.oil", "percent.oil", "varint.oil",
-                "checksum.oil", "wire.oil", "zlib.oil", "base85.oil", "quoted-printable.oil", "crockford.oil"]
+        libs = ["common.oil", "hex.oil", "base64.oil", "base64-table.oil", "base32.oil",
+                "percent.oil", "varint.oil", "checksum.oil", "wire.oil", "zlib.oil",
+                "base85.oil", "quoted-printable.oil", "crockford.oil", "uuid.oil"]
         verify(folder, "codec guards", [*libs, "tests/guards.oil"], [([], b"", b"", 0, b"")])
         libs.extend(["tests/integers.oil", "tests/checksums.oil"])
         verify(folder, f"{v.count:,} codec cases", [*libs, dispatch, "tests/transform.oil"], cases)

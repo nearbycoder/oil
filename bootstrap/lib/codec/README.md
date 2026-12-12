@@ -6,8 +6,9 @@ ranges must fit. Adjacent ranges and zero-length ranges are valid.
 Nonempty ranges must be disjoint, including any unused output capacity.
 No global scratch space is reserved.
 
-A successful transform returns `ok(number_of_output_bytes)`. On a
-checked error the destination remains unchanged.
+Byte transforms return `ok(number_of_output_bytes)`. Integer readers
+that write an eight-byte word return the count of input bytes consumed.
+On a checked error the destination remains unchanged.
 
 | Code | Meaning |
 | --- | --- |
@@ -35,6 +36,24 @@ round trip through three PNG sizes up to 1920 × 1080.
 The decoder accepts mixed case and requires complete pairs without
 whitespace, prefixes or separators. All byte transforms in this library
 use `u64` positions and lengths, return a `result` and need `native`.
+
+## UUID text and GUID bytes
+
+Compile [hex.oil](hex.oil) before [uuid.oil](uuid.oil). Use
+`codec_uuid_encode(src, n, dst, cap, guid, compact)` on exactly 16 bytes
+and `codec_uuid_decode(src, n, dst, cap, guid, compact)` on one complete
+ASCII field. With both flags false, the binary form uses network order
+and the text form uses 36 characters grouped as `8-4-4-4-12`.
+Set `compact` for exactly 32 hex digits with no separators. Output is
+lowercase and input accepts either case. Short fields return code 7.
+Extra bytes, misplaced hyphens and non-hex digits return code 4.
+
+Set `guid` for Microsoft GUID memory order. The first three fields
+use little-endian order and the last eight bytes keep their order.
+For example, `00112233-4455-6677-8899-aabbccddeeff` starts with binary
+bytes `33 22 11 00 55 44 77 66` in this mode. All 128 bits are preserved
+regardless of UUID variant or version. These routines only convert
+representations and accept nil and all-ones UUIDs.
 
 ## Base64
 

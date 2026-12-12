@@ -438,3 +438,31 @@ def crockford_vectors(v):
     v.case(read_checked, b"0", 7, 8)
     v.case(read_checked, b"---I--i-", (1).to_bytes(8, "little"))
     v.case(read_checked, b"O-O", bytes(8))
+
+
+def uuid_vectors(v):
+    import uuid
+    rng = random.Random(0x771D)
+    records = [uuid.UUID(int=0), uuid.UUID(int=(1 << 128) - 1),
+               uuid.UUID("00112233-4455-6677-8899-aabbccddeeff"),
+               *(uuid.UUID(int=rng.getrandbits(128)) for _ in range(128))]
+    for guid in ("true", "false"):
+        for compact in ("true", "false"):
+            encode = f"codec_uuid_encode(s,n,d,c,{guid},{compact})"
+            decode = f"codec_uuid_decode(s,n,d,c,{guid},{compact})"
+            for record in records:
+                binary = record.bytes_le if guid == "true" else record.bytes
+                text = (record.hex if compact == "true" else str(record)).encode()
+                v.valid(encode, binary, text)
+                v.valid(decode, text, binary)
+                v.case(decode, text.upper(), binary)
+                v.case(decode, text[:16] + text[16:].upper(), binary)
+            for i, byte in enumerate(text):
+                bad = b"a" if byte == ord("-") else b"-"
+                v.case(decode, text[:i] + bad + text[i + 1:], 4)
+                v.case(decode, text[:i], 7, 16)
+            for invalid in (b" ", b"G", b"\0", b"\x80"):
+                v.case(decode, text[:-1] + invalid, 4)
+            v.case(decode, text + b"\n", 4)
+            v.case(encode, binary[:-1], 7, 36)
+            v.case(encode, binary + b"\0", 4, 36)
