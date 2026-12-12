@@ -3,7 +3,12 @@ import json
 import subprocess
 import sys
 
-from corpus import TOKEN, tokens
+from corpus import NATIVE, TOKEN, tokens
+
+
+def native_code(data):
+    # The formatter's ..= token can hide a change from '= =' to '=='.
+    return [t for t in NATIVE.findall(data) if not t.startswith(b"//")]
 
 
 def gaps(data):
@@ -27,6 +32,7 @@ def verify(command):
     def case(source, *options):
         formatted = subprocess.check_output([*command, *options], input=source, timeout=20)
         assert tokens(source) == tokens(formatted)
+        assert native_code(source) == native_code(formatted)
         expected = [
             {"start": start, "end": end, "text": new.decode("ascii")}
             for (start, end, old), (_, _, new) in zip(gaps(source), gaps(formatted))
@@ -69,6 +75,9 @@ def verify(command):
          b'Row(note:some(".. // keep"),offset:- 2,. // keep\n. Row(note:none,..old)).note',
          "--width", "40", "--crlf")
     case(b"let sign=- >;")  # A space prevents an arrow in partial input.
+    case(b"..= =; ..= ==; ..====")
+    case(b"fn f< - >; let x:T<A - >=x; u64[" + b"0" * 36 + b"..==1]",
+         "--width", "40", "--crlf")
     case(b"match e{E.A(v)if v>0{v}_// fallback\n{borrow _=s;apply(f,slice_len(_))}}",
          "--width", "40", "--crlf")
     case(b"fn call(f:fn(u64,// right\nu64)->u64,n:u8 [1 ..=127])->u64{f(n,n)}", "--width", "40", "--crlf")

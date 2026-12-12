@@ -80,13 +80,16 @@ fn requires_space(i: u64, b: u64) -> bool needs { native } {
     let parameters = a == 262 && b == 40 && width(prev) == 1;
     // Attach bounds to the preceding word. A name such as u8 can also
     // be a field or a function, so its spelling alone has no layout role.
-    let bounds = (a == 256 && b == 91) || a == 91 || a == 260 || b == 260 || b == 93;
+    let range = a == 260 && source_byte(start_of(i)) != 61;
+    let bounds = (a == 256 && b == 91) || a == 91 || range || b == 260 || b == 93;
     // Keep separate tokens from merging into !=, <=, ..= or -> in partial input.
     let tight = (a == 33 || a == 46 || a == 261 || (a == 264 && b != 62)) && b != 61 &&
         b != 259;
     let joined = a == 40 || b == 46 || tight || call || parameters || (a == 123 && b == 125) ||
         b == 261 || b == 262;
-    b == 258 || (!joined && !bounds && b != 41 && b != 44 && b != 58 && b != 59)
+    // A closing angle can be either > or >=. Neither may absorb a minus.
+    let arrow = b == 262 && (a == 45 || a == 264);
+    b == 258 || arrow || (!joined && !bounds && b != 41 && b != 44 && b != 58 && b != 59)
 }
 
 fn constant_break(k: u64) -> bool {
@@ -99,9 +102,13 @@ fn constant_break(k: u64) -> bool {
 // of that group. Mark only direct commas so a nested call cannot cause
 // an unrelated parenthesized expression to break across lines.
 fn measure(depth: u64, i: u64, k: u64) -> unit needs { native } {
-    if i > 1 && requires_space(i, k) {
+    // Never insert a space or line break within a run such as ..====.
+    if i > 1 && start_of(i) >= cell(31) && requires_space(i, k) {
         add_to(8, 1);
         add_to(wrap_add(1000000, i), 36028797018963968)
+    };
+    if k == 260 {
+        set(31, range_end(i))
     };
     // A const declaration can itself have bounds. Track both contexts
     // through parentheses without changing ordinary runtime arithmetic.
@@ -123,7 +130,7 @@ fn measure(depth: u64, i: u64, k: u64) -> unit needs { native } {
     // An arm guard follows a parenthesized binding. The last three
     // non-comment tokens are '(', the binding and ')'.
     if (k == 256 && kind(cell(6)) == 41 && kind(cell(9)) == 40 && is_word(i, "if")) ||
-        (cell(10) != 0 && constant_break(k)) {
+        (cell(10) != 0 && constant_break(k) && wrap_add(start_of(i), width(i)) >= cell(31)) {
         add_to(wrap_add(1000000, i), 72057594037927936)
     };
     add_to(8, width(i));

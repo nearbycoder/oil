@@ -46,7 +46,17 @@ def verify(command):
     case(b"fn f(x: i8 [ - 128 ..= - // upper\n 1 ], y: i16) -> i32 [ - 0 ..= 07 ] { - 0 }",
          b"fn f(x:i8[-128..=-1],y:i16)->i32[-0..=07]{-0}")
     case(b"R(x: - 0, . // update\n . r ) . x", b"R(x:-0,..r).x")
-    case(b"..= =; ..== =; ..=== ==; R(. . =)", b"..= =;..== =;..=== ==;R(.. =)")
+    # Check the native map on both sides of a pretty-print pass. Include
+    # both kinds of minus before either spelling of the closing angle.
+    fragments = b"..= =; ..= ==; ..== =; ..=== ==; ..====; R(. . =); ..= // gap\n ==;"
+    projection = b"..= =;..= ==;..== =;..=== ==;..====;R(.. =);..= ==;"
+    for minus in (b"-", b"T-"):
+        for angle in (b">", b">="):
+            fragment = b"fn f<" + minus + b" " + angle + b";"
+            fragments += fragment
+            projection += fragment
+    case(fragments, projection)
+    case(invoke(fragments, "--width", "40", "--crlf"), projection)
     for pair in (b"->", b"==", b"!=", b"<=", b">=", b"&&", b"||", b"//"):
         case(pair[:1] + b" // gap\n" + pair[1:], pair[:1] + b" " + pair[1:])
     case(b"! ==; = ==; < ==; > ==; - >=; & &&; | ||", b"! ==;= ==;< ==;> ==;- >=;& &&;| ||")

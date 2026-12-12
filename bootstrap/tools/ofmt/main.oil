@@ -128,11 +128,10 @@ fn compact_span(i: u64) -> bool needs { native } {
     if kind(i) == 258 || start < cell(26) {
         false
     } else {
-        set(26, wrap_add(start, width(i)));
         if kind(i) == 260 {
-            while source_byte(cell(26)) == 61 {
-                add_to(26, 1)
-            }
+            set(26, range_end(i))
+        } else {
+            set(26, wrap_add(start, width(i)))
         };
         true
     }

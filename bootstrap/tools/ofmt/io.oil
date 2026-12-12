@@ -7,6 +7,7 @@
 // Cells 21..24 hold the argument cursor, target width, check and CRLF flags.
 // Cells 25..30 track edit mode, input/output gaps, count, buffer and cursor.
 // Compact mode reuses 26 for the span end and 28 for the map ordinal.
+// Cell 31 tracks the end of the last range and any adjacent equals signs.
 // Two extra zero bytes after the input provide lookahead at EOF.
 fn limit() -> u64 {
     2097152

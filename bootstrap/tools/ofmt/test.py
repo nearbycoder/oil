@@ -465,6 +465,16 @@ def match_guards():
               b"match _ {\n    _ {\n        _.x\n    }\n};\nmatch e {\n    E.A(v) {}\n    _ {}\n}\n")
 
 
+def fragment_boundaries():
+    # The native lexer starts pairing equals signs one byte before ofmt.
+    canonical(b"..= =; ..= ==; ..== =; ..=== ==; ..====", b"..= =;\n..= ==;\n..== =;\n..=== ==;\n..====\n")
+    lower = b"0" * 36
+    canonical(b"u64[" + lower + b"..==1]", b"u64[\n    " + lower + b"..==\n        1\n]\n",
+              ("--width", "40"))
+    # A sign or subtraction can precede a closing angle, including >=.
+    canonical(b"fn f< - >; let x:T<A - >=x", b"fn f<- >;\nlet x: T<A - >= x\n")
+
+
 def formatting():
     literals()
     widths()
@@ -484,6 +494,7 @@ def formatting():
     type_parameters()
     generic_records()
     match_guards()
+    fragment_boundaries()
     report(b"ok(1)\n", 0, changed=False, inputBytes=6, outputBytes=6)
     report(b"x", 1, changed=True, inputBytes=1, outputBytes=2, byte=1, line=1, column=2)
     report(b" ", 1, changed=True, inputBytes=1, outputBytes=0, byte=0, line=1, column=1)

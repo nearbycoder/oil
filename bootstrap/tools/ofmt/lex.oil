@@ -74,6 +74,17 @@ fn pair(c: u64, next: u64) -> bool {
         ((c == 124 || c == 38) && c == next)
 }
 
+// The compiler sees two dots and pairs the equals signs from the first
+// one. Our ..= token consumes that first equals, so every subsequent
+// token boundary inside the run would split a compiler == token.
+fn range_end(i: u64) -> u64 needs { native } {
+    set(3, wrap_add(start_of(i), width(i)));
+    while source_byte(cell(3)) == 61 {
+        add_to(3, 1)
+    };
+    cell(3)
+}
+
 fn peek() -> u64 needs { native } {
     source_byte(cell(1))
 }
