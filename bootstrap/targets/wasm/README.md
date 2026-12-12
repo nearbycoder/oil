@@ -63,7 +63,7 @@ The latter becomes a callable `main` export. Instantiation never calls it.
 checked coordinates, a zero-safe average, a predicate and wrapping arithmetic.
 
 Both modes accept calls to functions declared later, including in another
-input file. Functions and record constructors share a namespace across
+input file. Functions, records and enums share a namespace across
 files. The compiler checks callees before callers and keeps Wasm function
 indices and exports in source order. Duplicate functions, unknown callees
 and recursive cycles are errors, including cycles in unused private functions.
@@ -76,7 +76,8 @@ fn group_size() -> u64 { 4 }
 - Parameters, immutable `let` bindings and return values use
   [unsigned integers](#checked-ranges-and-fallible-bindings), `bool`,
   `bytes` or `result`. Private signatures and local bindings can also use
-  `slice`, [typed results](#typed-results) and [records](#immutable-records).
+  `slice`, [typed results](#typed-results), [records](#immutable-records)
+  and [enums](#enums).
   Functions can return `unit`.
   Separate unit statements with semicolons. A unit `if` can omit its `else`.
 - Expressions support decimal integers, booleans, parentheses, function calls,
@@ -97,7 +98,7 @@ fn group_size() -> u64 { 4 }
 - `for i in range(limit) { ... }` evaluates its limit once. Its body must
   return unit. The index belongs to that body.
 - A `fold i in range(limit) with state = initial { ... }` carries a u64,
-  bool, result, slice or record. Default mode requires a proved upper bound
+  bool, result, slice, record or enum. Default mode requires a proved upper bound
   of 65,536 iterations for each range. The index is bounded by the range.
   The changing accumulator has no implied numeric bounds from the initializer.
   A nested fold has its own limit and accumulator. There is no aggregate
@@ -109,10 +110,10 @@ fn group_size() -> u64 { 4 }
   includes parameters and shared temporaries. It covers the sum of the
   peak i32 and i64 slot counts, which can occur in different scopes.
   A `for` loop needs an index and a limit. A fold also needs an accumulator.
-  A `result` parameter, local or accumulator uses one slot of each type.
+  A numeric `result` parameter, local or accumulator uses one slot of each type.
   A match saves the payload once. Arm bindings can reuse slots of the
   same Wasm type. See [capacity](capacity.md) for temporary slots.
-  A `run` releases its service slot after its last handler. Bindings in a
+  A `run` releases its service slots after its last handler. Bindings in a
   single block remain allocated through its end, even after their last use.
   Identifiers use ASCII letters, digits and underscores. Line comments
   start with `//`.
@@ -123,8 +124,9 @@ fn group_size() -> u64 { 4 }
 
 Declare records before functions in each file. A caller can precede the
 file that defines the record or a private helper. Both modes support up
-to 256 records, each with one to eight uniquely named unsigned integer or `bool`
-fields. Record names start with an uppercase ASCII letter.
+to 256 records and enums combined. Records have one to eight uniquely
+named unsigned integer or `bool` fields. Record names start with an uppercase ASCII
+letter.
 
 ```oil
 record Header(channel: u8[1..=15], size: u8);
@@ -163,21 +165,64 @@ A field read uses the declared bounds. To narrow a field further, bind
 it to a local and guard the local. Records with the same fields but
 different names are distinct types, even if they each have only one field.
 
-Private functions can take and return records. Both arms of an `if` or
-result `match` can produce the same record type, and a `fold` can carry
+Private functions can take and return records. All arms of an `if` or
+`match` can produce the same record type, and a `fold` can carry
 one between iterations. Each field uses one Wasm value in declaration
 order. Multi-field returns and branches require Wasm multi-value support.
 Records require no linear memory. Exported signatures cannot contain
 records, including with `--wide-results`. Nested records, whole-record
-comparisons, record payloads in `result` and record services for deferred
-handlers are unsupported.
+comparisons and record services for deferred handlers are unsupported.
+
+### Enums
+
+Declare an enum before the functions in its file. Give it one to eight
+distinct variants. Enum and variant names start with an uppercase ASCII
+letter. Each variant carries exactly one `u64`, `bool`, `bytes`, `slice` or
+previously declared record of up to seven fields. Use a record for checked
+field bounds. A variant cannot directly carry a result or another enum.
+
+```oil
+record Sample(total: u64, count: u64[1..=8]);
+enum Reading { Data(Sample), Cached(u64) }
+
+export fn average(total: u64, ready: bool) -> u64 {
+    let reading = if ready {
+        Reading.Data(Sample(total, 2))
+    } else {
+        Reading.Cached(0)
+    };
+    resolve(reading)
+}
+
+fn resolve(reading: Reading) -> u64 {
+    match reading {
+        Reading.Cached(value) { value }
+        Reading.Data(s) { s.total / s.count }
+    }
+}
+```
+
+Qualify both constructors and patterns with the enum name. A `match`
+evaluates its subject once. List every variant exactly once in any order.
+Each arm binds its payload locally and only the selected arm runs. All
+arms must produce the same type. The checker includes every arm when
+checking effects and merging numeric bounds.
+
+Enums work in private signatures, bindings, branches and folds. Types
+with identical variants but different names stay distinct. Use `match`
+to inspect an enum. Field projection, whole-value equality and exported
+enum signatures are unsupported. The [mixed example](../../tests/variants/pass/mixed.oil)
+uses a dynamic fold count and runs with `--runtime`.
 
 ### Typed results
 
 In both modes, each side of `result<Success, Error>` can be `u64`, `bool`,
-`bytes` or `slice`. All 16 pairs work in private signatures, local bindings,
-branches and folds. The checker compares both types even when only one
-variant is constructed. The short spelling `result` means `result<u64, u64>`.
+`bytes`, `slice`, a record or an enum. Each side can use up to seven words,
+including an enum's tag. This leaves room for six record fields inside
+an enum carried by a result. These pairs work in private signatures,
+local bindings, branches and folds. The checker compares both types even
+when only one variant is constructed. The short spelling `result` means
+`result<u64, u64>`.
 
 An annotated local, a parameter at a call site or a function's return type
 supplies the pair for `ok` and `err`. This context flows through parentheses,
@@ -202,24 +247,27 @@ A `match` evaluates its subject once. Supply one `ok` and one `err` arm
 in either order. Each arm binds its own payload locally. The two arms
 must produce the same type, including both payload types for a result.
 
-Payloads occupy one word. Records, enums, borrowed slices, nested results,
-`unit` and ranges such as `result<u64[1..=9], bool>` are unsupported.
-Deferred handlers and built-in operations that return a result keep the
-numeric pair. Use `match` to translate a numeric error into another type.
+The [typed variant example](../../tests/variants/pass/typed.oil) forwards
+an enum error through `try` while changing the success type. Borrowed
+slices, nested results, `unit` and ranges such as `result<u64[1..=9], bool>`
+are unsupported. Built-in operations that return a result keep the numeric
+pair. Use `match` to translate a numeric error into another type.
 
 ### Result ABI
 
 For result parameters and returns, the host ABI accepts only
 `result<u64, u64>` (also spelled `result`). The compiler rejects other pairs
 in exported signatures, including with `--wide-results`. An exported function
-can still use all 16 pairs internally.
+can still use every supported pair internally.
 
-In both modes Oil uses an i32 tag followed by an i64 payload. A tag of
-0 means `ok` and 1 means `err`. Calls between Oil functions, including
-calls to exports, preserve all 64 payload bits. Booleans widen to 0 or 1
-in the payload slot. Bytes and slices retain their descriptors.
-Result-valued calls and branches require a Wasm engine with multi-value
-support. The pair uses the Wasm stack and locals. The usual memory
+Both modes represent enums and results with an i32 tag followed by one
+to seven i64 words, padding shorter payloads with zeros. Enum tags start
+at zero in declaration order. Result tag 0 means `ok` and 1 means `err`.
+Calls between Oil functions, including calls to exports, preserve all 64
+bits of each word. Booleans and inner tags widen to i64 in the payload.
+Bytes and slices retain their descriptors.
+Calls and branches returning tagged values require a Wasm engine with
+multi-value support. Tagged values use the Wasm stack and locals. The usual memory
 requirements for bytes and workspace access still apply.
 
 By default the host still passes and receives a single packed i64 per
@@ -286,7 +334,7 @@ skipped on failure. See the
 [native example](../../tests/try/bindings.oil) for a deferred service,
 an `if` arm and a fold.
 
-Constructors retain numeric bounds through locals, `match` and successful
+Result constructors retain numeric bounds through locals, `match` and successful
 `try` bindings. Result parameters, calls and folds allow the entire u64
 range. A block containing `try` also allows the full range because an
 earlier error can bypass its final expression. Guard arithmetic such as
@@ -308,14 +356,20 @@ full interval explicitly is equivalent to plain `u64`.
 ## Deferred effects
 
 `defer(handler, input)` captures a u64 input immediately. Each handler
-takes that u64 and a bool, bytes or u64 service and returns `result<u64, u64>`.
-`and_then(plan, next)` passes on success payloads, and
-`recover(plan, fallback)` passes on error payloads. Both return new plans.
-`run(plan, service)` evaluates its service once, checks the union of
-the required capabilities at compile time and returns the final result.
-Plans are local, statically resolved and limited to 32 steps, with up to
-4,096 plan expressions per module. Handlers can be declared before or
-after their use. Handler references participate in cycle detection.
+returns the same `result<u64, E>` and takes the same one or two services
+in order. Services can be `bool`, `bytes` or `u64`. The initial handler
+takes the captured input as its first parameter. On success,
+`and_then(plan, next)` passes the u64 payload to `next`. On failure,
+`recover(plan, fallback)` passes the exact error type `E` to `fallback`.
+Skipped steps preserve the tag and every payload word.
+
+`run(plan, service)` or `run(plan, first, second)` evaluates each service
+once in written order, checks the union of the required capabilities at
+compile time and returns the final result. The [lookup example](../../tests/typed-effects/lookup.oil)
+recovers one variant of an enum error. Plans are local, statically resolved
+and limited to 32 steps, with up to 4,096 plan expressions per module.
+Handlers can be declared before or after their use. Handler references
+participate in cycle detection.
 
 ## Runtime checks and Crude integration
 
@@ -628,8 +682,9 @@ each generator, checks emitted bytes and diagnostics across both CPUs,
 validates modules with the host WebAssembly engine, and compares exported
 calls with the same functions compiled to a native Oil executable.
 It also covers [both result ABIs](verify-wide.mjs),
-[all 16 typed pairs and shared rejection cases](verify-typed.mjs),
+[all 16 scalar result pairs and shared rejection cases](verify-typed.mjs),
 [record layouts, labeled arguments, updates and evaluation order](verify-records.mjs),
+[enum matches, nominal results and typed recovery](verify-enums.mjs),
 [range proofs](verify-ranges.mjs), [try bindings](verify-try.mjs),
 [multi-file diagnostics](verify-modules.mjs),
 [forward calls and cycles](verify-forward.mjs), signed LEB128 boundaries,

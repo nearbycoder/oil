@@ -9,8 +9,10 @@ with runtime checks, so the caller must handle traps.
 | --- | ---: | ---: |
 | Combined source bytes | 65,536 | 262,144 |
 | Source functions, including exports | 256 | 1,024 |
-| Record declarations | 256 | 256 |
+| Record and enum declarations combined | 256 | 256 |
 | Fields per record | 1–8 | 1–8 |
+| Variants per enum | 1–8 | 1–8 |
+| Words per variant or result payload | 1–7 | 1–7 |
 | Decoded literal bytes | 65,536 | 65,536 |
 | Function body buffer, bytes | 524,288 | 524,288 |
 
@@ -22,14 +24,23 @@ consume the literal pool.
 
 Each source function has room for inclusive bounds on all 16 parameters
 and its return type. A range annotation uses no additional Wasm local.
-All 16 [typed result pairs](README.md#typed-results) count as one Oil
-parameter each and use two of the 64 Wasm slots, one i32 tag and one i64
-payload. A result-valued `let` or fold accumulator also uses two slots.
-A `match` saves the payload in an i64 temporary and binds the selected
-arm's value in its scalar type. Each `let name = try expression;` keeps
-one scalar slot. A boolean success also needs a temporary i64 until the
-error check finishes. Subsequent bindings can reuse it. Bindings in the
-same block share one error exit.
+
+An [enum](README.md#enums) or [result](README.md#typed-results) counts
+as one Oil parameter. Parameters, locals and fold accumulators each use
+one i32 tag and as many i64 slots as the widest payload, even when the
+active variant is smaller. An enum carrying a six-field record fits inside
+a result. Together the two tags and six fields use eight slots. Packing
+a payload with i32 components can temporarily use one i64 slot per word
+after the first i32.
+
+A `match` saves all payload words and binds the selected value in its
+own type. Enums with more than two variants also need one tag temporary.
+Arm bindings are released between arms. Each `let name = try expression;`
+keeps the success value's slots. Its i64 slots can hold the raw payload
+during the error check. Extra words and i32 components need temporary
+i64 slots until the check finishes. Bindings in the same block share one
+error exit. A deferred `run` saves one slot per service and temporarily
+saves the payload between steps.
 
 Each record counts as one Oil parameter and uses one physical slot per
 field, including in a local binding or fold accumulator. Eight parameters

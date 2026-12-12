@@ -109,7 +109,7 @@ function boolSlots(compile, reject, args) {
   reject(chain(62), /too many local slots/, flags);
 }
 
-// The shared cases use only the one-word payloads also supported by Windows.
+// Use the native checker's rejection cases, including equal-layout payloads.
 function sharedFailures(reject, args, tmp) {
   const dir = "../../tests/typed/fail";
   const messages = new Map(readFileSync(join(dir, "expected.tsv"), "utf8")
@@ -117,7 +117,8 @@ function sharedFailures(reject, args, tmp) {
   const dest = join(tmp, "rejected-typed.wasm");
   for (const name of [
     "argument-payload", "argument", "binding", "branches", "err-payload", "fold",
-    "legacy-payload", "match-branches", "match-duplicate", "match-missing", "nested",
+    "hidden-error", "legacy-payload", "match-branches", "match-duplicate", "match-missing", "nested",
+    "nominal-error", "try-nominal", "wide",
     "ok-payload", "range", "return", "try-block", "try-inferred", "try-legacy",
     "try-multiple", "try-range", "try-success", "unit",
   ]) {
@@ -161,9 +162,9 @@ function typedFailures(reject, args) {
     ["fn f()->result<u64,bytes>{ok(2)} fn g()->result<u64,bytes>{let n=try f();ok(4/n)}", /possible division by zero/],
     ["fn f()->result<u64,bytes>{fold i in range(2) with s=ok(2){let n=try s;ok(n+1)}}", /possible addition overflow/],
     ["fn f(x:slice)->result<bool,bytes> needs{native}{let n=try slice_get(x,0);ok(n==1)}", /try error type mismatch/],
-    ["fn h(x:u64,s:bool)->result<u64,bool>{ok(x)} fn f()->unit{let p=defer(h,1);}", /expected handler/],
+    ["fn h(x:u64,s:bool)->result<bool,u64>{ok(s)} fn f()->unit{let p=defer(h,1);}", /expected handler/],
     ["fn h(x:u64,s:result<bool,bytes>)->result{ok(x)} fn f()->unit{let p=defer(h,1);}", /expected handler/],
-    ["record One(n:u64); fn f(x:result<bool,One>)->unit{}", /invalid result payload type/],
+    ["record One(n:u64); fn f(x:result<bool,One>)->unit{} fn g()->unit{f(err(1))}", /result payload type mismatch/],
     ["fn f(x:result<bytes,u64[0..=1]>)->unit{}", /invalid result payload type/],
     ["fn f(x:result<bytes>)->unit{}", /expected comma/],
     ["fn f(x:result<bytes,bool,u64>)->unit{}", /expected >/],
