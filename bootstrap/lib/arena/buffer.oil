@@ -179,3 +179,27 @@ fn buf_append(a: u64, h: u64, text: bytes) -> result needs { native } {
         err(e) { err(e) }
     }
 }
+
+// A snapshot owns a separate reservation. Check both the source and the
+// requested layout before allocating, so failure never consumes a slot.
+fn buf_snapshot(a: u64, h: u64, start: u64, count: u64, capacity: u64) -> result needs { native } {
+    match _buf_range(a, h, start, count) {
+        ok(src) {
+            if count > capacity || capacity == 0 {
+                err(1)
+            } else {
+                match arena_alloc(a, capacity) {
+                    ok(copy) {
+                        let dst = _arena_desc(_arena_slot(copy));
+                        let from = wrap_add(_buf_start(a, src), start);
+                        let n = packed_copy(_buf_start(a, dst), from, count);
+                        let initialized = _buf_length(a, dst, n);
+                        ok(copy)
+                    }
+                    err(e) { err(e) }
+                }
+            }
+        }
+        err(e) { err(e) }
+    }
+}

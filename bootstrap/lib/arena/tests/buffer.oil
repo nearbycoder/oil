@@ -128,3 +128,32 @@ fn test_copy() -> unit needs { native } {
     reject(buf_copy(a, h, 31, h, 0, 2), 5);
     expect(arena_close(a), 0)
 }
+
+fn test_snapshot() -> unit needs { native } {
+    let a = must_value(arena_new(1400, 27, 4));
+    let source = must_value(arena_alloc(a, 16));
+    expect(buf_append(a, source, "header"), 6);
+    expect(buf_push(a, source, 0), 7);
+    expect(buf_append(a, source, "payload"), 14);
+    let mark = must_value(arena_mark(a));
+    reject(buf_snapshot(a, source, 4, 11, 12), 5);
+    reject(buf_snapshot(a, source, 7, 7, 6), 1);
+    reject(buf_snapshot(a, source, 0, 0, 0), 1);
+    reject(buf_snapshot(a, source, 0, 14, 25), 3);
+    expect(arena_remaining(a), 24);
+    expect(arena_slots_left(a), 2);
+    let copy = must_value(buf_snapshot(a, source, 6, 8, 23));
+    let empty = must_value(buf_snapshot(a, source, 14, 0, 1));
+    expect(buf_len(a, empty), 0);
+    expect(buf_get(a, copy, 0), 0);
+    expect(buf_set(a, copy, 1, 80), 80);
+    expect(buf_get(a, source, 7), 112);
+    expect(buf_fill(a, source, 0, 14, 0), 14);
+    expect(buf_get(a, copy, 1), 80);
+    expect(buf_get(a, copy, 7), 100);
+    expect(buf_append(a, copy, "!"), 9);
+    expect(arena_rewind(a, mark), 24);
+    reject(buf_get(a, copy, 0), 4);
+    expect(buf_len(a, source), 14);
+    expect(arena_close(a), 0)
+}
