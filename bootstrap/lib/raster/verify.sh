@@ -24,6 +24,7 @@ build() {
 }
 build probe tests/probe.oil
 build limits tests/limits.oil
+build batch tests/batch.oil
 build export tests/export.oil
 build dusk dusk.oil
 verify_output() {
@@ -31,6 +32,8 @@ verify_output() {
     shift
     python3 tests/oracle.py "$@" "$d/probe-$arch"
     "$@" "$d/limits-$arch"
+    "$@" "$d/batch-$arch" >"$d/batch-$arch.txt"
+    printf "2650402\n18034256322670006863\n" | cmp - "$d/batch-$arch.txt"
     python3 -B tests/export.py "$@" "$d/export-$arch"
     "$@" "$d/dusk-$arch" >"$d/dusk-$arch.ppm"
     echo "a22fda9811c7a135fd323eb6e39a64ac82ae13cbd43191580b5e2e95282d6e13  $d/dusk-$arch.ppm" | sha256sum -c -

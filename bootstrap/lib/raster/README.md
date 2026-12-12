@@ -130,7 +130,7 @@ Run [verify.sh](verify.sh) in this directory. The test harness uses
 Python 3 and standard shell utilities. On Linux x64, set `QEMU_AARCH64`
 to the absolute path of a user-mode emulator to run ARM64 as well.
 On ARM64 use `QEMU_X86_64` for the reverse direction. With the emulator,
-both seeds build all four test programs for both targets and compare
+both seeds build all five test programs for both targets and compare
 the executables byte for byte.
 
 [Independent pixel checks](tests/oracle.py) include row padding and
@@ -140,3 +140,10 @@ coordinates, simultaneous-copy semantics and all sprite transforms.
 triangles and scroll the entire screen. [Export tests](tests/export.py)
 compare exact output bytes and exercise write failures. The final
 test pins the rendered scene's SHA-256 digest.
+
+To time the unscaled sprite path, compile [batch.oil](tests/batch.oil)
+in place of `dusk.oil`. The program builds a transparent sprite, composites
+3,000 instances against a 640 × 360 buffer and prints the covered sample
+count and a rolling hash of every output pixel. Expected values are
+`2650402` and `18034256322670006863`. The workload includes setup, clipping,
+blending and the final hash, with no window or image file I/O.

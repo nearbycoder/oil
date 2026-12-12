@@ -105,6 +105,21 @@ fn raster_blend_at(index: u64, color: u64) -> unit needs { native } {
     }
 }
 
+// At native scale the two clipped images advance in lockstep. Read
+// contiguous source pixels directly and skip scaling, tint and remapping.
+fn raster_native_rows(dst: u64, src: u64, x: u64, y: u64, left: u64, top: u64,
+    cols: u64, rows: u64) -> unit needs { native } {
+    let first = raster_at(src, wrap_sub(left, x), wrap_sub(top, y));
+    let pitch = raster_pitch(src);
+    for j in range(rows) {
+        let to = raster_at(dst, left, wrap_add(top, j));
+        let from = wrap_add(first, wrap_mul(j, pitch));
+        for i in range(cols) {
+            raster_blend_at(wrap_add(to, i), pixel_load(wrap_add(from, i)))
+        }
+    }
+}
+
 fn raster_sprite_rows(dst: u64, x: u64, y: u64, src: u64, w: u64, h: u64, mode: u64,
     left: u64, top: u64, cols: u64, rows: u64, tint: u64, stencil: bool) -> unit needs { native } {
     let sw = raster_rotated_width(src, mode);
@@ -147,7 +162,12 @@ fn raster_transform(dst: u64, x: u64, y: u64, src: u64, w: u64, h: u64,
                 if tint > 4294967295 { err(3) } else { err(4) }
             } else {
                 if cols > 0 && rows > 0 {
-                    raster_sprite_rows(dst, x, y, src, w, h, mode, left, top, cols, rows, tint, stencil)
+                    let original = mode == 0 && !stencil && tint == 4294967295;
+                    if original && w == raster_width(src) && h == raster_height(src) {
+                        raster_native_rows(dst, src, x, y, left, top, cols, rows)
+                    } else {
+                        raster_sprite_rows(dst, x, y, src, w, h, mode, left, top, cols, rows, tint, stencil)
+                    }
                 };
                 ok(wrap_mul(cols, rows) & 33554431)
             }
