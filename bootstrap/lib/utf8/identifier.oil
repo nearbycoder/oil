@@ -1,0 +1,31 @@
+// Match the exact XID_Start XID_Continue* pattern. The caller can layer
+// language rules, such as allowing a leading underscore, separately.
+fn utf8_xid_prefix(base: u64, size: u64) -> result needs { native } {
+    if !utf8_span(base, size) { err(1) } else {
+        match utf8_validate(base, size) {
+            ok(count) {
+                let length = fold i in range(size) with bytes = 0 {
+                    if i != bytes { bytes } else {
+                        match utf8_decode(base, size, i) {
+                            ok(c) {
+                                let allowed = if i == 0 { utf8_is_xid_start(c) }
+                                    else { utf8_is_xid_continue(c) };
+                                if allowed { wrap_add(bytes, utf8_width(c)) } else { bytes }
+                            }
+                            err(code) { bytes }
+                        }
+                    }
+                };
+                ok(length & 8388607)
+            }
+            err(at) { err(2) }
+        }
+    }
+}
+
+fn utf8_xid_identifier(base: u64, size: u64) -> result needs { native } {
+    match utf8_xid_prefix(base, size) {
+        ok(n) { if n != 0 && n == size { ok(1) } else { ok(0) } }
+        err(code) { err(code) }
+    }
+}

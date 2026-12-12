@@ -159,7 +159,7 @@ LABEL = ["codec", "validate", "unicode/classify", "ranges", "unicode/grapheme_da
 NAMES = ["alias", "unicode/category_names", "unicode/script_names"]
 QUERIES = NAMES + ["unicode/technical", "unicode/category", "unicode/script", "unicode/extensions",
                    "unicode/query_names", "property"]
-ALL = LABEL + QUERIES + ["index", "word", "edit", "packed", "packed_scan", "repair", "utf16", "positions",
+ALL = LABEL + QUERIES + ["identifier", "index", "word", "edit", "packed", "packed_scan", "repair", "utf16", "positions",
                "unicode/fold_data", "unicode/full_data", "casefold", "transform", "compare"]
 
 
@@ -263,6 +263,28 @@ def name_cases(folder):
             data.extend(expected.to_bytes(4, "big"))
             data.extend(raw)
     path = folder / "names.bin"
+    path.write_bytes(data)
+    return [([path], b"", b"", 0, b"")]
+
+
+def identifier_cases(folder):
+    # Python follows XID_Start + XID_Continue for these stable samples
+    # with one language-specific addition, an initial underscore.
+    rng = random.Random(138)
+    data = bytearray()
+    samples = ["", "π_a", "_x", "9xx", "℘", "Σ\u0301", "é", "e\u0301",
+               "a"*255, "雪_8.0", "a\0b", "𐐨𐐨", "x＿y", "☎", "a·b"]
+    for _ in range(1500):
+        samples.append("".join(rng.choices("abΩ℘𐐨雪\u0301ä९_ä\t🙂.\0²", k=rng.randrange(48))))
+    for text in samples:
+        raw = text.encode()
+        end = 0
+        if not text.startswith("_"):
+            while end < len(text) and text[:end+1].isidentifier():
+                end += 1
+        data.extend((len(raw), len(text[:end].encode())))
+        data.extend(raw)
+    path = folder / "identifiers.bin"
     path.write_bytes(data)
     return [([path], b"", b"", 0, b"")]
 
@@ -380,6 +402,8 @@ def main():
                       grapheme_cases(folder))
         fold = (HERE / "unicode/fold.sha256").read_text().strip()
         check_program(folder, "fold", ["unicode/fold_data"], [([], fold, b"", 0, b"")])
+        check_program(folder, "identifier", ["codec", "validate", "unicode/technical", "identifier"],
+                      identifier_cases(folder))
         check_program(folder, "names", NAMES, name_cases(folder))
         check_program(folder, "property", ["unicode/classify"] + QUERIES, [([], b"", b"", 0, b"")])
         extensions = (HERE / "unicode/extensions.sha256").read_text().strip()
