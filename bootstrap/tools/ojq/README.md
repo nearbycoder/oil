@@ -150,6 +150,23 @@ directives include numeric dates and times, `%F`, `%T`, `%R`, `%j`,
 Locale and timezone settings, padding flags and width modifiers are
 unsupported. Unknown directives are copied literally.
 
+`strptime(format)` parses a timestamp into the eight fields used by
+`gmtime`. For example, this command groups access log entries by hour.
+
+```sh
+printf '%s\n' '29/Feb/2024:07:21:50 +0000' '29/Feb/2024:07:43:09 +0000' |
+  ./ojq -Rsc 'split("\n") | map(select(length > 0) |
+    strptime("%d/%b/%Y:%T %z") | mktime | strftime("%F %H")) |
+    group_by(.) | map({hour: .[0], count: length})'
+```
+
+Numeric calendar and clock fields, English month and weekday names,
+`%j`, `%p`, `%F`, `%T`, `%R`, `%D`, `%r`, `%c`, `%x` and `%X` are supported.
+As in jq on Linux, `%z` and `%Z` consume a zone without shifting the
+clock. A remaining suffix that begins with whitespace becomes a ninth
+element. Other trailing text and unsupported directives, including
+`%s` and week numbers, raise a catchable error.
+
 The evaluator uses bounded stacks for syntax and execution. General filters
 materialize intermediate results in the arena. A raw path can process an
 unbounded stream of small objects. Explicit `inputs`, including the summary

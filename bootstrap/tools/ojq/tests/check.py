@@ -575,6 +575,29 @@ def test_strftime():
     compare(b'null 0 [] [2024,1,29]', "-c", 'try strftime("%F") catch "invalid"')
 
 
+def test_strptime():
+    logs = [
+        {"at": "29/Feb/2024:07:21:50 +0000", "bytes": 25},
+        {"at": "29/Feb/2024:07:43:09 +0000", "bytes": 35},
+        {"at": "01/Mar/2024:11:00:00 +0000", "bytes": 13},
+    ]
+    compare(json.dumps(logs).encode(), "-c",
+            'map(.at |= (strptime("%d/%b/%Y:%T %z") | mktime | strftime("%F %H")))'
+            ' | group_by(.at) | map({hour: .[0].at, bytes: (map(.bytes) | add)})')
+    raw = "".join(row["at"] + "\n" for row in logs).encode()
+    compare(raw, "-Rsc", 'split("\\n") | map(select(length > 0) | strptime("%d/%b/%Y:%T %z")'
+            ' | mktime | strftime("%F %H")) | group_by(.) | map({hour: .[0], count: length})')
+    compare(b'"1969-12-31" "2000-02-29" "2024-02-29" "2024-13-01" null', "-c",
+            'try (strptime("%F") | mktime | todateiso8601) catch "invalid"')
+    compare(b'"2024-02-29 03:00:00 request /docs"', "-c",
+            'strptime("%F %T") | {day: .[7], message: (.[8] | ltrim)}')
+    compare(b'"2024-04-05" "1980-12-01"', "-c", '[strptime(("%F", "%Y-%d-%m"))]')
+    compare(b'{"pattern":"%Y-%j","at":"2000-060"}', "-r",
+            '.pattern as $f | .at | strptime($f) | strftime("%A, %B %e")')
+    compare(b'"2024-03-01"', "-c", 'def strptime(f): [., f]; strptime("local")')
+    print(f"{ARCH}: log grouping, time conversion and dynamic strptime formats match jq")
+
+
 def test_arithmetic():
     rng = random.Random(4590)
     pairs = [
@@ -1020,6 +1043,7 @@ if __name__ == "__main__":
     test_scalar_dispatch()
     test_branches()
     test_strftime()
+    test_strptime()
     test_arithmetic()
     test_reachable()
     test_pipe()

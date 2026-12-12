@@ -992,34 +992,43 @@ fn jb_mktime_result() -> u64 needs { native } {
     if seconds >= wrap_sub(0, 2) { 0 } else { j_int(seconds) }
 }
 
+fn jb_date_space(text: u64) -> unit needs { native } {
+    while ascii_is_space(jb_peek(text, cell(12151))) { j_inc(12151) }
+}
+
+// Accept one to width digits, stopping before an impossible next place.
+// 10000 is outside every supported field, including a four-digit year.
+fn jb_date_number(text: u64, width: u64, low: u64, high: u64) -> u64 needs { native } {
+    jb_date_space(text);
+    let start = cell(12151);
+    let value = fold i in range(width) with n = 0 {
+        let c = jb_peek(text, cell(12151));
+        if ascii_is_digit(c) && wrap_mul(n, 10) <= high {
+            j_inc(12151);
+            wrap_add(wrap_mul(n, 10), wrap_sub(c, 48))
+        } else { n }
+    };
+    if cell(12151) == start || value < low || value > high { 10000 } else { value }
+}
+
 fn jb_date_field(text: u64, i: u64) -> bool needs { native } {
     let width = if i == 0 { 4 } else { 2 };
     let max = if i == 0 { 9999 } else { if i == 1 { 12 } else {
         if i == 2 { 31 } else { if i == 3 { 23 } else { if i == 4 { 59 } else { 61 } } }
     } };
-    while ascii_is_space(jb_peek(text, cell(12148))) { j_inc(12148) };
-    let start = cell(12148);
-    let value = fold k in range(width) with n = 0 {
-        let c = jb_peek(text, cell(12148));
-        if ascii_is_digit(c) {
-            j_inc(12148);
-            wrap_add(wrap_mul(n, 10), wrap_sub(c, 48))
-        } else { n }
-    };
-    let delimiter = byte_or("--T::Z", i, 0);
-    let valid = cell(12148) > start && jb_peek(text, cell(12148)) == delimiter
-        && value <= max && ((i != 1 && i != 2) || value > 0);
-    j_inc(12148);
+    let value = jb_date_number(text, width, if i == 1 || i == 2 { 1 } else { 0 }, max);
+    let valid = value <= max && jb_peek(text, cell(12151)) == byte_or("--T::Z", i, 0);
+    j_inc(12151);
     j_put(12140, i, if i == 1 { wrap_sub(value, 1) } else { value });
     valid
 }
 
 fn jb_fromdate(text: u64) -> u64 needs { native } {
-    j_set(12148, 0);
+    j_set(12151, 0);
     let valid = fold i in range(6) with accepted = true {
         accepted && jb_date_field(text, i)
     };
-    let rest = jb_peek(text, cell(12148));
+    let rest = jb_peek(text, cell(12151));
     if valid && (rest == 256 || rest == 0 || ascii_is_space(rest)) { jb_mktime_result() } else { 0 }
 }
 
@@ -1100,6 +1109,14 @@ fn jb_calendar_name(names: bytes, index: u64, full: bool) -> unit needs { native
     };
 }
 
+fn jb_calendar_words(month: bool) -> bytes {
+    if month {
+        "January February March April May June July August September October November December"
+    } else {
+        "Sunday Monday Tuesday Wednesday Thursday Friday Saturday"
+    }
+}
+
 // ISO weeks belong to the year of their Thursday. Shift by a multiple
 // of 400 years so the calculation also works at and before year zero.
 fn jb_iso_week(c: u64, year: u64, monday_index: u64) -> unit needs { native } {
@@ -1148,10 +1165,10 @@ fn jb_time_field(c: u64) -> unit needs { native } {
     };
     if c == 71 || c == 103 || c == 86 { jb_iso_week(c, year, monday) };
     if c == 97 || c == 65 {
-        jb_calendar_name("Sunday Monday Tuesday Wednesday Thursday Friday Saturday", day, c == 65)
+        jb_calendar_name(jb_calendar_words(false), day, c == 65)
     };
     if c == 98 || c == 66 || c == 104 {
-        jb_calendar_name("January February March April May June July August September October November December", cell(12141), c == 66)
+        jb_calendar_name(jb_calendar_words(true), cell(12141), c == 66)
     };
     if c == 115 { j_append_int(jb_epoch()) };
     if c == 122 { for i in range(5) { j_append(byte_or("+0000", i, 0)) } };
@@ -1171,15 +1188,22 @@ fn jb_time_pattern(pattern: bytes) -> unit needs { native } {
     }
 }
 
+// Composite directives have the same C-locale expansion in both directions.
+fn jb_time_layout(c: u64) -> bytes {
+    if c == 70 { "Y-m-d" } else {
+        if c == 84 || c == 88 { "H:M:S" } else {
+            if c == 82 { "H:M" } else {
+                if c == 68 || c == 120 { "m/d/y" } else {
+                    if c == 114 { "I:M:S p" } else { if c == 99 { "a b e H:M:S Y" } else { "" } }
+                }
+            }
+        }
+    }
+}
+
 fn jb_time_directive(c: u64) -> unit needs { native } {
-    let start = cell(4);
-    if c == 70 { jb_time_pattern("Y-m-d") };
-    if c == 84 || c == 88 { jb_time_pattern("H:M:S") };
-    if c == 82 { jb_time_pattern("H:M") };
-    if c == 68 || c == 120 { jb_time_pattern("m/d/y") };
-    if c == 114 { jb_time_pattern("I:M:S p") };
-    if c == 99 { jb_time_pattern("a b e H:M:S Y") };
-    if cell(4) == start { jb_time_field(c) }
+    let pattern = jb_time_layout(c);
+    if len(pattern) == 0 { jb_time_field(c) } else { jb_time_pattern(pattern) }
 }
 
 fn jb_strftime(input: u64, format: u64) -> u64 needs { native } {
@@ -1207,6 +1231,211 @@ fn jb_strftime(input: u64, format: u64) -> u64 needs { native } {
             }
         };
         j_scalar(4, j_end_text(text))
+    }
+}
+
+// strptime reuses the calendar fields at 12140..12147. Cells 12150
+// and 12151 are zero-based cursors into the format and input. No
+// partially parsed date escapes if a directive or separator fails.
+fn jb_date_literal(text: u64, c: u64) -> bool needs { native } {
+    if ascii_is_space(c) {
+        jb_date_space(text);
+        true
+    } else {
+        if jb_peek(text, cell(12151)) == c { j_inc(12151); true } else { false }
+    }
+}
+
+// Both the short and long directives accept a full English name or
+// its first three letters. Prefer the full match to an abbreviation.
+fn jb_date_name(text: u64, month: bool) -> bool needs { native } {
+    let names = jb_calendar_words(month);
+    let start = cell(12151);
+    j_set(12156, 0);
+    let unused = fold i in range(wrap_add(len(names), 1)) with index = 0 {
+        let c = byte_or(names, i, 32);
+        if c == 32 && cell(12151) == start {
+            let length = wrap_sub(i, cell(12156));
+            let matched = fold k in range(length) with count = 0 {
+                if k == count && ascii_byte_equal_ignore_case(jb_peek(text, wrap_add(start, k)),
+                        byte_or(names, wrap_add(cell(12156), k), 0)) {
+                    wrap_add(count, 1)
+                } else { count }
+            };
+            if matched >= 3 {
+                j_set(if month { 12141 } else { 12146 }, index);
+                j_set(12151, wrap_add(start, if matched == length { length } else { 3 }))
+            };
+            j_set(12156, wrap_add(i, 1));
+            wrap_add(index, 1)
+        } else { index }
+    };
+    if month && cell(12151) != start { j_set(12152, cell(12152) | 2) };
+    cell(12151) != start
+}
+
+// jq consumes a zone without shifting the parsed wall-clock fields.
+fn jb_date_zone(text: u64, named: bool) -> bool needs { native } {
+    jb_date_space(text);
+    let c = jb_peek(text, cell(12151));
+    if named {
+        while cell(12151) < cell(text) && jb_at(text, cell(12151)) != 0
+                && !ascii_is_space(jb_at(text, cell(12151))) { j_inc(12151) };
+        true
+    } else {
+        if c == 90 { j_inc(12151); true } else {
+            if c != 43 && c != 45 { false } else {
+                let hour = wrap_add(cell(12151), 1);
+                j_set(12151, wrap_add(hour, 2));
+                let colon = jb_peek(text, cell(12151)) == 58;
+                if colon { j_inc(12151) };
+                let minute = cell(12151);
+                let next = jb_peek(text, minute);
+                let minutes = if colon || ascii_is_digit(next) {
+                    j_set(12151, wrap_add(minute, 2));
+                    next >= 48 && next <= 53 && ascii_is_digit(jb_peek(text, wrap_add(minute, 1)))
+                } else { true };
+                minutes && ascii_is_digit(jb_peek(text, hour)) && ascii_is_digit(jb_peek(text, wrap_add(hour, 1)))
+            }
+        }
+    }
+}
+
+// The mask at 12152 records year, month, day and a two-digit year.
+// The 12-hour clock and PM flag are independent of directive order.
+fn jb_parse_time_number(text: u64, c: u64) -> bool needs { native } {
+    let year = c == 89 || c == 121;
+    let day = c == 100 || c == 101;
+    let half = c == 73 || c == 108;
+    let clock = c == 72 || c == 107;
+    let weekday = c == 117 || c == 119;
+    j_set(12158, 10000);
+    if c == 89 { j_set(12158, jb_date_number(text, 4, 0, 9999)) };
+    if c == 121 || c == 67 { j_set(12158, jb_date_number(text, 2, 0, 99)) };
+    if c == 109 || half { j_set(12158, jb_date_number(text, 2, 1, 12)) };
+    if day { j_set(12158, jb_date_number(text, 2, 1, 31)) };
+    if clock { j_set(12158, jb_date_number(text, 2, 0, 23)) };
+    if c == 77 { j_set(12158, jb_date_number(text, 2, 0, 59)) };
+    if c == 83 { j_set(12158, jb_date_number(text, 2, 0, 61)) };
+    if c == 117 { j_set(12158, jb_date_number(text, 1, 1, 7)) };
+    if c == 119 { j_set(12158, jb_date_number(text, 1, 0, 6)) };
+    if c == 106 { j_set(12158, jb_date_number(text, 3, 1, 366)) };
+    let value = cell(12158);
+    if value == 10000 { false } else {
+        if year {
+            let century = if value < 69 { 2000 } else { 1900 };
+            j_set(12140, if c == 89 { value } else { wrap_add(century, value) });
+            j_set(12152, (cell(12152) & 7) | (if c == 89 { 1 } else { 9 }))
+        };
+        if c == 67 { j_set(12159, wrap_add(value, 1)); j_set(12152, cell(12152) | 1) };
+        if c == 109 { j_set(12141, wrap_sub(value, 1)); j_set(12152, cell(12152) | 2) };
+        if day { j_set(12142, value); j_set(12152, cell(12152) | 4) };
+        if half || clock {
+            j_set(12143, if half { value % 12 } else { value });
+            j_set(12153, if half { 1 } else { 0 })
+        };
+        if c == 77 { j_set(12144, value) };
+        if c == 83 { j_set(12145, value) };
+        if weekday { j_set(12146, value % 7) };
+        if c == 106 { j_set(12147, wrap_sub(value, 1)) };
+        true
+    }
+}
+
+fn jb_parse_time_field(text: u64, c: u64) -> bool needs { native } {
+    if c == 37 { jb_date_literal(text, 37) } else {
+        if c == 110 || c == 116 { jb_date_space(text); true } else {
+            if c == 122 || c == 90 { jb_date_zone(text, c == 90) } else {
+                if c == 97 || c == 65 || c == 98 || c == 66 || c == 104 {
+                    jb_date_name(text, c != 97 && c != 65)
+                } else {
+                    if c == 112 {
+                        let first = ascii_to_lower(jb_peek(text, cell(12151)));
+                        j_set(12154, if first == 112 { 12 } else { 0 });
+                        j_inc(12151);
+                        let last = ascii_to_lower(jb_peek(text, cell(12151)));
+                        j_inc(12151);
+                        (first == 97 || first == 112) && last == 109
+                    } else { jb_parse_time_number(text, c) }
+                }
+            }
+        }
+    }
+}
+
+fn jb_parse_time_directive(text: u64, c: u64) -> bool needs { native } {
+    let pattern = jb_time_layout(c);
+    if len(pattern) == 0 { jb_parse_time_field(text, c) } else {
+        fold i in range(len(pattern)) with ok_field = true {
+            let ch = byte_or(pattern, i, 0);
+            ok_field && (if ascii_is_alpha(ch) { jb_parse_time_field(text, ch) } else { jb_date_literal(text, ch) })
+        }
+    }
+}
+
+fn jb_date_complete() -> unit needs { native } {
+    let supplied = cell(12152);
+    if cell(12159) != 0 {
+        let century = wrap_mul(wrap_sub(cell(12159), 1), 100);
+        j_set(12140, wrap_add(century, if (supplied & 8) != 0 { cell(12140) % 100 } else { 0 }))
+    };
+    let year = cell(12140);
+    if cell(12153) != 0 { j_set(12143, wrap_add(cell(12143), cell(12154))) };
+    if supplied != 0 {
+        // jq derives a missing month or day from %j only when it
+        // needs to compute the weekday. An explicit %a/%w/%u wins.
+        if cell(12146) == 8 && cell(12147) != 367 && (supplied & 6) != 6 {
+            j_set(12156, 0);
+            j_set(12157, cell(12147));
+            while cell(12156) < 11 && cell(12157) >= jb_month_days(year, cell(12156)) {
+                j_set(12157, wrap_sub(cell(12157), jb_month_days(year, cell(12156))));
+                j_inc(12156)
+            };
+            if (supplied & 2) == 0 { j_set(12141, cell(12156)) };
+            if (supplied & 4) == 0 { j_set(12142, wrap_add(cell(12157), 1)) }
+        };
+        let ordinal = fold i in range(cell(12141)) with days = wrap_sub(cell(12142), 1) {
+            wrap_add(days, jb_month_days(year, i))
+        };
+        if cell(12147) == 367 { j_set(12147, ordinal) };
+        if cell(12146) == 8 {
+            // C-locale strptime counts the first two months of year
+            // zero one weekday ahead of the proleptic calendar.
+            let offset = if year == 0 && cell(12141) < 2 { 7 } else { 6 };
+            j_set(12146, wrap_add(wrap_add(jb_january(year), ordinal), offset) % 7)
+        }
+    }
+}
+
+fn jb_strptime(text: u64, format: u64) -> u64 needs { native } {
+    // jq starts with 1900 and day zero, with 8 and 367 for the two
+    // unknown day fields when only a clock time was supplied.
+    for i in range(20) { j_put(12140, i, 0) };
+    j_set(12140, 1900);
+    j_set(12146, 8);
+    j_set(12147, 367);
+    j_set(12155, 1);
+    while cell(12155) != 0 && cell(12150) < cell(format) && jb_at(format, cell(12150)) != 0 {
+        let c = jb_at(format, cell(12150));
+        j_inc(12150);
+        let valid = if c == 37 {
+            let directive = jb_peek(format, cell(12150));
+            j_inc(12150);
+            jb_parse_time_directive(text, directive)
+        } else { jb_date_literal(text, c) };
+        if !valid { j_set(12155, 0) }
+    };
+    let rest = jb_peek(text, cell(12151));
+    if cell(12155) == 0 || (rest != 0 && rest != 256 && !ascii_is_space(rest)) { 0 } else {
+        jb_date_complete();
+        let result = j_empty(5);
+        for i in range(8) { j_attach(result, 0, j_int(j_get(12140, i))) };
+        if ascii_is_space(rest) {
+            let start = wrap_add(wrap_add(text, 1), cell(12151));
+            let stop = j_marker(start, wrap_add(wrap_add(text, 1), cell(text)), 0, 0);
+            j_attach(result, 0, j_scalar(4, jb_slice(text, cell(12151), wrap_sub(stop, start))))
+        };
+        result
     }
 }
 
@@ -1363,7 +1592,7 @@ fn jb_resolve(name: u64, argument: bool) -> u64 needs { native } {
         jb_row(name, 5, "index split");
         jb_row(name, 6, "inside rindex");
         jb_row(name, 7, "bsearch flatten indices");
-        jb_row(name, 8, "contains strftime endswith ltrimstr rtrimstr");
+        jb_row(name, 8, "contains strftime endswith ltrimstr rtrimstr strptime");
         jb_row(name, 10, "startswith")
     } else {
         jb_row(name, 3, "all any max min nan not");
@@ -1456,6 +1685,7 @@ fn jb_one(id: u64, input: u64, first: u64) -> unit needs { native, stdout } {
     if id == 72 { j_set(12120, jb_indices(input, first, 3)) };
     if id == 80 { j_set(12120, jb_contains(input, first)) };
     if id == 81 && cell(first) == 4 { j_set(12120, jb_strftime(input, j_get(first, 1))) };
+    if id == 85 && tag == 4 && cell(first) == 4 { j_set(12120, jb_strptime(j_get(input, 1), j_get(first, 1))) };
     if ((id >= 82 && id <= 84) || id == 100) && tag == 4 && cell(first) == 4 {
         // endswith, ltrimstr, rtrimstr, startswith
         j_set(12120, jb_affix(input, first, id == 82 || id == 84, id == 83 || id == 84))

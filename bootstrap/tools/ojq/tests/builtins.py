@@ -196,6 +196,28 @@ def cases():
     yield "strftime", [[0, fmt] for fmt in ("", "%% %t%n", "%Q%", "%Y\0%M", "油 %F", None, False)]
     # The first and last ISO weeks can spill into a neighboring year.
     yield "strftime", [[[y, 0, d], "%F %G-W%V-%u %U %W"] for y in range(1996, 2025) for d in range(-3, 6)]
+    yield "strptime", [[v, "%FT%TZ"] for v in dates + values]
+    yield "strptime", [
+        [f"{y}-{d:03}", "%Y-%j"] for y in (1900, 2000, 2023, 2024, 2100)
+        for d in (0, 1, 59, 60, 61, 365, 366, 367)
+    ]
+    yield "strptime", [
+        ["20240229010203", "%Y%m%d%H%M%S"], ["2024-02-29  1:2:3", "%F %T"],
+        [" 2024/2/29 07:05", "%Y/%m/%d %R"], ["23:59:61", "%X"], ["24:00:00", "%T"],
+        ["29/fEb/2024:20:15:16 +0530", "%d/%b/%Y:%T %z"],
+        ["sAt, 01 JANUARY 2000", "%a, %e %B %Y"], ["May  4 1985", "%h %e %Y"],
+        ["Thursday February 29 01:02:03 2024", "%c"], ["Tue 2024-02-29", "%A %F"],
+        ["02/28/69 12:01:45 AM", "%D %r"], ["02/29/68 12:01:45 pm", "%x %r"],
+        ["PM 1", "%p %I"], ["00 PM", "%I %p"], ["12:00:00 am", "%r"],
+        ["9 PM", "%l %p"], [" 7", "%k"], ["19 56", "%C %y"], ["2024", "%Y"],
+        ["2024-010 3", "%Y-%j %w"], ["2023-001 7", "%Y-%j %u"],
+        ["2024-02-29 GMT", "%F %Z"], ["2024-02-29 payload", "%F"],
+        ["2024-02-29 通知\0more", "%F"], ["2024-02-29Z", "%F"],
+        ["2024\0ignored", "%Y"], ["2024", "%Y\0-%m"], ["%%\n2024\t09", "%%%%%n%Y%t%m"],
+        ["", ""], ["", "%Y"], ["2024", "%Q"], ["2024", "%Y%"], ["2024", None],
+    ]
+    yield "strptime", [["2024-02-29T20:15:16" + zone, "%FT%T%z"] for zone in
+                       ("Z", "+00", "+0530", "-01:45", "-0200", "+00:60", "+12:", "+123", "z", "")]
     yield "gmtime", [[v] for v in values + calendar + stamps + [
         -62.75, -1.875, -0.001, -0.00001, 0.00001, 1.125, 59.25, 60.5, 1000000000.125]]
 
