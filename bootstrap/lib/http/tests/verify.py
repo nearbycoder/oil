@@ -6,12 +6,13 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from socket_peer import wire
+from socket_peer import sample, wire
 
 ROOT = Path(__file__).resolve().parents[1]
 BOOT = ROOT.parents[1]
 REQUEST = ("core", "request", "headers", "trailers", "framing", "chunks", "parser")
 RESPONSE = ("core", "response", "emit")
+SERVER = (*REQUEST, "query", "response", "emit", "chunk_writer", "local")
 HOST = {"x86_64": "x64", "aarch64": "arm64"}[platform.machine()]
 RUNNERS = {HOST: []}
 for cpu, key in (("arm64", "QEMU_AARCH64"), ("x64", "QEMU_X86_64")):
@@ -70,6 +71,8 @@ def main():
         for cmd in build(folder, "tests/wire.oil", [*REQUEST, "local", "tests/assertions"]).values():
             wire(cmd, folder)
         check(folder, "chunk_writer", *RESPONSE, "chunk_writer")
+        for cmd in build(folder, "examples/server.oil", SERVER).values():
+            sample(cmd, folder)
         print("HTTP checks passed on", ", ".join(RUNNERS))
 
 

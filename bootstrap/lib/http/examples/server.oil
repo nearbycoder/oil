@@ -1,0 +1,178 @@
+// One private listener, one client, at most 16 requests. Request storage
+// starts at cell 0. Response storage starts at cell 262144. Query/literal
+// data uses byte offset 4194304, input and output scratch use separate
+// pages at byte offsets 5242880 and 5308416.
+fn sample_route(method: u64, path: u64) -> u64 needs { native } {
+    if http_is(method, "POST") && http_is(path, "/echo") { 1 } else {
+        if http_is(method, "GET") || http_is(method, "HEAD") {
+            if http_is(path, "/health") { 2 } else {
+                if http_is(path, "/name") { 3 } else {
+                    if http_is(path, "/chunks") { 4 } else { 0 }
+                }
+            }
+        } else { 0 }
+    }
+}
+
+fn sample_body(req: u64, route: u64) -> result needs { native } {
+    if route == 1 { http_body(req) } else {
+        if route == 2 { http_text(4194304, 3, "ok\n") } else {
+            if route == 3 { http_query_value(req, "value", 4194304, 16384, true) } else {
+                if route == 4 { http_text(4194304, 6, "hello\n") } else { http_span(0, 0) }
+            }
+        }
+    }
+}
+
+fn sample_chunks(out: u64, body: u64) -> result needs { native } {
+    let start = http_start(body);
+    let pieces = fold i in range(2) with state = http_chunks_begin(out) {
+        match state {
+            ok(previous) {
+                match http_span(wrap_add(start, i * 3), 3) {
+                    ok(piece) { http_chunk(out, piece) }
+                    err(code) { err(code) }
+                }
+            }
+            err(code) { state }
+        }
+    };
+    match pieces {
+        ok(sent) { http_chunks_end(out) }
+        err(code) { err(code) }
+    }
+}
+
+fn sample_reply(out: u64, status: u64, closing: bool, head: bool, route: u64, body: u64) -> result needs { native } {
+    match http_response_init(out, status, closing, head, 1052672) {
+        ok(cells) {
+            let kind = if route == 2 || route == 4 { "text/plain" } else { "application/octet-stream" };
+            match http_header_text(out, "Content-Type", kind) {
+                ok(size) {
+                    if route == 4 && !head { sample_chunks(out, body) } else { http_finish(out, body) }
+                }
+                err(code) { err(code) }
+            }
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn sample_dispatch(req: u64, out: u64, closing: bool) -> result needs { native } {
+    match http_method(req) {
+        ok(method) {
+            match http_path(req) {
+                ok(path) {
+                    let route = sample_route(method, path);
+                    let head = http_is(method, "HEAD");
+                    match sample_body(req, route) {
+                        ok(body) {
+                            let status = if route == 0 { 404 } else { 200 };
+                            sample_reply(out, status, closing, head, route, body)
+                        }
+                        err(code) { sample_reply(out, 400, closing, head, 0, 0) }
+                    }
+                }
+                err(code) { err(code) }
+            }
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn sample_error(code: u64) -> u64 {
+    if code == 9 { 413 } else {
+        if code == 6 || code == 11 { 431 } else {
+            if code == 10 { 501 } else { 400 }
+        }
+    }
+}
+
+fn sample_send(stream: u64, response: result, closing: bool) -> result needs { native, local } {
+    match response {
+        ok(span) {
+            match http_send(stream, span, 5308416, 32768) {
+                ok(sent) { if closing { ok(0) } else { ok(1) } }
+                err(code) { err(code) }
+            }
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn sample_exchange(stream: u64, req: u64, out: u64, last: bool) -> result needs { native, local } {
+    match http_receive_more(stream, req, 5242880, 32768) {
+        ok(ready) {
+            if ready == 0 { ok(0) } else {
+                let closing = last || !http_keep_alive(req);
+                sample_send(stream, sample_dispatch(req, out, closing), closing)
+            }
+        }
+        err(code) {
+            if code >= 256 { err(code) } else {
+                sample_send(stream, sample_reply(out, sample_error(code), true, false, 0, 0), true)
+            }
+        }
+    }
+}
+
+fn sample_session(stream: u64) -> result needs { native, local } {
+    match http_input_init(5242880, 32768) {
+        ok(limit) {
+            fold i in range(16) with state = ok(1) {
+                match state {
+                    ok(active) {
+                        if active == 0 { state } else {
+                            match http_request_init(0, 64, 16384, 1048576) {
+                                ok(cells) { sample_exchange(stream, 0, 262144, i == 15) }
+                                err(code) { err(code) }
+                            }
+                        }
+                    }
+                    err(code) { state }
+                }
+            }
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn sample_accept(listener: u64) -> result needs { local, native } {
+    match local_wait(listener, 10000) {
+        ok(ready) {
+            if ready == 0 { err(366) } else {
+                match local_accept(listener) {
+                    ok(stream) {
+                        let handled = sample_session(stream);
+                        match local_close(stream) {
+                            ok(status) { handled }
+                            err(code) { err(code) }
+                        }
+                    }
+                    err(code) { err(code) }
+                }
+            }
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn main() -> unit needs { args, local, native, stdout } {
+    if argc() != 1 { let bad = fault("expected one private socket path, got", argc()); };
+    match local_listen(arg(0)) {
+        ok(listener) {
+            print("ready");
+            let result = sample_accept(listener);
+            match local_close(listener) {
+                ok(closed) {
+                    match result {
+                        ok(done) { }
+                        err(code) { let bad = fault("HTTP session error", code); }
+                    }
+                }
+                err(code) { let bad = fault("HTTP listener close error", code); }
+            }
+        }
+        err(code) { let bad = fault("HTTP listener error", code); }
+    }
+}

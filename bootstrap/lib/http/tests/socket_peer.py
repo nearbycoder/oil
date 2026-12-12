@@ -60,3 +60,20 @@ def wire(cmd, folder):
             client.sendall(raw)
             client.shutdown(socket.SHUT_WR)
             assert read_all(client) == b""
+
+
+def sample(cmd, folder):
+    echo = b"POST /echo HTTP/1.1\r\nHost: test\r\nContent-Length: 4\r\n\r\n\0\xff\r\n"
+    health = b"GET /health HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n"
+    with connected(cmd, folder) as client:
+        client.sendall(echo + health)
+        assert read_all(client) == (
+            b"HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 4\r\n\r\n\0\xff\r\n"
+            b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: text/plain\r\nContent-Length: 3\r\n\r\nok\n"
+        )
+    with connected(cmd, folder) as client:
+        client.sendall(b"GET /chunks HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n")
+        assert read_all(client) == (
+            b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: text/plain\r\n"
+            b"Transfer-Encoding: chunked\r\n\r\n3\r\nhel\r\n3\r\nlo\n\r\n0\r\n\r\n"
+        )
