@@ -1,0 +1,5 @@
+fn main() -> unit needs { args, stdout } {
+    let name = arg(0);
+    greet(name);
+    print(label(name))
+}

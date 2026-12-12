@@ -3,7 +3,9 @@
 Build from the repository root with a Linux seed for your machine.
 Each tool uses only Oil source and system calls in the resulting executable.
 On Linux ARM64 change the compiler path to `bootstrap/seeds/oil-linux-arm64`.
-The five destination paths must be new.
+The five destination paths must be new. For offline projects, [opack](opack/)
+orders vendored dependencies, resolves declared sibling imports and verifies
+the SHA-256 lock before writing a bundle to stdout.
 
 ```sh
 compiler=bootstrap/seeds/oil-linux-x64

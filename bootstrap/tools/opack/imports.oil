@@ -1,0 +1,144 @@
+// Manifest sources are the seed's explicit inputs. File IDs are 1..1024
+// in package order. Slot arrays hold packed start, limit, import cursor,
+// DFS state, stack, output order and hash chain. Cells 17..19 are stack
+// depth, resolved count and scanner position. Only listed paths enter
+// the index. No import can cause a new filesystem read.
+fn source_token(id: u64) -> u64 needs { native } {
+    cell(wrap_add(158999, id))
+}
+
+fn bucket(key: u64) -> u64 needs { native } {
+    let hash = fold i in range(width(key)) with h = 5381 {
+        wrap_add(wrap_mul(h, 33), cell(wrap_add(key, i)))
+    };
+    wrap_add(175000, hash & 2047)
+}
+
+fn index_source(id: u64, start: u64, n: u64) -> unit needs { native } {
+    set(wrap_add(161000, id), start);
+    set(wrap_add(163000, id), wrap_add(start, n));
+    set(wrap_add(165000, id), start);
+    let head = bucket(source_token(id));
+    set(wrap_add(173000, id), cell(head));
+    set(head, id)
+}
+
+// Resolve a bare identifier relative to its importer, comparing the whole
+// path even when names in separate directories land in the same bucket.
+fn sibling(key: u64, name: u64, n: u64) -> u64 needs { native, stderr } {
+    let prefix = fold i in range(width(key)) with last = 0 {
+        if cell(wrap_add(key, i)) == 47 { wrap_add(i, 1) } else { last }
+    };
+    let length = wrap_add(prefix, wrap_add(n, 4));
+    if n > 251 || length > 1024 { fail("import path too long in ", text(key)) };
+    set(6499, length);
+    for i in range(prefix) { set(wrap_add(6500, i), cell(wrap_add(key, i))) };
+    let dest = wrap_add(6500, prefix);
+    for i in range(n) { set(wrap_add(dest, i), packed_get(wrap_add(name, i))) };
+    let suffix = bytes_to_cells(".oil", wrap_add(dest, n), 4);
+    set(20, cell(bucket(6500)));
+    while cell(20) != 0 && !same(source_token(cell(20)), 6500) {
+        set(20, cell(wrap_add(173000, cell(20))))
+    };
+    if cell(20) == 0 {
+        note("opack: ");
+        note(text(key));
+        note(": unlisted import: ");
+        note(text(6500));
+        note("\n");
+        process_exit(2)
+    };
+    cell(20)
+}
+
+fn comment(at: u64, end: u64) -> bool needs { native } {
+    wrap_add(at, 1) < end && packed_get(at) == 47 && packed_get(wrap_add(at, 1)) == 47
+}
+
+fn skip(end: u64) -> unit needs { native } {
+    while cell(19) < end && (space(packed_get(cell(19))) || packed_get(cell(19)) == 10 || comment(cell(19), end)) {
+        let at = cell(19);
+        if packed_get(at) == 47 { set(19, packed_find(at, wrap_sub(end, at), 10)) } else { inc(19) }
+    }
+}
+
+fn identifier(c: u64) -> bool {
+    c == 95 || ascii_is_alpha(c)
+}
+
+fn word_byte(c: u64) -> bool {
+    identifier(c) || ascii_is_digit(c)
+}
+
+fn use_keyword(at: u64, end: u64) -> bool needs { native } {
+    let next = wrap_add(at, 3);
+    next <= end && packed_get(at) == 117 && packed_get(wrap_add(at, 1)) == 115 &&
+        packed_get(wrap_add(at, 2)) == 101 && (next == end || !word_byte(packed_get(next)))
+}
+
+fn blank(at: u64, n: u64) -> unit needs { native } {
+    for i in range(n) { let stored = packed_set(wrap_add(at, i), 32); }
+}
+
+// Stop permanently at the first non-import token. Replace just the three
+// tokens by spaces, leaving line comments and file-local offsets intact.
+fn next_import(id: u64) -> u64 needs { native, stderr } {
+    let cursor = wrap_add(165000, id);
+    let end = cell(wrap_add(163000, id));
+    set(19, cell(cursor));
+    skip(end);
+    let keyword = cell(19);
+    if !use_keyword(keyword, end) { 0 } else {
+        let key = source_token(id);
+        set(19, wrap_add(keyword, 3));
+        skip(end);
+        let name = cell(19);
+        if name == end || !identifier(packed_get(name)) { fail("expected use name; in ", text(key)) };
+        while cell(19) < end && word_byte(packed_get(cell(19))) { inc(19) };
+        let n = wrap_sub(cell(19), name);
+        skip(end);
+        let semi = cell(19);
+        if semi == end || packed_get(semi) != 59 { fail("expected use name; in ", text(key)) };
+        let child = sibling(key, name, n);
+        blank(keyword, 3);
+        blank(name, n);
+        blank(semi, 1);
+        set(cursor, wrap_add(semi, 1));
+        child
+    }
+}
+
+fn visit(id: u64) -> unit needs { native, stderr } {
+    let state = wrap_add(167000, id);
+    if cell(state) == 1 {
+        note("opack: import cycle: ");
+        for i in range(cell(17)) {
+            note(text(source_token(cell(wrap_add(169000, i)))));
+            note(" -> ")
+        };
+        note(text(source_token(id)));
+        note("\n");
+        process_exit(2)
+    };
+    if cell(state) == 0 {
+        set(state, 1);
+        set(wrap_add(169000, cell(17)), id);
+        inc(17)
+    }
+}
+
+fn resolve_imports() -> unit needs { native, stderr } {
+    for i in range(cell(9)) {
+        visit(wrap_add(i, 1));
+        while cell(17) != 0 {
+            let id = cell(wrap_add(168999, cell(17)));
+            let child = next_import(id);
+            if child == 0 {
+                set(wrap_add(171000, cell(18)), id);
+                inc(18);
+                set(wrap_add(167000, id), 2);
+                set(17, wrap_sub(cell(17), 1))
+            } else { visit(child) }
+        }
+    }
+}

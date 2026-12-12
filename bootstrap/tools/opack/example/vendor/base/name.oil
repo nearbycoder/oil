@@ -1,0 +1,3 @@
+fn has_name(name: bytes) -> bool {
+    len(name) > 0
+}

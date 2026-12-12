@@ -1,0 +1,109 @@
+// Collect sources in packed workspace at byte 4194304. Once imports
+// have been resolved, assemble output at byte 8388608, reusing the
+// unpacked single-file scratch. No output until all checks succeed.
+fn stage(hash: bool) -> unit needs { native, fs, stderr } {
+    for i in range(cell(9)) {
+        let id = wrap_add(i, 1);
+        let path = text(source_token(id));
+        let n = read_project(path, 1048576, 3145728);
+        let start = wrap_add(4194304, cell(16));
+        set(16, wrap_add(cell(16), n));
+        if wrap_add(cell(16), i) > 4194304 { fail("combined source exceeds 4 MiB at ", path) };
+        if hash { sha256(1048576, n, wrap_add(400000, wrap_mul(id, 32))) };
+        for j in range(n) {
+            let c = cell(wrap_add(1048576, j));
+            if c == 0 { fail("NUL byte in source: ", path) };
+            let stored = packed_set(wrap_add(start, j), c);
+        };
+        index_source(id, start, n)
+    }
+}
+
+fn emit_source(id: u64, separate: bool) -> unit needs { native } {
+    if separate {
+        let newline = packed_set(wrap_add(8388608, cell(10)), 10);
+        inc(10)
+    };
+    let start = cell(wrap_add(161000, id));
+    let n = wrap_sub(cell(wrap_add(163000, id)), start);
+    let stored = packed_copy(wrap_add(8388608, cell(10)), start, n);
+    set(10, wrap_add(cell(10), n))
+}
+
+// One line in sha256sum format. Hash the exact manifest and source
+// snapshots before tokenization or import masking. Digest 0 is Oil.pack.
+fn metadata(path: bytes, id: u64, hash: bool, verify: bool) -> unit needs { native, stderr } {
+    if hash {
+        let digest = wrap_add(400000, wrap_mul(id, 32));
+        for i in range(32) {
+            let value = cell(wrap_add(digest, i));
+            let at = wrap_add(5000, wrap_mul(i, 2));
+            set(at, byte_or("0123456789abcdef", value / 16, 0));
+            set(wrap_add(at, 1), byte_or("0123456789abcdef", value % 16, 0))
+        };
+        set(5064, 32);
+        set(5065, 32)
+    };
+    let dest = if hash { 5066 } else { 5000 };
+    let copied = bytes_to_cells(path, dest, 1024);
+    let end = wrap_add(dest, len(path));
+    set(end, 10);
+    let count = wrap_sub(end, 4999);
+    if verify {
+        let offset = cell(11);
+        let next = wrap_add(offset, count);
+        let base = wrap_add(200000, offset);
+        let matches = fold i in range(count) with good = next <= cell(15) {
+            good && cell(wrap_add(5000, i)) == cell(wrap_add(base, i))
+        };
+        if !matches { fail("Oil.lock mismatch: ", path) };
+        set(11, next)
+    } else {
+        let out = wrap_add(8388608, cell(10));
+        for i in range(count) {
+            let stored = packed_set(wrap_add(out, i), cell(wrap_add(5000, i)));
+        };
+        set(10, wrap_add(cell(10), count))
+    }
+}
+
+fn assemble(list: bool, lock: bool, verify: bool) -> unit needs { native, fs, stderr, stdout } {
+    let size = read_project("Oil.pack", 10000, 131072);
+    if verify { set(15, read_project("Oil.lock", 200000, 200000)) };
+    if lock || verify { sha256(10000, size, 400000) };
+    parse_manifest(size);
+    resolve();
+    stage(lock || verify);
+    resolve_imports();
+    if lock || verify { metadata("Oil.pack", 0, true, verify) };
+    for i in range(cell(18)) {
+        let id = cell(wrap_add(171000, i));
+        if list || lock || verify { metadata(text(source_token(id)), id, !list, verify) };
+        if !list && !lock { emit_source(id, i != 0) }
+    };
+    if verify && cell(11) != cell(15) { fail("unexpected data after final Oil.lock entry", "") };
+    match packed_write(8388608, cell(10)) {
+        ok(count) {}
+        err(code) { fail("cannot write output", "") }
+    }
+}
+
+fn main() -> unit needs { args, native, fs, stderr, stdout } {
+    let usage = "usage: opack bundle|list|lock|locked [DIRECTORY]";
+    let command = arg(0);
+    if argc() == 1 && equal(command, "--help") {
+        print(usage);
+        print("Read Oil.pack from DIRECTORY (default .). Write to stdout.");
+        print("  bundle   combine local sources in dependency order");
+        print("  list     show the ordered source paths");
+        print("  lock     print SHA-256 entries for Oil.lock");
+        print("  locked   verify Oil.lock before emitting the bundle");
+        process_exit(0)
+    };
+    let list = equal(command, "list");
+    let lock = equal(command, "lock");
+    let verify = equal(command, "locked");
+    if argc() > 2 || !(list || lock || verify || equal(command, "bundle")) { fail(usage, "") };
+    project_dir(if argc() == 2 { arg(1) } else { "." });
+    assemble(list, lock, verify)
+}

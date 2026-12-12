@@ -1,0 +1,55 @@
+// Iterative postorder. Marks are unseen (0), on the stack (1), done (2).
+// A package's outgoing edges and sources retain their declaration order.
+// Cell 8 counts stack entries and 9 counts resolved source files.
+fn enter(p: u64) -> unit needs { native, stderr } {
+    let mark = wrap_add(p, 6);
+    if cell(mark) == 1 {
+        note("opack: dependency cycle: ");
+        for i in range(cell(8)) {
+            note(text(cell(cell(wrap_add(158000, i)))));
+            note(" -> ")
+        };
+        note(text(cell(p)));
+        note("\n");
+        process_exit(2)
+    };
+    if cell(mark) == 0 {
+        if cell(wrap_add(p, 1)) == 0 {
+            invalid(cell(wrap_add(p, 7)), "unknown package: ", text(cell(p)))
+        };
+        set(mark, 1);
+        set(wrap_add(158000, cell(8)), p);
+        inc(8)
+    }
+}
+
+fn finish(p: u64) -> unit needs { native, stderr } {
+    let first = cell(wrap_add(p, 4));
+    let count = wrap_sub(cell(wrap_add(p, 5)), first);
+    if count == 0 { invalid(cell(wrap_add(p, 1)), "no sources for package: ", text(cell(p))) };
+    for i in range(count) {
+        set(wrap_add(159000, cell(9)), cell(wrap_add(first, i)));
+        inc(9)
+    };
+    set(wrap_add(p, 6), 2);
+    set(8, wrap_sub(cell(8), 1))
+}
+
+fn resolve() -> unit needs { native, stderr } {
+    enter(cell(5));
+    while cell(8) != 0 {
+        let p = cell(wrap_add(157999, cell(8)));
+        let next = wrap_add(p, 2);
+        if cell(next) < cell(wrap_add(p, 3)) {
+            let child = cell(cell(next));
+            inc(next);
+            enter(child)
+        } else { finish(p) }
+    };
+    for i in range(cell(3)) {
+        let p = record(i);
+        if cell(wrap_add(p, 6)) == 0 {
+            invalid(cell(wrap_add(p, 7)), "unreachable package: ", text(cell(p)))
+        }
+    }
+}

@@ -1,0 +1,6 @@
+use prefix;
+
+fn greet(name: bytes) -> unit needs { stdout } {
+    write(prefix(name));
+    write(", ")
+}

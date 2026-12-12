@@ -1,0 +1,3 @@
+fn label(name: bytes) -> bytes {
+    if has_name(name) { name } else { "visitor" }
+}

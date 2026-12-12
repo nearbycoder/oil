@@ -1,0 +1,256 @@
+// Workspace layout in cells. State 0..20, statx 32..47, decimal 64..84,
+// SHA-256 128..271, digest 272..303, project path 512..4607.
+// Metadata line 5000..6090, import path 6499..7523. Cells 3..7 hold the
+// package count, current package, root, next dependency and source slots.
+// Manifest at 10000 (128 KiB). Package records at 150000, edges at 153000,
+// source tokens at 156000, DFS stack at 158000 and output order at 159000.
+// Import tables at 161000..177047, supplied lock 200000..399999, SHA-256
+// digests 400000..432799. Cells 524288..1048575 hold packed sources.
+// Cells 1048576..4194303 stage a single source, then the final bundle.
+fn set(i: u64, value: u64) -> unit needs { native } {
+    let stored = put_cell(i, value);
+}
+
+fn inc(i: u64) -> unit needs { native } {
+    set(i, wrap_add(cell(i), 1))
+}
+
+fn note(text: bytes) -> unit needs { stderr } {
+    let sent = write_error(text);
+}
+
+fn fail(message: bytes, detail: bytes) -> unit needs { native, stderr } {
+    note("opack: ");
+    note(message);
+    note(detail);
+    note("\n");
+    process_exit(2)
+}
+
+fn invalid(line: u64, message: bytes, detail: bytes) -> unit needs { native, stderr } {
+    set(12, line);
+    set(13, 84);
+    while cell(12) != 0 {
+        set(13, wrap_sub(cell(13), 1));
+        set(cell(13), wrap_add(48, cell(12) % 10));
+        set(12, cell(12) / 10)
+    };
+    note("opack: Oil.pack:");
+    note(bytes_from_cells(cell(13), wrap_sub(84, cell(13))));
+    note(": ");
+    note(message);
+    note(detail);
+    note("\n");
+    process_exit(2)
+}
+
+// Only the directory argument comes from the command line. All manifest
+// paths use the restricted relative grammar checked below. Examine each
+// component without following symlinks, including the two metadata files.
+fn project_dir(dir: bytes) -> unit needs { native, stderr } {
+    if len(dir) == 0 || len(dir) > 4094 { fail("invalid project directory", "") };
+    let copied = bytes_to_cells(dir, 512, 4094);
+    set(0, len(dir));
+    if cell(wrap_add(511, cell(0))) != 47 {
+        set(wrap_add(512, cell(0)), 47);
+        inc(0)
+    }
+}
+
+fn inspect(path: bytes, directory: bool) -> unit needs { native, stderr, fs } {
+    match file_info_at(512, 32, false) {
+        ok(n) {
+            let kind = (cell(32) / 4096) & 15;
+            if kind == 10 { fail("symlink in path: ", path) };
+            if directory && kind != 4 { fail("expected directory in path: ", path) };
+            if !directory && kind != 8 { fail("expected regular file: ", path) }
+        }
+        err(code) {
+            if code == 2 { fail("missing file: ", path) };
+            fail("cannot inspect: ", path)
+        }
+    }
+}
+
+fn read_project(path: bytes, dest: u64, limit: u64) -> u64 needs { native, stderr, fs } {
+    let n = wrap_add(cell(0), len(path));
+    if n > 4095 { fail("path too long: ", path) };
+    let start = wrap_add(512, cell(0));
+    let copied = bytes_to_cells(path, start, len(path));
+    for i in range(len(path)) {
+        let at = wrap_add(start, i);
+        if cell(at) == 47 {
+            set(at, 0);
+            inspect(path, true);
+            set(at, 47)
+        }
+    };
+    set(wrap_add(512, n), 0);
+    inspect(path, false);
+    match file_read(bytes_from_cells(512, n), dest, limit) {
+        ok(size) { size }
+        err(code) {
+            if code == 27 { fail("file too large: ", path) };
+            fail("cannot read: ", path);
+            0
+        }
+    }
+}
+
+// Cell 1 is the line number, 2 the cursor. Store each token's length in
+// its preceding separator, after that separator has been consumed.
+fn width(token: u64) -> u64 needs { native } {
+    cell(wrap_sub(token, 1))
+}
+
+fn text(token: u64) -> bytes needs { native } {
+    bytes_from_cells(token, width(token))
+}
+
+fn same(a: u64, b: u64) -> bool needs { native } {
+    let n = width(a);
+    if n != width(b) { false } else {
+        set(14, 0);
+        while cell(14) < n && cell(wrap_add(a, cell(14))) == cell(wrap_add(b, cell(14))) {
+            inc(14)
+        };
+        cell(14) == n
+    }
+}
+
+fn space(c: u64) -> bool {
+    c == 32 || c == 9 || c == 13
+}
+
+fn token() -> u64 needs { native } {
+    while space(cell(cell(2))) { inc(2) };
+    let first = cell(2);
+    if cell(first) == 35 || cell(first) == 10 || cell(first) == 0 { 0 } else {
+        while !space(cell(cell(2))) && cell(cell(2)) != 10 && cell(cell(2)) != 0 { inc(2) };
+        set(wrap_sub(first, 1), wrap_sub(cell(2), first));
+        first
+    }
+}
+
+fn name_char(c: u64) -> bool {
+    ascii_is_alnum(c) || c == 95 || c == 45
+}
+
+fn valid_path(key: u64) -> bool needs { native } {
+    let n = width(key);
+    let end = wrap_add(key, n);
+    let suffix = n > 4 && cell(wrap_sub(end, 4)) == 46 && cell(wrap_sub(end, 3)) == 111 &&
+        cell(wrap_sub(end, 2)) == 105 && cell(wrap_sub(end, 1)) == 108;
+    // Each component starts with an alphanumeric or underscore. This
+    // excludes dot steps, empty components, absolute paths and options.
+    let part = fold i in range(n) with size = 0 {
+        let c = cell(wrap_add(key, i));
+        if size > 255 { 256 } else {
+            if size != 0 && c == 47 { 0 } else {
+                if ascii_is_alnum(c) || c == 95 || (size != 0 && (c == 45 || c == 46)) {
+                    wrap_add(size, 1)
+                } else { 256 }
+            }
+        }
+    };
+    suffix && n <= 1024 && part > 4 && part <= 255
+}
+
+// Each package stores its name, declaration line, pending edge range,
+// source range, DFS mark and first reference line. Forward references
+// reserve a package with declaration line zero.
+fn record(i: u64) -> u64 {
+    wrap_add(150000, wrap_mul(i, 8))
+}
+
+fn package_id(key: u64) -> u64 needs { native, stderr } {
+    let valid = fold i in range(width(key)) with good = width(key) <= 64 {
+        good && name_char(cell(wrap_add(key, i)))
+    };
+    if !valid { invalid(cell(1), "invalid package name: ", text(key)) };
+    let found = fold i in range(cell(3)) with id = 0 {
+        if same(cell(record(i)), key) { record(i) } else { id }
+    };
+    if found != 0 { found } else {
+        if cell(3) == 256 { invalid(cell(1), "package limit (256)", "") };
+        let p = record(cell(3));
+        inc(3);
+        set(p, key);
+        set(wrap_add(p, 7), cell(1));
+        p
+    }
+}
+
+fn declare(key: u64) -> unit needs { native, stderr } {
+    let p = package_id(key);
+    if cell(wrap_add(p, 1)) != 0 { invalid(cell(1), "duplicate package: ", text(key)) };
+    set(4, p);
+    set(wrap_add(p, 1), cell(1));
+    set(wrap_add(p, 2), cell(6));
+    set(wrap_add(p, 3), cell(6));
+    set(wrap_add(p, 4), cell(7));
+    set(wrap_add(p, 5), cell(7))
+}
+
+fn dependency(key: u64) -> unit needs { native, stderr } {
+    let p = cell(4);
+    let child = package_id(key);
+    let first = cell(wrap_add(p, 2));
+    for i in range(wrap_sub(cell(6), first)) {
+        if cell(wrap_add(first, i)) == child { invalid(cell(1), "duplicate dependency: ", text(key)) }
+    };
+    if cell(6) == 155048 { invalid(cell(1), "dependency limit (2048)", "") };
+    set(cell(6), child);
+    inc(6);
+    set(wrap_add(p, 3), cell(6))
+}
+
+fn source_file(key: u64) -> unit needs { native, stderr } {
+    if !valid_path(key) { invalid(cell(1), "invalid source path: ", text(key)) };
+    for i in range(wrap_sub(cell(7), 156000)) {
+        if same(cell(wrap_add(156000, i)), key) { invalid(cell(1), "duplicate source: ", text(key)) }
+    };
+    if cell(7) == 157024 { invalid(cell(1), "source limit (1024)", "") };
+    set(cell(7), key);
+    inc(7);
+    set(wrap_add(cell(4), 5), cell(7))
+}
+
+fn directive(command: bytes, key: u64) -> unit needs { native, stderr } {
+    if key == 0 || token() != 0 { invalid(cell(1), "expected one argument for ", command) };
+    if equal(command, "root") {
+        if cell(5) != 0 { invalid(cell(1), "duplicate root", "") };
+        set(5, package_id(key))
+    } else {
+        if equal(command, "package") { declare(key) } else {
+            if cell(4) == 0 { invalid(cell(1), "expected package before ", command) };
+            if equal(command, "dep") { dependency(key) } else {
+                if equal(command, "source") { source_file(key) } else {
+                    invalid(cell(1), "unknown directive: ", command)
+                }
+            }
+        }
+    }
+}
+
+fn parse_manifest(size: u64) -> unit needs { native, stderr } {
+    for i in range(size) {
+        let c = cell(wrap_add(10000, i));
+        if c == 13 && (wrap_add(i, 1) == size || cell(wrap_add(10001, i)) != 10) {
+            fail("invalid byte in Oil.pack: expected LF after CR", "")
+        };
+        if c != 10 && !space(c) && (c < 32 || c > 126) { fail("invalid byte in Oil.pack", "") }
+    };
+    set(wrap_add(10000, size), 0);
+    set(1, 1);
+    set(2, 10000);
+    set(6, 153000);
+    set(7, 156000);
+    while cell(cell(2)) != 0 {
+        let cmd = token();
+        if cmd != 0 { directive(text(cmd), token()) };
+        while cell(cell(2)) != 0 && cell(cell(2)) != 10 { inc(2) };
+        if cell(cell(2)) == 10 { inc(2); inc(1) }
+    };
+    if cell(5) == 0 { fail("Oil.pack: missing root", "") }
+}

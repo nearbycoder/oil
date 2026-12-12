@@ -1,0 +1,19 @@
+# The application uses two local packages with a shared dependency.
+root hello
+
+package hello
+  dep greet
+  dep label
+  source src/main.oil
+
+package greet
+  dep base
+  source vendor/greet/greeting.oil
+  source vendor/greet/prefix.oil
+
+package label
+  dep base
+  source vendor/label/label.oil
+
+package base
+  source vendor/base/name.oil
