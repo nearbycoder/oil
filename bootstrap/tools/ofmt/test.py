@@ -4,6 +4,7 @@ import subprocess
 import sys
 
 COMMAND = sys.argv[2:]
+USAGE = b"Usage: ofmt [--width N] [--check] [--json] < source.oil\n"
 
 
 def check(source, expected=b"", *, status=0, stderr=b"", args=()):
@@ -40,15 +41,15 @@ def groups():
     check(b"(" * 2049, status=2, stderr=b"ofmt too deeply nested at byte 2048\n")
 
 
-def canonical(source, expected):
-    check(source, expected)
-    check(expected, expected)
-    check(source, args=("--check",), status=int(source != expected))
-    check(expected, args=("--check",))
+def canonical(source, expected, args=()):
+    check(source, expected, args=args)
+    check(expected, expected, args=args)
+    check(source, args=("--check", *args), status=int(source != expected))
+    check(expected, args=(*args, "--check"))
 
 
-def report(source, status, **record):
-    for option in [("--json",), ("--check", "--json")]:
+def report(source, status, args=(), **record):
+    for option in [("--json", *args), ("--check", *args, "--json"), ("--json", "--check", *args)]:
         run = subprocess.run([*COMMAND, *option], input=source, capture_output=True, timeout=10)
         assert run.returncode == status and run.stderr == b"", run
         assert json.loads(run.stdout) == {"schema": "oil.fmt.v1", "ok": status != 2, **record}, run
@@ -68,8 +69,32 @@ def literals():
             check(start, status=2, stderr=b"ofmt unterminated string at byte 0\n")
 
 
+def widths():
+    for n in (40, 80, 96, 120, 240):
+        args = ("--width", str(n))
+        for over in (0, 1):
+            word = b"x" * (n - 6 + over)
+            flat = b"f(" + word + b", b)\n"
+            multiline = b"f(\n    " + word + b",\n    b\n)\n"
+            canonical(flat, multiline if over else flat, args)
+    args = ("--width", "40")
+    flat = b"if is_valid(user) && user_has_permission() {}\n"
+    wrapped = b"if is_valid(user) &&\n    user_has_permission() {}\n"
+    canonical(flat, wrapped, args)
+    report(flat, 1, args, changed=True, inputBytes=len(flat), outputBytes=len(wrapped),
+           byte=20, line=1, column=21)
+    canonical(b"fn f(p:bytes)->unit needs{stdout}{}",
+              b"fn f(\n    p: bytes\n) -> unit needs { stdout } {}\n", args)
+    canonical(b'print("' + b"x" * 50 + b'")', b'print("' + b"x" * 50 + b'")\n', args)
+    for bad in ["", "0", "39", "241", "040", "+42", "-40", "40 ", "4a", "9" * 64, "--json"]:
+        check(b"(", args=("--width", bad), status=2, stderr=USAGE)
+    for options in [("--width",), (*args, *args), ("--json", "--json"), ("--check", "--check")]:
+        check(b"(", args=options, status=2, stderr=USAGE)
+
+
 def formatting():
     literals()
+    widths()
     report(b"ok(1)\n", 0, changed=False, inputBytes=6, outputBytes=6)
     report(b"x", 1, changed=True, inputBytes=1, outputBytes=2, byte=1, line=1, column=2)
     report(b" ", 1, changed=True, inputBytes=1, outputBytes=0, byte=0, line=1, column=1)
@@ -78,12 +103,12 @@ def formatting():
     report(b"(\n}", 2, code="groups", message="ofmt mismatched closer at byte", byte=2, line=2, column=1)
     report(b"// \xff\n\0", 2, code="lex", message="ofmt NUL at byte", byte=5, line=2, column=1)
 
-    usage = b"Usage: ofmt [--check] [--json] < source.oil\n"
     for options in [("--unknown",), ("--check", "-"), ("file.oil",)]:
-        check(b"", args=options, status=2, stderr=usage)
+        check(b"", args=options, status=2, stderr=USAGE)
     for option in ["-h", "--help"]:
-        check(b"", usage + b"Write formatted Oil to stdout. --check is silent and exits 1 if changes are needed.\n"
-              b"--json implies --check and emits a single oil.fmt.v1 report.\n", args=(option,))
+        check(b"", USAGE + b"Write formatted Oil to stdout. --check is silent and exits 1 if changes are needed.\n"
+              b"--json implies --check and emits a single oil.fmt.v1 report.\n"
+              b"--width N sets the soft line width in bytes (40 to 240, default 96).\n", args=(option,))
     check(b"(", status=2, stderr=b"ofmt unclosed delimiter at byte 0\n", args=("--check",))
     # Same size, different byte positions in a whole word and a partial tail.
     for n in range(16):

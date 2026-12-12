@@ -41,6 +41,12 @@ bootstrap/seeds/oil-linux-x64 check out/example-formatted.oil
 | `ofmt --check` | Empty | 0 for canonical input, 1 if formatting would change it |
 | `ofmt --json` or `ofmt --check --json` | One `oil.fmt.v1` JSON object | Same as `--check` |
 
+Add `--width N` to any mode to wrap lists, function signatures and
+conditions at a soft limit of N bytes per line. The default is 96.
+Use a decimal integer from 40 through 240 without leading zeros. Flags
+can appear in any order and each can appear once. For example, use
+`ofmt --width 80` to format and `ofmt --check --width 80` to verify.
+
 Formatting errors exit 2. Plain modes send diagnostics to stderr. JSON
 mode reports errors on stdout. Invalid options print usage to stderr
 and return 2. The formatter validates the entire input and output size
