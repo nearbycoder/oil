@@ -28,6 +28,7 @@ verify_program geometry fixed.oil geometry.oil motion.oil angles.oil tests/commo
 verify_program quadrant fixed.oil angles.oil tests/quadrant.oil
 verify_program decimal fixed.oil decimal.oil tests/decimal.oil
 verify_program slider fixed.oil decimal.oil example.oil
+verify_program bounce fixed.oil decimal.oil geometry.oil motion.oil examples/bounce.oil
 cat >"$d/expected" <<'OUTPUT'
 pointer -6.85
 target -6.875
@@ -44,6 +45,7 @@ run_programs() {
     python3 -B tests/math_oracle.py "$@" "$d/geometry-$target"
     python3 tests/quadrant.py "$@" "$d/quadrant-$target"
     python3 tests/decimal_oracle.py "$@" "$d/decimal-$target"
+    python3 tests/bounce.py "$@" "$d/bounce-$target"
     "$@" "$d/slider-$target" >"$d/example-output"
     cmp "$d/expected" "$d/example-output"
 }

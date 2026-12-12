@@ -263,3 +263,20 @@ velocity and normal axes for the vertical component. Supply the original
 values to both calls. The normal can have any nonzero magnitude. A zero
 normal returns error 3. The function evaluates the exact reflection
 before rounding, so even a one-tick normal works.
+
+## A deterministic game loop
+
+[The bouncing point](examples/bounce.oil) keeps four state cells and
+14 temporary text cells. Its fixed step is smaller than each box dimension.
+Frame 8 hits a corner exactly. Later frames keep the distance traveled
+past each wall. The final output column tests a circular trigger centered
+on the origin. The [reference check](tests/bounce.py) derives every frame
+from elapsed time using independent rational triangle waves.
+
+```sh
+cd bootstrap/lib/fixed
+d=$(mktemp -d)
+../../seeds/oil-linux-x64 build fixed.oil decimal.oil geometry.oil motion.oil \
+    examples/bounce.oil -o "$d/bounce"
+"$d/bounce"
+```

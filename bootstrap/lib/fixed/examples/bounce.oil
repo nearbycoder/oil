@@ -1,0 +1,53 @@
+// A fixed-step point in a box from (-5,-3) to (5,3). Four caller-owned
+// cells hold x, y, vx, vy. Cells 4..17 are the decimal output scratch.
+fn bounce_value(r: result) -> u64 needs { native } {
+    match r {
+        ok(n) { n }
+        err(code) { let ignored = fault("bounce error", code); 0 }
+    }
+}
+
+fn bounce_show(value: u64) -> unit needs { native, stdout } {
+    let n = bounce_value(fixed_format(value, 4, 14));
+    write(" ");
+    let sent = write_cells(4, n);
+}
+
+fn bounce_step(left: u64, top: u64, right: u64, bottom: u64) -> unit needs { native } {
+    let vx = cell(2);
+    let vy = cell(3);
+    let x = bounce_value(fixed_add(cell(0), vx));
+    let y = bounce_value(fixed_add(cell(1), vy));
+    // Speeds here are less than either box dimension per step. Mirror
+    // the excess position across the wall so no travel distance is lost.
+    let sx = put_cell(0, bounce_value(fixed_ping_pong(x, left, right)));
+    let sy = put_cell(1, bounce_value(fixed_ping_pong(y, top, bottom)));
+    if x <= left || x >= right {
+        let rx = bounce_value(fixed_reflect_axis(vx, vy, fixed_one(), fixed_zero()));
+        let set_x = put_cell(2, rx);
+    };
+    if y <= top || y >= bottom {
+        let ry = bounce_value(fixed_reflect_axis(vy, vx, fixed_one(), fixed_zero()));
+        let set_y = put_cell(3, ry);
+    }
+}
+
+fn main() -> unit needs { native, stdout } {
+    let left = bounce_value(fixed_parse("-5"));
+    let top = bounce_value(fixed_parse("-3"));
+    let right = bounce_value(fixed_parse("5"));
+    let bottom = bounce_value(fixed_parse("3"));
+    let radius = bounce_value(fixed_parse("1.5"));
+    let x = put_cell(0, bounce_value(fixed_parse("-5")));
+    let y = put_cell(1, bounce_value(fixed_parse("-2.5")));
+    let vx = put_cell(2, bounce_value(fixed_parse("1.25")));
+    let vy = put_cell(3, bounce_value(fixed_parse("0.6875")));
+    print("frame x y vx vy center_hit");
+    for frame in range(33) {
+        write(frame);
+        for i in range(4) { bounce_show(cell(i)) };
+        write(" ");
+        print(bounce_value(fixed_circle_hit(cell(0), cell(1), fixed_zero(), fixed_zero(), radius)));
+        bounce_step(left, top, right, bottom)
+    }
+}
