@@ -9,13 +9,15 @@ unset CDPATH
 usage() {
     cat <<'HELP'
 Usage: oproject check [DIRECTORY] [--json] [--locked|--unlocked]
-       oproject build [DIRECTORY] -o FILE [--target linux-x64|linux-arm64] [--json] [--locked|--unlocked]
+       oproject build [DIRECTORY] -o FILE [--target TARGET] [--json] [--locked|--unlocked]
        oproject test  [DIRECTORY] [--json] [--locked|--unlocked]
        oproject lock  [DIRECTORY]
 Use the current directory by default. Check, build and test verify Oil.lock
 and print one JSON report. Use --unlocked while editing. Build requires a
 new output path. Test runs pure test_*() -> bool functions on the host.
 Lock prints a candidate Oil.lock to stdout and leaves the project unchanged.
+Targets default to the host. Linux supports linux-x64 and linux-arm64.
+Apple silicon supports macos-arm64.
 HELP
 }
 
@@ -25,7 +27,8 @@ case $cmd in check|build|test|lock) shift ;; *) usage >&2; exit 2 ;; esac
 case "$(uname -sm)" in
     'Linux x86_64') host=linux-x64 ;;
     'Linux aarch64') host=linux-arm64 ;;
-    *) echo 'Need a Linux x64 or ARM64 host' >&2; exit 2 ;;
+    'Darwin arm64') host=macos-arm64 ;;
+    *) echo 'Need Linux x64/ARM64 or Apple silicon' >&2; exit 2 ;;
 esac
 target=$host
 locked=true
@@ -78,8 +81,11 @@ while (( $# )); do
             output=$2
             shift ;;
         --target)
-            [[ $cmd == build && -z $target_seen && (${2:-} == linux-x64 || ${2:-} == linux-arm64) ]] ||
-                finish 2 'expected one Linux build target'
+            [[ $cmd == build && -z $target_seen && -n ${2:-} ]] || finish 2 'expected one build target'
+            case "${host%%-*}:$2" in
+                linux:linux-x64|linux:linux-arm64|macos:macos-arm64) ;;
+                *) finish 2 'unsupported target for this host' ;;
+            esac
             target=$2
             target_seen=yes
             shift ;;
@@ -95,7 +101,7 @@ if [[ $cmd == build ]]; then
 fi
 
 stage=bootstrap
-tools=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
+tools=$(cd -- "$(dirname "$0")/.." && pwd -P)
 seed=$tools/../seeds/oil-$host
 tmp=$(mktemp -d)
 if [[ $tmp != /* ]]; then tmp=$PWD/$tmp; fi
@@ -149,9 +155,13 @@ if [[ $cmd == build ]]; then
     stage=build
     # Compile beside the destination, then publish the complete inode
     # without clobbering an existing path (even a dangling symlink).
-    publish=$(mktemp -d -- "${output%/*}/.oproject.XXXXXXXX")
-    "$seed" build "${sources[@]}" -o "$publish/image" --target "$target" || finish 2 'compiler build failed'
-    ln -T -- "$publish/image" "$output" || finish 2 'cannot create new output file'
+    publish=$(mktemp -d "${output%/*}/.oproject.XXXXXXXX")
+    build=(build "${sources[@]}" -o "$publish/image")
+    # The Mach-O compiler emits only macos-arm64 and requires -o FILE last.
+    if [[ $host != macos-arm64 ]]; then build+=(--target "$target"); fi
+    "$seed" "${build[@]}" || finish 2 'compiler build failed'
+    # POSIX link takes two exact paths, including when the second is a directory.
+    link "$publish/image" "$output" || finish 2 'cannot create new output file'
     finish 0 '' check "$tmp/check"
 fi
 
@@ -169,7 +179,8 @@ fi
 if [[ $entry != - ]]; then
     mv -- .original "$entry"
 else
-    unset 'sources[-1]'
+    # Negative array indices are unavailable in the system Bash on macOS.
+    unset "sources[${#sources[@]}-1]"
 fi
 stage=test
 "$tmp/tests" > .results || finish 2 'test executable failed'

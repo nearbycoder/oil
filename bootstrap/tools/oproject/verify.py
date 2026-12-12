@@ -1,4 +1,4 @@
-"""Exercise the public driver, source tools, seed and both native test runners."""
+"""Exercise the public driver, source tools, seed and available test runners."""
 
 from pathlib import Path
 import json
@@ -49,14 +49,21 @@ def example(folder):
         source = original[row["file"]]
         assert source[row["byte"]:].startswith(row["name"].encode())
         assert row["ok"] and row["line"] == 1 + source.count(b"\n", 0, row["byte"])
-    for target in (HOST, OTHER):
+    for target in filter(None, (HOST, OTHER)):
         output = TMP / f"my program {target}"
         report = project(TMP, "build", folder, "-o", output.name, "--target", target)
         assert report["target"] == target and report["check"] == check["check"]
         direct = TMP / f"direct-{target}"
-        run(folder, SEED, "build", *PATHS, "-o", direct, "--target", target)
+        if target == "macos-arm64":
+            run(folder, SEED, "build", *PATHS, "-o", direct)
+            run(folder, "/usr/bin/codesign", "--verify", "--strict", output)
+        else:
+            run(folder, SEED, "build", *PATHS, "-o", direct, "--target", target)
+            run(ROOT, sys.executable, "tests/targets/check_elf.py", target, output)
         assert direct.read_bytes() == output.read_bytes()
-        run(ROOT, sys.executable, "tests/targets/check_elf.py", target, output)
+        before = output.stat().st_ino
+        project(TMP, "build", folder, "-o", output.name, "--target", target, status=2, stderr=True)
+        assert output.stat().st_ino == before and output.read_bytes() == direct.read_bytes()
         if target == HOST or EMULATOR:
             runner = [] if target == HOST else [EMULATOR]
             assert run(TMP, *runner, output) == b"Remaining stock: 12\n"
@@ -126,6 +133,11 @@ def errors(folder):
                  ("test", "--locked", "--unlocked"), ("check", "-o", "output")]:
         project(folder, *args, stage="usage", status=2)
     dest = folder / "output"
+    unsupported = ("linux-x64", "linux-arm64") if HOST == "macos-arm64" else ("macos-arm64",)
+    for target in (*unsupported, f"invalid:{HOST}"):
+        project(folder, "build", "-o", dest, "--target", target, stage="usage", status=2)
+        run(folder, ROOT / "tools/opack/build.sh", dest, target, status=2, stderr=True)
+        assert not dest.exists()
     dest.write_text("keep")
     project(folder, "build", "-o", dest, status=2, stderr=True)
     assert dest.read_text() == "keep"
@@ -133,6 +145,13 @@ def errors(folder):
     dest.symlink_to("absent")
     project(folder, "build", "-o", dest, status=2, stderr=True)
     assert dest.is_symlink() and not dest.exists()
+    dest.unlink()
+    directory = folder / "existing folder"
+    directory.mkdir()
+    dest.symlink_to(directory.name)
+    for path in (directory, dest):
+        project(folder, "build", "-o", path, status=2, stderr=True)
+        assert not list(directory.iterdir()) and dest.is_symlink()
     dest.unlink()
     assert not list(folder.glob(".oproject.*"))
     lock = folder / "Oil.lock"
@@ -194,6 +213,7 @@ example(shutil.copytree(EXAMPLE, app))
 rename(app)
 errors(shutil.copytree(EXAMPLE, TMP / "errors"))
 cases(TMP / "cases")
-print(f"Verified locked builds on {HOST} and {OTHER}, diagnostic locations, enum rename and pure tests")
-if not EMULATOR:
+targets = f"{HOST} and {OTHER}" if OTHER else HOST
+print(f"Verified locked builds on {targets}, exclusive outputs, diagnostic locations, enum rename and pure tests")
+if OTHER and not EMULATOR:
     print(f"Skipped {OTHER} execution and second-seed comparison (no emulator configured)")

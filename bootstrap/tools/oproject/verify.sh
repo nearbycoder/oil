@@ -1,19 +1,32 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd -- "$(dirname -- "$0")/../.."
+cd -- "$(dirname "$0")/../.."
 case "$(uname -sm)" in
     'Linux x86_64') host=linux-x64; other=linux-arm64; emulator=${QEMU_AARCH64:-} ;;
     'Linux aarch64') host=linux-arm64; other=linux-x64; emulator=${QEMU_X86_64:-} ;;
-    *) echo 'Need a Linux x64 or ARM64 host' >&2; exit 1 ;;
+    'Darwin arm64') host=macos-arm64; other=; emulator= ;;
+    *) echo 'Need Linux x64/ARM64 or Apple silicon' >&2; exit 1 ;;
 esac
-sha256sum -c SHA256SUMS
-(cd examples/project && sha256sum -c Oil.lock)
+if [[ $host == macos-arm64 ]]; then
+    checksum=(shasum -a 256)
+else
+    checksum=(sha256sum)
+fi
+"${checksum[@]}" -c SHA256SUMS
+(cd examples/project && "${checksum[@]}" -c Oil.lock)
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 seed=seeds/oil-$host
 sources=(tools/oindex/{scan,declarations,buffer}.oil tools/oproject/suite.oil)
 "$seed" check "${sources[@]}"
-for target in "$host" "$other"; do
+targets=("$host")
+if [[ -n $other ]]; then targets+=("$other"); fi
+for target in "${targets[@]}"; do
+    if [[ $target == macos-arm64 ]]; then
+        "$seed" build "${sources[@]}" -o "$tmp/$target"
+        /usr/bin/codesign --verify --strict "$tmp/$target"
+        continue
+    fi
     "$seed" build "${sources[@]}" -o "$tmp/$target" --target "$target"
     python3 tests/targets/check_elf.py "$target" "$tmp/$target"
     if [[ -n $emulator ]]; then

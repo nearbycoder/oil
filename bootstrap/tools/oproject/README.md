@@ -1,12 +1,13 @@
 # One offline project command
 
-[`oproject`](oproject) is a **Bash process driver** for the Linux x64 and
-ARM64 seeds. [opack](../opack/) handles packages, imports and SHA-256 in
+[`oproject`](oproject) is a **Bash process driver** for Linux x64, Linux
+ARM64 and [Apple silicon](../../targets/macos/).
+[opack](../opack/) handles packages, imports and SHA-256 in
 Oil. [suite.oil](suite.oil) uses the [oindex](../oindex/) parser to
 discover tests, generate an Oil entry point and report results. The
 driver builds its helpers in a fresh temporary directory on every run.
-It uses ordinary Linux file utilities and needs no registry, language
-runtime, network connection or installed Oil compiler.
+It uses the system Bash and file utilities on Linux and macOS. It needs
+no registry, language runtime, network connection or installed Oil compiler.
 
 ## Try it
 
@@ -21,7 +22,6 @@ out=$(mktemp -d)
 "$oil" test "$project"
 "$oil" build "$project" -o "$out/counter"
 "$out/counter"
-"$oil" build "$project" -o "$out/counter-arm" --target linux-arm64
 ```
 
 Three tests pass. The host executable prints `Remaining stock: 12`.
@@ -34,9 +34,18 @@ Use `./` before a path beginning with a dash.
 | Command | Behavior |
 | --- | --- |
 | `check [DIRECTORY]` | Check the application and report the native seed's counts and first diagnostic. |
-| `build [DIRECTORY] -o FILE [--target linux-x64\|linux-arm64]` | Check, then compile a new executable. The host CPU is the default. |
+| `build [DIRECTORY] -o FILE [--target TARGET]` | Check, then compile a new executable. The host platform is the default. |
 | `test [DIRECTORY]` | Compile and execute pure tests from all reachable packages on the host. |
 | `lock [DIRECTORY]` | Print a candidate lock to stdout using the existing opack format. |
+
+The Linux seeds accept both `linux-x64` and `linux-arm64`. For example,
+run `"$oil" build "$project" -o "$out/counter-arm" --target linux-arm64`
+on Linux x64 to produce an ARM64 ELF. The Apple silicon seed supports
+`macos-arm64` and emits an ad hoc signed Mach-O. The same target choices
+apply to [opack/build.sh](../opack/build.sh), which takes an output path
+and a required target. Both drivers reject unsupported host and target
+pairs. For Linux to macOS cross-compilation, use the separate
+[Mach-O compiler](../../targets/macos/#build-a-sample).
 
 Check, build and test accept `--locked` (the default) or `--unlocked`.
 Each prints JSON. The optional `--json` flag makes that choice explicit.
@@ -60,7 +69,7 @@ Use a trusted lock, a stable project tree and an executable temporary
 filesystem. The driver unpacks one [snapshot](../opack/#commands-and-locks)
 into a private directory, preserving relative paths and original bytes.
 The seed and test generator read only those copies. Build publishes the
-completed image with a non-replacing hard link in the output directory.
+completed image with the system `link` command in the output directory.
 Its parent must already exist and support hard links. Existing files,
 directories and symlinks stay untouched.
 
@@ -111,7 +120,7 @@ envelope includes `command`, `locked` (requested policy), `target` and
 - A completed check or build includes `check`, the unchanged
   [oil.check.v1](../../README.md#diagnostics-for-agents) report. On a
   cross-build, `checkTarget` identifies the host used for its size budgets.
-  `target` identifies the output CPU. A rejected project includes the same
+  `target` identifies the output platform. A rejected project includes the same
   diagnostic object at stage `check`.
 - A completed test includes `suite` with schema `oil.test.v1`, counts
   `passed` and `failed`, `tests` and `diagnostics`. Each row carries
@@ -132,15 +141,20 @@ compiler space. No build or result cache is shared across invocations.
 
 ## Verification
 
-Run `bootstrap/tools/oproject/verify.sh` from the repository root. The
-tests compare both target images with direct seed builds. They also
-exercise stale locks, symlinks, exclusive output, byte locations, invalid
-and effectful tests, corrupted result streams and the discovery limit.
+Run [`bootstrap/tools/oproject/verify.sh`](verify.sh) from the repository
+root on Linux or an Apple silicon Mac. In a temporary directory the suite
+checks the example, regenerates its lock, runs the tests, builds and
+executes the application. It compares each supported image with a direct
+seed build and verifies ELF headers on Linux or signatures on macOS.
+The tests also exercise stale locks, duplicate builds, dangling symlinks,
+directory targets, unsupported cross-builds, byte locations, invalid and
+effectful tests, corrupted result streams and the discovery limit.
 An integration case uses [odoc](../odoc/) coordinates for an oindex rename
 across the vendor and application, checks lock invalidation, recompiles
 and tests the edits, compares executable bytes, then verifies that
 [olint](../olint/) and the seed catch a removed match arm.
 
-Verification needs Python 3 and `sha256sum`. Set `QEMU_AARCH64` on x64
-or `QEMU_X86_64` on ARM64 to a user-mode emulator for execution on the
-second CPU and comparisons between the two seeds.
+Verification needs Python 3. macOS uses `shasum` and `codesign`. Linux
+uses `sha256sum`. On Linux set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on
+ARM64 to a user-mode emulator for execution on the second CPU and
+comparisons between the two seeds.
