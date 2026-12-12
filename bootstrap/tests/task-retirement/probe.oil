@@ -1,0 +1,194 @@
+// Two opaque references stay in locals. The caller saves handle copies in
+// [0,10), outside the scheduler [10,47), scopes [47,63) and table [63,124).
+record Fixture(s: u64, table: u64, input: u64);
+enum Command { Call(bytes) }
+
+fn require_value(r: result) -> u64 needs { native } {
+    match r { ok(n) { n } err(e) { fault("fixture", e) } }
+}
+
+fn submit(f: Fixture, id: u64[0..=1], tag: u64, delay: u64, timeout: u64)
+    -> ScheduleRef needs { native } {
+    let scope = ScheduleScope(start: 47 + 8 * id, table: f.table, capacity: 3);
+    match schedule_after_scoped(f.s, tag, delay, timeout, scope) {
+        ok(job) { job }
+        err(e) { let failed = fault("submit", e); ScheduleRef(0, 0) }
+    }
+}
+
+fn save_handle(at: u64, r: result) -> result needs { native } {
+    let h = try r;
+    let saved = put_cell(at, h);
+    ok(h)
+}
+
+// The caller can see the acquired prefix even after an early return.
+// Fail after zero, one, two or three handles by asking for exclusive
+// access to shared input, too much payload or a fourth scope entry.
+fn setup(f: Fixture, job: ScheduleRef, id: u64[0..=1], mode: u64) -> result needs { native } {
+    let base = 5 * id;
+    let loan = try save_handle(base, schedule_borrow(f.s, job, f.input, mode == 1));
+    let words = if mode == 2 { 3 } else { 1 };
+    let owner = try save_handle(base + 1, schedule_alloc(f.s, job, words));
+    let stored = try own_set(f.table, owner, 0, 70 + id);
+    if mode == 3 { schedule_borrow(f.s, job, f.input, true) } else {
+        let view = try save_handle(base + 2, schedule_borrow(f.s, job, owner, false));
+        if mode == 4 { schedule_alloc(f.s, job, 1) } else { ok(0) }
+    }
+}
+
+fn read_step(table: u64, loan: u64, index: u64) -> result needs { native } {
+    let value = try own_get(table, loan, index);
+    ok(wrap_add(value, 1))
+}
+
+fn keep_reader(table: u64, at: u64, owner: u64) -> result needs { native } {
+    let h = try save_handle(at, own_borrow(table, owner));
+    ok(0)
+}
+
+// Inject caller misuse. Reuse the descriptor before cleanup sees the
+// stale loan. A replacement is never registered with the scheduler.
+fn replace_reader(f: Fixture, base: u64[0..=5], slot: u64) -> result needs { native } {
+    let ended = try own_end(f.table, cell(base + (slot & 2)));
+    keep_reader(f.table, base + 4, f.input)
+}
+
+fn number(r: result) -> unit needs { stdout } {
+    match r { ok(n) { write(n) } err(e) { write("!"); write(e) } }
+}
+
+fn outcome(r: result<ScheduleOutcome, u64>) -> unit needs { stdout } {
+    match r {
+        err(e) { write("!"); write(e) }
+        ok(value) {
+            match value {
+                ScheduleOutcome.Success(n) { write("success="); write(n) }
+                ScheduleOutcome.Failure(n) { write("failure="); write(n) }
+                ScheduleOutcome.Stopped(n) { write("stopped="); write(n) }
+            }
+        }
+    }
+}
+
+fn tag(s: u64, r: result<ScheduleRef, u64>) -> unit needs { native, stdout } {
+    match r { ok(job) { number(schedule_tag(s, job)) } err(e) { write("!"); write(e) } }
+}
+
+fn poll(s: u64) -> unit needs { native, stdout } {
+    match schedule_next(s) {
+        err(e) { write("!"); write(e) }
+        ok(event) {
+            match event {
+                ScheduleEvent.Exhausted(t) { write("exhausted="); write(t) }
+                ScheduleEvent.Idle(t) { write("idle="); write(t) }
+                ScheduleEvent.Run(job) { write("run="); number(schedule_tag(s, job)) }
+                ScheduleEvent.Ready(job) { write("ready="); number(schedule_tag(s, job)) }
+                ScheduleEvent.Stopped(job) { write("stop="); number(schedule_tag(s, job)) }
+            }
+        }
+    }
+}
+
+fn inspect_job(s: u64, job: ScheduleRef) -> unit needs { native, stdout } {
+    write(" "); number(schedule_tag(s, job));
+    write(" "); outcome(schedule_outcome(s, job));
+    write(" "); tag(s, schedule_completed_after(s, job))
+}
+
+// Report public reads, including failed ones, after *every* action.
+// Never inspect the group's slots, cleanup stacks or ownership metadata.
+fn inspect(f: Fixture, a: ScheduleRef, b: ScheduleRef) -> unit needs { native, stdout } {
+    write(" "); number(schedule_count(f.s));
+    write(" "); number(schedule_budget(f.s));
+    write(" "); number(schedule_deadline(f.s));
+    write(" "); tag(f.s, schedule_completed(f.s));
+    inspect_job(f.s, a);
+    inspect_job(f.s, b);
+    write(" "); number(own_get(f.table, f.input, 0));
+    for i in range(10) {
+        let h = cell(i);
+        write(" ");
+        if h == 0 { write("-") } else { number(own_get(f.table, h, 0)) }
+    };
+    print("")
+}
+
+// Reoccupy both scopes, both scheduler slots, all three payload words
+// and all nine descriptors together. Observe the old references while
+// the replacements are live, then return the new resources as well.
+fn reuse(f: Fixture, a: ScheduleRef, b: ScheduleRef) -> unit needs { native, stdout } {
+    let freed = require_value(own_release(f.table, f.input));
+    let all = require_value(own_alloc(f.table, 3));
+    let x = submit(f, 0, 2, 0, 0);
+    let y = submit(f, 1, 3, 0, 0);
+    for i in range(3) {
+        let first = require_value(schedule_borrow(f.s, x, all, false));
+        let second = require_value(schedule_borrow(f.s, y, all, false));
+    };
+    let one = require_value(own_borrow(f.table, all));
+    let two = require_value(own_borrow(f.table, all));
+    number(own_borrow(f.table, all));
+    inspect(f, a, b);
+    number(schedule_cancel_all(f.s));
+    write(" "); number(schedule_release(f.s, x));
+    write(" "); number(schedule_release(f.s, y));
+    write(" "); outcome(schedule_join(f.s, x));
+    write(" "); outcome(schedule_join(f.s, y));
+    write(" "); number(own_end(f.table, one));
+    write(" "); number(own_end(f.table, two));
+    write(" "); number(own_release(f.table, all));
+    write(" "); number(schedule_count(f.s));
+    print("")
+}
+
+fn act(f: Fixture, job: ScheduleRef, op: bytes, x: u64, y: u64) -> unit needs { native, stdout } {
+    let id = x & 1;
+    let base = 5 * id;
+    match Command.Call(op) {
+        Command.Call(k) if equal(k, "setup") { number(setup(f, job, id, y)) }
+        Command.Call(k) if equal(k, "pin") { number(keep_reader(f.table, base + 3, cell(base + 1))) }
+        Command.Call(k) if equal(k, "unpin") { number(own_end(f.table, cell(base + 3))) }
+        Command.Call(k) if equal(k, "replace") { number(replace_reader(f, base, y)) }
+        Command.Call(k) if equal(k, "drop") { number(own_end(f.table, cell(base + 4))) }
+        Command.Call(k) if equal(k, "begin") { number(schedule_begin(f.s, x, y)) }
+        Command.Call(k) if equal(k, "poll") { poll(f.s) }
+        Command.Call(k) if equal(k, "sleep") { number(schedule_sleep_until(f.s, job, y)) }
+        Command.Call(k) if equal(k, "read") {
+            number(schedule_finish(f.s, job, read_step(f.table, cell(base), y)))
+        }
+        Command.Call(k) if equal(k, "success") { number(schedule_finish(f.s, job, ok(y))) }
+        Command.Call(k) if equal(k, "failure") { number(schedule_finish(f.s, job, err(y))) }
+        Command.Call(k) if equal(k, "at") { number(schedule_cancel_at(f.s, job, y)) }
+        Command.Call(k) if equal(k, "cancel") { number(schedule_cancel(f.s, job)) }
+        Command.Call(k) if equal(k, "all") { number(schedule_cancel_all(f.s)) }
+        Command.Call(k) if equal(k, "release") { number(schedule_release(f.s, job)) }
+        Command.Call(k) if equal(k, "join") { outcome(schedule_join(f.s, job)) }
+        Command.Call(k) { let bad = fault("unknown action", x); }
+    }
+}
+
+fn argument(i: u64) -> u64 needs { native, args } {
+    require_value(parse_decimal_u64(arg(i)))
+}
+
+fn main() -> unit needs { native, args, stdout } {
+    let s = require_value(schedule_new(10, 2));
+    let t = require_value(own_new(63, require_value(own_size(9, 3)), 9));
+    let input = require_value(own_alloc(t, 1));
+    let stored = require_value(own_set(t, input, 0, 41));
+    let f = Fixture(s: s, table: t, input: input);
+    let a = submit(f, 0, 0, argument(0), argument(1));
+    let b = submit(f, 1, 1, argument(2), argument(3));
+    write("new"); inspect(f, a, b);
+    for i in range(sat_sub(argc(), 4) / 3) {
+        let at = wrap_add(4, wrap_mul(3, i));
+        let op = arg(at);
+        let x = argument(wrap_add(at, 1));
+        let y = argument(wrap_add(at, 2));
+        if equal(op, "reuse") { reuse(f, a, b) } else {
+            act(f, if x == 0 { a } else { b }, op, x, y);
+            inspect(f, a, b)
+        }
+    }
+}
