@@ -91,6 +91,8 @@ fn intrinsic(name: u64) -> u64 needs { native } {
     named(name, "packed_put_word", 24) | named(name, "packed_copy", 25) |
     named(name, "packed_find", 26) | named(name, "packed_find2", 27) |
     named(name, "packed_find_special", 28) | named(name, "packed_find_pair", 29) |
+    named(name, "packed_count", 30) | named(name, "packed_mask", 31) |
+    named(name, "packed_pair_mask", 32) |
     named(name, "leading_zeros", 121) | named(name, "trailing_zeros", 122) |
     named(name, "count_ones", 123) | named(name, "wrap_add", 124) |
     named(name, "wrap_sub", 125) | named(name, "wrap_mul", 126)
@@ -102,7 +104,7 @@ fn result_tag(opcode: u64) -> bool { opcode == 3 || opcode == 4 }
 
 fn formatted(opcode: u64) -> bool { opcode == 17 || opcode == 18 }
 
-fn packed_scan(opcode: u64) -> bool { opcode >= 26 && opcode <= 29 }
+fn packed_scan(opcode: u64) -> bool { opcode >= 26 && opcode <= 32 }
 
 fn arity(opcode: u64) -> u64 {
     if opcode == 13 || opcode == 21 { 0 } else {
@@ -712,26 +714,57 @@ fn scan_packed(opcode: u64) -> unit needs { native } {
     let count = scratch(1);
     let needle = scratch(2);
     let i = scratch(3);
-    let adjacent = opcode == 29;
-    let limit = if opcode == 26 { 255 } else { 65535 };
+    let adjacent = opcode == 29 || opcode == 32;
+    let limit = if opcode == 26 || opcode == 30 || opcode == 31 { 255 } else { 65535 };
+    let aggregate = opcode >= 30;
+    let mask = opcode >= 31;
     set(16, 1); set(18, 1); set(21, 1);
     if cell(10) > limit {
         must(cell(27) != 0 && cell(9) <= limit, "unproved packed pattern");
         limit_top(limit)
     };
-    emit(33); unsigned(needle); emit(33); unsigned(count); emit(33); unsigned(start);
+    emit(33); unsigned(needle);
+    if mask && field(11) > 64 {
+        must(cell(27) != 0 && field(10) <= 64, "unproved packed mask width");
+        limit_top(64)
+    };
+    emit(33); unsigned(count); emit(33); unsigned(start);
     check_packed(start, count, field(6), field(7), field(10), field(11), adjacent);
+    if aggregate { constant(0); emit(33); unsigned(scratch(4)) };
     constant(0); emit(33); unsigned(i);
     emit(2); emit(64); emit(3); emit(64);
     emit(32); unsigned(i); emit(32); unsigned(count); emit(81); emit(13); emit(1);
     emit(32); unsigned(start); emit(32); unsigned(i); emit(124); emit(167);
     packed_match(opcode, needle, adjacent);
-    emit(13); emit(1);
+    if aggregate {
+        // Widen the equality bit. For masks shift it by the relative
+        // candidate index, which is always below 64, even at the tail.
+        emit(173);
+        if mask { emit(32); unsigned(i); emit(134) };
+        emit(32); unsigned(scratch(4)); emit(if mask { 132 } else { 124 });
+        emit(33); unsigned(scratch(4))
+    } else {
+        emit(13); emit(1)
+    };
     emit(32); unsigned(i); constant(1); emit(124); emit(33); unsigned(i);
     emit(12); emit(0); emit(11); emit(11);
-    emit(32); unsigned(start); emit(32); unsigned(i); emit(124);
-    let end = sat_add(field(7), field(11));
-    value(126, field(6), if end < 33554432 { end } else { 33554432 })
+    if aggregate {
+        emit(32); unsigned(scratch(4));
+        let n = field(11);
+        if mask {
+            // A k-bit mask is at most 2^k - 1. Saturate at all ones.
+            let top = fold bit in range(if n < 64 { n } else { 64 }) with bits = 0 {
+                add(mul(bits, 2), 1)
+            };
+            value(126, 0, top)
+        } else {
+            value(126, 0, if n < 33554432 { n } else { 33554432 })
+        }
+    } else {
+        emit(32); unsigned(start); emit(32); unsigned(i); emit(124);
+        let end = sat_add(field(7), field(11));
+        value(126, field(6), if end < 33554432 { end } else { 33554432 })
+    }
 }
 
 fn builtin_call(opcode: u64) -> unit needs { native } {

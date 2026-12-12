@@ -252,6 +252,13 @@ For adjacent pairs, count measures candidate positions. Nonempty searches
 need one additional byte in the workspace. For example,
 `packed_find_pair(100, 9, 2573)` looks for CRLF in ten bytes at offset 100.
 
+`packed_count(start, count, byte)` counts all matching bytes in a valid
+span, including spans larger than 64 bytes. `packed_mask(start, count, byte)`
+and `packed_pair_mask(start, count, pair)` return a u64 with bit i set for
+a match at `start + i`. They accept at most 64 candidates. Adjacent matches
+can overlap. The same span, pattern and capability checks apply to these
+operations. A mask with a proved maximum width of eight fits in one byte.
+
 ## Drip game model
 
 [Drip](drip.oil) uses a deterministic falling drop, three lives, bounded
