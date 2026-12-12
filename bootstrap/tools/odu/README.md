@@ -12,7 +12,7 @@ From the repository root, use a current Linux x64 seed, or replace
 
 ```sh
 bootstrap/seeds/oil-linux-x64 build bootstrap/lib/time/calendar.oil \
-    bootstrap/tools/odu/inodes.oil \
+    bootstrap/tools/odu/inodes.oil bootstrap/tools/odu/zone.oil \
     bootstrap/tools/odu/walk.oil -o ./odu
 ./odu -skl .
 ./odu -sbl .
@@ -70,12 +70,27 @@ years and dates before 1970. The initial directory and total timestamps
 are the Unix epoch, following GNU du. Use `--time-style=iso`, `long-iso`,
 `full-iso` or a custom format such as `--time-style=+%F=%T.%3N`.
 `TIME_STYLE` supplies a default when no explicit style is selected.
-The current formatter uses UTC and accepts up to 4,095 format bytes.
+The formatter accepts up to 4,095 format bytes.
 It supports numeric date and time fields, C-locale day and month names,
 12-hour and 24-hour clocks, ISO and Sunday/Monday week numbers, Unix
 seconds and fractional seconds. Numeric formatting includes space or
 zero padding and padding suppression. Fields are limited to 4,096 columns.
 Other locales and arbitrary GNU date extensions remain outside this subset.
+
+The [time-zone parser](zone.oil) reads optional OS data only with
+`--time`. When `TZ` is unset it checks `/etc/localtime`. With `TZ` set
+it accepts a simple relative zone name such as `America/Chicago` under
+`/usr/share/zoneinfo/`, or a POSIX fixed offset such as `UTC-05:30`.
+The POSIX sign is reversed from the displayed UTC offset. Names are
+limited to 255 bytes. Absolute paths, dot components and empty components
+are rejected. Missing, unsupported or malformed zone data falls back to
+UTC. Set `TZ=UTC` to skip zone files.
+
+Zone files may use TZif versions 1–4 and occupy up to 16,384 cells in
+the listing workspace. Recorded transitions cover summer time and
+historical offsets. Outside the recorded range the walker uses the
+initial or final type. Leap-aware zone files and extrapolating future
+rules from the POSIX footer are unsupported.
 
 ## Streaming metadata
 

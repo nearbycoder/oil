@@ -19,6 +19,8 @@ def compare(root, *args, stdin=b"", env=None, reset=None):
     options = dict(input=stdin, capture_output=True, timeout=20, cwd=root,
                    env={k: v for k, v in os.environ.items() if k in ("PATH", "LD_LIBRARY_PATH")}
                    | {"LC_ALL": "C", "TZ": "UTC"} | (env or {}))
+    if options["env"].get("TZ") is None:
+        options["env"].pop("TZ", None)
     if reset:
         reset()
     expected = subprocess.run(["du", *args], **options)
@@ -247,6 +249,36 @@ def calendar_fields(root):
             compare(root, "-b", "--time", "--time-style=+" + style, "calendar")
 
 
+def zones(root):
+    paths = []
+    # Both sides of US spring-forward and fall-back and a fractional
+    # second immediately before the Unix epoch.
+    for seconds in (-1, 0, 1710053999, 1710054000, 1730613599, 1730613600, 1735689600):
+        name = f"clock-{seconds}"
+        paths.append(name)
+        ns = seconds * 10**9 + 123456789
+        (root / name).write_bytes(b"x")
+        os.utime(root / name, ns=(ns, ns))
+
+    style = "--time-style=+%F %T.%N %s %z %:z %::z %:::z %Z %j %V"
+    for zone in [None, "", "UTC", "GMT", "UTC0", "UTC+10", "UTC-05:30", "XXX-7:15:33", "GMT+11:30:56",
+                 "<+05>-5", "EST5"]:
+        compare(root, "-bc", "--time", style, *paths, env={"TZ": zone})
+    for name in ["America/New_York", "America/Chicago", "Europe/London", "Asia/Kathmandu",
+                 "Asia/Kolkata", "Australia/Lord_Howe", "Pacific/Auckland", "Etc/GMT+6"]:
+        if (Path("/usr/share/zoneinfo") / name).is_file():
+            compare(root, "-bc", "--time", style, *paths, env={"TZ": name})
+            compare(root, "-bc", "--time", "--time-style=full-iso", *paths, env={"TZ": ":" + name})
+
+    # Reject absolute paths and traversal even when the destination is
+    # a real, readable TZif file. Compare against UTC fallback.
+    for zone in ["/usr/share/zoneinfo/Asia/Kolkata", "Etc/../Asia/Kolkata",
+                 ":/usr/share/zoneinfo/Asia/Kolkata", "x" * 256, "UTC-9999", "UTC-01:60"]:
+        proc = subprocess.run([*sys.argv[1:], "-b", "--time", "--time-style=+%z %Z", "clock-0"],
+                              capture_output=True, cwd=root, env={**os.environ, "TZ": zone}, timeout=10)
+        assert proc.returncode == 0 and proc.stdout == b"1\t+0000 UTC\tclock-0\n", (zone, proc)
+
+
 def output(root):
     # Each row consumes 16 bytes. Hit the final byte of the buffer,
     # then cross it in the middle of a path and a formatted value.
@@ -318,5 +350,6 @@ if __name__ == "__main__":
         output(Path(tmp))
         timestamps(Path(tmp))
         calendar_fields(Path(tmp))
+        zones(Path(tmp))
     lab_cases()
     print(f"Verified {CHECKS} comparisons with GNU du")

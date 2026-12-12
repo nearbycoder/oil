@@ -18,7 +18,7 @@ build() {
         sources=(inodes.oil zone.oil test_zone.oil)
     fi
     if [[ $name == walk ]]; then
-        sources=(../../lib/time/calendar.oil "${sources[@]}")
+        sources=(../../lib/time/calendar.oil inodes.oil zone.oil walk.oil)
     fi
     for target in "$host" "$guest"; do
         "$compiler" build "${sources[@]}" -o "$d/$name-$target" --target "$target"
