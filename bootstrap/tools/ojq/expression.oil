@@ -315,7 +315,16 @@ fn x_decode(n: u64, start: u64, end: u64) -> unit needs { native } {
             let second = x_next(semi);
             let stop = x_find(second, last, 59, 59);
             x_op(n, 65, x_arg(start), x_build(args, semi), if semi < last { x_build(second, stop) } else { 0 });
-            if stop < last { j_put(n, 4, x_build(x_next(stop), last)) }
+            if stop < last { j_put(n, 4, x_build(x_next(stop), last)) };
+            if j_is(x_arg(start), "del") {
+                x_op(n, 319, x_right(n), x_make(65, j_text("empty"), 0, 0, 0), 0)
+            };
+            if j_is(x_arg(start), "with_entries") {
+                let entries = x_make(65, j_text("to_entries"), 0, 0, 0);
+                let apply = x_make(65, j_text("map"), x_right(n), 0, 0);
+                let collect = x_make(65, j_text("from_entries"), 0, 0, 0);
+                x_op(n, 124, entries, x_make(124, apply, collect, 0, 0), 0)
+            }
         };
         if cell(n) == 0 && start == last {
             if first == 34 { x_op(n, 48, j_scalar(4, x_arg(start)), 0, 0) };
@@ -1178,9 +1187,198 @@ fn x_access(f: u64, code: u64, stream: u64, args: u64, stop: u64) -> unit needs 
                 cell(at)
             };
         };
-        if op == 504 { x_emit(f, x_slice(value, args, stop)) };
+        if op == 504 {
+            let key = if cell(12224) != 0 {
+                let bounds = j_empty(6);
+                j_attach(bounds, j_text("start"), if args == 0 { 24 } else { args });
+                j_attach(bounds, j_text("end"), if stop == 0 { 24 } else { stop });
+                bounds
+            } else { 0 };
+            x_selected(f, x_slice(value, args, stop), current, key)
+        };
         cell(current)
     };
+}
+
+// Rebuild only containers on the selected path. Ancestors and siblings
+// referenced by another stream result or variable remain immutable.
+// A zero child removes a field. The JSON null singleton is node 24.
+fn x_array_edit(array: u64, key: u64, value: u64) -> u64 needs { native } {
+    let size = if cell(array) == 0 { 0 } else { x_third(array) };
+    let out = j_empty(5);
+    if cell(key) == 6 {
+        let first = j_lookup(key, j_text("start"));
+        let last = j_lookup(key, j_text("end"));
+        let begin = x_bound(first, size, 0);
+        let end = x_bound(last, size, size);
+        let stop = if end < begin { begin } else { end };
+        if value != 0 && cell(value) != 5 { x_error("slice replacement must be an array") };
+        let unused = fold i in range(wrap_add(size, 1)) with item = x_arg(array) {
+            if i == begin && value != 0 && cell(value) == 5 { x_members(out, value) };
+            if i < size && (i < begin || i >= stop) { j_attach(out, 0, x_arg(item)) };
+            if i < size { cell(item) } else { 0 }
+        };
+    } else {
+        if !j_whole(key) { x_error("array index must be an integer") };
+        let pos = j_integer(key);
+        let index = if x_negative(pos) { wrap_add(pos, size) } else { pos };
+        let unused = fold i in range(size) with item = x_arg(array) {
+            if i != index { j_attach(out, 0, x_arg(item)) } else {
+                if value != 0 { j_attach(out, 0, value) }
+            };
+            cell(item)
+        };
+        if value != 0 && index >= size {
+            if x_negative(index) { x_error("array index is too negative") } else {
+                let gap = wrap_sub(index, size);
+                j_require(gap < 2097152, "J001 document exceeds workspace at byte");
+                for i in range(gap) { j_attach(out, 0, 24) };
+                j_attach(out, 0, value)
+            }
+        }
+    };
+    out
+}
+
+fn x_replace(parent: u64, key: u64, value: u64) -> u64 needs { native } {
+    if cell(key) == 4 && (cell(parent) == 6 || cell(parent) == 0) {
+        let out = j_empty(6);
+        if cell(parent) == 6 {
+            let unused = fold i in range(x_third(parent)) with item = x_arg(parent) {
+                if value != 0 || !j_text_equal(x_arg(key), x_right(item)) {
+                    j_attach(out, x_right(item), x_arg(item))
+                };
+                cell(item)
+            };
+        };
+        if value != 0 { j_attach(out, x_arg(key), value) };
+        out
+    } else {
+        if (cell(parent) == 5 || cell(parent) == 0) && (cell(key) == 3 || cell(key) == 6) {
+            x_array_edit(parent, key, value)
+        } else {
+            x_error("invalid assignment path");
+            24
+        }
+    }
+}
+
+fn x_setpath(input: u64, path: u64, value: u64) -> u64 needs { native } {
+    if cell(path) != 5 {
+        x_error("path must be an array");
+        24
+    } else {
+        j_set(12228, x_arg(path));
+        j_set(12229, 0);
+        j_set(12230, 0);
+        let leaf = fold i in range(x_third(path)) with base = input {
+            if cell(base) == 0 { j_set(12230, 1) };
+            let entry = cell(12228);
+            let key = x_arg(entry);
+            j_set(12228, cell(entry));
+            j_set(12229, x_make(cell(12229), base, key, 0, 0));
+            if cell(key) == 6 { 24 } else {
+                let child = x_at(base, key);
+                if child == 0 {
+                    if value != 0 { x_error("invalid assignment path") };
+                    24
+                } else { child }
+            }
+        };
+        let result = fold i in range(x_third(path)) with child = value {
+            let frame = cell(12229);
+            j_set(12229, cell(frame));
+            let ancestor = x_arg(frame);
+            if value == 0 && cell(ancestor) == 0 {
+                ancestor
+            } else {
+                x_replace(ancestor, x_right(frame), child)
+            }
+        };
+        // A missing intermediate member is never created by a deletion.
+        if value == 0 && cell(12230) != 0 { input } else { result }
+    }
+}
+
+fn x_delete(input: u64, paths: u64) -> u64 needs { native } {
+    if cell(paths) != 5 { 0 } else {
+        // Higher array indices come out first, keeping lower ones stable.
+        let size = x_third(paths);
+        let sorted = jb_sorted(jb_vector(paths), size);
+        fold i in range(size) with base = input {
+            let index = wrap_sub(wrap_sub(size, i), 1);
+            let path = j_get(sorted, index);
+            if i != 0 && j_cmp(path, j_get(sorted, wrap_add(index, 1))) == 1 {
+                base
+            } else {
+                x_setpath(base, path, 0)
+            }
+        }
+    }
+}
+
+fn x_continue_update(f: u64, code: u64) -> unit needs { native } {
+    let item = j_get(f, 6);
+    let base = j_get(f, 7);
+    if item == 0 {
+        let deletions = j_get(f, 8);
+        let output = if x_third(deletions) == 0 { base } else { x_delete(base, deletions) };
+        if output != 0 { x_emit(f, output) }
+    } else {
+        let path = x_keys(j_get(item, 4));
+        j_put(f, 9, path);
+        x_eval(f, x_right(code), if cell(code) == 319 { x_arg(item) } else { x_right(f) }, 3)
+    }
+}
+
+fn x_update(f: u64, code: u64, input: u64, state: u64) -> unit needs { native } {
+    let op = cell(code);
+    if state == 0 {
+        j_set(12225, 0);
+        x_eval(f, x_arg(code), input, 1)
+    };
+    if state == 1 {
+        let targets = cell(12208);
+        if op == 61 {
+            j_put(f, 6, targets);
+            x_eval(f, x_right(code), input, 2)
+        } else {
+            j_put(f, 6, x_arg(targets));
+            j_put(f, 7, input);
+            j_put(f, 8, j_empty(5));
+            x_continue_update(f, code)
+        }
+    };
+    if state == 2 {
+        let targets = j_get(f, 6);
+        let choices = cell(12208);
+        let unused = fold i in range(x_third(choices)) with choice = x_arg(choices) {
+            j_put(f, 7, x_arg(targets));
+            let edited = fold k in range(x_third(targets)) with base = input {
+                let target = j_get(f, 7);
+                j_put(f, 7, cell(target));
+                x_setpath(base, x_keys(j_get(target, 4)), x_arg(choice))
+            };
+            x_emit(f, edited);
+            cell(choice)
+        };
+    };
+    if state == 3 {
+        let item = j_get(f, 6);
+        let path = j_get(f, 9);
+        let value = x_first(cell(12208));
+        if value == 0 {
+            j_attach(j_get(f, 8), 0, path)
+        } else {
+            let operator = if op == 320 { 43 } else { if op == 321 { 45 } else { if op == 322 { 42 } else { 47 } } };
+            let child = if op == 319 { value } else { x_binary(operator, x_arg(item), value) };
+            if child == 0 { x_error("invalid update operands") } else {
+                j_put(f, 7, x_setpath(j_get(f, 7), path, child))
+            }
+        };
+        j_put(f, 6, cell(item));
+        if cell(12209) == 0 { x_continue_update(f, code) }
+    }
 }
 
 fn x_cross(f: u64, op: u64, left: u64, right: u64) -> unit needs { native } {
@@ -1287,6 +1485,23 @@ fn x_step(f: u64) -> unit needs { native, stdin, stdout, fs, args } {
                     if j_is(name, "recurse") {
                         x_recurse(f, code, input, state)
                     } else {
+                        if j_is(name, "setpath") || j_is(name, "delpaths") {
+                            if state == 0 {
+                                x_check(x_right(code) != 0);
+                                x_eval(f, x_right(code), input, 1)
+                            } else {
+                                let arg = x_first(cell(12208));
+                                if state == 1 && j_is(name, "setpath") {
+                                    x_check(x_third(code) != 0);
+                                    j_put(f, 6, arg);
+                                    x_eval(f, x_third(code), input, 2)
+                                } else {
+                                    if arg != 0 {
+                                        if state == 1 { x_emit(f, x_delete(input, arg)) } else { x_emit(f, x_setpath(input, j_get(f, 6), arg)) }
+                                    }
+                                }
+                            }
+                        } else {
                         if j_is(name, "combinations") {
                             if state == 0 && x_right(code) != 0 {
                                 x_eval(f, x_right(code), input, 1)
@@ -1294,10 +1509,13 @@ fn x_step(f: u64) -> unit needs { native, stdin, stdout, fs, args } {
                                 x_combinations(f, input, if state == 0 { 0 } else { x_first(cell(12208)) })
                             }
                         } else { x_call(f, code, input, state) }
+                        }
                     }
                 }
             }
         };
+        let edit = op == 61 || (op >= 319 && op <= 323);
+        if edit { x_update(f, code, input, state) };
         if op == 312 { x_define(f, code, input, state) };
         if op == 506 { x_object_step(f, code, input, state) };
         if op == 46 { x_emit(f, input) };
@@ -1309,7 +1527,7 @@ fn x_step(f: u64) -> unit needs { native, stdin, stdout, fs, args } {
         };
         if op == 505 && x_arg(code) == 0 { x_emit(f, j_empty(5)) };
         if op == 313 { x_descend(f, input) };
-        if op != 46 && op != 48 && op != 36 && op != 64 && op != 65 && op != 506
+        if !edit && op != 46 && op != 48 && op != 36 && op != 64 && op != 65 && op != 506
                 && op != 312 && op != 313 && !(op == 505 && x_arg(code) == 0) {
             if state == 0 { x_eval(f, x_arg(code), input, 1) } else { x_resume(f, code, input, state) }
         }

@@ -355,6 +355,19 @@ def test_expressions():
     compare(b'1 2 3', "-c", "def scale($v;f): $v * f; scale(2; .+1)")
     compare(b'[{"a":0},{"a":1}]', "-c", "def f(g): map(g); f(.a)")
     compare(b'[["x","x"], ["x","x"]]', "-c", "[path(.[][])]")
+    record = b'{"a":1,"b":1,"rows":[{"v":1},{"v":1,"ok":true},{"v":2}]}'
+    for query in (
+        ".c = (.a, .b+1)", "(.a,.b) |= (.+2, 10)",
+        ".rows[] | .v += 1", "(.rows[] | select(.ok) | .v) += 10",
+        ".rows[] |= if .ok then empty else .v end",
+        ".c = .a | .a *= 3 | del(.b)",
+        'setpath(["extra", 2, "tags", 0]; false)',
+        'delpaths([["rows",0], ["rows",2], ["missing","x"]])',
+        'with_entries(select(.key != "rows") | .value += 1)',
+        '.rows[1:2] = [0,1]', '.as_key = "z" | .[.as_key] = .a',
+        '. as $old | .rows[1].v += 2 | [$old, .]',
+    ):
+        compare(record, "-c", query)
     for invalid in (". +", "(.missing", "{a:1, b = 2}", "[1,2}", "map("):
         run = subprocess.run([*RUNNER, OUT / f"ojq-{ARCH}", "-n", invalid], capture_output=True, timeout=5)
         assert run.returncode == 3 and not run.stdout, (invalid, run)
