@@ -373,6 +373,33 @@ def anchored_patterns():
         yield [script], data
 
 
+def regex_starts():
+    data = (b"ERROR42 retry timeout\nWARN retry\nlate ERROR17\n"
+            b"timeout time tx t\nRETRY tIMEout\nmiss\n\n" + b"x" * 4095 + b"time")
+    for script in [
+        # Anchors remain branch-local. Equal starts still need the longest match.
+        '{print match($0,/^ERROR([0-9]+)|time|timeout|retry/,m),RLENGTH,m[0],m[1]}',
+        '{print gsub(/tx|time|timeout/,"<&>"),$0}',
+        '{print gsub(/t|time|timeout/,"<&>"),$0}',
+        '{print match($0,/^WARN|retry|timeout$/),RLENGTH}',
+        # Optional, empty, class and case-folded starts need the general matcher.
+        '{print match($0,/^ERROR|[rt]ime|t?x/),RLENGTH,match($0,/time|$/),RLENGTH}',
+        '{IGNORECASE=NR%2; print match($0,/^ERROR|retry|timeout/),RLENGTH}',
+        '{p=NR%2 ? "time|tx" : "WARN|re"; print match($0,p),RLENGTH}',
+    ]:
+        yield [script], data
+    # A failed earlier path can leave another viable start inside it.
+    yield ['{print match($0,/aabc|abd/),RLENGTH}'], b"xxaabd\nxxaabc\n"
+    yield ['/^ERROR|timeout/ {s[$2]+=$3} END{print s["west"],s["east"]}'], rows([
+        "ERROR west 7", "INFO east 4 timeout", "INFO west 3 ERROR", "WARN east 1",
+    ])
+    yield [r'{print match($0,/a\x00|\x00b|\xffc/),RLENGTH}'], b"xxa\0\nxx\0b\nxx\xffc\n"
+    # Let a partial separator straddle an input page, including a longer
+    # alternative that supersedes a complete shorter match.
+    for width in (4095, 4096, 8191):
+        yield ['BEGIN{RS="AB|ABCD|XY"} {print NR,length($0),RT}'], b"x" * width + b"ABCDzXY"
+
+
 def formatting(rng):
     for body in [
         r'printf "[%*.*f] %s %3c\n",-8,2,123.456,"test",65',
@@ -444,7 +471,7 @@ def check(command):
         expressions(rng), edited_fields(), grouped_updates(), lookup_collisions(), partial_fields(),
         types(), numbers(rng), composite_keys(), nested_arrays(), flow(),
         switches(), ignorecase(), patsplit(), fpat(), fieldwidths(), patterns(rng), anchored_patterns(),
-        formatting(rng), numbered_formats(), sorting(rng),
+        regex_starts(), formatting(rng), numbered_formats(), sorting(rng),
     ):
         compare(args, data, (0, 9))
         count += 1

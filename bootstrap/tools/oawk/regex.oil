@@ -400,12 +400,34 @@ fn ar_open(group: u64) -> unit needs { native } {
     }
 }
 
+// Each top-level branch must start with a literal byte, possibly after
+// a begin assertion. A zero table entry rules out that byte, 1..256
+// encodes a required second byte plus one, and 257 permits any successor.
+// Branches sharing a first byte must agree to require a second byte.
+fn ar_initial(branch: u64) -> unit needs { native } {
+    let start = if branch < ar_pc() && cell(branch) == 4 { wrap_add(branch, 2) } else { branch };
+    if start == ar_pc() || cell(start) != 1 {
+        ar_put(3410034, 0)
+    } else {
+        if branch == 3411002 {
+            for i in range(256) { let clear = put_cell(3410600 + i, 0); }
+        };
+        let slot = wrap_add(3410600, cell(wrap_add(start, 1)));
+        let next = wrap_add(start, 2);
+        let second = if next < ar_pc() && cell(next) == 1 {
+            wrap_add(cell(wrap_add(next, 1)), 1)
+        } else { 257 };
+        ar_put(slot, if cell(slot) == 0 || cell(slot) == second { second } else { 257 })
+    }
+}
+
 // Order alternatives for captures when two paths tie on the full match.
 // Score each branch once by its consuming instructions. Unbounded loops
 // rank highest. Equal ranks preserve source order. Nested choices make
 // this a heuristic for submatches only. Full spans remain leftmost-longest.
 fn ar_rank(frame: u64) -> unit needs { native } {
     let start = cell(wrap_add(frame, 4));
+    if frame == 3410200 && cell(3410034) != 0 { ar_initial(start) };
     let width = fold i in range(wrap_sub(ar_pc(), start) / 2) with n = 0 {
         let pc = wrap_add(start, wrap_mul(i, 2));
         let op = cell(pc);
@@ -436,7 +458,9 @@ fn ar_alternate() -> unit needs { native } {
 fn ar_close() -> unit needs { native } {
     let frame = ar_frame();
     let pending = wrap_add(frame, 3);
-    if cell(pending) != 0 { ar_rank(frame) };
+    if cell(pending) != 0 { ar_rank(frame) } else {
+        if frame == 3410200 && cell(3410034) != 0 { ar_initial(3411002) }
+    };
     while cell(pending) != 0 {
         let end = cell(pending);
         ar_put(pending, cell(wrap_add(end, 1)));
@@ -602,6 +626,8 @@ fn ar_compile() -> unit needs { native } {
     ar_put(3410006, 0);
     ar_put(3410008, 0);
     ar_put(3410031, 0);
+    // Only exact byte comparisons qualify. A branch can disable the filter.
+    ar_put(3410034, if ar_ignores_case() { 0 } else { 1 });
     ar_open(0);
     while ar_peek() != 256 && ar_error() == 0 {
         ar_decode(ar_get())
@@ -778,6 +804,24 @@ fn ar_closure(c: u64, pos: u64, length: u64) -> unit needs { native } {
     }
 }
 
+// Skip only between attempts. A final byte can still be the start of a
+// partial separator. Let the matcher record that dependency on more input.
+fn ar_seek_start(first: u64, length: u64) -> unit needs { native } {
+    let start = cell(3410020);
+    ar_put(3410020, length);
+    for i in range(wrap_sub(length, start)) {
+        let pos = wrap_add(start, i);
+        let at = wrap_add(first, pos);
+        let second = cell(wrap_add(3410600, cell(at) & 255));
+        if second != 0 && (second == 257 || wrap_add(pos, 1) == length ||
+                wrap_sub(second, 1) == cell(wrap_add(at, 1))) {
+            ar_put(3410020, pos);
+            if i != 0 { ar_put(3410030, cell(wrap_sub(at, 1))) };
+            break
+        }
+    }
+}
+
 fn ar_search(first: u64, length: u64, offset: u64) -> unit needs { native } {
     ar_put(3410020, offset);
     ar_put(3410021, 3440000);
@@ -787,30 +831,43 @@ fn ar_search(first: u64, length: u64, offset: u64) -> unit needs { native } {
     // An entry jump directly to a begin assertion permits a new match
     // only at byte zero. A top-level alternative such as ^ERR|timeout
     // redirects the entry jump, so later starts remain available there.
-    let last_start = if cell(3411001) == 2 && cell(3411002) == 4 { 0 } else { length };
+    let entry = wrap_add(3411000, cell(3411001));
+    let anchored = entry == 3411002 && cell(entry) == 4;
+    // Follow the entry jump once. In the anchored case the only allowed
+    // start is already known to satisfy the assertion.
+    let initial = if anchored { 3411004 } else { entry };
+    let last_start = if anchored { 0 } else { length };
+    let filter = cell(3410034) != 0;
     ar_put(3410030, if offset == 0 { 256 } else { cell(wrap_sub(wrap_add(first, offset), 1)) });
     while cell(3410020) <= length && (cell(3410022) != 0 ||
         (cell(3410020) <= last_start && cell(3410100) == ar_none())) {
+        if filter && !anchored && cell(3410022) == 0 {
+            ar_seek_start(first, length);
+            if cell(3410020) == length { break }
+        };
         let pos = cell(3410020);
         let c = if pos == length { 256 } else { cell(wrap_add(first, pos)) };
-        ar_inc(3410010);
-        ar_put(3410024, 0);
+        let epoch = put_cell(3410010, wrap_add(cell(3410010), 1));
+        let clear = put_cell(3410024, 0);
         let current = cell(3410021);
         for i in range(cell(3410022)) {
             ar_copy(3540000, wrap_add(current, wrap_mul(i, stride)), stride);
             ar_closure(c, pos, length)
         };
-        if pos <= last_start && cell(3410100) == ar_none() {
-            ar_put(3540000, 3411000);
+        // Live paths must still consume every byte, but a fresh path can
+        // only start on a possible first byte.
+        if pos <= last_start && cell(3410100) == ar_none() &&
+            (!filter || (c <= 255 && cell(wrap_add(3410600, c)) != 0)) {
+            ar_put(3540000, initial);
             ar_put(3540001, pos);
             for i in range(wrap_sub(stride, 2)) { ar_put(wrap_add(3540002, i), ar_none()) };
             ar_closure(c, pos, length)
         };
-        ar_put(3410021, cell(3410023));
-        ar_put(3410022, cell(3410024));
-        ar_put(3410023, current);
-        ar_put(3410030, c);
-        ar_inc(3410020)
+        let swap = put_cell(3410021, cell(3410023));
+        let count = put_cell(3410022, cell(3410024));
+        let empty = put_cell(3410023, current);
+        let prev = put_cell(3410030, c);
+        let step = put_cell(3410020, wrap_add(pos, 1));
     }
 }
 

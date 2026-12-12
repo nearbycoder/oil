@@ -65,6 +65,16 @@ If the entry jump leads directly to a beginning-of-input assertion, the
 machine starts a search only at byte zero and stops once the last active
 path ends. This covers `^(ERROR|WARN)`. A pattern such as `^ERROR|timeout`
 can still match the second alternative anywhere in the subject.
+
+For case-sensitive patterns, the compiler checks the first instructions
+of every top-level alternative. If each starts with a literal byte after
+an optional begin assertion, a table records possible first bytes. It
+also records a required second byte when all alternatives with that first
+byte agree. The matcher skips input bytes only while no paths are
+active. A final candidate byte still reaches the machine so a separator
+split across input pages can set `ar_pending()`. An empty alternative,
+a leading class or optional atom, or case folding disables this filter.
+
 An instruction can expand once at a given input position, except that
 shortest-match alternatives can share an accepting instruction. Nullable
 loops therefore terminate without recursively calling the matcher.
