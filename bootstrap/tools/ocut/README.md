@@ -50,3 +50,21 @@ The same record rules apply when a complement selects no fields.
 GNU cut 9.12 can differ on `--complement -f1-` with undelimited or
 unterminated input and with `-s`. Tests specify the expected bytes
 directly for that case.
+
+## Binary input and output
+
+`-z` or `--zero-terminated` changes the record separator to NUL. LF then
+becomes ordinary data. Use `-O STRING` or `--output-delimiter=STRING`
+to join selected fields or byte ranges. The argument is literal, up to
+128 KiB subject to Linux argument limits. An empty argument produces a
+single NUL. By default byte ranges concatenate without separators.
+
+```sh
+printf 'ab,cd,ef\0uv,wx,yz\0' | out/ocut -zd, -f1,3 -O:
+printf 'abcdef\n' | out/ocut -b1-2,3,5- --output-delimiter=' / '
+```
+
+Overlapping byte ranges merge before joining. Adjacent ranges remain
+distinct, so the second command prints `ab / c / ef`. Output is buffered
+in 8 MiB chunks and flushed after each input block. Expanded output can
+exceed the input record limit.

@@ -69,6 +69,27 @@ def fields():
         compare(args)
 
 
+def separators():
+    records = b"\x00plain\na\x00a,,c,d,\x00,\x00a,b,\xff\x00last"
+    for flag in [[], ["--complement"]]:
+        for sep in ["", " | ", "\t", "\N{SNOWMAN}"]:
+            compare(["-zf1,2-4", "-d,", "--output-delimiter", sep, *flag], records)
+            compare(["--zero-terminated", "-b1,2-3,3-4,6,8-", *flag,
+                     "--output-delimiter=" + sep], records)
+    compare(["-szd,", "-f2"], records)
+    compare(["--delimiter=", "-f2-", "--output-delimiter=--"], b"abc\x00\x00def\nno\n")
+    compare(["-d", "", "-f1-"], bytes(range(256)) * 20)
+    compare(["-zd\n", "-f2"], records)
+    compare(["-b1-2,3,4,5-8,8-10", "--output-delimiter=:"])
+    compare(["-b1,2,3", "--output-delimiter="])
+    compare(["-d,", "-f1,2,4,5-", "--output-delimiter=::"], b",,,,a,b,c,\n")
+    compare(["-s", "-f1-", "--output-delimiter=" + "x" * 1024], b"\t" * 8200)
+    for opts in [["-O|"], ["-O", "|"]]:
+        got = subprocess.check_output(COMMAND + [*opts, "-f1-", "-d,"],
+                                      input=b",,c,\nx\n", env=ENV, timeout=10)
+        assert got == b"||c|\nx\n"
+
+
 def size_limit():
     record = b"x" * (16 * 1024 * 1024)
     compare(["-b16777216"], record + b"\ny\n")
@@ -81,5 +102,6 @@ def size_limit():
 byte_cases()
 lists()
 fields()
+separators()
 size_limit()
 print(f"ocut: {checks} GNU cut comparisons passed ({COMMAND[-1]})")

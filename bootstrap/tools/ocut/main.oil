@@ -31,11 +31,20 @@ fn cut_byte(value: u64) -> unit needs { native, stdout } {
     cut_set(16, wrap_add(cell(16), 1))
 }
 
+fn cut_join() -> unit needs { native, stdout } {
+    if cell(8) == 0 {
+        cut_byte(cell(3))
+    } else {
+        cut_append(3500000, cell(8))
+    }
+}
+
 fn cut_bytes(start: u64, end: u64) -> unit needs { native, stdout } {
     let size = wrap_sub(end, start);
     cut_set(23, 64);
     while cell(23) < cell(1) && cell(cell(23)) <= size {
         let at = cell(23);
+        if at > 64 && cell(8) != 0 { cut_join() };
         let offset = wrap_sub(cell(at), 1);
         let hi = cell(wrap_add(at, 1));
         let last = if hi < size { hi } else { size };
@@ -66,7 +75,7 @@ fn cut_fields(start: u64, end: u64) -> unit needs { native, stdout } {
             let at = cell(25);
             let stop = cell(26);
             if field >= cell(range_at) {
-                if cell(27) == 1 { cut_byte(fs) };
+                if cell(27) == 1 { cut_join() };
                 cut_append(at, wrap_sub(stop, at));
                 cut_set(27, 1);
                 if field == cell(wrap_add(range_at, 1)) {
