@@ -129,14 +129,17 @@ fn tail_length(base: u64, size: u64, length: u64, sep: u64, binary: bool) -> u64
 // and two 20-digit fields with colons per new line. Larger reads keep
 // at most 4,096 bytes and select only nonempty matching rows, so each
 // output row except the first consumes at least two new input bytes.
-// Format groups of eight digits from a 100-entry table of digit pairs.
-// The packed word is little-endian. Leading ASCII zeroes correspond to
-// trailing zero bytes in the XOR with eight copies of '0'.
+//
+// Tables 50000..50099 and 50100..50199 hold pairs of ASCII digits
+// without and with a trailing colon, respectively. The final scratch byte terminates
+// numbers that span multiple eight-digit groups.
 fn prepare_digits() -> unit needs { native } {
     if cell(50000) == 0 {
+        set(2500001, 58);
         for i in range(100) {
             let pair = wrap_add(48, i / 10) | wrap_mul(wrap_add(48, i % 10), 256);
-            set(wrap_add(50000, i), pair)
+            set(wrap_add(50000, i), pair);
+            set(wrap_add(50100, i), pair | wrap_mul(58, 65536))
         }
     }
 }
@@ -153,29 +156,82 @@ fn digit_group(value: u64) -> u64 needs { native } {
     top | wrap_mul(4294967296, bottom)
 }
 
-fn append_number(at: u64, value: u64) -> u64 needs { native } {
+fn large_number(at: u64, value: u64) -> u64 needs { native } {
     // Reserve three adjacent 8-byte cells for all 20 digits of a u64.
-    let head = if value < 100000000 {
-        let saved = put_cell(2500000, digit_group(value));
-        2500000
+    let high = value / 100000000;
+    let low = put_cell(2500000, digit_group(wrap_sub(value, wrap_mul(high, 100000000))));
+    let upper = high / 100000000;
+    let middle = put_cell(2499999, digit_group(wrap_sub(high, wrap_mul(upper, 100000000))));
+    let head = if upper == 0 {
+        2499999
     } else {
-        let high = value / 100000000;
-        let low = put_cell(2500000, digit_group(wrap_sub(value, wrap_mul(high, 100000000))));
-        let upper = high / 100000000;
-        let middle = put_cell(2499999, digit_group(wrap_sub(high, wrap_mul(upper, 100000000))));
-        if upper == 0 {
-            2499999
-        } else {
-            let saved = put_cell(2499998, digit_group(upper));
-            2499998
-        }
+        let saved = put_cell(2499998, digit_group(upper));
+        2499998
     };
-    let start = if value == 0 { 7 } else { trailing_zeros(cell(head) ^ 3472328296227680304) / 8 };
+    // In little-endian order, XOR with eight ASCII zeroes turns each
+    // unwanted leading zero into eight low zero bits.
+    let start = trailing_zeros(cell(head) ^ 3472328296227680304) / 8;
     let first = wrap_add(wrap_mul(head, 8), start);
-    let copied = packed_copy(at, first, wrap_sub(20000008, first));
-    let last = wrap_add(at, copied);
-    let colon = packed_set(last, 58);
-    wrap_add(last, 1)
+    let copied = packed_copy(at, first, wrap_sub(20000009, first));
+    wrap_add(at, copied)
+}
+
+// Up to seven digits and the separator fit in one unaligned store.
+// Drop an initial ASCII zero for odd widths. Only the returned prefix
+// is consumed. Later fields or row data overwrite up to six spare
+// bytes in the output window, which has more than a page of headroom.
+fn append_number(at: u64, value: u64) -> u64 needs { native } {
+    if value < 10000 {
+        if value < 100 {
+            let digits = cell(wrap_add(50100, value));
+            if value < 10 {
+                let written = packed_put_word(at, digits / 256);
+                wrap_add(at, 2)
+            } else {
+                let written = packed_put_word(at, digits);
+                wrap_add(at, 3)
+            }
+        } else {
+            let high = value / 100;
+            let low = wrap_sub(value, wrap_mul(high, 100));
+            let digits = cell(wrap_add(50000, high)) | wrap_mul(cell(wrap_add(50100, low)), 65536);
+            if high < 10 {
+                let written = packed_put_word(at, digits / 256);
+                wrap_add(at, 4)
+            } else {
+                let written = packed_put_word(at, digits);
+                wrap_add(at, 5)
+            }
+        }
+    } else {
+        if value < 1000000 {
+            let high = value / 10000;
+            let low = wrap_sub(value, wrap_mul(high, 10000));
+            let middle = low / 100;
+            let last = wrap_sub(low, wrap_mul(middle, 100));
+            let tail = cell(wrap_add(50000, middle)) | wrap_mul(cell(wrap_add(50100, last)), 65536);
+            let digits = cell(wrap_add(50000, high)) | wrap_mul(tail, 65536);
+            if high < 10 {
+                let written = packed_put_word(at, digits / 256);
+                wrap_add(at, 6)
+            } else {
+                let written = packed_put_word(at, digits);
+                wrap_add(at, 7)
+            }
+        } else {
+            if value < 100000000 {
+                let digits = digit_group(value);
+                if value < 10000000 {
+                    let written = packed_put_word(at, (digits / 256) | wrap_mul(58, 72057594037927936));
+                    wrap_add(at, 8)
+                } else {
+                    let written = packed_put_word(at, digits);
+                    let colon = packed_set(wrap_add(at, 8), 58);
+                    wrap_add(at, 9)
+                }
+            } else { large_number(at, value) }
+        }
+    }
 }
 
 fn append_row(start: u64, size: u64, line: u64, offset: u64) -> unit needs { native } {

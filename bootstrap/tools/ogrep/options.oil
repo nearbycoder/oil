@@ -18,7 +18,7 @@
 // 196..198 headings, 199 vimgrep, 200..201 long lines, 202..204 patterns, 205 catalog,
 // 206..209 formatting, 210..213 pattern files, 214..221 replacements, 222..229 decoder,
 // 230..247 multiline. Positional arguments at 35000, path option triples at 40000,
-// digit pairs at 50000, pattern sources at 51000, joined pattern at 70000,
+// digit pairs at 50000..50199, pattern sources at 51000, joined pattern at 70000,
 // pattern file at 90000, replacement tokens at 100000.
 fn set(index: u64, value: u64) -> unit needs { native } {
     let saved = put_cell(index, value);

@@ -143,6 +143,22 @@ def cases(modern):
         for flags in ("-c", "-vc", "-nb", "-vnb", "-nC1", "-cm2"):
             yield [flags, pattern, "boundary.txt"], b""
 
+    # Check decimal width changes without emitting a million rows.
+    # An unaligned second field must overwrite the first field's padding.
+    for terminator, extra in ((b"\n", []), (b"\0", ["--null-data"])):
+        lines = bytearray()
+        previous = 0
+        for size in range(1, 7):
+            for line in (10**size - 1, 10**size, 10**size + 1):
+                lines += terminator * (line - previous - 1) + b"x" + terminator
+                previous = line
+        yield [*extra, "-nb", "x"], bytes(lines)
+    for delta in (-1, 0, 1):
+        offsets = bytearray(b"\n" * 1000003)
+        for size in range(1, 7):
+            offsets[10**size + delta] = ord("x")
+        yield ["-nb", "x"], bytes(offsets)
+
     # At the end of a 256 KiB read, retain a suffix on either side of
     # the one-page cutoff. Check the next record and its byte offset.
     for pending in (0, 1, 4095, 4096, 4097, 262142):
