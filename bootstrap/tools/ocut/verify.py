@@ -1,5 +1,6 @@
 """Compare the standalone executable with GNU cut on byte streams."""
 import os
+import random
 import subprocess
 import sys
 
@@ -90,6 +91,23 @@ def separators():
         assert got == b"||c|\nx\n"
 
 
+def mask_boundaries():
+    rng = random.Random(991407)
+    rows = []
+    for size in [*range(130), 255, 4095, 4096, 65534, 131071, 131072]:
+        rows.extend([b"," * size, b"x" * size, b"a," + b"x" * size + b",c,d"])
+        rows.append(bytes(rng.choices(b"abc,\t\r\xff", k=size)))
+    rows.extend([b"unclosed", b",a,", b"\xff,\t,\r"])
+    for sep, flag in [(b"\n", []), (b"\x00", ["-z"])]:
+        block = sep.join(rows)
+        for n in [1, 2, 3, 9, 16, 63, 64, 65]:
+            compare(["-d,", "-f" + str(n), *flag], block)
+            compare(["-d,", "-sf" + str(n), *flag], block)
+        for arg in ["1-8", "2-10", "9-15", "50-65", "62-", "1-", "18446744073709551614"]:
+            compare(["-b" + arg, *flag], block)
+        compare(["-d,", "-f1,3-", "--complement", *flag], block)
+
+
 def size_limit():
     record = b"x" * (16 * 1024 * 1024)
     compare(["-b16777216"], record + b"\ny\n")
@@ -103,5 +121,6 @@ byte_cases()
 lists()
 fields()
 separators()
+mask_boundaries()
 size_limit()
 print(f"ocut: {checks} GNU cut comparisons passed ({COMMAND[-1]})")

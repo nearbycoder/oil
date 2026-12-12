@@ -68,3 +68,12 @@ Overlapping byte ranges merge before joining. Adjacent ranges remain
 distinct, so the second command prints `ab / c / ef`. Output is buffered
 in 8 MiB chunks and flushed after each input block. Expanded output can
 exceed the input record limit.
+
+## Execution
+
+For one byte range or one field in the first 64 positions, the scanner
+uses packed 64-byte masks to locate record and field boundaries. A single
+selected span cannot enlarge a terminated record, so a complete input
+block of up to 7 MiB fits the output window with room for word stores.
+Only the selected bytes and terminator are written. Larger blocks,
+long fields and general range lists use bounded span copies.

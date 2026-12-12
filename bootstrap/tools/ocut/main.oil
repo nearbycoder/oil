@@ -93,14 +93,105 @@ fn cut_fields(start: u64, end: u64) -> unit needs { native, stdout } {
     }
 }
 
-fn cut_records(start: u64, end: u64) -> unit needs { native, stdout } {
-    let rs = cell(5);
+// A single range never expands a complete input block. Within the
+// 7 MiB fast path the output window therefore has room for a full
+// unaligned store even when only a prefix of the word is selected.
+// The next terminator or row overwrites unused bytes.
+fn cut_one_range(start: u64, end: u64, rs: u64) -> unit needs { native } {
+    let offset = wrap_sub(cell(64), 1);
+    let high = cell(65);
     cut_set(20, start);
     while cell(20) < end {
         let row = cell(20);
-        let stop = packed_find(row, wrap_sub(end, row), rs);
-        if cell(0) == 102 { cut_fields(row, stop) } else { cut_bytes(row, stop) };
-        cut_set(20, wrap_add(stop, 1))
+        let rows = packed_mask(row, 64, rs);
+        let stop = if rows == 0 {
+            let more = wrap_add(row, 64);
+            packed_find(more, wrap_sub(end, more), rs)
+        } else { wrap_add(row, trailing_zeros(rows)) };
+        let size = wrap_sub(stop, row);
+        let out = cell(16);
+        let length = if offset < size {
+            let source = wrap_add(row, offset);
+            let n = wrap_sub(if size < high { size } else { high }, offset);
+            if n <= 8 {
+                let saved = packed_put_word(out, packed_word(source));
+                n
+            } else { packed_copy(out, source, n) }
+        } else { 0 };
+        let tail = wrap_add(out, length);
+        let newline = packed_set(tail, rs);
+        let cursor = put_cell(16, wrap_add(tail, 1));
+        let next = put_cell(20, wrap_add(stop, 1));
+    }
+}
+
+// A record separator is guaranteed somewhere before end. Inspecting
+// all 64 bytes is safe even on the last row since the input window
+// has headroom and only bits below the first separator are consumed.
+fn cut_one_field(start: u64, end: u64, rs: u64, fs: u64, field: u64) -> unit needs { native, stdout } {
+    let suppress = cell(4) != 0;
+    let skip = sat_sub(field, 2);
+    cut_set(20, start);
+    while cell(20) < end {
+        let row = cell(20);
+        let rows = packed_mask(row, 64, rs);
+        if rows == 0 {
+            let stop = packed_find(wrap_add(row, 64), wrap_sub(wrap_sub(end, row), 64), rs);
+            cut_fields(row, stop);
+            let next = put_cell(20, wrap_add(stop, 1));
+        } else {
+            let mark = rows & wrap_sub(0, rows);
+            let fields = packed_mask(row, 64, fs) & wrap_sub(mark, 1);
+            let size = trailing_zeros(mark);
+            if fields != 0 || !suppress {
+                let out = cell(16);
+                // For the second field the first delimiter is already
+                // the low bit. Later fields discard earlier delimiters.
+                let selected = if skip == 0 || fields == 0 { fields } else {
+                    if count_ones(fields) <= skip { 0 } else {
+                        fold i in range(skip) with bits = fields { bits & wrap_sub(bits, 1) }
+                    }
+                };
+                let first = if field == 1 || fields == 0 { 0 } else {
+                    if selected == 0 { size } else { wrap_add(trailing_zeros(selected), 1) }
+                };
+                let after = if field == 1 { fields } else { selected & wrap_sub(selected, 1) };
+                let n = wrap_sub(trailing_zeros(after | mark), first);
+                let source = wrap_add(row, first);
+                if n <= 16 {
+                    let head = packed_put_word(out, packed_word(source));
+                    if n > 8 {
+                        let tail = packed_put_word(wrap_add(out, 8), packed_word(wrap_add(source, 8)));
+                    }
+                } else {
+                    let saved = packed_copy(out, source, n);
+                };
+                let tail = wrap_add(out, n);
+                let newline = packed_set(tail, rs);
+                let cursor = put_cell(16, wrap_add(tail, 1));
+            };
+            let next = put_cell(20, wrap_add(wrap_add(row, size), 1));
+        }
+    }
+}
+
+fn cut_records(start: u64, end: u64) -> unit needs { native, stdout } {
+    let rs = cell(5);
+    let small = cell(1) == 66 && wrap_sub(end, start) <= 7340032;
+    if small && cell(0) == 98 {
+        cut_one_range(start, end, rs)
+    } else {
+        if small && cell(0) == 102 && cell(64) == cell(65) && cell(64) <= 64 {
+            cut_one_field(start, end, rs, cell(3), cell(64))
+        } else {
+            cut_set(20, start);
+            while cell(20) < end {
+                let row = cell(20);
+                let stop = packed_find(row, wrap_sub(end, row), rs);
+                if cell(0) == 102 { cut_fields(row, stop) } else { cut_bytes(row, stop) };
+                cut_set(20, wrap_add(stop, 1))
+            }
+        }
     }
 }
 
