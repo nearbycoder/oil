@@ -1,0 +1,120 @@
+// Cells 0..3 scope, 4 saved input, 5..14 retry job, 15 status, 16 CRC.
+// Packed bytes 1024..66559 input, 66560..68607 CRC table.
+fn stream_stdin() -> u64 { 18446744073709551615 }
+fn stream_limit() -> u64 { 3 }
+
+// Only a temporary read failure is safe to repeat. A successful short read
+// must reach the checksum stage exactly once.
+fn stream_read(size: u64, source: u64) -> result needs { native, stdin } {
+    let read = if source == stream_stdin() {
+        packed_read(1024, size)
+    } else { fx_input_read(source, 1024, size) };
+    match read {
+        ok(n) { ok(n) }
+        err(code) { if code == 11 { fx_fail(1, code) } else { err(code) } }
+    }
+}
+
+// Three immediate attempts at most. Zero delay lets us use a fixed tick.
+// A program with an event loop can instead schedule a poll at fx_wake.
+fn stream_attempts(job: u64, source: u64) -> result needs { native, stdin } {
+    let action = defer(stream_read, 65536);
+    let status = fold i in range(stream_limit()) with state = ok(0) {
+        match state {
+            ok(done) {
+                if done == 1 { ok(1) } else {
+                    match fx_next(job, 0) {
+                        ok(attempt) {
+                            if attempt == 0 { ok(1) } else {
+                                fx_complete(job, attempt, 0, run(action, source))
+                            }
+                        }
+                        err(code) { err(code) }
+                    }
+                }
+            }
+            err(code) { err(code) }
+        }
+    };
+    match status {
+        ok(done) { fx_outcome(job) }
+        err(code) { err(code) }
+    }
+}
+
+fn stream_block(scope: u64, source: u64) -> result needs { native, stdin } {
+    match fx_retry_new(5, scope, 1, stream_limit(), 0, 0) {
+        ok(job) { stream_attempts(job, source) }
+        err(code) { err(code) }
+    }
+}
+
+fn stream_update(size: u64, source: u64) -> result needs { native } {
+    match codec_crc32_fast(1024, size, cell(16), 66560) {
+        ok(crc) {
+            let updated = put_cell(16, crc);
+            ok(size & 9223372036854775807)
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn stream_digest(scope: u64, source: u64) -> result needs { native, stdin } {
+    let reset = put_cell(15, 0);
+    let initial = put_cell(16, 0);
+    let block = and_then(defer(stream_block, scope), stream_update);
+    while cell(15) == 0 {
+        match run(block, source) {
+            ok(count) { if count == 0 { let eof = put_cell(15, 1); } }
+            err(code) { let failed = put_cell(15, wrap_add(2, code)); }
+        }
+    };
+    if cell(15) == 1 { ok(cell(16) & 4294967295) } else {
+        err(wrap_sub(cell(15), 2) & 9223372036854775807)
+    }
+}
+
+fn stream_path(scope: u64, path: bytes) -> result needs { native, fs, stdin } {
+    if equal(path, "-") { stream_digest(scope, stream_stdin()) } else {
+        match run(defer(fx_input_open, 4), path) {
+            ok(h) {
+                let body = stream_digest(scope, h);
+                fx_input_close(h, body)
+            }
+            err(code) { err(code) }
+        }
+    }
+}
+
+fn stream_report(crc: u64, path: bytes) -> result needs { native, stdout } {
+    let width = hex_len(crc);
+    for i in range(sat_sub(8, width)) { write("0") };
+    for i in range(width) { let emitted = emit_byte(hex_byte(crc, i)); };
+    print("");
+    ok(0)
+}
+
+fn stream_error(cause: u64, path: bytes) -> result needs { stdout } {
+    write("error ");
+    print(fx_detail(cause));
+    ok(1)
+}
+
+fn main() -> unit needs { args, native, fs, stdin, stdout } {
+    match fx_scope(0, 0) {
+        ok(scope) {
+            let read = defer(stream_path, scope);
+            let program = recover(and_then(read, stream_report), stream_error);
+            let count = if argc() == 0 { 1 } else { argc() };
+            let status = fold i in range(count) with failures = 0 {
+                let path = if argc() == 0 { "-" } else { arg(i) };
+                match run(program, path) {
+                    ok(failed) { failures | failed }
+                    err(code) { 2 }
+                }
+            };
+            process_exit(status)
+        }
+        err(code) { process_exit(2) }
+    }
+}

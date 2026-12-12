@@ -61,3 +61,5 @@ printf abcd >"$d/input"
 verify resource tests/resource.oil "$d/input" "$d/file" "$d/missing"
 reject_effect 'fn main()->unit needs{native,fs}{let r=run(defer(fx_input_open,0),"a");}'
 reject_effect 'fn main()->unit needs{native,stdin}{let r=fx_input_close(1,ok(0));}'
+
+examples/stream-crc/verify.sh

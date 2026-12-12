@@ -6,6 +6,11 @@ statically, so the caller constructs the plan and chooses the service when
 calling `run`. All plans run synchronously. Values and errors in a `result`
 have 63 payload bits.
 
+Try the [streaming CRC-32 application](examples/stream-crc/). It combines
+scoped file input, bounded retries and recovery to produce one result for
+each input even if an earlier path fails. Its [build script](examples/stream-crc/build.sh)
+shows the source order.
+
 Run `bootstrap/lib/effect/verify.sh` from the repository root. It builds
 both Linux targets and runs the host. Set `QEMU_AARCH64` on x64 or
 `QEMU_X86_64` on ARM64 to an absolute emulator path to run both.
