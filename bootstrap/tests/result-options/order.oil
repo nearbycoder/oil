@@ -1,0 +1,33 @@
+// All arguments run before either try. The first error stops the body.
+fn mark(label: bytes, value: u64) -> u64 needs { stdout } {
+    write(label);
+    value
+}
+
+fn choose(first: result<option<u64>, u64>, fallback: u64,
+          second: result<option<u64>, u64>) -> result needs { stdout } {
+    let _discard_if_first_fails = second;
+    let a = try first;
+    write("1");
+    let b = try _discard_if_first_fails;
+    write("2");
+    ok(match a {
+        some(x) { x }
+        none { match b { some(x) { x } none { fallback } } }
+    })
+}
+
+fn show(r: result) -> unit needs { stdout } {
+    match r {
+        ok(n) { write(" ok "); print(n) }
+        err(e) { write(" err "); print(e) }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    show(choose(ok(some(mark("A", 0))), mark("B", 1), ok(some(mark("C", 2)))));
+    show(choose(ok(none), mark("B", 1), ok(some(mark("C", 2)))));
+    show(choose(ok(none), mark("B", 1), ok(none)));
+    show(choose(err(mark("A", 18446744073709551615)), mark("B", 1), err(mark("C", 2))));
+    show(choose(ok(some(mark("A", 0))), mark("B", 1), err(mark("C", 2))))
+}

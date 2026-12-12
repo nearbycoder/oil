@@ -1,0 +1,57 @@
+// A valid row may be empty. Trace the calls and the work skipped on error.
+record Row<T>(item: option<T>);
+
+fn main() -> unit needs { stdout } {
+    show(length(ok(none), 0));
+    show(length(ok(some(false)), 1));
+    show(length(ok(some(true)), 0));
+    show(length(ok(some(true)), 1));
+    show(length(ok(some(true)), 2));
+    show(length(ok(some(true)), 18446744073709551615));
+    show(length(err(42), 2))
+}
+
+fn length(enabled: result<option<bool>, u64>, i: u64) -> result<option<u64>, u64> needs { stdout } {
+    write("check ");
+    let flag = try enabled;
+    let text = try lookup(i);
+    write("measure ");
+    ok(match flag {
+        none { none }
+        some(on) {
+            if on {
+                match text { some(value) { some(len(value)) } none { none } }
+            } else { some(0) }
+        }
+    })
+}
+
+fn lookup(i: u64) -> result<option<bytes>, u64> needs { stdout } {
+    write("lookup ");
+    if i == 0 { ok((none)) } else {
+        if i == 1 { ok(some("")) } else {
+            if i == 2 {
+                let row = Row(some(label()));
+                ok(row.item)
+            } else { err(i) }
+        }
+    }
+}
+
+fn label() -> bytes needs { stdout } {
+    write("label ");
+    "sample"
+}
+
+fn show(value: result<option<u64>, u64>) -> unit needs { stdout } {
+    match value {
+        err(code) { write("error "); print(code) }
+        ok(item) {
+            let prefix = "length ";
+            match item {
+                some(n) { write(prefix); print(n) }
+                none { print("absent") }
+            }
+        }
+    }
+}

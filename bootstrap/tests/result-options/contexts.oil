@@ -1,0 +1,43 @@
+// The success tag and the presence tag are independent even in a fold.
+fn scan(limit: u64) -> result<option<u64>, u64> {
+    fold i in range(limit) with prior = ok(none) {
+        let item = try prior;
+        if i == 3 { err(18446744073709551615) } else {
+            ok(if i == 2 { none } else {
+                match item { none { some(0) } some(n) { some(wrap_add(n, 1)) } }
+            })
+        }
+    }
+}
+
+fn show(value: result<option<u64>, u64>) -> unit needs { stdout } {
+    match value {
+        ok(none) {
+            // A bare local named none still wins. The pattern remains a tag.
+            match none { none { print("-") } some(some) { print(some) } }
+        }
+        err(e) { write("!"); print(e) }
+    }
+}
+
+fn through(none: option<u64>) -> result<option<u64>, u64> {
+    ok(none)
+}
+
+fn main() -> unit needs { stdout } {
+    for i in range(6) { show(scan(i)) };
+    let some = 18446744073709551615;
+    show(through(some(some)));
+    let value:result<option<u64>,u64>=ok(some(7));
+    let restored: result<option<u64>, u64> = if true {
+        let x = try value;
+        ok(x)
+    } else { ok(none) };
+    show(restored);
+    // A directly known value retains its bounds through both matches.
+    let known: result<option<u64>, u64> = ok(some(7));
+    match known {
+        ok(item) { match item { some(n) { print(42 / n) } none {} } }
+        err(e) {}
+    }
+}

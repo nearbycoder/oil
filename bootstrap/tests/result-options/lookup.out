@@ -1,0 +1,7 @@
+check lookup measure absent
+check lookup measure length 0
+check lookup measure absent
+check lookup measure length 0
+check lookup label measure length 6
+check lookup error 18446744073709551615
+check error 42
