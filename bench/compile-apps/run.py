@@ -23,6 +23,10 @@ AGENT_OIL = {
     "before": "839622da20ecd6f2ff19231fa87e743e90fe5c65",
     "after": "95d73514a1252f0464d1b56a6b6bf77b866a6ec6",
 }
+UPDATE_OIL = {
+    "before": "07b14d6ead15143dac2b9739de4f89408eaf2653",
+    "after": "cfef96e6bdd37c543a23e25c742086e4d684f006",
+}
 CRUDE = "8675dda365e4e938fcdbba0887f872546142d05a"
 OJQ = [
     "bootstrap/lib/ascii.oil",
@@ -184,8 +188,11 @@ def main():
         "crude", type=Path, help="local Git repository with the pinned Crude commit"
     )
     parser.add_argument("--core", type=int, default=12)
-    parser.add_argument("--agent", action="store_true",
+    pair = parser.add_mutually_exclusive_group()
+    pair.add_argument("--agent", action="store_true",
                         help="compare 839622d with the agent tooling and parser changes at 95d7351")
+    pair.add_argument("--updates", action="store_true",
+                      help="compare 07b14d6 with record updates and faster compilation at cfef96e")
     args = parser.parse_args()
     if language.HOST != "linux-x64" or args.core not in os.sched_getaffinity(0):
         parser.error("requires a Linux x64 host and an available logical CPU")
@@ -193,7 +200,7 @@ def main():
     scratch = selfhost.ROOT / "out/next/app-study"
     scratch.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=scratch) as tmp:
-        revisions = AGENT_OIL if args.agent else OIL
+        revisions = UPDATE_OIL if args.updates else AGENT_OIL if args.agent else OIL
         report = measure(Path(tmp), args.crude, args.core, revisions)
         print(json.dumps(report, indent=2, allow_nan=False))
 
