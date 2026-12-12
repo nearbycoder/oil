@@ -108,6 +108,38 @@ def raw(port, data):
         return b"".join(chunks)
 
 
+def framing(port):
+    # Each rejected request names the same absent note. Verify zero
+    # mutation and that the next connection still receives a response.
+    preamble = b"POST /notes/128 HTTP/1.1\r\nHost: local\r\n"
+    cases = [
+        (b"Host: duplicate\r\n\r\n", 400),
+        (b"Content-Length: 2\r\ncontent-length: 2\r\n\r\nok", 400),
+        (b"Content-Length: 1\r\nContent-Length: 2\r\n\r\nok", 400),
+        (b"Content-Length: 2\r\nTransfer-Encoding: chunked\r\n\r\n", 400),
+        (b"Transfer-Encoding: chunked\r\nContent-Length: 0\r\n\r\n", 400),
+        (b"X: bad\0value\r\n\r\n", 400),
+        (b"Content-Length: 4\r\n\r\nabc", 400),
+        (b"Content-Length: 65537\r\n\r\n", 413),
+        (b"Transfer-Encoding: chunked\r\n\r\n10001\r\n", 413),
+        (b"Transfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n", 400),
+        (b"Transfer-Encoding: chunked\r\n\r\n1\r\naX", 400),
+        (b"Transfer-Encoding: gzip\r\n\r\n", 501),
+        (b"X: one\r\n" * 64 + b"\r\n", 431),
+    ]
+    for bad, status in cases:
+        response = raw(port, preamble + bad)
+        headers, body = response.split(b"\r\n\r\n", 1)
+        assert headers.startswith(f"HTTP/1.1 {status} ".encode()), (bad, headers)
+        assert b"Connection: close" in headers
+        assert b"Content-Length: %d" % len(body) in headers
+        call(port, "GET", "/notes/128", 404)
+    head = raw(port, b"HEAD /notes/128 HTTP/1.1\r\nHost: a\r\nHost: b\r\n\r\n")
+    assert head.startswith(b"HTTP/1.1 400 ") and head.endswith(b"\r\n\r\n")
+    assert raw(port, b"") == b""
+    call(port, "GET", "/notes/128", 404)
+
+
 def exercise(cmd, cwd):
     for invalid in [("",), ("-1",), ("65536",), ("1x",), ("4", "5")]:
         result = subprocess.run([*cmd, *invalid], cwd=cwd, capture_output=True, timeout=5)
@@ -115,6 +147,7 @@ def exercise(cmd, cwd):
     maximum = "/notes/18446744073709551615"
     payload = bytes(range(256)) * 256
     with running(cmd, cwd) as port:
+        framing(port)
         for key in ("", "0", "01", "+1", "-1", "1/", "1/x", "1.1", "0x1", "%31",
                     "1%00", "abc", "18446744073709551616", "1011121314151617181920"):
             call(port, "POST", "/notes/" + key, 404, b"invalid")
