@@ -89,12 +89,31 @@ def oracle(source):
         check(f"packed_find({33554432-n},{n},253)", 33554432)
         check(f"packed_find2({33554432-n},{n},65278)", 33554432)
         check(f"packed_find_pair({33554431-n},{n},65278)", 33554431)
-    # All-zero pages fit 255 complete cache lines in one counter batch.
-    for blocks in (0, 1, 254, 255, 256, 510, 511):
+    # A counter batch fits 255 cache lines on SSE2 and 510 on AVX2.
+    for blocks in (0, 1, 254, 255, 256, 509, 510, 511, 1019, 1020, 1021):
         for tail in range(64):
             length = 64 * blocks + tail
             check(f"packed_count(700003,{length},0)", length)
             check(f"packed_count(700003,{length},1)", 0)
+    check("packed_count(33554304,128,219)", 1)
+    # Compare stable in-place compaction against a separate input copy.
+    # Include high bytes, non-boolean flags, unaligned starts and both
+    # workspace edges. Only the prefix of the returned length is defined.
+    for table, start in [(33554432-256, 1), (0, 33554432-129)]:
+        block = rng.randbytes(129)
+        for step in (1, 3, 19, 257):
+            flags = bytes((i % 255 + 1) if i % step == 0 else 0 for i in range(256))
+            for i, flag in enumerate(flags):
+                check(f"packed_set({table+i},{flag})", flag)
+            for length in (*range(10), 31, 64, 127, 129):
+                for i, byte in enumerate(block[:length]):
+                    check(f"packed_set({start+i},{byte})", byte)
+                kept = bytes(b for b in block[:length] if not flags[b])
+                check(f"packed_remove({start},{length},{table})", len(kept))
+                for i, byte in enumerate(kept):
+                    check(f"packed_get({start+i})", byte)
+            for i, flag in enumerate(flags):
+                check(f"packed_get({table+i})", flag)
     source.write_text("fn main()->unit needs{native,stdin,stdout}{\n" + "\n".join(statements) + "\n}")
     return data, "".join(expected).encode()
 
@@ -119,6 +138,10 @@ def verify():
                 ("stdout", "packed_put_word(0,1)", b"missing effect"),
                 ("native", "packed_put_word(7,true)", b"invalid arguments"),
                 ("stdout", "packed_copy(0,0,1)", b"missing effect"),
+                ("stdin", "yield_cpu()", b"missing effect"),
+                ("native", "yield_cpu(1)", b"invalid arguments"),
+                ("stdout", "packed_remove(0,0,0)", b"missing effect"),
+                ("native", "packed_remove(0,0,true)", b"invalid arguments"),
                 ("native", "packed_get(false)", b"invalid arguments"),
                 ("native", "packed_mask(0,true,1)", b"invalid arguments"),
                 ("native", "leading_zeros(false)", b"invalid arguments"),
@@ -147,7 +170,9 @@ def verify():
                     continue
                 for case in ("get word put-end put-wrap set value dynamic dest src count find pair "
                              "mask byte tail last last-pair invalid-pair count-end bad-byte "
-                             "wide-overlap wide-overrun wide-byte wide-value").split():
+                             "wide-overlap wide-overrun wide-byte wide-value wide-mask "
+                             "wide-count wide-symbol remove-past remove-wrap remove-table "
+                             "remove-left remove-right remove-alias").split():
                     r = subprocess.run([*runner, exe, case], capture_output=True, timeout=5)
                     assert (r.returncode, r.stdout) == (2, b""), (case, r)
                 small = bytes(range(8))

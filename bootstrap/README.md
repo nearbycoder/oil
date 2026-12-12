@@ -219,6 +219,7 @@ Only the first two require additional effects and return a `result`.
 | `packed_word(i)` | Read exactly eight bytes at any alignment, starting at i. |
 | `packed_put_word(i, value)` | Store and return a full little-endian word at any byte offset from 0 through 33,554,424. The entire eight-byte span is checked before writing. |
 | `packed_copy(dest, start, count)` | Copy count bytes, including overlapping spans. Return count. |
+| `packed_remove(start, count, table)` | Keep input bytes whose entry in the 256-byte table is zero. Compact them in order starting at `start` and return their count. The unused suffix is unspecified. The table uses a packed byte offset and must be disjoint from the input. |
 | `packed_count(start, count, byte)` | Count matching bytes across any valid span. |
 | `packed_find(start, count, byte)` | Return the first absolute matching offset or start + count. |
 | `packed_find2(start, count, pair)` | Match either byte of the 16-bit pair. |
@@ -235,8 +236,9 @@ The pure functions `count_ones(n)`, `leading_zeros(n)` and
 See [byte and stream checks](tests/packed/bytes.oil).
 
 Linux x64 checks CPU features and OS support for saving vector state at
-startup. On supported systems `packed_find`, `packed_find2` and
-`packed_find_pair` use AVX2 for full 64-byte blocks. Other x64 systems
+startup. On supported systems `packed_find`, `packed_find2`,
+`packed_find_pair` and `packed_mask` use AVX2 for full 64-byte blocks.
+`packed_count` counts 128 bytes per AVX2 step. Other x64 systems
 use SSE2. Both paths check the complete range before reading. Set
 `QEMU_X86_64` to the emulator path when running
 `python3 bootstrap/tests/packed/verify.py` to compare the same executable
@@ -272,6 +274,11 @@ returns `err(2)` (ENOENT).
 prints the message, a space, the unsigned offset and a newline to stderr,
 then exits with the low eight bits of code. Like `fault`, it never returns.
 A diagnostic write failure exits with status 2.
+
+`yield_cpu() -> unit needs { native }` offers the current CPU to other
+runnable work with Linux `sched_yield`. It may return immediately. It makes
+no guarantee that another task ran or that an input is ready. Use blocking
+I/O or a readiness wait when progress depends on another task.
 
 `process_exit(status: u64) -> unit needs { native }` terminates immediately
 with the low eight bits of the status. Normal return from main exits with
@@ -347,6 +354,12 @@ Neither call changes the working directory. Always finish a successful
 selection with `dir_release() -> result needs { fs }`. A lookup or
 release with no active directory returns `err(9)`. Release invalidates
 the selection, even on close failure. No raw descriptor is exposed.
+
+`packed_usage_in(name_byte, output_cell, follow) -> result needs { native, fs }`
+uses the same component checks and returns the same byte length. It uses
+Linux `newfstatat` to fill just the first six cells of the metadata layout
+on success. These hold mode, size, allocated 512-byte blocks, device,
+inode and link count. Errors leave the destination untouched.
 
 `packed_dir_scan(path_byte, start, capacity) -> result needs { native, fs }`
 lists and selects the same directory in one open. The path is a packed,

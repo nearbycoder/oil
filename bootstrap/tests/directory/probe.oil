@@ -23,6 +23,7 @@ fn path_bytes(text: bytes, start: u64) -> unit needs { native } {
 fn pin_test(dir: bytes) -> unit needs { native, fs, local, args } {
     failure(dir_release(), 9);
     failure(packed_file_info_in(0, 0, false), 9);
+    failure(packed_usage_in(0, 0, false), 9);
     failure(packed_dir_select(33554432), 22);
     path_bytes(arg(2), 0);
     failure(packed_dir_select(0), 20);
@@ -36,21 +37,30 @@ fn pin_test(dir: bytes) -> unit needs { native, fs, local, args } {
     let listener = success(local_listen(arg(3)));
     for i in range(6) {
         path_bytes(arg(4 + i), 0);
-        failure(packed_file_info_in(0, 12, false), 22)
+        failure(packed_file_info_in(0, 12, false), 22);
+        failure(packed_usage_in(0, 12, false), 22)
     };
     let marker = put_cell(12, 123);
     path_bytes("missing", 0);
     failure(packed_file_info_in(0, 12, false), 2);
+    failure(packed_usage_in(0, 12, false), 2);
     expect(cell(12), 123);
     for j in range(4096) { let saved = packed_set(j, 120); };
     failure(packed_file_info_in(0, 12, false), 36);
+    failure(packed_usage_in(0, 12, false), 36);
+    failure(packed_usage_in(18446744073709551615, 12, false), 22);
     failure(packed_file_info_in(18446744073709551615, 12, false), 22);
     let last = packed_set(33554431, 97);
     failure(packed_file_info_in(33554431, 12, true), 22);
+    failure(packed_usage_in(33554431, 12, true), 22);
     path_bytes("hard", 33554427);
     expect(success(packed_file_info_in(33554427, 12, false)), 4);
     expect(cell(13), 8589934639);
     failure(packed_file_info_in(33554427, 4194289, true), 22);
+    failure(packed_usage_in(33554427, 4194299, true), 22);
+    // The last six cells overlap the input name, which is consumed first.
+    expect(success(packed_usage_in(33554427, 4194298, true)), 4);
+    for i in range(6) { expect(cell(4194298 + i), cell(12 + i)) };
     expect(success(local_close(listener)), 0);
     expect(success(dir_release()), 0);
     failure(packed_file_info_in(0, 0, true), 9);
@@ -82,6 +92,8 @@ fn scan_test(path: bytes) -> unit needs { native, fs, args } {
         failure(packed_dir_scan(0, 4096, 3), 16);
         failure(packed_dir_select(0), 16);
         expect(success(packed_file_info_in(33554430, 4096, false)), 1);
+        expect(success(packed_usage_in(33554430, 512, false)), 1);
+        for j in range(6) { expect(cell(512 + j), cell(4096 + j)) };
         expect(success(dir_release()), 0)
     };
     path_bytes(arg(4), 0);
@@ -102,6 +114,10 @@ fn main() -> unit needs { args, fs, native, stdin, stdout, stderr, local, clock,
         for i in range(16) {
             path_bytes(arg(2), i);
             let after = packed_set(wrap_add(wrap_add(i, len(arg(2))), 1), 47);
+            let sentinel = put_cell(518, 9876);
+            expect(success(packed_usage_in(i, 512, follow)), len(arg(2)));
+            for j in range(6) { expect(cell(512 + j), cell(4096 + j)) };
+            expect(cell(518), 9876);
             expect(success(packed_file_info_in(i, 0, follow)), len(arg(2)));
             for j in range(16) { expect(cell(j), cell(4096 + j)) }
         };

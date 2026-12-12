@@ -28,7 +28,7 @@ def probe(runner, folder):
     assert invoke("pin", data, small / "a", folder / "listener",
                   "", ".", "..", "/tmp", "../item", "nested/path") == b""
     assert invoke("scan", small, small / "a", folder / "missing", empty) == b""
-    for name in ("link", "hard", "..test", "...", "λ", "x"*255, "\udcff"):
+    for name in ("link", "hard", "fifo", "directory", "..test", "...", "λ", "x"*255, "\udcff"):
         for flag in ("follow", "self"):
             assert invoke("child", data, name, flag, data / name) == b""
     assert invoke("bounds", small, empty, folder / "missing", small / "a",
@@ -104,6 +104,7 @@ def main():
         os.symlink("hard", data / "link")
         os.symlink(b"../broken/\xff" + b"p" * 513, data / "missing-link")
         os.mkfifo(data / "fifo")
+        (data / "directory").mkdir()
         images = {}
         for arch, runner in runners.items():
             compiler = [*runner, ROOT / "seeds" / f"oil-linux-{arch}"]
@@ -123,6 +124,8 @@ def main():
                 ("native", "packed_file_info_at(0,0,true)"),
                 ("fs", "packed_file_info_in(0,0,false)"),
                 ("native", "packed_file_info_in(0,0,true)"),
+                ("fs", "packed_usage_in(0,0,false)"),
+                ("native", "packed_usage_in(0,0,true)"),
                 ("fs", "packed_dir_select(0)"),
                 ("native", "packed_dir_select(0)"),
                 ("fs", "packed_dir_scan(0,0,4096)"),

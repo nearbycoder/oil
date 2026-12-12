@@ -44,6 +44,15 @@ fn main() -> unit needs { native, args, stdin, stdout } {
     if equal(arg(0), "invalid-pair") { print(packed_pair_mask(0, 1, 65536)) };
     if equal(arg(0), "count-end") { print(packed_count(33554431, 2, 0)) };
     if equal(arg(0), "bad-byte") { print(packed_count(1, 0, 256)) };
+    if equal(arg(0), "remove-past") { print(packed_remove(end, 1, 0)) };
+    if equal(arg(0), "remove-wrap") { print(packed_remove(0, huge, 128)) };
+    if equal(arg(0), "remove-table") { print(packed_remove(0, 0, 33554177)) };
+    if equal(arg(0), "remove-left") { print(packed_remove(0, 9, 8)) };
+    if equal(arg(0), "remove-right") { print(packed_remove(255, 9, 0)) };
+    if equal(arg(0), "remove-alias") { print(packed_remove(0, 1, 0)) };
+    if equal(arg(0), "wide-mask") { print(packed_mask(33554369, 64, 1)) };
+    if equal(arg(0), "wide-count") { print(packed_count(33554305, 128, 1)) };
+    if equal(arg(0), "wide-symbol") { print(packed_count(0, 128, 256)) };
     if equal(arg(0), "stream") {
         let n = fold i in range(32768) with total = 0 {
             let got = count(packed_read(total, 65536));
@@ -58,6 +67,11 @@ fn main() -> unit needs { native, args, stdin, stdout } {
     invalid(packed_read(0, huge));
     invalid(packed_write(0, huge));
     invalid(packed_write(huge, 8));
+    yield_cpu();
+    expect(packed_remove(end, 0, 0), 0);
+    expect(packed_remove(0, 0, 0), 0);
+    expect(packed_remove(0, 256, 256), 256);
+    expect(packed_remove(256, 256, 0), 256);
     expect(count(packed_write(end, 0)), 0);
     expect(packed_copy(end, end, 0), 0);
     expect(packed_find(end, 0, 0), end);
