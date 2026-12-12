@@ -8,7 +8,7 @@ case "$(uname -sm)" in
 esac
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
-sources=(arena.oil buffer.oil)
+sources=(arena.oil buffer.oil io.oil)
 tests=(tests/check.oil tests/owner.oil tests/slots.oil tests/buffer.oil tests/main.oil)
 
 verify_program() {
@@ -31,10 +31,22 @@ verify_program() {
             echo "Compiled $guest. Set the guest emulator path for execution checks."
             continue
         fi
-        "${run[@]}" </dev/null >"$d/output"
-        cmp /dev/null "$d/output"
+        case "$name" in
+            allocator)
+                "${run[@]}" </dev/null >"$d/output"
+                cmp /dev/null "$d/output"
+                ;;
+            streams)
+                printf '\000ABC\377' >"$d/input"
+                printf '\000ABC\377Z\000ABC\377' >"$d/expected"
+                "${run[@]}" <"$d/input" >"$d/output"
+                cmp "$d/expected" "$d/output"
+                "${run[@]}" closed <&- >&-
+                ;;
+        esac
         echo "Verified $name on $target"
     done
 }
 
 verify_program allocator "${tests[@]}"
+verify_program streams tests/check.oil tests/streams.oil

@@ -1,0 +1,31 @@
+fn main() -> unit needs { native, stdin, stdout, args } {
+    let a = must_value(arena_new(4194293, 11, 1));
+    let old = must_value(arena_alloc(a, 8));
+    expect(arena_free(a, old), 8);
+    let h = must_value(arena_alloc(a, 8));
+    expect(buf_push(a, h, 90), 1);
+    if equal(arg(0), "closed") {
+        reject(buf_read(a, h, 1), 4105);
+        reject(buf_write(a, h, 0, 1), 4105);
+        expect(buf_len(a, h), 1)
+    } else {
+        reject(buf_read(a, old, 1), 4);
+        reject(buf_read(a, h, 0), 1);
+        reject(buf_read(a, h, 8), 3);
+        reject(buf_read(a, h, 18446744073709551615), 3);
+        reject(buf_write(a, old, 0, 1), 4);
+        reject(buf_write(a, h, 0, 2), 5);
+        reject(buf_write(a, h, 18446744073709551615, 3), 5);
+        expect(buf_read(a, h, 2), 2);
+        expect(buf_read(a, h, 5), 3);
+        expect(buf_read(a, h, 1), 0);
+        expect(buf_len(a, h), 6);
+        expect(buf_get(a, h, 0), 90);
+        expect(buf_get(a, h, 1), 0);
+        expect(buf_get(a, h, 5), 255);
+        expect(buf_write(a, h, 6, 0), 0);
+        expect(buf_write(a, h, 1, 5), 5);
+        expect(buf_write(a, h, 0, 6), 6)
+    };
+    expect(arena_close(a), 0)
+}

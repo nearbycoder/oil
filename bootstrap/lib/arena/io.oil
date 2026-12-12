@@ -1,0 +1,39 @@
+// Keep Linux errno values distinct from arena failures.
+fn _buf_io_error(code: u64) -> result { err(wrap_add(4096, code) & 9223372036854775807) }
+
+// Append a single, possibly short read. A capacity error occurs before
+// reading, so callers can grow the buffer and retry the same input.
+fn buf_read(a: u64, h: u64, count: u64) -> result needs { native, stdin } {
+    match _buf_room(a, h, count) {
+        ok(pos) {
+            if count == 0 {
+                err(1)
+            } else {
+                let length = _buf_len(a, pos);
+                let dest = wrap_add(_buf_start(a, pos), length);
+                match packed_read(dest, count) {
+                    ok(n) {
+                        let updated = _buf_length(a, pos, wrap_add(length, n));
+                        ok(n)
+                    }
+                    err(code) { _buf_io_error(code) }
+                }
+            }
+        }
+        err(e) { err(e) }
+    }
+}
+
+// Validate the whole initialized span before writing any output.
+fn buf_write(a: u64, h: u64, start: u64, count: u64) -> result needs { native, stdout } {
+    match _buf_range(a, h, start, count) {
+        ok(pos) {
+            let source = wrap_add(_buf_start(a, pos), start);
+            match packed_write(source, count) {
+                ok(n) { ok(n) }
+                err(code) { _buf_io_error(code) }
+            }
+        }
+        err(e) { err(e) }
+    }
+}
