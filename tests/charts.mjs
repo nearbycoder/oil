@@ -347,7 +347,8 @@ const readerPlots = readerCosts(readerStudy);
 const reusePlots = bodyReuse(reuseStudy, readerStudy);
 function checkBars(row, labels, values, unit) {
   const bars = row.split('<div class="bar ').slice(1);
-  assert.equal(bars.length, 3);
+  assert.equal(bars.length, labels.length);
+  assert.equal(values.length, labels.length);
   for (const [index, label] of labels.entries()) {
     assert.ok(bars[index].includes("<span>" + label + "</span>"));
     assert.ok(bars[index].includes("<span>" + microseconds.format(values[index]) + " " + unit + "</span>"));
@@ -761,6 +762,80 @@ for (const mutate of [
   mutate(damaged, pins);
   assert.throws(() => commandBuilds(damaged, projects, followup, pins));
 }
+// Recompute every plotted median directly from the timed rounds. The
+// two studies have different workloads, round counts and reference tools.
+import { commandInputs } from "../scripts/inputs.mjs";
+import { inputPlots } from "../site/inputs.mjs";
+const inputs = commandInputs();
+const inputCharts = inputPlots(JSON.parse(JSON.stringify(inputs)));
+assert.ok(JSON.stringify(inputs).length < 4096);
+const commandPage = readFileSync("site/index.html", "utf8");
+const pin = "fd10fa41b20c790112c8f0766184332342f66598";
+for (const [oil, study, blood, native, runs, lo, keys] of [
+  ["ojq", "ojq-order2", "bjq", "jq", 31, 9, [
+    "ids", "wide", "prices", "exponents", "scores", "paths", "hashes", "entries",
+    "stable", "large", "precision", "equality", "projection",
+  ]],
+  ["oawk", "oawk-groups", "bawk", "gawk", 51, 18, [
+    "unfiltered", "grouped", "field", "many_keys", "delimited", "nested", "wide",
+    "records", "long", "all_match", "mixed_branches", "packed",
+  ]],
+]) {
+  const file = "bench/updates/" + study + "/samples.json";
+  assert.ok(commandPage.includes("https://github.com/nearbycoder/oil/blob/" + pin + "/" + file));
+  const raw = read(file);
+  assert.equal(raw.runs, runs);
+  assert.equal(raw.warmups, 2);
+  assert.equal(raw.build.baseline ?? raw.build.revision, "c4a08aab07568a1df8e7ccb795de5694ee0448f4");
+  assert.equal(raw.build.executables[blood].sha256, matchedReport.results[oil].tools[blood].executable_sha256);
+  assert.deepEqual(Object.keys(raw.cases).sort(), [...keys].sort());
+  const rows = comparisonRows(inputCharts[oil], keys.length);
+  for (const [i, key] of keys.entries()) {
+    const trial = raw.cases[key];
+    const samples = trial.samples_ns;
+    assert.equal(samples.length, runs);
+    const excluded = key === "nested";
+    const peers = excluded ? [native] : [blood, native];
+    if (excluded) {
+      assert.match(trial.bawk_skip, /bawk: syntax error/);
+      assert.match(rows[i], /Nested arrays.*bawk rejected the syntax · no timing/);
+      assert.doesNotMatch(rows[i], /class="bar blood"/);
+    } else {
+      assert.equal(trial[blood + "_skip"], null);
+      assert.doesNotMatch(rows[i], /no timing/);
+    }
+    const tools = ["after", "before", ...peers];
+    for (const round of [...trial.warmups_ns, ...samples])
+      assert.deepEqual(Object.keys(round).sort(), [...tools].sort());
+    const medians = tools.map(tool =>
+      samples.map(r => r[tool]).sort((a, b) => a - b)[Math.floor(runs / 2)] / 1e6);
+    checkBars(rows[i], [oil, "baseline", ...peers], medians, "ms");
+    assert.deepEqual([...rows[i].matchAll(/class="bar (\w+)"/g)].map(m => m[1]),
+      excluded ? ["oil", "earlier", "native"] : ["oil", "earlier", "blood", "native"]);
+    const differences = samples.map(r => r.after - r.before).sort((a, b) => a - b);
+    const uncertain = differences[lo] <= 0 && differences[runs - 1 - lo] >= 0;
+    assert.equal(uncertain, key === "equality" || key === "packed");
+    const pct = (100 * (medians[0] / medians[1] - 1)).toFixed(1);
+    assert.ok(rows[i].includes(pct + "% vs baseline" + (uncertain ? " · uncertain" : "") + "</small>"));
+    assert.doesNotMatch(rows[i], /above|below|Tied with|gap uncertain/);
+  }
+}
+assert.match(inputCharts.ojq, /<h4>Controls<\/h4>.*Structural equality.*Packed projection/);
+assert.match(inputCharts.oawk, /<h4>Control<\/h4>.*Packed sum/);
+for (const mutate of [
+  s => s.ojq.runs--,
+  s => delete s.ojq.cases.equality,
+  s => delete s.oawk.cases.packed.median_ms.gawk,
+  s => delete s.ojq.cases.prices.median_ms.bjq,
+  s => s.oawk.cases.nested.median_ms.bawk = 1,
+  s => s.ojq.cases.stable.median_ms.after = null,
+  s => s.oawk.cases.wide.interval_95_ms.reverse(),
+]) {
+  const damaged = structuredClone(inputs);
+  mutate(damaged);
+  assert.throws(() => inputPlots(damaged));
+}
+
 const oilImages = new Map();
 for (const suite of suites) {
   const data = read(

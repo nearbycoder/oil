@@ -14,6 +14,8 @@ import {
   measurement,
 } from "../site/view.mjs";
 import { pickerTrigger } from "../site/picker.mjs";
+import { commandInputs } from "./inputs.mjs";
+import { inputPlots } from "../site/inputs.mjs";
 import { raceHTML } from "../site/race.mjs";
 import { suites } from "../site/studies.mjs";
 import { signedPlots } from "../site/signed.mjs";
@@ -40,6 +42,9 @@ import {
 const dir = resolve(process.argv[2]);
 const read = (name) => readFileSync(resolve(dir, name), "utf8");
 const version = read("version.txt").trim().slice(0, 12);
+const inputs = commandInputs();
+inputPlots(inputs); // Validate both optional charts before publishing the compact data.
+writeFileSync(resolve(dir, "command-inputs.json"), JSON.stringify(inputs));
 const files = readdirSync(dir);
 const archive = suites[0];
 assert.equal(archive.id, "pure");
@@ -226,6 +231,9 @@ for (const [from, to] of [
   ["index.html", "order.json"],
   ["index.html", "callers.json"],
   ["index.html", "series.json"],
+  ["app.mjs", "command-inputs.json"],
+  ["app.mjs", "inputs.mjs"],
+  ["inputs.mjs", "charts.mjs"],
   ["app.mjs", "replay.mjs"],
   ["replay.mjs", "race.mjs"],
   ["index.html", "app.mjs"],

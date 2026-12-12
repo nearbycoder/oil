@@ -222,6 +222,7 @@
               <button id="latest-run" aria-controls="latest-run-view" aria-pressed="true">Latest</button>
               <button id="followup-run" aria-controls="followup-run-view" aria-pressed="false">Follow-up</button>
               <button id="original-run" aria-controls="original-run-view" aria-pressed="false">First run</button>
+              <button id="inputs-run" aria-controls="inputs-run-view" aria-pressed="false">ojq &amp; oawk</button>
             </div>
           </div>
           <div id="latest-run-view">
@@ -326,6 +327,83 @@
               <a class="link" href="./updates-commands.json" download
                 >First run samples <svg><use href="#download" /></svg></a>
             </div>
+          </div>
+          <div id="inputs-run-view" hidden>
+            <div class="runs" role="group" aria-label="Command workloads">
+              <button id="ojq-inputs" aria-controls="ojq-inputs-view" aria-pressed="true">ojq ordering</button>
+              <button id="oawk-inputs" aria-controls="oawk-inputs-view" aria-pressed="false">oawk grouping</button>
+            </div>
+            <div id="ojq-inputs-view">
+              <p>
+                Updated ojq cut median time on all 11 ordering files. Its
+                median was lower than jq’s on 10 files. Only prices and
+                scientific notation put it ahead of bjq. Both peers were
+                faster on close decimals.
+              </p>
+              <div class="keys">
+                <b class="oil"><svg><use href="#drop" /></svg>ojq update</b>
+                <b class="earlier"><svg><use href="#drop" /></svg>baseline</b>
+                <b class="blood"><svg><use href="#drop" /></svg>Blood bjq 0.1.1</b>
+                <b class="native"><svg><use href="#drop" /></svg>jq 1.8.2</b>
+              </div>
+              <p class="fine">
+                Median wall time per file over 31 rounds on CPU 14. All four
+                commands read the same named tmpfs file. The two controls cover
+                equality and projection. The packed projection loop was unchanged.
+              </p>
+              <div class="jump">
+                <a class="link" href="https://github.com/nearbycoder/oil/blob/fd10fa41b20c790112c8f0766184332342f66598/bench/updates/ojq-order2/samples.json"
+                  >Raw ojq samples <svg><use href="#out" /></svg></a>
+                <a class="link" href="https://github.com/nearbycoder/oil/tree/fd10fa41b20c790112c8f0766184332342f66598/bench/updates/ojq-order2"
+                  >Files and method <svg><use href="#out" /></svg></a>
+              </div>
+              <div id="ojq-results" class="compact-charts"></div>
+            </div>
+            <div id="oawk-inputs-view" hidden>
+              <p>
+                Grouping 8,000 records without a filter took 3.33 ms after the
+                update, down from 11.15 ms. GNU awk and bawk still had lower
+                medians on all interpreter programs they ran. The packed sum
+                control uses a separate, unchanged path.
+              </p>
+              <div class="keys">
+                <b class="oil"><svg><use href="#drop" /></svg>oawk update</b>
+                <b class="earlier"><svg><use href="#drop" /></svg>baseline</b>
+                <b class="blood"><svg><use href="#drop" /></svg>Blood bawk 0.1.1</b>
+                <b class="native"><svg><use href="#drop" /></svg>GNU awk 5.4.1</b>
+              </div>
+              <p class="fine">
+                Median wall time per program over 51 rounds on CPU 13. Each
+                command read a tmpfs file through stdin. The pinned bawk build
+                rejected the nested array program before timing.
+              </p>
+              <div class="jump">
+                <a class="link" href="https://github.com/nearbycoder/oil/blob/fd10fa41b20c790112c8f0766184332342f66598/bench/updates/oawk-groups/samples.json"
+                  >Raw oawk samples <svg><use href="#out" /></svg></a>
+                <a class="link" href="https://github.com/nearbycoder/oil/tree/fd10fa41b20c790112c8f0766184332342f66598/bench/updates/oawk-groups"
+                  >Programs and method <svg><use href="#out" /></svg></a>
+              </div>
+              <div id="oawk-results" class="compact-charts"></div>
+            </div>
+            <p id="inputs-status" role="status"></p>
+            <button class="link" id="inputs-retry" hidden>Retry loading these workloads</button>
+            <p class="fine">
+              Each row has its own scale. Percentages compare median wall time
+              with the Oil baseline at c4a08aab. The two Oil builds ran back to
+              back in random order. An uncertain change means their paired 95%
+              sign-test interval includes zero. Intervals assume independent
+              rounds with a common median and have no adjustment for multiple
+              comparisons.
+            </p>
+            <p class="fine">
+              Both Linux x64 studies used the compiler seed from
+              <a class="link" href="https://github.com/nearbycoder/oil/tree/c4a08aab07568a1df8e7ccb795de5694ee0448f4/bootstrap">c4a08aab</a>.
+              Each update changed three Oil source files. The runners checked
+              the Blood binaries by hash and discarded two warmup rounds.
+              Timings include startup, output capture and exit. Every output
+              and exit status was checked. Warm caches and other work on the
+              shared host can affect these times.
+            </p>
           </div>
           <p class="fine">
             Each earlier study used 31 warm rounds per command on Linux x64.

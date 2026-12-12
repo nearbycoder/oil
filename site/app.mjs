@@ -348,7 +348,29 @@ function switchPanels(ids) {
     });
   });
 }
-switchPanels(["latest-run", "followup-run", "original-run"]);
+switchPanels(["latest-run", "followup-run", "original-run", "inputs-run"]);
+switchPanels(["ojq-inputs", "oawk-inputs"]);
+const loadInputs = onDemand(async () => {
+  const [module, data] = await Promise.all([import("./inputs.mjs"), loadData("./command-inputs.json")]);
+  return module.inputPlots(data);
+}, {
+  pending() {
+    $("inputs-retry").hidden = true;
+    $("inputs-status").textContent = "Loading command workloads…";
+  },
+  display(_, plots) {
+    $("ojq-results").innerHTML = plots.ojq;
+    $("oawk-results").innerHTML = plots.oawk;
+    $("inputs-status").textContent = "";
+  },
+  failed() {
+    $("inputs-status").textContent = "Couldn’t load the command workloads.";
+    $("inputs-retry").hidden = false;
+  },
+});
+const showInputs = () => loadInputs("workloads");
+$("inputs-run").addEventListener("click", showInputs, { once: true });
+$("inputs-retry").onclick = showInputs;
 switchPanels(["latest-peers", "latest-changes"]);
 switchPanels(["followup-changes", "followup-peers"]);
 switchPanels(["command-peers", "command-changes"]);
