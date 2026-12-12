@@ -77,14 +77,33 @@ fn output_offset() -> u64 needs { native } {
     add(scratch_size(), if uses_stdin() { 4112 } else { 0 })
 }
 
-fn zero_filled() -> u64 needs { native } {
+fn host_offset() -> u64 needs { native } {
     add(output_offset(), if cell(31) == 1 { 4096 } else { 0 })
+}
+
+// File operations share a 32768-WCHAR path, two owned stream handles
+// and (only for file_read) a private input page. The immutable string
+// arena has a separate eight-byte cursor and never aliases the workspace.
+fn uses_files() -> bool needs { native } { cell(69) != 0 || cell(70) != 0 }
+
+fn string_offset() -> u64 needs { native } {
+    let files = if uses_files() { 65552 } else { 0 };
+    add(add(host_offset(), files), if cell(69) != 0 { 4096 } else { 0 })
+}
+
+fn zero_filled() -> u64 needs { native } {
+    add(string_offset(), if cell(71) != 0 { 8388616 } else { 0 })
 }
 
 fn reader_slot() -> u64 needs { native } { if uses_args() { 6 } else { 3 } }
 
+fn file_slot() -> u64 needs { native } {
+    add(reader_slot(), if uses_stdin() || cell(69) != 0 { 2 } else { 0 })
+}
+
 fn shell_slot() -> u64 needs { native } {
-    add(reader_slot(), if uses_stdin() { 3 } else { 1 })
+    let count = if uses_files() { 4 } else { 1 };
+    add(file_slot(), add(count, cell(70)))
 }
 
 fn headers() -> unit needs { native } {
@@ -126,26 +145,36 @@ fn headers() -> unit needs { native } {
 
 // The loader resolves each import by name through matching 64-bit lookup
 // and address tables. Unwritten cells supply zero hints and terminators.
+// At most 15 thunks with both DLLs and file access. Move the lookup
+// table past the names when the address table can extend beyond +160.
+fn lookup_offset() -> u64 needs { native } { if uses_files() { 800 } else { 160 } }
+
 fn import_name(i: u64, name: bytes) -> unit needs { native } {
     let offset = add(288, mul(i, 32));
     seek(add(raw(2), add(offset, 2)));
     text(name);
     let entry = add(rva(2), offset);
     seek(add(raw(2), add(64, mul(i, 8)))); quad(entry);
-    seek(add(raw(2), add(160, mul(i, 8)))); quad(entry)
+    seek(add(raw(2), add(lookup_offset(), mul(i, 8)))); quad(entry)
 }
 
 fn imports() -> unit needs { native } {
     seek(raw(2));
-    word(add(rva(2), 160)); word(0); word(0);
+    word(add(rva(2), lookup_offset())); word(0); word(0);
     word(add(rva(2), 256)); word(add(rva(2), 64));
     seek(add(raw(2), 256)); text("KERNEL32.dll");
     import_name(0, "GetStdHandle");
     import_name(1, "WriteFile");
     import_name(2, "ExitProcess");
-    if uses_stdin() {
+    if uses_stdin() || cell(69) != 0 {
         import_name(reader_slot(), "ReadFile");
         import_name(add(reader_slot(), 1), "GetLastError")
+    };
+    if uses_files() {
+        import_name(file_slot(), "MultiByteToWideChar");
+        import_name(add(file_slot(), 1), "CreateFileW");
+        import_name(add(file_slot(), 2), "CloseHandle");
+        if cell(70) != 0 { import_name(add(file_slot(), 3), "GetFileType") }
     };
     if uses_args() {
         import_name(3, "GetCommandLineW");
@@ -154,7 +183,7 @@ fn imports() -> unit needs { native } {
         // SHELL32 follows the null thunk at the end of KERNEL32.
         let delta = mul(shell_slot(), 8);
         seek(add(raw(2), 20));
-        word(add(rva(2), add(160, delta))); word(0); word(0);
+        word(add(rva(2), add(lookup_offset(), delta))); word(0); word(0);
         word(add(rva(2), 272)); word(add(rva(2), add(64, delta)));
         seek(add(raw(2), 272)); text("SHELL32.dll");
         import_name(shell_slot(), "CommandLineToArgvW")

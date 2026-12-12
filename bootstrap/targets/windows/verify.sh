@@ -35,7 +35,7 @@ if [[ $host == x64 && -n ${QEMU_AARCH64:-} ]]; then
     done
 fi
 if [[ -n $destination ]]; then mkdir "$d/suite"; fi
-python3 verify.py "$d" "$host"
+python3 verify.py "$d" "$host" "${sources[@]}"
 if [[ -n $destination ]]; then
     mkdir "$destination"
     cp -R "$d/suite/." "$destination/"

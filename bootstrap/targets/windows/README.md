@@ -1,8 +1,11 @@
 # Windows x64 console target
 
-This standalone experiment builds a Windows x64 PE32+ console program from
-one or more Oil source files. The generator itself runs on Linux x64 or ARM64.
-The normal bootstrap compiler still accepts Linux targets only.
+This standalone generator builds Windows x64 PE32+ console programs from
+Oil source files. It can compile its own six sources. Linux x64, Linux
+ARM64 under QEMU and two successive Windows x64 builds under Wine produce
+byte-identical generators. Native Windows execution remains unverified.
+The self-build covers this target's Oil subset. The full bootstrap compiler
+in [oil.oil](../../oil.oil) still targets Linux.
 
 From the Oil repository root, use a fresh directory for the output.
 
@@ -35,6 +38,37 @@ Running `count.exe "two words" "" café` prints 2, 0 and 1 on separate
 lines. Both `check` and `build` accept either file order. The compiler
 inserts one LF between files, so a trailing line comment ends before the
 next file. All declarations share one namespace.
+
+## Rebuild the generator
+
+With the Linux generator and directory from above, copy the sources into
+the temporary directory so both hosts can use the same relative names.
+Run these commands in the same shell with Wine on PATH, keeping `d` and
+`p` from the first example.
+
+```sh
+(
+    set -e
+    set -- source.oil expressions.oil statements.oil pe.oil x64.oil main.oil
+    cd "$p"
+    cp "$@" word-count.oil words.oil "$d/"
+    cd "$d"
+    ./oil-pe build "$@" -o oil-pe.exe
+    wine oil-pe.exe check "$@"
+    wine oil-pe.exe build "$@" -o stage2.exe
+    cmp oil-pe.exe stage2.exe
+    wine stage2.exe build "$@" -o stage3.exe
+    cmp oil-pe.exe stage3.exe
+    wine stage3.exe build word-count.oil words.oil -o rebuilt-count.exe
+    cmp count.exe rebuilt-count.exe
+    wine rebuilt-count.exe "two words" "" café
+)
+```
+
+Use the same source order throughout. The PE generator reads the source
+files itself, checks the whole program and creates a new executable
+directly through Win32. The Windows stages require no Linux compiler,
+linker, C runtime or helper process.
 
 ## Supported input
 
@@ -337,10 +371,47 @@ Both require `native` and the corresponding stream effect.
 A final `process_exit` accepts a u64 expression and requires
 `native`. It terminates the process even from a nested helper and uses
 the low eight bits. Returning normally from `main` exits with zero.
+
+### Files, strings and diagnostics
+
+The [host I/O test](host-io.oil) exercises the operations used by the
+generator. Both file operations require `native` and `fs`. Pass paths in
+the host's format. Windows converts UTF-8 paths to UTF-16 in a buffer of
+32,768 code units including the terminator. Win32 path limits still apply.
+
+`file_read(path,start,capacity)` returns `ok(length)` after reading a
+complete file, one unsigned byte per cell. The range must fit in the
+workspace. An empty file fits at start 4,194,304 with zero capacity.
+A separate 4 KiB page keeps stdin and its unread bytes intact. The reader
+checks EOF even on an exact fit and closes the handle on every read path.
+Discard the destination on error because it may contain a partial read.
+
+| Error | Meaning |
+| --- | --- |
+| `err(2)` | File or path missing |
+| `err(5)` | Other open, read or close failure |
+| `err(13)` | Access denied at open |
+| `err(22)` | Invalid cell range or failed path conversion |
+| `err(27)` | File exceeds capacity |
+
+`redirect(path,mode)` returns 0 or exits with status 2. Mode 0 opens an
+existing input file and discards any buffered stdin bytes. Both mode 1
+(executable) and mode 2 (data) use `CREATE_NEW` for stdout and require a
+disk file. They refuse existing paths. Redirection persists across helper
+returns. Stream operations still require their own `stdin` or `stdout`
+effect.
+
+`bytes_from_cells(start,length)` requires `native`. It copies bytes in
+1–255 to an immutable string that lasts until process exit. Each copy
+uses length + 1 bytes of a private 8 MiB arena. An invalid range, zero
+byte, value above 255 or exhausted arena exits with status 2.
+
+`fault(message,number)` requires `native`. It writes the message, one
+space, the unsigned decimal number and LF to stderr and exits with
+status 2, including after a stdout redirect.
+
 The generator accepts line comments. It rejects unsupported syntax
-and missing effects before creating the executable. Both source
-and destination paths are Linux paths at build time. Existing output
-paths are refused.
+and missing effects before creating the executable.
 
 The `check` command also checks the complete generated layout and writes no
 executable. Source errors identify the filename, one-based line and byte
@@ -355,9 +426,10 @@ Native slice and stream operations keep
 their numeric result types.
 
 Pass source files explicitly. This target lacks `use` imports, `export`,
-deferred services (`defer`, `run`, `and_then` and `recover`), models and
-the Linux filesystem and network APIs. The only effects are `args`,
-`stdin`, `stdout` and `native`. Use `for` statements and `process_exit` in
+deferred services (`defer`, `run`, `and_then` and `recover`), models,
+network APIs and filesystem operations beyond `file_read` and `redirect`.
+The only effects are `args`, `stdin`, `stdout`, `native` and `fs`.
+Use `for` statements and `process_exit` in
 `main` or unit helpers. These two statements are unavailable in value blocks.
 
 Up to 2,048 files may contribute 262,144 source bytes in total, including
@@ -392,7 +464,9 @@ that access arguments additionally use GetCommandLineW,
 from SHELL32, [WideCharToMultiByte](https://learn.microsoft.com/en-us/windows/win32/api/stringapiset/nf-stringapiset-widechartomultibyte)
 for UTF-8 conversion and LocalFree. They reserve 128 KiB of zero-filled
 memory in the writable section for stable UTF-8 copies of all arguments.
-Command-line quoting follows Windows conventions.
+Command-line quoting follows Windows conventions. File operations add
+MultiByteToWideChar, CreateFileW and CloseHandle from KERNEL32.
+`redirect` also uses GetFileType to reject device outputs such as NUL.
 
 ### Private Oil calling convention
 
@@ -464,7 +538,11 @@ When available, `llvm-readobj` also checks the number of runtime functions
 in each image. Set `QEMU_AARCH64` to a user-mode emulator on x64 to rebuild
 both generators with both Linux seeds and compare the resulting PE bytes.
 With `wine` on PATH or `WINE` set to the executable, the verifier runs
-the images in a temporary prefix and checks output and status.
+the images in a temporary prefix and checks output and status. It compares
+two successive Windows self-builds against the Linux-generated PE, then
+uses the last Windows stage to compile and run the word counter and host
+I/O test. It checks exclusive creation, Unicode paths, missing inputs,
+later-file diagnostics and the combined source-size boundary.
 
 To prepare a self-contained suite for Windows x64, choose a new directory
 on Linux and run the following command from the repository root.
@@ -474,16 +552,17 @@ bootstrap/targets/windows/verify.sh --bundle oil-windows-tests
 ```
 
 Copy that directory to a writable location on Windows. In Command Prompt,
-run `verify.cmd`. The script checks each exit code and uses `fc.exe` to
-compare stdout with the expected bytes. It exits with status 0 on success.
-On a mismatch it exits with status 1 and leaves `actual\output.bin` for
-inspection. Remove the `actual` directory before retrying.
+run `verify.cmd`. The script rebuilds the bundled `oil-pe.exe` twice,
+compiles the word counter and checks exclusive output. It checks each exit
+code and uses `fc.exe` to compare executables and stdout against expected
+bytes. It exits with status 0 on success. On a mismatch it exits with
+status 1 and leaves the `actual` directory for inspection. Remove that
+directory before retrying.
 
 The bundle includes `records.exe`, `wide-results.exe` and `typed-results.exe`,
 their sources and their expected output in the corresponding `.bin` files.
-The 111 bundled cases cover the no-argument programs and
+The other bundled cases cover the no-argument programs and
 `quoted-args.exe "" "two words"`. The latter must preserve
 an empty first argument and a space in the second and exit with status 2.
 The Linux verifier adds Unicode and long arguments and device errors
 such as `/dev/full`. With Wine enabled it also runs the generated command file.
-Native Windows execution and a compiler hosted on Windows remain unverified.

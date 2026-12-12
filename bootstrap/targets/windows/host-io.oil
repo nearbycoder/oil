@@ -1,0 +1,70 @@
+// The verifier supplies a 4097-byte pattern file, an empty file, two
+// fresh outputs and "ABC" on stdin. All paths come from the command line.
+fn expect(got: u64, wanted: u64) -> unit needs { native } {
+    if got != wanted { let ignored = fault("unexpected value", got); }
+}
+
+fn size(r: result) -> u64 needs { native } {
+    match r {
+        ok(n) { n }
+        err(e) { let ignored = fault("unexpected error", e); 0 }
+    }
+}
+
+fn rejected(r: result, wanted: u64) -> unit needs { native } {
+    match r {
+        ok(n) { let ignored = fault("unexpected success", n); }
+        err(e) { expect(e, wanted) }
+    }
+}
+
+// Callers should see both replacements even though this helper has
+// neither stream effect and receives no stream handles in its frame.
+fn select_file(name: bytes, mode: u64) -> unit needs { fs, native } {
+    expect(redirect(name, mode), 0)
+}
+
+fn main() -> unit needs { fs, args, stdin, stdout, native } {
+    let data = arg(0);
+    let empty = arg(1);
+    let huge = 18446744073709551615;
+    expect(read_byte(), 65);
+    rejected(file_read("absent", huge, 1), 22);
+    rejected(file_read(data, 0, huge), 22);
+    rejected(file_read(data, 4194304, 1), 22);
+    rejected(file_read(empty, 4194305, 0), 22);
+    rejected(file_read(data, 4194304, 0), 27);
+    expect(size(file_read(empty, 4194304, 0)), 0);
+    rejected(file_read("absent", 0, 8), 2);
+    let left = put_cell(3, 12345);
+    let guard = put_cell(4100, 1000);
+    let right = put_cell(4101, 67890);
+    rejected(file_read(data, 4, 4096), 27);
+    expect(cell(4100), guard);
+    expect(size(file_read(data, 4, 4097)), 4097);
+    expect(cell(3), left);
+    expect(cell(4101), right);
+    for i in range(4097) { expect(cell(4 + i), i & 255) };
+    let end = put_cell(4194303, 12345);
+    expect(size(file_read(data, 4190207, 4097)), 4097);
+    expect(cell(4194303), 0);
+    let message = bytes_from_cells(69, 2);
+    let changed = put_cell(69, 90);
+    print(bytes_from_cells(69, 2));
+    print(message);
+    let restored = put_cell(69, 65);
+    expect(read_byte(), 66);
+    select_file(data, 0);
+    expect(read_byte(), 0);
+    select_file(empty, 0);
+    expect(size(read_cells(0, 1)), 0);
+    select_file(data, 0);
+    expect(size(packed_read(0, 2)), 2);
+    expect(packed_get(1), 1);
+    select_file(arg(2), 1);
+    let sent = write_cells(4, 4096);
+    let last = emit_byte(cell(4100));
+    select_file(arg(3), 2);
+    print(42);
+    let ignored = fault(message, huge);
+}

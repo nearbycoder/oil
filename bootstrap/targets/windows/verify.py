@@ -1,4 +1,5 @@
 """Check Windows images, optionally run under Wine and prepare a Windows test bundle."""
+import hashlib
 import os
 import operator
 import re
@@ -20,8 +21,10 @@ if not __debug__:
 
 
 def check_pe(blob, uses_args, uses_stdin=False, helpers=0, cells=False, output_page=False,
-             extended=False):
-    zeroed = 131072 * uses_args + 33554432 * cells + 4112 * uses_stdin + 4096 * output_page
+             extended=False, file_read=False, redirect=False, snapshots=False):
+    files = file_read or redirect
+    zeroed = (131072 * uses_args + 33554432 * cells + 4112 * uses_stdin + 4096 * output_page
+              + 65552 * files + 4096 * file_read + 8388616 * snapshots)
     def unpack(code, offset):
         return struct.unpack_from("<" + code, blob, offset)
 
@@ -82,8 +85,12 @@ def check_pe(blob, uses_args, uses_stdin=False, helpers=0, cells=False, output_p
     if uses_args:
         dlls["KERNEL32.dll"] += ["GetCommandLineW", "WideCharToMultiByte", "LocalFree"]
         dlls["SHELL32.dll"] = ["CommandLineToArgvW"]
-    if uses_stdin:
+    if uses_stdin or file_read:
         dlls["KERNEL32.dll"] += ["ReadFile", "GetLastError"]
+    if files:
+        dlls["KERNEL32.dll"] += ["MultiByteToWideChar", "CreateFileW", "CloseHandle"]
+    if redirect:
+        dlls["KERNEL32.dll"].append("GetFileType")
     assert entry(1) == (imports, (len(dlls) + 1) * 20)
     expected_iat = imports + 64
     for j, (name, symbols) in enumerate(dlls.items()):
@@ -151,12 +158,14 @@ def check_pe(blob, uses_args, uses_stdin=False, helpers=0, cells=False, output_p
     assert unpack("3I", offset) == (code, 12, 0)
 
 
-def reject_damaged(blob, uses_args, uses_stdin, helpers, cells, output_page, extended):
+def reject_damaged(blob, uses_args, uses_stdin, helpers, cells, output_page, extended,
+                   file_read=False, redirect=False, snapshots=False):
     """Exercise the independent checks on bad images without executing them."""
     def u32(pos):
         return struct.unpack_from("<I", blob, pos)[0]
 
-    profile = (uses_args, uses_stdin, helpers, cells, output_page, extended)
+    profile = (uses_args, uses_stdin, helpers, cells, output_page, extended,
+               file_read, redirect, snapshots)
     check_pe(blob, *profile)
     pe = u32(60)
     opt = pe + 24
@@ -181,7 +190,7 @@ def reject_damaged(blob, uses_args, uses_stdin, helpers, cells, output_page, ext
         "code RVA": section + 12, "raw section offset": section + 40 + 20,
         "writable code": section + 39, "prologue": text,
         "import DLL": imports + 256, "write symbol": imports + 322,
-        "import lookup": imports + 160, "import address": imports + 64,
+        "import lookup": imports + (800 if file_read or redirect else 160), "import address": imports + 64,
         "exit status mask": main_end - 10, "ExitProcess target": main_end - 5,
         "unwind address": unwind + 8, "allocation size": recipes + 6,
         "allocation high byte": recipes + 7,
@@ -193,8 +202,14 @@ def reject_damaged(blob, uses_args, uses_stdin, helpers, cells, output_page, ext
     if helpers:
         mutations["helper return"] = writer - 1
     if uses_args:
-        argv_thunk = imports + 64 + (9 if uses_stdin else 7) * 8
+        shell_slot = 7 + 2 * (uses_stdin or file_read) + 3 * (file_read or redirect) + redirect
+        argv_thunk = imports + 64 + shell_slot * 8
         mutations.update({"shell DLL": imports + 272, "argv thunk": argv_thunk})
+    if file_read or redirect:
+        for symbol in (b"MultiByteToWideChar", b"CreateFileW", b"CloseHandle"):
+            mutations[symbol.decode()] = blob.index(symbol, imports)
+    if redirect:
+        mutations["GetFileType"] = blob.index(b"GetFileType", imports)
     for label, offset in mutations.items():
         damaged = bytearray(blob)
         damaged[offset] ^= 0x80 if label == "writable code" else 1
@@ -292,6 +307,25 @@ def guards():
             a, b = (expr, "0") if then else ("0", expr)
             yield (f"fn safe(d:u64)->u64{{if {guard}{{{a}}}else{{{b}}}}} fn main()->unit{{}}",
                    0 if accepted else 2)
+
+
+def host_cases():
+    # Standalone imports and a valid one-past-end zero-length snapshot.
+    yield (b'fn main()->unit needs{fs,native,stdout}{match file_read("",4194304,1){'
+           b'ok(n){print(n)}err(e){print(e)}}}', b"22\n", 0)
+    yield (b'fn main()->unit needs{fs,native}{let x=redirect("",18446744073709551615);}',
+           b"", 2)
+    yield (b'fn main()->unit needs{native,stdout}{print(len(bytes_from_cells(4194304,0)))}',
+           b"0\n", 0)
+    for expression in (b"0,1", b"4194304,1", b"4194305,0", b"18446744073709551615,0",
+                       b"0,18446744073709551615", b"wrap_sub(put_cell(0,256),256),1"):
+        yield (b'fn main()->unit needs{native}{let x=bytes_from_cells(' + expression + b');}',
+               b"", 2)
+    # Fill the arena exactly, including two terminators, then exceed it by one.
+    yield (b'fn main()->unit needs{native,stdout}{'
+           b'for i in range(4194303){let v=put_cell(i,255);};'
+           b'for j in range(2){print(len(bytes_from_cells(0,4194303)))};'
+           b'let exhausted=bytes_from_cells(0,0);}', b"4194303\n4194303\n", 2)
 
 
 def stream_cases():
@@ -956,7 +990,128 @@ def forward_cases():
            b"fn step255()->u64{42}"), [], b"42\n", 0
 
 
-def write_bundle(folder, cases):
+def verify_rebuild(folder, runners, seed, wine, env, sources):
+    """Use relative paths on both hosts, including non-ASCII paths under Wine."""
+    work = folder / "rebuild"
+    work.mkdir()
+    words = ["word-count.oil", "words.oil"]
+    for name in [*sources, *words, "host-io.oil"]:
+        shutil.copyfile(HERE / name, work / name)
+
+    def invoke(command, status=0, data=b"", output=b""):
+        result = subprocess.run(command, cwd=work, env=env, input=data,
+                                capture_output=True, timeout=60)
+        assert (result.returncode, result.stdout) == (status, output), result
+        # Some Wine builds announce the synchronization driver on stderr.
+        if command[0] == wine:
+            return result.stderr.removeprefix(b"ntsync: up and running.\n")
+        return result.stderr
+
+    def cross_build(name, paths):
+        images = []
+        for arch, command in runners.items():
+            image = f"{name}-{arch}.exe"
+            invoke([*command, "check", *paths])
+            invoke([*command, "build", *paths, "-o", image])
+            images.append((work / image).read_bytes())
+            assert images[-1] == images[0], (name, arch)
+        (work / (name + ".exe")).write_bytes(images[0])
+        return images[0]
+
+    compiler = cross_build("oil-pe", sources)
+    count = cross_build("count", words)
+    io = cross_build("host-io", ["host-io.oil"])
+    helpers = sum(len(re.findall(rb"^fn ", (work / name).read_bytes(), re.M)) for name in sources) - 1
+    host_features = dict(uses_args=True, cells=True, output_page=True, file_read=True,
+                         redirect=True, snapshots=True)
+    damaged = reject_damaged(compiler, uses_stdin=False, helpers=helpers, extended=True, **host_features)
+    damaged += reject_damaged(io, uses_stdin=True, helpers=4, extended=False, **host_features)
+    check_pe(count, True, helpers=2)
+    print(f"Generated Windows x64 oil-pe.exe on {', '.join(runners)} "
+          f"({len(compiler)} bytes, SHA-256 {hashlib.sha256(compiler).hexdigest()})")
+
+    # Compare both runtimes on a multi-page binary transfer, including
+    # helper redirects, prefetched stdin, stable strings and fault on stderr.
+    pattern = bytes(range(256)) * 16 + b"\0"
+    data, empty = "données 🏁.bin", "empty file"
+    (work / data).write_bytes(pattern)
+    (work / empty).touch()
+
+    def host_io(command, platform):
+        binary, log = f"{platform} copy.bin", f"{platform} text.log"
+        error = invoke([*command, data, empty, binary, log], 2, b"ABC", b"ZB\nAB\n")
+        assert error == b"AB 18446744073709551615\n", error
+        assert (work / binary).read_bytes() == pattern
+        assert (work / log).read_bytes() == b"42\n"
+
+    invoke([seed, "build", "host-io.oil", "-o", "host-io"])
+    host_io(["./host-io"], "linux")
+    if not wine:
+        print("SKIP Windows self-rebuild (set WINE)")
+        return damaged
+
+    # The first Wine invocation also initializes the temporary prefix.
+    # Both rebuilds use only PE programs and the original source files.
+    invoke([wine, "oil-pe.exe", "check", *sources])
+    previous = "oil-pe.exe"
+    for image in ("second stage.exe", "third stage.exe"):
+        invoke([wine, previous, "build", *sources, "-o", image])
+        assert (work / image).read_bytes() == compiler, image
+        previous = image
+    rebuilt = [wine, previous]
+    program = "compter café.exe"
+    invoke([*rebuilt, "build", *words, "-o", program])
+    assert (work / program).read_bytes() == count
+    invoke([wine, program, "two words", "", "café"], output=b"2\n0\n1\n")
+    invoke([*rebuilt, "build", "host-io.oil", "-o", "io.exe"])
+    assert (work / "io.exe").read_bytes() == io
+    host_io([wine, "io.exe"], "windows")
+
+    # Fail a different build onto an existing file, an existing alias,
+    # a dangling link, and a device. No truncation, following or creation.
+    (work / "alias").symlink_to(program)
+    (work / "dangling").symlink_to("uncreated")
+    for target in (program, "alias", "dangling", "NUL"):
+        invoke([*rebuilt, "build", "host-io.oil", "-o", target], 2)
+        assert (work / program).read_bytes() == count and not (work / "uncreated").exists()
+    assert (work / "alias").is_symlink() and (work / "dangling").is_symlink()
+
+    # Non-UTF-8 bytes are valid in an Oil string, but Win32 path conversion
+    # must fail instead of silently opening a name with replacement characters.
+    (work / "invalid-path.oil").write_bytes(
+        b'fn main()->unit needs{native,fs,stdout}{let x=put_cell(0,255);'
+        b'let path=bytes_from_cells(0,1);match file_read(path,0,1){'
+        b'ok(n){print(n)}err(e){print(e)}};let y=redirect(path,1);print(3)}')
+    invoke([*rebuilt, "build", "invalid-path.oil", "-o", "invalid-path.exe"])
+    invoke([wine, "invalid-path.exe"], 2, output=b"22\n")
+    assert not (work / "\ufffd").exists()
+
+    # Match byte positions and stderr exactly, including later files,
+    # the separator at the source limit, and missing inputs.
+    part = "partie 🏁.oil"
+    main = "entrée.oil"
+    (work / main).write_bytes(b"fn main()->unit{} // no LF")
+    reference = next(iter(runners.values()))
+    for contents, reason in [(None, b"source read errno 2"),
+                             (b"fn f()->unit{\r\n  print(0)}", b"missing stdout effect"),
+                             (b"// \0", b"NUL in source"),
+                             (b" " * 262144, b"source read errno 27")]:
+        if contents is not None:
+            (work / part).write_bytes(contents)
+        paths = [main, part]
+        expected = invoke([*reference, "check", *paths], 2)
+        assert expected.startswith(part.encode()) and reason in expected, expected
+        assert invoke([*rebuilt, "check", *paths], 2) == expected
+        assert invoke([*rebuilt, "build", *paths, "-o", "invalid.exe"], 2) == expected
+        assert not (work / "invalid.exe").exists()
+    (work / main).write_bytes(b"fn main()->unit{}".ljust(262143))
+    (work / part).write_bytes(b"")
+    invoke([*rebuilt, "check", main, part])
+    print("Two byte-identical Windows x64 self-rebuilds, word counter and host I/O passed under Wine")
+    return damaged
+
+
+def write_bundle(folder, cases, sources):
     """Replay the portable cases with just cmd.exe and Windows file comparison."""
     commands = [
         "@echo off",
@@ -965,6 +1120,35 @@ def write_bundle(folder, cases):
         'pushd "%~dp0" || exit /b 1',
         "mkdir actual || exit /b 1",
     ]
+    for name in [*sources, "oil-pe.exe", "count.exe", "word-count.oil", "words.oil"]:
+        shutil.copyfile(folder.parent / "rebuild" / name, folder / name)
+    (folder / "count.bin").write_bytes(b"2\n0\n1\n")
+    inputs = " ".join(sources)
+    commands.extend([
+        "set test=oil-pe",
+        fr".\oil-pe.exe check {inputs}",
+        'if not "%errorlevel%"=="0" goto failed',
+        fr".\oil-pe.exe build {inputs} -o actual\stage2.exe",
+        'if not "%errorlevel%"=="0" goto failed',
+        r"fc.exe oil-pe.exe actual\stage2.exe >nul",
+        "if errorlevel 1 goto failed",
+        fr".\actual\stage2.exe build {inputs} -o actual\stage3.exe",
+        'if not "%errorlevel%"=="0" goto failed',
+        r"fc.exe oil-pe.exe actual\stage3.exe >nul",
+        "if errorlevel 1 goto failed",
+        "set test=count",
+        r".\actual\stage3.exe build word-count.oil words.oil -o actual\count.exe",
+        'if not "%errorlevel%"=="0" goto failed',
+        r".\actual\stage3.exe build records.oil -o actual\count.exe",
+        'if not "%errorlevel%"=="2" goto failed',
+        r"fc.exe count.exe actual\count.exe >nul",
+        "if errorlevel 1 goto failed",
+        r'.\actual\count.exe "two words" "" three >actual\output.bin',
+        'if not "%errorlevel%"=="0" goto failed',
+        r"fc.exe count.bin actual\output.bin >nul",
+        "if errorlevel 1 goto failed",
+        r"del actual\stage2.exe actual\stage3.exe actual\count.exe",
+    ])
     for name, image, data, output, status in cases:
         # Keep quoting deterministic across cmd.exe versions and code pages.
         # Only this fixed ASCII input is part of the command source.
@@ -988,7 +1172,7 @@ def write_bundle(folder, cases):
         f"echo Passed {len(cases)} Windows x64 cases",
         "exit /b 0",
         ":failed",
-        r"echo Failed %test%. Check the exit status and actual\output.bin.",
+        r"echo Failed %test%. Check the exit status and files in actual.",
         "popd",
         "exit /b 1",
     ])
@@ -999,7 +1183,7 @@ def write_bundle(folder, cases):
     shutil.copyfile(HERE / "args.oil", folder / "quoted-args.oil")
 
 
-def run(folder, host):
+def run(folder, host, sources):
     runners = {host: [folder / ("pe-" + host)]}
     if host == "x64" and os.getenv("QEMU_AARCH64"):
         runners["arm64"] = [os.environ["QEMU_AARCH64"], folder / "pe-arm64"]
@@ -1019,6 +1203,7 @@ def run(folder, host):
         ((HERE / "../../tests/ranges/timing.oil").read_bytes(),
          b"1000\n10\n10\n25\n3000\n10\n100\n10\n20\n30\n", 0),
         *slice_cases(),
+        *host_cases(),
         *wide_result_cases(),
         *typed_result_cases(),
         *record_cases(),
@@ -1184,6 +1369,25 @@ def run(folder, host):
          ["item"] * 257, b"", 1),
     ]
     bad = [
+        b'fn main()->unit needs{fs,fs}{}',
+        b'fn main()->unit needs{native}{let x=file_read("x",0,1);}',
+        b'fn main()->unit needs{fs}{let x=file_read("x",0,1);}',
+        b'fn main()->unit needs{fs,native}{let x=file_read(1,0,1);}',
+        b'fn main()->unit needs{fs,native}{let x=file_read("x",true,1);}',
+        b'fn main()->unit needs{fs,native}{let x=file_read("x",0,false);}',
+        b'fn main()->unit needs{fs,native}{let x=file_read("x",0);}',
+        b'fn main()->unit needs{fs,native}{let x:u64=file_read("x",0,1);}',
+        b'fn main()->unit needs{native}{let x=redirect("x",1);}',
+        b'fn main()->unit needs{fs}{let x=redirect("x",1);}',
+        b'fn main()->unit needs{native,fs}{let x=redirect("x",true);}',
+        b'fn main()->unit needs{native,fs}{let x=redirect("x",1);print(0)}',
+        b'fn f()->unit needs{native,fs}{}fn main()->unit needs{native}{f()}',
+        b'fn main()->unit{let x=bytes_from_cells(0,0);}',
+        b'fn main()->unit needs{native}{let x=bytes_from_cells(0,"");}',
+        b'fn main()->unit needs{native}{let x=bytes_from_cells("x",0);}',
+        b'fn main()->unit{let x=fault("x",1);}',
+        b'fn main()->unit needs{native}{let x=fault(0,1);}',
+        b'fn main()->unit needs{native}{let x=fault("x",1,2);}',
         b'fn main()->unit needs{native}{let x=packed_read(0,1);}',
         b'fn main()->unit needs{stdin}{let x=read_cells(0,1);}',
         b'fn main()->unit needs{stdout}{let x=packed_write(0,1);}',
@@ -1449,6 +1653,7 @@ def run(folder, host):
         return messages[0]
 
     seed = HERE.parents[1] / "seeds" / ("oil-linux-" + host)
+    damaged_host = verify_rebuild(folder, runners, seed, wine, env, sources)
     rejected_ranges = check_ranges()
     source.write_bytes(nested_arguments(9))
     assert b"argument temporary limit" in reject_sources([source])
@@ -1500,12 +1705,14 @@ def run(folder, host):
             images.append(artifact.read_bytes())
             uses_args = b"arg(" in program or b"argc(" in program
             reads = re.search(rb"(?:read_byte|read_cells|packed_read)\(", program)
-            storage = re.search(rb"(?:cell|packed_(?!slice)\w+|slice_get|slice_put|\w+_cells)\(", program)
+            storage = re.search(rb"(?:cell|packed_(?!slice)\w+|slice_get|slice_put|\w+_cells|file_read)\(",
+                                program)
             parameters = re.findall(rb"\bfn\s+\w+\s*\(([^()]*)\)", program)
             extended = bool(re.search(rb"\brecord\s+\w+\s*\(", program)) or any(
                 params.count(b":") > 3 for params in parameters)
             profile = (uses_args, bool(reads), program.count(b"fn ") - 1,
-                       bool(storage), b"write_cells(" in program, extended)
+                       bool(storage), b"write_cells(" in program, extended, b"file_read(" in program,
+                       b"redirect(" in program, b"bytes_from_cells(" in program)
             check_pe(images[-1], *profile)
             if profile not in damaged:
                 damaged[profile] = reject_damaged(images[-1], *profile)
@@ -1578,7 +1785,7 @@ def run(folder, host):
         assert b"in file.oil: source read errno 2" in check_source(command, 2)
     if suite.is_dir():
         assert {case[0] for case in cases} >= {"wide-results", "typed-results", "records", "quoted-args"}
-        write_bundle(suite, cases)
+        write_bundle(suite, cases, sources)
         if wine:
             replay = subprocess.run([wine, "cmd", "/d", "/c", "verify.cmd"], cwd=suite,
                                     env=env, capture_output=True, timeout=120)
@@ -1592,9 +1799,9 @@ def run(folder, host):
     print(f"Checked {len(list(guards()))} guard variants, {rejected_ranges} range rejections, "
           f"{rejected_records} record rejections and {rejected_pairs} typed result rejections "
           "against the Linux compiler")
-    print(f"Rejected {sum(damaged.values())} damaged PE images without execution")
+    print(f"Rejected {damaged_host + sum(damaged.values())} damaged PE images without execution")
     print("Windows x64 execution passed under Wine" if wine else "SKIP Wine execution (set WINE)")
 
 
 if __name__ == "__main__":
-    run(Path(sys.argv[1]), sys.argv[2])
+    run(Path(sys.argv[1]).resolve(), sys.argv[2], sys.argv[3:])

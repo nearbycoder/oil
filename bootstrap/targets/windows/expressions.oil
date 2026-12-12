@@ -247,7 +247,15 @@ fn stream_operation() -> u64 needs { native } {
 
 fn workspace_operation() -> u64 needs { native } {
     if eat("cell") { 44 } else {
-        if eat("put_cell") { 45 } else { stream_operation() }
+        if eat("put_cell") { 45 } else {
+            if eat("bytes_from_cells") { 92 } else {
+                if eat("fault") { 93 } else {
+                    if eat("file_read") { 94 } else {
+                        if eat("redirect") { 95 } else { stream_operation() }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -404,9 +412,14 @@ fn operand() -> unit needs { native } {
 fn packed_argument(op: u64) -> bool needs { native } {
     let first = field(2) == 0;
     let view = op >= 83 && op <= 87 && first;
-    require(cell(20) == (if view { 6 } else { 1 }), "packed argument type mismatch");
+    if op >= 92 {
+        let expected = if first && op != 92 { 3 } else { 1 };
+        require(cell(20) == expected, if expected == 3 { "expected bytes" } else { "expected u64" })
+    } else {
+        require(cell(20) == (if view { 6 } else { 1 }), "packed argument type mismatch")
+    };
     let unary = op < 72 || op == 84 || op == 85;
-    let ternary = (op >= 74 && op <= 81) || op == 83 || op == 87;
+    let ternary = (op >= 74 && op <= 81) || op == 83 || op == 87 || op == 94;
     if !unary && first {
         need(",");
         left_operand();
@@ -549,6 +562,19 @@ fn finish_packed(op: u64) -> unit needs { native } {
     }
 }
 
+// Cells 69..71 request only the file, redirection and string storage
+// actually used by the program. A diagnostic needs no extra imports.
+fn finish_host(op: u64) -> unit needs { native } {
+    require((cell(2) & 2) != 0, "missing native effect");
+    if op >= 94 { require((cell(2) & 16) != 0, "missing fs effect") };
+    if op == 92 || op == 94 { set(30, 1) };
+    if op == 92 { set(71, 1); set(20, 3) };
+    if op == 94 { set(69, 1); set(20, 5) };
+    if op == 95 { set(70, 1) };
+    enqueue(op, temporary(), 0);
+    unknown()
+}
+
 fn finish_regular() -> unit needs { native } {
     let op = field(0);
     if !more_arguments(op) {
@@ -582,7 +608,8 @@ fn finish_regular() -> unit needs { native } {
             if op == 67 { enqueue(1, 0, 1) };
             set(20, 4)
         };
-        if op >= 70 { finish_packed(op) };
+        if op >= 70 && op <= 91 { finish_packed(op) };
+        if op >= 92 { finish_host(op) };
         if op == 39 {
             require(cell(20) == 1, "emit_byte requires u64");
             enqueue(39, 0, 0);
