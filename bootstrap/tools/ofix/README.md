@@ -1,0 +1,99 @@
+# Verified call repairs
+
+`ofix` checks an ordered list of files, asks [orepair](../orepair/) for
+one guarded unquote at a time and rechecks the whole program after every
+edit. It returns a JSON patch against the **original** bytes. All edits
+happen in a private temporary directory. The driver never builds or runs
+your program, runs tests from it, or writes a patch into your checkout.
+
+## Try it
+
+Run from the repository root on Linux x64, Linux ARM64 or Apple silicon.
+The Bash driver builds the two Oil helpers with the checked-in host seed.
+It needs an executable temporary directory and ordinary local file utilities.
+
+```sh
+work=$(mktemp -d)
+printf '%s\n' 'fn limit(n:u64,flag:bool)->u64{if flag {n} else {0}}' > "$work/lib.oil"
+printf '%s\n' 'fn main()->unit needs {stdout}{print(wrap_add(limit("42","true"),"1"))}' > "$work/app.oil"
+bootstrap/tools/ofix/ofix --max-edits 3 "$work/lib.oil" "$work/app.oil"
+```
+
+The checker finds `"true"` first. Three edits and four checks produce a
+clean candidate with `wrap_add(limit(42,true),1)`. Only `app.oil` appears
+in `dirtySources`. Try a budget of one to see the remaining diagnostic.
+
+```text
+ofix [--max-edits N] [--snapshot SHA256] [--] FILE...
+```
+
+The budget defaults to 8 and accepts 0 through 64. Zero checks the input
+and classifies the first error without applying any edit. A check after
+the last allowed edit can still report success or an unsupported error.
+Use `--` before a leading dash in a filename. There is no stdin source,
+external report option, manifest lookup or in-place mode.
+
+## Reading the result
+
+The command prints one `oil.fix.v1` object. Only a successful final
+`oil check --json --detail` sets `ok` to true.
+
+| Status | Exit | Meaning |
+|---|---|---|
+| `clean` | 0 | Original input passed |
+| `repaired` | 0 | The replayed candidate passed |
+| `budget` | 1 | A further safe edit was available at the limit |
+| `unsupported` | 1 | No safe rule for the first remaining error |
+| `rejected` | 2 | Input, snapshot, tool or verification failure. See `stage` and `reason`. No patch is returned. |
+
+* `snapshot` and `candidateSnapshot` are SHA-256 digests of the ordered
+  `path NUL contents NUL` pairs, using each argument exactly as supplied.
+  They match `orepair snapshot` on those names and bytes. Pass the original
+  lowercase digest with `--snapshot` to reject stale or reordered inputs.
+* `patch` is an array of non-overlapping edits in input order and descending
+  offset within each file. `byte` and exclusive `endByte` are zero-based
+  original file byte offsets. `step` is the one-based discovery order.
+  Each edit includes `file`, `rule`, `expected` and `replacement`.
+* `dirtySources` lists only changed files, once each in input order.
+  Each row has `file`, original `sha256` and `candidateSha256`.
+* `checks` counts the initial check and each recheck. `remaining` is the
+  final [oil.check.v1 report](../../tests/call-diagnostics/), including
+  declaration locations when available. Its coordinates address the
+  **candidate**. The checker stops at the first error. Exit 1 preserves a
+  verified partial patch even though the candidate still fails.
+
+Before accepting a patch, verify the original snapshot and file hashes.
+Work on fresh copies. Apply the edits in array order, requiring an exact
+byte match for each UTF-8 `expected` string. Check the candidate digests,
+then review, check and test the result. Passing a type check does not
+establish intended behavior.
+
+## Bounds and safeguards
+
+* Supply all files explicitly, including every transitive `use` dependency.
+  Use exactly the same directory spelling for siblings. The driver groups
+  copies by that prefix, preserving basenames in otherwise empty directories.
+  An unlisted import cannot pull in a file from the original directory.
+  Duplicate files (including hard links), final symlinks, non-regular files,
+  malformed UTF-8 paths and NUL in source are rejected.
+* Each pass takes a new ordered snapshot before checking. The guarded splice
+  verifies that snapshot, the file digest, the exact span, the literal and
+  both strings from the proposal. Only canonical decimal `u64` and exact
+  `"true"` or `"false"` for `bool` qualify under the
+  [orepair rules](../orepair/#supported-repairs-and-limits). Missing, excess
+  or ambiguous arguments and expressions with side effects stay intact.
+* Before publishing, the Oil helper rereads the originals, checks freshness,
+  maps each edit back through earlier deletions and independently replays
+  all quote removals. It compares lengths and SHA-256 against **every**
+  checked copy, including unchanged files. Use stable inputs and trusted
+  directories and tools. There is no filesystem lock or OS sandbox.
+* At most 2,048 files, 4,095 bytes per path and 3 MiB per framed snapshot,
+  including the private paths. The host argument limit and the checker and
+  orepair limits also apply. The budget bounds edit count, not elapsed time.
+  Syntax support follows the checked-in host seed.
+
+Run [verify.sh](verify.sh) with Python 3. The suite replays returned patches
+and compares fresh checker output, tests stale and malformed inputs and
+verifies that application side effects never run. Set `QEMU_AARCH64` or
+`QEMU_X86_64` on Linux to exercise the helper protocol with the other
+architecture's seed as well.

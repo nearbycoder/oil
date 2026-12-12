@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# Bash supplies private directories, process invocation and replacement of
+# a single private file. Oil owns snapshots, proposals, splices and replay.
+set -euo pipefail
+export LC_ALL=C
+unset CDPATH
+umask 077
+exec </dev/null
+
+tmp=
+stage=usage
+cleanup() { if [[ -n $tmp ]]; then rm -rf -- "$tmp"; fi; }
+trap cleanup EXIT
+fail() {
+    trap - ERR
+    local reason=$1 pattern='"reason":"([a-z_]+)","edits":\[\]\}$'
+    # Only accept a fixed-format reason code from a failed Oil helper.
+    if [[ -n ${2:-} && -s $2 && $(<"$2") =~ $pattern ]]; then reason=${BASH_REMATCH[1]}; fi
+    printf '{"schema":"oil.fix.v1","ok":false,"status":"rejected","stage":"%s","reason":"%s","dirtySources":[],"patch":[]}\n' "$stage" "$reason"
+    exit 2
+}
+trap 'fail driver_failure' ERR
+if [[ $# == 1 && $1 == --help ]]; then
+    echo 'Usage: ofix [--max-edits 0..64] [--snapshot SHA256] [--] FILE...'
+    exit 0
+fi
+budget=
+expected=
+while (( $# )); do
+    case $1 in
+        --max-edits)
+            [[ -z $budget && ${2:-} =~ ^(0|[1-9][0-9]?)$ && $2 -le 64 ]] || fail invalid_budget
+            budget=$2; shift 2 ;;
+        --snapshot)
+            [[ -z $expected && ${2:-} =~ ^[0-9a-f]{64}$ ]] || fail invalid_snapshot
+            expected=$2; shift 2 ;;
+        --) shift; break ;;
+        -*) fail usage ;;
+        *) break ;;
+    esac
+done
+(( $# > 0 && $# <= 2048 )) || fail usage
+budget=${budget:-8}
+
+stage=bootstrap
+case "$(uname -sm)" in
+    'Linux x86_64') host=linux-x64 ;;
+    'Linux aarch64') host=linux-arm64 ;;
+    'Darwin arm64') host=macos-arm64 ;;
+    *) fail unsupported_host ;;
+esac
+tools=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
+scratch=${TMPDIR:-/tmp}
+if [[ $scratch != /* ]]; then scratch=$PWD/$scratch; fi
+tmp=$(mktemp -d "$scratch/ofix.XXXXXXXX")
+cp "$tools/../seeds/oil-$host" "$tmp/seed"
+"$tools/orepair/build.sh" "$tmp/orepair" >&2
+"$tools/ofix/build.sh" "$tmp/guard" >&2
+
+# Preserve exact sibling relationships without putting any caller-supplied
+# directory in the tree. The compiler can resolve use NAME; only to a
+# listed sibling. Reports and helper binaries live outside these directories.
+stage=capture
+groups=()
+copies=()
+n=0
+for file in "$@"; do
+    leaf=${file##*/}
+    [[ -n $leaf && $leaf != . && $leaf != .. ]] || fail invalid_path
+    prefix=${file%"$leaf"}
+    group=0
+    while (( group < n )) && [[ ${groups[group]} != "$prefix" ]]; do group=$((group + 1)); done
+    if (( group == n )); then
+        groups[n]=$prefix
+        mkdir "$tmp/$n"
+        n=$((n + 1))
+    fi
+    copies+=("$tmp/$group/$leaf")
+done
+"$tmp/guard" capture "${copies[@]}" "$@" >"$tmp/id" || fail capture_failed "$tmp/id"
+snapshot=$(<"$tmp/id")
+[[ -z $expected || $snapshot == "$expected" ]] || fail stale_snapshot
+
+# Keep argv for the caller's paths unchanged. The checker and orepair
+# see only the copies. Each proposal consumes exactly this pass's report.
+count=0
+journal=()
+while :; do
+    stage=snapshot
+    "$tmp/orepair" snapshot "${copies[@]}" >"$tmp/id" || fail snapshot_failed "$tmp/id"
+    id=$(<"$tmp/id")
+    stage=check
+    result=0
+    "$tmp/seed" check --json --detail "${copies[@]}" >"$tmp/check" || result=$?
+    [[ $result == 0 || $result == 2 ]] || fail check_failed
+    stage=propose
+    "$tmp/orepair" propose "$id" "${copies[@]}" <"$tmp/check" >"$tmp/proposal" ||
+        fail proposal_failed "$tmp/proposal"
+    stage=apply
+    action=apply
+    if (( count == budget )); then action=stop; fi
+    (cd -P -- "$tmp" && ./guard step "$id" "$action" "${copies[@]}") <"$tmp/proposal" >"$tmp/index" ||
+        fail apply_failed "$tmp/index"
+    index=$(<"$tmp/index")
+    if [[ $index == done ]]; then break; fi
+    [[ $index =~ ^[0-9]+$ && $index -lt $# && $count -lt $budget && $result == 2 ]] || fail invalid_step
+    mv "$tmp/next" "${copies[index]}"
+    mv "$tmp/proposal" "$tmp/edit$count"
+    journal+=("$tmp/edit$count")
+    count=$((count + 1))
+done
+
+stage=verify
+# Bash 3.2 treats an empty array as unset under nounset.
+"$tmp/guard" report "$snapshot" "$budget" "$count" "$tmp/proposal" "$tmp/check" \
+    ${journal[@]+"${journal[@]}"} "${copies[@]}" "$@" >"$tmp/report" || fail verification_failed "$tmp/report"
+cat "$tmp/report"
+if (( result != 0 )); then exit 1; fi

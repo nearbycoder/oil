@@ -1,0 +1,239 @@
+// State shared across report phases: cells 16/17 are the argv base of the
+// copies and the edit count. Cells 20..23 hold the next patch index, frame
+// cursor, dirty count and JSON cursor. The journal occupies 32000..32255,
+// followed by emitted flags at 33000..33063.
+// Keep JSON scratch separate from orepair's document and field decoder.
+// Quoting also validates UTF-8. The largest input is a 4096-byte path.
+fn quoted(text: bytes) -> u64 needs { native, stdout } {
+    if len(text) > 4096 { reject("invalid_path") };
+    for i in range(len(text)) { json_set(wrap_add(300000, i), byte_or(text, i, 0)) };
+    match json_quote(300000, len(text), 310000, 24578) {
+        ok(n) { n }
+        err(code) { reject("invalid_path"); 0 }
+    }
+}
+
+fn send(at: u64, n: u64) -> unit needs { native, stdout } {
+    if require_value(packed_write(at, n)) != n { process_exit(2) }
+}
+
+fn quote(text: bytes) -> unit needs { native, stdout } { send(310000, quoted(text)) }
+
+fn read_document(name: bytes) -> unit needs { native, fs, stdin, stdout } {
+    let opened = require_value(redirect_input(name));
+    set(4, 0);
+    set(5, 0);
+    read_report()
+}
+
+fn integer(text: bytes) -> u64 needs { native, stdout } {
+    let value = require_value(parse_decimal_u64(text));
+    if value > 64 { reject("usage") };
+    value
+}
+
+// Journal rows hold file index, byte in the intermediate file, byte in
+// the original, and exclusive original end. Undo earlier deletions in
+// reverse time order. The checker often finds a later argument first.
+fn entry(i: u64) -> u64 { wrap_add(32000, wrap_mul(i, 4)) }
+fn original_start(i: u64) -> u64 needs { native } { cell(wrap_add(entry(i), 2)) }
+fn original_end(i: u64) -> u64 needs { native } { cell(wrap_add(entry(i), 3)) }
+
+fn remember(i: u64) -> unit needs { native, stdout, args } {
+    if !equal(proposal_status(), "proposed") { reject("invalid_journal") };
+    let span = proposed_span(cell(16));
+    let start = fold j in range(i) with offset = span.start {
+        let prior = entry(wrap_sub(i, wrap_add(j, 1)));
+        if cell(prior) == span.file && cell(wrap_add(prior, 1)) <= offset {
+            wrap_add(offset, 2)
+        } else { offset }
+    };
+    let end = wrap_add(start, wrap_sub(span.end, span.start));
+    if end > length(span.file) { reject("invalid_journal") };
+    for j in range(i) {
+        if cell(entry(j)) == span.file && original_start(j) < end && start < original_end(j) {
+            reject("overlapping_edits")
+        }
+    };
+    let value = literal(Span(span.file, start, end));
+    set(entry(i), span.file);
+    set(wrap_add(entry(i), 1), span.start);
+    set(wrap_add(entry(i), 2), start);
+    set(wrap_add(entry(i), 3), end)
+}
+
+// Emit in file order, highest offset first in each file. Keep the pass
+// number so callers can also reconstruct the diagnostic order.
+fn patch() -> unit needs { native, args, stdout } {
+    write(",\"patch\":[");
+    for i in range(cell(17)) {
+        set(20, cell(17));
+        for j in range(cell(17)) {
+            let best = cell(20);
+            if cell(wrap_add(33000, j)) == 0 && (best == cell(17) ||
+                cell(entry(j)) < cell(entry(best)) || (cell(entry(j)) == cell(entry(best)) &&
+                original_start(j) > original_start(best))) { set(20, j) }
+        };
+        let index = cell(20);
+        set(wrap_add(33000, index), 1);
+        let file = cell(entry(index));
+        let start = original_start(index);
+        let end = original_end(index);
+        let value = bytes_from_cells(wrap_add(base(file), wrap_add(start, 1)), wrap_sub(wrap_sub(end, start), 2));
+        if i != 0 { write(",") };
+        write("{\"step\":");
+        write(wrap_add(index, 1));
+        write(",\"file\":");
+        quote(path(file));
+        write(",\"byte\":");
+        write(start);
+        write(",\"endByte\":");
+        write(end);
+        write(",\"rule\":\"unquote.");
+        write(if ascii_is_digit(byte_or(value, 0, 0)) { "u64" } else { "bool" });
+        write("\",\"expected\":\"\\\"");
+        write(value);
+        write("\\\"\",\"replacement\":\"");
+        write(value);
+        write("\"}")
+    };
+    write("]")
+}
+
+// NUL cannot occur in a source. Mark the two deleted quotes of each
+// original range, then squeeze once, independently of step's splice.
+fn replay(i: u64) -> u64 needs { native } {
+    let at = base(i);
+    for j in range(cell(17)) {
+        if cell(entry(j)) == i {
+            set(wrap_add(at, original_start(j)), 0);
+            set(wrap_add(at, wrap_sub(original_end(j), 1)), 0)
+        }
+    };
+    fold j in range(length(i)) with n = 0 {
+        let c = cell(wrap_add(at, j));
+        if c == 0 { n } else { set(wrap_add(at, n), c); wrap_add(n, 1) }
+    }
+}
+
+// Check every file against the actual final tree, including untouched
+// inputs. Compact path NUL contents NUL in place for the logical digest.
+fn candidates() -> unit needs { native, args, fs, stdout } {
+    write(",\"dirtySources\":[");
+    set(21, 65536);
+    for i in range(cell(1)) {
+        let at = base(i);
+        let before = digest(at, length(i));
+        let n = replay(i);
+        let after = digest(at, n);
+        let copy = arg(wrap_add(cell(16), i));
+        match file_read(copy, at, n) {
+            err(code) { reject("candidate_mismatch") }
+            ok(size) { if size != n || !equal(after, digest(at, n)) { reject("candidate_mismatch") } }
+        };
+        if n != length(i) {
+            if cell(22) != 0 { write(",") };
+            inc(22);
+            write("{\"file\":");
+            quote(path(i));
+            write(",\"sha256\":\"");
+            write(before);
+            write("\",\"candidateSha256\":\"");
+            write(after);
+            write("\"}")
+        };
+        let start = wrap_sub(at, wrap_add(len(path(i)), 1));
+        let size = wrap_add(wrap_sub(at, start), n);
+        for j in range(size) { set(wrap_add(cell(21), j), cell(wrap_add(start, j))) };
+        set(21, wrap_add(cell(21), size));
+        set(cell(21), 0);
+        inc(21)
+    };
+    write("],\"candidateSnapshot\":\"");
+    write(digest(65536, wrap_sub(cell(21), 65536)));
+    write("\"")
+}
+
+// Preserve the checker's diagnostic verbatim except for the two possible
+// file tokens. Neither a path's contents nor a compiler message is searched.
+fn remap(id: u64) -> unit needs { native, args, stdout } {
+    let file = member(id, "file");
+    let i = file_index(field(id, "file"), cell(16));
+    let begin = require_value(json_start(8192, file));
+    if begin < cell(23) { reject("invalid_report") };
+    send(cell(23), wrap_sub(begin, cell(23)));
+    quote(path(i));
+    set(23, wrap_add(begin, require_value(json_length(8192, file))))
+}
+
+fn remaining(okay: bool) -> unit needs { native, args, stdout } {
+    if !equal(field(1, "schema"), "oil.check.v1") || require_value(json_bool(8192, member(1, "ok"))) !=
+        (if okay { 1 } else { 0 }) { reject("invalid_report") };
+    let diagnostics = member(1, "diagnostics");
+    let n = require_value(json_children(8192, diagnostics));
+    if json_kind(8192, diagnostics) != 6 || n != (if okay { 0 } else { 1 }) { reject("invalid_report") };
+    set(23, require_value(json_start(8192, 1)));
+    let end = wrap_add(cell(23), require_value(json_length(8192, 1)));
+    if okay {
+        let size = wrap_sub(wrap_sub(cell(3), 1), wrap_mul(cell(17), 2));
+        if number(1, "sourceBytes") != size { reject("unexpected_input") }
+    } else {
+        let issue = require_value(json_first(8192, diagnostics));
+        if equal(field(issue, "code"), "io") { reject("unlisted_import") };
+        remap(issue);
+        if present(issue, "declaration") { remap(member(issue, "declaration")) }
+    };
+    send(cell(23), wrap_sub(end, cell(23)))
+}
+
+// report SNAPSHOT LIMIT COUNT LAST_PROPOSAL CHECK JOURNAL... COPIES... ORIGINALS...
+// The driver buffers this entire response until the final comparison succeeds.
+fn report() -> unit needs { native, args, fs, stdin, stdout } {
+    let budget = integer(arg(2));
+    let count = integer(arg(3));
+    let first = wrap_add(6, count);
+    if count > budget || argc() <= first || wrap_sub(argc(), first) % 2 != 0 { reject("usage") };
+    set(16, first);
+    set(17, count);
+    let snapshot = originals(wrap_add(first, wrap_sub(argc(), first) / 2));
+    if !equal(snapshot, arg(1)) { reject("stale_snapshot") };
+    for i in range(count) {
+        read_document(arg(wrap_add(6, i)));
+        remember(i)
+    };
+    read_document(arg(4));
+    let status = proposal_status();
+    let okay = equal(status, "clean");
+    let exhausted = equal(status, "proposed");
+    if exhausted && count != budget { reject("invalid_journal") };
+    let reason = if exhausted { "edit_limit" } else { field(1, "reason") };
+    read_document(arg(5));
+    write("{\"schema\":\"oil.fix.v1\",\"ok\":");
+    write(if okay { "true" } else { "false" });
+    write(",\"status\":\"");
+    write(if okay { if count == 0 { "clean" } else { "repaired" } } else {
+        if exhausted { "budget" } else { "unsupported" }
+    });
+    write("\",\"reason\":");
+    quote(reason);
+    write(",\"snapshot\":\"");
+    write(snapshot);
+    write("\",\"maxEdits\":");
+    write(budget);
+    write(",\"checks\":");
+    write(wrap_add(count, 1));
+    write(",\"remaining\":");
+    remaining(okay);
+    patch();
+    candidates();
+    print("}")
+}
+
+fn main() -> unit needs { native, args, fs, stdin, stdout } {
+    if equal(arg(0), "capture") { capture() } else {
+        if equal(arg(0), "step") { step() } else {
+            if !equal(arg(0), "report") { reject("usage") };
+            report()
+        }
+    }
+}
