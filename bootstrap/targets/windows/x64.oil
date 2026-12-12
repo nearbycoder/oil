@@ -241,6 +241,21 @@ fn byte_lookup(slot: u64) -> unit needs { native } {
     resolve(missing)
 }
 
+fn call_helper(d: u64, slot: u64) -> unit needs { native } {
+    // The last argument is in RAX. Earlier operands have independent
+    // scratch slots so nested calls cannot disturb their callers.
+    if arity(d) == 1 { code("4889c1") };
+    if arity(d) == 2 { code("4889c2") };
+    if arity(d) == 3 {
+        code("4989c0488b9424"); word(add(120, mul(add(slot, 64), 8)))
+    };
+    if arity(d) >= 2 {
+        code("488b8c24"); word(add(120, mul(slot, 8)))
+    };
+    emit(232);
+    relative(address(d))
+}
+
 fn lower(i: u64) -> unit needs { native } {
     let d = descriptor(i);
     let op = cell(d);
@@ -277,7 +292,26 @@ fn lower(i: u64) -> unit needs { native } {
     if op == 40 { input_byte() };
     if op == 41 { length() };
     if op == 42 { string_equal(value) };
-    if op == 43 { byte_lookup(value) }
+    if op == 43 { byte_lookup(value) };
+    if op == 50 { call_helper(cell(add(d, 2)), value) };
+    if op == 51 { code("4881c478060000c3") }
+}
+
+fn lower_range(start: u64, end: u64) -> unit needs { native } {
+    for i in range(sub(end, start)) {
+        let n = add(start, i);
+        set(add(400000, n), pc());
+        lower(n)
+    }
+}
+
+fn emit_helper(d: u64) -> unit needs { native } {
+    set(add(d, 7), pc());
+    code("4881ec78060000");
+    if arity(d) >= 1 { code("48894c2478") };
+    if arity(d) >= 2 { code("4889942480000000") };
+    if arity(d) >= 3 { code("4c89842488000000") };
+    lower_range(cell(add(d, 5)), cell(add(d, 6)))
 }
 
 fn program() -> unit needs { native } {
@@ -291,10 +325,7 @@ fn program() -> unit needs { native } {
         code("4889442470")
     };
     if uses_args() { arguments() };
-    for i in range(cell(3)) {
-        set(add(400000, i), pc());
-        lower(i)
-    };
+    lower_range(cell(28), cell(3));
     set(add(400000, cell(3)), pc());
     code("31c0");
     set(17, pc());
@@ -303,6 +334,7 @@ fn program() -> unit needs { native } {
         code("488b442470")
     };
     code("0fb6c8"); win_call(2); emit(204);
+    for i in range(cell(27)) { emit_helper(helper(i)) };
     writer()
 }
 
@@ -320,7 +352,8 @@ fn compile() -> unit needs { native } {
     } else {
         layout(2, 512, 512)
     };
-    layout(3, 40, 40);
+    let pdata = add(runtime_bytes(), 16);
+    layout(3, pdata, pdata);
     layout(4, 12, 12);
     set(12, add(raw(4), span(4)));
     require(cell(12) <= 3394304, "PE image too large");

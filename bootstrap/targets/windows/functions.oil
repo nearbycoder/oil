@@ -1,0 +1,16 @@
+fn scaled(x: u64, factor: u64, offset: u64) -> u64 {
+    let product = wrap_mul(x, factor);
+    wrap_add(product, offset)
+}
+
+fn match_key(key: bytes) -> bool {
+    equal(key, "--count") || equal(key, "-c")
+}
+
+fn main() -> unit needs { args, stdout } {
+    if match_key(arg(0)) {
+        print(scaled(argc(), 2, 1))
+    } else {
+        print("expected --count or -c")
+    }
+}

@@ -141,6 +141,37 @@ fn named_operation() -> u64 needs { native } {
     }
 }
 
+fn helper_call(d: u64, slot: u64) -> unit needs { native } {
+    enqueue(50, slot, d);
+    set(20, return_type(d));
+    unknown()
+}
+
+// Look ahead without consuming a local that happens to share a helper
+// name. A zero-argument call has no argument expression frame.
+fn user_operand() -> bool needs { native } {
+    skip();
+    if cell(27) == 0 || !name_char(peek(0)) || decimal(peek(0)) {
+        false
+    } else {
+        let name = identifier();
+        let d = find_helper(name);
+        if d != 0 && eat("(") {
+            if arity(d) == 0 {
+                need(")");
+                helper_call(d, 0)
+            } else {
+                push(50, 0);
+                save(7, d); save(8, 0)
+            };
+            true
+        } else {
+            set(0, name);
+            false
+        }
+    }
+}
+
 fn primary() -> unit needs { native } {
     if eat("(") { push(1, 0) } else {
         if eat("arg") { args_begin(); push(7, 0) } else {
@@ -149,7 +180,7 @@ fn primary() -> unit needs { native } {
                 need("(");
                 push(op, 0)
             } else {
-                set(20, leaf())
+                if !user_operand() { set(20, leaf()) }
             }
         }
     }
@@ -178,7 +209,7 @@ fn operand() -> unit needs { native } {
     }
 }
 
-fn more_arguments(op: u64) -> bool needs { native } {
+fn builtin_argument(op: u64) -> bool needs { native } {
     if field(1) == 0 && field(2) == 0 && ((op >= 20 && op <= 29) || op == 42 || op == 43) {
         need(",");
         left_operand();
@@ -197,6 +228,25 @@ fn more_arguments(op: u64) -> bool needs { native } {
     }
 }
 
+fn more_arguments(op: u64) -> bool needs { native } {
+    if op == 50 {
+        let d = field(7);
+        let i = field(8);
+        require(cell(20) == cell(add(add(d, 8), i)), "function argument type mismatch");
+        if add(i, 1) < arity(d) {
+            need(",");
+            enqueue(9, add(temporary(), mul(i, 64)), 0);
+            save(8, add(i, 1));
+            set(20, 0);
+            true
+        } else {
+            false
+        }
+    } else {
+        builtin_argument(op)
+    }
+}
+
 fn string_operation(op: u64) -> unit needs { native } {
     if op == 41 { require(cell(20) == 3, "len requires bytes") };
     if op == 42 { require(field(2) == 3 && cell(20) == 3, "equal requires two byte strings") };
@@ -211,6 +261,7 @@ fn finish_operand() -> unit needs { native } {
     if !more_arguments(op) {
         if op >= 41 && op <= 43 { string_operation(op) };
         if field(1) == 0 { need(")") };
+        if op == 50 { helper_call(field(7), temporary()) };
         if op == 39 {
             require(cell(20) == 1, "emit_byte requires u64");
             enqueue(39, 0, 0);

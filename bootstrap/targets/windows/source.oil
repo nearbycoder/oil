@@ -196,7 +196,7 @@ fn lookup(name: u64) -> u64 needs { native } {
     }
 }
 
-fn bind(name: u64, ty: u64) -> unit needs { native } {
+fn declare(name: u64, ty: u64) -> unit needs { native } {
     let slot = cell(16);
     require(slot < 64, "local slot limit");
     require(lookup(name) == 64, "duplicate or shadowed local");
@@ -204,7 +204,12 @@ fn bind(name: u64, ty: u64) -> unit needs { native } {
     set(add(variable(slot), 1), ty);
     set(add(variable(slot), 2), cell(23));
     set(add(variable(slot), 3), cell(24));
-    inc(16);
+    inc(16)
+}
+
+fn bind(name: u64, ty: u64) -> unit needs { native } {
+    let slot = cell(16);
+    declare(name, ty);
     enqueue(9, slot, 0)
 }
 
@@ -265,3 +270,19 @@ fn finish_jump(site: u64) -> unit needs { native } {
     require(site < cell(3), "invalid branch site");
     set(add(descriptor(site), 1), cell(3))
 }
+
+// User functions are published only after their bodies have checked.
+// Name, arity, reserved, return type, effects, start/end operation indices,
+// emitted RVA, and up to three parameter types.
+fn helper(i: u64) -> u64 { add(274000, mul(i, 12)) }
+fn arity(d: u64) -> u64 needs { native } { cell(add(d, 1)) }
+fn return_type(d: u64) -> u64 needs { native } { cell(add(d, 3)) }
+fn address(d: u64) -> u64 needs { native } { cell(add(d, 7)) }
+
+fn find_helper(name: u64) -> u64 needs { native } {
+    fold i in range(cell(27)) with found = 0 {
+        if same_name(cell(helper(i)), name) { helper(i) } else { found }
+    }
+}
+
+fn runtime_bytes() -> u64 needs { native } { mul(add(cell(27), 2), 12) }

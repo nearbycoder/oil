@@ -33,6 +33,11 @@ is excluded. Missing arguments yield an empty string. Use `len(s)`,
 `equal(a,b)` and `byte_or(s,index,fallback)` on strings. All lengths
 and indices count UTF-8 bytes.
 
+Up to 256 [helper functions](functions.oil) may precede main. Each
+accepts zero to three typed parameters, optional local declarations and
+a final expression. A call can only refer to a completed declaration.
+Parameters use Win64 registers and each call gets its own stack frame.
+
 Immutable `let` bindings accept `u64`, `bool` and `bytes`, either inferred
 or declared. A function has 64 local slots. Binding a name twice, using
 an undeclared name or printing a boolean is a compile-time error.

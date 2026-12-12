@@ -12,7 +12,7 @@ if not __debug__:
     raise SystemExit("Enable Python assertions when running the PE verifier")
 
 
-def check_pe(blob, uses_args, uses_stdin=False):
+def check_pe(blob, uses_args, uses_stdin=False, helpers=0):
     def unpack(code, offset):
         return struct.unpack_from("<" + code, blob, offset)
 
@@ -91,11 +91,12 @@ def check_pe(blob, uses_args, uses_stdin=False):
 
     code, size, start = sections[".text"]
     unwind, length, offset = sections[".pdata"]
-    assert entry(3) == (unwind, 24) and length == 40
+    records = 12 * (2 + helpers)
+    assert entry(3) == (unwind, records) and length == records + 16
     current = code
-    for i, frame in enumerate([1656, 72]):
+    for i, frame in enumerate([1656] * (1 + helpers) + [72]):
         begin, end, info = unpack("III", offset + 12 * i)
-        assert current == begin < end and info == unwind + 24 + 8 * i
+        assert current == begin < end and info == unwind + records + (8 if frame == 72 else 0)
         pc = start + begin - code
         if frame == 1656:
             assert blob[pc:pc + 7] == bytes.fromhex("4881ec78060000")
@@ -166,6 +167,7 @@ def run(folder, host):
     env.pop("DISPLAY", None)
     env.pop("WAYLAND_DISPLAY", None)
     fixed = [
+        ((HERE / "functions.oil").read_bytes(), b"expected --count or -c\n", 0),
         ((HERE / "hello.oil").read_bytes(), b"Oil on Windows 42\n", 7),
         (b"fn main()->unit {}", b"", 0),
         (b'fn main()->unit needs{native}{process_exit(511)}', b"", 255),
@@ -196,6 +198,13 @@ def run(folder, host):
             b'if n==1{write("d")};if n!=1{write("e")};if !(full<n) == true{write("f")}}',
             ["x"] * size, [b"nonebcef", b"xabcdf", b"xaef", b"xaef", b"xaef"][size], 0))
     good += [
+        (b'fn answer()->u64{42} fn identity(value:bytes)->bytes{value}'
+         b'fn sum(a:u64,b:u64)->u64{wrap_add(a,b)}'
+         b'fn mix(a:u64,b:u64,c:u64)->u64{let product=wrap_mul(a,b);sum(product,c)}'
+         b'fn check_value(value:u64)->bool{value>5 && value<99}'
+         b'fn main()->unit needs{stdout,args}{let x=mix(2,sum(3,4),mix(2,10,answer()));'
+         b'if check_value(x){print(identity(arg(0)))};print(x)}',
+         ["OK"], b"OK\n76\n", 0),
         (b'fn main()->unit needs{stdout,args}{let name=arg(0);print(len(name));'
          b'if equal(name,arg(2)){print("same")};if !equal(name,arg(1)){print("prefix")};'
          b'if equal("",arg(9)){print(42)};print(byte_or(name,1,999));'
@@ -246,6 +255,16 @@ def run(folder, host):
          ["item"] * 257, b"", 1),
     ]
     bad = [
+        b'fn a()->u64{true} fn main()->unit{}',
+        b'fn a()->u64{a()} fn main()->unit{}',
+        b'fn a()->u64{b()} fn b()->u64{1} fn main()->unit{}',
+        b'fn a()->u64{0} fn a()->u64{1} fn main()->unit{}',
+        b'fn a(x:u64,x:u64)->u64{x} fn main()->unit{}',
+        b'fn a(x:u64)->u64{x} fn main()->unit{let y=a(false);}',
+        b'fn a(x:u64)->u64{x} fn main()->unit{let y=a(1,2);}',
+        b'fn a(x:u64)->u64{x} fn main()->unit{let y=a();}',
+        b'fn a(x:u64)->u64{x+1} fn main()->unit{}',
+        b'fn len()->u64{0} fn main()->unit{}',
         b'fn main()->unit {let n=len(0);}',
         b'fn main()->unit {let x=equal(true,0);}',
         b'fn main()->unit {let x=byte_or("x",false,0);}',
@@ -342,7 +361,7 @@ def run(folder, host):
             assert not compile_image(command, 0)
             images.append(artifact.read_bytes())
             uses_args = b"arg(" in program or b"argc(" in program
-            check_pe(images[-1], uses_args, b"read_byte(" in program)
+            check_pe(images[-1], uses_args, b"read_byte(" in program, program.count(b"fn ") - 1)
             if uses_args not in damaged:
                 damaged[uses_args] = reject_damaged(images[-1], uses_args)
             assert images[-1] == images[0]

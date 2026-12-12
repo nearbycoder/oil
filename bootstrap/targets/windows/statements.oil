@@ -122,6 +122,48 @@ fn body() -> unit needs { native } {
     }
 }
 
+fn reserved_name() -> bool needs { native } {
+    eat("fn") || eat("let") || eat("true") || eat("false") || eat("if") || eat("else") ||
+    eat("while") || eat("for") || eat("in") || eat("range") || eat("print") || eat("write") ||
+    eat("argc") || eat("arg") || eat("process_exit") || eat("read_byte") || eat("emit_byte") ||
+    named_operation() != 0
+}
+
+fn helper_declaration() -> unit needs { native } {
+    require(cell(27) < 256, "helper limit");
+    require(!reserved_name(), "reserved function name");
+    let d = helper(cell(27));
+    let name = identifier();
+    require(find_helper(name) == 0, "duplicate function");
+    set(d, name);
+    set(16, 0);
+    need("(");
+    while !eat(")") {
+        let i = cell(16);
+        require(i < 3, "helper parameter limit");
+        if i != 0 { need(",") };
+        require(!reserved_name(), "reserved parameter name");
+        let param = identifier();
+        need(":");
+        let ty = typename();
+        set(add(add(d, 8), i), ty);
+        unknown();
+        declare(param, ty)
+    };
+    set(add(d, 1), cell(16));
+    need("->");
+    set(add(d, 3), typename());
+    set(add(d, 5), cell(3));
+    need("{");
+    while eat("let") { binding() };
+    require(expression() == return_type(d), "function return type mismatch");
+    need("}");
+    enqueue(51, 0, 0);
+    set(add(d, 6), cell(3));
+    inc(27);
+    set(16, 0)
+}
+
 fn parse() -> unit needs { native } {
     // A NUL is invalid even when hidden inside a line comment.
     for i in range(cell(1)) {
@@ -133,7 +175,11 @@ fn parse() -> unit needs { native } {
     literal(10);
     literal(0);
     need("fn");
-    need("main");
+    while !eat("main") {
+        helper_declaration();
+        need("fn")
+    };
+    set(28, cell(3));
     need("(");
     need(")");
     need("->");
