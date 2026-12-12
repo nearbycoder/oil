@@ -65,7 +65,8 @@ python3 -B bootstrap/examples/notes/storage/verify.py
 bootstrap/examples/notes/verify.sh
 bootstrap/examples/checked-config/verify.sh
 bootstrap/examples/workers/verify.sh
-for library in owned reactor int regions channel tasks fixed utf8 codec collections csv raster time path arena inflate image http cli effect game json streams; do bootstrap/lib/"$library"/verify.sh; done
+bootstrap/examples/kv/verify.sh
+for library in owned reactor int regions channel tasks fixed utf8 codec collections keymap csv raster time path arena inflate image http cli effect game json streams; do bootstrap/lib/"$library"/verify.sh; done
 for target in wasm windows macos; do bootstrap/targets/"$target"/verify.sh; done
 for command in opack oproject ogrep ofd odu ojq oawk ofmt oindex olint odoc owc ohead otail ocut ouniq opaste otr; do bootstrap/tools/"$command"/verify.sh; done
 bootstrap/reference/rebuild.sh

@@ -1,0 +1,185 @@
+fn check(pass: bool, at: u64) -> unit needs { native } {
+    if !pass { let failed = fault("keymap assertion", at); }
+}
+
+fn problem_tag(problem: KeyMapError) -> u64 {
+    match problem {
+        KeyMapError.InvalidCapacity(n) { 1 }
+        KeyMapError.Allocation(code) { 2 }
+        KeyMapError.BadMap(base) { 3 }
+        KeyMapError.InvalidKey(code) { 4 }
+        KeyMapError.TooLong(n) { 5 }
+        KeyMapError.Full(n) { 6 }
+        KeyMapError.Missing(n) { 7 }
+        KeyMapError.Overflow(n) { 8 }
+    }
+}
+
+fn problem_value(problem: KeyMapError) -> u64 {
+    match problem {
+        KeyMapError.InvalidCapacity(n) { n }
+        KeyMapError.Allocation(code) { code }
+        KeyMapError.BadMap(base) { base }
+        KeyMapError.InvalidKey(code) { code }
+        KeyMapError.TooLong(n) { n }
+        KeyMapError.Full(n) { n }
+        KeyMapError.Missing(n) { n }
+        KeyMapError.Overflow(n) { n }
+    }
+}
+
+fn reject(r: result<u64, KeyMapError>, wanted: KeyMapError) -> unit needs { native } {
+    match r {
+        ok(n) { let failed = fault("unexpected success", n); }
+        err(e) {
+            check(problem_tag(e) == problem_tag(wanted), problem_tag(e));
+            check(problem_value(e) == problem_value(wanted), problem_value(e))
+        }
+    }
+}
+
+fn require(r: result<u64, KeyMapError>) -> u64 needs { native } {
+    match r {
+        ok(n) { n }
+        err(e) { fault("unexpected failure", problem_tag(e)) }
+    }
+}
+
+fn allocated(arena: u64, n: u64) -> KeyMap needs { native } {
+    match keymap_new(arena, n) {
+        ok(m) { m }
+        err(e) { let failed = fault("allocation failed", problem_tag(e)); KeyMap(0, 0) }
+    }
+}
+
+fn arena_number(r: result) -> u64 needs { native } {
+    match r {
+        ok(n) { n }
+        err(e) { fault("unexpected arena failure", e) }
+    }
+}
+
+fn allocation(arena: u64, n: u64) -> result<u64, KeyMapError> needs { native } {
+    let m = try keymap_new(arena, n);
+    keymap_len(m)
+}
+
+fn insert(m: KeyMap, borrow k: slice, value: u64) -> result<u64, KeyMapError> needs { native } {
+    let inserted = try keymap_put(m, k, value);
+    if inserted { ok(1) } else { ok(0) }
+}
+
+fn single(byte: u64) -> slice needs { native } {
+    let stored = packed_set(3, byte);
+    packed_slice(3, 1)
+}
+
+fn limits() -> unit needs { native } {
+    let max = 18446744073709551615;
+    reject(keymap_cells(0), KeyMapError.InvalidCapacity(0));
+    reject(keymap_cells(524288), KeyMapError.InvalidCapacity(524288));
+    reject(keymap_cells(max), KeyMapError.InvalidCapacity(max));
+    reject(allocation(0, 1), KeyMapError.Allocation(2));
+    reject(keymap_len(KeyMap(max, 1)), KeyMapError.BadMap(max));
+    let arena = arena_number(coll_arena(1, 4194303));
+    reject(allocation(arena, 524288), KeyMapError.InvalidCapacity(524288));
+    check(arena_number(coll_len(arena)) == 0, 1);
+    let m = allocated(arena, 524287);
+    check(arena_number(coll_space(arena)) == 0, 2);
+    check(require(insert(m, single(255), max)) == 1, 3);
+    check(require(keymap_take(m, single(255))) == max, 4);
+    check(require(keymap_len(m)) == 0, 5)
+}
+
+fn invalid_key(offset: u64) -> slice { packed_slice(offset, 1) }
+
+fn collision(m: KeyMap, byte: u64) -> slice needs { native } {
+    let key = KeyMapBytes(1, byte, 0, 0, 0);
+    check(_keymap_bucket(m, key) == wrap_add(m.base, 4), byte);
+    single(byte)
+}
+
+fn collisions() -> unit needs { native } {
+    // These five bytes hash to bucket zero in a four-slot table.
+    let arena = arena_number(coll_arena(10, 39));
+    reject(allocation(arena, 5), KeyMapError.Allocation(3));
+    check(arena_number(coll_len(arena)) == 0, 6);
+    let m = allocated(arena, 4);
+    let alias = m;
+    reject(allocation(arena, 1), KeyMapError.Allocation(3));
+    reject(keymap_len(KeyMap(m.base, 3)), KeyMapError.BadMap(m.base));
+    reject(keymap_len(KeyMap(4194303, 4)), KeyMapError.BadMap(4194303));
+    let max = 18446744073709551615;
+    check(require(insert(m, collision(m, 1), max)) == 1, 10);
+    check(require(insert(m, collision(m, 3), 0)) == 1, 11);
+    check(require(insert(m, collision(m, 6), 9223372036854775808)) == 1, 12);
+    check(require(insert(m, collision(m, 8), 8)) == 1, 13);
+    check(require(keymap_get(alias, collision(m, 6))) == 9223372036854775808, 14);
+    check(require(keymap_get(alias, collision(m, 3))) == 0, 15);
+    check(require(keymap_get(alias, collision(m, 1))) == max, 16);
+    check(require(insert(alias, collision(m, 8), 80)) == 0, 17);
+    reject(insert(m, collision(m, 12), 12), KeyMapError.Full(4));
+    reject(keymap_take(m, collision(m, 12)), KeyMapError.Missing(1));
+    reject(keymap_add(m, collision(m, 1), 1), KeyMapError.Overflow(max));
+    reject(keymap_add(m, collision(m, 8), max), KeyMapError.Overflow(80));
+    reject(keymap_get(m, invalid_key(33554432)), KeyMapError.InvalidKey(22));
+    reject(insert(m, packed_slice(0, 33), 99), KeyMapError.TooLong(33));
+    check(require(keymap_len(m)) == 4, 18);
+    check(require(keymap_take(alias, collision(m, 3))) == 0, 19);
+    check(require(keymap_get(m, collision(m, 8))) == 80, 20);
+    check(require(keymap_add(m, collision(m, 12), max)) == max, 21);
+    check(require(keymap_take(m, collision(m, 1))) == max, 22);
+    check(require(keymap_take(m, collision(m, 12))) == max, 23);
+    check(require(keymap_get(m, collision(m, 6))) == 9223372036854775808, 24);
+    check(require(keymap_clear(alias)) == 2, 25);
+    reject(keymap_get(m, collision(m, 8)), KeyMapError.Missing(1));
+    check(require(keymap_clear(m)) == 0, 26);
+    check(require(keymap_add(m, collision(m, 3), 123)) == 123, 27);
+    check(require(keymap_add(m, collision(m, 3), 456)) == 579, 28);
+    // Deliberately corrupt a link. Both a cycle and a bad ID must stop
+    // traversal before another node can be dereferenced.
+    let first = _keymap_node(m, 1);
+    let cycle = put_cell(first, 1);
+    reject(keymap_get(m, collision(m, 1)), KeyMapError.BadMap(m.base));
+    let invalid = put_cell(first, max);
+    reject(keymap_get(m, collision(m, 1)), KeyMapError.BadMap(m.base));
+    check(require(keymap_clear(m)) == 1, 29)
+}
+
+fn binary_keys() -> unit needs { native } {
+    let arena = arena_number(coll_arena(10, 291));
+    let m = allocated(arena, 34);
+    let other = allocated(arena, 1);
+    for i in range(32) { let cleared = packed_set(i + 5, 0); };
+    // Different lengths of NUL must remain distinct, including empty.
+    for i in range(33) {
+        check(require(insert(m, packed_slice(5, i), i)) == 1, i)
+    };
+    for i in range(33) {
+        check(require(keymap_get(m, packed_slice(5, i))) == i, i)
+    };
+    check(require(keymap_get(m, packed_slice(33554432, 0))) == 0, 31);
+    reject(keymap_get(other, packed_slice(5, 8)), KeyMapError.Missing(8));
+    // Cursor writes must never change the key being probed.
+    borrow cursor = packed_slice(wrap_mul(wrap_add(m.base, 3), 8), 8);
+    check(require(keymap_get(m, cursor)) == 8, 32);
+    for i in range(32) { let changed = packed_set(i + 5, 255); };
+    borrow key = subslice(packed_slice(3, 36), 2, 32);
+    check(require(insert(m, key, 99)) == 1, 33);
+    for i in range(32) {
+        let changed = packed_set(i + 5, 254);
+        reject(keymap_get(m, key), KeyMapError.Missing(32));
+        let restored = packed_set(i + 5, 255);
+        check(require(keymap_get(m, key)) == 99, i)
+    };
+    check(require(keymap_clear(m)) == 34, 34);
+    check(require(insert(other, key, 7)) == 1, 35);
+    reject(keymap_get(m, key), KeyMapError.Missing(32))
+}
+
+fn main() -> unit needs { native } {
+    limits();
+    collisions();
+    binary_keys();
+    model()
+}

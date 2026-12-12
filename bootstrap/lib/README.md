@@ -10,8 +10,8 @@ caller must reserve.
 | Decode and classify text | [UTF-8](utf8/), [Unicode properties](utf8/unicode/) |
 | Read and write data | [Byte codecs](codec/), [CSV](csv/), [DEFLATE](inflate/), [JSON](json/), [Buffered streams](streams/) |
 | Build commands and manage failures | [CLI options](cli/), [Deferred effects and retries](effect/) |
-| Track state | [Owned storage and loans](owned/), [Arenas](arena/), [Scoped byte regions](regions/), [Collections and vectors](collections/) |
-| Coordinate workers | [Stream reactor](reactor/), [Cooperative tasks](tasks/), [Binary channels](channel/), [UTF-8 workers example](../examples/workers/) |
+| Track state | [Owned storage and loans](owned/), [Arenas](arena/), [Scoped byte regions](regions/), [Collections and vectors](collections/), [Binary key map](keymap/) |
+| Coordinate workers | [Stream reactor](reactor/), [Cooperative tasks](tasks/), [Binary channels](channel/), [UTF-8 workers](../examples/workers/), [Concurrent key/value service](../examples/kv/) |
 | Work with numbers and dates | [Signed integer operations](int/), [Fixed point](fixed/), [Time](time/) |
 | Handle requests and filenames | [HTTP](http/), [Paths](path/) |
 | Draw and exchange pixels | [Raster operations](raster/), [Images](image/) |

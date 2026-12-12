@@ -1,0 +1,8 @@
+fn keymap_cells(capacity: u64) -> result<u64, KeyMapError>
+fn keymap_new(arena: u64, capacity: u64) -> result<KeyMap, KeyMapError> needs { native }
+fn keymap_len(m: KeyMap) -> result<u64, KeyMapError> needs { native }
+fn keymap_clear(m: KeyMap) -> result<u64, KeyMapError> needs { native }
+fn keymap_put(m: KeyMap, borrow key: slice, value: u64) -> result<bool, KeyMapError> needs { native }
+fn keymap_add(m: KeyMap, borrow key: slice, amount: u64) -> result<u64, KeyMapError> needs { native }
+fn keymap_get(m: KeyMap, borrow key: slice) -> result<u64, KeyMapError> needs { native }
+fn keymap_take(m: KeyMap, borrow key: slice) -> result<u64, KeyMapError> needs { native }

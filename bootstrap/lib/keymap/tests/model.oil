@@ -1,0 +1,80 @@
+// Reference storage is a direct index by ID. The map sees only binary
+// keys of length 0..32 in an unaligned, repeatedly overwritten buffer.
+// Cell 200 holds the reference count, 64..104 presence and 128..168 values.
+fn model_key(id: u64) -> slice needs { native } {
+    let n = if id == 0 { 0 } else { 1 + (wrap_sub(id, 1) % 32) };
+    for i in range(n) {
+        let byte = if i + 1 == n { id } else { wrap_mul(i, 37) & 255 };
+        let saved = packed_set(i + 5, byte);
+    };
+    packed_slice(5, n)
+}
+
+fn model_present(id: u64) -> bool needs { native } {
+    cell(wrap_add(64, id)) != 0
+}
+
+fn model_value(id: u64) -> u64 needs { native } {
+    cell(wrap_add(128, id))
+}
+
+fn model_store(id: u64, value: u64) -> unit needs { native } {
+    if !model_present(id) {
+        let count = put_cell(200, wrap_add(cell(200), 1));
+        let present = put_cell(wrap_add(64, id), 1);
+    };
+    let stored = put_cell(wrap_add(128, id), value);
+}
+
+fn model_read(m: KeyMap, id: u64, remove: bool) -> unit needs { native } {
+    borrow k = model_key(id);
+    let actual = if remove { keymap_take(m, k) } else { keymap_get(m, k) };
+    if !model_present(id) {
+        reject(actual, KeyMapError.Missing(slice_len(k)))
+    } else {
+        check(require(actual) == model_value(id), id);
+        if remove {
+            let count = put_cell(200, wrap_sub(cell(200), 1));
+            let absent = put_cell(wrap_add(64, id), 0);
+        }
+    }
+}
+
+fn model_write(m: KeyMap, id: u64, amount: u64, add: bool) -> unit needs { native } {
+    borrow k = model_key(id);
+    let present = model_present(id);
+    let actual = if add { keymap_add(m, k, amount) } else { insert(m, k, amount) };
+    if !present && cell(200) == 17 {
+        reject(actual, KeyMapError.Full(17))
+    } else {
+        let before = if present { model_value(id) } else { 0 };
+        if add && amount > sat_sub(18446744073709551615, before) {
+            reject(actual, KeyMapError.Overflow(before))
+        } else {
+            let after = if add { sat_add(before, amount) } else { amount };
+            let inserted = if present { 0 } else { 1 };
+            check(require(actual) == if add { after } else { inserted }, id);
+            model_store(id, after)
+        }
+    }
+}
+
+fn model() -> unit needs { native } {
+    let arena = arena_number(coll_arena(256, 143));
+    let m = allocated(arena, 17);
+    for epoch in range(4) {
+        let n = put_cell(200, 0);
+        for id in range(41) { let cleared = put_cell(64 + id, 0); };
+        let last = fold step in range(4096) with state = epoch {
+            let r = wrap_add(wrap_mul(state, 6364136223846793005), 1442695040888963407);
+            let id = (r / 4294967296) % 41;
+            let op = (r / 16777216) % 4;
+            if op < 2 { model_write(m, id, r, op == 1) } else { model_read(m, id, op == 3) };
+            check(require(keymap_len(m)) == cell(200), step);
+            model_read(m, step % 41, false);
+            r
+        };
+        for id in range(41) { model_read(m, id, false) };
+        check(require(keymap_clear(m)) == cell(200), epoch)
+    }
+}

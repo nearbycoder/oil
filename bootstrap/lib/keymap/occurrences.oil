@@ -1,0 +1,56 @@
+// Print the occurrence number of each line. The map owns the keys, so
+// every line can reuse the same 32 bytes at the start of the workspace.
+fn occurrence_problem(problem: KeyMapError) -> u64 needs { native } {
+    match problem {
+        KeyMapError.InvalidCapacity(n) { fault("bad key capacity", n) }
+        KeyMapError.Allocation(code) { fault("arena allocation", code) }
+        KeyMapError.BadMap(base) { fault("bad map", base) }
+        KeyMapError.InvalidKey(code) { fault("invalid input view", code) }
+        KeyMapError.TooLong(n) { fault_status("line too long", n, 1) }
+        KeyMapError.Full(n) { fault_status("too many distinct lines", n, 1) }
+        KeyMapError.Missing(n) { fault("missing line", n) }
+        KeyMapError.Overflow(n) { fault_status("count overflow", n, 1) }
+    }
+}
+
+fn occurrence_line(m: KeyMap) -> bool needs { native, stdin, stdout } {
+    let input = read_byte();
+    let n = cell(4);
+    if input == 10 || input == 256 {
+        if input == 10 || n != 0 {
+            borrow line = packed_slice(0, n);
+            match keymap_add(m, line, 1) {
+                ok(count) { print(count) }
+                err(problem) { let failed = occurrence_problem(problem); }
+            };
+            let reset = put_cell(4, 0);
+        }
+    } else {
+        if n == 32 {
+            let failed = occurrence_problem(KeyMapError.TooLong(33));
+        } else {
+            let saved = packed_set(n, input);
+            let advanced = put_cell(4, wrap_add(n, 1));
+        }
+    };
+    input != 256
+}
+
+fn occurrence_run() -> result<u64, KeyMapError> needs { native, stdin, stdout } {
+    let words = try keymap_cells(128);
+    match coll_arena(5, wrap_add(3, words)) {
+        err(code) { err(KeyMapError.Allocation(code)) }
+        ok(arena) {
+            let m = try keymap_new(arena, 128);
+            while occurrence_line(m) {};
+            keymap_len(m)
+        }
+    }
+}
+
+fn main() -> unit needs { native, stdin, stdout } {
+    match occurrence_run() {
+        ok(count) {}
+        err(problem) { let failed = occurrence_problem(problem); }
+    }
+}

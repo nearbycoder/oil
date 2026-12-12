@@ -1,0 +1,219 @@
+// Each map owns a single reservation in a collections arena. Keep the
+// descriptor opaque. Copying it shares the reservation, not the input keys.
+record KeyMap(base: u64, capacity: u64);
+enum KeyMapError {
+    InvalidCapacity(u64), Allocation(u64), BadMap(u64), InvalidKey(u64),
+    TooLong(u64), Full(u64), Missing(u64), Overflow(u64)
+}
+
+record KeyMapBytes(size: u64, a: u64, b: u64, c: u64, d: u64);
+record KeyMapWrite(inserted: bool, value: u64);
+
+// Header: stamp, live count, free list head, scratch cursor. Then n bucket
+// heads and n seven-word nodes: next, byte count, four packed words, value.
+// Links are one-based node numbers. Zero terminates either kind of list.
+fn keymap_cells(capacity: u64) -> result<u64, KeyMapError> {
+    if capacity == 0 || capacity > 524287 {
+        err(KeyMapError.InvalidCapacity(capacity))
+    } else { ok(wrap_add(4, wrap_mul(capacity, 8))) }
+}
+
+fn _keymap_load(base: u64, offset: u64) -> u64 needs { native } {
+    cell(wrap_add(base, offset))
+}
+
+fn _keymap_store(base: u64, offset: u64, value: u64) -> unit needs { native } {
+    let stored = put_cell(wrap_add(base, offset), value);
+}
+
+fn _keymap_stamp(m: KeyMap) -> u64 {
+    5426063494795493376 | wrap_mul(m.capacity, 4194304) | m.base
+}
+
+fn _keymap_node(m: KeyMap, id: u64) -> u64 {
+    let start = wrap_add(wrap_add(m.base, 4), m.capacity);
+    wrap_add(start, wrap_mul(wrap_sub(id, 1), 7))
+}
+
+fn _keymap_reset(m: KeyMap) -> unit needs { native } {
+    _keymap_store(m.base, 1, 0);
+    _keymap_store(m.base, 2, 1);
+    _keymap_store(m.base, 3, 0);
+    for i in range(m.capacity) {
+        _keymap_store(m.base, wrap_add(4, i), 0);
+        let next = if i + 1 == m.capacity { 0 } else { wrap_add(i, 2) };
+        _keymap_store(_keymap_node(m, i + 1), 0, next)
+    }
+}
+
+fn keymap_new(arena: u64, capacity: u64) -> result<KeyMap, KeyMapError> needs { native } {
+    let words = try keymap_cells(capacity);
+    match coll_reserve(arena, words) {
+        err(code) { err(KeyMapError.Allocation(code)) }
+        ok(base) {
+            let m = KeyMap(base, capacity);
+            _keymap_store(base, 0, _keymap_stamp(m));
+            _keymap_reset(m);
+            ok(m)
+        }
+    }
+}
+
+fn keymap_len(m: KeyMap) -> result<u64, KeyMapError> needs { native } {
+    let words = try keymap_cells(m.capacity);
+    if m.base > sat_sub(4194304, words) || cell(m.base) != _keymap_stamp(m) {
+        err(KeyMapError.BadMap(m.base))
+    } else {
+        let count = _keymap_load(m.base, 1);
+        let free = _keymap_load(m.base, 2);
+        if count > m.capacity || free > m.capacity || (free == 0) != (count == m.capacity) {
+            err(KeyMapError.BadMap(m.base))
+        } else { ok(count) }
+    }
+}
+
+fn keymap_clear(m: KeyMap) -> result<u64, KeyMapError> needs { native } {
+    let count = try keymap_len(m);
+    _keymap_reset(m);
+    ok(count)
+}
+
+// Snapshot before any map writes, even cursor updates. The byte count
+// distinguishes leading NULs from a shorter key with the same packed words.
+fn _keymap_word(borrow key: slice, offset: u64) -> result<u64, KeyMapError> needs { native } {
+    let left = sat_sub(slice_len(key), offset);
+    let size = if left > 8 { 8 } else { left };
+    fold i in range(size) with state = ok(0) {
+        let word = try state;
+        match slice_get(key, wrap_add(offset, i)) {
+            ok(octet) { ok(wrap_mul(word, 256) | octet) }
+            err(code) { err(KeyMapError.InvalidKey(code)) }
+        }
+    }
+}
+
+fn _keymap_bytes(borrow key: slice) -> result<KeyMapBytes, KeyMapError> needs { native } {
+    let size = slice_len(key);
+    if !slice_valid(key) { err(KeyMapError.InvalidKey(22)) } else {
+        if size > 32 { err(KeyMapError.TooLong(size)) } else {
+            let a = try _keymap_word(key, 0);
+            let b = try _keymap_word(key, 8);
+            let c = try _keymap_word(key, 16);
+            let d = try _keymap_word(key, 24);
+            ok(KeyMapBytes(size, a, b, c, d))
+        }
+    }
+}
+
+fn _keymap_bucket(m: KeyMap, k: KeyMapBytes) -> u64 {
+    let prime = 1099511628211;
+    let a = wrap_mul(k.size ^ k.a, prime);
+    let b = wrap_mul(a ^ k.b, prime);
+    let c = wrap_mul(b ^ k.c, prime);
+    let d = wrap_mul(c ^ k.d, prime);
+    // SplitMix64 finalizer mixes high key bytes into small bucket indices.
+    let first = wrap_mul(d ^ (d / 1073741824), 13787848793156543929);
+    let second = wrap_mul(first ^ (first / 134217728), 10723151780598845931);
+    let mixed = second ^ (second / 2147483648);
+    let n = m.capacity;
+    let index = if n > 0 { mixed % n } else { 0 };
+    wrap_add(wrap_add(m.base, 4), index)
+}
+
+fn _keymap_equal(node: u64, k: KeyMapBytes) -> bool needs { native } {
+    _keymap_load(node, 1) == k.size && _keymap_load(node, 2) == k.a &&
+    _keymap_load(node, 3) == k.b && _keymap_load(node, 4) == k.c &&
+    _keymap_load(node, 5) == k.d
+}
+
+// A cursor holds the incoming link's cell address and a hop count. Bound
+// traversal even if a raw workspace write has damaged a chain.
+fn _keymap_more(m: KeyMap, k: KeyMapBytes, cursor: u64, count: u64) -> bool needs { native } {
+    let id = cell(cursor & 4194303);
+    id != 0 && id <= m.capacity && cursor / 4194304 < count &&
+    !_keymap_equal(_keymap_node(m, id), k)
+}
+
+fn _keymap_link(m: KeyMap, k: KeyMapBytes) -> result<u64, KeyMapError> needs { native } {
+    let count = try keymap_len(m);
+    _keymap_store(m.base, 3, _keymap_bucket(m, k));
+    while _keymap_more(m, k, _keymap_load(m.base, 3), count) {
+        let cursor = _keymap_load(m.base, 3);
+        let next = _keymap_node(m, cell(cursor & 4194303));
+        let steps = wrap_add(cursor / 4194304, 1);
+        _keymap_store(m.base, 3, wrap_mul(steps, 4194304) | next)
+    };
+    let last = _keymap_load(m.base, 3);
+    _keymap_store(m.base, 3, 0);
+    let link = last & 4194303;
+    let id = cell(link);
+    if id > m.capacity || (id != 0 && last / 4194304 >= count) {
+        err(KeyMapError.BadMap(m.base))
+    } else { ok(link) }
+}
+
+fn _keymap_write(m: KeyMap, borrow key: slice, value: u64, add: bool) -> result<KeyMapWrite, KeyMapError> needs { native } {
+    let k = try _keymap_bytes(key);
+    let link = try _keymap_link(m, k);
+    let found = cell(link);
+    if found == 0 {
+        let free = _keymap_load(m.base, 2);
+        if free == 0 { err(KeyMapError.Full(m.capacity)) } else {
+            let node = _keymap_node(m, free);
+            _keymap_store(m.base, 2, cell(node));
+            _keymap_store(node, 0, 0);
+            _keymap_store(node, 1, k.size);
+            _keymap_store(node, 2, k.a);
+            _keymap_store(node, 3, k.b);
+            _keymap_store(node, 4, k.c);
+            _keymap_store(node, 5, k.d);
+            _keymap_store(node, 6, value);
+            _keymap_store(link, 0, free);
+            _keymap_store(m.base, 1, wrap_add(_keymap_load(m.base, 1), 1));
+            ok(KeyMapWrite(true, value))
+        }
+    } else {
+        let node = _keymap_node(m, found);
+        let old = _keymap_load(node, 6);
+        let updated = if add { wrap_add(old, value) } else { value };
+        if add && updated < old { err(KeyMapError.Overflow(old)) } else {
+            _keymap_store(node, 6, updated);
+            ok(KeyMapWrite(false, updated))
+        }
+    }
+}
+
+fn keymap_put(m: KeyMap, borrow key: slice, value: u64) -> result<bool, KeyMapError> needs { native } {
+    let change = try _keymap_write(m, key, value, false);
+    ok(change.inserted)
+}
+
+fn keymap_add(m: KeyMap, borrow key: slice, amount: u64) -> result<u64, KeyMapError> needs { native } {
+    let change = try _keymap_write(m, key, amount, true);
+    ok(change.value)
+}
+
+fn _keymap_read(m: KeyMap, borrow key: slice, remove: bool) -> result<u64, KeyMapError> needs { native } {
+    let k = try _keymap_bytes(key);
+    let link = try _keymap_link(m, k);
+    let id = cell(link);
+    if id == 0 { err(KeyMapError.Missing(k.size)) } else {
+        let node = _keymap_node(m, id);
+        let value = _keymap_load(node, 6);
+        if remove {
+            _keymap_store(link, 0, cell(node));
+            _keymap_store(node, 0, _keymap_load(m.base, 2));
+            _keymap_store(m.base, 2, id);
+            _keymap_store(m.base, 1, wrap_sub(_keymap_load(m.base, 1), 1))
+        };
+        ok(value)
+    }
+}
+
+fn keymap_get(m: KeyMap, borrow key: slice) -> result<u64, KeyMapError> needs { native } {
+    _keymap_read(m, key, false)
+}
+
+fn keymap_take(m: KeyMap, borrow key: slice) -> result<u64, KeyMapError> needs { native } {
+    _keymap_read(m, key, true)
+}
