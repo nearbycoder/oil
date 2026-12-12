@@ -285,6 +285,12 @@ def verify(tmp):
     check("--files", "--path-separator", "|", "src", files=siblings)
     check("--files", "-g", "*.rs", "-0", "src", files=siblings)
     check("--files", "src/a", "src/b", "src/c", files=siblings)
+    suffixes = {"src/.rs": b"", "src/x.rs": b"", "src/long.RS": b"", "src/s": b"",
+                "src/sub/extra.rs": b"", "src/sub/name": b"", "src/name": b"", "src/sub/name.old": b""}
+    for rule in ["*.rs", "name", "*name", "*s", "*", "/*.rs", "**/name", "?ame", "x.*s", "name*"]:
+        check("--files", "--iglob", rule, "src", files=suffixes)
+    check("--files", "--ignore-file-case-insensitive", "src",
+          files={**suffixes, "src/.ignore": b"*.rs\nname\n!x.rs\n"})
     # Exceed the old 800000-cell ceiling with one packed directory.
     large = {"large/" + "a" * 197 + f"{k:04d}.rs": b"" for k in range(4000)}
     large["large/nested/inner.rs"] = b"X"

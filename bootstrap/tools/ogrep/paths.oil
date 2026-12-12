@@ -384,6 +384,38 @@ fn path_rule(first: u64, count: u64, origin: u64, name: u64, n: u64, directory: 
     }
 }
 
+// Flag literal basenames and single-star suffixes once per pattern.
+// Escapes, path components, classes and other wildcards use the full
+// matcher. This avoids the dynamic-programming table for common *.ext
+// rules and keeps long filenames cheap when the suffix is short.
+fn path_fast_kind(pattern: u64, n: u64) -> u64 needs { native } {
+    let simple = fold i in range(n) with valid = n != 0 {
+        let c = cell(wrap_add(pattern, i));
+        valid && (i == 0 || c != 42) && c != 63 && c != 91 && c != 92 && c != 47
+    };
+    if !simple { 0 } else { if cell(pattern) == 42 { 32 } else { 16 } }
+}
+
+fn path_test_rule(pattern: u64, size: u64, mode: u64, origin: u64, name: u64, n: u64, directory: bool, insensitive: bool) -> bool needs { native } {
+    if mode >= 16 {
+        let skip = if (mode & 32) != 0 { 1 } else { 0 };
+        let literal = wrap_sub(size, skip);
+        if n < literal || (skip == 0 && n != literal) { false } else {
+            let first = wrap_add(pattern, skip);
+            let start = wrap_sub(wrap_add(name, n), literal);
+            fold i in range(literal) with same = true {
+                let a = cell(wrap_add(start, i));
+                let b = cell(wrap_add(first, i));
+                same && (a == b || (insensitive && path_byte(a, true) == path_byte(b, true)))
+            }
+        }
+    } else {
+        if (mode & 8) != 0 { path_match(name, n, pattern, size, false) } else {
+            path_rule(pattern, size, origin, name, n, directory, insensitive)
+        }
+    }
+}
+
 // Ordered globs grow up from 2620000. Option records grow down from
 // 2700000. Neither side can consume the active directory stack.
 fn path_option_space(size: u64) -> u64 needs { native } {
@@ -483,6 +515,10 @@ fn path_compile_glob(base: u64, size: u64, offset: u64) -> unit needs { native }
     while cell(2600034) < wrap_add(2620000, cell(2600010)) {
         let pending = cell(2600034);
         path_expand(pending);
+        let flags = wrap_add(pending, 1);
+        if cell(flags) != 0 {
+            path_set(flags, cell(flags) | path_fast_kind(wrap_add(pending, 2), cell(pending)))
+        };
         path_set(2600034, wrap_add(wrap_add(pending, 2), cell(pending)))
     };
 }
@@ -972,7 +1008,7 @@ fn path_type_filter(name: u64, n: u64) -> u64 needs { native } {
         let size = cell(base);
         let mode = cell(wrap_add(base, 1));
         let pattern = wrap_add(base, 2);
-        if mode != 0 && path_match(name, n, pattern, size, false) {
+        if mode != 0 && path_test_rule(pattern, size, mode, name, name, n, false, false) {
             path_set(2600056, mode & 3)
         };
         path_set(2600055, wrap_add(pattern, size))
@@ -1014,7 +1050,7 @@ fn path_rule_line(frame: u64, line: u64, end: u64, origin: u64, priority: u64) -
                 path_set(wrap_add(slot, 2), origin);
                 path_set(wrap_add(slot, 3), first);
                 path_set(wrap_add(slot, 4), count);
-                path_set(wrap_add(slot, 5), if include { 1 } else { 2 });
+                path_set(wrap_add(slot, 5), path_fast_kind(first, count) | (if include { 1 } else { 2 }));
                 path_set(wrap_add(frame, 8), slot);
                 path_set(wrap_add(frame, 4), wrap_add(slot, 6))
             }
@@ -1211,9 +1247,10 @@ fn path_ignore_decision(name: u64, n: u64, directory: bool) -> u64 needs { nativ
             let origin = cell(wrap_add(rule, 2));
             let first = cell(wrap_add(rule, 3));
             let size = cell(wrap_add(rule, 4));
-            if path_rule(first, size, origin, name, n, directory, cell(181) == 1) {
+            let mode = cell(wrap_add(rule, 5));
+            if path_test_rule(first, size, mode, origin, name, n, directory, cell(181) == 1) {
                 path_set(2600024, wrap_add(priority, 1));
-                path_set(2600025, cell(wrap_add(rule, 5)))
+                path_set(2600025, mode & 3)
             }
         };
         path_set(2600023, cell(rule))
@@ -1242,7 +1279,7 @@ fn path_filter(name: u64, count: u64, directory: bool) -> bool needs { native } 
         let size = cell(base);
         let mode = cell(wrap_add(base, 1));
         let pattern = wrap_add(base, 2);
-        if mode != 0 && path_rule(pattern, size, 2601000, name, count, directory, cell(185) == 1 || (mode & 4) != 0) {
+        if mode != 0 && path_test_rule(pattern, size, mode, 2601000, name, count, directory, cell(185) == 1 || (mode & 4) != 0) {
             path_set(2600014, mode & 3)
         };
         path_set(2600013, wrap_add(pattern, size))
