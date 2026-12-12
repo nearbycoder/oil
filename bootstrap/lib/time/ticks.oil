@@ -40,7 +40,7 @@ export fn time_from_unix_tick_nanos(raw: u64, digits: u64) -> result {
     time_tick_part(raw, digits, true)
 }
 
-// The full signed range cannot be returned in a 63-bit result. Commit
+// To keep signed data separate from the status, commit
 // the raw bits to one caller cell only after checking alignment and range.
 fn time_store_ticks(negative: bool, seconds: u64, fraction: u64, scale: u64, start: u64) -> result needs { native } {
     // fraction < 10^9 and scale <= 10^9. This product always fits.

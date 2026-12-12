@@ -45,6 +45,15 @@ fn report(status: result) -> unit needs { stdout } {
     }
 }
 
+// A service must see the original payload, even when its high bit is set.
+fn pass(value: u64, success: bool) -> result {
+    if success { ok(value) } else { err(value) }
+}
+
+fn previous(value: u64, success: bool) -> result {
+    ok(wrap_sub(value, 1))
+}
+
 fn main() -> unit needs { stdout } {
     report(checkout(ok(84), true));
     report(checkout(err(0), true));
@@ -53,5 +62,15 @@ fn main() -> unit needs { stdout } {
     print(recover_price(true, err(40)));
     print(recover_price(true, ok(9223372036854775807)));
     print(recover_price(false, err(1)));
-    report(scan())
+    report(scan());
+    let max = 18446744073709551615;
+    report(checkout(err(max), true));
+    print(recover_price(true, ok(max)));
+    report(run(and_then(defer(pass, max), previous), true));
+    report(run(and_then(defer(pass, max), previous), false));
+    report(run(recover(defer(pass, max), previous), false));
+    report(fold i in range(2) with state = ok(max) {
+        let full = try state;
+        err(full)
+    })
 }

@@ -52,7 +52,7 @@ fn json_number_result(n: u64, negative: bool, store: bool, out: u64) -> result n
 }
 
 // A prefix of at most 19 digits fits u64. Check the final step separately
-// so no intermediate has to fit the 63-bit payload of a result.
+// before applying the 63-bit limit of json_uint.
 fn json_magnitude(start: u64, point: u64, end: u64, first: u64, length: u64, negative: bool, store: bool, out: u64) -> result needs { native } {
     if length > 20 { err(18) } else {
         let prefix = fold i in range(wrap_sub(length, 1)) with n = 0 {

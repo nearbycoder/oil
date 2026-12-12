@@ -97,8 +97,8 @@ Set `example=deadline` and `fault=bug`. An application can use
 [deadline/fixed.oil](deadline/fixed.oil) on its own. Its `deadline`
 handler accepts an absolute cutoff, takes the current tick as an injected
 `u64` service, and passes the cutoff through on success. It returns
-`err(1)` after the deadline and `err(2)` for cutoffs too large to fit
-a 63-bit result payload. The [clock example](deadline/clock.oil) also
+`err(1)` after the deadline and `err(2)` for cutoffs beyond the
+63-bit deadline limit. The [clock example](deadline/clock.oil) also
 checks the largest cutoff, a full-width tick and an upstream failure.
 
 ```oil

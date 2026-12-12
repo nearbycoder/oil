@@ -55,8 +55,7 @@ fn int_check_pair(w: u64, a: u64, b: u64, out: u64) -> result {
     if !int_valid(w, b) { err(1) } else { int_check(w, a, out) }
 }
 
-// Keep the full word in a caller-owned cell. Only its index passes through
-// the 63-bit payload of a bootstrap result.
+// Keep the full word in a caller-owned cell. Return the index on success.
 fn int_put(out: u64, x: u64) -> result needs { native } {
     if out >= 4194304 { err(6) } else {
         let written = put_cell(out, x);

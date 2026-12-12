@@ -155,7 +155,7 @@ Add [values.oil](values.oil) after the parser. Navigation is optional.
 Both number readers handle exponent notation and trailing zeroes. Neither
 rounds or uses binary floating point. An inexact conversion takes precedence
 over overflow. The unsigned reader checks the full magnitude range before
-the sign, then checks the 63-bit payload bound. Original token spans remain
+the sign, then applies the 63-bit limit of `json_uint`. Original token spans remain
 available for larger values and applications requiring other rounding rules.
 
 ## Quote and format

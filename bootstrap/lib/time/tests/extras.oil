@@ -1,4 +1,4 @@
-// Trusted test inputs include values outside the 63-bit result range.
+// Trusted test inputs include values outside the 63-bit time range.
 fn test_get(pos: u64) -> u64 needs { args } {
     let text = arg(pos);
     fold i in range(len(text)) with n = 0 {
