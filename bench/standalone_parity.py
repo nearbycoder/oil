@@ -64,6 +64,13 @@ class Case:
         }
 
 
+def unique_fields(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("duplicate JSON key")
+    return obj
+
+
 def select(only=(), pattern="", suite=SUITE):
     """Keep file and declaration order. Every omitted fixture must be explicit."""
     if len(only) != len(set(only)) or set(only) - PEERS.keys() or not isinstance(pattern, str):
@@ -72,12 +79,13 @@ def select(only=(), pattern="", suite=SUITE):
     groups = {}
     for path in sorted(suite.glob("*.json")):
         data = path.read_bytes()
-        specs = json.loads(data)
+        specs = json.loads(data, object_pairs_hook=unique_fields)
         if not isinstance(specs, list) or not specs:
             raise ValueError(f"empty or malformed group {path.stem}")
         seen = set()
         start = len(cases)
         for spec in specs:
+            require(isinstance(spec, dict), f"malformed scenario in {path.stem}")
             case = Case(path.stem, spec)
             if case.tool not in PEERS:
                 raise ValueError(f"unknown tool for group {case.group}")
@@ -438,7 +446,22 @@ def require(condition, reason):
 
 
 def valid_digest(value):
-    return isinstance(value, str) and re.fullmatch("[a-f0-9]{64}", value)
+    return isinstance(value, str) and re.fullmatch("[a-f0-9]{64}", value) is not None
+
+
+def valid_program(entry):
+    version = entry["version"]
+    return (
+        isinstance(version, str)
+        and bool(version.strip())
+        and version.isprintable()
+        and valid_digest(entry["sha256"])
+    )
+
+
+def same_metadata(recorded, expected):
+    # Python equality accepts 1.0 and true in place of an integer count.
+    return json.dumps(recorded, sort_keys=True) == json.dumps(expected, sort_keys=True)
 
 
 def validate_observation(obs, label):
@@ -483,7 +506,7 @@ def validate(report, *, current=True):
     target = report["target"]
     require(report["schema"] == SCHEMA and target in (HOST, ARM), "incompatible report")
     require(report.get("search_fixtures") == SEARCH_POLICY, "unverified search fixture isolation")
-    require(report["limits"] == LIMITS, "measurement limits changed")
+    require(same_metadata(report["limits"], LIMITS), "measurement limits changed")
     require(
         report["fixtures_sha256"] == sha(Path(fixtures.__file__).read_bytes()),
         "fixture helper changed",
@@ -492,14 +515,14 @@ def validate(report, *, current=True):
     only = selection["tools"]
     require(isinstance(only, list) and sorted(only) == only, "invalid selection")
     cases, groups = select(only, selection["case"])
-    require(groups == report["groups"], "stale fixture groups")
+    require(same_metadata(report["groups"], groups), "stale fixture groups")
     tools = sorted({case.tool for case in cases})
     engine = report["runner"]
     if target == HOST:
         require(engine == {"kind": "native"}, "invalid x64 runner")
     else:
         require(
-            engine["kind"] == "qemu" and valid_digest(engine["sha256"]) and engine["version"],
+            engine["kind"] == "qemu" and valid_program(engine),
             "invalid ARM64 runner",
         )
     refs = report["references"]
@@ -516,12 +539,7 @@ def validate(report, *, current=True):
         ref = refs[tool]
         require(
             ref == {"name": PEERS[tool], "error": "reference-error"}
-            or (
-                "error" not in ref
-                and ref["name"] == PEERS[tool]
-                and valid_digest(ref["sha256"])
-                and ref["version"]
-            ),
+            or ("error" not in ref and ref["name"] == PEERS[tool] and valid_program(ref)),
             f"invalid reference for {tool}",
         )
         sources = info["sources"][tool]
@@ -537,7 +555,10 @@ def validate(report, *, current=True):
     require(len(rows) == len(cases), "unexpected record count")
     for case, row in zip(cases, rows, strict=True):
         label = f"{case.group} / {case.spec['name']}"
-        require(case.identity().items() <= row.items(), f"wrong case or order for {label}")
+        require(
+            type(row["expected"]) is int and case.identity().items() <= row.items(),
+            f"wrong case or order for {label}",
+        )
         native = row["native"]
         validate_observation(native, label)
         require(
@@ -547,13 +568,23 @@ def validate(report, *, current=True):
         ran = not native.get("error") and native["status"] == case.spec["status"]
         require(ran == (row["oil"] is not None), f"invalid skip for {label}")
         if ran:
-            validate_observation(row["oil"], label)
+            oil = row["oil"]
+            validate_observation(oil, label)
+            same = oil["sha256"] == native["sha256"]
+            require(
+                not same or oil["bytes"] == native["bytes"],
+                f"inconsistent output length for {label}",
+            )
+            require(
+                all(("stdout" in obs) != same for obs in (native, oil)),
+                f"inconsistent output preview for {label}",
+            )
             require(
                 row["oil"].get("error") not in ("fixture-error", "reference-error"),
                 f"invalid Oil error for {label}",
             )
         require(row["result"] == outcome(row), f"incorrect result for {label}")
-    require(report["summary"] == summary(rows), "incorrect totals")
+    require(same_metadata(report["summary"], summary(rows)), "incorrect totals")
     if current:
         # Rebuild only from the local manifest. No report-supplied file paths,
         # native reference tools, QEMU or network access enter this step.
@@ -564,7 +595,7 @@ def validate(report, *, current=True):
 
 def load_report(path, *, current=True):
     try:
-        report = json.loads(path.read_text())
+        report = json.loads(path.read_text(), object_pairs_hook=unique_fields)
         validate(report, current=current)
         # Recompute any comparison using the requested baseline, never a cached delta.
         report.pop("comparison", None)

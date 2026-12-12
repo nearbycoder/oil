@@ -44,6 +44,13 @@ class Selection(unittest.TestCase):
             self.path.write_text(json.dumps([bad, case().spec]))
             with self.assertRaises(ValueError):
                 parity.select(["oawk"], suite=self.root)
+        for malformed in [
+            "[null]",
+            '[{"name":"original","name":"duplicate","args":[],"status":0}]',
+        ]:
+            self.path.write_text(malformed)
+            with self.assertRaises(ValueError):
+                parity.select(suite=self.root)
 
 
 class ExactResults(unittest.TestCase):
@@ -366,6 +373,19 @@ class Offline(unittest.TestCase):
         self.report["summary"] = parity.summary(self.report["records"])
         parity.validate(self.report)
         self.assertEqual(parity.status(self.report), 2)
+
+    def test_offline_rejects_ambiguous_or_inconsistent_metadata(self):
+        self.reject(("references", "ogrep", "version"), True)
+        self.reject(("limits", "seconds"), float(parity.TIMEOUT))
+        self.reject(("summary", "total", "match"), True)
+        self.reject(("records", 1, "expected"), True)
+        self.reject(("records", 1, "oil", "stdout"), "invented preview")
+        self.build.assert_not_called()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "duplicate.json"
+            path.write_text('{"target":"linux-arm64",' + json.dumps(self.report)[1:])
+            with self.assertRaisesRegex(ValueError, "duplicate JSON key"):
+                parity.load_report(path)
 
 
 class Baseline(unittest.TestCase):
