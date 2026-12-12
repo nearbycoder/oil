@@ -62,3 +62,20 @@ blocks, Huffman-only literals and repeated matches. Each workload emits
 1 MiB. The script discards one warmup, shuffles eleven rounds and
 verifies the bytes from every timed process. Timings include launch,
 file input and piped output.
+
+## Unpack a file
+
+The [unpack example](examples/unpack.oil) reads up to 8 MiB of compressed
+input and accepts up to 16 MiB of output. It verifies the complete stream
+before its first write. From this directory on Linux x64, run
+
+```sh
+../../seeds/oil-linux-x64 build ../codec/common.oil ../codec/checksum.oil \
+  inflate.oil gzip.oil examples/unpack.oil -o ./unpack
+./unpack gzip < input.gz > output.bin
+```
+
+Other supported modes are `raw` and `zlib`. The command returns 2 with
+a diagnostic on malformed input or a capacity failure. It treats every
+gzip member as part of the same output. Decompression and integrity
+checks run entirely in the Oil executable.

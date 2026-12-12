@@ -1,0 +1,63 @@
+// A bounded, all-or-error filter. The 8 MiB input, 16 MiB output and
+// aligned scratch region share one packed workspace. Do not emit a
+// partially decoded prefix if a trailer or later member is invalid.
+fn unpack_error(code: u64) -> bytes {
+    if code == 1 { "invalid workspace range" } else {
+        if code == 2 { "decoded output exceeds 16 MiB" } else {
+            if code == 3 { "workspace overlap" } else {
+                if code == 4 { "invalid stream" } else {
+                    if code == 5 { "checksum or size mismatch" } else {
+                        if code == 6 { "dictionary required" } else {
+                            if code == 7 { "truncated input" } else {
+                                if code == 8 { "trailing data" } else {
+                                    if code == 9 { "invalid Huffman code" } else { "invalid match distance" }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn unpack_input() -> u64 needs { native, stdin } {
+    while cell(4194303) == 0 {
+        let pos = cell(4194302);
+        match packed_read(pos, wrap_sub(8388609, pos)) {
+            ok(n) {
+                let count = put_cell(4194302, wrap_add(pos, n));
+                if count > 8388608 { let ignored = fault("input exceeds", 8388608); };
+                if n == 0 { let eof = put_cell(4194303, 1); }
+            }
+            err(code) { let ignored = fault("read error", code); }
+        }
+    };
+    cell(4194302)
+}
+
+fn main() -> unit needs { args, native, stdin, stdout, stderr } {
+    let raw = equal(arg(0), "raw");
+    let zlib = equal(arg(0), "zlib");
+    let gzip = equal(arg(0), "gzip");
+    if argc() != 1 || !(raw || zlib || gzip) {
+        let message = write_error("usage: unpack raw|zlib|gzip\n");
+        process_exit(2)
+    };
+    let n = unpack_input();
+    let dst = 8388608;
+    let cap = 16777216;
+    let work = 25165824;
+    let output = if gzip { inflate_gzip_all(0, n, dst, cap, work) } else {
+        if raw { inflate_raw(0, n, dst, cap, work) } else { inflate_zlib(0, n, dst, cap, work) }
+    };
+    match output {
+        ok(size) {
+            match packed_write(dst, size) {
+                ok(written) { }
+                err(code) { let ignored = fault("write error", code); }
+            }
+        }
+        err(code) { let ignored = fault(unpack_error(code), code); }
+    }
+}

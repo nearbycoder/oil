@@ -160,3 +160,17 @@ def multiblock_cases():
     stream = obj.compress(part) + obj.flush(zlib.Z_SYNC_FLUSH)
     stream += obj.compress(part) + obj.flush()
     yield success(stream, part * 2)
+
+
+def command_cases():
+    import gzip
+    text = bytes(range(256)) * 257
+    yield success(raw(text), text, "raw")
+    yield success(zlib.compress(text), text, "zlib")
+    yield success(gzip.compress(text) + gzip.compress(text), text * 2, "gzip")
+    for args in ([], ["bad"], ["raw", "extra"]):
+        yield args, b"", b"", 2, b"usage: unpack raw|zlib|gzip\n"
+    yield ["gzip"], gzip.compress(text) + b"\x1f", b"", 2, b"truncated input 7\n"
+    yield ["raw"], raw(text) + b"x", b"", 2, b"trailing data 8\n"
+    yield ["raw"], b"\x03\x02\0", b"", 2, b"invalid match distance 10\n"
+    yield ["zlib"], zlib.compress(text)[:-1] + b"\0", b"", 2, b"checksum or size mismatch 5\n"

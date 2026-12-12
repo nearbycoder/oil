@@ -48,6 +48,7 @@ def main():
                  *streams.dynamic_cases(), *streams.gzip_cases(), *streams.member_cases(), *streams.multiblock_cases(),
                  *bitstreams.malformed_trees(), *bitstreams.window_cases()]
         run_test(Path(folder), "tests/decode.oil", cases)
+        run_test(Path(folder), "examples/unpack.oil", list(streams.command_cases()))
         run_test(Path(folder), "tests/batch.oil", list(differential.batches(differential.mutations())))
 
 
