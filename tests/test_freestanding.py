@@ -127,7 +127,7 @@ class Sandbox(unittest.TestCase):
         return free.cases_for([task])
 
     def test_all_three_commands_and_warmup_exclusion(self):
-        cases = self.stage("usage", b"1\t.\n")
+        cases = self.stage("usage", run.allocation_oracle(self.lab / "tree"))
         data = free.measure(self.lab, cases, 3, self.core)
         tools = data["usage"]["tools"]
         self.assertEqual(tools["oil"]["command"], ["/lab/odu", "-skl", "."])
@@ -137,6 +137,13 @@ class Sandbox(unittest.TestCase):
             self.assertEqual(tool["samples"], [[1.5, 0.5, 30.0]] * 3)
             self.assertEqual(tool["median"], [1.5, 0.5, 30.0])
         self.assertFalse((self.lab / "newfile").exists())
+
+    def test_changed_disk_fixture_rejects_even_unanimous_commands(self):
+        expected = run.allocation_oracle(self.lab / "tree")
+        wrong = int(expected.split()[0]) + 1
+        cases = self.stage("usage", f"{wrong}\t.\n".encode())
+        with self.assertRaisesRegex(RuntimeError, "block allocation changed"):
+            free.measure(self.lab, cases, 1, self.core)
 
     def test_mismatch_prevents_timing_for_each_participant(self):
         for tool in ("ogrep", "rg", "bgrep"):

@@ -37,12 +37,17 @@ def sha(data):
 
 def archive(dest, revision, paths):
     """Read exactly the selected local objects without touching the checkout."""
+    # A source snapshot can live in a subdirectory of the same repository.
+    # Archive pathspecs must still start at the root of the pinned tree.
+    top = subprocess.check_output(
+        ["git", "-C", ROOT, "rev-parse", "--show-toplevel"], text=True
+    ).rstrip("\n")
     data = subprocess.check_output(
         [
             "git",
             "--no-replace-objects",
             "-C",
-            ROOT,
+            top,
             "archive",
             "--format=tar",
             revision,
