@@ -57,10 +57,12 @@ exit the process. Mark an intentional local discard with
 `let _discard_REASON = expr;`. Strict borrows track aliases of a loan.
 Pass distinct origins if a callee borrows one parameter while mutating
 another. This constraint follows direct calls, wrappers and fold state.
-Strict checking also rejects direct writes when the compiler can prove
-that two byte ranges overlap. It can lose track of ranges through record
-fields, dynamic offsets, unknown write lengths, helpers and captured
-output. Run oloan --deny-unknown on the same sources and review gaps.
+On Linux and Apple silicon, strict checking also rejects direct writes
+when the compiler can prove that two byte ranges overlap. It tracks
+known slice fields, selected match and try payloads and decoded literal
+lengths through immutable locals. Dynamic offsets, helper calls and
+captured output can hide writes. Run oloan --deny-unknown on the same
+sources and review gaps.
 End the borrow before reusing a buffer. For a stable binary copy include
 bootstrap/lib/snapshot/snapshot.oil. snapshot_take_packed takes a start
 and size in bytes, then a scratch start and capacity in cells. Reserve
@@ -188,8 +190,11 @@ exactly once, e.g. match x { some(n) { n } none { 7 } }.
 Use record Item(label: option<bytes>); and Item(label: none, ..item)
 to clear a field. A generic record can declare record Box<T>(item:option<T>);
 with T set to u64, bool or bytes. Box(some(false)) infers Box<bool>.
-Use let b: Box<bool> = Box(none); for an empty box. An unconstrained
-generic function cannot take option<T> or Box<T>.
+Use let b: Box<bool> = Box(none); for an empty box. These generic records
+work on Linux, Apple silicon, Windows x64 and both Wasm profiles. For a
+portable example see bootstrap/tests/portable/generic-option.oil.
+Use concrete parameter types on Windows and Wasm. An unconstrained
+generic function cannot take option<T> or Box<T> of this form.
 For callbacks use fn apply(f: fn(u64) -> u64, x: u64) -> u64 { f(x) }.
 Pass a named pure function or forward an identical callback parameter.
 

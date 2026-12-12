@@ -1,7 +1,7 @@
 # Can a write change a slice borrowed from a record?
 
-At `8aa3ed97`, both Linux compilers accept [slot.oil](slot.oil) with
-`--strict-borrows`. It prints `66`. The field `r.v` refers to bytes
+At `3225f800`, both Linux compilers reject the write in [slot.oil](slot.oil)
+with `--strict-borrows`. The ordinary program prints `66`. The field `r.v` refers to bytes
 `[14, 18)`. Cell 2 writes `[16, 24)`, so index 2 of the live view reads
 the new low byte. Borrowing the same `packed_slice(14, 4)` directly
 reports `write overlaps borrowed slice` at `put_cell`.
@@ -51,7 +51,15 @@ Expect `4f 50 51 52 4f 50 42 00`. The same loan reads `OPQR` and then
 still changes. In `slot.writer-16`, the field supplies the independent
 writer for `slice_put` while the loan comes from a direct descriptor.
 
-## Evidence per host at `8aa3ed97`
+## Results per host
+
+At `3225f800` strict checking rejected all 82 previously missed mutations
+and the two required conflicts. All 90 stable controls ran, including
+`origin.sibling` and `origin.old`. The repository verifier runs this suite
+with `--exact`. The [field tests](../field-spans/) also check two independent
+groups of aliases returned from the same block.
+
+### Baseline at `8aa3ed97`
 
 Native x64 and emulated ARM64 agreed on all 174 ordinary executions,
 170 strict executions and four strict rejections.

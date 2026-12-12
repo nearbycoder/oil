@@ -217,6 +217,9 @@ measured programs from the reported Blood chart.
 Both the reference and self-hosted Linux compilers support sibling imports, forward calls and checked integer ranges. The Rust frontend checks integer ranges, branches, calls, effects and byte access. A Rust interpreter runs pure functions. Clang compiles generated GNU C for native or freestanding Wasm. The native runtime handles I/O and traversal. The [safety boundary](docs/language.md#safety-boundary) includes that runtime and the toolchain. Bad input, I/O failures, resource exhaustion and logic mistakes remain possible.
 
 Oil supports numeric results, scoped file reads and a native loopback HTTP listener. Both compilers support [records](bootstrap/examples/records/) and [enums with exhaustive matches](examples/variants.oil).
+The [same sensor program](bootstrap/tests/portable/generic-option.oil)
+uses a generic record to distinguish a missing reading from `false` on
+Linux, Apple silicon, Windows x64 and WebAssembly.
 The Linux and Apple silicon seeds support [inferred generic functions](bootstrap/tests/generics/),
 [generic results](bootstrap/tests/parametric/), [enums carrying records](bootstrap/tests/variants/)
 and [read-only slice borrows](bootstrap/tests/borrows/).

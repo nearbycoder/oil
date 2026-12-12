@@ -44,9 +44,9 @@ past the final read within the same block still leaves the loan live.
 ## Comparing with strict borrowing
 
 The compiler's [`--strict-borrows`](../../tests/exclusive/) option rejects
-the example too. It checks descriptor origins. `oloan` also compares byte
-ranges. For example, these independently created views pass strict
-checking, but `oloan` finds an overlap at byte 19.
+the example too. It checks descriptor origins and known byte ranges.
+In this example both checks follow the slice through the guarded enum
+arm and identify a write to byte 19 of the workspace.
 
 ```oil
 enum Item { Data(slice), Count(u64) }

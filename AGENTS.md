@@ -143,9 +143,10 @@ The workflow below assumes the Linux checkout unless a tool lists another host.
   On Linux and Apple silicon, the compiler also rejects [direct writes
   when it can determine both byte ranges](bootstrap/tests/strict-spans/README.md).
   For example, after `borrow v = packed_slice(14, 4);`, `put_cell(2, 66)`
-  would write bytes 16 through 23 and overlap the loan. The compiler
-  can lose track of a range through a record field, a helper call,
-  a dynamic offset or an unknown write length.
+  would write bytes 16 through 23 and overlap the loan. The check also
+  follows [known slice fields and selected payloads](bootstrap/tests/field-spans/README.md)
+  through copies, updates, `match` and `try`. It can lose the range at
+  a helper call, a dynamic offset or an unknown write length.
 - A borrow reads the current bytes. End it before reusing the buffer.
   For an immutable copy, include [snapshot.oil](bootstrap/lib/snapshot/snapshot.oil)
   and call `snapshot_take_packed(start, size, scratch, capacity)`.
@@ -158,9 +159,11 @@ The workflow below assumes the Linux checkout unless a tool lists another host.
 - For an optional field in a [generic record](bootstrap/tests/generic-options/README.md),
   declare `record Box<T>(item: option<T>);`. Use `Box(some(false))`
   or supply a type for absence with `let b: Box<bool> = Box(none);`.
-  Only `u64`, `bool` and `bytes` can fill that parameter. This works with
-  the Linux and Apple silicon compilers. Use a concrete field on Windows
-  and Wasm.
+  Only `u64`, `bool` and `bytes` can fill that parameter. The
+  [same program](bootstrap/tests/portable/generic-option.oil) distinguishes
+  unknown, off and on across Linux, Apple silicon, Windows x64 and both
+  Wasm modes. Use concrete function signatures such as `Reading<bool>`
+  when targeting Windows or Wasm. See the [shared cases](bootstrap/tests/generic-cross/README.md).
 - On Linux, use `if end > start { 42 / (end - start) } else { 0 }` with
   the same unsigned locals. A weak `>=` guard admits zero. Choose signed
   types explicitly and handle out-of-range input.
