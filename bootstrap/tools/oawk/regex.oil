@@ -125,6 +125,76 @@ fn ar_get() -> u64 needs { native } {
     c
 }
 
+// A byte table keeps matching in constant time even for wide ranges.
+// The packed storage at 3425000 occupies 32 cells per class.
+fn ar_table_set(table: u64, c: u64, value: u64) -> unit needs { native } {
+    let saved = packed_set(wrap_add(table, c), value);
+}
+
+fn ar_table() -> u64 needs { native } {
+    if cell(3410008) == 128 { ar_fail(3); 0 } else {
+        let table = wrap_add(27400000, wrap_mul(cell(3410008), 256));
+        ar_inc(3410008);
+        for i in range(32) { ar_put(wrap_add(table / 8, i), 0) };
+        table
+    }
+}
+
+fn ar_include(table: u64, c: u64) -> unit needs { native } {
+    ar_table_set(table, c, 1);
+    if cell(3410002) != 0 {
+        let lower = ar_lower(c);
+        if lower >= 97 && lower <= 122 {
+            ar_table_set(table, lower, 1);
+            ar_table_set(table, wrap_sub(lower, 32), 1)
+        }
+    }
+}
+
+fn ar_invert(table: u64) -> unit needs { native } {
+    for i in range(256) {
+        ar_table_set(table, i, packed_get(wrap_add(table, i)) ^ 1)
+    }
+}
+
+fn ar_look(n: u64) -> u64 needs { native } {
+    let i = wrap_add(cell(3410004), n);
+    if i < cell(3410003) { cell(wrap_add(3420000, i)) } else { 256 }
+}
+
+fn ar_symbol() -> u64 needs { native } {
+    let c = ar_get();
+    if c == 92 { ar_get() } else { c }
+}
+
+fn ar_bracket() -> unit needs { native } {
+    let table = ar_table();
+    let negate = ar_peek() == 94;
+    if negate { ar_inc(3410004) };
+    let begin = cell(3410004);
+    while ar_error() == 0 && (cell(3410004) == begin || ar_peek() != 93) {
+        let low = ar_symbol();
+        if low > 255 { ar_fail(2) } else {
+            if ar_peek() == 45 && ar_look(1) != 93 {
+                ar_inc(3410004);
+                let high = ar_symbol();
+                if high < low || high > 255 || (ar_peek() == 45 && ar_look(1) != 93) {
+                    ar_fail(2)
+                } else {
+                    for i in range(wrap_add(1, wrap_sub(high, low))) {
+                        ar_include(table, wrap_add(low, i))
+                    }
+                }
+            } else { ar_include(table, low) }
+        }
+    };
+    if ar_error() == 0 {
+        ar_inc(3410004);
+        if negate { ar_invert(table) };
+        ar_emit(3, table)
+    }
+}
+
 fn ar_atom(c: u64) -> unit needs { native } {
     ar_put(3410007, ar_pc());
     if c == 46 { ar_emit(2, 0) } else {
@@ -134,7 +204,7 @@ fn ar_atom(c: u64) -> unit needs { native } {
                     let escaped = ar_get();
                     if escaped == 256 { ar_fail(2) } else { ar_emit(1, escaped) }
                 } else {
-                    if ar_special(c) && c != 41 { ar_fail(2) } else { ar_emit(1, c) }
+                    if c == 91 { ar_bracket() } else { ar_emit(1, c) }
                 }
             }
         }
@@ -226,6 +296,7 @@ fn ar_compile() -> unit needs { native } {
     ar_put(3410004, 0);
     ar_put(3410005, 3411000);
     ar_put(3410006, 0);
+    ar_put(3410008, 0);
     ar_open(0);
     while ar_peek() != 256 && ar_error() == 0 {
         ar_decode(ar_get())
@@ -274,7 +345,7 @@ fn ar_accept(thread: u64, position: u64) -> unit needs { native } {
 }
 
 fn ar_consume(op: u64, operand: u64, c: u64) -> bool needs { native } {
-    if op == 1 { ar_equivalent(c, operand) } else { op == 2 }
+    if op == 1 { ar_equivalent(c, operand) } else { op == 2 || packed_get(wrap_add(operand, c)) == 1 }
 }
 
 fn ar_transition(thread: u64, pc: u64, c: u64, pos: u64, length: u64) -> unit needs { native } {
