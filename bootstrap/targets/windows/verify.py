@@ -448,7 +448,11 @@ def try_cases(good, bad):
             let n=try value;
             write("in "); print(n);
             let d=try scale;
-            if d>0 {mark(); ok(divide(n,d))} else {write("zero "); err(1)}
+            if n>9223372036854775807 {err(2)} else {
+                if d>9223372036854775807 {err(2)} else {
+                    if d>0 {mark(); ok(divide(n,d))} else {write("zero "); err(1)}
+                }
+            }
         }
         fn divide(n:u64[0..=9223372036854775807],d:u64[1..=9223372036854775807])
                 ->u64[0..=9223372036854775807]{n/d}
@@ -465,7 +469,7 @@ def try_cases(good, bad):
     good.append((b"""
         fn recover_arm(r:result,first:bool)->u64 {
             let arm=if first {let x=try r; ok(x)} else {let x=try r; err(x)};
-            match arm {ok(value){value} err(code){code+1}}
+            match arm {ok(value){value} err(code){sat_add(code,1)}}
         }
         fn invert(r:result,step:result)->result {
             let arm=match r {

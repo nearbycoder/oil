@@ -4,7 +4,7 @@
 // The scheduler follows, then the writer and its shared wire buffer.
 fn reactor_cells(limit: u64, slots: u64) -> result {
     let schedule = try reactor_schedule_cells(slots);
-    let fixed = schedule + 20;
+    let fixed = sat_add(schedule, 20);
     if fixed > 4194304 || limit > sat_sub(4194304, fixed) { err(22) } else {
         ok(wrap_add(fixed, limit) & 8388607)
     }
