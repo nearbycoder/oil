@@ -18,7 +18,31 @@ const views = [
   // The default command comparison needs no JSON. The first archive also has
   // prerendered rows, but fetches its data before enabling the controls.
   ["?suite=pure#benchmarks", ["#benchmarks h2", "#suite > button", "#scope", "#chart .line"]],
+  ["?suite=apple#benchmarks", ["#benchmarks h2", "#suite > button", "#apple-title", "#apple-descriptors"]],
+  ...["macos", "windows"].map(id => [
+    `?platform=${id}#start`, ["#start h2", `#${id}[aria-pressed=true]`, `#commands-${id}`],
+  ]),
 ];
+
+async function checkAppleRuns(page) {
+  const study = page.locator("#apple-study");
+  const versions = [["descriptors", 19, 2], ["counts", 19, 2], ["updated", 17, 1], ["first", 17, 3]];
+  for (const [version, rows, unresolved] of versions) {
+    await study.locator("#apple-" + version).click();
+    assert.equal(await study.locator("a[download]:visible").count(), 2);
+    for (const run of ["one", "two"]) {
+      await study.locator("#apple-run-" + run).click();
+      const key = run === "one" ? version : version === "first" ? "repeat" : version + "-repeat";
+      const panel = study.locator(".panel:visible");
+      assert.equal(await panel.getAttribute("id"), `apple-${key}-view`);
+      assert.equal(await panel.locator(".line:visible").count(), rows);
+      assert.ok(await study.evaluate(e => e.scrollWidth <= e.clientWidth + 1), key);
+      await study.locator("#apple-losses").click();
+      assert.equal(await panel.locator(".line:visible").count(), unresolved);
+      await study.locator("#apple-losses").click();
+    }
+  }
+}
 
 function observeShifts() {
   const shifts = [];
@@ -153,6 +177,8 @@ async function measure(context, url, selectors) {
   if (shifts.length) console.log(shifts);
   assert.equal(score, 0, "Unexpected cumulative layout shift");
   assert.ok(delta <= 1, "Frame changed by more than 1 CSS pixel");
+  if (url.includes("?suite=apple")) await checkAppleRuns(page);
+  assert.deepEqual(errors, []);
 }
 
 const browser = await chromium.launch({

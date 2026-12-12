@@ -32,7 +32,7 @@ for study in compiler applications commands; do
 done
 cp bench/updates/command-followup.json "$dir/"
 cp bench/updates/commands-8d822e8.json "$dir/"
-for run in first repeat updated updated-repeat counts counts-repeat; do
+for run in first repeat updated updated-repeat counts counts-repeat descriptors descriptors-repeat; do
     cp "bench/agent/apple-tools/$run.json" "$dir/apple-$run.json"
 done
 cp bench/agent/changes/linux-x64.json "$dir/check-sessions.json"

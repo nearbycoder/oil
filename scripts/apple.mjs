@@ -36,6 +36,7 @@ const plans = new Map([
   ["44254eb72fd31660a268ecd9bcda5bb14e8158533b5a012cb75b88edea6b485e", original],
   ["87be2cb390c82642509eab2ceab5939e55e9013e018a8a9f796b9adbf4db6dcb", original],
   ["0080f5775bfc61ad0ef1614da2fe2c7afa317eb423992280bf7f2b18a0422cad", withCounts],
+  ["4e6e4b32112888ec669f4fe3d6e3d736e137ab09aa607c1c1113d213ebad66b8", withCounts],
 ]);
 
 function plot(report, seed, workloads) {

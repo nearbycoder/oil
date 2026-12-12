@@ -18,6 +18,14 @@ const commands = (id) => {
 };
 assert.match(commands("reference"), /cargo build --release --locked/);
 assert.match(read("AGENTS.md"), /https:\/\/github.com\/nearbycoder\/oil\/blob\/[a-f0-9]{40}\/docs\/platform-bootstrap.md/);
+for (const [, link] of read("AGENTS.md").matchAll(/\]\(([^)]+)\)/g)) {
+  if (["llms.txt", "llms-reference.txt"].includes(link)) {
+    assert.ok(read(link).length);
+    continue;
+  }
+  assert.ok(link.startsWith("https://nearbycoder.github.io/oil/") ||
+    link.startsWith(`https://github.com/nearbycoder/oil/blob/${read("version.txt").trim()}/`), link);
+}
 assert.ok(site.includes('href="./AGENTS.md?v='));
 const manifest = JSON.parse(read("install.json"));
 assert.equal(manifest.schema, "oil.install.v1");

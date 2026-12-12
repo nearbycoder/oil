@@ -357,7 +357,20 @@ function switchPanels(ids) {
   });
 }
 switchPanels(["latest-run", "followup-run", "original-run", "inputs-run"]);
-switchPanels([...document.querySelectorAll("#apple-study .runs button")].map(button => button.id));
+// Each version has two runs. Keep the run and the slower-results filter
+// selected when changing versions.
+function showAppleRun() {
+  const version = $("apple-versions").querySelector('[aria-pressed="true"]');
+  const run = $("apple-runs").querySelector('[aria-pressed="true"]');
+  const views = run.getAttribute("aria-controls").split(" ");
+  const selected = version.getAttribute("aria-controls").split(" ").find(id => views.includes(id));
+  for (const panel of $("apple-study").querySelectorAll(".panel"))
+    panel.hidden = panel.id !== selected;
+  for (const item of $("apple-study").querySelectorAll("[data-apple]"))
+    item.hidden = item.dataset.apple !== version.id;
+}
+for (const group of $("apple-study").querySelectorAll(".runs"))
+  switchRun([...group.querySelectorAll("button")].map(button => button.id), showAppleRun);
 const appleLosses = $("apple-losses");
 appleLosses.onclick = () => {
   const onlyLosses = appleLosses.getAttribute("aria-pressed") !== "true";

@@ -763,20 +763,40 @@
         <section class="build-study compact-charts" id="apple-study" aria-labelledby="apple-title" hidden>
           <div class="heading">
             <h3 id="apple-title">Oil vs. macOS on Apple silicon</h3>
-            <div class="runs" role="group" aria-label="Apple M6 measurement">
-              <button id="apple-counts" aria-controls="apple-counts-view" aria-pressed="true">Latest</button>
-              <button id="apple-counts-repeat" aria-controls="apple-counts-repeat-view" aria-pressed="false">Latest repeat</button>
-              <button id="apple-updated" aria-controls="apple-updated-view" aria-pressed="false">Updated</button>
-              <button id="apple-updated-repeat" aria-controls="apple-updated-repeat-view" aria-pressed="false">Updated repeat</button>
-              <button id="apple-first" aria-controls="apple-first-view" aria-pressed="false">Original</button>
-              <button id="apple-repeat" aria-controls="apple-repeat-view" aria-pressed="false">Original repeat</button>
+            <div class="apple-controls">
+              <div class="runs" id="apple-versions" role="group" aria-label="Oil version">
+                <button id="apple-descriptors" aria-controls="apple-descriptors-view apple-descriptors-repeat-view" aria-pressed="true">Latest</button>
+                <button id="apple-counts" aria-controls="apple-counts-view apple-counts-repeat-view" aria-pressed="false">First counts</button>
+                <button id="apple-updated" aria-controls="apple-updated-view apple-updated-repeat-view" aria-pressed="false">Filter update</button>
+                <button id="apple-first" aria-controls="apple-first-view apple-repeat-view" aria-pressed="false">Original</button>
+              </div>
+              <div class="runs" id="apple-runs" role="group" aria-label="Apple M6 measurement">
+                <button id="apple-run-one" aria-controls="apple-descriptors-view apple-counts-view apple-updated-view apple-first-view" aria-pressed="true">Run 1</button>
+                <button id="apple-run-two" aria-controls="apple-descriptors-repeat-view apple-counts-repeat-view apple-updated-repeat-view apple-repeat-view" aria-pressed="false">Run 2</button>
+              </div>
             </div>
           </div>
-          <p>
-            Oil was faster on 17 of 19 workloads in both latest runs on one
-            Apple M6 running macOS 27.3. Compared with wc, owc took about half
-            as long to count lines but 13.20% and 17.61% longer to count bytes.
-            Reading the last 1,000 lines was too close to call in both runs.
+          <p data-apple="apple-descriptors">
+            Oil was faster on 17 of 19 workloads in both runs. Counting bytes
+            still took owc 5.02% and 5.46% longer than macOS wc. The gap
+            narrowed from 13.20% and 17.61% in the first count runs.
+            Reading the last 1,000 lines was too close to call.
+          </p>
+          <p data-apple="apple-counts" hidden>
+            The first runs to include line and byte counts favored Oil on 17
+            of 19 workloads. Compared with wc, owc took about half as long to
+            count lines but 13.20% and 17.61% longer to count bytes. Reading
+            the last 1,000 lines was inconclusive in both runs.
+          </p>
+          <p data-apple="apple-updated" hidden>
+            Oil was faster on 16 of 17 workloads in both runs. The updated
+            CSV and JSON filters beat system awk and jq. Reading the last
+            1,000 lines was too close to call.
+          </p>
+          <p data-apple="apple-first" hidden>
+            Oil was faster on 14 of 17 workloads in both original runs. The
+            macOS tools were faster at reading the last 1,000 lines, filtering
+            and reordering CSV fields, and filtering JSON events.
           </p>
           <div class="apple-legend">
             <div class="keys">
@@ -784,52 +804,70 @@
               <b class="native"><svg><use href="#drop" /></svg>macOS</b>
             </div>
             <div class="views">
-              <button id="apple-losses" aria-controls="apple-counts-view apple-counts-repeat-view apple-updated-view apple-updated-repeat-view apple-first-view apple-repeat-view" aria-pressed="false">
+              <button id="apple-losses" aria-controls="apple-descriptors-view apple-descriptors-repeat-view apple-counts-view apple-counts-repeat-view apple-updated-view apple-updated-repeat-view apple-first-view apple-repeat-view" aria-pressed="false">
                 <svg><use href="#slower" /></svg>Slower or inconclusive
               </button>
             </div>
           </div>
-          <div class="panel" id="apple-counts-view" role="region" aria-labelledby="apple-counts"><!-- apple counts --></div>
-          <div class="panel" id="apple-counts-repeat-view" role="region" aria-labelledby="apple-counts-repeat" hidden><!-- apple counts repeat --></div>
-          <div class="panel" id="apple-updated-view" role="region" aria-labelledby="apple-updated" hidden><!-- apple updated --></div>
-          <div class="panel" id="apple-updated-repeat-view" role="region" aria-labelledby="apple-updated-repeat" hidden><!-- apple updated repeat --></div>
-          <div class="panel" id="apple-first-view" role="region" aria-labelledby="apple-first" hidden><!-- apple first --></div>
-          <div class="panel" id="apple-repeat-view" role="region" aria-labelledby="apple-repeat" hidden><!-- apple repeat --></div>
+          <div class="panel" id="apple-descriptors-view" role="region" aria-labelledby="apple-descriptors apple-run-one"><!-- apple descriptors --></div>
+          <div class="panel" id="apple-descriptors-repeat-view" role="region" aria-labelledby="apple-descriptors apple-run-two" hidden><!-- apple descriptors repeat --></div>
+          <div class="panel" id="apple-counts-view" role="region" aria-labelledby="apple-counts apple-run-one" hidden><!-- apple counts --></div>
+          <div class="panel" id="apple-counts-repeat-view" role="region" aria-labelledby="apple-counts apple-run-two" hidden><!-- apple counts repeat --></div>
+          <div class="panel" id="apple-updated-view" role="region" aria-labelledby="apple-updated apple-run-one" hidden><!-- apple updated --></div>
+          <div class="panel" id="apple-updated-repeat-view" role="region" aria-labelledby="apple-updated apple-run-two" hidden><!-- apple updated repeat --></div>
+          <div class="panel" id="apple-first-view" role="region" aria-labelledby="apple-first apple-run-one" hidden><!-- apple first --></div>
+          <div class="panel" id="apple-repeat-view" role="region" aria-labelledby="apple-first apple-run-two" hidden><!-- apple repeat --></div>
           <p class="fine">
+            All runs used one Apple M6 running macOS 27.3.
             Bars show median wall time from launch to exit with regular files.
             Each workload has its own scale. Percentages show the median of
             31 paired time changes relative to macOS after two warmup rounds.
-            A winner needs a 95% interval that excludes zero. Every command
-            passed its output and exit checks. macOS wc padded the counts with
-            spaces. Regular files allow size lookups, so the byte count alone
-            cannot establish read throughput.
+            The 95% sign-test interval must exclude zero to call a winner.
+            Every command passed its output and exit checks.
           </p>
-          <p class="fine">
-            The four earlier runs covered 17 workloads without the two counts.
-            Oil was faster on 14 in both original runs and 16 in both updated
-            runs, when the CSV and JSON filters beat system awk and jq.
+          <p class="fine" data-apple="apple-descriptors">
+            The latest owc can count unread bytes from the file size and current
+            position. These timings include process startup and cannot establish
+            read throughput. macOS wc padded both counts with spaces.
           </p>
-          <div class="jump">
-            <a class="link" href="./apple-counts.json" download
-              >Latest samples <svg><use href="#download" /></svg></a>
-            <a class="link" href="./apple-counts-repeat.json" download
-              >Latest repeat <svg><use href="#download" /></svg></a>
-            <a class="link" href="./apple-updated.json" download
-              >Updated samples <svg><use href="#download" /></svg></a>
-            <a class="link" href="./apple-updated-repeat.json" download
-              >Updated repeat <svg><use href="#download" /></svg></a>
-            <a class="link" href="./apple-first.json" download
-              >Original samples <svg><use href="#download" /></svg></a>
-            <a class="link" href="./apple-repeat.json" download
-              >Original repeat <svg><use href="#download" /></svg></a>
+          <p class="fine" data-apple="apple-counts" hidden>
+            This version of owc read the whole file to count bytes. Regular
+            files allow size lookups, so the byte count alone cannot establish
+            read throughput. macOS wc padded both counts with spaces.
+          </p>
+          <div class="jump" data-apple="apple-descriptors">
+            <a class="link" href="./apple-descriptors.json" download
+              >Run 1 samples <svg><use href="#download" /></svg></a>
+            <a class="link" href="./apple-descriptors-repeat.json" download
+              >Run 2 samples <svg><use href="#download" /></svg></a>
+            <a class="link" href="https://github.com/nearbycoder/oil/tree/d42874933675b8463683d05cc4c41ae71af8ce3e/bench/agent/apple-tools"
+              >Source and method <svg><use href="#out" /></svg></a>
           </div>
-          <div class="jump">
+          <div class="jump" data-apple="apple-counts" hidden>
+            <a class="link" href="./apple-counts.json" download
+              >Run 1 samples <svg><use href="#download" /></svg></a>
+            <a class="link" href="./apple-counts-repeat.json" download
+              >Run 2 samples <svg><use href="#download" /></svg></a>
             <a class="link" href="https://github.com/nearbycoder/oil/tree/6a275ad8f67a85da23b1861b2b3cf51956c2eee3/bench/agent/apple-tools"
-              >Latest source <svg><use href="#out" /></svg></a>
+              >Source and method <svg><use href="#out" /></svg></a>
+          </div>
+          <div class="jump" data-apple="apple-updated" hidden>
+            <a class="link" href="./apple-updated.json" download
+              >Run 1 samples <svg><use href="#download" /></svg></a>
+            <a class="link" href="./apple-updated-repeat.json" download
+              >Run 2 samples <svg><use href="#download" /></svg></a>
             <a class="link" href="https://github.com/nearbycoder/oil/tree/e19e7308934a932ba0c052d56a6b53bb50232f57/bench/agent/apple-tools"
-              >Updated source <svg><use href="#out" /></svg></a>
+              >Source and method <svg><use href="#out" /></svg></a>
+            <a class="link" href="https://github.com/nearbycoder/oil/tree/04c2fd28af8f087f8efed3d030d74e3fdffb4249/bench/agent/apple-tools"
+              >Earlier results <svg><use href="#out" /></svg></a>
+          </div>
+          <div class="jump" data-apple="apple-first" hidden>
+            <a class="link" href="./apple-first.json" download
+              >Run 1 samples <svg><use href="#download" /></svg></a>
+            <a class="link" href="./apple-repeat.json" download
+              >Run 2 samples <svg><use href="#download" /></svg></a>
             <a class="link" href="https://github.com/nearbycoder/oil/tree/fbf7c9ff4a064217377121dff68ce4e10704ff02/bench/agent/apple-tools"
-              >Original source <svg><use href="#out" /></svg></a>
+              >Source and method <svg><use href="#out" /></svg></a>
             <a class="link" href="https://github.com/nearbycoder/oil/tree/04c2fd28af8f087f8efed3d030d74e3fdffb4249/bench/agent/apple-tools"
               >Earlier results <svg><use href="#out" /></svg></a>
           </div>

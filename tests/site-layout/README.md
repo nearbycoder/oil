@@ -14,13 +14,18 @@ node tests/site-layout/check.mjs out/pages.XXXXXX
 The runner opens a fresh offline context per case and fulfills requests from
 the flat Pages directory. It rejects other origins and missing files. Each
 case loads the URL once, then measures an actual reload with caching disabled.
-Both 1440×900 desktop and 390×844 mobile emulation cover three views.
+Both 1440×900 desktop and 390×844 mobile emulation cover six views.
 
 * `/oil/` checks the hero heading, actions and measurement strip.
 * `/oil/#benchmarks` checks the default suite picker, headings and first row
   of the latest command comparison. The build includes these results in HTML.
 * `/oil/?suite=pure#benchmarks` checks the first archive while its prerendered
   rows wait for `freestanding.json` and again after the controls become usable.
+* `/oil/?suite=apple#benchmarks` checks the title and version controls.
+  After measuring the reload, it exercises all eight charts, the download
+  links, row counts and the filter for slower and inconclusive results.
+* `/oil/?platform=macos#start` and `/oil/?platform=windows#start` check
+  the requested platform, pressed button and visible install commands.
 
 Fonts, data (including the playground worker's Wasm) and images stay pending
 until at least 600 ms after first contentful paint. The test releases each

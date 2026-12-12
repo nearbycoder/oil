@@ -1,14 +1,19 @@
 #apple-study {
   margin-top: 32px;
 }
-#apple-study .heading,
-#apple-study .runs {
+.apple-controls {
+  display: flex;
   flex-wrap: wrap;
+  gap: 10px;
+  max-width: 100%;
 }
 #apple-study .runs button {
   padding-inline: 12px;
 }
-@media (max-width: 760px) {
+@media (max-width: 640px) {
+  .apple-controls {
+    width: 100%;
+  }
   #apple-study .runs,
   #apple-study .jump {
     display: grid;
@@ -18,6 +23,9 @@
   #apple-study .jump {
     justify-items: start;
     column-gap: 12px;
+  }
+  #apple-study .jump .link:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
   }
 }
 .apple-legend {
@@ -41,10 +49,10 @@
   border: 0;
   outline: 1px solid var(--line);
 }
-/* Give the two new comparisons a row together, then keep the original 17
+/* Give the two count comparisons a row together, then keep the original 17
    in their existing order. Filtered results still share the available space. */
 @container (min-width: 1062px) {
-  #apple-study [id^="apple-counts"] .line:nth-child(-n+2) {
+  #apple-study .panel:has(> .line:nth-child(19)) .line:nth-child(-n+2) {
     flex-basis: 50%;
   }
 }

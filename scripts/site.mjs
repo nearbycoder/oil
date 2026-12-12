@@ -46,7 +46,7 @@ const read = (name) => readFileSync(resolve(dir, name), "utf8");
 const revision = read("version.txt").trim();
 const version = revision.slice(0, 12);
 // Relative repository links in the agent guide must also work from Pages.
-const guide = read("AGENTS.md").replace(/\]\(((?:bootstrap|docs)\/[\w./-]+)\)/g, (_, path) => {
+const guide = read("AGENTS.md").replace(/\]\(((?:bench|bootstrap|docs)\/[\w./-]+)\)/g, (_, path) => {
   readFileSync(resolve(path));
   return `](https://github.com/nearbycoder/oil/blob/${revision}/${path})`;
 });
@@ -109,6 +109,10 @@ const updatedApple = applePlots(
 const countsApple = applePlots(
   pinnedReport("apple-counts.json", "24a113534a60804f885273864dffe4f1697e64a868d9ad02866d6f0da8711cb7"),
   pinnedReport("apple-counts-repeat.json", "4b8777bb3352e71ca7b00a2220462d2f28078617459bbb7b4094a521d1257be3"),
+);
+const descriptorsApple = applePlots(
+  pinnedReport("apple-descriptors.json", "826b140fd2441564fcf4d2420afdd6379d36ff272e4b5602cfe28a4007dca71c"),
+  pinnedReport("apple-descriptors-repeat.json", "9b4fc86e83793854233b42dec962a8468466026b05b80ebc5af8c0e49f402c6f"),
 );
 const matched = commandBuilds(
   pinnedReport("commands-8d822e8.json", "d614f9703eae32279359fd47e86a03954b16cff2ffb7cc827ee9c5cf53e9c575"),
@@ -174,6 +178,8 @@ const slots = [
   ["<!-- apple updated repeat -->", updatedApple.repeat],
   ["<!-- apple counts -->", countsApple.first],
   ["<!-- apple counts repeat -->", countsApple.repeat],
+  ["<!-- apple descriptors -->", descriptorsApple.first],
+  ["<!-- apple descriptors repeat -->", descriptorsApple.repeat],
   ["<!-- latest peers -->", matched.peers],
   ["<!-- latest changes -->", matched.changes],
   ["<!-- followup peers -->", repeat.peers],
@@ -243,6 +249,8 @@ for (const [from, to] of [
   ["index.html", "apple-updated-repeat.json"],
   ["index.html", "apple-counts.json"],
   ["index.html", "apple-counts-repeat.json"],
+  ["index.html", "apple-descriptors.json"],
+  ["index.html", "apple-descriptors-repeat.json"],
   ["index.html", "race.css"],
   ["index.html", "levenshtein.json"],
   ["index.html", "levenshtein-kernel.json"],

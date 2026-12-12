@@ -10,7 +10,9 @@ const plots = applePlots(first, repeat);
 const updated = read("updated"), updatedRepeat = read("updated-repeat");
 const followup = applePlots(updated, updatedRepeat);
 const counts = read("counts"), countsRepeat = read("counts-repeat");
-const latest = applePlots(counts, countsRepeat);
+const initialCounts = applePlots(counts, countsRepeat);
+const descriptors = read("descriptors"), descriptorsRepeat = read("descriptors-repeat");
+const latest = applePlots(descriptors, descriptorsRepeat);
 const number = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 5 }).format;
 
 function checkPlot(plot, report, expectedLosses, expectedUncertain, tasks = 17) {
@@ -53,10 +55,20 @@ checkPlot(plots.first, first, originalLosses, []);
 checkPlot(plots.repeat, repeat, originalLosses, []);
 checkPlot(followup.first, updated, [], ["last_lines"]);
 checkPlot(followup.repeat, updatedRepeat, [], ["last_lines"]);
-checkPlot(latest.first, counts, ["byte_count"], ["last_lines"], 19);
-checkPlot(latest.repeat, countsRepeat, ["byte_count"], ["last_lines"], 19);
-assert.match(latest.first, /class="comparison behind">Oil time \+13\.20%/);
-assert.match(latest.repeat, /class="comparison behind">Oil time \+17\.61%/);
+checkPlot(initialCounts.first, counts, ["byte_count"], ["last_lines"], 19);
+checkPlot(initialCounts.repeat, countsRepeat, ["byte_count"], ["last_lines"], 19);
+assert.match(initialCounts.first, /class="comparison behind">Oil time \+13\.20%/);
+assert.match(initialCounts.repeat, /class="comparison behind">Oil time \+17\.61%/);
+checkPlot(latest.first, descriptors, ["byte_count"], ["last_lines"], 19);
+checkPlot(latest.repeat, descriptorsRepeat, ["byte_count"], ["last_lines"], 19);
+// The first byte-count interval rounds to 0.00% at its lower bound.
+// The unrounded value is positive, so this is still a win for macOS.
+const lower = descriptors.summary.byte_count.interval_95_pct[0];
+assert.ok(lower > 0 && lower < 0.005);
+assert.match(latest.first, /class="comparison behind">Oil time \+5\.02%/);
+assert.match(latest.repeat, /class="comparison behind">Oil time \+5\.46%/);
+assert.deepEqual(descriptors.plan.cases, counts.plan.cases);
+assert.deepEqual(descriptors.peers, counts.peers);
 // The first updated run has a lower separate Oil median but positive paired change.
 assert.ok(updated.summary.last_lines.oil_ms < updated.summary.last_lines.native_ms);
 assert.match(followup.first, /Inconclusive · \+1\.11%/);
@@ -90,6 +102,9 @@ assert.throws(() => applePlots(first, updatedRepeat));
 assert.throws(() => applePlots(counts, updatedRepeat));
 assert.throws(() => applePlots(updated, countsRepeat));
 assert.throws(() => applePlots(countsRepeat, counts));
+assert.throws(() => applePlots(descriptorsRepeat, descriptors));
+assert.throws(() => applePlots(descriptors, countsRepeat));
+assert.throws(() => applePlots(counts, descriptorsRepeat));
 for (const mutate of [
   run => run.host.machine = "x86_64",
   run => run.host.cpu = "Apple M1",
