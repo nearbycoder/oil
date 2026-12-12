@@ -34,6 +34,10 @@ SIGNED_LOCAL = b"fn f()->bool{let x:i64=-4;x/2<0}fn main()->unit{let x=f();}"
 ARRAY = (b"fn main()->unit{let v=last([1,2,3]);}"
          b"private fn last(a:[u64;3])->u64{a[3-1]}")
 ARRAY_GET = b"fn main()->unit{let x=match array_get([4,5],1){ok(v){v}err(e){e}};}"
+SET_TRACE = Path(__file__).resolve().parent / "tests/array-set.oil"
+ARRAY_SET = SET_TRACE.read_bytes()
+WIDE_SET = b"fn main()->unit{let r=array_set([0,1,2,3,4,5,6,7],0,9);}"
+WIDE_RESULT = b"fn main()->unit{let r:result<[u64;8],u64>=err(8);}"
 FIELD = b"record R(n:u64);fn f(r:R)->u64{if r.n>0{6/r.n}else{0}}fn main()->unit{let n=f(R(2));}"
 VALID = [
     TINY,
@@ -59,6 +63,7 @@ VALID = [
     SIGNED_LOCAL,
     ARRAY,
     ARRAY_GET,
+    ARRAY_SET,
     FIELD,
     FORWARD,
     PRIVATE,
@@ -84,6 +89,9 @@ INVALID = [
     SIGNED_LOCAL.replace(b"x/2", b"x/0"),
     ARRAY.replace(b"3-1", b"3-0"),
     ARRAY_GET.replace(b"],1)", b"],true)"),
+    ARRAY_SET.replace(b"mark(42)", b"false"),
+    WIDE_SET,
+    WIDE_RESULT,
     FIELD.replace(b"r.n>0", b"r.n<1"),
     b"fn main()->unit{let a=A(1);}",
     b"fn f(x:u8)->u16{x}fn main()->unit{let a=f(256);}",
@@ -124,6 +132,24 @@ def verify_embedding(folder, compiler, label, oracle):
     assert not passed.stdout and not passed.stderr
     failed = execute(command, BROKEN_PRIVATE, status=2)
     assert not failed.stderr and failed.stdout == oracle[BROKEN_PRIVATE], failed
+
+
+def verify_array_set(folder, compiler, oracle):
+    # The receiver and the payload annotation have independent limits.
+    for source, message in [(WIDE_SET, "array_set result supports at most 7 elements"),
+                            (WIDE_RESULT, "invalid result payload type")]:
+        issue = json.loads(oracle[source])["diagnostics"][0]
+        assert (issue["message"], issue["byte"]) == (message, source.index(b"[")), issue
+
+    # ocheck only checks this frame. Run it with the same target compiler
+    # to verify argument order, copies and the early exit on a miss.
+    image = folder / "array-set"
+    execute([*compiler, "build", "--must-use", "--strict-borrows", SET_TRACE, "-o", image])
+    trace = execute([*compiler[:-1], image])
+    assert not trace.stderr and trace.stdout == (
+        b"10\n1\n42\n20\nok 10\n42\n20\n"
+        b"10\n18446744073709551615\n42\nerr 18446744073709551615\n20\n"
+    ), trace
 
 
 def edit_cases(x64):
@@ -236,6 +262,7 @@ def edit_cases(x64):
     yield from signed_edits()
     yield from array_edits(x64)
     yield from array_get_edits()
+    yield from array_set_edits()
     # The final callback receiver leaves cell 124 set. A subsequent
     # diagnostic must not restart the previous frame as a pending retry.
     last_receiver = b"fn main()->unit{}fn apply(f:fn()->unit)->unit{f()}"
@@ -577,6 +604,105 @@ def array_get_edits():
                     (ARRAY_GET, 0)]
 
 
+def array_set_edits():
+    # A local result keeps the exact array width, including a one-word
+    # array. Change the caller through every hit, the first miss and MAX.
+    for n in range(1, 8):
+        values = ",".join(map(str, range(n)))
+        base = (f"fn edit(a:[u64;{n}],i:u64,x:u64)->u64{{"
+                f"let r:result<[u64;{n}],u64>=array_set(a,i,x);"
+                f"match r{{ok(b){{b[{n-1}]}}err(e){{e}}}}}}"
+                f"fn main()->unit{{let y=edit([{values}],0,9);}}").encode()
+        yield from [(base, 0), (base, 2)]
+        for i in range(1, n + 1):
+            yield base.replace(b"],0,", f"],{i},".encode()), 1
+        large = base.replace(b"],0,", b"],0+18446744073709551615,")
+        wrong = large.replace(f";{n}],u64>".encode(), f";{n+1}],u64>".encode())
+        yield from [(large, 1), (large, 2), (wrong, None), (base, 0),
+                    (base.replace(f"b[{n-1}]".encode(), f"b[{n}]".encode()), None), (base, 0)]
+
+    # A try inside a branch need not put a result in the signature.
+    # Reuse the array return type when editing its caller and vice versa.
+    local = (b"fn keep(a:[u64;2],i:u64)->[u64;2]{let r=if i>0{let b=try array_set(a,i,9);"
+             b"array_set(b,0,a[1])}else{array_set(a,0,5)};match r{ok(b){b}err(e){a}}}"
+             b"fn main()->unit{let y=keep([1,2],1)[0];}")
+    grown = local.replace(b"i,9", b"i,9+1")
+    yield from [(local, 0), (local, 2), (grown, 1), (grown.replace(b"],1)", b"],2)"), 1),
+                (grown, 1), (grown.replace(b"a[1]", b"a[2]"), None), (local, 0)]
+    for bad, good in [(WIDE_SET, WIDE_SET.replace(b",7]", b"]")),
+                      (WIDE_RESULT, WIDE_RESULT.replace(b";8]", b";7]"))]:
+        yield from [(good, 0), (good, 1), (bad, None), (good, 0)]
+
+    # Resize each operand across forward calls. Even on a known miss the
+    # replacement and both match arms must still be checked.
+    main = (b"fn main()->unit{let n=9/2;let r=array_set(make(8/2),6/2,value(4/2),);"
+            b"let y=match r{ok(b){b[1]}err(e){e%5}};}")
+    make = b"fn make(n:u8)->[u64;2]{[7,n]}"
+    value = b"fn value(n:u8)->u64{n/2}"
+    base = main + make + value
+    yield from [(base, 0), (base, 3)]
+    for expr in [b"8/2", b"6/2", b"4/2"]:
+        grown = base.replace(expr, expr + b"+1")
+        yield from [(grown, 2), (grown, 3), (grown.replace(expr, expr + b"/0"), None), (base, 0)]
+    # A speculative check visits value before main. Retry to recover the
+    # earlier division in main, then progressively repair the three operands.
+    yield from [(base, 3), (base.replace(b"/2", b"/0"), None), (base, 0)]
+    broken = main.replace(b"/2", b"/0") + make + value
+    for _ in range(3):
+        broken = broken.replace(b"/0", b"/2", 1)
+        yield from [(base, 3), (broken, None), (base, 0)]
+    for old, new in [
+        (b"make(8/2)", b"7"), (b"[7,n]", b"[true,n]"), (b"6/2", b"false"),
+        (b"value(4/2)", b"-1"), (b"value(4/2)", b"cell(0)"), (b"4/2", b"256"),
+        (b"value(4/2),", b""), (b"value(4/2),", b"value(4/2),0"), (b"e%5", b"e%0"),
+    ]:
+        yield from [(base, 3), (base.replace(old, new), None), (base, 0)]
+
+    # A tag and seven payload words fill the result registers. The tag is
+    # exempt from the 16 argument words but consumes a live slot. There
+    # are 17 parameter words, seven from try and five eight-word locals.
+    wide = (b"fn pass(r:result<[u64;7],u64>,a:[u64;8],i:u64)->result<[u64;7],u64>{"
+            b"let b=try r;" + b"".join(f"let c{i}=a;".encode() for i in range(5)) +
+            b"array_set(b,i,c4[7])}"
+            b"fn main()->unit{let x=pass(array_set([0,1,2,3,4,5,6],6,7),[0,1,2,3,4,5,6,7],0);}")
+    for cold, changed in [(wide, wide.replace(b"c4[7]", b"c4[6]")),
+                          (ARRAY_SET, ARRAY_SET.replace(b"mark(42)", b"mark(43)"))]:
+        yield from [(base, 3), (cold, 0), (cold, 0), (changed, 0), (base, 0)]
+    for bad in [
+        wide.replace(b"i:u64)", b"i:u64,x:u64)"), wide.replace(b"let b=", b"let extra=0;let b="),
+        wide.replace(b"5,6],6", b"5,6,7],6"), wide.replace(b"5,6],6", b"5],6"),
+        wide.replace(b";7],u64>", b";8],u64>"), ARRAY_SET.replace(b"ok(b)\n", b"ok([1])\n"),
+        ARRAY_SET.replace(b"ok(b)\n", b"ok(7)\n"),
+        b"fn f()->result<u64,bool>{let b=try array_set([0],1,2);ok(b[0])}" + TINY,
+        b"fn f(r:result<u64,[u64;1]>)->unit{}" + TINY,
+        b"fn f(r:result<[u64;1],bool>)->unit{}" + TINY,
+        b"fn f(r:option<[u64;1]>)->unit{}" + TINY,
+    ]:
+        yield from [(base, 3), (bad, None), (base, 0)]
+
+    # All three names hash to bucket 3401. Switch a call between the native
+    # result and a scalar helper without moving any token, in both orders.
+    call = b"fn main()->unit{let r=array_set([4,5],2,8);}"
+    helper = b"private fn array_set(a:[u64;2],i:u64,x:u8[0..=8])->u64{arry00277(a,i,x)}"
+    other = b"fn arry00277(a:[u64;2],i:u64,x:u64)->u64{a[1]}"
+    for user in (call + helper + other, other + helper + call):
+        native = user.replace(b"fn array_set", b"fn arry03496")
+        scalar = user.replace(b"let r=", b"let r:u64=")
+        matched = native.replace(b"let r=", b"let r:result<[u64;2],u64>=")
+        yield from [
+            (user, 0), (user, 3), (native, 0), (native, 3),
+            (native.replace(b",8)", b",9)"), 2), (user.replace(b",8)", b",9)"), None),
+            (scalar, 0), (scalar, 3), (scalar.replace(b"fn array_set", b"fn arry03496"), None),
+            (matched, 0), (matched, 3), (matched.replace(b"fn arry03496", b"fn array_set"), None),
+            (user, 0), (user, 3), (user.replace(b"a[1]", b"a[2]"), None),
+        ]
+    limited = b"fn array_set(a:[u64;2],i:u8[0..=1],x:u64)->result<[u64;2],u64>{ok(a)}"
+    callback = b"fn apply(array_set:fn(u64)->u64)->u64{array_set(0)}" + TINY
+    yield from [(call, 0), (call, 1), (call + limited, None), (call, 0),
+                (call.replace(b"],2,", b"],1,") + limited, 0), (call, 0), (call, 1),
+                (callback, 0), (callback, 0), (call, 0)]
+
+
 def token_count_edits(x64):
     """Change one arithmetic run. Count real skips and check every reply against the compiler."""
     main = b"fn main()->unit{let n=left(side(7));}"
@@ -780,6 +906,7 @@ def verify(folder, app, compiler):
     label.unlink()
 
     verify_embedding(folder, compiler, label, oracle)
+    verify_array_set(folder, compiler, oracle)
 
     # Exercise both successful resets and full restarts, including repeated
     # names with different parameter constraints, layouts and dependencies.

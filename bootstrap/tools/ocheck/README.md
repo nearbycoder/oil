@@ -130,10 +130,12 @@ byte-identical and have no string literals.
   The compiler still evaluates each changed index and checks the bounds.
   Resizing a direct length in `[u64;2]`, adding an element or changing
   a delimiter triggers a full check. Module constants still prevent caching.
-- A body that matches the result of `array_get(a, i)` can be reused.
-  Any `u64` index is legal. A miss returns `err(i)` at runtime. A
-  `result` parameter or return type still prevents caching. A visible
-  function named `array_get` takes precedence even if declared after its caller.
+- A body can reuse a check when it handles the result of `array_get(a, i)`
+  or `array_set(a, i, x)` locally. Reads accept up to eight words. Checked
+  updates accept one through seven because the result tag takes one word.
+  Any `u64` index is legal. A miss returns `err(i)` at runtime. A `result`
+  parameter or return type still prevents caching. A visible function
+  with either name takes precedence even if declared after its caller.
   Adding, removing or renaming that declaration forces a full check.
 - Each skipped declaration matches the stored source byte for byte. The
   compiler still checks its header and registers the current address, bounds,
@@ -249,6 +251,12 @@ indices, mixed signed and array signatures and rejected length changes.
 For `array_get` it checks indices at the array length and the maximum
 `u64`, changes to both arguments and match arms, and switches between
 the native operation and a user function among colliding names.
+For `array_set` it checks all 28 valid positions, misses, edits to each
+argument, local `try` and `match`, and changes to a shadowing helper.
+It checks the first diagnostic and byte offset for eight-word receivers
+and result payloads. The rebuilt target compiler also builds the
+[update trace](tests/array-set.oil). Running it checks argument order,
+the original array and its alias, and propagation of the full miss index.
 It fills 16 argument words and 64 live slots, then grows an index
 expression to reach the frame limit.
 It checks that callbacks, options, slices and field guards get fresh
