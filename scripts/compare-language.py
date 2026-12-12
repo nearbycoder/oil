@@ -30,6 +30,10 @@ def guarded(arms):
 
 POINT = "record P(x:u64,y:u64); "
 PAIR = "record Pair<T>(a:T,b:T); "
+ROW = "record Row(n:option<u64>,flag:option<bool>,name:option<bytes>,d:u8); "
+WIDE = "record Wide(a:option<u64>,b:option<bool>,c:option<bytes>,d:option<bool>); "
+# Two parameters and six copies of an eight-word record fill all 64 slots.
+COPIES = WIDE + "fn copy(a:Wide,b:Wide)->Wide{" + "".join(f"let x{i}=a;" for i in range(6))
 COMMON = {
     "Enum": Probe("enum Switch{On(bool),Off(u64)} fn main()->unit{"
                   "let b=match Switch.On(true){Switch.Off(n){n>0} Switch.On(x){x}};}"),
@@ -101,6 +105,36 @@ COMMON = {
                            "let n=match v{some(x){x} none{7}};}"),
     "Missing none arm": Probe("fn main()->unit{let v:option<u64>=some(0);"
                               "let n=match v{some(x){x}};}", "missing match arm", "E024"),
+    "Optional record field": Probe("record A(n:option<u64>);fn main()->unit{let a=A(some(4));"
+                                   "let b=A(n:none,..a);let n=match b.n{some(x){x}none{0}};}"),
+    "Mixed optional fields": Probe(ROW + "fn clear(r:Row)->Row{Row(name:none,flag:some(false),..r)} "
+                                   'fn main()->unit{let r=Row(name:some(""),d:1,n:some(18446744073709551615),'
+                                   "flag:none);let label:option<bytes>=clear(r).name;}"),
+    "Optional field in fold": Probe("record A(n:option<u64>); fn main()->unit{"
+                                    "let r=fold i in range(2) with a=A(none){A(n:some(i),..a)};}"),
+    "Wrong optional field type": Probe("record A(n:option<bool>);fn main()->unit{let a=A(some(1));}",
+                                       "record field type mismatch", "E020"),
+    "Wrong optional field update": Probe(ROW + "fn f(r:Row)->Row{Row(n:r.flag,..r)} fn main()->unit{}",
+                                         "record field type mismatch", "E020"),
+    "Wrong projected option type": Probe(ROW + "fn f(r:Row)->option<bool>{r.n} fn main()->unit{}",
+                                         "return type mismatch", "E020"),
+    "Try on optional field": Probe(ROW + "fn f(r:Row)->result{let n=try r.n;ok(n)} fn main()->unit{}",
+                                   "try expects result", "E020"),
+    "Missing none on field": Probe(ROW + "fn f(r:Row)->u64{match r.n{some(n){n}}} fn main()->unit{}",
+                                   "missing match arm", "E024"),
+    "Stale divisor after update": Probe(ROW + "fn f(r:Row)->u64{if r.d>0{let s=Row(n:none,d:0,..r);"
+                                         "42/s.d}else{0}} fn main()->unit{}", "possible division by zero", "E041"),
+    "Narrow option payload": Probe("record A(n:option<u8>); fn main()->unit{}",
+                                   "invalid option payload type", "E002"),
+    "Nested option payload": Probe("record A(n:option<option<bool>>); fn main()->unit{}",
+                                   "invalid option payload type", "E002"),
+    "Ninth record word": Probe("record A(a:option<bool>,b:option<u64>,c:option<bytes>,d:option<bool>,e:u8);"
+                               "fn main()->unit{}", "too many record words", "E002"),
+    "Full option record budgets": Probe(COPIES + "x5} fn main()->unit{}"),
+    "Seventeenth parameter word": Probe(WIDE + "fn f(a:Wide,b:Wide,x:bool)->Wide{a} fn main()->unit{}",
+                                        "too many argument slots", "E022"),
+    "Sixty-fifth live slot": Probe(COPIES + "let extra=1;x5} fn main()->unit{}",
+                                   "too many local slots (limit 64)", "E022"),
     "Checked constants": Probe("const WORD:u64=4; const LIMIT:u64=2*WORD; "
                                "fn main()->unit{let n:u64[0..=LIMIT]=WORD;}"),
     "Constant precedence": Probe("const STEP:u64[14..=14]=2+3*4; fn main()->unit{}"),
@@ -150,14 +184,18 @@ LINUX = {
                                    "type argument mismatch"),
     "Generic record": Probe(PAIR + "fn main()->unit{let p:Pair<bool>=Pair(true,false);}"),
     "Generic record update": Probe(PAIR + "fn main()->unit{let p=Pair(1,2);let q=Pair(b:4,..p);}"),
-    "Optional record field": Probe("record A(n:option<u64>);fn main()->unit{let a=A(some(4));"
-                                   "let b=A(n:none,..a);let n=match b.n{some(x){x}none{0}};}"),
     "Optional field in generic record": Probe("record Box<T>(val:T,n:option<bool>);"
                                               "fn main()->unit{let b=Box(true,none);}"),
-    "Wrong optional field type": Probe("record A(n:option<bool>);fn main()->unit{let a=A(some(1));}",
-                                       "record field type mismatch"),
-    "Ninth record word": Probe("record A(a:option<bool>,b:option<u64>,c:option<bytes>,d:option<bool>,e:u8);"
-                               "fn main()->unit{}", "too many record words"),
+    "Type parameter as option payload": Probe("record Box<T>(v:T,more:option<T>);"
+                                             "fn main()->unit{let b=Box(true,none);}", "invalid option payload type"),
+    "Option as type argument": Probe("record Box<T>(v:T);fn main()->unit{let b=Box(some(true));}",
+                                     "invalid type argument"),
+    "Option record in enum": Probe("record R(n:option<u64>);enum E{A(R)} "
+                                   "fn f(e:E)->option<u64>{match e{E.A(r){r.n}}} fn main()->unit{}"),
+    "Option record in typed result": Probe("record R(n:option<u64>);fn f()->result<R,bool>{ok(R(none))} "
+                                           "fn main()->unit{}"),
+    "Nine scalar fields": Probe("record R(a:u64,b:u64,c:u64,d:u64,e:u64,f:u64,g:u64,h:u64,i:u64);"
+                                "fn main()->unit{}", "too many record fields"),
     "Conflicting generic fields": Probe(PAIR + "fn main()->unit{let p=Pair(1,false);}",
                                         "type argument mismatch"),
     "Changed type in full update": Probe(PAIR + "fn main()->unit{let p=Pair(1,2);"

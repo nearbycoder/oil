@@ -11,17 +11,17 @@ names and incremental edits.
 
 The [checker comparison](#two-compilers-different-contracts) exercises
 checked constants, field guards, final enum wildcards, scalar options,
-loop exits, narrow unsigned integers and immutable record updates in
-the Rust reference compiler and both Linux seeds. The Linux seeds also
-accept checked `i64` arithmetic, generic records, concrete option fields,
-typed results and borrowed slices. For execution evidence on other targets, see the
+concrete option fields, loop exits, narrow unsigned integers and immutable
+record updates in the Rust reference compiler and both Linux seeds.
+The Linux seeds also accept checked `i64` arithmetic, generic records,
+typed results and borrowed slices. For execution on other targets, see the
 [portable fixtures](../bootstrap/tests/portable/)
 and the [platform matrix](platform-bootstrap.md).
 
 | Phase | Working now | Next acceptance test |
 |---|---|---|
 | 1. Common language | [Records and multi-file tests](../bootstrap/tests/records/), [forward calls](../bootstrap/tests/forward/), ranges and loops on Linux and the reference compiler | Keep nominal types intact across modules with private names and aliases. |
-| 2. Types and failures | [Generic result payloads](../bootstrap/tests/parametric/), [record-carrying enums](../bootstrap/tests/variants/), exhaustive matches and [checked native `i64`](../bootstrap/tests/signed-native/) | Use a [generic record](../bootstrap/tests/generic-records/) as a result payload and store [optional values](../bootstrap/tests/option/) in records. |
+| 2. Types and failures | [Concrete option fields](../bootstrap/tests/record-options/), [generic result payloads](../bootstrap/tests/parametric/), [record-carrying enums](../bootstrap/tests/variants/), exhaustive matches and [checked native `i64`](../bootstrap/tests/signed-native/) | Store `option<T>` in a [generic record](../bootstrap/tests/generic-records/) and pass the record through a typed result. |
 | 3. Memory | [Read-only slice borrows](../bootstrap/tests/borrows/) reject writes and escapes. [Generational ownership](../bootstrap/lib/owned/) checks shared and exclusive loans at runtime. | Reject writes through other aliases and access after an arena reset. |
 | 4. Effects | [Typed recovery](../bootstrap/tests/typed-effects/) and a [binary key/value server](../bootstrap/examples/kv/) with 16 concurrent local clients, deadlines and cancellation on Linux | Prove cleanup on cancellation and on error propagation. Support typed success values in plans. |
 | 5. Platforms | Linux x64, Linux ARM64 and [Apple silicon](../bootstrap/targets/macos/) self-host. The [Wasm compiler module](../bootstrap/examples/wasm-compiler/) rebuilds under Node and the [Windows PE generator](../bootstrap/targets/windows/) under Wine. | Verify the PE rebuild on Windows and execute the [Intel Mac samples](../bootstrap/targets/macos-x64/) on Intel hardware. |
@@ -30,21 +30,21 @@ and the [platform matrix](platform-bootstrap.md).
 
 ## Two compilers, different contracts
 
-The [Rust reference compiler](language.md) used `c5716f5f` and both
-Linux seeds came from `90b6e9ec`. The reference and x64 seed ran on
+The [Rust reference compiler](language.md) used `0e85602e` and both
+Linux seeds came from `b1a49514`. The reference and x64 seed ran on
 Linux x64. The ARM64 seed ran under QEMU. These probes compare source
 acceptance and first diagnostics from `check --json`. See the
 [portable tests](../bootstrap/tests/portable/) for runtime comparisons.
 
-Both Linux seeds agreed on all **99 probes**, including the first
-diagnostic on every rejection. All three checkers accepted 25 programs
-and rejected 57. The other 17 passed on Linux and failed in the
-reference checker. Six use `i64`. The remaining eleven use generics,
-typed results, typed recovery, borrowed slices, option fields or records in enums.
+Both Linux seeds agreed on all **116 probes**, including the first
+diagnostic on every rejection. All three checkers accepted 29 programs
+and rejected 68. Another 18 passed only on Linux. They use `i64`,
+generics, typed results, typed recovery, borrowed slices or records in
+enums. Only the reference accepted the record with nine scalar fields.
 
-The [runner](../scripts/compare-language.py) enforces 62 shared cases
-through **Intermediate constant overflow**. For the 37 shared errors it
-checks the reference diagnostic code and the Linux message. The next 35
+The [runner](../scripts/compare-language.py) enforces 77 shared cases
+through **Intermediate constant overflow**. For the 48 shared errors it
+checks the reference diagnostic code and the Linux message. The next 37
 cases enforce Linux behavior and report the reference outcome. The
 last two rows track `i32` and `f32` without requiring continued rejection.
 
@@ -99,6 +99,21 @@ last two rows track `i32` and `f32` without requiring continued rejection.
 | Try binding | Accept | Accept | Accept |
 | Scalar option | Accept | Accept | Accept |
 | Missing none arm | Reject | Reject | Reject |
+| Optional record field | Accept | Accept | Accept |
+| Mixed optional fields | Accept | Accept | Accept |
+| Optional field in fold | Accept | Accept | Accept |
+| Wrong optional field type | Reject | Reject | Reject |
+| Wrong optional field update | Reject | Reject | Reject |
+| Wrong projected option type | Reject | Reject | Reject |
+| Try on optional field | Reject | Reject | Reject |
+| Missing none on field | Reject | Reject | Reject |
+| Stale divisor after update | Reject | Reject | Reject |
+| Narrow option payload | Reject | Reject | Reject |
+| Nested option payload | Reject | Reject | Reject |
+| Ninth record word | Reject | Reject | Reject |
+| Full option record budgets | Accept | Accept | Accept |
+| Seventeenth parameter word | Reject | Reject | Reject |
+| Sixty-fifth live slot | Reject | Reject | Reject |
 | Checked constants | Accept | Accept | Accept |
 | Constant precedence | Accept | Accept | Accept |
 | Imported constant in bounds | Accept | Accept | Accept |
@@ -123,10 +138,12 @@ last two rows track `i32` and `f32` without requiring continued rejection.
 | Hidden error mismatch | Reject | Reject | Reject |
 | Generic record | Reject | Accept | Accept |
 | Generic record update | Reject | Accept | Accept |
-| Optional record field | Reject | Accept | Accept |
 | Optional field in generic record | Reject | Accept | Accept |
-| Wrong optional field type | Reject | Reject | Reject |
-| Ninth record word | Reject | Reject | Reject |
+| Type parameter as option payload | Reject | Reject | Reject |
+| Option as type argument | Reject | Reject | Reject |
+| Option record in enum | Reject | Accept | Accept |
+| Option record in typed result | Reject | Accept | Accept |
+| Nine scalar fields | Accept | Reject | Reject |
 | Conflicting generic fields | Reject | Reject | Reject |
 | Changed type in full update | Reject | Reject | Reject |
 | Reused local type parameter | Reject | Accept | Accept |
@@ -181,11 +198,19 @@ python3 scripts/compare-language.py
   with that parameter, even in a later declaration. Reversing the
   [sibling imports](../bootstrap/tests/imports/) gives the same rejection.
   The reference parser stops at the opening `<` of the generic declaration.
-* **Field layout.** A concrete [option field](../bootstrap/tests/record-options/)
-  has a payload and a tag. It takes two words even when absent. Four
-  options fill all eight record words. A fifth field exceeds the budget.
-  A generic record can mix `T` and `option<bool>`. An `option<T>` field
-  still fails even if the constructor would make its type unambiguous.
+* **Option fields.** Both the [reference](../tests/record_options.rs) and
+  [Linux seeds](../bootstrap/tests/record-options/) accept `option<u64>`,
+  `option<bool>` and `option<bytes>` fields. The declaration gives `none`
+  its type in constructors and updates. Selecting a field preserves that
+  type. Copying a boolean option into a numeric option fails with
+  `E020` in the reference and `record field type mismatch` on Linux.
+  Linux accepts `option<bool>` alongside `T` in a generic record. It
+  rejects both an `option<T>` field and an option supplied as `T`.
+* **Field layout.** Each embedded option uses two words even when absent.
+  Four options fill the eight-word record budget. Two such parameters
+  fill 16 argument words and six more copies fill 64 live slots. Both
+  checkers reject one extra word at each limit. For records with only
+  scalar fields, the reference permits more than eight fields.
 * **Signed bounds.** Linux proves that `(x*2+3)/4` fits `i64[-1..=3]`
   for `x` in `-5..=5`. Division truncates toward zero. Both division
   and remainder reject the minimum `i64` paired with `-1`. A guard
@@ -227,7 +252,7 @@ release test. The examples name observable behavior, independent of syntax.
 | One language | Linux shares a parser and checker between CPUs. Wasm and Windows have separate subsets. | Define one grammar, typed representation and capability table. Run the same success and rejection corpus across targets, with an explicit diagnostic for unavailable OS features. |
 | Modules | The reference compiler and Linux seeds resolve sibling imports and forward calls in one namespace. [ovis](../bootstrap/tools/ovis/) checks visibility separately on locked projects. | Add visibility and module aliases. Allow two modules to each define a private `parse` and compile identically when input order changes. |
 | Records and variants | Both checkers support [labeled constructors](../bootstrap/tests/labeled/), [immutable updates](../bootstrap/tests/updates/) and guarded enum arms. Linux also accepts [record payloads](../bootstrap/tests/variants/). | Add nested records, tuples and destructuring. Adding a variant should identify every incomplete handler. |
-| Generics and errors | The self-hosted [decoder](../bootstrap/tests/typed/pass/decoder.oil) returns a record or a named error with a byte offset. `try` propagates a matching error type. Linux infers up to four type parameters for generic records and functions, including through `result<T,E>`. Options support `u64`, `bool` and `bytes`. | Carry generic records through results, nest options in containers and define constraints on type parameters. |
+| Generics and errors | The self-hosted [decoder](../bootstrap/tests/typed/pass/decoder.oil) returns a record or a named error with a byte offset. `try` propagates a matching error type. Linux infers up to four type parameters for generic records and functions, including through `result<T,E>`. Both checkers support concrete option fields. | Carry generic records through results, allow `option<T>` fields and define constraints on type parameters. |
 | Numbers and binary layout | Both checkers treat [`u8`, `u16` and `u32`](../bootstrap/tests/narrow/) as bounds on a machine word. Linux also checks [`i64` intervals](../bootstrap/tests/signed-native/). Libraries provide [fixed point](../bootstrap/lib/fixed/), [signed conversions](../bootstrap/lib/decimal-signed/) and [software binary32](../bootstrap/lib/float32/). | Add narrower signed widths, native floats, checked casts, arrays and explicit storage layout. Decode a signed image offset and reject a narrowing conversion that loses data. Define NaN and rounding behavior separately. |
 | Functions and control flow | Direct calls, immutable bindings, [loop exits](../bootstrap/tests/loop-control/), folds and static effect handlers work. Recursive cycles are rejected. | Add typed function values, safe captures, controlled local updates, early function return and an explicit recursion policy. Pass a callback through a widget without losing its effect requirements or capturing expired memory. |
 | Memory and lifetimes | [Scoped read-only views](../bootstrap/tests/borrows/), [bounded arenas](../bootstrap/lib/arena/), packed storage and [collections](../bootstrap/lib/collections/) work. Callers coordinate workspace offsets. | Introduce typed slices, unique mutable access, owned buffers, explicit allocators, safe arena reset and cleanup on every exit. Reject mutation through a different alias while a loan is live and reads after reset. Test allocation failure without aborting the caller. |
@@ -255,7 +280,7 @@ release test. The examples name observable behavior, independent of syntax.
    the compiler. Extend the execution corpus to guarded variants. Keep
    negative tests for cycles, field types, arithmetic and effects. Preserve
    byte-identical self-rebuilds on both Linux targets.
-2. **Make invalid application states hard to express.** Store optional values
+2. **Make invalid application states hard to express.** Store `option<T>`
    in a generic container and carry it through a typed result. Convert one
    Notes operation from numeric codes to a typed response.
 3. **Make storage and callbacks safe.** Add narrower signed widths, typed arrays,
