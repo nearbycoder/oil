@@ -1,0 +1,29 @@
+// Bracket each millisecond sample with readings from the same monotonic
+// clock. Equal samples are legal. No spin or minimum clock rate required.
+fn bracket(before_ns: u64, d: Deadline) -> unit needs { native, clock } {
+    let after_ns = value(monotonic_ns());
+    if d.now_ms < before_ns / 1000000 || d.now_ms > after_ns / 1000000 {
+        let failed = fault("sample outside clock interval", d.now_ms);
+    }
+}
+
+fn main() -> unit needs { native, clock } {
+    let before = value(monotonic_ns());
+    let start = budget(deadline_start(60001));
+    bracket(before, start);
+    expect(deadline_check(start), 60001);
+    expect(deadline_timeout(start, none, DEADLINE_MAX_MS), 60000);
+    let last = fold i in range(32) with prev = start {
+        let lower = value(monotonic_ns());
+        let d = budget(deadline_sample(prev));
+        bracket(lower, d);
+        if d.stop_ms != start.stop_ms || d.now_ms < prev.now_ms {
+            let failed = fault("deadline changed or clock regressed", d.now_ms);
+        };
+        d
+    };
+    let cancelled = budget(deadline_cancel_at(last, start.now_ms));
+    reject(deadline_check(budget(deadline_sample(cancelled))), 125);
+    reject(deadline_check(budget(deadline_start(0))), 110);
+    reject_budget(deadline_start(18446744073709551615), 75)
+}

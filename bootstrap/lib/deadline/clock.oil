@@ -1,0 +1,11 @@
+// Keep clock access at the edge. Sample again before dispatching work
+// after a wait, including an interrupted wait or an early wake.
+fn deadline_start(timeout_ms: u64) -> result<Deadline, u64> needs { clock } {
+    let now = try monotonic_ms();
+    deadline_after(now, timeout_ms)
+}
+
+fn deadline_sample(d: Deadline) -> result<Deadline, u64> needs { clock } {
+    let now = try monotonic_ms();
+    deadline_advance(d, now)
+}

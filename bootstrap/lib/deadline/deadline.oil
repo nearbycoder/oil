@@ -1,0 +1,77 @@
+// Absolute monotonic milliseconds, in the same range as task_sleep_until.
+// The earliest stop wins. A cancellation wins a tie with expiry.
+const DEADLINE_MAX_MS: u64 = 9223372036854775807;
+const DEADLINE_MAX_WAIT_MS: u64 = 60000;
+
+record Deadline(now_ms: u64[0..=DEADLINE_MAX_MS],
+                stop_ms: u64[0..=DEADLINE_MAX_MS], cancel_at_stop: bool);
+
+fn deadline_at(now_ms: u64, stop_ms: u64) -> result<Deadline, u64> {
+    if now_ms > DEADLINE_MAX_MS { err(75) } else {
+        if stop_ms > DEADLINE_MAX_MS { err(75) } else {
+            ok(Deadline(now_ms, stop_ms, false))
+        }
+    }
+}
+
+fn deadline_after(now_ms: u64, timeout_ms: u64) -> result<Deadline, u64> {
+    // Even a sum that saturates at the u64 maximum fails the tick check.
+    deadline_at(now_ms, sat_add(now_ms, timeout_ms))
+}
+
+fn deadline_advance(d: Deadline, now_ms: u64) -> result<Deadline, u64> {
+    if now_ms > DEADLINE_MAX_MS { err(75) } else {
+        if now_ms < d.now_ms { err(22) } else {
+            ok(Deadline(now_ms: now_ms, ..d))
+        }
+    }
+}
+
+fn deadline_cancel_at(d: Deadline, at_ms: u64) -> result<Deadline, u64> {
+    if at_ms > DEADLINE_MAX_MS { err(75) } else {
+        if at_ms <= d.stop_ms {
+            ok(Deadline(stop_ms: at_ms, cancel_at_stop: true, ..d))
+        } else { ok(d) }
+    }
+}
+
+fn deadline_remaining(d: Deadline) -> u64 {
+    sat_sub(d.stop_ms, d.now_ms)
+}
+
+fn _deadline_reason(d: Deadline) -> u64 {
+    if d.cancel_at_stop { 125 } else { 110 }
+}
+
+fn deadline_check(d: Deadline) -> result {
+    let left = deadline_remaining(d);
+    if left == 0 { err(_deadline_reason(d)) } else { ok(left) }
+}
+
+// failed is the one-based attempt that just failed. The caller supplies
+// a fixed delay or the result of a backoff policy. Never schedule a retry
+// at the exclusive stop or convert an oversized delay into an early wake.
+fn deadline_retry_at(d: Deadline, failed: u64, attempts: u64, delay_ms: u64) -> result {
+    if failed == 0 || attempts == 0 { err(22) } else {
+        let left = try deadline_check(d);
+        if failed >= attempts { err(11) } else {
+            if delay_ms >= left { err(_deadline_reason(d)) } else {
+                // now + delay < stop <= DEADLINE_MAX_MS.
+                ok(wrap_add(d.now_ms, delay_ms))
+            }
+        }
+    }
+}
+
+// One local_wait/local_poll slice. A due wake or a zero cap means poll
+// immediately. A stopped budget reports the reason without polling.
+fn deadline_timeout(d: Deadline, wake_ms: option<u64>, cap_ms: u64) -> result {
+    let wake = match wake_ms { some(at) { at } none { d.stop_ms } };
+    if wake > DEADLINE_MAX_MS { err(75) } else {
+        let left = try deadline_check(d);
+        let cap = if cap_ms < DEADLINE_MAX_WAIT_MS { cap_ms } else { DEADLINE_MAX_WAIT_MS };
+        let budget = if left < cap { left } else { cap };
+        let until_wake = sat_sub(wake, d.now_ms);
+        ok(if until_wake < budget { until_wake } else { budget })
+    }
+}

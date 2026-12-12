@@ -1,0 +1,39 @@
+fn value(r: result) -> u64 needs { native } {
+    match r {
+        ok(n) { n }
+        err(code) { fault("unexpected error", code) }
+    }
+}
+
+fn expect(r: result, wanted: u64) -> unit needs { native } {
+    let n = value(r);
+    if n != wanted { let failed = fault("wrong value", n); }
+}
+
+fn reject(r: result, wanted: u64) -> unit needs { native } {
+    match r {
+        ok(n) { let failed = fault("unexpected success", n); }
+        err(code) {
+            if code != wanted { let failed = fault("wrong error", code); }
+        }
+    }
+}
+
+fn budget(r: result<Deadline, u64>) -> Deadline needs { native } {
+    match r {
+        ok(d) { d }
+        err(code) {
+            let failed = fault("unexpected deadline error", code);
+            Deadline(0, 0, false)
+        }
+    }
+}
+
+fn reject_budget(r: result<Deadline, u64>, wanted: u64) -> unit needs { native } {
+    match r {
+        ok(d) { let failed = fault("unexpected deadline", d.stop_ms); }
+        err(code) {
+            if code != wanted { let failed = fault("wrong deadline error", code); }
+        }
+    }
+}

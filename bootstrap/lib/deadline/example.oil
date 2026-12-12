@@ -1,0 +1,61 @@
+// Replay a job that would block twice and succeed on its third turn.
+// One unscoped task owns the group (cells 0..18). All ticks are virtual.
+fn retry_turn(g: u64, job: u64, d: Deadline, failed: u64,
+              cancel_ms: option<u64>) -> result<Deadline, u64> needs { native } {
+    let delay = try fx_backoff(failed, 2, 4);
+    let retry = try deadline_retry_at(d, failed, 3, delay);
+    let asleep = try task_sleep_until(g, job, retry);
+
+    // A cancellation can arrive after the retry is already queued.
+    let plan: result<Deadline, u64> = match cancel_ms {
+        some(at) { deadline_cancel_at(d, at) }
+        none { ok(d) }
+    };
+    let pending = try plan;
+    let due = try task_deadline(g);
+    let wait = try deadline_timeout(pending, some(due), 4);
+    // Every delay in this example fits one slice. Advance to the earlier
+    // event and check the stop before dispatch, including on a tie.
+    let next = try deadline_advance(pending, wrap_add(pending.now_ms, wait));
+    let left = try deadline_check(next);
+    let running = try task_next(g, next.now_ms);
+    if running == job { ok(next) } else { err(116) }
+}
+
+fn run_job(g: u64, job: u64, budget_ms: u64, cancel_ms: option<u64>) -> result needs { native } {
+    let start = try deadline_after(0, budget_ms);
+    let left = try deadline_check(start);
+    let first = try task_next(g, start.now_ms);
+    if first != job { err(116) } else {
+        let second = try retry_turn(g, job, start, 1, none);
+        let third = try retry_turn(g, job, second, 2, cancel_ms);
+        task_finish(g, job, ok(third.now_ms))
+    }
+}
+
+fn checked(r: result) -> u64 needs { native } {
+    match r {
+        ok(n) { n }
+        err(code) { fault("task error", code) }
+    }
+}
+
+fn replay(budget_ms: u64, cancel_ms: option<u64>) -> unit needs { native, stdout } {
+    let g = checked(task_group(0, 1));
+    let job = checked(task_spawn(g, 1));
+    match run_job(g, job, budget_ms, cancel_ms) {
+        ok(done) { write("success at ") }
+        err(reason) {
+            let stopped = checked(task_cancel(g, job, reason));
+            write("cancelled with ")
+        }
+    };
+    print(checked(task_join(g, job)))
+}
+
+fn main() -> unit needs { native, stdout } {
+    replay(10, none);
+    replay(6, none);
+    replay(10, some(5));
+    replay(10, some(6))
+}

@@ -1,0 +1,135 @@
+const TOO_LATE: u64 = 9223372036854775808;
+const FULL: u64 = 18446744073709551615;
+
+fn test_ticks() -> unit needs { native } {
+    let max = DEADLINE_MAX_MS;
+    reject_budget(deadline_at(TOO_LATE, 0), 75);
+    reject_budget(deadline_at(0, TOO_LATE), 75);
+    reject_budget(deadline_after(FULL, 0), 75);
+    reject_budget(deadline_after(max, 1), 75);
+    reject_budget(deadline_after(1, FULL), 75);
+    reject_budget(deadline_after(FULL, FULL), 75);
+    let d = budget(deadline_after(0, max));
+    expect(deadline_check(d), max);
+    reject_budget(deadline_advance(d, TOO_LATE), 75);
+    reject_budget(deadline_cancel_at(d, TOO_LATE), 75);
+    let last = budget(deadline_after(max - 1, 1));
+    expect(deadline_check(last), 1);
+    expect(deadline_check(budget(deadline_advance(last, max - 1))), 1);
+    reject_budget(deadline_advance(last, max - 2), 22);
+    let ended = budget(deadline_advance(last, max));
+    reject(deadline_check(ended), 110);
+    reject_budget(deadline_advance(ended, max - 1), 22);
+    reject(deadline_check(budget(deadline_after(max, 0))), 110);
+    reject(deadline_check(budget(deadline_after(0, 0))), 110);
+    reject(deadline_check(budget(deadline_at(max, 0))), 110)
+}
+
+fn test_cancel() -> unit needs { native } {
+    let d = budget(deadline_after(10, 10));
+    let later = budget(deadline_cancel_at(d, 21));
+    reject(deadline_check(budget(deadline_advance(later, 21))), 110);
+    let tie = budget(deadline_cancel_at(d, 20));
+    reject(deadline_check(budget(deadline_advance(tie, 20))), 125);
+    let early = budget(deadline_cancel_at(tie, 15));
+    let again = budget(deadline_cancel_at(early, 19));
+    expect(deadline_check(again), 5);
+    expect(deadline_timeout(again, some(20), FULL), 5);
+    expect(deadline_retry_at(again, 1, 2, 4), 14);
+    reject(deadline_retry_at(again, 1, 2, 5), 125);
+    let stopped = budget(deadline_advance(again, 20));
+    reject(deadline_check(stopped), 125);
+    reject(deadline_timeout(stopped, some(0), 0), 125);
+    reject(deadline_retry_at(stopped, 1, 1, 0), 125);
+    reject(deadline_check(budget(deadline_cancel_at(d, 0))), 125);
+    reject(deadline_check(budget(deadline_cancel_at(d, d.now_ms))), 125);
+    // Neither replacing the stop nor advancing the sample mutates d.
+    expect(deadline_check(d), 10)
+}
+
+fn test_waits() -> unit needs { native } {
+    let d = budget(deadline_at(10, DEADLINE_MAX_MS));
+    expect(deadline_timeout(d, none, FULL), 60000);
+    expect(deadline_timeout(d, some(DEADLINE_MAX_MS), 60001), 60000);
+    expect(deadline_timeout(d, none, 60000), 60000);
+    expect(deadline_timeout(d, none, 59999), 59999);
+    expect(deadline_timeout(d, none, 0), 0);
+    expect(deadline_timeout(d, some(0), FULL), 0);
+    expect(deadline_timeout(d, some(10), FULL), 0);
+    expect(deadline_timeout(d, some(11), FULL), 1);
+    reject(deadline_timeout(d, some(TOO_LATE), 0), 75);
+    reject(deadline_timeout(d, some(FULL), FULL), 75);
+    // A short wake, a complete slice and a late wake spend one budget.
+    let a = budget(deadline_after(10, 60005));
+    expect(deadline_timeout(a, none, FULL), 60000);
+    let b = budget(deadline_advance(a, 12));
+    expect(deadline_timeout(b, none, FULL), 60000);
+    let c = budget(deadline_advance(b, 60012));
+    expect(deadline_timeout(c, none, FULL), 3);
+    let late = budget(deadline_advance(c, 60016));
+    reject(deadline_timeout(late, none, 0), 110);
+    reject(deadline_timeout(late, some(FULL), 0), 75)
+}
+
+fn test_retries() -> unit needs { native } {
+    let d = budget(deadline_after(1, DEADLINE_MAX_MS - 1));
+    reject(deadline_retry_at(d, 0, 1, 0), 22);
+    reject(deadline_retry_at(d, 1, 0, 0), 22);
+    reject(deadline_retry_at(d, 1, 1, 0), 11);
+    reject(deadline_retry_at(d, 3, 2, FULL), 11);
+    reject(deadline_retry_at(d, FULL, FULL, 1), 11);
+    expect(deadline_retry_at(d, FULL - 1, FULL, 0), 1);
+    expect(deadline_retry_at(d, 1, 2, DEADLINE_MAX_MS - 2), DEADLINE_MAX_MS - 1);
+    reject(deadline_retry_at(d, 1, 2, DEADLINE_MAX_MS - 1), 110);
+    reject(deadline_retry_at(d, 1, 2, FULL), 110);
+    let end = budget(deadline_after(0, 0));
+    reject(deadline_retry_at(end, 0, 0, 0), 22);
+    reject(deadline_retry_at(end, 1, 1, 0), 110)
+}
+
+// Count allowable single-tick steps from each sample, keeping expiry,
+// cancellation, wake and cap separate. Test retries by adding small
+// relative ticks before applying the absolute base.
+fn replay(base: u64[0..=DEADLINE_MAX_MS - 7]) -> unit needs { native } {
+    for expiry in range(8) {
+        let original = budget(deadline_after(base, expiry));
+        for cancel in range(8) {
+            let plan = budget(deadline_cancel_at(original, base + cancel));
+            for tick in range(8) {
+                let d = budget(deadline_advance(plan, base + tick));
+                let reason = if cancel <= expiry { 125 } else { 110 };
+                let remaining = fold i in range(7) with n = 0 {
+                    if tick + i < expiry && tick + i < cancel { wrap_add(n, 1) } else { n }
+                };
+                expect(ok(deadline_remaining(d)), remaining);
+                for delay in range(8) {
+                    let retry = deadline_retry_at(d, 1, 2, delay);
+                    if tick + delay >= expiry || tick + delay >= cancel {
+                        reject(retry, reason)
+                    } else { expect(retry, base + tick + delay) }
+                };
+                for wake in range(8) {
+                    for cap in range(8) {
+                        let wait = deadline_timeout(d, some(base + wake), cap);
+                        if tick >= expiry || tick >= cancel { reject(wait, reason) } else {
+                            let steps = fold i in range(cap) with n = 0 {
+                                let at = tick + i;
+                                if at < expiry && at < cancel && at < wake { wrap_add(n, 1) } else { n }
+                            };
+                            expect(wait, steps)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn main() -> unit needs { native } {
+    test_ticks();
+    test_cancel();
+    test_waits();
+    test_retries();
+    replay(0);
+    replay(DEADLINE_MAX_MS - 7)
+}
