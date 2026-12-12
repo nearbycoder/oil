@@ -23,7 +23,8 @@
 // loan spans 1719808..1719871,
 // locals 1720000..1720447, pending enum guard branches 1720448..1720959,
 // frames 1721000..1729999, plans 1730000..1927199,
-// call loans 1927200..1928735, arm or argument paths 1928736..1929759,
+// call loans (root holds local capture) 1927200..1928735,
+// arm or argument paths 1928736..1929759,
 // code scratch 1930000..1999999. During strict body checking, reserve
 // 1942000..1950191 for argument origins or operands and 1950800..1999951
 // for loan pairs or a straight-line store per function,
@@ -780,8 +781,9 @@ fn name_bucket(name: u64) -> u64 needs { native } {
 
 // Descriptors contain name token, address, packed parameter types, result,
 // required effects, packed arity and the next descriptor in the same bucket.
-// Arity uses one byte for arguments, seven bits for extra slots and
-// bit 15 for callback dependencies. Bits 16..36 identify a forwarded
+// Arity uses one byte for arguments and six bits for extra slots (at
+// most 16 words plus 16 tags in total). Bit 14 marks a possible capture
+// begin in strict mode, bit 15 a callback dependency. Bits 16..36 identify a forwarded
 // arithmetic token, 37..47 summarize must-use paths and 48..63 mark
 // parameters reaching a returned view.
 fn fnbase(id: u64) -> u64 {
@@ -2772,7 +2774,13 @@ fn request_order() -> unit needs { native } {
 // order. This keeps the ordinary acyclic call graph sufficient for both
 // sides of every indirect call, including forwarded callback parameters.
 fn note_dependency(d: u64) -> unit needs { native } {
-    if (getn(d, 5) & 32768) != 0 { set(125, 32768) }
+    let flags = getn(d, 5) & 49152;
+    if flags != 0 { set(125, cell(125) | flags) };
+    // A helper like a byte printer cannot open a capture merely because
+    // it needs native and stdout. Include deferred handlers in this test.
+    if cell(1718784) != 0 && d < fnbase(cell(29)) && getn(d, 4) == 5 && is_at(cell(d), "capture_begin") {
+        set(125, cell(125) | 16384)
+    }
 }
 
 fn callback_binding(name: u64) -> u64 needs { native } {
@@ -2853,7 +2861,7 @@ fn plan(prev: u64, d: u64, on_error: bool) -> u64 needs { native, args, stdout }
     });
     // Slots 3..66 hold all 32 steps. Slot 67 counts extra argument
     // words needed only if a recovery takes a multiword error.
-    put(base, 67, if on_error { (getn(d, 5) / 256) & 127 } else {
+    put(base, 67, if on_error { (getn(d, 5) / 256) & 63 } else {
         if prev == 0 { 0 } else { getn(prev, 67) }
     });
     base
@@ -2891,6 +2899,7 @@ fn perform(base: u64) -> unit needs { native, args, stdout } {
     let words = add(1, getn(base, 67));
     let caps = getn(base, 2);
     must((cell(10) & caps) == caps, "missing effect for run");
+    if cell(1718784) != 0 && (caps & 4) != 0 { set(1927200, 1) };
     push_value();
     result_type(plan_result(base));
     call_handler(getn(base, 3));
@@ -3409,6 +3418,8 @@ fn header() -> unit needs { native, args, stdout } {
     set(1718786, 0);
     set(1718787, 0);
     set(1718795, 0);
+    // The root never invokes a call. Reset its capture on every attempt.
+    if cell(1718784) != 0 { set(1927200, 0) };
     if must_use() {
         both_paths(1);
         set(1718803, 0);
@@ -3421,7 +3432,7 @@ fn header() -> unit needs { native, args, stdout } {
     set(73, 1);
     set(99, 0);
     set(124, 0); // Callback parameters in this header.
-    set(125, 0); // Transitive callback dependency in this body.
+    set(125, 0); // Transitive callback and capture dependencies in this body.
     // Scratch is private to header parsing. Stop at the actual arity.
     set(105, 0);
     while cell(7) < 16 && !at_word(")") {
@@ -4990,6 +5001,80 @@ fn straight_store() -> bool needs { native } {
     }
 }
 
+// The root call_loans row holds length + 2, destination and capacity.
+// Zero is idle. One means a capture may be active but cannot prove a
+// commit. Only an unconditional end can return that state to idle.
+// The first scalar interval is in slots 8 and 5, the last in 17 and 18.
+fn capture_output(name: u64) -> unit needs { native } {
+    if is_at(name, "emit_byte") {
+        inc(1927200)
+    } else { if is_at(name, "packed_write") || is_at(name, "write_cells") {
+        let n = cell(17);
+        if n != cell(18) || f(8) != f(5) { set(1927200, 1) } else {
+            // An invalid packed_write returns an error without appending.
+            let packed = is_at(name, "packed_write");
+            if packed && span_fits(f(8), n, 33554432) ||
+                (!packed && n <= 4096 && span_fits(f(8), n, 4194304)) {
+                set(1927200, add(cell(1927200), n))
+            } else { if !packed { set(1927200, 1) } }
+        }
+    } else {
+        // Use the resolved primitive, including write/print overloads.
+        let line = is_at(name, "print1") || is_at(name, "print3");
+        if line { inc(1927200) };
+        if is_at(name, "write3") || is_at(name, "print3") {
+            if f(8) == 0 { set(1927200, 1) } else {
+                set(1927200, add(cell(1927200), sub(f(8), 1)))
+            }
+        } else { if (is_at(name, "write1") || is_at(name, "print1")) && f(8) == f(5) {
+            // signed_output has selected the unsigned overload. The
+            // argument still has its original type and ordered key.
+            let bits = if cell(9) == 8 { signed_key(f(8)) } else { f(8) };
+            let negative = cell(9) == 8 && bits >= 9223372036854775808;
+            if negative { inc(1927200) };
+            let magnitude = if negative { sub(0, bits) } else { bits };
+            let rest = fold i in range(20) with n = magnitude {
+                if i == 0 || n != 0 { inc(1927200) };
+                n / 10
+            };
+        } else { set(1927200, 1) } }
+    } }
+}
+
+// Observe checked stdout calls in evaluation order. The private buffer
+// can begin before a loan. Only its actual committed cells matter, and
+// only against the loans still live at the end. A nested begin fails
+// without replacing the outer capture, including after overflow.
+fn capture_overlap(d: u64) -> bool needs { native } {
+    let state = cell(1927200);
+    let name = cell(d);
+    if d >= fnbase(cell(29)) {
+        if state != 0 || (getn(d, 5) & 16384) != 0 { set(1927200, 1) };
+        false
+    } else { if is_at(name, "capture_end") {
+        let eager = straight_store();
+        set(1927200, if eager { 0 } else { 1 });
+        eager && state > 2 && overlaps_cells(cell(1927201), sub(state, 2))
+    } else {
+        if is_at(name, "capture_begin") {
+            if state == 0 {
+                if !straight_store() || f(8) != f(5) || cell(17) != cell(18) {
+                    set(1927200, 1)
+                } else { if span_fits(f(8), cell(17), 4194304) {
+                    set(1927200, 2);
+                    set(1927201, f(8));
+                    set(1927202, cell(17))
+                } }
+            }
+        } else { if state >= 2 {
+            if straight_store() { capture_output(name) } else { set(1927200, 1) };
+            // Latch overflow immediately, before a later addition can wrap.
+            if cell(1927200) > add(cell(1927202), 2) { set(1927200, 1) }
+        } };
+        false
+    } }
+}
+
 // Root 13 holds the kind and an optional one-based byte value parameter.
 // Root 14 holds the scalar destination (index for slice_put), 15 the view.
 // Unknown or failed operands supply no evidence. Keep the first store.
@@ -5109,7 +5194,7 @@ fn emit_known(d: u64, slots: u64, at: u64) -> unit needs { native, args, stdout 
             push_value()
         };
         jump(getn(d, 1), true);
-        discard(add(f(4), (slots / 256) & 127))
+        discard(add(f(4), (slots / 256) & 63))
     };
     result_type(if ret >= 10 && ret < 14 { substitution(ret) } else {
         if ret >= 512 && ret < 262144 { resolve_pair(ret) } else {
@@ -5160,10 +5245,12 @@ fn invoke_known(d: u64) -> unit needs { native, args, stdout } {
                     reject_body("write overlaps borrowed slice", at)
                 } else { if cell(1718784) != 0 && (caps & 1) != 0 && helper_write(d) {
                     reject_body("write overlaps borrowed slice", at)
+                } else { if cell(1718784) != 0 && (caps & 4) != 0 && capture_overlap(d) {
+                    reject_body("write overlaps borrowed slice", at)
                 } else {
                     note_dependency(d);
                     emit_known(d, slots, at)
-                } } } }
+                } } } } }
             }
         }
     }
@@ -5585,6 +5672,11 @@ fn argument(p: u64, record_type: u64) -> unit needs { native, args, stdout } {
         if n == 0 {
             let high = put_cell(wrap_add(p, 5), cell(18));
             let low = put_cell(wrap_add(p, 8), cell(17));
+            // A bytes argument has no scalar bounds. Save its decoded
+            // extent before consuming ')' or a trailing comma.
+            if t == 3 && cell(1718784) != 0 && cell(1927200) >= 2 {
+                save(8, byte_extent(add(f(2), 2)))
+            }
         };
         let sig = wrap_add(p, 3);
         let saved = put_cell(sig, wrap_add(wrap_mul(cell(sig), 10), digit));
