@@ -1060,3 +1060,112 @@ fn ae_evaluate(expr: u64, mode: u64) -> u64 needs { native, stdout } {
     };
     cell(2300051)
 }
+
+// Run action lists on explicit frames. A loop keeps its own frame while
+// the body executes. break and continue unwind only to the nearest loop.
+fn ae_print(expr: u64) -> unit needs { native, stdout } {
+    if expr == 0 { output_span(field_start(0),field_size(0)) };
+    ae_set(2300070,expr);
+    while cell(2300070) != 0 {
+        let item = cell(2300070);
+        if item != expr { append_separator(2) };
+        let value = ae_text(ae_evaluate(item,0));
+        output_span(ae_ptr(value),ae_len(value));
+        ae_set(2300070,ae_at(item,4))
+    };
+    append_separator(3)
+}
+fn ae_exec_push(node: u64) -> unit needs { native, stdout } {
+    if node != 0 {
+        if cell(2300060) >= 132 { ae_bad("oawk action depth at record") };
+        let frame = wrap_add(2436000,wrap_mul(cell(2300060),8));
+        ae_set(frame,node);
+        ae_put(frame,1,0);
+        ae_inc(2300060)
+    }
+}
+fn ae_exec_next(frame: u64) -> unit needs { native } {
+    let next = ae_at(cell(frame),4);
+    if next == 0 { ae_set(2300060,wrap_sub(cell(2300060),1)) } else {
+        ae_set(frame,next);
+        ae_put(frame,1,0)
+    }
+}
+fn ae_loop(k: u64) -> bool { (k >= 308 && k <= 310) || k == 402 }
+fn ae_action_loop(frame: u64, node: u64, k: u64) -> unit needs { native, stdout } {
+    let first = ae_at(frame,1) == 0;
+    let jump = cell(2300063);
+    ae_set(2300063,0);
+    if jump == 311 {
+        ae_exec_next(frame)
+    } else {
+        if k == 310 {
+            let update = ae_at(node,if first { 5 } else { 3 });
+            if update != 0 { let changed = ae_evaluate(update,0); }
+        };
+        let condition = ae_at(node,1);
+        if (k == 309 && first) || condition == 0 || ae_truth(ae_evaluate(condition,0)) {
+            ae_put(frame,1,1);
+            ae_exec_push(ae_at(node,2))
+        } else { ae_exec_next(frame) }
+    }
+}
+fn ae_simple_action(node: u64, k: u64) -> unit needs { native, stdout } {
+    let expr = ae_at(node,1);
+    if k == 401 { let ignored = ae_evaluate(expr,0); };
+    if k == 304 { ae_print(expr) };
+    if k == 123 { ae_exec_push(expr) };
+    if k == 306 { ae_exec_push(ae_at(node,if ae_truth(ae_evaluate(expr,0)) { 2 } else { 3 })) };
+    if k == 311 || k == 312 { ae_set(2300063,k) };
+    if k == 313 || k == 314 || k == 315 {
+        ae_set(2300062,1);
+        if k == 314 { ae_set(2300061,256) };
+        if k == 315 {
+            if expr != 0 {
+                let number = ae_number(ae_evaluate(expr,0));
+                let mag = an_index(an_abs(number));
+                ae_set(2300064,if an_cmp(number,0) == 0 { wrap_sub(0,mag) & 255 } else { mag & 255 })
+            };
+            ae_set(2300061,wrap_add(512,cell(2300064)))
+        }
+    };
+    if k == 305 || k == 316 { ae_bad("oawk unsupported statement at record") }
+}
+fn ae_execute(root: u64) -> unit needs { native, stdout } {
+    ae_set(2300060,0);
+    ae_set(2300063,0);
+    ae_exec_push(root);
+    while cell(2300060) != 0 && cell(2300062) == 0 {
+        ae_reset();
+        let frame = wrap_add(2435992,wrap_mul(cell(2300060),8));
+        let node = cell(frame);
+        let k = cell(node);
+        if cell(2300063) != 0 && (!ae_loop(k) || ae_at(frame,1) == 0) {
+            ae_set(2300060,wrap_sub(cell(2300060),1))
+        } else {
+            if ae_loop(k) {
+                if k == 402 { ae_bad("oawk unsupported iteration at record") };
+                ae_action_loop(frame,node,k)
+            } else {
+                ae_exec_next(frame);
+                ae_simple_action(node,k)
+            }
+        }
+    }
+}
+fn awk_run(phase: u64) -> u64 needs { native, stdout } {
+    ae_set(2300061,0); ae_set(2300062,0);
+    ae_set(2300065,ae_at(2300200,phase));
+    while cell(2300065) != 0 && cell(2300062) == 0 {
+        let rule = cell(2300065);
+        let pattern = ae_at(rule,1);
+        let stop = ae_at(rule,3);
+        ae_reset();
+        if pattern == 0 || ae_at(rule,5) != 0 || ae_truth(ae_evaluate(pattern,0)) {
+            if stop != 0 { ae_put(rule,5,if ae_truth(ae_evaluate(stop,0)) { 0 } else { 1 }) };
+            ae_execute(ae_at(rule,2))
+        };
+        ae_set(2300065,ae_at(rule,4))
+    };
+    cell(2300061)
+}
