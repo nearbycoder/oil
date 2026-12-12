@@ -1,28 +1,63 @@
+// Every chart is one recorded run. Retain exact source revisions when
+// the current tree has moved on, including the freestanding compiler.
 export const suites = [
   {
     id: "general",
-    label: "CLI · Run 3",
+    label: "Hosted · 3",
     file: "./commands.json",
-    source: "main/tools",
+    source: "885cfcf9e5320f17eaae9a1f38fe9dcb3b1fa8dd/tools",
     scope:
-      "Oil, Blood and native tools ran on the same inputs. Each output was verified before timing.",
+      "Oil frontends with C engines, Blood and native commands. All outputs checked before timing. Run 3 of 3.",
+  },
+  {
+    id: "pure",
+    label: "Pure Oil",
+    file: "./freestanding.json",
+    source: "c46c575e084c328e8af7d5939beb3513dbd1af45/bootstrap/tools",
+    scope:
+      "Self-hosted Oil tools using direct Linux calls, with Blood and native commands on the same inputs. Partial CLI coverage.",
   },
   {
     id: "run2",
-    label: "CLI · Run 2",
+    label: "Hosted · 2",
     file: "./previous-run2.json",
-    source: "main/tools",
+    source: "885cfcf9e5320f17eaae9a1f38fe9dcb3b1fa8dd/tools",
     scope:
-      "Run 2 of 3 with the same binaries and inputs. GNU du led on allocated disk space. Check All runs for the spread.",
+      "Run 2 of 3 with identical binaries and inputs. Search slowed across multiple tools. Inspect All runs for the spread.",
   },
   {
     id: "run1",
-    label: "CLI · Run 1",
+    label: "Hosted · 1",
     file: "./previous-run1.json",
-    source: "main/tools",
+    source: "885cfcf9e5320f17eaae9a1f38fe9dcb3b1fa8dd/tools",
     scope:
-      "Run 1 of 3 after the ofd and oawk changes. We repeated all eleven comparisons to check variability in disk usage.",
+      "Run 1 of 3 for the hosted Oil frontends and C engines. Each workload includes both reference commands.",
   },
+  {
+    id: "pure-packed",
+    label: "Pure · Packed",
+    file: "./freestanding-packed.json",
+    source: "0eac3ecdf1c806232ca7ca337e50a7ee8d570f24/bootstrap/tools",
+    scope:
+      "The first packed-byte version of the freestanding tools. Search, JSON and field scans operate on blocks of bytes.",
+  },
+  {
+    id: "pure-first",
+    label: "Pure · First",
+    file: "./freestanding-first.json",
+    source: "5982d60d0ece8e6d16f1df2615a45b88deac81ed/bootstrap/tools",
+    scope:
+      "The first freestanding build to pass every workload’s output check. Blood led on all eleven wall-time medians.",
+  },
+  ...["./previous-dec11-3.json", "./previous-dec11-2.json", "./previous-dec11-1.json"]
+    .map((file, i) => ({
+      id: "archive-" + (3 - i),
+      label: "Earlier · " + (3 - i),
+      file,
+      source: "0a98478091296be046f735636c05e8ce297cbc53/tools",
+      scope:
+        "Earlier hosted Oil build after batching AWK updates and file listings. Run " + (3 - i) + " of 3.",
+    })),
   {
     id: "prior-cli",
     label: "Prior CLI",

@@ -146,14 +146,31 @@ for (const m of metrics.keys()) {
 }
 
 import { suites } from "../site/studies.mjs";
-assert.equal(new Set(suites.map((s) => s.label)).size, 8);
+assert.equal(suites.length, 14);
+for (const key of ["label", "id", "file"])
+  assert.equal(new Set(suites.map((s) => s[key])).size, suites.length);
+assert.equal(suites.filter(({ id }) => id.startsWith("pure")).length, 3);
 for (const suite of suites) {
   const data = read(
     "bench/results/" +
       (suite.file === "./results.json"
         ? "linux-x86_64.json"
-        : suite.file.slice(2)),
+        : suite.file.startsWith("./freestanding-")
+          ? "history/" + suite.file.slice(2)
+          : suite.file.slice(2)),
   );
+  if (suite.id.startsWith("pure")) {
+    assert.equal(data.environment.suite, "freestanding");
+    for (const [key, row] of Object.entries(cli.results)) {
+      assert.equal(data.results[key].sha256, row.sha256);
+      for (const [id, tool] of Object.entries(row.tools)) {
+        const candidate = data.results[key].tools[id];
+        assert.deepEqual(candidate.command, tool.command);
+        if (id !== "oil")
+          assert.equal(candidate.executable_sha256, tool.executable_sha256);
+      }
+    }
+  }
   const bars = laboratory(data.results, 0, false);
   assert.equal(
     bars.split('href="#stream"').length - 1,
