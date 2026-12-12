@@ -1,0 +1,27 @@
+const LEDS: u64 = 8;
+
+// All eight windows read the same frame. LED 7 sits just before LED 0.
+fn step(a: [u64; LEDS], mix: fn(u64, u64, u64) -> u64) -> [u64; LEDS] {
+    [
+        mix(a[7], a[0], a[1]),
+        mix(a[0], a[1], a[2]),
+        mix(a[1], a[2], a[3]),
+        mix(a[2], a[3], a[4]),
+        mix(a[3], a[4], a[5]),
+        mix(a[4], a[5], a[6]),
+        mix(a[5], a[6], a[7]),
+        mix(a[6], a[7], a[0]),
+    ]
+}
+
+// Array reads have the full u64 range. Bound each input before multiplying.
+fn level(x: u64) -> u8 { if x > 255 { 255 } else { x } }
+
+fn glow(left: u64, here: u64, right: u64) -> u8 {
+    (level(left) + 2 * level(here) + level(right) + 2) / 4
+}
+
+// Take most of the light from the previous LED in clockwise order.
+fn clockwise(left: u64, here: u64, right: u64) -> u8 {
+    (14 * level(left) + level(here) + level(right) + 8) / 16
+}

@@ -1,0 +1,52 @@
+use ring;
+
+fn usage() -> unit needs { stderr, native } {
+    let _discard_usage = write_error("Pass eight brightness digits, for example 90000000.\n");
+    process_exit(2)
+}
+
+fn lamp(pattern: bytes, index: u64) -> u8 needs { stderr, native } {
+    let code = byte_or(pattern, index, 0);
+    // Map bytes below ASCII '0' to an invalid digit without underflow.
+    let digit = if code < 48 { 10 } else { code - 48 };
+    if digit > 9 { usage(); 0 } else { (digit * 255 + 4) / 9 }
+}
+
+fn shade(value: u64) -> unit needs { stdout, native } {
+    let symbol = byte_or(" .:-=+*#%@", (level(value) * 9 + 127) / 255, 32);
+    let sent = emit_byte(symbol);
+}
+
+fn column(value: u64) -> unit needs { stdout } {
+    write(" ");
+    if value < 100 { write(" ") };
+    if value < 10 { write(" ") };
+    write(value)
+}
+
+fn show(frame: [u64; LEDS]) -> unit needs { stdout, native } {
+    write("|");
+    shade(frame[0]); shade(frame[1]); shade(frame[2]); shade(frame[3]);
+    shade(frame[4]); shade(frame[5]); shade(frame[6]); shade(frame[7]);
+    write("|");
+    column(frame[0]); column(frame[1]); column(frame[2]); column(frame[3]);
+    column(frame[4]); column(frame[5]); column(frame[6]); column(frame[7]);
+    print("")
+}
+
+fn main() -> unit needs { args, stdout, stderr, native } {
+    let p = if argc() == 0 { "99000000" } else { arg(0) };
+    if argc() > 1 || len(p) != LEDS { usage() };
+    let start = [
+        lamp(p, 0), lamp(p, 1), lamp(p, 2), lamp(p, 3),
+        lamp(p, 4), lamp(p, 5), lamp(p, 6), lamp(p, 7),
+    ];
+    show(start);
+    let soft = step(start, glow);
+    show(soft);
+    let last = fold i in range(LEDS) with frame = soft {
+        let next = step(frame, clockwise);
+        show(next);
+        next
+    };
+}
