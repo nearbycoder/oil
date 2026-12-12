@@ -45,8 +45,12 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
     let detail = checking && (if front { equal(arg(2), "--detail") } else {
         equal(arg(sub(argc(), 2)), "--json") && equal(arg(sub(argc(), 1)), "--detail")
     });
-    let back = checking && !front && (detail || equal(arg(sub(argc(), 1)), "--json"));
-    let flags = if detail { set(111, 1); 2 } else { 1 };
+    let all = checking && (if front { equal(arg(2), "--all") } else {
+        equal(arg(sub(argc(), 2)), "--json") && equal(arg(sub(argc(), 1)), "--all")
+    });
+    let back = checking && !front && (detail || all || equal(arg(sub(argc(), 1)), "--json"));
+    if all { set(114, 1) };
+    let flags = if detail { set(111, 1); 2 } else { if all { 2 } else { 1 } };
     let first = if checking {
         if front { add(1, flags) } else { 1 }
     } else {
@@ -65,7 +69,7 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
                 "usage: oil-macos [build] sources... -o executable", 0);
         sub(argc(), 2)
     };
-    require(end > first, "usage: oil-macos check [--json [--detail]] sources...", 0);
+    require(end > first, "usage: oil-macos check [--json [--detail|--all]] sources...", 0);
     let count = sub(end, first);
     if count <= 2048 {
         set(80, first_id);

@@ -1,9 +1,10 @@
 // Oil's freestanding compiler. Dependency-ordered declarations. All locations are
 // byte offsets and all patching happens before opening the destination.
-// Cell addresses: header 0..113, packed text 128..529999 (byte ranges
+// Cell addresses: header 0..116, packed text 128..529999 (byte ranges
 // 1024..9999 builtins, 10000..4204303 input, 4210000..4239997 driver),
 // nominal descriptors 530000..538703, parameters 539001..547192, enum widths 548000..548255,
-// tokens 550001..1598576, functions 1600000..1714687, locals 1720000..1720511,
+// tokens 550001..1598576, functions 1600000..1714687,
+// failed name buckets 1714688..1718783, locals 1720000..1720511,
 // frames 1721000..1729999, plans 1730000..1927199, code scratch 1930000..1999999,
 // ELF 2000000..4097151, range signatures 4097152..4113535, range pairs
 // 4113536..4129919, imports 4130000..4159115, ordered bodies
@@ -210,7 +211,10 @@ fn diagnostic_location(off: u64) -> unit needs { native, args, stdout } {
 }
 
 fn diagnostic_start(code: bytes, message: bytes, off: u64) -> unit needs { native, args, stdout } {
-    write("{\"schema\":\"oil.check.v1\",\"ok\":false,\"diagnostics\":[{\"code\":");
+    if cell(115) == 0 {
+        write("{\"schema\":\"oil.check.v1\",\"ok\":false,\"diagnostics\":[")
+    } else { write(",") };
+    write("{\"code\":");
     json_string(code);
     write(",\"message\":");
     json_string(message);
@@ -235,6 +239,32 @@ fn diagnostic(message: bytes, off: u64) -> unit needs { native, args, stdout } {
 fn stop(s: bytes, offset: u64) -> unit needs { native, args, stdout } {
     if cell(26) != 0 { diagnostic(s, offset) };
     let ignored = fault(s, offset);
+}
+
+// Only terminal branches of a continuation may call reject_body.
+// Ordinary stop remains fatal, including after earlier recoveries.
+// 114 enables collection, 115 counts diagnostics, 116 abandons one body.
+fn finish_errors() -> unit needs { native, stdout } {
+    print("]}");
+    process_exit(2)
+}
+
+fn abandon_body() -> unit needs { native } {
+    set(116, 1);
+    set(8, 0)
+}
+
+fn reject_body(message: bytes, off: u64) -> unit needs { native, args, stdout } {
+    if cell(114) == 0 { stop(message, off) };
+    diagnostic_start(source_code(message), message, off);
+    write("}");
+    inc(115);
+    // An imported path snapshot can occupy 4096 bytes. Reserve enough
+    // space for a final fatal diagnostic even at the import limit.
+    if cell(115) >= 32 || add(sub(cell(82), cell(81)), cell(115)) >= 2048 {
+        finish_errors()
+    };
+    abandon_body()
 }
 
 fn require(okay: bool, msg: bytes, off: u64) -> unit needs { native, args, stdout } {
@@ -1704,18 +1734,41 @@ fn special(t: u64) -> bool needs { native } {
     (c == 114 && (is_at(t, "recover") || is_at(t, "run")))
 }
 
+// Reuse consumed order slots for rejected names, with the token in
+// the low 21 bits and the previous slot above. Never publish a failed
+// descriptor. Exact spelling matters when names share a hash bucket.
+fn failed_bucket(name: u64) -> u64 needs { native } {
+    add(1714688, sub(name_bucket(name), 4180000) / 2)
+}
+
+fn failed_name(name: u64) -> bool needs { native } {
+    if cell(115) == 0 { false } else {
+        set(92, cell(failed_bucket(name)));
+        while cell(92) != 0 && !same(cell(cell(92)) % 2097152, name) {
+            set(92, cell(cell(92)) / 2097152)
+        };
+        cell(92) != 0
+    }
+}
+
 // 96 is 0 during ordinary compilation, 1 when a function needs a later
 // declaration and 2 after indexing the remaining declaration suffix.
 // Suspend the parser only at call sites. No body is registered until it
 // passes all checks, so only the current function needs to be restarted.
 fn request_order() -> unit needs { native } {
-    set(96, 1);
-    set(8, 0)
+    if cell(96) == 0 {
+        set(96, 1);
+        set(8, 0)
+    } else {
+        // A known failed callee suppresses its caller transitively.
+        abandon_body()
+    }
 }
 
 fn handler(input: u64) -> u64 needs { native, args, stdout } {
-    let d = find_fn(ident());
-    if d == 0 && cell(96) == 0 {
+    let name = ident();
+    let d = find_fn(name);
+    if d == 0 && (cell(96) == 0 || failed_name(name)) {
         0
     } else {
         let sig = getn(d, 2);
@@ -2215,13 +2268,30 @@ fn prec() -> u64 needs { native } {
     }
 }
 
-fn compare_type(op: u64, t: u64) -> unit needs { native, args, stdout } {
-    must(t == cell(9), "operator type mismatch");
-    if is_at(op, "==") || is_at(op, "!=") {
-        must(t == 1 || t == 2, "invalid comparison")
-    } else {
-        must(t == 1, "expected u64")
-    }
+// Finish validating an infix operation before selecting any instruction.
+fn valid_operator(priority: u64) -> bool needs { native, args, stdout } {
+    let t = f(3);
+    let message = if priority < 3 {
+        if cell(9) == 2 { "" } else { "logical operator expects bool" }
+    } else { if t != cell(9) { "operator type mismatch" } else {
+        if priority == 3 {
+            if t == 1 || t == 2 { "" } else { "invalid comparison" }
+        } else { if t == 1 { "" } else { "expected u64" } }
+    } };
+    if len(message) == 0 { true } else { reject_body(message, offset()); false }
+}
+
+fn valid_arithmetic(op: u64, symbol: u64, lo: u64, hi: u64) -> bool needs { native, args, stdout } {
+    let message = if (symbol == 47 || symbol == 37) && lo == 0 {
+        "possible division by zero"
+    } else { if symbol == 43 && add(f(6), hi) < hi {
+        "possible addition overflow"
+    } else { if symbol == 45 && f(5) < hi {
+        "possible underflow"
+    } else { if hi != 0 {
+        if symbol == 42 && f(6) > 18446744073709551615 / hi { "possible multiplication overflow" } else { "" }
+    } else { "" } } } };
+    if len(message) == 0 { true } else { reject_body(message, sub(pos(op), 10000)); false }
 }
 
 fn project_field() -> unit needs { native, args, stdout } {
@@ -2568,16 +2638,11 @@ fn comparison(op: u64, value: u64) -> unit needs { native, args, stdout } {
     }
 }
 
-fn apply_operator() -> unit needs { native, args, stdout } {
-    let op = f(2);
-    let priority = f(4);
+fn apply_operator(op: u64, priority: u64, symbol: u64) -> unit needs { native, args, stdout } {
     if priority < 3 {
-        must(cell(9) == 2, "logical operator expects bool");
         resolve(f(7));
         result_type(2)
     } else {
-        compare_type(op, f(3));
-        let symbol = token_byte(op, 0);
         let lo = cell(17);
         let hi = cell(18);
         result_type(if priority <= 4 {
@@ -2585,23 +2650,15 @@ fn apply_operator() -> unit needs { native, args, stdout } {
         } else {
             1
         });
-        if symbol == 47 || symbol == 37 {
-            require(lo > 0, "possible division by zero", sub(pos(op), 10000))
-        };
         if symbol == 43 {
-            require(add(f(6), hi) >= hi, "possible addition overflow", sub(pos(op), 10000));
             set(17, add(f(5), lo));
             set(18, add(f(6), hi))
         };
         if symbol == 45 {
-            require(f(5) >= hi, "possible underflow", sub(pos(op), 10000));
             set(17, sub(f(5), hi));
             set(18, sub(f(6), lo))
         };
         if symbol == 42 {
-            if hi != 0 {
-                require(f(6) <= 18446744073709551615 / hi, "possible multiplication overflow", sub(pos(op), 10000))
-            };
             set(17, mul(f(5), lo));
             set(18, mul(f(6), hi))
         };
@@ -3066,18 +3123,7 @@ fn infer_payload(expected: u64, actual: u64) -> unit needs { native, args, stdou
     }
 }
 
-fn invoke_known(d: u64) -> unit needs { native, args, stdout } {
-    let at = wrap_sub(pos(f(2)), 10000);
-    require(d != 0, "unknown function", at);
-    let slots = getn(d, 5);
-    let arity = slots & 255;
-    if arity != f(4) {
-        if cell(111) != 0 { call_detail(d, f(4), 0) };
-        stop("invalid arguments", at)
-    };
-    if getn(d, 2) != f(3) { check_borrow_arguments(d, at) };
-    let caps = getn(d, 4);
-    require((caps & cell(10)) == caps, "missing effect", at);
+fn emit_known(d: u64, slots: u64, at: u64) -> unit needs { native, args, stdout } {
     let ret = getn(d, 3);
     if ret == 6 && is_at(f(2), "packed_slice") {
         require(f(8) <= 33554432 && cell(17) <= sub(33554432, f(8)), "slice outside workspace", at)
@@ -3107,6 +3153,23 @@ fn invoke_known(d: u64) -> unit needs { native, args, stdout } {
     if f(3) == 911 && is_at(f(2), "subslice") { set(9, 9) };
     if (f(3) == 6 || f(3) == 9) && is_at(f(2), "slice_len") { set(18, 33554432) };
     state(2)
+}
+
+fn invoke_known(d: u64) -> unit needs { native, args, stdout } {
+    let at = wrap_sub(pos(f(2)), 10000);
+    if d == 0 { reject_body("unknown function", at) } else {
+        let slots = getn(d, 5);
+        if (slots & 255) != f(4) {
+            if cell(111) != 0 { call_detail(d, f(4), 0) };
+            reject_body("invalid arguments", at)
+        } else {
+            if getn(d, 2) != f(3) { check_borrow_arguments(d, at) };
+            let caps = getn(d, 4);
+            if (caps & cell(10)) != caps { reject_body("missing effect", at) } else {
+                emit_known(d, slots, at)
+            }
+        }
+    }
 }
 
 // Record arguments are evaluated in source order, with the last value
@@ -3186,7 +3249,7 @@ fn argument_expr() -> unit needs { native, args, stdout } {
 fn begin_call(t: u64) -> unit needs { native, args, stdout } {
     let record_type = if cell(97) == 0 { 0 } else { record_find(t) };
     let d = if record_type == 0 { find_fn(t) } else { 0 };
-    if d == 0 && record_type == 0 && cell(96) == 0 && !is_at(t, "print") && !is_at(t, "write") {
+    if d == 0 && record_type == 0 && (cell(96) == 0 || failed_name(t)) && !is_at(t, "print") && !is_at(t, "write") {
         // A forward call needs the signature even for its first argument.
         request_order()
     } else {
@@ -3324,40 +3387,42 @@ fn simple(t: u64) -> unit needs { native, args, stdout } {
                 });
                 result_type(2)
             } else {
-                require(kind(t) == 1, "expected expression", sub(pos(t), 10000));
-                if cell(97) != 0 && at_word(".") && is_enum(record_find(t)) && lookup(t) == 0 {
-                    let d = record_find(t);
-                    save(2, d);
-                    save(3, variant_index(d));
-                    need("(");
-                    state(55);
-                    expr(1, 0)
-                } else { if special(t) {
-                    need("(");
-                    special_call(t)
-                } else {
-                    if eat("(") {
-                        begin_call(t)
+                if kind(t) != 1 { reject_body("expected expression", sub(pos(t), 10000)) } else {
+                    if cell(97) != 0 && at_word(".") && is_enum(record_find(t)) && lookup(t) == 0 {
+                        let d = record_find(t);
+                        save(2, d);
+                        save(3, variant_index(d));
+                        need("(");
+                        state(55);
+                        expr(1, 0)
+                    } else { if special(t) {
+                        need("(");
+                        special_call(t)
                     } else {
-                        let v = lookup(t);
-                        require(v != 0, "unknown binding", sub(pos(t), 10000));
-                        // Cache the verified slot for a one-token right operand.
-                        set(48, t);
-                        set(49, getn(v, 2));
-                        // A direct read immediately following its own binding
-                        // still has the value in rax/x0. Match the token too,
-                        // as loop condition entry can share the same PC.
-                        let ty = getn(v, 1);
-                        if is_product(ty) {
-                            load_product(cell(49), ty)
+                        if eat("(") {
+                            begin_call(t)
                         } else {
-                            if t != cell(56) || cell(49) != cell(57) { local(cell(49), false) }
-                        };
-                        result_type(ty);
-                        set(17, getn(v, 3));
-                        set(18, getn(v, 4))
-                    }
-                } }
+                            let v = lookup(t);
+                            if v == 0 { reject_body("unknown binding", sub(pos(t), 10000)) } else {
+                                // Cache the verified slot for a one-token right operand.
+                                set(48, t);
+                                set(49, getn(v, 2));
+                                // A direct read immediately following its own binding
+                                // still has the value in rax/x0. Match the token too,
+                                // as loop condition entry can share the same PC.
+                                let ty = getn(v, 1);
+                                if is_product(ty) {
+                                    load_product(cell(49), ty)
+                                } else {
+                                    if t != cell(56) || cell(49) != cell(57) { local(cell(49), false) }
+                                };
+                                result_type(ty);
+                                set(17, getn(v, 3));
+                                set(18, getn(v, 4))
+                            }
+                        }
+                    } }
+                }
             }
         }
     }
@@ -3660,26 +3725,29 @@ fn statements(s: u64) -> unit needs { native, args, stdout } {
                 set(9, 9)
             };
             // An annotation may check the slice type but cannot erase a loan.
-            must(f(3) == 0 || f(3) == cell(9) || (f(3) == 6 && cell(9) == 9), "binding type mismatch");
-            require(f(3) != 1 || fits_bounds(f(4), f(5)), "binding outside declared range", sub(pos(f(2)), 10000));
-            let slot = cell(7);
-            bind(f(2), cell(9), slot);
-            put(variable(slot), 3, cell(17));
-            put(variable(slot), 4, cell(18));
-            if is_product(cell(9)) {
-                reserve_fields(cell(9));
-                store_product(slot, cell(9))
+            if f(3) != 0 && f(3) != cell(9) && !(f(3) == 6 && cell(9) == 9) {
+                reject_body("binding type mismatch", offset())
+            } else { if f(3) == 1 && !fits_bounds(f(4), f(5)) {
+                reject_body("binding outside declared range", sub(pos(f(2)), 10000))
             } else {
-                local(slot, true)
-            };
-            need(";");
-            set(56, cursor());
-            set(57, slot);
-            state(10)
+                let slot = cell(7);
+                bind(f(2), cell(9), slot);
+                put(variable(slot), 3, cell(17));
+                put(variable(slot), 4, cell(18));
+                if is_product(cell(9)) {
+                    reserve_fields(cell(9));
+                    store_product(slot, cell(9))
+                } else {
+                    local(slot, true)
+                };
+                need(";");
+                set(56, cursor());
+                set(57, slot);
+                state(10)
+            } }
         } else {
             if eat(";") {
-                must(cell(9) == 4, "unused expression");
-                state(10)
+                if cell(9) != 4 { reject_body("unused expression", offset()) } else { state(10) }
             } else {
                 end_block()
             }
@@ -3786,7 +3854,12 @@ fn loops(s: u64) -> unit needs { native, args, stdout } {
 
 fn other_step(s: u64) -> unit needs { native, args, stdout } {
     if s == 3 {
-        apply_operator()
+        let op = f(2);
+        let priority = f(4);
+        let symbol = token_byte(op, 0);
+        if valid_operator(priority) && (priority <= 4 || valid_arithmetic(op, symbol, cell(17), cell(18))) {
+            apply_operator(op, priority, symbol)
+        }
     };
     if s == 4 {
         must(cell(9) == 2, "negation expects bool");
@@ -3819,13 +3892,15 @@ fn finish_body() -> unit needs { native, args, stdout } {
     let root = cell(8);
     let name = cell(wrap_add(root, 1));
     let ret = cell(wrap_add(root, 4));
-    if cell(9) != ret { stop("return type mismatch", wrap_sub(pos(name), 10000)) };
-    if ret == 1 && !fits_bounds(cell(wrap_add(root, 6)), cell(wrap_add(root, 7))) {
-        stop("return outside declared range", wrap_sub(pos(name), 10000))
-    };
-    epilogue();
-    register(name, cell(wrap_add(root, 2)), cell(wrap_add(root, 3)), ret, cell(10), cell(wrap_add(root, 5)));
-    let done = put_cell(8, 0);
+    if cell(9) != ret { reject_body("return type mismatch", wrap_sub(pos(name), 10000)) } else {
+        if ret == 1 && !fits_bounds(cell(wrap_add(root, 6)), cell(wrap_add(root, 7))) {
+            reject_body("return outside declared range", wrap_sub(pos(name), 10000))
+        } else {
+            epilogue();
+            register(name, cell(wrap_add(root, 2)), cell(wrap_add(root, 3)), ret, cell(10), cell(wrap_add(root, 5)));
+            let done = put_cell(8, 0);
+        }
+    }
 }
 
 // Before emitting bodies, borrow the free descriptors for a bounded DFS.
@@ -4593,36 +4668,48 @@ fn load_imports() -> unit needs { native, args, fs, stdin, stdout } {
     group_records(first)
 }
 
+// A forward reference restarts the same function. A rejected body
+// resumes at the next indexed boundary. Both discard unpublished state.
+fn attempt_body(index: u64, end: u64) -> unit needs { native, args, stdout } {
+    let start = cursor();
+    let address = pc();
+    let entry = cell(11);
+    let plans = cell(22);
+    let pixels = cell(45);
+    let literals = cell(50);
+    let relocations = cell(51);
+    let pairs = cell(72);
+    let parameters = cell(98);
+    compile_body(end);
+    if cell(116) != 0 {
+        let name = cell(1721017);
+        let bucket = failed_bucket(name);
+        let slot = add(4160000, index);
+        set(slot, name | mul(cell(bucket), 2097152));
+        set(bucket, slot)
+    };
+    if cell(96) == 1 || cell(116) != 0 {
+        set(1, address);
+        set(5, if cell(116) != 0 { end } else { start });
+        set(11, entry);
+        set(22, plans);
+        set(45, pixels);
+        set(48, 0);
+        set(50, literals);
+        set(51, relocations);
+        set(56, 0);
+        set(72, pairs);
+        set(98, parameters);
+        put(4097152, cell(6), 0);
+        set(116, 0)
+    }
+}
+
 fn declarations(user: bool) -> unit needs { native, args, stdout } {
     let limit = cell(4);
-    set(96, 0);
+    set(96, if cell(114) != 0 { 1 } else { 0 });
     while cell(96) == 0 && cursor() < limit && (!user || !at_word("model")) {
-        let start = cursor();
-        let address = pc();
-        let entry = cell(11);
-        let plans = cell(22);
-        let pixels = cell(45);
-        let literals = cell(50);
-        let relocations = cell(51);
-        let pairs = cell(72);
-        let parameters = cell(98);
-        compile_body(limit);
-        if cell(96) == 1 {
-            // Keep earlier declarations intact. Discard unpublished code,
-            // plan slots, range metadata and cached operand locations.
-            set(1, address);
-            set(5, start);
-            set(11, entry);
-            set(22, plans);
-            set(45, pixels);
-            set(48, 0);
-            set(50, literals);
-            set(51, relocations);
-            set(56, 0);
-            set(72, pairs);
-            set(98, parameters);
-            put(4097152, cell(6), 0)
-        }
+        attempt_body(0, limit)
     };
     if cell(96) == 1 {
         set(96, 2);
@@ -4631,9 +4718,10 @@ fn declarations(user: bool) -> unit needs { native, args, stdout } {
             let bounds = getn(4160000, i);
             let end = bounds / 2097152;
             set(5, bounds % 2097152);
-            compile_body(end);
+            if cell(114) != 0 { attempt_body(i, end) } else { compile_body(end) };
             must(cursor() == end, "incomplete program")
         };
+        if cell(115) != 0 { finish_errors() };
         set(5, cell(95))
     };
     must(cursor() == limit || (user && at_word("model")), "incomplete program")
@@ -4698,8 +4786,12 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
     let detail = checking && (if front { equal(arg(2), "--detail") } else {
         equal(arg(sub(argc(), 2)), "--json") && equal(arg(sub(argc(), 1)), "--detail")
     });
-    let back = checking && !front && (detail || equal(arg(sub(argc(), 1)), "--json"));
-    let flags = if detail { set(111, 1); 2 } else { 1 };
+    let all = checking && (if front { equal(arg(2), "--all") } else {
+        equal(arg(sub(argc(), 2)), "--json") && equal(arg(sub(argc(), 1)), "--all")
+    });
+    let back = checking && !front && (detail || all || equal(arg(sub(argc(), 1)), "--json"));
+    if all { set(114, 1) };
+    let flags = if detail { set(111, 1); 2 } else { if all { 2 } else { 1 } };
     let first = if front { add(1, flags) } else { 1 };
     if front || back { set(26, first) };
     let building = equal(arg(0), "build") || cell(24) == 1;
@@ -4709,7 +4801,7 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
     } else {
         if back { sub(argc(), flags) } else { argc() }
     };
-    require(argc() == 0 || (checking && end > first) || (building && end >= 4 && equal(arg(sub(end, 2)), "-o")), "usage: oil build|model sources... -o destination [--target linux-x64|linux-arm64] or oil check [--json [--detail]] sources...", 0);
+    require(argc() == 0 || (checking && end > first) || (building && end >= 4 && equal(arg(sub(end, 2)), "-o")), "usage: oil build|model sources... -o destination [--target linux-x64|linux-arm64] or oil check [--json [--detail|--all]] sources...", 0);
     if explicit {
         let target = arg(add(end, 1));
         require(equal(target, "linux-x64") || equal(target, "linux-arm64"), "unsupported target", 0);
