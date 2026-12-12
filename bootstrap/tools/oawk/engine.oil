@@ -753,3 +753,137 @@ fn awk_compile(program: bytes) -> u64 needs { native, stderr } {
     while ae_current() != 0 { ae_rule(); ae_skip() };
     0
 }
+
+// Lvalues are either stable variable slots or field numbers tagged above
+// the workspace. Dynamic indices are converted once, even for x[$i++]++.
+fn ae_bad(message: bytes) -> unit needs { native, stdout } {
+    drain();
+    fail(message,cell(6))
+}
+fn ae_location(expr: u64) -> u64 needs { native } {
+    ae_at(ae_token(ae_at(expr,5)),4)
+}
+fn ae_field(index: u64) -> u64 needs { native } {
+    ae_input(field_start(index),field_size(index))
+}
+fn ae_field_ref(v: u64) -> u64 needs { native, stdout } {
+    let n = an_int(ae_number(v));
+    if an_cmp(n,0) == 0 { ae_bad("oawk negative field index at record") };
+    let i = an_index(n);
+    wrap_add(5000000,if i > 1048577 { 1048578 } else { i })
+}
+fn ae_load(place: u64) -> u64 needs { native, stdout } {
+    if place >= 5000000 { ae_field(wrap_sub(place,5000000)) } else {
+        if cell(place) == 4 { ae_bad("oawk array used as scalar at record") };
+        let tag = ae_at(place,11);
+        if tag == 0 || tag > 10 { ae_clone(place) } else {
+            if tag <= 5 {
+                let i = wrap_sub(tag,1);
+                ae_clone(ae_string(sep_start(i),sep_size(i)))
+            } else {
+                if tag == 10 { ae_string(30000,cell(329)) } else {
+                    let value = if tag <= 7 { cell(tag) } else {
+                        if tag == 8 { wrap_sub(cell(6),cell(22)) } else { cell(328) }
+                    };
+                    ae_count(value)
+                }
+            }
+        }
+    }
+}
+
+fn ae_commit(place: u64, value: u64) -> unit needs { native, stdout } {
+    if place >= 5000000 {
+        let text = ae_text(value);
+        set_field(wrap_sub(place,5000000),ae_ptr(text),ae_len(text))
+    } else {
+        let tag = ae_at(place,11);
+        if tag > 0 && tag <= 5 {
+            let text = ae_text(value);
+            set_sep(wrap_sub(tag,1),ae_ptr(text),ae_len(text))
+        } else {
+            if tag >= 6 && tag <= 9 {
+                let number = ae_number(value);
+                let n = an_index(number);
+                if tag == 6 {
+                    ae_set(22,wrap_add(cell(22),wrap_sub(n,cell(6))));
+                    ae_set(6,n)
+                };
+                if tag == 7 {
+                    if an_cmp(number,0) == 0 { ae_bad("oawk negative NF at record") };
+                    set_nf(n)
+                };
+                if tag == 8 { ae_set(22,wrap_sub(cell(6),n)) };
+                if tag == 9 { ae_set(328,n) }
+            } else {
+                if tag == 10 {
+                    let text = ae_text(value);
+                    if ae_len(text) > 4096 { ae_bad("oawk filename too long at record") };
+                    ae_copy(30000,ae_ptr(text),ae_len(text));
+                    ae_set(329,ae_len(text))
+                } else { ae_store(place,value) }
+            }
+        }
+    }
+}
+
+fn ae_join(left: u64, right: u64) -> u64 needs { native } {
+    let a = ae_text(left);
+    let b = ae_text(right);
+    let n = wrap_add(ae_len(a),ae_len(b));
+    let p = ae_temp(n);
+    ae_copy(p,ae_ptr(a),ae_len(a));
+    ae_copy(wrap_add(p,ae_len(a)),ae_ptr(b),ae_len(b));
+    ae_string(p,n)
+}
+
+fn ae_order(a: u64, b: u64) -> u64 needs { native } {
+    if ae_numeric(a) && ae_numeric(b) { an_cmp(ae_at(a,1),ae_at(b,1)) } else {
+        let left = ae_text(a);
+        let right = ae_text(b);
+        ae_compare(ae_ptr(left),ae_len(left),ae_ptr(right),ae_len(right))
+    }
+}
+fn ae_compare_op(op: u64, order: u64) -> bool {
+    (op == 260 && order == 1) || (op == 261 && order != 1)
+        || (op == 60 && order == 0) || (op == 62 && order == 2)
+        || (op == 262 && order <= 1) || (op == 263 && order >= 1)
+}
+
+fn ae_regex(source: u64, pattern: u64, offset: u64) -> bool needs { native, stdout } {
+    let text = ae_text(source);
+    let re = ae_text(pattern);
+    ar_ignorecase(ae_truth(ae_builtin(19)));
+    let matched = ar_match(ae_ptr(text),ae_len(text),ae_ptr(re),ae_len(re),offset);
+    if !matched && ar_error() != 0 { ae_bad("oawk invalid regular expression at record") };
+    matched
+}
+fn ae_arithmetic(op: u64, a: u64, b: u64) -> u64 needs { native, stdout } {
+    let result = an_binary(op,ae_number(a),ae_number(b));
+    if an_error() != 0 { ae_bad("oawk arithmetic error at record") };
+    ae_num(result)
+}
+fn ae_binary(op: u64, a: u64, b: u64) -> u64 needs { native, stdout } {
+    if op == 276 { ae_join(a,b) } else {
+        if op == 126 || op == 266 { ae_bool(ae_regex(a,b,0) == (op == 126)) } else {
+            if op == 60 || op == 62 || (op >= 260 && op <= 263) {
+                ae_bool(ae_compare_op(op,ae_order(a,b)))
+            } else { ae_arithmetic(op,a,b) }
+        }
+    }
+}
+fn ae_update(op: u64, place: u64, right: u64) -> u64 needs { native, stdout } {
+    let value = if op == 61 { right } else {
+        let operator = byte_or("+-*/%^",wrap_sub(op,269),0);
+        ae_arithmetic(operator,ae_load(place),right)
+    };
+    ae_commit(place,value);
+    value
+}
+fn ae_increment(op: u64, place: u64) -> u64 needs { native, stdout } {
+    let before = ae_num(ae_number(ae_load(place)));
+    let operator = if op == 267 || op == 279 { 43 } else { 45 };
+    let after = ae_arithmetic(operator,before,ae_count(1));
+    ae_commit(place,after);
+    if op >= 279 { before } else { after }
+}
