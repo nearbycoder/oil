@@ -41,14 +41,16 @@ bootstrap/seeds/oil-linux-x64 check out/example-formatted.oil
 | `ofmt --check` | Empty | 0 for canonical input, 1 if formatting would change it |
 | `ofmt --json` or `ofmt --check --json` | One `oil.fmt.v1` JSON object | Same as `--check` |
 | `ofmt --edits` | A JSON report including whitespace edits on success | Same as `--check` |
+| `ofmt --compact` | Compact Oil with line comments removed | 0 on success |
+| `ofmt --compact --json` | One `oil.compact.v1` token map | 0 on success |
 
-Add `--width N` to any mode to wrap lists, function signatures and
+Add `--width N` to a formatting mode to wrap lists, function signatures and
 conditions at a soft limit of N bytes per line. The default is 96.
 Use a decimal integer from 40 through 240 without leading zeros. Flags
 can appear in any order and each can appear once. For example, use
 `ofmt --width 80` to format and `ofmt --check --width 80` to verify.
 
-Use `--crlf` in any mode to normalize line endings to CRLF, including
+Use `--crlf` in a formatting mode to normalize line endings to CRLF, including
 the final newline. Both bytes count toward the output limit. Line
 width excludes the terminator. For example, `ofmt --crlf --json` checks
 for CRLF and reports the first changed byte in the original input.
@@ -58,13 +60,13 @@ mode reports errors on stdout. Invalid options print usage to stderr
 and return 2. The formatter validates the entire input and output size
 before emitting source. An OS write failure can leave partial output.
 
-For the compact example above, `--json` returns status 1 and prints
+For the one-line function above, `--json` returns status 1 and prints
 
 ```json
 {"schema":"oil.fmt.v1","ok":true,"changed":true,"inputBytes":43,"outputBytes":56,"byte":9,"line":1,"column":10}
 ```
 
-A successful report always includes `inputBytes`, `outputBytes` and
+A successful `oil.fmt.v1` report includes `inputBytes`, `outputBytes` and
 `changed`. When changed, `byte` is the zero-based offset of the first
 difference in the original input. It can equal the input length when
 only the final newline is missing. Line and byte column start at 1.
@@ -96,10 +98,56 @@ There is at most one edit per gap, so a report may be larger than the
 formatted output limit. The formatter streams the array after validating
 the full source and layout.
 
+### Compact source for agent input
+
+Use `--compact` on a disposable copy. **It deletes all line comments.**
+Keep the original for editing and review. Feeding the compact bytes to plain
+`ofmt` restores readable layout, but cannot recover comments or positions.
+The [format-cost study](../../../bench/agent/format-cost/) measures the
+effect of this projection on a fixed sample and explains how removing
+comments affects the comparison.
+
+```bash
+out/ofmt-cli --compact < bootstrap/smoke.oil
+out/ofmt-cli --compact --json < bootstrap/smoke.oil
+```
+
+The first command writes Oil. It keeps token order, names, decimal spellings
+and entire quoted literals, including spaces and `//` inside strings. One
+space separates adjacent words or numbers and keeps operators distinct.
+For example, `let n: option<u8> = none;` becomes `let n:option<u8> =none;`.
+Joining `> =` into `>=` would lose a token. Likewise, `/ /` stays separate.
+Output ends with exactly one LF, even for empty or comment-only input.
+Repeating `--compact` gives identical bytes.
+
+The second command writes only an `oil.compact.v1` JSON map. Run both
+commands on the same input bytes. For example, `printf 'x //why\n + y'`
+compacts to `x+y` followed by LF and produces this map.
+
+```json
+{"schema":"oil.compact.v1","ok":true,"inputBytes":12,"outputBytes":4,"tokens":[[0,0,1,0,1],[1,9,10,1,2],[2,11,12,2,3]]}
+```
+
+Each row is `[ordinal, inputStart, inputEnd, compactStart, compactEnd]`.
+Ordinals start at zero per file and follow the native compiler's lexer.
+For example, `..=` has three rows. Byte offsets start at zero and ends
+are exclusive. Comments, whitespace and EOF have no rows. To translate
+a diagnostic within a token, find the row containing its compact file
+offset and add `offset - compactStart` to `inputStart`. In the example,
+the `y` at byte 2 maps to input byte 11. For imports, use each file's
+own map. Regenerate the map after changing the source.
+
+Compact mode accepts only `--json` as a companion, in either order.
+It exits 0 on success or 2 on failure. The same input, output, token and
+nesting limits apply. The formatter validates the entire source and
+compact size before streaming the map in 64 KiB chunks. The map can be
+larger than the source. Failures use the error fields described above
+with schema `oil.compact.v1` and omit `tokens`.
+
 ## Layout and limits
 
 - Keep the spelling of identifiers, numbers, literals and operators.
-  Preserve comment content and trailing placement. Normalize line endings
+  In formatting mode, preserve comments and placement. Normalize line endings
   to LF by default, removing terminal CR bytes from line comments.
 - Put each sibling import such as `use math;` on its own line. Keep the
   input order and duplicates. Formatting stdin never resolves imports.
@@ -191,13 +239,15 @@ set `QEMU_AARCH64` on Linux x64 or `QEMU_X86_64` on Linux ARM64 to a
 user-mode emulator path.
 
 The suite compares tokens with an independent lexer, checks idempotence
-across the bootstrap source tree and tests input, output and nesting limits.
+across the bootstrap source tree in both modes and tests input, output
+and nesting limits. Compact tests compare token maps to an independent
+lexer and check that inserting comments leaves the projection unchanged.
 It compiles a sibling import before and after formatting, checking the
 success and error paths of a two-service plan with `try` and bounded integers.
 The [protocol example](../../tests/const/protocol/) checks a four-module
 build with shared constants in arithmetic, field ranges and return bounds.
 It also checks generated programs, multi-file model replays and byte-identical
-rebuilds of the compiler and formatter. All formatted copies stay in memory
+rebuilds of the compiler and formatter in both modes. Copies stay in memory
 or a temporary directory.
 
 The record tests check typed bindings, constructors, field access and a

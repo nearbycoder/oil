@@ -185,6 +185,12 @@ Use ocheck --stats to check actual function reuse after a small edit.
 For call.cycle use bootstrap/tools/ocycle with the source files and
 compiler trace to check the closing reference before editing.
 
+For a smaller read-only copy run ofmt --compact < FILE. This strips
+line comments. Keep the original. Run ofmt --compact --json < FILE
+on the same bytes to obtain [ordinal, start, end, compactStart,
+compactEnd] for each token. Offsets are zero-based bytes and ends
+are exclusive. Gaps and EOF have no row. Check edits on the original.
+
 Start locked projects with a passing full suite.
 
     bootstrap/tools/oproject/oproject test PROJECT --timeout 5 > before.json

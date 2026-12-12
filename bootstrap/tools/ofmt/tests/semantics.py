@@ -85,6 +85,9 @@ def verify(temp, host, other, emulator):
             name = f"{suite}-{path.stem}"
             examples[name] = path.with_suffix(".out").read_bytes()
             cases.append((name, "build", (path.read_bytes(),), (), 0))
+    signed = Path("tests/signed-native/temperature.oil")
+    cases.append(("signed", "build", (signed.read_bytes(),), (), 0))
+    examples["signed"] = b"-15\n5\n20\n-500\n500\n-9223372036854775807\n9223372036854775806\n"
     packet = Path("tests/portable/packet.oil")
     cases.append(("packet", "build", (packet.read_bytes(),), (), 0))
     for variant, status in [("bug", 1), ("fixed", 0)]:
@@ -99,13 +102,17 @@ def verify(temp, host, other, emulator):
     examples["constants"] = b"253\n0\n65527\n"
     narrow = [work / host, "--width", "40", "--crlf"]
     for name, verb, files, args, status in cases:
-        versions = {tag: [] for tag in ("original", "canonical", "perturbed", "formatted", "narrow-crlf")}
+        tags = ("original", "canonical", "perturbed", "formatted", "narrow-crlf", "compact")
+        versions = {tag: [] for tag in tags}
         for index, source in enumerate(files):
             canonical = checked_format([work / host], source, name)
             shuffled = perturb(source, rng)
             formatted = checked_format([work / host], shuffled, name)
             windows = checked_format(narrow, shuffled, name)
-            for tag, payload in zip(versions, (source, canonical, shuffled, formatted, windows)):
+            command = [work / host, "--compact"]
+            compact = subprocess.check_output(command, input=shuffled, timeout=15)
+            assert compact == subprocess.check_output(command, input=source, timeout=15), name
+            for tag, payload in zip(versions, (source, canonical, shuffled, formatted, windows, compact)):
                 if name in modules:
                     # Each main resolves its own dependencies. The protocol
                     # example reaches the constants in units via two imports.
@@ -128,7 +135,7 @@ def verify(temp, host, other, emulator):
             assert all(image == images[0] for image in images), (name, arch)
             if arch != host and not emulator:
                 continue
-            # The last image came from the reformatted input.
+            # The last image came from the compact input.
             output = run([exe] if arch == host else [emulator, exe], args, status)
             if name == "generated":
                 assert output == expected
@@ -149,7 +156,7 @@ def verify(temp, host, other, emulator):
         assert outputs[0] == outputs[-1], name
     print("Verified imports, constants, unsigned bounds, borrowed slices, typed results, options, "
           "option fields, generic records, updates, try, effects, folds, loops, match guards, "
-          "wildcards and replay after trivia changes")
+          "signed arithmetic, wildcards and replay after formatting and compaction")
 
 
 if __name__ == "__main__":

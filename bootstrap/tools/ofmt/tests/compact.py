@@ -1,0 +1,64 @@
+"""Check compact byte ranges against the native compiler's token boundaries."""
+import json
+import subprocess
+import sys
+
+from corpus import NATIVE
+
+
+def verify(command):
+    def invoke(source, *flags, status=0):
+        result = subprocess.run([*command, *flags], input=source, capture_output=True, timeout=20)
+        assert result.returncode == status, (result.returncode, result.stderr)
+        if not status or "--json" in flags:
+            assert not result.stderr, result.stderr
+        else:
+            assert result.stderr and not result.stdout
+        return result.stdout
+
+    def case(source, expected):
+        output = invoke(source, "--compact")
+        assert output == expected + b"\n", (output[:100], expected[:100])
+        assert invoke(output, "--compact") == output
+        raw = invoke(source, "--compact", "--json")
+        assert raw == invoke(source, "--json", "--compact")
+        assert raw.isascii() and raw.endswith(b"\n") and raw.count(b"\n") == 1
+        before = [m for m in NATIVE.finditer(source) if not m.group().startswith(b"//")]
+        after = list(NATIVE.finditer(output))
+        assert [m.group() for m in before] == [m.group() for m in after]
+        rows = [[i, *a.span(), *b.span()] for i, (a, b) in enumerate(zip(before, after))]
+        assert json.loads(raw) == {
+            "schema": "oil.compact.v1", "ok": True, "inputBytes": len(source),
+            "outputBytes": len(output), "tokens": rows,
+        }
+        return len(raw)
+
+    for empty in (b"", b"\r\n ", b" // eof", b"// } \xff\r\n// tail"):
+        case(empty, b"")
+    case(b'fn // a\n _x1  ( )  ->  bytes { "a // \xff \\" b" } // \n',
+         b'fn _x1()->bytes{"a // \xff \\" b"}')
+    case(b"a // name\nb2 _3 007 8 1x; x/ // comment\n /y", b"a b2 _3 007 8 1 x;x/ /y")
+    case(b"let n : option < u8 > // binding\n = none; x >= 0", b"let n:option<u8> =none;x>=0")
+    case(b"i64[ - 20 ..= - 2 ];x - - 1 / - 2 % 3", b"i64[-20..=-2];x--1/-2%3")
+    case(b"R(x: - 0, . // update\n . r ) . x", b"R(x:-0,..r).x")
+    case(b"..= =; ..== =; ..=== ==; R(. . =)", b"..= =;..== =;..=== ==;R(.. =)")
+    for pair in (b"->", b"==", b"!=", b"<=", b">=", b"&&", b"||", b"//"):
+        case(pair[:1] + b" // gap\n" + pair[1:], pair[:1] + b" " + pair[1:])
+    case(b"! ==; = ==; < ==; > ==; - >=; & &&; | ||", b"! ==;= ==;< ==;> ==;- >=;& &&;| ||")
+    # Several buffer flushes and a final partial chunk.
+    assert case(b"  x = 1; // skip\n" * 2500, b"x=1;" * 2500) > 3 * 65536
+
+    limit = 2**21
+    case(b"y" * (limit - 1), b"y" * (limit - 1))
+    for source, code in [(b"//\n" + b"x" * limit, "input"), (b"x" * limit, "output"),
+                         (b"x = 1;\n" * 5000 + b"\0", "lex"), (b"(]", "groups")]:
+        invoke(source, "--compact", status=2)
+        failure = json.loads(invoke(source, "--compact", "--json", status=2))
+        normal = json.loads(invoke(source, "--json", status=2))
+        assert failure == {**normal, "schema": "oil.compact.v1"}
+        assert not failure["ok"] and failure["code"] == code and "tokens" not in failure
+    print("Verified compact boundaries, byte maps, streaming and rejection before output")
+
+
+if __name__ == "__main__":
+    verify(sys.argv[1:])
