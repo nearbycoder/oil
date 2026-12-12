@@ -133,11 +133,17 @@ fn numeric_operation() -> u64 needs { native } {
     }
 }
 
-fn named_operation() -> u64 needs { native } {
+fn string_or_numeric() -> u64 needs { native } {
     if eat("len") { 41 } else {
         if eat("equal") { 42 } else {
             if eat("byte_or") { 43 } else { numeric_operation() }
         }
+    }
+}
+
+fn named_operation() -> u64 needs { native } {
+    if eat("cell") { 44 } else {
+        if eat("put_cell") { 45 } else { string_or_numeric() }
     }
 }
 
@@ -212,7 +218,7 @@ fn operand() -> unit needs { native } {
 }
 
 fn builtin_argument(op: u64) -> bool needs { native } {
-    if field(1) == 0 && field(2) == 0 && ((op >= 20 && op <= 29) || op == 42 || op == 43) {
+    if field(1) == 0 && field(2) == 0 && ((op >= 20 && op <= 29) || op == 42 || op == 43 || op == 45) {
         need(",");
         left_operand();
         true
@@ -264,6 +270,13 @@ fn finish_operand() -> unit needs { native } {
         if op >= 41 && op <= 43 { string_operation(op) };
         if field(1) == 0 { need(")") };
         if op == 50 { helper_call(field(7), temporary()) };
+        if op == 44 || op == 45 {
+            require((cell(2) & 2) != 0, "workspace requires native");
+            require(cell(20) == 1 && (op == 44 || field(2) == 1), "workspace requires u64");
+            set(30, 1);
+            enqueue(op, temporary(), 0);
+            unknown()
+        };
         if op == 39 {
             require(cell(20) == 1, "emit_byte requires u64");
             enqueue(39, 0, 0);

@@ -66,6 +66,11 @@ Each loop re-evaluates its boolean condition without growing the stack.
 A `for i in range(n)` loop evaluates its exclusive upper bound once and
 uses two local slots. The checked index can access arguments by number.
 
+The [byte histogram](histogram.oil) shares state through `cell(i)` and
+`put_cell(i,value)`. Programs using these native operations reserve
+4,194,304 zero-filled u64 cells in their own writable range. An index
+outside the workspace terminates with status 2 before access.
+
 A final `process_exit` accepts a decimal u64 or `argc()` and requires
 `native`. It uses the low eight bits. Ordinary return exits with zero.
 The generator accepts line comments. It rejects other

@@ -259,6 +259,21 @@ fn call_helper(d: u64, slot: u64) -> unit needs { native } {
     relative(address(d))
 }
 
+fn workspace(store: bool, slot: u64) -> unit needs { native } {
+    if store {
+        code("488b8c24"); word(add(120, mul(slot, 8)))
+    } else {
+        code("4889c1")
+    };
+    // Compare the complete unsigned index before scaling or addressing.
+    code("4881f900004000");
+    let valid = branch("0f82");
+    exit_code(2);
+    resolve(valid);
+    code("488d15"); relative(add(add(rva(2), 1024), argument_space()));
+    code(if store { "488904ca" } else { "488b04ca" })
+}
+
 fn lower(i: u64) -> unit needs { native } {
     let d = descriptor(i);
     let op = cell(d);
@@ -302,6 +317,7 @@ fn lower(i: u64) -> unit needs { native } {
     if op == 41 { length() };
     if op == 42 { string_equal(value) };
     if op == 43 { byte_lookup(value) };
+    if op == 44 || op == 45 { workspace(op == 45, value) };
     if op == 50 { call_helper(cell(add(d, 2)), value) };
     if op == 51 { code("4881c478060000c3") }
 }
@@ -366,9 +382,9 @@ fn compile() -> unit needs { native } {
     let size = sub(pos(), raw(0));
     layout(0, size, size);
     layout(1, cell(4), cell(4));
-    if uses_args() {
-        // The writable tail of .idata is zero-filled by the loader.
-        layout(2, 132096, 1024)
+    if zero_filled() != 0 {
+        // Argument strings and cells use separate zero-filled ranges.
+        layout(2, add(1024, zero_filled()), 1024)
     } else {
         layout(2, 512, 512)
     };

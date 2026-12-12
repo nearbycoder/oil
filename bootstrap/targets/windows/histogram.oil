@@ -1,0 +1,26 @@
+// Count every input byte, then print only occupied buckets in byte order.
+fn record(value: u64) -> unit needs { native } {
+    let updated = put_cell(value, sat_add(cell(value), 1));
+}
+
+fn report() -> unit needs { native, stdout } {
+    for i in range(256) {
+        let count = cell(i);
+        if count != 0 {
+            write(i);
+            write(" ");
+            print(count)
+        }
+    }
+}
+
+fn main() -> unit needs { native, stdin, stdout } {
+    while true {
+        let value = read_byte();
+        if value == 256 {
+            report();
+            process_exit(0)
+        };
+        record(value)
+    }
+}

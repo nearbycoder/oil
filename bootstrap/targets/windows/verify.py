@@ -12,7 +12,8 @@ if not __debug__:
     raise SystemExit("Enable Python assertions when running the PE verifier")
 
 
-def check_pe(blob, uses_args, uses_stdin=False, helpers=0):
+def check_pe(blob, uses_args, uses_stdin=False, helpers=0, cells=False):
+    zeroed = 131072 * uses_args + 33554432 * cells
     def unpack(code, offset):
         return struct.unpack_from("<" + code, blob, offset)
 
@@ -42,14 +43,14 @@ def check_pe(blob, uses_args, uses_stdin=False, helpers=0):
         assert zstr(at) == name and word(at + 36) == flags
         size, rva, raw_size, raw = unpack("IIII", at + 8)
         assert (raw, rva) == (file_pos, address)
-        scratch = 131072 if uses_args and name == ".idata" else 0
+        scratch = zeroed if name == ".idata" else 0
         assert raw_size % 512 == 0 and 0 < size - scratch <= raw_size
         assert not any(blob[raw + size:raw + raw_size])
         sections[name] = (rva, size, raw)
         file_pos += raw_size
         address += (size + 4095) & ~4095
     assert len(blob) == file_pos and word(opt + 56) == address
-    assert word(opt + 12) == (131072 if uses_args else 0)
+    assert word(opt + 12) == zeroed
     assert word(opt + 16) == sections[".text"][0]
     assert word(opt + 4) == sections[".rdata"][2] - sections[".text"][2]
     assert word(opt + 8) == len(blob) - sections[".rdata"][2]
@@ -198,6 +199,13 @@ def run(folder, host):
             b'if n==1{write("d")};if n!=1{write("e")};if !(full<n) == true{write("f")}}',
             ["x"] * size, [b"nonebcef", b"xabcdf", b"xaef", b"xaef", b"xaef"][size], 0))
     good += [
+        ((HERE / "histogram.oil").read_bytes(), [], b"0 2\n32 1\n65 3\n255 1\n", 0, b"A\0AA \xff\0"),
+        (b'fn main()->unit needs{native,args,stdout}{let a=arg(0);print(cell(4194303));'
+         b'print(put_cell(0,18446744073709551615));print(put_cell(4194303,42));'
+         b'print(cell(0));print(cell(4194303));print(a)}',
+         ["kept"], b"0\n18446744073709551615\n42\n18446744073709551615\n42\nkept\n", 0),
+        (b'fn main()->unit needs{native}{let x=cell(4194304);}', [], b"", 2),
+        (b'fn main()->unit needs{native}{let x=put_cell(18446744073709551615,1);}', [], b"", 2),
         (b'fn echo(n:u64)->unit needs{args,stdout}{print(arg(n))}'
          b'fn repeat()->unit needs{args,stdout}{for i in range(argc()){echo(i)}}'
          b'fn read()->u64 needs{native,stdin}{read_byte()}'
@@ -261,6 +269,9 @@ def run(folder, host):
          ["item"] * 257, b"", 1),
     ]
     bad = [
+        b'fn main()->unit {let x=cell(0);}',
+        b'fn main()->unit needs{native}{let x=put_cell(true,0);}',
+        b'fn main()->unit needs{native}{let x=put_cell(0,"bad");}',
         b'fn say()->unit needs{stdout}{print(1)} fn main()->unit{say()}',
         b'fn say()->unit {print(1)} fn main()->unit needs{stdout}{say()}',
         b'fn a()->unit needs{args}{} fn b()->unit {a()} fn main()->unit {}',
@@ -372,7 +383,8 @@ def run(folder, host):
             assert not compile_image(command, 0)
             images.append(artifact.read_bytes())
             uses_args = b"arg(" in program or b"argc(" in program
-            check_pe(images[-1], uses_args, b"read_byte(" in program, program.count(b"fn ") - 1)
+            check_pe(images[-1], uses_args, b"read_byte(" in program,
+                     program.count(b"fn ") - 1, b"cell(" in program)
             if uses_args not in damaged:
                 damaged[uses_args] = reject_damaged(images[-1], uses_args)
             assert images[-1] == images[0]

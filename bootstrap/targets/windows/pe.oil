@@ -65,6 +65,14 @@ fn directory(address: u64, size: u64) -> unit needs { native } {
     word(address); word(size)
 }
 
+fn argument_space() -> u64 needs { native } {
+    if uses_args() { 131072 } else { 0 }
+}
+
+fn zero_filled() -> u64 needs { native } {
+    add(argument_space(), if cell(30) == 1 { 33554432 } else { 0 })
+}
+
 fn reader_slot() -> u64 needs { native } { if uses_args() { 6 } else { 3 } }
 
 fn shell_slot() -> u64 needs { native } {
@@ -84,7 +92,7 @@ fn headers() -> unit needs { native } {
     half(523); half(1);
     word(span(0));
     word(sub(cell(12), raw(1)));
-    word(if uses_args() { 131072 } else { 0 });
+    word(zero_filled());
     word(rva(0)); word(rva(0));
     quad(5368709120);
     word(4096); word(512);
