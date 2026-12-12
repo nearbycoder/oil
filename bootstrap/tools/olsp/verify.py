@@ -31,10 +31,10 @@ def opened(text, path=uri, version=1):
     return rpc("textDocument/didOpen", params={"textDocument": doc}, ascii=True)
 
 
-def changed(text, version, path=uri):
+def changed(text, version, path=uri, *, ascii=False):
     changes = text if isinstance(text, list) else [{"text": text}]
     return rpc("textDocument/didChange", params={
-        "textDocument": {"uri": path, "version": version}, "contentChanges": changes})
+        "textDocument": {"uri": path, "version": version}, "contentChanges": changes}, ascii=ascii)
 
 
 def closed(path=uri):

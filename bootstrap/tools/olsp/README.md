@@ -229,7 +229,12 @@ with the oindex CLI on the compiler and example programs, including
 The diagnostic tests compare the listener byte for byte with
 `ocheck --stats` for ordinary replies and `oil check --json --detail`
 for bounded cycle traces on each target. They check exact reuse counts
-and compare signed range errors in ASCII and Unicode sources with fresh
-`oil check --json` runs. They also exercise the launcher,
-all three position encodings, client opt-in, stale updates, size limits,
-retries, malformed traces and recovery after losing the checker.
+and compare signed range errors and published diagnostics with fresh
+compiler runs. Two interleaved documents use the same private
+callback name with different signatures. The tests distinguish a shadowed
+callback from a cycle, repeat unsigned subtraction and argument errors
+after body reuse, and check full replacements and recovery. They verify
+UTF-16 ranges with both literal emoji and JSON surrogate escapes.
+They also exercise the launcher, all three position encodings, client
+opt-in, stale updates, size limits, retries, malformed traces and
+recovery after losing the checker.

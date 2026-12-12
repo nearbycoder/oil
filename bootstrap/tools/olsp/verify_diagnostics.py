@@ -44,6 +44,32 @@ def packet(text):
     return struct.pack("<I", len(data)) + data
 
 
+def fresh_report(compiler, tmp, text, reused=None, *, detail=False):
+    # Only a successful --stats reply can differ from a fresh seed check.
+    Path(tmp, label).write_bytes(text.encode())
+    flags = ["--detail"] if detail else []
+    p = subprocess.run([*compiler, "check", "--json", *flags, label], cwd=tmp,
+                       capture_output=True, timeout=10)
+    assert p.returncode == (2 if reused is None else 0) and not p.stderr, (text[:200], p)
+    if reused is None:
+        return p.stdout
+    assert json.loads(p.stdout)["reused"] == 0
+    return p.stdout.replace(b'"reused":0', f'"reused":{reused}'.encode())
+
+
+def check_listener(checker, reports):
+    with listener(checker) as path, socket.socket(socket.AF_UNIX) as sock:
+        sock.settimeout(5)
+        sock.connect(path)
+        with sock.makefile("rb") as reply:
+            for i, (text, report) in enumerate(reports):
+                message = packet(text)
+                for chunk in (message[:1], message[1:3], message[3:7], message[7:]):
+                    sock.sendall(chunk)
+                actual = reply.readline()
+                assert actual == report, (i, text[:80], actual[:300], report[:300])
+
+
 def stream(checker, regular, compiler):
     # Force both body reuse and a speculative failure followed by a full
     # retry. The exact statistics and error locations must match stdio.
@@ -81,23 +107,10 @@ def stream(checker, regular, compiler):
     # with an independent compiler process, allowing only the exact hit count.
     with tempfile.TemporaryDirectory() as tmp:
         for i, (text, reused) in enumerate(edits):
-            Path(tmp, label).write_bytes(text.encode())
-            p = subprocess.run([*compiler, "check", "--json", label], cwd=tmp,
-                               capture_output=True, timeout=10)
-            assert p.returncode == (2 if reused is None else 0) and not p.stderr, (i, p)
+            fresh = fresh_report(compiler, tmp, text, reused)
             assert json.loads(expected[i]).get("reused") == reused, (i, text, reused, expected[i])
-            fresh = p.stdout
-            if reused is not None:
-                fresh = fresh.replace(b'"reused":0', f'"reused":{reused}'.encode())
             assert expected[i] == fresh, (i, text, expected[i], fresh)
-    with listener(checker) as path, socket.socket(socket.AF_UNIX) as sock:
-        sock.settimeout(5)
-        sock.connect(path)
-        with sock.makefile("rb") as reply:
-            for i, message in enumerate(messages):
-                for chunk in (message[:1], message[1:3], message[3:7], message[7:]):
-                    sock.sendall(chunk)
-                assert reply.readline() == expected[i], (i, cases[i][:80])
+    check_listener(checker, zip(cases, expected))
     for bad in [b"\x01", packet(valid)[:-1], struct.pack("<I", 65537)]:
         with listener(checker, 2) as path, socket.socket(socket.AF_UNIX) as sock:
             sock.settimeout(5)
@@ -169,27 +182,28 @@ def cycle_reports(compiler):
     reports = {}
     with tempfile.TemporaryDirectory() as tmp:
         for text in [mixed, ring(1), callback, handlers, long, ring(64)]:
-            Path(tmp, label).write_bytes(text.encode())
-            p = subprocess.run([*compiler, "check", "--json", "--detail", label], cwd=tmp,
-                               capture_output=True, timeout=10)
-            assert p.returncode == 2 and not p.stderr
-            issue, = json.loads(p.stdout)["diagnostics"]
+            report = fresh_report(compiler, tmp, text, detail=True)
+            issue, = json.loads(report)["diagnostics"]
             assert issue["code"] == "call.cycle"
-            reports[text] = p.stdout
+            reports[text] = report
     return reports
 
 
-def expected_cycle(text, report, encoding, path, related):
-    issue, = json.loads(report)["diagnostics"]
+def expected_diagnostic(text, issue, encoding, path, related):
     data = text.encode()
 
     def site(edge):
-        return {key: point(text, len(data[:edge[field]].decode()), encoding)
-                for key, field in [("start", "byte"), ("end", "endByte")]}
+        start = len(data[:edge["byte"]].decode())
+        if "endByte" in edge:
+            end = len(data[:edge["endByte"]].decode())
+        else:
+            # Ordinary diagnostics select one scalar, even at a surrogate pair.
+            end = start if start == len(text) or text[start] in "\r\n" else start + 1
+        return dict(start=point(text, start, encoding), end=point(text, end, encoding))
 
     expected = dict(code=issue["code"], message=issue["message"], source="ocheck",
                     severity=1, range=site(issue))
-    if related:
+    if related and issue["code"] == "call.cycle":
         expected["relatedInformation"] = [
             dict(location=dict(uri=path, range=site(edge)),
                  message=f"{edge['caller']} -> {edge['callee']} ({edge['kind']})")
@@ -197,16 +211,88 @@ def expected_cycle(text, report, encoding, path, related):
     return expected
 
 
+def document_edits():
+    # These URIs differ only in the low surrogate. Both files have private
+    # callbacks named step, with different signatures.
+    other_uri = uri.replace("🌱", "🌲")
+    callback = ('fn main()->unit{let y=choose(1);}\r\n'
+                'private fn choose(n:u64)->u64{let s="α🌱";apply(step)}\n'
+                'private fn apply(f:fn()->u64)->u64{f()}\rprivate fn step()->u64{2}')
+    peer = callback.replace("step()->u64{2}", "step()->bool{true}").replace(
+        "f:fn()->u64)->u64{f()}", "f:fn()->bool)->u64{if f(){1}else{0}}")
+    missing = callback.split("private fn step")[0]
+    cycle = callback.replace("{2}", "{choose(1)}")
+    shadow = cycle.replace("apply(step)", "let step=n;apply(step)")
+    scalar = callback.replace("apply(step)", "apply(🍋)")
+    bounded = ('fn main()->unit{let s="α🌱";let x=4-4;let n=gap(4,9);}\r\n'
+               'private fn gap(a:u8[4..=10],b:u8[6..=13])->u8[0..=9]{'
+               'let s="α🌱";if b>=a{b-a-0}else{a-b}}')
+    underflow = bounded.replace("b-a-0", "b-a-1")
+    both = underflow.replace("4-4", "4-5")
+    outside = bounded.replace("gap(4,9)", "gap(3,9)")
+
+    # Each final snapshot must yield the given reuse count or first error.
+    # Exercise both directions of full replacement in one change list.
+    return [
+        (uri, 1, callback, 0), (other_uri, 1, peer, 0),
+        (uri, 2, missing, "unknown function"), (other_uri, 2, peer, 0),
+        # A local step hides the private target and breaks the callback cycle.
+        (uri, 3, cycle, "recursive call cycle"), (uri, 4, shadow, "callback type mismatch"),
+        (uri, 5, scalar, "expected callback name"), (uri, 6, scalar, "expected callback name"),
+        (uri, 7, [{"text": missing}, {"text": bounded}], 0),
+        (uri, 8, bounded, 2), (uri, 9, bounded.replace("gap(4,9)", "gap(5,9)"), 1),
+        (uri, 10, outside, "argument outside declared range"),
+        (uri, 11, outside, "argument outside declared range"),
+        # The first failure follows a warm edit. Its repeat starts cold.
+        (uri, 12, bounded, 0), (uri, 13, bounded, 2),
+        (uri, 14, [{"text": valid}, {"text": underflow}], "possible underflow"),
+        (uri, 15, underflow, "possible underflow"),
+        # Cached dependency order reaches gap first. The retry must instead
+        # publish the earlier subtraction in main, just like the cold repeat.
+        (uri, 16, bounded, 0), (uri, 17, bounded, 2),
+        (uri, 18, both, "possible underflow"), (uri, 19, both, "possible underflow"),
+        (uri, 20, bounded, 0), (uri, 21, bounded.replace("b>=a", "b<=a"), "possible underflow"),
+        (other_uri, 3, missing, "unknown function"), (uri, 22, callback, 0),
+        (other_uri, 4, peer, 0),
+    ]
+
+
+def published_edits(server, checker, compiler):
+    caps = {"textDocument": {"publishDiagnostics": {"relatedInformation": True}}}
+    data = rpc("initialize", 0, {"capabilities": caps})
+    reports = []
+    expected = []
+    with tempfile.TemporaryDirectory() as tmp:
+        for path, version, changes, result in document_edits():
+            # Repeat identical edits as raw UTF-8 and JSON surrogate escapes.
+            data += (opened(changes, path) if version == 1 else
+                     changed(changes, version, path, ascii=version % 2 == 0))
+            text = changes[-1]["text"] if isinstance(changes, list) else changes
+            reused = result if isinstance(result, int) else None
+            report = fresh_report(compiler, tmp, text, reused, detail=result == "recursive call cycle")
+            reports.append((text, report))
+            issues = json.loads(report)["diagnostics"]
+            if reused is None:
+                issue, = issues
+                assert issue["message"] == result, (path, version, issue)
+            diagnostics = [expected_diagnostic(text, issue, "utf-16", path, True) for issue in issues]
+            expected.append(dict(uri=path, version=version, diagnostics=diagnostics))
+
+    check_listener(checker, reports)
+    with listener(checker) as path:
+        wire = subprocess.check_output([*server, "--check", path], input=data + finish, timeout=20)
+    ready, *notes, stopped = parse(wire, diagnostics=True)
+    assert ready["result"]["capabilities"]["positionEncoding"] == "utf-16"
+    assert stopped["id"] == 99 and len(notes) == len(expected)
+    for note, params in zip(notes, expected):
+        assert note["params"] == params, (note, params)
+    return wire
+
+
 def cycles(server, checker, reports):
     # The listener must use the compiler's actual edge order, spans, kinds
     # and declarations. Large replies require multiple transfer pages.
-    with listener(checker) as path, socket.socket(socket.AF_UNIX) as sock:
-        sock.settimeout(5)
-        sock.connect(path)
-        with sock.makefile("rb") as reply:
-            for text, report in reports.items():
-                sock.sendall(packet(text))
-                assert reply.readline() == report
+    check_listener(checker, reports.items())
 
     scalar = 'fn main()->unit{let value="€☀🌱";🌱}'
     wires = []
@@ -237,7 +323,8 @@ def cycles(server, checker, reports):
         assert stopped["id"] == 99
         assert len(notes) == len(cases)
         for version, (note, text) in enumerate(zip(notes, cases), 1):
-            expected = expected_cycle(text, reports[text], encoding, path, related)
+            issue, = json.loads(reports[text])["diagnostics"]
+            expected = expected_diagnostic(text, issue, encoding, path, related)
             assert note["params"] == dict(uri=path, version=version, diagnostics=[expected])
         issue, = over["params"]["diagnostics"]
         assert issue == dict(code="call.cycle", severity=1, source="ocheck", message="recursive call cycle",
@@ -307,6 +394,7 @@ def broken_peer(server, reports):
 
 data = traffic()
 reference = None
+edit_reference = None
 cycle_reference = None
 for target, runner in targets:
     server = [*runner, Path(folder, target)]
@@ -320,6 +408,10 @@ for target, runner in targets:
         reference = subprocess.check_output(["tools/olsp/checked.sh", server[-1], checker[-1]],
                                             input=data, timeout=30)
     assert wire == reference, "diagnostics differ between launcher and targets"
+    published = published_edits(server, checker, compiler)
+    if edit_reference is None:
+        edit_reference = published
+    assert published == edit_reference, "edited diagnostics differ between targets"
     reports = cycle_reports(compiler)
     checked = cycles(server, checker, reports)
     if cycle_reference is None:
