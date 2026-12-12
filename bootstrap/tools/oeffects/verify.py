@@ -576,6 +576,87 @@ fn keep(n:u64)->u64{n}''',
     print("Checked array_set widths 1..7, operand order, result edits, a guaranteed miss and shadowing")
 
 
+def option_arrays():
+    # The read forwards a result containing an option, even at index zero.
+    # Empty bytes and false remain present. Clearing a copy leaves its alias intact.
+    scalars = b'''fn relay(a:[option<bytes>;2])->result<option<bytes>,u64>{array_get(a,0)}
+fn show_text(r:result<option<bytes>,u64>)->unit{
+    match r{err(i){print(i)}ok(v){match v{none{print("missing")}some(s){print(len(s))}}}}
+}
+fn show_flag(a:[option<bool>;4])->unit{
+    match array_get(a,3){err(i){print(i)}ok(v){
+        match v{none{print("missing")}some(b){if b{print("on")}else{print("off")}}}
+    }}
+}
+fn main()->unit{
+    let a=[some(""),none];
+    let alias=a;
+    show_text(relay(a));
+    show_text(relay(array_with(a,0,none)));
+    show_text(relay(alias));
+    show_flag([none,none,none,some(false)]);
+    show_flag([none,none,none,none])
+}'''
+    rows = roundtrip([scalars], "--all", expected_stdout=b"0\nmissing\n0\noff\nmissing\n")
+    assert rows["relay"]["inferred"] == [] and rows["main"]["inferred"] == ["stdout"]
+
+    # Exercise both paths after applying the edits, including a replacement
+    # on a guaranteed miss. Every printed operand must occur exactly once.
+    trace = b'''const LAST:u64=1;
+fn mark(n:u64)->u64{print(n);n}
+fn origin(a:[option<u64>;2])->[option<u64>;2]{print(10);a}
+fn change(a:[option<u64>;2],i:u64)->result<[option<u64>;LAST+1],u64>{
+    let r:result<[option<u64>;2],u64>=array_set(origin(a),mark(i),some(mark(42)),);
+    let copy=try r;
+    ok(copy)
+}
+fn show(v:option<u64>)->unit{match v{some(n){print(n)}none{print("absent")}}}
+fn read(a:[option<u64>;2],i:u64)->unit{
+    match array_get(origin(a),mark(i)){ok(v){show(v)}err(e){print(e)}}
+}
+fn main()->unit{
+    let a=[some(mark(0)),none];
+    let alias=a;
+    match change(a,LAST){ok(b){show(b[LAST])}err(e){print(e)}};
+    match change(alias,18446744073709551615){err(e){print(e)}ok(b){show(b[LAST])}};
+    read(a,0);
+    read(alias,1);
+    read(alias,18446744073709551615);
+    show(array_with(origin(a),0,some(mark(99)))[0]);
+    show(alias[0])
+}'''
+    rows = roundtrip([trace], "--explain", "change", expected_stdout=(
+        b"0\n10\n1\n42\n42\n10\n18446744073709551615\n42\n18446744073709551615\n"
+        b"10\n0\n0\n10\n1\nabsent\n10\n18446744073709551615\n18446744073709551615\n10\n99\n99\n0\n"))
+    assert rows["change"]["fix"]["byte"] == trace.index(b"LAST+1],u64>{") + len(b"LAST+1],u64>")
+    assert rows["change"]["chains"] == {"stdout": ["change", "origin", "print"]}
+    assert rows["change"]["via"][0]["byte"] == trace.index(b"origin(a)")
+
+    for n in range(1, 4):
+        body = (b"fn update()->result<[option<u64>;N],u64>{array_set([some(read_byte())," +
+                b"none," * (n - 1) + b"],argc(),some(emit()))}"
+                b"fn emit()->u64{print(42);42}"
+                b"fn main()->unit{match update(){ok(a){match a[N-1]{some(v){print(v)}none{}}}err(i){print(i)}}}")
+        rows = roundtrip([f"const N:u64={n};".encode(), body], "--explain", "main")
+        assert rows["update"]["via"] == [
+            {"effects": ["native", "stdin"], "byte": body.index(b"read_byte"), "builtin": "read_byte"},
+            {"effects": ["args"], "byte": body.index(b"argc"), "builtin": "argc"},
+            {"effects": ["stdout"], "byte": body.index(b"emit"), "call": "emit"}]
+
+    # Private and callback names resolve before the native operation.
+    app = b'''fn main()->unit{
+    match fetch(array_get(0)){err(i){print(i)}ok(v){match v{none{}some(n){print(via(keep,n))}}}}
+}
+private fn array_get(n:u64)->u64{wrap_add(n,argc())}
+fn via(array_get:fn(u64)->u64,n:u64)->u64{array_get(n)}
+fn keep(n:u64)->u64{n}'''
+    lib = b"fn fetch(i:u64)->result<option<u64>,u64> needs{fs}{array_get([some(0),none],i)}"
+    rows = roundtrip([app, lib], "--all", expected_stdout=b"0\n")
+    assert rows[0, "array_get"]["inferred"] == ["args"] and rows["main"]["via"][0]["callFile"] == 0
+    assert rows["via"]["inferred"] == [] and rows["fetch"]["excess"] == ["fs"]
+    print("Checked option array reads and updates, alias preservation, operand order and full-width misses")
+
+
 def plans():
     rows = roundtrip([b'''fn main()->unit {
     let idle=defer(unused, argc());
@@ -1079,6 +1160,32 @@ def failures():
         (b"fn f()->result<[u64;1],bool>{err(true)}", "unsupported_array_payload"),
         (b"fn f()->result<u64,[u64;1]>{ok(1)}", "unsupported_array_payload"),
         (b"fn f()->result<[bool;1],u64>{err(0)}", "unsupported_array_payload"),
+        (b"fn f(a:[option<bool>;5])->unit{}", "array_width"),
+        (b"fn f(a:[option<bytes>;1-1])->unit{}", "invalid_bound"),
+        (b"fn f()->unit{let a:[option<bool>;MISSING]=[none];}", "invalid_bound"),
+        (b"fn f()->[option<u64>;1+4]{[none]}", "invalid_bound"),
+        (b"fn f()->result<[option<bool>;4],u64>{err(0)}", "array_result_width"),
+        (b"const N:u64=4;fn f(r:result<[option<bytes>;N],u64>)->unit{}", "invalid_bound"),
+        (b"fn f()->unit{let r:result<[option<bool>;2*2],u64>=err(0);}", "invalid_bound"),
+        (b"fn f(a:[option<u64>;4])->unit{let b=a;let r=array_set(b,1,none);}", "invalid_bound"),
+        (b"fn f()->unit{let a=[some(1),none,none,none,none];}", "invalid_bound"),
+        (b"fn f(a:[option<bool>;2])->option<bool>{a[1+1]}", "invalid_bound"),
+        (b"fn f(a:[option<bool>;2])->option<bool>{a[1/0]}", "invalid_bound"),
+        (b"fn f(a:[option<u64>;2],i:u64)->option<u64>{a[i]}", "invalid_bound"),
+        (b"fn f(a:[option<u64>;2],i:u64)->[option<u64>;2]{array_with(a,i,none)}", "invalid_bound"),
+        (b"fn f<T>(a:[option<T>;1])->unit{}", "expected_array_type"),
+        (b"fn f(a:[option<option<u64>>;1])->unit{}", "expected_array_type"),
+        (b"fn f()->result<[option<u64>;1],option<bool>>{err(none)}", "unsupported_array_payload"),
+        (b"fn f(a:[option<bool>;1])->result<option<bytes>,u64>{array_get(a,0)}", "invalid_option"),
+        (b"fn f(a:[option<bool>;2])->result<[option<bool>;1],u64>{array_set(a,0,none)}", "invalid_option"),
+        (b"fn f(a:[option<u64>;2])->result{array_set(a,0,none)}", "invalid_option"),
+        (b"fn f(a:[option<u64>;2])->unit{let r=array_get(a,some(0));}", "invalid_option"),
+        (b"fn f(a:[option<bool>;1])->unit{let b=array_with(a,0,some(0));}", "invalid_option"),
+        (b"fn f()->unit{let b=array_set([some(false)],0,some(0));}", "invalid_option"),
+        (b"fn f(a:[option<bool>;1])->unit{match a[0]{some(a){}none{}}}", "shadowed_binding"),
+        (b"fn f(a:[option<bool>;1])->unit{match a[0]{some(v){}none{print(v)}}}", "unknown_binding"),
+        (b"fn f(a:[option<u64>;1])->result{let v=try array_get(a,0);let n=try v;ok(n)}", "invalid_binding"),
+        (b"fn f()->unit{let r=array_set([some(0)],9,some(missing()));}", "unknown_call"),
         (b"record Pair<T>(x:T);fn f(x:Pair)->unit{}", "invalid_record_type"),
         (b"record Pair<T>(x:T);fn f(x:Pair<Unknown>)->unit{}", "unknown_type"),
         (b"fn f()->option<slice>{none}", "unknown_type"),
@@ -1156,6 +1263,7 @@ if __name__ == "__main__":
     option_results()
     native_arrays()
     checked_updates()
+    option_arrays()
     plans()
     primitives()
     graph()

@@ -246,13 +246,17 @@ fn checked_bounds(t: u64) -> bool needs { native } {
     }
 }
 
-// The reader accepts a constant expression in [u64; N]. Preserve the
-// distinction between an unavailable constant and a proven bad length.
-fn checked_array_width(t: u64, limit: u64) -> bool needs { native } {
+// The budget is in words. An option needs a tag and a payload. Cache a
+// proven length on '[' so repeated uses never reevaluate the expression.
+fn checked_array_width(t: u64, words: u64) -> bool needs { native } {
     let end = array_type_end(t);
-    let width = wrap_add(t, 3);
+    let width = array_width_start(t);
+    let limit = if typed_option_at(after(t)) { words / 2 } else { words };
     if end == 0 || !checked_value(width, before(end), true) { false } else {
-        if cell(60) == 0 || cell(60) > limit { note(width, constant_range()); false } else { true }
+        if cell(60) == 0 || cell(60) > limit { note(width, constant_range()); false } else {
+            save_type_summary(t, cell(60));
+            true
+        }
     }
 }
 
@@ -269,6 +273,9 @@ fn check_annotation_payloads(t: u64) -> unit needs { native } {
         for j in range(record_argument_count(t)) {
             if invalid_option_argument(t, j) { note(annotation_argument(t, j), option_payload_error()) }
         }
+    };
+    if first(t) == 91 && typed_option_at(after(t)) {
+        let valid = checked_array_width(t, 8);
     };
     if typed_result_at(t) && first(annotation_argument(t, 0)) == 91 {
         // One of the eight return words holds the tag.

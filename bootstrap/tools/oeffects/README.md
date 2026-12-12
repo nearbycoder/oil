@@ -259,10 +259,27 @@ pure caller without granting it filesystem access.
   `array_set([0], 9, argc())` still needs `args`. These operations add
   no capabilities of their own. A visible function or callback with
   the same name takes precedence.
-  An array annotation needs a constant length from 1 through 8. In
+  A `[u64; N]` annotation needs a constant length from 1 through 8. In
   `result<[u64; N], u64>`, the tag leaves room for 1 through 7 elements.
-  The updated copy and the error index require no additional effects.
-  Use `oil check` to verify operand types, matching lengths and call limits.
+* A fixed array of `option<u64>`, `option<bool>` or `option<bytes>`
+  holds 1 through 4 elements. `a[K]` and `array_with(a, K, value)`
+  require a constant index. `array_get(a, i)` returns the option inside
+  a result. For example, this function needs no capabilities.
+
+  ```oil
+  fn relay(a: [option<bytes>; 2]) -> result<option<bytes>, u64> {
+      array_get(a, 0)
+  }
+  ```
+
+  A successful `array_set` returns a copy of the array. Each option
+  occupies two words, so the result tag leaves room for 1 through 3
+  elements. Both checked operations return the full index on a miss.
+  In `array_set([some(0)], 9, some(argc()))`, the replacement still
+  requires `args`. The analyzer checks computed lengths, fixed indices
+  on known option arrays and known option payload mismatches before
+  proposing edits. Use `oil check` for full contextual inference,
+  operand types and call limits.
 * [Constants](../../tests/const/) supply values for unsigned bounds.
   Signed arithmetic and concrete `i64` fields are pure. Recheck signed
   intervals with the compiler. Constants, records and enums have no
@@ -316,7 +333,9 @@ to a local emulator, or set `QEMU_X86_64` on ARM64, to compare builds
 and output bytes across CPUs. The suite applies edits to temporary
 copies, rechecks them with the compiler and requires a second analysis
 to propose no changes. It runs a repaired `array_set` example to check
-evaluation order, unchanged aliases and the full error index. A repaired
+evaluation order, unchanged aliases and the full error index. Repaired
+option array programs also distinguish zero, false and empty bytes from
+absence, and trace the receiver, index and replacement on misses. A repaired
 generic record example checks that the override runs before the base
 and that clearing the copy preserves the original option. A two-file
 example passes `ok(some(text))`, `ok(none)` and a full-width `u64` error

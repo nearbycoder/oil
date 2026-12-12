@@ -291,6 +291,26 @@ fn syntax_word(i: u64) -> bool needs { native } {
             is_name(i, "ok") || is_name(i, "err") || is_name(i, "range")))
 }
 
+// olint leaves an unavailable constant unresolved in a partial bundle.
+// A proposal for a complete bundle needs proof of every fixed index on
+// a known option array. Dynamic reads and updates accept the full u64.
+fn check_fixed_index(i: u64) -> unit needs { native, stdout } {
+    if first(i) == 91 {
+        let close = mate(i);
+        if option_kind(type_summary(close)) && !checked_value(after(i), close, false) {
+            reject(i, "invalid_bound")
+        }
+    } else {
+        if is_name(i, "array_with") && native_array_arity(i) != 0 {
+            let close = mate(after(i));
+            if option_kind(array_item(type_summary(close))) {
+                let index = after(argument_end(wrap_add(i, 2), close));
+                if !checked_value(index, argument_end(index, close), false) { reject(i, "invalid_bound") }
+            }
+        }
+    }
+}
+
 fn witnesses(d: u64) -> unit needs { native, stdout } {
     set(61, 0);
     set(62, 0);
@@ -322,6 +342,10 @@ fn witnesses(d: u64) -> unit needs { native, stdout } {
         };
         if (flags & (callback_mismatch() | callback_arguments())) != 0 { reject(i, "invalid_callback") };
         if (flags & (option_payload_error() | option_arms())) != 0 { reject(i, "invalid_option") };
+        if (flags & constant_range()) != 0 && (c == 91 || native_array_arity(i) != 0) {
+            reject(i, "invalid_bound")
+        };
+        if c == 91 || c == 97 { check_fixed_index(i) };
         // A second try on an extracted option cannot bind a payload.
         if (flags & 8192) != 0 { reject(i, "invalid_binding") };
         if (flags & (67108864 | 134217728 | 268435456 | invalid_wildcard() |

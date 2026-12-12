@@ -1569,6 +1569,138 @@ fn keep(n:u64)->u64{n}''')
           [("callback-arguments", b"array_set")], strict)
 
 
+def option_arrays():
+    flags = ("--must-use", "--strict-borrows")
+    strict = ("--strict", "--must-use")
+    main = b"fn main()->unit{}"
+    for scalar, literal in (("u64", "0"), ("bool", "false"), ("bytes", '""')):
+        item = f"option<{scalar}>"
+        for n in range(1, 5):
+            a = f"[{item};N]"
+            src = f"""const LAST:u64={n}-1;
+const N:u64=LAST+1;
+fn read(a:{a})->result<{item},u64>{{array_get(a,LAST)}}
+fn pick()->{item}{{
+    let a=[some({literal}),{"none," * (n - 1)}];
+    let alias=(a);
+    let b:{a}=array_with(alias,LAST,none,);
+    b[LAST]
+}}
+fn empty()->result<{item},u64>{{array_get([none],0)}}""".encode()
+            if n <= 3:
+                src += f"""fn change(i:u64)->result<{a},u64>{{
+    let a:{a}=[{"none," * n}];
+    let r:result<[{item};(LAST+1)],u64>=array_set(a,i,pick());
+    let copy=try r;
+    ok(array_with(copy,LAST,a[0]))
+}}
+fn blank()->result<{a},u64>{{ok([{"none," * n}])}}""".encode()
+            compiler_check(src + main, args=flags)
+            check(src, [], strict)
+
+        # Only some exposes the scalar. Check an inferred literal, a
+        # projection, a checked read and its alias with a wrong variant.
+        tag = "B" if scalar == "u64" else "N"
+        for expr in (f"[some({literal}),none][0]", "a[0]", "array_with(a,0,none)[0]", "array_get(a,0)", "r"):
+            read = expr in ("array_get(a,0)", "r")
+            match = f"match {'x' if read else expr}{{none{{Tag.N(1)}}some(v){{Tag.{tag}(v)}}}}"
+            if read:
+                match = "match " + expr + "{err(k){Tag.N(k)}ok(x){" + match + "}}"
+            if expr == "r":
+                match = "let r=array_get(a,1);" + match
+            src = f"""enum Tag{{N(u64),B(bool)}}
+fn from()->[{item};2]{{[some({literal}),none]}}
+fn f()->Tag{{let a=from();{match}}}""".encode()
+            compiler_check(src + main, "variant payload type mismatch")
+            row, = check(src, [("variant-payload", tag.encode())])["diagnostics"]
+            assert row["actual"] == scalar
+
+    head = b"fn f(a:[option<bool>;2])->result{"
+    for call in (b"array_get(a,0)", b"array_set(a,0,none)"):
+        src = head + b"let lost=" + call + b";ok(0)}"
+        compiler_check(src + main, "discarded result (use it on every path or bind with let _discard_REASON)", flags)
+        check(src, [("unused-result", b"lost")])
+        check(src.replace(b"ok(0)", b"let alias=(lost);ok(0)"), [("discarded-result", b"alias")], strict)
+        check(head + call + b";ok(0)}", [("discarded-result", call.split(b"(")[0])], strict)
+    for expr in (b"a", b"array_with(a,1,none)", b"[a[0],none]", b"if true{a}else{a}",
+                 b"match a[0]{some(x){a}none{a}}", b"fold i in range(1) with row=a{row}"):
+        src = head + b"let b=" + expr + b";let r=array_get(b,0);let x=try r;let lost=x;ok(0)}"
+        compiler_check(src + main, args=flags)
+        check(src, [("discarded-option", b"lost")], strict)
+    check(head + b"let b=try array_set(a,0,none);let lost=b[1];ok(0)}",
+          [("discarded-option", b"lost")], strict)
+    check(head + b"match array_set(a,0,none){ok(b){b[0];ok(0)}err(e){err(e)}}}",
+          [("discarded-option", b"b")], strict)
+    check(head + b"match array_get(a,0){err(e){err(e)}ok(v){ok(0)}}}",
+          [("discarded-option", b"v")], strict)
+
+    # Annotation names do not read a parameter, even around an inner
+    # semicolon and a compact assignment. A local named none can be read.
+    src = (b"fn f(option:u64,bytes:u64,u64:u64)->unit{let a:[option<bytes>;2]=[none,none];"
+           b"let _discard_probe:result<[option<bytes>;2],u64>=array_set(a,0,none);}")
+    compiler_check(src + main, args=flags)
+    check(src, [("unused-parameter", name) for name in (b"option", b"bytes", b"u64")], strict)
+    check(b"fn f(none:option<bool>)->option<bool>{[none][0]}", [], strict)
+    check(b"fn f(a:[option<bytes>;MISSING])->result<option<bytes>,u64>{array_get(a,0)}", [], strict)
+    # A contextual none in one arm agrees with the concrete payload in
+    # the other. It cannot prove a mismatch in a partial bundle.
+    src = (b"enum E{A(bool),B(u64)}fn f(e:E)->[option<bool>;1]{"
+           b"match e{E.A(v){[some(v)]} _{[none]}}}")
+    compiler_check(src + main, args=flags)
+    check(src, [], strict)
+    # Builtin and projected unsigned elements retain their original type.
+    for value in (b"argc()", b"a[0]"):
+        src = (b"enum Tag{B(bool)}fn f(a:[u64;1])->Tag needs{args}{match array_get([" + value +
+               b"],0){ok(n){Tag.B(n)}err(i){Tag.B(false)}}}")
+        row, = check(src, [("variant-payload", b"B")])["diagnostics"]
+        assert row["actual"] == "u64"
+
+    # The private helper returns a bare option. Its callback namesake is
+    # pure, while the other file gets the checked native result.
+    left, right = folder / "array-helper.oil", folder / "array-native.oil"
+    left.write_bytes(b"private fn array_get()->option<bool> needs{args}{some(argc()==0)}"
+                     b"fn f()->unit{let lost=array_get();}"
+                     b"fn via(array_get:fn(u64)->u64)->u64{array_get(0)}")
+    right.write_bytes(b"fn g(a:[option<bool>;1])->unit{let lost=array_get(a,0);}")
+    rows = check(b"", [("discarded-option", b"lost"), ("missing-effect", b"array_get"),
+                       ("discarded-result", b"lost")], ("--context", *strict, left, right))["diagnostics"]
+    assert rows[0]["related"]["byte"] == left.read_bytes().index(b"array_get")
+    assert rows[1]["missing"] == ["args"] and rows[2]["file"] == 1 and "related" not in rows[2]
+
+    src = (b"fn emit()->u64 needs{stdout}{print(1);1}"
+           b"fn f()->result<[option<u64>;2],u64>{array_set([some(read_byte()),none],argc(),some(emit()))}")
+    rows = check(src, [("missing-effect", name) for name in (b"read_byte", b"argc", b"emit")], strict)["diagnostics"]
+    assert [row["missing"] for row in rows] == [["native", "stdin"], ["args"], ["stdout"]]
+    for src, error, code, word in [
+        (b"fn f(a:[option<bytes>;2])->result<option<bool>,u64>{array_get(a,0)}",
+         "return type mismatch", "option-payload", b"f"),
+        (b"fn f()->result<[option<bool>;1],u64>{array_set([none],0,some(1))}",
+         "array replacement type mismatch", "option-payload", b"f"),
+        (b"fn f(a:[option<bool>;2])->result<[option<bool>;1],u64>{array_set(a,0,none)}",
+         "return type mismatch", "option-payload", b"f"),
+        (b"fn f()->option<u64>{[some(false),none][1]}", "return type mismatch", "option-payload", b"f"),
+        (b"fn f()->[option<bool>;2]{[some(false),some(0)]}", "mixed array element types", "option-payload", b"some"),
+        (head + b"let b=try array_set(a,0,none);let v:option<u64>=b[0];ok(0)}",
+         "binding type mismatch", "option-payload", b"v"),
+        (head + b"let v=try array_get(a,0);let x=try v;ok(x)}", "try expects result", "invalid-try", b"try"),
+        (head + b"match a[0]{ok(v){ok(0)}err(i){err(i)}}}", "expected some or none", "option-arms", b"ok"),
+        (head + b"match a[0]{some(a){ok(0)}none{ok(1)}}}", "shadowed binding", "shadowed-binding", b"a"),
+        (b"const N:u64=5;fn f(a:[option<u64>;N])->unit{}",
+         "option array length must be 1..4", "constant-range", b"N"),
+        (b"fn f()->unit{let a:[option<bool>;1-1]=[none];}",
+         "option array length must be 1..4", "constant-range", b"1"),
+        (b"const N:u64=4;fn f()->result<[option<bytes>;N],u64>{err(0)}",
+         "invalid result payload type", "constant-range", b"N"),
+        (b"fn f(a:[option<u64>;4])->unit{let b=a;let _discard_probe=array_set(b,0,none);}",
+         "array_set result supports at most 3 option elements", "constant-range", b"array_set"),
+        (b"fn f(a:[option<bool>;2])->option<bool>{a[1+1]}", "array index out of bounds", "constant-range", b"["),
+        (b"fn f(a:[option<u64>;1])->[option<u64>;1]{array_with(a,1,none)}",
+         "array index out of bounds", "constant-range", b"array_with"),
+    ]:
+        compiler_check(src + main, error)
+        check(src, [(code, word)])
+
+
 def records():
     # The reference compiler can also check snippets with no native main.
     def reference(source, error=None):
@@ -2408,6 +2540,7 @@ if __name__ == "__main__":
     pure_callbacks()
     native_arrays()
     checked_updates()
+    option_arrays()
     records()
     record_updates()
     enums()

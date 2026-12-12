@@ -152,14 +152,14 @@ fn service_name(t: u64) -> bytes {
 }
 
 fn record_type(t: u64) -> bool needs { native } {
-    t > array_kind() && get(t / 4, 10) == 2
+    t > absent_option_kind() && get(t / 4, 10) == 2
 }
 
 fn payload_name(t: u64) -> bytes needs { native } {
     if t <= 3 { service_name(t) } else {
         if t == 4 { "i64" } else { if t == 5 { "result" } else {
             if t == 6 { "option" } else { if t == 8 { "slice" } else {
-                if t == array_kind() { "array" } else { if record_type(t) { "record" } else { "enum" } }
+                if array_item(t) != 0 { "array" } else { if record_type(t) { "record" } else { "enum" } }
             } }
         } }
     }

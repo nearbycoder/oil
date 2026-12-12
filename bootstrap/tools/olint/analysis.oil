@@ -227,6 +227,119 @@ fn wrong_option(expected: u64, actual: u64) -> bool needs { native } {
     }
 }
 
+// Only compare known array elements. A literal of bare none values can
+// take its scalar from the enclosing binding, call or return type.
+fn different_items(a: u64, b: u64) -> bool {
+    a != 0 && b != 0 && a != b && (a == 1 || b == 1 || ((a & 3) != 0 && (b & 3) != 0))
+}
+
+fn wrong_option_array(a: u64, b: u64) -> bool {
+    let x = array_item(a);
+    let y = array_item(b);
+    let n = option_array_length(a);
+    let m = option_array_length(b);
+    a != 0 && b != 0 && (option_kind(x) || option_kind(y)) &&
+        (x == 0 || y == 0 || different_items(x, y) || (n != 0 && m != 0 && n != m))
+}
+
+// Return the start of a simple subscript receiver, or zero for a literal.
+// In particular, match (a)[K] and match make()[K] have different starts.
+fn array_base(open: u64) -> u64 needs { native } {
+    let last = before(open);
+    if first(last) == 93 { mate(last) } else {
+        if first(last) == 41 {
+            let paren = mate(last);
+            let key = before(paren);
+            if role(key) == 1 { key } else { paren }
+        } else {
+            if alpha(first(last)) && !is_name(last, "match") && !try_initializer(last) { last } else { 0 }
+        }
+    }
+}
+
+// No primitive can return an option directly. Preserve the u64 element
+// of [argc()] without guessing the return type of a missing helper.
+fn literal_item(begin: u64, end: u64) -> u64 needs { native } {
+    let kind = expression_result(begin, end);
+    let i = cell(66);
+    if option_kind(kind) { option_with_payload(kind & 3) } else {
+        if kind != 0 || value_service(i, cell(67)) != 0 ||
+            (role(i) == 1 && target(i) == 0 && builtin(i) != unknown_flag()) { 1 } else { 0 }
+    }
+}
+
+// Summarize inner expressions first. The high line bits on ']' and ')'
+// are free, just as on a match arm's '}'. A chain of copies or projections
+// can then reuse its receiver without recursion or rescanning the chain.
+fn summarize_brackets(close: u64) -> unit needs { native } {
+    let open = mate(close);
+    let base = array_base(open);
+    if base != 0 {
+        inner_expression(base, open);
+        let t = value_service(cell(66), cell(67));
+        let item = array_item(t);
+        if item != 0 {
+            save_type_summary(close, item);
+            let n = option_array_length(t);
+            if n != 0 && checked_value(after(open), close, true) && cell(60) >= n {
+                note(open, constant_range())
+            }
+        }
+    } else {
+        if array_width_start(open) == 0 {
+            // Cells 138 and 139 hold the literal cursor and item count.
+            set(138, after(open));
+            set(139, 0);
+            let item = fold j in range(8) with prior = 0 {
+                let begin = cell(138);
+                if begin >= close { prior } else {
+                    let end = argument_end(begin, close);
+                    let next = literal_item(begin, end);
+                    if different_items(prior, next) { note(begin, option_payload_error()) };
+                    set(138, after(end));
+                    inc(139);
+                    if prior == 0 || (prior == 128 && option_kind(next)) { next } else { prior }
+                }
+            };
+            if option_kind(item) {
+                if cell(139) > 4 { note(open, constant_range()) } else {
+                    save_type_summary(close, option_array(item, cell(139)))
+                }
+            } else { if item == 1 { save_type_summary(close, array_kind()) } }
+        }
+    }
+}
+
+// The success of a checked read is the element. Both updates preserve
+// the complete receiver type. Only native calls reach this pass.
+fn summarize_array_call(i: u64, close: u64) -> unit needs { native } {
+    let begin = wrap_add(i, 2);
+    let comma = argument_end(begin, close);
+    inner_expression(begin, comma);
+    let t = value_service(cell(66), cell(67));
+    let item = array_item(t);
+    if item != 0 {
+        let read = is_name(i, "array_get");
+        let index = after(comma);
+        let end = argument_end(index, close);
+        let n = option_array_length(t);
+        if is_name(i, "array_with") {
+            if n != 0 && checked_value(index, end, true) && cell(60) >= n { note(i, constant_range()) }
+        } else {
+            if !read && n > 3 { note(i, constant_range()) };
+            if index < end && option_kind(expression_result(index, end)) { note(index, option_payload_error()) }
+        };
+        let value = after(end);
+        let copy = if !read && value < close {
+            let actual = expression_result(value, argument_end(value, close));
+            if wrong_option(if item == 1 { 0 } else { item }, actual) { note(value, option_payload_error()) };
+            // A replacement can constrain a receiver of bare none values.
+            if item == 128 && option_kind(actual) { option_array(actual, n) } else { t }
+        } else { t };
+        save_type_summary(close, if read { item } else { copy })
+    }
+}
+
 // Check a direct constructor in its result context while projections
 // and local aliases are still live. A forwarded result already carries
 // its success type, even if it currently holds an error.
@@ -234,19 +347,23 @@ fn check_result_option(t: u64, key: u64) -> unit needs { native } {
     let i = cell(66);
     let end = cell(67);
     let value = annotation_argument(t, 0);
-    let expected = if typed_result_at(t) && typed_option_at(value) { declared_option(value) } else { 0 };
+    let expected = if typed_result_at(t) { result_component(value) } else { 1 };
     let ret = result_annotation_of_call(i, end);
     if ret == i && (is_name(i, "ok") || is_name(i, "err")) {
         let arg_start = wrap_add(i, 2);
         let actual = expression_result(arg_start, before(end));
-        if wrong_option(if is_name(i, "ok") { expected } else { 0 }, actual) {
+        let success = is_name(i, "ok");
+        if wrong_option(if success && option_kind(expected) { expected } else { 0 }, actual) ||
+            (success && wrong_option_array(expected, value_service(cell(66), cell(67)))) {
             note(arg_start, option_payload_error())
         };
         set(66, i);
         set(67, end)
     } else {
         let actual = payload_type(known_result(i, end, ret), true);
-        if actual != 0 && (expected != 0 || option_kind(actual)) && actual != expected {
+        if (actual != 0 && (option_kind(expected) != option_kind(actual) ||
+            (option_kind(actual) && different_items(expected, actual)))) ||
+            wrong_option_array(expected, actual) {
             note(key, option_payload_error())
         }
     }
@@ -259,7 +376,10 @@ fn check_option_value(t: u64, key: u64, actual: u64) -> u64 needs { native } {
         if wrong_option(expected, actual) { note(key, option_payload_error()) };
         expected
     } else {
-        if option_kind(actual) { note(key, option_payload_error()) } else {
+        if option_kind(actual) || (first(t) == 91 &&
+            wrong_option_array(binding_type(t), value_service(cell(66), cell(67)))) {
+            note(key, option_payload_error())
+        } else {
             if actual != 0 && is_name(t, "result") { check_result_option(t, key) }
         };
         actual
@@ -352,8 +472,8 @@ fn match_subject(open: u64) -> u64 needs { native } {
         if is_name(fn_name, "match") { args_start } else {
             if role(fn_name) == 7 { wrap_sub(fn_name, 2) } else { fn_name }
         }
-    } else { last };
-    if is_name(before(begin), "match") { begin } else { 0 }
+    } else { if first(last) == 93 { array_base(mate(last)) } else { last } };
+    if begin != 0 && is_name(before(begin), "match") { begin } else { 0 }
 }
 
 // Only an arm marker is special. A local named _ in the subject, bound
@@ -376,10 +496,10 @@ fn arm_type_code(t: u64) -> u64 {
 fn arm_value_type(code: u64) -> u64 {
     if code <= absent_option_kind() { code } else { wrap_mul(decl(wrap_sub(code, after(absent_option_kind()))), 4) }
 }
-fn arm_summary(close: u64) -> u64 needs { native } {
+fn type_summary(close: u64) -> u64 needs { native } {
     get(token(close), 2) / 4194304
 }
-fn save_arm_summary(close: u64, summary: u64) -> unit needs { native } {
+fn save_type_summary(close: u64, summary: u64) -> unit needs { native } {
     put(token(close), 2, (get(token(close), 2) & 4194303) | wrap_mul(summary, 4194304))
 }
 
@@ -397,12 +517,12 @@ fn summarize_arm(close: u64, kind: u64) -> unit needs { native } {
     let end = cell(67);
     if begin < end && !option_kind(kind) {
         if kind == 0 {
-            save_arm_summary(close, arm_type_code(value_service(begin, end)))
+            save_type_summary(close, arm_type_code(value_service(begin, end)))
         } else {
             // A constructor in an arm can take its type from the outer
             // result context. It does not prove a pair of u64 payloads.
             if !is_name(begin, "ok") && !is_name(begin, "err") {
-                save_arm_summary(close, result_summary(result_types(begin, end)))
+                save_type_summary(close, result_summary(result_types(begin, end)))
             }
         }
     }
@@ -466,7 +586,7 @@ fn enum_match(open: u64, close: u64, end: u64) -> u64 needs { native } {
     let kind = if subject == 0 { 0 } else { expression_result(subject, open) };
     let t = if subject == 0 { 0 } else { value_service(cell(66), cell(67)) };
     let first_arm = after(open);
-    let d = if t > array_kind() { t / 4 } else { if role(first_arm) == 6 { target(first_arm) } else { 0 } };
+    let d = if t > absent_option_kind() { t / 4 } else { if role(first_arm) == 6 { target(first_arm) } else { 0 } };
     if option_kind(kind) || d == 0 || get(d, 10) != 3 {
         if wildcard_start(first_arm) && (kind != 0 || t != 0) {
             note(first_arm, invalid_wildcard())
@@ -497,7 +617,7 @@ fn enum_match(open: u64, close: u64, end: u64) -> u64 needs { native } {
             };
             if fallback { set(136, arm) } else { variant_coverage(d, arm, binding) };
             let last = mate(body);
-            let summary = arm_summary(last);
+            let summary = type_summary(last);
             if arm == first_arm {
                 set(99, block_result(last));
                 set(137, summary)
@@ -505,7 +625,8 @@ fn enum_match(open: u64, close: u64, end: u64) -> u64 needs { native } {
                 if cell(137) != summary {
                     // A bare nonnegative decimal may acquire signed
                     // context from the surrounding expression.
-                    let contextual = (summary == 1 && cell(137) == 4) || (summary == 4 && cell(137) == 1);
+                    let contextual = (summary == 1 && cell(137) == 4) || (summary == 4 && cell(137) == 1) ||
+                        (option_kind(array_item(summary)) && !wrong_option_array(summary, cell(137)));
                     if !contextual && fallback && cell(98) != 0 && cell(137) != 0 && summary != 0 &&
                         cell(99) == 0 && block_result(last) == 0 { note(arm, match_arm_type()) };
                     set(137, 0)
@@ -532,7 +653,7 @@ fn enum_match(open: u64, close: u64, end: u64) -> u64 needs { native } {
             if cell(136) != 0 && (cell(53) & redundant_enum_arm()) != 0 && cell(104) == 0 {
                 redundant_arms(d, cell(136))
             };
-            save_arm_summary(close, cell(137));
+            save_type_summary(close, cell(137));
             if cell(100) == 1 && subject != 0 && statement_start(before(subject)) { following(close, end) };
             cell(99)
         }

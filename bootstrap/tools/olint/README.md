@@ -332,18 +332,41 @@ and `array_set(a, i, value)` add only the effects of their operands.
 A visible function or callback with any of these names keeps its own
 signature. Private helpers apply only in their own file.
 
-A checked read returns `result<u64, u64>`. A checked update returns
-`result<[u64; N], u64>` for one through seven elements. The array,
-index and replacement are evaluated once in order, even on a miss.
-The linter follows the updated copy through `try` and `ok` bindings
-and treats the `err` binding as the original unsigned index. With
-`--must-use`, discarding either result as a statement or leaving its
-binding unread gives `discarded-result`, even for a literal index.
+| Array type | Length | `array_get(a, i)` | `array_set(a, i, value)` |
+| --- | --- | --- | --- |
+| `[u64; N]` | 1–8 | `result<u64, u64>` | `result<[u64; N], u64>` for N up to 7 |
+| `[option<T>; N]` | 1–4 | `result<option<T>, u64>` | `result<[option<T>; N], u64>` for N up to 3 |
 
-The reader rejects unsupported array payloads and out-of-range literal
-widths. For an array result whose length is a constant expression,
-`constant-range` flags a known value outside 1 through 7. Use `oil check`
-to verify operand types, matching array lengths and call limits.
+Here `T` stands for a concrete `u64`, `bool` or `bytes`. Each option
+occupies two words. Four fit in an array, but a checked update needs
+another word for the result tag. Constant indexing and `array_with`
+work at all four lengths. For example, `[some(false), none]` infers
+`[option<bool>; 2]`. Use `let a: [option<bool>; 2] = [none, none];`
+to supply a type when the first element is absent.
+
+```oil
+fn relay(a: [option<bytes>; 2]) -> result<option<bytes>, u64> {
+    array_get(a, 0)
+}
+```
+
+The linter follows the element type through literals, calls, immutable
+aliases and copies. A successful read binds an option in a `try` or
+`ok` arm. Match it to distinguish `some("")` from `none`. A successful
+update binds the entire copy. Both operations preserve the original
+unsigned index in `err` and evaluate their operands once in order, even
+on a miss. With `--must-use`, dropping either result gives
+`discarded-result`. Leaving an extracted option unread gives
+`discarded-option`.
+
+The reader rejects unsupported payloads and invalid literal lengths
+for option arrays and array results. For computed lengths,
+`constant-range` flags a proven overflow of these limits or a zero
+length. It also flags a known out-of-bounds fixed index on an option
+array. A known mismatch in option element types or option array lengths
+gives `option-payload`. Missing declarations or complex expressions can
+leave the type or length unknown. Use `oil check` to verify constant
+indices, contextual inference, operand types and call limits.
 
 For [scalar options](../../tests/option/), the linter recognizes
 `option<u64>`, `option<bool>` and `option<bytes>`. It follows declared

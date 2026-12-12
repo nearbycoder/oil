@@ -43,6 +43,13 @@ def verify(temp, command, emulator, other):
         (b"fn f()->result<u64,option<u64>>{ok(0)}", "unsupported_option_payload"),
         (b"fn f<T>(x:T)->result<option<T>,u64>{err(0)}", "unsupported_option_payload"),
         (b"fn f()->unit{let r:result<option<u8>,u64>=err(0);}", "unsupported_option_payload"),
+        (b"fn f(a:[option<bytes>;0])->unit{}", "array_width"),
+        (b"fn f()->unit{let a:[option<bool>;5]=[none];}", "array_width"),
+        (b"fn f()->result<[option<u64>;4],u64>{err(0)}", "array_result_width"),
+        (b"fn f<T>(a:[option<T>;1])->unit{}", "expected_array_type"),
+        (b"fn f(a:[option<option<bytes>>;1])->unit{}", "expected_array_type"),
+        (b"fn f(a:[option<slice>;1])->unit{}", "expected_array_type"),
+        (b"fn f()->result<[option<bytes>;1],option<u64>>{ok([none])}", "unsupported_array_payload"),
         (wide.replace(b");", b",n:u64);"), "record_word_limit"),
         (wide + b"enum Entry{Item(Wide)}", "expected_variant_type"),
         (b"fn f()->bool{x==x}enum E{}", "expected_variant"),
@@ -84,6 +91,12 @@ def verify(temp, command, emulator, other):
     assert not invoke(src.replace(b"{2049}", b"{2048}"), 0)["diagnostics"]
     nested = b"fn f()->u64{" + b"(" * 8191 + b"1" + b")" * 8191 + b"}"
     assert not invoke(nested, 0)["diagnostics"]
+    # Each copy reads the completed receiver's summary. The final
+    # projection retains the option type at maximum delimiter depth.
+    nested = b"array_with(" * 8189 + b"[some(false)]" + b",0,none)" * 8189
+    src = b"fn f()->option<u64>{" + nested + b"[0]}"
+    row, = invoke(src, 1)["diagnostics"]
+    assert row["code"] == "option-payload" and row["byte"] == src.index(b"f()")
     # Indirect calls use the declared return type. Only the innermost
     # application has an incompatible operand, even at full depth.
     nested = b"g(" * 8191 + b"false" + b")" * 8191
