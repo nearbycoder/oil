@@ -1,0 +1,109 @@
+// Cell 117 is set only after a complete request is available. On a
+// diagnostic no table counts can be trusted. Restart with fresh memory.
+fn diagnostic_end() -> unit needs { native, stdout } {
+    print("}]}");
+    if cell(117) == 1 { restart_check() };
+    process_exit(2)
+}
+
+// The import loader is absent. Reserve unused import slots for pristine
+// copies of the header, function name buckets and Linux runtime. Slots
+// 4145000..4154999 stay zero and supply blanks for clearing live tables.
+fn remember_runtime() -> unit needs { native, args, stdout } {
+    set(2, is_arm64());
+    set(24, 2);
+    elf();
+    runtime();
+    finish_runtime();
+    if pc() > 32768 { let failed = fault("runtime exceeds snapshot", pc()); };
+    let header = packed_copy(wrap_mul(4130200, 8), 0, 1024);
+    let buckets = packed_copy(wrap_mul(4130400, 8), wrap_mul(4180000, 8), 65536);
+    let image = packed_copy(wrap_mul(4140000, 8), 16000000, pc());
+}
+
+fn clear_slots(start: u64, n: u64) -> unit needs { native } {
+    for i in range(wrap_add(n, 9999) / 10000) {
+        let j = wrap_mul(i, 10000);
+        let left = wrap_sub(n, j);
+        let count = if left < 10000 { left } else { 10000 };
+        let cleared = packed_copy(wrap_mul(wrap_add(start, j), 8), wrap_mul(4145000, 8), wrap_mul(count, 8));
+    }
+}
+
+// A successful check has complete counts for all published definitions.
+// Clear their tables, locals, continuation frames and order scratch. The
+// template decoder overwrites its own scratch before reading. Builtin
+// descriptors and their spelling tokens are immutable across requests.
+fn clear_request() -> unit needs { native } {
+    let builtins = cell(29);
+    clear_slots(1250, wrap_add(cell(3), 7) / 8);
+    clear_slots(530000, wrap_mul(cell(97), 34));
+    clear_slots(539000, wrap_add(cell(98), 1));
+    clear_slots(548000, cell(97));
+    clear_slots(wrap_add(550001, builtins), wrap_sub(cell(4), builtins));
+    clear_slots(fnbase(builtins), wrap_mul(wrap_sub(cell(6), builtins), 7));
+    clear_slots(1720000, 10000);
+    clear_slots(1730000, wrap_mul(cell(22), 68));
+    clear_slots(1930000, 1024);
+    clear_slots(1950000, 256);
+    clear_slots(2000000, wrap_add(pc(), 7) / 8);
+    clear_slots(4097152, wrap_add(cell(6), 1));
+    clear_slots(4113536, wrap_mul(cell(72), 2));
+    clear_slots(4160000, cell(94));
+    let header = packed_copy(0, wrap_mul(4130200, 8), 1024);
+    let buckets = packed_copy(wrap_mul(4180000, 8), wrap_mul(4130400, 8), 65536);
+    let image = packed_copy(16000000, wrap_mul(4140000, 8), pc());
+}
+
+fn check_report() -> unit needs { native, stdout } {
+    write("{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":");
+    write(sub(cell(6), cell(29)));
+    write(",\"sourceBytes\":");
+    write(sub(cell(3), 1));
+    write(",\"tokens\":");
+    write(sub(cell(4), add(cell(29), 1)));
+    write(",\"tokenSlots\":");
+    write(cell(4));
+    write(",\"imageBytes\":");
+    write(pc());
+    print(",\"reused\":0,\"diagnostics\":[]}")
+}
+
+// Each request starts with a little-endian u32 byte count. Complete
+// the body before validation so a source error never loses framing.
+fn request() -> bool needs { native, args, stdin, stdout } {
+    let first = read_byte();
+    if first == 256 { false } else {
+        let b = read_byte();
+        let c = read_byte();
+        let d = read_byte();
+        if b == 256 || c == 256 || d == 256 { let failed = fault("truncated request header", 0); };
+        let size = first | wrap_mul(b, 256) | wrap_mul(c, 65536) | wrap_mul(d, 16777216);
+        if size > 65536 { let failed = fault("request exceeds 65536 bytes", size); };
+        while cell(25) < size {
+            let pos = cell(25);
+            let left = wrap_sub(size, pos);
+            match packed_read(wrap_add(10000, pos), if left < 4096 { left } else { 4096 }) {
+                ok(n) {
+                    if n == 0 { let failed = fault("truncated request body", pos); };
+                    set(25, wrap_add(pos, n))
+                }
+                err(code) { let failed = fault("cannot read request", code); }
+            }
+        };
+        set(117, 1);
+        set(26, 1);
+        set(3, wrap_add(size, 1));
+        let zero = packed_find(10000, size, 0);
+        if zero < wrap_add(10000, size) { stop("invalid or oversized source", sub(zero, 10000)) };
+        single_source();
+        check_report();
+        true
+    }
+}
+
+fn main() -> unit needs { native, args, stdin, stdout } {
+    if argc() > 1 { let failed = fault("usage: ocheck [LABEL]", 0); };
+    remember_runtime();
+    while request() { clear_request() }
+}

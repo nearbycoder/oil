@@ -1,0 +1,57 @@
+// Select complete declarations from the trusted compiler on stdin.
+// Keep the lexer, checker, target emitter and diagnostics in one source.
+fn boundary(from: u64, end: u64, name: bytes) -> u64 needs { native } {
+    let begin = put_cell(1, from);
+    while cell(1) < end {
+        let p = cell(1);
+        if packed_get(p) == 102 && wrap_add(p, len(name)) <= end {
+            let matches_head = fold j in range(len(name)) with yes = true {
+                yes && packed_get(wrap_add(p, j)) == byte_or(name, j, 256)
+            };
+            if matches_head { break }
+        };
+        let next = put_cell(1, wrap_add(packed_find(p, wrap_sub(end, p), 10), 1));
+    };
+    if cell(1) >= end { let failed = fault(name, from); };
+    cell(1)
+}
+
+fn include(from: u64, end: u64) -> unit needs { native, stdout } {
+    let size = wrap_sub(end, from);
+    match packed_write(from, size) {
+        ok(n) { if n != size { process_exit(2) } }
+        err(e) { process_exit(2) }
+    }
+}
+
+fn main() -> unit needs { native, stdin, stdout } {
+    let start = put_cell(2, 1024);
+    while cell(2) < 1049600 {
+        match packed_read(cell(2), 4096) {
+            ok(n) {
+                if n == 0 { break };
+                let more = put_cell(2, wrap_add(cell(2), n));
+            }
+            err(e) { let failed = fault("cannot read compiler", e); }
+        }
+    };
+    let end = cell(2);
+    if end >= 1049600 { let failed = fault("compiler source too large", end); };
+    // Supply a single diagnostic label and a request-specific error exit.
+    // Omit model generation, module loading and the compiler command line.
+    let paths = boundary(1024, end, "fn module_arg(");
+    let location = boundary(paths, end, "fn diagnostic_location(");
+    let exit = boundary(location, end, "fn diagnostic_end(");
+    let issue = boundary(exit, end, "fn diagnostic(");
+    let model = boundary(issue, end, "fn sim_byte(");
+    let records = boundary(model, end, "fn group_records(");
+    let imports = boundary(records, end, "fn module_delimiter(");
+    let loader = boundary(imports, end, "fn load_imports(");
+    let bodies = boundary(wrap_add(loader, 1), end, "fn ");
+    let driver = boundary(bodies, end, "fn compile(");
+    include(1024, paths);
+    include(location, exit);
+    include(issue, model);
+    include(records, imports);
+    include(bodies, driver)
+}

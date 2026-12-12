@@ -1,0 +1,96 @@
+# ocheck
+
+Check a stream of independent, single-file Oil programs in one Linux process.
+Each complete request gets one line of JSON, including after a syntax,
+type, name or effect error. A client can keep the process running between
+edits. The checker never executes the submitted program or writes an image.
+
+## Build and run
+
+From the repository root on Linux x64 or ARM64, choose a new output path.
+
+```sh
+tmp=$(mktemp -d)
+bootstrap/tools/ocheck/build.sh "$tmp/ocheck"
+python3 - "$tmp/ocheck" <<'PY'
+import json, struct, subprocess, sys
+
+with subprocess.Popen([sys.argv[1], "edit.oil"], stdin=subprocess.PIPE,
+                      stdout=subprocess.PIPE) as checker:
+    for source in [b"fn main()->unit{unknown()}", b"fn main()->unit{}"]:
+        checker.stdin.write(struct.pack("<I", len(source)) + source)
+        checker.stdin.flush()
+        report = json.loads(checker.stdout.readline())
+        print(report["ok"], report["diagnostics"])
+    checker.stdin.close()
+    assert checker.wait() == 0
+PY
+```
+
+The example prints a name diagnostic followed by a successful check.
+Pass `linux-arm64` or `linux-x64` as the second argument to `build.sh` to
+cross-compile. The output is a freestanding ELF executable. Copying that
+one file is sufficient to run it on the target. Python is only an example
+client and a test dependency.
+
+## Protocol
+
+Run `ocheck [LABEL]`. The label appears in diagnostics and defaults to
+`<stdin>`. It is constant for the session and is never opened as a path.
+
+- Send a four-byte unsigned little-endian length followed by exactly that
+  many source bytes. The limit is **65,536 bytes**. No trailing delimiter
+  is required. A zero-length frame checks an empty source.
+- Read one newline-terminated `oil.check.v1` object from stdout per frame,
+  in order. Flush the input after writing a frame. Clients that pipeline
+  requests should drain stdout concurrently to avoid blocking on full pipes.
+- The result follows [`oil check --json`](../../README.md). A source
+  error sets `ok` to `false` and reports the first diagnostic. A NUL byte is
+  a source error. Invalid input does not close the session.
+- Close stdin between frames to exit with status 0, even if some checks
+  failed. A truncated header or body or an oversized length produces a
+  stderr diagnostic and exits with status 2. A framing error has no JSON
+  response. Treat premature EOF or a failed process as a broken session.
+
+Each frame must contain a complete program. Imports, models, multiple
+source files, `--detail` and `--all` are outside this protocol. Use the
+regular compiler for those workflows. The checker reuses the initialized
+Linux runtime and builtin tables. It rechecks all user declarations, so
+`reused` stays zero. Starting a fresh process for each frame discards the
+benefit of keeping the runtime warm.
+
+## How it resets
+
+[prepare.oil](prepare.oil) selects complete declarations from
+[the compiler](../../oil.oil), omitting the import loader, model generator
+and command line. [single.oil](single.oil) drives the shared lexer, record
+and function checkers, and code generator. [checker.oil](checker.oil)
+uses cell 117 to mark a complete request. The unused import area holds
+snapshots of the initial header, name buckets and runtime image.
+
+On success the checker clears the live user tables and restores the
+snapshots. On a diagnostic it discards the entire anonymous workspace
+with Linux `MADV_DONTNEED`, restores the initial stack and re-enters the
+checker at the next frame. A failed reset exits with status 2. This path
+requires the Linux kernel to allow the memory advice call. The temporary
+[builder](builder.oil) registers the reset routine only for compiling the
+trusted checker. Submitted programs have the regular compiler's builtins.
+The checker has no build command.
+
+Keep the snapshot ranges and table sizes in sync with the cell map in
+`bootstrap/oil.oil`. The saved runtime prefix is limited to 32 KiB.
+
+## Verify
+
+```sh
+bootstrap/tools/ocheck/verify.sh
+QEMU_AARCH64=/path/to/qemu-aarch64 bootstrap/tools/ocheck/verify.sh
+```
+
+The first command builds both targets and tests the host. On x64, the
+second also runs the ARM64 compiler and checker under user-mode QEMU.
+On ARM64 set `QEMU_X86_64` to the x64 emulator instead. With an emulator,
+the test compares both seeds' output bytes for each target and exercises
+both executables. It checks repeated responses against fresh seed runs,
+changes declarations across frames, verifies error recovery and private
+builtin isolation, and tests fragmented, oversized and truncated frames.

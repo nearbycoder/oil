@@ -1,0 +1,26 @@
+// A stream has one diagnostic label. Never resolve it as a pathname.
+fn source_path(file: u64) -> bytes needs { args } {
+    if argc() == 0 { "<stdin>" } else { arg(0) }
+}
+
+// Finish the same runtime prefix as the Linux compiler. Bounds failures
+// use a shared cold exit. Its size contributes to the check report.
+fn finish_runtime() -> unit needs { native, args, stdout } {
+    set(29, cell(6));
+    set(44, pc());
+    ins("bf02000000b83c0000000f05", "400080d2a80b80d2010000d4")
+}
+
+fn single_source() -> unit needs { native, args, stdout } {
+    lex();
+    if at_word("use") { stop("ocheck does not support imports", offset()) };
+    // With one source all record and enum declarations already form a prefix.
+    group_records(cursor());
+    declarations(true);
+    if at_word("model") { stop("ocheck does not support models", offset()) };
+    must(cell(11) != 0, "missing main");
+    link(cell(15), cell(11), true);
+    patch(96, pc());
+    patch(104, pc());
+    if cell(45) != 0 { patch(160, 109051912) }
+}

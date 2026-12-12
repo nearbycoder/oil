@@ -1,0 +1,32 @@
+// Temporary builder for the trusted checker sources only. Neither this
+// driver nor its private primitive registration is linked into ocheck.
+fn diagnostic_end() -> unit needs { native, stdout } {
+    process_exit(2)
+}
+
+fn main() -> unit needs { native, args, fs, stdin, stdout } {
+    if argc() != 2 || !(equal(arg(0), "linux-x64") || equal(arg(0), "linux-arm64")) {
+        let failed = fault("expected target and output", 0);
+    };
+    if equal(arg(0), "linux-arm64") { set(2, 1) };
+    read_input();
+    elf();
+    runtime();
+    // A diagnostic may unwind from any depth. Discard the anonymous
+    // workspace, including the private snapshot cursor, with
+    // madvise(0x10000000, 0x2800008, MADV_DONTNEED). Fail closed if
+    // the syscall fails. Restore the original stack from r15 or x28,
+    // then branch to the ELF entry with stdin at the next frame.
+    let arity = builtin_type("restart_check", 0, 4, 1, pc());
+    ins("bf00000010be08008002ba04000000b81c0000000f054885c0740ebf02000000b83c0000000f050f0b4c89fc",
+        "0000a2d2010180d20150a0f2820080d2281d80d2010000d4a00000b4400080d2a80b80d2010000d4000020d49f030091");
+    let jump = branch(false);
+    link(jump, 176, false);
+    finish_runtime();
+    single_source();
+    let output = redirect(arg(1), 1);
+    match packed_write(16000000, pc()) {
+        ok(n) { if n != pc() { process_exit(2) } }
+        err(code) { process_exit(2) }
+    }
+}
