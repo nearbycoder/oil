@@ -119,6 +119,10 @@ def verify(executable, runner):
         compare(["-Rr", "."], b"x" * 65535 + b"\n" + b"a" * 131072 + b"\n")
         compare(["-Rsc", "."], b"a" * 65536 + b"\0\r\tb\n" + b"x" * 65537)
         compare(["-R", "."], b'\\\x7f"\x1f' * 4000)
+        compare(["-Rc", "."], b"\xc0\xaf!\xf5\xaa\xaa\xaa\n\xed\xa0\x80\xe0\x80.\n\xe2\x82")
+        compare(["-Ras", "."], b"\x80\x81\xf4\x90\x80\x80\n\xf0\x80\x80\x80\xc2\n")
+        compare(["-Rr", "."], b"ok\xff\xe2\x82A\xfd\x80\xc2\n")
+        compare(["-Rac", "."], "Å\u07ff\u0800\ud7ff\ue000\U0010ffff💧".encode())
         compare(["--bad-option", "."], b"0")
         compare(["-rsz", "."], b"true")
 
