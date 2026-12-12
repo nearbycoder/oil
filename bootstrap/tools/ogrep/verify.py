@@ -136,12 +136,32 @@ def cases(modern):
         literal = pattern.encode()
         partial = literal[:-1]
         data = b"x\n\n"
-        for boundary in (64, 4096, 65536, 131072):
+        for boundary in (64, 4096, 65536, 131072, 262144):
             data += b"x" * (boundary + 3 - len(partial) - len(data))
             data += literal + literal + b"\n" + partial + b"x\n"
         Path("boundary.txt").write_bytes(data + literal)
         for flags in ("-c", "-vc", "-nb", "-vnb", "-nC1", "-cm2"):
             yield [flags, pattern, "boundary.txt"], b""
+
+    # Interleaved count cursors split at a real terminator. Exercise
+    # mismatched candidate pairs, unequal halves, an earlier hit carried
+    # through a read and the transition to a finite match budget.
+    for pattern in ("ab", "abc", "abcdefgh"):
+        hit = pattern.encode()
+        partial = b"ab?" + b"x" * 41
+        for end, flags in ((b"\n", []), (b"\0", ["--null-data"])):
+            record = hit + b"x" * 63 + hit + end
+            for data in (
+                record * 7000 + partial,
+                record * 100 + partial + end + record * 2400 + hit,
+                hit + b"." * 271100 + end + record * 4500,
+                b"x" * 160000 + end + record * 3200,
+            ):
+                Path("split.txt").write_bytes(data)
+                yield [*flags, "-c", pattern, "split.txt"], b""
+    Path("split.txt").write_bytes(b"abc\n" * 280000)
+    yield ["-cm262144", "abc", "split.txt"], b""
+    yield ["-c", "abc", "split.txt"], b""
 
     # Carry through all-one and all-zero words, a high bit at offset
     # 63, several hits on one line, and every possible delimiter lane.

@@ -113,7 +113,14 @@ multiple hits. A pending match and up to 31 bytes of unfinished input
 carry across reads. The general matcher uses a Knuth–Morris–Pratt
 failure table and a record index.
 
-Count-only reads use up to 128 KiB. Simple line output reads up to
+Count-only reads use up to 256 KiB. For two- to eight-byte literals the
+scanner can split a block at a record boundary and interleave two
+independent searches on one thread. Each pair of complete matches
+advances both cursors. A partial match, a false prefix or very frequent
+matches return the remaining spans to the ordinary scanner. Small limits
+and inverted searches keep input order.
+
+Simple line output reads up to
 64 KiB, batches complete selected rows with their line numbers and
 offsets, and flushes before reading again. The general reader uses
 4 KiB blocks. It retains unfinished records and pending before-context
