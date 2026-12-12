@@ -189,6 +189,7 @@ fn visit<'a>(
             module,
             defs,
             needs: &f.needs,
+            target: LoopTarget::Outside,
         };
         if !f.external {
             let result = ctx.infer(&f.body, &env)?;
@@ -294,10 +295,20 @@ impl Env {
     }
 }
 
+// The nearest loop body or the first barrier on the way to it. Entering
+// a nested loop body starts a fresh target even inside a blocked expression.
+#[derive(Clone, Copy)]
+enum LoopTarget {
+    Outside,
+    Body,
+    Fold,
+    Pending,
+}
 struct Context<'a> {
     module: &'a Module,
     defs: &'a Defs<'a>,
     needs: &'a BTreeSet<String>,
+    target: LoopTarget,
 }
 fn check_arity(name: &str, at: usize, found: usize, want: usize) -> Result<()> {
     if found == want {
@@ -311,6 +322,16 @@ fn check_arity(name: &str, at: usize, found: usize, want: usize) -> Result<()> {
     }
 }
 impl Context<'_> {
+    fn with_target(&self, target: LoopTarget) -> Self {
+        Self { target, ..*self }
+    }
+    fn argument(&self, index: usize, arg: &Expr, env: &Env) -> Result<Type> {
+        if index == 0 {
+            self.infer(arg, env)
+        } else {
+            self.with_target(LoopTarget::Pending).infer(arg, env)
+        }
+    }
     fn join(&self, a: Type, b: Type, at: usize) -> Result<Type> {
         if let (Num(x, y), Num(u, v)) = (a, b) {
             return Ok(Num(x.min(u), y.max(v)));
@@ -372,13 +393,13 @@ impl Context<'_> {
                 if base.is_none() {
                     check_arity(&record.name, at, args.len(), record.fields.len())?;
                 }
-                for (index, arg) in args {
+                for (position, (index, arg)) in args.iter().enumerate() {
                     let (field, want) = &record.fields[*index];
-                    self.expect(self.infer(arg, env)?, *want, arg.at)
+                    self.expect(self.argument(position, arg, env)?, *want, arg.at)
                         .map_err(|e| e.hint(format!("Check field '{}.{field}'.", record.name)))?;
                 }
                 if let Some(base) = base {
-                    let found = self.infer(base, env)?;
+                    let found = self.argument(args.len(), base, env)?;
                     if found != Record(*id) {
                         return Err(Error::new(
                             base.at,
@@ -405,6 +426,15 @@ impl Context<'_> {
                     .ok_or_else(|| Error::new(at, "E023", format!("unknown field '{key}'")))
             }
             Kind::Unit => Ok(Unit),
+            Kind::Jump(_) => {
+                let message = match self.target {
+                    LoopTarget::Body => return Ok(Unit),
+                    LoopTarget::Outside => "loop control outside loop",
+                    LoopTarget::Fold => "loop control cannot cross fold",
+                    LoopTarget::Pending => "loop control with pending operands",
+                };
+                Err(Error::new(at, "E025", message))
+            }
             Kind::Ascribe(ty, inner) => {
                 let actual = self.infer(inner, env)?;
                 self.expect(actual, *ty, at)?;
@@ -460,7 +490,8 @@ impl Context<'_> {
                 self.expect(self.infer(cond, env)?, Bool, cond.at)?;
                 let mut local = env.clone();
                 local.assume(cond, true);
-                self.expect(self.infer(body, &local)?, Unit, body.at)?;
+                let ty = self.with_target(LoopTarget::Body).infer(body, &local)?;
+                self.expect(ty, Unit, body.at)?;
                 Ok(Unit)
             }
             Kind::Bin(op, l, r) => {
@@ -472,7 +503,7 @@ impl Context<'_> {
                     self.expect(self.infer(r, &right)?, Bool, r.at)?;
                     return Ok(Bool);
                 }
-                let b = self.infer(r, env)?;
+                let b = self.with_target(LoopTarget::Pending).infer(r, env)?;
                 if matches!(op.as_str(), "==" | "!=") && a == Bool {
                     self.expect(b, Bool, r.at)?;
                     return Ok(Bool);
@@ -516,7 +547,7 @@ impl Context<'_> {
             } => {
                 self.require("fs", at, env)?;
                 self.expect(self.infer(path, env)?, Bytes, path.at)?;
-                self.numbers(self.infer(limit, env)?, limit.at)?;
+                self.numbers(self.argument(1, limit, env)?, limit.at)?;
                 let mut local = env.clone();
                 local.bind(name, Bytes, at)?;
                 // Only a numeric result may cross the lifetime boundary.
@@ -530,6 +561,13 @@ impl Context<'_> {
                 body,
             } => {
                 let mut local = env.clone();
+                // A fold blocks jumps even in its source and initializer.
+                // A for source still belongs to the enclosing expression.
+                let header = self.with_target(if acc.is_some() {
+                    LoopTarget::Fold
+                } else {
+                    self.target
+                });
                 let elem = match source {
                     Source::Lines(_) | Source::JsonLines => {
                         self.require("stdin", at, env)?;
@@ -548,11 +586,11 @@ impl Context<'_> {
                         Entry
                     }
                     Source::Bytes(expr) => {
-                        self.expect(self.infer(expr, env)?, Bytes, expr.at)?;
+                        self.expect(header.infer(expr, env)?, Bytes, expr.at)?;
                         Num(0, 255)
                     }
                     Source::Range(expr) => {
-                        let (_, n) = self.numbers(self.infer(expr, env)?, expr.at)?;
+                        let (_, n) = self.numbers(header.infer(expr, env)?, expr.at)?;
                         if let Kind::Call(fun, args) = &expr.kind
                             && fun == "len"
                             && let Kind::Var(view) = &args[0].kind
@@ -563,8 +601,8 @@ impl Context<'_> {
                     }
                 };
                 local.bind(item, elem, at)?;
-                let ty = if let Some((n, init)) = acc {
-                    let ty = match self.infer(init, env)? {
+                let (ty, target) = if let Some((n, init)) = acc {
+                    let ty = match header.infer(init, env)? {
                         ty @ (Bool | Record(_) | Enum(_)) => ty,
                         Num(..) => U64,
                         _ => {
@@ -577,11 +615,11 @@ impl Context<'_> {
                         }
                     };
                     local.bind(n, ty, at)?;
-                    ty
+                    (ty, LoopTarget::Fold)
                 } else {
-                    Unit
+                    (Unit, LoopTarget::Body)
                 };
-                self.expect(self.infer(body, &local)?, ty, body.at)?;
+                self.expect(self.with_target(target).infer(body, &local)?, ty, body.at)?;
                 Ok(ty)
             }
         }
@@ -680,7 +718,7 @@ impl Context<'_> {
         if name == "at" {
             arity(2)?;
             self.expect(self.infer(&args[0], env)?, Bytes, args[0].at)?;
-            let (_, max) = self.numbers(self.infer(&args[1], env)?, args[1].at)?;
+            let (_, max) = self.numbers(self.argument(1, &args[1], env)?, args[1].at)?;
             let proven = match (&args[0].kind, &args[1].kind) {
                 (Kind::Bytes(s), _) => max < s.len() as u64,
                 (Kind::Var(view), Kind::Var(i)) => env.bounds.contains(&(i.clone(), view.clone())),
@@ -697,8 +735,8 @@ impl Context<'_> {
                 self.require(capability, at, env)?
             }
             arity(b.args.len())?;
-            for (arg, want) in args.iter().zip(b.args) {
-                self.expect(self.infer(arg, env)?, *want, arg.at)?
+            for (i, (arg, want)) in args.iter().zip(b.args).enumerate() {
+                self.expect(self.argument(i, arg, env)?, *want, arg.at)?
             }
             return Ok(b.result);
         }
@@ -710,8 +748,8 @@ impl Context<'_> {
         for eff in &f.needs {
             self.require(eff, at, env)?
         }
-        for (arg, (_, want)) in args.iter().zip(&f.params) {
-            self.expect(self.infer(arg, env)?, *want, arg.at)?
+        for (i, (arg, (_, want))) in args.iter().zip(&f.params).enumerate() {
+            self.expect(self.argument(i, arg, env)?, *want, arg.at)?
         }
         Ok(f.ret.expanded())
     }

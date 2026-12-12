@@ -26,6 +26,7 @@ pub fn describe() -> Value {
             "http_serve(port: u64[0..=65535], handler: named fn(request) -> response) -> result needs { network } plus all handler effects. The handler cannot declare network.",
             "with data = read(path, limit) { result } -> result needs { fs }",
             "while bool { unit } -> unit",
+            "break and continue are unit statements in the nearest for or while body. They cannot cross a fold or pending operands.",
             "at(bytes, proven_index) -> u64[0..=255]",
             "u8, u16 and u32 are checked u64 ranges. Parameters, returns, let bindings and record fields may narrow them further, as in u8[1..=255].",
             "record Point(x: u64, y: u64); accepts Point(1, 2) or Point(y: 2, x: 1). Point(y: 2, ..p) copies all other fields from a Point. Evaluate each labeled override once in written order, then the final base once.",

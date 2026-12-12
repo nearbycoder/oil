@@ -61,6 +61,7 @@ pub fn generate_with_host(fs: &Module, wasm: bool, host: Option<&str>) -> Result
             .collect(),
         json: false,
         serial: 0,
+        loop_id: 0,
     };
     let mut prototypes = String::new();
     for id in 0..fs.enums.len() {
@@ -128,6 +129,37 @@ pub fn generate_with_host(fs: &Module, wasm: bool, host: Option<&str>) -> Result
             source.push_str("#define O_JSON\n")
         }
         source.push_str(include_str!("../runtime/host.h"));
+        // Jumps out of a read scope must free its owner. A walk can finish
+        // with directories still open, before o_walk_next pops them.
+        source.push_str(
+            r#"
+static void oil_release_read(unsigned char **owner) { free(*owner); }
+static void oil_finish_walk(o_walk *it) {
+    while (it->top) {
+        o_dir *dir = it->top;
+        it->top = dir->parent;
+        if (closedir(dir->dir)) o_fail("could not close directory");
+        free(dir);
+    }
+    o_walk_end(it);
+}
+// Both stdin iterators read ahead. After a break the next reader owns
+// the unread bytes, even if it switches between lines and json_lines.
+static o_lines oil_unread;
+static o_lines oil_input(void) {
+    if (!oil_unread.buf) return o_lines_start();
+    o_lines it = oil_unread;
+    oil_unread = (o_lines){0};
+    return it;
+}
+static void oil_save_input(o_lines *it) {
+    if (it->pos < it->end) {
+        oil_unread = *it;
+        *it = (o_lines){0};
+    }
+}
+"#,
+        );
         if fs.iter().any(|f| f.calls.contains("http_serve")) {
             source.push_str(include_str!("../runtime/http.h"));
         }
@@ -138,7 +170,7 @@ pub fn generate_with_host(fs: &Module, wasm: bool, host: Option<&str>) -> Result
     source.push_str(&prototypes);
     source.push_str(&bodies);
     if !wasm {
-        source.push_str("int main(int argc, char **argv) { o_arg_count = argc > 0 ? argc - 1 : 0; o_args = argv; static char buf[65536]; setvbuf(stdout,buf,_IOFBF,sizeof buf); int status = (int)f_main(); if (fflush(stdout) || ferror(stdout)) o_fail(\"stdout write failed\"); return status; }\n")
+        source.push_str("int main(int argc, char **argv) { o_arg_count = argc > 0 ? argc - 1 : 0; o_args = argv; static char buf[65536]; setvbuf(stdout,buf,_IOFBF,sizeof buf); int status = (int)f_main(); o_lines_end(&oil_unread); if (fflush(stdout) || ferror(stdout)) o_fail(\"stdout write failed\"); return status; }\n")
     }
     Ok(Output {
         source,
@@ -152,6 +184,7 @@ struct Emitter<'a> {
     functions: BTreeMap<&'a str, &'a Function>,
     json: bool,
     serial: usize,
+    loop_id: usize,
 }
 
 // Fuse a loop-invariant byte pattern with its input iterator only when skipping a
@@ -187,6 +220,14 @@ fn filter<'a>(item: &str, acc: Option<&str>, body: &'a Expr) -> Option<(&'a Expr
 }
 
 impl Emitter<'_> {
+    // Only the body establishes a target. In particular, the condition of
+    // an inner while is emitted inside a C loop but can jump to an outer one.
+    fn loop_body(&mut self, id: usize, body: &Expr) -> String {
+        let outer = std::mem::replace(&mut self.loop_id, id);
+        let body = self.expr(body);
+        self.loop_id = outer;
+        body
+    }
     // Statement expressions sequence operands even where C leaves their order
     // unspecified. Every Oil identifier lives in its own prefixed namespace.
     fn expr(&mut self, e: &Expr) -> String {
@@ -195,6 +236,8 @@ impl Emitter<'_> {
         match &e.kind {
             Kind::Ascribe(_, x) => self.expr(x),
             Kind::Unit => "0".into(),
+            Kind::Jump(Jump::Break) => format!("({{ goto done{}; 0; }})", self.loop_id),
+            Kind::Jump(Jump::Continue) => format!("({{ goto next{}; 0; }})", self.loop_id),
             Kind::Num(n) => format!("{n}ULL"),
             Kind::Bool(b) => format!("((o_bool){})", *b as u8),
             Kind::Bytes(s) => {
@@ -279,9 +322,9 @@ impl Emitter<'_> {
             // C may assume an effect-free loop with a nonconstant controlling
             // expression terminates. Keep the Oil condition inside the loop.
             Kind::While(cond, body) => format!(
-                "({{ for (;;) {{ if (!({})) break; {}; }} 0; }})",
+                "({{ for (;;) {{ if (!({})) break; {}; next{id}:; }} done{id}:; 0; }})",
                 self.expr(cond),
-                self.expr(body)
+                self.loop_body(id, body)
             ),
             Kind::Block(stmts, tail) => {
                 let mut out = String::from("({\n");
@@ -331,13 +374,13 @@ impl Emitter<'_> {
             } => {
                 format!(
                     "({{ o_bytes path{id} = {}; o_num limit{id} = {};
-                    unsigned char *owner{id}=NULL;
+                    unsigned char *owner{id} __attribute__((cleanup(oil_release_read))) = NULL;
                     o_result status{id} = o_read_file(path{id},limit{id},&owner{id});
                     if (status{id}.ok) {{
                         o_bytes v_{name} = {{owner{id}, status{id}.value}};
                         status{id} = {};
                     }}
-                    free(owner{id}); status{id}; }})",
+                    status{id}; }})",
                     self.expr(path),
                     self.expr(limit),
                     self.expr(body)
@@ -373,13 +416,30 @@ impl Emitter<'_> {
                         )
                     }
                     _ => {
-                        let (reader, t) = match source {
-                            Source::Lines(_) => ("lines", "bytes"),
+                        let (reader, t, start, end) = match source {
+                            Source::Lines(_) => (
+                                "lines",
+                                "bytes",
+                                "oil_input()",
+                                format!("oil_save_input(&it{id}); o_lines_end(&it{id});"),
+                            ),
                             Source::JsonLines => {
                                 self.json = true;
-                                ("json_lines", "json")
+                                (
+                                    "json_lines",
+                                    "json",
+                                    "{.lines = oil_input()}",
+                                    format!(
+                                        "oil_save_input(&it{id}.lines); o_json_lines_end(&it{id});"
+                                    ),
+                                )
                             }
-                            _ => ("walk", "entry"),
+                            _ => (
+                                "walk",
+                                "entry",
+                                "o_walk_start()",
+                                format!("oil_finish_walk(&it{id});"),
+                            ),
                         };
                         let (init, counter) = match source {
                             Source::Lines(Some(name)) => {
@@ -401,13 +461,14 @@ impl Emitter<'_> {
                         } else {
                             format!("while (o_{reader}_next(&it{id}, &v_{item})) {{")
                         };
-                        (
-                            format!(
-                                "{init} o_{reader} it{id} = o_{reader}_start(); o_{t} v_{item};"
-                            ),
-                            step,
-                            format!("o_{reader}_end(&it{id});"),
-                        )
+                        let open = format!("{init} o_{reader} it{id} = {start}; o_{t} v_{item};");
+                        if matches!(source, Source::Walk) {
+                            (open, step, end)
+                        } else {
+                            // A fold initializer can itself read stdin. Pick up
+                            // any buffered remainder only when iteration begins.
+                            (String::new(), format!("{open} {step}"), end)
+                        }
                     }
                 };
                 writeln!(s, "{start}").unwrap();
@@ -419,8 +480,8 @@ impl Emitter<'_> {
                 };
                 write!(
                     s,
-                    "{step}\n{assign}{};\n}}\n{end}\n{result}; }})",
-                    self.expr(inner)
+                    "{step}\n{assign}{};\nnext{id}:;\n}}\ndone{id}:;\n{end}\n{result}; }})",
+                    self.loop_body(id, inner)
                 )
                 .unwrap();
                 s

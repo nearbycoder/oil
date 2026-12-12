@@ -130,6 +130,20 @@ pub struct EnumArm {
     pub binding: String,
     pub body: Expr,
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Jump {
+    Break,
+    Continue,
+}
+impl Jump {
+    fn named(name: &str) -> Option<Self> {
+        match name {
+            "break" => Some(Self::Break),
+            "continue" => Some(Self::Continue),
+            _ => None,
+        }
+    }
+}
 pub enum Kind {
     Num(u64),
     Bool(bool),
@@ -148,6 +162,7 @@ pub enum Kind {
     EnumMatch(Box<Expr>, Vec<EnumArm>),
     If(Box<Expr>, Box<Expr>, Box<Expr>),
     While(Box<Expr>, Box<Expr>),
+    Jump(Jump),
     Block(Vec<(Option<String>, Expr)>, Box<Expr>),
     Unit,
     Read {
@@ -278,6 +293,7 @@ pub fn parse(src: &str) -> Result<Module> {
         ts,
         i: 0,
         depth: 0,
+        bound_jumps: vec![],
         records: vec![],
         enums: vec![],
         schema: blake3::Hasher::new(),
@@ -329,6 +345,8 @@ struct Parser<'a> {
     ts: Vec<Token<'a>>,
     i: usize,
     depth: usize,
+    // Only these two names affect how a standalone statement parses.
+    bound_jumps: Vec<Jump>,
     calls: BTreeSet<String>,
 }
 impl<'a> Parser<'a> {
@@ -548,7 +566,7 @@ impl<'a> Parser<'a> {
                 kind: Kind::Unit,
             }
         } else {
-            self.block()?
+            self.block_with(params.iter().map(|(name, _)| name))?
         };
         let mut hash = self.schema.clone();
         for tok in &self.ts[start..self.i] {
@@ -569,9 +587,17 @@ impl<'a> Parser<'a> {
         })
     }
     fn block(&mut self) -> Result<Expr> {
+        self.block_with([])
+    }
+    fn block_with<'b>(&mut self, names: impl IntoIterator<Item = &'b String>) -> Result<Expr> {
         let at = self.at();
         self.need("{")?;
-        self.block_tail(at)
+        let outer = self.bound_jumps.len();
+        self.bound_jumps
+            .extend(names.into_iter().filter_map(|n| Jump::named(n)));
+        let block = self.block_tail(at)?;
+        self.bound_jumps.truncate(outer);
+        Ok(block)
     }
     fn block_tail(&mut self, at: usize) -> Result<Expr> {
         let mut stmts = vec![];
@@ -606,6 +632,7 @@ impl<'a> Parser<'a> {
                 if self.depth > 96 {
                     return Err(self.err("too many nested fallible bindings"));
                 }
+                self.bound_jumps.extend(Jump::named(key));
                 let rest = self.block_tail(self.at())?;
                 self.depth -= 1;
                 let arg = Expr {
@@ -625,7 +652,28 @@ impl<'a> Parser<'a> {
                     ),
                 };
             }
-            let mut e = self.expr(1)?;
+            let mut e = if name.is_none()
+                && let Some(jump) = Jump::named(self.t())
+                && !self.bound_jumps.contains(&jump)
+                && self.ts[self.i + 1].text != "("
+            {
+                let at = self.at();
+                // Only a standalone word is a jump. Diagnose an unbound
+                // name in e.g. "break 1" at the name, before the extra token.
+                if !matches!(self.ts[self.i + 1].text, ";" | "}") {
+                    return Err(
+                        Error::new(at, "E014", format!("unknown binding '{}'", self.t()))
+                            .hint("Use 'break' or 'continue' as a statement without a value."),
+                    );
+                }
+                self.i += 1;
+                Expr {
+                    at,
+                    kind: Kind::Jump(jump),
+                }
+            } else {
+                self.expr(1)?
+            };
             if let Some(ty) = annotation {
                 e = Expr {
                     at: e.at,
@@ -636,6 +684,8 @@ impl<'a> Parser<'a> {
                 break e;
             }
             self.need(";")?;
+            self.bound_jumps
+                .extend(name.as_deref().and_then(Jump::named));
             stmts.push((name, e));
         };
         Ok(Expr {
@@ -753,11 +803,12 @@ impl<'a> Parser<'a> {
         }
         Ok(Kind::Construct(id, args, None))
     }
-    fn match_binding(&mut self) -> Result<String> {
+    fn match_arm(&mut self) -> Result<(String, Expr)> {
         self.need("(")?;
         let binding = self.name()?;
         self.need(")")?;
-        Ok(binding)
+        let body = self.block_with([&binding])?;
+        Ok((binding, body))
     }
     fn match_expr(&mut self) -> Result<Kind> {
         self.need("match")?;
@@ -765,11 +816,15 @@ impl<'a> Parser<'a> {
         self.need("{")?;
         if matches!(self.t(), "ok" | "err") {
             self.need("ok")?;
-            let ok = (self.match_binding()?, Box::new(self.block()?));
+            let (ok, yes) = self.match_arm()?;
             self.need("err")?;
-            let err = (self.match_binding()?, Box::new(self.block()?));
+            let (err, no) = self.match_arm()?;
             self.need("}")?;
-            return Ok(Kind::Match(subject, ok, err));
+            return Ok(Kind::Match(
+                subject,
+                (ok, Box::new(yes)),
+                (err, Box::new(no)),
+            ));
         }
         if self.t() == "}" {
             return Err(self.err("expected at least one match arm"));
@@ -778,12 +833,13 @@ impl<'a> Parser<'a> {
         while !self.eat("}") {
             let at = self.at();
             let (enum_id, variant) = self.variant()?;
+            let (binding, body) = self.match_arm()?;
             arms.push(EnumArm {
                 at,
                 enum_id,
                 variant,
-                binding: self.match_binding()?,
-                body: self.block()?,
+                binding,
+                body,
             });
         }
         Ok(Kind::EnumMatch(subject, arms))
@@ -820,11 +876,12 @@ impl<'a> Parser<'a> {
                 self.need(",")?;
                 let limit = Box::new(self.expr(1)?);
                 self.need(")")?;
+                let body = Box::new(self.block_with([&name])?);
                 Kind::Read {
                     name,
                     path,
                     limit,
-                    body: Box::new(self.block()?),
+                    body,
                 }
             }
             "match" => self.match_expr()?,
@@ -888,11 +945,19 @@ impl<'a> Parser<'a> {
                 } else {
                     None
                 };
+                let number = match &source {
+                    Source::Lines(number) => number.as_ref(),
+                    _ => None,
+                };
+                let bindings = std::iter::once(&item)
+                    .chain(number)
+                    .chain(acc.as_ref().map(|(name, _)| name));
+                let body = Box::new(self.block_with(bindings)?);
                 Kind::Loop {
                     item,
                     source,
                     acc,
-                    body: Box::new(self.block()?),
+                    body,
                 }
             }
             s if s.starts_with('"') => {

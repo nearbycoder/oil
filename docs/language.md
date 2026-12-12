@@ -33,8 +33,9 @@ effect   = "args" | "stdin" | "stdout" | "fs" | "native" | "network" ;
 type     = "u64", [ "[", number, "..=", number, "]" ]
          | "bool" | "bytes" | "unit" | "json" | "entry" | "result"
          | "request" | "response" | name ;
-block    = "{", { [ binding ], expr, ";" }, [ expr ], "}" ;
+block    = "{", { ( binding, expr | expr | jump ), ";" }, [ expr | jump ], "}" ;
 binding  = "let", name, ( [ ":", type ], "=" | "=", "try" ) ;
+jump     = "break" | "continue" ;
 expr     = atom, [ ".", name ] | "!", expr | expr, op, expr ;
 atom     = number | string | "true" | "false" | name | "(", expr, ")"
          | name, "(", [ expr, { ",", expr }, [ "," ] ], ")"
@@ -65,6 +66,26 @@ From lowest to highest precedence, binary operators group as `||`, `&&`, `== !=`
 - `unit` is the empty result. Nonfinal expressions must be bound or return unit. Function parameters, locals, iteration variables and state cannot shadow live bindings. An omitted `else` produces unit.
 - `while condition { body }` tests a boolean before each iteration, so the body can run zero times. The body and the loop both return `unit`. The checker applies the condition's true-branch facts inside the body and checks effects in both parts, even when the condition is `false`. Write a semicolon after the loop if another expression follows. Bindings are immutable, so a pure condition that returns `true` will stay true. The checker does not prove termination.
 - A `for` body returns unit. A `fold` body produces a new value of the accumulator type. A numerical accumulator widens to all of `u64` before the first iteration is checked, so facts about the initial value cannot leak into later iterations. Boolean, record and enum states also work. Ranges exclude the upper limit. Byte iteration yields 0 through 255.
+
+## Loop control
+
+`break` exits the nearest enclosing `for` or `while` body. `continue` skips the rest of the iteration. A `for` advances to the next item without evaluating the source again. A `while` tests its entire condition again. Both statements work inside `if` and `match` arms.
+
+```oil
+fn main() -> unit needs { stdout } {
+    for i in range(10) {
+        if i == 4 { break };
+        if i % 2 == 0 { continue };
+        print(i)
+    }
+}
+```
+
+This prints 1 and 3 on separate lines. Both statements have type `unit` and take no value. A semicolon is optional immediately before `}`. The checker still checks the rest of the block for types, bounds and effects. Calls such as `break()` and references to live bindings named `break` or `continue` keep their ordinary meaning.
+
+Only a loop body is a target. A jump in a `while` condition or a `for` source must reach an enclosing loop body. A jump cannot cross a `fold`, including its source and initializer. A `for` or `while` inside a `fold` can still use both statements.
+
+The checker reports `E025` for a missing target, a jump across a `fold` or a jump that would discard a saved operand. For example, `1 + if stop { break; 0 } else { 2 }` leaves the left operand pending. Move the test before the addition. Earlier call arguments, record fields and overrides also count as pending operands. Short-circuit operators `&&` and `||` allow jumps in either operand.
 
 ## Records, imports and results
 
@@ -160,6 +181,8 @@ A function without `needs` is pure. The caller's declared set must include each 
 | `print(x)`, `write(x)` | stdout | Output decimal numbers, true/false or raw bytes. Only print appends LF. |
 
 A second binding in `for line, number in lines()` or `fold line, number in lines()` is a one-based source line number. It counts every line including skipped and empty lines, saturating at the maximum u64. Other iterators take one binding. The pure predicates `directory` and `regular` inspect an entry’s kind.
+
+After `break` in a `lines()` or `json_lines()` loop, the next input loop starts with the next unread line. Each `lines()` loop starts its own line count at one.
 
 A line, entry, parsed value or derived view lives through its loop iteration. Reading stdin inside an active stdin iteration is rejected, including through helpers. Helpers can return views into arguments or static literals. Loops cannot carry a borrowed view into the next iteration. Oil has no user pointers, mutable globals, heap allocation syntax or garbage collector. The native host allocates storage for input, traversal and JSON. Records and traversal depth are limited by available resources.
 

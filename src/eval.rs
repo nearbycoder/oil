@@ -73,7 +73,14 @@ pub fn run(module: &Module, name: &str, args: &[String]) -> Result<Vec<u8>> {
         module,
         fuel: 1_000_000,
     };
-    Ok(match vm.expr(&f.body, &scope, 0)? {
+    let value = match vm.expr(&f.body, &scope, 0) {
+        Ok(value) => value,
+        Err(Exit::Error(err)) => return Err(err),
+        Err(Exit::Jump(_)) => {
+            return Err(Error::new(f.at, "E071", "loop control escaped a function"));
+        }
+    };
+    Ok(match value {
         N(n) => n.to_string().into_bytes(),
         B(b) => b.to_string().into_bytes(),
         S(s) => s.to_vec(),
@@ -117,25 +124,40 @@ pub fn run(module: &Module, name: &str, args: &[String]) -> Result<Vec<u8>> {
     })
 }
 
+// Propagate a jump through enclosing expressions just like an error, but
+// consume it at the nearest for/while body, never at its source or condition.
+enum Exit {
+    Error(Error),
+    Jump(Jump),
+}
+type Step<T> = std::result::Result<T, Exit>;
+
 struct Machine<'a> {
     module: &'a Module,
     fuel: usize,
 }
 impl<'a> Machine<'a> {
-    fn expr(&mut self, e: &'a Expr, vars: &Scope<'a>, depth: usize) -> Result<Value<'a>> {
+    fn breaks(&mut self, body: &'a Expr, vars: &Scope<'a>, depth: usize) -> Step<bool> {
+        match self.expr(body, vars, depth) {
+            Ok(_) | Err(Exit::Jump(Jump::Continue)) => Ok(false),
+            Err(Exit::Jump(Jump::Break)) => Ok(true),
+            Err(err) => Err(err),
+        }
+    }
+    fn expr(&mut self, e: &'a Expr, vars: &Scope<'a>, depth: usize) -> Step<Value<'a>> {
         if self.fuel == 0 || depth >= 256 {
-            return Err(Error::new(e.at, "E070", "eval limit reached").hint(
+            return Err(Exit::Error(Error::new(e.at, "E070", "eval limit reached").hint(
                 "Check that loops terminate before using a native build for larger computations.",
-            ));
+            )));
         }
         self.fuel -= 1;
         let d = depth + 1;
         let internal = || {
-            Error::new(
+            Exit::Error(Error::new(
                 e.at,
                 "E071",
                 "checked expression violated an evaluator invariant",
-            )
+            ))
         };
         Ok(match &e.kind {
             Kind::Bool(b) => B(*b),
@@ -143,6 +165,7 @@ impl<'a> Machine<'a> {
             Kind::Bytes(s) => S(s.as_bytes()),
             Kind::Ascribe(_, x) => self.expr(x, vars, d)?,
             Kind::Unit => Unit,
+            Kind::Jump(jump) => return Err(Exit::Jump(*jump)),
             Kind::Var(name) => vars[name.as_str()].clone(),
             Kind::Construct(id, args, base) => {
                 let fields = &self.module.records[*id].fields;
@@ -210,7 +233,9 @@ impl<'a> Machine<'a> {
             }
             Kind::While(cond, body) => {
                 while self.expr(cond, vars, d)? == B(true) {
-                    self.expr(body, vars, d)?;
+                    if self.breaks(body, vars, d)? {
+                        break;
+                    }
                 }
                 Unit
             }
@@ -284,8 +309,10 @@ impl<'a> Machine<'a> {
                     local.insert(item, N(item_value));
                     if let Some((name, _)) = acc {
                         local.insert(name, state);
+                        state = self.expr(body, &local, d)?;
+                    } else if self.breaks(body, &local, d)? {
+                        break;
                     }
-                    state = self.expr(body, &local, d)?;
                 }
                 state
             }
@@ -293,7 +320,7 @@ impl<'a> Machine<'a> {
                 let args = args
                     .iter()
                     .map(|arg| self.expr(arg, vars, d))
-                    .collect::<Result<Vec<_>>>()?;
+                    .collect::<Step<Vec<_>>>()?;
                 match (name.as_str(), args.as_slice()) {
                     ("http_request", [S(method), S(target), S(body)]) => {
                         Request(method, target, body)
